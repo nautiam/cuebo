@@ -169,3 +169,12 @@ test("a held key does not drop a second cue", () => {
   expect(allowsRepeat("nudgeBackSmall")).toBe(true);
   expect(allowsRepeat("nudgeCuesForwardLarge")).toBe(true);
 });
+
+test("AltGr typing in a text field is not a shortcut", () => {
+  const field = document.createElement("input");
+  const altGrL = { key: "ł", code: "KeyL", ctrlKey: true, altKey: true };
+  expect(keydown({ ...altGrL, modifierAltGraph: true } as KeyboardEventInit, false, field)).toBe(
+    null,
+  );
+  expect(keydown({ ...altGrL, key: "l" }, false, field)).toBe("toggleLabelOnCreate");
+});

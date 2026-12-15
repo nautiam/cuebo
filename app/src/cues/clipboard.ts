@@ -1,5 +1,6 @@
 import type { Cue } from "../backend/port";
 import type { ClipCue, CueClip } from "../document/cues";
+import { MAX_FADE_SECONDS, parseCueNumber } from "../document/cueText";
 import { useDocument } from "../document/store";
 import { cueRow } from "../exchange/exportRows";
 import { useSession } from "../project/session";
@@ -13,7 +14,12 @@ export const CUE_MIME = "application/x-cuebo-cues+json";
 // Some systems keep only plain text on the clipboard; the last copy is kept here to match it.
 let last: { clip: CueClip; text: string } | null = null;
 
-const isNumberOrNull = (value: unknown) => value === null || typeof value === "number";
+// The same limits the project file is checked against on save, so a paste cannot break saving.
+const isFade = (value: unknown) =>
+  value === null ||
+  (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= MAX_FADE_SECONDS);
+const isNumber = (value: unknown) =>
+  value === null || (typeof value === "string" && parseCueNumber(value).ok);
 
 function isClipCue(value: unknown): value is ClipCue {
   if (typeof value !== "object" || value === null) return false;
@@ -24,12 +30,13 @@ function isClipCue(value: unknown): value is ClipCue {
     type !== null &&
     typeof type.name === "string" &&
     typeof type.color === "string" &&
+    /^#[0-9a-fA-F]{6}$/.test(type.color) &&
     Number.isInteger(cue.offsetFrames) &&
     (cue.offsetFrames as number) >= 0 &&
     typeof cue.label === "string" &&
-    (cue.number === null || typeof cue.number === "string") &&
-    isNumberOrNull(cue.fadeUp) &&
-    isNumberOrNull(cue.fadeDown) &&
+    isNumber(cue.number) &&
+    isFade(cue.fadeUp) &&
+    isFade(cue.fadeDown) &&
     typeof cue.fadeToNext === "boolean" &&
     typeof cue.note === "string"
   );

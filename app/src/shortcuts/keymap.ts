@@ -183,6 +183,8 @@ export function matchAction(
   const combo = pressed(event, isMac);
   if (!combo) return null;
   const typing = takesText(event.target);
+  // AltGr reports Ctrl and Alt on Windows and Linux; in a text field it types a character.
+  if (typing && event.getModifierState?.("AltGraph")) return null;
   for (const action of Object.keys(keymap) as Action[]) {
     const bound = keymap[action].some((binding) =>
       binding.startsWith("Ctrl+")

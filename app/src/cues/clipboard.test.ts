@@ -130,3 +130,38 @@ test("pasting text that is not cues does nothing", async () => {
   expect([text.prevented, junk.prevented]).toEqual([false, false]);
   expect(cues()).toHaveLength(1);
 });
+
+test("a clip the project file would refuse is not pasted", async () => {
+  await open((doc) => [cueOf(doc, "a", 30)]);
+  act(() => store().selectCues(["a"]));
+  const { data } = fire("copy");
+  const good = JSON.parse(data.get(CUE_MIME) ?? "");
+  const spoiled = [
+    (cue: Record<string, unknown>) => ({ ...cue, type: { ...(cue.type as object), color: "red" } }),
+    (cue: Record<string, unknown>) => ({ ...cue, fadeUp: -1 }),
+    (cue: Record<string, unknown>) => ({ ...cue, fadeDown: 3601 }),
+    (cue: Record<string, unknown>) => ({ ...cue, number: "one" }),
+  ];
+  transport.seek(200 * SAMPLES_PER_FRAME);
+  for (const spoil of spoiled) {
+    const clip = { ...good, cues: good.cues.map(spoil) };
+    // Plain text that matches nothing, so the remembered copy is not used instead.
+    const pasted = fire(
+      "paste",
+      new Map([
+        [CUE_MIME, JSON.stringify(clip)],
+        ["text/plain", "x"],
+      ]),
+    );
+    expect(pasted.prevented).toBe(false);
+  }
+  expect(cues()).toHaveLength(1);
+  fire(
+    "paste",
+    new Map([
+      [CUE_MIME, JSON.stringify(good)],
+      ["text/plain", "x"],
+    ]),
+  );
+  expect(cues()).toHaveLength(2);
+});
