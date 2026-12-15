@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { beforeEach, expect, test, vi } from "vitest";
@@ -284,4 +285,68 @@ test("table and folder pickers filter by file type", async () => {
   vi.mocked(open).mockResolvedValueOnce("/out");
   expect(await backend.pickFolder()).toBe("/out");
   expect(open).toHaveBeenLastCalledWith({ directory: true, multiple: false });
+});
+
+const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+const camel = (name: string) =>
+  name.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
+
+// What tauri.ts sends, read from its source: command name and the keys of its argument object.
+function calls(): Map<string, string[]> {
+  const found = new Map<string, string[]>();
+  for (const [, name, args] of source("./tauri.ts").matchAll(
+    /call(?:<[^>]*>)?\("(\w+)"(?:, \{([^}]*)\})?/g,
+  )) {
+    const keys = (args ?? "")
+      .split(",")
+      .map((part) => part.split(":")[0]?.trim() ?? "")
+      .filter(Boolean);
+    found.set(name ?? "", keys.sort());
+  }
+  return found;
+}
+
+// What the shell takes: each registered command's parameters, minus the ones Tauri fills in.
+function commands(): Map<string, string[]> {
+  const registered = new Set(
+    [...source("../../src-tauri/src/lib.rs").matchAll(/commands::(\w+)/g)].map(([, name]) => name),
+  );
+  const found = new Map<string, string[]>();
+  const rust = source("../../src-tauri/src/commands.rs");
+  for (const [, name, params] of rust.matchAll(/pub (?:async )?fn (\w+)\(([^)]*)\)/g)) {
+    if (!registered.has(name)) continue;
+    const names = (params ?? "")
+      .split(",")
+      .map((param) => param.trim())
+      .filter((param) => param && !param.includes("AppHandle"))
+      .map((param) => camel(param.split(":")[0]?.trim() ?? ""));
+    found.set(name ?? "", names.sort());
+  }
+  return found;
+}
+
+test("every new command is called with the argument names the shell expects", () => {
+  const sent = calls();
+  const taken = commands();
+  expect([...sent.keys()].sort()).toEqual([...taken.keys()].sort());
+  for (const [name, keys] of sent) expect({ name, keys }).toEqual({ name, keys: taken.get(name) });
+  expect(sent.get("table_write")).toEqual(["bom", "createNew", "path", "table"]);
+  expect(sent.get("project_backup")).toEqual(["name", "project", "stamp"]);
+});
+
+test("an opened project carries backupOf", async () => {
+  const backend = new TauriBackend();
+  const project = { tracks: [], cueTypes: [], cues: [] };
+  vi.mocked(invoke).mockResolvedValueOnce({
+    path: "/data/Backups/Tour 2026-12-15 21.30.05.cuebo",
+    project,
+    media: [],
+    backupOf: "Tour",
+  });
+  const opened = await backend.openProject("/data/Backups/Tour 2026-12-15 21.30.05.cuebo");
+  expect(opened.backupOf).toBe("Tour");
+  // The shell names the field in camelCase, as the interface reads it.
+  expect(source("../../src-tauri/src/commands.rs")).toMatch(
+    /#\[serde\(rename_all = "camelCase"\)\]\s*pub struct OpenedProject/,
+  );
 });
