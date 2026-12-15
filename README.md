@@ -1,4 +1,4 @@
-# Cue & timecode app (working title)
+# Cuebo
 
 An open-source desktop app for placing cues on a music track and sending timecode
 (LTC, MIDI Timecode, Art-Net) locked to that music, so lighting, video and pyro

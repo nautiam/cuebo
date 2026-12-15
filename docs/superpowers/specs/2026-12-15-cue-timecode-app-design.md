@@ -2,7 +2,7 @@
 
 Ngày: 2026-12-15. Trạng thái: chờ duyệt.
 
-Tên tạm trong tài liệu này: **CueLane**. Đây là tên giữ chỗ, chưa kiểm tra trùng nhãn hiệu, chờ chủ dự án chốt (xem mục 12).
+Tên sản phẩm: **Cuebo**, chủ dự án chốt ngày 2026-12-15 (xem mục 12). Chưa kiểm tra trùng nhãn hiệu; kho mã là `github.com/nautiam/cuebo`.
 
 Quy ước: "(chủ dự án)" là điều chủ dự án đã nói. "(đề xuất)" là quyết định của người viết thiết kế, chủ dự án chưa xác nhận riêng từng điểm.
 
@@ -273,8 +273,8 @@ Thứ tự bàn điều khiển ở giai đoạn 2 phụ thuộc vào thiết b�
 - **Framework giao diện:** React.
 - **Cách dùng:** cả lập trình, tập và chạy show thật.
 - **Nền tảng:** Windows, macOS, và Linux nếu làm được.
+- **Tên sản phẩm:** Cuebo. Dùng cho tên kho mã, phần mở rộng file dự án và tên bộ cài. Chưa kiểm tra trùng nhãn hiệu; nên kiểm tra trước bản phát hành công khai đầu tiên.
 
 Còn mở, không chặn giai đoạn 0 và 1:
 
-1. **Tên sản phẩm.** Ảnh hưởng tên kho mã, phần mở rộng file, tên bộ cài. Dùng tên tạm cho tới khi chốt; phải chốt trước bản phát hành công khai đầu tiên.
-2. **Dòng bàn điều khiển cụ thể** chủ dự án có để thử. Quyết định thứ tự xuất sang bàn điều khiển ở giai đoạn 2.
+1. **Dòng bàn điều khiển cụ thể** chủ dự án có để thử. Quyết định thứ tự xuất sang bàn điều khiển ở giai đoạn 2.
