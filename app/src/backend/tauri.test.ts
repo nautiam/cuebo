@@ -1,0 +1,183 @@
+import { invoke } from "@tauri-apps/api/core";
+import { open, save } from "@tauri-apps/plugin-dialog";
+import { beforeEach, expect, test, vi } from "vitest";
+import { initI18n } from "../i18n";
+import { DEFAULT_SETTINGS } from "./port";
+import { decodeAnalysis, TauriBackend } from "./tauri";
+
+const shell = vi.hoisted(() => ({
+  onDrop: null as ((event: unknown) => void) | null,
+  onClose: null as ((event: { preventDefault(): void }) => Promise<void>) | null,
+  unlisten: vi.fn(),
+  setTitle: vi.fn(),
+}));
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: vi.fn() }));
+vi.mock("@tauri-apps/api/webview", () => ({
+  getCurrentWebview: () => ({
+    onDragDropEvent(handler: (event: unknown) => void) {
+      shell.onDrop = handler;
+      return Promise.resolve(shell.unlisten);
+    },
+  }),
+}));
+vi.mock("@tauri-apps/api/window", () => ({
+  getCurrentWindow: () => ({
+    onCloseRequested(handler: (event: { preventDefault(): void }) => Promise<void>) {
+      shell.onClose = handler;
+      return Promise.resolve(shell.unlisten);
+    },
+    setTitle: shell.setTitle,
+  }),
+}));
+
+beforeEach(() => {
+  initI18n("en");
+  shell.onDrop = null;
+  shell.onClose = null;
+});
+
+function analysisBytes(min: number[], max: number[], claimedBuckets = min.length): ArrayBuffer {
+  const buffer = new ArrayBuffer(24 + (min.length + max.length) * 4);
+  const view = new DataView(buffer);
+  view.setUint32(0, 44100, true);
+  view.setUint32(4, 2, true);
+  view.setBigUint64(8, 5_000_000_000n, true);
+  view.setUint32(16, 256, true);
+  view.setUint32(20, claimedBuckets, true);
+  [...min, ...max].forEach((value, i) => {
+    view.setFloat32(24 + i * 4, value, true);
+  });
+  return buffer;
+}
+
+test("analysis bytes decode into MediaAnalysis", async () => {
+  const analysis = decodeAnalysis(analysisBytes([-0.5, -0.25, 0], [0.5, 0.75, 1]));
+  expect(analysis.sampleRate).toBe(44100);
+  expect(analysis.channels).toBe(2);
+  // More frames than fit in 32 bits: over a day of audio.
+  expect(analysis.frames).toBe(5_000_000_000);
+  expect(analysis.framesPerBucket).toBe(256);
+  expect([...analysis.min]).toEqual([-0.5, -0.25, 0]);
+  expect([...analysis.max]).toEqual([0.5, 0.75, 1]);
+
+  vi.mocked(invoke).mockResolvedValueOnce(analysisBytes([-1], [1]));
+  const viaCommand = await new TauriBackend().analyzeMedia("/music/a.wav");
+  expect(invoke).toHaveBeenLastCalledWith("media_analyze", { path: "/music/a.wav" });
+  expect([...viaCommand.max]).toEqual([1]);
+  // Some transports hand the bytes over as a typed array.
+  vi.mocked(invoke).mockResolvedValueOnce(new Uint8Array(analysisBytes([-1], [0.5])));
+  expect([...(await new TauriBackend().analyzeMedia("/music/a.wav")).max]).toEqual([0.5]);
+});
+
+test("analysis bytes of the wrong length are a decode error", async () => {
+  expect(() => decodeAnalysis(new ArrayBuffer(10))).toThrow();
+  vi.mocked(invoke).mockResolvedValueOnce(analysisBytes([-1, -1], [1, 1], 3));
+  await expect(new TauriBackend().analyzeMedia("/music/a.wav")).rejects.toMatchObject({
+    code: "decode",
+  });
+  vi.mocked(invoke).mockResolvedValueOnce("not bytes");
+  await expect(new TauriBackend().analyzeMedia("/music/a.wav")).rejects.toMatchObject({
+    code: "decode",
+  });
+});
+
+test("a rejected command becomes a BackendError", async () => {
+  const backend = new TauriBackend();
+  vi.mocked(invoke).mockRejectedValueOnce({ code: "notAProject", message: "not a project" });
+  await expect(backend.openProject("/a.txt")).rejects.toEqual({
+    code: "notAProject",
+    message: "not a project",
+  });
+  vi.mocked(invoke).mockRejectedValueOnce("command project_save not found");
+  await expect(
+    backend.saveProject("/a.cuebo", { tracks: [], cueTypes: [], cues: [] }),
+  ).rejects.toEqual({ code: "io", message: "command project_save not found" });
+  vi.mocked(invoke).mockRejectedValueOnce(new Error("ipc down"));
+  await expect(backend.loadSettings()).rejects.toEqual({ code: "io", message: "ipc down" });
+  vi.mocked(invoke).mockRejectedValueOnce({ code: "somethingNew", message: "?" });
+  await expect(backend.loadSettings()).rejects.toEqual({ code: "io", message: "?" });
+});
+
+test("commands carry their arguments", async () => {
+  const backend = new TauriBackend();
+  const project = { tracks: [], cueTypes: [], cues: [] };
+  const opened = { path: "/a.cuebo", project, media: [] };
+  vi.mocked(invoke).mockResolvedValueOnce(opened);
+  expect(await backend.openProject("/a.cuebo")).toBe(opened);
+  expect(invoke).toHaveBeenLastCalledWith("project_open", { path: "/a.cuebo" });
+
+  vi.mocked(invoke).mockResolvedValueOnce(null);
+  await backend.saveProject("/a.cuebo", project);
+  expect(invoke).toHaveBeenLastCalledWith("project_save", { path: "/a.cuebo", project });
+
+  vi.mocked(invoke).mockResolvedValueOnce(DEFAULT_SETTINGS);
+  expect(await backend.loadSettings()).toBe(DEFAULT_SETTINGS);
+  expect(invoke).toHaveBeenLastCalledWith("settings_load", undefined);
+
+  vi.mocked(invoke).mockResolvedValueOnce(null);
+  await backend.saveSettings(DEFAULT_SETTINGS);
+  expect(invoke).toHaveBeenLastCalledWith("settings_save", { settings: DEFAULT_SETTINGS });
+});
+
+test("pickers filter by file type and turn a cancel into nothing chosen", async () => {
+  const backend = new TauriBackend();
+  vi.mocked(open).mockResolvedValueOnce("/shows/a.cuebo");
+  expect(await backend.pickProjectToOpen()).toBe("/shows/a.cuebo");
+  expect(open).toHaveBeenLastCalledWith({
+    multiple: false,
+    filters: [{ name: "Cuebo project", extensions: ["cuebo"] }],
+  });
+  vi.mocked(open).mockResolvedValueOnce(null);
+  expect(await backend.pickProjectToOpen()).toBeNull();
+
+  vi.mocked(save).mockResolvedValueOnce("/shows/New.cuebo");
+  expect(await backend.pickProjectSavePath("New.cuebo")).toBe("/shows/New.cuebo");
+  expect(save).toHaveBeenLastCalledWith({
+    defaultPath: "New.cuebo",
+    filters: [{ name: "Cuebo project", extensions: ["cuebo"] }],
+  });
+
+  vi.mocked(open).mockResolvedValueOnce(["/m/a.wav", "/m/b.mp3"]);
+  expect(await backend.pickMediaFiles()).toEqual(["/m/a.wav", "/m/b.mp3"]);
+  expect(open).toHaveBeenLastCalledWith({
+    multiple: true,
+    filters: [{ name: "Audio", extensions: ["wav", "mp3", "flac", "m4a", "aac", "ogg"] }],
+  });
+  vi.mocked(open).mockResolvedValueOnce(null);
+  expect(await backend.pickMediaFiles()).toEqual([]);
+});
+
+test("dropped files reach the handler until it unsubscribes", async () => {
+  const handler = vi.fn();
+  const stop = new TauriBackend().onFilesDropped(handler);
+  shell.onDrop?.({ payload: { type: "over", position: { x: 1, y: 1 } } });
+  shell.onDrop?.({ payload: { type: "enter", paths: ["/m/a.wav"], position: { x: 1, y: 1 } } });
+  expect(handler).not.toHaveBeenCalled();
+  shell.onDrop?.({ payload: { type: "drop", paths: ["/m/a.wav"], position: { x: 1, y: 1 } } });
+  expect(handler).toHaveBeenCalledWith(["/m/a.wav"]);
+  stop();
+  await vi.waitFor(() => expect(shell.unlisten).toHaveBeenCalledTimes(1));
+});
+
+test("the window closes only when the handler agrees", async () => {
+  const backend = new TauriBackend();
+  let allow = false;
+  backend.onCloseRequested(async () => allow);
+  const refused = { preventDefault: vi.fn() };
+  await shell.onClose?.(refused);
+  expect(refused.preventDefault).toHaveBeenCalledTimes(1);
+  allow = true;
+  const agreed = { preventDefault: vi.fn() };
+  await shell.onClose?.(agreed);
+  expect(agreed.preventDefault).not.toHaveBeenCalled();
+});
+
+test("the title goes to the window, and file names come from either kind of path", () => {
+  const backend = new TauriBackend();
+  backend.setWindowTitle("Show — Cuebo");
+  expect(shell.setTitle).toHaveBeenCalledWith("Show — Cuebo");
+  expect(backend.fileName("C:\\shows\\Mở màn.wav")).toBe("Mở màn.wav");
+  expect(backend.fileName("/shows/a.cuebo")).toBe("a.cuebo");
+});

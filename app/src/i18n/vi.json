@@ -125,5 +125,9 @@
     "loadFailed": "Không đọc được cài đặt. Đang dùng giá trị mặc định.",
     "saveFailed": "Không lưu được cài đặt.",
     "done": "Xong"
+  },
+  "dialogs": {
+    "projectFilter": "Dự án Cuebo",
+    "audioFilter": "File nhạc"
   }
 }

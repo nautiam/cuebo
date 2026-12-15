@@ -103,6 +103,9 @@ export interface Backend {
   fileName(path: string): string;
 }
 
+/** What `analyzeMedia` can read, as file extensions in lower case. */
+export const AUDIO_EXTENSIONS = ["wav", "mp3", "flac", "m4a", "aac", "ogg"] as const;
+
 export function fileNameOf(path: string): string {
   return path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
 }

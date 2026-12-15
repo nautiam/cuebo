@@ -125,5 +125,9 @@
     "loadFailed": "Your settings could not be read. The defaults are in use.",
     "saveFailed": "Your settings could not be saved.",
     "done": "Done"
+  },
+  "dialogs": {
+    "projectFilter": "Cuebo project",
+    "audioFilter": "Audio"
   }
 }

@@ -1,14 +1,13 @@
-import { fileNameOf } from "../backend/port";
+import { AUDIO_EXTENSIONS, fileNameOf } from "../backend/port";
 import { useDocument } from "../document/store";
 import { useSettings } from "../settings/store";
 import { useSession } from "./session";
 
-export const AUDIO_EXTENSIONS = ["wav", "mp3", "flac", "m4a", "aac", "ogg"];
-
 function isAudio(path: string): boolean {
   const name = fileNameOf(path);
   const dot = name.lastIndexOf(".");
-  return dot > 0 && AUDIO_EXTENSIONS.includes(name.slice(dot + 1).toLowerCase());
+  const extension = name.slice(dot + 1).toLowerCase();
+  return dot > 0 && AUDIO_EXTENSIONS.some((known) => known === extension);
 }
 
 /** One track per audio file, in file-name order, as a single undo step. */
