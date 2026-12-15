@@ -6,10 +6,6 @@ cue types and cues. It does not hold audio: tracks point at audio files by path.
 The code that reads and writes it is the `cuebo-project` crate (`crates/project`). A
 complete example is [`fixtures/project-v1.cuebo`](../fixtures/project-v1.cuebo).
 
-The current builds of the app write the `cues` list empty and the cue types as the
-seven defaults: the fields below are already read, checked and kept, but the app has no
-screen for them yet.
-
 ## Shape
 
 ```json
@@ -175,8 +171,35 @@ compares well in version control.
 one. An old build refuses a newer file outright, without trying to make sense of it.
 There has only been version 1, so there is no upgrade code yet.
 
+## Templates
+
+A template keeps a list of cue types to start projects with. Each one is a
+`<name>.cuebo-template` file in `Cuebo/Templates` under the user's Documents folder,
+written the same way as a project file (temporary file, then rename):
+
+```json
+{
+  "format": "cuebo-template",
+  "schemaVersion": 1,
+  "cueTypes": [{ "name": "Lighting", "color": "#F2B33D" }]
+}
+```
+
+A template is refused as a whole when `format` or `schemaVersion` differs, when it has
+more than 200 types, when a name is empty or longer than 40 characters after trimming,
+when a colour is not `#RRGGBB`, or when the file is over 1 MiB. The file name is the
+template's name; it may not contain `/ \ : * ? " < > |` or control characters, start or
+end with a space or a dot, be a Windows device name (`CON`, `COM1`…), or be longer than
+80 characters.
+
+## Backups
+
+An automatic backup is an ordinary `.cuebo` file, written whole, named
+`<project> YYYY-MM-DD HH.MM.SS.cuebo` with the local date and time. Nothing in the file
+marks it as a backup: Cuebo tells by the name and the folder it is in.
+
 ## Not CuePoints' format
 
 `.cuebo` is Cuebo's own format. Cuebo does not read or write CuePoints project files.
-Cues are meant to move between the two programs through CSV or TAB export and import,
-which Cuebo does not have yet.
+Cues move between the two programs through CSV or TAB: **Export Cues…** and **Import
+Cues…** in Cuebo (the layout is in the [user guide](user-guide.md#exporting-cues)).

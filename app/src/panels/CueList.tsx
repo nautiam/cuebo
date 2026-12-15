@@ -83,6 +83,7 @@ export function CueList() {
   const track = doc.tracks.find((candidate) => candidate.id === trackId);
   const cues = useMemo(() => trackCues(doc, trackId, solo), [doc, trackId, solo]);
   const cueIds = useMemo(() => cues.map((cue) => cue.id), [cues]);
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const cells = useMemo(() => shownCells(settings.columns), [settings.columns]);
   const columns: Column[] = useMemo(() => {
     const tail = cells.filter((cell) => cell === "fade" || cell === "note");
@@ -141,7 +142,7 @@ export function CueList() {
       store.selectCues(rangeBetween(cues, anchor, cue.id), anchor);
     } else if (modKey(event)) {
       const picked = store.selectedCueIds;
-      const has = picked.includes(cue.id);
+      const has = new Set(picked).has(cue.id);
       store.selectCues(
         has ? picked.filter((id) => id !== cue.id) : [...picked, cue.id],
         has ? store.cueAnchorId : cue.id,
@@ -158,7 +159,9 @@ export function CueList() {
 
   const move = (from: { cueId: string; cell: CueCell }, direction: CellMove) => {
     const next = nextCell(cueIds, cells, from, direction);
-    if (!next || !beginEdit(next.cueId, next.cell, { transport })) endEdit({ transport });
+    if (next && beginEdit(next.cueId, next.cell, { transport })) return;
+    endEdit({ transport });
+    rows.current.get(from.cueId)?.querySelector<HTMLElement>(`[data-cell="${from.cell}"]`)?.focus();
   };
 
   const types = new Map(doc.cueTypes.map((type) => [type.id, type]));
@@ -204,7 +207,7 @@ export function CueList() {
               track={track}
               columns={columns}
               current={cue.id === currentId}
-              selected={selectedIds.includes(cue.id)}
+              selected={selectedSet.has(cue.id)}
               editingCell={editing?.cueId === cue.id ? editing.cell : null}
               register={(element) => {
                 if (element) rows.current.set(cue.id, element);
@@ -385,7 +388,8 @@ function CellEditor({ cue, cell, label, onMove }: CellEditorProps) {
         onDoubleClick={(event) => event.stopPropagation()}
         onBlur={() => {
           // Leaving the cell keeps a good value and drops a refused one.
-          if (finished.current) return;
+          // The whole window lost focus: the cell stays open for when it comes back.
+          if (finished.current || !document.hasFocus()) return;
           commitCell(cue.id, cell, input.current?.value ?? "");
           finished.current = true;
           endEdit({ transport });

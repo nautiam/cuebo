@@ -1,0 +1,84 @@
+.import-scroll {
+  max-height: 240px;
+  margin: var(--space-3) 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+/* A fixed layout at 100% would squeeze every column; this one scrolls sideways instead. */
+.import-preview {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--text-sm);
+}
+
+.import-preview th,
+.import-preview td {
+  width: 120px;
+  max-width: 120px;
+  padding: 2px var(--space-2);
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.import-preview th {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+}
+
+.import-preview th select {
+  width: 100%;
+}
+
+.import-preview tr[data-header="true"] td {
+  color: var(--text-dim);
+  font-style: italic;
+}
+
+.import-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.import-count {
+  margin: var(--space-3) 0 0;
+  color: var(--text-dim);
+}
+
+.export-sections {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.export-sections fieldset {
+  min-width: 0;
+  align-content: start;
+}
+
+.export-names {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+/* A long track name wraps; its box stays on the first line. */
+.export-sections .settings-choices label {
+  align-items: flex-start;
+}
+
+.export-sections .settings-choices input {
+  margin-top: 3px;
+}
+
+.import-warning {
+  margin: var(--space-2) 0 0;
+  color: var(--warning, #f2b33d);
+}

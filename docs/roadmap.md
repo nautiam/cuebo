@@ -12,7 +12,7 @@ The full design, with the reasons, is the spec in
 | Phase | State |
 |---|---|
 | 0. Hardware probe | The tool is built. Waiting for runs on real Windows and Mac hardware. |
-| 1A. Programming | In progress: projects, tracks, waveform, settings and both languages are in. |
+| 1A. Programming | In progress: projects, tracks, waveform, cues and cue types, templates, CSV and TAB import and export, backups, settings and both languages are in. Sound and timecode output are not. |
 | 1B. Running a show | Not started. |
 | 2. Console export | Not started. |
 | 3. Two-way sync | Not started. |
@@ -39,14 +39,15 @@ the LTC decodes back without a wrong frame.
 | Projects: new, open, save, recent list | Done |
 | Tracks with frame rate, offset and pre-roll | Done |
 | Waveform, ruler, zoom, overview | Done |
-| Settings, English and Vietnamese | Done (two sections of settings so far) |
+| Settings, English and Vietnamese | Done: Cues, Tracks, Shortcuts, Backup, Language |
 | Installers for Windows, macOS and Linux | Built by CI, unsigned |
 | Audio playback | Next: waits on the probe results |
 | Timecode out: LTC, MIDI Timecode, Art-Net | The encoders are in the `timecode` crate; sending waits on the audio engine |
 | Channel routing on one audio device | Not started |
-| Cue types and the cue table | Planned, not built (the file format already carries them) |
-| CSV and TAB import and export | Planned, not built |
-| Backup, templates | Planned, not built |
+| Cue types, cues on the waveform, the cue list, Timeline Breakdown | Done |
+| Reassigning the playback and cue keys | Done |
+| CSV and TAB import and export | Done |
+| Backup, templates | Done |
 
 ### 1B. Running a show
 
@@ -95,6 +96,11 @@ Things that need the project owner or real hardware before they can be settled:
 
 - The three probe reports from real Windows and Mac machines.
 - The app has not yet been operated by hand on Windows or macOS. In particular, the
-  macOS *Quit* fix and the menu shortcuts are untested there.
+  macOS *Quit* fix and the menu shortcuts are untested there, and so are Option+L,
+  Option+P and Cmd+C, V, A, Z, which the macOS menu may take before the page does.
+- Cues, import, export, templates and backups were tried by hand in a browser page; the
+  desktop build still needs a pass with real dialogs and files on each system.
+- Whether Linux desktops take Ctrl+Alt+L, Ctrl+Alt+P or Ctrl+Alt+arrows for themselves
+  (locking the screen, changing workspace), and which keys to use instead if they do.
 - Code signing: there is no certificate, so the installers warn on first run.
 - Which console to support first in Phase 2.

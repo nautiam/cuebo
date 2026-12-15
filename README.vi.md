@@ -15,10 +15,11 @@ Còn sớm, chưa dùng cho show được. Ứng dụng chưa có bản phát h�
 | Dự án: tạo mới, mở, lưu, danh sách gần đây, hỏi trước khi mất thay đổi | Dùng được |
 | Track: thêm, đổi tên, sắp xếp, màu, frame rate, offset, pre-roll, chỉ lại file nhạc đã chuyển chỗ | Dùng được |
 | Dạng sóng, thước timecode, zoom, dải tổng quan, kim phát, đồng hồ timecode | Dùng được |
-| Phím tắt, undo và redo, cài đặt, tiếng Anh và tiếng Việt | Dùng được |
+| Phím tắt (gán lại được phím của nhóm phát và cue), undo và redo, cài đặt, tiếng Anh và tiếng Việt | Dùng được |
 | Âm thanh | Chưa có: bấm Phát thì kim phát chạy trong im lặng |
 | Phát timecode (LTC, MIDI Timecode, Art-Net) | Chưa có trong ứng dụng; đã có thư viện timecode và công cụ thử phần cứng |
-| Cue, loại cue, nhập và xuất | Chưa có |
+| Loại cue và cue: thả, kéo, đặt nhãn, đánh số, fade, solo, khóa, ẩn, cắt và dán, Tới cue, Timeline Breakdown | Dùng được |
+| Template loại cue, nhập và xuất CSV và TAB, tự sao lưu | Dùng được |
 
 Việc sắp làm nằm ở [lộ trình](docs/roadmap.md).
 

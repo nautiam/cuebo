@@ -1,7 +1,9 @@
 import { useEffect } from "react";
 import { useServices } from "../services";
+import { useSettings } from "../settings/store";
 import { runAction } from "./actions";
-import { allowsRepeat, DEFAULT_KEYMAP, matchAction } from "./keymap";
+import { effectiveKeymap } from "./bindings";
+import { allowsRepeat, matchAction } from "./keymap";
 import { isMac as onMac } from "./platform";
 
 export function useShortcuts(): void {
@@ -10,7 +12,9 @@ export function useShortcuts(): void {
     const isMac = onMac();
     let spaceTaken = false;
     const onKeyDown = (event: KeyboardEvent) => {
-      const action = matchAction(event, DEFAULT_KEYMAP, isMac);
+      // Read each time, so that a key changed in Settings works from the next press.
+      const keymap = effectiveKeymap(useSettings.getState().settings.shortcuts.bindings);
+      const action = matchAction(event, keymap, isMac);
       // A dialog keeps the keyboard to itself.
       if (!action || document.querySelector('[aria-modal="true"]')) return;
       event.preventDefault();

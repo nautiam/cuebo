@@ -151,6 +151,24 @@
   user-select: text;
 }
 
+.banners {
+  position: fixed;
+  top: var(--space-3);
+  left: 50%;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(560px, calc(100vw - 48px));
+  transform: translateX(-50%);
+}
+
+.banners .banner {
+  position: static;
+  width: auto;
+  transform: none;
+}
+
 .banner-text {
   flex: 1;
   min-width: 0;
@@ -192,6 +210,12 @@
   background: var(--bg);
   color: var(--text);
   font-size: var(--text-md);
+}
+
+.field input:disabled,
+.field select:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .field input[aria-invalid="true"] {

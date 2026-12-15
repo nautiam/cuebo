@@ -86,7 +86,9 @@
     "recent": "Recent projects",
     "noRecent": "Projects you open or save will be listed here.",
     "removeRecent": "Remove from list",
-    "tagline": "Place cues on music. Send timecode."
+    "tagline": "Place cues on music. Send timecode.",
+    "cueTypes": "Cue types",
+    "defaultTypes": "Default cue types"
   },
   "unsaved": {
     "title": "Save changes to {{name}}?",
@@ -106,7 +108,13 @@
     "exists": "A file with this name already exists.",
     "dismiss": "Dismiss",
     "opening": "Could not open {{name}}",
-    "saving": "Could not save {{name}}"
+    "saving": "Could not save {{name}}",
+    "readingTemplate": "Could not read the template {{name}}",
+    "notATemplate": "This is not a Cuebo template.",
+    "invalidName": "This name cannot be used as a file name.",
+    "tooLarge": "The file is too large: up to 8 MB and 50,000 rows.",
+    "notText": "This file is not text.",
+    "backingUp": "The project could not be backed up"
   },
   "trackDialog": {
     "newTitle": "New Track",
@@ -192,11 +200,29 @@
       "moveDown": "Move {{column}} down",
       "resetOrder": "Reset Order",
       "resetWidths": "Reset Widths"
-    }
+    },
+    "backup": "Backup",
+    "backupOptions": {
+      "enabled": "Back up automatically",
+      "every": "Back up every (minutes)",
+      "everyError": "Write a whole number of minutes from 1 to 120.",
+      "keep": "Backups to keep for each project",
+      "keepError": "Write a whole number from 1 to 200.",
+      "folder": "Backup folder",
+      "change": "Change Folder…",
+      "useDefault": "Use Default Folder",
+      "now": "Back Up Now",
+      "done": "Backed up to {{path}}",
+      "failed": "Could not back up: {{reason}}"
+    },
+    "shortcuts": "Shortcuts"
   },
   "dialogs": {
     "projectFilter": "Cuebo project",
-    "audioFilter": "Audio"
+    "audioFilter": "Audio",
+    "tableFilter": "Table",
+    "csvFilter": "CSV",
+    "tabFilter": "TAB"
   },
   "cueList": {
     "label": "Cues",
@@ -225,8 +251,8 @@
     "missing": "No cue on this track has the number {{number}}."
   },
   "cues": {
-    "pasteSkipped_one": "{{count}} cue was not pasted: it would land outside the track or on a locked type.",
-    "pasteSkipped_other": "{{count}} cues were not pasted: they would land outside the track or on a locked type."
+    "pasteSkipped_one": "{{count}} cue was not pasted: it would land outside the track, on a cue of its type, or in a type that is locked, hidden or left out of solo.",
+    "pasteSkipped_other": "{{count}} cues were not pasted: they would land outside the track, on a cue of their type, or in a type that is locked, hidden or left out of solo."
   },
   "shortcuts": {
     "labelOnCreate": {
@@ -236,7 +262,67 @@
     "pauseWhileLabelling": {
       "on": "Playback now pauses while you type in a cue.",
       "off": "Playback now keeps going while you type in a cue."
-    }
+    },
+    "slots": {
+      "playPause": "Play / Pause",
+      "skipBack": "Move the playhead back",
+      "skipForward": "Move the playhead forward",
+      "previousCue": "Go to the previous cue",
+      "nextCue": "Go to the next cue",
+      "toTrackStart": "Go to start",
+      "previousTrack": "Previous track",
+      "nextTrack": "Next track",
+      "toggleReturnToStart": "Return to start on stop",
+      "snapCuesToPlayhead": "Bring the selected cues to the playhead",
+      "labelCue": "Label the cue",
+      "fadeCue": "Set the fade of the cue",
+      "dropCue": "Drop a cue of type {{n}}"
+    },
+    "fixed": {
+      "undo": "Undo",
+      "redo": "Redo",
+      "newTrack": "New Track",
+      "openProject": "Open",
+      "save": "Save",
+      "saveAs": "Save As",
+      "editTrack": "Edit Track",
+      "openSettings": "Settings",
+      "deleteCues": "Delete cues",
+      "selectAllCues": "Select all cues",
+      "goToCue": "Go to Cue",
+      "toggleBreakdown": "Timeline Breakdown",
+      "toggleLabelOnCreate": "Label cues when they are created",
+      "togglePauseWhileLabelling": "Pause while labelling",
+      "importCues": "Import Cues",
+      "exportCues": "Export Cues",
+      "toTrackEnd": "Go to end",
+      "copy": "Copy",
+      "cut": "Cut",
+      "paste": "Paste"
+    },
+    "steps": {
+      "title": "Step sizes",
+      "hint": "The move keys step the playhead by the small step. With Shift they take the medium step, with Ctrl or Cmd the large one, and with Alt the selected cues move too.",
+      "small": "Small step",
+      "medium": "Medium step (with Shift)",
+      "large": "Large step (with Ctrl or Cmd)",
+      "smallOf": "small step",
+      "mediumOf": "medium step",
+      "largeOf": "large step",
+      "unitOf": "Unit of the {{step}}",
+      "frames": "Frames",
+      "seconds": "Seconds",
+      "error": "Write a whole number from 1 to 600."
+    },
+    "hint": "Click a key, then press the new one. Delete or Backspace takes the key away; Escape stops. Ctrl, Cmd and Alt combinations, and the keys the page keeps for itself, cannot be used.",
+    "press": "Press a key…",
+    "none": "None",
+    "remove": "Remove the key of {{slot}}",
+    "nowKey": "{{slot}} is now {{key}}.",
+    "noKeyNow": "{{slot}} has no key now.",
+    "fixedRefused": "{{combo}} is already {{action}}, so {{key}} cannot be used for {{slot}}.",
+    "variantRefused": "{{combo}} is already used by {{other}}, so {{key}} cannot be used for {{slot}}.",
+    "moveKeysOnly": "{{slot}} takes a letter or a named key such as Home, with no Shift, digit or punctuation: the same key with Shift, Ctrl or Cmd, and Alt gives its bigger steps."
   },
   "nextCue": {
     "label": "Next cue",
@@ -249,5 +335,93 @@
   },
   "layout": {
     "resizeWaveform": "Resize the waveform"
+  },
+  "templates": {
+    "save": "Save Template…",
+    "load": "Load Template…",
+    "saveTitle": "Save Template",
+    "name": "Template name",
+    "saveButton": "Save",
+    "replaceTitle": "Replace the template {{name}}?",
+    "replaceBody": "The cue types saved in it are replaced with this project's.",
+    "replace": "Replace",
+    "invalidName": "A template name cannot contain / \\ : * ? \" < > |, start or end with a space or a dot, be a device name such as CON or COM1, or be longer than 80 characters.",
+    "saved": "Saved the template {{name}}.",
+    "loadTitle": "Load Template",
+    "loadButton": "Load",
+    "none": "No templates yet. Save one with Save Template… in the project menu.",
+    "loadHint": "Cue types the project already has are skipped.",
+    "loaded_one": "Added {{count}} cue type from {{name}}.",
+    "loaded_other": "Added {{count}} cue types from {{name}}.",
+    "alreadyThere": "Every cue type in {{name}} is already there."
+  },
+  "import": {
+    "menu": "Import Cues…",
+    "title": "Import Cues",
+    "needTrack": "Select a track to import cues into.",
+    "empty": "The file has no rows to import.",
+    "header": "The first row is a header",
+    "preview": "Preview of the first rows",
+    "column": "Column {{n}}",
+    "unused": "Not used",
+    "timeFormat": "Time is written as",
+    "timecode": "Timecode (00:01:30:00)",
+    "seconds": "Seconds (90.5)",
+    "defaultType": "Cue type when the file gives none",
+    "noType": "No cue type can take imported cues. Show or unlock one first.",
+    "willImport_one": "{{count}} cue will be imported.",
+    "willImport_other": "{{count}} cues will be imported.",
+    "skipLine": "Left out: {{details}}.",
+    "button": "Import",
+    "done_one": "Imported {{count}} cue.",
+    "done_other": "Imported {{count}} cues.",
+    "doneSkipped_one": "Imported {{count}} cue. Left out: {{details}}.",
+    "doneSkipped_other": "Imported {{count}} cues. Left out: {{details}}.",
+    "reasons": {
+      "unreadable": "unreadable time: {{count}}",
+      "outside": "outside the track: {{count}}",
+      "locked": "locked type: {{count}}",
+      "hidden": "hidden type or outside solo: {{count}}",
+      "duplicate": "same type and frame as another cue: {{count}}"
+    },
+    "legacyEncoding": "This file is not UTF-8, so accented letters may be wrong. Save it as “CSV UTF-8” in your spreadsheet and import it again."
+  },
+  "export": {
+    "menu": "Export Cues…",
+    "title": "Export Cues",
+    "types": "Cue types",
+    "tracks": "Tracks",
+    "selectAll": "Select All",
+    "format": "Format",
+    "formats": {
+      "csv": "CSV (comma-separated, for spreadsheets)",
+      "tab": "TAB (tab-separated text)"
+    },
+    "perTrack": "One file for each track",
+    "hiddenType": "{{name}} (hidden)",
+    "files_one": "{{count}} file",
+    "files_other": "{{count}} files",
+    "willWrite_one": "{{count}} cue will be written to {{files}}.",
+    "willWrite_other": "{{count}} cues will be written to {{files}}.",
+    "button": "Export",
+    "noCues": "There are no cues to export.",
+    "doneFile_one": "Exported {{count}} cue to {{name}}.",
+    "doneFile_other": "Exported {{count}} cues to {{name}}.",
+    "doneFolder_one": "Exported {{count}} cue to {{files}} in {{folder}}.",
+    "doneFolder_other": "Exported {{count}} cues to {{files}} in {{folder}}.",
+    "doneFolderKept_one": "Exported {{count}} cue to {{files}} in {{folder}}. {{kept}}",
+    "doneFolderKept_other": "Exported {{count}} cues to {{files}} in {{folder}}. {{kept}}",
+    "nothingWritten": "No file was written. {{kept}}",
+    "kept_one": "{{count}} file that was already there was kept.",
+    "kept_other": "{{count}} files that were already there were kept.",
+    "replaceTitle_one": "Replace {{count}} file?",
+    "replaceTitle_other": "Replace {{count}} files?",
+    "replaceBody": "These files are already in the folder:",
+    "keep": "Keep them",
+    "replace": "Replace",
+    "failed": "Could not write {{name}}: {{reason}}",
+    "writtenBefore_one": "{{count}} file was written before it.",
+    "writtenBefore_other": "{{count}} files were written before it.",
+    "keepOne": "Keep it"
   }
 }

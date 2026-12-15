@@ -340,3 +340,55 @@ test("media that fails to decode reports the error; a vanished file counts as mi
     error: { code: "unsupportedMedia" },
   });
 });
+
+test("a backup opens as an unsaved copy named after its project", async () => {
+  const backend = new MemoryBackend();
+  const path = "/Backups/Tour 2026-12-15 21.30.05.cuebo";
+  backend.seedProject(path, sampleProject(["/m/a.wav"]), "Tour");
+  const { services } = await startApp(backend);
+  await act(() => services.lifecycle.openProject(path));
+  expect(useSession.getState()).toMatchObject({ screen: "project", path: null, backupOf: "Tour" });
+  expect(useDocument.getState().dirty).toBe(true);
+  expect(useDocument.getState().document.tracks).toHaveLength(1);
+  // What was opened counts as backed up, until it is edited.
+  expect(useSession.getState().backupBase).toBe(useDocument.getState().document);
+  await waitFor(() => expect(backend.title).toBe("• Tour — Cuebo"));
+  expect(useSettings.getState().settings.recentProjects).not.toContain(path);
+  expect((await backend.loadSettings()).recentProjects).not.toContain(path);
+});
+
+test("saving an opened backup asks where to save, suggesting the name of its project", async () => {
+  const backend = new MemoryBackend();
+  const path = "/Backups/Tour 2026-12-15 21.30.05.cuebo";
+  backend.seedProject(path, sampleProject(), "Tour");
+  const { services } = await startApp(backend);
+  await act(() => services.lifecycle.openProject(path));
+  const pick = vi.spyOn(backend, "pickProjectSavePath");
+  backend.queuePick("/shows/Tour.cuebo");
+  await act(() => services.lifecycle.save());
+  expect(pick).toHaveBeenCalledWith("Tour.cuebo");
+  expect(useSession.getState()).toMatchObject({
+    path: "/shows/Tour.cuebo",
+    backupOf: null,
+    backupBase: null,
+  });
+  expect(useDocument.getState().dirty).toBe(false);
+  await waitFor(() => expect(backend.title).toBe("Tour.cuebo — Cuebo"));
+});
+
+test("opening another project or starting a new one forgets the backup it came from", async () => {
+  const backend = new MemoryBackend();
+  const path = "/Backups/Tour 2026-12-15 21.30.05.cuebo";
+  backend.seedProject(path, sampleProject(), "Tour");
+  backend.seedProject("/shows/b.cuebo", sampleProject());
+  const { services } = await startApp(backend);
+  await act(() => services.lifecycle.openProject(path));
+  expect(useSession.getState().backupOf).toBe("Tour");
+  act(() => useDocument.getState().markSaved());
+  await act(() => services.lifecycle.openProject("/shows/b.cuebo"));
+  expect(useSession.getState()).toMatchObject({ path: "/shows/b.cuebo", backupOf: null });
+  await act(() => services.lifecycle.openProject(path));
+  act(() => useDocument.getState().markSaved());
+  await act(() => services.lifecycle.closeToStart());
+  expect(useSession.getState().backupOf).toBeNull();
+});

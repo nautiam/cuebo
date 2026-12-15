@@ -16,6 +16,7 @@ next is in the [roadmap](roadmap.md).
 - [The waveform](#the-waveform)
 - [Playback and the clock](#playback-and-the-clock)
 - [Cue types](#cue-types)
+- [Backups](#backups)
 - [Undo and redo](#undo-and-redo)
 - [Settings](#settings)
 - [Keyboard shortcuts](#keyboard-shortcuts)
@@ -29,9 +30,11 @@ is in the [README](../README.md#try-it).
 
 ## The start screen
 
-Cuebo opens on a start screen with two buttons and a list:
+Cuebo opens on a start screen with two buttons, a choice and a list:
 
-- **New Project** starts an empty, unsaved project named *Untitled*.
+- **New Project** starts an empty, unsaved project named *Untitled*. The **Cue types**
+  choice beside it starts the project with the seven default cue types or with the
+  types of a [template](#templates).
 - **Open…** asks for a `.cuebo` file.
 - **Recent projects** lists the last ten projects you opened or saved, newest first.
   Click one to open it. **Remove from list** takes a project off the list; it does not
@@ -80,6 +83,8 @@ The project menu (**⋯** at the top of the track list) has:
 | **Open…** | Ctrl/Cmd+O | Opens a `.cuebo` file. |
 | **Save** | Ctrl/Cmd+S | Saves to the project's file. The first time, it asks where. |
 | **Save As…** | Ctrl/Cmd+Shift+S | Saves to a new file and carries on working in that file. |
+| **Save Template…** | | Saves the project's cue types as a [template](#templates). |
+| **Load Template…** | | Adds the cue types of a template that the project does not have yet. |
 | **Close Project** | | Goes back to the start screen. |
 
 If there are unsaved changes when you start, open or close a project, or close the
@@ -245,6 +250,24 @@ name. Names are unique, ignoring capitals, and up to 40 characters. Deleting a t
 has cues asks first, and deletes its cues with it. A locked type cannot be deleted: unlock
 it first. Each change is one undo step.
 
+### Templates
+
+A template is a list of cue types, names and colours, kept on your computer to start
+other projects with.
+
+- **⋯ › Save Template…** in the project menu asks for a name and saves every cue type of
+  the project, hidden ones included, in their order. A name that is already a template
+  asks before it replaces it. A name cannot contain `/ \ : * ? " < > |`, start or end
+  with a space or a dot, be a device name such as `CON` or `COM1`, or be longer than 80
+  characters.
+- **⋯ › Load Template…** adds the template's types that the project does not have yet,
+  matching names and ignoring capitals, as one undo step. A notice says how many were
+  added.
+- On the start screen, pick a template in **Cue types** before **New Project**.
+
+Templates are files in the `Cuebo/Templates` folder of your Documents folder, one
+`.cuebo-template` file each. Copy one to another computer's folder to use it there.
+
 ### Cues on the waveform
 
 Each cue shows on the waveform as a pin and a line in its type's colour, on the first
@@ -273,7 +296,8 @@ plays the list scrolls to keep it in view.
 - Double-click a cell, or click it and press Enter, to edit it. Enter applies and Escape
   puts the old value back. Tab and Shift+Tab apply and move to the next or previous cell;
   the up and down arrows apply and move to the same cell one row up or down. If Cuebo
-  cannot use what you typed, the cell stays open and says why. TIME and CUE TYPE are not
+  cannot use what you typed, the cell stays open and says why. Clicking outside the cell
+  keeps a value Cuebo can use and drops one it cannot. TIME and CUE TYPE are not
   edited here. Cues of a locked type cannot be edited.
 - **CUE** takes a number such as `12` or `12.5`. Type `10+1` to number this cue 10 and
   the cues of the same type below it 11, 12, and so on; with several rows selected, the
@@ -296,9 +320,11 @@ plays the list scrolls to keep it in view.
   is selected, otherwise the one at or before the playhead.
 - **Mod+X, Mod+C and Mod+V** cut, copy and paste the selected cues; the Edit menu does the
   same. Pasted cues go on the selected track with the first cue on the playhead, and are
-  selected. A cue that would land past the end of the track, or on a locked type, is left
-  out, and Cuebo says how many were. A type the track's project does not have yet is
-  added. Copied cues also go on the clipboard as text, one cue a line, with tabs between
+  selected. A cue is left out, and Cuebo says how many were, when it would land past the
+  end of the track, on a cue of its type at the same frame, or in a type that is locked,
+  hidden or left out of solo. A type the project does not have yet is added, except in
+  solo. Cut takes only the cues it removes, so locked cues stay put and are not copied.
+  Copied cues also go on the clipboard as text, one cue a line, with tabs between
   Track, Time, Cue, Type, Label, Fade and Note, ready for a spreadsheet.
 - **Mod+G** opens *Go to Cue*: type a cue number and press Enter to move the playhead to
   that cue on the selected track.
@@ -307,6 +333,109 @@ To type a cue's label as soon as you drop it, turn on **Label cues when they are
 with Mod+Alt+L. Enter keeps the label; Escape keeps the cue without one. To stop the music
 while you type in any cell of the list, turn on **Pause while labelling** with Mod+Alt+P;
 playback goes on when the cell closes. Cuebo says which way each one is now.
+
+### Importing cues
+
+**⋯ › Import Cues…** in the project menu, or Mod+Shift+I, reads a CSV or TAB file into
+the selected track. Cuebo recognises the separator itself (comma, semicolon or tab: the one most of the first
+lines have, so a title line does not matter) and reads UTF-8 files, with or without a byte
+order mark, and UTF-16 files with one. Text in any other encoding is read as Latin-1, and the
+dialog warns that accented letters may be wrong; save the file again as "CSV UTF-8" in
+your spreadsheet and import it. A file larger than 8 MB
+or with more than 50,000 rows, or one that is not text, is refused and the dialog says
+why; nothing changes.
+
+The dialog shows the first eight rows. Above each column, choose what it holds: **TIME**,
+**CUE** (the number), **CUE TYPE**, **LABEL**, **FADE** or **NOTE**, or *Not used*. A field
+is on one column only. Cuebo guesses the columns from the first row when its names are
+`time`, `timecode`, `tc` or `start`; `label`, `name`, `cue name` or `description`; `cue`,
+`cue id`, `cue number`, `number` or `no`; `fade` or `fade time`; `note`, `notes`, `info`
+or `comment`; `type` or `cue type`. Without such names it takes the first column that
+reads as time. **The first row is a header** is ticked when the first row looks like one (a first row
+that holds a time never does); untick it if the first row is a cue. Spaces around a cell are ignored.
+
+- **Time** is a timecode (`01:00:02:00`), which includes the track's offset, or seconds
+  from the start of the track (`2.5` or `2,5`); choose which under **Time is written
+  as**. A timecode that wraps past midnight with the offset is read that way.
+- **Cue type:** a name in the type column picks the type, ignoring capitals. A name the
+  project does not have becomes a new cue type, up to 32 per file, under the same rules as
+  in Cue Types. An empty cell, a name that is refused, or a file with no type column uses
+  **Cue type when the file gives none**, which can only be a type that is shown, not
+  locked, and in solo if you are in solo.
+- **Cue** and **Fade** are read like the cells of the cue list; one that cannot be read
+  leaves that field empty and the cue still comes in.
+
+The dialog says how many cues will come in. A row is left out, and the message after the
+import counts it, when its time cannot be read or lies outside the track (before the
+offset, or after the end of the audio), when its type is locked, hidden or left out of
+solo, or when a cue of that type is already on that frame, on the track or earlier in the
+file. Blank rows are skipped without being counted. The whole import is one undo step and
+the imported cues are selected.
+
+### Exporting cues
+
+**⋯ › Export Cues…** in the project menu, or Mod+Shift+E, writes the cues to a CSV or TAB
+file. The dialog has three parts: the **cue types** to write, the **tracks** (with **Select
+All**), and the **format**. At first every shown type and every track is ticked. A hidden
+type, or one left out of solo, is listed and not ticked; tick it to write its cues. A locked
+type is ticked like any other: exporting only reads. **Export** is off while nothing is left
+to write, and the dialog says how many cues and files it will write.
+
+- **Columns:** `Track`, `Time`, `Cue`, `Type`, `Label`, `Fade`, `Note`, with that header in
+  English whatever the language. Time is the timecode with the track's offset added, as in
+  the cue list. Fade is written as in the cue list (`2`, `1/2` or `+`). Rows follow the
+  order of the tracks, then time. Cells are written as they are: a label such as `+1` or
+  `-3 dB` stays as typed, so a spreadsheet may take it for a formula, but importing the
+  file back gives the same cues.
+- **CSV** is UTF-8 with a byte order mark, so Excel reads accented letters; a cell with a
+  comma, a quote or a line break is put in quotes. **TAB** is UTF-8 without the mark; a tab
+  or a line break inside a cell becomes a space, and a cell with a quote is put in quotes
+  with each quote doubled.
+- **One file** is named after the project (`Show.csv` or `Show.tsv`) and the system's save
+  dialog asks before it replaces a file. A name typed without an ending (`.csv`; `.tsv`,
+  `.tab` or `.txt` for TAB) gets `.csv` or `.tsv` added, and Cuebo then asks itself before
+  it replaces a file of that name. Tick **One file for each track** to choose a folder
+  instead: each file is `Show - 01 Track name.csv`, numbered by the track's place in the
+  project, and a track with no cue to write gets no file. Files already in the folder are
+  named in one question, and replaced only if you say so; the others are kept and the
+  ones already written stay. Characters a file name cannot hold are replaced with `_`.
+- If a file cannot be written, the dialog stays open and says which file and why, and how
+  many files were written before it.
+
+Exporting does not change the project: it is not an undo step and does not mark the project
+as changed. A CSV or TAB file made here can be read with **Import Cues…**.
+
+## Backups
+
+Cuebo copies the open project to a backup folder now and then, so that a crash or a wrong
+turn costs minutes and not the show.
+
+- **When:** every 5 minutes (**Settings > Backup**, 1 to 120), when the project has unsaved
+  changes that the last backup does not have. A project that is saved and unchanged is not
+  backed up, nothing is written on the start screen, and a project that has not changed
+  since its last backup is not written again. A backup you have just opened counts as
+  backed up until you edit it. A backup does not save the project, mark it
+  as saved or add an undo step.
+- **Where:** the `Backups` folder in Cuebo's data folder (`%APPDATA%\io.github.nautiam.cuebo\`
+  on Windows, `~/Library/Application Support/io.github.nautiam.cuebo/` on macOS,
+  `~/.local/share/io.github.nautiam.cuebo/` on Linux), or the folder you choose in
+  Settings; the folder in use is shown there. Each backup is a project file named
+  `<project> 2026-12-15 21.30.05.cuebo`, with the local date and time. An untitled project
+  uses *Untitled* (*Chưa đặt tên* when Cuebo is in Vietnamese). A project name that a file name cannot hold is repaired in the backup's
+  name: `/ \ : * ? " < > |` and control characters become `_`, spaces and dots at the ends
+  go, it is cut to 80 characters, and a Windows device name such as `CON` gets a `_` in
+  front.
+- **How many:** the newest 20 of each project name (1 to 200 in Settings). Older ones are
+  deleted. Only files with that name and a date and time are ever deleted; other files in
+  the folder are left alone. Backups of a project of another name are counted apart.
+- **Back Up Now** in Settings > Backup writes one at once, also with automatic backup off
+  or nothing changed, and says where it went or why it could not.
+- **If a backup cannot be written** (the folder is full, read-only or gone), a message at the top says so once. It is shown again only
+  after a backup has worked in between.
+- **Restoring:** choose **Open…** and pick the backup file. It opens as a copy that was not
+  saved, titled with the project's name and a dot, and is not added to the recent list.
+  **Save** asks where to save it, suggesting `<project>.cuebo`, so a backup is never
+  written over by saving.
 
 ## Undo and redo
 
@@ -325,7 +454,8 @@ The gear button at the left of the bottom bar (or Ctrl/Cmd+,) opens Settings.
   - **Label cues when they are created** and **While labelling** (**Keep playing** or
     **Pause**): the same two settings as Mod+Alt+L and Mod+Alt+P.
   - **Default fade (seconds)**: the fade a new cue gets, from 0 to 3600 seconds; leave it
-    empty for none.
+    empty for none. It is saved when you press Enter or leave the field; a value Cuebo
+    refuses goes back to the saved one.
   - **Countdown to the next and from the previous cue**: the countdown under the clock and
     the next-cue strip.
   - **Return to start on stop**: the same as the button and `R`.
@@ -339,6 +469,12 @@ The gear button at the left of the bottom bar (or Ctrl/Cmd+,) opens Settings.
   **Track numbering** (Number and name, Number only, Name only) and **Go to the start
   when changing tracks**. **Restore Defaults** puts back 30 fps, no pre-roll, number and
   name, and going to the start.
+- **Shortcuts:** the keys of the playback and cue group and the three step sizes; see
+  [Changing keys](#changing-keys). **Restore Defaults** puts back every key and step size.
+- **Backup:** **Back up automatically**, **Back up every (minutes)**, **Backups to keep for
+  each project**, the backup folder (**Change Folder…**, **Use Default Folder**) and **Back Up
+  Now**; see [Backups](#backups). **Restore Defaults** puts back automatic backup every 5
+  minutes, 20 kept, the default folder.
 - **Language:** **Same as the system**, **English** or **Tiếng Việt**. The change
   applies at once. **Restore Defaults** here goes back to **Same as the system**.
 
@@ -347,6 +483,8 @@ Settings are saved as you change them and apply to every project.
 ## Keyboard shortcuts
 
 *Mod* is Cmd on a Mac and Ctrl on Windows and Linux.
+
+These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which can be changed.
 
 | Key | Action |
 |---|---|
@@ -374,6 +512,8 @@ Settings are saved as you change them and apply to every project.
 | Alt+← / Alt+→ (with Shift or Mod for bigger steps) | Move the selected cues and the playhead together |
 | Mod+X / Mod+C / Mod+V | Cut / copy / paste cues |
 | Mod+G | Go to Cue |
+| Mod+Shift+I | Import cues from a CSV or TAB file |
+| Mod+Shift+E | Export cues to a CSV or TAB file |
 | Mod+T | Timeline Breakdown, on or off |
 | Mod+Alt+L | Label cues when they are created, on or off |
 | Mod+Alt+P | Pause while typing in a cue, on or off |
@@ -386,7 +526,36 @@ Things to know:
 - F5 and Ctrl/Cmd+R do nothing, and right-click shows a menu only in text fields. Both
   would otherwise reload the window and drop an unsaved project.
 
-Shortcuts cannot be reassigned yet.
+### Changing keys
+
+**Settings > Shortcuts** lists the keys of the playback and cue group. Click one, press the
+new key, and it works at once. **Delete** or **Backspace** while a key waits (or the **×**
+beside it) takes the key away and leaves the action with no key; **Escape**, or a click
+elsewhere, stops waiting and changes nothing.
+
+- **What can be changed:** Play / Pause, the two move keys, previous and next cue, go to
+  start, previous and next track, return to start on stop, bring the cues to the playhead,
+  label, fade, and the ten keys that drop a cue of the first ten types. A slot takes one key,
+  with Shift if you like, but not Ctrl, Cmd or Alt combinations.
+- **The move keys carry the rest.** The key you give *Move the playhead back* is the small
+  step, with Shift the medium step, with Ctrl or Cmd the large step, and with Alt (and Shift,
+  and Ctrl or Cmd) the same steps that move the selected cues too. So these two take only a
+  letter or a named key such as Home, with no Shift, no digit and no punctuation, and a key
+  that would turn one of those into a shortcut that cannot be changed is refused: `S` would
+  make Ctrl or Cmd+S, which saves, and `Z` Ctrl or Cmd+Z, which undoes. The message says
+  which shortcut it would be.
+- **A key someone else has** is taken from that slot, which is then left with no key, and a
+  message says so. A key that would be one of the move keys' Shift, Ctrl, Cmd or Alt
+  variants is refused instead, and the message says whose.
+- **What cannot be changed:** every shortcut with Ctrl or Cmd (new, open, save, undo, cut,
+  copy, paste, select all, Go to Cue, Timeline Breakdown, import, export and the two label
+  settings), Delete and Backspace. Typing in a text field still never runs a changed key.
+- **Step sizes** are in the same section: the amount of each step, a whole number from 1
+  to 600, in frames or in seconds. It is saved when you press Enter or leave the field, and
+  a value Cuebo refuses goes back to the saved one.
+- **Restore Defaults** puts back every key and the three step sizes at once.
+
+The keys shown on the cue type bar follow the keys you chose.
 
 ## When something goes wrong
 
@@ -404,6 +573,10 @@ from making your computer log in to a server of their choosing.
 
 ### Messages
 
+Messages appear at the top of the window. One that only reports what happened (cues
+imported, cues left out, files skipped) goes away after 8 seconds; an error stays until
+you click **Dismiss**.
+
 | Message | What it means |
 |---|---|
 | *This is not a Cuebo project file.* | The file is not a `.cuebo` project, whatever its name. |
@@ -412,6 +585,7 @@ from making your computer log in to a server of their choosing.
 | *The file could not be read or written.* | The disk, the folder's permissions, or a file that is gone. |
 | *This audio format is not supported.* | Cuebo could not recognise the file as audio it can read. |
 | *This audio file could not be read.* | The file was recognised but is damaged. |
+| *This is not a Cuebo template.* | The file in the templates folder is not a template, or is from a newer Cuebo, or holds a type Cuebo refuses. |
 
 ### Other things
 
@@ -437,6 +611,8 @@ A longer list of what differs from CuePoints, and what is not there yet, is in
 | What | Where |
 |---|---|
 | Projects | Where you save them, as `.cuebo` files. The format is described in [project-file-format.md](project-file-format.md). |
+| Templates | `Documents/Cuebo/Templates/`, one `.cuebo-template` file each. |
+| Backups | The `Backups` folder in Cuebo's data folder, or the folder chosen in Settings > Backup; see [Backups](#backups). |
 | Settings and the recent list | `settings.json` in Cuebo's configuration folder (below). |
 
 | System | Configuration folder |

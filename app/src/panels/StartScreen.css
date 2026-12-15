@@ -109,3 +109,13 @@
   height: 34px;
   padding: 0 var(--space-4);
 }
+
+.start-actions .start-template {
+  max-width: 220px;
+  height: 34px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--text);
+}

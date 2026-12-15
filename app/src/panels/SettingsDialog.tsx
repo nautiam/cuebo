@@ -1,6 +1,6 @@
 import i18n from "i18next";
 import { ChevronDown, ChevronUp } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   DEFAULT_SETTINGS,
@@ -14,14 +14,18 @@ import { Modal } from "../components/Modal";
 import { formatSeconds, parseSeconds } from "../document/cueText";
 import { parsePreRoll } from "../document/model";
 import { resolveLanguage } from "../i18n";
+import type { BackupResult } from "../project/backup";
+import { useSession } from "../project/session";
+import { useServices } from "../services";
 import { updateSection, updateSettings, useSettings } from "../settings/store";
 import { rateOptionLabel } from "../timecode/labels";
 import { FRAME_RATES } from "../timecode/timecode";
 import "./settings.css";
+import { ShortcutSettings } from "./ShortcutSettings";
 import { useUi } from "./ui";
 
-type Section = "cues" | "tracks" | "language";
-const SECTIONS: Section[] = ["cues", "tracks", "language"];
+type Section = "cues" | "tracks" | "shortcuts" | "backup" | "language";
+const SECTIONS: Section[] = ["cues", "tracks", "shortcuts", "backup", "language"];
 
 export function SettingsDialog() {
   const open = useUi((state) => state.settingsOpen);
@@ -74,6 +78,10 @@ function SettingsBody() {
             <CueSettings />
           ) : section === "tracks" ? (
             <TrackDefaults />
+          ) : section === "shortcuts" ? (
+            <ShortcutSettings />
+          ) : section === "backup" ? (
+            <BackupSettings />
           ) : (
             <LanguageChoice />
           )}
@@ -116,6 +124,14 @@ function CueSettings() {
   const fadeOf = (seconds: number | null) => (seconds === null ? "" : formatSeconds(seconds));
   const [fadeText, setFadeText] = useState(fadeOf(cues.defaultFadeSeconds));
   const fade = parseSeconds(fadeText);
+  // Saved when the field is left or on Enter; a refused text goes back to what is saved.
+  const saveFade = () => {
+    if (fade.ok) {
+      if (fade.value !== cues.defaultFadeSeconds) set({ defaultFadeSeconds: fade.value });
+    } else {
+      setFadeText(fadeOf(cues.defaultFadeSeconds));
+    }
+  };
 
   const columns = cues.columns;
   const moveColumn = (index: number, step: -1 | 1) => {
@@ -158,10 +174,10 @@ function CueSettings() {
             value={fadeText}
             placeholder={t("settings.cueOptions.noFade")}
             aria-invalid={!fade.ok}
-            onChange={(event) => {
-              setFadeText(event.target.value);
-              const parsed = parseSeconds(event.target.value);
-              if (parsed.ok) set({ defaultFadeSeconds: parsed.value });
+            onChange={(event) => setFadeText(event.target.value)}
+            onBlur={saveFade}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") saveFade();
             }}
           />
           {!fade.ok ? (
@@ -351,6 +367,167 @@ function TrackDefaults() {
             trackDefaults: { ...DEFAULT_SETTINGS.trackDefaults },
             tracks: { ...DEFAULT_SETTINGS.tracks },
           });
+        }}
+      />
+    </>
+  );
+}
+
+const WHOLE = /^\d+$/;
+
+// A whole number from `low` to `high`, or null: the settings file holds these as integers.
+function wholeNumber(text: string, low: number, high: number): number | null {
+  const trimmed = text.trim();
+  if (!WHOLE.test(trimmed)) return null;
+  const value = Number(trimmed);
+  return value >= low && value <= high ? value : null;
+}
+
+function BackupSettings() {
+  const { t } = useTranslation();
+  const { backend, backups } = useServices();
+  const backup = useSettings((state) => state.settings.backup);
+  const projectOpen = useSession((state) => state.screen === "project");
+  const [folder, setFolder] = useState<string | null>(null);
+  const [everyText, setEveryText] = useState(String(backup.intervalMinutes));
+  const [keepText, setKeepText] = useState(String(backup.keep));
+  const [result, setResult] = useState<BackupResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const set = (patch: Partial<Settings["backup"]>) => void updateSection("backup", patch);
+
+  const showFolder = useCallback(async () => {
+    try {
+      setFolder(await backend.backupFolder());
+    } catch {
+      setFolder(null);
+    }
+  }, [backend]);
+  useEffect(() => void showFolder(), [showFolder]);
+  // The folder in use is the shell's to say, so it is asked again after each change.
+  const setFolderChoice = async (next: string | null) => {
+    await updateSection("backup", { folder: next });
+    await showFolder();
+  };
+
+  const every = wholeNumber(everyText, 1, 120);
+  const keep = wholeNumber(keepText, 1, 200);
+  const saveEvery = () => {
+    if (every !== null && every !== backup.intervalMinutes) set({ intervalMinutes: every });
+    else if (every === null) setEveryText(String(backup.intervalMinutes));
+  };
+  const saveKeep = () => {
+    if (keep !== null && keep !== backup.keep) set({ keep });
+    else if (keep === null) setKeepText(String(backup.keep));
+  };
+
+  const change = async () => {
+    const picked = await backend.pickFolder();
+    if (picked) await setFolderChoice(picked);
+  };
+
+  const backUpNow = async () => {
+    setBusy(true);
+    setResult(null);
+    try {
+      setResult(await backups.runNow());
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <div className="settings-list">
+        <Check
+          label={t("settings.backupOptions.enabled")}
+          checked={backup.enabled}
+          onChange={(enabled) => set({ enabled })}
+        />
+        <label className="field settings-narrow">
+          {t("settings.backupOptions.every")}
+          <input
+            type="text"
+            inputMode="numeric"
+            className="tabular"
+            disabled={!backup.enabled}
+            value={everyText}
+            aria-invalid={every === null}
+            onChange={(event) => setEveryText(event.target.value)}
+            onBlur={saveEvery}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") saveEvery();
+            }}
+          />
+          {every === null ? (
+            <span className="field-error">{t("settings.backupOptions.everyError")}</span>
+          ) : null}
+        </label>
+        <label className="field settings-narrow">
+          {t("settings.backupOptions.keep")}
+          <input
+            type="text"
+            inputMode="numeric"
+            className="tabular"
+            disabled={!backup.enabled}
+            value={keepText}
+            aria-invalid={keep === null}
+            onChange={(event) => setKeepText(event.target.value)}
+            onBlur={saveKeep}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") saveKeep();
+            }}
+          />
+          {keep === null ? (
+            <span className="field-error">{t("settings.backupOptions.keepError")}</span>
+          ) : null}
+        </label>
+        <fieldset className="settings-choices">
+          <legend>{t("settings.backupOptions.folder")}</legend>
+          <span className="settings-path">{folder}</span>
+          <div className="settings-buttons">
+            <button type="button" className="button" onClick={() => void change()}>
+              {t("settings.backupOptions.change")}
+            </button>
+            <button
+              type="button"
+              className="button"
+              disabled={backup.folder === null}
+              onClick={() => void setFolderChoice(null)}
+            >
+              {t("settings.backupOptions.useDefault")}
+            </button>
+          </div>
+        </fieldset>
+        <div className="field">
+          <div className="settings-buttons">
+            <button
+              type="button"
+              className="button"
+              disabled={!projectOpen || busy}
+              onClick={() => void backUpNow()}
+            >
+              {t("settings.backupOptions.now")}
+            </button>
+          </div>
+          {result?.ok ? (
+            <p className="settings-path" role="status">
+              {t("settings.backupOptions.done", { path: result.path })}
+            </p>
+          ) : null}
+          {result && !result.ok ? (
+            <p className="field-error" role="alert">
+              {t("settings.backupOptions.failed", {
+                reason: `${t(`errors.${result.error.code}`)} ${result.error.message}`,
+              })}
+            </p>
+          ) : null}
+        </div>
+      </div>
+      <RestoreDefaults
+        onClick={() => {
+          setEveryText(String(DEFAULT_SETTINGS.backup.intervalMinutes));
+          setKeepText(String(DEFAULT_SETTINGS.backup.keep));
+          void updateSection("backup", { ...DEFAULT_SETTINGS.backup }).then(showFolder);
         }}
       />
     </>

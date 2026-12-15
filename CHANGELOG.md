@@ -88,13 +88,54 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   which of CUE, FADE and NOTE show and in what order (with Reset Order and Reset Widths).
   Settings > Tracks adds track numbering and going to the start when changing tracks.
 - Dialogs keep Tab inside them, and Escape closes only the dialog on top.
-- Pasting skips cues another program wrote with a colour, fade or number the project
-  file would refuse, and AltGr characters typed in a text field no longer work as
+- Templates: Save Template… and Load Template… in the project menu keep the cue types,
+  names and colours, in `Documents/Cuebo/Templates`. Loading adds only the types the
+  project does not have. The start screen can start a new project from a template.
+- Import Cues… (project menu, Mod+Shift+I): reads a CSV or TAB file into the selected
+  track, after a step where you say which column is the time, cue number, type, label,
+  fade and note. Rows with a time that cannot be read or outside the track, in a locked,
+  hidden or non-solo type, or on the frame of a cue of the same type are left out and
+  counted; new type names add cue types. One undo step, and the imported cues are selected.
+- Export Cues… (project menu, Mod+Shift+E): writes cues to a CSV or TAB file, as one file
+  or one file for each track. Choose the cue types and tracks; the time includes the track's
+  offset; CSV has a byte order mark for Excel. Files already in the folder are named and
+  replaced only after a yes. A file name typed without an ending gets `.csv` or `.tsv`.
+  It does not change the project.
+- Settings > Shortcuts: the keys of the playback and cue group can be changed (click a key and
+  press the new one; Delete or Backspace takes it away) and the three step sizes set, in
+  frames or seconds. The two move keys carry their Shift, Ctrl or Cmd, and Alt variants, so
+  they take only a letter or a named key, and a key that would make a shortcut that
+  cannot be changed (`S` is Ctrl or Cmd+S) is refused with the reason. The keys on the cue
+  type bar follow. Shortcuts with Ctrl or Cmd, Delete and Backspace stay as they are.
+- Import Cues…: the separator is the one most of the first lines have, so a title line or a
+  line with one cell no longer makes a semicolon or TAB file read as one column. A file that
+  is not UTF-8 or UTF-16 is read as Latin-1 and the dialog warns that accented letters may be
+  wrong.
+- The cue list stays quick with thousands of cues selected (after an import, Select All, or a
+  large paste).
+- Opening a backup and leaving it alone no longer makes the next automatic backup a copy of it
+  (which pushed the oldest backup out); it is backed up again once edited. A first row such as
+  `00:00:01:00,Start` in an imported file is a cue, not a header.
+- Automatic backup: every 5 minutes, when the project has unsaved changes that no backup
+  has yet, Cuebo writes `<project> <date> <time>.cuebo` to a `Backups` folder in its data
+  folder (or the folder chosen in Settings > Backup) and keeps the newest 20 of each
+  project name. It does not save the project or mark it saved. **Back Up Now**, the
+  interval, the count and the folder are in Settings > Backup. A backup that cannot be
+  written is reported once at the top. Opening a backup gives an unsaved copy named after
+  its project, which Save asks where to put, and which is not added to the recent list.
+  A project name that is long or holds characters a file name cannot have is backed up
+  under a repaired name.
+- Pasting skips cues that would land on a cue of their type or in a hidden type or one
+  left out of solo, and cues another program wrote with a colour, fade, number or offset
+  the project file would refuse; cut takes only the cues it removes, and AltGr characters typed in a text field no longer work as
   shortcuts.
 - The track dialog has Duplicate Track (the copy comes after the original, with its
   cues), Previous Track and Next Track. Go to End is on the playback bar. With going to
   the start turned off, changing track keeps the time position. The track list follows
   the track numbering setting.
+- A message that only reports what happened (cues imported or left out, files skipped)
+  goes away after 8 seconds, so it no longer covers the cue type bar; errors stay until
+  dismissed.
 
 **Timecode library and hardware probe** (2026-12-15)
 
@@ -112,6 +153,13 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Fixed
 
+- Switching to another window while a cue cell is open no longer closes the cell, saves
+  it or starts the music again.
+- Tab past the last cue cell leaves the keyboard focus on that cell, not on the page.
+- The default fade in Settings > Cues is saved when you press Enter or leave the field,
+  not on every key, so a half-typed number is not kept.
+- The Timeline Breakdown scrolls when there are more cue types than fit.
+- A paste that adds no cue keeps the cues you had selected.
 - macOS: *Quit* (Cmd+Q) asks about unsaved changes instead of quitting at once. Not yet
   confirmed on a Mac.
 - Reloading the page inside the app window (F5, Ctrl/Cmd+R, or *Reload* in the

@@ -244,3 +244,47 @@ const blank = {
   fadeToNext: false,
   note: "",
 };
+
+test("pasting into a hidden type or one left out of solo is skipped and counted", () => {
+  const base = doc([cue("a", 0), cue("b", 10, "sound")], {
+    cueTypes: [type("light", "Lighting"), type("sound", "Sound", { hidden: true })],
+  });
+  const clip = clipFromCues(base, ["a", "b"]) as CueClip;
+  const hidden = pasteClip(base, clip, "t1", 100, null, ids());
+  expect(hidden.doc.cues.slice(2).map((c) => c.typeId)).toEqual(["light"]);
+  expect(hidden.skipped).toBe(1);
+
+  const lasers: CueClip = {
+    rate: "30",
+    cues: [
+      { ...blank, type: { name: "Lighting", color: "#000000" }, offsetFrames: 0 },
+      { ...blank, type: { name: "Lasers", color: "#00FF00" }, offsetFrames: 5 },
+    ],
+  };
+  const soloed = pasteClip(doc(), lasers, "t1", 100, null, ids(), ["sound"]);
+  expect(soloed).toMatchObject({ ids: [], skipped: 2 });
+  const inSolo = pasteClip(doc(), lasers, "t1", 100, null, ids(), ["light"]);
+  expect(inSolo.skipped).toBe(1);
+  expect(inSolo.doc.cueTypes.map((t) => t.name)).toEqual(["Lighting", "Sound", "Pyro"]);
+});
+
+test("a pasted cue that would land on a cue of its type is skipped and counted", () => {
+  const base = doc([cue("a", 100), cue("b", 130, "sound")]);
+  const clip = clipFromCues(base, ["a", "b"]) as CueClip;
+  const again = pasteClip(base, clip, "t1", 100, null, ids());
+  expect(again).toMatchObject({ ids: [], skipped: 2 });
+  // The cue of the other type on that frame is not in the way.
+  const shifted = pasteClip(base, clip, "t1", 70, null, ids());
+  expect(shifted.doc.cues.slice(2).map((c) => [c.frame, c.typeId])).toEqual([
+    [70, "light"],
+    [100, "sound"],
+  ]);
+  const twice: CueClip = {
+    rate: "30",
+    cues: [
+      { ...blank, type: { name: "Sound", color: "#000000" }, offsetFrames: 0 },
+      { ...blank, type: { name: "Sound", color: "#000000" }, offsetFrames: 0 },
+    ],
+  };
+  expect(pasteClip(base, twice, "t1", 400, null, ids())).toMatchObject({ skipped: 1 });
+});

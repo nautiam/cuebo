@@ -77,16 +77,41 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Countdown | shown both under the clock (previous and next) and as a next-cue strip with a large count above the track details; it counts the cues the list shows, so solo narrows it |
 | Colour of the countdown | the next cue's type colour in its last five seconds |
 | Timeline Breakdown | takes the place of the track details; one lane per shown type in the bar's order; a click selects the cue and moves the playhead |
+| Import: separator and header | CSV or TAB; the separator is the one most of the first lines have; the first row is a header when its names are known or the second row is the first to hold a time, and never when it holds a time itself; one tick to correct it |
+| Import: text encoding | UTF-8 with or without a byte-order mark; UTF-16 only with one; any other file is read as Latin-1 and the dialog warns that accented letters may be wrong |
+| Import: time | a timecode includes the track's offset; seconds count from the start of the track; a time before the offset, or after the end of the audio, is left out; with no audio length, a time before the offset is left out unless it wraps past midnight within twelve hours |
+| Import: cue type | a name in the type column picks the type, a new name adds one (32 at most per file); an empty or refused name uses the type chosen in the dialog, which cannot be hidden, locked or out of solo |
+| Import: rows left out | unreadable time, outside the track, locked type, hidden type or out of solo, same type and frame as another cue; counted in a message |
+| Import: a cue number or fade that cannot be read | that field stays empty and the cue comes in |
+| Import: one undo step | the imported cues are selected afterwards |
+| Export: what is ticked at first | every track and every shown type; a hidden type or one out of solo is listed and not ticked; a locked type is ticked |
+| Export: file names | `<project>.csv` or `<project>.tsv`; with one file for each track `<project> - 01 <track>.csv`, numbered by the track's place in the project; characters a file name cannot hold become `_`, names are cut to 120 characters |
+| Export: a track with no cue to write | gets no file; Export is off when no cue is left |
+| Export: files already in the folder | named in one question; a no keeps them and everything else is still written |
+| Export: a cell that starts with `=`, `+`, `-` or `@` | written as typed, not changed for spreadsheets, so that it imports back as the same cue |
+| Backup: when | every 5 minutes while the project has unsaved changes the last backup does not have; nothing on the start screen; a saved, unchanged project is not backed up; a backup never saves the project, marks it saved or adds an undo step |
+| Backup: how many | the newest 20 for each project name, by the time in the name; only files named `<name> <date> <time>.cuebo` in the folder are ever deleted |
+| Backup: the name of a project | its file name without `.cuebo`, or *Untitled* (*Chưa đặt tên* in Vietnamese), repaired so that every system takes it: forbidden and control characters become `_`, ends trimmed, cut to 80 characters, `_` in front of a Windows device name |
+| Backup: a failure | one message at the top, shown again only after a backup worked in between |
+| Backup: opening one | an unsaved copy named after its project, not in the recent list; Save asks where to save; it is not backed up again until you change it |
+| Shortcuts: what can be reassigned | the playback and cue group (22 keys); the shortcuts with Ctrl or Cmd, Delete and Backspace are fixed |
+| Shortcuts: the two move keys | their Shift, Ctrl or Cmd, and Alt variants follow the key; they take a letter or a named key only (no digit, no punctuation, no Shift), and a key that would make a fixed shortcut (`S`, `Z`, `C`, `X`, `V`, `A`, …) is refused |
+| Shortcuts: a key another slot has | taken from that slot, which is left with no key; a key that is a variant of a move key is refused, both ways round |
+| Shortcuts: a settings file with a clash | a key written in the file beats a stock key; between two written keys the earlier slot in the list keeps it; an unusable value is ignored and the stock key stays |
+| Shortcuts: Restore Defaults | puts back every key and the three step sizes, without asking |
 | Waveform share of the height | 60 % at first, from 30 % to 80 %; ↑ and ↓ on the focused edge change it by 5 % |
 
 ## Not there yet
 
 - No sound and no timecode output: the playhead runs on a clock until the playback engine lands.
-- No templates, import or export.
 - One media slot per track (audio). The project file already has room for the other two.
 - No Edit All Tracks: the track dialog changes one track at a time, with Previous Track and Next Track to go through them.
 - Go to End has a button and no default key.
-- Shortcuts cannot be reassigned.
-- Settings has only the Cues, Tracks and Language sections.
+- Settings has no Audio Output or Timecode section yet.
+- Cue types are shown or hidden for the whole project, not for each track.
+- No TRIGGER, TRIGDELAY, OSC or COMMAND columns, no XML import, no export to lighting consoles, and no audio file with LTC.
+- TIME in the cue list cannot be typed, there is no box-select of cues, and the cue list draws every row, so a track with thousands of cues is slower to scroll.
+- The macOS menu has no items for the new cue commands (import, export, templates); they are in the project menu and on their keys.
+- The window cannot be made narrower than 1024 × 640.
 - At the deepest zoom the waveform is drawn in steps of 256 samples.
 - The builds are not signed, so Windows and macOS warn before the first run.

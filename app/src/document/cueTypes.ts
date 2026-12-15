@@ -11,16 +11,24 @@ export function findCueTypeByName(doc: ProjectDocument, name: string): CueType |
   return doc.cueTypes.find((type) => sameName(type.name, name));
 }
 
-export function checkCueTypeName(
-  doc: ProjectDocument,
+export function checkNameAmong(
+  types: readonly CueType[],
   name: string,
   exceptId?: string,
 ): NameProblem | null {
   const trimmed = name.trim();
   if (trimmed === "") return "empty";
   if ([...trimmed].length > CUE_TYPE_NAME_MAX) return "tooLong";
-  const other = doc.cueTypes.some((type) => type.id !== exceptId && sameName(type.name, trimmed));
+  const other = types.some((type) => type.id !== exceptId && sameName(type.name, trimmed));
   return other ? "duplicate" : null;
+}
+
+export function checkCueTypeName(
+  doc: ProjectDocument,
+  name: string,
+  exceptId?: string,
+): NameProblem | null {
+  return checkNameAmong(doc.cueTypes, name, exceptId);
 }
 
 export function nextCueTypeColor(doc: ProjectDocument): string {

@@ -102,3 +102,47 @@ test("fileName handles / and \\ separators", () => {
   expect(backend.fileName("/a/b c.wav")).toBe("b c.wav");
   expect(backend.fileName("plain.wav")).toBe("plain.wav");
 });
+
+test("template names follow the same rules as the desktop shell", async () => {
+  const backend = new MemoryBackend();
+  for (const name of ["Tour 2027", "Đèn chính"]) {
+    await backend.saveTemplate(name, [], "create");
+  }
+  expect(await backend.listTemplates()).toEqual(["Tour 2027", "Đèn chính"]);
+  const refused = ["", "  ", ".", "..", "a/b", "a\\b", "a:b", "a*b", "a?b", 'a"b', "a<b", "a>b"];
+  refused.push("a|b", "a\nb", "a.", " a", "CON", "com1", "LPT9", "x".repeat(81));
+  for (const name of refused) {
+    await expect(backend.saveTemplate(name, [], "create")).rejects.toMatchObject({
+      code: "invalidName",
+    });
+  }
+  await expect(backend.saveTemplate("Tour 2027", [], "create")).rejects.toMatchObject({
+    code: "exists",
+  });
+});
+
+test("MemoryBackend keeps written tables and can be seeded with one", async () => {
+  const backend = new MemoryBackend();
+  const table = { delimiter: "semicolon" as const, rows: [["a", "b"], ["1"]] };
+  backend.seedTable("/in/cues.csv", table);
+  expect(await backend.readTable("/in/cues.csv")).toEqual(table);
+  await expect(backend.readTable("/in/none.csv")).rejects.toMatchObject({ code: "io" });
+  backend.seedTable("/in/big.csv", { code: "tooLarge", message: "the table is too large" });
+  await expect(backend.readTable("/in/big.csv")).rejects.toMatchObject({ code: "tooLarge" });
+
+  const out = { delimiter: "comma" as const, rows: [["x"]] };
+  await backend.writeTable("/out/a.csv", out, "create");
+  expect(backend.writtenTable("/out/a.csv")).toEqual(out);
+  await expect(backend.writeTable("/out/a.csv", out, "create")).rejects.toMatchObject({
+    code: "exists",
+  });
+  await expect(
+    backend.writeTable("/out/b.csv", { ...out, delimiter: "semicolon" }, "replace"),
+  ).rejects.toMatchObject({ code: "io" });
+  backend.queuePick("/out");
+  expect(await backend.pickFolder()).toBe("/out");
+  backend.queuePick("/in/cues.csv");
+  expect(await backend.pickTableToImport()).toBe("/in/cues.csv");
+  backend.queuePick("/out/c.tab");
+  expect(await backend.pickTableSavePath("c.tab", "tab")).toBe("/out/c.tab");
+});

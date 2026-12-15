@@ -15,6 +15,8 @@ export type Action =
   | "openProject"
   | "save"
   | "saveAs"
+  | "importCues"
+  | "exportCues"
   | "editTrack"
   | "openSettings"
   | "undo"
@@ -69,6 +71,8 @@ export const DEFAULT_KEYMAP: Record<Action, string[]> = {
   openProject: ["Mod+O"],
   save: ["Mod+S"],
   saveAs: ["Mod+Shift+S"],
+  importCues: ["Mod+Shift+I"],
+  exportCues: ["Mod+Shift+E"],
   editTrack: ["Mod+E"],
   openSettings: ["Mod+,"],
   undo: ["Mod+Z"],
@@ -162,7 +166,8 @@ function altName(event: KeyboardEvent): string {
   );
 }
 
-function pressed(event: KeyboardEvent, isMac: boolean): string | null {
+/** The combination an event stands for, as the keymap writes it. */
+export function comboOf(event: KeyboardEvent, isMac: boolean): string | null {
   const mod = isMac ? event.metaKey : event.ctrlKey;
   const otherModifier = isMac ? event.ctrlKey : event.metaKey;
   if (otherModifier) return null;
@@ -180,7 +185,7 @@ export function matchAction(
   keymap: Record<Action, string[]>,
   isMac: boolean,
 ): Action | null {
-  const combo = pressed(event, isMac);
+  const combo = comboOf(event, isMac);
   if (!combo) return null;
   const typing = takesText(event.target);
   // AltGr reports Ctrl and Alt on Windows and Linux; in a text field it types a character.

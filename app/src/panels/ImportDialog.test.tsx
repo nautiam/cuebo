@@ -1,0 +1,330 @@
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { expect, test } from "vitest";
+import { MemoryBackend } from "../backend/memory";
+import type { BackendError, MediaAnalysis, Table } from "../backend/port";
+import { useDocument } from "../document/store";
+import { useSession } from "../project/session";
+import { openApp, sampleProject, startApp } from "../test/app";
+import { useUi } from "./ui";
+
+const FILE = "/in/cues.csv";
+
+function silence(sampleRate: number, seconds: number): MediaAnalysis {
+  const buckets = Math.ceil((sampleRate * seconds) / 256);
+  return {
+    sampleRate,
+    channels: 2,
+    frames: sampleRate * seconds,
+    framesPerBucket: 256,
+    min: new Float32Array(buckets),
+    max: new Float32Array(buckets),
+  };
+}
+
+const csv = (rows: string[][]): Table => ({ delimiter: "comma", rows });
+
+async function open(
+  table: Table | BackendError | null,
+  tracks: (string | null)[] = ["/music/song.wav"],
+) {
+  const backend = new MemoryBackend();
+  backend.seedMedia("/music/song.wav", silence(48000, 60));
+  if (table) backend.seedTable(FILE, table);
+  const app = await openApp(sampleProject(tracks), backend);
+  if (tracks.length === 0) return app;
+  await waitFor(() => expect(app.services.transport.getState().trackId).not.toBeNull());
+  await screen.findByTestId("timeline-wave");
+  return app;
+}
+
+async function start(app: Awaited<ReturnType<typeof open>>, how: "keys" | "menu" = "keys") {
+  app.backend.queuePick(FILE);
+  if (how === "keys") {
+    await app.user.keyboard("{Control>}{Shift>}i{/Shift}{/Control}");
+  } else {
+    await app.user.click(screen.getByRole("button", { name: "Project menu" }));
+    await app.user.click(screen.getByRole("menuitem", { name: "Import Cues…" }));
+  }
+  return within(await screen.findByRole("dialog", { name: "Import Cues" }));
+}
+
+const cues = () => useDocument.getState().document.cues;
+const status = (dialog: ReturnType<typeof within>) => dialog.getByRole("status").textContent ?? "";
+
+const SAMPLE = csv([
+  ["Time", "Cue", "Type", "Label", "Fade", "Note"],
+  ["00:00:01:00", "1", "Lighting", "Open", "2", "first"],
+  ["00:00:02:00", "2", "Sound", "Bang", "", ""],
+  ["00:00:03:00", "", "", "Quiet", "+", ""],
+  ["00:00:04:00", "", "", "", "", ""],
+  ["00:00:05:00", "", "", "", "", ""],
+  ["00:00:06:00", "", "", "", "", ""],
+  ["00:00:07:00", "", "", "", "", ""],
+  ["00:00:08:00", "", "", "", "", ""],
+  ["00:00:09:00", "", "", "", "", ""],
+  ["00:00:10:00", "", "", "", "", ""],
+]);
+
+test("Mod+Shift+I and the menu item open the import", async () => {
+  const app = await open(SAMPLE);
+  const first = await start(app, "keys");
+  await app.user.click(first.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await start(app, "menu");
+  expect(useUi.getState().importOpen).toBe(true);
+});
+
+test("a cancelled file pick opens nothing", async () => {
+  const app = await open(SAMPLE);
+  app.backend.queuePick(null);
+  await app.user.keyboard("{Control>}{Shift>}i{/Shift}{/Control}");
+  await waitFor(() => expect(useUi.getState().importOpen).toBe(false));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("without a selected track the command says to select one", async () => {
+  const app = await open(SAMPLE, []);
+  app.backend.queuePick(FILE);
+  await app.user.keyboard("{Control>}{Shift>}i{/Shift}{/Control}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(useSession.getState().notice).toMatchObject({ kind: "info", key: "import.needTrack" });
+  expect(screen.getByRole("status").textContent).toContain("Select a track to import cues into.");
+});
+
+test("shows the first rows, the guessed columns and the number of cues that will come in", async () => {
+  const app = await open(SAMPLE);
+  const dialog = await start(app);
+  const table = dialog.getByRole("table", { name: "Preview of the first rows" });
+  // The header row and seven data rows.
+  expect(within(table).getAllByRole("row")).toHaveLength(1 + 8);
+  expect(within(table).queryByText("00:00:09:00")).toBeNull();
+  const use = (n: number) =>
+    (dialog.getByRole("combobox", { name: `Column ${n}` }) as HTMLSelectElement).value;
+  expect([1, 2, 3, 4, 5, 6].map(use)).toEqual(["time", "number", "type", "label", "fade", "note"]);
+  expect(
+    (dialog.getByRole("checkbox", { name: "The first row is a header" }) as HTMLInputElement)
+      .checked,
+  ).toBe(true);
+  expect(status(dialog)).toBe("10 cues will be imported.");
+});
+
+test("changing a column or the header tick updates the count", async () => {
+  const app = await open(SAMPLE);
+  const dialog = await start(app);
+  await app.user.click(dialog.getByRole("checkbox", { name: "The first row is a header" }));
+  expect(status(dialog)).toContain("10 cues will be imported.");
+  expect(status(dialog)).toContain("unreadable time: 1");
+  await app.user.selectOptions(dialog.getByRole("combobox", { name: "Column 1" }), "unused");
+  expect(status(dialog)).toContain("0 cues will be imported.");
+  expect(dialog.getByRole("button", { name: "Import" }).hasAttribute("disabled")).toBe(true);
+});
+
+test("a field is on one column only: choosing it again moves it", async () => {
+  const app = await open(SAMPLE);
+  const dialog = await start(app);
+  await app.user.selectOptions(dialog.getByRole("combobox", { name: "Column 5" }), "label");
+  const use = (n: number) =>
+    (dialog.getByRole("combobox", { name: `Column ${n}` }) as HTMLSelectElement).value;
+  expect([use(4), use(5)]).toEqual(["unused", "label"]);
+});
+
+test("the time format can be switched to seconds", async () => {
+  const app = await open(
+    csv([
+      ["Time", "Label"],
+      ["1.5", "a"],
+      ["2,5", "b"],
+    ]),
+  );
+  const dialog = await start(app);
+  expect(
+    (dialog.getByRole("combobox", { name: "Time is written as" }) as HTMLSelectElement).value,
+  ).toBe("seconds");
+  await app.user.click(dialog.getByRole("button", { name: "Import" }));
+  expect(cues().map((cue) => cue.frame)).toEqual([45, 75]);
+});
+
+test("Import adds the cues to the selected track and reports what was skipped and why", async () => {
+  const app = await open(
+    csv([
+      ["Time", "Type", "Label"],
+      ["00:00:01:00", "Lighting", "ok"],
+      ["00:00:01:00", "lighting", "again"],
+      ["00:00:02:00", "Lasers", "new type"],
+      ["00:09:00:00", "Lighting", "past the end"],
+      ["later", "Lighting", "no time"],
+    ]),
+  );
+  const dialog = await start(app);
+  await app.user.click(dialog.getByRole("button", { name: "Import" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  const trackId = useDocument.getState().selectedTrackId;
+  expect(cues().map((cue) => [cue.trackId, cue.frame, cue.label])).toEqual([
+    [trackId, 30, "ok"],
+    [trackId, 60, "new type"],
+  ]);
+  const types = useDocument.getState().document.cueTypes;
+  expect(types.at(-1)?.name).toBe("Lasers");
+  expect(useDocument.getState().selectedCueIds).toEqual(cues().map((cue) => cue.id));
+  const notice = screen.getByRole("status").textContent ?? "";
+  expect(notice).toContain("Imported 2 cues.");
+  expect(notice).toContain("unreadable time: 1");
+  expect(notice).toContain("outside the track: 1");
+  expect(notice).toContain("same type and frame as another cue: 1");
+});
+
+test("the whole import is one undo step", async () => {
+  const app = await open(
+    csv([
+      ["Time", "Type"],
+      ["00:00:01:00", "Lasers"],
+      ["00:00:02:00", "Lighting"],
+    ]),
+  );
+  const before = useDocument.getState().document;
+  const dialog = await start(app);
+  await app.user.click(dialog.getByRole("button", { name: "Import" }));
+  expect(cues()).toHaveLength(2);
+  act(() => useDocument.getState().undo());
+  expect(useDocument.getState().document).toBe(before);
+});
+
+test("rows of a locked type are left out and the notice says so", async () => {
+  const app = await open(
+    csv([
+      ["Time", "Type"],
+      ["00:00:01:00", "Sound"],
+      ["00:00:02:00", "Lighting"],
+    ]),
+  );
+  act(() => {
+    const store = useDocument.getState();
+    store.setCueTypeLocked(store.document.cueTypes[1]?.id ?? "", true);
+  });
+  const dialog = await start(app);
+  expect(status(dialog)).toContain("locked type: 1");
+  await app.user.click(dialog.getByRole("button", { name: "Import" }));
+  expect(cues()).toHaveLength(1);
+  expect(screen.getByRole("status").textContent).toContain("locked type: 1");
+});
+
+test("the type for rows without one cannot be a hidden or locked type", async () => {
+  const app = await open(csv([["Time"], ["00:00:01:00"]]));
+  act(() => {
+    const store = useDocument.getState();
+    const [lighting, sound, video] = store.document.cueTypes;
+    store.setCueTypeHidden(lighting?.id ?? "", true);
+    store.setCueTypeLocked(sound?.id ?? "", true);
+    expect(video).toBeDefined();
+  });
+  const dialog = await start(app);
+  const select = dialog.getByRole("combobox", { name: "Cue type when the file gives none" });
+  const names = within(select)
+    .getAllByRole("option")
+    .map((option) => option.textContent);
+  expect(names).not.toContain("Lighting");
+  expect(names).not.toContain("Sound");
+  expect(names[0]).toBe("Video");
+  await app.user.click(dialog.getByRole("button", { name: "Import" }));
+  expect(cues().map((cue) => cue.typeId)).toEqual([
+    useDocument.getState().document.cueTypes[2]?.id,
+  ]);
+});
+
+test("with no type that can take cues, Import is off and says why", async () => {
+  const app = await open(csv([["Time"], ["00:00:01:00"]]));
+  act(() => {
+    const store = useDocument.getState();
+    for (const type of store.document.cueTypes) store.setCueTypeHidden(type.id, true);
+  });
+  const dialog = await start(app);
+  expect(dialog.getByText(/No cue type can take imported cues/)).toBeTruthy();
+  expect(dialog.getByRole("button", { name: "Import" }).hasAttribute("disabled")).toBe(true);
+});
+
+test.each<[string, BackendError, string]>([
+  [
+    "too large",
+    { code: "tooLarge", message: "9 MB" },
+    "The file is too large: up to 8 MB and 50,000 rows.",
+  ],
+  ["not text", { code: "notText", message: "binary" }, "This file is not text."],
+  ["unreadable", { code: "io", message: "denied" }, "The file could not be read or written."],
+])("a file that cannot be read (%s) says why and changes nothing", async (_name, error, text) => {
+  const app = await open(error);
+  const before = useDocument.getState().document;
+  const dialog = await start(app);
+  const alert = await dialog.findByRole("alert");
+  expect(alert.textContent).toContain(text);
+  expect(alert.textContent).toContain(error.message);
+  expect(dialog.queryByRole("button", { name: "Import" })).toBeNull();
+  await app.user.click(dialog.getByRole("button", { name: "Cancel" }));
+  expect(useDocument.getState().document).toBe(before);
+});
+
+test("a file that had to be read as Latin-1 carries a warning that does not stop the import", async () => {
+  const app = await open({
+    ...csv([
+      ["Time", "Label"],
+      ["00:00:01:00", "caf\u00e9"],
+    ]),
+    legacyEncoding: true,
+  });
+  const dialog = await start(app);
+  expect(dialog.getByText(/not UTF-8, so accented letters may be wrong/)).toBeTruthy();
+  expect(status(dialog)).toBe("1 cue will be imported.");
+  await app.user.click(dialog.getByRole("button", { name: "Import" }));
+  expect(cues()).toHaveLength(1);
+});
+
+test.each([
+  ["without the flag", csv([["Time"], ["00:00:01:00"]])],
+  ["with the flag off", { ...csv([["Time"], ["00:00:01:00"]]), legacyEncoding: false }],
+])("a file read as UTF-8 or UTF-16 has no encoding warning (%s)", async (_name, table) => {
+  const app = await open(table);
+  const dialog = await start(app);
+  expect(dialog.queryByText(/not UTF-8/)).toBeNull();
+});
+
+test("the encoding warning is in Vietnamese when the language is", async () => {
+  const backend = new MemoryBackend();
+  backend.seedTable(FILE, { ...SAMPLE, legacyEncoding: true });
+  backend.seedMedia("/music/song.wav", silence(48000, 60));
+  const app = await startApp(backend, "vi");
+  backend.seedProject("/shows/a.cuebo", sampleProject(["/music/song.wav"]));
+  await act(() => app.services.lifecycle.openProject("/shows/a.cuebo"));
+  backend.queuePick(FILE);
+  await app.user.keyboard("{Control>}{Shift>}i{/Shift}{/Control}");
+  const dialog = within(await screen.findByRole("dialog", { name: "Nhập cue" }));
+  expect(dialog.getByText(/không phải UTF-8/)).toBeTruthy();
+});
+
+test("a file with no rows says there is nothing to import", async () => {
+  const app = await open(csv([]));
+  const dialog = await start(app);
+  expect((await dialog.findByRole("alert")).textContent).toContain("no rows");
+});
+
+test("Cancel changes nothing", async () => {
+  const app = await open(SAMPLE);
+  const before = useDocument.getState().document;
+  const dialog = await start(app);
+  await app.user.click(dialog.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(useDocument.getState().document).toBe(before);
+  expect(useSession.getState().notice).toBeNull();
+});
+
+test("the dialog is in Vietnamese when the language is", async () => {
+  const backend = new MemoryBackend();
+  backend.seedTable(FILE, SAMPLE);
+  backend.seedMedia("/music/song.wav", silence(48000, 60));
+  const app = await startApp(backend, "vi");
+  backend.seedProject("/shows/a.cuebo", sampleProject(["/music/song.wav"]));
+  await act(() => app.services.lifecycle.openProject("/shows/a.cuebo"));
+  backend.queuePick(FILE);
+  await app.user.keyboard("{Control>}{Shift>}i{/Shift}{/Control}");
+  const dialog = within(await screen.findByRole("dialog", { name: "Nhập cue" }));
+  expect(status(dialog)).toBe("Sẽ nhập 10 cue.");
+  expect(dialog.getByRole("button", { name: "Nhập" })).toBeTruthy();
+});

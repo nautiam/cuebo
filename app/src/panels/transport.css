@@ -30,6 +30,7 @@
 }
 
 .icon-button:disabled,
+.icon-button[aria-disabled="true"],
 .transport-play:disabled {
   opacity: 0.4;
   cursor: default;

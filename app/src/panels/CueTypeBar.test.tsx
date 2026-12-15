@@ -3,6 +3,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { useCueSession } from "../cues/session";
 import { addCueType } from "../document/cueTypes";
 import { useDocument } from "../document/store";
+import { updateSection } from "../settings/store";
 import { openApp, sampleProject } from "../test/app";
 
 class FakeResizeObserver {
@@ -126,4 +127,26 @@ test("a locked chip shows a lock and drops nothing", async () => {
   expect(chip("Sound").querySelector("svg")).toBeNull();
   await user.click(chip("Lighting"));
   expect(cues()).toHaveLength(0);
+});
+
+test("the key shown on a chip follows the binding", async () => {
+  const doc = sampleProject(["/music/song.wav"]);
+  await openApp(doc);
+  const keyOf = (name: string) =>
+    within(chip(name)).queryByText(/./, { selector: "kbd" })?.textContent;
+  expect(keyOf("Lighting")).toBe("1");
+  expect(keyOf("Sound")).toBe("2");
+  await act(() =>
+    updateSection("shortcuts", {
+      bindings: { dropCue1: "Q", dropCue2: null, dropCue3: "Shift+W" },
+    }),
+  );
+  expect(keyOf("Lighting")).toBe("Q");
+  expect(chip("Lighting").getAttribute("aria-keyshortcuts")).toBe("Q");
+  // A slot with no key shows no key at all, not the old one.
+  expect(keyOf("Sound")).toBeUndefined();
+  expect(chip("Sound").getAttribute("aria-keyshortcuts")).toBeNull();
+  expect(keyOf("Video")).toBe("Shift+W");
+  await act(() => updateSection("shortcuts", { bindings: {} }));
+  expect(keyOf("Sound")).toBe("2");
 });

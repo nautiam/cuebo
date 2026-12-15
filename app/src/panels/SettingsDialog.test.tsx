@@ -1,5 +1,5 @@
 import { act, screen, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { MemoryBackend } from "../backend/memory";
 import { DEFAULT_SETTINGS, type Settings } from "../backend/port";
 import { useDocument } from "../document/store";
@@ -198,7 +198,7 @@ test("the Cues section comes first and shows every option with its saved value",
   await app.user.keyboard("{Control>},{/Control}");
   const dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
   const tabs = dialog.getAllByRole("tab").map((tab) => tab.textContent);
-  expect(tabs).toEqual(["Cues", "Tracks", "Language"]);
+  expect(tabs).toEqual(["Cues", "Tracks", "Shortcuts", "Backup", "Language"]);
   expect(dialog.getByRole("tab", { name: "Cues" }).getAttribute("aria-selected")).toBe("true");
   expect(checkbox(dialog, "Label cues when they are created").checked).toBe(true);
   expect((dialog.getByRole("radio", { name: "Pause" }) as HTMLInputElement).checked).toBe(true);
@@ -242,22 +242,55 @@ test("each option applies at once and is saved", async () => {
   expect(useSettings.getState().settings.cues.rowHeight).toBe("small");
 });
 
-test("the default fade accepts 0 to 3600 or empty, and refuses anything else", async () => {
+test("the default fade accepts 0 to 3600 or empty when the field is left", async () => {
   const backend = new MemoryBackend();
   const app = await startApp(backend);
   const dialog = await openSettings(app, "Settings", "Cues");
-  const fade = dialog.getByLabelText("Default fade (seconds)");
+  const fade = dialog.getByLabelText("Default fade (seconds)") as HTMLInputElement;
   await app.user.type(fade, "1,5");
+  await app.user.tab();
   expect((await saved(backend)).cues.defaultFadeSeconds).toBe(1.5);
-  // Pasted over the old text, so no shorter number is typed on the way.
+  await app.user.tripleClick(fade);
+  await app.user.paste("0");
+  await app.user.keyboard("{Enter}");
+  expect((await saved(backend)).cues.defaultFadeSeconds).toBe(0);
+  await app.user.clear(fade);
+  await app.user.tab();
+  expect((await saved(backend)).cues.defaultFadeSeconds).toBeNull();
+});
+
+test("a refused default fade shows the error while typing and goes back when the field is left", async () => {
+  const backend = new MemoryBackend();
+  const app = await startApp(backend);
+  const dialog = await openSettings(app, "Settings", "Cues");
+  const fade = dialog.getByLabelText("Default fade (seconds)") as HTMLInputElement;
+  await app.user.type(fade, "2");
+  await app.user.tab();
   for (const bad of ["abc", "3601"]) {
     await app.user.tripleClick(fade);
     await app.user.paste(bad);
     expect(fade.getAttribute("aria-invalid")).toBe("true");
-    expect((await saved(backend)).cues.defaultFadeSeconds).toBe(1.5);
+    await app.user.tab();
+    expect(fade.value).toBe("2");
+    expect(fade.getAttribute("aria-invalid")).toBe("false");
+    expect(useSettings.getState().settings.cues.defaultFadeSeconds).toBe(2);
   }
-  await app.user.clear(fade);
-  expect((await saved(backend)).cues.defaultFadeSeconds).toBeNull();
+});
+
+test("typing a fade key by key saves nothing until the field is left", async () => {
+  const backend = new MemoryBackend();
+  const app = await startApp(backend);
+  const dialog = await openSettings(app, "Settings", "Cues");
+  const before = useSettings.getState().settings.cues.defaultFadeSeconds;
+  const fade = dialog.getByLabelText("Default fade (seconds)") as HTMLInputElement;
+  for (const text of ["9", "99", "999", "9999"]) {
+    await app.user.clear(fade);
+    await app.user.type(fade, text);
+    expect(useSettings.getState().settings.cues.defaultFadeSeconds).toBe(before);
+  }
+  await app.user.tab();
+  expect(useSettings.getState().settings.cues.defaultFadeSeconds).toBe(before);
+  expect(fade.value).toBe(before === null ? "" : String(before));
 });
 
 test("columns can be ticked and reordered; Reset Order and Reset Widths each leave the other alone", async () => {
@@ -334,4 +367,95 @@ test("Restore Defaults in Tracks also resets numbering and go-to-start", async (
     trackDefaults: DEFAULT_SETTINGS.trackDefaults,
     tracks: DEFAULT_SETTINGS.tracks,
   });
+});
+
+const folderNow = (backend: MemoryBackend) => backend.loadSettings().then((s) => s.backup.folder);
+
+test("the Backup section shows the folder in use and can change or reset it", async () => {
+  const backend = new MemoryBackend();
+  const app = await openApp(sampleProject(["/music/song.wav"]), backend);
+  const dialog = await openSettings(app, "Settings", "Backup");
+  expect(await dialog.findByText("/memory/Backups")).toBeTruthy();
+  backend.queuePick("/my/backups");
+  await app.user.click(dialog.getByRole("button", { name: "Change Folder…" }));
+  expect(await dialog.findByText("/my/backups")).toBeTruthy();
+  expect(await folderNow(backend)).toBe("/my/backups");
+  backend.queuePick(null);
+  await app.user.click(dialog.getByRole("button", { name: "Change Folder…" }));
+  expect(await folderNow(backend)).toBe("/my/backups");
+  await app.user.click(dialog.getByRole("button", { name: "Use Default Folder" }));
+  expect(await dialog.findByText("/memory/Backups")).toBeTruthy();
+  expect(await folderNow(backend)).toBeNull();
+});
+
+test("turning auto backup off greys out the interval and the count", async () => {
+  const backend = new MemoryBackend();
+  const app = await openApp(sampleProject(["/music/song.wav"]), backend);
+  const dialog = await openSettings(app, "Settings", "Backup");
+  const every = dialog.getByLabelText("Back up every (minutes)") as HTMLInputElement;
+  const keep = dialog.getByLabelText("Backups to keep for each project") as HTMLInputElement;
+  expect([every.disabled, keep.disabled]).toEqual([false, false]);
+  await app.user.click(checkbox(dialog, "Back up automatically"));
+  expect([every.disabled, keep.disabled]).toEqual([true, true]);
+  expect((await saved(backend)).backup.enabled).toBe(false);
+  await app.user.click(checkbox(dialog, "Back up automatically"));
+  expect([every.disabled, keep.disabled]).toEqual([false, false]);
+  expect((await saved(backend)).backup.enabled).toBe(true);
+});
+
+test("the interval and the count take whole numbers in their range, saved when the field is left", async () => {
+  const backend = new MemoryBackend();
+  const app = await openApp(sampleProject(["/music/song.wav"]), backend);
+  const dialog = await openSettings(app, "Settings", "Backup");
+  const every = dialog.getByLabelText("Back up every (minutes)") as HTMLInputElement;
+  const keep = dialog.getByLabelText("Backups to keep for each project") as HTMLInputElement;
+  for (const bad of ["0", "121", "7.5", "abc", "1e1"]) {
+    await app.user.tripleClick(every);
+    await app.user.paste(bad);
+    expect(every.getAttribute("aria-invalid")).toBe("true");
+    await app.user.tab();
+    expect(every.value).toBe("5");
+    expect((await saved(backend)).backup.intervalMinutes).toBe(5);
+  }
+  await app.user.tripleClick(every);
+  await app.user.paste("10");
+  expect((await saved(backend)).backup.intervalMinutes).toBe(5);
+  await app.user.keyboard("{Enter}");
+  expect((await saved(backend)).backup.intervalMinutes).toBe(10);
+  for (const bad of ["0", "201", "2.5"]) {
+    await app.user.tripleClick(keep);
+    await app.user.paste(bad);
+    await app.user.tab();
+    expect(keep.value).toBe("20");
+  }
+  await app.user.tripleClick(keep);
+  await app.user.paste("200");
+  await app.user.tab();
+  expect(Number.isInteger((await saved(backend)).backup.keep)).toBe(true);
+  expect((await saved(backend)).backup.keep).toBe(200);
+});
+
+test("Back Up Now says where the backup went, or why it failed", async () => {
+  const backend = new MemoryBackend();
+  const app = await openApp(sampleProject(["/music/song.wav"]), backend);
+  const dialog = await openSettings(app, "Settings", "Backup");
+  await app.user.click(dialog.getByRole("button", { name: "Back Up Now" }));
+  const done = await dialog.findByRole("status");
+  expect(done.textContent).toContain("/memory/Backups/a ");
+  expect(backend.backups()).toHaveLength(1);
+
+  vi.spyOn(backend, "backupProject").mockRejectedValue({ code: "io", message: "read-only" });
+  await app.user.click(dialog.getByRole("button", { name: "Back Up Now" }));
+  const failed = await dialog.findByRole("alert");
+  expect(failed.textContent).toContain("The file could not be read or written.");
+  expect(failed.textContent).toContain("read-only");
+  expect(dialog.queryByRole("status")).toBeNull();
+});
+
+test("Back Up Now is off while no project is open", async () => {
+  const app = await startApp();
+  const dialog = await openSettings(app, "Settings", "Backup");
+  expect((dialog.getByRole("button", { name: "Back Up Now" }) as HTMLButtonElement).disabled).toBe(
+    true,
+  );
 });

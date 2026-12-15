@@ -7,6 +7,8 @@ import { clearSolo, exitSolo, toggleSolo, useCueSession } from "../cues/session"
 import { shownTypes } from "../document/cueQueries";
 import { useDocument } from "../document/store";
 import { useServices } from "../services";
+import { useSettings } from "../settings/store";
+import { type DropSlot, keyLabel, slotKey } from "../shortcuts/bindings";
 import "./cues.css";
 import { useUi } from "./ui";
 
@@ -17,6 +19,7 @@ export function CueTypeBar() {
   const { transport } = useServices();
   const doc = useDocument((state) => state.document);
   const solo = useCueSession((state) => state.solo);
+  const bindings = useSettings((state) => state.settings.shortcuts.bindings);
   const openDialog = (startNew: boolean) =>
     useUi.setState({ cueTypesOpen: true, cueTypesStartNew: startNew });
 
@@ -42,7 +45,9 @@ export function CueTypeBar() {
       ) : null}
       <div className="cue-chips">
         {shownTypes(doc).map((type, index) => {
-          const key = index < DROP_KEYS ? String((index + 1) % 10) : undefined;
+          const slot = index < DROP_KEYS ? (`dropCue${index + 1}` as DropSlot) : null;
+          const bound = slot ? slotKey(bindings, slot) : null;
+          const key = bound === null ? undefined : bound;
           const dimmed = solo !== null && !solo.includes(type.id);
           return (
             <button
@@ -62,7 +67,7 @@ export function CueTypeBar() {
             >
               <span className="cue-chip-name">{type.name}</span>
               {type.locked ? <Lock size={11} aria-hidden className="cue-chip-lock" /> : null}
-              {key ? <kbd className="cue-chip-key">{key}</kbd> : null}
+              {key ? <kbd className="cue-chip-key">{keyLabel(key)}</kbd> : null}
             </button>
           );
         })}

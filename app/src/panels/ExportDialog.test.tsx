@@ -1,0 +1,415 @@
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
+import { MemoryBackend } from "../backend/memory";
+import type { Table } from "../backend/port";
+import { toggleSolo } from "../cues/session";
+import { useDocument } from "../document/store";
+import { EXPORT_HEADER } from "../exchange/exportRows";
+import { useSession } from "../project/session";
+import { openApp, sampleProject, startApp } from "../test/app";
+import { cueOf } from "../test/cues";
+import { useUi } from "./ui";
+
+// Four tracks; the fourth has no cue. The project is /shows/a.cuebo, so files start with "a".
+function project() {
+  const base = sampleProject(["/m/0.wav", "/m/1.wav", "/m/2.wav", "/m/3.wav"]);
+  const tracks = base.tracks.map((track, i) => ({ ...track, name: `T${i + 1}` }));
+  const doc = { ...base, tracks };
+  const cues = [
+    cueOf(doc, "a", 30, 0, { label: "one" }, 0),
+    cueOf(doc, "b", 60, 1, { label: "two" }, 0),
+    cueOf(doc, "c", 30, 0, { label: "three" }, 1),
+    cueOf(doc, "d", 90, 0, { label: "four" }, 2),
+  ];
+  const cueTypes = doc.cueTypes.map((type, i) => (i === 2 ? { ...type, hidden: true } : type));
+  return { ...doc, cueTypes, cues };
+}
+
+async function open(backend = new MemoryBackend(), doc = project()) {
+  return openApp(doc, backend);
+}
+
+type App = Awaited<ReturnType<typeof open>>;
+
+async function start(app: App, how: "keys" | "menu" = "keys") {
+  if (how === "keys") await app.user.keyboard("{Control>}{Shift>}e{/Shift}{/Control}");
+  else {
+    await app.user.click(screen.getByRole("button", { name: "Project menu" }));
+    await app.user.click(screen.getByRole("menuitem", { name: "Export Cues…" }));
+  }
+  return within(await screen.findByRole("dialog", { name: "Export Cues" }));
+}
+
+const box = (dialog: ReturnType<typeof within>, name: string) =>
+  dialog.getByRole("checkbox", { name }) as HTMLInputElement;
+const exportButton = (dialog: ReturnType<typeof within>) =>
+  dialog.getByRole("button", { name: "Export" }) as HTMLButtonElement;
+const notice = () => (screen.getByRole("status").textContent ?? "").replace(/Dismiss$/, "");
+
+test("Mod+Shift+E and the menu item open the dialog", async () => {
+  const app = await open();
+  const first = await start(app, "keys");
+  await app.user.click(first.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await start(app, "menu");
+  expect(useUi.getState().exportOpen).toBe(true);
+});
+
+test("a project without cues says so and opens nothing", async () => {
+  const app = await open(new MemoryBackend(), { ...project(), cues: [] });
+  await app.user.keyboard("{Control>}{Shift>}e{/Shift}{/Control}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(useSession.getState().notice).toMatchObject({ kind: "info", key: "export.noCues" });
+  expect(notice()).toContain("no cues to export");
+});
+
+test("it needs no selected track", async () => {
+  const doc = { ...project(), tracks: [], cues: [] };
+  const app = await open(new MemoryBackend(), doc);
+  await app.user.keyboard("{Control>}{Shift>}e{/Shift}{/Control}");
+  expect(useSession.getState().notice).toMatchObject({ key: "export.noCues" });
+});
+
+test("every shown type and every track is ticked at first; Select All ticks the rest", async () => {
+  const app = await open();
+  const dialog = await start(app);
+  expect(box(dialog, "Lighting").checked).toBe(true);
+  expect(box(dialog, "Sound").checked).toBe(true);
+  // The third type is hidden: listed, not ticked.
+  expect(box(dialog, "Video (hidden)").checked).toBe(false);
+  for (const name of ["T1", "T2", "T3", "T4"]) expect(box(dialog, name).checked).toBe(true);
+  await app.user.click(box(dialog, "T2"));
+  await app.user.click(box(dialog, "T4"));
+  expect([box(dialog, "T2").checked, box(dialog, "T4").checked]).toEqual([false, false]);
+  await app.user.click(dialog.getByRole("button", { name: "Select All" }));
+  for (const name of ["T1", "T2", "T3", "T4"]) expect(box(dialog, name).checked).toBe(true);
+});
+
+test("a type left out of solo is listed and not ticked", async () => {
+  const doc = project();
+  const app = await open(new MemoryBackend(), doc);
+  act(() => toggleSolo(doc.cueTypes[1]?.id ?? ""));
+  const dialog = await start(app);
+  expect(box(dialog, "Lighting").checked).toBe(false);
+  expect(box(dialog, "Sound").checked).toBe(true);
+});
+
+test("a locked type is ticked: exporting only reads", async () => {
+  const app = await open();
+  act(() => {
+    const store = useDocument.getState();
+    store.setCueTypeLocked(store.document.cueTypes[0]?.id ?? "", true);
+  });
+  const dialog = await start(app);
+  expect(box(dialog, "Lighting").checked).toBe(true);
+});
+
+test("the dialog says how many cues and files will be written", async () => {
+  const app = await open();
+  const dialog = await start(app);
+  expect(dialog.getByRole("status").textContent).toBe("4 cues will be written to 1 file.");
+  await app.user.click(box(dialog, "Sound"));
+  expect(dialog.getByRole("status").textContent).toBe("3 cues will be written to 1 file.");
+  await app.user.click(dialog.getByRole("checkbox", { name: "One file for each track" }));
+  expect(dialog.getByRole("status").textContent).toBe("3 cues will be written to 3 files.");
+});
+
+test("one file goes through the save dialog", async () => {
+  const backend = new MemoryBackend();
+  const write = vi.spyOn(backend, "writeTable");
+  const pick = vi.spyOn(backend, "pickTableSavePath");
+  const app = await open(backend);
+  const dialog = await start(app);
+  backend.queuePick("/out/show.csv");
+  await app.user.click(exportButton(dialog));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(pick).toHaveBeenCalledWith("a.csv", "csv");
+  const table = backend.writtenTable("/out/show.csv") as Table;
+  expect(table.delimiter).toBe("comma");
+  expect(table.rows[0]).toEqual([...EXPORT_HEADER]);
+  expect(table.rows.slice(1).map((row) => row[4])).toEqual(["one", "two", "three", "four"]);
+  expect(write).toHaveBeenCalledWith("/out/show.csv", expect.anything(), "replace");
+  expect(notice()).toBe("Exported 4 cues to show.csv.");
+});
+
+test("a TAB file is suggested with the .tsv name and written with tabs", async () => {
+  const backend = new MemoryBackend();
+  const pick = vi.spyOn(backend, "pickTableSavePath");
+  const app = await open(backend);
+  const dialog = await start(app);
+  await app.user.click(dialog.getByRole("radio", { name: /TAB/ }));
+  backend.queuePick("/out/show.tsv");
+  await app.user.click(exportButton(dialog));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(pick).toHaveBeenCalledWith("a.tsv", "tab");
+  expect(backend.writtenTable("/out/show.tsv")?.delimiter).toBe("tab");
+});
+
+test("a name typed without an extension gets .csv or .tsv and is written with create", async () => {
+  const backend = new MemoryBackend();
+  const write = vi.spyOn(backend, "writeTable");
+  const app = await open(backend);
+  const dialog = await start(app);
+  backend.queuePick("/out/show");
+  await app.user.click(exportButton(dialog));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(backend.writtenTable("/out/show")).toBeUndefined();
+  expect(backend.writtenTable("/out/show.csv")).toBeDefined();
+  expect(write).toHaveBeenCalledWith("/out/show.csv", expect.anything(), "create");
+  expect(notice()).toBe("Exported 4 cues to show.csv.");
+
+  const tab = await start(app);
+  await app.user.click(tab.getByRole("radio", { name: /TAB/ }));
+  backend.queuePick("/out/other");
+  await app.user.click(exportButton(tab));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(backend.writtenTable("/out/other.tsv")?.delimiter).toBe("tab");
+});
+
+test("a name that already ends like the format is written as it is, with replace", async () => {
+  const backend = new MemoryBackend();
+  const write = vi.spyOn(backend, "writeTable");
+  const app = await open(backend);
+  for (const [format, name] of [
+    [/CSV/, "/out/A.CSV"],
+    [/TAB/, "/out/b.tab"],
+    [/TAB/, "/out/c.TXT"],
+    [/TAB/, "/out/d.tsv"],
+  ] as const) {
+    const dialog = await start(app);
+    await app.user.click(dialog.getByRole("radio", { name: format }));
+    backend.queuePick(name);
+    await app.user.click(exportButton(dialog));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(write).toHaveBeenLastCalledWith(name, expect.anything(), "replace");
+    expect(backend.writtenTable(name)).toBeDefined();
+  }
+});
+
+test("a CSV name does not count .tsv as its own ending", async () => {
+  const backend = new MemoryBackend();
+  const app = await open(backend);
+  const dialog = await start(app);
+  backend.queuePick("/out/show.tsv");
+  await app.user.click(exportButton(dialog));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(backend.writtenTable("/out/show.tsv.csv")).toBeDefined();
+});
+
+test("a name with the extension added that is taken asks before it replaces the file", async () => {
+  const backend = new MemoryBackend();
+  const old: Table = { delimiter: "comma", rows: [["old"]] };
+  backend.seedTable("/out/show.csv", old);
+  const app = await open(backend);
+  const dialog = await start(app);
+  backend.queuePick("/out/show");
+  await app.user.click(exportButton(dialog));
+  const ask = within(await screen.findByRole("dialog", { name: "Replace 1 file?" }));
+  expect(ask.getByText("show.csv")).toBeTruthy();
+  expect(backend.writtenTable("/out/show.csv")).toEqual(old);
+  await app.user.click(ask.getByRole("button", { name: "Keep it" }));
+  // Back in the export dialog, nothing written.
+  expect(screen.getByRole("dialog", { name: "Export Cues" })).toBeTruthy();
+  expect(backend.writtenTable("/out/show.csv")).toEqual(old);
+  backend.queuePick("/out/show");
+  await app.user.click(exportButton(within(screen.getByRole("dialog"))));
+  const again = within(await screen.findByRole("dialog", { name: "Replace 1 file?" }));
+  await app.user.click(again.getByRole("button", { name: "Replace" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(backend.writtenTable("/out/show.csv")?.rows).toHaveLength(5);
+  expect(notice()).toBe("Exported 4 cues to show.csv.");
+});
+
+test("leaving the save dialog without a name writes nothing and keeps the dialog open", async () => {
+  const backend = new MemoryBackend();
+  const write = vi.spyOn(backend, "writeTable");
+  const app = await open(backend);
+  const dialog = await start(app);
+  backend.queuePick(null);
+  await app.user.click(exportButton(dialog));
+  expect(write).not.toHaveBeenCalled();
+  expect(screen.getByRole("dialog", { name: "Export Cues" })).toBeTruthy();
+  expect(exportButton(dialog).disabled).toBe(false);
+});
+
+test("an untitled project gives the file the untitled name", async () => {
+  const backend = new MemoryBackend();
+  const pick = vi.spyOn(backend, "pickTableSavePath");
+  const app = await open(backend);
+  act(() => useSession.setState({ path: null }));
+  const dialog = await start(app);
+  backend.queuePick("/out/x.csv");
+  await app.user.click(exportButton(dialog));
+  await waitFor(() => expect(pick).toHaveBeenCalledWith("Untitled.csv", "csv"));
+});
+
+test("one file per track goes into the chosen folder and reports how many were written", async () => {
+  const backend = new MemoryBackend();
+  const app = await open(backend);
+  const dialog = await start(app);
+  await app.user.click(dialog.getByRole("checkbox", { name: "One file for each track" }));
+  backend.queuePick("/out");
+  await app.user.click(exportButton(dialog));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(backend.writtenTable("/out/a - 01 T1.csv")?.rows).toHaveLength(3);
+  expect(backend.writtenTable("/out/a - 02 T2.csv")?.rows).toHaveLength(2);
+  expect(backend.writtenTable("/out/a - 03 T3.csv")?.rows).toHaveLength(2);
+  // The fourth track has no cue, so it gets no file of only a header.
+  expect(backend.writtenTable("/out/a - 04 T4.csv")).toBeUndefined();
+  expect(notice()).toBe("Exported 4 cues to 3 files in /out.");
+});
+
+test("files already in the folder are named and replaced only after a yes", async () => {
+  const backend = new MemoryBackend();
+  const old: Table = { delimiter: "comma", rows: [["old"]] };
+  backend.seedTable("/out/a - 02 T2.csv", old);
+  const app = await open(backend);
+  const dialog = await start(app);
+  await app.user.click(dialog.getByRole("checkbox", { name: "One file for each track" }));
+  backend.queuePick("/out");
+  await app.user.click(exportButton(dialog));
+  const ask = within(await screen.findByRole("dialog", { name: "Replace 1 file?" }));
+  expect(ask.getByText("a - 02 T2.csv")).toBeTruthy();
+  // The others are written already; the one that was there is not touched yet.
+  expect(backend.writtenTable("/out/a - 01 T1.csv")).toBeDefined();
+  expect(backend.writtenTable("/out/a - 02 T2.csv")).toEqual(old);
+  await app.user.click(ask.getByRole("button", { name: "Replace" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(backend.writtenTable("/out/a - 02 T2.csv")?.rows).toHaveLength(2);
+  expect(notice()).toBe("Exported 4 cues to 3 files in /out.");
+});
+
+test("a no to replacing keeps those files and reports the rest", async () => {
+  const backend = new MemoryBackend();
+  const old: Table = { delimiter: "comma", rows: [["old"]] };
+  backend.seedTable("/out/a - 02 T2.csv", old);
+  backend.seedTable("/out/a - 03 T3.csv", old);
+  const app = await open(backend);
+  const dialog = await start(app);
+  await app.user.click(dialog.getByRole("checkbox", { name: "One file for each track" }));
+  backend.queuePick("/out");
+  await app.user.click(exportButton(dialog));
+  const ask = within(await screen.findByRole("dialog", { name: "Replace 2 files?" }));
+  await app.user.click(ask.getByRole("button", { name: "Keep them" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(backend.writtenTable("/out/a - 02 T2.csv")).toEqual(old);
+  expect(backend.writtenTable("/out/a - 03 T3.csv")).toEqual(old);
+  expect(backend.writtenTable("/out/a - 01 T1.csv")).toBeDefined();
+  expect(notice()).toBe(
+    "Exported 2 cues to 1 file in /out. 2 files that were already there were kept.",
+  );
+});
+
+test("nothing ticked disables Export", async () => {
+  const app = await open();
+  const dialog = await start(app);
+  for (const name of ["T1", "T2", "T3", "T4"]) await app.user.click(box(dialog, name));
+  expect(exportButton(dialog).disabled).toBe(true);
+  await app.user.click(dialog.getByRole("button", { name: "Select All" }));
+  expect(exportButton(dialog).disabled).toBe(false);
+  await app.user.click(box(dialog, "Lighting"));
+  await app.user.click(box(dialog, "Sound"));
+  expect(exportButton(dialog).disabled).toBe(true);
+});
+
+test("ticked tracks that hold no cue of the ticked types leave Export off", async () => {
+  const app = await open();
+  const dialog = await start(app);
+  for (const name of ["T1", "T2", "T3"]) await app.user.click(box(dialog, name));
+  expect(box(dialog, "T4").checked).toBe(true);
+  expect(exportButton(dialog).disabled).toBe(true);
+});
+
+test("a write that fails says which file and why, and keeps the dialog open", async () => {
+  const backend = new MemoryBackend();
+  const real = backend.writeTable.bind(backend);
+  vi.spyOn(backend, "writeTable").mockImplementation(async (path, table, mode) => {
+    if (path.endsWith("a - 02 T2.csv")) throw { code: "io", message: "disk is full" };
+    return real(path, table, mode);
+  });
+  const app = await open(backend);
+  const dialog = await start(app);
+  await app.user.click(dialog.getByRole("checkbox", { name: "One file for each track" }));
+  backend.queuePick("/out");
+  await app.user.click(exportButton(dialog));
+  const alert = await dialog.findByRole("alert");
+  expect(alert.textContent).toContain("a - 02 T2.csv");
+  expect(alert.textContent).toContain("The file could not be read or written.");
+  expect(alert.textContent).toContain("disk is full");
+  expect(alert.textContent).toContain("1 file was written before");
+  expect(screen.getByRole("dialog", { name: "Export Cues" })).toBeTruthy();
+  expect(exportButton(dialog).disabled).toBe(false);
+});
+
+test("a single file that cannot be written says why too", async () => {
+  const backend = new MemoryBackend();
+  vi.spyOn(backend, "writeTable").mockRejectedValue({ code: "io", message: "read-only" });
+  const app = await open(backend);
+  const dialog = await start(app);
+  backend.queuePick("/out/show.csv");
+  await app.user.click(exportButton(dialog));
+  const alert = await dialog.findByRole("alert");
+  expect(alert.textContent).toContain("show.csv");
+  expect(alert.textContent).toContain("read-only");
+});
+
+test("Export is off while writing, so it cannot be pressed twice", async () => {
+  const backend = new MemoryBackend();
+  let release: () => void = () => {};
+  const real = backend.writeTable.bind(backend);
+  const write = vi.spyOn(backend, "writeTable").mockImplementation(async (path, table, mode) => {
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return real(path, table, mode);
+  });
+  const app = await open(backend);
+  const dialog = await start(app);
+  backend.queuePick("/out/show.csv");
+  await app.user.click(exportButton(dialog));
+  await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+  expect(exportButton(dialog).disabled).toBe(true);
+  await app.user.click(exportButton(dialog));
+  expect(write).toHaveBeenCalledTimes(1);
+  release();
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+test("exporting changes nothing in the project: no undo step, no unsaved mark", async () => {
+  const backend = new MemoryBackend();
+  const app = await open(backend);
+  const before = useDocument.getState();
+  const dialog = await start(app);
+  backend.queuePick("/out/show.csv");
+  await app.user.click(exportButton(dialog));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const after = useDocument.getState();
+  expect(after.document).toBe(before.document);
+  expect(after.canUndo).toBe(before.canUndo);
+  expect(after.dirty).toBe(false);
+  expect(after.selectedCueIds).toEqual(before.selectedCueIds);
+});
+
+test("Cancel writes nothing", async () => {
+  const backend = new MemoryBackend();
+  const write = vi.spyOn(backend, "writeTable");
+  const app = await open(backend);
+  const dialog = await start(app);
+  await app.user.click(dialog.getByRole("button", { name: "Cancel" }));
+  expect(write).not.toHaveBeenCalled();
+  expect(useSession.getState().notice).toBeNull();
+});
+
+test("the dialog is in Vietnamese and the file's header stays English", async () => {
+  const backend = new MemoryBackend();
+  const app = await startApp(backend, "vi");
+  backend.seedProject("/shows/a.cuebo", project());
+  await act(() => app.services.lifecycle.openProject("/shows/a.cuebo"));
+  await app.user.keyboard("{Control>}{Shift>}e{/Shift}{/Control}");
+  const dialog = within(await screen.findByRole("dialog", { name: "Xuất cue" }));
+  expect(dialog.getByRole("button", { name: "Xuất" })).toBeTruthy();
+  backend.queuePick("/out/show.csv");
+  await app.user.click(dialog.getByRole("button", { name: "Xuất" }));
+  await waitFor(() => expect(backend.writtenTable("/out/show.csv")).toBeDefined());
+  expect(backend.writtenTable("/out/show.csv")?.rows[0]).toEqual([...EXPORT_HEADER]);
+});

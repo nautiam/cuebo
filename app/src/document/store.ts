@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { applyImport, type ImportMapping, type ImportResult } from "../exchange/importMap";
 import * as cues from "./cues";
 import * as cueTypes from "./cueTypes";
 import { newProject } from "./defaults";
@@ -57,12 +58,15 @@ interface DocumentState {
   removeCues(ids: readonly string[]): void;
   updateCue(id: string, patch: cues.CuePatch): void;
   renumberCues(idsInOrder: readonly string[], start: string, step: string): void;
+  /** Adds the mapped cues and any new types as one undo step; returns the new cue ids. */
+  importCues(result: ImportResult, mapping: ImportMapping): string[];
   copyClip(ids: readonly string[]): cues.CueClip | null;
   pasteClip(
     clip: cues.CueClip,
     trackId: string,
     atFrame: number,
     maxFrame: number | null,
+    solo?: readonly string[] | null,
   ): { ids: string[]; skipped: number };
 }
 
@@ -200,10 +204,12 @@ export const useDocument = create<DocumentState>((set, get) => {
     updateCue: (id, patch) => edit((document) => cues.updateCue(document, id, patch)),
     renumberCues: (ids, start, step) =>
       edit((document) => cues.renumberCues(document, ids, start, step)),
+    importCues: (result, mapping) =>
+      editWith((document) => applyImport(document, result, mapping, newId)).ids,
     copyClip: (ids) => cues.clipFromCues(get().document, ids),
-    pasteClip: (clip, trackId, atFrame, maxFrame) => {
+    pasteClip: (clip, trackId, atFrame, maxFrame, solo = null) => {
       const { ids, skipped } = editWith((document) =>
-        cues.pasteClip(document, clip, trackId, atFrame, maxFrame, newId),
+        cues.pasteClip(document, clip, trackId, atFrame, maxFrame, newId, solo),
       );
       return { ids, skipped };
     },

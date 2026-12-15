@@ -10,6 +10,10 @@ interface UiState {
   /** Puts the cursor in the new type's name when the Cue Types dialog opens. */
   cueTypesStartNew: boolean;
   goToCueOpen: boolean;
+  saveTemplateOpen: boolean;
+  loadTemplateOpen: boolean;
+  importOpen: boolean;
+  exportOpen: boolean;
 }
 
 /** Which dialog is open. Kept outside the panels so keyboard shortcuts can open them too. */
@@ -20,6 +24,10 @@ export const useUi = create<UiState>(() => ({
   cueTypesOpen: false,
   cueTypesStartNew: false,
   goToCueOpen: false,
+  saveTemplateOpen: false,
+  loadTemplateOpen: false,
+  importOpen: false,
+  exportOpen: false,
 }));
 
 export function closeDialogs(): void {
@@ -30,5 +38,9 @@ export function closeDialogs(): void {
     cueTypesOpen: false,
     cueTypesStartNew: false,
     goToCueOpen: false,
+    saveTemplateOpen: false,
+    loadTemplateOpen: false,
+    importOpen: false,
+    exportOpen: false,
   });
 }

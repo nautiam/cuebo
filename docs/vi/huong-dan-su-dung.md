@@ -18,6 +18,7 @@ Tên nút và tên trường dưới đây viết đúng như trên giao diện 
 - [Dạng sóng](#dạng-sóng)
 - [Phát và đồng hồ timecode](#phát-và-đồng-hồ-timecode)
 - [Loại cue](#loại-cue)
+- [Sao lưu](#sao-lưu)
 - [Undo và redo](#undo-và-redo)
 - [Cài đặt](#cài-đặt)
 - [Phím tắt](#phím-tắt)
@@ -31,9 +32,11 @@ Cách tải bản dựng và vượt qua cảnh báo phần mềm chưa ký trê
 
 ## Màn hình khởi động
 
-Cuebo mở ra màn hình khởi động với hai nút và một danh sách:
+Cuebo mở ra màn hình khởi động với hai nút, một ô chọn và một danh sách:
 
-- **Dự án mới** tạo một dự án trống, chưa lưu, tên là *Chưa đặt tên*.
+- **Dự án mới** tạo một dự án trống, chưa lưu, tên là *Chưa đặt tên*. Ô **Loại cue** bên
+  cạnh cho dự án bắt đầu với bảy loại cue mặc định hoặc với các loại của một
+  [template](#template).
 - **Mở…** hỏi một file `.cuebo`.
 - **Dự án gần đây** liệt kê mười dự án bạn mở hoặc lưu gần nhất, mới nhất ở trên. Bấm
   vào một dự án để mở. **Bỏ khỏi danh sách** chỉ bỏ dự án khỏi danh sách, không xóa
@@ -82,6 +85,8 @@ Menu dự án (nút **⋯** phía trên danh sách track) có:
 | **Mở…** | Ctrl/Cmd+O | Mở một file `.cuebo`. |
 | **Lưu** | Ctrl/Cmd+S | Lưu vào file của dự án. Lần đầu sẽ hỏi nơi lưu. |
 | **Lưu thành…** | Ctrl/Cmd+Shift+S | Lưu ra file mới và làm việc tiếp trên file đó. |
+| **Lưu template…** | | Lưu các loại cue của dự án thành một [template](#template). |
+| **Nạp template…** | | Thêm các loại cue của một template mà dự án chưa có. |
 | **Đóng dự án** | | Quay về màn hình khởi động. |
 
 Nếu còn thay đổi chưa lưu khi bạn tạo, mở hay đóng dự án, hoặc đóng cửa sổ, Cuebo hỏi
@@ -240,6 +245,23 @@ loại mới. Tên loại không được trùng (không phân biệt hoa thư�
 Xóa một loại đang có cue thì Cuebo hỏi trước, và xóa luôn các cue đó. Loại đang khóa thì
 không xóa được: mở khóa trước đã. Mỗi thay đổi là một bước undo.
 
+### Template
+
+Template là một danh sách loại cue, gồm tên và màu, lưu trên máy để bắt đầu các dự án
+khác.
+
+- **⋯ › Lưu template…** trong menu dự án hỏi một cái tên rồi lưu mọi loại cue của dự án,
+  kể cả loại đang ẩn, theo đúng thứ tự. Tên trùng một template đã có thì hỏi trước khi
+  thay. Tên không được chứa `/ \ : * ? " < > |`, không được bắt đầu hay kết thúc bằng
+  khoảng trắng hoặc dấu chấm, không được là tên thiết bị như `CON` hay `COM1`, và dài tối
+  đa 80 ký tự.
+- **⋯ › Nạp template…** thêm các loại của template mà dự án chưa có (so tên, không phân
+  biệt hoa thường), thành một bước undo. Một thông báo cho biết đã thêm mấy loại.
+- Ở màn hình khởi động, chọn template trong ô **Loại cue** trước khi bấm **Dự án mới**.
+
+Mỗi template là một file `.cuebo-template` trong thư mục `Cuebo/Templates` của thư mục
+Documents. Chép file sang thư mục đó trên máy khác để dùng ở đó.
+
 ### Cue trên dạng sóng
 
 Mỗi cue hiện trên dạng sóng là một ghim và một vạch màu của loại, đặt ở mẫu đầu của khung
@@ -266,7 +288,8 @@ cue tại hoặc ngay trước kim phát được đánh dấu, và khi đang ph
 - Bấm đúp vào một ô, hoặc bấm vào ô rồi nhấn Enter, để sửa. Enter áp dụng, Esc trả lại giá
   trị cũ. Tab và Shift+Tab áp dụng rồi sang ô kế hoặc ô trước; mũi tên lên xuống áp dụng
   rồi sang cùng ô ở dòng trên hoặc dưới. Nếu Cuebo không dùng được điều bạn gõ, ô vẫn mở
-  và báo lý do. Ô TIME và LOẠI CUE không sửa ở đây. Cue của loại đã khóa không sửa được.
+  và báo lý do. Bấm ra ngoài ô thì giá trị dùng được được giữ, giá trị không dùng được bị
+  bỏ. Ô TIME và LOẠI CUE không sửa ở đây. Cue của loại đã khóa không sửa được.
 - **CUE** nhận số như `12` hoặc `12.5`. Gõ `10+1` để đánh số cue này là 10 và các cue cùng
   loại phía dưới là 11, 12…; khi đang chọn nhiều dòng thì các cue đang chọn được đánh số,
   theo thứ tự thời gian.
@@ -286,9 +309,11 @@ cue tại hoặc ngay trước kim phát được đánh dấu, và khi đang ph
 - **L** và **F** mở ô nhãn hoặc ô fade của cue: cue đang chọn nếu chỉ chọn một, không thì
   cue tại hoặc ngay trước kim phát.
 - **Mod+X, Mod+C và Mod+V** cắt, sao chép và dán các cue đang chọn; menu Edit cũng vậy. Cue
-  dán vào track đang chọn, cue đầu tiên nằm ở kim phát, và được chọn sẵn. Cue nào rơi ra
-  sau cuối track hoặc vào loại đã khóa thì bị bỏ, và Cuebo báo bao nhiêu cue bị bỏ. Loại
-  nào dự án chưa có thì được thêm. Cue sao chép cũng nằm trên clipboard dưới dạng chữ, mỗi
+  dán vào track đang chọn, cue đầu tiên nằm ở kim phát, và được chọn sẵn. Cue bị bỏ, và
+  Cuebo báo bao nhiêu cue bị bỏ, khi nó rơi ra sau cuối track, rơi trúng một cue cùng loại
+  ở cùng khung, hoặc thuộc loại đang khóa, đang ẩn hay nằm ngoài solo. Loại nào dự án chưa
+  có thì được thêm, trừ khi đang solo. Cắt chỉ lấy các cue nó xóa, nên cue khóa ở nguyên
+  chỗ và không bị chép. Cue sao chép cũng nằm trên clipboard dưới dạng chữ, mỗi
   cue một dòng, các ô Track, Time, Cue, Type, Label, Fade, Note cách nhau bằng tab, dán
   thẳng vào bảng tính được.
 - **Mod+G** mở hộp *Tới cue*: gõ số cue rồi Enter để đưa kim phát tới cue đó trên track
@@ -298,6 +323,103 @@ Muốn gõ nhãn ngay khi thả cue, bật **Đặt nhãn khi tạo cue** bằng
 Esc giữ cue mà không có nhãn. Muốn nhạc dừng khi bạn gõ vào bất kỳ ô nào của bảng, bật
 **Khi đặt nhãn: Tạm dừng** bằng Mod+Alt+P; nhạc phát tiếp khi ô đóng lại. Mỗi lần bật tắt,
 Cuebo báo trạng thái mới.
+
+### Nhập cue
+
+**⋯ › Nhập cue…** trong menu dự án, hoặc Mod+Shift+I, đọc một file CSV hoặc TAB vào track
+đang chọn. Cuebo tự nhận dấu phân cách (phẩy, chấm phẩy hay tab: dấu có mặt trên nhiều dòng đầu nhất,
+nên một dòng tiêu đề không làm lẫn) và đọc được file UTF-8, có hoặc không có BOM, và file
+UTF-16 có BOM. Chữ ở bảng mã khác được đọc như Latin-1, và hộp thoại cảnh báo chữ có dấu
+có thể sai; hãy lưu lại file dạng "CSV UTF-8" trong bảng tính rồi nhập. File lớn hơn 8 MB hoặc quá 50.000 dòng, hay không phải chữ,
+bị từ chối và hộp thoại nói lý do; không có gì thay đổi.
+
+Hộp thoại hiện tám dòng đầu. Phía trên mỗi cột, chọn cột đó chứa gì: **TIME**, **CUE** (số
+cue), **LOẠI CUE**, **NHÃN**, **FADE** hoặc **GHI CHÚ**, hay *Không dùng*. Mỗi trường nằm
+trên một cột. Cuebo đoán cột theo dòng đầu khi tên là `time`, `timecode`, `tc` hoặc `start`;
+`label`, `name`, `cue name` hoặc `description`; `cue`, `cue id`, `cue number`, `number` hoặc
+`no`; `fade` hoặc `fade time`; `note`, `notes`, `info` hoặc `comment`; `type` hoặc `cue
+type`. Không có các tên đó thì lấy cột đầu tiên đọc ra được là thời gian. Ô **Dòng đầu là
+dòng tiêu đề** được tích khi dòng đầu trông như tiêu đề (dòng đầu có thời gian thì không bao giờ là tiêu đề);
+bỏ tích nếu dòng đầu là một cue.
+Khoảng trắng hai đầu ô bị bỏ.
+
+- **Thời gian** là timecode (`01:00:02:00`), đã gồm offset của track, hoặc số giây tính từ
+  đầu track (`2.5` hay `2,5`); chọn ở **Thời gian được viết dạng**. Timecode quay qua nửa
+  đêm cùng offset được đọc theo cách đó.
+- **Loại cue:** tên trong cột loại chọn loại, không phân biệt hoa thường. Tên dự án chưa
+  có thì thành loại cue mới, tối đa 32 loại mỗi file, theo cùng luật như trong hộp loại
+  cue. Ô trống, tên bị từ chối, hoặc file không có cột loại thì dùng **Loại cue khi file
+  không nêu loại**, chỉ có thể là loại đang hiện, không khóa, và nằm trong solo nếu đang
+  solo.
+- **Cue** và **Fade** đọc như các ô của bảng cue; ô nào không đọc được thì trường đó để
+  trống và cue vẫn được nhập.
+
+Hộp thoại cho biết sẽ nhập bao nhiêu cue. Một dòng bị bỏ, và thông báo sau khi nhập đếm
+chúng, khi thời gian không đọc được hoặc nằm ngoài track (trước offset, hoặc sau cuối
+nhạc), khi loại của nó đang khóa, đang ẩn hay nằm ngoài solo, hoặc khi đã có cue cùng loại
+ở khung đó, trên track hay ở dòng trước trong file. Dòng trống bị bỏ qua mà không đếm. Cả
+lần nhập là một bước undo và các cue vừa nhập được chọn sẵn.
+
+### Xuất cue
+
+**⋯ › Xuất cue…** trong menu dự án, hoặc Mod+Shift+E, ghi cue ra file CSV hoặc TAB. Hộp
+thoại có ba phần: **loại cue** cần ghi, **track** (có **Chọn tất cả**) và **định dạng**. Lúc
+đầu mọi loại đang hiện và mọi track đều được tích. Loại đang ẩn, hoặc nằm ngoài solo, có
+trong danh sách nhưng chưa tích; tích nó để ghi cue của nó. Loại đã khóa được tích như các
+loại khác: xuất chỉ đọc. Nút **Xuất** tắt khi không còn gì để ghi, và hộp thoại cho biết sẽ
+ghi bao nhiêu cue vào bao nhiêu file.
+
+- **Cột:** `Track`, `Time`, `Cue`, `Type`, `Label`, `Fade`, `Note`, dòng tiêu đề luôn bằng
+  tiếng Anh dù giao diện dùng tiếng nào. Time là timecode đã cộng offset của track, như
+  trong bảng cue. Fade viết như trong bảng cue (`2`, `1/2` hoặc `+`). Các dòng xếp theo thứ
+  tự track, rồi theo thời gian. Ô được ghi nguyên như đã gõ: nhãn như `+1` hay `-3 dB` giữ
+  nguyên, nên bảng tính có thể tưởng là công thức, nhưng nhập file đó lại thì ra đúng các
+  cue cũ.
+- **CSV** là UTF-8 có BOM để Excel đọc đúng chữ có dấu; ô có dấu phẩy, dấu nháy kép hay
+  xuống dòng được đặt trong dấu nháy. **TAB** là UTF-8 không có BOM; tab hoặc xuống dòng
+  trong ô được đổi thành một dấu cách, và ô có dấu nháy kép được đặt trong dấu nháy với mỗi
+  dấu nháy gấp đôi.
+- **Một file** đặt tên theo dự án (`Show.csv` hoặc `Show.tsv`) và hộp thoại lưu của hệ
+  thống hỏi trước khi ghi đè. Tên gõ vào mà không có đuôi (`.csv`; `.tsv`, `.tab` hoặc `.txt`
+  với TAB) được thêm `.csv` hoặc `.tsv`, và khi đó chính Cuebo hỏi trước khi thay file trùng
+  tên. Tích **Mỗi track một file** để chọn một thư mục: mỗi file là
+  `Show - 01 Tên track.csv`, số theo vị trí của track trong dự án, và track không có cue
+  nào để ghi thì không có file. File đã có sẵn trong thư mục được nêu tên trong một câu hỏi
+  và chỉ bị thay nếu bạn đồng ý; những file khác giữ nguyên và các file đã ghi vẫn còn. Ký
+  tự mà tên file không chứa được bị đổi thành `_`.
+- Nếu một file không ghi được, hộp thoại vẫn mở và nói file nào, vì sao, và đã ghi được bao
+  nhiêu file trước đó.
+
+Xuất không đổi dự án: không là một bước undo và không đánh dấu dự án đã đổi. File CSV hoặc
+TAB làm ở đây đọc lại được bằng **Nhập cue…**.
+
+## Sao lưu
+
+Cuebo thỉnh thoảng chép dự án đang mở vào một thư mục sao lưu, để sự cố hay một thao tác
+nhầm chỉ làm mất vài phút chứ không mất cả chương trình.
+
+- **Khi nào:** mỗi 5 phút (**Cài đặt > Sao lưu**, từ 1 đến 120), khi dự án có thay đổi chưa
+  lưu mà bản sao lưu gần nhất chưa có. Dự án đã lưu và không đổi thì không được sao lưu,
+  ở màn hình bắt đầu không ghi gì, và dự án chưa đổi từ lần sao lưu trước thì không ghi
+  lại. Bản sao lưu vừa mở được coi là đã sao lưu cho tới khi bạn sửa nó. Sao lưu không lưu dự án, không đánh dấu dự án đã lưu và không thêm bước undo.
+- **Ở đâu:** thư mục `Backups` trong thư mục dữ liệu của Cuebo (`%APPDATA%\io.github.nautiam.cuebo\`
+  trên Windows, `~/Library/Application Support/io.github.nautiam.cuebo/` trên macOS,
+  `~/.local/share/io.github.nautiam.cuebo/` trên Linux), hoặc thư mục bạn chọn trong Cài
+  đặt; thư mục đang dùng hiện ở đó. Mỗi bản sao lưu là một file dự án tên
+  `<dự án> 2026-12-15 21.30.05.cuebo`, theo ngày giờ địa phương. Dự án chưa đặt tên dùng
+  tên *Chưa đặt tên* (*Untitled* khi giao diện bằng tiếng Anh). Tên dự án mà tên file không chứa được thì được sửa trong tên bản sao lưu:
+  `/ \ : * ? " < > |` và ký tự điều khiển thành `_`, dấu cách và dấu chấm ở hai đầu bị bỏ,
+  tên bị cắt còn 80 ký tự, và tên thiết bị của Windows như `CON` được thêm `_` đằng trước.
+- **Giữ bao nhiêu:** 20 bản mới nhất cho mỗi tên dự án (từ 1 đến 200 trong Cài đặt). Bản cũ
+  hơn bị xóa. Chỉ file có đúng tên đó kèm ngày giờ mới bị xóa; file khác trong thư mục để
+  nguyên. Bản sao lưu của dự án tên khác được đếm riêng.
+- **Sao lưu ngay** trong Cài đặt > Sao lưu ghi một bản ngay, kể cả khi tự sao lưu đang tắt
+  hoặc chưa có gì đổi, và cho biết bản ghi ở đâu hoặc vì sao không ghi được.
+- **Nếu không ghi được bản sao lưu** (thư mục đầy, chỉ đọc hay không còn), một thông báo ở trên cùng nói một lần. Nó chỉ hiện
+  lại sau khi đã có một lần sao lưu thành công.
+- **Khôi phục:** chọn **Mở…** rồi chọn file sao lưu. Nó mở như một bản chưa lưu, tiêu đề
+  là tên dự án kèm dấu chấm, và không vào danh sách gần đây. **Lưu** hỏi nơi lưu và gợi ý
+  `<dự án>.cuebo`, nên không bao giờ lưu đè lên bản sao lưu.
 
 ## Undo và redo
 
@@ -316,6 +438,8 @@ Nút bánh răng ở đầu bên trái thanh dưới cùng (hoặc Ctrl/Cmd+,) m
   - **Đặt nhãn khi tạo cue** và **Khi đặt nhãn** (**Phát tiếp** hoặc **Tạm dừng**): cũng là
     hai cài đặt của Mod+Alt+L và Mod+Alt+P.
   - **Fade mặc định (giây)**: fade của cue mới, từ 0 tới 3600 giây; để trống là không có.
+    Giá trị được lưu khi nhấn Enter hoặc rời ô; giá trị Cuebo không nhận thì ô trở về giá
+    trị đã lưu.
   - **Đếm tới cue kế và từ cue trước**: phần đếm dưới đồng hồ và dải cue kế.
   - **Quay về điểm bắt đầu khi dừng**: giống nút trên thanh phát và phím `R`.
   - **Tự cuộn bảng cue** khi đang phát, và **Kim phát đi theo cue đang kéo**.
@@ -327,6 +451,12 @@ Nút bánh răng ở đầu bên trái thanh dưới cùng (hoặc Ctrl/Cmd+,) m
 - **Track:** **Frame rate mặc định** và **Pre-roll mặc định (giây)** cho track mới,
   **Cách đánh số track** (Số và tên, Chỉ số, Chỉ tên) và **Về đầu track khi đổi track**.
   **Đặt lại mặc định** trả về 30 fps, không pre-roll, số và tên, và về đầu track.
+- **Phím tắt:** phím của nhóm phát và cue và ba cỡ bước; xem [Đổi phím](#đổi-phím).
+  **Đặt lại mặc định** trả mọi phím và cỡ bước về như cũ.
+- **Sao lưu:** **Tự sao lưu**, **Sao lưu mỗi (phút)**, **Số bản sao lưu giữ cho mỗi dự án**,
+  thư mục sao lưu (**Đổi thư mục…**, **Dùng thư mục mặc định**) và **Sao lưu ngay**; xem
+  [Sao lưu](#sao-lưu). **Đặt lại mặc định** trả về tự sao lưu mỗi 5 phút, giữ 20 bản, thư
+  mục mặc định.
 - **Ngôn ngữ:** **Theo hệ điều hành**, **English** hoặc **Tiếng Việt**. Đổi là có tác
   dụng ngay. **Đặt lại mặc định** ở mục này trả về **Theo hệ điều hành**.
 
@@ -335,6 +465,8 @@ Cài đặt được lưu ngay khi bạn đổi và dùng chung cho mọi dự �
 ## Phím tắt
 
 *Mod* là Cmd trên Mac, là Ctrl trên Windows và Linux.
+
+Đây là các phím Cuebo có lúc đầu; [Đổi phím](#đổi-phím) nói phím nào đổi được.
 
 | Phím | Tác dụng |
 |---|---|
@@ -362,6 +494,8 @@ Cài đặt được lưu ngay khi bạn đổi và dùng chung cho mọi dự �
 | Alt+← / Alt+→ (thêm Shift hoặc Mod để bước lớn hơn) | Dời các cue đang chọn cùng kim phát |
 | Mod+X / Mod+C / Mod+V | Cắt / sao chép / dán cue |
 | Mod+G | Tới cue |
+| Mod+Shift+I | Nhập cue từ file CSV hoặc TAB |
+| Mod+Shift+E | Xuất cue ra file CSV hoặc TAB |
 | Mod+T | Bật hoặc tắt Timeline Breakdown |
 | Mod+Alt+L | Bật hoặc tắt đặt nhãn khi tạo cue |
 | Mod+Alt+P | Bật hoặc tắt tạm dừng khi gõ vào cue |
@@ -374,7 +508,36 @@ Cần biết:
 - F5 và Ctrl/Cmd+R không làm gì, và chuột phải chỉ hiện menu trong ô chữ. Nếu không
   chặn, cả hai sẽ nạp lại cửa sổ và làm mất dự án chưa lưu.
 
-Hiện chưa gán lại phím tắt được.
+### Đổi phím
+
+**Cài đặt > Phím tắt** liệt kê phím của nhóm phát và cue. Bấm vào một phím, nhấn phím mới, và
+nó có tác dụng ngay. **Delete** hoặc **Backspace** khi phím đang chờ (hoặc dấu **×** bên
+cạnh) gỡ phím và để hành động không có phím; **Escape**, hay bấm ra chỗ khác, thôi chờ và
+không đổi gì.
+
+- **Đổi được gì:** Phát / Tạm dừng, hai phím di chuyển, cue trước và cue kế, về đầu, track
+  trước và track sau, quay về điểm bắt đầu khi dừng, đưa cue về kim phát, nhãn, fade, và mười
+  phím thả cue của mười loại đầu. Mỗi ô nhận một phím, kèm Shift cũng được, nhưng không nhận
+  tổ hợp với Ctrl, Cmd hay Alt.
+- **Hai phím di chuyển kéo theo các phím còn lại.** Phím bạn gán cho *Lùi kim phát* là bước
+  nhỏ, thêm Shift là bước vừa, thêm Ctrl hoặc Cmd là bước lớn, và thêm Alt (cùng Shift, cùng
+  Ctrl hoặc Cmd) là các bước đó nhưng dời luôn các cue đang chọn. Vì thế hai ô này chỉ nhận
+  chữ cái hoặc phím có tên như Home, không kèm Shift, không phải chữ số hay dấu câu, và một phím mà
+  làm một trong các phím đó thành phím tắt không đổi được thì bị từ chối: `S` sẽ thành
+  Ctrl hoặc Cmd+S là lưu, `Z` thành Ctrl hoặc Cmd+Z là undo. Thông báo nói nó sẽ thành phím
+  tắt nào.
+- **Phím đang có ở ô khác** được lấy khỏi ô đó, ô đó không còn phím, và một thông báo nói
+  vậy. Phím mà thành một biến thể Shift, Ctrl, Cmd hay Alt của hai phím di chuyển thì bị từ
+  chối, và thông báo nói của ô nào.
+- **Không đổi được:** mọi phím tắt có Ctrl hoặc Cmd (mới, mở, lưu, undo, cắt, sao chép, dán,
+  chọn tất cả, Tới cue, Timeline Breakdown, nhập, xuất và hai cài đặt nhãn), Delete và
+  Backspace. Khi gõ trong ô chữ, phím đã đổi vẫn không chạy.
+- **Cỡ bước** nằm trong cùng mục: số của mỗi bước, một số nguyên từ 1 đến 600, tính bằng
+  khung hay giây. Nó được lưu khi nhấn Enter hoặc rời ô, và giá trị Cuebo không nhận thì ô
+  trở về giá trị đã lưu.
+- **Đặt lại mặc định** trả mọi phím và ba cỡ bước về như cũ cùng lúc.
+
+Phím hiện trên thanh loại cue đi theo phím bạn đã chọn.
 
 ## Khi có trục trặc
 
@@ -392,9 +555,13 @@ bạn đăng nhập vào máy chủ do họ chọn.
 
 ### Các thông báo
 
+Thông báo hiện ở trên cùng cửa sổ. Thông báo chỉ cho biết việc vừa xảy ra (đã nhập cue, cue
+bị bỏ, file bị bỏ qua) tự tắt sau 8 giây; thông báo lỗi ở lại tới khi bạn bấm **Đóng**.
+
 | Thông báo | Nghĩa là |
 |---|---|
 | *Đây không phải file dự án Cuebo.* | File không phải dự án `.cuebo`, dù tên là gì. |
+| *Đây không phải file template của Cuebo.* | File trong thư mục template không phải template, hoặc do bản Cuebo mới hơn tạo ra, hoặc có một loại cue Cuebo không nhận. |
 | *Dự án này được tạo bằng bản Cuebo mới hơn.* | Hãy cập nhật Cuebo. Bản cũ không bao giờ mở dự án của bản mới hơn, nên không thể làm hỏng nó. |
 | *File dự án này bị hỏng.* | Đúng là dự án Cuebo nhưng nội dung không hợp lệ. Dòng bên dưới nói rõ sai chỗ nào. Không có gì trên đĩa bị thay đổi. |
 | *Không đọc hoặc ghi được file.* | Do ổ đĩa, quyền của thư mục, hoặc file không còn. |
@@ -425,6 +592,8 @@ Danh sách đầy đủ hơn về các điểm khác CuePoints và những gì c
 | Thứ gì | Ở đâu |
 |---|---|
 | Dự án | Nơi bạn lưu, dưới dạng file `.cuebo`. Định dạng được mô tả ở [project-file-format.md](../project-file-format.md) (tiếng Anh). |
+| Template | `Documents/Cuebo/Templates/`, mỗi template một file `.cuebo-template`. |
+| Bản sao lưu | Thư mục `Backups` trong thư mục dữ liệu của Cuebo, hoặc thư mục chọn trong Cài đặt > Sao lưu; xem [Sao lưu](#sao-lưu). |
 | Cài đặt và danh sách gần đây | File `settings.json` trong thư mục cấu hình của Cuebo (bảng dưới). |
 
 | Hệ điều hành | Thư mục cấu hình |

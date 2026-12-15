@@ -5,6 +5,7 @@ import { newProject } from "./document/defaults";
 import { useDocument } from "./document/store";
 import { initI18n, resolveLanguage } from "./i18n";
 import { closeDialogs } from "./panels/ui";
+import { createBackups } from "./project/backup";
 import { createLifecycle, type Lifecycle } from "./project/lifecycle";
 import { initMediaCache } from "./project/mediaCache";
 import { useSession } from "./project/session";
@@ -15,6 +16,7 @@ import type { Transport } from "./transport/port";
 export interface Services {
   backend: Backend;
   lifecycle: Lifecycle;
+  backups: ReturnType<typeof createBackups>;
   transport: Transport;
 }
 
@@ -46,6 +48,9 @@ export async function boot(
   useSession.setState({
     screen: "start",
     path: null,
+    backupOf: null,
+    backupBase: null,
+    backupProblem: null,
     unverifiedPaths: [],
     notice: null,
     unsaved: null,
@@ -53,6 +58,12 @@ export async function boot(
   closeDialogs();
   useCueSession.setState({ solo: null, editing: null });
   const lifecycle = createLifecycle(backend);
-  stopPrevious = lifecycle.start();
-  return { backend, lifecycle, transport };
+  const backups = createBackups(backend);
+  const stopLifecycle = lifecycle.start();
+  const stopBackups = backups.start();
+  stopPrevious = () => {
+    stopLifecycle();
+    stopBackups();
+  };
+  return { backend, lifecycle, backups, transport };
 }

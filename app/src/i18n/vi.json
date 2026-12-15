@@ -86,7 +86,9 @@
     "recent": "Dự án gần đây",
     "noRecent": "Các dự án bạn mở hoặc lưu sẽ hiện ở đây.",
     "removeRecent": "Bỏ khỏi danh sách",
-    "tagline": "Đặt cue trên nhạc. Phát timecode."
+    "tagline": "Đặt cue trên nhạc. Phát timecode.",
+    "cueTypes": "Loại cue",
+    "defaultTypes": "Loại cue mặc định"
   },
   "unsaved": {
     "title": "Lưu thay đổi của {{name}}?",
@@ -106,7 +108,13 @@
     "exists": "Đã có file trùng tên.",
     "dismiss": "Đóng",
     "opening": "Không mở được {{name}}",
-    "saving": "Không lưu được {{name}}"
+    "saving": "Không lưu được {{name}}",
+    "readingTemplate": "Không đọc được template {{name}}",
+    "notATemplate": "Đây không phải file template của Cuebo.",
+    "invalidName": "Tên này không dùng làm tên file được.",
+    "tooLarge": "File quá lớn: tối đa 8 MB và 50.000 dòng.",
+    "notText": "File này không phải văn bản.",
+    "backingUp": "Không sao lưu được dự án"
   },
   "trackDialog": {
     "newTitle": "Track mới",
@@ -192,11 +200,29 @@
       "moveDown": "Đưa {{column}} xuống",
       "resetOrder": "Đặt lại thứ tự",
       "resetWidths": "Đặt lại độ rộng"
-    }
+    },
+    "backup": "Sao lưu",
+    "backupOptions": {
+      "enabled": "Tự sao lưu",
+      "every": "Sao lưu mỗi (phút)",
+      "everyError": "Ghi số phút nguyên từ 1 đến 120.",
+      "keep": "Số bản sao lưu giữ cho mỗi dự án",
+      "keepError": "Ghi một số nguyên từ 1 đến 200.",
+      "folder": "Thư mục sao lưu",
+      "change": "Đổi thư mục…",
+      "useDefault": "Dùng thư mục mặc định",
+      "now": "Sao lưu ngay",
+      "done": "Đã sao lưu vào {{path}}",
+      "failed": "Không sao lưu được: {{reason}}"
+    },
+    "shortcuts": "Phím tắt"
   },
   "dialogs": {
     "projectFilter": "Dự án Cuebo",
-    "audioFilter": "File nhạc"
+    "audioFilter": "File nhạc",
+    "tableFilter": "Bảng",
+    "csvFilter": "CSV",
+    "tabFilter": "TAB"
   },
   "cueList": {
     "label": "Danh sách cue",
@@ -225,8 +251,8 @@
     "missing": "Track này không có cue nào mang số {{number}}."
   },
   "cues": {
-    "pasteSkipped_one": "{{count}} cue không được dán: nó rơi ra ngoài track hoặc vào loại đã khóa.",
-    "pasteSkipped_other": "{{count}} cue không được dán: chúng rơi ra ngoài track hoặc vào loại đã khóa."
+    "pasteSkipped_one": "{{count}} cue không được dán: nó rơi ra ngoài track, trúng một cue cùng loại, hoặc vào loại đang khóa, đang ẩn hay ngoài solo.",
+    "pasteSkipped_other": "{{count}} cue không được dán: chúng rơi ra ngoài track, trúng một cue cùng loại, hoặc vào loại đang khóa, đang ẩn hay ngoài solo."
   },
   "shortcuts": {
     "labelOnCreate": {
@@ -236,7 +262,67 @@
     "pauseWhileLabelling": {
       "on": "Nhạc sẽ tạm dừng khi bạn gõ vào một cue.",
       "off": "Nhạc sẽ phát tiếp khi bạn gõ vào một cue."
-    }
+    },
+    "slots": {
+      "playPause": "Phát / Tạm dừng",
+      "skipBack": "Lùi kim phát",
+      "skipForward": "Tiến kim phát",
+      "previousCue": "Tới cue trước",
+      "nextCue": "Tới cue kế",
+      "toTrackStart": "Về đầu",
+      "previousTrack": "Track trước",
+      "nextTrack": "Track sau",
+      "toggleReturnToStart": "Quay về điểm bắt đầu khi dừng",
+      "snapCuesToPlayhead": "Đưa các cue đang chọn về kim phát",
+      "labelCue": "Đặt nhãn cho cue",
+      "fadeCue": "Đặt fade cho cue",
+      "dropCue": "Thả cue loại {{n}}"
+    },
+    "fixed": {
+      "undo": "Undo",
+      "redo": "Redo",
+      "newTrack": "Track mới",
+      "openProject": "Mở",
+      "save": "Lưu",
+      "saveAs": "Lưu thành",
+      "editTrack": "Sửa track",
+      "openSettings": "Cài đặt",
+      "deleteCues": "Xóa cue",
+      "selectAllCues": "Chọn mọi cue",
+      "goToCue": "Tới cue",
+      "toggleBreakdown": "Timeline Breakdown",
+      "toggleLabelOnCreate": "Đặt nhãn khi tạo cue",
+      "togglePauseWhileLabelling": "Tạm dừng khi đặt nhãn",
+      "importCues": "Nhập cue",
+      "exportCues": "Xuất cue",
+      "toTrackEnd": "Về cuối",
+      "copy": "Sao chép",
+      "cut": "Cắt",
+      "paste": "Dán"
+    },
+    "steps": {
+      "title": "Cỡ bước",
+      "hint": "Các phím di chuyển dời kim phát một bước nhỏ. Thêm Shift là bước vừa, thêm Ctrl hoặc Cmd là bước lớn, thêm Alt thì các cue đang chọn dời theo.",
+      "small": "Bước nhỏ",
+      "medium": "Bước vừa (với Shift)",
+      "large": "Bước lớn (với Ctrl hoặc Cmd)",
+      "smallOf": "bước nhỏ",
+      "mediumOf": "bước vừa",
+      "largeOf": "bước lớn",
+      "unitOf": "Đơn vị của {{step}}",
+      "frames": "Khung",
+      "seconds": "Giây",
+      "error": "Ghi một số nguyên từ 1 đến 600."
+    },
+    "hint": "Bấm vào một phím rồi nhấn phím mới. Delete hoặc Backspace gỡ phím; Escape thôi. Tổ hợp với Ctrl, Cmd, Alt và các phím trang giữ cho mình không dùng được.",
+    "press": "Nhấn một phím…",
+    "none": "Không có",
+    "remove": "Gỡ phím của {{slot}}",
+    "nowKey": "{{slot}} giờ là {{key}}.",
+    "noKeyNow": "{{slot}} giờ không có phím.",
+    "fixedRefused": "{{combo}} đã là {{action}}, nên không dùng {{key}} cho {{slot}} được.",
+    "variantRefused": "{{combo}} đã là của {{other}}, nên không dùng {{key}} cho {{slot}} được.",
+    "moveKeysOnly": "{{slot}} nhận một chữ cái hoặc một phím có tên như Home, không kèm Shift, không phải chữ số hay dấu câu: cùng phím đó với Shift, Ctrl hoặc Cmd, và Alt cho các bước lớn hơn."
   },
   "nextCue": {
     "label": "Cue kế",
@@ -249,5 +335,93 @@
   },
   "layout": {
     "resizeWaveform": "Đổi chiều cao dạng sóng"
+  },
+  "templates": {
+    "save": "Lưu template…",
+    "load": "Nạp template…",
+    "saveTitle": "Lưu template",
+    "name": "Tên template",
+    "saveButton": "Lưu",
+    "replaceTitle": "Thay template {{name}}?",
+    "replaceBody": "Các loại cue lưu trong đó sẽ được thay bằng các loại của dự án này.",
+    "replace": "Thay",
+    "invalidName": "Tên template không được chứa / \\ : * ? \" < > |, không được bắt đầu hay kết thúc bằng khoảng trắng hoặc dấu chấm, không được là tên thiết bị như CON hay COM1, và dài tối đa 80 ký tự.",
+    "saved": "Đã lưu template {{name}}.",
+    "loadTitle": "Nạp template",
+    "loadButton": "Nạp",
+    "none": "Chưa có template nào. Lưu một template bằng Lưu template… trong menu dự án.",
+    "loadHint": "Loại cue dự án đã có thì bỏ qua.",
+    "loaded_one": "Đã thêm {{count}} loại cue từ {{name}}.",
+    "loaded_other": "Đã thêm {{count}} loại cue từ {{name}}.",
+    "alreadyThere": "Mọi loại cue trong {{name}} đều đã có."
+  },
+  "import": {
+    "menu": "Nhập cue…",
+    "title": "Nhập cue",
+    "needTrack": "Chọn một track để nhập cue vào.",
+    "empty": "File không có dòng nào để nhập.",
+    "header": "Dòng đầu là dòng tiêu đề",
+    "preview": "Xem trước các dòng đầu",
+    "column": "Cột {{n}}",
+    "unused": "Không dùng",
+    "timeFormat": "Thời gian được viết dạng",
+    "timecode": "Timecode (00:01:30:00)",
+    "seconds": "Giây (90.5)",
+    "defaultType": "Loại cue khi file không nêu loại",
+    "noType": "Không có loại cue nào nhận được cue nhập vào. Hãy hiện hoặc mở khóa một loại trước.",
+    "willImport_one": "Sẽ nhập {{count}} cue.",
+    "willImport_other": "Sẽ nhập {{count}} cue.",
+    "skipLine": "Bỏ qua: {{details}}.",
+    "button": "Nhập",
+    "done_one": "Đã nhập {{count}} cue.",
+    "done_other": "Đã nhập {{count}} cue.",
+    "doneSkipped_one": "Đã nhập {{count}} cue. Bỏ qua: {{details}}.",
+    "doneSkipped_other": "Đã nhập {{count}} cue. Bỏ qua: {{details}}.",
+    "reasons": {
+      "unreadable": "thời gian không đọc được: {{count}}",
+      "outside": "ngoài track: {{count}}",
+      "locked": "loại đã khóa: {{count}}",
+      "hidden": "loại đang ẩn hoặc ngoài solo: {{count}}",
+      "duplicate": "trùng loại và khung với cue khác: {{count}}"
+    },
+    "legacyEncoding": "File này không phải UTF-8 nên chữ có dấu có thể sai. Hãy lưu lại dạng “CSV UTF-8” trong bảng tính rồi nhập lại."
+  },
+  "export": {
+    "menu": "Xuất cue…",
+    "title": "Xuất cue",
+    "types": "Loại cue",
+    "tracks": "Track",
+    "selectAll": "Chọn tất cả",
+    "format": "Định dạng",
+    "formats": {
+      "csv": "CSV (cách nhau bằng dấu phẩy, cho bảng tính)",
+      "tab": "TAB (chữ cách nhau bằng tab)"
+    },
+    "perTrack": "Mỗi track một file",
+    "hiddenType": "{{name}} (đang ẩn)",
+    "files_one": "{{count}} file",
+    "files_other": "{{count}} file",
+    "willWrite_one": "Sẽ ghi {{count}} cue vào {{files}}.",
+    "willWrite_other": "Sẽ ghi {{count}} cue vào {{files}}.",
+    "button": "Xuất",
+    "noCues": "Dự án chưa có cue nào để xuất.",
+    "doneFile_one": "Đã xuất {{count}} cue vào {{name}}.",
+    "doneFile_other": "Đã xuất {{count}} cue vào {{name}}.",
+    "doneFolder_one": "Đã xuất {{count}} cue vào {{files}} trong {{folder}}.",
+    "doneFolder_other": "Đã xuất {{count}} cue vào {{files}} trong {{folder}}.",
+    "doneFolderKept_one": "Đã xuất {{count}} cue vào {{files}} trong {{folder}}. {{kept}}",
+    "doneFolderKept_other": "Đã xuất {{count}} cue vào {{files}} trong {{folder}}. {{kept}}",
+    "nothingWritten": "Chưa ghi file nào. {{kept}}",
+    "kept_one": "{{count}} file đã có sẵn được giữ nguyên.",
+    "kept_other": "{{count}} file đã có sẵn được giữ nguyên.",
+    "replaceTitle_one": "Thay {{count}} file?",
+    "replaceTitle_other": "Thay {{count}} file?",
+    "replaceBody": "Các file này đã có trong thư mục:",
+    "keep": "Giữ nguyên",
+    "replace": "Thay",
+    "failed": "Không ghi được {{name}}: {{reason}}",
+    "writtenBefore_one": "Đã ghi {{count}} file trước đó.",
+    "writtenBefore_other": "Đã ghi {{count}} file trước đó.",
+    "keepOne": "Giữ nguyên"
   }
 }

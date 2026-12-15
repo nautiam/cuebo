@@ -54,6 +54,8 @@ export interface OpenedProject {
   path: string;
   project: ProjectDocument;
   media: MediaStatus[];
+  /** The project's name when the file opened is one of its automatic backups. */
+  backupOf: string | null;
 }
 
 export interface MediaAnalysis {
@@ -142,7 +144,25 @@ export type BackendErrorCode =
   | "unsupportedMedia"
   | "decode"
   | "cancelled"
-  | "exists";
+  | "exists"
+  | "invalidName"
+  | "notATemplate"
+  | "tooLarge"
+  | "notText";
+
+export type Delimiter = "comma" | "semicolon" | "tab";
+
+export interface Table {
+  delimiter: Delimiter;
+  rows: string[][];
+  /** Set by the shell when the file was not UTF-8 or UTF-16 and was read as Latin-1. */
+  legacyEncoding?: boolean;
+}
+
+export interface TemplateType {
+  name: string;
+  color: string;
+}
 
 export interface BackendError {
   code: BackendErrorCode;
@@ -154,11 +174,25 @@ export interface Backend {
   /** With "create", a file already at `path` is left alone and the call fails with `exists`. */
   saveProject(path: string, project: ProjectDocument, mode?: "replace" | "create"): Promise<void>;
   analyzeMedia(path: string): Promise<MediaAnalysis>;
+  /** Writes `<name> <stamp>.cuebo` in the backup folder; resolves to the path written. */
+  backupProject(name: string, stamp: string, project: ProjectDocument): Promise<string>;
+  /** The folder backups go to now: the chosen one, or the default one. */
+  backupFolder(): Promise<string>;
+  readTable(path: string): Promise<Table>;
+  /** CSV is written with a byte order mark, TAB without; semicolons are refused. */
+  writeTable(path: string, table: Table, mode: "replace" | "create"): Promise<void>;
+  listTemplates(): Promise<string[]>;
+  loadTemplate(name: string): Promise<TemplateType[]>;
+  /** With "create", a template of that name is left alone and the call fails with `exists`. */
+  saveTemplate(name: string, types: TemplateType[], mode: "replace" | "create"): Promise<void>;
   loadSettings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<void>;
   pickProjectToOpen(): Promise<string | null>;
   pickProjectSavePath(suggestedName: string): Promise<string | null>;
   pickMediaFiles(): Promise<string[]>;
+  pickTableToImport(): Promise<string | null>;
+  pickTableSavePath(suggestedName: string, format: "csv" | "tab"): Promise<string | null>;
+  pickFolder(): Promise<string | null>;
   onFilesDropped(handler: (paths: string[]) => void): () => void;
   /** The handler resolves to true to let the window close. */
   onCloseRequested(handler: () => Promise<boolean>): () => void;
@@ -168,6 +202,16 @@ export interface Backend {
 
 /** What `analyzeMedia` can read, as file extensions in lower case. */
 export const AUDIO_EXTENSIONS = ["wav", "mp3", "flac", "m4a", "aac", "ogg"] as const;
+
+export function joinPath(folder: string, fileName: string): string {
+  const separator = folder.includes("\\") ? "\\" : "/";
+  return folder.endsWith(separator) ? `${folder}${fileName}` : `${folder}${separator}${fileName}`;
+}
+
+export const SEMICOLON_REFUSED: BackendError = {
+  code: "io",
+  message: "tables are written with commas or tabs",
+};
 
 export function fileNameOf(path: string): string {
   return path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);

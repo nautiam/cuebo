@@ -15,10 +15,11 @@ Early, and not ready for a show. The app has no release yet; test builds come fr
 | Projects: new, open, save, recent list, prompt before losing changes | Works |
 | Tracks: add, rename, reorder, colour, frame rate, offset, pre-roll, relink a moved file | Works |
 | Waveform, timecode ruler, zoom, overview strip, playhead, timecode clock | Works |
-| Keyboard shortcuts, undo and redo, settings, English and Vietnamese | Works |
+| Keyboard shortcuts (the playback and cue keys can be reassigned), undo and redo, settings, English and Vietnamese | Works |
 | Sound | Not yet: Play moves the playhead in silence |
 | Timecode output (LTC, MIDI Timecode, Art-Net) | Not yet in the app; the timecode library and a hardware probe exist |
-| Cues, cue types, import and export | Not yet |
+| Cue types and cues: drop, drag, label, number, fade, solo, lock, hide, cut and paste, Go to Cue, Timeline Breakdown | Works |
+| Templates of cue types, CSV and TAB import and export, automatic backups | Works |
 
 What comes next is in the [roadmap](docs/roadmap.md).
 

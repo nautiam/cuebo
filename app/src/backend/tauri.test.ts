@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { beforeEach, expect, test, vi } from "vitest";
@@ -103,10 +104,24 @@ test("a rejected command becomes a BackendError", async () => {
 test("commands carry their arguments", async () => {
   const backend = new TauriBackend();
   const project = { tracks: [], cueTypes: [], cues: [] };
-  const opened = { path: "/a.cuebo", project, media: [] };
+  const opened = { path: "/a.cuebo", project, media: [], backupOf: null };
   vi.mocked(invoke).mockResolvedValueOnce(opened);
   expect(await backend.openProject("/a.cuebo")).toBe(opened);
   expect(invoke).toHaveBeenLastCalledWith("project_open", { path: "/a.cuebo" });
+
+  vi.mocked(invoke).mockResolvedValueOnce("/data/Backups/a 2026-12-15 21.30.05.cuebo");
+  expect(await backend.backupProject("a", "2026-12-15 21.30.05", project)).toBe(
+    "/data/Backups/a 2026-12-15 21.30.05.cuebo",
+  );
+  // The folder is the shell's to choose: only the name, the time and the project go over.
+  expect(invoke).toHaveBeenLastCalledWith("project_backup", {
+    name: "a",
+    stamp: "2026-12-15 21.30.05",
+    project,
+  });
+  vi.mocked(invoke).mockResolvedValueOnce("/data/Backups");
+  expect(await backend.backupFolder()).toBe("/data/Backups");
+  expect(invoke).toHaveBeenLastCalledWith("backup_folder", undefined);
 
   vi.mocked(invoke).mockResolvedValueOnce(null);
   await backend.saveProject("/a.cuebo", project);
@@ -119,6 +134,21 @@ test("commands carry their arguments", async () => {
   expect(invoke).toHaveBeenLastCalledWith("project_save", {
     path: "/a.cuebo",
     project,
+    createNew: true,
+  });
+
+  vi.mocked(invoke).mockResolvedValueOnce(["Tour"]);
+  expect(await backend.listTemplates()).toEqual(["Tour"]);
+  expect(invoke).toHaveBeenLastCalledWith("templates_list", undefined);
+  const types = [{ name: "Smoke", color: "#112233" }];
+  vi.mocked(invoke).mockResolvedValueOnce(types);
+  expect(await backend.loadTemplate("Tour")).toBe(types);
+  expect(invoke).toHaveBeenLastCalledWith("template_load", { name: "Tour" });
+  vi.mocked(invoke).mockResolvedValueOnce(null);
+  await backend.saveTemplate("Tour", types, "create");
+  expect(invoke).toHaveBeenLastCalledWith("template_save", {
+    name: "Tour",
+    types,
     createNew: true,
   });
 
@@ -190,4 +220,133 @@ test("the title goes to the window, and file names come from either kind of path
   expect(shell.setTitle).toHaveBeenCalledWith("Show — Cuebo");
   expect(backend.fileName("C:\\shows\\Mở màn.wav")).toBe("Mở màn.wav");
   expect(backend.fileName("/shows/a.cuebo")).toBe("a.cuebo");
+});
+
+test("readTable and writeTable pass the table through the shell command", async () => {
+  const backend = new TauriBackend();
+  const table = {
+    delimiter: "comma" as const,
+    rows: [
+      ["Time", "Label"],
+      ["0:01", "Mở màn"],
+    ],
+  };
+  vi.mocked(invoke).mockResolvedValueOnce(table);
+  expect(await backend.readTable("/in/cues.csv")).toBe(table);
+  expect(invoke).toHaveBeenLastCalledWith("table_read", { path: "/in/cues.csv" });
+
+  vi.mocked(invoke).mockResolvedValueOnce(null);
+  await backend.writeTable("/out/cues.csv", table, "create");
+  expect(invoke).toHaveBeenLastCalledWith("table_write", {
+    path: "/out/cues.csv",
+    table,
+    bom: true,
+    createNew: true,
+  });
+  const tab = { ...table, delimiter: "tab" as const };
+  vi.mocked(invoke).mockResolvedValueOnce(null);
+  await backend.writeTable("/out/cues.tab", tab, "replace");
+  expect(invoke).toHaveBeenLastCalledWith("table_write", {
+    path: "/out/cues.tab",
+    table: tab,
+    bom: false,
+    createNew: false,
+  });
+
+  vi.mocked(invoke).mockClear();
+  await expect(
+    backend.writeTable("/out/x.csv", { ...table, delimiter: "semicolon" }, "replace"),
+  ).rejects.toMatchObject({ code: "io" });
+  expect(invoke).not.toHaveBeenCalled();
+});
+
+test("table and folder pickers filter by file type", async () => {
+  const backend = new TauriBackend();
+  vi.mocked(open).mockResolvedValueOnce("/in/cues.csv");
+  expect(await backend.pickTableToImport()).toBe("/in/cues.csv");
+  expect(open).toHaveBeenLastCalledWith({
+    multiple: false,
+    filters: [{ name: "Table", extensions: ["csv", "tsv", "tab", "txt"] }],
+  });
+
+  vi.mocked(save).mockResolvedValueOnce("/out/cues.csv");
+  expect(await backend.pickTableSavePath("cues.csv", "csv")).toBe("/out/cues.csv");
+  expect(save).toHaveBeenLastCalledWith({
+    defaultPath: "cues.csv",
+    filters: [{ name: "CSV", extensions: ["csv"] }],
+  });
+  vi.mocked(save).mockResolvedValueOnce(null);
+  expect(await backend.pickTableSavePath("cues.tab", "tab")).toBeNull();
+  expect(save).toHaveBeenLastCalledWith({
+    defaultPath: "cues.tab",
+    filters: [{ name: "TAB", extensions: ["tsv", "tab", "txt"] }],
+  });
+
+  vi.mocked(open).mockResolvedValueOnce("/out");
+  expect(await backend.pickFolder()).toBe("/out");
+  expect(open).toHaveBeenLastCalledWith({ directory: true, multiple: false });
+});
+
+const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+const camel = (name: string) =>
+  name.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
+
+// What tauri.ts sends, read from its source: command name and the keys of its argument object.
+function calls(): Map<string, string[]> {
+  const found = new Map<string, string[]>();
+  for (const [, name, args] of source("./tauri.ts").matchAll(
+    /call(?:<[^>]*>)?\("(\w+)"(?:, \{([^}]*)\})?/g,
+  )) {
+    const keys = (args ?? "")
+      .split(",")
+      .map((part) => part.split(":")[0]?.trim() ?? "")
+      .filter(Boolean);
+    found.set(name ?? "", keys.sort());
+  }
+  return found;
+}
+
+// What the shell takes: each registered command's parameters, minus the ones Tauri fills in.
+function commands(): Map<string, string[]> {
+  const registered = new Set(
+    [...source("../../src-tauri/src/lib.rs").matchAll(/commands::(\w+)/g)].map(([, name]) => name),
+  );
+  const found = new Map<string, string[]>();
+  const rust = source("../../src-tauri/src/commands.rs");
+  for (const [, name, params] of rust.matchAll(/pub (?:async )?fn (\w+)\(([^)]*)\)/g)) {
+    if (!registered.has(name)) continue;
+    const names = (params ?? "")
+      .split(",")
+      .map((param) => param.trim())
+      .filter((param) => param && !param.includes("AppHandle"))
+      .map((param) => camel(param.split(":")[0]?.trim() ?? ""));
+    found.set(name ?? "", names.sort());
+  }
+  return found;
+}
+
+test("every new command is called with the argument names the shell expects", () => {
+  const sent = calls();
+  const taken = commands();
+  expect([...sent.keys()].sort()).toEqual([...taken.keys()].sort());
+  for (const [name, keys] of sent) expect({ name, keys }).toEqual({ name, keys: taken.get(name) });
+  expect(sent.get("table_write")).toEqual(["bom", "createNew", "path", "table"]);
+  expect(sent.get("project_backup")).toEqual(["name", "project", "stamp"]);
+});
+
+test("an opened project carries backupOf", async () => {
+  const backend = new TauriBackend();
+  const project = { tracks: [], cueTypes: [], cues: [] };
+  vi.mocked(invoke).mockResolvedValueOnce({
+    path: "/data/Backups/Tour 2026-12-15 21.30.05.cuebo",
+    project,
+    media: [],
+    backupOf: "Tour",
+  });
+  const opened = await backend.openProject("/data/Backups/Tour 2026-12-15 21.30.05.cuebo");
+  expect(opened.backupOf).toBe("Tour");
+  // The shell names the field in camelCase, as the interface reads it.
+  expect(source("../../src-tauri/src/commands.rs")).toMatch(
+    /#\[serde\(rename_all = "camelCase"\)\]\s*pub struct OpenedProject/,
+  );
 });

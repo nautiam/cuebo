@@ -3,12 +3,16 @@ import {
   type BackendError,
   DEFAULT_SETTINGS,
   fileNameOf,
+  joinPath,
   type MediaAnalysis,
   type MediaSlot,
   type MediaStatus,
   type OpenedProject,
   type ProjectDocument,
+  SEMICOLON_REFUSED,
   type Settings,
+  type Table,
+  type TemplateType,
 } from "./port";
 
 const SLOTS: MediaSlot[] = ["main", "aux1", "aux2"];
@@ -16,8 +20,25 @@ const SYNTHETIC_RATE = 48000;
 const SYNTHETIC_SECONDS = 60;
 const BUCKET_FRAMES = 256;
 
-function isError(value: MediaAnalysis | BackendError): value is BackendError {
-  return "code" in value;
+const DEFAULT_BACKUP_FOLDER = "/memory/Backups";
+const STAMP = /^\d{4}-\d{2}-\d{2} \d{2}\.\d{2}\.\d{2}$/;
+const FORBIDDEN = /[/\\:*?"<>|\p{Cc}]/u;
+const DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+
+// The same rules as safe_file_stem in the project crate.
+function nameError(name: string): BackendError | null {
+  const edge = /^[\s.]|[\s.]$/;
+  const bad =
+    name.trim() === "" ||
+    edge.test(name) ||
+    FORBIDDEN.test(name) ||
+    [...name].length > 80 ||
+    DEVICE.test(name.split(".")[0] ?? name);
+  return bad ? { code: "invalidName", message: "the name cannot be used as a file name" } : null;
+}
+
+function isError(value: unknown): value is BackendError {
+  return typeof value === "object" && value !== null && "code" in value;
 }
 
 function hash(text: string): number {
@@ -68,16 +89,28 @@ function syntheticAnalysis(path: string): MediaAnalysis {
 export class MemoryBackend implements Backend {
   title = "";
   private projects = new Map<string, ProjectDocument | BackendError>();
+  private origins = new Map<string, string>();
+  private backupList: { path: string; name: string; stamp: string; project: ProjectDocument }[] =
+    [];
   private saveFailure: BackendError | null = null;
   private media = new Map<string, MediaAnalysis | BackendError>();
   private missingMedia = new Set<string>();
+  private tables = new Map<string, Table | BackendError>();
+  private templates = new Map<string, TemplateType[] | BackendError>();
   private settings: Settings = structuredClone(DEFAULT_SETTINGS);
   private picks: (string | string[] | null)[] = [];
   private dropHandlers = new Set<(paths: string[]) => void>();
   private closeHandlers = new Set<() => Promise<boolean>>();
 
-  seedProject(path: string, project: ProjectDocument): void {
+  /** `backupOf` makes the file open as an automatic backup of that project. */
+  seedProject(path: string, project: ProjectDocument, backupOf: string | null = null): void {
     this.projects.set(path, structuredClone(project));
+    if (backupOf !== null) this.origins.set(path, backupOf);
+  }
+
+  /** What backupProject wrote, oldest first. */
+  backups(): { path: string; name: string; stamp: string; project: ProjectDocument }[] {
+    return structuredClone(this.backupList);
   }
 
   seedProjectError(path: string, error: BackendError): void {
@@ -86,6 +119,19 @@ export class MemoryBackend implements Backend {
 
   failNextSave(error: BackendError): void {
     this.saveFailure = error;
+  }
+
+  seedTable(path: string, result: Table | BackendError): void {
+    this.tables.set(path, structuredClone(result));
+  }
+
+  writtenTable(path: string): Table | undefined {
+    const stored = this.tables.get(path);
+    return stored && !isError(stored) ? structuredClone(stored) : undefined;
+  }
+
+  seedTemplate(name: string, result: TemplateType[] | BackendError): void {
+    this.templates.set(name, structuredClone(result));
   }
 
   seedMedia(path: string, result: MediaAnalysis | BackendError): void {
@@ -125,7 +171,22 @@ export class MemoryBackend implements Backend {
         media.push({ trackId: track.id, slot, resolvedPath });
       }
     }
-    return { path, project, media };
+    return { path, project, media, backupOf: this.origins.get(path) ?? null };
+  }
+
+  async backupFolder(): Promise<string> {
+    return this.settings.backup.folder ?? DEFAULT_BACKUP_FOLDER;
+  }
+
+  async backupProject(name: string, stamp: string, project: ProjectDocument): Promise<string> {
+    const invalid = nameError(name);
+    if (invalid) throw invalid;
+    if (!STAMP.test(stamp))
+      throw { code: "invalidName", message: "bad stamp" } satisfies BackendError;
+    const folder = await this.backupFolder();
+    const path = joinPath(folder, `${name} ${stamp}.cuebo`);
+    this.backupList.push({ path, name, stamp, project: structuredClone(project) });
+    return path;
   }
 
   async saveProject(
@@ -140,6 +201,57 @@ export class MemoryBackend implements Backend {
       throw { code: "exists", message: `Already there: ${path}` } satisfies BackendError;
     }
     this.projects.set(path, structuredClone(project));
+  }
+
+  async readTable(path: string): Promise<Table> {
+    const stored = this.tables.get(path);
+    if (!stored) throw { code: "io", message: `No such file: ${path}` } satisfies BackendError;
+    if (isError(stored)) throw stored;
+    return structuredClone(stored);
+  }
+
+  async writeTable(path: string, table: Table, mode: "replace" | "create"): Promise<void> {
+    if (table.delimiter === "semicolon") throw SEMICOLON_REFUSED;
+    if (mode === "create" && this.tables.has(path)) {
+      throw { code: "exists", message: `Already there: ${path}` } satisfies BackendError;
+    }
+    this.tables.set(path, structuredClone(table));
+  }
+
+  async listTemplates(): Promise<string[]> {
+    // As the desktop shell sorts: by the lower-case name, then as written.
+    const key = (name: string) => [name.toLowerCase(), name] as const;
+    const before = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+    return [...this.templates.keys()].sort((a, b) => {
+      const [la, ra] = key(a);
+      const [lb, rb] = key(b);
+      return before(la, lb) || before(ra, rb);
+    });
+  }
+
+  async loadTemplate(name: string): Promise<TemplateType[]> {
+    const invalid = nameError(name);
+    if (invalid) throw invalid;
+    const stored = this.templates.get(name);
+    if (!stored) throw { code: "io", message: `No such template: ${name}` } satisfies BackendError;
+    if (isError(stored)) throw stored;
+    return structuredClone(stored);
+  }
+
+  async saveTemplate(
+    name: string,
+    types: TemplateType[],
+    mode: "replace" | "create",
+  ): Promise<void> {
+    const invalid = nameError(name);
+    if (invalid) throw invalid;
+    if (mode === "create" && this.templates.has(name)) {
+      throw { code: "exists", message: `Already there: ${name}` } satisfies BackendError;
+    }
+    this.templates.set(
+      name,
+      types.map(({ name, color }) => ({ name, color })),
+    );
   }
 
   async analyzeMedia(path: string): Promise<MediaAnalysis> {
@@ -169,6 +281,18 @@ export class MemoryBackend implements Backend {
     const pick = this.picks.shift();
     if (Array.isArray(pick)) return pick;
     return pick ? [pick] : [];
+  }
+
+  async pickTableToImport(): Promise<string | null> {
+    return this.nextPick();
+  }
+
+  async pickTableSavePath(_suggestedName: string, _format: "csv" | "tab"): Promise<string | null> {
+    return this.nextPick();
+  }
+
+  async pickFolder(): Promise<string | null> {
+    return this.nextPick();
   }
 
   onFilesDropped(handler: (paths: string[]) => void): () => void {

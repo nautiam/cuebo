@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, expect, test, vi } from "vitest";
 import { MemoryBackend } from "../backend/memory";
 import type { Cue, ProjectDocument } from "../backend/port";
+import { useCueSession } from "../cues/session";
 import { useDocument } from "../document/store";
 import { updateSection, useSettings } from "../settings/store";
 import { openApp, sampleProject } from "../test/app";
@@ -209,6 +210,30 @@ test("keys that confirm an input method's pre-edit text leave the cell alone", a
   );
 });
 
+test("losing the whole window's focus leaves the open cell alone", async () => {
+  const { grid, user } = await showList([["a", 30]]);
+  await user.dblClick(cell(grid, "a", "label"));
+  const input = within(grid).getByRole("textbox", { name: "LABEL" });
+  await user.type(input, "typed");
+  const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+  try {
+    fireEvent.blur(input);
+    expect(within(grid).getByRole("textbox", { name: "LABEL" })).toBeTruthy();
+    expect(useCueSession.getState().editing).not.toBeNull();
+    expect(cueOf("a")?.label).toBe("");
+  } finally {
+    hasFocus.mockRestore();
+  }
+});
+
+test("Tab past the last cell closes the edit and focuses the cell that was edited", async () => {
+  const { grid, user } = await showList([["a", 30]]);
+  await user.dblClick(cell(grid, "a", "note"));
+  await user.keyboard("{Tab}");
+  expect(within(grid).queryByRole("textbox")).toBeNull();
+  expect(document.activeElement).toBe(cell(grid, "a", "note"));
+});
+
 test("a locked cue's cell does not open", async () => {
   const { grid, user } = await showList([["a", 30]]);
   act(() => {
@@ -280,3 +305,26 @@ test("the list is empty with a hint when the track has no cues", async () => {
     screen.getByText("No cues on this track. Click a cue type or press 1 to 0 to drop one."),
   ).toBeTruthy();
 });
+
+test("drawing the list does not search the selection once for every row", async () => {
+  const rows: Row[] = Array.from({ length: 600 }, (_, i) => [`c${i}`, i * 2]);
+  const { grid, transport } = await showList(rows);
+  act(() => useDocument.getState().selectCues(rows.map(([id]) => id)));
+  const selection = useDocument.getState().selectedCueIds;
+  expect(selection).toHaveLength(600);
+  const original = Array.prototype.includes;
+  let searches = 0;
+  Array.prototype.includes = function (this: unknown[], ...args: [unknown, number?]) {
+    if (this === selection) searches += 1;
+    return original.apply(this, args);
+  } as typeof Array.prototype.includes;
+  try {
+    // A new current row draws the list again with the same selection.
+    act(() => transport.seek(5 * 1600));
+    await waitFor(() => expect(rowOf(grid, "c2").getAttribute("aria-current")).toBe("true"));
+  } finally {
+    Array.prototype.includes = original;
+  }
+  expect(rowOf(grid, "c599").getAttribute("aria-selected")).toBe("true");
+  expect(searches).toBeLessThan(10);
+}, 20000);

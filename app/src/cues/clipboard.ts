@@ -1,5 +1,5 @@
 import type { Cue } from "../backend/port";
-import type { ClipCue, CueClip } from "../document/cues";
+import { type ClipCue, type CueClip, editableCueIds } from "../document/cues";
 import { MAX_FADE_SECONDS, parseCueNumber } from "../document/cueText";
 import { useDocument } from "../document/store";
 import { cueRow } from "../exchange/exportRows";
@@ -8,8 +8,13 @@ import type { Services } from "../services";
 import { takesText } from "../shortcuts/keymap";
 import { FRAME_RATES } from "../timecode/timecode";
 import { playheadFrame, selectedTrackBounds } from "./bounds";
+import { useCueSession } from "./session";
 
 export const CUE_MIME = "application/x-cuebo-cues+json";
+
+// A day at the fastest rate a clip can carry, and as many cues as an imported table.
+const MAX_OFFSET_FRAMES = 24 * 3600 * 60;
+const MAX_CLIP_CUES = 50_000;
 
 // Some systems keep only plain text on the clipboard; the last copy is kept here to match it.
 let last: { clip: CueClip; text: string } | null = null;
@@ -31,8 +36,9 @@ function isClipCue(value: unknown): value is ClipCue {
     typeof type.name === "string" &&
     typeof type.color === "string" &&
     /^#[0-9a-fA-F]{6}$/.test(type.color) &&
-    Number.isInteger(cue.offsetFrames) &&
+    Number.isSafeInteger(cue.offsetFrames) &&
     (cue.offsetFrames as number) >= 0 &&
+    (cue.offsetFrames as number) <= MAX_OFFSET_FRAMES &&
     typeof cue.label === "string" &&
     isNumber(cue.number) &&
     isFade(cue.fadeUp) &&
@@ -49,7 +55,7 @@ function readClip(json: string): CueClip | null {
     if (typeof value !== "object" || value === null) return null;
     const { rate, cues } = value as Record<string, unknown>;
     if (!FRAME_RATES.includes(rate as CueClip["rate"]) || !Array.isArray(cues)) return null;
-    if (cues.length === 0 || !cues.every(isClipCue)) return null;
+    if (cues.length === 0 || cues.length > MAX_CLIP_CUES || !cues.every(isClipCue)) return null;
     return { rate: rate as CueClip["rate"], cues };
   } catch {
     return null;
@@ -77,7 +83,8 @@ function ours(): boolean {
 function copy(event: ClipboardEvent, cut: boolean): void {
   if (!ours() || !event.clipboardData) return;
   const store = useDocument.getState();
-  const ids = store.selectedCueIds;
+  // A cut takes only what it removes, so pasting it back never doubles a locked cue.
+  const ids = cut ? editableCueIds(store.document, store.selectedCueIds) : store.selectedCueIds;
   const clip = store.copyClip(ids);
   if (!clip) return;
   const chosen = new Set(ids);
@@ -101,8 +108,9 @@ function paste(event: ClipboardEvent, reach: Pick<Services, "transport">): void 
   event.preventDefault();
   const store = useDocument.getState();
   const at = playheadFrame(reach.transport, bounds);
-  const { ids, skipped } = store.pasteClip(clip, bounds.track.id, at, bounds.maxFrame);
-  useDocument.getState().selectCues(ids, ids[0] ?? null);
+  const { solo } = useCueSession.getState();
+  const { ids, skipped } = store.pasteClip(clip, bounds.track.id, at, bounds.maxFrame, solo);
+  if (ids.length > 0) useDocument.getState().selectCues(ids, ids[0] ?? null);
   if (skipped > 0) {
     useSession.setState({
       notice: { kind: "info", key: "cues.pasteSkipped", values: { count: skipped } },
