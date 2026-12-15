@@ -15,7 +15,8 @@ interface DocumentState {
   selectedTrackId: string | null;
 
   reset(document: ProjectDocument, saved: boolean): void;
-  markSaved(): void;
+  /** Marks `document` (default: the current one) as what is on disk. */
+  markSaved(document?: ProjectDocument): void;
   undo(): void;
   redo(): void;
   selectTrack(id: string | null): void;
@@ -56,7 +57,11 @@ export const useDocument = create<DocumentState>((set, get) => {
     ...derive(createHistory(newProject(newId), false), null),
 
     reset: (document, saved) => set(derive(createHistory(document, saved), null)),
-    markSaved: () => set(derive(markSaved(get().history), get().selectedTrackId)),
+    markSaved: (document) => {
+      const { history, selectedTrackId } = get();
+      const saved = document ? { ...history, savedPresent: document } : markSaved(history);
+      set(derive(saved, selectedTrackId));
+    },
     undo: () => set(derive(undo(get().history), get().selectedTrackId)),
     redo: () => set(derive(redo(get().history), get().selectedTrackId)),
     selectTrack: (id) => set({ selectedTrackId: id }),

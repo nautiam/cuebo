@@ -1,11 +1,10 @@
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { App } from "./App";
-import { initI18n } from "./i18n";
+import { startApp } from "./test/app";
 
-test("renders the six layout regions", () => {
-  initI18n("en");
-  render(<App />);
+test("renders the six layout regions", async () => {
+  const { user } = await startApp();
+  await user.click(screen.getByRole("button", { name: "New Project" }));
   for (const id of [
     "track-panel",
     "cue-type-bar",

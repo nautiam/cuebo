@@ -67,7 +67,8 @@ function syntheticAnalysis(path: string): MediaAnalysis {
 /** Stands in for the desktop shell in tests and when the UI runs in a plain browser. */
 export class MemoryBackend implements Backend {
   title = "";
-  private projects = new Map<string, ProjectDocument>();
+  private projects = new Map<string, ProjectDocument | BackendError>();
+  private saveFailure: BackendError | null = null;
   private media = new Map<string, MediaAnalysis | BackendError>();
   private missingMedia = new Set<string>();
   private settings: Settings = structuredClone(DEFAULT_SETTINGS);
@@ -77,6 +78,14 @@ export class MemoryBackend implements Backend {
 
   seedProject(path: string, project: ProjectDocument): void {
     this.projects.set(path, structuredClone(project));
+  }
+
+  seedProjectError(path: string, error: BackendError): void {
+    this.projects.set(path, error);
+  }
+
+  failNextSave(error: BackendError): void {
+    this.saveFailure = error;
   }
 
   seedMedia(path: string, result: MediaAnalysis | BackendError): void {
@@ -105,6 +114,7 @@ export class MemoryBackend implements Backend {
   async openProject(path: string): Promise<OpenedProject> {
     const stored = this.projects.get(path);
     if (!stored) throw { code: "io", message: `No such file: ${path}` } satisfies BackendError;
+    if ("code" in stored) throw stored;
     const project = structuredClone(stored);
     const media: MediaStatus[] = [];
     for (const track of project.tracks) {
@@ -119,6 +129,9 @@ export class MemoryBackend implements Backend {
   }
 
   async saveProject(path: string, project: ProjectDocument): Promise<void> {
+    const failure = this.saveFailure;
+    this.saveFailure = null;
+    if (failure) throw failure;
     this.projects.set(path, structuredClone(project));
   }
 

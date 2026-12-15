@@ -3,17 +3,16 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { getBackend } from "./backend";
-import { initI18n, resolveLanguage } from "./i18n";
+import { boot } from "./services";
 import "./theme/tokens.css";
 
 async function start() {
-  const settings = await getBackend().loadSettings();
-  initI18n(resolveLanguage(settings.language, navigator.language));
+  const services = await boot(getBackend());
   const root = document.getElementById("root");
   if (!root) throw new Error("missing #root");
   createRoot(root).render(
     <StrictMode>
-      <App />
+      <App services={services} />
     </StrictMode>,
   );
 }

@@ -18,5 +18,39 @@
   },
   "transport": {
     "label": "Playback controls"
+  },
+  "project": {
+    "untitled": "Untitled",
+    "new": "New Project",
+    "open": "Open…",
+    "save": "Save",
+    "saveAs": "Save As…",
+    "close": "Close Project",
+    "menu": "Project menu"
+  },
+  "start": {
+    "recent": "Recent projects",
+    "noRecent": "Projects you open or save will be listed here.",
+    "removeRecent": "Remove from list",
+    "tagline": "Place cues on music. Send timecode."
+  },
+  "unsaved": {
+    "title": "Save changes to {{name}}?",
+    "body": "Your changes will be lost if you don't save them.",
+    "save": "Save",
+    "discard": "Don't Save",
+    "cancel": "Cancel"
+  },
+  "errors": {
+    "io": "The file could not be read or written.",
+    "notAProject": "This is not a Cuebo project file.",
+    "newerVersion": "This project was made by a newer version of Cuebo. Update Cuebo to open it.",
+    "invalid": "This project file is damaged.",
+    "unsupportedMedia": "This audio format is not supported.",
+    "decode": "This audio file could not be read.",
+    "cancelled": "Cancelled.",
+    "dismiss": "Dismiss",
+    "opening": "Could not open {{name}}",
+    "saving": "Could not save {{name}}"
   }
 }

@@ -1,0 +1,321 @@
+import { act, renderHook, screen, waitFor } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
+import { MemoryBackend } from "../backend/memory";
+import { type BackendErrorCode, DEFAULT_SETTINGS } from "../backend/port";
+import { useDocument } from "../document/store";
+import { useSettings } from "../settings/store";
+import { sampleProject, startApp } from "../test/app";
+import { useTrackMedia } from "./mediaCache";
+import { useSession } from "./session";
+
+const trackInput = { mediaPath: null, frameRate: "30", preRollSeconds: 0 } as const;
+
+async function withRecents(paths: string[]) {
+  const backend = new MemoryBackend();
+  await backend.saveSettings({ ...DEFAULT_SETTINGS, recentProjects: paths });
+  for (const path of paths) backend.seedProject(path, sampleProject());
+  return backend;
+}
+
+async function chooseFromMenu(user: Awaited<ReturnType<typeof startApp>>["user"], item: string) {
+  await user.click(screen.getByRole("button", { name: "Project menu" }));
+  await user.click(screen.getByRole("menuitem", { name: item }));
+}
+
+function edit() {
+  act(() => {
+    useDocument.getState().addTrack(trackInput);
+  });
+}
+
+test("the start screen lists recent projects and opens one on click", async () => {
+  const backend = await withRecents(["/shows/tour/a.cuebo", "/shows/b.cuebo"]);
+  const { user } = await startApp(backend);
+  expect(backend.title).toBe("Cuebo");
+  expect(screen.getByText("/shows/tour")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: /b\.cuebo/ }));
+  await screen.findByTestId("track-panel");
+  expect(backend.title).toBe("b.cuebo — Cuebo");
+  expect(useSession.getState().path).toBe("/shows/b.cuebo");
+});
+
+test("the start screen says so when there are no recent projects", async () => {
+  await startApp();
+  expect(screen.getByText("Projects you open or save will be listed here.")).toBeTruthy();
+});
+
+test("New Project shows an untitled document with seven cue types", async () => {
+  const { user, backend } = await startApp();
+  await user.click(screen.getByRole("button", { name: "New Project" }));
+  await screen.findByTestId("track-panel");
+  expect(useDocument.getState().document.cueTypes).toHaveLength(7);
+  expect(useDocument.getState().document.tracks).toEqual([]);
+  expect(backend.title).toBe("Untitled — Cuebo");
+});
+
+test("Save on an untitled project asks for a path once, then saves in place", async () => {
+  const { user, backend } = await startApp();
+  const pick = vi.spyOn(backend, "pickProjectSavePath");
+  await user.click(screen.getByRole("button", { name: "New Project" }));
+  edit();
+  backend.queuePick("/shows/new.cuebo");
+  await chooseFromMenu(user, "Save");
+  await waitFor(() => expect(backend.title).toBe("new.cuebo — Cuebo"));
+  expect((await backend.openProject("/shows/new.cuebo")).project.tracks).toHaveLength(1);
+
+  edit();
+  await chooseFromMenu(user, "Save");
+  await waitFor(() => expect(useDocument.getState().dirty).toBe(false));
+  expect((await backend.openProject("/shows/new.cuebo")).project.tracks).toHaveLength(2);
+  expect(pick).toHaveBeenCalledTimes(1);
+  expect(pick).toHaveBeenCalledWith("Untitled.cuebo");
+});
+
+test("a save path without the extension gets .cuebo", async () => {
+  const { user, backend } = await startApp();
+  await user.click(screen.getByRole("button", { name: "New Project" }));
+  backend.queuePick("/shows/tour");
+  await chooseFromMenu(user, "Save");
+  await waitFor(() => expect(useSession.getState().path).toBe("/shows/tour.cuebo"));
+});
+
+test("cancelling the save dialog saves nothing and keeps the changes", async () => {
+  const { user, backend } = await startApp();
+  await user.click(screen.getByRole("button", { name: "New Project" }));
+  edit();
+  await chooseFromMenu(user, "Save");
+  expect(useSession.getState().path).toBeNull();
+  expect(useDocument.getState().dirty).toBe(true);
+  expect(backend.title).toBe("• Untitled — Cuebo");
+});
+
+test("Save As moves the session to the new path and updates the title", async () => {
+  const backend = await withRecents(["/shows/a.cuebo"]);
+  const { user } = await startApp(backend);
+  await user.click(screen.getByRole("button", { name: /a\.cuebo/ }));
+  await screen.findByTestId("track-panel");
+  edit();
+  backend.queuePick("/shows/copy.cuebo");
+  await chooseFromMenu(user, "Save As…");
+  await waitFor(() => expect(backend.title).toBe("copy.cuebo — Cuebo"));
+  expect(useSession.getState().path).toBe("/shows/copy.cuebo");
+  expect((await backend.openProject("/shows/a.cuebo")).project.tracks).toHaveLength(0);
+  expect((await backend.openProject("/shows/copy.cuebo")).project.tracks).toHaveLength(1);
+});
+
+test("the title shows a dot only while there are unsaved changes", async () => {
+  const backend = await withRecents(["/shows/a.cuebo"]);
+  const { user } = await startApp(backend);
+  await user.click(screen.getByRole("button", { name: /a\.cuebo/ }));
+  await screen.findByTestId("track-panel");
+  expect(backend.title).toBe("a.cuebo — Cuebo");
+  edit();
+  expect(backend.title).toBe("• a.cuebo — Cuebo");
+  act(() => useDocument.getState().undo());
+  expect(backend.title).toBe("a.cuebo — Cuebo");
+});
+
+test("opening with unsaved changes asks first: Save, Don't Save, Cancel", async () => {
+  const backend = await withRecents(["/shows/a.cuebo", "/shows/b.cuebo"]);
+  const { user } = await startApp(backend);
+  await user.click(screen.getByRole("button", { name: /a\.cuebo/ }));
+  await screen.findByTestId("track-panel");
+
+  edit();
+  backend.queuePick("/shows/b.cuebo");
+  await chooseFromMenu(user, "Open…");
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog.textContent).toContain("a.cuebo");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(useSession.getState().path).toBe("/shows/a.cuebo");
+  expect(useDocument.getState().document.tracks).toHaveLength(1);
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  await chooseFromMenu(user, "Open…");
+  await user.click(await screen.findByRole("button", { name: "Save" }));
+  await waitFor(() => expect(useSession.getState().path).toBe("/shows/b.cuebo"));
+  expect((await backend.openProject("/shows/a.cuebo")).project.tracks).toHaveLength(1);
+
+  edit();
+  backend.queuePick("/shows/a.cuebo");
+  await chooseFromMenu(user, "Open…");
+  await user.click(await screen.findByRole("button", { name: "Don't Save" }));
+  await waitFor(() => expect(useSession.getState().path).toBe("/shows/a.cuebo"));
+  expect((await backend.openProject("/shows/b.cuebo")).project.tracks).toHaveLength(0);
+  expect(useDocument.getState().dirty).toBe(false);
+});
+
+test("closing the window with unsaved changes is held until answered", async () => {
+  const { user, backend } = await startApp();
+  expect(await backend.requestClose()).toBe(true);
+
+  await user.click(screen.getByRole("button", { name: "New Project" }));
+  expect(await backend.requestClose()).toBe(true);
+
+  edit();
+  let closing = backend.requestClose();
+  await user.click(await screen.findByRole("button", { name: "Cancel" }));
+  expect(await closing).toBe(false);
+
+  closing = backend.requestClose();
+  await user.click(await screen.findByRole("button", { name: "Don't Save" }));
+  expect(await closing).toBe(true);
+
+  backend.queuePick("/shows/kept.cuebo");
+  closing = backend.requestClose();
+  await user.click(await screen.findByRole("button", { name: "Save" }));
+  expect(await closing).toBe(true);
+  expect((await backend.openProject("/shows/kept.cuebo")).project.tracks).toHaveLength(1);
+});
+
+test("answering Save but cancelling the file dialog does not close", async () => {
+  const { user, backend } = await startApp();
+  await user.click(screen.getByRole("button", { name: "New Project" }));
+  edit();
+  const closing = backend.requestClose();
+  await user.click(await screen.findByRole("button", { name: "Save" }));
+  expect(await closing).toBe(false);
+  expect(useDocument.getState().dirty).toBe(true);
+});
+
+test("Escape in the unsaved dialog means Cancel", async () => {
+  const { user, backend } = await startApp();
+  await user.click(screen.getByRole("button", { name: "New Project" }));
+  edit();
+  const closing = backend.requestClose();
+  await screen.findByRole("dialog");
+  await user.keyboard("{Escape}");
+  expect(await closing).toBe(false);
+});
+
+test("a save that fails keeps the document dirty and shows the error", async () => {
+  const backend = await withRecents(["/shows/a.cuebo"]);
+  const { user } = await startApp(backend);
+  await user.click(screen.getByRole("button", { name: /a\.cuebo/ }));
+  await screen.findByTestId("track-panel");
+  edit();
+  backend.failNextSave({ code: "io", message: "No space left on device" });
+  await chooseFromMenu(user, "Save");
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("Could not save a.cuebo");
+  expect(alert.textContent).toContain("No space left on device");
+  expect(useDocument.getState().dirty).toBe(true);
+  expect((await backend.openProject("/shows/a.cuebo")).project.tracks).toHaveLength(0);
+
+  await user.click(screen.getByRole("button", { name: "Dismiss" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test.each<[BackendErrorCode, string]>([
+  ["notAProject", "This is not a Cuebo project file."],
+  ["newerVersion", "This project was made by a newer version of Cuebo. Update Cuebo to open it."],
+  ["invalid", "This project file is damaged."],
+  ["io", "The file could not be read or written."],
+])("opening a %s file shows its message and keeps the current project", async (code, message) => {
+  const backend = await withRecents(["/shows/a.cuebo"]);
+  backend.seedProjectError("/shows/bad.cuebo", { code, message: "detail-from-backend" });
+  const { user } = await startApp(backend);
+  await user.click(screen.getByRole("button", { name: /a\.cuebo/ }));
+  await screen.findByTestId("track-panel");
+  backend.queuePick("/shows/bad.cuebo");
+  await chooseFromMenu(user, "Open…");
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("Could not open bad.cuebo");
+  expect(alert.textContent).toContain(message);
+  expect(alert.textContent).toContain("detail-from-backend");
+  expect(useSession.getState().path).toBe("/shows/a.cuebo");
+  expect(useSettings.getState().settings.recentProjects).toEqual(["/shows/a.cuebo"]);
+});
+
+test("a recent project that no longer exists can be removed from the list", async () => {
+  const backend = new MemoryBackend();
+  backend.seedProject("/shows/here.cuebo", sampleProject());
+  await backend.saveSettings({
+    ...DEFAULT_SETTINGS,
+    recentProjects: ["/shows/gone.cuebo", "/shows/here.cuebo"],
+  });
+  const { user } = await startApp(backend);
+  await user.click(screen.getByRole("button", { name: /gone\.cuebo/ }));
+  await user.click(await screen.findByRole("button", { name: "Remove from list" }));
+  expect(screen.queryByRole("button", { name: /gone\.cuebo/ })).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect((await backend.loadSettings()).recentProjects).toEqual(["/shows/here.cuebo"]);
+});
+
+test("recent projects keep the latest ten, most recent first, without duplicates", async () => {
+  const paths = Array.from({ length: 12 }, (_, i) => `/shows/p${i}.cuebo`);
+  const backend = new MemoryBackend();
+  for (const path of paths) backend.seedProject(path, sampleProject());
+  const { services } = await startApp(backend);
+  for (const path of paths) await act(() => services.lifecycle.openProject(path));
+  await act(() => services.lifecycle.openProject("/shows/p5.cuebo"));
+  const recents = (await backend.loadSettings()).recentProjects;
+  expect(recents).toHaveLength(10);
+  expect(recents[0]).toBe("/shows/p5.cuebo");
+  expect(recents[1]).toBe("/shows/p11.cuebo");
+  expect(new Set(recents).size).toBe(10);
+});
+
+test("Close Project returns to the start screen", async () => {
+  const backend = await withRecents(["/shows/a.cuebo"]);
+  const { user } = await startApp(backend);
+  await user.click(screen.getByRole("button", { name: /a\.cuebo/ }));
+  await screen.findByTestId("track-panel");
+  await chooseFromMenu(user, "Close Project");
+  await screen.findByRole("button", { name: "New Project" });
+  expect(backend.title).toBe("Cuebo");
+  expect(useSession.getState().path).toBeNull();
+});
+
+test("tracks whose media did not resolve are reported as missing", async () => {
+  const backend = new MemoryBackend();
+  backend.seedProject("/shows/a.cuebo", sampleProject(["/music/one.wav", "/music/two.wav", null]));
+  backend.markMediaMissing("/music/two.wav");
+  const { services } = await startApp(backend);
+  await act(() => services.lifecycle.openProject("/shows/a.cuebo"));
+  const [one, two, three] = useDocument.getState().document.tracks;
+  expect(useSession.getState().missingMedia.map((m) => m.trackId)).toEqual([two?.id]);
+
+  const states = renderHook(() => [
+    useTrackMedia(one?.id ?? null),
+    useTrackMedia(two?.id ?? null),
+    useTrackMedia(three?.id ?? null),
+    useTrackMedia(null),
+  ]);
+  await waitFor(() => expect(states.result.current[0]?.status).toBe("ready"));
+  expect(states.result.current.map((s) => s.status)).toEqual(["ready", "missing", "none", "none"]);
+});
+
+test("media analysis runs once per file and is reused", async () => {
+  const backend = new MemoryBackend();
+  backend.seedProject("/shows/a.cuebo", sampleProject(["/music/one.wav", "/music/one.wav"]));
+  const analyze = vi.spyOn(backend, "analyzeMedia");
+  const { services } = await startApp(backend);
+  await act(() => services.lifecycle.openProject("/shows/a.cuebo"));
+  const [a, b] = useDocument.getState().document.tracks;
+  const first = renderHook(() => useTrackMedia(a?.id ?? null));
+  const second = renderHook(() => useTrackMedia(b?.id ?? null));
+  await waitFor(() => expect(second.result.current.status).toBe("ready"));
+  first.rerender();
+  expect(first.result.current.status).toBe("ready");
+  expect(analyze).toHaveBeenCalledTimes(1);
+});
+
+test("media that fails to decode reports the error; a vanished file counts as missing", async () => {
+  const backend = new MemoryBackend();
+  backend.seedProject("/shows/a.cuebo", sampleProject(["/music/bad.wav", "/music/gone.wav"]));
+  backend.seedMedia("/music/bad.wav", { code: "unsupportedMedia", message: "not audio" });
+  backend.seedMedia("/music/gone.wav", { code: "io", message: "No such file" });
+  const { services } = await startApp(backend);
+  await act(() => services.lifecycle.openProject("/shows/a.cuebo"));
+  const [bad, gone] = useDocument.getState().document.tracks;
+  const states = renderHook(() => [
+    useTrackMedia(bad?.id ?? null),
+    useTrackMedia(gone?.id ?? null),
+  ]);
+  await waitFor(() => expect(states.result.current[1]?.status).toBe("missing"));
+  expect(states.result.current[0]).toMatchObject({
+    status: "error",
+    error: { code: "unsupportedMedia" },
+  });
+});

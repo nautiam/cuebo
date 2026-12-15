@@ -1,12 +1,21 @@
 import { useTranslation } from "react-i18next";
 import "./App.css";
+import { ErrorBanner } from "./panels/ErrorBanner";
+import { ProjectMenu } from "./panels/ProjectMenu";
+import { StartScreen } from "./panels/StartScreen";
+import { UnsavedDialog } from "./panels/UnsavedDialog";
+import { useSession } from "./project/session";
+import { type Services, ServicesProvider } from "./services";
 
-export function App() {
+function Shell() {
   const { t } = useTranslation();
   return (
     <div className="shell">
       <aside className="region region-tracks" data-testid="track-panel">
-        <h2 className="panel-title">{t("tracks.title")}</h2>
+        <header className="panel-header">
+          <h2 className="panel-title">{t("tracks.title")}</h2>
+          <ProjectMenu />
+        </header>
         <p className="hint">{t("tracks.empty")}</p>
       </aside>
       <div
@@ -34,5 +43,16 @@ export function App() {
         aria-label={t("transport.label")}
       />
     </div>
+  );
+}
+
+export function App({ services }: { services: Services }) {
+  const screen = useSession((state) => state.screen);
+  return (
+    <ServicesProvider value={services}>
+      {screen === "start" ? <StartScreen /> : <Shell />}
+      <ErrorBanner />
+      <UnsavedDialog />
+    </ServicesProvider>
   );
 }

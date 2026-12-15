@@ -1,0 +1,38 @@
+import { useTranslation } from "react-i18next";
+import "../components/ui.css";
+import { useSession } from "../project/session";
+import { useServices } from "../services";
+import { useSettings } from "../settings/store";
+
+export function ErrorBanner() {
+  const { t } = useTranslation();
+  const { lifecycle } = useServices();
+  const notice = useSession((state) => state.notice);
+  const recents = useSettings((state) => state.settings.recentProjects);
+  if (!notice) return null;
+  const staleRecent =
+    notice.kind === "open" && notice.error.code === "io" && recents.includes(notice.path);
+  return (
+    <div className="banner" role="alert">
+      <div className="banner-text">
+        <strong>
+          {t(notice.kind === "open" ? "errors.opening" : "errors.saving", { name: notice.name })}
+        </strong>
+        {t(`errors.${notice.error.code}`)}
+        <span className="banner-detail">{notice.error.message}</span>
+      </div>
+      {staleRecent ? (
+        <button
+          type="button"
+          className="button"
+          onClick={() => void lifecycle.removeRecent(notice.path)}
+        >
+          {t("start.removeRecent")}
+        </button>
+      ) : null}
+      <button type="button" className="button" onClick={lifecycle.dismissNotice}>
+        {t("errors.dismiss")}
+      </button>
+    </div>
+  );
+}

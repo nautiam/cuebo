@@ -18,5 +18,39 @@
   },
   "transport": {
     "label": "Điều khiển phát"
+  },
+  "project": {
+    "untitled": "Chưa đặt tên",
+    "new": "Dự án mới",
+    "open": "Mở…",
+    "save": "Lưu",
+    "saveAs": "Lưu thành…",
+    "close": "Đóng dự án",
+    "menu": "Menu dự án"
+  },
+  "start": {
+    "recent": "Dự án gần đây",
+    "noRecent": "Các dự án bạn mở hoặc lưu sẽ hiện ở đây.",
+    "removeRecent": "Bỏ khỏi danh sách",
+    "tagline": "Đặt cue trên nhạc. Phát timecode."
+  },
+  "unsaved": {
+    "title": "Lưu thay đổi của {{name}}?",
+    "body": "Nếu không lưu, các thay đổi sẽ mất.",
+    "save": "Lưu",
+    "discard": "Không lưu",
+    "cancel": "Hủy"
+  },
+  "errors": {
+    "io": "Không đọc hoặc ghi được file.",
+    "notAProject": "Đây không phải file dự án Cuebo.",
+    "newerVersion": "Dự án này được tạo bằng bản Cuebo mới hơn. Hãy cập nhật Cuebo để mở.",
+    "invalid": "File dự án này bị hỏng.",
+    "unsupportedMedia": "Định dạng âm thanh này chưa được hỗ trợ.",
+    "decode": "Không đọc được file âm thanh này.",
+    "cancelled": "Đã hủy.",
+    "dismiss": "Đóng",
+    "opening": "Không mở được {{name}}",
+    "saving": "Không lưu được {{name}}"
   }
 }
