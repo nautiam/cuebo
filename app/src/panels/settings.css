@@ -149,3 +149,10 @@
   gap: var(--space-2);
   margin-top: var(--space-1);
 }
+
+.settings-path {
+  margin: 0 0 var(--space-2);
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+  user-select: text;
+}

@@ -3,6 +3,7 @@ import {
   type BackendError,
   DEFAULT_SETTINGS,
   fileNameOf,
+  joinPath,
   type MediaAnalysis,
   type MediaSlot,
   type MediaStatus,
@@ -19,6 +20,8 @@ const SYNTHETIC_RATE = 48000;
 const SYNTHETIC_SECONDS = 60;
 const BUCKET_FRAMES = 256;
 
+const DEFAULT_BACKUP_FOLDER = "/memory/Backups";
+const STAMP = /^\d{4}-\d{2}-\d{2} \d{2}\.\d{2}\.\d{2}$/;
 const FORBIDDEN = /[/\\:*?"<>|\p{Cc}]/u;
 const DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 
@@ -86,6 +89,9 @@ function syntheticAnalysis(path: string): MediaAnalysis {
 export class MemoryBackend implements Backend {
   title = "";
   private projects = new Map<string, ProjectDocument | BackendError>();
+  private origins = new Map<string, string>();
+  private backupList: { path: string; name: string; stamp: string; project: ProjectDocument }[] =
+    [];
   private saveFailure: BackendError | null = null;
   private media = new Map<string, MediaAnalysis | BackendError>();
   private missingMedia = new Set<string>();
@@ -96,8 +102,15 @@ export class MemoryBackend implements Backend {
   private dropHandlers = new Set<(paths: string[]) => void>();
   private closeHandlers = new Set<() => Promise<boolean>>();
 
-  seedProject(path: string, project: ProjectDocument): void {
+  /** `backupOf` makes the file open as an automatic backup of that project. */
+  seedProject(path: string, project: ProjectDocument, backupOf: string | null = null): void {
     this.projects.set(path, structuredClone(project));
+    if (backupOf !== null) this.origins.set(path, backupOf);
+  }
+
+  /** What backupProject wrote, oldest first. */
+  backups(): { path: string; name: string; stamp: string; project: ProjectDocument }[] {
+    return structuredClone(this.backupList);
   }
 
   seedProjectError(path: string, error: BackendError): void {
@@ -158,7 +171,22 @@ export class MemoryBackend implements Backend {
         media.push({ trackId: track.id, slot, resolvedPath });
       }
     }
-    return { path, project, media };
+    return { path, project, media, backupOf: this.origins.get(path) ?? null };
+  }
+
+  async backupFolder(): Promise<string> {
+    return this.settings.backup.folder ?? DEFAULT_BACKUP_FOLDER;
+  }
+
+  async backupProject(name: string, stamp: string, project: ProjectDocument): Promise<string> {
+    const invalid = nameError(name);
+    if (invalid) throw invalid;
+    if (!STAMP.test(stamp))
+      throw { code: "invalidName", message: "bad stamp" } satisfies BackendError;
+    const folder = await this.backupFolder();
+    const path = joinPath(folder, `${name} ${stamp}.cuebo`);
+    this.backupList.push({ path, name, stamp, project: structuredClone(project) });
+    return path;
   }
 
   async saveProject(

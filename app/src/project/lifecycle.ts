@@ -38,7 +38,8 @@ export function createLifecycle(backend: Backend) {
 
   const displayName = () => {
     const path = useSession.getState().path;
-    return path ? backend.fileName(path) : i18n.t("project.untitled");
+    const { backupOf } = useSession.getState();
+    return path ? backend.fileName(path) : (backupOf ?? i18n.t("project.untitled"));
   };
 
   const fail = (kind: "open" | "save", path: string, reason: unknown) => {
@@ -63,16 +64,14 @@ export function createLifecycle(backend: Backend) {
     }
     // Edits made while the file was being written stay unsaved.
     useDocument.getState().markSaved(document);
-    useSession.setState({ path, notice: null });
+    useSession.setState({ path, backupOf: null, notice: null });
     await addRecent(path);
     return true;
   }
 
   async function saveAs(): Promise<boolean> {
     const current = useSession.getState().path;
-    const suggested = current
-      ? backend.fileName(current)
-      : `${i18n.t("project.untitled")}${EXTENSION}`;
+    const suggested = current ? backend.fileName(current) : `${displayName()}${EXTENSION}`;
     const picked = await backend.pickProjectSavePath(suggested);
     if (!picked) return false;
     if (picked.toLowerCase().endsWith(EXTENSION)) return write(picked);
@@ -130,7 +129,13 @@ export function createLifecycle(backend: Backend) {
     }
     clearMediaCache();
     useDocument.getState().reset(document, true);
-    useSession.setState({ screen: "project", path: null, unverifiedPaths: [], notice: null });
+    useSession.setState({
+      screen: "project",
+      path: null,
+      backupOf: null,
+      unverifiedPaths: [],
+      notice: null,
+    });
     return true;
   }
 
@@ -145,14 +150,17 @@ export function createLifecycle(backend: Backend) {
       return fail("open", target, reason);
     }
     clearMediaCache();
-    useDocument.getState().reset(opened.project, true);
+    // A backup is not the project: it opens as a copy that was never saved, to be saved elsewhere.
+    const isBackup = opened.backupOf !== null;
+    useDocument.getState().reset(opened.project, !isBackup);
     useSession.setState({
       screen: "project",
-      path: opened.path,
+      path: isBackup ? null : opened.path,
+      backupOf: opened.backupOf,
       unverifiedPaths: unresolvedPaths(opened),
       notice: null,
     });
-    await addRecent(opened.path);
+    if (!isBackup) await addRecent(opened.path);
     return true;
   }
 
@@ -163,7 +171,13 @@ export function createLifecycle(backend: Backend) {
       newProject(() => crypto.randomUUID()),
       true,
     );
-    useSession.setState({ screen: "start", path: null, unverifiedPaths: [], notice: null });
+    useSession.setState({
+      screen: "start",
+      path: null,
+      backupOf: null,
+      unverifiedPaths: [],
+      notice: null,
+    });
     return true;
   }
 

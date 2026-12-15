@@ -88,6 +88,11 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Export: a track with no cue to write | gets no file; Export is off when no cue is left |
 | Export: files already in the folder | named in one question; a no keeps them and everything else is still written |
 | Export: a cell that starts with `=`, `+`, `-` or `@` | written as typed, not changed for spreadsheets, so that it imports back as the same cue |
+| Backup: when | every 5 minutes while the project has unsaved changes the last backup does not have; nothing on the start screen; a saved, unchanged project is not backed up; a backup never saves the project, marks it saved or adds an undo step |
+| Backup: how many | the newest 20 for each project name, by the time in the name; only files named `<name> <date> <time>.cuebo` in the folder are ever deleted |
+| Backup: the name of a project | its file name without `.cuebo`, or *Untitled*; a name that cannot be a file name (more than 80 characters, or a character a file name cannot hold) is reported as a backup problem and nothing is written |
+| Backup: a failure | one message at the top, shown again only after a backup worked in between |
+| Backup: opening one | an unsaved copy named after its project, not in the recent list; Save asks where to save |
 | Waveform share of the height | 60 % at first, from 30 % to 80 %; ↑ and ↓ on the focused edge change it by 5 % |
 
 ## Not there yet
@@ -97,6 +102,6 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 - No Edit All Tracks: the track dialog changes one track at a time, with Previous Track and Next Track to go through them.
 - Go to End has a button and no default key.
 - Shortcuts cannot be reassigned.
-- Settings has only the Cues, Tracks and Language sections.
+- Settings has only the Cues, Tracks, Backup and Language sections.
 - At the deepest zoom the waveform is drawn in steps of 256 samples.
 - The builds are not signed, so Windows and macOS warn before the first run.

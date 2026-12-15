@@ -103,10 +103,24 @@ test("a rejected command becomes a BackendError", async () => {
 test("commands carry their arguments", async () => {
   const backend = new TauriBackend();
   const project = { tracks: [], cueTypes: [], cues: [] };
-  const opened = { path: "/a.cuebo", project, media: [] };
+  const opened = { path: "/a.cuebo", project, media: [], backupOf: null };
   vi.mocked(invoke).mockResolvedValueOnce(opened);
   expect(await backend.openProject("/a.cuebo")).toBe(opened);
   expect(invoke).toHaveBeenLastCalledWith("project_open", { path: "/a.cuebo" });
+
+  vi.mocked(invoke).mockResolvedValueOnce("/data/Backups/a 2026-12-15 21.30.05.cuebo");
+  expect(await backend.backupProject("a", "2026-12-15 21.30.05", project)).toBe(
+    "/data/Backups/a 2026-12-15 21.30.05.cuebo",
+  );
+  // The folder is the shell's to choose: only the name, the time and the project go over.
+  expect(invoke).toHaveBeenLastCalledWith("project_backup", {
+    name: "a",
+    stamp: "2026-12-15 21.30.05",
+    project,
+  });
+  vi.mocked(invoke).mockResolvedValueOnce("/data/Backups");
+  expect(await backend.backupFolder()).toBe("/data/Backups");
+  expect(invoke).toHaveBeenLastCalledWith("backup_folder", undefined);
 
   vi.mocked(invoke).mockResolvedValueOnce(null);
   await backend.saveProject("/a.cuebo", project);

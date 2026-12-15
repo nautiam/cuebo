@@ -54,6 +54,8 @@ export interface OpenedProject {
   path: string;
   project: ProjectDocument;
   media: MediaStatus[];
+  /** The project's name when the file opened is one of its automatic backups. */
+  backupOf: string | null;
 }
 
 export interface MediaAnalysis {
@@ -170,6 +172,10 @@ export interface Backend {
   /** With "create", a file already at `path` is left alone and the call fails with `exists`. */
   saveProject(path: string, project: ProjectDocument, mode?: "replace" | "create"): Promise<void>;
   analyzeMedia(path: string): Promise<MediaAnalysis>;
+  /** Writes `<name> <stamp>.cuebo` in the backup folder; resolves to the path written. */
+  backupProject(name: string, stamp: string, project: ProjectDocument): Promise<string>;
+  /** The folder backups go to now: the chosen one, or the default one. */
+  backupFolder(): Promise<string>;
   readTable(path: string): Promise<Table>;
   /** CSV is written with a byte order mark, TAB without; semicolons are refused. */
   writeTable(path: string, table: Table, mode: "replace" | "create"): Promise<void>;

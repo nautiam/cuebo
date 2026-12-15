@@ -97,6 +97,14 @@ export class TauriBackend implements Backend {
     await call("project_save", { path, project, createNew: mode === "create" });
   }
 
+  backupProject(name: string, stamp: string, project: ProjectDocument): Promise<string> {
+    return call("project_backup", { name, stamp, project });
+  }
+
+  backupFolder(): Promise<string> {
+    return call("backup_folder");
+  }
+
   readTable(path: string): Promise<Table> {
     return call("table_read", { path });
   }

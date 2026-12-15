@@ -16,6 +16,7 @@ next is in the [roadmap](roadmap.md).
 - [The waveform](#the-waveform)
 - [Playback and the clock](#playback-and-the-clock)
 - [Cue types](#cue-types)
+- [Backups](#backups)
 - [Undo and redo](#undo-and-redo)
 - [Settings](#settings)
 - [Keyboard shortcuts](#keyboard-shortcuts)
@@ -401,6 +402,36 @@ to write, and the dialog says how many cues and files it will write.
 Exporting does not change the project: it is not an undo step and does not mark the project
 as changed. A CSV or TAB file made here can be read with **Import Cues…**.
 
+## Backups
+
+Cuebo copies the open project to a backup folder now and then, so that a crash or a wrong
+turn costs minutes and not the show.
+
+- **When:** every 5 minutes (**Settings > Backup**, 1 to 120), when the project has unsaved
+  changes that the last backup does not have. A project that is saved and unchanged is not
+  backed up, nothing is written on the start screen, and a project that has not changed
+  since its last backup is not written again. A backup does not save the project, mark it
+  as saved or add an undo step.
+- **Where:** the `Backups` folder in Cuebo's data folder (`%APPDATA%\io.github.nautiam.cuebo\`
+  on Windows, `~/Library/Application Support/io.github.nautiam.cuebo/` on macOS,
+  `~/.local/share/io.github.nautiam.cuebo/` on Linux), or the folder you choose in
+  Settings; the folder in use is shown there. Each backup is a project file named
+  `<project> 2026-12-15 21.30.05.cuebo`, with the local date and time. An untitled project
+  uses *Untitled*.
+- **How many:** the newest 20 of each project name (1 to 200 in Settings). Older ones are
+  deleted. Only files with that name and a date and time are ever deleted; other files in
+  the folder are left alone. Backups of a project of another name are counted apart.
+- **Back Up Now** in Settings > Backup writes one at once, also with automatic backup off
+  or nothing changed, and says where it went or why it could not.
+- **If a backup cannot be written** (the folder is full, read-only or gone, or the project's
+  name cannot be a file name: at most 80 characters, none of `/ \ : * ? " < > |`, not
+  ending in a space or a dot), a message at the top says so once. It is shown again only
+  after a backup has worked in between.
+- **Restoring:** choose **Open…** and pick the backup file. It opens as a copy that was not
+  saved, titled with the project's name and a dot, and is not added to the recent list.
+  **Save** asks where to save it, suggesting `<project>.cuebo`, so a backup is never
+  written over by saving.
+
 ## Undo and redo
 
 Every change to the project can be undone: adding, deleting, renaming and reordering
@@ -433,6 +464,10 @@ The gear button at the left of the bottom bar (or Ctrl/Cmd+,) opens Settings.
   **Track numbering** (Number and name, Number only, Name only) and **Go to the start
   when changing tracks**. **Restore Defaults** puts back 30 fps, no pre-roll, number and
   name, and going to the start.
+- **Backup:** **Back up automatically**, **Back up every (minutes)**, **Backups to keep for
+  each project**, the backup folder (**Change Folder…**, **Use Default Folder**) and **Back Up
+  Now**; see [Backups](#backups). **Restore Defaults** puts back automatic backup every 5
+  minutes, 20 kept, the default folder.
 - **Language:** **Same as the system**, **English** or **Tiếng Việt**. The change
   applies at once. **Restore Defaults** here goes back to **Same as the system**.
 
@@ -535,6 +570,7 @@ A longer list of what differs from CuePoints, and what is not there yet, is in
 |---|---|
 | Projects | Where you save them, as `.cuebo` files. The format is described in [project-file-format.md](project-file-format.md). |
 | Templates | `Documents/Cuebo/Templates/`, one `.cuebo-template` file each. |
+| Backups | The `Backups` folder in Cuebo's data folder, or the folder chosen in Settings > Backup; see [Backups](#backups). |
 | Settings and the recent list | `settings.json` in Cuebo's configuration folder (below). |
 
 | System | Configuration folder |

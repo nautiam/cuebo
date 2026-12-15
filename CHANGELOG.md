@@ -101,6 +101,13 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   offset; CSV has a byte order mark for Excel. Files already in the folder are named and
   replaced only after a yes. A file name typed without an ending gets `.csv` or `.tsv`.
   It does not change the project.
+- Automatic backup: every 5 minutes, when the project has unsaved changes that no backup
+  has yet, Cuebo writes `<project> <date> <time>.cuebo` to a `Backups` folder in its data
+  folder (or the folder chosen in Settings > Backup) and keeps the newest 20 of each
+  project name. It does not save the project or mark it saved. **Back Up Now**, the
+  interval, the count and the folder are in Settings > Backup. A backup that cannot be
+  written is reported once at the top. Opening a backup gives an unsaved copy named after
+  its project, which Save asks where to put, and which is not added to the recent list.
 - Pasting skips cues that would land on a cue of their type or in a hidden type or one
   left out of solo, and cues another program wrote with a colour, fade, number or offset
   the project file would refuse; cut takes only the cues it removes, and AltGr characters typed in a text field no longer work as

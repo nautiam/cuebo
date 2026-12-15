@@ -113,7 +113,8 @@
     "notATemplate": "This is not a Cuebo template.",
     "invalidName": "This name cannot be used as a file name.",
     "tooLarge": "The file is too large: up to 8 MB and 50,000 rows.",
-    "notText": "This file is not text."
+    "notText": "This file is not text.",
+    "backingUp": "The project could not be backed up"
   },
   "trackDialog": {
     "newTitle": "New Track",
@@ -199,6 +200,20 @@
       "moveDown": "Move {{column}} down",
       "resetOrder": "Reset Order",
       "resetWidths": "Reset Widths"
+    },
+    "backup": "Backup",
+    "backupOptions": {
+      "enabled": "Back up automatically",
+      "every": "Back up every (minutes)",
+      "everyError": "Write a whole number of minutes from 1 to 120.",
+      "keep": "Backups to keep for each project",
+      "keepError": "Write a whole number from 1 to 200.",
+      "folder": "Backup folder",
+      "change": "Change Folder…",
+      "useDefault": "Use Default Folder",
+      "now": "Back Up Now",
+      "done": "Backed up to {{path}}",
+      "failed": "Could not back up: {{reason}}"
     }
   },
   "dialogs": {

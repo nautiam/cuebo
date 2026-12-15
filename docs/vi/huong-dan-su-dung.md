@@ -18,6 +18,7 @@ Tên nút và tên trường dưới đây viết đúng như trên giao diện 
 - [Dạng sóng](#dạng-sóng)
 - [Phát và đồng hồ timecode](#phát-và-đồng-hồ-timecode)
 - [Loại cue](#loại-cue)
+- [Sao lưu](#sao-lưu)
 - [Undo và redo](#undo-và-redo)
 - [Cài đặt](#cài-đặt)
 - [Phím tắt](#phím-tắt)
@@ -389,6 +390,34 @@ ghi bao nhiêu cue vào bao nhiêu file.
 Xuất không đổi dự án: không là một bước undo và không đánh dấu dự án đã đổi. File CSV hoặc
 TAB làm ở đây đọc lại được bằng **Nhập cue…**.
 
+## Sao lưu
+
+Cuebo thỉnh thoảng chép dự án đang mở vào một thư mục sao lưu, để sự cố hay một thao tác
+nhầm chỉ làm mất vài phút chứ không mất cả chương trình.
+
+- **Khi nào:** mỗi 5 phút (**Cài đặt > Sao lưu**, từ 1 đến 120), khi dự án có thay đổi chưa
+  lưu mà bản sao lưu gần nhất chưa có. Dự án đã lưu và không đổi thì không được sao lưu,
+  ở màn hình bắt đầu không ghi gì, và dự án chưa đổi từ lần sao lưu trước thì không ghi
+  lại. Sao lưu không lưu dự án, không đánh dấu dự án đã lưu và không thêm bước undo.
+- **Ở đâu:** thư mục `Backups` trong thư mục dữ liệu của Cuebo (`%APPDATA%\io.github.nautiam.cuebo\`
+  trên Windows, `~/Library/Application Support/io.github.nautiam.cuebo/` trên macOS,
+  `~/.local/share/io.github.nautiam.cuebo/` trên Linux), hoặc thư mục bạn chọn trong Cài
+  đặt; thư mục đang dùng hiện ở đó. Mỗi bản sao lưu là một file dự án tên
+  `<dự án> 2026-12-15 21.30.05.cuebo`, theo ngày giờ địa phương. Dự án chưa đặt tên dùng
+  tên *Untitled*.
+- **Giữ bao nhiêu:** 20 bản mới nhất cho mỗi tên dự án (từ 1 đến 200 trong Cài đặt). Bản cũ
+  hơn bị xóa. Chỉ file có đúng tên đó kèm ngày giờ mới bị xóa; file khác trong thư mục để
+  nguyên. Bản sao lưu của dự án tên khác được đếm riêng.
+- **Sao lưu ngay** trong Cài đặt > Sao lưu ghi một bản ngay, kể cả khi tự sao lưu đang tắt
+  hoặc chưa có gì đổi, và cho biết bản ghi ở đâu hoặc vì sao không ghi được.
+- **Nếu không ghi được bản sao lưu** (thư mục đầy, chỉ đọc hay không còn, hoặc tên dự án
+  không dùng làm tên file được: dài tối đa 80 ký tự, không có `/ \ : * ? " < > |`, không
+  kết thúc bằng dấu cách hay dấu chấm), một thông báo ở trên cùng nói một lần. Nó chỉ hiện
+  lại sau khi đã có một lần sao lưu thành công.
+- **Khôi phục:** chọn **Mở…** rồi chọn file sao lưu. Nó mở như một bản chưa lưu, tiêu đề
+  là tên dự án kèm dấu chấm, và không vào danh sách gần đây. **Lưu** hỏi nơi lưu và gợi ý
+  `<dự án>.cuebo`, nên không bao giờ lưu đè lên bản sao lưu.
+
 ## Undo và redo
 
 Mọi thay đổi của dự án đều undo được: thêm, xóa, đổi tên, sắp xếp track, và mọi trường
@@ -419,6 +448,10 @@ Nút bánh răng ở đầu bên trái thanh dưới cùng (hoặc Ctrl/Cmd+,) m
 - **Track:** **Frame rate mặc định** và **Pre-roll mặc định (giây)** cho track mới,
   **Cách đánh số track** (Số và tên, Chỉ số, Chỉ tên) và **Về đầu track khi đổi track**.
   **Đặt lại mặc định** trả về 30 fps, không pre-roll, số và tên, và về đầu track.
+- **Sao lưu:** **Tự sao lưu**, **Sao lưu mỗi (phút)**, **Số bản sao lưu giữ cho mỗi dự án**,
+  thư mục sao lưu (**Đổi thư mục…**, **Dùng thư mục mặc định**) và **Sao lưu ngay**; xem
+  [Sao lưu](#sao-lưu). **Đặt lại mặc định** trả về tự sao lưu mỗi 5 phút, giữ 20 bản, thư
+  mục mặc định.
 - **Ngôn ngữ:** **Theo hệ điều hành**, **English** hoặc **Tiếng Việt**. Đổi là có tác
   dụng ngay. **Đặt lại mặc định** ở mục này trả về **Theo hệ điều hành**.
 
@@ -521,6 +554,7 @@ Danh sách đầy đủ hơn về các điểm khác CuePoints và những gì c
 |---|---|
 | Dự án | Nơi bạn lưu, dưới dạng file `.cuebo`. Định dạng được mô tả ở [project-file-format.md](../project-file-format.md) (tiếng Anh). |
 | Template | `Documents/Cuebo/Templates/`, mỗi template một file `.cuebo-template`. |
+| Bản sao lưu | Thư mục `Backups` trong thư mục dữ liệu của Cuebo, hoặc thư mục chọn trong Cài đặt > Sao lưu; xem [Sao lưu](#sao-lưu). |
 | Cài đặt và danh sách gần đây | File `settings.json` trong thư mục cấu hình của Cuebo (bảng dưới). |
 
 | Hệ điều hành | Thư mục cấu hình |

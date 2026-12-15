@@ -15,6 +15,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::project_open,
             commands::project_save,
+            commands::project_backup,
+            commands::backup_folder,
             commands::media_analyze,
             commands::table_read,
             commands::table_write,

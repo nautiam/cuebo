@@ -113,7 +113,8 @@
     "notATemplate": "Đây không phải file template của Cuebo.",
     "invalidName": "Tên này không dùng làm tên file được.",
     "tooLarge": "File quá lớn: tối đa 8 MB và 50.000 dòng.",
-    "notText": "File này không phải văn bản."
+    "notText": "File này không phải văn bản.",
+    "backingUp": "Không sao lưu được dự án"
   },
   "trackDialog": {
     "newTitle": "Track mới",
@@ -199,6 +200,20 @@
       "moveDown": "Đưa {{column}} xuống",
       "resetOrder": "Đặt lại thứ tự",
       "resetWidths": "Đặt lại độ rộng"
+    },
+    "backup": "Sao lưu",
+    "backupOptions": {
+      "enabled": "Tự sao lưu",
+      "every": "Sao lưu mỗi (phút)",
+      "everyError": "Ghi số phút nguyên từ 1 đến 120.",
+      "keep": "Số bản sao lưu giữ cho mỗi dự án",
+      "keepError": "Ghi một số nguyên từ 1 đến 200.",
+      "folder": "Thư mục sao lưu",
+      "change": "Đổi thư mục…",
+      "useDefault": "Dùng thư mục mặc định",
+      "now": "Sao lưu ngay",
+      "done": "Đã sao lưu vào {{path}}",
+      "failed": "Không sao lưu được: {{reason}}"
     }
   },
   "dialogs": {

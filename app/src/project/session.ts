@@ -12,6 +12,10 @@ export type Notice =
 interface SessionState {
   screen: "start" | "project";
   path: string | null;
+  /** The project's name while the open document is an unsaved copy of one of its backups. */
+  backupOf: string | null;
+  /** The last automatic backup that failed, until one works again or it is dismissed. */
+  backupProblem: BackendError | null;
   // Paths the project file named but that were not found at open. Kept by path, not by track,
   // so undo cannot bring one back as readable: only a file the user picks is ever opened.
   unverifiedPaths: string[];
@@ -23,6 +27,8 @@ interface SessionState {
 export const useSession = create<SessionState>((set, get) => ({
   screen: "start",
   path: null,
+  backupOf: null,
+  backupProblem: null,
   unverifiedPaths: [],
   notice: null,
   unsaved: null,

@@ -199,5 +199,8 @@ Chưa đọc: audio-output, osc, recording, collaboration, licences. Đọc khi 
 | Thư mục mặc định cạnh dữ liệu riêng của ứng dụng; chọn được thư mục khác | Có [backup] | Thư mục `Backups` trong thư mục dữ liệu của ứng dụng; chọn được thư mục khác | giống |
 | Bản sao lưu là file dự án bình thường | Có [backup] | Có | giống |
 | Khôi phục: mở bản sao lưu bằng Open, nên lưu ra tên mới trước | Có [backup] | Mở bằng Open; Cuebo mở nó như một dự án chưa lưu nên Save luôn hỏi tên mới | khác có chủ ý |
-| Chỉ sao lưu khi có thay đổi | Không nêu | Có | giả định |
+| Chỉ sao lưu khi có thay đổi | Không nêu | Có: dự án có thay đổi chưa lưu và chưa có trong bản sao lưu gần nhất; dự án đã lưu mà không đổi thì không sao lưu | giả định |
+| Sao lưu ngay | Không nêu | Nút Back Up Now trong Settings > Backup, chạy cả khi tự sao lưu tắt | giả định |
+| Sao lưu không đổi dự án | Không nêu | Không lưu, không đánh dấu đã lưu, không thêm bước undo | giả định |
+| Sao lưu hỏng | Không nêu | Báo một lần, báo lại sau khi có một lần thành công | giả định |
 | Số bản giữ tính theo đâu | Không nêu | Theo từng tên dự án | giả định |
