@@ -1,11 +1,13 @@
 //! The Cuebo project file: model, validation, and reading and writing `.cuebo` files.
 
+mod backup;
 mod io;
 mod model;
 mod names;
 mod paths;
 mod template;
 
+pub use backup::{backup_origin, is_backup, write_backup};
 pub use io::{load, save, Loaded, MediaStatus, SCHEMA_VERSION};
 pub use model::{
     validate, Cue, CueType, MediaRef, MediaSlot, MediaSlots, Project, ProjectError, Track,
