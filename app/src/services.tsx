@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import type { Backend, Language } from "./backend/port";
+import { useCueSession } from "./cues/session";
 import { newProject } from "./document/defaults";
 import { useDocument } from "./document/store";
 import { initI18n, resolveLanguage } from "./i18n";
@@ -50,6 +51,7 @@ export async function boot(
     unsaved: null,
   });
   closeDialogs();
+  useCueSession.setState({ solo: null, editing: null });
   const lifecycle = createLifecycle(backend);
   stopPrevious = lifecycle.start();
   return { backend, lifecycle, transport };

@@ -15,6 +15,7 @@ next is in the [roadmap](roadmap.md).
 - [Frame rate, offset and pre-roll](#frame-rate-offset-and-pre-roll)
 - [The waveform](#the-waveform)
 - [Playback and the clock](#playback-and-the-clock)
+- [Cue types](#cue-types)
 - [Undo and redo](#undo-and-redo)
 - [Settings](#settings)
 - [Keyboard shortcuts](#keyboard-shortcuts)
@@ -57,6 +58,7 @@ Cuebo opens on a start screen with two buttons and a list:
 | Area | What it is for |
 |---|---|
 | **Tracks** (left) | The tracks of the project, in show order. The **⋯** button at the top is the project menu; **New Track** and **Edit** are at the bottom. |
+| **Cue types** (above the waveform) | One key per cue type. Click one to drop a cue at the playhead. The **⋯** button opens the cue type menu. |
 | **Waveform** (centre) | The selected track, with a timecode ruler above it and an overview of the whole track below. |
 | **Track details** (below the waveform) | The selected track's audio file, length, format, frame rate, offset and pre-roll. If the file is missing, it says so here and offers **Locate File…**. |
 | **Timecode** (right) | The timecode at the playhead, and the track's frame rate. |
@@ -187,6 +189,32 @@ playhead at that track's start.
 
 The **Timecode** clock shows the timecode at the playhead: the track's offset plus the
 time from the first sample, at the track's frame rate.
+
+## Cue types
+
+A cue type is a department or a kind of cue: Lighting, Sound, Video and so on. A new
+project starts with seven: Lighting, Sound, Video, Pyro, Choreo, Notes and Standby.
+
+The bar above the waveform has one key per shown type. The first ten carry the number
+key that drops a cue of that type (1 to 9, then 0).
+
+- **Drop a cue:** click a type. The cue lands on the frame under the playhead on the
+  selected track, and is selected. In the pre-roll it lands on the first frame of the
+  music. If a cue of that type is already on that frame, that cue is selected instead.
+  A locked type drops nothing.
+- **Solo:** Alt/Option-click a type to see only its cues. Alt/Option-click more types to
+  add them, or a soloed one to take it away; taking away the last one leaves solo. The
+  other types are dimmed and do nothing. **S**, at the left of the bar, leaves solo;
+  Alt/Option-click on **S** clears the choice and stays in solo. Solo is not saved and
+  ends when you change track or open the cue type editor.
+
+**⋯ › Edit Cue Types…** lists every type, hidden ones included. In each row you can
+rename the type (press Enter or leave the field), pick its colour, untick **Shown** to
+hide it (its cues leave the waveform and the cue list, and the number keys of the types
+after it move up), tick **Locked** to protect its cues from changes, move it up or down,
+and delete it. **⋯ › New Type** opens the same dialog with the cursor in the new type's
+name. Names are unique, ignoring capitals, and up to 40 characters. Deleting a type that
+has cues asks first, and deletes its cues with it. Each change is one undo step.
 
 ## Undo and redo
 

@@ -10,7 +10,33 @@
     "skipped_other": "Đã bỏ qua {{count}} file vì không phải file nhạc."
   },
   "cueTypes": {
-    "label": "Loại cue"
+    "label": "Loại cue",
+    "menu": "Menu loại cue",
+    "newType": "Loại mới",
+    "edit": "Sửa loại cue…",
+    "leaveSolo": "Thoát solo",
+    "leaveSoloHint": "Thoát solo. Alt-bấm: bỏ hết lựa chọn mà vẫn ở solo.",
+    "locked": "Khóa",
+    "shown": "Hiện",
+    "title": "Loại cue",
+    "nameOf": "Tên của {{name}}",
+    "colourOf": "Màu của {{name}}",
+    "moveUp": "Đưa {{name}} lên",
+    "moveDown": "Đưa {{name}} xuống",
+    "deleteType": "Xóa {{name}}",
+    "newName": "Tên loại mới",
+    "newPlaceholder": "Loại mới",
+    "add": "Thêm loại",
+    "done": "Xong",
+    "cancel": "Hủy",
+    "delete": "Xóa",
+    "deleteConfirm_one": "Xóa {{name}} cùng {{count}} cue của nó?",
+    "deleteConfirm_other": "Xóa {{name}} cùng {{count}} cue của nó?",
+    "nameErrors": {
+      "empty": "Hãy nhập tên.",
+      "tooLong": "Tên dài tối đa 40 ký tự.",
+      "duplicate": "Đã có một loại cue khác mang tên này."
+    }
   },
   "timeline": {
     "label": "Dạng sóng",

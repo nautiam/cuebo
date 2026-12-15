@@ -56,6 +56,16 @@ function ensure(path: string): void {
   );
 }
 
+/** Known only once the track's main media has been read; outside React, for edits. */
+export function trackLength(trackId: string): { sampleRate: number; frames: number } | null {
+  const track = useDocument.getState().document.tracks.find((other) => other.id === trackId);
+  const path = track?.media.main?.absolutePath;
+  if (!path || useSession.getState().unverifiedPaths.includes(path)) return null;
+  const state = useCache.getState().byPath[path];
+  if (state?.status !== "ready") return null;
+  return { sampleRate: state.analysis.sampleRate, frames: state.analysis.frames };
+}
+
 /** The analysis of a track's main media, started on first use and shared between tracks. */
 export function useTrackMedia(trackId: string | null): MediaState {
   const media = useDocument(

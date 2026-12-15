@@ -10,7 +10,33 @@
     "skipped_other": "{{count}} files were skipped because they are not audio."
   },
   "cueTypes": {
-    "label": "Cue types"
+    "label": "Cue types",
+    "menu": "Cue type menu",
+    "newType": "New Type",
+    "edit": "Edit Cue Types…",
+    "leaveSolo": "Leave solo",
+    "leaveSoloHint": "Leave solo. Alt-click: clear the choice and stay in solo.",
+    "locked": "Locked",
+    "shown": "Shown",
+    "title": "Cue Types",
+    "nameOf": "Name of {{name}}",
+    "colourOf": "Colour of {{name}}",
+    "moveUp": "Move {{name}} up",
+    "moveDown": "Move {{name}} down",
+    "deleteType": "Delete {{name}}",
+    "newName": "New type name",
+    "newPlaceholder": "New type",
+    "add": "Add Type",
+    "done": "Done",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "deleteConfirm_one": "Delete {{name}} and its {{count}} cue?",
+    "deleteConfirm_other": "Delete {{name}} and its {{count}} cues?",
+    "nameErrors": {
+      "empty": "Type a name.",
+      "tooLong": "Use 40 characters or fewer.",
+      "duplicate": "Another cue type already has this name."
+    }
   },
   "timeline": {
     "label": "Waveform",

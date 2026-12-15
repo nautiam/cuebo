@@ -1,5 +1,7 @@
 import { useTranslation } from "react-i18next";
 import "./App.css";
+import { CueTypeBar } from "./panels/CueTypeBar";
+import { CueTypesDialog } from "./panels/CueTypesDialog";
 import { ErrorBanner } from "./panels/ErrorBanner";
 import { ProjectMenu } from "./panels/ProjectMenu";
 import { RelinkDialog } from "./panels/RelinkDialog";
@@ -47,7 +49,9 @@ function Shell() {
         data-testid="cue-type-bar"
         role="toolbar"
         aria-label={t("cueTypes.label")}
-      />
+      >
+        <CueTypeBar />
+      </div>
       <section
         className="region region-timeline"
         data-testid="timeline"
@@ -89,6 +93,7 @@ export function App({ services }: { services: Services }) {
       <ErrorBanner />
       <TrackDialog />
       <RelinkDialog />
+      <CueTypesDialog />
       <SettingsDialog />
       <UnsavedDialog />
     </ServicesProvider>

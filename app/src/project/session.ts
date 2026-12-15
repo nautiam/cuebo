@@ -5,7 +5,8 @@ export type UnsavedAnswer = "save" | "discard" | "cancel";
 
 export type Notice =
   | { kind: "open" | "save"; name: string; path: string; error: BackendError }
-  | { kind: "skipped"; count: number };
+  | { kind: "skipped"; count: number }
+  | { kind: "info"; key: string; values?: Record<string, unknown> };
 
 interface SessionState {
   screen: "start" | "project";

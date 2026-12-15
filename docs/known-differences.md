@@ -16,6 +16,9 @@ If one of these gets in your way during a show, open an issue: an assumed defaul
 - While you type in a text field, undo, redo and Cmd/Ctrl + arrow belong to the text, not to the project or the playhead.
 - Shortcuts rest while a dialog is open.
 - No import by OCR.
+- The cue type bar's **⋯** menu holds New Type and Edit Cue Types…; ordering, hiding, locking, renaming, colour and deleting are in the Cue Types dialog.
+- Two cue types cannot share a name (ignoring capitals): import, export and paste find a type by its name.
+- A locked cue type is saved in the project and protects its cues from every change, for everyone who opens the file.
 - On Windows, media on a network share (`\\server\share\…`) is found automatically only when the project file is on the same share. Otherwise map the share to a drive letter, or point Cuebo at the file again. This stops a project file made by someone else from making your computer log in to a server of their choosing.
 
 ## Assumed defaults
@@ -40,11 +43,16 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Several audio files dropped at once | one track each, in file-name order |
 | Changing the frame rate of a track | the offset keeps its timecode, and cues keep their place in time |
 | Audio files accepted | wav, mp3, flac, m4a, aac, ogg |
+| Cue types of a new project | Lighting, Sound, Video, Pyro, Choreo, Notes, Standby |
+| A hidden cue type | its cues leave the waveform and the cue list; the number keys of the types after it move up |
+| Deleting a cue type | deletes its cues too, after asking with their count |
+| A second cue of the same type on the same frame | selects the cue already there instead |
+| Dropping a cue in the pre-roll | the cue goes on the first frame of the music |
 
 ## Not there yet
 
 - No sound and no timecode output: the playhead runs on a clock until the playback engine lands.
-- No cues, cue types, templates, import or export.
+- Cues are not shown on the waveform or in a list yet, and there are no templates, import or export.
 - One media slot per track (audio). The project file already has room for the other two.
 - Always jumps to the start when changing tracks; track numbering display, track duplication, Edit All Tracks, Skip to End and waveform height are not available.
 - Shortcuts cannot be reassigned.

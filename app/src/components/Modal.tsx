@@ -9,6 +9,29 @@ interface ModalProps {
   wide?: boolean;
 }
 
+const FOCUSABLE =
+  'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
+
+// Dialogs open over one another; only the one opened last answers the keyboard.
+const open: symbol[] = [];
+
+function keepFocusInside(box: HTMLElement, event: KeyboardEvent) {
+  const items = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)];
+  const first = items[0];
+  const last = items.at(-1);
+  const active = document.activeElement;
+  if (!first || !last) {
+    event.preventDefault();
+    box.focus();
+  } else if (event.shiftKey && (active === first || !box.contains(active))) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && (active === last || !box.contains(active))) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
 export function Modal({ title, onCancel, children, actions, wide }: ModalProps) {
   const titleId = useId();
   const box = useRef<HTMLDivElement>(null);
@@ -16,10 +39,14 @@ export function Modal({ title, onCancel, children, actions, wide }: ModalProps) 
   cancel.current = onCancel;
 
   useEffect(() => {
+    const me = Symbol();
+    open.push(me);
     const previous = document.activeElement;
     const first = box.current?.querySelector<HTMLElement>("[data-autofocus]") ?? box.current;
     first?.focus();
     const onKey = (event: KeyboardEvent) => {
+      if (open.at(-1) !== me) return;
+      if (event.key === "Tab" && box.current) keepFocusInside(box.current, event);
       if (event.key !== "Escape") return;
       event.stopPropagation();
       cancel.current();
@@ -27,7 +54,8 @@ export function Modal({ title, onCancel, children, actions, wide }: ModalProps) 
     document.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("keydown", onKey, true);
-      if (previous instanceof HTMLElement) previous.focus();
+      open.splice(open.indexOf(me), 1);
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
     };
   }, []);
 

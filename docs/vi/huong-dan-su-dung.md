@@ -17,6 +17,7 @@ Tên nút và tên trường dưới đây viết đúng như trên giao diện 
 - [Frame rate, offset và pre-roll](#frame-rate-offset-và-pre-roll)
 - [Dạng sóng](#dạng-sóng)
 - [Phát và đồng hồ timecode](#phát-và-đồng-hồ-timecode)
+- [Loại cue](#loại-cue)
 - [Undo và redo](#undo-và-redo)
 - [Cài đặt](#cài-đặt)
 - [Phím tắt](#phím-tắt)
@@ -59,6 +60,7 @@ Cuebo mở ra màn hình khởi động với hai nút và một danh sách:
 | Vùng | Để làm gì |
 |---|---|
 | **Track** (bên trái) | Các track của dự án, theo thứ tự show. Nút **⋯** ở trên cùng là menu dự án; **Track mới** và **Sửa** nằm ở dưới cùng. |
+| **Loại cue** (trên dạng sóng) | Mỗi loại cue một phím. Bấm vào một loại để thả cue tại kim phát. Nút **⋯** mở menu loại cue. |
 | **Dạng sóng** (ở giữa) | Track đang chọn, có thước timecode ở trên và dải tổng quan cả track ở dưới. |
 | **Thông tin track** (dưới dạng sóng) | File nhạc, thời lượng, định dạng, frame rate, offset và pre-roll của track đang chọn. Nếu thiếu file thì báo ở đây, kèm nút **Chỉ file…**. |
 | **Timecode** (bên phải) | Timecode tại kim phát và frame rate của track. |
@@ -187,6 +189,32 @@ về đầu track đó.
 
 Đồng hồ **Timecode** hiện timecode tại kim phát: offset của track cộng với thời gian
 tính từ mẫu âm thanh đầu tiên, theo frame rate của track.
+
+## Loại cue
+
+Loại cue là một bộ phận hay một kiểu cue: Lighting, Sound, Video… Dự án mới có sẵn bảy
+loại: Lighting, Sound, Video, Pyro, Choreo, Notes và Standby. Tên loại giữ nguyên tiếng
+Anh vì chúng đi theo file xuất sang bàn điều khiển.
+
+Thanh trên dạng sóng có mỗi loại đang hiện một phím. Mười loại đầu mang phím số để thả
+cue của loại đó (1 đến 9, rồi 0).
+
+- **Thả cue:** bấm vào một loại. Cue nằm ở khung dưới kim phát trên track đang chọn và
+  được chọn. Khi kim phát ở trong pre-roll, cue nằm ở khung đầu của nhạc. Nếu ở khung đó
+  đã có cue cùng loại thì cue có sẵn được chọn. Loại đã khóa không thả cue.
+- **Solo:** Alt/Option-bấm một loại để chỉ xem cue của nó. Alt/Option-bấm thêm loại khác
+  để thêm vào, hoặc bấm loại đang solo để bỏ ra; bỏ loại cuối cùng thì thoát solo. Các loại
+  khác bị làm mờ và bấm vào không làm gì. Nút **S** ở đầu thanh để thoát solo;
+  Alt/Option-bấm **S** để bỏ hết lựa chọn mà vẫn ở solo. Solo không được lưu và tự thoát
+  khi đổi track hoặc mở trình sửa loại cue.
+
+**⋯ › Sửa loại cue…** liệt kê mọi loại, kể cả loại đang ẩn. Ở mỗi dòng bạn đổi tên (nhấn
+Enter hoặc rời ô), chọn màu, bỏ dấu **Hiện** để ẩn (cue của loại đó rời dạng sóng và bảng
+cue, phím số của các loại sau dồn lên), đánh dấu **Khóa** để giữ cue của nó khỏi bị sửa,
+đưa lên, đưa xuống, hoặc xóa. **⋯ › Loại mới** mở cùng hộp thoại, con trỏ đặt sẵn ở ô tên
+loại mới. Tên loại không được trùng (không phân biệt hoa thường) và dài tối đa 40 ký tự.
+Xóa một loại đang có cue thì Cuebo hỏi trước, và xóa luôn các cue đó. Mỗi thay đổi là một
+bước undo.
 
 ## Undo và redo
 

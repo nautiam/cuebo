@@ -37,6 +37,20 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - Installers from CI for Windows (x64), macOS (Apple silicon and Intel) and Linux
   (`.deb`, `.rpm`, AppImage). They are not signed.
 
+**Cues** (2026-12-16)
+
+- Cue type bar above the waveform: one key per shown type, coloured, with its drop key
+  (1 to 9, 0) on the first ten. Click a type to drop a cue of that type at the playhead on
+  the selected track; in the pre-roll the cue goes on the first frame of the music. A
+  second drop of the same type on the same frame selects the cue already there.
+- Solo: Alt/Option-click a type to show only it; Alt/Option-click others to add or remove
+  them. **S** leaves solo; Alt/Option-click on **S** clears the choice and stays in solo.
+  Solo ends when you change track or open the cue type editor.
+- *Cue Types* dialog (from the **⋯** menu of the bar): add, rename, recolour, hide, lock,
+  reorder and delete types. Names are unique, ignoring case, and up to 40 characters.
+  Deleting a type that has cues asks first and says how many go with it.
+- Dialogs keep Tab inside them, and Escape closes only the dialog on top.
+
 **Timecode library and hardware probe** (2026-12-15)
 
 - `timecode` crate: SMPTE timecode maths for 24, 25, 29.97 drop-frame and 30 fps, an LTC

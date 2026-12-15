@@ -6,7 +6,7 @@ import { useSettings } from "../settings/store";
 import type { LoadedTrack, TransportState } from "./port";
 
 // What a track without readable audio is timed in.
-const FALLBACK_SAMPLE_RATE = 48000;
+export const FALLBACK_SAMPLE_RATE = 48000;
 
 export function useTransportState(): TransportState {
   const { transport } = useServices();

@@ -1,0 +1,185 @@
+.cue-type-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 100%;
+  padding: 0 var(--space-2);
+}
+
+.cue-chips {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+/* A console-style cue key: the type's colour runs down the left edge. */
+.cue-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 6px 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background:
+    linear-gradient(var(--chip), var(--chip)) left / 3px 100% no-repeat,
+    var(--raised);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.cue-chip:hover {
+  border-color: var(--chip);
+}
+
+.cue-chip:active {
+  background:
+    linear-gradient(var(--chip), var(--chip)) left / 3px 100% no-repeat,
+    color-mix(in srgb, var(--chip) 28%, var(--raised));
+}
+
+.cue-chip[aria-pressed="true"] {
+  border-color: var(--chip);
+  box-shadow: inset 0 0 0 1px var(--chip);
+}
+
+.cue-chip[data-dimmed] {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.cue-chip-name {
+  max-width: 14ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cue-chip-lock {
+  color: var(--text-dim);
+}
+
+.cue-chip-key {
+  min-width: 16px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--bg);
+  color: var(--text-dim);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.solo-exit {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--text);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cue-type-list {
+  display: grid;
+  gap: 2px;
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.cue-type-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius);
+  background: var(--raised);
+}
+
+.cue-type-colour {
+  width: 28px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: none;
+  cursor: pointer;
+}
+
+.cue-type-colour::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.cue-type-colour::-webkit-color-swatch {
+  border: none;
+  border-radius: 2px;
+}
+
+.cue-type-name,
+.cue-type-new input {
+  min-width: 0;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+}
+
+.cue-type-name:hover {
+  border-color: var(--border);
+}
+
+.cue-type-name[aria-invalid="true"],
+.cue-type-new input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.cue-type-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-dim);
+  font-size: var(--text-sm);
+}
+
+.cue-type-actions {
+  display: inline-flex;
+}
+
+.cue-type-delete:hover {
+  color: var(--danger);
+}
+
+.cue-type-error {
+  grid-column: 2 / -1;
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.cue-type-new {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2);
+}
+
+.cue-type-new input {
+  border-color: var(--border);
+}
+
+.cue-type-new .cue-type-error {
+  grid-column: 1 / -1;
+}
+
+.cue-type-row[data-hidden] .cue-type-name {
+  color: var(--text-dim);
+}
