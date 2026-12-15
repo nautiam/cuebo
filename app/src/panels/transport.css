@@ -94,3 +94,19 @@
   color: var(--text-dim);
   font-size: var(--text-sm);
 }
+
+.clock-countdown {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-lg);
+}
+
+.clock-countdown dt {
+  color: var(--text-dim);
+  font-size: var(--text-xs);
+}
+
+.clock-countdown dd {
+  margin: 0;
+}

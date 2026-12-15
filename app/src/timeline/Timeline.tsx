@@ -31,6 +31,7 @@ import { paintRuler, paintWaveform, prepare, readTheme } from "./paint";
 import { buildLevels, peakColumns } from "./peaks";
 import { rulerTicks } from "./ruler";
 import "./timeline.css";
+import { useTimelineView } from "./viewStore";
 
 const RULER_HEIGHT = 24;
 const WHEEL_ZOOM = 0.002;
@@ -112,6 +113,11 @@ function Waveform(props: WaveformProps) {
     if (size.width <= 0) return null;
     return zoom ? clampView({ ...zoom, widthPx: size.width }, extent) : fitAll(extent, size.width);
   }, [zoom, size.width, extent]);
+
+  useEffect(() => {
+    useTimelineView.setState({ view, sampleRate });
+  }, [view, sampleRate]);
+  useEffect(() => () => useTimelineView.setState({ view: null }), []);
 
   const following = useRef(true);
   const wasPlaying = useRef(playing);

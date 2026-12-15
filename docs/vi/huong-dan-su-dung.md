@@ -62,7 +62,7 @@ Cuebo mở ra màn hình khởi động với hai nút và một danh sách:
 | **Track** (bên trái) | Các track của dự án, theo thứ tự show. Nút **⋯** ở trên cùng là menu dự án; **Track mới** và **Sửa** nằm ở dưới cùng. |
 | **Loại cue** (trên dạng sóng) | Mỗi loại cue một phím. Bấm vào một loại để thả cue tại kim phát. Nút **⋯** mở menu loại cue. |
 | **Dạng sóng** (ở giữa) | Track đang chọn, có thước timecode ở trên và dải tổng quan cả track ở dưới. |
-| **Thông tin track** (dưới dạng sóng) | File nhạc, thời lượng, định dạng, frame rate, offset và pre-roll của track đang chọn. Nếu thiếu file thì báo ở đây, kèm nút **Chỉ file…**. |
+| **Cue kế và thông tin track** (dưới dạng sóng) | Cue kế kèm đếm ngược, rồi file nhạc, thời lượng, định dạng, frame rate, offset và pre-roll của track đang chọn. Nếu thiếu file thì báo ở đây, kèm nút **Chỉ file…**. Mod+T đổi phần thông tin track thành Timeline Breakdown. |
 | **Timecode và cue** (bên phải) | Timecode tại kim phát, frame rate của track, và bên dưới là bảng cue của track đang chọn. |
 | **Điều khiển phát** (dưới cùng) | Cài đặt, về đầu, phát hoặc tạm dừng, quay về điểm bắt đầu khi dừng, và thanh vị trí. |
 
@@ -189,6 +189,25 @@ về đầu track đó.
 
 Đồng hồ **Timecode** hiện timecode tại kim phát: offset của track cộng với thời gian
 tính từ mẫu âm thanh đầu tiên, theo frame rate của track.
+
+Dưới đồng hồ, **Cue trước** là thời gian từ cue vừa qua (`-2.9s`) và **Cue kế** là thời gian
+tới cue kế tiếp (`1.1s`); dấu gạch nghĩa là không có. Phía trên thông tin track, cue kế được
+ghi đủ loại, số và nhãn, kèm số đếm ngược đủ lớn để đọc từ xa. Trong năm giây cuối, số đếm
+mang màu của loại cue. Cả hai đếm theo các cue đang hiện trong bảng, nên khi solo chỉ các
+loại được solo được tính. Tắt chúng bằng **Countdown** trong Cài đặt > Cue.
+
+### Timeline Breakdown
+
+Nhấn Mod+T để đặt Timeline Breakdown vào chỗ thông tin track: mỗi loại cue đang hiện một
+làn, theo thứ tự của thanh loại cue, mỗi cue của loại đó là một vạch thẳng hàng với ghim của
+nó trên dạng sóng. Các làn đi theo dạng sóng khi bạn zoom và cuộn, và kim phát chạy qua
+chúng. Bấm vào một vạch để chọn cue đó và đưa kim phát tới nó. Khi solo, chỉ các loại được
+solo có làn. Nhấn Mod+T lần nữa để quay lại thông tin track.
+
+### Chiều cao dạng sóng
+
+Kéo mép giữa dạng sóng và phần bên dưới để chia chiều cao; dạng sóng chiếm từ 30 % tới
+80 %. Bạn cũng có thể bấm vào mép đó rồi nhấn ↑ hoặc ↓. Cuebo nhớ tỉ lệ này.
 
 ## Loại cue
 

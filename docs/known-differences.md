@@ -74,13 +74,17 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Alt+arrow at the end of the track | the cues stop at the end and the playhead moves by the same amount |
 | Pause while labelling | covers every cell of the list, not only the label; playback goes on only if the pause was Cuebo's |
 | Go to Cue | looks among the cues listed for the selected track |
+| Countdown | shown both under the clock (previous and next) and as a next-cue strip with a large count above the track details; it counts the cues the list shows, so solo narrows it |
+| Colour of the countdown | the next cue's type colour in its last five seconds |
+| Timeline Breakdown | takes the place of the track details; one lane per shown type in the bar's order; a click selects the cue and moves the playhead |
+| Waveform share of the height | 60 % at first, from 30 % to 80 %; ↑ and ↓ on the focused edge change it by 5 % |
 
 ## Not there yet
 
 - No sound and no timecode output: the playhead runs on a clock until the playback engine lands.
 - No templates, import or export.
 - One media slot per track (audio). The project file already has room for the other two.
-- Always jumps to the start when changing tracks; track numbering display, track duplication, Edit All Tracks, Skip to End and waveform height are not available.
+- Always jumps to the start when changing tracks; track numbering display, track duplication, Edit All Tracks and Skip to End are not available.
 - Shortcuts cannot be reassigned.
 - Settings has only the Tracks and Language sections.
 - At the deepest zoom the waveform is drawn in steps of 256 samples.

@@ -1,0 +1,88 @@
+import type { CSSProperties, KeyboardEvent, PointerEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { updateSection, useSettings } from "../settings/store";
+import { trackPointer } from "../timeline/hooks";
+import { Breakdown } from "./Breakdown";
+import { NextCue } from "./NextCue";
+import { TrackDetails } from "./TrackDetails";
+
+export function LowerPanel() {
+  const countdown = useSettings((state) => state.settings.cues.countdown);
+  const breakdown = useSettings((state) => state.settings.layout.breakdown);
+  return (
+    <div className="lower-panel">
+      {countdown ? <NextCue /> : null}
+      <div className="lower-panel-body">{breakdown ? <Breakdown /> : <TrackDetails />}</div>
+    </div>
+  );
+}
+
+const MIN_SHARE = 0.3;
+const MAX_SHARE = 0.8;
+const KEY_STEP = 0.05;
+
+const clampShare = (share: number) =>
+  Math.round(Math.min(MAX_SHARE, Math.max(MIN_SHARE, share)) * 1000) / 1000;
+
+export function shareStyle(share: number): CSSProperties {
+  return { "--timeline-fr": `${share}fr`, "--lower-fr": `${1 - share}fr` } as CSSProperties;
+}
+
+/** The edge between the waveform and the panel under it; drag it, or use the up and down keys. */
+export function PanelDivider() {
+  const { t } = useTranslation();
+  const share = useSettings((state) => state.settings.layout.timelineShare);
+  const save = (next: number) => void updateSection("layout", { timelineShare: next });
+
+  const drag = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const shell = event.currentTarget.closest<HTMLElement>(".shell");
+    const above = shell?.querySelector('[data-testid="timeline"]')?.getBoundingClientRect();
+    const below = shell?.querySelector('[data-testid="lower-panel"]')?.getBoundingClientRect();
+    if (!shell || !above || !below) return;
+    const total = above.height + below.height;
+    if (total <= 0) return;
+    let next = share;
+    // The grid follows the pointer without a render; the setting is written on release.
+    trackPointer(
+      (move) => {
+        next = clampShare((move.clientY - above.top) / total);
+        for (const [name, value] of Object.entries(shareStyle(next))) {
+          shell.style.setProperty(name, String(value));
+        }
+      },
+      (end) => {
+        if (end.type === "pointercancel") next = share;
+        for (const [name, value] of Object.entries(shareStyle(next))) {
+          shell.style.setProperty(name, String(value));
+        }
+        if (next !== share) save(next);
+      },
+    );
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = event.key === "ArrowUp" ? -KEY_STEP : event.key === "ArrowDown" ? KEY_STEP : 0;
+    if (step === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    save(clampShare(share + step));
+  };
+
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a drag handle, not a rule between sections
+    <div
+      role="separator"
+      tabIndex={0}
+      aria-orientation="horizontal"
+      aria-label={t("layout.resizeWaveform")}
+      aria-valuemin={MIN_SHARE * 100}
+      aria-valuemax={MAX_SHARE * 100}
+      aria-valuenow={Math.round(share * 100)}
+      className="panel-divider"
+      onPointerDown={drag}
+      onKeyDown={onKeyDown}
+    />
+  );
+}

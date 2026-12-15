@@ -75,6 +75,14 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - *Go to Cue* (Mod+G): type a cue number to move the playhead to that cue.
 - Label cues when they are created (Mod+Alt+L) and pause playback while you type in a
   cue (Mod+Alt+P). Both are off at first.
+- Countdown: under the clock, the time to the next cue and since the previous one; above
+  the track details, the next cue's type, number and label with a large countdown that
+  takes the type's colour in the last five seconds.
+- Timeline Breakdown (Mod+T): one lane per shown cue type under the waveform, lined up
+  with it as you zoom and scroll. Click a mark to select its cue and move the playhead
+  there.
+- Drag the edge under the waveform, or focus it and press ↑ or ↓, to give the waveform
+  between 30 % and 80 % of the height. The share is kept in the settings.
 - Dialogs keep Tab inside them, and Escape closes only the dialog on top.
 
 **Timecode library and hardware probe** (2026-12-15)

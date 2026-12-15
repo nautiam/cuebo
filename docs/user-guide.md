@@ -60,7 +60,7 @@ Cuebo opens on a start screen with two buttons and a list:
 | **Tracks** (left) | The tracks of the project, in show order. The **⋯** button at the top is the project menu; **New Track** and **Edit** are at the bottom. |
 | **Cue types** (above the waveform) | One key per cue type. Click one to drop a cue at the playhead. The **⋯** button opens the cue type menu. |
 | **Waveform** (centre) | The selected track, with a timecode ruler above it and an overview of the whole track below. |
-| **Track details** (below the waveform) | The selected track's audio file, length, format, frame rate, offset and pre-roll. If the file is missing, it says so here and offers **Locate File…**. |
+| **Next cue and track details** (below the waveform) | The next cue with a countdown, and the selected track's audio file, length, format, frame rate, offset and pre-roll. If the file is missing, it says so here and offers **Locate File…**. Mod+T swaps the track details for the Timeline Breakdown. |
 | **Timecode and cues** (right) | The timecode at the playhead and the track's frame rate, and below them the cue list of the selected track. |
 | **Playback controls** (bottom) | Settings, go to start, play or pause, return to start on stop, and the position slider. |
 
@@ -189,6 +189,27 @@ playhead at that track's start.
 
 The **Timecode** clock shows the timecode at the playhead: the track's offset plus the
 time from the first sample, at the track's frame rate.
+
+Under the clock, **Previous** is the time since the last cue (`-2.9s`) and **Next** the
+time to the next one (`1.1s`); a dash means there is none. Above the track details the
+next cue is written out, its type, number and label, with a countdown big enough to read
+from across a room. In its last five seconds the countdown takes the colour of the cue's
+type. Both count the cues the cue list shows, so in solo only the soloed types count.
+Turn them off with **Countdown** in Settings > Cues.
+
+### Timeline Breakdown
+
+Press Mod+T to put the Timeline Breakdown where the track details are: one lane for each
+shown cue type, in the cue type bar's order, with every cue of that type as a mark lined
+up with its pin on the waveform. The lanes follow the waveform as you zoom and scroll, and
+the playhead runs through them. Click a mark to select the cue and move the playhead to
+it. In solo only the soloed types have a lane. Press Mod+T again for the track details.
+
+### Waveform height
+
+Drag the edge between the waveform and the panel under it to share the height between
+them; the waveform takes from 30 % to 80 %. You can also click the edge and press ↑ or ↓.
+Cuebo remembers the share.
 
 ## Cue types
 

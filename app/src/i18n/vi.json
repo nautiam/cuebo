@@ -137,7 +137,11 @@
     "locate": "Chỉ file…"
   },
   "clock": {
-    "label": "Timecode"
+    "label": "Timecode",
+    "previous": "Cue trước",
+    "next": "Cue kế",
+    "sincePrevious": "Từ cue trước",
+    "toNext": "Tới cue kế"
   },
   "settings": {
     "title": "Cài đặt",
@@ -197,5 +201,17 @@
       "on": "Nhạc sẽ tạm dừng khi bạn gõ vào một cue.",
       "off": "Nhạc sẽ phát tiếp khi bạn gõ vào một cue."
     }
+  },
+  "nextCue": {
+    "label": "Cue kế",
+    "none": "Track này không còn cue nào phía sau."
+  },
+  "breakdown": {
+    "label": "Timeline breakdown",
+    "noTrack": "Chọn một track để xem cue theo từng loại.",
+    "noTypes": "Không có loại cue nào đang hiện."
+  },
+  "layout": {
+    "resizeWaveform": "Đổi chiều cao dạng sóng"
   }
 }

@@ -137,7 +137,11 @@
     "locate": "Locate File…"
   },
   "clock": {
-    "label": "Timecode"
+    "label": "Timecode",
+    "previous": "Previous",
+    "next": "Next",
+    "sincePrevious": "Since the previous cue",
+    "toNext": "To the next cue"
   },
   "settings": {
     "title": "Settings",
@@ -197,5 +201,17 @@
       "on": "Playback now pauses while you type in a cue.",
       "off": "Playback now keeps going while you type in a cue."
     }
+  },
+  "nextCue": {
+    "label": "Next cue",
+    "none": "No more cues on this track."
+  },
+  "breakdown": {
+    "label": "Timeline breakdown",
+    "noTrack": "Select a track to see its cues by type.",
+    "noTypes": "No cue types are shown."
+  },
+  "layout": {
+    "resizeWaveform": "Resize the waveform"
   }
 }

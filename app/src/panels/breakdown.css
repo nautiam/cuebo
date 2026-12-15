@@ -1,0 +1,154 @@
+.next-cue {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 64px;
+  padding: var(--space-2) var(--space-4) var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  border-left: 4px solid var(--type);
+  background: var(--panel);
+}
+
+.next-cue-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: var(--text-lg);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.next-cue-type {
+  color: var(--type);
+  font-weight: 600;
+}
+
+.next-cue-number {
+  color: var(--text-dim);
+}
+
+.next-cue-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Read from across a room, so it is the largest thing in the window. */
+.next-cue-countdown {
+  flex: none;
+  font-size: 48px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.next-cue[data-soon] .next-cue-countdown {
+  color: var(--type);
+}
+
+.next-cue-none {
+  color: var(--text-dim);
+}
+
+.breakdown {
+  height: 100%;
+}
+
+.breakdown-body {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+}
+
+.breakdown-lanes {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.breakdown-lane {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 18px;
+  max-height: 44px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--type) 5%, var(--bg));
+}
+
+.breakdown-name {
+  position: absolute;
+  top: 50%;
+  left: var(--space-2);
+  transform: translateY(-50%);
+  color: color-mix(in srgb, var(--type) 70%, var(--text-dim));
+  font-size: var(--text-xs);
+  font-weight: 600;
+  pointer-events: none;
+}
+
+/* Same 11 px strip as a pin on the waveform, so the line lands on the same pixel. */
+.breakdown-mark {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: -5px;
+  width: 11px;
+  padding: 0;
+  border: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 5px,
+    var(--type) 5px,
+    var(--type) 6px,
+    transparent 6px
+  );
+  cursor: pointer;
+}
+
+.breakdown-mark::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--type);
+}
+
+.breakdown-mark[aria-pressed="true"] {
+  background: linear-gradient(
+    90deg,
+    transparent 4px,
+    var(--text) 4px,
+    var(--text) 7px,
+    transparent 7px
+  );
+}
+
+.breakdown-fade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 5px;
+  background: var(--type);
+  opacity: 0.2;
+  clip-path: polygon(0 0, 100% 100%, 0 100%);
+  pointer-events: none;
+}
+
+.breakdown-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  background: var(--text);
+  pointer-events: none;
+}

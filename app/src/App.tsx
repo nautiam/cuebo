@@ -6,18 +6,19 @@ import { CueTypeBar } from "./panels/CueTypeBar";
 import { CueTypesDialog } from "./panels/CueTypesDialog";
 import { ErrorBanner } from "./panels/ErrorBanner";
 import { GoToCueDialog } from "./panels/GoToCueDialog";
+import { LowerPanel, PanelDivider, shareStyle } from "./panels/LowerPanel";
 import { ProjectMenu } from "./panels/ProjectMenu";
 import { RelinkDialog } from "./panels/RelinkDialog";
 import { SettingsDialog } from "./panels/SettingsDialog";
 import { StartScreen } from "./panels/StartScreen";
 import { TimecodeClock } from "./panels/TimecodeClock";
-import { TrackDetails } from "./panels/TrackDetails";
 import { TrackDialog } from "./panels/TrackDialog";
 import { TrackList } from "./panels/TrackList";
 import { TransportBar } from "./panels/TransportBar";
 import { UnsavedDialog } from "./panels/UnsavedDialog";
 import { useSession } from "./project/session";
 import { type Services, ServicesProvider, useServices } from "./services";
+import { useSettings } from "./settings/store";
 import { useShortcuts } from "./shortcuts/useShortcuts";
 import { Timeline } from "./timeline/Timeline";
 import { useTransportState, useTransportSync } from "./transport/hooks";
@@ -39,8 +40,9 @@ function PlayingTimeline() {
 function Shell() {
   const { t } = useTranslation();
   useTransportSync();
+  const share = useSettings((state) => state.settings.layout.timelineShare);
   return (
-    <div className="shell">
+    <div className="shell" style={shareStyle(share)}>
       <aside className="region region-tracks" data-testid="track-panel">
         <header className="panel-header">
           <h2 className="panel-title">{t("tracks.title")}</h2>
@@ -68,7 +70,8 @@ function Shell() {
         data-testid="lower-panel"
         aria-label={t("details.label")}
       >
-        <TrackDetails />
+        <PanelDivider />
+        <LowerPanel />
       </section>
       <aside className="region region-side" data-testid="side-panel" aria-label={t("side.label")}>
         <TimecodeClock />
