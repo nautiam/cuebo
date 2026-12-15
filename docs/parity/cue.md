@@ -101,7 +101,9 @@ Chưa đọc: audio-output, osc, recording, collaboration, licences. Đọc khi 
 | Đặt fade cue đang chọn | F | F, cùng quy tắc | giống |
 | Giữ Option khi lùi/tiến để dời cả cue đang chọn | Có | Alt/Option + mũi tên, cùng ba cỡ bước | giống |
 | Bước lùi/tiến: nhỏ, vừa, lớn; đơn vị khung hoặc giây, đặt trong Settings > Shortcuts | Có; gợi ý 1 khung, 10 khung, 5 giây | Có; mặc định đúng gợi ý | giống |
-| Gán lại phím nhóm phát và cue: bấm vào hành động rồi bấm phím; Delete để gỡ | Có | Có | giống |
+| Gán lại phím nhóm phát và cue: bấm vào hành động rồi bấm phím; Delete để gỡ | Có | Có; Backspace và nút × cũng gỡ; Escape thôi chờ | giống |
+| Hai phím di chuyển kéo theo biến thể Shift, Mod, Alt | Không nêu | Có; hai ô này chỉ nhận chữ, số, phím có tên, và từ chối phím làm thành phím tắt cố định | giả định |
+| Gán phím đang có ở ô khác | Không nêu | Lấy khỏi ô kia và báo; riêng biến thể của hai phím di chuyển thì từ chối | giả định |
 | Nhóm Cmd cố định | Có | Có | giống |
 | Tự gán phím số cho mười loại đang hiện đầu tiên (bật tắt được, khuyên để bật; tắt thì gán tay cho từng loại) | Có | Luôn theo vị trí: mười hành động "thả loại thứ N", gán lại phím được | khác có chủ ý |
 | Cắt, sao chép, dán, chọn tất cả | Cmd+X, C, V, A | giống, Cmd thành Ctrl ngoài macOS | giống |

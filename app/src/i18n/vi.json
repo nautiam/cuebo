@@ -214,7 +214,8 @@
       "now": "Sao lưu ngay",
       "done": "Đã sao lưu vào {{path}}",
       "failed": "Không sao lưu được: {{reason}}"
-    }
+    },
+    "shortcuts": "Phím tắt"
   },
   "dialogs": {
     "projectFilter": "Dự án Cuebo",
@@ -261,7 +262,67 @@
     "pauseWhileLabelling": {
       "on": "Nhạc sẽ tạm dừng khi bạn gõ vào một cue.",
       "off": "Nhạc sẽ phát tiếp khi bạn gõ vào một cue."
-    }
+    },
+    "slots": {
+      "playPause": "Phát / Tạm dừng",
+      "skipBack": "Lùi kim phát",
+      "skipForward": "Tiến kim phát",
+      "previousCue": "Tới cue trước",
+      "nextCue": "Tới cue kế",
+      "toTrackStart": "Về đầu",
+      "previousTrack": "Track trước",
+      "nextTrack": "Track sau",
+      "toggleReturnToStart": "Quay về điểm bắt đầu khi dừng",
+      "snapCuesToPlayhead": "Đưa các cue đang chọn về kim phát",
+      "labelCue": "Đặt nhãn cho cue",
+      "fadeCue": "Đặt fade cho cue",
+      "dropCue": "Thả cue loại {{n}}"
+    },
+    "fixed": {
+      "undo": "Undo",
+      "redo": "Redo",
+      "newTrack": "Track mới",
+      "openProject": "Mở",
+      "save": "Lưu",
+      "saveAs": "Lưu thành",
+      "editTrack": "Sửa track",
+      "openSettings": "Cài đặt",
+      "deleteCues": "Xóa cue",
+      "selectAllCues": "Chọn mọi cue",
+      "goToCue": "Tới cue",
+      "toggleBreakdown": "Timeline Breakdown",
+      "toggleLabelOnCreate": "Đặt nhãn khi tạo cue",
+      "togglePauseWhileLabelling": "Tạm dừng khi đặt nhãn",
+      "importCues": "Nhập cue",
+      "exportCues": "Xuất cue",
+      "toTrackEnd": "Về cuối",
+      "copy": "Sao chép",
+      "cut": "Cắt",
+      "paste": "Dán"
+    },
+    "steps": {
+      "title": "Cỡ bước",
+      "hint": "Các phím di chuyển dời kim phát một bước nhỏ. Thêm Shift là bước vừa, thêm Ctrl hoặc Cmd là bước lớn, thêm Alt thì các cue đang chọn dời theo.",
+      "small": "Bước nhỏ",
+      "medium": "Bước vừa (với Shift)",
+      "large": "Bước lớn (với Ctrl hoặc Cmd)",
+      "smallOf": "bước nhỏ",
+      "mediumOf": "bước vừa",
+      "largeOf": "bước lớn",
+      "unitOf": "Đơn vị của {{step}}",
+      "frames": "Khung",
+      "seconds": "Giây",
+      "error": "Ghi một số nguyên từ 1 đến 600."
+    },
+    "hint": "Bấm vào một phím rồi nhấn phím mới. Delete hoặc Backspace gỡ phím; Escape thôi. Tổ hợp với Ctrl, Cmd, Alt và các phím trang giữ cho mình không dùng được.",
+    "press": "Nhấn một phím…",
+    "none": "Không có",
+    "remove": "Gỡ phím của {{slot}}",
+    "nowKey": "{{slot}} giờ là {{key}}.",
+    "noKeyNow": "{{slot}} giờ không có phím.",
+    "fixedRefused": "{{combo}} đã là {{action}}, nên không dùng {{key}} cho {{slot}} được.",
+    "variantRefused": "{{combo}} đã là của {{other}}, nên không dùng {{key}} cho {{slot}} được.",
+    "moveKeysOnly": "{{slot}} nhận một chữ, một số hoặc một phím có tên, không kèm Shift: cùng phím đó với Shift, Ctrl hoặc Cmd, và Alt cho các bước lớn hơn."
   },
   "nextCue": {
     "label": "Cue kế",

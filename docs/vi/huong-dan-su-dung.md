@@ -448,6 +448,8 @@ Nút bánh răng ở đầu bên trái thanh dưới cùng (hoặc Ctrl/Cmd+,) m
 - **Track:** **Frame rate mặc định** và **Pre-roll mặc định (giây)** cho track mới,
   **Cách đánh số track** (Số và tên, Chỉ số, Chỉ tên) và **Về đầu track khi đổi track**.
   **Đặt lại mặc định** trả về 30 fps, không pre-roll, số và tên, và về đầu track.
+- **Phím tắt:** phím của nhóm phát và cue và ba cỡ bước; xem [Đổi phím](#đổi-phím).
+  **Đặt lại mặc định** trả mọi phím và cỡ bước về như cũ.
 - **Sao lưu:** **Tự sao lưu**, **Sao lưu mỗi (phút)**, **Số bản sao lưu giữ cho mỗi dự án**,
   thư mục sao lưu (**Đổi thư mục…**, **Dùng thư mục mặc định**) và **Sao lưu ngay**; xem
   [Sao lưu](#sao-lưu). **Đặt lại mặc định** trả về tự sao lưu mỗi 5 phút, giữ 20 bản, thư
@@ -460,6 +462,8 @@ Cài đặt được lưu ngay khi bạn đổi và dùng chung cho mọi dự �
 ## Phím tắt
 
 *Mod* là Cmd trên Mac, là Ctrl trên Windows và Linux.
+
+Đây là các phím Cuebo có lúc đầu; [Đổi phím](#đổi-phím) nói phím nào đổi được.
 
 | Phím | Tác dụng |
 |---|---|
@@ -501,7 +505,36 @@ Cần biết:
 - F5 và Ctrl/Cmd+R không làm gì, và chuột phải chỉ hiện menu trong ô chữ. Nếu không
   chặn, cả hai sẽ nạp lại cửa sổ và làm mất dự án chưa lưu.
 
-Hiện chưa gán lại phím tắt được.
+### Đổi phím
+
+**Cài đặt > Phím tắt** liệt kê phím của nhóm phát và cue. Bấm vào một phím, nhấn phím mới, và
+nó có tác dụng ngay. **Delete** hoặc **Backspace** khi phím đang chờ (hoặc dấu **×** bên
+cạnh) gỡ phím và để hành động không có phím; **Escape**, hay bấm ra chỗ khác, thôi chờ và
+không đổi gì.
+
+- **Đổi được gì:** Phát / Tạm dừng, hai phím di chuyển, cue trước và cue kế, về đầu, track
+  trước và track sau, quay về điểm bắt đầu khi dừng, đưa cue về kim phát, nhãn, fade, và mười
+  phím thả cue của mười loại đầu. Mỗi ô nhận một phím, kèm Shift cũng được, nhưng không nhận
+  tổ hợp với Ctrl, Cmd hay Alt.
+- **Hai phím di chuyển kéo theo các phím còn lại.** Phím bạn gán cho *Lùi kim phát* là bước
+  nhỏ, thêm Shift là bước vừa, thêm Ctrl hoặc Cmd là bước lớn, và thêm Alt (cùng Shift, cùng
+  Ctrl hoặc Cmd) là các bước đó nhưng dời luôn các cue đang chọn. Vì thế hai ô này chỉ nhận
+  chữ, số hoặc phím có tên như Home, không kèm Shift và không phải dấu câu, và một phím mà
+  làm một trong các phím đó thành phím tắt không đổi được thì bị từ chối: `S` sẽ thành
+  Ctrl hoặc Cmd+S là lưu, `Z` thành Ctrl hoặc Cmd+Z là undo. Thông báo nói nó sẽ thành phím
+  tắt nào.
+- **Phím đang có ở ô khác** được lấy khỏi ô đó, ô đó không còn phím, và một thông báo nói
+  vậy. Phím mà thành một biến thể Shift, Ctrl, Cmd hay Alt của hai phím di chuyển thì bị từ
+  chối, và thông báo nói của ô nào.
+- **Không đổi được:** mọi phím tắt có Ctrl hoặc Cmd (mới, mở, lưu, undo, cắt, sao chép, dán,
+  chọn tất cả, Tới cue, Timeline Breakdown, nhập, xuất và hai cài đặt nhãn), Delete và
+  Backspace. Khi gõ trong ô chữ, phím đã đổi vẫn không chạy.
+- **Cỡ bước** nằm trong cùng mục: số của mỗi bước, một số nguyên từ 1 đến 600, tính bằng
+  khung hay giây. Nó được lưu khi nhấn Enter hoặc rời ô, và giá trị Cuebo không nhận thì ô
+  trở về giá trị đã lưu.
+- **Đặt lại mặc định** trả mọi phím và ba cỡ bước về như cũ cùng lúc.
+
+Phím hiện trên thanh loại cue đi theo phím bạn đã chọn.
 
 ## Khi có trục trặc
 

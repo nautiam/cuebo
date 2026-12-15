@@ -198,7 +198,7 @@ test("the Cues section comes first and shows every option with its saved value",
   await app.user.keyboard("{Control>},{/Control}");
   const dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
   const tabs = dialog.getAllByRole("tab").map((tab) => tab.textContent);
-  expect(tabs).toEqual(["Cues", "Tracks", "Backup", "Language"]);
+  expect(tabs).toEqual(["Cues", "Tracks", "Shortcuts", "Backup", "Language"]);
   expect(dialog.getByRole("tab", { name: "Cues" }).getAttribute("aria-selected")).toBe("true");
   expect(checkbox(dialog, "Label cues when they are created").checked).toBe(true);
   expect((dialog.getByRole("radio", { name: "Pause" }) as HTMLInputElement).checked).toBe(true);

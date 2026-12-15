@@ -114,7 +114,7 @@ Chưa đọc: templates, audio-output, osc, recording, collaboration, licences, 
 | Settings | Cmd+, | Cmd/Ctrl+, | giống |
 | Undo, Redo | Cmd+Z, Cmd+Shift+Z | giống; thêm Ctrl+Y ngoài macOS | giống |
 | Giữ Option khi lùi/tiến để dời cả cue đang chọn | Có | Chưa có | kế hoạch 4 |
-| Gán lại phím | Nhóm phát và cue gán lại được; nhóm Cmd cố định | Chưa gán lại được | kế hoạch 4 |
+| Gán lại phím | Nhóm phát và cue gán lại được; nhóm Cmd cố định | Gán lại được trong Settings > Shortcuts; nhóm Mod, Delete và Backspace cố định | giống |
 | Import bằng OCR (Cmd+Shift+O) | Có | Không làm | khác có chủ ý |
 
 ## Cài đặt

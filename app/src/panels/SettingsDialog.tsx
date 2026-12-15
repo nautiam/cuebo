@@ -21,10 +21,11 @@ import { updateSection, updateSettings, useSettings } from "../settings/store";
 import { rateOptionLabel } from "../timecode/labels";
 import { FRAME_RATES } from "../timecode/timecode";
 import "./settings.css";
+import { ShortcutSettings } from "./ShortcutSettings";
 import { useUi } from "./ui";
 
-type Section = "cues" | "tracks" | "backup" | "language";
-const SECTIONS: Section[] = ["cues", "tracks", "backup", "language"];
+type Section = "cues" | "tracks" | "shortcuts" | "backup" | "language";
+const SECTIONS: Section[] = ["cues", "tracks", "shortcuts", "backup", "language"];
 
 export function SettingsDialog() {
   const open = useUi((state) => state.settingsOpen);
@@ -77,6 +78,8 @@ function SettingsBody() {
             <CueSettings />
           ) : section === "tracks" ? (
             <TrackDefaults />
+          ) : section === "shortcuts" ? (
+            <ShortcutSettings />
           ) : section === "backup" ? (
             <BackupSettings />
           ) : (

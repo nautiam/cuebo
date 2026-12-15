@@ -101,6 +101,12 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   offset; CSV has a byte order mark for Excel. Files already in the folder are named and
   replaced only after a yes. A file name typed without an ending gets `.csv` or `.tsv`.
   It does not change the project.
+- Settings > Shortcuts: the keys of the playback and cue group can be changed (click a key and
+  press the new one; Delete or Backspace takes it away) and the three step sizes set, in
+  frames or seconds. The two move keys carry their Shift, Ctrl or Cmd, and Alt variants, so
+  they take only a letter, a digit or a named key, and a key that would make a shortcut that
+  cannot be changed (`S` is Ctrl or Cmd+S) is refused with the reason. The keys on the cue
+  type bar follow. Shortcuts with Ctrl or Cmd, Delete and Backspace stay as they are.
 - Automatic backup: every 5 minutes, when the project has unsaved changes that no backup
   has yet, Cuebo writes `<project> <date> <time>.cuebo` to a `Backups` folder in its data
   folder (or the folder chosen in Settings > Backup) and keeps the newest 20 of each

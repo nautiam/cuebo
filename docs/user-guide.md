@@ -465,6 +465,8 @@ The gear button at the left of the bottom bar (or Ctrl/Cmd+,) opens Settings.
   **Track numbering** (Number and name, Number only, Name only) and **Go to the start
   when changing tracks**. **Restore Defaults** puts back 30 fps, no pre-roll, number and
   name, and going to the start.
+- **Shortcuts:** the keys of the playback and cue group and the three step sizes; see
+  [Changing keys](#changing-keys). **Restore Defaults** puts back every key and step size.
 - **Backup:** **Back up automatically**, **Back up every (minutes)**, **Backups to keep for
   each project**, the backup folder (**Change Folder…**, **Use Default Folder**) and **Back Up
   Now**; see [Backups](#backups). **Restore Defaults** puts back automatic backup every 5
@@ -477,6 +479,8 @@ Settings are saved as you change them and apply to every project.
 ## Keyboard shortcuts
 
 *Mod* is Cmd on a Mac and Ctrl on Windows and Linux.
+
+These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which can be changed.
 
 | Key | Action |
 |---|---|
@@ -518,7 +522,36 @@ Things to know:
 - F5 and Ctrl/Cmd+R do nothing, and right-click shows a menu only in text fields. Both
   would otherwise reload the window and drop an unsaved project.
 
-Shortcuts cannot be reassigned yet.
+### Changing keys
+
+**Settings > Shortcuts** lists the keys of the playback and cue group. Click one, press the
+new key, and it works at once. **Delete** or **Backspace** while a key waits (or the **×**
+beside it) takes the key away and leaves the action with no key; **Escape**, or a click
+elsewhere, stops waiting and changes nothing.
+
+- **What can be changed:** Play / Pause, the two move keys, previous and next cue, go to
+  start, previous and next track, return to start on stop, bring the cues to the playhead,
+  label, fade, and the ten keys that drop a cue of the first ten types. A slot takes one key,
+  with Shift if you like, but not Ctrl, Cmd or Alt combinations.
+- **The move keys carry the rest.** The key you give *Move the playhead back* is the small
+  step, with Shift the medium step, with Ctrl or Cmd the large step, and with Alt (and Shift,
+  and Ctrl or Cmd) the same steps that move the selected cues too. So these two take only a
+  letter, a digit or a named key such as Home, with no Shift and no punctuation, and a key
+  that would turn one of those into a shortcut that cannot be changed is refused: `S` would
+  make Ctrl or Cmd+S, which saves, and `Z` Ctrl or Cmd+Z, which undoes. The message says
+  which shortcut it would be.
+- **A key someone else has** is taken from that slot, which is then left with no key, and a
+  message says so. A key that would be one of the move keys' Shift, Ctrl, Cmd or Alt
+  variants is refused instead, and the message says whose.
+- **What cannot be changed:** every shortcut with Ctrl or Cmd (new, open, save, undo, cut,
+  copy, paste, select all, Go to Cue, Timeline Breakdown, import, export and the two label
+  settings), Delete and Backspace. Typing in a text field still never runs a changed key.
+- **Step sizes** are in the same section: the amount of each step, a whole number from 1
+  to 600, in frames or in seconds. It is saved when you press Enter or leave the field, and
+  a value Cuebo refuses goes back to the saved one.
+- **Restore Defaults** puts back every key and the three step sizes at once.
+
+The keys shown on the cue type bar follow the keys you chose.
 
 ## When something goes wrong
 

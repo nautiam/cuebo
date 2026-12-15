@@ -214,7 +214,8 @@
       "now": "Back Up Now",
       "done": "Backed up to {{path}}",
       "failed": "Could not back up: {{reason}}"
-    }
+    },
+    "shortcuts": "Shortcuts"
   },
   "dialogs": {
     "projectFilter": "Cuebo project",
@@ -261,7 +262,67 @@
     "pauseWhileLabelling": {
       "on": "Playback now pauses while you type in a cue.",
       "off": "Playback now keeps going while you type in a cue."
-    }
+    },
+    "slots": {
+      "playPause": "Play / Pause",
+      "skipBack": "Move the playhead back",
+      "skipForward": "Move the playhead forward",
+      "previousCue": "Go to the previous cue",
+      "nextCue": "Go to the next cue",
+      "toTrackStart": "Go to start",
+      "previousTrack": "Previous track",
+      "nextTrack": "Next track",
+      "toggleReturnToStart": "Return to start on stop",
+      "snapCuesToPlayhead": "Bring the selected cues to the playhead",
+      "labelCue": "Label the cue",
+      "fadeCue": "Set the fade of the cue",
+      "dropCue": "Drop a cue of type {{n}}"
+    },
+    "fixed": {
+      "undo": "Undo",
+      "redo": "Redo",
+      "newTrack": "New Track",
+      "openProject": "Open",
+      "save": "Save",
+      "saveAs": "Save As",
+      "editTrack": "Edit Track",
+      "openSettings": "Settings",
+      "deleteCues": "Delete cues",
+      "selectAllCues": "Select all cues",
+      "goToCue": "Go to Cue",
+      "toggleBreakdown": "Timeline Breakdown",
+      "toggleLabelOnCreate": "Label cues when they are created",
+      "togglePauseWhileLabelling": "Pause while labelling",
+      "importCues": "Import Cues",
+      "exportCues": "Export Cues",
+      "toTrackEnd": "Go to end",
+      "copy": "Copy",
+      "cut": "Cut",
+      "paste": "Paste"
+    },
+    "steps": {
+      "title": "Step sizes",
+      "hint": "The move keys step the playhead by the small step. With Shift they take the medium step, with Ctrl or Cmd the large one, and with Alt the selected cues move too.",
+      "small": "Small step",
+      "medium": "Medium step (with Shift)",
+      "large": "Large step (with Ctrl or Cmd)",
+      "smallOf": "small step",
+      "mediumOf": "medium step",
+      "largeOf": "large step",
+      "unitOf": "Unit of the {{step}}",
+      "frames": "Frames",
+      "seconds": "Seconds",
+      "error": "Write a whole number from 1 to 600."
+    },
+    "hint": "Click a key, then press the new one. Delete or Backspace takes the key away; Escape stops. Ctrl, Cmd and Alt combinations, and the keys the page keeps for itself, cannot be used.",
+    "press": "Press a key…",
+    "none": "None",
+    "remove": "Remove the key of {{slot}}",
+    "nowKey": "{{slot}} is now {{key}}.",
+    "noKeyNow": "{{slot}} has no key now.",
+    "fixedRefused": "{{combo}} is already {{action}}, so {{key}} cannot be used for {{slot}}.",
+    "variantRefused": "{{combo}} is already used by {{other}}, so {{key}} cannot be used for {{slot}}.",
+    "moveKeysOnly": "{{slot}} takes a letter, a digit or a named key, without Shift: the same key with Shift, Ctrl or Cmd, and Alt gives its bigger steps."
   },
   "nextCue": {
     "label": "Next cue",

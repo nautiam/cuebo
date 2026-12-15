@@ -93,6 +93,11 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Backup: the name of a project | its file name without `.cuebo`, or *Untitled*, repaired so that every system takes it: forbidden and control characters become `_`, ends trimmed, cut to 80 characters, `_` in front of a Windows device name |
 | Backup: a failure | one message at the top, shown again only after a backup worked in between |
 | Backup: opening one | an unsaved copy named after its project, not in the recent list; Save asks where to save |
+| Shortcuts: what can be reassigned | the playback and cue group (22 keys); the shortcuts with Ctrl or Cmd, Delete and Backspace are fixed |
+| Shortcuts: the two move keys | their Shift, Ctrl or Cmd, and Alt variants follow the key; they take a letter, a digit or a named key only, and a key that would make a fixed shortcut (`S`, `Z`, `C`, `X`, `V`, `A`, …) is refused |
+| Shortcuts: a key another slot has | taken from that slot, which is left with no key; a key that is a variant of a move key is refused, both ways round |
+| Shortcuts: a settings file with a clash | a key written in the file beats a stock key; between two written keys the earlier slot in the list keeps it; an unusable value is ignored and the stock key stays |
+| Shortcuts: Restore Defaults | puts back every key and the three step sizes, without asking |
 | Waveform share of the height | 60 % at first, from 30 % to 80 %; ↑ and ↓ on the focused edge change it by 5 % |
 
 ## Not there yet
@@ -101,7 +106,6 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 - One media slot per track (audio). The project file already has room for the other two.
 - No Edit All Tracks: the track dialog changes one track at a time, with Previous Track and Next Track to go through them.
 - Go to End has a button and no default key.
-- Shortcuts cannot be reassigned.
 - Settings has only the Cues, Tracks, Backup and Language sections.
 - At the deepest zoom the waveform is drawn in steps of 256 samples.
 - The builds are not signed, so Windows and macOS warn before the first run.
