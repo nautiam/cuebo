@@ -1,0 +1,71 @@
+:root {
+  --bg: #14171c;
+  --panel: #1b1f26;
+  --raised: #232832;
+  --border: #2e3440;
+  --text: #e6e9ef;
+  --text-dim: #98a1b0;
+  --accent: #4c8dff;
+  --danger: #f2736b;
+
+  --font: "Inter Variable", system-ui, sans-serif;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-lg: 16px;
+  --text-clock: 44px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --radius: 4px;
+
+  --track-column: 220px;
+  --side-column: 360px;
+  --cue-bar-height: 40px;
+  --transport-height: 56px;
+
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--text-md);
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  overflow: hidden;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings:
+    "zero" 0,
+    "ss01" 1;
+}

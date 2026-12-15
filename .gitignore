@@ -1,2 +1,4 @@
 target/
 *.report.json
+node_modules/
+app/dist/

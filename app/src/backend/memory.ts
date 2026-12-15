@@ -1,0 +1,178 @@
+import {
+  type Backend,
+  type BackendError,
+  DEFAULT_SETTINGS,
+  fileNameOf,
+  type MediaAnalysis,
+  type MediaSlot,
+  type MediaStatus,
+  type OpenedProject,
+  type ProjectDocument,
+  type Settings,
+} from "./port";
+
+const SLOTS: MediaSlot[] = ["main", "aux1", "aux2"];
+const SYNTHETIC_RATE = 48000;
+const SYNTHETIC_SECONDS = 60;
+const BUCKET_FRAMES = 256;
+
+function isError(value: MediaAnalysis | BackendError): value is BackendError {
+  return "code" in value;
+}
+
+function hash(text: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  }
+  return h >>> 0;
+}
+
+function mulberry32(seed: number): () => number {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function syntheticAnalysis(path: string): MediaAnalysis {
+  const random = mulberry32(hash(path));
+  const frames = SYNTHETIC_RATE * SYNTHETIC_SECONDS;
+  const buckets = Math.ceil(frames / BUCKET_FRAMES);
+  const min = new Float32Array(buckets);
+  const max = new Float32Array(buckets);
+  const beat = 60 + Math.floor(random() * 80);
+  const phase = random() * Math.PI * 2;
+  for (let i = 0; i < buckets; i++) {
+    const t = i / buckets;
+    const swell = 0.35 + 0.3 * Math.sin(t * Math.PI * 6 + phase) ** 2;
+    const pulse = 0.25 * Math.abs(Math.sin(t * Math.PI * beat));
+    const level = Math.min(1, swell + pulse);
+    max[i] = level * (0.6 + 0.4 * random());
+    min[i] = -level * (0.6 + 0.4 * random());
+  }
+  return {
+    sampleRate: SYNTHETIC_RATE,
+    channels: 2,
+    frames,
+    framesPerBucket: BUCKET_FRAMES,
+    min,
+    max,
+  };
+}
+
+/** Stands in for the desktop shell in tests and when the UI runs in a plain browser. */
+export class MemoryBackend implements Backend {
+  title = "";
+  private projects = new Map<string, ProjectDocument>();
+  private media = new Map<string, MediaAnalysis | BackendError>();
+  private missingMedia = new Set<string>();
+  private settings: Settings = structuredClone(DEFAULT_SETTINGS);
+  private picks: (string | string[] | null)[] = [];
+  private dropHandlers = new Set<(paths: string[]) => void>();
+  private closeHandlers = new Set<() => Promise<boolean>>();
+
+  seedProject(path: string, project: ProjectDocument): void {
+    this.projects.set(path, structuredClone(project));
+  }
+
+  seedMedia(path: string, result: MediaAnalysis | BackendError): void {
+    this.media.set(path, result);
+  }
+
+  markMediaMissing(path: string): void {
+    this.missingMedia.add(path);
+  }
+
+  queuePick(value: string | string[] | null): void {
+    this.picks.push(value);
+  }
+
+  dropFiles(paths: string[]): void {
+    for (const handler of [...this.dropHandlers]) handler(paths);
+  }
+
+  async requestClose(): Promise<boolean> {
+    for (const handler of [...this.closeHandlers]) {
+      if (!(await handler())) return false;
+    }
+    return true;
+  }
+
+  async openProject(path: string): Promise<OpenedProject> {
+    const stored = this.projects.get(path);
+    if (!stored) throw { code: "io", message: `No such file: ${path}` } satisfies BackendError;
+    const project = structuredClone(stored);
+    const media: MediaStatus[] = [];
+    for (const track of project.tracks) {
+      for (const slot of SLOTS) {
+        const ref = track.media[slot];
+        if (!ref) continue;
+        const resolvedPath = this.missingMedia.has(ref.absolutePath) ? null : ref.absolutePath;
+        media.push({ trackId: track.id, slot, resolvedPath });
+      }
+    }
+    return { path, project, media };
+  }
+
+  async saveProject(path: string, project: ProjectDocument): Promise<void> {
+    this.projects.set(path, structuredClone(project));
+  }
+
+  async analyzeMedia(path: string): Promise<MediaAnalysis> {
+    const seeded = this.media.get(path);
+    if (!seeded) return syntheticAnalysis(path);
+    if (isError(seeded)) throw seeded;
+    return seeded;
+  }
+
+  async loadSettings(): Promise<Settings> {
+    return structuredClone(this.settings);
+  }
+
+  async saveSettings(settings: Settings): Promise<void> {
+    this.settings = structuredClone(settings);
+  }
+
+  async pickProjectToOpen(): Promise<string | null> {
+    return this.nextPick();
+  }
+
+  async pickProjectSavePath(_suggestedName: string): Promise<string | null> {
+    return this.nextPick();
+  }
+
+  async pickMediaFiles(): Promise<string[]> {
+    const pick = this.picks.shift();
+    if (Array.isArray(pick)) return pick;
+    return pick ? [pick] : [];
+  }
+
+  onFilesDropped(handler: (paths: string[]) => void): () => void {
+    this.dropHandlers.add(handler);
+    return () => this.dropHandlers.delete(handler);
+  }
+
+  onCloseRequested(handler: () => Promise<boolean>): () => void {
+    this.closeHandlers.add(handler);
+    return () => this.closeHandlers.delete(handler);
+  }
+
+  setWindowTitle(title: string): void {
+    this.title = title;
+    if (typeof document !== "undefined") document.title = title;
+  }
+
+  fileName(path: string): string {
+    return fileNameOf(path);
+  }
+
+  private nextPick(): string | null {
+    const pick = this.picks.shift();
+    if (Array.isArray(pick)) return pick[0] ?? null;
+    return pick ?? null;
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "tracks": {
+    "title": "Tracks",
+    "empty": "Drop audio files here to add tracks"
+  },
+  "cueTypes": {
+    "label": "Cue types"
+  },
+  "timeline": {
+    "label": "Waveform",
+    "empty": "Select a track to see its waveform"
+  },
+  "details": {
+    "label": "Track details"
+  },
+  "side": {
+    "label": "Timecode and cues"
+  },
+  "transport": {
+    "label": "Playback controls"
+  }
+}

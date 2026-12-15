@@ -1,0 +1,22 @@
+{
+  "tracks": {
+    "title": "Track",
+    "empty": "Thả file nhạc vào đây để thêm track"
+  },
+  "cueTypes": {
+    "label": "Loại cue"
+  },
+  "timeline": {
+    "label": "Dạng sóng",
+    "empty": "Chọn một track để xem dạng sóng"
+  },
+  "details": {
+    "label": "Thông tin track"
+  },
+  "side": {
+    "label": "Timecode và cue"
+  },
+  "transport": {
+    "label": "Điều khiển phát"
+  }
+}

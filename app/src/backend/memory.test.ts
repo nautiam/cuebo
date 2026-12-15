@@ -1,0 +1,104 @@
+import { expect, test } from "vitest";
+import { MemoryBackend } from "./memory";
+import { DEFAULT_SETTINGS, type ProjectDocument } from "./port";
+
+const doc: ProjectDocument = {
+  tracks: [
+    {
+      id: "t1",
+      name: "Mở màn",
+      color: "#4C8DFF",
+      media: { main: { relativePath: null, absolutePath: "/show/a.wav" }, aux1: null, aux2: null },
+      frameRate: "30",
+      offsetFrames: 0,
+      preRollSeconds: 0,
+    },
+  ],
+  cueTypes: [],
+  cues: [],
+};
+
+test("a saved project opens with the same document", async () => {
+  const backend = new MemoryBackend();
+  await backend.saveProject("/show/a.cuebo", doc);
+  const opened = await backend.openProject("/show/a.cuebo");
+  expect(opened.path).toBe("/show/a.cuebo");
+  expect(opened.project).toEqual(doc);
+  expect(opened.project).not.toBe(doc);
+  expect(opened.media).toEqual([{ trackId: "t1", slot: "main", resolvedPath: "/show/a.wav" }]);
+});
+
+test("opening an unknown path rejects with code io", async () => {
+  await expect(new MemoryBackend().openProject("/nope.cuebo")).rejects.toMatchObject({
+    code: "io",
+  });
+});
+
+test("media marked missing does not resolve", async () => {
+  const backend = new MemoryBackend();
+  backend.seedProject("/show/a.cuebo", doc);
+  backend.markMediaMissing("/show/a.wav");
+  const opened = await backend.openProject("/show/a.cuebo");
+  expect(opened.media[0]?.resolvedPath).toBeNull();
+});
+
+test("unseeded media yields a deterministic synthetic waveform", async () => {
+  const backend = new MemoryBackend();
+  const first = await backend.analyzeMedia("/show/a.wav");
+  const again = await backend.analyzeMedia("/show/a.wav");
+  const other = await backend.analyzeMedia("/show/b.wav");
+  expect(first.sampleRate).toBe(48000);
+  expect(first.channels).toBe(2);
+  expect(first.frames).toBe(48000 * 60);
+  expect(first.min.length).toBe(Math.ceil(first.frames / first.framesPerBucket));
+  expect(first.max.length).toBe(first.min.length);
+  expect(Array.from(again.max)).toEqual(Array.from(first.max));
+  expect(Array.from(other.max)).not.toEqual(Array.from(first.max));
+});
+
+test("seeded media returns its analysis or its error", async () => {
+  const backend = new MemoryBackend();
+  backend.seedMedia("/bad.wav", { code: "unsupportedMedia", message: "not audio" });
+  await expect(backend.analyzeMedia("/bad.wav")).rejects.toMatchObject({
+    code: "unsupportedMedia",
+  });
+});
+
+test("settings start at the defaults and keep what was saved", async () => {
+  const backend = new MemoryBackend();
+  expect(await backend.loadSettings()).toEqual(DEFAULT_SETTINGS);
+  await backend.saveSettings({ ...DEFAULT_SETTINGS, language: "vi" });
+  expect((await backend.loadSettings()).language).toBe("vi");
+});
+
+test("pickers return what was queued, then nothing", async () => {
+  const backend = new MemoryBackend();
+  backend.queuePick("/show/a.cuebo");
+  expect(await backend.pickProjectToOpen()).toBe("/show/a.cuebo");
+  expect(await backend.pickProjectToOpen()).toBeNull();
+  expect(await backend.pickMediaFiles()).toEqual([]);
+});
+
+test("dropped files reach the handler until it unsubscribes", () => {
+  const backend = new MemoryBackend();
+  const seen: string[][] = [];
+  const off = backend.onFilesDropped((paths) => seen.push(paths));
+  backend.dropFiles(["/a.wav"]);
+  off();
+  backend.dropFiles(["/b.wav"]);
+  expect(seen).toEqual([["/a.wav"]]);
+});
+
+test("a close request is allowed only if every handler agrees", async () => {
+  const backend = new MemoryBackend();
+  expect(await backend.requestClose()).toBe(true);
+  backend.onCloseRequested(async () => false);
+  expect(await backend.requestClose()).toBe(false);
+});
+
+test("fileName handles / and \\ separators", () => {
+  const backend = new MemoryBackend();
+  expect(backend.fileName("C:\\a\\b.wav")).toBe("b.wav");
+  expect(backend.fileName("/a/b c.wav")).toBe("b c.wav");
+  expect(backend.fileName("plain.wav")).toBe("plain.wav");
+});
