@@ -1,0 +1,23 @@
+[package]
+name = "tc-probe"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Phase 0 hardware probe: plays music plus LTC on chosen output channels and reports what happened. Throwaway code."
+
+[dependencies]
+timecode = { path = "../timecode" }
+clap = { version = "4", features = ["derive"] }
+hound = "3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# `realtime` raises the audio threads to real-time priority, as the app itself will.
+cpal = { version = "0.18.2", optional = true, features = ["realtime"] }
+ctrlc = { version = "3.5.4", optional = true }
+ringbuf = { version = "0.6.0", optional = true }
+
+[features]
+default = ["audio"]
+# Real audio devices. Turn off (`--no-default-features`) to build and test the pure parts
+# on a machine without the system audio development files.
+audio = ["dep:cpal", "dep:ctrlc", "dep:ringbuf"]
