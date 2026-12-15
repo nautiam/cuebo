@@ -4,26 +4,81 @@ An open-source desktop app for placing cues on a music track and sending timecod
 (LTC, MIDI Timecode, Art-Net) locked to that music, so lighting, video and pyro
 systems can run automatically. Windows, macOS and Linux.
 
-Status: phase 0. This repository currently contains the timecode core library and a
-hardware probe used to validate audio output on real machines. See `docs/superpowers/`.
+Status: early. The app opens and saves projects, lists tracks, draws the waveform with a
+timecode ruler and moves a playhead, but it makes no sound and sends no timecode yet, and
+cues come next. The timecode core library and a hardware probe that validates audio
+output on real machines are also here. Plans are in `docs/superpowers/`; where Cuebo
+differs from CuePoints is listed in `docs/known-differences.md`.
 
 Licensed under GPL-3.0-or-later.
 
-## Building
+## Trying the app
 
-Rust (stable) is all the timecode library needs:
+1. **Download the build.** Open the repository's *Actions* tab, pick the latest green
+   *CI* run on `main`, and download the artifact for your machine:
+   `cuebo-app-windows-x64` (an installer `.exe` and an `.msi`), `cuebo-app-macos-arm64`
+   (Apple silicon) or `cuebo-app-macos-x64` (Intel), each a `.dmg`, or
+   `cuebo-app-linux-x64` (`.deb`, `.rpm` and an AppImage). Unzip it.
+
+2. **Get past the warning for unsigned software.** These builds are not signed yet.
+
+   - Windows: SmartScreen says it protected your PC. Choose *More info*, then
+     *Run anyway*.
+   - macOS: open the `.dmg`, drag Cuebo to Applications, then remove the quarantine flag
+     once, in Terminal:
+
+     ```
+     xattr -d com.apple.quarantine /Applications/Cuebo.app
+     ```
+
+   - Linux: install the `.deb` or `.rpm`, or `chmod +x` the AppImage and run it.
+
+3. **Try it.** Choose *New Project*, drop a few audio files on the window (wav, mp3,
+   flac, m4a, aac, ogg), and save.
+
+What this build does: projects (`.cuebo` files, with recent projects and a prompt before
+losing unsaved changes), tracks (add, rename, reorder, colour, frame rate, offset,
+pre-roll, pointing a track at an audio file that moved), the waveform with zoom and a
+timecode ruler, the timecode clock, the keyboard shortcuts for moving around, undo and
+redo, and English or Vietnamese.
+
+What it does not do yet: play sound, send LTC, MIDI Timecode or Art-Net, or hold cues.
+Pressing Play moves the playhead in silence.
+
+## Developing
+
+Rust (stable), Node 22 and pnpm 10. The interface lives in `app/` and runs in a plain
+browser, where nothing is read from or written to disk:
 
 ```
-cargo test -p timecode
+pnpm --dir app install
+pnpm --dir app dev
 ```
 
-`tc-probe` talks to real audio devices. On Linux that needs the ALSA development files
-first: `sudo apt-get install libasound2-dev pkg-config`. Without them, the parts that
-do not touch a device still build and test with `--no-default-features`:
+The desktop app is the same interface inside a Tauri shell, `app/src-tauri/`. On Linux
+it needs the WebKitGTK development files first:
 
 ```
-cargo test --workspace --no-default-features
+sudo apt-get install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev libssl-dev
+pnpm --dir app tauri dev
 ```
+
+Checks to run before a commit. The interface is built first because the shell embeds
+`app/dist` when it compiles:
+
+```
+pnpm --dir app check
+pnpm --dir app test
+pnpm --dir app build
+cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --release
+```
+
+`tc-probe` talks to real audio devices. On Linux that needs the ALSA development files:
+`sudo apt-get install libasound2-dev pkg-config`. Without them, add
+`--no-default-features` to the two cargo commands; without the WebKitGTK files, add
+`--exclude cuebo`.
 
 ## Running the hardware probe
 
