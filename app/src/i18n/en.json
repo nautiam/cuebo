@@ -156,5 +156,25 @@
   "dialogs": {
     "projectFilter": "Cuebo project",
     "audioFilter": "Audio"
+  },
+  "cueList": {
+    "label": "Cues",
+    "noTrack": "Select a track to see its cues.",
+    "empty": "No cues on this track. Click a cue type or press 1 to 0 to drop one.",
+    "columns": {
+      "time": "TIME",
+      "number": "CUE",
+      "type": "CUE TYPE",
+      "label": "LABEL",
+      "fade": "FADE",
+      "note": "NOTE"
+    },
+    "resize": "Resize {{column}}",
+    "problems": {
+      "number": "Write a cue number like 12 or 12.5.",
+      "fadeFormat": "Write a fade like 2, 1/2 or +.",
+      "fadeRange": "A fade can last up to 3600 seconds.",
+      "locked": "This cue's type is locked."
+    }
   }
 }

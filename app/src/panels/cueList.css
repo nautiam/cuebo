@@ -1,0 +1,148 @@
+.cue-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-top: 1px solid var(--border);
+  font-size: var(--text-sm);
+}
+
+.cue-list-table {
+  display: block;
+  border-collapse: collapse;
+}
+
+.cue-list-table thead,
+.cue-list-table tbody {
+  display: contents;
+}
+
+.cue-list-head,
+.cue-list-row {
+  display: grid;
+  grid-template-columns: var(--cue-columns);
+  min-width: min-content;
+}
+
+.cue-list-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--raised);
+  box-shadow: inset 0 -1px var(--border);
+}
+
+.cue-list-header {
+  position: relative;
+  text-align: left;
+  padding: var(--space-1) var(--space-2);
+  color: var(--text-dim);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.cue-list-resize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+}
+
+.cue-list-resize:hover {
+  box-shadow: inset -2px 0 var(--accent);
+}
+
+.cue-list-row {
+  height: var(--row-height);
+  box-shadow: inset 0 -1px var(--border);
+}
+
+.cue-list-row[aria-current="true"] {
+  background: color-mix(in srgb, var(--text) 7%, var(--panel));
+  box-shadow:
+    inset 3px 0 var(--text),
+    inset 0 -1px var(--border);
+}
+
+.cue-list-row[aria-selected="true"] {
+  background: color-mix(in srgb, var(--accent) 22%, var(--panel));
+}
+
+.cue-list-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0 var(--space-2);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.cue-list-cell:focus-visible {
+  outline-offset: -2px;
+}
+
+.cue-list-time {
+  width: 100%;
+  padding: 0;
+  text-align: left;
+  border: 0;
+  background: none;
+  color: var(--text-dim);
+  font-size: inherit;
+  cursor: pointer;
+}
+
+.cue-list-time:hover {
+  color: var(--text);
+}
+
+.cue-list-type {
+  gap: 6px;
+}
+
+.cue-list-type::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--type);
+}
+
+.cue-list-row[data-locked] .cue-list-label,
+.cue-list-row[data-locked] .cue-list-note {
+  color: var(--text-dim);
+}
+
+.cue-list-input {
+  width: 100%;
+  min-width: 0;
+  height: calc(var(--row-height) - 4px);
+  padding: 0 4px;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  background: var(--bg);
+  color: var(--text);
+  user-select: text;
+}
+
+.cue-list-input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.cue-list-problem {
+  position: fixed;
+  z-index: 2;
+  margin-top: calc(var(--row-height) + 2px);
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: var(--danger);
+  color: var(--bg);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}

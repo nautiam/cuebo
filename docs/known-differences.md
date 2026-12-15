@@ -18,6 +18,8 @@ If one of these gets in your way during a show, open an issue: an assumed defaul
 - No import by OCR.
 - The cue type bar's **⋯** menu holds New Type and Edit Cue Types…; ordering, hiding, locking, renaming, colour and deleting are in the Cue Types dialog.
 - Two cue types cannot share a name (ignoring capitals): import, export and paste find a type by its name.
+- Numbering a selection in a row is done by typing `10+1` in a CUE cell with the rows selected, not from a right-click menu.
+- The CUE and FADE columns are shown or hidden in Settings > Cues only; there are no Tools menu toggles for them.
 - A locked cue type is saved in the project and protects its cues from every change, for everyone who opens the file.
 - On Windows, media on a network share (`\\server\share\…`) is found automatically only when the project file is on the same share. Otherwise map the share to a drive letter, or point Cuebo at the file again. This stops a project file made by someone else from making your computer log in to a server of their choosing.
 
@@ -52,11 +54,19 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Double-click on a cue | opens its label for editing |
 | Click on the empty waveform | moves the playhead and clears the cue selection |
 | Playhead during a cue drag | follows the cue; Ctrl swaps this for one drag |
+| Columns shown in the cue list | CUE, FADE and NOTE all shown, in that order |
+| Auto-scroll of the cue list while playing | on |
+| Which row is marked as playing | the cue at or before the playhead |
+| `10+1` in a CUE cell | numbers that cue and the cues of its type below, or the selected cues |
+| "Next cue" for a `+` fade | the next cue of the same type |
+| Number of a new cue | empty |
+| TIME in the cue list | not typed; cues move by dragging |
+| Order of the cue list | always by time |
 
 ## Not there yet
 
 - No sound and no timecode output: the playhead runs on a clock until the playback engine lands.
-- No cue list yet, and no templates, import or export.
+- No templates, import or export.
 - One media slot per track (audio). The project file already has room for the other two.
 - Always jumps to the start when changing tracks; track numbering display, track duplication, Edit All Tracks, Skip to End and waveform height are not available.
 - Shortcuts cannot be reassigned.

@@ -2,11 +2,12 @@ import { useEffect } from "react";
 import { useServices } from "../services";
 import { runAction } from "./actions";
 import { DEFAULT_KEYMAP, matchAction } from "./keymap";
+import { isMac as onMac } from "./platform";
 
 export function useShortcuts(): void {
   const { transport, lifecycle } = useServices();
   useEffect(() => {
-    const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+    const isMac = onMac();
     let spaceTaken = false;
     const onKeyDown = (event: KeyboardEvent) => {
       const action = matchAction(event, DEFAULT_KEYMAP, isMac);

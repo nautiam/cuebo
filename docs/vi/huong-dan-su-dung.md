@@ -63,7 +63,7 @@ Cuebo mở ra màn hình khởi động với hai nút và một danh sách:
 | **Loại cue** (trên dạng sóng) | Mỗi loại cue một phím. Bấm vào một loại để thả cue tại kim phát. Nút **⋯** mở menu loại cue. |
 | **Dạng sóng** (ở giữa) | Track đang chọn, có thước timecode ở trên và dải tổng quan cả track ở dưới. |
 | **Thông tin track** (dưới dạng sóng) | File nhạc, thời lượng, định dạng, frame rate, offset và pre-roll của track đang chọn. Nếu thiếu file thì báo ở đây, kèm nút **Chỉ file…**. |
-| **Timecode** (bên phải) | Timecode tại kim phát và frame rate của track. |
+| **Timecode và cue** (bên phải) | Timecode tại kim phát, frame rate của track, và bên dưới là bảng cue của track đang chọn. |
 | **Điều khiển phát** (dưới cùng) | Cài đặt, về đầu, phát hoặc tạm dừng, quay về điểm bắt đầu khi dừng, và thanh vị trí. |
 
 Tiêu đề cửa sổ là tên dự án. Dấu chấm đứng trước (`• Chưa đặt tên — Cuebo`) nghĩa là có
@@ -229,6 +229,26 @@ cue. Cue có fade kèm một tam giác mờ chạy từ cue tới hết fade.
   trong lúc kéo để làm ngược lại.
 - **Sao chép:** giữ Alt/Option khi bắt đầu kéo. Cue cũ ở yên, các bản sao được chọn.
 - Cue của loại đã khóa không dời được. Cả một lần kéo là một bước undo.
+
+### Bảng cue
+
+Bảng bên phải liệt kê cue của track đang chọn theo thời gian: **TIME** (timecode của cue,
+đã cộng offset), **CUE** (số cue), **LOẠI CUE**, **NHÃN**, **FADE** và **GHI CHÚ**. Dòng của
+cue tại hoặc ngay trước kim phát được đánh dấu, và khi đang phát thì bảng tự cuộn để dòng
+đó luôn trong tầm nhìn.
+
+- Bấm vào một dòng để chọn cue đó; Cmd/Ctrl-bấm và Shift-bấm như trên dạng sóng. Bấm vào
+  ô thời gian để đưa kim phát tới cue đó.
+- Bấm đúp vào một ô, hoặc bấm vào ô rồi nhấn Enter, để sửa. Enter áp dụng, Esc trả lại giá
+  trị cũ. Tab và Shift+Tab áp dụng rồi sang ô kế hoặc ô trước; mũi tên lên xuống áp dụng
+  rồi sang cùng ô ở dòng trên hoặc dưới. Nếu Cuebo không dùng được điều bạn gõ, ô vẫn mở
+  và báo lý do. Ô TIME và LOẠI CUE không sửa ở đây. Cue của loại đã khóa không sửa được.
+- **CUE** nhận số như `12` hoặc `12.5`. Gõ `10+1` để đánh số cue này là 10 và các cue cùng
+  loại phía dưới là 11, 12…; khi đang chọn nhiều dòng thì các cue đang chọn được đánh số,
+  theo thứ tự thời gian.
+- **FADE** nhận số giây: `2` là fade lên trong 2 giây, `1/2` là lên 1 giây và xuống 2 giây,
+  `+` là fade tới cue kế cùng loại. Dấu phẩy thập phân cũng dùng được.
+- Kéo mép tiêu đề cột để đổi độ rộng. Cuebo nhớ độ rộng cho mọi track và mọi dự án.
 
 ## Undo và redo
 

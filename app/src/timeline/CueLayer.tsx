@@ -10,6 +10,7 @@ import { trackCues } from "../document/cueQueries";
 import { editableCueIds, groupDelta } from "../document/cues";
 import { useDocument } from "../document/store";
 import { useSettings } from "../settings/store";
+import { modKey } from "../shortcuts/platform";
 import {
   formatTimecode,
   sampleAtFrame,
@@ -33,8 +34,6 @@ export interface CueLayerProps {
   maxFrame: number;
   onSeek(sample: number): void;
 }
-
-const isMac = () => /Mac|iPhone|iPad/.test(navigator.platform);
 
 function shifted(cues: readonly Cue[], drag: Drag | null): Cue[] {
   if (!drag || drag.delta === 0) return [...cues];
@@ -70,7 +69,7 @@ export function CueLayer({ view, track, sampleRate, maxFrame, onSeek }: CueLayer
       store.selectCues(rangeBetween(cues, anchor, id), anchor);
       return;
     }
-    const mod = isMac() ? event.metaKey : event.ctrlKey;
+    const mod = modKey(event);
     const wasSelected = store.selectedCueIds.includes(id);
     if (!mod && !wasSelected) store.selectCues([id], id);
     const group = wasSelected ? store.selectedCueIds : [id];

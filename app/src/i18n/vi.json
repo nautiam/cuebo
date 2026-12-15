@@ -156,5 +156,25 @@
   "dialogs": {
     "projectFilter": "Dự án Cuebo",
     "audioFilter": "File nhạc"
+  },
+  "cueList": {
+    "label": "Danh sách cue",
+    "noTrack": "Chọn một track để xem cue của nó.",
+    "empty": "Track này chưa có cue. Bấm vào một loại cue hoặc nhấn phím 1 đến 0 để thả cue.",
+    "columns": {
+      "time": "TIME",
+      "number": "CUE",
+      "type": "LOẠI CUE",
+      "label": "NHÃN",
+      "fade": "FADE",
+      "note": "GHI CHÚ"
+    },
+    "resize": "Đổi độ rộng cột {{column}}",
+    "problems": {
+      "number": "Viết số cue dạng 12 hoặc 12.5.",
+      "fadeFormat": "Viết fade dạng 2, 1/2 hoặc +.",
+      "fadeRange": "Fade dài tối đa 3600 giây.",
+      "locked": "Loại của cue này đã khóa."
+    }
   }
 }

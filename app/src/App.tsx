@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import "./App.css";
+import { CueList } from "./panels/CueList";
 import { CueTypeBar } from "./panels/CueTypeBar";
 import { CueTypesDialog } from "./panels/CueTypesDialog";
 import { ErrorBanner } from "./panels/ErrorBanner";
@@ -68,6 +69,7 @@ function Shell() {
       </section>
       <aside className="region region-side" data-testid="side-panel" aria-label={t("side.label")}>
         <TimecodeClock />
+        <CueList />
       </aside>
       <section
         className="region region-transport"

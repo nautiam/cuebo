@@ -61,7 +61,7 @@ Cuebo opens on a start screen with two buttons and a list:
 | **Cue types** (above the waveform) | One key per cue type. Click one to drop a cue at the playhead. The **⋯** button opens the cue type menu. |
 | **Waveform** (centre) | The selected track, with a timecode ruler above it and an overview of the whole track below. |
 | **Track details** (below the waveform) | The selected track's audio file, length, format, frame rate, offset and pre-roll. If the file is missing, it says so here and offers **Locate File…**. |
-| **Timecode** (right) | The timecode at the playhead, and the track's frame rate. |
+| **Timecode and cues** (right) | The timecode at the playhead and the track's frame rate, and below them the cue list of the selected track. |
 | **Playback controls** (bottom) | Settings, go to start, play or pause, return to start on stop, and the position slider. |
 
 The window title shows the project's name. A dot in front of it (`• Untitled — Cuebo`)
@@ -231,6 +231,28 @@ the end of the fade.
 - **Copy:** hold Alt/Option when you start the drag. The cues stay and the copies are
   selected.
 - Cues of a locked type do not move. A whole drag is one undo step.
+
+### The cue list
+
+The list at the right shows the cues of the selected track in time order: **TIME** (the
+cue's timecode, offset included), **CUE** (its number), **CUE TYPE**, **LABEL**, **FADE**
+and **NOTE**. The row of the cue at or before the playhead is marked, and while the track
+plays the list scrolls to keep it in view.
+
+- Click a row to select its cue; Cmd/Ctrl-click and Shift-click work as on the waveform.
+  Click a time to move the playhead to that cue.
+- Double-click a cell, or click it and press Enter, to edit it. Enter applies and Escape
+  puts the old value back. Tab and Shift+Tab apply and move to the next or previous cell;
+  the up and down arrows apply and move to the same cell one row up or down. If Cuebo
+  cannot use what you typed, the cell stays open and says why. TIME and CUE TYPE are not
+  edited here. Cues of a locked type cannot be edited.
+- **CUE** takes a number such as `12` or `12.5`. Type `10+1` to number this cue 10 and
+  the cues of the same type below it 11, 12, and so on; with several rows selected, the
+  selected cues are numbered instead, in time order.
+- **FADE** takes seconds: `2` fades up in 2 seconds, `1/2` fades up in 1 and down in 2,
+  and `+` fades to the next cue of the same type. A comma works as the decimal point.
+- Drag the edge of a column heading to make it wider or narrower. Cuebo remembers the
+  width for every track and project.
 
 ## Undo and redo
 

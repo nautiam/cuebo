@@ -55,6 +55,14 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   of the track); Alt/Option-drag copies them. The playhead follows the drag (Ctrl swaps
   this for one drag). Cues of a locked type do not move. A click on the empty waveform
   clears the selection.
+- Cue list beside the waveform: TIME (with the track's offset), CUE, CUE TYPE, LABEL,
+  FADE and NOTE, in time order. The row of the cue at or before the playhead is marked
+  and kept in view while playing. Click a time to move the playhead there. Double-click
+  or press Enter on a cell to edit it; Enter applies, Escape cancels, Tab and the up and
+  down arrows apply and move. Type `10+1` in a CUE cell to number that cue and the cues
+  of its type below it (or the selected cues) 10, 11, 12…; type `+` in FADE to fade to
+  the next cue of the type, or `1/2` for 1 second up and 2 down. Drag a column edge to
+  resize it; the width is kept in the settings.
 - Dialogs keep Tab inside them, and Escape closes only the dialog on top.
 
 **Timecode library and hardware probe** (2026-12-15)
