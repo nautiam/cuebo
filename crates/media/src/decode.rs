@@ -1,0 +1,126 @@
+use std::fmt;
+use std::fs::File;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use symphonia::core::codecs::audio::AudioDecoderOptions;
+use symphonia::core::errors::Error;
+use symphonia::core::formats::probe::Hint;
+use symphonia::core::formats::{FormatOptions, TrackType};
+use symphonia::core::io::MediaSourceStream;
+use symphonia::core::meta::MetadataOptions;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MediaInfo {
+    pub sample_rate: u32,
+    pub channels: u16,
+    /// Frames actually decoded, which for a damaged file is less than its header claims.
+    pub frames: u64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum MediaError {
+    Io(String),
+    Unsupported(String),
+    Decode(String),
+    Cancelled,
+}
+
+impl fmt::Display for MediaError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            MediaError::Io(reason)
+            | MediaError::Unsupported(reason)
+            | MediaError::Decode(reason) => f.write_str(reason),
+            MediaError::Cancelled => f.write_str("cancelled"),
+        }
+    }
+}
+
+impl std::error::Error for MediaError {}
+
+/// Decodes the whole file, handing each block of interleaved f32 samples to `sink` along with
+/// the channel count.
+pub fn decode(
+    path: &Path,
+    cancel: &AtomicBool,
+    sink: &mut dyn FnMut(&[f32], u16),
+) -> Result<MediaInfo, MediaError> {
+    let file = File::open(path).map_err(|error| MediaError::Io(error.to_string()))?;
+    let stream = MediaSourceStream::new(Box::new(file), Default::default());
+    let mut hint = Hint::new();
+    if let Some(extension) = path.extension().and_then(|extension| extension.to_str()) {
+        hint.with_extension(extension);
+    }
+    let unsupported = |error: Error| MediaError::Unsupported(error.to_string());
+
+    let mut format = symphonia::default::get_probe()
+        .probe(
+            &hint,
+            stream,
+            FormatOptions::default(),
+            MetadataOptions::default(),
+        )
+        .map_err(unsupported)?;
+    let track = format
+        .default_track(TrackType::Audio)
+        .ok_or_else(|| MediaError::Unsupported("no audio track".into()))?;
+    let params = track
+        .codec_params
+        .as_ref()
+        .and_then(|params| params.audio())
+        .ok_or_else(|| MediaError::Unsupported("no audio track".into()))?;
+    let mut decoder = symphonia::default::get_codecs()
+        .make_audio_decoder(params, &AudioDecoderOptions::default())
+        .map_err(unsupported)?;
+    let track_id = track.id;
+
+    let mut layout: Option<(u32, u16)> = None;
+    let mut frames = 0u64;
+    let mut samples: Vec<f32> = Vec::new();
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(MediaError::Cancelled);
+        }
+        // A read error mid-file (a cut-off download) ends the audio; what came before stands.
+        let Ok(Some(packet)) = format.next_packet() else {
+            break;
+        };
+        if packet.track_id != track_id {
+            continue;
+        }
+        let buffer = match decoder.decode(&packet) {
+            Ok(buffer) => buffer,
+            Err(Error::DecodeError(_)) => continue,
+            Err(Error::IoError(_)) => break,
+            Err(error) => return Err(MediaError::Decode(error.to_string())),
+        };
+        if buffer.frames() == 0 {
+            continue;
+        }
+        let spec = buffer.spec();
+        let block_layout = (spec.rate(), spec.channels().count() as u16);
+        match layout {
+            None => layout = Some(block_layout),
+            Some(first) if first != block_layout => {
+                return Err(MediaError::Unsupported(
+                    "sample rate or channel count changes inside the file".into(),
+                ));
+            }
+            Some(_) => {}
+        }
+        samples.resize(buffer.samples_interleaved(), 0.0);
+        buffer.copy_to_slice_interleaved(&mut samples);
+        sink(&samples, block_layout.1);
+        frames += buffer.frames() as u64;
+    }
+
+    match layout {
+        Some((sample_rate, channels)) => Ok(MediaInfo {
+            sample_rate,
+            channels,
+            frames,
+        }),
+        None => Err(MediaError::Decode("the file contains no audio".into())),
+    }
+}
