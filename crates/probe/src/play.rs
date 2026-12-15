@@ -475,7 +475,12 @@ pub fn run(args: PlayArgs, interrupted: Arc<AtomicBool>) -> Result<Report, Strin
         stream_errors,
         notes: shared.notes(),
         underruns: shared.underruns.load(Ordering::Relaxed),
-        suspected_underruns: count_long_gaps(&intervals_ms, buffer_frames_max, sample_rate),
+        suspected_underruns: count_long_gaps(
+            &intervals_ms,
+            buffer_frames_min,
+            buffer_frames_max,
+            sample_rate,
+        ),
         loopback: loopback_result,
         verdict: Verdict {
             pass: false,

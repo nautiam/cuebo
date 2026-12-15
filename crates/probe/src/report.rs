@@ -29,9 +29,10 @@ pub struct Report {
     pub notes: Vec<String>,
     /// Output underruns the audio backend itself reported.
     pub underruns: u64,
-    /// Output callbacks that came later than the device buffer lasts. WASAPI never reports
-    /// underruns, so there this is the only sign that the output ran dry.
-    pub suspected_underruns: u64,
+    /// Output callbacks that came later than a full device buffer lasts. WASAPI never reports
+    /// underruns, so there this is the only sign that the output ran dry. `null` when the
+    /// buffer is a single period long, where callback timing cannot show an empty buffer.
+    pub suspected_underruns: Option<u64>,
     pub loopback: Option<Loopback>,
     pub verdict: Verdict,
 }
@@ -122,12 +123,23 @@ const FRAME_LENGTH_TOLERANCE: f64 = 1.0;
 
 /// Counts the times between output callbacks that were longer than the audio a full device
 /// buffer holds: by then the device had nothing left to play.
-pub fn count_long_gaps(intervals_ms: &[f64], buffer_frames_max: u32, sample_rate: u32) -> u64 {
-    if buffer_frames_max == 0 || sample_rate == 0 {
-        return 0;
+///
+/// This only works where the device keeps more than it asks for per callback (WASAPI: each
+/// callback refills the whole buffer, the first one from empty). Where every callback asks for
+/// the same amount the buffer is one period long and the answer is `None`. The first interval
+/// is left out: it spans the moment the stream is started.
+pub fn count_long_gaps(
+    intervals_ms: &[f64],
+    buffer_frames_min: u32,
+    buffer_frames_max: u32,
+    sample_rate: u32,
+) -> Option<u64> {
+    if buffer_frames_min >= buffer_frames_max || sample_rate == 0 {
+        return None;
     }
     let buffer_ms = buffer_frames_max as f64 * 1_000.0 / sample_rate as f64;
-    intervals_ms.iter().filter(|gap| **gap > buffer_ms).count() as u64
+    let long = intervals_ms.iter().skip(1).filter(|gap| **gap > buffer_ms);
+    Some(long.count() as u64)
 }
 
 /// Applies the phase 0 pass criteria from the design to a finished run.
@@ -138,16 +150,22 @@ pub fn judge(report: &Report) -> Verdict {
     if report.underruns > 0 {
         failures.push(format!("{} underruns", report.underruns));
     }
-    if report.suspected_underruns > 0 {
-        let text = format!(
-            "{} output gaps longer than the device buffer (suspected underruns)",
-            report.suspected_underruns
-        );
-        if report.host == HOST_WITHOUT_UNDERRUN_REPORTS {
-            failures.push(text);
-        } else {
-            remarks.push(text);
+    let host_is_silent_on_underruns = report.host == HOST_WITHOUT_UNDERRUN_REPORTS;
+    match report.suspected_underruns {
+        Some(0) => {}
+        Some(count) => {
+            let text =
+                format!("{count} output gaps longer than the device buffer (suspected underruns)");
+            if host_is_silent_on_underruns {
+                failures.push(text);
+            } else {
+                remarks.push(text);
+            }
         }
+        None if host_is_silent_on_underruns => remarks.push(
+            "output underruns cannot be detected on this device without loopback".to_string(),
+        ),
+        None => {}
     }
     if !report.stream_errors.is_empty() {
         failures.push(format!("{} stream errors", report.stream_errors.len()));
@@ -277,7 +295,7 @@ mod tests {
             stream_errors: vec![],
             notes: vec![],
             underruns: 0,
-            suspected_underruns: 0,
+            suspected_underruns: Some(0),
             loopback: None,
             verdict: Verdict {
                 pass: false,
@@ -422,17 +440,55 @@ mod tests {
 
     #[test]
     fn long_gaps_count_only_intervals_longer_than_the_device_buffer() {
-        // 480 frames at 48 kHz is exactly 10 ms of audio.
-        assert_eq!(count_long_gaps(&[9.9, 10.0, 10.5, 25.0], 480, 48_000), 2);
-        assert_eq!(count_long_gaps(&[], 480, 48_000), 0);
-        assert_eq!(count_long_gaps(&[50.0], 0, 48_000), 0);
+        // The device asks for 240 frames at a time out of a 480-frame buffer, which at
+        // 48 kHz holds exactly 10 ms of audio.
+        let gaps = [5.0, 9.9, 10.0, 10.5, 25.0];
+        assert_eq!(count_long_gaps(&gaps, 240, 480, 48_000), Some(2));
+        assert_eq!(count_long_gaps(&[], 240, 480, 48_000), Some(0));
+    }
+
+    #[test]
+    fn the_gap_before_the_stream_really_starts_is_not_an_underrun() {
+        assert_eq!(
+            count_long_gaps(&[300.0, 5.0, 5.0], 240, 480, 48_000),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn gaps_say_nothing_when_every_callback_asks_for_the_same_amount() {
+        // The buffer is then one period long, and a callback that starts a little late is
+        // ordinary jitter, not an empty buffer.
+        assert_eq!(count_long_gaps(&[5.0, 30.0, 10.7], 512, 512, 48_000), None);
+        assert_eq!(count_long_gaps(&[], 0, 0, 48_000), None);
+    }
+
+    #[test]
+    fn unmeasurable_underruns_are_remarked_only_where_the_host_reports_none_itself() {
+        let mut r = sample_report();
+        r.host = "WASAPI".into();
+        r.suspected_underruns = None;
+        let v = judge(&r);
+        assert!(v.pass);
+        assert!(
+            v.reasons.iter().any(|x| x.contains("cannot be detected")),
+            "{}",
+            v.line()
+        );
+
+        let mut r = sample_report();
+        r.suspected_underruns = None;
+        assert!(!judge(&r)
+            .reasons
+            .iter()
+            .any(|x| x.contains("cannot be detected")));
     }
 
     #[test]
     fn suspected_underruns_fail_on_wasapi_which_never_reports_them_itself() {
         let mut r = sample_report();
         r.host = "WASAPI".into();
-        r.suspected_underruns = 3;
+        r.suspected_underruns = Some(3);
         assert!(failure(&r).contains("3 output gaps longer than the device buffer"));
     }
 
@@ -440,7 +496,7 @@ mod tests {
     fn suspected_underruns_are_only_a_remark_on_hosts_that_report_underruns() {
         let mut r = sample_report();
         r.host = "CoreAudio".into();
-        r.suspected_underruns = 3;
+        r.suspected_underruns = Some(3);
         let v = judge(&r);
         assert!(v.pass);
         assert!(v.reasons.iter().any(|x| x.contains("3 output gaps")));
@@ -577,5 +633,10 @@ mod tests {
         assert!(json.contains("\"sample_format\": \"f32\""), "{json}");
         assert!(json.contains("real-time priority refused"), "{json}");
         assert!(json.contains("\"suspected_underruns\": 0"), "{json}");
+        r.suspected_underruns = None;
+        assert!(r
+            .to_json()
+            .unwrap()
+            .contains("\"suspected_underruns\": null"));
     }
 }
