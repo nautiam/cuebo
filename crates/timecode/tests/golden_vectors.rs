@@ -121,7 +121,7 @@ fn section(rate: FrameRate, rng: &mut Lcg) -> String {
 }
 
 fn build() -> String {
-    let mut rng = Lcg(0x0C0E_B0C0_DE);
+    let mut rng = Lcg(0x000C_0EB0_C0DE);
     let sections: Vec<String> = FrameRate::ALL
         .iter()
         .map(|&rate| section(rate, &mut rng))
