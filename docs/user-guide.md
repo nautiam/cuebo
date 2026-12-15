@@ -1,0 +1,300 @@
+# Cuebo user guide
+
+Tiếng Việt: [vi/huong-dan-su-dung.md](vi/huong-dan-su-dung.md).
+
+This guide covers the test builds from `main`. Cuebo is early: you can build a project
+of tracks and see their waveforms and timecode, but there is **no sound, no timecode
+output and no cues yet**. When you press Play, the playhead runs in silence. What comes
+next is in the [roadmap](roadmap.md).
+
+- [Install](#install)
+- [The start screen](#the-start-screen)
+- [The main window](#the-main-window)
+- [Projects](#projects)
+- [Tracks](#tracks)
+- [Frame rate, offset and pre-roll](#frame-rate-offset-and-pre-roll)
+- [The waveform](#the-waveform)
+- [Playback and the clock](#playback-and-the-clock)
+- [Undo and redo](#undo-and-redo)
+- [Settings](#settings)
+- [Keyboard shortcuts](#keyboard-shortcuts)
+- [When something goes wrong](#when-something-goes-wrong)
+- [Where Cuebo keeps things](#where-cuebo-keeps-things)
+
+## Install
+
+Getting a build, and getting past the unsigned-software warning on Windows and macOS,
+is in the [README](../README.md#try-it).
+
+## The start screen
+
+Cuebo opens on a start screen with two buttons and a list:
+
+- **New Project** starts an empty, unsaved project named *Untitled*.
+- **Open…** asks for a `.cuebo` file.
+- **Recent projects** lists the last ten projects you opened or saved, newest first.
+  Click one to open it. **Remove from list** takes a project off the list; it does not
+  delete the file.
+
+## The main window
+
+```
+┌──────────────┬──────────────────────────────────────────┬───────────────┐
+│ Tracks    ⋯  │ cue types (empty for now)                │ Timecode      │
+│              ├──────────────────────────────────────────┤ 01:00:12:08   │
+│ ▌Opening     │ timecode ruler                           │ 30 FPS        │
+│ ▌Act one     │ waveform                                 │               │
+│ ▌Finale      │                                          │               │
+│              ├──────────────────────────────────────────┤               │
+│              │ overview of the whole track              │               │
+│              ├──────────────────────────────────────────┤               │
+│ + New  Edit  │ Track details                            │               │
+├──────────────┴──────────────────────────────────────────┴───────────────┤
+│ ⚙   ⏮  ▶  ↺    0:12 ───●────────────────────────────────  3:48          │
+└─────────────────────────────────────────────────────────────────────────┘
+```
+
+| Area | What it is for |
+|---|---|
+| **Tracks** (left) | The tracks of the project, in show order. The **⋯** button at the top is the project menu; **New Track** and **Edit** are at the bottom. |
+| **Waveform** (centre) | The selected track, with a timecode ruler above it and an overview of the whole track below. |
+| **Track details** (below the waveform) | The selected track's audio file, length, format, frame rate, offset and pre-roll. If the file is missing, it says so here and offers **Locate File…**. |
+| **Timecode** (right) | The timecode at the playhead, and the track's frame rate. |
+| **Playback controls** (bottom) | Settings, go to start, play or pause, return to start on stop, and the position slider. |
+
+The window title shows the project's name. A dot in front of it (`• Untitled — Cuebo`)
+means there are changes that are not saved.
+
+## Projects
+
+A project is one file with the `.cuebo` extension. It holds the tracks and their
+settings. It does not hold the audio: it points at the audio files where they are.
+
+The project menu (**⋯** at the top of the track list) has:
+
+| Command | Shortcut | What it does |
+|---|---|---|
+| **New Project** | | Starts an empty project. |
+| **Open…** | Ctrl/Cmd+O | Opens a `.cuebo` file. |
+| **Save** | Ctrl/Cmd+S | Saves to the project's file. The first time, it asks where. |
+| **Save As…** | Ctrl/Cmd+Shift+S | Saves to a new file and carries on working in that file. |
+| **Close Project** | | Goes back to the start screen. |
+
+If there are unsaved changes when you start, open or close a project, or close the
+window, Cuebo asks **Save changes to …?** with **Save**, **Don't Save** and **Cancel**.
+
+### Moving a project to another computer
+
+Keep the project file and its audio in one folder (the audio can be in subfolders) and
+move the folder. Cuebo looks for each audio file relative to the project file first,
+and then at the full path it had when you last saved.
+
+If a file is still not found, the track stays in the project and says so. See
+[A track says its audio file was not found](#a-track-says-its-audio-file-was-not-found).
+
+## Tracks
+
+A track is one piece of music with its own frame rate, timecode offset and pre-roll.
+
+### Add tracks
+
+- **With a project open, drop audio files on the window.** Each file becomes one
+  track, in file-name order, named after the file. Files that are not audio are skipped, and a notice says how
+  many.
+- Or choose **New Track** (Ctrl/Cmd+N), give it a name, and pick the file with
+  **Choose File…**.
+
+Cuebo reads wav (PCM), mp3, flac, m4a (AAC), aac and ogg (Vorbis). Other kinds of audio
+inside those files, such as Opus or Apple Lossless, are not read.
+
+New tracks start with the frame rate and pre-roll from [Settings](#settings).
+
+### Select, rename, reorder
+
+- Click a track to select it. The waveform, the details and the clock follow.
+  `<` and `>` select the previous and next track.
+- Double-click a track's name to rename it in place.
+- Drag a track up or down to change the order.
+
+### Edit a track
+
+Select a track, then **Edit** at the bottom of the track list (or Ctrl/Cmd+E) opens the
+track dialog:
+
+| Field | Notes |
+|---|---|
+| **Name** | |
+| **Audio file** | **Choose File…** points the track at another file. |
+| **Colour** | The colour of the track's marker and waveform. |
+| **Frame rate** | 24, 25, 29.97 drop-frame or 30. |
+| **Offset** | The timecode of the first sample of the audio, written `HH:MM:SS:FF`. |
+| **Pre-roll (seconds)** | 0 to 3600. |
+
+**Delete Track** is at the bottom of the same dialog and asks before it deletes.
+Deleting can be undone.
+
+## Frame rate, offset and pre-roll
+
+- **Frame rate** is the timecode rate the track will send. 29.97 is drop-frame: the
+  frame numbers `00` and `01` are skipped at the start of every minute except each
+  tenth minute, so timecode keeps up with the clock on the wall. Cuebo will not accept
+  an offset that names a skipped frame.
+- **Offset** is the timecode at the first sample of the audio. A common habit is one
+  hour per song: `01:00:00:00` for the first, `02:00:00:00` for the second, so the
+  console can tell songs apart by the hour.
+- **Pre-roll** is time added before the audio starts. Timecode already runs during the
+  pre-roll, counting up to the offset, which gives receiving equipment time to lock
+  before the music begins. The pre-roll is shaded on the waveform.
+
+Changing a track's frame rate keeps the offset's timecode as written (`01:00:00:00`
+stays `01:00:00:00`). If its frame number does not exist at the new rate, the offset
+becomes the nearest one that does.
+
+Timecode runs from `00:00:00:00` to `23:59:59` and its last frame, then wraps to zero.
+A pre-roll before an offset of `00:00:00:00` therefore shows times just below 24 hours.
+
+## The waveform
+
+| To do this | Do this |
+|---|---|
+| Move the playhead | Click the waveform. The playhead lands on the nearest frame. |
+| Scroll sideways | Turn the mouse wheel, or swipe sideways on a trackpad. |
+| Zoom | Hold Alt (Option on a Mac) and turn the wheel, or pinch. The point under the pointer stays put. |
+| Fit the whole track | Double-click the ruler. |
+
+The strip under the waveform is the whole track. The box on it is the part you see
+above: drag the box to scroll, drag its edges to zoom, or click outside it to centre
+the view there.
+
+While a track plays, the view follows the playhead. If you scroll or zoom by hand, it
+stops following until the playhead comes back into view or you press Play again.
+
+## Playback and the clock
+
+There is no audio engine in these builds, and the bar at the bottom says so. Play moves
+the playhead at the right speed without sound, which is enough to check offsets,
+pre-roll and frame rates against the clock.
+
+| Control | Shortcut | What it does |
+|---|---|---|
+| **Go to start** | `,` | Puts the playhead at the start of the track: the start of the pre-roll, if there is one. |
+| **Play** / **Pause** | Space | |
+| **Return to start on stop** | `R` | When on, pausing puts the playhead back where playback began. The same happens when the track runs to its end. |
+| **Position** slider | | Drag to move through the track. Elapsed time is on its left, remaining time on its right. |
+
+Pressing Play at the end of a track starts it over. Selecting another track puts the
+playhead at that track's start.
+
+The **Timecode** clock shows the timecode at the playhead: the track's offset plus the
+time from the first sample, at the track's frame rate.
+
+## Undo and redo
+
+Every change to the project can be undone: adding, deleting, renaming and reordering
+tracks, and every field of the track dialog. Ctrl/Cmd+Z undoes; Ctrl/Cmd+Shift+Z
+redoes (Ctrl+Y also works on Windows and Linux). Cuebo keeps the last 200 steps.
+Dropping several files at once is one step.
+
+Undo history belongs to the open project and is gone when you close it.
+
+## Settings
+
+The gear button at the left of the bottom bar (or Ctrl/Cmd+,) opens Settings.
+
+- **Tracks:** **Default frame rate** and **Default pre-roll (seconds)** for new tracks.
+  **Restore Defaults** puts back 30 fps and no pre-roll.
+- **Language:** **Same as the system**, **English** or **Tiếng Việt**. The change
+  applies at once. **Restore Defaults** here goes back to **Same as the system**.
+
+Settings are saved as you change them and apply to every project.
+
+## Keyboard shortcuts
+
+*Mod* is Cmd on a Mac and Ctrl on Windows and Linux.
+
+| Key | Action |
+|---|---|
+| Space | Play or pause |
+| ← / → | Move the playhead one frame |
+| Shift+← / Shift+→ | Move the playhead ten frames |
+| Mod+← / Mod+→ | Move the playhead five seconds |
+| `,` | Go to the start of the track |
+| `<` / `>` | Previous / next track |
+| `R` | Return to start on stop, on or off |
+| Mod+N | New track |
+| Mod+E | Edit the selected track |
+| Mod+O | Open a project |
+| Mod+S | Save |
+| Mod+Shift+S | Save as |
+| Mod+, | Settings |
+| Mod+Z | Undo |
+| Mod+Shift+Z | Redo (also Ctrl+Y on Windows and Linux) |
+
+Three things to know:
+
+- Shortcuts rest while a dialog is open.
+- While you type in a text field, plain keys type, and undo, redo and Mod+arrow belong
+  to the text.
+- F5 and Ctrl/Cmd+R do nothing, and right-click shows a menu only in text fields. Both
+  would otherwise reload the window and drop an unsaved project.
+
+Shortcuts cannot be reassigned yet.
+
+## When something goes wrong
+
+### A track says its audio file was not found
+
+The file was moved, renamed or is on a drive that is not connected. Click
+**Locate the audio file for …** on the track (or **Locate File…** in the track
+details), then **Locate File…**, and pick the file.
+Save the project to keep the new location.
+
+On Windows, a file on a network share (`\\server\share\…`) is found automatically only
+when the project file is on the same share. Otherwise map the share to a drive letter,
+or locate the file again. This is deliberate: it stops a project made by someone else
+from making your computer log in to a server of their choosing.
+
+### Messages
+
+| Message | What it means |
+|---|---|
+| *This is not a Cuebo project file.* | The file is not a `.cuebo` project, whatever its name. |
+| *This project was made by a newer version of Cuebo.* | Update Cuebo. An older version never opens a newer project, so it cannot damage it. |
+| *This project file is damaged.* | The file is a Cuebo project but its contents do not add up. The message under it says what. Nothing is changed on disk. |
+| *The file could not be read or written.* | The disk, the folder's permissions, or a file that is gone. |
+| *This audio format is not supported.* | Cuebo could not recognise the file as audio it can read. |
+| *This audio file could not be read.* | The file was recognised but is damaged. |
+
+### Other things
+
+- **The save dialog opens a second time.** You typed a name without `.cuebo` in
+  **Save As…**, and a project with that name and the extension is already there. Cuebo
+  shows the dialog again on the full name so that the system can ask before replacing.
+- **Your settings and recent list are back to the defaults.** `settings.json` was
+  damaged. Cuebo renamed it to `settings.bad.json`, without a message, and started
+  fresh.
+- **A long track takes a few seconds to show its waveform.** Cuebo reads the whole file
+  once to draw it. *Reading audio…* shows meanwhile.
+- **On macOS, check that you saved before you quit from the Dock.** Quit from the menu
+  or with Cmd+Q asks about unsaved changes; quitting from the Dock icon or logging out
+  does not.
+- **These builds have not yet been tried by hand on Windows or macOS.** If a shortcut
+  or a dialog misbehaves there, please open an issue.
+
+A longer list of what differs from CuePoints, and what is not there yet, is in
+[known-differences.md](known-differences.md).
+
+## Where Cuebo keeps things
+
+| What | Where |
+|---|---|
+| Projects | Where you save them, as `.cuebo` files. The format is described in [project-file-format.md](project-file-format.md). |
+| Settings and the recent list | `settings.json` in Cuebo's configuration folder (below). |
+
+| System | Configuration folder |
+|---|---|
+| Windows | `%APPDATA%\io.github.nautiam.cuebo\` |
+| macOS | `~/Library/Application Support/io.github.nautiam.cuebo/` |
+| Linux | `~/.config/io.github.nautiam.cuebo/` |
+
+Cuebo does not use the network, has no account, and sends nothing anywhere.

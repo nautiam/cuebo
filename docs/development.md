@@ -1,0 +1,152 @@
+# Development
+
+How to build Cuebo, run it, and check a change. How the parts fit together is in
+[architecture.md](architecture.md); the rules for a change are in
+[CONTRIBUTING.md](../CONTRIBUTING.md).
+
+## What you need
+
+| Tool | Version | Notes |
+|---|---|---|
+| Rust | stable, with `rustfmt` and `clippy` | Through [rustup](https://rustup.rs). |
+| Node.js | 22 | |
+| pnpm | 10 | CI uses 10.30.3. |
+
+On Linux, also the development files for audio and for the webview. On Debian and
+Ubuntu:
+
+```
+sudo apt-get install -y libasound2-dev pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev libssl-dev
+```
+
+Windows needs the Microsoft C++ build tools and WebView2 (part of Windows 10 and 11);
+macOS needs the Xcode command line tools. Tauri's own
+[prerequisites page](https://tauri.app/start/prerequisites/) has the details for each
+system.
+
+## Run it
+
+```
+pnpm --dir app install
+```
+
+Then one of:
+
+| Command | What you get |
+|---|---|
+| `pnpm --dir app dev` | The interface in a browser at `http://localhost:5173`. No desktop shell: files are not read or written, and the file dialogs do nothing. Fast, and enough for most interface work. |
+| `pnpm --dir app tauri dev` | The desktop app, with the interface reloading as you edit. |
+| `pnpm --dir app tauri build` | Installers for the system you are on, under `target/release/bundle/`. |
+| `cargo run -p tc-probe --release -- selftest` | The hardware probe's self-test, which needs no audio device. See [tc-probe.md](tc-probe.md). |
+
+## Layout
+
+```
+app/                     the interface (React, TypeScript, Vite)
+  src/
+    backend/             the Backend port: files, dialogs, window; two implementations
+    document/            the project in memory, its edits and undo history
+    project/             opening, saving, recents, media analysis cache
+    transport/           the Transport port: the playhead; a clock-driven stand-in for now
+    timecode/            timecode maths, mirrored from the Rust crate
+    timeline/            waveform, ruler, overview: geometry and canvas painting
+    panels/              the screens and dialogs
+    components/          pieces the panels share, such as the dialog frame
+    shortcuts/           key map and what each action does
+    settings/            settings store
+    shell/               guards against the webview's own reload and context menu
+    i18n/                en.json and vi.json
+    theme/               colour and size tokens
+    test/                test helpers
+  src-tauri/             the desktop shell (crate `cuebo`): commands, menu, settings file
+crates/
+  timecode/              SMPTE maths, LTC, MIDI Timecode, Art-Net timecode; no I/O
+  project/               crate `cuebo-project`: the .cuebo file
+  media/                 crate `cuebo-media`: audio decoding and waveform peaks
+  probe/                 crate `tc-probe`: the Phase 0 hardware probe
+fixtures/                files shared by the Rust and TypeScript tests
+docs/                    this documentation
+```
+
+## Checks
+
+Run all six before a commit, in this order. CI runs the same on Windows, macOS and
+Linux.
+
+```
+pnpm --dir app check
+pnpm --dir app test
+pnpm --dir app build
+cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --release
+```
+
+| Command | What it checks |
+|---|---|
+| `pnpm --dir app check` | Biome (format and lint), then the TypeScript compiler. |
+| `pnpm --dir app test` | The interface tests (Vitest, in jsdom). |
+| `pnpm --dir app build` | The production bundle, into `app/dist`. |
+| `cargo fmt --check` | Rust formatting. |
+| `cargo clippy …` | Rust lints; a warning fails. |
+| `cargo test …` | Rust tests. |
+
+`pnpm --dir app build` must come before the cargo commands: the `cuebo` crate embeds
+`app/dist` when it is compiled, and does not compile without it.
+
+To let Biome fix formatting and safe lint findings:
+
+```
+pnpm --dir app exec biome check --write .
+```
+
+### On a Linux machine without the system packages
+
+- **No `libasound2-dev` or `pkg-config`:** add `--no-default-features` to the two
+  `cargo clippy` and `cargo test` commands. Everything that does not touch an audio
+  device still builds and is tested.
+- **No webview packages:** add `--exclude cuebo` to the same two commands. The shell
+  crate is left out; the other crates are checked as usual.
+
+## Tests
+
+- **Interface.** Tests sit beside the code as `*.test.ts` and `*.test.tsx`. They run
+  against `MemoryBackend`, an in-memory stand-in for the shell, and a transport driven
+  by a clock the test controls. `app/src/test/app.tsx` boots the whole app for a test.
+- **Rust.** Unit tests are in each module; tests that go through a crate's public
+  functions are in its `tests/` folder.
+- **Shared fixtures.** `fixtures/timecode-vectors.json` is checked by both the Rust
+  `timecode` crate and the TypeScript `timecode` module, which is how the two copies of
+  the maths are kept the same. `fixtures/project-v1.cuebo` is read by the Rust project
+  tests and by the interface tests. `fixtures/audio/` has short files in each format.
+- **Both languages.** A test fails when `en.json` and `vi.json` do not have exactly the
+  same keys.
+
+Nothing yet tests the built app through a real window. Before a release, the app has
+to be operated by hand on each system.
+
+## CI
+
+`.github/workflows/ci.yml` runs on every push and pull request.
+
+| Job | Runs on | What it does |
+|---|---|---|
+| `test` | Ubuntu, Windows, macOS | The six checks, a second clippy pass without audio devices (Linux), and the probe's self-test. |
+| `build` | after `test` | Builds `tc-probe` for Windows x64, macOS arm64, macOS x64 and Linux x64 and uploads each as an artifact. |
+| `app` | after `test`, on `main` only | Builds the installers for the same four targets and uploads them as `cuebo-app-…` artifacts. |
+
+The installers are not signed: there is no certificate yet.
+
+## Conventions
+
+- **Commits:** see [CONTRIBUTING.md](../CONTRIBUTING.md#commits).
+- **Comments:** few, short, only for a reason the code does not show. English.
+- **Strings a person sees:** through i18next, in both `en.json` and `vi.json`. The Rust
+  side returns an error *code*; the interface turns the code into a sentence.
+- **Tests first:** a new behaviour or a fix starts with a test that fails.
+- **Ports:** the interface reaches the outside world only through `Backend` and
+  `Transport`. A component that imports `@tauri-apps/api` directly cannot be tested in
+  jsdom; put the call behind the port instead.
+- **One file format owner:** only the `cuebo-project` crate reads or writes `.cuebo`.
+  The TypeScript types in `app/src/backend/port.ts` mirror its model by hand, so change
+  both together.

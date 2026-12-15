@@ -1,0 +1,92 @@
+# Cuebo
+
+Ứng dụng mã nguồn mở trên máy tính để đặt cue trên một bản nhạc và phát timecode (LTC,
+MIDI Timecode, Art-Net) khớp với bản nhạc đó, để hệ thống ánh sáng, video và pháo hoa tự
+chạy theo. Chạy trên Windows, macOS và Linux. Giao diện có tiếng Anh và tiếng Việt.
+
+English: [README.md](README.md).
+
+## Tình trạng
+
+Còn sớm, chưa dùng cho show được. Ứng dụng chưa có bản phát hành; bản thử lấy từ CI.
+
+| Phần | Tình trạng |
+|---|---|
+| Dự án: tạo mới, mở, lưu, danh sách gần đây, hỏi trước khi mất thay đổi | Dùng được |
+| Track: thêm, đổi tên, sắp xếp, màu, frame rate, offset, pre-roll, chỉ lại file nhạc đã chuyển chỗ | Dùng được |
+| Dạng sóng, thước timecode, zoom, dải tổng quan, kim phát, đồng hồ timecode | Dùng được |
+| Phím tắt, undo và redo, cài đặt, tiếng Anh và tiếng Việt | Dùng được |
+| Âm thanh | Chưa có: bấm Phát thì kim phát chạy trong im lặng |
+| Phát timecode (LTC, MIDI Timecode, Art-Net) | Chưa có trong ứng dụng; đã có thư viện timecode và công cụ thử phần cứng |
+| Cue, loại cue, nhập và xuất | Chưa có |
+
+Việc sắp làm nằm ở [lộ trình](docs/roadmap.md).
+
+## Dùng thử
+
+1. **Tải bản dựng.** Mở thẻ *Actions* của kho mã, chọn lượt *CI* xanh mới nhất trên
+   `main`, rồi tải artifact hợp với máy:
+
+   | Artifact | Dành cho | Bên trong |
+   |---|---|---|
+   | `cuebo-app-windows-x64` | Windows, 64-bit | bộ cài `.exe` và `.msi` |
+   | `cuebo-app-macos-arm64` | macOS, chip Apple | file `.dmg` |
+   | `cuebo-app-macos-x64` | macOS, chip Intel | file `.dmg` |
+   | `cuebo-app-linux-x64` | Linux, 64-bit | `.deb`, `.rpm` và AppImage |
+
+   GitHub yêu cầu đăng nhập mới cho tải artifact. Tải xong thì giải nén.
+
+   Các bản dựng nhắm tới Windows 10 và macOS 11 trở lên. Chúng chưa được chạy thử trên
+   máy Windows hay Mac thật.
+
+2. **Vượt qua cảnh báo phần mềm chưa ký.** Các bản dựng này chưa được ký.
+
+   - Windows: SmartScreen báo đã bảo vệ máy. Chọn *More info*, rồi *Run anyway*.
+   - macOS: mở file `.dmg`, kéo Cuebo vào Applications, rồi gỡ cờ cách ly một lần trong
+     Terminal:
+
+     ```
+     xattr -d com.apple.quarantine /Applications/Cuebo.app
+     ```
+
+   - Linux: cài file `.deb` hoặc `.rpm`, hoặc `chmod +x` file AppImage rồi chạy.
+
+3. **Tạo một dự án.** Chọn *Dự án mới*, thả vài file nhạc vào cửa sổ (wav, mp3, flac,
+   m4a, aac, ogg), rồi lưu. Phần còn lại có trong
+   [hướng dẫn sử dụng](docs/vi/huong-dan-su-dung.md).
+
+## Tài liệu
+
+| Bạn cần | Đọc |
+|---|---|
+| Dùng ứng dụng | [Hướng dẫn sử dụng](docs/vi/huong-dan-su-dung.md) |
+| Đang quen CuePoints | [Các điểm khác biệt](docs/known-differences.md) (tiếng Anh) |
+| Thử phần cứng âm thanh trước khi ứng dụng phát được tiếng | [Công cụ thử phần cứng](docs/tc-probe.md) (tiếng Anh) |
+| Dựng và sửa mã nguồn | [Development](docs/development.md), [Architecture](docs/architecture.md) (tiếng Anh) |
+| File `.cuebo` | [Project file format](docs/project-file-format.md) (tiếng Anh) |
+| Những gì đã thay đổi | [Changelog](CHANGELOG.md) (tiếng Anh) |
+| Gửi thay đổi | [Contributing](CONTRIBUTING.md) (tiếng Anh) |
+
+Danh sách đầy đủ ở [docs/README.md](docs/README.md).
+
+## Dựng từ mã nguồn
+
+Cần Rust (bản stable), Node 22 và pnpm 10.
+
+```
+pnpm --dir app install
+pnpm --dir app dev          # giao diện chạy trong trình duyệt, không đụng tới ổ đĩa
+pnpm --dir app tauri dev    # ứng dụng trên máy tính
+```
+
+Trên Linux, ứng dụng cần các gói phát triển của WebKitGTK trước; danh sách gói, các lệnh
+kiểm tra trước khi commit và cách bố trí mã nguồn có trong
+[docs/development.md](docs/development.md).
+
+## Giấy phép
+
+GPL-3.0-or-later. Xem [LICENSE](LICENSE).
+
+Cuebo theo bố cục và phím tắt mặc định của CuePoints để người đã quen dùng được ngay.
+Đây là một chương trình riêng, viết lại từ đầu, không liên quan tới CuePoints và không
+đọc hay ghi file của CuePoints.

@@ -1,0 +1,100 @@
+# Roadmap
+
+What Cuebo is meant to become, in the order it will be built. Each phase ends with
+something that runs. There are no dates: this is a spare-time, open-source project.
+
+The full design, with the reasons, is the spec in
+[`superpowers/specs/`](superpowers/specs/2026-12-15-cue-timecode-app-design.md)
+(Vietnamese). What has landed so far is in the [changelog](../CHANGELOG.md).
+
+## Where it stands
+
+| Phase | State |
+|---|---|
+| 0. Hardware probe | The tool is built. Waiting for runs on real Windows and Mac hardware. |
+| 1A. Programming | In progress: projects, tracks, waveform, settings and both languages are in. |
+| 1B. Running a show | Not started. |
+| 2. Console export | Not started. |
+| 3. Two-way sync | Not started. |
+| 4. Video | Not started. |
+
+## Phase 0: hardware probe
+
+A small command-line tool, [`tc-probe`](tc-probe.md), that plays music on two channels
+and LTC on another channel of the same audio device for ten minutes, and can record its
+own output through a loopback cable to measure the result.
+
+It answers one question before the audio engine is written: does the audio library
+(`cpal`) open the devices and channels a show needs, on Windows and on macOS, without
+dropouts? It passes when, on both systems, the device opens with the chosen channel
+assignment (a two-channel device included), ten minutes play without an underrun, and
+the LTC decodes back without a wrong frame.
+
+## Phase 1: the first usable version
+
+### 1A. Programming a show
+
+| Item | State |
+|---|---|
+| Projects: new, open, save, recent list | Done |
+| Tracks with frame rate, offset and pre-roll | Done |
+| Waveform, ruler, zoom, overview | Done |
+| Settings, English and Vietnamese | Done (two sections of settings so far) |
+| Installers for Windows, macOS and Linux | Built by CI, unsigned |
+| Audio playback | Next: waits on the probe results |
+| Timecode out: LTC, MIDI Timecode, Art-Net | The encoders are in the `timecode` crate; sending waits on the audio engine |
+| Channel routing on one audio device | Not started |
+| Cue types and the cue table | Not started (the file format already carries them) |
+| CSV and TAB import and export | Not started |
+| Backup, templates | Not started |
+
+### 1B. Running a show
+
+- What happens at the end of a track.
+- Preloading the next track, so that it starts at once.
+- Show Mode.
+
+The first public release comes after this.
+
+## Phase 2: export to lighting consoles
+
+- grandMA3 first, then grandMA2, ETC Eos, ChamSys, Hog 4 and Avolites. The order
+  depends on which consoles are at hand to test with.
+- Reaper markers.
+- XML import from grandMA2, grandMA3 and Hog 4.
+- Follow-on cues (trigger and trigger delay columns).
+- Exporting an audio file with LTC: LTC only, LTC on the left, or LTC on the right.
+
+## Phase 3: two-way sync
+
+- Receiving timecode (LTC, MIDI Timecode, Art-Net) and chasing it.
+- Reading LTC that is already in an audio file.
+- OSC in and out, with OSC and command columns.
+- Several audio devices at once.
+
+## Phase 4: video
+
+- Video playback.
+- The two extra media slots per track.
+- A countdown window that can go on another screen.
+- Overlays.
+
+## Not planned
+
+Left out on purpose, unless the project owner changes their mind:
+
+- Cloud sync, accounts, and permissions for several people.
+- Recording rehearsals, reading cues from video (OCR), NDI.
+- Reading CuePoints project files. That format is not published; cues move across by
+  CSV or TAB.
+- Selling, licensing, or holding features back.
+
+## Open questions
+
+Things that need the project owner or real hardware before they can be settled:
+
+- The three probe reports from real Windows and Mac machines.
+- The app has not yet been operated by hand on Windows or macOS. In particular, the
+  macOS *Quit* fix and the menu shortcuts are untested there.
+- Code signing: there is no certificate, so the installers warn on first run.
+- Which console to support first in Phase 2.

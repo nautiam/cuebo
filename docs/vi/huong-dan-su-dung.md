@@ -1,0 +1,299 @@
+# Hướng dẫn sử dụng Cuebo
+
+English: [../user-guide.md](../user-guide.md).
+
+Hướng dẫn này viết cho các bản dựng thử từ `main`. Cuebo còn sớm: bạn lập được dự án
+gồm các track, xem dạng sóng và timecode của chúng, nhưng **chưa có tiếng, chưa phát
+timecode ra ngoài và chưa có cue**. Bấm Phát thì kim phát chạy trong im lặng. Việc sắp
+làm nằm ở [lộ trình](../roadmap.md) (tiếng Anh).
+
+Tên nút và tên trường dưới đây viết đúng như trên giao diện tiếng Việt.
+
+- [Cài đặt ứng dụng](#cài-đặt-ứng-dụng)
+- [Màn hình khởi động](#màn-hình-khởi-động)
+- [Cửa sổ chính](#cửa-sổ-chính)
+- [Dự án](#dự-án)
+- [Track](#track)
+- [Frame rate, offset và pre-roll](#frame-rate-offset-và-pre-roll)
+- [Dạng sóng](#dạng-sóng)
+- [Phát và đồng hồ timecode](#phát-và-đồng-hồ-timecode)
+- [Undo và redo](#undo-và-redo)
+- [Cài đặt](#cài-đặt)
+- [Phím tắt](#phím-tắt)
+- [Khi có trục trặc](#khi-có-trục-trặc)
+- [Cuebo lưu gì ở đâu](#cuebo-lưu-gì-ở-đâu)
+
+## Cài đặt ứng dụng
+
+Cách tải bản dựng và vượt qua cảnh báo phần mềm chưa ký trên Windows và macOS có trong
+[README](../../README.vi.md#dùng-thử).
+
+## Màn hình khởi động
+
+Cuebo mở ra màn hình khởi động với hai nút và một danh sách:
+
+- **Dự án mới** tạo một dự án trống, chưa lưu, tên là *Chưa đặt tên*.
+- **Mở…** hỏi một file `.cuebo`.
+- **Dự án gần đây** liệt kê mười dự án bạn mở hoặc lưu gần nhất, mới nhất ở trên. Bấm
+  vào một dự án để mở. **Bỏ khỏi danh sách** chỉ bỏ dự án khỏi danh sách, không xóa
+  file.
+
+## Cửa sổ chính
+
+```
+┌──────────────┬──────────────────────────────────────────┬───────────────┐
+│ Track     ⋯  │ loại cue (hiện còn trống)                │ Timecode      │
+│              ├──────────────────────────────────────────┤ 01:00:12:08   │
+│ ▌Mở màn      │ thước timecode                           │ 30 FPS        │
+│ ▌Phần một    │ dạng sóng                                │               │
+│ ▌Kết         │                                          │               │
+│              ├──────────────────────────────────────────┤               │
+│              │ dải tổng quan cả track                   │               │
+│              ├──────────────────────────────────────────┤               │
+│ + Mới   Sửa  │ Thông tin track                          │               │
+├──────────────┴──────────────────────────────────────────┴───────────────┤
+│ ⚙   ⏮  ▶  ↺    0:12 ───●────────────────────────────────  3:48          │
+└─────────────────────────────────────────────────────────────────────────┘
+```
+
+| Vùng | Để làm gì |
+|---|---|
+| **Track** (bên trái) | Các track của dự án, theo thứ tự show. Nút **⋯** ở trên cùng là menu dự án; **Track mới** và **Sửa** nằm ở dưới cùng. |
+| **Dạng sóng** (ở giữa) | Track đang chọn, có thước timecode ở trên và dải tổng quan cả track ở dưới. |
+| **Thông tin track** (dưới dạng sóng) | File nhạc, thời lượng, định dạng, frame rate, offset và pre-roll của track đang chọn. Nếu thiếu file thì báo ở đây, kèm nút **Chỉ file…**. |
+| **Timecode** (bên phải) | Timecode tại kim phát và frame rate của track. |
+| **Điều khiển phát** (dưới cùng) | Cài đặt, về đầu, phát hoặc tạm dừng, quay về điểm bắt đầu khi dừng, và thanh vị trí. |
+
+Tiêu đề cửa sổ là tên dự án. Dấu chấm đứng trước (`• Chưa đặt tên — Cuebo`) nghĩa là có
+thay đổi chưa lưu.
+
+## Dự án
+
+Một dự án là một file có đuôi `.cuebo`. File này chứa các track và thông số của chúng.
+Nó không chứa nhạc: nó chỉ tới các file nhạc ở nơi chúng đang nằm.
+
+Menu dự án (nút **⋯** phía trên danh sách track) có:
+
+| Lệnh | Phím tắt | Tác dụng |
+|---|---|---|
+| **Dự án mới** | | Tạo một dự án trống. |
+| **Mở…** | Ctrl/Cmd+O | Mở một file `.cuebo`. |
+| **Lưu** | Ctrl/Cmd+S | Lưu vào file của dự án. Lần đầu sẽ hỏi nơi lưu. |
+| **Lưu thành…** | Ctrl/Cmd+Shift+S | Lưu ra file mới và làm việc tiếp trên file đó. |
+| **Đóng dự án** | | Quay về màn hình khởi động. |
+
+Nếu còn thay đổi chưa lưu khi bạn tạo, mở hay đóng dự án, hoặc đóng cửa sổ, Cuebo hỏi
+**Lưu thay đổi của …?** với ba nút **Lưu**, **Không lưu** và **Hủy**.
+
+### Mang dự án sang máy khác
+
+Để file dự án và các file nhạc trong cùng một thư mục (nhạc có thể nằm trong thư mục
+con) rồi chép cả thư mục. Cuebo tìm từng file nhạc theo vị trí tương đối so với file dự
+án trước, sau đó mới tìm theo đường dẫn đầy đủ lúc bạn lưu lần cuối.
+
+Nếu vẫn không thấy file, track vẫn nằm trong dự án và báo là thiếu file. Xem
+[Track báo không tìm thấy file nhạc](#track-báo-không-tìm-thấy-file-nhạc).
+
+## Track
+
+Một track là một bản nhạc, có frame rate, offset timecode và pre-roll riêng.
+
+### Thêm track
+
+- **Khi đã mở một dự án, thả file nhạc vào cửa sổ.** Mỗi file thành một track, xếp theo
+  tên file, lấy tên file làm tên track. File không phải nhạc bị bỏ qua, và có một thông báo cho biết bỏ
+  qua bao nhiêu file.
+- Hoặc chọn **Track mới** (Ctrl/Cmd+N), đặt tên, rồi chọn file bằng **Chọn file…**.
+
+Cuebo đọc được wav (PCM), mp3, flac, m4a (AAC), aac và ogg (Vorbis). Các loại âm thanh
+khác nằm trong những file này, như Opus hay Apple Lossless, thì chưa đọc được.
+
+Track mới nhận frame rate và pre-roll mặc định trong phần [Cài đặt](#cài-đặt).
+
+### Chọn, đổi tên, sắp xếp
+
+- Bấm vào một track để chọn. Dạng sóng, thông tin và đồng hồ đổi theo. Phím `<` và `>`
+  chọn track trước và track sau.
+- Bấm đúp vào tên track để đổi tên tại chỗ.
+- Kéo track lên hoặc xuống để đổi thứ tự.
+
+### Sửa track
+
+Chọn một track, rồi bấm **Sửa** ở cuối danh sách track (hoặc Ctrl/Cmd+E) để mở hộp
+thoại track:
+
+| Trường | Ghi chú |
+|---|---|
+| **Tên** | |
+| **File nhạc** | **Chọn file…** trỏ track sang file khác. |
+| **Màu** | Màu của ô đánh dấu và dạng sóng của track. |
+| **Frame rate** | 24, 25, 29.97 drop-frame hoặc 30. |
+| **Offset** | Timecode của mẫu âm thanh đầu tiên, viết theo dạng `HH:MM:SS:FF`. |
+| **Pre-roll (giây)** | Từ 0 đến 3600. |
+
+**Xóa track** nằm ở cuối hộp thoại này và hỏi lại trước khi xóa. Xóa rồi vẫn undo được.
+
+## Frame rate, offset và pre-roll
+
+- **Frame rate** là tốc độ khung của timecode mà track sẽ phát. 29.97 là drop-frame:
+  hai số khung `00` và `01` bị bỏ ở đầu mỗi phút, trừ các phút chia hết cho mười, để
+  timecode không lệch so với đồng hồ thật. Cuebo không nhận offset rơi vào số khung bị
+  bỏ.
+- **Offset** là timecode tại mẫu âm thanh đầu tiên. Một thói quen phổ biến là mỗi bài
+  một giờ: `01:00:00:00` cho bài đầu, `02:00:00:00` cho bài thứ hai, để bàn điều khiển
+  phân biệt các bài theo số giờ.
+- **Pre-roll** là khoảng thời gian thêm vào trước khi nhạc bắt đầu. Trong pre-roll
+  timecode đã chạy, đếm dần lên tới offset, để thiết bị nhận kịp bắt nhịp trước khi nhạc
+  vào. Phần pre-roll được tô mờ trên dạng sóng.
+
+Đổi frame rate của một track thì offset giữ nguyên timecode đã viết (`01:00:00:00` vẫn
+là `01:00:00:00`). Nếu số khung đó không có ở frame rate mới, offset chuyển sang số
+khung gần nhất có thật.
+
+Timecode chạy từ `00:00:00:00` tới khung cuối của `23:59:59` rồi quay về không. Vì thế
+pre-roll đứng trước offset `00:00:00:00` sẽ hiện các giá trị ngay dưới 24 giờ.
+
+## Dạng sóng
+
+| Muốn | Làm thế này |
+|---|---|
+| Dời kim phát | Bấm vào dạng sóng. Kim phát rơi vào khung gần nhất. |
+| Cuộn ngang | Lăn con lăn chuột, hoặc vuốt ngang trên bàn di. |
+| Zoom | Giữ Alt (Option trên Mac) rồi lăn con lăn, hoặc chụm hai ngón. Điểm dưới con trỏ đứng yên. |
+| Xem trọn track | Bấm đúp vào thước timecode. |
+
+Dải nằm dưới dạng sóng là cả track. Cái khung trên dải là phần bạn đang thấy ở trên: kéo
+khung để cuộn, kéo hai mép khung để zoom, hoặc bấm ra ngoài khung để đưa vùng nhìn tới
+đó.
+
+Khi track đang phát, vùng nhìn chạy theo kim phát. Nếu bạn tự cuộn hoặc zoom, vùng nhìn
+thôi chạy theo cho tới khi kim phát quay lại trong tầm nhìn hoặc bạn bấm Phát lần nữa.
+
+## Phát và đồng hồ timecode
+
+Các bản dựng này chưa có lõi phát âm thanh, và thanh dưới cùng có ghi điều đó. Bấm Phát
+thì kim phát chạy đúng tốc độ nhưng không có tiếng, đủ để soát offset, pre-roll và frame
+rate theo đồng hồ.
+
+| Nút | Phím tắt | Tác dụng |
+|---|---|---|
+| **Về đầu** | `,` | Đưa kim phát về đầu track: đầu pre-roll, nếu track có pre-roll. |
+| **Phát** / **Tạm dừng** | Space | |
+| **Quay về điểm bắt đầu khi dừng** | `R` | Khi bật, tạm dừng sẽ đưa kim phát về chỗ đã bắt đầu phát. Track chạy hết cũng vậy. |
+| Thanh **Vị trí** | | Kéo để đi trong track. Bên trái là thời gian đã qua, bên phải là thời gian còn lại. |
+
+Bấm Phát khi đang ở cuối track thì track phát lại từ đầu. Chọn track khác thì kim phát
+về đầu track đó.
+
+Đồng hồ **Timecode** hiện timecode tại kim phát: offset của track cộng với thời gian
+tính từ mẫu âm thanh đầu tiên, theo frame rate của track.
+
+## Undo và redo
+
+Mọi thay đổi của dự án đều undo được: thêm, xóa, đổi tên, sắp xếp track, và mọi trường
+trong hộp thoại track. Ctrl/Cmd+Z để undo; Ctrl/Cmd+Shift+Z để redo (trên Windows và
+Linux dùng Ctrl+Y cũng được). Cuebo giữ 200 bước gần nhất. Thả nhiều file một lúc được
+tính là một bước.
+
+Lịch sử undo thuộc về dự án đang mở và mất khi bạn đóng dự án.
+
+## Cài đặt
+
+Nút bánh răng ở đầu bên trái thanh dưới cùng (hoặc Ctrl/Cmd+,) mở Cài đặt.
+
+- **Track:** **Frame rate mặc định** và **Pre-roll mặc định (giây)** cho track mới.
+  **Đặt lại mặc định** trả về 30 fps và không pre-roll.
+- **Ngôn ngữ:** **Theo hệ điều hành**, **English** hoặc **Tiếng Việt**. Đổi là có tác
+  dụng ngay. **Đặt lại mặc định** ở mục này trả về **Theo hệ điều hành**.
+
+Cài đặt được lưu ngay khi bạn đổi và dùng chung cho mọi dự án.
+
+## Phím tắt
+
+*Mod* là Cmd trên Mac, là Ctrl trên Windows và Linux.
+
+| Phím | Tác dụng |
+|---|---|
+| Space | Phát hoặc tạm dừng |
+| ← / → | Dời kim phát một khung |
+| Shift+← / Shift+→ | Dời kim phát mười khung |
+| Mod+← / Mod+→ | Dời kim phát năm giây |
+| `,` | Về đầu track |
+| `<` / `>` | Track trước / track sau |
+| `R` | Bật hoặc tắt quay về điểm bắt đầu khi dừng |
+| Mod+N | Track mới |
+| Mod+E | Sửa track đang chọn |
+| Mod+O | Mở dự án |
+| Mod+S | Lưu |
+| Mod+Shift+S | Lưu thành |
+| Mod+, | Cài đặt |
+| Mod+Z | Undo |
+| Mod+Shift+Z | Redo (trên Windows và Linux có thêm Ctrl+Y) |
+
+Ba điều cần biết:
+
+- Phím tắt nghỉ khi có hộp thoại đang mở.
+- Khi bạn đang gõ trong một ô chữ, phím thường là để gõ, còn undo, redo và Mod+mũi tên
+  thuộc về ô chữ.
+- F5 và Ctrl/Cmd+R không làm gì, và chuột phải chỉ hiện menu trong ô chữ. Nếu không
+  chặn, cả hai sẽ nạp lại cửa sổ và làm mất dự án chưa lưu.
+
+Hiện chưa gán lại phím tắt được.
+
+## Khi có trục trặc
+
+### Track báo không tìm thấy file nhạc
+
+File đã bị chuyển chỗ, đổi tên, hoặc nằm trên ổ đĩa chưa cắm. Bấm
+**Chỉ lại file nhạc của …** trên track (hoặc **Chỉ file…** trong phần thông tin
+track), rồi **Chỉ file…**, và chọn file. Lưu dự án để
+giữ vị trí mới.
+
+Trên Windows, file nằm trên ổ mạng (`\\server\share\…`) chỉ được tìm tự động khi file
+dự án nằm trên chính ổ mạng đó. Trường hợp khác, hãy gán ổ mạng thành một ký tự ổ đĩa,
+hoặc chỉ lại file. Đây là chủ ý: nhờ vậy một dự án do người khác tạo không thể khiến máy
+bạn đăng nhập vào máy chủ do họ chọn.
+
+### Các thông báo
+
+| Thông báo | Nghĩa là |
+|---|---|
+| *Đây không phải file dự án Cuebo.* | File không phải dự án `.cuebo`, dù tên là gì. |
+| *Dự án này được tạo bằng bản Cuebo mới hơn.* | Hãy cập nhật Cuebo. Bản cũ không bao giờ mở dự án của bản mới hơn, nên không thể làm hỏng nó. |
+| *File dự án này bị hỏng.* | Đúng là dự án Cuebo nhưng nội dung không hợp lệ. Dòng bên dưới nói rõ sai chỗ nào. Không có gì trên đĩa bị thay đổi. |
+| *Không đọc hoặc ghi được file.* | Do ổ đĩa, quyền của thư mục, hoặc file không còn. |
+| *Định dạng âm thanh này chưa được hỗ trợ.* | Cuebo không nhận ra file là loại âm thanh nó đọc được. |
+| *Không đọc được file âm thanh này.* | Nhận ra định dạng nhưng file bị hỏng. |
+
+### Điều khác
+
+- **Hộp thoại lưu mở ra lần thứ hai.** Bạn đã gõ tên không có `.cuebo` trong
+  **Lưu thành…**, mà đã có sẵn một dự án trùng tên đó kèm đuôi. Cuebo mở lại hộp thoại
+  với tên đầy đủ để hệ điều hành hỏi bạn trước khi ghi đè.
+- **Cài đặt và danh sách gần đây trở về mặc định.** File `settings.json` bị hỏng.
+  Cuebo đổi tên nó thành `settings.bad.json`, không báo gì, và bắt đầu lại.
+- **Track dài mất vài giây mới hiện dạng sóng.** Cuebo đọc cả file một lượt để vẽ.
+  Trong lúc đó có dòng *Đang đọc file nhạc…*.
+- **Trên macOS, hãy chắc là đã lưu trước khi thoát từ Dock.** Thoát bằng menu hoặc
+  Cmd+Q thì Cuebo hỏi về thay đổi chưa lưu; thoát từ biểu tượng trên Dock hoặc đăng
+  xuất thì không.
+- **Các bản dựng này chưa được ai dùng thử bằng tay trên Windows hay macOS.** Nếu một
+  phím tắt hay hộp thoại chạy sai ở đó, hãy mở một issue.
+
+Danh sách đầy đủ hơn về các điểm khác CuePoints và những gì chưa có nằm ở
+[known-differences.md](../known-differences.md) (tiếng Anh).
+
+## Cuebo lưu gì ở đâu
+
+| Thứ gì | Ở đâu |
+|---|---|
+| Dự án | Nơi bạn lưu, dưới dạng file `.cuebo`. Định dạng được mô tả ở [project-file-format.md](../project-file-format.md) (tiếng Anh). |
+| Cài đặt và danh sách gần đây | File `settings.json` trong thư mục cấu hình của Cuebo (bảng dưới). |
+
+| Hệ điều hành | Thư mục cấu hình |
+|---|---|
+| Windows | `%APPDATA%\io.github.nautiam.cuebo\` |
+| macOS | `~/Library/Application Support/io.github.nautiam.cuebo/` |
+| Linux | `~/.config/io.github.nautiam.cuebo/` |
+
+Cuebo không dùng mạng, không có tài khoản và không gửi gì đi đâu.

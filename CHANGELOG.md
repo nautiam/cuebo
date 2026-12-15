@@ -1,0 +1,74 @@
+# Changelog
+
+What changed in Cuebo, newest first. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Cuebo has no release yet, so
+everything is under *Unreleased*; test builds come from CI on `main`.
+
+## [Unreleased]
+
+### Added
+
+**The app** (2026-12-15)
+
+- Start screen with *New Project*, *Open…* and a list of up to ten recent projects.
+- Project files with the `.cuebo` extension. Saving writes a new file and then swaps it
+  in, so a save that fails leaves the old file as it was.
+- A prompt (*Save*, *Don't Save*, *Cancel*) before unsaved changes are lost: on closing
+  the window, starting or opening another project, and closing the project.
+- Tracks: add by dropping audio files on the window (one track per file, in file-name
+  order) or with *New Track*; rename, reorder by dragging, colour, delete.
+- Per track: frame rate (24, 25, 29.97 drop-frame, 30), timecode offset and pre-roll.
+  Changing the frame rate keeps the offset's timecode and keeps cues at the same moment
+  in the music.
+- Audio files read: wav (PCM), mp3, flac, m4a (AAC), aac, ogg (Vorbis). A file is
+  recognised by its content, not its extension.
+- Media is stored as a path relative to the project file and as an absolute path, so a
+  project folder moved with its audio still opens. A track whose file is not found says
+  so and offers *Locate File…*.
+- Waveform with a timecode ruler (drop-frame aware, wraps at 24 hours), zoom around the
+  pointer, an overview strip, and a shaded pre-roll.
+- Playhead, timecode clock, transport bar (go to start, play or pause, return to start
+  on stop, position slider with elapsed and remaining time). There is no audio engine
+  yet: the playhead runs on a clock.
+- Keyboard shortcuts for transport, moving the playhead, tracks and project commands.
+- Undo and redo for every change to the project.
+- Settings: default frame rate and pre-roll for new tracks, and language (same as the
+  system, English, Tiếng Việt).
+- Installers from CI for Windows (x64), macOS (Apple silicon and Intel) and Linux
+  (`.deb`, `.rpm`, AppImage). They are not signed.
+
+**Timecode library and hardware probe** (2026-12-15)
+
+- `timecode` crate: SMPTE timecode maths for 24, 25, 29.97 drop-frame and 30 fps, an LTC
+  encoder and decoder, MIDI Timecode (quarter-frame and full-frame messages) and Art-Net
+  timecode packets. No I/O.
+- `tc-probe`: a command-line tool that plays a click track or a WAV file together with
+  LTC on chosen output channels, for ten minutes unless told otherwise, optionally listens to its own output
+  through a loopback cable, and writes a JSON report with a verdict.
+
+**Documentation**
+
+- User guide in English and Vietnamese, development and architecture notes, the project
+  file format, the roadmap and this changelog.
+
+### Fixed
+
+- macOS: *Quit* (Cmd+Q) asks about unsaved changes instead of quitting at once. Not yet
+  confirmed on a Mac.
+- Reloading the page inside the app window (F5, Ctrl/Cmd+R, or *Reload* in the
+  right-click menu) no longer throws away an unsaved project: the keys do nothing and
+  the browser menu is shown only in text fields.
+- *Save As* with a name typed without `.cuebo` no longer replaces an existing project of
+  that name without asking.
+
+### Security
+
+- On Windows, opening a project never contacts a network share named inside the project
+  file, unless the project file itself is on that share. Without this, a project made
+  by someone else could make the computer log in to a server of their choosing. Undoing
+  a relink does not bring such a path back as readable.
+- The app window loads only its own bundled files (a strict Content-Security-Policy).
+  Beyond Cuebo's own five commands it may only listen to window events, set the window
+  title, close the window, and show the open and save dialogs.
+
+[Unreleased]: https://github.com/nautiam/cuebo/commits/main
