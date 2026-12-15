@@ -1,0 +1,4 @@
+TIME,CUE,LABEL,NOTE
+00:00:01:00,1,"Hello, world","She said ""go"""
+00:00:02:00,2,Two lines,"first
+second"
