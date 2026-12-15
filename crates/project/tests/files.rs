@@ -423,3 +423,14 @@ fn a_new_project_file_is_readable_by_others_and_an_old_one_keeps_its_mode() {
         0o600
     );
 }
+
+#[cfg(windows)]
+#[test]
+fn a_relative_path_cannot_jump_to_a_drive() {
+    let dir = TempDir::new().unwrap();
+    let media = MediaRef {
+        relative_path: Some("C:/Windows/win.ini".into()),
+        absolute_path: "Z:\\nowhere\\a.wav".into(),
+    };
+    assert_eq!(resolve_media(dir.path(), &media), None);
+}

@@ -13,6 +13,7 @@ If one of these gets in your way during a show, open an issue: an assumed defaul
 - Settings has a Language section (English, Tiếng Việt) and a default pre-roll for new tracks.
 - On Windows and Linux, Cmd shortcuts use Ctrl, Option uses Alt, and Ctrl+Y also redoes.
 - No import by OCR.
+- On Windows, media on a network share (`\\server\share\…`) is found automatically only when the project file is on the same share. Otherwise map the share to a drive letter, or point Cuebo at the file again. This stops a project file made by someone else from making your computer log in to a server of their choosing.
 
 ## Assumed defaults
 

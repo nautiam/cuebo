@@ -103,7 +103,7 @@ pub fn save(path: &Path, project: &Project) -> Result<(), ProjectError> {
         for (_, entry) in track.media.iter_mut() {
             let Some(media_ref) = entry else { continue };
             // Media that cannot be found keeps its old relative path: it is the best lead left.
-            if let Some(found) = existing(&media_ref.absolute_path) {
+            if let Some(found) = existing(&dir, &media_ref.absolute_path) {
                 media_ref.relative_path = relative_to(&dir, &found);
             }
         }
