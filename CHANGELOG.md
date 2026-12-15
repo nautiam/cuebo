@@ -108,6 +108,8 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   interval, the count and the folder are in Settings > Backup. A backup that cannot be
   written is reported once at the top. Opening a backup gives an unsaved copy named after
   its project, which Save asks where to put, and which is not added to the recent list.
+  A project name that is long or holds characters a file name cannot have is backed up
+  under a repaired name.
 - Pasting skips cues that would land on a cue of their type or in a hidden type or one
   left out of solo, and cues another program wrote with a colour, fade, number or offset
   the project file would refuse; cut takes only the cues it removes, and AltGr characters typed in a text field no longer work as

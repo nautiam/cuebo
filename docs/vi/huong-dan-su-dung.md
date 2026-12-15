@@ -404,15 +404,15 @@ nhầm chỉ làm mất vài phút chứ không mất cả chương trình.
   `~/.local/share/io.github.nautiam.cuebo/` trên Linux), hoặc thư mục bạn chọn trong Cài
   đặt; thư mục đang dùng hiện ở đó. Mỗi bản sao lưu là một file dự án tên
   `<dự án> 2026-12-15 21.30.05.cuebo`, theo ngày giờ địa phương. Dự án chưa đặt tên dùng
-  tên *Untitled*.
+  tên *Untitled*. Tên dự án mà tên file không chứa được thì được sửa trong tên bản sao lưu:
+  `/ \ : * ? " < > |` và ký tự điều khiển thành `_`, dấu cách và dấu chấm ở hai đầu bị bỏ,
+  tên bị cắt còn 80 ký tự, và tên thiết bị của Windows như `CON` được thêm `_` đằng trước.
 - **Giữ bao nhiêu:** 20 bản mới nhất cho mỗi tên dự án (từ 1 đến 200 trong Cài đặt). Bản cũ
   hơn bị xóa. Chỉ file có đúng tên đó kèm ngày giờ mới bị xóa; file khác trong thư mục để
   nguyên. Bản sao lưu của dự án tên khác được đếm riêng.
 - **Sao lưu ngay** trong Cài đặt > Sao lưu ghi một bản ngay, kể cả khi tự sao lưu đang tắt
   hoặc chưa có gì đổi, và cho biết bản ghi ở đâu hoặc vì sao không ghi được.
-- **Nếu không ghi được bản sao lưu** (thư mục đầy, chỉ đọc hay không còn, hoặc tên dự án
-  không dùng làm tên file được: dài tối đa 80 ký tự, không có `/ \ : * ? " < > |`, không
-  kết thúc bằng dấu cách hay dấu chấm), một thông báo ở trên cùng nói một lần. Nó chỉ hiện
+- **Nếu không ghi được bản sao lưu** (thư mục đầy, chỉ đọc hay không còn), một thông báo ở trên cùng nói một lần. Nó chỉ hiện
   lại sau khi đã có một lần sao lưu thành công.
 - **Khôi phục:** chọn **Mở…** rồi chọn file sao lưu. Nó mở như một bản chưa lưu, tiêu đề
   là tên dự án kèm dấu chấm, và không vào danh sách gần đây. **Lưu** hỏi nơi lưu và gợi ý

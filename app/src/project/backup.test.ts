@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MemoryBackend } from "../backend/memory";
 import type { BackendError } from "../backend/port";
 import { useDocument } from "../document/store";
+import { safeFileName } from "../exchange/exportRows";
 import { initI18n } from "../i18n";
 import { initSettings, updateSection } from "../settings/store";
 import { sampleProject } from "../test/app";
@@ -231,12 +232,68 @@ test("a failed backup is reported once, and again only after one succeeds", asyn
   unsubscribe();
 });
 
-test("a name the system cannot store is a reported backup problem, not an uncaught error", async () => {
-  await begin("/shows/bad..cuebo");
+const names: [string, string][] = [
+  ["/shows/a.cuebo", "a"],
+  ["/shows/A:B.cuebo", "A_B"],
+  ["/shows/.ẩn.cuebo", "ẩn"],
+  ["/shows/CON.tour.cuebo", "_CON.tour"],
+  ["/shows/con.cuebo", "_con"],
+  ["/shows/ a b .cuebo", "a b"],
+  ["/shows/\u0001x\u007f.cuebo", "_x_"],
+  ["/shows/...cuebo", "Untitled"],
+];
+
+test.each(names)("the name of %s is made safe: %s", async (path, expected) => {
+  await begin(path);
+  edit();
+  await advance(5);
+  expect(backend.backups().map((backup) => backup.name)).toEqual([expected]);
+});
+
+test("a name over 80 characters is backed up under its first 80", async () => {
+  const long = `${"é".repeat(70)} ${"x".repeat(30)}`;
+  await begin(`/shows/${long}.cuebo`);
+  edit();
+  await advance(5);
+  const [backup] = backend.backups();
+  expect([...(backup?.name ?? "")]).toHaveLength(80);
+  expect(backup?.name).toBe([...long].slice(0, 80).join(""));
+  expect(useSession.getState().backupProblem).toBeNull();
+});
+
+test("a name cut at 80 characters does not end in a space or a dot", async () => {
+  await begin(`/shows/${"a".repeat(79)}. tour.cuebo`);
+  edit();
+  await advance(5);
+  expect(backend.backups().map((backup) => backup.name)).toEqual(["a".repeat(79)]);
+});
+
+test("every cleaned name is one the backup folder takes", async () => {
+  const nasty = [
+    'a/b\\c:d*e?f"g<h>i|j',
+    " . ",
+    "CON",
+    "com1.x",
+    "lpt9",
+    "x".repeat(300),
+    "\u0085\u009fq",
+    "..a..",
+  ];
+  await begin();
+  for (const text of nasty) {
+    const clean = safeFileName(text, "Untitled", 80);
+    await expect(
+      backend.backupProject(clean, "2026-12-15 21.30.05", sampleProject()),
+    ).resolves.toBeTypeOf("string");
+  }
+});
+
+test("a backup the folder refuses is reported, not thrown", async () => {
+  await begin();
+  vi.spyOn(backend, "backupProject").mockRejectedValue({ code: "invalidName", message: "no" });
   edit();
   await advance(5);
   expect(useSession.getState().backupProblem).toMatchObject({ code: "invalidName" });
-  expect(backend.backups()).toHaveLength(0);
 });
 
 test("a backup that fails when run by hand is returned, not put in the banner", async () => {

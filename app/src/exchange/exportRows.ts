@@ -53,17 +53,21 @@ export function exportRows(
 }
 
 const NAME_LIMIT = 120;
-// Windows keeps these names for devices, with or without an extension.
+// Windows keeps these names for devices, with or without an extension: `CON.txt` is `CON`.
 const DEVICE_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 
-/** A name a file can have on every system, at most 120 characters, or `fallback`. */
-export function safeFileName(text: string, fallback: string): string {
+/**
+ * A name a file can have on every system, or `fallback`. The rules are those of `safe_file_stem`
+ * in the project crate, applied as repairs; `limit` counts characters.
+ */
+export function safeFileName(text: string, fallback: string, limit = NAME_LIMIT): string {
   const trim = (name: string) => name.replace(/^[\s.]+|[\s.]+$/g, "");
+  const cut = (name: string) => trim([...name].slice(0, limit).join(""));
   // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what is replaced
-  const replaced = text.replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, "_");
-  const name = trim([...trim(replaced)].slice(0, NAME_LIMIT).join(""));
+  const replaced = text.replace(/[\\/:*?"<>|\u0000-\u001f\u007f-\u009f]/g, "_");
+  const name = cut(trim(replaced));
   if (name === "") return fallback;
-  return DEVICE_NAME.test(name) ? `_${name}` : name;
+  return DEVICE_NAME.test(name.split(".")[0] ?? name) ? cut(`_${name}`) : name;
 }
 
 export interface ExportOptions {

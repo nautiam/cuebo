@@ -149,6 +149,23 @@ test("a long name is cut to 120 characters", () => {
   expect(safeFileName("đ".repeat(200), "x")).toBe("đ".repeat(120));
 });
 
+test("the part before the first dot decides whether a name is a device", () => {
+  expect(safeFileName("CON.tour", "x")).toBe("_CON.tour");
+  expect(safeFileName("nul.a.b", "x")).toBe("_nul.a.b");
+  expect(safeFileName("console", "x")).toBe("console");
+  expect(safeFileName("a.CON", "x")).toBe("a.CON");
+});
+
+test("a limit can be given, and a device prefix stays inside it", () => {
+  expect(safeFileName("a".repeat(100), "x", 80)).toHaveLength(80);
+  expect([...safeFileName(`CON.${"b".repeat(100)}`, "x", 80)]).toHaveLength(80);
+  expect(safeFileName(`CON.${"b".repeat(100)}`, "x", 80).startsWith("_CON.")).toBe(true);
+});
+
+test("control characters of the C1 range are replaced too", () => {
+  expect(safeFileName("a\u0085b\u009fc", "x")).toBe("a_b_c");
+});
+
 test("a name the system reserves is not used as it is", () => {
   expect(safeFileName("CON", "x")).not.toBe("CON");
   expect(safeFileName("com1", "x")).not.toBe("com1");

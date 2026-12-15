@@ -417,15 +417,16 @@ turn costs minutes and not the show.
   `~/.local/share/io.github.nautiam.cuebo/` on Linux), or the folder you choose in
   Settings; the folder in use is shown there. Each backup is a project file named
   `<project> 2026-12-15 21.30.05.cuebo`, with the local date and time. An untitled project
-  uses *Untitled*.
+  uses *Untitled*. A project name that a file name cannot hold is repaired in the backup's
+  name: `/ \ : * ? " < > |` and control characters become `_`, spaces and dots at the ends
+  go, it is cut to 80 characters, and a Windows device name such as `CON` gets a `_` in
+  front.
 - **How many:** the newest 20 of each project name (1 to 200 in Settings). Older ones are
   deleted. Only files with that name and a date and time are ever deleted; other files in
   the folder are left alone. Backups of a project of another name are counted apart.
 - **Back Up Now** in Settings > Backup writes one at once, also with automatic backup off
   or nothing changed, and says where it went or why it could not.
-- **If a backup cannot be written** (the folder is full, read-only or gone, or the project's
-  name cannot be a file name: at most 80 characters, none of `/ \ : * ? " < > |`, not
-  ending in a space or a dot), a message at the top says so once. It is shown again only
+- **If a backup cannot be written** (the folder is full, read-only or gone), a message at the top says so once. It is shown again only
   after a backup has worked in between.
 - **Restoring:** choose **Open…** and pick the backup file. It opens as a copy that was not
   saved, titled with the project's name and a dot, and is not added to the recent list.

@@ -1,6 +1,7 @@
 import i18n from "i18next";
 import type { Backend, BackendError, ProjectDocument } from "../backend/port";
 import { useDocument } from "../document/store";
+import { safeFileName } from "../exchange/exportRows";
 import { useSettings } from "../settings/store";
 import { useSession } from "./session";
 
@@ -21,10 +22,15 @@ function toError(reason: unknown): BackendError {
   return { code: "io", message: String(reason) };
 }
 
+// The backup folder takes only names that are safe on every system, so the name is repaired
+// here: a project that cannot be backed up under its own name is backed up under a close one.
+const NAME_LIMIT = 80;
+
 function projectName(backend: Backend): string {
   const { path, backupOf } = useSession.getState();
-  if (path) return backend.fileName(path).replace(/\.cuebo$/i, "");
-  return backupOf ?? i18n.t("project.untitled");
+  const untitled = i18n.t("project.untitled");
+  const name = path ? backend.fileName(path).replace(/\.cuebo$/i, "") : (backupOf ?? untitled);
+  return safeFileName(name, safeFileName(untitled, "Untitled", NAME_LIMIT), NAME_LIMIT);
 }
 
 /** Copies the open project to the backup folder now and then; never touches the project itself. */
