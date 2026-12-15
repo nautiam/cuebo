@@ -2,6 +2,7 @@
 //!
 //! This crate is pure: it performs no I/O and depends only on `std`.
 
+pub mod artnet;
 pub mod ltc;
 pub mod mtc;
 pub mod rate;
