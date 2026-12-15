@@ -1,5 +1,3 @@
-//! Plays music plus LTC on a real output device, optionally captures it back, and reports.
-
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -44,7 +42,6 @@ const MAX_INTERVALS: usize = 4_000_000;
 const LOOPBACK_TAIL: Duration = Duration::from_millis(500);
 const POLL_INTERVAL: Duration = Duration::from_millis(20);
 const PROGRESS_INTERVAL: Duration = Duration::from_secs(30);
-/// Playback is given up when the device has not asked for audio for this long.
 const STALL_LIMIT: Duration = Duration::from_secs(5);
 /// When to say, once, whether the loopback input hears anything, so a miswired ten-minute
 /// test can be stopped early.
@@ -119,7 +116,6 @@ fn format_rank(format: SampleFormat) -> u8 {
     }
 }
 
-/// The best of the formats in `ranges` that have `channels_needed` channels at `sample_rate`.
 fn best_config(
     ranges: impl Iterator<Item = cpal::SupportedStreamConfigRange>,
     channels_needed: usize,
@@ -137,7 +133,6 @@ fn best_config(
     best_format(&keys).map(|position| candidates.swap_remove(position))
 }
 
-/// Chooses an output format with enough channels for the map, at the wanted sample rate.
 fn choose_output_config(
     device: &Device,
     channels_needed: usize,
@@ -205,7 +200,6 @@ fn build_output<T: SizedSample + FromSample<f32>>(
     )
 }
 
-/// Which input channels the capture callback forwards, as (ltc, click) pairs.
 struct CaptureChannels {
     channels: usize,
     ltc_index: usize,
@@ -241,7 +235,6 @@ where
     )
 }
 
-/// What the capture side counts for the report.
 #[derive(Clone, Default)]
 struct CaptureCounters {
     /// Captured frames this probe could not hand to the analysis in time.
@@ -257,7 +250,6 @@ struct LoopbackSetup {
     click_channel: Option<u16>,
 }
 
-/// Runs the probe, writes the report to `args.report` and returns it.
 /// `interrupted` ends playback early; the report is still written.
 pub fn run(args: PlayArgs, interrupted: Arc<AtomicBool>) -> Result<Report, String> {
     let map = parse_channel_map(&args.map)?;

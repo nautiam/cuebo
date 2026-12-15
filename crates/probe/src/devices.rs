@@ -1,5 +1,3 @@
-//! Finding and listing real audio devices.
-
 use cpal::traits::{DeviceTrait, HostTrait};
 use cpal::{Device, SupportedStreamConfig, SupportedStreamConfigRange};
 
@@ -31,7 +29,6 @@ pub fn input_devices() -> Result<Vec<Device>, String> {
         .map_err(|e| format!("cannot list input devices: {e}"))
 }
 
-/// Picks a device by its number in the `devices` listing or by part of its name.
 pub fn find_device(devices: Vec<Device>, query: &str, kind: &str) -> Result<Device, String> {
     let names: Vec<String> = devices.iter().map(device_name).collect();
     let index = pick_by_query(&names, query, kind)?;
@@ -72,7 +69,6 @@ fn print_device(
     println!("       default:      {default}");
 }
 
-/// Prints every output and input device of the default host.
 pub fn list() -> Result<(), String> {
     println!("host: {}", cpal::default_host().id().name());
 

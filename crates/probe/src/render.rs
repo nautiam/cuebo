@@ -14,10 +14,8 @@ use crate::signal::Music;
 /// A device callback is rendered in blocks of at most this many frames, whatever size it asks for,
 /// so the scratch buffers can be allocated once, up front.
 pub const MAX_BLOCK_FRAMES: usize = 8_192;
-/// At most this many backend error messages are kept for the report.
 pub const MAX_STREAM_ERRORS: usize = 100;
 
-/// Everything the audio threads tell the main thread.
 /// The output callback touches only the atomics, so it never blocks.
 pub struct Shared {
     /// Frames of real signal played; the silence after the requested duration is not counted.
@@ -34,7 +32,6 @@ pub struct Shared {
 }
 
 impl Shared {
-    /// `max_intervals` is how many times between callbacks there is room to remember.
     pub fn new(max_intervals: usize) -> Self {
         Shared {
             frames_rendered: AtomicU64::new(0),
@@ -50,7 +47,7 @@ impl Shared {
         }
     }
 
-    /// Smallest and largest buffer the device asked for, in frames; zeros if it never asked.
+    /// (smallest, largest) in frames; zeros if the device never asked.
     pub fn buffer_frames(&self) -> (u32, u32) {
         if self.callbacks.load(Ordering::Relaxed) == 0 {
             return (0, 0);
@@ -61,7 +58,6 @@ impl Shared {
         )
     }
 
-    /// Time between consecutive output callbacks, in milliseconds, oldest first.
     pub fn callback_intervals_ms(&self) -> Vec<f64> {
         let count = self
             .intervals_len
@@ -117,12 +113,10 @@ pub struct LtcSettings {
     pub amplitude: f32,
 }
 
-/// Renders the probe signal for the output callback. Owned by that callback.
 pub struct Renderer {
     music: Box<dyn Music>,
     map: Vec<ChannelSource>,
     ltc_settings: LtcSettings,
-    /// Frames to play before going silent.
     total_frames: i64,
     /// The master clock: frames handed to the device since the stream started.
     position: i64,
@@ -157,13 +151,11 @@ impl Renderer {
         }
     }
 
-    /// Channels in the interleaved output.
     pub fn channels(&self) -> usize {
         self.map.len()
     }
 
-    /// Renders one device callback of `frames` frames, `now` being when the callback started.
-    /// `write(offset, block)` receives the interleaved samples in order; `offset` counts samples
+    /// `write(offset, block)` gets the interleaved samples in order, `offset` counted in samples
     /// from the start of the device buffer. Does not allocate or lock.
     pub fn render(&mut self, frames: usize, now: Instant, mut write: impl FnMut(usize, &[f32])) {
         if let Some(previous) = self.last_callback.replace(now) {
@@ -198,7 +190,6 @@ impl Renderer {
                 self.ltc_settings.rate,
                 self.ltc_settings.amplitude,
             );
-            // Past the requested duration everything is silence.
             self.left[active..n].fill(0.0);
             self.right[active..n].fill(0.0);
             self.ltc[active..n].fill(0.0);
@@ -241,7 +232,6 @@ impl StallWatch {
         }
     }
 
-    /// `callbacks` is the running count of output callbacks. True once it has not moved for `limit`.
     pub fn stalled(&mut self, callbacks: u64, now: Instant) -> bool {
         if callbacks != self.last_callbacks {
             self.last_callbacks = callbacks;
@@ -286,7 +276,6 @@ mod tests {
         (renderer, shared)
     }
 
-    /// Runs one device callback of `frames` frames and returns the interleaved output.
     fn callback(renderer: &mut Renderer, frames: usize, now: Instant) -> Vec<f32> {
         let mut out = vec![9.0; frames * renderer.channels()];
         renderer.render(frames, now, |offset, block| {

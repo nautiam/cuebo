@@ -1,6 +1,3 @@
-//! Which signal goes to which output channel.
-
-/// What one output channel carries. These are the five choices the design gives each channel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChannelSource {
     Mute,
@@ -58,7 +55,6 @@ pub fn fit_channel_map(
     Ok(fitted)
 }
 
-/// Writes `left.len()` frames into `out`, interleaved, one channel per map entry.
 /// Allocation-free: called from the audio callback.
 pub fn mix_interleaved(
     out: &mut [f32],

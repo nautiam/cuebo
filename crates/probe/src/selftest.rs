@@ -17,7 +17,6 @@ impl SelftestResult {
     }
 }
 
-/// Renders `seconds` of LTC starting at 01:00:00:00 and decodes it again.
 pub fn run_selftest(sample_rate: u32, rate: FrameRate, seconds: u32) -> SelftestResult {
     let start = Timecode {
         hours: 1,

@@ -1,9 +1,5 @@
-//! MIDI timecode (MTC) messages.
-//!
-//! While running, MTC sends four quarter-frame messages per frame. Eight of them (two frames)
-//! carry one complete timecode, a nibble at a time: frames low/high, seconds low/high,
-//! minutes low/high, hours low, then hours high together with the rate code. On a locate or
-//! a stop, a single full-frame SysEx message carries the whole timecode at once.
+//! MIDI timecode. Running: four quarter-frame messages per frame, eight of them carrying one
+//! timecode a nibble at a time. Locate or stop: one full-frame SysEx message.
 
 use crate::{wrap_frame, FrameRate, Timecode};
 
@@ -12,7 +8,6 @@ const QUARTER_FRAMES_PER_FRAME: i128 = 4;
 const PIECES_PER_CYCLE: u64 = 8;
 const FRAMES_PER_CYCLE: u64 = 2;
 
-/// The two-bit rate code used by both quarter-frame and full-frame messages.
 pub fn mtc_rate_code(rate: FrameRate) -> u8 {
     match rate {
         FrameRate::F24 => 0,

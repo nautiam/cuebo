@@ -1,16 +1,5 @@
-//! The 80-bit word carried by one LTC frame.
-//!
-//! Bits are numbered in transmission order. Fields are BCD, least significant bit first:
-//!
-//! | bits   | field          | bits   | field          |
-//! |--------|----------------|--------|----------------|
-//! | 0-3    | frame units    | 32-35  | minute units   |
-//! | 8-9    | frame tens     | 40-42  | minute tens    |
-//! | 10     | drop-frame     | 48-51  | hour units     |
-//! | 16-19  | second units   | 56-57  | hour tens      |
-//! | 24-26  | second tens    | 64-79  | sync word      |
-//!
-//! User bits and the remaining flags are left at zero, except the phase-correction bit.
+//! The 80-bit LTC word, bits in transmission order: BCD fields, least significant bit first.
+//! User bits and flags stay zero, except the phase-correction bit.
 
 use crate::{FrameRate, Timecode};
 
@@ -43,7 +32,6 @@ fn get(word: &[bool; LTC_BITS], start: usize, width: usize) -> u8 {
     (0..width).fold(0, |acc, i| acc | ((word[start + i] as u8) << i))
 }
 
-/// Builds the LTC word for `tc`. The drop-frame flag follows `rate`.
 pub fn ltc_word(tc: Timecode, rate: FrameRate) -> [bool; LTC_BITS] {
     let mut word = [false; LTC_BITS];
     put(&mut word, 0, 4, tc.frames % 10);
@@ -64,7 +52,6 @@ pub fn ltc_word(tc: Timecode, rate: FrameRate) -> [bool; LTC_BITS] {
     word
 }
 
-/// Reads the timecode and the drop-frame flag back out of a word.
 pub fn timecode_from_word(word: &[bool; LTC_BITS]) -> (Timecode, bool) {
     let tc = Timecode {
         hours: get(word, 56, 2) * 10 + get(word, 48, 4),

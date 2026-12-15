@@ -1,15 +1,10 @@
-//! Supported frame rates.
-
 /// The frame rates this project supports. No others are planned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FrameRate {
-    /// 24 fps (film).
     F24,
-    /// 25 fps (EBU).
     F25,
     /// 29.97 fps drop-frame: runs at 30000/1001 fps and skips frame numbers to stay on wall-clock time.
     F2997Df,
-    /// 30 fps non-drop.
     F30,
 }
 
@@ -44,7 +39,6 @@ impl FrameRate {
         }
     }
 
-    /// Number of frames in 24 hours of timecode.
     pub fn frames_per_day(self) -> u64 {
         match self {
             FrameRate::F2997Df => 24 * 6 * DF_FRAMES_PER_10_MIN,

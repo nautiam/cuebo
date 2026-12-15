@@ -1,10 +1,7 @@
-//! Timecode values and conversions between frame numbers, timecodes and sample positions.
-
 use std::fmt;
 
 use crate::rate::{FrameRate, DF_FRAMES_PER_10_MIN, DF_FRAMES_PER_DROPPED_MIN};
 
-/// A timecode as shown on a display: hours, minutes, seconds, frames.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Timecode {
     pub hours: u8,
@@ -15,11 +12,9 @@ pub struct Timecode {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TimecodeError {
-    /// A field is outside its range for the frame rate (hours >= 24, frames >= fps, ...).
     OutOfRange,
     /// The frame number does not exist in drop-frame timecode (frames 00 and 01 of a dropped minute).
     DroppedFrame,
-    /// The text is not `HH:MM:SS:FF` (or `HH:MM:SS;FF`).
     Parse,
 }
 
@@ -63,7 +58,6 @@ impl Timecode {
         }
     }
 
-    /// The frame number counted from 00:00:00:00, or an error if this timecode cannot exist at `rate`.
     pub fn to_frame_number(self, rate: FrameRate) -> Result<u64, TimecodeError> {
         let fps = rate.nominal_fps() as u64;
         let (h, m, s, f) = (

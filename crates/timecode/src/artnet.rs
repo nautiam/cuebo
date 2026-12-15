@@ -1,8 +1,4 @@
-//! Art-Net timecode (ArtTimeCode) packets.
-//!
-//! One 19-byte UDP packet per frame, sent to port 6454:
-//! `"Art-Net\0"`, OpCode 0x9700 (low byte first), protocol version 14, a filler byte,
-//! the stream id, then frames, seconds, minutes, hours and the rate type.
+//! ArtTimeCode: one 19-byte UDP packet per frame, sent to port 6454.
 
 use crate::{FrameRate, Timecode};
 
@@ -13,7 +9,6 @@ const ARTNET_ID: &[u8; 8] = b"Art-Net\0";
 const OP_TIME_CODE: u16 = 0x9700;
 const PROTOCOL_VERSION: u16 = 14;
 
-/// The `Type` byte of an ArtTimeCode packet.
 pub fn artnet_rate_type(rate: FrameRate) -> u8 {
     match rate {
         FrameRate::F24 => 0,
@@ -23,7 +18,7 @@ pub fn artnet_rate_type(rate: FrameRate) -> u8 {
     }
 }
 
-/// Builds the ArtTimeCode packet for `tc`. `stream_id` 0 is the master stream.
+/// `stream_id` 0 is the master stream.
 pub fn artnet_timecode_packet(
     tc: Timecode,
     rate: FrameRate,

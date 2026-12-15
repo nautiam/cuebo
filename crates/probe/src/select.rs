@@ -1,8 +1,4 @@
-//! Choosing a device from the `devices` listing by number or by part of its name.
-
-/// Returns the position in `names` of the device `query` means: its number in the listing
-/// (from 0), or else the first device whose name contains `query`, whatever the case.
-/// `kind` ("output" or "input") only words the error.
+/// `query` is a number in the listing (from 0) or part of a name, whatever the case.
 pub fn pick_by_query(names: &[String], query: &str, kind: &str) -> Result<usize, String> {
     if names.is_empty() {
         return Err(format!("no {kind} devices found"));
@@ -24,8 +20,7 @@ pub fn pick_by_query(names: &[String], query: &str, kind: &str) -> Result<usize,
         .ok_or_else(|| format!("no {kind} device has '{query}' in its name"))
 }
 
-/// Picks among stream formats that all fit, given as (channels, sample format rank): the fewest
-/// channels, and among those the highest rank. Returns the position of the winner.
+/// Candidates are (channels, sample format rank): fewest channels wins, then highest rank.
 pub fn best_format(candidates: &[(u16, u8)]) -> Option<usize> {
     candidates
         .iter()

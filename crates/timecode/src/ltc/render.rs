@@ -1,10 +1,5 @@
-//! Rendering LTC as audio samples.
-//!
-//! The signal is biphase-mark: the level flips at every bit boundary, and flips once more in
-//! the middle of a bit whose value is 1. Because every word holds an even number of zeros
-//! (see [`ltc_word`]), the number of flips per frame is even, so every frame starts at the same
-//! level. That makes the waveform a pure function of the sample position: no state is carried
-//! between calls, and rendering stays locked to the audio it is mixed with by construction.
+//! LTC as audio (biphase-mark). Every word has an even number of zeros, so every frame starts at
+//! the same level and the waveform is a pure function of sample position: no state, no drift.
 
 use crate::ltc::word::{ltc_word, LTC_BITS};
 use crate::{frame_at_sample, sample_at_frame, wrap_frame, FrameRate, Timecode};
@@ -13,7 +8,6 @@ pub const DEFAULT_LTC_LEVEL_DBFS: f32 = -18.0;
 
 const HALF_BITS: usize = LTC_BITS * 2;
 
-/// Converts a level in dBFS to a linear amplitude.
 pub fn dbfs_to_amplitude(dbfs: f32) -> f32 {
     10f32.powf(dbfs / 20.0)
 }
@@ -32,11 +26,8 @@ fn half_bit_levels(word: &[bool; LTC_BITS]) -> [bool; HALF_BITS] {
     levels
 }
 
-/// Writes LTC into `out`. `out[i]` is the sample at position `first_sample + i`, where
-/// position 0 is the instant frame `origin_frame` (counted from 00:00:00:00) begins.
-/// Positions before 0 render the frames before `origin_frame`, wrapping at 24 hours.
-///
-/// Pure and allocation-free: safe to call from a real-time audio callback.
+/// `out[i]` is the sample at `first_sample + i`; position 0 is where frame `origin_frame` begins,
+/// earlier positions wrap at 24 hours. Allocation-free: safe in a real-time audio callback.
 pub fn render_ltc(
     out: &mut [f32],
     first_sample: i64,

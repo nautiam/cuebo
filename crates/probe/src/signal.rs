@@ -1,5 +1,3 @@
-//! The "music" the probe plays next to the LTC.
-
 use std::path::Path;
 
 /// A stereo source addressed by absolute sample position, so it can never drift from the LTC.

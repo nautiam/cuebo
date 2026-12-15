@@ -1,5 +1,3 @@
-//! The JSON report the probe writes, and the rules that turn it into a verdict.
-
 use serde::Serialize;
 
 #[derive(Serialize, Clone, Debug)]
@@ -11,7 +9,6 @@ pub struct Report {
     pub device: String,
     pub device_channels: u16,
     pub sample_rate: u32,
-    /// Sample format the output stream was opened with, e.g. `f32` or `i16`.
     pub sample_format: String,
     pub buffer_frames_min: u32,
     pub buffer_frames_max: u32,
@@ -21,9 +18,7 @@ pub struct Report {
     pub seconds_requested: u32,
     pub frames_rendered: u64,
     pub callbacks: u64,
-    /// Time between consecutive output callbacks, by the monotonic clock.
     pub callback_interval_ms: Stats,
-    /// Every error the audio backend reported while the streams were running.
     pub stream_errors: Vec<String>,
     /// Things the backend said that do not make the run invalid, e.g. real-time priority refused.
     pub notes: Vec<String>,
@@ -52,14 +47,11 @@ pub struct Loopback {
     pub click_channel: Option<u16>,
     pub frames_decoded: u64,
     pub frame_errors: u64,
-    /// Distance between consecutive decoded frame boundaries.
     pub frame_length_samples: Stats,
-    /// Where each click landed relative to the nearest LTC frame boundary.
     pub click_to_frame_offset_samples: Option<Stats>,
     /// Clicks with no decoded frame boundary within half a frame, left out of the offset.
     /// One at the very start is normal: capture begins before the first LTC frame is decoded.
     pub clicks_unmatched: u64,
-    /// Times the backend said captured audio was lost on the loopback input.
     pub capture_overruns: u64,
 }
 
@@ -70,7 +62,6 @@ pub struct Verdict {
 }
 
 impl Report {
-    /// The report as the JSON text written to the `--report` file.
     pub fn to_json(&self) -> Result<String, String> {
         serde_json::to_string_pretty(self)
             .map_err(|e| format!("cannot turn the report into JSON: {e}"))
@@ -78,7 +69,6 @@ impl Report {
 }
 
 impl Verdict {
-    /// The one-line summary printed at the end of a run.
     pub fn line(&self) -> String {
         let word = if self.pass { "PASS" } else { "FAIL" };
         if self.reasons.is_empty() {
@@ -92,7 +82,7 @@ impl Verdict {
 /// The music must stay within this many samples of the same spot relative to the LTC (+/-1 sample).
 const MAX_CLICK_OFFSET_SPREAD: f64 = 2.0;
 
-/// Minimum, mean, 99th percentile (nearest rank) and maximum. All zero for an empty slice.
+/// p99 is nearest rank. All zero for an empty slice.
 pub fn stats(values: &[f64]) -> Stats {
     if values.is_empty() {
         return Stats {
@@ -121,13 +111,9 @@ const LTC_FRAMES_ALLOWED_MISSING: u64 = 5;
 /// captured signal is good to one sample.
 const FRAME_LENGTH_TOLERANCE: f64 = 1.0;
 
-/// Counts the times between output callbacks that were longer than the audio a full device
-/// buffer holds: by then the device had nothing left to play.
-///
-/// This only works where the device keeps more than it asks for per callback (WASAPI: each
-/// callback refills the whole buffer, the first one from empty). Where every callback asks for
-/// the same amount the buffer is one period long and the answer is `None`. The first interval
-/// is left out: it spans the moment the stream is started.
+/// Callback gaps longer than a full device buffer lasts: the device had nothing left to play.
+/// `None` when every callback asks for the same amount (the buffer is one period, so jitter
+/// would count); the first gap spans the stream start and is left out.
 pub fn count_long_gaps(
     intervals_ms: &[f64],
     buffer_frames_min: u32,
@@ -142,7 +128,6 @@ pub fn count_long_gaps(
     Some(long.count() as u64)
 }
 
-/// Applies the phase 0 pass criteria from the design to a finished run.
 pub fn judge(report: &Report) -> Verdict {
     let mut failures = Vec::new();
     let mut remarks = Vec::new();

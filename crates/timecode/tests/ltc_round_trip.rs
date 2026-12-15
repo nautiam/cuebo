@@ -4,7 +4,6 @@
 use timecode::ltc::{render_ltc, DecodedFrame, LtcDecoder};
 use timecode::{sample_at_frame, FrameRate, Timecode};
 
-/// Renders `seconds` of LTC one second at a time and feeds it to a fresh decoder.
 fn decode_stream(
     first: i64,
     origin: u64,

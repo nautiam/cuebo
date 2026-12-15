@@ -6,7 +6,6 @@ use timecode::FrameRate;
 
 use crate::report::{stats, Loopback};
 
-/// A click channel sample above this level is part of a click.
 const CLICK_THRESHOLD: f32 = 0.1;
 
 pub struct LoopbackAnalyzer {
@@ -22,7 +21,6 @@ pub struct LoopbackAnalyzer {
     /// A click only counts as a new onset after this much quiet.
     quiet_needed: u64,
     quiet_run: u64,
-    /// Click onsets still waiting for a frame boundary at or after them.
     pending_onsets: Vec<u64>,
     click_offsets: Vec<f64>,
     /// A click further than this from every frame boundary has no LTC to be measured against.
@@ -55,7 +53,6 @@ impl LoopbackAnalyzer {
         }
     }
 
-    /// Feeds one block of the captured LTC channel and, sample for sample, the click channel.
     pub fn push(&mut self, ltc: &[f32], click: &[f32]) {
         let day = self.rate.frames_per_day();
         for frame in self.decoder.push(ltc) {
@@ -92,18 +89,15 @@ impl LoopbackAnalyzer {
         self.samples_seen += ltc.len() as u64;
     }
 
-    /// LTC frames decoded so far.
     pub fn frames_decoded(&self) -> u64 {
         self.frames_decoded
     }
 
-    /// Clicks heard so far on the click channel.
     pub fn clicks_detected(&self) -> u64 {
         self.clicks_detected
     }
 
-    /// Matches each waiting click onset with the nearest frame boundary. An onset is only
-    /// matched once a boundary at or after it is known, unless `flush` forces it.
+    /// An onset is matched only once a frame boundary at or after it is known, unless `flush`.
     fn resolve_onsets(&mut self, flush: bool) {
         let Some(&latest_end) = self.frame_ends.last() else {
             return;

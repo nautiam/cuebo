@@ -1,14 +1,9 @@
-//! Decoding LTC audio back into timecode frames.
-//!
-//! The decoder does not need to know the frame rate or the signal polarity. It watches for
-//! level transitions and measures the distance between them: one bit-length apart means a 0,
-//! two half-bit-lengths apart mean a 1. Bits are shifted into an 80-bit register, and a frame
-//! is reported each time the register ends with the sync word.
+//! LTC decoder. Needs neither frame rate nor polarity: it times level transitions (one bit length
+//! apart is a 0, two half lengths a 1) and reports a frame when the last 16 bits are the sync word.
 
 use crate::ltc::word::{timecode_from_word, LTC_BITS, LTC_SYNC};
 use crate::Timecode;
 
-/// One decoded LTC frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DecodedFrame {
     pub timecode: Timecode,
@@ -29,7 +24,6 @@ const RECALIBRATE_RATIO: f32 = 1.5;
 const HYSTERESIS_RATIO: f32 = 0.2;
 /// Signals below this level are treated as silence.
 const MIN_LEVEL: f32 = 1e-4;
-/// Time constant of the peak follower, in seconds.
 const PEAK_DECAY_SECONDS: f32 = 0.05;
 
 pub struct LtcDecoder {
@@ -41,7 +35,6 @@ pub struct LtcDecoder {
     last_transition: Option<u64>,
     intervals: [u32; INTERVAL_HISTORY],
     interval_index: usize,
-    /// A half bit has been seen and its second half is expected next.
     half_bit_pending: bool,
     /// The most recent 80 bits; bit 79 is the newest.
     register: u128,
@@ -71,7 +64,6 @@ impl LtcDecoder {
         }
     }
 
-    /// Feeds more audio and returns the frames completed by it.
     pub fn push(&mut self, samples: &[f32]) -> Vec<DecodedFrame> {
         let mut frames = Vec::new();
         for &sample in samples {
@@ -106,9 +98,8 @@ impl LtcDecoder {
         let previous = self.last_transition.replace(index)?;
         let interval = (index - previous).min(u32::MAX as u64) as u32;
 
-        // Until the first full-length interval arrives, the two halves of a 1 bit look like two
-        // bits. An interval clearly longer than anything seen so far shows that happened (or that
-        // the signal was interrupted): the bits collected until now cannot be trusted.
+        // Before the first full-length interval, the halves of a 1 bit look like two bits. An
+        // interval clearly longer than any seen so far means the bits so far cannot be trusted.
         let longest_so_far = *self.intervals.iter().max().unwrap_or(&0);
         if interval as f32 > longest_so_far as f32 * RECALIBRATE_RATIO {
             self.bits_seen = 0;
