@@ -93,7 +93,7 @@ Một bảng cho mỗi màn hình trong phạm vi (màn hình khởi động, da
 
 - [ ] **Step 3: Đối chiếu bốn giá trị giả định của kế hoạch này**
 
-Offset mặc định của track mới (`00:00:00:00`), "quay về điểm bắt đầu khi dừng" mặc định tắt, phím `,` đưa kim về đầu pre-roll, bánh xe chuột cuộn ngang và Ctrl/Cmd + bánh xe để zoom. Nếu tài liệu của họ nói khác thì giá trị của họ thắng: sửa task tương ứng và ghi `Ruling:` vào sổ. Nếu họ không nói thì giữ và ghi vào `docs/known-differences.md` mục "Assumed defaults".
+Offset mặc định của track mới (`00:00:00:00`), "quay về điểm bắt đầu khi dừng" mặc định tắt, phím `,` đưa kim về đầu pre-roll, bánh xe chuột cuộn ngang và Ctrl/Cmd + bánh xe để zoom. (Kết quả đối chiếu: zoom của họ là Option + cuộn và chụm ngón, Task 9 đã sửa theo; ba giá trị còn lại họ không nêu.) Nếu tài liệu của họ nói khác thì giá trị của họ thắng: sửa task tương ứng và ghi `Ruling:` vào sổ. Nếu họ không nói thì giữ và ghi vào `docs/known-differences.md` mục "Assumed defaults".
 
 - [ ] **Step 4: Commit**
 
@@ -667,7 +667,8 @@ Hành vi:
 - Trục thời gian chạy từ đầu pre-roll tới hết file. Vùng pre-roll tô nền khác, không có waveform.
 - Nhãn thước là timecode của track (đã cộng offset, quay vòng 24 giờ), dạng `HH:MM:SS:FF`. Bước vạch chính chọn trong 1, 5, 10 khung; 1, 5, 10, 30 giây; 1, 5, 10 phút, sao cho hai nhãn cách nhau ít nhất 90 px; vạch phụ chia vạch chính làm 5 hoặc 2 phần.
 - Bấm hoặc kéo trên thước và waveform đưa kim tới vị trí đó, bắt vào biên khung gần nhất.
-- Bánh xe chuột cuộn ngang; Ctrl/Cmd + bánh xe zoom quanh con trỏ; bấm đúp thước thì vừa khít cả track.
+- Bánh xe chuột cuộn ngang; Alt/Option + bánh xe và chụm ngón (trình duyệt báo là Ctrl + bánh xe) zoom quanh con trỏ; bấm đúp thước thì vừa khít cả track.
+- Cuộn hoặc zoom tay khi đang phát thì tạm ngừng bám kim; bám lại khi kim về trong khung nhìn hoặc khi bấm Play.
 - `Overview` (dải dưới waveform): cả track thu nhỏ, khung nhìn hiện tại là một hộp kéo được; kéo hai mép hộp để zoom.
 - Canvas vẽ theo `devicePixelRatio`; vẽ lại khi đổi kích thước.
 

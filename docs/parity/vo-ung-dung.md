@@ -1,0 +1,131 @@
+# Đối chiếu với CuePoints V2: vỏ ứng dụng
+
+Phạm vi: các màn hình của kế hoạch 3 (`docs/superpowers/plans/2026-12-15-app-shell-and-project.md`). Nguồn là tài liệu công khai của CuePoints, đọc ngày 2026-12-15, mô tả lại bằng lời của dự án. "Không nêu" nghĩa là các trang đã đọc không nói tới.
+
+Trạng thái: `giống`, `khác có chủ ý`, `giả định` (họ không nêu, Cuebo tự chọn; ghi ở `docs/known-differences.md`), `kế hoạch 4`, `chờ lõi phát`, `về sau`.
+
+Nguồn:
+
+- [docs]: https://cuepoints.com/docs
+- [tracks]: https://cuepoints.com/docs/tracks-media
+- [playback]: https://cuepoints.com/docs/playback
+- [keys]: https://cuepoints.com/docs/keyboard-shortcuts
+- [cues]: https://cuepoints.com/docs/cues
+- [timecode]: https://cuepoints.com/docs/timecode
+- [home]: https://cuepoints.com
+
+Chưa đọc: templates, audio-output, osc, recording, collaboration, licences, importing. Đọc khi làm kế hoạch có tính năng tương ứng.
+
+## Màn hình khởi động và dự án
+
+| Hành vi | CuePoints | Cuebo | Trạng thái |
+|---|---|---|---|
+| Danh sách dự án gần đây | Có, ở một bên màn hình khởi động [docs] | Có | giống |
+| New Project, Open | Có [docs] | Có | giống |
+| Chọn template khi tạo dự án | Có [docs] | Chưa có | kế hoạch 4 |
+| Trạng thái đăng nhập, bản Viewer giới hạn 10 cue | Có [docs] | Không có tài khoản, không giới hạn | khác có chủ ý |
+| Tự cập nhật, thông báo bản mới | Có [docs] | Không gọi mạng | khác có chủ ý |
+| Phần mở rộng file dự án | Không nêu | `.cuebo` | khác có chủ ý |
+| Hỏi khi đóng lúc chưa lưu | Không nêu | Save, Don't Save, Cancel | giả định |
+| Tự sao lưu | Không nêu ở các trang đã đọc | Chưa có | kế hoạch 4 |
+
+## Danh sách track
+
+| Hành vi | CuePoints | Cuebo | Trạng thái |
+|---|---|---|---|
+| Mỗi dòng: số thứ tự, tên, màu | Có [tracks] | Có | giống |
+| Thả nhiều file vào danh sách, mỗi file một track | Có [tracks] | Có, theo thứ tự tên file | giống |
+| Tên track lấy từ tên file | Có [tracks] | Có, bỏ phần mở rộng | giống |
+| Kéo để đổi thứ tự, số tự đánh lại | Có [tracks] | Có | giống |
+| Ba khe media mỗi track (chính, phụ 1, phụ 2), nhận âm thanh hoặc video | Có [tracks] | File dự án có đủ ba khe; giao diện chỉ dùng khe chính, chỉ âm thanh | về sau |
+| Hỏi media có sẵn LTC không khi tạo track | Có [tracks] [timecode] | Không hỏi; chưa có timecode vào | về sau |
+| Đặt màu track | Bấm phải hoặc menu Track [tracks] | Trong hộp thoại track | khác có chủ ý |
+| Nhân đôi track | Bấm phải [tracks] | Chưa có | kế hoạch 4 |
+| Thay file media của track | Bấm phải [tracks] | Trong hộp thoại track và hộp thoại chỉ lại file | giống |
+| Xóa track | Không nêu | Trong hộp thoại track, có xác nhận | giả định |
+| Đổi tên tại chỗ | Không nêu (đổi trong Edit track) | Bấm đúp tên, và trong hộp thoại | khác có chủ ý |
+| Cách hiện số và tên track (cài đặt) | Có [tracks] | Luôn hiện cả số và tên | kế hoạch 4 |
+| Định dạng file nhận | Không nêu | wav, mp3, flac, m4a, aac, ogg | giả định |
+
+## Hộp thoại track
+
+| Hành vi | CuePoints | Cuebo | Trạng thái |
+|---|---|---|---|
+| Mở bằng Edit hoặc Cmd+E | Có [tracks] | Có | giống |
+| Trường: Track Name, Offset, Framerate, Pre-roll | Có [tracks] | Có, thêm màu và file nhạc | giống |
+| Frame rate mặc định của track mới | Theo cài đặt, 30 FPS [tracks] | Theo cài đặt, 30 | giống |
+| Offset mặc định | Không nêu | `00:00:00:00` | giả định |
+| Pre-roll mặc định | Không nêu | 0 giây | giả định |
+| Các frame rate có trong danh sách | Không nêu | 24, 25, 29.97 DF, 30 | giả định |
+| Đổi offset, frame rate, pre-roll có hiệu lực ngay | Có [tracks] [timecode] | Có; cue giữ nguyên vị trí theo thời gian thật | giống |
+| Edit All Tracks (đi lần lượt từng track) | Có [tracks] | Chưa có | kế hoạch 4 |
+| Bật bộ phát LTC theo track | Có [timecode] | Chưa có | chờ lõi phát |
+
+## Waveform và thước
+
+| Hành vi | CuePoints | Cuebo | Trạng thái |
+|---|---|---|---|
+| Zoom bằng Option + cuộn | Có [playback] | Alt/Option + bánh xe | giống |
+| Zoom bằng chụm ngón trên trackpad | Có [playback] | Có (trình duyệt báo là Ctrl + bánh xe) | giống |
+| Vùng zoom dưới waveform, kéo hai đầu để zoom, kéo thân để cuộn | Có [playback] | Có | giống |
+| Cuộn ngang bằng hai ngón | Có [playback] | Có; bánh xe dọc cũng cuộn ngang | giống |
+| Bám theo kim khi phát; cuộn hoặc zoom tay thì tạm ngừng bám | Có [playback] | Có; bám lại khi kim về trong khung nhìn hoặc khi bấm Play | giống |
+| Kéo dưới waveform để đổi chiều cao | Có [playback] | Chưa có | kế hoạch 4 |
+| Nội dung thước | Không nêu | Timecode của track `HH:MM:SS:FF`, đã cộng offset | giả định |
+| Bấm vào waveform để đưa kim tới | Không nêu | Có, bắt vào biên khung | giả định |
+| Bấm đúp thước để vừa khít cả track | Không nêu | Có | giả định |
+| Timeline Breakdown | Có, menu Tools, Cmd+T [playback] | Chưa có | kế hoạch 4 |
+| Chế độ căn media (Cmd+L) | Có [tracks] | Chưa có | về sau |
+
+## Thanh điều khiển phát
+
+| Hành vi | CuePoints | Cuebo | Trạng thái |
+|---|---|---|---|
+| Play/Pause | Có [playback] | Có | giống |
+| Thanh vị trí kéo được | Có [playback] | Có | giống |
+| Về đầu track | Có [playback] | Có | giống |
+| Tới cuối track | Có [playback] | Chưa có | kế hoạch 4 |
+| "Loopback to Start Point on Pause": khi tạm dừng, kim về chỗ bắt đầu phát | Có, phím R; mặc định không nêu [playback] [cues] | Có, phím R; mặc định tắt | giả định |
+| Vòng lặp A–B | Có [playback] | Chưa có | chờ lõi phát |
+| Âm lượng (chỉ nhạc, không đụng timecode) | Có [playback] | Chưa có | chờ lõi phát |
+| Thời gian đã qua và còn lại | Không nêu bằng lời | Có, `m:ss` | giả định |
+
+## Đồng hồ timecode
+
+| Hành vi | CuePoints | Cuebo | Trạng thái |
+|---|---|---|---|
+| Đồng hồ lớn hiện timecode hiện tại | Có trong hình minh họa [home] | Có | giống |
+| Nhãn frame rate | Không nêu | `30 FPS`, `29.97 DF` | giả định |
+| Đếm ngược tới cue kế và từ cue trước | Có, là tùy chọn [cues] | Chưa có | kế hoạch 4 |
+| Kim thứ hai theo timecode vào | Có [home] | Chưa có | về sau |
+
+## Phím tắt trong phạm vi
+
+| Hành động | CuePoints [keys] | Cuebo | Trạng thái |
+|---|---|---|---|
+| Play/Pause | Space | Space | giống |
+| Lùi, tiến kim | ← →; Shift; Cmd | ← →; Shift; Cmd/Ctrl | giống |
+| Bước nhảy mặc định | Không nêu; ví dụ 1 khung, 10 khung, 5 giây | 1 khung, 10 khung, 5 giây | giả định |
+| Về đầu track | `,` ("về đầu track"; không nói về pre-roll) | `,` về đầu pre-roll | giả định |
+| Track trước, kế | `<` `>` | `<` `>` | giống |
+| Bật/tắt quay về điểm bắt đầu | R | R | giống |
+| New Track, Open, Save, Save As | Cmd+N, O, S, Shift+S | giống, Cmd thành Ctrl ngoài macOS | giống |
+| Sửa track | Cmd+E | Cmd/Ctrl+E | giống |
+| Settings | Cmd+, | Cmd/Ctrl+, | giống |
+| Undo, Redo | Cmd+Z, Cmd+Shift+Z | giống; thêm Ctrl+Y ngoài macOS | giống |
+| Giữ Option khi lùi/tiến để dời cả cue đang chọn | Có | Chưa có | kế hoạch 4 |
+| Gán lại phím | Nhóm phát và cue gán lại được; nhóm Cmd cố định | Chưa gán lại được | kế hoạch 4 |
+| Import bằng OCR (Cmd+Shift+O) | Có | Không làm | khác có chủ ý |
+
+## Cài đặt
+
+| Hành vi | CuePoints | Cuebo | Trạng thái |
+|---|---|---|---|
+| Tracks: frame rate mặc định cho track mới | Có, 30 FPS [tracks] | Có, 30 | giống |
+| Tracks: pre-roll mặc định | Không nêu | Có, 0 giây | khác có chủ ý |
+| Tracks: cách hiện số và tên track | Có [tracks] | Chưa có | kế hoạch 4 |
+| Tracks: về đầu khi đổi track (On/Off) | Có; mặc định không nêu, họ gợi ý On [tracks] | Luôn về đầu | kế hoạch 4 |
+| Tracks: ẩn/hiện loại cue theo track hay theo dự án | Có [tracks] [cues] | Chưa có | kế hoạch 4 |
+| Mục CuePoints, Shortcuts | Có [cues] [keys] | Chưa có | kế hoạch 4 |
+| Mục Audio Output, Timecode | Có [timecode] | Chưa có | chờ lõi phát |
+| Language | Không có | English, Tiếng Việt | khác có chủ ý |
