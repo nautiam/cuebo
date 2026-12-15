@@ -56,6 +56,14 @@ pub struct Verdict {
     pub reasons: Vec<String>,
 }
 
+impl Report {
+    /// The report as the JSON text written to the `--report` file.
+    pub fn to_json(&self) -> Result<String, String> {
+        serde_json::to_string_pretty(self)
+            .map_err(|e| format!("cannot turn the report into JSON: {e}"))
+    }
+}
+
 impl Verdict {
     /// The one-line summary printed at the end of a run.
     pub fn line(&self) -> String {
@@ -258,7 +266,7 @@ mod tests {
 
     #[test]
     fn report_serializes_to_json() {
-        let json = serde_json::to_string_pretty(&sample_report()).unwrap();
+        let json = sample_report().to_json().unwrap();
         for key in [
             "\"device_channels\"",
             "\"callback_interval_ms\"",
