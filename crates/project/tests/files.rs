@@ -1,0 +1,425 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use cuebo_project::{
+    load, relative_to, resolve_media, save, validate, MediaRef, MediaSlot, Project, ProjectError,
+};
+use tempfile::TempDir;
+use unicode_normalization::UnicodeNormalization;
+
+fn fixture_text() -> String {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/project-v1.cuebo");
+    fs::read_to_string(path).unwrap()
+}
+
+/// A temp folder holding the fixture as `show.cuebo`, without its media.
+fn show_dir() -> (TempDir, PathBuf) {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("show.cuebo");
+    fs::write(&path, fixture_text()).unwrap();
+    (dir, path)
+}
+
+fn fixture_project() -> Project {
+    let (_dir, path) = show_dir();
+    load(&path).unwrap().project
+}
+
+fn touch(path: &Path) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, b"audio").unwrap();
+}
+
+fn text(path: &Path) -> String {
+    path.to_str().unwrap().to_string()
+}
+
+fn invalid_reason(project: &Project) -> String {
+    match validate(project) {
+        Err(ProjectError::Invalid(reason)) => reason,
+        other => panic!("expected Invalid, got {other:?}"),
+    }
+}
+
+#[test]
+fn fixture_loads_and_saves_back_identically() {
+    let (dir, path) = show_dir();
+    let loaded = load(&path).unwrap();
+    assert_eq!(loaded.project.tracks.len(), 2);
+    assert_eq!(loaded.project.cue_types.len(), 7);
+    assert_eq!(loaded.project.cues.len(), 3);
+    assert_eq!(loaded.project.tracks[0].name, "Mở màn");
+    assert_eq!(loaded.project.cues[1].number.as_deref(), Some("10.5"));
+
+    let copy = dir.path().join("copy.cuebo");
+    save(&copy, &loaded.project).unwrap();
+    assert_eq!(fs::read_to_string(copy).unwrap(), fixture_text());
+}
+
+#[test]
+fn load_reports_each_media_slot_in_use() {
+    let (dir, path) = show_dir();
+    let missing = load(&path).unwrap();
+    assert_eq!(missing.media.len(), 1);
+    assert_eq!(missing.media[0].track_id, "track-1");
+    assert_eq!(missing.media[0].slot, MediaSlot::Main);
+    assert_eq!(missing.media[0].resolved_path, None);
+
+    let audio = dir.path().join("audio").join("Mở màn.wav");
+    touch(&audio);
+    let found = load(&path).unwrap();
+    assert_eq!(
+        found.media[0].resolved_path.as_deref(),
+        Some(audio.as_path())
+    );
+}
+
+#[test]
+fn media_resolves_relative_first_then_absolute() {
+    let dir = TempDir::new().unwrap();
+    let project_dir = dir.path().join("project");
+    let near = project_dir.join("audio").join("a.wav");
+    let far = dir.path().join("elsewhere").join("a.wav");
+    let media = MediaRef {
+        relative_path: Some("audio/a.wav".into()),
+        absolute_path: text(&far),
+    };
+
+    fs::create_dir_all(&project_dir).unwrap();
+    assert_eq!(resolve_media(&project_dir, &media), None);
+
+    touch(&far);
+    assert_eq!(resolve_media(&project_dir, &media), Some(far.clone()));
+
+    touch(&near);
+    assert_eq!(resolve_media(&project_dir, &media), Some(near));
+}
+
+#[test]
+fn moved_project_folder_still_finds_media() {
+    let (dir, path) = show_dir();
+    touch(&dir.path().join("audio").join("Mở màn.wav"));
+
+    let moved = TempDir::new().unwrap();
+    let new_root = moved.path().join("tour");
+    fs::create_dir_all(new_root.join("audio")).unwrap();
+    fs::copy(&path, new_root.join("show.cuebo")).unwrap();
+    fs::copy(
+        dir.path().join("audio").join("Mở màn.wav"),
+        new_root.join("audio").join("Mở màn.wav"),
+    )
+    .unwrap();
+    drop(dir);
+
+    let loaded = load(&new_root.join("show.cuebo")).unwrap();
+    let expected = new_root.join("audio").join("Mở màn.wav");
+    assert_eq!(
+        loaded.media[0].resolved_path.as_deref(),
+        Some(expected.as_path())
+    );
+    // The stale absolute path from the old machine is replaced by where the file is now.
+    let main = loaded.project.tracks[0].media.main.as_ref().unwrap();
+    assert_eq!(main.absolute_path, text(&expected));
+}
+
+#[test]
+fn saving_a_moved_project_keeps_its_working_relative_path() {
+    let (dir, path) = show_dir();
+    touch(&dir.path().join("audio").join("Mở màn.wav"));
+    let loaded = load(&path).unwrap();
+    save(&path, &loaded.project).unwrap();
+
+    let again = load(&path).unwrap();
+    let main = again.project.tracks[0].media.main.as_ref().unwrap();
+    assert_eq!(main.relative_path.as_deref(), Some("audio/Mở màn.wav"));
+    assert!(again.media[0].resolved_path.is_some());
+}
+
+#[test]
+fn relative_path_written_on_windows_resolves_elsewhere() {
+    let dir = TempDir::new().unwrap();
+    let audio = dir.path().join("audio").join("Mở màn.wav");
+    touch(&audio);
+    let media = MediaRef {
+        relative_path: Some("audio\\Mở màn.wav".into()),
+        absolute_path: "C:\\Shows\\Demo\\audio\\Mở màn.wav".into(),
+    };
+    assert_eq!(resolve_media(dir.path(), &media), Some(audio));
+}
+
+#[test]
+fn save_rewrites_relative_paths_from_the_new_location() {
+    let dir = TempDir::new().unwrap();
+    let audio = dir.path().join("show").join("audio").join("a.wav");
+    touch(&audio);
+    let mut project = fixture_project();
+    project.tracks[0].media.main = Some(MediaRef {
+        relative_path: None,
+        absolute_path: text(&audio),
+    });
+
+    let first = dir.path().join("show").join("a.cuebo");
+    save(&first, &project).unwrap();
+    let main = load(&first).unwrap().project.tracks[0]
+        .media
+        .main
+        .clone()
+        .unwrap();
+    assert_eq!(main.relative_path.as_deref(), Some("audio/a.wav"));
+
+    let second = dir.path().join("show").join("versions").join("b.cuebo");
+    fs::create_dir_all(second.parent().unwrap()).unwrap();
+    save(&second, &project).unwrap();
+    let main = load(&second).unwrap().project.tracks[0]
+        .media
+        .main
+        .clone()
+        .unwrap();
+    assert_eq!(main.relative_path.as_deref(), Some("../audio/a.wav"));
+    assert_eq!(main.absolute_path, text(&audio));
+}
+
+#[test]
+fn media_outside_the_project_tree_keeps_a_relative_path_with_dotdot() {
+    let dir = TempDir::new().unwrap();
+    let base = dir.path().join("projects").join("tour");
+    let target = dir.path().join("library").join("song.wav");
+    assert_eq!(
+        relative_to(&base, &target).as_deref(),
+        Some("../../library/song.wav")
+    );
+    assert_eq!(
+        relative_to(&base, &base.join("song.wav")).as_deref(),
+        Some("song.wav")
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn relative_to_is_none_across_windows_drives() {
+    assert_eq!(
+        relative_to(Path::new("C:\\a"), Path::new("D:\\b\\c.wav")),
+        None
+    );
+    assert_eq!(
+        relative_to(Path::new("C:\\a"), Path::new("C:\\b\\c.wav")).as_deref(),
+        Some("../b/c.wav")
+    );
+}
+
+#[test]
+fn unicode_names_round_trip_in_nfc_and_nfd() {
+    let nfc: String = "Mở màn.wav".nfc().collect();
+    let nfd: String = "Mở màn.wav".nfd().collect();
+    assert_ne!(nfc, nfd);
+
+    for (on_disk, in_project) in [(&nfc, &nfd), (&nfd, &nfc), (&nfc, &nfc)] {
+        let dir = TempDir::new().unwrap();
+        touch(&dir.path().join("audio").join(on_disk));
+        let media = MediaRef {
+            relative_path: Some(format!("audio/{in_project}")),
+            absolute_path: "/nowhere/a.wav".into(),
+        };
+        let found = resolve_media(dir.path(), &media).expect("media not found");
+        assert!(found.exists());
+    }
+
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join(format!("{nfd}.cuebo"));
+    let project = fixture_project();
+    save(&path, &project).unwrap();
+    assert_eq!(load(&path).unwrap().project, project);
+}
+
+#[test]
+fn not_json_is_not_a_project() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("a.cuebo");
+    for content in ["", "RIFF....WAVE", "{ \"format\": "] {
+        fs::write(&path, content).unwrap();
+        assert_eq!(load(&path).unwrap_err(), ProjectError::NotAProject);
+    }
+}
+
+#[test]
+fn other_json_is_not_a_project() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("a.cuebo");
+    for content in [
+        "{\"format\":\"x\",\"schemaVersion\":1}",
+        "{\"tracks\":[]}",
+        "[1,2]",
+        "42",
+    ] {
+        fs::write(&path, content).unwrap();
+        assert_eq!(load(&path).unwrap_err(), ProjectError::NotAProject);
+    }
+}
+
+#[test]
+fn newer_schema_is_refused_with_its_number() {
+    let (_dir, path) = show_dir();
+    let newer = fixture_text().replace("\"schemaVersion\": 1", "\"schemaVersion\": 2");
+    fs::write(&path, newer).unwrap();
+    assert_eq!(
+        load(&path).unwrap_err(),
+        ProjectError::NewerVersion { found: 2 }
+    );
+}
+
+#[test]
+fn a_project_without_a_usable_version_is_invalid() {
+    let (_dir, path) = show_dir();
+    for bad in ["\"schemaVersion\": 0", "\"schemaVersion\": \"1\""] {
+        fs::write(&path, fixture_text().replace("\"schemaVersion\": 1", bad)).unwrap();
+        assert!(matches!(load(&path).unwrap_err(), ProjectError::Invalid(_)));
+    }
+}
+
+#[test]
+fn unknown_fields_are_ignored() {
+    let (_dir, path) = show_dir();
+    let extra = fixture_text()
+        .replace(
+            "\"schemaVersion\": 1,",
+            "\"schemaVersion\": 1,\n  \"madeWith\": \"x\",",
+        )
+        .replace(
+            "\"hidden\": false,",
+            "\"hidden\": false,\n      \"shortcut\": 3,",
+        );
+    fs::write(&path, extra).unwrap();
+    assert_eq!(load(&path).unwrap().project, fixture_project());
+}
+
+#[test]
+fn missing_file_is_io() {
+    let dir = TempDir::new().unwrap();
+    assert!(matches!(
+        load(&dir.path().join("none.cuebo")).unwrap_err(),
+        ProjectError::Io(_)
+    ));
+}
+
+#[test]
+fn invalid_documents_name_the_problem() {
+    let base = fixture_project();
+
+    let mut p = base.clone();
+    p.tracks[1].id = "track-1".into();
+    assert!(invalid_reason(&p).contains("track-1"));
+
+    let mut p = base.clone();
+    p.cues[0].track_id = "gone".into();
+    assert!(invalid_reason(&p).contains("gone"));
+
+    let mut p = base.clone();
+    p.cues[0].type_id = "no-type".into();
+    assert!(invalid_reason(&p).contains("no-type"));
+
+    for color in ["blue", "#12345", "#GGGGGG", "#1234567"] {
+        let mut p = base.clone();
+        p.tracks[0].color = color.into();
+        assert!(invalid_reason(&p).contains(color), "{color}");
+    }
+
+    let mut p = base.clone();
+    p.tracks[0].offset_frames = 2_592_000;
+    assert!(invalid_reason(&p).contains("offset"));
+
+    for pre_roll in [-1.0, 3600.5, f64::NAN] {
+        let mut p = base.clone();
+        p.tracks[0].pre_roll_seconds = pre_roll;
+        assert!(invalid_reason(&p).contains("pre-roll"), "{pre_roll}");
+    }
+
+    let mut p = base.clone();
+    p.cues[1].fade_up = Some(-1.0);
+    assert!(invalid_reason(&p).contains("fade"));
+
+    let mut p = base.clone();
+    p.cue_types[0].id.clear();
+    assert!(invalid_reason(&p).contains("id"));
+
+    assert_eq!(validate(&base), Ok(()));
+}
+
+#[test]
+fn values_the_file_format_cannot_hold_are_invalid_on_load() {
+    let (_dir, path) = show_dir();
+    for (from, to) in [
+        ("\"frameRate\": \"30\"", "\"frameRate\": \"60\""),
+        ("\"frame\": 300", "\"frame\": -3"),
+        ("\"offsetFrames\": 108000", "\"offsetFrames\": 9999999"),
+    ] {
+        fs::write(&path, fixture_text().replace(from, to)).unwrap();
+        assert!(
+            matches!(load(&path).unwrap_err(), ProjectError::Invalid(_)),
+            "{to}"
+        );
+    }
+}
+
+#[test]
+fn save_refuses_an_invalid_project_and_writes_nothing() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("a.cuebo");
+    let mut project = fixture_project();
+    project.cues[0].track_id = "gone".into();
+    assert!(matches!(
+        save(&path, &project),
+        Err(ProjectError::Invalid(_))
+    ));
+    assert!(!path.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn failed_save_leaves_the_old_file_untouched() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (dir, path) = show_dir();
+    let mut project = fixture_project();
+    project.tracks[0].name = "changed".into();
+
+    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o555)).unwrap();
+    let result = save(&path, &project);
+    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o755)).unwrap();
+
+    assert!(matches!(result, Err(ProjectError::Io(_))));
+    assert_eq!(fs::read_to_string(&path).unwrap(), fixture_text());
+}
+
+#[test]
+fn save_leaves_no_temp_file_behind() {
+    let (dir, path) = show_dir();
+    save(&path, &fixture_project()).unwrap();
+    save(&dir.path().join("second.cuebo"), &fixture_project()).unwrap();
+    let mut names: Vec<String> = fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["second.cuebo", "show.cuebo"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_new_project_file_is_readable_by_others_and_an_old_one_keeps_its_mode() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("a.cuebo");
+    save(&path, &fixture_project()).unwrap();
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o644
+    );
+
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    save(&path, &fixture_project()).unwrap();
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}
