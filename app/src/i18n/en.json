@@ -86,7 +86,9 @@
     "recent": "Recent projects",
     "noRecent": "Projects you open or save will be listed here.",
     "removeRecent": "Remove from list",
-    "tagline": "Place cues on music. Send timecode."
+    "tagline": "Place cues on music. Send timecode.",
+    "cueTypes": "Cue types",
+    "defaultTypes": "Default cue types"
   },
   "unsaved": {
     "title": "Save changes to {{name}}?",
@@ -106,7 +108,10 @@
     "exists": "A file with this name already exists.",
     "dismiss": "Dismiss",
     "opening": "Could not open {{name}}",
-    "saving": "Could not save {{name}}"
+    "saving": "Could not save {{name}}",
+    "readingTemplate": "Could not read the template {{name}}",
+    "notATemplate": "This is not a Cuebo template.",
+    "invalidName": "This name cannot be used as a file name."
   },
   "trackDialog": {
     "newTitle": "New Track",
@@ -249,5 +254,24 @@
   },
   "layout": {
     "resizeWaveform": "Resize the waveform"
+  },
+  "templates": {
+    "save": "Save Template…",
+    "load": "Load Template…",
+    "saveTitle": "Save Template",
+    "name": "Template name",
+    "saveButton": "Save",
+    "replaceTitle": "Replace the template {{name}}?",
+    "replaceBody": "The cue types saved in it are replaced with this project's.",
+    "replace": "Replace",
+    "invalidName": "A template name cannot contain / \\ : * ? \" < > |, start or end with a space or a dot, be a device name such as CON or COM1, or be longer than 80 characters.",
+    "saved": "Saved the template {{name}}.",
+    "loadTitle": "Load Template",
+    "loadButton": "Load",
+    "none": "No templates yet. Save one with Save Template… in the project menu.",
+    "loadHint": "Cue types the project already has are skipped.",
+    "loaded_one": "Added {{count}} cue type from {{name}}.",
+    "loaded_other": "Added {{count}} cue types from {{name}}.",
+    "alreadyThere": "Every cue type in {{name}} is already there."
   }
 }

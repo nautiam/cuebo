@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import "../components/ui.css";
 import { DEFAULT_CUE_TYPES } from "../document/defaults";
@@ -16,6 +17,20 @@ export function StartScreen() {
   const { t } = useTranslation();
   const { backend, lifecycle } = useServices();
   const recents = useSettings((state) => state.settings.recentProjects);
+  const [templates, setTemplates] = useState<string[]>([]);
+  // "" stands for the default cue types.
+  const [template, setTemplate] = useState("");
+
+  useEffect(() => {
+    let current = true;
+    backend.listTemplates().then(
+      (names) => current && setTemplates(names),
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [backend]);
 
   return (
     <main className="start">
@@ -56,10 +71,24 @@ export function StartScreen() {
           <button
             type="button"
             className="button button-primary"
-            onClick={() => void lifecycle.newProject()}
+            onClick={() => void lifecycle.newProject(template || undefined)}
           >
             {t("project.new")}
           </button>
+          <select
+            className="start-template"
+            aria-label={t("start.cueTypes")}
+            title={t("start.cueTypes")}
+            value={template}
+            onChange={(event) => setTemplate(event.target.value)}
+          >
+            <option value="">{t("start.defaultTypes")}</option>
+            {templates.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
           <button type="button" className="button" onClick={() => void lifecycle.openProject()}>
             {t("project.open")}
           </button>

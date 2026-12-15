@@ -102,3 +102,21 @@ test("fileName handles / and \\ separators", () => {
   expect(backend.fileName("/a/b c.wav")).toBe("b c.wav");
   expect(backend.fileName("plain.wav")).toBe("plain.wav");
 });
+
+test("template names follow the same rules as the desktop shell", async () => {
+  const backend = new MemoryBackend();
+  for (const name of ["Tour 2027", "Đèn chính"]) {
+    await backend.saveTemplate(name, [], "create");
+  }
+  expect(await backend.listTemplates()).toEqual(["Tour 2027", "Đèn chính"]);
+  const refused = ["", "  ", ".", "..", "a/b", "a\\b", "a:b", "a*b", "a?b", 'a"b', "a<b", "a>b"];
+  refused.push("a|b", "a\nb", "a.", " a", "CON", "com1", "LPT9", "x".repeat(81));
+  for (const name of refused) {
+    await expect(backend.saveTemplate(name, [], "create")).rejects.toMatchObject({
+      code: "invalidName",
+    });
+  }
+  await expect(backend.saveTemplate("Tour 2027", [], "create")).rejects.toMatchObject({
+    code: "exists",
+  });
+});

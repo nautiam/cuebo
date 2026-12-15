@@ -122,6 +122,21 @@ test("commands carry their arguments", async () => {
     createNew: true,
   });
 
+  vi.mocked(invoke).mockResolvedValueOnce(["Tour"]);
+  expect(await backend.listTemplates()).toEqual(["Tour"]);
+  expect(invoke).toHaveBeenLastCalledWith("templates_list", undefined);
+  const types = [{ name: "Smoke", color: "#112233" }];
+  vi.mocked(invoke).mockResolvedValueOnce(types);
+  expect(await backend.loadTemplate("Tour")).toBe(types);
+  expect(invoke).toHaveBeenLastCalledWith("template_load", { name: "Tour" });
+  vi.mocked(invoke).mockResolvedValueOnce(null);
+  await backend.saveTemplate("Tour", types, "create");
+  expect(invoke).toHaveBeenLastCalledWith("template_save", {
+    name: "Tour",
+    types,
+    createNew: true,
+  });
+
   vi.mocked(invoke).mockResolvedValueOnce(DEFAULT_SETTINGS);
   expect(await backend.loadSettings()).toBe(DEFAULT_SETTINGS);
   expect(invoke).toHaveBeenLastCalledWith("settings_load", undefined);

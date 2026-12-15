@@ -4,6 +4,12 @@ import { useSession } from "../project/session";
 import { useServices } from "../services";
 import { useSettings } from "../settings/store";
 
+const HEADINGS = {
+  open: "errors.opening",
+  save: "errors.saving",
+  template: "errors.readingTemplate",
+} as const;
+
 export function ErrorBanner() {
   const { t } = useTranslation();
   const { lifecycle } = useServices();
@@ -25,13 +31,13 @@ export function ErrorBanner() {
     );
   }
   const staleRecent =
-    notice.kind === "open" && notice.error.code === "io" && recents.includes(notice.path);
+    notice.kind === "open" && notice.error.code === "io" && recents.includes(notice.path)
+      ? notice.path
+      : null;
   return (
     <div className="banner" role="alert">
       <div className="banner-text">
-        <strong>
-          {t(notice.kind === "open" ? "errors.opening" : "errors.saving", { name: notice.name })}
-        </strong>
+        <strong>{t(HEADINGS[notice.kind], { name: notice.name })}</strong>
         {t(`errors.${notice.error.code}`)}
         <span className="banner-detail">{notice.error.message}</span>
       </div>
@@ -39,7 +45,7 @@ export function ErrorBanner() {
         <button
           type="button"
           className="button"
-          onClick={() => void lifecycle.removeRecent(notice.path)}
+          onClick={() => void lifecycle.removeRecent(staleRecent)}
         >
           {t("start.removeRecent")}
         </button>

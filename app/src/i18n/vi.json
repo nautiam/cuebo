@@ -86,7 +86,9 @@
     "recent": "Dự án gần đây",
     "noRecent": "Các dự án bạn mở hoặc lưu sẽ hiện ở đây.",
     "removeRecent": "Bỏ khỏi danh sách",
-    "tagline": "Đặt cue trên nhạc. Phát timecode."
+    "tagline": "Đặt cue trên nhạc. Phát timecode.",
+    "cueTypes": "Loại cue",
+    "defaultTypes": "Loại cue mặc định"
   },
   "unsaved": {
     "title": "Lưu thay đổi của {{name}}?",
@@ -106,7 +108,10 @@
     "exists": "Đã có file trùng tên.",
     "dismiss": "Đóng",
     "opening": "Không mở được {{name}}",
-    "saving": "Không lưu được {{name}}"
+    "saving": "Không lưu được {{name}}",
+    "readingTemplate": "Không đọc được template {{name}}",
+    "notATemplate": "Đây không phải file template của Cuebo.",
+    "invalidName": "Tên này không dùng làm tên file được."
   },
   "trackDialog": {
     "newTitle": "Track mới",
@@ -249,5 +254,24 @@
   },
   "layout": {
     "resizeWaveform": "Đổi chiều cao dạng sóng"
+  },
+  "templates": {
+    "save": "Lưu template…",
+    "load": "Nạp template…",
+    "saveTitle": "Lưu template",
+    "name": "Tên template",
+    "saveButton": "Lưu",
+    "replaceTitle": "Thay template {{name}}?",
+    "replaceBody": "Các loại cue lưu trong đó sẽ được thay bằng các loại của dự án này.",
+    "replace": "Thay",
+    "invalidName": "Tên template không được chứa / \\ : * ? \" < > |, không được bắt đầu hay kết thúc bằng khoảng trắng hoặc dấu chấm, không được là tên thiết bị như CON hay COM1, và dài tối đa 80 ký tự.",
+    "saved": "Đã lưu template {{name}}.",
+    "loadTitle": "Nạp template",
+    "loadButton": "Nạp",
+    "none": "Chưa có template nào. Lưu một template bằng Lưu template… trong menu dự án.",
+    "loadHint": "Loại cue dự án đã có thì bỏ qua.",
+    "loaded_one": "Đã thêm {{count}} loại cue từ {{name}}.",
+    "loaded_other": "Đã thêm {{count}} loại cue từ {{name}}.",
+    "alreadyThere": "Mọi loại cue trong {{name}} đều đã có."
   }
 }

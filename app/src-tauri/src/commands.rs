@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 use cuebo_media::{MediaError, MediaInfo, Peaks};
-use cuebo_project::{MediaStatus, Project, ProjectError};
+use cuebo_project::{MediaStatus, Project, ProjectError, TemplateType};
 use serde::Serialize;
 use tauri::ipc::Response;
 use tauri::{AppHandle, Manager};
@@ -32,6 +32,9 @@ impl From<ProjectError> for CommandError {
             ProjectError::NotAProject => "notAProject",
             ProjectError::NewerVersion { .. } => "newerVersion",
             ProjectError::Invalid(_) => "invalid",
+            ProjectError::InvalidName => "invalidName",
+            ProjectError::Exists => "exists",
+            ProjectError::NotATemplate => "notATemplate",
         };
         Self::new(code, error)
     }
@@ -87,6 +90,13 @@ fn config_dir(app: &AppHandle) -> Result<std::path::PathBuf, CommandError> {
         .map_err(|error| CommandError::new("io", error))
 }
 
+fn templates_dir(app: &AppHandle) -> Result<std::path::PathBuf, CommandError> {
+    app.path()
+        .document_dir()
+        .map(|dir| dir.join("Cuebo").join("Templates"))
+        .map_err(|error| CommandError::new("io", error))
+}
+
 // `async` keeps file access off the main thread, where a slow disk would freeze the window.
 #[tauri::command(async)]
 pub fn project_open(path: String) -> Result<OpenedProject, CommandError> {
@@ -113,6 +123,29 @@ pub async fn media_analyze(path: String) -> Result<Response, CommandError> {
     .map_err(|error| CommandError::new("decode", error))?;
     let (info, peaks) = analysis?;
     Ok(Response::new(analysis_bytes(&info, &peaks)))
+}
+
+#[tauri::command(async)]
+pub fn templates_list(app: AppHandle) -> Result<Vec<String>, CommandError> {
+    Ok(cuebo_project::list_templates(&templates_dir(&app)?))
+}
+
+#[tauri::command(async)]
+pub fn template_load(app: AppHandle, name: String) -> Result<Vec<TemplateType>, CommandError> {
+    Ok(cuebo_project::load_template(&templates_dir(&app)?, &name)?)
+}
+
+#[tauri::command(async)]
+pub fn template_save(
+    app: AppHandle,
+    name: String,
+    types: Vec<TemplateType>,
+    create_new: bool,
+) -> Result<(), CommandError> {
+    let dir = templates_dir(&app)?;
+    Ok(cuebo_project::save_template(
+        &dir, &name, &types, create_new,
+    )?)
 }
 
 #[tauri::command(async)]
@@ -191,6 +224,9 @@ mod tests {
             "newerVersion"
         );
         assert_eq!(code(ProjectError::Invalid("bad cue".into())), "invalid");
+        assert_eq!(code(ProjectError::InvalidName), "invalidName");
+        assert_eq!(code(ProjectError::Exists), "exists");
+        assert_eq!(code(ProjectError::NotATemplate), "notATemplate");
         let error = CommandError::from(ProjectError::NewerVersion { found: 2 });
         assert_eq!(
             serde_json::to_value(&error).unwrap(),

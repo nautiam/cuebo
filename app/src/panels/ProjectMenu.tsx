@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { Menu } from "../components/Menu";
 import { useServices } from "../services";
+import { useUi } from "./ui";
 
 export function ProjectMenu() {
   const { t } = useTranslation();
@@ -9,10 +10,12 @@ export function ProjectMenu() {
     <Menu
       label={t("project.menu")}
       items={[
-        [t("project.new"), lifecycle.newProject],
+        [t("project.new"), () => lifecycle.newProject()],
         [t("project.open"), () => lifecycle.openProject()],
         [t("project.save"), lifecycle.save],
         [t("project.saveAs"), lifecycle.saveAs],
+        [t("templates.save"), () => useUi.setState({ saveTemplateOpen: true })],
+        [t("templates.load"), () => useUi.setState({ loadTemplateOpen: true })],
         [t("project.close"), lifecycle.closeToStart],
       ]}
     />

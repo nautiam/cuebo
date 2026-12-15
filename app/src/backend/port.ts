@@ -142,7 +142,14 @@ export type BackendErrorCode =
   | "unsupportedMedia"
   | "decode"
   | "cancelled"
-  | "exists";
+  | "exists"
+  | "invalidName"
+  | "notATemplate";
+
+export interface TemplateType {
+  name: string;
+  color: string;
+}
 
 export interface BackendError {
   code: BackendErrorCode;
@@ -154,6 +161,10 @@ export interface Backend {
   /** With "create", a file already at `path` is left alone and the call fails with `exists`. */
   saveProject(path: string, project: ProjectDocument, mode?: "replace" | "create"): Promise<void>;
   analyzeMedia(path: string): Promise<MediaAnalysis>;
+  listTemplates(): Promise<string[]>;
+  loadTemplate(name: string): Promise<TemplateType[]>;
+  /** With "create", a template of that name is left alone and the call fails with `exists`. */
+  saveTemplate(name: string, types: TemplateType[], mode: "replace" | "create"): Promise<void>;
   loadSettings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<void>;
   pickProjectToOpen(): Promise<string | null>;

@@ -31,9 +31,11 @@ Cách tải bản dựng và vượt qua cảnh báo phần mềm chưa ký trê
 
 ## Màn hình khởi động
 
-Cuebo mở ra màn hình khởi động với hai nút và một danh sách:
+Cuebo mở ra màn hình khởi động với hai nút, một ô chọn và một danh sách:
 
-- **Dự án mới** tạo một dự án trống, chưa lưu, tên là *Chưa đặt tên*.
+- **Dự án mới** tạo một dự án trống, chưa lưu, tên là *Chưa đặt tên*. Ô **Loại cue** bên
+  cạnh cho dự án bắt đầu với bảy loại cue mặc định hoặc với các loại của một
+  [template](#template).
 - **Mở…** hỏi một file `.cuebo`.
 - **Dự án gần đây** liệt kê mười dự án bạn mở hoặc lưu gần nhất, mới nhất ở trên. Bấm
   vào một dự án để mở. **Bỏ khỏi danh sách** chỉ bỏ dự án khỏi danh sách, không xóa
@@ -82,6 +84,8 @@ Menu dự án (nút **⋯** phía trên danh sách track) có:
 | **Mở…** | Ctrl/Cmd+O | Mở một file `.cuebo`. |
 | **Lưu** | Ctrl/Cmd+S | Lưu vào file của dự án. Lần đầu sẽ hỏi nơi lưu. |
 | **Lưu thành…** | Ctrl/Cmd+Shift+S | Lưu ra file mới và làm việc tiếp trên file đó. |
+| **Lưu template…** | | Lưu các loại cue của dự án thành một [template](#template). |
+| **Nạp template…** | | Thêm các loại cue của một template mà dự án chưa có. |
 | **Đóng dự án** | | Quay về màn hình khởi động. |
 
 Nếu còn thay đổi chưa lưu khi bạn tạo, mở hay đóng dự án, hoặc đóng cửa sổ, Cuebo hỏi
@@ -240,6 +244,23 @@ loại mới. Tên loại không được trùng (không phân biệt hoa thư�
 Xóa một loại đang có cue thì Cuebo hỏi trước, và xóa luôn các cue đó. Loại đang khóa thì
 không xóa được: mở khóa trước đã. Mỗi thay đổi là một bước undo.
 
+### Template
+
+Template là một danh sách loại cue, gồm tên và màu, lưu trên máy để bắt đầu các dự án
+khác.
+
+- **⋯ › Lưu template…** trong menu dự án hỏi một cái tên rồi lưu mọi loại cue của dự án,
+  kể cả loại đang ẩn, theo đúng thứ tự. Tên trùng một template đã có thì hỏi trước khi
+  thay. Tên không được chứa `/ \ : * ? " < > |`, không được bắt đầu hay kết thúc bằng
+  khoảng trắng hoặc dấu chấm, không được là tên thiết bị như `CON` hay `COM1`, và dài tối
+  đa 80 ký tự.
+- **⋯ › Nạp template…** thêm các loại của template mà dự án chưa có (so tên, không phân
+  biệt hoa thường), thành một bước undo. Một thông báo cho biết đã thêm mấy loại.
+- Ở màn hình khởi động, chọn template trong ô **Loại cue** trước khi bấm **Dự án mới**.
+
+Mỗi template là một file `.cuebo-template` trong thư mục `Cuebo/Templates` của thư mục
+Documents. Chép file sang thư mục đó trên máy khác để dùng ở đó.
+
 ### Cue trên dạng sóng
 
 Mỗi cue hiện trên dạng sóng là một ghim và một vạch màu của loại, đặt ở mẫu đầu của khung
@@ -395,6 +416,7 @@ bạn đăng nhập vào máy chủ do họ chọn.
 | Thông báo | Nghĩa là |
 |---|---|
 | *Đây không phải file dự án Cuebo.* | File không phải dự án `.cuebo`, dù tên là gì. |
+| *Đây không phải file template của Cuebo.* | File trong thư mục template không phải template, hoặc do bản Cuebo mới hơn tạo ra, hoặc có một loại cue Cuebo không nhận. |
 | *Dự án này được tạo bằng bản Cuebo mới hơn.* | Hãy cập nhật Cuebo. Bản cũ không bao giờ mở dự án của bản mới hơn, nên không thể làm hỏng nó. |
 | *File dự án này bị hỏng.* | Đúng là dự án Cuebo nhưng nội dung không hợp lệ. Dòng bên dưới nói rõ sai chỗ nào. Không có gì trên đĩa bị thay đổi. |
 | *Không đọc hoặc ghi được file.* | Do ổ đĩa, quyền của thư mục, hoặc file không còn. |
@@ -425,6 +447,7 @@ Danh sách đầy đủ hơn về các điểm khác CuePoints và những gì c
 | Thứ gì | Ở đâu |
 |---|---|
 | Dự án | Nơi bạn lưu, dưới dạng file `.cuebo`. Định dạng được mô tả ở [project-file-format.md](../project-file-format.md) (tiếng Anh). |
+| Template | `Documents/Cuebo/Templates/`, mỗi template một file `.cuebo-template`. |
 | Cài đặt và danh sách gần đây | File `settings.json` trong thư mục cấu hình của Cuebo (bảng dưới). |
 
 | Hệ điều hành | Thư mục cấu hình |

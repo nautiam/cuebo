@@ -82,7 +82,7 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 ## Not there yet
 
 - No sound and no timecode output: the playhead runs on a clock until the playback engine lands.
-- No templates, import or export.
+- No import or export.
 - One media slot per track (audio). The project file already has room for the other two.
 - No Edit All Tracks: the track dialog changes one track at a time, with Previous Track and Next Track to go through them.
 - Go to End has a button and no default key.

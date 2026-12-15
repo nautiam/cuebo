@@ -175,6 +175,27 @@ compares well in version control.
 one. An old build refuses a newer file outright, without trying to make sense of it.
 There has only been version 1, so there is no upgrade code yet.
 
+## Templates
+
+A template keeps a list of cue types to start projects with. Each one is a
+`<name>.cuebo-template` file in `Cuebo/Templates` under the user's Documents folder,
+written the same way as a project file (temporary file, then rename):
+
+```json
+{
+  "format": "cuebo-template",
+  "schemaVersion": 1,
+  "cueTypes": [{ "name": "Lighting", "color": "#F2B33D" }]
+}
+```
+
+A template is refused as a whole when `format` or `schemaVersion` differs, when it has
+more than 200 types, when a name is empty or longer than 40 characters after trimming,
+when a colour is not `#RRGGBB`, or when the file is over 1 MiB. The file name is the
+template's name; it may not contain `/ \ : * ? " < > |` or control characters, start or
+end with a space or a dot, be a Windows device name (`CON`, `COM1`…), or be longer than
+80 characters.
+
 ## Not CuePoints' format
 
 `.cuebo` is Cuebo's own format. Cuebo does not read or write CuePoints project files.

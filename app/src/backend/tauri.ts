@@ -13,6 +13,7 @@ import {
   type OpenedProject,
   type ProjectDocument,
   type Settings,
+  type TemplateType,
 } from "./port";
 
 const CODES: readonly BackendErrorCode[] = [
@@ -24,6 +25,8 @@ const CODES: readonly BackendErrorCode[] = [
   "decode",
   "cancelled",
   "exists",
+  "invalidName",
+  "notATemplate",
 ];
 
 function toBackendError(reason: unknown): BackendError {
@@ -88,6 +91,22 @@ export class TauriBackend implements Backend {
     mode: "replace" | "create" = "replace",
   ): Promise<void> {
     await call("project_save", { path, project, createNew: mode === "create" });
+  }
+
+  listTemplates(): Promise<string[]> {
+    return call("templates_list");
+  }
+
+  loadTemplate(name: string): Promise<TemplateType[]> {
+    return call("template_load", { name });
+  }
+
+  async saveTemplate(
+    name: string,
+    types: TemplateType[],
+    mode: "replace" | "create",
+  ): Promise<void> {
+    await call("template_save", { name, types, createNew: mode === "create" });
   }
 
   async analyzeMedia(path: string): Promise<MediaAnalysis> {

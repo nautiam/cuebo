@@ -29,9 +29,11 @@ is in the [README](../README.md#try-it).
 
 ## The start screen
 
-Cuebo opens on a start screen with two buttons and a list:
+Cuebo opens on a start screen with two buttons, a choice and a list:
 
-- **New Project** starts an empty, unsaved project named *Untitled*.
+- **New Project** starts an empty, unsaved project named *Untitled*. The **Cue types**
+  choice beside it starts the project with the seven default cue types or with the
+  types of a [template](#templates).
 - **Open…** asks for a `.cuebo` file.
 - **Recent projects** lists the last ten projects you opened or saved, newest first.
   Click one to open it. **Remove from list** takes a project off the list; it does not
@@ -80,6 +82,8 @@ The project menu (**⋯** at the top of the track list) has:
 | **Open…** | Ctrl/Cmd+O | Opens a `.cuebo` file. |
 | **Save** | Ctrl/Cmd+S | Saves to the project's file. The first time, it asks where. |
 | **Save As…** | Ctrl/Cmd+Shift+S | Saves to a new file and carries on working in that file. |
+| **Save Template…** | | Saves the project's cue types as a [template](#templates). |
+| **Load Template…** | | Adds the cue types of a template that the project does not have yet. |
 | **Close Project** | | Goes back to the start screen. |
 
 If there are unsaved changes when you start, open or close a project, or close the
@@ -244,6 +248,24 @@ and delete it. **⋯ › New Type** opens the same dialog with the cursor in the
 name. Names are unique, ignoring capitals, and up to 40 characters. Deleting a type that
 has cues asks first, and deletes its cues with it. A locked type cannot be deleted: unlock
 it first. Each change is one undo step.
+
+### Templates
+
+A template is a list of cue types, names and colours, kept on your computer to start
+other projects with.
+
+- **⋯ › Save Template…** in the project menu asks for a name and saves every cue type of
+  the project, hidden ones included, in their order. A name that is already a template
+  asks before it replaces it. A name cannot contain `/ \ : * ? " < > |`, start or end
+  with a space or a dot, be a device name such as `CON` or `COM1`, or be longer than 80
+  characters.
+- **⋯ › Load Template…** adds the template's types that the project does not have yet,
+  matching names and ignoring capitals, as one undo step. A notice says how many were
+  added.
+- On the start screen, pick a template in **Cue types** before **New Project**.
+
+Templates are files in the `Cuebo/Templates` folder of your Documents folder, one
+`.cuebo-template` file each. Copy one to another computer's folder to use it there.
 
 ### Cues on the waveform
 
@@ -412,6 +434,7 @@ from making your computer log in to a server of their choosing.
 | *The file could not be read or written.* | The disk, the folder's permissions, or a file that is gone. |
 | *This audio format is not supported.* | Cuebo could not recognise the file as audio it can read. |
 | *This audio file could not be read.* | The file was recognised but is damaged. |
+| *This is not a Cuebo template.* | The file in the templates folder is not a template, or is from a newer Cuebo, or holds a type Cuebo refuses. |
 
 ### Other things
 
@@ -437,6 +460,7 @@ A longer list of what differs from CuePoints, and what is not there yet, is in
 | What | Where |
 |---|---|
 | Projects | Where you save them, as `.cuebo` files. The format is described in [project-file-format.md](project-file-format.md). |
+| Templates | `Documents/Cuebo/Templates/`, one `.cuebo-template` file each. |
 | Settings and the recent list | `settings.json` in Cuebo's configuration folder (below). |
 
 | System | Configuration folder |

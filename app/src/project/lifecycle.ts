@@ -1,5 +1,6 @@
 import i18n from "i18next";
 import type { Backend, BackendError, OpenedProject } from "../backend/port";
+import { addTemplateTypes } from "../document/cueTypes";
 import { newProject } from "../document/defaults";
 import { useDocument } from "../document/store";
 import { updateSettings, useSettings } from "../settings/store";
@@ -111,13 +112,24 @@ export function createLifecycle(backend: Backend) {
     return pendingAnswer;
   }
 
-  async function startNew(): Promise<boolean> {
+  /** Without a template, the project starts with the default cue types. */
+  async function startNew(template?: string): Promise<boolean> {
     if (!(await confirmDiscard())) return false;
+    const newId = () => crypto.randomUUID();
+    let document = newProject(newId);
+    if (template !== undefined) {
+      try {
+        const types = await backend.loadTemplate(template);
+        document = addTemplateTypes({ ...document, cueTypes: [] }, types, newId).doc;
+      } catch (reason) {
+        useSession.setState({
+          notice: { kind: "template", name: template, error: toError(reason) },
+        });
+        return false;
+      }
+    }
     clearMediaCache();
-    useDocument.getState().reset(
-      newProject(() => crypto.randomUUID()),
-      true,
-    );
+    useDocument.getState().reset(document, true);
     useSession.setState({ screen: "project", path: null, unverifiedPaths: [], notice: null });
     return true;
   }

@@ -88,6 +88,9 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   which of CUE, FADE and NOTE show and in what order (with Reset Order and Reset Widths).
   Settings > Tracks adds track numbering and going to the start when changing tracks.
 - Dialogs keep Tab inside them, and Escape closes only the dialog on top.
+- Templates: Save Template… and Load Template… in the project menu keep the cue types,
+  names and colours, in `Documents/Cuebo/Templates`. Loading adds only the types the
+  project does not have. The start screen can start a new project from a template.
 - Pasting skips cues another program wrote with a colour, fade or number the project
   file would refuse, and AltGr characters typed in a text field no longer work as
   shortcuts.

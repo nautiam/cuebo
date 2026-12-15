@@ -11,6 +11,7 @@ import { ProjectMenu } from "./panels/ProjectMenu";
 import { RelinkDialog } from "./panels/RelinkDialog";
 import { SettingsDialog } from "./panels/SettingsDialog";
 import { StartScreen } from "./panels/StartScreen";
+import { LoadTemplateDialog, SaveTemplateDialog } from "./panels/TemplateDialogs";
 import { TimecodeClock } from "./panels/TimecodeClock";
 import { TrackDialog } from "./panels/TrackDialog";
 import { TrackList } from "./panels/TrackList";
@@ -103,6 +104,8 @@ export function App({ services }: { services: Services }) {
       <RelinkDialog />
       <CueTypesDialog />
       <GoToCueDialog />
+      <SaveTemplateDialog />
+      <LoadTemplateDialog />
       <SettingsDialog />
       <UnsavedDialog />
     </ServicesProvider>
