@@ -93,7 +93,7 @@ export function editableCueIds(doc: ProjectDocument, ids: readonly string[]): st
 }
 
 // The whole group moves by one delta, cut short where its first or last cue meets an end.
-function groupDelta(cues: readonly Cue[], delta: number, maxFrame: number | null): number {
+export function groupDelta(cues: readonly Cue[], delta: number, maxFrame: number | null): number {
   if (cues.length === 0) return 0;
   const first = Math.min(...cues.map((cue) => cue.frame));
   const last = Math.max(...cues.map((cue) => cue.frame));

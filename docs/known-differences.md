@@ -48,11 +48,15 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Deleting a cue type | deletes its cues too, after asking with their count |
 | A second cue of the same type on the same frame | selects the cue already there instead |
 | Dropping a cue in the pre-roll | the cue goes on the first frame of the music |
+| How a cue looks on the waveform | a pin and a line in the type's colour; a shaded triangle for the fade |
+| Double-click on a cue | opens its label for editing |
+| Click on the empty waveform | moves the playhead and clears the cue selection |
+| Playhead during a cue drag | follows the cue; Ctrl swaps this for one drag |
 
 ## Not there yet
 
 - No sound and no timecode output: the playhead runs on a clock until the playback engine lands.
-- Cues are not shown on the waveform or in a list yet, and there are no templates, import or export.
+- No cue list yet, and no templates, import or export.
 - One media slot per track (audio). The project file already has room for the other two.
 - Always jumps to the start when changing tracks; track numbering display, track duplication, Edit All Tracks, Skip to End and waveform height are not available.
 - Shortcuts cannot be reassigned.

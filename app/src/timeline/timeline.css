@@ -112,3 +112,69 @@
 .overview-grip-end {
   right: -4px;
 }
+
+.cue-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* An 11 px strip centred on the cue's frame: wide enough to grab, the line stays 1 px. */
+.cue-marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -5px;
+  width: 11px;
+  padding: 0;
+  border: 0;
+  background: none;
+  pointer-events: auto;
+  cursor: ew-resize;
+}
+
+.cue-marker[data-locked] {
+  cursor: default;
+}
+
+.cue-marker-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 5px;
+  width: 1px;
+  background: var(--marker);
+  opacity: 0.85;
+}
+
+.cue-marker-pin {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 11px;
+  height: 14px;
+  border-radius: 2px 2px 0 0;
+  background: var(--marker);
+  clip-path: polygon(0 0, 100% 0, 100% 64%, 50% 100%, 0 64%);
+}
+
+.cue-marker[aria-pressed="true"] .cue-marker-line {
+  width: 2px;
+  opacity: 1;
+}
+
+.cue-marker[aria-pressed="true"] .cue-marker-pin {
+  box-shadow: inset 0 0 0 2px var(--text);
+}
+
+.cue-marker-fade {
+  position: absolute;
+  top: 14px;
+  bottom: 0;
+  left: 5px;
+  background: var(--marker);
+  opacity: 0.25;
+  clip-path: polygon(0 0, 100% 100%, 0 100%);
+  pointer-events: none;
+}

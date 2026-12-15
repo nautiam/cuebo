@@ -216,6 +216,20 @@ loại mới. Tên loại không được trùng (không phân biệt hoa thư�
 Xóa một loại đang có cue thì Cuebo hỏi trước, và xóa luôn các cue đó. Mỗi thay đổi là một
 bước undo.
 
+### Cue trên dạng sóng
+
+Mỗi cue hiện trên dạng sóng là một ghim và một vạch màu của loại, đặt ở mẫu đầu của khung
+cue. Cue có fade kèm một tam giác mờ chạy từ cue tới hết fade.
+
+- **Chọn:** bấm vào ghim. Cmd/Ctrl-bấm để thêm cue vào vùng chọn hoặc bỏ ra; Shift-bấm
+  để chọn mọi cue từ cue bấm trước tới cue này. Bấm vào chỗ trống trên dạng sóng thì kim
+  phát dời tới đó và vùng chọn được bỏ.
+- **Dời:** kéo ghim. Mọi cue đang chọn dời cùng một số khung; cả nhóm dừng lại khi cue
+  đầu chạm đầu nhạc hoặc cue cuối chạm cuối nhạc. Kim phát đi theo cue đang kéo; giữ Ctrl
+  trong lúc kéo để làm ngược lại.
+- **Sao chép:** giữ Alt/Option khi bắt đầu kéo. Cue cũ ở yên, các bản sao được chọn.
+- Cue của loại đã khóa không dời được. Cả một lần kéo là một bước undo.
+
 ## Undo và redo
 
 Mọi thay đổi của dự án đều undo được: thêm, xóa, đổi tên, sắp xếp track, và mọi trường

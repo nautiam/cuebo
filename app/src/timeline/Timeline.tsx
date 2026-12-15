@@ -11,7 +11,8 @@ import type { MediaAnalysis, Track } from "../backend/port";
 import { useDocument } from "../document/store";
 import { useUi } from "../panels/ui";
 import { type MediaState, useTrackMedia } from "../project/mediaCache";
-import { nearestFrameSample } from "../timecode/timecode";
+import { frameAtSample, nearestFrameSample } from "../timecode/timecode";
+import { CueLayer } from "./CueLayer";
 import {
   clampView,
   type Extent,
@@ -169,6 +170,7 @@ function Waveform({ track, analysis, positionSamples, onSeek, playing = false }:
     () => (view ? peakColumns(levels, view, pixelRatio) : null),
     [levels, view, pixelRatio],
   );
+  const maxFrame = frameAtSample(Math.max(0, analysis.frames - 1), sampleRate, track.frameRate);
   const waveHeight = Math.max(size.height - RULER_HEIGHT, 0);
 
   useLayoutEffect(() => {
@@ -225,7 +227,23 @@ function Waveform({ track, analysis, positionSamples, onSeek, playing = false }:
           />
         </div>
         <div className="timeline-wave">
-          <canvas ref={wave} data-testid="timeline-wave" onPointerDown={seek} />
+          <canvas
+            ref={wave}
+            data-testid="timeline-wave"
+            onPointerDown={(event) => {
+              if (event.button === 0) useDocument.getState().selectCues([]);
+              seek(event);
+            }}
+          />
+          {view ? (
+            <CueLayer
+              view={view}
+              track={track}
+              sampleRate={sampleRate}
+              maxFrame={maxFrame}
+              onSeek={onSeek}
+            />
+          ) : null}
         </div>
         {view && playheadX >= 0 && playheadX <= view.widthPx ? (
           <div className="timeline-playhead" style={{ transform: `translateX(${playheadX}px)` }} />

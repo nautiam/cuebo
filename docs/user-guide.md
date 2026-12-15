@@ -216,6 +216,22 @@ and delete it. **⋯ › New Type** opens the same dialog with the cursor in the
 name. Names are unique, ignoring capitals, and up to 40 characters. Deleting a type that
 has cues asks first, and deletes its cues with it. Each change is one undo step.
 
+### Cues on the waveform
+
+Each cue shows on the waveform as a pin and a line in its type's colour, on the first
+sample of its frame. A cue with a fade has a shaded triangle that runs from the cue to
+the end of the fade.
+
+- **Select:** click a pin. Cmd/Ctrl-click adds a cue to the selection or takes it out;
+  Shift-click selects every cue between the last one clicked and this one. A click on
+  the empty waveform moves the playhead and clears the selection.
+- **Move:** drag a pin. Every selected cue moves by the same number of frames, and the
+  group stops when its first cue reaches the start of the music or its last cue the end.
+  The playhead follows the cue you hold; hold Ctrl during the drag for the other way.
+- **Copy:** hold Alt/Option when you start the drag. The cues stay and the copies are
+  selected.
+- Cues of a locked type do not move. A whole drag is one undo step.
+
 ## Undo and redo
 
 Every change to the project can be undone: adding, deleting, renaming and reordering

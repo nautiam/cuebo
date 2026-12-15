@@ -169,3 +169,45 @@ test("while it plays the view turns the page with the playhead, unless scrolled 
   rerender(show(420000, false));
   expect(leftEdge()).toBe(420800);
 });
+
+function withCue(doc: ProjectDocument, frame: number): ProjectDocument {
+  const cue = {
+    id: "cue-1",
+    trackId: doc.tracks[0]?.id ?? "",
+    frame,
+    typeId: doc.cueTypes[0]?.id ?? "",
+    label: "",
+    number: null,
+    fadeUp: null,
+    fadeDown: null,
+    fadeToNext: false,
+    note: "",
+  };
+  return { ...doc, cues: [cue] };
+}
+
+const markerX = () => {
+  const transform = document.querySelector<HTMLElement>('[data-cue-id="cue-1"]')?.style.transform;
+  return Number(/translateX\((-?[\d.e-]+)px\)/.exec(transform ?? "")?.[1]);
+};
+
+test("clicking the empty waveform moves the playhead and clears the selection", async () => {
+  const { onSeek, wave } = await showTimeline(withCue(sampleProject(["/music/song.wav"]), 900));
+  act(() => useDocument.getState().selectCues(["cue-1"]));
+  fireEvent.pointerDown(wave, { button: 0, clientX: 200 });
+  fireEvent.pointerUp(window, { clientX: 200 });
+  expect(onSeek).toHaveBeenLastCalledWith(720000);
+  expect(useDocument.getState().selectedCueIds).toEqual([]);
+});
+
+test("markers follow zoom and scroll", async () => {
+  // Frame 900 is 30 s in: the middle of an 800 px window showing all 60 s.
+  const { wave } = await showTimeline(withCue(sampleProject(["/music/song.wav"]), 900));
+  expect(markerX()).toBeCloseTo(400);
+  fireEvent.wheel(wave, { deltaY: -500, altKey: true, clientX: 400 });
+  expect(markerX()).toBeCloseTo(400);
+  fireEvent.wheel(wave, { deltaY: 100, clientX: 400 });
+  expect(markerX()).toBeCloseTo(300);
+  fireEvent.wheel(wave, { deltaY: -500, altKey: true, clientX: 100 });
+  expect(markerX()).toBeGreaterThan(300);
+});
