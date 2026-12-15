@@ -63,6 +63,7 @@ interface DocumentState {
     trackId: string,
     atFrame: number,
     maxFrame: number | null,
+    solo?: readonly string[] | null,
   ): { ids: string[]; skipped: number };
 }
 
@@ -201,9 +202,9 @@ export const useDocument = create<DocumentState>((set, get) => {
     renumberCues: (ids, start, step) =>
       edit((document) => cues.renumberCues(document, ids, start, step)),
     copyClip: (ids) => cues.clipFromCues(get().document, ids),
-    pasteClip: (clip, trackId, atFrame, maxFrame) => {
+    pasteClip: (clip, trackId, atFrame, maxFrame, solo = null) => {
       const { ids, skipped } = editWith((document) =>
-        cues.pasteClip(document, clip, trackId, atFrame, maxFrame, newId),
+        cues.pasteClip(document, clip, trackId, atFrame, maxFrame, newId, solo),
       );
       return { ids, skipped };
     },

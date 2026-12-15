@@ -235,8 +235,8 @@
     "missing": "Track này không có cue nào mang số {{number}}."
   },
   "cues": {
-    "pasteSkipped_one": "{{count}} cue không được dán: nó rơi ra ngoài track hoặc vào loại đã khóa.",
-    "pasteSkipped_other": "{{count}} cue không được dán: chúng rơi ra ngoài track hoặc vào loại đã khóa."
+    "pasteSkipped_one": "{{count}} cue không được dán: nó rơi ra ngoài track, trúng một cue cùng loại, hoặc vào loại đang khóa, đang ẩn hay ngoài solo.",
+    "pasteSkipped_other": "{{count}} cue không được dán: chúng rơi ra ngoài track, trúng một cue cùng loại, hoặc vào loại đang khóa, đang ẩn hay ngoài solo."
   },
   "shortcuts": {
     "labelOnCreate": {

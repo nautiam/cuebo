@@ -307,9 +307,11 @@ cue tại hoặc ngay trước kim phát được đánh dấu, và khi đang ph
 - **L** và **F** mở ô nhãn hoặc ô fade của cue: cue đang chọn nếu chỉ chọn một, không thì
   cue tại hoặc ngay trước kim phát.
 - **Mod+X, Mod+C và Mod+V** cắt, sao chép và dán các cue đang chọn; menu Edit cũng vậy. Cue
-  dán vào track đang chọn, cue đầu tiên nằm ở kim phát, và được chọn sẵn. Cue nào rơi ra
-  sau cuối track hoặc vào loại đã khóa thì bị bỏ, và Cuebo báo bao nhiêu cue bị bỏ. Loại
-  nào dự án chưa có thì được thêm. Cue sao chép cũng nằm trên clipboard dưới dạng chữ, mỗi
+  dán vào track đang chọn, cue đầu tiên nằm ở kim phát, và được chọn sẵn. Cue bị bỏ, và
+  Cuebo báo bao nhiêu cue bị bỏ, khi nó rơi ra sau cuối track, rơi trúng một cue cùng loại
+  ở cùng khung, hoặc thuộc loại đang khóa, đang ẩn hay nằm ngoài solo. Loại nào dự án chưa
+  có thì được thêm, trừ khi đang solo. Cắt chỉ lấy các cue nó xóa, nên cue khóa ở nguyên
+  chỗ và không bị chép. Cue sao chép cũng nằm trên clipboard dưới dạng chữ, mỗi
   cue một dòng, các ô Track, Time, Cue, Type, Label, Fade, Note cách nhau bằng tab, dán
   thẳng vào bảng tính được.
 - **Mod+G** mở hộp *Tới cue*: gõ số cue rồi Enter để đưa kim phát tới cue đó trên track

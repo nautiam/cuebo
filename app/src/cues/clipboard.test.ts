@@ -6,6 +6,7 @@ import { useSession } from "../project/session";
 import { cueOf, openTrack, songProject } from "../test/cues";
 import { createMockTransport } from "../transport/mock";
 import { CUE_MIME, installCueClipboard } from "./clipboard";
+import { useCueSession } from "./session";
 
 const transport = createMockTransport(() => 0);
 const SAMPLES_PER_FRAME = 1600;
@@ -41,6 +42,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  useCueSession.setState({ solo: null });
   uninstall();
   document.body.replaceChildren();
 });
@@ -61,12 +63,12 @@ test("copy puts the selected cues on the clipboard and leaves them", async () =>
   expect(cues()).toHaveLength(3);
 });
 
-test("cut removes them, except locked ones", async () => {
+test("cut removes them, except locked ones, and takes only what it removed", async () => {
   const doc = await open((doc) => [cueOf(doc, "a", 30, 0), cueOf(doc, "b", 40, 1)]);
   act(() => store().setCueTypeLocked(doc.cueTypes[1]?.id ?? "", true));
   act(() => store().selectCues(["a", "b"]));
   const { data } = fire("cut");
-  expect(JSON.parse(data.get(CUE_MIME) ?? "").cues).toHaveLength(2);
+  expect(JSON.parse(data.get(CUE_MIME) ?? "").cues).toHaveLength(1);
   expect(cues().map((cue) => cue.id)).toEqual(["b"]);
 });
 
@@ -164,4 +166,39 @@ test("a clip the project file would refuse is not pasted", async () => {
     ]),
   );
   expect(cues()).toHaveLength(2);
+});
+
+test("a clip with an offset or a length past the limits is not pasted", async () => {
+  await open((doc) => [cueOf(doc, "a", 30)]);
+  act(() => store().selectCues(["a"]));
+  const { data } = fire("copy");
+  const good = JSON.parse(data.get(CUE_MIME) ?? "");
+  const [first] = good.cues;
+  const clips = [
+    { ...good, cues: [{ ...first, offsetFrames: 1e300 }] },
+    { ...good, cues: [{ ...first, offsetFrames: 24 * 3600 * 60 + 1 }] },
+    { ...good, cues: Array.from({ length: 50_001 }, () => first) },
+  ];
+  for (const clip of clips) {
+    const pasted = fire(
+      "paste",
+      new Map([
+        [CUE_MIME, JSON.stringify(clip)],
+        ["text/plain", "x"],
+      ]),
+    );
+    expect(pasted.prevented).toBe(false);
+  }
+  expect(cues()).toHaveLength(1);
+});
+
+test("paste skips cues for hidden types and types left out of solo", async () => {
+  const doc = await open((doc) => [cueOf(doc, "a", 30, 0), cueOf(doc, "b", 40, 1)]);
+  act(() => store().selectCues(["a", "b"]));
+  const { data } = fire("copy");
+  act(() => useCueSession.setState({ solo: [doc.cueTypes[0]?.id ?? ""] }));
+  transport.seek(200 * SAMPLES_PER_FRAME);
+  fire("paste", data);
+  expect(cues().map((cue) => cue.frame)).toEqual([30, 40, 200]);
+  expect(useSession.getState().notice).toMatchObject({ values: { count: 1 } });
 });

@@ -318,9 +318,11 @@ plays the list scrolls to keep it in view.
   is selected, otherwise the one at or before the playhead.
 - **Mod+X, Mod+C and Mod+V** cut, copy and paste the selected cues; the Edit menu does the
   same. Pasted cues go on the selected track with the first cue on the playhead, and are
-  selected. A cue that would land past the end of the track, or on a locked type, is left
-  out, and Cuebo says how many were. A type the track's project does not have yet is
-  added. Copied cues also go on the clipboard as text, one cue a line, with tabs between
+  selected. A cue is left out, and Cuebo says how many were, when it would land past the
+  end of the track, on a cue of its type at the same frame, or in a type that is locked,
+  hidden or left out of solo. A type the project does not have yet is added, except in
+  solo. Cut takes only the cues it removes, so locked cues stay put and are not copied.
+  Copied cues also go on the clipboard as text, one cue a line, with tabs between
   Track, Time, Cue, Type, Label, Fade and Note, ready for a spreadsheet.
 - **Mod+G** opens *Go to Cue*: type a cue number and press Enter to move the playhead to
   that cue on the selected track.

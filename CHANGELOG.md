@@ -91,8 +91,9 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - Templates: Save Template… and Load Template… in the project menu keep the cue types,
   names and colours, in `Documents/Cuebo/Templates`. Loading adds only the types the
   project does not have. The start screen can start a new project from a template.
-- Pasting skips cues another program wrote with a colour, fade or number the project
-  file would refuse, and AltGr characters typed in a text field no longer work as
+- Pasting skips cues that would land on a cue of their type or in a hidden type or one
+  left out of solo, and cues another program wrote with a colour, fade, number or offset
+  the project file would refuse; cut takes only the cues it removes, and AltGr characters typed in a text field no longer work as
   shortcuts.
 - The track dialog has Duplicate Track (the copy comes after the original, with its
   cues), Previous Track and Next Track. Go to End is on the playback bar. With going to

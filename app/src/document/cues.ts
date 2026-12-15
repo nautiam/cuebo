@@ -205,18 +205,28 @@ export function pasteClip(
   atFrame: number,
   maxFrame: number | null,
   newId: () => string,
+  solo: readonly string[] | null = null,
 ): { doc: ProjectDocument; ids: string[]; skipped: number } {
   const track = doc.tracks.find((candidate) => candidate.id === trackId);
   if (!track) return { doc, ids: [], skipped: clip.cues.length };
   let cueTypes = doc.cueTypes;
   const pasted: Cue[] = [];
   let skipped = 0;
+  // A cue only lands where the list would show it, and never on one of its type.
+  const taken = new Set(
+    doc.cues.filter((cue) => cue.trackId === trackId).map((cue) => `${cue.typeId}@${cue.frame}`),
+  );
+  const listed = (type: CueType) =>
+    !type.locked && !type.hidden && (solo === null || solo.includes(type.id));
   for (const item of clip.cues) {
     const frame = atFrame + frameAtRate(item.offsetFrames, clip.rate, track.frameRate);
     const current = { ...doc, cueTypes };
     let type = findCueTypeByName(current, item.type.name);
     const fits = frame >= 0 && (maxFrame === null || frame <= maxFrame);
-    if (!fits || type?.locked || (!type && checkCueTypeName(current, item.type.name) !== null)) {
+    const usable = type
+      ? listed(type) && !taken.has(`${type.id}@${frame}`)
+      : solo === null && checkCueTypeName(current, item.type.name) === null;
+    if (!fits || !usable) {
       skipped += 1;
       continue;
     }
@@ -230,6 +240,7 @@ export function pasteClip(
       };
       cueTypes = [...cueTypes, type];
     }
+    taken.add(`${type.id}@${frame}`);
     pasted.push(
       cueFrom(
         {

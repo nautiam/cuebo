@@ -235,8 +235,8 @@
     "missing": "No cue on this track has the number {{number}}."
   },
   "cues": {
-    "pasteSkipped_one": "{{count}} cue was not pasted: it would land outside the track or on a locked type.",
-    "pasteSkipped_other": "{{count}} cues were not pasted: they would land outside the track or on a locked type."
+    "pasteSkipped_one": "{{count}} cue was not pasted: it would land outside the track, on a cue of its type, or in a type that is locked, hidden or left out of solo.",
+    "pasteSkipped_other": "{{count}} cues were not pasted: they would land outside the track, on a cue of their type, or in a type that is locked, hidden or left out of solo."
   },
   "shortcuts": {
     "labelOnCreate": {
