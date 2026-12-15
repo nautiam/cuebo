@@ -64,7 +64,7 @@ export function createLifecycle(backend: Backend) {
     }
     // Edits made while the file was being written stay unsaved.
     useDocument.getState().markSaved(document);
-    useSession.setState({ path, backupOf: null, notice: null });
+    useSession.setState({ path, backupOf: null, backupBase: null, notice: null });
     await addRecent(path);
     return true;
   }
@@ -133,6 +133,7 @@ export function createLifecycle(backend: Backend) {
       screen: "project",
       path: null,
       backupOf: null,
+      backupBase: null,
       unverifiedPaths: [],
       notice: null,
     });
@@ -157,6 +158,7 @@ export function createLifecycle(backend: Backend) {
       screen: "project",
       path: isBackup ? null : opened.path,
       backupOf: opened.backupOf,
+      backupBase: isBackup ? useDocument.getState().document : null,
       unverifiedPaths: unresolvedPaths(opened),
       notice: null,
     });
@@ -175,6 +177,7 @@ export function createLifecycle(backend: Backend) {
       screen: "start",
       path: null,
       backupOf: null,
+      backupBase: null,
       unverifiedPaths: [],
       notice: null,
     });

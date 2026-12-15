@@ -337,8 +337,11 @@ playback goes on when the cell closes. Cuebo says which way each one is now.
 ### Importing cues
 
 **⋯ › Import Cues…** in the project menu, or Mod+Shift+I, reads a CSV or TAB file into
-the selected track. Cuebo recognises the separator itself (comma, semicolon or tab) and
-reads UTF-8 and UTF-16 files, with or without a byte order mark. A file larger than 8 MB
+the selected track. Cuebo recognises the separator itself (comma, semicolon or tab: the one most of the first
+lines have, so a title line does not matter) and reads UTF-8 files, with or without a byte
+order mark, and UTF-16 files with one. Text in any other encoding is read as Latin-1, and the
+dialog warns that accented letters may be wrong; save the file again as "CSV UTF-8" in
+your spreadsheet and import it. A file larger than 8 MB
 or with more than 50,000 rows, or one that is not text, is refused and the dialog says
 why; nothing changes.
 
@@ -348,8 +351,8 @@ is on one column only. Cuebo guesses the columns from the first row when its nam
 `time`, `timecode`, `tc` or `start`; `label`, `name`, `cue name` or `description`; `cue`,
 `cue id`, `cue number`, `number` or `no`; `fade` or `fade time`; `note`, `notes`, `info`
 or `comment`; `type` or `cue type`. Without such names it takes the first column that
-reads as time. **The first row is a header** is ticked when the first row looks like one;
-untick it if the first row is a cue. Spaces around a cell are ignored.
+reads as time. **The first row is a header** is ticked when the first row looks like one (a first row
+that holds a time never does); untick it if the first row is a cue. Spaces around a cell are ignored.
 
 - **Time** is a timecode (`01:00:02:00`), which includes the track's offset, or seconds
   from the start of the track (`2.5` or `2,5`); choose which under **Time is written
@@ -410,7 +413,8 @@ turn costs minutes and not the show.
 - **When:** every 5 minutes (**Settings > Backup**, 1 to 120), when the project has unsaved
   changes that the last backup does not have. A project that is saved and unchanged is not
   backed up, nothing is written on the start screen, and a project that has not changed
-  since its last backup is not written again. A backup does not save the project, mark it
+  since its last backup is not written again. A backup you have just opened counts as
+  backed up until you edit it. A backup does not save the project, mark it
   as saved or add an undo step.
 - **Where:** the `Backups` folder in Cuebo's data folder (`%APPDATA%\io.github.nautiam.cuebo\`
   on Windows, `~/Library/Application Support/io.github.nautiam.cuebo/` on macOS,
@@ -536,7 +540,7 @@ elsewhere, stops waiting and changes nothing.
 - **The move keys carry the rest.** The key you give *Move the playhead back* is the small
   step, with Shift the medium step, with Ctrl or Cmd the large step, and with Alt (and Shift,
   and Ctrl or Cmd) the same steps that move the selected cues too. So these two take only a
-  letter, a digit or a named key such as Home, with no Shift and no punctuation, and a key
+  letter or a named key such as Home, with no Shift, no digit and no punctuation, and a key
   that would turn one of those into a shortcut that cannot be changed is refused: `S` would
   make Ctrl or Cmd+S, which saves, and `Z` Ctrl or Cmd+Z, which undoes. The message says
   which shortcut it would be.

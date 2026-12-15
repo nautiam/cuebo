@@ -78,8 +78,35 @@ test("an opened backup is backed up under the name of its project", async () => 
   await begin(null, false);
   useSession.setState({ backupOf: "Tour" });
   const write = vi.spyOn(backend, "backupProject");
+  edit();
   await advance(5);
   expect(write.mock.calls[0]?.[0]).toBe("Tour");
+});
+
+test("an opened backup is not copied again until it is edited", async () => {
+  const backups = await begin(null, false);
+  useSession.setState({ backupOf: "Tour", backupBase: useDocument.getState().document });
+  const write = vi.spyOn(backend, "backupProject");
+  await advance(5);
+  await advance(10);
+  expect(write).not.toHaveBeenCalled();
+  edit();
+  await advance(5);
+  expect(write).toHaveBeenCalledTimes(1);
+  // Back Up Now writes it whenever asked, edited or not.
+  useSession.setState({ backupBase: useDocument.getState().document });
+  expect((await backups.runNow()).ok).toBe(true);
+  expect(write).toHaveBeenCalledTimes(2);
+});
+
+test("an edit undone back to the opened backup is not copied either", async () => {
+  await begin(null, false);
+  useSession.setState({ backupOf: "Tour", backupBase: useDocument.getState().document });
+  const write = vi.spyOn(backend, "backupProject");
+  edit();
+  useDocument.getState().undo();
+  await advance(10);
+  expect(write).not.toHaveBeenCalled();
 });
 
 test("nothing is written while nothing has changed since the last backup", async () => {

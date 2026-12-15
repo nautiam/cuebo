@@ -322,7 +322,7 @@
     "noKeyNow": "{{slot}} has no key now.",
     "fixedRefused": "{{combo}} is already {{action}}, so {{key}} cannot be used for {{slot}}.",
     "variantRefused": "{{combo}} is already used by {{other}}, so {{key}} cannot be used for {{slot}}.",
-    "moveKeysOnly": "{{slot}} takes a letter, a digit or a named key, without Shift: the same key with Shift, Ctrl or Cmd, and Alt gives its bigger steps."
+    "moveKeysOnly": "{{slot}} takes a letter or a named key such as Home, with no Shift, digit or punctuation: the same key with Shift, Ctrl or Cmd, and Alt gives its bigger steps."
   },
   "nextCue": {
     "label": "Next cue",
@@ -383,7 +383,8 @@
       "locked": "locked type: {{count}}",
       "hidden": "hidden type or outside solo: {{count}}",
       "duplicate": "same type and frame as another cue: {{count}}"
-    }
+    },
+    "legacyEncoding": "This file is not UTF-8, so accented letters may be wrong. Save it as “CSV UTF-8” in your spreadsheet and import it again."
   },
   "export": {
     "menu": "Export Cues…",

@@ -93,7 +93,8 @@ export function guessMapping(rows: string[][], rate: FrameRate, typeId: string):
   const named = namedColumns(first);
   const reads = (cell: string) => readsAsTimecode(cell, rate) || readsAsSeconds(cell);
   const second = rows[1]?.map((cell) => cell.trim()) ?? [];
-  const header = Object.keys(named).length > 0 || (!first.some(reads) && second.some(reads));
+  // A first row that holds a time is a cue, even if one of its cells is called "Start" or "Note".
+  const header = !first.some(reads) && (Object.keys(named).length > 0 || second.some(reads));
   const data = trimmed(rows, header ? 1 : 0, (header ? 1 : 0) + SAMPLE);
   const columns: Partial<Record<ImportField, number>> = header ? named : {};
   if (columns.time === undefined) {

@@ -48,7 +48,8 @@ function nudgeCues(reach: Reach, direction: 1 | -1, size: Size): void {
   if (!at) return;
   const store = useDocument.getState();
   const ids = editableCueIds(store.document, store.selectedCueIds);
-  const moving = store.document.cues.filter((cue) => ids.includes(cue.id));
+  const chosen = new Set(ids);
+  const moving = store.document.cues.filter((cue) => chosen.has(cue.id));
   const step = direction * stepFrames(size, at.bounds.track.frameRate);
   const delta = moving.length > 0 ? groupDelta(moving, step, at.bounds.maxFrame) : step;
   if (moving.length > 0) store.moveCues(ids, delta, at.bounds.maxFrame);
@@ -79,7 +80,8 @@ function snapToPlayhead(reach: Reach): void {
   if (!at) return;
   const store = useDocument.getState();
   const ids = editableCueIds(store.document, store.selectedCueIds);
-  const frames = store.document.cues.filter((cue) => ids.includes(cue.id)).map((c) => c.frame);
+  const chosen = new Set(ids);
+  const frames = store.document.cues.filter((cue) => chosen.has(cue.id)).map((c) => c.frame);
   if (frames.length === 0) return;
   const target = Math.max(0, Math.min(at.frame, at.bounds.maxFrame ?? Number.POSITIVE_INFINITY));
   store.moveCues(ids, target - Math.min(...frames), at.bounds.maxFrame);

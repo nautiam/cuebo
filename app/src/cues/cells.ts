@@ -45,8 +45,9 @@ export function nextCell(
 function renumberTargets(cueId: string): string[] {
   const { document, selectedTrackId, selectedCueIds } = useDocument.getState();
   const rows = trackCues(document, selectedTrackId, useCueSession.getState().solo);
-  if (selectedCueIds.length >= 2 && selectedCueIds.includes(cueId)) {
-    return rows.filter((cue) => selectedCueIds.includes(cue.id)).map((cue) => cue.id);
+  const chosen = new Set(selectedCueIds);
+  if (chosen.size >= 2 && chosen.has(cueId)) {
+    return rows.filter((cue) => chosen.has(cue.id)).map((cue) => cue.id);
   }
   const from = rows.findIndex((cue) => cue.id === cueId);
   const typeId = rows[from]?.typeId;

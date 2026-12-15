@@ -327,8 +327,10 @@ Cuebo báo trạng thái mới.
 ### Nhập cue
 
 **⋯ › Nhập cue…** trong menu dự án, hoặc Mod+Shift+I, đọc một file CSV hoặc TAB vào track
-đang chọn. Cuebo tự nhận dấu phân cách (phẩy, chấm phẩy hay tab) và đọc được file UTF-8 và
-UTF-16, có hoặc không có BOM. File lớn hơn 8 MB hoặc quá 50.000 dòng, hay không phải chữ,
+đang chọn. Cuebo tự nhận dấu phân cách (phẩy, chấm phẩy hay tab: dấu có mặt trên nhiều dòng đầu nhất,
+nên một dòng tiêu đề không làm lẫn) và đọc được file UTF-8, có hoặc không có BOM, và file
+UTF-16 có BOM. Chữ ở bảng mã khác được đọc như Latin-1, và hộp thoại cảnh báo chữ có dấu
+có thể sai; hãy lưu lại file dạng "CSV UTF-8" trong bảng tính rồi nhập. File lớn hơn 8 MB hoặc quá 50.000 dòng, hay không phải chữ,
 bị từ chối và hộp thoại nói lý do; không có gì thay đổi.
 
 Hộp thoại hiện tám dòng đầu. Phía trên mỗi cột, chọn cột đó chứa gì: **TIME**, **CUE** (số
@@ -337,7 +339,8 @@ trên một cột. Cuebo đoán cột theo dòng đầu khi tên là `time`, `ti
 `label`, `name`, `cue name` hoặc `description`; `cue`, `cue id`, `cue number`, `number` hoặc
 `no`; `fade` hoặc `fade time`; `note`, `notes`, `info` hoặc `comment`; `type` hoặc `cue
 type`. Không có các tên đó thì lấy cột đầu tiên đọc ra được là thời gian. Ô **Dòng đầu là
-dòng tiêu đề** được tích khi dòng đầu trông như tiêu đề; bỏ tích nếu dòng đầu là một cue.
+dòng tiêu đề** được tích khi dòng đầu trông như tiêu đề (dòng đầu có thời gian thì không bao giờ là tiêu đề);
+bỏ tích nếu dòng đầu là một cue.
 Khoảng trắng hai đầu ô bị bỏ.
 
 - **Thời gian** là timecode (`01:00:02:00`), đã gồm offset của track, hoặc số giây tính từ
@@ -398,7 +401,7 @@ nhầm chỉ làm mất vài phút chứ không mất cả chương trình.
 - **Khi nào:** mỗi 5 phút (**Cài đặt > Sao lưu**, từ 1 đến 120), khi dự án có thay đổi chưa
   lưu mà bản sao lưu gần nhất chưa có. Dự án đã lưu và không đổi thì không được sao lưu,
   ở màn hình bắt đầu không ghi gì, và dự án chưa đổi từ lần sao lưu trước thì không ghi
-  lại. Sao lưu không lưu dự án, không đánh dấu dự án đã lưu và không thêm bước undo.
+  lại. Bản sao lưu vừa mở được coi là đã sao lưu cho tới khi bạn sửa nó. Sao lưu không lưu dự án, không đánh dấu dự án đã lưu và không thêm bước undo.
 - **Ở đâu:** thư mục `Backups` trong thư mục dữ liệu của Cuebo (`%APPDATA%\io.github.nautiam.cuebo\`
   trên Windows, `~/Library/Application Support/io.github.nautiam.cuebo/` trên macOS,
   `~/.local/share/io.github.nautiam.cuebo/` trên Linux), hoặc thư mục bạn chọn trong Cài
@@ -519,7 +522,7 @@ không đổi gì.
 - **Hai phím di chuyển kéo theo các phím còn lại.** Phím bạn gán cho *Lùi kim phát* là bước
   nhỏ, thêm Shift là bước vừa, thêm Ctrl hoặc Cmd là bước lớn, và thêm Alt (cùng Shift, cùng
   Ctrl hoặc Cmd) là các bước đó nhưng dời luôn các cue đang chọn. Vì thế hai ô này chỉ nhận
-  chữ, số hoặc phím có tên như Home, không kèm Shift và không phải dấu câu, và một phím mà
+  chữ cái hoặc phím có tên như Home, không kèm Shift, không phải chữ số hay dấu câu, và một phím mà
   làm một trong các phím đó thành phím tắt không đổi được thì bị từ chối: `S` sẽ thành
   Ctrl hoặc Cmd+S là lưu, `Z` thành Ctrl hoặc Cmd+Z là undo. Thông báo nói nó sẽ thành phím
   tắt nào.

@@ -104,12 +104,10 @@ const SKIP_PREFIXES = ["", "Shift+", "Mod+", "Alt+", "Alt+Shift+", "Mod+Alt+"] a
 
 const isSkip = (slot: Slot): slot is SkipSlot => slot === "skipBack" || slot === "skipForward";
 
-/** The actions a slot's key runs, in the order of `claims`. */
 function actionsOf(slot: Slot): readonly Action[] {
   return isSkip(slot) ? SKIP_ACTIONS[slot] : [slot as Action];
 }
 
-/** Every combination a key on this slot makes. */
 function claims(slot: Slot, key: string): string[] {
   return isSkip(slot) ? SKIP_PREFIXES.map((prefix) => `${prefix}${key}`) : [key];
 }
@@ -159,7 +157,6 @@ const NOT_KEYS = new Set([
 const MAX_KEY_CHARS = 20;
 
 // The same test the keymap makes of a pressed key: one character that has no upper or lower case.
-const isLetterOrDigit = (name: string) => /^[\p{L}\p{N}]$/u.test(name);
 const isPunctuation = (name: string) =>
   name.length === 1 && name.toUpperCase() === name.toLowerCase();
 
@@ -176,13 +173,12 @@ function canonical(raw: unknown): { shift: boolean; name: string; key: string } 
   return { shift, name, key: shift ? `Shift+${name}` : name };
 }
 
-/** Whether `key` can be on `slot`; for a move slot, no punctuation and no Shift. */
 function usable(slot: Slot, raw: unknown): string | null {
   const parsed = canonical(raw);
   if (!parsed) return null;
-  // Letters, digits and named keys only: Shift would turn a punctuation key into another character.
-  const single = parsed.name.length === 1;
-  if (isSkip(slot) && (parsed.shift || (single && !isLetterOrDigit(parsed.name)))) return null;
+  // Letters and named keys only: the keymap leaves Shift off a digit or a punctuation key, so the
+  // Shift variants of one would not be told from the key itself.
+  if (isSkip(slot) && (parsed.shift || isPunctuation(parsed.name))) return null;
   return parsed.key;
 }
 
@@ -230,12 +226,10 @@ function resolve(bindings: Bindings): Resolved {
   return out;
 }
 
-/** The key a slot has: its own, its stock key when the file says nothing, or null when none. */
 export function slotKey(bindings: Bindings, slot: Slot): string | null {
   return resolve(bindings)[slot];
 }
 
-/** The keymap with the slots' keys put in; with no bindings it is the default keymap. */
 export function effectiveKeymap(bindings: Bindings): Record<Action, string[]> {
   const map = Object.fromEntries(
     (Object.keys(DEFAULT_KEYMAP) as Action[]).map((action) => [
@@ -300,7 +294,6 @@ export function checkAssign(bindings: Bindings, slot: Slot, key: string | null):
   return { ok: true, takenFrom };
 }
 
-/** The bindings with `key` on `slot` (null leaves it with no key); unchanged if it cannot be. */
 export function assignKey(bindings: Bindings, slot: Slot, key: string | null): Bindings {
   if (key === null) return { ...bindings, [slot]: null };
   const check = checkAssign(bindings, slot, key);
@@ -320,7 +313,6 @@ const ARROWS: Record<string, string> = {
   ArrowDown: "↓",
 };
 
-/** A key as it is shown to a person. */
 export function keyLabel(key: string): string {
   return key
     .split("+")

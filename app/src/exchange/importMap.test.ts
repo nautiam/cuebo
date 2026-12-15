@@ -95,6 +95,44 @@ test("a first row that reads as no time, over a second row that does, is a heade
   expect(guess.columns.time).toBe(0);
 });
 
+test("a first row with a time is a cue even when one of its cells is a column name", () => {
+  for (const name of ["Start", "Cue", "Name", "Note", "Label", "Time"]) {
+    const guess = guessMapping(
+      [
+        ["00:00:01:00", name],
+        ["00:00:02:00", "Go"],
+      ],
+      "30",
+      lighting.id,
+    );
+    expect(guess.header, name).toBe(false);
+    expect(guess.columns.time, name).toBe(0);
+    expect(guess.columns.label, name).toBe(1);
+  }
+  // Seconds count as a time too.
+  expect(
+    guessMapping(
+      [
+        ["12.5", "Start"],
+        ["14", "x"],
+      ],
+      "30",
+      lighting.id,
+    ).header,
+  ).toBe(false);
+  // A row of names is still a header.
+  expect(
+    guessMapping(
+      [
+        ["Time", "Start"],
+        ["00:00:01:00", "Go"],
+      ],
+      "30",
+      lighting.id,
+    ).header,
+  ).toBe(true);
+});
+
 test("seconds are told apart from timecode", () => {
   expect(guessMapping([["12.5", "a"]], "30", lighting.id).timeFormat).toBe("seconds");
   expect(guessMapping([["12,5", "a"]], "30", lighting.id).timeFormat).toBe("seconds");

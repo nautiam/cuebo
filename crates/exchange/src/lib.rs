@@ -36,6 +36,10 @@ impl Delimiter {
 pub struct Table {
     pub delimiter: Delimiter,
     pub rows: Vec<Vec<String>>,
+    /// True when the file was neither UTF-8 nor UTF-16 and was read as Latin-1, so accented
+    /// letters may be wrong. A table sent for writing does not need it.
+    #[serde(default, rename = "legacyEncoding")]
+    pub legacy_encoding: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -75,8 +79,9 @@ fn utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> Result<String, ExchangeError
 }
 
 /// Text from the bytes of a file: UTF-8 or UTF-16 with a byte-order mark, UTF-8 without one,
-/// and otherwise Latin-1, which maps every byte to a character.
-pub fn decode_text(bytes: &[u8]) -> Result<String, ExchangeError> {
+/// and otherwise Latin-1, which maps every byte to a character. The flag says it was Latin-1.
+pub fn decode_text(bytes: &[u8]) -> Result<(String, bool), ExchangeError> {
+    let mut legacy = false;
     let text = if let Some(rest) = bytes.strip_prefix(&UTF8_BOM) {
         String::from_utf8(rest.to_vec()).map_err(|_| ExchangeError::NotText)?
     } else if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
@@ -86,17 +91,21 @@ pub fn decode_text(bytes: &[u8]) -> Result<String, ExchangeError> {
     } else {
         match std::str::from_utf8(bytes) {
             Ok(text) => text.to_string(),
-            Err(_) => bytes.iter().map(|&byte| char::from(byte)).collect(),
+            Err(_) => {
+                legacy = true;
+                bytes.iter().map(|&byte| char::from(byte)).collect()
+            }
         }
     };
     if text.contains('\0') {
         return Err(ExchangeError::NotText);
     }
-    Ok(text)
+    Ok((text, legacy))
 }
 
-/// The delimiter that every one of the first lines has, counting only outside quotes. Ties go
-/// to Tab, then Semicolon, then Comma; with none in common the answer is Comma.
+/// The delimiter that most of the first lines have, counting only outside quotes. A title line, a
+/// short line or a note does not rule it out. Where two are on as many lines, the one with more
+/// on its thinnest line wins, then Tab, then Semicolon, then Comma; with none the answer is Comma.
 pub fn sniff_delimiter(text: &str) -> Delimiter {
     const ORDER: [Delimiter; 3] = [Delimiter::Tab, Delimiter::Semicolon, Delimiter::Comma];
     let mut lines: Vec<[usize; 3]> = Vec::new();
@@ -131,11 +140,18 @@ pub fn sniff_delimiter(text: &str) -> Delimiter {
         lines.push(counts);
     }
 
-    let mut best = (Delimiter::Comma, 0);
+    // (lines that have it, the fewest it has on one of them): the larger pair wins, and an
+    // equal one leaves the earlier delimiter in place.
+    let mut best = (Delimiter::Comma, (0usize, 0usize));
     for (index, delimiter) in ORDER.into_iter().enumerate() {
-        let fewest = lines.iter().map(|line| line[index]).min().unwrap_or(0);
-        if fewest > best.1 {
-            best = (delimiter, fewest);
+        let on: Vec<usize> = lines
+            .iter()
+            .map(|line| line[index])
+            .filter(|&count| count > 0)
+            .collect();
+        let score = (on.len(), on.iter().copied().min().unwrap_or(0));
+        if score > best.1 {
+            best = (delimiter, score);
         }
     }
     best.0
@@ -162,7 +178,7 @@ pub fn read_table(path: &Path) -> Result<Table, ExchangeError> {
         return Err(ExchangeError::TooLarge);
     }
 
-    let text = decode_text(&bytes)?;
+    let (text, legacy_encoding) = decode_text(&bytes)?;
     let delimiter = sniff_delimiter(&text);
     let mut reader = csv::ReaderBuilder::new()
         .has_headers(false)
@@ -180,7 +196,11 @@ pub fn read_table(path: &Path) -> Result<Table, ExchangeError> {
         }
         rows.push(record.iter().map(str::to_string).collect());
     }
-    Ok(Table { delimiter, rows })
+    Ok(Table {
+        delimiter,
+        rows,
+        legacy_encoding,
+    })
 }
 
 fn comma_text(rows: &[Vec<String>]) -> Result<Vec<u8>, ExchangeError> {
@@ -291,7 +311,10 @@ mod tests {
 
     #[test]
     fn utf8_bom_is_dropped_and_the_rest_must_be_utf8() {
-        assert_eq!(decode_text(b"\xEF\xBB\xBFabc").unwrap(), "abc");
+        assert_eq!(
+            decode_text(b"\xEF\xBB\xBFabc").unwrap(),
+            ("abc".into(), false)
+        );
         assert_eq!(
             decode_text(b"\xEF\xBB\xBFab\xE9"),
             Err(ExchangeError::NotText)
@@ -300,8 +323,14 @@ mod tests {
 
     #[test]
     fn utf16_in_both_byte_orders() {
-        assert_eq!(decode_text(b"\xFF\xFEa\0\xE9\0").unwrap(), "aé");
-        assert_eq!(decode_text(b"\xFE\xFF\0a\0\xE9").unwrap(), "aé");
+        assert_eq!(
+            decode_text(b"\xFF\xFEa\0\xE9\0").unwrap(),
+            ("aé".into(), false)
+        );
+        assert_eq!(
+            decode_text(b"\xFE\xFF\0a\0\xE9").unwrap(),
+            ("aé".into(), false)
+        );
         assert_eq!(decode_text(b"\xFF\xFEa\0\xE9"), Err(ExchangeError::NotText));
         assert_eq!(
             decode_text(b"\xFF\xFE\x00\xD8"),
@@ -321,7 +350,17 @@ mod tests {
     fn a_nul_byte_outside_utf16_is_not_text() {
         assert_eq!(decode_text(b"ab\0cd"), Err(ExchangeError::NotText));
         assert_eq!(decode_text(b"ab\0\xE9"), Err(ExchangeError::NotText));
-        assert_eq!(decode_text(b"").unwrap(), "");
+        assert_eq!(decode_text(b"").unwrap(), (String::new(), false));
+    }
+
+    #[test]
+    fn only_bytes_that_are_not_utf8_fall_back_to_latin1_and_say_so() {
+        assert_eq!(decode_text(b"caf\xE9").unwrap(), ("café".into(), true));
+        assert_eq!(decode_text(b"plain").unwrap(), ("plain".into(), false));
+        assert_eq!(
+            decode_text("café".as_bytes()).unwrap(),
+            ("café".into(), false)
+        );
     }
 
     #[test]
@@ -330,6 +369,7 @@ mod tests {
         let table = Table {
             delimiter: Delimiter::Semicolon,
             rows: vec![vec!["a".into()]],
+            legacy_encoding: false,
         };
         let path = dir.path().join("out.csv");
         assert_eq!(
