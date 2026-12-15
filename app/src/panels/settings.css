@@ -191,9 +191,22 @@
   color: var(--accent);
 }
 
+/* A grid, so that the three rows line up whatever the length of their names. */
 .shortcut-step {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
   gap: var(--space-2);
+  max-width: 440px;
+}
+
+.shortcut-step .field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px;
+  align-items: center;
+  margin-bottom: 0;
+}
+
+.shortcut-step .field-error {
+  grid-column: 1 / -1;
 }
