@@ -1,4 +1,6 @@
 import { create } from "zustand";
+import * as cues from "./cues";
+import * as cueTypes from "./cueTypes";
 import { newProject } from "./defaults";
 import { apply, createHistory, type History, isDirty, markSaved, redo, undo } from "./history";
 import type { ProjectDocument } from "./model";
@@ -13,6 +15,10 @@ interface DocumentState {
   canUndo: boolean;
   canRedo: boolean;
   selectedTrackId: string | null;
+  /** Outside the undo history. Only cues a person can see on the selected track. */
+  selectedCueIds: string[];
+  /** Where a Shift-click range starts. */
+  cueAnchorId: string | null;
 
   reset(document: ProjectDocument, saved: boolean): void;
   /** Marks `document` (default: the current one) as what is on disk. */
@@ -32,46 +38,113 @@ interface DocumentState {
   setTrackTiming(id: string, timing: tracks.TrackTiming): void;
   /** Several changes as one undo step. */
   change(edit: (document: ProjectDocument) => ProjectDocument): void;
+
+  selectCues(ids: string[], anchorId?: string | null): void;
+  /** Returns the new type's id, or null when the name is refused. */
+  addCueType(name: string): string | null;
+  renameCueType(id: string, name: string): void;
+  setCueTypeColor(id: string, color: string): void;
+  moveCueType(id: string, toIndex: number): void;
+  setCueTypeHidden(id: string, hidden: boolean): void;
+  setCueTypeLocked(id: string, locked: boolean): void;
+  removeCueType(id: string): void;
+  /** Returns how many types were added. */
+  addTemplateTypes(types: readonly { name: string; color: string }[]): number;
+  addCues(cues: readonly cues.NewCue[]): string[];
+  moveCues(ids: readonly string[], deltaFrames: number, maxFrame: number | null): void;
+  copyCues(ids: readonly string[], deltaFrames: number, maxFrame: number | null): string[];
+  removeCues(ids: readonly string[]): void;
+  updateCue(id: string, patch: cues.CuePatch): void;
+  renumberCues(idsInOrder: readonly string[], start: string, step: string): void;
+  copyClip(ids: readonly string[]): cues.CueClip | null;
+  pasteClip(
+    clip: cues.CueClip,
+    trackId: string,
+    atFrame: number,
+    maxFrame: number | null,
+  ): { ids: string[]; skipped: number };
 }
 
-function derive(history: History<ProjectDocument>, selected: string | null, fallbackIndex = 0) {
+interface Selection {
+  trackId: string | null;
+  cueIds: readonly string[];
+  anchorId: string | null;
+}
+
+function selectable(document: ProjectDocument, trackId: string | null): Set<string> {
+  const hidden = new Set(document.cueTypes.filter((type) => type.hidden).map((type) => type.id));
+  return new Set(
+    document.cues
+      .filter((cue) => cue.trackId === trackId && !hidden.has(cue.typeId))
+      .map((cue) => cue.id),
+  );
+}
+
+function cueSelection(document: ProjectDocument, selection: Selection) {
+  const allowed = selectable(document, selection.trackId);
+  const selectedCueIds = selection.cueIds.filter((id) => allowed.has(id));
+  const anchor = selection.anchorId;
+  return {
+    selectedCueIds,
+    cueAnchorId: anchor !== null && selectedCueIds.includes(anchor) ? anchor : null,
+  };
+}
+
+function derive(history: History<ProjectDocument>, selection: Selection, fallbackIndex = 0) {
   const list = history.present.tracks;
-  const stillThere = list.some((track) => track.id === selected);
+  const stillThere = list.some((track) => track.id === selection.trackId);
   const fallback = list[Math.min(fallbackIndex, list.length - 1)]?.id ?? null;
+  const trackId = stillThere ? selection.trackId : fallback;
   return {
     history,
     document: history.present,
     dirty: isDirty(history),
     canUndo: history.past.length > 0,
     canRedo: history.future.length > 0,
-    selectedTrackId: stillThere ? selected : fallback,
+    selectedTrackId: trackId,
+    ...cueSelection(history.present, { ...selection, trackId }),
   };
 }
+
+const NO_SELECTION: Selection = { trackId: null, cueIds: [], anchorId: null };
 
 export const useDocument = create<DocumentState>((set, get) => {
   const edit = (change: (document: ProjectDocument) => ProjectDocument) => {
     const { history, selectedTrackId } = get();
     const index = history.present.tracks.findIndex((track) => track.id === selectedTrackId);
-    set(derive(apply(history, change(history.present)), selectedTrackId, Math.max(index, 0)));
+    set(derive(apply(history, change(history.present)), selection(), Math.max(index, 0)));
   };
+  const selection = (): Selection => {
+    const { selectedTrackId, selectedCueIds, cueAnchorId } = get();
+    return { trackId: selectedTrackId, cueIds: selectedCueIds, anchorId: cueAnchorId };
+  };
+  // For edits that hand something back besides the new document.
+  function editWith<R extends { doc: ProjectDocument }>(run: (document: ProjectDocument) => R): R {
+    const result = run(get().document);
+    edit(() => result.doc);
+    return result;
+  }
 
   return {
-    ...derive(createHistory(newProject(newId), false), null),
+    ...derive(createHistory(newProject(newId), false), NO_SELECTION),
 
-    reset: (document, saved) => set(derive(createHistory(document, saved), null)),
+    reset: (document, saved) => set(derive(createHistory(document, saved), NO_SELECTION)),
     markSaved: (document) => {
-      const { history, selectedTrackId } = get();
+      const { history } = get();
       const saved = document ? { ...history, savedPresent: document } : markSaved(history);
-      set(derive(saved, selectedTrackId));
+      set(derive(saved, selection()));
     },
-    undo: () => set(derive(undo(get().history), get().selectedTrackId)),
-    redo: () => set(derive(redo(get().history), get().selectedTrackId)),
-    selectTrack: (id) => set({ selectedTrackId: id }),
+    undo: () => set(derive(undo(get().history), selection())),
+    redo: () => set(derive(redo(get().history), selection())),
+    selectTrack: (id) => {
+      if (id === get().selectedTrackId) return;
+      set({ selectedTrackId: id, selectedCueIds: [], cueAnchorId: null });
+    },
 
     addTrack: (input) => {
       edit((document) => tracks.addTrack(document, input, newId));
       const added = get().document.tracks.at(-1)?.id ?? "";
-      set({ selectedTrackId: added });
+      get().selectTrack(added);
       return added;
     },
     addTracks: (inputs) => {
@@ -82,7 +155,7 @@ export const useDocument = create<DocumentState>((set, get) => {
       const added = get()
         .document.tracks.slice(before)
         .map((track) => track.id);
-      if (added[0]) set({ selectedTrackId: added[0] });
+      if (added[0]) get().selectTrack(added[0]);
       return added;
     },
     renameTrack: (id, name) => edit((document) => tracks.renameTrack(document, id, name)),
@@ -92,5 +165,41 @@ export const useDocument = create<DocumentState>((set, get) => {
     removeTrack: (id) => edit((document) => tracks.removeTrack(document, id)),
     setTrackTiming: (id, timing) => edit((document) => tracks.setTrackTiming(document, id, timing)),
     change: edit,
+
+    selectCues: (ids, anchorId = null) =>
+      set(cueSelection(get().document, { trackId: get().selectedTrackId, cueIds: ids, anchorId })),
+    addCueType: (name) => {
+      const id = newId();
+      const before = get().document;
+      edit((document) => cueTypes.addCueType(document, name, () => id));
+      return get().document === before ? null : id;
+    },
+    renameCueType: (id, name) => edit((document) => cueTypes.renameCueType(document, id, name)),
+    setCueTypeColor: (id, color) =>
+      edit((document) => cueTypes.setCueTypeColor(document, id, color)),
+    moveCueType: (id, toIndex) => edit((document) => cueTypes.moveCueType(document, id, toIndex)),
+    setCueTypeHidden: (id, hidden) =>
+      edit((document) => cueTypes.setCueTypeHidden(document, id, hidden)),
+    setCueTypeLocked: (id, locked) =>
+      edit((document) => cueTypes.setCueTypeLocked(document, id, locked)),
+    removeCueType: (id) => edit((document) => cueTypes.removeCueType(document, id)),
+    addTemplateTypes: (types) =>
+      editWith((document) => cueTypes.addTemplateTypes(document, types, newId)).added,
+    addCues: (added) => editWith((document) => cues.addCues(document, added, newId)).ids,
+    moveCues: (ids, delta, maxFrame) =>
+      edit((document) => cues.moveCues(document, ids, delta, maxFrame)),
+    copyCues: (ids, delta, maxFrame) =>
+      editWith((document) => cues.copyCues(document, ids, delta, maxFrame, newId)).ids,
+    removeCues: (ids) => edit((document) => cues.removeCues(document, ids)),
+    updateCue: (id, patch) => edit((document) => cues.updateCue(document, id, patch)),
+    renumberCues: (ids, start, step) =>
+      edit((document) => cues.renumberCues(document, ids, start, step)),
+    copyClip: (ids) => cues.clipFromCues(get().document, ids),
+    pasteClip: (clip, trackId, atFrame, maxFrame) => {
+      const { ids, skipped } = editWith((document) =>
+        cues.pasteClip(document, clip, trackId, atFrame, maxFrame, newId),
+      );
+      return { ids, skipped };
+    },
   };
 });

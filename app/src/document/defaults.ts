@@ -22,6 +22,13 @@ export const DEFAULT_CUE_TYPES: readonly { name: string; color: string }[] = [
   { name: "Standby", color: "#E88BC4" },
 ];
 
+const DEFAULT_TYPE_COLORS = DEFAULT_CUE_TYPES.map((type) => type.color);
+
+export const CUE_TYPE_COLORS: readonly string[] = [
+  ...DEFAULT_TYPE_COLORS,
+  ...TRACK_COLORS.filter((color) => !DEFAULT_TYPE_COLORS.includes(color)),
+];
+
 export function newProject(newId: () => string): ProjectDocument {
   return {
     tracks: [],

@@ -113,7 +113,8 @@ export function offsetAtRate(offsetFrames: number, from: FrameRate, to: FrameRat
   return next.ok ? next.value : 0;
 }
 
-function frameAtRate(frame: number, from: FrameRate, to: FrameRate): number {
+/** The frame at the same moment of the music at another frame rate, rounded down. */
+export function frameAtRate(frame: number, from: FrameRate, to: FrameRate): number {
   const [fromFrames, fromSeconds] = exactFps(from);
   const [toFrames, toSeconds] = exactFps(to);
   return floorDiv(frame * toFrames * fromSeconds, toSeconds * fromFrames);
