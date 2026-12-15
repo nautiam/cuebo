@@ -60,6 +60,9 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   the browser menu is shown only in text fields.
 - *Save As* with a name typed without `.cuebo` no longer replaces an existing project of
   that name without asking.
+- A bad value in `settings.json` resets only its own part of the settings (cues, backup,
+  shortcuts and so on), so the language and the recent list survive. Settings changed
+  quickly one after another are written in that order.
 
 ### Security
 

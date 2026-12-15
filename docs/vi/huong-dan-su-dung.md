@@ -270,8 +270,9 @@ bạn đăng nhập vào máy chủ do họ chọn.
 - **Hộp thoại lưu mở ra lần thứ hai.** Bạn đã gõ tên không có `.cuebo` trong
   **Lưu thành…**, mà đã có sẵn một dự án trùng tên đó kèm đuôi. Cuebo mở lại hộp thoại
   với tên đầy đủ để hệ điều hành hỏi bạn trước khi ghi đè.
-- **Cài đặt và danh sách gần đây trở về mặc định.** File `settings.json` bị hỏng.
-  Cuebo đổi tên nó thành `settings.bad.json`, không báo gì, và bắt đầu lại.
+- **Cài đặt và danh sách gần đây trở về mặc định.** File `settings.json` hỏng tới mức
+  không đọc được. Cuebo đổi tên nó thành `settings.bad.json`, không báo gì, và bắt đầu
+  lại. Nếu chỉ một phần của file sai thì chỉ phần đó trở về mặc định.
 - **Track dài mất vài giây mới hiện dạng sóng.** Cuebo đọc cả file một lượt để vẽ.
   Trong lúc đó có dòng *Đang đọc file nhạc…*.
 - **Trên macOS, hãy chắc là đã lưu trước khi thoát từ Dock.** Thoát bằng menu hoặc

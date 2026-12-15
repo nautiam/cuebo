@@ -270,9 +270,9 @@ from making your computer log in to a server of their choosing.
 - **The save dialog opens a second time.** You typed a name without `.cuebo` in
   **Save As…**, and a project with that name and the extension is already there. Cuebo
   shows the dialog again on the full name so that the system can ask before replacing.
-- **Your settings and recent list are back to the defaults.** `settings.json` was
-  damaged. Cuebo renamed it to `settings.bad.json`, without a message, and started
-  fresh.
+- **Your settings and recent list are back to the defaults.** `settings.json` could not
+  be read at all. Cuebo renamed it to `settings.bad.json`, without a message, and started
+  fresh. If only one part of the file is wrong, only that part goes back to its defaults.
 - **A long track takes a few seconds to show its waveform.** Cuebo reads the whole file
   once to draw it. *Reading audio…* shows meanwhile.
 - **On macOS, check that you saved before you quit from the Dock.** Quit from the menu
