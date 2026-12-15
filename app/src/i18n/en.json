@@ -383,7 +383,8 @@
       "locked": "locked type: {{count}}",
       "hidden": "hidden type or outside solo: {{count}}",
       "duplicate": "same type and frame as another cue: {{count}}"
-    }
+    },
+    "legacyEncoding": "This file is not UTF-8, so accented letters may be wrong. Save it as “CSV UTF-8” in your spreadsheet and import it again."
   },
   "export": {
     "menu": "Export Cues…",

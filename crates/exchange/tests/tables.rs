@@ -59,6 +59,43 @@ fn bytes_that_are_not_utf8_are_read_as_latin1() {
 }
 
 #[test]
+fn only_a_file_that_had_to_be_read_as_latin1_says_so() {
+    assert!(read_table(&fixture("latin1.csv")).unwrap().legacy_encoding);
+    for name in [
+        "plain.csv",
+        "excel-semicolon-bom.csv",
+        "quoted.csv",
+        "utf16le.txt",
+    ] {
+        assert!(
+            !read_table(&fixture(name)).unwrap().legacy_encoding,
+            "{name}"
+        );
+    }
+}
+
+fn flag_of(bytes: &[u8]) -> bool {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.csv");
+    fs::write(&path, bytes).unwrap();
+    read_table(&path).unwrap().legacy_encoding
+}
+
+#[test]
+fn the_encoding_flag_is_off_for_text_that_was_read_properly() {
+    // Pure ASCII, UTF-8 with and without a mark, UTF-16 of either order with its mark.
+    assert!(!flag_of(b"a,b\n1,2\n"));
+    assert!(!flag_of("a,\u{111}\u{e8}n\n".as_bytes()));
+    assert!(!flag_of(b"\xEF\xBB\xBFa,b\n"));
+    assert!(!flag_of(b"\xFF\xFEa\x00,\x00b\x00\n\x00"));
+    assert!(!flag_of(b"\xFE\xFF\x00a\x00,\x00b\x00\n"));
+    // A byte that is not UTF-8 and no mark: read as Latin-1 and said so.
+    assert!(flag_of(b"a,caf\xE9\n"));
+    // Even with the Vietnamese of an older Windows code page.
+    assert!(flag_of(b"a,\xD0\xE8n\n"));
+}
+
+#[test]
 fn ragged_rows_keep_their_own_length_and_blank_lines_are_dropped() {
     let table = read_table(&fixture("ragged.csv")).unwrap();
     let lengths: Vec<usize> = table.rows.iter().map(Vec::len).collect();
@@ -115,7 +152,7 @@ fn a_folder_or_a_device_is_refused() {
 fn the_delimiter_is_the_one_every_line_has() {
     assert_eq!(sniff_delimiter("a;b,c\n1;2,3\n4;5"), Delimiter::Semicolon);
     assert_eq!(sniff_delimiter("a,b\n1,2\n3,4"), Delimiter::Comma);
-    // One line without the mark rules it out.
+    // A line without the mark does not rule it out: the mark most lines have wins.
     assert_eq!(sniff_delimiter("a,b\n1,2\n3"), Delimiter::Comma);
     assert_eq!(sniff_delimiter("just words\nmore words"), Delimiter::Comma);
     assert_eq!(sniff_delimiter(""), Delimiter::Comma);
@@ -132,11 +169,62 @@ fn the_delimiter_is_the_one_every_line_has() {
 }
 
 #[test]
+fn a_title_line_or_a_short_line_does_not_hide_the_delimiter() {
+    // One line without the mark no longer rules it out: the mark most lines have wins.
+    assert_eq!(
+        sniff_delimiter("Show: Tour 2027\nTIME;LABEL;NOTE\n00:00:01:00;Go;a\n00:00:02:00;Stop;b"),
+        Delimiter::Semicolon
+    );
+    assert_eq!(
+        sniff_delimiter("TIME\tLABEL\n00:00:01:00\tGo\nlone cell\n00:00:02:00\tStop"),
+        Delimiter::Tab
+    );
+    assert_eq!(sniff_delimiter("a,b\n1,2\n3"), Delimiter::Comma);
+    // Decimal commas in a semicolon file: both marks on every line, the semicolons are the
+    // delimiter because there are more of them on the thinnest line.
+    assert_eq!(
+        sniff_delimiter("00:00:01:00;Go;1,5\n00:00:02:00;Stop;2,5\n00:00:03:00;End;0,5"),
+        Delimiter::Semicolon
+    );
+    // A label with a semicolon in a comma file does not turn it into a semicolon file.
+    assert_eq!(
+        sniff_delimiter("00:00:01:00,a;b,c,d\n00:00:02:00,e;f,g,h"),
+        Delimiter::Comma
+    );
+}
+
+#[test]
+fn a_semicolon_file_with_a_title_line_reads_in_columns() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.csv");
+    fs::write(&path, "Show: Tour 2027\nTIME;LABEL\n00:00:01:00;Go\n").unwrap();
+    let table = read_table(&path).unwrap();
+    assert_eq!(table.delimiter, Delimiter::Semicolon);
+    assert_eq!(table.rows[1], cells(&["TIME", "LABEL"]));
+    assert_eq!(table.rows[2], cells(&["00:00:01:00", "Go"]));
+}
+
+#[test]
+fn a_tab_file_with_a_one_cell_line_reads_in_columns() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.txt");
+    fs::write(
+        &path,
+        "TIME\tLABEL\n00:00:01:00\tGo\nlone\n00:00:02:00\tStop\n",
+    )
+    .unwrap();
+    let table = read_table(&path).unwrap();
+    assert_eq!(table.delimiter, Delimiter::Tab);
+    assert_eq!(table.rows[3], cells(&["00:00:02:00", "Stop"]));
+}
+
+#[test]
 fn a_written_csv_reads_back_the_same() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("out.csv");
     let table = Table {
         delimiter: Delimiter::Comma,
+        legacy_encoding: false,
         rows: vec![
             cells(&["TIME", "LABEL", "NOTE"]),
             cells(&["00:00:01:00", "Hello, world", "She said \"go\""]),
@@ -160,6 +248,7 @@ fn a_written_tab_file_has_no_tab_or_newline_inside_a_cell() {
     let path = dir.path().join("out.txt");
     let table = Table {
         delimiter: Delimiter::Tab,
+        legacy_encoding: false,
         rows: vec![
             cells(&["TIME", "LABEL"]),
             cells(&["00:00:01:00", "a\tb"]),
@@ -186,6 +275,7 @@ fn writing_as_new_refuses_an_existing_file() {
     let path = dir.path().join("out.csv");
     let table = Table {
         delimiter: Delimiter::Comma,
+        legacy_encoding: false,
         rows: vec![cells(&["new"])],
     };
     fs::write(&path, "old").unwrap();
@@ -207,6 +297,7 @@ fn a_failed_write_leaves_the_old_file() {
     let dir = tempfile::tempdir().unwrap();
     let table = Table {
         delimiter: Delimiter::Comma,
+        legacy_encoding: false,
         rows: vec![cells(&["new"])],
     };
     // A folder cannot be replaced by a file, so the final rename fails.
@@ -236,6 +327,7 @@ fn a_written_tab_file_reads_back_the_same() {
     let path = dir.path().join("out.txt");
     let table = Table {
         delimiter: Delimiter::Tab,
+        legacy_encoding: false,
         rows: vec![
             cells(&["\"Open", "He said \"go\"", "\"quoted\""]),
             cells(&["plain", "", "Đèn \"mở\" màn"]),

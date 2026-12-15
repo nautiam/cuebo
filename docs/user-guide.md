@@ -337,8 +337,11 @@ playback goes on when the cell closes. Cuebo says which way each one is now.
 ### Importing cues
 
 **⋯ › Import Cues…** in the project menu, or Mod+Shift+I, reads a CSV or TAB file into
-the selected track. Cuebo recognises the separator itself (comma, semicolon or tab) and
-reads UTF-8 and UTF-16 files, with or without a byte order mark. A file larger than 8 MB
+the selected track. Cuebo recognises the separator itself (comma, semicolon or tab: the one most of the first
+lines have, so a title line does not matter) and reads UTF-8 files, with or without a byte
+order mark, and UTF-16 files with one. Text in any other encoding is read as Latin-1, and the
+dialog warns that accented letters may be wrong; save the file again as "CSV UTF-8" in
+your spreadsheet and import it. A file larger than 8 MB
 or with more than 50,000 rows, or one that is not text, is refused and the dialog says
 why; nothing changes.
 

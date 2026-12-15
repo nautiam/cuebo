@@ -327,8 +327,10 @@ Cuebo báo trạng thái mới.
 ### Nhập cue
 
 **⋯ › Nhập cue…** trong menu dự án, hoặc Mod+Shift+I, đọc một file CSV hoặc TAB vào track
-đang chọn. Cuebo tự nhận dấu phân cách (phẩy, chấm phẩy hay tab) và đọc được file UTF-8 và
-UTF-16, có hoặc không có BOM. File lớn hơn 8 MB hoặc quá 50.000 dòng, hay không phải chữ,
+đang chọn. Cuebo tự nhận dấu phân cách (phẩy, chấm phẩy hay tab: dấu có mặt trên nhiều dòng đầu nhất,
+nên một dòng tiêu đề không làm lẫn) và đọc được file UTF-8, có hoặc không có BOM, và file
+UTF-16 có BOM. Chữ ở bảng mã khác được đọc như Latin-1, và hộp thoại cảnh báo chữ có dấu
+có thể sai; hãy lưu lại file dạng "CSV UTF-8" trong bảng tính rồi nhập. File lớn hơn 8 MB hoặc quá 50.000 dòng, hay không phải chữ,
 bị từ chối và hộp thoại nói lý do; không có gì thay đổi.
 
 Hộp thoại hiện tám dòng đầu. Phía trên mỗi cột, chọn cột đó chứa gì: **TIME**, **CUE** (số

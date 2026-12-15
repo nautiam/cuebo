@@ -200,6 +200,8 @@ function ImportForm({ table }: { table: Table }) {
         {t("import.header")}
       </label>
 
+      {table.legacyEncoding ? <p className="import-warning">{t("import.legacyEncoding")}</p> : null}
+
       <div className="import-scroll">
         <table className="import-preview" aria-label={t("import.preview")}>
           <thead>

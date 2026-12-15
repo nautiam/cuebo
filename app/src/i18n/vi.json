@@ -383,7 +383,8 @@
       "locked": "loại đã khóa: {{count}}",
       "hidden": "loại đang ẩn hoặc ngoài solo: {{count}}",
       "duplicate": "trùng loại và khung với cue khác: {{count}}"
-    }
+    },
+    "legacyEncoding": "File này không phải UTF-8 nên chữ có dấu có thể sai. Hãy lưu lại dạng “CSV UTF-8” trong bảng tính rồi nhập lại."
   },
   "export": {
     "menu": "Xuất cue…",

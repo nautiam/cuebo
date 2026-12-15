@@ -391,6 +391,20 @@ mod tests {
     }
 
     #[test]
+    fn a_table_from_the_page_needs_no_encoding_flag_and_one_to_the_page_carries_it() {
+        let sent: Table =
+            serde_json::from_str(r#"{ "delimiter": "tab", "rows": [["a", "b"]] }"#).unwrap();
+        assert!(!sent.legacy_encoding);
+        let read = Table {
+            legacy_encoding: true,
+            ..sent
+        };
+        let json = serde_json::to_value(&read).unwrap();
+        assert_eq!(json["legacyEncoding"], true);
+        assert_eq!(json["delimiter"], "tab");
+    }
+
+    #[test]
     fn the_backup_folder_is_the_chosen_one_or_backups_in_the_data_folder() {
         let data = Path::new("/data/Cuebo");
         assert_eq!(

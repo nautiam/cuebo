@@ -107,6 +107,10 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   they take only a letter, a digit or a named key, and a key that would make a shortcut that
   cannot be changed (`S` is Ctrl or Cmd+S) is refused with the reason. The keys on the cue
   type bar follow. Shortcuts with Ctrl or Cmd, Delete and Backspace stay as they are.
+- Import Cues…: the separator is the one most of the first lines have, so a title line or a
+  line with one cell no longer makes a semicolon or TAB file read as one column. A file that
+  is not UTF-8 or UTF-16 is read as Latin-1 and the dialog warns that accented letters may be
+  wrong.
 - Automatic backup: every 5 minutes, when the project has unsaved changes that no backup
   has yet, Cuebo writes `<project> <date> <time>.cuebo` to a `Backups` folder in its data
   folder (or the folder chosen in Settings > Backup) and keeps the newest 20 of each

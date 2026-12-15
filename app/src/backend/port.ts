@@ -155,6 +155,8 @@ export type Delimiter = "comma" | "semicolon" | "tab";
 export interface Table {
   delimiter: Delimiter;
   rows: string[][];
+  /** Set by the shell when the file was not UTF-8 or UTF-16 and was read as Latin-1. */
+  legacyEncoding?: boolean;
 }
 
 export interface TemplateType {

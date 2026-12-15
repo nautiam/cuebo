@@ -262,6 +262,43 @@ test.each<[string, BackendError, string]>([
   expect(useDocument.getState().document).toBe(before);
 });
 
+test("a file that had to be read as Latin-1 carries a warning that does not stop the import", async () => {
+  const app = await open({
+    ...csv([
+      ["Time", "Label"],
+      ["00:00:01:00", "caf\u00e9"],
+    ]),
+    legacyEncoding: true,
+  });
+  const dialog = await start(app);
+  expect(dialog.getByText(/not UTF-8, so accented letters may be wrong/)).toBeTruthy();
+  expect(status(dialog)).toBe("1 cue will be imported.");
+  await app.user.click(dialog.getByRole("button", { name: "Import" }));
+  expect(cues()).toHaveLength(1);
+});
+
+test.each([
+  ["without the flag", csv([["Time"], ["00:00:01:00"]])],
+  ["with the flag off", { ...csv([["Time"], ["00:00:01:00"]]), legacyEncoding: false }],
+])("a file read as UTF-8 or UTF-16 has no encoding warning (%s)", async (_name, table) => {
+  const app = await open(table);
+  const dialog = await start(app);
+  expect(dialog.queryByText(/not UTF-8/)).toBeNull();
+});
+
+test("the encoding warning is in Vietnamese when the language is", async () => {
+  const backend = new MemoryBackend();
+  backend.seedTable(FILE, { ...SAMPLE, legacyEncoding: true });
+  backend.seedMedia("/music/song.wav", silence(48000, 60));
+  const app = await startApp(backend, "vi");
+  backend.seedProject("/shows/a.cuebo", sampleProject(["/music/song.wav"]));
+  await act(() => app.services.lifecycle.openProject("/shows/a.cuebo"));
+  backend.queuePick(FILE);
+  await app.user.keyboard("{Control>}{Shift>}i{/Shift}{/Control}");
+  const dialog = within(await screen.findByRole("dialog", { name: "Nhập cue" }));
+  expect(dialog.getByText(/không phải UTF-8/)).toBeTruthy();
+});
+
 test("a file with no rows says there is nothing to import", async () => {
   const app = await open(csv([]));
   const dialog = await start(app);

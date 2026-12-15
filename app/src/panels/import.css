@@ -66,3 +66,8 @@
   padding-left: var(--space-4);
   overflow-wrap: anywhere;
 }
+
+.import-warning {
+  margin: var(--space-2) 0 0;
+  color: var(--warning, #f2b33d);
+}
