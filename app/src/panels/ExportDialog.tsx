@@ -1,0 +1,316 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { type BackendError, fileNameOf, joinPath } from "../backend/port";
+import { Modal } from "../components/Modal";
+import { useCueSession } from "../cues/session";
+import { useDocument } from "../document/store";
+import { type ExportOptions, exportFiles } from "../exchange/exportRows";
+import { useSession } from "../project/session";
+import { useServices } from "../services";
+import "./import.css";
+import { useUi } from "./ui";
+
+type File = ReturnType<typeof exportFiles>[number];
+
+const close = () => useUi.setState({ exportOpen: false });
+const cuesIn = (files: readonly File[]) =>
+  files.reduce((sum, file) => sum + file.table.rows.length - 1, 0);
+
+function asError(reason: unknown): BackendError {
+  if (typeof reason === "object" && reason !== null && "code" in reason) {
+    return reason as BackendError;
+  }
+  return { code: "io", message: String(reason) };
+}
+
+export function ExportDialog() {
+  const open = useUi((state) => state.exportOpen);
+  return open ? <ExportForm /> : null;
+}
+
+interface Clash {
+  folder: string;
+  written: File[];
+  clash: File[];
+}
+
+function ExportForm() {
+  const { t } = useTranslation();
+  const { backend } = useServices();
+  const doc = useDocument((state) => state.document);
+  const path = useSession((state) => state.path);
+  const [typeIds, setTypeIds] = useState<Set<string>>(() => {
+    const solo = useCueSession.getState().solo;
+    return new Set(
+      useDocument
+        .getState()
+        .document.cueTypes.filter(
+          (type) => !type.hidden && (solo === null || solo.includes(type.id)),
+        )
+        .map((type) => type.id),
+    );
+  });
+  const [trackIds, setTrackIds] = useState<Set<string>>(
+    () => new Set(useDocument.getState().document.tracks.map((track) => track.id)),
+  );
+  const [format, setFormat] = useState<ExportOptions["format"]>("csv");
+  const [perTrack, setPerTrack] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [asking, setAsking] = useState<Clash | null>(null);
+
+  const projectName = path
+    ? backend.fileName(path).replace(/\.cuebo$/i, "")
+    : t("project.untitled");
+  const options: ExportOptions = {
+    format,
+    trackIds: [...trackIds],
+    typeIds: [...typeIds],
+    perTrack,
+  };
+  const files = exportFiles(doc, options, projectName);
+  const fileCount = (count: number) => t("export.files", { count });
+
+  const toggle = (set: Set<string>, id: string, on: boolean) => {
+    const next = new Set(set);
+    if (on) next.add(id);
+    else next.delete(id);
+    return next;
+  };
+
+  const reason = (failure: BackendError) => `${t(`errors.${failure.code}`)} ${failure.message}`;
+  const fail = (name: string, failure: BackendError, written: number) => {
+    const before = written > 0 ? ` ${t("export.writtenBefore", { count: written })}` : "";
+    setError(`${t("export.failed", { name, reason: reason(failure) })}${before}`);
+  };
+
+  const finish = (written: File[], folder: string, kept: number) => {
+    close();
+    const keptText = kept > 0 ? t("export.kept", { count: kept }) : "";
+    const notice =
+      written.length === 0
+        ? { key: "export.nothingWritten", values: { kept: keptText } }
+        : {
+            key: kept > 0 ? "export.doneFolderKept" : "export.doneFolder",
+            values: {
+              count: cuesIn(written),
+              files: fileCount(written.length),
+              folder,
+              kept: keptText,
+            },
+          };
+    useSession.setState({ notice: { kind: "info", ...notice } });
+  };
+
+  const toFile = async (file: File) => {
+    let chosen: string | null;
+    try {
+      chosen = await backend.pickTableSavePath(file.fileName, format);
+    } catch {
+      chosen = null;
+    }
+    if (chosen === null) return;
+    try {
+      await backend.writeTable(chosen, file.table, "replace");
+    } catch (reasonGiven) {
+      fail(fileNameOf(chosen), asError(reasonGiven), 0);
+      return;
+    }
+    close();
+    useSession.setState({
+      notice: {
+        kind: "info",
+        key: "export.doneFile",
+        values: { count: cuesIn([file]), name: fileNameOf(chosen) },
+      },
+    });
+  };
+
+  // Writes `list` into `folder`; returns the files that were there already when `mode` is "create".
+  const writeAll = async (
+    list: File[],
+    folder: string,
+    mode: "create" | "replace",
+    written: File[],
+  ): Promise<File[] | null> => {
+    const clash: File[] = [];
+    for (const file of list) {
+      try {
+        await backend.writeTable(joinPath(folder, file.fileName), file.table, mode);
+        written.push(file);
+      } catch (reasonGiven) {
+        const failure = asError(reasonGiven);
+        if (mode === "create" && failure.code === "exists") clash.push(file);
+        else {
+          fail(file.fileName, failure, written.length);
+          return null;
+        }
+      }
+    }
+    return clash;
+  };
+
+  const toFolder = async (list: File[]) => {
+    let folder: string | null;
+    try {
+      folder = await backend.pickFolder();
+    } catch {
+      folder = null;
+    }
+    if (folder === null) return;
+    const written: File[] = [];
+    const clash = await writeAll(list, folder, "create", written);
+    if (clash === null) return;
+    if (clash.length > 0) setAsking({ folder, written, clash });
+    else finish(written, folder, 0);
+  };
+
+  const run = async () => {
+    if (files.length === 0 || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if (perTrack) await toFolder(files);
+      else await toFile(files[0] as File);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const replace = async (answer: Clash) => {
+    setAsking(null);
+    setBusy(true);
+    try {
+      const written = [...answer.written];
+      const again = await writeAll(answer.clash, answer.folder, "replace", written);
+      if (again !== null) finish(written, answer.folder, 0);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (asking) {
+    return (
+      <Modal
+        title={t("export.replaceTitle", { count: asking.clash.length })}
+        onCancel={() => finish(asking.written, asking.folder, asking.clash.length)}
+        actions={
+          <>
+            <button
+              type="button"
+              className="button"
+              onClick={() => finish(asking.written, asking.folder, asking.clash.length)}
+            >
+              {t("export.keep")}
+            </button>
+            <button
+              type="button"
+              className="button button-primary"
+              data-autofocus
+              onClick={() => void replace(asking)}
+            >
+              {t("export.replace")}
+            </button>
+          </>
+        }
+      >
+        <p className="modal-body">{t("export.replaceBody")}</p>
+        <ul className="export-names">
+          {asking.clash.map((file) => (
+            <li key={file.fileName}>{file.fileName}</li>
+          ))}
+        </ul>
+      </Modal>
+    );
+  }
+
+  return (
+    <Modal
+      title={t("export.title")}
+      onCancel={() => {
+        if (!busy) close();
+      }}
+      actions={
+        <>
+          <button type="button" className="button" disabled={busy} onClick={close}>
+            {t("unsaved.cancel")}
+          </button>
+          <button
+            type="button"
+            className="button button-primary"
+            disabled={files.length === 0 || busy}
+            onClick={() => void run()}
+          >
+            {t("export.button")}
+          </button>
+        </>
+      }
+    >
+      <div className="export-sections">
+        <fieldset className="settings-choices">
+          <legend>{t("export.types")}</legend>
+          {doc.cueTypes.map((type) => (
+            <label key={type.id}>
+              <input
+                type="checkbox"
+                checked={typeIds.has(type.id)}
+                onChange={(event) => setTypeIds(toggle(typeIds, type.id, event.target.checked))}
+              />
+              {type.hidden ? t("export.hiddenType", { name: type.name }) : type.name}
+            </label>
+          ))}
+        </fieldset>
+        <fieldset className="settings-choices">
+          <legend>{t("export.tracks")}</legend>
+          {doc.tracks.map((track) => (
+            <label key={track.id}>
+              <input
+                type="checkbox"
+                checked={trackIds.has(track.id)}
+                onChange={(event) => setTrackIds(toggle(trackIds, track.id, event.target.checked))}
+              />
+              {track.name}
+            </label>
+          ))}
+          <button
+            type="button"
+            className="button"
+            onClick={() => setTrackIds(new Set(doc.tracks.map((track) => track.id)))}
+          >
+            {t("export.selectAll")}
+          </button>
+        </fieldset>
+        <fieldset className="settings-choices">
+          <legend>{t("export.format")}</legend>
+          {(["csv", "tab"] as const).map((choice) => (
+            <label key={choice}>
+              <input
+                type="radio"
+                name="export-format"
+                checked={format === choice}
+                onChange={() => setFormat(choice)}
+              />
+              {t(`export.formats.${choice}`)}
+            </label>
+          ))}
+          <label>
+            <input
+              type="checkbox"
+              checked={perTrack}
+              onChange={(event) => setPerTrack(event.target.checked)}
+            />
+            {t("export.perTrack")}
+          </label>
+        </fieldset>
+      </div>
+      <p className="import-count" role="status">
+        {t("export.willWrite", { count: cuesIn(files), files: fileCount(files.length) })}
+      </p>
+      {error ? (
+        <p className="field-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </Modal>
+  );
+}

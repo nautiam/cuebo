@@ -5,6 +5,7 @@ import { CueList } from "./panels/CueList";
 import { CueTypeBar } from "./panels/CueTypeBar";
 import { CueTypesDialog } from "./panels/CueTypesDialog";
 import { ErrorBanner } from "./panels/ErrorBanner";
+import { ExportDialog } from "./panels/ExportDialog";
 import { GoToCueDialog } from "./panels/GoToCueDialog";
 import { ImportDialog } from "./panels/ImportDialog";
 import { LowerPanel, PanelDivider, shareStyle } from "./panels/LowerPanel";
@@ -106,6 +107,7 @@ export function App({ services }: { services: Services }) {
       <CueTypesDialog />
       <GoToCueDialog />
       <ImportDialog />
+      <ExportDialog />
       <SaveTemplateDialog />
       <LoadTemplateDialog />
       <SettingsDialog />

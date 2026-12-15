@@ -162,7 +162,7 @@ export class TauriBackend implements Backend {
     const filter =
       format === "csv"
         ? { name: i18n.t("dialogs.csvFilter"), extensions: ["csv"] }
-        : { name: i18n.t("dialogs.tabFilter"), extensions: ["tab", "txt"] };
+        : { name: i18n.t("dialogs.tabFilter"), extensions: ["tsv", "tab", "txt"] };
     return save({ defaultPath: suggestedName, filters: [filter] });
   }
 

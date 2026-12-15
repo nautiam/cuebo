@@ -121,6 +121,15 @@ export function requestImport(): void {
   useUi.setState({ importOpen: true });
 }
 
+/** Opens the cue export, or says there is nothing to export. */
+export function requestExport(): void {
+  if (useDocument.getState().document.cues.length === 0) {
+    useSession.setState({ notice: { kind: "info", key: "export.noCues" } });
+    return;
+  }
+  useUi.setState({ exportOpen: true });
+}
+
 export function runAction(action: Action, reach: Reach): void {
   const { transport, lifecycle } = reach;
   if (action === "openProject") void lifecycle.openProject();
@@ -239,6 +248,9 @@ export function runAction(action: Action, reach: Reach): void {
       break;
     case "importCues":
       requestImport();
+      break;
+    case "exportCues":
+      requestExport();
       break;
     case "undo":
       document.undo();

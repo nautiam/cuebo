@@ -38,6 +38,7 @@ test.each<[string, Held, Action]>([
   ["s", { mod: true }, "save"],
   ["S", { mod: true, shift: true }, "saveAs"],
   ["I", { mod: true, shift: true }, "importCues"],
+  ["E", { mod: true, shift: true }, "exportCues"],
   ["e", { mod: true }, "editTrack"],
   [",", { mod: true }, "openSettings"],
   ["z", { mod: true }, "undo"],

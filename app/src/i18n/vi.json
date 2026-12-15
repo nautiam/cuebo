@@ -308,5 +308,42 @@
       "hidden": "loại đang ẩn hoặc ngoài solo: {{count}}",
       "duplicate": "trùng loại và khung với cue khác: {{count}}"
     }
+  },
+  "export": {
+    "menu": "Xuất cue…",
+    "title": "Xuất cue",
+    "types": "Loại cue",
+    "tracks": "Track",
+    "selectAll": "Chọn tất cả",
+    "format": "Định dạng",
+    "formats": {
+      "csv": "CSV (cách nhau bằng dấu phẩy, cho bảng tính)",
+      "tab": "TAB (chữ cách nhau bằng tab)"
+    },
+    "perTrack": "Mỗi track một file",
+    "hiddenType": "{{name}} (đang ẩn)",
+    "files_one": "{{count}} file",
+    "files_other": "{{count}} file",
+    "willWrite_one": "Sẽ ghi {{count}} cue vào {{files}}.",
+    "willWrite_other": "Sẽ ghi {{count}} cue vào {{files}}.",
+    "button": "Xuất",
+    "noCues": "Dự án chưa có cue nào để xuất.",
+    "doneFile_one": "Đã xuất {{count}} cue vào {{name}}.",
+    "doneFile_other": "Đã xuất {{count}} cue vào {{name}}.",
+    "doneFolder_one": "Đã xuất {{count}} cue vào {{files}} trong {{folder}}.",
+    "doneFolder_other": "Đã xuất {{count}} cue vào {{files}} trong {{folder}}.",
+    "doneFolderKept_one": "Đã xuất {{count}} cue vào {{files}} trong {{folder}}. {{kept}}",
+    "doneFolderKept_other": "Đã xuất {{count}} cue vào {{files}} trong {{folder}}. {{kept}}",
+    "nothingWritten": "Chưa ghi file nào. {{kept}}",
+    "kept_one": "{{count}} file đã có sẵn được giữ nguyên.",
+    "kept_other": "{{count}} file đã có sẵn được giữ nguyên.",
+    "replaceTitle_one": "Thay {{count}} file?",
+    "replaceTitle_other": "Thay {{count}} file?",
+    "replaceBody": "Các file này đã có trong thư mục:",
+    "keep": "Giữ nguyên",
+    "replace": "Thay",
+    "failed": "Không ghi được {{name}}: {{reason}}",
+    "writtenBefore_one": "Đã ghi {{count}} file trước đó.",
+    "writtenBefore_other": "Đã ghi {{count}} file trước đó."
   }
 }

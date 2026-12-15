@@ -106,7 +106,7 @@ Chưa đọc: audio-output, osc, recording, collaboration, licences. Đọc khi 
 | Tự gán phím số cho mười loại đang hiện đầu tiên (bật tắt được, khuyên để bật; tắt thì gán tay cho từng loại) | Có | Luôn theo vị trí: mười hành động "thả loại thứ N", gán lại phím được | khác có chủ ý |
 | Cắt, sao chép, dán, chọn tất cả | Cmd+X, C, V, A | giống, Cmd thành Ctrl ngoài macOS | giống |
 | Import từ file | Cmd+Shift+I | giống | giống |
-| Export | Cmd+Shift+E | Chưa có | về sau |
+| Export | Cmd+Shift+E | giống | giống |
 | Go to Cue, Timeline Breakdown | Cmd+G, Cmd+T | giống | giống |
 | Bật/tắt đặt nhãn khi tạo cue, tạm dừng khi đặt nhãn | Cmd+Option+L, Cmd+Option+P | giống, Option thành Alt | giống |
 | Audio Output | Cmd+Shift+, | Chưa có | chờ lõi phát |
@@ -182,6 +182,10 @@ Chưa đọc: audio-output, osc, recording, collaboration, licences. Đọc khi 
 | Chọn thư mục đích | Có [export] | Một file: hộp thoại lưu; mỗi track một file: chọn thư mục | giống |
 | Thời gian đã cộng offset của track | Có [export] | Có | giống |
 | CSV và TAB chung | Có; CSV có hai cột "note" và "info", mỗi cột chọn được là tên loại cue, timecode hoặc để trống; các cột khác, dòng tiêu đề, bảng mã không nêu [export] | Bố cục riêng (thiết kế mục 8): UTF-8, có dòng tiêu đề, cột Track, Time, Cue, Type, Label, Fade, Note; CSV có BOM để Excel đọc đúng tiếng Việt | khác có chủ ý |
+| Loại và track được tích sẵn | Không nêu | Mọi track và mọi loại đang hiện; loại ẩn hoặc ngoài solo có trong danh sách, chưa tích; loại khóa vẫn tích | giả định |
+| Track không có cue nào để ghi | Không nêu | Không tạo file; nút Export tắt khi không còn gì để ghi | giả định |
+| File đã có trong thư mục khi mỗi track một file | Không nêu | Nêu tên trong một câu hỏi, chỉ thay khi đồng ý | giả định |
+| Xuất không đổi dự án | Không nêu | Không là bước undo, không đánh dấu dự án đã đổi | giả định |
 | Tự đánh số cue lúc xuất, đặt màu cue theo loại | Có, ở định dạng bàn điều khiển có hỗ trợ [export] | Chưa có | về sau |
 | Xuất sang bàn điều khiển và phần mềm khác | Có, nhiều định dạng [export] | Chưa có | về sau |
 | Xuất file âm thanh kèm LTC | Có [import] | Chưa có | về sau |

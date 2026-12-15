@@ -16,6 +16,7 @@ export type Action =
   | "save"
   | "saveAs"
   | "importCues"
+  | "exportCues"
   | "editTrack"
   | "openSettings"
   | "undo"
@@ -71,6 +72,7 @@ export const DEFAULT_KEYMAP: Record<Action, string[]> = {
   save: ["Mod+S"],
   saveAs: ["Mod+Shift+S"],
   importCues: ["Mod+Shift+I"],
+  exportCues: ["Mod+Shift+E"],
   editTrack: ["Mod+E"],
   openSettings: ["Mod+,"],
   undo: ["Mod+Z"],

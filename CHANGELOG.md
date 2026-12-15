@@ -96,6 +96,10 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   fade and note. Rows with a time that cannot be read or outside the track, in a locked,
   hidden or non-solo type, or on the frame of a cue of the same type are left out and
   counted; new type names add cue types. One undo step, and the imported cues are selected.
+- Export Cues… (project menu, Mod+Shift+E): writes cues to a CSV or TAB file, as one file
+  or one file for each track. Choose the cue types and tracks; the time includes the track's
+  offset; CSV has a byte order mark for Excel. Files already in the folder are named and
+  replaced only after a yes. It does not change the project.
 - Pasting skips cues that would land on a cue of their type or in a hidden type or one
   left out of solo, and cues another program wrote with a colour, fade, number or offset
   the project file would refuse; cut takes only the cues it removes, and AltGr characters typed in a text field no longer work as

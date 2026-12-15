@@ -83,12 +83,16 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Import: rows left out | unreadable time, outside the track, locked type, hidden type or out of solo, same type and frame as another cue; counted in a message |
 | Import: a cue number or fade that cannot be read | that field stays empty and the cue comes in |
 | Import: one undo step | the imported cues are selected afterwards |
+| Export: what is ticked at first | every track and every shown type; a hidden type or one out of solo is listed and not ticked; a locked type is ticked |
+| Export: file names | `<project>.csv` or `<project>.tsv`; with one file for each track `<project> - 01 <track>.csv`, numbered by the track's place in the project; characters a file name cannot hold become `_`, names are cut to 120 characters |
+| Export: a track with no cue to write | gets no file; Export is off when no cue is left |
+| Export: files already in the folder | named in one question; a no keeps them and everything else is still written |
+| Export: a cell that starts with `=`, `+`, `-` or `@` | written as typed, not changed for spreadsheets, so that it imports back as the same cue |
 | Waveform share of the height | 60 % at first, from 30 % to 80 %; ↑ and ↓ on the focused edge change it by 5 % |
 
 ## Not there yet
 
 - No sound and no timecode output: the playhead runs on a clock until the playback engine lands.
-- No export.
 - One media slot per track (audio). The project file already has room for the other two.
 - No Edit All Tracks: the track dialog changes one track at a time, with Previous Track and Next Track to go through them.
 - Go to End has a button and no default key.

@@ -368,6 +368,37 @@ solo, or when a cue of that type is already on that frame, on the track or earli
 file. Blank rows are skipped without being counted. The whole import is one undo step and
 the imported cues are selected.
 
+### Exporting cues
+
+**⋯ › Export Cues…** in the project menu, or Mod+Shift+E, writes the cues to a CSV or TAB
+file. The dialog has three parts: the **cue types** to write, the **tracks** (with **Select
+All**), and the **format**. At first every shown type and every track is ticked. A hidden
+type, or one left out of solo, is listed and not ticked; tick it to write its cues. A locked
+type is ticked like any other: exporting only reads. **Export** is off while nothing is left
+to write, and the dialog says how many cues and files it will write.
+
+- **Columns:** `Track`, `Time`, `Cue`, `Type`, `Label`, `Fade`, `Note`, with that header in
+  English whatever the language. Time is the timecode with the track's offset added, as in
+  the cue list. Fade is written as in the cue list (`2`, `1/2` or `+`). Rows follow the
+  order of the tracks, then time. Cells are written as they are: a label such as `+1` or
+  `-3 dB` stays as typed, so a spreadsheet may take it for a formula, but importing the
+  file back gives the same cues.
+- **CSV** is UTF-8 with a byte order mark, so Excel reads accented letters; a cell with a
+  comma, a quote or a line break is put in quotes. **TAB** is UTF-8 without the mark; a tab
+  or a line break inside a cell becomes a space, and a cell with a quote is put in quotes
+  with each quote doubled.
+- **One file** is named after the project (`Show.csv` or `Show.tsv`) and the system's save
+  dialog asks before it replaces a file. Tick **One file for each track** to choose a folder
+  instead: each file is `Show - 01 Track name.csv`, numbered by the track's place in the
+  project, and a track with no cue to write gets no file. Files already in the folder are
+  named in one question, and replaced only if you say so; the others are kept and the
+  ones already written stay. Characters a file name cannot hold are replaced with `_`.
+- If a file cannot be written, the dialog stays open and says which file and why, and how
+  many files were written before it.
+
+Exporting does not change the project: it is not an undo step and does not mark the project
+as changed. A CSV or TAB file made here can be read with **Import Cues…**.
+
 ## Undo and redo
 
 Every change to the project can be undone: adding, deleting, renaming and reordering
@@ -436,6 +467,7 @@ Settings are saved as you change them and apply to every project.
 | Mod+X / Mod+C / Mod+V | Cut / copy / paste cues |
 | Mod+G | Go to Cue |
 | Mod+Shift+I | Import cues from a CSV or TAB file |
+| Mod+Shift+E | Export cues to a CSV or TAB file |
 | Mod+T | Timeline Breakdown, on or off |
 | Mod+Alt+L | Label cues when they are created, on or off |
 | Mod+Alt+P | Pause while typing in a cue, on or off |

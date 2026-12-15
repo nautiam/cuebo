@@ -356,6 +356,37 @@ nhạc), khi loại của nó đang khóa, đang ẩn hay nằm ngoài solo, ho�
 ở khung đó, trên track hay ở dòng trước trong file. Dòng trống bị bỏ qua mà không đếm. Cả
 lần nhập là một bước undo và các cue vừa nhập được chọn sẵn.
 
+### Xuất cue
+
+**⋯ › Xuất cue…** trong menu dự án, hoặc Mod+Shift+E, ghi cue ra file CSV hoặc TAB. Hộp
+thoại có ba phần: **loại cue** cần ghi, **track** (có **Chọn tất cả**) và **định dạng**. Lúc
+đầu mọi loại đang hiện và mọi track đều được tích. Loại đang ẩn, hoặc nằm ngoài solo, có
+trong danh sách nhưng chưa tích; tích nó để ghi cue của nó. Loại đã khóa được tích như các
+loại khác: xuất chỉ đọc. Nút **Xuất** tắt khi không còn gì để ghi, và hộp thoại cho biết sẽ
+ghi bao nhiêu cue vào bao nhiêu file.
+
+- **Cột:** `Track`, `Time`, `Cue`, `Type`, `Label`, `Fade`, `Note`, dòng tiêu đề luôn bằng
+  tiếng Anh dù giao diện dùng tiếng nào. Time là timecode đã cộng offset của track, như
+  trong bảng cue. Fade viết như trong bảng cue (`2`, `1/2` hoặc `+`). Các dòng xếp theo thứ
+  tự track, rồi theo thời gian. Ô được ghi nguyên như đã gõ: nhãn như `+1` hay `-3 dB` giữ
+  nguyên, nên bảng tính có thể tưởng là công thức, nhưng nhập file đó lại thì ra đúng các
+  cue cũ.
+- **CSV** là UTF-8 có BOM để Excel đọc đúng chữ có dấu; ô có dấu phẩy, dấu nháy kép hay
+  xuống dòng được đặt trong dấu nháy. **TAB** là UTF-8 không có BOM; tab hoặc xuống dòng
+  trong ô được đổi thành một dấu cách, và ô có dấu nháy kép được đặt trong dấu nháy với mỗi
+  dấu nháy gấp đôi.
+- **Một file** đặt tên theo dự án (`Show.csv` hoặc `Show.tsv`) và hộp thoại lưu của hệ
+  thống hỏi trước khi ghi đè. Tích **Mỗi track một file** để chọn một thư mục: mỗi file là
+  `Show - 01 Tên track.csv`, số theo vị trí của track trong dự án, và track không có cue
+  nào để ghi thì không có file. File đã có sẵn trong thư mục được nêu tên trong một câu hỏi
+  và chỉ bị thay nếu bạn đồng ý; những file khác giữ nguyên và các file đã ghi vẫn còn. Ký
+  tự mà tên file không chứa được bị đổi thành `_`.
+- Nếu một file không ghi được, hộp thoại vẫn mở và nói file nào, vì sao, và đã ghi được bao
+  nhiêu file trước đó.
+
+Xuất không đổi dự án: không là một bước undo và không đánh dấu dự án đã đổi. File CSV hoặc
+TAB làm ở đây đọc lại được bằng **Nhập cue…**.
+
 ## Undo và redo
 
 Mọi thay đổi của dự án đều undo được: thêm, xóa, đổi tên, sắp xếp track, và mọi trường
@@ -422,6 +453,7 @@ Cài đặt được lưu ngay khi bạn đổi và dùng chung cho mọi dự �
 | Mod+X / Mod+C / Mod+V | Cắt / sao chép / dán cue |
 | Mod+G | Tới cue |
 | Mod+Shift+I | Nhập cue từ file CSV hoặc TAB |
+| Mod+Shift+E | Xuất cue ra file CSV hoặc TAB |
 | Mod+T | Bật hoặc tắt Timeline Breakdown |
 | Mod+Alt+L | Bật hoặc tắt đặt nhãn khi tạo cue |
 | Mod+Alt+P | Bật hoặc tắt tạm dừng khi gõ vào cue |

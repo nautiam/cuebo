@@ -264,7 +264,7 @@ test("table and folder pickers filter by file type", async () => {
   expect(await backend.pickTableSavePath("cues.tab", "tab")).toBeNull();
   expect(save).toHaveBeenLastCalledWith({
     defaultPath: "cues.tab",
-    filters: [{ name: "TAB", extensions: ["tab", "txt"] }],
+    filters: [{ name: "TAB", extensions: ["tsv", "tab", "txt"] }],
   });
 
   vi.mocked(open).mockResolvedValueOnce("/out");

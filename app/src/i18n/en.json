@@ -308,5 +308,42 @@
       "hidden": "hidden type or outside solo: {{count}}",
       "duplicate": "same type and frame as another cue: {{count}}"
     }
+  },
+  "export": {
+    "menu": "Export Cues…",
+    "title": "Export Cues",
+    "types": "Cue types",
+    "tracks": "Tracks",
+    "selectAll": "Select All",
+    "format": "Format",
+    "formats": {
+      "csv": "CSV (comma-separated, for spreadsheets)",
+      "tab": "TAB (tab-separated text)"
+    },
+    "perTrack": "One file for each track",
+    "hiddenType": "{{name}} (hidden)",
+    "files_one": "{{count}} file",
+    "files_other": "{{count}} files",
+    "willWrite_one": "{{count}} cue will be written to {{files}}.",
+    "willWrite_other": "{{count}} cues will be written to {{files}}.",
+    "button": "Export",
+    "noCues": "There are no cues to export.",
+    "doneFile_one": "Exported {{count}} cue to {{name}}.",
+    "doneFile_other": "Exported {{count}} cues to {{name}}.",
+    "doneFolder_one": "Exported {{count}} cue to {{files}} in {{folder}}.",
+    "doneFolder_other": "Exported {{count}} cues to {{files}} in {{folder}}.",
+    "doneFolderKept_one": "Exported {{count}} cue to {{files}} in {{folder}}. {{kept}}",
+    "doneFolderKept_other": "Exported {{count}} cues to {{files}} in {{folder}}. {{kept}}",
+    "nothingWritten": "No file was written. {{kept}}",
+    "kept_one": "{{count}} file that was already there was kept.",
+    "kept_other": "{{count}} files that were already there were kept.",
+    "replaceTitle_one": "Replace {{count}} file?",
+    "replaceTitle_other": "Replace {{count}} files?",
+    "replaceBody": "These files are already in the folder:",
+    "keep": "Keep them",
+    "replace": "Replace",
+    "failed": "Could not write {{name}}: {{reason}}",
+    "writtenBefore_one": "{{count}} file was written before it.",
+    "writtenBefore_other": "{{count}} files were written before it."
   }
 }
