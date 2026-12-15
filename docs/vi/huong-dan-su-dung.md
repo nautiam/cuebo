@@ -287,7 +287,8 @@ cue tại hoặc ngay trước kim phát được đánh dấu, và khi đang ph
 - Bấm đúp vào một ô, hoặc bấm vào ô rồi nhấn Enter, để sửa. Enter áp dụng, Esc trả lại giá
   trị cũ. Tab và Shift+Tab áp dụng rồi sang ô kế hoặc ô trước; mũi tên lên xuống áp dụng
   rồi sang cùng ô ở dòng trên hoặc dưới. Nếu Cuebo không dùng được điều bạn gõ, ô vẫn mở
-  và báo lý do. Ô TIME và LOẠI CUE không sửa ở đây. Cue của loại đã khóa không sửa được.
+  và báo lý do. Bấm ra ngoài ô thì giá trị dùng được được giữ, giá trị không dùng được bị
+  bỏ. Ô TIME và LOẠI CUE không sửa ở đây. Cue của loại đã khóa không sửa được.
 - **CUE** nhận số như `12` hoặc `12.5`. Gõ `10+1` để đánh số cue này là 10 và các cue cùng
   loại phía dưới là 11, 12…; khi đang chọn nhiều dòng thì các cue đang chọn được đánh số,
   theo thứ tự thời gian.
@@ -339,6 +340,8 @@ Nút bánh răng ở đầu bên trái thanh dưới cùng (hoặc Ctrl/Cmd+,) m
   - **Đặt nhãn khi tạo cue** và **Khi đặt nhãn** (**Phát tiếp** hoặc **Tạm dừng**): cũng là
     hai cài đặt của Mod+Alt+L và Mod+Alt+P.
   - **Fade mặc định (giây)**: fade của cue mới, từ 0 tới 3600 giây; để trống là không có.
+    Giá trị được lưu khi nhấn Enter hoặc rời ô; giá trị Cuebo không nhận thì ô trở về giá
+    trị đã lưu.
   - **Đếm tới cue kế và từ cue trước**: phần đếm dưới đồng hồ và dải cue kế.
   - **Quay về điểm bắt đầu khi dừng**: giống nút trên thanh phát và phím `R`.
   - **Tự cuộn bảng cue** khi đang phát, và **Kim phát đi theo cue đang kéo**.

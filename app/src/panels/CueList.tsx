@@ -158,7 +158,9 @@ export function CueList() {
 
   const move = (from: { cueId: string; cell: CueCell }, direction: CellMove) => {
     const next = nextCell(cueIds, cells, from, direction);
-    if (!next || !beginEdit(next.cueId, next.cell, { transport })) endEdit({ transport });
+    if (next && beginEdit(next.cueId, next.cell, { transport })) return;
+    endEdit({ transport });
+    rows.current.get(from.cueId)?.querySelector<HTMLElement>(`[data-cell="${from.cell}"]`)?.focus();
   };
 
   const types = new Map(doc.cueTypes.map((type) => [type.id, type]));
@@ -385,7 +387,8 @@ function CellEditor({ cue, cell, label, onMove }: CellEditorProps) {
         onDoubleClick={(event) => event.stopPropagation()}
         onBlur={() => {
           // Leaving the cell keeps a good value and drops a refused one.
-          if (finished.current) return;
+          // The whole window lost focus: the cell stays open for when it comes back.
+          if (finished.current || !document.hasFocus()) return;
           commitCell(cue.id, cell, input.current?.value ?? "");
           finished.current = true;
           endEdit({ transport });

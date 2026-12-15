@@ -116,6 +116,14 @@ function CueSettings() {
   const fadeOf = (seconds: number | null) => (seconds === null ? "" : formatSeconds(seconds));
   const [fadeText, setFadeText] = useState(fadeOf(cues.defaultFadeSeconds));
   const fade = parseSeconds(fadeText);
+  // Saved when the field is left or on Enter; a refused text goes back to what is saved.
+  const saveFade = () => {
+    if (fade.ok) {
+      if (fade.value !== cues.defaultFadeSeconds) set({ defaultFadeSeconds: fade.value });
+    } else {
+      setFadeText(fadeOf(cues.defaultFadeSeconds));
+    }
+  };
 
   const columns = cues.columns;
   const moveColumn = (index: number, step: -1 | 1) => {
@@ -158,10 +166,10 @@ function CueSettings() {
             value={fadeText}
             placeholder={t("settings.cueOptions.noFade")}
             aria-invalid={!fade.ok}
-            onChange={(event) => {
-              setFadeText(event.target.value);
-              const parsed = parseSeconds(event.target.value);
-              if (parsed.ok) set({ defaultFadeSeconds: parsed.value });
+            onChange={(event) => setFadeText(event.target.value)}
+            onBlur={saveFade}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") saveFade();
             }}
           />
           {!fade.ok ? (

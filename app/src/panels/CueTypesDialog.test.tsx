@@ -135,16 +135,21 @@ test("deleting a type with cues asks first and names the count", async () => {
   expect(screen.getAllByRole("dialog")).toHaveLength(1);
 });
 
-test("a locked type's delete button is off and says to unlock it", async () => {
-  const { dialog } = await openDialog();
+test("a locked type's delete button is marked off, says to unlock it and does nothing", async () => {
+  const { user, dialog } = await openDialog(withCues(sampleProject(["/music/song.wav"]), 0, 1));
   act(() => {
     const store = useDocument.getState();
-    store.setCueTypeLocked(store.document.cueTypes[1]?.id ?? "", true);
+    store.setCueTypeLocked(store.document.cueTypes[0]?.id ?? "", true);
   });
-  const button = within(row(dialog, "Sound")).getByRole("button", {
-    name: "Unlock Sound to delete it",
+  const button = within(row(dialog, "Lighting")).getByRole("button", {
+    name: "Unlock Lighting to delete it",
   });
-  expect(button).toHaveProperty("disabled", true);
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  expect(button.getAttribute("title")).toBe("Unlock Lighting to delete it");
+  await user.click(button);
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  expect(types().map((type) => type.name)).toContain("Lighting");
+  expect(useDocument.getState().document.cues.length).toBeGreaterThan(0);
 });
 
 test("Escape closes only the confirmation, not the dialog under it", async () => {

@@ -295,7 +295,8 @@ plays the list scrolls to keep it in view.
 - Double-click a cell, or click it and press Enter, to edit it. Enter applies and Escape
   puts the old value back. Tab and Shift+Tab apply and move to the next or previous cell;
   the up and down arrows apply and move to the same cell one row up or down. If Cuebo
-  cannot use what you typed, the cell stays open and says why. TIME and CUE TYPE are not
+  cannot use what you typed, the cell stays open and says why. Clicking outside the cell
+  keeps a value Cuebo can use and drops one it cannot. TIME and CUE TYPE are not
   edited here. Cues of a locked type cannot be edited.
 - **CUE** takes a number such as `12` or `12.5`. Type `10+1` to number this cue 10 and
   the cues of the same type below it 11, 12, and so on; with several rows selected, the
@@ -349,7 +350,8 @@ The gear button at the left of the bottom bar (or Ctrl/Cmd+,) opens Settings.
   - **Label cues when they are created** and **While labelling** (**Keep playing** or
     **Pause**): the same two settings as Mod+Alt+L and Mod+Alt+P.
   - **Default fade (seconds)**: the fade a new cue gets, from 0 to 3600 seconds; leave it
-    empty for none.
+    empty for none. It is saved when you press Enter or leave the field; a value Cuebo
+    refuses goes back to the saved one.
   - **Countdown to the next and from the previous cue**: the countdown under the clock and
     the next-cue strip.
   - **Return to start on stop**: the same as the button and `R`.

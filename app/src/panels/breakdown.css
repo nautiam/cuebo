@@ -70,6 +70,14 @@
   list-style: none;
   display: flex;
   flex-direction: column;
+  min-height: 0;
+  /* Many types scroll; a visible bar would narrow the lanes and shift the marks off the pins. */
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.breakdown-lanes::-webkit-scrollbar {
+  display: none;
 }
 
 .breakdown-lane {

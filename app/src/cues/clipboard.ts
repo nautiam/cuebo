@@ -110,7 +110,7 @@ function paste(event: ClipboardEvent, reach: Pick<Services, "transport">): void 
   const at = playheadFrame(reach.transport, bounds);
   const { solo } = useCueSession.getState();
   const { ids, skipped } = store.pasteClip(clip, bounds.track.id, at, bounds.maxFrame, solo);
-  useDocument.getState().selectCues(ids, ids[0] ?? null);
+  if (ids.length > 0) useDocument.getState().selectCues(ids, ids[0] ?? null);
   if (skipped > 0) {
     useSession.setState({
       notice: { kind: "info", key: "cues.pasteSkipped", values: { count: skipped } },

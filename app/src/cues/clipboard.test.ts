@@ -99,6 +99,17 @@ test("paste past the end of the track says how many were left out", async () => 
   });
 });
 
+test("a paste that adds nothing keeps the selection", async () => {
+  await open((doc) => [cueOf(doc, "a", 30), cueOf(doc, "b", 40)]);
+  act(() => store().selectCues(["a", "b"], "a"));
+  const { data } = fire("copy");
+  // The playhead is on the cues' own frames, so every pasted cue would stack on an old one.
+  transport.seek(30 * SAMPLES_PER_FRAME);
+  fire("paste", data);
+  expect(cues()).toHaveLength(2);
+  expect(store().selectedCueIds).toEqual(["a", "b"]);
+});
+
 test("a copy whose cue data was dropped still pastes from memory", async () => {
   await open((doc) => [cueOf(doc, "a", 30)]);
   act(() => store().selectCues(["a"]));

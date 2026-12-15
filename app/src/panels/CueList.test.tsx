@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, expect, test, vi } from "vitest";
 import { MemoryBackend } from "../backend/memory";
 import type { Cue, ProjectDocument } from "../backend/port";
+import { useCueSession } from "../cues/session";
 import { useDocument } from "../document/store";
 import { updateSection, useSettings } from "../settings/store";
 import { openApp, sampleProject } from "../test/app";
@@ -207,6 +208,30 @@ test("keys that confirm an input method's pre-edit text leave the cell alone", a
   expect(rowOf(grid, "a").contains(within(grid).getByRole("textbox", { name: "LABEL" }))).toBe(
     true,
   );
+});
+
+test("losing the whole window's focus leaves the open cell alone", async () => {
+  const { grid, user } = await showList([["a", 30]]);
+  await user.dblClick(cell(grid, "a", "label"));
+  const input = within(grid).getByRole("textbox", { name: "LABEL" });
+  await user.type(input, "typed");
+  const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+  try {
+    fireEvent.blur(input);
+    expect(within(grid).getByRole("textbox", { name: "LABEL" })).toBeTruthy();
+    expect(useCueSession.getState().editing).not.toBeNull();
+    expect(cueOf("a")?.label).toBe("");
+  } finally {
+    hasFocus.mockRestore();
+  }
+});
+
+test("Tab past the last cell closes the edit and focuses the cell that was edited", async () => {
+  const { grid, user } = await showList([["a", 30]]);
+  await user.dblClick(cell(grid, "a", "note"));
+  await user.keyboard("{Tab}");
+  expect(within(grid).queryByRole("textbox")).toBeNull();
+  expect(document.activeElement).toBe(cell(grid, "a", "note"));
 });
 
 test("a locked cue's cell does not open", async () => {

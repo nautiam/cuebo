@@ -50,10 +50,6 @@
   border-radius: 2px;
 }
 
-.track-row[data-numbering="numberOnly"] .track-warning {
-  margin-left: auto;
-}
-
 .track-name {
   flex: 1;
   min-width: 0;
@@ -77,6 +73,10 @@
   width: 22px;
   height: 22px;
   color: #f2b33d;
+}
+
+.track-row[data-numbering="numberOnly"] .track-warning {
+  margin-left: auto;
 }
 
 .track-footer {

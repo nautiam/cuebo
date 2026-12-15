@@ -242,22 +242,55 @@ test("each option applies at once and is saved", async () => {
   expect(useSettings.getState().settings.cues.rowHeight).toBe("small");
 });
 
-test("the default fade accepts 0 to 3600 or empty, and refuses anything else", async () => {
+test("the default fade accepts 0 to 3600 or empty when the field is left", async () => {
   const backend = new MemoryBackend();
   const app = await startApp(backend);
   const dialog = await openSettings(app, "Settings", "Cues");
-  const fade = dialog.getByLabelText("Default fade (seconds)");
+  const fade = dialog.getByLabelText("Default fade (seconds)") as HTMLInputElement;
   await app.user.type(fade, "1,5");
+  await app.user.tab();
   expect((await saved(backend)).cues.defaultFadeSeconds).toBe(1.5);
-  // Pasted over the old text, so no shorter number is typed on the way.
+  await app.user.tripleClick(fade);
+  await app.user.paste("0");
+  await app.user.keyboard("{Enter}");
+  expect((await saved(backend)).cues.defaultFadeSeconds).toBe(0);
+  await app.user.clear(fade);
+  await app.user.tab();
+  expect((await saved(backend)).cues.defaultFadeSeconds).toBeNull();
+});
+
+test("a refused default fade shows the error while typing and goes back when the field is left", async () => {
+  const backend = new MemoryBackend();
+  const app = await startApp(backend);
+  const dialog = await openSettings(app, "Settings", "Cues");
+  const fade = dialog.getByLabelText("Default fade (seconds)") as HTMLInputElement;
+  await app.user.type(fade, "2");
+  await app.user.tab();
   for (const bad of ["abc", "3601"]) {
     await app.user.tripleClick(fade);
     await app.user.paste(bad);
     expect(fade.getAttribute("aria-invalid")).toBe("true");
-    expect((await saved(backend)).cues.defaultFadeSeconds).toBe(1.5);
+    await app.user.tab();
+    expect(fade.value).toBe("2");
+    expect(fade.getAttribute("aria-invalid")).toBe("false");
+    expect(useSettings.getState().settings.cues.defaultFadeSeconds).toBe(2);
   }
-  await app.user.clear(fade);
-  expect((await saved(backend)).cues.defaultFadeSeconds).toBeNull();
+});
+
+test("typing a fade key by key saves nothing until the field is left", async () => {
+  const backend = new MemoryBackend();
+  const app = await startApp(backend);
+  const dialog = await openSettings(app, "Settings", "Cues");
+  const before = useSettings.getState().settings.cues.defaultFadeSeconds;
+  const fade = dialog.getByLabelText("Default fade (seconds)") as HTMLInputElement;
+  for (const text of ["9", "99", "999", "9999"]) {
+    await app.user.clear(fade);
+    await app.user.type(fade, text);
+    expect(useSettings.getState().settings.cues.defaultFadeSeconds).toBe(before);
+  }
+  await app.user.tab();
+  expect(useSettings.getState().settings.cues.defaultFadeSeconds).toBe(before);
+  expect(fade.value).toBe(before === null ? "" : String(before));
 });
 
 test("columns can be ticked and reordered; Reset Order and Reset Widths each leave the other alone", async () => {

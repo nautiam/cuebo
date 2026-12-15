@@ -116,6 +116,13 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Fixed
 
+- Switching to another window while a cue cell is open no longer closes the cell, saves
+  it or starts the music again.
+- Tab past the last cue cell leaves the keyboard focus on that cell, not on the page.
+- The default fade in Settings > Cues is saved when you press Enter or leave the field,
+  not on every key, so a half-typed number is not kept.
+- The Timeline Breakdown scrolls when there are more cue types than fit.
+- A paste that adds no cue keeps the cues you had selected.
 - macOS: *Quit* (Cmd+Q) asks about unsaved changes instead of quitting at once. Not yet
   confirmed on a Mac.
 - Reloading the page inside the app window (F5, Ctrl/Cmd+R, or *Reload* in the

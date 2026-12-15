@@ -34,8 +34,7 @@ export function usePixelRatio(): number {
   return ratio;
 }
 
-/** Follows the pointer from a press until its release, wherever it goes. */
-/** `onEnd` gets the pointerup, or the pointercancel when the system took the pointer away. */
+/** Follows the pointer until its release; `onEnd` gets the pointerup or the pointercancel. */
 export function trackPointer(
   onMove: (event: PointerEvent) => void,
   onEnd?: (event: PointerEvent) => void,
