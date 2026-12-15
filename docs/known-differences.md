@@ -49,7 +49,7 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Audio files accepted | wav, mp3, flac, m4a, aac, ogg |
 | Cue types of a new project | Lighting, Sound, Video, Pyro, Choreo, Notes, Standby |
 | A hidden cue type | its cues leave the waveform and the cue list; the number keys of the types after it move up |
-| Deleting a cue type | deletes its cues too, after asking with their count |
+| Deleting a cue type | deletes its cues too, after asking with their count; a locked type must be unlocked first |
 | A second cue of the same type on the same frame | selects the cue already there instead |
 | Dropping a cue in the pre-roll | the cue goes on the first frame of the music |
 | How a cue looks on the waveform | a pin and a line in the type's colour; a shaded triangle for the fade |

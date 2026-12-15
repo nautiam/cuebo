@@ -92,6 +92,13 @@ test("removing a type removes its cues and nothing else", () => {
   expect(removeCueType(doc, "nope")).toBe(doc);
 });
 
+test("a locked type cannot be removed", () => {
+  const base = project();
+  const [lighting] = base.cueTypes.map((type) => type.id);
+  const doc = setCueTypeLocked({ ...base, cues: [cue("a", lighting ?? "")] }, lighting ?? "", true);
+  expect(removeCueType(doc, lighting ?? "")).toBe(doc);
+});
+
 test("hiding or locking a type changes only that flag", () => {
   const doc = project();
   const id = doc.cueTypes[2]?.id ?? "";

@@ -253,6 +253,26 @@ test("dragging a column edge resizes it and the width is saved", async () => {
   expect(useSettings.getState().settings.cues.columnWidths.note).toBe(56 + 40);
 });
 
+test("a resize the system cancels saves nothing", async () => {
+  const backend = new MemoryBackend();
+  const save = vi.spyOn(backend, "saveSettings");
+  await openApp(
+    project([["a", 30]]),
+    backend,
+    createMockTransport(() => 0),
+  );
+  const grid = screen.getByRole("grid", { name: "Cues" });
+  save.mockClear();
+  fireEvent.pointerDown(within(grid).getByRole("separator", { name: "Resize NOTE" }), {
+    button: 0,
+    clientX: 300,
+  });
+  fireEvent.pointerMove(window, { clientX: 340 });
+  fireEvent.pointerCancel(window, { clientX: 340 });
+  expect(useSettings.getState().settings.cues.columnWidths.note).toBeUndefined();
+  expect(save).not.toHaveBeenCalled();
+});
+
 test("the list is empty with a hint when the track has no cues", async () => {
   const { grid } = await showList([]);
   expect(rowsOf(grid)).toHaveLength(0);

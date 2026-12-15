@@ -48,7 +48,8 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   Solo ends when you change track or open the cue type editor.
 - *Cue Types* dialog (from the **⋯** menu of the bar): add, rename, recolour, hide, lock,
   reorder and delete types. Names are unique, ignoring case, and up to 40 characters.
-  Deleting a type that has cues asks first and says how many go with it.
+  Deleting a type that has cues asks first and says how many go with it. A locked type
+  cannot be deleted until it is unlocked.
 - Cues on the waveform: a pin and a line in the type's colour, and a shaded triangle for
   the fade. Click to select, Cmd/Ctrl-click to add or remove, Shift-click for a range.
   Drag to move every selected cue by whole frames (the group stops at the start and end

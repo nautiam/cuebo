@@ -214,7 +214,8 @@ hide it (its cues leave the waveform and the cue list, and the number keys of th
 after it move up), tick **Locked** to protect its cues from changes, move it up or down,
 and delete it. **⋯ › New Type** opens the same dialog with the cursor in the new type's
 name. Names are unique, ignoring capitals, and up to 40 characters. Deleting a type that
-has cues asks first, and deletes its cues with it. Each change is one undo step.
+has cues asks first, and deletes its cues with it. A locked type cannot be deleted: unlock
+it first. Each change is one undo step.
 
 ### Cues on the waveform
 

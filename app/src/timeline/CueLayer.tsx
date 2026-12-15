@@ -93,8 +93,9 @@ export function CueLayer({ view, track, sampleRate, maxFrame, onSeek, onEdit }: 
           onSeek(sampleAtFrame(marker.cue.frame + delta, sampleRate, track.frameRate));
         }
       },
-      () => {
+      (end) => {
         setDrag(null);
+        if (end.type === "pointercancel") return;
         const now = useDocument.getState();
         if (delta !== 0 && copy) {
           now.selectCues(now.copyCues(editable, delta, maxFrame));

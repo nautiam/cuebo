@@ -33,7 +33,7 @@ Chưa đọc: audio-output, osc, recording, collaboration, licences. Đọc khi 
 | Dự án mới có sẵn vài loại chung | Có; tên và số lượng không nêu [cues] | Bảy loại: Lighting, Sound, Video, Pyro, Choreo, Notes, Standby | giả định |
 | Loại bị ẩn | Loại ẩn/hiện được; trang không nói cue của loại ẩn đi đâu [cues]. Ẩn một loại thì phím số của các loại sau dồn lên [keys] | Cue của loại ẩn rời waveform và bảng, nhãn loại rời thanh loại cue; phím số dồn lên | giả định |
 | Loại bị khóa | Khóa để tránh sửa nhầm, cho người đang dùng chứ không cho cả nhóm; không liệt kê thao tác nào bị chặn [cues] | Khóa lưu trong dự án; cue của loại khóa không dời, sửa, xóa được và không thả thêm được | khác có chủ ý |
-| Xóa một loại | Không nêu | Xóa cả cue của nó, có hỏi kèm số cue | giả định |
+| Xóa một loại | Không nêu | Xóa cả cue của nó, có hỏi kèm số cue; loại đang khóa thì không xóa được, phải mở khóa trước | giả định |
 | Tên loại trùng nhau | Có thể trùng: nạp template có loại đã có thì dự án có cả hai bộ, người dùng tự xóa bớt [templates] | Không cho trùng (không phân biệt hoa thường): nhập, xuất và dán cue nhận loại theo tên | khác có chủ ý |
 | Thuộc tính thứ ba của loại, ngoài tên và màu | Có nhắc tới, không giải thích [cues] | Không có | về sau |
 | Ẩn/hiện loại theo từng track | Có, là cài đặt, được khuyên dùng; kèm lệnh đặt lại mỗi track về các loại nó đang dùng và chép cách ẩn/hiện giữa các track [tracks] [cues] | Chỉ theo dự án | về sau |

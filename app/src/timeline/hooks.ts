@@ -35,12 +35,16 @@ export function usePixelRatio(): number {
 }
 
 /** Follows the pointer from a press until its release, wherever it goes. */
-export function trackPointer(onMove: (event: PointerEvent) => void, onEnd?: () => void): void {
-  const end = () => {
+/** `onEnd` gets the pointerup, or the pointercancel when the system took the pointer away. */
+export function trackPointer(
+  onMove: (event: PointerEvent) => void,
+  onEnd?: (event: PointerEvent) => void,
+): void {
+  const end = (event: PointerEvent) => {
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", end);
     window.removeEventListener("pointercancel", end);
-    onEnd?.();
+    onEnd?.(event);
   };
   window.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", end);

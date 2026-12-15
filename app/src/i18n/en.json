@@ -36,7 +36,8 @@
       "empty": "Type a name.",
       "tooLong": "Use 40 characters or fewer.",
       "duplicate": "Another cue type already has this name."
-    }
+    },
+    "unlockToDelete": "Unlock {{name}} to delete it"
   },
   "timeline": {
     "label": "Waveform",

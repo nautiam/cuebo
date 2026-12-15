@@ -194,6 +194,14 @@ test("double-clicking a locked cue's marker opens nothing", async () => {
   expect(useCueSession.getState().editing).toBeNull();
 });
 
+test("a drag the system cancels moves nothing", async () => {
+  await showLayer([["a", 30]]);
+  fireEvent.pointerDown(marker("a"), { button: 0, clientX: 100 });
+  fireEvent.pointerMove(window, { clientX: 130 });
+  fireEvent.pointerCancel(window, { clientX: 130 });
+  expect(frames()).toEqual({ a: 30 });
+});
+
 test("a click that does not move is not an undo step", async () => {
   await showLayer([["a", 30]]);
   const before = steps();

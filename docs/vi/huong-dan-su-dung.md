@@ -193,8 +193,7 @@ tính từ mẫu âm thanh đầu tiên, theo frame rate của track.
 ## Loại cue
 
 Loại cue là một bộ phận hay một kiểu cue: Lighting, Sound, Video… Dự án mới có sẵn bảy
-loại: Lighting, Sound, Video, Pyro, Choreo, Notes và Standby. Tên loại giữ nguyên tiếng
-Anh vì chúng đi theo file xuất sang bàn điều khiển.
+loại: Lighting, Sound, Video, Pyro, Choreo, Notes và Standby.
 
 Thanh trên dạng sóng có mỗi loại đang hiện một phím. Mười loại đầu mang phím số để thả
 cue của loại đó (1 đến 9, rồi 0).
@@ -213,8 +212,8 @@ Enter hoặc rời ô), chọn màu, bỏ dấu **Hiện** để ẩn (cue của
 cue, phím số của các loại sau dồn lên), đánh dấu **Khóa** để giữ cue của nó khỏi bị sửa,
 đưa lên, đưa xuống, hoặc xóa. **⋯ › Loại mới** mở cùng hộp thoại, con trỏ đặt sẵn ở ô tên
 loại mới. Tên loại không được trùng (không phân biệt hoa thường) và dài tối đa 40 ký tự.
-Xóa một loại đang có cue thì Cuebo hỏi trước, và xóa luôn các cue đó. Mỗi thay đổi là một
-bước undo.
+Xóa một loại đang có cue thì Cuebo hỏi trước, và xóa luôn các cue đó. Loại đang khóa thì
+không xóa được: mở khóa trước đã. Mỗi thay đổi là một bước undo.
 
 ### Cue trên dạng sóng
 

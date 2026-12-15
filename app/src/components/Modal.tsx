@@ -23,10 +23,10 @@ function keepFocusInside(box: HTMLElement, event: KeyboardEvent) {
   if (!first || !last) {
     event.preventDefault();
     box.focus();
-  } else if (event.shiftKey && (active === first || !box.contains(active))) {
+  } else if (event.shiftKey && (active === first || active === box || !box.contains(active))) {
     event.preventDefault();
     last.focus();
-  } else if (!event.shiftKey && (active === last || !box.contains(active))) {
+  } else if (!event.shiftKey && (active === last || active === box || !box.contains(active))) {
     event.preventDefault();
     first.focus();
   }

@@ -125,9 +125,9 @@ export function CueList() {
         width = Math.min(600, Math.max(40, Math.round(startWidth + move.clientX - startX)));
         setResizing({ column, width });
       },
-      () => {
+      (end) => {
         setResizing(null);
-        if (width === startWidth) return;
+        if (end.type === "pointercancel" || width === startWidth) return;
         const widths = useSettings.getState().settings.cues.columnWidths;
         void updateSection("cues", { columnWidths: { ...widths, [column]: width } });
       },

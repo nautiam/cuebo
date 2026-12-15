@@ -36,7 +36,8 @@
       "empty": "Hãy nhập tên.",
       "tooLong": "Tên dài tối đa 40 ký tự.",
       "duplicate": "Đã có một loại cue khác mang tên này."
-    }
+    },
+    "unlockToDelete": "Mở khóa {{name}} để xóa"
   },
   "timeline": {
     "label": "Dạng sóng",

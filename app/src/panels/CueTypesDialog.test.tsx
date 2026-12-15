@@ -135,6 +135,18 @@ test("deleting a type with cues asks first and names the count", async () => {
   expect(screen.getAllByRole("dialog")).toHaveLength(1);
 });
 
+test("a locked type's delete button is off and says to unlock it", async () => {
+  const { dialog } = await openDialog();
+  act(() => {
+    const store = useDocument.getState();
+    store.setCueTypeLocked(store.document.cueTypes[1]?.id ?? "", true);
+  });
+  const button = within(row(dialog, "Sound")).getByRole("button", {
+    name: "Unlock Sound to delete it",
+  });
+  expect(button).toHaveProperty("disabled", true);
+});
+
 test("Escape closes only the confirmation, not the dialog under it", async () => {
   const { user, dialog } = await openDialog(withCues(sampleProject(["/music/song.wav"]), 0, 1));
   await user.click(
@@ -147,6 +159,17 @@ test("Escape closes only the confirmation, not the dialog under it", async () =>
   expect(types()).toHaveLength(7);
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("Shift+Tab from the dialog box itself stays inside", async () => {
+  const { user, dialog } = await openDialog();
+  dialog.focus();
+  await user.tab({ shift: true });
+  expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Done" }));
+  dialog.focus();
+  await user.tab();
+  expect(dialog.contains(document.activeElement)).toBe(true);
+  expect(document.activeElement).not.toBe(dialog);
 });
 
 test("Tab stays inside the open dialog", async () => {

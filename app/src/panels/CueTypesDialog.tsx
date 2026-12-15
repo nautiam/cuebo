@@ -207,7 +207,11 @@ function TypeRow({ type, index, first, last, autoFocus, onDelete }: TypeRowProps
         <button
           type="button"
           className="icon-button cue-type-delete"
-          aria-label={t("cueTypes.deleteType", { name: type.name })}
+          disabled={type.locked}
+          aria-label={t(type.locked ? "cueTypes.unlockToDelete" : "cueTypes.deleteType", {
+            name: type.name,
+          })}
+          title={type.locked ? t("cueTypes.unlockToDelete", { name: type.name }) : undefined}
           onClick={onDelete}
         >
           <Trash2 size={15} aria-hidden />

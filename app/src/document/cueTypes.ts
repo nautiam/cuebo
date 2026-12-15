@@ -94,7 +94,8 @@ export function moveCueType(doc: ProjectDocument, id: string, toIndex: number): 
 }
 
 export function removeCueType(doc: ProjectDocument, id: string): ProjectDocument {
-  if (!doc.cueTypes.some((type) => type.id === id)) return doc;
+  const type = doc.cueTypes.find((candidate) => candidate.id === id);
+  if (!type || type.locked) return doc;
   return {
     ...doc,
     cueTypes: doc.cueTypes.filter((type) => type.id !== id),
