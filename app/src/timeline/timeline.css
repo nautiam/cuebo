@@ -1,0 +1,114 @@
+.timeline {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.timeline-main {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.timeline-ruler,
+.timeline-wave {
+  position: relative;
+}
+
+.timeline-ruler {
+  flex: none;
+  height: 24px;
+  background: var(--panel);
+  box-shadow: inset 0 -1px var(--border);
+}
+
+.timeline-wave {
+  flex: 1;
+  min-height: 0;
+}
+
+.timeline-main canvas,
+.overview canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.timeline-playhead,
+.overview-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  background: var(--text);
+  pointer-events: none;
+}
+
+.timeline-playhead::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -5px;
+  border: 5px solid transparent;
+  border-top: 7px solid var(--text);
+  border-bottom: 0;
+}
+
+.timeline-notice {
+  align-content: center;
+  justify-items: center;
+  gap: var(--space-2);
+}
+
+.timeline-notice p {
+  margin: 0;
+}
+
+.overview {
+  position: relative;
+  flex: none;
+  height: 32px;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.overview-playhead {
+  opacity: 0.7;
+}
+
+.overview-box {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 3px;
+  border: 1px solid var(--accent);
+  border-radius: 2px;
+  background: rgb(76 141 255 / 16%);
+  cursor: grab;
+}
+
+.overview-box:active {
+  cursor: grabbing;
+}
+
+.overview-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  cursor: ew-resize;
+}
+
+.overview-grip-start {
+  left: -4px;
+}
+
+.overview-grip-end {
+  right: -4px;
+}

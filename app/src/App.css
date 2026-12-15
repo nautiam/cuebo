@@ -1,0 +1,90 @@
+.shell {
+  display: grid;
+  height: 100%;
+  min-width: 1024px;
+  min-height: 640px;
+  grid-template-columns: var(--track-column) minmax(0, 1fr) var(--side-column);
+  grid-template-rows:
+    var(--cue-bar-height) minmax(0, 3fr) minmax(0, 2fr)
+    var(--transport-height);
+  grid-template-areas:
+    "tracks cues side"
+    "tracks timeline side"
+    "tracks lower side"
+    "transport transport transport";
+}
+
+.region {
+  min-width: 0;
+  min-height: 0;
+  background: var(--panel);
+}
+
+.region-tracks {
+  grid-area: tracks;
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+}
+
+.region-cues {
+  grid-area: cues;
+  border-bottom: 1px solid var(--border);
+}
+
+.region-timeline {
+  grid-area: timeline;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.region-lower {
+  grid-area: lower;
+  background: var(--bg);
+}
+
+.region-side {
+  grid-area: side;
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+}
+
+.region-transport {
+  grid-area: transport;
+  border-top: 1px solid var(--border);
+  background: var(--raised);
+}
+
+.panel-title {
+  margin: 0;
+  padding: var(--space-3) var(--space-3) var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+.hint {
+  margin: 0;
+  padding: var(--space-3);
+  color: var(--text-dim);
+  font-size: var(--text-sm);
+}
+
+.center-hint {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--text-dim);
+}
+
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-right: var(--space-2);
+}
+
+.menu-anchor {
+  position: relative;
+}

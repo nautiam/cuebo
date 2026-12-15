@@ -1,0 +1,247 @@
+import {
+  type PointerEvent as ReactPointerEvent,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useTranslation } from "react-i18next";
+import type { MediaAnalysis, Track } from "../backend/port";
+import { useDocument } from "../document/store";
+import { useUi } from "../panels/ui";
+import { type MediaState, useTrackMedia } from "../project/mediaCache";
+import { nearestFrameSample } from "../timecode/timecode";
+import {
+  clampView,
+  type Extent,
+  fitAll,
+  follow,
+  isVisible,
+  sampleAtX,
+  scrollBy,
+  type View,
+  xAtSample,
+  zoomAt,
+} from "./geometry";
+import { trackPointer, useElementSize, usePixelRatio } from "./hooks";
+import { Overview } from "./Overview";
+import { paintRuler, paintWaveform, prepare, readTheme } from "./paint";
+import { buildLevels, peakColumns } from "./peaks";
+import { rulerTicks } from "./ruler";
+import "./timeline.css";
+
+const RULER_HEIGHT = 24;
+const WHEEL_ZOOM = 0.002;
+// A pinch arrives as Ctrl + wheel with small deltas.
+const PINCH_ZOOM = 0.01;
+const LINE_PX = 16;
+
+export interface TimelineProps {
+  positionSamples: number;
+  onSeek(sample: number): void;
+  playing?: boolean;
+}
+
+export function Timeline(props: TimelineProps) {
+  const { t } = useTranslation();
+  const track = useDocument((state) =>
+    state.document.tracks.find((candidate) => candidate.id === state.selectedTrackId),
+  );
+  const media = useTrackMedia(track?.id ?? null);
+  if (!track) return <div className="center-hint">{t("timeline.empty")}</div>;
+  if (media.status !== "ready") return <MediaNotice track={track} media={media} />;
+  return <Waveform key={track.id} track={track} analysis={media.analysis} {...props} />;
+}
+
+function MediaNotice({ track, media }: { track: Track; media: MediaState }) {
+  const { t } = useTranslation();
+  if (media.status === "missing") {
+    return (
+      <div className="center-hint timeline-notice">
+        <p>{t("details.missing")}</p>
+        <button
+          type="button"
+          className="button"
+          onClick={() => useUi.setState({ relinkTrackId: track.id })}
+        >
+          {t("relink.locate")}
+        </button>
+      </div>
+    );
+  }
+  const text =
+    media.status === "loading"
+      ? t("details.reading")
+      : media.status === "error"
+        ? t(`errors.${media.error.code}`)
+        : t("details.noFile");
+  return <div className="center-hint">{text}</div>;
+}
+
+interface WaveformProps extends TimelineProps {
+  track: Track;
+  analysis: MediaAnalysis;
+}
+
+function Waveform({ track, analysis, positionSamples, onSeek, playing = false }: WaveformProps) {
+  const main = useRef<HTMLDivElement>(null);
+  const ruler = useRef<HTMLCanvasElement>(null);
+  const wave = useRef<HTMLCanvasElement>(null);
+  const size = useElementSize(main);
+  const pixelRatio = usePixelRatio();
+  const { sampleRate } = analysis;
+
+  const levels = useMemo(() => buildLevels(analysis), [analysis]);
+  const extent = useMemo<Extent>(
+    () => ({
+      firstSample: -Math.round(track.preRollSeconds * sampleRate),
+      lastSample: analysis.frames,
+    }),
+    [track.preRollSeconds, sampleRate, analysis.frames],
+  );
+
+  // null shows the whole track, whatever the width becomes.
+  const [zoom, setZoom] = useState<Pick<View, "startSample" | "samplesPerPixel"> | null>(null);
+  const view = useMemo(() => {
+    if (size.width <= 0) return null;
+    return zoom ? clampView({ ...zoom, widthPx: size.width }, extent) : fitAll(extent, size.width);
+  }, [zoom, size.width, extent]);
+
+  const following = useRef(true);
+  const wasPlaying = useRef(playing);
+  const latest = useRef({ view, extent, width: size.width });
+  latest.current = { view, extent, width: size.width };
+
+  // Works from the pending view, so that wheel events arriving within one frame add up.
+  const change = (update: (view: View) => View, byHand: boolean) => {
+    if (byHand) following.current = false;
+    setZoom((old) => {
+      const { extent, width } = latest.current;
+      if (width <= 0) return old;
+      const whole = fitAll(extent, width);
+      const current = old ? clampView({ ...old, widthPx: width }, extent) : whole;
+      const next = update(current);
+      if (next === current) return old;
+      return next.samplesPerPixel >= whole.samplesPerPixel ? null : next;
+    });
+  };
+  const changeRef = useRef(change);
+  changeRef.current = change;
+
+  useEffect(() => {
+    const current = latest.current;
+    if (!current.view) return;
+    const started = playing && !wasPlaying.current;
+    wasPlaying.current = playing;
+    // Looking elsewhere while it plays is respected until the playhead comes back into view.
+    if (started || !playing || isVisible(current.view, positionSamples)) following.current = true;
+    if (!following.current) return;
+    changeRef.current((shown) => follow(shown, positionSamples, latest.current.extent), false);
+  }, [positionSamples, playing]);
+
+  useEffect(() => {
+    const element = main.current;
+    if (!element) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const unit = event.deltaMode === 1 ? LINE_PX : 1;
+      if (event.altKey || event.ctrlKey) {
+        const x = event.clientX - element.getBoundingClientRect().left;
+        const speed = event.ctrlKey ? PINCH_ZOOM : WHEEL_ZOOM;
+        const factor = Math.exp(-event.deltaY * unit * speed);
+        changeRef.current((shown) => zoomAt(shown, factor, x, latest.current.extent), true);
+      } else {
+        const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+        changeRef.current((shown) => scrollBy(shown, delta * unit, latest.current.extent), true);
+      }
+    };
+    // React listens passively, which cannot stop the page from zooming on a pinch.
+    element.addEventListener("wheel", onWheel, { passive: false });
+    return () => element.removeEventListener("wheel", onWheel);
+  }, []);
+
+  const ticks = useMemo(
+    () => (view ? rulerTicks(view, sampleRate, track.frameRate, track.offsetFrames) : []),
+    [view, sampleRate, track.frameRate, track.offsetFrames],
+  );
+  const columns = useMemo(
+    () => (view ? peakColumns(levels, view, pixelRatio) : null),
+    [levels, view, pixelRatio],
+  );
+  const waveHeight = Math.max(size.height - RULER_HEIGHT, 0);
+
+  useLayoutEffect(() => {
+    if (!view || !ruler.current) return;
+    const context = prepare(ruler.current, view.widthPx, RULER_HEIGHT, pixelRatio);
+    if (context) paintRuler(context, RULER_HEIGHT, ticks, readTheme(ruler.current));
+  }, [view, ticks, pixelRatio]);
+
+  useLayoutEffect(() => {
+    if (!view || !columns || !wave.current) return;
+    const context = prepare(wave.current, view.widthPx, waveHeight, pixelRatio);
+    if (!context) return;
+    paintWaveform(
+      context,
+      {
+        width: view.widthPx,
+        height: waveHeight,
+        pixelRatio,
+        columns,
+        audioStartX: xAtSample(view, 0),
+        audioEndX: xAtSample(view, extent.lastSample),
+        color: track.color,
+      },
+      readTheme(wave.current),
+    );
+  }, [view, columns, waveHeight, pixelRatio, extent, track.color]);
+
+  const seek = (event: ReactPointerEvent) => {
+    if (event.button !== 0) return;
+    const left = event.currentTarget.getBoundingClientRect().left;
+    const seekTo = (clientX: number) => {
+      const current = latest.current;
+      if (!current.view) return;
+      const x = Math.min(Math.max(clientX - left, 0), current.view.widthPx);
+      const { firstSample, lastSample } = current.extent;
+      const sample = Math.min(Math.max(sampleAtX(current.view, x), firstSample), lastSample);
+      const snapped = nearestFrameSample(Math.round(sample), sampleRate, track.frameRate);
+      onSeek(Math.min(Math.max(snapped, firstSample), lastSample));
+    };
+    seekTo(event.clientX);
+    trackPointer((moved) => seekTo(moved.clientX));
+  };
+
+  const playheadX = view ? xAtSample(view, positionSamples) : -1;
+  return (
+    <div className="timeline">
+      <div className="timeline-main" ref={main}>
+        <div className="timeline-ruler">
+          <canvas
+            ref={ruler}
+            data-testid="timeline-ruler"
+            onPointerDown={seek}
+            onDoubleClick={() => setZoom(null)}
+          />
+        </div>
+        <div className="timeline-wave">
+          <canvas ref={wave} data-testid="timeline-wave" onPointerDown={seek} />
+        </div>
+        {view && playheadX >= 0 && playheadX <= view.widthPx ? (
+          <div className="timeline-playhead" style={{ transform: `translateX(${playheadX}px)` }} />
+        ) : null}
+      </div>
+      {view ? (
+        <Overview
+          levels={levels}
+          extent={extent}
+          view={view}
+          positionSamples={positionSamples}
+          color={track.color}
+          pixelRatio={pixelRatio}
+          onView={(next) => change(() => next, true)}
+        />
+      ) : null}
+    </div>
+  );
+}

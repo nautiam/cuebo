@@ -1,0 +1,197 @@
+import i18n from "i18next";
+import type { Backend, BackendError, OpenedProject } from "../backend/port";
+import { newProject } from "../document/defaults";
+import { useDocument } from "../document/store";
+import { updateSettings, useSettings } from "../settings/store";
+import { addTracksFromFiles } from "./addFiles";
+import { clearMediaCache } from "./mediaCache";
+import { type UnsavedAnswer, useSession } from "./session";
+
+const EXTENSION = ".cuebo";
+const MAX_RECENT = 10;
+const APP_NAME = "Cuebo";
+
+function toError(reason: unknown): BackendError {
+  if (typeof reason === "object" && reason !== null && "code" in reason && "message" in reason) {
+    return reason as BackendError;
+  }
+  return { code: "io", message: String(reason) };
+}
+
+function unresolvedPaths(opened: OpenedProject): string[] {
+  const paths = new Set<string>();
+  for (const status of opened.media) {
+    if (status.resolvedPath !== null) continue;
+    const track = opened.project.tracks.find((candidate) => candidate.id === status.trackId);
+    const path = track?.media[status.slot]?.absolutePath;
+    if (path) paths.add(path);
+  }
+  return [...paths];
+}
+
+export type Lifecycle = ReturnType<typeof createLifecycle>;
+
+/** The only place that opens and saves projects; panels call these, never the backend. */
+export function createLifecycle(backend: Backend) {
+  let pendingAnswer: Promise<boolean> | null = null;
+
+  const displayName = () => {
+    const path = useSession.getState().path;
+    return path ? backend.fileName(path) : i18n.t("project.untitled");
+  };
+
+  const fail = (kind: "open" | "save", path: string, reason: unknown) => {
+    useSession.setState({
+      notice: { kind, name: backend.fileName(path), path, error: toError(reason) },
+    });
+    return false;
+  };
+
+  const addRecent = (path: string) => {
+    const others = useSettings.getState().settings.recentProjects.filter((p) => p !== path);
+    return updateSettings({ recentProjects: [path, ...others].slice(0, MAX_RECENT) });
+  };
+
+  async function write(path: string, mode: "replace" | "create" = "replace"): Promise<boolean> {
+    const document = useDocument.getState().document;
+    try {
+      await backend.saveProject(path, document, mode);
+    } catch (reason) {
+      if (mode === "create" && toError(reason).code === "exists") throw reason;
+      return fail("save", path, reason);
+    }
+    // Edits made while the file was being written stay unsaved.
+    useDocument.getState().markSaved(document);
+    useSession.setState({ path, notice: null });
+    await addRecent(path);
+    return true;
+  }
+
+  async function saveAs(): Promise<boolean> {
+    const current = useSession.getState().path;
+    const suggested = current
+      ? backend.fileName(current)
+      : `${i18n.t("project.untitled")}${EXTENSION}`;
+    const picked = await backend.pickProjectSavePath(suggested);
+    if (!picked) return false;
+    if (picked.toLowerCase().endsWith(EXTENSION)) return write(picked);
+    // The dialog asked about replacing the name as typed, not the name with the extension added:
+    // if that file exists, show the dialog again with the full name so it asks.
+    const path = `${picked}${EXTENSION}`;
+    try {
+      return await write(path, "create");
+    } catch {
+      const confirmed = await backend.pickProjectSavePath(path);
+      if (!confirmed) return false;
+      return write(confirmed.toLowerCase().endsWith(EXTENSION) ? confirmed : path);
+    }
+  }
+
+  function save(): Promise<boolean> {
+    const path = useSession.getState().path;
+    return path ? write(path) : saveAs();
+  }
+
+  /** Resolves to true when the current document may be thrown away. */
+  function confirmDiscard(): Promise<boolean> {
+    if (useSession.getState().screen !== "project" || !useDocument.getState().dirty) {
+      return Promise.resolve(true);
+    }
+    pendingAnswer ??= new Promise<UnsavedAnswer>((resolve) => {
+      useSession.setState({ unsaved: { name: displayName(), answer: resolve } });
+    })
+      .then((answer) => {
+        useSession.setState({ unsaved: null });
+        if (answer === "cancel") return false;
+        return answer === "discard" ? true : save();
+      })
+      .finally(() => {
+        pendingAnswer = null;
+      });
+    return pendingAnswer;
+  }
+
+  async function startNew(): Promise<boolean> {
+    if (!(await confirmDiscard())) return false;
+    clearMediaCache();
+    useDocument.getState().reset(
+      newProject(() => crypto.randomUUID()),
+      true,
+    );
+    useSession.setState({ screen: "project", path: null, unverifiedPaths: [], notice: null });
+    return true;
+  }
+
+  async function openProject(path?: string): Promise<boolean> {
+    if (!(await confirmDiscard())) return false;
+    const target = path ?? (await backend.pickProjectToOpen());
+    if (!target) return false;
+    let opened: OpenedProject;
+    try {
+      opened = await backend.openProject(target);
+    } catch (reason) {
+      return fail("open", target, reason);
+    }
+    clearMediaCache();
+    useDocument.getState().reset(opened.project, true);
+    useSession.setState({
+      screen: "project",
+      path: opened.path,
+      unverifiedPaths: unresolvedPaths(opened),
+      notice: null,
+    });
+    await addRecent(opened.path);
+    return true;
+  }
+
+  async function closeToStart(): Promise<boolean> {
+    if (!(await confirmDiscard())) return false;
+    clearMediaCache();
+    useDocument.getState().reset(
+      newProject(() => crypto.randomUUID()),
+      true,
+    );
+    useSession.setState({ screen: "start", path: null, unverifiedPaths: [], notice: null });
+    return true;
+  }
+
+  async function removeRecent(path: string): Promise<void> {
+    const recentProjects = useSettings.getState().settings.recentProjects.filter((p) => p !== path);
+    const notice = useSession.getState().notice;
+    if (notice && "path" in notice && notice.path === path) useSession.setState({ notice: null });
+    await updateSettings({ recentProjects });
+  }
+
+  function updateTitle(): void {
+    const { screen } = useSession.getState();
+    const mark = useDocument.getState().dirty ? "• " : "";
+    backend.setWindowTitle(screen === "start" ? APP_NAME : `${mark}${displayName()} — ${APP_NAME}`);
+  }
+
+  /** Wires the window title and the close button. Returns the undo of that. */
+  function start(): () => void {
+    const stops = [
+      useSession.subscribe(updateTitle),
+      useDocument.subscribe(updateTitle),
+      backend.onCloseRequested(confirmDiscard),
+      backend.onFilesDropped((paths) => {
+        if (useSession.getState().screen === "project") addTracksFromFiles(paths);
+      }),
+    ];
+    updateTitle();
+    return () => {
+      for (const stop of stops) stop();
+    };
+  }
+
+  return {
+    newProject: startNew,
+    openProject,
+    save,
+    saveAs,
+    closeToStart,
+    removeRecent,
+    dismissNotice: () => useSession.setState({ notice: null }),
+    start,
+  };
+}

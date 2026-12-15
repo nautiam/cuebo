@@ -1,0 +1,13 @@
+[package]
+name = "cuebo-project"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Reads, writes and validates Cuebo project files (.cuebo)."
+
+[dependencies]
+timecode = { path = "../timecode" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+unicode-normalization = "0.1"

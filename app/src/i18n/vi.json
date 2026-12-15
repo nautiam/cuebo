@@ -1,0 +1,134 @@
+{
+  "tracks": {
+    "title": "Track",
+    "empty": "Thả file nhạc vào đây để thêm track",
+    "new": "Track mới",
+    "edit": "Sửa",
+    "nameLabel": "Tên track",
+    "locate": "Chỉ lại file nhạc của {{name}}",
+    "skipped_one": "Đã bỏ qua {{count}} file vì không phải file nhạc.",
+    "skipped_other": "Đã bỏ qua {{count}} file vì không phải file nhạc."
+  },
+  "cueTypes": {
+    "label": "Loại cue"
+  },
+  "timeline": {
+    "label": "Dạng sóng",
+    "empty": "Chọn một track để xem dạng sóng"
+  },
+  "details": {
+    "label": "Thông tin track",
+    "empty": "Chọn một track để xem thông tin",
+    "noFile": "Chưa có file nhạc",
+    "reading": "Đang đọc file nhạc…",
+    "missing": "Không tìm thấy file nhạc.",
+    "length": "Thời lượng",
+    "format": "Định dạng",
+    "formatValue": "{{rate}} kHz, {{channels}}",
+    "preRoll": "Pre-roll",
+    "seconds_one": "{{count}} giây",
+    "seconds_other": "{{count}} giây",
+    "mono": "mono",
+    "stereo": "stereo",
+    "channels": "{{count}} kênh"
+  },
+  "side": {
+    "label": "Timecode và cue"
+  },
+  "transport": {
+    "label": "Điều khiển phát",
+    "settings": "Cài đặt",
+    "toStart": "Về đầu",
+    "play": "Phát",
+    "pause": "Tạm dừng",
+    "returnToStart": "Quay về điểm bắt đầu khi dừng",
+    "position": "Vị trí",
+    "noEngine": "Bản dựng này chưa có lõi phát âm thanh"
+  },
+  "project": {
+    "untitled": "Chưa đặt tên",
+    "new": "Dự án mới",
+    "open": "Mở…",
+    "save": "Lưu",
+    "saveAs": "Lưu thành…",
+    "close": "Đóng dự án",
+    "menu": "Menu dự án"
+  },
+  "start": {
+    "recent": "Dự án gần đây",
+    "noRecent": "Các dự án bạn mở hoặc lưu sẽ hiện ở đây.",
+    "removeRecent": "Bỏ khỏi danh sách",
+    "tagline": "Đặt cue trên nhạc. Phát timecode."
+  },
+  "unsaved": {
+    "title": "Lưu thay đổi của {{name}}?",
+    "body": "Nếu không lưu, các thay đổi sẽ mất.",
+    "save": "Lưu",
+    "discard": "Không lưu",
+    "cancel": "Hủy"
+  },
+  "errors": {
+    "io": "Không đọc hoặc ghi được file.",
+    "notAProject": "Đây không phải file dự án Cuebo.",
+    "newerVersion": "Dự án này được tạo bằng bản Cuebo mới hơn. Hãy cập nhật Cuebo để mở.",
+    "invalid": "File dự án này bị hỏng.",
+    "unsupportedMedia": "Định dạng âm thanh này chưa được hỗ trợ.",
+    "decode": "Không đọc được file âm thanh này.",
+    "cancelled": "Đã hủy.",
+    "exists": "Đã có file trùng tên.",
+    "dismiss": "Đóng",
+    "opening": "Không mở được {{name}}",
+    "saving": "Không lưu được {{name}}"
+  },
+  "trackDialog": {
+    "newTitle": "Track mới",
+    "editTitle": "Sửa track",
+    "name": "Tên",
+    "file": "File nhạc",
+    "chooseFile": "Chọn file…",
+    "colour": "Màu",
+    "frameRate": "Frame rate",
+    "offset": "Offset",
+    "preRoll": "Pre-roll (giây)",
+    "preRollError": "Pre-roll phải từ 0 đến 3600 giây.",
+    "offsetErrors": {
+      "parse": "Viết offset theo dạng HH:MM:SS:FF.",
+      "outOfRange": "Mỗi trường phải trong giới hạn: tối đa 23:59:59 và số khung nhỏ hơn frame rate.",
+      "droppedFrame": "Timecode drop-frame bỏ qua số khung này."
+    },
+    "add": "Thêm track",
+    "done": "Xong",
+    "deleteTrack": "Xóa track",
+    "delete": "Xóa",
+    "deleteConfirm_one": "Xóa {{name}} cùng {{count}} cue của nó?",
+    "deleteConfirm_other": "Xóa {{name}} cùng {{count}} cue của nó?",
+    "deleteConfirmNoCues": "Xóa {{name}}?"
+  },
+  "relink": {
+    "title": "Chỉ lại file nhạc của {{name}}",
+    "body": "Cuebo không tìm thấy file này. Có thể nó đã bị chuyển chỗ hoặc đổi tên.",
+    "locate": "Chỉ file…"
+  },
+  "clock": {
+    "label": "Timecode"
+  },
+  "settings": {
+    "title": "Cài đặt",
+    "tracks": "Track",
+    "language": "Ngôn ngữ",
+    "frameRate": "Frame rate mặc định",
+    "preRoll": "Pre-roll mặc định (giây)",
+    "tracksHint": "Track mới bắt đầu với các giá trị này.",
+    "restore": "Đặt lại mặc định",
+    "english": "English",
+    "vietnamese": "Tiếng Việt",
+    "system": "Theo hệ điều hành",
+    "loadFailed": "Không đọc được cài đặt. Đang dùng giá trị mặc định.",
+    "saveFailed": "Không lưu được cài đặt.",
+    "done": "Xong"
+  },
+  "dialogs": {
+    "projectFilter": "Dự án Cuebo",
+    "audioFilter": "File nhạc"
+  }
+}

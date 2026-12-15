@@ -1,0 +1,193 @@
+import { Plus, TriangleAlert } from "lucide-react";
+import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { Track } from "../backend/port";
+import "../components/ui.css";
+import { useDocument } from "../document/store";
+import { useTrackMedia } from "../project/mediaCache";
+import "./tracks.css";
+import { useUi } from "./ui";
+
+// Must match `.track-row` in tracks.css: drag distance is turned into rows with it.
+const ROW_HEIGHT = 28;
+
+function clamp(value: number, low: number, high: number): number {
+  return Math.max(low, Math.min(high, value));
+}
+
+interface RowProps {
+  track: Track;
+  index: number;
+  selected: boolean;
+  dropTarget: boolean;
+  onDragStart: (index: number, event: PointerEvent) => void;
+}
+
+function TrackRow({ track, index, selected, dropTarget, onDragStart }: RowProps) {
+  const { t } = useTranslation();
+  const media = useTrackMedia(track.id);
+  const [renaming, setRenaming] = useState(false);
+  const row = useRef<HTMLDivElement>(null);
+  const cancelled = useRef(false);
+
+  useEffect(() => {
+    if (selected) row.current?.scrollIntoView?.({ block: "nearest" });
+  }, [selected]);
+
+  const commit = (value: string) => {
+    setRenaming(false);
+    const name = value.trim();
+    if (!cancelled.current && name && name !== track.name) {
+      useDocument.getState().renameTrack(track.id, name);
+    }
+  };
+
+  return (
+    <div
+      ref={row}
+      role="option"
+      aria-selected={selected}
+      tabIndex={-1}
+      className={dropTarget ? "track-row track-row-drop" : "track-row"}
+      onPointerDown={(event) => {
+        if (!renaming && event.button === 0) onDragStart(index, event);
+      }}
+      onDoubleClick={() => {
+        cancelled.current = false;
+        setRenaming(true);
+      }}
+    >
+      <span className="track-number tabular">{index + 1}</span>
+      <span className="track-swatch" style={{ background: track.color }} />
+      {renaming ? (
+        <input
+          className="track-rename"
+          aria-label={t("tracks.nameLabel")}
+          defaultValue={track.name}
+          // biome-ignore lint/a11y/noAutofocus: the field appears because the user asked to rename
+          autoFocus
+          onFocus={(event) => event.currentTarget.select()}
+          onPointerDown={(event) => event.stopPropagation()}
+          onBlur={(event) => commit(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            event.stopPropagation();
+            if (event.key === "Escape") cancelled.current = true;
+            if (event.key === "Enter" || event.key === "Escape") event.currentTarget.blur();
+          }}
+        />
+      ) : (
+        <span className="track-name" title={track.name}>
+          {track.name}
+        </span>
+      )}
+      {media.status === "missing" ? (
+        <button
+          type="button"
+          className="icon-button track-warning"
+          aria-label={t("tracks.locate", { name: track.name })}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={() => useUi.setState({ relinkTrackId: track.id })}
+        >
+          <TriangleAlert size={14} aria-hidden />
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+export function TrackList() {
+  const { t } = useTranslation();
+  const tracks = useDocument((state) => state.document.tracks);
+  const selectedId = useDocument((state) => state.selectedTrackId);
+  const [dropIndex, setDropIndex] = useState<number | null>(null);
+
+  const startDrag = (from: number, event: PointerEvent) => {
+    const track = tracks[from];
+    if (!track) return;
+    useDocument.getState().selectTrack(track.id);
+    const startY = event.clientY;
+    let to = from;
+    const move = (moved: globalThis.PointerEvent) => {
+      to = clamp(from + Math.round((moved.clientY - startY) / ROW_HEIGHT), 0, tracks.length - 1);
+      setDropIndex(to === from ? null : to);
+    };
+    const finish = (ended: Event) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+      setDropIndex(null);
+      if (ended.type === "pointerup" && to !== from) {
+        useDocument.getState().moveTrack(track.id, to);
+      }
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+  };
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    const current = tracks.findIndex((track) => track.id === selectedId);
+    const target =
+      event.key === "ArrowDown"
+        ? current + 1
+        : event.key === "ArrowUp"
+          ? current - 1
+          : event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? tracks.length - 1
+              : null;
+    if (target === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const next = tracks[clamp(target, 0, tracks.length - 1)];
+    if (next) useDocument.getState().selectTrack(next.id);
+  };
+
+  return (
+    <>
+      {tracks.length === 0 ? (
+        <p className="hint track-empty">{t("tracks.empty")}</p>
+      ) : (
+        <div
+          className="track-list"
+          role="listbox"
+          aria-label={t("tracks.title")}
+          tabIndex={0}
+          onKeyDown={onKeyDown}
+        >
+          {tracks.map((track, index) => (
+            <TrackRow
+              key={track.id}
+              track={track}
+              index={index}
+              selected={track.id === selectedId}
+              dropTarget={index === dropIndex}
+              onDragStart={startDrag}
+            />
+          ))}
+        </div>
+      )}
+      <footer className="track-footer">
+        <button
+          type="button"
+          className="button"
+          onClick={() => useUi.setState({ trackDialog: { kind: "new" } })}
+        >
+          <Plus size={14} aria-hidden />
+          {t("tracks.new")}
+        </button>
+        <button
+          type="button"
+          className="button"
+          disabled={!selectedId}
+          onClick={() => {
+            if (selectedId) useUi.setState({ trackDialog: { kind: "edit", trackId: selectedId } });
+          }}
+        >
+          {t("tracks.edit")}
+        </button>
+      </footer>
+    </>
+  );
+}

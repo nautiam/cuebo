@@ -1,0 +1,134 @@
+{
+  "tracks": {
+    "title": "Tracks",
+    "empty": "Drop audio files here to add tracks",
+    "new": "New Track",
+    "edit": "Edit",
+    "nameLabel": "Track name",
+    "locate": "Locate the audio file for {{name}}",
+    "skipped_one": "{{count}} file was skipped because it is not audio.",
+    "skipped_other": "{{count}} files were skipped because they are not audio."
+  },
+  "cueTypes": {
+    "label": "Cue types"
+  },
+  "timeline": {
+    "label": "Waveform",
+    "empty": "Select a track to see its waveform"
+  },
+  "details": {
+    "label": "Track details",
+    "empty": "Select a track to see its details",
+    "noFile": "No audio file",
+    "reading": "Reading audio…",
+    "missing": "The audio file was not found.",
+    "length": "Length",
+    "format": "Format",
+    "formatValue": "{{rate}} kHz, {{channels}}",
+    "preRoll": "Pre-roll",
+    "seconds_one": "{{count}} second",
+    "seconds_other": "{{count}} seconds",
+    "mono": "mono",
+    "stereo": "stereo",
+    "channels": "{{count}} channels"
+  },
+  "side": {
+    "label": "Timecode and cues"
+  },
+  "transport": {
+    "label": "Playback controls",
+    "settings": "Settings",
+    "toStart": "Go to start",
+    "play": "Play",
+    "pause": "Pause",
+    "returnToStart": "Return to start on stop",
+    "position": "Position",
+    "noEngine": "No audio engine in this build"
+  },
+  "project": {
+    "untitled": "Untitled",
+    "new": "New Project",
+    "open": "Open…",
+    "save": "Save",
+    "saveAs": "Save As…",
+    "close": "Close Project",
+    "menu": "Project menu"
+  },
+  "start": {
+    "recent": "Recent projects",
+    "noRecent": "Projects you open or save will be listed here.",
+    "removeRecent": "Remove from list",
+    "tagline": "Place cues on music. Send timecode."
+  },
+  "unsaved": {
+    "title": "Save changes to {{name}}?",
+    "body": "Your changes will be lost if you don't save them.",
+    "save": "Save",
+    "discard": "Don't Save",
+    "cancel": "Cancel"
+  },
+  "errors": {
+    "io": "The file could not be read or written.",
+    "notAProject": "This is not a Cuebo project file.",
+    "newerVersion": "This project was made by a newer version of Cuebo. Update Cuebo to open it.",
+    "invalid": "This project file is damaged.",
+    "unsupportedMedia": "This audio format is not supported.",
+    "decode": "This audio file could not be read.",
+    "cancelled": "Cancelled.",
+    "exists": "A file with this name already exists.",
+    "dismiss": "Dismiss",
+    "opening": "Could not open {{name}}",
+    "saving": "Could not save {{name}}"
+  },
+  "trackDialog": {
+    "newTitle": "New Track",
+    "editTitle": "Edit Track",
+    "name": "Name",
+    "file": "Audio file",
+    "chooseFile": "Choose File…",
+    "colour": "Colour",
+    "frameRate": "Frame rate",
+    "offset": "Offset",
+    "preRoll": "Pre-roll (seconds)",
+    "preRollError": "Pre-roll must be between 0 and 3600 seconds.",
+    "offsetErrors": {
+      "parse": "Write the offset as HH:MM:SS:FF.",
+      "outOfRange": "Each field must be in range: up to 23:59:59 and one frame below the frame rate.",
+      "droppedFrame": "Drop-frame timecode skips this frame number."
+    },
+    "add": "Add Track",
+    "done": "Done",
+    "deleteTrack": "Delete Track",
+    "delete": "Delete",
+    "deleteConfirm_one": "Delete {{name}} and its {{count}} cue?",
+    "deleteConfirm_other": "Delete {{name}} and its {{count}} cues?",
+    "deleteConfirmNoCues": "Delete {{name}}?"
+  },
+  "relink": {
+    "title": "Locate the audio file for {{name}}",
+    "body": "Cuebo could not find this file. It may have been moved or renamed.",
+    "locate": "Locate File…"
+  },
+  "clock": {
+    "label": "Timecode"
+  },
+  "settings": {
+    "title": "Settings",
+    "tracks": "Tracks",
+    "language": "Language",
+    "frameRate": "Default frame rate",
+    "preRoll": "Default pre-roll (seconds)",
+    "tracksHint": "New tracks start with these values.",
+    "restore": "Restore Defaults",
+    "english": "English",
+    "vietnamese": "Tiếng Việt",
+    "system": "Same as the system",
+    "loadFailed": "Your settings could not be read. The defaults are in use.",
+    "saveFailed": "Your settings could not be saved.",
+    "done": "Done"
+  },
+  "dialogs": {
+    "projectFilter": "Cuebo project",
+    "audioFilter": "Audio"
+  }
+}

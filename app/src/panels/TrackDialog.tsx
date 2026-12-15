@@ -1,0 +1,265 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { FrameRate, Track } from "../backend/port";
+import { Modal } from "../components/Modal";
+import { TRACK_COLORS } from "../document/defaults";
+import { parsePreRoll } from "../document/model";
+import { useDocument } from "../document/store";
+import * as ops from "../document/tracks";
+import { forgetMedia } from "../project/mediaCache";
+import { useSession } from "../project/session";
+import { useServices } from "../services";
+import { useSettings } from "../settings/store";
+import { rateOptionLabel } from "../timecode/labels";
+import {
+  FRAME_RATES,
+  formatTimecode,
+  frameNumberFromTimecode,
+  parseTimecode,
+  type Result,
+  timecodeFromFrameNumber,
+} from "../timecode/timecode";
+import "./tracks.css";
+import { useUi } from "./ui";
+
+function offsetFrames(text: string, rate: FrameRate): Result<number> {
+  const parsed = parseTimecode(text, rate);
+  return parsed.ok ? frameNumberFromTimecode(parsed.value, rate) : parsed;
+}
+
+function showOffset(frames: number, rate: FrameRate): string {
+  return formatTimecode(timecodeFromFrameNumber(frames, rate));
+}
+
+export function TrackDialog() {
+  const mode = useUi((state) => state.trackDialog);
+  const track = useDocument((state) =>
+    mode?.kind === "edit" ? state.document.tracks.find((t) => t.id === mode.trackId) : undefined,
+  );
+  if (!mode || (mode.kind === "edit" && !track)) return null;
+  return <TrackForm key={track?.id ?? "new"} track={track} />;
+}
+
+function TrackForm({ track }: { track: Track | undefined }) {
+  const { t } = useTranslation();
+  const { backend } = useServices();
+  const defaults = useSettings((state) => state.settings.trackDefaults);
+  const trackCount = useDocument((state) => state.document.tracks.length);
+  const cueCount = useDocument(
+    (state) => state.document.cues.filter((cue) => cue.trackId === track?.id).length,
+  );
+
+  const [name, setName] = useState(track?.name ?? "");
+  const [color, setColor] = useState<string>(
+    track?.color ?? TRACK_COLORS[trackCount % TRACK_COLORS.length] ?? TRACK_COLORS[0],
+  );
+  const [mediaPath, setMediaPath] = useState(track?.media.main?.absolutePath ?? null);
+  const [frameRate, setFrameRate] = useState(track?.frameRate ?? defaults.frameRate);
+  const [offsetText, setOffsetText] = useState(showOffset(track?.offsetFrames ?? 0, frameRate));
+  const [preRollText, setPreRollText] = useState(
+    String(track?.preRollSeconds ?? defaults.preRollSeconds),
+  );
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+
+  const close = () => useUi.setState({ trackDialog: null });
+  const offset = offsetFrames(offsetText, frameRate);
+  const preRoll = parsePreRoll(preRollText);
+  const fallbackName = mediaPath
+    ? ops.trackNameFromPath(backend.fileName(mediaPath))
+    : (track?.name ?? `Track ${trackCount + 1}`);
+
+  const changeRate = (next: FrameRate) => {
+    // The offset is a timecode the user chose: keep what it shows, not its frame count.
+    if (offset.ok) setOffsetText(showOffset(ops.offsetAtRate(offset.value, frameRate, next), next));
+    setFrameRate(next);
+  };
+
+  const chooseFile = async () => {
+    const [picked] = await backend.pickMediaFiles();
+    if (picked) setMediaPath(picked);
+  };
+
+  const submit = () => {
+    if (!offset.ok || preRoll === null) return;
+    const timing = { frameRate, offsetFrames: offset.value, preRollSeconds: preRoll };
+    const store = useDocument.getState();
+    if (!track) {
+      store.change((document) => {
+        const added = ops.addTrack(
+          document,
+          { name, mediaPath, frameRate, preRollSeconds: preRoll },
+          () => crypto.randomUUID(),
+        );
+        const id = added.tracks.at(-1)?.id ?? "";
+        return ops.setTrackTiming(ops.setTrackColor(added, id, color), id, timing);
+      });
+      const added = useDocument.getState().document.tracks.at(-1);
+      if (added) useDocument.getState().selectTrack(added.id);
+      return close();
+    }
+
+    const id = track.id;
+    const newName = name.trim() || track.name;
+    const mediaChanged = mediaPath !== (track.media.main?.absolutePath ?? null);
+    const timingChanged =
+      frameRate !== track.frameRate ||
+      offset.value !== track.offsetFrames ||
+      preRoll !== track.preRollSeconds;
+    // Untouched fields are left alone so that Done without changes is not an edit.
+    store.change((document) => {
+      let next = document;
+      if (newName !== track.name) next = ops.renameTrack(next, id, newName);
+      if (color !== track.color) next = ops.setTrackColor(next, id, color);
+      if (mediaChanged) next = ops.setTrackMedia(next, id, mediaPath);
+      if (timingChanged) next = ops.setTrackTiming(next, id, timing);
+      return next;
+    });
+    if (mediaChanged && mediaPath) {
+      forgetMedia(mediaPath);
+      useSession.getState().trustPath(mediaPath);
+    }
+    close();
+  };
+
+  if (track && confirmingDelete) {
+    return (
+      <Modal
+        title={
+          cueCount > 0
+            ? t("trackDialog.deleteConfirm", { name: track.name, count: cueCount })
+            : t("trackDialog.deleteConfirmNoCues", { name: track.name })
+        }
+        onCancel={() => setConfirmingDelete(false)}
+        actions={
+          <>
+            <button type="button" className="button" onClick={() => setConfirmingDelete(false)}>
+              {t("unsaved.cancel")}
+            </button>
+            <button
+              type="button"
+              className="button button-danger"
+              data-autofocus
+              onClick={() => {
+                useDocument.getState().removeTrack(track.id);
+                close();
+              }}
+            >
+              {t("trackDialog.delete")}
+            </button>
+          </>
+        }
+      />
+    );
+  }
+
+  return (
+    <Modal
+      title={track ? t("trackDialog.editTitle") : t("trackDialog.newTitle")}
+      onCancel={close}
+      actions={
+        <>
+          {track ? (
+            <button
+              type="button"
+              className="button button-danger"
+              onClick={() => setConfirmingDelete(true)}
+            >
+              {t("trackDialog.deleteTrack")}
+            </button>
+          ) : null}
+          <span className="spacer" />
+          <button type="button" className="button" onClick={close}>
+            {t("unsaved.cancel")}
+          </button>
+          <button
+            type="button"
+            className="button button-primary"
+            disabled={!offset.ok || preRoll === null}
+            onClick={submit}
+          >
+            {track ? t("trackDialog.done") : t("trackDialog.add")}
+          </button>
+        </>
+      }
+    >
+      <label className="field">
+        {t("trackDialog.name")}
+        <input
+          type="text"
+          value={name}
+          placeholder={fallbackName}
+          data-autofocus
+          onChange={(event) => setName(event.target.value)}
+        />
+      </label>
+
+      <div className="field">
+        {t("trackDialog.file")}
+        <div className="file-row">
+          <span title={mediaPath ?? undefined}>
+            {mediaPath ? backend.fileName(mediaPath) : t("details.noFile")}
+          </span>
+          <button type="button" className="button" onClick={() => void chooseFile()}>
+            {t("trackDialog.chooseFile")}
+          </button>
+        </div>
+      </div>
+
+      <fieldset className="swatches">
+        <legend>{t("trackDialog.colour")}</legend>
+        {TRACK_COLORS.map((swatch, index) => (
+          <label key={swatch} style={{ background: swatch }}>
+            <input
+              type="radio"
+              name="track-colour"
+              aria-label={`${t("trackDialog.colour")} ${index + 1}`}
+              checked={color === swatch}
+              onChange={() => setColor(swatch)}
+            />
+          </label>
+        ))}
+      </fieldset>
+
+      <div className="field-row">
+        <label className="field">
+          {t("trackDialog.frameRate")}
+          <select
+            value={frameRate}
+            onChange={(event) => changeRate(event.target.value as FrameRate)}
+          >
+            {FRAME_RATES.map((rate) => (
+              <option key={rate} value={rate}>
+                {rateOptionLabel(rate)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          {t("trackDialog.offset")}
+          <input
+            type="text"
+            className="tabular"
+            value={offsetText}
+            aria-invalid={!offset.ok}
+            onChange={(event) => setOffsetText(event.target.value)}
+          />
+        </label>
+        <label className="field">
+          {t("trackDialog.preRoll")}
+          <input
+            type="text"
+            inputMode="decimal"
+            className="tabular"
+            value={preRollText}
+            aria-invalid={preRoll === null}
+            onChange={(event) => setPreRollText(event.target.value)}
+          />
+        </label>
+      </div>
+      {offset.ok ? null : (
+        <p className="field-error">{t(`trackDialog.offsetErrors.${offset.error}`)}</p>
+      )}
+      {preRoll === null ? <p className="field-error">{t("trackDialog.preRollError")}</p> : null}
+    </Modal>
+  );
+}

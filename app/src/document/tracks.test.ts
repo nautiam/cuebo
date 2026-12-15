@@ -1,0 +1,255 @@
+import { expect, test } from "vitest";
+import type { Cue, ProjectDocument } from "../backend/port";
+import { readFixture } from "../test/fixtures";
+import {
+  formatTimecode,
+  frameNumberFromTimecode,
+  parseTimecode,
+  timecodeFromFrameNumber,
+} from "../timecode/timecode";
+import { newProject, TRACK_COLORS } from "./defaults";
+import {
+  addTrack,
+  moveTrack,
+  offsetAtRate,
+  removeTrack,
+  renameTrack,
+  setTrackColor,
+  setTrackMedia,
+  setTrackTiming,
+  trackNameFromPath,
+} from "./tracks";
+
+function ids(): () => string {
+  let n = 0;
+  return () => `id-${++n}`;
+}
+
+function cue(id: string, trackId: string, frame: number, typeId: string): Cue {
+  return {
+    id,
+    trackId,
+    frame,
+    typeId,
+    label: "",
+    number: null,
+    fadeUp: null,
+    fadeDown: null,
+    fadeToNext: false,
+    note: "",
+  };
+}
+
+function projectWithTracks(count: number): { doc: ProjectDocument; newId: () => string } {
+  const newId = ids();
+  let doc = newProject(newId);
+  for (let i = 0; i < count; i++) {
+    doc = addTrack(doc, { mediaPath: null, frameRate: "30", preRollSeconds: 0 }, newId);
+  }
+  return { doc, newId };
+}
+
+function offsetOf(text: string, rate: "24" | "25" | "29.97" | "30"): number {
+  const tc = parseTimecode(text, rate);
+  if (!tc.ok) throw new Error(text);
+  const n = frameNumberFromTimecode(tc.value, rate);
+  if (!n.ok) throw new Error(text);
+  return n.value;
+}
+
+test("a new track takes the next colour, offset 0 and the given defaults", () => {
+  const { doc } = projectWithTracks(9);
+  expect(doc.tracks.map((t) => t.color)).toEqual([...TRACK_COLORS, TRACK_COLORS[0]]);
+  const newId = ids();
+  const one = addTrack(
+    newProject(newId),
+    { mediaPath: null, frameRate: "25", preRollSeconds: 5 },
+    newId,
+  );
+  expect(one.tracks[0]).toMatchObject({ frameRate: "25", preRollSeconds: 5, offsetFrames: 0 });
+  expect(one.tracks[0]?.media).toEqual({ main: null, aux1: null, aux2: null });
+});
+
+test("a track made from a file is named after it", () => {
+  expect(trackNameFromPath("Mở màn.final.wav")).toBe("Mở màn.final");
+  expect(trackNameFromPath("noext")).toBe("noext");
+  expect(trackNameFromPath(".hidden")).toBe(".hidden");
+  const newId = ids();
+  const doc = addTrack(
+    newProject(newId),
+    { mediaPath: "C:\\Shows\\Mở màn.wav", frameRate: "30", preRollSeconds: 0 },
+    newId,
+  );
+  expect(doc.tracks[0]?.name).toBe("Mở màn");
+  expect(doc.tracks[0]?.media.main).toEqual({
+    relativePath: null,
+    absolutePath: "C:\\Shows\\Mở màn.wav",
+  });
+});
+
+test("a track without a file is named Track N", () => {
+  const { doc } = projectWithTracks(2);
+  expect(doc.tracks.map((t) => t.name)).toEqual(["Track 1", "Track 2"]);
+});
+
+test("a given name wins over the file name", () => {
+  const newId = ids();
+  const doc = addTrack(
+    newProject(newId),
+    { name: "Opening", mediaPath: "/a/b.wav", frameRate: "30", preRollSeconds: 0 },
+    newId,
+  );
+  expect(doc.tracks[0]?.name).toBe("Opening");
+});
+
+test("rename, colour and media change only their field", () => {
+  const { doc } = projectWithTracks(2);
+  const id = doc.tracks[1]?.id ?? "";
+  const renamed = renameTrack(doc, id, "Finale");
+  const coloured = setTrackColor(renamed, id, "#FFFFFF");
+  const linked = setTrackMedia(coloured, id, "/music/finale.flac");
+  expect(linked.tracks[1]).toEqual({
+    ...doc.tracks[1],
+    name: "Finale",
+    color: "#FFFFFF",
+    media: {
+      main: { relativePath: null, absolutePath: "/music/finale.flac" },
+      aux1: null,
+      aux2: null,
+    },
+  });
+  expect(linked.tracks[0]).toBe(doc.tracks[0]);
+  expect(setTrackMedia(linked, id, null).tracks[1]?.media.main).toBeNull();
+  expect(renameTrack(doc, "missing", "x")).toBe(doc);
+});
+
+test("moving a track changes only the order", () => {
+  const { doc } = projectWithTracks(3);
+  const [a, b, c] = doc.tracks;
+  const moved = moveTrack(doc, a?.id ?? "", 2);
+  expect(moved.tracks).toEqual([b, c, a]);
+  expect(moveTrack(doc, c?.id ?? "", 0).tracks).toEqual([c, a, b]);
+  expect(moveTrack(doc, a?.id ?? "", 99).tracks).toEqual([b, c, a]);
+  expect(moveTrack(doc, a?.id ?? "", 0)).toBe(doc);
+});
+
+test("removing a track removes its cues and leaves the others", () => {
+  const { doc } = projectWithTracks(2);
+  const [a, b] = doc.tracks;
+  const type = doc.cueTypes[0]?.id ?? "";
+  const withCues = {
+    ...doc,
+    cues: [cue("c1", a?.id ?? "", 10, type), cue("c2", b?.id ?? "", 20, type)],
+  };
+  const removed = removeTrack(withCues, a?.id ?? "");
+  expect(removed.tracks).toEqual([b]);
+  expect(removed.cues.map((c) => c.id)).toEqual(["c2"]);
+});
+
+test("changing the frame rate keeps every cue at the same real time", () => {
+  const { doc } = projectWithTracks(2);
+  const [a, b] = doc.tracks;
+  const type = doc.cueTypes[0]?.id ?? "";
+  const withCues = {
+    ...doc,
+    cues: [
+      cue("c1", a?.id ?? "", 300, type),
+      cue("c2", a?.id ?? "", 1800, type),
+      cue("other", b?.id ?? "", 300, type),
+    ],
+  };
+  const retime = (frameRate: "24" | "25" | "29.97" | "30", from = withCues) =>
+    setTrackTiming(from, a?.id ?? "", { frameRate, offsetFrames: 0, preRollSeconds: 0 });
+
+  const at25 = retime("25");
+  expect(at25.cues.map((c) => c.frame)).toEqual([250, 1500, 300]);
+  expect(retime("29.97").cues.map((c) => c.frame)).toEqual([299, 1798, 300]);
+
+  const from25 = { ...at25, cues: [cue("c1", a?.id ?? "", 251, type)] };
+  expect(retime("24", from25).cues[0]?.frame).toBe(240);
+});
+
+test("changing the frame rate keeps the offset's displayed timecode", () => {
+  const { doc } = projectWithTracks(1);
+  const id = doc.tracks[0]?.id ?? "";
+  const withOffset = (text: string) =>
+    setTrackTiming(doc, id, {
+      frameRate: "30",
+      offsetFrames: offsetOf(text, "30"),
+      preRollSeconds: 0,
+    });
+  const shown = (d: ProjectDocument) => {
+    const track = d.tracks[0];
+    if (!track) throw new Error("no track");
+    return formatTimecode(timecodeFromFrameNumber(track.offsetFrames, track.frameRate));
+  };
+  const change = (d: ProjectDocument, frameRate: "24" | "25" | "29.97" | "30") => {
+    const track = d.tracks[0];
+    if (!track) throw new Error("no track");
+    return setTrackTiming(d, id, {
+      frameRate,
+      offsetFrames: offsetAtRate(track.offsetFrames, track.frameRate, frameRate),
+      preRollSeconds: track.preRollSeconds,
+    });
+  };
+
+  const hour = change(withOffset("01:00:00:00"), "25");
+  expect(hour.tracks[0]?.offsetFrames).toBe(90000);
+  expect(shown(hour)).toBe("01:00:00:00");
+  expect(shown(change(withOffset("00:00:00:29"), "25"))).toBe("00:00:00:24");
+  expect(shown(change(withOffset("00:01:00:00"), "29.97"))).toBe("00:01:00:02");
+  expect(shown(change(withOffset("00:10:00:00"), "29.97"))).toBe("00:10:00:00");
+});
+
+test("setting an offset and pre-roll without changing the rate leaves cues alone", () => {
+  const { doc } = projectWithTracks(1);
+  const id = doc.tracks[0]?.id ?? "";
+  const type = doc.cueTypes[0]?.id ?? "";
+  const withCue = { ...doc, cues: [cue("c1", id, 123, type)] };
+  const next = setTrackTiming(withCue, id, {
+    frameRate: "30",
+    offsetFrames: 108000,
+    preRollSeconds: 5,
+  });
+  expect(next.tracks[0]).toMatchObject({ offsetFrames: 108000, preRollSeconds: 5 });
+  expect(next.cues).toBe(withCue.cues);
+});
+
+test("timing outside the valid range is refused", () => {
+  const { doc } = projectWithTracks(1);
+  const id = doc.tracks[0]?.id ?? "";
+  const bad = [
+    { frameRate: "30", offsetFrames: -1, preRollSeconds: 0 },
+    { frameRate: "30", offsetFrames: 2592000, preRollSeconds: 0 },
+    { frameRate: "30", offsetFrames: 1.5, preRollSeconds: 0 },
+    { frameRate: "30", offsetFrames: 0, preRollSeconds: -1 },
+    { frameRate: "30", offsetFrames: 0, preRollSeconds: 3601 },
+    { frameRate: "30", offsetFrames: 0, preRollSeconds: Number.NaN },
+  ] as const;
+  for (const timing of bad) {
+    expect(() => setTrackTiming(doc, id, timing), JSON.stringify(timing)).toThrow(RangeError);
+  }
+});
+
+test("the TypeScript model has the same keys as the Rust fixture", () => {
+  const fixture = JSON.parse(readFixture("project-v1.cuebo"));
+  const newId = ids();
+  const doc = addTrack(
+    newProject(newId),
+    { mediaPath: "/a/b.wav", frameRate: "30", preRollSeconds: 0 },
+    newId,
+  );
+  const keys = (value: object) => Object.keys(value).sort();
+  const track = doc.tracks[0];
+  if (!track?.media.main) throw new Error("no track");
+
+  expect(keys(doc)).toEqual(keys(fixture).filter((k) => k !== "format" && k !== "schemaVersion"));
+  expect(keys(track)).toEqual(keys(fixture.tracks[0]));
+  expect(keys(track.media)).toEqual(keys(fixture.tracks[0].media));
+  expect(keys(track.media.main)).toEqual(keys(fixture.tracks[0].media.main));
+  expect(keys(doc.cueTypes[0] ?? {})).toEqual(keys(fixture.cueTypes[0]));
+  expect(keys(cue("c", "t", 0, "y"))).toEqual(keys(fixture.cues[0]));
+  expect(doc.cueTypes.map((t) => [t.name, t.color])).toEqual(
+    fixture.cueTypes.map((t: { name: string; color: string }) => [t.name, t.color]),
+  );
+});

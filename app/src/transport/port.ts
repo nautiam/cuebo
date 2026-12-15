@@ -1,0 +1,29 @@
+export interface TransportState {
+  status: "stopped" | "playing" | "paused";
+  trackId: string | null;
+  /** Relative to the start of the audio; negative in the pre-roll. */
+  positionSamples: number;
+  sampleRate: number;
+  engine: "none" | "mock" | "audio";
+}
+
+export interface LoadedTrack {
+  id: string;
+  sampleRate: number;
+  frames: number;
+  preRollSamples: number;
+}
+
+/** The playhead. The UI only talks to this; the audio engine will be one implementation. */
+export interface Transport {
+  getState(): TransportState;
+  subscribe(listener: (state: TransportState) => void): () => void;
+  /** Puts the playhead at the start of the pre-roll, stopped. */
+  load(track: LoadedTrack | null): void;
+  play(): void;
+  pause(): void;
+  /** Clamped to the pre-roll start and the end of the audio. */
+  seek(positionSamples: number): void;
+  /** When on, a stop puts the playhead back where playback began. */
+  setReturnToStart(enabled: boolean): void;
+}

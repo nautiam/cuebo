@@ -1,0 +1,142 @@
+import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { open, save } from "@tauri-apps/plugin-dialog";
+import i18n from "i18next";
+import {
+  AUDIO_EXTENSIONS,
+  type Backend,
+  type BackendError,
+  type BackendErrorCode,
+  fileNameOf,
+  type MediaAnalysis,
+  type OpenedProject,
+  type ProjectDocument,
+  type Settings,
+} from "./port";
+
+const CODES: readonly BackendErrorCode[] = [
+  "io",
+  "notAProject",
+  "newerVersion",
+  "invalid",
+  "unsupportedMedia",
+  "decode",
+  "cancelled",
+  "exists",
+];
+
+function toBackendError(reason: unknown): BackendError {
+  if (typeof reason === "object" && reason !== null && "message" in reason) {
+    const code = "code" in reason ? (reason.code as BackendErrorCode) : "io";
+    return { code: CODES.includes(code) ? code : "io", message: String(reason.message) };
+  }
+  return { code: "io", message: String(reason) };
+}
+
+async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(command, args);
+  } catch (reason) {
+    throw toBackendError(reason);
+  }
+}
+
+const HEADER_BYTES = 24;
+
+/**
+ * The layout written by `media_analyze`, little-endian: u32 sample rate, u32 channels,
+ * u64 frames, u32 frames per bucket, u32 bucket count, then the minima, then the maxima.
+ */
+export function decodeAnalysis(buffer: ArrayBuffer): MediaAnalysis {
+  const malformed: BackendError = { code: "decode", message: "malformed waveform data" };
+  if (buffer.byteLength < HEADER_BYTES) throw malformed;
+  const view = new DataView(buffer);
+  const buckets = view.getUint32(20, true);
+  if (buffer.byteLength !== HEADER_BYTES + buckets * 8) throw malformed;
+  return {
+    sampleRate: view.getUint32(0, true),
+    channels: view.getUint32(4, true),
+    frames: Number(view.getBigUint64(8, true)),
+    framesPerBucket: view.getUint32(16, true),
+    // Read in place: every platform Cuebo runs on is little-endian.
+    min: new Float32Array(buffer, HEADER_BYTES, buckets),
+    max: new Float32Array(buffer, HEADER_BYTES + buckets * 4, buckets),
+  };
+}
+
+function asBuffer(bytes: unknown): ArrayBuffer {
+  if (bytes instanceof ArrayBuffer) return bytes;
+  if (ArrayBuffer.isView(bytes)) {
+    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  }
+  if (Array.isArray(bytes)) return new Uint8Array(bytes).buffer;
+  return new ArrayBuffer(0);
+}
+
+const projectFilter = () => [{ name: i18n.t("dialogs.projectFilter"), extensions: ["cuebo"] }];
+
+/** Talks to the desktop shell: files, dialogs and the window. */
+export class TauriBackend implements Backend {
+  openProject(path: string): Promise<OpenedProject> {
+    return call("project_open", { path });
+  }
+
+  async saveProject(
+    path: string,
+    project: ProjectDocument,
+    mode: "replace" | "create" = "replace",
+  ): Promise<void> {
+    await call("project_save", { path, project, createNew: mode === "create" });
+  }
+
+  async analyzeMedia(path: string): Promise<MediaAnalysis> {
+    return decodeAnalysis(asBuffer(await call("media_analyze", { path })));
+  }
+
+  loadSettings(): Promise<Settings> {
+    return call("settings_load");
+  }
+
+  async saveSettings(settings: Settings): Promise<void> {
+    await call("settings_save", { settings });
+  }
+
+  pickProjectToOpen(): Promise<string | null> {
+    return open({ multiple: false, filters: projectFilter() });
+  }
+
+  pickProjectSavePath(suggestedName: string): Promise<string | null> {
+    return save({ defaultPath: suggestedName, filters: projectFilter() });
+  }
+
+  async pickMediaFiles(): Promise<string[]> {
+    const picked = await open({
+      multiple: true,
+      filters: [{ name: i18n.t("dialogs.audioFilter"), extensions: [...AUDIO_EXTENSIONS] }],
+    });
+    return picked ?? [];
+  }
+
+  onFilesDropped(handler: (paths: string[]) => void): () => void {
+    const listening = getCurrentWebview().onDragDropEvent((event) => {
+      if (event.payload.type === "drop") handler(event.payload.paths);
+    });
+    return () => void listening.then((unlisten) => unlisten());
+  }
+
+  onCloseRequested(handler: () => Promise<boolean>): () => void {
+    const listening = getCurrentWindow().onCloseRequested(async (event) => {
+      if (!(await handler())) event.preventDefault();
+    });
+    return () => void listening.then((unlisten) => unlisten());
+  }
+
+  setWindowTitle(title: string): void {
+    void getCurrentWindow().setTitle(title);
+  }
+
+  fileName(path: string): string {
+    return fileNameOf(path);
+  }
+}
