@@ -39,30 +39,40 @@ enum WindowsAnchor {
     Device,
 }
 
+fn is_drive_path(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\'
+}
+
+// Deny by default: only a drive path is local, only a well-formed `\\server\share` is a
+// share, and every other spelling (`\\.\`, `\??\`, `\\?\GLOBALROOT`, relative) is refused.
 fn windows_anchor(path: &str) -> WindowsAnchor {
     let path = path.replace('/', "\\");
+    if is_drive_path(&path) {
+        return WindowsAnchor::Local;
+    }
     let share = |rest: &str| {
         let mut parts = rest.split('\\');
-        let server = parts.next().unwrap_or("");
-        let share = parts.next().unwrap_or("");
-        WindowsAnchor::Share(format!("{server}\\{share}").to_lowercase())
+        match (parts.next(), parts.next()) {
+            (Some(server), Some(share))
+                if !server.is_empty() && !share.is_empty() && server != "." && server != "?" =>
+            {
+                WindowsAnchor::Share(format!("{server}\\{share}").to_lowercase())
+            }
+            _ => WindowsAnchor::Device,
+        }
     };
     let Some(rest) = path.strip_prefix("\\\\") else {
-        return WindowsAnchor::Local;
+        return WindowsAnchor::Device;
     };
-    if let Some(verbatim) = rest.strip_prefix("?\\") {
-        if verbatim.len() >= 2 && verbatim.as_bytes()[1] == b':' {
-            return WindowsAnchor::Local;
-        }
-        return match verbatim.get(..4) {
+    match rest.strip_prefix("?\\") {
+        Some(verbatim) if is_drive_path(verbatim) => WindowsAnchor::Local,
+        Some(verbatim) => match verbatim.get(..4) {
             Some(prefix) if prefix.eq_ignore_ascii_case("UNC\\") => share(&verbatim[4..]),
             _ => WindowsAnchor::Device,
-        };
+        },
+        None => share(rest),
     }
-    if rest.starts_with(".\\") {
-        return WindowsAnchor::Device;
-    }
-    share(rest)
 }
 
 // Touching `\\server\share` makes Windows log in to that server, so a project file from
@@ -76,13 +86,35 @@ fn may_probe_on_windows(project_dir: &str, media_path: &str) -> bool {
     }
 }
 
+// Second opinion from the standard library's own parser, so the two cannot disagree.
+#[cfg(windows)]
+fn std_sees_drive_or_share(path: &str) -> bool {
+    use std::path::Prefix;
+
+    match Path::new(path).components().next() {
+        Some(Component::Prefix(prefix)) => matches!(
+            prefix.kind(),
+            Prefix::Disk(_) | Prefix::VerbatimDisk(_) | Prefix::UNC(..) | Prefix::VerbatimUNC(..)
+        ),
+        _ => false,
+    }
+}
+
+#[cfg(not(windows))]
+fn std_sees_drive_or_share(_path: &str) -> bool {
+    true
+}
+
 fn is_plain_name(segment: &str) -> bool {
     let mut components = Path::new(segment).components();
     matches!(components.next(), Some(Component::Normal(_))) && components.next().is_none()
 }
 
 pub(crate) fn existing(project_dir: &Path, path: &str) -> Option<PathBuf> {
-    if cfg!(windows) && !may_probe_on_windows(&project_dir.to_string_lossy(), path) {
+    if cfg!(windows)
+        && !(may_probe_on_windows(&project_dir.to_string_lossy(), path)
+            && std_sees_drive_or_share(path))
+    {
         return None;
     }
     spellings(path)
@@ -136,14 +168,37 @@ mod tests {
             windows_anchor("\\\\?\\UNC\\NAS\\Music\\a.wav"),
             unc("nas\\music")
         );
-        assert_eq!(windows_anchor("\\\\nas"), unc("nas\\"));
-        assert_eq!(windows_anchor("\\\\.\\pipe\\x"), WindowsAnchor::Device);
-        assert_eq!(
-            windows_anchor("\\\\?\\GLOBALROOT\\x"),
-            WindowsAnchor::Device
-        );
-        for local in ["C:\\a.wav", "\\\\?\\C:\\a.wav", "/home/a.wav", "a.wav", ""] {
+        for local in [
+            "C:\\a.wav",
+            "c:/show/a.wav",
+            "\\\\?\\C:\\a.wav",
+            "//?/D:/a.wav",
+        ] {
             assert_eq!(windows_anchor(local), WindowsAnchor::Local, "{local}");
+        }
+    }
+
+    #[test]
+    fn anything_that_is_not_a_drive_path_or_a_share_is_refused() {
+        for odd in [
+            "\\\\.\\pipe\\x",
+            "\\\\?\\GLOBALROOT\\Device\\Mup\\evil\\share\\a.wav",
+            "\\??\\UNC\\evil\\share\\a.wav",
+            "\\??\\C:\\a.wav",
+            "\\evil\\share\\a.wav",
+            "\\\\nas",
+            "\\\\\\share\\a.wav",
+            "\\\\?\\UNC\\\\share\\a.wav",
+            "/home/a.wav",
+            "C:a.wav",
+            "C:",
+            "1:\\a.wav",
+            "a.wav",
+            " \\\\evil\\share\\a.wav",
+            "",
+        ] {
+            assert_eq!(windows_anchor(odd), WindowsAnchor::Device, "{odd}");
+            assert!(!may_probe_on_windows("C:\\show", odd), "{odd}");
         }
     }
 
