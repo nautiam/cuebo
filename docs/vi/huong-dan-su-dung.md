@@ -552,6 +552,9 @@ bạn đăng nhập vào máy chủ do họ chọn.
 
 ### Các thông báo
 
+Thông báo hiện ở trên cùng cửa sổ. Thông báo chỉ cho biết việc vừa xảy ra (đã nhập cue, cue
+bị bỏ, file bị bỏ qua) tự tắt sau 8 giây; thông báo lỗi ở lại tới khi bạn bấm **Đóng**.
+
 | Thông báo | Nghĩa là |
 |---|---|
 | *Đây không phải file dự án Cuebo.* | File không phải dự án `.cuebo`, dù tên là gì. |

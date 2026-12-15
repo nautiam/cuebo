@@ -569,6 +569,10 @@ from making your computer log in to a server of their choosing.
 
 ### Messages
 
+Messages appear at the top of the window. One that only reports what happened (cues
+imported, cues left out, files skipped) goes away after 8 seconds; an error stays until
+you click **Dismiss**.
+
 | Message | What it means |
 |---|---|
 | *This is not a Cuebo project file.* | The file is not a `.cuebo` project, whatever its name. |

@@ -1,8 +1,12 @@
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import "../components/ui.css";
 import { type Notice, useSession } from "../project/session";
 import { useServices } from "../services";
 import { useSettings } from "../settings/store";
+
+// Long enough to read a count of left-out cues; errors stay until dismissed.
+const INFO_SECONDS = 8;
 
 const HEADINGS = {
   open: "errors.opening",
@@ -81,6 +85,13 @@ function BackupBanner() {
 export function ErrorBanner() {
   const notice = useSession((state) => state.notice);
   const problem = useSession((state) => state.backupProblem);
+  useEffect(() => {
+    if (notice?.kind !== "info" && notice?.kind !== "skipped") return;
+    const timer = setTimeout(() => {
+      if (useSession.getState().notice === notice) useSession.setState({ notice: null });
+    }, INFO_SECONDS * 1000);
+    return () => clearTimeout(timer);
+  }, [notice]);
   if (!notice && !problem) return null;
   return (
     <div className="banners">

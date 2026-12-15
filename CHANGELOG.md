@@ -124,6 +124,9 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   cues), Previous Track and Next Track. Go to End is on the playback bar. With going to
   the start turned off, changing track keeps the time position. The track list follows
   the track numbering setting.
+- A message that only reports what happened (cues imported or left out, files skipped)
+  goes away after 8 seconds, so it no longer covers the cue type bar; errors stay until
+  dismissed.
 
 **Timecode library and hardware probe** (2026-12-15)
 
