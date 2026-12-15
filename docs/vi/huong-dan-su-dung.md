@@ -194,7 +194,7 @@ Dưới đồng hồ, **Cue trước** là thời gian từ cue vừa qua (`-2.9
 tới cue kế tiếp (`1.1s`); dấu gạch nghĩa là không có. Phía trên thông tin track, cue kế được
 ghi đủ loại, số và nhãn, kèm số đếm ngược đủ lớn để đọc từ xa. Trong năm giây cuối, số đếm
 mang màu của loại cue. Cả hai đếm theo các cue đang hiện trong bảng, nên khi solo chỉ các
-loại được solo được tính. Tắt chúng bằng **Countdown** trong Cài đặt > Cue.
+loại được solo được tính. Tắt chúng bằng **Đếm tới cue kế và từ cue trước** trong Cài đặt > Cue.
 
 ### Timeline Breakdown
 
@@ -290,7 +290,7 @@ cue tại hoặc ngay trước kim phát được đánh dấu, và khi đang ph
 
 Muốn gõ nhãn ngay khi thả cue, bật **Đặt nhãn khi tạo cue** bằng Mod+Alt+L. Enter giữ nhãn;
 Esc giữ cue mà không có nhãn. Muốn nhạc dừng khi bạn gõ vào bất kỳ ô nào của bảng, bật
-**Tạm dừng khi đặt nhãn** bằng Mod+Alt+P; nhạc phát tiếp khi ô đóng lại. Mỗi lần bật tắt,
+**Khi đặt nhãn: Tạm dừng** bằng Mod+Alt+P; nhạc phát tiếp khi ô đóng lại. Mỗi lần bật tắt,
 Cuebo báo trạng thái mới.
 
 ## Undo và redo
@@ -306,8 +306,21 @@ Lịch sử undo thuộc về dự án đang mở và mất khi bạn đóng d�
 
 Nút bánh răng ở đầu bên trái thanh dưới cùng (hoặc Ctrl/Cmd+,) mở Cài đặt.
 
-- **Track:** **Frame rate mặc định** và **Pre-roll mặc định (giây)** cho track mới.
-  **Đặt lại mặc định** trả về 30 fps và không pre-roll.
+- **Cue:**
+  - **Đặt nhãn khi tạo cue** và **Khi đặt nhãn** (**Phát tiếp** hoặc **Tạm dừng**): cũng là
+    hai cài đặt của Mod+Alt+L và Mod+Alt+P.
+  - **Fade mặc định (giây)**: fade của cue mới, từ 0 tới 3600 giây; để trống là không có.
+  - **Đếm tới cue kế và từ cue trước**: phần đếm dưới đồng hồ và dải cue kế.
+  - **Quay về điểm bắt đầu khi dừng**: giống nút trên thanh phát và phím `R`.
+  - **Tự cuộn bảng cue** khi đang phát, và **Kim phát đi theo cue đang kéo**.
+  - **Chiều cao dòng** của bảng cue: Nhỏ, Vừa hoặc Lớn.
+  - **Cột**: tích CUE, FADE, NOTE để hiện và dùng mũi tên để xếp thứ tự. **Đặt lại thứ tự**
+    trả thứ tự về như cũ mà giữ các ô đã tích; **Đặt lại độ rộng** trả độ rộng bạn đã kéo
+    về như cũ.
+  - **Đặt lại mặc định** trả mọi cài đặt trong trang này về như cũ.
+- **Track:** **Frame rate mặc định** và **Pre-roll mặc định (giây)** cho track mới,
+  **Cách đánh số track** (Số và tên, Chỉ số, Chỉ tên) và **Về đầu track khi đổi track**.
+  **Đặt lại mặc định** trả về 30 fps, không pre-roll, số và tên, và về đầu track.
 - **Ngôn ngữ:** **Theo hệ điều hành**, **English** hoặc **Tiếng Việt**. Đổi là có tác
   dụng ngay. **Đặt lại mặc định** ở mục này trả về **Theo hệ điều hành**.
 

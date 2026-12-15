@@ -8,11 +8,16 @@ import { openApp, sampleProject, startApp } from "../test/app";
 
 type App = Awaited<ReturnType<typeof startApp>>;
 
-async function openSettings(app: App, title = "Settings") {
+async function openSettings(app: App, title = "Settings", tab = "Tracks") {
   await app.user.keyboard("{Control>},{/Control}");
   const dialog = await screen.findByRole("dialog", { name: title });
+  await app.user.click(within(dialog).getByRole("tab", { name: tab }));
   return within(dialog);
 }
+
+const checkbox = (dialog: ReturnType<typeof within>, name: string) =>
+  dialog.getByRole("checkbox", { name }) as HTMLInputElement;
+const saved = (backend: MemoryBackend) => backend.loadSettings();
 
 test("changing the language re-renders every visible string at once", async () => {
   const app = await openApp(sampleProject(["/music/song.wav"]));
@@ -166,4 +171,167 @@ test("a pre-roll default outside 0 to 3600 is refused", async () => {
   expect((again.getByLabelText("Default pre-roll (seconds)") as HTMLInputElement).value).toBe(
     "3600",
   );
+});
+
+test("the Cues section comes first and shows every option with its saved value", async () => {
+  const backend = new MemoryBackend();
+  await backend.saveSettings({
+    ...DEFAULT_SETTINGS,
+    returnToStartOnStop: true,
+    cues: {
+      ...DEFAULT_SETTINGS.cues,
+      labelOnCreate: true,
+      pauseWhileLabelling: true,
+      defaultFadeSeconds: 1.5,
+      countdown: false,
+      autoScroll: false,
+      playheadFollowsDrag: false,
+      rowHeight: "large",
+      columns: [
+        { id: "note", shown: true },
+        { id: "number", shown: false },
+        { id: "fade", shown: true },
+      ],
+    },
+  });
+  const app = await startApp(backend);
+  await app.user.keyboard("{Control>},{/Control}");
+  const dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
+  const tabs = dialog.getAllByRole("tab").map((tab) => tab.textContent);
+  expect(tabs).toEqual(["Cues", "Tracks", "Language"]);
+  expect(dialog.getByRole("tab", { name: "Cues" }).getAttribute("aria-selected")).toBe("true");
+  expect(checkbox(dialog, "Label cues when they are created").checked).toBe(true);
+  expect((dialog.getByRole("radio", { name: "Pause" }) as HTMLInputElement).checked).toBe(true);
+  expect((dialog.getByLabelText("Default fade (seconds)") as HTMLInputElement).value).toBe("1.5");
+  expect(checkbox(dialog, "Countdown to the next and from the previous cue").checked).toBe(false);
+  expect(checkbox(dialog, "Return to start on stop").checked).toBe(true);
+  expect(checkbox(dialog, "Auto-scroll the cue list").checked).toBe(false);
+  expect(checkbox(dialog, "Move the playhead with a dragged cue").checked).toBe(false);
+  expect((dialog.getByLabelText("Row height") as HTMLSelectElement).value).toBe("large");
+  const columns = within(dialog.getByRole("list", { name: "Columns" }))
+    .getAllByRole("checkbox")
+    .map((box) => [box.getAttribute("aria-label"), (box as HTMLInputElement).checked]);
+  expect(columns).toEqual([
+    ["NOTE", true],
+    ["CUE", false],
+    ["FADE", true],
+  ]);
+});
+
+test("each option applies at once and is saved", async () => {
+  const backend = new MemoryBackend();
+  const app = await startApp(backend);
+  const dialog = await openSettings(app, "Settings", "Cues");
+  await app.user.click(checkbox(dialog, "Label cues when they are created"));
+  await app.user.click(dialog.getByRole("radio", { name: "Pause" }));
+  await app.user.click(checkbox(dialog, "Countdown to the next and from the previous cue"));
+  await app.user.click(checkbox(dialog, "Return to start on stop"));
+  await app.user.click(checkbox(dialog, "Auto-scroll the cue list"));
+  await app.user.click(checkbox(dialog, "Move the playhead with a dragged cue"));
+  await app.user.selectOptions(dialog.getByLabelText("Row height"), "small");
+  const { cues, returnToStartOnStop } = await saved(backend);
+  expect(returnToStartOnStop).toBe(true);
+  expect(cues).toMatchObject({
+    labelOnCreate: true,
+    pauseWhileLabelling: true,
+    countdown: false,
+    autoScroll: false,
+    playheadFollowsDrag: false,
+    rowHeight: "small",
+  });
+  expect(useSettings.getState().settings.cues.rowHeight).toBe("small");
+});
+
+test("the default fade accepts 0 to 3600 or empty, and refuses anything else", async () => {
+  const backend = new MemoryBackend();
+  const app = await startApp(backend);
+  const dialog = await openSettings(app, "Settings", "Cues");
+  const fade = dialog.getByLabelText("Default fade (seconds)");
+  await app.user.type(fade, "1,5");
+  expect((await saved(backend)).cues.defaultFadeSeconds).toBe(1.5);
+  // Pasted over the old text, so no shorter number is typed on the way.
+  for (const bad of ["abc", "3601"]) {
+    await app.user.tripleClick(fade);
+    await app.user.paste(bad);
+    expect(fade.getAttribute("aria-invalid")).toBe("true");
+    expect((await saved(backend)).cues.defaultFadeSeconds).toBe(1.5);
+  }
+  await app.user.clear(fade);
+  expect((await saved(backend)).cues.defaultFadeSeconds).toBeNull();
+});
+
+test("columns can be ticked and reordered; Reset Order and Reset Widths each leave the other alone", async () => {
+  const backend = new MemoryBackend();
+  await backend.saveSettings({
+    ...DEFAULT_SETTINGS,
+    cues: { ...DEFAULT_SETTINGS.cues, columnWidths: { note: 120 } },
+  });
+  const app = await startApp(backend);
+  const dialog = await openSettings(app, "Settings", "Cues");
+  const list = within(dialog.getByRole("list", { name: "Columns" }));
+  await app.user.click(list.getByRole("checkbox", { name: "FADE" }));
+  await app.user.click(list.getByRole("button", { name: "Move NOTE up" }));
+  expect((await saved(backend)).cues.columns).toEqual([
+    { id: "number", shown: true },
+    { id: "note", shown: true },
+    { id: "fade", shown: false },
+  ]);
+  await app.user.click(dialog.getByRole("button", { name: "Reset Order" }));
+  let cues = (await saved(backend)).cues;
+  expect(cues.columns).toEqual([
+    { id: "number", shown: true },
+    { id: "fade", shown: false },
+    { id: "note", shown: true },
+  ]);
+  expect(cues.columnWidths).toEqual({ note: 120 });
+  await app.user.click(dialog.getByRole("button", { name: "Reset Widths" }));
+  cues = (await saved(backend)).cues;
+  expect(cues.columnWidths).toEqual({});
+  expect(cues.columns[1]).toEqual({ id: "fade", shown: false });
+});
+
+test("Restore Defaults in Cues leaves Tracks, Backup and Shortcuts alone", async () => {
+  const backend = new MemoryBackend();
+  const custom: Settings = {
+    ...DEFAULT_SETTINGS,
+    returnToStartOnStop: true,
+    trackDefaults: { frameRate: "24", preRollSeconds: 3 },
+    tracks: { numbering: "nameOnly", skipToStartOnChange: false },
+    backup: { ...DEFAULT_SETTINGS.backup, keep: 3 },
+    shortcuts: { ...DEFAULT_SETTINGS.shortcuts, bindings: { save: "Mod+K" } },
+    cues: { ...DEFAULT_SETTINGS.cues, countdown: false, columnWidths: { note: 90 } },
+  };
+  await backend.saveSettings(custom);
+  const app = await startApp(backend);
+  const dialog = await openSettings(app, "Settings", "Cues");
+  await app.user.click(dialog.getByRole("button", { name: "Restore Defaults" }));
+  expect(await saved(backend)).toEqual({
+    ...custom,
+    returnToStartOnStop: false,
+    cues: DEFAULT_SETTINGS.cues,
+  });
+  expect(checkbox(dialog, "Countdown to the next and from the previous cue").checked).toBe(true);
+});
+
+test("Restore Defaults in Tracks also resets numbering and go-to-start", async () => {
+  const backend = new MemoryBackend();
+  const custom: Settings = {
+    ...DEFAULT_SETTINGS,
+    trackDefaults: { frameRate: "24", preRollSeconds: 3 },
+    tracks: { numbering: "nameOnly", skipToStartOnChange: false },
+    cues: { ...DEFAULT_SETTINGS.cues, countdown: false },
+  };
+  await backend.saveSettings(custom);
+  const app = await startApp(backend);
+  const dialog = await openSettings(app);
+  expect((dialog.getByLabelText("Track numbering") as HTMLSelectElement).value).toBe("nameOnly");
+  expect(checkbox(dialog, "Go to the start when changing tracks").checked).toBe(false);
+  await app.user.selectOptions(dialog.getByLabelText("Track numbering"), "numberOnly");
+  expect((await saved(backend)).tracks.numbering).toBe("numberOnly");
+  await app.user.click(dialog.getByRole("button", { name: "Restore Defaults" }));
+  expect(await saved(backend)).toEqual({
+    ...custom,
+    trackDefaults: DEFAULT_SETTINGS.trackDefaults,
+    tracks: DEFAULT_SETTINGS.tracks,
+  });
 });

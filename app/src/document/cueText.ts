@@ -55,7 +55,7 @@ export function numberSeries(start: string, step: string, count: number): string
   });
 }
 
-function parseSeconds(text: string): TextResult<number | null> {
+export function parseSeconds(text: string): TextResult<number | null> {
   const trimmed = text.trim();
   if (trimmed === "") return { ok: true, value: null };
   if (!SECONDS.test(trimmed)) return { ok: false, error: "format" };

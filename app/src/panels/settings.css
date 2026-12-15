@@ -85,3 +85,67 @@
   margin: 0 0 var(--space-2);
   color: var(--danger);
 }
+
+.settings-list {
+  display: grid;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.settings-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.settings-check input,
+.settings-columns input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.settings-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+}
+
+.settings-inline legend {
+  width: 100%;
+}
+
+.settings-list .field {
+  margin-bottom: 0;
+}
+
+.settings-narrow {
+  max-width: 220px;
+}
+
+.settings-columns {
+  display: grid;
+  gap: 2px;
+  max-width: 220px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text);
+}
+
+.settings-columns li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.settings-column-name {
+  flex: 1;
+  font-size: var(--text-md);
+}
+
+.settings-buttons {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}

@@ -86,6 +86,6 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 - One media slot per track (audio). The project file already has room for the other two.
 - Always jumps to the start when changing tracks; track numbering display, track duplication, Edit All Tracks and Skip to End are not available.
 - Shortcuts cannot be reassigned.
-- Settings has only the Tracks and Language sections.
+- Settings has only the Cues, Tracks and Language sections.
 - At the deepest zoom the waveform is drawn in steps of 256 samples.
 - The builds are not signed, so Windows and macOS warn before the first run.

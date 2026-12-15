@@ -195,7 +195,7 @@ time to the next one (`1.1s`); a dash means there is none. Above the track detai
 next cue is written out, its type, number and label, with a countdown big enough to read
 from across a room. In its last five seconds the countdown takes the colour of the cue's
 type. Both count the cues the cue list shows, so in solo only the soloed types count.
-Turn them off with **Countdown** in Settings > Cues.
+Turn them off with **Countdown to the next and from the previous cue** in Settings > Cues.
 
 ### Timeline Breakdown
 
@@ -314,8 +314,24 @@ Undo history belongs to the open project and is gone when you close it.
 
 The gear button at the left of the bottom bar (or Ctrl/Cmd+,) opens Settings.
 
-- **Tracks:** **Default frame rate** and **Default pre-roll (seconds)** for new tracks.
-  **Restore Defaults** puts back 30 fps and no pre-roll.
+- **Cues:**
+  - **Label cues when they are created** and **While labelling** (**Keep playing** or
+    **Pause**): the same two settings as Mod+Alt+L and Mod+Alt+P.
+  - **Default fade (seconds)**: the fade a new cue gets, from 0 to 3600 seconds; leave it
+    empty for none.
+  - **Countdown to the next and from the previous cue**: the countdown under the clock and
+    the next-cue strip.
+  - **Return to start on stop**: the same as the button and `R`.
+  - **Auto-scroll the cue list** while playing, and **Move the playhead with a dragged cue**.
+  - **Row height** of the cue list: Small, Medium or Large.
+  - **Columns**: tick CUE, FADE and NOTE to show them and use the arrows to order them.
+    **Reset Order** puts the order back and keeps what is ticked; **Reset Widths** puts
+    back the widths you dragged.
+  - **Restore Defaults** puts back every setting on this page.
+- **Tracks:** **Default frame rate** and **Default pre-roll (seconds)** for new tracks,
+  **Track numbering** (Number and name, Number only, Name only) and **Go to the start
+  when changing tracks**. **Restore Defaults** puts back 30 fps, no pre-roll, number and
+  name, and going to the start.
 - **Language:** **Same as the system**, **English** or **Tiếng Việt**. The change
   applies at once. **Restore Defaults** here goes back to **Same as the system**.
 

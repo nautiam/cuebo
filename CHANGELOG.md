@@ -83,6 +83,10 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   there.
 - Drag the edge under the waveform, or focus it and press ↑ or ↓, to give the waveform
   between 30 % and 80 % of the height. The share is kept in the settings.
+- Settings > Cues: label on create, pause while labelling, default fade, countdown,
+  return to start on stop, auto-scroll, playhead follows a dragged cue, row height, and
+  which of CUE, FADE and NOTE show and in what order (with Reset Order and Reset Widths).
+  Settings > Tracks adds track numbering and going to the start when changing tracks.
 - Dialogs keep Tab inside them, and Escape closes only the dialog on top.
 
 **Timecode library and hardware probe** (2026-12-15)

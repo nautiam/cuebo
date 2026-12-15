@@ -156,7 +156,38 @@
     "system": "Same as the system",
     "loadFailed": "Your settings could not be read. The defaults are in use.",
     "saveFailed": "Your settings could not be saved.",
-    "done": "Done"
+    "done": "Done",
+    "cues": "Cues",
+    "trackNumbering": "Track numbering",
+    "skipToStart": "Go to the start when changing tracks",
+    "numbering": {
+      "numberAndName": "Number and name",
+      "numberOnly": "Number only",
+      "nameOnly": "Name only"
+    },
+    "cueOptions": {
+      "labelOnCreate": "Label cues when they are created",
+      "whileLabelling": "While labelling",
+      "keepPlaying": "Keep playing",
+      "pause": "Pause",
+      "defaultFade": "Default fade (seconds)",
+      "noFade": "None",
+      "fadeError": "Write a number of seconds from 0 to 3600, or leave it empty.",
+      "countdown": "Countdown to the next and from the previous cue",
+      "autoScroll": "Auto-scroll the cue list",
+      "playheadFollowsDrag": "Move the playhead with a dragged cue",
+      "rowHeight": "Row height",
+      "rowHeights": {
+        "small": "Small",
+        "medium": "Medium",
+        "large": "Large"
+      },
+      "columns": "Columns",
+      "moveUp": "Move {{column}} up",
+      "moveDown": "Move {{column}} down",
+      "resetOrder": "Reset Order",
+      "resetWidths": "Reset Widths"
+    }
   },
   "dialogs": {
     "projectFilter": "Cuebo project",

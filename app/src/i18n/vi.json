@@ -156,7 +156,38 @@
     "system": "Theo hệ điều hành",
     "loadFailed": "Không đọc được cài đặt. Đang dùng giá trị mặc định.",
     "saveFailed": "Không lưu được cài đặt.",
-    "done": "Xong"
+    "done": "Xong",
+    "cues": "Cue",
+    "trackNumbering": "Cách đánh số track",
+    "skipToStart": "Về đầu track khi đổi track",
+    "numbering": {
+      "numberAndName": "Số và tên",
+      "numberOnly": "Chỉ số",
+      "nameOnly": "Chỉ tên"
+    },
+    "cueOptions": {
+      "labelOnCreate": "Đặt nhãn khi tạo cue",
+      "whileLabelling": "Khi đặt nhãn",
+      "keepPlaying": "Phát tiếp",
+      "pause": "Tạm dừng",
+      "defaultFade": "Fade mặc định (giây)",
+      "noFade": "Không có",
+      "fadeError": "Ghi số giây từ 0 tới 3600, hoặc để trống.",
+      "countdown": "Đếm tới cue kế và từ cue trước",
+      "autoScroll": "Tự cuộn bảng cue",
+      "playheadFollowsDrag": "Kim phát đi theo cue đang kéo",
+      "rowHeight": "Chiều cao dòng",
+      "rowHeights": {
+        "small": "Nhỏ",
+        "medium": "Vừa",
+        "large": "Lớn"
+      },
+      "columns": "Cột",
+      "moveUp": "Đưa {{column}} lên",
+      "moveDown": "Đưa {{column}} xuống",
+      "resetOrder": "Đặt lại thứ tự",
+      "resetWidths": "Đặt lại độ rộng"
+    }
   },
   "dialogs": {
     "projectFilter": "Dự án Cuebo",
