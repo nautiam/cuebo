@@ -111,7 +111,9 @@
     "saving": "Could not save {{name}}",
     "readingTemplate": "Could not read the template {{name}}",
     "notATemplate": "This is not a Cuebo template.",
-    "invalidName": "This name cannot be used as a file name."
+    "invalidName": "This name cannot be used as a file name.",
+    "tooLarge": "The file is too large: up to 8 MB and 50,000 rows.",
+    "notText": "This file is not text."
   },
   "trackDialog": {
     "newTitle": "New Track",
@@ -201,7 +203,10 @@
   },
   "dialogs": {
     "projectFilter": "Cuebo project",
-    "audioFilter": "Audio"
+    "audioFilter": "Audio",
+    "tableFilter": "Table",
+    "csvFilter": "CSV",
+    "tabFilter": "TAB"
   },
   "cueList": {
     "label": "Cues",

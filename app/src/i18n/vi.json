@@ -111,7 +111,9 @@
     "saving": "Không lưu được {{name}}",
     "readingTemplate": "Không đọc được template {{name}}",
     "notATemplate": "Đây không phải file template của Cuebo.",
-    "invalidName": "Tên này không dùng làm tên file được."
+    "invalidName": "Tên này không dùng làm tên file được.",
+    "tooLarge": "File quá lớn: tối đa 8 MB và 50.000 dòng.",
+    "notText": "File này không phải văn bản."
   },
   "trackDialog": {
     "newTitle": "Track mới",
@@ -201,7 +203,10 @@
   },
   "dialogs": {
     "projectFilter": "Dự án Cuebo",
-    "audioFilter": "File nhạc"
+    "audioFilter": "File nhạc",
+    "tableFilter": "Bảng",
+    "csvFilter": "CSV",
+    "tabFilter": "TAB"
   },
   "cueList": {
     "label": "Danh sách cue",

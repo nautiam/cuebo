@@ -13,6 +13,7 @@ name = "cuebo_lib"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+cuebo-exchange = { path = "../../crates/exchange" }
 cuebo-media = { path = "../../crates/media" }
 cuebo-project = { path = "../../crates/project" }
 serde = { version = "1", features = ["derive"] }

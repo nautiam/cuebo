@@ -144,7 +144,16 @@ export type BackendErrorCode =
   | "cancelled"
   | "exists"
   | "invalidName"
-  | "notATemplate";
+  | "notATemplate"
+  | "tooLarge"
+  | "notText";
+
+export type Delimiter = "comma" | "semicolon" | "tab";
+
+export interface Table {
+  delimiter: Delimiter;
+  rows: string[][];
+}
 
 export interface TemplateType {
   name: string;
@@ -161,6 +170,9 @@ export interface Backend {
   /** With "create", a file already at `path` is left alone and the call fails with `exists`. */
   saveProject(path: string, project: ProjectDocument, mode?: "replace" | "create"): Promise<void>;
   analyzeMedia(path: string): Promise<MediaAnalysis>;
+  readTable(path: string): Promise<Table>;
+  /** CSV is written with a byte order mark, TAB without; semicolons are refused. */
+  writeTable(path: string, table: Table, mode: "replace" | "create"): Promise<void>;
   listTemplates(): Promise<string[]>;
   loadTemplate(name: string): Promise<TemplateType[]>;
   /** With "create", a template of that name is left alone and the call fails with `exists`. */
@@ -170,6 +182,9 @@ export interface Backend {
   pickProjectToOpen(): Promise<string | null>;
   pickProjectSavePath(suggestedName: string): Promise<string | null>;
   pickMediaFiles(): Promise<string[]>;
+  pickTableToImport(): Promise<string | null>;
+  pickTableSavePath(suggestedName: string, format: "csv" | "tab"): Promise<string | null>;
+  pickFolder(): Promise<string | null>;
   onFilesDropped(handler: (paths: string[]) => void): () => void;
   /** The handler resolves to true to let the window close. */
   onCloseRequested(handler: () => Promise<boolean>): () => void;
@@ -179,6 +194,16 @@ export interface Backend {
 
 /** What `analyzeMedia` can read, as file extensions in lower case. */
 export const AUDIO_EXTENSIONS = ["wav", "mp3", "flac", "m4a", "aac", "ogg"] as const;
+
+export function joinPath(folder: string, fileName: string): string {
+  const separator = folder.includes("\\") ? "\\" : "/";
+  return folder.endsWith(separator) ? `${folder}${fileName}` : `${folder}${separator}${fileName}`;
+}
+
+export const SEMICOLON_REFUSED: BackendError = {
+  code: "io",
+  message: "tables are written with commas or tabs",
+};
 
 export function fileNameOf(path: string): string {
   return path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);

@@ -16,6 +16,8 @@ pub fn run() {
             commands::project_open,
             commands::project_save,
             commands::media_analyze,
+            commands::table_read,
+            commands::table_write,
             commands::templates_list,
             commands::template_load,
             commands::template_save,

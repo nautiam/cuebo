@@ -674,6 +674,7 @@ dependencies = [
 name = "cuebo"
 version = "0.1.0"
 dependencies = [
+ "cuebo-exchange",
  "cuebo-media",
  "cuebo-project",
  "serde",

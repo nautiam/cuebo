@@ -8,7 +8,9 @@ import {
   type MediaStatus,
   type OpenedProject,
   type ProjectDocument,
+  SEMICOLON_REFUSED,
   type Settings,
+  type Table,
   type TemplateType,
 } from "./port";
 
@@ -87,6 +89,7 @@ export class MemoryBackend implements Backend {
   private saveFailure: BackendError | null = null;
   private media = new Map<string, MediaAnalysis | BackendError>();
   private missingMedia = new Set<string>();
+  private tables = new Map<string, Table | BackendError>();
   private templates = new Map<string, TemplateType[] | BackendError>();
   private settings: Settings = structuredClone(DEFAULT_SETTINGS);
   private picks: (string | string[] | null)[] = [];
@@ -103,6 +106,15 @@ export class MemoryBackend implements Backend {
 
   failNextSave(error: BackendError): void {
     this.saveFailure = error;
+  }
+
+  seedTable(path: string, result: Table | BackendError): void {
+    this.tables.set(path, structuredClone(result));
+  }
+
+  writtenTable(path: string): Table | undefined {
+    const stored = this.tables.get(path);
+    return stored && !isError(stored) ? structuredClone(stored) : undefined;
   }
 
   seedTemplate(name: string, result: TemplateType[] | BackendError): void {
@@ -161,6 +173,21 @@ export class MemoryBackend implements Backend {
       throw { code: "exists", message: `Already there: ${path}` } satisfies BackendError;
     }
     this.projects.set(path, structuredClone(project));
+  }
+
+  async readTable(path: string): Promise<Table> {
+    const stored = this.tables.get(path);
+    if (!stored) throw { code: "io", message: `No such file: ${path}` } satisfies BackendError;
+    if (isError(stored)) throw stored;
+    return structuredClone(stored);
+  }
+
+  async writeTable(path: string, table: Table, mode: "replace" | "create"): Promise<void> {
+    if (table.delimiter === "semicolon") throw SEMICOLON_REFUSED;
+    if (mode === "create" && this.tables.has(path)) {
+      throw { code: "exists", message: `Already there: ${path}` } satisfies BackendError;
+    }
+    this.tables.set(path, structuredClone(table));
   }
 
   async listTemplates(): Promise<string[]> {
@@ -226,6 +253,18 @@ export class MemoryBackend implements Backend {
     const pick = this.picks.shift();
     if (Array.isArray(pick)) return pick;
     return pick ? [pick] : [];
+  }
+
+  async pickTableToImport(): Promise<string | null> {
+    return this.nextPick();
+  }
+
+  async pickTableSavePath(_suggestedName: string, _format: "csv" | "tab"): Promise<string | null> {
+    return this.nextPick();
+  }
+
+  async pickFolder(): Promise<string | null> {
+    return this.nextPick();
   }
 
   onFilesDropped(handler: (paths: string[]) => void): () => void {

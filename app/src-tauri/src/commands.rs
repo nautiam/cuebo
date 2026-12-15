@@ -1,6 +1,7 @@
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
+use cuebo_exchange::{ExchangeError, Table};
 use cuebo_media::{MediaError, MediaInfo, Peaks};
 use cuebo_project::{MediaStatus, Project, ProjectError, TemplateType};
 use serde::Serialize;
@@ -35,6 +36,18 @@ impl From<ProjectError> for CommandError {
             ProjectError::InvalidName => "invalidName",
             ProjectError::Exists => "exists",
             ProjectError::NotATemplate => "notATemplate",
+        };
+        Self::new(code, error)
+    }
+}
+
+impl From<ExchangeError> for CommandError {
+    fn from(error: ExchangeError) -> Self {
+        let code = match error {
+            ExchangeError::Io(_) => "io",
+            ExchangeError::TooLarge => "tooLarge",
+            ExchangeError::NotText => "notText",
+            ExchangeError::Exists => "exists",
         };
         Self::new(code, error)
     }
@@ -123,6 +136,26 @@ pub async fn media_analyze(path: String) -> Result<Response, CommandError> {
     .map_err(|error| CommandError::new("decode", error))?;
     let (info, peaks) = analysis?;
     Ok(Response::new(analysis_bytes(&info, &peaks)))
+}
+
+#[tauri::command(async)]
+pub fn table_read(path: String) -> Result<Table, CommandError> {
+    Ok(cuebo_exchange::read_table(Path::new(&path))?)
+}
+
+#[tauri::command(async)]
+pub fn table_write(
+    path: String,
+    table: Table,
+    bom: bool,
+    create_new: bool,
+) -> Result<(), CommandError> {
+    Ok(cuebo_exchange::write_table(
+        Path::new(&path),
+        &table,
+        bom,
+        create_new,
+    )?)
 }
 
 #[tauri::command(async)]
@@ -227,6 +260,11 @@ mod tests {
         assert_eq!(code(ProjectError::InvalidName), "invalidName");
         assert_eq!(code(ProjectError::Exists), "exists");
         assert_eq!(code(ProjectError::NotATemplate), "notATemplate");
+        let table = |error: ExchangeError| CommandError::from(error).code;
+        assert_eq!(table(ExchangeError::Io("gone".into())), "io");
+        assert_eq!(table(ExchangeError::TooLarge), "tooLarge");
+        assert_eq!(table(ExchangeError::NotText), "notText");
+        assert_eq!(table(ExchangeError::Exists), "exists");
         let error = CommandError::from(ProjectError::NewerVersion { found: 2 });
         assert_eq!(
             serde_json::to_value(&error).unwrap(),

@@ -206,3 +206,68 @@ test("the title goes to the window, and file names come from either kind of path
   expect(backend.fileName("C:\\shows\\Mở màn.wav")).toBe("Mở màn.wav");
   expect(backend.fileName("/shows/a.cuebo")).toBe("a.cuebo");
 });
+
+test("readTable and writeTable pass the table through the shell command", async () => {
+  const backend = new TauriBackend();
+  const table = {
+    delimiter: "comma" as const,
+    rows: [
+      ["Time", "Label"],
+      ["0:01", "Mở màn"],
+    ],
+  };
+  vi.mocked(invoke).mockResolvedValueOnce(table);
+  expect(await backend.readTable("/in/cues.csv")).toBe(table);
+  expect(invoke).toHaveBeenLastCalledWith("table_read", { path: "/in/cues.csv" });
+
+  vi.mocked(invoke).mockResolvedValueOnce(null);
+  await backend.writeTable("/out/cues.csv", table, "create");
+  expect(invoke).toHaveBeenLastCalledWith("table_write", {
+    path: "/out/cues.csv",
+    table,
+    bom: true,
+    createNew: true,
+  });
+  const tab = { ...table, delimiter: "tab" as const };
+  vi.mocked(invoke).mockResolvedValueOnce(null);
+  await backend.writeTable("/out/cues.tab", tab, "replace");
+  expect(invoke).toHaveBeenLastCalledWith("table_write", {
+    path: "/out/cues.tab",
+    table: tab,
+    bom: false,
+    createNew: false,
+  });
+
+  vi.mocked(invoke).mockClear();
+  await expect(
+    backend.writeTable("/out/x.csv", { ...table, delimiter: "semicolon" }, "replace"),
+  ).rejects.toMatchObject({ code: "io" });
+  expect(invoke).not.toHaveBeenCalled();
+});
+
+test("table and folder pickers filter by file type", async () => {
+  const backend = new TauriBackend();
+  vi.mocked(open).mockResolvedValueOnce("/in/cues.csv");
+  expect(await backend.pickTableToImport()).toBe("/in/cues.csv");
+  expect(open).toHaveBeenLastCalledWith({
+    multiple: false,
+    filters: [{ name: "Table", extensions: ["csv", "tsv", "tab", "txt"] }],
+  });
+
+  vi.mocked(save).mockResolvedValueOnce("/out/cues.csv");
+  expect(await backend.pickTableSavePath("cues.csv", "csv")).toBe("/out/cues.csv");
+  expect(save).toHaveBeenLastCalledWith({
+    defaultPath: "cues.csv",
+    filters: [{ name: "CSV", extensions: ["csv"] }],
+  });
+  vi.mocked(save).mockResolvedValueOnce(null);
+  expect(await backend.pickTableSavePath("cues.tab", "tab")).toBeNull();
+  expect(save).toHaveBeenLastCalledWith({
+    defaultPath: "cues.tab",
+    filters: [{ name: "TAB", extensions: ["tab", "txt"] }],
+  });
+
+  vi.mocked(open).mockResolvedValueOnce("/out");
+  expect(await backend.pickFolder()).toBe("/out");
+  expect(open).toHaveBeenLastCalledWith({ directory: true, multiple: false });
+});

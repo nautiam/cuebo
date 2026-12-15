@@ -12,7 +12,9 @@ import {
   type MediaAnalysis,
   type OpenedProject,
   type ProjectDocument,
+  SEMICOLON_REFUSED,
   type Settings,
+  type Table,
   type TemplateType,
 } from "./port";
 
@@ -27,6 +29,8 @@ const CODES: readonly BackendErrorCode[] = [
   "exists",
   "invalidName",
   "notATemplate",
+  "tooLarge",
+  "notText",
 ];
 
 function toBackendError(reason: unknown): BackendError {
@@ -93,6 +97,16 @@ export class TauriBackend implements Backend {
     await call("project_save", { path, project, createNew: mode === "create" });
   }
 
+  readTable(path: string): Promise<Table> {
+    return call("table_read", { path });
+  }
+
+  async writeTable(path: string, table: Table, mode: "replace" | "create"): Promise<void> {
+    if (table.delimiter === "semicolon") throw SEMICOLON_REFUSED;
+    const bom = table.delimiter === "comma";
+    await call("table_write", { path, table, bom, createNew: mode === "create" });
+  }
+
   listTemplates(): Promise<string[]> {
     return call("templates_list");
   }
@@ -135,6 +149,25 @@ export class TauriBackend implements Backend {
       filters: [{ name: i18n.t("dialogs.audioFilter"), extensions: [...AUDIO_EXTENSIONS] }],
     });
     return picked ?? [];
+  }
+
+  pickTableToImport(): Promise<string | null> {
+    return open({
+      multiple: false,
+      filters: [{ name: i18n.t("dialogs.tableFilter"), extensions: ["csv", "tsv", "tab", "txt"] }],
+    });
+  }
+
+  pickTableSavePath(suggestedName: string, format: "csv" | "tab"): Promise<string | null> {
+    const filter =
+      format === "csv"
+        ? { name: i18n.t("dialogs.csvFilter"), extensions: ["csv"] }
+        : { name: i18n.t("dialogs.tabFilter"), extensions: ["tab", "txt"] };
+    return save({ defaultPath: suggestedName, filters: [filter] });
+  }
+
+  pickFolder(): Promise<string | null> {
+    return open({ directory: true, multiple: false });
   }
 
   onFilesDropped(handler: (paths: string[]) => void): () => void {
