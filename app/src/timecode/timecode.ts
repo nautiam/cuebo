@@ -106,3 +106,10 @@ export function sampleAtFrame(frame: number, sampleRate: number, rate: FrameRate
   const [num, den] = exactFps(rate);
   return -floorDiv(-frame * den * sampleRate, num);
 }
+
+/** The first sample of the frame boundary nearest to a sample position. */
+export function nearestFrameSample(sample: number, sampleRate: number, rate: FrameRate): number {
+  const [num, den] = exactFps(rate);
+  const frame = floorDiv(2 * sample * num + den * sampleRate, 2 * den * sampleRate);
+  return sampleAtFrame(frame, sampleRate, rate);
+}

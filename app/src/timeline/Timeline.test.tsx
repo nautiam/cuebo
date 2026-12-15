@@ -1,0 +1,135 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
+import { MemoryBackend } from "../backend/memory";
+import type { MediaAnalysis, ProjectDocument } from "../backend/port";
+import { useDocument } from "../document/store";
+import { boot } from "../services";
+import { sampleProject, startApp } from "../test/app";
+import { Timeline } from "./Timeline";
+
+class FakeResizeObserver {
+  constructor(private readonly report: (entries: unknown[]) => void) {}
+  observe(target: Element) {
+    this.report([{ target, contentRect: { width: 800, height: 240 } }]);
+  }
+  unobserve() {}
+  disconnect() {}
+}
+
+beforeEach(() => {
+  vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+});
+
+// One 60 s track at 48 kHz and 30 fps in an 800 px window: 3600 samples per pixel.
+async function showTimeline(doc: ProjectDocument = sampleProject(["/music/song.wav"])) {
+  await boot(new MemoryBackend(), "en");
+  const onSeek = vi.fn();
+  act(() => {
+    useDocument.getState().reset(doc, true);
+    useDocument.getState().selectTrack(doc.tracks[0]?.id ?? null);
+  });
+  render(<Timeline positionSamples={0} onSeek={onSeek} />);
+  const wave = await screen.findByTestId("timeline-wave");
+  return { onSeek, wave };
+}
+
+test("a click seeks to the nearest frame boundary", async () => {
+  const { onSeek, wave } = await showTimeline();
+  fireEvent.pointerDown(wave, { button: 0, clientX: 101 });
+  // 363600 samples is 227.25 frames in.
+  expect(onSeek).toHaveBeenLastCalledWith(363200);
+  fireEvent.pointerMove(window, { clientX: 400 });
+  expect(onSeek).toHaveBeenLastCalledWith(1440000);
+  fireEvent.pointerMove(window, { clientX: 5000 });
+  expect(onSeek).toHaveBeenLastCalledWith(2880000);
+  fireEvent.pointerUp(window, { clientX: 5000 });
+  onSeek.mockClear();
+  fireEvent.pointerMove(window, { clientX: 300 });
+  expect(onSeek).not.toHaveBeenCalled();
+  fireEvent.pointerDown(screen.getByTestId("timeline-ruler"), { button: 0, clientX: 400 });
+  expect(onSeek).toHaveBeenLastCalledWith(1440000);
+});
+
+test("a click in the pre-roll seeks before the start of the audio", async () => {
+  const doc = sampleProject(["/music/song.wav"]);
+  const [track] = doc.tracks;
+  if (track) track.preRollSeconds = 5;
+  const { onSeek, wave } = await showTimeline(doc);
+  fireEvent.pointerDown(wave, { button: 0, clientX: 0 });
+  expect(onSeek).toHaveBeenLastCalledWith(-240000);
+});
+
+test("the wheel scrolls, Alt + wheel zooms around the cursor, a double click on the ruler fits all", async () => {
+  const { onSeek, wave } = await showTimeline();
+  const sampleAt = (clientX: number) => {
+    fireEvent.pointerDown(wave, { button: 0, clientX });
+    fireEvent.pointerUp(window, { clientX });
+    return onSeek.mock.lastCall?.[0] as number;
+  };
+  fireEvent.wheel(wave, { deltaY: -500, altKey: true, clientX: 400 });
+  expect(sampleAt(400)).toBe(1440000);
+  const left = sampleAt(0);
+  expect(left).toBeGreaterThan(800000);
+  fireEvent.wheel(wave, { deltaY: 100, clientX: 400 });
+  expect(sampleAt(0)).toBeGreaterThan(left);
+  fireEvent.wheel(wave, { deltaY: 200, ctrlKey: true, clientX: 400 });
+  expect(sampleAt(0)).toBeLessThan(left);
+  fireEvent.doubleClick(screen.getByTestId("timeline-ruler"));
+  expect(sampleAt(0)).toBe(0);
+  expect(sampleAt(800)).toBe(2880000);
+});
+
+test("dragging the overview box scrolls the view", async () => {
+  const { onSeek, wave } = await showTimeline();
+  fireEvent.wheel(wave, { deltaY: -500, altKey: true, clientX: 0 });
+  const box = screen.getByTestId("overview-box");
+  // The view starts at the left and is 1 / e of the track wide.
+  expect(box.style.left).toBe("0px");
+  expect(Number.parseFloat(box.style.width)).toBeCloseTo(800 / Math.E, 3);
+  fireEvent.pointerDown(box, { button: 0, clientX: 100 });
+  fireEvent.pointerMove(window, { clientX: 300 });
+  fireEvent.pointerUp(window, { clientX: 300 });
+  expect(box.style.left).toBe("200px");
+  fireEvent.pointerDown(wave, { button: 0, clientX: 0 });
+  expect(onSeek).toHaveBeenLastCalledWith(720000);
+});
+
+test("loading, error and missing media each show their own state", async () => {
+  class SlowBackend extends MemoryBackend {
+    override analyzeMedia(path: string): Promise<MediaAnalysis> {
+      return path === "/music/slow.wav" ? new Promise(() => {}) : super.analyzeMedia(path);
+    }
+  }
+  const backend = new SlowBackend();
+  backend.seedMedia("/music/bad.wav", { code: "decode", message: "x" });
+  backend.markMediaMissing("/music/gone.wav");
+  backend.seedProject(
+    "/shows/a.cuebo",
+    sampleProject(["/music/slow.wav", "/music/bad.wav", "/music/gone.wav", null]),
+  );
+  const app = await startApp(backend);
+  await act(() => app.services.lifecycle.openProject("/shows/a.cuebo"));
+  const timeline = within(screen.getByTestId("timeline"));
+  const rows = screen.getAllByRole("option");
+
+  expect(timeline.getByText("Reading audio…")).toBeTruthy();
+  await app.user.click(rows[1] as HTMLElement);
+  expect(await timeline.findByText("This audio file could not be read.")).toBeTruthy();
+  await app.user.click(rows[2] as HTMLElement);
+  expect(timeline.getByText("The audio file was not found.")).toBeTruthy();
+  await app.user.click(timeline.getByRole("button", { name: "Locate File…" }));
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  await app.user.keyboard("{Escape}");
+  await app.user.click(rows[3] as HTMLElement);
+  expect(timeline.getByText("No audio file")).toBeTruthy();
+});
+
+test("wheel events that arrive before the next paint add up", async () => {
+  const { onSeek, wave } = await showTimeline();
+  act(() => {
+    for (let i = 0; i < 3; i++) fireEvent.wheel(wave, { deltaY: -500, altKey: true, clientX: 0 });
+  });
+  // Three steps of e: 3600 / e^3 samples per pixel, so 800 px in is 143389 samples.
+  fireEvent.pointerDown(wave, { button: 0, clientX: 800 });
+  expect(onSeek).toHaveBeenLastCalledWith(144000);
+});

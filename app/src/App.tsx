@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import "./App.css";
 import { ErrorBanner } from "./panels/ErrorBanner";
@@ -10,9 +11,11 @@ import { TrackList } from "./panels/TrackList";
 import { UnsavedDialog } from "./panels/UnsavedDialog";
 import { useSession } from "./project/session";
 import { type Services, ServicesProvider } from "./services";
+import { Timeline } from "./timeline/Timeline";
 
 function Shell() {
   const { t } = useTranslation();
+  const [position, setPosition] = useState(0);
   return (
     <div className="shell">
       <aside className="region region-tracks" data-testid="track-panel">
@@ -33,7 +36,7 @@ function Shell() {
         data-testid="timeline"
         aria-label={t("timeline.label")}
       >
-        <div className="center-hint">{t("timeline.empty")}</div>
+        <Timeline positionSamples={position} onSeek={setPosition} />
       </section>
       <section
         className="region region-lower"
