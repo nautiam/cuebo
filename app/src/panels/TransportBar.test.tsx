@@ -4,6 +4,7 @@ import { MemoryBackend } from "../backend/memory";
 import type { MediaAnalysis } from "../backend/port";
 import { useDocument } from "../document/store";
 import { useSettings } from "../settings/store";
+import { installPageGuards } from "../shell/guards";
 import { openApp, sampleProject } from "../test/app";
 import { sampleAtFrame } from "../timecode/timecode";
 import { createMockTransport } from "../transport/mock";
@@ -87,6 +88,22 @@ test("< and > select the neighbouring track and stop at the ends", async () => {
   expect(selectedName()).toBe("3c");
   await user.keyboard("<<<");
   expect(selectedName()).toBe("1a");
+});
+
+test("with the page guards installed, the app's own shortcuts still run", async () => {
+  const uninstall = installPageGuards(window);
+  try {
+    const { user } = await openApp(sampleProject(["/m/a.wav", "/m/b.wav"]));
+    await user.keyboard(">");
+    expect(selectedName()).toBe("2b");
+    await user.keyboard("<");
+    expect(selectedName()).toBe("1a");
+    const reload = new KeyboardEvent("keydown", { key: "F5", bubbles: true, cancelable: true });
+    document.body.dispatchEvent(reload);
+    expect(reload.defaultPrevented).toBe(true);
+  } finally {
+    uninstall();
+  }
 });
 
 test("elapsed is negative in the pre-roll and remaining counts to zero", async () => {

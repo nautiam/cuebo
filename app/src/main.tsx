@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { getBackend } from "./backend";
 import { boot } from "./services";
+import { installPageGuards } from "./shell/guards";
 import "./theme/tokens.css";
 import { createMockTransport } from "./transport/mock";
 
@@ -25,4 +26,5 @@ async function start() {
   );
 }
 
+installPageGuards();
 void start();

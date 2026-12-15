@@ -9,6 +9,7 @@ If one of these gets in your way during a show, open an issue: an assumed defaul
 - No account, no sign-in, no cue limit, no update check. Cuebo never uses the network unless you send timecode over it.
 - Project files use the `.cuebo` extension and cannot be opened by CuePoints, nor the other way round. Cues move between the two by CSV or TAB export and import.
 - Track colour is set in the track dialog instead of a right-click menu.
+- A right-click outside a text field opens no browser menu, and the reload keys (F5, Ctrl/Cmd+R) do nothing, so a page reload cannot drop an unsaved project.
 - A track can be renamed in place by double-clicking its name.
 - Settings has a Language section (English, Tiếng Việt) and a default pre-roll for new tracks.
 - On Windows and Linux, Cmd shortcuts use Ctrl, Option uses Alt, and Ctrl+Y also redoes.
