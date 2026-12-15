@@ -305,3 +305,26 @@ test("the list is empty with a hint when the track has no cues", async () => {
     screen.getByText("No cues on this track. Click a cue type or press 1 to 0 to drop one."),
   ).toBeTruthy();
 });
+
+test("drawing the list does not search the selection once for every row", async () => {
+  const rows: Row[] = Array.from({ length: 600 }, (_, i) => [`c${i}`, i * 2]);
+  const { grid, transport } = await showList(rows);
+  act(() => useDocument.getState().selectCues(rows.map(([id]) => id)));
+  const selection = useDocument.getState().selectedCueIds;
+  expect(selection).toHaveLength(600);
+  const original = Array.prototype.includes;
+  let searches = 0;
+  Array.prototype.includes = function (this: unknown[], ...args: [unknown, number?]) {
+    if (this === selection) searches += 1;
+    return original.apply(this, args);
+  } as typeof Array.prototype.includes;
+  try {
+    // A new current row draws the list again with the same selection.
+    act(() => transport.seek(5 * 1600));
+    await waitFor(() => expect(rowOf(grid, "c2").getAttribute("aria-current")).toBe("true"));
+  } finally {
+    Array.prototype.includes = original;
+  }
+  expect(rowOf(grid, "c599").getAttribute("aria-selected")).toBe("true");
+  expect(searches).toBeLessThan(10);
+}, 20000);

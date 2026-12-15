@@ -111,6 +111,8 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   line with one cell no longer makes a semicolon or TAB file read as one column. A file that
   is not UTF-8 or UTF-16 is read as Latin-1 and the dialog warns that accented letters may be
   wrong.
+- The cue list stays quick with thousands of cues selected (after an import, Select All, or a
+  large paste).
 - Automatic backup: every 5 minutes, when the project has unsaved changes that no backup
   has yet, Cuebo writes `<project> <date> <time>.cuebo` to a `Backups` folder in its data
   folder (or the folder chosen in Settings > Backup) and keeps the newest 20 of each
