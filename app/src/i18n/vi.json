@@ -110,5 +110,20 @@
   },
   "clock": {
     "label": "Timecode"
+  },
+  "settings": {
+    "title": "Cài đặt",
+    "tracks": "Track",
+    "language": "Ngôn ngữ",
+    "frameRate": "Frame rate mặc định",
+    "preRoll": "Pre-roll mặc định (giây)",
+    "tracksHint": "Track mới bắt đầu với các giá trị này.",
+    "restore": "Đặt lại mặc định",
+    "english": "English",
+    "vietnamese": "Tiếng Việt",
+    "system": "Theo hệ điều hành",
+    "loadFailed": "Không đọc được cài đặt. Đang dùng giá trị mặc định.",
+    "saveFailed": "Không lưu được cài đặt.",
+    "done": "Xong"
   }
 }

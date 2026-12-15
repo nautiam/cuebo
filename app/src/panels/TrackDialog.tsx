@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { FrameRate, Track } from "../backend/port";
 import { Modal } from "../components/Modal";
 import { TRACK_COLORS } from "../document/defaults";
-import { MAX_PRE_ROLL_SECONDS } from "../document/model";
+import { parsePreRoll } from "../document/model";
 import { useDocument } from "../document/store";
 import * as ops from "../document/tracks";
 import { forgetMedia } from "../project/mediaCache";
@@ -25,12 +25,6 @@ import { useUi } from "./ui";
 function offsetFrames(text: string, rate: FrameRate): Result<number> {
   const parsed = parseTimecode(text, rate);
   return parsed.ok ? frameNumberFromTimecode(parsed.value, rate) : parsed;
-}
-
-function preRollSeconds(text: string): number | null {
-  if (!/^\d+(\.\d+)?$/.test(text.trim())) return null;
-  const seconds = Number(text);
-  return seconds <= MAX_PRE_ROLL_SECONDS ? seconds : null;
 }
 
 function showOffset(frames: number, rate: FrameRate): string {
@@ -69,7 +63,7 @@ function TrackForm({ track }: { track: Track | undefined }) {
 
   const close = () => useUi.setState({ trackDialog: null });
   const offset = offsetFrames(offsetText, frameRate);
-  const preRoll = preRollSeconds(preRollText);
+  const preRoll = parsePreRoll(preRollText);
   const fallbackName = mediaPath
     ? ops.trackNameFromPath(backend.fileName(mediaPath))
     : (track?.name ?? `Track ${trackCount + 1}`);

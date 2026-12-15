@@ -3,6 +3,7 @@ import "./App.css";
 import { ErrorBanner } from "./panels/ErrorBanner";
 import { ProjectMenu } from "./panels/ProjectMenu";
 import { RelinkDialog } from "./panels/RelinkDialog";
+import { SettingsDialog } from "./panels/SettingsDialog";
 import { StartScreen } from "./panels/StartScreen";
 import { TimecodeClock } from "./panels/TimecodeClock";
 import { TrackDetails } from "./panels/TrackDetails";
@@ -88,6 +89,7 @@ export function App({ services }: { services: Services }) {
       <ErrorBanner />
       <TrackDialog />
       <RelinkDialog />
+      <SettingsDialog />
       <UnsavedDialog />
     </ServicesProvider>
   );

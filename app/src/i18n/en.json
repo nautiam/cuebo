@@ -110,5 +110,20 @@
   },
   "clock": {
     "label": "Timecode"
+  },
+  "settings": {
+    "title": "Settings",
+    "tracks": "Tracks",
+    "language": "Language",
+    "frameRate": "Default frame rate",
+    "preRoll": "Default pre-roll (seconds)",
+    "tracksHint": "New tracks start with these values.",
+    "restore": "Restore Defaults",
+    "english": "English",
+    "vietnamese": "Tiếng Việt",
+    "system": "Same as the system",
+    "loadFailed": "Your settings could not be read. The defaults are in use.",
+    "saveFailed": "Your settings could not be saved.",
+    "done": "Done"
   }
 }
