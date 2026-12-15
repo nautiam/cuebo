@@ -99,6 +99,9 @@ pub enum ProjectError {
     NotAProject,
     NewerVersion { found: u32 },
     Invalid(String),
+    InvalidName,
+    Exists,
+    NotATemplate,
 }
 
 impl fmt::Display for ProjectError {
@@ -110,6 +113,9 @@ impl fmt::Display for ProjectError {
                 write!(f, "made by a newer version of Cuebo (file format {found})")
             }
             ProjectError::Invalid(reason) => write!(f, "{reason}"),
+            ProjectError::InvalidName => f.write_str("the name cannot be used as a file name"),
+            ProjectError::Exists => f.write_str("a file with this name exists"),
+            ProjectError::NotATemplate => f.write_str("not a Cuebo template"),
         }
     }
 }
@@ -164,7 +170,7 @@ fn unique_ids<'a>(
     Ok(seen)
 }
 
-fn check_color(color: &str) -> Result<(), ProjectError> {
+pub(crate) fn check_color(color: &str) -> Result<(), ProjectError> {
     let hex = color.strip_prefix('#').unwrap_or("");
     if hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         Ok(())

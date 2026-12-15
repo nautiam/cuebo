@@ -118,12 +118,32 @@ pub fn save(path: &Path, project: &Project) -> Result<(), ProjectError> {
         .map_err(|error| ProjectError::Invalid(error.to_string()))?;
     text.push('\n');
 
-    // Write beside the target and rename over it, so a failed save never damages the old file.
+    write_atomic(path, text.as_bytes(), false)
+}
+
+/// Writes beside the target and renames over it, so a failed write never damages the old file.
+/// With `create_new` a file already at `path` is left alone and the call fails with `Exists`.
+pub(crate) fn write_atomic(
+    path: &Path,
+    bytes: &[u8],
+    create_new: bool,
+) -> Result<(), ProjectError> {
+    let dir = project_dir(path)?;
     let mut temp = NamedTempFile::new_in(&dir).map_err(io_error)?;
-    temp.write_all(text.as_bytes()).map_err(io_error)?;
+    temp.write_all(bytes).map_err(io_error)?;
     temp.as_file().sync_all().map_err(io_error)?;
     keep_mode(temp.path(), path)?;
-    temp.persist(path).map_err(|error| io_error(error.error))?;
+    if create_new {
+        temp.persist_noclobber(path).map_err(|error| {
+            if error.error.kind() == std::io::ErrorKind::AlreadyExists {
+                ProjectError::Exists
+            } else {
+                io_error(error.error)
+            }
+        })?;
+    } else {
+        temp.persist(path).map_err(|error| io_error(error.error))?;
+    }
     Ok(())
 }
 
