@@ -404,7 +404,7 @@ nhầm chỉ làm mất vài phút chứ không mất cả chương trình.
   `~/.local/share/io.github.nautiam.cuebo/` trên Linux), hoặc thư mục bạn chọn trong Cài
   đặt; thư mục đang dùng hiện ở đó. Mỗi bản sao lưu là một file dự án tên
   `<dự án> 2026-12-15 21.30.05.cuebo`, theo ngày giờ địa phương. Dự án chưa đặt tên dùng
-  tên *Untitled*. Tên dự án mà tên file không chứa được thì được sửa trong tên bản sao lưu:
+  tên *Chưa đặt tên* (*Untitled* khi giao diện bằng tiếng Anh). Tên dự án mà tên file không chứa được thì được sửa trong tên bản sao lưu:
   `/ \ : * ? " < > |` và ký tự điều khiển thành `_`, dấu cách và dấu chấm ở hai đầu bị bỏ,
   tên bị cắt còn 80 ký tự, và tên thiết bị của Windows như `CON` được thêm `_` đằng trước.
 - **Giữ bao nhiêu:** 20 bản mới nhất cho mỗi tên dự án (từ 1 đến 200 trong Cài đặt). Bản cũ

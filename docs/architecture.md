@@ -25,14 +25,18 @@ The design this follows is the spec in
 │        │                  │                  │   │        │                        │
 │ `cuebo-project`     `cuebo-media`            │   │   `timecode` crate              │
 │ .cuebo read/write   decode, waveform peaks   │   └─────────────────────────────────┘
+│ templates, backups                           │
+│                                              │
+│ `cuebo-exchange`: CSV and TAB tables         │
 └──────────────────────────────────────────────┘
 ```
 
 | Part | Where | What it owns |
 |---|---|---|
 | Interface | `app/src` | Everything on screen, the project while it is open, undo. React 19, TypeScript, Zustand, i18next. |
-| Shell | `app/src-tauri` (crate `cuebo`) | The window, the five commands, the settings file, the macOS menu. Tauri 2. |
-| `cuebo-project` | `crates/project` | The `.cuebo` file: model, rules, reading, writing, finding media. |
+| Shell | `app/src-tauri` (crate `cuebo`) | The window, the twelve commands, the settings file, the macOS menu. Tauri 2. |
+| `cuebo-project` | `crates/project` | The `.cuebo` file: model, rules, reading, writing, finding media. Cue type templates. Backup files and how many are kept. |
+| `cuebo-exchange` | `crates/exchange` | Reading and writing the CSV and TAB tables of import and export: text encodings, the separator, size limits. Knows nothing about cues. |
 | `cuebo-media` | `crates/media` | Decoding audio (Symphonia) and reducing it to waveform peaks. |
 | `timecode` | `crates/timecode` | SMPTE maths, LTC encode and decode, MIDI Timecode, Art-Net timecode. No I/O, no dependencies. |
 | `tc-probe` | `crates/probe` | The Phase 0 hardware probe. Throwaway code, kept apart from the app. |
@@ -47,9 +51,14 @@ The interface reaches the outside world through two interfaces and nothing else.
 
 ### `Backend` (`app/src/backend/port.ts`)
 
-Files, dialogs and the window: open and save a project, analyse a media file, load and
-save settings, the three file pickers, files dropped on the window, the window's close
-request, and its title.
+Files, dialogs and the window: open, save and back up a project, analyse a media file,
+read and write a CSV or TAB table, list, load and save templates, load and save settings,
+the file and folder pickers, files dropped on the window, the window's close request, and
+its title. The shell has twelve commands for this: `project_open`, `project_save`,
+`project_backup`, `backup_folder`, `media_analyze`, `table_read`, `table_write`,
+`templates_list`, `template_load`, `template_save`, `settings_load`, `settings_save`.
+Tauri turns their snake_case arguments into camelCase on the page's side;
+`backend/tauri.test.ts` checks every call against the Rust signatures.
 
 | Implementation | Used | Behaviour |
 |---|---|---|
@@ -75,19 +84,41 @@ above the port should not have to change.
 `app/src/document/` holds the open project as one immutable value, `ProjectDocument`
 (tracks, cue types, cues), inside a Zustand store.
 
-- **Every edit is a pure function** from one document to the next (`tracks.ts`). The
+- **Every edit is a pure function** from one document to the next (`tracks.ts`,
+  `cueTypes.ts`, `cues.ts`). The
   store applies it and pushes the previous document onto the history.
 - **Undo** (`history.ts`) is three lists: past, present, future. It keeps the last 200
   steps. An edit made of several changes (dropping ten files) is one step.
 - **Unsaved changes** are detected by identity: the history remembers which document
   value is on disk, and the project is dirty when the present one is a different value.
   Undoing back to the saved state makes the project clean again.
-- **Selection** (the selected track) is in the store but outside the history, so undo
-  does not move it unless the selected track itself goes away.
+- **Selection** (the selected track and the selected cues) is in the store but outside
+  the history, so undo does not move it unless what was selected goes away. The cue
+  selection only ever holds cues that are listed: on the selected track, of a shown type.
 
 What is *not* in the document: where the file is, which media could not be found, the
-analysed waveforms, open dialogs. Those are session state (`project/session.ts`,
-`project/mediaCache.ts`, `panels/ui.ts`) and are never saved or undone.
+analysed waveforms, open dialogs, solo and the cue cell being edited, the last backup.
+Those are session state (`project/session.ts`, `project/mediaCache.ts`, `panels/ui.ts`,
+`cues/session.ts`, `project/backup.ts`) and are never saved or undone. Hidden and locked
+cue types, on the other hand, are part of the document.
+
+## Cut, copy and paste
+
+Mod+C, Mod+X and Mod+V are not shortcuts in the key map. `cues/clipboard.ts` listens to
+the page's `copy`, `cut` and `paste` events, which both the keys and the macOS Edit menu
+send. It leaves them alone on the start screen, while a dialog is open, and in a text
+field, where they belong to the text.
+
+- **Copy** puts two forms on the clipboard: `application/x-cuebo-cues+json`, a clip with
+  each cue's distance from the first, its type's name and colour, and the frame rate; and
+  `text/plain`, the same cues as tab-separated rows with the export columns, for a
+  spreadsheet. Some systems keep only the text, so the last clip copied in the window is
+  kept and used when the text matches it.
+- **Paste** checks every field of a clip before using it, since the clipboard holds what
+  any program put there. The first cue lands on the playhead of the selected track. Cues
+  that would fall outside the track, onto a cue of their type, or into a type that is
+  hidden, locked or out of solo are left out and counted in a message.
+- **Cut** copies only the cues that can be changed, then deletes them in one undo step.
 
 ## Opening, saving, closing
 
@@ -143,11 +174,26 @@ with the rate as an exact fraction (30000/1001 for 29.97), so nothing drifts.
 ## Settings
 
 `settings.json` in the system's configuration folder for `io.github.nautiam.cuebo`:
-language, the recent list, the defaults for new tracks, and whether the playhead
-returns to the start on stop. The shell reads and writes it
+language, the recent list, the defaults for new tracks, whether the playhead returns to
+the start on stop, the Cues, Tracks, Backup and Shortcuts sections, and the layout
+(Timeline Breakdown on or off, the waveform's share of the height). The shell reads and writes it
 (`src-tauri/src/settings.rs`); loading never fails. Values out of range are put back to
 their defaults, and a file that cannot be parsed is moved aside as `settings.bad.json`
 so that the next save does not destroy it.
+
+## Templates and backups
+
+- **Templates** are files in `Documents/Cuebo/Templates` (`crates/project/src/template.rs`,
+  format in [project-file-format.md](project-file-format.md#templates)). The page lists,
+  loads and saves them by name only; the shell turns a name into a path and refuses a
+  name that is not a safe file name on every system.
+- **Backups** are timed by the page (`project/backup.ts`), which knows when the document
+  changed. The shell writes the copy (`project_backup`) into the backup folder through a
+  temporary file and then deletes the oldest copies of that project name beyond the number
+  to keep (`crates/project/src/backup.rs`). Only files named
+  `<name> YYYY-MM-DD HH.MM.SS.cuebo` are ever deleted. `project_open` says when an opened
+  file is a backup in that folder (`backupOf`), and the page then treats it as an unsaved
+  copy of that project.
 
 ## Security choices
 
@@ -157,7 +203,7 @@ untrusted input.
 - **The window loads only what is bundled.** The Content-Security-Policy is
   `default-src 'self'`, with inline styles, `data:` fonts and images, and the IPC
   channel as the only additions. No remote scripts, no `eval`.
-- **Few permissions.** Besides Cuebo's own five commands, the window may listen to
+- **Few permissions.** Besides Cuebo's own twelve commands, the window may listen to
   events, set its title, close itself, and show the open and save dialogs
   (`src-tauri/capabilities/default.json`). It has no file-system, shell or network
   permission: every file access goes through a command with a fixed purpose.
@@ -171,7 +217,11 @@ untrusted input.
   to read it, even if it reappears through undo. Only a file the person picks in a
   dialog becomes trusted.
 - **Reading never writes.** Opening a project does not modify it. Saving validates
-  first, writes a temporary file beside the target, flushes it and renames it over.
+  first, writes a temporary file beside the target, flushes it and renames it over. Tables,
+  templates and backups are written the same way.
+- **Imported files are bounded.** A table over 8 MB or 50,000 rows, or one that is not
+  text, is refused before it reaches the page; a template is read up to 1 MB and 200
+  types.
 - **The page cannot be reloaded from inside.** The webview's reload keys and its
   context menu (outside text fields) are disabled, since a reload would drop the open
   project.
@@ -181,7 +231,7 @@ untrusted input.
 | Part | Where it will go |
 |---|---|
 | Audio engine and timecode output | A Rust engine behind the `Transport` port, using the `timecode` crate. The hardware probe exists to prove the audio library first; see [tc-probe.md](tc-probe.md). |
-| Cues and cue types on screen | The document model and the file format already carry them; the edits, the table and the markers are missing. |
-| Import and export | New Rust crates beside `cuebo-project`. |
+| Export to lighting consoles, XML import, follow-on cues | Phase 2; new formats beside `cuebo-exchange`. |
+| OSC, receiving timecode | Phase 3. |
 
 The order is in the [roadmap](roadmap.md).

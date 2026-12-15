@@ -90,7 +90,7 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Export: a cell that starts with `=`, `+`, `-` or `@` | written as typed, not changed for spreadsheets, so that it imports back as the same cue |
 | Backup: when | every 5 minutes while the project has unsaved changes the last backup does not have; nothing on the start screen; a saved, unchanged project is not backed up; a backup never saves the project, marks it saved or adds an undo step |
 | Backup: how many | the newest 20 for each project name, by the time in the name; only files named `<name> <date> <time>.cuebo` in the folder are ever deleted |
-| Backup: the name of a project | its file name without `.cuebo`, or *Untitled*, repaired so that every system takes it: forbidden and control characters become `_`, ends trimmed, cut to 80 characters, `_` in front of a Windows device name |
+| Backup: the name of a project | its file name without `.cuebo`, or *Untitled* (*Chưa đặt tên* in Vietnamese), repaired so that every system takes it: forbidden and control characters become `_`, ends trimmed, cut to 80 characters, `_` in front of a Windows device name |
 | Backup: a failure | one message at the top, shown again only after a backup worked in between |
 | Backup: opening one | an unsaved copy named after its project, not in the recent list; Save asks where to save |
 | Shortcuts: what can be reassigned | the playback and cue group (22 keys); the shortcuts with Ctrl or Cmd, Delete and Backspace are fixed |
@@ -106,6 +106,11 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 - One media slot per track (audio). The project file already has room for the other two.
 - No Edit All Tracks: the track dialog changes one track at a time, with Previous Track and Next Track to go through them.
 - Go to End has a button and no default key.
-- Settings has only the Cues, Tracks, Backup and Language sections.
+- Settings has no Audio Output or Timecode section yet.
+- Cue types are shown or hidden for the whole project, not for each track.
+- No TRIGGER, TRIGDELAY, OSC or COMMAND columns, no XML import, no export to lighting consoles, and no audio file with LTC.
+- TIME in the cue list cannot be typed, there is no box-select of cues, and the cue list draws every row, so a track with thousands of cues is slower to scroll.
+- The macOS menu has no items for the new cue commands (import, export, templates); they are in the project menu and on their keys.
+- The window cannot be made narrower than 1024 × 640.
 - At the deepest zoom the waveform is drawn in steps of 256 samples.
 - The builds are not signed, so Windows and macOS warn before the first run.

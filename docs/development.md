@@ -46,7 +46,9 @@ app/                     the interface (React, TypeScript, Vite)
   src/
     backend/             the Backend port: files, dialogs, window; two implementations
     document/            the project in memory, its edits and undo history
-    project/             opening, saving, recents, media analysis cache
+    cues/                cue session (solo, the cell being edited), drops, cut and paste, countdown
+    exchange/            rows for export, column guessing and mapping for import
+    project/             opening, saving, recents, media analysis cache, backups
     transport/           the Transport port: the playhead; a clock-driven stand-in for now
     timecode/            timecode maths, mirrored from the Rust crate
     timeline/            waveform, ruler, overview: geometry and canvas painting
@@ -61,7 +63,8 @@ app/                     the interface (React, TypeScript, Vite)
   src-tauri/             the desktop shell (crate `cuebo`): commands, menu, settings file
 crates/
   timecode/              SMPTE maths, LTC, MIDI Timecode, Art-Net timecode; no I/O
-  project/               crate `cuebo-project`: the .cuebo file
+  project/               crate `cuebo-project`: the .cuebo file, templates, backups
+  exchange/              crate `cuebo-exchange`: CSV and TAB tables
   media/                 crate `cuebo-media`: audio decoding and waveform peaks
   probe/                 crate `tc-probe`: the Phase 0 hardware probe
 fixtures/                files shared by the Rust and TypeScript tests

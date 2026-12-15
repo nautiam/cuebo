@@ -2,7 +2,7 @@
 
 Phạm vi: các màn hình của kế hoạch 4 (`docs/superpowers/plans/2026-12-15-cues-and-exchange.md`). Nguồn là tài liệu công khai của CuePoints, đọc ngày 2026-12-15, mô tả lại bằng lời của dự án. "Không nêu" nghĩa là các trang đã đọc không nói tới.
 
-Cột "Cuebo" là hành vi kế hoạch 4 sẽ xây. Trạng thái: `giống`, `khác có chủ ý`, `giả định` (họ không nêu, Cuebo tự chọn; ghi ở `docs/known-differences.md`), `về sau`. Bảng đã được soát lại với chín trang nguồn ngày 2026-12-15 (112 dòng; các chỗ lệch đã sửa, ba giá trị mặc định đổi theo tài liệu của họ). Task cuối của kế hoạch cập nhật theo cái đã xây thật.
+Cột "Cuebo" là hành vi đã xây ở kế hoạch 4 (soát lại theo bản đã xây ngày 2026-12-16, Task 18). Trạng thái: `giống`, `khác có chủ ý`, `giả định` (họ không nêu, Cuebo tự chọn; ghi ở `docs/known-differences.md`), `về sau`. Bảng đã được soát lại với chín trang nguồn ngày 2026-12-15 (112 dòng; các chỗ lệch đã sửa, ba giá trị mặc định đổi theo tài liệu của họ). Các dòng khớp với cái đã xây; chỗ còn phải thử trên Windows, macOS và bản desktop Linux nằm ở `docs/roadmap.md`, mục câu hỏi còn mở.
 
 Nguồn:
 
@@ -131,7 +131,7 @@ Chưa đọc: audio-output, osc, recording, collaboration, licences. Đọc khi 
 | Mục Cues: chiều cao dòng, trình sửa cột | Có [cues] | Có | giống |
 | Mục Tracks: cách hiện số track | Ba lựa chọn: số và tên, chỉ số, chỉ tên; mặc định không nêu [tracks] | Cùng ba lựa chọn; mặc định số và tên | giả định |
 | Mục Tracks: về đầu khi đổi track | Có; tắt thì giữ nguyên vị trí thời gian; mặc định không nêu [tracks] | Có; mặc định bật | giả định |
-| Mục Backup: tự sao lưu, chu kỳ, số bản giữ, thư mục, nút thử sao lưu | Có; tự sao lưu bật sẵn, các số mặc định không nêu; tắt tự sao lưu thì các ô khác mờ đi; nút thử báo có ghi được không [backup] | Có; 5 phút, 20 bản cho mỗi dự án; nút Back Up Now | giả định |
+| Mục Backup: tự sao lưu, chu kỳ, số bản giữ, thư mục, nút thử sao lưu | Có; tự sao lưu bật sẵn, các số mặc định không nêu; tắt tự sao lưu thì các ô khác mờ đi; nút thử báo có ghi được không [backup] | Có; 5 phút, 20 bản cho mỗi dự án; tắt tự sao lưu thì hai ô số mờ đi; nút Back Up Now | giả định |
 | Mục Backup: gửi báo cáo lỗi ẩn danh | Có [backup] | Không có; Cuebo không gọi mạng | khác có chủ ý |
 | Mục Shortcuts | Có [keys] | Có | giống |
 

@@ -6,10 +6,6 @@ cue types and cues. It does not hold audio: tracks point at audio files by path.
 The code that reads and writes it is the `cuebo-project` crate (`crates/project`). A
 complete example is [`fixtures/project-v1.cuebo`](../fixtures/project-v1.cuebo).
 
-The current builds of the app write the `cues` list empty and the cue types as the
-seven defaults: the fields below are already read, checked and kept, but the app has no
-screen for them yet.
-
 ## Shape
 
 ```json
@@ -196,8 +192,14 @@ template's name; it may not contain `/ \ : * ? " < > |` or control characters, s
 end with a space or a dot, be a Windows device name (`CON`, `COM1`…), or be longer than
 80 characters.
 
+## Backups
+
+An automatic backup is an ordinary `.cuebo` file, written whole, named
+`<project> YYYY-MM-DD HH.MM.SS.cuebo` with the local date and time. Nothing in the file
+marks it as a backup: Cuebo tells by the name and the folder it is in.
+
 ## Not CuePoints' format
 
 `.cuebo` is Cuebo's own format. Cuebo does not read or write CuePoints project files.
-Cues are meant to move between the two programs through CSV or TAB export and import,
-which Cuebo does not have yet.
+Cues move between the two programs through CSV or TAB: **Export Cues…** and **Import
+Cues…** in Cuebo (the layout is in the [user guide](user-guide.md#exporting-cues)).
