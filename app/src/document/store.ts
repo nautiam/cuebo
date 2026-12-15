@@ -22,6 +22,8 @@ interface DocumentState {
   selectTrack(id: string | null): void;
   /** Returns the new track's id. */
   addTrack(input: tracks.NewTrackInput): string;
+  /** Adds several tracks as one undo step and selects the first. */
+  addTracks(inputs: tracks.NewTrackInput[]): string[];
   renameTrack(id: string, name: string): void;
   setTrackColor(id: string, color: string): void;
   setTrackMedia(id: string, mediaPath: string | null): void;
@@ -70,6 +72,17 @@ export const useDocument = create<DocumentState>((set, get) => {
       edit((document) => tracks.addTrack(document, input, newId));
       const added = get().document.tracks.at(-1)?.id ?? "";
       set({ selectedTrackId: added });
+      return added;
+    },
+    addTracks: (inputs) => {
+      const before = get().document.tracks.length;
+      edit((document) =>
+        inputs.reduce((next, input) => tracks.addTrack(next, input, newId), document),
+      );
+      const added = get()
+        .document.tracks.slice(before)
+        .map((track) => track.id);
+      if (added[0]) set({ selectedTrackId: added[0] });
       return added;
     },
     renameTrack: (id, name) => edit((document) => tracks.renameTrack(document, id, name)),

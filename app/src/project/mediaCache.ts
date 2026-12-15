@@ -30,6 +30,12 @@ export function clearMediaCache(): void {
   useCache.setState({ byPath: {} });
 }
 
+/** Drops what is known about one file, so it is read again (after relinking). */
+export function forgetMedia(path: string): void {
+  const { [path]: _dropped, ...rest } = useCache.getState().byPath;
+  useCache.setState({ byPath: rest });
+}
+
 function put(path: string, state: MediaState): void {
   useCache.setState({ byPath: { ...useCache.getState().byPath, [path]: state } });
 }

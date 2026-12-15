@@ -1,7 +1,13 @@
 {
   "tracks": {
     "title": "Tracks",
-    "empty": "Drop audio files here to add tracks"
+    "empty": "Drop audio files here to add tracks",
+    "new": "New Track",
+    "edit": "Edit",
+    "nameLabel": "Track name",
+    "locate": "Locate the audio file for {{name}}",
+    "skipped_one": "{{count}} file was skipped because it is not audio.",
+    "skipped_other": "{{count}} files were skipped because they are not audio."
   },
   "cueTypes": {
     "label": "Cue types"
@@ -11,7 +17,20 @@
     "empty": "Select a track to see its waveform"
   },
   "details": {
-    "label": "Track details"
+    "label": "Track details",
+    "empty": "Select a track to see its details",
+    "noFile": "No audio file",
+    "reading": "Reading audio…",
+    "missing": "The audio file was not found.",
+    "length": "Length",
+    "format": "Format",
+    "formatValue": "{{rate}} kHz, {{channels}}",
+    "preRoll": "Pre-roll",
+    "seconds_one": "{{count}} second",
+    "seconds_other": "{{count}} seconds",
+    "mono": "mono",
+    "stereo": "stereo",
+    "channels": "{{count}} channels"
   },
   "side": {
     "label": "Timecode and cues"
@@ -52,5 +71,34 @@
     "dismiss": "Dismiss",
     "opening": "Could not open {{name}}",
     "saving": "Could not save {{name}}"
+  },
+  "trackDialog": {
+    "newTitle": "New Track",
+    "editTitle": "Edit Track",
+    "name": "Name",
+    "file": "Audio file",
+    "chooseFile": "Choose File…",
+    "colour": "Colour",
+    "frameRate": "Frame rate",
+    "offset": "Offset",
+    "preRoll": "Pre-roll (seconds)",
+    "preRollError": "Pre-roll must be between 0 and 3600 seconds.",
+    "offsetErrors": {
+      "parse": "Write the offset as HH:MM:SS:FF.",
+      "outOfRange": "Each field must be in range: up to 23:59:59 and one frame below the frame rate.",
+      "droppedFrame": "Drop-frame timecode skips this frame number."
+    },
+    "add": "Add Track",
+    "done": "Done",
+    "deleteTrack": "Delete Track",
+    "delete": "Delete",
+    "deleteConfirm_one": "Delete {{name}} and its {{count}} cue?",
+    "deleteConfirm_other": "Delete {{name}} and its {{count}} cues?",
+    "deleteConfirmNoCues": "Delete {{name}}?"
+  },
+  "relink": {
+    "title": "Locate the audio file for {{name}}",
+    "body": "Cuebo could not find this file. It may have been moved or renamed.",
+    "locate": "Locate File…"
   }
 }

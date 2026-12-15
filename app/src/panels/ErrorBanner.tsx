@@ -10,6 +10,16 @@ export function ErrorBanner() {
   const notice = useSession((state) => state.notice);
   const recents = useSettings((state) => state.settings.recentProjects);
   if (!notice) return null;
+  if (notice.kind === "skipped") {
+    return (
+      <div className="banner banner-info" role="status">
+        <div className="banner-text">{t("tracks.skipped", { count: notice.count })}</div>
+        <button type="button" className="button" onClick={lifecycle.dismissNotice}>
+          {t("errors.dismiss")}
+        </button>
+      </div>
+    );
+  }
   const staleRecent =
     notice.kind === "open" && notice.error.code === "io" && recents.includes(notice.path);
   return (

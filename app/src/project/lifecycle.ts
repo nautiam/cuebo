@@ -3,8 +3,9 @@ import type { Backend, BackendError } from "../backend/port";
 import { newProject } from "../document/defaults";
 import { useDocument } from "../document/store";
 import { updateSettings, useSettings } from "../settings/store";
+import { addTracksFromFiles } from "./addFiles";
 import { clearMediaCache } from "./mediaCache";
-import { type Notice, type UnsavedAnswer, useSession } from "./session";
+import { type UnsavedAnswer, useSession } from "./session";
 
 const EXTENSION = ".cuebo";
 const MAX_RECENT = 10;
@@ -28,7 +29,7 @@ export function createLifecycle(backend: Backend) {
     return path ? backend.fileName(path) : i18n.t("project.untitled");
   };
 
-  const fail = (kind: Notice["kind"], path: string, reason: unknown) => {
+  const fail = (kind: "open" | "save", path: string, reason: unknown) => {
     useSession.setState({
       notice: { kind, name: backend.fileName(path), path, error: toError(reason) },
     });
@@ -134,7 +135,8 @@ export function createLifecycle(backend: Backend) {
 
   async function removeRecent(path: string): Promise<void> {
     const recentProjects = useSettings.getState().settings.recentProjects.filter((p) => p !== path);
-    if (useSession.getState().notice?.path === path) useSession.setState({ notice: null });
+    const notice = useSession.getState().notice;
+    if (notice && "path" in notice && notice.path === path) useSession.setState({ notice: null });
     await updateSettings({ recentProjects });
   }
 
@@ -150,6 +152,9 @@ export function createLifecycle(backend: Backend) {
       useSession.subscribe(updateTitle),
       useDocument.subscribe(updateTitle),
       backend.onCloseRequested(confirmDiscard),
+      backend.onFilesDropped((paths) => {
+        if (useSession.getState().screen === "project") addTracksFromFiles(paths);
+      }),
     ];
     updateTitle();
     return () => {

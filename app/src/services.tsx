@@ -3,6 +3,7 @@ import type { Backend, Language } from "./backend/port";
 import { newProject } from "./document/defaults";
 import { useDocument } from "./document/store";
 import { initI18n, resolveLanguage } from "./i18n";
+import { closeDialogs } from "./panels/ui";
 import { createLifecycle, type Lifecycle } from "./project/lifecycle";
 import { initMediaCache } from "./project/mediaCache";
 import { useSession } from "./project/session";
@@ -41,6 +42,7 @@ export async function boot(backend: Backend, language?: Language): Promise<Servi
     notice: null,
     unsaved: null,
   });
+  closeDialogs();
   const lifecycle = createLifecycle(backend);
   stopPrevious = lifecycle.start();
   return { backend, lifecycle };

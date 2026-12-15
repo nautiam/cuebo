@@ -3,12 +3,9 @@ import type { BackendError, MediaStatus } from "../backend/port";
 
 export type UnsavedAnswer = "save" | "discard" | "cancel";
 
-export interface Notice {
-  kind: "open" | "save";
-  name: string;
-  path: string;
-  error: BackendError;
-}
+export type Notice =
+  | { kind: "open" | "save"; name: string; path: string; error: BackendError }
+  | { kind: "skipped"; count: number };
 
 interface SessionState {
   screen: "start" | "project";

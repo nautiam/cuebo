@@ -1,7 +1,13 @@
 {
   "tracks": {
     "title": "Track",
-    "empty": "Thả file nhạc vào đây để thêm track"
+    "empty": "Thả file nhạc vào đây để thêm track",
+    "new": "Track mới",
+    "edit": "Sửa",
+    "nameLabel": "Tên track",
+    "locate": "Chỉ lại file nhạc của {{name}}",
+    "skipped_one": "Đã bỏ qua {{count}} file vì không phải file nhạc.",
+    "skipped_other": "Đã bỏ qua {{count}} file vì không phải file nhạc."
   },
   "cueTypes": {
     "label": "Loại cue"
@@ -11,7 +17,20 @@
     "empty": "Chọn một track để xem dạng sóng"
   },
   "details": {
-    "label": "Thông tin track"
+    "label": "Thông tin track",
+    "empty": "Chọn một track để xem thông tin",
+    "noFile": "Chưa có file nhạc",
+    "reading": "Đang đọc file nhạc…",
+    "missing": "Không tìm thấy file nhạc.",
+    "length": "Thời lượng",
+    "format": "Định dạng",
+    "formatValue": "{{rate}} kHz, {{channels}}",
+    "preRoll": "Pre-roll",
+    "seconds_one": "{{count}} giây",
+    "seconds_other": "{{count}} giây",
+    "mono": "mono",
+    "stereo": "stereo",
+    "channels": "{{count}} kênh"
   },
   "side": {
     "label": "Timecode và cue"
@@ -52,5 +71,34 @@
     "dismiss": "Đóng",
     "opening": "Không mở được {{name}}",
     "saving": "Không lưu được {{name}}"
+  },
+  "trackDialog": {
+    "newTitle": "Track mới",
+    "editTitle": "Sửa track",
+    "name": "Tên",
+    "file": "File nhạc",
+    "chooseFile": "Chọn file…",
+    "colour": "Màu",
+    "frameRate": "Frame rate",
+    "offset": "Offset",
+    "preRoll": "Pre-roll (giây)",
+    "preRollError": "Pre-roll phải từ 0 đến 3600 giây.",
+    "offsetErrors": {
+      "parse": "Viết offset theo dạng HH:MM:SS:FF.",
+      "outOfRange": "Mỗi trường phải trong giới hạn: tối đa 23:59:59 và số khung nhỏ hơn frame rate.",
+      "droppedFrame": "Timecode drop-frame bỏ qua số khung này."
+    },
+    "add": "Thêm track",
+    "done": "Xong",
+    "deleteTrack": "Xóa track",
+    "delete": "Xóa",
+    "deleteConfirm_one": "Xóa {{name}} cùng {{count}} cue của nó?",
+    "deleteConfirm_other": "Xóa {{name}} cùng {{count}} cue của nó?",
+    "deleteConfirmNoCues": "Xóa {{name}}?"
+  },
+  "relink": {
+    "title": "Chỉ lại file nhạc của {{name}}",
+    "body": "Cuebo không tìm thấy file này. Có thể nó đã bị chuyển chỗ hoặc đổi tên.",
+    "locate": "Chỉ file…"
   }
 }

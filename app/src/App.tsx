@@ -2,7 +2,11 @@ import { useTranslation } from "react-i18next";
 import "./App.css";
 import { ErrorBanner } from "./panels/ErrorBanner";
 import { ProjectMenu } from "./panels/ProjectMenu";
+import { RelinkDialog } from "./panels/RelinkDialog";
 import { StartScreen } from "./panels/StartScreen";
+import { TrackDetails } from "./panels/TrackDetails";
+import { TrackDialog } from "./panels/TrackDialog";
+import { TrackList } from "./panels/TrackList";
 import { UnsavedDialog } from "./panels/UnsavedDialog";
 import { useSession } from "./project/session";
 import { type Services, ServicesProvider } from "./services";
@@ -16,7 +20,7 @@ function Shell() {
           <h2 className="panel-title">{t("tracks.title")}</h2>
           <ProjectMenu />
         </header>
-        <p className="hint">{t("tracks.empty")}</p>
+        <TrackList />
       </aside>
       <div
         className="region region-cues"
@@ -35,7 +39,9 @@ function Shell() {
         className="region region-lower"
         data-testid="lower-panel"
         aria-label={t("details.label")}
-      />
+      >
+        <TrackDetails />
+      </section>
       <aside className="region region-side" data-testid="side-panel" aria-label={t("side.label")} />
       <section
         className="region region-transport"
@@ -52,6 +58,8 @@ export function App({ services }: { services: Services }) {
     <ServicesProvider value={services}>
       {screen === "start" ? <StartScreen /> : <Shell />}
       <ErrorBanner />
+      <TrackDialog />
+      <RelinkDialog />
       <UnsavedDialog />
     </ServicesProvider>
   );
