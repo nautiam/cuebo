@@ -176,5 +176,25 @@
       "fadeRange": "Fade dài tối đa 3600 giây.",
       "locked": "Loại của cue này đã khóa."
     }
+  },
+  "goToCue": {
+    "title": "Tới cue",
+    "number": "Số cue",
+    "go": "Tới",
+    "missing": "Track này không có cue nào mang số {{number}}."
+  },
+  "cues": {
+    "pasteSkipped_one": "{{count}} cue không được dán: nó rơi ra ngoài track hoặc vào loại đã khóa.",
+    "pasteSkipped_other": "{{count}} cue không được dán: chúng rơi ra ngoài track hoặc vào loại đã khóa."
+  },
+  "shortcuts": {
+    "labelOnCreate": {
+      "on": "Cue mới sẽ mở ô nhãn ngay khi tạo.",
+      "off": "Cue mới không còn mở ô nhãn khi tạo."
+    },
+    "pauseWhileLabelling": {
+      "on": "Nhạc sẽ tạm dừng khi bạn gõ vào một cue.",
+      "off": "Nhạc sẽ phát tiếp khi bạn gõ vào một cue."
+    }
   }
 }

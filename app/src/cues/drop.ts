@@ -3,7 +3,7 @@ import { useDocument } from "../document/store";
 import type { Services } from "../services";
 import { useSettings } from "../settings/store";
 import { playheadFrame, selectedTrackBounds } from "./bounds";
-import { useCueSession } from "./session";
+import { beginEdit, useCueSession } from "./session";
 
 /** Drops a cue at the playhead and selects it; a cue of that type already there is selected instead. */
 export function dropCue(typeId: string, reach: Pick<Services, "transport">): string | null {
@@ -22,9 +22,10 @@ export function dropCue(typeId: string, reach: Pick<Services, "transport">): str
     store.selectCues([existing.id], existing.id);
     return existing.id;
   }
-  const fadeUp = useSettings.getState().settings.cues.defaultFadeSeconds;
-  const [id] = store.addCues([{ trackId, typeId, frame, fadeUp }]);
+  const { defaultFadeSeconds, labelOnCreate } = useSettings.getState().settings.cues;
+  const [id] = store.addCues([{ trackId, typeId, frame, fadeUp: defaultFadeSeconds }]);
   if (!id) return null;
   useDocument.getState().selectCues([id], id);
+  if (labelOnCreate) beginEdit(id, "label", reach);
   return id;
 }

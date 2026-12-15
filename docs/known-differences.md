@@ -13,7 +13,9 @@ If one of these gets in your way during a show, open an issue: an assumed defaul
 - A track can be renamed in place by double-clicking its name.
 - Settings has a Language section (English, Tiếng Việt) and a default pre-roll for new tracks.
 - On Windows and Linux, Cmd shortcuts use Ctrl, Option uses Alt, and Ctrl+Y also redoes.
-- While you type in a text field, undo, redo and Cmd/Ctrl + arrow belong to the text, not to the project or the playhead.
+- While you type in a text field, undo, redo, select all, cut, copy, paste and Cmd/Ctrl + arrow belong to the text, not to the project or the playhead.
+- Copied cues are also put on the clipboard as tab-separated text (Track, Time, Cue, Type, Label, Fade, Note), so they paste into a spreadsheet.
+- Mod+Alt+L and Mod+Alt+P say in a message which way they turned their setting.
 - Shortcuts rest while a dialog is open.
 - No import by OCR.
 - The cue type bar's **⋯** menu holds New Type and Edit Cue Types…; ordering, hiding, locking, renaming, colour and deleting are in the Cue Types dialog.
@@ -62,6 +64,16 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Number of a new cue | empty |
 | TIME in the cue list | not typed; cues move by dragging |
 | Order of the cue list | always by time |
+| Key for each cue action | ↑ ↓ previous and next cue, `S` snap to playhead, `L` label, `F` fade, Delete and Backspace delete, Mod+A select all, Mod+G Go to Cue, Mod+T breakdown, Mod+Alt+L and Mod+Alt+P the two label settings, Alt + the playhead step keys move cues |
+| Holding a key down | repeats the playhead and cue steps and ↑ ↓; drops, deletes and toggles happen once |
+| Cue `L` and `F` work on | the one selected cue, otherwise the cue at or before the playhead |
+| `F` while the FADE column is hidden | does nothing |
+| Paste | onto the selected track, first cue on the playhead, pasted cues selected; types missing from the project are added |
+| Cues that do not fit when pasting | left out, with a message saying how many |
+| ↑ / ↓ with several cues on one frame | from the selected cue, walk the list one row at a time |
+| Alt+arrow at the end of the track | the cues stop at the end and the playhead moves by the same amount |
+| Pause while labelling | covers every cell of the list, not only the label; playback goes on only if the pause was Cuebo's |
+| Go to Cue | looks among the cues listed for the selected track |
 
 ## Not there yet
 

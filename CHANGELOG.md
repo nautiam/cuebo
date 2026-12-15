@@ -63,6 +63,17 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   of its type below it (or the selected cues) 10, 11, 12…; type `+` in FADE to fade to
   the next cue of the type, or `1/2` for 1 second up and 2 down. Drag a column edge to
   resize it; the width is kept in the settings.
+- Cue keys: 1 to 9 and 0 drop a cue of the first ten shown types; ↑ / ↓ go to the
+  previous or next cue and select it; `S` brings the selected cues to the playhead;
+  `L` and `F` open the label or fade of the selected cue (or the one at the playhead);
+  Delete removes the selected cues; Mod+A selects every cue in the list; Alt+arrow moves
+  the selected cues and the playhead together, by the playhead steps.
+- Cut, copy and paste of cues (Mod+X, Mod+C, Mod+V, or the Edit menu). Pasted cues land
+  with their first cue on the playhead of the selected track. Copied cues are also put on
+  the clipboard as tab-separated text, so they can be pasted into a spreadsheet.
+- *Go to Cue* (Mod+G): type a cue number to move the playhead to that cue.
+- Label cues when they are created (Mod+Alt+L) and pause playback while you type in a
+  cue (Mod+Alt+P). Both are off at first.
 - Dialogs keep Tab inside them, and Escape closes only the dialog on top.
 
 **Timecode library and hardware probe** (2026-12-15)

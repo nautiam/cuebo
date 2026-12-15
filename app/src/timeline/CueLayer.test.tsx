@@ -2,11 +2,12 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { MemoryBackend } from "../backend/memory";
 import type { Cue, ProjectDocument } from "../backend/port";
-import { useCueSession } from "../cues/session";
+import { beginEdit, useCueSession } from "../cues/session";
 import { useDocument } from "../document/store";
 import { boot } from "../services";
 import { updateSection } from "../settings/store";
 import { sampleProject } from "../test/app";
+import { createMockTransport } from "../transport/mock";
 import { CueLayer } from "./CueLayer";
 import type { View } from "./geometry";
 
@@ -39,7 +40,17 @@ async function showLayer(cues: [string, number, number?][]) {
     useDocument.getState().selectTrack(track.id);
   });
   const onSeek = vi.fn();
-  render(<CueLayer view={view} track={track} sampleRate={48000} maxFrame={1799} onSeek={onSeek} />);
+  const transport = createMockTransport(() => 0);
+  render(
+    <CueLayer
+      view={view}
+      track={track}
+      sampleRate={48000}
+      maxFrame={1799}
+      onSeek={onSeek}
+      onEdit={(id) => beginEdit(id, "label", { transport })}
+    />,
+  );
   return { doc, onSeek };
 }
 
@@ -174,6 +185,13 @@ test("double-clicking a marker opens its label for editing", async () => {
   await showLayer([["a", 30]]);
   fireEvent.doubleClick(marker("a"));
   expect(useCueSession.getState().editing).toEqual({ cueId: "a", cell: "label" });
+});
+
+test("double-clicking a locked cue's marker opens nothing", async () => {
+  const { doc } = await showLayer([["a", 30]]);
+  act(() => useDocument.getState().setCueTypeLocked(doc.cueTypes[0]?.id ?? "", true));
+  fireEvent.doubleClick(marker("a"));
+  expect(useCueSession.getState().editing).toBeNull();
 });
 
 test("a click that does not move is not an undo step", async () => {

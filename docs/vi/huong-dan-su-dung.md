@@ -250,6 +250,31 @@ cue tại hoặc ngay trước kim phát được đánh dấu, và khi đang ph
   `+` là fade tới cue kế cùng loại. Dấu phẩy thập phân cũng dùng được.
 - Kéo mép tiêu đề cột để đổi độ rộng. Cuebo nhớ độ rộng cho mọi track và mọi dự án.
 
+### Phím cho cue, sao chép và dán
+
+- **1 đến 9 và 0** thả cue của mười loại đang hiện đầu tiên tại kim phát. Giữ phím chỉ thả
+  một cue.
+- **↑ và ↓** đưa kim phát tới cue trước hoặc cue sau và chọn nó.
+- **S** dời các cue đang chọn để cue đầu tiên nằm đúng kim phát; các cue kia giữ khoảng
+  cách với nó.
+- **Alt+← và Alt+→** dời các cue đang chọn cùng kim phát một khung; thêm Shift là mười
+  khung, thêm Mod là năm giây.
+- **L** và **F** mở ô nhãn hoặc ô fade của cue: cue đang chọn nếu chỉ chọn một, không thì
+  cue tại hoặc ngay trước kim phát.
+- **Mod+X, Mod+C và Mod+V** cắt, sao chép và dán các cue đang chọn; menu Edit cũng vậy. Cue
+  dán vào track đang chọn, cue đầu tiên nằm ở kim phát, và được chọn sẵn. Cue nào rơi ra
+  sau cuối track hoặc vào loại đã khóa thì bị bỏ, và Cuebo báo bao nhiêu cue bị bỏ. Loại
+  nào dự án chưa có thì được thêm. Cue sao chép cũng nằm trên clipboard dưới dạng chữ, mỗi
+  cue một dòng, các ô Track, Time, Cue, Type, Label, Fade, Note cách nhau bằng tab, dán
+  thẳng vào bảng tính được.
+- **Mod+G** mở hộp *Tới cue*: gõ số cue rồi Enter để đưa kim phát tới cue đó trên track
+  đang chọn.
+
+Muốn gõ nhãn ngay khi thả cue, bật **Đặt nhãn khi tạo cue** bằng Mod+Alt+L. Enter giữ nhãn;
+Esc giữ cue mà không có nhãn. Muốn nhạc dừng khi bạn gõ vào bất kỳ ô nào của bảng, bật
+**Tạm dừng khi đặt nhãn** bằng Mod+Alt+P; nhạc phát tiếp khi ô đóng lại. Mỗi lần bật tắt,
+Cuebo báo trạng thái mới.
+
 ## Undo và redo
 
 Mọi thay đổi của dự án đều undo được: thêm, xóa, đổi tên, sắp xếp track, và mọi trường
@@ -291,12 +316,24 @@ Cài đặt được lưu ngay khi bạn đổi và dùng chung cho mọi dự �
 | Mod+, | Cài đặt |
 | Mod+Z | Undo |
 | Mod+Shift+Z | Redo (trên Windows và Linux có thêm Ctrl+Y) |
+| 1 … 9, 0 | Thả cue của mười loại đang hiện đầu tiên tại kim phát |
+| ↑ / ↓ | Tới cue trước / cue sau và chọn nó |
+| `S` | Đưa các cue đang chọn về kim phát, giữ nguyên khoảng cách |
+| `L` / `F` | Gõ nhãn / fade của cue đang chọn, hoặc của cue tại kim phát |
+| Delete hoặc Backspace | Xóa các cue đang chọn |
+| Mod+A | Chọn mọi cue trong bảng |
+| Alt+← / Alt+→ (thêm Shift hoặc Mod để bước lớn hơn) | Dời các cue đang chọn cùng kim phát |
+| Mod+X / Mod+C / Mod+V | Cắt / sao chép / dán cue |
+| Mod+G | Tới cue |
+| Mod+T | Bật hoặc tắt Timeline Breakdown |
+| Mod+Alt+L | Bật hoặc tắt đặt nhãn khi tạo cue |
+| Mod+Alt+P | Bật hoặc tắt tạm dừng khi gõ vào cue |
 
-Ba điều cần biết:
+Cần biết:
 
 - Phím tắt nghỉ khi có hộp thoại đang mở.
-- Khi bạn đang gõ trong một ô chữ, phím thường là để gõ, còn undo, redo và Mod+mũi tên
-  thuộc về ô chữ.
+- Khi bạn đang gõ trong một ô chữ, phím thường, Delete và Alt+mũi tên là để gõ, còn undo,
+  redo, Mod+A, cắt, sao chép, dán và Mod+mũi tên thuộc về ô chữ.
 - F5 và Ctrl/Cmd+R không làm gì, và chuột phải chỉ hiện menu trong ô chữ. Nếu không
   chặn, cả hai sẽ nạp lại cửa sổ và làm mất dự án chưa lưu.
 

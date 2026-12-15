@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useServices } from "../services";
 import { runAction } from "./actions";
-import { DEFAULT_KEYMAP, matchAction } from "./keymap";
+import { allowsRepeat, DEFAULT_KEYMAP, matchAction } from "./keymap";
 import { isMac as onMac } from "./platform";
 
 export function useShortcuts(): void {
@@ -15,7 +15,7 @@ export function useShortcuts(): void {
       if (!action || document.querySelector('[aria-modal="true"]')) return;
       event.preventDefault();
       spaceTaken = event.key === " ";
-      if (event.repeat && !action.startsWith("nudge")) return;
+      if (event.repeat && !allowsRepeat(action)) return;
       runAction(action, { transport, lifecycle });
     };
     // Some engines press a focused button on the release of Space, not on the press.

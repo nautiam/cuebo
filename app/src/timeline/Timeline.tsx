@@ -41,6 +41,7 @@ const LINE_PX = 16;
 export interface TimelineProps {
   positionSamples: number;
   onSeek(sample: number): void;
+  onEditCue?(cueId: string): void;
   playing?: boolean;
 }
 
@@ -85,7 +86,10 @@ interface WaveformProps extends TimelineProps {
   analysis: MediaAnalysis;
 }
 
-function Waveform({ track, analysis, positionSamples, onSeek, playing = false }: WaveformProps) {
+const noEdit = () => {};
+
+function Waveform(props: WaveformProps) {
+  const { track, analysis, positionSamples, onSeek, onEditCue = noEdit, playing = false } = props;
   const main = useRef<HTMLDivElement>(null);
   const ruler = useRef<HTMLCanvasElement>(null);
   const wave = useRef<HTMLCanvasElement>(null);
@@ -242,6 +246,7 @@ function Waveform({ track, analysis, positionSamples, onSeek, playing = false }:
               sampleRate={sampleRate}
               maxFrame={maxFrame}
               onSeek={onSeek}
+              onEdit={onEditCue}
             />
           ) : null}
         </div>

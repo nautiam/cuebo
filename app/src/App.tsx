@@ -1,9 +1,11 @@
 import { useTranslation } from "react-i18next";
 import "./App.css";
+import { beginEdit } from "./cues/session";
 import { CueList } from "./panels/CueList";
 import { CueTypeBar } from "./panels/CueTypeBar";
 import { CueTypesDialog } from "./panels/CueTypesDialog";
 import { ErrorBanner } from "./panels/ErrorBanner";
+import { GoToCueDialog } from "./panels/GoToCueDialog";
 import { ProjectMenu } from "./panels/ProjectMenu";
 import { RelinkDialog } from "./panels/RelinkDialog";
 import { SettingsDialog } from "./panels/SettingsDialog";
@@ -28,6 +30,7 @@ function PlayingTimeline() {
     <Timeline
       positionSamples={positionSamples}
       onSeek={(sample) => transport.seek(sample)}
+      onEditCue={(cueId) => beginEdit(cueId, "label", { transport })}
       playing={status === "playing"}
     />
   );
@@ -96,6 +99,7 @@ export function App({ services }: { services: Services }) {
       <TrackDialog />
       <RelinkDialog />
       <CueTypesDialog />
+      <GoToCueDialog />
       <SettingsDialog />
       <UnsavedDialog />
     </ServicesProvider>

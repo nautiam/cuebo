@@ -14,7 +14,7 @@ import {
 import { useTranslation } from "react-i18next";
 import type { Cue, CueType, SizedColumn, Track } from "../backend/port";
 import { type CellMove, type CellProblem, commitCell, nextCell, shownCells } from "../cues/cells";
-import { type CueCell, useCueSession } from "../cues/session";
+import { beginEdit, type CueCell, endEdit, useCueSession } from "../cues/session";
 import { currentCueIndex, trackCues } from "../document/cueQueries";
 import { formatFade } from "../document/cueText";
 import { useDocument } from "../document/store";
@@ -157,7 +157,8 @@ export function CueList() {
   };
 
   const move = (from: { cueId: string; cell: CueCell }, direction: CellMove) => {
-    useCueSession.setState({ editing: nextCell(cueIds, cells, from, direction) });
+    const next = nextCell(cueIds, cells, from, direction);
+    if (!next || !beginEdit(next.cueId, next.cell, { transport })) endEdit({ transport });
   };
 
   const types = new Map(doc.cueTypes.map((type) => [type.id, type]));
@@ -238,10 +239,9 @@ interface CueRowProps {
 const CueRow = memo(function CueRow(props: CueRowProps) {
   const { cue, type, track, columns, current, selected, editingCell } = props;
   const { t } = useTranslation();
+  const { transport } = useServices();
   const locked = type?.locked ?? false;
-  const edit = (cell: CueCell) => {
-    if (!locked) useCueSession.setState({ editing: { cueId: cue.id, cell } });
-  };
+  const edit = (cell: CueCell) => beginEdit(cue.id, cell, { transport });
 
   return (
     <tr
@@ -320,6 +320,7 @@ interface CellEditorProps {
 
 function CellEditor({ cue, cell, label, onMove }: CellEditorProps) {
   const { t } = useTranslation();
+  const { transport } = useServices();
   const [problem, setProblem] = useState<CellProblem | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const finished = useRef(false);
@@ -333,7 +334,7 @@ function CellEditor({ cue, cell, label, onMove }: CellEditorProps) {
   const close = () => {
     finished.current = true;
     const owner = input.current?.closest<HTMLElement>("td");
-    useCueSession.setState({ editing: null });
+    endEdit({ transport });
     owner?.focus();
   };
   const apply = (): boolean => {
@@ -343,6 +344,8 @@ function CellEditor({ cue, cell, label, onMove }: CellEditorProps) {
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    // Enter or an arrow here confirms what an input method is still composing.
+    if (event.nativeEvent.isComposing) return;
     const direction: CellMove | null =
       event.key === "Tab"
         ? event.shiftKey
@@ -385,7 +388,7 @@ function CellEditor({ cue, cell, label, onMove }: CellEditorProps) {
           if (finished.current) return;
           commitCell(cue.id, cell, input.current?.value ?? "");
           finished.current = true;
-          useCueSession.setState({ editing: null });
+          endEdit({ transport });
         }}
       />
       {problem ? (

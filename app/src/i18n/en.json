@@ -176,5 +176,25 @@
       "fadeRange": "A fade can last up to 3600 seconds.",
       "locked": "This cue's type is locked."
     }
+  },
+  "goToCue": {
+    "title": "Go to Cue",
+    "number": "Cue number",
+    "go": "Go",
+    "missing": "No cue on this track has the number {{number}}."
+  },
+  "cues": {
+    "pasteSkipped_one": "{{count}} cue was not pasted: it would land outside the track or on a locked type.",
+    "pasteSkipped_other": "{{count}} cues were not pasted: they would land outside the track or on a locked type."
+  },
+  "shortcuts": {
+    "labelOnCreate": {
+      "on": "New cues now open their label.",
+      "off": "New cues no longer open their label."
+    },
+    "pauseWhileLabelling": {
+      "on": "Playback now pauses while you type in a cue.",
+      "off": "Playback now keeps going while you type in a cue."
+    }
   }
 }

@@ -254,6 +254,31 @@ plays the list scrolls to keep it in view.
 - Drag the edge of a column heading to make it wider or narrower. Cuebo remembers the
   width for every track and project.
 
+### Keys for cues, copy and paste
+
+- **1 to 9 and 0** drop a cue of the first ten shown types at the playhead. Holding a key
+  down drops one cue.
+- **↑ and ↓** move the playhead to the previous or next cue and select it.
+- **S** moves the selected cues so the first of them sits on the playhead; the others keep
+  their distance from it.
+- **Alt+← and Alt+→** move the selected cues and the playhead together by one frame; add
+  Shift for ten frames, or Mod for five seconds.
+- **L** and **F** open the label or the fade of the cue: the selected one when exactly one
+  is selected, otherwise the one at or before the playhead.
+- **Mod+X, Mod+C and Mod+V** cut, copy and paste the selected cues; the Edit menu does the
+  same. Pasted cues go on the selected track with the first cue on the playhead, and are
+  selected. A cue that would land past the end of the track, or on a locked type, is left
+  out, and Cuebo says how many were. A type the track's project does not have yet is
+  added. Copied cues also go on the clipboard as text, one cue a line, with tabs between
+  Track, Time, Cue, Type, Label, Fade and Note, ready for a spreadsheet.
+- **Mod+G** opens *Go to Cue*: type a cue number and press Enter to move the playhead to
+  that cue on the selected track.
+
+To type a cue's label as soon as you drop it, turn on **Label cues when they are created**
+with Mod+Alt+L. Enter keeps the label; Escape keeps the cue without one. To stop the music
+while you type in any cell of the list, turn on **Pause while labelling** with Mod+Alt+P;
+playback goes on when the cell closes. Cuebo says which way each one is now.
+
 ## Undo and redo
 
 Every change to the project can be undone: adding, deleting, renaming and reordering
@@ -295,12 +320,24 @@ Settings are saved as you change them and apply to every project.
 | Mod+, | Settings |
 | Mod+Z | Undo |
 | Mod+Shift+Z | Redo (also Ctrl+Y on Windows and Linux) |
+| 1 … 9, 0 | Drop a cue of the first ten shown types at the playhead |
+| ↑ / ↓ | Go to the previous / next cue and select it |
+| `S` | Bring the selected cues to the playhead, keeping their spacing |
+| `L` / `F` | Type the label / fade of the selected cue, or of the cue at the playhead |
+| Delete or Backspace | Delete the selected cues |
+| Mod+A | Select every cue in the list |
+| Alt+← / Alt+→ (with Shift or Mod for bigger steps) | Move the selected cues and the playhead together |
+| Mod+X / Mod+C / Mod+V | Cut / copy / paste cues |
+| Mod+G | Go to Cue |
+| Mod+T | Timeline Breakdown, on or off |
+| Mod+Alt+L | Label cues when they are created, on or off |
+| Mod+Alt+P | Pause while typing in a cue, on or off |
 
-Three things to know:
+Things to know:
 
 - Shortcuts rest while a dialog is open.
-- While you type in a text field, plain keys type, and undo, redo and Mod+arrow belong
-  to the text.
+- While you type in a text field, plain keys, Delete and Alt+arrow type, and undo, redo,
+  Mod+A, cut, copy, paste and Mod+arrow belong to the text.
 - F5 and Ctrl/Cmd+R do nothing, and right-click shows a menu only in text fields. Both
   would otherwise reload the window and drop an unsaved project.
 

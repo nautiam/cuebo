@@ -195,6 +195,30 @@ test("Tab applies and moves to the next cell; Up and Down move by row", async ()
   expect(within(grid).getByRole("textbox", { name: "LABEL" })).toBeTruthy();
 });
 
+test("keys that confirm an input method's pre-edit text leave the cell alone", async () => {
+  const { grid, user } = await showList([
+    ["a", 30],
+    ["b", 60],
+  ]);
+  await user.dblClick(cell(grid, "a", "label"));
+  const input = within(grid).getByRole("textbox", { name: "LABEL" });
+  fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+  fireEvent.keyDown(input, { key: "ArrowDown", isComposing: true });
+  expect(rowOf(grid, "a").contains(within(grid).getByRole("textbox", { name: "LABEL" }))).toBe(
+    true,
+  );
+});
+
+test("a locked cue's cell does not open", async () => {
+  const { grid, user } = await showList([["a", 30]]);
+  act(() => {
+    const store = useDocument.getState();
+    store.setCueTypeLocked(store.document.cueTypes[0]?.id ?? "", true);
+  });
+  await user.dblClick(cell(grid, "a", "label"));
+  expect(within(grid).queryByRole("textbox")).toBeNull();
+});
+
 test("a refused value keeps the cell open and says why", async () => {
   const { grid, user } = await showList([["a", 30]]);
   await user.dblClick(cell(grid, "a", "fade"));

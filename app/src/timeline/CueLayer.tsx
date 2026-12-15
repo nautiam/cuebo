@@ -33,6 +33,7 @@ export interface CueLayerProps {
   sampleRate: number;
   maxFrame: number;
   onSeek(sample: number): void;
+  onEdit(cueId: string): void;
 }
 
 function shifted(cues: readonly Cue[], drag: Drag | null): Cue[] {
@@ -45,7 +46,7 @@ function shifted(cues: readonly Cue[], drag: Drag | null): Cue[] {
 }
 
 /** The cues of the selected track as pins over the waveform; the gaps let clicks through. */
-export function CueLayer({ view, track, sampleRate, maxFrame, onSeek }: CueLayerProps) {
+export function CueLayer({ view, track, sampleRate, maxFrame, onSeek, onEdit }: CueLayerProps) {
   const doc = useDocument((state) => state.document);
   const selectedIds = useDocument((state) => state.selectedCueIds);
   const solo = useCueSession((state) => state.solo);
@@ -140,9 +141,7 @@ export function CueLayer({ view, track, sampleRate, maxFrame, onSeek }: CueLayer
             { transform: `translateX(${marker.x}px)`, "--marker": marker.color } as CSSProperties
           }
           onPointerDown={(event) => press(event, marker)}
-          onDoubleClick={() =>
-            useCueSession.setState({ editing: { cueId: marker.cue.id, cell: "label" } })
-          }
+          onDoubleClick={() => onEdit(marker.cue.id)}
         >
           {marker.fadeWidthPx > 0 ? (
             <span className="cue-marker-fade" style={{ width: marker.fadeWidthPx }} />

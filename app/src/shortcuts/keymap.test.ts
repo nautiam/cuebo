@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { type Action, DEFAULT_KEYMAP, matchAction } from "./keymap";
+import { type Action, allowsRepeat, DEFAULT_KEYMAP, matchAction } from "./keymap";
 
 interface Held {
   mod?: boolean;
@@ -41,14 +41,33 @@ test.each<[string, Held, Action]>([
   [",", { mod: true }, "openSettings"],
   ["z", { mod: true }, "undo"],
   ["Z", { mod: true, shift: true }, "redo"],
+  ["ArrowUp", {}, "previousCue"],
+  ["ArrowDown", {}, "nextCue"],
+  ["s", {}, "snapCuesToPlayhead"],
+  ["l", {}, "labelCue"],
+  ["f", {}, "fadeCue"],
+  ["1", {}, "dropCue1"],
+  ["9", {}, "dropCue9"],
+  ["0", {}, "dropCue10"],
+  ["Delete", {}, "deleteCues"],
+  ["Backspace", {}, "deleteCues"],
+  ["a", { mod: true }, "selectAllCues"],
+  ["g", { mod: true }, "goToCue"],
+  ["t", { mod: true }, "toggleBreakdown"],
+  ["ArrowLeft", { alt: true }, "nudgeCuesBackSmall"],
+  ["ArrowRight", { alt: true }, "nudgeCuesForwardSmall"],
+  ["ArrowLeft", { alt: true, shift: true }, "nudgeCuesBackMedium"],
+  ["ArrowRight", { alt: true, shift: true }, "nudgeCuesForwardMedium"],
+  ["ArrowLeft", { mod: true, alt: true }, "nudgeCuesBackLarge"],
+  ["ArrowRight", { mod: true, alt: true }, "nudgeCuesForwardLarge"],
 ])("%s %o → %s", (key, held, action) => {
   expect(press(key, held, false)).toBe(action);
   expect(press(key, held, true)).toBe(action);
 });
 
-test("keys with no binding, or with Alt held, match nothing", () => {
+test("keys with no binding match nothing", () => {
   expect(press("q")).toBeNull();
-  expect(press("s")).toBeNull();
+  expect(press("S", { shift: true })).toBeNull();
   expect(press("R", { shift: true })).toBeNull();
   expect(press(" ", { alt: true })).toBeNull();
   expect(press("ArrowRight", { mod: true, shift: true })).toBeNull();
@@ -101,4 +120,51 @@ test("no two actions share a key combination", () => {
   const all = Object.values(DEFAULT_KEYMAP).flat();
   expect(new Set(all.map((binding) => binding.replace("Ctrl+", "Mod+"))).size).toBe(all.length);
   expect(Object.values(DEFAULT_KEYMAP).every((bindings) => bindings.length > 0)).toBe(true);
+});
+
+function keydown(init: KeyboardEventInit, isMac: boolean, target: Element = document.body) {
+  const event = new KeyboardEvent("keydown", { bubbles: true, ...init });
+  Object.defineProperty(event, "target", { value: target });
+  return matchAction(event, DEFAULT_KEYMAP, isMac);
+}
+
+test("Alt is part of a combination", () => {
+  for (const isMac of [false, true]) {
+    expect(keydown({ key: "ArrowLeft", code: "ArrowLeft", altKey: true }, isMac)).toBe(
+      "nudgeCuesBackSmall",
+    );
+    expect(keydown({ key: "ArrowLeft", code: "ArrowLeft" }, isMac)).toBe("nudgeBackSmall");
+  }
+});
+
+test("with Alt held the key is read from its position, not its character", () => {
+  const held = { altKey: true, metaKey: true };
+  expect(keydown({ key: "¬", code: "KeyL", ...held }, true)).toBe("toggleLabelOnCreate");
+  expect(keydown({ key: "π", code: "KeyP", ...held }, true)).toBe("togglePauseWhileLabelling");
+  expect(keydown({ key: "l", code: "KeyL", altKey: true, ctrlKey: true }, false)).toBe(
+    "toggleLabelOnCreate",
+  );
+});
+
+test("plain keys, Delete and Alt combinations type in a text field", () => {
+  const field = document.createElement("input");
+  for (const key of ["1", "s", "l", "Delete", "Backspace", "ArrowUp"]) {
+    expect(keydown({ key, code: key }, false, field)).toBeNull();
+  }
+  expect(keydown({ key: "ArrowLeft", code: "ArrowLeft", altKey: true }, false, field)).toBeNull();
+});
+
+test("Mod+A and Mod+Alt+arrow belong to the text in a text field", () => {
+  const field = document.createElement("input");
+  expect(keydown({ key: "a", code: "KeyA", ctrlKey: true }, false, field)).toBeNull();
+  const back = { key: "ArrowLeft", code: "ArrowLeft", ctrlKey: true, altKey: true };
+  expect(keydown(back, false, field)).toBeNull();
+  expect(keydown(back, false)).toBe("nudgeCuesBackLarge");
+});
+
+test("a held key does not drop a second cue", () => {
+  expect(allowsRepeat("dropCue1")).toBe(false);
+  expect(allowsRepeat("deleteCues")).toBe(false);
+  expect(allowsRepeat("nudgeBackSmall")).toBe(true);
+  expect(allowsRepeat("nudgeCuesForwardLarge")).toBe(true);
 });
