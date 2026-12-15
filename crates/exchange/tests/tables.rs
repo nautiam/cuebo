@@ -173,7 +173,7 @@ fn a_written_tab_file_has_no_tab_or_newline_inside_a_cell() {
     let text = String::from_utf8(bytes).unwrap();
     assert_eq!(
         text,
-        "TIME\tLABEL\n00:00:01:00\ta b\n00:00:02:00\tc d\n00:00:03:00\te f \"g\"\n"
+        "TIME\tLABEL\n00:00:01:00\ta b\n00:00:02:00\tc d\n00:00:03:00\t\"e f \"\"g\"\"\"\n"
     );
     let back = read_table(&path).unwrap();
     assert_eq!(back.delimiter, Delimiter::Tab);
@@ -228,4 +228,37 @@ fn a_failed_write_leaves_the_old_file() {
         Err(ExchangeError::Io(_))
     ));
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn a_written_tab_file_reads_back_the_same() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("out.txt");
+    let table = Table {
+        delimiter: Delimiter::Tab,
+        rows: vec![
+            cells(&["\"Open", "He said \"go\"", "\"quoted\""]),
+            cells(&["plain", "", "Đèn \"mở\" màn"]),
+            cells(&["a", "b", "c"]),
+        ],
+    };
+    write_table(&path, &table, false, false).unwrap();
+    // Only a cell with a quote in it is wrapped; the others stay as they are.
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "\"\"\"Open\"\t\"He said \"\"go\"\"\"\t\"\"\"quoted\"\"\"\n\
+         plain\t\t\"Đèn \"\"mở\"\" màn\"\n\
+         a\tb\tc\n"
+    );
+    assert_eq!(read_table(&path).unwrap(), table);
+}
+
+#[test]
+fn a_tab_file_from_a_spreadsheet_keeps_a_quoted_cell_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sheet.txt");
+    fs::write(&path, "a\t\"b\tc\"\td\n").unwrap();
+    let table = read_table(&path).unwrap();
+    assert_eq!(table.delimiter, Delimiter::Tab);
+    assert_eq!(table.rows, vec![cells(&["a", "b\tc", "d"])]);
 }

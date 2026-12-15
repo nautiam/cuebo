@@ -80,9 +80,9 @@ pub fn decode_text(bytes: &[u8]) -> Result<String, ExchangeError> {
     let text = if let Some(rest) = bytes.strip_prefix(&UTF8_BOM) {
         String::from_utf8(rest.to_vec()).map_err(|_| ExchangeError::NotText)?
     } else if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
-        return utf16(rest, u16::from_le_bytes);
+        utf16(rest, u16::from_le_bytes)?
     } else if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
-        return utf16(rest, u16::from_be_bytes);
+        utf16(rest, u16::from_be_bytes)?
     } else {
         match std::str::from_utf8(bytes) {
             Ok(text) => text.to_string(),
@@ -204,7 +204,8 @@ fn tab_text(rows: &[Vec<String>]) -> Vec<u8> {
     text.into_bytes()
 }
 
-// A line break of any kind, CR LF included, becomes one space.
+// A line break of any kind, CR LF included, becomes one space. A cell with a quote is wrapped
+// in quotes with each quote doubled, because the reader takes a quote as the start of one.
 fn tab_cell(cell: &str) -> String {
     let mut out = String::with_capacity(cell.len());
     let mut chars = cell.chars().peekable();
@@ -220,7 +221,11 @@ fn tab_cell(cell: &str) -> String {
             other => out.push(other),
         }
     }
-    out
+    if out.contains('"') {
+        format!("\"{}\"", out.replace('"', "\"\""))
+    } else {
+        out
+    }
 }
 
 // Temp files are created private (0600); an exported table should be as readable as any document.
@@ -300,6 +305,14 @@ mod tests {
         assert_eq!(decode_text(b"\xFF\xFEa\0\xE9"), Err(ExchangeError::NotText));
         assert_eq!(
             decode_text(b"\xFF\xFE\x00\xD8"),
+            Err(ExchangeError::NotText)
+        );
+    }
+
+    #[test]
+    fn utf16_with_a_nul_character_is_not_text() {
+        assert_eq!(
+            decode_text(b"\xFF\xFEa\0\0\0b\0"),
             Err(ExchangeError::NotText)
         );
     }
