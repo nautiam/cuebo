@@ -110,7 +110,17 @@ test("commands carry their arguments", async () => {
 
   vi.mocked(invoke).mockResolvedValueOnce(null);
   await backend.saveProject("/a.cuebo", project);
-  expect(invoke).toHaveBeenLastCalledWith("project_save", { path: "/a.cuebo", project });
+  expect(invoke).toHaveBeenLastCalledWith("project_save", {
+    path: "/a.cuebo",
+    project,
+    createNew: false,
+  });
+  await backend.saveProject("/a.cuebo", project, "create");
+  expect(invoke).toHaveBeenLastCalledWith("project_save", {
+    path: "/a.cuebo",
+    project,
+    createNew: true,
+  });
 
   vi.mocked(invoke).mockResolvedValueOnce(DEFAULT_SETTINGS);
   expect(await backend.loadSettings()).toBe(DEFAULT_SETTINGS);

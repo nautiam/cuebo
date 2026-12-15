@@ -1,5 +1,5 @@
 import i18n from "i18next";
-import type { Backend, BackendError } from "../backend/port";
+import type { Backend, BackendError, OpenedProject } from "../backend/port";
 import { newProject } from "../document/defaults";
 import { useDocument } from "../document/store";
 import { updateSettings, useSettings } from "../settings/store";
@@ -16,6 +16,17 @@ function toError(reason: unknown): BackendError {
     return reason as BackendError;
   }
   return { code: "io", message: String(reason) };
+}
+
+function unresolvedPaths(opened: OpenedProject): string[] {
+  const paths = new Set<string>();
+  for (const status of opened.media) {
+    if (status.resolvedPath !== null) continue;
+    const track = opened.project.tracks.find((candidate) => candidate.id === status.trackId);
+    const path = track?.media[status.slot]?.absolutePath;
+    if (path) paths.add(path);
+  }
+  return [...paths];
 }
 
 export type Lifecycle = ReturnType<typeof createLifecycle>;
@@ -41,11 +52,12 @@ export function createLifecycle(backend: Backend) {
     return updateSettings({ recentProjects: [path, ...others].slice(0, MAX_RECENT) });
   };
 
-  async function write(path: string): Promise<boolean> {
+  async function write(path: string, mode: "replace" | "create" = "replace"): Promise<boolean> {
     const document = useDocument.getState().document;
     try {
-      await backend.saveProject(path, document);
+      await backend.saveProject(path, document, mode);
     } catch (reason) {
+      if (mode === "create" && toError(reason).code === "exists") throw reason;
       return fail("save", path, reason);
     }
     // Edits made while the file was being written stay unsaved.
@@ -62,7 +74,17 @@ export function createLifecycle(backend: Backend) {
       : `${i18n.t("project.untitled")}${EXTENSION}`;
     const picked = await backend.pickProjectSavePath(suggested);
     if (!picked) return false;
-    return write(picked.toLowerCase().endsWith(EXTENSION) ? picked : `${picked}${EXTENSION}`);
+    if (picked.toLowerCase().endsWith(EXTENSION)) return write(picked);
+    // The dialog asked about replacing the name as typed, not the name with the extension added:
+    // if that file exists, show the dialog again with the full name so it asks.
+    const path = `${picked}${EXTENSION}`;
+    try {
+      return await write(path, "create");
+    } catch {
+      const confirmed = await backend.pickProjectSavePath(path);
+      if (!confirmed) return false;
+      return write(confirmed.toLowerCase().endsWith(EXTENSION) ? confirmed : path);
+    }
   }
 
   function save(): Promise<boolean> {
@@ -96,7 +118,7 @@ export function createLifecycle(backend: Backend) {
       newProject(() => crypto.randomUUID()),
       true,
     );
-    useSession.setState({ screen: "project", path: null, missingMedia: [], notice: null });
+    useSession.setState({ screen: "project", path: null, unverifiedPaths: [], notice: null });
     return true;
   }
 
@@ -104,7 +126,7 @@ export function createLifecycle(backend: Backend) {
     if (!(await confirmDiscard())) return false;
     const target = path ?? (await backend.pickProjectToOpen());
     if (!target) return false;
-    let opened: Awaited<ReturnType<Backend["openProject"]>>;
+    let opened: OpenedProject;
     try {
       opened = await backend.openProject(target);
     } catch (reason) {
@@ -115,7 +137,7 @@ export function createLifecycle(backend: Backend) {
     useSession.setState({
       screen: "project",
       path: opened.path,
-      missingMedia: opened.media.filter((media) => media.resolvedPath === null),
+      unverifiedPaths: unresolvedPaths(opened),
       notice: null,
     });
     await addRecent(opened.path);
@@ -129,7 +151,7 @@ export function createLifecycle(backend: Backend) {
       newProject(() => crypto.randomUUID()),
       true,
     );
-    useSession.setState({ screen: "start", path: null, missingMedia: [], notice: null });
+    useSession.setState({ screen: "start", path: null, unverifiedPaths: [], notice: null });
     return true;
   }
 

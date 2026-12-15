@@ -79,6 +79,27 @@ test("a save path without the extension gets .cuebo", async () => {
   await waitFor(() => expect(useSession.getState().path).toBe("/shows/tour.cuebo"));
 });
 
+test("a typed name that would replace another project goes back to the dialog first", async () => {
+  const { user, backend } = await startApp();
+  backend.seedProject("/shows/tour.cuebo", sampleProject([]));
+  const pick = vi.spyOn(backend, "pickProjectSavePath");
+  await user.click(screen.getByRole("button", { name: "New Project" }));
+  edit();
+
+  backend.queuePick("/shows/tour");
+  await chooseFromMenu(user, "Save As…");
+  await waitFor(() => expect(pick).toHaveBeenLastCalledWith("/shows/tour.cuebo"));
+  expect(useSession.getState().path).toBeNull();
+  expect(useSession.getState().notice).toBeNull();
+  expect((await backend.openProject("/shows/tour.cuebo")).project.tracks).toHaveLength(0);
+
+  backend.queuePick("/shows/tour");
+  backend.queuePick("/shows/tour.cuebo");
+  await chooseFromMenu(user, "Save As…");
+  await waitFor(() => expect(useSession.getState().path).toBe("/shows/tour.cuebo"));
+  expect((await backend.openProject("/shows/tour.cuebo")).project.tracks).toHaveLength(1);
+});
+
 test("cancelling the save dialog saves nothing and keeps the changes", async () => {
   const { user, backend } = await startApp();
   await user.click(screen.getByRole("button", { name: "New Project" }));
@@ -274,7 +295,7 @@ test("tracks whose media did not resolve are reported as missing", async () => {
   const { services } = await startApp(backend);
   await act(() => services.lifecycle.openProject("/shows/a.cuebo"));
   const [one, two, three] = useDocument.getState().document.tracks;
-  expect(useSession.getState().missingMedia.map((m) => m.trackId)).toEqual([two?.id]);
+  expect(useSession.getState().unverifiedPaths).toEqual(["/music/two.wav"]);
 
   const states = renderHook(() => [
     useTrackMedia(one?.id ?? null),

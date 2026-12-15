@@ -23,6 +23,7 @@ const CODES: readonly BackendErrorCode[] = [
   "unsupportedMedia",
   "decode",
   "cancelled",
+  "exists",
 ];
 
 function toBackendError(reason: unknown): BackendError {
@@ -81,8 +82,12 @@ export class TauriBackend implements Backend {
     return call("project_open", { path });
   }
 
-  async saveProject(path: string, project: ProjectDocument): Promise<void> {
-    await call("project_save", { path, project });
+  async saveProject(
+    path: string,
+    project: ProjectDocument,
+    mode: "replace" | "create" = "replace",
+  ): Promise<void> {
+    await call("project_save", { path, project, createNew: mode === "create" });
   }
 
   async analyzeMedia(path: string): Promise<MediaAnalysis> {

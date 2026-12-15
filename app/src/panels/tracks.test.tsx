@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { MemoryBackend } from "../backend/memory";
 import { type Cue, DEFAULT_SETTINGS, type ProjectDocument } from "../backend/port";
 import { useDocument } from "../document/store";
@@ -266,7 +266,28 @@ test("a track with missing media offers to relink and clears the warning once re
   expect(useDocument.getState().document.tracks[0]?.media.main?.absolutePath).toBe(
     "/library/old.wav",
   );
-  expect(useSession.getState().missingMedia).toEqual([]);
+  expect(useSession.getState().unverifiedPaths).toEqual(["/music/old.wav"]);
+});
+
+test("undoing a relink shows the track as missing again and never reads the unverified path", async () => {
+  const backend = new MemoryBackend();
+  backend.markMediaMissing("//server/share/old.wav");
+  const analyze = vi.spyOn(backend, "analyzeMedia");
+  const app = await openProject(sampleProject(["//server/share/old.wav"]), backend);
+  await app.user.click(screen.getByRole("button", { name: "Locate the audio file for old" }));
+  backend.queuePick("/library/old.wav");
+  await app.user.click(
+    within(await screen.findByRole("dialog")).getByRole("button", { name: "Locate File…" }),
+  );
+  await waitFor(() => expect(analyze).toHaveBeenCalledWith("/library/old.wav"));
+
+  act(() => useDocument.getState().undo());
+  expect(screen.getByRole("button", { name: "Locate the audio file for old" })).toBeTruthy();
+  act(() => useDocument.getState().redo());
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Locate the audio file for old" })).toBeNull(),
+  );
+  expect(analyze.mock.calls.map(([path]) => path)).toEqual(["/library/old.wav"]);
 });
 
 test("long names are truncated with the full name in the title attribute", async () => {

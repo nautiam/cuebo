@@ -61,8 +61,8 @@ export function useTrackMedia(trackId: string | null): MediaState {
   const media = useDocument(
     (state) => state.document.tracks.find((track) => track.id === trackId)?.media.main ?? null,
   );
-  const missing = useSession((state) =>
-    state.missingMedia.some((entry) => entry.trackId === trackId && entry.slot === "main"),
+  const missing = useSession(
+    (state) => media !== null && state.unverifiedPaths.includes(media.absolutePath),
   );
   const path = media && !missing ? media.absolutePath : null;
   const state = useCache((cache) => (path ? cache.byPath[path] : undefined));

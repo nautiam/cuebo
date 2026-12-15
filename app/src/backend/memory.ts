@@ -128,10 +128,17 @@ export class MemoryBackend implements Backend {
     return { path, project, media };
   }
 
-  async saveProject(path: string, project: ProjectDocument): Promise<void> {
+  async saveProject(
+    path: string,
+    project: ProjectDocument,
+    mode: "replace" | "create" = "replace",
+  ): Promise<void> {
     const failure = this.saveFailure;
     this.saveFailure = null;
     if (failure) throw failure;
+    if (mode === "create" && this.projects.has(path)) {
+      throw { code: "exists", message: `Already there: ${path}` } satisfies BackendError;
+    }
     this.projects.set(path, structuredClone(project));
   }
 

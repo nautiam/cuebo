@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { BackendError, MediaStatus } from "../backend/port";
+import type { BackendError } from "../backend/port";
 
 export type UnsavedAnswer = "save" | "discard" | "cancel";
 
@@ -10,19 +10,20 @@ export type Notice =
 interface SessionState {
   screen: "start" | "project";
   path: string | null;
-  /** Media slots whose file was not found when the project was opened. */
-  missingMedia: MediaStatus[];
+  // Paths the project file named but that were not found at open. Kept by path, not by track,
+  // so undo cannot bring one back as readable: only a file the user picks is ever opened.
+  unverifiedPaths: string[];
   notice: Notice | null;
   unsaved: { name: string; answer: (answer: UnsavedAnswer) => void } | null;
-  clearMissing(trackId: string): void;
+  trustPath(path: string): void;
 }
 
 export const useSession = create<SessionState>((set, get) => ({
   screen: "start",
   path: null,
-  missingMedia: [],
+  unverifiedPaths: [],
   notice: null,
   unsaved: null,
-  clearMissing: (trackId) =>
-    set({ missingMedia: get().missingMedia.filter((media) => media.trackId !== trackId) }),
+  trustPath: (path) =>
+    set({ unverifiedPaths: get().unverifiedPaths.filter((other) => other !== path) }),
 }));

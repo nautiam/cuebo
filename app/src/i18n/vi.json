@@ -75,6 +75,7 @@
     "unsupportedMedia": "Định dạng âm thanh này chưa được hỗ trợ.",
     "decode": "Không đọc được file âm thanh này.",
     "cancelled": "Đã hủy.",
+    "exists": "Đã có file trùng tên.",
     "dismiss": "Đóng",
     "opening": "Không mở được {{name}}",
     "saving": "Không lưu được {{name}}"

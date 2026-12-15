@@ -75,6 +75,7 @@
     "unsupportedMedia": "This audio format is not supported.",
     "decode": "This audio file could not be read.",
     "cancelled": "Cancelled.",
+    "exists": "A file with this name already exists.",
     "dismiss": "Dismiss",
     "opening": "Could not open {{name}}",
     "saving": "Could not save {{name}}"

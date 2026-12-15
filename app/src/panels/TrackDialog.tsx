@@ -114,9 +114,9 @@ function TrackForm({ track }: { track: Track | undefined }) {
       if (timingChanged) next = ops.setTrackTiming(next, id, timing);
       return next;
     });
-    if (mediaChanged) {
-      if (mediaPath) forgetMedia(mediaPath);
-      useSession.getState().clearMissing(id);
+    if (mediaChanged && mediaPath) {
+      forgetMedia(mediaPath);
+      useSession.getState().trustPath(mediaPath);
     }
     close();
   };

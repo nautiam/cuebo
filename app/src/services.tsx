@@ -45,7 +45,7 @@ export async function boot(
   useSession.setState({
     screen: "start",
     path: null,
-    missingMedia: [],
+    unverifiedPaths: [],
     notice: null,
     unsaved: null,
   });

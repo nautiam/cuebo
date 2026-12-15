@@ -80,7 +80,14 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 export type BackendErrorCode =
-  "io" | "notAProject" | "newerVersion" | "invalid" | "unsupportedMedia" | "decode" | "cancelled";
+  | "io"
+  | "notAProject"
+  | "newerVersion"
+  | "invalid"
+  | "unsupportedMedia"
+  | "decode"
+  | "cancelled"
+  | "exists";
 
 export interface BackendError {
   code: BackendErrorCode;
@@ -89,7 +96,8 @@ export interface BackendError {
 
 export interface Backend {
   openProject(path: string): Promise<OpenedProject>;
-  saveProject(path: string, project: ProjectDocument): Promise<void>;
+  /** With "create", a file already at `path` is left alone and the call fails with `exists`. */
+  saveProject(path: string, project: ProjectDocument, mode?: "replace" | "create"): Promise<void>;
   analyzeMedia(path: string): Promise<MediaAnalysis>;
   loadSettings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<void>;

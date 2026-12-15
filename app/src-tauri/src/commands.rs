@@ -94,8 +94,13 @@ pub fn project_open(path: String) -> Result<OpenedProject, CommandError> {
 }
 
 #[tauri::command(async)]
-pub fn project_save(path: String, project: Project) -> Result<(), CommandError> {
-    Ok(cuebo_project::save(Path::new(&path), &project)?)
+pub fn project_save(path: String, project: Project, create_new: bool) -> Result<(), CommandError> {
+    let path = Path::new(&path);
+    // The save dialog only confirmed the name as typed; the app added the extension afterwards.
+    if create_new && path.symlink_metadata().is_ok() {
+        return Err(CommandError::new("exists", "a file with this name exists"));
+    }
+    Ok(cuebo_project::save(path, &project)?)
 }
 
 #[tauri::command]
@@ -154,6 +159,26 @@ mod tests {
         assert_eq!(first_min, peaks.min[0]);
         assert_eq!(first_max, peaks.max[0]);
         assert!(first_min < 0.0 && first_max > 0.0);
+    }
+
+    #[test]
+    fn saving_as_a_new_file_refuses_to_replace_an_existing_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("show.cuebo");
+        let project = cuebo_project::load(&fixture("project-v1.cuebo"))
+            .unwrap()
+            .project;
+        std::fs::write(&path, b"someone else's show").unwrap();
+
+        let refused = project_save(path.to_string_lossy().into(), project.clone(), true);
+        assert_eq!(refused.unwrap_err().code, "exists");
+        assert_eq!(std::fs::read(&path).unwrap(), b"someone else's show");
+
+        let fresh = dir.path().join("new.cuebo");
+        project_save(fresh.to_string_lossy().into(), project.clone(), true).unwrap();
+        assert!(fresh.exists());
+        project_save(path.to_string_lossy().into(), project, false).unwrap();
+        assert_ne!(std::fs::read(&path).unwrap(), b"someone else's show");
     }
 
     #[test]

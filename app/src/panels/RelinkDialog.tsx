@@ -19,8 +19,8 @@ export function RelinkDialog() {
     const [picked] = await backend.pickMediaFiles();
     if (!picked) return;
     forgetMedia(picked);
+    useSession.getState().trustPath(picked);
     useDocument.getState().setTrackMedia(track.id, picked);
-    useSession.getState().clearMissing(track.id);
     close();
   };
 
