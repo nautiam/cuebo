@@ -31,14 +31,59 @@ export async function initSettings(target: Backend): Promise<Settings> {
   return useSettings.getState().settings;
 }
 
-/** Applies at once and writes to disk; there is no Save button. */
-export async function updateSettings(patch: Partial<Settings>): Promise<void> {
-  const settings = { ...useSettings.getState().settings, ...patch };
-  useSettings.setState({ settings });
+type Section = "tracks" | "cues" | "layout" | "backup" | "shortcuts";
+
+let writing: Promise<void> | null = null;
+let queued: { settings: Settings; done: Promise<void> } | null = null;
+
+async function write(settings: Settings): Promise<void> {
   try {
     await backend?.saveSettings(settings);
     useSettings.setState({ saveFailed: false });
   } catch {
     useSettings.setState({ saveFailed: true });
   }
+}
+
+// One write at a time: a save made while another runs waits, and saves made meanwhile share
+// one write of the newest value, so an older value can never land last.
+function save(settings: Settings): Promise<void> {
+  if (queued) {
+    queued.settings = settings;
+    return queued.done;
+  }
+  if (!writing) {
+    writing = write(settings).finally(() => {
+      writing = null;
+    });
+    return writing;
+  }
+  const previous = writing;
+  const next: { settings: Settings; done: Promise<void> } = {
+    settings,
+    done: previous.then(() => {
+      queued = null;
+      writing = write(next.settings).finally(() => {
+        writing = null;
+      });
+      return writing;
+    }),
+  };
+  queued = next;
+  return next.done;
+}
+
+/** Applies at once and writes to disk; there is no Save button. */
+export function updateSettings(patch: Partial<Settings>): Promise<void> {
+  const settings = { ...useSettings.getState().settings, ...patch };
+  useSettings.setState({ settings });
+  return save(settings);
+}
+
+export function updateSection<K extends Section>(
+  key: K,
+  patch: Partial<Settings[K]>,
+): Promise<void> {
+  const current = useSettings.getState().settings[key];
+  return updateSettings({ [key]: { ...current, ...patch } } as Partial<Settings>);
 }

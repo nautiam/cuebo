@@ -4,6 +4,7 @@ import { MemoryBackend } from "../backend/memory";
 import { type Cue, DEFAULT_SETTINGS, type ProjectDocument } from "../backend/port";
 import { useDocument } from "../document/store";
 import { useSession } from "../project/session";
+import { updateSection } from "../settings/store";
 import { sampleProject, startApp } from "../test/app";
 
 type App = Awaited<ReturnType<typeof startApp>>;
@@ -341,4 +342,73 @@ test("the track panel is in Vietnamese when the language is", async () => {
   expect(dialog.getByLabelText("Frame rate")).toBeTruthy();
   expect(dialog.getByLabelText("Tên")).toBeTruthy();
   expect(dialog.getByRole("button", { name: "Thêm track" })).toBeTruthy();
+});
+
+test("Duplicate Track in the dialog adds a copy named after the original and selects it", async () => {
+  const doc = withCues(sampleProject(["/music/intro.wav", "/music/outro.wav"]), [30, 60]);
+  const app = await openProject(doc);
+  const dialog = within(await editSelected(app));
+  await app.user.click(dialog.getByRole("button", { name: "Duplicate Track" }));
+  expect(names()).toEqual(["intro", "intro copy", "outro"]);
+  const copy = useDocument.getState().document.tracks[1];
+  expect(useDocument.getState().selectedTrackId).toBe(copy?.id);
+  expect(useDocument.getState().document.cues.filter((c) => c.trackId === copy?.id)).toHaveLength(
+    2,
+  );
+  expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("intro copy");
+});
+
+test("a duplicate is named in the app's language", async () => {
+  const backend = new MemoryBackend();
+  backend.seedProject("/shows/a.cuebo", sampleProject(["/music/intro.wav"]));
+  const app = await startApp(backend, "vi");
+  await act(() => app.services.lifecycle.openProject("/shows/a.cuebo"));
+  await app.user.click(screen.getByRole("button", { name: "Sửa" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  await app.user.click(dialog.getByRole("button", { name: "Nhân đôi track" }));
+  expect(names()).toEqual(["intro", "intro (bản sao)"]);
+});
+
+test("Previous Track and Next Track in the dialog apply the fields and move on", async () => {
+  const app = await openProject(sampleProject(["/music/a.wav", "/music/b.wav", "/music/c.wav"]));
+  const dialog = within(await editSelected(app));
+  expect(
+    (dialog.getByRole("button", { name: "Previous Track" }) as HTMLButtonElement).disabled,
+  ).toBe(true);
+  const name = () => screen.getByLabelText("Name") as HTMLInputElement;
+  await app.user.clear(name());
+  await app.user.type(name(), "Opening");
+  await app.user.click(dialog.getByRole("button", { name: "Next Track" }));
+  expect(names()).toEqual(["Opening", "b", "c"]);
+  expect(name().value).toBe("b");
+  expect(useDocument.getState().selectedTrackId).toBe(
+    useDocument.getState().document.tracks[1]?.id,
+  );
+
+  const preRoll = screen.getByLabelText("Pre-roll (seconds)");
+  await app.user.clear(preRoll);
+  await app.user.type(preRoll, "9999");
+  await app.user.click(screen.getByRole("button", { name: "Next Track" }));
+  expect(name().value).toBe("b");
+  expect(screen.getByText("Pre-roll must be between 0 and 3600 seconds.")).toBeTruthy();
+
+  await app.user.clear(preRoll);
+  await app.user.type(preRoll, "1");
+  await app.user.click(screen.getByRole("button", { name: "Previous Track" }));
+  expect(name().value).toBe("Opening");
+  expect(useDocument.getState().document.tracks[1]?.preRollSeconds).toBe(1);
+});
+
+test("track numbering follows the setting", async () => {
+  await openProject(sampleProject(["/music/intro.wav"]));
+  const row = () => screen.getByRole("option", { name: /intro/ });
+  const shown = () => ({
+    number: row().querySelector(".track-number")?.textContent ?? null,
+    name: row().querySelector(".track-name")?.textContent ?? null,
+  });
+  expect(shown()).toEqual({ number: "1", name: "intro" });
+  await act(() => updateSection("tracks", { numbering: "numberOnly" }));
+  expect(shown()).toEqual({ number: "1", name: null });
+  await act(() => updateSection("tracks", { numbering: "nameOnly" }));
+  expect(shown()).toEqual({ number: null, name: "intro" });
 });

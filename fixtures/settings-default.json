@@ -1,0 +1,32 @@
+{
+  "language": null,
+  "recentProjects": [],
+  "trackDefaults": { "frameRate": "30", "preRollSeconds": 0.0 },
+  "returnToStartOnStop": false,
+  "tracks": { "numbering": "numberAndName", "skipToStartOnChange": true },
+  "cues": {
+    "labelOnCreate": false,
+    "pauseWhileLabelling": false,
+    "defaultFadeSeconds": null,
+    "countdown": true,
+    "autoScroll": true,
+    "playheadFollowsDrag": true,
+    "rowHeight": "medium",
+    "columns": [
+      { "id": "number", "shown": true },
+      { "id": "fade", "shown": true },
+      { "id": "note", "shown": true }
+    ],
+    "columnWidths": {}
+  },
+  "layout": { "breakdown": false, "timelineShare": 0.6 },
+  "backup": { "enabled": true, "intervalMinutes": 5, "keep": 20, "folder": null },
+  "shortcuts": {
+    "nudge": {
+      "small": { "amount": 1, "unit": "frames" },
+      "medium": { "amount": 10, "unit": "frames" },
+      "large": { "amount": 5, "unit": "seconds" }
+    },
+    "bindings": {}
+  }
+}

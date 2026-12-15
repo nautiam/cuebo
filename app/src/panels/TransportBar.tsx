@@ -1,8 +1,9 @@
-import { Pause, Play, RotateCcw, Settings, SkipBack } from "lucide-react";
+import { Pause, Play, RotateCcw, Settings, SkipBack, SkipForward } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useDocument } from "../document/store";
 import { useServices } from "../services";
 import { updateSettings, useSettings } from "../settings/store";
+import { runAction } from "../shortcuts/actions";
 import { formatDuration } from "../timecode/labels";
 import { nearestFrameSample } from "../timecode/timecode";
 import { useSelectedTrackTiming, useTransportState } from "../transport/hooks";
@@ -11,7 +12,8 @@ import { useUi } from "./ui";
 
 export function TransportBar() {
   const { t } = useTranslation();
-  const { transport } = useServices();
+  const services = useServices();
+  const { transport } = services;
   const { status, positionSamples, engine } = useTransportState();
   const timing = useSelectedTrackTiming();
   const track = useDocument((state) => state.document.tracks.find((t) => t.id === timing?.id));
@@ -42,9 +44,19 @@ export function TransportBar() {
           aria-label={t("transport.toStart")}
           title={t("transport.toStart")}
           disabled={!timing}
-          onClick={() => transport.seek(Number.NEGATIVE_INFINITY)}
+          onClick={() => runAction("toTrackStart", services)}
         >
           <SkipBack size={16} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={t("transport.toEnd")}
+          title={t("transport.toEnd")}
+          disabled={last === 0}
+          onClick={() => runAction("toTrackEnd", services)}
+        >
+          <SkipForward size={16} aria-hidden="true" />
         </button>
         <button
           type="button"

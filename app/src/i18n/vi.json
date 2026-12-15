@@ -10,7 +10,34 @@
     "skipped_other": "Đã bỏ qua {{count}} file vì không phải file nhạc."
   },
   "cueTypes": {
-    "label": "Loại cue"
+    "label": "Loại cue",
+    "menu": "Menu loại cue",
+    "newType": "Loại mới",
+    "edit": "Sửa loại cue…",
+    "leaveSolo": "Thoát solo",
+    "leaveSoloHint": "Thoát solo. Alt-bấm: bỏ hết lựa chọn mà vẫn ở solo.",
+    "locked": "Khóa",
+    "shown": "Hiện",
+    "title": "Loại cue",
+    "nameOf": "Tên của {{name}}",
+    "colourOf": "Màu của {{name}}",
+    "moveUp": "Đưa {{name}} lên",
+    "moveDown": "Đưa {{name}} xuống",
+    "deleteType": "Xóa {{name}}",
+    "newName": "Tên loại mới",
+    "newPlaceholder": "Loại mới",
+    "add": "Thêm loại",
+    "done": "Xong",
+    "cancel": "Hủy",
+    "delete": "Xóa",
+    "deleteConfirm_one": "Xóa {{name}} cùng {{count}} cue của nó?",
+    "deleteConfirm_other": "Xóa {{name}} cùng {{count}} cue của nó?",
+    "nameErrors": {
+      "empty": "Hãy nhập tên.",
+      "tooLong": "Tên dài tối đa 40 ký tự.",
+      "duplicate": "Đã có một loại cue khác mang tên này."
+    },
+    "unlockToDelete": "Mở khóa {{name}} để xóa"
   },
   "timeline": {
     "label": "Dạng sóng",
@@ -39,6 +66,7 @@
     "label": "Điều khiển phát",
     "settings": "Cài đặt",
     "toStart": "Về đầu",
+    "toEnd": "Về cuối",
     "play": "Phát",
     "pause": "Tạm dừng",
     "returnToStart": "Quay về điểm bắt đầu khi dừng",
@@ -98,6 +126,10 @@
     },
     "add": "Thêm track",
     "done": "Xong",
+    "duplicate": "Nhân đôi track",
+    "previous": "Track trước",
+    "next": "Track sau",
+    "copyName": "{{name}} (bản sao)",
     "deleteTrack": "Xóa track",
     "delete": "Xóa",
     "deleteConfirm_one": "Xóa {{name}} cùng {{count}} cue của nó?",
@@ -110,7 +142,11 @@
     "locate": "Chỉ file…"
   },
   "clock": {
-    "label": "Timecode"
+    "label": "Timecode",
+    "previous": "Cue trước",
+    "next": "Cue kế",
+    "sincePrevious": "Từ cue trước",
+    "toNext": "Tới cue kế"
   },
   "settings": {
     "title": "Cài đặt",
@@ -125,10 +161,93 @@
     "system": "Theo hệ điều hành",
     "loadFailed": "Không đọc được cài đặt. Đang dùng giá trị mặc định.",
     "saveFailed": "Không lưu được cài đặt.",
-    "done": "Xong"
+    "done": "Xong",
+    "cues": "Cue",
+    "trackNumbering": "Cách đánh số track",
+    "skipToStart": "Về đầu track khi đổi track",
+    "numbering": {
+      "numberAndName": "Số và tên",
+      "numberOnly": "Chỉ số",
+      "nameOnly": "Chỉ tên"
+    },
+    "cueOptions": {
+      "labelOnCreate": "Đặt nhãn khi tạo cue",
+      "whileLabelling": "Khi đặt nhãn",
+      "keepPlaying": "Phát tiếp",
+      "pause": "Tạm dừng",
+      "defaultFade": "Fade mặc định (giây)",
+      "noFade": "Không có",
+      "fadeError": "Ghi số giây từ 0 tới 3600, hoặc để trống.",
+      "countdown": "Đếm tới cue kế và từ cue trước",
+      "autoScroll": "Tự cuộn bảng cue",
+      "playheadFollowsDrag": "Kim phát đi theo cue đang kéo",
+      "rowHeight": "Chiều cao dòng",
+      "rowHeights": {
+        "small": "Nhỏ",
+        "medium": "Vừa",
+        "large": "Lớn"
+      },
+      "columns": "Cột",
+      "moveUp": "Đưa {{column}} lên",
+      "moveDown": "Đưa {{column}} xuống",
+      "resetOrder": "Đặt lại thứ tự",
+      "resetWidths": "Đặt lại độ rộng"
+    }
   },
   "dialogs": {
     "projectFilter": "Dự án Cuebo",
     "audioFilter": "File nhạc"
+  },
+  "cueList": {
+    "label": "Danh sách cue",
+    "noTrack": "Chọn một track để xem cue của nó.",
+    "empty": "Track này chưa có cue. Bấm vào một loại cue hoặc nhấn phím 1 đến 0 để thả cue.",
+    "columns": {
+      "time": "TIME",
+      "number": "CUE",
+      "type": "LOẠI CUE",
+      "label": "NHÃN",
+      "fade": "FADE",
+      "note": "GHI CHÚ"
+    },
+    "resize": "Đổi độ rộng cột {{column}}",
+    "problems": {
+      "number": "Viết số cue dạng 12 hoặc 12.5.",
+      "fadeFormat": "Viết fade dạng 2, 1/2 hoặc +.",
+      "fadeRange": "Fade dài tối đa 3600 giây.",
+      "locked": "Loại của cue này đã khóa."
+    }
+  },
+  "goToCue": {
+    "title": "Tới cue",
+    "number": "Số cue",
+    "go": "Tới",
+    "missing": "Track này không có cue nào mang số {{number}}."
+  },
+  "cues": {
+    "pasteSkipped_one": "{{count}} cue không được dán: nó rơi ra ngoài track hoặc vào loại đã khóa.",
+    "pasteSkipped_other": "{{count}} cue không được dán: chúng rơi ra ngoài track hoặc vào loại đã khóa."
+  },
+  "shortcuts": {
+    "labelOnCreate": {
+      "on": "Cue mới sẽ mở ô nhãn ngay khi tạo.",
+      "off": "Cue mới không còn mở ô nhãn khi tạo."
+    },
+    "pauseWhileLabelling": {
+      "on": "Nhạc sẽ tạm dừng khi bạn gõ vào một cue.",
+      "off": "Nhạc sẽ phát tiếp khi bạn gõ vào một cue."
+    }
+  },
+  "nextCue": {
+    "label": "Cue kế",
+    "none": "Track này không còn cue nào phía sau."
+  },
+  "breakdown": {
+    "label": "Timeline breakdown",
+    "noTrack": "Chọn một track để xem cue theo từng loại.",
+    "noTypes": "Không có loại cue nào đang hiện."
+  },
+  "layout": {
+    "resizeWaveform": "Đổi chiều cao dạng sóng"
   }
 }

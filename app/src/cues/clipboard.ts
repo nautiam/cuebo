@@ -1,0 +1,129 @@
+import type { Cue } from "../backend/port";
+import type { ClipCue, CueClip } from "../document/cues";
+import { MAX_FADE_SECONDS, parseCueNumber } from "../document/cueText";
+import { useDocument } from "../document/store";
+import { cueRow } from "../exchange/exportRows";
+import { useSession } from "../project/session";
+import type { Services } from "../services";
+import { takesText } from "../shortcuts/keymap";
+import { FRAME_RATES } from "../timecode/timecode";
+import { playheadFrame, selectedTrackBounds } from "./bounds";
+
+export const CUE_MIME = "application/x-cuebo-cues+json";
+
+// Some systems keep only plain text on the clipboard; the last copy is kept here to match it.
+let last: { clip: CueClip; text: string } | null = null;
+
+// The same limits the project file is checked against on save, so a paste cannot break saving.
+const isFade = (value: unknown) =>
+  value === null ||
+  (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= MAX_FADE_SECONDS);
+const isNumber = (value: unknown) =>
+  value === null || (typeof value === "string" && parseCueNumber(value).ok);
+
+function isClipCue(value: unknown): value is ClipCue {
+  if (typeof value !== "object" || value === null) return false;
+  const cue = value as Record<string, unknown>;
+  const type = cue.type as Record<string, unknown> | null;
+  return (
+    typeof type === "object" &&
+    type !== null &&
+    typeof type.name === "string" &&
+    typeof type.color === "string" &&
+    /^#[0-9a-fA-F]{6}$/.test(type.color) &&
+    Number.isInteger(cue.offsetFrames) &&
+    (cue.offsetFrames as number) >= 0 &&
+    typeof cue.label === "string" &&
+    isNumber(cue.number) &&
+    isFade(cue.fadeUp) &&
+    isFade(cue.fadeDown) &&
+    typeof cue.fadeToNext === "boolean" &&
+    typeof cue.note === "string"
+  );
+}
+
+// The clipboard may hold anything another program put there.
+function readClip(json: string): CueClip | null {
+  try {
+    const value: unknown = JSON.parse(json);
+    if (typeof value !== "object" || value === null) return null;
+    const { rate, cues } = value as Record<string, unknown>;
+    if (!FRAME_RATES.includes(rate as CueClip["rate"]) || !Array.isArray(cues)) return null;
+    if (cues.length === 0 || !cues.every(isClipCue)) return null;
+    return { rate: rate as CueClip["rate"], cues };
+  } catch {
+    return null;
+  }
+}
+
+function plainText(cues: readonly Cue[]): string {
+  const { document } = useDocument.getState();
+  return cues
+    .map((cue) =>
+      cueRow(document, cue)
+        .map((cell) => cell.replace(/[\t\r\n]+/g, " "))
+        .join("\t"),
+    )
+    .join("\n");
+}
+
+// A dialog, a text field or the start screen keeps copy and paste for itself.
+function ours(): boolean {
+  if (useSession.getState().screen !== "project") return false;
+  if (document.querySelector('[aria-modal="true"]')) return false;
+  return !takesText(document.activeElement);
+}
+
+function copy(event: ClipboardEvent, cut: boolean): void {
+  if (!ours() || !event.clipboardData) return;
+  const store = useDocument.getState();
+  const ids = store.selectedCueIds;
+  const clip = store.copyClip(ids);
+  if (!clip) return;
+  const chosen = new Set(ids);
+  const text = plainText(
+    store.document.cues.filter((cue) => chosen.has(cue.id)).sort((a, b) => a.frame - b.frame),
+  );
+  event.preventDefault();
+  event.clipboardData.setData(CUE_MIME, JSON.stringify(clip));
+  event.clipboardData.setData("text/plain", text);
+  last = { clip, text };
+  if (cut) store.removeCues(ids);
+}
+
+function paste(event: ClipboardEvent, reach: Pick<Services, "transport">): void {
+  if (!ours() || !event.clipboardData) return;
+  const data = event.clipboardData.getData(CUE_MIME);
+  const text = event.clipboardData.getData("text/plain");
+  const clip = data ? readClip(data) : last && text === last.text ? last.clip : null;
+  const bounds = selectedTrackBounds();
+  if (!clip || !bounds) return;
+  event.preventDefault();
+  const store = useDocument.getState();
+  const at = playheadFrame(reach.transport, bounds);
+  const { ids, skipped } = store.pasteClip(clip, bounds.track.id, at, bounds.maxFrame);
+  useDocument.getState().selectCues(ids, ids[0] ?? null);
+  if (skipped > 0) {
+    useSession.setState({
+      notice: { kind: "info", key: "cues.pasteSkipped", values: { count: skipped } },
+    });
+  }
+}
+
+/** Cut, copy and paste of cues through the page's clipboard events, which the Edit menu sends too. */
+export function installCueClipboard(
+  reach: Pick<Services, "transport">,
+  target: Document = document,
+): () => void {
+  const onCopy = (event: ClipboardEvent) => copy(event, false);
+  const onCut = (event: ClipboardEvent) => copy(event, true);
+  const onPaste = (event: ClipboardEvent) => paste(event, reach);
+  target.addEventListener("copy", onCopy);
+  target.addEventListener("cut", onCut);
+  target.addEventListener("paste", onPaste);
+  return () => {
+    target.removeEventListener("copy", onCopy);
+    target.removeEventListener("cut", onCut);
+    target.removeEventListener("paste", onPaste);
+  };
+}

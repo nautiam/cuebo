@@ -65,11 +65,40 @@ export interface MediaAnalysis {
   max: Float32Array;
 }
 
+export type NudgeUnit = "frames" | "seconds";
+export interface NudgeStep {
+  amount: number;
+  unit: NudgeUnit;
+}
+export type CueColumn = "number" | "fade" | "note";
+export type SizedColumn = "time" | "type" | CueColumn;
+export type TrackNumbering = "numberAndName" | "numberOnly" | "nameOnly";
+export type RowHeight = "small" | "medium" | "large";
+
 export interface Settings {
   language: Language | null;
   recentProjects: string[];
   trackDefaults: { frameRate: FrameRate; preRollSeconds: number };
   returnToStartOnStop: boolean;
+  tracks: { numbering: TrackNumbering; skipToStartOnChange: boolean };
+  cues: {
+    labelOnCreate: boolean;
+    pauseWhileLabelling: boolean;
+    defaultFadeSeconds: number | null;
+    countdown: boolean;
+    autoScroll: boolean;
+    playheadFollowsDrag: boolean;
+    rowHeight: RowHeight;
+    columns: { id: CueColumn; shown: boolean }[];
+    columnWidths: Partial<Record<SizedColumn, number>>;
+  };
+  layout: { breakdown: boolean; timelineShare: number };
+  backup: { enabled: boolean; intervalMinutes: number; keep: number; folder: string | null };
+  shortcuts: {
+    nudge: { small: NudgeStep; medium: NudgeStep; large: NudgeStep };
+    /** Absent means the stock key; null means no key. */
+    bindings: Record<string, string | null>;
+  };
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -77,6 +106,32 @@ export const DEFAULT_SETTINGS: Settings = {
   recentProjects: [],
   trackDefaults: { frameRate: "30", preRollSeconds: 0 },
   returnToStartOnStop: false,
+  tracks: { numbering: "numberAndName", skipToStartOnChange: true },
+  cues: {
+    labelOnCreate: false,
+    pauseWhileLabelling: false,
+    defaultFadeSeconds: null,
+    countdown: true,
+    autoScroll: true,
+    playheadFollowsDrag: true,
+    rowHeight: "medium",
+    columns: [
+      { id: "number", shown: true },
+      { id: "fade", shown: true },
+      { id: "note", shown: true },
+    ],
+    columnWidths: {},
+  },
+  layout: { breakdown: false, timelineShare: 0.6 },
+  backup: { enabled: true, intervalMinutes: 5, keep: 20, folder: null },
+  shortcuts: {
+    nudge: {
+      small: { amount: 1, unit: "frames" },
+      medium: { amount: 10, unit: "frames" },
+      large: { amount: 5, unit: "seconds" },
+    },
+    bindings: {},
+  },
 };
 
 export type BackendErrorCode =

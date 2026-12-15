@@ -17,6 +17,7 @@ Tên nút và tên trường dưới đây viết đúng như trên giao diện 
 - [Frame rate, offset và pre-roll](#frame-rate-offset-và-pre-roll)
 - [Dạng sóng](#dạng-sóng)
 - [Phát và đồng hồ timecode](#phát-và-đồng-hồ-timecode)
+- [Loại cue](#loại-cue)
 - [Undo và redo](#undo-và-redo)
 - [Cài đặt](#cài-đặt)
 - [Phím tắt](#phím-tắt)
@@ -59,10 +60,11 @@ Cuebo mở ra màn hình khởi động với hai nút và một danh sách:
 | Vùng | Để làm gì |
 |---|---|
 | **Track** (bên trái) | Các track của dự án, theo thứ tự show. Nút **⋯** ở trên cùng là menu dự án; **Track mới** và **Sửa** nằm ở dưới cùng. |
+| **Loại cue** (trên dạng sóng) | Mỗi loại cue một phím. Bấm vào một loại để thả cue tại kim phát. Nút **⋯** mở menu loại cue. |
 | **Dạng sóng** (ở giữa) | Track đang chọn, có thước timecode ở trên và dải tổng quan cả track ở dưới. |
-| **Thông tin track** (dưới dạng sóng) | File nhạc, thời lượng, định dạng, frame rate, offset và pre-roll của track đang chọn. Nếu thiếu file thì báo ở đây, kèm nút **Chỉ file…**. |
-| **Timecode** (bên phải) | Timecode tại kim phát và frame rate của track. |
-| **Điều khiển phát** (dưới cùng) | Cài đặt, về đầu, phát hoặc tạm dừng, quay về điểm bắt đầu khi dừng, và thanh vị trí. |
+| **Cue kế và thông tin track** (dưới dạng sóng) | Cue kế kèm đếm ngược, rồi file nhạc, thời lượng, định dạng, frame rate, offset và pre-roll của track đang chọn. Nếu thiếu file thì báo ở đây, kèm nút **Chỉ file…**. Mod+T đổi phần thông tin track thành Timeline Breakdown. |
+| **Timecode và cue** (bên phải) | Timecode tại kim phát, frame rate của track, và bên dưới là bảng cue của track đang chọn. |
+| **Điều khiển phát** (dưới cùng) | Cài đặt, về đầu, về cuối, phát hoặc tạm dừng, quay về điểm bắt đầu khi dừng, và thanh vị trí. |
 
 Tiêu đề cửa sổ là tên dự án. Dấu chấm đứng trước (`• Chưa đặt tên — Cuebo`) nghĩa là có
 thay đổi chưa lưu.
@@ -132,6 +134,10 @@ thoại track:
 | **Pre-roll (giây)** | Từ 0 đến 3600. |
 
 **Xóa track** nằm ở cuối hộp thoại này và hỏi lại trước khi xóa. Xóa rồi vẫn undo được.
+**Nhân đôi track** thêm một bản sao của track, cùng các cue của nó, ngay sau track gốc và
+mở bản sao, tên là "*tên* (bản sao)". **Track trước** và **Track sau** giữ những gì bạn
+đã sửa rồi mở track ở trên hoặc ở dưới, nên có thể đi qua mọi track mà không phải đóng
+hộp thoại. Ba nút này chờ khi một trường đang có giá trị Cuebo không nhận.
 
 ## Frame rate, offset và pre-roll
 
@@ -178,15 +184,120 @@ rate theo đồng hồ.
 | Nút | Phím tắt | Tác dụng |
 |---|---|---|
 | **Về đầu** | `,` | Đưa kim phát về đầu track: đầu pre-roll, nếu track có pre-roll. |
+| **Về cuối** | | Đưa kim phát về cuối track. |
 | **Phát** / **Tạm dừng** | Space | |
 | **Quay về điểm bắt đầu khi dừng** | `R` | Khi bật, tạm dừng sẽ đưa kim phát về chỗ đã bắt đầu phát. Track chạy hết cũng vậy. |
 | Thanh **Vị trí** | | Kéo để đi trong track. Bên trái là thời gian đã qua, bên phải là thời gian còn lại. |
 
 Bấm Phát khi đang ở cuối track thì track phát lại từ đầu. Chọn track khác thì kim phát
-về đầu track đó.
+về đầu track đó; nếu tắt **Về đầu track khi đổi track** trong [Cài đặt](#cài-đặt), kim
+phát giữ nguyên thời điểm, đặt vào frame gần nhất, hoặc về cuối nếu track mới ngắn hơn.
 
 Đồng hồ **Timecode** hiện timecode tại kim phát: offset của track cộng với thời gian
 tính từ mẫu âm thanh đầu tiên, theo frame rate của track.
+
+Dưới đồng hồ, **Cue trước** là thời gian từ cue vừa qua (`-2.9s`) và **Cue kế** là thời gian
+tới cue kế tiếp (`1.1s`); dấu gạch nghĩa là không có. Phía trên thông tin track, cue kế được
+ghi đủ loại, số và nhãn, kèm số đếm ngược đủ lớn để đọc từ xa. Trong năm giây cuối, số đếm
+mang màu của loại cue. Cả hai đếm theo các cue đang hiện trong bảng, nên khi solo chỉ các
+loại được solo được tính. Tắt chúng bằng **Đếm tới cue kế và từ cue trước** trong Cài đặt > Cue.
+
+### Timeline Breakdown
+
+Nhấn Mod+T để đặt Timeline Breakdown vào chỗ thông tin track: mỗi loại cue đang hiện một
+làn, theo thứ tự của thanh loại cue, mỗi cue của loại đó là một vạch thẳng hàng với ghim của
+nó trên dạng sóng. Các làn đi theo dạng sóng khi bạn zoom và cuộn, và kim phát chạy qua
+chúng. Bấm vào một vạch để chọn cue đó và đưa kim phát tới nó. Khi solo, chỉ các loại được
+solo có làn. Nhấn Mod+T lần nữa để quay lại thông tin track.
+
+### Chiều cao dạng sóng
+
+Kéo mép giữa dạng sóng và phần bên dưới để chia chiều cao; dạng sóng chiếm từ 30 % tới
+80 %. Bạn cũng có thể bấm vào mép đó rồi nhấn ↑ hoặc ↓. Cuebo nhớ tỉ lệ này.
+
+## Loại cue
+
+Loại cue là một bộ phận hay một kiểu cue: Lighting, Sound, Video… Dự án mới có sẵn bảy
+loại: Lighting, Sound, Video, Pyro, Choreo, Notes và Standby.
+
+Thanh trên dạng sóng có mỗi loại đang hiện một phím. Mười loại đầu mang phím số để thả
+cue của loại đó (1 đến 9, rồi 0).
+
+- **Thả cue:** bấm vào một loại. Cue nằm ở khung dưới kim phát trên track đang chọn và
+  được chọn. Khi kim phát ở trong pre-roll, cue nằm ở khung đầu của nhạc. Nếu ở khung đó
+  đã có cue cùng loại thì cue có sẵn được chọn. Loại đã khóa không thả cue.
+- **Solo:** Alt/Option-bấm một loại để chỉ xem cue của nó. Alt/Option-bấm thêm loại khác
+  để thêm vào, hoặc bấm loại đang solo để bỏ ra; bỏ loại cuối cùng thì thoát solo. Các loại
+  khác bị làm mờ và bấm vào không làm gì. Nút **S** ở đầu thanh để thoát solo;
+  Alt/Option-bấm **S** để bỏ hết lựa chọn mà vẫn ở solo. Solo không được lưu và tự thoát
+  khi đổi track hoặc mở trình sửa loại cue.
+
+**⋯ › Sửa loại cue…** liệt kê mọi loại, kể cả loại đang ẩn. Ở mỗi dòng bạn đổi tên (nhấn
+Enter hoặc rời ô), chọn màu, bỏ dấu **Hiện** để ẩn (cue của loại đó rời dạng sóng và bảng
+cue, phím số của các loại sau dồn lên), đánh dấu **Khóa** để giữ cue của nó khỏi bị sửa,
+đưa lên, đưa xuống, hoặc xóa. **⋯ › Loại mới** mở cùng hộp thoại, con trỏ đặt sẵn ở ô tên
+loại mới. Tên loại không được trùng (không phân biệt hoa thường) và dài tối đa 40 ký tự.
+Xóa một loại đang có cue thì Cuebo hỏi trước, và xóa luôn các cue đó. Loại đang khóa thì
+không xóa được: mở khóa trước đã. Mỗi thay đổi là một bước undo.
+
+### Cue trên dạng sóng
+
+Mỗi cue hiện trên dạng sóng là một ghim và một vạch màu của loại, đặt ở mẫu đầu của khung
+cue. Cue có fade kèm một tam giác mờ chạy từ cue tới hết fade.
+
+- **Chọn:** bấm vào ghim. Cmd/Ctrl-bấm để thêm cue vào vùng chọn hoặc bỏ ra; Shift-bấm
+  để chọn mọi cue từ cue bấm trước tới cue này. Bấm vào chỗ trống trên dạng sóng thì kim
+  phát dời tới đó và vùng chọn được bỏ.
+- **Dời:** kéo ghim. Mọi cue đang chọn dời cùng một số khung; cả nhóm dừng lại khi cue
+  đầu chạm đầu nhạc hoặc cue cuối chạm cuối nhạc. Kim phát đi theo cue đang kéo; giữ Ctrl
+  trong lúc kéo để làm ngược lại.
+- **Sao chép:** giữ Alt/Option khi bắt đầu kéo. Cue cũ ở yên, các bản sao được chọn.
+- Cue của loại đã khóa không dời được. Cả một lần kéo là một bước undo.
+
+### Bảng cue
+
+Bảng bên phải liệt kê cue của track đang chọn theo thời gian: **TIME** (timecode của cue,
+đã cộng offset), **CUE** (số cue), **LOẠI CUE**, **NHÃN**, **FADE** và **GHI CHÚ**. Dòng của
+cue tại hoặc ngay trước kim phát được đánh dấu, và khi đang phát thì bảng tự cuộn để dòng
+đó luôn trong tầm nhìn.
+
+- Bấm vào một dòng để chọn cue đó; Cmd/Ctrl-bấm và Shift-bấm như trên dạng sóng. Bấm vào
+  ô thời gian để đưa kim phát tới cue đó.
+- Bấm đúp vào một ô, hoặc bấm vào ô rồi nhấn Enter, để sửa. Enter áp dụng, Esc trả lại giá
+  trị cũ. Tab và Shift+Tab áp dụng rồi sang ô kế hoặc ô trước; mũi tên lên xuống áp dụng
+  rồi sang cùng ô ở dòng trên hoặc dưới. Nếu Cuebo không dùng được điều bạn gõ, ô vẫn mở
+  và báo lý do. Ô TIME và LOẠI CUE không sửa ở đây. Cue của loại đã khóa không sửa được.
+- **CUE** nhận số như `12` hoặc `12.5`. Gõ `10+1` để đánh số cue này là 10 và các cue cùng
+  loại phía dưới là 11, 12…; khi đang chọn nhiều dòng thì các cue đang chọn được đánh số,
+  theo thứ tự thời gian.
+- **FADE** nhận số giây: `2` là fade lên trong 2 giây, `1/2` là lên 1 giây và xuống 2 giây,
+  `+` là fade tới cue kế cùng loại. Dấu phẩy thập phân cũng dùng được.
+- Kéo mép tiêu đề cột để đổi độ rộng. Cuebo nhớ độ rộng cho mọi track và mọi dự án.
+
+### Phím cho cue, sao chép và dán
+
+- **1 đến 9 và 0** thả cue của mười loại đang hiện đầu tiên tại kim phát. Giữ phím chỉ thả
+  một cue.
+- **↑ và ↓** đưa kim phát tới cue trước hoặc cue sau và chọn nó.
+- **S** dời các cue đang chọn để cue đầu tiên nằm đúng kim phát; các cue kia giữ khoảng
+  cách với nó.
+- **Alt+← và Alt+→** dời các cue đang chọn cùng kim phát một khung; thêm Shift là mười
+  khung, thêm Mod là năm giây.
+- **L** và **F** mở ô nhãn hoặc ô fade của cue: cue đang chọn nếu chỉ chọn một, không thì
+  cue tại hoặc ngay trước kim phát.
+- **Mod+X, Mod+C và Mod+V** cắt, sao chép và dán các cue đang chọn; menu Edit cũng vậy. Cue
+  dán vào track đang chọn, cue đầu tiên nằm ở kim phát, và được chọn sẵn. Cue nào rơi ra
+  sau cuối track hoặc vào loại đã khóa thì bị bỏ, và Cuebo báo bao nhiêu cue bị bỏ. Loại
+  nào dự án chưa có thì được thêm. Cue sao chép cũng nằm trên clipboard dưới dạng chữ, mỗi
+  cue một dòng, các ô Track, Time, Cue, Type, Label, Fade, Note cách nhau bằng tab, dán
+  thẳng vào bảng tính được.
+- **Mod+G** mở hộp *Tới cue*: gõ số cue rồi Enter để đưa kim phát tới cue đó trên track
+  đang chọn.
+
+Muốn gõ nhãn ngay khi thả cue, bật **Đặt nhãn khi tạo cue** bằng Mod+Alt+L. Enter giữ nhãn;
+Esc giữ cue mà không có nhãn. Muốn nhạc dừng khi bạn gõ vào bất kỳ ô nào của bảng, bật
+**Khi đặt nhãn: Tạm dừng** bằng Mod+Alt+P; nhạc phát tiếp khi ô đóng lại. Mỗi lần bật tắt,
+Cuebo báo trạng thái mới.
 
 ## Undo và redo
 
@@ -201,8 +312,21 @@ Lịch sử undo thuộc về dự án đang mở và mất khi bạn đóng d�
 
 Nút bánh răng ở đầu bên trái thanh dưới cùng (hoặc Ctrl/Cmd+,) mở Cài đặt.
 
-- **Track:** **Frame rate mặc định** và **Pre-roll mặc định (giây)** cho track mới.
-  **Đặt lại mặc định** trả về 30 fps và không pre-roll.
+- **Cue:**
+  - **Đặt nhãn khi tạo cue** và **Khi đặt nhãn** (**Phát tiếp** hoặc **Tạm dừng**): cũng là
+    hai cài đặt của Mod+Alt+L và Mod+Alt+P.
+  - **Fade mặc định (giây)**: fade của cue mới, từ 0 tới 3600 giây; để trống là không có.
+  - **Đếm tới cue kế và từ cue trước**: phần đếm dưới đồng hồ và dải cue kế.
+  - **Quay về điểm bắt đầu khi dừng**: giống nút trên thanh phát và phím `R`.
+  - **Tự cuộn bảng cue** khi đang phát, và **Kim phát đi theo cue đang kéo**.
+  - **Chiều cao dòng** của bảng cue: Nhỏ, Vừa hoặc Lớn.
+  - **Cột**: tích CUE, FADE, NOTE để hiện và dùng mũi tên để xếp thứ tự. **Đặt lại thứ tự**
+    trả thứ tự về như cũ mà giữ các ô đã tích; **Đặt lại độ rộng** trả độ rộng bạn đã kéo
+    về như cũ.
+  - **Đặt lại mặc định** trả mọi cài đặt trong trang này về như cũ.
+- **Track:** **Frame rate mặc định** và **Pre-roll mặc định (giây)** cho track mới,
+  **Cách đánh số track** (Số và tên, Chỉ số, Chỉ tên) và **Về đầu track khi đổi track**.
+  **Đặt lại mặc định** trả về 30 fps, không pre-roll, số và tên, và về đầu track.
 - **Ngôn ngữ:** **Theo hệ điều hành**, **English** hoặc **Tiếng Việt**. Đổi là có tác
   dụng ngay. **Đặt lại mặc định** ở mục này trả về **Theo hệ điều hành**.
 
@@ -229,12 +353,24 @@ Cài đặt được lưu ngay khi bạn đổi và dùng chung cho mọi dự �
 | Mod+, | Cài đặt |
 | Mod+Z | Undo |
 | Mod+Shift+Z | Redo (trên Windows và Linux có thêm Ctrl+Y) |
+| 1 … 9, 0 | Thả cue của mười loại đang hiện đầu tiên tại kim phát |
+| ↑ / ↓ | Tới cue trước / cue sau và chọn nó |
+| `S` | Đưa các cue đang chọn về kim phát, giữ nguyên khoảng cách |
+| `L` / `F` | Gõ nhãn / fade của cue đang chọn, hoặc của cue tại kim phát |
+| Delete hoặc Backspace | Xóa các cue đang chọn |
+| Mod+A | Chọn mọi cue trong bảng |
+| Alt+← / Alt+→ (thêm Shift hoặc Mod để bước lớn hơn) | Dời các cue đang chọn cùng kim phát |
+| Mod+X / Mod+C / Mod+V | Cắt / sao chép / dán cue |
+| Mod+G | Tới cue |
+| Mod+T | Bật hoặc tắt Timeline Breakdown |
+| Mod+Alt+L | Bật hoặc tắt đặt nhãn khi tạo cue |
+| Mod+Alt+P | Bật hoặc tắt tạm dừng khi gõ vào cue |
 
-Ba điều cần biết:
+Cần biết:
 
 - Phím tắt nghỉ khi có hộp thoại đang mở.
-- Khi bạn đang gõ trong một ô chữ, phím thường là để gõ, còn undo, redo và Mod+mũi tên
-  thuộc về ô chữ.
+- Khi bạn đang gõ trong một ô chữ, phím thường, Delete và Alt+mũi tên là để gõ, còn undo,
+  redo, Mod+A, cắt, sao chép, dán và Mod+mũi tên thuộc về ô chữ.
 - F5 và Ctrl/Cmd+R không làm gì, và chuột phải chỉ hiện menu trong ô chữ. Nếu không
   chặn, cả hai sẽ nạp lại cửa sổ và làm mất dự án chưa lưu.
 
@@ -270,8 +406,9 @@ bạn đăng nhập vào máy chủ do họ chọn.
 - **Hộp thoại lưu mở ra lần thứ hai.** Bạn đã gõ tên không có `.cuebo` trong
   **Lưu thành…**, mà đã có sẵn một dự án trùng tên đó kèm đuôi. Cuebo mở lại hộp thoại
   với tên đầy đủ để hệ điều hành hỏi bạn trước khi ghi đè.
-- **Cài đặt và danh sách gần đây trở về mặc định.** File `settings.json` bị hỏng.
-  Cuebo đổi tên nó thành `settings.bad.json`, không báo gì, và bắt đầu lại.
+- **Cài đặt và danh sách gần đây trở về mặc định.** File `settings.json` hỏng tới mức
+  không đọc được. Cuebo đổi tên nó thành `settings.bad.json`, không báo gì, và bắt đầu
+  lại. Nếu chỉ một phần của file sai thì chỉ phần đó trở về mặc định.
 - **Track dài mất vài giây mới hiện dạng sóng.** Cuebo đọc cả file một lượt để vẽ.
   Trong lúc đó có dòng *Đang đọc file nhạc…*.
 - **Trên macOS, hãy chắc là đã lưu trước khi thoát từ Dock.** Thoát bằng menu hoặc

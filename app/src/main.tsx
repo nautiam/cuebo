@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { getBackend } from "./backend";
+import { installCueClipboard } from "./cues/clipboard";
 import { boot } from "./services";
 import { installPageGuards } from "./shell/guards";
 import "./theme/tokens.css";
@@ -17,6 +18,7 @@ async function start() {
   };
   requestAnimationFrame(frame);
   const services = await boot(getBackend(), undefined, transport);
+  installCueClipboard(services);
   const root = document.getElementById("root");
   if (!root) throw new Error("missing #root");
   createRoot(root).render(

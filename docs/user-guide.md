@@ -15,6 +15,7 @@ next is in the [roadmap](roadmap.md).
 - [Frame rate, offset and pre-roll](#frame-rate-offset-and-pre-roll)
 - [The waveform](#the-waveform)
 - [Playback and the clock](#playback-and-the-clock)
+- [Cue types](#cue-types)
 - [Undo and redo](#undo-and-redo)
 - [Settings](#settings)
 - [Keyboard shortcuts](#keyboard-shortcuts)
@@ -57,10 +58,11 @@ Cuebo opens on a start screen with two buttons and a list:
 | Area | What it is for |
 |---|---|
 | **Tracks** (left) | The tracks of the project, in show order. The **⋯** button at the top is the project menu; **New Track** and **Edit** are at the bottom. |
+| **Cue types** (above the waveform) | One key per cue type. Click one to drop a cue at the playhead. The **⋯** button opens the cue type menu. |
 | **Waveform** (centre) | The selected track, with a timecode ruler above it and an overview of the whole track below. |
-| **Track details** (below the waveform) | The selected track's audio file, length, format, frame rate, offset and pre-roll. If the file is missing, it says so here and offers **Locate File…**. |
-| **Timecode** (right) | The timecode at the playhead, and the track's frame rate. |
-| **Playback controls** (bottom) | Settings, go to start, play or pause, return to start on stop, and the position slider. |
+| **Next cue and track details** (below the waveform) | The next cue with a countdown, and the selected track's audio file, length, format, frame rate, offset and pre-roll. If the file is missing, it says so here and offers **Locate File…**. Mod+T swaps the track details for the Timeline Breakdown. |
+| **Timecode and cues** (right) | The timecode at the playhead and the track's frame rate, and below them the cue list of the selected track. |
+| **Playback controls** (bottom) | Settings, go to start, go to end, play or pause, return to start on stop, and the position slider. |
 
 The window title shows the project's name. A dot in front of it (`• Untitled — Cuebo`)
 means there are changes that are not saved.
@@ -131,6 +133,10 @@ track dialog:
 | **Pre-roll (seconds)** | 0 to 3600. |
 
 **Delete Track** is at the bottom of the same dialog and asks before it deletes.
+**Duplicate Track** adds a copy of the track, with its cues, right after it and opens the
+copy, named "*name* copy". **Previous Track** and **Next Track** keep what you changed
+and open the track above or below, so you can go through every track without closing
+the dialog. These three wait while a field holds a value Cuebo refuses.
 Deleting can be undone.
 
 ## Frame rate, offset and pre-roll
@@ -178,15 +184,129 @@ pre-roll and frame rates against the clock.
 | Control | Shortcut | What it does |
 |---|---|---|
 | **Go to start** | `,` | Puts the playhead at the start of the track: the start of the pre-roll, if there is one. |
+| **Go to end** | | Puts the playhead at the end of the track. |
 | **Play** / **Pause** | Space | |
 | **Return to start on stop** | `R` | When on, pausing puts the playhead back where playback began. The same happens when the track runs to its end. |
 | **Position** slider | | Drag to move through the track. Elapsed time is on its left, remaining time on its right. |
 
 Pressing Play at the end of a track starts it over. Selecting another track puts the
-playhead at that track's start.
+playhead at that track's start; with **Go to the start when changing tracks** off in
+[Settings](#settings), it stays at the same time instead, on the nearest frame, or at the
+end of a shorter track.
 
 The **Timecode** clock shows the timecode at the playhead: the track's offset plus the
 time from the first sample, at the track's frame rate.
+
+Under the clock, **Previous** is the time since the last cue (`-2.9s`) and **Next** the
+time to the next one (`1.1s`); a dash means there is none. Above the track details the
+next cue is written out, its type, number and label, with a countdown big enough to read
+from across a room. In its last five seconds the countdown takes the colour of the cue's
+type. Both count the cues the cue list shows, so in solo only the soloed types count.
+Turn them off with **Countdown to the next and from the previous cue** in Settings > Cues.
+
+### Timeline Breakdown
+
+Press Mod+T to put the Timeline Breakdown where the track details are: one lane for each
+shown cue type, in the cue type bar's order, with every cue of that type as a mark lined
+up with its pin on the waveform. The lanes follow the waveform as you zoom and scroll, and
+the playhead runs through them. Click a mark to select the cue and move the playhead to
+it. In solo only the soloed types have a lane. Press Mod+T again for the track details.
+
+### Waveform height
+
+Drag the edge between the waveform and the panel under it to share the height between
+them; the waveform takes from 30 % to 80 %. You can also click the edge and press ↑ or ↓.
+Cuebo remembers the share.
+
+## Cue types
+
+A cue type is a department or a kind of cue: Lighting, Sound, Video and so on. A new
+project starts with seven: Lighting, Sound, Video, Pyro, Choreo, Notes and Standby.
+
+The bar above the waveform has one key per shown type. The first ten carry the number
+key that drops a cue of that type (1 to 9, then 0).
+
+- **Drop a cue:** click a type. The cue lands on the frame under the playhead on the
+  selected track, and is selected. In the pre-roll it lands on the first frame of the
+  music. If a cue of that type is already on that frame, that cue is selected instead.
+  A locked type drops nothing.
+- **Solo:** Alt/Option-click a type to see only its cues. Alt/Option-click more types to
+  add them, or a soloed one to take it away; taking away the last one leaves solo. The
+  other types are dimmed and do nothing. **S**, at the left of the bar, leaves solo;
+  Alt/Option-click on **S** clears the choice and stays in solo. Solo is not saved and
+  ends when you change track or open the cue type editor.
+
+**⋯ › Edit Cue Types…** lists every type, hidden ones included. In each row you can
+rename the type (press Enter or leave the field), pick its colour, untick **Shown** to
+hide it (its cues leave the waveform and the cue list, and the number keys of the types
+after it move up), tick **Locked** to protect its cues from changes, move it up or down,
+and delete it. **⋯ › New Type** opens the same dialog with the cursor in the new type's
+name. Names are unique, ignoring capitals, and up to 40 characters. Deleting a type that
+has cues asks first, and deletes its cues with it. A locked type cannot be deleted: unlock
+it first. Each change is one undo step.
+
+### Cues on the waveform
+
+Each cue shows on the waveform as a pin and a line in its type's colour, on the first
+sample of its frame. A cue with a fade has a shaded triangle that runs from the cue to
+the end of the fade.
+
+- **Select:** click a pin. Cmd/Ctrl-click adds a cue to the selection or takes it out;
+  Shift-click selects every cue between the last one clicked and this one. A click on
+  the empty waveform moves the playhead and clears the selection.
+- **Move:** drag a pin. Every selected cue moves by the same number of frames, and the
+  group stops when its first cue reaches the start of the music or its last cue the end.
+  The playhead follows the cue you hold; hold Ctrl during the drag for the other way.
+- **Copy:** hold Alt/Option when you start the drag. The cues stay and the copies are
+  selected.
+- Cues of a locked type do not move. A whole drag is one undo step.
+
+### The cue list
+
+The list at the right shows the cues of the selected track in time order: **TIME** (the
+cue's timecode, offset included), **CUE** (its number), **CUE TYPE**, **LABEL**, **FADE**
+and **NOTE**. The row of the cue at or before the playhead is marked, and while the track
+plays the list scrolls to keep it in view.
+
+- Click a row to select its cue; Cmd/Ctrl-click and Shift-click work as on the waveform.
+  Click a time to move the playhead to that cue.
+- Double-click a cell, or click it and press Enter, to edit it. Enter applies and Escape
+  puts the old value back. Tab and Shift+Tab apply and move to the next or previous cell;
+  the up and down arrows apply and move to the same cell one row up or down. If Cuebo
+  cannot use what you typed, the cell stays open and says why. TIME and CUE TYPE are not
+  edited here. Cues of a locked type cannot be edited.
+- **CUE** takes a number such as `12` or `12.5`. Type `10+1` to number this cue 10 and
+  the cues of the same type below it 11, 12, and so on; with several rows selected, the
+  selected cues are numbered instead, in time order.
+- **FADE** takes seconds: `2` fades up in 2 seconds, `1/2` fades up in 1 and down in 2,
+  and `+` fades to the next cue of the same type. A comma works as the decimal point.
+- Drag the edge of a column heading to make it wider or narrower. Cuebo remembers the
+  width for every track and project.
+
+### Keys for cues, copy and paste
+
+- **1 to 9 and 0** drop a cue of the first ten shown types at the playhead. Holding a key
+  down drops one cue.
+- **↑ and ↓** move the playhead to the previous or next cue and select it.
+- **S** moves the selected cues so the first of them sits on the playhead; the others keep
+  their distance from it.
+- **Alt+← and Alt+→** move the selected cues and the playhead together by one frame; add
+  Shift for ten frames, or Mod for five seconds.
+- **L** and **F** open the label or the fade of the cue: the selected one when exactly one
+  is selected, otherwise the one at or before the playhead.
+- **Mod+X, Mod+C and Mod+V** cut, copy and paste the selected cues; the Edit menu does the
+  same. Pasted cues go on the selected track with the first cue on the playhead, and are
+  selected. A cue that would land past the end of the track, or on a locked type, is left
+  out, and Cuebo says how many were. A type the track's project does not have yet is
+  added. Copied cues also go on the clipboard as text, one cue a line, with tabs between
+  Track, Time, Cue, Type, Label, Fade and Note, ready for a spreadsheet.
+- **Mod+G** opens *Go to Cue*: type a cue number and press Enter to move the playhead to
+  that cue on the selected track.
+
+To type a cue's label as soon as you drop it, turn on **Label cues when they are created**
+with Mod+Alt+L. Enter keeps the label; Escape keeps the cue without one. To stop the music
+while you type in any cell of the list, turn on **Pause while labelling** with Mod+Alt+P;
+playback goes on when the cell closes. Cuebo says which way each one is now.
 
 ## Undo and redo
 
@@ -201,8 +321,24 @@ Undo history belongs to the open project and is gone when you close it.
 
 The gear button at the left of the bottom bar (or Ctrl/Cmd+,) opens Settings.
 
-- **Tracks:** **Default frame rate** and **Default pre-roll (seconds)** for new tracks.
-  **Restore Defaults** puts back 30 fps and no pre-roll.
+- **Cues:**
+  - **Label cues when they are created** and **While labelling** (**Keep playing** or
+    **Pause**): the same two settings as Mod+Alt+L and Mod+Alt+P.
+  - **Default fade (seconds)**: the fade a new cue gets, from 0 to 3600 seconds; leave it
+    empty for none.
+  - **Countdown to the next and from the previous cue**: the countdown under the clock and
+    the next-cue strip.
+  - **Return to start on stop**: the same as the button and `R`.
+  - **Auto-scroll the cue list** while playing, and **Move the playhead with a dragged cue**.
+  - **Row height** of the cue list: Small, Medium or Large.
+  - **Columns**: tick CUE, FADE and NOTE to show them and use the arrows to order them.
+    **Reset Order** puts the order back and keeps what is ticked; **Reset Widths** puts
+    back the widths you dragged.
+  - **Restore Defaults** puts back every setting on this page.
+- **Tracks:** **Default frame rate** and **Default pre-roll (seconds)** for new tracks,
+  **Track numbering** (Number and name, Number only, Name only) and **Go to the start
+  when changing tracks**. **Restore Defaults** puts back 30 fps, no pre-roll, number and
+  name, and going to the start.
 - **Language:** **Same as the system**, **English** or **Tiếng Việt**. The change
   applies at once. **Restore Defaults** here goes back to **Same as the system**.
 
@@ -229,12 +365,24 @@ Settings are saved as you change them and apply to every project.
 | Mod+, | Settings |
 | Mod+Z | Undo |
 | Mod+Shift+Z | Redo (also Ctrl+Y on Windows and Linux) |
+| 1 … 9, 0 | Drop a cue of the first ten shown types at the playhead |
+| ↑ / ↓ | Go to the previous / next cue and select it |
+| `S` | Bring the selected cues to the playhead, keeping their spacing |
+| `L` / `F` | Type the label / fade of the selected cue, or of the cue at the playhead |
+| Delete or Backspace | Delete the selected cues |
+| Mod+A | Select every cue in the list |
+| Alt+← / Alt+→ (with Shift or Mod for bigger steps) | Move the selected cues and the playhead together |
+| Mod+X / Mod+C / Mod+V | Cut / copy / paste cues |
+| Mod+G | Go to Cue |
+| Mod+T | Timeline Breakdown, on or off |
+| Mod+Alt+L | Label cues when they are created, on or off |
+| Mod+Alt+P | Pause while typing in a cue, on or off |
 
-Three things to know:
+Things to know:
 
 - Shortcuts rest while a dialog is open.
-- While you type in a text field, plain keys type, and undo, redo and Mod+arrow belong
-  to the text.
+- While you type in a text field, plain keys, Delete and Alt+arrow type, and undo, redo,
+  Mod+A, cut, copy, paste and Mod+arrow belong to the text.
 - F5 and Ctrl/Cmd+R do nothing, and right-click shows a menu only in text fields. Both
   would otherwise reload the window and drop an unsaved project.
 
@@ -270,9 +418,9 @@ from making your computer log in to a server of their choosing.
 - **The save dialog opens a second time.** You typed a name without `.cuebo` in
   **Save As…**, and a project with that name and the extension is already there. Cuebo
   shows the dialog again on the full name so that the system can ask before replacing.
-- **Your settings and recent list are back to the defaults.** `settings.json` was
-  damaged. Cuebo renamed it to `settings.bad.json`, without a message, and started
-  fresh.
+- **Your settings and recent list are back to the defaults.** `settings.json` could not
+  be read at all. Cuebo renamed it to `settings.bad.json`, without a message, and started
+  fresh. If only one part of the file is wrong, only that part goes back to its defaults.
 - **A long track takes a few seconds to show its waveform.** Cuebo reads the whole file
   once to draw it. *Reading audio…* shows meanwhile.
 - **On macOS, check that you saved before you quit from the Dock.** Quit from the menu

@@ -1,0 +1,133 @@
+import { create } from "zustand";
+import type { Cue } from "../backend/port";
+import { currentCueIndex, trackCues } from "../document/cueQueries";
+import { useDocument } from "../document/store";
+import { useUi } from "../panels/ui";
+import type { Services } from "../services";
+import { useSettings } from "../settings/store";
+import type { Transport } from "../transport/port";
+
+export type CueCell = "label" | "number" | "fade" | "note";
+
+interface CueSessionState {
+  /** null when not in solo; an empty list is solo with nothing chosen. */
+  solo: string[] | null;
+  editing: { cueId: string; cell: CueCell } | null;
+}
+
+/** What a person is doing with cues right now; never saved and outside undo. */
+export const useCueSession = create<CueSessionState>(() => ({ solo: null, editing: null }));
+
+export function toggleSolo(typeId: string): void {
+  const { solo } = useCueSession.getState();
+  if (solo === null) {
+    useCueSession.setState({ solo: [typeId] });
+  } else if (solo.includes(typeId)) {
+    const rest = solo.filter((id) => id !== typeId);
+    useCueSession.setState({ solo: rest.length > 0 ? rest : null });
+  } else {
+    useCueSession.setState({ solo: [...solo, typeId] });
+  }
+}
+
+export function clearSolo(): void {
+  useCueSession.setState({ solo: [] });
+}
+
+export function exitSolo(): void {
+  useCueSession.setState({ solo: null });
+}
+
+// The cell must be on screen: a listed cue of an unlocked type, in a shown column.
+function canEdit(cueId: string, cell: CueCell): boolean {
+  const { document, selectedTrackId } = useDocument.getState();
+  const cue = trackCues(document, selectedTrackId, useCueSession.getState().solo).find(
+    (candidate) => candidate.id === cueId,
+  );
+  if (!cue || document.cueTypes.find((type) => type.id === cue.typeId)?.locked) return false;
+  const { columns } = useSettings.getState().settings.cues;
+  return cell === "label" || columns.some((column) => column.id === cell && column.shown);
+}
+
+let pausedFor: Transport | null = null;
+
+function resume(): void {
+  const transport = pausedFor;
+  pausedFor = null;
+  if (transport?.getState().status === "paused") transport.play();
+}
+
+/** Opens a cell for typing; pauses playback if the settings say so. False when it cannot open. */
+export function beginEdit(
+  cueId: string,
+  cell: CueCell,
+  reach: Pick<Services, "transport">,
+): boolean {
+  if (!canEdit(cueId, cell)) return false;
+  const { transport } = reach;
+  const pause = useSettings.getState().settings.cues.pauseWhileLabelling;
+  if (pause && transport.getState().status === "playing") {
+    transport.pause();
+    pausedFor = transport;
+  }
+  useCueSession.setState({ editing: { cueId, cell } });
+  return true;
+}
+
+/** Closes the cell; plays again only if beginEdit was what paused it. */
+export function endEdit(reach: Pick<Services, "transport">): void {
+  if (pausedFor !== reach.transport) pausedFor = null;
+  useCueSession.setState({ editing: null });
+}
+
+/** The one selected cue if exactly one is, else the cue at or before `frame`. */
+export function activeCue(cues: readonly Cue[], frame: number): Cue | undefined {
+  const selected = useDocument.getState().selectedCueIds;
+  const only = selected.length === 1 ? cues.find((cue) => cue.id === selected[0]) : undefined;
+  return only ?? cues[currentCueIndex(cues, frame)];
+}
+
+function dropStaleEdit(): void {
+  const { editing } = useCueSession.getState();
+  if (editing && !canEdit(editing.cueId, editing.cell)) useCueSession.setState({ editing: null });
+}
+
+// Cues of types out of solo are not shown, so they must not stay selected either.
+function trimSelection(): void {
+  const { solo } = useCueSession.getState();
+  if (solo === null) return;
+  const store = useDocument.getState();
+  const typeOf = new Map(store.document.cues.map((cue) => [cue.id, cue.typeId]));
+  const kept = store.selectedCueIds.filter((id) => solo.includes(typeOf.get(id) ?? ""));
+  if (kept.length !== store.selectedCueIds.length) store.selectCues(kept, store.cueAnchorId);
+}
+
+function dropMissingTypes(): void {
+  const { solo } = useCueSession.getState();
+  if (!solo || solo.length === 0) return;
+  const types = new Set(useDocument.getState().document.cueTypes.map((type) => type.id));
+  const left = solo.filter((id) => types.has(id));
+  if (left.length < solo.length) useCueSession.setState({ solo: left.length > 0 ? left : null });
+}
+
+useCueSession.subscribe((state, previous) => {
+  if (state.solo !== previous.solo) {
+    trimSelection();
+    dropStaleEdit();
+  }
+  if (previous.editing && !state.editing) resume();
+});
+useDocument.subscribe((state, previous) => {
+  if (state.selectedTrackId !== previous.selectedTrackId) exitSolo();
+  if (state.document.cueTypes !== previous.document.cueTypes) dropMissingTypes();
+  if (state.selectedCueIds !== previous.selectedCueIds) trimSelection();
+  if (state.document !== previous.document || state.selectedTrackId !== previous.selectedTrackId) {
+    dropStaleEdit();
+  }
+});
+useSettings.subscribe((state, previous) => {
+  if (state.settings.cues.columns !== previous.settings.cues.columns) dropStaleEdit();
+});
+useUi.subscribe((state, previous) => {
+  if (state.cueTypesOpen && !previous.cueTypesOpen) exitSolo();
+});

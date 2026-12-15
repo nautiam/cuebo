@@ -125,7 +125,7 @@ Chưa đọc: templates, audio-output, osc, recording, collaboration, licences, 
 | Tracks: pre-roll mặc định | Không nêu | Có, 0 giây | khác có chủ ý |
 | Tracks: cách hiện số và tên track | Có [tracks] | Chưa có | kế hoạch 4 |
 | Tracks: về đầu khi đổi track (On/Off) | Có; mặc định không nêu, họ gợi ý On [tracks] | Luôn về đầu | kế hoạch 4 |
-| Tracks: ẩn/hiện loại cue theo track hay theo dự án | Có [tracks] [cues] | Chưa có | kế hoạch 4 |
+| Tracks: ẩn/hiện loại cue theo track hay theo dự án | Có [tracks] [cues] | Chỉ theo dự án (kế hoạch 4); theo từng track cần đổi định dạng file | về sau |
 | Mục CuePoints, Shortcuts | Có [cues] [keys] | Chưa có | kế hoạch 4 |
 | Mục Audio Output, Timecode | Có [timecode] | Chưa có | chờ lõi phát |
 | Language | Không có | English, Tiếng Việt | khác có chủ ý |

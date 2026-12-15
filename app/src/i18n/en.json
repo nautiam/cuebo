@@ -10,7 +10,34 @@
     "skipped_other": "{{count}} files were skipped because they are not audio."
   },
   "cueTypes": {
-    "label": "Cue types"
+    "label": "Cue types",
+    "menu": "Cue type menu",
+    "newType": "New Type",
+    "edit": "Edit Cue Types…",
+    "leaveSolo": "Leave solo",
+    "leaveSoloHint": "Leave solo. Alt-click: clear the choice and stay in solo.",
+    "locked": "Locked",
+    "shown": "Shown",
+    "title": "Cue Types",
+    "nameOf": "Name of {{name}}",
+    "colourOf": "Colour of {{name}}",
+    "moveUp": "Move {{name}} up",
+    "moveDown": "Move {{name}} down",
+    "deleteType": "Delete {{name}}",
+    "newName": "New type name",
+    "newPlaceholder": "New type",
+    "add": "Add Type",
+    "done": "Done",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "deleteConfirm_one": "Delete {{name}} and its {{count}} cue?",
+    "deleteConfirm_other": "Delete {{name}} and its {{count}} cues?",
+    "nameErrors": {
+      "empty": "Type a name.",
+      "tooLong": "Use 40 characters or fewer.",
+      "duplicate": "Another cue type already has this name."
+    },
+    "unlockToDelete": "Unlock {{name}} to delete it"
   },
   "timeline": {
     "label": "Waveform",
@@ -39,6 +66,7 @@
     "label": "Playback controls",
     "settings": "Settings",
     "toStart": "Go to start",
+    "toEnd": "Go to end",
     "play": "Play",
     "pause": "Pause",
     "returnToStart": "Return to start on stop",
@@ -98,6 +126,10 @@
     },
     "add": "Add Track",
     "done": "Done",
+    "duplicate": "Duplicate Track",
+    "previous": "Previous Track",
+    "next": "Next Track",
+    "copyName": "{{name}} copy",
     "deleteTrack": "Delete Track",
     "delete": "Delete",
     "deleteConfirm_one": "Delete {{name}} and its {{count}} cue?",
@@ -110,7 +142,11 @@
     "locate": "Locate File…"
   },
   "clock": {
-    "label": "Timecode"
+    "label": "Timecode",
+    "previous": "Previous",
+    "next": "Next",
+    "sincePrevious": "Since the previous cue",
+    "toNext": "To the next cue"
   },
   "settings": {
     "title": "Settings",
@@ -125,10 +161,93 @@
     "system": "Same as the system",
     "loadFailed": "Your settings could not be read. The defaults are in use.",
     "saveFailed": "Your settings could not be saved.",
-    "done": "Done"
+    "done": "Done",
+    "cues": "Cues",
+    "trackNumbering": "Track numbering",
+    "skipToStart": "Go to the start when changing tracks",
+    "numbering": {
+      "numberAndName": "Number and name",
+      "numberOnly": "Number only",
+      "nameOnly": "Name only"
+    },
+    "cueOptions": {
+      "labelOnCreate": "Label cues when they are created",
+      "whileLabelling": "While labelling",
+      "keepPlaying": "Keep playing",
+      "pause": "Pause",
+      "defaultFade": "Default fade (seconds)",
+      "noFade": "None",
+      "fadeError": "Write a number of seconds from 0 to 3600, or leave it empty.",
+      "countdown": "Countdown to the next and from the previous cue",
+      "autoScroll": "Auto-scroll the cue list",
+      "playheadFollowsDrag": "Move the playhead with a dragged cue",
+      "rowHeight": "Row height",
+      "rowHeights": {
+        "small": "Small",
+        "medium": "Medium",
+        "large": "Large"
+      },
+      "columns": "Columns",
+      "moveUp": "Move {{column}} up",
+      "moveDown": "Move {{column}} down",
+      "resetOrder": "Reset Order",
+      "resetWidths": "Reset Widths"
+    }
   },
   "dialogs": {
     "projectFilter": "Cuebo project",
     "audioFilter": "Audio"
+  },
+  "cueList": {
+    "label": "Cues",
+    "noTrack": "Select a track to see its cues.",
+    "empty": "No cues on this track. Click a cue type or press 1 to 0 to drop one.",
+    "columns": {
+      "time": "TIME",
+      "number": "CUE",
+      "type": "CUE TYPE",
+      "label": "LABEL",
+      "fade": "FADE",
+      "note": "NOTE"
+    },
+    "resize": "Resize {{column}}",
+    "problems": {
+      "number": "Write a cue number like 12 or 12.5.",
+      "fadeFormat": "Write a fade like 2, 1/2 or +.",
+      "fadeRange": "A fade can last up to 3600 seconds.",
+      "locked": "This cue's type is locked."
+    }
+  },
+  "goToCue": {
+    "title": "Go to Cue",
+    "number": "Cue number",
+    "go": "Go",
+    "missing": "No cue on this track has the number {{number}}."
+  },
+  "cues": {
+    "pasteSkipped_one": "{{count}} cue was not pasted: it would land outside the track or on a locked type.",
+    "pasteSkipped_other": "{{count}} cues were not pasted: they would land outside the track or on a locked type."
+  },
+  "shortcuts": {
+    "labelOnCreate": {
+      "on": "New cues now open their label.",
+      "off": "New cues no longer open their label."
+    },
+    "pauseWhileLabelling": {
+      "on": "Playback now pauses while you type in a cue.",
+      "off": "Playback now keeps going while you type in a cue."
+    }
+  },
+  "nextCue": {
+    "label": "Next cue",
+    "none": "No more cues on this track."
+  },
+  "breakdown": {
+    "label": "Timeline breakdown",
+    "noTrack": "Select a track to see its cues by type.",
+    "noTypes": "No cue types are shown."
+  },
+  "layout": {
+    "resizeWaveform": "Resize the waveform"
   }
 }

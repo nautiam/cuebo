@@ -5,6 +5,7 @@ import type { Track } from "../backend/port";
 import "../components/ui.css";
 import { useDocument } from "../document/store";
 import { useTrackMedia } from "../project/mediaCache";
+import { useSettings } from "../settings/store";
 import "./tracks.css";
 import { useUi } from "./ui";
 
@@ -26,6 +27,7 @@ interface RowProps {
 function TrackRow({ track, index, selected, dropTarget, onDragStart }: RowProps) {
   const { t } = useTranslation();
   const media = useTrackMedia(track.id);
+  const numbering = useSettings((state) => state.settings.tracks.numbering);
   const [renaming, setRenaming] = useState(false);
   const row = useRef<HTMLDivElement>(null);
   const cancelled = useRef(false);
@@ -47,6 +49,9 @@ function TrackRow({ track, index, selected, dropTarget, onDragStart }: RowProps)
       ref={row}
       role="option"
       aria-selected={selected}
+      aria-label={numbering === "numberOnly" ? track.name : undefined}
+      title={numbering === "numberOnly" ? track.name : undefined}
+      data-numbering={numbering}
       tabIndex={-1}
       className={dropTarget ? "track-row track-row-drop" : "track-row"}
       onPointerDown={(event) => {
@@ -57,7 +62,7 @@ function TrackRow({ track, index, selected, dropTarget, onDragStart }: RowProps)
         setRenaming(true);
       }}
     >
-      <span className="track-number tabular">{index + 1}</span>
+      {numbering === "nameOnly" ? null : <span className="track-number tabular">{index + 1}</span>}
       <span className="track-swatch" style={{ background: track.color }} />
       {renaming ? (
         <input
@@ -75,7 +80,7 @@ function TrackRow({ track, index, selected, dropTarget, onDragStart }: RowProps)
             if (event.key === "Enter" || event.key === "Escape") event.currentTarget.blur();
           }}
         />
-      ) : (
+      ) : numbering === "numberOnly" ? null : (
         <span className="track-name" title={track.name}>
           {track.name}
         </span>

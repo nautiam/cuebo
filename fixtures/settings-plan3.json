@@ -1,0 +1,6 @@
+{
+  "language": "vi",
+  "recentProjects": ["/shows/opening.cuebo"],
+  "trackDefaults": { "frameRate": "25", "preRollSeconds": 2.0 },
+  "returnToStartOnStop": true
+}

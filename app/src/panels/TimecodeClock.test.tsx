@@ -1,6 +1,10 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
+import { MemoryBackend } from "../backend/memory";
+import { updateSection } from "../settings/store";
 import { openApp, sampleProject, startApp } from "../test/app";
+import { cueOf, songProject } from "../test/cues";
+import { createMockTransport } from "../transport/mock";
 
 const clock = () => within(screen.getByRole("timer", { name: "Timecode" }));
 
@@ -37,4 +41,36 @@ test("the clock shows dashes without a track", async () => {
   const { user } = await startApp();
   await user.click(screen.getByRole("button", { name: "New Project" }));
   expect(clock().getByText("--:--:--:--")).toBeTruthy();
+});
+
+async function clockWithCues(frames: number[]) {
+  const base = songProject();
+  const doc = { ...base, cues: frames.map((frame, index) => cueOf(base, `c${index}`, frame)) };
+  const transport = createMockTransport(() => 0);
+  await openApp(doc, new MemoryBackend(), transport);
+  await waitFor(() => expect(transport.getState().sampleRate).toBe(48000));
+  return transport;
+}
+
+test("shows the time to the next cue and since the previous one", async () => {
+  const transport = await clockWithCues([30, 150]);
+  act(() => transport.seek(187200));
+  expect(clock().getByText("1.1s")).toBeTruthy();
+  expect(clock().getByText("-2.9s")).toBeTruthy();
+});
+
+test("shows a dash where there is no next or previous cue", async () => {
+  const transport = await clockWithCues([150]);
+  act(() => transport.seek(0));
+  expect(clock().getByLabelText("Since the previous cue").textContent).toBe("–");
+  expect(clock().getByLabelText("To the next cue").textContent).toBe("5.0s");
+  act(() => transport.seek(48000 * 10));
+  expect(clock().getByLabelText("To the next cue").textContent).toBe("–");
+});
+
+test("shows no countdown when the setting is off", async () => {
+  const transport = await clockWithCues([150]);
+  await act(() => updateSection("cues", { countdown: false }));
+  act(() => transport.seek(0));
+  expect(clock().queryByLabelText("To the next cue")).toBeNull();
 });

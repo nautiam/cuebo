@@ -78,3 +78,76 @@ test("a refused change leaves the document and the history untouched", () => {
   ).toThrow(RangeError);
   expect(useDocument.getState().document).toBe(before);
 });
+
+function withCues() {
+  const store = useDocument.getState();
+  const trackId = store.addTrack(input);
+  const typeId = store.document.cueTypes[0]?.id ?? "";
+  const ids = useDocument.getState().addCues([
+    { trackId, typeId, frame: 10 },
+    { trackId, typeId, frame: 20 },
+  ]);
+  return { trackId, typeId, ids };
+}
+
+test("a cue edit is one undo step", () => {
+  const { ids } = withCues();
+  const before = useDocument.getState().history.past.length;
+  useDocument.getState().moveCues(ids, 5, null);
+  expect(useDocument.getState().history.past.length).toBe(before + 1);
+  expect(useDocument.getState().document.cues.map((cue) => cue.frame)).toEqual([15, 25]);
+  useDocument.getState().moveCues(ids, 0, null);
+  expect(useDocument.getState().history.past.length).toBe(before + 1);
+  useDocument.getState().undo();
+  expect(useDocument.getState().document.cues.map((cue) => cue.frame)).toEqual([10, 20]);
+});
+
+test("undo after a cue edit restores the cue and keeps a valid selection", () => {
+  const { ids } = withCues();
+  useDocument.getState().selectCues(ids, ids[0]);
+  expect(useDocument.getState().selectedCueIds).toEqual(ids);
+  useDocument.getState().removeCues([ids[0] ?? ""]);
+  expect(useDocument.getState().selectedCueIds).toEqual([ids[1]]);
+  expect(useDocument.getState().cueAnchorId).toBeNull();
+  useDocument.getState().undo();
+  expect(useDocument.getState().document.cues.map((cue) => cue.id)).toEqual(ids);
+  expect(useDocument.getState().selectedCueIds).toEqual([ids[1]]);
+});
+
+test("changing track clears the cue selection", () => {
+  const { ids, trackId } = withCues();
+  const other = useDocument.getState().addTrack(input);
+  useDocument.getState().selectTrack(trackId);
+  useDocument.getState().selectCues(ids);
+  useDocument.getState().selectTrack(trackId);
+  expect(useDocument.getState().selectedCueIds).toEqual(ids);
+  useDocument.getState().selectTrack(other);
+  expect(useDocument.getState().selectedCueIds).toEqual([]);
+});
+
+test("cues of a hidden type and cues of other tracks cannot be selected", () => {
+  const { ids, typeId, trackId } = withCues();
+  const other = useDocument.getState().addTrack(input);
+  const [elsewhere] = useDocument.getState().addCues([{ trackId: other, typeId, frame: 1 }]);
+  useDocument.getState().selectTrack(trackId);
+  useDocument.getState().selectCues([...ids, elsewhere ?? "", "nope"]);
+  expect(useDocument.getState().selectedCueIds).toEqual(ids);
+  useDocument.getState().setCueTypeHidden(typeId, true);
+  expect(useDocument.getState().selectedCueIds).toEqual([]);
+});
+
+test("pasting and adding types report what they did", () => {
+  const { ids, trackId } = withCues();
+  const store = useDocument.getState();
+  expect(store.addCueType("Lasers")).not.toBeNull();
+  expect(useDocument.getState().addCueType("lasers")).toBeNull();
+  expect(useDocument.getState().addTemplateTypes([{ name: "Smoke", color: "#112233" }])).toBe(1);
+  const clip = useDocument.getState().copyClip(ids);
+  const before = useDocument.getState().history.past.length;
+  const pasted = useDocument
+    .getState()
+    .pasteClip(clip as NonNullable<typeof clip>, trackId, 100, 105);
+  expect(pasted.ids).toHaveLength(1);
+  expect(pasted.skipped).toBe(1);
+  expect(useDocument.getState().history.past.length).toBe(before + 1);
+});

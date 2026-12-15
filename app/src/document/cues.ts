@@ -1,0 +1,256 @@
+import { numberSeries } from "./cueText";
+import { checkCueTypeName, findCueTypeByName } from "./cueTypes";
+import type { Cue, CueType, FrameRate, ProjectDocument } from "./model";
+import { frameAtRate } from "./tracks";
+
+export interface NewCue {
+  trackId: string;
+  typeId: string;
+  frame: number;
+  label?: string;
+  number?: string | null;
+  fadeUp?: number | null;
+  fadeDown?: number | null;
+  fadeToNext?: boolean;
+  note?: string;
+}
+
+export type CuePatch = Partial<
+  Pick<Cue, "label" | "number" | "note" | "fadeUp" | "fadeDown" | "fadeToNext">
+>;
+
+export interface ClipCue {
+  type: { name: string; color: string };
+  offsetFrames: number;
+  label: string;
+  number: string | null;
+  fadeUp: number | null;
+  fadeDown: number | null;
+  fadeToNext: boolean;
+  note: string;
+}
+
+export interface CueClip {
+  rate: FrameRate;
+  cues: ClipCue[];
+}
+
+function cueFrom(input: NewCue, id: string): Cue {
+  return {
+    id,
+    trackId: input.trackId,
+    frame: input.frame,
+    typeId: input.typeId,
+    label: input.label ?? "",
+    number: input.number ?? null,
+    fadeUp: input.fadeUp ?? null,
+    fadeDown: input.fadeDown ?? null,
+    fadeToNext: input.fadeToNext ?? false,
+    note: input.note ?? "",
+  };
+}
+
+export function addCues(
+  doc: ProjectDocument,
+  cues: readonly NewCue[],
+  newId: () => string,
+): { doc: ProjectDocument; ids: string[] } {
+  const tracks = new Set(doc.tracks.map((track) => track.id));
+  const types = new Set(doc.cueTypes.map((type) => type.id));
+  const added = cues
+    .filter(
+      (cue) =>
+        tracks.has(cue.trackId) &&
+        types.has(cue.typeId) &&
+        Number.isInteger(cue.frame) &&
+        cue.frame >= 0,
+    )
+    .map((cue) => cueFrom(cue, newId()));
+  if (added.length === 0) return { doc, ids: [] };
+  return { doc: { ...doc, cues: [...doc.cues, ...added] }, ids: added.map((cue) => cue.id) };
+}
+
+export function findCueAt(
+  doc: ProjectDocument,
+  trackId: string,
+  typeId: string,
+  frame: number,
+): Cue | undefined {
+  return doc.cues.find(
+    (cue) => cue.trackId === trackId && cue.typeId === typeId && cue.frame === frame,
+  );
+}
+
+function lockedTypes(doc: ProjectDocument): Set<string> {
+  return new Set(doc.cueTypes.filter((type) => type.locked).map((type) => type.id));
+}
+
+/** The ids that exist and whose type is not locked, once each, in the order given. */
+export function editableCueIds(doc: ProjectDocument, ids: readonly string[]): string[] {
+  const locked = lockedTypes(doc);
+  const editable = new Set(doc.cues.filter((cue) => !locked.has(cue.typeId)).map((cue) => cue.id));
+  return [...new Set(ids)].filter((id) => editable.has(id));
+}
+
+// The whole group moves by one delta, cut short where its first or last cue meets an end.
+export function groupDelta(cues: readonly Cue[], delta: number, maxFrame: number | null): number {
+  if (cues.length === 0) return 0;
+  const first = Math.min(...cues.map((cue) => cue.frame));
+  const last = Math.max(...cues.map((cue) => cue.frame));
+  const forward = maxFrame === null ? Number.POSITIVE_INFINITY : Math.max(0, maxFrame - last);
+  return Math.max(-first, Math.min(Math.trunc(delta), forward));
+}
+
+export function moveCues(
+  doc: ProjectDocument,
+  ids: readonly string[],
+  deltaFrames: number,
+  maxFrame: number | null,
+): ProjectDocument {
+  const moving = new Set(editableCueIds(doc, ids));
+  const delta = groupDelta(
+    doc.cues.filter((cue) => moving.has(cue.id)),
+    deltaFrames,
+    maxFrame,
+  );
+  if (delta === 0) return doc;
+  return {
+    ...doc,
+    cues: doc.cues.map((cue) => (moving.has(cue.id) ? { ...cue, frame: cue.frame + delta } : cue)),
+  };
+}
+
+export function copyCues(
+  doc: ProjectDocument,
+  ids: readonly string[],
+  deltaFrames: number,
+  maxFrame: number | null,
+  newId: () => string,
+): { doc: ProjectDocument; ids: string[] } {
+  const copying = new Set(editableCueIds(doc, ids));
+  const originals = doc.cues.filter((cue) => copying.has(cue.id));
+  const delta = groupDelta(originals, deltaFrames, maxFrame);
+  if (delta === 0) return { doc, ids: [] };
+  const copies = originals.map((cue) => ({ ...cue, id: newId(), frame: cue.frame + delta }));
+  return { doc: { ...doc, cues: [...doc.cues, ...copies] }, ids: copies.map((cue) => cue.id) };
+}
+
+export function removeCues(doc: ProjectDocument, ids: readonly string[]): ProjectDocument {
+  const removing = new Set(editableCueIds(doc, ids));
+  if (removing.size === 0) return doc;
+  return { ...doc, cues: doc.cues.filter((cue) => !removing.has(cue.id)) };
+}
+
+export function updateCue(doc: ProjectDocument, id: string, patch: CuePatch): ProjectDocument {
+  if (editableCueIds(doc, [id]).length === 0) return doc;
+  const current = doc.cues.find((cue) => cue.id === id);
+  const keys = Object.keys(patch) as (keyof CuePatch)[];
+  const same = keys.every((key) => patch[key] === undefined || patch[key] === current?.[key]);
+  if (!current || same) return doc;
+  return { ...doc, cues: doc.cues.map((cue) => (cue.id === id ? { ...cue, ...patch } : cue)) };
+}
+
+/** Writes start, start + step, … onto the cues in the order given; locked cues take no number. */
+export function renumberCues(
+  doc: ProjectDocument,
+  idsInOrder: readonly string[],
+  start: string,
+  step: string,
+): ProjectDocument {
+  const order = editableCueIds(doc, idsInOrder);
+  if (order.length === 0) return doc;
+  const numbers = numberSeries(start, step, order.length);
+  const numberOf = new Map(order.map((id, index) => [id, numbers[index] ?? null]));
+  return {
+    ...doc,
+    cues: doc.cues.map((cue) =>
+      numberOf.has(cue.id) ? { ...cue, number: numberOf.get(cue.id) ?? null } : cue,
+    ),
+  };
+}
+
+export function clipFromCues(doc: ProjectDocument, ids: readonly string[]): CueClip | null {
+  const wanted = new Set(ids);
+  const picked = doc.cues.filter((cue) => wanted.has(cue.id));
+  const track = doc.tracks.find((candidate) => candidate.id === picked[0]?.trackId);
+  if (!track) return null;
+  const types = new Map(doc.cueTypes.map((type) => [type.id, type]));
+  const cues = picked
+    .filter((cue) => cue.trackId === track.id && types.has(cue.typeId))
+    .sort((a, b) => a.frame - b.frame);
+  const first = cues[0];
+  if (!first) return null;
+  return {
+    rate: track.frameRate,
+    cues: cues.map((cue) => {
+      const type = types.get(cue.typeId) as CueType;
+      return {
+        type: { name: type.name, color: type.color },
+        offsetFrames: cue.frame - first.frame,
+        label: cue.label,
+        number: cue.number,
+        fadeUp: cue.fadeUp,
+        fadeDown: cue.fadeDown,
+        fadeToNext: cue.fadeToNext,
+        note: cue.note,
+      };
+    }),
+  };
+}
+
+export function pasteClip(
+  doc: ProjectDocument,
+  clip: CueClip,
+  trackId: string,
+  atFrame: number,
+  maxFrame: number | null,
+  newId: () => string,
+): { doc: ProjectDocument; ids: string[]; skipped: number } {
+  const track = doc.tracks.find((candidate) => candidate.id === trackId);
+  if (!track) return { doc, ids: [], skipped: clip.cues.length };
+  let cueTypes = doc.cueTypes;
+  const pasted: Cue[] = [];
+  let skipped = 0;
+  for (const item of clip.cues) {
+    const frame = atFrame + frameAtRate(item.offsetFrames, clip.rate, track.frameRate);
+    const current = { ...doc, cueTypes };
+    let type = findCueTypeByName(current, item.type.name);
+    const fits = frame >= 0 && (maxFrame === null || frame <= maxFrame);
+    if (!fits || type?.locked || (!type && checkCueTypeName(current, item.type.name) !== null)) {
+      skipped += 1;
+      continue;
+    }
+    if (!type) {
+      type = {
+        id: newId(),
+        name: item.type.name.trim(),
+        color: item.type.color,
+        hidden: false,
+        locked: false,
+      };
+      cueTypes = [...cueTypes, type];
+    }
+    pasted.push(
+      cueFrom(
+        {
+          trackId,
+          typeId: type.id,
+          frame,
+          label: item.label,
+          number: item.number,
+          fadeUp: item.fadeUp,
+          fadeDown: item.fadeDown,
+          fadeToNext: item.fadeToNext,
+          note: item.note,
+        },
+        newId(),
+      ),
+    );
+  }
+  if (pasted.length === 0) return { doc, ids: [], skipped };
+  return {
+    doc: { ...doc, cueTypes, cues: [...doc.cues, ...pasted] },
+    ids: pasted.map((cue) => cue.id),
+    skipped,
+  };
+}

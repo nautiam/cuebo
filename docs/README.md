@@ -30,4 +30,6 @@ the way they are; the documents above describe how things are now.
 | [Design spec](superpowers/specs/2026-12-15-cue-timecode-app-design.md) | Purpose, goals, limits on following CuePoints, architecture, interface, data, phases. |
 | [Plan: timecode core and probe](superpowers/plans/2026-12-15-timecode-core-and-probe.md) | The build plan for the `timecode` crate and `tc-probe`. |
 | [Plan: app shell and project](superpowers/plans/2026-12-15-app-shell-and-project.md) | The build plan for the desktop app as it is now. |
+| [Plan: cues, templates, import and export, backup](superpowers/plans/2026-12-15-cues-and-exchange.md) | The build plan for cues and everything around them. Written, not built yet. |
 | [Parity checklist: app shell](parity/vo-ung-dung.md) | Screen by screen against CuePoints' public documentation. |
+| [Parity checklist: cues](parity/cue.md) | The same for cue types, the cue table, templates, import, export and backup. |

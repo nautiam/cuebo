@@ -5,7 +5,7 @@
   min-height: 640px;
   grid-template-columns: var(--track-column) minmax(0, 1fr) var(--side-column);
   grid-template-rows:
-    var(--cue-bar-height) minmax(0, 3fr) minmax(0, 2fr)
+    var(--cue-bar-height) minmax(0, var(--timeline-fr, 3fr)) minmax(0, var(--lower-fr, 2fr))
     var(--transport-height);
   grid-template-areas:
     "tracks cues side"
@@ -40,7 +40,42 @@
 
 .region-lower {
   grid-area: lower;
+  position: relative;
   background: var(--bg);
+}
+
+.lower-panel {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.lower-panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* Sits over the border under the waveform: 7 px to grab, the border stays 1 px. */
+.panel-divider {
+  position: absolute;
+  z-index: 2;
+  top: -4px;
+  left: 0;
+  right: 0;
+  height: 7px;
+  cursor: row-resize;
+}
+
+.panel-divider:hover,
+.panel-divider:focus-visible {
+  outline: none;
+  background: linear-gradient(
+    transparent 3px,
+    var(--accent) 3px,
+    var(--accent) 4px,
+    transparent 4px
+  );
 }
 
 .region-side {

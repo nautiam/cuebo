@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { MemoryBackend } from "../backend/memory";
 import type { MediaAnalysis } from "../backend/port";
 import { useDocument } from "../document/store";
-import { useSettings } from "../settings/store";
+import { updateSection, useSettings } from "../settings/store";
 import { installPageGuards } from "../shell/guards";
 import { openApp, sampleProject } from "../test/app";
 import { sampleAtFrame } from "../timecode/timecode";
@@ -239,4 +239,62 @@ test("the Settings button and Mod+, ask for the settings", async () => {
   act(() => useUi.setState({ settingsOpen: false }));
   await user.keyboard("{Control>},{/Control}");
   expect(useUi.getState().settingsOpen).toBe(true);
+});
+
+test("Go to End puts the playhead on the end of the track", async () => {
+  const { user, position } = await openTrack();
+  await user.click(bar().getByRole("button", { name: "Go to end" }));
+  // Where playback stops, so Play from there starts the track again.
+  expect(position()).toBe(2880000);
+});
+
+async function twoTracks(skipToStart: boolean) {
+  const backend = new MemoryBackend();
+  backend.seedMedia("/music/long.wav", silence(48000, 60));
+  backend.seedMedia("/music/short.wav", silence(44100, 5));
+  const doc = sampleProject(["/music/long.wav", "/music/short.wav", "/music/other.wav"]);
+  const [, second] = doc.tracks;
+  if (second) second.preRollSeconds = 2;
+  const app = await openApp(doc, backend);
+  const { transport } = app.services;
+  await waitFor(() => expect(transport.getState().sampleRate).toBe(48000));
+  await act(() => updateSection("tracks", { skipToStartOnChange: skipToStart }));
+  const select = async (index: number) => {
+    const id = doc.tracks[index]?.id ?? null;
+    act(() => useDocument.getState().selectTrack(id));
+    await waitFor(() => expect(transport.getState().trackId).toBe(id));
+  };
+  return { transport, doc, select };
+}
+
+test("with go-to-start off, changing track keeps the time position", async () => {
+  const { transport, select } = await twoTracks(false);
+  act(() => transport.seek(12 * 48000 + 700));
+  await select(2);
+  // 12 s and 700 samples, put on the nearest frame of the 48 kHz, 30 fps track.
+  await waitFor(() => expect(transport.getState().positionSamples).toBe(12 * 48000));
+  await select(1);
+  // The 5 s track ends sooner: the playhead stops at its end.
+  await waitFor(() => expect(transport.getState().sampleRate).toBe(44100));
+  await waitFor(() => expect(transport.getState().positionSamples).toBe(5 * 44100));
+});
+
+test("with go-to-start on, changing track goes to the start of the pre-roll", async () => {
+  const { transport, select } = await twoTracks(true);
+  act(() => transport.seek(12 * 48000));
+  await select(1);
+  await waitFor(() => expect(transport.getState().sampleRate).toBe(44100));
+  expect(transport.getState().positionSamples).toBe(-2 * 44100);
+});
+
+test("editing a track's pre-roll still puts the playhead at the start", async () => {
+  const { transport, doc } = await twoTracks(false);
+  act(() => transport.seek(12 * 48000));
+  const id = doc.tracks[0]?.id ?? "";
+  act(() =>
+    useDocument
+      .getState()
+      .setTrackTiming(id, { frameRate: "30", offsetFrames: 0, preRollSeconds: 3 }),
+  );
+  await waitFor(() => expect(transport.getState().positionSamples).toBe(-3 * 48000));
 });

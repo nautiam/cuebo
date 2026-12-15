@@ -10,10 +10,14 @@ export function ErrorBanner() {
   const notice = useSession((state) => state.notice);
   const recents = useSettings((state) => state.settings.recentProjects);
   if (!notice) return null;
-  if (notice.kind === "skipped") {
+  if (notice.kind === "skipped" || notice.kind === "info") {
+    const text =
+      notice.kind === "info"
+        ? t(notice.key, notice.values ?? {})
+        : t("tracks.skipped", { count: notice.count });
     return (
       <div className="banner banner-info" role="status">
-        <div className="banner-text">{t("tracks.skipped", { count: notice.count })}</div>
+        <div className="banner-text">{text}</div>
         <button type="button" className="button" onClick={lifecycle.dismissNotice}>
           {t("errors.dismiss")}
         </button>

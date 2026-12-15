@@ -1,0 +1,167 @@
+import { act } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import type { Cue, ProjectDocument } from "../backend/port";
+import { useDocument } from "../document/store";
+import { useSession } from "../project/session";
+import { cueOf, openTrack, songProject } from "../test/cues";
+import { createMockTransport } from "../transport/mock";
+import { CUE_MIME, installCueClipboard } from "./clipboard";
+
+const transport = createMockTransport(() => 0);
+const SAMPLES_PER_FRAME = 1600;
+let uninstall: () => void = () => {};
+
+const store = () => useDocument.getState();
+const cues = () => store().document.cues;
+
+function fire(type: "copy" | "cut" | "paste", data = new Map<string, string>(), target?: Element) {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", {
+    value: {
+      setData: (format: string, value: string) => data.set(format, value),
+      getData: (format: string) => data.get(format) ?? "",
+    },
+  });
+  act(() => {
+    (target ?? document.body).dispatchEvent(event);
+  });
+  return { data, prevented: event.defaultPrevented };
+}
+
+async function open(build: (doc: ProjectDocument) => Cue[], tracks = 1) {
+  const base = songProject(tracks);
+  const doc = { ...base, cues: build(base) };
+  await openTrack(doc, transport);
+  return doc;
+}
+
+beforeEach(() => {
+  transport.load(null);
+  uninstall = installCueClipboard({ transport });
+});
+
+afterEach(() => {
+  uninstall();
+  document.body.replaceChildren();
+});
+
+test("copy puts the selected cues on the clipboard and leaves them", async () => {
+  await open((doc) => [
+    cueOf(doc, "a", 30, 0, { label: "Go\tnow" }),
+    cueOf(doc, "b", 40, 1),
+    cueOf(doc, "c", 50, 1),
+  ]);
+  act(() => store().selectCues(["b", "a"]));
+  const { data, prevented } = fire("copy");
+  expect(prevented).toBe(true);
+  expect(JSON.parse(data.get(CUE_MIME) ?? "").cues).toHaveLength(2);
+  const lines = (data.get("text/plain") ?? "").split("\n");
+  expect(lines).toHaveLength(2);
+  expect(lines[0]?.split("\t")).toEqual(["song0", "00:00:01:00", "", "Lighting", "Go now", "", ""]);
+  expect(cues()).toHaveLength(3);
+});
+
+test("cut removes them, except locked ones", async () => {
+  const doc = await open((doc) => [cueOf(doc, "a", 30, 0), cueOf(doc, "b", 40, 1)]);
+  act(() => store().setCueTypeLocked(doc.cueTypes[1]?.id ?? "", true));
+  act(() => store().selectCues(["a", "b"]));
+  const { data } = fire("cut");
+  expect(JSON.parse(data.get(CUE_MIME) ?? "").cues).toHaveLength(2);
+  expect(cues().map((cue) => cue.id)).toEqual(["b"]);
+});
+
+test("paste lands the earliest cue on the playhead, on the selected track, and selects the pasted cues", async () => {
+  const doc = await open((doc) => [cueOf(doc, "a", 30, 0), cueOf(doc, "b", 40, 1)], 2);
+  act(() => store().selectCues(["a", "b"]));
+  const { data } = fire("copy");
+  act(() => store().selectTrack(doc.tracks[1]?.id ?? null));
+  transport.seek(100 * SAMPLES_PER_FRAME);
+  const { prevented } = fire("paste", data);
+  expect(prevented).toBe(true);
+  const pasted = cues().filter((cue) => cue.trackId === doc.tracks[1]?.id);
+  expect(pasted.map((cue) => cue.frame)).toEqual([100, 110]);
+  expect(store().selectedCueIds).toEqual(pasted.map((cue) => cue.id));
+});
+
+test("paste past the end of the track says how many were left out", async () => {
+  await open((doc) => [cueOf(doc, "a", 30), cueOf(doc, "b", 100)]);
+  act(() => store().selectCues(["a", "b"]));
+  const { data } = fire("copy");
+  transport.seek(1750 * SAMPLES_PER_FRAME);
+  fire("paste", data);
+  expect(cues().map((cue) => cue.frame)).toEqual([30, 100, 1750]);
+  expect(useSession.getState().notice).toEqual({
+    kind: "info",
+    key: "cues.pasteSkipped",
+    values: { count: 1 },
+  });
+});
+
+test("a copy whose cue data was dropped still pastes from memory", async () => {
+  await open((doc) => [cueOf(doc, "a", 30)]);
+  act(() => store().selectCues(["a"]));
+  const { data } = fire("copy");
+  data.delete(CUE_MIME);
+  transport.seek(200 * SAMPLES_PER_FRAME);
+  fire("paste", data);
+  expect(cues().map((cue) => cue.frame)).toEqual([30, 200]);
+});
+
+test("copy and paste in a text field are left to the text", async () => {
+  await open((doc) => [cueOf(doc, "a", 30)]);
+  act(() => store().selectCues(["a"]));
+  const field = document.createElement("input");
+  document.body.append(field);
+  field.focus();
+  const copied = fire("copy", new Map(), field);
+  expect(copied.prevented).toBe(false);
+  expect(copied.data.size).toBe(0);
+  field.blur();
+  const { data } = fire("copy");
+  field.focus();
+  expect(fire("paste", data, field).prevented).toBe(false);
+  expect(cues()).toHaveLength(1);
+});
+
+test("pasting text that is not cues does nothing", async () => {
+  await open((doc) => [cueOf(doc, "a", 30)]);
+  const text = fire("paste", new Map([["text/plain", "hello"]]));
+  const junk = fire("paste", new Map([[CUE_MIME, '{"rate":"30","cues":[{"oops":1}]}']]));
+  expect([text.prevented, junk.prevented]).toEqual([false, false]);
+  expect(cues()).toHaveLength(1);
+});
+
+test("a clip the project file would refuse is not pasted", async () => {
+  await open((doc) => [cueOf(doc, "a", 30)]);
+  act(() => store().selectCues(["a"]));
+  const { data } = fire("copy");
+  const good = JSON.parse(data.get(CUE_MIME) ?? "");
+  const spoiled = [
+    (cue: Record<string, unknown>) => ({ ...cue, type: { ...(cue.type as object), color: "red" } }),
+    (cue: Record<string, unknown>) => ({ ...cue, fadeUp: -1 }),
+    (cue: Record<string, unknown>) => ({ ...cue, fadeDown: 3601 }),
+    (cue: Record<string, unknown>) => ({ ...cue, number: "one" }),
+  ];
+  transport.seek(200 * SAMPLES_PER_FRAME);
+  for (const spoil of spoiled) {
+    const clip = { ...good, cues: good.cues.map(spoil) };
+    // Plain text that matches nothing, so the remembered copy is not used instead.
+    const pasted = fire(
+      "paste",
+      new Map([
+        [CUE_MIME, JSON.stringify(clip)],
+        ["text/plain", "x"],
+      ]),
+    );
+    expect(pasted.prevented).toBe(false);
+  }
+  expect(cues()).toHaveLength(1);
+  fire(
+    "paste",
+    new Map([
+      [CUE_MIME, JSON.stringify(good)],
+      ["text/plain", "x"],
+    ]),
+  );
+  expect(cues()).toHaveLength(2);
+});

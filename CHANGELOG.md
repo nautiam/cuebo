@@ -37,6 +37,65 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - Installers from CI for Windows (x64), macOS (Apple silicon and Intel) and Linux
   (`.deb`, `.rpm`, AppImage). They are not signed.
 
+**Cues** (2026-12-16)
+
+- Cue type bar above the waveform: one key per shown type, coloured, with its drop key
+  (1 to 9, 0) on the first ten. Click a type to drop a cue of that type at the playhead on
+  the selected track; in the pre-roll the cue goes on the first frame of the music. A
+  second drop of the same type on the same frame selects the cue already there.
+- Solo: Alt/Option-click a type to show only it; Alt/Option-click others to add or remove
+  them. **S** leaves solo; Alt/Option-click on **S** clears the choice and stays in solo.
+  Solo ends when you change track or open the cue type editor.
+- *Cue Types* dialog (from the **⋯** menu of the bar): add, rename, recolour, hide, lock,
+  reorder and delete types. Names are unique, ignoring case, and up to 40 characters.
+  Deleting a type that has cues asks first and says how many go with it. A locked type
+  cannot be deleted until it is unlocked.
+- Cues on the waveform: a pin and a line in the type's colour, and a shaded triangle for
+  the fade. Click to select, Cmd/Ctrl-click to add or remove, Shift-click for a range.
+  Drag to move every selected cue by whole frames (the group stops at the start and end
+  of the track); Alt/Option-drag copies them. The playhead follows the drag (Ctrl swaps
+  this for one drag). Cues of a locked type do not move. A click on the empty waveform
+  clears the selection.
+- Cue list beside the waveform: TIME (with the track's offset), CUE, CUE TYPE, LABEL,
+  FADE and NOTE, in time order. The row of the cue at or before the playhead is marked
+  and kept in view while playing. Click a time to move the playhead there. Double-click
+  or press Enter on a cell to edit it; Enter applies, Escape cancels, Tab and the up and
+  down arrows apply and move. Type `10+1` in a CUE cell to number that cue and the cues
+  of its type below it (or the selected cues) 10, 11, 12…; type `+` in FADE to fade to
+  the next cue of the type, or `1/2` for 1 second up and 2 down. Drag a column edge to
+  resize it; the width is kept in the settings.
+- Cue keys: 1 to 9 and 0 drop a cue of the first ten shown types; ↑ / ↓ go to the
+  previous or next cue and select it; `S` brings the selected cues to the playhead;
+  `L` and `F` open the label or fade of the selected cue (or the one at the playhead);
+  Delete removes the selected cues; Mod+A selects every cue in the list; Alt+arrow moves
+  the selected cues and the playhead together, by the playhead steps.
+- Cut, copy and paste of cues (Mod+X, Mod+C, Mod+V, or the Edit menu). Pasted cues land
+  with their first cue on the playhead of the selected track. Copied cues are also put on
+  the clipboard as tab-separated text, so they can be pasted into a spreadsheet.
+- *Go to Cue* (Mod+G): type a cue number to move the playhead to that cue.
+- Label cues when they are created (Mod+Alt+L) and pause playback while you type in a
+  cue (Mod+Alt+P). Both are off at first.
+- Countdown: under the clock, the time to the next cue and since the previous one; above
+  the track details, the next cue's type, number and label with a large countdown that
+  takes the type's colour in the last five seconds.
+- Timeline Breakdown (Mod+T): one lane per shown cue type under the waveform, lined up
+  with it as you zoom and scroll. Click a mark to select its cue and move the playhead
+  there.
+- Drag the edge under the waveform, or focus it and press ↑ or ↓, to give the waveform
+  between 30 % and 80 % of the height. The share is kept in the settings.
+- Settings > Cues: label on create, pause while labelling, default fade, countdown,
+  return to start on stop, auto-scroll, playhead follows a dragged cue, row height, and
+  which of CUE, FADE and NOTE show and in what order (with Reset Order and Reset Widths).
+  Settings > Tracks adds track numbering and going to the start when changing tracks.
+- Dialogs keep Tab inside them, and Escape closes only the dialog on top.
+- Pasting skips cues another program wrote with a colour, fade or number the project
+  file would refuse, and AltGr characters typed in a text field no longer work as
+  shortcuts.
+- The track dialog has Duplicate Track (the copy comes after the original, with its
+  cues), Previous Track and Next Track. Go to End is on the playback bar. With going to
+  the start turned off, changing track keeps the time position. The track list follows
+  the track numbering setting.
+
 **Timecode library and hardware probe** (2026-12-15)
 
 - `timecode` crate: SMPTE timecode maths for 24, 25, 29.97 drop-frame and 30 fps, an LTC
@@ -60,6 +119,9 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   the browser menu is shown only in text fields.
 - *Save As* with a name typed without `.cuebo` no longer replaces an existing project of
   that name without asking.
+- A bad value in `settings.json` resets only its own part of the settings (cues, backup,
+  shortcuts and so on), so the language and the recent list survive. Settings changed
+  quickly one after another are written in that order.
 
 ### Security
 

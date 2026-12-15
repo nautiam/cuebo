@@ -11,7 +11,8 @@ import type { MediaAnalysis, Track } from "../backend/port";
 import { useDocument } from "../document/store";
 import { useUi } from "../panels/ui";
 import { type MediaState, useTrackMedia } from "../project/mediaCache";
-import { nearestFrameSample } from "../timecode/timecode";
+import { frameAtSample, nearestFrameSample } from "../timecode/timecode";
+import { CueLayer } from "./CueLayer";
 import {
   clampView,
   type Extent,
@@ -30,6 +31,7 @@ import { paintRuler, paintWaveform, prepare, readTheme } from "./paint";
 import { buildLevels, peakColumns } from "./peaks";
 import { rulerTicks } from "./ruler";
 import "./timeline.css";
+import { useTimelineView } from "./viewStore";
 
 const RULER_HEIGHT = 24;
 const WHEEL_ZOOM = 0.002;
@@ -40,6 +42,7 @@ const LINE_PX = 16;
 export interface TimelineProps {
   positionSamples: number;
   onSeek(sample: number): void;
+  onEditCue?(cueId: string): void;
   playing?: boolean;
 }
 
@@ -84,7 +87,10 @@ interface WaveformProps extends TimelineProps {
   analysis: MediaAnalysis;
 }
 
-function Waveform({ track, analysis, positionSamples, onSeek, playing = false }: WaveformProps) {
+const noEdit = () => {};
+
+function Waveform(props: WaveformProps) {
+  const { track, analysis, positionSamples, onSeek, onEditCue = noEdit, playing = false } = props;
   const main = useRef<HTMLDivElement>(null);
   const ruler = useRef<HTMLCanvasElement>(null);
   const wave = useRef<HTMLCanvasElement>(null);
@@ -107,6 +113,11 @@ function Waveform({ track, analysis, positionSamples, onSeek, playing = false }:
     if (size.width <= 0) return null;
     return zoom ? clampView({ ...zoom, widthPx: size.width }, extent) : fitAll(extent, size.width);
   }, [zoom, size.width, extent]);
+
+  useEffect(() => {
+    useTimelineView.setState({ view, sampleRate });
+  }, [view, sampleRate]);
+  useEffect(() => () => useTimelineView.setState({ view: null }), []);
 
   const following = useRef(true);
   const wasPlaying = useRef(playing);
@@ -169,6 +180,7 @@ function Waveform({ track, analysis, positionSamples, onSeek, playing = false }:
     () => (view ? peakColumns(levels, view, pixelRatio) : null),
     [levels, view, pixelRatio],
   );
+  const maxFrame = frameAtSample(Math.max(0, analysis.frames - 1), sampleRate, track.frameRate);
   const waveHeight = Math.max(size.height - RULER_HEIGHT, 0);
 
   useLayoutEffect(() => {
@@ -225,7 +237,24 @@ function Waveform({ track, analysis, positionSamples, onSeek, playing = false }:
           />
         </div>
         <div className="timeline-wave">
-          <canvas ref={wave} data-testid="timeline-wave" onPointerDown={seek} />
+          <canvas
+            ref={wave}
+            data-testid="timeline-wave"
+            onPointerDown={(event) => {
+              if (event.button === 0) useDocument.getState().selectCues([]);
+              seek(event);
+            }}
+          />
+          {view ? (
+            <CueLayer
+              view={view}
+              track={track}
+              sampleRate={sampleRate}
+              maxFrame={maxFrame}
+              onSeek={onSeek}
+              onEdit={onEditCue}
+            />
+          ) : null}
         </div>
         {view && playheadX >= 0 && playheadX <= view.widthPx ? (
           <div className="timeline-playhead" style={{ transform: `translateX(${playheadX}px)` }} />

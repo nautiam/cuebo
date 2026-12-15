@@ -44,9 +44,9 @@ the LTC decodes back without a wrong frame.
 | Audio playback | Next: waits on the probe results |
 | Timecode out: LTC, MIDI Timecode, Art-Net | The encoders are in the `timecode` crate; sending waits on the audio engine |
 | Channel routing on one audio device | Not started |
-| Cue types and the cue table | Not started (the file format already carries them) |
-| CSV and TAB import and export | Not started |
-| Backup, templates | Not started |
+| Cue types and the cue table | Planned, not built (the file format already carries them) |
+| CSV and TAB import and export | Planned, not built |
+| Backup, templates | Planned, not built |
 
 ### 1B. Running a show
 

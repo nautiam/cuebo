@@ -1,0 +1,31 @@
+import { findCueAt } from "../document/cues";
+import { useDocument } from "../document/store";
+import type { Services } from "../services";
+import { useSettings } from "../settings/store";
+import { playheadFrame, selectedTrackBounds } from "./bounds";
+import { beginEdit, useCueSession } from "./session";
+
+/** Drops a cue at the playhead and selects it; a cue of that type already there is selected instead. */
+export function dropCue(typeId: string, reach: Pick<Services, "transport">): string | null {
+  const bounds = selectedTrackBounds();
+  if (!bounds) return null;
+  const store = useDocument.getState();
+  const type = store.document.cueTypes.find((candidate) => candidate.id === typeId);
+  const solo = useCueSession.getState().solo;
+  if (!type || type.hidden || type.locked) return null;
+  if (solo !== null && !solo.includes(typeId)) return null;
+
+  const trackId = bounds.track.id;
+  const frame = playheadFrame(reach.transport, bounds);
+  const existing = findCueAt(store.document, trackId, typeId, frame);
+  if (existing) {
+    store.selectCues([existing.id], existing.id);
+    return existing.id;
+  }
+  const { defaultFadeSeconds, labelOnCreate } = useSettings.getState().settings.cues;
+  const [id] = store.addCues([{ trackId, typeId, frame, fadeUp: defaultFadeSeconds }]);
+  if (!id) return null;
+  useDocument.getState().selectCues([id], id);
+  if (labelOnCreate) beginEdit(id, "label", reach);
+  return id;
+}

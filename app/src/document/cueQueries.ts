@@ -1,0 +1,72 @@
+import { exactFps } from "../timecode/timecode";
+import type { Cue, CueType, FrameRate, ProjectDocument } from "./model";
+
+export function shownTypes(doc: ProjectDocument): CueType[] {
+  return doc.cueTypes.filter((type) => !type.hidden);
+}
+
+/** The types the keys 1 to 9 and 0 drop a cue on. */
+export function dropSlots(doc: ProjectDocument): CueType[] {
+  return shownTypes(doc).slice(0, 10);
+}
+
+/** The cues a person sees for a track: time order, then cue type order, then file order. */
+export function trackCues(
+  doc: ProjectDocument,
+  trackId: string | null,
+  solo: readonly string[] | null,
+): Cue[] {
+  if (trackId === null) return [];
+  const order = new Map<string, number>();
+  shownTypes(doc).forEach((type, index) => {
+    if (solo === null || solo.includes(type.id)) order.set(type.id, index);
+  });
+  return doc.cues
+    .filter((cue) => cue.trackId === trackId && order.has(cue.typeId))
+    .sort((a, b) => a.frame - b.frame || (order.get(a.typeId) ?? 0) - (order.get(b.typeId) ?? 0));
+}
+
+// Both expect `cues` in time order, as trackCues returns them.
+export function nextCueIndex(cues: readonly Cue[], frame: number): number {
+  let low = 0;
+  let high = cues.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if ((cues[middle]?.frame ?? 0) <= frame) low = middle + 1;
+    else high = middle;
+  }
+  return low < cues.length ? low : -1;
+}
+
+export function currentCueIndex(cues: readonly Cue[], frame: number): number {
+  const next = nextCueIndex(cues, frame);
+  return (next < 0 ? cues.length : next) - 1;
+}
+
+export function cueByNumber(cues: readonly Cue[], number: string): Cue | undefined {
+  const wanted = Number(number);
+  return cues.find((cue) => cue.number !== null && Number(cue.number) === wanted);
+}
+
+/** How many frames the fade wedge of a cue covers on the waveform. */
+export function fadeFrames(cues: readonly Cue[], cue: Cue, rate: FrameRate): number {
+  if (cue.fadeToNext) {
+    const next = cues.find((other) => other.typeId === cue.typeId && other.frame > cue.frame);
+    return next ? next.frame - cue.frame : 0;
+  }
+  if (cue.fadeUp === null) return 0;
+  const [frames, seconds] = exactFps(rate);
+  return Math.floor((cue.fadeUp * frames) / seconds + 1e-9);
+}
+
+const pad = (value: number) => String(value).padStart(2, "0");
+
+/** Rounded down: "0.0s" only shows once the cue is less than a tenth away. */
+export function formatCountdown(seconds: number): string {
+  const time = Math.max(0, seconds);
+  if (time < 60) return `${(Math.floor(time * 10 + 1e-9) / 10).toFixed(1)}s`;
+  const whole = Math.floor(time);
+  const minutes = Math.floor(whole / 60);
+  if (minutes < 60) return `${minutes}:${pad(whole % 60)}`;
+  return `${Math.floor(minutes / 60)}:${pad(minutes % 60)}:${pad(whole % 60)}`;
+}

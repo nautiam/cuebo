@@ -1,0 +1,401 @@
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type MouseEvent,
+  memo,
+  type PointerEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { useTranslation } from "react-i18next";
+import type { Cue, CueType, SizedColumn, Track } from "../backend/port";
+import { type CellMove, type CellProblem, commitCell, nextCell, shownCells } from "../cues/cells";
+import { beginEdit, type CueCell, endEdit, useCueSession } from "../cues/session";
+import { currentCueIndex, trackCues } from "../document/cueQueries";
+import { formatFade } from "../document/cueText";
+import { useDocument } from "../document/store";
+import { useServices } from "../services";
+import { updateSection, useSettings } from "../settings/store";
+import { modKey } from "../shortcuts/platform";
+import {
+  formatTimecode,
+  frameAtSample,
+  sampleAtFrame,
+  timecodeFromFrameNumber,
+  wrapFrame,
+} from "../timecode/timecode";
+import { rangeBetween } from "../timeline/cueGeometry";
+import { trackPointer } from "../timeline/hooks";
+import type { Transport } from "../transport/port";
+import "./cueList.css";
+
+type Column = "time" | "type" | "label" | CueCell;
+
+const DEFAULT_WIDTHS: Record<SizedColumn, number> = {
+  time: 80,
+  number: 36,
+  type: 64,
+  fade: 40,
+  note: 56,
+};
+// All columns at their default widths fit the side panel.
+const LABEL_MIN_WIDTH = 72;
+const ROW_HEIGHTS = { small: 22, medium: 28, large: 36 } as const;
+
+function cellText(cue: Cue, cell: CueCell): string {
+  if (cell === "number") return cue.number ?? "";
+  if (cell === "fade") return formatFade(cue);
+  return cue[cell];
+}
+
+function timecodeOf(cue: Cue, track: Track): string {
+  const frame = wrapFrame(cue.frame + track.offsetFrames, track.frameRate);
+  return formatTimecode(timecodeFromFrameNumber(frame, track.frameRate));
+}
+
+// Only the index is read, so the list renders again when the current cue changes, not every frame.
+function useCurrentIndex(transport: Transport, cues: readonly Cue[], track: Track | undefined) {
+  const index = useCallback(() => {
+    const state = transport.getState();
+    if (!track || state.trackId !== track.id) return -1;
+    const frame = frameAtSample(state.positionSamples, state.sampleRate, track.frameRate);
+    return currentCueIndex(cues, frame);
+  }, [transport, cues, track]);
+  return useSyncExternalStore(transport.subscribe, index);
+}
+
+export function CueList() {
+  const { t } = useTranslation();
+  const { transport } = useServices();
+  const doc = useDocument((state) => state.document);
+  const trackId = useDocument((state) => state.selectedTrackId);
+  const selectedIds = useDocument((state) => state.selectedCueIds);
+  const solo = useCueSession((state) => state.solo);
+  const editing = useCueSession((state) => state.editing);
+  const settings = useSettings((state) => state.settings.cues);
+  const [resizing, setResizing] = useState<{ column: SizedColumn; width: number } | null>(null);
+  const rows = useRef(new Map<string, HTMLElement>());
+
+  const track = doc.tracks.find((candidate) => candidate.id === trackId);
+  const cues = useMemo(() => trackCues(doc, trackId, solo), [doc, trackId, solo]);
+  const cueIds = useMemo(() => cues.map((cue) => cue.id), [cues]);
+  const cells = useMemo(() => shownCells(settings.columns), [settings.columns]);
+  const columns: Column[] = useMemo(() => {
+    const tail = cells.filter((cell) => cell === "fade" || cell === "note");
+    return [
+      "time",
+      ...(cells.includes("number") ? (["number"] as const) : []),
+      "type",
+      "label",
+      ...tail,
+    ];
+  }, [cells]);
+  const current = useCurrentIndex(transport, cues, track);
+  const currentId = cues[current]?.id ?? null;
+
+  useEffect(() => {
+    if (!currentId || !settings.autoScroll || transport.getState().status !== "playing") return;
+    rows.current.get(currentId)?.scrollIntoView?.({ block: "nearest" });
+  }, [currentId, settings.autoScroll, transport]);
+
+  if (!track) return <p className="hint">{t("cueList.noTrack")}</p>;
+
+  const widthOf = (column: SizedColumn) =>
+    resizing?.column === column
+      ? resizing.width
+      : (settings.columnWidths[column] ?? DEFAULT_WIDTHS[column]);
+  const template = columns
+    .map((column) =>
+      column === "label" ? `minmax(${LABEL_MIN_WIDTH}px, 1fr)` : `${widthOf(column)}px`,
+    )
+    .join(" ");
+
+  const resize = (event: PointerEvent, column: SizedColumn) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = widthOf(column);
+    let width = startWidth;
+    trackPointer(
+      (move) => {
+        width = Math.min(600, Math.max(40, Math.round(startWidth + move.clientX - startX)));
+        setResizing({ column, width });
+      },
+      (end) => {
+        setResizing(null);
+        if (end.type === "pointercancel" || width === startWidth) return;
+        const widths = useSettings.getState().settings.cues.columnWidths;
+        void updateSection("cues", { columnWidths: { ...widths, [column]: width } });
+      },
+    );
+  };
+
+  const select = (event: MouseEvent, cue: Cue) => {
+    const store = useDocument.getState();
+    if (event.shiftKey) {
+      const anchor = store.cueAnchorId ?? cue.id;
+      store.selectCues(rangeBetween(cues, anchor, cue.id), anchor);
+    } else if (modKey(event)) {
+      const picked = store.selectedCueIds;
+      const has = picked.includes(cue.id);
+      store.selectCues(
+        has ? picked.filter((id) => id !== cue.id) : [...picked, cue.id],
+        has ? store.cueAnchorId : cue.id,
+      );
+    } else {
+      store.selectCues([cue.id], cue.id);
+    }
+  };
+
+  const seekTo = (cue: Cue) => {
+    const { sampleRate } = transport.getState();
+    transport.seek(sampleAtFrame(cue.frame, sampleRate, track.frameRate));
+  };
+
+  const move = (from: { cueId: string; cell: CueCell }, direction: CellMove) => {
+    const next = nextCell(cueIds, cells, from, direction);
+    if (!next || !beginEdit(next.cueId, next.cell, { transport })) endEdit({ transport });
+  };
+
+  const types = new Map(doc.cueTypes.map((type) => [type.id, type]));
+  return (
+    <div className="cue-list">
+      <table
+        className="cue-list-table"
+        // biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: cells are edited in place, which a grid is for
+        role="grid"
+        aria-label={t("cueList.label")}
+        style={
+          {
+            "--cue-columns": template,
+            "--row-height": `${ROW_HEIGHTS[settings.rowHeight]}px`,
+          } as CSSProperties
+        }
+      >
+        <thead>
+          <tr className="cue-list-head">
+            {columns.map((column) => (
+              <th key={column} scope="col" className="cue-list-header">
+                {t(`cueList.columns.${column}`)}
+                {column !== "label" ? (
+                  // biome-ignore lint/a11y/useSemanticElements: a drag handle, not a rule between sections
+                  <div
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label={t("cueList.resize", { column: t(`cueList.columns.${column}`) })}
+                    className="cue-list-resize"
+                    onPointerDown={(event) => resize(event, column)}
+                  />
+                ) : null}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {cues.map((cue) => (
+            <CueRow
+              key={cue.id}
+              cue={cue}
+              type={types.get(cue.typeId)}
+              track={track}
+              columns={columns}
+              current={cue.id === currentId}
+              selected={selectedIds.includes(cue.id)}
+              editingCell={editing?.cueId === cue.id ? editing.cell : null}
+              register={(element) => {
+                if (element) rows.current.set(cue.id, element);
+                else rows.current.delete(cue.id);
+              }}
+              onSelect={select}
+              onSeek={seekTo}
+              onMove={move}
+            />
+          ))}
+        </tbody>
+      </table>
+      {cues.length === 0 ? <p className="hint">{t("cueList.empty")}</p> : null}
+    </div>
+  );
+}
+
+interface CueRowProps {
+  cue: Cue;
+  type: CueType | undefined;
+  track: Track;
+  columns: readonly Column[];
+  current: boolean;
+  selected: boolean;
+  editingCell: CueCell | null;
+  register(element: HTMLElement | null): void;
+  onSelect(event: MouseEvent, cue: Cue): void;
+  onSeek(cue: Cue): void;
+  onMove(from: { cueId: string; cell: CueCell }, direction: CellMove): void;
+}
+
+const CueRow = memo(function CueRow(props: CueRowProps) {
+  const { cue, type, track, columns, current, selected, editingCell } = props;
+  const { t } = useTranslation();
+  const { transport } = useServices();
+  const locked = type?.locked ?? false;
+  const edit = (cell: CueCell) => beginEdit(cue.id, cell, { transport });
+
+  return (
+    <tr
+      ref={props.register}
+      className="cue-list-row"
+      data-cue-id={cue.id}
+      data-locked={locked ? "true" : undefined}
+      aria-selected={selected}
+      aria-current={current ? "true" : undefined}
+      onClick={(event) => props.onSelect(event, cue)}
+    >
+      {columns.map((column) => {
+        if (column === "time") {
+          return (
+            <td key={column} data-cell="time" className="cue-list-cell">
+              <button
+                type="button"
+                tabIndex={-1}
+                className="cue-list-time tabular"
+                onClick={() => props.onSeek(cue)}
+              >
+                {timecodeOf(cue, track)}
+              </button>
+            </td>
+          );
+        }
+        if (column === "type") {
+          return (
+            <td
+              key={column}
+              data-cell="type"
+              className="cue-list-cell cue-list-type"
+              style={{ "--type": type?.color } as CSSProperties}
+            >
+              {type?.name}
+            </td>
+          );
+        }
+        return (
+          <td
+            key={column}
+            data-cell={column}
+            tabIndex={-1}
+            className={`cue-list-cell cue-list-${column}`}
+            onDoubleClick={() => edit(column)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && event.target === event.currentTarget) {
+                event.preventDefault();
+                edit(column);
+              }
+            }}
+          >
+            {editingCell === column ? (
+              <CellEditor
+                cue={cue}
+                cell={column}
+                label={t(`cueList.columns.${column}`)}
+                onMove={props.onMove}
+              />
+            ) : (
+              cellText(cue, column)
+            )}
+          </td>
+        );
+      })}
+    </tr>
+  );
+});
+
+interface CellEditorProps {
+  cue: Cue;
+  cell: CueCell;
+  label: string;
+  onMove(from: { cueId: string; cell: CueCell }, direction: CellMove): void;
+}
+
+function CellEditor({ cue, cell, label, onMove }: CellEditorProps) {
+  const { t } = useTranslation();
+  const { transport } = useServices();
+  const [problem, setProblem] = useState<CellProblem | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const finished = useRef(false);
+  const from = { cueId: cue.id, cell };
+
+  useEffect(() => {
+    input.current?.focus();
+    input.current?.select();
+  }, []);
+
+  const close = () => {
+    finished.current = true;
+    const owner = input.current?.closest<HTMLElement>("td");
+    endEdit({ transport });
+    owner?.focus();
+  };
+  const apply = (): boolean => {
+    const found = commitCell(cue.id, cell, input.current?.value ?? "");
+    setProblem(found);
+    return found === null;
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    // Enter or an arrow here confirms what an input method is still composing.
+    if (event.nativeEvent.isComposing) return;
+    const direction: CellMove | null =
+      event.key === "Tab"
+        ? event.shiftKey
+          ? "previous"
+          : "next"
+        : event.key === "ArrowUp"
+          ? "up"
+          : event.key === "ArrowDown"
+            ? "down"
+            : null;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      if (apply()) close();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    } else if (direction) {
+      event.preventDefault();
+      if (!apply()) return;
+      finished.current = true;
+      onMove(from, direction);
+    }
+  };
+
+  return (
+    <>
+      <input
+        ref={input}
+        type="text"
+        className="cue-list-input"
+        aria-label={label}
+        aria-invalid={problem ? true : undefined}
+        defaultValue={cellText(cue, cell)}
+        onKeyDown={onKeyDown}
+        onClick={(event) => event.stopPropagation()}
+        onDoubleClick={(event) => event.stopPropagation()}
+        onBlur={() => {
+          // Leaving the cell keeps a good value and drops a refused one.
+          if (finished.current) return;
+          commitCell(cue.id, cell, input.current?.value ?? "");
+          finished.current = true;
+          endEdit({ transport });
+        }}
+      />
+      {problem ? (
+        <span className="cue-list-problem" role="alert">
+          {t(`cueList.problems.${problem}`)}
+        </span>
+      ) : null}
+    </>
+  );
+}

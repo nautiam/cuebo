@@ -13,9 +13,16 @@ If one of these gets in your way during a show, open an issue: an assumed defaul
 - A track can be renamed in place by double-clicking its name.
 - Settings has a Language section (English, Tiếng Việt) and a default pre-roll for new tracks.
 - On Windows and Linux, Cmd shortcuts use Ctrl, Option uses Alt, and Ctrl+Y also redoes.
-- While you type in a text field, undo, redo and Cmd/Ctrl + arrow belong to the text, not to the project or the playhead.
+- While you type in a text field, undo, redo, select all, cut, copy, paste and Cmd/Ctrl + arrow belong to the text, not to the project or the playhead.
+- Copied cues are also put on the clipboard as tab-separated text (Track, Time, Cue, Type, Label, Fade, Note), so they paste into a spreadsheet.
+- Mod+Alt+L and Mod+Alt+P say in a message which way they turned their setting.
 - Shortcuts rest while a dialog is open.
 - No import by OCR.
+- The cue type bar's **⋯** menu holds New Type and Edit Cue Types…; ordering, hiding, locking, renaming, colour and deleting are in the Cue Types dialog.
+- Two cue types cannot share a name (ignoring capitals): import, export and paste find a type by its name.
+- Numbering a selection in a row is done by typing `10+1` in a CUE cell with the rows selected, not from a right-click menu.
+- The CUE and FADE columns are shown or hidden in Settings > Cues only; there are no Tools menu toggles for them.
+- A locked cue type is saved in the project and protects its cues from every change, for everyone who opens the file.
 - On Windows, media on a network share (`\\server\share\…`) is found automatically only when the project file is on the same share. Otherwise map the share to a drive letter, or point Cuebo at the file again. This stops a project file made by someone else from making your computer log in to a server of their choosing.
 
 ## Assumed defaults
@@ -40,14 +47,46 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Several audio files dropped at once | one track each, in file-name order |
 | Changing the frame rate of a track | the offset keeps its timecode, and cues keep their place in time |
 | Audio files accepted | wav, mp3, flac, m4a, aac, ogg |
+| Cue types of a new project | Lighting, Sound, Video, Pyro, Choreo, Notes, Standby |
+| A hidden cue type | its cues leave the waveform and the cue list; the number keys of the types after it move up |
+| Deleting a cue type | deletes its cues too, after asking with their count; a locked type must be unlocked first |
+| A second cue of the same type on the same frame | selects the cue already there instead |
+| Dropping a cue in the pre-roll | the cue goes on the first frame of the music |
+| How a cue looks on the waveform | a pin and a line in the type's colour; a shaded triangle for the fade |
+| Double-click on a cue | opens its label for editing |
+| Click on the empty waveform | moves the playhead and clears the cue selection |
+| Playhead during a cue drag | follows the cue; Ctrl swaps this for one drag |
+| Columns shown in the cue list | CUE, FADE and NOTE all shown, in that order |
+| Auto-scroll of the cue list while playing | on |
+| Which row is marked as playing | the cue at or before the playhead |
+| `10+1` in a CUE cell | numbers that cue and the cues of its type below, or the selected cues |
+| "Next cue" for a `+` fade | the next cue of the same type |
+| Number of a new cue | empty |
+| TIME in the cue list | not typed; cues move by dragging |
+| Order of the cue list | always by time |
+| Key for each cue action | ↑ ↓ previous and next cue, `S` snap to playhead, `L` label, `F` fade, Delete and Backspace delete, Mod+A select all, Mod+G Go to Cue, Mod+T breakdown, Mod+Alt+L and Mod+Alt+P the two label settings, Alt + the playhead step keys move cues |
+| Holding a key down | repeats the playhead and cue steps and ↑ ↓; drops, deletes and toggles happen once |
+| Cue `L` and `F` work on | the one selected cue, otherwise the cue at or before the playhead |
+| `F` while the FADE column is hidden | does nothing |
+| Paste | onto the selected track, first cue on the playhead, pasted cues selected; types missing from the project are added |
+| Cues that do not fit when pasting | left out, with a message saying how many |
+| ↑ / ↓ with several cues on one frame | from the selected cue, walk the list one row at a time |
+| Alt+arrow at the end of the track | the cues stop at the end and the playhead moves by the same amount |
+| Pause while labelling | covers every cell of the list, not only the label; playback goes on only if the pause was Cuebo's |
+| Go to Cue | looks among the cues listed for the selected track |
+| Countdown | shown both under the clock (previous and next) and as a next-cue strip with a large count above the track details; it counts the cues the list shows, so solo narrows it |
+| Colour of the countdown | the next cue's type colour in its last five seconds |
+| Timeline Breakdown | takes the place of the track details; one lane per shown type in the bar's order; a click selects the cue and moves the playhead |
+| Waveform share of the height | 60 % at first, from 30 % to 80 %; ↑ and ↓ on the focused edge change it by 5 % |
 
 ## Not there yet
 
 - No sound and no timecode output: the playhead runs on a clock until the playback engine lands.
-- No cues, cue types, templates, import or export.
+- No templates, import or export.
 - One media slot per track (audio). The project file already has room for the other two.
-- Always jumps to the start when changing tracks; track numbering display, track duplication, Edit All Tracks, Skip to End and waveform height are not available.
+- No Edit All Tracks: the track dialog changes one track at a time, with Previous Track and Next Track to go through them.
+- Go to End has a button and no default key.
 - Shortcuts cannot be reassigned.
-- Settings has only the Tracks and Language sections.
+- Settings has only the Cues, Tracks and Language sections.
 - At the deepest zoom the waveform is drawn in steps of 256 samples.
 - The builds are not signed, so Windows and macOS warn before the first run.

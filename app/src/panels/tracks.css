@@ -50,6 +50,10 @@
   border-radius: 2px;
 }
 
+.track-row[data-numbering="numberOnly"] .track-warning {
+  margin-left: auto;
+}
+
 .track-name {
   flex: 1;
   min-width: 0;
@@ -186,4 +190,10 @@
 
 .details-status .button {
   margin-left: var(--space-2);
+}
+
+.track-steps {
+  display: flex;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
 }

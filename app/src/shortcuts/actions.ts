@@ -1,25 +1,102 @@
+import type { FrameRate } from "../backend/port";
+import { selectedTrackBounds } from "../cues/bounds";
+import { dropCue } from "../cues/drop";
+import { activeCue, beginEdit, type CueCell, useCueSession } from "../cues/session";
+import { dropSlots, nextCueIndex, trackCues } from "../document/cueQueries";
+import { editableCueIds, groupDelta } from "../document/cues";
 import { useDocument } from "../document/store";
 import { useUi } from "../panels/ui";
 import { useSession } from "../project/session";
 import type { Services } from "../services";
-import { updateSettings, useSettings } from "../settings/store";
+import { updateSection, updateSettings, useSettings } from "../settings/store";
 import { frameAtSample, nominalFps, sampleAtFrame } from "../timecode/timecode";
-import type { Action } from "./keymap";
-
-const NUDGE_FRAMES = { Small: 1, Medium: 10 } as const;
-const NUDGE_LARGE_SECONDS = 5;
+import type { Action, DropAction } from "./keymap";
 
 type Reach = Pick<Services, "transport" | "lifecycle">;
+type Size = "small" | "medium" | "large";
+
+function listed() {
+  const { document, selectedTrackId } = useDocument.getState();
+  return trackCues(document, selectedTrackId, useCueSession.getState().solo);
+}
+
+/** The playhead's frame on the selected track, negative in the pre-roll. */
+function playhead({ transport }: Reach) {
+  const bounds = selectedTrackBounds();
+  if (!bounds) return null;
+  const { positionSamples, sampleRate } = transport.getState();
+  const rate = bounds.track.frameRate;
+  const frame = frameAtSample(positionSamples, sampleRate, rate);
+  const seekFrame = (to: number) => transport.seek(sampleAtFrame(to, sampleRate, rate));
+  return { bounds, frame, seekFrame };
+}
+
+function stepFrames(size: Size, rate: FrameRate): number {
+  const { amount, unit } = useSettings.getState().settings.shortcuts.nudge[size];
+  return unit === "seconds" ? amount * nominalFps(rate) : amount;
+}
 
 // Steps are counted in frames, so the playhead always lands on a frame boundary.
-function nudge({ transport }: Reach, direction: 1 | -1, size: "Small" | "Medium" | "Large"): void {
-  const { trackId, positionSamples, sampleRate } = transport.getState();
-  const track = useDocument.getState().document.tracks.find((t) => t.id === trackId);
-  if (!track) return;
-  const rate = track.frameRate;
-  const frames = size === "Large" ? NUDGE_LARGE_SECONDS * nominalFps(rate) : NUDGE_FRAMES[size];
-  const frame = frameAtSample(positionSamples, sampleRate, rate) + direction * frames;
-  transport.seek(sampleAtFrame(frame, sampleRate, rate));
+function nudge(reach: Reach, direction: 1 | -1, size: Size): void {
+  const at = playhead(reach);
+  if (at) at.seekFrame(at.frame + direction * stepFrames(size, at.bounds.track.frameRate));
+}
+
+// The cues and the playhead move together, so the cue stays under the playhead it was put on.
+function nudgeCues(reach: Reach, direction: 1 | -1, size: Size): void {
+  const at = playhead(reach);
+  if (!at) return;
+  const store = useDocument.getState();
+  const ids = editableCueIds(store.document, store.selectedCueIds);
+  const moving = store.document.cues.filter((cue) => ids.includes(cue.id));
+  const step = direction * stepFrames(size, at.bounds.track.frameRate);
+  const delta = moving.length > 0 ? groupDelta(moving, step, at.bounds.maxFrame) : step;
+  if (moving.length > 0) store.moveCues(ids, delta, at.bounds.maxFrame);
+  at.seekFrame(at.frame + delta);
+}
+
+function goToNeighbourCue(reach: Reach, step: 1 | -1): void {
+  const at = playhead(reach);
+  if (!at) return;
+  const cues = listed();
+  const selected = useDocument.getState().selectedCueIds;
+  // Several cues can share a frame: from the selected one, walk the list instead.
+  const from = cues.findIndex((cue) => cue.id === selected[0] && cue.frame === at.frame);
+  const index =
+    selected.length === 1 && from >= 0
+      ? from + step
+      : step === 1
+        ? nextCueIndex(cues, at.frame)
+        : cues.filter((cue) => cue.frame < at.frame).length - 1;
+  const cue = cues[index];
+  if (!cue) return;
+  at.seekFrame(cue.frame);
+  useDocument.getState().selectCues([cue.id], cue.id);
+}
+
+function snapToPlayhead(reach: Reach): void {
+  const at = playhead(reach);
+  if (!at) return;
+  const store = useDocument.getState();
+  const ids = editableCueIds(store.document, store.selectedCueIds);
+  const frames = store.document.cues.filter((cue) => ids.includes(cue.id)).map((c) => c.frame);
+  if (frames.length === 0) return;
+  const target = Math.max(0, Math.min(at.frame, at.bounds.maxFrame ?? Number.POSITIVE_INFINITY));
+  store.moveCues(ids, target - Math.min(...frames), at.bounds.maxFrame);
+}
+
+function editActive(reach: Reach, cell: CueCell): void {
+  const at = playhead(reach);
+  const cue = at ? activeCue(listed(), at.frame) : undefined;
+  if (cue) beginEdit(cue.id, cell, reach);
+}
+
+function toggleCueSetting(key: "labelOnCreate" | "pauseWhileLabelling"): void {
+  const on = !useSettings.getState().settings.cues[key];
+  void updateSection("cues", { [key]: on });
+  useSession.setState({
+    notice: { kind: "info", key: `shortcuts.${key}.${on ? "on" : "off"}` },
+  });
 }
 
 function selectNeighbour(step: 1 | -1): void {
@@ -27,6 +104,12 @@ function selectNeighbour(step: 1 | -1): void {
   const index = document.tracks.findIndex((track) => track.id === selectedTrackId);
   const neighbour = document.tracks[index + step];
   if (index >= 0 && neighbour) selectTrack(neighbour.id);
+}
+
+function dropOnSlot(action: DropAction, reach: Reach): void {
+  const slot = Number(action.slice("dropCue".length)) - 1;
+  const type = dropSlots(useDocument.getState().document)[slot];
+  if (type) dropCue(type.id, reach);
 }
 
 export function runAction(action: Action, reach: Reach): void {
@@ -42,25 +125,83 @@ export function runAction(action: Action, reach: Reach): void {
       else transport.play();
       break;
     case "nudgeBackSmall":
-      nudge(reach, -1, "Small");
+      nudge(reach, -1, "small");
       break;
     case "nudgeForwardSmall":
-      nudge(reach, 1, "Small");
+      nudge(reach, 1, "small");
       break;
     case "nudgeBackMedium":
-      nudge(reach, -1, "Medium");
+      nudge(reach, -1, "medium");
       break;
     case "nudgeForwardMedium":
-      nudge(reach, 1, "Medium");
+      nudge(reach, 1, "medium");
       break;
     case "nudgeBackLarge":
-      nudge(reach, -1, "Large");
+      nudge(reach, -1, "large");
       break;
     case "nudgeForwardLarge":
-      nudge(reach, 1, "Large");
+      nudge(reach, 1, "large");
+      break;
+    case "nudgeCuesBackSmall":
+      nudgeCues(reach, -1, "small");
+      break;
+    case "nudgeCuesForwardSmall":
+      nudgeCues(reach, 1, "small");
+      break;
+    case "nudgeCuesBackMedium":
+      nudgeCues(reach, -1, "medium");
+      break;
+    case "nudgeCuesForwardMedium":
+      nudgeCues(reach, 1, "medium");
+      break;
+    case "nudgeCuesBackLarge":
+      nudgeCues(reach, -1, "large");
+      break;
+    case "nudgeCuesForwardLarge":
+      nudgeCues(reach, 1, "large");
+      break;
+    case "previousCue":
+      goToNeighbourCue(reach, -1);
+      break;
+    case "nextCue":
+      goToNeighbourCue(reach, 1);
+      break;
+    case "snapCuesToPlayhead":
+      snapToPlayhead(reach);
+      break;
+    case "labelCue":
+      editActive(reach, "label");
+      break;
+    case "fadeCue":
+      editActive(reach, "fade");
+      break;
+    case "deleteCues":
+      document.removeCues(document.selectedCueIds);
+      break;
+    case "selectAllCues": {
+      const ids = listed().map((cue) => cue.id);
+      document.selectCues(ids, ids[0] ?? null);
+      break;
+    }
+    case "goToCue":
+      useUi.setState({ goToCueOpen: true });
+      break;
+    case "toggleBreakdown": {
+      const { breakdown } = useSettings.getState().settings.layout;
+      void updateSection("layout", { breakdown: !breakdown });
+      break;
+    }
+    case "toggleLabelOnCreate":
+      toggleCueSetting("labelOnCreate");
+      break;
+    case "togglePauseWhileLabelling":
+      toggleCueSetting("pauseWhileLabelling");
       break;
     case "toTrackStart":
       transport.seek(Number.NEGATIVE_INFINITY);
+      break;
+    case "toTrackEnd":
+      transport.seek(Number.POSITIVE_INFINITY);
       break;
     case "previousTrack":
       selectNeighbour(-1);
@@ -93,5 +234,7 @@ export function runAction(action: Action, reach: Reach): void {
     case "redo":
       document.redo();
       break;
+    default:
+      if (action.startsWith("dropCue")) dropOnSlot(action as DropAction, reach);
   }
 }
