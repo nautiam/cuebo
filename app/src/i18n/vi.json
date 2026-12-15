@@ -278,5 +278,35 @@
     "loaded_one": "Đã thêm {{count}} loại cue từ {{name}}.",
     "loaded_other": "Đã thêm {{count}} loại cue từ {{name}}.",
     "alreadyThere": "Mọi loại cue trong {{name}} đều đã có."
+  },
+  "import": {
+    "menu": "Nhập cue…",
+    "title": "Nhập cue",
+    "needTrack": "Chọn một track để nhập cue vào.",
+    "empty": "File không có dòng nào để nhập.",
+    "header": "Dòng đầu là dòng tiêu đề",
+    "preview": "Xem trước các dòng đầu",
+    "column": "Cột {{n}}",
+    "unused": "Không dùng",
+    "timeFormat": "Thời gian được viết dạng",
+    "timecode": "Timecode (00:01:30:00)",
+    "seconds": "Giây (90.5)",
+    "defaultType": "Loại cue khi file không nêu loại",
+    "noType": "Không có loại cue nào nhận được cue nhập vào. Hãy hiện hoặc mở khóa một loại trước.",
+    "willImport_one": "Sẽ nhập {{count}} cue.",
+    "willImport_other": "Sẽ nhập {{count}} cue.",
+    "skipLine": "Bỏ qua: {{details}}.",
+    "button": "Nhập",
+    "done_one": "Đã nhập {{count}} cue.",
+    "done_other": "Đã nhập {{count}} cue.",
+    "doneSkipped_one": "Đã nhập {{count}} cue. Bỏ qua: {{details}}.",
+    "doneSkipped_other": "Đã nhập {{count}} cue. Bỏ qua: {{details}}.",
+    "reasons": {
+      "unreadable": "thời gian không đọc được: {{count}}",
+      "outside": "ngoài track: {{count}}",
+      "locked": "loại đã khóa: {{count}}",
+      "hidden": "loại đang ẩn hoặc ngoài solo: {{count}}",
+      "duplicate": "trùng loại và khung với cue khác: {{count}}"
+    }
   }
 }

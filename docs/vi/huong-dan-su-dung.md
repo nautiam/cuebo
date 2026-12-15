@@ -323,6 +323,39 @@ Esc giữ cue mà không có nhãn. Muốn nhạc dừng khi bạn gõ vào bấ
 **Khi đặt nhãn: Tạm dừng** bằng Mod+Alt+P; nhạc phát tiếp khi ô đóng lại. Mỗi lần bật tắt,
 Cuebo báo trạng thái mới.
 
+### Nhập cue
+
+**⋯ › Nhập cue…** trong menu dự án, hoặc Mod+Shift+I, đọc một file CSV hoặc TAB vào track
+đang chọn. Cuebo tự nhận dấu phân cách (phẩy, chấm phẩy hay tab) và đọc được file UTF-8 và
+UTF-16, có hoặc không có BOM. File lớn hơn 8 MB hoặc quá 50.000 dòng, hay không phải chữ,
+bị từ chối và hộp thoại nói lý do; không có gì thay đổi.
+
+Hộp thoại hiện tám dòng đầu. Phía trên mỗi cột, chọn cột đó chứa gì: **TIME**, **CUE** (số
+cue), **LOẠI CUE**, **NHÃN**, **FADE** hoặc **GHI CHÚ**, hay *Không dùng*. Mỗi trường nằm
+trên một cột. Cuebo đoán cột theo dòng đầu khi tên là `time`, `timecode`, `tc` hoặc `start`;
+`label`, `name`, `cue name` hoặc `description`; `cue`, `cue id`, `cue number`, `number` hoặc
+`no`; `fade` hoặc `fade time`; `note`, `notes`, `info` hoặc `comment`; `type` hoặc `cue
+type`. Không có các tên đó thì lấy cột đầu tiên đọc ra được là thời gian. Ô **Dòng đầu là
+dòng tiêu đề** được tích khi dòng đầu trông như tiêu đề; bỏ tích nếu dòng đầu là một cue.
+Khoảng trắng hai đầu ô bị bỏ.
+
+- **Thời gian** là timecode (`01:00:02:00`), đã gồm offset của track, hoặc số giây tính từ
+  đầu track (`2.5` hay `2,5`); chọn ở **Thời gian được viết dạng**. Timecode quay qua nửa
+  đêm cùng offset được đọc theo cách đó.
+- **Loại cue:** tên trong cột loại chọn loại, không phân biệt hoa thường. Tên dự án chưa
+  có thì thành loại cue mới, tối đa 32 loại mỗi file, theo cùng luật như trong hộp loại
+  cue. Ô trống, tên bị từ chối, hoặc file không có cột loại thì dùng **Loại cue khi file
+  không nêu loại**, chỉ có thể là loại đang hiện, không khóa, và nằm trong solo nếu đang
+  solo.
+- **Cue** và **Fade** đọc như các ô của bảng cue; ô nào không đọc được thì trường đó để
+  trống và cue vẫn được nhập.
+
+Hộp thoại cho biết sẽ nhập bao nhiêu cue. Một dòng bị bỏ, và thông báo sau khi nhập đếm
+chúng, khi thời gian không đọc được hoặc nằm ngoài track (trước offset, hoặc sau cuối
+nhạc), khi loại của nó đang khóa, đang ẩn hay nằm ngoài solo, hoặc khi đã có cue cùng loại
+ở khung đó, trên track hay ở dòng trước trong file. Dòng trống bị bỏ qua mà không đếm. Cả
+lần nhập là một bước undo và các cue vừa nhập được chọn sẵn.
+
 ## Undo và redo
 
 Mọi thay đổi của dự án đều undo được: thêm, xóa, đổi tên, sắp xếp track, và mọi trường
@@ -388,6 +421,7 @@ Cài đặt được lưu ngay khi bạn đổi và dùng chung cho mọi dự �
 | Alt+← / Alt+→ (thêm Shift hoặc Mod để bước lớn hơn) | Dời các cue đang chọn cùng kim phát |
 | Mod+X / Mod+C / Mod+V | Cắt / sao chép / dán cue |
 | Mod+G | Tới cue |
+| Mod+Shift+I | Nhập cue từ file CSV hoặc TAB |
 | Mod+T | Bật hoặc tắt Timeline Breakdown |
 | Mod+Alt+L | Bật hoặc tắt đặt nhãn khi tạo cue |
 | Mod+Alt+P | Bật hoặc tắt tạm dừng khi gõ vào cue |

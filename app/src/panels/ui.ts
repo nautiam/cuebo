@@ -12,6 +12,7 @@ interface UiState {
   goToCueOpen: boolean;
   saveTemplateOpen: boolean;
   loadTemplateOpen: boolean;
+  importOpen: boolean;
 }
 
 /** Which dialog is open. Kept outside the panels so keyboard shortcuts can open them too. */
@@ -24,6 +25,7 @@ export const useUi = create<UiState>(() => ({
   goToCueOpen: false,
   saveTemplateOpen: false,
   loadTemplateOpen: false,
+  importOpen: false,
 }));
 
 export function closeDialogs(): void {
@@ -36,5 +38,6 @@ export function closeDialogs(): void {
     goToCueOpen: false,
     saveTemplateOpen: false,
     loadTemplateOpen: false,
+    importOpen: false,
   });
 }

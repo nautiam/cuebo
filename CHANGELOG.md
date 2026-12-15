@@ -91,6 +91,11 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - Templates: Save Template… and Load Template… in the project menu keep the cue types,
   names and colours, in `Documents/Cuebo/Templates`. Loading adds only the types the
   project does not have. The start screen can start a new project from a template.
+- Import Cues… (project menu, Mod+Shift+I): reads a CSV or TAB file into the selected
+  track, after a step where you say which column is the time, cue number, type, label,
+  fade and note. Rows with a time that cannot be read or outside the track, in a locked,
+  hidden or non-solo type, or on the frame of a cue of the same type are left out and
+  counted; new type names add cue types. One undo step, and the imported cues are selected.
 - Pasting skips cues that would land on a cue of their type or in a hidden type or one
   left out of solo, and cues another program wrote with a colour, fade, number or offset
   the project file would refuse; cut takes only the cues it removes, and AltGr characters typed in a text field no longer work as

@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { Menu } from "../components/Menu";
 import { useServices } from "../services";
+import { requestImport } from "../shortcuts/actions";
 import { useUi } from "./ui";
 
 export function ProjectMenu() {
@@ -14,6 +15,7 @@ export function ProjectMenu() {
         [t("project.open"), () => lifecycle.openProject()],
         [t("project.save"), lifecycle.save],
         [t("project.saveAs"), lifecycle.saveAs],
+        [t("import.menu"), requestImport],
         [t("templates.save"), () => useUi.setState({ saveTemplateOpen: true })],
         [t("templates.load"), () => useUi.setState({ loadTemplateOpen: true })],
         [t("project.close"), lifecycle.closeToStart],

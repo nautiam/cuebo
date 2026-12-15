@@ -1,0 +1,51 @@
+.import-scroll {
+  max-height: 240px;
+  margin: var(--space-3) 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.import-preview {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--text-sm);
+}
+
+.import-preview th,
+.import-preview td {
+  min-width: 96px;
+  max-width: 160px;
+  padding: 2px var(--space-2);
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.import-preview th {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+}
+
+.import-preview th select {
+  width: 100%;
+}
+
+.import-preview tr[data-header="true"] td {
+  color: var(--text-dim);
+  font-style: italic;
+}
+
+.import-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.import-count {
+  margin: var(--space-3) 0 0;
+  color: var(--text-dim);
+}

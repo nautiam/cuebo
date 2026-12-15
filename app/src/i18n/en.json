@@ -278,5 +278,35 @@
     "loaded_one": "Added {{count}} cue type from {{name}}.",
     "loaded_other": "Added {{count}} cue types from {{name}}.",
     "alreadyThere": "Every cue type in {{name}} is already there."
+  },
+  "import": {
+    "menu": "Import Cues…",
+    "title": "Import Cues",
+    "needTrack": "Select a track to import cues into.",
+    "empty": "The file has no rows to import.",
+    "header": "The first row is a header",
+    "preview": "Preview of the first rows",
+    "column": "Column {{n}}",
+    "unused": "Not used",
+    "timeFormat": "Time is written as",
+    "timecode": "Timecode (00:01:30:00)",
+    "seconds": "Seconds (90.5)",
+    "defaultType": "Cue type when the file gives none",
+    "noType": "No cue type can take imported cues. Show or unlock one first.",
+    "willImport_one": "{{count}} cue will be imported.",
+    "willImport_other": "{{count}} cues will be imported.",
+    "skipLine": "Left out: {{details}}.",
+    "button": "Import",
+    "done_one": "Imported {{count}} cue.",
+    "done_other": "Imported {{count}} cues.",
+    "doneSkipped_one": "Imported {{count}} cue. Left out: {{details}}.",
+    "doneSkipped_other": "Imported {{count}} cues. Left out: {{details}}.",
+    "reasons": {
+      "unreadable": "unreadable time: {{count}}",
+      "outside": "outside the track: {{count}}",
+      "locked": "locked type: {{count}}",
+      "hidden": "hidden type or outside solo: {{count}}",
+      "duplicate": "same type and frame as another cue: {{count}}"
+    }
   }
 }

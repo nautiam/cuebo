@@ -77,12 +77,18 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Countdown | shown both under the clock (previous and next) and as a next-cue strip with a large count above the track details; it counts the cues the list shows, so solo narrows it |
 | Colour of the countdown | the next cue's type colour in its last five seconds |
 | Timeline Breakdown | takes the place of the track details; one lane per shown type in the bar's order; a click selects the cue and moves the playhead |
+| Import: separator and header | CSV or TAB, the separator found by Cuebo; the first row is a header when its names are known or the second row is the first to hold a time; one tick to correct it |
+| Import: time | a timecode includes the track's offset; seconds count from the start of the track; a time before the offset, or after the end of the audio, is left out; with no audio length, a time before the offset is left out unless it wraps past midnight within twelve hours |
+| Import: cue type | a name in the type column picks the type, a new name adds one (32 at most per file); an empty or refused name uses the type chosen in the dialog, which cannot be hidden, locked or out of solo |
+| Import: rows left out | unreadable time, outside the track, locked type, hidden type or out of solo, same type and frame as another cue; counted in a message |
+| Import: a cue number or fade that cannot be read | that field stays empty and the cue comes in |
+| Import: one undo step | the imported cues are selected afterwards |
 | Waveform share of the height | 60 % at first, from 30 % to 80 %; ↑ and ↓ on the focused edge change it by 5 % |
 
 ## Not there yet
 
 - No sound and no timecode output: the playhead runs on a clock until the playback engine lands.
-- No import or export.
+- No export.
 - One media slot per track (audio). The project file already has room for the other two.
 - No Edit All Tracks: the track dialog changes one track at a time, with Previous Track and Next Track to go through them.
 - Go to End has a button and no default key.

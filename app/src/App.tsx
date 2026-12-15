@@ -6,6 +6,7 @@ import { CueTypeBar } from "./panels/CueTypeBar";
 import { CueTypesDialog } from "./panels/CueTypesDialog";
 import { ErrorBanner } from "./panels/ErrorBanner";
 import { GoToCueDialog } from "./panels/GoToCueDialog";
+import { ImportDialog } from "./panels/ImportDialog";
 import { LowerPanel, PanelDivider, shareStyle } from "./panels/LowerPanel";
 import { ProjectMenu } from "./panels/ProjectMenu";
 import { RelinkDialog } from "./panels/RelinkDialog";
@@ -104,6 +105,7 @@ export function App({ services }: { services: Services }) {
       <RelinkDialog />
       <CueTypesDialog />
       <GoToCueDialog />
+      <ImportDialog />
       <SaveTemplateDialog />
       <LoadTemplateDialog />
       <SettingsDialog />

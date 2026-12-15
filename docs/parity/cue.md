@@ -105,7 +105,8 @@ Chưa đọc: audio-output, osc, recording, collaboration, licences. Đọc khi 
 | Nhóm Cmd cố định | Có | Có | giống |
 | Tự gán phím số cho mười loại đang hiện đầu tiên (bật tắt được, khuyên để bật; tắt thì gán tay cho từng loại) | Có | Luôn theo vị trí: mười hành động "thả loại thứ N", gán lại phím được | khác có chủ ý |
 | Cắt, sao chép, dán, chọn tất cả | Cmd+X, C, V, A | giống, Cmd thành Ctrl ngoài macOS | giống |
-| Import từ file, Export | Cmd+Shift+I, Cmd+Shift+E | giống | giống |
+| Import từ file | Cmd+Shift+I | giống | giống |
+| Export | Cmd+Shift+E | Chưa có | về sau |
 | Go to Cue, Timeline Breakdown | Cmd+G, Cmd+T | giống | giống |
 | Bật/tắt đặt nhãn khi tạo cue, tạm dừng khi đặt nhãn | Cmd+Option+L, Cmd+Option+P | giống, Option thành Alt | giống |
 | Audio Output | Cmd+Shift+, | Chưa có | chờ lõi phát |
@@ -164,7 +165,10 @@ Chưa đọc: audio-output, osc, recording, collaboration, licences. Đọc khi 
 | Dạng thời gian | Không nêu ngoài timecode | Timecode `HH:MM:SS:FF` hoặc giây thập phân tính từ đầu track | giả định |
 | Timecode trong file đã gồm offset; chỉ cue nằm trong khoảng timecode của track mới vào | Có [import] | Có; báo số dòng bị bỏ và lý do | giống |
 | Loại của cue nhập vào | Không nêu | Theo cột loại nếu có ghép (tên chưa có thì tạo loại mới), không thì theo loại người dùng chọn | giả định |
-| Cue trùng | Không nêu | Giữ nguyên, không lọc | giả định |
+| Cue trùng | Không nêu | Dòng cùng loại, cùng khung với cue đã có hoặc với dòng trước trong file bị bỏ và được đếm | giả định |
+| Cue vào loại khóa, ẩn hoặc ngoài solo | Không nêu | Bỏ và đếm; loại mặc định trong hộp thoại không chọn được loại ẩn, khóa hay ngoài solo | giả định |
+| Ô số cue hoặc fade đọc không được | Không nêu | Trường đó để trống, cue vẫn vào | giả định |
+| Cả lần nhập là một bước undo; cue vừa nhập được chọn | Không nêu | Có | giả định |
 | Cue ở đúng 00:00:00:00 | Nhập đúng [import] | Nhập đúng | giống |
 | Nhập XML của MA2, MA3, Hog 4 | Có [import] | Chưa có | về sau |
 | Nhập bằng OCR từ video | Có [import] | Không làm | khác có chủ ý |

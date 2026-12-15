@@ -112,6 +112,15 @@ function dropOnSlot(action: DropAction, reach: Reach): void {
   if (type) dropCue(type.id, reach);
 }
 
+/** Opens the cue import, or says a track is needed first. */
+export function requestImport(): void {
+  if (!useDocument.getState().selectedTrackId) {
+    useSession.setState({ notice: { kind: "info", key: "import.needTrack" } });
+    return;
+  }
+  useUi.setState({ importOpen: true });
+}
+
 export function runAction(action: Action, reach: Reach): void {
   const { transport, lifecycle } = reach;
   if (action === "openProject") void lifecycle.openProject();
@@ -227,6 +236,9 @@ export function runAction(action: Action, reach: Reach): void {
       break;
     case "saveAs":
       void lifecycle.saveAs();
+      break;
+    case "importCues":
+      requestImport();
       break;
     case "undo":
       document.undo();

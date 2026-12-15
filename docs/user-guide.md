@@ -333,6 +333,41 @@ with Mod+Alt+L. Enter keeps the label; Escape keeps the cue without one. To stop
 while you type in any cell of the list, turn on **Pause while labelling** with Mod+Alt+P;
 playback goes on when the cell closes. Cuebo says which way each one is now.
 
+### Importing cues
+
+**⋯ › Import Cues…** in the project menu, or Mod+Shift+I, reads a CSV or TAB file into
+the selected track. Cuebo recognises the separator itself (comma, semicolon or tab) and
+reads UTF-8 and UTF-16 files, with or without a byte order mark. A file larger than 8 MB
+or with more than 50,000 rows, or one that is not text, is refused and the dialog says
+why; nothing changes.
+
+The dialog shows the first eight rows. Above each column, choose what it holds: **TIME**,
+**CUE** (the number), **CUE TYPE**, **LABEL**, **FADE** or **NOTE**, or *Not used*. A field
+is on one column only. Cuebo guesses the columns from the first row when its names are
+`time`, `timecode`, `tc` or `start`; `label`, `name`, `cue name` or `description`; `cue`,
+`cue id`, `cue number`, `number` or `no`; `fade` or `fade time`; `note`, `notes`, `info`
+or `comment`; `type` or `cue type`. Without such names it takes the first column that
+reads as time. **The first row is a header** is ticked when the first row looks like one;
+untick it if the first row is a cue. Spaces around a cell are ignored.
+
+- **Time** is a timecode (`01:00:02:00`), which includes the track's offset, or seconds
+  from the start of the track (`2.5` or `2,5`); choose which under **Time is written
+  as**. A timecode that wraps past midnight with the offset is read that way.
+- **Cue type:** a name in the type column picks the type, ignoring capitals. A name the
+  project does not have becomes a new cue type, up to 32 per file, under the same rules as
+  in Cue Types. An empty cell, a name that is refused, or a file with no type column uses
+  **Cue type when the file gives none**, which can only be a type that is shown, not
+  locked, and in solo if you are in solo.
+- **Cue** and **Fade** are read like the cells of the cue list; one that cannot be read
+  leaves that field empty and the cue still comes in.
+
+The dialog says how many cues will come in. A row is left out, and the message after the
+import counts it, when its time cannot be read or lies outside the track (before the
+offset, or after the end of the audio), when its type is locked, hidden or left out of
+solo, or when a cue of that type is already on that frame, on the track or earlier in the
+file. Blank rows are skipped without being counted. The whole import is one undo step and
+the imported cues are selected.
+
 ## Undo and redo
 
 Every change to the project can be undone: adding, deleting, renaming and reordering
@@ -400,6 +435,7 @@ Settings are saved as you change them and apply to every project.
 | Alt+← / Alt+→ (with Shift or Mod for bigger steps) | Move the selected cues and the playhead together |
 | Mod+X / Mod+C / Mod+V | Cut / copy / paste cues |
 | Mod+G | Go to Cue |
+| Mod+Shift+I | Import cues from a CSV or TAB file |
 | Mod+T | Timeline Breakdown, on or off |
 | Mod+Alt+L | Label cues when they are created, on or off |
 | Mod+Alt+P | Pause while typing in a cue, on or off |

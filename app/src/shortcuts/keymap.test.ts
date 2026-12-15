@@ -37,6 +37,7 @@ test.each<[string, Held, Action]>([
   ["o", { mod: true }, "openProject"],
   ["s", { mod: true }, "save"],
   ["S", { mod: true, shift: true }, "saveAs"],
+  ["I", { mod: true, shift: true }, "importCues"],
   ["e", { mod: true }, "editTrack"],
   [",", { mod: true }, "openSettings"],
   ["z", { mod: true }, "undo"],
