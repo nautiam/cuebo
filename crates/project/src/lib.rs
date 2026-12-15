@@ -2,10 +2,17 @@
 
 mod io;
 mod model;
+mod names;
 mod paths;
+mod template;
 
 pub use io::{load, save, Loaded, MediaStatus, SCHEMA_VERSION};
 pub use model::{
     validate, Cue, CueType, MediaRef, MediaSlot, MediaSlots, Project, ProjectError, Track,
 };
+pub use names::safe_file_stem;
 pub use paths::{relative_to, resolve_media};
+pub use template::{
+    list_templates, load_template, save_template, TemplateType, MAX_TEMPLATE_TYPES,
+    TEMPLATE_EXTENSION,
+};
