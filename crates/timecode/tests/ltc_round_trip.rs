@@ -166,3 +166,38 @@ fn ignores_non_ltc_input() {
         .collect();
     assert!(LtcDecoder::new(sr).push(&noise).is_empty(), "noise");
 }
+
+#[test]
+fn a_stream_that_starts_from_silence_decodes_cleanly_whatever_frame_it_starts_on() {
+    let sr = 48_000u32;
+    for r in FrameRate::ALL {
+        for units in 0..10u8 {
+            let origin = Timecode {
+                hours: 1,
+                minutes: 0,
+                seconds: 0,
+                frames: units,
+            }
+            .to_frame_number(r)
+            .unwrap();
+            // A quarter second of silence, then LTC starting exactly on a frame boundary.
+            let mut signal = vec![0.0f32; sr as usize / 4];
+            let mut ltc = vec![0.0f32; sr as usize * 2];
+            render_ltc(&mut ltc, 0, origin, sr, r, 0.125);
+            signal.extend(ltc);
+
+            let frames = LtcDecoder::new(sr).push(&signal);
+            assert!(frames.len() > 40, "{r:?} units {units}: {}", frames.len());
+            let j = skipped(&frames, origin, r);
+            assert!(
+                j <= 2,
+                "{r:?} units {units}: first frame is {}",
+                frames[0].timecode
+            );
+            for (k, f) in frames.iter().enumerate() {
+                let expected = Timecode::from_frame_number(origin + j + k as u64, r);
+                assert_eq!(f.timecode, expected, "{r:?} units {units}, frame {k}");
+            }
+        }
+    }
+}

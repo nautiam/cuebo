@@ -54,9 +54,10 @@ the LTC stay locked to the music?
    tc-probe devices
    ```
 
-4. **Run the three tests.** Each plays for 10 minutes; leave the machine alone meanwhile,
-   and keep the volume low, since LTC is an unpleasant buzz on a speaker. `<n>` is the
-   output device number from step 3, `<m>` the input device number.
+4. **Run the three tests.** Each plays for 10 minutes; leave the machine alone meanwhile
+   and do not let it sleep. LTC is an unpleasant buzz on a speaker, so turn the speakers
+   down, not the interface's output level. `<n>` is the output device number from step 3,
+   `<m>` the input device number.
 
    ```
    # 1. Laptop, 2 channels: music in mono on the left, LTC on the right
@@ -71,6 +72,13 @@ the LTC stay locked to the music?
 
    Test 3 is the one that proves the timecode: the probe listens to its own LTC, checks
    that every frame arrives in order, and measures the click against the frame edges.
+   Five seconds in, it prints how many LTC frames and clicks it has heard. If either is
+   zero, stop with `Ctrl+C`, check the cables and raise the input gain (the click leaves
+   the output at -6 dBFS and must come back above -20 dBFS), then start again. On macOS
+   the terminal asks for microphone access the first time; allow it.
+
+   Tests 1 and 2 have no cable back, so their verdict rests on the audio system's own
+   error reports and on callback timing. Listen as well: a dropout is a gap in the buzz.
 
    If you have a real LTC receiver (a lighting console or its onPC software with a
    timecode input), feed it the LTC output during test 2 and write down in words what

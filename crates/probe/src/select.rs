@@ -24,6 +24,16 @@ pub fn pick_by_query(names: &[String], query: &str, kind: &str) -> Result<usize,
         .ok_or_else(|| format!("no {kind} device has '{query}' in its name"))
 }
 
+/// Picks among stream formats that all fit, given as (channels, sample format rank): the fewest
+/// channels, and among those the highest rank. Returns the position of the winner.
+pub fn best_format(candidates: &[(u16, u8)]) -> Option<usize> {
+    candidates
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, (channels, rank))| (*channels, std::cmp::Reverse(*rank)))
+        .map(|(position, _)| position)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -73,5 +83,21 @@ mod tests {
             pick_by_query(&[], "0", "output"),
             Err("no output devices found".to_string())
         );
+    }
+
+    #[test]
+    fn the_format_with_the_fewest_channels_wins_then_the_best_sample_format() {
+        // (channels, rank): higher rank is a better sample format.
+        assert_eq!(best_format(&[(8, 9), (4, 1), (4, 7), (6, 8)]), Some(2));
+    }
+
+    #[test]
+    fn equal_formats_keep_the_first() {
+        assert_eq!(best_format(&[(2, 5), (2, 5)]), Some(0));
+    }
+
+    #[test]
+    fn no_candidates_means_no_format() {
+        assert_eq!(best_format(&[]), None);
     }
 }

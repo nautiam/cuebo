@@ -30,6 +30,7 @@ pub struct Shared {
     intervals_us: Box<[AtomicU32]>,
     intervals_len: AtomicUsize,
     errors: Mutex<Vec<String>>,
+    notes: Mutex<Vec<String>>,
 }
 
 impl Shared {
@@ -45,6 +46,7 @@ impl Shared {
             intervals_us: (0..max_intervals).map(|_| AtomicU32::new(0)).collect(),
             intervals_len: AtomicUsize::new(0),
             errors: Mutex::new(Vec::new()),
+            notes: Mutex::new(Vec::new()),
         }
     }
 
@@ -81,6 +83,22 @@ impl Shared {
                 errors.push(format!("{stream}: {message}"));
             }
         }
+    }
+
+    /// Something the backend said that does not make the run invalid.
+    pub fn record_note(&self, stream: &str, message: String) {
+        if let Ok(mut notes) = self.notes.lock() {
+            if notes.len() < MAX_STREAM_ERRORS {
+                notes.push(format!("{stream}: {message}"));
+            }
+        }
+    }
+
+    pub fn notes(&self) -> Vec<String> {
+        self.notes
+            .lock()
+            .map(|notes| notes.clone())
+            .unwrap_or_default()
     }
 
     pub fn stream_errors(&self) -> Vec<String> {
@@ -465,5 +483,17 @@ mod tests {
         let mut watch = StallWatch::new(start, Duration::from_secs(5));
         assert!(!watch.stalled(0, start + Duration::from_secs(4)));
         assert!(watch.stalled(0, start + Duration::from_secs(5)));
+    }
+
+    #[test]
+    fn notes_are_kept_apart_from_stream_errors() {
+        let shared = Shared::new(10);
+        shared.record_note("output", "real-time priority refused".to_string());
+        assert_eq!(
+            shared.notes(),
+            vec!["output: real-time priority refused".to_string()]
+        );
+        assert!(shared.stream_errors().is_empty());
+        assert_eq!(shared.underruns.load(Ordering::Relaxed), 0);
     }
 }

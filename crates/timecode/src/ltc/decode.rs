@@ -23,6 +23,8 @@ pub struct DecodedFrame {
 const INTERVAL_HISTORY: usize = 32;
 /// An interval shorter than this fraction of the bit length is a half bit.
 const SHORT_INTERVAL_RATIO: f32 = 0.75;
+/// An interval this many times longer than every interval in the history restarts bit collection.
+const RECALIBRATE_RATIO: f32 = 1.5;
 /// A sample must exceed this fraction of the recent peak level to count as a level change.
 const HYSTERESIS_RATIO: f32 = 0.2;
 /// Signals below this level are treated as silence.
@@ -103,6 +105,15 @@ impl LtcDecoder {
     fn on_transition(&mut self, index: u64) -> Option<DecodedFrame> {
         let previous = self.last_transition.replace(index)?;
         let interval = (index - previous).min(u32::MAX as u64) as u32;
+
+        // Until the first full-length interval arrives, the two halves of a 1 bit look like two
+        // bits. An interval clearly longer than anything seen so far shows that happened (or that
+        // the signal was interrupted): the bits collected until now cannot be trusted.
+        let longest_so_far = *self.intervals.iter().max().unwrap_or(&0);
+        if interval as f32 > longest_so_far as f32 * RECALIBRATE_RATIO {
+            self.bits_seen = 0;
+            self.half_bit_pending = false;
+        }
 
         self.intervals[self.interval_index] = interval;
         self.interval_index = (self.interval_index + 1) % INTERVAL_HISTORY;

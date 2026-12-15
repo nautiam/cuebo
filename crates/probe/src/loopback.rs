@@ -25,6 +25,10 @@ pub struct LoopbackAnalyzer {
     /// Click onsets still waiting for a frame boundary at or after them.
     pending_onsets: Vec<u64>,
     click_offsets: Vec<f64>,
+    /// A click further than this from every frame boundary has no LTC to be measured against.
+    half_frame_samples: f64,
+    clicks_detected: u64,
+    clicks_unmatched: u64,
 }
 
 impl LoopbackAnalyzer {
@@ -42,6 +46,12 @@ impl LoopbackAnalyzer {
             quiet_run: 0,
             pending_onsets: Vec::new(),
             click_offsets: Vec::new(),
+            half_frame_samples: {
+                let (frames, seconds) = rate.exact();
+                sample_rate as f64 * seconds as f64 / frames as f64 / 2.0
+            },
+            clicks_detected: 0,
+            clicks_unmatched: 0,
         }
     }
 
@@ -70,6 +80,7 @@ impl LoopbackAnalyzer {
                 if sample.abs() > CLICK_THRESHOLD {
                     if self.quiet_run >= self.quiet_needed {
                         self.pending_onsets.push(self.samples_seen + i as u64);
+                        self.clicks_detected += 1;
                     }
                     self.quiet_run = 0;
                 } else {
@@ -81,6 +92,16 @@ impl LoopbackAnalyzer {
         self.samples_seen += ltc.len() as u64;
     }
 
+    /// LTC frames decoded so far.
+    pub fn frames_decoded(&self) -> u64 {
+        self.frames_decoded
+    }
+
+    /// Clicks heard so far on the click channel.
+    pub fn clicks_detected(&self) -> u64 {
+        self.clicks_detected
+    }
+
     /// Matches each waiting click onset with the nearest frame boundary. An onset is only
     /// matched once a boundary at or after it is known, unless `flush` forces it.
     fn resolve_onsets(&mut self, flush: bool) {
@@ -89,6 +110,8 @@ impl LoopbackAnalyzer {
         };
         let frame_ends = &self.frame_ends;
         let click_offsets = &mut self.click_offsets;
+        let clicks_unmatched = &mut self.clicks_unmatched;
+        let half_frame = self.half_frame_samples;
         self.pending_onsets.retain(|&onset| {
             if latest_end < onset && !flush {
                 return true;
@@ -100,8 +123,9 @@ impl LoopbackAnalyzer {
                 .filter_map(|i| frame_ends.get(i))
                 .map(|&end| onset as f64 - end as f64)
                 .min_by(|a, b| a.abs().total_cmp(&b.abs()));
-            if let Some(offset) = nearest {
-                click_offsets.push(offset);
+            match nearest {
+                Some(offset) if offset.abs() <= half_frame => click_offsets.push(offset),
+                _ => *clicks_unmatched += 1,
             }
             false
         });
@@ -114,6 +138,8 @@ impl LoopbackAnalyzer {
         click_channel: Option<u16>,
     ) -> Loopback {
         self.resolve_onsets(true);
+        // Still waiting means no frame was ever decoded.
+        self.clicks_unmatched += self.pending_onsets.len() as u64;
         let frame_lengths: Vec<f64> = self
             .frame_ends
             .windows(2)
@@ -128,6 +154,8 @@ impl LoopbackAnalyzer {
             frame_length_samples: stats(&frame_lengths),
             click_to_frame_offset_samples: (self.measure_click && !self.click_offsets.is_empty())
                 .then(|| stats(&self.click_offsets)),
+            clicks_unmatched: self.clicks_unmatched,
+            capture_overruns: 0,
         }
     }
 }
@@ -221,5 +249,34 @@ mod tests {
         assert!(result.frames_decoded > 0);
         assert!(result.click_to_frame_offset_samples.is_none());
         assert_eq!(result.click_channel, None);
+    }
+
+    #[test]
+    fn a_click_that_arrives_before_any_ltc_is_left_out_of_the_offset() {
+        // Capture runs for 0.6 s before the output starts, so the first click counts as an
+        // onset although no frame boundary has been decoded near it yet.
+        let (ltc, click) = captured(5, 28_800, 0);
+        let result = analyze(&ltc, &click);
+        assert_eq!(result.frame_errors, 0);
+        let offset = result.click_to_frame_offset_samples.unwrap();
+        assert_eq!((offset.min, offset.max), (0.0, 0.0));
+        assert_eq!(result.clicks_unmatched, 1);
+    }
+
+    #[test]
+    fn progress_can_be_read_while_capturing() {
+        let (ltc, click) = captured(3, 1_234, 0);
+        let mut analyzer = LoopbackAnalyzer::new(SR, FrameRate::F30, true);
+        assert_eq!(
+            (analyzer.frames_decoded(), analyzer.clicks_detected()),
+            (0, 0)
+        );
+        analyzer.push(&ltc, &click);
+        assert!(
+            analyzer.frames_decoded() >= 85,
+            "{}",
+            analyzer.frames_decoded()
+        );
+        assert_eq!(analyzer.clicks_detected(), 2);
     }
 }
