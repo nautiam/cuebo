@@ -68,3 +68,12 @@
   padding-left: var(--space-4);
   overflow-wrap: anywhere;
 }
+
+/* A long track name wraps; its box stays on the first line. */
+.export-sections .settings-choices label {
+  align-items: flex-start;
+}
+
+.export-sections .settings-choices input {
+  margin-top: 3px;
+}
