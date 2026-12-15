@@ -3,6 +3,10 @@
 // Used by the `play` command, which arrives in the next commit.
 #[allow(dead_code)]
 mod channel_map;
+#[allow(dead_code)]
+mod loopback;
+#[allow(dead_code)]
+mod report;
 mod selftest;
 #[allow(dead_code)]
 mod signal;
