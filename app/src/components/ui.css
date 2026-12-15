@@ -212,6 +212,12 @@
   font-size: var(--text-md);
 }
 
+.field input:disabled,
+.field select:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .field input[aria-invalid="true"] {
   border-color: var(--danger);
 }
