@@ -376,7 +376,9 @@ ghi bao nhiêu cue vào bao nhiêu file.
   trong ô được đổi thành một dấu cách, và ô có dấu nháy kép được đặt trong dấu nháy với mỗi
   dấu nháy gấp đôi.
 - **Một file** đặt tên theo dự án (`Show.csv` hoặc `Show.tsv`) và hộp thoại lưu của hệ
-  thống hỏi trước khi ghi đè. Tích **Mỗi track một file** để chọn một thư mục: mỗi file là
+  thống hỏi trước khi ghi đè. Tên gõ vào mà không có đuôi (`.csv`; `.tsv`, `.tab` hoặc `.txt`
+  với TAB) được thêm `.csv` hoặc `.tsv`, và khi đó chính Cuebo hỏi trước khi thay file trùng
+  tên. Tích **Mỗi track một file** để chọn một thư mục: mỗi file là
   `Show - 01 Tên track.csv`, số theo vị trí của track trong dự án, và track không có cue
   nào để ghi thì không có file. File đã có sẵn trong thư mục được nêu tên trong một câu hỏi
   và chỉ bị thay nếu bạn đồng ý; những file khác giữ nguyên và các file đã ghi vẫn còn. Ký

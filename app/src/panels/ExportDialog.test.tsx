@@ -145,6 +145,81 @@ test("a TAB file is suggested with the .tsv name and written with tabs", async (
   expect(backend.writtenTable("/out/show.tsv")?.delimiter).toBe("tab");
 });
 
+test("a name typed without an extension gets .csv or .tsv and is written with create", async () => {
+  const backend = new MemoryBackend();
+  const write = vi.spyOn(backend, "writeTable");
+  const app = await open(backend);
+  const dialog = await start(app);
+  backend.queuePick("/out/show");
+  await app.user.click(exportButton(dialog));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(backend.writtenTable("/out/show")).toBeUndefined();
+  expect(backend.writtenTable("/out/show.csv")).toBeDefined();
+  expect(write).toHaveBeenCalledWith("/out/show.csv", expect.anything(), "create");
+  expect(notice()).toBe("Exported 4 cues to show.csv.");
+
+  const tab = await start(app);
+  await app.user.click(tab.getByRole("radio", { name: /TAB/ }));
+  backend.queuePick("/out/other");
+  await app.user.click(exportButton(tab));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(backend.writtenTable("/out/other.tsv")?.delimiter).toBe("tab");
+});
+
+test("a name that already ends like the format is written as it is, with replace", async () => {
+  const backend = new MemoryBackend();
+  const write = vi.spyOn(backend, "writeTable");
+  const app = await open(backend);
+  for (const [format, name] of [
+    [/CSV/, "/out/A.CSV"],
+    [/TAB/, "/out/b.tab"],
+    [/TAB/, "/out/c.TXT"],
+    [/TAB/, "/out/d.tsv"],
+  ] as const) {
+    const dialog = await start(app);
+    await app.user.click(dialog.getByRole("radio", { name: format }));
+    backend.queuePick(name);
+    await app.user.click(exportButton(dialog));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(write).toHaveBeenLastCalledWith(name, expect.anything(), "replace");
+    expect(backend.writtenTable(name)).toBeDefined();
+  }
+});
+
+test("a CSV name does not count .tsv as its own ending", async () => {
+  const backend = new MemoryBackend();
+  const app = await open(backend);
+  const dialog = await start(app);
+  backend.queuePick("/out/show.tsv");
+  await app.user.click(exportButton(dialog));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(backend.writtenTable("/out/show.tsv.csv")).toBeDefined();
+});
+
+test("a name with the extension added that is taken asks before it replaces the file", async () => {
+  const backend = new MemoryBackend();
+  const old: Table = { delimiter: "comma", rows: [["old"]] };
+  backend.seedTable("/out/show.csv", old);
+  const app = await open(backend);
+  const dialog = await start(app);
+  backend.queuePick("/out/show");
+  await app.user.click(exportButton(dialog));
+  const ask = within(await screen.findByRole("dialog", { name: "Replace 1 file?" }));
+  expect(ask.getByText("show.csv")).toBeTruthy();
+  expect(backend.writtenTable("/out/show.csv")).toEqual(old);
+  await app.user.click(ask.getByRole("button", { name: "Keep it" }));
+  // Back in the export dialog, nothing written.
+  expect(screen.getByRole("dialog", { name: "Export Cues" })).toBeTruthy();
+  expect(backend.writtenTable("/out/show.csv")).toEqual(old);
+  backend.queuePick("/out/show");
+  await app.user.click(exportButton(within(screen.getByRole("dialog"))));
+  const again = within(await screen.findByRole("dialog", { name: "Replace 1 file?" }));
+  await app.user.click(again.getByRole("button", { name: "Replace" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(backend.writtenTable("/out/show.csv")?.rows).toHaveLength(5);
+  expect(notice()).toBe("Exported 4 cues to show.csv.");
+});
+
 test("leaving the save dialog without a name writes nothing and keeps the dialog open", async () => {
   const backend = new MemoryBackend();
   const write = vi.spyOn(backend, "writeTable");

@@ -344,6 +344,7 @@
     "replace": "Thay",
     "failed": "Không ghi được {{name}}: {{reason}}",
     "writtenBefore_one": "Đã ghi {{count}} file trước đó.",
-    "writtenBefore_other": "Đã ghi {{count}} file trước đó."
+    "writtenBefore_other": "Đã ghi {{count}} file trước đó.",
+    "keepOne": "Giữ nguyên"
   }
 }

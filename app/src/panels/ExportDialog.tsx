@@ -32,6 +32,23 @@ interface Clash {
   folder: string;
   written: File[];
   clash: File[];
+  /** Set when the one file of the export is what is already there. */
+  single?: { path: string; file: File };
+}
+
+// What the system's save dialog may leave off: it confirms the name as it was typed.
+const ENDINGS = { csv: [".csv"], tab: [".tsv", ".tab", ".txt"] } as const;
+const ADDED = { csv: ".csv", tab: ".tsv" } as const;
+
+function finishedFile(file: File, path: string) {
+  close();
+  useSession.setState({
+    notice: {
+      kind: "info",
+      key: "export.doneFile",
+      values: { count: cuesIn([file]), name: fileNameOf(path) },
+    },
+  });
 }
 
 function ExportForm() {
@@ -110,20 +127,23 @@ function ExportForm() {
       chosen = null;
     }
     if (chosen === null) return;
+    const lower = chosen.toLowerCase();
+    const named = ENDINGS[format].some((ending) => lower.endsWith(ending));
+    const path = named ? chosen : `${chosen}${ADDED[format]}`;
     try {
-      await backend.writeTable(chosen, file.table, "replace");
+      // The system dialog asked about the name as typed, so a name given an ending is checked here.
+      await backend.writeTable(path, file.table, named ? "replace" : "create");
     } catch (reasonGiven) {
-      fail(fileNameOf(chosen), asError(reasonGiven), 0);
+      const failure = asError(reasonGiven);
+      if (!named && failure.code === "exists") {
+        const there = { ...file, fileName: fileNameOf(path) };
+        setAsking({ folder: "", written: [], clash: [there], single: { path, file } });
+        return;
+      }
+      fail(fileNameOf(path), failure, 0);
       return;
     }
-    close();
-    useSession.setState({
-      notice: {
-        kind: "info",
-        key: "export.doneFile",
-        values: { count: cuesIn([file]), name: fileNameOf(chosen) },
-      },
-    });
+    finishedFile(file, path);
   };
 
   // Writes `list` into `folder`; returns the files that were there already when `mode` is "create".
@@ -181,6 +201,16 @@ function ExportForm() {
     setAsking(null);
     setBusy(true);
     try {
+      if (answer.single) {
+        try {
+          await backend.writeTable(answer.single.path, answer.single.file.table, "replace");
+        } catch (reasonGiven) {
+          fail(fileNameOf(answer.single.path), asError(reasonGiven), 0);
+          return;
+        }
+        finishedFile(answer.single.file, answer.single.path);
+        return;
+      }
       const written = [...answer.written];
       const again = await writeAll(answer.clash, answer.folder, "replace", written);
       if (again !== null) finish(written, answer.folder, 0);
@@ -189,19 +219,21 @@ function ExportForm() {
     }
   };
 
+  // For one file, keeping it means back to the dialog; for a folder, the rest is already written.
+  const keep = (answer: Clash) => {
+    if (answer.single) setAsking(null);
+    else finish(answer.written, answer.folder, answer.clash.length);
+  };
+
   if (asking) {
     return (
       <Modal
         title={t("export.replaceTitle", { count: asking.clash.length })}
-        onCancel={() => finish(asking.written, asking.folder, asking.clash.length)}
+        onCancel={() => keep(asking)}
         actions={
           <>
-            <button
-              type="button"
-              className="button"
-              onClick={() => finish(asking.written, asking.folder, asking.clash.length)}
-            >
-              {t("export.keep")}
+            <button type="button" className="button" onClick={() => keep(asking)}>
+              {asking.single ? t("export.keepOne") : t("export.keep")}
             </button>
             <button
               type="button"

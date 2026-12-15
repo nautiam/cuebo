@@ -388,7 +388,9 @@ to write, and the dialog says how many cues and files it will write.
   or a line break inside a cell becomes a space, and a cell with a quote is put in quotes
   with each quote doubled.
 - **One file** is named after the project (`Show.csv` or `Show.tsv`) and the system's save
-  dialog asks before it replaces a file. Tick **One file for each track** to choose a folder
+  dialog asks before it replaces a file. A name typed without an ending (`.csv`; `.tsv`,
+  `.tab` or `.txt` for TAB) gets `.csv` or `.tsv` added, and Cuebo then asks itself before
+  it replaces a file of that name. Tick **One file for each track** to choose a folder
   instead: each file is `Show - 01 Track name.csv`, numbered by the track's place in the
   project, and a track with no cue to write gets no file. Files already in the folder are
   named in one question, and replaced only if you say so; the others are kept and the

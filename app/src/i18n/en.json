@@ -344,6 +344,7 @@
     "replace": "Replace",
     "failed": "Could not write {{name}}: {{reason}}",
     "writtenBefore_one": "{{count}} file was written before it.",
-    "writtenBefore_other": "{{count}} files were written before it."
+    "writtenBefore_other": "{{count}} files were written before it.",
+    "keepOne": "Keep it"
   }
 }
