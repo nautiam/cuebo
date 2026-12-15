@@ -102,7 +102,7 @@ Chưa đọc: audio-output, osc, recording, collaboration, licences. Đọc khi 
 | Giữ Option khi lùi/tiến để dời cả cue đang chọn | Có | Alt/Option + mũi tên, cùng ba cỡ bước | giống |
 | Bước lùi/tiến: nhỏ, vừa, lớn; đơn vị khung hoặc giây, đặt trong Settings > Shortcuts | Có; gợi ý 1 khung, 10 khung, 5 giây | Có; mặc định đúng gợi ý | giống |
 | Gán lại phím nhóm phát và cue: bấm vào hành động rồi bấm phím; Delete để gỡ | Có | Có; Backspace và nút × cũng gỡ; Escape thôi chờ | giống |
-| Hai phím di chuyển kéo theo biến thể Shift, Mod, Alt | Không nêu | Có; hai ô này chỉ nhận chữ, số, phím có tên, và từ chối phím làm thành phím tắt cố định | giả định |
+| Hai phím di chuyển kéo theo biến thể Shift, Mod, Alt | Không nêu | Có; hai ô này chỉ nhận chữ cái và phím có tên (không nhận chữ số, dấu câu, Shift), và từ chối phím làm thành phím tắt cố định | giả định |
 | Gán phím đang có ở ô khác | Không nêu | Lấy khỏi ô kia và báo; riêng biến thể của hai phím di chuyển thì từ chối | giả định |
 | Nhóm Cmd cố định | Có | Có | giống |
 | Tự gán phím số cho mười loại đang hiện đầu tiên (bật tắt được, khuyên để bật; tắt thì gán tay cho từng loại) | Có | Luôn theo vị trí: mười hành động "thả loại thứ N", gán lại phím được | khác có chủ ý |
@@ -161,9 +161,10 @@ Chưa đọc: audio-output, osc, recording, collaboration, licences. Đọc khi 
 | Hành vi | CuePoints | Cuebo | Trạng thái |
 |---|---|---|---|
 | Nhập vào track đang chọn | Có [import] | Có | giống |
-| File CSV và TAB | Có, hai lệnh riêng [import] | Một lệnh; tự nhận dấu phẩy, chấm phẩy hay tab | khác có chủ ý |
+| File CSV và TAB | Có, hai lệnh riêng [import] | Một lệnh; tự nhận dấu phẩy, chấm phẩy hay tab: dấu có mặt trên nhiều dòng đầu nhất | khác có chủ ý |
+| Bảng mã | Không nêu | UTF-8 có hoặc không có BOM; UTF-16 chỉ khi có BOM; file không phải UTF-8 được đọc như Latin-1 và hộp thoại cảnh báo chữ có dấu có thể sai | giả định |
 | Bước ghép cột: timecode, tên cue, số cue, fade | Có [import] | Có, thêm ghi chú và loại cue | giống |
-| Dòng tiêu đề | Không nêu | Tự đoán, có ô tích để sửa | giả định |
+| Dòng tiêu đề | Không nêu | Tự đoán, có ô tích để sửa; dòng đầu có thời gian không bao giờ là tiêu đề | giả định |
 | Dạng thời gian | Không nêu ngoài timecode | Timecode `HH:MM:SS:FF` hoặc giây thập phân tính từ đầu track | giả định |
 | Timecode trong file đã gồm offset; chỉ cue nằm trong khoảng timecode của track mới vào | Có [import] | Có; báo số dòng bị bỏ và lý do | giống |
 | Loại của cue nhập vào | Không nêu | Theo cột loại nếu có ghép (tên chưa có thì tạo loại mới), không thì theo loại người dùng chọn | giả định |
@@ -200,7 +201,7 @@ Chưa đọc: audio-output, osc, recording, collaboration, licences. Đọc khi 
 | Tên bản sao lưu theo ngày giờ tạo | Có [backup] | `<tên dự án> YYYY-MM-DD HH.MM.SS.cuebo` | giống |
 | Thư mục mặc định cạnh dữ liệu riêng của ứng dụng; chọn được thư mục khác | Có [backup] | Thư mục `Backups` trong thư mục dữ liệu của ứng dụng; chọn được thư mục khác | giống |
 | Bản sao lưu là file dự án bình thường | Có [backup] | Có | giống |
-| Khôi phục: mở bản sao lưu bằng Open, nên lưu ra tên mới trước | Có [backup] | Mở bằng Open; Cuebo mở nó như một dự án chưa lưu nên Save luôn hỏi tên mới | khác có chủ ý |
+| Khôi phục: mở bản sao lưu bằng Open, nên lưu ra tên mới trước | Có [backup] | Mở bằng Open; Cuebo mở nó như một dự án chưa lưu nên Save luôn hỏi tên mới; bản vừa mở coi như đã sao lưu cho tới khi sửa | khác có chủ ý |
 | Chỉ sao lưu khi có thay đổi | Không nêu | Có: dự án có thay đổi chưa lưu và chưa có trong bản sao lưu gần nhất; dự án đã lưu mà không đổi thì không sao lưu | giả định |
 | Sao lưu ngay | Không nêu | Nút Back Up Now trong Settings > Backup, chạy cả khi tự sao lưu tắt | giả định |
 | Sao lưu không đổi dự án | Không nêu | Không lưu, không đánh dấu đã lưu, không thêm bước undo | giả định |

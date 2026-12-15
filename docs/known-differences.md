@@ -77,7 +77,8 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Countdown | shown both under the clock (previous and next) and as a next-cue strip with a large count above the track details; it counts the cues the list shows, so solo narrows it |
 | Colour of the countdown | the next cue's type colour in its last five seconds |
 | Timeline Breakdown | takes the place of the track details; one lane per shown type in the bar's order; a click selects the cue and moves the playhead |
-| Import: separator and header | CSV or TAB, the separator found by Cuebo; the first row is a header when its names are known or the second row is the first to hold a time; one tick to correct it |
+| Import: separator and header | CSV or TAB; the separator is the one most of the first lines have; the first row is a header when its names are known or the second row is the first to hold a time, and never when it holds a time itself; one tick to correct it |
+| Import: text encoding | UTF-8 with or without a byte-order mark; UTF-16 only with one; any other file is read as Latin-1 and the dialog warns that accented letters may be wrong |
 | Import: time | a timecode includes the track's offset; seconds count from the start of the track; a time before the offset, or after the end of the audio, is left out; with no audio length, a time before the offset is left out unless it wraps past midnight within twelve hours |
 | Import: cue type | a name in the type column picks the type, a new name adds one (32 at most per file); an empty or refused name uses the type chosen in the dialog, which cannot be hidden, locked or out of solo |
 | Import: rows left out | unreadable time, outside the track, locked type, hidden type or out of solo, same type and frame as another cue; counted in a message |
@@ -92,7 +93,7 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Backup: how many | the newest 20 for each project name, by the time in the name; only files named `<name> <date> <time>.cuebo` in the folder are ever deleted |
 | Backup: the name of a project | its file name without `.cuebo`, or *Untitled* (*Chưa đặt tên* in Vietnamese), repaired so that every system takes it: forbidden and control characters become `_`, ends trimmed, cut to 80 characters, `_` in front of a Windows device name |
 | Backup: a failure | one message at the top, shown again only after a backup worked in between |
-| Backup: opening one | an unsaved copy named after its project, not in the recent list; Save asks where to save |
+| Backup: opening one | an unsaved copy named after its project, not in the recent list; Save asks where to save; it is not backed up again until you change it |
 | Shortcuts: what can be reassigned | the playback and cue group (22 keys); the shortcuts with Ctrl or Cmd, Delete and Backspace are fixed |
 | Shortcuts: the two move keys | their Shift, Ctrl or Cmd, and Alt variants follow the key; they take a letter or a named key only (no digit, no punctuation, no Shift), and a key that would make a fixed shortcut (`S`, `Z`, `C`, `X`, `V`, `A`, …) is refused |
 | Shortcuts: a key another slot has | taken from that slot, which is left with no key; a key that is a variant of a move key is refused, both ways round |
