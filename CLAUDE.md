@@ -8,7 +8,7 @@
 - Luôn commit bằng `git commit -s` để có dòng `Signed-off-by: Hoang Anh Tuan <anhtuan0105@gmail.com>`.
 - Không thêm dòng `Co-Authored-By:` hay bất kỳ dòng ghi công nào cho công cụ AI.
 - Thông điệp commit viết bằng tiếng Việt, dạng `feat: …`, `fix: …`, `docs: …`, `test: …`, `perf: …`, `refactor: …`, `chore: …`; có thể kèm phạm vi, ví dụ `feat(timecode): …`.
-- Làm trên nhánh `feat/…` hoặc `fix/…` cắt từ `main`; gộp vào `main` bằng `git merge --no-ff -s`, thông điệp `Merge nhánh <tên nhánh>: <tóm tắt>`.
+- Làm trên nhánh `feat/…` hoặc `fix/…` cắt từ `main`; gộp vào `main` bằng `git merge --no-ff --signoff` (với `git merge`, `-s` là chọn chiến lược gộp chứ không phải ký tên), thông điệp `Merge nhánh <tên nhánh>: <tóm tắt>`.
 - Sau khi commit, kiểm bằng `git log -1 --format='%an <%ae>%n%B'`.
 - Không push, không thêm remote, trừ khi chủ dự án yêu cầu. Kho công khai là `github.com/nautiam/cuebo`.
 
