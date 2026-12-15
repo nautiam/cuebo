@@ -66,7 +66,9 @@ export function createBackups(backend: Backend, now: () => Date = () => new Date
   async function tick(): Promise<void> {
     const { screen } = useSession.getState();
     const { document, dirty } = useDocument.getState();
-    if (screen !== "project" || running !== null || !dirty || document === lastBackedUp) return;
+    const { backupBase } = useSession.getState();
+    if (screen !== "project" || running !== null || !dirty) return;
+    if (document === lastBackedUp || document === backupBase) return;
     const result = await attempt();
     if (result.ok) {
       reported = false;

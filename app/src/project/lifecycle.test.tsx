@@ -350,6 +350,8 @@ test("a backup opens as an unsaved copy named after its project", async () => {
   expect(useSession.getState()).toMatchObject({ screen: "project", path: null, backupOf: "Tour" });
   expect(useDocument.getState().dirty).toBe(true);
   expect(useDocument.getState().document.tracks).toHaveLength(1);
+  // What was opened counts as backed up, until it is edited.
+  expect(useSession.getState().backupBase).toBe(useDocument.getState().document);
   await waitFor(() => expect(backend.title).toBe("• Tour — Cuebo"));
   expect(useSettings.getState().settings.recentProjects).not.toContain(path);
   expect((await backend.loadSettings()).recentProjects).not.toContain(path);
@@ -365,7 +367,11 @@ test("saving an opened backup asks where to save, suggesting the name of its pro
   backend.queuePick("/shows/Tour.cuebo");
   await act(() => services.lifecycle.save());
   expect(pick).toHaveBeenCalledWith("Tour.cuebo");
-  expect(useSession.getState()).toMatchObject({ path: "/shows/Tour.cuebo", backupOf: null });
+  expect(useSession.getState()).toMatchObject({
+    path: "/shows/Tour.cuebo",
+    backupOf: null,
+    backupBase: null,
+  });
   expect(useDocument.getState().dirty).toBe(false);
   await waitFor(() => expect(backend.title).toBe("Tour.cuebo — Cuebo"));
 });

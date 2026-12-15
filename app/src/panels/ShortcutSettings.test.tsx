@@ -113,7 +113,7 @@ test("a move slot refuses punctuation and says so", async () => {
   const { app, dialog } = await open();
   await app.user.click(slotButton(dialog, "Move the playhead back: ←"));
   await app.user.keyboard(";");
-  expect(dialog.getByRole("alert").textContent).toContain("letter, a digit or a named key");
+  expect(dialog.getByRole("alert").textContent).toContain("a letter or a named key");
   expect(bindings()).toEqual({});
 });
 

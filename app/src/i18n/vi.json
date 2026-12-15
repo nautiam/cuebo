@@ -322,7 +322,7 @@
     "noKeyNow": "{{slot}} giờ không có phím.",
     "fixedRefused": "{{combo}} đã là {{action}}, nên không dùng {{key}} cho {{slot}} được.",
     "variantRefused": "{{combo}} đã là của {{other}}, nên không dùng {{key}} cho {{slot}} được.",
-    "moveKeysOnly": "{{slot}} nhận một chữ, một số hoặc một phím có tên, không kèm Shift: cùng phím đó với Shift, Ctrl hoặc Cmd, và Alt cho các bước lớn hơn."
+    "moveKeysOnly": "{{slot}} nhận một chữ cái hoặc một phím có tên như Home, không kèm Shift, không phải chữ số hay dấu câu: cùng phím đó với Shift, Ctrl hoặc Cmd, và Alt cho các bước lớn hơn."
   },
   "nextCue": {
     "label": "Cue kế",

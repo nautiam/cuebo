@@ -49,6 +49,7 @@ export async function boot(
     screen: "start",
     path: null,
     backupOf: null,
+    backupBase: null,
     backupProblem: null,
     unverifiedPaths: [],
     notice: null,

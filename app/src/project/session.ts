@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { BackendError } from "../backend/port";
+import type { BackendError, ProjectDocument } from "../backend/port";
 
 export type UnsavedAnswer = "save" | "discard" | "cancel";
 
@@ -14,6 +14,8 @@ interface SessionState {
   path: string | null;
   /** The project's name while the open document is an unsaved copy of one of its backups. */
   backupOf: string | null;
+  /** The document as it was opened from a backup: the same as that backup until it is edited. */
+  backupBase: ProjectDocument | null;
   /** The last automatic backup that failed, until one works again or it is dismissed. */
   backupProblem: BackendError | null;
   // Paths the project file named but that were not found at open. Kept by path, not by track,
@@ -28,6 +30,7 @@ export const useSession = create<SessionState>((set, get) => ({
   screen: "start",
   path: null,
   backupOf: null,
+  backupBase: null,
   backupProblem: null,
   unverifiedPaths: [],
   notice: null,

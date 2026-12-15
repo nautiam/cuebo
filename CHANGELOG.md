@@ -104,7 +104,7 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - Settings > Shortcuts: the keys of the playback and cue group can be changed (click a key and
   press the new one; Delete or Backspace takes it away) and the three step sizes set, in
   frames or seconds. The two move keys carry their Shift, Ctrl or Cmd, and Alt variants, so
-  they take only a letter, a digit or a named key, and a key that would make a shortcut that
+  they take only a letter or a named key, and a key that would make a shortcut that
   cannot be changed (`S` is Ctrl or Cmd+S) is refused with the reason. The keys on the cue
   type bar follow. Shortcuts with Ctrl or Cmd, Delete and Backspace stay as they are.
 - Import Cues…: the separator is the one most of the first lines have, so a title line or a
@@ -113,6 +113,9 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   wrong.
 - The cue list stays quick with thousands of cues selected (after an import, Select All, or a
   large paste).
+- Opening a backup and leaving it alone no longer makes the next automatic backup a copy of it
+  (which pushed the oldest backup out); it is backed up again once edited. A first row such as
+  `00:00:01:00,Start` in an imported file is a cue, not a header.
 - Automatic backup: every 5 minutes, when the project has unsaved changes that no backup
   has yet, Cuebo writes `<project> <date> <time>.cuebo` to a `Backups` folder in its data
   folder (or the folder chosen in Settings > Backup) and keeps the newest 20 of each

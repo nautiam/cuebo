@@ -145,10 +145,21 @@ test("a skip slot refuses punctuation, and Shift", () => {
   expect(assignKey({}, "labelCue", ";")).toEqual({ labelCue: ";" });
 });
 
-test("a skip slot takes a letter, a digit or a named key", () => {
+test("a skip slot takes a letter or a named key", () => {
   expect(assignKey({}, "skipBack", "J")).toEqual({ skipBack: "J" });
-  expect(assignKey({}, "skipBack", "7")).toMatchObject({ skipBack: "7", dropCue7: null });
+  expect(assignKey({}, "skipBack", "Ư")).toEqual({ skipBack: "Ư" });
   expect(assignKey({}, "skipForward", "Home")).toEqual({ skipForward: "Home" });
+});
+
+test("a skip slot refuses a digit, which Shift does not change on the keymap", () => {
+  for (const digit of ["7", "0"]) {
+    expect(checkAssign({}, "skipBack", digit)).toMatchObject({ ok: false, reason: "invalid" });
+    expect(assignKey({}, "skipForward", digit)).toEqual({});
+  }
+  // A digit from the settings file is ignored too, and the stock key stays.
+  expect(effectiveKeymap({ skipBack: "7" })).toEqual(DEFAULT_KEYMAP);
+  // Other slots still take digits: that is what the drop keys are.
+  expect(assignKey({}, "labelCue", "7")).toMatchObject({ labelCue: "7", dropCue7: null });
 });
 
 test("a binding the settings file made up is ignored", () => {
@@ -291,9 +302,9 @@ test("on a Mac the Option variant of a rebound key still matches when Option cha
   expect(matchAction(cmd, map, true)).toBe("nudgeCuesBackLarge");
   const shifted = keydown("Ï", { alt: true, shift: true, code: "KeyJ" });
   expect(matchAction(shifted, map, true)).toBe("nudgeCuesBackMedium");
-  // A rebound digit slot read through Option as well.
-  const digits = effectiveKeymap({ skipForward: "5" });
-  expect(matchAction(keydown("€", { alt: true, code: "Digit5" }), digits, true)).toBe(
+  // A named key is read through Option as well.
+  const named = effectiveKeymap({ skipForward: "Home" });
+  expect(matchAction(keydown("Home", { alt: true, code: "Home" }), named, true)).toBe(
     "nudgeCuesForwardSmall",
   );
 });
