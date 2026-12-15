@@ -1,0 +1,33 @@
+# Cuebo documentation
+
+## Using Cuebo
+
+| Document | What is in it |
+|---|---|
+| [User guide](user-guide.md) | Projects, tracks, the waveform, playback, settings, shortcuts, and what to do when something goes wrong. |
+| [Hướng dẫn sử dụng](vi/huong-dan-su-dung.md) | The user guide in Vietnamese. |
+| [Known differences from CuePoints](known-differences.md) | What is different on purpose, which defaults Cuebo had to assume, and what is not there yet. |
+| [Running the hardware probe](tc-probe.md) | `tc-probe`: testing an audio interface with music and LTC before the app can play sound. |
+| [Changelog](../CHANGELOG.md) | What changed. |
+
+## Working on Cuebo
+
+| Document | What is in it |
+|---|---|
+| [Contributing](../CONTRIBUTING.md) | The rules for a change: commits, code, checks. |
+| [Development](development.md) | Setup, running, the six checks, tests, CI. |
+| [Architecture](architecture.md) | The parts, the two ports, the project in memory, media, timecode, security choices. |
+| [Project file format](project-file-format.md) | The `.cuebo` file, field by field. |
+| [Roadmap](roadmap.md) | The phases, what is done, and what is open. |
+
+## Design records
+
+These are in Vietnamese and are kept as they were written. They explain why things are
+the way they are; the documents above describe how things are now.
+
+| Document | What is in it |
+|---|---|
+| [Design spec](superpowers/specs/2026-12-15-cue-timecode-app-design.md) | Purpose, goals, limits on following CuePoints, architecture, interface, data, phases. |
+| [Plan: timecode core and probe](superpowers/plans/2026-12-15-timecode-core-and-probe.md) | The build plan for the `timecode` crate and `tc-probe`. |
+| [Plan: app shell and project](superpowers/plans/2026-12-15-app-shell-and-project.md) | The build plan for the desktop app as it is now. |
+| [Parity checklist: app shell](parity/vo-ung-dung.md) | Screen by screen against CuePoints' public documentation. |

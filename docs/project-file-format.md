@@ -1,0 +1,182 @@
+# The `.cuebo` project file
+
+A Cuebo project is one UTF-8 JSON file with the `.cuebo` extension. It holds tracks,
+cue types and cues. It does not hold audio: tracks point at audio files by path.
+
+The code that reads and writes it is the `cuebo-project` crate (`crates/project`). A
+complete example is [`fixtures/project-v1.cuebo`](../fixtures/project-v1.cuebo).
+
+The current builds of the app write the `cues` list empty and the cue types as the
+seven defaults: the fields below are already read, checked and kept, but the app has no
+screen for them yet.
+
+## Shape
+
+```json
+{
+  "format": "cuebo-project",
+  "schemaVersion": 1,
+  "tracks": [ … ],
+  "cueTypes": [ … ],
+  "cues": [ … ]
+}
+```
+
+| Field | Type | Notes |
+|---|---|---|
+| `format` | string | Always `"cuebo-project"`. A file without it is not a Cuebo project. |
+| `schemaVersion` | whole number ≥ 1 | `1` today. See [Versions](#versions). |
+| `tracks` | list of [track](#track) | In show order. |
+| `cueTypes` | list of [cue type](#cue-type) | In display order. |
+| `cues` | list of [cue](#cue) | |
+
+Every field is required, except the ones that may be `null` (`relativePath`, the three
+`media` slots, `number`, `fadeUp`, `fadeDown`): leaving one of those out means `null`.
+A missing required field makes the file invalid. Cuebo always writes every field.
+Fields Cuebo does not know are ignored when the file is read and are not written back.
+
+### Track
+
+```json
+{
+  "id": "track-1",
+  "name": "Mở màn",
+  "color": "#4C8DFF",
+  "media": {
+    "main": { "relativePath": "audio/Mở màn.wav", "absolutePath": "/shows/demo/audio/Mở màn.wav" },
+    "aux1": null,
+    "aux2": null
+  },
+  "frameRate": "30",
+  "offsetFrames": 108000,
+  "preRollSeconds": 0.0
+}
+```
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | string | Not empty, unique among tracks. The app writes UUIDs. |
+| `name` | string | |
+| `color` | string | `#RRGGBB`. |
+| `media` | object | Three slots: `main`, `aux1`, `aux2`. Each is `null` or a [media reference](#media-reference). The app uses `main` only. |
+| `frameRate` | string | `"24"`, `"25"`, `"29.97"` (drop-frame) or `"30"`. |
+| `offsetFrames` | whole number ≥ 0 | The timecode at the first sample of the audio, as a count of frames since `00:00:00:00` at the track's rate. Must be less than the frames in 24 hours. |
+| `preRollSeconds` | number | 0 to 3600. |
+
+`offsetFrames` counts real frames, not the digits of the timecode. At 30 fps,
+`01:00:00:00` is 108000. At 29.97 drop-frame it is 107892, because drop-frame skips
+108 frame *numbers* in an hour.
+
+Frames in 24 hours: 2 073 600 at 24 fps, 2 160 000 at 25, 2 589 408 at 29.97
+drop-frame, 2 592 000 at 30.
+
+### Media reference
+
+```json
+{ "relativePath": "audio/Mở màn.wav", "absolutePath": "/shows/demo/audio/Mở màn.wav" }
+```
+
+| Field | Type | Notes |
+|---|---|---|
+| `relativePath` | string or `null` | The file as seen from the project file's folder, with `/` separators on every system. May start with `../`. `null` when the two share no root, such as different drives on Windows. |
+| `absolutePath` | string | The full path the file had when the project was last saved, in the spelling of the system that saved it. |
+
+How Cuebo finds the file on opening a project:
+
+1. `relativePath`, joined to the folder of the project file.
+2. `absolutePath`.
+
+Each is tried as written and in both Unicode spellings (composed and decomposed),
+because macOS and other systems disagree on how to store accented names. The first
+that exists wins. If neither does, the track is kept and shown as missing its file.
+
+On saving, `relativePath` is worked out again from where the file is now. A file that
+cannot be found keeps the `relativePath` it had.
+
+On Windows, a path on a network share is tried only when the project file is on the
+same `\\server\share`, and device paths (`\\.\…`, `\\?\GLOBALROOT\…`) are never tried.
+A project file written by someone else therefore cannot make the computer contact a
+server of their choosing.
+
+### Cue type
+
+```json
+{ "id": "type-lighting", "name": "Lighting", "color": "#F2B33D", "hidden": false, "locked": false }
+```
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | string | Not empty, unique among cue types. |
+| `name` | string | |
+| `color` | string | `#RRGGBB`. |
+| `hidden` | boolean | |
+| `locked` | boolean | |
+
+A new project has seven: Lighting, Sound, Video, Pyro, Choreo, Notes, Standby.
+
+### Cue
+
+```json
+{
+  "id": "cue-2",
+  "trackId": "track-1",
+  "frame": 450,
+  "typeId": "type-sound",
+  "label": "Intro hit",
+  "number": "10.5",
+  "fadeUp": 1.0,
+  "fadeDown": 2.0,
+  "fadeToNext": false,
+  "note": "check level"
+}
+```
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | string | Not empty, unique among cues. |
+| `trackId` | string | The `id` of a track in this file. |
+| `frame` | whole number ≥ 0 | Frames from the first sample of the track's audio, at the track's frame rate. The cue's timecode is this plus the track's `offsetFrames`. |
+| `typeId` | string | The `id` of a cue type in this file. |
+| `label` | string | |
+| `number` | string or `null` | A string, so that `10.5` and `1A` survive. |
+| `fadeUp` | number or `null` | Seconds, zero or more. |
+| `fadeDown` | number or `null` | Seconds, zero or more. |
+| `fadeToNext` | boolean | |
+| `note` | string | |
+
+## Reading a file
+
+In this order; the first failure is what the app reports.
+
+| Check | If it fails |
+|---|---|
+| The file can be read | *The file could not be read or written.* |
+| It is JSON (a UTF-8 byte-order mark at the start is allowed) and `format` is `"cuebo-project"` | *This is not a Cuebo project file.* |
+| `schemaVersion` is a whole number of 1 or more | *This project file is damaged.* |
+| `schemaVersion` is not above the version this build knows | *This project was made by a newer version of Cuebo.* |
+| Every field is present with the right type, and every rule in the tables above holds | *This project file is damaged.*, with the reason |
+
+Reading never changes the file.
+
+## Writing a file
+
+1. The project is checked against the same rules. A project that breaks them is not
+   written.
+2. The text is written to a temporary file in the same folder and flushed to disk.
+3. The temporary file is renamed over the target.
+
+So a save that fails halfway (a full disk, a pulled drive) leaves the previous file as
+it was. The file is pretty-printed with two spaces and ends with a newline, so it
+compares well in version control.
+
+## Versions
+
+`schemaVersion` goes up when a file written by a new build would be misread by an old
+one. An old build refuses a newer file outright, without trying to make sense of it.
+There has only been version 1, so there is no upgrade code yet.
+
+## Not CuePoints' format
+
+`.cuebo` is Cuebo's own format. Cuebo does not read or write CuePoints project files.
+Cues are meant to move between the two programs through CSV or TAB export and import,
+which Cuebo does not have yet.

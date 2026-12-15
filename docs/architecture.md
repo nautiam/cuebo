@@ -1,0 +1,187 @@
+# Architecture
+
+How Cuebo is put together today, and where the parts that are not built yet will go.
+The design this follows is the spec in
+[`superpowers/specs/`](superpowers/specs/2026-12-15-cue-timecode-app-design.md)
+(Vietnamese). For building and testing, see [development.md](development.md).
+
+## The parts
+
+```
+┌────────────────────────────── app window (webview) ──────────────────────────────┐
+│  panels, timeline, shortcuts                                                     │
+│        │                    │                          │                         │
+│  document store       project lifecycle           transport hooks                │
+│  (edits, undo)        (open, save, recents,                                      │
+│                        media cache)                                              │
+│        └──────────┬─────────┘                          │                         │
+│              Backend port                         Transport port                 │
+└───────────────────│────────────────────────────────────│─────────────────────────┘
+                    │ Tauri commands, dialogs,           │ today: a clock in the page
+                    │ window events                      │ later: the audio engine
+┌───────────────────▼──────────────────────────┐   ┌─────▼───────────────────────────┐
+│ shell crate `cuebo` (app/src-tauri)          │   │ audio engine (not built)        │
+│   commands, macOS menu, settings file        │   │   playback + LTC / MTC / Art-Net│
+│        │                  │                  │   │        │                        │
+│ `cuebo-project`     `cuebo-media`            │   │   `timecode` crate              │
+│ .cuebo read/write   decode, waveform peaks   │   └─────────────────────────────────┘
+└──────────────────────────────────────────────┘
+```
+
+| Part | Where | What it owns |
+|---|---|---|
+| Interface | `app/src` | Everything on screen, the project while it is open, undo. React 19, TypeScript, Zustand, i18next. |
+| Shell | `app/src-tauri` (crate `cuebo`) | The window, the five commands, the settings file, the macOS menu. Tauri 2. |
+| `cuebo-project` | `crates/project` | The `.cuebo` file: model, rules, reading, writing, finding media. |
+| `cuebo-media` | `crates/media` | Decoding audio (Symphonia) and reducing it to waveform peaks. |
+| `timecode` | `crates/timecode` | SMPTE maths, LTC encode and decode, MIDI Timecode, Art-Net timecode. No I/O, no dependencies. |
+| `tc-probe` | `crates/probe` | The Phase 0 hardware probe. Throwaway code, kept apart from the app. |
+
+The Rust crates under `crates/` know nothing about Tauri, so they can be tested and
+reused without a window. `cuebo-project` already depends on `timecode`, for the frame
+rates and the 24-hour limit; the sending side of `timecode` waits for the audio engine.
+
+## Two ports
+
+The interface reaches the outside world through two interfaces and nothing else.
+
+### `Backend` (`app/src/backend/port.ts`)
+
+Files, dialogs and the window: open and save a project, analyse a media file, load and
+save settings, the three file pickers, files dropped on the window, the window's close
+request, and its title.
+
+| Implementation | Used | Behaviour |
+|---|---|---|
+| `TauriBackend` | in the desktop shell | Calls the shell's commands and Tauri's dialog and window APIs. |
+| `MemoryBackend` | in tests, and in a plain browser (`pnpm --dir app dev`) | Keeps "files" in memory. Tests script what the dialogs return. |
+
+`getBackend()` picks one at start-up by asking whether the page runs inside Tauri.
+Nothing outside `app/src/backend/` imports `@tauri-apps/api`.
+
+### `Transport` (`app/src/transport/port.ts`)
+
+The playhead: load a track, play, pause, seek, and a state the interface subscribes to
+(status, position in samples, sample rate, which engine). Position is relative to the
+first sample of the audio and is negative during the pre-roll.
+
+Today the only implementation is `createMockTransport`: a playhead advanced by the
+page's clock, in silence. The audio engine will be a second implementation of the same
+interface, with the position coming from the audio device's own clock. The interface
+above the port should not have to change.
+
+## The project in memory
+
+`app/src/document/` holds the open project as one immutable value, `ProjectDocument`
+(tracks, cue types, cues), inside a Zustand store.
+
+- **Every edit is a pure function** from one document to the next (`tracks.ts`). The
+  store applies it and pushes the previous document onto the history.
+- **Undo** (`history.ts`) is three lists: past, present, future. It keeps the last 200
+  steps. An edit made of several changes (dropping ten files) is one step.
+- **Unsaved changes** are detected by identity: the history remembers which document
+  value is on disk, and the project is dirty when the present one is a different value.
+  Undoing back to the saved state makes the project clean again.
+- **Selection** (the selected track) is in the store but outside the history, so undo
+  does not move it unless the selected track itself goes away.
+
+What is *not* in the document: where the file is, which media could not be found, the
+analysed waveforms, open dialogs. Those are session state (`project/session.ts`,
+`project/mediaCache.ts`, `panels/ui.ts`) and are never saved or undone.
+
+## Opening, saving, closing
+
+`project/lifecycle.ts` is the only place that sequences these. It asks the unsaved
+question, calls the backend, resets the document store, updates the recent list and
+sets the window title.
+
+- **Close.** The shell does not close the window on its own. The page receives the
+  close request, asks about unsaved changes if there are any, and only then lets the
+  window go. On macOS, *Quit* in the menu is replaced with an item that sends the same
+  close request (`src-tauri/src/menu.rs`), because the stock item quits the process
+  without asking the page.
+- **Save As** with a typed name that lacks `.cuebo`: the save dialog only confirmed
+  the name as typed, so the shell is asked to create the file and to refuse if one is
+  there (`exists`); the dialog then opens again on the full name, where the system asks
+  about replacing.
+
+## Media and the waveform
+
+1. A track names an audio file by path. When a track appears in the list (a project is
+   opened, a track is added), the media cache asks the backend to analyse its file.
+   Tracks that share a file share the result.
+2. The shell decodes the whole file on a blocking thread (`cuebo-media`) and reduces it
+   to one minimum and one maximum per 256 sample frames, with the channels mixed to
+   one.
+3. The result crosses to the page as raw bytes, not JSON: a 24-byte little-endian
+   header (sample rate, channels, frame count, frames per bucket, bucket count) and
+   then the minima and the maxima as 32-bit floats. An hour of audio is about 5 MB.
+4. The page builds coarser levels from that (`timeline/peaks.ts`) and paints the
+   waveform on a canvas (`timeline/paint.ts`) at whatever zoom is asked for.
+   `timeline/geometry.ts` holds the maths between samples and pixels, without any DOM.
+
+The format of a file is recognised from its content, not from its extension. The
+extension list (`AUDIO_EXTENSIONS`) only decides what the file picker offers and which
+dropped files become tracks.
+
+## Timecode
+
+The `timecode` crate is the reference: frame counts, drop-frame, LTC, MIDI Timecode and
+Art-Net. The interface needs the same arithmetic to draw the ruler and the clock
+without a round trip to the shell, so `app/src/timecode/timecode.ts` repeats the part
+it needs. Both are tested against the same file, `fixtures/timecode-vectors.json`.
+
+A track's timecode is always derived, never stored as text:
+
+```
+frame at a sample   = floor(sample × rate ÷ sample rate)
+timecode frame      = frame at the playhead + the track's offsetFrames, wrapped at 24 hours
+```
+
+with the rate as an exact fraction (30000/1001 for 29.97), so nothing drifts.
+
+## Settings
+
+`settings.json` in the system's configuration folder for `io.github.nautiam.cuebo`:
+language, the recent list, the defaults for new tracks, and whether the playhead
+returns to the start on stop. The shell reads and writes it
+(`src-tauri/src/settings.rs`); loading never fails. Values out of range are put back to
+their defaults, and a file that cannot be parsed is moved aside as `settings.bad.json`
+so that the next save does not destroy it.
+
+## Security choices
+
+A project file can come from someone else, so opening one is treated as reading
+untrusted input.
+
+- **The window loads only what is bundled.** The Content-Security-Policy is
+  `default-src 'self'`, with inline styles, `data:` fonts and images, and the IPC
+  channel as the only additions. No remote scripts, no `eval`.
+- **Few permissions.** Besides Cuebo's own five commands, the window may listen to
+  events, set its title, close itself, and show the open and save dialogs
+  (`src-tauri/capabilities/default.json`). It has no file-system, shell or network
+  permission: every file access goes through a command with a fixed purpose.
+- **No network path chosen by a file (Windows).** Opening a path such as
+  `\\server\share\file` makes Windows log in to that server, which hands over the
+  user's password hash. So a media path on a share is only tried when the project file
+  is on the same share, and device paths are never tried (`crates/project/src/paths.rs`,
+  deny by default).
+- **Unverified paths stay unread.** A path the project named but that was not found at
+  opening is remembered as unverified for the session. The page will not ask the shell
+  to read it, even if it reappears through undo. Only a file the person picks in a
+  dialog becomes trusted.
+- **Reading never writes.** Opening a project does not modify it. Saving validates
+  first, writes a temporary file beside the target, flushes it and renames it over.
+- **The page cannot be reloaded from inside.** The webview's reload keys and its
+  context menu (outside text fields) are disabled, since a reload would drop the open
+  project.
+
+## What is not built yet
+
+| Part | Where it will go |
+|---|---|
+| Audio engine and timecode output | A Rust engine behind the `Transport` port, using the `timecode` crate. The hardware probe exists to prove the audio library first; see [tc-probe.md](tc-probe.md). |
+| Cues and cue types on screen | The document model and the file format already carry them; the edits, the table and the markers are missing. |
+| Import and export | New Rust crates beside `cuebo-project`. |
+
+The order is in the [roadmap](roadmap.md).
