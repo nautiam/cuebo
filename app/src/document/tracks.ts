@@ -1,0 +1,156 @@
+import { fileNameOf } from "../backend/port";
+import {
+  exactFps,
+  floorDiv,
+  frameNumberFromTimecode,
+  framesPerDay,
+  nominalFps,
+  timecodeFromFrameNumber,
+} from "../timecode/timecode";
+import { TRACK_COLORS } from "./defaults";
+import { type FrameRate, MAX_PRE_ROLL_SECONDS, type ProjectDocument, type Track } from "./model";
+
+export interface NewTrackInput {
+  name?: string;
+  mediaPath: string | null;
+  frameRate: FrameRate;
+  preRollSeconds: number;
+}
+
+export interface TrackTiming {
+  frameRate: FrameRate;
+  /** In frames of `frameRate`. */
+  offsetFrames: number;
+  preRollSeconds: number;
+}
+
+export function trackNameFromPath(fileName: string): string {
+  const dot = fileName.lastIndexOf(".");
+  return dot > 0 ? fileName.slice(0, dot) : fileName;
+}
+
+function mediaRef(path: string | null) {
+  // The relative path is worked out when the project is saved, once its folder is known.
+  return path === null ? null : { relativePath: null, absolutePath: path };
+}
+
+function updateTrack(
+  doc: ProjectDocument,
+  id: string,
+  change: (track: Track) => Track,
+): ProjectDocument {
+  if (!doc.tracks.some((track) => track.id === id)) return doc;
+  return { ...doc, tracks: doc.tracks.map((track) => (track.id === id ? change(track) : track)) };
+}
+
+export function addTrack(
+  doc: ProjectDocument,
+  input: NewTrackInput,
+  newId: () => string,
+): ProjectDocument {
+  const fallback = input.mediaPath
+    ? trackNameFromPath(fileNameOf(input.mediaPath))
+    : `Track ${doc.tracks.length + 1}`;
+  const track: Track = {
+    id: newId(),
+    name: input.name?.trim() || fallback,
+    color: TRACK_COLORS[doc.tracks.length % TRACK_COLORS.length] ?? TRACK_COLORS[0],
+    media: { main: mediaRef(input.mediaPath), aux1: null, aux2: null },
+    frameRate: input.frameRate,
+    offsetFrames: 0,
+    preRollSeconds: input.preRollSeconds,
+  };
+  return { ...doc, tracks: [...doc.tracks, track] };
+}
+
+export function renameTrack(doc: ProjectDocument, id: string, name: string): ProjectDocument {
+  return updateTrack(doc, id, (track) => ({ ...track, name }));
+}
+
+export function setTrackColor(doc: ProjectDocument, id: string, color: string): ProjectDocument {
+  return updateTrack(doc, id, (track) => ({ ...track, color }));
+}
+
+export function setTrackMedia(
+  doc: ProjectDocument,
+  id: string,
+  mediaPath: string | null,
+): ProjectDocument {
+  return updateTrack(doc, id, (track) => ({
+    ...track,
+    media: { ...track.media, main: mediaRef(mediaPath) },
+  }));
+}
+
+export function moveTrack(doc: ProjectDocument, id: string, toIndex: number): ProjectDocument {
+  const from = doc.tracks.findIndex((track) => track.id === id);
+  const to = Math.max(0, Math.min(doc.tracks.length - 1, toIndex));
+  const moving = doc.tracks[from];
+  if (!moving || from === to) return doc;
+  const tracks = doc.tracks.filter((track) => track.id !== id);
+  tracks.splice(to, 0, moving);
+  return { ...doc, tracks };
+}
+
+export function removeTrack(doc: ProjectDocument, id: string): ProjectDocument {
+  if (!doc.tracks.some((track) => track.id === id)) return doc;
+  return {
+    ...doc,
+    tracks: doc.tracks.filter((track) => track.id !== id),
+    cues: doc.cues.filter((cue) => cue.trackId !== id),
+  };
+}
+
+/** The offset that shows the same timecode at another frame rate, or the nearest one that exists. */
+export function offsetAtRate(offsetFrames: number, from: FrameRate, to: FrameRate): number {
+  if (from === to) return offsetFrames;
+  const shown = timecodeFromFrameNumber(offsetFrames, from);
+  const clamped = { ...shown, frames: Math.min(shown.frames, nominalFps(to) - 1) };
+  const direct = frameNumberFromTimecode(clamped, to);
+  if (direct.ok) return direct.value;
+  // Only drop-frame can refuse a clamped timecode: frames 00 and 01 of a dropped minute.
+  const next = frameNumberFromTimecode({ ...clamped, frames: 2 }, to);
+  return next.ok ? next.value : 0;
+}
+
+function frameAtRate(frame: number, from: FrameRate, to: FrameRate): number {
+  const [fromFrames, fromSeconds] = exactFps(from);
+  const [toFrames, toSeconds] = exactFps(to);
+  return floorDiv(frame * toFrames * fromSeconds, toSeconds * fromFrames);
+}
+
+export function setTrackTiming(
+  doc: ProjectDocument,
+  id: string,
+  timing: TrackTiming,
+): ProjectDocument {
+  const { frameRate, offsetFrames, preRollSeconds } = timing;
+  if (
+    !Number.isInteger(offsetFrames) ||
+    offsetFrames < 0 ||
+    offsetFrames >= framesPerDay(frameRate)
+  ) {
+    throw new RangeError("offset must be a timecode within 24 hours");
+  }
+  if (!(preRollSeconds >= 0 && preRollSeconds <= MAX_PRE_ROLL_SECONDS)) {
+    throw new RangeError("pre-roll must be between 0 and 3600 seconds");
+  }
+  const current = doc.tracks.find((track) => track.id === id);
+  if (!current) return doc;
+  const retimed = updateTrack(doc, id, (track) => ({
+    ...track,
+    frameRate,
+    offsetFrames,
+    preRollSeconds,
+  }));
+  if (current.frameRate === frameRate) return retimed;
+  // Cues stay at the same moment of the music, so their frame numbers follow the new rate.
+  return {
+    ...retimed,
+    cues: doc.cues.map((cue) =>
+      cue.trackId === id
+        ? { ...cue, frame: frameAtRate(cue.frame, current.frameRate, frameRate) }
+        : cue,
+    ),
+  };
+}

@@ -16,7 +16,7 @@ const DF_FRAMES_PER_10_MIN = 17982;
 const DF_FRAMES_PER_DROPPED_MIN = 1798;
 
 // Math.floor(a / b) rounds in floating point; this stays exact for safe integers.
-function floorDiv(a: number, b: number): number {
+export function floorDiv(a: number, b: number): number {
   return (a - mod(a, b)) / b;
 }
 
