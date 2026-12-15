@@ -7,6 +7,7 @@ export type Action =
   | "nudgeBackLarge"
   | "nudgeForwardLarge"
   | "toTrackStart"
+  | "toTrackEnd"
   | "previousTrack"
   | "nextTrack"
   | "toggleReturnToStart"
@@ -60,6 +61,7 @@ export const DEFAULT_KEYMAP: Record<Action, string[]> = {
   nudgeBackLarge: ["Mod+ArrowLeft"],
   nudgeForwardLarge: ["Mod+ArrowRight"],
   toTrackStart: [","],
+  toTrackEnd: [],
   previousTrack: ["<"],
   nextTrack: [">"],
   toggleReturnToStart: ["R"],

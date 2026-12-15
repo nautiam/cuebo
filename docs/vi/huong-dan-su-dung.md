@@ -64,7 +64,7 @@ Cuebo mở ra màn hình khởi động với hai nút và một danh sách:
 | **Dạng sóng** (ở giữa) | Track đang chọn, có thước timecode ở trên và dải tổng quan cả track ở dưới. |
 | **Cue kế và thông tin track** (dưới dạng sóng) | Cue kế kèm đếm ngược, rồi file nhạc, thời lượng, định dạng, frame rate, offset và pre-roll của track đang chọn. Nếu thiếu file thì báo ở đây, kèm nút **Chỉ file…**. Mod+T đổi phần thông tin track thành Timeline Breakdown. |
 | **Timecode và cue** (bên phải) | Timecode tại kim phát, frame rate của track, và bên dưới là bảng cue của track đang chọn. |
-| **Điều khiển phát** (dưới cùng) | Cài đặt, về đầu, phát hoặc tạm dừng, quay về điểm bắt đầu khi dừng, và thanh vị trí. |
+| **Điều khiển phát** (dưới cùng) | Cài đặt, về đầu, về cuối, phát hoặc tạm dừng, quay về điểm bắt đầu khi dừng, và thanh vị trí. |
 
 Tiêu đề cửa sổ là tên dự án. Dấu chấm đứng trước (`• Chưa đặt tên — Cuebo`) nghĩa là có
 thay đổi chưa lưu.
@@ -134,6 +134,10 @@ thoại track:
 | **Pre-roll (giây)** | Từ 0 đến 3600. |
 
 **Xóa track** nằm ở cuối hộp thoại này và hỏi lại trước khi xóa. Xóa rồi vẫn undo được.
+**Nhân đôi track** thêm một bản sao của track, cùng các cue của nó, ngay sau track gốc và
+mở bản sao, tên là "*tên* (bản sao)". **Track trước** và **Track sau** giữ những gì bạn
+đã sửa rồi mở track ở trên hoặc ở dưới, nên có thể đi qua mọi track mà không phải đóng
+hộp thoại. Ba nút này chờ khi một trường đang có giá trị Cuebo không nhận.
 
 ## Frame rate, offset và pre-roll
 
@@ -180,12 +184,14 @@ rate theo đồng hồ.
 | Nút | Phím tắt | Tác dụng |
 |---|---|---|
 | **Về đầu** | `,` | Đưa kim phát về đầu track: đầu pre-roll, nếu track có pre-roll. |
+| **Về cuối** | | Đưa kim phát về cuối track. |
 | **Phát** / **Tạm dừng** | Space | |
 | **Quay về điểm bắt đầu khi dừng** | `R` | Khi bật, tạm dừng sẽ đưa kim phát về chỗ đã bắt đầu phát. Track chạy hết cũng vậy. |
 | Thanh **Vị trí** | | Kéo để đi trong track. Bên trái là thời gian đã qua, bên phải là thời gian còn lại. |
 
 Bấm Phát khi đang ở cuối track thì track phát lại từ đầu. Chọn track khác thì kim phát
-về đầu track đó.
+về đầu track đó; nếu tắt **Về đầu track khi đổi track** trong [Cài đặt](#cài-đặt), kim
+phát giữ nguyên thời điểm, đặt vào frame gần nhất, hoặc về cuối nếu track mới ngắn hơn.
 
 Đồng hồ **Timecode** hiện timecode tại kim phát: offset của track cộng với thời gian
 tính từ mẫu âm thanh đầu tiên, theo frame rate của track.

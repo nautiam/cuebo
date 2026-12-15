@@ -45,6 +45,7 @@ function TrackForm({ track }: { track: Track | undefined }) {
   const { backend } = useServices();
   const defaults = useSettings((state) => state.settings.trackDefaults);
   const trackCount = useDocument((state) => state.document.tracks.length);
+  const index = useDocument((state) => state.document.tracks.findIndex((t) => t.id === track?.id));
   const cueCount = useDocument(
     (state) => state.document.cues.filter((cue) => cue.trackId === track?.id).length,
   );
@@ -79,8 +80,11 @@ function TrackForm({ track }: { track: Track | undefined }) {
     if (picked) setMediaPath(picked);
   };
 
-  const submit = () => {
-    if (!offset.ok || preRoll === null) return;
+  const valid = offset.ok && preRoll !== null;
+
+  // Hands back the edited track's id, or null when a field holds a refused value.
+  const apply = (): string | null => {
+    if (!offset.ok || preRoll === null) return null;
     const timing = { frameRate, offsetFrames: offset.value, preRollSeconds: preRoll };
     const store = useDocument.getState();
     if (!track) {
@@ -95,7 +99,7 @@ function TrackForm({ track }: { track: Track | undefined }) {
       });
       const added = useDocument.getState().document.tracks.at(-1);
       if (added) useDocument.getState().selectTrack(added.id);
-      return close();
+      return added?.id ?? null;
     }
 
     const id = track.id;
@@ -118,7 +122,30 @@ function TrackForm({ track }: { track: Track | undefined }) {
       forgetMedia(mediaPath);
       useSession.getState().trustPath(mediaPath);
     }
-    close();
+    return id;
+  };
+
+  const submit = () => {
+    if (apply()) close();
+  };
+
+  const editNext = (target: string | undefined) => {
+    if (!target) return;
+    useDocument.getState().selectTrack(target);
+    useUi.setState({ trackDialog: { kind: "edit", trackId: target } });
+  };
+
+  const duplicate = () => {
+    const id = apply();
+    const store = useDocument.getState();
+    const applied = store.document.tracks.find((t) => t.id === id);
+    if (applied)
+      editNext(store.duplicateTrack(applied.id, t("trackDialog.copyName", { name: applied.name })));
+  };
+
+  const step = (by: 1 | -1) => {
+    if (!apply()) return;
+    editNext(useDocument.getState().document.tracks[index + by]?.id);
   };
 
   if (track && confirmingDelete) {
@@ -167,6 +194,11 @@ function TrackForm({ track }: { track: Track | undefined }) {
               {t("trackDialog.deleteTrack")}
             </button>
           ) : null}
+          {track ? (
+            <button type="button" className="button" disabled={!valid} onClick={duplicate}>
+              {t("trackDialog.duplicate")}
+            </button>
+          ) : null}
           <span className="spacer" />
           <button type="button" className="button" onClick={close}>
             {t("unsaved.cancel")}
@@ -174,7 +206,7 @@ function TrackForm({ track }: { track: Track | undefined }) {
           <button
             type="button"
             className="button button-primary"
-            disabled={!offset.ok || preRoll === null}
+            disabled={!valid}
             onClick={submit}
           >
             {track ? t("trackDialog.done") : t("trackDialog.add")}
@@ -182,6 +214,26 @@ function TrackForm({ track }: { track: Track | undefined }) {
         </>
       }
     >
+      {track ? (
+        <div className="track-steps">
+          <button
+            type="button"
+            className="button"
+            disabled={!valid || index <= 0}
+            onClick={() => step(-1)}
+          >
+            {t("trackDialog.previous")}
+          </button>
+          <button
+            type="button"
+            className="button"
+            disabled={!valid || index >= trackCount - 1}
+            onClick={() => step(1)}
+          >
+            {t("trackDialog.next")}
+          </button>
+        </div>
+      ) : null}
       <label className="field">
         {t("trackDialog.name")}
         <input

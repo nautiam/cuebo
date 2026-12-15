@@ -88,6 +88,10 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   which of CUE, FADE and NOTE show and in what order (with Reset Order and Reset Widths).
   Settings > Tracks adds track numbering and going to the start when changing tracks.
 - Dialogs keep Tab inside them, and Escape closes only the dialog on top.
+- The track dialog has Duplicate Track (the copy comes after the original, with its
+  cues), Previous Track and Next Track. Go to End is on the playback bar. With going to
+  the start turned off, changing track keeps the time position. The track list follows
+  the track numbering setting.
 
 **Timecode library and hardware probe** (2026-12-15)
 

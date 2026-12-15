@@ -10,6 +10,7 @@ import {
 import { newProject, TRACK_COLORS } from "./defaults";
 import {
   addTrack,
+  duplicateTrack,
   moveTrack,
   offsetAtRate,
   removeTrack,
@@ -252,4 +253,32 @@ test("the TypeScript model has the same keys as the Rust fixture", () => {
   expect(doc.cueTypes.map((t) => [t.name, t.color])).toEqual(
     fixture.cueTypes.map((t: { name: string; color: string }) => [t.name, t.color]),
   );
+});
+
+test("a duplicate sits after the original with its cues under new ids", () => {
+  const { doc: base, newId } = projectWithTracks(3);
+  const [first, second] = base.tracks.map((track) => track.id);
+  const typeId = base.cueTypes[0]?.id ?? "";
+  const doc = {
+    ...base,
+    cues: [
+      cue("a", first ?? "", 30, typeId),
+      cue("b", first ?? "", 60, typeId),
+      cue("c", second ?? "", 90, typeId),
+    ],
+  };
+  const result = duplicateTrack(doc, first ?? "", "Track 1 copy", newId);
+  expect(result.doc.tracks.map((track) => track.name)).toEqual([
+    "Track 1",
+    "Track 1 copy",
+    "Track 2",
+    "Track 3",
+  ]);
+  const copy = result.doc.tracks[1];
+  expect(copy).toMatchObject({ ...doc.tracks[0], id: result.id, name: "Track 1 copy" });
+  const copied = result.doc.cues.filter((c) => c.trackId === result.id);
+  expect(copied.map((c) => c.frame)).toEqual([30, 60]);
+  expect(copied.some((c) => ["a", "b", "c"].includes(c.id))).toBe(false);
+  expect(result.doc.cues.filter((c) => c.trackId !== result.id)).toEqual(doc.cues);
+  expect(duplicateTrack(doc, "nope", "x", newId).doc).toBe(doc);
 });

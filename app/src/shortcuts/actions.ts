@@ -200,6 +200,9 @@ export function runAction(action: Action, reach: Reach): void {
     case "toTrackStart":
       transport.seek(Number.NEGATIVE_INFINITY);
       break;
+    case "toTrackEnd":
+      transport.seek(Number.POSITIVE_INFINITY);
+      break;
     case "previousTrack":
       selectNeighbour(-1);
       break;

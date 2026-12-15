@@ -62,7 +62,7 @@ Cuebo opens on a start screen with two buttons and a list:
 | **Waveform** (centre) | The selected track, with a timecode ruler above it and an overview of the whole track below. |
 | **Next cue and track details** (below the waveform) | The next cue with a countdown, and the selected track's audio file, length, format, frame rate, offset and pre-roll. If the file is missing, it says so here and offers **Locate File…**. Mod+T swaps the track details for the Timeline Breakdown. |
 | **Timecode and cues** (right) | The timecode at the playhead and the track's frame rate, and below them the cue list of the selected track. |
-| **Playback controls** (bottom) | Settings, go to start, play or pause, return to start on stop, and the position slider. |
+| **Playback controls** (bottom) | Settings, go to start, go to end, play or pause, return to start on stop, and the position slider. |
 
 The window title shows the project's name. A dot in front of it (`• Untitled — Cuebo`)
 means there are changes that are not saved.
@@ -133,6 +133,10 @@ track dialog:
 | **Pre-roll (seconds)** | 0 to 3600. |
 
 **Delete Track** is at the bottom of the same dialog and asks before it deletes.
+**Duplicate Track** adds a copy of the track, with its cues, right after it and opens the
+copy, named "*name* copy". **Previous Track** and **Next Track** keep what you changed
+and open the track above or below, so you can go through every track without closing
+the dialog. These three wait while a field holds a value Cuebo refuses.
 Deleting can be undone.
 
 ## Frame rate, offset and pre-roll
@@ -180,12 +184,15 @@ pre-roll and frame rates against the clock.
 | Control | Shortcut | What it does |
 |---|---|---|
 | **Go to start** | `,` | Puts the playhead at the start of the track: the start of the pre-roll, if there is one. |
+| **Go to end** | | Puts the playhead at the end of the track. |
 | **Play** / **Pause** | Space | |
 | **Return to start on stop** | `R` | When on, pausing puts the playhead back where playback began. The same happens when the track runs to its end. |
 | **Position** slider | | Drag to move through the track. Elapsed time is on its left, remaining time on its right. |
 
 Pressing Play at the end of a track starts it over. Selecting another track puts the
-playhead at that track's start.
+playhead at that track's start; with **Go to the start when changing tracks** off in
+[Settings](#settings), it stays at the same time instead, on the nearest frame, or at the
+end of a shorter track.
 
 The **Timecode** clock shows the timecode at the playhead: the track's offset plus the
 time from the first sample, at the track's frame rate.

@@ -63,6 +63,23 @@ export function addTrack(
   return { ...doc, tracks: [...doc.tracks, track] };
 }
 
+export function duplicateTrack(
+  doc: ProjectDocument,
+  id: string,
+  name: string,
+  newId: () => string,
+): { doc: ProjectDocument; id: string } {
+  const index = doc.tracks.findIndex((track) => track.id === id);
+  const original = doc.tracks[index];
+  if (!original) return { doc, id };
+  const copy: Track = { ...original, id: newId(), name };
+  const cues = doc.cues
+    .filter((cue) => cue.trackId === id)
+    .map((cue) => ({ ...cue, id: newId(), trackId: copy.id }));
+  const tracks = [...doc.tracks.slice(0, index + 1), copy, ...doc.tracks.slice(index + 1)];
+  return { doc: { ...doc, tracks, cues: [...doc.cues, ...cues] }, id: copy.id };
+}
+
 export function renameTrack(doc: ProjectDocument, id: string, name: string): ProjectDocument {
   return updateTrack(doc, id, (track) => ({ ...track, name }));
 }

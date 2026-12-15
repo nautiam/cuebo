@@ -84,7 +84,8 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 - No sound and no timecode output: the playhead runs on a clock until the playback engine lands.
 - No templates, import or export.
 - One media slot per track (audio). The project file already has room for the other two.
-- Always jumps to the start when changing tracks; track numbering display, track duplication, Edit All Tracks and Skip to End are not available.
+- No Edit All Tracks: the track dialog changes one track at a time, with Previous Track and Next Track to go through them.
+- Go to End has a button and no default key.
 - Shortcuts cannot be reassigned.
 - Settings has only the Cues, Tracks and Language sections.
 - At the deepest zoom the waveform is drawn in steps of 256 samples.

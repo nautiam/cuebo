@@ -119,7 +119,8 @@ test("a text field keeps its own undo and caret keys", () => {
 test("no two actions share a key combination", () => {
   const all = Object.values(DEFAULT_KEYMAP).flat();
   expect(new Set(all.map((binding) => binding.replace("Ctrl+", "Mod+"))).size).toBe(all.length);
-  expect(Object.values(DEFAULT_KEYMAP).every((bindings) => bindings.length > 0)).toBe(true);
+  const unbound = Object.entries(DEFAULT_KEYMAP).filter(([, bindings]) => bindings.length === 0);
+  expect(unbound.map(([action]) => action)).toEqual(["toTrackEnd"]);
 });
 
 function keydown(init: KeyboardEventInit, isMac: boolean, target: Element = document.body) {
