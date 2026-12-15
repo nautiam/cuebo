@@ -36,7 +36,14 @@
     "label": "Timecode và cue"
   },
   "transport": {
-    "label": "Điều khiển phát"
+    "label": "Điều khiển phát",
+    "settings": "Cài đặt",
+    "toStart": "Về đầu",
+    "play": "Phát",
+    "pause": "Tạm dừng",
+    "returnToStart": "Quay về điểm bắt đầu khi dừng",
+    "position": "Vị trí",
+    "noEngine": "Bản dựng này chưa có lõi phát âm thanh"
   },
   "project": {
     "untitled": "Chưa đặt tên",
@@ -100,5 +107,8 @@
     "title": "Chỉ lại file nhạc của {{name}}",
     "body": "Cuebo không tìm thấy file này. Có thể nó đã bị chuyển chỗ hoặc đổi tên.",
     "locate": "Chỉ file…"
+  },
+  "clock": {
+    "label": "Timecode"
   }
 }

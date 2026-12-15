@@ -36,7 +36,14 @@
     "label": "Timecode and cues"
   },
   "transport": {
-    "label": "Playback controls"
+    "label": "Playback controls",
+    "settings": "Settings",
+    "toStart": "Go to start",
+    "play": "Play",
+    "pause": "Pause",
+    "returnToStart": "Return to start on stop",
+    "position": "Position",
+    "noEngine": "No audio engine in this build"
   },
   "project": {
     "untitled": "Untitled",
@@ -100,5 +107,8 @@
     "title": "Locate the audio file for {{name}}",
     "body": "Cuebo could not find this file. It may have been moved or renamed.",
     "locate": "Locate File…"
+  },
+  "clock": {
+    "label": "Timecode"
   }
 }

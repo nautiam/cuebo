@@ -133,3 +133,39 @@ test("wheel events that arrive before the next paint add up", async () => {
   fireEvent.pointerDown(wave, { button: 0, clientX: 800 });
   expect(onSeek).toHaveBeenLastCalledWith(144000);
 });
+
+test("while it plays the view turns the page with the playhead, unless scrolled away by hand", async () => {
+  await boot(new MemoryBackend(), "en");
+  const doc = sampleProject(["/music/song.wav"]);
+  const onSeek = vi.fn();
+  act(() => {
+    useDocument.getState().reset(doc, true);
+    useDocument.getState().selectTrack(doc.tracks[0]?.id ?? null);
+  });
+  const show = (positionSamples: number, playing: boolean) => (
+    <Timeline positionSamples={positionSamples} onSeek={onSeek} playing={playing} />
+  );
+  const { rerender } = render(show(0, false));
+  const wave = await screen.findByTestId("timeline-wave");
+  const leftEdge = () => {
+    fireEvent.pointerDown(wave, { button: 0, clientX: 0 });
+    fireEvent.pointerUp(window, { clientX: 0 });
+    return onSeek.mock.lastCall?.[0] as number;
+  };
+  // Zoomed in by e^2 at the left: the view shows the first 389769 samples.
+  fireEvent.wheel(wave, { deltaY: -1000, altKey: true, clientX: 0 });
+  rerender(show(0, true));
+  rerender(show(300000, true));
+  expect(leftEdge()).toBe(0);
+  rerender(show(400000, true));
+  expect(leftEdge()).toBe(400000);
+
+  fireEvent.wheel(wave, { deltaY: 400 });
+  const scrolled = leftEdge();
+  expect(scrolled).toBe(595200);
+  rerender(show(410000, true));
+  expect(leftEdge()).toBe(scrolled);
+  // Stopped, a move of the playhead brings it back into view.
+  rerender(show(420000, false));
+  expect(leftEdge()).toBe(420800);
+});

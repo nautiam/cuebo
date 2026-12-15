@@ -222,18 +222,18 @@ test("a click without a drag only selects", async () => {
 
 test("renaming in place applies on Enter and cancels on Escape", async () => {
   const app = await openProject(sampleProject([null]));
-  await app.user.dblClick(screen.getByText("Track 1"));
+  await app.user.dblClick(within(screen.getByRole("listbox")).getByText("Track 1"));
   const box = screen.getByRole("textbox", { name: "Track name" });
   await app.user.clear(box);
   await app.user.type(box, "Opening{Enter}");
   expect(names()).toEqual(["Opening"]);
 
-  await app.user.dblClick(screen.getByText("Opening"));
+  await app.user.dblClick(within(screen.getByRole("listbox")).getByText("Opening"));
   await app.user.type(screen.getByRole("textbox", { name: "Track name" }), " draft{Escape}");
   expect(names()).toEqual(["Opening"]);
   expect(screen.queryByRole("textbox", { name: "Track name" })).toBeNull();
 
-  await app.user.dblClick(screen.getByText("Opening"));
+  await app.user.dblClick(within(screen.getByRole("listbox")).getByText("Opening"));
   await app.user.clear(screen.getByRole("textbox", { name: "Track name" }));
   await app.user.keyboard("{Enter}");
   expect(names()).toEqual(["Opening"]);
@@ -273,7 +273,7 @@ test("long names are truncated with the full name in the title attribute", async
   const long = "A very long track name that cannot possibly fit in a narrow column of the window";
   const doc = sampleProject([null]);
   await openProject({ ...doc, tracks: doc.tracks.map((track) => ({ ...track, name: long })) });
-  expect(screen.getByText(long).getAttribute("title")).toBe(long);
+  expect(within(screen.getByRole("listbox")).getByText(long).getAttribute("title")).toBe(long);
 });
 
 test("two hundred tracks render and the last one is reachable from the keyboard", async () => {
