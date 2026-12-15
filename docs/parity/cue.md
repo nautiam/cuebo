@@ -2,7 +2,7 @@
 
 Phạm vi: các màn hình của kế hoạch 4 (`docs/superpowers/plans/2026-12-15-cues-and-exchange.md`). Nguồn là tài liệu công khai của CuePoints, đọc ngày 2026-12-15, mô tả lại bằng lời của dự án. "Không nêu" nghĩa là các trang đã đọc không nói tới.
 
-Cột "Cuebo" là hành vi kế hoạch 4 sẽ xây. Trạng thái: `giống`, `khác có chủ ý`, `giả định` (họ không nêu, Cuebo tự chọn; ghi ở `docs/known-differences.md`), `về sau`. Task 1 của kế hoạch soát lại bảng này với các trang nguồn; task cuối cập nhật theo cái đã xây thật.
+Cột "Cuebo" là hành vi kế hoạch 4 sẽ xây. Trạng thái: `giống`, `khác có chủ ý`, `giả định` (họ không nêu, Cuebo tự chọn; ghi ở `docs/known-differences.md`), `về sau`. Bảng đã được soát lại với chín trang nguồn ngày 2026-12-15 (112 dòng; các chỗ lệch đã sửa, ba giá trị mặc định đổi theo tài liệu của họ). Task cuối của kế hoạch cập nhật theo cái đã xây thật.
 
 Nguồn:
 
@@ -31,11 +31,12 @@ Chưa đọc: audio-output, osc, recording, collaboration, licences. Đọc khi 
 | Menu ba chấm: sắp xếp, ẩn/hiện, khóa, thêm loại | Có [cues] | Menu có New Type và Edit Cue Types…; sắp xếp, ẩn/hiện, khóa, đổi tên, màu, xóa nằm trong hộp thoại Cue Types | khác có chủ ý |
 | Mỗi loại có tên, màu | Có [cues] | Có | giống |
 | Dự án mới có sẵn vài loại chung | Có; tên và số lượng không nêu [cues] | Bảy loại: Lighting, Sound, Video, Pyro, Choreo, Notes, Standby | giả định |
-| Loại bị ẩn | Không hiện trên waveform và bảng [cues] | Như vậy; nhãn loại cũng rời thanh loại cue, phím số nhảy qua nó | giả định |
-| Loại bị khóa | Khóa cho người đang dùng, không cho cả nhóm [cues] | Khóa lưu trong dự án; cue của loại khóa không dời, sửa, xóa được và không thả thêm được | khác có chủ ý |
+| Loại bị ẩn | Loại ẩn/hiện được; trang không nói cue của loại ẩn đi đâu [cues]. Ẩn một loại thì phím số của các loại sau dồn lên [keys] | Cue của loại ẩn rời waveform và bảng, nhãn loại rời thanh loại cue; phím số dồn lên | giả định |
+| Loại bị khóa | Khóa để tránh sửa nhầm, cho người đang dùng chứ không cho cả nhóm; không liệt kê thao tác nào bị chặn [cues] | Khóa lưu trong dự án; cue của loại khóa không dời, sửa, xóa được và không thả thêm được | khác có chủ ý |
 | Xóa một loại | Không nêu | Xóa cả cue của nó, có hỏi kèm số cue | giả định |
-| Tên loại trùng nhau | Không nêu | Không cho trùng (không phân biệt hoa thường) | giả định |
-| Ẩn/hiện loại theo từng track | Có, là cài đặt [tracks] [cues] | Chỉ theo dự án | về sau |
+| Tên loại trùng nhau | Có thể trùng: nạp template có loại đã có thì dự án có cả hai bộ, người dùng tự xóa bớt [templates] | Không cho trùng (không phân biệt hoa thường): nhập, xuất và dán cue nhận loại theo tên | khác có chủ ý |
+| Thuộc tính thứ ba của loại, ngoài tên và màu | Có nhắc tới, không giải thích [cues] | Không có | về sau |
+| Ẩn/hiện loại theo từng track | Có, là cài đặt, được khuyên dùng; kèm lệnh đặt lại mỗi track về các loại nó đang dùng và chép cách ẩn/hiện giữa các track [tracks] [cues] | Chỉ theo dự án | về sau |
 | Quyền theo người dùng trên dự án chia sẻ | Có [cues] | Không có tài khoản | khác có chủ ý |
 
 ## Cue trên waveform
@@ -43,7 +44,7 @@ Chưa đọc: audio-output, osc, recording, collaboration, licences. Đọc khi 
 | Hành vi | CuePoints | Cuebo | Trạng thái |
 |---|---|---|---|
 | Kéo để dời | Có [cues] | Có, bắt vào khung | giống |
-| Kim phát đi theo khi kéo cue: theo cài đặt; giữ Control để đảo lại | Có [cues] [keys] | Có; mặc định tắt | giống |
+| Kim phát đi theo khi kéo cue: theo cài đặt; giữ Control để đảo lại | Có; bình thường kim phát đi theo [cues] [keys] | Có; mặc định bật | giống |
 | Alt/Option-kéo để sao chép | Có [cues] | Có | giống |
 | Chọn nhiều: Cmd-bấm; chọn dải: Shift-bấm | Có [keys] | Có | giống |
 | Hình dạng ghim | Không nêu | Ghim màu của loại và một vạch dọc; tam giác mờ cho thời gian fade | giả định |
@@ -61,13 +62,15 @@ Chưa đọc: audio-output, osc, recording, collaboration, licences. Đọc khi 
 | Cột luôn hiện: TIME, CUE TYPE (theo màu loại), LABEL (giãn theo chỗ trống) | Có [cues] | Có | giống |
 | Cột tùy chọn: CUE (số cue, cho thập phân, đứng đầu), FADE, NOTE | Có [cues] | Có | giống |
 | Cột OSC, COMMAND, TRIGGER/TRIGDELAY | Có [cues] | Chưa có | về sau |
-| Bật/tắt và kéo sắp xếp cột trong Settings; Reset order, Reset widths | Có [settings] | Có | giống |
-| Cột nào hiện mặc định | Không nêu | FADE hiện; CUE và NOTE ẩn | giả định |
+| Bật/tắt và kéo sắp xếp cột trong Settings; Reset order, Reset widths (mỗi nút không đụng tới thứ kia, cũng không đụng việc ẩn/hiện) | Có [cues] | Có; sắp xếp bằng nút lên xuống | giống |
+| Bật tắt nhanh cột CUE và FADE từ menu Tools | Có [cues] | Không; bật tắt trong Settings > Cues | khác có chủ ý |
+| Cột nào hiện mặc định | Không nêu; trang nói đa số người dùng để CUE, FADE và NOTE, thứ tự gốc là FADE rồi NOTE [cues] | CUE, FADE, NOTE đều hiện, theo thứ tự đó | giả định |
 | Kéo mép cột để đổi độ rộng, giữ qua các track | Có [cues] | Có, lưu trong cài đặt | giống |
 | Bấm vào TIME để đưa kim phát tới cue | Có [cues] | Có | giống |
-| Tự cuộn để cue đang phát luôn trong tầm nhìn | Có, là cài đặt, có lựa chọn "trừ khi giữ Control" [cues] [settings] | Có, bật/tắt; mặc định bật | giả định |
+| Tự cuộn để cue đang phát luôn trong tầm nhìn | Có, là cài đặt, có lựa chọn "trừ khi giữ Control" [cues] | Có, bật/tắt; mặc định bật | giả định |
 | Cách tô cue đang phát | Không nêu | Dòng của cue gần nhất ở tại hoặc trước kim phát được tô sáng | giả định |
-| Enter áp dụng, Esc hủy, Tab và mũi tên di chuyển giữa các ô | Có [keys] | Có; trong ô chữ, mũi tên trái phải là của con trỏ chữ | giống |
+| Enter áp dụng, Esc hủy; Tab và mũi tên lên xuống di chuyển giữa các ô | Có [keys] | Có; mũi tên trái phải là của con trỏ chữ | giống |
+| Ô đặt tên lúc tạo cue: Enter giữ tên, Esc hủy | Có; không nói Esc có bỏ luôn cue không [cues] | Esc chỉ bỏ tên đang gõ, cue vẫn còn | giả định |
 | Cắt, sao chép, dán | Có [keys] | Có | giống |
 | Cue dán nằm ở đâu | Không nêu | Cue sớm nhất nằm tại kim phát, các cue khác giữ khoảng cách; cue vượt cuối track bị bỏ và có báo | giả định |
 | Gõ `10+1` vào ô số cue để đánh số lại từ dòng đó | Có [cues] | Có; đánh cho các dòng cùng loại từ dòng đó trở xuống, hoặc cho vùng đang chọn | giả định |
@@ -75,16 +78,16 @@ Chưa đọc: audio-output, osc, recording, collaboration, licences. Đọc khi 
 | Gõ `+` vào ô fade: fade tới cue kế; `1/2`: lên 1 giây, xuống 2 giây | Có [cues] | Có; "cue kế" là cue kế cùng loại; nhận cả dấu phẩy thập phân | giống |
 | Số cue của cue mới | Không nêu | Để trống | giả định |
 | Sửa TIME bằng cách gõ | Không nêu | Không; dời bằng kéo, S hoặc Option + mũi tên | giả định |
-| Chiều cao dòng (cài đặt, khuyên Medium) | Có [settings] | Small, Medium, Large; mặc định Medium | giống |
+| Chiều cao dòng (cài đặt, khuyên Medium) | Có [cues] | Small, Medium, Large; mặc định Medium | giống |
 | Sắp xếp | Không nêu | Luôn theo thời gian | giả định |
 
 ## Đồng hồ, cue kế, vùng dưới waveform
 
 | Hành vi | CuePoints | Cuebo | Trạng thái |
 |---|---|---|---|
-| Đếm tới cue kế và từ cue trước, là cài đặt | Có; vị trí, định dạng, mặc định không nêu [cues] [playback] | Cạnh đồng hồ: `1.1s` tới cue kế, `-2.1s` từ cue trước; mặc định bật | giả định |
-| Nhãn cue kế và đếm ngược cỡ lớn ở vùng dưới waveform | Không có (ở họ là vùng video) | Có | khác có chủ ý |
-| Timeline Breakdown: mỗi loại cue một hàng, bật tắt bằng Cmd+T | Có [playback] | Có, ở vùng dưới waveform; mặc định tắt | giống |
+| Đếm tới cue kế và từ cue trước, là cài đặt | Có; vị trí, định dạng, mặc định không nêu [cues] | Cạnh đồng hồ: `1.1s` tới cue kế, `-2.1s` từ cue trước; mặc định bật | giả định |
+| Nhãn cue kế và đếm ngược cỡ lớn ở vùng dưới waveform | Chín trang này không nêu; theo thiết kế mục 7, ở họ vùng này là video | Có | khác có chủ ý |
+| Timeline Breakdown: mỗi loại cue một hàng, bật tắt bằng Cmd+T | Có [playback] [keys] | Có, ở vùng dưới waveform; mặc định tắt | giống |
 | Kéo dưới waveform để đổi chiều cao | Có, chỉ đổi hiển thị [playback] | Có | giống |
 | Go to Cue (Cmd+G): gõ số cue rồi Enter | Có [playback] | Có; không thấy thì báo | giống |
 
@@ -94,36 +97,38 @@ Chưa đọc: audio-output, osc, recording, collaboration, licences. Đọc khi 
 |---|---|---|---|
 | Cue trước, cue kế | ↑ ↓ | ↑ ↓; kim phát tới cue đó và cue đó được chọn | giống |
 | Bắt cue đang chọn vào kim phát | S | S; chọn nhiều thì cue sớm nhất tới kim phát, các cue khác giữ khoảng cách | giả định |
-| Đặt nhãn cue hiện tại | L | L; "hiện tại" là cue đang chọn nếu chỉ chọn một, không thì cue tại hoặc trước kim phát | giả định |
-| Đặt fade cue hiện tại | F | F, cùng quy tắc | giả định |
+| Đặt nhãn cue đang chọn | L | L; thêm: khi không chọn đúng một cue thì lấy cue tại hoặc trước kim phát | giống |
+| Đặt fade cue đang chọn | F | F, cùng quy tắc | giống |
 | Giữ Option khi lùi/tiến để dời cả cue đang chọn | Có | Alt/Option + mũi tên, cùng ba cỡ bước | giống |
 | Bước lùi/tiến: nhỏ, vừa, lớn; đơn vị khung hoặc giây, đặt trong Settings > Shortcuts | Có; gợi ý 1 khung, 10 khung, 5 giây | Có; mặc định đúng gợi ý | giống |
 | Gán lại phím nhóm phát và cue: bấm vào hành động rồi bấm phím; Delete để gỡ | Có | Có | giống |
 | Nhóm Cmd cố định | Có | Có | giống |
-| Tự gán phím số cho mười loại đang hiện đầu tiên (bật tắt được; tắt thì gán tay cho từng loại) | Có | Luôn theo vị trí: mười hành động "thả loại thứ N", gán lại phím được | khác có chủ ý |
+| Tự gán phím số cho mười loại đang hiện đầu tiên (bật tắt được, khuyên để bật; tắt thì gán tay cho từng loại) | Có | Luôn theo vị trí: mười hành động "thả loại thứ N", gán lại phím được | khác có chủ ý |
 | Cắt, sao chép, dán, chọn tất cả | Cmd+X, C, V, A | giống, Cmd thành Ctrl ngoài macOS | giống |
 | Import từ file, Export | Cmd+Shift+I, Cmd+Shift+E | giống | giống |
 | Go to Cue, Timeline Breakdown | Cmd+G, Cmd+T | giống | giống |
 | Bật/tắt đặt nhãn khi tạo cue, tạm dừng khi đặt nhãn | Cmd+Option+L, Cmd+Option+P | giống, Option thành Alt | giống |
 | Audio Output | Cmd+Shift+, | Chưa có | chờ lõi phát |
 | Chế độ căn media | Cmd+L | Chưa có | về sau |
+| Import bằng OCR | Cmd+Shift+O | Không làm | khác có chủ ý |
 
 ## Cài đặt
 
 | Hành vi | CuePoints | Cuebo | Trạng thái |
 |---|---|---|---|
 | Không có nút Save; Restore Defaults chỉ đặt lại mục đang xem | Có [settings] | Có | giống |
+| Cài đặt thuộc về ứng dụng trên máy đó; loại cue và tên track nằm trong file dự án | Có [settings] | Có | giống |
 | Mục Cues: đặt nhãn khi tạo cue | Có; mặc định không nêu [cues] | Có; mặc định tắt | giả định |
 | Mục Cues: khi đặt nhãn thì phát tiếp hay tạm dừng | Có; mặc định không nêu [cues] | Có; mặc định phát tiếp | giả định |
 | Mục Cues: fade mặc định (giây) | Có; mặc định không nêu [cues] | Có; mặc định để trống | giả định |
 | Mục Cues: đếm tới cue kế và từ cue trước | Có [cues] | Có; mặc định bật | giả định |
 | Mục Cues: quay về điểm bắt đầu khi dừng | Có [cues] | Có (cùng công tắc với phím R) | giống |
 | Mục Cues: tự cuộn bảng cue | Có [cues] | Có; mặc định bật | giả định |
-| Mục Cues: kim phát đi theo khi dời cue | Có [cues] | Có; mặc định tắt | giả định |
-| Mục Cues: chiều cao dòng, trình sửa cột | Có [settings] | Có | giống |
-| Mục Tracks: cách hiện số track | Có; chỉ nêu một ví dụ "1. tên" [tracks] | Số và tên (mặc định), hoặc chỉ tên | giả định |
+| Mục Cues: kim phát đi theo khi dời cue | Có; bình thường là đi theo [cues] [keys] | Có; mặc định bật | giống |
+| Mục Cues: chiều cao dòng, trình sửa cột | Có [cues] | Có | giống |
+| Mục Tracks: cách hiện số track | Ba lựa chọn: số và tên, chỉ số, chỉ tên; mặc định không nêu [tracks] | Cùng ba lựa chọn; mặc định số và tên | giả định |
 | Mục Tracks: về đầu khi đổi track | Có; tắt thì giữ nguyên vị trí thời gian; mặc định không nêu [tracks] | Có; mặc định bật | giả định |
-| Mục Backup: tự sao lưu, chu kỳ, số bản giữ, thư mục, nút thử sao lưu | Có; tự sao lưu bật sẵn, các số mặc định không nêu [backup] | Có; 5 phút, 20 bản cho mỗi dự án | giả định |
+| Mục Backup: tự sao lưu, chu kỳ, số bản giữ, thư mục, nút thử sao lưu | Có; tự sao lưu bật sẵn, các số mặc định không nêu; tắt tự sao lưu thì các ô khác mờ đi; nút thử báo có ghi được không [backup] | Có; 5 phút, 20 bản cho mỗi dự án; nút Back Up Now | giả định |
 | Mục Backup: gửi báo cáo lỗi ẩn danh | Có [backup] | Không có; Cuebo không gọi mạng | khác có chủ ý |
 | Mục Shortcuts | Có [keys] | Có | giống |
 
@@ -134,6 +139,7 @@ Chưa đọc: audio-output, osc, recording, collaboration, licences. Đọc khi 
 | Nhân đôi track | Bấm phải [tracks] | Nút trong hộp thoại track; chép cả cue | khác có chủ ý |
 | Edit All Tracks: đi lần lượt từng track | Có [tracks] | Nút track trước, track sau trong hộp thoại track | khác có chủ ý |
 | Tới cuối track | Nút; phím không nêu [playback] | Nút, không có phím | giống |
+| Thay file nhạc của track | Cue giữ nguyên timecode [tracks] | Cue giữ nguyên khung nên giữ nguyên timecode; cue nằm sau cuối file mới vẫn còn và chỉ dời lùi được | giống |
 
 ## Template
 
@@ -143,7 +149,7 @@ Chưa đọc: audio-output, osc, recording, collaboration, licences. Đọc khi 
 | Lưu bằng File > Save Template…, đặt tên | Có [templates] | Save Template… trong menu dự án | giống |
 | Nơi lưu | Thư mục Templates trong Documents của ứng dụng [templates] | `Documents/Cuebo/Templates`, file `.cuebo-template` | giống |
 | Chọn template khi tạo dự án, ở màn hình khởi động | Có [templates] | Có | giống |
-| Nạp template vào dự án đang mở thì cộng thêm, không thay thế | Có [templates] | Có; loại trùng tên với loại đã có thì bỏ qua | giả định |
+| Nạp template vào dự án đang mở thì cộng thêm, không thay thế | Có; loại đã có vẫn được thêm lần nữa, người dùng tự xóa bớt [templates] | Cộng thêm; loại trùng tên với loại đã có thì bỏ qua | khác có chủ ý |
 | Xóa template | Không nêu | Xóa file trong thư mục | giả định |
 | Template có sẵn | Không nêu | Không có | giả định |
 
@@ -159,6 +165,7 @@ Chưa đọc: audio-output, osc, recording, collaboration, licences. Đọc khi 
 | Timecode trong file đã gồm offset; chỉ cue nằm trong khoảng timecode của track mới vào | Có [import] | Có; báo số dòng bị bỏ và lý do | giống |
 | Loại của cue nhập vào | Không nêu | Theo cột loại nếu có ghép (tên chưa có thì tạo loại mới), không thì theo loại người dùng chọn | giả định |
 | Cue trùng | Không nêu | Giữ nguyên, không lọc | giả định |
+| Cue ở đúng 00:00:00:00 | Nhập đúng [import] | Nhập đúng | giống |
 | Nhập XML của MA2, MA3, Hog 4 | Có [import] | Chưa có | về sau |
 | Nhập bằng OCR từ video | Có [import] | Không làm | khác có chủ ý |
 
@@ -170,7 +177,8 @@ Chưa đọc: audio-output, osc, recording, collaboration, licences. Đọc khi 
 | Một file cho mỗi track, hoặc một file chung | Có [export] | Có | giống |
 | Chọn thư mục đích | Có [export] | Một file: hộp thoại lưu; mỗi track một file: chọn thư mục | giống |
 | Thời gian đã cộng offset của track | Có [export] | Có | giống |
-| CSV và TAB chung | Có; cột, dòng tiêu đề, bảng mã không nêu [export] | UTF-8, có dòng tiêu đề, cột Track, Time, Cue, Type, Label, Fade, Note; CSV có BOM để Excel đọc đúng tiếng Việt | giả định |
+| CSV và TAB chung | Có; CSV có hai cột "note" và "info", mỗi cột chọn được là tên loại cue, timecode hoặc để trống; các cột khác, dòng tiêu đề, bảng mã không nêu [export] | Bố cục riêng (thiết kế mục 8): UTF-8, có dòng tiêu đề, cột Track, Time, Cue, Type, Label, Fade, Note; CSV có BOM để Excel đọc đúng tiếng Việt | khác có chủ ý |
+| Tự đánh số cue lúc xuất, đặt màu cue theo loại | Có, ở định dạng bàn điều khiển có hỗ trợ [export] | Chưa có | về sau |
 | Xuất sang bàn điều khiển và phần mềm khác | Có, nhiều định dạng [export] | Chưa có | về sau |
 | Xuất file âm thanh kèm LTC | Có [import] | Chưa có | về sau |
 
@@ -181,6 +189,7 @@ Chưa đọc: audio-output, osc, recording, collaboration, licences. Đọc khi 
 | Tự sao lưu bật sẵn | Có [backup] | Có | giống |
 | Tên bản sao lưu theo ngày giờ tạo | Có [backup] | `<tên dự án> YYYY-MM-DD HH.MM.SS.cuebo` | giống |
 | Thư mục mặc định cạnh dữ liệu riêng của ứng dụng; chọn được thư mục khác | Có [backup] | Thư mục `Backups` trong thư mục dữ liệu của ứng dụng; chọn được thư mục khác | giống |
+| Bản sao lưu là file dự án bình thường | Có [backup] | Có | giống |
 | Khôi phục: mở bản sao lưu bằng Open, nên lưu ra tên mới trước | Có [backup] | Mở bằng Open; Cuebo mở nó như một dự án chưa lưu nên Save luôn hỏi tên mới | khác có chủ ý |
 | Chỉ sao lưu khi có thay đổi | Không nêu | Có | giả định |
 | Số bản giữ tính theo đâu | Không nêu | Theo từng tên dự án | giả định |

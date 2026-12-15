@@ -23,7 +23,7 @@ Kế hoạch này là kế hoạch 4 trong chuỗi. Nó có hai mốc, mỗi m�
 - Mọi chuỗi giao diện nằm trong `en.json` và `vi.json`. Bản tiếng Việt giữ nguyên: Cue, Timecode, LTC, MTC, Art-Net, Fade, Offset, Pre-roll, Track, Frame rate. Tiêu đề cột bảng cue: en `TIME, CUE, CUE TYPE, LABEL, FADE, NOTE`; vi `TIME, CUE, LOẠI CUE, NHÃN, FADE, GHI CHÚ`. Dòng tiêu đề của file xuất luôn là tiếng Anh.
 - Giao diện chỉ ra ngoài qua `Backend` và `Transport`; ngoài `app/src/backend/` không import `@tauri-apps/api`. Lệnh Rust trả mã lỗi, giao diện đổi mã thành câu.
 - Không gọi mạng. Không thêm quyền Tauri nào ngoài sáu quyền đang có (`dialog:allow-open` đã gồm việc chọn thư mục).
-- Giá trị mặc định mới (spec và `docs/parity/cue.md`): tự sao lưu bật, 5 phút, giữ 20 bản; bước lùi/tiến 1 khung, 10 khung, 5 giây; đặt nhãn khi tạo cue tắt; khi đặt nhãn thì phát tiếp; fade mặc định để trống; đếm tới cue kế bật; tự cuộn bảng cue bật; kim phát đi theo khi dời cue tắt; chiều cao dòng Medium; cột FADE hiện, CUE và NOTE ẩn; Timeline Breakdown tắt; về đầu khi đổi track bật; hiện số và tên track.
+- Giá trị mặc định mới (spec và `docs/parity/cue.md`): tự sao lưu bật, 5 phút, giữ 20 bản; bước lùi/tiến 1 khung, 10 khung, 5 giây; đặt nhãn khi tạo cue tắt; khi đặt nhãn thì phát tiếp; fade mặc định để trống; đếm tới cue kế bật; tự cuộn bảng cue bật; kim phát đi theo khi dời cue bật; chiều cao dòng Medium; cột CUE, FADE, NOTE đều hiện; Timeline Breakdown tắt; về đầu khi đổi track bật; hiện số và tên track.
 - Task nào đổi điều người dùng thấy thì trong cùng commit: thêm dòng dưới *Unreleased* của `CHANGELOG.md`, sửa `docs/user-guide.md` và `docs/vi/huong-dan-su-dung.md`, và ghi giá trị tự chọn vào `docs/known-differences.md` (mục "Assumed defaults" hoặc "Different on purpose"; gỡ dòng tương ứng khỏi "Not there yet").
 - Kiểm trước mỗi commit: sáu lệnh trong `CLAUDE.md`. Trong các task dưới đây, "kiểm giao diện" là `pnpm --dir app test && pnpm --dir app check`; "kiểm Rust" là `pnpm --dir app build && cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace --release`.
 
@@ -109,7 +109,7 @@ export interface Settings {
   language: Language | null; recentProjects: string[];
   trackDefaults: { frameRate: FrameRate; preRollSeconds: number };
   returnToStartOnStop: boolean;                                   // bốn trường này không đổi
-  tracks: { numbering: "numberAndName" | "nameOnly"; skipToStartOnChange: boolean };
+  tracks: { numbering: "numberAndName" | "numberOnly" | "nameOnly"; skipToStartOnChange: boolean };
   cues: { labelOnCreate: boolean; pauseWhileLabelling: boolean; defaultFadeSeconds: number | null;
           countdown: boolean; autoScroll: boolean; playheadFollowsDrag: boolean;
           rowHeight: "small" | "medium" | "large";
@@ -122,7 +122,7 @@ export interface Settings {
 }
 ```
 
-- `DEFAULT_SETTINGS` thêm: `tracks: { numbering: "numberAndName", skipToStartOnChange: true }`; `cues: { labelOnCreate: false, pauseWhileLabelling: false, defaultFadeSeconds: null, countdown: true, autoScroll: true, playheadFollowsDrag: false, rowHeight: "medium", columns: [{ id: "number", shown: false }, { id: "fade", shown: true }, { id: "note", shown: false }], columnWidths: {} }`; `layout: { breakdown: false, timelineShare: 0.6 }`; `backup: { enabled: true, intervalMinutes: 5, keep: 20, folder: null }`; `shortcuts: { nudge: { small: { amount: 1, unit: "frames" }, medium: { amount: 10, unit: "frames" }, large: { amount: 5, unit: "seconds" } }, bindings: {} }`.
+- `DEFAULT_SETTINGS` thêm: `tracks: { numbering: "numberAndName", skipToStartOnChange: true }`; `cues: { labelOnCreate: false, pauseWhileLabelling: false, defaultFadeSeconds: null, countdown: true, autoScroll: true, playheadFollowsDrag: true, rowHeight: "medium", columns: [{ id: "number", shown: true }, { id: "fade", shown: true }, { id: "note", shown: true }], columnWidths: {} }`; `layout: { breakdown: false, timelineShare: 0.6 }`; `backup: { enabled: true, intervalMinutes: 5, keep: 20, folder: null }`; `shortcuts: { nudge: { small: { amount: 1, unit: "frames" }, medium: { amount: 10, unit: "frames" }, large: { amount: 5, unit: "seconds" } }, bindings: {} }`.
 - `settings/store.ts`: `updateSection<K extends "tracks" | "cues" | "layout" | "backup" | "shortcuts">(key: K, patch: Partial<Settings[K]>): Promise<void>`.
 - Rust `Settings` có đúng các mục trên (camelCase). Khoảng hợp lệ, ngoài khoảng thì về mặc định của trường đó: `timelineShare` 0.3 đến 0.8; `intervalMinutes` 1 đến 120; `keep` 1 đến 200; `defaultFadeSeconds` rỗng hoặc 0 đến 3600; `amount` nguyên 1 đến 600; độ rộng cột 40 đến 600; `columns` có đúng ba mục `number`, `fade`, `note`, mỗi mục một lần; `bindings` tối đa 64 khóa, mỗi giá trị tối đa 32 ký tự; `folder` rỗng thành `null`.
 
@@ -729,7 +729,7 @@ git add -A && git commit -s -m "feat(app): đếm tới cue kế, Timeline Break
 - Consumes: Task 2 (`updateSection`), Task 3 (`formatSeconds`).
 - Produces: mục `cues` đứng đầu danh sách mục; thứ tự mục sau kế hoạch này: Cues, Tracks, Backup (Task 16), Shortcuts (Task 17), Language.
 
-Mục Cues, theo thứ tự: Label cues when they are created; While labelling (Keep playing / Pause); Default fade (seconds, để trống là không có); Countdown to the next and from the previous cue; Return to start on stop; Auto-scroll the cue list; Move the playhead with a dragged cue; Row height (Small, Medium, Large); Columns (ba dòng CUE, FADE, NOTE có ô tích và nút lên xuống; nút Reset Order, Reset Widths). Mục Tracks thêm: Track numbering (Number and name / Name only); Go to the start when changing tracks.
+Mục Cues, theo thứ tự: Label cues when they are created; While labelling (Keep playing / Pause); Default fade (seconds, để trống là không có); Countdown to the next and from the previous cue; Return to start on stop; Auto-scroll the cue list; Move the playhead with a dragged cue; Row height (Small, Medium, Large); Columns (ba dòng CUE, FADE, NOTE có ô tích và nút lên xuống; nút Reset Order, Reset Widths). Mục Tracks thêm: Track numbering (Number and name / Number only / Name only); Go to the start when changing tracks.
 
 - [ ] **Step 1: Viết kiểm thử thất bại**
 
@@ -789,7 +789,7 @@ test("Go to End puts the playhead on the last sample", …);
 test("with go-to-start off, changing track keeps the time position", …);                        // đang ở 12 s → track mới ở 12 s (bắt vào khung); track mới ngắn hơn → ở cuối
 test("with go-to-start on, changing track goes to the start of the pre-roll", …);
 test("editing a track's pre-roll still puts the playhead at the start", …);                     // hành vi của kế hoạch 3 giữ nguyên
-test("track numbering follows the setting", …);                                                 // "1. Intro" hoặc "Intro"
+test("track numbering follows the setting", …);                                                 // "1. Intro", "1" hoặc "Intro"
 ```
 
 - [ ] **Step 2: Chạy để thấy thất bại**
@@ -1017,6 +1017,7 @@ test("timecode wraps past midnight with the offset", …);                   // 
 test("seconds count from the start of the track", …);                      // "2.5" ở 30 fps → frame 75; "2,5" → như "2.5"
 test("rows outside the track are counted, not imported", …);               // trước offset, sau maxFrame → skipped.outside
 test("without a known length nothing is outside at the end", …);
+test("a cue at 00:00:00:00 comes in on frame 0", …);                       // offset 0
 test("rows whose time cannot be read are counted", …);                     // "", "abc", "25:00:00:00", khung bị bỏ "00:01:00:00" ở 29.97 → skipped.unreadable
 test("blank rows are neither imported nor counted", …);
 test("a bad number or fade leaves that field empty and keeps the row", …);
