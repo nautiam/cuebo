@@ -5,6 +5,7 @@ mod core;
 #[cfg(feature = "audio")]
 mod device;
 mod engine;
+pub mod export;
 mod media;
 #[doc(hidden)]
 pub mod outputs;

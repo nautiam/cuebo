@@ -895,6 +895,7 @@ dependencies = [
  "ringbuf",
  "rubato",
  "spin_sleep",
+ "tempfile",
  "thread-priority",
  "timecode",
 ]

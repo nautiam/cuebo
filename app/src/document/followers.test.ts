@@ -291,3 +291,16 @@ test("large_document_is_fast", () => {
   expect(frameOf(resolved, "c50000")).toBe(500_002);
   expect(took).toBeLessThan(200);
 });
+
+test("set_cue_trigger_on_a_large_selection_is_fast", () => {
+  const cues: Cue[] = [];
+  for (let i = 0; i < 100_000; i += 1) cues.push(cue(`c${i}`, i * 10));
+  const start = settled(cues);
+  const selected = cues.filter((_, i) => i % 10 === 5).map((one) => one.id);
+  const began = performance.now();
+  const changed = setCueTrigger(start, selected, "afterPrevious");
+  const took = performance.now() - began;
+  expect(at(changed, "c95")?.trigger).toEqual(afterPrevious(1 / 3));
+  expect(changed.cues.filter((one) => one.trigger !== null)).toHaveLength(10_000);
+  expect(took).toBeLessThan(200);
+});

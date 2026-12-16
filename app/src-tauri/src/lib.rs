@@ -1,6 +1,7 @@
 mod audio;
 mod awake;
 mod commands;
+mod export;
 mod menu;
 mod settings;
 
@@ -22,6 +23,7 @@ pub fn run() {
                 .map(|dir| settings::load(&dir))
                 .unwrap_or_default();
             audio::start(handle, settings);
+            app.manage(export::AudioExports::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -48,6 +50,8 @@ pub fn run() {
             audio::transport_seek,
             audio::transport_return_to_start,
             audio::transport_set_next,
+            export::audio_export,
+            export::audio_export_cancel,
         ])
         .build(tauri::generate_context!())
         .expect("Cuebo could not start");
