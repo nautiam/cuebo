@@ -630,6 +630,30 @@ to write, and the dialog says how many cues and files it will write.
 Exporting does not change the project: it is not an undo step and does not mark the project
 as changed. A CSV or TAB file made here can be read with **Import Cues…**.
 
+### Exporting markers for Reaper
+
+In the **Export Cues** dialog, the format **Reaper markers (CSV)** writes the cues as a list
+of markers that REAPER can read. The cue types, the tracks and **One file for each track**
+work as for a CSV file.
+
+- Each cue becomes one marker. Its name is the cue's number and then its label (`12 Intro`),
+  either of them alone if the other is empty. The markers are numbered `M1`, `M2`, … in
+  time order in each file.
+- A marker's time counts from the first sample of the music on its track. The track's
+  **Offset** and **Pre-roll** are not added. So in REAPER, put the audio file at the start of
+  the project (position 0), and the markers fall on the same moments in the music.
+- The file name ends with ` - Reaper.csv` (`Show - Reaper.csv`), so that it does not replace a
+  CSV file of the same name. It is written without a byte order mark.
+- The columns are `#`, `Name`, `Start`, `End` and `Length`. `Start` is written as `m:ss.mmm`
+  (minutes can go past 59); `End` and `Length` are empty, which is what a marker has.
+
+To bring the markers into REAPER, open **View > Region/Marker Manager** and use **Import**
+(to merge with the markers already there, or to replace them), or drag the `.csv` file onto
+that window.
+
+The layout of the file is worked out from REAPER's User Guide (v7.86); it has not yet been
+tried on REAPER itself. A Reaper file cannot be read back with **Import Cues…**.
+
 ### Exporting an audio file with LTC
 
 The **⋯** menu above the track list has three items that write the selected track as a
