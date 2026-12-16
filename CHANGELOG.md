@@ -8,6 +8,16 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Added
 
+**Follow-on cues** (2026-12-17)
+
+- Follow-on cues (TRIGGER/TRIGDELAY): a cue can follow the cue before it of the same type,
+  *F/O With* (a delay after it) or *F/O After* (after its fade, plus a delay), and stays
+  with it when that cue moves. Settings > Cues turns the two columns on; the timeline
+  draws a line from each follower to the cue it follows.
+- Project file format 3: each cue has a `trigger` (`null` or a kind and a delay in seconds).
+  Version 1 and 2 files still open and are saved as version 3; an older Cuebo refuses a
+  version 3 file.
+
 **Export Audio File** (2026-12-17)
 
 - *Export Audio File* in the **⋯** menu above the track list: writes the selected track as a

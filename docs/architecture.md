@@ -92,6 +92,9 @@ above the port should not have to change.
 - **Unsaved changes** are detected by identity: the history remembers which document
   value is on disk, and the project is dirty when the present one is a different value.
   Undoing back to the saved state makes the project clean again.
+- **Follow-on cues** are placed here. After each edit, `followers.ts` works out where every
+  follower cue goes from the cue it follows, and the result is stored in the cue's `frame`.
+  So the Rust side never needs to know about `trigger`: it reads and writes frames only.
 - **Selection** (the selected track and the selected cues) is in the store but outside
   the history, so undo does not move it unless what was selected goes away. The cue
   selection only ever holds cues that are listed: on the selected track, of a shown type.
@@ -231,7 +234,7 @@ untrusted input.
 | Part | Where it will go |
 |---|---|
 | Audio engine and timecode output | A Rust engine behind the `Transport` port, using the `timecode` crate. The hardware probe exists to prove the audio library first; see [tc-probe.md](tc-probe.md). |
-| Export to lighting consoles, XML import, follow-on cues | Phase 2; new formats beside `cuebo-exchange`. |
+| Export to lighting consoles, XML import | Phase 2; new formats beside `cuebo-exchange`. |
 | OSC, receiving timecode | Phase 3. |
 
 The order is in the [roadmap](roadmap.md).
