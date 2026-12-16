@@ -374,10 +374,13 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         drop(sender);
+        // A slow runner stretches the sleeps; the sender keeps 30 fps of real time.
+        let elapsed = nanos(epoch).saturating_sub(began) as f64 / 1e9;
+        let expected = (elapsed * 30.0).round() as usize;
         let packets = received(&socket);
         assert!(
-            (28..=32).contains(&packets.len()),
-            "{} packets",
+            packets.len().abs_diff(expected) <= 2,
+            "{} packets in {elapsed:.3} s, expected {expected}",
             packets.len()
         );
         let rate = FrameRate::F30;
