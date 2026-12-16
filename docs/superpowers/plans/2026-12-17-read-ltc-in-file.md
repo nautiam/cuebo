@@ -189,7 +189,13 @@ pub fn suggest_offset(ltc: &ChannelLtc, sample_rate: u32, rate: FrameRate) -> Of
 - roadmap: đánh dấu "đọc LTC có sẵn trong file" ở giai đoạn 3.
 - Không đụng code. Commit `docs: đọc LTC có sẵn trong file (kế hoạch 9)`.
 
-### Task 3: Quét trong `media`, lệnh Tauri, cổng TS (W1)
+### Task 3: Quét trong `media`, lệnh Tauri, cổng TS (T3a Rust: W1; T3b TS: Kiro)
+
+Task 3 chia đôi để Kiro làm phần TS song song:
+- T3a: `crates/media/*` và `commands.rs`.
+- T3b: mọi file dưới `app/src/`, kể cả `tauri.ts` đọc phần đuôi byte.
+
+Hai bên theo đúng định dạng byte và DTO dưới đây. Điều phối chạy test Rust cho T3a, và chạy Vitest cho cả hai khi gộp.
 
 **Files:**
 - Create: `crates/media/src/ltc.rs`
