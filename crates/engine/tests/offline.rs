@@ -51,7 +51,7 @@ fn track(
     let frames = media.as_ref().map_or(0, |media| media.left.len() as i64);
     Arc::new(LoadedTrack {
         id: "t".into(),
-        media,
+        media: media.map(Arc::new),
         frames,
         pre_roll: (pre_roll_seconds * f64::from(sr)).round() as i64,
         rate,

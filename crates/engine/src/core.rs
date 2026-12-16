@@ -15,7 +15,7 @@ const BLOCK_FRAMES: usize = 8192;
 /// A track ready to play; every position is in engine samples, 0 being the first of the music.
 pub struct LoadedTrack {
     pub id: String,
-    pub media: Option<Media>,
+    pub media: Option<Arc<Media>>,
     pub frames: i64,
     pub pre_roll: i64,
     pub rate: FrameRate,

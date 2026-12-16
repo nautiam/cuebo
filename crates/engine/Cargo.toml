@@ -9,6 +9,7 @@ description = "Cuebo's playback core: music in memory, LTC locked to it sample b
 cuebo-media = { path = "../media" }
 timecode = { path = "../timecode" }
 rubato = "5"
+ringbuf = "0.6"
 
 [dev-dependencies]
 hound = "3"
