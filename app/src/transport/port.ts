@@ -1,4 +1,4 @@
-import type { FrameRate } from "../backend/port";
+import type { EndOfTrack, FrameRate } from "../backend/port";
 
 export interface TransportState {
   /** Starting: play was asked for and the engine is still preparing the track. */
@@ -33,4 +33,9 @@ export interface Transport {
   seek(positionSamples: number): void;
   /** When on, a stop puts the playhead back where playback began. */
   setReturnToStart(enabled: boolean): void;
+  /**
+   * What to do when the loaded track ends: stop, or move on to `next`. A load forgets it. When
+   * the transport moves on by itself, its state's trackId becomes `next.id`.
+   */
+  setNext(next: LoadedTrack | null, endAction: EndOfTrack): void;
 }

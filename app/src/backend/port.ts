@@ -270,6 +270,8 @@ export interface AudioPort {
   seek(seq: number, positionSamples: number): void;
   setReturnToStart(seq: number, enabled: boolean): void;
   setLevels(levels: EngineLevels): void;
+  /** What to do when the loaded track ends; no seq, it changes nothing until then. */
+  setNext(next: EngineTrack | null, endAction: EndOfTrack): void;
 }
 
 export interface Backend {

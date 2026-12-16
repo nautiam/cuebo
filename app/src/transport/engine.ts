@@ -1,4 +1,4 @@
-import type { AudioPort, EngineStatus, EngineTransportState } from "../backend/port";
+import type { AudioPort, EngineStatus, EngineTrack, EngineTransportState } from "../backend/port";
 import { useEngineStatus } from "./engineStatus";
 import type { LoadedTrack, Transport, TransportState } from "./port";
 
@@ -6,6 +6,16 @@ const IDLE_SAMPLE_RATE = 48000;
 
 const engineOf = (status: EngineStatus | null): TransportState["engine"] =>
   status?.device ? "audio" : "none";
+
+const engineTrack = (track: LoadedTrack): EngineTrack => ({
+  id: track.id,
+  mediaPath: track.mediaPath,
+  sampleRate: track.sampleRate,
+  frames: track.frames,
+  preRollSamples: track.preRollSamples,
+  frameRate: track.frameRate,
+  offsetFrames: track.offsetFrames,
+});
 
 /**
  * The playhead of the playback engine. The state answers at once from what was asked; the
@@ -32,6 +42,8 @@ export function createEngineTransport(
   // Where a play or a seek while playing began. The engine reports the sample being heard,
   // which trails it by the output latency, so the playhead waits here instead of stepping back.
   let holdAt: number | null = null;
+  // The next track the engine was told to move on to at the end, if any.
+  let promised: LoadedTrack | null = null;
   let anchor = { positionSamples: 0, at: 0 };
   const listeners = new Set<(state: TransportState) => void>();
 
@@ -64,8 +76,30 @@ export function createEngineTransport(
       last(),
     );
 
+  // The engine moved on to the promised next track by itself: same seq, the next track's id.
+  const takeOver = (event: EngineTransportState, next: LoadedTrack) => {
+    track = next;
+    promised = null;
+    holdAt = null;
+    pauseSeq = null;
+    startedFrom = event.positionSamples;
+    anchorAt(event.positionSamples);
+    set({
+      status: event.status,
+      trackId: next.id,
+      positionSamples: event.positionSamples,
+      sampleRate: next.sampleRate,
+    });
+  };
+
   const onEvent = (event: EngineTransportState) => {
-    if (event.seq < seq || event.trackId !== state.trackId) return;
+    if (event.seq < seq) return;
+    if (event.trackId !== state.trackId) {
+      if (promised && event.trackId === promised.id && event.seq === seq) {
+        takeOver(event, promised);
+      }
+      return;
+    }
     const changed = event.status !== state.status;
     const confirmsPause = pauseSeq !== null && event.seq === pauseSeq;
     if (confirmsPause) pauseSeq = null;
@@ -117,6 +151,8 @@ export function createEngineTransport(
     },
     load(next) {
       track = next;
+      // The engine forgets the next track on load too.
+      promised = null;
       pauseSeq = null;
       holdAt = null;
       set({
@@ -125,18 +161,11 @@ export function createEngineTransport(
         positionSamples: first(),
         sampleRate: next?.sampleRate ?? IDLE_SAMPLE_RATE,
       });
-      audio.load(
-        nextSeq(),
-        next && {
-          id: next.id,
-          mediaPath: next.mediaPath,
-          sampleRate: next.sampleRate,
-          frames: next.frames,
-          preRollSamples: next.preRollSamples,
-          frameRate: next.frameRate,
-          offsetFrames: next.offsetFrames,
-        },
-      );
+      audio.load(nextSeq(), next && engineTrack(next));
+    },
+    setNext(next, endAction) {
+      promised = endAction === "stop" ? null : next;
+      audio.setNext(next && engineTrack(next), endAction);
     },
     play() {
       if (!track || track.frames === 0) return;

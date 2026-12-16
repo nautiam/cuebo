@@ -46,6 +46,7 @@ class EngineBackend extends MemoryBackend {
     seek: () => {},
     setReturnToStart: () => {},
     setLevels: () => {},
+    setNext: () => {},
   };
 }
 

@@ -49,6 +49,7 @@ class EngineBackend extends MemoryBackend {
     setLevels: (levels) => {
       this.levels.push(levels);
     },
+    setNext: () => {},
   };
 
   override async saveSettings(settings: Settings): Promise<void> {

@@ -2,10 +2,17 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { expect, test } from "vitest";
 import { MemoryBackend } from "../backend/memory";
-import type { AudioPort, EngineStatus } from "../backend/port";
+import {
+  type AudioPort,
+  DEFAULT_SETTINGS,
+  type EndOfTrack,
+  type EngineStatus,
+  type Track,
+} from "../backend/port";
 import { useDocument } from "../document/store";
 import { useSession } from "../project/session";
 import { boot, ServicesProvider } from "../services";
+import { updateSection } from "../settings/store";
 import { sampleProject } from "../test/app";
 import { initEngineStatus, useEngineStatus } from "./engineStatus";
 import { useSelectedTrackTiming, useTransportSync } from "./hooks";
@@ -126,6 +133,101 @@ test("changing only the offset while paused stays paused", async () => {
   offset(1800);
   expect(transport.getState().status).not.toBe("playing");
   expect(transport.getState().positionSamples).toBe(72000);
+});
+
+// Three tracks of 60 s at 48 kHz (the memory backend's audio), the transport's calls recorded.
+async function threeTracks(endOfTrack: EndOfTrack = "playNext") {
+  let clock = 0;
+  const transport = createMockTransport(() => clock);
+  const backend = new MemoryBackend();
+  await backend.saveSettings({
+    ...DEFAULT_SETTINGS,
+    tracks: { ...DEFAULT_SETTINGS.tracks, endOfTrack },
+  });
+  const services = await boot(backend, "en", transport);
+  const doc = sampleProject(["/music/a.wav", "/music/b.wav", "/music/c.wav"]);
+  const [a, b, c] = doc.tracks as [Track, Track, Track];
+  act(() => {
+    useDocument.getState().reset(doc, true);
+    useDocument.getState().selectTrack(a.id);
+  });
+  const nexts: [string | null, EndOfTrack, number | null][] = [];
+  const loads: (string | null)[] = [];
+  const { setNext, load } = transport;
+  transport.setNext = (next, action) => {
+    nexts.push([next?.id ?? null, action, next?.offsetFrames ?? null]);
+    setNext(next, action);
+  };
+  transport.load = (next) => {
+    loads.push(next?.id ?? null);
+    load(next);
+  };
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <ServicesProvider value={services}>{children}</ServicesProvider>
+  );
+  renderHook(() => useTransportSync(), { wrapper });
+  const tick = (ms: number) => {
+    clock += ms;
+    act(() => transport.tick());
+  };
+  return { transport, nexts, loads, tick, a, b, c };
+}
+
+test("tells the transport the next track and the end action", async () => {
+  const { nexts, b } = await threeTracks("playNext");
+  await waitFor(() => expect(nexts.at(-1)).toEqual([b.id, "playNext", 0]));
+  // Until the next track's audio was read it had no length, so none was sent.
+  expect(nexts[0]?.[0]).toBeNull();
+});
+
+test("sends no next track for the last track", async () => {
+  const { nexts, b, c } = await threeTracks("advance");
+  await waitFor(() => expect(nexts.at(-1)?.[0]).toBe(b.id));
+  act(() => useDocument.getState().selectTrack(c.id));
+  await waitFor(() => expect(nexts.at(-1)).toEqual([null, "advance", null]));
+});
+
+test("sends the next track again when its timing changes", async () => {
+  const { nexts, b } = await threeTracks("playNext");
+  await waitFor(() => expect(nexts.at(-1)).toEqual([b.id, "playNext", 0]));
+  act(() =>
+    useDocument.getState().setTrackTiming(b.id, {
+      frameRate: b.frameRate,
+      offsetFrames: 1800,
+      preRollSeconds: b.preRollSeconds,
+    }),
+  );
+  expect(nexts.at(-1)).toEqual([b.id, "playNext", 1800]);
+  // Moving the next track away changes which track comes next.
+  act(() => useDocument.getState().moveTrack(b.id, 2));
+  await waitFor(() => expect(nexts.at(-1)?.[0]).not.toBe(b.id));
+});
+
+test("sends the end action again when the setting changes", async () => {
+  const { nexts, a, b } = await threeTracks("stop");
+  await waitFor(() => expect(nexts.at(-1)).toEqual([b.id, "stop", 0]));
+  await act(() => updateSection("tracks", { endOfTrack: "advance" }));
+  expect(nexts.at(-1)).toEqual([b.id, "advance", 0]);
+  // The playing track's own choice wins.
+  act(() => useDocument.getState().setTrackEndOfTrack(a.id, "playNext"));
+  expect(nexts.at(-1)).toEqual([b.id, "playNext", 0]);
+});
+
+test("selects the track the transport moved on to without loading it again", async () => {
+  const { transport, nexts, loads, tick, b, c } = await threeTracks("playNext");
+  await waitFor(() => expect(nexts.at(-1)?.[0]).toBe(b.id));
+  act(() => transport.seek(2_880_000 - 4800));
+  act(() => transport.play());
+  const loadsBefore = loads.length;
+  tick(200);
+  expect(transport.getState()).toMatchObject({ trackId: b.id, status: "playing" });
+  expect(useDocument.getState().selectedTrackId).toBe(b.id);
+  expect(loads).toHaveLength(loadsBefore);
+  // Still playing from the start of the next track, and the one after it is promised.
+  expect(transport.getState().positionSamples).toBe(0);
+  await waitFor(() => expect(nexts.at(-1)?.[0]).toBe(c.id));
+  tick(100);
+  expect(transport.getState().positionSamples).toBe(4800);
 });
 
 const STATUS: EngineStatus = {
