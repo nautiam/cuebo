@@ -165,6 +165,7 @@ const exportRequest: AudioExportRequest = {
   layout: "ltcOnly",
   ltcLevelDbfs: -18,
   outPath: "/out/a LTC.wav",
+  overwrite: true,
 };
 
 test("an audio export reports progress a few times and then finishes", async () => {
@@ -190,5 +191,16 @@ test("an audio export can be cancelled, and only one runs at a time", async () =
   release();
   expect(await failed).toMatchObject({ code: "cancelled" });
   // The next one runs again.
+  await expect(backend.exportAudio(exportRequest, () => {})).resolves.toBeTruthy();
+});
+
+test("an audio export that may not replace a file fails with exists and keeps the file", async () => {
+  const backend = new MemoryBackend();
+  backend.seedAudioFile("/out/a LTC.wav");
+  await expect(
+    backend.exportAudio({ ...exportRequest, overwrite: false }, () => {}),
+  ).rejects.toMatchObject({ code: "exists" });
+  expect(backend.hasAudioFile("/out/a LTC.wav")).toBe(true);
+  expect(backend.exports()).toEqual([]);
   await expect(backend.exportAudio(exportRequest, () => {})).resolves.toBeTruthy();
 });

@@ -188,3 +188,37 @@ test("a running export keeps its track when the selection goes away", async () =
   expect(backend.exports()[0]?.track.id).toBe(first);
   expect(useSession.getState().notice).toMatchObject({ key: "audioExport.done" });
 });
+
+test("a name picked with its ending may replace a file; an ending added by Cuebo may not", async () => {
+  const { user, backend } = await openTrack();
+  const pick = vi.spyOn(backend, "pickAudioSavePath");
+  backend.seedAudioFile("/out/a LTC.wav");
+  await ready(user);
+  pick.mockResolvedValue("/out/a LTC.wav");
+  await user.click(item("Export Audio File: LTC only…"));
+  await waitFor(() => expect(backend.exports()).toHaveLength(1));
+  expect(backend.exports()[0]).toMatchObject({ outPath: "/out/a LTC.wav", overwrite: true });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+  pick.mockResolvedValue("/out/b LTC");
+  await openMenu(user);
+  await user.click(item("Export Audio File: LTC only…"));
+  await waitFor(() => expect(backend.exports()).toHaveLength(2));
+  expect(backend.exports()[1]).toMatchObject({ outPath: "/out/b LTC.wav", overwrite: false });
+});
+
+test("an ending added by Cuebo that hits a file reports it and leaves the file alone", async () => {
+  const { user, backend } = await openTrack();
+  vi.spyOn(backend, "pickAudioSavePath").mockResolvedValue("/out/a LTC");
+  backend.seedAudioFile("/out/a LTC.wav");
+  await ready(user);
+  await user.click(item("Export Audio File: LTC only…"));
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(
+    await dialog.findByText("A file named a LTC.wav is already there. Choose another name."),
+  ).toBeTruthy();
+  expect(backend.exports()).toEqual([]);
+  expect(backend.hasAudioFile("/out/a LTC.wav")).toBe(true);
+  await user.click(dialog.getByRole("button", { name: "Close" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});

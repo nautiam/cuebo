@@ -282,6 +282,8 @@ export interface AudioExportRequest {
   layout: AudioExportLayout;
   ltcLevelDbfs: number;
   outPath: string;
+  /** false when Cuebo added the ending itself: the system dialog did not ask about that name. */
+  overwrite: boolean;
 }
 
 export interface AudioExportDone {

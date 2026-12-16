@@ -108,6 +108,7 @@ export class MemoryBackend implements Backend {
   private dropHandlers = new Set<(paths: string[]) => void>();
   private closeHandlers = new Set<() => Promise<boolean>>();
   private exportLog: AudioExportRequest[] = [];
+  private audioFiles = new Set<string>();
   private exporting = false;
   private exportCancelled = false;
   private exportGate: Promise<void> | null = null;
@@ -160,6 +161,15 @@ export class MemoryBackend implements Backend {
       this.exportGate = null;
       release();
     };
+  }
+
+  /** A file already there, for an export that may not replace it. */
+  seedAudioFile(path: string): void {
+    this.audioFiles.add(path);
+  }
+
+  hasAudioFile(path: string): boolean {
+    return this.audioFiles.has(path);
   }
 
   failNextExport(error: BackendError): void {
@@ -354,6 +364,9 @@ export class MemoryBackend implements Backend {
       const failure = this.exportFailure;
       this.exportFailure = null;
       if (failure) throw failure;
+      if (!request.overwrite && this.audioFiles.has(request.outPath)) {
+        throw { code: "exists", message: "a file is already there" } satisfies BackendError;
+      }
       this.exportLog.push(structuredClone(request));
       for (const fraction of [0, 0.25, 0.5, 0.75]) {
         onProgress(fraction);
@@ -363,6 +376,7 @@ export class MemoryBackend implements Backend {
         }
       }
       onProgress(1);
+      this.audioFiles.add(request.outPath);
       const { sampleRate, preRollSamples, frames } = request.track;
       return { outPath: request.outPath, sampleRate, samples: preRollSamples + frames };
     } finally {

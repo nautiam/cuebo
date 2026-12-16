@@ -526,6 +526,7 @@
     "progress": "Tiến độ xuất",
     "cancel": "Hủy",
     "close": "Đóng",
-    "done": "Đã ghi {{name}}."
+    "done": "Đã ghi {{name}}.",
+    "exists": "Đã có một file tên {{name}}. Hãy chọn tên khác."
   }
 }
