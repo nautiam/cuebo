@@ -25,10 +25,19 @@ import { FRAME_RATES } from "../timecode/timecode";
 import { AudioSettings } from "./AudioSettings";
 import "./settings.css";
 import { ShortcutSettings } from "./ShortcutSettings";
+import { TimecodeSettings } from "./TimecodeSettings";
 import { useUi } from "./ui";
 
-type Section = "cues" | "tracks" | "shortcuts" | "backup" | "audioOutput" | "language";
-const SECTIONS: Section[] = ["cues", "tracks", "shortcuts", "backup", "audioOutput", "language"];
+type Section = "cues" | "tracks" | "shortcuts" | "backup" | "audioOutput" | "timecode" | "language";
+const SECTIONS: Section[] = [
+  "cues",
+  "tracks",
+  "shortcuts",
+  "backup",
+  "audioOutput",
+  "timecode",
+  "language",
+];
 
 export function SettingsDialog() {
   const open = useUi((state) => state.settingsOpen);
@@ -87,6 +96,8 @@ function SettingsBody() {
             <BackupSettings />
           ) : section === "audioOutput" ? (
             <AudioSettings />
+          ) : section === "timecode" ? (
+            <TimecodeSettings />
           ) : (
             <LanguageChoice />
           )}

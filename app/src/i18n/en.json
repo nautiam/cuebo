@@ -243,6 +243,28 @@
         "mono": "Track Audio Mono",
         "ltc": "LTC"
       }
+    },
+    "timecode": "Timecode",
+    "timecodeOptions": {
+      "sendMtc": "Send MIDI Timecode",
+      "midiPort": "MIDI port",
+      "virtualPort": "Cuebo (virtual port)",
+      "choosePort": "Choose a port",
+      "loopMidi": "Windows has no virtual MIDI ports. Install loopMIDI and choose its port here.",
+      "offset": "Offset (frames)",
+      "sendArtnet": "Send Art-Net timecode",
+      "interface": "Network interface",
+      "automatic": "Automatic",
+      "interfaceOption": "{{name}} ({{address}})",
+      "broadcast": "Broadcast",
+      "unicast": "One address",
+      "address": "IP address",
+      "addressError": "Enter an IPv4 address, for example 192.168.1.50",
+      "state": {
+        "off": "Off",
+        "running": "Sending",
+        "failed": "Failed"
+      }
     }
   },
   "dialogs": {

@@ -243,6 +243,28 @@
         "mono": "Nhạc Track mono",
         "ltc": "LTC"
       }
+    },
+    "timecode": "Timecode",
+    "timecodeOptions": {
+      "sendMtc": "Gửi MIDI Timecode",
+      "midiPort": "Cổng MIDI",
+      "virtualPort": "Cuebo (cổng ảo)",
+      "choosePort": "Chọn một cổng",
+      "loopMidi": "Windows không có cổng MIDI ảo. Cài loopMIDI rồi chọn cổng của nó ở đây.",
+      "offset": "Offset (khung)",
+      "sendArtnet": "Gửi Art-Net timecode",
+      "interface": "Giao diện mạng",
+      "automatic": "Tự chọn",
+      "interfaceOption": "{{name}} ({{address}})",
+      "broadcast": "Broadcast",
+      "unicast": "Một địa chỉ",
+      "address": "Địa chỉ IP",
+      "addressError": "Nhập một địa chỉ IPv4, ví dụ 192.168.1.50",
+      "state": {
+        "off": "Đang tắt",
+        "running": "Đang gửi",
+        "failed": "Không gửi được"
+      }
     }
   },
   "dialogs": {
