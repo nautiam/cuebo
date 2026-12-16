@@ -4,6 +4,7 @@ import type { Cue, ProjectDocument, Table } from "../backend/port";
 import { sampleProject } from "../test/app";
 import { cueOf } from "../test/cues";
 import { frameNumberFromTimecode } from "../timecode/timecode";
+import { CHAMSYS_HEADER } from "./chamsys";
 import { EXPORT_HEADER, exportFiles, exportRows, safeFileName } from "./exportRows";
 import { guessMapping, mapRows } from "./importMap";
 
@@ -16,7 +17,11 @@ function build(names: string[], cues: (doc: ProjectDocument) => Cue[]): ProjectD
 
 const ids = (doc: ProjectDocument) => doc.tracks.map((track) => track.id);
 const types = (doc: ProjectDocument) => doc.cueTypes.map((type) => type.id);
-const all = (doc: ProjectDocument, perTrack: boolean, format: "csv" | "tab" = "csv") => ({
+const all = (
+  doc: ProjectDocument,
+  perTrack: boolean,
+  format: "csv" | "tab" | "chamsys" = "csv",
+) => ({
   format,
   trackIds: ids(doc),
   typeIds: types(doc),
@@ -254,3 +259,21 @@ test.each(sources)(
     );
   },
 );
+
+test("chamsys files end in MagicQ.csv and use chamsysRows", () => {
+  const doc = build(["A", "B"], (d) => [
+    cueOf(d, "a", 25, 0, { label: "one" }, 0),
+    cueOf(d, "b", 50, 0, { label: "two" }, 1),
+  ]);
+  const one = exportFiles(doc, { ...all(doc, false), format: "chamsys" }, "Show");
+  expect(one.map((file) => file.fileName)).toEqual(["Show - MagicQ.csv"]);
+  expect(one[0]?.table.delimiter).toBe("comma");
+  expect(one[0]?.table.rows[0]).toEqual([...CHAMSYS_HEADER]);
+  expect(one[0]?.table.rows.slice(1).map((row) => row[1])).toEqual(["one", "two"]);
+  const each = exportFiles(doc, { ...all(doc, true), format: "chamsys" }, "Show");
+  expect(each.map((file) => file.fileName)).toEqual([
+    "Show - 01 A - MagicQ.csv",
+    "Show - 02 B - MagicQ.csv",
+  ]);
+  expect(each[1]?.table.rows[0]).toEqual([...CHAMSYS_HEADER]);
+});

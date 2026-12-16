@@ -1,6 +1,7 @@
 import type { Cue, ProjectDocument, Table } from "../backend/port";
 import { formatFade } from "../document/cueText";
 import { formatTimecode, timecodeFromFrameNumber, wrapFrame } from "../timecode/timecode";
+import { chamsysRows } from "./chamsys";
 import { reaperRows } from "./reaper";
 
 /** Track, Time (offset added), Cue, Type, Label, Fade, Note. */
@@ -72,7 +73,7 @@ export function safeFileName(text: string, fallback: string, limit = NAME_LIMIT)
 }
 
 export interface ExportOptions {
-  format: "csv" | "tab" | "reaper";
+  format: "csv" | "tab" | "reaper" | "chamsys";
   trackIds: string[];
   typeIds: string[];
   perTrack: boolean;
@@ -85,8 +86,16 @@ export function exportFiles(
   projectName: string,
 ): { fileName: string; table: Table }[] {
   const reaper = options.format === "reaper";
-  // A Reaper file next to a cue sheet of the same tracks must not take its name.
-  const extension = options.format === "tab" ? ".tsv" : reaper ? " - Reaper.csv" : ".csv";
+  const chamsys = options.format === "chamsys";
+  // A Reaper or MagicQ file next to a cue sheet of the same tracks must not take its name.
+  const extension =
+    options.format === "tab"
+      ? ".tsv"
+      : reaper
+        ? " - Reaper.csv"
+        : chamsys
+          ? " - MagicQ.csv"
+          : ".csv";
   const delimiter = options.format === "tab" ? "tab" : "comma";
   const project = safeFileName(projectName, "Cuebo");
   const make = (fileName: string, rows: string[][]) => ({
@@ -94,11 +103,11 @@ export function exportFiles(
     table: { delimiter, rows } as Table,
   });
   const rowsOf = (trackIds: readonly string[]) => {
-    if (!reaper) return exportRows(doc, trackIds, options.typeIds);
+    if (!reaper && !chamsys) return exportRows(doc, trackIds, options.typeIds);
     const tracks = new Set(trackIds);
     const types = new Set(options.typeIds);
     const cues = doc.cues.filter((cue) => tracks.has(cue.trackId) && types.has(cue.typeId));
-    return reaperRows(doc, cues);
+    return reaper ? reaperRows(doc, cues) : chamsysRows(doc, cues);
   };
 
   if (!options.perTrack) {

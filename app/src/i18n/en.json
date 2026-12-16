@@ -503,6 +503,10 @@
     "reaper": {
       "format": "Reaper markers (CSV)",
       "hint": "Times count from the start of each track's music: place the music at the start of the REAPER project, then import the file in the Region/Marker Manager."
+    },
+    "chamsys": {
+      "format": "ChamSys MagicQ (CSV)",
+      "hint": "In MagicQ: Cue Stack › View TC › Import TC Timings › Make Cues. Set the Timecode Frame Type to the track's frame rate."
     }
   },
   "showMode": {

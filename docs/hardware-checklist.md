@@ -109,6 +109,14 @@ The tolerances are the ones in the design (section 6 of the
   Expected: the bottom bar says *No audio device: playing silently*; Play still moves the
   playhead and the clock.
 
+## ChamSys MagicQ
+
+- [ ] **Cues run at the timecode Cuebo plays.** Export a track as **ChamSys MagicQ (CSV)**,
+  import it into MagicQ (Cue Stack › View TC › Import TC Timings › Make Cues) and set MagicQ
+  to Unlocked Mode, taking Art-Net, MIDI Timecode or LTC from Cuebo. Play the track at 24, 25
+  and 30 fps and at 29.97 drop-frame.
+  Expected: each cue goes at the moment of its time, within a frame, at every frame rate.
+
 ## Notes
 
 Anything that did not match, with the time it happened and what was on screen:
