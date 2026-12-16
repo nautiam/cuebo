@@ -22,12 +22,13 @@ import { useServices } from "../services";
 import { updateSection, updateSettings, useSettings } from "../settings/store";
 import { rateOptionLabel } from "../timecode/labels";
 import { FRAME_RATES } from "../timecode/timecode";
+import { AudioSettings } from "./AudioSettings";
 import "./settings.css";
 import { ShortcutSettings } from "./ShortcutSettings";
 import { useUi } from "./ui";
 
-type Section = "cues" | "tracks" | "shortcuts" | "backup" | "language";
-const SECTIONS: Section[] = ["cues", "tracks", "shortcuts", "backup", "language"];
+type Section = "cues" | "tracks" | "shortcuts" | "backup" | "audioOutput" | "language";
+const SECTIONS: Section[] = ["cues", "tracks", "shortcuts", "backup", "audioOutput", "language"];
 
 export function SettingsDialog() {
   const open = useUi((state) => state.settingsOpen);
@@ -36,10 +37,10 @@ export function SettingsDialog() {
 
 function SettingsBody() {
   const { t } = useTranslation();
-  const [section, setSection] = useState<Section>("cues");
+  const [section, setSection] = useState<Section>(() => useUi.getState().settingsSection ?? "cues");
   const loadFailed = useSettings((state) => state.loadFailed);
   const saveFailed = useSettings((state) => state.saveFailed);
-  const close = () => useUi.setState({ settingsOpen: false });
+  const close = () => useUi.setState({ settingsOpen: false, settingsSection: null });
 
   return (
     <Modal
@@ -84,6 +85,8 @@ function SettingsBody() {
             <ShortcutSettings />
           ) : section === "backup" ? (
             <BackupSettings />
+          ) : section === "audioOutput" ? (
+            <AudioSettings />
           ) : (
             <LanguageChoice />
           )}

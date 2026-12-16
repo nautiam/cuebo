@@ -1,0 +1,207 @@
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { expect, test } from "vitest";
+import { MemoryBackend } from "../backend/memory";
+import {
+  type AudioDevice,
+  type AudioPort,
+  DEFAULT_SETTINGS,
+  type EngineStatus,
+  type Settings,
+} from "../backend/port";
+import { useSettings } from "../settings/store";
+import { startApp } from "../test/app";
+import { useEngineStatus } from "../transport/engineStatus";
+import { defaultRouting, routingFor } from "./AudioSettings";
+
+const SCARLETT = { name: "Scarlett 4i4", channels: 4, sampleRate: 48000 };
+const RUNNING: EngineStatus = {
+  device: SCARLETT,
+  problem: null,
+  mtc: { state: "off", message: null },
+  artnet: { state: "off", message: null },
+  virtualMidi: true,
+};
+
+class EngineBackend extends MemoryBackend {
+  deviceList: AudioDevice[] = [
+    { name: "Speakers", channels: 2, isDefault: true },
+    { name: "Scarlett 4i4", channels: 4, isDefault: false },
+  ];
+  asked = 0;
+  failDevices = false;
+  override readonly audio: AudioPort = {
+    devices: async () => {
+      this.asked += 1;
+      if (this.failDevices) throw { code: "io", message: "no host" };
+      return this.deviceList;
+    },
+    midiPorts: async () => [],
+    networkInterfaces: async () => [],
+    status: () => new Promise<EngineStatus>(() => {}),
+    onStatus: () => () => {},
+    onTransport: () => () => {},
+    load: () => {},
+    play: () => {},
+    pause: () => {},
+    seek: () => {},
+    setReturnToStart: () => {},
+    setLevels: () => {},
+  };
+}
+
+async function openAudio(
+  backend: MemoryBackend = new EngineBackend(),
+  status: EngineStatus | null = RUNNING,
+  audioOutput: Partial<Settings["audioOutput"]> = {},
+) {
+  await backend.saveSettings({
+    ...structuredClone(DEFAULT_SETTINGS),
+    audioOutput: { ...DEFAULT_SETTINGS.audioOutput, ...audioOutput },
+  });
+  const app = await startApp(backend);
+  act(() => useEngineStatus.setState({ status }));
+  await app.user.keyboard("{Control>},{/Control}");
+  const dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
+  await app.user.click(dialog.getByRole("tab", { name: "Audio Output" }));
+  return { ...app, dialog };
+}
+
+const deviceSelect = (dialog: ReturnType<typeof within>) =>
+  dialog.getByRole("combobox", { name: "Output device" }) as HTMLSelectElement;
+const optionTexts = (select: HTMLSelectElement) =>
+  [...select.options].map((option) => option.textContent);
+const saved = () => useSettings.getState().settings.audioOutput;
+
+test("default routing: mono on one channel, left and right on two, the rest muted", () => {
+  expect(defaultRouting(0)).toEqual([]);
+  expect(defaultRouting(1)).toEqual(["mono"]);
+  expect(defaultRouting(2)).toEqual(["left", "right"]);
+  expect(defaultRouting(4)).toEqual(["left", "right", "mute", "mute"]);
+});
+
+test("routing for a device fills what the saved list lacks and cuts what it has too many of", () => {
+  const device = { name: "A", channels: 4 };
+  expect(routingFor({}, device)).toEqual(["left", "right", "mute", "mute"]);
+  expect(routingFor({ A: ["ltc"] }, device)).toEqual(["ltc", "right", "mute", "mute"]);
+  expect(routingFor({ A: ["ltc", "ltc", "ltc", "ltc", "mono", "mono"] }, device)).toEqual([
+    "ltc",
+    "ltc",
+    "ltc",
+    "ltc",
+  ]);
+  expect(routingFor({ B: ["ltc"] }, { name: "A", channels: 1 })).toEqual(["mono"]);
+});
+
+test("lists the devices and marks a saved one that is gone", async () => {
+  const backend = new EngineBackend();
+  const { dialog, user } = await openAudio(backend, RUNNING, { device: "Old DAC" });
+  await waitFor(() => expect(deviceSelect(dialog).options).toHaveLength(4));
+  expect(optionTexts(deviceSelect(dialog))).toEqual([
+    "System default",
+    "Speakers (2 ch)",
+    "Scarlett 4i4 (4 ch)",
+    "Old DAC (not connected)",
+  ]);
+  expect(deviceSelect(dialog).value).toBe("Old DAC");
+  expect(backend.asked).toBe(1);
+
+  backend.deviceList = [...backend.deviceList, { name: "Old DAC", channels: 2, isDefault: false }];
+  await user.click(dialog.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(optionTexts(deviceSelect(dialog))).toContain("Old DAC (2 ch)"));
+  expect(optionTexts(deviceSelect(dialog))).not.toContain("Old DAC (not connected)");
+  expect(backend.asked).toBe(2);
+
+  // A list that cannot be read is an empty one.
+  backend.failDevices = true;
+  await user.click(dialog.getByRole("button", { name: "Refresh" }));
+  await waitFor(() =>
+    expect(optionTexts(deviceSelect(dialog))).toEqual([
+      "System default",
+      "Old DAC (not connected)",
+    ]),
+  );
+});
+
+test("saves the chosen device", async () => {
+  const backend = new EngineBackend();
+  const { dialog, user } = await openAudio(backend);
+  await waitFor(() => expect(deviceSelect(dialog).options).toHaveLength(3));
+  expect(deviceSelect(dialog).value).toBe("");
+  await user.selectOptions(deviceSelect(dialog), "Scarlett 4i4");
+  expect(saved().device).toBe("Scarlett 4i4");
+  expect((await backend.loadSettings()).audioOutput.device).toBe("Scarlett 4i4");
+  await user.selectOptions(deviceSelect(dialog), "");
+  expect(saved().device).toBeNull();
+});
+
+test("shows one routing row per channel of the open device, with the default routing", async () => {
+  const { dialog } = await openAudio();
+  const rows = [1, 2, 3, 4].map(
+    (n) => dialog.getByRole("combobox", { name: `Channel ${n}` }) as HTMLSelectElement,
+  );
+  expect(rows.map((row) => row.value)).toEqual(["left", "right", "mute", "mute"]);
+  expect(dialog.queryByRole("combobox", { name: "Channel 5" })).toBeNull();
+  expect(optionTexts(rows[0] as HTMLSelectElement)).toEqual([
+    "Mute",
+    "Track Audio Left",
+    "Track Audio Right",
+    "Track Audio Mono",
+    "LTC",
+  ]);
+  expect(dialog.getByText("In use: Scarlett 4i4, 4 channels, 48000 Hz")).toBeTruthy();
+});
+
+test("saves a routing change under the device name", async () => {
+  const { dialog, user } = await openAudio(new EngineBackend(), RUNNING, {
+    routes: { Other: ["ltc"] },
+  });
+  await user.selectOptions(dialog.getByRole("combobox", { name: "Channel 3" }), "ltc");
+  expect(saved().routes).toEqual({
+    Other: ["ltc"],
+    "Scarlett 4i4": ["left", "right", "ltc", "mute"],
+  });
+  await user.selectOptions(dialog.getByRole("combobox", { name: "Channel 1" }), "mono");
+  expect(saved().routes["Scarlett 4i4"]).toEqual(["mono", "right", "ltc", "mute"]);
+});
+
+test("has no routing table without a device", async () => {
+  const lost: EngineStatus = {
+    ...RUNNING,
+    device: null,
+    problem: { code: "deviceLost", message: "the device went away" },
+  };
+  const { dialog } = await openAudio(new EngineBackend(), lost);
+  expect(dialog.queryByRole("combobox", { name: "Channel 1" })).toBeNull();
+  const line = dialog.getByText("Audio device disconnected: paused");
+  expect(line.getAttribute("title")).toBe("the device went away");
+  act(() => useEngineStatus.setState({ status: { ...lost, problem: null } }));
+  expect(dialog.getByText("No audio device: playing silently")).toBeTruthy();
+});
+
+test("restores the defaults", async () => {
+  const backend = new EngineBackend();
+  const { dialog, user } = await openAudio(backend, RUNNING, {
+    device: "Scarlett 4i4",
+    volumeDb: -12,
+    routes: { "Scarlett 4i4": ["ltc", "ltc", "ltc", "ltc"], Other: ["mono"] },
+  });
+  await user.click(dialog.getByRole("button", { name: "Restore Defaults" }));
+  expect(saved()).toEqual({ device: null, volumeDb: 0, routes: { Other: ["mono"] } });
+  expect((await backend.loadSettings()).audioOutput.volumeDb).toBe(0);
+  expect(deviceSelect(dialog).value).toBe("");
+  expect((dialog.getByRole("combobox", { name: "Channel 1" }) as HTMLSelectElement).value).toBe(
+    "left",
+  );
+});
+
+test("without an engine the section says so and its controls are off", async () => {
+  const { dialog } = await openAudio(new MemoryBackend(), null);
+  expect(dialog.getByText("No audio engine in this build")).toBeTruthy();
+  expect(deviceSelect(dialog).disabled).toBe(true);
+  expect((dialog.getByRole("button", { name: "Refresh" }) as HTMLButtonElement).disabled).toBe(
+    true,
+  );
+  expect(
+    (dialog.getByRole("button", { name: "Restore Defaults" }) as HTMLButtonElement).disabled,
+  ).toBe(true);
+});

@@ -19,6 +19,7 @@ export type Action =
   | "exportCues"
   | "editTrack"
   | "openSettings"
+  | "openAudioSettings"
   | "undo"
   | "redo"
   | "previousCue"
@@ -75,6 +76,8 @@ export const DEFAULT_KEYMAP: Record<Action, string[]> = {
   exportCues: ["Mod+Shift+E"],
   editTrack: ["Mod+E"],
   openSettings: ["Mod+,"],
+  // Mod+Shift+, as typed: Shift turns the comma into "<".
+  openAudioSettings: ["Mod+<"],
   undo: ["Mod+Z"],
   redo: ["Mod+Shift+Z", "Ctrl+Y"],
   previousCue: ["ArrowUp"],

@@ -225,7 +225,25 @@
       "failed": "Could not back up: {{reason}}",
       "pickFailed": "The folder dialog failed: {{reason}}"
     },
-    "shortcuts": "Shortcuts"
+    "shortcuts": "Shortcuts",
+    "audioOutput": "Audio Output",
+    "audio": {
+      "device": "Output device",
+      "systemDefault": "System default",
+      "deviceOption": "{{name}} ({{channels}} ch)",
+      "notConnected": "{{name}} (not connected)",
+      "refresh": "Refresh",
+      "inUse": "In use: {{name}}, {{channels}} channels, {{rate}} Hz",
+      "routing": "Channels",
+      "channel": "Channel {{n}}",
+      "sources": {
+        "mute": "Mute",
+        "left": "Track Audio Left",
+        "right": "Track Audio Right",
+        "mono": "Track Audio Mono",
+        "ltc": "LTC"
+      }
+    }
   },
   "dialogs": {
     "projectFilter": "Cuebo project",
@@ -297,6 +315,7 @@
       "saveAs": "Save As",
       "editTrack": "Edit Track",
       "openSettings": "Settings",
+      "openAudioSettings": "Open Audio Output settings",
       "deleteCues": "Delete cues",
       "selectAllCues": "Select all cues",
       "goToCue": "Go to Cue",

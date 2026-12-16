@@ -210,3 +210,27 @@
 .shortcut-step .field-error {
   grid-column: 1 / -1;
 }
+
+.settings-device {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.settings-device .field {
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-status {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: var(--text-sm);
+}
+
+.settings-route {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 220px);
+  align-items: center;
+  gap: var(--space-2);
+}

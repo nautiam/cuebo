@@ -225,7 +225,25 @@
       "failed": "Không sao lưu được: {{reason}}",
       "pickFailed": "Hộp thoại chọn thư mục lỗi: {{reason}}"
     },
-    "shortcuts": "Phím tắt"
+    "shortcuts": "Phím tắt",
+    "audioOutput": "Đầu ra âm thanh",
+    "audio": {
+      "device": "Thiết bị ra",
+      "systemDefault": "Mặc định của hệ điều hành",
+      "deviceOption": "{{name}} ({{channels}} kênh)",
+      "notConnected": "{{name}} (chưa kết nối)",
+      "refresh": "Làm mới",
+      "inUse": "Đang dùng: {{name}}, {{channels}} kênh, {{rate}} Hz",
+      "routing": "Các kênh",
+      "channel": "Kênh {{n}}",
+      "sources": {
+        "mute": "Tắt",
+        "left": "Nhạc Track kênh trái",
+        "right": "Nhạc Track kênh phải",
+        "mono": "Nhạc Track mono",
+        "ltc": "LTC"
+      }
+    }
   },
   "dialogs": {
     "projectFilter": "Dự án Cuebo",
@@ -297,6 +315,7 @@
       "saveAs": "Lưu thành",
       "editTrack": "Sửa track",
       "openSettings": "Cài đặt",
+      "openAudioSettings": "Mở cài đặt Đầu ra âm thanh",
       "deleteCues": "Xóa cue",
       "selectAllCues": "Chọn mọi cue",
       "goToCue": "Tới cue",
