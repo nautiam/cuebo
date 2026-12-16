@@ -479,6 +479,8 @@ function CellEditor({ cue, cell, label, onMove }: CellEditorProps) {
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement | HTMLSelectElement>) => {
     // Enter or an arrow here confirms what an input method is still composing.
     if (event.nativeEvent.isComposing) return;
+    // In the TRIGGER list the arrows pick an option; Enter or Tab leaves, as in other cells.
+    if (cell === "trigger" && (event.key === "ArrowUp" || event.key === "ArrowDown")) return;
     const direction: CellMove | null =
       event.key === "Tab"
         ? event.shiftKey

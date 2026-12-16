@@ -527,6 +527,7 @@
     "cancel": "Hủy",
     "close": "Đóng",
     "done": "Đã ghi {{name}}.",
-    "exists": "Đã có một file tên {{name}}. Hãy chọn tên khác."
+    "exists": "Đã có một file tên {{name}}. Hãy chọn tên khác.",
+    "tooLarge": "File sẽ vượt 4 GB, quá mức một file WAV chứa được."
   }
 }

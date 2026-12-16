@@ -49,6 +49,7 @@ impl From<ExportError> for CommandError {
             ExportError::Cancelled => CommandError::new("cancelled", error),
             ExportError::NotFound => CommandError::new("notFound", error),
             ExportError::Io(_) => CommandError::new("io", error),
+            ExportError::TooLarge => CommandError::new("tooLarge", error),
             ExportError::Media(media) => media.into(),
         }
     }

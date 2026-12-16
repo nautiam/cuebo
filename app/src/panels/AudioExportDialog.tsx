@@ -116,7 +116,11 @@ export function AudioExportDialog({ layout, track, engineTrack, onClose }: Props
         <p className="field-error" role="alert">
           {error.code === "exists"
             ? t("audioExport.exists", { name: running })
-            : errorText(error, t(`errors.${error.code}`))}
+            : errorText(
+                error,
+                // The shared tooLarge line is about tables.
+                error.code === "tooLarge" ? t("audioExport.tooLarge") : t(`errors.${error.code}`),
+              )}
         </p>
       ) : (
         <>

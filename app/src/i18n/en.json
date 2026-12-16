@@ -527,6 +527,7 @@
     "cancel": "Cancel",
     "close": "Close",
     "done": "Wrote {{name}}.",
-    "exists": "A file named {{name}} is already there. Choose another name."
+    "exists": "A file named {{name}} is already there. Choose another name.",
+    "tooLarge": "The file would pass 4 GB, more than a WAV file can hold."
   }
 }

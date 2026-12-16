@@ -107,6 +107,7 @@ test.each([
   ["io", "The file could not be read or written."],
   ["notFound", "The audio file was not found."],
   ["busy", "Another audio export is still running."],
+  ["tooLarge", "The file would pass 4 GB, more than a WAV file can hold."],
 ] as const)("an %s error shows a line", async (code, text) => {
   const { user, backend } = await openTrack();
   vi.spyOn(backend, "pickAudioSavePath").mockResolvedValue("/out/a LTC.wav");
