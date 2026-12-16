@@ -147,7 +147,7 @@ export function runAction(action: Action, reach: Reach): void {
   const document = useDocument.getState();
   switch (action) {
     case "playPause":
-      if (transport.getState().status === "playing") transport.pause();
+      if (["playing", "starting"].includes(transport.getState().status)) transport.pause();
       else transport.play();
       break;
     case "nudgeBackSmall":

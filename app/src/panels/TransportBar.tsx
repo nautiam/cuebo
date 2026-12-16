@@ -36,7 +36,7 @@ export function TransportBar() {
   const last = timing?.frames ?? 0;
   const position = Math.min(Math.max(positionSamples, first), last);
   const sampleRate = timing?.sampleRate ?? 1;
-  const playing = status === "playing";
+  const playing = status === "playing" || status === "starting";
   // Read on pointerdown: the blur of a label cell that follows may already restart the music.
   const pausePressed = useRef<boolean | null>(null);
 

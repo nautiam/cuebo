@@ -126,7 +126,7 @@ test("play waits for the engine to say playing", () => {
   const fake = setup();
   fake.transport.play();
   expect(fake.sent.at(-1)).toEqual(["play", 2]);
-  expect(fake.transport.getState().status).toBe("stopped");
+  expect(fake.transport.getState().status).toBe("starting");
   fake.emit({ status: "playing", positionSamples: -48000 });
   expect(fake.transport.getState().status).toBe("playing");
   // Already playing, or nothing to play: nothing is sent.
@@ -139,6 +139,36 @@ test("play waits for the engine to say playing", () => {
   const none = setup(null);
   none.transport.play();
   expect(none.sent).toEqual([]);
+});
+
+test("a pause while the engine is still preparing cancels the play", () => {
+  const fake = setup();
+  fake.transport.play();
+  const count = fake.sent.length;
+  fake.transport.play();
+  expect(fake.sent).toHaveLength(count);
+  fake.transport.pause();
+  expect(fake.sent.at(-1)).toEqual(["pause", 3]);
+  expect(fake.transport.getState()).toMatchObject({ status: "stopped", positionSamples: -48000 });
+  fake.emit({ status: "stopped", positionSamples: -48000 });
+  expect(fake.transport.getState().status).toBe("stopped");
+  // From a pause, the cancelled play goes back to paused.
+  fake.transport.seek(1000);
+  fake.emit({ status: "paused", positionSamples: 1000 });
+  fake.transport.play();
+  fake.transport.pause();
+  expect(fake.transport.getState()).toMatchObject({ status: "paused", positionSamples: 1000 });
+});
+
+test("a file the engine cannot play ends the wait", () => {
+  const fake = setup();
+  useEngineStatus.setState({ status: WITH_DEVICE });
+  fake.transport.play();
+  expect(fake.transport.getState().status).toBe("starting");
+  useEngineStatus.setState({
+    status: { ...WITH_DEVICE, problem: { code: "media", message: "cannot decode" } },
+  });
+  expect(fake.transport.getState().status).toBe("stopped");
 });
 
 test("moves the playhead between engine events", () => {
@@ -177,7 +207,7 @@ test("ignores events for another track", () => {
   fake.transport.play();
   fake.emit({ trackId: "b", status: "playing", positionSamples: 777 });
   expect(fake.transport.getState()).toMatchObject({
-    status: "stopped",
+    status: "starting",
     trackId: "a",
     positionSamples: -48000,
   });

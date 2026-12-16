@@ -26,6 +26,7 @@ export function createEngineTransport(
   let seq = 0;
   let returnToStart = false;
   let startedFrom = 0;
+  let beforeStart: "stopped" | "paused" = "stopped";
   // The seq of a local pause whose first answer carries the engine's exact position.
   let pauseSeq: number | null = null;
   let anchor = { positionSamples: 0, at: 0 };
@@ -80,7 +81,11 @@ export function createEngineTransport(
   };
 
   const stopTransport = audio.onTransport(onEvent);
-  const stopStatus = useEngineStatus.subscribe(({ status }) => set({ engine: engineOf(status) }));
+  const stopStatus = useEngineStatus.subscribe(({ status }) => {
+    // A play the engine cannot decode ends without a transport event.
+    const failed = state.status === "starting" && status?.problem?.code === "media";
+    set({ engine: engineOf(status), ...(failed ? { status: beforeStart } : {}) });
+  });
 
   const tick = () => {
     if (state.status !== "playing") return;
@@ -118,11 +123,20 @@ export function createEngineTransport(
       );
     },
     play() {
-      if (!track || track.frames === 0 || state.status === "playing") return;
+      if (!track || track.frames === 0) return;
+      if (state.status === "playing" || state.status === "starting") return;
       startedFrom = state.positionSamples >= last() ? first() : state.positionSamples;
+      beforeStart = state.status;
+      set({ status: "starting" });
       audio.play(nextSeq());
     },
     pause() {
+      if (state.status === "starting") {
+        set({ status: beforeStart });
+        pauseSeq = nextSeq();
+        audio.pause(pauseSeq);
+        return;
+      }
       if (state.status !== "playing") return;
       tick();
       set({

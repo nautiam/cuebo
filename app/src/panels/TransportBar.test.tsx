@@ -275,6 +275,18 @@ async function withEngine(status: EngineStatus = ENGINE_OK) {
   return { ...app, backend };
 }
 
+test("while the engine prepares the track, the button offers Pause and cancels the play", async () => {
+  const { user, transport } = await withEngine();
+  await user.click(bar().getByRole("button", { name: "Play" }));
+  expect(transport.getState().status).toBe("starting");
+  await user.click(bar().getByRole("button", { name: "Pause" }));
+  expect(transport.getState().status).toBe("stopped");
+  await user.keyboard(" ");
+  expect(transport.getState().status).toBe("starting");
+  await user.keyboard(" ");
+  expect(transport.getState().status).toBe("stopped");
+});
+
 const volume = () => bar().getByRole("slider", { name: "Music volume" }) as HTMLInputElement;
 const ltcLevel = () => bar().getByRole("slider", { name: "LTC level" }) as HTMLInputElement;
 const muteLtc = () => bar().getByRole("button", { name: "Mute LTC" });

@@ -1,7 +1,8 @@
 import type { FrameRate } from "../backend/port";
 
 export interface TransportState {
-  status: "stopped" | "playing" | "paused";
+  /** Starting: play was asked for and the engine is still preparing the track. */
+  status: "stopped" | "starting" | "playing" | "paused";
   trackId: string | null;
   /** Relative to the start of the audio; negative in the pre-roll. */
   positionSamples: number;
