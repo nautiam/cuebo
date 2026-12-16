@@ -40,11 +40,11 @@ impl fmt::Display for MediaError {
 impl std::error::Error for MediaError {}
 
 /// Decodes the whole file, handing each block of interleaved f32 samples to `sink` along with
-/// the channel count.
+/// the channel count and the sample rate.
 pub fn decode(
     path: &Path,
     cancel: &AtomicBool,
-    sink: &mut dyn FnMut(&[f32], u16),
+    sink: &mut dyn FnMut(&[f32], u16, u32),
 ) -> Result<MediaInfo, MediaError> {
     let file = File::open(path).map_err(|error| MediaError::Io(error.to_string()))?;
     let stream = MediaSourceStream::new(Box::new(file), Default::default());
@@ -111,7 +111,7 @@ pub fn decode(
         }
         samples.resize(buffer.samples_interleaved(), 0.0);
         buffer.copy_to_slice_interleaved(&mut samples);
-        sink(&samples, block_layout.1);
+        sink(&samples, block_layout.1, block_layout.0);
         frames += buffer.frames() as u64;
     }
 

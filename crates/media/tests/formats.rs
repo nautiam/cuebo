@@ -112,11 +112,13 @@ fn decode_delivers_interleaved_blocks() {
     let mut samples = 0usize;
     let mut right_is_silent = true;
     let mut left_peak = 0f32;
+    let mut rates = Vec::new();
     let info = decode(
         &fixture("tone.wav"),
         &AtomicBool::new(false),
-        &mut |block, channels| {
+        &mut |block, channels, rate| {
             assert_eq!(channels, 2);
+            rates.push(rate);
             assert_eq!(block.len() % 2, 0);
             samples += block.len();
             for frame in block.as_chunks::<2>().0 {
@@ -127,6 +129,7 @@ fn decode_delivers_interleaved_blocks() {
     )
     .unwrap();
     assert_eq!(samples as u64, info.frames * 2);
+    assert!(!rates.is_empty() && rates.iter().all(|&rate| rate == info.sample_rate));
     assert!(right_is_silent);
     assert!((left_peak - 0.5).abs() <= 0.01);
 }
