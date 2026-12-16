@@ -40,6 +40,9 @@ const IDLE: Duration = Duration::from_millis(2);
 /// The longest sleep while a packet waits, so that a break is seen soon.
 const LOOK: Duration = Duration::from_millis(4);
 const FAILURES: u32 = 3;
+/// Four 1024-sample blocks at 48 kHz, about what a late silent clock renders at once; a seek
+/// made that close to the start of the next track is not one a person makes.
+const SWITCH_WINDOW_NANOS: u64 = 100_000_000;
 
 type SendPacket<P> = Box<dyn FnMut(&P) -> Result<(), String> + Send>;
 
@@ -106,9 +109,13 @@ impl Drop for TimecodeSender {
 /// track before was heard.
 fn restart(anchor: &Anchor, smoother: &Smoother, switched: Option<(i64, u64)>) -> (i64, u64) {
     // The first anchor seen of the next track may be well into it; its start is on the same line.
+    // Not when this break is a pause or a seek made just after the switch.
     if let Some((first, since)) = switched {
         let at = smoother.nanos_at(first);
-        if at >= since {
+        if anchor.playing
+            && at >= since
+            && anchor.at_nanos.saturating_sub(at) <= SWITCH_WINDOW_NANOS
+        {
             return (first, at);
         }
     }
@@ -251,8 +258,8 @@ mod tests {
             (0, 950_000_000)
         );
         assert_eq!(
-            restart(&anchor, &smoother, Some((-4_800, 800_000_000))),
-            (-4_800, 850_000_000)
+            restart(&anchor, &smoother, Some((-1_200, 800_000_000))),
+            (-1_200, 925_000_000)
         );
     }
 
@@ -265,5 +272,29 @@ mod tests {
             (96_000, 1_000_000_000)
         );
         assert_eq!(restart(&anchor, &smoother, None), (96_000, 1_000_000_000));
+    }
+
+    #[test]
+    fn a_pause_at_the_switch_locates_where_it_stopped() {
+        // Three frames of 30 fps into the next track.
+        let (mut anchor, _) = playing(4_800, 1_000_000_000);
+        anchor.playing = false;
+        anchor.generation = 6;
+        let mut smoother = Smoother::new(SR);
+        smoother.update(anchor);
+        assert_eq!(
+            restart(&anchor, &smoother, Some((0, 900_000_000))),
+            (4_800, 1_000_000_000)
+        );
+    }
+
+    #[test]
+    fn a_seek_at_the_switch_locates_at_the_seek() {
+        // Seeked ten seconds in, but its start would still be after the old track's last anchor.
+        let (anchor, smoother) = playing(480_000, 20_000_000_000);
+        assert_eq!(
+            restart(&anchor, &smoother, Some((0, 9_950_000_000))),
+            (480_000, 20_000_000_000)
+        );
     }
 }
