@@ -34,10 +34,10 @@ The design this follows is the spec in
 | Part | Where | What it owns |
 |---|---|---|
 | Interface | `app/src` | Everything on screen, the project while it is open, undo. React 19, TypeScript, Zustand, i18next. |
-| Shell | `app/src-tauri` (crate `cuebo`) | The window, the twelve commands, the settings file, the macOS menu. Tauri 2. |
+| Shell | `app/src-tauri` (crate `cuebo`) | The window, the thirteen commands, the settings file, the macOS menu. Tauri 2. |
 | `cuebo-project` | `crates/project` | The `.cuebo` file: model, rules, reading, writing, finding media. Cue type templates. Backup files and how many are kept. |
 | `cuebo-exchange` | `crates/exchange` | Reading and writing the CSV and TAB tables of import and export: text encodings, the separator, size limits. Knows nothing about cues. |
-| `cuebo-media` | `crates/media` | Decoding audio (Symphonia) and reducing it to waveform peaks. |
+| `cuebo-media` | `crates/media` | Decoding audio (Symphonia), reducing it to waveform peaks, finding LTC in a file, and choosing which channels are music. |
 | `timecode` | `crates/timecode` | SMPTE maths, LTC encode and decode, MIDI Timecode, Art-Net timecode. No I/O, no dependencies. |
 | `tc-probe` | `crates/probe` | The Phase 0 hardware probe. Throwaway code, kept apart from the app. |
 
@@ -54,11 +54,19 @@ The interface reaches the outside world through two interfaces and nothing else.
 Files, dialogs and the window: open, save and back up a project, analyse a media file,
 read and write a CSV or TAB table, list, load and save templates, load and save settings,
 the file and folder pickers, files dropped on the window, the window's close request, and
-its title. The shell has twelve commands for this: `project_open`, `project_save`,
-`project_backup`, `backup_folder`, `media_analyze`, `table_read`, `table_write`,
-`templates_list`, `template_load`, `template_save`, `settings_load`, `settings_save`.
+its title. The shell has thirteen commands for this: `project_open`, `project_save`,
+`project_backup`, `backup_folder`, `media_analyze`, `media_scan_ltc`, `table_read`,
+`table_write`, `templates_list`, `template_load`, `template_save`, `settings_load`,
+`settings_save`.
 Tauri turns their snake_case arguments into camelCase on the page's side;
 `backend/tauri.test.ts` checks every call against the Rust signatures.
+
+Two of the methods deal with LTC recorded in a file:
+
+- `analyzeMedia(path, excludeChannels)` returns the waveform and, when no channel is
+  excluded, an `ltcHint` (channel, first frame, frame rate) from the first 30 seconds.
+- `scanLtc(path)` reads the whole file and returns an `LtcReport`: for each channel
+  that holds LTC, its runs, the measured frame rate and an offset suggestion.
 
 | Implementation | Used | Behaviour |
 |---|---|---|
@@ -148,11 +156,24 @@ sets the window title.
    to one minimum and one maximum per 256 sample frames, with the channels mixed to
    one.
 3. The result crosses to the page as raw bytes, not JSON: a 24-byte little-endian
-   header (sample rate, channels, frame count, frames per bucket, bucket count) and
-   then the minima and the maxima as 32-bit floats. An hour of audio is about 5 MB.
+   header (sample rate, channels, frame count, frames per bucket, bucket count), then
+   the minima and the maxima as 32-bit floats, then a 15-byte tail with the LTC hint
+   (step 5). An hour of audio is about 5 MB.
 4. The page builds coarser levels from that (`timeline/peaks.ts`) and paints the
    waveform on a canvas (`timeline/paint.ts`) at whatever zoom is asked for.
    `timeline/geometry.ts` holds the maths between samples and pixels, without any DOM.
+5. While it analyses, and when no LTC channel is excluded, the shell also listens for LTC
+   in the first 30 seconds of every channel (at most the first 8). A channel that locks
+   becomes the hint in the tail of the result. The page uses it to say that a track
+   probably has LTC, and does nothing else with it.
+6. A track records the channels that hold LTC in `ltcChannels`. Those channels are left
+   out of the mono mix of the waveform, and the same rule (`music_channels` in
+   `cuebo-media`) decides what plays and what an audio export writes. The media cache
+   key is the path plus the sorted `ltcChannels`, so changing them draws the waveform
+   again.
+7. `media_scan_ltc` decodes the whole file at its own sample rate, on a blocking thread
+   like `media_analyze`, and gives up after 60 seconds if no channel has locked. The
+   LTC dialog calls it when the user asks to read the LTC of a track.
 
 The format of a file is recognised from its content, not from its extension. The
 extension list (`AUDIO_EXTENSIONS`) only decides what the file picker offers and which
@@ -164,6 +185,13 @@ The `timecode` crate is the reference: frame counts, drop-frame, LTC, MIDI Timec
 Art-Net. The interface needs the same arithmetic to draw the ruler and the clock
 without a round trip to the shell, so `app/src/timecode/timecode.ts` repeats the part
 it needs. Both are tested against the same file, `fixtures/timecode-vectors.json`.
+
+The scanner for LTC in a file (`ltc/scan.rs`) sits next to the LTC decoder it is built on.
+It is pure: it takes samples and returns runs of frames, the measured frame rate and the
+offset that puts the file's first sample at the right timecode. `cuebo-media` feeds it
+from the decoder; the page only shows its report. Cuebo does not play the LTC of a file
+back: a channel marked as LTC is left out of the music, and the LTC Cuebo sends is always
+the one it generates from the track's offset.
 
 A track's timecode is always derived, never stored as text:
 
@@ -206,7 +234,7 @@ untrusted input.
 - **The window loads only what is bundled.** The Content-Security-Policy is
   `default-src 'self'`, with inline styles, `data:` fonts and images, and the IPC
   channel as the only additions. No remote scripts, no `eval`.
-- **Few permissions.** Besides Cuebo's own twelve commands, the window may listen to
+- **Few permissions.** Besides Cuebo's own thirteen commands, the window may listen to
   events, set its title, close itself, and show the open and save dialogs
   (`src-tauri/capabilities/default.json`). It has no file-system, shell or network
   permission: every file access goes through a command with a fixed purpose.
