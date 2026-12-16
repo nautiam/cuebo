@@ -243,6 +243,19 @@ pub fn open_artnet(interface: Option<Ipv4Addr>, stream: Option<u8>, own_sender: 
 - [ ] **Step 2–4:** `cargo test -p cuebo-engine --release --no-default-features`. Expected: FAIL, rồi pass. Rồi sáu kiểm tra.
 - [ ] **Step 5:** Commit `feat(engine): chạy theo timecode vào, Follow và Chase`.
 
+Đã làm (W0, chưa commit lúc ghi). Thêm so với Interfaces:
+- `Engine::set_tracks(Vec<TrackSpec>)`, để lõi đặt tên được `OtherTrack { track_id }`.
+- `type ChaseSetup = (Box<dyn TimecodeSource>, ChaseConfig, ChaseMode)`.
+- `pub const RESYNC_FRAMES: f64 = 2.0`; `ChaseState` có thêm `Eq`.
+
+Quyết định:
+- `driver = Chase` suốt thời gian ở chế độ Chase, không chỉ lúc đã khóa.
+- Play, Pause, Seek khi Chase: gọi `stop_chasing`, trả seq bằng một lệnh không làm gì.
+- Seek của chase mang seq cuối của giao diện.
+- Seek nhắm trước một khoảng lead, khởi đầu 50 ms, học một lần, kẹp 0–0,5 s.
+- Pre-roll tính là ngoài track.
+- Rate vào khác rate track: quy qua giây.
+
 ### Task 5: Cài đặt, lệnh Tauri, DTO (W1)
 
 **Files:** `app/src-tauri/src/{settings,audio,commands,lib}.rs`.
@@ -260,6 +273,7 @@ pub fn open_artnet(interface: Option<Ipv4Addr>, stream: Option<u8>, own_sender: 
   - `source` thuộc `disabled | ltc | mtc | artnet`; `mode` thuộc `follow | chase`.
   - `offsetFrames` trong ±30, như `MAX_OFFSET_FRAMES`; `freewheelFrames` trong 0–250.
   - Giá trị sai thì dùng mặc định cho riêng trường đó.
+- Gọi `Engine::set_tracks` mỗi khi danh sách track của show đổi.
 - Lệnh mới:
   - `audio_input_devices() -> [{ name, channels }]`;
   - `midi_input_ports() -> [string]`;
