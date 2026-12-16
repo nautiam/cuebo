@@ -43,6 +43,8 @@ export function AudioExportDialog({ layout, track, engineTrack, onClose }: Props
   const [error, setError] = useState<BackendError | null>(null);
   const started = useRef(false);
   const alive = useRef(true);
+  // Only a running export is cancelled when the dialog goes away.
+  const phase = useRef<"picking" | "running" | "over">("picking");
   const close = useRef(onClose);
   close.current = onClose;
 
@@ -50,8 +52,9 @@ export function AudioExportDialog({ layout, track, engineTrack, onClose }: Props
     alive.current = true;
     return () => {
       alive.current = false;
+      if (phase.current === "running") void backend.cancelAudioExport();
     };
-  }, []);
+  }, [backend]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: one export per dialog
   useEffect(() => {
@@ -62,6 +65,7 @@ export function AudioExportDialog({ layout, track, engineTrack, onClose }: Props
       const picked = await backend.pickAudioSavePath(name);
       if (!picked || !alive.current) return close.current();
       const outPath = picked.toLowerCase().endsWith(".wav") ? picked : `${picked}.wav`;
+      phase.current = "running";
       setRunning(fileNameOf(outPath));
       try {
         await backend.exportAudio(
@@ -73,11 +77,13 @@ export function AudioExportDialog({ layout, track, engineTrack, onClose }: Props
           },
           (value) => alive.current && setFraction(value),
         );
+        phase.current = "over";
         useSession.setState({
           notice: { kind: "info", key: "audioExport.done", values: { name: fileNameOf(outPath) } },
         });
         close.current();
       } catch (reason) {
+        phase.current = "over";
         const failure = asError(reason);
         if (failure.code === "cancelled" || !alive.current) return close.current();
         setError(failure);

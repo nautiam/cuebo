@@ -129,3 +129,37 @@ test("export works in Show Mode", async () => {
   await user.click(item("Export Audio File: LTC only…"));
   await waitFor(() => expect(backend.exports()).toHaveLength(1));
 });
+
+test("unmounting a running export cancels it", async () => {
+  const { user, backend, view } = await openTrack();
+  vi.spyOn(backend, "pickAudioSavePath").mockResolvedValue("/out/a LTC.wav");
+  const cancel = vi.spyOn(backend, "cancelAudioExport");
+  const release = backend.holdExports();
+  await ready(user);
+  await user.click(item("Export Audio File: LTC only…"));
+  await screen.findByRole("progressbar");
+  view.unmount();
+  expect(cancel).toHaveBeenCalledTimes(1);
+  release();
+});
+
+test("unmounting after it finished does not cancel", async () => {
+  const { user, backend, view } = await openTrack();
+  vi.spyOn(backend, "pickAudioSavePath").mockResolvedValue("/out/a LTC.wav");
+  const cancel = vi.spyOn(backend, "cancelAudioExport");
+  await ready(user);
+  await user.click(item("Export Audio File: LTC only…"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  view.unmount();
+  expect(cancel).not.toHaveBeenCalled();
+});
+
+test("unmounting while the save dialog is open does not cancel", async () => {
+  const { user, backend, view } = await openTrack();
+  vi.spyOn(backend, "pickAudioSavePath").mockReturnValue(new Promise(() => {}));
+  const cancel = vi.spyOn(backend, "cancelAudioExport");
+  await ready(user);
+  await user.click(item("Export Audio File: LTC only…"));
+  view.unmount();
+  expect(cancel).not.toHaveBeenCalled();
+});
