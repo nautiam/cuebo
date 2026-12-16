@@ -84,6 +84,7 @@ pub struct ChannelLtc {
     pub truncated: bool,     // more than MAX_RUNS runs were seen
     pub rate: MeasuredRate,
     pub frames: u64,         // sum of runs[i].frames
+    pub fps_milli: u32,      // measured on the longest run, even when rate is Known
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -158,7 +159,7 @@ pub fn suggest_offset(ltc: &ChannelLtc, sample_rate: u32, rate: FrameRate) -> Of
 **Interfaces:**
 - Produces:
   - `Track.ltc_channels`, `TrackSpec.ltc_channels`.
-  - `pub fn music_channels(channels: u16, ltc: &[u16]) -> MusicLayout` trong `crates/engine/src/media.rs`, với `enum MusicLayout { Stereo(u16, u16), Mono(u16), Silent }`. Hàm dùng chung cho phát và xuất.
+  - `pub fn music_channels(channels: u16, ltc: &[u16]) -> MusicLayout` trong `crates/media/src/channels.rs` (vì `engine` phụ thuộc `media`; `cuebo_engine` xuất lại bằng `pub use`), với `enum MusicLayout { Stereo(u16, u16), Mono(u16), Silent }`. Hàm dùng chung cho phát và xuất.
 - Quy tắc:
   - Ứng viên nhạc là kênh 0 và 1 (file mono thì chỉ kênh 0), trừ các kênh trong `ltc`.
   - Còn hai kênh thì `Stereo`. Còn một thì `Mono`, ra cả hai bên. Không còn kênh nào thì `Silent`: độ dài giữ nguyên, toàn 0.
