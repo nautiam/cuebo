@@ -447,3 +447,66 @@ test("a list that gets shorter while scrolled far down draws its first rows agai
   await waitFor(() => expect(rowOf(grid, "c0")).toBeTruthy());
   expect(rowOf(grid, "c20")).toBeTruthy();
 });
+
+// jsdom lays nothing out, so the header measures 0 and the list falls back to one row: 28 px.
+const HEAD = ROW;
+
+test("opening a cell near the top while scrolled far down scrolls up to it", async () => {
+  viewport(300);
+  const { grid, services } = await showList(manyRows(5000));
+  scrollTo(grid, 4900 * ROW);
+  await waitFor(() => expect(rowOf(grid, "c4900")).toBeTruthy());
+  act(() => {
+    beginEdit("c3", "label", services);
+  });
+  await within(grid).findByRole("textbox", { name: "LABEL" });
+  expect(listOf(grid).scrollTop).toBe(3 * ROW);
+});
+
+test("opening a cell far below scrolls down until its row meets the bottom edge", async () => {
+  viewport(300);
+  const { grid, services } = await showList(manyRows(5000));
+  act(() => {
+    beginEdit("c100", "label", services);
+  });
+  await within(grid).findByRole("textbox", { name: "LABEL" });
+  // 28 + 101 x 28 - 300 = 2556.
+  expect(listOf(grid).scrollTop).toBe(HEAD + 101 * ROW - 300);
+});
+
+test("opening a cell that is fully in view does not scroll", async () => {
+  viewport(300);
+  const { grid, services } = await showList(manyRows(5000));
+  act(() => {
+    beginEdit("c3", "label", services);
+  });
+  await within(grid).findByRole("textbox", { name: "LABEL" });
+  expect(listOf(grid).scrollTop).toBe(0);
+});
+
+test("scrolling away from an open cell is not pulled back", async () => {
+  viewport(300);
+  const { grid, services } = await showList(manyRows(5000));
+  act(() => {
+    beginEdit("c3", "label", services);
+  });
+  await within(grid).findByRole("textbox", { name: "LABEL" });
+  scrollTo(grid, 3000 * ROW);
+  await waitFor(() => expect(rowOf(grid, "c3000")).toBeTruthy());
+  expect(listOf(grid).scrollTop).toBe(3000 * ROW);
+  expect(within(grid).getByRole("textbox", { name: "LABEL" })).toBeTruthy();
+});
+
+test("moving down into a row past the bottom edge scrolls the list with it", async () => {
+  viewport(300);
+  const { grid, user, services } = await showList(manyRows(5000));
+  act(() => {
+    beginEdit("c8", "label", services);
+  });
+  await within(grid).findByRole("textbox", { name: "LABEL" });
+  expect(listOf(grid).scrollTop).toBe(0);
+  await user.keyboard("{ArrowDown}");
+  await waitFor(() => expect(rowOf(grid, "c9").querySelector("input")).toBeTruthy());
+  // Row 9 ends at 28 + 10 x 28 = 308, 8 px past the bottom.
+  expect(listOf(grid).scrollTop).toBe(HEAD + 10 * ROW - 300);
+});

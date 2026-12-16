@@ -34,7 +34,7 @@ import { rangeBetween } from "../timeline/cueGeometry";
 import { trackPointer } from "../timeline/hooks";
 import type { Transport } from "../transport/port";
 import "./cueList.css";
-import { renderPlan, visibleRange } from "./cueWindow";
+import { renderPlan, scrollTopToShow, visibleRange } from "./cueWindow";
 
 type Column = "time" | "type" | "label" | CueCell;
 
@@ -71,6 +71,14 @@ function useCurrentIndex(transport: Transport, cues: readonly Cue[], track: Trac
     return currentCueIndex(cues, frame);
   }, [transport, cues, track]);
   return useSyncExternalStore(transport.subscribe, index);
+}
+
+// By index, not scrollIntoView: the sticky header would cover a row scrolled to the top edge.
+function showRow(list: HTMLElement, index: number, rowHeight: number) {
+  if (index < 0) return;
+  const head = list.querySelector<HTMLElement>(".cue-list-head")?.offsetHeight || rowHeight;
+  const top = scrollTopToShow(index, rowHeight, head, list.scrollTop, list.clientHeight);
+  if (top !== null) list.scrollTop = top;
 }
 
 export function CueList() {
@@ -182,13 +190,22 @@ export function CueList() {
       return;
     }
     // Scrolled far away: the row is not drawn, so put it in view by position.
-    const index = latest.current.cueIds.indexOf(currentId);
-    if (!list || index < 0) return;
-    const head = list.querySelector<HTMLElement>(".cue-list-head")?.offsetHeight || rowHeight;
-    const above = index * rowHeight;
-    list.scrollTop =
-      above < list.scrollTop ? above : head + (index + 1) * rowHeight - list.clientHeight;
+    if (list) showRow(list, latest.current.cueIds.indexOf(currentId), rowHeight);
   }, [currentId, settings.autoScroll, transport, list, rowHeight]);
+
+  // WebKitGTK does not scroll the list when the opened cell's input takes focus.
+  const editingId = editing?.cueId ?? null;
+  const editingCell = editing?.cell ?? null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a newly opened cell scrolls
+  useLayoutEffect(() => {
+    if (!list || !editingId || !editingCell) return;
+    showRow(list, latest.current.cueIds.indexOf(editingId), rowHeight);
+    // Vertical is settled by now, so "nearest" only scrolls sideways.
+    rows.current
+      .get(editingId)
+      ?.querySelector<HTMLElement>(`[data-cell="${editingCell}"]`)
+      ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [editingId, editingCell]);
 
   if (!track) return <p className="hint">{t("cueList.noTrack")}</p>;
 

@@ -153,6 +153,8 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Fixed
 
+- Opening a cell that is out of view (with `L`, a double click on a pin, or Tab and the
+  arrows) scrolls the cue list to it.
 - The cue list, the timeline and the breakdown stay quick with thousands of cues: the list
   draws only the rows in view, and choosing a cue or moving the playhead no longer redraws
   every row, pin or mark.

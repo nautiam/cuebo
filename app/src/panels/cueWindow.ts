@@ -42,3 +42,19 @@ export function renderPlan(range: Range, count: number, pinned: readonly number[
   skipTo(count);
   return plan;
 }
+
+/** The scrollTop that brings row `index` fully below the sticky header, or null if it is. */
+export function scrollTopToShow(
+  index: number,
+  rowHeight: number,
+  headHeight: number,
+  scrollTop: number,
+  viewportHeight: number,
+): number | null {
+  if (viewportHeight <= 0) return null;
+  const top = headHeight + index * rowHeight;
+  const bottom = top + rowHeight;
+  if (top < scrollTop + headHeight) return index * rowHeight;
+  if (bottom > scrollTop + viewportHeight) return bottom - viewportHeight;
+  return null;
+}
