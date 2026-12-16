@@ -1,7 +1,7 @@
 //! Plays a file through the engine, to try it on a real machine.
 //!
 //! cargo run -p cuebo-engine --release --example play -- <file> [--device <name>]
-//!     [--route L,R,LTC] [--seconds N] [--offset 01:00:00:00] [--rate 30]
+//!     [--route L,R,LTC] [--seconds N] [--offset 01:00:00:00] [--rate 30] [--mtc [port]]
 //!
 //! Without a file it lists the output devices.
 
@@ -10,7 +10,7 @@ use std::sync::atomic::AtomicBool;
 use std::thread::sleep;
 use std::time::Duration;
 
-use cuebo_engine::{load_media, ChannelSource, Engine, EngineEvent, TrackSpec};
+use cuebo_engine::{load_media, ChannelSource, Engine, EngineEvent, MtcConfig, TrackSpec};
 use timecode::{FrameRate, Timecode};
 
 struct Args {
@@ -20,6 +20,8 @@ struct Args {
     seconds: u32,
     offset: String,
     rate: FrameRate,
+    /// `Some(None)`: MTC to the virtual port.
+    mtc: Option<Option<String>>,
 }
 
 fn parse_route(text: &str) -> Result<Vec<ChannelSource>, String> {
@@ -53,9 +55,15 @@ fn parse_args() -> Result<Args, String> {
         seconds: 5,
         offset: "01:00:00:00".into(),
         rate: FrameRate::F30,
+        mtc: None,
     };
-    let mut words = std::env::args().skip(1);
+    let mut words = std::env::args().skip(1).peekable();
     while let Some(word) = words.next() {
+        if word == "--mtc" {
+            let port = words.next_if(|next| !next.starts_with("--") && args.file.is_some());
+            args.mtc = Some(port);
+            continue;
+        }
         let mut value = || words.next().ok_or(format!("{word} needs a value"));
         match word.as_str() {
             "--device" => args.device = Some(value()?),
@@ -100,6 +108,13 @@ fn main() -> Result<(), String> {
 
     engine.set_device(args.device.as_deref());
     println!("opened: {:?}", engine.status());
+    if let Some(port) = &args.mtc {
+        engine.set_mtc(MtcConfig {
+            enabled: true,
+            port: port.clone(),
+            offset_frames: 0,
+        });
+    }
     if let Some(route) = &args.route {
         engine.set_routing(route);
     }

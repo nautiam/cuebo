@@ -1,0 +1,6 @@
+//! Where the engine's sound and timecode go: the device seam (public so that tests can fake a
+//! device) and the timecode senders.
+
+pub use crate::engine::{Devices, Health, Opened, Renderer};
+
+pub(crate) mod mtc;

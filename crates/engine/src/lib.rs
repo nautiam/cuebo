@@ -6,6 +6,8 @@ mod core;
 mod device;
 mod engine;
 mod media;
+#[doc(hidden)]
+pub mod outputs;
 mod route;
 mod silent;
 mod timemap;
@@ -17,12 +19,7 @@ pub use engine::{
     Problem, TrackSpec, TransportState,
 };
 pub use media::{load_media, Media, MediaError, MediaInfo, MAX_TRACK_SECONDS};
+pub use outputs::mtc::{MidiSink, MtcConfig, MtcSchedule, VIRTUAL_PORT_NAME};
 pub use route::{default_routing, ChannelSource, MAX_CHANNELS};
 pub use timemap::{Anchor, Smoother, TimeMap};
 pub use units::{to_engine, to_track};
-
-/// The seam between the engine and its output devices, public so that tests can fake one.
-#[doc(hidden)]
-pub mod outputs {
-    pub use crate::engine::{Devices, Health, Opened, Renderer};
-}

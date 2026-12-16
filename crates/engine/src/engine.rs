@@ -18,6 +18,7 @@ use timecode::FrameRate;
 
 use crate::core::{Command, Core, LoadedTrack, Snapshot, Status};
 use crate::media::{load_media, Media, MediaError, MediaInfo};
+use crate::outputs::mtc::{self, Feed, MtcConfig, MtcSender};
 use crate::route::{ChannelSource, MAX_CHANNELS};
 use crate::silent::{Silent, SILENT_CHANNELS, SILENT_RATE};
 use crate::timemap::{Anchor, SeqCell, Smoother, TimeMap};
@@ -115,7 +116,7 @@ const DEVICE_SILENCE: Duration = Duration::from_secs(2);
 
 /// What the audio side publishes after every render, read without locks.
 pub(crate) struct Shared {
-    pub(crate) map: TimeMap,
+    pub(crate) map: Arc<TimeMap>,
     snapshot: SeqCell<6>,
 }
 
@@ -130,7 +131,7 @@ struct Applied {
 impl Shared {
     fn new() -> Shared {
         Shared {
-            map: TimeMap::default(),
+            map: Arc::default(),
             snapshot: SeqCell::new([0; 6]),
         }
     }
@@ -362,6 +363,7 @@ enum Message {
     Routing([ChannelSource; MAX_CHANNELS]),
     Levels(Levels),
     SetDevice(Option<String>, Sender<()>),
+    Mtc(MtcConfig),
     Loaded {
         id: u64,
         result: Result<(Media, MediaInfo), MediaError>,
@@ -407,7 +409,7 @@ impl Engine {
             problem: None,
             mtc: OutputState::Off,
             artnet: OutputState::Off,
-            virtual_midi: false,
+            virtual_midi: cfg!(all(unix, feature = "audio")),
         };
         let public = Arc::new(Public {
             state: Mutex::new(TransportState {
@@ -497,6 +499,15 @@ impl Engine {
         let (done, wait) = mpsc::channel();
         self.send(Message::SetDevice(name.map(str::to_string), done));
         let _ = wait.recv();
+    }
+
+    pub fn set_mtc(&self, config: MtcConfig) {
+        self.send(Message::Mtc(config));
+    }
+
+    /// Real MIDI output ports, by name.
+    pub fn midi_ports(&self) -> Vec<String> {
+        mtc::port_names()
     }
 
     pub fn state(&self) -> TransportState {
@@ -606,6 +617,8 @@ struct Control {
     return_to_start: bool,
     device_problem: Option<Problem>,
     media_problem: Option<Problem>,
+    mtc: Option<MtcSender>,
+    mtc_state: OutputState,
     status: EngineStatus,
     /// Callbacks counted when they last moved, to find a device that went quiet.
     watch: (u64, Instant),
@@ -653,6 +666,8 @@ impl Control {
             return_to_start: false,
             device_problem: None,
             media_problem: None,
+            mtc: None,
+            mtc_state: OutputState::Off,
             status: parts.status,
             watch: (0, epoch),
             reported,
@@ -682,6 +697,7 @@ impl Control {
 
     fn shut_down(&mut self) {
         self.cancel_loading();
+        self.mtc = None;
         self.hold();
         self.close_output();
     }
@@ -731,8 +747,43 @@ impl Control {
                 self.reopen(Some(name));
                 let _ = done.send(());
             }
+            Message::Mtc(config) => self.set_mtc(config),
             Message::Loaded { id, result } => self.loaded(id, result),
             Message::Shutdown => {}
+        }
+    }
+
+    fn set_mtc(&mut self, config: MtcConfig) {
+        self.mtc = None;
+        self.mtc_state = OutputState::Off;
+        if config.enabled {
+            let started = mtc::open_port(config.port.as_deref()).and_then(|sink| {
+                MtcSender::start(sink, self.epoch, config.offset_frames)
+                    .map_err(|error| error.to_string())
+            });
+            match started {
+                Ok(sender) => {
+                    self.mtc = Some(sender);
+                    self.mtc_state = OutputState::Running;
+                    self.feed_senders();
+                }
+                Err(why) => self.mtc_state = OutputState::Failed(why),
+            }
+        }
+        self.publish_status();
+    }
+
+    /// Tells the timecode senders which audio side and track to follow.
+    fn feed_senders(&self) {
+        if let Some(sender) = &self.mtc {
+            sender.feed(Feed {
+                map: self.link.shared.map.clone(),
+                engine_rate: self.engine_rate,
+                track: self
+                    .spec
+                    .as_ref()
+                    .map(|spec| (spec.rate, spec.offset_frames)),
+            });
         }
     }
 
@@ -856,6 +907,7 @@ impl Control {
             }
         }
         self.settled_at = self.commands_sent + self.backlog.len() as u64;
+        self.feed_senders();
     }
 
     fn seek_to(&mut self, position: i64) {
@@ -882,6 +934,7 @@ impl Control {
                 self.view = None;
                 self.seek = None;
                 self.send_load(None, None);
+                self.feed_senders();
             }
             Some(mut spec) => {
                 if spec.sample_rate == 0 {
@@ -945,6 +998,7 @@ impl Control {
         self.view = Some(view.clone());
         self.seek = None;
         self.send_load(Some(view), media);
+        self.feed_senders();
     }
 
     fn send_load(&mut self, view: Option<Arc<View>>, media: Option<Arc<Media>>) {
@@ -1058,6 +1112,7 @@ impl Control {
             _ => None,
         };
         status.problem = self.device_problem.clone().or(self.media_problem.clone());
+        status.mtc = self.mtc_state.clone();
         if status == self.status {
             return;
         }
@@ -1097,6 +1152,11 @@ impl Control {
             drop(old);
         }
         self.flush();
+        if let Some(why) = self.mtc.as_ref().and_then(MtcSender::failed) {
+            self.mtc = None;
+            self.mtc_state = OutputState::Failed(why);
+            self.publish_status();
+        }
         if let Some(why) = self.device_gone() {
             self.reopen(None);
             self.device_problem = Some(Problem::DeviceLost(why));

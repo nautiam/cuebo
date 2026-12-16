@@ -7,8 +7,8 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use cuebo_engine::{
-    Engine, EngineEvent, Loader, Media, MediaError, MediaInfo, Problem, Status, TrackSpec,
-    TransportState,
+    Engine, EngineEvent, Loader, Media, MediaError, MediaInfo, MtcConfig, OutputState, Problem,
+    Status, TrackSpec, TransportState,
 };
 use timecode::FrameRate;
 
@@ -392,4 +392,39 @@ fn without_audio_there_is_no_device() {
     assert!(engine.devices().is_empty());
     engine.set_device(None);
     assert_eq!(engine.status().problem, Some(Problem::NoDevice));
+}
+
+#[test]
+fn a_missing_port_is_reported_not_fatal() {
+    let (engine, _) = start(Some(slow_loader(Duration::ZERO)));
+    engine.set_mtc(MtcConfig {
+        enabled: true,
+        port: Some("no such port".into()),
+        offset_frames: 0,
+    });
+    let until = Instant::now() + Duration::from_secs(1);
+    while !matches!(engine.status().mtc, OutputState::Failed(_)) && Instant::now() < until {
+        sleep(Duration::from_millis(5));
+    }
+    assert!(
+        matches!(engine.status().mtc, OutputState::Failed(_)),
+        "{:?}",
+        engine.status().mtc
+    );
+    engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 1.0)));
+    engine.play(2);
+    assert_eq!(
+        wait_for(&engine, |state| state.status == Status::Playing).status,
+        Status::Playing
+    );
+    engine.set_mtc(MtcConfig {
+        enabled: false,
+        port: None,
+        offset_frames: 0,
+    });
+    let until = Instant::now() + Duration::from_secs(1);
+    while engine.status().mtc != OutputState::Off && Instant::now() < until {
+        sleep(Duration::from_millis(5));
+    }
+    assert_eq!(engine.status().mtc, OutputState::Off);
 }

@@ -12,6 +12,9 @@ rubato = "5"
 ringbuf = "0.6"
 # `realtime` raises the audio thread to real-time priority.
 cpal = { version = "0.18.2", optional = true, features = ["realtime"] }
+midir = { version = "0.11", optional = true }
+spin_sleep = "1"
+thread-priority = "3"
 
 [dev-dependencies]
 hound = "3"
@@ -19,4 +22,4 @@ hound = "3"
 [features]
 default = ["audio"]
 # Real audio devices; off, the engine runs on its silent clock only.
-audio = ["dep:cpal"]
+audio = ["dep:cpal", "dep:midir"]
