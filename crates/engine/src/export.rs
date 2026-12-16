@@ -635,6 +635,77 @@ mod tests {
         }
     }
 
+    // An MP3 usually starts with encoder padding that a decoder may drop or keep. The export reads
+    // the file through the same `cuebo_media::decode` the engine plays from, so whatever it keeps
+    // or drops, the music in the file is what the engine plays, and cues land where they sound.
+    #[test]
+    fn an_mp3_exports_the_music_the_engine_plays() {
+        let dir = tempfile::tempdir().unwrap();
+        let media = fixture("tone.mp3");
+        let out = dir.path().join("mp3.wav");
+        let job = job(media.clone(), out.clone(), ExportLayout::LtcLeft);
+        let done = run(&job);
+
+        let (_, _, rate) = decoded(&media);
+        let mix = mono_mix(&media);
+        assert!(!mix.is_empty(), "the decoder returned no music");
+        let pre_roll = job.pre_roll_samples as usize;
+        assert_eq!(done.sample_rate, rate);
+        assert_eq!(done.samples as usize, pre_roll + mix.len());
+
+        let written = read(&out);
+        assert_eq!(written.rate, rate);
+        let music = &written.channels[1];
+        assert_eq!(music.len(), pre_roll + mix.len());
+        assert!(music[..pre_roll].iter().all(|&s| s == 0), "silent pre-roll");
+        for (i, (&got, &want)) in music[pre_roll..].iter().zip(&mix).enumerate() {
+            assert!(
+                (got - to_i24(want)).abs() <= 1,
+                "sample {i}: {got} vs {}",
+                to_i24(want)
+            );
+        }
+    }
+
+    #[test]
+    fn an_mp3_export_starts_its_ltc_at_the_first_sample() {
+        let dir = tempfile::tempdir().unwrap();
+        let media = fixture("tone.mp3");
+        let out = dir.path().join("mp3-ltc.wav");
+        let job = job(media.clone(), out.clone(), ExportLayout::LtcLeft);
+        run(&job);
+
+        let (_, _, rate) = decoded(&media);
+        let music = mono_mix(&media).len() as u64;
+        let written = read(&out);
+        let frames = ltc_frames(&written.channels[0], rate);
+        // The first frame is the offset minus the pre-roll, as with a WAV file.
+        assert_consecutive(
+            &frames,
+            frame_of("00:59:58:00", FrameRate::F30),
+            last_frame(&job, music, rate),
+            FrameRate::F30,
+        );
+        // And the first samples are the ones the engine renders from the start of the pre-roll.
+        let pre_roll = job.pre_roll_samples as i64;
+        let mut engine = vec![0.0; 4_800];
+        render_ltc(
+            &mut engine,
+            -pre_roll,
+            job.offset_frames,
+            rate,
+            job.frame_rate,
+            dbfs_to_amplitude(job.ltc_level_dbfs),
+        );
+        for (i, (&got, &want)) in written.channels[0].iter().zip(&engine).enumerate() {
+            assert!(
+                (got - to_i24(want)).abs() <= 1,
+                "sample {i}: {got} vs {}",
+                to_i24(want)
+            );
+        }
+    }
+
     #[test]
     fn pre_roll_wraps_past_midnight() {
         let dir = tempfile::tempdir().unwrap();
