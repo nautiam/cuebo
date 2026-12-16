@@ -1,0 +1,19 @@
+[package]
+name = "cuebo-engine"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Cuebo's playback core: music in memory, LTC locked to it sample by sample, MTC and Art-Net."
+
+[dependencies]
+cuebo-media = { path = "../media" }
+timecode = { path = "../timecode" }
+rubato = "5"
+
+[dev-dependencies]
+hound = "3"
+
+[features]
+default = ["audio"]
+# cpal and midir join this feature with the device (Task 4) and MTC (Task 5).
+audio = []
