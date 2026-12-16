@@ -1,4 +1,10 @@
-import type { AudioPort, EngineStatus, EngineTrack, EngineTransportState } from "../backend/port";
+import type {
+  AudioPort,
+  EndOfTrack,
+  EngineStatus,
+  EngineTrack,
+  EngineTransportState,
+} from "../backend/port";
 import { useEngineStatus } from "./engineStatus";
 import type { LoadedTrack, Transport, TransportState } from "./port";
 
@@ -17,6 +23,9 @@ const engineTrack = (track: LoadedTrack): EngineTrack => ({
   frameRate: track.frameRate,
   offsetFrames: track.offsetFrames,
 });
+
+const sameTrack = (a: EngineTrack | null, b: EngineTrack | null) =>
+  a === b || (a !== null && b !== null && JSON.stringify(a) === JSON.stringify(b));
 
 /**
  * The playhead of the playback engine. The state answers at once from what was asked; the
@@ -46,6 +55,9 @@ export function createEngineTransport(
   // The next tracks the engine was told to move on to since the last load, newest last. The
   // engine can move on to an earlier one before it hears of a later one.
   let promised: LoadedTrack[] = [];
+  // The last promise sent, so one that has not changed is not sent again. A load or a move by
+  // the engine itself makes it forget the promise, so then the next one is always sent.
+  let sent: { next: EngineTrack | null; endAction: EndOfTrack } | null = null;
   let anchor = { positionSamples: 0, at: 0 };
   const listeners = new Set<(state: TransportState) => void>();
 
@@ -82,6 +94,7 @@ export function createEngineTransport(
   const takeOver = (event: EngineTransportState, next: LoadedTrack) => {
     track = next;
     promised = [];
+    sent = null;
     holdAt = null;
     pauseSeq = null;
     startedFrom = event.positionSamples;
@@ -155,6 +168,7 @@ export function createEngineTransport(
       track = next;
       // The engine forgets the next track on load too.
       promised = [];
+      sent = null;
       pauseSeq = null;
       holdAt = null;
       set({
@@ -170,7 +184,10 @@ export function createEngineTransport(
       if (next && endAction !== "stop") {
         promised = [...promised.filter((one) => one.id !== next.id), next].slice(-MAX_PROMISED);
       }
-      audio.setNext(next && engineTrack(next), endAction);
+      const wanted = next && engineTrack(next);
+      if (sent && sent.endAction === endAction && sameTrack(sent.next, wanted)) return;
+      sent = { next: wanted, endAction };
+      audio.setNext(wanted, endAction);
     },
     play() {
       if (!track || track.frames === 0) return;

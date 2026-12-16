@@ -537,3 +537,25 @@ test("only the last four promised tracks are remembered", () => {
   fake.emit({ trackId: "c", status: "playing", positionSamples: -22050 });
   expect(fake.transport.getState().trackId).toBe("c");
 });
+
+test("the same promise is sent once until a load", () => {
+  const fake = setup();
+  const nexts = () => fake.sent.filter(([command]) => command === "next").length;
+  fake.transport.setNext(nextOne, "playNext");
+  fake.transport.setNext({ ...nextOne }, "playNext");
+  expect(nexts()).toBe(1);
+  fake.transport.setNext({ ...nextOne, offsetFrames: 1 }, "playNext");
+  expect(nexts()).toBe(2);
+  fake.transport.setNext({ ...nextOne, offsetFrames: 1 }, "advance");
+  expect(nexts()).toBe(3);
+  fake.transport.setNext({ ...nextOne, offsetFrames: 1 }, "advance");
+  expect(nexts()).toBe(3);
+  // A load makes the engine forget the promise, so it is sent again.
+  fake.transport.load(track);
+  fake.transport.setNext({ ...nextOne, offsetFrames: 1 }, "advance");
+  expect(nexts()).toBe(4);
+  // So does moving on by itself.
+  fake.emit({ trackId: "b", status: "stopped", positionSamples: -22050 });
+  fake.transport.setNext({ ...nextOne, offsetFrames: 1 }, "advance");
+  expect(nexts()).toBe(5);
+});
