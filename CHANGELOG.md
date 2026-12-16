@@ -8,6 +8,30 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Added
 
+**Reaper markers** (2026-12-17)
+
+- Reaper markers (CSV): a format in the Export Cues dialog that writes each cue as a marker
+  for REAPER's Region/Marker Manager, timed from the start of the music on its track. The
+  file layout is worked out from REAPER's User Guide and has not yet been tried on REAPER.
+
+**Follow-on cues** (2026-12-17)
+
+- Follow-on cues (TRIGGER/TRIGDELAY): a cue can follow the cue before it of the same type,
+  *F/O With* (a delay after it) or *F/O After* (after its fade, plus a delay), and stays
+  with it when that cue moves. Settings > Cues turns the two columns on; the timeline
+  draws a line from each follower to the cue it follows.
+- Project file format 3: each cue has a `trigger` (`null` or a kind and a delay in seconds).
+  Version 1 and 2 files still open and are saved as version 3; an older Cuebo refuses a
+  version 3 file.
+
+**Export Audio File** (2026-12-17)
+
+- *Export Audio File* in the **⋯** menu above the track list: writes the selected track as a
+  24-bit WAV at the sample rate of its audio file, with LTC only, LTC on the left and the
+  music mixed to mono on the right, or the other way round. The file starts at the start of
+  the track's pre-roll; the LTC level is the one in Settings > Timecode. A box shows the
+  progress and has Cancel, which leaves no file. It works in Show Mode and while playing.
+
 **Running a show** (2026-12-16)
 
 - What happens at the end of a track, with three choices: **Stop** (as before), **Play the

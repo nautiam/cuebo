@@ -122,6 +122,47 @@ fn restart(anchor: &Anchor, smoother: &Smoother, switched: Option<(i64, u64)>) -
     (anchor.position, anchor.at_nanos)
 }
 
+/// Spots the moment the audio side moves on to the next track.
+#[derive(Default)]
+struct SwitchWatch {
+    last: Option<Anchor>,
+    /// The switch the feed before promised, when the feed for the track after it came before
+    /// this thread saw the switch: from which load, and the track's first sample.
+    carried: Option<(u64, i64)>,
+}
+
+impl SwitchWatch {
+    /// A new feed on the same clock replaces `old`.
+    fn feed_changed(&mut self, old: &Feed, new: &Feed) {
+        let Some((rate, origin, from, first)) = old.next else {
+            return;
+        };
+        let unseen = self.last.is_none_or(|last| last.loads < from);
+        if unseen && new.loads >= from && new.track == Some((rate, origin)) {
+            self.carried = Some((from, first));
+        }
+    }
+
+    /// The first sample of the next track and when the last anchor before it was heard, once
+    /// `anchor` is the first one seen of that track.
+    fn see(&mut self, feed: &Feed, anchor: Anchor) -> Option<(i64, u64)> {
+        let promised = feed.next.map(|(_, _, from, first)| (from, first));
+        let mut switched = None;
+        if let Some(before) = self.last {
+            for (from, first) in [self.carried, promised].into_iter().flatten() {
+                if before.loads < from && anchor.loads >= from {
+                    switched = Some((first, before.at_nanos));
+                }
+            }
+        }
+        if self.carried.is_some_and(|(from, _)| anchor.loads >= from) {
+            self.carried = None;
+        }
+        self.last = Some(anchor);
+        switched
+    }
+}
+
 struct Run<S: Schedule> {
     send: SendPacket<S::Packet>,
     inbox: Receiver<Feed>,
@@ -140,7 +181,7 @@ impl<S: Schedule> Run<S> {
         let mut generation = None;
         let mut playing = false;
         let mut pending: Option<(u64, S::Packet)> = None;
-        let mut last: Option<Anchor> = None;
+        let mut watch = SwitchWatch::default();
         let mut switched: Option<(i64, u64)> = None;
         let mut failures = 0;
         while !self.stop.load(Ordering::Acquire) {
@@ -156,8 +197,10 @@ impl<S: Schedule> Run<S> {
                     following = None;
                     generation = None;
                     pending = None;
-                    last = None;
+                    watch = SwitchWatch::default();
                     switched = None;
+                } else if let Some(old) = &feed {
+                    watch.feed_changed(old, &next);
                 }
                 feed = Some(next);
             }
@@ -171,12 +214,9 @@ impl<S: Schedule> Run<S> {
                 thread::sleep(IDLE);
                 continue;
             }
-            if let (Some((_, _, from, first)), Some(before)) = (feed.next, last) {
-                if before.loads < from && anchor.loads >= from {
-                    switched = Some((first, before.at_nanos));
-                }
+            if let Some(seen) = watch.see(feed, anchor) {
+                switched = Some(seen);
             }
-            last = Some(anchor);
             let wanted = match feed.next {
                 Some((rate, origin, from, _)) if anchor.loads >= from => Some((rate, origin)),
                 _ => feed.track,
@@ -247,6 +287,81 @@ mod tests {
         let mut smoother = Smoother::new(SR);
         smoother.update(anchor);
         (anchor, smoother)
+    }
+
+    fn feed(map: &Arc<TimeMap>, loads: u64, next: Option<(u64, i64)>) -> Feed {
+        Feed {
+            map: map.clone(),
+            engine_rate: SR,
+            track: Some((FrameRate::F30, 0)),
+            offset_frames: 0,
+            loads,
+            next: next.map(|(from, first)| (FrameRate::F30, 0, from, first)),
+        }
+    }
+
+    fn heard(loads: u64, position: i64, at_nanos: u64) -> Anchor {
+        Anchor {
+            position,
+            at_nanos,
+            playing: true,
+            generation: loads,
+            loads,
+        }
+    }
+
+    #[test]
+    fn a_switch_is_spotted_at_the_first_anchor_of_the_next_track() {
+        let map = Arc::new(TimeMap::default());
+        let a = feed(&map, 1, Some((2, -1_200)));
+        let mut watch = SwitchWatch::default();
+        assert_eq!(watch.see(&a, heard(1, 96_000, 1_000_000_000)), None);
+        assert_eq!(
+            watch.see(&a, heard(2, 1_200, 1_030_000_000)),
+            Some((-1_200, 1_000_000_000))
+        );
+    }
+
+    #[test]
+    fn a_switch_is_spotted_when_the_feed_for_it_comes_first() {
+        let map = Arc::new(TimeMap::default());
+        let a = feed(&map, 1, Some((2, -1_200)));
+        let mut watch = SwitchWatch::default();
+        assert_eq!(watch.see(&a, heard(1, 96_000, 1_000_000_000)), None);
+        // The control thread has seen the switch and set C to follow B before this thread
+        // reads B's first anchor.
+        let b = feed(&map, 2, Some((3, -2_400)));
+        watch.feed_changed(&a, &b);
+        assert_eq!(
+            watch.see(&b, heard(2, 1_200, 1_030_000_000)),
+            Some((-1_200, 1_000_000_000))
+        );
+        assert_eq!(watch.see(&b, heard(2, 2_400, 1_055_000_000)), None);
+    }
+
+    #[test]
+    fn loading_another_track_while_one_is_promised_is_not_a_switch() {
+        let map = Arc::new(TimeMap::default());
+        let a = feed(&map, 1, Some((2, -1_200)));
+        let mut watch = SwitchWatch::default();
+        assert_eq!(watch.see(&a, heard(1, 96_000, 1_000_000_000)), None);
+        let other = Feed {
+            track: Some((FrameRate::F25, 90_000)),
+            ..feed(&map, 3, None)
+        };
+        watch.feed_changed(&a, &other);
+        assert_eq!(watch.see(&other, heard(3, 0, 1_030_000_000)), None);
+    }
+
+    #[test]
+    fn a_new_load_is_not_a_switch() {
+        let map = Arc::new(TimeMap::default());
+        let a = feed(&map, 1, None);
+        let mut watch = SwitchWatch::default();
+        assert_eq!(watch.see(&a, heard(1, 96_000, 1_000_000_000)), None);
+        let b = feed(&map, 2, Some((3, -2_400)));
+        watch.feed_changed(&a, &b);
+        assert_eq!(watch.see(&b, heard(2, 0, 1_030_000_000)), None);
     }
 
     #[test]

@@ -133,7 +133,9 @@
     "invalidName": "This name cannot be used as a file name.",
     "tooLarge": "The file is too large: up to 8 MB and 50,000 rows.",
     "notText": "This file is not text.",
-    "backingUp": "The project could not be backed up"
+    "backingUp": "The project could not be backed up",
+    "notFound": "The audio file was not found.",
+    "busy": "Another audio export is still running."
   },
   "trackDialog": {
     "newTitle": "New Track",
@@ -218,7 +220,8 @@
       "moveUp": "Move {{column}} up",
       "moveDown": "Move {{column}} down",
       "resetOrder": "Reset Order",
-      "resetWidths": "Reset Widths"
+      "resetWidths": "Reset Widths",
+      "triggerColumns": "TRIGGER and TRIGDELAY"
     },
     "backup": "Backup",
     "backupOptions": {
@@ -283,7 +286,8 @@
     "audioFilter": "Audio",
     "tableFilter": "Table",
     "csvFilter": "CSV",
-    "tabFilter": "TAB"
+    "tabFilter": "TAB",
+    "wavFilter": "WAV audio"
   },
   "cueList": {
     "label": "Cues",
@@ -295,14 +299,22 @@
       "type": "CUE TYPE",
       "label": "LABEL",
       "fade": "FADE",
-      "note": "NOTE"
+      "note": "NOTE",
+      "trigger": "TRIGGER",
+      "trigDelay": "TRIGDELAY"
     },
     "resize": "Resize {{column}}",
     "problems": {
       "number": "Write a cue number like 12 or 12.5.",
       "fadeFormat": "Write a fade like 2, 1/2 or +.",
       "fadeRange": "A fade can last up to 3600 seconds.",
-      "locked": "This cue's type is locked."
+      "locked": "This cue's type is locked.",
+      "trigDelay": "Write a delay in seconds, from 0 to 3600."
+    },
+    "trigger": {
+      "tc": "TC",
+      "withPrevious": "F/O With",
+      "afterPrevious": "F/O After"
     }
   },
   "goToCue": {
@@ -487,7 +499,11 @@
     "writtenBefore_one": "{{count}} file was written before it.",
     "writtenBefore_other": "{{count}} files were written before it.",
     "keepOne": "Keep it",
-    "pickFailed": "The file dialog failed: {{reason}}"
+    "pickFailed": "The file dialog failed: {{reason}}",
+    "reaper": {
+      "format": "Reaper markers (CSV)",
+      "hint": "Times count from the start of each track's music: place the music at the start of the REAPER project, then import the file in the Region/Marker Manager."
+    }
   },
   "showMode": {
     "title": "Show Mode",
@@ -499,5 +515,20 @@
     "quit": "Quit",
     "cancel": "Cancel",
     "locked": "Locked by Show Mode"
+  },
+  "audioExport": {
+    "title": "Export Audio File",
+    "ltcOnly": "Export Audio File: LTC only…",
+    "ltcLeft": "Export Audio File: LTC left…",
+    "ltcRight": "Export Audio File: LTC right…",
+    "needsMusic": "Export Audio File needs a track with music to play.",
+    "writing": "Writing {{name}}…",
+    "flushing": "Writing the file to disk…",
+    "progress": "Export progress",
+    "cancel": "Cancel",
+    "close": "Close",
+    "done": "Wrote {{name}}.",
+    "exists": "A file named {{name}} is already there. Choose another name.",
+    "tooLarge": "The file would pass 4 GB, more than a WAV file can hold."
   }
 }

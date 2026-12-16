@@ -11,6 +11,7 @@ import type { Cue, Track } from "../backend/port";
 import { useCueSession } from "../cues/session";
 import { trackCues } from "../document/cueQueries";
 import { editableCueIds, groupDelta } from "../document/cues";
+import { followerOrder } from "../document/followers";
 import { useDocument } from "../document/store";
 import { useSettings } from "../settings/store";
 import { modKey } from "../shortcuts/platform";
@@ -22,7 +23,7 @@ import {
   wrapFrame,
 } from "../timecode/timecode";
 import { frameDelta, markers, rangeBetween } from "./cueGeometry";
-import type { View } from "./geometry";
+import { type View, xAtSample } from "./geometry";
 import { trackPointer } from "./hooks";
 
 interface Drag {
@@ -66,6 +67,53 @@ export const CueLayer = memo(function CueLayer(props: CueLayerProps) {
       markers(shifted(cues, drag), doc.cueTypes, view, sampleRate, track.frameRate, selectedIds),
     [cues, drag, doc.cueTypes, view, sampleRate, track.frameRate, selectedIds],
   );
+  // Each follower is joined to the cue before it of its type, which the document already placed.
+  // Only types with a follower are ordered, and only again when one of their cues is dragged.
+  const linked = useMemo(() => {
+    const types = new Set(cues.filter((cue) => cue.trigger !== null).map((cue) => cue.typeId));
+    return types.size === 0 ? [] : cues.filter((cue) => types.has(cue.typeId));
+  }, [cues]);
+  const linkDrag = drag && linked.some((cue) => drag.ids.has(cue.id)) ? drag : null;
+  const anchors = useMemo(() => {
+    const byType = new Map<string, Cue[]>();
+    for (const cue of shifted(linked, linkDrag)) {
+      const group = byType.get(cue.typeId);
+      if (group) group.push(cue);
+      else byType.set(cue.typeId, [cue]);
+    }
+    const found = new Map<string, Cue>();
+    for (const group of byType.values()) {
+      const ordered = followerOrder(group);
+      for (let i = 1; i < ordered.length; i += 1) {
+        const cue = ordered[i] as Cue;
+        if (cue.trigger !== null) found.set(`${cue.id}:${cue.frame}`, ordered[i - 1] as Cue);
+      }
+    }
+    return found;
+  }, [linked, linkDrag]);
+  const links = useMemo(() => {
+    if (anchors.size === 0) return [];
+    const xOf = (cue: Cue) =>
+      xAtSample(view, sampleAtFrame(cue.frame, sampleRate, track.frameRate));
+    return shown.flatMap((marker) => {
+      const anchor = anchors.get(`${marker.cue.id}:${marker.cue.frame}`);
+      if (!anchor) return [];
+      const from = xOf(anchor);
+      const width = Math.abs(marker.x - from);
+      // Unseen under a pixel; zoomed out, thousands of them slowed every edit of the track.
+      if (width < 1) return [];
+      return [
+        {
+          key: `${marker.cue.id}:${marker.cue.frame}`,
+          followerId: marker.cue.id,
+          anchorId: anchor.id,
+          left: Math.min(from, marker.x),
+          width,
+          color: marker.color,
+        },
+      ];
+    });
+  }, [anchors, shown, view, sampleRate, track.frameRate]);
   const typeNames = useMemo(
     () => new Map(doc.cueTypes.map((type) => [type.id, type.name])),
     [doc.cueTypes],
@@ -139,6 +187,21 @@ export const CueLayer = memo(function CueLayer(props: CueLayerProps) {
 
   return (
     <div className="cue-layer">
+      {links.map((link) => (
+        <span
+          key={link.key}
+          className="cue-link"
+          data-follower-id={link.followerId}
+          data-anchor-id={link.anchorId}
+          style={
+            {
+              transform: `translateX(${link.left}px)`,
+              width: link.width,
+              "--marker": link.color,
+            } as CSSProperties
+          }
+        />
+      ))}
       {shown.map((marker) => (
         <Pin
           // While a copy is dragged the original and the copy share an id, never a frame.

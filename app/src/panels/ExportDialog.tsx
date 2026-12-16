@@ -37,8 +37,8 @@ interface Clash {
 }
 
 // What the system's save dialog may leave off: it confirms the name as it was typed.
-const ENDINGS = { csv: [".csv"], tab: [".tsv", ".tab", ".txt"] } as const;
-const ADDED = { csv: ".csv", tab: ".tsv" } as const;
+const ENDINGS = { csv: [".csv"], tab: [".tsv", ".tab", ".txt"], reaper: [".csv"] } as const;
+const ADDED = { csv: ".csv", tab: ".tsv", reaper: ".csv" } as const;
 
 function finishedFile(file: File, path: string) {
   close();
@@ -119,10 +119,13 @@ function ExportForm() {
     useSession.setState({ notice: { kind: "info", ...notice } });
   };
 
+  // Reaper reads its marker file as it is written; a byte-order mark could spoil its first cell.
+  const tableOptions: [] | [{ bom: boolean }] = format === "reaper" ? [{ bom: false }] : [];
+
   const toFile = async (file: File) => {
     let chosen: string | null;
     try {
-      chosen = await backend.pickTableSavePath(file.fileName, format);
+      chosen = await backend.pickTableSavePath(file.fileName, format === "tab" ? "tab" : "csv");
     } catch (reasonGiven) {
       setError(t("export.pickFailed", { reason: reason(asError(reasonGiven)) }));
       return;
@@ -133,7 +136,7 @@ function ExportForm() {
     const path = named ? chosen : `${chosen}${ADDED[format]}`;
     try {
       // The system dialog asked about the name as typed, so a name given an ending is checked here.
-      await backend.writeTable(path, file.table, named ? "replace" : "create");
+      await backend.writeTable(path, file.table, named ? "replace" : "create", ...tableOptions);
     } catch (reasonGiven) {
       const failure = asError(reasonGiven);
       if (!named && failure.code === "exists") {
@@ -157,7 +160,12 @@ function ExportForm() {
     const clash: File[] = [];
     for (const file of list) {
       try {
-        await backend.writeTable(joinPath(folder, file.fileName), file.table, mode);
+        await backend.writeTable(
+          joinPath(folder, file.fileName),
+          file.table,
+          mode,
+          ...tableOptions,
+        );
         written.push(file);
       } catch (reasonGiven) {
         const failure = asError(reasonGiven);
@@ -205,7 +213,12 @@ function ExportForm() {
     try {
       if (answer.single) {
         try {
-          await backend.writeTable(answer.single.path, answer.single.file.table, "replace");
+          await backend.writeTable(
+            answer.single.path,
+            answer.single.file.table,
+            "replace",
+            ...tableOptions,
+          );
         } catch (reasonGiven) {
           fail(fileNameOf(answer.single.path), asError(reasonGiven), 0);
           return;
@@ -318,7 +331,7 @@ function ExportForm() {
         </fieldset>
         <fieldset className="settings-choices">
           <legend>{t("export.format")}</legend>
-          {(["csv", "tab"] as const).map((choice) => (
+          {(["csv", "tab", "reaper"] as const).map((choice) => (
             <label key={choice}>
               <input
                 type="radio"
@@ -326,9 +339,10 @@ function ExportForm() {
                 checked={format === choice}
                 onChange={() => setFormat(choice)}
               />
-              {t(`export.formats.${choice}`)}
+              {choice === "reaper" ? t("export.reaper.format") : t(`export.formats.${choice}`)}
             </label>
           ))}
+          {format === "reaper" ? <p className="modal-body">{t("export.reaper.hint")}</p> : null}
           <label>
             <input
               type="checkbox"

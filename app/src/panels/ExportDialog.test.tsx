@@ -5,6 +5,7 @@ import type { Table } from "../backend/port";
 import { toggleSolo } from "../cues/session";
 import { useDocument } from "../document/store";
 import { EXPORT_HEADER } from "../exchange/exportRows";
+import { REAPER_HEADER } from "../exchange/reaper";
 import { useSession } from "../project/session";
 import { openApp, sampleProject, startApp } from "../test/app";
 import { cueOf } from "../test/cues";
@@ -145,6 +146,29 @@ test("a TAB file is suggested with the .tsv name and written with tabs", async (
   expect(backend.writtenTable("/out/show.tsv")?.delimiter).toBe("tab");
 });
 
+test("Reaper markers go to a CSV file in Reaper's layout, timed from the start of the track", async () => {
+  const backend = new MemoryBackend();
+  const pick = vi.spyOn(backend, "pickTableSavePath");
+  const app = await open(backend);
+  const dialog = await start(app);
+  await app.user.click(dialog.getByRole("radio", { name: "Reaper markers (CSV)" }));
+  expect(dialog.getByText(/place the music at the start of the REAPER project/)).toBeTruthy();
+  backend.queuePick("/out/show");
+  await app.user.click(exportButton(dialog));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(pick).toHaveBeenCalledWith("a - Reaper.csv", "csv");
+  const table = backend.writtenTable("/out/show.csv") as Table;
+  expect(table.delimiter).toBe("comma");
+  expect(table.rows[0]).toEqual([...REAPER_HEADER]);
+  expect(table.rows.slice(1).map((row) => row.slice(0, 3))).toEqual([
+    ["M1", "one", "0:01.000"],
+    ["M2", "three", "0:01.000"],
+    ["M3", "two", "0:02.000"],
+    ["M4", "four", "0:03.000"],
+  ]);
+  expect(notice()).toBe("Exported 4 cues to show.csv.");
+});
+
 test("a name typed without an extension gets .csv or .tsv and is written with create", async () => {
   const backend = new MemoryBackend();
   const write = vi.spyOn(backend, "writeTable");
@@ -171,17 +195,22 @@ test("a name that already ends like the format is written as it is, with replace
   const write = vi.spyOn(backend, "writeTable");
   const app = await open(backend);
   for (const [format, name] of [
-    [/CSV/, "/out/A.CSV"],
+    [/^CSV/, "/out/A.CSV"],
     [/TAB/, "/out/b.tab"],
     [/TAB/, "/out/c.TXT"],
     [/TAB/, "/out/d.tsv"],
+    [/Reaper/, "/out/e.csv"],
   ] as const) {
     const dialog = await start(app);
     await app.user.click(dialog.getByRole("radio", { name: format }));
     backend.queuePick(name);
     await app.user.click(exportButton(dialog));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(write).toHaveBeenLastCalledWith(name, expect.anything(), "replace");
+    if (format.source === "Reaper") {
+      expect(write).toHaveBeenLastCalledWith(name, expect.anything(), "replace", { bom: false });
+    } else {
+      expect(write).toHaveBeenLastCalledWith(name, expect.anything(), "replace");
+    }
     expect(backend.writtenTable(name)).toBeDefined();
   }
 });
@@ -455,4 +484,29 @@ test("the dialog is in Vietnamese and the file's header stays English", async ()
   await app.user.click(dialog.getByRole("button", { name: "Xuất" }));
   await waitFor(() => expect(backend.writtenTable("/out/show.csv")).toBeDefined());
   expect(backend.writtenTable("/out/show.csv")?.rows[0]).toEqual([...EXPORT_HEADER]);
+});
+
+test("reaper files have no bom", async () => {
+  const backend = new MemoryBackend();
+  const write = vi.spyOn(backend, "writeTable");
+  const app = await open(backend);
+  const dialog = await start(app);
+  await app.user.click(dialog.getByRole("radio", { name: "Reaper markers (CSV)" }));
+  backend.queuePick("/out/show.csv");
+  await app.user.click(exportButton(dialog));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(backend.writtenBom("/out/show.csv")).toBe(false);
+  expect(write).toHaveBeenCalledWith("/out/show.csv", expect.anything(), "replace", { bom: false });
+});
+
+test("csv files keep the bom", async () => {
+  const backend = new MemoryBackend();
+  const write = vi.spyOn(backend, "writeTable");
+  const app = await open(backend);
+  const dialog = await start(app);
+  backend.queuePick("/out/show.csv");
+  await app.user.click(exportButton(dialog));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(backend.writtenBom("/out/show.csv")).toBe(true);
+  expect(write).toHaveBeenCalledWith("/out/show.csv", expect.anything(), "replace");
 });

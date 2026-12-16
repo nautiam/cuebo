@@ -800,3 +800,78 @@ fn a_buffer_cut_mid_frame_is_filled_and_does_not_panic() {
         assert!(out[whole..].iter().all(|&s| s == 0.0), "len {len}");
     }
 }
+
+#[test]
+fn a_retime_moves_ltc_to_the_new_offset_on_the_next_frame_edge_and_keeps_the_music() {
+    let rate = FrameRate::F30;
+    let mut core = core(SR, &[Left, Ltc]);
+    let music = Arc::new(pulses(SR, rate, 10));
+    let timed = |tc: &str| {
+        Arc::new(LoadedTrack {
+            id: "t".into(),
+            media: Some(music.clone()),
+            frames: music.left.len() as i64,
+            pre_roll: 0,
+            rate,
+            offset_frames: offset(rate, tc),
+        })
+    };
+    let first = timed("01:00:00:00");
+    core.apply(Command::Load {
+        seq: 1,
+        track: Some(first.clone()),
+    });
+    core.apply(Command::Play { seq: 2 });
+    let at = sample_at_frame(100, SR, rate) + 700;
+    render(&mut core, 2, at as usize);
+    let generation = core.snapshot().generation;
+
+    let [old, none] = core.apply(Command::Retime {
+        track: timed("01:00:30:00"),
+    });
+    assert!(Arc::ptr_eq(&old.unwrap(), &first) && none.is_none());
+    assert_eq!(
+        core.snapshot().generation,
+        generation,
+        "no break in the sound"
+    );
+    let out = render(&mut core, 2, SR as usize);
+    // The music goes on from where it was, unfaded.
+    let pulses_now: Vec<f32> = music.left[at as usize..at as usize + SR as usize].to_vec();
+    assert_eq!(out[0], pulses_now);
+    let edge = sample_at_frame(101, SR, rate);
+    let silent = (edge - at) as usize;
+    assert!(out[1][..silent].iter().all(|&s| s == 0.0));
+    let rest = ltc_from(
+        edge,
+        out[1].len() - silent,
+        SR,
+        rate,
+        offset(rate, "01:00:30:00"),
+    );
+    assert_eq!(out[1][silent..], rest[..]);
+}
+
+#[test]
+fn a_retime_for_another_track_is_handed_back() {
+    let rate = FrameRate::F30;
+    let mut core = core(SR, &[Left, Ltc]);
+    let current = track(rate, "01:00:00:00", 0.0, Some(constant(SR, 1, 1.0, 1.0)));
+    core.apply(Command::Load {
+        seq: 1,
+        track: Some(current.clone()),
+    });
+    let other = Arc::new(LoadedTrack {
+        id: "other".into(),
+        media: current.media.clone(),
+        frames: current.frames,
+        pre_roll: 0,
+        rate,
+        offset_frames: 0,
+    });
+    let [back, none] = core.apply(Command::Retime {
+        track: other.clone(),
+    });
+    assert!(Arc::ptr_eq(&back.unwrap(), &other) && none.is_none());
+    assert_eq!(Arc::strong_count(&current), 2, "still the current track");
+}

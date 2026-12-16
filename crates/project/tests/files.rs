@@ -41,14 +41,18 @@ fn invalid_reason(project: &Project) -> String {
     }
 }
 
-/// The version 1 fixture as a save writes it: version 2, every track with `endOfTrack`.
-fn fixture_as_version_2() -> String {
-    let text = fixture_text().replace("\"schemaVersion\": 1", "\"schemaVersion\": 2");
+/// The version 1 fixture as a save writes it: version 3, every track with `endOfTrack` and
+/// every cue with `trigger`.
+fn fixture_as_version_3() -> String {
+    let text = fixture_text().replace("\"schemaVersion\": 1", "\"schemaVersion\": 3");
     let mut out = String::new();
     for line in text.lines() {
         out.push_str(line);
         if line.trim_start().starts_with("\"preRollSeconds\"") {
             out.push_str(",\n      \"endOfTrack\": null");
+        }
+        if line.trim_start().starts_with("\"note\"") {
+            out.push_str(",\n      \"trigger\": null");
         }
         out.push('\n');
     }
@@ -56,7 +60,7 @@ fn fixture_as_version_2() -> String {
 }
 
 #[test]
-fn fixture_loads_and_saves_back_as_version_2() {
+fn fixture_loads_and_saves_back_as_version_3() {
     let (dir, path) = show_dir();
     let loaded = load(&path).unwrap();
     assert_eq!(loaded.project.tracks.len(), 2);
@@ -67,7 +71,7 @@ fn fixture_loads_and_saves_back_as_version_2() {
 
     let copy = dir.path().join("copy.cuebo");
     save(&copy, &loaded.project).unwrap();
-    assert_eq!(fs::read_to_string(copy).unwrap(), fixture_as_version_2());
+    assert_eq!(fs::read_to_string(copy).unwrap(), fixture_as_version_3());
 }
 
 #[test]
@@ -273,11 +277,11 @@ fn other_json_is_not_a_project() {
 #[test]
 fn newer_schema_is_refused_with_its_number() {
     let (_dir, path) = show_dir();
-    let newer = fixture_text().replace("\"schemaVersion\": 1", "\"schemaVersion\": 3");
+    let newer = fixture_text().replace("\"schemaVersion\": 1", "\"schemaVersion\": 4");
     fs::write(&path, newer).unwrap();
     assert_eq!(
         load(&path).unwrap_err(),
-        ProjectError::NewerVersion { found: 3 }
+        ProjectError::NewerVersion { found: 4 }
     );
 }
 

@@ -28,7 +28,12 @@ const events = vi.hoisted(() => ({
   pending: null as Promise<void> | null,
 }));
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(),
+  Channel: class {
+    onmessage: (message: unknown) => void = () => {};
+  },
+}));
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(async (name: string, handler: (event: { payload: unknown }) => void) => {
     events.handlers.set(name, handler);
@@ -354,11 +359,11 @@ const filledByTauri = /^(?:AppHandle|State<|Window|WebviewWindow)/;
 // What the shell takes: each registered command's parameters, minus the ones Tauri fills in.
 function commands(): Map<string, string[]> {
   const handler = /generate_handler!\[([^\]]*)\]/.exec(source("../../src-tauri/src/lib.rs"));
-  const registered = [...(handler?.[1] ?? "").matchAll(/\b(commands|audio)::(\w+)/g)].map(
+  const registered = [...(handler?.[1] ?? "").matchAll(/\b(commands|audio|export)::(\w+)/g)].map(
     ([, module, name]) => `${module}::${name}`,
   );
   const found = new Map<string, string[]>();
-  for (const module of ["commands", "audio"]) {
+  for (const module of ["commands", "audio", "export"]) {
     const rust = source(`../../src-tauri/src/${module}.rs`);
     for (const [, name, params] of rust.matchAll(/pub (?:async )?fn (\w+)\(([^)]*)\)/g)) {
       if (!registered.includes(`${module}::${name}`)) continue;
@@ -377,6 +382,8 @@ test("every new command is called with the argument names the shell expects", ()
   expect(sent.get("transport_set_next")).toEqual(["endAction", "next"]);
   expect([...sent.keys()].sort()).toEqual([...taken.keys()].sort());
   for (const [name, keys] of sent) expect({ name, keys }).toEqual({ name, keys: taken.get(name) });
+  expect(sent.get("audio_export")).toEqual(["onProgress", "request"]);
+  expect(sent.get("audio_export_cancel")).toEqual([]);
   expect(sent.get("table_write")).toEqual(["bom", "createNew", "path", "table"]);
   expect(sent.get("project_backup")).toEqual(["name", "project", "stamp"]);
   expect(sent.get("transport_seek")).toEqual(["positionSamples", "seq"]);
@@ -561,4 +568,69 @@ test("sends the next track and the end action without a seq", () => {
   });
   audio.setNext(null, "stop");
   expect(invoke).toHaveBeenLastCalledWith("transport_set_next", { next: null, endAction: "stop" });
+});
+
+const exportRequest = {
+  track: { ...engineTrack },
+  layout: "ltcLeft" as const,
+  ltcLevelDbfs: -18,
+  outPath: "/out/a LTC left.wav",
+  overwrite: true,
+};
+
+test("tauri backend passes a channel for the progress of an audio export", async () => {
+  const backend = new TauriBackend();
+  const seen: number[] = [];
+  vi.mocked(invoke).mockClear();
+  vi.mocked(invoke).mockImplementationOnce(async (_name, args) => {
+    const channel = (args as { onProgress: { onmessage(fraction: number): void } }).onProgress;
+    channel.onmessage(0.5);
+    channel.onmessage(1);
+    return { outPath: exportRequest.outPath, sampleRate: 48000, samples: 144000 };
+  });
+  const done = await backend.exportAudio(exportRequest, (fraction) => seen.push(fraction));
+  expect(done).toEqual({ outPath: exportRequest.outPath, sampleRate: 48000, samples: 144000 });
+  expect(seen).toEqual([0.5, 1]);
+  expect(invoke).toHaveBeenLastCalledWith("audio_export", {
+    request: exportRequest,
+    onProgress: expect.anything(),
+  });
+
+  vi.mocked(invoke).mockResolvedValueOnce(null);
+  await backend.cancelAudioExport();
+  expect(invoke).toHaveBeenLastCalledWith("audio_export_cancel", {});
+});
+
+test("an audio export that fails rejects with the shell's code", async () => {
+  const backend = new TauriBackend();
+  for (const code of ["cancelled", "busy", "notFound", "io"]) {
+    vi.mocked(invoke).mockRejectedValueOnce({ code, message: "m" });
+    await expect(backend.exportAudio(exportRequest, () => {})).rejects.toEqual({
+      code,
+      message: "m",
+    });
+  }
+});
+
+test("the audio save picker filters by wav", async () => {
+  const backend = new TauriBackend();
+  vi.mocked(save).mockResolvedValueOnce("/out/a LTC.wav");
+  expect(await backend.pickAudioSavePath("a LTC.wav")).toBe("/out/a LTC.wav");
+  expect(save).toHaveBeenLastCalledWith({
+    defaultPath: "a LTC.wav",
+    filters: [{ name: "WAV audio", extensions: ["wav"] }],
+  });
+});
+
+test("writeTable passes bom false", async () => {
+  const backend = new TauriBackend();
+  const table = { delimiter: "comma" as const, rows: [["#", "Name"]] };
+  vi.mocked(invoke).mockResolvedValueOnce(null);
+  await backend.writeTable("/out/markers.csv", table, "replace", { bom: false });
+  expect(invoke).toHaveBeenLastCalledWith("table_write", {
+    path: "/out/markers.csv",
+    table,
+    bom: false,
+    createNew: false,
+  });
 });

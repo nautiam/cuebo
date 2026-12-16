@@ -22,6 +22,7 @@ function cue(id: string, frame: number, extra: Partial<Cue> = {}): Cue {
     fadeDown: null,
     fadeToNext: false,
     note: "",
+    trigger: null,
     ...extra,
   };
 }

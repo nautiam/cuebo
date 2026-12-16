@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -7,6 +7,8 @@ import i18n from "i18next";
 import {
   AUDIO_EXTENSIONS,
   type AudioDevice,
+  type AudioExportDone,
+  type AudioExportRequest,
   type AudioPort,
   type Backend,
   type BackendError,
@@ -20,6 +22,7 @@ import {
   SEMICOLON_REFUSED,
   type Settings,
   type Table,
+  type TableWriteOptions,
   type TemplateType,
 } from "./port";
 
@@ -36,6 +39,8 @@ const CODES: readonly BackendErrorCode[] = [
   "notATemplate",
   "tooLarge",
   "notText",
+  "busy",
+  "notFound",
 ];
 
 function toBackendError(reason: unknown): BackendError {
@@ -154,9 +159,14 @@ export class TauriBackend implements Backend {
     return call("table_read", { path });
   }
 
-  async writeTable(path: string, table: Table, mode: "replace" | "create"): Promise<void> {
+  async writeTable(
+    path: string,
+    table: Table,
+    mode: "replace" | "create",
+    options?: TableWriteOptions,
+  ): Promise<void> {
     if (table.delimiter === "semicolon") throw SEMICOLON_REFUSED;
-    const bom = table.delimiter === "comma";
+    const bom = options?.bom ?? table.delimiter === "comma";
     await call("table_write", { path, table, bom, createNew: mode === "create" });
   }
 
@@ -221,6 +231,26 @@ export class TauriBackend implements Backend {
 
   pickFolder(): Promise<string | null> {
     return open({ directory: true, multiple: false });
+  }
+
+  pickAudioSavePath(suggestedName: string): Promise<string | null> {
+    return save({
+      defaultPath: suggestedName,
+      filters: [{ name: i18n.t("dialogs.wavFilter"), extensions: ["wav"] }],
+    });
+  }
+
+  exportAudio(
+    request: AudioExportRequest,
+    onProgress: (fraction: number) => void,
+  ): Promise<AudioExportDone> {
+    const channel = new Channel<number>();
+    channel.onmessage = onProgress;
+    return call("audio_export", { request, onProgress: channel });
+  }
+
+  async cancelAudioExport(): Promise<void> {
+    await call("audio_export_cancel", {});
   }
 
   onFilesDropped(handler: (paths: string[]) => void): () => void {

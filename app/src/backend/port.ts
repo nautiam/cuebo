@@ -41,6 +41,15 @@ export interface Cue {
   fadeDown: number | null;
   fadeToNext: boolean;
   note: string;
+  /** Null for a timecode cue. A follower's `frame` is still its resolved position. */
+  trigger: Trigger | null;
+}
+
+export type TriggerKind = "withPrevious" | "afterPrevious";
+
+export interface Trigger {
+  kind: TriggerKind;
+  delaySeconds: number;
 }
 
 export interface ProjectDocument {
@@ -77,8 +86,9 @@ export interface NudgeStep {
   amount: number;
   unit: NudgeUnit;
 }
-export type CueColumn = "number" | "fade" | "note";
-export type SizedColumn = "time" | "type" | CueColumn;
+export type CueColumn = "number" | "fade" | "note" | "trigger";
+/** "trigger" is two cells, TRIGGER and TRIGDELAY, each with its own width. */
+export type SizedColumn = "time" | "type" | "trigDelay" | CueColumn;
 export type TrackNumbering = "numberAndName" | "numberOnly" | "nameOnly";
 export type RowHeight = "small" | "medium" | "large";
 
@@ -148,6 +158,7 @@ export const DEFAULT_SETTINGS: Settings = {
       { id: "number", shown: true },
       { id: "fade", shown: true },
       { id: "note", shown: true },
+      { id: "trigger", shown: false },
     ],
     columnWidths: {},
   },
@@ -181,7 +192,14 @@ export type BackendErrorCode =
   | "invalidName"
   | "notATemplate"
   | "tooLarge"
-  | "notText";
+  | "notText"
+  | "busy"
+  | "notFound";
+
+export interface TableWriteOptions {
+  /** A UTF-8 byte-order mark at the start. Not given: yes for commas (for spreadsheets), no for tabs. */
+  bom?: boolean;
+}
 
 export type Delimiter = "comma" | "semicolon" | "tab";
 
@@ -256,6 +274,24 @@ export interface EngineLevels {
   ltcMuted: boolean;
 }
 
+export type AudioExportLayout = "ltcOnly" | "ltcLeft" | "ltcRight";
+
+export interface AudioExportRequest {
+  /** Exactly what the interface sent the engine when it loaded this track. */
+  track: EngineTrack;
+  layout: AudioExportLayout;
+  ltcLevelDbfs: number;
+  outPath: string;
+  /** false when Cuebo added the ending itself: the system dialog did not ask about that name. */
+  overwrite: boolean;
+}
+
+export interface AudioExportDone {
+  outPath: string;
+  sampleRate: number;
+  samples: number;
+}
+
 /** The playback engine. Transport commands and levels are sent without waiting. */
 export interface AudioPort {
   devices(): Promise<AudioDevice[]>;
@@ -287,7 +323,12 @@ export interface Backend {
   backupFolder(): Promise<string>;
   readTable(path: string): Promise<Table>;
   /** CSV is written with a byte order mark, TAB without; semicolons are refused. */
-  writeTable(path: string, table: Table, mode: "replace" | "create"): Promise<void>;
+  writeTable(
+    path: string,
+    table: Table,
+    mode: "replace" | "create",
+    options?: TableWriteOptions,
+  ): Promise<void>;
   listTemplates(): Promise<string[]>;
   loadTemplate(name: string): Promise<TemplateType[]>;
   /** With "create", a template of that name is left alone and the call fails with `exists`. */
@@ -300,6 +341,17 @@ export interface Backend {
   pickTableToImport(): Promise<string | null>;
   pickTableSavePath(suggestedName: string, format: "csv" | "tab"): Promise<string | null>;
   pickFolder(): Promise<string | null>;
+  pickAudioSavePath(suggestedName: string): Promise<string | null>;
+  /**
+   * Rejects with "cancelled" when `cancelAudioExport` stops it, "busy" when another export is
+   * running, "tooLarge" past the 4 GB a WAV file holds, and the file error codes ("notFound",
+   * "io", …) otherwise. `onProgress` gets 0 to 1.
+   */
+  exportAudio(
+    request: AudioExportRequest,
+    onProgress: (fraction: number) => void,
+  ): Promise<AudioExportDone>;
+  cancelAudioExport(): Promise<void>;
   onFilesDropped(handler: (paths: string[]) => void): () => void;
   /** The handler resolves to true to let the window close. */
   onCloseRequested(handler: () => Promise<boolean>): () => void;

@@ -334,3 +334,103 @@ test("the list follows the engine to an earlier promised track", async () => {
   });
   expect(useDocument.getState().selectedTrackId).toBe(b.id);
 });
+
+/** A transport the test moves by hand, as the engine does when it changes track by itself. */
+async function handTransport() {
+  let state: TransportState = {
+    status: "playing",
+    trackId: null,
+    positionSamples: 0,
+    sampleRate: 48000,
+    engine: "audio",
+  };
+  const listeners = new Set<(state: TransportState) => void>();
+  const promises: (string | null)[] = [];
+  const loads: (string | null)[] = [];
+  const seeks: number[] = [];
+  const calls: string[] = [];
+  const emit = (patch: Partial<TransportState>) => {
+    state = { ...state, ...patch };
+    for (const listener of [...listeners]) listener(state);
+  };
+  const transport: Transport = {
+    getState: () => state,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    load(next: LoadedTrack | null) {
+      loads.push(next?.id ?? null);
+      calls.push(`load:${next?.id ?? null}`);
+      emit({ trackId: next?.id ?? null, status: "stopped", positionSamples: 0 });
+    },
+    play() {},
+    pause() {},
+    seek(position) {
+      seeks.push(position);
+      emit({ positionSamples: position });
+    },
+    setReturnToStart() {},
+    setNext(next) {
+      promises.push(next?.id ?? null);
+      calls.push(`next:${next?.id ?? null}`);
+    },
+  };
+  const backend = new MemoryBackend();
+  await backend.saveSettings({
+    ...DEFAULT_SETTINGS,
+    tracks: { ...DEFAULT_SETTINGS.tracks, endOfTrack: "playNext" },
+  });
+  const services = await boot(backend, "en", transport);
+  const doc = sampleProject(["/music/a.wav", "/music/b.wav", "/music/c.wav"]);
+  const [a, b, c] = doc.tracks as [Track, Track, Track];
+  act(() => {
+    useDocument.getState().reset(doc, true);
+    useDocument.getState().selectTrack(a.id);
+  });
+  renderHook(() => useTransportSync(), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <ServicesProvider value={services}>{children}</ServicesProvider>
+    ),
+  });
+  await waitFor(() => expect(promises.at(-1)).toBe(b.id));
+  return { emit, calls, loads, seeks, a, b, c };
+}
+
+test("the hook does not follow a track the user left", async () => {
+  const { emit, loads, b, c } = await handTransport();
+  act(() => useDocument.getState().selectTrack(c.id));
+  await waitFor(() => expect(loads.at(-1)).toBe(c.id));
+  // The engine moved on to B just before it heard of the new choice.
+  act(() => emit({ trackId: b.id, status: "playing" }));
+  expect(useDocument.getState().selectedTrackId).toBe(c.id);
+});
+
+test("deleting the next track at the switch stops cleanly at the end of the track before", async () => {
+  const { emit, calls, loads, seeks, a, b, c } = await handTransport();
+  await waitFor(() => expect(loads.at(-1)).toBe(a.id));
+  const aFrames = 2_880_000;
+  act(() => {
+    useDocument.getState().removeTrack(b.id);
+    emit({ trackId: b.id, status: "playing", positionSamples: 0 });
+  });
+  const ids = useDocument.getState().document.tracks.map((track) => track.id);
+  expect(useDocument.getState().selectedTrackId).toBe(a.id);
+  expect(ids).not.toContain(b.id);
+  expect(loads.at(-1)).toBe(a.id);
+  expect(seeks.at(-1)).toBe(aFrames);
+  // A load forgets the next track, so the new one is promised again after it.
+  await waitFor(() => expect(calls.at(-1)).toBe(`next:${c.id}`));
+  expect(calls.lastIndexOf(`next:${c.id}`)).toBeGreaterThan(calls.lastIndexOf(`load:${a.id}`));
+});
+
+test("after the next track is deleted at the switch, it is never promised again", async () => {
+  const { emit, calls, loads, a, b, c } = await handTransport();
+  await waitFor(() => expect(loads.at(-1)).toBe(a.id));
+  act(() => {
+    useDocument.getState().removeTrack(b.id);
+    emit({ trackId: b.id, status: "playing", positionSamples: 0 });
+  });
+  await waitFor(() => expect(calls.at(-1)).toBe(`next:${c.id}`));
+  expect(calls.slice(calls.lastIndexOf(`load:${a.id}`))).not.toContain(`next:${b.id}`);
+});

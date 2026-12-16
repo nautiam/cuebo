@@ -9,7 +9,7 @@ use tempfile::NamedTempFile;
 use crate::model::{validate, MediaSlot, Project, ProjectError};
 use crate::paths::{existing, relative_to, resolve_media};
 
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 const FORMAT: &str = "cuebo-project";
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -167,7 +167,7 @@ fn keep_mode(_temp: &Path, _target: &Path) -> Result<(), ProjectError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{EndOfTrack, Track};
+    use crate::model::{EndOfTrack, Track, Trigger, TriggerKind};
 
     fn fixture(name: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -198,13 +198,13 @@ mod tests {
     }
 
     #[test]
-    fn save_writes_version_2_and_end_of_track() {
+    fn save_writes_end_of_track() {
         let project = load(&fixture("project-v1.cuebo")).unwrap().project;
         let dir = tempfile::TempDir::new().unwrap();
         let path = dir.path().join("show.cuebo");
         save(&path, &project).unwrap();
         let json = raw(&path);
-        assert_eq!(json["schemaVersion"], 2);
+        assert_eq!(json["schemaVersion"], 3);
         for track in json["tracks"].as_array().unwrap() {
             assert_eq!(track.get("endOfTrack"), Some(&Value::Null));
         }
@@ -249,14 +249,98 @@ mod tests {
     }
 
     #[test]
-    fn version_3_is_newer() {
-        let mut json = raw(&fixture("project-v1.cuebo"));
-        json["schemaVersion"] = 3.into();
+    fn a_version_2_file_opens_with_no_triggers() {
+        let loaded = load(&fixture("project-v2.cuebo")).unwrap();
+        assert!(!loaded.project.cues.is_empty());
+        assert!(loaded.project.cues.iter().all(|cue| cue.trigger.is_none()));
+    }
+
+    #[test]
+    fn save_writes_version_3_and_null_triggers() {
+        let project = load(&fixture("project-v2.cuebo")).unwrap().project;
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("show.cuebo");
+        save(&path, &project).unwrap();
+        let json = raw(&path);
+        assert_eq!(json["schemaVersion"], 3);
+        for cue in json["cues"].as_array().unwrap() {
+            assert_eq!(cue.get("trigger"), Some(&Value::Null));
+        }
+    }
+
+    fn without_absolute_paths(mut json: Value) -> Value {
+        for track in json["tracks"].as_array_mut().unwrap() {
+            for slot in track["media"].as_object_mut().unwrap().values_mut() {
+                if let Some(media) = slot.as_object_mut() {
+                    media.remove("absolutePath");
+                }
+            }
+        }
+        json
+    }
+
+    #[test]
+    fn the_version_3_fixture_round_trips() {
+        let source = fixture("project-v3.cuebo");
+        let dir = tempfile::TempDir::new().unwrap();
+        fs::create_dir(dir.path().join("audio")).unwrap();
+        for name in ["Mở màn.wav", "tone.wav", "mono-44100.wav"] {
+            fs::write(dir.path().join("audio").join(name), b"audio").unwrap();
+        }
+        let path = dir.path().join("show.cuebo");
+        fs::copy(&source, &path).unwrap();
+
+        let loaded = load(&path).unwrap().project;
+        let triggers: Vec<_> = loaded.cues.iter().filter_map(|cue| cue.trigger).collect();
+        assert_eq!(
+            triggers,
+            [
+                Trigger {
+                    kind: TriggerKind::WithPrevious,
+                    delay_seconds: 0.5
+                },
+                Trigger {
+                    kind: TriggerKind::AfterPrevious,
+                    delay_seconds: 0.0
+                },
+            ]
+        );
+        save(&path, &loaded).unwrap();
+        assert_eq!(
+            without_absolute_paths(raw(&path)),
+            without_absolute_paths(raw(&source))
+        );
+    }
+
+    #[test]
+    fn version_4_is_newer() {
+        let mut json = raw(&fixture("project-v2.cuebo"));
+        json["schemaVersion"] = 4.into();
         let (_dir, path) = written(&json.to_string());
         assert!(matches!(
             load(&path),
-            Err(ProjectError::NewerVersion { found: 3 })
+            Err(ProjectError::NewerVersion { found: 4 })
         ));
+    }
+
+    #[test]
+    fn a_bad_trigger_is_invalid() {
+        let bad = [
+            serde_json::json!({ "kind": "later", "delaySeconds": 0 }),
+            serde_json::json!({ "kind": "withPrevious", "delaySeconds": -0.1 }),
+            serde_json::json!({ "kind": "afterPrevious", "delaySeconds": 3600.5 }),
+            serde_json::json!({ "kind": "withPrevious", "delaySeconds": "1" }),
+            serde_json::json!({ "kind": "withPrevious" }),
+        ];
+        for trigger in bad {
+            let mut json = raw(&fixture("project-v3.cuebo"));
+            json["cues"][1]["trigger"] = trigger.clone();
+            let (_dir, path) = written(&json.to_string());
+            assert!(
+                matches!(load(&path), Err(ProjectError::Invalid(_))),
+                "{trigger}"
+            );
+        }
     }
 
     #[test]

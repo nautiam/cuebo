@@ -495,6 +495,41 @@ plays the list scrolls to keep it in view.
 - Drag the edge of a column heading to make it wider or narrower. Cuebo remembers the
   width for every track and project.
 
+### Follow-on cues
+
+A cue can follow another one instead of sitting at a time of its own: it goes a set time
+after that cue, wherever that cue is. This is how a cue that must always come one second
+after another one, or after its fade, is kept right when the first one is moved.
+
+Turn on **TRIGGER and TRIGDELAY** in **Settings > Cues** (it is off at first) to get two
+more columns in the cue list:
+
+| Cell | What it holds |
+|---|---|
+| **TRIGGER** | **TC**: the cue has its own time, as every cue did until now. **F/O With**: the cue goes **TRIGDELAY** seconds after the cue it follows. **F/O After**: the cue goes after the fade of the cue it follows, plus **TRIGDELAY** seconds. |
+| **TRIGDELAY** | The delay in seconds, from 0 to 3600 (a comma works as the decimal point; empty is 0). It is blank, and Tab goes past it, for a TC cue. |
+
+- The cue a cue follows is the one right before it on the same track and of the same cue
+  type. The first cue of a type has none, so its TRIGGER offers only TC.
+- *F/O After* waits for the longer of the cue's fade up and fade down. If that cue's fade is
+  `+` (fade to the next cue), it counts as no fade.
+- A follower is always at least one frame after the cue it follows, and it never goes past
+  the next cue of the same type that is not a follower: it stops one frame before it.
+  Several followers that are squeezed together stay one frame apart.
+- Choosing F/O With or F/O After for a cue that already has a time sets TRIGDELAY to the
+  distance it has now, so the cue does not move. Choosing TC again leaves it where it is.
+- Delete the cue a cue follows and the follower becomes a TC cue, where it was.
+- Drag or nudge a follower while the cue it follows stays put, and its TRIGDELAY changes to
+  the new place; drag it before or onto that cue and it becomes a TC cue. Move both
+  together and the delay stays.
+- A new cue put between a cue and its follower becomes what the follower follows.
+  A pasted follower follows the cue before the place it is pasted at, or becomes a TC cue
+  if there is none. **Import Cues…** always makes TC cues, and **Export Cues…** writes the
+  time each cue is at, in the TIME column.
+- On the waveform, a line joins each follower to the cue it follows, in the cue type's
+  colour.
+- The two cells are not edited in [Show Mode](#show-mode), like the other cells.
+
 ### Keys for cues, copy and paste
 
 - **1 to 9 and 0** drop a cue of the first ten shown types at the playhead. Holding a key
@@ -594,6 +629,63 @@ to write, and the dialog says how many cues and files it will write.
 
 Exporting does not change the project: it is not an undo step and does not mark the project
 as changed. A CSV or TAB file made here can be read with **Import Cues…**.
+
+### Exporting markers for Reaper
+
+In the **Export Cues** dialog, the format **Reaper markers (CSV)** writes the cues as a list
+of markers that REAPER can read. The cue types, the tracks and **One file for each track**
+work as for a CSV file.
+
+- Each cue becomes one marker. Its name is the cue's number and then its label (`12 Intro`),
+  either of them alone if the other is empty. The markers are numbered `M1`, `M2`, … in
+  time order in each file.
+- A marker's time counts from the first sample of the music on its track. The track's
+  **Offset** and **Pre-roll** are not added. So in REAPER, put the audio file at the start of
+  the project (position 0), and the markers fall on the same moments in the music.
+- The file name ends with ` - Reaper.csv` (`Show - Reaper.csv`), so that it does not replace a
+  CSV file of the same name. It is written without a byte order mark.
+- The columns are `#`, `Name`, `Start`, `End` and `Length`. `Start` is written as `m:ss.mmm`
+  (minutes can go past 59); `End` and `Length` are empty, which is what a marker has.
+
+To bring the markers into REAPER, open **View > Region/Marker Manager** and use **Import**
+(to merge with the markers already there, or to replace them), or drag the `.csv` file onto
+that window.
+
+The layout of the file is worked out from REAPER's User Guide (v7.86); it has not yet been
+tried on REAPER itself. A Reaper file cannot be read back with **Import Cues…**.
+
+### Exporting an audio file with LTC
+
+The **⋯** menu above the track list has three items that write the selected track as a
+WAV file with timecode in it:
+
+| Menu item | What the file holds |
+|---|---|
+| **Export Audio File: LTC only…** | One channel: the LTC. |
+| **Export Audio File: LTC left…** | Two channels: LTC on the left, the music mixed to mono on the right. |
+| **Export Audio File: LTC right…** | Two channels: the music mixed to mono on the left, LTC on the right. |
+
+Each asks where to save, and suggests `<track name> LTC.wav`, `<track name> LTC left.wav`
+or `<track name> LTC right.wav`. A box with a progress bar and **Cancel** shows while the
+file is written. The items are off, with a line saying why, when the selected track has no
+music Cuebo can play.
+
+- The file is 24-bit WAV at the sample rate of the track's audio file. Nothing is
+  resampled. A mono music file stays as it is; a stereo one is mixed to mono as
+  (left + right) / 2.
+- The file starts at the start of the track's pre-roll, so its first LTC frame is the
+  track's offset minus its pre-roll (it wraps at 24 hours), and ends at the last sample of
+  the music. The music is silent during the pre-roll while the LTC runs.
+- The LTC level is the one in **Settings > Timecode**. The music keeps its own level: the
+  **OUT** volume does not apply. The LTC is the same, sample for sample, as the LTC Cuebo
+  plays for that track at that sample rate.
+- **Cancel**, or a failure such as a full disk or a folder that cannot be written, leaves no
+  file behind, not even a half-written one. Only one export runs at a time.
+- Exporting does not change the project, and works in [Show Mode](#show-mode) and while
+  music is playing; the music keeps playing.
+
+Use the file where something else must run alongside the timecode: in an editing program,
+or on another player, with the LTC going to the lighting desk.
 
 ## Backups
 

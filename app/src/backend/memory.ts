@@ -1,4 +1,6 @@
 import {
+  type AudioExportDone,
+  type AudioExportRequest,
   type AudioPort,
   type Backend,
   type BackendError,
@@ -13,6 +15,7 @@ import {
   SEMICOLON_REFUSED,
   type Settings,
   type Table,
+  type TableWriteOptions,
   type TemplateType,
 } from "./port";
 
@@ -86,6 +89,11 @@ function syntheticAnalysis(path: string): MediaAnalysis {
   };
 }
 
+// As the engine: a 24-bit WAV header and its 32-bit sizes.
+function fitsInWav(frames: number, channels: number): boolean {
+  return frames * channels * 3 + 68 <= 0xffff_ffff;
+}
+
 /** Stands in for the desktop shell in tests and when the UI runs in a plain browser. */
 export class MemoryBackend implements Backend {
   readonly audio: AudioPort | null = null;
@@ -98,11 +106,19 @@ export class MemoryBackend implements Backend {
   private media = new Map<string, MediaAnalysis | BackendError>();
   private missingMedia = new Set<string>();
   private tables = new Map<string, Table | BackendError>();
+  private boms = new Map<string, boolean>();
   private templates = new Map<string, TemplateType[] | BackendError>();
   private settings: Settings = structuredClone(DEFAULT_SETTINGS);
   private picks: (string | string[] | null)[] = [];
   private dropHandlers = new Set<(paths: string[]) => void>();
   private closeHandlers = new Set<() => Promise<boolean>>();
+  private exportLog: AudioExportRequest[] = [];
+  private audioFiles = new Set<string>();
+  private exporting = false;
+  private exportCancelled = false;
+  private exportGate: Promise<void> | null = null;
+  private exportEndGate: Promise<void> | null = null;
+  private exportFailure: BackendError | null = null;
 
   /** `backupOf` makes the file open as an automatic backup of that project. */
   seedProject(path: string, project: ProjectDocument, backupOf: string | null = null): void {
@@ -134,6 +150,48 @@ export class MemoryBackend implements Backend {
 
   seedTemplate(name: string, result: TemplateType[] | BackendError): void {
     this.templates.set(name, structuredClone(result));
+  }
+
+  /** Every audio export that started, oldest first. */
+  exports(): AudioExportRequest[] {
+    return structuredClone(this.exportLog);
+  }
+
+  /** The next audio export stops after its first progress report until the returned call. */
+  holdExports(): () => void {
+    let release: () => void = () => {};
+    this.exportGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return () => {
+      this.exportGate = null;
+      release();
+    };
+  }
+
+  /** Holds exports after they report 1, as the engine does while the file goes to disk. */
+  holdExportsAtEnd(): () => void {
+    let release: () => void = () => {};
+    this.exportEndGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return () => {
+      this.exportEndGate = null;
+      release();
+    };
+  }
+
+  /** A file already there, for an export that may not replace it. */
+  seedAudioFile(path: string): void {
+    this.audioFiles.add(path);
+  }
+
+  hasAudioFile(path: string): boolean {
+    return this.audioFiles.has(path);
+  }
+
+  failNextExport(error: BackendError): void {
+    this.exportFailure = error;
   }
 
   seedMedia(path: string, result: MediaAnalysis | BackendError): void {
@@ -212,12 +270,23 @@ export class MemoryBackend implements Backend {
     return structuredClone(stored);
   }
 
-  async writeTable(path: string, table: Table, mode: "replace" | "create"): Promise<void> {
+  async writeTable(
+    path: string,
+    table: Table,
+    mode: "replace" | "create",
+    options?: TableWriteOptions,
+  ): Promise<void> {
     if (table.delimiter === "semicolon") throw SEMICOLON_REFUSED;
     if (mode === "create" && this.tables.has(path)) {
       throw { code: "exists", message: `Already there: ${path}` } satisfies BackendError;
     }
     this.tables.set(path, structuredClone(table));
+    this.boms.set(path, options?.bom ?? table.delimiter === "comma");
+  }
+
+  /** Whether the last table written to `path` got a byte-order mark. */
+  writtenBom(path: string): boolean | undefined {
+    return this.boms.get(path);
   }
 
   async listTemplates(): Promise<string[]> {
@@ -295,6 +364,54 @@ export class MemoryBackend implements Backend {
 
   async pickFolder(): Promise<string | null> {
     return this.nextPick();
+  }
+
+  async pickAudioSavePath(_suggestedName: string): Promise<string | null> {
+    return this.nextPick();
+  }
+
+  async exportAudio(
+    request: AudioExportRequest,
+    onProgress: (fraction: number) => void,
+  ): Promise<AudioExportDone> {
+    if (this.exporting)
+      throw { code: "busy", message: "an export is running" } satisfies BackendError;
+    this.exporting = true;
+    this.exportCancelled = false;
+    try {
+      const failure = this.exportFailure;
+      this.exportFailure = null;
+      if (failure) throw failure;
+      if (!request.overwrite && this.audioFiles.has(request.outPath)) {
+        throw { code: "exists", message: "a file is already there" } satisfies BackendError;
+      }
+      const samples = request.track.preRollSamples + request.track.frames;
+      if (!fitsInWav(samples, request.layout === "ltcOnly" ? 1 : 2)) {
+        throw {
+          code: "tooLarge",
+          message: "past the 4 GB a WAV file can hold",
+        } satisfies BackendError;
+      }
+      this.exportLog.push(structuredClone(request));
+      for (const fraction of [0, 0.25, 0.5, 0.75]) {
+        onProgress(fraction);
+        await (this.exportGate ?? Promise.resolve());
+        if (this.exportCancelled) {
+          throw { code: "cancelled", message: "cancelled" } satisfies BackendError;
+        }
+      }
+      onProgress(1);
+      // Past this point a cancel comes too late.
+      await (this.exportEndGate ?? Promise.resolve());
+      this.audioFiles.add(request.outPath);
+      return { outPath: request.outPath, sampleRate: request.track.sampleRate, samples };
+    } finally {
+      this.exporting = false;
+    }
+  }
+
+  async cancelAudioExport(): Promise<void> {
+    this.exportCancelled = true;
   }
 
   onFilesDropped(handler: (paths: string[]) => void): () => void {

@@ -16,9 +16,8 @@ cpal = { version = "0.18.2", optional = true, features = ["realtime"] }
 midir = { version = "0.11", optional = true }
 spin_sleep = "1"
 thread-priority = "3"
-
-[dev-dependencies]
 hound = "3"
+tempfile = "3"
 
 [features]
 default = ["audio"]

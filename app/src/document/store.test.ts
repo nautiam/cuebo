@@ -164,6 +164,7 @@ function showProject() {
     { trackId: a, typeId, frame: 30 },
     { trackId: a, typeId, frame: 60 },
   ]);
+  useDocument.getState().setCueTrigger([c2 ?? ""], "withPrevious");
   useDocument.getState().addCues([{ trackId: a, typeId, frame: 90 }]);
   // Something to undo and something to redo.
   useDocument.getState().undo();
@@ -212,6 +213,8 @@ test("refuses every edit while show mode is on", async () => {
     removeCues: () => useDocument.getState().removeCues([c1, c2]),
     updateCue: () => useDocument.getState().updateCue(c1, { label: "changed" }),
     renumberCues: () => useDocument.getState().renumberCues([c1, c2], "1", "1"),
+    setCueTrigger: () => useDocument.getState().setCueTrigger([c2], "afterPrevious"),
+    setCueTriggerDelay: () => useDocument.getState().setCueTriggerDelay([c2], 2),
     importCues: () => useDocument.getState().importCues(result, mapping),
     pasteClip: () => useDocument.getState().pasteClip(clip, b, 500, null),
   };
@@ -277,4 +280,101 @@ test("still selects tracks and cues while show mode is on", async () => {
   useDocument.getState().reset(other, true);
   expect(useDocument.getState().document).toBe(other);
   await setShowMode(false);
+});
+
+function followerProject() {
+  const store = useDocument.getState();
+  const trackId = store.addTrack(input);
+  const typeId = useDocument.getState().document.cueTypes[0]?.id ?? "";
+  const [a, b] = useDocument.getState().addCues([
+    { trackId, typeId, frame: 30 },
+    { trackId, typeId, frame: 45 },
+  ]);
+  if (!a || !b) throw new Error("no cues");
+  return { trackId, typeId, a, b };
+}
+
+const cueAt = (id: string) => useDocument.getState().document.cues.find((cue) => cue.id === id);
+
+test("trigger_edits_are_one_undo_step", () => {
+  const { a, b } = followerProject();
+  useDocument.getState().setCueTrigger([b], "withPrevious");
+  expect(cueAt(b)?.trigger).toEqual({ kind: "withPrevious", delaySeconds: 0.5 });
+  useDocument.getState().moveCues([a], 30, null);
+  expect([cueAt(a)?.frame, cueAt(b)?.frame]).toEqual([60, 75]);
+  useDocument.getState().undo();
+  expect([cueAt(a)?.frame, cueAt(b)?.frame]).toEqual([30, 45]);
+  useDocument.getState().setCueTriggerDelay([b], 2);
+  expect(cueAt(b)?.frame).toBe(90);
+  useDocument.getState().undo();
+  expect(cueAt(b)).toMatchObject({ frame: 45, trigger: { delaySeconds: 0.5 } });
+  useDocument.getState().undo();
+  expect(cueAt(b)?.trigger).toBeNull();
+});
+
+test("show_mode_refuses_trigger_edits", async () => {
+  const { b } = followerProject();
+  const history = useDocument.getState().history;
+  await setShowMode(true);
+  expect(useDocument.getState().setCueTrigger([b], "withPrevious")).toBeUndefined();
+  expect(useDocument.getState().setCueTriggerDelay([b], 2)).toBeUndefined();
+  expect(useDocument.getState().history).toBe(history);
+  await setShowMode(false);
+});
+
+test("opening_a_file_does_not_mark_it_dirty", () => {
+  const { a, b } = followerProject();
+  const opened = useDocument.getState().document;
+  // As a file might hold it: the follower's frame does not match its delay.
+  const file = {
+    ...opened,
+    cues: opened.cues.map((cue) =>
+      cue.id === b ? { ...cue, trigger: { kind: "withPrevious" as const, delaySeconds: 1 } } : cue,
+    ),
+  };
+  useDocument.getState().reset(file, true);
+  expect(cueAt(b)?.frame).toBe(60);
+  expect(cueAt(a)?.frame).toBe(30);
+  expect(useDocument.getState().dirty).toBe(false);
+  expect(useDocument.getState().canUndo).toBe(false);
+});
+
+test("pasted_follower_with_no_cue_before_is_tc", () => {
+  const { a, b } = followerProject();
+  useDocument.getState().setCueTrigger([b], "withPrevious");
+  const clip = useDocument.getState().copyClip([a, b]);
+  if (!clip) throw new Error("no clip");
+  expect(clip.cues[1]?.trigger).toEqual({ kind: "withPrevious", delaySeconds: 0.5 });
+  const other = useDocument.getState().addTrack(input);
+  // Only the follower: with nothing before it on the new track it becomes a TC cue.
+  const lone = { ...clip, cues: clip.cues.slice(1).map((cue) => ({ ...cue, offsetFrames: 0 })) };
+  const { ids } = useDocument.getState().pasteClip(lone, other, 300, null);
+  expect(cueAt(ids[0] ?? "")).toMatchObject({ frame: 300, trigger: null });
+  // With its anchor it follows the pasted anchor.
+  const both = useDocument.getState().pasteClip(clip, other, 600, null).ids;
+  expect(cueAt(both[1] ?? "")).toMatchObject({ frame: 615, trigger: { delaySeconds: 0.5 } });
+});
+
+test("one_undo_after_a_frame_rate_change_restores_a_packed_chain", () => {
+  const store = useDocument.getState();
+  const trackId = store.addTrack(input);
+  const typeId = useDocument.getState().document.cueTypes[0]?.id ?? "";
+  const [p, q, ...followers] = useDocument
+    .getState()
+    .addCues([100, 103, 101, 102, 103, 104, 105].map((frame) => ({ trackId, typeId, frame })));
+  useDocument.getState().setCueTrigger(followers, "withPrevious");
+  useDocument.getState().setCueTriggerDelay(followers, 0);
+  // Five followers of P packed one frame apart, past the TC cue Q three frames after P.
+  expect([p, q, ...followers].map((id) => cueAt(id ?? "")?.frame)).toEqual([
+    100, 103, 101, 102, 103, 104, 105,
+  ]);
+  const before = useDocument.getState().document;
+
+  useDocument
+    .getState()
+    .setTrackTiming(trackId, { frameRate: "24", offsetFrames: 0, preRollSeconds: 0 });
+  expect(useDocument.getState().document).not.toEqual(before);
+  useDocument.getState().undo();
+  expect(useDocument.getState().document).toEqual(before);
+  expect(useDocument.getState().canUndo).toBe(true);
 });

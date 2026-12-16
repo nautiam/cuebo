@@ -15,10 +15,18 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import type { Cue, CueType, SizedColumn, Track } from "../backend/port";
-import { type CellMove, type CellProblem, commitCell, nextCell, shownCells } from "../cues/cells";
+import {
+  type CellMove,
+  type CellProblem,
+  commitCell,
+  isSkipped,
+  nextCell,
+  shownCells,
+} from "../cues/cells";
 import { beginEdit, type CueCell, endEdit, useCueSession } from "../cues/session";
 import { currentCueIndex, trackCues } from "../document/cueQueries";
 import { formatFade } from "../document/cueText";
+import { anchorsOf } from "../document/followers";
 import { useDocument } from "../document/store";
 import { useServices } from "../services";
 import { updateSection, useSettings } from "../settings/store";
@@ -44,6 +52,8 @@ const DEFAULT_WIDTHS: Record<SizedColumn, number> = {
   type: 64,
   fade: 40,
   note: 56,
+  trigger: 72,
+  trigDelay: 64,
 };
 // All columns at their default widths fit the side panel.
 const LABEL_MIN_WIDTH = 72;
@@ -51,11 +61,16 @@ const ROW_HEIGHTS = { small: 22, medium: 28, large: 36 } as const;
 // Rows drawn beyond the viewport so a quick scroll does not show blanks.
 const OVERSCAN = 10;
 
-function cellText(cue: Cue, cell: CueCell): string {
+function cellText(cue: Cue, cell: CueCell, tc: string): string {
   if (cell === "number") return cue.number ?? "";
   if (cell === "fade") return formatFade(cue);
+  if (cell === "trigger") return cue.trigger ? TRIGGER_NAMES[cue.trigger.kind] : tc;
+  if (cell === "trigDelay")
+    return cue.trigger ? String(Math.round(cue.trigger.delaySeconds * 10) / 10) : "";
   return cue[cell];
 }
+
+const TRIGGER_NAMES = { withPrevious: "F/O With", afterPrevious: "F/O After" } as const;
 
 function timecodeOf(cue: Cue, track: Track): string {
   const frame = wrapFrame(cue.frame + track.offsetFrames, track.frameRate);
@@ -104,7 +119,7 @@ export function CueList() {
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const cells = useMemo(() => shownCells(settings.columns), [settings.columns]);
   const columns: Column[] = useMemo(() => {
-    const tail = cells.filter((cell) => cell === "fade" || cell === "note");
+    const tail = cells.filter((cell) => cell !== "number" && cell !== "label");
     return [
       "time",
       ...(cells.includes("number") ? (["number"] as const) : []),
@@ -163,7 +178,9 @@ export function CueList() {
 
   const move = useCallback((from: { cueId: string; cell: CueCell }, direction: CellMove) => {
     const { cueIds: ids, cells: shown, transport: audio } = latest.current;
-    const next = nextCell(ids, shown, from, direction);
+    let next = nextCell(ids, shown, from, direction);
+    // A blank TRIGDELAY has nothing to type: go on to the cell after it.
+    while (next && isSkipped(next.cueId, next.cell)) next = nextCell(ids, shown, next, direction);
     if (next && beginEdit(next.cueId, next.cell, { transport: audio })) return;
     endEdit({ transport: audio });
     rows.current.get(from.cueId)?.querySelector<HTMLElement>(`[data-cell="${from.cell}"]`)?.focus();
@@ -407,7 +424,7 @@ const CueRow = memo(function CueRow(props: CueRowProps) {
                 onMove={props.onMove}
               />
             ) : (
-              cellText(cue, column)
+              cellText(cue, column, t("cueList.trigger.tc"))
             )}
           </td>
         );
@@ -427,13 +444,24 @@ function CellEditor({ cue, cell, label, onMove }: CellEditorProps) {
   const { t } = useTranslation();
   const { transport } = useServices();
   const [problem, setProblem] = useState<CellProblem | null>(null);
-  const input = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLInputElement & HTMLSelectElement>(null);
   const finished = useRef(false);
+  // An untouched cell saves nothing: its text may be rounded, as TRIGDELAY is.
+  const [opened] = useState(() =>
+    cell === "trigger" ? (cue.trigger?.kind ?? "tc") : cellText(cue, cell, ""),
+  );
+  const save = () => {
+    const text = input.current?.value ?? "";
+    return text === opened ? null : commitCell(cue.id, cell, text);
+  };
   const from = { cueId: cue.id, cell };
+  // The first cue of its type has nothing to follow.
+  const canFollow =
+    cell === "trigger" && anchorsOf(useDocument.getState().document, [cue.id]).has(cue.id);
 
   useEffect(() => {
     input.current?.focus();
-    input.current?.select();
+    input.current?.select?.();
   }, []);
 
   const close = () => {
@@ -443,14 +471,16 @@ function CellEditor({ cue, cell, label, onMove }: CellEditorProps) {
     owner?.focus();
   };
   const apply = (): boolean => {
-    const found = commitCell(cue.id, cell, input.current?.value ?? "");
+    const found = save();
     setProblem(found);
     return found === null;
   };
 
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement | HTMLSelectElement>) => {
     // Enter or an arrow here confirms what an input method is still composing.
     if (event.nativeEvent.isComposing) return;
+    // In the TRIGGER list the arrows pick an option; Enter or Tab leaves, as in other cells.
+    if (cell === "trigger" && (event.key === "ArrowUp" || event.key === "ArrowDown")) return;
     const direction: CellMove | null =
       event.key === "Tab"
         ? event.shiftKey
@@ -476,27 +506,38 @@ function CellEditor({ cue, cell, label, onMove }: CellEditorProps) {
     }
   };
 
+  const common = {
+    className: "cue-list-input",
+    "aria-label": label,
+    "aria-invalid": problem ? (true as const) : undefined,
+    onKeyDown,
+    onClick: (event: { stopPropagation(): void }) => event.stopPropagation(),
+    onDoubleClick: (event: { stopPropagation(): void }) => event.stopPropagation(),
+    onBlur: () => {
+      // Leaving the cell keeps a good value and drops a refused one.
+      // The whole window lost focus: the cell stays open for when it comes back.
+      if (finished.current || !document.hasFocus()) return;
+      save();
+      finished.current = true;
+      endEdit({ transport });
+    },
+  };
+
   return (
     <>
-      <input
-        ref={input}
-        type="text"
-        className="cue-list-input"
-        aria-label={label}
-        aria-invalid={problem ? true : undefined}
-        defaultValue={cellText(cue, cell)}
-        onKeyDown={onKeyDown}
-        onClick={(event) => event.stopPropagation()}
-        onDoubleClick={(event) => event.stopPropagation()}
-        onBlur={() => {
-          // Leaving the cell keeps a good value and drops a refused one.
-          // The whole window lost focus: the cell stays open for when it comes back.
-          if (finished.current || !document.hasFocus()) return;
-          commitCell(cue.id, cell, input.current?.value ?? "");
-          finished.current = true;
-          endEdit({ transport });
-        }}
-      />
+      {cell === "trigger" ? (
+        <select ref={input} defaultValue={opened} {...common}>
+          <option value="tc">{t("cueList.trigger.tc")}</option>
+          {canFollow ? (
+            <>
+              <option value="withPrevious">{t("cueList.trigger.withPrevious")}</option>
+              <option value="afterPrevious">{t("cueList.trigger.afterPrevious")}</option>
+            </>
+          ) : null}
+        </select>
+      ) : (
+        <input ref={input} type="text" defaultValue={opened} {...common} />
+      )}
       {problem ? (
         <span className="cue-list-problem" role="alert">
           {t(`cueList.problems.${problem}`)}

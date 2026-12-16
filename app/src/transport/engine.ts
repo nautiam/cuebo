@@ -6,10 +6,9 @@ import type {
   EngineTransportState,
 } from "../backend/port";
 import { useEngineStatus } from "./engineStatus";
-import type { LoadedTrack, Transport, TransportState } from "./port";
+import { type LoadedTrack, MAX_PROMISED_TRACKS, type Transport, type TransportState } from "./port";
 
 const IDLE_SAMPLE_RATE = 48000;
-const MAX_PROMISED = 4;
 
 const engineOf = (status: EngineStatus | null): TransportState["engine"] =>
   status?.device ? "audio" : "none";
@@ -182,7 +181,9 @@ export function createEngineTransport(
     setNext(next, endAction) {
       // A stop promise keeps the others: the engine may have moved on before it arrived.
       if (next && endAction !== "stop") {
-        promised = [...promised.filter((one) => one.id !== next.id), next].slice(-MAX_PROMISED);
+        promised = [...promised.filter((one) => one.id !== next.id), next].slice(
+          -MAX_PROMISED_TRACKS,
+        );
       }
       const wanted = next && engineTrack(next);
       if (sent && sent.endAction === endAction && sameTrack(sent.next, wanted)) return;

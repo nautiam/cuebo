@@ -133,7 +133,9 @@
     "invalidName": "Tên này không dùng làm tên file được.",
     "tooLarge": "File quá lớn: tối đa 8 MB và 50.000 dòng.",
     "notText": "File này không phải văn bản.",
-    "backingUp": "Không sao lưu được dự án"
+    "backingUp": "Không sao lưu được dự án",
+    "notFound": "Không tìm thấy file nhạc.",
+    "busy": "Một lần xuất file âm thanh khác vẫn đang chạy."
   },
   "trackDialog": {
     "newTitle": "Track mới",
@@ -218,7 +220,8 @@
       "moveUp": "Đưa {{column}} lên",
       "moveDown": "Đưa {{column}} xuống",
       "resetOrder": "Đặt lại thứ tự",
-      "resetWidths": "Đặt lại độ rộng"
+      "resetWidths": "Đặt lại độ rộng",
+      "triggerColumns": "TRIGGER và TRIGDELAY"
     },
     "backup": "Sao lưu",
     "backupOptions": {
@@ -283,7 +286,8 @@
     "audioFilter": "File nhạc",
     "tableFilter": "Bảng",
     "csvFilter": "CSV",
-    "tabFilter": "TAB"
+    "tabFilter": "TAB",
+    "wavFilter": "Âm thanh WAV"
   },
   "cueList": {
     "label": "Danh sách cue",
@@ -295,14 +299,22 @@
       "type": "LOẠI CUE",
       "label": "NHÃN",
       "fade": "FADE",
-      "note": "GHI CHÚ"
+      "note": "GHI CHÚ",
+      "trigger": "TRIGGER",
+      "trigDelay": "TRIGDELAY"
     },
     "resize": "Đổi độ rộng cột {{column}}",
     "problems": {
       "number": "Viết số cue dạng 12 hoặc 12.5.",
       "fadeFormat": "Viết fade dạng 2, 1/2 hoặc +.",
       "fadeRange": "Fade dài tối đa 3600 giây.",
-      "locked": "Loại của cue này đã khóa."
+      "locked": "Loại của cue này đã khóa.",
+      "trigDelay": "Ghi độ trễ bằng giây, từ 0 đến 3600."
+    },
+    "trigger": {
+      "tc": "TC",
+      "withPrevious": "F/O With",
+      "afterPrevious": "F/O After"
     }
   },
   "goToCue": {
@@ -487,7 +499,11 @@
     "writtenBefore_one": "Đã ghi {{count}} file trước đó.",
     "writtenBefore_other": "Đã ghi {{count}} file trước đó.",
     "keepOne": "Giữ nguyên",
-    "pickFailed": "Hộp thoại chọn file lỗi: {{reason}}"
+    "pickFailed": "Hộp thoại chọn file lỗi: {{reason}}",
+    "reaper": {
+      "format": "Marker cho Reaper (CSV)",
+      "hint": "Thời gian tính từ đầu nhạc của mỗi track: đặt file nhạc ở đầu project REAPER, rồi nhập file này trong Region/Marker Manager."
+    }
   },
   "showMode": {
     "title": "Show Mode",
@@ -499,5 +515,20 @@
     "quit": "Thoát",
     "cancel": "Hủy",
     "locked": "Bị khóa bởi Show Mode"
+  },
+  "audioExport": {
+    "title": "Xuất file âm thanh",
+    "ltcOnly": "Xuất file âm thanh: chỉ LTC…",
+    "ltcLeft": "Xuất file âm thanh: LTC bên trái…",
+    "ltcRight": "Xuất file âm thanh: LTC bên phải…",
+    "needsMusic": "Xuất file âm thanh cần một track có nhạc để phát.",
+    "writing": "Đang ghi {{name}}…",
+    "flushing": "Đang ghi file xuống đĩa…",
+    "progress": "Tiến độ xuất",
+    "cancel": "Hủy",
+    "close": "Đóng",
+    "done": "Đã ghi {{name}}.",
+    "exists": "Đã có một file tên {{name}}. Hãy chọn tên khác.",
+    "tooLarge": "File sẽ vượt 4 GB, quá mức một file WAV chứa được."
   }
 }
