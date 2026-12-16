@@ -28,6 +28,17 @@ impl LoadedTrack {
     }
 }
 
+/// What happens when the current track ends while a next one is set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EndAction {
+    Stop,
+    PlayNext,
+    Advance,
+}
+
+/// Tracks one command can hand back: a `Load` replaces the current track and the next.
+pub type Replaced = [Option<Arc<LoadedTrack>>; 2];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
     Stopped,
@@ -54,6 +65,11 @@ pub enum Command {
         seq: u64,
         enabled: bool,
     },
+    /// The track to go on to at the end; a `Load` clears it. Its media may still be decoding.
+    Next {
+        track: Option<Arc<LoadedTrack>>,
+        end: EndAction,
+    },
     Routing([ChannelSource; MAX_CHANNELS]),
     Gains {
         music: f32,
@@ -70,6 +86,8 @@ pub struct Snapshot {
     pub position: i64,
     /// Goes up at every break in the sound: load, play, seek, pause, the end.
     pub generation: u64,
+    /// Goes up at every switch to the next track at the end.
+    pub advances: u64,
 }
 
 /// The music still sounding after a pause, read on from where it stopped.
@@ -83,6 +101,11 @@ pub struct Core {
     rate: u32,
     channels: usize,
     track: Option<Arc<LoadedTrack>>,
+    next: Option<Arc<LoadedTrack>>,
+    end: EndAction,
+    /// The track a switch left, until the audio side hands it back.
+    released: Option<Arc<LoadedTrack>>,
+    advances: u64,
     status: Status,
     position: i64,
     seq: u64,
@@ -114,6 +137,10 @@ impl Core {
             rate: engine_rate,
             channels: channels.max(1),
             track: None,
+            next: None,
+            end: EndAction::Stop,
+            released: None,
+            advances: 0,
             status: Status::Stopped,
             position: 0,
             seq: 0,
@@ -140,11 +167,17 @@ impl Core {
             status: self.status,
             position: self.position,
             generation: self.generation,
+            advances: self.advances,
         }
     }
 
-    /// Hands back the track a `Load` replaced, to be dropped away from the audio thread.
-    pub fn apply(&mut self, command: Command) -> Option<Arc<LoadedTrack>> {
+    /// The track the last switch left, to be dropped away from the audio thread.
+    pub fn take_released(&mut self) -> Option<Arc<LoadedTrack>> {
+        self.released.take()
+    }
+
+    /// Hands back the tracks a command replaced, to be dropped away from the audio thread.
+    pub fn apply(&mut self, command: Command) -> Replaced {
         match command {
             Command::Load { seq, track } => {
                 self.seq = seq;
@@ -154,7 +187,11 @@ impl Core {
                 self.position = self.first();
                 self.started_from = self.position;
                 self.generation += 1;
-                return old;
+                return [old, self.next.take()];
+            }
+            Command::Next { track, end } => {
+                self.end = end;
+                return [std::mem::replace(&mut self.next, track), None];
             }
             Command::Play { seq } => {
                 self.seq = seq;
@@ -184,7 +221,7 @@ impl Core {
                 self.ltc_gain = ltc;
             }
         }
-        None
+        [None, None]
     }
 
     fn first(&self) -> i64 {
@@ -236,7 +273,11 @@ impl Core {
         // The fade-in starts from silence, so the volume can jump to its target unheard.
         self.music_gain = self.music_target;
         self.faded_in = 0;
-        self.ltc_from = match &self.track {
+        self.ltc_from = self.next_frame_edge();
+    }
+
+    fn next_frame_edge(&self) -> i64 {
+        match &self.track {
             Some(track) => {
                 let frame = frame_at_sample(self.position, self.rate, track.rate);
                 let edge = sample_at_frame(frame, self.rate, track.rate);
@@ -247,7 +288,31 @@ impl Core {
                 }
             }
             None => self.position,
-        };
+        }
+    }
+
+    // At the end of the track, with a next one set: carry on into it, or wait at its start.
+    fn switch(&mut self) -> bool {
+        if self.end == EndAction::Stop || self.next.is_none() {
+            return false;
+        }
+        let next = self.next.take();
+        // Freed here, a track left in the slot would be dropped on the audio thread.
+        debug_assert!(self.released.is_none());
+        self.released = std::mem::replace(&mut self.track, next);
+        self.advances += 1;
+        self.generation += 1;
+        self.position = self.first();
+        self.started_from = self.position;
+        let plays = self.track.as_ref().is_some_and(|track| track.plays());
+        if self.end == EndAction::PlayNext && plays {
+            // No fade-in: the next track starts as written, right after the last one.
+            self.faded_in = self.ramp;
+            self.ltc_from = self.next_frame_edge();
+        } else {
+            self.status = Status::Stopped;
+        }
+        true
     }
 
     fn fade_in_level(&self, done: usize) -> f32 {
@@ -283,7 +348,10 @@ impl Core {
             self.right[..n].fill(0.0);
             self.ltc[..n].fill(0.0);
             if self.status == Status::Playing {
-                self.render_playing(n);
+                let mut done = 0;
+                while done < n && self.status == Status::Playing {
+                    done += self.render_playing(done, n - done);
+                }
             } else {
                 self.render_tail(n);
             }
@@ -300,24 +368,25 @@ impl Core {
 
     // The track is taken out and put back so that it can be read while `self` changes,
     // with no reference count touched on the audio thread.
-    fn render_playing(&mut self, n: usize) {
+    // Renders up to `n` frames from `at` in the block; stops early at the end of the track.
+    fn render_playing(&mut self, at: usize, n: usize) -> usize {
         let Some(track) = self.track.take() else {
-            return;
+            return n;
         };
         let active = (track.frames - self.position).clamp(0, n as i64) as usize;
         if let Some(media) = &track.media {
             for i in 0..active {
                 let (l, r) = sample(media, self.position + i as i64);
                 let level = self.next_gain() * self.fade_in_level(self.faded_in + i);
-                self.left[i] = l * level;
-                self.right[i] = r * level;
+                self.left[at + i] = l * level;
+                self.right[at + i] = r * level;
             }
         }
         self.faded_in = (self.faded_in + active).min(self.ramp);
         let skip = (self.ltc_from - self.position).clamp(0, active as i64) as usize;
         if skip < active && self.ltc_gain != 0.0 {
             render_ltc(
-                &mut self.ltc[skip..active],
+                &mut self.ltc[at + skip..at + active],
                 self.position + skip as i64,
                 track.offset_frames,
                 self.rate,
@@ -326,10 +395,13 @@ impl Core {
             );
         }
         self.position += active as i64;
-        if self.position >= track.frames {
-            self.stop(Status::Stopped, track.frames);
-        }
+        let ended = self.position >= track.frames;
         self.track = Some(track);
+        if ended && !self.switch() {
+            let frames = self.last();
+            self.stop(Status::Stopped, frames);
+        }
+        active
     }
 
     fn render_tail(&mut self, n: usize) {
@@ -368,5 +440,310 @@ fn sample(media: &Media, position: i64) -> (f32, f32) {
     match usize::try_from(position) {
         Ok(at) if at < media.left.len() => (media.left[at], media.right[at]),
         _ => (0.0, 0.0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use timecode::ltc::LtcDecoder;
+    use timecode::Timecode;
+
+    const SR: u32 = 48_000;
+
+    fn counting(from: f32, len: usize) -> Media {
+        let values: Vec<f32> = (0..len).map(|i| from + i as f32).collect();
+        Media {
+            sample_rate: SR,
+            right: values.clone().into_boxed_slice(),
+            left: values.into_boxed_slice(),
+        }
+    }
+
+    fn track(id: &str, media: Option<Media>, frames: i64, pre_roll: i64) -> Arc<LoadedTrack> {
+        Arc::new(LoadedTrack {
+            id: id.into(),
+            media: media.map(Arc::new),
+            frames,
+            pre_roll,
+            rate: FrameRate::F30,
+            offset_frames: 0,
+        })
+    }
+
+    fn music(id: &str, from: f32, len: usize, pre_roll: i64) -> Arc<LoadedTrack> {
+        track(id, Some(counting(from, len)), len as i64, pre_roll)
+    }
+
+    fn core() -> Core {
+        let mut core = Core::new(SR, 2);
+        core.apply(Command::Gains {
+            music: 1.0,
+            ltc: 0.0,
+        });
+        core
+    }
+
+    fn load(core: &mut Core, track: &Arc<LoadedTrack>) {
+        core.apply(Command::Load {
+            seq: 1,
+            track: Some(track.clone()),
+        });
+    }
+
+    fn next(
+        core: &mut Core,
+        track: &Arc<LoadedTrack>,
+        end: EndAction,
+    ) -> [Option<Arc<LoadedTrack>>; 2] {
+        core.apply(Command::Next {
+            track: Some(track.clone()),
+            end,
+        })
+    }
+
+    /// The left channel of `frames` frames, rendered in blocks of `block`.
+    fn left(core: &mut Core, frames: usize, block: usize) -> Vec<f32> {
+        let mut all = Vec::new();
+        let mut out = vec![0.0; block * 2];
+        while all.len() < frames {
+            core.render(&mut out);
+            all.extend(out.iter().step_by(2));
+        }
+        all.truncate(frames);
+        all
+    }
+
+    fn counted(range: std::ops::RangeInclusive<i32>) -> Vec<f32> {
+        range.map(|v| v as f32).collect()
+    }
+
+    #[test]
+    fn play_next_continues_on_the_next_sample() {
+        let mut core = core();
+        load(&mut core, &music("a", 1.0, 1000, 0));
+        next(&mut core, &music("b", 2001.0, 500, 0), EndAction::PlayNext);
+        core.apply(Command::Play { seq: 2 });
+        let heard = left(&mut core, 1500, 256);
+        let mut expected = counted(1..=1000);
+        expected.extend(counted(2001..=2500));
+        // The fade-in of the first play shapes A's opening samples only.
+        let ramp = core.ramp;
+        assert_eq!(heard[ramp..], expected[ramp..]);
+        assert_eq!(core.snapshot().advances, 1);
+    }
+
+    #[test]
+    fn the_next_pre_roll_is_silent_then_the_music_starts() {
+        let mut core = core();
+        load(&mut core, &music("a", 1.0, 1000, 0));
+        next(
+            &mut core,
+            &music("b", 2001.0, 500, 480),
+            EndAction::PlayNext,
+        );
+        core.apply(Command::Play { seq: 2 });
+        let heard = left(&mut core, 1980, 256);
+        let ramp = core.ramp;
+        assert_eq!(heard[ramp..1000], counted(1..=1000)[ramp..]);
+        assert!(heard[1000..1480].iter().all(|&v| v == 0.0));
+        assert_eq!(heard[1480..], counted(2001..=2500)[..]);
+    }
+
+    #[test]
+    fn ltc_after_the_switch_is_the_next_tracks_timecode() {
+        let rate = FrameRate::F30;
+        let at = |tc: &str| {
+            Timecode::parse(tc, rate)
+                .unwrap()
+                .to_frame_number(rate)
+                .unwrap()
+        };
+        let a = Arc::new(LoadedTrack {
+            id: "a".into(),
+            media: Some(Arc::new(counting(0.0, 24_000))),
+            frames: 24_000,
+            pre_roll: 0,
+            rate,
+            offset_frames: at("01:00:00:00"),
+        });
+        let b = Arc::new(LoadedTrack {
+            id: "b".into(),
+            media: Some(Arc::new(counting(0.0, 24_000))),
+            frames: 24_000,
+            pre_roll: 9_600,
+            rate,
+            offset_frames: at("02:00:00:00"),
+        });
+        let mut core = Core::new(SR, 1);
+        let mut routes = [ChannelSource::Mute; MAX_CHANNELS];
+        routes[0] = ChannelSource::Ltc;
+        core.apply(Command::Routing(routes));
+        core.apply(Command::Gains {
+            music: 1.0,
+            ltc: 0.5,
+        });
+        load(&mut core, &a);
+        next(&mut core, &b, EndAction::PlayNext);
+        core.apply(Command::Play { seq: 2 });
+        let mut ltc = Vec::new();
+        let mut out = vec![0.0; 1000];
+        while ltc.len() < 24_000 + 9_600 + 24_000 {
+            core.render(&mut out);
+            ltc.extend_from_slice(&out);
+        }
+        let frames = LtcDecoder::new(SR).push(&ltc);
+        let names: Vec<(u64, String)> = frames
+            .iter()
+            .map(|f| (f.end_sample, f.timecode.to_string()))
+            .collect();
+        let before: Vec<&str> = names
+            .iter()
+            .filter(|(end, _)| *end <= 24_000)
+            .map(|(_, n)| n.as_str())
+            .collect();
+        let after: Vec<&str> = names
+            .iter()
+            .filter(|(end, _)| *end > 24_000)
+            .map(|(_, n)| n.as_str())
+            .collect();
+        assert_eq!(before.last(), Some(&"01:00:00:14"), "{names:?}");
+        assert_eq!(after.first(), Some(&"01:59:59:24"), "{names:?}");
+        assert_eq!(
+            names.iter().find(|(end, _)| *end > 24_000).unwrap().0,
+            24_000 + 1_600
+        );
+        for pair in after.windows(2) {
+            let (x, y) = (
+                Timecode::parse(pair[0], rate)
+                    .unwrap()
+                    .to_frame_number(rate)
+                    .unwrap(),
+                Timecode::parse(pair[1], rate)
+                    .unwrap()
+                    .to_frame_number(rate)
+                    .unwrap(),
+            );
+            assert_eq!(y, x + 1, "{names:?}");
+        }
+        assert!(after.len() >= 6 + 15 - 2, "{names:?}");
+    }
+
+    #[test]
+    fn advance_stops_at_the_start_of_the_next_track() {
+        let mut core = core();
+        load(&mut core, &music("a", 1.0, 1000, 0));
+        next(&mut core, &music("b", 2001.0, 500, 480), EndAction::Advance);
+        core.apply(Command::Play { seq: 2 });
+        let heard = left(&mut core, 2000, 256);
+        assert!(heard[1000..].iter().all(|&v| v == 0.0));
+        let snapshot = core.snapshot();
+        assert_eq!(snapshot.status, Status::Stopped);
+        assert_eq!(snapshot.position, -480);
+        assert_eq!(snapshot.advances, 1);
+    }
+
+    #[test]
+    fn advance_ignores_return_to_start() {
+        let mut core = core();
+        load(&mut core, &music("a", 1.0, 1000, 0));
+        core.apply(Command::ReturnToStart {
+            seq: 2,
+            enabled: true,
+        });
+        core.apply(Command::Seek {
+            seq: 3,
+            position: 300,
+        });
+        next(&mut core, &music("b", 2001.0, 500, 480), EndAction::Advance);
+        core.apply(Command::Play { seq: 4 });
+        left(&mut core, 1000, 256);
+        let snapshot = core.snapshot();
+        assert_eq!(snapshot.status, Status::Stopped);
+        assert_eq!(snapshot.position, -480);
+    }
+
+    #[test]
+    fn stop_keeps_todays_end() {
+        let mut core = core();
+        load(&mut core, &music("a", 1.0, 1000, 0));
+        next(&mut core, &music("b", 2001.0, 500, 0), EndAction::Stop);
+        core.apply(Command::Play { seq: 2 });
+        let heard = left(&mut core, 1500, 256);
+        assert!(heard[1000..].iter().all(|&v| v == 0.0));
+        let snapshot = core.snapshot();
+        assert_eq!(snapshot.status, Status::Stopped);
+        assert_eq!(snapshot.position, 1000);
+        assert_eq!(snapshot.advances, 0);
+    }
+
+    #[test]
+    fn a_load_clears_the_next_track() {
+        let mut core = core();
+        load(&mut core, &music("a", 1.0, 1000, 0));
+        let b = music("b", 2001.0, 500, 0);
+        next(&mut core, &b, EndAction::PlayNext);
+        let returned = core.apply(Command::Load {
+            seq: 2,
+            track: Some(music("c", 3001.0, 400, 0)),
+        });
+        assert!(returned
+            .iter()
+            .flatten()
+            .any(|track| Arc::ptr_eq(track, &b)));
+        core.apply(Command::Play { seq: 3 });
+        let heard = left(&mut core, 1000, 256);
+        assert!(heard[400..].iter().all(|&v| v == 0.0));
+        let snapshot = core.snapshot();
+        assert_eq!(snapshot.status, Status::Stopped);
+        assert_eq!(snapshot.position, 400);
+        assert_eq!(snapshot.advances, 0);
+    }
+
+    #[test]
+    fn a_new_next_replaces_and_hands_back_the_old() {
+        let mut core = core();
+        load(&mut core, &music("a", 1.0, 1000, 0));
+        let b = music("b", 2001.0, 500, 0);
+        assert!(next(&mut core, &b, EndAction::PlayNext)
+            .iter()
+            .all(Option::is_none));
+        let returned = next(&mut core, &music("c", 3001.0, 500, 0), EndAction::PlayNext);
+        assert!(returned
+            .iter()
+            .flatten()
+            .any(|track| Arc::ptr_eq(track, &b)));
+        core.apply(Command::Play { seq: 2 });
+        let heard = left(&mut core, 1500, 256);
+        assert_eq!(heard[1000..], counted(3001..=3500)[..]);
+    }
+
+    #[test]
+    fn play_next_without_music_waits_stopped() {
+        let mut core = core();
+        load(&mut core, &music("a", 1.0, 1000, 0));
+        next(&mut core, &track("b", None, 500, 480), EndAction::PlayNext);
+        core.apply(Command::Play { seq: 2 });
+        let heard = left(&mut core, 2000, 256);
+        assert!(heard[1000..].iter().all(|&v| v == 0.0));
+        let snapshot = core.snapshot();
+        assert_eq!(snapshot.status, Status::Stopped);
+        assert_eq!(snapshot.position, -480);
+        assert_eq!(snapshot.advances, 1);
+    }
+
+    #[test]
+    fn the_switch_hands_the_old_track_back() {
+        let mut core = core();
+        let a = music("a", 1.0, 1000, 0);
+        load(&mut core, &a);
+        next(&mut core, &music("b", 2001.0, 500, 0), EndAction::PlayNext);
+        core.apply(Command::Play { seq: 2 });
+        left(&mut core, 768, 256);
+        assert!(core.take_released().is_none());
+        left(&mut core, 256, 256);
+        let released = core.take_released().expect("A handed back");
+        assert!(Arc::ptr_eq(&released, &a));
+        assert!(core.take_released().is_none());
     }
 }

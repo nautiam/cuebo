@@ -412,3 +412,44 @@ test("track numbering follows the setting", async () => {
   await act(() => updateSection("tracks", { numbering: "nameOnly" }));
   expect(shown()).toEqual({ number: null, name: "intro" });
 });
+
+test("the track dialog offers the settings choice first and names it", async () => {
+  const backend = new MemoryBackend();
+  await backend.saveSettings({
+    ...DEFAULT_SETTINGS,
+    tracks: { ...DEFAULT_SETTINGS.tracks, endOfTrack: "playNext" },
+  });
+  const app = await openProject(sampleProject(["/music/intro.wav", "/music/outro.wav"]), backend);
+  const details = within(screen.getByTestId("lower-panel"));
+  expect(details.getByText("Play the next track")).toBeTruthy();
+
+  const dialog = within(await editSelected(app));
+  const choice = dialog.getByLabelText("When a track ends") as HTMLSelectElement;
+  expect([...choice.options].map((option) => [option.value, option.textContent])).toEqual([
+    ["", "As in Settings (Play the next track)"],
+    ["stop", "Stop"],
+    ["playNext", "Play the next track"],
+    ["advance", "Go to the next track and wait"],
+  ]);
+  expect(choice.value).toBe("");
+  await app.user.selectOptions(choice, "advance");
+  await app.user.click(dialog.getByRole("button", { name: "Done" }));
+  const [first, second] = useDocument.getState().document.tracks;
+  expect(first?.endOfTrack).toBe("advance");
+  expect(second?.endOfTrack).toBeNull();
+  expect(details.getByText("Go to the next track and wait")).toBeTruthy();
+  // One undo step, and back to following the settings.
+  act(() => useDocument.getState().undo());
+  expect(useDocument.getState().document.tracks[0]?.endOfTrack).toBeNull();
+
+  // Done without a change is not an edit; a new track starts on the settings choice.
+  const again = within(await editSelected(app));
+  const steps = useDocument.getState().history.past.length;
+  await app.user.click(again.getByRole("button", { name: "Done" }));
+  expect(useDocument.getState().history.past.length).toBe(steps);
+  await app.user.click(screen.getByRole("button", { name: "New Track" }));
+  const fresh = within(await screen.findByRole("dialog"));
+  expect((fresh.getByLabelText("When a track ends") as HTMLSelectElement).value).toBe("");
+  await app.user.click(fresh.getByRole("button", { name: "Add Track" }));
+  expect(useDocument.getState().document.tracks.at(-1)?.endOfTrack).toBeNull();
+});

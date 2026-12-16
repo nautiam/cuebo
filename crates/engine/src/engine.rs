@@ -17,10 +17,10 @@ use timecode::artnet::ARTNET_PORT;
 use timecode::ltc::dbfs_to_amplitude;
 use timecode::FrameRate;
 
-use crate::core::{Command, Core, LoadedTrack, Snapshot, Status};
+use crate::core::{Command, Core, EndAction, LoadedTrack, Snapshot, Status};
 use crate::media::{load_media, Media, MediaError, MediaInfo};
-use crate::outputs::artnet::{self, ArtnetConfig};
-use crate::outputs::mtc::{self, MtcConfig};
+use crate::outputs::artnet::{self, ArtnetConfig, PacketSink};
+use crate::outputs::mtc::{self, MidiSink, MtcConfig};
 use crate::outputs::net;
 use crate::outputs::sender::{Feed, TimecodeSender};
 use crate::route::{ChannelSource, MAX_CHANNELS};
@@ -192,7 +192,7 @@ impl Watchdog {
 /// What the audio side publishes after every render, read without locks.
 pub(crate) struct Shared {
     pub(crate) map: Arc<TimeMap>,
-    snapshot: SeqCell<6>,
+    snapshot: SeqCell<7>,
 }
 
 /// The transport as the audio side left it, with how many loads and commands it has applied.
@@ -207,7 +207,7 @@ impl Shared {
     fn new() -> Shared {
         Shared {
             map: Arc::default(),
-            snapshot: SeqCell::new([0; 6]),
+            snapshot: SeqCell::new([0; 7]),
         }
     }
 
@@ -227,13 +227,14 @@ impl Shared {
             status,
             snapshot.position as u64,
             snapshot.generation,
+            snapshot.advances,
             loads,
             commands,
         ]);
     }
 
     fn read(&self) -> Applied {
-        let [seq, status, position, generation, loads, commands] = self.snapshot.read();
+        let [seq, status, position, generation, advances, loads, commands] = self.snapshot.read();
         let status = match status {
             1 => Status::Playing,
             2 => Status::Paused,
@@ -245,6 +246,7 @@ impl Shared {
                 status,
                 position: position as i64,
                 generation,
+                advances,
             },
             loads,
             commands,
@@ -260,7 +262,11 @@ pub struct Renderer {
     /// Every state a command or the end leads to, so none is missed between two reports.
     changes: HeapProd<Applied>,
     shared: Arc<Shared>,
+    /// The number of the track playing: every Load and Next numbers the track it carries.
     loads: u64,
+    numbered: u64,
+    /// The number of the next track, if one is set.
+    pending: Option<u64>,
     applied: u64,
 }
 
@@ -270,12 +276,21 @@ impl Renderer {
     pub fn render(&mut self, out: &mut [f32], heard_at: u64) {
         while let Some(command) = self.commands.try_pop() {
             self.applied += 1;
-            if matches!(command, Command::Load { .. }) {
-                self.loads += 1;
+            match &command {
+                Command::Load { .. } => {
+                    self.numbered += 1;
+                    self.loads = self.numbered;
+                    self.pending = None;
+                }
+                Command::Next { track, .. } => {
+                    self.numbered += 1;
+                    self.pending = track.as_ref().map(|_| self.numbered);
+                }
+                _ => {}
             }
             let transport = !matches!(command, Command::Routing(_) | Command::Gains { .. });
-            if let Some(old) = self.core.apply(command) {
-                // Room is kept for every track sent, so the track is never freed here.
+            // Room is kept for every track sent, so no track is freed here.
+            for old in self.core.apply(command).into_iter().flatten() {
                 let _ = self.returns.try_push(old);
             }
             if transport {
@@ -291,8 +306,14 @@ impl Renderer {
             loads: self.loads,
         });
         self.core.render(out);
+        if let Some(old) = self.core.take_released() {
+            let _ = self.returns.try_push(old);
+        }
         let after = self.core.snapshot();
-        if after.status != before.status {
+        if after.advances != before.advances {
+            self.loads = self.pending.take().unwrap_or(self.loads);
+        }
+        if after.status != before.status || after.advances != before.advances {
             self.record();
         }
         self.shared.publish(self.applied_now());
@@ -413,6 +434,8 @@ impl Link {
             changes: audio_changes,
             shared: shared.clone(),
             loads: 0,
+            numbered: 0,
+            pending: None,
             applied: 0,
         };
         let link = Link {
@@ -439,8 +462,9 @@ enum Message {
     Routing([ChannelSource; MAX_CHANNELS]),
     Levels(Levels),
     SetDevice(Option<String>, Sender<()>),
-    Mtc(MtcConfig),
-    Artnet(ArtnetConfig),
+    Next(Option<TrackSpec>, EndAction),
+    Mtc(MtcConfig, Option<Box<dyn MidiSink>>),
+    Artnet(ArtnetConfig, Option<Box<dyn PacketSink>>),
     Loaded {
         id: u64,
         result: Result<(Media, MediaInfo), MediaError>,
@@ -549,6 +573,11 @@ impl Engine {
         self.send(Message::Seek(seq, position_samples));
     }
 
+    /// The track to go on to at the end of the current one; a `load` clears it.
+    pub fn set_next(&self, next: Option<TrackSpec>, end: EndAction) {
+        self.send(Message::Next(next, end));
+    }
+
     pub fn set_return_to_start(&self, seq: u64, enabled: bool) {
         self.send(Message::ReturnToStart(seq, enabled));
     }
@@ -586,11 +615,23 @@ impl Engine {
     }
 
     pub fn set_mtc(&self, config: MtcConfig) {
-        self.send(Message::Mtc(config));
+        self.send(Message::Mtc(config, None));
     }
 
     pub fn set_artnet(&self, config: ArtnetConfig) {
-        self.send(Message::Artnet(config));
+        self.send(Message::Artnet(config, None));
+    }
+
+    /// MTC to `sink` instead of a MIDI port.
+    #[doc(hidden)]
+    pub fn set_mtc_with(&self, config: MtcConfig, sink: Box<dyn MidiSink>) {
+        self.send(Message::Mtc(config, Some(sink)));
+    }
+
+    /// Art-Net to `sink` instead of the network.
+    #[doc(hidden)]
+    pub fn set_artnet_with(&self, config: ArtnetConfig, sink: Box<dyn PacketSink>) {
+        self.send(Message::Artnet(config, Some(sink)));
     }
 
     /// Real MIDI output ports, by name.
@@ -646,11 +687,31 @@ struct Loading {
     cancel: Arc<AtomicBool>,
 }
 
+#[derive(Clone)]
 struct Cached {
     path: PathBuf,
     engine_rate: u32,
     file_rate: u32,
     media: Arc<Media>,
+}
+
+/// The track the app set to follow the current one.
+struct NextTrack {
+    spec: TrackSpec,
+    end: EndAction,
+    cached: Option<Cached>,
+    loading: Option<Loading>,
+    problem: Option<Problem>,
+    /// The number of its first Next since the current track's load: the senders switch there.
+    from: Option<u64>,
+}
+
+/// A Next sent with a track, kept until the audio side has moved past its number.
+struct SentNext {
+    number: u64,
+    spec: TrackSpec,
+    end: EndAction,
+    music: bool,
 }
 
 struct Parts {
@@ -688,15 +749,22 @@ struct Control {
     sent_seq: u64,
     spec: Option<TrackSpec>,
     view: Option<Arc<View>>,
-    /// The view of every load sent, by its number, until the audio side has applied it.
+    /// The view of every track sent, by its number, until the audio side has moved past it.
     views: VecDeque<(u64, Option<Arc<View>>)>,
-    loads_sent: u64,
+    /// Loads and Nexts sent; each numbers the track it carries.
+    tracks_sent: u64,
+    /// The number of the track taken as current: its last load, or the next switched to.
+    current: u64,
+    next: Option<NextTrack>,
+    nexts: VecDeque<SentNext>,
     /// The last seek of the current track, as (load number, engine, track) samples.
     seek: Option<(u64, i64, i64)>,
     loading: Option<Loading>,
     load_ids: u64,
     waiting_play: Option<u64>,
     cache: Option<Cached>,
+    /// The music of a next track that was dropped, for a next track on the same file.
+    spare: Option<Cached>,
     /// What the user asked for with `set_device`; `Some(None)` is the default device.
     chosen: Option<Option<String>>,
     /// Routing belongs to the device it was set for (`None`: the silent clock).
@@ -745,12 +813,16 @@ impl Control {
             spec: None,
             view: None,
             views: VecDeque::new(),
-            loads_sent: 0,
+            tracks_sent: 0,
+            current: 0,
+            next: None,
+            nexts: VecDeque::new(),
             seek: None,
             loading: None,
             load_ids: 0,
             waiting_play: None,
             cache: None,
+            spare: None,
             chosen: None,
             routes: None,
             gains: None,
@@ -792,6 +864,8 @@ impl Control {
 
     fn shut_down(&mut self) {
         self.cancel_loading();
+        self.drop_next();
+        self.spare = None;
         self.mtc = None;
         self.hold();
         self.close_output();
@@ -842,15 +916,19 @@ impl Control {
                 self.reopen(Some(name));
                 let _ = done.send(());
             }
-            Message::Mtc(config) => self.set_mtc(config),
-            Message::Artnet(config) => self.set_artnet(config),
+            Message::Next(spec, end) => self.set_next(spec, end),
+            Message::Mtc(config, sink) => self.set_mtc(config, sink),
+            Message::Artnet(config, sink) => self.set_artnet(config, sink),
             Message::Loaded { id, result } => self.loaded(id, result),
             Message::Shutdown => {}
         }
     }
 
-    fn set_mtc(&mut self, config: MtcConfig) {
-        let change = mtc_change(self.mtc.is_some(), self.mtc_config.as_ref(), &config);
+    fn set_mtc(&mut self, config: MtcConfig, sink: Option<Box<dyn MidiSink>>) {
+        let change = match sink {
+            Some(_) => Change::Reopen,
+            None => mtc_change(self.mtc.is_some(), self.mtc_config.as_ref(), &config),
+        };
         let enabled = config.enabled;
         self.mtc_config = Some(config);
         match change {
@@ -868,7 +946,11 @@ impl Control {
                 .mtc_config
                 .as_ref()
                 .and_then(|config| config.port.clone());
-            let started = mtc::open_port(port.as_deref()).and_then(|sink| {
+            let sink = match sink {
+                Some(sink) => Ok(sink),
+                None => mtc::open_port(port.as_deref()),
+            };
+            let started = sink.and_then(|sink| {
                 mtc::start_sender(sink, self.epoch).map_err(|error| error.to_string())
             });
             match started {
@@ -883,8 +965,11 @@ impl Control {
         self.publish_status();
     }
 
-    fn set_artnet(&mut self, config: ArtnetConfig) {
-        let change = artnet_change(self.artnet.is_some(), self.artnet_config.as_ref(), &config);
+    fn set_artnet(&mut self, config: ArtnetConfig, sink: Option<Box<dyn PacketSink>>) {
+        let change = match sink {
+            Some(_) => Change::Reopen,
+            None => artnet_change(self.artnet.is_some(), self.artnet_config.as_ref(), &config),
+        };
         self.artnet_config = Some(config.clone());
         match change {
             Change::Nothing => return,
@@ -896,7 +981,13 @@ impl Control {
         }
         self.artnet = None;
         self.artnet_state = OutputState::Off;
-        match artnet::connect(&config, &net::interfaces(), ARTNET_PORT, self.epoch) {
+        let connected = match sink {
+            Some(sink) if config.enabled => artnet::start_sender(sink, self.epoch)
+                .map(Some)
+                .map_err(|error| error.to_string()),
+            _ => artnet::connect(&config, &net::interfaces(), ARTNET_PORT, self.epoch),
+        };
+        match connected {
             Ok(Some(sender)) => {
                 self.artnet = Some(sender);
                 self.artnet_state = OutputState::Running;
@@ -943,7 +1034,11 @@ impl Control {
                 .as_ref()
                 .map(|spec| (spec.rate, spec.offset_frames)),
             offset_frames,
-            loads: self.loads_sent,
+            loads: self.current,
+            next: self.next.as_ref().and_then(|next| {
+                let from = next.from?;
+                Some((next.spec.rate, next.spec.offset_frames, from))
+            }),
         }
     }
 
@@ -1044,7 +1139,10 @@ impl Control {
         self.generation_start = 0;
         self.floor = (u64::MAX, 0);
         self.views.clear();
-        self.loads_sent = 0;
+        self.tracks_sent = 0;
+        self.current = 0;
+        self.nexts.clear();
+        self.refresh_next();
         self.outstanding = 0;
         self.commands_sent = 0;
         self.backlog.clear();
@@ -1074,7 +1172,7 @@ impl Control {
         let position = match &self.view {
             Some(view) => {
                 let engine = to_engine(position, view.rate, self.engine_rate);
-                self.seek = Some((self.loads_sent, engine, position));
+                self.seek = Some((self.current, engine, position));
                 engine
             }
             None => position,
@@ -1087,6 +1185,16 @@ impl Control {
         self.sent_seq = seq;
         self.waiting_play = None;
         self.media_problem = None;
+        let wanted = spec.as_ref().and_then(|spec| spec.media.as_ref());
+        // The app sets the next track again after a load.
+        self.drop_next();
+        // Loading the track that was next: its music is ready already.
+        if let Some(spare) = self.spare.take_if(|spare| Some(&spare.path) == wanted) {
+            self.cache = Some(spare);
+        }
+        if spec.is_none() {
+            self.spare = None;
+        }
         match spec {
             None => {
                 self.cancel_loading();
@@ -1115,16 +1223,7 @@ impl Control {
         let Some(spec) = self.spec.clone() else {
             return;
         };
-        let engine = |samples: u64| to_engine(samples as i64, spec.sample_rate, self.engine_rate);
-        let view = Arc::new(View {
-            id: spec.id.clone(),
-            rate: spec.sample_rate,
-            pre_roll: (
-                -engine(spec.pre_roll_samples),
-                -(spec.pre_roll_samples as i64),
-            ),
-            frames: (engine(spec.frames), spec.frames as i64),
-        });
+        let view = self.view_for(&spec);
         let mut media = None;
         match spec.media {
             None => self.cancel_loading(),
@@ -1161,6 +1260,19 @@ impl Control {
         self.feed_senders();
     }
 
+    fn view_for(&self, spec: &TrackSpec) -> Arc<View> {
+        let engine = |samples: u64| to_engine(samples as i64, spec.sample_rate, self.engine_rate);
+        Arc::new(View {
+            id: spec.id.clone(),
+            rate: spec.sample_rate,
+            pre_roll: (
+                -engine(spec.pre_roll_samples),
+                -(spec.pre_roll_samples as i64),
+            ),
+            frames: (engine(spec.frames), spec.frames as i64),
+        })
+    }
+
     fn send_load(&mut self, view: Option<Arc<View>>, media: Option<Arc<Media>>) {
         let track = match (&self.spec, &view) {
             (Some(spec), Some(view)) => Some(Arc::new(LoadedTrack {
@@ -1173,10 +1285,17 @@ impl Control {
             })),
             _ => None,
         };
-        self.loads_sent += 1;
-        self.views.push_back((self.loads_sent, view));
+        self.tracks_sent += 1;
+        self.current = self.tracks_sent;
+        self.views.push_back((self.current, view));
         let seq = self.sent_seq;
         self.send(Command::Load { seq, track });
+        // A load clears the next track on the audio side.
+        self.nexts.clear();
+        if let Some(next) = self.next.as_mut() {
+            next.from = None;
+            self.send_next();
+        }
     }
 
     fn cancel_loading(&mut self) {
@@ -1186,6 +1305,14 @@ impl Control {
     }
 
     fn start_loading(&mut self, path: PathBuf) {
+        // The current track's music comes first; the next one's decode starts again after.
+        if let Some(loading) = self.next.as_mut().and_then(|next| next.loading.take()) {
+            loading.cancel.store(true, Ordering::Relaxed);
+        }
+        self.loading = self.spawn_loading(path);
+    }
+
+    fn spawn_loading(&mut self, path: PathBuf) -> Option<Loading> {
         self.load_ids += 1;
         let id = self.load_ids;
         let cancel = Arc::new(AtomicBool::new(false));
@@ -1200,19 +1327,34 @@ impl Control {
                 let _ = messages.send(Message::Loaded { id, result });
             });
         match started {
-            Ok(_) => {
-                self.loading = Some(Loading {
-                    id,
-                    path,
-                    engine_rate: rate,
-                    cancel,
-                })
+            Ok(_) => Some(Loading {
+                id,
+                path,
+                engine_rate: rate,
+                cancel,
+            }),
+            Err(error) => {
+                self.media_problem = Some(Problem::Media(error.to_string()));
+                None
             }
-            Err(error) => self.media_problem = Some(Problem::Media(error.to_string())),
         }
     }
 
     fn loaded(&mut self, id: u64, result: Result<(Media, MediaInfo), MediaError>) {
+        let of_next = self
+            .next
+            .as_ref()
+            .and_then(|next| next.loading.as_ref())
+            .is_some_and(|loading| loading.id == id);
+        if of_next {
+            self.next_loaded(result);
+        } else {
+            self.current_loaded(id, result);
+        }
+        self.prepare_next();
+    }
+
+    fn current_loaded(&mut self, id: u64, result: Result<(Media, MediaInfo), MediaError>) {
         let current = self
             .loading
             .as_ref()
@@ -1251,7 +1393,7 @@ impl Control {
         let last_seek = self.seek;
         self.send_load(self.view.clone(), Some(media));
         if let Some((_, engine, track)) = last_seek {
-            self.seek = Some((self.loads_sent, engine, track));
+            self.seek = Some((self.current, engine, track));
             let seq = self.sent_seq;
             self.send(Command::Seek {
                 seq,
@@ -1263,6 +1405,274 @@ impl Control {
             let seq = self.sent_seq;
             self.send(Command::Play { seq });
         }
+    }
+
+    fn set_next(&mut self, spec: Option<TrackSpec>, end: EndAction) {
+        let path = spec.as_ref().and_then(|spec| spec.media.clone());
+        let spec = spec.filter(|_| end != EndAction::Stop);
+        if let (Some(next), Some(spec)) = (self.next.as_mut(), spec.as_ref()) {
+            if next.spec == *spec {
+                if next.end != end {
+                    next.end = end;
+                    self.send_next();
+                }
+                return;
+            }
+        }
+        self.drop_next();
+        // Kept only for the same file, so that it never sits beside the music of another.
+        if self.spare.as_ref().map(|spare| &spare.path) != path.as_ref() {
+            self.spare = None;
+        }
+        let Some(mut spec) = spec else {
+            self.tracks_sent += 1;
+            self.send(Command::Next {
+                track: None,
+                end: EndAction::Stop,
+            });
+            self.feed_senders();
+            return;
+        };
+        let mut problem = None;
+        if spec.sample_rate == 0 {
+            problem = Some(Problem::Media("the track has no sample rate".into()));
+            spec.sample_rate = self.engine_rate;
+            spec.media = None;
+        }
+        self.next = Some(NextTrack {
+            spec,
+            end,
+            cached: None,
+            loading: None,
+            problem,
+            from: None,
+        });
+        self.prepare_next();
+        self.send_next();
+    }
+
+    fn drop_next(&mut self) {
+        let Some(next) = self.next.take() else {
+            return;
+        };
+        if let Some(loading) = next.loading {
+            loading.cancel.store(true, Ordering::Relaxed);
+        }
+        if next.cached.is_some() {
+            self.spare = next.cached;
+        }
+    }
+
+    /// On a new audio side: music decoded for another rate is no use any more.
+    fn refresh_next(&mut self) {
+        let rate = self.engine_rate;
+        self.spare.take_if(|spare| spare.engine_rate != rate);
+        let Some(next) = self.next.as_mut() else {
+            return;
+        };
+        next.from = None;
+        if next
+            .cached
+            .as_ref()
+            .is_some_and(|cached| cached.engine_rate != rate)
+        {
+            next.cached = None;
+        }
+        if let Some(loading) = next.loading.take_if(|loading| loading.engine_rate != rate) {
+            loading.cancel.store(true, Ordering::Relaxed);
+        }
+        self.prepare_next();
+    }
+
+    /// Decodes the next track once nothing else is decoding.
+    fn prepare_next(&mut self) {
+        let rate = self.engine_rate;
+        let Some(next) = self.next.as_mut() else {
+            return;
+        };
+        let Some(path) = next.spec.media.clone() else {
+            return;
+        };
+        let ready = next
+            .cached
+            .as_ref()
+            .is_some_and(|cached| cached.path == path);
+        let spare = self
+            .spare
+            .take()
+            .filter(|cached| cached.path == path && cached.engine_rate == rate);
+        if next.loading.is_some() || next.problem.is_some() || ready {
+            return;
+        }
+        if self.loading.is_some() && spare.is_none() {
+            return;
+        }
+        let shared = spare.or_else(|| {
+            self.cache
+                .as_ref()
+                .filter(|cached| cached.path == path && cached.engine_rate == rate)
+                .cloned()
+        });
+        if let Some(cached) = shared {
+            let file_rate = cached.file_rate;
+            next.cached = Some(cached);
+            if file_rate != next.spec.sample_rate {
+                next.problem = Some(rate_problem(file_rate, next.spec.sample_rate));
+            }
+            self.send_next();
+            return;
+        }
+        let loading = self.spawn_loading(path);
+        if let Some(next) = self.next.as_mut() {
+            next.loading = loading;
+        }
+    }
+
+    fn next_loaded(&mut self, result: Result<(Media, MediaInfo), MediaError>) {
+        let Some(next) = self.next.as_mut() else {
+            return;
+        };
+        let Some(loading) = next.loading.take() else {
+            return;
+        };
+        match result {
+            Ok((media, info)) => {
+                if info.sample_rate != next.spec.sample_rate {
+                    next.problem = Some(rate_problem(info.sample_rate, next.spec.sample_rate));
+                }
+                next.cached = Some(Cached {
+                    path: loading.path,
+                    engine_rate: loading.engine_rate,
+                    file_rate: info.sample_rate,
+                    media: Arc::new(media),
+                });
+                self.send_next();
+            }
+            Err(MediaError::Cancelled) => {}
+            Err(error) => next.problem = Some(Problem::Media(error.to_string())),
+        }
+    }
+
+    fn next_media(&self, next: &NextTrack) -> Option<Arc<Media>> {
+        next.cached
+            .as_ref()
+            .filter(|cached| next.problem.is_none() && cached.engine_rate == self.engine_rate)
+            .map(|cached| cached.media.clone())
+    }
+
+    /// Tells the audio side the next track, with its music once it is decoded.
+    fn send_next(&mut self) {
+        let Some(next) = self.next.as_ref() else {
+            return;
+        };
+        let view = self.view_for(&next.spec);
+        let media = self.next_media(next);
+        let (spec, end) = (next.spec.clone(), next.end);
+        let track = Arc::new(LoadedTrack {
+            id: spec.id.clone(),
+            media: media.clone(),
+            frames: view.frames.0,
+            pre_roll: -view.pre_roll.0,
+            rate: spec.rate,
+            offset_frames: spec.offset_frames,
+        });
+        self.tracks_sent += 1;
+        let number = self.tracks_sent;
+        self.views.push_back((number, Some(view)));
+        self.nexts.push_back(SentNext {
+            number,
+            spec,
+            end,
+            music: media.is_some(),
+        });
+        self.send(Command::Next {
+            track: Some(track),
+            end,
+        });
+        let first = self.next.as_mut().is_some_and(|next| {
+            let first = next.from.is_none();
+            next.from.get_or_insert(number);
+            first
+        });
+        if first {
+            self.feed_senders();
+        }
+    }
+
+    /// The audio side has moved on to the track a Next numbered `number` carried.
+    fn follow(&mut self, number: u64) {
+        if number <= self.current {
+            return;
+        }
+        let Some(at) = self.nexts.iter().position(|sent| sent.number == number) else {
+            return;
+        };
+        let Some(sent) = self.nexts.remove(at) else {
+            return;
+        };
+        // A Next sent after this one was meant for the end of the track before.
+        let stale = self.nexts.iter().any(|later| later.number > number);
+        self.nexts.clear();
+        self.current = number;
+        let next = self.next.take();
+        let (mine, other): (Option<NextTrack>, Option<NextTrack>) = match next {
+            Some(next) if next.spec == sent.spec => (Some(next), None),
+            other => (None, other),
+        };
+        if let Some(loading) = other.and_then(|other| other.loading) {
+            loading.cancel.store(true, Ordering::Relaxed);
+        }
+        if stale {
+            self.tracks_sent += 1;
+            self.send(Command::Next {
+                track: None,
+                end: EndAction::Stop,
+            });
+        }
+        self.cancel_loading();
+        self.waiting_play = None;
+        self.media_problem = None;
+        self.seek = None;
+        self.view = self
+            .views
+            .iter()
+            .find(|(n, _)| *n == number)
+            .and_then(|(_, view)| view.clone());
+        self.spec = Some(sent.spec.clone());
+        let play = sent.end == EndAction::PlayNext;
+        let (cached, loading, problem) = match mine {
+            Some(next) => (next.cached, next.loading, next.problem),
+            None => (None, None, None),
+        };
+        self.cache = cached;
+        self.loading = loading;
+        if !sent.music {
+            let media = self
+                .cache
+                .as_ref()
+                .filter(|cached| cached.engine_rate == self.engine_rate)
+                .map(|cached| cached.media.clone());
+            if let Some(problem) = problem {
+                self.media_problem = Some(problem);
+            } else if let Some(media) = media {
+                self.send_load(self.view.clone(), Some(media));
+                if play {
+                    let seq = self.sent_seq;
+                    self.send(Command::Play { seq });
+                }
+            } else {
+                if self.loading.is_none() {
+                    if let Some(path) = sent.spec.media.clone() {
+                        self.start_loading(path);
+                    }
+                }
+                if play && self.loading.is_some() {
+                    self.waiting_play = Some(self.sent_seq);
+                }
+            }
+        }
+        self.feed_senders();
+        self.publish_status();
     }
 
     fn publish_status(&mut self) {
@@ -1289,7 +1699,10 @@ impl Control {
 
     fn flush(&mut self) {
         while let Some(command) = self.backlog.pop_front() {
-            let carries_track = matches!(command, Command::Load { track: Some(_), .. });
+            let carries_track = matches!(
+                command,
+                Command::Load { track: Some(_), .. } | Command::Next { track: Some(_), .. }
+            );
             if carries_track && self.outstanding >= RETURN_QUEUE {
                 self.backlog.push_front(command);
                 return;
@@ -1348,6 +1761,7 @@ impl Control {
             if change.commands < self.settled_at {
                 continue;
             }
+            self.follow(change.loads);
             let view = self.view_of(change.loads);
             let state = self.state(view.as_deref(), change, change.snapshot.position);
             self.send_state(state, false);
@@ -1356,6 +1770,7 @@ impl Control {
         if applied.commands < self.settled_at {
             return;
         }
+        self.follow(applied.loads);
         let anchor = self.link.shared.map.read();
         let restarted = self.smoother.generation() != Some(anchor.generation);
         self.smoother.update(anchor);

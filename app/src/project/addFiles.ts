@@ -1,6 +1,7 @@
 import { AUDIO_EXTENSIONS, fileNameOf } from "../backend/port";
 import { useDocument } from "../document/store";
 import { useSettings } from "../settings/store";
+import { editsLocked } from "../show/showMode";
 import { useSession } from "./session";
 
 function isAudio(path: string): boolean {
@@ -12,6 +13,7 @@ function isAudio(path: string): boolean {
 
 /** One track per audio file, in file-name order, as a single undo step. */
 export function addTracksFromFiles(paths: string[]): void {
+  if (editsLocked()) return;
   const audio = paths
     .filter(isAudio)
     .sort((a, b) =>

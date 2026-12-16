@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
 use cuebo_engine::{
-    DeviceInfo, Engine, Loader, Media, MediaInfo, OpenDevice, Problem, Status, TrackSpec,
-    TransportState,
+    DeviceInfo, EndAction, Engine, Loader, Media, MediaInfo, OpenDevice, Problem, Status,
+    TrackSpec, TransportState,
 };
 use timecode::FrameRate;
 
@@ -116,9 +116,13 @@ fn loader(rates: Arc<Mutex<Vec<u32>>>) -> Loader {
 }
 
 fn spec() -> TrackSpec {
+    named("a")
+}
+
+fn named(id: &str) -> TrackSpec {
     TrackSpec {
-        id: "a".into(),
-        media: Some("a.wav".into()),
+        id: id.into(),
+        media: Some(format!("{id}.wav").into()),
         sample_rate: 48_000,
         frames: 96_000,
         pre_roll_samples: 0,
@@ -259,4 +263,44 @@ fn the_open_device_lists_the_channels_it_opened_with() {
     engine.set_device(Some("elsewhere"));
     assert!(engine.status().device.is_none());
     assert_eq!(engine.devices()[0].channels, 0);
+}
+
+#[test]
+fn a_new_device_decodes_the_next_track_again_at_its_rate() {
+    let fake = Arc::new(Fake::default());
+    let asked: Arc<Mutex<Vec<(String, u32)>>> = Arc::default();
+    let record = asked.clone();
+    let rates: Arc<Mutex<Vec<u32>>> = Arc::default();
+    let inner = loader(rates);
+    let loader: Loader = Arc::new(move |path: &Path, rate: u32, cancel: &AtomicBool| {
+        let name = path.to_string_lossy().into_owned();
+        record.lock().unwrap().push((name, rate));
+        inner(path, rate, cancel)
+    });
+    let devices: Arc<dyn Devices> = fake.clone();
+    let engine = Engine::start_with_devices(loader, devices, |_| {});
+    let b_rates = || -> Vec<u32> {
+        let asked = asked.lock().unwrap();
+        asked
+            .iter()
+            .filter(|(name, _)| name == "b.wav")
+            .map(|(_, rate)| *rate)
+            .collect()
+    };
+    engine.load(1, Some(named("a")));
+    engine.set_next(Some(named("b")), EndAction::PlayNext);
+    let until = Instant::now() + Duration::from_secs(2);
+    while b_rates().is_empty() && Instant::now() < until {
+        sleep(Duration::from_millis(2));
+    }
+    engine.set_device(Some("fake"));
+    let until = Instant::now() + Duration::from_secs(2);
+    while !b_rates().contains(&RATE) && Instant::now() < until {
+        sleep(Duration::from_millis(2));
+    }
+    // A first decode at the new rate may be cancelled for the current track's: count none.
+    let rates = b_rates();
+    assert_eq!(rates[0], 48_000, "{rates:?}");
+    assert!(rates[1..].iter().all(|&rate| rate == RATE), "{rates:?}");
+    assert!(rates.len() >= 2, "{rates:?}");
 }

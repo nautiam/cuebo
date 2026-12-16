@@ -59,6 +59,13 @@
     "stereo": "stereo",
     "channels": "{{count}} kênh"
   },
+  "endOfTrack": {
+    "label": "Khi hết track",
+    "stop": "Dừng",
+    "playNext": "Phát track kế",
+    "advance": "Chuyển sang track kế rồi chờ",
+    "asSettings": "Theo Cài đặt ({{choice}})"
+  },
   "side": {
     "label": "Timecode và cue"
   },
@@ -80,7 +87,10 @@
     "volumeOff": "Tắt",
     "ltcLevel": "Mức LTC",
     "muteLtc": "Tắt LTC",
-    "db": "{{value}} dB"
+    "db": "{{value}} dB",
+    "showMode": "Show Mode",
+    "showModeOn": "Show Mode đang bật. Tắt nó để sửa.",
+    "showModeOff": "Bật Show Mode: khóa mọi thứ làm đổi dự án"
   },
   "project": {
     "untitled": "Chưa đặt tên",
@@ -236,6 +246,7 @@
       "inUse": "Đang dùng: {{name}}, {{channels}} kênh, {{rate}} Hz",
       "routing": "Các kênh",
       "channel": "Kênh {{n}}",
+      "tooManyChannels": "Các kênh sau kênh {{max}} không dùng được.",
       "sources": {
         "mute": "Tắt",
         "left": "Nhạc Track kênh trái",
@@ -326,7 +337,8 @@
       "snapCuesToPlayhead": "Đưa các cue đang chọn về kim phát",
       "labelCue": "Đặt nhãn cho cue",
       "fadeCue": "Đặt fade cho cue",
-      "dropCue": "Thả cue loại {{n}}"
+      "dropCue": "Thả cue loại {{n}}",
+      "toggleShowMode": "Bật hoặc tắt Show Mode"
     },
     "fixed": {
       "undo": "Undo",
@@ -476,5 +488,16 @@
     "writtenBefore_other": "Đã ghi {{count}} file trước đó.",
     "keepOne": "Giữ nguyên",
     "pickFailed": "Hộp thoại chọn file lỗi: {{reason}}"
+  },
+  "showMode": {
+    "title": "Show Mode",
+    "turnOffTitle": "Tắt Show Mode khi đang phát?",
+    "turnOffBody": "Nhạc đang phát. Khi tắt Show Mode, một phím hay cú nhấp nhầm có thể làm đổi dự án.",
+    "turnOff": "Tắt",
+    "quitTitle": "Thoát khi đang phát?",
+    "quitBody": "Nhạc đang phát và Show Mode đang bật.",
+    "quit": "Thoát",
+    "cancel": "Hủy",
+    "locked": "Bị khóa bởi Show Mode"
   }
 }

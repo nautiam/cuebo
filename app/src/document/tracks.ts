@@ -1,4 +1,4 @@
-import { fileNameOf } from "../backend/port";
+import { type EndOfTrack, fileNameOf } from "../backend/port";
 import {
   exactFps,
   floorDiv,
@@ -59,8 +59,17 @@ export function addTrack(
     frameRate: input.frameRate,
     offsetFrames: 0,
     preRollSeconds: input.preRollSeconds,
+    endOfTrack: null,
   };
   return { ...doc, tracks: [...doc.tracks, track] };
+}
+
+export function setTrackEndOfTrack(
+  doc: ProjectDocument,
+  id: string,
+  value: EndOfTrack | null,
+): ProjectDocument {
+  return updateTrack(doc, id, (track) => ({ ...track, endOfTrack: value }));
 }
 
 export function duplicateTrack(

@@ -9,7 +9,7 @@ use tempfile::NamedTempFile;
 use crate::model::{validate, MediaSlot, Project, ProjectError};
 use crate::paths::{existing, relative_to, resolve_media};
 
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 const FORMAT: &str = "cuebo-project";
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -162,4 +162,121 @@ fn keep_mode(temp: &Path, target: &Path) -> Result<(), ProjectError> {
 #[cfg(not(unix))]
 fn keep_mode(_temp: &Path, _target: &Path) -> Result<(), ProjectError> {
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{EndOfTrack, Track};
+
+    fn fixture(name: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures")
+            .join(name)
+    }
+
+    fn raw(path: &Path) -> Value {
+        serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+    }
+
+    fn written(text: &str) -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("show.cuebo");
+        fs::write(&path, text).unwrap();
+        (dir, path)
+    }
+
+    #[test]
+    fn a_version_1_file_opens_with_no_end_of_track() {
+        let loaded = load(&fixture("project-v1.cuebo")).unwrap();
+        assert!(!loaded.project.tracks.is_empty());
+        assert!(loaded
+            .project
+            .tracks
+            .iter()
+            .all(|track| track.end_of_track.is_none()));
+    }
+
+    #[test]
+    fn save_writes_version_2_and_end_of_track() {
+        let project = load(&fixture("project-v1.cuebo")).unwrap().project;
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("show.cuebo");
+        save(&path, &project).unwrap();
+        let json = raw(&path);
+        assert_eq!(json["schemaVersion"], 2);
+        for track in json["tracks"].as_array().unwrap() {
+            assert_eq!(track.get("endOfTrack"), Some(&Value::Null));
+        }
+    }
+
+    #[test]
+    fn end_of_track_round_trips() {
+        let mut project = load(&fixture("project-v1.cuebo")).unwrap().project;
+        let template = project.tracks[0].clone();
+        project.cues.clear();
+        let values = [
+            Some(EndOfTrack::Stop),
+            Some(EndOfTrack::PlayNext),
+            Some(EndOfTrack::Advance),
+            None,
+        ];
+        project.tracks = values
+            .iter()
+            .enumerate()
+            .map(|(i, value)| Track {
+                id: format!("t{i}"),
+                end_of_track: *value,
+                ..template.clone()
+            })
+            .collect();
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("show.cuebo");
+        save(&path, &project).unwrap();
+        let back = load(&path).unwrap().project;
+        let read: Vec<_> = back.tracks.iter().map(|track| track.end_of_track).collect();
+        assert_eq!(read, values);
+        assert_eq!(raw(&path)["tracks"][1]["endOfTrack"], "playNext");
+    }
+
+    #[test]
+    fn an_unknown_end_of_track_is_invalid() {
+        let mut json = raw(&fixture("project-v1.cuebo"));
+        json["schemaVersion"] = 2.into();
+        json["tracks"][0]["endOfTrack"] = "loop".into();
+        let (_dir, path) = written(&json.to_string());
+        assert!(matches!(load(&path), Err(ProjectError::Invalid(_))));
+    }
+
+    #[test]
+    fn version_3_is_newer() {
+        let mut json = raw(&fixture("project-v1.cuebo"));
+        json["schemaVersion"] = 3.into();
+        let (_dir, path) = written(&json.to_string());
+        assert!(matches!(
+            load(&path),
+            Err(ProjectError::NewerVersion { found: 3 })
+        ));
+    }
+
+    #[test]
+    fn the_version_2_fixture_opens() {
+        let path = fixture("project-v2.cuebo");
+        assert_eq!(raw(&path)["schemaVersion"], 2);
+        let loaded = load(&path).unwrap();
+        let ends: Vec<_> = loaded
+            .project
+            .tracks
+            .iter()
+            .map(|track| track.end_of_track)
+            .collect();
+        assert_eq!(
+            ends,
+            [Some(EndOfTrack::PlayNext), Some(EndOfTrack::Advance), None]
+        );
+        assert!(loaded
+            .media
+            .iter()
+            .all(|status| status.resolved_path.is_some()));
+    }
 }

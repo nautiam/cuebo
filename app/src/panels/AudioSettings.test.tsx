@@ -46,6 +46,7 @@ class EngineBackend extends MemoryBackend {
     seek: () => {},
     setReturnToStart: () => {},
     setLevels: () => {},
+    setNext: () => {},
   };
 }
 
@@ -82,7 +83,8 @@ test("default routing: mono on one channel, left and right on two, the rest mute
 test("routing for a device fills what the saved list lacks and cuts what it has too many of", () => {
   const device = { name: "A", channels: 4 };
   expect(routingFor({}, device)).toEqual(["left", "right", "mute", "mute"]);
-  expect(routingFor({ A: ["ltc"] }, device)).toEqual(["ltc", "right", "mute", "mute"]);
+  // A saved list is padded with Mute, as the engine plays it.
+  expect(routingFor({ A: ["ltc"] }, device)).toEqual(["ltc", "mute", "mute", "mute"]);
   expect(routingFor({ A: ["ltc", "ltc", "ltc", "ltc", "mono", "mono"] }, device)).toEqual([
     "ltc",
     "ltc",
@@ -162,6 +164,35 @@ test("saves a routing change under the device name", async () => {
   });
   await user.selectOptions(dialog.getByRole("combobox", { name: "Channel 1" }), "mono");
   expect(saved().routes["Scarlett 4i4"]).toEqual(["mono", "right", "ltc", "mute"]);
+});
+
+test("shows mute for channels the saved routing does not cover", async () => {
+  const { dialog, user } = await openAudio(new EngineBackend(), RUNNING, {
+    routes: { "Scarlett 4i4": ["ltc"] },
+  });
+  const value = (n: number) =>
+    (dialog.getByRole("combobox", { name: `Channel ${n}` }) as HTMLSelectElement).value;
+  // Channel 2 is not Track Audio Right here: the engine plays Mute on it.
+  expect([1, 2, 3, 4].map(value)).toEqual(["ltc", "mute", "mute", "mute"]);
+  // A change writes the whole list, the padded channels as Mute.
+  await user.selectOptions(dialog.getByRole("combobox", { name: "Channel 4" }), "left");
+  expect(saved().routes["Scarlett 4i4"]).toEqual(["ltc", "mute", "mute", "left"]);
+});
+
+test("offers only the first 64 channels of a larger device", async () => {
+  const big: EngineStatus = {
+    ...RUNNING,
+    device: { name: "MADI", channels: 128, sampleRate: 48000 },
+  };
+  const { dialog, user } = await openAudio(new EngineBackend(), big);
+  expect(dialog.getByRole("combobox", { name: "Channel 64" })).toBeTruthy();
+  expect(dialog.queryByRole("combobox", { name: "Channel 65" })).toBeNull();
+  expect(dialog.getByText("Channels after 64 cannot be used.")).toBeTruthy();
+  await user.selectOptions(dialog.getByRole("combobox", { name: "Channel 64" }), "ltc");
+  const routes = saved().routes.MADI ?? [];
+  expect(routes).toHaveLength(64);
+  expect(routes[63]).toBe("ltc");
+  expect(routes.slice(0, 3)).toEqual(["left", "right", "mute"]);
 });
 
 test("has no routing table without a device", async () => {

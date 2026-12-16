@@ -22,6 +22,7 @@ export type Slot =
   | "previousTrack"
   | "nextTrack"
   | "toggleReturnToStart"
+  | "toggleShowMode"
   | "snapCuesToPlayhead"
   | "labelCue"
   | "fadeCue"
@@ -38,6 +39,7 @@ export const SLOTS: readonly Slot[] = [
   "previousTrack",
   "nextTrack",
   "toggleReturnToStart",
+  "toggleShowMode",
   "snapCuesToPlayhead",
   "labelCue",
   "fadeCue",
@@ -53,7 +55,8 @@ export const SLOTS: readonly Slot[] = [
   "dropCue10",
 ];
 
-export const DEFAULT_SLOT_KEYS: Record<Slot, string> = {
+/** A slot with no key by default is null. */
+export const DEFAULT_SLOT_KEYS: Record<Slot, string | null> = {
   playPause: "Space",
   skipBack: "ArrowLeft",
   skipForward: "ArrowRight",
@@ -63,6 +66,7 @@ export const DEFAULT_SLOT_KEYS: Record<Slot, string> = {
   previousTrack: "<",
   nextTrack: ">",
   toggleReturnToStart: "R",
+  toggleShowMode: null,
   snapCuesToPlayhead: "S",
   labelCue: "L",
   fadeCue: "F",
@@ -215,8 +219,8 @@ function resolve(bindings: Bindings): Resolved {
   for (const slot of SLOTS) {
     if (explicit.has(slot)) continue;
     const key = DEFAULT_SLOT_KEYS[slot];
-    const mine = claims(slot, key);
-    if (mine.some((combo) => taken.has(combo))) {
+    const mine = key === null ? [] : claims(slot, key);
+    if (key === null || mine.some((combo) => taken.has(combo))) {
       out[slot] = null;
       continue;
     }

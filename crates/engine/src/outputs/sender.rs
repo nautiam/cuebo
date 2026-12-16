@@ -28,9 +28,11 @@ pub(crate) struct Feed {
     /// Frame rate and the timecode frame of the music's first sample.
     pub track: Option<(FrameRate, u64)>,
     pub offset_frames: i32,
-    /// Tracks sent to the audio side so far: until it has applied them all, its time map
+    /// The number of the track's load: until the audio side has applied it, its time map
     /// still shows the old track.
     pub loads: u64,
+    /// The track set to follow at the end, and the number from which the audio side plays it.
+    pub next: Option<(FrameRate, u64, u64)>,
 }
 
 const IDLE: Duration = Duration::from_millis(2);
@@ -110,6 +112,8 @@ impl<S: Schedule> Run<S> {
     fn run(&mut self) {
         let mut feed: Option<Feed> = None;
         let mut schedule: Option<S> = None;
+        // The track the schedule is for; `None` until there is one to build.
+        let mut following: Option<Option<(FrameRate, u64)>> = None;
         let mut smoother = Smoother::new(48_000);
         let mut generation = None;
         let mut playing = false;
@@ -117,15 +121,21 @@ impl<S: Schedule> Run<S> {
         let mut failures = 0;
         while !self.stop.load(Ordering::Acquire) {
             while let Ok(next) = self.inbox.try_recv() {
-                smoother = Smoother::new(next.engine_rate);
-                schedule = next.track.map(|(rate, origin)| {
-                    S::for_track(rate, next.engine_rate, origin, next.offset_frames)
+                // Only a new next track: what is being sent goes on undisturbed.
+                let same_clock = feed.as_ref().is_some_and(|old| {
+                    Arc::ptr_eq(&old.map, &next.map)
+                        && old.engine_rate == next.engine_rate
+                        && old.offset_frames == next.offset_frames
                 });
-                generation = None;
-                pending = None;
+                if !same_clock {
+                    smoother = Smoother::new(next.engine_rate);
+                    following = None;
+                    generation = None;
+                    pending = None;
+                }
                 feed = Some(next);
             }
-            let (Some(feed), Some(schedule)) = (&feed, schedule.as_mut()) else {
+            let Some(feed) = &feed else {
                 thread::sleep(IDLE);
                 continue;
             };
@@ -135,6 +145,22 @@ impl<S: Schedule> Run<S> {
                 thread::sleep(IDLE);
                 continue;
             }
+            let wanted = match feed.next {
+                Some((rate, origin, from)) if anchor.loads >= from => Some((rate, origin)),
+                _ => feed.track,
+            };
+            if following != Some(wanted) {
+                following = Some(wanted);
+                schedule = wanted.map(|(rate, origin)| {
+                    S::for_track(rate, feed.engine_rate, origin, feed.offset_frames)
+                });
+                generation = None;
+                pending = None;
+            }
+            let Some(schedule) = schedule.as_mut() else {
+                thread::sleep(IDLE);
+                continue;
+            };
             smoother.update(anchor);
             if generation != Some(anchor.generation) {
                 generation = Some(anchor.generation);

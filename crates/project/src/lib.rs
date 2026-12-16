@@ -10,7 +10,8 @@ mod template;
 pub use backup::{backup_origin, is_backup, write_backup};
 pub use io::{load, save, Loaded, MediaStatus, SCHEMA_VERSION};
 pub use model::{
-    validate, Cue, CueType, MediaRef, MediaSlot, MediaSlots, Project, ProjectError, Track,
+    validate, Cue, CueType, EndOfTrack, MediaRef, MediaSlot, MediaSlots, Project, ProjectError,
+    Track,
 };
 pub use names::safe_file_stem;
 pub use paths::{relative_to, resolve_media};

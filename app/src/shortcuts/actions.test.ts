@@ -7,6 +7,7 @@ import { useUi } from "../panels/ui";
 import { useSession } from "../project/session";
 import type { Services } from "../services";
 import { updateSection, useSettings } from "../settings/store";
+import { resetShowMode, setShowMode, useShowMode } from "../show/showMode";
 import { cueOf, openTrack, songProject } from "../test/cues";
 import { createMockTransport } from "../transport/mock";
 import { runAction } from "./actions";
@@ -36,6 +37,7 @@ function lock(doc: ProjectDocument, type: number) {
 }
 
 beforeEach(() => {
+  resetShowMode();
   transport.load(null);
 });
 
@@ -240,4 +242,79 @@ test("Mod+G opens Go to Cue and Mod+T flips the breakdown", async () => {
   expect(useUi.getState().goToCueOpen).toBe(true);
   run("toggleBreakdown");
   expect(useSettings.getState().settings.layout.breakdown).toBe(true);
+});
+
+test("drop cue keys do nothing in show mode", async () => {
+  await open((doc) => [cueOf(doc, "a", 30, 0)]);
+  seekFrame(30);
+  const before = store().history;
+  await act(() => setShowMode(true));
+  for (const key of ["dropCue1", "dropCue2", "dropCue10"] as const) run(key);
+  expect(store().history).toBe(before);
+  expect(store().document.cues.map((cue) => cue.id)).toEqual(["a"]);
+  expect(store().selectedCueIds).toEqual([]);
+  expect(editing()).toBeNull();
+});
+
+test("label, fade, nudge cues, delete, paste and undo do nothing in show mode", async () => {
+  await open((doc) => [cueOf(doc, "a", 30, 0), cueOf(doc, "b", 60, 0)]);
+  act(() => store().selectCues(["a", "b"]));
+  seekFrame(45);
+  const before = store();
+  await act(() => setShowMode(true));
+  for (const action of [
+    "labelCue",
+    "fadeCue",
+    "nudgeCuesForwardSmall",
+    "nudgeCuesBackLarge",
+    "snapCuesToPlayhead",
+    "deleteCues",
+    "undo",
+    "redo",
+    "newTrack",
+    "editTrack",
+    "importCues",
+  ] as const) {
+    run(action);
+  }
+  expect(store().history).toBe(before.history);
+  expect(store().document).toBe(before.document);
+  expect(editing()).toBeNull();
+  // Not even the playhead moves with the cues.
+  expect(playheadFrame()).toBe(45);
+  expect(useUi.getState().trackDialog).toBeNull();
+  expect(useUi.getState().importOpen).toBe(false);
+});
+
+test("transport and go-to keys still work in show mode", async () => {
+  await open((doc) => [cueOf(doc, "a", 30), cueOf(doc, "b", 60), cueOf(doc, "c", 90)]);
+  await act(() => setShowMode(true));
+  seekFrame(60);
+  run("nextCue");
+  expect(playheadFrame()).toBe(90);
+  run("previousCue");
+  run("previousCue");
+  expect(playheadFrame()).toBe(30);
+  run("nudgeForwardSmall");
+  expect(playheadFrame()).toBe(31);
+  run("selectAllCues");
+  expect(store().selectedCueIds).toHaveLength(3);
+  run("goToCue");
+  expect(useUi.getState().goToCueOpen).toBe(true);
+  run("toTrackEnd");
+  expect(playheadFrame()).toBeGreaterThan(90);
+  run("toTrackStart");
+  run("playPause");
+  expect(["starting", "playing"]).toContain(transport.getState().status);
+  run("playPause");
+});
+
+test("toggleShowMode turns show mode on and off", async () => {
+  await open(() => []);
+  run("toggleShowMode");
+  await act(async () => {});
+  expect(useShowMode.getState().on).toBe(true);
+  run("toggleShowMode");
+  await act(async () => {});
+  expect(useShowMode.getState().on).toBe(false);
 });

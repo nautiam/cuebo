@@ -12,6 +12,7 @@ import { LowerPanel, PanelDivider, shareStyle } from "./panels/LowerPanel";
 import { ProjectMenu } from "./panels/ProjectMenu";
 import { RelinkDialog } from "./panels/RelinkDialog";
 import { SettingsDialog } from "./panels/SettingsDialog";
+import { ShowModeDialog } from "./panels/ShowModeDialog";
 import { StartScreen } from "./panels/StartScreen";
 import { LoadTemplateDialog, SaveTemplateDialog } from "./panels/TemplateDialogs";
 import { TimecodeClock } from "./panels/TimecodeClock";
@@ -112,6 +113,7 @@ export function App({ services }: { services: Services }) {
       <LoadTemplateDialog />
       <SettingsDialog />
       <UnsavedDialog />
+      <ShowModeDialog />
     </ServicesProvider>
   );
 }

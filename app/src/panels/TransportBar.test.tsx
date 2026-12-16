@@ -12,6 +12,7 @@ import { useDocument } from "../document/store";
 import { updateSection, useSettings } from "../settings/store";
 import { installPageGuards } from "../shell/guards";
 import { runAction } from "../shortcuts/actions";
+import { setShowMode } from "../show/showMode";
 import { openApp, sampleProject } from "../test/app";
 import { cueOf } from "../test/cues";
 import { sampleAtFrame } from "../timecode/timecode";
@@ -258,6 +259,7 @@ class EngineBackend extends MemoryBackend {
     setLevels: (levels) => {
       this.levels.push(levels);
     },
+    setNext: () => {},
   };
 
   override async saveSettings(settings: Settings): Promise<void> {
@@ -378,8 +380,33 @@ test("says nothing about the device before the engine has reported", async () =>
   act(() => useEngineStatus.setState({ status: null }));
   expect(playhead.getState().engine).toBe("none");
   expect(bar().queryByTestId("transport-notice")).toBeNull();
-  // Once it has: no device and no problem still says so.
+});
+
+test("says nothing about the device before the engine's first status", async () => {
+  const backend = new EngineBackend();
+  const playhead = createEngineTransport(backend.audio, () => 0);
+  await openTrack({}, backend, playhead);
+  // The engine starts on its silent clock with no device and no problem while it opens one.
   act(() => useEngineStatus.setState({ status: { ...ENGINE_OK, device: null } }));
+  expect(bar().queryByTestId("transport-notice")).toBeNull();
+  act(() => useEngineStatus.setState({ status: ENGINE_OK }));
+  expect(bar().queryByTestId("transport-notice")).toBeNull();
+  // Losing the device: the moment between the device going and the problem coming says nothing.
+  act(() => useEngineStatus.setState({ status: { ...ENGINE_OK, device: null } }));
+  expect(bar().queryByTestId("transport-notice")).toBeNull();
+  act(() =>
+    useEngineStatus.setState({
+      status: { ...ENGINE_OK, device: null, problem: { code: "deviceLost", message: "gone" } },
+    }),
+  );
+  expect(bar().getByTestId("transport-notice").textContent).toBe(
+    "Audio device disconnected: paused",
+  );
+  act(() =>
+    useEngineStatus.setState({
+      status: { ...ENGINE_OK, device: null, problem: { code: "noDevice", message: "none" } },
+    }),
+  );
   expect(bar().getByTestId("transport-notice").textContent).toBe(
     "No audio device: playing silently",
   );
@@ -496,4 +523,45 @@ test("editing a track's pre-roll still puts the playhead at the start", async ()
       .setTrackTiming(id, { frameRate: "30", offsetFrames: 0, preRollSeconds: 3 }),
   );
   await waitFor(() => expect(transport.getState().positionSamples).toBe(-3 * 48000));
+});
+
+test("the transport bar shows show mode", async () => {
+  const { user } = await openTrack();
+  const button = bar().getByRole("button", { name: "Show Mode" });
+  expect(button.getAttribute("aria-pressed")).toBe("false");
+  expect(bar().queryByTestId("show-mode-label")).toBeNull();
+  await user.click(button);
+  expect(button.getAttribute("aria-pressed")).toBe("true");
+  expect(bar().getByTestId("show-mode-label").textContent).toBe("Show Mode");
+  await user.click(button);
+  expect(button.getAttribute("aria-pressed")).toBe("false");
+  expect(bar().queryByTestId("show-mode-label")).toBeNull();
+});
+
+test("turning show mode off while playing asks first", async () => {
+  const { user, transport } = await openTrack();
+  await user.click(bar().getByRole("button", { name: "Show Mode" }));
+  await user.click(bar().getByRole("button", { name: "Play" }));
+  await waitFor(() => expect(["playing", "starting"]).toContain(transport.getState().status));
+  await user.click(bar().getByRole("button", { name: "Show Mode" }));
+  expect(await screen.findByText("Turn off Show Mode while playing?")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(bar().getByTestId("show-mode-label")).toBeTruthy();
+  await user.click(bar().getByRole("button", { name: "Show Mode" }));
+  await user.click(await screen.findByRole("button", { name: "Turn Off" }));
+  await waitFor(() => expect(bar().queryByTestId("show-mode-label")).toBeNull());
+  await act(() => setShowMode(false));
+});
+
+test("playing, seeking and the position slider still work in show mode", async () => {
+  const { user, transport, position } = await openTrack();
+  await user.click(bar().getByRole("button", { name: "Show Mode" }));
+  act(() => transport.seek(48000));
+  expect(position()).toBe(48000);
+  await user.click(bar().getByRole("button", { name: "Go to start" }));
+  expect(position()).toBe(0);
+  const slider = bar().getByRole("slider", { name: "Position" });
+  fireEvent.change(slider, { target: { value: "96000" } });
+  expect(position()).toBe(96000);
+  expect(useDocument.getState().dirty).toBe(false);
 });

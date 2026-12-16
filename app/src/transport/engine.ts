@@ -1,11 +1,31 @@
-import type { AudioPort, EngineStatus, EngineTransportState } from "../backend/port";
+import type {
+  AudioPort,
+  EndOfTrack,
+  EngineStatus,
+  EngineTrack,
+  EngineTransportState,
+} from "../backend/port";
 import { useEngineStatus } from "./engineStatus";
 import type { LoadedTrack, Transport, TransportState } from "./port";
 
 const IDLE_SAMPLE_RATE = 48000;
+const MAX_PROMISED = 4;
 
 const engineOf = (status: EngineStatus | null): TransportState["engine"] =>
   status?.device ? "audio" : "none";
+
+const engineTrack = (track: LoadedTrack): EngineTrack => ({
+  id: track.id,
+  mediaPath: track.mediaPath,
+  sampleRate: track.sampleRate,
+  frames: track.frames,
+  preRollSamples: track.preRollSamples,
+  frameRate: track.frameRate,
+  offsetFrames: track.offsetFrames,
+});
+
+const sameTrack = (a: EngineTrack | null, b: EngineTrack | null) =>
+  a === b || (a !== null && b !== null && JSON.stringify(a) === JSON.stringify(b));
 
 /**
  * The playhead of the playback engine. The state answers at once from what was asked; the
@@ -29,6 +49,15 @@ export function createEngineTransport(
   let beforeStart: "stopped" | "paused" = "stopped";
   // The seq of a local pause whose first answer carries the engine's exact position.
   let pauseSeq: number | null = null;
+  // Where a play or a seek while playing began. The engine reports the sample being heard,
+  // which trails it by the output latency, so the playhead waits here instead of stepping back.
+  let holdAt: number | null = null;
+  // The next tracks the engine was told to move on to since the last load, newest last. The
+  // engine can move on to an earlier one before it hears of a later one.
+  let promised: LoadedTrack[] = [];
+  // The last promise sent, so one that has not changed is not sent again. A load or a move by
+  // the engine itself makes it forget the promise, so then the next one is always sent.
+  let sent: { next: EngineTrack | null; endAction: EndOfTrack } | null = null;
   let anchor = { positionSamples: 0, at: 0 };
   const listeners = new Set<(state: TransportState) => void>();
 
@@ -55,16 +84,51 @@ export function createEngineTransport(
   };
   // Held at the end: the engine says when playback stops.
   const guess = () =>
+    holdAt ??
     Math.min(
       anchor.positionSamples + Math.round(((now() - anchor.at) * state.sampleRate) / 1000),
       last(),
     );
 
+  // The engine moved on to the promised next track by itself: same seq, the next track's id.
+  const takeOver = (event: EngineTransportState, next: LoadedTrack) => {
+    track = next;
+    promised = [];
+    sent = null;
+    holdAt = null;
+    pauseSeq = null;
+    startedFrom = event.positionSamples;
+    anchorAt(event.positionSamples);
+    set({
+      status: event.status,
+      trackId: next.id,
+      positionSamples: event.positionSamples,
+      sampleRate: next.sampleRate,
+    });
+  };
+
   const onEvent = (event: EngineTransportState) => {
-    if (event.seq < seq || event.trackId !== state.trackId) return;
+    if (event.seq < seq) return;
+    if (event.trackId !== state.trackId) {
+      const moved =
+        event.seq === seq ? promised.find((one) => one.id === event.trackId) : undefined;
+      if (moved) takeOver(event, moved);
+      return;
+    }
     const changed = event.status !== state.status;
     const confirmsPause = pauseSeq !== null && event.seq === pauseSeq;
     if (confirmsPause) pauseSeq = null;
+    if (event.status === "playing" && holdAt !== null) {
+      if (event.positionSamples < holdAt) {
+        set({ status: "playing", positionSamples: holdAt });
+        return;
+      }
+      holdAt = null;
+      anchorAt(event.positionSamples);
+      set({ status: "playing", positionSamples: event.positionSamples });
+      return;
+    }
+    if (event.status !== "playing") holdAt = null;
     if (event.status === "playing") {
       // Corrections under 10 ms are left alone, so the playhead neither shakes nor steps back.
       const off = Math.abs(event.positionSamples - guess());
@@ -102,36 +166,41 @@ export function createEngineTransport(
     },
     load(next) {
       track = next;
+      // The engine forgets the next track on load too.
+      promised = [];
+      sent = null;
       pauseSeq = null;
+      holdAt = null;
       set({
         status: "stopped",
         trackId: next?.id ?? null,
         positionSamples: first(),
         sampleRate: next?.sampleRate ?? IDLE_SAMPLE_RATE,
       });
-      audio.load(
-        nextSeq(),
-        next && {
-          id: next.id,
-          mediaPath: next.mediaPath,
-          sampleRate: next.sampleRate,
-          frames: next.frames,
-          preRollSamples: next.preRollSamples,
-          frameRate: next.frameRate,
-          offsetFrames: next.offsetFrames,
-        },
-      );
+      audio.load(nextSeq(), next && engineTrack(next));
+    },
+    setNext(next, endAction) {
+      // A stop promise keeps the others: the engine may have moved on before it arrived.
+      if (next && endAction !== "stop") {
+        promised = [...promised.filter((one) => one.id !== next.id), next].slice(-MAX_PROMISED);
+      }
+      const wanted = next && engineTrack(next);
+      if (sent && sent.endAction === endAction && sameTrack(sent.next, wanted)) return;
+      sent = { next: wanted, endAction };
+      audio.setNext(wanted, endAction);
     },
     play() {
       if (!track || track.frames === 0) return;
       if (state.status === "playing" || state.status === "starting") return;
       startedFrom = state.positionSamples >= last() ? first() : state.positionSamples;
+      holdAt = startedFrom;
       beforeStart = state.status;
       set({ status: "starting" });
       audio.play(nextSeq());
     },
     pause() {
       if (state.status === "starting") {
+        holdAt = null;
         set({ status: beforeStart });
         pauseSeq = nextSeq();
         audio.pause(pauseSeq);
@@ -139,6 +208,7 @@ export function createEngineTransport(
       }
       if (state.status !== "playing") return;
       tick();
+      holdAt = null;
       set({
         status: "paused",
         positionSamples: returnToStart ? startedFrom : state.positionSamples,
@@ -150,6 +220,7 @@ export function createEngineTransport(
       if (Number.isNaN(positionSamples)) return;
       const position = Math.min(Math.max(Math.round(positionSamples), first()), last());
       startedFrom = position;
+      holdAt = state.status === "playing" || state.status === "starting" ? position : null;
       anchorAt(position);
       set({ positionSamples: position });
       audio.seek(nextSeq(), position);

@@ -398,6 +398,7 @@ function newProjectTrack() {
     frameRate: "30" as FrameRate,
     offsetFrames: 0,
     preRollSeconds: 0,
+    endOfTrack: null,
   };
 }
 

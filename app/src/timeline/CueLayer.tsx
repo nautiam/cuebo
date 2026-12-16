@@ -14,6 +14,7 @@ import { editableCueIds, groupDelta } from "../document/cues";
 import { useDocument } from "../document/store";
 import { useSettings } from "../settings/store";
 import { modKey } from "../shortcuts/platform";
+import { editsLocked } from "../show/showMode";
 import {
   formatTimecode,
   sampleAtFrame,
@@ -90,7 +91,7 @@ export const CueLayer = memo(function CueLayer(props: CueLayerProps) {
     const wasSelected = store.selectedCueIds.includes(id);
     if (!mod && !wasSelected) store.selectCues([id], id);
     const group = wasSelected ? store.selectedCueIds : [id];
-    const editable = locked ? [] : editableCueIds(store.document, group);
+    const editable = locked || editsLocked() ? [] : editableCueIds(store.document, group);
     const moving = new Set(editable);
     const movingCues = store.document.cues.filter((other) => moving.has(other.id));
     const copy = event.altKey;

@@ -374,6 +374,7 @@ function commands(): Map<string, string[]> {
 test("every new command is called with the argument names the shell expects", () => {
   const sent = calls();
   const taken = commands();
+  expect(sent.get("transport_set_next")).toEqual(["endAction", "next"]);
   expect([...sent.keys()].sort()).toEqual([...taken.keys()].sort());
   for (const [name, keys] of sent) expect({ name, keys }).toEqual({ name, keys: taken.get(name) });
   expect(sent.get("table_write")).toEqual(["bom", "createNew", "path", "table"]);
@@ -547,4 +548,17 @@ test("sends levels without a seq", () => {
   audio.setLevels(levels);
   expect(invoke).toHaveBeenCalledTimes(1);
   expect(invoke).toHaveBeenLastCalledWith("engine_levels", { levels });
+});
+
+test("sends the next track and the end action without a seq", () => {
+  const audio = audioPort();
+  vi.mocked(invoke).mockClear().mockResolvedValue(null);
+  audio.setNext(engineTrack, "playNext");
+  expect(invoke).toHaveBeenCalledTimes(1);
+  expect(invoke).toHaveBeenLastCalledWith("transport_set_next", {
+    next: engineTrack,
+    endAction: "playNext",
+  });
+  audio.setNext(null, "stop");
+  expect(invoke).toHaveBeenLastCalledWith("transport_set_next", { next: null, endAction: "stop" });
 });

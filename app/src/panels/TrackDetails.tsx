@@ -1,8 +1,11 @@
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
+import { endOfTrackFor } from "../document/nextTrack";
 import { useDocument } from "../document/store";
 import { useTrackMedia } from "../project/mediaCache";
 import { useServices } from "../services";
+import { useSettings } from "../settings/store";
+import { useShowMode } from "../show/showMode";
 import { formatDuration, rateLabel } from "../timecode/labels";
 import { formatTimecode, timecodeFromFrameNumber } from "../timecode/timecode";
 import "./tracks.css";
@@ -21,6 +24,8 @@ export function TrackDetails() {
     state.document.tracks.find((candidate) => candidate.id === state.selectedTrackId),
   );
   const media = useTrackMedia(track?.id ?? null);
+  const settings = useSettings((state) => state.settings);
+  const locked = useShowMode((state) => state.on);
   if (!track) return <div className="center-hint">{t("details.empty")}</div>;
 
   const path = track.media.main?.absolutePath;
@@ -51,6 +56,7 @@ export function TrackDetails() {
             <button
               type="button"
               className="button"
+              disabled={locked}
               onClick={() => useUi.setState({ relinkTrackId: track.id })}
             >
               {t("relink.locate")}
@@ -80,6 +86,8 @@ export function TrackDetails() {
       </dd>
       <dt>{t("details.preRoll")}</dt>
       <dd className="tabular">{t("details.seconds", { count: track.preRollSeconds })}</dd>
+      <dt>{t("endOfTrack.label")}</dt>
+      <dd>{t(`endOfTrack.${endOfTrackFor(track, settings)}`)}</dd>
     </dl>
   );
 }

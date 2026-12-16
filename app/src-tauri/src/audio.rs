@@ -6,8 +6,9 @@ use std::path::PathBuf;
 use std::sync::{mpsc, Arc, Mutex, OnceLock, PoisonError, RwLock};
 
 use cuebo_engine::{
-    ArtnetConfig, ArtnetTarget, DeviceInfo, Engine, EngineEvent, EngineStatus, InterfaceInfo,
-    Levels, MtcConfig, OpenDevice, OutputState, Problem, Status, TrackSpec, TransportState,
+    ArtnetConfig, ArtnetTarget, DeviceInfo, EndAction, Engine, EngineEvent, EngineStatus,
+    InterfaceInfo, Levels, MtcConfig, OpenDevice, OutputState, Problem, Status, TrackSpec,
+    TransportState,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -31,6 +32,7 @@ pub trait EngineControl: Send + Sync {
     fn pause(&self, seq: u64);
     fn seek(&self, seq: u64, position_samples: i64);
     fn set_return_to_start(&self, seq: u64, enabled: bool);
+    fn set_next(&self, next: Option<TrackSpec>, end: EndAction);
 }
 
 impl EngineControl for Engine {
@@ -72,6 +74,9 @@ impl EngineControl for Engine {
     }
     fn set_return_to_start(&self, seq: u64, enabled: bool) {
         Engine::set_return_to_start(self, seq, enabled)
+    }
+    fn set_next(&self, next: Option<TrackSpec>, end: EndAction) {
+        Engine::set_next(self, next, end);
     }
 }
 
@@ -140,6 +145,25 @@ pub struct EngineTrack {
     pub pre_roll_samples: u64,
     pub frame_rate: String,
     pub offset_frames: u64,
+}
+
+/// What happens at the end of the loaded track: `"stop" | "playNext" | "advance"`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EndActionPayload {
+    Stop,
+    PlayNext,
+    Advance,
+}
+
+impl From<EndActionPayload> for EndAction {
+    fn from(payload: EndActionPayload) -> EndAction {
+        match payload {
+            EndActionPayload::Stop => EndAction::Stop,
+            EndActionPayload::PlayNext => EndAction::PlayNext,
+            EndActionPayload::Advance => EndAction::Advance,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
@@ -611,6 +635,21 @@ pub fn transport_return_to_start(host: State<'_, AudioHost>, seq: u64, enabled: 
     with_engine(&host, |engine| engine.set_return_to_start(seq, enabled));
 }
 
+pub fn set_next(host: &AudioHost, next: Option<EngineTrack>, end_action: EndActionPayload) {
+    with_engine(host, |engine| {
+        engine.set_next(next.and_then(track_spec), end_action.into())
+    });
+}
+
+#[tauri::command]
+pub fn transport_set_next(
+    host: State<'_, AudioHost>,
+    next: Option<EngineTrack>,
+    end_action: EndActionPayload,
+) {
+    set_next(&host, next, end_action);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -623,6 +662,7 @@ mod tests {
         status: Mutex<Option<EngineStatus>>,
         routings: Mutex<Vec<Vec<cuebo_engine::ChannelSource>>>,
         artnet: Mutex<Vec<ArtnetConfig>>,
+        nexts: Mutex<Vec<(Option<TrackSpec>, EndAction)>>,
     }
 
     impl Fake {
@@ -683,6 +723,9 @@ mod tests {
         fn pause(&self, _: u64) {}
         fn seek(&self, _: u64, _: i64) {}
         fn set_return_to_start(&self, _: u64, _: bool) {}
+        fn set_next(&self, next: Option<TrackSpec>, end: EndAction) {
+            lock(&self.nexts).push((next, end));
+        }
     }
 
     fn host() -> (AudioHost, Arc<Fake>) {
@@ -849,6 +892,47 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(parsed.media_path, None);
+    }
+
+    #[test]
+    fn end_action_reads_the_three_names() {
+        for (name, action) in [
+            ("stop", EndAction::Stop),
+            ("playNext", EndAction::PlayNext),
+            ("advance", EndAction::Advance),
+        ] {
+            let payload: EndActionPayload = serde_json::from_value(json!(name)).unwrap();
+            assert_eq!(EndAction::from(payload), action);
+        }
+    }
+
+    #[test]
+    fn an_unknown_end_action_is_refused() {
+        for name in ["loop", "PlayNext", "play_next", ""] {
+            assert!(serde_json::from_value::<EndActionPayload>(json!(name)).is_err());
+        }
+    }
+
+    #[test]
+    fn set_next_reaches_the_engine() {
+        let (host, fake) = host();
+        set_next(
+            &host,
+            Some(track("30", Some("/music/b.wav"))),
+            EndActionPayload::PlayNext,
+        );
+        set_next(&host, None, EndActionPayload::Stop);
+        let nexts = lock(&fake.nexts).clone();
+        assert_eq!(
+            nexts,
+            vec![
+                (
+                    track_spec(track("30", Some("/music/b.wav"))),
+                    EndAction::PlayNext
+                ),
+                (None, EndAction::Stop),
+            ]
+        );
     }
 
     fn device(name: &str, channels: u16) -> OpenDevice {

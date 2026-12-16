@@ -1,3 +1,4 @@
+import type { EndOfTrack } from "../backend/port";
 import type { LoadedTrack, Transport, TransportState } from "./port";
 
 const IDLE_SAMPLE_RATE = 48000;
@@ -15,6 +16,8 @@ export function createMockTransport(now: () => number): Transport & { tick(): vo
   let returnToStart = false;
   let startedAt = 0;
   let startedFrom = 0;
+  let promised: LoadedTrack | null = null;
+  let endAction: EndOfTrack = "stop";
   const listeners = new Set<(state: TransportState) => void>();
 
   const set = (patch: Partial<TransportState>) => {
@@ -34,12 +37,30 @@ export function createMockTransport(now: () => number): Transport & { tick(): vo
   const stop = (status: "stopped" | "paused", positionSamples: number) =>
     set({ status, positionSamples: returnToStart ? startedFrom : positionSamples });
 
+  // At the end, as the engine does: stop, or move on to the next track (no return to start).
+  const moveOn = (next: LoadedTrack, keepPlaying: boolean) => {
+    track = next;
+    promised = null;
+    startedFrom = first();
+    startedAt = now();
+    set({
+      status: keepPlaying ? "playing" : "stopped",
+      trackId: next.id,
+      positionSamples: first(),
+      sampleRate: next.sampleRate,
+    });
+  };
+
   const tick = () => {
     if (state.status !== "playing") return;
     const elapsed = Math.round(((now() - startedAt) * state.sampleRate) / 1000);
     const position = startedFrom + elapsed;
-    if (position >= last()) stop("stopped", last());
-    else set({ positionSamples: position });
+    if (position < last()) {
+      set({ positionSamples: position });
+      return;
+    }
+    if (promised && promised.frames > 0) moveOn(promised, endAction === "playNext");
+    else stop("stopped", last());
   };
 
   return {
@@ -52,6 +73,8 @@ export function createMockTransport(now: () => number): Transport & { tick(): vo
     },
     load(next) {
       track = next;
+      promised = null;
+      endAction = "stop";
       set({
         status: "stopped",
         trackId: next?.id ?? null,
@@ -80,6 +103,10 @@ export function createMockTransport(now: () => number): Transport & { tick(): vo
     },
     setReturnToStart(enabled) {
       returnToStart = enabled;
+    },
+    setNext(next, action) {
+      endAction = action;
+      promised = action === "stop" ? null : next;
     },
     tick,
   };

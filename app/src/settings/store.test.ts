@@ -1,6 +1,8 @@
 import { beforeEach, expect, test } from "vitest";
 import { MemoryBackend } from "../backend/memory";
 import { DEFAULT_SETTINGS, type Settings } from "../backend/port";
+import { endOfTrackFor } from "../document/nextTrack";
+import { sampleProject } from "../test/app";
 import { readFixture } from "../test/fixtures";
 import { initSettings, updateSection, updateSettings, useSettings } from "./store";
 
@@ -79,4 +81,28 @@ test("updateSection merges a patch into audioOutput and timecode", async () => {
   expect(saved.audioOutput.volumeDb).toBe(-12);
   expect(saved.timecode.ltc).toEqual({ levelDb: -24, muted: true });
   expect(saved.timecode.mtc).toEqual(DEFAULT_SETTINGS.timecode.mtc);
+});
+
+test("a settings file without endOfTrack reads as stop", async () => {
+  // What the settings of plan 5 hand over: no tracks.endOfTrack yet.
+  const plan5 = JSON.parse(readFixture("settings-plan5.json")) as Settings;
+  expect("endOfTrack" in plan5.tracks).toBe(false);
+  const backend = new MemoryBackend();
+  await backend.saveSettings(plan5);
+  await initSettings(backend);
+  const { settings } = useSettings.getState();
+  const track = sampleProject(["/a.wav"]).tracks[0];
+  if (!track) throw new Error("no track");
+  expect(endOfTrackFor(track, settings)).toBe("stop");
+  // The rest of the file is kept as it was.
+  expect(settings.tracks.numbering).toBe("numberOnly");
+  expect(settings.audioOutput.volumeDb).toBe(-6.5);
+  expect(settings.timecode.artnet.address).toBe("10.0.0.20");
+  // A later change to the section writes the field.
+  await updateSection("tracks", { endOfTrack: "advance" });
+  expect((await backend.loadSettings()).tracks).toEqual({
+    numbering: "numberOnly",
+    skipToStartOnChange: false,
+    endOfTrack: "advance",
+  });
 });

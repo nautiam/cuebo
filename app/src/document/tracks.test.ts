@@ -1,3 +1,4 @@
+import { act } from "@testing-library/react";
 import { expect, test } from "vitest";
 import type { Cue, ProjectDocument } from "../backend/port";
 import { readFixture } from "../test/fixtures";
@@ -8,6 +9,7 @@ import {
   timecodeFromFrameNumber,
 } from "../timecode/timecode";
 import { newProject, TRACK_COLORS } from "./defaults";
+import { useDocument } from "./store";
 import {
   addTrack,
   duplicateTrack,
@@ -16,6 +18,7 @@ import {
   removeTrack,
   renameTrack,
   setTrackColor,
+  setTrackEndOfTrack,
   setTrackMedia,
   setTrackTiming,
   trackNameFromPath,
@@ -233,7 +236,7 @@ test("timing outside the valid range is refused", () => {
 });
 
 test("the TypeScript model has the same keys as the Rust fixture", () => {
-  const fixture = JSON.parse(readFixture("project-v1.cuebo"));
+  const fixture = JSON.parse(readFixture("project-v2.cuebo"));
   const newId = ids();
   const doc = addTrack(
     newProject(newId),
@@ -253,6 +256,37 @@ test("the TypeScript model has the same keys as the Rust fixture", () => {
   expect(doc.cueTypes.map((t) => [t.name, t.color])).toEqual(
     fixture.cueTypes.map((t: { name: string; color: string }) => [t.name, t.color]),
   );
+});
+
+test("sets and undoes the end of track choice", () => {
+  const { doc } = projectWithTracks(2);
+  const [first, second] = doc.tracks.map((track) => track.id);
+  const changed = setTrackEndOfTrack(doc, first ?? "", "playNext");
+  expect(changed.tracks.map((track) => track.endOfTrack)).toEqual(["playNext", null]);
+  expect(setTrackEndOfTrack(changed, first ?? "", null).tracks[0]?.endOfTrack).toBeNull();
+  expect(setTrackEndOfTrack(doc, "nope", "advance")).toBe(doc);
+
+  act(() => useDocument.getState().reset(doc, true));
+  act(() => useDocument.getState().setTrackEndOfTrack(second ?? "", "advance"));
+  expect(useDocument.getState().document.tracks[1]?.endOfTrack).toBe("advance");
+  expect(useDocument.getState().dirty).toBe(true);
+  act(() => useDocument.getState().undo());
+  expect(useDocument.getState().document.tracks[1]?.endOfTrack).toBeNull();
+  act(() => useDocument.getState().redo());
+  expect(useDocument.getState().document.tracks[1]?.endOfTrack).toBe("advance");
+});
+
+test("a duplicated track keeps its end of track choice", () => {
+  const { doc: base, newId } = projectWithTracks(2);
+  const first = base.tracks[0]?.id ?? "";
+  const doc = setTrackEndOfTrack(base, first, "advance");
+  const result = duplicateTrack(doc, first, "Track 1 copy", newId);
+  expect(result.doc.tracks.find((track) => track.id === result.id)?.endOfTrack).toBe("advance");
+});
+
+test("new tracks follow the settings", () => {
+  const { doc } = projectWithTracks(2);
+  expect(doc.tracks.map((track) => track.endOfTrack)).toEqual([null, null]);
 });
 
 test("a duplicate sits after the original with its cues under new ids", () => {

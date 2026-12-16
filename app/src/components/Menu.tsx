@@ -2,7 +2,7 @@ import { Ellipsis } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import "./ui.css";
 
-export type MenuItem = [label: string, run: () => unknown];
+export type MenuItem = [label: string, run: () => unknown, disabled?: boolean];
 
 /** A "…" button with a list of commands under it. */
 export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
@@ -39,11 +39,12 @@ export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
       </button>
       {open ? (
         <div className="menu" role="menu">
-          {items.map(([itemLabel, run]) => (
+          {items.map(([itemLabel, run, disabled]) => (
             <button
               key={itemLabel}
               type="button"
               role="menuitem"
+              disabled={disabled}
               onClick={() => {
                 setOpen(false);
                 void run();

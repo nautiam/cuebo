@@ -2,11 +2,13 @@ import { findCueAt } from "../document/cues";
 import { useDocument } from "../document/store";
 import type { Services } from "../services";
 import { useSettings } from "../settings/store";
+import { editsLocked } from "../show/showMode";
 import { playheadFrame, selectedTrackBounds } from "./bounds";
 import { beginEdit, useCueSession } from "./session";
 
 /** Drops a cue at the playhead and selects it; a cue of that type already there is selected instead. */
 export function dropCue(typeId: string, reach: Pick<Services, "transport">): string | null {
+  if (editsLocked()) return null;
   const bounds = selectedTrackBounds();
   if (!bounds) return null;
   const store = useDocument.getState();

@@ -12,6 +12,7 @@ const doc: ProjectDocument = {
       frameRate: "30",
       offsetFrames: 0,
       preRollSeconds: 0,
+      endOfTrack: null,
     },
   ],
   cueTypes: [],

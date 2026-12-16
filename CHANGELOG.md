@@ -8,6 +8,33 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Added
 
+**Running a show** (2026-12-16)
+
+- What happens at the end of a track, with three choices: **Stop** (as before), **Play the
+  next track**, and **Go to the next track and wait** (it is selected, stopped at the
+  start of its pre-roll, and Play starts it). The choice is made for all tracks in
+  Settings > Tracks and can be overridden for one track in its dialog (*As in Settings*
+  leaves it to the setting). The next track is the one below in the list; the last track,
+  or a next track with no audio to play, has none.
+- A change of track without a gap: while a track plays, Cuebo decodes the next one ahead,
+  and the change happens on the very next sample. The timecode jumps to the next track's
+  offset (its pre-roll still runs), LTC starts again on a frame edge, MIDI Timecode sends a
+  full-frame message and Art-Net follows. The track list selects the new track. Only two
+  tracks are held in memory, the one playing and the next. If the next track has not been
+  decoded yet when the track ends, Cuebo still changes and starts it as soon as it is ready.
+- Show Mode: a lock for a running show, off at every start and never saved. Nothing in the
+  project can change while it is on: cues, tracks, cue types, undo and redo, import, dropped
+  files. Playing, pausing, moving the playhead, going to a cue, changing track, saving and
+  opening Settings still work. Turning it off, or quitting, while the music plays asks
+  first. The lock button is on the bottom bar, and *Turn Show Mode on or off* in
+  Settings > Shortcuts can be given a key (it has none at first).
+- The project file is now version 2: each track has an `endOfTrack` field. Version 1 files
+  still open, and are saved as version 2. A version 2 file does not open in an older Cuebo,
+  which says it was made by a newer version.
+- A *Release* workflow: pushing a tag such as `v0.1.0` builds the installers on Windows,
+  macOS (both kinds) and Linux and creates a draft release with a checksum file. Nothing is
+  published until the project owner does it; see `docs/releasing.md`.
+
 **The app** (2026-12-15)
 
 - Start screen with *New Project*, *Open…* and a list of up to ten recent projects.
@@ -175,6 +202,17 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Fixed
 
+- After pressing Play or moving the playhead during playback, the playhead no longer steps
+  back to the position the audio had reached a moment before.
+- The bottom bar no longer flashes *No audio device: playing silently* while the audio
+  device is being opened.
+- A device whose channels the saved routing does not cover shows the channels the audio
+  engine really uses: the missing ones are Mute. Channels after the 64th are not offered
+  and the page says so.
+- The Art-Net address in Settings > Timecode is saved when you press Enter or leave the
+  field, not on every key.
+- Changing track while the previous one is still being decoded stops that work at once
+  instead of letting it run to the end, so the memory it needed is freed early.
 - Opening a cell that is out of view (with `L`, a double click on a pin, or Tab and the
   arrows) scrolls the cue list to it.
 - The cue list, the timeline and the breakdown stay quick with thousands of cues: the list

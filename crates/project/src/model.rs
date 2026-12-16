@@ -24,6 +24,18 @@ pub struct Track {
     /// Timecode at the first sample of the track, in frames since 00:00:00:00.
     pub offset_frames: u64,
     pub pre_roll_seconds: f64,
+    /// `None` follows the settings.
+    #[serde(default)]
+    pub end_of_track: Option<EndOfTrack>,
+}
+
+/// What happens when a track plays to its end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EndOfTrack {
+    Stop,
+    PlayNext,
+    Advance,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

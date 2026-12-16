@@ -44,9 +44,15 @@ const press = (
 
 test("with no bindings the keymap is the default one", () => {
   expect(effectiveKeymap({})).toEqual(DEFAULT_KEYMAP);
-  expect(SLOTS).toHaveLength(22);
+  expect(SLOTS).toHaveLength(23);
   expect(DEFAULT_SLOT_KEYS.dropCue10).toBe("0");
   expect(DEFAULT_SLOT_KEYS.skipBack).toBe("ArrowLeft");
+});
+
+test("Show Mode has no key until one is given, and a given key runs it", () => {
+  expect(DEFAULT_SLOT_KEYS.toggleShowMode).toBeNull();
+  expect(effectiveKeymap({}).toggleShowMode).toEqual([]);
+  expect(effectiveKeymap({ toggleShowMode: "M" }).toggleShowMode).toEqual(["M"]);
 });
 
 test("every slot's default key is the one the default keymap holds", () => {

@@ -121,6 +121,7 @@ const engine: AudioPort = {
   seek: (seq, positionSamples) => send("transport_seek", { seq, positionSamples }),
   setReturnToStart: (seq, enabled) => send("transport_return_to_start", { seq, enabled }),
   setLevels: (levels) => send("engine_levels", { levels }),
+  setNext: (next, endAction) => send("transport_set_next", { next, endAction }),
 };
 
 const projectFilter = () => [{ name: i18n.t("dialogs.projectFilter"), extensions: ["cuebo"] }];
