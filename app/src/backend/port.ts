@@ -86,8 +86,9 @@ export interface NudgeStep {
   amount: number;
   unit: NudgeUnit;
 }
-export type CueColumn = "number" | "fade" | "note";
-export type SizedColumn = "time" | "type" | CueColumn;
+export type CueColumn = "number" | "fade" | "note" | "trigger";
+/** "trigger" is two cells, TRIGGER and TRIGDELAY, each with its own width. */
+export type SizedColumn = "time" | "type" | "trigDelay" | CueColumn;
 export type TrackNumbering = "numberAndName" | "numberOnly" | "nameOnly";
 export type RowHeight = "small" | "medium" | "large";
 
@@ -157,6 +158,7 @@ export const DEFAULT_SETTINGS: Settings = {
       { id: "number", shown: true },
       { id: "fade", shown: true },
       { id: "note", shown: true },
+      { id: "trigger", shown: false },
     ],
     columnWidths: {},
   },

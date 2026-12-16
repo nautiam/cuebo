@@ -220,7 +220,8 @@
       "moveUp": "Move {{column}} up",
       "moveDown": "Move {{column}} down",
       "resetOrder": "Reset Order",
-      "resetWidths": "Reset Widths"
+      "resetWidths": "Reset Widths",
+      "triggerColumns": "TRIGGER and TRIGDELAY"
     },
     "backup": "Backup",
     "backupOptions": {
@@ -298,14 +299,22 @@
       "type": "CUE TYPE",
       "label": "LABEL",
       "fade": "FADE",
-      "note": "NOTE"
+      "note": "NOTE",
+      "trigger": "TRIGGER",
+      "trigDelay": "TRIGDELAY"
     },
     "resize": "Resize {{column}}",
     "problems": {
       "number": "Write a cue number like 12 or 12.5.",
       "fadeFormat": "Write a fade like 2, 1/2 or +.",
       "fadeRange": "A fade can last up to 3600 seconds.",
-      "locked": "This cue's type is locked."
+      "locked": "This cue's type is locked.",
+      "trigDelay": "Write a delay in seconds, from 0 to 3600."
+    },
+    "trigger": {
+      "tc": "TC",
+      "withPrevious": "F/O With",
+      "afterPrevious": "F/O After"
     }
   },
   "goToCue": {

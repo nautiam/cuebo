@@ -220,7 +220,8 @@
       "moveUp": "Đưa {{column}} lên",
       "moveDown": "Đưa {{column}} xuống",
       "resetOrder": "Đặt lại thứ tự",
-      "resetWidths": "Đặt lại độ rộng"
+      "resetWidths": "Đặt lại độ rộng",
+      "triggerColumns": "TRIGGER và TRIGDELAY"
     },
     "backup": "Sao lưu",
     "backupOptions": {
@@ -298,14 +299,22 @@
       "type": "LOẠI CUE",
       "label": "NHÃN",
       "fade": "FADE",
-      "note": "GHI CHÚ"
+      "note": "GHI CHÚ",
+      "trigger": "TRIGGER",
+      "trigDelay": "TRIGDELAY"
     },
     "resize": "Đổi độ rộng cột {{column}}",
     "problems": {
       "number": "Viết số cue dạng 12 hoặc 12.5.",
       "fadeFormat": "Viết fade dạng 2, 1/2 hoặc +.",
       "fadeRange": "Fade dài tối đa 3600 giây.",
-      "locked": "Loại của cue này đã khóa."
+      "locked": "Loại của cue này đã khóa.",
+      "trigDelay": "Ghi độ trễ bằng giây, từ 0 đến 3600."
+    },
+    "trigger": {
+      "tc": "TC",
+      "withPrevious": "F/O With",
+      "afterPrevious": "F/O After"
     }
   },
   "goToCue": {
