@@ -10,6 +10,8 @@ pub use cuebo_media::{MediaError, MediaInfo};
 
 /// Longer tracks are refused: the whole track lives in memory.
 pub const MAX_TRACK_SECONDS: u64 = 5400;
+// The length limit counts in the file's own rate, so a file may not claim more than this.
+const MAX_FILE_RATE: u32 = 384_000;
 
 /// Two channels of the same length at the engine's rate; a mono file is on both.
 pub struct Media {
@@ -29,12 +31,17 @@ pub fn load_media(
     }
     let (mut left, mut right) = (Vec::new(), Vec::new());
     let stop = AtomicBool::new(false);
-    let mut too_long = false;
+    let mut refused = None;
     let decoded = cuebo_media::decode(path, &stop, &mut |block, channels, rate| {
         let channels = usize::from(channels.max(1));
+        if rate == 0 || rate > MAX_FILE_RATE {
+            refused = Some(format!("a sample rate of {rate} Hz is not supported"));
+            stop.store(true, Ordering::Relaxed);
+            return;
+        }
         let limit = MAX_TRACK_SECONDS as usize * rate as usize;
         if left.len() + block.len() / channels > limit {
-            too_long = true;
+            refused = Some(format!("longer than {} minutes", MAX_TRACK_SECONDS / 60));
             stop.store(true, Ordering::Relaxed);
             return;
         }
@@ -46,14 +53,9 @@ pub fn load_media(
             stop.store(true, Ordering::Relaxed);
         }
     });
-    let info = match decoded {
-        Err(MediaError::Cancelled) if too_long => {
-            return Err(MediaError::Unsupported(format!(
-                "longer than {} minutes",
-                MAX_TRACK_SECONDS / 60
-            )))
-        }
-        other => other?,
+    let info = match (decoded, refused) {
+        (Err(MediaError::Cancelled), Some(reason)) => return Err(MediaError::Unsupported(reason)),
+        (other, _) => other?,
     };
     if cancel.load(Ordering::Relaxed) {
         return Err(MediaError::Cancelled);
@@ -247,6 +249,16 @@ mod tests {
             load(&ok, rate).unwrap().0.left.len(),
             MAX_TRACK_SECONDS as usize * rate as usize
         );
+    }
+
+    #[test]
+    fn an_absurd_sample_rate_is_refused() {
+        // The length limit counts in the file's own rate, so that rate must be believable.
+        let path = wav("fast.wav", 1_000_000, 1, 2000, |_, _| 0);
+        assert!(matches!(
+            load(&path, 48_000),
+            Err(MediaError::Unsupported(_))
+        ));
     }
 
     #[test]
