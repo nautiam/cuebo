@@ -3,6 +3,7 @@ import { useEngineStatus } from "./engineStatus";
 import type { LoadedTrack, Transport, TransportState } from "./port";
 
 const IDLE_SAMPLE_RATE = 48000;
+const MAX_PROMISED = 4;
 
 const engineOf = (status: EngineStatus | null): TransportState["engine"] =>
   status?.device ? "audio" : "none";
@@ -42,8 +43,9 @@ export function createEngineTransport(
   // Where a play or a seek while playing began. The engine reports the sample being heard,
   // which trails it by the output latency, so the playhead waits here instead of stepping back.
   let holdAt: number | null = null;
-  // The next track the engine was told to move on to at the end, if any.
-  let promised: LoadedTrack | null = null;
+  // The next tracks the engine was told to move on to since the last load, newest last. The
+  // engine can move on to an earlier one before it hears of a later one.
+  let promised: LoadedTrack[] = [];
   let anchor = { positionSamples: 0, at: 0 };
   const listeners = new Set<(state: TransportState) => void>();
 
@@ -79,7 +81,7 @@ export function createEngineTransport(
   // The engine moved on to the promised next track by itself: same seq, the next track's id.
   const takeOver = (event: EngineTransportState, next: LoadedTrack) => {
     track = next;
-    promised = null;
+    promised = [];
     holdAt = null;
     pauseSeq = null;
     startedFrom = event.positionSamples;
@@ -95,9 +97,9 @@ export function createEngineTransport(
   const onEvent = (event: EngineTransportState) => {
     if (event.seq < seq) return;
     if (event.trackId !== state.trackId) {
-      if (promised && event.trackId === promised.id && event.seq === seq) {
-        takeOver(event, promised);
-      }
+      const moved =
+        event.seq === seq ? promised.find((one) => one.id === event.trackId) : undefined;
+      if (moved) takeOver(event, moved);
       return;
     }
     const changed = event.status !== state.status;
@@ -152,7 +154,7 @@ export function createEngineTransport(
     load(next) {
       track = next;
       // The engine forgets the next track on load too.
-      promised = null;
+      promised = [];
       pauseSeq = null;
       holdAt = null;
       set({
@@ -164,7 +166,10 @@ export function createEngineTransport(
       audio.load(nextSeq(), next && engineTrack(next));
     },
     setNext(next, endAction) {
-      promised = endAction === "stop" ? null : next;
+      // A stop promise keeps the others: the engine may have moved on before it arrived.
+      if (next && endAction !== "stop") {
+        promised = [...promised.filter((one) => one.id !== next.id), next].slice(-MAX_PROMISED);
+      }
       audio.setNext(next && engineTrack(next), endAction);
     },
     play() {
