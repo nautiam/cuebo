@@ -71,7 +71,16 @@
     "pause": "Tạm dừng",
     "returnToStart": "Quay về điểm bắt đầu khi dừng",
     "position": "Vị trí",
-    "noEngine": "Bản dựng này chưa có lõi phát âm thanh"
+    "noEngine": "Bản dựng này chưa có lõi phát âm thanh",
+    "noDevice": "Không có thiết bị âm thanh: đang phát im lặng",
+    "deviceOpen": "Không mở được thiết bị âm thanh: đang phát im lặng",
+    "deviceLost": "Thiết bị âm thanh đã ngắt: đã tạm dừng",
+    "media": "Không phát được file nhạc của track này",
+    "volume": "Âm lượng nhạc",
+    "volumeOff": "Tắt",
+    "ltcLevel": "Mức LTC",
+    "muteLtc": "Tắt LTC",
+    "db": "{{value}} dB"
   },
   "project": {
     "untitled": "Chưa đặt tên",

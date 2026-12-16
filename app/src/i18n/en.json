@@ -71,7 +71,16 @@
     "pause": "Pause",
     "returnToStart": "Return to start on stop",
     "position": "Position",
-    "noEngine": "No audio engine in this build"
+    "noEngine": "No audio engine in this build",
+    "noDevice": "No audio device: playing silently",
+    "deviceOpen": "Cannot open the audio device: playing silently",
+    "deviceLost": "Audio device disconnected: paused",
+    "media": "Cannot play this track's audio file",
+    "volume": "Music volume",
+    "volumeOff": "Off",
+    "ltcLevel": "LTC level",
+    "muteLtc": "Mute LTC",
+    "db": "{{value}} dB"
   },
   "project": {
     "untitled": "Untitled",

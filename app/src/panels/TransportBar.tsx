@@ -1,13 +1,25 @@
-import { Pause, Play, RotateCcw, Settings, SkipBack, SkipForward } from "lucide-react";
-import { useRef } from "react";
+import {
+  Pause,
+  Play,
+  RotateCcw,
+  Settings,
+  SkipBack,
+  SkipForward,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { EngineLevels } from "../backend/port";
 import { useDocument } from "../document/store";
 import { useServices } from "../services";
-import { updateSettings, useSettings } from "../settings/store";
+import { updateSection, updateSettings, useSettings } from "../settings/store";
 import { runAction } from "../shortcuts/actions";
 import { formatDuration } from "../timecode/labels";
 import { nearestFrameSample } from "../timecode/timecode";
+import { useEngineStatus } from "../transport/engineStatus";
 import { useSelectedTrackTiming, useTransportState } from "../transport/hooks";
+import type { TransportState } from "../transport/port";
 import "./transport.css";
 import { useUi } from "./ui";
 
@@ -117,9 +129,129 @@ export function TransportBar() {
         </span>
       </div>
 
-      {engine === "audio" ? null : (
-        <span className="transport-notice">{t("transport.noEngine")}</span>
-      )}
+      <Levels />
+      <EngineNotice engine={engine} />
     </>
+  );
+}
+
+const NOTICES = {
+  noDevice: "transport.noDevice",
+  deviceOpen: "transport.deviceOpen",
+  deviceLost: "transport.deviceLost",
+  media: "transport.media",
+} as const;
+
+function EngineNotice({ engine }: { engine: TransportState["engine"] }) {
+  const { t } = useTranslation();
+  const problem = useEngineStatus((state) => state.status?.problem ?? null);
+  let key: string | null = null;
+  if (engine === "mock") key = "transport.noEngine";
+  else if (problem?.code === "media") key = NOTICES.media;
+  else if (engine === "none") key = NOTICES[problem?.code ?? "noDevice"];
+  if (!key) return null;
+  return (
+    <span
+      className="transport-notice"
+      data-testid="transport-notice"
+      title={engine === "mock" ? undefined : (problem?.message ?? undefined)}
+    >
+      {t(key)}
+    </span>
+  );
+}
+
+const MUTED_DB = -60;
+
+// While a slider is held, the engine hears every step; the settings file is written on release.
+function Levels() {
+  const { t } = useTranslation();
+  const { backend } = useServices();
+  const saved = useSettings((state) => state.settings);
+  const [dragging, setDragging] = useState<{ volumeDb?: number; ltcLevelDb?: number }>({});
+  const volumeDb = dragging.volumeDb ?? saved.audioOutput.volumeDb;
+  const ltcLevelDb = dragging.ltcLevelDb ?? saved.timecode.ltc.levelDb;
+  const ltcMuted = saved.timecode.ltc.muted;
+  const off = !backend.audio;
+
+  const tell = (levels: EngineLevels) => backend.audio?.setLevels(levels);
+  const dragTo = (patch: { volumeDb?: number; ltcLevelDb?: number }) => {
+    const next = { ...dragging, ...patch };
+    setDragging(next);
+    tell({
+      volumeDb: next.volumeDb ?? volumeDb,
+      ltcLevelDb: next.ltcLevelDb ?? ltcLevelDb,
+      ltcMuted,
+    });
+  };
+  const release = () => {
+    const { settings } = useSettings.getState();
+    if (dragging.volumeDb !== undefined && dragging.volumeDb !== settings.audioOutput.volumeDb) {
+      void updateSection("audioOutput", { volumeDb: dragging.volumeDb });
+    }
+    const ltc = settings.timecode.ltc;
+    if (dragging.ltcLevelDb !== undefined && dragging.ltcLevelDb !== ltc.levelDb) {
+      void updateSection("timecode", { ltc: { ...ltc, levelDb: dragging.ltcLevelDb } });
+    }
+    setDragging({});
+  };
+  const releaseOn = { onPointerUp: release, onKeyUp: release, onBlur: release };
+  const db = (value: number) => t("transport.db", { value });
+
+  return (
+    <div className="transport-levels">
+      <label className="transport-level">
+        <span className="transport-level-name">OUT</span>
+        <input
+          type="range"
+          aria-label={t("transport.volume")}
+          min={MUTED_DB}
+          max={0}
+          step={1}
+          value={volumeDb}
+          disabled={off}
+          onChange={(event) => dragTo({ volumeDb: Number(event.target.value) })}
+          {...releaseOn}
+        />
+        <span className="transport-level-db tabular">
+          {volumeDb <= MUTED_DB ? t("transport.volumeOff") : db(volumeDb)}
+        </span>
+      </label>
+      <label className="transport-level">
+        <span className="transport-level-name">LTC</span>
+        <input
+          type="range"
+          aria-label={t("transport.ltcLevel")}
+          min={-40}
+          max={0}
+          step={1}
+          value={ltcLevelDb}
+          disabled={off}
+          onChange={(event) => dragTo({ ltcLevelDb: Number(event.target.value) })}
+          {...releaseOn}
+        />
+        <span className="transport-level-db tabular">{db(ltcLevelDb)}</span>
+      </label>
+      <button
+        type="button"
+        className="icon-button"
+        aria-label={t("transport.muteLtc")}
+        title={t("transport.muteLtc")}
+        aria-pressed={ltcMuted}
+        disabled={off}
+        onClick={() => {
+          const ltc = useSettings.getState().settings.timecode.ltc;
+          const muted = !ltc.muted;
+          void updateSection("timecode", { ltc: { ...ltc, muted } });
+          tell({ volumeDb, ltcLevelDb, ltcMuted: muted });
+        }}
+      >
+        {ltcMuted ? (
+          <VolumeX size={16} aria-hidden="true" />
+        ) : (
+          <Volume2 size={16} aria-hidden="true" />
+        )}
+      </button>
+    </div>
   );
 }
