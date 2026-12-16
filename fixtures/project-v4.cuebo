@@ -1,0 +1,186 @@
+{
+  "format": "cuebo-project",
+  "schemaVersion": 4,
+  "tracks": [
+    {
+      "id": "track-1",
+      "name": "Mở màn",
+      "color": "#4C8DFF",
+      "media": {
+        "main": {
+          "relativePath": "audio/Mở màn.wav",
+          "absolutePath": "/shows/demo/audio/Mở màn.wav"
+        },
+        "aux1": null,
+        "aux2": null
+      },
+      "frameRate": "30",
+      "offsetFrames": 108000,
+      "preRollSeconds": 0.0,
+      "endOfTrack": "playNext",
+      "ltcChannels": []
+    },
+    {
+      "id": "track-2",
+      "name": "Encore",
+      "color": "#2CC6A0",
+      "media": {
+        "main": {
+          "relativePath": "audio/tone.wav",
+          "absolutePath": "/shows/demo/audio/tone.wav"
+        },
+        "aux1": null,
+        "aux2": null
+      },
+      "frameRate": "30",
+      "offsetFrames": 216000,
+      "preRollSeconds": 2.0,
+      "endOfTrack": "advance",
+      "ltcChannels": [
+        1
+      ]
+    },
+    {
+      "id": "track-3",
+      "name": "Bows",
+      "color": "#A47CF0",
+      "media": {
+        "main": {
+          "relativePath": "audio/mono-44100.wav",
+          "absolutePath": "/shows/demo/audio/mono-44100.wav"
+        },
+        "aux1": null,
+        "aux2": null
+      },
+      "frameRate": "30",
+      "offsetFrames": 324000,
+      "preRollSeconds": 0.0,
+      "endOfTrack": null,
+      "ltcChannels": []
+    }
+  ],
+  "cueTypes": [
+    {
+      "id": "type-lighting",
+      "name": "Lighting",
+      "color": "#F2B33D",
+      "hidden": false,
+      "locked": false
+    },
+    {
+      "id": "type-sound",
+      "name": "Sound",
+      "color": "#4C8DFF",
+      "hidden": false,
+      "locked": false
+    },
+    {
+      "id": "type-video",
+      "name": "Video",
+      "color": "#A47CF0",
+      "hidden": false,
+      "locked": false
+    },
+    {
+      "id": "type-pyro",
+      "name": "Pyro",
+      "color": "#F2736B",
+      "hidden": false,
+      "locked": false
+    },
+    {
+      "id": "type-choreo",
+      "name": "Choreo",
+      "color": "#2CC6A0",
+      "hidden": false,
+      "locked": false
+    },
+    {
+      "id": "type-notes",
+      "name": "Notes",
+      "color": "#B8C0CC",
+      "hidden": false,
+      "locked": false
+    },
+    {
+      "id": "type-standby",
+      "name": "Standby",
+      "color": "#E88BC4",
+      "hidden": false,
+      "locked": false
+    }
+  ],
+  "cues": [
+    {
+      "id": "cue-1",
+      "trackId": "track-1",
+      "frame": 300,
+      "typeId": "type-lighting",
+      "label": "Đèn mở màn",
+      "number": "1",
+      "fadeUp": null,
+      "fadeDown": null,
+      "fadeToNext": false,
+      "note": "",
+      "trigger": null
+    },
+    {
+      "id": "cue-2",
+      "trackId": "track-1",
+      "frame": 450,
+      "typeId": "type-sound",
+      "label": "Intro hit",
+      "number": "10.5",
+      "fadeUp": 1.0,
+      "fadeDown": 2.0,
+      "fadeToNext": false,
+      "note": "check level",
+      "trigger": null
+    },
+    {
+      "id": "cue-3",
+      "trackId": "track-2",
+      "frame": 0,
+      "typeId": "type-standby",
+      "label": "Standby",
+      "number": null,
+      "fadeUp": null,
+      "fadeDown": null,
+      "fadeToNext": true,
+      "note": "",
+      "trigger": null
+    },
+    {
+      "id": "cue-4",
+      "trackId": "track-1",
+      "frame": 465,
+      "typeId": "type-sound",
+      "label": "Hit tail",
+      "number": "10.6",
+      "fadeUp": 1.0,
+      "fadeDown": null,
+      "fadeToNext": false,
+      "note": "",
+      "trigger": {
+        "kind": "withPrevious",
+        "delaySeconds": 0.5
+      }
+    },
+    {
+      "id": "cue-5",
+      "trackId": "track-1",
+      "frame": 495,
+      "typeId": "type-sound",
+      "label": "Pad in",
+      "number": "10.7",
+      "fadeUp": null,
+      "fadeDown": null,
+      "fadeToNext": false,
+      "note": "",
+      "trigger": {
+        "kind": "afterPrevious",
+        "delaySeconds": 0.0
+      }
+    }
+  ]
+}
