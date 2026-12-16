@@ -6,6 +6,7 @@ import {
   copyCues,
   editableCueIds,
   findCueAt,
+  groupDelta,
   moveCues,
   pasteClip,
   removeCues,
@@ -287,4 +288,12 @@ test("a pasted cue that would land on a cue of its type is skipped and counted",
     ],
   };
   expect(pasteClip(base, twice, "t1", 400, null, ids())).toMatchObject({ skipped: 1 });
+});
+
+test("a group of two hundred thousand cues has its ends found without spreading it", () => {
+  const cues = Array.from({ length: 200_000 }, (_, i) => ({ frame: 100 + (i % 5000) }) as Cue);
+  // First cue at 100, last at 5099: a step back stops at the start, a step on at the end.
+  expect(groupDelta(cues, -500, null)).toBe(-100);
+  expect(groupDelta(cues, 500, 5200)).toBe(101);
+  expect(groupDelta(cues, 50, null)).toBe(50);
 });

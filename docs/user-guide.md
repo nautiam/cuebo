@@ -345,7 +345,8 @@ your spreadsheet and import it. A file larger than 8 MB
 or with more than 50,000 rows, or one that is not text, is refused and the dialog says
 why; nothing changes.
 
-The dialog shows the first eight rows. Above each column, choose what it holds: **TIME**,
+The dialog shows the first eight rows, and uses at most the first 64 columns of a wider
+file (it says so). Above each column, choose what it holds: **TIME**,
 **CUE** (the number), **CUE TYPE**, **LABEL**, **FADE** or **NOTE**, or *Not used*. A field
 is on one column only. Cuebo guesses the columns from the first row when its names are
 `time`, `timecode`, `tc` or `start`; `label`, `name`, `cue name` or `description`; `cue`,

@@ -459,3 +459,20 @@ test("Back Up Now is off while no project is open", async () => {
     true,
   );
 });
+
+test("a folder dialog that fails says so in the Backup section", async () => {
+  const backend = new MemoryBackend();
+  const app = await openApp(sampleProject(["/music/song.wav"]), backend);
+  const dialog = await openSettings(app, "Settings", "Backup");
+  vi.spyOn(backend, "pickFolder").mockRejectedValue({ code: "io", message: "no dialog" });
+  await app.user.click(dialog.getByRole("button", { name: "Change Folder…" }));
+  const alert = await dialog.findByRole("alert");
+  expect(alert.textContent).toContain("The file could not be read or written.");
+  expect(alert.textContent).toContain("no dialog");
+  expect(await folderNow(backend)).toBeNull();
+  // The next try, which works, clears it.
+  vi.spyOn(backend, "pickFolder").mockResolvedValue("/my/backups");
+  await app.user.click(dialog.getByRole("button", { name: "Change Folder…" }));
+  expect(await dialog.findByText("/my/backups")).toBeTruthy();
+  expect(dialog.queryByRole("alert")).toBeNull();
+});

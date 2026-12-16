@@ -333,7 +333,7 @@ UTF-16 có BOM. Chữ ở bảng mã khác được đọc như Latin-1, và h�
 có thể sai; hãy lưu lại file dạng "CSV UTF-8" trong bảng tính rồi nhập. File lớn hơn 8 MB hoặc quá 50.000 dòng, hay không phải chữ,
 bị từ chối và hộp thoại nói lý do; không có gì thay đổi.
 
-Hộp thoại hiện tám dòng đầu. Phía trên mỗi cột, chọn cột đó chứa gì: **TIME**, **CUE** (số
+Hộp thoại hiện tám dòng đầu, và chỉ dùng tối đa 64 cột đầu của file rộng hơn (có báo). Phía trên mỗi cột, chọn cột đó chứa gì: **TIME**, **CUE** (số
 cue), **LOẠI CUE**, **NHÃN**, **FADE** hoặc **GHI CHÚ**, hay *Không dùng*. Mỗi trường nằm
 trên một cột. Cuebo đoán cột theo dòng đầu khi tên là `time`, `timecode`, `tc` hoặc `start`;
 `label`, `name`, `cue name` hoặc `description`; `cue`, `cue id`, `cue number`, `number` hoặc

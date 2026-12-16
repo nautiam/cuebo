@@ -83,6 +83,7 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Import: cue type | a name in the type column picks the type, a new name adds one (32 at most per file); an empty or refused name uses the type chosen in the dialog, which cannot be hidden, locked or out of solo |
 | Import: rows left out | unreadable time, outside the track, locked type, hidden type or out of solo, same type and frame as another cue; counted in a message |
 | Import: a cue number or fade that cannot be read | that field stays empty and the cue comes in |
+| Import: a very wide file | the first 64 columns are used and shown; the rest are left out |
 | Import: one undo step | the imported cues are selected afterwards |
 | Export: what is ticked at first | every track and every shown type; a hidden type or one out of solo is listed and not ticked; a locked type is ticked |
 | Export: file names | `<project>.csv` or `<project>.tsv`; with one file for each track `<project> - 01 <track>.csv`, numbered by the track's place in the project; characters a file name cannot hold become `_`, names are cut to 120 characters |

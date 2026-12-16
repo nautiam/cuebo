@@ -213,7 +213,8 @@
       "useDefault": "Use Default Folder",
       "now": "Back Up Now",
       "done": "Backed up to {{path}}",
-      "failed": "Could not back up: {{reason}}"
+      "failed": "Could not back up: {{reason}}",
+      "pickFailed": "The folder dialog failed: {{reason}}"
     },
     "shortcuts": "Shortcuts"
   },
@@ -384,7 +385,8 @@
       "hidden": "hidden type or outside solo: {{count}}",
       "duplicate": "same type and frame as another cue: {{count}}"
     },
-    "legacyEncoding": "This file is not UTF-8, so accented letters may be wrong. Save it as “CSV UTF-8” in your spreadsheet and import it again."
+    "legacyEncoding": "This file is not UTF-8, so accented letters may be wrong. Save it as “CSV UTF-8” in your spreadsheet and import it again.",
+    "tooWide": "Only the first {{count}} columns are used."
   },
   "export": {
     "menu": "Export Cues…",
@@ -422,6 +424,7 @@
     "failed": "Could not write {{name}}: {{reason}}",
     "writtenBefore_one": "{{count}} file was written before it.",
     "writtenBefore_other": "{{count}} files were written before it.",
-    "keepOne": "Keep it"
+    "keepOne": "Keep it",
+    "pickFailed": "The file dialog failed: {{reason}}"
   }
 }

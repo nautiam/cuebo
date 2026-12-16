@@ -59,6 +59,19 @@ test("S brings the earliest selected cue to the playhead and keeps the spacing",
   expect([frameOf("a"), frameOf("b")]).toEqual([100, 120]);
 });
 
+test("S and the arrows work on a selection of two hundred thousand cues", async () => {
+  await open((doc) =>
+    Array.from({ length: 200_000 }, (_, i) => cueOf(doc, `c${i}`, 1000 + (i % 700), 0)),
+  );
+  act(() => store().selectCues(store().document.cues.map((cue) => cue.id)));
+  expect(store().selectedCueIds).toHaveLength(200_000);
+  seekFrame(5);
+  run("snapCuesToPlayhead");
+  expect([frameOf("c0"), frameOf("c699"), frameOf("c700")]).toEqual([5, 704, 5]);
+  run("nudgeCuesForwardSmall");
+  expect([frameOf("c0"), frameOf("c699")]).toEqual([6, 705]);
+}, 60000);
+
 test("Alt+arrow moves the playhead and the selected cues by the same step", async () => {
   await open((doc) => [cueOf(doc, "a", 30)]);
   act(() => store().selectCues(["a"]));

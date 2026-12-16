@@ -81,10 +81,13 @@ function snapToPlayhead(reach: Reach): void {
   const store = useDocument.getState();
   const ids = editableCueIds(store.document, store.selectedCueIds);
   const chosen = new Set(ids);
-  const frames = store.document.cues.filter((cue) => chosen.has(cue.id)).map((c) => c.frame);
-  if (frames.length === 0) return;
+  let earliest = Number.POSITIVE_INFINITY;
+  for (const cue of store.document.cues) {
+    if (chosen.has(cue.id) && cue.frame < earliest) earliest = cue.frame;
+  }
+  if (earliest === Number.POSITIVE_INFINITY) return;
   const target = Math.max(0, Math.min(at.frame, at.bounds.maxFrame ?? Number.POSITIVE_INFINITY));
-  store.moveCues(ids, target - Math.min(...frames), at.bounds.maxFrame);
+  store.moveCues(ids, target - earliest, at.bounds.maxFrame);
 }
 
 function editActive(reach: Reach, cell: CueCell): void {

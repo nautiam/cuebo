@@ -95,8 +95,13 @@ export function editableCueIds(doc: ProjectDocument, ids: readonly string[]): st
 // The whole group moves by one delta, cut short where its first or last cue meets an end.
 export function groupDelta(cues: readonly Cue[], delta: number, maxFrame: number | null): number {
   if (cues.length === 0) return 0;
-  const first = Math.min(...cues.map((cue) => cue.frame));
-  const last = Math.max(...cues.map((cue) => cue.frame));
+  // A loop, not a spread: a selection of a few hundred thousand cues would overflow the stack.
+  let first = Number.POSITIVE_INFINITY;
+  let last = Number.NEGATIVE_INFINITY;
+  for (const cue of cues) {
+    if (cue.frame < first) first = cue.frame;
+    if (cue.frame > last) last = cue.frame;
+  }
   const forward = maxFrame === null ? Number.POSITIVE_INFINITY : Math.max(0, maxFrame - last);
   return Math.max(-first, Math.min(Math.trunc(delta), forward));
 }

@@ -232,6 +232,34 @@ test("leaving the save dialog without a name writes nothing and keeps the dialog
   expect(exportButton(dialog).disabled).toBe(false);
 });
 
+test("a save dialog that fails says so and keeps the dialog open", async () => {
+  const backend = new MemoryBackend();
+  const write = vi.spyOn(backend, "writeTable");
+  vi.spyOn(backend, "pickTableSavePath").mockRejectedValue({ code: "io", message: "no dialog" });
+  const app = await open(backend);
+  const dialog = await start(app);
+  await app.user.click(exportButton(dialog));
+  const alert = await dialog.findByRole("alert");
+  expect(alert.textContent).toContain("The file could not be read or written.");
+  expect(alert.textContent).toContain("no dialog");
+  expect(write).not.toHaveBeenCalled();
+  expect(exportButton(dialog).disabled).toBe(false);
+});
+
+test("a folder dialog that fails says so and keeps the dialog open", async () => {
+  const backend = new MemoryBackend();
+  const write = vi.spyOn(backend, "writeTable");
+  vi.spyOn(backend, "pickFolder").mockRejectedValue(new Error("no dialog"));
+  const app = await open(backend);
+  const dialog = await start(app);
+  await app.user.click(dialog.getByRole("checkbox", { name: "One file for each track" }));
+  await app.user.click(exportButton(dialog));
+  const alert = await dialog.findByRole("alert");
+  expect(alert.textContent).toContain("no dialog");
+  expect(write).not.toHaveBeenCalled();
+  expect(screen.getByRole("dialog", { name: "Export Cues" })).toBeTruthy();
+});
+
 test("an untitled project gives the file the untitled name", async () => {
   const backend = new MemoryBackend();
   const pick = vi.spyOn(backend, "pickTableSavePath");

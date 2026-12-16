@@ -21,6 +21,7 @@ import { useUi } from "./ui";
 
 const PREVIEW_ROWS = 8;
 const GUESS_ROWS = 50;
+const MAX_COLUMNS = 64;
 const FIELDS: ImportField[] = ["time", "number", "type", "label", "fade", "note"];
 
 function asError(reason: unknown): BackendError {
@@ -131,19 +132,25 @@ function ImportForm({ table }: { table: Table }) {
     };
   });
   const { target, types, usable } = snapshot;
+  // A very wide row would draw thousands of column choices; only the first columns are used.
+  const [rows, tooWide] = useMemo(() => {
+    const wide = table.rows.some((row) => row.length > MAX_COLUMNS);
+    const kept = wide ? table.rows.map((row) => row.slice(0, MAX_COLUMNS)) : table.rows;
+    return [kept, wide] as const;
+  }, [table.rows]);
   const [mapping, setMapping] = useState<ImportMapping>(() =>
-    guessMapping(table.rows, target?.rate ?? "30", usable[0]?.id ?? ""),
+    guessMapping(rows, target?.rate ?? "30", usable[0]?.id ?? ""),
   );
 
   const result = useMemo(
-    () => (target && usable.length > 0 ? mapRows(table.rows, mapping, target, types) : null),
-    [table, mapping, target, types, usable.length],
+    () => (target && usable.length > 0 ? mapRows(rows, mapping, target, types) : null),
+    [rows, mapping, target, types, usable.length],
   );
   const count = result?.cues.length ?? 0;
   const details = result ? skipDetails(result.skipped, t) : "";
 
-  const width = Math.max(0, ...table.rows.slice(0, GUESS_ROWS).map((row) => row.length));
-  const preview = table.rows.slice(0, PREVIEW_ROWS);
+  const width = Math.max(0, ...rows.slice(0, GUESS_ROWS).map((row) => row.length));
+  const preview = rows.slice(0, PREVIEW_ROWS);
   const fieldOf = (column: number) => FIELDS.find((field) => mapping.columns[field] === column);
 
   const assignColumn = (column: number, choice: string) => {
@@ -201,6 +208,9 @@ function ImportForm({ table }: { table: Table }) {
       </label>
 
       {table.legacyEncoding ? <p className="import-warning">{t("import.legacyEncoding")}</p> : null}
+      {tooWide ? (
+        <p className="import-warning">{t("import.tooWide", { count: MAX_COLUMNS })}</p>
+      ) : null}
 
       <div className="import-scroll">
         <table className="import-preview" aria-label={t("import.preview")}>
