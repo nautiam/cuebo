@@ -1,4 +1,5 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
+import type { UserEvent } from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import { MemoryBackend } from "../backend/memory";
 import type { LtcChannelReport, LtcReport } from "../backend/port";
@@ -332,4 +333,65 @@ test("the track dialog shows the channel, reads LTC again and gives the channel 
   await user.click(edit.getByRole("button", { name: "Read LTC…" }));
   await screen.findByRole("dialog", { name: "Timecode in the file" });
   expect(screen.queryByRole("dialog", { name: "Edit Track" })).toBeNull();
+});
+
+async function newTrackDialog(backend: MemoryBackend, user: UserEvent, file: string | null) {
+  act(() => useUi.setState({ trackDialog: { kind: "new" } }));
+  const dialog = within(await screen.findByRole("dialog", { name: "New Track" }));
+  if (file) {
+    backend.queuePick(file);
+    await user.click(dialog.getByRole("button", { name: "Choose File…" }));
+    await dialog.findByText(file.split("/").pop() ?? "");
+  }
+  return dialog;
+}
+
+test("New Track: Has LTC saves the track in one step, then opens the LTC dialog on it", async () => {
+  const { backend, user } = await project();
+  backend.seedLtcReport("/m/new.wav", report(found()));
+  const dialog = await newTrackDialog(backend, user, "/m/new.wav");
+  const no = dialog.getByRole("radio", { name: "No LTC" }) as HTMLInputElement;
+  expect(no.checked).toBe(true);
+  await user.click(dialog.getByRole("radio", { name: "Has LTC" }));
+  const stepsBefore = steps();
+  await user.click(dialog.getByRole("button", { name: "Add Track" }));
+  const added = tracks().at(-1);
+  expect(added?.media.main?.absolutePath).toBe("/m/new.wav");
+  expect(steps()).toBe(stepsBefore + 1);
+  await screen.findByRole("dialog", { name: "Timecode in the file" });
+  expect(useUi.getState().ltcDialog?.trackIds).toEqual([added?.id]);
+});
+
+test("New Track: No LTC does not open the LTC dialog", async () => {
+  const { backend, user } = await project();
+  const dialog = await newTrackDialog(backend, user, "/m/new.wav");
+  await user.click(dialog.getByRole("button", { name: "Add Track" }));
+  expect(tracks().at(-1)?.media.main?.absolutePath).toBe("/m/new.wav");
+  expect(ltcDialog()).toBeNull();
+  expect(useUi.getState().ltcDialog).toBeNull();
+});
+
+test("New Track without a file has no LTC choice, and neither has an existing track", async () => {
+  const { backend, user } = await project();
+  const dialog = await newTrackDialog(backend, user, null);
+  expect(dialog.queryByRole("radio", { name: "Has LTC" })).toBeNull();
+  act(() => useUi.setState({ trackDialog: null }));
+  act(() => useUi.setState({ trackDialog: { kind: "edit", trackId: tracks()[0]?.id ?? "" } }));
+  const edit = within(await screen.findByRole("dialog", { name: "Edit Track" }));
+  expect(edit.queryByRole("radio", { name: "Has LTC" })).toBeNull();
+});
+
+test("a second drop while the question is open joins it, sorted by name without repeats", async () => {
+  const { backend, user } = await project();
+  const before = tracks().length;
+  dropped(backend, ["/m/d.wav", "/m/b.wav"]);
+  dropped(backend, ["/m/c.wav", "/m/a2.wav", "/m/b.wav"]);
+  expect(useUi.getState().ltcAsk?.paths).toEqual(["/m/a2.wav", "/m/b.wav", "/m/c.wav", "/m/d.wav"]);
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(tracks()).toHaveLength(before + 4));
+  expect(
+    tracks()
+      .slice(-4)
+      .map((track) => track.name),
+  ).toEqual(["a2", "b", "c", "d"]);
 });

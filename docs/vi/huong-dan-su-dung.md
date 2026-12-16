@@ -175,10 +175,10 @@ Có file âm thanh mang timecode dưới dạng LTC trên một kênh, còn nh�
 một show, hoặc stem từ hệ thống khác). Cuebo tìm được LTC đó và lấy frame rate và offset của
 track từ nó.
 
-Khi bạn thêm file âm thanh (thả vào cửa sổ), Cuebo hỏi một câu cho cả lượt:
+Khi bạn thêm file âm thanh (thả vào cửa sổ), Cuebo hỏi một câu cho cả lượt. File thả thêm lúc câu hỏi còn mở được gộp vào, xếp theo tên:
 **Media này có LTC ghi sẵn không?** **Không có LTC** là mặc định: nút này có focus, nhấn Enter
 hay Escape là chọn nó, và các track được thêm như thường. **Có LTC** thêm các track trong một
-bước, rồi mở hộp timecode đúng cho những track đó.
+bước, rồi mở hộp timecode đúng cho những track đó. Hộp **Track mới** cũng hỏi như vậy, với **Không có LTC** và **Có LTC** ở mục *LTC trong file*, sau khi đã chọn file.
 
 Nếu bạn đã chọn **Không có LTC** mà 30 giây đầu của file vẫn có LTC, chi tiết track ghi *Kênh n
 có LTC: HH:MM:SS:FF, nn fps*, kèm nút **Dùng timecode này…**. (Kênh đánh số từ 1.) Dòng này

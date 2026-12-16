@@ -18,16 +18,15 @@ function isAudio(path: string): boolean {
  */
 export function addTracksFromFiles(paths: string[]): void {
   if (editsLocked()) return;
-  const audio = paths
-    .filter(isAudio)
-    .sort((a, b) =>
-      fileNameOf(a).localeCompare(fileNameOf(b), undefined, { numeric: true, sensitivity: "base" }),
-    );
+  const audio = paths.filter(isAudio);
   const skipped = paths.length - audio.length;
   if (audio.length > 0) {
-    // Files dropped while the question is open join it.
+    // Files dropped while the question is open join it; one sort keeps the order by name.
     const waiting = useUi.getState().ltcAsk?.paths ?? [];
-    useUi.setState({ ltcAsk: { paths: [...waiting, ...audio] } });
+    const joined = [...new Set([...waiting, ...audio])].sort((a, b) =>
+      fileNameOf(a).localeCompare(fileNameOf(b), undefined, { numeric: true, sensitivity: "base" }),
+    );
+    useUi.setState({ ltcAsk: { paths: joined } });
   }
   if (skipped > 0) useSession.setState({ notice: { kind: "skipped", count: skipped } });
 }
