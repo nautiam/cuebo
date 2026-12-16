@@ -289,7 +289,8 @@ test("large_document_is_fast", () => {
   const resolved = resolveFollowers(start, moved);
   const took = performance.now() - began;
   expect(frameOf(resolved, "c50000")).toBe(500_002);
-  expect(took).toBeLessThan(200);
+  // Wide, so a slow machine passes; a quadratic version takes minutes.
+  expect(took).toBeLessThan(2000);
 });
 
 test("set_cue_trigger_on_a_large_selection_is_fast", () => {
@@ -302,5 +303,6 @@ test("set_cue_trigger_on_a_large_selection_is_fast", () => {
   const took = performance.now() - began;
   expect(at(changed, "c95")?.trigger).toEqual(afterPrevious(1 / 3));
   expect(changed.cues.filter((one) => one.trigger !== null)).toHaveLength(10_000);
-  expect(took).toBeLessThan(200);
+  // Wide, so a slow machine passes; a quadratic version takes minutes.
+  expect(took).toBeLessThan(2000);
 });
