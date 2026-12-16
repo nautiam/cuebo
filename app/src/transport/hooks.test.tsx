@@ -423,3 +423,14 @@ test("deleting the next track at the switch stops cleanly at the end of the trac
   await waitFor(() => expect(calls.at(-1)).toBe(`next:${c.id}`));
   expect(calls.lastIndexOf(`next:${c.id}`)).toBeGreaterThan(calls.lastIndexOf(`load:${a.id}`));
 });
+
+test("after the next track is deleted at the switch, it is never promised again", async () => {
+  const { emit, calls, loads, a, b, c } = await handTransport();
+  await waitFor(() => expect(loads.at(-1)).toBe(a.id));
+  act(() => {
+    useDocument.getState().removeTrack(b.id);
+    emit({ trackId: b.id, status: "playing", positionSamples: 0 });
+  });
+  await waitFor(() => expect(calls.at(-1)).toBe(`next:${c.id}`));
+  expect(calls.slice(calls.lastIndexOf(`load:${a.id}`))).not.toContain(`next:${b.id}`);
+});

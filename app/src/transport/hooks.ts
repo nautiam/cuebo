@@ -100,7 +100,10 @@ export function useTransportSync(): void {
           const before = loaded.current;
           transport.load(before);
           if (before) transport.seek(before.frames);
-          if (lastPromise.current) promiseNext(transport, promised, lastPromise.current);
+          // A promise of a deleted track waits for the effect below, which sends the new next.
+          const promise = lastPromise.current;
+          const gone = promise?.next && !document.tracks.some((t) => t.id === promise.next?.id);
+          if (promise && !gone) promiseNext(transport, promised, promise);
           return;
         }
         if (selectedTrackId !== state.trackId) selectTrack(state.trackId);
