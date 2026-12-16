@@ -68,21 +68,31 @@ export const CueLayer = memo(function CueLayer(props: CueLayerProps) {
     [cues, drag, doc.cueTypes, view, sampleRate, track.frameRate, selectedIds],
   );
   // Each follower is joined to the cue before it of its type, which the document already placed.
-  const links = useMemo(() => {
+  // Only types with a follower are ordered, and only again when one of their cues is dragged.
+  const linked = useMemo(() => {
+    const types = new Set(cues.filter((cue) => cue.trigger !== null).map((cue) => cue.typeId));
+    return types.size === 0 ? [] : cues.filter((cue) => types.has(cue.typeId));
+  }, [cues]);
+  const linkDrag = drag && linked.some((cue) => drag.ids.has(cue.id)) ? drag : null;
+  const anchors = useMemo(() => {
     const byType = new Map<string, Cue[]>();
-    for (const cue of shifted(cues, drag)) {
+    for (const cue of shifted(linked, linkDrag)) {
       const group = byType.get(cue.typeId);
       if (group) group.push(cue);
       else byType.set(cue.typeId, [cue]);
     }
-    const anchors = new Map<string, Cue>();
+    const found = new Map<string, Cue>();
     for (const group of byType.values()) {
       const ordered = followerOrder(group);
       for (let i = 1; i < ordered.length; i += 1) {
         const cue = ordered[i] as Cue;
-        if (cue.trigger !== null) anchors.set(`${cue.id}:${cue.frame}`, ordered[i - 1] as Cue);
+        if (cue.trigger !== null) found.set(`${cue.id}:${cue.frame}`, ordered[i - 1] as Cue);
       }
     }
+    return found;
+  }, [linked, linkDrag]);
+  const links = useMemo(() => {
+    if (anchors.size === 0) return [];
     const xOf = (cue: Cue) =>
       xAtSample(view, sampleAtFrame(cue.frame, sampleRate, track.frameRate));
     return shown.flatMap((marker) => {
@@ -100,7 +110,7 @@ export const CueLayer = memo(function CueLayer(props: CueLayerProps) {
         },
       ];
     });
-  }, [cues, drag, shown, view, sampleRate, track.frameRate]);
+  }, [anchors, shown, view, sampleRate, track.frameRate]);
   const typeNames = useMemo(
     () => new Map(doc.cueTypes.map((type) => [type.id, type.name])),
     [doc.cueTypes],
