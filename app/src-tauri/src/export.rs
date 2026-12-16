@@ -122,12 +122,7 @@ impl Running {
                 Some(folder) if !folder.as_os_str().is_empty() => folder,
                 _ => Path::new("."),
             };
-            let temp = tempfile::Builder::new()
-                .prefix(".cuebo-export-")
-                .suffix(".wav")
-                .tempfile_in(folder)
-                .map_err(|error| CommandError::new("io", error))?;
-            held = Some(temp.into_temp_path());
+            held = Some(hold_name(folder).map_err(|error| CommandError::new("io", error))?);
         }
         let job = ExportJob {
             media_path: media,
@@ -164,6 +159,16 @@ impl Running {
             samples: done.samples,
         })
     }
+}
+
+fn hold_name(folder: &Path) -> std::io::Result<tempfile::TempPath> {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(".cuebo-export-").suffix(".wav");
+    // tempfile makes 0600 files; the umask applies here as to any other new file.
+    #[cfg(unix)]
+    builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
+    let temp = builder.tempfile_in(folder)?;
+    Ok(temp.into_temp_path())
 }
 
 /// At most one report per interval, but always the final 1.
@@ -289,6 +294,28 @@ mod tests {
         assert!(out.is_file());
         assert_eq!(reports.iter().filter(|&&f| f == 1.0).count(), 1);
         assert_eq!(reports.last(), Some(&1.0));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn exported_and_held_files_get_the_mode_of_any_new_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let plain = dir.path().join("plain");
+        std::fs::File::create(&plain).unwrap();
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let held = hold_name(dir.path()).unwrap();
+        assert_eq!(mode(&held), mode(&plain));
+        drop(held);
+        let out = dir.path().join("new.wav");
+        let mut asked = request(&out);
+        asked.overwrite = false;
+        AudioExports::default()
+            .begin()
+            .unwrap()
+            .run(asked, &mut |_| {})
+            .unwrap();
+        assert_eq!(mode(&out), mode(&plain));
     }
 
     fn names_in(dir: &Path) -> Vec<String> {

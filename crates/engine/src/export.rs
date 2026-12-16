@@ -82,11 +82,12 @@ pub fn export_audio(
         Some(folder) if !folder.as_os_str().is_empty() => folder,
         _ => Path::new("."),
     };
-    let temp = tempfile::Builder::new()
-        .prefix(".cuebo-export-")
-        .suffix(".part")
-        .tempfile_in(folder)
-        .map_err(io_error)?;
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(".cuebo-export-").suffix(".part");
+    // tempfile makes 0600 files; a saved WAV gets the umask like any other new file.
+    #[cfg(unix)]
+    builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
+    let temp = builder.tempfile_in(folder).map_err(io_error)?;
     let mut source = |stop: &AtomicBool, sink: &mut dyn FnMut(&[f32], u16, u32)| {
         cuebo_media::decode(&job.media_path, stop, sink)
     };
@@ -726,6 +727,23 @@ mod tests {
         assert_eq!(result, Err(ExportError::TooLarge));
         assert_eq!(reports, 0);
         assert_eq!(files_in(dir.path()), Vec::<PathBuf>::new());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_file_gets_the_mode_of_any_new_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("out.wav");
+        run(&job(
+            fixture("tone.wav"),
+            out.clone(),
+            ExportLayout::LtcOnly,
+        ));
+        let plain = dir.path().join("plain");
+        std::fs::File::create(&plain).unwrap();
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&out), mode(&plain));
     }
 
     #[test]
