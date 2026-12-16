@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use thread_priority::{set_current_thread_priority, ThreadPriority};
 use timecode::FrameRate;
 
-use crate::timemap::{Smoother, TimeMap};
+use crate::timemap::{Anchor, Smoother, TimeMap};
 
 /// Which packet goes out at which engine sample, for one track.
 pub(crate) trait Schedule: Send + 'static {
@@ -31,14 +31,18 @@ pub(crate) struct Feed {
     /// The number of the track's load: until the audio side has applied it, its time map
     /// still shows the old track.
     pub loads: u64,
-    /// The track set to follow at the end, and the number from which the audio side plays it.
-    pub next: Option<(FrameRate, u64, u64)>,
+    /// The track set to follow at the end: frame rate, timecode frame of its first sample, the
+    /// number from which the audio side plays it, and its first engine sample.
+    pub next: Option<(FrameRate, u64, u64, i64)>,
 }
 
 const IDLE: Duration = Duration::from_millis(2);
 /// The longest sleep while a packet waits, so that a break is seen soon.
 const LOOK: Duration = Duration::from_millis(4);
 const FAILURES: u32 = 3;
+/// Four 1024-sample blocks at 48 kHz, about what a late silent clock renders at once; a seek
+/// made that close to the start of the next track is not one a person makes.
+const SWITCH_WINDOW_NANOS: u64 = 100_000_000;
 
 type SendPacket<P> = Box<dyn FnMut(&P) -> Result<(), String> + Send>;
 
@@ -100,6 +104,24 @@ impl Drop for TimecodeSender {
     }
 }
 
+/// Where and when a schedule starts again at a new generation of the time map. `switched`: the
+/// first sample of the next track the audio side just moved to, and when the last anchor of the
+/// track before was heard.
+fn restart(anchor: &Anchor, smoother: &Smoother, switched: Option<(i64, u64)>) -> (i64, u64) {
+    // The first anchor seen of the next track may be well into it; its start is on the same line.
+    // Not when this break is a pause or a seek made just after the switch.
+    if let Some((first, since)) = switched {
+        let at = smoother.nanos_at(first);
+        if anchor.playing
+            && at >= since
+            && anchor.at_nanos.saturating_sub(at) <= SWITCH_WINDOW_NANOS
+        {
+            return (first, at);
+        }
+    }
+    (anchor.position, anchor.at_nanos)
+}
+
 struct Run<S: Schedule> {
     send: SendPacket<S::Packet>,
     inbox: Receiver<Feed>,
@@ -118,6 +140,8 @@ impl<S: Schedule> Run<S> {
         let mut generation = None;
         let mut playing = false;
         let mut pending: Option<(u64, S::Packet)> = None;
+        let mut last: Option<Anchor> = None;
+        let mut switched: Option<(i64, u64)> = None;
         let mut failures = 0;
         while !self.stop.load(Ordering::Acquire) {
             while let Ok(next) = self.inbox.try_recv() {
@@ -132,6 +156,8 @@ impl<S: Schedule> Run<S> {
                     following = None;
                     generation = None;
                     pending = None;
+                    last = None;
+                    switched = None;
                 }
                 feed = Some(next);
             }
@@ -145,8 +171,14 @@ impl<S: Schedule> Run<S> {
                 thread::sleep(IDLE);
                 continue;
             }
+            if let (Some((_, _, from, first)), Some(before)) = (feed.next, last) {
+                if before.loads < from && anchor.loads >= from {
+                    switched = Some((first, before.at_nanos));
+                }
+            }
+            last = Some(anchor);
             let wanted = match feed.next {
-                Some((rate, origin, from)) if anchor.loads >= from => Some((rate, origin)),
+                Some((rate, origin, from, _)) if anchor.loads >= from => Some((rate, origin)),
                 _ => feed.track,
             };
             if following != Some(wanted) {
@@ -165,8 +197,8 @@ impl<S: Schedule> Run<S> {
             if generation != Some(anchor.generation) {
                 generation = Some(anchor.generation);
                 playing = anchor.playing;
-                let packet = schedule.locate_packet(anchor.position);
-                pending = Some((anchor.at_nanos, packet));
+                let (position, at) = restart(&anchor, &smoother, switched.take());
+                pending = Some((at, schedule.locate_packet(position)));
             }
             if pending.is_none() && playing && smoother.generation() == generation {
                 let (position, packet) = schedule.next_packet();
@@ -195,5 +227,74 @@ impl<S: Schedule> Run<S> {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SR: u32 = 48_000;
+
+    fn playing(position: i64, at_nanos: u64) -> (Anchor, Smoother) {
+        let anchor = Anchor {
+            position,
+            at_nanos,
+            playing: true,
+            generation: 5,
+            loads: 2,
+        };
+        let mut smoother = Smoother::new(SR);
+        smoother.update(anchor);
+        (anchor, smoother)
+    }
+
+    #[test]
+    fn a_switch_locates_at_the_start_of_the_next_track() {
+        let (anchor, smoother) = playing(2_400, 1_000_000_000);
+        // 2 400 samples at 48 kHz are 50 ms.
+        assert_eq!(
+            restart(&anchor, &smoother, Some((0, 900_000_000))),
+            (0, 950_000_000)
+        );
+        assert_eq!(
+            restart(&anchor, &smoother, Some((-1_200, 800_000_000))),
+            (-1_200, 925_000_000)
+        );
+    }
+
+    #[test]
+    fn a_break_just_after_the_switch_locates_where_the_track_is() {
+        // Started before the last anchor of the old track: a seek moved it since the switch.
+        let (anchor, smoother) = playing(96_000, 1_000_000_000);
+        assert_eq!(
+            restart(&anchor, &smoother, Some((0, 990_000_000))),
+            (96_000, 1_000_000_000)
+        );
+        assert_eq!(restart(&anchor, &smoother, None), (96_000, 1_000_000_000));
+    }
+
+    #[test]
+    fn a_pause_at_the_switch_locates_where_it_stopped() {
+        // Three frames of 30 fps into the next track.
+        let (mut anchor, _) = playing(4_800, 1_000_000_000);
+        anchor.playing = false;
+        anchor.generation = 6;
+        let mut smoother = Smoother::new(SR);
+        smoother.update(anchor);
+        assert_eq!(
+            restart(&anchor, &smoother, Some((0, 900_000_000))),
+            (4_800, 1_000_000_000)
+        );
+    }
+
+    #[test]
+    fn a_seek_at_the_switch_locates_at_the_seek() {
+        // Seeked ten seconds in, but its start would still be after the old track's last anchor.
+        let (anchor, smoother) = playing(480_000, 20_000_000_000);
+        assert_eq!(
+            restart(&anchor, &smoother, Some((0, 9_950_000_000))),
+            (480_000, 20_000_000_000)
+        );
     }
 }
