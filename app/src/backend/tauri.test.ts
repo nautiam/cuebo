@@ -321,7 +321,7 @@ const camel = (name: string) =>
 function calls(): Map<string, string[]> {
   const found = new Map<string, string[]>();
   for (const [, name, args] of source("./tauri.ts").matchAll(
-    /call(?:<[^>]*>)?\("(\w+)"(?:, \{([^}]*)\})?/g,
+    /\b(?:call|send|ask)(?:<[^>]*>)?\("(\w+)"(?:, \{([^}]*)\})?/g,
   )) {
     const keys = (args ?? "")
       .split(",")
@@ -332,21 +332,41 @@ function calls(): Map<string, string[]> {
   return found;
 }
 
+// Rust parameters, split at the commas outside `<...>`: `State<'_, AudioHost>` stays whole.
+function parameters(list: string): string[] {
+  const found: string[] = [];
+  let depth = 0;
+  let current = "";
+  for (const char of list) {
+    if (char === "<") depth += 1;
+    if (char === ">") depth -= 1;
+    if (char === "," && depth === 0) {
+      found.push(current.trim());
+      current = "";
+    } else current += char;
+  }
+  found.push(current.trim());
+  return found.filter(Boolean);
+}
+
+const filledByTauri = /^(?:AppHandle|State<|Window|WebviewWindow)/;
+
 // What the shell takes: each registered command's parameters, minus the ones Tauri fills in.
 function commands(): Map<string, string[]> {
-  const registered = new Set(
-    [...source("../../src-tauri/src/lib.rs").matchAll(/commands::(\w+)/g)].map(([, name]) => name),
+  const handler = /generate_handler!\[([^\]]*)\]/.exec(source("../../src-tauri/src/lib.rs"));
+  const registered = [...(handler?.[1] ?? "").matchAll(/\b(commands|audio)::(\w+)/g)].map(
+    ([, module, name]) => `${module}::${name}`,
   );
   const found = new Map<string, string[]>();
-  const rust = source("../../src-tauri/src/commands.rs");
-  for (const [, name, params] of rust.matchAll(/pub (?:async )?fn (\w+)\(([^)]*)\)/g)) {
-    if (!registered.has(name)) continue;
-    const names = (params ?? "")
-      .split(",")
-      .map((param) => param.trim())
-      .filter((param) => param && !param.includes("AppHandle"))
-      .map((param) => camel(param.split(":")[0]?.trim() ?? ""));
-    found.set(name ?? "", names.sort());
+  for (const module of ["commands", "audio"]) {
+    const rust = source(`../../src-tauri/src/${module}.rs`);
+    for (const [, name, params] of rust.matchAll(/pub (?:async )?fn (\w+)\(([^)]*)\)/g)) {
+      if (!registered.includes(`${module}::${name}`)) continue;
+      const names = parameters(params ?? "")
+        .filter((param) => !filledByTauri.test(param.split(":").slice(1).join(":").trim()))
+        .map((param) => camel(param.split(":")[0]?.trim() ?? ""));
+      found.set(name ?? "", names.sort());
+    }
   }
   return found;
 }
@@ -358,6 +378,21 @@ test("every new command is called with the argument names the shell expects", ()
   for (const [name, keys] of sent) expect({ name, keys }).toEqual({ name, keys: taken.get(name) });
   expect(sent.get("table_write")).toEqual(["bom", "createNew", "path", "table"]);
   expect(sent.get("project_backup")).toEqual(["name", "project", "stamp"]);
+  expect(sent.get("transport_seek")).toEqual(["positionSamples", "seq"]);
+  for (const name of [
+    "audio_devices",
+    "midi_ports",
+    "network_interfaces",
+    "engine_status",
+    "engine_levels",
+    "transport_load",
+    "transport_play",
+    "transport_pause",
+    "transport_seek",
+    "transport_return_to_start",
+  ]) {
+    expect(taken.has(name), name).toBe(true);
+  }
 });
 
 test("an opened project carries backupOf", async () => {
