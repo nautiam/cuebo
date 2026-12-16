@@ -12,6 +12,12 @@ const FRAME_RATES: [&str; 4] = ["24", "25", "29.97", "30"];
 const SIZED_COLUMNS: [&str; 5] = ["time", "type", "number", "fade", "note"];
 const MAX_BINDINGS: usize = 64;
 const MAX_BINDING_CHARS: usize = 32;
+const DEFAULT_LTC_LEVEL_DB: f64 = -18.0;
+const MAX_OFFSET_FRAMES: i32 = 30;
+const MAX_ROUTED_DEVICES: usize = 32;
+const MAX_ROUTED_CHANNELS: usize = 64;
+const MAX_NAME_CHARS: usize = 256;
+const MAX_ADDRESS_CHARS: usize = 64;
 const FILE: &str = "settings.json";
 const BAD_FILE: &str = "settings.bad.json";
 
@@ -197,6 +203,88 @@ pub struct Shortcuts {
     pub bindings: BTreeMap<String, Option<String>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChannelSource {
+    Mute,
+    Left,
+    Right,
+    Mono,
+    Ltc,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AudioOutput {
+    /// None is the operating system's default output.
+    pub device: Option<String>,
+    /// By device name; a device not listed gets the default routing.
+    pub routes: BTreeMap<String, Vec<ChannelSource>>,
+    pub volume_db: f64,
+}
+
+impl Default for AudioOutput {
+    fn default() -> Self {
+        Self {
+            device: None,
+            routes: BTreeMap::new(),
+            volume_db: 0.0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Ltc {
+    pub level_db: f64,
+    pub muted: bool,
+}
+
+impl Default for Ltc {
+    fn default() -> Self {
+        Self {
+            level_db: DEFAULT_LTC_LEVEL_DB,
+            muted: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Mtc {
+    pub enabled: bool,
+    /// None is the virtual port named Cuebo.
+    pub port: Option<String>,
+    pub offset_frames: i32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ArtnetMode {
+    #[default]
+    Broadcast,
+    Unicast,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Artnet {
+    pub enabled: bool,
+    /// An interface name; None picks one.
+    pub interface: Option<String>,
+    pub mode: ArtnetMode,
+    pub address: String,
+    pub offset_frames: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TimecodeSettings {
+    pub ltc: Ltc,
+    pub mtc: Mtc,
+    pub artnet: Artnet,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -211,6 +299,23 @@ pub struct Settings {
     pub layout: Layout,
     pub backup: Backup,
     pub shortcuts: Shortcuts,
+    pub audio_output: AudioOutput,
+    pub timecode: TimecodeSettings,
+}
+
+fn short_name(name: &mut Option<String>) {
+    if name
+        .as_deref()
+        .is_some_and(|text| text.trim().is_empty() || text.chars().count() > MAX_NAME_CHARS)
+    {
+        *name = None;
+    }
+}
+
+fn offset_in_range(frames: &mut i32) {
+    if !(-MAX_OFFSET_FRAMES..=MAX_OFFSET_FRAMES).contains(frames) {
+        *frames = 0;
+    }
 }
 
 impl Settings {
@@ -278,6 +383,31 @@ impl Settings {
             key.as_ref()
                 .is_none_or(|key| key.chars().count() <= MAX_BINDING_CHARS)
         });
+
+        let audio = &mut self.audio_output;
+        if !(-60.0..=0.0).contains(&audio.volume_db) {
+            audio.volume_db = 0.0;
+        }
+        short_name(&mut audio.device);
+        if audio.routes.len() > MAX_ROUTED_DEVICES {
+            audio.routes.clear();
+        }
+        for sources in audio.routes.values_mut() {
+            sources.truncate(MAX_ROUTED_CHANNELS);
+        }
+
+        let timecode = &mut self.timecode;
+        if !(-40.0..=0.0).contains(&timecode.ltc.level_db) {
+            timecode.ltc.level_db = DEFAULT_LTC_LEVEL_DB;
+        }
+        short_name(&mut timecode.mtc.port);
+        offset_in_range(&mut timecode.mtc.offset_frames);
+        let artnet = &mut timecode.artnet;
+        short_name(&mut artnet.interface);
+        offset_in_range(&mut artnet.offset_frames);
+        if artnet.address.chars().count() > MAX_ADDRESS_CHARS {
+            artnet.address.clear();
+        }
         self
     }
 }
@@ -313,6 +443,8 @@ pub fn load(dir: &Path) -> Settings {
         layout: section(&map, "layout"),
         backup: section(&map, "backup"),
         shortcuts: section(&map, "shortcuts"),
+        audio_output: section(&map, "audioOutput"),
+        timecode: section(&map, "timecode"),
     }
     .repaired()
 }
@@ -574,6 +706,191 @@ mod tests {
         assert_eq!(settings.track_defaults.pre_roll_seconds, 0.0);
         assert!(settings.recent_projects.is_empty());
         assert!(dir.path().join("settings.json").exists());
+    }
+
+    #[test]
+    fn a_plan4_file_keeps_its_values_and_gains_the_new_sections() {
+        let text = fixture("settings-plan4.json");
+        let (settings, dir) = load_text(&text);
+        assert_eq!(settings.language, Some(Language::Vi));
+        assert_eq!(settings.recent_projects.len(), 2);
+        assert_eq!(settings.cues.row_height, RowHeight::Large);
+        assert_eq!(settings.backup.keep, 7);
+        assert_eq!(settings.audio_output, AudioOutput::default());
+        assert_eq!(settings.timecode, TimecodeSettings::default());
+        // Everything the file held comes back as it was.
+        let mut written = serde_json::to_value(&settings).unwrap();
+        let object = written.as_object_mut().unwrap();
+        assert!(object.remove("audioOutput").is_some());
+        assert!(object.remove("timecode").is_some());
+        let original: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(written, original);
+        assert!(!dir.path().join("settings.bad.json").exists());
+    }
+
+    fn audio_custom() -> Settings {
+        Settings {
+            audio_output: AudioOutput {
+                device: Some("Scarlett 4i4".into()),
+                routes: BTreeMap::from([(
+                    "Scarlett 4i4".to_string(),
+                    vec![
+                        ChannelSource::Left,
+                        ChannelSource::Right,
+                        ChannelSource::Mute,
+                        ChannelSource::Ltc,
+                    ],
+                )]),
+                volume_db: -6.5,
+            },
+            timecode: TimecodeSettings {
+                ltc: Ltc {
+                    level_db: -12.0,
+                    muted: true,
+                },
+                mtc: Mtc {
+                    enabled: true,
+                    port: Some("IAC Bus 1".into()),
+                    offset_frames: -2,
+                },
+                artnet: Artnet {
+                    enabled: true,
+                    interface: Some("eth0".into()),
+                    mode: ArtnetMode::Unicast,
+                    address: "10.0.0.20".into(),
+                    offset_frames: 3,
+                },
+            },
+            ..custom()
+        }
+    }
+
+    #[test]
+    fn new_sections_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        save(dir.path(), &audio_custom()).unwrap();
+        assert_eq!(load(dir.path()), audio_custom());
+        let json = serde_json::to_value(audio_custom()).unwrap();
+        assert_eq!(
+            json["audioOutput"],
+            serde_json::json!({
+                "device": "Scarlett 4i4",
+                "routes": { "Scarlett 4i4": ["left", "right", "mute", "ltc"] },
+                "volumeDb": -6.5
+            })
+        );
+        assert_eq!(
+            json["timecode"],
+            serde_json::json!({
+                "ltc": { "levelDb": -12.0, "muted": true },
+                "mtc": { "enabled": true, "port": "IAC Bus 1", "offsetFrames": -2 },
+                "artnet": { "enabled": true, "interface": "eth0", "mode": "unicast",
+                            "address": "10.0.0.20", "offsetFrames": 3 }
+            })
+        );
+        let mono = serde_json::to_value(ChannelSource::Mono).unwrap();
+        assert_eq!(mono, "mono");
+        assert_eq!(
+            serde_json::to_value(ArtnetMode::Broadcast).unwrap(),
+            "broadcast"
+        );
+    }
+
+    #[test]
+    fn out_of_range_audio_values_fall_back() {
+        let long = "x".repeat(257);
+        let (settings, _dir) = load_text(&format!(
+            r#"{{ "audioOutput": {{ "volumeDb": 6, "device": "", "routes": {{}} }},
+                 "timecode": {{ "ltc": {{ "levelDb": -90, "muted": true }},
+                                "mtc": {{ "enabled": true, "offsetFrames": 100, "port": "{long}" }},
+                                "artnet": {{ "offsetFrames": -31, "interface": "  ",
+                                             "address": "{address}" }} }} }}"#,
+            address = "1".repeat(65)
+        ));
+        assert_eq!(settings.audio_output.volume_db, 0.0);
+        assert_eq!(settings.audio_output.device, None);
+        assert_eq!(settings.timecode.ltc.level_db, -18.0);
+        assert!(settings.timecode.ltc.muted);
+        assert!(settings.timecode.mtc.enabled);
+        assert_eq!(settings.timecode.mtc.offset_frames, 0);
+        assert_eq!(settings.timecode.mtc.port, None);
+        assert_eq!(settings.timecode.artnet.offset_frames, 0);
+        assert_eq!(settings.timecode.artnet.interface, None);
+        assert_eq!(settings.timecode.artnet.address, "");
+        // The ends of each range are kept.
+        let (edges, _dir) = load_text(
+            r#"{ "audioOutput": { "volumeDb": -60 },
+                 "timecode": { "ltc": { "levelDb": -40 }, "mtc": { "offsetFrames": -30 },
+                               "artnet": { "offsetFrames": 30 } } }"#,
+        );
+        assert_eq!(edges.audio_output.volume_db, -60.0);
+        assert_eq!(edges.timecode.ltc.level_db, -40.0);
+        assert_eq!(edges.timecode.mtc.offset_frames, -30);
+        assert_eq!(edges.timecode.artnet.offset_frames, 30);
+    }
+
+    #[test]
+    fn a_broken_timecode_section_leaves_audio_output_alone() {
+        let (settings, dir) = load_text(
+            r#"{ "language": "vi", "audioOutput": { "device": "Speakers", "volumeDb": -3 },
+                 "timecode": 5 }"#,
+        );
+        assert_eq!(settings.timecode, TimecodeSettings::default());
+        assert_eq!(settings.audio_output.device.as_deref(), Some("Speakers"));
+        assert_eq!(settings.audio_output.volume_db, -3.0);
+        assert_eq!(settings.language, Some(Language::Vi));
+        assert!(!dir.path().join("settings.bad.json").exists());
+        // And the other way round.
+        let (settings, _dir) = load_text(
+            r#"{ "audioOutput": { "routes": { "A": ["loud"] } },
+                 "timecode": { "ltc": { "muted": true } } }"#,
+        );
+        assert_eq!(settings.audio_output, AudioOutput::default());
+        assert!(settings.timecode.ltc.muted);
+    }
+
+    #[test]
+    fn too_many_routes_are_dropped_and_long_ones_cut() {
+        let many: serde_json::Map<String, serde_json::Value> = (0..33)
+            .map(|i| (format!("Device {i}"), serde_json::json!(["left"])))
+            .collect();
+        let text = serde_json::json!({ "audioOutput": { "routes": many } }).to_string();
+        let (settings, _dir) = load_text(&text);
+        assert!(settings.audio_output.routes.is_empty());
+
+        // 32 devices is still allowed; a list longer than 64 channels is cut.
+        let mut fine: serde_json::Map<String, serde_json::Value> = (1..32)
+            .map(|i| (format!("Device {i}"), serde_json::json!(["mono"])))
+            .collect();
+        fine.insert("Wide".into(), serde_json::json!(vec!["ltc"; 70]));
+        let text = serde_json::json!({ "audioOutput": { "routes": fine } }).to_string();
+        let (settings, _dir) = load_text(&text);
+        let routes = &settings.audio_output.routes;
+        assert_eq!(routes.len(), 32);
+        assert_eq!(routes["Wide"], vec![ChannelSource::Ltc; 64]);
+        assert_eq!(routes["Device 1"], vec![ChannelSource::Mono]);
+    }
+
+    #[test]
+    fn defaults_are_the_documented_ones() {
+        let audio = AudioOutput::default();
+        assert_eq!(audio.device, None);
+        assert!(audio.routes.is_empty());
+        assert_eq!(audio.volume_db, 0.0);
+        let timecode = TimecodeSettings::default();
+        assert_eq!(timecode.ltc.level_db, -18.0);
+        assert!(!timecode.ltc.muted);
+        assert!(!timecode.mtc.enabled);
+        assert_eq!(timecode.mtc.port, None);
+        assert_eq!(timecode.mtc.offset_frames, 0);
+        assert!(!timecode.artnet.enabled);
+        assert_eq!(timecode.artnet.interface, None);
+        assert_eq!(timecode.artnet.mode, ArtnetMode::Broadcast);
+        assert_eq!(timecode.artnet.address, "");
+        assert_eq!(timecode.artnet.offset_frames, 0);
+        let settings = Settings::default();
+        assert_eq!(settings.audio_output, audio);
+        assert_eq!(settings.timecode, timecode);
     }
 
     #[test]

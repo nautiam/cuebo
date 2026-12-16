@@ -77,6 +77,8 @@ export type SizedColumn = "time" | "type" | CueColumn;
 export type TrackNumbering = "numberAndName" | "numberOnly" | "nameOnly";
 export type RowHeight = "small" | "medium" | "large";
 
+export type ChannelSource = "mute" | "left" | "right" | "mono" | "ltc";
+
 export interface Settings {
   language: Language | null;
   recentProjects: string[];
@@ -100,6 +102,26 @@ export interface Settings {
     nudge: { small: NudgeStep; medium: NudgeStep; large: NudgeStep };
     /** Absent means the stock key; null means no key. */
     bindings: Record<string, string | null>;
+  };
+  audioOutput: {
+    /** null is the operating system's default output. */
+    device: string | null;
+    /** By device name; a device not listed gets the default routing. */
+    routes: Record<string, ChannelSource[]>;
+    volumeDb: number;
+  };
+  timecode: {
+    ltc: { levelDb: number; muted: boolean };
+    /** port null is the virtual port named Cuebo. */
+    mtc: { enabled: boolean; port: string | null; offsetFrames: number };
+    /** interface is a name; null picks one. */
+    artnet: {
+      enabled: boolean;
+      interface: string | null;
+      mode: "broadcast" | "unicast";
+      address: string;
+      offsetFrames: number;
+    };
   };
 }
 
@@ -133,6 +155,12 @@ export const DEFAULT_SETTINGS: Settings = {
       large: { amount: 5, unit: "seconds" },
     },
     bindings: {},
+  },
+  audioOutput: { device: null, routes: {}, volumeDb: 0 },
+  timecode: {
+    ltc: { levelDb: -18, muted: false },
+    mtc: { enabled: false, port: null, offsetFrames: 0 },
+    artnet: { enabled: false, interface: null, mode: "broadcast", address: "", offsetFrames: 0 },
   },
 };
 
