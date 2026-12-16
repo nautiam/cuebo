@@ -636,7 +636,16 @@ MagicQ đọc như bảng giờ của cue. Loại cue, track và **Mỗi track m
 file CSV.
 
 Để đưa vào MagicQ, mở **Cue Stack › View TC › Import TC Timings**, chọn file, rồi dùng
-**Make Cues**. Đặt **Timecode Frame Type** đúng frame rate của track.
+**Make Cues**. Đặt **Timecode Frame Type** khớp frame rate của track:
+
+| Track | Frame Type |
+|---|---|
+| 24 fps | Film 24 |
+| 25 fps | EBU 25 |
+| 30 fps | SMPTE30 |
+| 29,97 drop-frame | NTSC30 (chưa thử) |
+
+Cho tới nay mới thử được EBU 25 (các loại khác bị khóa trong Demo Mode của MagicQ).
 
 - Mỗi cue là một dòng: `hh:mm:ss.cc`, tên, comment, và ô cuối để trống. Dòng đầu là dòng
   tiêu đề, MagicQ luôn bỏ qua.
@@ -650,6 +659,9 @@ file CSV.
 - Dấu ngoặc kép `"` được ghi thành `'` và xuống dòng thành dấu cách, vì MagicQ sẽ đổi chúng
   thành thứ khác.
 - Các dòng theo thứ tự giờ. MagicQ đánh dấu `*` cho giờ đi lùi.
+- Đừng để show vắt qua 24:00:00. Nếu Offset của track làm các cue đi qua nửa đêm, giờ quay về
+  `00:00:00` và các cue sau chỗ quay đứng trước trong file, nên thứ tự trong stack ngược với
+  thứ tự chạy. Hãy chọn Offset để cả show nằm trong một ngày.
 - Tên file kết thúc bằng ` - MagicQ.csv`. File là UTF-8, không có byte order mark.
 - Mỗi lần nhập thêm cue vào cuối Cue Stack của playback đang chọn. Muốn các stack riêng, xuất
   một file cho mỗi loại cue (bỏ tích các loại khác) và nhập vào từng playback. File làm cho
