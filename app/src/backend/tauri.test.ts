@@ -96,7 +96,10 @@ test("analysis bytes decode into MediaAnalysis", async () => {
 
   vi.mocked(invoke).mockResolvedValueOnce(analysisBytes([-1], [1]));
   const viaCommand = await new TauriBackend().analyzeMedia("/music/a.wav");
-  expect(invoke).toHaveBeenLastCalledWith("media_analyze", { path: "/music/a.wav" });
+  expect(invoke).toHaveBeenLastCalledWith("media_analyze", {
+    path: "/music/a.wav",
+    excludeChannels: [],
+  });
   expect([...viaCommand.max]).toEqual([1]);
   // Some transports hand the bytes over as a typed array.
   vi.mocked(invoke).mockResolvedValueOnce(new Uint8Array(analysisBytes([-1], [0.5])));
@@ -380,8 +383,18 @@ test("every new command is called with the argument names the shell expects", ()
   const sent = calls();
   const taken = commands();
   expect(sent.get("transport_set_next")).toEqual(["endAction", "next"]);
-  expect([...sent.keys()].sort()).toEqual([...taken.keys()].sort());
-  for (const [name, keys] of sent) expect({ name, keys }).toEqual({ name, keys: taken.get(name) });
+  // The Rust half of the LTC scan is on another branch until the two are merged: empty this then.
+  const pending = (name: string) =>
+    (name === "media_scan_ltc" && !taken.has(name)) ||
+    (name === "media_analyze" && !taken.get(name)?.includes("excludeChannels"));
+  expect(
+    [...sent.keys()].filter((name) => name !== "media_scan_ltc" || taken.has(name)).sort(),
+  ).toEqual([...taken.keys()].sort());
+  for (const [name, keys] of sent) {
+    if (!pending(name)) expect({ name, keys }).toEqual({ name, keys: taken.get(name) });
+  }
+  expect(sent.get("media_analyze")).toEqual(["excludeChannels", "path"]);
+  expect(sent.get("media_scan_ltc")).toEqual(["path"]);
   expect(sent.get("audio_export")).toEqual(["onProgress", "request"]);
   expect(sent.get("audio_export_cancel")).toEqual([]);
   expect(sent.get("table_write")).toEqual(["bom", "createNew", "path", "table"]);
@@ -436,6 +449,7 @@ const engineTrack: EngineTrack = {
   preRollSamples: 96000,
   frameRate: "29.97",
   offsetFrames: 107892,
+  ltcChannels: [],
 };
 
 function audioPort(): AudioPort {
@@ -633,4 +647,90 @@ test("writeTable passes bom false", async () => {
     bom: false,
     createNew: false,
   });
+});
+
+// The 15 bytes after the waveform: u16 channel (0xFFFF none), u64 frame, u8 rate, u32 fps in 1/1000.
+function withHint(channel: number, frame: bigint, rate: number, fpsMilli: number): ArrayBuffer {
+  const base = new Uint8Array(analysisBytes([-1, -0.5], [1, 0.5]));
+  const out = new Uint8Array(base.length + 15);
+  out.set(base);
+  const view = new DataView(out.buffer);
+  view.setUint16(base.length, channel, true);
+  view.setBigUint64(base.length + 2, frame, true);
+  view.setUint8(base.length + 10, rate);
+  view.setUint32(base.length + 11, fpsMilli, true);
+  return out.buffer;
+}
+
+test("the LTC hint at the end of the analysis bytes is read", () => {
+  const frame = 3600n * 25n;
+  const found = decodeAnalysis(withHint(1, frame, 2, 25_000));
+  expect(found.ltcHint).toEqual({ channel: 1, frame: 90_000, rate: "25", measuredFps: 25 });
+  expect([...found.min]).toEqual([-1, -0.5]);
+  for (const [code, rate] of [
+    [1, "24"],
+    [2, "25"],
+    [3, "29.97"],
+    [4, "30"],
+  ] as const) {
+    expect(decodeAnalysis(withHint(0, 5n, code, 29_970)).ltcHint?.rate).toBe(rate);
+  }
+  // A rate Cuebo does not offer: no rate, and the measured speed is kept.
+  const other = decodeAnalysis(withHint(2, 0n, 0, 23_976));
+  expect(other.ltcHint).toEqual({ channel: 2, frame: 0, rate: null, measuredFps: 23.976 });
+});
+
+test("no hint is 0xFFFF, and bytes from an older shell have no tail", () => {
+  expect(decodeAnalysis(withHint(0xffff, 0n, 0, 0)).ltcHint).toBeNull();
+  expect(decodeAnalysis(analysisBytes([-1], [1])).ltcHint).toBeNull();
+  // A tail of any other length is not what the shell writes.
+  const whole = new Uint8Array(analysisBytes([-1], [1]));
+  const short = new Uint8Array(whole.length + 7);
+  short.set(whole);
+  expect(() => decodeAnalysis(short.buffer)).toThrow();
+});
+
+test("analyzeMedia sends the channels to leave out, and scanLtc asks media_scan_ltc", async () => {
+  const backend = new TauriBackend();
+  vi.mocked(invoke).mockResolvedValueOnce(analysisBytes([-1], [1]));
+  await backend.analyzeMedia("/music/a.wav", [2, 1]);
+  expect(invoke).toHaveBeenLastCalledWith("media_analyze", {
+    path: "/music/a.wav",
+    excludeChannels: [2, 1],
+  });
+
+  vi.mocked(invoke).mockResolvedValueOnce({
+    sampleRate: 48000,
+    channels: 2,
+    complete: true,
+    found: [
+      {
+        channel: 1,
+        rate: "25",
+        measuredFps: 25,
+        dropFrame: false,
+        frames: 750,
+        truncated: false,
+        runs: [{ startSample: 0, timecode: "01:00:00:00", frames: 750 }],
+        suggestion: { offsetFrames: 90_000, phaseSamples: 0, consistent: true, jumps: [] },
+      },
+      {
+        channel: 3,
+        rate: null,
+        measuredFps: 23.976,
+        dropFrame: false,
+        frames: 100,
+        truncated: false,
+        runs: [],
+        suggestion: null,
+      },
+    ],
+  });
+  const report = await backend.scanLtc("/music/a.wav");
+  expect(invoke).toHaveBeenLastCalledWith("media_scan_ltc", { path: "/music/a.wav" });
+  expect(report.found[0]?.suggestion?.offsetFrames).toBe(90_000);
+  expect(report.found[1]).toMatchObject({ rate: null, suggestion: null });
+
+  vi.mocked(invoke).mockResolvedValueOnce({ nonsense: true });
+  await expect(backend.scanLtc("/music/a.wav")).rejects.toMatchObject({ code: "decode" });
 });

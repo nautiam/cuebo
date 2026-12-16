@@ -33,6 +33,7 @@ async function open(doc: ProjectDocument) {
     mediaPath: track.media.main?.absolutePath ?? null,
     frameRate: track.frameRate,
     offsetFrames: track.offsetFrames,
+    ltcChannels: [],
   });
   return doc;
 }

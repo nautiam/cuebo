@@ -281,7 +281,7 @@ test("undoing a relink shows the track as missing again and never reads the unve
   await app.user.click(
     within(await screen.findByRole("dialog")).getByRole("button", { name: "Locate File…" }),
   );
-  await waitFor(() => expect(analyze).toHaveBeenCalledWith("/library/old.wav"));
+  await waitFor(() => expect(analyze).toHaveBeenCalledWith("/library/old.wav", []));
 
   act(() => useDocument.getState().undo());
   expect(screen.getByRole("button", { name: "Locate the audio file for old" })).toBeTruthy();

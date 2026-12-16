@@ -28,6 +28,7 @@ function track(id: string, frameRate: FrameRate = "30"): Track {
     media: { main: null, aux1: null, aux2: null },
     frameRate,
     offsetFrames: 0,
+    ltcChannels: [],
     preRollSeconds: 0,
     endOfTrack: null,
   };
