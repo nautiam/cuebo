@@ -117,6 +117,7 @@ export class MemoryBackend implements Backend {
   private exporting = false;
   private exportCancelled = false;
   private exportGate: Promise<void> | null = null;
+  private exportEndGate: Promise<void> | null = null;
   private exportFailure: BackendError | null = null;
 
   /** `backupOf` makes the file open as an automatic backup of that project. */
@@ -164,6 +165,18 @@ export class MemoryBackend implements Backend {
     });
     return () => {
       this.exportGate = null;
+      release();
+    };
+  }
+
+  /** Holds exports after they report 1, as the engine does while the file goes to disk. */
+  holdExportsAtEnd(): () => void {
+    let release: () => void = () => {};
+    this.exportEndGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return () => {
+      this.exportEndGate = null;
       release();
     };
   }
@@ -388,6 +401,8 @@ export class MemoryBackend implements Backend {
         }
       }
       onProgress(1);
+      // Past this point a cancel comes too late.
+      await (this.exportEndGate ?? Promise.resolve());
       this.audioFiles.add(request.outPath);
       return { outPath: request.outPath, sampleRate: request.track.sampleRate, samples };
     } finally {

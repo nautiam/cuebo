@@ -523,6 +523,7 @@
     "ltcRight": "Xuất file âm thanh: LTC bên phải…",
     "needsMusic": "Xuất file âm thanh cần một track có nhạc để phát.",
     "writing": "Đang ghi {{name}}…",
+    "flushing": "Đang ghi file xuống đĩa…",
     "progress": "Tiến độ xuất",
     "cancel": "Hủy",
     "close": "Đóng",

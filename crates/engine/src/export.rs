@@ -62,11 +62,21 @@ impl std::fmt::Display for ExportError {
 impl std::error::Error for ExportError {}
 
 /// Writes to a temporary file beside `job.out_path` and renames it once complete, so a cancel or
-/// an error leaves nothing behind. `progress` gets 0 first and 1 only once the file is in place.
+/// an error leaves nothing behind. `progress` gets 0 first and 1 once every sample is written;
+/// a cancel after that comes too late.
 pub fn export_audio(
     job: &ExportJob,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(f64),
+) -> Result<ExportDone, ExportError> {
+    export_with_sync(job, cancel, progress, &mut |file| file.sync_all())
+}
+
+fn export_with_sync(
+    job: &ExportJob,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(f64),
+    sync: &mut dyn FnMut(&std::fs::File) -> std::io::Result<()>,
 ) -> Result<ExportDone, ExportError> {
     // The decoder folds a missing file into its other read errors.
     if let Err(error) = std::fs::metadata(&job.media_path) {
@@ -98,13 +108,14 @@ pub fn export_audio(
         cancel,
         progress,
     )?;
-    temp.as_file().sync_all().map_err(io_error)?;
     if cancel.load(Ordering::Relaxed) {
         return Err(ExportError::Cancelled);
     }
+    // The flush to disk can take many seconds and cannot be cancelled, so it is not progress.
+    progress(1.0);
+    sync(temp.as_file()).map_err(io_error)?;
     temp.persist(&job.out_path)
         .map_err(|error| io_error(error.error))?;
-    progress(1.0);
     Ok(done)
 }
 
@@ -136,7 +147,7 @@ type Source<'a> =
     dyn FnMut(&AtomicBool, &mut dyn FnMut(&[f32], u16, u32)) -> Result<MediaInfo, MediaError> + 'a;
 
 const CHUNK: usize = 4_096;
-// Progress below 1 until the file is renamed into place, even when the length was underestimated.
+// Progress below 1 until every sample is written, even when the length was underestimated.
 const MAX_PROGRESS_BEFORE_DONE: f64 = 0.999;
 
 struct Output<W: Write + Seek> {
@@ -783,6 +794,30 @@ mod tests {
             assert_eq!(reports.last(), Some(&1.0));
             assert!(reports[..reports.len() - 1].iter().all(|&f| f < 1.0));
         }
+    }
+
+    #[test]
+    fn progress_reaches_one_before_the_file_is_flushed() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut job = job(
+            fixture("tone.wav"),
+            dir.path().join("out.wav"),
+            ExportLayout::LtcLeft,
+        );
+        job.frames = 48_000;
+        let reached = std::cell::Cell::new(false);
+        let mut at_sync = None;
+        export_with_sync(
+            &job,
+            &AtomicBool::new(false),
+            &mut |f| reached.set(reached.get() || f >= 1.0),
+            &mut |file| {
+                at_sync = Some(reached.get());
+                file.sync_all()
+            },
+        )
+        .unwrap();
+        assert_eq!(at_sync, Some(true));
     }
 
     /// Discards what it is given but remembers how long it is, as hound seeks back to the header.
