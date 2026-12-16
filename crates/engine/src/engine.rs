@@ -1,10 +1,11 @@
 //! The handle the app holds. Commands go through a control thread to the audio side in order;
 //! music is decoded on threads of its own; what the transport does comes back as events.
 
+use std::any::Any;
 use std::collections::VecDeque;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -107,29 +108,39 @@ const PLAYING_REPORT: Duration = Duration::from_millis(50);
 const COMMAND_QUEUE: usize = 1024;
 /// Tracks the audio side may hand back at once; loads beyond it wait on the control thread.
 const RETURN_QUEUE: usize = 64;
+/// How long a pause before closing an output may take to be heard.
+const HALT_WAIT: Duration = Duration::from_millis(100);
+/// A device that has not asked for audio for this long is taken as gone.
+const DEVICE_SILENCE: Duration = Duration::from_secs(2);
 
 /// What the audio side publishes after every render, read without locks.
 pub(crate) struct Shared {
     pub(crate) map: TimeMap,
-    snapshot: SeqCell<5>,
+    snapshot: SeqCell<6>,
 }
 
-/// The transport as the audio side left it, with how many loads it has applied.
+/// The transport as the audio side left it, with how many loads and commands it has applied.
 #[derive(Clone, Copy)]
 struct Applied {
     snapshot: Snapshot,
     loads: u64,
+    commands: u64,
 }
 
 impl Shared {
     fn new() -> Shared {
         Shared {
             map: TimeMap::default(),
-            snapshot: SeqCell::new([0; 5]),
+            snapshot: SeqCell::new([0; 6]),
         }
     }
 
-    fn publish(&self, snapshot: Snapshot, loads: u64) {
+    fn publish(&self, applied: Applied) {
+        let Applied {
+            snapshot,
+            loads,
+            commands,
+        } = applied;
         let status = match snapshot.status {
             Status::Stopped => 0,
             Status::Playing => 1,
@@ -141,11 +152,12 @@ impl Shared {
             snapshot.position as u64,
             snapshot.generation,
             loads,
+            commands,
         ]);
     }
 
     fn read(&self) -> Applied {
-        let [seq, status, position, generation, loads] = self.snapshot.read();
+        let [seq, status, position, generation, loads, commands] = self.snapshot.read();
         let status = match status {
             1 => Status::Playing,
             2 => Status::Paused,
@@ -159,12 +171,13 @@ impl Shared {
                 generation,
             },
             loads,
+            commands,
         }
     }
 }
 
 /// The audio side, run by the device callback or the silent clock.
-pub(crate) struct Renderer {
+pub struct Renderer {
     core: Core,
     commands: HeapCons<Command>,
     returns: HeapProd<Arc<LoadedTrack>>,
@@ -172,13 +185,15 @@ pub(crate) struct Renderer {
     changes: HeapProd<Applied>,
     shared: Arc<Shared>,
     loads: u64,
+    applied: u64,
 }
 
 impl Renderer {
     /// `heard_at`: when the first frame of `out` reaches the listener, in nanoseconds from the
     /// engine's epoch.
-    pub(crate) fn render(&mut self, out: &mut [f32], heard_at: u64) {
+    pub fn render(&mut self, out: &mut [f32], heard_at: u64) {
         while let Some(command) = self.commands.try_pop() {
+            self.applied += 1;
             if matches!(command, Command::Load { .. }) {
                 self.loads += 1;
             }
@@ -203,17 +218,139 @@ impl Renderer {
         if after.status != before.status {
             self.record();
         }
-        self.shared.publish(after, self.loads);
+        self.shared.publish(self.applied_now());
+    }
+
+    fn applied_now(&self) -> Applied {
+        Applied {
+            snapshot: self.core.snapshot(),
+            loads: self.loads,
+            commands: self.applied,
+        }
     }
 
     fn record(&mut self) {
-        let applied = Applied {
-            snapshot: self.core.snapshot(),
-            loads: self.loads,
-        };
         // When full the control thread is far behind and reports the latest state instead.
-        let _ = self.changes.try_push(applied);
+        let _ = self.changes.try_push(self.applied_now());
     }
+}
+
+/// How a device stream is doing, told by its callbacks.
+#[derive(Default)]
+pub struct Health {
+    callbacks: AtomicU64,
+    xruns: AtomicU64,
+    lost: Mutex<Option<String>>,
+}
+
+impl Health {
+    pub fn callback(&self) {
+        self.callbacks.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn xrun(&self) {
+        self.xruns.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// The device is gone; the first reason given is kept.
+    pub fn lose(&self, why: String) {
+        lock(&self.lost).get_or_insert(why);
+    }
+
+    pub fn callbacks(&self) -> u64 {
+        self.callbacks.load(Ordering::Relaxed)
+    }
+
+    pub fn xruns(&self) -> u64 {
+        self.xruns.load(Ordering::Relaxed)
+    }
+
+    fn lost(&self) -> Option<String> {
+        lock(&self.lost).clone()
+    }
+}
+
+/// A device playing: dropping `stream` closes it.
+pub struct Opened {
+    pub info: OpenDevice,
+    pub health: Arc<Health>,
+    pub stream: Box<dyn Any>,
+}
+
+/// Where the sound can go. `make` builds the audio side once the rate and channel count are
+/// known, and the device runs it.
+pub trait Devices: Send + Sync {
+    fn list(&self) -> Vec<DeviceInfo>;
+    fn open(
+        &self,
+        name: Option<&str>,
+        epoch: Instant,
+        make: &mut dyn FnMut(u32, usize) -> Renderer,
+    ) -> Result<Opened, Problem>;
+}
+
+#[cfg(not(feature = "audio"))]
+struct NoDevices;
+
+#[cfg(not(feature = "audio"))]
+impl Devices for NoDevices {
+    fn list(&self) -> Vec<DeviceInfo> {
+        Vec::new()
+    }
+
+    fn open(
+        &self,
+        _: Option<&str>,
+        _: Instant,
+        _: &mut dyn FnMut(u32, usize) -> Renderer,
+    ) -> Result<Opened, Problem> {
+        Err(Problem::NoDevice)
+    }
+}
+
+fn system_devices() -> Arc<dyn Devices> {
+    #[cfg(feature = "audio")]
+    return Arc::new(crate::device::Cpal);
+    #[cfg(not(feature = "audio"))]
+    return Arc::new(NoDevices);
+}
+
+/// The control thread's ends of the queues to one audio side.
+struct Link {
+    shared: Arc<Shared>,
+    commands: HeapProd<Command>,
+    returns: HeapCons<Arc<LoadedTrack>>,
+    changes: HeapCons<Applied>,
+}
+
+impl Link {
+    fn new(rate: u32, channels: usize) -> (Link, Renderer) {
+        let shared = Arc::new(Shared::new());
+        let (commands, audio_commands) = HeapRb::<Command>::new(COMMAND_QUEUE).split();
+        let (audio_returns, returns) = HeapRb::<Arc<LoadedTrack>>::new(RETURN_QUEUE).split();
+        let (audio_changes, changes) = HeapRb::<Applied>::new(COMMAND_QUEUE).split();
+        let renderer = Renderer {
+            core: Core::new(rate, channels),
+            commands: audio_commands,
+            returns: audio_returns,
+            changes: audio_changes,
+            shared: shared.clone(),
+            loads: 0,
+            applied: 0,
+        };
+        let link = Link {
+            shared,
+            commands,
+            returns,
+            changes,
+        };
+        (link, renderer)
+    }
+}
+
+enum Output {
+    Silent(Silent),
+    Device(Opened),
 }
 
 enum Message {
@@ -224,6 +361,7 @@ enum Message {
     ReturnToStart(u64, bool),
     Routing([ChannelSource; MAX_CHANNELS]),
     Levels(Levels),
+    SetDevice(Option<String>, Sender<()>),
     Loaded {
         id: u64,
         result: Result<(Media, MediaInfo), MediaError>,
@@ -243,6 +381,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct Engine {
     messages: Sender<Message>,
     public: Arc<Public>,
+    devices: Arc<dyn Devices>,
     control: Option<JoinHandle<()>>,
 }
 
@@ -253,6 +392,15 @@ impl Engine {
     }
 
     pub fn start_with(loader: Loader, events: impl Fn(EngineEvent) + Send + 'static) -> Engine {
+        Engine::start_with_devices(loader, system_devices(), events)
+    }
+
+    #[doc(hidden)]
+    pub fn start_with_devices(
+        loader: Loader,
+        devices: Arc<dyn Devices>,
+        events: impl Fn(EngineEvent) + Send + 'static,
+    ) -> Engine {
         let (messages, inbox) = mpsc::channel();
         let status = EngineStatus {
             device: None,
@@ -271,21 +419,32 @@ impl Engine {
             }),
             status: Mutex::new(status.clone()),
         });
-        let mut control = Control::new(
+        let parts = Parts {
             loader,
-            Box::new(events),
-            messages.clone(),
+            events: Box::new(events),
+            messages: messages.clone(),
             inbox,
-            public.clone(),
+            public: public.clone(),
+            devices: devices.clone(),
             status,
-        );
+        };
+        // Built on its own thread: a device stream may not move between threads.
         let control = thread::Builder::new()
             .name("cuebo-control".into())
-            .spawn(move || control.run())
-            .ok();
+            .spawn(move || Control::new(parts).run());
+        let control = match control {
+            Ok(control) => Some(control),
+            Err(error) => {
+                lock(&public.status).problem = Some(Problem::DeviceOpen(format!(
+                    "the engine could not start: {error}"
+                )));
+                None
+            }
+        };
         Engine {
             messages,
             public,
+            devices,
             control,
         }
     }
@@ -326,6 +485,18 @@ impl Engine {
 
     pub fn set_levels(&self, levels: Levels) {
         self.send(Message::Levels(levels));
+    }
+
+    pub fn devices(&self) -> Vec<DeviceInfo> {
+        self.devices.list()
+    }
+
+    /// `None`: the system's default. Returns once the device is open, or the engine is back
+    /// on the silent clock.
+    pub fn set_device(&self, name: Option<&str>) {
+        let (done, wait) = mpsc::channel();
+        self.send(Message::SetDevice(name.map(str::to_string), done));
+        let _ = wait.recv();
     }
 
     pub fn state(&self) -> TransportState {
@@ -372,6 +543,7 @@ struct View {
 struct Loading {
     id: u64,
     path: PathBuf,
+    engine_rate: u32,
     cancel: Arc<AtomicBool>,
 }
 
@@ -382,24 +554,37 @@ struct Cached {
     media: Arc<Media>,
 }
 
+struct Parts {
+    loader: Loader,
+    events: Box<dyn Fn(EngineEvent) + Send>,
+    messages: Sender<Message>,
+    inbox: Receiver<Message>,
+    public: Arc<Public>,
+    devices: Arc<dyn Devices>,
+    status: EngineStatus,
+}
+
 struct Control {
     loader: Loader,
     events: Box<dyn Fn(EngineEvent) + Send>,
     messages: Sender<Message>,
     inbox: Receiver<Message>,
     public: Arc<Public>,
+    devices: Arc<dyn Devices>,
     epoch: Instant,
-    shared: Arc<Shared>,
-    commands: HeapProd<Command>,
-    returns: HeapCons<Arc<LoadedTrack>>,
-    changes: HeapCons<Applied>,
+    link: Link,
+    output: Option<Output>,
     backlog: VecDeque<Command>,
     /// Tracks sent that the audio side may still hand back.
     outstanding: usize,
-    silent: Option<Silent>,
+    commands_sent: u64,
+    /// A new output says nothing until it has applied this many commands: what it says before
+    /// is half set up.
+    settled_at: u64,
     engine_rate: u32,
     smoother: Smoother,
     generation_start: i64,
+    floor: (u64, i64),
     /// Seq of the last transport command sent to the audio side.
     sent_seq: u64,
     spec: Option<TrackSpec>,
@@ -413,52 +598,45 @@ struct Control {
     load_ids: u64,
     waiting_play: Option<u64>,
     cache: Option<Cached>,
+    /// What the user asked for with `set_device`; `Some(None)` is the default device.
+    chosen: Option<Option<String>>,
+    /// Routing belongs to the device it was set for (`None`: the silent clock).
+    routes: Option<(Option<String>, [ChannelSource; MAX_CHANNELS])>,
+    gains: Option<(f32, f32)>,
+    return_to_start: bool,
+    device_problem: Option<Problem>,
+    media_problem: Option<Problem>,
     status: EngineStatus,
+    /// Callbacks counted when they last moved, to find a device that went quiet.
+    watch: (u64, Instant),
     /// Starts as the state the engine starts in, which is no change to report.
     reported: Option<TransportState>,
     reported_at: Instant,
-    floor: (u64, i64),
 }
 
 impl Control {
-    fn new(
-        loader: Loader,
-        events: Box<dyn Fn(EngineEvent) + Send>,
-        messages: Sender<Message>,
-        inbox: Receiver<Message>,
-        public: Arc<Public>,
-        status: EngineStatus,
-    ) -> Control {
+    fn new(parts: Parts) -> Control {
         let epoch = Instant::now();
-        let reported = Some(lock(&public.state).clone());
-        let shared = Arc::new(Shared::new());
-        let (commands, audio_commands) = HeapRb::<Command>::new(COMMAND_QUEUE).split();
-        let (audio_returns, returns) = HeapRb::<Arc<LoadedTrack>>::new(RETURN_QUEUE).split();
-        let (audio_changes, changes) = HeapRb::<Applied>::new(COMMAND_QUEUE).split();
-        let renderer = Renderer {
-            core: Core::new(SILENT_RATE, SILENT_CHANNELS),
-            commands: audio_commands,
-            returns: audio_returns,
-            changes: audio_changes,
-            shared: shared.clone(),
-            loads: 0,
-        };
-        Control {
-            loader,
-            events,
-            messages,
-            inbox,
+        let reported = Some(lock(&parts.public.state).clone());
+        let (link, _) = Link::new(SILENT_RATE, SILENT_CHANNELS);
+        let mut control = Control {
+            loader: parts.loader,
+            events: parts.events,
+            messages: parts.messages,
+            inbox: parts.inbox,
+            public: parts.public,
+            devices: parts.devices,
             epoch,
-            silent: Silent::start(renderer, epoch).ok(),
-            shared,
-            commands,
-            returns,
-            changes,
+            link,
+            output: None,
             backlog: VecDeque::new(),
             outstanding: 0,
+            commands_sent: 0,
+            settled_at: 0,
             engine_rate: SILENT_RATE,
             smoother: Smoother::new(SILENT_RATE),
             generation_start: 0,
+            floor: (u64::MAX, 0),
             sent_seq: 0,
             spec: None,
             view: None,
@@ -469,12 +647,20 @@ impl Control {
             load_ids: 0,
             waiting_play: None,
             cache: None,
+            chosen: None,
+            routes: None,
+            gains: None,
+            return_to_start: false,
+            device_problem: None,
+            media_problem: None,
+            status: parts.status,
+            watch: (0, epoch),
             reported,
-            public,
-            status,
             reported_at: epoch,
-            floor: (u64::MAX, 0),
-        }
+        };
+        control.start_silent(None);
+        control.publish_status();
+        control
     }
 
     fn run(&mut self) {
@@ -495,20 +681,21 @@ impl Control {
     }
 
     fn shut_down(&mut self) {
-        if let Some(loading) = self.loading.take() {
-            loading.cancel.store(true, Ordering::Relaxed);
-        }
-        self.backlog.clear();
-        self.send(Command::Halt);
-        if let Some(silent) = self.silent.take() {
-            drop(silent.stop());
-        }
+        self.cancel_loading();
+        self.hold();
+        self.close_output();
     }
 
     fn handle(&mut self, message: Message) {
         match message {
             Message::Load(seq, spec) => self.load(seq, spec),
             Message::Play(seq) => {
+                let on_device = matches!(self.output, Some(Output::Device(_)));
+                if !on_device && !self.playing() {
+                    if let Some(chosen) = self.chosen.clone() {
+                        self.reopen(Some(chosen));
+                    }
+                }
                 if self.loading.is_some() {
                     self.waiting_play = Some(seq);
                 } else {
@@ -523,48 +710,198 @@ impl Control {
             }
             Message::Seek(seq, position) => {
                 self.sent_seq = seq;
-                let position = match &self.view {
-                    Some(view) => {
-                        let engine = to_engine(position, view.rate, self.engine_rate);
-                        self.seek = Some((self.loads_sent, engine, position));
-                        engine
-                    }
-                    None => position,
-                };
-                self.send(Command::Seek { seq, position });
+                self.seek_to(position);
             }
             Message::ReturnToStart(seq, enabled) => {
                 self.sent_seq = seq;
+                self.return_to_start = enabled;
                 self.send(Command::ReturnToStart { seq, enabled });
             }
-            Message::Routing(routes) => self.send(Command::Routing(routes)),
+            Message::Routing(routes) => {
+                self.routes = Some((self.output_name(), routes));
+                self.send(Command::Routing(routes));
+            }
             Message::Levels(levels) => {
                 let (music, ltc) = gains(levels);
+                self.gains = Some((music, ltc));
                 self.send(Command::Gains { music, ltc });
+            }
+            Message::SetDevice(name, done) => {
+                self.chosen = Some(name.clone());
+                self.reopen(Some(name));
+                let _ = done.send(());
             }
             Message::Loaded { id, result } => self.loaded(id, result),
             Message::Shutdown => {}
         }
     }
 
+    fn playing(&self) -> bool {
+        self.link.shared.read().snapshot.status == Status::Playing
+    }
+
+    fn output_name(&self) -> Option<String> {
+        match &self.output {
+            Some(Output::Device(opened)) => Some(opened.info.name.clone()),
+            _ => None,
+        }
+    }
+
+    /// Moves the sound to a device (`Some`) or the silent clock (`None`). The transport stops
+    /// where it was and the track is loaded again for the new rate.
+    fn reopen(&mut self, target: Option<Option<String>>) {
+        let kept = self.hold();
+        let on_device = matches!(self.output, Some(Output::Device(_)));
+        let mut opened = None;
+        if let Some(name) = &target {
+            if on_device {
+                self.close_output();
+            }
+            let mut made = None;
+            let make = &mut |rate: u32, channels: usize| {
+                let (link, renderer) = Link::new(rate, channels);
+                made = Some((link, rate));
+                renderer
+            };
+            match (self.devices.open(name.as_deref(), self.epoch, make), made) {
+                (Ok(device), Some((link, rate))) => opened = Some((device, link, rate)),
+                (Ok(_), None) => {
+                    self.device_problem =
+                        Some(Problem::DeviceOpen("the device did not start".into()))
+                }
+                (Err(problem), _) => self.device_problem = Some(problem),
+            }
+        }
+        match opened {
+            Some((device, link, rate)) => {
+                self.close_output();
+                self.device_problem = None;
+                self.install(Some(Output::Device(device)), link, rate, kept);
+            }
+            // A device that would not open leaves the silent clock running as it was.
+            None if on_device || target.is_none() || self.output.is_none() => {
+                self.close_output();
+                self.start_silent(kept);
+            }
+            None => {}
+        }
+        self.publish_status();
+    }
+
+    fn start_silent(&mut self, kept: Option<i64>) {
+        let (link, renderer) = Link::new(SILENT_RATE, SILENT_CHANNELS);
+        let output = match Silent::start(renderer, self.epoch) {
+            Ok(silent) => Some(Output::Silent(silent)),
+            Err(error) => {
+                self.device_problem = Some(Problem::DeviceOpen(format!(
+                    "the silent clock could not start: {error}"
+                )));
+                None
+            }
+        };
+        self.install(output, link, SILENT_RATE, kept);
+    }
+
+    /// Pauses if playing, and gives the track position the transport stands at.
+    fn hold(&mut self) -> Option<i64> {
+        if self.playing() {
+            self.send(Command::Halt);
+            let until = Instant::now() + HALT_WAIT;
+            while self.playing() && Instant::now() < until {
+                thread::sleep(Duration::from_millis(2));
+            }
+        }
+        self.report();
+        let applied = self.link.shared.read();
+        let view = self.view_of(applied.loads)?;
+        Some(self.to_track(Some(&view), applied.loads, applied.snapshot.position))
+    }
+
+    fn close_output(&mut self) {
+        match self.output.take() {
+            Some(Output::Silent(silent)) => drop(silent.stop()),
+            Some(Output::Device(device)) => drop(device),
+            None => {}
+        }
+    }
+
+    fn install(&mut self, output: Option<Output>, link: Link, rate: u32, kept: Option<i64>) {
+        self.output = output;
+        self.link = link;
+        self.engine_rate = rate;
+        self.smoother = Smoother::new(rate);
+        self.generation_start = 0;
+        self.floor = (u64::MAX, 0);
+        self.views.clear();
+        self.loads_sent = 0;
+        self.outstanding = 0;
+        self.commands_sent = 0;
+        self.backlog.clear();
+        self.seek = None;
+        self.watch = (0, Instant::now());
+        if let Some((music, ltc)) = self.gains {
+            self.send(Command::Gains { music, ltc });
+        }
+        let name = self.output_name();
+        if let Some((_, routes)) = self.routes.as_ref().filter(|(set_for, _)| *set_for == name) {
+            let routes = *routes;
+            self.send(Command::Routing(routes));
+        }
+        let (seq, enabled) = (self.sent_seq, self.return_to_start);
+        self.send(Command::ReturnToStart { seq, enabled });
+        if self.spec.is_some() {
+            self.install_track();
+            if let Some(position) = kept {
+                self.seek_to(position);
+            }
+        }
+        self.settled_at = self.commands_sent + self.backlog.len() as u64;
+    }
+
+    fn seek_to(&mut self, position: i64) {
+        let position = match &self.view {
+            Some(view) => {
+                let engine = to_engine(position, view.rate, self.engine_rate);
+                self.seek = Some((self.loads_sent, engine, position));
+                engine
+            }
+            None => position,
+        };
+        let seq = self.sent_seq;
+        self.send(Command::Seek { seq, position });
+    }
+
     fn load(&mut self, seq: u64, spec: Option<TrackSpec>) {
         self.sent_seq = seq;
         self.waiting_play = None;
-        if matches!(self.status.problem, Some(Problem::Media(_))) {
-            self.set_problem(None);
+        self.media_problem = None;
+        match spec {
+            None => {
+                self.cancel_loading();
+                self.spec = None;
+                self.view = None;
+                self.seek = None;
+                self.send_load(None, None);
+            }
+            Some(mut spec) => {
+                if spec.sample_rate == 0 {
+                    self.media_problem =
+                        Some(Problem::Media("the track has no sample rate".into()));
+                    spec.sample_rate = self.engine_rate;
+                    spec.media = None;
+                }
+                self.spec = Some(spec);
+                self.install_track();
+            }
         }
-        let Some(mut spec) = spec else {
-            self.cancel_loading();
-            self.spec = None;
-            self.view = None;
-            self.send_load(None, None);
+        self.publish_status();
+    }
+
+    /// Sends the current track to the audio side, with its music if it is decoded already.
+    fn install_track(&mut self) {
+        let Some(spec) = self.spec.clone() else {
             return;
         };
-        if spec.sample_rate == 0 {
-            self.set_problem(Some(Problem::Media("the track has no sample rate".into())));
-            spec.sample_rate = self.engine_rate;
-            spec.media = None;
-        }
         let engine = |samples: u64| to_engine(samples as i64, spec.sample_rate, self.engine_rate);
         let view = Arc::new(View {
             id: spec.id.clone(),
@@ -576,7 +913,7 @@ impl Control {
             frames: (engine(spec.frames), spec.frames as i64),
         });
         let mut media = None;
-        match spec.media.clone() {
+        match spec.media {
             None => self.cancel_loading(),
             Some(path) => match self
                 .cache
@@ -589,14 +926,13 @@ impl Control {
                     if file_rate == spec.sample_rate {
                         media = Some(cached);
                     } else {
-                        self.set_problem(Some(rate_problem(file_rate, spec.sample_rate)));
+                        self.media_problem = Some(rate_problem(file_rate, spec.sample_rate));
                     }
                 }
                 None => {
-                    let same = self
-                        .loading
-                        .as_ref()
-                        .is_some_and(|loading| loading.path == path);
+                    let same = self.loading.as_ref().is_some_and(|loading| {
+                        loading.path == path && loading.engine_rate == self.engine_rate
+                    });
                     if !same {
                         self.cancel_loading();
                         // Two tracks of music held while a third decodes is too much memory.
@@ -606,7 +942,6 @@ impl Control {
                 }
             },
         }
-        self.spec = Some(spec);
         self.view = Some(view.clone());
         self.seek = None;
         self.send_load(Some(view), media);
@@ -651,8 +986,15 @@ impl Control {
                 let _ = messages.send(Message::Loaded { id, result });
             });
         match started {
-            Ok(_) => self.loading = Some(Loading { id, path, cancel }),
-            Err(error) => self.set_problem(Some(Problem::Media(error.to_string()))),
+            Ok(_) => {
+                self.loading = Some(Loading {
+                    id,
+                    path,
+                    engine_rate: rate,
+                    cancel,
+                })
+            }
+            Err(error) => self.media_problem = Some(Problem::Media(error.to_string())),
         }
     }
 
@@ -672,14 +1014,15 @@ impl Control {
             Ok(loaded) => loaded,
             Err(MediaError::Cancelled) => return,
             Err(error) => {
-                self.set_problem(Some(Problem::Media(error.to_string())));
+                self.media_problem = Some(Problem::Media(error.to_string()));
+                self.publish_status();
                 return;
             }
         };
         let media = Arc::new(media);
         self.cache = Some(Cached {
             path: loading.path,
-            engine_rate: self.engine_rate,
+            engine_rate: loading.engine_rate,
             file_rate: info.sample_rate,
             media: media.clone(),
         });
@@ -687,7 +1030,8 @@ impl Control {
             return;
         };
         if info.sample_rate != spec_rate {
-            self.set_problem(Some(rate_problem(info.sample_rate, spec_rate)));
+            self.media_problem = Some(rate_problem(info.sample_rate, spec_rate));
+            self.publish_status();
             return;
         }
         let last_seek = self.seek;
@@ -707,11 +1051,17 @@ impl Control {
         }
     }
 
-    fn set_problem(&mut self, problem: Option<Problem>) {
-        if self.status.problem == problem {
+    fn publish_status(&mut self) {
+        let mut status = self.status.clone();
+        status.device = match &self.output {
+            Some(Output::Device(opened)) => Some(opened.info.clone()),
+            _ => None,
+        };
+        status.problem = self.device_problem.clone().or(self.media_problem.clone());
+        if status == self.status {
             return;
         }
-        self.status.problem = problem;
+        self.status = status;
         *lock(&self.public.status) = self.status.clone();
         (self.events)(EngineEvent::Status(self.status.clone()));
     }
@@ -728,8 +1078,11 @@ impl Control {
                 self.backlog.push_front(command);
                 return;
             }
-            match self.commands.try_push(command) {
-                Ok(()) => self.outstanding += usize::from(carries_track),
+            match self.link.commands.try_push(command) {
+                Ok(()) => {
+                    self.outstanding += usize::from(carries_track);
+                    self.commands_sent += 1;
+                }
                 Err(command) => {
                     self.backlog.push_front(command);
                     return;
@@ -739,18 +1092,49 @@ impl Control {
     }
 
     fn tick(&mut self) {
-        while let Some(old) = self.returns.try_pop() {
-            self.outstanding -= 1;
+        while let Some(old) = self.link.returns.try_pop() {
+            self.outstanding = self.outstanding.saturating_sub(1);
             drop(old);
         }
         self.flush();
-        while let Some(change) = self.changes.try_pop() {
+        if let Some(why) = self.device_gone() {
+            self.reopen(None);
+            self.device_problem = Some(Problem::DeviceLost(why));
+            self.publish_status();
+        }
+        self.report();
+    }
+
+    fn device_gone(&mut self) -> Option<String> {
+        let Some(Output::Device(device)) = &self.output else {
+            return None;
+        };
+        if let Some(why) = device.health.lost() {
+            return Some(why);
+        }
+        let callbacks = device.health.callbacks();
+        if callbacks != self.watch.0 {
+            self.watch = (callbacks, Instant::now());
+            return None;
+        }
+        (self.watch.1.elapsed() >= DEVICE_SILENCE)
+            .then(|| "the device stopped asking for audio".to_string())
+    }
+
+    fn report(&mut self) {
+        while let Some(change) = self.link.changes.try_pop() {
+            if change.commands < self.settled_at {
+                continue;
+            }
             let view = self.view_of(change.loads);
             let state = self.state(view.as_deref(), change, change.snapshot.position);
-            self.report(state, false);
+            self.send_state(state, false);
         }
-        let applied = self.shared.read();
-        let anchor = self.shared.map.read();
+        let applied = self.link.shared.read();
+        if applied.commands < self.settled_at {
+            return;
+        }
+        let anchor = self.link.shared.map.read();
         let restarted = self.smoother.generation() != Some(anchor.generation);
         self.smoother.update(anchor);
         if restarted {
@@ -771,7 +1155,7 @@ impl Control {
             self.floor = (snapshot.generation, position);
         }
         let state = self.state(view.as_deref(), applied, position);
-        self.report(state.clone(), true);
+        self.send_state(state.clone(), true);
         *lock(&self.public.state) = state;
     }
 
@@ -797,7 +1181,7 @@ impl Control {
     }
 
     /// Sends `state` if it differs from the last one sent, or, when `periodic`, if it is time.
-    fn report(&mut self, state: TransportState, periodic: bool) {
+    fn send_state(&mut self, state: TransportState, periodic: bool) {
         let changed = self.reported.as_ref().is_none_or(|last| {
             last.seq != state.seq || last.status != state.status || last.track_id != state.track_id
         });

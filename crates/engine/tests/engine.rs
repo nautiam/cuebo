@@ -362,3 +362,34 @@ fn starting_another_decode_lets_the_old_music_go() {
     });
     assert_eq!(calls.load(Ordering::SeqCst), 3);
 }
+
+#[test]
+fn an_unknown_device_falls_back_to_silence() {
+    let (engine, _) = start(Some(slow_loader(Duration::ZERO)));
+    engine.set_device(Some("no such device"));
+    let status = engine.status();
+    assert!(status.device.is_none());
+    assert!(
+        matches!(
+            status.problem,
+            Some(Problem::DeviceOpen(_) | Problem::NoDevice)
+        ),
+        "{:?}",
+        status.problem
+    );
+    engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 1.0)));
+    engine.play(2);
+    assert_eq!(
+        wait_for(&engine, |state| state.status == Status::Playing).status,
+        Status::Playing
+    );
+}
+
+#[cfg(not(feature = "audio"))]
+#[test]
+fn without_audio_there_is_no_device() {
+    let (engine, _) = start(None);
+    assert!(engine.devices().is_empty());
+    engine.set_device(None);
+    assert_eq!(engine.status().problem, Some(Problem::NoDevice));
+}

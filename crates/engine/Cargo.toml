@@ -10,11 +10,13 @@ cuebo-media = { path = "../media" }
 timecode = { path = "../timecode" }
 rubato = "5"
 ringbuf = "0.6"
+# `realtime` raises the audio thread to real-time priority.
+cpal = { version = "0.18.2", optional = true, features = ["realtime"] }
 
 [dev-dependencies]
 hound = "3"
 
 [features]
 default = ["audio"]
-# cpal and midir join this feature with the device (Task 4) and MTC (Task 5).
-audio = []
+# Real audio devices; off, the engine runs on its silent clock only.
+audio = ["dep:cpal"]
