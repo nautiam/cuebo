@@ -526,6 +526,7 @@
     "progress": "Export progress",
     "cancel": "Cancel",
     "close": "Close",
-    "done": "Wrote {{name}}."
+    "done": "Wrote {{name}}.",
+    "tooLarge": "The file would pass 4 GB, more than a WAV file can hold."
   }
 }

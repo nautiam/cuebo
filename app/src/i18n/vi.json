@@ -526,6 +526,7 @@
     "progress": "Tiến độ xuất",
     "cancel": "Hủy",
     "close": "Đóng",
-    "done": "Đã ghi {{name}}."
+    "done": "Đã ghi {{name}}.",
+    "tooLarge": "File sẽ vượt 4 GB, quá mức một file WAV chứa được."
   }
 }

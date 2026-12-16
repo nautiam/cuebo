@@ -192,3 +192,16 @@ test("an audio export can be cancelled, and only one runs at a time", async () =
   // The next one runs again.
   await expect(backend.exportAudio(exportRequest, () => {})).resolves.toBeTruthy();
 });
+
+test("an audio export past 4 GB is refused, as the engine refuses it", async () => {
+  const backend = new MemoryBackend();
+  // 192 kHz stereo for 63 minutes.
+  const track = { ...exportRequest.track, sampleRate: 192000, frames: 192000 * 63 * 60 };
+  const large = { ...exportRequest, track, layout: "ltcLeft" } as const;
+  await expect(backend.exportAudio(large, () => {})).rejects.toMatchObject({ code: "tooLarge" });
+  expect(backend.exports()).toEqual([]);
+  // The same length as one LTC channel fits.
+  await expect(
+    backend.exportAudio({ ...large, layout: "ltcOnly" }, () => {}),
+  ).resolves.toBeTruthy();
+});

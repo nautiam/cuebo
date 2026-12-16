@@ -89,6 +89,11 @@ function syntheticAnalysis(path: string): MediaAnalysis {
   };
 }
 
+// As the engine: a 24-bit WAV header and its 32-bit sizes.
+function fitsInWav(frames: number, channels: number): boolean {
+  return frames * channels * 3 + 68 <= 0xffff_ffff;
+}
+
 /** Stands in for the desktop shell in tests and when the UI runs in a plain browser. */
 export class MemoryBackend implements Backend {
   readonly audio: AudioPort | null = null;
@@ -354,6 +359,13 @@ export class MemoryBackend implements Backend {
       const failure = this.exportFailure;
       this.exportFailure = null;
       if (failure) throw failure;
+      const samples = request.track.preRollSamples + request.track.frames;
+      if (!fitsInWav(samples, request.layout === "ltcOnly" ? 1 : 2)) {
+        throw {
+          code: "tooLarge",
+          message: "past the 4 GB a WAV file can hold",
+        } satisfies BackendError;
+      }
       this.exportLog.push(structuredClone(request));
       for (const fraction of [0, 0.25, 0.5, 0.75]) {
         onProgress(fraction);
@@ -363,8 +375,7 @@ export class MemoryBackend implements Backend {
         }
       }
       onProgress(1);
-      const { sampleRate, preRollSamples, frames } = request.track;
-      return { outPath: request.outPath, sampleRate, samples: preRollSamples + frames };
+      return { outPath: request.outPath, sampleRate: request.track.sampleRate, samples };
     } finally {
       this.exporting = false;
     }
