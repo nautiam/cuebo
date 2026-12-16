@@ -780,3 +780,26 @@ fn load_hands_back_the_old_track() {
         &second
     ));
 }
+
+#[test]
+fn a_buffer_cut_mid_frame_is_filled_and_does_not_panic() {
+    let rate = FrameRate::F30;
+    let mut core = core(SR, &[Left, Right, Ltc]);
+    core.apply(Command::Load {
+        seq: 1,
+        track: Some(track(
+            rate,
+            "01:00:00:00",
+            0.0,
+            Some(constant(SR, 1, 1.0, 1.0)),
+        )),
+    });
+    core.apply(Command::Play { seq: 2 });
+    for len in [1, 2, 7, 3 * 100 + 2] {
+        let mut out = vec![f32::NAN; len];
+        core.render(&mut out);
+        let whole = len / 3 * 3;
+        assert!(out[..whole].iter().all(|s| s.is_finite()), "len {len}");
+        assert!(out[whole..].iter().all(|&s| s == 0.0), "len {len}");
+    }
+}

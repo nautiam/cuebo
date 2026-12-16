@@ -29,13 +29,13 @@ pub fn default_routing(channels: usize) -> Vec<ChannelSource> {
 /// Interleaves one block onto the device's channels; allocation-free.
 pub(crate) fn mix(
     out: &mut [f32],
+    channels: usize,
     routes: &[ChannelSource; MAX_CHANNELS],
     left: &[f32],
     right: &[f32],
     ltc: &[f32],
 ) {
-    let channels = out.len() / left.len().max(1);
-    for (frame, slots) in out.chunks_exact_mut(channels.max(1)).enumerate() {
+    for (frame, slots) in out.chunks_exact_mut(channels).enumerate() {
         for (channel, slot) in slots.iter_mut().enumerate() {
             *slot = match routes.get(channel).copied().unwrap_or(ChannelSource::Mute) {
                 ChannelSource::Mute => 0.0,

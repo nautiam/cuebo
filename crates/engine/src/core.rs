@@ -273,6 +273,10 @@ impl Core {
     /// `out` is interleaved, its length a multiple of the device's channel count.
     pub fn render(&mut self, out: &mut [f32]) {
         let channels = self.channels;
+        // A partial frame at the end has no channel to belong to: silence.
+        let whole = out.len() / channels * channels;
+        let (out, partial) = out.split_at_mut(whole);
+        partial.fill(0.0);
         for chunk in out.chunks_mut(BLOCK_FRAMES * channels) {
             let n = chunk.len() / channels;
             self.left[..n].fill(0.0);
@@ -285,6 +289,7 @@ impl Core {
             }
             mix(
                 chunk,
+                channels,
                 &self.routes,
                 &self.left[..n],
                 &self.right[..n],
