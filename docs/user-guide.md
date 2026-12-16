@@ -2,10 +2,10 @@
 
 Tiếng Việt: [vi/huong-dan-su-dung.md](vi/huong-dan-su-dung.md).
 
-This guide covers the test builds from `main`. Cuebo is early: you can build a project
-of tracks and see their waveforms and timecode, but there is **no sound, no timecode
-output and no cues yet**. When you press Play, the playhead runs in silence. What comes
-next is in the [roadmap](roadmap.md).
+This guide covers the test builds from `main`. Cuebo is early and not ready for a show:
+it plays a track through one audio device, places cues on it, and sends timecode as LTC,
+MIDI Timecode and Art-Net, but these builds have not yet been tried on real Windows or
+Mac hardware. What comes next is in the [roadmap](roadmap.md).
 
 - [Install](#install)
 - [The start screen](#the-start-screen)
@@ -15,6 +15,7 @@ next is in the [roadmap](roadmap.md).
 - [Frame rate, offset and pre-roll](#frame-rate-offset-and-pre-roll)
 - [The waveform](#the-waveform)
 - [Playback and the clock](#playback-and-the-clock)
+- [Sound and timecode out](#sound-and-timecode-out)
 - [Cue types](#cue-types)
 - [Backups](#backups)
 - [Undo and redo](#undo-and-redo)
@@ -54,7 +55,7 @@ Cuebo opens on a start screen with two buttons, a choice and a list:
 │              ├──────────────────────────────────────────┤               │
 │ + New  Edit  │ Track details                            │               │
 ├──────────────┴──────────────────────────────────────────┴───────────────┤
-│ ⚙   ⏮  ▶  ↺    0:12 ───●────────────────────────────────  3:48          │
+│ ⚙   ⏮  ▶  ↺   0:12 ───●───────────────────  3:48   OUT ━━●━  LTC ━●━ ◁) │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -65,7 +66,7 @@ Cuebo opens on a start screen with two buttons, a choice and a list:
 | **Waveform** (centre) | The selected track, with a timecode ruler above it and an overview of the whole track below. |
 | **Next cue and track details** (below the waveform) | The next cue with a countdown, and the selected track's audio file, length, format, frame rate, offset and pre-roll. If the file is missing, it says so here and offers **Locate File…**. Mod+T swaps the track details for the Timeline Breakdown. |
 | **Timecode and cues** (right) | The timecode at the playhead and the track's frame rate, and below them the cue list of the selected track. |
-| **Playback controls** (bottom) | Settings, go to start, go to end, play or pause, return to start on stop, and the position slider. |
+| **Playback controls** (bottom) | Settings, go to start, go to end, play or pause, return to start on stop, the position slider, the music volume (**OUT**), the LTC level and the LTC mute button. A message at the right end says when there is no audio device. |
 
 The window title shows the project's name. A dot in front of it (`• Untitled — Cuebo`)
 means there are changes that are not saved.
@@ -182,9 +183,11 @@ stops following until the playhead comes back into view or you press Play again.
 
 ## Playback and the clock
 
-There is no audio engine in these builds, and the bar at the bottom says so. Play moves
-the playhead at the right speed without sound, which is enough to check offsets,
-pre-roll and frame rates against the clock.
+Play plays the selected track through the audio device chosen in
+[Settings > Audio Output](#audio-output), and sends timecode on the outputs that are on;
+see [Sound and timecode out](#sound-and-timecode-out). Without an audio device the
+playhead and the timecode still run, in silence, and the bottom bar says
+*No audio device: playing silently*.
 
 | Control | Shortcut | What it does |
 |---|---|---|
@@ -222,6 +225,110 @@ it. In solo only the soloed types have a lane. Press Mod+T again for the track d
 Drag the edge between the waveform and the panel under it to share the height between
 them; the waveform takes from 30 % to 80 %. You can also click the edge and press ↑ or ↓.
 Cuebo remembers the share.
+
+## Sound and timecode out
+
+Cuebo plays the music of the selected track through one audio device and sends timecode
+three ways, which can all run at once:
+
+- **LTC** is an audio signal on a channel of the same device as the music, so it stays
+  locked to the music sample by sample.
+- **MTC** (MIDI Timecode) goes to a MIDI port. It is off at first.
+- **Art-Net** timecode goes over the network. It is off at first, and while it is off
+  Cuebo sends no network packet at all.
+
+### Audio Output
+
+**Settings > Audio Output** chooses the device and what each of its channels plays.
+Ctrl+Shift+, (Cmd+Shift+, on a Mac) opens Settings on this section.
+
+- **Output device:** **System default** follows the device the system uses; or pick one
+  of the devices listed, shown as *name (N ch)*. A device you chose before that is not
+  connected now stays in the list as *name (not connected)*. **Refresh** reads the list
+  again, for a device plugged in while Settings is open.
+- The line under it says which device is in use: *In use: name, N channels, rate Hz*, or
+  why there is none.
+- **Channels:** one row per channel of the device in use, **Channel 1**, **Channel 2** and
+  so on, each set to one of **Mute**, **Track Audio Left**, **Track Audio Right**,
+  **Track Audio Mono** or **LTC**. The rows are there only while a device is in use, and
+  Cuebo remembers them for each device. A device with one channel starts with
+  **Track Audio Mono**; a device with two or more starts with **Track Audio Left** on
+  channel 1, **Track Audio Right** on channel 2 and the rest on **Mute**.
+- **Restore Defaults** goes back to **System default**, puts back the default channels of
+  the device in use (the channels of other devices are kept) and sets the music volume to
+  0 dB.
+
+Two common set-ups:
+
+| Device | Channels | Result |
+|---|---|---|
+| A laptop or a stereo card (2 channels) | Channel 1 **Track Audio Mono**, Channel 2 **LTC** | The music, folded to mono, on the left output; LTC on the right, for the console's timecode input. |
+| A card with more outputs (for example 4) | Channel 1 **Track Audio Left**, Channel 2 **Track Audio Right**, Channel 3 **LTC**, Channel 4 **Mute** | Stereo music on outputs 1 and 2; LTC alone on output 3. |
+
+### Levels on the bottom bar
+
+At the right of the bottom bar:
+
+- **OUT** is the music volume, from -60 dB to 0 dB. At -60 dB it shows *Off* and the music
+  is silent. It does not change the LTC.
+- **LTC** is the LTC level, from -40 dB to 0 dB; it starts at -18 dB.
+- The speaker button, **Mute LTC**, silences the LTC and leaves the music playing.
+
+The sliders change the sound as you drag them, and the value is saved when you let go.
+In a build without the audio engine, such as the interface running in a browser, the bar
+says *No audio engine in this build* and the three controls are off.
+
+### Timecode
+
+**Settings > Timecode** has a group for each output.
+
+- **LTC:** **LTC level** and **Mute LTC**, the same as on the bottom bar. Which channel
+  carries LTC is set in [Audio Output](#audio-output).
+- **MTC:**
+  - **Send MIDI Timecode** turns it on.
+  - **MIDI port:** on macOS and Linux the first choice is **Cuebo (virtual port)**: Cuebo
+    makes a MIDI port named `Cuebo` that other programs on the same computer can listen to.
+    Windows has no virtual MIDI ports: install loopMIDI, make a port in it, and choose that
+    port here. For a MIDI interface or a console's MIDI input, choose its port directly.
+    **Refresh** reads the list of ports again.
+- **Art-Net:**
+  - **Send Art-Net timecode** turns it on.
+  - **Network interface:** **Automatic**, or the interface to send from, shown as
+    *name (address)*.
+  - **Broadcast** sends to every machine on the network; **One address** sends to one
+    machine, whose IPv4 address goes in **IP address** (for example `192.168.1.50`). An
+    address that is not IPv4 is marked and not saved.
+  - Art-Net uses UDP port 6454.
+- **Offset (frames)**, in the MTC and Art-Net groups, shifts the timecode that output sends
+  by -30 to 30 frames, for a receiver that runs early or late. A value outside that range
+  becomes the nearest end when you leave the field.
+- Each group shows its state: *Off*, *Sending* or *Failed*, with the reason after *Failed*
+  (a port that is gone, a network interface that is not there).
+- **Restore Defaults** puts back every timecode setting: LTC at -18 dB and not muted, MTC
+  and Art-Net off, the virtual port, automatic interface, broadcast, no offsets.
+
+### What the outputs do
+
+- **Timecode is the track's offset plus the playhead position**, at the track's frame
+  rate, rounded down to a frame. It is the same timecode the clock shows.
+- **In the pre-roll** the timecode counts up to the offset while the music is silent.
+- **Pause:** LTC goes silent; MTC and Art-Net send the position once more and then stop.
+- **Moving the playhead:** LTC starts again on the next frame edge; MTC sends a full-frame
+  message with the new position.
+- **The audio device is unplugged while playing:** playback pauses and the bottom bar says
+  *Audio device disconnected: paused*. Cuebo does not switch to another device. Plug the
+  device back in and press Play to go on.
+- **The audio device cannot be opened:** the bar says *Cannot open the audio device:
+  playing silently*, and the playhead and the timecode run in silence.
+- **A track's audio cannot be played:** the bar says *Cannot play this track's audio
+  file*.
+- **While playing, the computer does not go to sleep.**
+
+### Limits
+
+- A track longer than 90 minutes cannot be played yet: Cuebo keeps the whole track in
+  memory while it plays.
+- One audio device at a time, and no ASIO on Windows.
 
 ## Cue types
 
@@ -479,6 +586,9 @@ The gear button at the left of the bottom bar (or Ctrl/Cmd+,) opens Settings.
   each project**, the backup folder (**Change Folder…**, **Use Default Folder**) and **Back Up
   Now**; see [Backups](#backups). **Restore Defaults** puts back automatic backup every 5
   minutes, 20 kept, the default folder.
+- **Audio Output:** the device and what each of its channels plays; see
+  [Audio Output](#audio-output).
+- **Timecode:** LTC, MTC and Art-Net; see [Timecode](#timecode).
 - **Language:** **Same as the system**, **English** or **Tiếng Việt**. The change
   applies at once. **Restore Defaults** here goes back to **Same as the system**.
 
@@ -505,6 +615,7 @@ These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which
 | Mod+S | Save |
 | Mod+Shift+S | Save as |
 | Mod+, | Settings |
+| Mod+Shift+, | Settings, on Audio Output |
 | Mod+Z | Undo |
 | Mod+Shift+Z | Redo (also Ctrl+Y on Windows and Linux) |
 | 1 … 9, 0 | Drop a cue of the first ten shown types at the playhead |
@@ -552,8 +663,8 @@ elsewhere, stops waiting and changes nothing.
   message says so. A key that would be one of the move keys' Shift, Ctrl, Cmd or Alt
   variants is refused instead, and the message says whose.
 - **What cannot be changed:** every shortcut with Ctrl or Cmd (new, open, save, undo, cut,
-  copy, paste, select all, Go to Cue, Timeline Breakdown, import, export and the two label
-  settings), Delete and Backspace. Typing in a text field still never runs a changed key.
+  copy, paste, select all, Go to Cue, Timeline Breakdown, import, export, the two label
+  settings, Settings and Audio Output settings), Delete and Backspace. Typing in a text field still never runs a changed key.
 - **Step sizes** are in the same section: the amount of each step, a whole number from 1
   to 600, in frames or in seconds. It is saved when you press Enter or leave the field, and
   a value Cuebo refuses goes back to the saved one.
@@ -625,4 +736,5 @@ A longer list of what differs from CuePoints, and what is not there yet, is in
 | macOS | `~/Library/Application Support/io.github.nautiam.cuebo/` |
 | Linux | `~/.config/io.github.nautiam.cuebo/` |
 
-Cuebo does not use the network, has no account, and sends nothing anywhere.
+Cuebo has no account and sends nothing anywhere. The only thing it puts on the network is
+Art-Net timecode, and only while **Send Art-Net timecode** is on.

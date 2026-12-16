@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { type BackendErrorCode, errorDetail, joinPath } from "./port";
+import { MemoryBackend } from "./memory";
+import { type BackendErrorCode, DEFAULT_SETTINGS, errorDetail, joinPath } from "./port";
 
 test("joinPath follows the folder's separator", () => {
   expect(joinPath("C:\\out", "a.csv")).toBe("C:\\out\\a.csv");
@@ -28,4 +29,19 @@ test.each<[BackendErrorCode, boolean]>([
 test("errorDetail trims the message and gives nothing for a blank one", () => {
   expect(errorDetail({ code: "io", message: "  denied \n" })).toBe("denied");
   expect(errorDetail({ code: "io", message: "  \n" })).toBe("");
+});
+
+test("has defaults for the audio output and timecode sections", () => {
+  expect(DEFAULT_SETTINGS.audioOutput).toEqual({ device: null, routes: {}, volumeDb: 0 });
+  expect(DEFAULT_SETTINGS.timecode).toEqual({
+    ltc: { levelDb: -18, muted: false },
+    mtc: { enabled: false, port: null, offsetFrames: 0 },
+    artnet: { enabled: false, interface: null, mode: "broadcast", address: "", offsetFrames: 0 },
+  });
+});
+
+test("the memory backend starts with the audio output and timecode defaults", async () => {
+  const settings = await new MemoryBackend().loadSettings();
+  expect(settings.audioOutput).toEqual(DEFAULT_SETTINGS.audioOutput);
+  expect(settings.timecode).toEqual(DEFAULT_SETTINGS.timecode);
 });

@@ -1,5 +1,8 @@
+import type { FrameRate } from "../backend/port";
+
 export interface TransportState {
-  status: "stopped" | "playing" | "paused";
+  /** Starting: play was asked for and the engine is still preparing the track. */
+  status: "stopped" | "starting" | "playing" | "paused";
   trackId: string | null;
   /** Relative to the start of the audio; negative in the pre-roll. */
   positionSamples: number;
@@ -12,6 +15,10 @@ export interface LoadedTrack {
   sampleRate: number;
   frames: number;
   preRollSamples: number;
+  /** The main file's absolute path once its audio was read; null otherwise. */
+  mediaPath: string | null;
+  frameRate: FrameRate;
+  offsetFrames: number;
 }
 
 /** The playhead. The UI only talks to this; the audio engine will be one implementation. */

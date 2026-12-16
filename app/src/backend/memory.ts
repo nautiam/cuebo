@@ -1,4 +1,5 @@
 import {
+  type AudioPort,
   type Backend,
   type BackendError,
   DEFAULT_SETTINGS,
@@ -87,6 +88,7 @@ function syntheticAnalysis(path: string): MediaAnalysis {
 
 /** Stands in for the desktop shell in tests and when the UI runs in a plain browser. */
 export class MemoryBackend implements Backend {
+  readonly audio: AudioPort | null = null;
   title = "";
   private projects = new Map<string, ProjectDocument | BackendError>();
   private origins = new Map<string, string>();

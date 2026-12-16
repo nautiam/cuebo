@@ -30,6 +30,9 @@ async function open(doc: ProjectDocument) {
     sampleRate: 48000,
     frames: track.media.main ? 2880000 : 0,
     preRollSamples: 96000,
+    mediaPath: track.media.main?.absolutePath ?? null,
+    frameRate: track.frameRate,
+    offsetFrames: track.offsetFrames,
   });
   return doc;
 }

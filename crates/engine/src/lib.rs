@@ -1,0 +1,27 @@
+//! Cuebo's playback core: the music of a track in memory, played to a device with LTC locked
+//! to it sample by sample, and the position that MIDI timecode and Art-Net follow.
+
+mod core;
+#[cfg(feature = "audio")]
+mod device;
+mod engine;
+mod media;
+#[doc(hidden)]
+pub mod outputs;
+mod route;
+mod silent;
+mod timemap;
+mod units;
+
+pub use core::{Command, Core, LoadedTrack, Snapshot, Status};
+pub use engine::{
+    DeviceInfo, Engine, EngineEvent, EngineStatus, Levels, Loader, OpenDevice, OutputState,
+    Problem, TrackSpec, TransportState,
+};
+pub use media::{load_media, Media, MediaError, MediaInfo, MAX_TRACK_SECONDS};
+pub use outputs::artnet::{ArtnetConfig, ArtnetSchedule, ArtnetTarget, PacketSink};
+pub use outputs::mtc::{MidiSink, MtcConfig, MtcSchedule, VIRTUAL_PORT_NAME};
+pub use outputs::net::{interfaces, InterfaceInfo};
+pub use route::{default_routing, ChannelSource, MAX_CHANNELS};
+pub use timemap::{Anchor, Smoother, TimeMap};
+pub use units::{to_engine, to_track};

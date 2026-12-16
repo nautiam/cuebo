@@ -1,0 +1,327 @@
+import { beforeEach, expect, test } from "vitest";
+import type { AudioPort, EngineStatus, EngineTrack, EngineTransportState } from "../backend/port";
+import { createEngineTransport } from "./engine";
+import { useEngineStatus } from "./engineStatus";
+import type { LoadedTrack } from "./port";
+
+type Sent = [command: string, ...args: unknown[]];
+
+function fakeAudio() {
+  const sent: Sent[] = [];
+  const transportHandlers = new Set<(state: EngineTransportState) => void>();
+  const audio: AudioPort = {
+    devices: async () => [],
+    midiPorts: async () => [],
+    networkInterfaces: async () => [],
+    status: async () => NO_DEVICE,
+    onStatus: () => () => {},
+    onTransport(handler) {
+      transportHandlers.add(handler);
+      return () => transportHandlers.delete(handler);
+    },
+    load: (seq, track) => sent.push(["load", seq, track]),
+    play: (seq) => sent.push(["play", seq]),
+    pause: (seq) => sent.push(["pause", seq]),
+    seek: (seq, position) => sent.push(["seek", seq, position]),
+    setReturnToStart: (seq, enabled) => sent.push(["returnToStart", seq, enabled]),
+    setLevels: (levels) => sent.push(["levels", levels]),
+  };
+  const lastSeq = () => {
+    const last = sent.filter(([command]) => command !== "levels").at(-1);
+    return typeof last?.[1] === "number" ? last[1] : 0;
+  };
+  const emit = (state: Partial<EngineTransportState>) => {
+    const full: EngineTransportState = {
+      seq: lastSeq(),
+      status: "stopped",
+      trackId: "a",
+      positionSamples: 0,
+      sampleRate: 48000,
+      ...state,
+    };
+    for (const handler of [...transportHandlers]) handler(full);
+  };
+  return { audio, sent, emit, lastSeq, listening: () => transportHandlers.size };
+}
+
+const NO_DEVICE: EngineStatus = {
+  device: null,
+  problem: { code: "noDevice", message: "no output device" },
+  mtc: { state: "off", message: null },
+  artnet: { state: "off", message: null },
+  virtualMidi: true,
+};
+const WITH_DEVICE: EngineStatus = {
+  ...NO_DEVICE,
+  device: { name: "Speakers", channels: 2, sampleRate: 48000 },
+  problem: null,
+};
+
+// 2 s of audio and 1 s of pre-roll at 48 kHz.
+const track: LoadedTrack = {
+  id: "a",
+  sampleRate: 48000,
+  frames: 96000,
+  preRollSamples: 48000,
+  mediaPath: "/music/a.wav",
+  frameRate: "30",
+  offsetFrames: 108000,
+};
+
+let clock = 0;
+const now = () => clock;
+
+function setup(loaded: LoadedTrack | null = track) {
+  clock = 0;
+  const fake = fakeAudio();
+  const transport = createEngineTransport(fake.audio, now);
+  if (loaded) transport.load(loaded);
+  return { ...fake, transport };
+}
+
+/** Plays from where the playhead is, as the engine would confirm it. */
+function playing(fake: ReturnType<typeof setup>, positionSamples?: number) {
+  fake.transport.play();
+  fake.emit({
+    status: "playing",
+    positionSamples: positionSamples ?? fake.transport.getState().positionSamples,
+  });
+}
+
+beforeEach(() => {
+  useEngineStatus.setState({ status: null });
+});
+
+test("load puts the playhead at the pre-roll start and sends the track", () => {
+  const { transport, sent } = setup();
+  expect(transport.getState()).toMatchObject({
+    status: "stopped",
+    trackId: "a",
+    positionSamples: -48000,
+    sampleRate: 48000,
+  });
+  const expected: EngineTrack = { ...track };
+  expect(sent).toEqual([["load", 1, expected]]);
+  transport.load(null);
+  expect(sent.at(-1)).toEqual(["load", 2, null]);
+  expect(transport.getState().trackId).toBeNull();
+});
+
+test("seek answers at once and is clamped", () => {
+  const { transport, sent } = setup();
+  transport.seek(1000.4);
+  expect(transport.getState().positionSamples).toBe(1000);
+  expect(sent.at(-1)).toEqual(["seek", 2, 1000]);
+  transport.seek(999_999);
+  expect(transport.getState().positionSamples).toBe(96000);
+  transport.seek(-999_999);
+  expect(transport.getState().positionSamples).toBe(-48000);
+  const count = sent.length;
+  transport.seek(Number.NaN);
+  expect(sent).toHaveLength(count);
+  expect(transport.getState().positionSamples).toBe(-48000);
+});
+
+test("play waits for the engine to say playing", () => {
+  const fake = setup();
+  fake.transport.play();
+  expect(fake.sent.at(-1)).toEqual(["play", 2]);
+  expect(fake.transport.getState().status).toBe("starting");
+  fake.emit({ status: "playing", positionSamples: -48000 });
+  expect(fake.transport.getState().status).toBe("playing");
+  // Already playing, or nothing to play: nothing is sent.
+  const count = fake.sent.length;
+  fake.transport.play();
+  expect(fake.sent).toHaveLength(count);
+  const empty = setup({ ...track, id: "e", frames: 0 });
+  empty.transport.play();
+  expect(empty.sent.map(([command]) => command)).toEqual(["load"]);
+  const none = setup(null);
+  none.transport.play();
+  expect(none.sent).toEqual([]);
+});
+
+test("a pause while the engine is still preparing cancels the play", () => {
+  const fake = setup();
+  fake.transport.play();
+  const count = fake.sent.length;
+  fake.transport.play();
+  expect(fake.sent).toHaveLength(count);
+  fake.transport.pause();
+  expect(fake.sent.at(-1)).toEqual(["pause", 3]);
+  expect(fake.transport.getState()).toMatchObject({ status: "stopped", positionSamples: -48000 });
+  fake.emit({ status: "stopped", positionSamples: -48000 });
+  expect(fake.transport.getState().status).toBe("stopped");
+  // From a pause, the cancelled play goes back to paused.
+  fake.transport.seek(1000);
+  fake.emit({ status: "paused", positionSamples: 1000 });
+  fake.transport.play();
+  fake.transport.pause();
+  expect(fake.transport.getState()).toMatchObject({ status: "paused", positionSamples: 1000 });
+});
+
+test("a file the engine cannot play ends the wait", () => {
+  const fake = setup();
+  useEngineStatus.setState({ status: WITH_DEVICE });
+  fake.transport.play();
+  expect(fake.transport.getState().status).toBe("starting");
+  useEngineStatus.setState({
+    status: { ...WITH_DEVICE, problem: { code: "media", message: "cannot decode" } },
+  });
+  expect(fake.transport.getState().status).toBe("stopped");
+});
+
+test("moves the playhead between engine events", () => {
+  const fake = setup();
+  fake.transport.seek(0);
+  playing(fake, 0);
+  clock = 100;
+  fake.transport.tick();
+  expect(fake.transport.getState().positionSamples).toBe(4800);
+});
+
+test("stays at the end until the engine reports stopped", () => {
+  const fake = setup();
+  fake.transport.seek(90000);
+  playing(fake, 90000);
+  clock = 1000;
+  fake.transport.tick();
+  expect(fake.transport.getState()).toMatchObject({ status: "playing", positionSamples: 96000 });
+  fake.emit({ status: "stopped", positionSamples: 96000 });
+  expect(fake.transport.getState()).toMatchObject({ status: "stopped", positionSamples: 96000 });
+});
+
+test("ignores events older than the last command", () => {
+  const fake = setup();
+  fake.transport.seek(100); // seq 2
+  fake.transport.seek(200); // seq 3
+  fake.transport.seek(300); // seq 4
+  fake.transport.seek(5000); // seq 5
+  expect(fake.lastSeq()).toBe(5);
+  fake.emit({ seq: 4, status: "playing", positionSamples: 300 });
+  expect(fake.transport.getState()).toMatchObject({ status: "stopped", positionSamples: 5000 });
+});
+
+test("ignores events for another track", () => {
+  const fake = setup();
+  fake.transport.play();
+  fake.emit({ trackId: "b", status: "playing", positionSamples: 777 });
+  expect(fake.transport.getState()).toMatchObject({
+    status: "starting",
+    trackId: "a",
+    positionSamples: -48000,
+  });
+});
+
+test("takes the pause position from the engine", () => {
+  const fake = setup();
+  fake.transport.seek(0);
+  playing(fake, 0);
+  clock = 100;
+  fake.transport.pause();
+  expect(fake.transport.getState()).toMatchObject({ status: "paused", positionSamples: 4800 });
+  expect(fake.sent.at(-1)).toEqual(["pause", 4]);
+  fake.emit({ status: "paused", positionSamples: 4810 });
+  expect(fake.transport.getState().positionSamples).toBe(4810);
+  // Only the first event of that pause: a later echo after a seek does not move it.
+  fake.transport.seek(2000);
+  fake.emit({ status: "paused", positionSamples: 2003 });
+  expect(fake.transport.getState().positionSamples).toBe(2000);
+});
+
+test("keeps the sought position when the engine echoes a rounded one", () => {
+  const fake = setup();
+  fake.transport.seek(1601);
+  fake.emit({ status: "stopped", positionSamples: 1602 });
+  expect(fake.transport.getState().positionSamples).toBe(1601);
+});
+
+test("does not jitter backwards on small corrections", () => {
+  const fake = setup();
+  fake.transport.seek(0);
+  playing(fake, 0);
+  clock = 100;
+  fake.transport.tick();
+  expect(fake.transport.getState().positionSamples).toBe(4800);
+  // 3 ms behind the guess: the guess stands.
+  fake.emit({ status: "playing", positionSamples: 4800 - 144 });
+  expect(fake.transport.getState().positionSamples).toBe(4800);
+  clock = 110;
+  fake.transport.tick();
+  expect(fake.transport.getState().positionSamples).toBe(5280);
+  // 50 ms behind: the engine is believed.
+  fake.emit({ status: "playing", positionSamples: 5280 - 2400 });
+  expect(fake.transport.getState().positionSamples).toBe(2880);
+  clock = 120;
+  fake.transport.tick();
+  expect(fake.transport.getState().positionSamples).toBe(2880 + 480);
+});
+
+test("seek while playing moves the guess at once", () => {
+  const fake = setup();
+  fake.transport.seek(0);
+  playing(fake, 0);
+  clock = 100;
+  fake.transport.seek(48000);
+  expect(fake.transport.getState()).toMatchObject({ status: "playing", positionSamples: 48000 });
+  clock = 200;
+  fake.transport.tick();
+  expect(fake.transport.getState().positionSamples).toBe(48000 + 4800);
+});
+
+test("follows an engine pause it did not ask for", () => {
+  const fake = setup();
+  fake.transport.seek(0);
+  playing(fake, 0);
+  clock = 500;
+  fake.transport.tick();
+  // The device went away: the engine pauses on its own, with the seq it already had.
+  fake.emit({ status: "paused", positionSamples: 23000 });
+  expect(fake.transport.getState()).toMatchObject({ status: "paused", positionSamples: 23000 });
+  clock = 900;
+  fake.transport.tick();
+  expect(fake.transport.getState().positionSamples).toBe(23000);
+});
+
+test("return to start moves a local pause back", () => {
+  const fake = setup();
+  fake.transport.setReturnToStart(true);
+  expect(fake.sent.at(-1)).toEqual(["returnToStart", 2, true]);
+  fake.transport.seek(1000);
+  playing(fake, 1000);
+  clock = 300;
+  fake.transport.pause();
+  expect(fake.transport.getState()).toMatchObject({ status: "paused", positionSamples: 1000 });
+  fake.emit({ status: "paused", positionSamples: 1000 });
+  // A seek while playing moves where it returns to.
+  fake.transport.play();
+  fake.emit({ status: "playing", positionSamples: 1000 });
+  fake.transport.seek(30000);
+  clock = 600;
+  fake.transport.pause();
+  expect(fake.transport.getState().positionSamples).toBe(30000);
+});
+
+test("reports engine none without a device and audio with one", () => {
+  const fake = setup();
+  const seen: string[] = [];
+  fake.transport.subscribe((state) => seen.push(state.engine));
+  expect(fake.transport.getState().engine).toBe("none");
+  useEngineStatus.setState({ status: WITH_DEVICE });
+  expect(fake.transport.getState().engine).toBe("audio");
+  useEngineStatus.setState({ status: NO_DEVICE });
+  expect(fake.transport.getState().engine).toBe("none");
+  expect(seen).toEqual(["audio", "none"]);
+});
+
+test("dispose stops listening", () => {
+  const fake = setup();
+  expect(fake.listening()).toBe(1);
+  const seen: string[] = [];
+  fake.transport.subscribe((state) => seen.push(state.engine));
+  fake.transport.dispose();
+  expect(fake.listening()).toBe(0);
+  useEngineStatus.setState({ status: WITH_DEVICE });
+  expect(fake.transport.getState().engine).toBe("none");
+  expect(seen).toEqual([]);
+});

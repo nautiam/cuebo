@@ -65,7 +65,7 @@ impl PeakBuilder {
 
 pub fn analyze(path: &Path, cancel: &AtomicBool) -> Result<(MediaInfo, Peaks), MediaError> {
     let mut builder = PeakBuilder::new();
-    let info = decode(path, cancel, &mut |block, channels| {
+    let info = decode(path, cancel, &mut |block, channels, _rate| {
         builder.push(block, channels)
     })?;
     Ok((info, builder.finish()))

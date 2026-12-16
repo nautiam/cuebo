@@ -1,0 +1,259 @@
+//! Switching, losing and finding again a device, on a made-up device that needs no card.
+
+use std::any::Any;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::{sleep, JoinHandle};
+use std::time::{Duration, Instant};
+
+use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
+use cuebo_engine::{
+    DeviceInfo, Engine, Loader, Media, MediaInfo, OpenDevice, Problem, Status, TrackSpec,
+    TransportState,
+};
+use timecode::FrameRate;
+
+const RATE: u32 = 44_100;
+const CHANNELS: usize = 4;
+
+/// Renders like a device at 44.1 kHz until dropped.
+struct Running {
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(thread) = self.thread.take() {
+            thread.join().unwrap();
+        }
+    }
+}
+
+#[derive(Default)]
+struct Fake {
+    unplugged: AtomicBool,
+    opens: AtomicUsize,
+    health: Mutex<Option<Arc<Health>>>,
+}
+
+impl Devices for Fake {
+    fn list(&self) -> Vec<DeviceInfo> {
+        vec![DeviceInfo {
+            name: "fake".into(),
+            // What a busy pcm reports while open.
+            channels: 0,
+            is_default: true,
+        }]
+    }
+
+    fn open(
+        &self,
+        name: Option<&str>,
+        epoch: Instant,
+        make: &mut dyn FnMut(u32, usize) -> Renderer,
+    ) -> Result<Opened, Problem> {
+        self.opens.fetch_add(1, Ordering::SeqCst);
+        if self.unplugged.load(Ordering::SeqCst) || name.is_some_and(|name| name != "fake") {
+            return Err(Problem::DeviceOpen("not here".into()));
+        }
+        let mut renderer = make(RATE, CHANNELS);
+        let health = Arc::new(Health::default());
+        *self.health.lock().unwrap() = Some(health.clone());
+        let stop = Arc::new(AtomicBool::new(false));
+        let (stopping, beat) = (stop.clone(), health.clone());
+        let thread = std::thread::spawn(move || {
+            let began = Instant::now();
+            let mut clock = 0u64;
+            let mut out = vec![0.0; 441 * CHANNELS];
+            while !stopping.load(Ordering::SeqCst) {
+                let due = began.elapsed().as_nanos() as u64 * u64::from(RATE) / 1_000_000_000;
+                while clock + 441 <= due {
+                    let at = began.duration_since(epoch).as_nanos() as u64
+                        + clock * 1_000_000_000 / u64::from(RATE);
+                    renderer.render(&mut out, at);
+                    beat.callback();
+                    clock += 441;
+                }
+                sleep(Duration::from_millis(3));
+            }
+        });
+        let running: Box<dyn Any> = Box::new(Running {
+            stop,
+            thread: Some(thread),
+        });
+        Ok(Opened {
+            info: OpenDevice {
+                name: "fake".into(),
+                channels: CHANNELS as u16,
+                sample_rate: RATE,
+            },
+            health,
+            stream: running,
+        })
+    }
+}
+
+/// Music for any engine rate, remembering the rates it was asked for.
+fn loader(rates: Arc<Mutex<Vec<u32>>>) -> Loader {
+    Arc::new(move |_: &Path, rate: u32, _: &AtomicBool| {
+        rates.lock().unwrap().push(rate);
+        let len = rate as usize * 2;
+        let media = Media {
+            sample_rate: rate,
+            left: vec![0.0; len].into_boxed_slice(),
+            right: vec![0.0; len].into_boxed_slice(),
+        };
+        let info = MediaInfo {
+            sample_rate: 48_000,
+            channels: 2,
+            frames: 96_000,
+        };
+        Ok((media, info))
+    })
+}
+
+fn spec() -> TrackSpec {
+    TrackSpec {
+        id: "a".into(),
+        media: Some("a.wav".into()),
+        sample_rate: 48_000,
+        frames: 96_000,
+        pre_roll_samples: 0,
+        rate: FrameRate::F30,
+        offset_frames: 0,
+    }
+}
+
+fn wait_for(engine: &Engine, done: impl Fn(&TransportState) -> bool) -> TransportState {
+    let until = Instant::now() + Duration::from_secs(2);
+    loop {
+        let state = engine.state();
+        if done(&state) || Instant::now() > until {
+            return state;
+        }
+        sleep(Duration::from_millis(2));
+    }
+}
+
+fn start(fake: &Arc<Fake>, rates: &Arc<Mutex<Vec<u32>>>) -> Engine {
+    let devices: Arc<dyn Devices> = fake.clone();
+    Engine::start_with_devices(loader(rates.clone()), devices, |_| {})
+}
+
+#[test]
+fn a_new_device_reloads_the_track_at_its_rate_and_keeps_the_position() {
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
+    let engine = start(&fake, &rates);
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    sleep(Duration::from_millis(200));
+    let before = engine.state().position_samples;
+    engine.set_device(Some("fake"));
+    let status = engine.status();
+    assert_eq!(status.device.map(|device| device.sample_rate), Some(RATE));
+    assert_eq!(status.problem, None);
+    let until = Instant::now() + Duration::from_secs(1);
+    while rates.lock().unwrap().len() < 2 && Instant::now() < until {
+        sleep(Duration::from_millis(2));
+    }
+    assert_eq!(*rates.lock().unwrap(), [48_000, RATE]);
+    let after = wait_for(&engine, |state| state.status != Status::Playing);
+    assert!(
+        (before..before + 7_200).contains(&after.position_samples),
+        "{before} -> {}",
+        after.position_samples
+    );
+    assert_eq!(
+        (after.sample_rate, after.track_id.as_deref()),
+        (48_000, Some("a"))
+    );
+    sleep(Duration::from_millis(150));
+    let later = engine.state();
+    assert_ne!(later.status, Status::Playing, "it played again by itself");
+    assert_eq!(later.position_samples, after.position_samples);
+    // It plays on the new device from where it was.
+    engine.play(3);
+    let playing = wait_for(&engine, |state| {
+        state.status == Status::Playing && state.seq == 3
+    });
+    assert!(playing.position_samples >= after.position_samples);
+}
+
+#[test]
+fn a_lost_device_halts_and_falls_back_to_silence() {
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
+    let engine = start(&fake, &rates);
+    engine.set_device(None);
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    let health = fake.health.lock().unwrap().clone().unwrap();
+    health.lose("unplugged".into());
+    let until = Instant::now() + Duration::from_secs(1);
+    while engine.status().device.is_some() && Instant::now() < until {
+        sleep(Duration::from_millis(5));
+    }
+    let status = engine.status();
+    assert!(status.device.is_none());
+    assert_eq!(
+        status.problem,
+        Some(Problem::DeviceLost("unplugged".into()))
+    );
+    assert_ne!(engine.state().status, Status::Playing);
+    assert_eq!(
+        fake.opens.load(Ordering::SeqCst),
+        1,
+        "another device was opened"
+    );
+}
+
+#[test]
+fn play_in_silence_tries_the_chosen_device_once() {
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
+    fake.unplugged.store(true, Ordering::SeqCst);
+    let engine = start(&fake, &rates);
+    engine.set_device(Some("fake"));
+    assert!(matches!(
+        engine.status().problem,
+        Some(Problem::DeviceOpen(_))
+    ));
+    engine.load(1, Some(spec()));
+    fake.unplugged.store(false, Ordering::SeqCst);
+    engine.play(2);
+    let playing = wait_for(&engine, |state| state.status == Status::Playing);
+    assert_eq!(playing.seq, 2);
+    let status = engine.status();
+    assert_eq!(status.device.map(|device| device.name), Some("fake".into()));
+    assert_eq!(status.problem, None);
+    assert_eq!(fake.opens.load(Ordering::SeqCst), 2);
+
+    // Still unplugged: one try, then it plays in silence anyway.
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
+    fake.unplugged.store(true, Ordering::SeqCst);
+    let engine = start(&fake, &rates);
+    engine.set_device(Some("fake"));
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    assert_eq!(
+        wait_for(&engine, |state| state.status == Status::Playing).seq,
+        2
+    );
+    assert_eq!(fake.opens.load(Ordering::SeqCst), 2);
+    assert!(engine.status().device.is_none());
+}
+
+#[test]
+fn the_open_device_lists_the_channels_it_opened_with() {
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
+    let engine = start(&fake, &rates);
+    engine.set_device(None);
+    assert_eq!(engine.devices()[0].channels, CHANNELS as u16);
+    fake.unplugged.store(true, Ordering::SeqCst);
+    engine.set_device(Some("elsewhere"));
+    assert!(engine.status().device.is_none());
+    assert_eq!(engine.devices()[0].channels, 0);
+}

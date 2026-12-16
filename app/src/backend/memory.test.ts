@@ -146,3 +146,7 @@ test("MemoryBackend keeps written tables and can be seeded with one", async () =
   backend.queuePick("/out/c.tab");
   expect(await backend.pickTableSavePath("c.tab", "tab")).toBe("/out/c.tab");
 });
+
+test("memory backend has no audio port", () => {
+  expect(new MemoryBackend().audio).toBeNull();
+});

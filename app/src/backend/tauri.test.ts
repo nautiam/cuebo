@@ -1,9 +1,17 @@
 import { readFileSync } from "node:fs";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { beforeEach, expect, test, vi } from "vitest";
 import { initI18n } from "../i18n";
-import { DEFAULT_SETTINGS } from "./port";
+import {
+  type AudioPort,
+  DEFAULT_SETTINGS,
+  type EngineLevels,
+  type EngineStatus,
+  type EngineTrack,
+  type EngineTransportState,
+} from "./port";
 import { decodeAnalysis, TauriBackend } from "./tauri";
 
 const shell = vi.hoisted(() => ({
@@ -13,7 +21,25 @@ const shell = vi.hoisted(() => ({
   setTitle: vi.fn(),
 }));
 
+const events = vi.hoisted(() => ({
+  handlers: new Map<string, (event: { payload: unknown }) => void>(),
+  unlisten: new Map<string, () => void>(),
+  // Set to hold listen back until a test lets it resolve.
+  pending: null as Promise<void> | null,
+}));
+
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn(async (name: string, handler: (event: { payload: unknown }) => void) => {
+    events.handlers.set(name, handler);
+    if (events.pending) await events.pending;
+    const unlisten = vi.fn(() => {
+      events.handlers.delete(name);
+    });
+    events.unlisten.set(name, unlisten);
+    return unlisten;
+  }),
+}));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: vi.fn() }));
 vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: () => ({
@@ -295,7 +321,7 @@ const camel = (name: string) =>
 function calls(): Map<string, string[]> {
   const found = new Map<string, string[]>();
   for (const [, name, args] of source("./tauri.ts").matchAll(
-    /call(?:<[^>]*>)?\("(\w+)"(?:, \{([^}]*)\})?/g,
+    /\b(?:call|send|ask)(?:<[^>]*>)?\("(\w+)"(?:, \{([^}]*)\})?/g,
   )) {
     const keys = (args ?? "")
       .split(",")
@@ -306,21 +332,41 @@ function calls(): Map<string, string[]> {
   return found;
 }
 
+// Rust parameters, split at the commas outside `<...>`: `State<'_, AudioHost>` stays whole.
+function parameters(list: string): string[] {
+  const found: string[] = [];
+  let depth = 0;
+  let current = "";
+  for (const char of list) {
+    if (char === "<") depth += 1;
+    if (char === ">") depth -= 1;
+    if (char === "," && depth === 0) {
+      found.push(current.trim());
+      current = "";
+    } else current += char;
+  }
+  found.push(current.trim());
+  return found.filter(Boolean);
+}
+
+const filledByTauri = /^(?:AppHandle|State<|Window|WebviewWindow)/;
+
 // What the shell takes: each registered command's parameters, minus the ones Tauri fills in.
 function commands(): Map<string, string[]> {
-  const registered = new Set(
-    [...source("../../src-tauri/src/lib.rs").matchAll(/commands::(\w+)/g)].map(([, name]) => name),
+  const handler = /generate_handler!\[([^\]]*)\]/.exec(source("../../src-tauri/src/lib.rs"));
+  const registered = [...(handler?.[1] ?? "").matchAll(/\b(commands|audio)::(\w+)/g)].map(
+    ([, module, name]) => `${module}::${name}`,
   );
   const found = new Map<string, string[]>();
-  const rust = source("../../src-tauri/src/commands.rs");
-  for (const [, name, params] of rust.matchAll(/pub (?:async )?fn (\w+)\(([^)]*)\)/g)) {
-    if (!registered.has(name)) continue;
-    const names = (params ?? "")
-      .split(",")
-      .map((param) => param.trim())
-      .filter((param) => param && !param.includes("AppHandle"))
-      .map((param) => camel(param.split(":")[0]?.trim() ?? ""));
-    found.set(name ?? "", names.sort());
+  for (const module of ["commands", "audio"]) {
+    const rust = source(`../../src-tauri/src/${module}.rs`);
+    for (const [, name, params] of rust.matchAll(/pub (?:async )?fn (\w+)\(([^)]*)\)/g)) {
+      if (!registered.includes(`${module}::${name}`)) continue;
+      const names = parameters(params ?? "")
+        .filter((param) => !filledByTauri.test(param.split(":").slice(1).join(":").trim()))
+        .map((param) => camel(param.split(":")[0]?.trim() ?? ""));
+      found.set(name ?? "", names.sort());
+    }
   }
   return found;
 }
@@ -332,6 +378,29 @@ test("every new command is called with the argument names the shell expects", ()
   for (const [name, keys] of sent) expect({ name, keys }).toEqual({ name, keys: taken.get(name) });
   expect(sent.get("table_write")).toEqual(["bom", "createNew", "path", "table"]);
   expect(sent.get("project_backup")).toEqual(["name", "project", "stamp"]);
+  expect(sent.get("transport_seek")).toEqual(["positionSamples", "seq"]);
+  for (const name of [
+    "audio_devices",
+    "midi_ports",
+    "network_interfaces",
+    "engine_status",
+    "engine_levels",
+    "transport_load",
+    "transport_play",
+    "transport_pause",
+    "transport_seek",
+    "transport_return_to_start",
+  ]) {
+    expect(taken.has(name), name).toBe(true);
+  }
+});
+
+test("listing devices and MIDI ports runs off the main thread", () => {
+  // Probing every audio device can take a second; on the main thread the window would freeze.
+  const rust = source("../../src-tauri/src/audio.rs");
+  for (const name of ["audio_devices", "midi_ports"]) {
+    expect(rust, name).toMatch(new RegExp(`#\\[tauri::command\\(async\\)\\]\\s*pub fn ${name}\\(`));
+  }
 });
 
 test("an opened project carries backupOf", async () => {
@@ -349,4 +418,133 @@ test("an opened project carries backupOf", async () => {
   expect(source("../../src-tauri/src/commands.rs")).toMatch(
     /#\[serde\(rename_all = "camelCase"\)\]\s*pub struct OpenedProject/,
   );
+});
+
+const engineTrack: EngineTrack = {
+  id: "t1",
+  mediaPath: "/music/a.wav",
+  sampleRate: 48000,
+  frames: 480000,
+  preRollSamples: 96000,
+  frameRate: "29.97",
+  offsetFrames: 107892,
+};
+
+function audioPort(): AudioPort {
+  const { audio } = new TauriBackend();
+  if (!audio) throw new Error("the desktop backend has an audio port");
+  return audio;
+}
+
+async function settle() {
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+}
+
+test("sends each transport command with its seq", () => {
+  const audio = audioPort();
+  vi.mocked(invoke).mockClear().mockResolvedValue(null);
+  audio.load(1, engineTrack);
+  expect(invoke).toHaveBeenLastCalledWith("transport_load", { seq: 1, track: engineTrack });
+  audio.seek(2, 480);
+  expect(invoke).toHaveBeenLastCalledWith("transport_seek", { seq: 2, positionSamples: 480 });
+  audio.play(3);
+  expect(invoke).toHaveBeenLastCalledWith("transport_play", { seq: 3 });
+  audio.pause(4);
+  expect(invoke).toHaveBeenLastCalledWith("transport_pause", { seq: 4 });
+  audio.setReturnToStart(5, true);
+  expect(invoke).toHaveBeenLastCalledWith("transport_return_to_start", { seq: 5, enabled: true });
+  audio.load(6, null);
+  expect(invoke).toHaveBeenLastCalledWith("transport_load", { seq: 6, track: null });
+  expect(invoke).toHaveBeenCalledTimes(6);
+});
+
+test("a transport command that fails is logged, not thrown", async () => {
+  const audio = audioPort();
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.mocked(invoke).mockRejectedValueOnce("command transport_play not found");
+  expect(() => audio.play(1)).not.toThrow();
+  await vi.waitFor(() => expect(logged).toHaveBeenCalled());
+  logged.mockRestore();
+});
+
+test("asks for devices, MIDI ports, interfaces and status by their command names", async () => {
+  const audio = audioPort();
+  const devices = [{ name: "Speakers", channels: 2, isDefault: true }];
+  vi.mocked(invoke).mockResolvedValueOnce(devices);
+  expect(await audio.devices()).toBe(devices);
+  expect(invoke).toHaveBeenLastCalledWith("audio_devices", undefined);
+  vi.mocked(invoke).mockResolvedValueOnce(["IAC Bus 1"]);
+  expect(await audio.midiPorts()).toEqual(["IAC Bus 1"]);
+  expect(invoke).toHaveBeenLastCalledWith("midi_ports", undefined);
+  const interfaces = [{ name: "eth0", address: "10.0.0.5", broadcast: "10.0.0.255" }];
+  vi.mocked(invoke).mockResolvedValueOnce(interfaces);
+  expect(await audio.networkInterfaces()).toBe(interfaces);
+  expect(invoke).toHaveBeenLastCalledWith("network_interfaces", undefined);
+  const status: EngineStatus = {
+    device: null,
+    problem: { code: "noDevice", message: "no output device" },
+    mtc: { state: "off", message: null },
+    artnet: { state: "off", message: null },
+    virtualMidi: true,
+  };
+  vi.mocked(invoke).mockResolvedValueOnce(status);
+  expect(await audio.status()).toBe(status);
+  expect(invoke).toHaveBeenLastCalledWith("engine_status", undefined);
+  // A query that fails rejects with a BackendError like the other commands.
+  vi.mocked(invoke).mockRejectedValueOnce(new Error("ipc down"));
+  await expect(audio.devices()).rejects.toEqual({ code: "io", message: "ipc down" });
+});
+
+test("passes transport and status events to the handlers", async () => {
+  const audio = audioPort();
+  const onState = vi.fn();
+  const onStatus = vi.fn();
+  audio.onTransport(onState);
+  audio.onStatus(onStatus);
+  expect(listen).toHaveBeenCalledWith("transport://state", expect.any(Function));
+  expect(listen).toHaveBeenCalledWith("engine://status", expect.any(Function));
+  const state: EngineTransportState = {
+    seq: 4,
+    status: "playing",
+    trackId: "t1",
+    positionSamples: 2400,
+    sampleRate: 48000,
+  };
+  events.handlers.get("transport://state")?.({ payload: state });
+  expect(onState).toHaveBeenCalledWith(state);
+  const status = { device: { name: "Speakers", channels: 2, sampleRate: 48000 } };
+  events.handlers.get("engine://status")?.({ payload: status });
+  expect(onStatus).toHaveBeenCalledWith(status);
+  expect(onState).toHaveBeenCalledTimes(1);
+});
+
+test("stops listening when unsubscribed, even before listen resolves", async () => {
+  const audio = audioPort();
+  let release = () => {};
+  events.pending = new Promise((resolve) => {
+    release = resolve;
+  });
+  const onState = vi.fn();
+  const stop = audio.onTransport(onState);
+  stop();
+  // An event that slips in before listen resolves is not handed on.
+  events.handlers.get("transport://state")?.({ payload: { seq: 1 } });
+  expect(onState).not.toHaveBeenCalled();
+  release();
+  events.pending = null;
+  await vi.waitFor(() => expect(events.unlisten.get("transport://state")).toHaveBeenCalledTimes(1));
+  // Listening after resolve, then stopping, also unlistens.
+  const later = audio.onStatus(vi.fn());
+  await settle();
+  later();
+  await vi.waitFor(() => expect(events.unlisten.get("engine://status")).toHaveBeenCalledTimes(1));
+});
+
+test("sends levels without a seq", () => {
+  const audio = audioPort();
+  vi.mocked(invoke).mockClear().mockResolvedValue(null);
+  const levels: EngineLevels = { volumeDb: -6, ltcLevelDb: -18, ltcMuted: true };
+  audio.setLevels(levels);
+  expect(invoke).toHaveBeenCalledTimes(1);
+  expect(invoke).toHaveBeenLastCalledWith("engine_levels", { levels });
 });

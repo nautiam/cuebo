@@ -6,8 +6,9 @@ use cuebo_media::{MediaError, MediaInfo, Peaks};
 use cuebo_project::{MediaStatus, Project, ProjectError, TemplateType};
 use serde::Serialize;
 use tauri::ipc::Response;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, State};
 
+use crate::audio::AudioHost;
 use crate::settings::{self, Settings};
 
 /// `code` is one of the interface's BackendErrorCode values.
@@ -145,7 +146,7 @@ fn analysis_bytes(info: &MediaInfo, peaks: &Peaks) -> Vec<u8> {
     bytes
 }
 
-fn config_dir(app: &AppHandle) -> Result<std::path::PathBuf, CommandError> {
+pub(crate) fn config_dir(app: &AppHandle) -> Result<std::path::PathBuf, CommandError> {
     app.path()
         .app_config_dir()
         .map_err(|error| CommandError::new("io", error))
@@ -273,7 +274,13 @@ pub fn settings_load(app: AppHandle) -> Settings {
 }
 
 #[tauri::command(async)]
-pub fn settings_save(app: AppHandle, settings: Settings) -> Result<(), CommandError> {
+pub fn settings_save(
+    app: AppHandle,
+    host: State<'_, AudioHost>,
+    settings: Settings,
+) -> Result<(), CommandError> {
+    // The engine follows the settings even when the file cannot be written.
+    host.apply_saved(&settings);
     settings::save(&config_dir(&app)?, &settings).map_err(|error| CommandError::new("io", error))
 }
 

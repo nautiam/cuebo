@@ -28,5 +28,17 @@
       "large": { "amount": 5, "unit": "seconds" }
     },
     "bindings": {}
+  },
+  "audioOutput": { "device": null, "routes": {}, "volumeDb": 0.0 },
+  "timecode": {
+    "ltc": { "levelDb": -18.0, "muted": false },
+    "mtc": { "enabled": false, "port": null, "offsetFrames": 0 },
+    "artnet": {
+      "enabled": false,
+      "interface": null,
+      "mode": "broadcast",
+      "address": "",
+      "offsetFrames": 0
+    }
   }
 }

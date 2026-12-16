@@ -1,7 +1,13 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { MemoryBackend } from "../backend/memory";
-import type { MediaAnalysis } from "../backend/port";
+import type {
+  AudioPort,
+  EngineLevels,
+  EngineStatus,
+  MediaAnalysis,
+  Settings,
+} from "../backend/port";
 import { useDocument } from "../document/store";
 import { updateSection, useSettings } from "../settings/store";
 import { installPageGuards } from "../shell/guards";
@@ -9,6 +15,8 @@ import { runAction } from "../shortcuts/actions";
 import { openApp, sampleProject } from "../test/app";
 import { cueOf } from "../test/cues";
 import { sampleAtFrame } from "../timecode/timecode";
+import { createEngineTransport } from "../transport/engine";
+import { useEngineStatus } from "../transport/engineStatus";
 import { createMockTransport } from "../transport/mock";
 import type { Transport, TransportState } from "../transport/port";
 import { useUi } from "./ui";
@@ -221,6 +229,165 @@ test("the engine notice goes away with an audio engine", async () => {
   };
   await openApp(sampleProject(["/music/song.wav"]), new MemoryBackend(), audio);
   expect(bar().queryByText("No audio engine in this build")).toBeNull();
+});
+
+const ENGINE_OK: EngineStatus = {
+  device: { name: "Speakers", channels: 2, sampleRate: 48000 },
+  problem: null,
+  mtc: { state: "off", message: null },
+  artnet: { state: "off", message: null },
+  virtualMidi: true,
+};
+
+class EngineBackend extends MemoryBackend {
+  levels: EngineLevels[] = [];
+  saves = 0;
+  override readonly audio: AudioPort = {
+    devices: async () => [],
+    midiPorts: async () => [],
+    networkInterfaces: async () => [],
+    // Never answers: the tests set the engine status themselves.
+    status: () => new Promise<EngineStatus>(() => {}),
+    onStatus: () => () => {},
+    onTransport: () => () => {},
+    load: () => {},
+    play: () => {},
+    pause: () => {},
+    seek: () => {},
+    setReturnToStart: () => {},
+    setLevels: (levels) => {
+      this.levels.push(levels);
+    },
+  };
+
+  override async saveSettings(settings: Settings): Promise<void> {
+    this.saves += 1;
+    await super.saveSettings(settings);
+  }
+}
+
+async function withEngine(status: EngineStatus = ENGINE_OK) {
+  const backend = new EngineBackend();
+  const playhead = createEngineTransport(backend.audio, () => 0);
+  const app = await openTrack({}, backend, playhead);
+  act(() => useEngineStatus.setState({ status }));
+  backend.saves = 0;
+  return { ...app, backend };
+}
+
+test("while the engine prepares the track, the button offers Pause and cancels the play", async () => {
+  const { user, transport } = await withEngine();
+  await user.click(bar().getByRole("button", { name: "Play" }));
+  expect(transport.getState().status).toBe("starting");
+  await user.click(bar().getByRole("button", { name: "Pause" }));
+  expect(transport.getState().status).toBe("stopped");
+  await user.keyboard(" ");
+  expect(transport.getState().status).toBe("starting");
+  await user.keyboard(" ");
+  expect(transport.getState().status).toBe("stopped");
+});
+
+const volume = () => bar().getByRole("slider", { name: "Music volume" }) as HTMLInputElement;
+const ltcLevel = () => bar().getByRole("slider", { name: "LTC level" }) as HTMLInputElement;
+const muteLtc = () => bar().getByRole("button", { name: "Mute LTC" });
+
+test("sends levels while dragging and saves once on release", async () => {
+  const { backend } = await withEngine();
+  const slider = volume();
+  fireEvent.pointerDown(slider);
+  for (const value of [-1, -3, -6, -9, -12]) fireEvent.change(slider, { target: { value } });
+  expect(backend.levels).toHaveLength(5);
+  expect(backend.levels.at(-1)).toEqual({ volumeDb: -12, ltcLevelDb: -18, ltcMuted: false });
+  expect(backend.saves).toBe(0);
+  expect(volume().value).toBe("-12");
+  expect(bar().getByText("-12 dB")).toBeTruthy();
+  fireEvent.pointerUp(slider);
+  await waitFor(() => expect(backend.saves).toBe(1));
+  expect(useSettings.getState().settings.audioOutput.volumeDb).toBe(-12);
+  expect((await backend.loadSettings()).audioOutput.volumeDb).toBe(-12);
+  // Leaving the slider afterwards saves nothing more: the value is already saved.
+  fireEvent.blur(slider);
+  await Promise.resolve();
+  expect(backend.saves).toBe(1);
+
+  // The LTC level is saved with the whole ltc section, mute included.
+  fireEvent.change(ltcLevel(), { target: { value: -24 } });
+  expect(backend.levels.at(-1)).toEqual({ volumeDb: -12, ltcLevelDb: -24, ltcMuted: false });
+  fireEvent.keyUp(ltcLevel(), { key: "ArrowLeft" });
+  await waitFor(() => expect(backend.saves).toBe(2));
+  expect(useSettings.getState().settings.timecode.ltc).toEqual({ levelDb: -24, muted: false });
+  expect(bar().getByText("-24 dB")).toBeTruthy();
+});
+
+test("shows Off at -60 dB", async () => {
+  await withEngine();
+  expect(bar().getByText("0 dB")).toBeTruthy();
+  fireEvent.change(volume(), { target: { value: -60 } });
+  expect(bar().getByText("Off")).toBeTruthy();
+  fireEvent.change(volume(), { target: { value: -59 } });
+  expect(bar().getByText("-59 dB")).toBeTruthy();
+});
+
+test("toggles LTC mute, saves it and tells the engine", async () => {
+  const { backend, user } = await withEngine();
+  expect(muteLtc().getAttribute("aria-pressed")).toBe("false");
+  await user.click(muteLtc());
+  await waitFor(() => expect(backend.saves).toBe(1));
+  expect(useSettings.getState().settings.timecode.ltc).toEqual({ levelDb: -18, muted: true });
+  expect(backend.levels.at(-1)).toEqual({ volumeDb: 0, ltcLevelDb: -18, ltcMuted: true });
+  expect(muteLtc().getAttribute("aria-pressed")).toBe("true");
+  await user.click(muteLtc());
+  expect(backend.levels.at(-1)?.ltcMuted).toBe(false);
+});
+
+test("disables the level controls without an engine", async () => {
+  await openTrack();
+  expect(volume().disabled).toBe(true);
+  expect(ltcLevel().disabled).toBe(true);
+  expect((muteLtc() as HTMLButtonElement).disabled).toBe(true);
+  expect(bar().getByText("OUT")).toBeTruthy();
+  expect(bar().getByText("LTC")).toBeTruthy();
+});
+
+test("explains a missing device, a lost device and an unplayable file", async () => {
+  const problem = (code: NonNullable<EngineStatus["problem"]>["code"], device = false) => ({
+    ...ENGINE_OK,
+    device: device ? ENGINE_OK.device : null,
+    problem: { code, message: `detail of ${code}` },
+  });
+  await withEngine(problem("noDevice"));
+  const notice = () => bar().getByTestId("transport-notice");
+  expect(notice().textContent).toBe("No audio device: playing silently");
+  expect(notice().getAttribute("title")).toBe("detail of noDevice");
+  act(() => useEngineStatus.setState({ status: problem("deviceOpen") }));
+  expect(notice().textContent).toBe("Cannot open the audio device: playing silently");
+  act(() => useEngineStatus.setState({ status: problem("deviceLost") }));
+  expect(notice().textContent).toBe("Audio device disconnected: paused");
+  // An unplayable file is told even while a device is open.
+  act(() => useEngineStatus.setState({ status: problem("media", true) }));
+  expect(notice().textContent).toBe("Cannot play this track's audio file");
+  expect(notice().getAttribute("title")).toBe("detail of media");
+  act(() => useEngineStatus.setState({ status: ENGINE_OK }));
+  expect(bar().queryByTestId("transport-notice")).toBeNull();
+});
+
+test("says nothing about the device before the engine has reported", async () => {
+  const backend = new EngineBackend();
+  const playhead = createEngineTransport(backend.audio, () => 0);
+  await openTrack({}, backend, playhead);
+  act(() => useEngineStatus.setState({ status: null }));
+  expect(playhead.getState().engine).toBe("none");
+  expect(bar().queryByTestId("transport-notice")).toBeNull();
+  // Once it has: no device and no problem still says so.
+  act(() => useEngineStatus.setState({ status: { ...ENGINE_OK, device: null } }));
+  expect(bar().getByTestId("transport-notice").textContent).toBe(
+    "No audio device: playing silently",
+  );
+});
+
+test("keeps the no-engine notice for the mock transport", async () => {
+  await openTrack();
+  expect(bar().getByTestId("transport-notice").textContent).toBe("No audio engine in this build");
 });
 
 test("a track without audio loads with no length and cannot play", async () => {

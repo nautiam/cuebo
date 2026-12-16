@@ -71,7 +71,16 @@
     "pause": "Pause",
     "returnToStart": "Return to start on stop",
     "position": "Position",
-    "noEngine": "No audio engine in this build"
+    "noEngine": "No audio engine in this build",
+    "noDevice": "No audio device: playing silently",
+    "deviceOpen": "Cannot open the audio device: playing silently",
+    "deviceLost": "Audio device disconnected: paused",
+    "media": "Cannot play this track's audio file",
+    "volume": "Music volume",
+    "volumeOff": "Off",
+    "ltcLevel": "LTC level",
+    "muteLtc": "Mute LTC",
+    "db": "{{value}} dB"
   },
   "project": {
     "untitled": "Untitled",
@@ -216,7 +225,47 @@
       "failed": "Could not back up: {{reason}}",
       "pickFailed": "The folder dialog failed: {{reason}}"
     },
-    "shortcuts": "Shortcuts"
+    "shortcuts": "Shortcuts",
+    "audioOutput": "Audio Output",
+    "audio": {
+      "device": "Output device",
+      "systemDefault": "System default",
+      "deviceOption": "{{name}} ({{channels}} ch)",
+      "notConnected": "{{name}} (not connected)",
+      "refresh": "Refresh",
+      "inUse": "In use: {{name}}, {{channels}} channels, {{rate}} Hz",
+      "routing": "Channels",
+      "channel": "Channel {{n}}",
+      "sources": {
+        "mute": "Mute",
+        "left": "Track Audio Left",
+        "right": "Track Audio Right",
+        "mono": "Track Audio Mono",
+        "ltc": "LTC"
+      }
+    },
+    "timecode": "Timecode",
+    "timecodeOptions": {
+      "sendMtc": "Send MIDI Timecode",
+      "midiPort": "MIDI port",
+      "virtualPort": "Cuebo (virtual port)",
+      "choosePort": "Choose a port",
+      "loopMidi": "Windows has no virtual MIDI ports. Install loopMIDI and choose its port here.",
+      "offset": "Offset (frames)",
+      "sendArtnet": "Send Art-Net timecode",
+      "interface": "Network interface",
+      "automatic": "Automatic",
+      "interfaceOption": "{{name}} ({{address}})",
+      "broadcast": "Broadcast",
+      "unicast": "One address",
+      "address": "IP address",
+      "addressError": "Enter an IPv4 address, for example 192.168.1.50",
+      "state": {
+        "off": "Off",
+        "running": "Sending",
+        "failed": "Failed"
+      }
+    }
   },
   "dialogs": {
     "projectFilter": "Cuebo project",
@@ -288,6 +337,7 @@
       "saveAs": "Save As",
       "editTrack": "Edit Track",
       "openSettings": "Settings",
+      "openAudioSettings": "Open Audio Output settings",
       "deleteCues": "Delete cues",
       "selectAllCues": "Select all cues",
       "goToCue": "Go to Cue",

@@ -41,6 +41,8 @@ test.each<[string, Held, Action]>([
   ["E", { mod: true, shift: true }, "exportCues"],
   ["e", { mod: true }, "editTrack"],
   [",", { mod: true }, "openSettings"],
+  // Shift+, types "<", and the keymap writes punctuation as the character typed.
+  ["<", { mod: true, shift: true }, "openAudioSettings"],
   ["z", { mod: true }, "undo"],
   ["Z", { mod: true, shift: true }, "redo"],
   ["ArrowUp", {}, "previousCue"],

@@ -1,0 +1,167 @@
+import type { AudioPort, EngineStatus, EngineTransportState } from "../backend/port";
+import { useEngineStatus } from "./engineStatus";
+import type { LoadedTrack, Transport, TransportState } from "./port";
+
+const IDLE_SAMPLE_RATE = 48000;
+
+const engineOf = (status: EngineStatus | null): TransportState["engine"] =>
+  status?.device ? "audio" : "none";
+
+/**
+ * The playhead of the playback engine. The state answers at once from what was asked; the
+ * engine's events then confirm it, and `tick` moves the playhead between them. `now` is in ms.
+ */
+export function createEngineTransport(
+  audio: AudioPort,
+  now: () => number,
+): Transport & { tick(): void; dispose(): void } {
+  let state: TransportState = {
+    status: "stopped",
+    trackId: null,
+    positionSamples: 0,
+    sampleRate: IDLE_SAMPLE_RATE,
+    engine: engineOf(useEngineStatus.getState().status),
+  };
+  let track: LoadedTrack | null = null;
+  let seq = 0;
+  let returnToStart = false;
+  let startedFrom = 0;
+  let beforeStart: "stopped" | "paused" = "stopped";
+  // The seq of a local pause whose first answer carries the engine's exact position.
+  let pauseSeq: number | null = null;
+  let anchor = { positionSamples: 0, at: 0 };
+  const listeners = new Set<(state: TransportState) => void>();
+
+  const set = (patch: Partial<TransportState>) => {
+    const next = { ...state, ...patch };
+    const same =
+      next.status === state.status &&
+      next.trackId === state.trackId &&
+      next.positionSamples === state.positionSamples &&
+      next.sampleRate === state.sampleRate &&
+      next.engine === state.engine;
+    if (same) return;
+    state = next;
+    for (const listener of [...listeners]) listener(state);
+  };
+  const first = () => (track ? 0 - track.preRollSamples : 0);
+  const last = () => track?.frames ?? 0;
+  const nextSeq = () => {
+    seq += 1;
+    return seq;
+  };
+  const anchorAt = (positionSamples: number) => {
+    anchor = { positionSamples, at: now() };
+  };
+  // Held at the end: the engine says when playback stops.
+  const guess = () =>
+    Math.min(
+      anchor.positionSamples + Math.round(((now() - anchor.at) * state.sampleRate) / 1000),
+      last(),
+    );
+
+  const onEvent = (event: EngineTransportState) => {
+    if (event.seq < seq || event.trackId !== state.trackId) return;
+    const changed = event.status !== state.status;
+    const confirmsPause = pauseSeq !== null && event.seq === pauseSeq;
+    if (confirmsPause) pauseSeq = null;
+    if (event.status === "playing") {
+      // Corrections under 10 ms are left alone, so the playhead neither shakes nor steps back.
+      const off = Math.abs(event.positionSamples - guess());
+      if (changed || off > state.sampleRate / 100) {
+        anchorAt(event.positionSamples);
+        set({ status: "playing", positionSamples: event.positionSamples });
+      }
+      return;
+    }
+    set({
+      status: event.status,
+      positionSamples: changed || confirmsPause ? event.positionSamples : state.positionSamples,
+    });
+  };
+
+  const stopTransport = audio.onTransport(onEvent);
+  const stopStatus = useEngineStatus.subscribe(({ status }) => {
+    // A play the engine cannot decode ends without a transport event.
+    const failed = state.status === "starting" && status?.problem?.code === "media";
+    set({ engine: engineOf(status), ...(failed ? { status: beforeStart } : {}) });
+  });
+
+  const tick = () => {
+    if (state.status !== "playing") return;
+    set({ positionSamples: guess() });
+  };
+
+  return {
+    getState: () => state,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    load(next) {
+      track = next;
+      pauseSeq = null;
+      set({
+        status: "stopped",
+        trackId: next?.id ?? null,
+        positionSamples: first(),
+        sampleRate: next?.sampleRate ?? IDLE_SAMPLE_RATE,
+      });
+      audio.load(
+        nextSeq(),
+        next && {
+          id: next.id,
+          mediaPath: next.mediaPath,
+          sampleRate: next.sampleRate,
+          frames: next.frames,
+          preRollSamples: next.preRollSamples,
+          frameRate: next.frameRate,
+          offsetFrames: next.offsetFrames,
+        },
+      );
+    },
+    play() {
+      if (!track || track.frames === 0) return;
+      if (state.status === "playing" || state.status === "starting") return;
+      startedFrom = state.positionSamples >= last() ? first() : state.positionSamples;
+      beforeStart = state.status;
+      set({ status: "starting" });
+      audio.play(nextSeq());
+    },
+    pause() {
+      if (state.status === "starting") {
+        set({ status: beforeStart });
+        pauseSeq = nextSeq();
+        audio.pause(pauseSeq);
+        return;
+      }
+      if (state.status !== "playing") return;
+      tick();
+      set({
+        status: "paused",
+        positionSamples: returnToStart ? startedFrom : state.positionSamples,
+      });
+      pauseSeq = nextSeq();
+      audio.pause(pauseSeq);
+    },
+    seek(positionSamples) {
+      if (Number.isNaN(positionSamples)) return;
+      const position = Math.min(Math.max(Math.round(positionSamples), first()), last());
+      startedFrom = position;
+      anchorAt(position);
+      set({ positionSamples: position });
+      audio.seek(nextSeq(), position);
+    },
+    setReturnToStart(enabled) {
+      returnToStart = enabled;
+      audio.setReturnToStart(nextSeq(), enabled);
+    },
+    tick,
+    dispose() {
+      stopTransport();
+      stopStatus();
+    },
+  };
+}

@@ -1,0 +1,468 @@
+//! The engine on its silent clock: real threads, real time, wide margins.
+
+use std::net::Ipv4Addr;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use cuebo_engine::{
+    ArtnetConfig, ArtnetTarget, Engine, EngineEvent, Loader, Media, MediaError, MediaInfo,
+    MtcConfig, OutputState, Problem, Status, TrackSpec, TransportState,
+};
+use timecode::FrameRate;
+
+type Events = Arc<Mutex<Vec<(Instant, EngineEvent)>>>;
+
+fn start(loader: Option<Loader>) -> (Engine, Events) {
+    let events: Events = Arc::default();
+    let sink = events.clone();
+    let push = move |event| sink.lock().unwrap().push((Instant::now(), event));
+    let engine = match loader {
+        Some(loader) => Engine::start_with(loader, push),
+        None => Engine::start(push),
+    };
+    (engine, events)
+}
+
+fn transports(events: &Events) -> Vec<(Instant, TransportState)> {
+    events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|(at, event)| match event {
+            EngineEvent::Transport(state) => Some((*at, state.clone())),
+            EngineEvent::Status(_) => None,
+        })
+        .collect()
+}
+
+/// Waits up to two seconds for `done`.
+fn wait_for(engine: &Engine, done: impl Fn(&TransportState) -> bool) -> TransportState {
+    let until = Instant::now() + Duration::from_secs(2);
+    loop {
+        let state = engine.state();
+        if done(&state) || Instant::now() > until {
+            return state;
+        }
+        sleep(Duration::from_millis(2));
+    }
+}
+
+fn wav(name: &str, rate: u32, seconds: f64) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("cuebo-engine-run-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(name);
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate: rate,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut writer = hound::WavWriter::create(&path, spec).unwrap();
+    for _ in 0..(seconds * f64::from(rate)) as usize * 2 {
+        writer.write_sample(0i16).unwrap();
+    }
+    writer.finalize().unwrap();
+    path
+}
+
+fn spec(id: &str, media: Option<PathBuf>, rate: u32, seconds: f64) -> TrackSpec {
+    TrackSpec {
+        id: id.into(),
+        media,
+        sample_rate: rate,
+        frames: (seconds * f64::from(rate)) as u64,
+        pre_roll_samples: 0,
+        rate: FrameRate::F30,
+        offset_frames: 0,
+    }
+}
+
+/// Music made up without a file: `seconds` of silence at the engine's rate.
+fn fake(engine_rate: u32, file_rate: u32, seconds: f64) -> (Media, MediaInfo) {
+    let len = (seconds * f64::from(engine_rate)) as usize;
+    let media = Media {
+        sample_rate: engine_rate,
+        left: vec![0.0; len].into_boxed_slice(),
+        right: vec![0.0; len].into_boxed_slice(),
+    };
+    let info = MediaInfo {
+        sample_rate: file_rate,
+        channels: 2,
+        frames: (seconds * f64::from(file_rate)) as u64,
+    };
+    (media, info)
+}
+
+fn slow_loader(delay: Duration) -> Loader {
+    Arc::new(move |_: &Path, rate: u32, _: &AtomicBool| {
+        sleep(delay);
+        Ok(fake(rate, 48_000, 1.0))
+    })
+}
+
+#[test]
+fn plays_in_silence_without_a_device() {
+    let (engine, _) = start(None);
+    engine.load(
+        1,
+        Some(spec("a", Some(wav("one.wav", 48_000, 1.0)), 48_000, 1.0)),
+    );
+    engine.play(2);
+    let playing = wait_for(&engine, |state| state.status == Status::Playing);
+    assert_eq!((playing.status, playing.seq), (Status::Playing, 2));
+    sleep(Duration::from_millis(300));
+    let state = engine.state();
+    assert_eq!(state.status, Status::Playing);
+    assert!(
+        (9_600..=19_200 + 9_600).contains(&state.position_samples),
+        "{}",
+        state.position_samples
+    );
+    assert!(engine.status().device.is_none());
+}
+
+#[test]
+fn events_report_every_transport_change() {
+    let (engine, events) = start(Some(slow_loader(Duration::ZERO)));
+    engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 1.0)));
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    engine.pause(3);
+    wait_for(&engine, |state| state.status == Status::Paused);
+    let mut seen: Vec<(Status, u64)> = Vec::new();
+    for (_, state) in transports(&events) {
+        if seen.last() != Some(&(state.status, state.seq)) {
+            seen.push((state.status, state.seq));
+        }
+    }
+    assert_eq!(
+        seen,
+        [
+            (Status::Stopped, 1),
+            (Status::Playing, 2),
+            (Status::Paused, 3)
+        ]
+    );
+    assert!(transports(&events)
+        .iter()
+        .all(|(_, state)| state.track_id.as_deref() == Some("a")));
+}
+
+#[test]
+fn playing_reports_position_about_every_50_ms() {
+    let (engine, events) = start(Some(Arc::new(|_: &Path, rate, _: &AtomicBool| {
+        Ok(fake(rate, 48_000, 5.0))
+    })));
+    engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 5.0)));
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    let from = Instant::now();
+    sleep(Duration::from_millis(600));
+    let playing: Vec<_> = transports(&events)
+        .into_iter()
+        .filter(|(at, state)| *at >= from && state.status == Status::Playing)
+        .collect();
+    assert!(
+        (8..=16).contains(&playing.len()),
+        "{} events",
+        playing.len()
+    );
+    for pair in playing.windows(2) {
+        let gap = pair[1].0 - pair[0].0;
+        assert!(gap <= Duration::from_millis(120), "{gap:?} between events");
+        assert!(pair[1].1.position_samples >= pair[0].1.position_samples);
+    }
+}
+
+#[test]
+fn positions_are_in_track_samples() {
+    let (engine, _) = start(None);
+    engine.load(
+        1,
+        Some(spec("a", Some(wav("cd.wav", 44_100, 1.0)), 44_100, 1.0)),
+    );
+    engine.seek(2, 22_050);
+    let state = wait_for(&engine, |state| state.seq == 2);
+    assert_eq!(
+        (state.position_samples, state.sample_rate),
+        (22_050, 44_100)
+    );
+    engine.seek(3, 44_100);
+    assert_eq!(
+        wait_for(&engine, |state| state.seq == 3).position_samples,
+        44_100
+    );
+}
+
+#[test]
+fn play_waits_for_the_music() {
+    let (engine, events) = start(Some(slow_loader(Duration::from_millis(200))));
+    let asked = Instant::now();
+    engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 1.0)));
+    engine.play(2);
+    let state = wait_for(&engine, |state| state.status == Status::Playing);
+    assert_eq!((state.status, state.seq), (Status::Playing, 2));
+    let first = transports(&events)
+        .into_iter()
+        .find(|(_, state)| state.status == Status::Playing)
+        .unwrap();
+    assert!(first.0 - asked >= Duration::from_millis(190));
+}
+
+#[test]
+fn pause_cancels_a_waiting_play() {
+    let (engine, _) = start(Some(slow_loader(Duration::from_millis(150))));
+    engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 1.0)));
+    engine.play(2);
+    engine.pause(3);
+    sleep(Duration::from_millis(400));
+    let state = engine.state();
+    assert_eq!((state.status, state.seq), (Status::Stopped, 3));
+}
+
+#[test]
+fn a_new_load_cancels_the_old_one() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let (counted, seen) = (calls.clone(), cancelled.clone());
+    // The first load ignores its cancel flag for a long while: the second must not wait for it.
+    let loader: Loader = Arc::new(move |path: &Path, rate, cancel: &AtomicBool| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        if path == Path::new("slow.wav") {
+            sleep(Duration::from_millis(1500));
+            seen.store(cancel.load(Ordering::SeqCst), Ordering::SeqCst);
+            return Err(MediaError::Cancelled);
+        }
+        Ok(fake(rate, 48_000, 1.0))
+    });
+    let (engine, _) = start(Some(loader));
+    engine.load(1, Some(spec("old", Some("slow.wav".into()), 48_000, 1.0)));
+    sleep(Duration::from_millis(20));
+    engine.load(2, Some(spec("new", Some("fast.wav".into()), 48_000, 1.0)));
+    engine.play(3);
+    let state = wait_for(&engine, |state| state.status == Status::Playing);
+    assert_eq!(
+        (state.status, state.track_id.as_deref()),
+        (Status::Playing, Some("new"))
+    );
+    sleep(Duration::from_millis(1600));
+    assert_eq!(engine.state().track_id.as_deref(), Some("new"));
+    assert!(engine.status().problem.is_none());
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert!(
+        cancelled.load(Ordering::SeqCst),
+        "the old load was not cancelled"
+    );
+}
+
+#[test]
+fn the_same_file_is_decoded_once() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    let loader: Loader = Arc::new(move |_: &Path, rate, _: &AtomicBool| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        Ok(fake(rate, 48_000, 1.0))
+    });
+    let (engine, _) = start(Some(loader));
+    engine.load(1, Some(spec("a", Some("same.wav".into()), 48_000, 1.0)));
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    engine.load(3, Some(spec("b", Some("same.wav".into()), 48_000, 1.0)));
+    engine.play(4);
+    let state = wait_for(&engine, |state| {
+        state.seq == 4 && state.status == Status::Playing
+    });
+    assert_eq!(
+        (state.status, state.track_id.as_deref()),
+        (Status::Playing, Some("b"))
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_broken_file_is_reported_and_cannot_play() {
+    let loader: Loader =
+        Arc::new(|_: &Path, _, _: &AtomicBool| Err(MediaError::Decode("broken".into())));
+    let (engine, _) = start(Some(loader));
+    engine.load(1, Some(spec("a", Some("broken.wav".into()), 48_000, 1.0)));
+    let until = Instant::now() + Duration::from_secs(2);
+    while engine.status().problem.is_none() && Instant::now() < until {
+        sleep(Duration::from_millis(5));
+    }
+    assert!(matches!(engine.status().problem, Some(Problem::Media(_))));
+    engine.play(2);
+    sleep(Duration::from_millis(100));
+    let state = engine.state();
+    assert_eq!((state.status, state.seq), (Status::Stopped, 2));
+
+    // A file whose rate is not what the project says is refused the same way.
+    let loader: Loader = Arc::new(|_: &Path, rate, _: &AtomicBool| Ok(fake(rate, 44_100, 1.0)));
+    let (engine, _) = start(Some(loader));
+    engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 1.0)));
+    engine.play(2);
+    sleep(Duration::from_millis(200));
+    assert!(matches!(engine.status().problem, Some(Problem::Media(_))));
+    assert_eq!(engine.state().status, Status::Stopped);
+}
+
+#[test]
+fn the_end_stops_and_reports_it() {
+    let (engine, _) = start(None);
+    engine.load(
+        1,
+        Some(spec("a", Some(wav("short.wav", 44_100, 0.2)), 44_100, 0.2)),
+    );
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    let state = wait_for(&engine, |state| state.status == Status::Stopped);
+    assert_eq!(
+        (state.status, state.position_samples),
+        (Status::Stopped, 8_820)
+    );
+}
+
+#[test]
+fn dropping_the_engine_stops_its_threads() {
+    let (engine, events) = start(Some(slow_loader(Duration::ZERO)));
+    engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 1.0)));
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    let asked = Instant::now();
+    drop(engine);
+    assert!(asked.elapsed() < Duration::from_secs(1));
+    let count = events.lock().unwrap().len();
+    sleep(Duration::from_millis(150));
+    assert_eq!(events.lock().unwrap().len(), count);
+}
+
+#[test]
+fn starting_another_decode_lets_the_old_music_go() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    let loader: Loader = Arc::new(move |path: &Path, rate, _: &AtomicBool| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        if path == Path::new("b.wav") {
+            sleep(Duration::from_millis(300));
+        }
+        Ok(fake(rate, 48_000, 1.0))
+    });
+    let (engine, _) = start(Some(loader));
+    engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 1.0)));
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    engine.load(3, Some(spec("b", Some("b.wav".into()), 48_000, 1.0)));
+    sleep(Duration::from_millis(30));
+    // The music of "a" was let go when "b" began to decode, so it is decoded again.
+    engine.load(4, Some(spec("a2", Some("a.wav".into()), 48_000, 1.0)));
+    engine.play(5);
+    wait_for(&engine, |state| {
+        state.seq == 5 && state.status == Status::Playing
+    });
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+}
+
+#[test]
+fn an_unknown_device_falls_back_to_silence() {
+    let (engine, _) = start(Some(slow_loader(Duration::ZERO)));
+    engine.set_device(Some("no such device"));
+    let status = engine.status();
+    assert!(status.device.is_none());
+    assert!(
+        matches!(
+            status.problem,
+            Some(Problem::DeviceOpen(_) | Problem::NoDevice)
+        ),
+        "{:?}",
+        status.problem
+    );
+    engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 1.0)));
+    engine.play(2);
+    assert_eq!(
+        wait_for(&engine, |state| state.status == Status::Playing).status,
+        Status::Playing
+    );
+}
+
+#[cfg(not(feature = "audio"))]
+#[test]
+fn without_audio_there_is_no_device() {
+    let (engine, _) = start(None);
+    assert!(engine.devices().is_empty());
+    engine.set_device(None);
+    assert_eq!(engine.status().problem, Some(Problem::NoDevice));
+}
+
+#[test]
+fn a_missing_port_is_reported_not_fatal() {
+    let (engine, _) = start(Some(slow_loader(Duration::ZERO)));
+    engine.set_mtc(MtcConfig {
+        enabled: true,
+        port: Some("no such port".into()),
+        offset_frames: 0,
+    });
+    let until = Instant::now() + Duration::from_secs(1);
+    while !matches!(engine.status().mtc, OutputState::Failed(_)) && Instant::now() < until {
+        sleep(Duration::from_millis(5));
+    }
+    assert!(
+        matches!(engine.status().mtc, OutputState::Failed(_)),
+        "{:?}",
+        engine.status().mtc
+    );
+    engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 1.0)));
+    engine.play(2);
+    assert_eq!(
+        wait_for(&engine, |state| state.status == Status::Playing).status,
+        Status::Playing
+    );
+    engine.set_mtc(MtcConfig {
+        enabled: false,
+        port: None,
+        offset_frames: 0,
+    });
+    let until = Instant::now() + Duration::from_secs(1);
+    while engine.status().mtc != OutputState::Off && Instant::now() < until {
+        sleep(Duration::from_millis(5));
+    }
+    assert_eq!(engine.status().mtc, OutputState::Off);
+}
+
+fn wait_for_artnet(engine: &Engine, done: impl Fn(&OutputState) -> bool) -> OutputState {
+    let until = Instant::now() + Duration::from_secs(1);
+    while !done(&engine.status().artnet) && Instant::now() < until {
+        sleep(Duration::from_millis(5));
+    }
+    engine.status().artnet
+}
+
+#[test]
+fn art_net_follows_its_settings_and_reports_a_missing_interface() {
+    let (engine, _) = start(Some(slow_loader(Duration::ZERO)));
+    let unicast = ArtnetConfig {
+        enabled: true,
+        interface: None,
+        target: ArtnetTarget::Unicast(Ipv4Addr::LOCALHOST),
+        offset_frames: 0,
+    };
+    engine.set_artnet(ArtnetConfig {
+        interface: Some("no such interface".into()),
+        target: ArtnetTarget::Broadcast,
+        ..unicast.clone()
+    });
+    let failed = wait_for_artnet(&engine, |state| matches!(state, OutputState::Failed(_)));
+    assert!(matches!(failed, OutputState::Failed(_)), "{failed:?}");
+    engine.set_artnet(unicast.clone());
+    let running = wait_for_artnet(&engine, |state| *state == OutputState::Running);
+    assert_eq!(running, OutputState::Running);
+    engine.set_artnet(ArtnetConfig {
+        enabled: false,
+        ..unicast
+    });
+    assert_eq!(
+        wait_for_artnet(&engine, |state| *state == OutputState::Off),
+        OutputState::Off
+    );
+}
