@@ -13,7 +13,7 @@ mod silent;
 mod timemap;
 mod units;
 
-pub use core::{Command, Core, LoadedTrack, Snapshot, Status};
+pub use core::{Command, Core, EndAction, LoadedTrack, Replaced, Snapshot, Status};
 pub use engine::{
     DeviceInfo, Engine, EngineEvent, EngineStatus, Levels, Loader, OpenDevice, OutputState,
     Problem, TrackSpec, TransportState,

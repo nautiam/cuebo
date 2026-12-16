@@ -192,7 +192,7 @@ impl Watchdog {
 /// What the audio side publishes after every render, read without locks.
 pub(crate) struct Shared {
     pub(crate) map: Arc<TimeMap>,
-    snapshot: SeqCell<6>,
+    snapshot: SeqCell<7>,
 }
 
 /// The transport as the audio side left it, with how many loads and commands it has applied.
@@ -207,7 +207,7 @@ impl Shared {
     fn new() -> Shared {
         Shared {
             map: Arc::default(),
-            snapshot: SeqCell::new([0; 6]),
+            snapshot: SeqCell::new([0; 7]),
         }
     }
 
@@ -227,13 +227,14 @@ impl Shared {
             status,
             snapshot.position as u64,
             snapshot.generation,
+            snapshot.advances,
             loads,
             commands,
         ]);
     }
 
     fn read(&self) -> Applied {
-        let [seq, status, position, generation, loads, commands] = self.snapshot.read();
+        let [seq, status, position, generation, advances, loads, commands] = self.snapshot.read();
         let status = match status {
             1 => Status::Playing,
             2 => Status::Paused,
@@ -245,6 +246,7 @@ impl Shared {
                 status,
                 position: position as i64,
                 generation,
+                advances,
             },
             loads,
             commands,
@@ -274,8 +276,8 @@ impl Renderer {
                 self.loads += 1;
             }
             let transport = !matches!(command, Command::Routing(_) | Command::Gains { .. });
-            if let Some(old) = self.core.apply(command) {
-                // Room is kept for every track sent, so the track is never freed here.
+            // Room is kept for every track sent, so no track is freed here.
+            for old in self.core.apply(command).into_iter().flatten() {
                 let _ = self.returns.try_push(old);
             }
             if transport {
@@ -291,6 +293,9 @@ impl Renderer {
             loads: self.loads,
         });
         self.core.render(out);
+        if let Some(old) = self.core.take_released() {
+            let _ = self.returns.try_push(old);
+        }
         let after = self.core.snapshot();
         if after.status != before.status {
             self.record();
@@ -1289,7 +1294,10 @@ impl Control {
 
     fn flush(&mut self) {
         while let Some(command) = self.backlog.pop_front() {
-            let carries_track = matches!(command, Command::Load { track: Some(_), .. });
+            let carries_track = matches!(
+                command,
+                Command::Load { track: Some(_), .. } | Command::Next { track: Some(_), .. }
+            );
             if carries_track && self.outstanding >= RETURN_QUEUE {
                 self.backlog.push_front(command);
                 return;

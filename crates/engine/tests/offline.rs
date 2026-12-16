@@ -757,28 +757,25 @@ fn load_hands_back_the_old_track() {
             seq: 1,
             track: Some(first.clone())
         })
-        .is_none());
-    let old = core
-        .apply(Command::Load {
-            seq: 2,
-            track: Some(second.clone()),
-        })
-        .unwrap();
+        .iter()
+        .all(Option::is_none));
+    let [old, no_next] = core.apply(Command::Load {
+        seq: 2,
+        track: Some(second.clone()),
+    });
+    assert!(no_next.is_none());
+    let old = old.unwrap();
     assert!(Arc::ptr_eq(&old, &first));
     drop(old);
     assert_eq!(
         (Arc::strong_count(&first), Arc::strong_count(&second)),
         (1, 2)
     );
-    assert!(Arc::ptr_eq(
-        &core
-            .apply(Command::Load {
-                seq: 3,
-                track: None
-            })
-            .unwrap(),
-        &second
-    ));
+    let [old, _] = core.apply(Command::Load {
+        seq: 3,
+        track: None,
+    });
+    assert!(Arc::ptr_eq(&old.unwrap(), &second));
 }
 
 #[test]
