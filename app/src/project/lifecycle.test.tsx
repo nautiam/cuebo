@@ -243,7 +243,9 @@ test.each<[BackendErrorCode, string]>([
   const alert = await screen.findByRole("alert");
   expect(alert.textContent).toContain("Could not open bad.cuebo");
   expect(alert.textContent).toContain(message);
-  expect(alert.textContent).toContain("detail-from-backend");
+  if (code === "invalid" || code === "io")
+    expect(alert.textContent).toContain("detail-from-backend");
+  else expect(alert.textContent).not.toContain("detail-from-backend");
   expect(useSession.getState().path).toBe("/shows/a.cuebo");
   expect(useSettings.getState().settings.recentProjects).toEqual(["/shows/a.cuebo"]);
 });

@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { BackendError } from "../backend/port";
+import { type BackendError, errorText } from "../backend/port";
 import { Modal } from "../components/Modal";
 import { useDocument } from "../document/store";
 import { useSession } from "../project/session";
@@ -21,7 +21,7 @@ function ErrorText({ error }: { error: BackendError }) {
     <p className="field-error" role="alert">
       {error.code === "invalidName"
         ? t("templates.invalidName")
-        : `${t(`errors.${error.code}`)} ${error.message}`}
+        : errorText(error, t(`errors.${error.code}`))}
     </p>
   );
 }

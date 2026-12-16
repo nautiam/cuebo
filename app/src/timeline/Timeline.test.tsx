@@ -7,6 +7,11 @@ import { boot } from "../services";
 import { sampleProject, startApp } from "../test/app";
 import { Timeline } from "./Timeline";
 
+vi.mock("../timecode/timecode", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../timecode/timecode")>();
+  return { ...actual, formatTimecode: vi.fn(actual.formatTimecode) };
+});
+
 class FakeResizeObserver {
   constructor(private readonly report: (entries: unknown[]) => void) {}
   observe(target: Element) {
@@ -210,4 +215,53 @@ test("markers follow zoom and scroll", async () => {
   expect(markerX()).toBeCloseTo(300);
   fireEvent.wheel(wave, { deltaY: -500, altKey: true, clientX: 100 });
   expect(markerX()).toBeGreaterThan(300);
+});
+
+function manyCues(doc: ProjectDocument, count: number): ProjectDocument {
+  const cues = Array.from({ length: count }, (_, i) => ({
+    id: `c${i}`,
+    trackId: doc.tracks[0]?.id ?? "",
+    frame: i * 5,
+    typeId: doc.cueTypes[i % 2]?.id ?? "",
+    label: "",
+    number: null,
+    fadeUp: null,
+    fadeDown: null,
+    fadeToNext: false,
+    note: "",
+  }));
+  return { ...doc, cues };
+}
+
+// formatTimecode runs once per pin drawn, so its calls count the pins drawn again.
+async function showMany() {
+  const doc = manyCues(sampleProject(["/music/song.wav"]), 300);
+  await boot(new MemoryBackend(), "en");
+  act(() => {
+    useDocument.getState().reset(doc, true);
+    useDocument.getState().selectTrack(doc.tracks[0]?.id ?? null);
+  });
+  const onSeek = vi.fn();
+  const view = render(<Timeline positionSamples={0} onSeek={onSeek} onEditCue={() => {}} />);
+  await screen.findByTestId("timeline-wave");
+  expect(document.querySelectorAll(".cue-marker")).toHaveLength(300);
+  const format = vi.mocked((await import("../timecode/timecode")).formatTimecode);
+  format.mockClear();
+  return { ...view, onSeek, format };
+}
+
+test("a moving playhead draws no pin again while the view stands still", async () => {
+  const { rerender, onSeek, format } = await showMany();
+  for (const position of [4800, 9600, 48000]) {
+    rerender(<Timeline positionSamples={position} onSeek={onSeek} onEditCue={() => {}} />);
+  }
+  expect(document.querySelector(".timeline-playhead")).toBeTruthy();
+  expect(format).not.toHaveBeenCalled();
+});
+
+test("choosing one cue draws only a few pins again", async () => {
+  const { format } = await showMany();
+  act(() => useDocument.getState().selectCues(["c10"], "c10"));
+  expect(document.querySelector('[data-cue-id="c10"]')?.getAttribute("aria-pressed")).toBe("true");
+  expect(format.mock.calls.length).toBeLessThan(10);
 });

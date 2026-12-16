@@ -1,4 +1,4 @@
-import { type CSSProperties, useMemo } from "react";
+import { type CSSProperties, memo, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { Cue, Track } from "../backend/port";
 import { useCueSession } from "../cues/session";
@@ -21,6 +21,41 @@ function timecode(cue: Cue, track: Track): string {
   const frame = wrapFrame(cue.frame + track.offsetFrames, track.frameRate);
   return formatTimecode(timecodeFromFrameNumber(frame, track.frameRate));
 }
+
+interface MarkProps {
+  cue: Cue;
+  track: Track;
+  typeName: string;
+  x: number;
+  fadeWidthPx: number;
+  selected: boolean;
+  onGo(cue: Cue): void;
+}
+
+const Mark = memo(function Mark({
+  cue,
+  track,
+  typeName,
+  x,
+  fadeWidthPx,
+  selected,
+  onGo,
+}: MarkProps) {
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      className="breakdown-mark"
+      data-cue-id={cue.id}
+      aria-pressed={selected}
+      aria-label={[timecode(cue, track), typeName, cue.label].filter(Boolean).join(" ")}
+      style={{ transform: `translateX(${x}px)` }}
+      onClick={() => onGo(cue)}
+    >
+      {fadeWidthPx > 0 ? <span className="breakdown-fade" style={{ width: fadeWidthPx }} /> : null}
+    </button>
+  );
+});
 
 // Only this line re-renders as the playhead moves.
 function Playhead({ view }: { view: View }) {
@@ -60,12 +95,16 @@ export function Breakdown() {
     return types.map((type) => ({ type, marks: byType.get(type.id) ?? [] }));
   }, [doc, solo, view, track, sampleRate, selected]);
 
-  const goTo = (cue: Cue) => {
-    if (!track) return;
+  // One handler for every mark, keeping its identity, so a mark draws again only when it changes.
+  const latest = useRef({ track, transport });
+  latest.current = { track, transport };
+  const goTo = useCallback((cue: Cue) => {
+    const { track: shown, transport: audio } = latest.current;
+    if (!shown) return;
     useDocument.getState().selectCues([cue.id], cue.id);
-    const rate = transport.getState().sampleRate;
-    transport.seek(sampleAtFrame(cue.frame, rate, track.frameRate));
-  };
+    const rate = audio.getState().sampleRate;
+    audio.seek(sampleAtFrame(cue.frame, rate, shown.frameRate));
+  }, []);
 
   return (
     <section className="breakdown" aria-label={t("breakdown.label")}>
@@ -87,23 +126,16 @@ export function Breakdown() {
                   {type.name}
                 </span>
                 {marks.map((mark) => (
-                  <button
+                  <Mark
                     key={mark.cue.id}
-                    type="button"
-                    tabIndex={-1}
-                    className="breakdown-mark"
-                    data-cue-id={mark.cue.id}
-                    aria-pressed={mark.selected}
-                    aria-label={[timecode(mark.cue, track), type.name, mark.cue.label]
-                      .filter(Boolean)
-                      .join(" ")}
-                    style={{ transform: `translateX(${mark.x}px)` }}
-                    onClick={() => goTo(mark.cue)}
-                  >
-                    {mark.fadeWidthPx > 0 ? (
-                      <span className="breakdown-fade" style={{ width: mark.fadeWidthPx }} />
-                    ) : null}
-                  </button>
+                    cue={mark.cue}
+                    track={track}
+                    typeName={type.name}
+                    x={mark.x}
+                    fadeWidthPx={mark.fadeWidthPx}
+                    selected={mark.selected}
+                    onGo={goTo}
+                  />
                 ))}
               </li>
             ))}

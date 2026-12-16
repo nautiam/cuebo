@@ -1,12 +1,17 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MemoryBackend } from "../backend/memory";
 import type { Cue, ProjectDocument } from "../backend/port";
-import { useCueSession } from "../cues/session";
+import { beginEdit, useCueSession } from "../cues/session";
 import { useDocument } from "../document/store";
 import { updateSection, useSettings } from "../settings/store";
 import { openApp, sampleProject } from "../test/app";
 import { createMockTransport } from "../transport/mock";
+
+vi.mock("../timecode/timecode", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../timecode/timecode")>();
+  return { ...actual, formatTimecode: vi.fn(actual.formatTimecode) };
+});
 
 class FakeResizeObserver {
   observe() {}
@@ -328,3 +333,117 @@ test("drawing the list does not search the selection once for every row", async 
   expect(rowOf(grid, "c599").getAttribute("aria-selected")).toBe("true");
   expect(searches).toBeLessThan(10);
 }, 20000);
+
+// Windowed list: jsdom has no layout, so the viewport height is given by hand.
+const ROW = 28;
+const manyRows = (count: number): Row[] => Array.from({ length: count }, (_, i) => [`c${i}`, i]);
+
+function viewport(height: number) {
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.classList.contains("cue-list") ? height : 0;
+    },
+  });
+}
+
+afterEach(() => {
+  Reflect.deleteProperty(HTMLElement.prototype, "clientHeight");
+});
+
+const listOf = (grid: HTMLElement) => grid.closest(".cue-list") as HTMLElement;
+const drawn = (grid: HTMLElement) => grid.querySelectorAll("tr.cue-list-row").length;
+
+function scrollTo(grid: HTMLElement, top: number) {
+  const list = listOf(grid);
+  list.scrollTop = top;
+  fireEvent.scroll(list);
+}
+
+test("5,000 cues draw only the rows in view and keep the full scroll length", async () => {
+  viewport(300);
+  const { grid } = await showList(manyRows(5000));
+  expect(drawn(grid)).toBeLessThan(60);
+  expect(rowOf(grid, "c0")).toBeTruthy();
+  expect(rowOf(grid, "c4999")).toBeNull();
+  expect(grid.getAttribute("aria-rowcount")).toBe("5001");
+  const spacers = [...grid.querySelectorAll<HTMLElement>(".cue-list-spacer")];
+  const gap = spacers.reduce((sum, spacer) => sum + Number.parseFloat(spacer.style.height), 0);
+  expect(gap + drawn(grid) * ROW).toBe(5000 * ROW);
+  expect(spacers.every((spacer) => spacer.getAttribute("aria-hidden") === "true")).toBe(true);
+});
+
+test("scrolling draws the rows that come into view and drops the old ones", async () => {
+  viewport(300);
+  const { grid } = await showList(manyRows(5000));
+  scrollTo(grid, 2500 * ROW);
+  await waitFor(() => expect(rowOf(grid, "c2500")).toBeTruthy());
+  expect(rowOf(grid, "c2500").getAttribute("aria-rowindex")).toBe("2502");
+  expect(rowOf(grid, "c0")).toBeNull();
+  expect(drawn(grid)).toBeLessThan(60);
+});
+
+test("a cell being edited stays drawn, with its text, when the list is scrolled far away", async () => {
+  viewport(300);
+  const { grid, user, services } = await showList(manyRows(5000));
+  act(() => {
+    beginEdit("c0", "label", services);
+  });
+  const input = await within(grid).findByRole("textbox", { name: "LABEL" });
+  await user.type(input, "typed");
+  scrollTo(grid, 3000 * ROW);
+  await waitFor(() => expect(rowOf(grid, "c3000")).toBeTruthy());
+  const still = within(grid).getByRole("textbox", { name: "LABEL" }) as HTMLInputElement;
+  expect(still.value).toBe("typed");
+  expect(still).toBe(input);
+});
+
+test("editing a cue that is out of view draws its row and focuses the input", async () => {
+  viewport(300);
+  const { grid, services } = await showList(manyRows(5000));
+  expect(rowOf(grid, "c4000")).toBeNull();
+  act(() => {
+    beginEdit("c4000", "label", services);
+  });
+  const input = await within(grid).findByRole("textbox", { name: "LABEL" });
+  expect(rowOf(grid, "c4000").contains(input)).toBe(true);
+  expect(document.activeElement).toBe(input);
+});
+
+test("while playing, a current row that is not drawn is scrolled into view", async () => {
+  viewport(300);
+  const { grid, transport } = await showList(manyRows(5000));
+  const list = listOf(grid);
+  expect(list.scrollTop).toBe(0);
+  act(() => transport.play());
+  act(() => transport.seek(1500 * 1600));
+  now = 10;
+  act(() => transport.tick());
+  expect(list.scrollTop).toBeGreaterThanOrEqual(1500 * ROW - 300);
+  expect(list.scrollTop).toBeLessThanOrEqual(1501 * ROW + ROW);
+});
+
+test("choosing one cue does not draw every row again", async () => {
+  const { grid, user } = await showList(manyRows(400));
+  const format = vi.mocked((await import("../timecode/timecode")).formatTimecode);
+  expect(drawn(grid)).toBe(400);
+  format.mockClear();
+  await user.click(cell(grid, "c5", "type"));
+  expect(selected()).toEqual(["c5"]);
+  expect(format.mock.calls.length).toBeLessThan(10);
+});
+
+test("a list that gets shorter while scrolled far down draws its first rows again", async () => {
+  viewport(300);
+  const { grid } = await showList(manyRows(5000));
+  scrollTo(grid, 2500 * ROW);
+  await waitFor(() => expect(rowOf(grid, "c2500")).toBeTruthy());
+  // The browser clamps the position of a shorter list without a scroll event.
+  listOf(grid).scrollTop = 0;
+  act(() => {
+    const { document } = useDocument.getState();
+    useDocument.setState({ document: { ...document, cues: document.cues.slice(0, 30) } });
+  });
+  await waitFor(() => expect(rowOf(grid, "c0")).toBeTruthy());
+  expect(rowOf(grid, "c20")).toBeTruthy();
+});

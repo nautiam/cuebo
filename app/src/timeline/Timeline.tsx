@@ -1,5 +1,6 @@
 import {
   type PointerEvent as ReactPointerEvent,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -140,6 +141,13 @@ function Waveform(props: WaveformProps) {
   const changeRef = useRef(change);
   changeRef.current = change;
 
+  // The pin layer gets handlers that keep their identity, so the playhead does not redraw it.
+  const handlers = useRef({ onSeek, onEditCue, positionSamples });
+  handlers.current = { onSeek, onEditCue, positionSamples };
+  const seekFromLayer = useCallback((sample: number) => handlers.current.onSeek(sample), []);
+  const editFromLayer = useCallback((cueId: string) => handlers.current.onEditCue(cueId), []);
+  const playhead = useCallback(() => handlers.current.positionSamples, []);
+
   useEffect(() => {
     const current = latest.current;
     if (!current.view) return;
@@ -251,9 +259,9 @@ function Waveform(props: WaveformProps) {
               track={track}
               sampleRate={sampleRate}
               maxFrame={maxFrame}
-              positionSamples={positionSamples}
-              onSeek={onSeek}
-              onEdit={onEditCue}
+              playhead={playhead}
+              onSeek={seekFromLayer}
+              onEdit={editFromLayer}
             />
           ) : null}
         </div>

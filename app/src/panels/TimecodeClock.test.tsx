@@ -59,6 +59,16 @@ test("shows the time to the next cue and since the previous one", async () => {
   expect(clock().getByText("-2.9s")).toBeTruthy();
 });
 
+test("the previous cue reads 0.0s, not -0.0s, on the cue and just after it", async () => {
+  const transport = await clockWithCues([30, 150]);
+  act(() => transport.seek(48000));
+  expect(clock().getByLabelText("Since the previous cue").textContent).toBe("0.0s");
+  act(() => transport.seek(48000 + 2400));
+  expect(clock().getByLabelText("Since the previous cue").textContent).toBe("0.0s");
+  act(() => transport.seek(48000 + 9600));
+  expect(clock().getByLabelText("Since the previous cue").textContent).toBe("-0.2s");
+});
+
 test("shows a dash where there is no next or previous cue", async () => {
   const transport = await clockWithCues([150]);
   act(() => transport.seek(0));

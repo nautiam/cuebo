@@ -54,10 +54,14 @@ export function cueByNumber(cues: readonly Cue[], number: string): Cue | undefin
 
 /** How many frames the fade wedge of a cue covers on the waveform. */
 export function fadeFrames(cues: readonly Cue[], cue: Cue, rate: FrameRate): number {
-  if (cue.fadeToNext) {
-    const next = cues.find((other) => other.typeId === cue.typeId && other.frame > cue.frame);
-    return next ? next.frame - cue.frame : 0;
-  }
+  if (!cue.fadeToNext) return fadeFramesBefore(cue, rate, undefined);
+  const next = cues.find((other) => other.typeId === cue.typeId && other.frame > cue.frame);
+  return fadeFramesBefore(cue, rate, next?.frame);
+}
+
+/** fadeFrames when the frame of the next later cue of the same type is already known. */
+export function fadeFramesBefore(cue: Cue, rate: FrameRate, nextFrame: number | undefined): number {
+  if (cue.fadeToNext) return nextFrame === undefined ? 0 : nextFrame - cue.frame;
   if (cue.fadeUp === null) return 0;
   const [frames, seconds] = exactFps(rate);
   return Math.floor((cue.fadeUp * frames) / seconds + 1e-9);

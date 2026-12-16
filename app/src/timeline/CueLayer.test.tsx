@@ -47,7 +47,7 @@ async function showLayer(cues: [string, number, number?][]) {
       track={track}
       sampleRate={48000}
       maxFrame={1799}
-      positionSamples={4800}
+      playhead={() => 4800}
       onSeek={onSeek}
       onEdit={(id) => beginEdit(id, "label", { transport })}
     />,

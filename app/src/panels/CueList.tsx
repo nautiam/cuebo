@@ -4,8 +4,10 @@ import {
   type MouseEvent,
   memo,
   type PointerEvent,
+  type UIEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -32,6 +34,7 @@ import { rangeBetween } from "../timeline/cueGeometry";
 import { trackPointer } from "../timeline/hooks";
 import type { Transport } from "../transport/port";
 import "./cueList.css";
+import { renderPlan, visibleRange } from "./cueWindow";
 
 type Column = "time" | "type" | "label" | CueCell;
 
@@ -45,6 +48,8 @@ const DEFAULT_WIDTHS: Record<SizedColumn, number> = {
 // All columns at their default widths fit the side panel.
 const LABEL_MIN_WIDTH = 72;
 const ROW_HEIGHTS = { small: 22, medium: 28, large: 36 } as const;
+// Rows drawn beyond the viewport so a quick scroll does not show blanks.
+const OVERSCAN = 10;
 
 function cellText(cue: Cue, cell: CueCell): string {
   if (cell === "number") return cue.number ?? "";
@@ -79,6 +84,11 @@ export function CueList() {
   const settings = useSettings((state) => state.settings.cues);
   const [resizing, setResizing] = useState<{ column: SizedColumn; width: number } | null>(null);
   const rows = useRef(new Map<string, HTMLElement>());
+  const [list, setList] = useState<HTMLDivElement | null>(null);
+  // null until measured: nothing is drawn then, so a first paint does not mount thousands of rows.
+  const [viewport, setViewport] = useState<number | null>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const rowHeight = ROW_HEIGHTS[settings.rowHeight];
 
   const track = doc.tracks.find((candidate) => candidate.id === trackId);
   const cues = useMemo(() => trackCues(doc, trackId, solo), [doc, trackId, solo]);
@@ -98,10 +108,87 @@ export function CueList() {
   const current = useCurrentIndex(transport, cues, track);
   const currentId = cues[current]?.id ?? null;
 
+  useLayoutEffect(() => {
+    if (!list) {
+      setViewport(null);
+      return;
+    }
+    const measure = () => setViewport(list.clientHeight);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [list]);
+
+  const latest = useRef({ cues, cueIds, cells, track, transport });
+  latest.current = { cues, cueIds, cells, track, transport };
+
+  const register = useCallback((cueId: string, element: HTMLElement | null) => {
+    if (element) rows.current.set(cueId, element);
+    else rows.current.delete(cueId);
+  }, []);
+
+  const select = useCallback((event: MouseEvent, cue: Cue) => {
+    const store = useDocument.getState();
+    if (event.shiftKey) {
+      const anchor = store.cueAnchorId ?? cue.id;
+      store.selectCues(rangeBetween(latest.current.cues, anchor, cue.id), anchor);
+    } else if (modKey(event)) {
+      const picked = store.selectedCueIds;
+      const has = new Set(picked).has(cue.id);
+      store.selectCues(
+        has ? picked.filter((id) => id !== cue.id) : [...picked, cue.id],
+        has ? store.cueAnchorId : cue.id,
+      );
+    } else {
+      store.selectCues([cue.id], cue.id);
+    }
+  }, []);
+
+  const seekTo = useCallback((cue: Cue) => {
+    const { track: shown, transport: audio } = latest.current;
+    if (!shown) return;
+    const { sampleRate } = audio.getState();
+    audio.seek(sampleAtFrame(cue.frame, sampleRate, shown.frameRate));
+  }, []);
+
+  const move = useCallback((from: { cueId: string; cell: CueCell }, direction: CellMove) => {
+    const { cueIds: ids, cells: shown, transport: audio } = latest.current;
+    const next = nextCell(ids, shown, from, direction);
+    if (next && beginEdit(next.cueId, next.cell, { transport: audio })) return;
+    endEdit({ transport: audio });
+    rows.current.get(from.cueId)?.querySelector<HTMLElement>(`[data-cell="${from.cell}"]`)?.focus();
+  }, []);
+
+  // The browser clamps the position of a list that got shorter, not always with a scroll event.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: these are what change the clamp
+  useLayoutEffect(() => {
+    if (!list) return;
+    const top = list.scrollTop;
+    if (Math.floor(top / rowHeight) !== Math.floor(scrollTop / rowHeight)) setScrollTop(top);
+  }, [list, cues.length, rowHeight, viewport, scrollTop]);
+
+  const onScroll = (event: UIEvent<HTMLDivElement>) => {
+    const top = event.currentTarget.scrollTop;
+    if (Math.floor(top / rowHeight) !== Math.floor(scrollTop / rowHeight)) setScrollTop(top);
+  };
+
   useEffect(() => {
     if (!currentId || !settings.autoScroll || transport.getState().status !== "playing") return;
-    rows.current.get(currentId)?.scrollIntoView?.({ block: "nearest" });
-  }, [currentId, settings.autoScroll, transport]);
+    const row = rows.current.get(currentId);
+    if (row) {
+      row.scrollIntoView?.({ block: "nearest" });
+      return;
+    }
+    // Scrolled far away: the row is not drawn, so put it in view by position.
+    const index = latest.current.cueIds.indexOf(currentId);
+    if (!list || index < 0) return;
+    const head = list.querySelector<HTMLElement>(".cue-list-head")?.offsetHeight || rowHeight;
+    const above = index * rowHeight;
+    list.scrollTop =
+      above < list.scrollTop ? above : head + (index + 1) * rowHeight - list.clientHeight;
+  }, [currentId, settings.autoScroll, transport, list, rowHeight]);
 
   if (!track) return <p className="hint">{t("cueList.noTrack")}</p>;
 
@@ -135,43 +222,21 @@ export function CueList() {
     );
   };
 
-  const select = (event: MouseEvent, cue: Cue) => {
-    const store = useDocument.getState();
-    if (event.shiftKey) {
-      const anchor = store.cueAnchorId ?? cue.id;
-      store.selectCues(rangeBetween(cues, anchor, cue.id), anchor);
-    } else if (modKey(event)) {
-      const picked = store.selectedCueIds;
-      const has = new Set(picked).has(cue.id);
-      store.selectCues(
-        has ? picked.filter((id) => id !== cue.id) : [...picked, cue.id],
-        has ? store.cueAnchorId : cue.id,
-      );
-    } else {
-      store.selectCues([cue.id], cue.id);
-    }
-  };
-
-  const seekTo = (cue: Cue) => {
-    const { sampleRate } = transport.getState();
-    transport.seek(sampleAtFrame(cue.frame, sampleRate, track.frameRate));
-  };
-
-  const move = (from: { cueId: string; cell: CueCell }, direction: CellMove) => {
-    const next = nextCell(cueIds, cells, from, direction);
-    if (next && beginEdit(next.cueId, next.cell, { transport })) return;
-    endEdit({ transport });
-    rows.current.get(from.cueId)?.querySelector<HTMLElement>(`[data-cell="${from.cell}"]`)?.focus();
-  };
-
   const types = new Map(doc.cueTypes.map((type) => [type.id, type]));
+  const range =
+    viewport === null
+      ? { first: 0, last: 0 }
+      : visibleRange(scrollTop, viewport, rowHeight, cues.length, OVERSCAN);
+  const editingIndex = editing ? cueIds.indexOf(editing.cueId) : -1;
+  const plan = renderPlan(range, cues.length, editingIndex < 0 ? [] : [editingIndex]);
   return (
-    <div className="cue-list">
+    <div className="cue-list" ref={setList} onScroll={onScroll}>
       <table
         className="cue-list-table"
         // biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: cells are edited in place, which a grid is for
         role="grid"
         aria-label={t("cueList.label")}
+        aria-rowcount={cues.length + 1}
         style={
           {
             "--cue-columns": template,
@@ -180,7 +245,7 @@ export function CueList() {
         }
       >
         <thead>
-          <tr className="cue-list-head">
+          <tr className="cue-list-head" aria-rowindex={1}>
             {columns.map((column) => (
               <th key={column} scope="col" className="cue-list-header">
                 {t(`cueList.columns.${column}`)}
@@ -199,25 +264,39 @@ export function CueList() {
           </tr>
         </thead>
         <tbody>
-          {cues.map((cue) => (
-            <CueRow
-              key={cue.id}
-              cue={cue}
-              type={types.get(cue.typeId)}
-              track={track}
-              columns={columns}
-              current={cue.id === currentId}
-              selected={selectedSet.has(cue.id)}
-              editingCell={editing?.cueId === cue.id ? editing.cell : null}
-              register={(element) => {
-                if (element) rows.current.set(cue.id, element);
-                else rows.current.delete(cue.id);
-              }}
-              onSelect={select}
-              onSeek={seekTo}
-              onMove={move}
-            />
-          ))}
+          {plan.map((item, position) => {
+            if (item.kind === "gap") {
+              return (
+                // biome-ignore lint/a11y/noAriaHiddenOnFocusable: a spacer row has nothing to focus
+                <tr
+                  // biome-ignore lint/suspicious/noArrayIndexKey: gaps have no identity, only a place
+                  key={`gap-${position}`}
+                  aria-hidden="true"
+                  className="cue-list-spacer"
+                  style={{ height: item.rows * rowHeight }}
+                />
+              );
+            }
+            const cue = cues[item.index];
+            if (!cue) return null;
+            return (
+              <CueRow
+                key={cue.id}
+                cue={cue}
+                index={item.index}
+                type={types.get(cue.typeId)}
+                track={track}
+                columns={columns}
+                current={cue.id === currentId}
+                selected={selectedSet.has(cue.id)}
+                editingCell={editing?.cueId === cue.id ? editing.cell : null}
+                register={register}
+                onSelect={select}
+                onSeek={seekTo}
+                onMove={move}
+              />
+            );
+          })}
         </tbody>
       </table>
       {cues.length === 0 ? <p className="hint">{t("cueList.empty")}</p> : null}
@@ -227,30 +306,36 @@ export function CueList() {
 
 interface CueRowProps {
   cue: Cue;
+  index: number;
   type: CueType | undefined;
   track: Track;
   columns: readonly Column[];
   current: boolean;
   selected: boolean;
   editingCell: CueCell | null;
-  register(element: HTMLElement | null): void;
+  register(cueId: string, element: HTMLElement | null): void;
   onSelect(event: MouseEvent, cue: Cue): void;
   onSeek(cue: Cue): void;
   onMove(from: { cueId: string; cell: CueCell }, direction: CellMove): void;
 }
 
 const CueRow = memo(function CueRow(props: CueRowProps) {
-  const { cue, type, track, columns, current, selected, editingCell } = props;
+  const { cue, type, track, columns, current, selected, editingCell, register } = props;
   const { t } = useTranslation();
   const { transport } = useServices();
   const locked = type?.locked ?? false;
   const edit = (cell: CueCell) => beginEdit(cue.id, cell, { transport });
+  const ref = useCallback(
+    (element: HTMLElement | null) => register(cue.id, element),
+    [register, cue.id],
+  );
 
   return (
     <tr
-      ref={props.register}
+      ref={ref}
       className="cue-list-row"
       data-cue-id={cue.id}
+      aria-rowindex={props.index + 2}
       data-locked={locked ? "true" : undefined}
       aria-selected={selected}
       aria-current={current ? "true" : undefined}

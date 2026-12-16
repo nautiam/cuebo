@@ -1,5 +1,5 @@
 import type { Cue, CueType, FrameRate } from "../backend/port";
-import { fadeFrames } from "../document/cueQueries";
+import { fadeFramesBefore } from "../document/cueQueries";
 import { exactFps, sampleAtFrame } from "../timecode/timecode";
 import { type View, xAtSample } from "./geometry";
 
@@ -15,6 +15,27 @@ export interface Marker {
 /** How far past the edges a marker is still drawn, so a pin half in view is not cut off. */
 export const MARKER_MARGIN_PX = 24;
 
+/** For each cue in time order, the frame of the next cue of its type at a later frame. */
+function nextFrames(cues: readonly Cue[]): (number | undefined)[] {
+  const result = new Array<number | undefined>(cues.length);
+  // Per type: the earliest frame seen so far from the end, and the frame after that one.
+  const ahead = new Map<string, { frame: number; after: number | undefined }>();
+  for (let index = cues.length - 1; index >= 0; index--) {
+    const cue = cues[index];
+    if (!cue) continue;
+    const seen = ahead.get(cue.typeId);
+    if (!seen) {
+      ahead.set(cue.typeId, { frame: cue.frame, after: undefined });
+    } else if (seen.frame > cue.frame) {
+      result[index] = seen.frame;
+      ahead.set(cue.typeId, { frame: cue.frame, after: seen.frame });
+    } else {
+      result[index] = seen.after;
+    }
+  }
+  return result;
+}
+
 /** `cues` in time order, as trackCues returns them. */
 export function markers(
   cues: readonly Cue[],
@@ -26,12 +47,13 @@ export function markers(
 ): Marker[] {
   const typeById = new Map(types.map((type) => [type.id, type]));
   const chosen = new Set(selected);
+  const following = nextFrames(cues);
   const result: Marker[] = [];
-  for (const cue of cues) {
+  for (const [index, cue] of cues.entries()) {
     const type = typeById.get(cue.typeId);
     if (!type) continue;
     const x = xAtSample(view, sampleAtFrame(cue.frame, sampleRate, rate));
-    const fade = fadeFrames(cues, cue, rate);
+    const fade = fadeFramesBefore(cue, rate, following[index]);
     const fadeWidthPx =
       fade > 0 ? xAtSample(view, sampleAtFrame(cue.frame + fade, sampleRate, rate)) - x : 0;
     if (x > view.widthPx + MARKER_MARGIN_PX || x + fadeWidthPx < -MARKER_MARGIN_PX) continue;
