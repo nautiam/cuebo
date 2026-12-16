@@ -116,7 +116,7 @@ Chưa đọc: audio-output, osc, recording, collaboration, licences. Đọc khi 
 | Export | Cmd+Shift+E | giống | giống |
 | Go to Cue, Timeline Breakdown | Cmd+G, Cmd+T | giống | giống |
 | Bật/tắt đặt nhãn khi tạo cue, tạm dừng khi đặt nhãn | Cmd+Option+L, Cmd+Option+P | giống, Option thành Alt | giống |
-| Audio Output | Cmd+Shift+, | Chưa có | chờ lõi phát |
+| Audio Output | Cmd+Shift+, | Cmd/Ctrl+Shift+, mở Settings ở mục Audio Output; cố định, không gán lại được | giống |
 | Chế độ căn media | Cmd+L | Chưa có | về sau |
 | Import bằng OCR | Cmd+Shift+O | Không làm | khác có chủ ý |
 
