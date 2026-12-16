@@ -8,6 +8,14 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Added
 
+**ChamSys MagicQ** (2026-12-17)
+
+- ChamSys MagicQ (CSV): a format in the Export Cues dialog that writes each cue as a line of
+  the timing file MagicQ imports (Cue Stack › View TC › Import TC Timings › Make Cues): the
+  timecode with the track's offset added, a name of up to 15 bytes, and a comment with the full
+  name and the note. The layout comes from measurements on MagicQ 1.9.8.3; timecode from a
+  live source has not yet been tried.
+
 **Reaper markers** (2026-12-17)
 
 - Reaper markers (CSV): a format in the Export Cues dialog that writes each cue as a marker

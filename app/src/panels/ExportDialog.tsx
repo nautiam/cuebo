@@ -37,8 +37,13 @@ interface Clash {
 }
 
 // What the system's save dialog may leave off: it confirms the name as it was typed.
-const ENDINGS = { csv: [".csv"], tab: [".tsv", ".tab", ".txt"], reaper: [".csv"] } as const;
-const ADDED = { csv: ".csv", tab: ".tsv", reaper: ".csv" } as const;
+const ENDINGS = {
+  csv: [".csv"],
+  tab: [".tsv", ".tab", ".txt"],
+  reaper: [".csv"],
+  chamsys: [".csv"],
+} as const;
+const ADDED = { csv: ".csv", tab: ".tsv", reaper: ".csv", chamsys: ".csv" } as const;
 
 function finishedFile(file: File, path: string) {
   close();
@@ -119,8 +124,10 @@ function ExportForm() {
     useSession.setState({ notice: { kind: "info", ...notice } });
   };
 
-  // Reaper reads its marker file as it is written; a byte-order mark could spoil its first cell.
-  const tableOptions: [] | [{ bom: boolean }] = format === "reaper" ? [{ bom: false }] : [];
+  // Reaper and MagicQ read their files as they are written; a byte-order mark could spoil the
+  // first cell.
+  const tableOptions: [] | [{ bom: boolean }] =
+    format === "reaper" || format === "chamsys" ? [{ bom: false }] : [];
 
   const toFile = async (file: File) => {
     let chosen: string | null;
@@ -331,7 +338,7 @@ function ExportForm() {
         </fieldset>
         <fieldset className="settings-choices">
           <legend>{t("export.format")}</legend>
-          {(["csv", "tab", "reaper"] as const).map((choice) => (
+          {(["csv", "tab", "reaper", "chamsys"] as const).map((choice) => (
             <label key={choice}>
               <input
                 type="radio"
@@ -339,10 +346,14 @@ function ExportForm() {
                 checked={format === choice}
                 onChange={() => setFormat(choice)}
               />
-              {choice === "reaper" ? t("export.reaper.format") : t(`export.formats.${choice}`)}
+              {choice === "reaper" || choice === "chamsys"
+                ? t(`export.${choice}.format`)
+                : t(`export.formats.${choice}`)}
             </label>
           ))}
-          {format === "reaper" ? <p className="modal-body">{t("export.reaper.hint")}</p> : null}
+          {format === "reaper" || format === "chamsys" ? (
+            <p className="modal-body">{t(`export.${format}.hint`)}</p>
+          ) : null}
           <label>
             <input
               type="checkbox"

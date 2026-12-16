@@ -629,6 +629,32 @@ marker đang có, hoặc thay chúng), hoặc kéo file `.csv` vào cửa sổ �
 Bố cục file được suy từ User Guide của Reaper (v7.86); chưa thử trên chính Reaper. File này
 không đọc lại được bằng **Nhập cue…**.
 
+### Xuất cue cho ChamSys MagicQ
+
+Trong hộp thoại **Xuất cue**, định dạng **ChamSys MagicQ (CSV)** ghi các cue thành một file mà
+MagicQ đọc như bảng giờ của cue. Loại cue, track và **Mỗi track một file** hoạt động như với
+file CSV.
+
+Để đưa vào MagicQ, mở **Cue Stack › View TC › Import TC Timings**, chọn file, rồi dùng
+**Make Cues**. Đặt **Timecode Frame Type** đúng frame rate của track.
+
+- Mỗi cue là một dòng: `hh:mm:ss.cc`, tên, comment, và ô cuối để trống. Dòng đầu là dòng
+  tiêu đề, MagicQ luôn bỏ qua.
+- Giờ là timecode mà MagicQ sẽ nhận từ Cuebo: vị trí của cue cộng **Offset** của track, như
+  cột TIME của bảng cue. Hai chữ số cuối là phần trăm giây (một khung ở 25 fps là `.04`, nên
+  khung 12 là `.48`). MagicQ không đọc được khung, và đọc `.500` thành thêm năm giây.
+- Tên là số cue rồi nhãn (`12 Intro`), cắt ở 15 byte, là tất cả những gì MagicQ giữ; chỗ cắt
+  nằm giữa các chữ, nên một chữ có dấu không bị chẻ đôi. MagicQ tự đánh số cue 1, 2, 3, nên
+  số cue nằm trong tên.
+- Comment là tên đầy đủ, rồi ` / ` và ghi chú của cue, tối đa 159 byte.
+- Dấu ngoặc kép `"` được ghi thành `'` và xuống dòng thành dấu cách, vì MagicQ sẽ đổi chúng
+  thành thứ khác.
+- Các dòng theo thứ tự giờ. MagicQ đánh dấu `*` cho giờ đi lùi.
+- Tên file kết thúc bằng ` - MagicQ.csv`. File là UTF-8, không có byte order mark.
+- Mỗi lần nhập thêm cue vào cuối Cue Stack của playback đang chọn. Muốn các stack riêng, xuất
+  một file cho mỗi loại cue (bỏ tích các loại khác) và nhập vào từng playback. File làm cho
+  Reaper không dùng được cho MagicQ.
+
 ### Xuất file âm thanh có LTC
 
 Menu **⋯** phía trên danh sách track có ba mục ghi track đang chọn thành file WAV có timecode:
