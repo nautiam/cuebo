@@ -46,8 +46,13 @@ What comes next is in the [roadmap](docs/roadmap.md).
    - Windows: SmartScreen says it protected your PC. Choose *More info*, then
      *Run anyway*.
    - macOS: open the `.dmg` and drag Cuebo to Applications. Gatekeeper refuses to open
-     an unsigned app by a double click: Control-click (right-click) Cuebo, choose *Open*,
-     then *Open* again in the question. Or remove the quarantine flag once, in Terminal:
+     an unsigned app by a double click.
+     - Before macOS 15: Control-click (right-click) Cuebo, choose *Open*, then *Open*
+       again in the question.
+     - macOS 15 and later: that is no longer enough. Open Cuebo once (it is refused), then
+       go to *System Settings > Privacy & Security*, find the message about Cuebo and click
+       **Open Anyway**.
+     - On any version, you can instead remove the quarantine flag once, in Terminal:
 
      ```
      xattr -d com.apple.quarantine /Applications/Cuebo.app

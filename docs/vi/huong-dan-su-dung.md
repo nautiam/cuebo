@@ -368,11 +368,11 @@ offset hoặc vị trí trong danh sách), thay đổi có hiệu lực ngay.
 
 Bộ nhớ chỉ giữ hai track: track đang phát và track sau nó.
 
-### Chế độ biểu diễn (Show Mode)
+### Show Mode
 
-Chế độ biểu diễn khóa dự án để một phím hay cú nhấp nhầm không làm đổi gì trong lúc chạy
+Show Mode khóa dự án để một phím hay cú nhấp nhầm không làm đổi gì trong lúc chạy
 show. Bật bằng nút khóa cạnh nút **Quay về điểm bắt đầu khi dừng** trên thanh dưới cùng, hoặc
-bằng một phím bạn tự gán (xem bên dưới). Khi bật, thanh dưới cùng ghi **Chế độ biểu diễn** và
+bằng một phím bạn tự gán (xem bên dưới). Khi bật, thanh dưới cùng ghi **Show Mode** và
 nút sáng lên. Mỗi lần mở Cuebo nó đều tắt: nó không bao giờ được lưu.
 
 Khi nó bật, **không gì trong dự án đổi được**:
@@ -389,13 +389,13 @@ cue, **Tới cue**), chọn track, **Quay về điểm bắt đầu khi dừng**
 dự án và Cài đặt (để vẫn sửa được thiết bị âm thanh giữa buổi diễn). Chọn track và cue, và
 sao chép cue, cũng chạy.
 
-Tắt Chế độ biểu diễn khi nhạc đang phát thì hỏi trước: *Tắt Chế độ biểu diễn khi đang phát?*,
-với **Tắt** và **Hủy**. Đóng cửa sổ hay thoát khi nhạc đang phát trong Chế độ biểu diễn thì
+Tắt Show Mode khi nhạc đang phát thì hỏi trước: *Tắt Show Mode khi đang phát?*,
+với **Tắt** và **Hủy**. Đóng cửa sổ hay thoát khi nhạc đang phát trong Show Mode thì
 hỏi *Thoát khi đang phát?*, trước câu hỏi về thay đổi chưa lưu nếu có. **Hủy** là nút đang
 giữ bàn phím, nên nhấn Enter là ở lại.
 
-Chế độ biểu diễn lúc đầu không có phím. Để gán, mở **Cài đặt > Phím tắt** và bấm vào
-*Bật hoặc tắt Chế độ biểu diễn* (xem [Đổi phím](#đổi-phím)).
+Show Mode lúc đầu không có phím. Để gán, mở **Cài đặt > Phím tắt** và bấm vào
+*Bật hoặc tắt Show Mode* (xem [Đổi phím](#đổi-phím)).
 
 ## Loại cue
 
@@ -681,7 +681,7 @@ Cài đặt được lưu ngay khi bạn đổi và dùng chung cho mọi dự �
 | Mod+Shift+I | Nhập cue từ file CSV hoặc TAB |
 | Mod+Shift+E | Xuất cue ra file CSV hoặc TAB |
 | Mod+T | Bật hoặc tắt Timeline Breakdown |
-| | Bật hoặc tắt Chế độ biểu diễn (lúc đầu chưa có phím; [tự gán](#đổi-phím)) |
+| | Bật hoặc tắt Show Mode (lúc đầu chưa có phím; [tự gán](#đổi-phím)) |
 | Mod+Alt+L | Bật hoặc tắt đặt nhãn khi tạo cue |
 | Mod+Alt+P | Bật hoặc tắt tạm dừng khi gõ vào cue |
 
@@ -701,7 +701,7 @@ cạnh) gỡ phím và để hành động không có phím; **Escape**, hay b�
 không đổi gì.
 
 - **Đổi được gì:** Phát / Tạm dừng, hai phím di chuyển, cue trước và cue kế, về đầu, track
-  trước và track sau, quay về điểm bắt đầu khi dừng, bật hoặc tắt Chế độ biểu diễn (lúc đầu chưa có phím), đưa cue về kim phát, nhãn, fade, và mười
+  trước và track sau, quay về điểm bắt đầu khi dừng, bật hoặc tắt Show Mode (lúc đầu chưa có phím), đưa cue về kim phát, nhãn, fade, và mười
   phím thả cue của mười loại đầu. Mỗi ô nhận một phím, kèm Shift cũng được, nhưng không nhận
   tổ hợp với Ctrl, Cmd hay Alt.
 - **Hai phím di chuyển kéo theo các phím còn lại.** Phím bạn gán cho *Lùi kim phát* là bước

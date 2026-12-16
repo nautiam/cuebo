@@ -20,7 +20,7 @@ Còn sớm, chưa dùng cho show được. Ứng dụng chưa có bản phát h�
 | Phát timecode (LTC, MIDI Timecode, Art-Net) | Đã có trong mã; chưa thử trên máy Windows và Mac thật |
 | Loại cue và cue: thả, kéo, đặt nhãn, đánh số, fade, solo, khóa, ẩn, cắt và dán, Tới cue, Timeline Breakdown | Dùng được |
 | Template loại cue, nhập và xuất CSV và TAB, tự sao lưu | Dùng được |
-| Việc track làm khi hết (dừng, phát track kế, chuyển sang track kế rồi chờ), đọc trước track kế, Chế độ biểu diễn (Show Mode) | Đã có trong mã; chưa thử trên máy Windows và Mac thật |
+| Việc track làm khi hết (dừng, phát track kế, chuyển sang track kế rồi chờ), đọc trước track kế, Show Mode | Đã có trong mã; chưa thử trên máy Windows và Mac thật |
 
 Việc sắp làm nằm ở [lộ trình](docs/roadmap.md).
 
@@ -45,8 +45,12 @@ Việc sắp làm nằm ở [lộ trình](docs/roadmap.md).
 
    - Windows: SmartScreen báo đã bảo vệ máy. Chọn *More info*, rồi *Run anyway*.
    - macOS: mở file `.dmg` và kéo Cuebo vào Applications. Gatekeeper không cho mở app chưa
-     ký bằng cách nhấp đúp: nhấn Control và bấm vào Cuebo (hoặc bấm chuột phải), chọn *Open*,
-     rồi chọn *Open* lần nữa trong câu hỏi. Hoặc gỡ cờ cách ly một lần trong Terminal:
+     ký bằng cách nhấp đúp.
+     - Trước macOS 15: nhấn Control và bấm vào Cuebo (hoặc bấm chuột phải), chọn *Open*, rồi
+       chọn *Open* lần nữa trong câu hỏi.
+     - macOS 15 trở lên: cách đó không còn đủ. Mở Cuebo một lần (sẽ bị từ chối), rồi vào
+       *System Settings > Privacy & Security*, tìm thông báo về Cuebo và bấm **Open Anyway**.
+     - Với mọi phiên bản, có thể thay bằng gỡ cờ cách ly một lần trong Terminal:
 
      ```
      xattr -d com.apple.quarantine /Applications/Cuebo.app
