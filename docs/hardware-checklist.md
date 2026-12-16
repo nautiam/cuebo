@@ -101,6 +101,10 @@ The tolerances are the ones in the design (section 6 of the
   Expected: playback pauses, the bottom bar says *Audio device disconnected: paused*, and
   Cuebo does not switch to another device. Plug the device back in and press Play: the
   music plays again from where it paused.
+- [ ] **Plug back in at 44.1 kHz with a long track.** Set the USB device to 44.1 kHz and
+  load a track longer than 30 minutes. Unplug it while playing, plug it back in, press Play.
+  Write down how long it takes before the music starts. Expected: the Play button shows
+  Pause while it waits, and pressing it again cancels the play.
 - [ ] **No device.** Disable or unplug every output device and start Cuebo.
   Expected: the bottom bar says *No audio device: playing silently*; Play still moves the
   playhead and the clock.
