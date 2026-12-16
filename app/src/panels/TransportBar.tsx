@@ -144,9 +144,12 @@ const NOTICES = {
 
 function EngineNotice({ engine }: { engine: TransportState["engine"] }) {
   const { t } = useTranslation();
+  const reported = useEngineStatus((state) => state.status !== null);
   const problem = useEngineStatus((state) => state.status?.problem ?? null);
   let key: string | null = null;
   if (engine === "mock") key = "transport.noEngine";
+  // Nothing is known about the device until the engine first answers.
+  else if (!reported) key = null;
   else if (problem?.code === "media") key = NOTICES.media;
   else if (engine === "none") key = NOTICES[problem?.code ?? "noDevice"];
   if (!key) return null;

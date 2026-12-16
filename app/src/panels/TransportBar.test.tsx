@@ -359,6 +359,20 @@ test("explains a missing device, a lost device and an unplayable file", async ()
   expect(bar().queryByTestId("transport-notice")).toBeNull();
 });
 
+test("says nothing about the device before the engine has reported", async () => {
+  const backend = new EngineBackend();
+  const playhead = createEngineTransport(backend.audio, () => 0);
+  await openTrack({}, backend, playhead);
+  act(() => useEngineStatus.setState({ status: null }));
+  expect(playhead.getState().engine).toBe("none");
+  expect(bar().queryByTestId("transport-notice")).toBeNull();
+  // Once it has: no device and no problem still says so.
+  act(() => useEngineStatus.setState({ status: { ...ENGINE_OK, device: null } }));
+  expect(bar().getByTestId("transport-notice").textContent).toBe(
+    "No audio device: playing silently",
+  );
+});
+
 test("keeps the no-engine notice for the mock transport", async () => {
   await openTrack();
   expect(bar().getByTestId("transport-notice").textContent).toBe("No audio engine in this build");
