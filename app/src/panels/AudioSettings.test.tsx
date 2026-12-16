@@ -47,6 +47,9 @@ class EngineBackend extends MemoryBackend {
     setReturnToStart: () => {},
     setLevels: () => {},
     setNext: () => {},
+    inputDevices: async () => [],
+    midiInputPorts: async () => [],
+    stopChasing: () => {},
   };
 }
 

@@ -33,6 +33,7 @@ test("playing advances by elapsed time at the track's sample rate", () => {
     positionSamples: 0,
     sampleRate: 48000,
     engine: "mock",
+    driver: "app",
   });
   advance(500);
   expect(transport.getState().positionSamples).toBe(0);
@@ -91,6 +92,7 @@ test("loading another track resets to its pre-roll start, stopped", () => {
     positionSamples: -441,
     sampleRate: 44100,
     engine: "mock",
+    driver: "app",
   });
   advance(500);
   expect(transport.getState().positionSamples).toBe(-441);

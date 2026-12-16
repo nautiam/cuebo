@@ -31,7 +31,8 @@ export async function initSettings(target: Backend): Promise<Settings> {
   return useSettings.getState().settings;
 }
 
-type Section = "tracks" | "cues" | "layout" | "backup" | "shortcuts" | "audioOutput" | "timecode";
+type Section =
+  "tracks" | "cues" | "layout" | "backup" | "shortcuts" | "audioOutput" | "timecode" | "timecodeIn";
 
 let writing: Promise<void> | null = null;
 let queued: { settings: Settings; done: Promise<void> } | null = null;

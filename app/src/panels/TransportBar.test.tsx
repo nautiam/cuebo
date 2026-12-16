@@ -261,6 +261,9 @@ class EngineBackend extends MemoryBackend {
       this.levels.push(levels);
     },
     setNext: () => {},
+    inputDevices: async () => [],
+    midiInputPorts: async () => [],
+    stopChasing: () => {},
   };
 
   override async saveSettings(settings: Settings): Promise<void> {

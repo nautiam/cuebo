@@ -1,4 +1,5 @@
 import {
+  Link2Off,
   Lock,
   Pause,
   Play,
@@ -22,6 +23,7 @@ import { nearestFrameSample } from "../timecode/timecode";
 import { useEngineStatus } from "../transport/engineStatus";
 import { useSelectedTrackTiming, useTransportState } from "../transport/hooks";
 import type { TransportState } from "../transport/port";
+import { useTimecodeInProblem } from "./timecodeInText";
 import "./transport.css";
 import { useUi } from "./ui";
 
@@ -29,7 +31,7 @@ export function TransportBar() {
   const { t } = useTranslation();
   const services = useServices();
   const { transport } = services;
-  const { status, positionSamples, engine } = useTransportState();
+  const { status, positionSamples, engine, driver } = useTransportState();
   const timing = useSelectedTrackTiming();
   const track = useDocument((state) => state.document.tracks.find((t) => t.id === timing?.id));
   const returnToStart = useSettings((state) => state.settings.returnToStartOnStop);
@@ -40,6 +42,12 @@ export function TransportBar() {
   const position = Math.min(Math.max(positionSamples, first), last);
   const sampleRate = timing?.sampleRate ?? 1;
   const playing = status === "playing" || status === "starting";
+  const chasing = driver === "chase";
+  const playLabel = chasing
+    ? t("timecodeIn.stopChasing")
+    : playing
+      ? t("transport.pause")
+      : t("transport.play");
   // Read on pointerdown: the blur of a label cell that follows may already restart the music.
   const pausePressed = useRef<boolean | null>(null);
 
@@ -79,8 +87,10 @@ export function TransportBar() {
         <button
           type="button"
           className="transport-play"
-          aria-label={playing ? t("transport.pause") : t("transport.play")}
-          disabled={last === 0}
+          aria-label={playLabel}
+          title={chasing ? playLabel : undefined}
+          // Stopping a chase is never refused for want of audio: the engine is moving the playhead.
+          disabled={last === 0 && !chasing}
           onPointerDown={() => {
             pausePressed.current = playing;
           }}
@@ -88,11 +98,18 @@ export function TransportBar() {
             // A key press has no pointerdown before it (detail 0), so a stale value is skipped.
             const pause = event.detail > 0 ? (pausePressed.current ?? playing) : playing;
             pausePressed.current = null;
-            if (pause) transport.pause();
+            if (chasing) transport.stopChasing();
+            else if (pause) transport.pause();
             else transport.play();
           }}
         >
-          {playing ? <Pause size={18} aria-hidden="true" /> : <Play size={18} aria-hidden="true" />}
+          {chasing ? (
+            <Link2Off size={18} aria-hidden="true" />
+          ) : playing ? (
+            <Pause size={18} aria-hidden="true" />
+          ) : (
+            <Play size={18} aria-hidden="true" />
+          )}
         </button>
         <button
           type="button"
@@ -147,8 +164,14 @@ export function TransportBar() {
           {t("showMode.title")}
         </span>
       ) : null}
+      {chasing ? (
+        <span className="chasing-label" data-testid="chasing-label">
+          {t("timecodeIn.chasing")}
+        </span>
+      ) : null}
       <Levels />
       <EngineNotice engine={engine} />
+      <TimecodeInNotice />
     </>
   );
 }
@@ -177,6 +200,17 @@ function EngineNotice({ engine }: { engine: TransportState["engine"] }) {
       title={engine === "mock" ? undefined : (problem?.message ?? undefined)}
     >
       {t(key)}
+    </span>
+  );
+}
+
+// What is wrong with the timecode coming in. It stays beside the engine's own problems.
+function TimecodeInNotice() {
+  const text = useTimecodeInProblem();
+  if (!text) return null;
+  return (
+    <span className="transport-notice" data-testid="timecode-in-notice">
+      {text}
     </span>
   );
 }

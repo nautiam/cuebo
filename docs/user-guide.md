@@ -386,10 +386,8 @@ says *No audio engine in this build* and the three controls are off.
 
 ## Following timecode from another machine
 
-> **Planned, not in the app yet.** This section describes what plan 10 will add. Nothing
-> here works in the test builds. Each paragraph marked *Q1* to *Q7* rests on a default the
-> project owner has not confirmed; it is kept in a paragraph of its own so that it is
-> easy to change.
+> **Planned, not in the app yet.** This section describes what plan 10 adds. It stays
+> marked until the whole plan is done and tried on hardware.
 
 Cuebo can listen to timecode from another machine (a sound desk, a playback computer, a
 lighting console) and either show where that machine is or play the music along with it.
@@ -397,7 +395,8 @@ It listens to one source at a time.
 
 ### Choosing the source
 
-In **Settings > Timecode**, the **Timecode in** group has a **Source**:
+**Settings > Timecode** has two halves: **Timecode in** at the top and **Timecode out** below
+it (LTC, MTC and Art-Net, as before). The **Timecode in** group has a **Source**:
 
 - **Off** (the default).
 - **LTC audio input:** choose the **Input device** and the **Channel** that carries LTC.
@@ -409,18 +408,18 @@ In **Settings > Timecode**, the **Timecode in** group has a **Source**:
 - **Art-Net timecode:** choose the **Network interface** and, if you want, a **Stream**
   (0 to 255). With **Stream** empty, Cuebo takes every stream.
 
-*Q7.* The virtual port `Cuebo In` is offered on macOS and Linux, as the output port is.
+The virtual port `Cuebo In` is offered on macOS and Linux, as the output port is.
 
 Settings also has **Offset (frames)**, which shifts the incoming timecode by -30 to 30
 frames for a source that arrives early or late (a slow audio interface, for instance).
-The group shows its state: *Off*, *No signal*, *Locking*, *Locked* or *Freewheeling*,
+The group shows its state: *Off*, *No signal*, *Locking*, *Locked*, *Freewheeling* or *Stopped*,
 with the reason after a problem (the device or port cannot be opened, the port is in
 use, the frame rate differs).
 
 Cuebo does not send out and listen on the same MIDI port: Settings refuses that choice.
 Art-Net that Cuebo itself sends is ignored when it comes back in.
 
-*Q4.* Art-Net uses UDP port 6454, and Cuebo does not share it. If another program on the
+Art-Net uses UDP port 6454, and Cuebo does not share it. If another program on the
 same computer already holds the port (a console's onPC software, for example), the group
 says *Port 6454 is in use*. Close the other program, or listen from another computer.
 
@@ -437,20 +436,20 @@ says *Port 6454 is in use*. Close the other program, or listen from another comp
   position in the track. Before the start of the track Cuebo waits at the start, silent;
   after its end it waits at the end.
 
-*Q1.* **Follow** is the mode at first. Choosing a source never starts the music by
+**Follow** is the mode at first. Choosing a source never starts the music by
 itself; you switch to **Chase** yourself.
 
-*Q2.* Cuebo does not change the speed of the music to match the other machine. The two
+Cuebo does not change the speed of the music to match the other machine. The two
 clocks drift apart by a few milliseconds a minute, so when Cuebo is more than 2 frames
 away from the incoming position for half a second, it jumps to it. You may hear a small
 click at that moment. When the incoming timecode jumps by more than a frame and stays
 there, Cuebo jumps to it at once.
 
-*Q3.* Cuebo follows on the selected track only and never changes track by itself. When
+Cuebo follows on the selected track only and never changes track by itself. When
 the incoming timecode belongs to another track, the group says *Incoming timecode belongs
 to track …* and Cuebo waits.
 
-*Q5.* While Chase is on, the **Play** button and Space read **Stop chasing**. Pressing
+While Chase is on, the **Play** button and Space read **Stop chasing**. Pressing
 them takes Cuebo back to **Follow**; the music stops, and Play works as usual again after
 that. The bottom bar says **Chasing** while it follows.
 
@@ -475,7 +474,7 @@ and the needle moves only when there is a signal.
   stands still for 2 frames) stops Cuebo at once, with no freewheel.
 - Cuebo never switches to another source or device by itself.
 
-*Q6.* The freewheel lasts **10 frames**. **Freewheel (frames)** in the same group sets it
+The freewheel lasts **10 frames**. **Freewheel (frames)** in the same group sets it
 from 0 to 250 frames.
 
 ### A different frame rate

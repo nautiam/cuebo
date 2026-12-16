@@ -142,8 +142,8 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 
 Plan 10 will let Cuebo receive timecode. CuePoints' public documentation lists the sources
 (LTC audio input, MIDI Timecode, Art-Net timecode) and a second needle on the home screen,
-and says nothing on what follows. The choices below are Cuebo's defaults; the project owner
-has not confirmed them. Each is a line of its own so that one can change without the others.
+and says nothing on what follows. The choices below are Cuebo's own, and each is a line of
+its own so that one can change without the others.
 
 - **Follow is the default mode.** With a source chosen, Cuebo draws a second needle and an
   **IN** line on the clock and plays nothing. **Chase**, which plays the music along with

@@ -11,6 +11,7 @@ export function createMockTransport(now: () => number): Transport & { tick(): vo
     positionSamples: 0,
     sampleRate: IDLE_SAMPLE_RATE,
     engine: "mock",
+    driver: "app",
   };
   let track: LoadedTrack | null = null;
   let returnToStart = false;
@@ -108,6 +109,8 @@ export function createMockTransport(now: () => number): Transport & { tick(): vo
       endAction = action;
       promised = action === "stop" ? null : next;
     },
+    // A silent clock never chases.
+    stopChasing() {},
     tick,
   };
 }

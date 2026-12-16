@@ -1,10 +1,17 @@
 import {
+  type AudioDevice,
   type AudioExportDone,
   type AudioExportRequest,
+  type AudioInputDevice,
   type AudioPort,
   type Backend,
   type BackendError,
   DEFAULT_SETTINGS,
+  type EndOfTrack,
+  type EngineLevels,
+  type EngineStatus,
+  type EngineTrack,
+  type EngineTransportState,
   fileNameOf,
   joinPath,
   type LtcHint,
@@ -12,6 +19,7 @@ import {
   type MediaAnalysis,
   type MediaSlot,
   type MediaStatus,
+  type NetworkInterface,
   type OpenedProject,
   type ProjectDocument,
   SEMICOLON_REFUSED,
@@ -19,6 +27,7 @@ import {
   type Table,
   type TableWriteOptions,
   type TemplateType,
+  type TimecodeInStatus,
 } from "./port";
 
 const SLOTS: MediaSlot[] = ["main", "aux1", "aux2"];
@@ -471,5 +480,117 @@ export class MemoryBackend implements Backend {
     const pick = this.picks.shift();
     if (Array.isArray(pick)) return pick[0] ?? null;
     return pick ?? null;
+  }
+}
+
+/** The status of an engine that has a device and no timecode in. */
+export const MEMORY_STATUS: EngineStatus = {
+  device: { name: "Speakers", channels: 2, sampleRate: 48000 },
+  problem: null,
+  mtc: { state: "off", message: null },
+  artnet: { state: "off", message: null },
+  virtualMidi: true,
+  timecodeIn: { state: "off", rate: null, timecode: null, problem: null, otherTrackId: null },
+};
+
+/**
+ * A playback engine the test moves by hand: it answers with the lists and the status it was
+ * given, tells what the interface sent it, and says what the test makes it say.
+ */
+export class MemoryAudio implements AudioPort {
+  outputs: AudioDevice[] = [];
+  inputs: AudioInputDevice[] = [];
+  ports: string[] = [];
+  inputPorts: string[] = [];
+  interfaces: NetworkInterface[] = [];
+  /** Every command the interface sent, in order, as `[name, ...arguments]`. */
+  sent: [string, ...unknown[]][] = [];
+  private current: EngineStatus = structuredClone(MEMORY_STATUS);
+  private statusHandlers = new Set<(status: EngineStatus) => void>();
+  private transportHandlers = new Set<(state: EngineTransportState) => void>();
+
+  /** How many times the interface asked to stop chasing. */
+  stopChasingCount(): number {
+    return this.sent.filter(([name]) => name === "stopChasing").length;
+  }
+
+  /** The engine's status changes by `patch`, and the interface hears of it. */
+  setStatus(patch: Partial<EngineStatus>): void {
+    this.current = { ...this.current, ...patch };
+    for (const handler of [...this.statusHandlers]) handler(this.current);
+  }
+
+  /** What the engine says about the incoming timecode. */
+  setTimecodeIn(patch: Partial<TimecodeInStatus>): void {
+    const before = this.current.timecodeIn ?? MEMORY_STATUS.timecodeIn;
+    if (before) this.setStatus({ timecodeIn: { ...before, ...patch } });
+  }
+
+  /** The engine says where the playhead is; the seq defaults to the last one it was sent. */
+  emitTransport(state: Partial<EngineTransportState>): void {
+    const lastSeq = this.sent.reduce(
+      (seq, [, first]) => (typeof first === "number" ? first : seq),
+      0,
+    );
+    const full: EngineTransportState = {
+      seq: lastSeq,
+      status: "stopped",
+      trackId: null,
+      positionSamples: 0,
+      sampleRate: 48000,
+      ...state,
+    };
+    for (const handler of [...this.transportHandlers]) handler(full);
+  }
+
+  async devices(): Promise<AudioDevice[]> {
+    return this.outputs;
+  }
+  async midiPorts(): Promise<string[]> {
+    return this.ports;
+  }
+  async inputDevices(): Promise<AudioInputDevice[]> {
+    return this.inputs;
+  }
+  async midiInputPorts(): Promise<string[]> {
+    return this.inputPorts;
+  }
+  async networkInterfaces(): Promise<NetworkInterface[]> {
+    return this.interfaces;
+  }
+  async status(): Promise<EngineStatus> {
+    return this.current;
+  }
+  onStatus(handler: (status: EngineStatus) => void): () => void {
+    this.statusHandlers.add(handler);
+    return () => this.statusHandlers.delete(handler);
+  }
+  onTransport(handler: (state: EngineTransportState) => void): () => void {
+    this.transportHandlers.add(handler);
+    return () => this.transportHandlers.delete(handler);
+  }
+  load(seq: number, track: EngineTrack | null): void {
+    this.sent.push(["load", seq, track]);
+  }
+  play(seq: number): void {
+    this.sent.push(["play", seq]);
+  }
+  pause(seq: number): void {
+    this.sent.push(["pause", seq]);
+  }
+  seek(seq: number, positionSamples: number): void {
+    this.sent.push(["seek", seq, positionSamples]);
+  }
+  setReturnToStart(seq: number, enabled: boolean): void {
+    this.sent.push(["returnToStart", seq, enabled]);
+  }
+  setLevels(levels: EngineLevels): void {
+    this.sent.push(["levels", levels]);
+  }
+  setNext(next: EngineTrack | null, endAction: EndOfTrack): void {
+    this.sent.push(["next", next, endAction]);
+  }
+  stopChasing(): void {
+    this.sent.push(["stopChasing"]);
   }
 }
