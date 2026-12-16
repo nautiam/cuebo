@@ -93,6 +93,9 @@ pub(crate) struct Feed {
     /// Frame rate and the timecode frame of the music's first sample.
     pub track: Option<(FrameRate, u64)>,
     pub offset_frames: i32,
+    /// Tracks sent to the audio side so far: until it has applied them all, its time map
+    /// still shows the old track.
+    pub loads: u64,
 }
 
 const IDLE: Duration = Duration::from_millis(2);
@@ -193,8 +196,8 @@ impl Run {
                 continue;
             };
             let anchor = feed.map.read();
-            // Nothing rendered yet.
-            if anchor.at_nanos == 0 {
+            // Nothing rendered yet, or still the track before this feed's.
+            if anchor.at_nanos == 0 || anchor.loads < feed.loads {
                 thread::sleep(IDLE);
                 continue;
             }
@@ -505,6 +508,7 @@ mod tests {
             engine_rate: SR,
             track: Some((FrameRate::F30, 0)),
             offset_frames,
+            loads: 0,
         }
     }
 
@@ -539,6 +543,7 @@ mod tests {
                 at_nanos: (began as i64 + k as i64 * 10_000_000 + jitter) as u64,
                 playing: true,
                 generation: 1,
+                loads: 0,
             });
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -579,6 +584,7 @@ mod tests {
                 at_nanos: nanos(epoch),
                 playing: true,
                 generation: 1,
+                loads: 0,
             });
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -589,6 +595,7 @@ mod tests {
                 at_nanos: nanos(epoch),
                 playing: false,
                 generation: 2,
+                loads: 0,
             });
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -620,6 +627,7 @@ mod tests {
                 at_nanos: nanos(epoch),
                 playing: false,
                 generation: 1,
+                loads: 0,
             })
         };
         publish();
@@ -639,5 +647,56 @@ mod tests {
                 &full_frame_at(frame + 10, rate).to_vec()
             ]
         );
+    }
+
+    #[test]
+    fn a_new_track_is_located_only_once_the_audio_side_has_it() {
+        let epoch = Instant::now();
+        let map = Arc::new(TimeMap::default());
+        let (sender, sent) = sender(&map, epoch);
+        let old = |k: i64| Anchor {
+            position: 480 * k,
+            at_nanos: nanos(epoch),
+            playing: true,
+            generation: 1,
+            loads: 1,
+        };
+        for k in 0..10 {
+            map.publish(old(k));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let origin = 3_600 * 30;
+        sender.feed(Feed {
+            track: Some((FrameRate::F30, origin)),
+            loads: 2,
+            ..feed(&map, 0)
+        });
+        let fed = sent.lock().unwrap().len();
+        for k in 10..20 {
+            map.publish(old(k));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(
+            sent.lock().unwrap().len(),
+            fed,
+            "sent before the track was loaded"
+        );
+        let new_at = 48_000 * 2 + 9;
+        for _ in 0..5 {
+            map.publish(Anchor {
+                position: new_at,
+                at_nanos: nanos(epoch),
+                playing: false,
+                generation: 2,
+                loads: 2,
+            });
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        drop(sender);
+        let sent = sent.lock().unwrap();
+        let rate = FrameRate::F30;
+        let frame = origin as i64 + frame_at_sample(new_at, SR, rate);
+        assert_eq!(sent[fed..].len(), 1);
+        assert_eq!(sent[fed].1, full_frame_at(frame, rate).to_vec());
     }
 }

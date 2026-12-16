@@ -52,16 +52,18 @@ pub struct Anchor {
     pub at_nanos: u64,
     pub playing: bool,
     pub generation: u64,
+    /// Tracks the audio side has applied: a sender fed a new track waits for it.
+    pub loads: u64,
 }
 
 pub struct TimeMap {
-    cell: SeqCell<4>,
+    cell: SeqCell<5>,
 }
 
 impl Default for TimeMap {
     fn default() -> Self {
         TimeMap {
-            cell: SeqCell::new([0; 4]),
+            cell: SeqCell::new([0; 5]),
         }
     }
 }
@@ -74,16 +76,18 @@ impl TimeMap {
             anchor.at_nanos,
             u64::from(anchor.playing),
             anchor.generation,
+            anchor.loads,
         ]);
     }
 
     pub fn read(&self) -> Anchor {
-        let [position, at_nanos, playing, generation] = self.cell.read();
+        let [position, at_nanos, playing, generation, loads] = self.cell.read();
         Anchor {
             position: position as i64,
             at_nanos,
             playing: playing != 0,
             generation,
+            loads,
         }
     }
 }
@@ -174,6 +178,7 @@ mod tests {
             at_nanos,
             playing: true,
             generation,
+            loads: 0,
         }
     }
 

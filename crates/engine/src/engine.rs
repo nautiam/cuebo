@@ -248,6 +248,7 @@ impl Renderer {
             at_nanos: heard_at,
             playing: before.status == Status::Playing,
             generation: before.generation,
+            loads: self.loads,
         });
         self.core.render(out);
         let after = self.core.snapshot();
@@ -840,6 +841,7 @@ impl Control {
                     .mtc_config
                     .as_ref()
                     .map_or(0, |config| config.offset_frames),
+                loads: self.loads_sent,
             });
         }
     }
