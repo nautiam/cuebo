@@ -1,6 +1,7 @@
 import type { Cue, ProjectDocument, Table } from "../backend/port";
 import { formatFade } from "../document/cueText";
 import { formatTimecode, timecodeFromFrameNumber, wrapFrame } from "../timecode/timecode";
+import { reaperRows } from "./reaper";
 
 /** Track, Time (offset added), Cue, Type, Label, Fade, Note. */
 export function cueRow(doc: ProjectDocument, cue: Cue): string[] {
@@ -71,7 +72,7 @@ export function safeFileName(text: string, fallback: string, limit = NAME_LIMIT)
 }
 
 export interface ExportOptions {
-  format: "csv" | "tab";
+  format: "csv" | "tab" | "reaper";
   trackIds: string[];
   typeIds: string[];
   perTrack: boolean;
@@ -83,22 +84,31 @@ export function exportFiles(
   options: ExportOptions,
   projectName: string,
 ): { fileName: string; table: Table }[] {
-  const extension = options.format === "csv" ? ".csv" : ".tsv";
-  const delimiter = options.format === "csv" ? "comma" : "tab";
+  const reaper = options.format === "reaper";
+  // A Reaper file next to a cue sheet of the same tracks must not take its name.
+  const extension = options.format === "tab" ? ".tsv" : reaper ? " - Reaper.csv" : ".csv";
+  const delimiter = options.format === "tab" ? "tab" : "comma";
   const project = safeFileName(projectName, "Cuebo");
   const make = (fileName: string, rows: string[][]) => ({
     fileName: `${fileName}${extension}`,
     table: { delimiter, rows } as Table,
   });
+  const rowsOf = (trackIds: readonly string[]) => {
+    if (!reaper) return exportRows(doc, trackIds, options.typeIds);
+    const tracks = new Set(trackIds);
+    const types = new Set(options.typeIds);
+    const cues = doc.cues.filter((cue) => tracks.has(cue.trackId) && types.has(cue.typeId));
+    return reaperRows(doc, cues);
+  };
 
   if (!options.perTrack) {
-    const rows = exportRows(doc, options.trackIds, options.typeIds);
+    const rows = rowsOf(options.trackIds);
     return rows.length > 1 ? [make(project, rows)] : [];
   }
   const files: { fileName: string; table: Table }[] = [];
   doc.tracks.forEach((track, index) => {
     if (!options.trackIds.includes(track.id)) return;
-    const rows = exportRows(doc, [track.id], options.typeIds);
+    const rows = rowsOf([track.id]);
     if (rows.length < 2) return;
     const number = String(index + 1).padStart(2, "0");
     files.push(make(`${project} - ${number} ${safeFileName(track.name, "Track")}`, rows));
