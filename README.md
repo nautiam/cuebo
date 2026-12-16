@@ -20,6 +20,10 @@ Early, and not ready for a show. The app has no release yet; test builds come fr
 | Timecode output (LTC, MIDI Timecode, Art-Net) | In the code; not yet tried on real Windows and Mac hardware |
 | Cue types and cues: drop, drag, label, number, fade, solo, lock, hide, cut and paste, Go to Cue, Timeline Breakdown | Works |
 | Templates of cue types, CSV and TAB import and export, automatic backups | Works |
+| Follow-on cues: a cue goes a set time after another cue, or after its fade, wherever that cue is (TRIGGER and TRIGDELAY columns; project file version 3) | Works |
+| Export an audio file with LTC (LTC only, LTC on the left, LTC on the right; 24-bit WAV) | In the code; not yet measured on real Windows and Mac hardware |
+| Export markers for Reaper (CSV) | In the code; not yet tried on REAPER itself |
+| Export cues for ChamSys MagicQ (CSV, imported with Import TC Timings) | In the code; the file layout was measured on MagicQ 1.9.8.3, but timecode from a live source has not been tried |
 | What a track does at its end (stop, play the next, go to the next and wait), the next track read ahead, Show Mode | In the code; not yet tried on real Windows and Mac hardware |
 
 What comes next is in the [roadmap](docs/roadmap.md).
@@ -70,6 +74,7 @@ What comes next is in the [roadmap](docs/roadmap.md).
 | For | Read |
 |---|---|
 | Using the app | [User guide](docs/user-guide.md), [Hướng dẫn sử dụng](docs/vi/huong-dan-su-dung.md) |
+| Follow-on cues and exports | [Follow-on cues](docs/user-guide.md#follow-on-cues), [Exporting cues](docs/user-guide.md#exporting-cues), [Reaper](docs/user-guide.md#exporting-markers-for-reaper), [ChamSys MagicQ](docs/user-guide.md#exporting-cues-for-chamsys-magicq), [Audio file with LTC](docs/user-guide.md#exporting-an-audio-file-with-ltc) |
 | Coming from CuePoints | [Known differences](docs/known-differences.md) |
 | Testing audio hardware | [Hardware probe](docs/tc-probe.md), [Hardware checklist](docs/hardware-checklist.md) |
 | Building and changing the code | [Development](docs/development.md), [Architecture](docs/architecture.md) |
