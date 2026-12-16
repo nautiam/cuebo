@@ -1,6 +1,8 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
+import { MemoryBackend } from "../backend/memory";
 import { useDocument } from "../document/store";
+import { useSession } from "../project/session";
 import { resetShowMode, setShowMode } from "../show/showMode";
 import { openApp, sampleProject } from "../test/app";
 import { cueOf } from "../test/cues";
@@ -93,4 +95,60 @@ test("a cue cell cannot be opened in show mode, and a click on a type drops no c
   const chip = document.querySelector<HTMLElement>(".cue-chip");
   await user.click(chip as HTMLElement);
   expect(store().document.cues).toHaveLength(cuesBefore);
+});
+
+async function openMissing() {
+  const backend = new MemoryBackend();
+  backend.markMediaMissing("/m/old.wav");
+  const app = await openApp(sampleProject(["/m/old.wav"]), backend);
+  return { ...app, backend };
+}
+
+test("the timeline's Locate File button is off in Show Mode", async () => {
+  await openMissing();
+  const button = () =>
+    within(screen.getByTestId("timeline")).getByRole("button", { name: "Locate File…" });
+  expect((button() as HTMLButtonElement).disabled).toBe(false);
+  await act(() => setShowMode(true));
+  expect((button() as HTMLButtonElement).disabled).toBe(true);
+});
+
+test("the relink dialog cannot locate a file in Show Mode", async () => {
+  await openMissing();
+  await act(() => setShowMode(true));
+  const trackId = store().document.tracks[0]?.id ?? null;
+  act(() => useUi.setState({ relinkTrackId: trackId }));
+  const dialog = within(await screen.findByRole("dialog"));
+  expect((dialog.getByRole("button", { name: "Locate File…" }) as HTMLButtonElement).disabled).toBe(
+    true,
+  );
+  expect(dialog.getByText("Locked by Show Mode")).toBeTruthy();
+  expect((dialog.getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(
+    false,
+  );
+});
+
+test("a file picked after Show Mode turned on changes nothing", async () => {
+  const { user, backend } = await openMissing();
+  let answer: (paths: string[]) => void = () => {};
+  vi.spyOn(backend, "pickMediaFiles").mockReturnValue(
+    new Promise<string[]>((resolve) => {
+      answer = resolve;
+    }),
+  );
+  await user.click(
+    within(screen.getByTestId("timeline")).getByRole("button", { name: "Locate File…" }),
+  );
+  await user.click(
+    within(await screen.findByRole("dialog")).getByRole("button", { name: "Locate File…" }),
+  );
+  const before = store().history;
+  const trackId = store().document.tracks[0]?.id ?? null;
+  await act(() => setShowMode(true));
+  // Turning Show Mode on closes the dialog; open it again as the picker answers.
+  act(() => useUi.setState({ relinkTrackId: trackId }));
+  await act(async () => answer(["/m/old.wav"]));
+  expect(store().history).toBe(before);
+  expect(useSession.getState().unverifiedPaths).toEqual(["/m/old.wav"]);
+  expect(useUi.getState().relinkTrackId).toBeNull();
 });
