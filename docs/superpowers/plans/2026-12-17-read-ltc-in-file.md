@@ -17,7 +17,7 @@
 ## Global Constraints
 
 - Không phát lại LTC của file. LTC, MTC và Art-Net vẫn sinh từ offset của track như hiện nay.
-- Không hỏi khi thả file (khác CuePoints). Có LTC thì `TrackDetails` hiện một dòng báo.
+- Hỏi khi thêm file, như CuePoints: một câu cho cả lượt, mặc định "Không có LTC" (chủ dự án quyết 17/12). Dòng báo trong `TrackDetails` là lưới an toàn khi đã chọn "Không có LTC" mà bộ dò vẫn thấy LTC.
 - Rate hỗ trợ giữ nguyên: 24, 25, 29.97 DF, 30. Rate khác chỉ được báo, không tự đổi.
 - `SCHEMA_VERSION` lên 4. File v3 mở ra với `ltcChannels` rỗng. File có `schemaVersion` lớn hơn 4 vẫn bị từ chối như hiện nay.
 - Không thêm mã lỗi mới. "Không có LTC" là kết quả rỗng, không phải lỗi.
@@ -254,30 +254,39 @@ Hai bên theo đúng định dạng byte và DTO dưới đây. Điều phối c
 
 ### Task 4b: Giao diện (Kiro)
 
-**Files:** `app/src/panels/TrackDetails.tsx`, `app/src/panels/TrackDialog.tsx`, Create `app/src/panels/LtcDialog.tsx` (+ test), `app/src/document/{tracks,store}.ts` (+ test), `app/src/i18n/{en,vi}.json`
+**Files:** `app/src/project/addFiles.ts` (+ test), Create `app/src/panels/LtcAskDialog.tsx` (+ test), `app/src/panels/TrackDetails.tsx`, `app/src/panels/TrackDialog.tsx`, Create `app/src/panels/LtcDialog.tsx` (+ test), `docs/` (Step 4b), `app/src/document/{tracks,store}.ts` (+ test), `app/src/i18n/{en,vi}.json`
 
 **Interfaces:**
 - Consumes: T3 `MediaAnalysis.ltcHint`, `scanLtc`, `Track.ltcChannels`.
 - Produces: `applyLtcFromFile(trackId, { rate?: FrameRate, offsetFrames?: number, ltcChannels: number[] })`. Hàm này là một bước undo; đổi rate thì cue xử lý như khi đổi rate trong TrackDialog. Kèm `setTrackLtcChannels(trackId, channels)`.
 
-- **Dòng báo** trong `TrackDetails`:
+- **Hỏi khi thêm file**, như CuePoints (chủ dự án quyết 17/12):
+  - Chỗ hỏi: `addTracksFromFiles`, dùng cho cả thả file lẫn nút thêm track. Khi có ít nhất một file âm thanh, hỏi một câu cho cả lượt: "Media này có LTC ghi sẵn không?".
+  - Hai nút "Không có LTC" (mặc định, nhận focus, Enter và Esc đều chọn nút này) và "Có LTC".
+  - "Không có LTC" thì thêm track như hôm nay.
+  - "Có LTC" thì thêm track như hôm nay (vẫn một bước undo), rồi mở `LtcDialog` cho các track vừa thêm.
+- **Dòng báo** trong `TrackDetails` là lưới an toàn khi người dùng đã chọn "Không có LTC" mà bộ dò vẫn thấy:
   - Điều kiện hiện: có `ltcHint`, `ltcChannels` rỗng, và Show Mode tắt.
   - Chữ: "Kênh {n} có LTC: {timecode}, {fps} fps". Kênh đánh số từ 1 cho người dùng.
   - Nút "Dùng timecode này…".
-- **LtcDialog:**
-  - Mở ra là gọi `scanLtc` ngay và hiện trạng thái đang quét.
-  - Có kết quả thì hiện: kênh, timecode đầu, fps đo được, offset gợi ý dạng HH:MM:SS:FF.
-  - Ô "Tắt kênh LTC khỏi nhạc và waveform", mặc định bật.
+- **LtcDialog** nhận một danh sách `trackIds`. Một track là trường hợp danh sách có một dòng.
+  - Mở ra là gọi `scanLtc` cho từng track, hiện trạng thái đang quét theo dòng.
+  - Mỗi dòng hiện: tên track, kênh, timecode đầu, fps đo được, offset gợi ý dạng HH:MM:SS:FF, kèm một ô chọn.
+    - Ô bật sẵn khi có đúng một kênh khóa, rate `Known` và `consistent`.
+    - Không thấy LTC thì ô tắt, dòng ghi "Không thấy LTC".
+  - Ô "Tắt kênh LTC khỏi nhạc và waveform", mặc định bật, dùng chung cho mọi dòng.
   - Cảnh báo:
     - nhảy (vị trí m:ss của jump đầu);
     - rớt mà vẫn liền mạch (thông tin);
     - `|phase| > 0,5 ms`;
     - rate không hỗ trợ: không đổi rate hay offset, chỉ cho tắt kênh;
     - file toàn LTC: nhạc sẽ im.
-  - Áp dụng gọi `applyLtcFromFile`.
+  - Áp dụng gọi `applyLtcFromFiles([{ trackId, rate?, offsetFrames?, ltcChannels }])` cho các dòng được chọn: cả lượt là MỘT bước undo. `applyLtcFromFile` một track là trường hợp riêng của hàm này.
   - Đóng hộp thì đặt cờ hủy. Kết quả đến sau khi đóng, hoặc của track đã bị xóa, thì bỏ.
 - **TrackDialog:** thêm hàng "LTC trong file: Không có / Kênh n", nút "Đọc LTC…" mở LtcDialog, và nút "Dùng lại kênh này làm nhạc" (xóa `ltcChannels`).
 - [ ] **Step 1: Kiểm thử Vitest (đỏ):**
+  - thêm file hỏi một câu cho cả lượt. "Không có LTC" là mặc định, Enter và Esc đều chọn nó, và track thêm như cũ. "Có LTC" mở LtcDialog với đúng các track vừa thêm. Không có file âm thanh nào thì không hỏi;
+  - LtcDialog nhiều dòng: ô bật sẵn đúng quy tắc; Áp dụng nhiều track là một bước undo;
   - dòng báo hiện khi có hint, ẩn khi Show Mode bật hay đã có `ltcChannels`;
   - Áp dụng rồi Undo trả lại cả rate, offset, kênh và frame cue;
   - rate `Other` không đổi rate hay offset;
@@ -285,7 +294,11 @@ Hai bên theo đúng định dạng byte và DTO dưới đây. Điều phối c
   - kết quả quét đến sau khi đóng hộp không đổi track;
   - đủ khóa i18n en/vi.
 - [ ] **Step 2–4:** `pnpm --dir app check`, `pnpm --dir app test`, `pnpm --dir app build`. Expected: exit 0.
-- [ ] **Step 5:** Commit `feat(ui): báo LTC trong file và dùng nó làm timecode của track`.
+- [ ] **Step 4b: Sửa docs đã gộp từ T4a.** Câu "không hỏi khi thả file" không còn đúng:
+  - `docs/known-differences.md`: bỏ gạch đầu dòng đó.
+  - `docs/user-guide.md`, `docs/vi/huong-dan-su-dung.md`: thêm câu hỏi khi thêm file và hộp nhiều dòng.
+  - `docs/parity/vo-ung-dung.md`: dòng "Media có LTC ghi sẵn" thành "Có".
+- [ ] **Step 5:** Commit `feat(ui): hỏi LTC khi thêm file và dùng nó làm timecode của track`.
 
 ### Task 5: Khứ hồi xuất → quét (W0)
 
