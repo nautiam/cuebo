@@ -1,5 +1,6 @@
 //! A track's music with its LTC written to a WAV file, as the engine would play them.
 
+use std::fs::File;
 use std::io::{BufWriter, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -69,14 +70,33 @@ pub fn export_audio(
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(f64),
 ) -> Result<ExportDone, ExportError> {
-    export_with_sync(job, cancel, progress, &mut |file| file.sync_all())
+    export_with_sync(
+        job,
+        cancel,
+        progress,
+        SYNC_EVERY_BYTES,
+        &mut |file, flush| match flush {
+            Flush::Part => file.sync_data(),
+            Flush::End => file.sync_all(),
+        },
+    )
+}
+
+// A show machine may record or save to the same disk: never leave much unwritten for it to wait on.
+const SYNC_EVERY_BYTES: u64 = 64 << 20;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Flush {
+    Part,
+    End,
 }
 
 fn export_with_sync(
     job: &ExportJob,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(f64),
-    sync: &mut dyn FnMut(&std::fs::File) -> std::io::Result<()>,
+    sync_every: u64,
+    sync: &mut dyn FnMut(&File, Flush) -> std::io::Result<()>,
 ) -> Result<ExportDone, ExportError> {
     // The decoder folds a missing file into its other read errors.
     if let Err(error) = std::fs::metadata(&job.media_path) {
@@ -104,19 +124,54 @@ fn export_with_sync(
     let (done, _) = write_export(
         job,
         &mut source,
-        BufWriter::new(temp.as_file()),
+        BufWriter::new(Paced {
+            file: temp.as_file(),
+            every: sync_every,
+            unsynced: 0,
+            sync,
+        }),
         cancel,
         progress,
     )?;
     if cancel.load(Ordering::Relaxed) {
         return Err(ExportError::Cancelled);
     }
-    // The flush to disk can take many seconds and cannot be cancelled, so it is not progress.
+    // The last flush cannot be cancelled, so it is not progress.
     progress(1.0);
-    sync(temp.as_file()).map_err(io_error)?;
+    sync(temp.as_file(), Flush::End).map_err(io_error)?;
     temp.persist(&job.out_path)
         .map_err(|error| io_error(error.error))?;
     Ok(done)
+}
+
+/// Hands the file to `sync` every `every` bytes, so the disk takes the export a piece at a time.
+struct Paced<'a> {
+    file: &'a File,
+    every: u64,
+    unsynced: u64,
+    sync: &'a mut dyn FnMut(&File, Flush) -> std::io::Result<()>,
+}
+
+impl Write for Paced<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let written = self.file.write(buf)?;
+        self.unsynced += written as u64;
+        if self.unsynced >= self.every {
+            (self.sync)(self.file, Flush::Part)?;
+            self.unsynced = 0;
+        }
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.file.flush()
+    }
+}
+
+impl Seek for Paced<'_> {
+    fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.file.seek(to)
+    }
 }
 
 // The 24-bit header: RIFF, WAVEFORMATEXTENSIBLE and the data chunk's own header.
@@ -806,18 +861,53 @@ mod tests {
         );
         job.frames = 48_000;
         let reached = std::cell::Cell::new(false);
-        let mut at_sync = None;
+        let mut at_end = None;
         export_with_sync(
             &job,
             &AtomicBool::new(false),
             &mut |f| reached.set(reached.get() || f >= 1.0),
-            &mut |file| {
-                at_sync = Some(reached.get());
-                file.sync_all()
+            SYNC_EVERY_BYTES,
+            &mut |_, flush| {
+                if flush == Flush::End {
+                    at_end = Some(reached.get());
+                }
+                Ok(())
             },
         )
         .unwrap();
-        assert_eq!(at_sync, Some(true));
+        assert_eq!(at_end, Some(true));
+    }
+
+    #[test]
+    fn flushes_to_disk_in_pieces_while_writing() {
+        const EVERY: u64 = 64 * 1024;
+        // BufWriter hands its buffer on whole, so a piece can pass the threshold by that much.
+        const SLACK: u64 = 8 * 1024;
+        let dir = tempfile::tempdir().unwrap();
+        let media = stereo_wav(dir.path(), 48_000, 48_000);
+        let mut job = job(media, dir.path().join("out.wav"), ExportLayout::LtcLeft);
+        job.frames = 48_000;
+        let mut flushes = Vec::new();
+        export_with_sync(
+            &job,
+            &AtomicBool::new(false),
+            &mut |_| {},
+            EVERY,
+            &mut |file, flush| {
+                flushes.push((flush, file.metadata()?.len()));
+                Ok(())
+            },
+        )
+        .unwrap();
+        // 3 s at 6 bytes a frame: 864 000 bytes.
+        let parts = flushes.iter().filter(|(f, _)| *f == Flush::Part).count();
+        assert!(parts >= 10, "{flushes:?}");
+        assert_eq!(flushes.last().map(|(f, _)| *f), Some(Flush::End));
+        let mut synced = 0;
+        for &(_, length) in &flushes {
+            assert!(length - synced <= EVERY + SLACK, "{flushes:?}");
+            synced = length;
+        }
     }
 
     /// Discards what it is given but remembers how long it is, as hound seeks back to the header.
