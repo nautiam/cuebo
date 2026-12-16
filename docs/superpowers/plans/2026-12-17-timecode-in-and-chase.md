@@ -123,7 +123,27 @@ impl Chaser {
 }
 ```
 
-W0 được đổi chi tiết, nhưng phải ghi lại ở đầu báo cáo để điều phối sửa kế hoạch trước khi T3 và T4 dùng.
+Đã làm (3d6eafd), có thêm:
+- `Chaser::config()` và `set_config()`: đổi cấu hình mà không mất khóa. `set_config` kẹp freewheel ở 250.
+- `impl Default for ChaseConfig` (freewheel 10, offset 0).
+- Các hằng `LOCK_FRAMES = 4`, `FIT_SAMPLES = 16`, `DEFAULT_FREEWHEEL_FRAMES = 10`, `MAX_FREEWHEEL_FRAMES = 250`.
+- `Stopped { frame }` và `position_at` đã cộng `offset_frames`, quấn ở 24 h.
+- Hết freewheel thì về `NoSignal` (không phải `Stopped`) và `position_at` là `None`. T4 pause tại chỗ lõi đang đứng; mẫu kế phải khóa lại.
+- `take_jump` bật khi nhảy và khi đổi rate giữa dòng, không bật khi khóa lần đầu hay khi dừng.
+- `rateMismatch` do T4 so `Locked`/`Freewheel { rate }` với rate track.
+- Ước lượng dùng bình phương tối thiểu với độ dốc cố định ở rate danh định.
+- Freewheel bắt đầu sau nửa khoảng cách mẫu.
+
+**Trait nguồn vào cũng nằm ở `chase.rs`**, để T4 không chờ T3. T3 `use crate::chase::{TimecodeSource, InputProblem}`:
+
+```rust
+pub trait TimecodeSource: Send {
+    fn poll(&mut self, out: &mut Vec<TimecodeSample>);
+    fn problem(&self) -> Option<InputProblem>;
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InputProblem { InputDevice, PortInUse }
+```
 
 **Quy tắc:** đúng bảng ở mục 3.2 của đề xuất.
 - **Khóa:** 4 khung liền nhau đều đặn, ±0,5 khung so với dự đoán.
@@ -158,12 +178,7 @@ Hàng T6a của đề xuất: user-guide (en, vi), known-differences, parity, ha
 - Produces:
 
 ```rust
-pub trait TimecodeSource: Send {
-    /// Every sample received since the last call, oldest first; never blocks.
-    fn poll(&mut self, out: &mut Vec<TimecodeSample>);
-    fn problem(&self) -> Option<InputProblem>;
-}
-pub enum InputProblem { InputDevice, PortInUse }
+// TimecodeSource and InputProblem come from crate::chase (Task 2).
 pub fn open_ltc(device: Option<&str>, channel: u16) -> Result<Box<dyn TimecodeSource>, InputProblem>;
 pub fn open_mtc(port: Option<&str>) -> Result<Box<dyn TimecodeSource>, InputProblem>; // None = virtual "Cuebo In" on macOS/Linux
 pub fn open_artnet(interface: Option<Ipv4Addr>, stream: Option<u8>, own_sender: Option<SocketAddr>)
