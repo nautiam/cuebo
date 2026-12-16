@@ -120,6 +120,18 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Show Mode: turning it off or quitting while playing | asks first; Cancel is the default button; "playing" includes starting |
 | Show Mode: opening or closing a project | allowed, and Show Mode stays on |
 | Export Audio File | three choices only (LTC only, LTC left, LTC right); 24-bit WAV at the sample rate of the audio file, never resampled; starts at the start of the pre-roll (the music silent, the LTC running); LTC level as in Settings > Timecode; the music mixed to mono as (left + right) / 2 and not changed by the OUT volume; no file is left behind when it is cancelled or fails |
+| Follow-on cues: the TRIGGER and TRIGDELAY columns | off at first; turned on together in Settings > Cues |
+| Follow-on cue: the cue it follows | the cue right before it on the same track and of the same cue type; the first cue of a type is always a TC cue |
+| Follow-on cue: how far it goes | at least one frame after the cue it follows, and never past the next cue of that type that is not a follower (it stops one frame before it); followers squeezed together stay one frame apart, even when that makes them reach the next cue |
+| F/O After | waits for the longer of the fade up and the fade down of the cue it follows; a fade to the next cue (`+`) counts as none |
+| TC cue made a follower | TRIGDELAY is set to the distance it has now, so the cue does not move (0 if it is before the cue it follows); a distance over 3600 seconds is cut to 3600 |
+| A follower moved by hand while the cue it follows stays | TRIGDELAY changes to the new place; moved before or onto the cue it follows, or more than 3600 seconds after it, it becomes a TC cue there |
+| A follower and the cue it follows moved together | the delay does not change |
+| A cue put between a cue and its follower | becomes what the follower follows |
+| A cue it follows is deleted | the follower becomes a TC cue where it was |
+| A follower pasted or copied | keeps its trigger and delay; follows the cue before the place it lands, or becomes a TC cue if there is none |
+| Two followers that would land on the same frame | the later one goes one frame after the earlier, so they never share a frame |
+| Import and export of follower cues | Import Cues… makes TC cues; Export Cues… writes the TIME each cue is at, with no trigger columns |
 | Longest track that can be played | 90 minutes; the music is held in memory |
 
 ## Not there yet
@@ -128,7 +140,7 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 - No Edit All Tracks: the track dialog changes one track at a time, with Previous Track and Next Track to go through them.
 - Go to End has a button and no default key.
 - Cue types are shown or hidden for the whole project, not for each track.
-- No TRIGGER, TRIGDELAY, OSC or COMMAND columns, no XML import and no export to lighting consoles.
+- No OSC or COMMAND columns, no XML import and no export to lighting consoles.
 - TIME in the cue list cannot be typed, and there is no box-select of cues.
 - The macOS menu has no items for the new cue commands (import, export, templates); they are in the project menu and on their keys.
 - The window cannot be made narrower than 1024 × 640.

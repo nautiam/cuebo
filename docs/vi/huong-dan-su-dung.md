@@ -477,6 +477,40 @@ cue tại hoặc ngay trước kim phát được đánh dấu, và khi đang ph
   `+` là fade tới cue kế cùng loại. Dấu phẩy thập phân cũng dùng được.
 - Kéo mép tiêu đề cột để đổi độ rộng. Cuebo nhớ độ rộng cho mọi track và mọi dự án.
 
+### Cue nối tiếp
+
+Một cue có thể đi theo cue khác thay vì đứng ở một thời điểm riêng: nó nằm sau cue kia một
+khoảng đã đặt, dù cue kia ở đâu. Cách này giữ cho cue luôn đúng, ví dụ cue phải đến một giây
+sau cue khác hoặc sau fade của nó, khi cue đầu bị dời.
+
+Bật **TRIGGER và TRIGDELAY** trong **Cài đặt > Cue** (lúc đầu tắt) để có thêm hai cột trong
+bảng cue:
+
+| Ô | Chứa gì |
+|---|---|
+| **TRIGGER** | **TC**: cue có thời điểm riêng, như mọi cue trước đây. **F/O With**: cue nằm **TRIGDELAY** giây sau cue nó đi theo. **F/O After**: cue nằm sau fade của cue nó đi theo, cộng **TRIGDELAY** giây. |
+| **TRIGDELAY** | Độ trễ tính bằng giây, từ 0 đến 3600 (dấu phẩy dùng được làm dấu thập phân; để trống là 0). Với cue TC ô này trống và Tab đi qua nó. |
+
+- Cue mà một cue đi theo là cue ngay trước nó, cùng track và cùng loại cue. Cue đầu tiên của
+  một loại không có cue để theo, nên TRIGGER của nó chỉ có TC.
+- *F/O After* chờ fade dài hơn trong fade lên và fade xuống của cue kia. Nếu fade của cue đó
+  là `+` (fade tới cue kế), nó tính là không có fade.
+- Cue nối tiếp luôn nằm sau cue nó theo ít nhất một khung, và không bao giờ vượt qua cue kế
+  cùng loại không phải cue nối tiếp: nó dừng ở một khung trước cue đó. Nhiều cue nối tiếp bị
+  dồn lại vẫn cách nhau một khung.
+- Chọn F/O With hay F/O After cho một cue đã có thời điểm thì TRIGDELAY lấy theo khoảng cách
+  hiện tại, nên cue không nhảy. Chọn lại TC thì cue ở yên chỗ cũ.
+- Xóa cue mà một cue đang theo thì cue đó thành cue TC, giữ nguyên chỗ.
+- Kéo hay đẩy một cue nối tiếp trong khi cue nó theo đứng yên thì TRIGDELAY đổi theo chỗ mới;
+  kéo nó tới trước hoặc trùng cue kia thì nó thành cue TC. Dời cả hai cùng lúc thì độ trễ
+  không đổi.
+- Cue mới đặt vào giữa một cue và cue nối tiếp của nó trở thành cue mà cue nối tiếp theo.
+  Cue nối tiếp được dán đi theo cue đứng trước chỗ dán, hoặc thành cue TC nếu không có cue
+  nào. **Nhập cue…** luôn tạo cue TC, và **Xuất cue…** ghi thời điểm mỗi cue đang ở, ở cột
+  TIME.
+- Trên dạng sóng, một vạch nối mỗi cue nối tiếp tới cue nó theo, cùng màu loại cue.
+- Hai ô này không sửa được khi bật [Show Mode](#show-mode), như các ô khác.
+
 ### Phím cho cue, sao chép và dán
 
 - **1 đến 9 và 0** thả cue của mười loại đang hiện đầu tiên tại kim phát. Giữ phím chỉ thả

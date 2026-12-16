@@ -495,6 +495,41 @@ plays the list scrolls to keep it in view.
 - Drag the edge of a column heading to make it wider or narrower. Cuebo remembers the
   width for every track and project.
 
+### Follow-on cues
+
+A cue can follow another one instead of sitting at a time of its own: it goes a set time
+after that cue, wherever that cue is. This is how a cue that must always come one second
+after another one, or after its fade, is kept right when the first one is moved.
+
+Turn on **TRIGGER and TRIGDELAY** in **Settings > Cues** (it is off at first) to get two
+more columns in the cue list:
+
+| Cell | What it holds |
+|---|---|
+| **TRIGGER** | **TC**: the cue has its own time, as every cue did until now. **F/O With**: the cue goes **TRIGDELAY** seconds after the cue it follows. **F/O After**: the cue goes after the fade of the cue it follows, plus **TRIGDELAY** seconds. |
+| **TRIGDELAY** | The delay in seconds, from 0 to 3600 (a comma works as the decimal point; empty is 0). It is blank, and Tab goes past it, for a TC cue. |
+
+- The cue a cue follows is the one right before it on the same track and of the same cue
+  type. The first cue of a type has none, so its TRIGGER offers only TC.
+- *F/O After* waits for the longer of the cue's fade up and fade down. If that cue's fade is
+  `+` (fade to the next cue), it counts as no fade.
+- A follower is always at least one frame after the cue it follows, and it never goes past
+  the next cue of the same type that is not a follower: it stops one frame before it.
+  Several followers that are squeezed together stay one frame apart.
+- Choosing F/O With or F/O After for a cue that already has a time sets TRIGDELAY to the
+  distance it has now, so the cue does not move. Choosing TC again leaves it where it is.
+- Delete the cue a cue follows and the follower becomes a TC cue, where it was.
+- Drag or nudge a follower while the cue it follows stays put, and its TRIGDELAY changes to
+  the new place; drag it before or onto that cue and it becomes a TC cue. Move both
+  together and the delay stays.
+- A new cue put between a cue and its follower becomes what the follower follows.
+  A pasted follower follows the cue before the place it is pasted at, or becomes a TC cue
+  if there is none. **Import Cues…** always makes TC cues, and **Export Cues…** writes the
+  time each cue is at, in the TIME column.
+- On the waveform, a line joins each follower to the cue it follows, in the cue type's
+  colour.
+- The two cells are not edited in [Show Mode](#show-mode), like the other cells.
+
 ### Keys for cues, copy and paste
 
 - **1 to 9 and 0** drop a cue of the first ten shown types at the playhead. Holding a key

@@ -4,16 +4,16 @@ A Cuebo project is one UTF-8 JSON file with the `.cuebo` extension. It holds tra
 cue types and cues. It does not hold audio: tracks point at audio files by path.
 
 The code that reads and writes it is the `cuebo-project` crate (`crates/project`). A
-complete example of the current version is `fixtures/project-v2.cuebo`; the version 1 file
-[`fixtures/project-v1.cuebo`](../fixtures/project-v1.cuebo) is kept to test that old files
-still open.
+complete example of the current version is
+[`fixtures/project-v3.cuebo`](../fixtures/project-v3.cuebo); the version 1 and 2 files are kept
+to test that old files still open.
 
 ## Shape
 
 ```json
 {
   "format": "cuebo-project",
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "tracks": [ … ],
   "cueTypes": [ … ],
   "cues": [ … ]
@@ -23,7 +23,7 @@ still open.
 | Field | Type | Notes |
 |---|---|---|
 | `format` | string | Always `"cuebo-project"`. A file without it is not a Cuebo project. |
-| `schemaVersion` | whole number ≥ 1 | `2` today. See [Versions](#versions). |
+| `schemaVersion` | whole number ≥ 1 | `3` today. See [Versions](#versions). |
 | `tracks` | list of [track](#track) | In show order. |
 | `cueTypes` | list of [cue type](#cue-type) | In display order. |
 | `cues` | list of [cue](#cue) | |
@@ -127,7 +127,8 @@ A new project has seven: Lighting, Sound, Video, Pyro, Choreo, Notes, Standby.
   "fadeUp": 1.0,
   "fadeDown": 2.0,
   "fadeToNext": false,
-  "note": "check level"
+  "note": "check level",
+  "trigger": null
 }
 ```
 
@@ -143,6 +144,11 @@ A new project has seven: Lighting, Sound, Video, Pyro, Choreo, Notes, Standby.
 | `fadeDown` | number or `null` | Seconds, zero or more. |
 | `fadeToNext` | boolean | |
 | `note` | string | |
+| `trigger` | `null` or object | `null` is a TC cue, with a time of its own. Otherwise `{ "kind": "withPrevious" \| "afterPrevious", "delaySeconds": n }`: a [follow-on cue](user-guide.md#follow-on-cues). `delaySeconds` is a finite number from 0 to 3600; another value, or another `kind`, makes the file invalid. Added in version 3. |
+
+`frame` is always the cue's position, also for a follow-on cue: Cuebo works it out from the
+cue it follows when the cue or that cue changes, and writes the result. Only the app places a
+follower; a reader of the file does not need to work anything out.
 
 ## Reading a file
 
@@ -175,14 +181,18 @@ compares well in version control.
 one. An old build refuses a newer file outright, without trying to make sense of it.
 
 - **Version 1** was the first. It had no `endOfTrack` on a track.
+- **Version 3** adds `trigger` to every cue, for follow-on cues. Version 3 exists because a
+  build that only knows version 2 would drop the field when it saved, and with it which
+  cues follow which, so that moving a cue would no longer move its followers; a version 3
+  file is refused by such a build.
 - **Version 2** adds `endOfTrack` to every track. Version 2 exists because a version 1
   build would drop the field when it saved, and with it the track's choice of what to do
   at its end; so a version 2 file is refused by a build that only knows version 1.
 
-A version 1 file opens as it is: a track without `endOfTrack` reads as `null`. Cuebo
-always saves the file as version 2, so a version 1 project is upgraded the first time it
-is saved, with nothing else changed. There is no downgrade: open a version 2 file in an
-older Cuebo and it says *This project was made by a newer version of Cuebo.*
+A version 1 or 2 file opens as it is: a track without `endOfTrack`, or a cue without
+`trigger`, reads as `null`. Cuebo always saves the file as version 3, so an older project is
+upgraded the first time it is saved, with nothing else changed. There is no downgrade: open
+a version 3 file in an older Cuebo and it says *This project was made by a newer version of Cuebo.*
 
 ## Templates
 
