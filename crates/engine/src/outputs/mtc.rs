@@ -385,6 +385,14 @@ mod tests {
         (sender, sent)
     }
 
+    // A slow machine runs the sender late; wait for what it sends instead of a fixed time.
+    fn wait_for_sent(sent: &Sent, count: usize) {
+        let until = Instant::now() + Duration::from_secs(2);
+        while sent.lock().unwrap().len() < count && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
     fn feed(map: &Arc<TimeMap>, offset_frames: i32) -> Feed {
         Feed {
             map: map.clone(),
@@ -514,9 +522,10 @@ mod tests {
             })
         };
         publish();
-        std::thread::sleep(Duration::from_millis(50));
+        wait_for_sent(&sent, 1);
         sender.feed(feed(&map, 10));
         publish();
+        wait_for_sent(&sent, 2);
         std::thread::sleep(Duration::from_millis(50));
         drop(sender);
         let sent = sent.lock().unwrap();
@@ -565,14 +574,17 @@ mod tests {
             "sent before the track was loaded"
         );
         let new_at = 48_000 * 2 + 9;
+        let new = || Anchor {
+            position: new_at,
+            at_nanos: nanos(epoch),
+            playing: false,
+            generation: 2,
+            loads: 2,
+        };
+        map.publish(new());
+        wait_for_sent(&sent, fed + 1);
         for _ in 0..5 {
-            map.publish(Anchor {
-                position: new_at,
-                at_nanos: nanos(epoch),
-                playing: false,
-                generation: 2,
-                loads: 2,
-            });
+            map.publish(new());
             std::thread::sleep(Duration::from_millis(10));
         }
         drop(sender);

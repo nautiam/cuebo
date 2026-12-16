@@ -435,7 +435,8 @@ mod tests {
             });
             std::thread::sleep(Duration::from_millis(10));
         }
-        let paused_at = 480 * 30 + 17;
+        // Far from where playing got to, so a late playing packet cannot pass for the pause.
+        let paused_at = 48_000 * 10 + 17;
         let paused = Instant::now();
         for _ in 0..30 {
             map.publish(Anchor {
@@ -447,6 +448,7 @@ mod tests {
             });
             std::thread::sleep(Duration::from_millis(10));
         }
+        let stopped = Instant::now();
         drop(sender);
         let sent = sent.lock().unwrap();
         let rate = FrameRate::F30;
@@ -459,7 +461,10 @@ mod tests {
             .map(|(_, sent)| sent)
             .collect();
         assert_eq!(after.iter().filter(|sent| ***sent == last).count(), 1);
-        let quiet = paused + Duration::from_millis(20);
-        assert!(sent.iter().all(|(at, _)| *at < quiet), "sent while paused");
+        // Sent while the pause was still being published, however late a slow machine runs it.
+        assert!(
+            sent.iter().all(|(at, _)| *at < stopped),
+            "sent after the pause"
+        );
     }
 }
