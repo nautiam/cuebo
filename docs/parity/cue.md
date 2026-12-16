@@ -1,6 +1,6 @@
 # Đối chiếu với CuePoints V2: cue, loại cue, nhập/xuất, sao lưu
 
-Phạm vi: các màn hình của kế hoạch 4 (`docs/superpowers/plans/2026-12-15-cues-and-exchange.md`). Nguồn là tài liệu công khai của CuePoints, đọc ngày 2026-12-15, mô tả lại bằng lời của dự án. "Không nêu" nghĩa là các trang đã đọc không nói tới.
+Phạm vi: các màn hình của kế hoạch 4 (`docs/superpowers/plans/2026-12-15-cues-and-exchange.md`), cập nhật cho cue nối tiếp, xuất file âm thanh và marker Reaper (kế hoạch 7) và xuất ChamSys MagicQ (kế hoạch 8). Nguồn là tài liệu công khai của CuePoints, đọc ngày 2026-12-15, mô tả lại bằng lời của dự án. "Không nêu" nghĩa là các trang đã đọc không nói tới.
 
 Cột "Cuebo" là hành vi đã xây ở kế hoạch 4 (soát lại theo bản đã xây ngày 2026-12-16, Task 18). Trạng thái: `giống`, `khác có chủ ý`, `giả định` (họ không nêu, Cuebo tự chọn; ghi ở `docs/known-differences.md`), `về sau`. Bảng đã được soát lại với chín trang nguồn ngày 2026-12-15 (112 dòng; các chỗ lệch đã sửa, ba giá trị mặc định đổi theo tài liệu của họ). Các dòng khớp với cái đã xây; chỗ còn phải thử trên Windows, macOS và bản desktop Linux nằm ở `docs/roadmap.md`, mục câu hỏi còn mở.
 
@@ -15,6 +15,7 @@ Nguồn:
 - [backup]: https://cuepoints.com/docs/backup
 - [playback]: https://cuepoints.com/docs/playback
 - [tracks]: https://cuepoints.com/docs/tracks-media
+- [chamsys]: https://docs.cuepoints.com/chamsys (chỉ phần bố cục cửa sổ xuất, theo ghi chép trong `chamsys-research.md` mục 5; trang nhắc tới một trang "AVO & Reaper" riêng, chưa đọc)
 
 Chưa đọc: audio-output, osc, recording, collaboration, licences. Đọc khi làm kế hoạch có tính năng tương ứng.
 
@@ -53,7 +54,10 @@ Chưa đọc: audio-output, osc, recording, collaboration, licences. Đọc khi 
 | Bấm vào chỗ trống trên waveform | Không nêu | Dời kim phát và bỏ chọn cue | giả định |
 | Hai cue cùng loại trên cùng một khung | Không nêu | Thả lần hai thì chọn cue đã có, không thêm cue mới | giả định |
 | Thả cue khi kim phát ở trong pre-roll | Không nêu | Cue nằm ở khung đầu của nhạc | giả định |
-| Cue nối tiếp (TRIGGER, TRIGDELAY) | Có [cues] | Chưa có | về sau |
+| Cue nối tiếp (TRIGGER, TRIGDELAY): một cue có thể là TC, F/O With hoặc F/O After | Có [cues] | Có; vị trí tính theo cue liền trước cùng track và cùng loại, và đi theo khi cue đó dời | giống |
+| F/O After chờ hết fade của cue neo rồi mới cộng độ trễ | Có [cues] | Có; lấy fade dài hơn trong fade lên và fade xuống, fade tới cue kế (`+`) tính là không có | giống |
+| Cue nối tiếp không vượt cue kế cùng loại; xóa cue neo thì thành cue TC; cue đầu tiên của loại chỉ có TC | Không nêu | Có; vị trí cách cue neo ít nhất một khung và dừng một khung trước cue kế không phải cue nối tiếp; các trường hợp tự chọn khác ở `docs/known-differences.md` | giả định |
+| Vạch nối từ cue nối tiếp tới cue neo trên waveform | Không nêu | Có, cùng màu loại cue | giả định |
 
 ## Bảng cue
 
@@ -61,7 +65,8 @@ Chưa đọc: audio-output, osc, recording, collaboration, licences. Đọc khi 
 |---|---|---|---|
 | Cột luôn hiện: TIME, CUE TYPE (theo màu loại), LABEL (giãn theo chỗ trống) | Có [cues] | Có | giống |
 | Cột tùy chọn: CUE (số cue, cho thập phân, đứng đầu), FADE, NOTE | Có [cues] | Có | giống |
-| Cột OSC, COMMAND, TRIGGER/TRIGDELAY | Có [cues] | Chưa có | về sau |
+| Cột OSC, COMMAND | Có [cues] | Chưa có | về sau |
+| Cột TRIGGER, TRIGDELAY | Có [cues] | Có; một công tắc trong Settings > Cues bật cả hai, tắt sẵn; ô TRIGDELAY của cue TC để trống và Tab đi qua | giống |
 | Bật/tắt và kéo sắp xếp cột trong Settings; Reset order, Reset widths (mỗi nút không đụng tới thứ kia, cũng không đụng việc ẩn/hiện) | Có [cues] | Có; sắp xếp bằng nút lên xuống | giống |
 | Bật tắt nhanh cột CUE và FADE từ menu Tools | Có [cues] | Không; bật tắt trong Settings > Cues | khác có chủ ý |
 | Cột nào hiện mặc định | Không nêu; trang nói đa số người dùng để CUE, FADE và NOTE, thứ tự gốc là FADE rồi NOTE [cues] | CUE, FADE, NOTE đều hiện, theo thứ tự đó | giả định |
@@ -189,9 +194,14 @@ Chưa đọc: audio-output, osc, recording, collaboration, licences. Đọc khi 
 | Track không có cue nào để ghi | Không nêu | Không tạo file; nút Export tắt khi không còn gì để ghi | giả định |
 | File đã có trong thư mục khi mỗi track một file | Không nêu | Nêu tên trong một câu hỏi, chỉ thay khi đồng ý | giả định |
 | Xuất không đổi dự án | Không nêu | Không là bước undo, không đánh dấu dự án đã đổi | giả định |
-| Tự đánh số cue lúc xuất, đặt màu cue theo loại | Có, ở định dạng bàn điều khiển có hỗ trợ [export] | Chưa có | về sau |
-| Xuất sang bàn điều khiển và phần mềm khác | Có, nhiều định dạng [export] | Chưa có | về sau |
-| Xuất file âm thanh kèm LTC | Có [import] | Chưa có | về sau |
+| Tự đánh số cue lúc xuất, đặt màu cue theo loại | Có, ở định dạng bàn điều khiển có hỗ trợ [export] | Chưa có đặt màu; ở file MagicQ số cue nằm đầu tên vì MagicQ tự đánh số | về sau |
+| Xuất sang bàn điều khiển và phần mềm khác | Có, nhiều định dạng [export] | Có hai định dạng: ChamSys MagicQ và marker Reaper (hai dòng dưới); các bàn khác chưa | về sau |
+| Xuất cho ChamSys MagicQ: cùng hộp thoại, chọn loại cue và track, một file chung hoặc mỗi track một file | Có, ghi ra "MagicQ Cuelist CSV"; nhập trong MagicQ bằng Cue Stack, View TC, Import TC Timings [chamsys] | Có, "ChamSys MagicQ (CSV)"; nhập cùng đường đó | giống |
+| Bố cục file ChamSys | Không nêu | Tiêu đề `Timecode,Name,Comment,Options`, rồi `hh:mm:ss.cc` (đã cộng offset), tên tối đa 15 byte, comment tối đa 159 byte, UTF-8 không BOM; đo bằng cách nhập vào MagicQ 1.9.8.3 (Demo Mode), chưa thử Frame Type khác EBU 25 | giả định |
+| Xuất marker cho Reaper | Có, ở trang riêng của họ, chưa đọc [chamsys] | Có, "Reaper markers (CSV)": mỗi cue một marker, giờ tính từ đầu nhạc, không cộng offset hay pre-roll | giả định |
+| Bố cục file Reaper | Không nêu | Cột `#`, `Name`, `Start`, `End`, `Length`, `Start` dạng `m:ss.mmm`; suy từ ảnh chụp cửa sổ Region/Marker Manager trong User Guide của Reaper, chưa thử trên Reaper thật | giả định |
+| Xuất file âm thanh kèm LTC: chỉ LTC, LTC bên trái, LTC bên phải | Có [import] | Có, Export Audio File ở menu dự án, ba kiểu đó | giống |
+| Định dạng file âm thanh xuất | Không nêu | WAV 24 bit, tần số của file nhạc, bắt đầu ở đầu pre-roll, mức LTC theo Settings; hủy hoặc lỗi thì không để lại file | giả định |
 
 ## Sao lưu
 
