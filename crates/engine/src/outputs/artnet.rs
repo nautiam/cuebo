@@ -1,0 +1,462 @@
+//! Art-Net timecode: one packet a frame while playing, one at every break.
+
+use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
+use std::time::Instant;
+
+use timecode::artnet::artnet_timecode_packet;
+use timecode::{frame_at_sample, sample_at_frame, wrap_frame, FrameRate, Timecode};
+
+use super::net::InterfaceInfo;
+use super::sender::{Schedule, TimecodeSender};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArtnetTarget {
+    Broadcast,
+    Unicast(Ipv4Addr),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArtnetConfig {
+    pub enabled: bool,
+    /// By name; `None` lets the system choose.
+    pub interface: Option<String>,
+    pub target: ArtnetTarget,
+    pub offset_frames: i32,
+}
+
+pub trait PacketSink: Send {
+    fn send(&mut self, packet: &[u8; 19]) -> Result<(), String>;
+}
+
+/// Which packet goes out at which engine sample, for one track.
+pub struct ArtnetSchedule {
+    rate: FrameRate,
+    engine_rate: u32,
+    /// Timecode frame at engine sample 0, with the output's offset added.
+    origin: i64,
+    next: i64,
+}
+
+impl ArtnetSchedule {
+    pub fn new(rate: FrameRate, engine_rate: u32, origin_frame: u64, offset_frames: i32) -> Self {
+        ArtnetSchedule {
+            rate,
+            engine_rate,
+            origin: (origin_frame % rate.frames_per_day()) as i64 + i64::from(offset_frames),
+            next: 0,
+        }
+    }
+
+    /// The packet for the frame `position` is in; the next one is the following frame.
+    pub fn locate(&mut self, position: i64) -> [u8; 19] {
+        let frame = frame_at_sample(position, self.engine_rate, self.rate);
+        self.next = frame + 1;
+        self.packet(frame)
+    }
+
+    // Never runs out, so not an `Iterator`: the name is the plan's.
+    #[allow(clippy::should_implement_trait)]
+    pub fn next(&mut self) -> (i64, [u8; 19]) {
+        let frame = self.next;
+        self.next += 1;
+        (
+            sample_at_frame(frame, self.engine_rate, self.rate),
+            self.packet(frame),
+        )
+    }
+
+    fn packet(&self, frame: i64) -> [u8; 19] {
+        let tc = Timecode::from_frame_number(wrap_frame(self.origin + frame, self.rate), self.rate);
+        artnet_timecode_packet(tc, self.rate, 0)
+    }
+}
+
+impl Schedule for ArtnetSchedule {
+    type Packet = [u8; 19];
+
+    fn for_track(rate: FrameRate, engine_rate: u32, origin_frame: u64, offset_frames: i32) -> Self {
+        ArtnetSchedule::new(rate, engine_rate, origin_frame, offset_frames)
+    }
+
+    fn locate_packet(&mut self, position: i64) -> [u8; 19] {
+        self.locate(position)
+    }
+
+    fn next_packet(&mut self) -> (i64, [u8; 19]) {
+        self.next()
+    }
+}
+
+/// The address to bind and the address to send to.
+pub(crate) fn destination(
+    config: &ArtnetConfig,
+    interfaces: &[InterfaceInfo],
+    port: u16,
+) -> Result<(Ipv4Addr, SocketAddrV4), String> {
+    let chosen = match &config.interface {
+        None => None,
+        Some(name) => Some(
+            interfaces
+                .iter()
+                .find(|interface| &interface.name == name)
+                .ok_or_else(|| format!("the network interface {name} is not there"))?,
+        ),
+    };
+    let bind = chosen.map_or(Ipv4Addr::UNSPECIFIED, |interface| interface.address);
+    let to = match config.target {
+        ArtnetTarget::Broadcast => {
+            chosen.map_or(Ipv4Addr::BROADCAST, |interface| interface.broadcast)
+        }
+        ArtnetTarget::Unicast(address) => address,
+    };
+    Ok((bind, SocketAddrV4::new(to, port)))
+}
+
+struct Udp {
+    socket: UdpSocket,
+    to: SocketAddrV4,
+}
+
+impl PacketSink for Udp {
+    fn send(&mut self, packet: &[u8; 19]) -> Result<(), String> {
+        self.socket
+            .send_to(packet, self.to)
+            .map(drop)
+            .map_err(|error| error.to_string())
+    }
+}
+
+/// `None` when Art-Net is off: then no socket is opened.
+pub(crate) fn connect(
+    config: &ArtnetConfig,
+    interfaces: &[InterfaceInfo],
+    port: u16,
+    epoch: Instant,
+) -> Result<Option<TimecodeSender>, String> {
+    if !config.enabled {
+        return Ok(None);
+    }
+    let (bind, to) = destination(config, interfaces, port)?;
+    let socket = UdpSocket::bind((bind, 0)).map_err(|error| error.to_string())?;
+    if config.target == ArtnetTarget::Broadcast {
+        socket
+            .set_broadcast(true)
+            .map_err(|error| error.to_string())?;
+    }
+    start_sender(Box::new(Udp { socket, to }), epoch)
+        .map(Some)
+        .map_err(|error| error.to_string())
+}
+
+pub(crate) fn start_sender(
+    mut sink: Box<dyn PacketSink>,
+    epoch: Instant,
+) -> std::io::Result<TimecodeSender> {
+    let send = Box::new(move |packet: &[u8; 19]| sink.send(packet));
+    TimecodeSender::start::<ArtnetSchedule>("cuebo-artnet", send, epoch)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::outputs::sender::Feed;
+    use crate::timemap::{Anchor, TimeMap};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+    use timecode::artnet::ARTNET_PORT;
+
+    const SR: u32 = 48_000;
+
+    fn frame(tc: &str, rate: FrameRate) -> u64 {
+        Timecode::parse(tc, rate)
+            .unwrap()
+            .to_frame_number(rate)
+            .unwrap()
+    }
+
+    fn packet(frame: i64, rate: FrameRate) -> [u8; 19] {
+        let tc = Timecode::from_frame_number(wrap_frame(frame, rate), rate);
+        artnet_timecode_packet(tc, rate, 0)
+    }
+
+    fn timecode_of(packet: &[u8]) -> (u8, u8, u8, u8) {
+        (packet[17], packet[16], packet[15], packet[14])
+    }
+
+    #[test]
+    fn one_packet_per_frame_with_the_frame_timecode() {
+        for rate in FrameRate::ALL {
+            let origin = frame("01:00:00:00", rate) as i64;
+            let mut schedule = ArtnetSchedule::new(rate, SR, origin as u64, 0);
+            assert_eq!(schedule.locate(0), packet(origin, rate), "{rate:?}");
+            for i in 1.. {
+                let (position, sent) = schedule.next();
+                if position > 3 * i64::from(SR) {
+                    break;
+                }
+                assert_eq!(position, sample_at_frame(i, SR, rate), "{rate:?} {i}");
+                assert_eq!(sent, packet(origin + i, rate), "{rate:?} {i}");
+            }
+        }
+    }
+
+    #[test]
+    fn locate_reports_the_position_once() {
+        let rate = FrameRate::F25;
+        let origin = frame("10:00:00:00", rate) as i64;
+        for at in [
+            sample_at_frame(40, SR, rate),
+            sample_at_frame(40, SR, rate) + 123,
+        ] {
+            let mut schedule = ArtnetSchedule::new(rate, SR, origin as u64, 0);
+            assert_eq!(schedule.locate(at), packet(origin + 40, rate));
+            assert_eq!(
+                schedule.next(),
+                (sample_at_frame(41, SR, rate), packet(origin + 41, rate))
+            );
+        }
+    }
+
+    #[test]
+    fn offset_frames_shift_and_wrap() {
+        let rate = FrameRate::F30;
+        let mut schedule = ArtnetSchedule::new(rate, SR, frame("23:59:59:29", rate), 2);
+        assert_eq!(schedule.locate(0), packet(1, rate));
+        let mut schedule = ArtnetSchedule::new(rate, SR, 0, -1);
+        assert_eq!(
+            schedule.locate(0),
+            packet(frame("23:59:59:29", rate) as i64, rate)
+        );
+    }
+
+    #[test]
+    fn pre_roll_counts_up_like_ltc() {
+        let rate = FrameRate::F2997Df;
+        let origin = frame("01:00:00:00", rate) as i64;
+        let mut schedule = ArtnetSchedule::new(rate, SR, origin as u64, 0);
+        let start = -2 * i64::from(SR) + 123;
+        let first = frame_at_sample(start, SR, rate);
+        assert_eq!(schedule.locate(start), packet(origin + first, rate));
+        let mut position = start;
+        for i in 1..=90 {
+            let (at, sent) = schedule.next();
+            assert!(at > position);
+            position = at;
+            assert_eq!(sent, packet(origin + first + i, rate));
+            assert_eq!(frame_at_sample(at, SR, rate), first + i);
+        }
+        assert!(position > 0, "the count reached the music");
+    }
+
+    fn en0() -> Vec<InterfaceInfo> {
+        vec![InterfaceInfo {
+            name: "en0".into(),
+            address: Ipv4Addr::new(192, 168, 1, 10),
+            broadcast: Ipv4Addr::new(192, 168, 1, 255),
+        }]
+    }
+
+    fn config(interface: Option<&str>, target: ArtnetTarget) -> ArtnetConfig {
+        ArtnetConfig {
+            enabled: true,
+            interface: interface.map(str::to_string),
+            target,
+            offset_frames: 0,
+        }
+    }
+
+    #[test]
+    fn broadcast_uses_the_interface_broadcast_address() {
+        let chosen = config(Some("en0"), ArtnetTarget::Broadcast);
+        assert_eq!(
+            destination(&chosen, &en0(), ARTNET_PORT),
+            Ok((
+                Ipv4Addr::new(192, 168, 1, 10),
+                SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 255), 6454)
+            ))
+        );
+    }
+
+    #[test]
+    fn broadcast_without_an_interface_is_limited_broadcast() {
+        let any = config(None, ArtnetTarget::Broadcast);
+        assert_eq!(
+            destination(&any, &en0(), ARTNET_PORT),
+            Ok((
+                Ipv4Addr::UNSPECIFIED,
+                SocketAddrV4::new(Ipv4Addr::BROADCAST, 6454)
+            ))
+        );
+    }
+
+    #[test]
+    fn unicast_goes_to_the_address() {
+        let to = Ipv4Addr::new(10, 0, 0, 5);
+        assert_eq!(
+            destination(
+                &config(None, ArtnetTarget::Unicast(to)),
+                &en0(),
+                ARTNET_PORT
+            ),
+            Ok((Ipv4Addr::UNSPECIFIED, SocketAddrV4::new(to, 6454)))
+        );
+        assert_eq!(
+            destination(
+                &config(Some("en0"), ArtnetTarget::Unicast(to)),
+                &en0(),
+                ARTNET_PORT
+            ),
+            Ok((Ipv4Addr::new(192, 168, 1, 10), SocketAddrV4::new(to, 6454)))
+        );
+    }
+
+    #[test]
+    fn a_vanished_interface_is_an_error() {
+        for target in [
+            ArtnetTarget::Broadcast,
+            ArtnetTarget::Unicast(Ipv4Addr::LOCALHOST),
+        ] {
+            assert!(destination(&config(Some("eth9"), target), &en0(), ARTNET_PORT).is_err());
+            let gone = connect(&config(Some("eth9"), target), &en0(), 1, Instant::now());
+            assert!(gone.is_err());
+        }
+    }
+
+    fn feed(map: &Arc<TimeMap>) -> Feed {
+        Feed {
+            map: map.clone(),
+            engine_rate: SR,
+            track: Some((FrameRate::F30, 0)),
+            offset_frames: 0,
+            loads: 0,
+        }
+    }
+
+    fn nanos(epoch: Instant) -> u64 {
+        epoch.elapsed().as_nanos() as u64
+    }
+
+    fn listener() -> (UdpSocket, u16) {
+        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_millis(50)))
+            .unwrap();
+        let port = socket.local_addr().unwrap().port();
+        (socket, port)
+    }
+
+    fn received(socket: &UdpSocket) -> Vec<Vec<u8>> {
+        let mut packets = Vec::new();
+        let mut buffer = [0u8; 64];
+        while let Ok(length) = socket.recv(&mut buffer) {
+            packets.push(buffer[..length].to_vec());
+        }
+        packets
+    }
+
+    #[test]
+    fn packets_arrive_over_loopback() {
+        let (socket, port) = listener();
+        let epoch = Instant::now();
+        let map = Arc::new(TimeMap::default());
+        let unicast = config(None, ArtnetTarget::Unicast(Ipv4Addr::LOCALHOST));
+        let sender = connect(&unicast, &[], port, epoch).unwrap().unwrap();
+        sender.feed(feed(&map));
+        let began = nanos(epoch) + 20_000_000;
+        for k in 0..100u64 {
+            map.publish(Anchor {
+                position: 480 * k as i64,
+                at_nanos: began + k * 10_000_000,
+                playing: true,
+                generation: 1,
+                loads: 0,
+            });
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        drop(sender);
+        let packets = received(&socket);
+        assert!(
+            (28..=32).contains(&packets.len()),
+            "{} packets",
+            packets.len()
+        );
+        let rate = FrameRate::F30;
+        for (i, sent) in packets.iter().enumerate() {
+            assert_eq!(&sent[..8], b"Art-Net\0");
+            assert_eq!(
+                timecode_of(sent),
+                timecode_of(&packet(i as i64, rate)),
+                "packet {i}"
+            );
+        }
+    }
+
+    #[test]
+    fn disabled_sends_nothing() {
+        let (socket, port) = listener();
+        let off = ArtnetConfig {
+            enabled: false,
+            ..config(None, ArtnetTarget::Unicast(Ipv4Addr::LOCALHOST))
+        };
+        let sender = connect(&off, &[], port, Instant::now()).unwrap();
+        assert!(sender.is_none());
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(received(&socket).is_empty());
+    }
+
+    type Sent = Arc<Mutex<Vec<(Instant, [u8; 19])>>>;
+
+    struct Recorder(Sent);
+
+    impl PacketSink for Recorder {
+        fn send(&mut self, packet: &[u8; 19]) -> Result<(), String> {
+            self.0.lock().unwrap().push((Instant::now(), *packet));
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn pause_sends_one_last_packet() {
+        let epoch = Instant::now();
+        let map = Arc::new(TimeMap::default());
+        let sent: Sent = Arc::default();
+        let sender = start_sender(Box::new(Recorder(sent.clone())), epoch).unwrap();
+        sender.feed(feed(&map));
+        for k in 0..30u64 {
+            map.publish(Anchor {
+                position: 480 * k as i64,
+                at_nanos: nanos(epoch),
+                playing: true,
+                generation: 1,
+                loads: 0,
+            });
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let paused_at = 480 * 30 + 17;
+        let paused = Instant::now();
+        for _ in 0..30 {
+            map.publish(Anchor {
+                position: paused_at,
+                at_nanos: nanos(epoch),
+                playing: false,
+                generation: 2,
+                loads: 0,
+            });
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        drop(sender);
+        let sent = sent.lock().unwrap();
+        let rate = FrameRate::F30;
+        let last = packet(frame_at_sample(paused_at, SR, rate), rate);
+        assert!(sent.len() > 5, "{} packets while playing", sent.len());
+        assert_eq!(sent.last().unwrap().1, last);
+        let after: Vec<&[u8; 19]> = sent
+            .iter()
+            .filter(|(at, _)| *at >= paused)
+            .map(|(_, sent)| sent)
+            .collect();
+        assert_eq!(after.iter().filter(|sent| ***sent == last).count(), 1);
+        let quiet = paused + Duration::from_millis(20);
+        assert!(sent.iter().all(|(at, _)| *at < quiet), "sent while paused");
+    }
+}

@@ -8,6 +8,7 @@ description = "Cuebo's playback core: music in memory, LTC locked to it sample b
 [dependencies]
 cuebo-media = { path = "../media" }
 timecode = { path = "../timecode" }
+if-addrs = "0.16"
 rubato = "5"
 ringbuf = "0.6"
 # `realtime` raises the audio thread to real-time priority.

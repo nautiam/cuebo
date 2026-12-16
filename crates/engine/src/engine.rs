@@ -13,12 +13,16 @@ use std::time::{Duration, Instant};
 
 use ringbuf::traits::{Consumer, Producer, Split};
 use ringbuf::{HeapCons, HeapProd, HeapRb};
+use timecode::artnet::ARTNET_PORT;
 use timecode::ltc::dbfs_to_amplitude;
 use timecode::FrameRate;
 
 use crate::core::{Command, Core, LoadedTrack, Snapshot, Status};
 use crate::media::{load_media, Media, MediaError, MediaInfo};
-use crate::outputs::mtc::{self, Feed, MtcConfig, MtcSender};
+use crate::outputs::artnet::{self, ArtnetConfig};
+use crate::outputs::mtc::{self, MtcConfig};
+use crate::outputs::net;
+use crate::outputs::sender::{Feed, TimecodeSender};
 use crate::route::{ChannelSource, MAX_CHANNELS};
 use crate::silent::{Silent, SILENT_CHANNELS, SILENT_RATE};
 use crate::timemap::{Anchor, SeqCell, Smoother, TimeMap};
@@ -142,6 +146,14 @@ fn output_change<K: PartialEq>(
         }
         _ => Change::Reopen,
     }
+}
+
+fn artnet_change(running: bool, old: Option<&ArtnetConfig>, new: &ArtnetConfig) -> Change {
+    let key = |config: &ArtnetConfig| {
+        let place = (config.interface.clone(), config.target);
+        (config.enabled, place, config.offset_frames)
+    };
+    output_change(running, old.map(key), key(new))
 }
 
 fn mtc_change(running: bool, old: Option<&MtcConfig>, new: &MtcConfig) -> Change {
@@ -428,6 +440,7 @@ enum Message {
     Levels(Levels),
     SetDevice(Option<String>, Sender<()>),
     Mtc(MtcConfig),
+    Artnet(ArtnetConfig),
     Loaded {
         id: u64,
         result: Result<(Media, MediaInfo), MediaError>,
@@ -576,6 +589,10 @@ impl Engine {
         self.send(Message::Mtc(config));
     }
 
+    pub fn set_artnet(&self, config: ArtnetConfig) {
+        self.send(Message::Artnet(config));
+    }
+
     /// Real MIDI output ports, by name.
     pub fn midi_ports(&self) -> Vec<String> {
         mtc::port_names()
@@ -688,9 +705,12 @@ struct Control {
     return_to_start: bool,
     device_problem: Option<Problem>,
     media_problem: Option<Problem>,
-    mtc: Option<MtcSender>,
+    mtc: Option<TimecodeSender>,
     mtc_config: Option<MtcConfig>,
     mtc_state: OutputState,
+    artnet: Option<TimecodeSender>,
+    artnet_config: Option<ArtnetConfig>,
+    artnet_state: OutputState,
     status: EngineStatus,
     watch: Watchdog,
     /// Starts as the state the engine starts in, which is no change to report.
@@ -739,6 +759,9 @@ impl Control {
             media_problem: None,
             mtc: None,
             mtc_config: None,
+            artnet: None,
+            artnet_config: None,
+            artnet_state: OutputState::Off,
             mtc_state: OutputState::Off,
             status: parts.status,
             watch: Watchdog::new(epoch),
@@ -820,6 +843,7 @@ impl Control {
                 let _ = done.send(());
             }
             Message::Mtc(config) => self.set_mtc(config),
+            Message::Artnet(config) => self.set_artnet(config),
             Message::Loaded { id, result } => self.loaded(id, result),
             Message::Shutdown => {}
         }
@@ -845,7 +869,7 @@ impl Control {
                 .as_ref()
                 .and_then(|config| config.port.clone());
             let started = mtc::open_port(port.as_deref()).and_then(|sink| {
-                MtcSender::start(sink, self.epoch).map_err(|error| error.to_string())
+                mtc::start_sender(sink, self.epoch).map_err(|error| error.to_string())
             });
             match started {
                 Ok(sender) => {
@@ -859,9 +883,45 @@ impl Control {
         self.publish_status();
     }
 
+    fn set_artnet(&mut self, config: ArtnetConfig) {
+        let change = artnet_change(self.artnet.is_some(), self.artnet_config.as_ref(), &config);
+        self.artnet_config = Some(config.clone());
+        match change {
+            Change::Nothing => return,
+            Change::Refeed => {
+                self.feed_artnet();
+                return;
+            }
+            Change::Reopen => {}
+        }
+        self.artnet = None;
+        self.artnet_state = OutputState::Off;
+        match artnet::connect(&config, &net::interfaces(), ARTNET_PORT, self.epoch) {
+            Ok(Some(sender)) => {
+                self.artnet = Some(sender);
+                self.artnet_state = OutputState::Running;
+                self.feed_artnet();
+            }
+            Ok(None) => {}
+            Err(why) => self.artnet_state = OutputState::Failed(why),
+        }
+        self.publish_status();
+    }
+
     /// Tells the timecode senders which audio side and track to follow.
     fn feed_senders(&self) {
         self.feed_mtc();
+        self.feed_artnet();
+    }
+
+    fn feed_artnet(&self) {
+        if let Some(sender) = &self.artnet {
+            let offset = self
+                .artnet_config
+                .as_ref()
+                .map_or(0, |config| config.offset_frames);
+            sender.feed(self.feed(offset));
+        }
     }
 
     fn feed_mtc(&self) {
@@ -1213,6 +1273,7 @@ impl Control {
         };
         status.problem = self.device_problem.clone().or(self.media_problem.clone());
         status.mtc = self.mtc_state.clone();
+        status.artnet = self.artnet_state.clone();
         if status == self.status {
             return;
         }
@@ -1252,9 +1313,14 @@ impl Control {
             drop(old);
         }
         self.flush();
-        if let Some(why) = self.mtc.as_ref().and_then(MtcSender::failed) {
+        if let Some(why) = self.mtc.as_ref().and_then(TimecodeSender::failed) {
             self.mtc = None;
             self.mtc_state = OutputState::Failed(why);
+            self.publish_status();
+        }
+        if let Some(why) = self.artnet.as_ref().and_then(TimecodeSender::failed) {
+            self.artnet = None;
+            self.artnet_state = OutputState::Failed(why);
             self.publish_status();
         }
         if let Some(why) = self.device_gone() {
@@ -1414,6 +1480,34 @@ mod tests {
         reopen(true, Some(&old), mtc(true, Some("loopMIDI"), 0));
         reopen(true, Some(&old), mtc(false, None, 0));
         reopen(true, None, mtc(true, None, 0));
+    }
+
+    #[test]
+    fn art_net_reopens_only_for_a_new_interface_or_target() {
+        use crate::outputs::artnet::ArtnetTarget;
+        use std::net::Ipv4Addr;
+        let old = ArtnetConfig {
+            enabled: true,
+            interface: Some("en0".into()),
+            target: ArtnetTarget::Broadcast,
+            offset_frames: 0,
+        };
+        assert_eq!(artnet_change(true, Some(&old), &old), Change::Nothing);
+        let later = ArtnetConfig {
+            offset_frames: 3,
+            ..old.clone()
+        };
+        assert_eq!(artnet_change(true, Some(&old), &later), Change::Refeed);
+        let unicast = ArtnetConfig {
+            target: ArtnetTarget::Unicast(Ipv4Addr::new(10, 0, 0, 5)),
+            ..old.clone()
+        };
+        assert_eq!(artnet_change(true, Some(&old), &unicast), Change::Reopen);
+        let other = ArtnetConfig {
+            interface: None,
+            ..old.clone()
+        };
+        assert_eq!(artnet_change(true, Some(&old), &other), Change::Reopen);
     }
 
     fn quiet_until_gone(watchdog: &mut Watchdog, from: Instant, step: Duration) -> Duration {

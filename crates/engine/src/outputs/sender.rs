@@ -1,0 +1,173 @@
+//! The thread that sends a timecode output on time, following the audio side's time map.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use thread_priority::{set_current_thread_priority, ThreadPriority};
+use timecode::FrameRate;
+
+use crate::timemap::{Smoother, TimeMap};
+
+/// Which packet goes out at which engine sample, for one track.
+pub(crate) trait Schedule: Send + 'static {
+    type Packet: Send + 'static;
+
+    fn for_track(rate: FrameRate, engine_rate: u32, origin_frame: u64, offset_frames: i32) -> Self;
+    /// The packet sent at a break, which also restarts the schedule there.
+    fn locate_packet(&mut self, position: i64) -> Self::Packet;
+    fn next_packet(&mut self) -> (i64, Self::Packet);
+}
+
+/// What the sender follows: the time map of the audio side, and the track it plays.
+pub(crate) struct Feed {
+    pub map: Arc<TimeMap>,
+    pub engine_rate: u32,
+    /// Frame rate and the timecode frame of the music's first sample.
+    pub track: Option<(FrameRate, u64)>,
+    pub offset_frames: i32,
+    /// Tracks sent to the audio side so far: until it has applied them all, its time map
+    /// still shows the old track.
+    pub loads: u64,
+}
+
+const IDLE: Duration = Duration::from_millis(2);
+/// The longest sleep while a packet waits, so that a break is seen soon.
+const LOOK: Duration = Duration::from_millis(4);
+const FAILURES: u32 = 3;
+
+type SendPacket<P> = Box<dyn FnMut(&P) -> Result<(), String> + Send>;
+
+pub(crate) struct TimecodeSender {
+    feeds: Sender<Feed>,
+    stop: Arc<AtomicBool>,
+    failed: Arc<Mutex<Option<String>>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl TimecodeSender {
+    pub(crate) fn start<S: Schedule>(
+        name: &str,
+        send: SendPacket<S::Packet>,
+        epoch: Instant,
+    ) -> std::io::Result<TimecodeSender> {
+        let (feeds, inbox) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let failed = Arc::new(Mutex::new(None));
+        let mut run = Run::<S> {
+            send,
+            inbox,
+            epoch,
+            stop: stop.clone(),
+            failed: failed.clone(),
+        };
+        let thread = thread::Builder::new().name(name.into()).spawn(move || {
+            // Refused: it still runs, at normal priority.
+            let _ = set_current_thread_priority(ThreadPriority::Max);
+            run.run();
+        })?;
+        Ok(TimecodeSender {
+            feeds,
+            stop,
+            failed,
+            thread: Some(thread),
+        })
+    }
+
+    pub(crate) fn feed(&self, feed: Feed) {
+        let _ = self.feeds.send(feed);
+    }
+
+    /// Why the sender gave up, once it has.
+    pub(crate) fn failed(&self) -> Option<String> {
+        self.failed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+impl Drop for TimecodeSender {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+struct Run<S: Schedule> {
+    send: SendPacket<S::Packet>,
+    inbox: Receiver<Feed>,
+    epoch: Instant,
+    stop: Arc<AtomicBool>,
+    failed: Arc<Mutex<Option<String>>>,
+}
+
+impl<S: Schedule> Run<S> {
+    fn run(&mut self) {
+        let mut feed: Option<Feed> = None;
+        let mut schedule: Option<S> = None;
+        let mut smoother = Smoother::new(48_000);
+        let mut generation = None;
+        let mut playing = false;
+        let mut pending: Option<(u64, S::Packet)> = None;
+        let mut failures = 0;
+        while !self.stop.load(Ordering::Acquire) {
+            while let Ok(next) = self.inbox.try_recv() {
+                smoother = Smoother::new(next.engine_rate);
+                schedule = next.track.map(|(rate, origin)| {
+                    S::for_track(rate, next.engine_rate, origin, next.offset_frames)
+                });
+                generation = None;
+                pending = None;
+                feed = Some(next);
+            }
+            let (Some(feed), Some(schedule)) = (&feed, schedule.as_mut()) else {
+                thread::sleep(IDLE);
+                continue;
+            };
+            let anchor = feed.map.read();
+            // Nothing rendered yet, or still the track before this feed's.
+            if anchor.at_nanos == 0 || anchor.loads < feed.loads {
+                thread::sleep(IDLE);
+                continue;
+            }
+            smoother.update(anchor);
+            if generation != Some(anchor.generation) {
+                generation = Some(anchor.generation);
+                playing = anchor.playing;
+                let packet = schedule.locate_packet(anchor.position);
+                pending = Some((anchor.at_nanos, packet));
+            }
+            if pending.is_none() && playing && smoother.generation() == generation {
+                let (position, packet) = schedule.next_packet();
+                pending = Some((smoother.nanos_at(position), packet));
+            }
+            let Some((at, packet)) = &pending else {
+                thread::sleep(IDLE);
+                continue;
+            };
+            let now = self.epoch.elapsed().as_nanos() as u64;
+            if *at > now {
+                let wait = Duration::from_nanos(*at - now).min(LOOK);
+                spin_sleep::sleep(wait);
+                continue;
+            }
+            let sent = (self.send)(packet);
+            pending = None;
+            match sent {
+                Ok(()) => failures = 0,
+                Err(why) => {
+                    failures += 1;
+                    if failures >= FAILURES {
+                        *self.failed.lock().unwrap_or_else(PoisonError::into_inner) = Some(why);
+                        return;
+                    }
+                }
+            }
+        }
+    }
+}

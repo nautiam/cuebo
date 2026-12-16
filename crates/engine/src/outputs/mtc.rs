@@ -1,16 +1,11 @@
 //! MIDI timecode: four quarter frames a frame while playing, one full frame at every break.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex, PoisonError};
-use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use thread_priority::{set_current_thread_priority, ThreadPriority};
 use timecode::mtc::{mtc_full_frame, mtc_quarter_frame, quarter_frame_at_sample};
 use timecode::{frame_at_sample, wrap_frame, FrameRate, Timecode};
 
-use crate::timemap::{Smoother, TimeMap};
+use super::sender::{Schedule, TimecodeSender};
 
 /// The port made on macOS and Linux when no port is chosen.
 pub const VIRTUAL_PORT_NAME: &str = "Cuebo";
@@ -86,159 +81,44 @@ impl MtcSchedule {
     }
 }
 
-/// What the sender follows: the time map of the audio side, and the track it plays.
-pub(crate) struct Feed {
-    pub map: Arc<TimeMap>,
-    pub engine_rate: u32,
-    /// Frame rate and the timecode frame of the music's first sample.
-    pub track: Option<(FrameRate, u64)>,
-    pub offset_frames: i32,
-    /// Tracks sent to the audio side so far: until it has applied them all, its time map
-    /// still shows the old track.
-    pub loads: u64,
-}
-
-const IDLE: Duration = Duration::from_millis(2);
-/// The longest sleep while a message waits, so that a break is seen soon.
-const LOOK: Duration = Duration::from_millis(4);
-const FAILURES: u32 = 3;
-
-pub(crate) struct MtcSender {
-    feeds: Sender<Feed>,
-    stop: Arc<AtomicBool>,
-    failed: Arc<Mutex<Option<String>>>,
-    thread: Option<JoinHandle<()>>,
-}
-
-impl MtcSender {
-    pub(crate) fn start(sink: Box<dyn MidiSink>, epoch: Instant) -> std::io::Result<MtcSender> {
-        let (feeds, inbox) = mpsc::channel();
-        let stop = Arc::new(AtomicBool::new(false));
-        let failed = Arc::new(Mutex::new(None));
-        let mut run = Run {
-            sink,
-            inbox,
-            epoch,
-            stop: stop.clone(),
-            failed: failed.clone(),
-        };
-        let thread = thread::Builder::new()
-            .name("cuebo-mtc".into())
-            .spawn(move || {
-                // Refused: it still runs, at normal priority.
-                let _ = set_current_thread_priority(ThreadPriority::Max);
-                run.run();
-            })?;
-        Ok(MtcSender {
-            feeds,
-            stop,
-            failed,
-            thread: Some(thread),
-        })
-    }
-
-    pub(crate) fn feed(&self, feed: Feed) {
-        let _ = self.feeds.send(feed);
-    }
-
-    /// Why the sender gave up, once it has.
-    pub(crate) fn failed(&self) -> Option<String> {
-        self.failed
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-    }
-}
-
-impl Drop for MtcSender {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Release);
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
-    }
-}
-
-struct Run {
-    sink: Box<dyn MidiSink>,
-    inbox: Receiver<Feed>,
-    epoch: Instant,
-    stop: Arc<AtomicBool>,
-    failed: Arc<Mutex<Option<String>>>,
-}
-
-enum Message {
+/// What goes out at one moment: a full frame at a break, a quarter frame while playing.
+pub(crate) enum MtcMessage {
     Full([u8; 10]),
     Quarter([u8; 2]),
 }
 
-impl Run {
-    fn run(&mut self) {
-        let mut feed: Option<Feed> = None;
-        let mut schedule: Option<MtcSchedule> = None;
-        let mut smoother = Smoother::new(48_000);
-        let mut generation = None;
-        let mut playing = false;
-        let mut pending: Option<(u64, Message)> = None;
-        let mut failures = 0;
-        while !self.stop.load(Ordering::Acquire) {
-            while let Ok(next) = self.inbox.try_recv() {
-                smoother = Smoother::new(next.engine_rate);
-                schedule = next.track.map(|(rate, origin)| {
-                    MtcSchedule::new(rate, next.engine_rate, origin, next.offset_frames)
-                });
-                generation = None;
-                pending = None;
-                feed = Some(next);
-            }
-            let (Some(feed), Some(schedule)) = (&feed, schedule.as_mut()) else {
-                thread::sleep(IDLE);
-                continue;
-            };
-            let anchor = feed.map.read();
-            // Nothing rendered yet, or still the track before this feed's.
-            if anchor.at_nanos == 0 || anchor.loads < feed.loads {
-                thread::sleep(IDLE);
-                continue;
-            }
-            smoother.update(anchor);
-            if generation != Some(anchor.generation) {
-                generation = Some(anchor.generation);
-                playing = anchor.playing;
-                let full = schedule.locate(anchor.position);
-                pending = Some((anchor.at_nanos, Message::Full(full)));
-            }
-            if pending.is_none() && playing && smoother.generation() == generation {
-                let (position, message) = schedule.next();
-                pending = Some((smoother.nanos_at(position), Message::Quarter(message)));
-            }
-            let Some((at, message)) = &pending else {
-                thread::sleep(IDLE);
-                continue;
-            };
-            let now = self.epoch.elapsed().as_nanos() as u64;
-            if *at > now {
-                let wait = Duration::from_nanos(*at - now).min(LOOK);
-                spin_sleep::sleep(wait);
-                continue;
-            }
-            let sent = match message {
-                Message::Full(bytes) => self.sink.send(bytes),
-                Message::Quarter(bytes) => self.sink.send(bytes),
-            };
-            pending = None;
-            match sent {
-                Ok(()) => failures = 0,
-                Err(why) => {
-                    failures += 1;
-                    if failures >= FAILURES {
-                        *self.failed.lock().unwrap_or_else(PoisonError::into_inner) = Some(why);
-                        return;
-                    }
-                }
-            }
+impl MtcMessage {
+    fn bytes(&self) -> &[u8] {
+        match self {
+            MtcMessage::Full(bytes) => bytes,
+            MtcMessage::Quarter(bytes) => bytes,
         }
     }
+}
+
+impl Schedule for MtcSchedule {
+    type Packet = MtcMessage;
+
+    fn for_track(rate: FrameRate, engine_rate: u32, origin_frame: u64, offset_frames: i32) -> Self {
+        MtcSchedule::new(rate, engine_rate, origin_frame, offset_frames)
+    }
+
+    fn locate_packet(&mut self, position: i64) -> MtcMessage {
+        MtcMessage::Full(self.locate(position))
+    }
+
+    fn next_packet(&mut self) -> (i64, MtcMessage) {
+        let (position, message) = self.next();
+        (position, MtcMessage::Quarter(message))
+    }
+}
+
+pub(crate) fn start_sender(
+    mut sink: Box<dyn MidiSink>,
+    epoch: Instant,
+) -> std::io::Result<TimecodeSender> {
+    let send = Box::new(move |message: &MtcMessage| sink.send(message.bytes()));
+    TimecodeSender::start::<MtcSchedule>("cuebo-mtc", send, epoch)
 }
 
 #[cfg(feature = "audio")]
@@ -299,7 +179,10 @@ pub(crate) fn port_names() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timemap::Anchor;
+    use crate::outputs::sender::Feed;
+    use crate::timemap::{Anchor, TimeMap};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
     use timecode::mtc::mtc_message_for_quarter;
     use timecode::sample_at_frame;
 
@@ -495,9 +378,9 @@ mod tests {
         }
     }
 
-    fn sender(map: &Arc<TimeMap>, epoch: Instant) -> (MtcSender, Sent) {
+    fn sender(map: &Arc<TimeMap>, epoch: Instant) -> (TimecodeSender, Sent) {
         let sent: Sent = Arc::default();
-        let sender = MtcSender::start(Box::new(Recorder(sent.clone())), epoch).unwrap();
+        let sender = start_sender(Box::new(Recorder(sent.clone())), epoch).unwrap();
         sender.feed(feed(map, 0));
         (sender, sent)
     }

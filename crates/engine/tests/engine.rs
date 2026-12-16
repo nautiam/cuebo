@@ -1,5 +1,6 @@
 //! The engine on its silent clock: real threads, real time, wide margins.
 
+use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -7,8 +8,8 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use cuebo_engine::{
-    Engine, EngineEvent, Loader, Media, MediaError, MediaInfo, MtcConfig, OutputState, Problem,
-    Status, TrackSpec, TransportState,
+    ArtnetConfig, ArtnetTarget, Engine, EngineEvent, Loader, Media, MediaError, MediaInfo,
+    MtcConfig, OutputState, Problem, Status, TrackSpec, TransportState,
 };
 use timecode::FrameRate;
 
@@ -427,4 +428,41 @@ fn a_missing_port_is_reported_not_fatal() {
         sleep(Duration::from_millis(5));
     }
     assert_eq!(engine.status().mtc, OutputState::Off);
+}
+
+fn wait_for_artnet(engine: &Engine, done: impl Fn(&OutputState) -> bool) -> OutputState {
+    let until = Instant::now() + Duration::from_secs(1);
+    while !done(&engine.status().artnet) && Instant::now() < until {
+        sleep(Duration::from_millis(5));
+    }
+    engine.status().artnet
+}
+
+#[test]
+fn art_net_follows_its_settings_and_reports_a_missing_interface() {
+    let (engine, _) = start(Some(slow_loader(Duration::ZERO)));
+    let unicast = ArtnetConfig {
+        enabled: true,
+        interface: None,
+        target: ArtnetTarget::Unicast(Ipv4Addr::LOCALHOST),
+        offset_frames: 0,
+    };
+    engine.set_artnet(ArtnetConfig {
+        interface: Some("no such interface".into()),
+        target: ArtnetTarget::Broadcast,
+        ..unicast.clone()
+    });
+    let failed = wait_for_artnet(&engine, |state| matches!(state, OutputState::Failed(_)));
+    assert!(matches!(failed, OutputState::Failed(_)), "{failed:?}");
+    engine.set_artnet(unicast.clone());
+    let running = wait_for_artnet(&engine, |state| *state == OutputState::Running);
+    assert_eq!(running, OutputState::Running);
+    engine.set_artnet(ArtnetConfig {
+        enabled: false,
+        ..unicast
+    });
+    assert_eq!(
+        wait_for_artnet(&engine, |state| *state == OutputState::Off),
+        OutputState::Off
+    );
 }

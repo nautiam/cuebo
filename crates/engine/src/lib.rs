@@ -19,7 +19,9 @@ pub use engine::{
     Problem, TrackSpec, TransportState,
 };
 pub use media::{load_media, Media, MediaError, MediaInfo, MAX_TRACK_SECONDS};
+pub use outputs::artnet::{ArtnetConfig, ArtnetSchedule, ArtnetTarget, PacketSink};
 pub use outputs::mtc::{MidiSink, MtcConfig, MtcSchedule, VIRTUAL_PORT_NAME};
+pub use outputs::net::{interfaces, InterfaceInfo};
 pub use route::{default_routing, ChannelSource, MAX_CHANNELS};
 pub use timemap::{Anchor, Smoother, TimeMap};
 pub use units::{to_engine, to_track};
