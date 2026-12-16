@@ -715,7 +715,7 @@ struct Control {
     watch: Watchdog,
     /// Starts as the state the engine starts in, which is no change to report.
     reported: Option<TransportState>,
-    reported_at: Instant,
+    next_report: Instant,
 }
 
 impl Control {
@@ -766,7 +766,7 @@ impl Control {
             status: parts.status,
             watch: Watchdog::new(epoch),
             reported,
-            reported_at: epoch,
+            next_report: epoch,
         };
         control.start_silent(None);
         control.publish_status();
@@ -1407,12 +1407,15 @@ impl Control {
         let changed = self.reported.as_ref().is_none_or(|last| {
             last.seq != state.seq || last.status != state.status || last.track_id != state.track_id
         });
-        let due = periodic
-            && state.status == Status::Playing
-            && self.reported_at.elapsed() >= PLAYING_REPORT;
+        let now = Instant::now();
+        let due = periodic && state.status == Status::Playing && now >= self.next_report;
         if changed || due {
             self.reported = Some(state.clone());
-            self.reported_at = Instant::now();
+            self.next_report = if changed {
+                now + PLAYING_REPORT
+            } else {
+                next_report(self.next_report, now)
+            };
             (self.events)(EngineEvent::Transport(state));
         }
     }
@@ -1440,6 +1443,16 @@ fn rate_problem(file_rate: u32, track_rate: u32) -> Problem {
     Problem::Media(format!(
         "the file is {file_rate} Hz but the track says {track_rate} Hz"
     ))
+}
+
+// On a grid, so a late tick does not push every later report back; after a stall, no burst.
+fn next_report(due: Instant, now: Instant) -> Instant {
+    let next = due + PLAYING_REPORT;
+    if next > now {
+        next
+    } else {
+        now + PLAYING_REPORT
+    }
 }
 
 #[cfg(test)]
@@ -1529,6 +1542,40 @@ mod tests {
             assert!(at - from < Duration::from_secs(60));
         }
         at - from
+    }
+
+    fn reports_on(tick: Duration, ticks: u32) -> u32 {
+        let start = Instant::now();
+        let mut due = start;
+        let mut reports = 0;
+        for k in 0..=ticks {
+            let now = start + tick * k;
+            if now >= due {
+                due = next_report(due, now);
+                reports += 1;
+            }
+        }
+        reports
+    }
+
+    #[test]
+    fn playing_reports_keep_50_ms_of_real_time_on_late_ticks() {
+        for tick_ms in [10, 13, 29, 43] {
+            let ticks = 10_000 / tick_ms;
+            let expected = ticks * tick_ms / 50 + 1;
+            let reports = reports_on(Duration::from_millis(u64::from(tick_ms)), ticks);
+            assert!(
+                reports.abs_diff(expected) <= 1,
+                "{tick_ms} ms ticks: {reports} reports, expected {expected}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_stall_does_not_send_a_burst_of_reports() {
+        let start = Instant::now();
+        let woke = start + Duration::from_secs(1);
+        assert_eq!(next_report(start, woke), woke + PLAYING_REPORT);
     }
 
     #[test]

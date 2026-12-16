@@ -152,7 +152,10 @@ fn a_new_device_reloads_the_track_at_its_rate_and_keeps_the_position() {
     wait_for(&engine, |state| state.status == Status::Playing);
     sleep(Duration::from_millis(200));
     let before = engine.state().position_samples;
+    let asked = Instant::now();
     engine.set_device(Some("fake"));
+    // Playback goes on until the switch pauses it; a slow machine stretches that time.
+    let most = before + (asked.elapsed().as_secs_f64() * 48_000.0) as i64 + 2_400;
     let status = engine.status();
     assert_eq!(status.device.map(|device| device.sample_rate), Some(RATE));
     assert_eq!(status.problem, None);
@@ -163,7 +166,7 @@ fn a_new_device_reloads_the_track_at_its_rate_and_keeps_the_position() {
     assert_eq!(*rates.lock().unwrap(), [48_000, RATE]);
     let after = wait_for(&engine, |state| state.status != Status::Playing);
     assert!(
-        (before..before + 7_200).contains(&after.position_samples),
+        (before..=most).contains(&after.position_samples),
         "{before} -> {}",
         after.position_samples
     );

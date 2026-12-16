@@ -110,15 +110,22 @@ fn plays_in_silence_without_a_device() {
         1,
         Some(spec("a", Some(wav("one.wav", 48_000, 1.0)), 48_000, 1.0)),
     );
+    let asked = Instant::now();
     engine.play(2);
     let playing = wait_for(&engine, |state| state.status == Status::Playing);
+    let confirmed = Instant::now();
     assert_eq!((playing.status, playing.seq), (Status::Playing, 2));
     sleep(Duration::from_millis(300));
+    // Bounded by the time that really passed, which a slow machine stretches.
+    let least = confirmed.elapsed();
     let state = engine.state();
+    let most = asked.elapsed();
+    let samples = |time: Duration| (time.as_secs_f64() * 48_000.0) as i64;
+    let slack = 4_800;
     assert_eq!(state.status, Status::Playing);
     assert!(
-        (9_600..=19_200 + 9_600).contains(&state.position_samples),
-        "{}",
+        (samples(least) - slack..=samples(most) + slack).contains(&state.position_samples),
+        "{} after {least:?}..{most:?}",
         state.position_samples
     );
     assert!(engine.status().device.is_none());
@@ -161,18 +168,30 @@ fn playing_reports_position_about_every_50_ms() {
     wait_for(&engine, |state| state.status == Status::Playing);
     let from = Instant::now();
     sleep(Duration::from_millis(600));
+    let to = Instant::now();
     let playing: Vec<_> = transports(&events)
         .into_iter()
-        .filter(|(at, state)| *at >= from && state.status == Status::Playing)
+        .filter(|(at, state)| (from..to).contains(at) && state.status == Status::Playing)
         .collect();
+    // A slow machine stretches the sleep and the control ticks, not the 50 ms of real time.
+    let expected = (to - from).as_secs_f64() / 0.05;
     assert!(
-        (8..=16).contains(&playing.len()),
-        "{} events",
-        playing.len()
+        (playing.len() as f64 - expected).abs() <= 2.0,
+        "{} events in {:?}, expected {expected:.1}",
+        playing.len(),
+        to - from
+    );
+    let mut gaps: Vec<Duration> = playing
+        .windows(2)
+        .map(|pair| pair[1].0 - pair[0].0)
+        .collect();
+    gaps.sort();
+    let median = gaps[gaps.len() / 2];
+    assert!(
+        (Duration::from_millis(30)..=Duration::from_millis(70)).contains(&median),
+        "median gap {median:?}"
     );
     for pair in playing.windows(2) {
-        let gap = pair[1].0 - pair[0].0;
-        assert!(gap <= Duration::from_millis(120), "{gap:?} between events");
         assert!(pair[1].1.position_samples >= pair[0].1.position_samples);
     }
 }
@@ -227,13 +246,15 @@ fn pause_cancels_a_waiting_play() {
 fn a_new_load_cancels_the_old_one() {
     let calls = Arc::new(AtomicUsize::new(0));
     let cancelled = Arc::new(AtomicBool::new(false));
-    let (counted, seen) = (calls.clone(), cancelled.clone());
+    let finished = Arc::new(AtomicBool::new(false));
+    let (counted, seen, done) = (calls.clone(), cancelled.clone(), finished.clone());
     // The first load ignores its cancel flag for a long while: the second must not wait for it.
     let loader: Loader = Arc::new(move |path: &Path, rate, cancel: &AtomicBool| {
         counted.fetch_add(1, Ordering::SeqCst);
         if path == Path::new("slow.wav") {
             sleep(Duration::from_millis(1500));
             seen.store(cancel.load(Ordering::SeqCst), Ordering::SeqCst);
+            done.store(true, Ordering::SeqCst);
             return Err(MediaError::Cancelled);
         }
         Ok(fake(rate, 48_000, 1.0))
@@ -248,7 +269,15 @@ fn a_new_load_cancels_the_old_one() {
         (state.status, state.track_id.as_deref()),
         (Status::Playing, Some("new"))
     );
-    sleep(Duration::from_millis(1600));
+    let until = Instant::now() + Duration::from_secs(5);
+    while !finished.load(Ordering::SeqCst) && Instant::now() < until {
+        sleep(Duration::from_millis(10));
+    }
+    sleep(Duration::from_millis(50));
+    assert!(
+        finished.load(Ordering::SeqCst),
+        "the old load never returned"
+    );
     assert_eq!(engine.state().track_id.as_deref(), Some("new"));
     assert!(engine.status().problem.is_none());
     assert_eq!(calls.load(Ordering::SeqCst), 2);
@@ -294,8 +323,7 @@ fn a_broken_file_is_reported_and_cannot_play() {
     }
     assert!(matches!(engine.status().problem, Some(Problem::Media(_))));
     engine.play(2);
-    sleep(Duration::from_millis(100));
-    let state = engine.state();
+    let state = wait_for(&engine, |state| state.seq == 2);
     assert_eq!((state.status, state.seq), (Status::Stopped, 2));
 
     // A file whose rate is not what the project says is refused the same way.
@@ -303,7 +331,10 @@ fn a_broken_file_is_reported_and_cannot_play() {
     let (engine, _) = start(Some(loader));
     engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 1.0)));
     engine.play(2);
-    sleep(Duration::from_millis(200));
+    let until = Instant::now() + Duration::from_secs(2);
+    while engine.status().problem.is_none() && Instant::now() < until {
+        sleep(Duration::from_millis(5));
+    }
     assert!(matches!(engine.status().problem, Some(Problem::Media(_))));
     assert_eq!(engine.state().status, Status::Stopped);
 }
