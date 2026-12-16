@@ -27,6 +27,7 @@ function withCues(doc: ProjectDocument, typeIndex: number, count: number): Proje
     fadeDown: null,
     fadeToNext: false,
     note: "",
+    trigger: null,
   }));
   return { ...doc, cues };
 }

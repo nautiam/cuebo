@@ -36,6 +36,7 @@ function cue(id: string, typeId: string): Cue {
     fadeDown: null,
     fadeToNext: false,
     note: "",
+    trigger: null,
   };
 }
 

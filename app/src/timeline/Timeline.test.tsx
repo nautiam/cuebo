@@ -187,6 +187,7 @@ function withCue(doc: ProjectDocument, frame: number): ProjectDocument {
     fadeDown: null,
     fadeToNext: false,
     note: "",
+    trigger: null,
   };
   return { ...doc, cues: [cue] };
 }
@@ -229,6 +230,7 @@ function manyCues(doc: ProjectDocument, count: number): ProjectDocument {
     fadeDown: null,
     fadeToNext: false,
     note: "",
+    trigger: null,
   }));
   return { ...doc, cues };
 }

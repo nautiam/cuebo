@@ -49,6 +49,7 @@ function cue(id: string, frame: number, typeId = "light", more: Partial<Cue> = {
     fadeDown: null,
     fadeToNext: false,
     note: "",
+    trigger: null,
     ...more,
   };
 }
@@ -245,6 +246,7 @@ const blank = {
   fadeDown: null,
   fadeToNext: false,
   note: "",
+  trigger: null,
 };
 
 test("pasting into a hidden type or one left out of solo is skipped and counted", () => {
