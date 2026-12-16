@@ -207,6 +207,9 @@ function ArtnetGroup(props: { off: boolean; interfaces: NetworkInterface[]; onRe
   const gone =
     artnet.interface !== null && !interfaces.some((network) => network.name === artnet.interface);
   const valid = isIpv4(address);
+  const saveAddress = () => {
+    if (valid && address !== current().artnet.address) set({ address });
+  };
 
   return (
     <fieldset className="settings-group">
@@ -273,10 +276,11 @@ function ArtnetGroup(props: { off: boolean; interfaces: NetworkInterface[]; onRe
               value={address}
               disabled={off}
               aria-invalid={valid ? undefined : true}
-              onChange={(event) => {
-                const text = event.target.value;
-                setAddress(text);
-                if (isIpv4(text) && text !== current().artnet.address) set({ address: text });
+              onChange={(event) => setAddress(event.target.value)}
+              // Saved only once typed: "192.168.1.2" is a valid address on the way to ".20".
+              onBlur={saveAddress}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") saveAddress();
               }}
             />
           </label>

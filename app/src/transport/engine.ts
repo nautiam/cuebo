@@ -29,6 +29,9 @@ export function createEngineTransport(
   let beforeStart: "stopped" | "paused" = "stopped";
   // The seq of a local pause whose first answer carries the engine's exact position.
   let pauseSeq: number | null = null;
+  // Where a play or a seek while playing began. The engine reports the sample being heard,
+  // which trails it by the output latency, so the playhead waits here instead of stepping back.
+  let holdAt: number | null = null;
   let anchor = { positionSamples: 0, at: 0 };
   const listeners = new Set<(state: TransportState) => void>();
 
@@ -55,6 +58,7 @@ export function createEngineTransport(
   };
   // Held at the end: the engine says when playback stops.
   const guess = () =>
+    holdAt ??
     Math.min(
       anchor.positionSamples + Math.round(((now() - anchor.at) * state.sampleRate) / 1000),
       last(),
@@ -65,6 +69,17 @@ export function createEngineTransport(
     const changed = event.status !== state.status;
     const confirmsPause = pauseSeq !== null && event.seq === pauseSeq;
     if (confirmsPause) pauseSeq = null;
+    if (event.status === "playing" && holdAt !== null) {
+      if (event.positionSamples < holdAt) {
+        set({ status: "playing", positionSamples: holdAt });
+        return;
+      }
+      holdAt = null;
+      anchorAt(event.positionSamples);
+      set({ status: "playing", positionSamples: event.positionSamples });
+      return;
+    }
+    if (event.status !== "playing") holdAt = null;
     if (event.status === "playing") {
       // Corrections under 10 ms are left alone, so the playhead neither shakes nor steps back.
       const off = Math.abs(event.positionSamples - guess());
@@ -103,6 +118,7 @@ export function createEngineTransport(
     load(next) {
       track = next;
       pauseSeq = null;
+      holdAt = null;
       set({
         status: "stopped",
         trackId: next?.id ?? null,
@@ -126,12 +142,14 @@ export function createEngineTransport(
       if (!track || track.frames === 0) return;
       if (state.status === "playing" || state.status === "starting") return;
       startedFrom = state.positionSamples >= last() ? first() : state.positionSamples;
+      holdAt = startedFrom;
       beforeStart = state.status;
       set({ status: "starting" });
       audio.play(nextSeq());
     },
     pause() {
       if (state.status === "starting") {
+        holdAt = null;
         set({ status: beforeStart });
         pauseSeq = nextSeq();
         audio.pause(pauseSeq);
@@ -139,6 +157,7 @@ export function createEngineTransport(
       }
       if (state.status !== "playing") return;
       tick();
+      holdAt = null;
       set({
         status: "paused",
         positionSamples: returnToStart ? startedFrom : state.positionSamples,
@@ -150,6 +169,7 @@ export function createEngineTransport(
       if (Number.isNaN(positionSamples)) return;
       const position = Math.min(Math.max(Math.round(positionSamples), first()), last());
       startedFrom = position;
+      holdAt = state.status === "playing" || state.status === "starting" ? position : null;
       anchorAt(position);
       set({ positionSamples: position });
       audio.seek(nextSeq(), position);

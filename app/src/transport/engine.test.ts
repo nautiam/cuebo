@@ -264,9 +264,65 @@ test("seek while playing moves the guess at once", () => {
   clock = 100;
   fake.transport.seek(48000);
   expect(fake.transport.getState()).toMatchObject({ status: "playing", positionSamples: 48000 });
+  // It waits there until the engine hears the new place, then runs from it.
   clock = 200;
   fake.transport.tick();
+  expect(fake.transport.getState().positionSamples).toBe(48000);
+  fake.emit({ status: "playing", positionSamples: 48000 });
+  clock = 300;
+  fake.transport.tick();
   expect(fake.transport.getState().positionSamples).toBe(48000 + 4800);
+});
+
+// 40 ms of output latency at 48 kHz is 1920 samples.
+test("does not step back behind the start after play", () => {
+  const fake = setup();
+  fake.transport.seek(48000);
+  fake.transport.play();
+  fake.emit({ status: "playing", positionSamples: 46080 });
+  expect(fake.transport.getState()).toMatchObject({ status: "playing", positionSamples: 48000 });
+  clock = 30;
+  fake.transport.tick();
+  expect(fake.transport.getState().positionSamples).toBe(48000);
+  fake.emit({ status: "playing", positionSamples: 47520 });
+  expect(fake.transport.getState().positionSamples).toBe(48000);
+});
+
+test("does not step back behind a seek while playing", () => {
+  const fake = setup();
+  fake.transport.seek(0);
+  playing(fake, 0);
+  clock = 500;
+  fake.transport.tick();
+  fake.transport.seek(48000);
+  fake.emit({ status: "playing", positionSamples: 46080 });
+  expect(fake.transport.getState().positionSamples).toBe(48000);
+  clock = 530;
+  fake.transport.tick();
+  expect(fake.transport.getState().positionSamples).toBe(48000);
+  // An event from before the seek is ignored, as ever.
+  fake.emit({ seq: fake.lastSeq() - 1, status: "playing", positionSamples: 24000 });
+  expect(fake.transport.getState().positionSamples).toBe(48000);
+});
+
+test("moves on once the heard position passes the start", () => {
+  const fake = setup();
+  fake.transport.seek(48000);
+  fake.transport.play();
+  fake.emit({ status: "playing", positionSamples: 46080 });
+  expect(fake.transport.getState().positionSamples).toBe(48000);
+  clock = 60;
+  fake.emit({ status: "playing", positionSamples: 48960 });
+  expect(fake.transport.getState().positionSamples).toBe(48960);
+  clock = 160;
+  fake.transport.tick();
+  expect(fake.transport.getState().positionSamples).toBe(48960 + 4800);
+  // A later pause and play holds at the new start again.
+  fake.transport.pause();
+  fake.emit({ status: "paused", positionSamples: 53760 });
+  fake.transport.play();
+  fake.emit({ status: "playing", positionSamples: 51840 });
+  expect(fake.transport.getState().positionSamples).toBe(53760);
 });
 
 test("follows an engine pause it did not ask for", () => {

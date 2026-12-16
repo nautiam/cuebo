@@ -144,14 +144,13 @@ const NOTICES = {
 
 function EngineNotice({ engine }: { engine: TransportState["engine"] }) {
   const { t } = useTranslation();
-  const reported = useEngineStatus((state) => state.status !== null);
   const problem = useEngineStatus((state) => state.status?.problem ?? null);
   let key: string | null = null;
   if (engine === "mock") key = "transport.noEngine";
-  // Nothing is known about the device until the engine first answers.
-  else if (!reported) key = null;
   else if (problem?.code === "media") key = NOTICES.media;
-  else if (engine === "none") key = NOTICES[problem?.code ?? "noDevice"];
+  // No device and no problem is the engine still opening one (at start-up, or between losing a
+  // device and saying so): only a reported problem is told.
+  else if (engine === "none" && problem) key = NOTICES[problem.code];
   if (!key) return null;
   return (
     <span

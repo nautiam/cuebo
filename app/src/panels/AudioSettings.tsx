@@ -25,14 +25,21 @@ export function defaultRouting(channels: number): ChannelSource[] {
   );
 }
 
-/** One source per channel of `device`: what is saved, with the default routing for the rest. */
+/** The engine's MAX_CHANNELS: channels past it are never played. */
+export const MAX_CHANNELS = 64;
+
+/**
+ * One source per usable channel of `device`, as the engine plays it: the default routing when
+ * nothing is saved for the device, otherwise what is saved, with Mute where the list stops.
+ */
 export function routingFor(
   routes: Routes,
   device: { name: string; channels: number },
 ): ChannelSource[] {
-  const saved = routes[device.name] ?? [];
-  const stock = defaultRouting(device.channels);
-  return stock.map((source, index) => saved[index] ?? source);
+  const channels = Math.min(device.channels, MAX_CHANNELS);
+  const saved = routes[device.name];
+  if (!saved) return defaultRouting(channels);
+  return Array.from({ length: channels }, (_, index) => saved[index] ?? "mute");
 }
 
 export function AudioSettings() {
@@ -147,6 +154,11 @@ export function AudioSettings() {
                 </label>
               );
             })}
+            {open.channels > MAX_CHANNELS ? (
+              <p className="settings-hint">
+                {t("settings.audio.tooManyChannels", { max: MAX_CHANNELS })}
+              </p>
+            ) : null}
           </fieldset>
         ) : null}
       </div>

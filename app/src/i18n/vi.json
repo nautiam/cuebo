@@ -236,6 +236,7 @@
       "inUse": "Đang dùng: {{name}}, {{channels}} kênh, {{rate}} Hz",
       "routing": "Các kênh",
       "channel": "Kênh {{n}}",
+      "tooManyChannels": "Các kênh sau kênh {{max}} không dùng được.",
       "sources": {
         "mute": "Tắt",
         "left": "Nhạc Track kênh trái",

@@ -236,6 +236,7 @@
       "inUse": "In use: {{name}}, {{channels}} channels, {{rate}} Hz",
       "routing": "Channels",
       "channel": "Channel {{n}}",
+      "tooManyChannels": "Channels after {{max}} cannot be used.",
       "sources": {
         "mute": "Mute",
         "left": "Track Audio Left",
