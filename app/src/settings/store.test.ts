@@ -63,3 +63,20 @@ test("saves reach the backend in the order they were made", async () => {
   expect(last?.layout).toEqual({ breakdown: true, timelineShare: 0.5 });
   expect(backend.saved[0]?.layout).toEqual(DEFAULT_SETTINGS.layout);
 });
+
+test("updateSection merges a patch into audioOutput and timecode", async () => {
+  const backend = new MemoryBackend();
+  await initSettings(backend);
+  await updateSection("audioOutput", { volumeDb: -12 });
+  await updateSection("timecode", { ltc: { levelDb: -24, muted: true } });
+  const { settings } = useSettings.getState();
+  expect(settings.audioOutput).toEqual({ ...DEFAULT_SETTINGS.audioOutput, volumeDb: -12 });
+  expect(settings.timecode).toEqual({
+    ...DEFAULT_SETTINGS.timecode,
+    ltc: { levelDb: -24, muted: true },
+  });
+  const saved = await backend.loadSettings();
+  expect(saved.audioOutput.volumeDb).toBe(-12);
+  expect(saved.timecode.ltc).toEqual({ levelDb: -24, muted: true });
+  expect(saved.timecode.mtc).toEqual(DEFAULT_SETTINGS.timecode.mtc);
+});
