@@ -129,12 +129,12 @@ pub fn suggest_offset(ltc: &ChannelLtc, sample_rate: u32, rate: FrameRate) -> Of
 - **Gợi ý offset.** Lấy đoạn đầu, gọi `n` = `first.to_frame_number(rate)` và `s` = `start_sample`.
   - `idx` = biên khung Cuebo gần `s` nhất. Dùng phép làm tròn trên `s × num / (den × sample_rate)` theo số nguyên, không dùng f64.
   - `offset = wrap_frame(n − idx)` và `phase = s − sample_at_frame(idx)`.
-  - Với mỗi đoạn sau, tính offset theo cùng cách. Khác offset đoạn đầu thì đưa `start_sample` của nó vào `jumps` (tối đa 8) và đặt `consistent = false`.
+  - Với mỗi đoạn sau, so theo vị trí, không so offset tính lại. Gọi `n_k` là số khung của khung đầu đoạn và `start_k` là `start_sample` của nó. Vị trí dự kiến là `expected_k = sample_at_frame(n_k − offset_đầu) + phase_đầu`. Nếu `|start_k − expected_k| > nửa khung` thì đoạn đó là nhảy: đưa `start_k` vào `jumps` (tối đa 8) và đặt `consistent = false`. Lý do: phase gần ±nửa khung cộng nhiễu 1 mẫu không được tạo nhảy giả.
 
 - [ ] **Step 1: Viết kiểm thử (đỏ).** Trong `scan.rs` `#[cfg(test)]`, dựng fixture bằng `render_ltc`. Một hàm phụ `ltc(seconds, from_frame, sr, rate, first_sample, level_dbfs) -> Vec<f32>` và một hàm interleave. Tên và khẳng định:
   1. `every_supported_rate_and_sample_rate_is_measured_exactly`: {F24, F25, F2997Df, F30} × {44100, 48000, 96000}, 10 s từ 01:00:00:00, `first_sample = 0`. Ra `rate == Known(r)`, `offset == 01:00:00:00`, `|phase| <= 1`, `runs.len() == 1`, `consistent`.
   2. `a_file_starting_mid_frame_reports_its_phase`: `first_sample` = 37 và = nửa khung. Offset là biên gần nhất, phase đúng ±1 mẫu.
-  3. `leading_silence_is_extrapolated_back_to_sample_zero`: 3,5 s im rồi LTC từ 01:00:00:00 tại 25 fps. `offset == 01:00:00:00 − round(3,5 × 25)` khung, `runs[0].start_sample == 3,5 × sr ± 1`.
+  3. `leading_silence_is_extrapolated_back_to_sample_zero`: 3,5 s im rồi LTC từ 01:00:00:00 tại 25 fps. `offset == 01:00:00:00 − round(3,5 × 25)` khung, `runs[0].start_sample` trễ 0 hoặc 1 khung so với 3,5 × sr (±1 mẫu), vì bộ giải mã cần một khung để bắt nhịp sau im lặng.
   4. `inverted_polarity_gives_the_same_result`.
   5. `quiet_ltc_still_locks`: −6, −18, −40, −60 dBFS. Thêm −60 dBFS cộng nhiễu LCG hạt giống cố định ở −80 dBFS: khóa, `frames` bằng số khung dựng ±1.
   6. `noise_and_music_never_lock`: 60 s nhiễu trắng −20 dBFS với ba hạt giống, và 60 s tổng ba sin 110/220/330 Hz cộng nhiễu: `finish()` rỗng.
