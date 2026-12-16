@@ -1,6 +1,6 @@
 import { numberSeries } from "./cueText";
 import { checkCueTypeName, findCueTypeByName } from "./cueTypes";
-import { anchorsOf, followerGap, MAX_TRIGGER_DELAY_SECONDS } from "./followers";
+import { followerGaps, MAX_TRIGGER_DELAY_SECONDS } from "./followers";
 import type { Cue, CueType, FrameRate, ProjectDocument, Trigger, TriggerKind } from "./model";
 import { frameAtRate } from "./tracks";
 
@@ -166,14 +166,17 @@ export function setCueTrigger(
   kind: TriggerKind | null,
 ): ProjectDocument {
   const editable = editableCueIds(doc, ids);
-  const anchors = kind === null ? new Map<string, Cue>() : anchorsOf(doc, editable);
+  const wanted = new Set(editable);
+  const gaps = kind === null ? new Map<string, number>() : followerGaps(doc, editable, kind);
   const changed = new Map<string, Cue>();
   for (const cue of doc.cues) {
-    if (!editable.includes(cue.id)) continue;
+    if (!wanted.has(cue.id)) continue;
     if (kind === null) {
       if (cue.trigger !== null) changed.set(cue.id, { ...cue, trigger: null });
-    } else if (cue.trigger?.kind !== kind && anchors.has(cue.id)) {
-      const delaySeconds = followerGap(doc, cue.id, kind);
+      continue;
+    }
+    const delaySeconds = gaps.get(cue.id);
+    if (cue.trigger?.kind !== kind && delaySeconds !== undefined) {
       changed.set(cue.id, { ...cue, trigger: { kind, delaySeconds } });
     }
   }

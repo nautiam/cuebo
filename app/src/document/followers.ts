@@ -93,13 +93,29 @@ export function anchorsOf(doc: ProjectDocument, ids: readonly string[]): Map<str
   return anchors;
 }
 
-/** The delay that keeps `cueId` where it is as a follower of `kind`, in seconds; 0 at least. */
+/**
+ * The delay that keeps each of `ids` where it is as a follower of `kind`, in seconds; 0 at least.
+ * Cues with no anchor are left out.
+ */
+export function followerGaps(
+  doc: ProjectDocument,
+  ids: readonly string[],
+  kind: TriggerKind,
+): Map<string, number> {
+  const anchors = anchorsOf(doc, ids);
+  const rates = new Map(doc.tracks.map((track) => [track.id, framesPerSecond(track.frameRate)]));
+  const gaps = new Map<string, number>();
+  for (const cue of doc.cues) {
+    const anchor = anchors.get(cue.id);
+    if (!anchor) continue;
+    const gap = gapSeconds(cue, anchor, kind, rates.get(cue.trackId) ?? framesPerSecond(undefined));
+    gaps.set(cue.id, Math.min(MAX_TRIGGER_DELAY_SECONDS, Math.max(0, gap)));
+  }
+  return gaps;
+}
+
 export function followerGap(doc: ProjectDocument, cueId: string, kind: TriggerKind): number {
-  const cue = doc.cues.find((one) => one.id === cueId);
-  const anchor = anchorsOf(doc, [cueId]).get(cueId);
-  if (!cue || !anchor) return 0;
-  const rate = framesPerSecond(doc.tracks.find((track) => track.id === cue.trackId)?.frameRate);
-  return Math.min(MAX_TRIGGER_DELAY_SECONDS, Math.max(0, gapSeconds(cue, anchor, kind, rate)));
+  return followerGaps(doc, [cueId], kind).get(cueId) ?? 0;
 }
 
 type Groups = Map<string, Map<string, Cue[]>>;
