@@ -11,6 +11,7 @@ export type Action =
   | "previousTrack"
   | "nextTrack"
   | "toggleReturnToStart"
+  | "toggleShowMode"
   | "newTrack"
   | "openProject"
   | "save"
@@ -68,6 +69,7 @@ export const DEFAULT_KEYMAP: Record<Action, string[]> = {
   previousTrack: ["<"],
   nextTrack: [">"],
   toggleReturnToStart: ["R"],
+  toggleShowMode: [],
   newTrack: ["Mod+N"],
   openProject: ["Mod+O"],
   save: ["Mod+S"],

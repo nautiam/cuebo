@@ -4,6 +4,7 @@ import { MemoryBackend } from "../backend/memory";
 import { type BackendErrorCode, DEFAULT_SETTINGS } from "../backend/port";
 import { useDocument } from "../document/store";
 import { useSettings } from "../settings/store";
+import { setShowMode, useShowMode } from "../show/showMode";
 import { sampleProject, startApp } from "../test/app";
 import { useTrackMedia } from "./mediaCache";
 import { useSession } from "./session";
@@ -393,4 +394,50 @@ test("opening another project or starting a new one forgets the backup it came f
   act(() => useDocument.getState().markSaved());
   await act(() => services.lifecycle.closeToStart());
   expect(useSession.getState().backupOf).toBeNull();
+});
+
+function pretendPlaying(services: Awaited<ReturnType<typeof startApp>>["services"]) {
+  const state = services.transport.getState();
+  vi.spyOn(services.transport, "getState").mockReturnValue({ ...state, status: "playing" });
+}
+
+test("asks before quitting while playing in show mode, and before the unsaved question", async () => {
+  const { user, backend, services } = await startApp();
+  await user.click(screen.getByRole("button", { name: "New Project" }));
+  edit();
+  await act(() => setShowMode(true));
+  pretendPlaying(services);
+  let closing = backend.requestClose();
+  await user.click(await screen.findByRole("button", { name: "Cancel" }));
+  expect(await closing).toBe(false);
+  expect(screen.queryByText("Save changes to Untitled?")).toBeNull();
+
+  closing = backend.requestClose();
+  expect(await screen.findByText("Quit while playing?")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Quit" }));
+  // The unsaved question comes next.
+  await user.click(await screen.findByRole("button", { name: "Don't Save" }));
+  expect(await closing).toBe(true);
+  expect(useShowMode.getState().on).toBe(true);
+});
+
+test("quitting does not ask when show mode is off or nothing is playing", async () => {
+  const { user, backend, services } = await startApp();
+  await user.click(screen.getByRole("button", { name: "New Project" }));
+  pretendPlaying(services);
+  expect(await backend.requestClose()).toBe(true);
+  vi.restoreAllMocks();
+  await act(() => setShowMode(true));
+  expect(await backend.requestClose()).toBe(true);
+});
+
+test("dropped files are ignored in show mode", async () => {
+  const { user, backend } = await startApp();
+  await user.click(screen.getByRole("button", { name: "New Project" }));
+  act(() => backend.dropFiles(["/music/a.wav"]));
+  expect(useDocument.getState().document.tracks).toHaveLength(1);
+  await act(() => setShowMode(true));
+  act(() => backend.dropFiles(["/music/b.wav", "/music/c.wav"]));
+  expect(useDocument.getState().document.tracks).toHaveLength(1);
+  expect(useSession.getState().notice).toBeNull();
 });

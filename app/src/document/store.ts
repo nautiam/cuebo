@@ -1,6 +1,7 @@
-import { create } from "zustand";
+import { create, type StoreApi } from "zustand";
 import type { EndOfTrack } from "../backend/port";
 import { applyImport, type ImportMapping, type ImportResult } from "../exchange/importMap";
+import { editsLocked } from "../show/showMode";
 import * as cues from "./cues";
 import * as cueTypes from "./cueTypes";
 import { newProject } from "./defaults";
@@ -115,7 +116,60 @@ function derive(history: History<ProjectDocument>, selection: Selection, fallbac
 
 const NO_SELECTION: Selection = { trackId: null, cueIds: [], anchorId: null };
 
+// Every action that can change the document, with what it returns when show mode refuses it.
+// The store wraps exactly these, and the tests walk exactly these, so a new edit has to be listed
+// here (a test fails when a store action is in neither this table nor NOT_EDITS).
+const REFUSED = {
+  undo: () => undefined,
+  redo: () => undefined,
+  addTrack: () => "",
+  addTracks: () => [] as string[],
+  duplicateTrack: () => "",
+  renameTrack: () => undefined,
+  setTrackColor: () => undefined,
+  setTrackMedia: () => undefined,
+  moveTrack: () => undefined,
+  removeTrack: () => undefined,
+  setTrackTiming: () => undefined,
+  setTrackEndOfTrack: () => undefined,
+  change: () => undefined,
+  addCueType: () => null,
+  renameCueType: () => undefined,
+  setCueTypeColor: () => undefined,
+  moveCueType: () => undefined,
+  setCueTypeHidden: () => undefined,
+  setCueTypeLocked: () => undefined,
+  removeCueType: () => undefined,
+  addTemplateTypes: () => 0,
+  addCues: () => [] as string[],
+  moveCues: () => undefined,
+  copyCues: () => [] as string[],
+  removeCues: () => undefined,
+  updateCue: () => undefined,
+  renumberCues: () => undefined,
+  importCues: () => [] as string[],
+  pasteClip: () => ({ ids: [] as string[], skipped: 0 }),
+} satisfies Partial<Record<keyof DocumentState, () => unknown>>;
+
+export type EditAction = keyof typeof REFUSED;
+export const EDIT_ACTIONS = Object.keys(REFUSED) as EditAction[];
+
+/** Actions show mode leaves alone: selection, copying, and opening or closing a project. */
+export const NOT_EDITS = ["reset", "markSaved", "selectTrack", "selectCues", "copyClip"] as const;
+
 export const useDocument = create<DocumentState>((set, get) => {
+  const actions = build(set, get);
+  const guarded: Record<string, unknown> = { ...actions };
+  for (const name of EDIT_ACTIONS) {
+    const run = actions[name] as (...args: unknown[]) => unknown;
+    guarded[name] = (...args: unknown[]) => (editsLocked() ? REFUSED[name]() : run(...args));
+  }
+  return guarded as unknown as DocumentState;
+});
+
+type SetState = StoreApi<DocumentState>["setState"];
+
+function build(set: SetState, get: () => DocumentState): DocumentState {
   const edit = (change: (document: ProjectDocument) => ProjectDocument) => {
     const { history, selectedTrackId } = get();
     const index = history.present.tracks.findIndex((track) => track.id === selectedTrackId);
@@ -218,4 +272,4 @@ export const useDocument = create<DocumentState>((set, get) => {
       return { ids, skipped };
     },
   };
-});
+}

@@ -9,6 +9,7 @@ import { useUi } from "../panels/ui";
 import { useSession } from "../project/session";
 import type { Services } from "../services";
 import { updateSection, updateSettings, useSettings } from "../settings/store";
+import { editsLocked, setShowMode } from "../show/showMode";
 import { frameAtSample, nominalFps, sampleAtFrame } from "../timecode/timecode";
 import type { Action, DropAction } from "./keymap";
 
@@ -119,6 +120,7 @@ function dropOnSlot(action: DropAction, reach: Reach): void {
 
 /** Opens the cue import, or says a track is needed first. */
 export function requestImport(): void {
+  if (editsLocked()) return;
   if (!useDocument.getState().selectedTrackId) {
     useSession.setState({ notice: { kind: "info", key: "import.needTrack" } });
     return;
@@ -135,7 +137,38 @@ export function requestExport(): void {
   useUi.setState({ exportOpen: true });
 }
 
+// Keys that open or start an edit. Show Mode turns them off before they do anything at all,
+// so not even the playhead moves with a cue that cannot move.
+const EDITING: ReadonlySet<Action> = new Set<Action>([
+  "nudgeCuesBackSmall",
+  "nudgeCuesForwardSmall",
+  "nudgeCuesBackMedium",
+  "nudgeCuesForwardMedium",
+  "nudgeCuesBackLarge",
+  "nudgeCuesForwardLarge",
+  "snapCuesToPlayhead",
+  "labelCue",
+  "fadeCue",
+  "deleteCues",
+  "newTrack",
+  "editTrack",
+  "importCues",
+  "undo",
+  "redo",
+  "dropCue1",
+  "dropCue2",
+  "dropCue3",
+  "dropCue4",
+  "dropCue5",
+  "dropCue6",
+  "dropCue7",
+  "dropCue8",
+  "dropCue9",
+  "dropCue10",
+]);
+
 export function runAction(action: Action, reach: Reach): void {
+  if (editsLocked() && EDITING.has(action)) return;
   const { transport, lifecycle } = reach;
   if (action === "openProject") void lifecycle.openProject();
   if (action === "openSettings") useUi.setState({ settingsOpen: true, settingsSection: null });
@@ -240,6 +273,9 @@ export function runAction(action: Action, reach: Reach): void {
       void updateSettings({ returnToStartOnStop: !on });
       break;
     }
+    case "toggleShowMode":
+      void setShowMode(!editsLocked());
+      break;
     case "newTrack":
       useUi.setState({ trackDialog: { kind: "new" } });
       break;

@@ -87,7 +87,10 @@
     "volumeOff": "Tắt",
     "ltcLevel": "Mức LTC",
     "muteLtc": "Tắt LTC",
-    "db": "{{value}} dB"
+    "db": "{{value}} dB",
+    "showMode": "Chế độ biểu diễn",
+    "showModeOn": "Chế độ biểu diễn đang bật. Tắt nó để sửa.",
+    "showModeOff": "Bật Chế độ biểu diễn: khóa mọi thứ làm đổi dự án"
   },
   "project": {
     "untitled": "Chưa đặt tên",
@@ -334,7 +337,8 @@
       "snapCuesToPlayhead": "Đưa các cue đang chọn về kim phát",
       "labelCue": "Đặt nhãn cho cue",
       "fadeCue": "Đặt fade cho cue",
-      "dropCue": "Thả cue loại {{n}}"
+      "dropCue": "Thả cue loại {{n}}",
+      "toggleShowMode": "Bật hoặc tắt Chế độ biểu diễn"
     },
     "fixed": {
       "undo": "Undo",
@@ -484,5 +488,16 @@
     "writtenBefore_other": "Đã ghi {{count}} file trước đó.",
     "keepOne": "Giữ nguyên",
     "pickFailed": "Hộp thoại chọn file lỗi: {{reason}}"
+  },
+  "showMode": {
+    "title": "Chế độ biểu diễn",
+    "turnOffTitle": "Tắt Chế độ biểu diễn khi đang phát?",
+    "turnOffBody": "Nhạc đang phát. Khi tắt Chế độ biểu diễn, một phím hay cú nhấp nhầm có thể làm đổi dự án.",
+    "turnOff": "Tắt",
+    "quitTitle": "Thoát khi đang phát?",
+    "quitBody": "Nhạc đang phát và Chế độ biểu diễn đang bật.",
+    "quit": "Thoát",
+    "cancel": "Hủy",
+    "locked": "Bị khóa bởi Chế độ biểu diễn"
   }
 }

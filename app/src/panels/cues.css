@@ -183,3 +183,8 @@
 .cue-type-row[data-hidden] .cue-type-name {
   color: var(--text-dim);
 }
+
+/* Show Mode: a click on a type drops no cue, so the chip looks like it. Alt-click still solos. */
+.cue-chip[data-show-locked] {
+  opacity: 0.55;
+}

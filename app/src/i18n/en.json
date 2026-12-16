@@ -87,7 +87,10 @@
     "volumeOff": "Off",
     "ltcLevel": "LTC level",
     "muteLtc": "Mute LTC",
-    "db": "{{value}} dB"
+    "db": "{{value}} dB",
+    "showMode": "Show Mode",
+    "showModeOn": "Show Mode is on. Turn it off to edit.",
+    "showModeOff": "Turn on Show Mode: lock everything that changes the project"
   },
   "project": {
     "untitled": "Untitled",
@@ -334,7 +337,8 @@
       "snapCuesToPlayhead": "Bring the selected cues to the playhead",
       "labelCue": "Label the cue",
       "fadeCue": "Set the fade of the cue",
-      "dropCue": "Drop a cue of type {{n}}"
+      "dropCue": "Drop a cue of type {{n}}",
+      "toggleShowMode": "Turn Show Mode on or off"
     },
     "fixed": {
       "undo": "Undo",
@@ -484,5 +488,16 @@
     "writtenBefore_other": "{{count}} files were written before it.",
     "keepOne": "Keep it",
     "pickFailed": "The file dialog failed: {{reason}}"
+  },
+  "showMode": {
+    "title": "Show Mode",
+    "turnOffTitle": "Turn off Show Mode while playing?",
+    "turnOffBody": "The music is playing. With Show Mode off, a stray key or click can change the project.",
+    "turnOff": "Turn Off",
+    "quitTitle": "Quit while playing?",
+    "quitBody": "The music is playing, and Show Mode is on.",
+    "quit": "Quit",
+    "cancel": "Cancel",
+    "locked": "Locked by Show Mode"
   }
 }

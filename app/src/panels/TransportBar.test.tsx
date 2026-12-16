@@ -12,6 +12,7 @@ import { useDocument } from "../document/store";
 import { updateSection, useSettings } from "../settings/store";
 import { installPageGuards } from "../shell/guards";
 import { runAction } from "../shortcuts/actions";
+import { setShowMode } from "../show/showMode";
 import { openApp, sampleProject } from "../test/app";
 import { cueOf } from "../test/cues";
 import { sampleAtFrame } from "../timecode/timecode";
@@ -522,4 +523,45 @@ test("editing a track's pre-roll still puts the playhead at the start", async ()
       .setTrackTiming(id, { frameRate: "30", offsetFrames: 0, preRollSeconds: 3 }),
   );
   await waitFor(() => expect(transport.getState().positionSamples).toBe(-3 * 48000));
+});
+
+test("the transport bar shows show mode", async () => {
+  const { user } = await openTrack();
+  const button = bar().getByRole("button", { name: "Show Mode" });
+  expect(button.getAttribute("aria-pressed")).toBe("false");
+  expect(bar().queryByTestId("show-mode-label")).toBeNull();
+  await user.click(button);
+  expect(button.getAttribute("aria-pressed")).toBe("true");
+  expect(bar().getByTestId("show-mode-label").textContent).toBe("Show Mode");
+  await user.click(button);
+  expect(button.getAttribute("aria-pressed")).toBe("false");
+  expect(bar().queryByTestId("show-mode-label")).toBeNull();
+});
+
+test("turning show mode off while playing asks first", async () => {
+  const { user, transport } = await openTrack();
+  await user.click(bar().getByRole("button", { name: "Show Mode" }));
+  await user.click(bar().getByRole("button", { name: "Play" }));
+  await waitFor(() => expect(["playing", "starting"]).toContain(transport.getState().status));
+  await user.click(bar().getByRole("button", { name: "Show Mode" }));
+  expect(await screen.findByText("Turn off Show Mode while playing?")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(bar().getByTestId("show-mode-label")).toBeTruthy();
+  await user.click(bar().getByRole("button", { name: "Show Mode" }));
+  await user.click(await screen.findByRole("button", { name: "Turn Off" }));
+  await waitFor(() => expect(bar().queryByTestId("show-mode-label")).toBeNull());
+  await act(() => setShowMode(false));
+});
+
+test("playing, seeking and the position slider still work in show mode", async () => {
+  const { user, transport, position } = await openTrack();
+  await user.click(bar().getByRole("button", { name: "Show Mode" }));
+  act(() => transport.seek(48000));
+  expect(position()).toBe(48000);
+  await user.click(bar().getByRole("button", { name: "Go to start" }));
+  expect(position()).toBe(0);
+  const slider = bar().getByRole("slider", { name: "Position" });
+  fireEvent.change(slider, { target: { value: "96000" } });
+  expect(position()).toBe(96000);
+  expect(useDocument.getState().dirty).toBe(false);
 });
