@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { renderPlan, visibleRange } from "./cueWindow";
+import { renderPlan, scrollTopToShow, visibleRange } from "./cueWindow";
 
 test("the range starts at the top and adds the overscan below the viewport", () => {
   expect(visibleRange(0, 300, 30, 5000, 10)).toEqual({ first: 0, last: 20 });
@@ -73,4 +73,35 @@ test("rows plus gaps always add up to the count", () => {
   ] as const) {
     expect(total(renderPlan(range, count, pins))).toBe(count);
   }
+});
+
+// Rows of 30 px under a 30 px sticky header, in a 300 px viewport: rows sit at 30 + index x 30.
+test("a row above the view scrolls up to it", () => {
+  expect(scrollTopToShow(5, 30, 30, 3000, 300)).toBe(150);
+});
+
+test("a row below the view scrolls down until its bottom meets the bottom edge", () => {
+  // Row 200 ends at 30 + 201 x 30 = 6060.
+  expect(scrollTopToShow(200, 30, 30, 0, 300)).toBe(5760);
+});
+
+test("a row fully in view does not scroll", () => {
+  expect(scrollTopToShow(3, 30, 30, 0, 300)).toBeNull();
+  // Row 8 is [270, 300): its bottom on the bottom edge still counts as in view.
+  expect(scrollTopToShow(8, 30, 30, 0, 300)).toBeNull();
+  expect(scrollTopToShow(100, 30, 30, 2990, 300)).toBeNull();
+});
+
+test("a row partly under the sticky header scrolls up", () => {
+  // Row 100 is [3030, 3060); the header covers up to 3000 + 30 + 10.
+  expect(scrollTopToShow(100, 30, 30, 3010, 300)).toBe(3000);
+});
+
+test("a row partly past the bottom edge scrolls down", () => {
+  // Row 9 is [300, 330).
+  expect(scrollTopToShow(9, 30, 30, 0, 300)).toBe(30);
+});
+
+test("a viewport that was not measured never scrolls", () => {
+  expect(scrollTopToShow(200, 30, 30, 0, 0)).toBeNull();
 });
