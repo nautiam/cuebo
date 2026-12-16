@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { MemoryBackend } from "../backend/memory";
+import { useDocument } from "../document/store";
 import { useSession } from "../project/session";
 import { resetShowMode, setShowMode } from "../show/showMode";
 import { openApp, sampleProject } from "../test/app";
@@ -162,4 +163,28 @@ test("unmounting while the save dialog is open does not cancel", async () => {
   await user.click(item("Export Audio File: LTC only…"));
   view.unmount();
   expect(cancel).not.toHaveBeenCalled();
+});
+
+test("a running export keeps its track when the selection goes away", async () => {
+  const { user, backend } = await openTrack(["/music/a.wav", "/music/b.wav"]);
+  vi.spyOn(backend, "pickAudioSavePath").mockResolvedValue("/out/a LTC.wav");
+  const cancel = vi.spyOn(backend, "cancelAudioExport");
+  const release = backend.holdExports();
+  await ready(user);
+  const first = useDocument.getState().selectedTrackId;
+  await user.click(item("Export Audio File: LTC only…"));
+  await screen.findByRole("progressbar");
+  // The engine moving on to another track, or none for a moment, must not end the export.
+  act(() => useDocument.getState().selectTrack(null));
+  expect(screen.getByRole("progressbar")).toBeTruthy();
+  expect(cancel).not.toHaveBeenCalled();
+  act(() =>
+    useDocument.getState().selectTrack(useDocument.getState().document.tracks[1]?.id ?? null),
+  );
+  expect(screen.getByRole("progressbar")).toBeTruthy();
+  act(() => release());
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(cancel).not.toHaveBeenCalled();
+  expect(backend.exports()[0]?.track.id).toBe(first);
+  expect(useSession.getState().notice).toMatchObject({ key: "audioExport.done" });
 });
