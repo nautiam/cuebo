@@ -233,6 +233,8 @@ impl Core {
     }
 
     fn restart_sound(&mut self) {
+        // The fade-in starts from silence, so the volume can jump to its target unheard.
+        self.music_gain = self.music_target;
         self.faded_in = 0;
         self.ltc_from = match &self.track {
             Some(track) => {

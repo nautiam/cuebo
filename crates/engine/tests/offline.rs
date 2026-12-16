@@ -638,6 +638,48 @@ fn volume_changes_do_not_step() {
 }
 
 #[test]
+fn volume_set_in_silence_holds_from_the_first_sample() {
+    let rate = FrameRate::F30;
+    let mut core = core(SR, &[Left, Ltc]);
+    core.apply(Command::Load {
+        seq: 1,
+        track: Some(track(
+            rate,
+            "01:00:00:00",
+            0.0,
+            Some(constant(SR, 3, 1.0, 1.0)),
+        )),
+    });
+    core.apply(Command::Gains {
+        music: 0.0,
+        ltc: 0.5,
+    });
+    render(&mut core, 2, 4800);
+    core.apply(Command::Play { seq: 2 });
+    let music = render(&mut core, 2, 4800).swap_remove(0);
+    assert!(music.iter().all(|&s| s == 0.0), "muted music was heard");
+
+    // Changed while the pause fades out, played again after the fade is over.
+    core.apply(Command::Gains {
+        music: 1.0,
+        ltc: 0.5,
+    });
+    render(&mut core, 2, 4800);
+    core.apply(Command::Pause { seq: 3 });
+    core.apply(Command::Gains {
+        music: 0.25,
+        ltc: 0.5,
+    });
+    render(&mut core, 2, 4800);
+    core.apply(Command::Play { seq: 4 });
+    let music = render(&mut core, 2, 4800).swap_remove(0);
+    for (i, &s) in music.iter().enumerate() {
+        assert!(s <= 0.25, "sample {i} is {s}, above the volume");
+    }
+    assert_eq!(*music.last().unwrap(), 0.25);
+}
+
+#[test]
 fn one_render_call_may_be_larger_than_a_block() {
     let rate = FrameRate::F2997Df;
     let make = || {
