@@ -17,7 +17,10 @@ vi.mock("../document/followers", async (original) => {
 // 48 kHz, 30 fps, 480 samples per pixel: one second is 100 px, and 10 px is 3 frames.
 const view: View = { startSample: 0, samplesPerPixel: 480, widthPx: 800 };
 
-async function showLayer(rows: [id: string, frame: number, extra?: Partial<Cue>][]) {
+async function showLayer(
+  rows: [id: string, frame: number, extra?: Partial<Cue>][],
+  shownView: View = view,
+) {
   await boot(new MemoryBackend(), "en");
   const base = sampleProject(["/music/song.wav"]);
   const track = base.tracks[0];
@@ -42,7 +45,7 @@ async function showLayer(rows: [id: string, frame: number, extra?: Partial<Cue>]
   });
   render(
     <CueLayer
-      view={view}
+      view={shownView}
       track={track}
       sampleRate={48000}
       maxFrame={1799}
@@ -120,4 +123,20 @@ test("dragging a cue of a type with no followers keeps the links as they are", a
   expect(followerOrder).not.toHaveBeenCalled();
   expect(link("b")?.style.width).toBe("100px");
   fireEvent.pointerUp(window, { clientX: 315 });
+});
+
+// Zoomed out on a long track, thousands of links no one can see made every edit slower.
+test("a link narrower than a pixel is not drawn", async () => {
+  // One second is 1 px: 3 frames is a tenth of a pixel, 60 frames is 2 px.
+  await showLayer(
+    [
+      ["a", 30],
+      ["b", 33, { trigger: { kind: "withPrevious", delaySeconds: 0.1 } }],
+      ["c", 93, { trigger: { kind: "withPrevious", delaySeconds: 2 } }],
+    ],
+    { startSample: 0, samplesPerPixel: 48000, widthPx: 800 },
+  );
+  expect(marker("b")).toBeTruthy();
+  expect(link("b")).toBeNull();
+  expect(link("c")?.style.width).toBe("2px");
 });

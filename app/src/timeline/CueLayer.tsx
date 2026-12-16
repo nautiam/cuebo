@@ -99,13 +99,16 @@ export const CueLayer = memo(function CueLayer(props: CueLayerProps) {
       const anchor = anchors.get(`${marker.cue.id}:${marker.cue.frame}`);
       if (!anchor) return [];
       const from = xOf(anchor);
+      const width = Math.abs(marker.x - from);
+      // Unseen under a pixel; zoomed out, thousands of them slowed every edit of the track.
+      if (width < 1) return [];
       return [
         {
           key: `${marker.cue.id}:${marker.cue.frame}`,
           followerId: marker.cue.id,
           anchorId: anchor.id,
           left: Math.min(from, marker.x),
-          width: Math.abs(marker.x - from),
+          width,
           color: marker.color,
         },
       ];
