@@ -595,6 +595,39 @@ to write, and the dialog says how many cues and files it will write.
 Exporting does not change the project: it is not an undo step and does not mark the project
 as changed. A CSV or TAB file made here can be read with **Import Cues…**.
 
+### Exporting an audio file with LTC
+
+The **⋯** menu above the track list has three items that write the selected track as a
+WAV file with timecode in it:
+
+| Menu item | What the file holds |
+|---|---|
+| **Export Audio File: LTC only…** | One channel: the LTC. |
+| **Export Audio File: LTC left…** | Two channels: LTC on the left, the music mixed to mono on the right. |
+| **Export Audio File: LTC right…** | Two channels: the music mixed to mono on the left, LTC on the right. |
+
+Each asks where to save, and suggests `<track name> LTC.wav`, `<track name> LTC left.wav`
+or `<track name> LTC right.wav`. A box with a progress bar and **Cancel** shows while the
+file is written. The items are off, with a line saying why, when the selected track has no
+music Cuebo can play.
+
+- The file is 24-bit WAV at the sample rate of the track's audio file. Nothing is
+  resampled. A mono music file stays as it is; a stereo one is mixed to mono as
+  (left + right) / 2.
+- The file starts at the start of the track's pre-roll, so its first LTC frame is the
+  track's offset minus its pre-roll (it wraps at 24 hours), and ends at the last sample of
+  the music. The music is silent during the pre-roll while the LTC runs.
+- The LTC level is the one in **Settings > Timecode**. The music keeps its own level: the
+  **OUT** volume does not apply. The LTC is the same, sample for sample, as the LTC Cuebo
+  plays for that track at that sample rate.
+- **Cancel**, or a failure such as a full disk or a folder that cannot be written, leaves no
+  file behind, not even a half-written one. Only one export runs at a time.
+- Exporting does not change the project, and works in [Show Mode](#show-mode) and while
+  music is playing; the music keeps playing.
+
+Use the file where something else must run alongside the timecode: in an editing program,
+or on another player, with the LTC going to the lighting desk.
+
 ## Backups
 
 Cuebo copies the open project to a backup folder now and then, so that a crash or a wrong

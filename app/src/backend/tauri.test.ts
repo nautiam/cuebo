@@ -28,7 +28,12 @@ const events = vi.hoisted(() => ({
   pending: null as Promise<void> | null,
 }));
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(),
+  Channel: class {
+    onmessage: (message: unknown) => void = () => {};
+  },
+}));
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(async (name: string, handler: (event: { payload: unknown }) => void) => {
     events.handlers.set(name, handler);
@@ -371,12 +376,22 @@ function commands(): Map<string, string[]> {
   return found;
 }
 
+const NOT_IN_THE_SHELL_YET = ["audio_export", "audio_export_cancel"];
+
 test("every new command is called with the argument names the shell expects", () => {
   const sent = calls();
   const taken = commands();
   expect(sent.get("transport_set_next")).toEqual(["endAction", "next"]);
-  expect([...sent.keys()].sort()).toEqual([...taken.keys()].sort());
-  for (const [name, keys] of sent) expect({ name, keys }).toEqual({ name, keys: taken.get(name) });
+  // Commands whose Rust half is on another branch until the two are merged.
+  const pending = (name: string) => NOT_IN_THE_SHELL_YET.includes(name) && !taken.has(name);
+  expect([...sent.keys()].filter((name) => !pending(name)).sort()).toEqual(
+    [...taken.keys()].sort(),
+  );
+  for (const [name, keys] of sent) {
+    if (!pending(name)) expect({ name, keys }).toEqual({ name, keys: taken.get(name) });
+  }
+  expect(sent.get("audio_export")).toEqual(["onProgress", "request"]);
+  expect(sent.get("audio_export_cancel")).toEqual([]);
   expect(sent.get("table_write")).toEqual(["bom", "createNew", "path", "table"]);
   expect(sent.get("project_backup")).toEqual(["name", "project", "stamp"]);
   expect(sent.get("transport_seek")).toEqual(["positionSamples", "seq"]);
@@ -561,4 +576,55 @@ test("sends the next track and the end action without a seq", () => {
   });
   audio.setNext(null, "stop");
   expect(invoke).toHaveBeenLastCalledWith("transport_set_next", { next: null, endAction: "stop" });
+});
+
+const exportRequest = {
+  track: { ...engineTrack },
+  layout: "ltcLeft" as const,
+  ltcLevelDbfs: -18,
+  outPath: "/out/a LTC left.wav",
+};
+
+test("tauri backend passes a channel for the progress of an audio export", async () => {
+  const backend = new TauriBackend();
+  const seen: number[] = [];
+  vi.mocked(invoke).mockClear();
+  vi.mocked(invoke).mockImplementationOnce(async (_name, args) => {
+    const channel = (args as { onProgress: { onmessage(fraction: number): void } }).onProgress;
+    channel.onmessage(0.5);
+    channel.onmessage(1);
+    return { outPath: exportRequest.outPath, sampleRate: 48000, samples: 144000 };
+  });
+  const done = await backend.exportAudio(exportRequest, (fraction) => seen.push(fraction));
+  expect(done).toEqual({ outPath: exportRequest.outPath, sampleRate: 48000, samples: 144000 });
+  expect(seen).toEqual([0.5, 1]);
+  expect(invoke).toHaveBeenLastCalledWith("audio_export", {
+    request: exportRequest,
+    onProgress: expect.anything(),
+  });
+
+  vi.mocked(invoke).mockResolvedValueOnce(null);
+  await backend.cancelAudioExport();
+  expect(invoke).toHaveBeenLastCalledWith("audio_export_cancel", {});
+});
+
+test("an audio export that fails rejects with the shell's code", async () => {
+  const backend = new TauriBackend();
+  for (const code of ["cancelled", "busy", "notFound", "io"]) {
+    vi.mocked(invoke).mockRejectedValueOnce({ code, message: "m" });
+    await expect(backend.exportAudio(exportRequest, () => {})).rejects.toEqual({
+      code,
+      message: "m",
+    });
+  }
+});
+
+test("the audio save picker filters by wav", async () => {
+  const backend = new TauriBackend();
+  vi.mocked(save).mockResolvedValueOnce("/out/a LTC.wav");
+  expect(await backend.pickAudioSavePath("a LTC.wav")).toBe("/out/a LTC.wav");
+  expect(save).toHaveBeenLastCalledWith({
+    defaultPath: "a LTC.wav",
+    filters: [{ name: "WAV audio", extensions: ["wav"] }],
+  });
 });

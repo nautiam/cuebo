@@ -8,6 +8,14 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Added
 
+**Export Audio File** (2026-12-17)
+
+- *Export Audio File* in the **⋯** menu above the track list: writes the selected track as a
+  24-bit WAV at the sample rate of its audio file, with LTC only, LTC on the left and the
+  music mixed to mono on the right, or the other way round. The file starts at the start of
+  the track's pre-roll; the LTC level is the one in Settings > Timecode. A box shows the
+  progress and has Cancel, which leaves no file. It works in Show Mode and while playing.
+
 **Running a show** (2026-12-16)
 
 - What happens at the end of a track, with three choices: **Stop** (as before), **Play the

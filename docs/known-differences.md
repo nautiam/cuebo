@@ -119,6 +119,7 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Show Mode: what still works | play, pause, the position slider, moving the playhead, going to a cue, choosing a track, Return to start on stop, Timeline Breakdown, Save, opening a project, and Settings (so that a device can be fixed during a show) |
 | Show Mode: turning it off or quitting while playing | asks first; Cancel is the default button; "playing" includes starting |
 | Show Mode: opening or closing a project | allowed, and Show Mode stays on |
+| Export Audio File | three choices only (LTC only, LTC left, LTC right); 24-bit WAV at the sample rate of the audio file, never resampled; starts at the start of the pre-roll (the music silent, the LTC running); LTC level as in Settings > Timecode; the music mixed to mono as (left + right) / 2 and not changed by the OUT volume; no file is left behind when it is cancelled or fails |
 | Longest track that can be played | 90 minutes; the music is held in memory |
 
 ## Not there yet
@@ -127,7 +128,7 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 - No Edit All Tracks: the track dialog changes one track at a time, with Previous Track and Next Track to go through them.
 - Go to End has a button and no default key.
 - Cue types are shown or hidden for the whole project, not for each track.
-- No TRIGGER, TRIGDELAY, OSC or COMMAND columns, no XML import, no export to lighting consoles, and no audio file with LTC.
+- No TRIGGER, TRIGDELAY, OSC or COMMAND columns, no XML import and no export to lighting consoles.
 - TIME in the cue list cannot be typed, and there is no box-select of cues.
 - The macOS menu has no items for the new cue commands (import, export, templates); they are in the project menu and on their keys.
 - The window cannot be made narrower than 1024 × 640.

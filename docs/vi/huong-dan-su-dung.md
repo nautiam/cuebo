@@ -573,6 +573,35 @@ ghi bao nhiêu cue vào bao nhiêu file.
 Xuất không đổi dự án: không là một bước undo và không đánh dấu dự án đã đổi. File CSV hoặc
 TAB làm ở đây đọc lại được bằng **Nhập cue…**.
 
+### Xuất file âm thanh có LTC
+
+Menu **⋯** phía trên danh sách track có ba mục ghi track đang chọn thành file WAV có timecode:
+
+| Mục menu | File chứa gì |
+|---|---|
+| **Xuất file âm thanh: chỉ LTC…** | Một kênh: LTC. |
+| **Xuất file âm thanh: LTC bên trái…** | Hai kênh: LTC ở bên trái, nhạc gộp mono ở bên phải. |
+| **Xuất file âm thanh: LTC bên phải…** | Hai kênh: nhạc gộp mono ở bên trái, LTC ở bên phải. |
+
+Mỗi mục hỏi nơi lưu và gợi ý tên `<tên track> LTC.wav`, `<tên track> LTC left.wav` hoặc
+`<tên track> LTC right.wav`. Trong lúc ghi có một hộp với thanh tiến độ và nút **Hủy**. Các
+mục bị tắt, kèm một dòng nói lý do, khi track đang chọn không có nhạc để Cuebo phát.
+
+- File là WAV 24 bit, tần số lấy mẫu của chính file nhạc của track. Không lấy mẫu lại. File
+  nhạc mono giữ nguyên; file stereo được gộp mono theo (trái + phải) / 2.
+- File bắt đầu ở đầu pre-roll của track, nên khung LTC đầu tiên là offset của track trừ
+  pre-roll (quấn lại sau 24 giờ), và kết thúc ở mẫu cuối của nhạc. Trong pre-roll nhạc im
+  trong khi LTC chạy.
+- Mức LTC lấy từ **Cài đặt > Timecode**. Nhạc giữ mức của nó: âm lượng **OUT** không áp
+  dụng. LTC giống từng mẫu với LTC mà Cuebo phát cho track đó ở cùng tần số lấy mẫu.
+- **Hủy**, hay một lỗi như đĩa đầy hoặc thư mục không ghi được, không để lại file nào, kể cả
+  file ghi dở. Mỗi lúc chỉ chạy một lần xuất.
+- Xuất không đổi dự án, và chạy được trong [Show Mode](#show-mode) lẫn khi nhạc đang phát;
+  nhạc vẫn phát tiếp.
+
+Dùng file này khi có thứ khác phải chạy cùng timecode: trong phần mềm dựng, hoặc trên máy
+phát khác, với LTC đi tới bàn điều khiển ánh sáng.
+
 ## Sao lưu
 
 Cuebo thỉnh thoảng chép dự án đang mở vào một thư mục sao lưu, để sự cố hay một thao tác

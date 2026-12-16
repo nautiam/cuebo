@@ -120,6 +120,17 @@
   pointer-events: none;
 }
 
+/* Joins a follower cue to the cue it follows, along the top of the pins. */
+.cue-link {
+  position: absolute;
+  top: 6px;
+  left: 0;
+  height: 2px;
+  background: var(--marker);
+  opacity: 0.6;
+  pointer-events: none;
+}
+
 /* An 11 px strip centred on the cue's frame: wide enough to grab, the line stays 1 px. */
 .cue-marker {
   position: absolute;

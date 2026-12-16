@@ -36,7 +36,7 @@ function useNextTrackTiming(): LoadedTrack | null {
   return timing && timing.mediaPath !== null && timing.frames > 0 ? timing : null;
 }
 
-function useTrackTiming(track: Track | undefined) {
+export function useTrackTiming(track: Track | undefined) {
   const media = useTrackMedia(track?.id ?? null);
   const id = track?.id ?? null;
   const ready = media.status === "ready";

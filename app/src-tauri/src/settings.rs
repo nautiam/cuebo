@@ -9,7 +9,15 @@ use serde::{Deserialize, Serialize};
 pub const MAX_RECENT_PROJECTS: usize = 10;
 const MAX_PRE_ROLL_SECONDS: f64 = 3600.0;
 const FRAME_RATES: [&str; 4] = ["24", "25", "29.97", "30"];
-const SIZED_COLUMNS: [&str; 5] = ["time", "type", "number", "fade", "note"];
+const SIZED_COLUMNS: [&str; 7] = [
+    "time",
+    "type",
+    "number",
+    "fade",
+    "note",
+    "trigger",
+    "trigDelay",
+];
 const MAX_BINDINGS: usize = 64;
 const MAX_BINDING_CHARS: usize = 32;
 const DEFAULT_LTC_LEVEL_DB: f64 = -18.0;
@@ -96,6 +104,7 @@ pub enum CueColumn {
     Number,
     Fade,
     Note,
+    Trigger,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -133,6 +142,10 @@ impl Default for Cues {
                 shown(CueColumn::Number),
                 shown(CueColumn::Fade),
                 shown(CueColumn::Note),
+                ColumnChoice {
+                    id: CueColumn::Trigger,
+                    shown: false,
+                },
             ],
             column_widths: BTreeMap::new(),
         }
@@ -350,7 +363,14 @@ impl Settings {
         }
         let mut ids: Vec<CueColumn> = cues.columns.iter().map(|c| c.id).collect();
         ids.sort_by_key(|id| *id as u8);
-        if ids != [CueColumn::Number, CueColumn::Fade, CueColumn::Note] {
+        let old = [CueColumn::Number, CueColumn::Fade, CueColumn::Note];
+        if ids == old {
+            // A file from before the TRIGGER column: it joins at the end, off.
+            cues.columns.push(ColumnChoice {
+                id: CueColumn::Trigger,
+                shown: false,
+            });
+        } else if ids != [old[0], old[1], old[2], CueColumn::Trigger] {
             cues.columns = Cues::default().columns;
         }
         cues.column_widths.retain(|column, width| {
@@ -498,6 +518,15 @@ mod tests {
         fs::read_to_string(path).unwrap()
     }
 
+    // Files from before the TRIGGER column come back with it added, off, at the end.
+    fn without_trigger_column(settings: &mut serde_json::Value) {
+        let columns = settings["cues"]["columns"].as_array_mut().unwrap();
+        assert_eq!(
+            columns.pop(),
+            Some(serde_json::json!({ "id": "trigger", "shown": false }))
+        );
+    }
+
     fn load_text(text: &str) -> (Settings, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("settings.json"), text).unwrap();
@@ -593,19 +622,22 @@ mod tests {
     }
 
     #[test]
-    fn columns_always_hold_number_fade_and_note_once_each() {
+    fn columns_always_hold_each_column_once() {
         let default = Cues::default().columns;
         for columns in [
             r#"[{ "id": "number", "shown": false }, { "id": "fade", "shown": true }]"#,
             r#"[{ "id": "fade", "shown": true }, { "id": "fade", "shown": true }, { "id": "note", "shown": true }]"#,
+            r#"[{ "id": "number", "shown": true }, { "id": "fade", "shown": true },
+                { "id": "note", "shown": true }, { "id": "trigger", "shown": true },
+                { "id": "note", "shown": true }]"#,
         ] {
             let (settings, _dir) =
                 load_text(&format!(r#"{{ "cues": {{ "columns": {columns} }} }}"#));
             assert_eq!(settings.cues.columns, default);
         }
         let (settings, _dir) = load_text(
-            r#"{ "cues": { "columns": [{ "id": "note", "shown": false }, { "id": "number", "shown": true },
-                                        { "id": "fade", "shown": true }] } }"#,
+            r#"{ "cues": { "columns": [{ "id": "note", "shown": false }, { "id": "trigger", "shown": true },
+                                        { "id": "number", "shown": true }, { "id": "fade", "shown": true }] } }"#,
         );
         let order: Vec<_> = settings
             .cues
@@ -617,9 +649,50 @@ mod tests {
             order,
             [
                 (CueColumn::Note, false),
+                (CueColumn::Trigger, true),
                 (CueColumn::Number, true),
                 (CueColumn::Fade, true)
             ]
+        );
+    }
+
+    #[test]
+    fn plan5_settings_gain_a_hidden_trigger_column() {
+        let (settings, dir) = load_text(&fixture("settings-plan5.json"));
+        let order: Vec<_> = settings
+            .cues
+            .columns
+            .iter()
+            .map(|c| (c.id, c.shown))
+            .collect();
+        // The three old columns keep their order and state; the new one is last and off.
+        assert_eq!(
+            order,
+            [
+                (CueColumn::Note, false),
+                (CueColumn::Number, true),
+                (CueColumn::Fade, true),
+                (CueColumn::Trigger, false)
+            ]
+        );
+        assert_eq!(
+            settings.cues.column_widths,
+            BTreeMap::from([("time".to_string(), 96.0)])
+        );
+        assert!(!dir.path().join("settings.bad.json").exists());
+    }
+
+    #[test]
+    fn trig_delay_is_a_valid_width_key() {
+        let (settings, _dir) = load_text(
+            r#"{ "cues": { "columnWidths": { "trigger": 80, "trigDelay": 70, "trigdelay": 70 } } }"#,
+        );
+        assert_eq!(
+            settings.cues.column_widths,
+            BTreeMap::from([
+                ("trigDelay".to_string(), 70.0),
+                ("trigger".to_string(), 80.0)
+            ])
         );
     }
 
@@ -737,6 +810,7 @@ mod tests {
         assert!(object.remove("timecode").is_some());
         let tracks = object["tracks"].as_object_mut().unwrap();
         assert_eq!(tracks.remove("endOfTrack"), Some(serde_json::json!("stop")));
+        without_trigger_column(&mut written);
         let original: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(written, original);
         assert!(!dir.path().join("settings.bad.json").exists());
@@ -753,6 +827,7 @@ mod tests {
         let mut written = serde_json::to_value(&settings).unwrap();
         let tracks = written["tracks"].as_object_mut().unwrap();
         assert_eq!(tracks.remove("endOfTrack"), Some(serde_json::json!("stop")));
+        without_trigger_column(&mut written);
         let original: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(written, original);
         assert!(!dir.path().join("settings.bad.json").exists());

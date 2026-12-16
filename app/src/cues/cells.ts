@@ -1,10 +1,11 @@
-import type { Settings } from "../backend/port";
+import type { Settings, TriggerKind } from "../backend/port";
 import { trackCues } from "../document/cueQueries";
 import { parseCueNumber, parseFade, parseRenumber } from "../document/cueText";
+import { MAX_TRIGGER_DELAY_SECONDS } from "../document/followers";
 import { useDocument } from "../document/store";
 import { type CueCell, useCueSession } from "./session";
 
-export type CellProblem = "number" | "fadeFormat" | "fadeRange" | "locked";
+export type CellProblem = "number" | "fadeFormat" | "fadeRange" | "trigDelay" | "locked";
 export type CellMove = "next" | "previous" | "up" | "down";
 
 /** The cells a person can type in, left to right. */
@@ -12,7 +13,9 @@ export function shownCells(columns: Settings["cues"]["columns"]): CueCell[] {
   const shown = (id: string) => columns.some((column) => column.id === id && column.shown);
   const after = columns
     .filter((column) => column.shown && column.id !== "number")
-    .map((column) => column.id);
+    .flatMap((column): CueCell[] =>
+      column.id === "trigger" ? ["trigger", "trigDelay"] : [column.id],
+    );
   return [...(shown("number") ? (["number"] as const) : []), "label", ...after];
 }
 
@@ -41,6 +44,15 @@ export function nextCell(
       return column > 0 ? at(row, column - 1) : at(row - 1, cells.length - 1);
   }
 }
+
+/** A cell with nothing in it to type: Tab goes past it. */
+export function isSkipped(cueId: string, cell: CueCell): boolean {
+  if (cell !== "trigDelay") return false;
+  const cue = useDocument.getState().document.cues.find((one) => one.id === cueId);
+  return cue?.trigger === null;
+}
+
+const DELAY = /^\d+(?:[.,]\d+)?$/;
 
 function renumberTargets(cueId: string): string[] {
   const { document, selectedTrackId, selectedCueIds } = useDocument.getState();
@@ -75,6 +87,18 @@ export function commitCell(cueId: string, cell: CueCell, text: string): CellProb
       const fade = parseFade(text);
       if (!fade.ok) return fade.error === "range" ? "fadeRange" : "fadeFormat";
       store.updateCue(cueId, fade.value);
+      return null;
+    }
+    case "trigger": {
+      store.setCueTrigger([cueId], text === "tc" ? null : (text as TriggerKind));
+      return null;
+    }
+    case "trigDelay": {
+      const trimmed = text.trim();
+      const seconds =
+        trimmed === "" ? 0 : DELAY.test(trimmed) ? Number(trimmed.replace(",", ".")) : NaN;
+      if (!(seconds <= MAX_TRIGGER_DELAY_SECONDS)) return "trigDelay";
+      store.setCueTriggerDelay([cueId], Math.round(seconds * 1000) / 1000);
       return null;
     }
     case "number": {
