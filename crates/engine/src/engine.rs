@@ -1037,7 +1037,13 @@ impl Control {
             loads: self.current,
             next: self.next.as_ref().and_then(|next| {
                 let from = next.from?;
-                Some((next.spec.rate, next.spec.offset_frames, from))
+                let spec = &next.spec;
+                let pre_roll = to_engine(
+                    spec.pre_roll_samples as i64,
+                    spec.sample_rate,
+                    self.engine_rate,
+                );
+                Some((spec.rate, spec.offset_frames, from, -pre_roll))
             }),
         }
     }
