@@ -224,7 +224,7 @@ Hai bên theo đúng định dạng byte và DTO dưới đây. Điều phối c
       - `hint_rate u8` (0 = Other, 1 = 24, 2 = 25, 3 = 29.97 DF, 4 = 30);
       - `hint_fps_milli u32`.
     - `media_scan_ltc(path) -> LtcReportDto`, JSON camelCase:
-      `{ sampleRate, channels, complete, found: [{ channel, rate: "24"|"25"|"29.97df"|"30"|null, measuredFps, dropFrame, frames, truncated, runs: [{ startSample, timecode, frames }], suggestion: { offsetFrames, phaseSamples, consistent, jumps } | null }] }`.
+      `{ sampleRate, channels, complete, found: [{ channel, rate: "24"|"25"|"29.97"|"30"|null, measuredFps, dropFrame, frames, truncated, runs: [{ startSample, timecode, frames }], suggestion: { offsetFrames, phaseSamples, consistent, jumps } | null }] }`.
       - `rate` dùng đúng nhãn rate mà file dự án dùng.
       - `timecode` là chuỗi `HH:MM:SS:FF`, hoặc `;` trước FF khi DF.
       - `runs` trong DTO tối đa 64 phần tử đầu.
