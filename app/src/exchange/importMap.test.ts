@@ -46,6 +46,7 @@ const placed = (over: Partial<Cue> = {}): Cue => ({
   fadeDown: null,
   fadeToNext: false,
   note: "",
+  trigger: null,
   ...over,
 });
 

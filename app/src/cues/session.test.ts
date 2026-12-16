@@ -17,6 +17,7 @@ function cue(doc: ProjectDocument, id: string, typeIndex: number): Cue {
     fadeDown: null,
     fadeToNext: false,
     note: "",
+    trigger: null,
   };
 }
 

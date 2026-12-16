@@ -5,8 +5,9 @@ import { editsLocked } from "../show/showMode";
 import * as cues from "./cues";
 import * as cueTypes from "./cueTypes";
 import { newProject } from "./defaults";
+import { resolveFollowers } from "./followers";
 import { apply, createHistory, type History, isDirty, markSaved, redo, undo } from "./history";
-import type { ProjectDocument } from "./model";
+import type { ProjectDocument, TriggerKind } from "./model";
 import * as tracks from "./tracks";
 
 const newId = () => crypto.randomUUID();
@@ -61,6 +62,8 @@ interface DocumentState {
   removeCues(ids: readonly string[]): void;
   updateCue(id: string, patch: cues.CuePatch): void;
   renumberCues(idsInOrder: readonly string[], start: string, step: string): void;
+  setCueTrigger(ids: readonly string[], kind: TriggerKind | null): void;
+  setCueTriggerDelay(ids: readonly string[], seconds: number): void;
   /** Adds the mapped cues and any new types as one undo step; returns the new cue ids. */
   importCues(result: ImportResult, mapping: ImportMapping): string[];
   copyClip(ids: readonly string[]): cues.CueClip | null;
@@ -147,6 +150,8 @@ const REFUSED = {
   removeCues: () => undefined,
   updateCue: () => undefined,
   renumberCues: () => undefined,
+  setCueTrigger: () => undefined,
+  setCueTriggerDelay: () => undefined,
   importCues: () => [] as string[],
   pasteClip: () => ({ ids: [] as string[], skipped: 0 }),
 } satisfies Partial<Record<keyof DocumentState, () => unknown>>;
@@ -173,7 +178,8 @@ function build(set: SetState, get: () => DocumentState): DocumentState {
   const edit = (change: (document: ProjectDocument) => ProjectDocument) => {
     const { history, selectedTrackId } = get();
     const index = history.present.tracks.findIndex((track) => track.id === selectedTrackId);
-    set(derive(apply(history, change(history.present)), selection(), Math.max(index, 0)));
+    const next = resolveFollowers(history.present, change(history.present));
+    set(derive(apply(history, next), selection(), Math.max(index, 0)));
   };
   const selection = (): Selection => {
     const { selectedTrackId, selectedCueIds, cueAnchorId } = get();
@@ -189,7 +195,9 @@ function build(set: SetState, get: () => DocumentState): DocumentState {
   return {
     ...derive(createHistory(newProject(newId), false), NO_SELECTION),
 
-    reset: (document, saved) => set(derive(createHistory(document, saved), NO_SELECTION)),
+    // What was opened is placed once, and that is what counts as saved.
+    reset: (document, saved) =>
+      set(derive(createHistory(resolveFollowers(document, document), saved), NO_SELECTION)),
     markSaved: (document) => {
       const { history } = get();
       const saved = document ? { ...history, savedPresent: document } : markSaved(history);
@@ -262,6 +270,9 @@ function build(set: SetState, get: () => DocumentState): DocumentState {
     updateCue: (id, patch) => edit((document) => cues.updateCue(document, id, patch)),
     renumberCues: (ids, start, step) =>
       edit((document) => cues.renumberCues(document, ids, start, step)),
+    setCueTrigger: (ids, kind) => edit((document) => cues.setCueTrigger(document, ids, kind)),
+    setCueTriggerDelay: (ids, seconds) =>
+      edit((document) => cues.setCueTriggerDelay(document, ids, seconds)),
     importCues: (result, mapping) =>
       editWith((document) => applyImport(document, result, mapping, newId)).ids,
     copyClip: (ids) => cues.clipFromCues(get().document, ids),

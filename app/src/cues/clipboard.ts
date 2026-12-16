@@ -1,6 +1,7 @@
 import type { Cue } from "../backend/port";
 import { type ClipCue, type CueClip, editableCueIds } from "../document/cues";
 import { MAX_FADE_SECONDS, parseCueNumber } from "../document/cueText";
+import { MAX_TRIGGER_DELAY_SECONDS } from "../document/followers";
 import { useDocument } from "../document/store";
 import { cueRow } from "../exchange/exportRows";
 import { useSession } from "../project/session";
@@ -25,6 +26,19 @@ const isFade = (value: unknown) =>
   (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= MAX_FADE_SECONDS);
 const isNumber = (value: unknown) =>
   value === null || (typeof value === "string" && parseCueNumber(value).ok);
+// A clip copied before cues had triggers has none.
+const isTrigger = (value: unknown) => {
+  if (value === undefined || value === null) return true;
+  if (typeof value !== "object") return false;
+  const { kind, delaySeconds } = value as Record<string, unknown>;
+  return (
+    (kind === "withPrevious" || kind === "afterPrevious") &&
+    typeof delaySeconds === "number" &&
+    Number.isFinite(delaySeconds) &&
+    delaySeconds >= 0 &&
+    delaySeconds <= MAX_TRIGGER_DELAY_SECONDS
+  );
+};
 
 function isClipCue(value: unknown): value is ClipCue {
   if (typeof value !== "object" || value === null) return false;
@@ -44,7 +58,8 @@ function isClipCue(value: unknown): value is ClipCue {
     isFade(cue.fadeUp) &&
     isFade(cue.fadeDown) &&
     typeof cue.fadeToNext === "boolean" &&
-    typeof cue.note === "string"
+    typeof cue.note === "string" &&
+    isTrigger(cue.trigger)
   );
 }
 
@@ -56,7 +71,8 @@ function readClip(json: string): CueClip | null {
     const { rate, cues } = value as Record<string, unknown>;
     if (!FRAME_RATES.includes(rate as CueClip["rate"]) || !Array.isArray(cues)) return null;
     if (cues.length === 0 || cues.length > MAX_CLIP_CUES || !cues.every(isClipCue)) return null;
-    return { rate: rate as CueClip["rate"], cues };
+    const withTriggers = cues.map((cue: ClipCue) => ({ ...cue, trigger: cue.trigger ?? null }));
+    return { rate: rate as CueClip["rate"], cues: withTriggers };
   } catch {
     return null;
   }

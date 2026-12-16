@@ -29,6 +29,7 @@ export function cueOf(
     fadeDown: null,
     fadeToNext: false,
     note: "",
+    trigger: null,
     ...more,
   };
 }
