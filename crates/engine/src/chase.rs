@@ -68,6 +68,18 @@ pub enum ChaseState {
     },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InputProblem {
+    InputDevice,
+    PortInUse,
+}
+
+/// An LTC, MTC or Art-Net input, polled by the Control thread.
+pub trait TimecodeSource: Send {
+    fn poll(&mut self, out: &mut Vec<TimecodeSample>);
+    fn problem(&self) -> Option<InputProblem>;
+}
+
 pub struct Chaser {
     config: ChaseConfig,
     mode: Mode,
