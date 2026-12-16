@@ -256,7 +256,7 @@ test.each<[string, BackendError, string]>([
   const dialog = await start(app);
   const alert = await dialog.findByRole("alert");
   expect(alert.textContent).toContain(text);
-  expect(alert.textContent).toContain(error.message);
+  if (error.code === "io") expect(alert.textContent).toContain(error.message);
   expect(dialog.queryByRole("button", { name: "Import" })).toBeNull();
   await app.user.click(dialog.getByRole("button", { name: "Cancel" }));
   expect(useDocument.getState().document).toBe(before);
@@ -346,4 +346,26 @@ test("the dialog is in Vietnamese when the language is", async () => {
   const dialog = within(await screen.findByRole("dialog", { name: "Nhập cue" }));
   expect(status(dialog)).toBe("Sẽ nhập 10 cue.");
   expect(dialog.getByRole("button", { name: "Nhập" })).toBeTruthy();
+});
+
+test.each<[string, BackendError, string]>([
+  ["a binary file", { code: "notText", message: "the file is not text" }, "This file is not text."],
+  [
+    "a file that is too large",
+    { code: "tooLarge", message: "the table is too large" },
+    "The file is too large: up to 8 MB and 50,000 rows.",
+  ],
+])("%s shows one sentence, without the raw backend message", async (_name, error, text) => {
+  const app = await open(error);
+  const dialog = await start(app);
+  const alert = await dialog.findByRole("alert");
+  expect(alert.textContent).toBe(text);
+});
+
+test("an unreadable file still shows the backend detail after the sentence", async () => {
+  const message = "Permission denied (os error 13) at path /in/cues.csv";
+  const app = await open({ code: "io", message });
+  const dialog = await start(app);
+  const alert = await dialog.findByRole("alert");
+  expect(alert.textContent).toBe(`The file could not be read or written. ${message}`);
 });

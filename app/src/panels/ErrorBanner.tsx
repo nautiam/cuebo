@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
+import { errorDetail } from "../backend/port";
 import "../components/ui.css";
 import { type Notice, useSession } from "../project/session";
 import { useServices } from "../services";
@@ -41,7 +42,9 @@ function NoticeBanner({ notice }: { notice: Notice }) {
       <div className="banner-text">
         <strong>{t(HEADINGS[notice.kind], { name: notice.name })}</strong>
         {t(`errors.${notice.error.code}`)}
-        <span className="banner-detail">{notice.error.message}</span>
+        {errorDetail(notice.error) ? (
+          <span className="banner-detail">{errorDetail(notice.error)}</span>
+        ) : null}
       </div>
       {staleRecent ? (
         <button
@@ -68,7 +71,9 @@ function BackupBanner() {
       <div className="banner-text">
         <strong>{t("errors.backingUp")}</strong>
         {t(`errors.${problem.code}`)}
-        <span className="banner-detail">{problem.message}</span>
+        {errorDetail(problem) ? (
+          <span className="banner-detail">{errorDetail(problem)}</span>
+        ) : null}
       </div>
       <button
         type="button"

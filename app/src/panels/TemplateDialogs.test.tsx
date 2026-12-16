@@ -43,6 +43,7 @@ test("a template that cannot be read leaves the start screen up and says why", a
   const alert = screen.getByRole("alert");
   expect(alert.textContent).toContain("Could not read the template Broken");
   expect(alert.textContent).toContain("This is not a Cuebo template.");
+  expect(alert.textContent?.match(/not a cuebo template/gi)).toHaveLength(1);
 });
 
 test("Save Template asks for a name and saves every type's name and colour in order", async () => {

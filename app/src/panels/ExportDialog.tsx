@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type BackendError, fileNameOf, joinPath } from "../backend/port";
+import { type BackendError, errorText, fileNameOf, joinPath } from "../backend/port";
 import { Modal } from "../components/Modal";
 import { useCueSession } from "../cues/session";
 import { useDocument } from "../document/store";
@@ -95,7 +95,7 @@ function ExportForm() {
     return next;
   };
 
-  const reason = (failure: BackendError) => `${t(`errors.${failure.code}`)} ${failure.message}`;
+  const reason = (failure: BackendError) => errorText(failure, t(`errors.${failure.code}`));
   const fail = (name: string, failure: BackendError, written: number) => {
     const before = written > 0 ? ` ${t("export.writtenBefore", { count: written })}` : "";
     setError(`${t("export.failed", { name, reason: reason(failure) })}${before}`);

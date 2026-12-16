@@ -153,6 +153,9 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Fixed
 
+- An error message no longer repeats itself ("This file is not text. the file is not text"): the
+  program's own text is shown only when it adds something, such as the system error.
+- The *Previous* time on the clock reads `0.0s`, not `-0.0s`, when the playhead is on a cue.
 - Switching to another window while a cue cell is open no longer closes the cell, saves
   it or starts the music again.
 - Tab past the last cue cell leaves the keyboard focus on that cell, not on the page.

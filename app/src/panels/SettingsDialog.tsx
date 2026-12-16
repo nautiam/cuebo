@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import {
   type BackendError,
   DEFAULT_SETTINGS,
+  errorText,
   type FrameRate,
   type Language,
   type RowHeight,
@@ -436,7 +437,7 @@ function BackupSettings() {
       picked = await backend.pickFolder();
     } catch (reason) {
       const failure = asError(reason);
-      setPickFailure(`${t(`errors.${failure.code}`)} ${failure.message}`);
+      setPickFailure(errorText(failure, t(`errors.${failure.code}`)));
       return;
     }
     if (picked) await setFolderChoice(picked);
@@ -539,7 +540,7 @@ function BackupSettings() {
           {result && !result.ok ? (
             <p className="field-error" role="alert">
               {t("settings.backupOptions.failed", {
-                reason: `${t(`errors.${result.error.code}`)} ${result.error.message}`,
+                reason: errorText(result.error, t(`errors.${result.error.code}`)),
               })}
             </p>
           ) : null}

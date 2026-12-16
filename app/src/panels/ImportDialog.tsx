@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { BackendError, CueType, Table } from "../backend/port";
+import { type BackendError, type CueType, errorText, type Table } from "../backend/port";
 import { Modal } from "../components/Modal";
 import { selectedTrackBounds } from "../cues/bounds";
 import { useCueSession } from "../cues/session";
@@ -89,7 +89,7 @@ function ImportFailed({ error }: { error: BackendError | "empty" }) {
       }
     >
       <p className="field-error" role="alert">
-        {error === "empty" ? t("import.empty") : `${t(`errors.${error.code}`)} ${error.message}`}
+        {error === "empty" ? t("import.empty") : errorText(error, t(`errors.${error.code}`))}
       </p>
     </Modal>
   );

@@ -8,6 +8,11 @@ import { useTransportState } from "../transport/hooks";
 import { useCountdown } from "./NextCue";
 import "./transport.css";
 
+function sinceText(seconds: number): string {
+  const text = formatCountdown(seconds);
+  return text === "0.0s" ? text : `-${text}`;
+}
+
 export function TimecodeClock() {
   const { t } = useTranslation();
   const { trackId, positionSamples, sampleRate } = useTransportState();
@@ -31,7 +36,7 @@ export function TimecodeClock() {
             <dt>{t("clock.previous")}</dt>
             <dd>
               <span role="timer" aria-label={t("clock.sincePrevious")}>
-                {times.previous ? `-${formatCountdown(times.previous.seconds)}` : "–"}
+                {times.previous ? sinceText(times.previous.seconds) : "–"}
               </span>
             </dd>
           </div>

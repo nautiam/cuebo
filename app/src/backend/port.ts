@@ -208,6 +208,25 @@ export function joinPath(folder: string, fileName: string): string {
   return folder.endsWith(separator) ? `${folder}${fileName}` : `${folder}${separator}${fileName}`;
 }
 
+// Only these codes carry text the translated sentence lacks (an OS error, a path).
+const CODES_WITH_DETAIL: readonly BackendErrorCode[] = [
+  "io",
+  "invalid",
+  "decode",
+  "unsupportedMedia",
+];
+
+/** The backend's own message when it adds something to the translated sentence, else "". */
+export function errorDetail(error: BackendError): string {
+  return CODES_WITH_DETAIL.includes(error.code) ? error.message.trim() : "";
+}
+
+/** Translated sentence plus detail, joined by one space. */
+export function errorText(error: BackendError, sentence: string): string {
+  const detail = errorDetail(error);
+  return detail ? `${sentence} ${detail}` : sentence;
+}
+
 export const SEMICOLON_REFUSED: BackendError = {
   code: "io",
   message: "tables are written with commas or tabs",
