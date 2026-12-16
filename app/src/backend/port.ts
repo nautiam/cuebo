@@ -41,6 +41,15 @@ export interface Cue {
   fadeDown: number | null;
   fadeToNext: boolean;
   note: string;
+  /** Null for a timecode cue. A follower's `frame` is still its resolved position. */
+  trigger: Trigger | null;
+}
+
+export type TriggerKind = "withPrevious" | "afterPrevious";
+
+export interface Trigger {
+  kind: TriggerKind;
+  delaySeconds: number;
 }
 
 export interface ProjectDocument {

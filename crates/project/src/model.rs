@@ -103,6 +103,23 @@ pub struct Cue {
     pub fade_down: Option<f64>,
     pub fade_to_next: bool,
     pub note: String,
+    /// `None` is a timecode cue; a follower's `frame` is still its resolved position.
+    #[serde(default)]
+    pub trigger: Option<Trigger>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Trigger {
+    pub kind: TriggerKind,
+    pub delay_seconds: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TriggerKind {
+    WithPrevious,
+    AfterPrevious,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -161,6 +178,7 @@ mod rate_label {
 }
 
 const MAX_PRE_ROLL_SECONDS: f64 = 3_600.0;
+const MAX_TRIGGER_DELAY_SECONDS: f64 = 3_600.0;
 
 fn invalid<T>(reason: String) -> Result<T, ProjectError> {
     Err(ProjectError::Invalid(reason))
@@ -197,6 +215,21 @@ fn check_fade(cue: &Cue, fade: Option<f64>) -> Result<(), ProjectError> {
             "fade of cue \"{}\" must be zero or more seconds",
             cue.id
         )),
+        _ => Ok(()),
+    }
+}
+
+fn check_trigger(cue: &Cue) -> Result<(), ProjectError> {
+    match cue.trigger {
+        Some(Trigger { delay_seconds, .. })
+            if !delay_seconds.is_finite()
+                || !(0.0..=MAX_TRIGGER_DELAY_SECONDS).contains(&delay_seconds) =>
+        {
+            invalid(format!(
+                "trigger delay of cue \"{}\" must be between 0 and 3600 seconds",
+                cue.id
+            ))
+        }
         _ => Ok(()),
     }
 }
@@ -240,6 +273,7 @@ pub fn validate(project: &Project) -> Result<(), ProjectError> {
         }
         check_fade(cue, cue.fade_up)?;
         check_fade(cue, cue.fade_down)?;
+        check_trigger(cue)?;
     }
     Ok(())
 }

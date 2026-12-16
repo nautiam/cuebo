@@ -41,6 +41,7 @@ function cue(id: string, trackId: string, frame: number, typeId: string): Cue {
     fadeDown: null,
     fadeToNext: false,
     note: "",
+    trigger: null,
   };
 }
 
@@ -236,7 +237,7 @@ test("timing outside the valid range is refused", () => {
 });
 
 test("the TypeScript model has the same keys as the Rust fixture", () => {
-  const fixture = JSON.parse(readFixture("project-v2.cuebo"));
+  const fixture = JSON.parse(readFixture("project-v3.cuebo"));
   const newId = ids();
   const doc = addTrack(
     newProject(newId),

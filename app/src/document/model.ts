@@ -6,6 +6,8 @@ export type {
   MediaSlot,
   ProjectDocument,
   Track,
+  Trigger,
+  TriggerKind,
 } from "../backend/port";
 
 export const MAX_PRE_ROLL_SECONDS = 3600;

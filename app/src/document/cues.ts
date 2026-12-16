@@ -1,6 +1,7 @@
 import { numberSeries } from "./cueText";
 import { checkCueTypeName, findCueTypeByName } from "./cueTypes";
-import type { Cue, CueType, FrameRate, ProjectDocument } from "./model";
+import { anchorsOf, followerGap, MAX_TRIGGER_DELAY_SECONDS } from "./followers";
+import type { Cue, CueType, FrameRate, ProjectDocument, Trigger, TriggerKind } from "./model";
 import { frameAtRate } from "./tracks";
 
 export interface NewCue {
@@ -13,6 +14,7 @@ export interface NewCue {
   fadeDown?: number | null;
   fadeToNext?: boolean;
   note?: string;
+  trigger?: Trigger | null;
 }
 
 export type CuePatch = Partial<
@@ -28,6 +30,7 @@ export interface ClipCue {
   fadeDown: number | null;
   fadeToNext: boolean;
   note: string;
+  trigger: Trigger | null;
 }
 
 export interface CueClip {
@@ -47,6 +50,7 @@ function cueFrom(input: NewCue, id: string): Cue {
     fadeDown: input.fadeDown ?? null,
     fadeToNext: input.fadeToNext ?? false,
     note: input.note ?? "",
+    trigger: input.trigger ?? null,
   };
 }
 
@@ -155,6 +159,48 @@ export function updateCue(doc: ProjectDocument, id: string, patch: CuePatch): Pr
   return { ...doc, cues: doc.cues.map((cue) => (cue.id === id ? { ...cue, ...patch } : cue)) };
 }
 
+/** Makes the cues followers of `kind`, kept where they are, or TC cues with `null`. */
+export function setCueTrigger(
+  doc: ProjectDocument,
+  ids: readonly string[],
+  kind: TriggerKind | null,
+): ProjectDocument {
+  const editable = editableCueIds(doc, ids);
+  const anchors = kind === null ? new Map<string, Cue>() : anchorsOf(doc, editable);
+  const changed = new Map<string, Cue>();
+  for (const cue of doc.cues) {
+    if (!editable.includes(cue.id)) continue;
+    if (kind === null) {
+      if (cue.trigger !== null) changed.set(cue.id, { ...cue, trigger: null });
+    } else if (cue.trigger?.kind !== kind && anchors.has(cue.id)) {
+      const delaySeconds = followerGap(doc, cue.id, kind);
+      changed.set(cue.id, { ...cue, trigger: { kind, delaySeconds } });
+    }
+  }
+  if (changed.size === 0) return doc;
+  return { ...doc, cues: doc.cues.map((cue) => changed.get(cue.id) ?? cue) };
+}
+
+export function setCueTriggerDelay(
+  doc: ProjectDocument,
+  ids: readonly string[],
+  seconds: number,
+): ProjectDocument {
+  if (!Number.isFinite(seconds) || seconds < 0 || seconds > MAX_TRIGGER_DELAY_SECONDS) return doc;
+  const editable = new Set(editableCueIds(doc, ids));
+  const changes = (cue: Cue) =>
+    editable.has(cue.id) && cue.trigger !== null && cue.trigger.delaySeconds !== seconds;
+  if (!doc.cues.some(changes)) return doc;
+  return {
+    ...doc,
+    cues: doc.cues.map((cue) =>
+      changes(cue) && cue.trigger
+        ? { ...cue, trigger: { ...cue.trigger, delaySeconds: seconds } }
+        : cue,
+    ),
+  };
+}
+
 /** Writes start, start + step, … onto the cues in the order given; locked cues take no number. */
 export function renumberCues(
   doc: ProjectDocument,
@@ -198,6 +244,7 @@ export function clipFromCues(doc: ProjectDocument, ids: readonly string[]): CueC
         fadeDown: cue.fadeDown,
         fadeToNext: cue.fadeToNext,
         note: cue.note,
+        trigger: cue.trigger,
       };
     }),
   };
@@ -258,6 +305,7 @@ export function pasteClip(
           fadeDown: item.fadeDown,
           fadeToNext: item.fadeToNext,
           note: item.note,
+          trigger: item.trigger,
         },
         newId(),
       ),
