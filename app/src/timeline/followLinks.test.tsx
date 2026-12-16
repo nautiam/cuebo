@@ -2,11 +2,17 @@ import { act, fireEvent, render } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { MemoryBackend } from "../backend/memory";
 import type { Cue } from "../backend/port";
+import { followerOrder } from "../document/followers";
 import { useDocument } from "../document/store";
 import { boot } from "../services";
 import { sampleProject } from "../test/app";
 import { CueLayer } from "./CueLayer";
 import type { View } from "./geometry";
+
+vi.mock("../document/followers", async (original) => {
+  const actual = await original<typeof import("../document/followers")>();
+  return { ...actual, followerOrder: vi.fn(actual.followerOrder) };
+});
 
 // 48 kHz, 30 fps, 480 samples per pixel: one second is 100 px, and 10 px is 3 frames.
 const view: View = { startSample: 0, samplesPerPixel: 480, widthPx: 800 };
@@ -85,4 +91,33 @@ test("dragging a follower keeps it following", async () => {
   expect(moved?.trigger?.kind).toBe("withPrevious");
   expect(moved?.trigger?.delaySeconds).toBeCloseTo(1.1, 5);
   expect(link("b")?.style.width).toBe("110px");
+});
+
+// Ordering every cue on each pointer move made dragging slow on large tracks.
+test("dragging on a track with no followers orders nothing", async () => {
+  await showLayer([
+    ["a", 30],
+    ["b", 60],
+    ["c", 120],
+  ]);
+  vi.mocked(followerOrder).mockClear();
+  fireEvent.pointerDown(marker("b"), { button: 0, clientX: 200 });
+  for (const x of [205, 210, 215]) fireEvent.pointerMove(window, { clientX: x });
+  fireEvent.pointerUp(window, { clientX: 215 });
+  expect(followerOrder).not.toHaveBeenCalled();
+});
+
+test("dragging a cue of a type with no followers keeps the links as they are", async () => {
+  const other = sampleProject(["/music/song.wav"]).cueTypes[1]?.id ?? "";
+  await showLayer([
+    ["a", 30],
+    ["b", 60, { trigger: { kind: "withPrevious", delaySeconds: 1 } }],
+    ["x", 90, { typeId: other }],
+  ]);
+  vi.mocked(followerOrder).mockClear();
+  fireEvent.pointerDown(marker("x"), { button: 0, clientX: 300 });
+  for (const x of [305, 310, 315]) fireEvent.pointerMove(window, { clientX: x });
+  expect(followerOrder).not.toHaveBeenCalled();
+  expect(link("b")?.style.width).toBe("100px");
+  fireEvent.pointerUp(window, { clientX: 315 });
 });
