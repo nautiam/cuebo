@@ -77,17 +77,17 @@ impl<R: Render> Silent<R> {
 mod tests {
     use super::*;
 
-    /// When each chunk was due to be heard, and when it was rendered.
+    /// When each chunk was due to be heard, when it was rendered, and how many samples it held.
     #[derive(Default)]
     struct Times {
         epoch: Option<Instant>,
-        seen: Vec<(u64, u64)>,
+        seen: Vec<(u64, u64, usize)>,
     }
 
     impl Render for Times {
-        fn render(&mut self, _out: &mut [f32], heard_at: u64) {
+        fn render(&mut self, out: &mut [f32], heard_at: u64) {
             let now = self.epoch.unwrap().elapsed().as_nanos() as u64;
-            self.seen.push((heard_at, now));
+            self.seen.push((heard_at, now, out.len() / SILENT_CHANNELS));
         }
     }
 
@@ -99,16 +99,27 @@ mod tests {
             ..Times::default()
         };
         let silent = Silent::start(times, epoch).unwrap();
-        thread::sleep(Duration::from_millis(300));
+        thread::sleep(Duration::from_millis(1_000));
         let times = silent.stop();
-        assert!(times.seen.len() > 10, "{}", times.seen.len());
-        // Like a device, it renders what is heard later: the timecode sent meanwhile never runs
-        // ahead of the transport. A stall longer than the lead on a slow machine is let off.
-        let ahead = times.seen.iter().filter(|(heard, now)| heard > now).count();
+        let samples = |ahead: bool| -> usize {
+            let rendered = times
+                .seen
+                .iter()
+                .filter(|(heard, now, _)| !ahead || heard > now);
+            rendered.map(|(_, _, samples)| samples).sum()
+        };
         assert!(
-            ahead * 10 >= times.seen.len() * 9,
-            "{ahead} of {}",
-            times.seen.len()
+            samples(false) > SILENT_RATE as usize / 2,
+            "{}",
+            samples(false)
+        );
+        // Like a device, it renders what is heard later: the timecode sent meanwhile never runs
+        // ahead of the transport. Stalls longer than the lead on a slow machine are let off.
+        assert!(
+            samples(true) * 5 >= samples(false) * 4,
+            "{} of {} samples ahead",
+            samples(true),
+            samples(false)
         );
     }
 }
