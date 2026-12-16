@@ -92,6 +92,7 @@ pub(crate) struct Feed {
     pub engine_rate: u32,
     /// Frame rate and the timecode frame of the music's first sample.
     pub track: Option<(FrameRate, u64)>,
+    pub offset_frames: i32,
 }
 
 const IDLE: Duration = Duration::from_millis(2);
@@ -107,11 +108,7 @@ pub(crate) struct MtcSender {
 }
 
 impl MtcSender {
-    pub(crate) fn start(
-        sink: Box<dyn MidiSink>,
-        epoch: Instant,
-        offset_frames: i32,
-    ) -> std::io::Result<MtcSender> {
+    pub(crate) fn start(sink: Box<dyn MidiSink>, epoch: Instant) -> std::io::Result<MtcSender> {
         let (feeds, inbox) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
         let failed = Arc::new(Mutex::new(None));
@@ -119,7 +116,6 @@ impl MtcSender {
             sink,
             inbox,
             epoch,
-            offset_frames,
             stop: stop.clone(),
             failed: failed.clone(),
         };
@@ -164,7 +160,6 @@ struct Run {
     sink: Box<dyn MidiSink>,
     inbox: Receiver<Feed>,
     epoch: Instant,
-    offset_frames: i32,
     stop: Arc<AtomicBool>,
     failed: Arc<Mutex<Option<String>>>,
 }
@@ -187,7 +182,7 @@ impl Run {
             while let Ok(next) = self.inbox.try_recv() {
                 smoother = Smoother::new(next.engine_rate);
                 schedule = next.track.map(|(rate, origin)| {
-                    MtcSchedule::new(rate, next.engine_rate, origin, self.offset_frames)
+                    MtcSchedule::new(rate, next.engine_rate, origin, next.offset_frames)
                 });
                 generation = None;
                 pending = None;
@@ -499,13 +494,18 @@ mod tests {
 
     fn sender(map: &Arc<TimeMap>, epoch: Instant) -> (MtcSender, Sent) {
         let sent: Sent = Arc::default();
-        let sender = MtcSender::start(Box::new(Recorder(sent.clone())), epoch, 0).unwrap();
-        sender.feed(Feed {
+        let sender = MtcSender::start(Box::new(Recorder(sent.clone())), epoch).unwrap();
+        sender.feed(feed(map, 0));
+        (sender, sent)
+    }
+
+    fn feed(map: &Arc<TimeMap>, offset_frames: i32) -> Feed {
+        Feed {
             map: map.clone(),
             engine_rate: SR,
             track: Some((FrameRate::F30, 0)),
-        });
-        (sender, sent)
+            offset_frames,
+        }
     }
 
     fn nanos(epoch: Instant) -> u64 {
@@ -605,6 +605,39 @@ mod tests {
             fulls[1],
             sent.len() - 1,
             "something was sent after the pause"
+        );
+    }
+
+    #[test]
+    fn a_new_offset_moves_the_timecode_on_the_same_port() {
+        let epoch = Instant::now();
+        let map = Arc::new(TimeMap::default());
+        let (sender, sent) = sender(&map, epoch);
+        let paused_at = 48_000 * 3 + 5;
+        let publish = || {
+            map.publish(Anchor {
+                position: paused_at,
+                at_nanos: nanos(epoch),
+                playing: false,
+                generation: 1,
+            })
+        };
+        publish();
+        std::thread::sleep(Duration::from_millis(50));
+        sender.feed(feed(&map, 10));
+        publish();
+        std::thread::sleep(Duration::from_millis(50));
+        drop(sender);
+        let sent = sent.lock().unwrap();
+        let rate = FrameRate::F30;
+        let frame = frame_at_sample(paused_at, SR, rate);
+        let fulls: Vec<&Vec<u8>> = sent.iter().map(|(_, bytes)| bytes).collect();
+        assert_eq!(
+            fulls,
+            [
+                &full_frame_at(frame, rate).to_vec(),
+                &full_frame_at(frame + 10, rate).to_vec()
+            ]
         );
     }
 }

@@ -116,6 +116,11 @@ const DEVICE_SILENCE: Duration = Duration::from_secs(2);
 /// A gap this long between two ticks means the control thread itself was held up.
 const CONTROL_STALL: Duration = Duration::from_millis(500);
 
+/// Saving settings again must not drop the port: other programs may be connected to it.
+fn keeps_port(running: bool, old: Option<&MtcConfig>, new: &MtcConfig) -> bool {
+    running && new.enabled && old.is_some_and(|old| old.enabled && old.port == new.port)
+}
+
 /// Finds a device that stopped asking for audio.
 struct Watchdog {
     callbacks: u64,
@@ -655,6 +660,7 @@ struct Control {
     device_problem: Option<Problem>,
     media_problem: Option<Problem>,
     mtc: Option<MtcSender>,
+    mtc_config: Option<MtcConfig>,
     mtc_state: OutputState,
     status: EngineStatus,
     watch: Watchdog,
@@ -703,6 +709,7 @@ impl Control {
             device_problem: None,
             media_problem: None,
             mtc: None,
+            mtc_config: None,
             mtc_state: OutputState::Off,
             status: parts.status,
             watch: Watchdog::new(epoch),
@@ -790,12 +797,22 @@ impl Control {
     }
 
     fn set_mtc(&mut self, config: MtcConfig) {
+        let keep = keeps_port(self.mtc.is_some(), self.mtc_config.as_ref(), &config);
+        let enabled = config.enabled;
+        self.mtc_config = Some(config);
+        if keep {
+            self.feed_senders();
+            return;
+        }
         self.mtc = None;
         self.mtc_state = OutputState::Off;
-        if config.enabled {
-            let started = mtc::open_port(config.port.as_deref()).and_then(|sink| {
-                MtcSender::start(sink, self.epoch, config.offset_frames)
-                    .map_err(|error| error.to_string())
+        if enabled {
+            let port = self
+                .mtc_config
+                .as_ref()
+                .and_then(|config| config.port.clone());
+            let started = mtc::open_port(port.as_deref()).and_then(|sink| {
+                MtcSender::start(sink, self.epoch).map_err(|error| error.to_string())
             });
             match started {
                 Ok(sender) => {
@@ -819,6 +836,10 @@ impl Control {
                     .spec
                     .as_ref()
                     .map(|spec| (spec.rate, spec.offset_frames)),
+                offset_frames: self
+                    .mtc_config
+                    .as_ref()
+                    .map_or(0, |config| config.offset_frames),
             });
         }
     }
@@ -1315,6 +1336,40 @@ fn rate_problem(file_rate: u32, track_rate: u32) -> Problem {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn mtc(enabled: bool, port: Option<&str>, offset_frames: i32) -> MtcConfig {
+        MtcConfig {
+            enabled,
+            port: port.map(str::to_string),
+            offset_frames,
+        }
+    }
+
+    #[test]
+    fn saving_the_same_mtc_settings_keeps_the_port() {
+        let old = mtc(true, None, 0);
+        assert!(keeps_port(true, Some(&old), &mtc(true, None, 0)));
+        assert!(keeps_port(true, Some(&old), &mtc(true, None, 25)));
+        let named = mtc(true, Some("loopMIDI"), 0);
+        assert!(keeps_port(
+            true,
+            Some(&named),
+            &mtc(true, Some("loopMIDI"), -3)
+        ));
+    }
+
+    #[test]
+    fn a_failed_port_another_port_or_off_opens_again() {
+        let old = mtc(true, None, 0);
+        assert!(!keeps_port(false, Some(&old), &mtc(true, None, 0)));
+        assert!(!keeps_port(
+            true,
+            Some(&old),
+            &mtc(true, Some("loopMIDI"), 0)
+        ));
+        assert!(!keeps_port(true, Some(&old), &mtc(false, None, 0)));
+        assert!(!keeps_port(true, None, &mtc(true, None, 0)));
+    }
 
     fn quiet_until_gone(watchdog: &mut Watchdog, from: Instant, step: Duration) -> Duration {
         let mut at = from;
