@@ -112,6 +112,20 @@ test("trigger cell offers TC, F/O With and F/O After", async () => {
   expect(cueOf("c")?.frame).toBe(frame);
 });
 
+test("arrow keys change the trigger option and stay in the cell", async () => {
+  const { grid } = await show();
+  fireEvent.doubleClick(cell(grid, "c", "trigger"));
+  const select = within(cell(grid, "c", "trigger")).getByRole("combobox");
+  for (const key of ["ArrowDown", "ArrowUp"]) {
+    // Not prevented: the browser moves through the options.
+    expect(fireEvent.keyDown(select, { key })).toBe(true);
+    expect(editing()).toEqual({ cueId: "c", cell: "trigger" });
+  }
+  fireEvent.change(select, { target: { value: "withPrevious" } });
+  fireEvent.keyDown(select, { key: "Enter" });
+  expect(cueOf("c")?.trigger?.kind).toBe("withPrevious");
+});
+
 test("the first cue of a type offers only TC", async () => {
   const { grid } = await show();
   fireEvent.doubleClick(cell(grid, "a", "trigger"));
