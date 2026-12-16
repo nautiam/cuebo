@@ -1,8 +1,8 @@
 # Đối chiếu với CuePoints V2: vỏ ứng dụng
 
-Phạm vi: các màn hình của kế hoạch 3 (`docs/superpowers/plans/2026-12-15-app-shell-and-project.md`). Nguồn là tài liệu công khai của CuePoints, đọc ngày 2026-12-15, mô tả lại bằng lời của dự án. "Không nêu" nghĩa là các trang đã đọc không nói tới.
+Phạm vi: các màn hình của kế hoạch 3 (`docs/superpowers/plans/2026-12-15-app-shell-and-project.md`), làm mới ngày 2026-12-17 cho các kế hoạch 5 đến 7 (phát âm thanh, timecode ra, chạy show). Nguồn là tài liệu công khai của CuePoints, đọc ngày 2026-12-15, mô tả lại bằng lời của dự án. "Không nêu" nghĩa là các trang đã đọc không nói tới.
 
-Trạng thái: `giống`, `khác có chủ ý`, `giả định` (họ không nêu, Cuebo tự chọn; ghi ở `docs/known-differences.md`), `chờ lõi phát`, `về sau`. Các dòng từng ghi `kế hoạch 4` đã cập nhật theo bản đã xây ngày 2026-12-16; chi tiết ở `docs/parity/cue.md`.
+Trạng thái: `giống`, `khác có chủ ý`, `giả định` (họ không nêu, Cuebo tự chọn; ghi ở `docs/known-differences.md`), `về sau` (giai đoạn ở `docs/roadmap.md`; nếu roadmap chưa xếp thì ghi là chưa xếp). Các dòng từng ghi `kế hoạch 4` đã cập nhật theo bản đã xây ngày 2026-12-16; chi tiết ở `docs/parity/cue.md`.
 
 Nguồn:
 
@@ -37,8 +37,8 @@ Chưa đọc: templates, audio-output, osc, recording, collaboration, licences, 
 | Thả nhiều file vào danh sách, mỗi file một track | Có [tracks] | Có, theo thứ tự tên file | giống |
 | Tên track lấy từ tên file | Có [tracks] | Có, bỏ phần mở rộng | giống |
 | Kéo để đổi thứ tự, số tự đánh lại | Có [tracks] | Có | giống |
-| Ba khe media mỗi track (chính, phụ 1, phụ 2), nhận âm thanh hoặc video | Có [tracks] | File dự án có đủ ba khe; giao diện chỉ dùng khe chính, chỉ âm thanh | về sau |
-| Hỏi media có sẵn LTC không khi tạo track | Có [tracks] [timecode] | Không hỏi; chưa có timecode vào | về sau |
+| Ba khe media mỗi track (chính, phụ 1, phụ 2), nhận âm thanh hoặc video | Có [tracks] | File dự án có đủ ba khe; giao diện chỉ dùng khe chính, chỉ âm thanh; video và hai khe phụ ở giai đoạn 4 | về sau |
+| Hỏi media có sẵn LTC không khi tạo track | Có [tracks] [timecode] | Không hỏi; Cuebo chưa nhận timecode vào và chưa đọc LTC có sẵn trong file (giai đoạn 3) | về sau |
 | Đặt màu track | Bấm phải hoặc menu Track [tracks] | Trong hộp thoại track | khác có chủ ý |
 | Nhân đôi track | Bấm phải [tracks] | Nút trong hộp thoại track; chép cả cue | khác có chủ ý |
 | Thay file media của track | Bấm phải [tracks] | Trong hộp thoại track và hộp thoại chỉ lại file | giống |
@@ -59,7 +59,7 @@ Chưa đọc: templates, audio-output, osc, recording, collaboration, licences, 
 | Các frame rate có trong danh sách | Không nêu | 24, 25, 29.97 DF, 30 | giả định |
 | Đổi offset, frame rate, pre-roll có hiệu lực ngay | Có [tracks] [timecode] | Có; cue giữ nguyên vị trí theo thời gian thật | giống |
 | Edit All Tracks (đi lần lượt từng track) | Có [tracks] | Nút track trước, track sau trong hộp thoại track | khác có chủ ý |
-| Bật bộ phát LTC theo track | Có [timecode] | Chưa có | chờ lõi phát |
+| Bật bộ phát LTC theo track | Có [timecode] | Không bật theo từng track: LTC đi cùng nhạc của track đang phát, trên kênh gán LTC ở Settings > Audio Output; tắt chung bằng Mute LTC (thanh dưới hoặc Settings > Timecode) | khác có chủ ý |
 
 ## Waveform và thước
 
@@ -75,7 +75,7 @@ Chưa đọc: templates, audio-output, osc, recording, collaboration, licences, 
 | Bấm vào waveform để đưa kim tới | Không nêu | Có, bắt vào biên khung | giả định |
 | Bấm đúp thước để vừa khít cả track | Không nêu | Có | giả định |
 | Timeline Breakdown | Có, menu Tools, Cmd+T [playback] | Có, Mod+T; thay chỗ phần thông tin track | giống |
-| Chế độ căn media (Cmd+L) | Có [tracks] | Chưa có | về sau |
+| Chế độ căn media (Cmd+L) | Có [tracks] | Chưa có; roadmap chưa xếp giai đoạn | về sau |
 
 ## Thanh điều khiển phát
 
@@ -86,8 +86,11 @@ Chưa đọc: templates, audio-output, osc, recording, collaboration, licences, 
 | Về đầu track | Có [playback] | Có | giống |
 | Tới cuối track | Có [playback] | Nút, không có phím | giống |
 | "Loopback to Start Point on Pause": khi tạm dừng, kim về chỗ bắt đầu phát | Có, phím R; mặc định không nêu [playback] [cues] | Có, phím R; mặc định tắt | giả định |
-| Vòng lặp A–B | Có [playback] | Chưa có | chờ lõi phát |
-| Âm lượng (chỉ nhạc, không đụng timecode) | Có [playback] | Chưa có | chờ lõi phát |
+| Vòng lặp A–B | Có [playback] | Chưa có; roadmap chưa xếp giai đoạn | về sau |
+| Âm lượng (chỉ nhạc, không đụng timecode) | Có [playback] | Có, thanh trượt OUT từ -60 dB (tắt) đến 0 dB; không đổi mức LTC | giống |
+| Mức LTC và tắt tiếng LTC trên thanh dưới | Không nêu | Thanh trượt LTC từ -40 đến 0 dB (mặc định -18) và nút Mute LTC | giả định |
+| Hết track thì làm gì | Không nêu | Ba lựa chọn: dừng, phát track kế không hụt, hoặc chuyển sang track kế rồi chờ; đặt chung hoặc riêng từng track; mặc định dừng | giả định |
+| Show Mode: khóa mọi thao tác sửa khi chạy show | Không nêu (tài liệu công khai của họ không có chế độ này) | Nút khóa trên thanh dưới; còn phát, tìm vị trí, đi tới cue, đổi track, lưu; tắt hoặc thoát khi đang phát thì hỏi; mặc định tắt, không lưu | khác có chủ ý |
 | Thời gian đã qua và còn lại | Không nêu bằng lời | Có, `m:ss` | giả định |
 
 ## Đồng hồ timecode
@@ -97,7 +100,7 @@ Chưa đọc: templates, audio-output, osc, recording, collaboration, licences, 
 | Đồng hồ lớn hiện timecode hiện tại | Có trong hình minh họa [home] | Có | giống |
 | Nhãn frame rate | Không nêu | `30 FPS`, `29.97 DF` | giả định |
 | Đếm ngược tới cue kế và từ cue trước | Có, là tùy chọn [cues] | Có, Settings > Cues; mặc định bật | giả định |
-| Kim thứ hai theo timecode vào | Có [home] | Chưa có | về sau |
+| Kim thứ hai theo timecode vào | Có [home] | Chưa có; Cuebo chưa nhận timecode vào (giai đoạn 3) | về sau |
 
 ## Phím tắt trong phạm vi
 
@@ -127,5 +130,6 @@ Chưa đọc: templates, audio-output, osc, recording, collaboration, licences, 
 | Tracks: về đầu khi đổi track (On/Off) | Có; mặc định không nêu, họ gợi ý On [tracks] | Có; mặc định bật | giả định |
 | Tracks: ẩn/hiện loại cue theo track hay theo dự án | Có [tracks] [cues] | Chỉ theo dự án; theo từng track cần đổi định dạng file | về sau |
 | Mục CuePoints, Shortcuts | Có [cues] [keys] | Mục Cues và Shortcuts | giống |
-| Mục Audio Output, Timecode | Có [timecode] | Chưa có | chờ lõi phát |
+| Mục Audio Output, Timecode | Có [timecode] | Có: Audio Output chọn thiết bị và gán từng kênh (Mute, Track Audio Left, Right, Mono, LTC); Timecode có LTC, MTC, Art-Net | giống |
+| Nhiều thiết bị âm thanh cùng lúc, ASIO | Không nêu (trang audio-output chưa đọc) | Một thiết bị; chưa có ASIO trên Windows | về sau |
 | Language | Không có | English, Tiếng Việt | khác có chủ ý |
