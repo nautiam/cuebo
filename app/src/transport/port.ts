@@ -1,5 +1,8 @@
 import type { EndOfTrack, FrameRate } from "../backend/port";
 
+/** How many next-track promises are kept: the engine may move on before it hears of a newer one. */
+export const MAX_PROMISED_TRACKS = 4;
+
 export interface TransportState {
   /** Starting: play was asked for and the engine is still preparing the track. */
   status: "stopped" | "starting" | "playing" | "paused";
