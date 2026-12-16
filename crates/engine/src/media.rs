@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use rubato::audioadapter_buffers::direct::SequentialSliceOfVecs;
-use rubato::{Fft, FixedSync, Resampler};
+use rubato::{Fft, FixedSync, Indexing, Resampler};
 
 pub use cuebo_media::{MediaError, MediaInfo};
 
@@ -61,7 +61,7 @@ pub fn load_media(
         return Err(MediaError::Cancelled);
     }
     if info.sample_rate != engine_rate {
-        (left, right) = resample(left, right, info.sample_rate, engine_rate)?;
+        (left, right) = resample(left, right, info.sample_rate, engine_rate, cancel)?;
     }
     let media = Media {
         sample_rate: engine_rate,
@@ -76,6 +76,7 @@ fn resample(
     right: Vec<f32>,
     from: u32,
     to: u32,
+    cancel: &AtomicBool,
 ) -> Result<(Vec<f32>, Vec<f32>), MediaError> {
     let failed = |error: &dyn std::fmt::Display| MediaError::Decode(error.to_string());
     let frames = left.len();
@@ -83,21 +84,44 @@ fn resample(
         as usize;
     let mut resampler = Fft::<f32>::new(from as usize, to as usize, 1024, 2, FixedSync::Input)
         .map_err(|e| failed(&e))?;
+    let delay = resampler.output_delay();
     let channels = [left, right];
     let input = SequentialSliceOfVecs::new(&channels, 2, frames).map_err(|e| failed(&e))?;
-    let output = resampler
-        .process_all(&input, frames, None)
-        .map_err(|e| failed(&e))?;
-    drop(channels);
-    let data = output.take_data();
-    let (mut left, mut right) = (Vec::with_capacity(wanted), Vec::with_capacity(wanted));
-    for frame in data.as_chunks::<2>().0.iter().take(wanted) {
-        left.push(frame[0]);
-        right.push(frame[1]);
+    let chunk_out = resampler.output_frames_max();
+    let mut block = vec![vec![0.0; chunk_out]; 2];
+    let (mut left, mut right) = (
+        Vec::with_capacity(wanted + delay + chunk_out),
+        Vec::with_capacity(wanted + delay + chunk_out),
+    );
+    let mut read = 0;
+    // Chunk by chunk rather than `process_all`, so that a cancel stops it part way.
+    while left.len() < wanted + delay {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(MediaError::Cancelled);
+        }
+        let needed = resampler.input_frames_next();
+        let partial = (frames - read < needed).then_some(frames - read);
+        let indexing = Indexing {
+            input_offset: read,
+            output_offset: 0,
+            active_channels_mask: None,
+            partial_len: partial,
+        };
+        let mut output =
+            SequentialSliceOfVecs::new_mut(&mut block, 2, chunk_out).map_err(|e| failed(&e))?;
+        let (used, made) = resampler
+            .process_into_buffer(&input, &mut output, Some(&indexing))
+            .map_err(|e| failed(&e))?;
+        read = (read + used).min(frames);
+        left.extend_from_slice(&block[0][..made]);
+        right.extend_from_slice(&block[1][..made]);
     }
-    // process_all gives ceil(frames × ratio); the track is the rounded length.
-    left.resize(wanted, 0.0);
-    right.resize(wanted, 0.0);
+    drop(channels);
+    // The resampler's own delay comes first; the track is the rounded length after it.
+    left.drain(..delay);
+    right.drain(..delay);
+    left.truncate(wanted);
+    right.truncate(wanted);
     Ok((left, right))
 }
 
@@ -269,6 +293,43 @@ mod tests {
             load_media(&path, 48_000, &cancel).err(),
             Some(MediaError::Cancelled)
         );
+    }
+
+    #[test]
+    fn cancel_stops_resampling() {
+        let path = wav("resample-cancel.wav", 44_100, 2, 60 * 44_100, |frame, _| {
+            (frame % 1000) as i16
+        });
+        let (media, _) = load(&path, 44_100).unwrap();
+        // A flag set only after the resampling ended proves nothing: then try again.
+        for _ in 0..5 {
+            let cancel = std::sync::Arc::new(AtomicBool::new(false));
+            let setter = {
+                let cancel = cancel.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                    cancel.store(true, Ordering::Relaxed);
+                    std::time::Instant::now()
+                })
+            };
+            let result = resample(
+                media.left.to_vec(),
+                media.right.to_vec(),
+                44_100,
+                48_000,
+                &cancel,
+            );
+            let returned = std::time::Instant::now();
+            let set_at = setter.join().unwrap();
+            if result.is_ok() && returned < set_at {
+                continue;
+            }
+            assert!(matches!(result, Err(MediaError::Cancelled)));
+            let late = returned.saturating_duration_since(set_at);
+            assert!(late < std::time::Duration::from_millis(200), "{late:?}");
+            return;
+        }
+        panic!("the flag was never set while resampling ran");
     }
 
     #[test]

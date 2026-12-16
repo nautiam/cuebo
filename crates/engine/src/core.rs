@@ -297,6 +297,8 @@ impl Core {
             return false;
         }
         let next = self.next.take();
+        // Freed here, a track left in the slot would be dropped on the audio thread.
+        debug_assert!(self.released.is_none());
         self.released = std::mem::replace(&mut self.track, next);
         self.advances += 1;
         self.generation += 1;

@@ -400,6 +400,7 @@ mod tests {
             track: Some((FrameRate::F30, 0)),
             offset_frames,
             loads: 0,
+            next: None,
         }
     }
 
@@ -578,6 +579,7 @@ mod tests {
         sender.feed(Feed {
             track: Some((FrameRate::F30, origin)),
             loads: 2,
+            next: None,
             ..feed(&map, 0)
         });
         let fed = sent.lock().unwrap().len();

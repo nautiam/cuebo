@@ -52,7 +52,8 @@ pub struct Anchor {
     pub at_nanos: u64,
     pub playing: bool,
     pub generation: u64,
-    /// Tracks the audio side has applied: a sender fed a new track waits for it.
+    /// The number of the track playing (each Load and Next numbers one): a sender fed a new
+    /// track waits for it.
     pub loads: u64,
 }
 
