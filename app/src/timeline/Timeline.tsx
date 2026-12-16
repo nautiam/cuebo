@@ -12,6 +12,7 @@ import type { MediaAnalysis, Track } from "../backend/port";
 import { useDocument } from "../document/store";
 import { useUi } from "../panels/ui";
 import { type MediaState, useTrackMedia } from "../project/mediaCache";
+import { useShowMode } from "../show/showMode";
 import { frameAtSample, nearestFrameSample } from "../timecode/timecode";
 import { CueLayer } from "./CueLayer";
 import {
@@ -60,6 +61,7 @@ export function Timeline(props: TimelineProps) {
 
 function MediaNotice({ track, media }: { track: Track; media: MediaState }) {
   const { t } = useTranslation();
+  const locked = useShowMode((state) => state.on);
   if (media.status === "missing") {
     return (
       <div className="center-hint timeline-notice">
@@ -67,6 +69,7 @@ function MediaNotice({ track, media }: { track: Track; media: MediaState }) {
         <button
           type="button"
           className="button"
+          disabled={locked}
           onClick={() => useUi.setState({ relinkTrackId: track.id })}
         >
           {t("relink.locate")}
