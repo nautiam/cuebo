@@ -47,6 +47,7 @@ pub fn run() {
             audio::transport_pause,
             audio::transport_seek,
             audio::transport_return_to_start,
+            audio::transport_set_next,
         ])
         .build(tauri::generate_context!())
         .expect("Cuebo could not start");
