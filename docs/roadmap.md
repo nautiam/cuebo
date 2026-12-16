@@ -14,7 +14,7 @@ The full design, with the reasons, is the spec in
 | 0. Hardware probe | The tool is built. Waiting for runs on real Windows and Mac hardware. |
 | 1A. Programming | In progress: projects, tracks, waveform, cues and cue types, templates, CSV and TAB import and export, backups, settings, both languages, audio playback, timecode out and channel routing are in. The audio has not yet been measured on real Windows and Mac hardware. |
 | 1B. Running a show | Done in the code: what a track does at its end, the next track read ahead, Show Mode. Not yet measured on real Windows and Mac hardware. The first public release comes next. |
-| 2. Console export | In progress: follow-on cues and the audio file with LTC are done in the code. Reaper markers are done in the code. Console export and XML import are not started. |
+| 2. Console export | In progress: follow-on cues and the audio file with LTC are done in the code. Reaper markers and the ChamSys MagicQ export are done in the code. The other consoles and XML import are not started. |
 | 3. Two-way sync | Not started. |
 | 4. Video | Not started. |
 
@@ -68,7 +68,8 @@ with the [hardware checklist](hardware-checklist.md).
 
 | Item | State |
 |---|---|
-| grandMA3 first, then grandMA2, ETC Eos, ChamSys, Hog 4 and Avolites. The order depends on which consoles are at hand to test with. | Not started |
+| ChamSys MagicQ cue export (CSV, imported with Import TC Timings) | Done in the code; the file layout was measured on MagicQ 1.9.8.3, and timecode from a live source has not yet been tried |
+| grandMA3 first, then grandMA2, Eos, Hog 4 and Avolites. The order depends on which consoles are at hand to test with. | Not started |
 | Reaper markers | Done in the code; the file layout has not yet been tried on REAPER itself |
 | XML import from grandMA2, grandMA3 and Hog 4 | Not started |
 | Follow-on cues (trigger and trigger delay columns), project file version 3 | Done |

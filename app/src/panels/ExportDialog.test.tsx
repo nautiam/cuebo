@@ -4,6 +4,7 @@ import { MemoryBackend } from "../backend/memory";
 import type { Table } from "../backend/port";
 import { toggleSolo } from "../cues/session";
 import { useDocument } from "../document/store";
+import { CHAMSYS_HEADER } from "../exchange/chamsys";
 import { EXPORT_HEADER } from "../exchange/exportRows";
 import { REAPER_HEADER } from "../exchange/reaper";
 import { useSession } from "../project/session";
@@ -200,13 +201,14 @@ test("a name that already ends like the format is written as it is, with replace
     [/TAB/, "/out/c.TXT"],
     [/TAB/, "/out/d.tsv"],
     [/Reaper/, "/out/e.csv"],
+    [/ChamSys/, "/out/f.csv"],
   ] as const) {
     const dialog = await start(app);
     await app.user.click(dialog.getByRole("radio", { name: format }));
     backend.queuePick(name);
     await app.user.click(exportButton(dialog));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    if (format.source === "Reaper") {
+    if (format.source === "Reaper" || format.source === "ChamSys") {
       expect(write).toHaveBeenLastCalledWith(name, expect.anything(), "replace", { bom: false });
     } else {
       expect(write).toHaveBeenLastCalledWith(name, expect.anything(), "replace");
@@ -509,4 +511,29 @@ test("csv files keep the bom", async () => {
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(backend.writtenBom("/out/show.csv")).toBe(true);
   expect(write).toHaveBeenCalledWith("/out/show.csv", expect.anything(), "replace");
+});
+
+test("ChamSys MagicQ cues go to a CSV file in MagicQ's layout, with its hint and no bom", async () => {
+  const backend = new MemoryBackend();
+  const pick = vi.spyOn(backend, "pickTableSavePath");
+  const write = vi.spyOn(backend, "writeTable");
+  const app = await open(backend);
+  const dialog = await start(app);
+  expect(dialog.queryByText(/Import TC Timings/)).toBeNull();
+  await app.user.click(dialog.getByRole("radio", { name: "ChamSys MagicQ (CSV)" }));
+  expect(dialog.getByText(/Cue Stack › View TC › Import TC Timings › Make Cues/)).toBeTruthy();
+  backend.queuePick("/out/show");
+  await app.user.click(exportButton(dialog));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(pick).toHaveBeenCalledWith("a - MagicQ.csv", "csv");
+  const table = backend.writtenTable("/out/show.csv") as Table;
+  expect(table.rows[0]).toEqual([...CHAMSYS_HEADER]);
+  expect(table.rows.slice(1).map((row) => row.slice(0, 2))).toEqual([
+    ["00:00:01.00", "one"],
+    ["00:00:01.00", "three"],
+    ["00:00:02.00", "two"],
+    ["00:00:03.00", "four"],
+  ]);
+  expect(backend.writtenBom("/out/show.csv")).toBe(false);
+  expect(write).toHaveBeenCalledWith("/out/show.csv", expect.anything(), "create", { bom: false });
 });

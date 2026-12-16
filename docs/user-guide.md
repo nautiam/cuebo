@@ -654,6 +654,45 @@ that window.
 The layout of the file is worked out from REAPER's User Guide (v7.86); it has not yet been
 tried on REAPER itself. A Reaper file cannot be read back with **Import Cues…**.
 
+### Exporting cues for ChamSys MagicQ
+
+In the **Export Cues** dialog, the format **ChamSys MagicQ (CSV)** writes the cues as a file
+that MagicQ reads as cue timings. The cue types, the tracks and **One file for each track**
+work as for a CSV file.
+
+To bring it into MagicQ, open **Cue Stack › View TC › Import TC Timings**, choose the file, and
+use **Make Cues**. Set the **Timecode Frame Type** to match the frame rate of the track:
+
+| Track | Frame Type |
+|---|---|
+| 24 fps | Film 24 |
+| 25 fps | EBU 25 |
+| 30 fps | SMPTE30 |
+| 29.97 drop-frame | NTSC30 (not yet tried) |
+
+Only EBU 25 has been tried so far (the other types are locked in MagicQ's Demo Mode).
+
+- Each cue becomes one line: `hh:mm:ss.cc`, a name, a comment, and an empty last cell. The
+  first line is a header, which MagicQ always skips.
+- The time is the timecode MagicQ will receive from Cuebo: the cue's position with the
+  track's **Offset** added, as in the TIME column of the cue list. The last two digits are
+  hundredths of a second (a frame at 25 fps is `.04`, so frame 12 is `.48`). MagicQ cannot
+  read frames, and reads `.500` as five seconds more.
+- The name is the cue's number and then its label (`12 Intro`), cut to 15 bytes, which is
+  all MagicQ keeps; the cut falls between letters, so an accented letter is never split.
+  MagicQ numbers the cues 1, 2, 3 itself, so the number stays in the name.
+- The comment is the full name, then ` / ` and the cue's note, up to 159 bytes.
+- A quote mark `"` is written as `'` and a line break as a space, because MagicQ would turn
+  them into something else.
+- The lines are in time order. MagicQ marks a time that goes backwards with `*`.
+- Keep the show from crossing 24:00:00. If a track's offset makes its cues pass midnight, the
+  times wrap to `00:00:00` and the cues after the wrap come first in the file, so the order in
+  the stack is the reverse of the order they play. Choose offsets that stay within one day.
+- The file name ends with ` - MagicQ.csv`. It is UTF-8 without a byte order mark.
+- Each import adds its cues at the end of the Cue Stack of the playback that is selected. For
+  separate stacks, export one file for each cue type (untick the others) and import each into
+  its own playback. A file made for REAPER cannot be used for MagicQ.
+
 ### Exporting an audio file with LTC
 
 The **⋯** menu above the track list has three items that write the selected track as a

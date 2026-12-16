@@ -133,6 +133,8 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Two followers that would land on the same frame | the later one goes one frame after the earlier, so they never share a frame |
 | Import and export of follower cues | Import Cues… makes TC cues; Export Cues… writes the TIME each cue is at, with no trigger columns |
 | Reaper markers (CSV): the layout | the columns `#`, `Name`, `Start`, `End`, `Length`, with `Start` as `m:ss.mmm` from the start of the music (no offset, no pre-roll) and `End` and `Length` empty; worked out from the screenshot of the Region/Marker Manager in REAPER's User Guide (v7.86), and not yet tried on REAPER itself; no byte order mark |
+| ChamSys MagicQ (CSV): the layout | a header line `Timecode,Name,Comment,Options`, then `hh:mm:ss.cc` (the offset added, hundredths of a second as `floor(frames × 100 / nominal fps)`), the name (number and label, 15 bytes at most, cut between characters), the comment (full name and note, 159 bytes at most) and an empty cell; times in order; no byte order mark; measured by importing into MagicQ 1.9.8.3 in Demo Mode on Linux |
+| ChamSys MagicQ (CSV): the frames-to-hundredths conversion | `floor(frames × 100 / nominal fps)`. Measured: MagicQ turns hundredths back into frames by rounding half up, so the original frame comes back, and 25 fps cues ran on the right frame with MagicQ's Timecode Simulator. Not tried: a Frame Type other than EBU 25 (locked in Demo Mode) and live timecode. A show that crosses 24:00:00 is written in wrapped order, so the stack order is not the play order |
 | Longest track that can be played | 90 minutes; the music is held in memory |
 
 ## Not there yet

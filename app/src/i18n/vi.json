@@ -503,6 +503,10 @@
     "reaper": {
       "format": "Marker cho Reaper (CSV)",
       "hint": "Thời gian tính từ đầu nhạc của mỗi track: đặt file nhạc ở đầu project REAPER, rồi nhập file này trong Region/Marker Manager."
+    },
+    "chamsys": {
+      "format": "ChamSys MagicQ (CSV)",
+      "hint": "Trong MagicQ: Cue Stack › View TC › Import TC Timings › Make Cues. Chọn Timecode Frame Type khớp frame rate của track (xem hướng dẫn sử dụng)."
     }
   },
   "showMode": {
