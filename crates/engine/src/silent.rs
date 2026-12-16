@@ -14,14 +14,28 @@ const TICK: Duration = Duration::from_millis(5);
 const CHUNK: u64 = 1024;
 /// After a longer stall (a laptop asleep) the time lost is skipped, as a device would.
 const MAX_CATCH_UP: u64 = SILENT_RATE as u64;
+/// Rendered this far ahead of now, as a device is: a pause is then never behind the timecode
+/// the senders have already sent, and a switch is known before it is heard.
+const LEAD: u64 = SILENT_RATE as u64 / 20;
 
-pub(crate) struct Silent {
-    stop: Arc<AtomicBool>,
-    thread: JoinHandle<Renderer>,
+/// What the clock drives: the audio side, or a stand-in in tests.
+pub(crate) trait Render: Send + 'static {
+    fn render(&mut self, out: &mut [f32], heard_at: u64);
 }
 
-impl Silent {
-    pub(crate) fn start(mut renderer: Renderer, epoch: Instant) -> std::io::Result<Silent> {
+impl Render for Renderer {
+    fn render(&mut self, out: &mut [f32], heard_at: u64) {
+        Renderer::render(self, out, heard_at);
+    }
+}
+
+pub(crate) struct Silent<R = Renderer> {
+    stop: Arc<AtomicBool>,
+    thread: JoinHandle<R>,
+}
+
+impl<R: Render> Silent<R> {
+    pub(crate) fn start(mut renderer: R, epoch: Instant) -> std::io::Result<Silent<R>> {
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = stop.clone();
         let thread = thread::Builder::new()
@@ -30,10 +44,11 @@ impl Silent {
                 let began = Instant::now();
                 let began_nanos = began.duration_since(epoch).as_nanos();
                 let mut out = vec![0.0; CHUNK as usize * SILENT_CHANNELS];
-                let mut clock = 0u64;
+                let mut clock = LEAD;
                 while !stopping.load(Ordering::Acquire) {
                     let due = (began.elapsed().as_nanos() * u128::from(SILENT_RATE) / 1_000_000_000)
-                        as u64;
+                        as u64
+                        + LEAD;
                     clock = clock.max(due.saturating_sub(MAX_CATCH_UP));
                     while clock < due {
                         let n = (due - clock).min(CHUNK) as usize;
@@ -49,11 +64,62 @@ impl Silent {
         Ok(Silent { stop, thread })
     }
 
-    pub(crate) fn stop(self) -> Renderer {
+    pub(crate) fn stop(self) -> R {
         self.stop.store(true, Ordering::Release);
         match self.thread.join() {
             Ok(renderer) => renderer,
             Err(panic) => std::panic::resume_unwind(panic),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// When each chunk was due to be heard, when it was rendered, and how many samples it held.
+    #[derive(Default)]
+    struct Times {
+        epoch: Option<Instant>,
+        seen: Vec<(u64, u64, usize)>,
+    }
+
+    impl Render for Times {
+        fn render(&mut self, out: &mut [f32], heard_at: u64) {
+            let now = self.epoch.unwrap().elapsed().as_nanos() as u64;
+            self.seen.push((heard_at, now, out.len() / SILENT_CHANNELS));
+        }
+    }
+
+    #[test]
+    fn the_silent_clock_is_heard_ahead_of_now() {
+        let epoch = Instant::now();
+        let times = Times {
+            epoch: Some(epoch),
+            ..Times::default()
+        };
+        let silent = Silent::start(times, epoch).unwrap();
+        thread::sleep(Duration::from_millis(1_000));
+        let times = silent.stop();
+        let samples = |ahead: bool| -> usize {
+            let rendered = times
+                .seen
+                .iter()
+                .filter(|(heard, now, _)| !ahead || heard > now);
+            rendered.map(|(_, _, samples)| samples).sum()
+        };
+        assert!(
+            samples(false) > SILENT_RATE as usize / 2,
+            "{}",
+            samples(false)
+        );
+        // Like a device, it renders what is heard later: the timecode sent meanwhile never runs
+        // ahead of the transport. Stalls longer than the lead on a slow machine are let off.
+        assert!(
+            samples(true) * 5 >= samples(false) * 4,
+            "{} of {} samples ahead",
+            samples(true),
+            samples(false)
+        );
     }
 }

@@ -499,7 +499,11 @@
     "writtenBefore_one": "{{count}} file was written before it.",
     "writtenBefore_other": "{{count}} files were written before it.",
     "keepOne": "Keep it",
-    "pickFailed": "The file dialog failed: {{reason}}"
+    "pickFailed": "The file dialog failed: {{reason}}",
+    "reaper": {
+      "format": "Reaper markers (CSV)",
+      "hint": "Times count from the start of each track's music: place the music at the start of the REAPER project, then import the file in the Region/Marker Manager."
+    }
   },
   "showMode": {
     "title": "Show Mode",

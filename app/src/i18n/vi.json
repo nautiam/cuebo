@@ -499,7 +499,11 @@
     "writtenBefore_one": "Đã ghi {{count}} file trước đó.",
     "writtenBefore_other": "Đã ghi {{count}} file trước đó.",
     "keepOne": "Giữ nguyên",
-    "pickFailed": "Hộp thoại chọn file lỗi: {{reason}}"
+    "pickFailed": "Hộp thoại chọn file lỗi: {{reason}}",
+    "reaper": {
+      "format": "Marker cho Reaper (CSV)",
+      "hint": "Thời gian tính từ đầu nhạc của mỗi track: đặt file nhạc ở đầu project REAPER, rồi nhập file này trong Region/Marker Manager."
+    }
   },
   "showMode": {
     "title": "Show Mode",
