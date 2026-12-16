@@ -523,6 +523,7 @@
     "ltcRight": "Export Audio File: LTC right…",
     "needsMusic": "Export Audio File needs a track with music to play.",
     "writing": "Writing {{name}}…",
+    "flushing": "Writing the file to disk…",
     "progress": "Export progress",
     "cancel": "Cancel",
     "close": "Close",

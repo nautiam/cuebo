@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { MemoryBackend } from "./memory";
 import { type AudioExportRequest, DEFAULT_SETTINGS, type ProjectDocument } from "./port";
 
@@ -216,4 +216,15 @@ test("an audio export past 4 GB is refused, as the engine refuses it", async () 
   await expect(
     backend.exportAudio({ ...large, layout: "ltcOnly" }, () => {}),
   ).resolves.toBeTruthy();
+});
+
+test("an audio export held after 1 cannot be cancelled", async () => {
+  const backend = new MemoryBackend();
+  const release = backend.holdExportsAtEnd();
+  const seen: number[] = [];
+  const running = backend.exportAudio(exportRequest, (fraction) => seen.push(fraction));
+  await vi.waitFor(() => expect(seen.at(-1)).toBe(1));
+  await backend.cancelAudioExport();
+  release();
+  await expect(running).resolves.toMatchObject({ outPath: "/out/a LTC.wav" });
 });
