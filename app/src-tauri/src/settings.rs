@@ -113,6 +113,20 @@ pub struct ColumnChoice {
     pub shown: bool,
 }
 
+/// Keeps the columns this build knows, in order, and leaves out the rest: a file written by a
+/// newer Cuebo must not cost the user their column order. Only a list that is not a list at all
+/// fails, and then the section goes back to its defaults like any other bad value.
+fn known_columns<'de, D>(deserializer: D) -> Result<Vec<ColumnChoice>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let values = Vec::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(values
+        .into_iter()
+        .filter_map(|value| serde_json::from_value(value).ok())
+        .collect())
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Cues {
@@ -123,6 +137,7 @@ pub struct Cues {
     pub auto_scroll: bool,
     pub playhead_follows_drag: bool,
     pub row_height: RowHeight,
+    #[serde(deserialize_with = "known_columns")]
     pub columns: Vec<ColumnChoice>,
     pub column_widths: BTreeMap<String, f64>,
 }
@@ -654,6 +669,77 @@ mod tests {
                 (CueColumn::Fade, true)
             ]
         );
+    }
+
+    #[test]
+    fn an_unknown_column_id_is_dropped_and_the_others_keep_their_order() {
+        let (settings, dir) = load_text(
+            r#"{ "cues": { "countdown": false, "rowHeight": "large",
+                           "columns": [{ "id": "note", "shown": false },
+                                       { "id": "trigDelay", "shown": true },
+                                       { "id": "number", "shown": true },
+                                       { "id": "fade", "shown": false },
+                                       { "id": "trigger", "shown": true }] } }"#,
+        );
+        let order: Vec<_> = settings
+            .cues
+            .columns
+            .iter()
+            .map(|c| (c.id, c.shown))
+            .collect();
+        assert_eq!(
+            order,
+            [
+                (CueColumn::Note, false),
+                (CueColumn::Number, true),
+                (CueColumn::Fade, false),
+                (CueColumn::Trigger, true)
+            ]
+        );
+        // The rest of the section is kept too.
+        assert!(!settings.cues.countdown);
+        assert_eq!(settings.cues.row_height, RowHeight::Large);
+        assert!(!dir.path().join("settings.bad.json").exists());
+    }
+
+    #[test]
+    fn unknown_ids_beside_the_three_old_columns_still_gain_trigger() {
+        let (settings, _dir) = load_text(
+            r#"{ "cues": { "columns": [{ "id": "fade", "shown": true }, { "id": "later", "shown": true },
+                                        { "id": "note", "shown": false }, { "id": "number", "shown": true }] } }"#,
+        );
+        let order: Vec<_> = settings
+            .cues
+            .columns
+            .iter()
+            .map(|c| (c.id, c.shown))
+            .collect();
+        assert_eq!(
+            order,
+            [
+                (CueColumn::Fade, true),
+                (CueColumn::Note, false),
+                (CueColumn::Number, true),
+                (CueColumn::Trigger, false)
+            ]
+        );
+    }
+
+    #[test]
+    fn only_unknown_ids_or_a_repeated_column_go_back_to_the_default_columns() {
+        for columns in [
+            r#"[{ "id": "x", "shown": true }, { "id": "trigDelay", "shown": false }]"#,
+            // A column listed twice is the rule the list already had: the whole list is reset.
+            r#"[{ "id": "number", "shown": true }, { "id": "x", "shown": true },
+                { "id": "number", "shown": false }, { "id": "fade", "shown": true },
+                { "id": "note", "shown": true }]"#,
+        ] {
+            let (settings, _dir) = load_text(&format!(
+                r#"{{ "cues": {{ "countdown": false, "columns": {columns} }} }}"#
+            ));
+            assert_eq!(settings.cues.columns, Cues::default().columns);
+            assert!(!settings.cues.countdown);
+        }
     }
 
     #[test]
