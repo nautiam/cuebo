@@ -45,6 +45,29 @@ The tolerances are the ones in the design (section 6 of the
   Expected: on pause the receiver stops at the last frame shown in Cuebo. After the jump it
   locks again at the new position without showing a wrong frame on the way.
 
+## LTC in a file
+
+You need a real music file with LTC recorded in it: stereo with the LTC on one channel
+and, if you have one, a file with four channels and the LTC on the third or fourth. Know
+the timecode the file carries (look at it on a receiver or in the editor that made it).
+
+- [ ] **Suggested rate and offset.** Add the file with **Has LTC** (drop it on the window,
+  or use **New Track**). In the LTC dialog, leave the row ticked and press Apply.
+  Expected: the dialog shows the channel, the first timecode and the frame rate of the
+  file, and the track takes that rate and an offset that puts the file's first sample at
+  the timecode you know.
+- [ ] **The LTC channel is not heard.** Play the track with the music on the speakers and
+  the Track Audio output connected to a meter or a receiver.
+  Expected: the speakers play the music on both sides; the LTC channel is silent on the
+  speakers and on Track Audio.
+- [ ] **The waveform.** Look at the track in the timeline, and at the four-channel file.
+  Expected: the waveform shows the music only, with no square wave from the LTC channel.
+- [ ] **Cuebo's LTC against the file's.** Send the track's timecode as LTC (Settings >
+  Audio Output) to one receiver, and play the file's own LTC into a second one (or into
+  the same receiver one after the other). Compare the two at several places in the track.
+  Expected: the two timecodes agree within one frame, at the start, after a jump of the
+  playhead, and near the end.
+
 ## MTC
 
 - [ ] **MTC into software.** In Settings > Timecode, turn on **Send MIDI Timecode**. On
