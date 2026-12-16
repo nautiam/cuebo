@@ -176,10 +176,10 @@ Some audio files carry timecode as LTC on one channel, next to the music on the 
 (a file made for a show, or a stem from another system). Cuebo can find that LTC and take
 the frame rate and offset of the track from it.
 
-When you add audio files (dropped on the window), Cuebo asks one question for the whole set:
+When you add audio files (dropped on the window), Cuebo asks one question for the whole set. Files dropped while the question is open join it, sorted by name:
 **Does this media have LTC recorded in it?** **No LTC** is the default: it has the focus, and
 Enter or Escape chooses it. It adds the tracks as usual. **Has LTC** adds the tracks as one
-step, then opens the timecode dialog on exactly those tracks.
+step, then opens the timecode dialog on exactly those tracks. The **New Track** dialog asks the same, with **No LTC** and **Has LTC** under *LTC in the file*, once a file is chosen.
 
 If you answered **No LTC** and the first 30 seconds of the file still hold LTC, the track's
 details say *Channel n has LTC: HH:MM:SS:FF, nn fps*, with a button **Use this timecode…**.

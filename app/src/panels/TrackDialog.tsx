@@ -64,6 +64,7 @@ function TrackForm({ track }: { track: Track | undefined }) {
   const [endOfTrack, setEndOfTrack] = useState<EndOfTrack | null>(track?.endOfTrack ?? null);
   const settingsEnd = useSettings((state) => state.settings.tracks.endOfTrack ?? "stop");
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [hasLtc, setHasLtc] = useState(false);
 
   const close = () => useUi.setState({ trackDialog: null });
   const offset = offsetFrames(offsetText, frameRate);
@@ -133,7 +134,11 @@ function TrackForm({ track }: { track: Track | undefined }) {
   };
 
   const submit = () => {
-    if (apply()) close();
+    const id = apply();
+    if (!id) return;
+    close();
+    // Asked only for a new track with a file; the dialog opens after the one undo step.
+    if (!track && mediaPath && hasLtc) useUi.setState({ ltcDialog: { trackIds: [id] } });
   };
 
   const editNext = (target: string | undefined) => {
@@ -336,6 +341,30 @@ function TrackForm({ track }: { track: Track | undefined }) {
           ))}
         </select>
       </label>
+
+      {!track && mediaPath ? (
+        <fieldset className="field">
+          <legend>{t("trackDialog.ltcInFile")}</legend>
+          <label>
+            <input
+              type="radio"
+              name="new-track-ltc"
+              checked={!hasLtc}
+              onChange={() => setHasLtc(false)}
+            />{" "}
+            {t("ltcAsk.no")}
+          </label>
+          <label>
+            <input
+              type="radio"
+              name="new-track-ltc"
+              checked={hasLtc}
+              onChange={() => setHasLtc(true)}
+            />{" "}
+            {t("ltcAsk.yes")}
+          </label>
+        </fieldset>
+      ) : null}
 
       {track ? (
         <div className="field">
