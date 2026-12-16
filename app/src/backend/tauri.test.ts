@@ -395,6 +395,14 @@ test("every new command is called with the argument names the shell expects", ()
   }
 });
 
+test("listing devices and MIDI ports runs off the main thread", () => {
+  // Probing every audio device can take a second; on the main thread the window would freeze.
+  const rust = source("../../src-tauri/src/audio.rs");
+  for (const name of ["audio_devices", "midi_ports"]) {
+    expect(rust, name).toMatch(new RegExp(`#\\[tauri::command\\(async\\)\\]\\s*pub fn ${name}\\(`));
+  }
+});
+
 test("an opened project carries backupOf", async () => {
   const backend = new TauriBackend();
   const project = { tracks: [], cueTypes: [], cues: [] };

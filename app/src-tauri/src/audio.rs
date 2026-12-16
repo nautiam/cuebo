@@ -548,7 +548,7 @@ fn with_engine<T>(host: &AudioHost, ask: impl FnOnce(&dyn EngineControl) -> T) -
     host.engine_control().map(|engine| ask(engine.as_ref()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn audio_devices(host: State<'_, AudioHost>) -> Vec<AudioDevicePayload> {
     with_engine(&host, |engine| engine.devices())
         .unwrap_or_default()
@@ -557,7 +557,7 @@ pub fn audio_devices(host: State<'_, AudioHost>) -> Vec<AudioDevicePayload> {
         .collect()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn midi_ports(host: State<'_, AudioHost>) -> Vec<String> {
     with_engine(&host, |engine| engine.midi_ports()).unwrap_or_default()
 }
