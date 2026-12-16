@@ -497,3 +497,65 @@ test("ignores a stale move after the user chose another track", () => {
   fake.emit({ seq: 4, trackId: "b", status: "playing", positionSamples: -22050 });
   expect(fake.transport.getState().trackId).toBe("c");
 });
+
+test("the transport follows an earlier promise the engine moved to", () => {
+  const fake = setup();
+  fake.transport.setNext(nextOne, "playNext");
+  // The track after A changed, but the engine had already moved on to the first promise.
+  fake.transport.setNext({ ...nextOne, id: "c", sampleRate: 32000 }, "playNext");
+  playing(fake, 90000);
+  fake.emit({ trackId: "b", status: "playing", positionSamples: -22050 });
+  expect(fake.transport.getState()).toMatchObject({ trackId: "b", sampleRate: 44100 });
+});
+
+test("a promise made before a load is not followed", () => {
+  const fake = setup();
+  fake.transport.setNext(nextOne, "playNext");
+  fake.transport.load({ ...track, id: "x" });
+  fake.emit({ seq: 0, trackId: "b", status: "playing", positionSamples: 0 });
+  fake.emit({ trackId: "b", status: "playing", positionSamples: 0 });
+  expect(fake.transport.getState().trackId).toBe("x");
+});
+
+test("a stop promise does not forget the tracks already promised", () => {
+  const fake = setup();
+  fake.transport.setNext(nextOne, "playNext");
+  fake.transport.setNext(null, "stop");
+  playing(fake, 90000);
+  fake.emit({ trackId: "b", status: "playing", positionSamples: -22050 });
+  expect(fake.transport.getState().trackId).toBe("b");
+});
+
+test("only the last four promised tracks are remembered", () => {
+  const fake = setup();
+  for (const id of ["b", "c", "d", "e", "f"]) {
+    fake.transport.setNext({ ...nextOne, id }, "playNext");
+  }
+  playing(fake, 90000);
+  fake.emit({ trackId: "b", status: "playing", positionSamples: -22050 });
+  expect(fake.transport.getState().trackId).toBe("a");
+  fake.emit({ trackId: "c", status: "playing", positionSamples: -22050 });
+  expect(fake.transport.getState().trackId).toBe("c");
+});
+
+test("the same promise is sent once until a load", () => {
+  const fake = setup();
+  const nexts = () => fake.sent.filter(([command]) => command === "next").length;
+  fake.transport.setNext(nextOne, "playNext");
+  fake.transport.setNext({ ...nextOne }, "playNext");
+  expect(nexts()).toBe(1);
+  fake.transport.setNext({ ...nextOne, offsetFrames: 1 }, "playNext");
+  expect(nexts()).toBe(2);
+  fake.transport.setNext({ ...nextOne, offsetFrames: 1 }, "advance");
+  expect(nexts()).toBe(3);
+  fake.transport.setNext({ ...nextOne, offsetFrames: 1 }, "advance");
+  expect(nexts()).toBe(3);
+  // A load makes the engine forget the promise, so it is sent again.
+  fake.transport.load(track);
+  fake.transport.setNext({ ...nextOne, offsetFrames: 1 }, "advance");
+  expect(nexts()).toBe(4);
+  // So does moving on by itself.
+  fake.emit({ trackId: "b", status: "stopped", positionSamples: -22050 });
+  fake.transport.setNext({ ...nextOne, offsetFrames: 1 }, "advance");
+  expect(nexts()).toBe(5);
+});

@@ -62,7 +62,8 @@ export function useTransportSync(): void {
   // Held until the new track's audio is read, since its length and rate come with it.
   const carried = useRef<{ trackId: string; seconds: number } | null>(null);
   const loaded = useRef<LoadedTrack | null>(null);
-  const promised = useRef<string | null>(null);
+  // The tracks promised to the transport since its last load, newest last.
+  const promised = useRef<string[]>([]);
   const next = useNextTrackTiming();
   const selected = useDocument((state) =>
     state.document.tracks.find((track) => track.id === state.selectedTrackId),
@@ -74,8 +75,10 @@ export function useTransportSync(): void {
   useEffect(
     () =>
       transport.subscribe((state) => {
-        const moved = state.trackId !== null && state.trackId === promised.current;
-        if (moved && useDocument.getState().selectedTrackId !== state.trackId) {
+        const moved = state.trackId !== null && promised.current.includes(state.trackId);
+        if (!moved) return;
+        promised.current = [];
+        if (useDocument.getState().selectedTrackId !== state.trackId) {
           useDocument.getState().selectTrack(state.trackId);
         }
       }),
@@ -97,6 +100,7 @@ export function useTransportSync(): void {
       previous.frames === timing.frames &&
       previous.preRollSamples === timing.preRollSamples
     ) {
+      promised.current = [];
       transport.load(timing);
       transport.seek(before.positionSamples);
       if (before.status === "playing" || before.status === "starting") transport.play();
@@ -109,6 +113,7 @@ export function useTransportSync(): void {
     } else if (carried.current?.trackId !== timing?.id) {
       carried.current = null;
     }
+    promised.current = [];
     transport.load(timing);
     const keep = carried.current;
     const frameRate = useDocument
@@ -122,7 +127,9 @@ export function useTransportSync(): void {
   // After the load above, since a load forgets the next track; `timing` is a dependency for that.
   // biome-ignore lint/correctness/useExhaustiveDependencies: each load needs the promise again
   useEffect(() => {
-    promised.current = next && endAction !== "stop" ? next.id : null;
+    if (next && endAction !== "stop") {
+      promised.current = [...promised.current.filter((id) => id !== next.id), next.id].slice(-4);
+    }
     transport.setNext(next, endAction);
   }, [transport, timing, next, endAction]);
   useEffect(() => transport.setReturnToStart(returnToStart), [transport, returnToStart]);

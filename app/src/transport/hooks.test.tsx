@@ -18,6 +18,7 @@ import { initEngineStatus, useEngineStatus } from "./engineStatus";
 import { useSelectedTrackTiming, useTransportSync } from "./hooks";
 import { createTransport } from "./index";
 import { createMockTransport } from "./mock";
+import type { LoadedTrack, Transport, TransportState } from "./port";
 
 async function selected(paths: (string | null)[], missing: string[] = []) {
   const backend = new MemoryBackend();
@@ -277,4 +278,59 @@ test("createTransport uses the engine when the backend has one", () => {
   });
   useEngineStatus.setState({ status: null });
   expect(createTransport(withEngine, () => 0).getState().engine).toBe("none");
+});
+
+test("the list follows the engine to an earlier promised track", async () => {
+  // A transport the test moves by hand, as the engine does when it changes track by itself.
+  let state: TransportState = {
+    status: "playing",
+    trackId: null,
+    positionSamples: 0,
+    sampleRate: 48000,
+    engine: "audio",
+  };
+  const listeners = new Set<(state: TransportState) => void>();
+  const promises: (string | null)[] = [];
+  const transport: Transport = {
+    getState: () => state,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    load(next: LoadedTrack | null) {
+      state = { ...state, trackId: next?.id ?? null };
+      for (const listener of [...listeners]) listener(state);
+    },
+    play() {},
+    pause() {},
+    seek() {},
+    setReturnToStart() {},
+    setNext: (next) => promises.push(next?.id ?? null),
+  };
+  const backend = new MemoryBackend();
+  await backend.saveSettings({
+    ...DEFAULT_SETTINGS,
+    tracks: { ...DEFAULT_SETTINGS.tracks, endOfTrack: "playNext" },
+  });
+  const services = await boot(backend, "en", transport);
+  const doc = sampleProject(["/music/a.wav", "/music/b.wav", "/music/c.wav"]);
+  const [a, b, c] = doc.tracks as [Track, Track, Track];
+  act(() => {
+    useDocument.getState().reset(doc, true);
+    useDocument.getState().selectTrack(a.id);
+  });
+  renderHook(() => useTransportSync(), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <ServicesProvider value={services}>{children}</ServicesProvider>
+    ),
+  });
+  await waitFor(() => expect(promises.at(-1)).toBe(b.id));
+  // The next track becomes C, and the engine moves to B before it hears about that.
+  act(() => useDocument.getState().moveTrack(c.id, 1));
+  await waitFor(() => expect(promises.at(-1)).toBe(c.id));
+  act(() => {
+    state = { ...state, trackId: b.id };
+    for (const listener of [...listeners]) listener(state);
+  });
+  expect(useDocument.getState().selectedTrackId).toBe(b.id);
 });
