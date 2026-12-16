@@ -407,20 +407,31 @@ mod tests {
         epoch.elapsed().as_nanos() as u64
     }
 
+    fn overslept_1_ms() -> Duration {
+        let asked = Instant::now();
+        spin_sleep::sleep(Duration::from_millis(1));
+        asked.elapsed().saturating_sub(Duration::from_millis(1))
+    }
+
     #[test]
     fn sender_keeps_jitter_low_on_a_jittery_clock() {
-        let worst = (0..50)
-            .map(|_| {
-                let asked = Instant::now();
-                spin_sleep::sleep(Duration::from_millis(1));
-                asked.elapsed().saturating_sub(Duration::from_millis(1))
-            })
-            .max()
-            .unwrap();
+        let worst = (0..50).map(|_| overslept_1_ms()).max().unwrap();
         if worst > Duration::from_millis(1) {
             eprintln!("skipped: this machine overslept 1 ms by {worst:?}");
             return;
         }
+        // A machine that stalls threads during the run cannot show the sender's own timing.
+        let probing = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let probe = {
+            let probing = probing.clone();
+            std::thread::spawn(move || {
+                let mut worst = Duration::ZERO;
+                while probing.load(std::sync::atomic::Ordering::Relaxed) {
+                    worst = worst.max(overslept_1_ms());
+                }
+                worst
+            })
+        };
         let epoch = Instant::now();
         let map = Arc::new(TimeMap::default());
         let (sender, sent) = sender(&map, epoch);
@@ -439,6 +450,12 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         drop(sender);
+        probing.store(false, std::sync::atomic::Ordering::Relaxed);
+        let worst = probe.join().unwrap();
+        if worst > Duration::from_millis(1) {
+            eprintln!("skipped: this machine overslept 1 ms by {worst:?} during the run");
+            return;
+        }
         let sent = sent.lock().unwrap();
         let quarters: Vec<Instant> = sent
             .iter()
