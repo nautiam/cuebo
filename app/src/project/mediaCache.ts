@@ -20,6 +20,14 @@ const useCache = create<{ byPath: Record<string, MediaState> }>(() => ({ byPath:
 let backend: Backend | null = null;
 let generation = 0;
 
+/** The channels a track leaves out, sorted and joined: the same set always gives the same text. */
+export function channelsKey(channels: readonly number[] | undefined): string {
+  return [...(channels ?? [])].sort((a, b) => a - b).join(",");
+}
+
+const cacheKey = (path: string, channels: string) => `${path}\u0000${channels}`;
+const channelsOf = (channels: string) => (channels === "" ? [] : channels.split(",").map(Number));
+
 export function initMediaCache(target: Backend): void {
   backend = target;
   clearMediaCache();
@@ -32,26 +40,30 @@ export function clearMediaCache(): void {
 
 /** Drops what is known about one file, so it is read again (after relinking). */
 export function forgetMedia(path: string): void {
-  const { [path]: _dropped, ...rest } = useCache.getState().byPath;
-  useCache.setState({ byPath: rest });
+  const prefix = `${path}\u0000`;
+  const kept = Object.fromEntries(
+    Object.entries(useCache.getState().byPath).filter(([key]) => !key.startsWith(prefix)),
+  );
+  useCache.setState({ byPath: kept });
 }
 
-function put(path: string, state: MediaState): void {
-  useCache.setState({ byPath: { ...useCache.getState().byPath, [path]: state } });
+function put(key: string, state: MediaState): void {
+  useCache.setState({ byPath: { ...useCache.getState().byPath, [key]: state } });
 }
 
-function ensure(path: string): void {
-  if (!backend || useCache.getState().byPath[path]) return;
+function ensure(path: string, channels: string): void {
+  const key = cacheKey(path, channels);
+  if (!backend || useCache.getState().byPath[key]) return;
   const started = generation;
-  put(path, LOADING);
-  backend.analyzeMedia(path).then(
+  put(key, LOADING);
+  backend.analyzeMedia(path, channelsOf(channels)).then(
     (analysis) => {
-      if (started === generation) put(path, { status: "ready", analysis });
+      if (started === generation) put(key, { status: "ready", analysis });
     },
     (error: BackendError) => {
       if (started !== generation) return;
       // A file that vanished after the project was opened needs relinking like any missing one.
-      put(path, error.code === "io" ? MISSING : { status: "error", error });
+      put(key, error.code === "io" ? MISSING : { status: "error", error });
     },
   );
 }
@@ -61,7 +73,7 @@ export function trackLength(trackId: string): { sampleRate: number; frames: numb
   const track = useDocument.getState().document.tracks.find((other) => other.id === trackId);
   const path = track?.media.main?.absolutePath;
   if (!path || useSession.getState().unverifiedPaths.includes(path)) return null;
-  const state = useCache.getState().byPath[path];
+  const state = useCache.getState().byPath[cacheKey(path, channelsKey(track?.ltcChannels))];
   if (state?.status !== "ready") return null;
   return { sampleRate: state.analysis.sampleRate, frames: state.analysis.frames };
 }
@@ -71,14 +83,18 @@ export function useTrackMedia(trackId: string | null): MediaState {
   const media = useDocument(
     (state) => state.document.tracks.find((track) => track.id === trackId)?.media.main ?? null,
   );
+  // Text, so the order of the channels does not matter and a new list of the same ones is no change.
+  const channels = useDocument((state) =>
+    channelsKey(state.document.tracks.find((track) => track.id === trackId)?.ltcChannels),
+  );
   const missing = useSession(
     (state) => media !== null && state.unverifiedPaths.includes(media.absolutePath),
   );
   const path = media && !missing ? media.absolutePath : null;
-  const state = useCache((cache) => (path ? cache.byPath[path] : undefined));
+  const state = useCache((cache) => (path ? cache.byPath[cacheKey(path, channels)] : undefined));
   useEffect(() => {
-    if (path) ensure(path);
-  }, [path]);
+    if (path) ensure(path, channels);
+  }, [path, channels]);
 
   if (!media) return NONE;
   if (missing) return MISSING;

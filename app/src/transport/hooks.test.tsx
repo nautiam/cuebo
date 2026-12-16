@@ -44,6 +44,21 @@ test("the loaded track carries its media path, frame rate and offset", async () 
   });
 });
 
+test("the loaded track carries the channels the file keeps LTC on", async () => {
+  const backend = new MemoryBackend();
+  await boot(backend, "en");
+  const doc = sampleProject(["/music/song.wav"]);
+  const [track] = doc.tracks;
+  if (track) track.ltcChannels = [1];
+  act(() => {
+    useDocument.getState().reset(doc, true);
+    useDocument.getState().selectTrack(track?.id ?? null);
+  });
+  const { result } = renderHook(() => useSelectedTrackTiming());
+  await waitFor(() => expect(result.current?.frames).toBeGreaterThan(0));
+  expect(result.current?.ltcChannels).toEqual([1]);
+});
+
 test("a track whose file is missing or not read yet has no media path", async () => {
   const { result } = await selected(["/music/gone.wav"], ["/music/gone.wav"]);
   expect(result.current).toMatchObject({ frames: 0, mediaPath: null, frameRate: "25" });

@@ -17,7 +17,7 @@
 ## Global Constraints
 
 - Không phát lại LTC của file. LTC, MTC và Art-Net vẫn sinh từ offset của track như hiện nay.
-- Không hỏi khi thả file (khác CuePoints). Có LTC thì `TrackDetails` hiện một dòng báo.
+- Hỏi khi thêm file, như CuePoints: một câu cho cả lượt, mặc định "Không có LTC" (chủ dự án quyết 17/12). Dòng báo trong `TrackDetails` là lưới an toàn khi đã chọn "Không có LTC" mà bộ dò vẫn thấy LTC.
 - Rate hỗ trợ giữ nguyên: 24, 25, 29.97 DF, 30. Rate khác chỉ được báo, không tự đổi.
 - `SCHEMA_VERSION` lên 4. File v3 mở ra với `ltcChannels` rỗng. File có `schemaVersion` lớn hơn 4 vẫn bị từ chối như hiện nay.
 - Không thêm mã lỗi mới. "Không có LTC" là kết quả rỗng, không phải lỗi.
@@ -39,7 +39,7 @@
 
 | Task | Ai | Phụ thuộc | Nhánh / worktree |
 |---|---|---|---|
-| T1 Bộ quét thuần | W0 | — | `feat/ltc-scan` / `cuebo-kiro/p9-scan` |
+| T1 Bộ quét thuần | W1 (chuyển từ W0 17/12) | — | `feat/ltc-scan` / `cuebo-kiro/p9-scan` |
 | T2 `ltc_channels`: model v4, lõi, xuất | W1 | — | `feat/ltc-channels` / `cuebo-kiro/p9-core` |
 | T4a Docs | Kiro | — | `feat/ltc-docs` / `cuebo-kiro/p9-docs` |
 | T3a Quét trong `media`, lệnh Tauri (phần Rust của Task 3) | W1 | T1, T2 | `feat/ltc-media` / `cuebo-kiro/p9-media` |
@@ -84,6 +84,7 @@ pub struct ChannelLtc {
     pub truncated: bool,     // more than MAX_RUNS runs were seen
     pub rate: MeasuredRate,
     pub frames: u64,         // sum of runs[i].frames
+    pub fps_milli: u32,      // measured on the longest run, even when rate is Known
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -128,12 +129,12 @@ pub fn suggest_offset(ltc: &ChannelLtc, sample_rate: u32, rate: FrameRate) -> Of
 - **Gợi ý offset.** Lấy đoạn đầu, gọi `n` = `first.to_frame_number(rate)` và `s` = `start_sample`.
   - `idx` = biên khung Cuebo gần `s` nhất. Dùng phép làm tròn trên `s × num / (den × sample_rate)` theo số nguyên, không dùng f64.
   - `offset = wrap_frame(n − idx)` và `phase = s − sample_at_frame(idx)`.
-  - Với mỗi đoạn sau, tính offset theo cùng cách. Khác offset đoạn đầu thì đưa `start_sample` của nó vào `jumps` (tối đa 8) và đặt `consistent = false`.
+  - Với mỗi đoạn sau, so theo vị trí, không so offset tính lại. Gọi `n_k` là số khung của khung đầu đoạn và `start_k` là `start_sample` của nó. Vị trí dự kiến là `expected_k = sample_at_frame(n_k − offset_đầu) + phase_đầu`. Nếu `|start_k − expected_k| > nửa khung` thì đoạn đó là nhảy: đưa `start_k` vào `jumps` (tối đa 8) và đặt `consistent = false`. Lý do: phase gần ±nửa khung cộng nhiễu 1 mẫu không được tạo nhảy giả.
 
 - [ ] **Step 1: Viết kiểm thử (đỏ).** Trong `scan.rs` `#[cfg(test)]`, dựng fixture bằng `render_ltc`. Một hàm phụ `ltc(seconds, from_frame, sr, rate, first_sample, level_dbfs) -> Vec<f32>` và một hàm interleave. Tên và khẳng định:
   1. `every_supported_rate_and_sample_rate_is_measured_exactly`: {F24, F25, F2997Df, F30} × {44100, 48000, 96000}, 10 s từ 01:00:00:00, `first_sample = 0`. Ra `rate == Known(r)`, `offset == 01:00:00:00`, `|phase| <= 1`, `runs.len() == 1`, `consistent`.
   2. `a_file_starting_mid_frame_reports_its_phase`: `first_sample` = 37 và = nửa khung. Offset là biên gần nhất, phase đúng ±1 mẫu.
-  3. `leading_silence_is_extrapolated_back_to_sample_zero`: 3,5 s im rồi LTC từ 01:00:00:00 tại 25 fps. `offset == 01:00:00:00 − round(3,5 × 25)` khung, `runs[0].start_sample == 3,5 × sr ± 1`.
+  3. `leading_silence_is_extrapolated_back_to_sample_zero`: 3,5 s im rồi LTC từ 01:00:00:00 tại 25 fps. `offset == 01:00:00:00 − round(3,5 × 25)` khung, `runs[0].start_sample` trễ 0 hoặc 1 khung so với 3,5 × sr (±1 mẫu), vì bộ giải mã cần một khung để bắt nhịp sau im lặng.
   4. `inverted_polarity_gives_the_same_result`.
   5. `quiet_ltc_still_locks`: −6, −18, −40, −60 dBFS. Thêm −60 dBFS cộng nhiễu LCG hạt giống cố định ở −80 dBFS: khóa, `frames` bằng số khung dựng ±1.
   6. `noise_and_music_never_lock`: 60 s nhiễu trắng −20 dBFS với ba hạt giống, và 60 s tổng ba sin 110/220/330 Hz cộng nhiễu: `finish()` rỗng.
@@ -158,7 +159,7 @@ pub fn suggest_offset(ltc: &ChannelLtc, sample_rate: u32, rate: FrameRate) -> Of
 **Interfaces:**
 - Produces:
   - `Track.ltc_channels`, `TrackSpec.ltc_channels`.
-  - `pub fn music_channels(channels: u16, ltc: &[u16]) -> MusicLayout` trong `crates/engine/src/media.rs`, với `enum MusicLayout { Stereo(u16, u16), Mono(u16), Silent }`. Hàm dùng chung cho phát và xuất.
+  - `pub fn music_channels(channels: u16, ltc: &[u16]) -> MusicLayout` trong `crates/media/src/channels.rs` (vì `engine` phụ thuộc `media`; `cuebo_engine` xuất lại bằng `pub use`), với `enum MusicLayout { Stereo(u16, u16), Mono(u16), Silent }`. Hàm dùng chung cho phát và xuất.
 - Quy tắc:
   - Ứng viên nhạc là kênh 0 và 1 (file mono thì chỉ kênh 0), trừ các kênh trong `ltc`.
   - Còn hai kênh thì `Stereo`. Còn một thì `Mono`, ra cả hai bên. Không còn kênh nào thì `Silent`: độ dài giữ nguyên, toàn 0.
@@ -210,7 +211,7 @@ Hai bên theo đúng định dạng byte và DTO dưới đây. Điều phối c
     pub const HINT_SECONDS: u64 = 30;
     pub struct LtcReport { pub info: MediaInfo, pub channels: Vec<ChannelLtc>, pub complete: bool }
     pub fn scan_ltc(path: &Path, cancel: &AtomicBool) -> Result<LtcReport, MediaError>;
-    pub struct LtcHint { pub channel: u16, pub first: Timecode, pub drop_frame: bool, pub rate: MeasuredRate }
+    pub struct LtcHint { pub channel: u16, pub first: Timecode, pub drop_frame: bool, pub rate: MeasuredRate, pub fps_milli: u32 }
     pub fn analyze(path: &Path, exclude: &[u16], cancel: &AtomicBool)
         -> Result<(MediaInfo, Peaks, Option<LtcHint>), MediaError>;
     ```
@@ -253,30 +254,39 @@ Hai bên theo đúng định dạng byte và DTO dưới đây. Điều phối c
 
 ### Task 4b: Giao diện (Kiro)
 
-**Files:** `app/src/panels/TrackDetails.tsx`, `app/src/panels/TrackDialog.tsx`, Create `app/src/panels/LtcDialog.tsx` (+ test), `app/src/document/{tracks,store}.ts` (+ test), `app/src/i18n/{en,vi}.json`
+**Files:** `app/src/project/addFiles.ts` (+ test), Create `app/src/panels/LtcAskDialog.tsx` (+ test), `app/src/panels/TrackDetails.tsx`, `app/src/panels/TrackDialog.tsx`, Create `app/src/panels/LtcDialog.tsx` (+ test), `docs/` (Step 4b), `app/src/document/{tracks,store}.ts` (+ test), `app/src/i18n/{en,vi}.json`
 
 **Interfaces:**
 - Consumes: T3 `MediaAnalysis.ltcHint`, `scanLtc`, `Track.ltcChannels`.
 - Produces: `applyLtcFromFile(trackId, { rate?: FrameRate, offsetFrames?: number, ltcChannels: number[] })`. Hàm này là một bước undo; đổi rate thì cue xử lý như khi đổi rate trong TrackDialog. Kèm `setTrackLtcChannels(trackId, channels)`.
 
-- **Dòng báo** trong `TrackDetails`:
+- **Hỏi khi thêm file**, như CuePoints (chủ dự án quyết 17/12):
+  - Chỗ hỏi: `addTracksFromFiles`, dùng cho cả thả file lẫn nút thêm track. Khi có ít nhất một file âm thanh, hỏi một câu cho cả lượt: "Media này có LTC ghi sẵn không?".
+  - Hai nút "Không có LTC" (mặc định, nhận focus, Enter và Esc đều chọn nút này) và "Có LTC".
+  - "Không có LTC" thì thêm track như hôm nay.
+  - "Có LTC" thì thêm track như hôm nay (vẫn một bước undo), rồi mở `LtcDialog` cho các track vừa thêm.
+- **Dòng báo** trong `TrackDetails` là lưới an toàn khi người dùng đã chọn "Không có LTC" mà bộ dò vẫn thấy:
   - Điều kiện hiện: có `ltcHint`, `ltcChannels` rỗng, và Show Mode tắt.
   - Chữ: "Kênh {n} có LTC: {timecode}, {fps} fps". Kênh đánh số từ 1 cho người dùng.
   - Nút "Dùng timecode này…".
-- **LtcDialog:**
-  - Mở ra là gọi `scanLtc` ngay và hiện trạng thái đang quét.
-  - Có kết quả thì hiện: kênh, timecode đầu, fps đo được, offset gợi ý dạng HH:MM:SS:FF.
-  - Ô "Tắt kênh LTC khỏi nhạc và waveform", mặc định bật.
+- **LtcDialog** nhận một danh sách `trackIds`. Một track là trường hợp danh sách có một dòng.
+  - Mở ra là gọi `scanLtc` cho từng track, hiện trạng thái đang quét theo dòng.
+  - Mỗi dòng hiện: tên track, kênh, timecode đầu, fps đo được, offset gợi ý dạng HH:MM:SS:FF, kèm một ô chọn.
+    - Ô bật sẵn khi có đúng một kênh khóa, rate `Known` và `consistent`.
+    - Không thấy LTC thì ô tắt, dòng ghi "Không thấy LTC".
+  - Ô "Tắt kênh LTC khỏi nhạc và waveform", mặc định bật, dùng chung cho mọi dòng.
   - Cảnh báo:
     - nhảy (vị trí m:ss của jump đầu);
     - rớt mà vẫn liền mạch (thông tin);
     - `|phase| > 0,5 ms`;
     - rate không hỗ trợ: không đổi rate hay offset, chỉ cho tắt kênh;
     - file toàn LTC: nhạc sẽ im.
-  - Áp dụng gọi `applyLtcFromFile`.
+  - Áp dụng gọi `applyLtcFromFiles([{ trackId, rate?, offsetFrames?, ltcChannels }])` cho các dòng được chọn: cả lượt là MỘT bước undo. `applyLtcFromFile` một track là trường hợp riêng của hàm này.
   - Đóng hộp thì đặt cờ hủy. Kết quả đến sau khi đóng, hoặc của track đã bị xóa, thì bỏ.
 - **TrackDialog:** thêm hàng "LTC trong file: Không có / Kênh n", nút "Đọc LTC…" mở LtcDialog, và nút "Dùng lại kênh này làm nhạc" (xóa `ltcChannels`).
 - [ ] **Step 1: Kiểm thử Vitest (đỏ):**
+  - thêm file hỏi một câu cho cả lượt. "Không có LTC" là mặc định, Enter và Esc đều chọn nó, và track thêm như cũ. "Có LTC" mở LtcDialog với đúng các track vừa thêm. Không có file âm thanh nào thì không hỏi;
+  - LtcDialog nhiều dòng: ô bật sẵn đúng quy tắc; Áp dụng nhiều track là một bước undo;
   - dòng báo hiện khi có hint, ẩn khi Show Mode bật hay đã có `ltcChannels`;
   - Áp dụng rồi Undo trả lại cả rate, offset, kênh và frame cue;
   - rate `Other` không đổi rate hay offset;
@@ -284,7 +294,11 @@ Hai bên theo đúng định dạng byte và DTO dưới đây. Điều phối c
   - kết quả quét đến sau khi đóng hộp không đổi track;
   - đủ khóa i18n en/vi.
 - [ ] **Step 2–4:** `pnpm --dir app check`, `pnpm --dir app test`, `pnpm --dir app build`. Expected: exit 0.
-- [ ] **Step 5:** Commit `feat(ui): báo LTC trong file và dùng nó làm timecode của track`.
+- [ ] **Step 4b: Sửa docs đã gộp từ T4a.** Câu "không hỏi khi thả file" không còn đúng:
+  - `docs/known-differences.md`: bỏ gạch đầu dòng đó.
+  - `docs/user-guide.md`, `docs/vi/huong-dan-su-dung.md`: thêm câu hỏi khi thêm file và hộp nhiều dòng.
+  - `docs/parity/vo-ung-dung.md`: dòng "Media có LTC ghi sẵn" thành "Có".
+- [ ] **Step 5:** Commit `feat(ui): hỏi LTC khi thêm file và dùng nó làm timecode của track`.
 
 ### Task 5: Khứ hồi xuất → quét (W0)
 

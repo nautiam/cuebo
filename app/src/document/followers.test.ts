@@ -18,6 +18,7 @@ const track: Track = {
   media: { main: null, aux1: null, aux2: null },
   frameRate: "30",
   offsetFrames: 0,
+  ltcChannels: [],
   preRollSeconds: 0,
   endOfTrack: null,
 };

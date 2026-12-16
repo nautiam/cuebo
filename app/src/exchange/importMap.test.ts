@@ -400,6 +400,7 @@ function newProjectTrack() {
     offsetFrames: 0,
     preRollSeconds: 0,
     endOfTrack: null,
+    ltcChannels: [] as number[],
   };
 }
 

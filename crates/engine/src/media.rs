@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use rubato::audioadapter_buffers::direct::SequentialSliceOfVecs;
 use rubato::{Fft, FixedSync, Indexing, Resampler};
 
-pub use cuebo_media::{MediaError, MediaInfo};
+pub use cuebo_media::{music_channels, MediaError, MediaInfo, MusicLayout};
 
 /// Longer tracks are refused: the whole track lives in memory.
 pub const MAX_TRACK_SECONDS: u64 = 5400;
@@ -20,9 +20,11 @@ pub struct Media {
     pub right: Box<[f32]>,
 }
 
-/// Decodes `path` and resamples it to `engine_rate`. `MediaInfo` describes the file itself.
+/// Decodes `path` and resamples it to `engine_rate`, leaving the `ltc` channels out of the
+/// music. `MediaInfo` describes the file itself.
 pub fn load_media(
     path: &Path,
+    ltc: &[u16],
     engine_rate: u32,
     cancel: &AtomicBool,
 ) -> Result<(Media, MediaInfo), MediaError> {
@@ -33,6 +35,7 @@ pub fn load_media(
     let stop = AtomicBool::new(false);
     let mut refused = None;
     let decoded = cuebo_media::decode(path, &stop, &mut |block, channels, rate| {
+        let layout = music_channels(channels, ltc);
         let channels = usize::from(channels.max(1));
         if rate == 0 || rate > MAX_FILE_RATE {
             refused = Some(format!("a sample rate of {rate} Hz is not supported"));
@@ -46,8 +49,13 @@ pub fn load_media(
             return;
         }
         for frame in block.chunks_exact(channels) {
-            left.push(frame[0]);
-            right.push(frame[if channels > 1 { 1 } else { 0 }]);
+            let (l, r) = match layout {
+                MusicLayout::Stereo(l, r) => (frame[usize::from(l)], frame[usize::from(r)]),
+                MusicLayout::Mono(c) => (frame[usize::from(c)], frame[usize::from(c)]),
+                MusicLayout::Silent => (0.0, 0.0),
+            };
+            left.push(l);
+            right.push(r);
         }
         if cancel.load(Ordering::Relaxed) {
             stop.store(true, Ordering::Relaxed);
@@ -158,7 +166,7 @@ mod tests {
     }
 
     fn load(path: &Path, rate: u32) -> Result<(Media, MediaInfo), MediaError> {
-        load_media(path, rate, &AtomicBool::new(false))
+        load_media(path, &[], rate, &AtomicBool::new(false))
     }
 
     fn f(sample: i16) -> f32 {
@@ -290,7 +298,7 @@ mod tests {
         let path = wav("cancel.wav", 48_000, 2, 48_000, |_, _| 0);
         let cancel = AtomicBool::new(true);
         assert_eq!(
-            load_media(&path, 48_000, &cancel).err(),
+            load_media(&path, &[], 48_000, &cancel).err(),
             Some(MediaError::Cancelled)
         );
     }
@@ -330,6 +338,64 @@ mod tests {
             return;
         }
         panic!("the flag was never set while resampling ran");
+    }
+
+    fn ltc_samples(rate: u32, frames: usize) -> Vec<i16> {
+        let mut ltc = vec![0.0f32; frames];
+        timecode::ltc::render_ltc(&mut ltc, 0, 108_000, rate, timecode::FrameRate::F30, 0.5);
+        ltc.iter().map(|value| (value * 32767.0) as i16).collect()
+    }
+
+    fn sine(frame: usize) -> i16 {
+        ((frame as f64 * 440.0 * std::f64::consts::TAU / 48_000.0).sin() * 12_000.0) as i16
+    }
+
+    #[test]
+    fn load_media_with_ltc_on_the_right_plays_the_left_on_both_sides() {
+        let ltc = ltc_samples(48_000, 9600);
+        let path = wav("ltc-right.wav", 48_000, 2, 9600, |frame, channel| {
+            if channel == 0 {
+                sine(frame)
+            } else {
+                ltc[frame]
+            }
+        });
+        let (media, info) = load_media(&path, &[1], 48_000, &AtomicBool::new(false)).unwrap();
+        assert_eq!(info.channels, 2);
+        assert_eq!(media.left.len(), 9600);
+        for frame in 0..9600 {
+            assert_eq!(media.left[frame], f(sine(frame)), "{frame}");
+            assert_eq!(media.right[frame], media.left[frame], "{frame}");
+        }
+        let (stereo, _) = load(&path, 48_000).unwrap();
+        assert_eq!(stereo.right[100], f(ltc[100]));
+    }
+
+    #[test]
+    fn a_mono_file_that_is_all_ltc_plays_silence_of_the_same_length() {
+        let ltc = ltc_samples(44_100, 44_100);
+        let path = wav("ltc-only.wav", 44_100, 1, 44_100, |frame, _| ltc[frame]);
+        for (rate, frames) in [(44_100, 44_100), (48_000, 48_000)] {
+            let (media, info) = load_media(&path, &[0], rate, &AtomicBool::new(false)).unwrap();
+            assert_eq!((info.channels, info.frames), (1, 44_100));
+            assert_eq!((media.left.len(), media.right.len()), (frames, frames));
+            assert!(media
+                .left
+                .iter()
+                .chain(media.right.iter())
+                .all(|v| *v == 0.0));
+        }
+    }
+
+    #[test]
+    fn an_ltc_channel_the_file_lacks_is_ignored() {
+        let value = |frame: usize, channel: u16| (channel as i16 + 1) * 1000 + (frame % 100) as i16;
+        let path = wav("relinked.wav", 48_000, 2, 2000, value);
+        let (media, _) = load_media(&path, &[2, 7], 48_000, &AtomicBool::new(false)).unwrap();
+        for frame in 0..2000 {
+            assert_eq!(media.left[frame], f(value(frame, 0)));
+            assert_eq!(media.right[frame], f(value(frame, 1)));
+        }
     }
 
     #[test]

@@ -11,6 +11,7 @@ const doc: ProjectDocument = {
       media: { main: { relativePath: null, absolutePath: "/show/a.wav" }, aux1: null, aux2: null },
       frameRate: "30",
       offsetFrames: 0,
+      ltcChannels: [],
       preRollSeconds: 0,
       endOfTrack: null,
     },
@@ -161,6 +162,7 @@ const exportRequest: AudioExportRequest = {
     preRollSamples: 48000,
     frameRate: "30",
     offsetFrames: 0,
+    ltcChannels: [],
   },
   layout: "ltcOnly",
   ltcLevelDbfs: -18,
@@ -227,4 +229,44 @@ test("an audio export held after 1 cannot be cancelled", async () => {
   await backend.cancelAudioExport();
   release();
   await expect(running).resolves.toMatchObject({ outPath: "/out/a LTC.wav" });
+});
+
+test("unseeded media has no LTC, and a seeded hint or report comes back by path", async () => {
+  const backend = new MemoryBackend();
+  expect((await backend.analyzeMedia("/m/a.wav")).ltcHint).toBeNull();
+  expect(await backend.scanLtc("/m/a.wav")).toMatchObject({ found: [], complete: false });
+
+  const hint = { channel: 1, frame: 90_000, rate: "25" as const, measuredFps: 25 };
+  backend.seedLtcHint("/m/a.wav", hint);
+  expect((await backend.analyzeMedia("/m/a.wav")).ltcHint).toEqual(hint);
+  // With channels left out the engine does not look, so there is no hint.
+  expect((await backend.analyzeMedia("/m/a.wav", [1])).ltcHint).toBeNull();
+  expect((await backend.analyzeMedia("/m/b.wav")).ltcHint).toBeNull();
+
+  const report = { sampleRate: 48000, channels: 2, complete: true, found: [] };
+  backend.seedLtcReport("/m/a.wav", report);
+  expect(await backend.scanLtc("/m/a.wav")).toEqual(report);
+  expect(backend.analyses()).toEqual([
+    ["/m/a.wav", []],
+    ["/m/a.wav", []],
+    ["/m/a.wav", [1]],
+    ["/m/b.wav", []],
+  ]);
+});
+
+test("a project without ltcChannels opens with none, and what is saved comes back", async () => {
+  const backend = new MemoryBackend();
+  const [track] = doc.tracks;
+  const old = {
+    ...doc,
+    tracks: [{ ...track, ltcChannels: undefined }],
+  } as unknown as ProjectDocument;
+  backend.seedProject("/show/old.cuebo", old);
+  expect((await backend.openProject("/show/old.cuebo")).project.tracks[0]?.ltcChannels).toEqual([]);
+
+  const striped = { ...doc, tracks: [{ ...doc.tracks[0], ltcChannels: [1] }] } as ProjectDocument;
+  await backend.saveProject("/show/new.cuebo", striped);
+  expect((await backend.openProject("/show/new.cuebo")).project.tracks[0]?.ltcChannels).toEqual([
+    1,
+  ]);
 });

@@ -21,6 +21,7 @@ const engineTrack = (track: LoadedTrack): EngineTrack => ({
   preRollSamples: track.preRollSamples,
   frameRate: track.frameRate,
   offsetFrames: track.offsetFrames,
+  ltcChannels: track.ltcChannels,
 });
 
 const sameTrack = (a: EngineTrack | null, b: EngineTrack | null) =>

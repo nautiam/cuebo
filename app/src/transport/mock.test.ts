@@ -20,6 +20,7 @@ const plain: LoadedTrack = {
   mediaPath: "/music/a.wav",
   frameRate: "30",
   offsetFrames: 0,
+  ltcChannels: [],
 };
 const withPreRoll: LoadedTrack = { ...plain, id: "b", preRollSamples: 48000 };
 

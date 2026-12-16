@@ -130,6 +130,7 @@ impl Running {
             pre_roll_samples: spec.pre_roll_samples,
             frame_rate: spec.rate,
             offset_frames: spec.offset_frames,
+            ltc_channels: spec.ltc_channels,
             layout: match request.layout {
                 AudioExportLayout::Only => ExportLayout::LtcOnly,
                 AudioExportLayout::Left => ExportLayout::LtcLeft,
@@ -227,6 +228,7 @@ mod tests {
                 pre_roll_samples: 48_000,
                 frame_rate: "25".into(),
                 offset_frames: 90_000,
+                ltc_channels: vec![],
             },
             layout: AudioExportLayout::Left,
             ltc_level_dbfs: -18.0,

@@ -25,7 +25,6 @@ If one of these gets in your way during a show, open an issue: an assumed defaul
 - The CUE and FADE columns are shown or hidden in Settings > Cues only; there are no Tools menu toggles for them.
 - A locked cue type is saved in the project and protects its cues from every change, for everyone who opens the file.
 - On Windows, media on a network share (`\\server\share\…`) is found automatically only when the project file is on the same share. Otherwise map the share to a drive letter, or point Cuebo at the file again. This stops a project file made by someone else from making your computer log in to a server of their choosing.
-- Dropping a file never asks whether it has LTC (CuePoints asks when the track is made). Cuebo looks while it reads the file for the waveform, and shows a line in the track's details.
 - Cuebo does not play the LTC that is in a file. The LTC it sends is always made from the track's offset.
 
 ## Assumed defaults

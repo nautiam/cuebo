@@ -46,10 +46,23 @@ export function useTrackTiming(track: Track | undefined) {
   const mediaPath = ready ? (track?.media.main?.absolutePath ?? null) : null;
   const frameRate = track?.frameRate ?? "30";
   const offsetFrames = track?.offsetFrames ?? 0;
+  // A string, so the same channels make the same timing and the engine is not told twice.
+  const ltcKey = (track?.ltcChannels ?? []).join(",");
   const timing = useMemo<LoadedTrack | null>(
     () =>
-      id ? { id, sampleRate, frames, preRollSamples, mediaPath, frameRate, offsetFrames } : null,
-    [id, sampleRate, frames, preRollSamples, mediaPath, frameRate, offsetFrames],
+      id
+        ? {
+            id,
+            sampleRate,
+            frames,
+            preRollSamples,
+            mediaPath,
+            frameRate,
+            offsetFrames,
+            ltcChannels: ltcKey === "" ? [] : ltcKey.split(",").map(Number),
+          }
+        : null,
+    [id, sampleRate, frames, preRollSamples, mediaPath, frameRate, offsetFrames, ltcKey],
   );
   return { timing, settled: media.status !== "loading" };
 }
