@@ -375,16 +375,16 @@ dựng không có lõi phát âm thanh, như khi giao diện chạy trong trình
 
 ## Chạy theo timecode từ máy khác
 
-> **Dự kiến, chưa có trong ứng dụng.** Mục này mô tả những gì kế hoạch 10 sẽ thêm. Các bản
-> thử hiện nay chưa làm được gì trong đây. Mỗi đoạn có nhãn *Q1* đến *Q7* dựa trên một mặc
-> định mà chủ dự án chưa xác nhận; mỗi mặc định nằm trong một đoạn riêng để dễ sửa.
+> **Dự kiến, chưa có trong ứng dụng.** Mục này mô tả những gì kế hoạch 10 thêm vào. Nó giữ
+> nhãn này cho tới khi cả kế hoạch xong và được thử trên máy thật.
 
 Cuebo nghe được timecode từ máy khác (bàn âm thanh, máy phát nhạc, bàn ánh sáng) và hoặc
 hiện máy đó đang ở đâu, hoặc phát nhạc theo máy đó. Mỗi lần Cuebo nghe một nguồn.
 
 ### Chọn nguồn
 
-Trong **Cài đặt > Timecode**, nhóm **Timecode vào** có ô **Nguồn**:
+**Cài đặt > Timecode** có hai nửa: **Timecode vào** ở trên và **Timecode ra** bên dưới (LTC,
+MTC và Art-Net như trước). Nhóm **Timecode vào** có ô **Nguồn**:
 
 - **Tắt** (mặc định).
 - **LTC từ đầu vào âm thanh:** chọn **Thiết bị vào** và **Kênh** mang LTC. Thiết bị vào không
@@ -395,17 +395,17 @@ Trong **Cài đặt > Timecode**, nhóm **Timecode vào** có ô **Nguồn**:
 - **Art-Net timecode:** chọn **Giao diện mạng** và, nếu muốn, một **Stream** (0 đến 255).
   Để trống **Stream** thì Cuebo nhận mọi stream.
 
-*Q7.* Cổng ảo `Cuebo In` có trên macOS và Linux, như cổng ra ảo.
+Cổng ảo `Cuebo In` có trên macOS và Linux, như cổng ra ảo.
 
 Cài đặt còn có **Offset (khung)**, dịch timecode vào từ -30 đến 30 khung cho nguồn đến sớm
 hay muộn (ví dụ giao diện âm thanh chậm). Nhóm này hiện trạng thái: *Tắt*, *Không có tín
-hiệu*, *Đang khóa*, *Đã khóa* hoặc *Đang chạy đà*, kèm lý do khi có vấn đề (không mở được
+hiệu*, *Đang khóa*, *Đã khóa*, *Đang chạy đà* hoặc *Đã dừng*, kèm lý do khi có vấn đề (không mở được
 thiết bị hay cổng, cổng đang bận, khác frame rate).
 
 Cuebo không gửi ra và nghe vào cùng một cổng MIDI: Cài đặt từ chối lựa chọn đó. Art-Net do
 chính Cuebo gửi mà quay lại thì bị bỏ qua.
 
-*Q4.* Art-Net dùng cổng UDP 6454 và Cuebo không dùng chung cổng. Nếu chương trình khác trên
+Art-Net dùng cổng UDP 6454 và Cuebo không dùng chung cổng. Nếu chương trình khác trên
 cùng máy đã giữ cổng (ví dụ phần mềm onPC của một bàn), nhóm này báo *Cổng 6454 đang bận*.
 Hãy đóng chương trình kia, hoặc nghe từ máy khác.
 
@@ -420,18 +420,18 @@ Hãy đóng chương trình kia, hoặc nghe từ máy khác.
   loa. Timecode vào trừ offset của track là vị trí trong track. Trước đầu track, Cuebo đứng
   chờ ở đầu, im lặng; sau cuối track thì đứng chờ ở cuối.
 
-*Q1.* Lúc đầu là **Follow**. Chọn nguồn không bao giờ tự phát nhạc; bạn tự chuyển sang
+Lúc đầu là **Follow**. Chọn nguồn không bao giờ tự phát nhạc; bạn tự chuyển sang
 **Chase**.
 
-*Q2.* Cuebo không đổi tốc độ nhạc cho khớp máy kia. Hai đồng hồ lệch nhau vài mili giây mỗi
+Cuebo không đổi tốc độ nhạc cho khớp máy kia. Hai đồng hồ lệch nhau vài mili giây mỗi
 phút, nên khi Cuebo lệch vị trí vào hơn 2 khung trong nửa giây thì nó nhảy lại cho khớp. Lúc
 đó có thể nghe một tiếng click nhỏ. Khi timecode vào nhảy quá một khung và ở yên chỗ mới,
 Cuebo nhảy theo ngay.
 
-*Q3.* Cuebo chỉ chạy theo trên track đang chọn và không tự đổi track. Khi timecode vào thuộc
+Cuebo chỉ chạy theo trên track đang chọn và không tự đổi track. Khi timecode vào thuộc
 track khác, nhóm này ghi *Timecode vào thuộc track …* và Cuebo đứng chờ.
 
-*Q5.* Khi đang Chase, nút **Phát** và phím Space đổi thành **Thôi chạy theo**. Bấm vào thì
+Khi đang Chase, nút **Phát** và phím Space đổi thành **Thôi chạy theo**. Bấm vào thì
 Cuebo về **Follow**, nhạc dừng, và sau đó Phát lại dùng như thường. Thanh dưới cùng ghi
 **Đang chạy theo** trong lúc chạy theo.
 
@@ -455,7 +455,7 @@ nguồn gửi, bớt offset của track. Kim chỉ di chuyển khi có tín hi�
   khung) thì Cuebo dừng ngay, không chạy đà.
 - Cuebo không bao giờ tự chuyển sang nguồn hay thiết bị khác.
 
-*Q6.* Chạy đà kéo dài **10 khung**. Ô **Chạy đà (khung)** trong cùng nhóm chỉnh từ 0 đến 250
+Chạy đà kéo dài **10 khung**. Ô **Chạy đà (khung)** trong cùng nhóm chỉnh từ 0 đến 250
 khung.
 
 ### Frame rate khác
