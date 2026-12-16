@@ -153,8 +153,9 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Fixed
 
-- The cue list stays quick with thousands of cues: only the rows in view are drawn, and
-  choosing a cue no longer redraws every row.
+- The cue list, the timeline and the breakdown stay quick with thousands of cues: the list
+  draws only the rows in view, and choosing a cue or moving the playhead no longer redraws
+  every row, pin or mark.
 - An error message no longer repeats itself ("This file is not text. the file is not text"): the
   program's own text is shown only when it adds something, such as the system error.
 - The *Previous* time on the clock reads `0.0s`, not `-0.0s`, when the playhead is on a cue.

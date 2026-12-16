@@ -432,3 +432,18 @@ test("choosing one cue does not draw every row again", async () => {
   expect(selected()).toEqual(["c5"]);
   expect(format.mock.calls.length).toBeLessThan(10);
 });
+
+test("a list that gets shorter while scrolled far down draws its first rows again", async () => {
+  viewport(300);
+  const { grid } = await showList(manyRows(5000));
+  scrollTo(grid, 2500 * ROW);
+  await waitFor(() => expect(rowOf(grid, "c2500")).toBeTruthy());
+  // The browser clamps the position of a shorter list without a scroll event.
+  listOf(grid).scrollTop = 0;
+  act(() => {
+    const { document } = useDocument.getState();
+    useDocument.setState({ document: { ...document, cues: document.cues.slice(0, 30) } });
+  });
+  await waitFor(() => expect(rowOf(grid, "c0")).toBeTruthy());
+  expect(rowOf(grid, "c20")).toBeTruthy();
+});

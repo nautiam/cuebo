@@ -13,6 +13,11 @@ import type { View } from "../timeline/geometry";
 import { useTimelineView } from "../timeline/viewStore";
 import { createMockTransport } from "../transport/mock";
 
+vi.mock("../timecode/timecode", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../timecode/timecode")>();
+  return { ...actual, formatTimecode: vi.fn(actual.formatTimecode) };
+});
+
 class FakeResizeObserver {
   observe() {}
   unobserve() {}
@@ -83,4 +88,18 @@ test("in solo only the soloed types have rows", async () => {
   act(() => useCueSession.setState({ solo: [doc.cueTypes[1]?.id ?? ""] }));
   expect(rowNames(breakdown)).toEqual([doc.cueTypes[1]?.name]);
   expect(breakdown.querySelector('[data-cue-id="a"]')).toBeNull();
+});
+
+test("choosing one cue draws only a few marks again", async () => {
+  const { breakdown } = await showBreakdown();
+  const base = useDocument.getState().document;
+  const cues = Array.from({ length: 240 }, (_, i) => cueOf(base, `m${i}`, i, i % 2));
+  act(() => useDocument.setState({ document: { ...base, cues } }));
+  expect(breakdown.querySelectorAll(".breakdown-mark")).toHaveLength(240);
+  // formatTimecode runs once per mark or cue-list row drawn.
+  const format = vi.mocked((await import("../timecode/timecode")).formatTimecode);
+  format.mockClear();
+  act(() => useDocument.getState().selectCues(["m10"], "m10"));
+  expect(breakdown.querySelector('[data-cue-id="m10"]')?.getAttribute("aria-pressed")).toBe("true");
+  expect(format.mock.calls.length).toBeLessThan(10);
 });

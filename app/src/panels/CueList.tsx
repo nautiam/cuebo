@@ -161,6 +161,14 @@ export function CueList() {
     rows.current.get(from.cueId)?.querySelector<HTMLElement>(`[data-cell="${from.cell}"]`)?.focus();
   }, []);
 
+  // The browser clamps the position of a list that got shorter, not always with a scroll event.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: these are what change the clamp
+  useLayoutEffect(() => {
+    if (!list) return;
+    const top = list.scrollTop;
+    if (Math.floor(top / rowHeight) !== Math.floor(scrollTop / rowHeight)) setScrollTop(top);
+  }, [list, cues.length, rowHeight, viewport, scrollTop]);
+
   const onScroll = (event: UIEvent<HTMLDivElement>) => {
     const top = event.currentTarget.scrollTop;
     if (Math.floor(top / rowHeight) !== Math.floor(scrollTop / rowHeight)) setScrollTop(top);
