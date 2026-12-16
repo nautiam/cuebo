@@ -176,32 +176,41 @@ Some audio files carry timecode as LTC on one channel, next to the music on the 
 (a file made for a show, or a stem from another system). Cuebo can find that LTC and take
 the frame rate and offset of the track from it.
 
-Cuebo looks when it reads the file for the waveform. Dropping a file never asks anything.
-If the first 30 seconds hold LTC, the track's details say *Channel n has LTC: HH:MM:SS:FF,
-nn fps*, with a button **Use this timecode…**. (Channels are counted from 1.) The line is
-not shown in Show Mode, or once the channel has been set aside.
+When you add audio files (dropped on the window), Cuebo asks one question for the whole set:
+**Does this media have LTC recorded in it?** **No LTC** is the default: it has the focus, and
+Enter or Escape chooses it. It adds the tracks as usual. **Has LTC** adds the tracks as one
+step, then opens the timecode dialog on exactly those tracks.
 
-**Use this timecode…** reads the whole file and shows what it found:
+If you answered **No LTC** and the first 30 seconds of the file still hold LTC, the track's
+details say *Channel n has LTC: HH:MM:SS:FF, nn fps*, with a button **Use this timecode…**.
+(Channels are counted from 1.) The line is not shown in Show Mode, or once the channel has
+been set aside. The same dialog opens from a track's **Read LTC…** button.
 
-- the channel, the first timecode, the frame rate measured, and the **Offset** Cuebo
-  suggests. The offset is the timecode at the very first sample of the file: if the LTC
-  starts after some silence, Cuebo counts back to the start of the file.
-- **Take the LTC channel out of the music and the waveform** is ticked. The channel is then
-  no longer played, drawn, or written into an exported audio file. A file whose every
-  channel is LTC has no music left, and the track plays silence of the same length.
-- **Apply** sets the frame rate, the offset and the channel together, as one step that
-  **Undo** takes back whole, with the cues where they were.
+The **Timecode in the file** dialog reads each file whole and has a row for each track:
+
+- the track's name, the channel, the first timecode, the frame rate measured, and the
+  **Offset** Cuebo suggests. The offset is the timecode at the very first sample of the file:
+  if the LTC starts after some silence, Cuebo counts back to the start of the file. A row is
+  ticked at first only when there is one channel with LTC, at a frame rate Cuebo offers, in
+  one steady run. A file with no LTC says *No LTC found* and cannot be ticked.
+- **Take the LTC channel out of the music and the waveform** is ticked, for every row. The
+  channel is then no longer played, drawn, or written into an exported audio file. A file
+  whose every channel is LTC has no music left, and the track plays silence of the same length.
+- **Apply** sets the frame rate, the offset and the channel of every ticked row together, as
+  one step that **Undo** takes back whole, with the cues where they were. Closing the dialog
+  sets nothing; a file that is still being read, or a track deleted meanwhile, is left alone.
 
 The dialog warns when:
 
-- the timecode **jumps**: the LTC does not run on in one piece, and the offset is right for
-  the first part only. It names the time of the first jump (`m:ss`).
+- the timecode **jumps**: *The timecode jumps at m:ss*. The LTC does not run on in one piece,
+  and the offset is right for the part before the jump only.
 - the LTC **drops out and comes back in place**. This is only a note: the offset still holds.
-- the LTC's frames do not fall on Cuebo's frame boundaries (more than half a millisecond
-  apart). Cuebo's own LTC for the track will be a fraction of a frame early or late
+- the LTC's frames are off Cuebo's frame edges by more than half a millisecond (*The LTC's
+  frames are … ms off*). Cuebo's own LTC for the track will be a fraction of a frame early or late
   against the file's.
-- the frame rate is **not supported** (23.976, or 29.97 without drop-frame). Cuebo then
-  changes neither the frame rate nor the offset, and only offers to set the channel aside.
+- the frame rate is **not supported** (23.976, or 29.97 without drop-frame): *… fps is not a
+  frame rate Cuebo offers*. Cuebo then changes neither the frame rate nor the offset, and
+  only sets the channel aside.
 - **every channel is LTC**: the music will be silent.
 
 Cuebo does not play the LTC that is in the file. The LTC, MIDI Timecode and Art-Net it

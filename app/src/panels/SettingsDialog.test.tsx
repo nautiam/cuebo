@@ -104,6 +104,7 @@ test("new tracks use the defaults chosen here", async () => {
   expect(screen.queryByRole("dialog")).toBeNull();
 
   act(() => backend.dropFiles(["/music/a.wav"]));
+  await app.user.click(await screen.findByRole("button", { name: "No LTC" }));
   expect(useDocument.getState().document.tracks[0]).toMatchObject({
     frameRate: "25",
     preRollSeconds: 2,
