@@ -39,7 +39,7 @@
 
 | Task | Ai | Phụ thuộc | Nhánh / worktree |
 |---|---|---|---|
-| T1 Bộ quét thuần | W0 | — | `feat/ltc-scan` / `cuebo-kiro/p9-scan` |
+| T1 Bộ quét thuần | W1 (chuyển từ W0 17/12) | — | `feat/ltc-scan` / `cuebo-kiro/p9-scan` |
 | T2 `ltc_channels`: model v4, lõi, xuất | W1 | — | `feat/ltc-channels` / `cuebo-kiro/p9-core` |
 | T4a Docs | Kiro | — | `feat/ltc-docs` / `cuebo-kiro/p9-docs` |
 | T3a Quét trong `media`, lệnh Tauri (phần Rust của Task 3) | W1 | T1, T2 | `feat/ltc-media` / `cuebo-kiro/p9-media` |
@@ -211,7 +211,7 @@ Hai bên theo đúng định dạng byte và DTO dưới đây. Điều phối c
     pub const HINT_SECONDS: u64 = 30;
     pub struct LtcReport { pub info: MediaInfo, pub channels: Vec<ChannelLtc>, pub complete: bool }
     pub fn scan_ltc(path: &Path, cancel: &AtomicBool) -> Result<LtcReport, MediaError>;
-    pub struct LtcHint { pub channel: u16, pub first: Timecode, pub drop_frame: bool, pub rate: MeasuredRate }
+    pub struct LtcHint { pub channel: u16, pub first: Timecode, pub drop_frame: bool, pub rate: MeasuredRate, pub fps_milli: u32 }
     pub fn analyze(path: &Path, exclude: &[u16], cancel: &AtomicBool)
         -> Result<(MediaInfo, Peaks, Option<LtcHint>), MediaError>;
     ```
