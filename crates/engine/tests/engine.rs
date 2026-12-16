@@ -336,3 +336,29 @@ fn dropping_the_engine_stops_its_threads() {
     sleep(Duration::from_millis(150));
     assert_eq!(events.lock().unwrap().len(), count);
 }
+
+#[test]
+fn starting_another_decode_lets_the_old_music_go() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    let loader: Loader = Arc::new(move |path: &Path, rate, _: &AtomicBool| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        if path == Path::new("b.wav") {
+            sleep(Duration::from_millis(300));
+        }
+        Ok(fake(rate, 48_000, 1.0))
+    });
+    let (engine, _) = start(Some(loader));
+    engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 1.0)));
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    engine.load(3, Some(spec("b", Some("b.wav".into()), 48_000, 1.0)));
+    sleep(Duration::from_millis(30));
+    // The music of "a" was let go when "b" began to decode, so it is decoded again.
+    engine.load(4, Some(spec("a2", Some("a.wav".into()), 48_000, 1.0)));
+    engine.play(5);
+    wait_for(&engine, |state| {
+        state.seq == 5 && state.status == Status::Playing
+    });
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+}

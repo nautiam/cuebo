@@ -599,6 +599,8 @@ impl Control {
                         .is_some_and(|loading| loading.path == path);
                     if !same {
                         self.cancel_loading();
+                        // Two tracks of music held while a third decodes is too much memory.
+                        self.cache = None;
                         self.start_loading(path);
                     }
                 }
