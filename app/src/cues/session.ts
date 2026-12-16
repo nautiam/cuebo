@@ -5,6 +5,7 @@ import { useDocument } from "../document/store";
 import { useUi } from "../panels/ui";
 import type { Services } from "../services";
 import { useSettings } from "../settings/store";
+import { editsLocked } from "../show/showMode";
 import type { Transport } from "../transport/port";
 
 export type CueCell = "label" | "number" | "fade" | "note";
@@ -40,6 +41,7 @@ export function exitSolo(): void {
 
 // The cell must be on screen: a listed cue of an unlocked type, in a shown column.
 function canEdit(cueId: string, cell: CueCell): boolean {
+  if (editsLocked()) return false;
   const { document, selectedTrackId } = useDocument.getState();
   const cue = trackCues(document, selectedTrackId, useCueSession.getState().solo).find(
     (candidate) => candidate.id === cueId,

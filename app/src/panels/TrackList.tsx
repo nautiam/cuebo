@@ -6,6 +6,7 @@ import "../components/ui.css";
 import { useDocument } from "../document/store";
 import { useTrackMedia } from "../project/mediaCache";
 import { useSettings } from "../settings/store";
+import { useShowMode } from "../show/showMode";
 import "./tracks.css";
 import { useUi } from "./ui";
 
@@ -28,6 +29,7 @@ function TrackRow({ track, index, selected, dropTarget, onDragStart }: RowProps)
   const { t } = useTranslation();
   const media = useTrackMedia(track.id);
   const numbering = useSettings((state) => state.settings.tracks.numbering);
+  const locked = useShowMode((state) => state.on);
   const [renaming, setRenaming] = useState(false);
   const row = useRef<HTMLDivElement>(null);
   const cancelled = useRef(false);
@@ -58,6 +60,7 @@ function TrackRow({ track, index, selected, dropTarget, onDragStart }: RowProps)
         if (!renaming && event.button === 0) onDragStart(index, event);
       }}
       onDoubleClick={() => {
+        if (locked) return;
         cancelled.current = false;
         setRenaming(true);
       }}
@@ -90,6 +93,7 @@ function TrackRow({ track, index, selected, dropTarget, onDragStart }: RowProps)
           type="button"
           className="icon-button track-warning"
           aria-label={t("tracks.locate", { name: track.name })}
+          disabled={locked}
           onPointerDown={(event) => event.stopPropagation()}
           onClick={() => useUi.setState({ relinkTrackId: track.id })}
         >
@@ -104,12 +108,14 @@ export function TrackList() {
   const { t } = useTranslation();
   const tracks = useDocument((state) => state.document.tracks);
   const selectedId = useDocument((state) => state.selectedTrackId);
+  const locked = useShowMode((state) => state.on);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
 
   const startDrag = (from: number, event: PointerEvent) => {
     const track = tracks[from];
     if (!track) return;
     useDocument.getState().selectTrack(track.id);
+    if (locked) return;
     const startY = event.clientY;
     let to = from;
     const move = (moved: globalThis.PointerEvent) => {
@@ -177,6 +183,7 @@ export function TrackList() {
         <button
           type="button"
           className="button"
+          disabled={locked}
           onClick={() => useUi.setState({ trackDialog: { kind: "new" } })}
         >
           <Plus size={14} aria-hidden />
@@ -185,7 +192,7 @@ export function TrackList() {
         <button
           type="button"
           className="button"
-          disabled={!selectedId}
+          disabled={!selectedId || locked}
           onClick={() => {
             if (selectedId) useUi.setState({ trackDialog: { kind: "edit", trackId: selectedId } });
           }}

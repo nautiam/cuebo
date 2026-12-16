@@ -9,6 +9,7 @@ import { useDocument } from "../document/store";
 import { useServices } from "../services";
 import { useSettings } from "../settings/store";
 import { type DropSlot, keyLabel, slotKey } from "../shortcuts/bindings";
+import { useShowMode } from "../show/showMode";
 import "./cues.css";
 import { useUi } from "./ui";
 
@@ -18,6 +19,7 @@ export function CueTypeBar() {
   const { t } = useTranslation();
   const { transport } = useServices();
   const doc = useDocument((state) => state.document);
+  const locked = useShowMode((state) => state.on);
   const solo = useCueSession((state) => state.solo);
   const bindings = useSettings((state) => state.settings.shortcuts.bindings);
   const openDialog = (startNew: boolean) =>
@@ -28,8 +30,8 @@ export function CueTypeBar() {
       <Menu
         label={t("cueTypes.menu")}
         items={[
-          [t("cueTypes.newType"), () => openDialog(true)],
-          [t("cueTypes.edit"), () => openDialog(false)],
+          [t("cueTypes.newType"), () => openDialog(true), locked],
+          [t("cueTypes.edit"), () => openDialog(false), locked],
         ]}
       />
       {solo !== null ? (
@@ -60,7 +62,10 @@ export function CueTypeBar() {
               aria-label={type.name}
               aria-keyshortcuts={key}
               aria-pressed={solo === null ? undefined : !dimmed}
-              aria-description={type.locked ? t("cueTypes.locked") : undefined}
+              aria-description={
+                locked ? t("showMode.locked") : type.locked ? t("cueTypes.locked") : undefined
+              }
+              data-show-locked={locked ? "true" : undefined}
               onClick={(event) =>
                 event.altKey ? toggleSolo(type.id) : dropCue(type.id, { transport })
               }

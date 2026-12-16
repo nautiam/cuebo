@@ -17,6 +17,7 @@ If one of these gets in your way during a show, open an issue: an assumed defaul
 - Copied cues are also put on the clipboard as tab-separated text (Track, Time, Cue, Type, Label, Fade, Note), so they paste into a spreadsheet.
 - Mod+Alt+L and Mod+Alt+P say in a message which way they turned their setting.
 - Shortcuts rest while a dialog is open.
+- Show Mode, a switch that locks everything that changes the project, is Cuebo's own addition: CuePoints' public documentation has no such mode. It is off at every start, so it does not get in the way of anyone who does not use it.
 - No import by OCR.
 - The cue type bar's **⋯** menu holds New Type and Edit Cue Types…; ordering, hiding, locking, renaming, colour and deleting are in the Cue Types dialog.
 - Two cue types cannot share a name (ignoring capitals): import, export and paste find a type by its name.
@@ -42,7 +43,7 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Closing with unsaved changes | asks: Save, Don't Save, Cancel |
 | Zoom | Option/Alt + wheel, or a pinch, around the pointer; double-click the ruler to fit the track |
 | Scrolling or zooming by hand while playing | the view stops following the playhead until it comes back into view or Play is pressed |
-| Return to the start point | also applies when a track runs to its end; moving the playhead while playing moves the start point |
+| Return to the start point | also applies when a track runs to its end and stops; it does not apply when the track hands over to the next one; moving the playhead while playing moves the start point |
 | Play at the end of a track | starts over from the start of the pre-roll |
 | Several audio files dropped at once | one track each, in file-name order |
 | Changing the frame rate of a track | the offset keeps its timecode, and cues keep their place in time |
@@ -95,7 +96,7 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Backup: the name of a project | its file name without `.cuebo`, or *Untitled* (*Chưa đặt tên* in Vietnamese), repaired so that every system takes it: forbidden and control characters become `_`, ends trimmed, cut to 80 characters, `_` in front of a Windows device name |
 | Backup: a failure | one message at the top, shown again only after a backup worked in between |
 | Backup: opening one | an unsaved copy named after its project, not in the recent list; Save asks where to save; it is not backed up again until you change it |
-| Shortcuts: what can be reassigned | the playback and cue group (22 keys); the shortcuts with Ctrl or Cmd, Delete and Backspace are fixed |
+| Shortcuts: what can be reassigned | the playback and cue group (23 keys, one of them, Show Mode, with no key at first); the shortcuts with Ctrl or Cmd, Delete and Backspace are fixed |
 | Shortcuts: the two move keys | their Shift, Ctrl or Cmd, and Alt variants follow the key; they take a letter or a named key only (no digit, no punctuation, no Shift), and a key that would make a fixed shortcut (`S`, `Z`, `C`, `X`, `V`, `A`, …) is refused |
 | Shortcuts: a key another slot has | taken from that slot, which is left with no key; a key that is a variant of a move key is refused, both ways round |
 | Shortcuts: a settings file with a clash | a key written in the file beats a stock key; between two written keys the earlier slot in the list keeps it; an unusable value is ignored and the stock key stays |
@@ -109,6 +110,15 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Art-Net destination | broadcast |
 | Name of the virtual MIDI port | `Cuebo` |
 | Music on play, pause and moving the playhead | fades in or out over 5 ms |
+| What a track does when it ends | stops (*Stop*); *Play the next track* and *Go to the next track and wait* are chosen in Settings > Tracks, or for one track in its dialog |
+| The next track | the track right below in the list; none for the last track, or when it has no audio to play |
+| Next track playing on by itself | its pre-roll still runs: the music is silent and the timecode runs |
+| First sample of a track reached by itself | has no 5 ms fade-in (the fade is only for jumping into the middle of the music) |
+| Routing, music volume and LTC level at a change of track | stay as they are |
+| Show Mode: at start-up | off, never saved; no default key |
+| Show Mode: what still works | play, pause, the position slider, moving the playhead, going to a cue, choosing a track, Return to start on stop, Timeline Breakdown, Save, opening a project, and Settings (so that a device can be fixed during a show) |
+| Show Mode: turning it off or quitting while playing | asks first; Cancel is the default button; "playing" includes starting |
+| Show Mode: opening or closing a project | allowed, and Show Mode stays on |
 | Longest track that can be played | 90 minutes; the music is held in memory |
 
 ## Not there yet
@@ -126,7 +136,6 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 - No ASIO on Windows.
 - No level meters.
 - No A–B loop.
-- No choice of what happens at the end of a track: playback stops there, and the next track does not start or come up by itself (auto-advance).
-- No Show Mode.
-- A track longer than 90 minutes cannot be played: the whole track is held in memory while it plays.
+- A track longer than 90 minutes cannot be played: the whole track is held in memory while it plays. While a track plays the next one is held too, so two long tracks in a row take twice the memory.
+- No timecode that runs on through all the tracks without jumping: at each change it goes to the next track's offset.
 - The shortcut that opens Settings on Audio Output (Mod+Shift+,) cannot be reassigned, like the other shortcuts with Ctrl or Cmd.

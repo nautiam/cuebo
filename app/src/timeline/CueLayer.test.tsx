@@ -6,6 +6,7 @@ import { beginEdit, useCueSession } from "../cues/session";
 import { useDocument } from "../document/store";
 import { boot } from "../services";
 import { updateSection } from "../settings/store";
+import { resetShowMode, setShowMode } from "../show/showMode";
 import { sampleProject } from "../test/app";
 import { createMockTransport } from "../transport/mock";
 import { CueLayer } from "./CueLayer";
@@ -235,4 +236,21 @@ test("a click that does not move is not an undo step", async () => {
   drag("a", 100, 101);
   expect(steps()).toBe(before);
   expect(frames()).toEqual({ a: 30 });
+});
+
+test("in show mode a marker can be selected but not dragged, copied or edited", async () => {
+  await showLayer([
+    ["a", 30],
+    ["b", 60],
+  ]);
+  await act(() => setShowMode(true));
+  const before = steps();
+  drag("b", 200, 210);
+  drag("b", 200, 210, { altKey: true });
+  expect(frames()).toEqual({ a: 30, b: 60 });
+  expect(steps()).toBe(before);
+  expect(selected()).toEqual(["b"]);
+  fireEvent.doubleClick(marker("a"));
+  expect(useCueSession.getState().editing).toBeNull();
+  act(() => resetShowMode());
 });

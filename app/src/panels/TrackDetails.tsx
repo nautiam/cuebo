@@ -5,6 +5,7 @@ import { useDocument } from "../document/store";
 import { useTrackMedia } from "../project/mediaCache";
 import { useServices } from "../services";
 import { useSettings } from "../settings/store";
+import { useShowMode } from "../show/showMode";
 import { formatDuration, rateLabel } from "../timecode/labels";
 import { formatTimecode, timecodeFromFrameNumber } from "../timecode/timecode";
 import "./tracks.css";
@@ -24,6 +25,7 @@ export function TrackDetails() {
   );
   const media = useTrackMedia(track?.id ?? null);
   const settings = useSettings((state) => state.settings);
+  const locked = useShowMode((state) => state.on);
   if (!track) return <div className="center-hint">{t("details.empty")}</div>;
 
   const path = track.media.main?.absolutePath;
@@ -54,6 +56,7 @@ export function TrackDetails() {
             <button
               type="button"
               className="button"
+              disabled={locked}
               onClick={() => useUi.setState({ relinkTrackId: track.id })}
             >
               {t("relink.locate")}

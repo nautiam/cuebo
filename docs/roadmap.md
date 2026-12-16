@@ -13,7 +13,7 @@ The full design, with the reasons, is the spec in
 |---|---|
 | 0. Hardware probe | The tool is built. Waiting for runs on real Windows and Mac hardware. |
 | 1A. Programming | In progress: projects, tracks, waveform, cues and cue types, templates, CSV and TAB import and export, backups, settings, both languages, audio playback, timecode out and channel routing are in. The audio has not yet been measured on real Windows and Mac hardware. |
-| 1B. Running a show | Not started. |
+| 1B. Running a show | Done in the code: what a track does at its end, the next track read ahead, Show Mode. Not yet measured on real Windows and Mac hardware. The first public release comes next. |
 | 2. Console export | Not started. |
 | 3. Two-way sync | Not started. |
 | 4. Video | Not started. |
@@ -51,11 +51,18 @@ the LTC decodes back without a wrong frame.
 
 ### 1B. Running a show
 
-- What happens at the end of a track.
-- Preloading the next track, so that it starts at once.
-- Show Mode.
+| Item | State |
+|---|---|
+| What happens at the end of a track: stop, play the next track, or go to it and wait; chosen for all tracks and for each track | Done in the code; not yet measured on real Windows and Mac machines |
+| The next track read ahead, so that the change has no gap | Done in the code; not yet measured on real Windows and Mac machines |
+| Show Mode, which locks the project during a show | Done |
+| Project file version 2 (`endOfTrack`) | Done |
+| A *Release* workflow that builds the installers and makes a draft release when a tag is pushed | Done; not yet run on a real tag |
 
-The first public release comes after this.
+The first public release comes after this. What is left to do by hand before it is in
+[`releasing.md`](releasing.md), under *Before the first public release*: the trademark
+search for the name, the `tc-probe` runs, and trying every installer on a real machine
+with the [hardware checklist](hardware-checklist.md).
 
 ## Phase 2: export to lighting consoles
 
@@ -102,5 +109,9 @@ Things that need the project owner or real hardware before they can be settled:
   desktop build still needs a pass with real dialogs and files on each system.
 - Whether Linux desktops take Ctrl+Alt+L, Ctrl+Alt+P or Ctrl+Alt+arrows for themselves
   (locking the screen, changing workspace), and which keys to use instead if they do.
+- The change from one track to the next, and Show Mode, have been tested in code but not
+  yet by hand on a built app: on the build, check that the music, LTC, MTC and Art-Net
+  carry on without a fault at the change, and that every way to edit is refused in Show
+  Mode.
 - Code signing: there is no certificate, so the installers warn on first run.
 - Which console to support first in Phase 2.

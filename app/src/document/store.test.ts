@@ -1,6 +1,9 @@
+import { act } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
+import type { ImportMapping, ImportResult } from "../exchange/importMap";
+import { setShowMode } from "../show/showMode";
 import { newProject } from "./defaults";
-import { useDocument } from "./store";
+import { EDIT_ACTIONS, type EditAction, NOT_EDITS, useDocument } from "./store";
 
 const input = { mediaPath: null, frameRate: "30", preRollSeconds: 0 } as const;
 
@@ -150,4 +153,128 @@ test("pasting and adding types report what they did", () => {
   expect(pasted.ids).toHaveLength(1);
   expect(pasted.skipped).toBe(1);
   expect(useDocument.getState().history.past.length).toBe(before + 1);
+});
+
+function showProject() {
+  const store = useDocument.getState();
+  const a = store.addTrack(input);
+  const b = store.addTrack({ ...input, mediaPath: "/music/b.wav" });
+  const typeId = useDocument.getState().document.cueTypes[0]?.id ?? "";
+  const [c1, c2] = useDocument.getState().addCues([
+    { trackId: a, typeId, frame: 30 },
+    { trackId: a, typeId, frame: 60 },
+  ]);
+  useDocument.getState().addCues([{ trackId: a, typeId, frame: 90 }]);
+  // Something to undo and something to redo.
+  useDocument.getState().undo();
+  const clip = useDocument.getState().copyClip([c1 ?? "", c2 ?? ""]);
+  if (!clip || !c1 || !c2) throw new Error("no clip");
+  return { a, b, c1, c2, typeId, clip };
+}
+
+test("refuses every edit while show mode is on", async () => {
+  const { a, b, c1, c2, typeId, clip } = showProject();
+  const result: ImportResult = {
+    cues: [{ trackId: a, frame: 120, typeName: null }],
+    newTypes: ["Lasers"],
+    skipped: { unreadable: 0, outside: 0, locked: 0, hidden: 0, duplicate: 0 },
+  };
+  const mapping: ImportMapping = { header: false, columns: {}, timeFormat: "seconds", typeId };
+  const calls: Record<EditAction, () => unknown> = {
+    undo: () => useDocument.getState().undo(),
+    redo: () => useDocument.getState().redo(),
+    addTrack: () => useDocument.getState().addTrack(input),
+    addTracks: () => useDocument.getState().addTracks([input, input]),
+    duplicateTrack: () => useDocument.getState().duplicateTrack(a, "copy"),
+    renameTrack: () => useDocument.getState().renameTrack(a, "New name"),
+    setTrackColor: () => useDocument.getState().setTrackColor(a, "#123456"),
+    setTrackMedia: () => useDocument.getState().setTrackMedia(a, "/music/new.wav"),
+    moveTrack: () => useDocument.getState().moveTrack(a, 1),
+    removeTrack: () => useDocument.getState().removeTrack(b),
+    setTrackTiming: () =>
+      useDocument
+        .getState()
+        .setTrackTiming(a, { frameRate: "25", offsetFrames: 0, preRollSeconds: 2 }),
+    setTrackEndOfTrack: () => useDocument.getState().setTrackEndOfTrack(a, "playNext"),
+    change: () => useDocument.getState().change((doc) => ({ ...doc, cues: [] })),
+    addCueType: () => useDocument.getState().addCueType("Lasers"),
+    renameCueType: () => useDocument.getState().renameCueType(typeId, "Light"),
+    setCueTypeColor: () => useDocument.getState().setCueTypeColor(typeId, "#654321"),
+    moveCueType: () => useDocument.getState().moveCueType(typeId, 3),
+    setCueTypeHidden: () => useDocument.getState().setCueTypeHidden(typeId, true),
+    setCueTypeLocked: () => useDocument.getState().setCueTypeLocked(typeId, true),
+    removeCueType: () => useDocument.getState().removeCueType(typeId),
+    addTemplateTypes: () =>
+      useDocument.getState().addTemplateTypes([{ name: "Haze", color: "#777777" }]),
+    addCues: () => useDocument.getState().addCues([{ trackId: a, typeId, frame: 300 }]),
+    moveCues: () => useDocument.getState().moveCues([c1], 10, null),
+    copyCues: () => useDocument.getState().copyCues([c1], 10, null),
+    removeCues: () => useDocument.getState().removeCues([c1, c2]),
+    updateCue: () => useDocument.getState().updateCue(c1, { label: "changed" }),
+    renumberCues: () => useDocument.getState().renumberCues([c1, c2], "1", "1"),
+    importCues: () => useDocument.getState().importCues(result, mapping),
+    pasteClip: () => useDocument.getState().pasteClip(clip, b, 500, null),
+  };
+  // Every edit the store lists is tried here, so a new one cannot slip past unnoticed.
+  expect(Object.keys(calls).sort()).toEqual([...EDIT_ACTIONS].sort());
+
+  // Each call changes the document when show mode is off, so the test can tell.
+  const before = useDocument.getState();
+  for (const name of EDIT_ACTIONS) {
+    act(() => useDocument.setState(before));
+    calls[name]();
+    expect(useDocument.getState().history, `${name} edits when show mode is off`).not.toBe(
+      before.history,
+    );
+  }
+
+  act(() => useDocument.setState(before));
+  await setShowMode(true);
+  const refused: Partial<Record<EditAction, unknown>> = {};
+  for (const name of EDIT_ACTIONS) {
+    refused[name] = calls[name]();
+    const now = useDocument.getState();
+    expect(now.history, name).toBe(before.history);
+    expect(now.document, name).toEqual(before.document);
+  }
+  expect(refused).toMatchObject({
+    addTrack: "",
+    addTracks: [],
+    duplicateTrack: "",
+    addCueType: null,
+    addTemplateTypes: 0,
+    addCues: [],
+    copyCues: [],
+    importCues: [],
+    pasteClip: { ids: [], skipped: 0 },
+  });
+  await setShowMode(false);
+});
+
+test("every store action is either an edit or one show mode leaves alone", () => {
+  const actions = Object.entries(useDocument.getState())
+    .filter(([, value]) => typeof value === "function")
+    .map(([name]) => name)
+    .sort();
+  expect(actions).toEqual([...EDIT_ACTIONS, ...NOT_EDITS].sort());
+});
+
+test("still selects tracks and cues while show mode is on", async () => {
+  const { a, b, c1, c2 } = showProject();
+  await setShowMode(true);
+  const history = useDocument.getState().history;
+  useDocument.getState().selectTrack(b);
+  expect(useDocument.getState().selectedTrackId).toBe(b);
+  useDocument.getState().selectTrack(a);
+  useDocument.getState().selectCues([c1, c2], c1);
+  expect(useDocument.getState().selectedCueIds).toEqual([c1, c2]);
+  expect(useDocument.getState().copyClip([c1])?.cues).toHaveLength(1);
+  useDocument.getState().markSaved();
+  expect(useDocument.getState().dirty).toBe(false);
+  expect(useDocument.getState().history.present).toBe(history.present);
+  // Opening or closing a project still replaces the document.
+  const other = newProject(() => crypto.randomUUID());
+  useDocument.getState().reset(other, true);
+  expect(useDocument.getState().document).toBe(other);
+  await setShowMode(false);
 });

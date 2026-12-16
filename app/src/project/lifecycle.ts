@@ -4,6 +4,7 @@ import { addTemplateTypes } from "../document/cueTypes";
 import { newProject } from "../document/defaults";
 import { useDocument } from "../document/store";
 import { updateSettings, useSettings } from "../settings/store";
+import { askBeforeQuit, editsLocked } from "../show/showMode";
 import { addTracksFromFiles } from "./addFiles";
 import { clearMediaCache } from "./mediaCache";
 import { type UnsavedAnswer, useSession } from "./session";
@@ -202,9 +203,10 @@ export function createLifecycle(backend: Backend) {
     const stops = [
       useSession.subscribe(updateTitle),
       useDocument.subscribe(updateTitle),
-      backend.onCloseRequested(confirmDiscard),
+      // Quitting in the middle of a show is asked about before anything is saved.
+      backend.onCloseRequested(async () => (await askBeforeQuit()) && confirmDiscard()),
       backend.onFilesDropped((paths) => {
-        if (useSession.getState().screen === "project") addTracksFromFiles(paths);
+        if (useSession.getState().screen === "project" && !editsLocked()) addTracksFromFiles(paths);
       }),
     ];
     updateTitle();

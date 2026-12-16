@@ -4,14 +4,16 @@ A Cuebo project is one UTF-8 JSON file with the `.cuebo` extension. It holds tra
 cue types and cues. It does not hold audio: tracks point at audio files by path.
 
 The code that reads and writes it is the `cuebo-project` crate (`crates/project`). A
-complete example is [`fixtures/project-v1.cuebo`](../fixtures/project-v1.cuebo).
+complete example of the current version is `fixtures/project-v2.cuebo`; the version 1 file
+[`fixtures/project-v1.cuebo`](../fixtures/project-v1.cuebo) is kept to test that old files
+still open.
 
 ## Shape
 
 ```json
 {
   "format": "cuebo-project",
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "tracks": [ … ],
   "cueTypes": [ … ],
   "cues": [ … ]
@@ -21,13 +23,13 @@ complete example is [`fixtures/project-v1.cuebo`](../fixtures/project-v1.cuebo).
 | Field | Type | Notes |
 |---|---|---|
 | `format` | string | Always `"cuebo-project"`. A file without it is not a Cuebo project. |
-| `schemaVersion` | whole number ≥ 1 | `1` today. See [Versions](#versions). |
+| `schemaVersion` | whole number ≥ 1 | `2` today. See [Versions](#versions). |
 | `tracks` | list of [track](#track) | In show order. |
 | `cueTypes` | list of [cue type](#cue-type) | In display order. |
 | `cues` | list of [cue](#cue) | |
 
 Every field is required, except the ones that may be `null` (`relativePath`, the three
-`media` slots, `number`, `fadeUp`, `fadeDown`): leaving one of those out means `null`.
+`media` slots, `number`, `fadeUp`, `fadeDown`, `endOfTrack`): leaving one of those out means `null`.
 A missing required field makes the file invalid. Cuebo always writes every field.
 Fields Cuebo does not know are ignored when the file is read and are not written back.
 
@@ -45,7 +47,8 @@ Fields Cuebo does not know are ignored when the file is read and are not written
   },
   "frameRate": "30",
   "offsetFrames": 108000,
-  "preRollSeconds": 0.0
+  "preRollSeconds": 0.0,
+  "endOfTrack": "playNext"
 }
 ```
 
@@ -58,6 +61,7 @@ Fields Cuebo does not know are ignored when the file is read and are not written
 | `frameRate` | string | `"24"`, `"25"`, `"29.97"` (drop-frame) or `"30"`. |
 | `offsetFrames` | whole number ≥ 0 | The timecode at the first sample of the audio, as a count of frames since `00:00:00:00` at the track's rate. Must be less than the frames in 24 hours. |
 | `preRollSeconds` | number | 0 to 3600. |
+| `endOfTrack` | string or `null` | What the track does when it ends: `"stop"`, `"playNext"` (play the next track, which is the one after it in `tracks`) or `"advance"` (go to the next track and wait at the start of its pre-roll). `null` follows the app's setting, which is `"stop"` at first. Any other value makes the file invalid. Added in version 2. |
 
 `offsetFrames` counts real frames, not the digits of the timecode. At 30 fps,
 `01:00:00:00` is 108000. At 29.97 drop-frame it is 107892, because drop-frame skips
@@ -169,7 +173,16 @@ compares well in version control.
 
 `schemaVersion` goes up when a file written by a new build would be misread by an old
 one. An old build refuses a newer file outright, without trying to make sense of it.
-There has only been version 1, so there is no upgrade code yet.
+
+- **Version 1** was the first. It had no `endOfTrack` on a track.
+- **Version 2** adds `endOfTrack` to every track. Version 2 exists because a version 1
+  build would drop the field when it saved, and with it the track's choice of what to do
+  at its end; so a version 2 file is refused by a build that only knows version 1.
+
+A version 1 file opens as it is: a track without `endOfTrack` reads as `null`. Cuebo
+always saves the file as version 2, so a version 1 project is upgraded the first time it
+is saved, with nothing else changed. There is no downgrade: open a version 2 file in an
+older Cuebo and it says *This project was made by a newer version of Cuebo.*
 
 ## Templates
 
