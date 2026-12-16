@@ -1,0 +1,313 @@
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use cuebo_engine::export::{export_audio, ExportError, ExportJob, ExportLayout};
+use serde::{Deserialize, Serialize};
+use tauri::ipc::Channel;
+use tauri::State;
+
+use crate::audio::{track_spec, EngineTrack};
+use crate::commands::CommandError;
+
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(50);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub enum AudioExportLayout {
+    #[serde(rename = "ltcOnly")]
+    Only,
+    #[serde(rename = "ltcLeft")]
+    Left,
+    #[serde(rename = "ltcRight")]
+    Right,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioExportRequest {
+    pub track: EngineTrack,
+    pub layout: AudioExportLayout,
+    pub ltc_level_dbfs: f32,
+    pub out_path: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioExportDone {
+    pub out_path: String,
+    pub sample_rate: u32,
+    pub samples: u64,
+}
+
+impl From<ExportError> for CommandError {
+    fn from(error: ExportError) -> Self {
+        match error {
+            ExportError::Cancelled => CommandError::new("cancelled", error),
+            ExportError::NotFound => CommandError::new("notFound", error),
+            ExportError::Io(_) => CommandError::new("io", error),
+            ExportError::Media(media) => media.into(),
+        }
+    }
+}
+
+/// The one export that may run, by its cancel flag.
+#[derive(Default)]
+pub struct AudioExports {
+    running: Arc<Mutex<Option<Arc<AtomicBool>>>>,
+}
+
+/// Holds the export slot until dropped.
+pub struct Running {
+    slot: Arc<Mutex<Option<Arc<AtomicBool>>>>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        *self.slot.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
+impl AudioExports {
+    pub fn begin(&self) -> Result<Running, CommandError> {
+        let mut slot = self.running.lock().unwrap_or_else(|e| e.into_inner());
+        if slot.is_some() {
+            return Err(CommandError::new("busy", "another export is running"));
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        *slot = Some(cancel.clone());
+        Ok(Running {
+            slot: self.running.clone(),
+            cancel,
+        })
+    }
+
+    pub fn cancel(&self) {
+        if let Some(cancel) = &*self.running.lock().unwrap_or_else(|e| e.into_inner()) {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+impl Running {
+    pub fn run(
+        &self,
+        request: AudioExportRequest,
+        on_progress: &mut dyn FnMut(f64),
+    ) -> Result<AudioExportDone, CommandError> {
+        let spec = track_spec(request.track)
+            .ok_or_else(|| CommandError::new("invalid", "unknown frame rate"))?;
+        let media = spec
+            .media
+            .ok_or_else(|| CommandError::new("notFound", "the track has no media file"))?;
+        let job = ExportJob {
+            media_path: media,
+            frames: spec.frames,
+            pre_roll_samples: spec.pre_roll_samples,
+            frame_rate: spec.rate,
+            offset_frames: spec.offset_frames,
+            layout: match request.layout {
+                AudioExportLayout::Only => ExportLayout::LtcOnly,
+                AudioExportLayout::Left => ExportLayout::LtcLeft,
+                AudioExportLayout::Right => ExportLayout::LtcRight,
+            },
+            ltc_level_dbfs: request.ltc_level_dbfs,
+            out_path: PathBuf::from(&request.out_path),
+        };
+        let mut throttle = Throttle::default();
+        let done = export_audio(&job, &self.cancel, &mut |fraction| {
+            if throttle.lets_through(fraction, Instant::now()) {
+                on_progress(fraction);
+            }
+        })?;
+        Ok(AudioExportDone {
+            out_path: request.out_path,
+            sample_rate: done.sample_rate,
+            samples: done.samples,
+        })
+    }
+}
+
+/// At most one report per interval, but always the final 1.
+#[derive(Default)]
+struct Throttle {
+    last: Option<Instant>,
+}
+
+impl Throttle {
+    fn lets_through(&mut self, fraction: f64, now: Instant) -> bool {
+        let due = self
+            .last
+            .is_none_or(|last| now.duration_since(last) >= PROGRESS_INTERVAL);
+        if due || fraction >= 1.0 {
+            self.last = Some(now);
+        }
+        due || fraction >= 1.0
+    }
+}
+
+#[tauri::command]
+pub async fn audio_export(
+    exports: State<'_, AudioExports>,
+    request: AudioExportRequest,
+    on_progress: Channel<f64>,
+) -> Result<AudioExportDone, CommandError> {
+    let running = exports.begin()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        running.run(request, &mut |fraction| {
+            let _ = on_progress.send(fraction);
+        })
+    })
+    .await
+    .map_err(|error| CommandError::new("io", error))?
+}
+
+#[tauri::command]
+pub fn audio_export_cancel(exports: State<'_, AudioExports>) {
+    exports.cancel();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+    use std::sync::mpsc;
+
+    fn request(out: &Path) -> AudioExportRequest {
+        let media = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/audio/tone.wav");
+        AudioExportRequest {
+            track: EngineTrack {
+                id: "t1".into(),
+                media_path: Some(media.to_string_lossy().into_owned()),
+                sample_rate: 48_000,
+                frames: 48_000,
+                pre_roll_samples: 48_000,
+                frame_rate: "25".into(),
+                offset_frames: 90_000,
+            },
+            layout: AudioExportLayout::Left,
+            ltc_level_dbfs: -18.0,
+            out_path: out.to_string_lossy().into_owned(),
+        }
+    }
+
+    #[test]
+    fn the_request_reads_the_contract_json() {
+        let request: AudioExportRequest = serde_json::from_value(serde_json::json!({
+            "track": {
+                "id": "t1", "mediaPath": "/m.wav", "sampleRate": 48000, "frames": 10,
+                "preRollSamples": 0, "frameRate": "30", "offsetFrames": 0
+            },
+            "layout": "ltcRight",
+            "ltcLevelDbfs": -18,
+            "outPath": "/out.wav"
+        }))
+        .unwrap();
+        assert_eq!(request.layout, AudioExportLayout::Right);
+        let done = serde_json::to_value(AudioExportDone {
+            out_path: "/out.wav".into(),
+            sample_rate: 48_000,
+            samples: 10,
+        })
+        .unwrap();
+        assert_eq!(
+            done,
+            serde_json::json!({ "outPath": "/out.wav", "sampleRate": 48000, "samples": 10 })
+        );
+    }
+
+    #[test]
+    fn a_second_export_is_busy() {
+        let exports = AudioExports::default();
+        let first = exports.begin().unwrap();
+        let second = exports.begin().err().map(|error| error.code);
+        assert_eq!(second.as_deref(), Some("busy"));
+        drop(first);
+        assert!(exports.begin().is_ok());
+    }
+
+    #[test]
+    fn an_export_writes_the_file_and_ends_progress_at_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("out.wav");
+        let exports = AudioExports::default();
+        let mut reports = Vec::new();
+        let done = exports
+            .begin()
+            .unwrap()
+            .run(request(&out), &mut |fraction| reports.push(fraction))
+            .unwrap();
+        assert_eq!(
+            done,
+            AudioExportDone {
+                out_path: out.to_string_lossy().into_owned(),
+                sample_rate: 48_000,
+                samples: 96_000,
+            }
+        );
+        assert!(out.is_file());
+        assert_eq!(reports.iter().filter(|&&f| f == 1.0).count(), 1);
+        assert_eq!(reports.last(), Some(&1.0));
+    }
+
+    #[test]
+    fn cancel_reaches_the_running_export() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("out.wav");
+        let exports = Arc::new(AudioExports::default());
+        let (started, wait_started) = mpsc::channel();
+        let (resume, wait_resume) = mpsc::channel::<()>();
+        let worker = {
+            let exports = exports.clone();
+            let out = out.clone();
+            std::thread::spawn(move || {
+                let running = exports.begin().unwrap();
+                running.run(request(&out), &mut |_| {
+                    let _ = started.send(());
+                    let _ = wait_resume.recv();
+                })
+            })
+        };
+        wait_started.recv().unwrap();
+        exports.cancel();
+        drop(resume);
+        let result = worker.join().unwrap();
+        assert_eq!(
+            result.err().map(|error| error.code).as_deref(),
+            Some("cancelled")
+        );
+        assert!(!out.exists());
+        assert!(exports.begin().is_ok(), "the slot is free again");
+    }
+
+    #[test]
+    fn a_missing_media_file_is_not_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut request = request(&dir.path().join("out.wav"));
+        request.track.media_path = Some(dir.path().join("gone.wav").to_string_lossy().into());
+        let result = AudioExports::default()
+            .begin()
+            .unwrap()
+            .run(request, &mut |_| {});
+        assert_eq!(
+            result.err().map(|error| error.code).as_deref(),
+            Some("notFound")
+        );
+    }
+
+    #[test]
+    fn progress_is_throttled_but_keeps_the_end() {
+        let mut sent = Vec::new();
+        let start = Instant::now();
+        let mut throttle = Throttle::default();
+        for (i, at) in [0, 10, 20, 60, 70, 130].into_iter().enumerate() {
+            let now = start + Duration::from_millis(at);
+            if throttle.lets_through(i as f64 / 10.0, now) {
+                sent.push(at);
+            }
+        }
+        assert!(throttle.lets_through(1.0, start + Duration::from_millis(131)));
+        assert_eq!(sent, vec![0, 60, 130]);
+    }
+}

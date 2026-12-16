@@ -1,0 +1,88 @@
+import { act, fireEvent, render } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
+import { MemoryBackend } from "../backend/memory";
+import type { Cue } from "../backend/port";
+import { useDocument } from "../document/store";
+import { boot } from "../services";
+import { sampleProject } from "../test/app";
+import { CueLayer } from "./CueLayer";
+import type { View } from "./geometry";
+
+// 48 kHz, 30 fps, 480 samples per pixel: one second is 100 px, and 10 px is 3 frames.
+const view: View = { startSample: 0, samplesPerPixel: 480, widthPx: 800 };
+
+async function showLayer(rows: [id: string, frame: number, extra?: Partial<Cue>][]) {
+  await boot(new MemoryBackend(), "en");
+  const base = sampleProject(["/music/song.wav"]);
+  const track = base.tracks[0];
+  if (!track) throw new Error("no track");
+  const cues: Cue[] = rows.map(([id, frame, extra = {}]) => ({
+    id,
+    trackId: track.id,
+    frame,
+    typeId: base.cueTypes[0]?.id ?? "",
+    label: "",
+    number: null,
+    fadeUp: null,
+    fadeDown: null,
+    fadeToNext: false,
+    note: "",
+    trigger: null,
+    ...extra,
+  }));
+  act(() => {
+    useDocument.getState().reset({ ...base, cues }, true);
+    useDocument.getState().selectTrack(track.id);
+  });
+  render(
+    <CueLayer
+      view={view}
+      track={track}
+      sampleRate={48000}
+      maxFrame={1799}
+      playhead={() => 0}
+      onSeek={vi.fn()}
+      onEdit={() => {}}
+    />,
+  );
+  return { color: base.cueTypes[0]?.color ?? "" };
+}
+
+const marker = (id: string) =>
+  document.querySelector<HTMLElement>(`[data-cue-id="${id}"]`) as HTMLElement;
+const link = (id: string) => document.querySelector<HTMLElement>(`[data-follower-id="${id}"]`);
+const cueOf = (id: string) => useDocument.getState().document.cues.find((cue) => cue.id === id);
+
+test("a follower shows a link to its anchor", async () => {
+  const { color } = await showLayer([
+    ["a", 30],
+    ["b", 60, { trigger: { kind: "withPrevious", delaySeconds: 1 } }],
+    ["c", 120],
+  ]);
+  const shown = link("b");
+  expect(shown).toBeTruthy();
+  expect(shown?.dataset.anchorId).toBe("a");
+  expect(shown?.style.getPropertyValue("--marker")).toBe(color);
+  // From the anchor's frame to the follower's: 100 px to 200 px.
+  expect(shown?.style.transform).toBe("translateX(100px)");
+  expect(shown?.style.width).toBe("100px");
+  expect(link("a")).toBeNull();
+  expect(link("c")).toBeNull();
+});
+
+test("dragging a follower keeps it following", async () => {
+  await showLayer([
+    ["a", 30],
+    ["b", 60, { trigger: { kind: "withPrevious", delaySeconds: 1 } }],
+  ]);
+  fireEvent.pointerDown(marker("b"), { button: 0, clientX: 200 });
+  fireEvent.pointerMove(window, { clientX: 210 });
+  // While dragging the link stretches with the pin.
+  expect(link("b")?.style.width).toBe("110px");
+  fireEvent.pointerUp(window, { clientX: 210 });
+  const moved = cueOf("b");
+  expect(moved?.frame).toBe(63);
+  expect(moved?.trigger?.kind).toBe("withPrevious");
+  expect(moved?.trigger?.delaySeconds).toBeCloseTo(1.1, 5);
+  expect(link("b")?.style.width).toBe("110px");
+});

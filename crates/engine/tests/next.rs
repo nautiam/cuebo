@@ -1,17 +1,20 @@
 //! The next track: decoded ahead, switched to at the end, told to the app and to the outputs.
 //! The engine runs on its silent clock with real threads, so every wait is for an outcome.
 
+use std::any::Any;
 use std::collections::{HashMap, HashSet};
 use std::net::Ipv4Addr;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread::sleep;
+use std::thread::{sleep, JoinHandle};
 use std::time::{Duration, Instant};
 
+use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
 use cuebo_engine::{
-    ArtnetConfig, ArtnetTarget, EndAction, Engine, EngineEvent, Loader, Media, MediaError,
-    MediaInfo, MidiSink, MtcConfig, PacketSink, Problem, Status, TrackSpec, TransportState,
+    ArtnetConfig, ArtnetTarget, DeviceInfo, EndAction, Engine, EngineEvent, Loader, Media,
+    MediaError, MediaInfo, MidiSink, MtcConfig, OpenDevice, PacketSink, Problem, Status, TrackSpec,
+    TransportState,
 };
 use timecode::{FrameRate, Timecode};
 
@@ -29,6 +32,7 @@ struct Files {
     held: Mutex<HashSet<String>>,
     broken: Mutex<HashSet<String>>,
     seconds: Mutex<HashMap<String, f64>>,
+    loud: Mutex<HashSet<String>>,
 }
 
 impl Files {
@@ -77,10 +81,15 @@ fn loader(files: &Arc<Files>) -> Loader {
             .copied()
             .unwrap_or(1.0);
         let len = (seconds * f64::from(rate)) as usize;
+        let level = if files.loud.lock().unwrap().contains(&name) {
+            0.5
+        } else {
+            0.0
+        };
         let media = Media {
             sample_rate: rate,
-            left: vec![0.0; len].into_boxed_slice(),
-            right: vec![0.0; len].into_boxed_slice(),
+            left: vec![level; len].into_boxed_slice(),
+            right: vec![level; len].into_boxed_slice(),
         };
         let info = MediaInfo {
             sample_rate: SR,
@@ -115,14 +124,144 @@ fn track(files: &Files, id: &str, seconds: f64, pre_roll: f64, at: &str) -> Trac
 }
 
 fn start(files: &Arc<Files>) -> (Engine, Events) {
+    start_on(files, None)
+}
+
+/// On the silent clock, or on `device` once it is opened.
+fn start_on(files: &Arc<Files>, device: Option<Arc<Gated>>) -> (Engine, Events) {
     let events: Events = Arc::default();
     let sink = events.clone();
-    let engine = Engine::start_with(loader(files), move |event| {
+    let record = move |event| {
         if let EngineEvent::Transport(state) = event {
             sink.lock().unwrap().push(state);
         }
-    });
+    };
+    let Some(device) = device else {
+        return (Engine::start_with(loader(files), record), events);
+    };
+    let devices: Arc<dyn Devices> = device;
+    let engine = Engine::start_with_devices(loader(files), devices, record);
+    engine.set_device(Some("gated"));
+    assert!(engine.status().device.is_some(), "{:?}", engine.status());
     (engine, events)
+}
+
+const BLOCK: usize = 480;
+
+/// A device at the test's own rate that stops asking for audio after the first block with
+/// sound in it, until the test lets it go on.
+struct Gated(Arc<Gate>);
+
+struct Gate {
+    pause_at: AtomicU64,
+    paused: AtomicBool,
+}
+
+impl Gated {
+    fn pausing_on_sound() -> Arc<Self> {
+        Arc::new(Gated(Arc::new(Gate {
+            pause_at: AtomicU64::new(u64::MAX - 1),
+            paused: AtomicBool::new(false),
+        })))
+    }
+
+    fn wait_paused(&self) {
+        assert!(wait_until(|| self.0.paused.load(Ordering::SeqCst)));
+    }
+
+    fn release(&self) {
+        self.0.pause_at.store(u64::MAX, Ordering::SeqCst);
+    }
+}
+
+impl Gate {
+    fn armed(&self) -> bool {
+        self.pause_at.load(Ordering::SeqCst) == u64::MAX - 1
+    }
+}
+
+struct Rendering {
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Drop for Rendering {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(thread) = self.thread.take() {
+            thread.join().unwrap();
+        }
+    }
+}
+
+impl Devices for Gated {
+    fn list(&self) -> Vec<DeviceInfo> {
+        vec![DeviceInfo {
+            name: "gated".into(),
+            channels: 2,
+            is_default: true,
+        }]
+    }
+
+    fn open(
+        &self,
+        _: Option<&str>,
+        epoch: Instant,
+        make: &mut dyn FnMut(u32, usize) -> Renderer,
+    ) -> Result<Opened, Problem> {
+        let mut renderer = make(SR, 2);
+        let health = Arc::new(Health::default());
+        let stop = Arc::new(AtomicBool::new(false));
+        let (stopping, beat) = (stop.clone(), health.clone());
+        let shared = self.0.clone();
+        let thread = std::thread::spawn(move || {
+            let mut began = Instant::now();
+            let mut clock = 0u64;
+            let mut out = vec![0.0; BLOCK * 2];
+            while !stopping.load(Ordering::SeqCst) {
+                if clock >= shared.pause_at.load(Ordering::SeqCst) {
+                    let held = Instant::now();
+                    shared.paused.store(true, Ordering::SeqCst);
+                    while clock >= shared.pause_at.load(Ordering::SeqCst)
+                        && !stopping.load(Ordering::SeqCst)
+                    {
+                        // Still alive while held, so the engine does not give the device up.
+                        beat.callback();
+                        sleep(Duration::from_millis(1));
+                    }
+                    shared.paused.store(false, Ordering::SeqCst);
+                    began += held.elapsed();
+                    continue;
+                }
+                let due = began.elapsed().as_nanos() as u64 * u64::from(SR) / 1_000_000_000;
+                while clock + BLOCK as u64 <= due && clock < shared.pause_at.load(Ordering::SeqCst)
+                {
+                    let at = began.duration_since(epoch).as_nanos() as u64
+                        + clock * 1_000_000_000 / u64::from(SR);
+                    renderer.render(&mut out, at);
+                    beat.callback();
+                    clock += BLOCK as u64;
+                    if shared.armed() && out.iter().any(|sample| sample.abs() > 0.1) {
+                        shared.pause_at.store(clock, Ordering::SeqCst);
+                    }
+                }
+                sleep(Duration::from_millis(2));
+            }
+        });
+        let running: Box<dyn Any> = Box::new(Rendering {
+            stop,
+            thread: Some(thread),
+        });
+        Ok(Opened {
+            info: OpenDevice {
+                name: "gated".into(),
+                channels: 2,
+                sample_rate: SR,
+            },
+            health,
+            stream: running,
+        })
+    }
 }
 
 fn wait_for(engine: &Engine, done: impl Fn(&TransportState) -> bool) -> TransportState {
@@ -540,4 +679,120 @@ fn artnet_follows_the_switch() {
     for pair in frames.windows(2) {
         assert!(pair[1] >= pair[0], "{frames:?}");
     }
+}
+
+fn artnet_timecodes(sent: &Sent) -> Vec<(u32, u32, u32, u32)> {
+    sent.lock()
+        .unwrap()
+        .iter()
+        .map(|packet| {
+            let [f, s, m, h] = [packet[14], packet[15], packet[16], packet[17]].map(u32::from);
+            (h, m, s, f)
+        })
+        .collect()
+}
+
+/// B's new offset is 02:00:30:00, its old one 02:00:00:00, and B is four seconds long.
+fn of_new_offset(&(h, m, s, _): &(u32, u32, u32, u32)) -> bool {
+    (h, m) == (2, 0) && s >= 30
+}
+
+/// A into B with Art-Net recorded; `edit` runs while A plays, gives B new timing and says when.
+/// Gives how many frames past B's new offset the first timecode with it is.
+fn late_edit_of_b(
+    device: Option<Arc<Gated>>,
+    edit: impl FnOnce(&Engine, TrackSpec) -> Instant,
+) -> u32 {
+    let files = Arc::new(Files::default());
+    files.loud.lock().unwrap().insert("b.wav".into());
+    let (engine, events) = start_on(&files, device);
+    let sent: Sent = Arc::default();
+    engine.set_artnet_with(
+        ArtnetConfig {
+            enabled: true,
+            interface: None,
+            target: ArtnetTarget::Unicast(Ipv4Addr::LOCALHOST),
+            offset_frames: 0,
+        },
+        Box::new(Recorder(sent.clone())),
+    );
+    engine.load(1, Some(track(&files, "a", 0.3, 0.0, "01:00:00:00")));
+    engine.set_next(
+        Some(track(&files, "b", 4.0, 0.0, "02:00:00:00")),
+        EndAction::PlayNext,
+    );
+    decoded(&files, "b.wav");
+    engine.play(2);
+    let edited = edit(&engine, track(&files, "b", 4.0, 0.0, "02:00:30:00"));
+
+    assert!(
+        wait_until(|| artnet_timecodes(&sent).iter().any(of_new_offset)),
+        "B's new offset never reached Art-Net: {:?}",
+        artnet_timecodes(&sent)
+    );
+    // Well before B ends, so not by going on from B to itself.
+    assert!(
+        edited.elapsed() < Duration::from_secs(1),
+        "{:?}",
+        edited.elapsed()
+    );
+    let state = engine.state();
+    assert!(on(&state, "b", Status::Playing), "{state:?}");
+    let timecodes = artnet_timecodes(&sent);
+    let first_new = timecodes.iter().position(of_new_offset).unwrap();
+    assert!(
+        timecodes[first_new..].iter().all(of_new_offset),
+        "{timecodes:?}"
+    );
+    // The music went on: B was neither decoded again nor started over.
+    assert_eq!(files.calls_for("b.wav").len(), 1);
+    let b: Vec<i64> = events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|state| state.track_id.as_deref() == Some("b"))
+        .map(|state| state.position_samples)
+        .collect();
+    assert!(b.windows(2).all(|pair| pair[1] >= pair[0]), "{b:?}");
+    assert!(b.iter().all(|&position| position >= 0), "{b:?}");
+    let stops = events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|state| state.track_id.as_deref() == Some("b") && state.status != Status::Playing)
+        .count();
+    assert_eq!(stops, 0);
+    let (_, _, s, f) = timecodes[first_new];
+    (s - 30) * 30 + f
+}
+
+#[test]
+fn a_timing_edit_after_the_switch_reaches_the_playing_track() {
+    let first = late_edit_of_b(None, |engine, b| {
+        let second = i64::from(SR);
+        let state = wait_for(engine, |state| {
+            on(state, "b", Status::Playing) && state.position_samples >= second
+        });
+        assert!(on(&state, "b", Status::Playing), "{state:?}");
+        engine.set_next(Some(b), EndAction::PlayNext);
+        Instant::now()
+    });
+    // From where B was, a second in, not from its start. The outputs locate from the last
+    // rendered block, which may trail the reported position by a frame or so.
+    assert!(first >= 20, "{first}");
+}
+
+#[test]
+fn a_late_timing_edit_reaches_the_track_after_the_switch() {
+    // Held after the first block of B, so the audio side is on B with its old timing before the
+    // new one can reach it.
+    let gate = Gated::pausing_on_sound();
+    let held = gate.clone();
+    late_edit_of_b(Some(gate), move |engine, b| {
+        held.wait_paused();
+        engine.set_next(Some(b), EndAction::PlayNext);
+        let edited = Instant::now();
+        held.release();
+        edited
+    });
 }

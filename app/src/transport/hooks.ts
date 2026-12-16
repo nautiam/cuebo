@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import type { Track } from "../backend/port";
+import type { EndOfTrack, Track } from "../backend/port";
 import { endOfTrackFor, nextTrackOf } from "../document/nextTrack";
 import { useDocument } from "../document/store";
 import { useTrackMedia } from "../project/mediaCache";
 import { useServices } from "../services";
 import { useSettings } from "../settings/store";
 import { nearestFrameSample } from "../timecode/timecode";
-import type { LoadedTrack, TransportState } from "./port";
+import { type LoadedTrack, MAX_PROMISED_TRACKS, type Transport, type TransportState } from "./port";
 
 // What a track without readable audio is timed in.
 export const FALLBACK_SAMPLE_RATE = 48000;
@@ -36,7 +36,7 @@ function useNextTrackTiming(): LoadedTrack | null {
   return timing && timing.mediaPath !== null && timing.frames > 0 ? timing : null;
 }
 
-function useTrackTiming(track: Track | undefined) {
+export function useTrackTiming(track: Track | undefined) {
   const media = useTrackMedia(track?.id ?? null);
   const id = track?.id ?? null;
   const ready = media.status === "ready";
@@ -54,6 +54,21 @@ function useTrackTiming(track: Track | undefined) {
   return { timing, settled: media.status !== "loading" };
 }
 
+interface NextPromise {
+  next: LoadedTrack | null;
+  endAction: EndOfTrack;
+}
+
+function promiseNext(transport: Transport, promised: { current: string[] }, promise: NextPromise) {
+  const { next, endAction } = promise;
+  if (next && endAction !== "stop") {
+    promised.current = [...promised.current.filter((id) => id !== next.id), next.id].slice(
+      -MAX_PROMISED_TRACKS,
+    );
+  }
+  transport.setNext(next, endAction);
+}
+
 /** Keeps the transport on the selected track and on the saved return-to-start choice. */
 export function useTransportSync(): void {
   const { transport } = useServices();
@@ -64,6 +79,7 @@ export function useTransportSync(): void {
   const loaded = useRef<LoadedTrack | null>(null);
   // The tracks promised to the transport since its last load, newest last.
   const promised = useRef<string[]>([]);
+  const lastPromise = useRef<NextPromise | null>(null);
   const next = useNextTrackTiming();
   const selected = useDocument((state) =>
     state.document.tracks.find((track) => track.id === state.selectedTrackId),
@@ -78,9 +94,16 @@ export function useTransportSync(): void {
         const moved = state.trackId !== null && promised.current.includes(state.trackId);
         if (!moved) return;
         promised.current = [];
-        if (useDocument.getState().selectedTrackId !== state.trackId) {
-          useDocument.getState().selectTrack(state.trackId);
+        const { document, selectedTrackId, selectTrack } = useDocument.getState();
+        if (!document.tracks.some((track) => track.id === state.trackId)) {
+          // Deleted as the engine reached it: its cues are gone, so stop at the end of the one before.
+          const before = loaded.current;
+          transport.load(before);
+          if (before) transport.seek(before.frames);
+          if (lastPromise.current) promiseNext(transport, promised, lastPromise.current);
+          return;
         }
+        if (selectedTrackId !== state.trackId) selectTrack(state.trackId);
       }),
     [transport],
   );
@@ -127,10 +150,8 @@ export function useTransportSync(): void {
   // After the load above, since a load forgets the next track; `timing` is a dependency for that.
   // biome-ignore lint/correctness/useExhaustiveDependencies: each load needs the promise again
   useEffect(() => {
-    if (next && endAction !== "stop") {
-      promised.current = [...promised.current.filter((id) => id !== next.id), next.id].slice(-4);
-    }
-    transport.setNext(next, endAction);
+    lastPromise.current = { next, endAction };
+    promiseNext(transport, promised, lastPromise.current);
   }, [transport, timing, next, endAction]);
   useEffect(() => transport.setReturnToStart(returnToStart), [transport, returnToStart]);
   useEffect(() => () => transport.load(null), [transport]);

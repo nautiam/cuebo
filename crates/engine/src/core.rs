@@ -70,6 +70,11 @@ pub enum Command {
         track: Option<Arc<LoadedTrack>>,
         end: EndAction,
     },
+    /// New timing for the current track, same music: LTC follows from the next frame edge and
+    /// the music goes on. Handed back unused when another track is current.
+    Retime {
+        track: Arc<LoadedTrack>,
+    },
     Routing([ChannelSource; MAX_CHANNELS]),
     Gains {
         music: f32,
@@ -214,6 +219,20 @@ impl Core {
             Command::ReturnToStart { seq, enabled } => {
                 self.seq = seq;
                 self.return_to_start = enabled;
+            }
+            Command::Retime { track } => {
+                if !self
+                    .track
+                    .as_ref()
+                    .is_some_and(|current| current.id == track.id)
+                {
+                    return [Some(track), None];
+                }
+                let old = self.track.replace(track);
+                if self.status == Status::Playing {
+                    self.ltc_from = self.next_frame_edge();
+                }
+                return [old, None];
             }
             Command::Routing(routes) => self.routes = routes,
             Command::Gains { music, ltc } => {

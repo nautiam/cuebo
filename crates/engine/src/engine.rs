@@ -671,6 +671,15 @@ fn gains(levels: Levels) -> (f32, f32) {
     (music, ltc)
 }
 
+/// Same track and music, so only its timecode may differ.
+fn same_music(a: &TrackSpec, b: &TrackSpec) -> bool {
+    a.id == b.id
+        && a.media == b.media
+        && a.sample_rate == b.sample_rate
+        && a.frames == b.frames
+        && a.pre_roll_samples == b.pre_roll_samples
+}
+
 /// What the control thread needs to report positions of a track the audio side holds.
 struct View {
     id: String,
@@ -1408,6 +1417,12 @@ impl Control {
     }
 
     fn set_next(&mut self, spec: Option<TrackSpec>, end: EndAction) {
+        // The app's edit of a next track that the audio side has already moved on to.
+        if let Some(spec) = &spec {
+            if self.retime(spec) {
+                return;
+            }
+        }
         let path = spec.as_ref().and_then(|spec| spec.media.clone());
         let spec = spec.filter(|_| end != EndAction::Stop);
         if let (Some(next), Some(spec)) = (self.next.as_mut(), spec.as_ref()) {
@@ -1615,8 +1630,14 @@ impl Control {
         self.nexts.clear();
         self.current = number;
         let next = self.next.take();
+        // A newer timing for the same music came too late for the audio side; it applies now.
+        let mut retimed = None;
         let (mine, other): (Option<NextTrack>, Option<NextTrack>) = match next {
             Some(next) if next.spec == sent.spec => (Some(next), None),
+            Some(next) if same_music(&next.spec, &sent.spec) => {
+                retimed = Some(next.spec.clone());
+                (Some(next), None)
+            }
             other => (None, other),
         };
         if let Some(loading) = other.and_then(|other| other.loading) {
@@ -1671,8 +1692,49 @@ impl Control {
                 }
             }
         }
+        if let Some(spec) = retimed {
+            self.retime(&spec);
+        }
         self.feed_senders();
         self.publish_status();
+    }
+
+    /// New offset or frame rate for the current track, its music kept. False when `spec` is
+    /// not the current track's music.
+    fn retime(&mut self, spec: &TrackSpec) -> bool {
+        let Some(current) = &self.spec else {
+            return false;
+        };
+        if !same_music(current, spec) {
+            return false;
+        }
+        if current == spec {
+            return true;
+        }
+        self.spec = Some(spec.clone());
+        let rate = self.engine_rate;
+        // Music still decoding is loaded later from `self.spec`, so with this timing.
+        let media = self
+            .cache
+            .as_ref()
+            .filter(|cached| {
+                cached.engine_rate == rate && spec.media.as_ref() == Some(&cached.path)
+            })
+            .map(|cached| cached.media.clone());
+        if let (Some(media), Some(view)) = (media, self.view.clone()) {
+            self.send(Command::Retime {
+                track: Arc::new(LoadedTrack {
+                    id: spec.id.clone(),
+                    media: Some(media),
+                    frames: view.frames.0,
+                    pre_roll: -view.pre_roll.0,
+                    rate: spec.rate,
+                    offset_frames: spec.offset_frames,
+                }),
+            });
+        }
+        self.feed_senders();
+        true
     }
 
     fn publish_status(&mut self) {
@@ -1701,7 +1763,9 @@ impl Control {
         while let Some(command) = self.backlog.pop_front() {
             let carries_track = matches!(
                 command,
-                Command::Load { track: Some(_), .. } | Command::Next { track: Some(_), .. }
+                Command::Load { track: Some(_), .. }
+                    | Command::Next { track: Some(_), .. }
+                    | Command::Retime { .. }
             );
             if carries_track && self.outstanding >= RETURN_QUEUE {
                 self.backlog.push_front(command);

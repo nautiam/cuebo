@@ -165,7 +165,8 @@ function CueSettings() {
     next.splice(index + step, 0, moved);
     set({ columns: next });
   };
-  const columnName = (id: string) => t(`cueList.columns.${id}`);
+  const columnName = (id: string) =>
+    id === "trigger" ? t("settings.cueOptions.triggerColumns") : t(`cueList.columns.${id}`);
 
   return (
     <>

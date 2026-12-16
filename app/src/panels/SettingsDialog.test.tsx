@@ -316,6 +316,7 @@ test("columns can be ticked and reordered; Reset Order and Reset Widths each lea
     { id: "number", shown: true },
     { id: "note", shown: true },
     { id: "fade", shown: false },
+    { id: "trigger", shown: false },
   ]);
   await app.user.click(dialog.getByRole("button", { name: "Reset Order" }));
   let cues = (await saved(backend)).cues;
@@ -323,6 +324,7 @@ test("columns can be ticked and reordered; Reset Order and Reset Widths each lea
     { id: "number", shown: true },
     { id: "fade", shown: false },
     { id: "note", shown: true },
+    { id: "trigger", shown: false },
   ]);
   expect(cues.columnWidths).toEqual({ note: 120 });
   await app.user.click(dialog.getByRole("button", { name: "Reset Widths" }));

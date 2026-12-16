@@ -15,7 +15,8 @@
     "columns": [
       { "id": "number", "shown": true },
       { "id": "fade", "shown": true },
-      { "id": "note", "shown": true }
+      { "id": "note", "shown": true },
+      { "id": "trigger", "shown": false }
     ],
     "columnWidths": {}
   },

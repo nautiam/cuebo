@@ -8,7 +8,7 @@ import { useSettings } from "../settings/store";
 import { editsLocked } from "../show/showMode";
 import type { Transport } from "../transport/port";
 
-export type CueCell = "label" | "number" | "fade" | "note";
+export type CueCell = "label" | "number" | "fade" | "note" | "trigger" | "trigDelay";
 
 interface CueSessionState {
   /** null when not in solo; an empty list is solo with nothing chosen. */
@@ -47,8 +47,11 @@ function canEdit(cueId: string, cell: CueCell): boolean {
     (candidate) => candidate.id === cueId,
   );
   if (!cue || document.cueTypes.find((type) => type.id === cue.typeId)?.locked) return false;
+  // A TC cue has no delay to type.
+  if (cell === "trigDelay" && cue.trigger === null) return false;
   const { columns } = useSettings.getState().settings.cues;
-  return cell === "label" || columns.some((column) => column.id === cell && column.shown);
+  const column = cell === "trigDelay" ? "trigger" : cell;
+  return cell === "label" || columns.some((one) => one.id === column && one.shown);
 }
 
 let pausedFor: Transport | null = null;
