@@ -117,6 +117,59 @@ the timecode the file carries (look at it on a receiver or in the editor that ma
 - [ ] **The channels are remembered per device.** Switch to another device and back.
   Expected: each device gets back the channels set for it.
 
+## Timecode in
+
+Nothing here can be done until plan 10 is in the app. For a source you can use another
+copy of Cuebo (sending LTC, MTC or Art-Net), or the real equipment below. Set the track to
+the frame rate of the sender. Start with **Follow**, then repeat the checks in **Chase**
+where they say so.
+
+- [ ] **LTC in from a real generator.** Connect an LTC generator or a sound desk to an
+  audio input of the computer. In Settings > Timecode, set **Source** to **LTC audio input**,
+  choose the **Input device** and the **Channel**, and start the generator at
+  `01:00:00:00`.
+  Expected: the group goes from *Locking* to *Locked* within a second at 25 or 30 fps, a
+  little longer at 29.97; the **IN** line of the clock shows the generator's timecode, and
+  the second needle sits at the same place in the track.
+- [ ] **MTC from a console or a DAW.** Send MIDI Timecode from a lighting console or a DAW
+  to a MIDI port of the computer (or to `Cuebo In` on macOS and Linux, from a program on
+  the same computer). Choose it as **MIDI Timecode** and play, then locate to another time.
+  Expected: **IN** follows the sender at every frame rate it offers; a locate moves the
+  needle at once; when the sender stops, Cuebo stops with no freewheel.
+- [ ] **Art-Net from an onPC console on another computer.** On a second computer, run a
+  console's onPC software that sends Art-Net timecode on the same network. Choose
+  **Art-Net timecode** and the network interface. Try it with **Stream** empty, then with
+  the stream the console sends, then with another stream.
+  Expected: Cuebo follows the console with **Stream** empty or right, and shows *No signal*
+  with the wrong one. With the console's software on the same computer as Cuebo, the group
+  says *Port 6454 is in use*.
+- [ ] **Chase.** Switch **Mode** to **Chase**, start the sender, and let it run for half an
+  hour with music playing.
+  Expected: the music plays within a frame of the sender; the jumps Cuebo makes to catch up
+  with the sender are counted, and there is none while the two are within 2 frames.
+- [ ] **Unplug the cable while it runs.** In Chase, pull the LTC cable (or the network cable,
+  or the MIDI cable) for about a second, and put it back. Then pull it for ten seconds.
+  Expected: after the short break the music goes on with no stop and no jump; the group says
+  *Freewheeling* for the length of the freewheel, which is 10 frames unless changed. After
+  the long break it says *No signal* and Cuebo stops where it was. When the cable is back,
+  it locks again and follows.
+- [ ] **A jump of the timecode.** While the sender runs, locate it to another time inside the
+  track, then to a time outside the track.
+  Expected: inside the track, Cuebo jumps to the new position within a few frames and
+  plays on. Outside, it waits at the start or at the end, silent.
+- [ ] **A different frame rate.** Send 30 fps to a track set to 25.
+  Expected: Cuebo follows and the group says the incoming rate differs from the track's;
+  the track's frame rate does not change.
+- [ ] **Bridge.** In Chase, send LTC in and take Art-Net or MTC out to a console that has no
+  LTC input.
+  Expected: the console runs at the timecode of the sender, within a frame, and keeps a
+  steady clock through the short break above.
+- [ ] **Stop chasing and Show Mode.** In Chase, press Space; then turn Show Mode on and try
+  to change the source.
+  Expected: Space says **Stop chasing** and takes Cuebo to Follow, with the music stopped.
+  In Show Mode the **Source** and **Mode** cannot be changed and **Stop chasing** still
+  works.
+
 ## Losing the device
 
 - [ ] **Unplug while playing, then plug back in.** Use a USB audio device. While playing,
