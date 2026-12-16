@@ -42,8 +42,9 @@
 | T1 Bộ quét thuần | W0 | — | `feat/ltc-scan` / `cuebo-kiro/p9-scan` |
 | T2 `ltc_channels`: model v4, lõi, xuất | W1 | — | `feat/ltc-channels` / `cuebo-kiro/p9-core` |
 | T4a Docs | Kiro | — | `feat/ltc-docs` / `cuebo-kiro/p9-docs` |
-| T3 Quét trong `media`, lệnh Tauri, cổng TS | W1 | T1, T2 | `feat/ltc-media` / `cuebo-kiro/p9-media` |
-| T4b Giao diện | Kiro | T3 | `feat/ltc-ui` / `cuebo-kiro/p9-ui` |
+| T3a Quét trong `media`, lệnh Tauri (phần Rust của Task 3) | W1 | T1, T2 | `feat/ltc-media` / `cuebo-kiro/p9-media` |
+| T3b Cổng TS, bản giả, `mediaCache`, `Track.ltcChannels` (phần TS của Task 3) | Kiro | — (theo Interfaces của Task 3) | `feat/ltc-port` / `cuebo-kiro/p9-port` |
+| T4b Giao diện | Kiro | T3b | `feat/ltc-ui` / `cuebo-kiro/p9-ui` |
 | T5 Khứ hồi xuất → quét | W0 | T2, T3 | `feat/ltc-roundtrip` / `cuebo-kiro/p9-rt` |
 
 Mọi nhánh cắt từ `feat/ltc-in-file`. Điều phối gộp từng task vào `feat/ltc-in-file` sau khi rà.
