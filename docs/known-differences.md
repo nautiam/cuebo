@@ -132,6 +132,7 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | A follower pasted or copied | keeps its trigger and delay; follows the cue before the place it lands, or becomes a TC cue if there is none |
 | Two followers that would land on the same frame | the later one goes one frame after the earlier, so they never share a frame |
 | Import and export of follower cues | Import Cues… makes TC cues; Export Cues… writes the TIME each cue is at, with no trigger columns |
+| Reaper markers (CSV): the layout | the columns `#`, `Name`, `Start`, `End`, `Length`, with `Start` as `m:ss.mmm` from the start of the music (no offset, no pre-roll) and `End` and `Length` empty; worked out from the screenshot of the Region/Marker Manager in REAPER's User Guide (v7.86), and not yet tried on REAPER itself; no byte order mark |
 | Longest track that can be played | 90 minutes; the music is held in memory |
 
 ## Not there yet

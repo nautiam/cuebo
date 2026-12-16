@@ -607,6 +607,28 @@ ghi bao nhiêu cue vào bao nhiêu file.
 Xuất không đổi dự án: không là một bước undo và không đánh dấu dự án đã đổi. File CSV hoặc
 TAB làm ở đây đọc lại được bằng **Nhập cue…**.
 
+### Xuất marker cho Reaper
+
+Trong hộp thoại **Xuất cue**, định dạng **Marker cho Reaper (CSV)** ghi các cue thành một danh
+sách marker mà Reaper đọc được. Loại cue, track và **Mỗi track một file** hoạt động như
+với file CSV.
+
+- Mỗi cue thành một marker. Tên marker là số cue rồi nhãn (`12 Intro`), chỉ một trong hai nếu
+  cái kia trống. Marker được đánh số `M1`, `M2`, … theo thời gian trong mỗi file.
+- Thời gian của marker tính từ mẫu đầu tiên của nhạc trên track. **Offset** và **Pre-roll**
+  của track không được cộng vào. Vì vậy trong Reaper, hãy đặt file nhạc ở đầu project (vị trí
+  0), và các marker rơi đúng vào những chỗ ấy trong nhạc.
+- Tên file kết thúc bằng ` - Reaper.csv` (`Show - Reaper.csv`), để không đè file CSV cùng tên.
+  File được ghi không có byte order mark.
+- Các cột là `#`, `Name`, `Start`, `End` và `Length`. `Start` viết dạng `m:ss.mmm` (số phút
+  có thể quá 59); `End` và `Length` để trống, đúng như một marker.
+
+Để đưa marker vào Reaper, mở **View > Region/Marker Manager** và dùng **Import** (gộp với các
+marker đang có, hoặc thay chúng), hoặc kéo file `.csv` vào cửa sổ đó.
+
+Bố cục file được suy từ User Guide của Reaper (v7.86); chưa thử trên chính Reaper. File này
+không đọc lại được bằng **Nhập cue…**.
+
 ### Xuất file âm thanh có LTC
 
 Menu **⋯** phía trên danh sách track có ba mục ghi track đang chọn thành file WAV có timecode:
