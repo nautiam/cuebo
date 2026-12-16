@@ -12,7 +12,15 @@ function setup() {
   return { transport, advance };
 }
 
-const plain: LoadedTrack = { id: "a", sampleRate: 48000, frames: 96000, preRollSamples: 0 };
+const plain: LoadedTrack = {
+  id: "a",
+  sampleRate: 48000,
+  frames: 96000,
+  preRollSamples: 0,
+  mediaPath: "/music/a.wav",
+  frameRate: "30",
+  offsetFrames: 0,
+};
 const withPreRoll: LoadedTrack = { ...plain, id: "b", preRollSamples: 48000 };
 
 test("playing advances by elapsed time at the track's sample rate", () => {
@@ -75,7 +83,7 @@ test("loading another track resets to its pre-roll start, stopped", () => {
   transport.load(plain);
   transport.play();
   advance(500);
-  transport.load({ id: "c", sampleRate: 44100, frames: 1000, preRollSamples: 441 });
+  transport.load({ ...plain, id: "c", sampleRate: 44100, frames: 1000, preRollSamples: 441 });
   expect(transport.getState()).toEqual({
     status: "stopped",
     trackId: "c",
@@ -125,7 +133,7 @@ test("play does nothing without a track or without audio", () => {
   const { transport, advance } = setup();
   transport.play();
   expect(transport.getState().status).toBe("stopped");
-  transport.load({ id: "empty", sampleRate: 48000, frames: 0, preRollSamples: 48000 });
+  transport.load({ ...plain, id: "empty", frames: 0, preRollSamples: 48000, mediaPath: null });
   transport.play();
   advance(500);
   expect(transport.getState()).toMatchObject({ status: "stopped", positionSamples: -48000 });

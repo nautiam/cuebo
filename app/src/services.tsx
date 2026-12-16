@@ -10,6 +10,7 @@ import { createLifecycle, type Lifecycle } from "./project/lifecycle";
 import { initMediaCache } from "./project/mediaCache";
 import { useSession } from "./project/session";
 import { initSettings } from "./settings/store";
+import { initEngineStatus } from "./transport/engineStatus";
 import { createMockTransport } from "./transport/mock";
 import type { Transport } from "./transport/port";
 
@@ -61,9 +62,11 @@ export async function boot(
   const backups = createBackups(backend);
   const stopLifecycle = lifecycle.start();
   const stopBackups = backups.start();
+  const stopEngineStatus = initEngineStatus(backend.audio);
   stopPrevious = () => {
     stopLifecycle();
     stopBackups();
+    stopEngineStatus();
   };
   return { backend, lifecycle, backups, transport };
 }

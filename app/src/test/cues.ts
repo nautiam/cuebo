@@ -50,5 +50,13 @@ export async function openTrack(doc: ProjectDocument, transport: Transport, trac
   const media = renderHook(() => useTrackMedia(picked.id));
   await waitFor(() => expect(media.result.current.status).toBe("ready"));
   media.unmount();
-  transport.load({ id: picked.id, sampleRate: 48000, frames: 2880000, preRollSamples: 96000 });
+  transport.load({
+    id: picked.id,
+    sampleRate: 48000,
+    frames: 2880000,
+    preRollSamples: 96000,
+    mediaPath: picked.media.main?.absolutePath ?? null,
+    frameRate: picked.frameRate,
+    offsetFrames: picked.offsetFrames,
+  });
 }
