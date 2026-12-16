@@ -351,7 +351,9 @@ Với **Phát track kế**:
 
 - Cuebo đọc trước track kế trong lúc track đầu phát, nên việc chuyển không phải chờ. Nếu
   track kế dài và chưa đọc xong lúc track đầu hết, Cuebo vẫn chuyển sang nó và chạy nó ngay
-  khi xong.
+  khi xong. Điều này đúng khi dạng sóng của track kế đã hiện ra. Nếu bạn vừa mở dự án rồi
+  phát ngay một track ngắn, và track đó hết trước khi dạng sóng của track kế hiện ra, thì
+  Cuebo chưa biết track kế và dừng ở cuối.
 - Nhạc không bị cắt và không lặp mẫu nào ở chỗ chuyển. Track kế bắt đầu bằng pre-roll của
   chính nó: nhạc im trong khoảng đó trong khi timecode chạy.
 - Timecode nhảy sang offset của track kế, có thể là bất kỳ giá trị nào: track 1 ở

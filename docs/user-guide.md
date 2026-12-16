@@ -359,7 +359,10 @@ With **Play the next track**:
 
 - Cuebo reads the next track ahead while the first one plays, so the change needs no wait.
   If the next track is long and is not ready yet when the first one ends, Cuebo still
-  changes to it and starts it as soon as it is ready.
+  changes to it and starts it as soon as it is ready. This holds once the waveform of the
+  next track has appeared. If you open a project and play a short track at once, and the
+  track ends before the next track's waveform has appeared, Cuebo has not yet been told of
+  the next track and stops at the end instead.
 - The music is not cut and does not repeat a sample at the change. The next track starts
   with its own pre-roll: the music is silent for that time while the timecode runs.
 - The timecode jumps to the next track's offset, which can be anything: with track 1 at
