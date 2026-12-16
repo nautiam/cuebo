@@ -1483,6 +1483,18 @@ mod tests {
     }
 
     #[test]
+    fn the_bottom_of_the_volume_slider_is_silence() {
+        let levels = |volume_db| Levels {
+            volume_db,
+            ltc_level_db: -18.0,
+            ltc_muted: false,
+        };
+        assert_eq!(gains(levels(-60.0)).0, 0.0);
+        assert!(gains(levels(-59.0)).0 > 0.0);
+        assert_eq!(gains(levels(0.0)).0, 1.0);
+    }
+
+    #[test]
     fn art_net_reopens_only_for_a_new_interface_or_target() {
         use crate::outputs::artnet::ArtnetTarget;
         use std::net::Ipv4Addr;
