@@ -575,6 +575,7 @@ const exportRequest = {
   layout: "ltcLeft" as const,
   ltcLevelDbfs: -18,
   outPath: "/out/a LTC left.wav",
+  overwrite: true,
 };
 
 test("tauri backend passes a channel for the progress of an audio export", async () => {

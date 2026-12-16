@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -30,6 +30,9 @@ pub struct AudioExportRequest {
     pub layout: AudioExportLayout,
     pub ltc_level_dbfs: f32,
     pub out_path: String,
+    /// False when the interface added the ending itself, so the system dialog never asked about
+    /// that name: a file already there must then be left alone.
+    pub overwrite: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -49,6 +52,10 @@ impl From<ExportError> for CommandError {
             ExportError::Media(media) => media.into(),
         }
     }
+}
+
+fn exists() -> CommandError {
+    CommandError::new("exists", "a file with this name is already there")
 }
 
 /// The one export that may run, by its cancel flag.
@@ -101,6 +108,26 @@ impl Running {
         let media = spec
             .media
             .ok_or_else(|| CommandError::new("notFound", "the track has no media file"))?;
+        let out_path = PathBuf::from(&request.out_path);
+        // Without permission to replace, the engine writes to a file of its own in the same folder
+        // and that file is then linked to the name only if nothing is there: no check can be
+        // beaten by a file that appears meanwhile.
+        let mut held = None;
+        if !request.overwrite {
+            if out_path.exists() {
+                return Err(exists());
+            }
+            let folder = match out_path.parent() {
+                Some(folder) if !folder.as_os_str().is_empty() => folder,
+                _ => Path::new("."),
+            };
+            let temp = tempfile::Builder::new()
+                .prefix(".cuebo-export-")
+                .suffix(".wav")
+                .tempfile_in(folder)
+                .map_err(|error| CommandError::new("io", error))?;
+            held = Some(temp.into_temp_path());
+        }
         let job = ExportJob {
             media_path: media,
             frames: spec.frames,
@@ -113,7 +140,7 @@ impl Running {
                 AudioExportLayout::Right => ExportLayout::LtcRight,
             },
             ltc_level_dbfs: request.ltc_level_dbfs,
-            out_path: PathBuf::from(&request.out_path),
+            out_path: held.as_deref().map_or(out_path.clone(), Path::to_path_buf),
         };
         let mut throttle = Throttle::default();
         let done = export_audio(&job, &self.cancel, &mut |fraction| {
@@ -121,6 +148,15 @@ impl Running {
                 on_progress(fraction);
             }
         })?;
+        if let Some(temp) = held {
+            temp.persist_noclobber(&out_path).map_err(|error| {
+                if error.error.kind() == std::io::ErrorKind::AlreadyExists {
+                    exists()
+                } else {
+                    CommandError::new("io", error.error)
+                }
+            })?;
+        }
         Ok(AudioExportDone {
             out_path: request.out_path,
             sample_rate: done.sample_rate,
@@ -189,6 +225,7 @@ mod tests {
             layout: AudioExportLayout::Left,
             ltc_level_dbfs: -18.0,
             out_path: out.to_string_lossy().into_owned(),
+            overwrite: true,
         }
     }
 
@@ -201,10 +238,12 @@ mod tests {
             },
             "layout": "ltcRight",
             "ltcLevelDbfs": -18,
-            "outPath": "/out.wav"
+            "outPath": "/out.wav",
+            "overwrite": false
         }))
         .unwrap();
         assert_eq!(request.layout, AudioExportLayout::Right);
+        assert!(!request.overwrite);
         let done = serde_json::to_value(AudioExportDone {
             out_path: "/out.wav".into(),
             sample_rate: 48_000,
@@ -249,6 +288,62 @@ mod tests {
         assert!(out.is_file());
         assert_eq!(reports.iter().filter(|&&f| f == 1.0).count(), 1);
         assert_eq!(reports.last(), Some(&1.0));
+    }
+
+    fn names_in(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn without_overwrite_a_file_already_there_is_exists_and_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("out.wav");
+        std::fs::write(&out, b"old").unwrap();
+        let exports = AudioExports::default();
+        let mut asked = request(&out);
+        asked.overwrite = false;
+        let error = exports
+            .begin()
+            .unwrap()
+            .run(asked, &mut |_| {})
+            .err()
+            .map(|error| error.code);
+        assert_eq!(error.as_deref(), Some("exists"));
+        assert_eq!(std::fs::read(&out).unwrap(), b"old");
+        // No temporary file is left either.
+        assert_eq!(names_in(dir.path()), ["out.wav"]);
+    }
+
+    #[test]
+    fn without_overwrite_a_new_name_is_written_and_nothing_else_is_left() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("new.wav");
+        let exports = AudioExports::default();
+        let mut asked = request(&out);
+        asked.overwrite = false;
+        exports.begin().unwrap().run(asked, &mut |_| {}).unwrap();
+        assert!(std::fs::metadata(&out).unwrap().len() > 44);
+        assert_eq!(names_in(dir.path()), ["new.wav"]);
+    }
+
+    #[test]
+    fn with_overwrite_a_file_already_there_is_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("out.wav");
+        std::fs::write(&out, b"old").unwrap();
+        let exports = AudioExports::default();
+        exports
+            .begin()
+            .unwrap()
+            .run(request(&out), &mut |_| {})
+            .unwrap();
+        assert!(std::fs::metadata(&out).unwrap().len() > 44);
+        assert_eq!(names_in(dir.path()), ["out.wav"]);
     }
 
     #[test]

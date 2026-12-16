@@ -64,7 +64,9 @@ export function AudioExportDialog({ layout, track, engineTrack, onClose }: Props
       const name = `${safeFileName(track.name, "Track")} ${SUFFIXES[layout]}.wav`;
       const picked = await backend.pickAudioSavePath(name);
       if (!picked || !alive.current) return close.current();
-      const outPath = picked.toLowerCase().endsWith(".wav") ? picked : `${picked}.wav`;
+      // The system dialog asked about the name as typed; an ending added here was not asked about.
+      const named = picked.toLowerCase().endsWith(".wav");
+      const outPath = named ? picked : `${picked}.wav`;
       phase.current = "running";
       setRunning(fileNameOf(outPath));
       try {
@@ -74,6 +76,7 @@ export function AudioExportDialog({ layout, track, engineTrack, onClose }: Props
             layout,
             ltcLevelDbfs: useSettings.getState().settings.timecode.ltc.levelDb,
             outPath,
+            overwrite: named,
           },
           (value) => alive.current && setFraction(value),
         );
@@ -111,7 +114,9 @@ export function AudioExportDialog({ layout, track, engineTrack, onClose }: Props
     >
       {error ? (
         <p className="field-error" role="alert">
-          {errorText(error, t(`errors.${error.code}`))}
+          {error.code === "exists"
+            ? t("audioExport.exists", { name: running })
+            : errorText(error, t(`errors.${error.code}`))}
         </p>
       ) : (
         <>

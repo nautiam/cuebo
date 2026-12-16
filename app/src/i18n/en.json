@@ -526,6 +526,7 @@
     "progress": "Export progress",
     "cancel": "Cancel",
     "close": "Close",
-    "done": "Wrote {{name}}."
+    "done": "Wrote {{name}}.",
+    "exists": "A file named {{name}} is already there. Choose another name."
   }
 }

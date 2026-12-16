@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { AudioExportLayout } from "../backend/port";
+import type { AudioExportLayout, EngineTrack, Track } from "../backend/port";
 import { Menu } from "../components/Menu";
 import { useDocument } from "../document/store";
 import { useServices } from "../services";
@@ -18,11 +18,18 @@ export function ProjectMenu() {
     state.document.tracks.find((candidate) => candidate.id === state.selectedTrackId),
   );
   const { timing } = useTrackTiming(track);
-  const [exporting, setExporting] = useState<AudioExportLayout | null>(null);
+  // Kept from the click: the selection can change under a running export, and it must not end it.
+  const [exporting, setExporting] = useState<{
+    layout: AudioExportLayout;
+    track: Track;
+    engineTrack: EngineTrack;
+  } | null>(null);
   const playable = timing !== null && timing.mediaPath !== null && timing.frames > 0;
   const exportItem = (layout: AudioExportLayout): [string, () => void, boolean] => [
     t(`audioExport.${layout}`),
-    () => setExporting(layout),
+    () => {
+      if (track && timing) setExporting({ layout, track, engineTrack: { ...timing } });
+    },
     !playable,
   ];
   return (
@@ -47,11 +54,11 @@ export function ProjectMenu() {
           [t("project.close"), lifecycle.closeToStart],
         ]}
       />
-      {exporting && track && timing ? (
+      {exporting ? (
         <AudioExportDialog
-          layout={exporting}
-          track={track}
-          engineTrack={{ ...timing }}
+          layout={exporting.layout}
+          track={exporting.track}
+          engineTrack={exporting.engineTrack}
           onClose={() => setExporting(null)}
         />
       ) : null}
