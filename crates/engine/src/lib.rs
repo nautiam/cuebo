@@ -1,6 +1,7 @@
 //! Cuebo's playback core: the music of a track in memory, played to a device with LTC locked
 //! to it sample by sample, and the position that MIDI timecode and Art-Net follow.
 
+pub mod chase;
 mod core;
 #[cfg(feature = "audio")]
 mod device;
