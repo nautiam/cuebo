@@ -763,6 +763,8 @@ struct Control {
     load_ids: u64,
     waiting_play: Option<u64>,
     cache: Option<Cached>,
+    /// The music of a next track that was dropped, for a next track on the same file.
+    spare: Option<Cached>,
     /// What the user asked for with `set_device`; `Some(None)` is the default device.
     chosen: Option<Option<String>>,
     /// Routing belongs to the device it was set for (`None`: the silent clock).
@@ -820,6 +822,7 @@ impl Control {
             load_ids: 0,
             waiting_play: None,
             cache: None,
+            spare: None,
             chosen: None,
             routes: None,
             gains: None,
@@ -862,6 +865,7 @@ impl Control {
     fn shut_down(&mut self) {
         self.cancel_loading();
         self.drop_next();
+        self.spare = None;
         self.mtc = None;
         self.hold();
         self.close_output();
@@ -1181,15 +1185,15 @@ impl Control {
         self.sent_seq = seq;
         self.waiting_play = None;
         self.media_problem = None;
-        if let Some(next) = self.next.take() {
-            if let Some(loading) = next.loading {
-                loading.cancel.store(true, Ordering::Relaxed);
-            }
-            // Loading the track that was next: its music is ready already.
-            let wanted = spec.as_ref().and_then(|spec| spec.media.as_ref());
-            if let Some(cached) = next.cached.filter(|cached| Some(&cached.path) == wanted) {
-                self.cache = Some(cached);
-            }
+        let wanted = spec.as_ref().and_then(|spec| spec.media.as_ref());
+        // The app sets the next track again after a load.
+        self.drop_next();
+        // Loading the track that was next: its music is ready already.
+        if let Some(spare) = self.spare.take_if(|spare| Some(&spare.path) == wanted) {
+            self.cache = Some(spare);
+        }
+        if spec.is_none() {
+            self.spare = None;
         }
         match spec {
             None => {
@@ -1404,6 +1408,7 @@ impl Control {
     }
 
     fn set_next(&mut self, spec: Option<TrackSpec>, end: EndAction) {
+        let path = spec.as_ref().and_then(|spec| spec.media.clone());
         let spec = spec.filter(|_| end != EndAction::Stop);
         if let (Some(next), Some(spec)) = (self.next.as_mut(), spec.as_ref()) {
             if next.spec == *spec {
@@ -1415,6 +1420,10 @@ impl Control {
             }
         }
         self.drop_next();
+        // Kept only for the same file, so that it never sits beside the music of another.
+        if self.spare.as_ref().map(|spare| &spare.path) != path.as_ref() {
+            self.spare = None;
+        }
         let Some(mut spec) = spec else {
             self.tracks_sent += 1;
             self.send(Command::Next {
@@ -1443,14 +1452,21 @@ impl Control {
     }
 
     fn drop_next(&mut self) {
-        if let Some(loading) = self.next.take().and_then(|next| next.loading) {
+        let Some(next) = self.next.take() else {
+            return;
+        };
+        if let Some(loading) = next.loading {
             loading.cancel.store(true, Ordering::Relaxed);
+        }
+        if next.cached.is_some() {
+            self.spare = next.cached;
         }
     }
 
     /// On a new audio side: music decoded for another rate is no use any more.
     fn refresh_next(&mut self) {
         let rate = self.engine_rate;
+        self.spare.take_if(|spare| spare.engine_rate != rate);
         let Some(next) = self.next.as_mut() else {
             return;
         };
@@ -1481,14 +1497,22 @@ impl Control {
             .cached
             .as_ref()
             .is_some_and(|cached| cached.path == path);
-        if self.loading.is_some() || next.loading.is_some() || next.problem.is_some() || ready {
+        let spare = self
+            .spare
+            .take()
+            .filter(|cached| cached.path == path && cached.engine_rate == rate);
+        if next.loading.is_some() || next.problem.is_some() || ready {
             return;
         }
-        let shared = self
-            .cache
-            .as_ref()
-            .filter(|cached| cached.path == path && cached.engine_rate == rate)
-            .cloned();
+        if self.loading.is_some() && spare.is_none() {
+            return;
+        }
+        let shared = spare.or_else(|| {
+            self.cache
+                .as_ref()
+                .filter(|cached| cached.path == path && cached.engine_rate == rate)
+                .cloned()
+        });
         if let Some(cached) = shared {
             let file_rate = cached.file_rate;
             next.cached = Some(cached);

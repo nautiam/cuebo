@@ -24,6 +24,7 @@ type Events = Arc<Mutex<Vec<TransportState>>>;
 #[derive(Default)]
 struct Files {
     calls: Mutex<Vec<(String, Instant)>>,
+    decoded: Mutex<Vec<String>>,
     cancelled: Mutex<Vec<String>>,
     held: Mutex<HashSet<String>>,
     broken: Mutex<HashSet<String>>,
@@ -86,6 +87,7 @@ fn loader(files: &Arc<Files>) -> Loader {
             channels: 2,
             frames: (seconds * f64::from(SR)) as u64,
         };
+        files.decoded.lock().unwrap().push(name);
         Ok((media, info))
     })
 }
@@ -143,6 +145,33 @@ fn wait_until(done: impl Fn() -> bool) -> bool {
         sleep(Duration::from_millis(2));
     }
     true
+}
+
+/// Waits until the decode of `name` has reached the control thread.
+fn decoded(files: &Files, name: &str) {
+    assert!(wait_until(|| files
+        .decoded
+        .lock()
+        .unwrap()
+        .contains(&name.to_string())));
+    // Its result is sent to the control thread just after the loader returns.
+    sleep(Duration::from_millis(50));
+}
+
+/// Plays A into B and checks that B was decoded once and played from its first event.
+fn plays_into_b_decoded_once(engine: &Engine, events: &Events, files: &Files, seq: u64) {
+    engine.play(seq);
+    let state = wait_for(engine, |state| on(state, "b", Status::Playing));
+    assert!(on(&state, "b", Status::Playing), "{state:?}");
+    let first_b = events
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|state| state.track_id.as_deref() == Some("b"))
+        .cloned()
+        .unwrap();
+    assert_eq!(first_b.status, Status::Playing, "{first_b:?}");
+    assert_eq!(files.calls_for("b.wav").len(), 1);
 }
 
 fn on(state: &TransportState, id: &str, status: Status) -> bool {
@@ -343,6 +372,73 @@ fn stop_does_not_decode_the_next_track() {
     let state = wait_for(&engine, |state| on(state, "a", Status::Stopped));
     assert_eq!(state.position_samples, a_frames);
     assert!(files.calls_for("b.wav").is_empty());
+}
+
+#[test]
+fn changing_the_next_tracks_offset_keeps_its_music() {
+    let files = Arc::new(Files::default());
+    let (engine, events) = start(&files);
+    engine.load(1, Some(track(&files, "a", 0.3, 0.0, "01:00:00:00")));
+    engine.set_next(
+        Some(track(&files, "b", 1.0, 0.0, "02:00:00:00")),
+        EndAction::PlayNext,
+    );
+    decoded(&files, "b.wav");
+    // A later decode would hold B back: the switch would then stop at its start.
+    files.hold("b.wav");
+    engine.set_next(
+        Some(track(&files, "b", 1.0, 0.5, "02:00:30:00")),
+        EndAction::PlayNext,
+    );
+    plays_into_b_decoded_once(&engine, &events, &files, 2);
+}
+
+#[test]
+fn reloading_the_current_track_keeps_the_next_tracks_music() {
+    let files = Arc::new(Files::default());
+    let (engine, events) = start(&files);
+    engine.load(1, Some(track(&files, "a", 0.3, 0.0, "01:00:00:00")));
+    let b = track(&files, "b", 1.0, 0.0, "02:00:00:00");
+    engine.set_next(Some(b.clone()), EndAction::PlayNext);
+    decoded(&files, "b.wav");
+    files.hold("b.wav");
+    // A new offset for A: the app loads it again, then sets the next track again.
+    engine.load(2, Some(track(&files, "a", 0.3, 0.0, "01:00:10:00")));
+    engine.set_next(Some(b), EndAction::PlayNext);
+    plays_into_b_decoded_once(&engine, &events, &files, 3);
+    assert_eq!(files.calls_for("a.wav").len(), 1);
+}
+
+#[test]
+fn turning_the_end_action_off_and_on_keeps_the_next_tracks_music() {
+    let files = Arc::new(Files::default());
+    let (engine, events) = start(&files);
+    engine.load(1, Some(track(&files, "a", 0.3, 0.0, "01:00:00:00")));
+    let b = track(&files, "b", 1.0, 0.0, "02:00:00:00");
+    engine.set_next(Some(b.clone()), EndAction::PlayNext);
+    decoded(&files, "b.wav");
+    files.hold("b.wav");
+    engine.set_next(Some(b.clone()), EndAction::Stop);
+    engine.set_next(Some(b), EndAction::PlayNext);
+    plays_into_b_decoded_once(&engine, &events, &files, 2);
+}
+
+#[test]
+fn the_kept_music_goes_when_another_file_is_next() {
+    let files = Arc::new(Files::default());
+    let (engine, _) = start(&files);
+    engine.load(1, Some(track(&files, "a", 0.3, 0.0, "01:00:00:00")));
+    let b = track(&files, "b", 1.0, 0.0, "02:00:00:00");
+    engine.set_next(Some(b.clone()), EndAction::PlayNext);
+    decoded(&files, "b.wav");
+    engine.set_next(
+        Some(track(&files, "c", 1.0, 0.0, "03:00:00:00")),
+        EndAction::PlayNext,
+    );
+    decoded(&files, "c.wav");
+    // B's music was let go for C's, so B is decoded again.
+    engine.set_next(Some(b), EndAction::PlayNext);
+    assert!(wait_until(|| files.calls_for("b.wav").len() == 2));
 }
 
 type Sent = Arc<Mutex<Vec<Vec<u8>>>>;
