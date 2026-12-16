@@ -16,8 +16,8 @@ Còn sớm, chưa dùng cho show được. Ứng dụng chưa có bản phát h�
 | Track: thêm, đổi tên, sắp xếp, màu, frame rate, offset, pre-roll, chỉ lại file nhạc đã chuyển chỗ | Dùng được |
 | Dạng sóng, thước timecode, zoom, dải tổng quan, kim phát, đồng hồ timecode | Dùng được |
 | Phím tắt (gán lại được phím của nhóm phát và cue), undo và redo, cài đặt, tiếng Anh và tiếng Việt | Dùng được |
-| Âm thanh | Chưa có: bấm Phát thì kim phát chạy trong im lặng |
-| Phát timecode (LTC, MIDI Timecode, Art-Net) | Chưa có trong ứng dụng; đã có thư viện timecode và công cụ thử phần cứng |
+| Âm thanh trên một thiết bị, mỗi kênh gán cho nhạc hoặc LTC | Đã có trong mã; chưa thử trên máy Windows và Mac thật |
+| Phát timecode (LTC, MIDI Timecode, Art-Net) | Đã có trong mã; chưa thử trên máy Windows và Mac thật |
 | Loại cue và cue: thả, kéo, đặt nhãn, đánh số, fade, solo, khóa, ẩn, cắt và dán, Tới cue, Timeline Breakdown | Dùng được |
 | Template loại cue, nhập và xuất CSV và TAB, tự sao lưu | Dùng được |
 
@@ -62,7 +62,7 @@ Việc sắp làm nằm ở [lộ trình](docs/roadmap.md).
 |---|---|
 | Dùng ứng dụng | [Hướng dẫn sử dụng](docs/vi/huong-dan-su-dung.md) |
 | Đang quen CuePoints | [Các điểm khác biệt](docs/known-differences.md) (tiếng Anh) |
-| Thử phần cứng âm thanh trước khi ứng dụng phát được tiếng | [Công cụ thử phần cứng](docs/tc-probe.md) (tiếng Anh) |
+| Thử phần cứng âm thanh | [Công cụ thử phần cứng](docs/tc-probe.md), [Danh sách kiểm trên máy thật](docs/hardware-checklist.md) (tiếng Anh) |
 | Dựng và sửa mã nguồn | [Development](docs/development.md), [Architecture](docs/architecture.md) (tiếng Anh) |
 | File `.cuebo` | [Project file format](docs/project-file-format.md) (tiếng Anh) |
 | Những gì đã thay đổi | [Changelog](CHANGELOG.md) (tiếng Anh) |

@@ -28,8 +28,7 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - Waveform with a timecode ruler (drop-frame aware, wraps at 24 hours), zoom around the
   pointer, an overview strip, and a shaded pre-roll.
 - Playhead, timecode clock, transport bar (go to start, play or pause, return to start
-  on stop, position slider with elapsed and remaining time). There is no audio engine
-  yet: the playhead runs on a clock.
+  on stop, position slider with elapsed and remaining time).
 - Keyboard shortcuts for transport, moving the playhead, tracks and project commands.
 - Undo and redo for every change to the project.
 - Settings: default frame rate and pre-roll for new tracks, and language (same as the
