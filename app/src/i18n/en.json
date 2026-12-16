@@ -506,7 +506,7 @@
     },
     "chamsys": {
       "format": "ChamSys MagicQ (CSV)",
-      "hint": "In MagicQ: Cue Stack › View TC › Import TC Timings › Make Cues. Set the Timecode Frame Type to the track's frame rate."
+      "hint": "In MagicQ: Cue Stack › View TC › Import TC Timings › Make Cues. Choose the Timecode Frame Type that matches the track's frame rate (see the user guide)."
     }
   },
   "showMode": {

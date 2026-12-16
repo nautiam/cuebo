@@ -661,7 +661,16 @@ that MagicQ reads as cue timings. The cue types, the tracks and **One file for e
 work as for a CSV file.
 
 To bring it into MagicQ, open **Cue Stack › View TC › Import TC Timings**, choose the file, and
-use **Make Cues**. Set the **Timecode Frame Type** to the frame rate of the track.
+use **Make Cues**. Set the **Timecode Frame Type** to match the frame rate of the track:
+
+| Track | Frame Type |
+|---|---|
+| 24 fps | Film 24 |
+| 25 fps | EBU 25 |
+| 30 fps | SMPTE30 |
+| 29.97 drop-frame | NTSC30 (not yet tried) |
+
+Only EBU 25 has been tried so far (the other types are locked in MagicQ's Demo Mode).
 
 - Each cue becomes one line: `hh:mm:ss.cc`, a name, a comment, and an empty last cell. The
   first line is a header, which MagicQ always skips.
@@ -676,6 +685,9 @@ use **Make Cues**. Set the **Timecode Frame Type** to the frame rate of the trac
 - A quote mark `"` is written as `'` and a line break as a space, because MagicQ would turn
   them into something else.
 - The lines are in time order. MagicQ marks a time that goes backwards with `*`.
+- Keep the show from crossing 24:00:00. If a track's offset makes its cues pass midnight, the
+  times wrap to `00:00:00` and the cues after the wrap come first in the file, so the order in
+  the stack is the reverse of the order they play. Choose offsets that stay within one day.
 - The file name ends with ` - MagicQ.csv`. It is UTF-8 without a byte order mark.
 - Each import adds its cues at the end of the Cue Stack of the playback that is selected. For
   separate stacks, export one file for each cue type (untick the others) and import each into

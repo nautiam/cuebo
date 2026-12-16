@@ -1,6 +1,6 @@
 import type { Cue, FrameRate, ProjectDocument } from "../backend/port";
 import { resolveFollowers } from "../document/followers";
-import { exactFps, nominalFps, timecodeFromFrameNumber, wrapFrame } from "../timecode/timecode";
+import { nominalFps, timecodeFromFrameNumber, wrapFrame } from "../timecode/timecode";
 
 export const CHAMSYS_HEADER = ["Timecode", "Name", "Comment", "Options"] as const;
 
@@ -55,26 +55,21 @@ export function chamsysRows(doc: ProjectDocument, cues: readonly Cue[]): string[
     if (!at) return [];
     const rate = at.track.frameRate;
     const position = wrapFrame(cue.frame + at.track.offsetFrames, rate);
-    const [frames, seconds] = exactFps(rate);
-    return [{ cue, rate, position, seconds: (position * seconds) / frames, track: at.index }];
+    return [{ cue, rate, position, time: magicqTime(position, rate), track: at.index }];
   });
+  // By the written time, so the file never goes back: a drop-frame label can run ahead of the clock.
   timed.sort(
     (a, b) =>
-      a.seconds - b.seconds ||
+      (a.time < b.time ? -1 : a.time > b.time ? 1 : 0) ||
       a.track - b.track ||
       (typeOrder.get(a.cue.typeId) ?? 0) - (typeOrder.get(b.cue.typeId) ?? 0),
   );
   return [
     [...CHAMSYS_HEADER],
-    ...timed.map(({ cue, rate, position }) => {
+    ...timed.map(({ cue, time }) => {
       const full = clean([cue.number ?? "", cue.label].filter((p) => p.trim() !== "").join(" "));
       const comment = [full, clean(cue.note)].filter((part) => part.trim() !== "").join(" / ");
-      return [
-        magicqTime(position, rate),
-        cutUtf8(full, NAME_BYTES),
-        cutUtf8(comment, COMMENT_BYTES),
-        "",
-      ];
+      return [time, cutUtf8(full, NAME_BYTES), cutUtf8(comment, COMMENT_BYTES), ""];
     }),
   ];
 }

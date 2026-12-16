@@ -195,3 +195,23 @@ test("follower times are resolved", () => {
       .map((row) => row[0]),
   ).toEqual(["00:00:02.00", "00:00:03.00"]);
 });
+
+test("rows sort by the time they write, not by the clock", () => {
+  // Track 1 is 29.97 drop-frame, track 2 is 30 fps. A 29.97 DF label at the end of the first minute
+  // runs ahead of the clock by up to 0.06 s: frame 1798 is labelled 00:00:59;28, written ".93",
+  // although it is at 1798 * 1001 / 30000 = 59.994 s. Frame 1799 at 30 fps is 00:00:59;29, written
+  // ".96", at 1799 / 30 = 59.967 s. By the clock the 30 fps cue is first; by the label it is not.
+  const doc = build(
+    (d) => [
+      cueOf(d, "df", 1798, 0, { label: "df" }, 0),
+      cueOf(d, "thirty", 1799, 0, { label: "thirty" }, 1),
+    ],
+    2,
+    "30",
+  );
+  const [first] = doc.tracks;
+  if (first) first.frameRate = "29.97";
+  const rows = chamsysRows(doc, doc.cues).slice(1);
+  expect(rows.map((row) => row[0])).toEqual(["00:00:59.93", "00:00:59.96"]);
+  expect(rows.map((row) => row[1])).toEqual(["df", "thirty"]);
+});
