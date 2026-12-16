@@ -38,6 +38,25 @@ pub struct TrackSpec {
     pub pre_roll_samples: u64,
     pub rate: FrameRate,
     pub offset_frames: u64,
+    /// Channels of the file that carry LTC, left out of the music.
+    pub ltc_channels: Vec<u16>,
+}
+
+impl TrackSpec {
+    fn source(&self) -> Option<Source> {
+        let path = self.media.clone()?;
+        let mut ltc = self.ltc_channels.clone();
+        ltc.sort_unstable();
+        ltc.dedup();
+        Some(Source { path, ltc })
+    }
+}
+
+/// What a decode depends on: the same file with other LTC channels is other music.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Source {
+    path: PathBuf,
+    ltc: Vec<u16>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,8 +122,10 @@ pub enum EngineEvent {
 }
 
 /// Decodes a file for the engine's rate; the flag asks it to give up.
-pub type Loader =
-    Arc<dyn Fn(&Path, u32, &AtomicBool) -> Result<(Media, MediaInfo), MediaError> + Send + Sync>;
+/// The `&[u16]` are the channels to leave out of the music.
+pub type Loader = Arc<
+    dyn Fn(&Path, &[u16], u32, &AtomicBool) -> Result<(Media, MediaInfo), MediaError> + Send + Sync,
+>;
 
 /// Below this the music is off.
 const SILENT_DB: f32 = -60.0;
@@ -675,6 +696,7 @@ fn gains(levels: Levels) -> (f32, f32) {
 fn same_music(a: &TrackSpec, b: &TrackSpec) -> bool {
     a.id == b.id
         && a.media == b.media
+        && a.ltc_channels == b.ltc_channels
         && a.sample_rate == b.sample_rate
         && a.frames == b.frames
         && a.pre_roll_samples == b.pre_roll_samples
@@ -691,14 +713,14 @@ struct View {
 
 struct Loading {
     id: u64,
-    path: PathBuf,
+    source: Source,
     engine_rate: u32,
     cancel: Arc<AtomicBool>,
 }
 
 #[derive(Clone)]
 struct Cached {
-    path: PathBuf,
+    source: Source,
     engine_rate: u32,
     file_rate: u32,
     media: Arc<Media>,
@@ -1200,11 +1222,14 @@ impl Control {
         self.sent_seq = seq;
         self.waiting_play = None;
         self.media_problem = None;
-        let wanted = spec.as_ref().and_then(|spec| spec.media.as_ref());
+        let wanted = spec.as_ref().and_then(TrackSpec::source);
         // The app sets the next track again after a load.
         self.drop_next();
         // Loading the track that was next: its music is ready already.
-        if let Some(spare) = self.spare.take_if(|spare| Some(&spare.path) == wanted) {
+        if let Some(spare) = self
+            .spare
+            .take_if(|spare| Some(&spare.source) == wanted.as_ref())
+        {
             self.cache = Some(spare);
         }
         if spec.is_none() {
@@ -1240,12 +1265,12 @@ impl Control {
         };
         let view = self.view_for(&spec);
         let mut media = None;
-        match spec.media {
+        match spec.source() {
             None => self.cancel_loading(),
-            Some(path) => match self
+            Some(source) => match self
                 .cache
                 .as_ref()
-                .filter(|cached| cached.path == path && cached.engine_rate == self.engine_rate)
+                .filter(|cached| cached.source == source && cached.engine_rate == self.engine_rate)
                 .map(|cached| (cached.file_rate, cached.media.clone()))
             {
                 Some((file_rate, cached)) => {
@@ -1258,13 +1283,13 @@ impl Control {
                 }
                 None => {
                     let same = self.loading.as_ref().is_some_and(|loading| {
-                        loading.path == path && loading.engine_rate == self.engine_rate
+                        loading.source == source && loading.engine_rate == self.engine_rate
                     });
                     if !same {
                         self.cancel_loading();
                         // Two tracks of music held while a third decodes is too much memory.
                         self.cache = None;
-                        self.start_loading(path);
+                        self.start_loading(source);
                     }
                 }
             },
@@ -1319,32 +1344,34 @@ impl Control {
         }
     }
 
-    fn start_loading(&mut self, path: PathBuf) {
+    fn start_loading(&mut self, source: Source) {
         // The current track's music comes first; the next one's decode starts again after.
         if let Some(loading) = self.next.as_mut().and_then(|next| next.loading.take()) {
             loading.cancel.store(true, Ordering::Relaxed);
         }
-        self.loading = self.spawn_loading(path);
+        self.loading = self.spawn_loading(source);
     }
 
-    fn spawn_loading(&mut self, path: PathBuf) -> Option<Loading> {
+    fn spawn_loading(&mut self, source: Source) -> Option<Loading> {
         self.load_ids += 1;
         let id = self.load_ids;
         let cancel = Arc::new(AtomicBool::new(false));
         let (loader, messages, rate) =
             (self.loader.clone(), self.messages.clone(), self.engine_rate);
-        let (file, flag) = (path.clone(), cancel.clone());
+        let (wanted, flag) = (source.clone(), cancel.clone());
         let started = thread::Builder::new()
             .name("cuebo-load".into())
             .spawn(move || {
-                let result = catch_unwind(AssertUnwindSafe(|| loader(&file, rate, &flag)))
-                    .unwrap_or_else(|_| Err(MediaError::Decode("the decoder failed".into())));
+                let result = catch_unwind(AssertUnwindSafe(|| {
+                    loader(&wanted.path, &wanted.ltc, rate, &flag)
+                }))
+                .unwrap_or_else(|_| Err(MediaError::Decode("the decoder failed".into())));
                 let _ = messages.send(Message::Loaded { id, result });
             });
         match started {
             Ok(_) => Some(Loading {
                 id,
-                path,
+                source,
                 engine_rate: rate,
                 cancel,
             }),
@@ -1392,7 +1419,7 @@ impl Control {
         };
         let media = Arc::new(media);
         self.cache = Some(Cached {
-            path: loading.path,
+            source: loading.source,
             engine_rate: loading.engine_rate,
             file_rate: info.sample_rate,
             media: media.clone(),
@@ -1429,7 +1456,7 @@ impl Control {
                 return;
             }
         }
-        let path = spec.as_ref().and_then(|spec| spec.media.clone());
+        let source = spec.as_ref().and_then(TrackSpec::source);
         let spec = spec.filter(|_| end != EndAction::Stop);
         if let (Some(next), Some(spec)) = (self.next.as_mut(), spec.as_ref()) {
             if next.spec == *spec {
@@ -1442,7 +1469,7 @@ impl Control {
         }
         self.drop_next();
         // Kept only for the same file, so that it never sits beside the music of another.
-        if self.spare.as_ref().map(|spare| &spare.path) != path.as_ref() {
+        if self.spare.as_ref().map(|spare| &spare.source) != source.as_ref() {
             self.spare = None;
         }
         let Some(mut spec) = spec else {
@@ -1511,17 +1538,17 @@ impl Control {
         let Some(next) = self.next.as_mut() else {
             return;
         };
-        let Some(path) = next.spec.media.clone() else {
+        let Some(source) = next.spec.source() else {
             return;
         };
         let ready = next
             .cached
             .as_ref()
-            .is_some_and(|cached| cached.path == path);
+            .is_some_and(|cached| cached.source == source);
         let spare = self
             .spare
             .take()
-            .filter(|cached| cached.path == path && cached.engine_rate == rate);
+            .filter(|cached| cached.source == source && cached.engine_rate == rate);
         if next.loading.is_some() || next.problem.is_some() || ready {
             return;
         }
@@ -1531,7 +1558,7 @@ impl Control {
         let shared = spare.or_else(|| {
             self.cache
                 .as_ref()
-                .filter(|cached| cached.path == path && cached.engine_rate == rate)
+                .filter(|cached| cached.source == source && cached.engine_rate == rate)
                 .cloned()
         });
         if let Some(cached) = shared {
@@ -1543,7 +1570,7 @@ impl Control {
             self.send_next();
             return;
         }
-        let loading = self.spawn_loading(path);
+        let loading = self.spawn_loading(source);
         if let Some(next) = self.next.as_mut() {
             next.loading = loading;
         }
@@ -1562,7 +1589,7 @@ impl Control {
                     next.problem = Some(rate_problem(info.sample_rate, next.spec.sample_rate));
                 }
                 next.cached = Some(Cached {
-                    path: loading.path,
+                    source: loading.source,
                     engine_rate: loading.engine_rate,
                     file_rate: info.sample_rate,
                     media: Arc::new(media),
@@ -1689,8 +1716,8 @@ impl Control {
                 }
             } else {
                 if self.loading.is_none() {
-                    if let Some(path) = sent.spec.media.clone() {
-                        self.start_loading(path);
+                    if let Some(source) = sent.spec.source() {
+                        self.start_loading(source);
                     }
                 }
                 if play && self.loading.is_some() {
@@ -1724,7 +1751,7 @@ impl Control {
             .cache
             .as_ref()
             .filter(|cached| {
-                cached.engine_rate == rate && spec.media.as_ref() == Some(&cached.path)
+                cached.engine_rate == rate && spec.source().as_ref() == Some(&cached.source)
             })
             .map(|cached| cached.media.clone());
         if let (Some(media), Some(view)) = (media, self.view.clone()) {
