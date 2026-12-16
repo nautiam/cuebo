@@ -77,7 +77,7 @@ with the [hardware checklist](hardware-checklist.md).
 
 ## Phase 3: two-way sync
 
-- Receiving timecode (LTC, MIDI Timecode, Art-Net) and chasing it.
+- Receiving timecode (LTC, MIDI Timecode, Art-Net) and chasing it (planned as plan 10; a draft of the user guide is written; not built yet).
 - Reading LTC that is already in an audio file: done in the code (see [the user guide](user-guide.md#files-with-ltc-already-in-them)); not yet tried on real files from a show.
 - OSC in and out, with OSC and command columns.
 - Several audio devices at once.

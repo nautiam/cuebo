@@ -19,6 +19,7 @@ Tên nút và tên trường dưới đây viết đúng như trên giao diện 
 - [Dạng sóng](#dạng-sóng)
 - [Phát và đồng hồ timecode](#phát-và-đồng-hồ-timecode)
 - [Âm thanh và timecode ra](#âm-thanh-và-timecode-ra)
+- [Chạy theo timecode từ máy khác](#chạy-theo-timecode-từ-máy-khác)
 - [Chạy show](#chạy-show)
 - [Loại cue](#loại-cue)
 - [Sao lưu](#sao-lưu)
@@ -371,6 +372,104 @@ dựng không có lõi phát âm thanh, như khi giao diện chạy trong trình
 
 - Track dài quá 90 phút chưa phát được: Cuebo giữ cả track trong bộ nhớ khi phát.
 - Mỗi lần một thiết bị âm thanh, và chưa có ASIO trên Windows.
+
+## Chạy theo timecode từ máy khác
+
+> **Dự kiến, chưa có trong ứng dụng.** Mục này mô tả những gì kế hoạch 10 sẽ thêm. Các bản
+> thử hiện nay chưa làm được gì trong đây. Mỗi đoạn có nhãn *Q1* đến *Q7* dựa trên một mặc
+> định mà chủ dự án chưa xác nhận; mỗi mặc định nằm trong một đoạn riêng để dễ sửa.
+
+Cuebo nghe được timecode từ máy khác (bàn âm thanh, máy phát nhạc, bàn ánh sáng) và hoặc
+hiện máy đó đang ở đâu, hoặc phát nhạc theo máy đó. Mỗi lần Cuebo nghe một nguồn.
+
+### Chọn nguồn
+
+Trong **Cài đặt > Timecode**, nhóm **Timecode vào** có ô **Nguồn**:
+
+- **Tắt** (mặc định).
+- **LTC từ đầu vào âm thanh:** chọn **Thiết bị vào** và **Kênh** mang LTC. Thiết bị vào không
+  cần là thiết bị ra.
+- **MIDI Timecode:** chọn **Cổng MIDI** để nghe. Trên macOS và Linux, danh sách bắt đầu bằng
+  **Cuebo In (cổng ảo)**: Cuebo tạo một cổng MIDI tên `Cuebo In` để chương trình khác trên
+  cùng máy gửi vào. Windows không có cổng MIDI ảo: dùng loopMIDI, như với MTC ra.
+- **Art-Net timecode:** chọn **Giao diện mạng** và, nếu muốn, một **Stream** (0 đến 255).
+  Để trống **Stream** thì Cuebo nhận mọi stream.
+
+*Q7.* Cổng ảo `Cuebo In` có trên macOS và Linux, như cổng ra ảo.
+
+Cài đặt còn có **Offset (khung)**, dịch timecode vào từ -30 đến 30 khung cho nguồn đến sớm
+hay muộn (ví dụ giao diện âm thanh chậm). Nhóm này hiện trạng thái: *Tắt*, *Không có tín
+hiệu*, *Đang khóa*, *Đã khóa* hoặc *Đang chạy đà*, kèm lý do khi có vấn đề (không mở được
+thiết bị hay cổng, cổng đang bận, khác frame rate).
+
+Cuebo không gửi ra và nghe vào cùng một cổng MIDI: Cài đặt từ chối lựa chọn đó. Art-Net do
+chính Cuebo gửi mà quay lại thì bị bỏ qua.
+
+*Q4.* Art-Net dùng cổng UDP 6454 và Cuebo không dùng chung cổng. Nếu chương trình khác trên
+cùng máy đã giữ cổng (ví dụ phần mềm onPC của một bàn), nhóm này báo *Cổng 6454 đang bận*.
+Hãy đóng chương trình kia, hoặc nghe từ máy khác.
+
+### Follow và Chase
+
+Ô **Chế độ** có hai lựa chọn.
+
+- **Follow (chỉ theo dõi):** transport của Cuebo không đổi. Thước thời gian vẽ thêm một **kim
+  thứ hai** ở vị trí timecode vào, và đồng hồ hiện thêm dòng **IN** với timecode vào. Không
+  có gì phát hay gửi ra vì timecode vào. Dùng để xem máy kia đang ở đâu và cue kế là cue nào.
+- **Chase (chạy theo):** Cuebo tự phát, nhảy và tạm dừng cho khớp timecode vào, và nhạc ra
+  loa. Timecode vào trừ offset của track là vị trí trong track. Trước đầu track, Cuebo đứng
+  chờ ở đầu, im lặng; sau cuối track thì đứng chờ ở cuối.
+
+*Q1.* Lúc đầu là **Follow**. Chọn nguồn không bao giờ tự phát nhạc; bạn tự chuyển sang
+**Chase**.
+
+*Q2.* Cuebo không đổi tốc độ nhạc cho khớp máy kia. Hai đồng hồ lệch nhau vài mili giây mỗi
+phút, nên khi Cuebo lệch vị trí vào hơn 2 khung trong nửa giây thì nó nhảy lại cho khớp. Lúc
+đó có thể nghe một tiếng click nhỏ. Khi timecode vào nhảy quá một khung và ở yên chỗ mới,
+Cuebo nhảy theo ngay.
+
+*Q3.* Cuebo chỉ chạy theo trên track đang chọn và không tự đổi track. Khi timecode vào thuộc
+track khác, nhóm này ghi *Timecode vào thuộc track …* và Cuebo đứng chờ.
+
+*Q5.* Khi đang Chase, nút **Phát** và phím Space đổi thành **Thôi chạy theo**. Bấm vào thì
+Cuebo về **Follow**, nhạc dừng, và sau đó Phát lại dùng như thường. Thanh dưới cùng ghi
+**Đang chạy theo** trong lúc chạy theo.
+
+Timecode Cuebo gửi ra (LTC, MTC, Art-Net) vẫn được tạo từ vị trí của chính Cuebo, nên bàn ở
+phía sau thấy đồng hồ đều ngay cả khi nguồn rung. Nhờ vậy Cuebo làm cầu nối: LTC vào từ bàn
+âm thanh, Art-Net ra cho bàn ánh sáng không có đầu vào LTC. Ở **Follow**, các đường ra vẫn
+theo transport của riêng Cuebo như trước.
+
+### Kim thứ hai
+
+Ở cả **Follow** và **Chase**, thước thời gian vẽ kim thứ hai, màu khác, tại vị trí timecode
+vào khi nó nằm trong track đang chọn. Timecode của kim là dòng **IN** trên đồng hồ: timecode
+nguồn gửi, bớt offset của track. Kim chỉ di chuyển khi có tín hiệu.
+
+### Khi mất tín hiệu
+
+- **Chạy đà:** khi tín hiệu ngừng không báo trước (dây LTC rớt vài khung, mạng giật), Cuebo
+  chạy tiếp ở tốc độ cuối trong một lúc ngắn rồi dừng ở chỗ đã tới. Nhóm này ghi *Đang chạy
+  đà*, rồi *Không có tín hiệu*.
+- Nguồn dừng có chủ ý (thông điệp full-frame của MIDI Timecode, hay timecode đứng yên 2
+  khung) thì Cuebo dừng ngay, không chạy đà.
+- Cuebo không bao giờ tự chuyển sang nguồn hay thiết bị khác.
+
+*Q6.* Chạy đà kéo dài **10 khung**. Ô **Chạy đà (khung)** trong cùng nhóm chỉnh từ 0 đến 250
+khung.
+
+### Frame rate khác
+
+Đặt track đúng frame rate của máy gửi. Nếu khác, Cuebo vẫn chạy theo nhưng nhóm này ghi
+*Frame rate vào (25) khác track (30)* và các con số sẽ không khớp. Cuebo không tự đổi frame
+rate của track. LTC và MIDI Timecode báo rate của chúng; Cuebo cần khoảng một giây LTC để
+phân biệt 29.97 với 30.
+
+### Show Mode
+
+Show Mode khóa ô **Nguồn** và ô **Chế độ**, vì đổi chúng giữa show là nguy hiểm. **Thôi chạy
+theo** vẫn dùng được. Thoát ứng dụng khi đang chạy theo thì hỏi *Thoát khi đang phát?*, như
+khi đang phát nhạc. Mất tín hiệu thì Cuebo chạy đà rồi dừng, và không đi tìm nguồn khác.
 
 ## Chạy show
 

@@ -138,6 +138,33 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | ChamSys MagicQ (CSV): the frames-to-hundredths conversion | `floor(frames × 100 / nominal fps)`. Measured: MagicQ turns hundredths back into frames by rounding half up, so the original frame comes back, and 25 fps cues ran on the right frame with MagicQ's Timecode Simulator. Not tried: a Frame Type other than EBU 25 (locked in Demo Mode) and live timecode. A show that crosses 24:00:00 is written in wrapped order, so the stack order is not the play order |
 | Longest track that can be played | 90 minutes; the music is held in memory |
 
+## Timecode in (planned)
+
+Plan 10 will let Cuebo receive timecode. CuePoints' public documentation lists the sources
+(LTC audio input, MIDI Timecode, Art-Net timecode) and a second needle on the home screen,
+and says nothing on what follows. The choices below are Cuebo's defaults; the project owner
+has not confirmed them. Each is a line of its own so that one can change without the others.
+
+- **Follow is the default mode.** With a source chosen, Cuebo draws a second needle and an
+  **IN** line on the clock and plays nothing. **Chase**, which plays the music along with
+  the source, is a choice the user makes.
+- **No varispeed.** Cuebo does not change the speed of the music to match the sender. It
+  jumps to the incoming position when it is more than 2 frames away for half a second, and
+  a small click can be heard at that moment.
+- **No change of track.** Chase works on the selected track. Timecode that belongs to
+  another track is reported, and Cuebo does not switch to it.
+- **No shared Art-Net port.** Cuebo listens on UDP port 6454 and does not share it with
+  another program on the computer. A busy port is reported as *Port 6454 is in use*.
+- **Play means stop chasing.** During Chase, Play and Space read **Stop chasing** and take
+  Cuebo back to Follow.
+- **Freewheel is 10 frames**, from 0 to 250 in Settings. After that, Cuebo stops where it is
+  and never changes source or device by itself.
+- **A virtual MIDI input, `Cuebo In`, on macOS and Linux.** Windows needs loopMIDI, as for
+  MIDI Timecode out.
+- Not a default but a rule: a track whose frame rate differs from the incoming one still
+  follows, with a warning; and Cuebo does not send out and listen on the same MIDI port.
+- Show Mode locks the source and the mode of timecode in.
+
 ## Not there yet
 
 - One media slot per track (audio). The project file already has room for the other two.
