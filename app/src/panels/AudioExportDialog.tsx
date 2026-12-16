@@ -95,7 +95,11 @@ export function AudioExportDialog({ layout, track, engineTrack, onClose }: Props
   }, []);
 
   if (running === null) return null;
-  const cancel = () => void backend.cancelAudioExport();
+  // Every sample is written and the file is going to disk: too late to cancel.
+  const flushing = fraction >= 1;
+  const cancel = () => {
+    if (!flushing) void backend.cancelAudioExport();
+  };
   return (
     <Modal
       title={t("audioExport.title")}
@@ -106,7 +110,13 @@ export function AudioExportDialog({ layout, track, engineTrack, onClose }: Props
             {t("audioExport.close")}
           </button>
         ) : (
-          <button type="button" className="button" data-autofocus onClick={cancel}>
+          <button
+            type="button"
+            className="button"
+            data-autofocus
+            disabled={flushing}
+            onClick={cancel}
+          >
             {t("audioExport.cancel")}
           </button>
         )
@@ -116,11 +126,17 @@ export function AudioExportDialog({ layout, track, engineTrack, onClose }: Props
         <p className="field-error" role="alert">
           {error.code === "exists"
             ? t("audioExport.exists", { name: running })
-            : errorText(error, t(`errors.${error.code}`))}
+            : errorText(
+                error,
+                // The shared tooLarge line is about tables.
+                error.code === "tooLarge" ? t("audioExport.tooLarge") : t(`errors.${error.code}`),
+              )}
         </p>
       ) : (
         <>
-          <p>{t("audioExport.writing", { name: running })}</p>
+          <p>
+            {flushing ? t("audioExport.flushing") : t("audioExport.writing", { name: running })}
+          </p>
           <progress
             aria-label={t("audioExport.progress")}
             max={1}

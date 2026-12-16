@@ -354,3 +354,27 @@ test("pasted_follower_with_no_cue_before_is_tc", () => {
   const both = useDocument.getState().pasteClip(clip, other, 600, null).ids;
   expect(cueAt(both[1] ?? "")).toMatchObject({ frame: 615, trigger: { delaySeconds: 0.5 } });
 });
+
+test("one_undo_after_a_frame_rate_change_restores_a_packed_chain", () => {
+  const store = useDocument.getState();
+  const trackId = store.addTrack(input);
+  const typeId = useDocument.getState().document.cueTypes[0]?.id ?? "";
+  const [p, q, ...followers] = useDocument
+    .getState()
+    .addCues([100, 103, 101, 102, 103, 104, 105].map((frame) => ({ trackId, typeId, frame })));
+  useDocument.getState().setCueTrigger(followers, "withPrevious");
+  useDocument.getState().setCueTriggerDelay(followers, 0);
+  // Five followers of P packed one frame apart, past the TC cue Q three frames after P.
+  expect([p, q, ...followers].map((id) => cueAt(id ?? "")?.frame)).toEqual([
+    100, 103, 101, 102, 103, 104, 105,
+  ]);
+  const before = useDocument.getState().document;
+
+  useDocument
+    .getState()
+    .setTrackTiming(trackId, { frameRate: "24", offsetFrames: 0, preRollSeconds: 0 });
+  expect(useDocument.getState().document).not.toEqual(before);
+  useDocument.getState().undo();
+  expect(useDocument.getState().document).toEqual(before);
+  expect(useDocument.getState().canUndo).toBe(true);
+});

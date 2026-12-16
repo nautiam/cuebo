@@ -87,6 +87,23 @@ test("progress and cancel", async () => {
   expect(useSession.getState().notice).toBeNull();
 });
 
+test("once every sample is written the file goes to disk and cannot be cancelled", async () => {
+  const { user, backend } = await openTrack();
+  vi.spyOn(backend, "pickAudioSavePath").mockResolvedValue("/out/a LTC.wav");
+  const cancel = vi.spyOn(backend, "cancelAudioExport");
+  const release = backend.holdExportsAtEnd();
+  await ready(user);
+  await user.click(item("Export Audio File: LTC only…"));
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(await dialog.findByText("Writing the file to disk…")).toBeTruthy();
+  expect((dialog.getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(true);
+  await user.keyboard("{Escape}");
+  expect(cancel).not.toHaveBeenCalled();
+  act(() => release());
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(useSession.getState().notice).toMatchObject({ kind: "info", key: "audioExport.done" });
+});
+
 test("a finished export closes the dialog and says what was written", async () => {
   const { user, backend } = await openTrack();
   vi.spyOn(backend, "pickAudioSavePath").mockResolvedValue("/out/a LTC.wav");
@@ -107,6 +124,7 @@ test.each([
   ["io", "The file could not be read or written."],
   ["notFound", "The audio file was not found."],
   ["busy", "Another audio export is still running."],
+  ["tooLarge", "The file would pass 4 GB, more than a WAV file can hold."],
 ] as const)("an %s error shows a line", async (code, text) => {
   const { user, backend } = await openTrack();
   vi.spyOn(backend, "pickAudioSavePath").mockResolvedValue("/out/a LTC.wav");

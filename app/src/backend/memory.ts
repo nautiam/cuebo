@@ -89,6 +89,11 @@ function syntheticAnalysis(path: string): MediaAnalysis {
   };
 }
 
+// As the engine: a 24-bit WAV header and its 32-bit sizes.
+function fitsInWav(frames: number, channels: number): boolean {
+  return frames * channels * 3 + 68 <= 0xffff_ffff;
+}
+
 /** Stands in for the desktop shell in tests and when the UI runs in a plain browser. */
 export class MemoryBackend implements Backend {
   readonly audio: AudioPort | null = null;
@@ -112,6 +117,7 @@ export class MemoryBackend implements Backend {
   private exporting = false;
   private exportCancelled = false;
   private exportGate: Promise<void> | null = null;
+  private exportEndGate: Promise<void> | null = null;
   private exportFailure: BackendError | null = null;
 
   /** `backupOf` makes the file open as an automatic backup of that project. */
@@ -159,6 +165,18 @@ export class MemoryBackend implements Backend {
     });
     return () => {
       this.exportGate = null;
+      release();
+    };
+  }
+
+  /** Holds exports after they report 1, as the engine does while the file goes to disk. */
+  holdExportsAtEnd(): () => void {
+    let release: () => void = () => {};
+    this.exportEndGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return () => {
+      this.exportEndGate = null;
       release();
     };
   }
@@ -367,6 +385,13 @@ export class MemoryBackend implements Backend {
       if (!request.overwrite && this.audioFiles.has(request.outPath)) {
         throw { code: "exists", message: "a file is already there" } satisfies BackendError;
       }
+      const samples = request.track.preRollSamples + request.track.frames;
+      if (!fitsInWav(samples, request.layout === "ltcOnly" ? 1 : 2)) {
+        throw {
+          code: "tooLarge",
+          message: "past the 4 GB a WAV file can hold",
+        } satisfies BackendError;
+      }
       this.exportLog.push(structuredClone(request));
       for (const fraction of [0, 0.25, 0.5, 0.75]) {
         onProgress(fraction);
@@ -376,9 +401,10 @@ export class MemoryBackend implements Backend {
         }
       }
       onProgress(1);
+      // Past this point a cancel comes too late.
+      await (this.exportEndGate ?? Promise.resolve());
       this.audioFiles.add(request.outPath);
-      const { sampleRate, preRollSamples, frames } = request.track;
-      return { outPath: request.outPath, sampleRate, samples: preRollSamples + frames };
+      return { outPath: request.outPath, sampleRate: request.track.sampleRate, samples };
     } finally {
       this.exporting = false;
     }

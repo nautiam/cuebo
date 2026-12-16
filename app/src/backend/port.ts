@@ -344,7 +344,8 @@ export interface Backend {
   pickAudioSavePath(suggestedName: string): Promise<string | null>;
   /**
    * Rejects with "cancelled" when `cancelAudioExport` stops it, "busy" when another export is
-   * running, and the file error codes ("notFound", "io", …) otherwise. `onProgress` gets 0 to 1.
+   * running, "tooLarge" past the 4 GB a WAV file holds, and the file error codes ("notFound",
+   * "io", …) otherwise. `onProgress` gets 0 to 1.
    */
   exportAudio(
     request: AudioExportRequest,

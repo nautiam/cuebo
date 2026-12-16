@@ -41,6 +41,8 @@ pub enum ExportError {
     NotFound,
     Media(MediaError),
     Io(String),
+    /// Past the 4 GB a WAV file's 32-bit sizes can hold.
+    TooLarge,
 }
 
 impl std::fmt::Display for ExportError {
@@ -50,6 +52,9 @@ impl std::fmt::Display for ExportError {
             ExportError::NotFound => f.write_str("the media file is not there"),
             ExportError::Media(error) => error.fmt(f),
             ExportError::Io(reason) => f.write_str(reason),
+            ExportError::TooLarge => {
+                f.write_str("the file would pass the 4 GB a WAV file can hold")
+            }
         }
     }
 }
@@ -57,11 +62,21 @@ impl std::fmt::Display for ExportError {
 impl std::error::Error for ExportError {}
 
 /// Writes to a temporary file beside `job.out_path` and renames it once complete, so a cancel or
-/// an error leaves nothing behind. `progress` gets 0 first and 1 only once the file is in place.
+/// an error leaves nothing behind. `progress` gets 0 first and 1 once every sample is written;
+/// a cancel after that comes too late.
 pub fn export_audio(
     job: &ExportJob,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(f64),
+) -> Result<ExportDone, ExportError> {
+    export_with_sync(job, cancel, progress, &mut |file| file.sync_all())
+}
+
+fn export_with_sync(
+    job: &ExportJob,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(f64),
+    sync: &mut dyn FnMut(&std::fs::File) -> std::io::Result<()>,
 ) -> Result<ExportDone, ExportError> {
     // The decoder folds a missing file into its other read errors.
     if let Err(error) = std::fs::metadata(&job.media_path) {
@@ -69,15 +84,20 @@ pub fn export_audio(
             return Err(ExportError::NotFound);
         }
     }
+    let frames = job.pre_roll_samples.saturating_add(job.frames);
+    if !fits_in_wav(frames, channels_of(job.layout)) {
+        return Err(ExportError::TooLarge);
+    }
     let folder = match job.out_path.parent() {
         Some(folder) if !folder.as_os_str().is_empty() => folder,
         _ => Path::new("."),
     };
-    let temp = tempfile::Builder::new()
-        .prefix(".cuebo-export-")
-        .suffix(".part")
-        .tempfile_in(folder)
-        .map_err(io_error)?;
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(".cuebo-export-").suffix(".part");
+    // tempfile makes 0600 files; a saved WAV gets the umask like any other new file.
+    #[cfg(unix)]
+    builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
+    let temp = builder.tempfile_in(folder).map_err(io_error)?;
     let mut source = |stop: &AtomicBool, sink: &mut dyn FnMut(&[f32], u16, u32)| {
         cuebo_media::decode(&job.media_path, stop, sink)
     };
@@ -88,14 +108,35 @@ pub fn export_audio(
         cancel,
         progress,
     )?;
-    temp.as_file().sync_all().map_err(io_error)?;
     if cancel.load(Ordering::Relaxed) {
         return Err(ExportError::Cancelled);
     }
+    // The flush to disk can take many seconds and cannot be cancelled, so it is not progress.
+    progress(1.0);
+    sync(temp.as_file()).map_err(io_error)?;
     temp.persist(&job.out_path)
         .map_err(|error| io_error(error.error))?;
-    progress(1.0);
     Ok(done)
+}
+
+// The 24-bit header: RIFF, WAVEFORMATEXTENSIBLE and the data chunk's own header.
+const WAV_HEADER_BYTES: u64 = 68;
+
+pub fn wav_data_bytes(frames: u64, channels: u16) -> u64 {
+    frames.saturating_mul(u64::from(channels) * 3)
+}
+
+// hound keeps the sizes in u32 and wraps past them without an error.
+fn fits_in_wav(frames: u64, channels: u16) -> bool {
+    wav_data_bytes(frames, channels).saturating_add(WAV_HEADER_BYTES) <= u64::from(u32::MAX)
+}
+
+fn channels_of(layout: ExportLayout) -> u16 {
+    if layout == ExportLayout::LtcOnly {
+        1
+    } else {
+        2
+    }
 }
 
 fn io_error(error: impl ToString) -> ExportError {
@@ -106,7 +147,7 @@ type Source<'a> =
     dyn FnMut(&AtomicBool, &mut dyn FnMut(&[f32], u16, u32)) -> Result<MediaInfo, MediaError> + 'a;
 
 const CHUNK: usize = 4_096;
-// Progress below 1 until the file is renamed into place, even when the length was underestimated.
+// Progress below 1 until every sample is written, even when the length was underestimated.
 const MAX_PROGRESS_BEFORE_DONE: f64 = 0.999;
 
 struct Output<W: Write + Seek> {
@@ -121,6 +162,8 @@ struct Output<W: Write + Seek> {
     position: i64,
     ltc: Vec<f32>,
     largest: usize,
+    /// Frames written so far, for a track longer than the interface said.
+    written: u64,
 }
 
 impl<W: Write + Seek> Output<W> {
@@ -129,11 +172,7 @@ impl<W: Write + Seek> Output<W> {
             return Ok(());
         };
         let spec = hound::WavSpec {
-            channels: if self.layout == ExportLayout::LtcOnly {
-                1
-            } else {
-                2
-            },
+            channels: channels_of(self.layout),
             sample_rate: rate,
             bits_per_sample: 24,
             sample_format: hound::SampleFormat::Int,
@@ -148,6 +187,10 @@ impl<W: Write + Seek> Output<W> {
     }
 
     fn write(&mut self, frames: usize, music: impl Fn(usize) -> f32) -> Result<(), ExportError> {
+        self.written += frames as u64;
+        if !fits_in_wav(self.written, channels_of(self.layout)) {
+            return Err(ExportError::TooLarge);
+        }
         if self.ltc.len() < frames {
             self.ltc.resize(frames, 0.0);
             self.largest = self.largest.max(self.ltc.capacity());
@@ -225,6 +268,7 @@ fn write_export<W: Write + Seek>(
         position: -pre_roll,
         ltc: Vec::new(),
         largest: 0,
+        written: 0,
     };
     let total = job.pre_roll_samples + job.frames;
     let mut reported = 0.0;
@@ -648,6 +692,72 @@ mod tests {
     }
 
     #[test]
+    fn a_wav_holds_up_to_4_gb() {
+        assert_eq!(wav_data_bytes(10, 2), 60);
+        for channels in [1, 2] {
+            let most = (u64::from(u32::MAX) - WAV_HEADER_BYTES) / (3 * u64::from(channels));
+            assert!(fits_in_wav(most, channels));
+            assert!(!fits_in_wav(most + 1, channels));
+        }
+        assert!(!fits_in_wav(u64::MAX, 2));
+    }
+
+    #[test]
+    fn writing_past_4_gb_stops_with_an_error() {
+        let most = (u64::from(u32::MAX) - WAV_HEADER_BYTES) / 6;
+        let mut output = Output {
+            pending: Some(io::Cursor::new(Vec::new())),
+            wav: None,
+            layout: ExportLayout::LtcLeft,
+            frame_rate: FrameRate::F30,
+            offset_frames: 0,
+            amplitude: 0.5,
+            rate: 0,
+            position: 0,
+            ltc: Vec::new(),
+            largest: 0,
+            written: most - 10,
+        };
+        output.start(48_000).unwrap();
+        assert_eq!(output.write(10, |_| 0.0), Ok(()));
+        assert_eq!(output.write(1, |_| 0.0), Err(ExportError::TooLarge));
+    }
+
+    #[test]
+    fn a_file_past_4_gb_is_refused_before_writing() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut job = job(
+            fixture("tone.wav"),
+            dir.path().join("out.wav"),
+            ExportLayout::LtcLeft,
+        );
+        // 192 kHz stereo for 63 minutes: 4.35 GB.
+        job.frames = 192_000 * 63 * 60;
+        let mut reports = 0;
+        let result = export_audio(&job, &AtomicBool::new(false), &mut |_| reports += 1);
+        assert_eq!(result, Err(ExportError::TooLarge));
+        assert_eq!(reports, 0);
+        assert_eq!(files_in(dir.path()), Vec::<PathBuf>::new());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_file_gets_the_mode_of_any_new_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("out.wav");
+        run(&job(
+            fixture("tone.wav"),
+            out.clone(),
+            ExportLayout::LtcOnly,
+        ));
+        let plain = dir.path().join("plain");
+        std::fs::File::create(&plain).unwrap();
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&out), mode(&plain));
+    }
+
+    #[test]
     fn a_missing_file_is_not_found() {
         let dir = tempfile::tempdir().unwrap();
         let result = export_audio(
@@ -684,6 +794,30 @@ mod tests {
             assert_eq!(reports.last(), Some(&1.0));
             assert!(reports[..reports.len() - 1].iter().all(|&f| f < 1.0));
         }
+    }
+
+    #[test]
+    fn progress_reaches_one_before_the_file_is_flushed() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut job = job(
+            fixture("tone.wav"),
+            dir.path().join("out.wav"),
+            ExportLayout::LtcLeft,
+        );
+        job.frames = 48_000;
+        let reached = std::cell::Cell::new(false);
+        let mut at_sync = None;
+        export_with_sync(
+            &job,
+            &AtomicBool::new(false),
+            &mut |f| reached.set(reached.get() || f >= 1.0),
+            &mut |file| {
+                at_sync = Some(reached.get());
+                file.sync_all()
+            },
+        )
+        .unwrap();
+        assert_eq!(at_sync, Some(true));
     }
 
     /// Discards what it is given but remembers how long it is, as hound seeks back to the header.
