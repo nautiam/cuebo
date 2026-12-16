@@ -279,6 +279,21 @@ test("files already in the folder are named and replaced only after a yes", asyn
   expect(notice()).toBe("Exported 4 cues to 3 files in /out.");
 });
 
+test("the replace question puts the keyboard on its Replace button", async () => {
+  const backend = new MemoryBackend();
+  backend.seedTable("/out/show.csv", { delimiter: "comma", rows: [["old"]] });
+  const app = await open(backend);
+  const dialog = await start(app);
+  backend.queuePick("/out/show");
+  await app.user.click(exportButton(dialog));
+  const ask = within(await screen.findByRole("dialog", { name: "Replace 1 file?" }));
+  expect(document.activeElement).toBe(ask.getByRole("button", { name: "Replace" }));
+  await app.user.click(ask.getByRole("button", { name: "Keep it" }));
+  // Back in the export dialog the keyboard is in it again, not on the page.
+  const back = screen.getByRole("dialog", { name: "Export Cues" });
+  expect(back.contains(document.activeElement)).toBe(true);
+});
+
 test("a no to replacing keeps those files and reports the rest", async () => {
   const backend = new MemoryBackend();
   const old: Table = { delimiter: "comma", rows: [["old"]] };

@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { MemoryBackend } from "../backend/memory";
 import { DEFAULT_SETTINGS } from "../backend/port";
@@ -284,4 +284,38 @@ test("a rebound key shows on the slot when the file gave it", async () => {
   expect(slotButton(dialog, "Label the cue: M")).toBeTruthy();
   expect(slotButton(dialog, "Drop a cue of type 3: None")).toBeTruthy();
   act(() => undefined);
+});
+
+test("a press anywhere outside the waiting slot ends the wait, so a key typed there is not taken", async () => {
+  const { app, dialog } = await open();
+  await app.user.click(slotButton(dialog, "Label the cue: L"));
+  const small = dialog.getByLabelText("Small step");
+  // Some engines do not move focus on a click, so no blur ends the wait: the press itself must.
+  fireEvent.pointerDown(small);
+  expect(slotButton(dialog, "Label the cue: L")).toBeTruthy();
+  const notPrevented = fireEvent.keyDown(small, { key: "5" });
+  expect(notPrevented).toBe(true);
+  expect(bindings()).toEqual({});
+});
+
+test("a press on the waiting slot itself keeps it waiting", async () => {
+  const { app, dialog } = await open();
+  await app.user.click(slotButton(dialog, "Label the cue: L"));
+  fireEvent.pointerDown(slotButton(dialog, "Label the cue: Press a key…"));
+  await app.user.keyboard("m");
+  expect(bindings()).toEqual({ labelCue: "M" });
+});
+
+test("the release of the key that was taken is not a press of the button", async () => {
+  const { app, dialog } = await open();
+  const button = slotButton(dialog, "Go to the next cue: ↓");
+  await app.user.click(button);
+  fireEvent.keyDown(button, { key: " ", code: "Space" });
+  expect(bindings()).toEqual({ nextCue: "Space", playPause: null });
+  // The release comes after the wait has ended: it must still not reach the button.
+  const notPrevented = fireEvent.keyUp(button, { key: " ", code: "Space" });
+  expect(notPrevented).toBe(false);
+  expect(slotButton(dialog, "Go to the next cue: Space")).toBeTruthy();
+  // Any other release is left alone.
+  expect(fireEvent.keyUp(button, { key: "a", code: "KeyA" })).toBe(true);
 });

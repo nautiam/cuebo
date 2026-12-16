@@ -160,6 +160,9 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   not on every key, so a half-typed number is not kept.
 - The Timeline Breakdown scrolls when there are more cue types than fit.
 - A paste that adds no cue keeps the cues you had selected.
+- Settings > Shortcuts: a click anywhere else ends the wait for a key, also where a click does
+  not move focus; the key that was just taken is not pressed again as it is released. The
+  Replace questions (templates, export) put the keyboard on their Replace button.
 - macOS: *Quit* (Cmd+Q) asks about unsaved changes instead of quitting at once. Not yet
   confirmed on a Mac.
 - Reloading the page inside the app window (F5, Ctrl/Cmd+R, or *Reload* in the

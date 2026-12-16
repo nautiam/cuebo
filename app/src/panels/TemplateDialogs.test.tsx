@@ -73,6 +73,21 @@ test("saving over a template asks first", async () => {
   expect(await backend.loadTemplate("Tour")).toHaveLength(typeNames().length);
 });
 
+test("the replace question puts the keyboard on its Replace button", async () => {
+  const backend = new MemoryBackend();
+  backend.seedTemplate("Tour", [{ name: "Smoke", color: "#112233" }]);
+  const app = await openApp(sampleProject(), backend);
+  const dialog = await fromMenu(app, "Save Template…");
+  await app.user.type(dialog.getByRole("textbox", { name: "Template name" }), "Tour");
+  await app.user.keyboard("{Enter}");
+  const confirm = within(await screen.findByRole("dialog", { name: "Replace the template Tour?" }));
+  const replace = confirm.getByRole("button", { name: "Replace" });
+  expect(document.activeElement).toBe(replace);
+  await app.user.keyboard("{Enter}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(await backend.loadTemplate("Tour")).toHaveLength(typeNames().length);
+});
+
 test("a name the system cannot store is refused with the reason", async () => {
   const backend = new MemoryBackend();
   const app = await openApp(sampleProject(), backend);

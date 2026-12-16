@@ -228,6 +228,7 @@ function ExportForm() {
   if (asking) {
     return (
       <Modal
+        key="replace"
         title={t("export.replaceTitle", { count: asking.clash.length })}
         onCancel={() => keep(asking)}
         actions={
@@ -258,6 +259,7 @@ function ExportForm() {
 
   return (
     <Modal
+      key="export"
       title={t("export.title")}
       onCancel={() => {
         if (!busy) close();
