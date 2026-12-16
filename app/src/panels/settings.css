@@ -295,3 +295,23 @@
   color: var(--danger);
   overflow-wrap: anywhere;
 }
+
+.settings-subtitle {
+  margin: var(--space-3) 0 0;
+  color: var(--text-dim);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+fieldset.settings-radios {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+fieldset.settings-radios legend {
+  padding: 0;
+  margin-bottom: var(--space-1);
+  color: var(--text-dim);
+  font-size: var(--text-sm);
+}
