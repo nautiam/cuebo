@@ -182,3 +182,42 @@ export function setTrackTiming(
     ),
   };
 }
+
+export function setTrackLtcChannels(
+  doc: ProjectDocument,
+  id: string,
+  channels: readonly number[],
+): ProjectDocument {
+  const wanted = [...new Set(channels)].sort((a, b) => a - b);
+  const current = doc.tracks.find((track) => track.id === id);
+  if (!current || current.ltcChannels.join() === wanted.join()) return doc;
+  return updateTrack(doc, id, (track) => ({ ...track, ltcChannels: wanted }));
+}
+
+export interface LtcApply {
+  trackId: string;
+  /** Left as it is when not given: a rate Cuebo does not offer is never set. */
+  rate?: FrameRate;
+  offsetFrames?: number;
+  ltcChannels: readonly number[];
+}
+
+/** Rate, offset and the channels set aside, together; a new rate moves the cues as TrackDialog does. */
+export function applyLtcFromFiles(
+  doc: ProjectDocument,
+  specs: readonly LtcApply[],
+): ProjectDocument {
+  return specs.reduce((next, spec) => {
+    const track = next.tracks.find((one) => one.id === spec.trackId);
+    if (!track) return next;
+    let timed = next;
+    if (spec.rate !== undefined || spec.offsetFrames !== undefined) {
+      timed = setTrackTiming(next, spec.trackId, {
+        frameRate: spec.rate ?? track.frameRate,
+        offsetFrames: spec.offsetFrames ?? track.offsetFrames,
+        preRollSeconds: track.preRollSeconds,
+      });
+    }
+    return setTrackLtcChannels(timed, spec.trackId, spec.ltcChannels);
+  }, doc);
+}

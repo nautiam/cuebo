@@ -16,6 +16,10 @@ interface UiState {
   loadTemplateOpen: boolean;
   importOpen: boolean;
   exportOpen: boolean;
+  /** Audio files added and waiting for the answer to "does this media have LTC?". */
+  ltcAsk: { paths: string[] } | null;
+  /** The tracks whose files the LTC dialog reads. */
+  ltcDialog: { trackIds: string[] } | null;
 }
 
 /** Which dialog is open. Kept outside the panels so keyboard shortcuts can open them too. */
@@ -31,6 +35,8 @@ export const useUi = create<UiState>(() => ({
   loadTemplateOpen: false,
   importOpen: false,
   exportOpen: false,
+  ltcAsk: null,
+  ltcDialog: null,
 }));
 
 export function closeDialogs(): void {
@@ -46,5 +52,7 @@ export function closeDialogs(): void {
     loadTemplateOpen: false,
     importOpen: false,
     exportOpen: false,
+    ltcAsk: null,
+    ltcDialog: null,
   });
 }

@@ -42,6 +42,9 @@ interface DocumentState {
   removeTrack(id: string): void;
   setTrackTiming(id: string, timing: tracks.TrackTiming): void;
   setTrackEndOfTrack(id: string, value: EndOfTrack | null): void;
+  setTrackLtcChannels(id: string, channels: readonly number[]): void;
+  /** Rate, offset and the channels set aside for several tracks, as one undo step. */
+  applyLtcFromFiles(specs: readonly tracks.LtcApply[]): void;
   /** Several changes as one undo step. */
   change(edit: (document: ProjectDocument) => ProjectDocument): void;
 
@@ -135,6 +138,8 @@ const REFUSED = {
   removeTrack: () => undefined,
   setTrackTiming: () => undefined,
   setTrackEndOfTrack: () => undefined,
+  setTrackLtcChannels: () => undefined,
+  applyLtcFromFiles: () => undefined,
   change: () => undefined,
   addCueType: () => null,
   renameCueType: () => undefined,
@@ -238,6 +243,9 @@ function build(set: SetState, get: () => DocumentState): DocumentState {
     moveTrack: (id, toIndex) => edit((document) => tracks.moveTrack(document, id, toIndex)),
     removeTrack: (id) => edit((document) => tracks.removeTrack(document, id)),
     setTrackTiming: (id, timing) => edit((document) => tracks.setTrackTiming(document, id, timing)),
+    setTrackLtcChannels: (id, channels) =>
+      edit((document) => tracks.setTrackLtcChannels(document, id, channels)),
+    applyLtcFromFiles: (specs) => edit((document) => tracks.applyLtcFromFiles(document, specs)),
     setTrackEndOfTrack: (id, value) =>
       edit((document) => tracks.setTrackEndOfTrack(document, id, value)),
     change: edit,

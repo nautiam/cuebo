@@ -336,6 +336,40 @@ function TrackForm({ track }: { track: Track | undefined }) {
           ))}
         </select>
       </label>
+
+      {track ? (
+        <div className="field">
+          {t("trackDialog.ltcInFile")}
+          <span>
+            {track.ltcChannels.length === 0
+              ? t("trackDialog.ltcNone")
+              : track.ltcChannels
+                  .map((channel) => t("trackDialog.ltcChannel", { channel: channel + 1 }))
+                  .join(", ")}
+          </span>
+          <div>
+            <button
+              type="button"
+              className="button"
+              // The track's fields are read again after the LTC dialog, so this one closes first.
+              onClick={() =>
+                useUi.setState({ trackDialog: null, ltcDialog: { trackIds: [track.id] } })
+              }
+            >
+              {t("trackDialog.readLtc")}
+            </button>
+            {track.ltcChannels.length > 0 ? (
+              <button
+                type="button"
+                className="button"
+                onClick={() => useDocument.getState().setTrackLtcChannels(track.id, [])}
+              >
+                {t("trackDialog.useAsMusic")}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
     </Modal>
   );
 }

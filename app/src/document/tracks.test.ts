@@ -12,6 +12,7 @@ import { newProject, TRACK_COLORS } from "./defaults";
 import { useDocument } from "./store";
 import {
   addTrack,
+  applyLtcFromFiles,
   duplicateTrack,
   moveTrack,
   offsetAtRate,
@@ -19,6 +20,7 @@ import {
   renameTrack,
   setTrackColor,
   setTrackEndOfTrack,
+  setTrackLtcChannels,
   setTrackMedia,
   setTrackTiming,
   trackNameFromPath,
@@ -317,4 +319,44 @@ test("a duplicate sits after the original with its cues under new ids", () => {
   expect(copied.some((c) => ["a", "b", "c"].includes(c.id))).toBe(false);
   expect(result.doc.cues.filter((c) => c.trackId !== result.id)).toEqual(doc.cues);
   expect(duplicateTrack(doc, "nope", "x", newId).doc).toBe(doc);
+});
+
+test("the channels set aside are sorted, without repeats, and a same set is no change", () => {
+  const newId = ids();
+  const doc = addTrack(
+    newProject(newId),
+    { mediaPath: "/a/b.wav", frameRate: "30", preRollSeconds: 0 },
+    newId,
+  );
+  const id = doc.tracks[0]?.id ?? "";
+  expect(doc.tracks[0]?.ltcChannels).toEqual([]);
+  const set = setTrackLtcChannels(doc, id, [2, 0, 2]);
+  expect(set.tracks[0]?.ltcChannels).toEqual([0, 2]);
+  expect(setTrackLtcChannels(set, id, [2, 0])).toBe(set);
+  expect(setTrackLtcChannels(set, "nope", [1])).toBe(set);
+});
+
+test("applying LTC from files sets rate, offset and channels, and keeps the cues in the music", () => {
+  const newId = ids();
+  let doc = addTrack(
+    newProject(newId),
+    { mediaPath: "/a/b.wav", frameRate: "30", preRollSeconds: 3 },
+    newId,
+  );
+  const id = doc.tracks[0]?.id ?? "";
+  doc = { ...doc, cues: [cue("c1", id, 30, doc.cueTypes[0]?.id ?? "")] };
+  const applied = applyLtcFromFiles(doc, [
+    { trackId: id, rate: "25", offsetFrames: 90_000, ltcChannels: [1] },
+    { trackId: "gone", rate: "24", ltcChannels: [0] },
+  ]);
+  expect(applied.tracks[0]).toMatchObject({
+    frameRate: "25",
+    offsetFrames: 90_000,
+    preRollSeconds: 3,
+    ltcChannels: [1],
+  });
+  expect(applied.cues[0]?.frame).toBe(25);
+  // With no rate or offset only the channels change.
+  const only = applyLtcFromFiles(applied, [{ trackId: id, ltcChannels: [] }]);
+  expect(only.tracks[0]).toMatchObject({ frameRate: "25", offsetFrames: 90_000, ltcChannels: [] });
 });

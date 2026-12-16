@@ -57,7 +57,10 @@
     "seconds_other": "{{count}} giây",
     "mono": "mono",
     "stereo": "stereo",
-    "channels": "{{count}} kênh"
+    "channels": "{{count}} kênh",
+    "ltcHint": "Kênh {{channel}} có LTC: {{timecode}}, {{fps}} fps",
+    "ltcHintOther": "Kênh {{channel}} có LTC {{fps}} fps, không phải frame rate Cuebo có",
+    "ltcUse": "Dùng timecode này…"
   },
   "endOfTrack": {
     "label": "Khi hết track",
@@ -163,7 +166,12 @@
     "delete": "Xóa",
     "deleteConfirm_one": "Xóa {{name}} cùng {{count}} cue của nó?",
     "deleteConfirm_other": "Xóa {{name}} cùng {{count}} cue của nó?",
-    "deleteConfirmNoCues": "Xóa {{name}}?"
+    "deleteConfirmNoCues": "Xóa {{name}}?",
+    "ltcInFile": "LTC trong file",
+    "ltcNone": "Không có",
+    "ltcChannel": "Kênh {{channel}}",
+    "readLtc": "Đọc LTC…",
+    "useAsMusic": "Dùng lại kênh này làm nhạc"
   },
   "relink": {
     "title": "Chỉ lại file nhạc của {{name}}",
@@ -534,5 +542,27 @@
     "done": "Đã ghi {{name}}.",
     "exists": "Đã có một file tên {{name}}. Hãy chọn tên khác.",
     "tooLarge": "File sẽ vượt 4 GB, quá mức một file WAV chứa được."
+  },
+  "ltcAsk": {
+    "title": "Media này có LTC ghi sẵn không?",
+    "yes": "Có LTC",
+    "no": "Không có LTC",
+    "body": "LTC là timecode ghi thành tiếng trên một kênh của file. Cuebo đọc được nó và lấy frame rate và offset từ đó. Câu trả lời áp dụng cho mọi file vừa thêm."
+  },
+  "ltc": {
+    "title": "Timecode trong file",
+    "reading": "Đang đọc file…",
+    "error": "Không đọc được file này.",
+    "none": "Không thấy LTC",
+    "found": "Kênh {{channel}}: {{timecode}}, {{fps}} fps, offset {{offset}}",
+    "use": "Dùng cho {{name}}",
+    "takeOut": "Tắt kênh LTC khỏi nhạc và dạng sóng",
+    "apply": "Áp dụng",
+    "cancel": "Hủy",
+    "jump": "Timecode nhảy ở {{at}}: offset chỉ đúng cho đoạn trước đó.",
+    "dropout": "LTC rớt rồi trở lại đúng chỗ: offset vẫn đúng.",
+    "phase": "Biên khung của LTC lệch {{ms}} ms so với biên khung của Cuebo.",
+    "unsupported": "{{fps}} fps không phải frame rate Cuebo có: frame rate và offset được giữ nguyên.",
+    "allLtc": "Mọi kênh đều là LTC: nhạc sẽ im."
   }
 }
