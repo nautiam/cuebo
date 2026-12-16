@@ -1,6 +1,7 @@
 //! The real output device, through cpal.
 
 use std::any::Any;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -65,6 +66,55 @@ fn device_name(device: &Device) -> String {
             .map(|id| id.to_string())
             .unwrap_or_else(|_| "unknown device".to_string()),
     }
+}
+
+/// Names repeated in `devices` get the device's id, or failing that their place among the
+/// devices of that name, so `set_device` can tell them apart.
+pub(crate) fn unique_names(devices: &[(String, Option<String>)]) -> Vec<String> {
+    let count = |names: &[String], name: &str| names.iter().filter(|n| *n == name).count();
+    let trimmed: Vec<String> = devices
+        .iter()
+        .map(|(name, _)| name.trim().to_string())
+        .collect();
+    let mut seen = HashMap::<&str, usize>::new();
+    let with_ids: Vec<String> = devices
+        .iter()
+        .zip(&trimmed)
+        .map(|((_, id), name)| {
+            let place = seen.entry(name).and_modify(|n| *n += 1).or_insert(1);
+            match id {
+                _ if count(&trimmed, name) == 1 => name.clone(),
+                Some(id) => format!("{name} ({id})"),
+                None => format!("{name} #{place}"),
+            }
+        })
+        .collect();
+    let mut seen = HashMap::<&str, usize>::new();
+    with_ids
+        .iter()
+        .map(|name| {
+            let place = seen.entry(name).and_modify(|n| *n += 1).or_insert(1);
+            if count(&with_ids, name) == 1 {
+                name.clone()
+            } else {
+                format!("{name} #{place}")
+            }
+        })
+        .collect()
+}
+
+fn device_id(device: &Device) -> Option<String> {
+    device.id().ok().map(|id| id.id().to_string())
+}
+
+/// Every output device with its unique name.
+fn named_devices(host: &cpal::Host) -> Result<Vec<(Device, String)>, cpal::Error> {
+    let devices: Vec<Device> = host.output_devices()?.collect();
+    let names: Vec<(String, Option<String>)> = devices
+        .iter()
+        .map(|device| (device_name(device), device_id(device)))
+        .collect();
+    Ok(devices.into_iter().zip(unique_names(&names)).collect())
 }
 
 /// Runs `$call` with the type alias `$t` set to the sample type of `$format`.
@@ -168,19 +218,19 @@ impl Devices for Cpal {
         let host = cpal::default_host();
         let default = host
             .default_output_device()
-            .map(|device| device_name(&device));
-        let Ok(devices) = host.output_devices() else {
+            .and_then(|device| device_id(&device));
+        let Ok(devices) = named_devices(&host) else {
             return Vec::new();
         };
         devices
-            .map(|device| {
-                let name = device_name(&device);
+            .into_iter()
+            .map(|(device, name)| {
                 let channels = device
                     .supported_output_configs()
                     .map(|configs| configs.map(|config| config.channels()).max().unwrap_or(0))
                     .unwrap_or(0);
                 DeviceInfo {
-                    is_default: default.as_deref() == Some(name.as_str()),
+                    is_default: default.is_some() && device_id(&device) == default,
                     name,
                     channels,
                 }
@@ -195,19 +245,31 @@ impl Devices for Cpal {
         make: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem> {
         let host = cpal::default_host();
-        let device = match name {
-            None => host.default_output_device().ok_or(Problem::NoDevice)?,
+        let list_error = |error: cpal::Error| Problem::DeviceOpen(error.to_string());
+        let (device, label) = match name {
+            None => {
+                let device = host.default_output_device().ok_or(Problem::NoDevice)?;
+                let id = device_id(&device);
+                // The default device's own entry in the list, so the name reads the same there.
+                let label = named_devices(&host)
+                    .ok()
+                    .and_then(|devices| {
+                        devices
+                            .into_iter()
+                            .find(|(listed, _)| id.is_some() && device_id(listed) == id)
+                    })
+                    .map(|(_, label)| label)
+                    .unwrap_or_else(|| device_name(&device).trim().to_string());
+                (device, label)
+            }
             Some(name) => {
-                let devices: Vec<Device> = host
-                    .output_devices()
-                    .map_err(|error| Problem::DeviceOpen(error.to_string()))?
-                    .collect();
+                let devices = named_devices(&host).map_err(list_error)?;
                 if devices.is_empty() {
                     return Err(Problem::NoDevice);
                 }
                 devices
                     .into_iter()
-                    .find(|device| device_name(device) == name)
+                    .find(|(_, label)| label == name)
                     .ok_or_else(|| {
                         Problem::DeviceOpen(format!("no output device is named {name}"))
                     })?
@@ -248,7 +310,7 @@ impl Devices for Cpal {
         let stream: Box<dyn Any> = Box::new(stream);
         Ok(Opened {
             info: OpenDevice {
-                name: device_name(&device),
+                name: label,
                 channels,
                 sample_rate: rate,
             },
@@ -314,6 +376,43 @@ mod tests {
             candidate(128, F32, 48_000, 48_000),
         ];
         assert_eq!(pick_config(&candidates, 48_000), Some((1, 48_000)));
+    }
+
+    fn named(list: &[(&str, Option<&str>)]) -> Vec<String> {
+        let devices: Vec<(String, Option<String>)> = list
+            .iter()
+            .map(|(name, id)| (name.to_string(), id.map(str::to_string)))
+            .collect();
+        unique_names(&devices)
+    }
+
+    #[test]
+    fn repeated_names_get_their_id_and_unique_ones_stay() {
+        let names = named(&[
+            ("sof-hda-dsp, ", Some("hw:CARD=sofhdadsp,DEV=0")),
+            ("PipeWire Sound Server", Some("pipewire")),
+            ("sof-hda-dsp, ", Some("hw:CARD=sofhdadsp,DEV=1")),
+        ]);
+        assert_eq!(
+            names,
+            [
+                "sof-hda-dsp, (hw:CARD=sofhdadsp,DEV=0)",
+                "PipeWire Sound Server",
+                "sof-hda-dsp, (hw:CARD=sofhdadsp,DEV=1)",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_repeated_name_without_an_id_gets_its_place() {
+        let names = named(&[("x", None), ("x", Some("b")), ("y", None), ("x", None)]);
+        assert_eq!(names, ["x #1", "x (b)", "y", "x #3"]);
+    }
+
+    #[test]
+    fn names_stay_unique_when_ids_repeat() {
+        let names = named(&[("x", Some("a")), ("x", Some("a")), ("x", Some("c"))]);
+        assert_eq!(names, ["x (a) #1", "x (a) #2", "x (c)"]);
     }
 
     #[test]

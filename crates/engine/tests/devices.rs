@@ -43,7 +43,8 @@ impl Devices for Fake {
     fn list(&self) -> Vec<DeviceInfo> {
         vec![DeviceInfo {
             name: "fake".into(),
-            channels: CHANNELS as u16,
+            // What a busy pcm reports while open.
+            channels: 0,
             is_default: true,
         }]
     }
@@ -243,4 +244,16 @@ fn play_in_silence_tries_the_chosen_device_once() {
     );
     assert_eq!(fake.opens.load(Ordering::SeqCst), 2);
     assert!(engine.status().device.is_none());
+}
+
+#[test]
+fn the_open_device_lists_the_channels_it_opened_with() {
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
+    let engine = start(&fake, &rates);
+    engine.set_device(None);
+    assert_eq!(engine.devices()[0].channels, CHANNELS as u16);
+    fake.unplugged.store(true, Ordering::SeqCst);
+    engine.set_device(Some("elsewhere"));
+    assert!(engine.status().device.is_none());
+    assert_eq!(engine.devices()[0].channels, 0);
 }

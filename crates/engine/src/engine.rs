@@ -113,6 +113,36 @@ const RETURN_QUEUE: usize = 64;
 const HALT_WAIT: Duration = Duration::from_millis(100);
 /// A device that has not asked for audio for this long is taken as gone.
 const DEVICE_SILENCE: Duration = Duration::from_secs(2);
+/// A gap this long between two ticks means the control thread itself was held up.
+const CONTROL_STALL: Duration = Duration::from_millis(500);
+
+/// Finds a device that stopped asking for audio.
+struct Watchdog {
+    callbacks: u64,
+    moved_at: Instant,
+    ticked_at: Instant,
+}
+
+impl Watchdog {
+    fn new(now: Instant) -> Self {
+        Watchdog {
+            callbacks: 0,
+            moved_at: now,
+            ticked_at: now,
+        }
+    }
+
+    fn check(&mut self, callbacks: u64, now: Instant) -> bool {
+        let stalled = now.saturating_duration_since(self.ticked_at) > CONTROL_STALL;
+        self.ticked_at = now;
+        if callbacks != self.callbacks || stalled {
+            self.callbacks = callbacks;
+            self.moved_at = now;
+            return false;
+        }
+        now.saturating_duration_since(self.moved_at) >= DEVICE_SILENCE
+    }
+}
 
 /// What the audio side publishes after every render, read without locks.
 pub(crate) struct Shared {
@@ -490,7 +520,14 @@ impl Engine {
     }
 
     pub fn devices(&self) -> Vec<DeviceInfo> {
-        self.devices.list()
+        let mut devices = self.devices.list();
+        // A device that is open may list no channels at all, as a busy ALSA pcm does.
+        if let Some(open) = self.status().device {
+            for device in devices.iter_mut().filter(|device| device.name == open.name) {
+                device.channels = open.channels;
+            }
+        }
+        devices
     }
 
     /// `None`: the system's default. Returns once the device is open, or the engine is back
@@ -620,8 +657,7 @@ struct Control {
     mtc: Option<MtcSender>,
     mtc_state: OutputState,
     status: EngineStatus,
-    /// Callbacks counted when they last moved, to find a device that went quiet.
-    watch: (u64, Instant),
+    watch: Watchdog,
     /// Starts as the state the engine starts in, which is no change to report.
     reported: Option<TransportState>,
     reported_at: Instant,
@@ -669,7 +705,7 @@ impl Control {
             mtc: None,
             mtc_state: OutputState::Off,
             status: parts.status,
-            watch: (0, epoch),
+            watch: Watchdog::new(epoch),
             reported,
             reported_at: epoch,
         };
@@ -889,7 +925,7 @@ impl Control {
         self.commands_sent = 0;
         self.backlog.clear();
         self.seek = None;
-        self.watch = (0, Instant::now());
+        self.watch = Watchdog::new(Instant::now());
         if let Some((music, ltc)) = self.gains {
             self.send(Command::Gains { music, ltc });
         }
@@ -1172,12 +1208,8 @@ impl Control {
         if let Some(why) = device.health.lost() {
             return Some(why);
         }
-        let callbacks = device.health.callbacks();
-        if callbacks != self.watch.0 {
-            self.watch = (callbacks, Instant::now());
-            return None;
-        }
-        (self.watch.1.elapsed() >= DEVICE_SILENCE)
+        self.watch
+            .check(device.health.callbacks(), Instant::now())
             .then(|| "the device stopped asking for audio".to_string())
     }
 
@@ -1278,4 +1310,47 @@ fn rate_problem(file_rate: u32, track_rate: u32) -> Problem {
     Problem::Media(format!(
         "the file is {file_rate} Hz but the track says {track_rate} Hz"
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn quiet_until_gone(watchdog: &mut Watchdog, from: Instant, step: Duration) -> Duration {
+        let mut at = from;
+        while !watchdog.check(5, at) {
+            at += step;
+            assert!(at - from < Duration::from_secs(60));
+        }
+        at - from
+    }
+
+    #[test]
+    fn a_quiet_device_is_gone_after_two_seconds() {
+        let start = Instant::now();
+        let mut watchdog = Watchdog::new(start);
+        assert!(!watchdog.check(5, start));
+        let quiet = quiet_until_gone(&mut watchdog, start, CONTROL_TICK);
+        assert!(quiet >= DEVICE_SILENCE && quiet < DEVICE_SILENCE + 2 * CONTROL_TICK);
+    }
+
+    #[test]
+    fn a_stalled_control_thread_is_not_a_lost_device() {
+        let start = Instant::now();
+        let mut watchdog = Watchdog::new(start);
+        assert!(!watchdog.check(5, start));
+        let woke = start + Duration::from_secs(3);
+        assert!(!watchdog.check(5, woke));
+        let quiet = quiet_until_gone(&mut watchdog, woke, CONTROL_TICK);
+        assert!(quiet >= DEVICE_SILENCE);
+    }
+
+    #[test]
+    fn callbacks_moving_keep_the_device() {
+        let start = Instant::now();
+        let mut watchdog = Watchdog::new(start);
+        for tick in 0..1_000u32 {
+            assert!(!watchdog.check(u64::from(tick), start + CONTROL_TICK * tick));
+        }
+    }
 }
