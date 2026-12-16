@@ -249,7 +249,8 @@ test("the TypeScript model has the same keys as the Rust fixture", () => {
   if (!track?.media.main) throw new Error("no track");
 
   expect(keys(doc)).toEqual(keys(fixture).filter((k) => k !== "format" && k !== "schemaVersion"));
-  expect(keys(track)).toEqual(keys(fixture.tracks[0]));
+  // The version 4 fixture (W1, Task 2) will carry ltcChannels itself; until then it is added here.
+  expect(keys(track)).toEqual([...keys(fixture.tracks[0]), "ltcChannels"].sort());
   expect(keys(track.media)).toEqual(keys(fixture.tracks[0].media));
   expect(keys(track.media.main)).toEqual(keys(fixture.tracks[0].media.main));
   expect(keys(doc.cueTypes[0] ?? {})).toEqual(keys(fixture.cueTypes[0]));

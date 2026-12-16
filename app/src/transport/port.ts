@@ -22,6 +22,7 @@ export interface LoadedTrack {
   mediaPath: string | null;
   frameRate: FrameRate;
   offsetFrames: number;
+  ltcChannels: number[];
 }
 
 /** The playhead. The UI only talks to this; the audio engine will be one implementation. */

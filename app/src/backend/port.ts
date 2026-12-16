@@ -17,6 +17,8 @@ export interface Track {
   preRollSeconds: number;
   /** null follows Settings > Tracks. */
   endOfTrack: EndOfTrack | null;
+  /** Channels of the audio file that carry LTC, counted from 0; left out of the music. */
+  ltcChannels: number[];
 }
 
 /** "advance" goes to the next track and waits at the start of its pre-roll. */
@@ -72,6 +74,17 @@ export interface OpenedProject {
   backupOf: string | null;
 }
 
+/** LTC found in the first seconds of a file, as the waveform is read. */
+export interface LtcHint {
+  /** From 0. */
+  channel: number;
+  /** The first timecode seen, as a frame number of the day at `rate`; 0 when there is no `rate`. */
+  frame: number;
+  /** null when the speed is not one Cuebo offers. */
+  rate: FrameRate | null;
+  measuredFps: number;
+}
+
 export interface MediaAnalysis {
   sampleRate: number;
   channels: number;
@@ -79,6 +92,44 @@ export interface MediaAnalysis {
   framesPerBucket: number;
   min: Float32Array;
   max: Float32Array;
+  /** Looked for only when no channel is left out. */
+  ltcHint: LtcHint | null;
+}
+
+export interface LtcRunInfo {
+  startSample: number;
+  /** `HH:MM:SS:FF`, or `HH:MM:SS;FF` for drop-frame. */
+  timecode: string;
+  frames: number;
+}
+
+export interface LtcOffsetSuggestion {
+  /** The timecode at the first sample of the file, in frames at `rate`. */
+  offsetFrames: number;
+  /** The file's frame edge minus Cuebo's, in samples. */
+  phaseSamples: number;
+  consistent: boolean;
+  /** Where the timecode jumps: the first sample of each run whose offset differs. */
+  jumps: number[];
+}
+
+export interface LtcChannelReport {
+  channel: number;
+  rate: FrameRate | null;
+  measuredFps: number;
+  dropFrame: boolean;
+  frames: number;
+  truncated: boolean;
+  runs: LtcRunInfo[];
+  suggestion: LtcOffsetSuggestion | null;
+}
+
+export interface LtcReport {
+  sampleRate: number;
+  channels: number;
+  /** false when the scan gave up before the end of the file. */
+  complete: boolean;
+  found: LtcChannelReport[];
 }
 
 export type NudgeUnit = "frames" | "seconds";
@@ -257,6 +308,7 @@ export interface EngineTrack {
   preRollSamples: number;
   frameRate: FrameRate;
   offsetFrames: number;
+  ltcChannels: number[];
 }
 
 export interface EngineTransportState {
@@ -316,7 +368,10 @@ export interface Backend {
   openProject(path: string): Promise<OpenedProject>;
   /** With "create", a file already at `path` is left alone and the call fails with `exists`. */
   saveProject(path: string, project: ProjectDocument, mode?: "replace" | "create"): Promise<void>;
-  analyzeMedia(path: string): Promise<MediaAnalysis>;
+  /** `excludeChannels` are left out of the waveform; with none, the start is searched for LTC. */
+  analyzeMedia(path: string, excludeChannels?: number[]): Promise<MediaAnalysis>;
+  /** Reads the whole file for LTC; none found is an empty `found`, not an error. */
+  scanLtc(path: string): Promise<LtcReport>;
   /** Writes `<name> <stamp>.cuebo` in the backup folder; resolves to the path written. */
   backupProject(name: string, stamp: string, project: ProjectDocument): Promise<string>;
   /** The folder backups go to now: the chosen one, or the default one. */

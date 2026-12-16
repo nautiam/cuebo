@@ -60,6 +60,7 @@ export function addTrack(
     offsetFrames: 0,
     preRollSeconds: input.preRollSeconds,
     endOfTrack: null,
+    ltcChannels: [],
   };
   return { ...doc, tracks: [...doc.tracks, track] };
 }

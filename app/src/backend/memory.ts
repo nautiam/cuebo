@@ -7,6 +7,8 @@ import {
   DEFAULT_SETTINGS,
   fileNameOf,
   joinPath,
+  type LtcHint,
+  type LtcReport,
   type MediaAnalysis,
   type MediaSlot,
   type MediaStatus,
@@ -86,6 +88,7 @@ function syntheticAnalysis(path: string): MediaAnalysis {
     framesPerBucket: BUCKET_FRAMES,
     min,
     max,
+    ltcHint: null,
   };
 }
 
@@ -104,6 +107,9 @@ export class MemoryBackend implements Backend {
     [];
   private saveFailure: BackendError | null = null;
   private media = new Map<string, MediaAnalysis | BackendError>();
+  private ltcHints = new Map<string, LtcHint>();
+  private ltcReports = new Map<string, LtcReport>();
+  private analysisLog: [string, number[]][] = [];
   private missingMedia = new Set<string>();
   private tables = new Map<string, Table | BackendError>();
   private boms = new Map<string, boolean>();
@@ -194,6 +200,21 @@ export class MemoryBackend implements Backend {
     this.exportFailure = error;
   }
 
+  /** What `analyzeMedia` finds at the start of `path` when no channel is left out. */
+  seedLtcHint(path: string, hint: LtcHint): void {
+    this.ltcHints.set(path, hint);
+  }
+
+  /** What `scanLtc` returns for `path`; with none given the file has no LTC. */
+  seedLtcReport(path: string, report: LtcReport): void {
+    this.ltcReports.set(path, structuredClone(report));
+  }
+
+  /** Every `analyzeMedia` call: the path and the channels left out, in order. */
+  analyses(): [string, number[]][] {
+    return structuredClone(this.analysisLog);
+  }
+
   seedMedia(path: string, result: MediaAnalysis | BackendError): void {
     this.media.set(path, result);
   }
@@ -222,6 +243,8 @@ export class MemoryBackend implements Backend {
     if (!stored) throw { code: "io", message: `No such file: ${path}` } satisfies BackendError;
     if ("code" in stored) throw stored;
     const project = structuredClone(stored);
+    // A file from before the field has none.
+    for (const track of project.tracks) track.ltcChannels ??= [];
     const media: MediaStatus[] = [];
     for (const track of project.tracks) {
       for (const slot of SLOTS) {
@@ -325,11 +348,22 @@ export class MemoryBackend implements Backend {
     );
   }
 
-  async analyzeMedia(path: string): Promise<MediaAnalysis> {
+  async analyzeMedia(path: string, excludeChannels: number[] = []): Promise<MediaAnalysis> {
+    this.analysisLog.push([path, [...excludeChannels]]);
     const seeded = this.media.get(path);
-    if (!seeded) return syntheticAnalysis(path);
     if (isError(seeded)) throw seeded;
-    return seeded;
+    const analysis = seeded ?? syntheticAnalysis(path);
+    // As the engine: with channels left out it does not look for LTC.
+    const ltcHint = excludeChannels.length === 0 ? (this.ltcHints.get(path) ?? null) : null;
+    return { ...analysis, ltcHint };
+  }
+
+  async scanLtc(path: string): Promise<LtcReport> {
+    const seeded = this.ltcReports.get(path);
+    if (seeded) return structuredClone(seeded);
+    const seededMedia = this.media.get(path);
+    const media = seededMedia && !isError(seededMedia) ? seededMedia : syntheticAnalysis(path);
+    return { sampleRate: media.sampleRate, channels: media.channels, complete: false, found: [] };
   }
 
   async loadSettings(): Promise<Settings> {

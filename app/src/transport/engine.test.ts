@@ -67,6 +67,7 @@ const track: LoadedTrack = {
   mediaPath: "/music/a.wav",
   frameRate: "30",
   offsetFrames: 108000,
+  ltcChannels: [],
 };
 
 let clock = 0;
@@ -91,6 +92,14 @@ function playing(fake: ReturnType<typeof setup>, positionSamples?: number) {
 
 beforeEach(() => {
   useEngineStatus.setState({ status: null });
+});
+
+test("the channels the file keeps LTC on go to the engine with the track", () => {
+  const { transport, sent } = setup(null);
+  transport.load({ ...track, ltcChannels: [1, 3] });
+  expect(sent.at(-1)).toMatchObject(["load", 1, { id: "a", ltcChannels: [1, 3] }]);
+  transport.setNext({ ...nextOne, ltcChannels: [2] }, "playNext");
+  expect(sent.at(-1)).toMatchObject(["next", { id: "b", ltcChannels: [2] }, "playNext"]);
 });
 
 test("load puts the playhead at the pre-roll start and sends the track", () => {
@@ -392,6 +401,7 @@ const nextOne: LoadedTrack = {
   mediaPath: "/music/b.wav",
   frameRate: "25",
   offsetFrames: 90000,
+  ltcChannels: [],
 };
 
 test("sends the next track and its end action", () => {

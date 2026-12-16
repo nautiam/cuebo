@@ -15,6 +15,7 @@ function silence(sampleRate: number, seconds: number): MediaAnalysis {
     framesPerBucket: 256,
     min: new Float32Array(buckets),
     max: new Float32Array(buckets),
+    ltcHint: null,
   };
 }
 
