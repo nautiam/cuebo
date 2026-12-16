@@ -20,6 +20,7 @@ Early, and not ready for a show. The app has no release yet; test builds come fr
 | Timecode output (LTC, MIDI Timecode, Art-Net) | In the code; not yet tried on real Windows and Mac hardware |
 | Cue types and cues: drop, drag, label, number, fade, solo, lock, hide, cut and paste, Go to Cue, Timeline Breakdown | Works |
 | Templates of cue types, CSV and TAB import and export, automatic backups | Works |
+| What a track does at its end (stop, play the next, go to the next and wait), the next track read ahead, Show Mode | In the code; not yet tried on real Windows and Mac hardware |
 
 What comes next is in the [roadmap](docs/roadmap.md).
 
@@ -44,14 +45,16 @@ What comes next is in the [roadmap](docs/roadmap.md).
 
    - Windows: SmartScreen says it protected your PC. Choose *More info*, then
      *Run anyway*.
-   - macOS: open the `.dmg`, drag Cuebo to Applications, then remove the quarantine flag
-     once, in Terminal:
+   - macOS: open the `.dmg` and drag Cuebo to Applications. Gatekeeper refuses to open
+     an unsigned app by a double click: Control-click (right-click) Cuebo, choose *Open*,
+     then *Open* again in the question. Or remove the quarantine flag once, in Terminal:
 
      ```
      xattr -d com.apple.quarantine /Applications/Cuebo.app
      ```
 
-   - Linux: install the `.deb` or `.rpm`, or `chmod +x` the AppImage and run it.
+   - Linux: install the `.deb` (`sudo apt install ./<file>.deb`) or the `.rpm`, or `chmod +x`
+     the AppImage and run it.
 
 3. **Make a project.** Choose *New Project*, drop a few audio files on the window (wav,
    mp3, flac, m4a, aac, ogg), and save. The [user guide](docs/user-guide.md) covers the

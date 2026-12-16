@@ -3,9 +3,10 @@
 Tiếng Việt: [vi/huong-dan-su-dung.md](vi/huong-dan-su-dung.md).
 
 This guide covers the test builds from `main`. Cuebo is early and not ready for a show:
-it plays a track through one audio device, places cues on it, and sends timecode as LTC,
-MIDI Timecode and Art-Net, but these builds have not yet been tried on real Windows or
-Mac hardware. What comes next is in the [roadmap](roadmap.md).
+it plays tracks through one audio device, places cues on them, carries on from one track
+to the next, locks the project while a show runs, and sends timecode as LTC, MIDI
+Timecode and Art-Net, but these builds have not yet been tried on real Windows or Mac
+hardware. What comes next is in the [roadmap](roadmap.md).
 
 - [Install](#install)
 - [The start screen](#the-start-screen)
@@ -16,6 +17,7 @@ Mac hardware. What comes next is in the [roadmap](roadmap.md).
 - [The waveform](#the-waveform)
 - [Playback and the clock](#playback-and-the-clock)
 - [Sound and timecode out](#sound-and-timecode-out)
+- [Running a show](#running-a-show)
 - [Cue types](#cue-types)
 - [Backups](#backups)
 - [Undo and redo](#undo-and-redo)
@@ -137,6 +139,7 @@ track dialog:
 | **Frame rate** | 24, 25, 29.97 drop-frame or 30. |
 | **Offset** | The timecode of the first sample of the audio, written `HH:MM:SS:FF`. |
 | **Pre-roll (seconds)** | 0 to 3600. |
+| **When a track ends** | *As in Settings* (and the choice it stands for), *Stop*, *Play the next track* or *Go to the next track and wait*. See [When a track ends](#when-a-track-ends). |
 
 **Delete Track** is at the bottom of the same dialog and asks before it deletes.
 **Duplicate Track** adds a copy of the track, with its cues, right after it and opens the
@@ -194,7 +197,7 @@ playhead and the timecode still run, in silence, and the bottom bar says
 | **Go to start** | `,` | Puts the playhead at the start of the track: the start of the pre-roll, if there is one. |
 | **Go to end** | | Puts the playhead at the end of the track. |
 | **Play** / **Pause** | Space | |
-| **Return to start on stop** | `R` | When on, pausing puts the playhead back where playback began. The same happens when the track runs to its end. |
+| **Return to start on stop** | `R` | When on, pausing puts the playhead back where playback began. The same happens when the track runs to its end, but not when it hands over to the next track (see [When a track ends](#when-a-track-ends)). |
 | **Position** slider | | Drag to move through the track. Elapsed time is on its left, remaining time on its right. |
 
 Pressing Play at the end of a track starts it over. Selecting another track puts the
@@ -329,6 +332,79 @@ says *No audio engine in this build* and the three controls are off.
 - A track longer than 90 minutes cannot be played yet: Cuebo keeps the whole track in
   memory while it plays.
 - One audio device at a time, and no ASIO on Windows.
+
+## Running a show
+
+### When a track ends
+
+What a track does when its audio runs out is one of three things:
+
+| Choice | What happens |
+|---|---|
+| **Stop** | Playback stops at the end of the track. This is how Cuebo started out, and it is the setting at first. |
+| **Play the next track** | The next track is selected and plays on, with no gap in the music. |
+| **Go to the next track and wait** | The next track is selected and stops at the start of its pre-roll. Press Play to start it. |
+
+Set it for every track in **Settings > Tracks** (*When a track ends*), and override it for
+one track in the track dialog. There, *As in Settings* follows the setting, and it names
+the choice it stands for. The choice belongs to the track that is ending, and a track's own
+choice is saved in the project. If you change it while the track plays, the new choice
+holds at once.
+
+The *next track* is the one right below in the track list. The last track has none, and
+neither has a track whose next track has no audio to play (no file, a file that is not
+found, or an empty one): the track simply stops at its end.
+
+With **Play the next track**:
+
+- Cuebo reads the next track ahead while the first one plays, so the change needs no wait.
+  If the next track is long and is not ready yet when the first one ends, Cuebo still
+  changes to it and starts it as soon as it is ready.
+- The music is not cut and does not repeat a sample at the change. The next track starts
+  with its own pre-roll: the music is silent for that time while the timecode runs.
+- The timecode jumps to the next track's offset, which can be anything: with track 1 at
+  `01:00:00:00` and track 2 at `02:00:00:00`, the timecode goes from the end of track 1
+  straight to `02:00:00:00` minus track 2's pre-roll. LTC starts again on the first frame
+  edge of the new track, MIDI Timecode sends a full-frame message, and Art-Net follows.
+- The track list selects the next track, and the waveform and the clock change to it.
+- **Return to start on stop** does not apply at the change.
+- Routing, music volume and LTC level stay as they are.
+
+Cuebo never changes to a track you have just moved away from. If you select another
+track before the end, that track plays on with its own choice, and if you change the next
+track (its file, offset or place in the list), the change is taken into account at once.
+
+Only two tracks are kept in memory: the one that plays and the one after it.
+
+### Show Mode
+
+Show Mode locks the project so that a stray key or click cannot change it during a show.
+Turn it on with the lock button, next to **Return to start on stop** on the bottom bar,
+or with a key of your own (see below). While it is on, the bottom bar says **Show Mode**
+and the button is lit. It is off whenever Cuebo starts: it is never saved.
+
+While it is on, **nothing in the project changes**:
+
+- Cues cannot be dropped, moved, copied, labelled, numbered, faded, cut, pasted or
+  deleted, by keys, mouse, or the cue list. A click on a cue type drops nothing.
+- Tracks cannot be added, dropped onto the window, renamed, recoloured, reordered,
+  relinked or deleted, and the track dialog does not open.
+- Cue types and templates cannot be changed or loaded, and nothing can be imported.
+- Undo and redo do nothing.
+
+These still work: Play, Pause, the position slider and moving the playhead, going to a
+cue (the cue keys, **Go to Cue**), choosing a track, **Return to start on stop**,
+Timeline Breakdown, Save, opening a project and Settings (so that you can still fix an
+audio device during a show). Selecting tracks and cues, and copying cues, also work.
+
+Turning Show Mode off while the music plays asks first: *Turn off Show Mode while
+playing?*, with **Turn Off** and **Cancel**. Closing the window or quitting while the
+music plays in Show Mode asks *Quit while playing?*, before the question about unsaved
+changes if there is one. **Cancel** is the button that has the keyboard, so Enter keeps
+you where you are.
+
+Show Mode has no key at first. To give it one, open **Settings > Shortcuts** and click
+*Turn Show Mode on or off* (see [Changing keys](#changing-keys)).
 
 ## Cue types
 
@@ -578,8 +654,9 @@ The gear button at the left of the bottom bar (or Ctrl/Cmd+,) opens Settings.
   - **Restore Defaults** puts back every setting on this page.
 - **Tracks:** **Default frame rate** and **Default pre-roll (seconds)** for new tracks,
   **Track numbering** (Number and name, Number only, Name only) and **Go to the start
-  when changing tracks**. **Restore Defaults** puts back 30 fps, no pre-roll, number and
-  name, and going to the start.
+  when changing tracks**, and **When a track ends** (Stop, Play the next track, Go to the
+  next track and wait; see [When a track ends](#when-a-track-ends)). **Restore Defaults**
+  puts back 30 fps, no pre-roll, number and name, going to the start, and Stop.
 - **Shortcuts:** the keys of the playback and cue group and the three step sizes; see
   [Changing keys](#changing-keys). **Restore Defaults** puts back every key and step size.
 - **Backup:** **Back up automatically**, **Back up every (minutes)**, **Backups to keep for
@@ -630,6 +707,7 @@ These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which
 | Mod+Shift+I | Import cues from a CSV or TAB file |
 | Mod+Shift+E | Export cues to a CSV or TAB file |
 | Mod+T | Timeline Breakdown, on or off |
+| | Show Mode, on or off (no key at first; [give it one](#changing-keys)) |
 | Mod+Alt+L | Label cues when they are created, on or off |
 | Mod+Alt+P | Pause while typing in a cue, on or off |
 
@@ -650,7 +728,7 @@ elsewhere, stops waiting and changes nothing.
 
 - **What can be changed:** Play / Pause, the two move keys, previous and next cue, go to
   start, previous and next track, return to start on stop, bring the cues to the playhead,
-  label, fade, and the ten keys that drop a cue of the first ten types. A slot takes one key,
+  label, fade, Show Mode on or off (which has no key at first), and the ten keys that drop a cue of the first ten types. A slot takes one key,
   with Shift if you like, but not Ctrl, Cmd or Alt combinations.
 - **The move keys carry the rest.** The key you give *Move the playhead back* is the small
   step, with Shift the medium step, with Ctrl or Cmd the large step, and with Alt (and Shift,

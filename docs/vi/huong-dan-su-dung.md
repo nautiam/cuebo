@@ -3,9 +3,9 @@
 English: [../user-guide.md](../user-guide.md).
 
 Hướng dẫn này viết cho các bản dựng thử từ `main`. Cuebo còn sớm và chưa sẵn sàng cho
-show: nó phát một track qua một thiết bị âm thanh, đặt cue trên track, và phát timecode ra
-LTC, MIDI Timecode và Art-Net, nhưng các bản dựng này chưa được thử trên máy Windows hay
-Mac thật. Việc sắp làm nằm ở [lộ trình](../roadmap.md) (tiếng Anh).
+show: nó phát các track qua một thiết bị âm thanh, đặt cue trên track, chuyển từ track này
+sang track kế, khóa dự án trong lúc chạy show, và phát timecode ra LTC, MIDI Timecode và
+Art-Net, nhưng các bản dựng này chưa được thử trên máy Windows hay Mac thật. Việc sắp làm nằm ở [lộ trình](../roadmap.md) (tiếng Anh).
 
 Tên nút và tên trường dưới đây viết đúng như trên giao diện tiếng Việt.
 
@@ -18,6 +18,7 @@ Tên nút và tên trường dưới đây viết đúng như trên giao diện 
 - [Dạng sóng](#dạng-sóng)
 - [Phát và đồng hồ timecode](#phát-và-đồng-hồ-timecode)
 - [Âm thanh và timecode ra](#âm-thanh-và-timecode-ra)
+- [Chạy show](#chạy-show)
 - [Loại cue](#loại-cue)
 - [Sao lưu](#sao-lưu)
 - [Undo và redo](#undo-và-redo)
@@ -138,6 +139,7 @@ thoại track:
 | **Frame rate** | 24, 25, 29.97 drop-frame hoặc 30. |
 | **Offset** | Timecode của mẫu âm thanh đầu tiên, viết theo dạng `HH:MM:SS:FF`. |
 | **Pre-roll (giây)** | Từ 0 đến 3600. |
+| **Khi hết track** | *Theo Cài đặt* (kèm lựa chọn nó đang chỉ tới), *Dừng*, *Phát track kế* hoặc *Chuyển sang track kế rồi chờ*. Xem [Khi hết track](#khi-hết-track). |
 
 **Xóa track** nằm ở cuối hộp thoại này và hỏi lại trước khi xóa. Xóa rồi vẫn undo được.
 **Nhân đôi track** thêm một bản sao của track, cùng các cue của nó, ngay sau track gốc và
@@ -194,7 +196,7 @@ thì kim phát và timecode vẫn chạy, trong im lặng, và thanh dưới cù
 | **Về đầu** | `,` | Đưa kim phát về đầu track: đầu pre-roll, nếu track có pre-roll. |
 | **Về cuối** | | Đưa kim phát về cuối track. |
 | **Phát** / **Tạm dừng** | Space | |
-| **Quay về điểm bắt đầu khi dừng** | `R` | Khi bật, tạm dừng sẽ đưa kim phát về chỗ đã bắt đầu phát. Track chạy hết cũng vậy. |
+| **Quay về điểm bắt đầu khi dừng** | `R` | Khi bật, tạm dừng sẽ đưa kim phát về chỗ đã bắt đầu phát. Track chạy hết cũng vậy, trừ khi nó giao sang track kế (xem [Khi hết track](#khi-hết-track)). |
 | Thanh **Vị trí** | | Kéo để đi trong track. Bên trái là thời gian đã qua, bên phải là thời gian còn lại. |
 
 Bấm Phát khi đang ở cuối track thì track phát lại từ đầu. Chọn track khác thì kim phát
@@ -323,6 +325,77 @@ dựng không có lõi phát âm thanh, như khi giao diện chạy trong trình
 
 - Track dài quá 90 phút chưa phát được: Cuebo giữ cả track trong bộ nhớ khi phát.
 - Mỗi lần một thiết bị âm thanh, và chưa có ASIO trên Windows.
+
+## Chạy show
+
+### Khi hết track
+
+Khi nhạc của một track hết, track có thể làm một trong ba việc:
+
+| Lựa chọn | Điều xảy ra |
+|---|---|
+| **Dừng** | Việc phát dừng ở cuối track. Đây là cách Cuebo vẫn chạy từ trước, và là cài đặt lúc đầu. |
+| **Phát track kế** | Track kế được chọn và phát tiếp, nhạc không ngắt quãng. |
+| **Chuyển sang track kế rồi chờ** | Track kế được chọn và dừng ở đầu pre-roll của nó. Bấm Phát để chạy nó. |
+
+Đặt cho mọi track ở **Cài đặt > Track** (*Khi hết track*), và đặt riêng cho một track trong
+hộp thoại track. Ở đó, *Theo Cài đặt* làm theo cài đặt chung và ghi rõ lựa chọn nó đang chỉ
+tới. Lựa chọn thuộc về track đang hết, và lựa chọn riêng của một track được lưu trong dự án.
+Nếu bạn đổi nó khi track đang phát thì lựa chọn mới có hiệu lực ngay.
+
+*Track kế* là track nằm ngay dưới trong danh sách track. Track cuối không có track kế, và
+track mà track kế không có nhạc để phát (không có file, không tìm thấy file, hoặc file rỗng)
+cũng vậy: track chỉ dừng ở cuối.
+
+Với **Phát track kế**:
+
+- Cuebo đọc trước track kế trong lúc track đầu phát, nên việc chuyển không phải chờ. Nếu
+  track kế dài và chưa đọc xong lúc track đầu hết, Cuebo vẫn chuyển sang nó và chạy nó ngay
+  khi xong.
+- Nhạc không bị cắt và không lặp mẫu nào ở chỗ chuyển. Track kế bắt đầu bằng pre-roll của
+  chính nó: nhạc im trong khoảng đó trong khi timecode chạy.
+- Timecode nhảy sang offset của track kế, có thể là bất kỳ giá trị nào: track 1 ở
+  `01:00:00:00` và track 2 ở `02:00:00:00` thì timecode đi từ cuối track 1 thẳng tới
+  `02:00:00:00` trừ pre-roll của track 2. LTC bắt đầu lại ở biên khung đầu tiên của track
+  mới, MIDI Timecode gửi một gói full-frame, và Art-Net đi theo.
+- Danh sách track chọn track kế, dạng sóng và đồng hồ đổi sang nó.
+- **Quay về điểm bắt đầu khi dừng** không áp dụng ở chỗ chuyển.
+- Định tuyến, âm lượng nhạc và mức LTC giữ nguyên.
+
+Cuebo không bao giờ chuyển sang một track mà bạn vừa rời đi. Nếu bạn chọn track khác trước
+khi hết, track đó phát tiếp theo lựa chọn riêng của nó; và nếu bạn đổi track kế (file,
+offset hoặc vị trí trong danh sách), thay đổi có hiệu lực ngay.
+
+Bộ nhớ chỉ giữ hai track: track đang phát và track sau nó.
+
+### Chế độ biểu diễn (Show Mode)
+
+Chế độ biểu diễn khóa dự án để một phím hay cú nhấp nhầm không làm đổi gì trong lúc chạy
+show. Bật bằng nút khóa cạnh nút **Quay về điểm bắt đầu khi dừng** trên thanh dưới cùng, hoặc
+bằng một phím bạn tự gán (xem bên dưới). Khi bật, thanh dưới cùng ghi **Chế độ biểu diễn** và
+nút sáng lên. Mỗi lần mở Cuebo nó đều tắt: nó không bao giờ được lưu.
+
+Khi nó bật, **không gì trong dự án đổi được**:
+
+- Không thả, dời, sao chép, đặt nhãn, đánh số, đặt fade, cắt, dán hay xóa cue, dù bằng phím,
+  chuột hay bảng cue. Bấm vào một loại cue không thả cue nào.
+- Không thêm, thả vào cửa sổ, đổi tên, đổi màu, sắp xếp lại, chỉ lại file hay xóa track
+  được, và hộp thoại track không mở.
+- Không đổi hay nạp được loại cue và template, và không nhập được gì.
+- Undo và redo không làm gì.
+
+Những việc này vẫn chạy: Phát, Tạm dừng, thanh vị trí và dời kim phát, đi tới cue (các phím
+cue, **Tới cue**), chọn track, **Quay về điểm bắt đầu khi dừng**, Timeline Breakdown, Lưu, mở
+dự án và Cài đặt (để vẫn sửa được thiết bị âm thanh giữa buổi diễn). Chọn track và cue, và
+sao chép cue, cũng chạy.
+
+Tắt Chế độ biểu diễn khi nhạc đang phát thì hỏi trước: *Tắt Chế độ biểu diễn khi đang phát?*,
+với **Tắt** và **Hủy**. Đóng cửa sổ hay thoát khi nhạc đang phát trong Chế độ biểu diễn thì
+hỏi *Thoát khi đang phát?*, trước câu hỏi về thay đổi chưa lưu nếu có. **Hủy** là nút đang
+giữ bàn phím, nên nhấn Enter là ở lại.
+
+Chế độ biểu diễn lúc đầu không có phím. Để gán, mở **Cài đặt > Phím tắt** và bấm vào
+*Bật hoặc tắt Chế độ biểu diễn* (xem [Đổi phím](#đổi-phím)).
 
 ## Loại cue
 
@@ -554,8 +627,10 @@ Nút bánh răng ở đầu bên trái thanh dưới cùng (hoặc Ctrl/Cmd+,) m
     về như cũ.
   - **Đặt lại mặc định** trả mọi cài đặt trong trang này về như cũ.
 - **Track:** **Frame rate mặc định** và **Pre-roll mặc định (giây)** cho track mới,
-  **Cách đánh số track** (Số và tên, Chỉ số, Chỉ tên) và **Về đầu track khi đổi track**.
-  **Đặt lại mặc định** trả về 30 fps, không pre-roll, số và tên, và về đầu track.
+  **Cách đánh số track** (Số và tên, Chỉ số, Chỉ tên), **Về đầu track khi đổi track** và
+  **Khi hết track** (Dừng, Phát track kế, Chuyển sang track kế rồi chờ; xem
+  [Khi hết track](#khi-hết-track)). **Đặt lại mặc định** trả về 30 fps, không pre-roll, số và
+  tên, về đầu track, và Dừng.
 - **Phím tắt:** phím của nhóm phát và cue và ba cỡ bước; xem [Đổi phím](#đổi-phím).
   **Đặt lại mặc định** trả mọi phím và cỡ bước về như cũ.
 - **Sao lưu:** **Tự sao lưu**, **Sao lưu mỗi (phút)**, **Số bản sao lưu giữ cho mỗi dự án**,
@@ -606,6 +681,7 @@ Cài đặt được lưu ngay khi bạn đổi và dùng chung cho mọi dự �
 | Mod+Shift+I | Nhập cue từ file CSV hoặc TAB |
 | Mod+Shift+E | Xuất cue ra file CSV hoặc TAB |
 | Mod+T | Bật hoặc tắt Timeline Breakdown |
+| | Bật hoặc tắt Chế độ biểu diễn (lúc đầu chưa có phím; [tự gán](#đổi-phím)) |
 | Mod+Alt+L | Bật hoặc tắt đặt nhãn khi tạo cue |
 | Mod+Alt+P | Bật hoặc tắt tạm dừng khi gõ vào cue |
 
@@ -625,7 +701,7 @@ cạnh) gỡ phím và để hành động không có phím; **Escape**, hay b�
 không đổi gì.
 
 - **Đổi được gì:** Phát / Tạm dừng, hai phím di chuyển, cue trước và cue kế, về đầu, track
-  trước và track sau, quay về điểm bắt đầu khi dừng, đưa cue về kim phát, nhãn, fade, và mười
+  trước và track sau, quay về điểm bắt đầu khi dừng, bật hoặc tắt Chế độ biểu diễn (lúc đầu chưa có phím), đưa cue về kim phát, nhãn, fade, và mười
   phím thả cue của mười loại đầu. Mỗi ô nhận một phím, kèm Shift cũng được, nhưng không nhận
   tổ hợp với Ctrl, Cmd hay Alt.
 - **Hai phím di chuyển kéo theo các phím còn lại.** Phím bạn gán cho *Lùi kim phát* là bước

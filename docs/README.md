@@ -4,7 +4,7 @@
 
 | Document | What is in it |
 |---|---|
-| [User guide](user-guide.md) | Projects, tracks, the waveform, playback, cues and cue types, templates, import and export, backups, settings, shortcuts, and what to do when something goes wrong. |
+| [User guide](user-guide.md) | Projects, tracks, the waveform, playback, running a show (end of track, Show Mode), cues and cue types, templates, import and export, backups, settings, shortcuts, and what to do when something goes wrong. |
 | [Hướng dẫn sử dụng](vi/huong-dan-su-dung.md) | The user guide in Vietnamese. |
 | [Known differences from CuePoints](known-differences.md) | What is different on purpose, which defaults Cuebo had to assume, and what is not there yet. |
 | [Running the hardware probe](tc-probe.md) | `tc-probe`: testing an audio interface with music and LTC. |
@@ -20,6 +20,7 @@
 | [Architecture](architecture.md) | The parts, the two ports, the project in memory, cut and paste, media, timecode, templates and backups, security choices. |
 | [Project file format](project-file-format.md) | The `.cuebo` file, field by field; templates; backups. |
 | [Roadmap](roadmap.md) | The phases, what is done, and what is open. |
+| [Releasing](releasing.md) | How a release is made: the tag, the *Release* workflow, the draft release, and what to do by hand before the first public one. |
 
 ## Design records
 
