@@ -359,11 +359,11 @@ const filledByTauri = /^(?:AppHandle|State<|Window|WebviewWindow)/;
 // What the shell takes: each registered command's parameters, minus the ones Tauri fills in.
 function commands(): Map<string, string[]> {
   const handler = /generate_handler!\[([^\]]*)\]/.exec(source("../../src-tauri/src/lib.rs"));
-  const registered = [...(handler?.[1] ?? "").matchAll(/\b(commands|audio)::(\w+)/g)].map(
+  const registered = [...(handler?.[1] ?? "").matchAll(/\b(commands|audio|export)::(\w+)/g)].map(
     ([, module, name]) => `${module}::${name}`,
   );
   const found = new Map<string, string[]>();
-  for (const module of ["commands", "audio"]) {
+  for (const module of ["commands", "audio", "export"]) {
     const rust = source(`../../src-tauri/src/${module}.rs`);
     for (const [, name, params] of rust.matchAll(/pub (?:async )?fn (\w+)\(([^)]*)\)/g)) {
       if (!registered.includes(`${module}::${name}`)) continue;
@@ -376,20 +376,12 @@ function commands(): Map<string, string[]> {
   return found;
 }
 
-const NOT_IN_THE_SHELL_YET = ["audio_export", "audio_export_cancel"];
-
 test("every new command is called with the argument names the shell expects", () => {
   const sent = calls();
   const taken = commands();
   expect(sent.get("transport_set_next")).toEqual(["endAction", "next"]);
-  // Commands whose Rust half is on another branch until the two are merged.
-  const pending = (name: string) => NOT_IN_THE_SHELL_YET.includes(name) && !taken.has(name);
-  expect([...sent.keys()].filter((name) => !pending(name)).sort()).toEqual(
-    [...taken.keys()].sort(),
-  );
-  for (const [name, keys] of sent) {
-    if (!pending(name)) expect({ name, keys }).toEqual({ name, keys: taken.get(name) });
-  }
+  expect([...sent.keys()].sort()).toEqual([...taken.keys()].sort());
+  for (const [name, keys] of sent) expect({ name, keys }).toEqual({ name, keys: taken.get(name) });
   expect(sent.get("audio_export")).toEqual(["onProgress", "request"]);
   expect(sent.get("audio_export_cancel")).toEqual([]);
   expect(sent.get("table_write")).toEqual(["bom", "createNew", "path", "table"]);
