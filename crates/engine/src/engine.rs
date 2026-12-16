@@ -116,9 +116,37 @@ const DEVICE_SILENCE: Duration = Duration::from_secs(2);
 /// A gap this long between two ticks means the control thread itself was held up.
 const CONTROL_STALL: Duration = Duration::from_millis(500);
 
-/// Saving settings again must not drop the port: other programs may be connected to it.
-fn keeps_port(running: bool, old: Option<&MtcConfig>, new: &MtcConfig) -> bool {
-    running && new.enabled && old.is_some_and(|old| old.enabled && old.port == new.port)
+/// What new settings do to a timecode output that may be running.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Change {
+    Nothing,
+    /// Same place, new offset: the sender relocates, the port stays.
+    Refeed,
+    Reopen,
+}
+
+/// Saving settings again must not touch a running output: other programs may be connected
+/// to its port, and a new feed restarts what it sends.
+fn output_change<K: PartialEq>(
+    running: bool,
+    old: Option<(bool, K, i32)>,
+    new: (bool, K, i32),
+) -> Change {
+    match old {
+        Some((true, place, offset)) if running && new.0 && place == new.1 => {
+            if offset == new.2 {
+                Change::Nothing
+            } else {
+                Change::Refeed
+            }
+        }
+        _ => Change::Reopen,
+    }
+}
+
+fn mtc_change(running: bool, old: Option<&MtcConfig>, new: &MtcConfig) -> Change {
+    let key = |config: &MtcConfig| (config.enabled, config.port.clone(), config.offset_frames);
+    output_change(running, old.map(key), key(new))
 }
 
 /// Finds a device that stopped asking for audio.
@@ -798,12 +826,16 @@ impl Control {
     }
 
     fn set_mtc(&mut self, config: MtcConfig) {
-        let keep = keeps_port(self.mtc.is_some(), self.mtc_config.as_ref(), &config);
+        let change = mtc_change(self.mtc.is_some(), self.mtc_config.as_ref(), &config);
         let enabled = config.enabled;
         self.mtc_config = Some(config);
-        if keep {
-            self.feed_senders();
-            return;
+        match change {
+            Change::Nothing => return,
+            Change::Refeed => {
+                self.feed_mtc();
+                return;
+            }
+            Change::Reopen => {}
         }
         self.mtc = None;
         self.mtc_state = OutputState::Off;
@@ -819,7 +851,7 @@ impl Control {
                 Ok(sender) => {
                     self.mtc = Some(sender);
                     self.mtc_state = OutputState::Running;
-                    self.feed_senders();
+                    self.feed_mtc();
                 }
                 Err(why) => self.mtc_state = OutputState::Failed(why),
             }
@@ -829,20 +861,29 @@ impl Control {
 
     /// Tells the timecode senders which audio side and track to follow.
     fn feed_senders(&self) {
+        self.feed_mtc();
+    }
+
+    fn feed_mtc(&self) {
         if let Some(sender) = &self.mtc {
-            sender.feed(Feed {
-                map: self.link.shared.map.clone(),
-                engine_rate: self.engine_rate,
-                track: self
-                    .spec
-                    .as_ref()
-                    .map(|spec| (spec.rate, spec.offset_frames)),
-                offset_frames: self
-                    .mtc_config
-                    .as_ref()
-                    .map_or(0, |config| config.offset_frames),
-                loads: self.loads_sent,
-            });
+            let offset = self
+                .mtc_config
+                .as_ref()
+                .map_or(0, |config| config.offset_frames);
+            sender.feed(self.feed(offset));
+        }
+    }
+
+    fn feed(&self, offset_frames: i32) -> Feed {
+        Feed {
+            map: self.link.shared.map.clone(),
+            engine_rate: self.engine_rate,
+            track: self
+                .spec
+                .as_ref()
+                .map(|spec| (spec.rate, spec.offset_frames)),
+            offset_frames,
+            loads: self.loads_sent,
         }
     }
 
@@ -1348,29 +1389,31 @@ mod tests {
     }
 
     #[test]
-    fn saving_the_same_mtc_settings_keeps_the_port() {
+    fn saving_the_same_mtc_settings_changes_nothing() {
+        let old = mtc(true, Some("loopMIDI"), 4);
+        let same = mtc(true, Some("loopMIDI"), 4);
+        assert_eq!(mtc_change(true, Some(&old), &same), Change::Nothing);
+    }
+
+    #[test]
+    fn a_new_mtc_offset_feeds_the_sender_again_on_the_same_port() {
         let old = mtc(true, None, 0);
-        assert!(keeps_port(true, Some(&old), &mtc(true, None, 0)));
-        assert!(keeps_port(true, Some(&old), &mtc(true, None, 25)));
-        let named = mtc(true, Some("loopMIDI"), 0);
-        assert!(keeps_port(
-            true,
-            Some(&named),
-            &mtc(true, Some("loopMIDI"), -3)
-        ));
+        assert_eq!(
+            mtc_change(true, Some(&old), &mtc(true, None, 25)),
+            Change::Refeed
+        );
     }
 
     #[test]
     fn a_failed_port_another_port_or_off_opens_again() {
         let old = mtc(true, None, 0);
-        assert!(!keeps_port(false, Some(&old), &mtc(true, None, 0)));
-        assert!(!keeps_port(
-            true,
-            Some(&old),
-            &mtc(true, Some("loopMIDI"), 0)
-        ));
-        assert!(!keeps_port(true, Some(&old), &mtc(false, None, 0)));
-        assert!(!keeps_port(true, None, &mtc(true, None, 0)));
+        let reopen = |running, old: Option<&MtcConfig>, new: MtcConfig| {
+            assert_eq!(mtc_change(running, old, &new), Change::Reopen, "{new:?}");
+        };
+        reopen(false, Some(&old), mtc(true, None, 0));
+        reopen(true, Some(&old), mtc(true, Some("loopMIDI"), 0));
+        reopen(true, Some(&old), mtc(false, None, 0));
+        reopen(true, None, mtc(true, None, 0));
     }
 
     fn quiet_until_gone(watchdog: &mut Watchdog, from: Instant, step: Duration) -> Duration {
