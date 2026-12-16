@@ -14,6 +14,7 @@ hardware. What comes next is in the [roadmap](roadmap.md).
 - [Projects](#projects)
 - [Tracks](#tracks)
 - [Frame rate, offset and pre-roll](#frame-rate-offset-and-pre-roll)
+- [Files with LTC already in them](#files-with-ltc-already-in-them)
 - [The waveform](#the-waveform)
 - [Playback and the clock](#playback-and-the-clock)
 - [Sound and timecode out](#sound-and-timecode-out)
@@ -139,6 +140,7 @@ track dialog:
 | **Frame rate** | 24, 25, 29.97 drop-frame or 30. |
 | **Offset** | The timecode of the first sample of the audio, written `HH:MM:SS:FF`. |
 | **Pre-roll (seconds)** | 0 to 3600. |
+| **LTC in the file** | *None*, or *Channel n* when the file carries LTC. **Read LTC…** opens [the LTC dialog](#files-with-ltc-already-in-them); **Use this channel as music again** puts the channel back into the music. |
 | **When a track ends** | *As in Settings* (and the choice it stands for), *Stop*, *Play the next track* or *Go to the next track and wait*. See [When a track ends](#when-a-track-ends). |
 
 **Delete Track** is at the bottom of the same dialog and asks before it deletes.
@@ -167,6 +169,45 @@ becomes the nearest one that does.
 
 Timecode runs from `00:00:00:00` to `23:59:59` and its last frame, then wraps to zero.
 A pre-roll before an offset of `00:00:00:00` therefore shows times just below 24 hours.
+
+## Files with LTC already in them
+
+Some audio files carry timecode as LTC on one channel, next to the music on the other
+(a file made for a show, or a stem from another system). Cuebo can find that LTC and take
+the frame rate and offset of the track from it.
+
+Cuebo looks when it reads the file for the waveform. Dropping a file never asks anything.
+If the first 30 seconds hold LTC, the track's details say *Channel n has LTC: HH:MM:SS:FF,
+nn fps*, with a button **Use this timecode…**. (Channels are counted from 1.) The line is
+not shown in Show Mode, or once the channel has been set aside.
+
+**Use this timecode…** reads the whole file and shows what it found:
+
+- the channel, the first timecode, the frame rate measured, and the **Offset** Cuebo
+  suggests. The offset is the timecode at the very first sample of the file: if the LTC
+  starts after some silence, Cuebo counts back to the start of the file.
+- **Take the LTC channel out of the music and the waveform** is ticked. The channel is then
+  no longer played, drawn, or written into an exported audio file. A file whose every
+  channel is LTC has no music left, and the track plays silence of the same length.
+- **Apply** sets the frame rate, the offset and the channel together, as one step that
+  **Undo** takes back whole, with the cues where they were.
+
+The dialog warns when:
+
+- the timecode **jumps**: the LTC does not run on in one piece, and the offset is right for
+  the first part only. It names the time of the first jump (`m:ss`).
+- the LTC **drops out and comes back in place**. This is only a note: the offset still holds.
+- the LTC's frames do not fall on Cuebo's frame boundaries (more than half a millisecond
+  apart). Cuebo's own LTC for the track will be a fraction of a frame early or late
+  against the file's.
+- the frame rate is **not supported** (23.976, or 29.97 without drop-frame). Cuebo then
+  changes neither the frame rate nor the offset, and only offers to set the channel aside.
+- **every channel is LTC**: the music will be silent.
+
+Cuebo does not play the LTC that is in the file. The LTC, MIDI Timecode and Art-Net it
+sends are made from the track's offset, as for any track. To look again, open the track and
+press **Read LTC…**; to bring the channel back as music, press **Use this channel as music
+again**.
 
 ## The waveform
 

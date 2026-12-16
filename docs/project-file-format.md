@@ -4,16 +4,16 @@ A Cuebo project is one UTF-8 JSON file with the `.cuebo` extension. It holds tra
 cue types and cues. It does not hold audio: tracks point at audio files by path.
 
 The code that reads and writes it is the `cuebo-project` crate (`crates/project`). A
-complete example of the current version is
-[`fixtures/project-v3.cuebo`](../fixtures/project-v3.cuebo); the version 1 and 2 files are kept
-to test that old files still open.
+complete example of the current version is `fixtures/project-v4.cuebo`; the version 1, 2 and 3
+files ([`fixtures/project-v3.cuebo`](../fixtures/project-v3.cuebo) among them) are kept to test
+that old files still open.
 
 ## Shape
 
 ```json
 {
   "format": "cuebo-project",
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "tracks": [ … ],
   "cueTypes": [ … ],
   "cues": [ … ]
@@ -23,7 +23,7 @@ to test that old files still open.
 | Field | Type | Notes |
 |---|---|---|
 | `format` | string | Always `"cuebo-project"`. A file without it is not a Cuebo project. |
-| `schemaVersion` | whole number ≥ 1 | `3` today. See [Versions](#versions). |
+| `schemaVersion` | whole number ≥ 1 | `4` today. See [Versions](#versions). |
 | `tracks` | list of [track](#track) | In show order. |
 | `cueTypes` | list of [cue type](#cue-type) | In display order. |
 | `cues` | list of [cue](#cue) | |
@@ -48,7 +48,8 @@ Fields Cuebo does not know are ignored when the file is read and are not written
   "frameRate": "30",
   "offsetFrames": 108000,
   "preRollSeconds": 0.0,
-  "endOfTrack": "playNext"
+  "endOfTrack": "playNext",
+  "ltcChannels": []
 }
 ```
 
@@ -62,6 +63,7 @@ Fields Cuebo does not know are ignored when the file is read and are not written
 | `offsetFrames` | whole number ≥ 0 | The timecode at the first sample of the audio, as a count of frames since `00:00:00:00` at the track's rate. Must be less than the frames in 24 hours. |
 | `preRollSeconds` | number | 0 to 3600. |
 | `endOfTrack` | string or `null` | What the track does when it ends: `"stop"`, `"playNext"` (play the next track, which is the one after it in `tracks`) or `"advance"` (go to the next track and wait at the start of its pre-roll). `null` follows the app's setting, which is `"stop"` at first. Any other value makes the file invalid. Added in version 2. |
+| `ltcChannels` | list of whole numbers | The channels of the audio file that carry LTC, counted from 0, in any order. Cuebo leaves them out of the music, the waveform and an exported audio file. Empty (`[]`) when the file has no LTC, or the track uses every channel as music. A number for a channel the file does not have is ignored. Added in version 4. |
 
 `offsetFrames` counts real frames, not the digits of the timecode. At 30 fps,
 `01:00:00:00` is 108000. At 29.97 drop-frame it is 107892, because drop-frame skips
@@ -181,6 +183,9 @@ compares well in version control.
 one. An old build refuses a newer file outright, without trying to make sense of it.
 
 - **Version 1** was the first. It had no `endOfTrack` on a track.
+- **Version 4** adds `ltcChannels` to every track, for audio files that carry LTC. Version 4
+  exists because a build that only knows version 3 would drop the field when it saved, and
+  the LTC channel would play as music again; a version 4 file is refused by such a build.
 - **Version 3** adds `trigger` to every cue, for follow-on cues. Version 3 exists because a
   build that only knows version 2 would drop the field when it saved, and with it which
   cues follow which, so that moving a cue would no longer move its followers; a version 3
@@ -189,10 +194,10 @@ one. An old build refuses a newer file outright, without trying to make sense of
   build would drop the field when it saved, and with it the track's choice of what to do
   at its end; so a version 2 file is refused by a build that only knows version 1.
 
-A version 1 or 2 file opens as it is: a track without `endOfTrack`, or a cue without
-`trigger`, reads as `null`. Cuebo always saves the file as version 3, so an older project is
-upgraded the first time it is saved, with nothing else changed. There is no downgrade: open
-a version 3 file in an older Cuebo and it says *This project was made by a newer version of Cuebo.*
+A version 1, 2 or 3 file opens as it is: a track without `endOfTrack`, or a cue without
+`trigger`, reads as `null`, and a track without `ltcChannels` reads as empty. Cuebo always
+saves the file as version 4, so an older project is upgraded the first time it is saved, with
+nothing else changed. There is no downgrade: open a version 4 file in an older Cuebo and it says *This project was made by a newer version of Cuebo.*
 
 ## Templates
 
