@@ -32,6 +32,7 @@ export interface CueLayerProps {
   track: Track;
   sampleRate: number;
   maxFrame: number;
+  positionSamples: number;
   onSeek(sample: number): void;
   onEdit(cueId: string): void;
 }
@@ -46,7 +47,8 @@ function shifted(cues: readonly Cue[], drag: Drag | null): Cue[] {
 }
 
 /** The cues of the selected track as pins over the waveform; the gaps let clicks through. */
-export function CueLayer({ view, track, sampleRate, maxFrame, onSeek, onEdit }: CueLayerProps) {
+export function CueLayer(props: CueLayerProps) {
+  const { view, track, sampleRate, maxFrame, positionSamples, onSeek, onEdit } = props;
   const doc = useDocument((state) => state.document);
   const selectedIds = useDocument((state) => state.selectedCueIds);
   const solo = useCueSession((state) => state.solo);
@@ -79,6 +81,8 @@ export function CueLayer({ view, track, sampleRate, maxFrame, onSeek, onEdit }: 
     const movingCues = store.document.cues.filter((cue) => moving.has(cue.id));
     const copy = event.altKey;
     const startX = event.clientX;
+    const startSample = positionSamples;
+    let seeked = false;
     let delta = 0;
 
     trackPointer(
@@ -90,12 +94,16 @@ export function CueLayer({ view, track, sampleRate, maxFrame, onSeek, onEdit }: 
         delta = next;
         setDrag({ ids: moving, delta, copy });
         if (follows !== move.ctrlKey) {
+          seeked = true;
           onSeek(sampleAtFrame(marker.cue.frame + delta, sampleRate, track.frameRate));
         }
       },
       (end) => {
         setDrag(null);
-        if (end.type === "pointercancel") return;
+        if (end.type === "pointercancel") {
+          if (seeked) onSeek(startSample);
+          return;
+        }
         const now = useDocument.getState();
         if (delta !== 0 && copy) {
           now.selectCues(now.copyCues(editable, delta, maxFrame));

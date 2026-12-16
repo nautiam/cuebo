@@ -213,7 +213,8 @@
       "useDefault": "Dùng thư mục mặc định",
       "now": "Sao lưu ngay",
       "done": "Đã sao lưu vào {{path}}",
-      "failed": "Không sao lưu được: {{reason}}"
+      "failed": "Không sao lưu được: {{reason}}",
+      "pickFailed": "Hộp thoại chọn thư mục lỗi: {{reason}}"
     },
     "shortcuts": "Phím tắt"
   },
@@ -384,7 +385,8 @@
       "hidden": "loại đang ẩn hoặc ngoài solo: {{count}}",
       "duplicate": "trùng loại và khung với cue khác: {{count}}"
     },
-    "legacyEncoding": "File này không phải UTF-8 nên chữ có dấu có thể sai. Hãy lưu lại dạng “CSV UTF-8” trong bảng tính rồi nhập lại."
+    "legacyEncoding": "File này không phải UTF-8 nên chữ có dấu có thể sai. Hãy lưu lại dạng “CSV UTF-8” trong bảng tính rồi nhập lại.",
+    "tooWide": "Chỉ {{count}} cột đầu được dùng."
   },
   "export": {
     "menu": "Xuất cue…",
@@ -422,6 +424,7 @@
     "failed": "Không ghi được {{name}}: {{reason}}",
     "writtenBefore_one": "Đã ghi {{count}} file trước đó.",
     "writtenBefore_other": "Đã ghi {{count}} file trước đó.",
-    "keepOne": "Giữ nguyên"
+    "keepOne": "Giữ nguyên",
+    "pickFailed": "Hộp thoại chọn file lỗi: {{reason}}"
   }
 }

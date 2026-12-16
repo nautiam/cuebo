@@ -20,7 +20,7 @@ function asError(reason: unknown): BackendError {
   if (typeof reason === "object" && reason !== null && "code" in reason) {
     return reason as BackendError;
   }
-  return { code: "io", message: String(reason) };
+  return { code: "io", message: reason instanceof Error ? reason.message : String(reason) };
 }
 
 export function ExportDialog() {
@@ -123,8 +123,9 @@ function ExportForm() {
     let chosen: string | null;
     try {
       chosen = await backend.pickTableSavePath(file.fileName, format);
-    } catch {
-      chosen = null;
+    } catch (reasonGiven) {
+      setError(t("export.pickFailed", { reason: reason(asError(reasonGiven)) }));
+      return;
     }
     if (chosen === null) return;
     const lower = chosen.toLowerCase();
@@ -174,8 +175,9 @@ function ExportForm() {
     let folder: string | null;
     try {
       folder = await backend.pickFolder();
-    } catch {
-      folder = null;
+    } catch (reasonGiven) {
+      setError(t("export.pickFailed", { reason: reason(asError(reasonGiven)) }));
+      return;
     }
     if (folder === null) return;
     const written: File[] = [];
@@ -228,6 +230,7 @@ function ExportForm() {
   if (asking) {
     return (
       <Modal
+        key="replace"
         title={t("export.replaceTitle", { count: asking.clash.length })}
         onCancel={() => keep(asking)}
         actions={
@@ -258,6 +261,7 @@ function ExportForm() {
 
   return (
     <Modal
+      key="export"
       title={t("export.title")}
       onCancel={() => {
         if (!busy) close();

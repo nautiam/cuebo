@@ -110,13 +110,23 @@ fn run_backup(
     Ok(written.to_string_lossy().into_owned())
 }
 
-fn open(path: &str, backup_dir: &Path) -> Result<OpenedProject, CommandError> {
+/// Where backups are, or None when the settings do not say and the data folder is unknown: a
+/// project must still open then, only without the means of telling a backup from a project.
+fn known_backup_dir(settings: &Settings, data_dir: Option<&Path>) -> Option<PathBuf> {
+    match (&settings.backup.folder, data_dir) {
+        (Some(folder), _) => Some(PathBuf::from(folder)),
+        (None, Some(data)) => Some(data.join("Backups")),
+        (None, None) => None,
+    }
+}
+
+fn open(path: &str, backup_dir: Option<&Path>) -> Result<OpenedProject, CommandError> {
     let loaded = cuebo_project::load(Path::new(path))?;
     Ok(OpenedProject {
         path: path.to_owned(),
         project: loaded.project,
         media: loaded.media,
-        backup_of: backup_of(backup_dir, Path::new(path)),
+        backup_of: backup_dir.and_then(|dir| backup_of(dir, Path::new(path))),
     })
 }
 
@@ -164,8 +174,8 @@ fn templates_dir(app: &AppHandle) -> Result<std::path::PathBuf, CommandError> {
 // `async` keeps file access off the main thread, where a slow disk would freeze the window.
 #[tauri::command(async)]
 pub fn project_open(app: AppHandle, path: String) -> Result<OpenedProject, CommandError> {
-    let dir = backup_dir(&current_settings(&app), &data_dir(&app)?);
-    open(&path, &dir)
+    let dir = known_backup_dir(&current_settings(&app), data_dir(&app).ok().as_deref());
+    open(&path, dir.as_deref())
 }
 
 #[tauri::command(async)]
@@ -364,7 +374,7 @@ mod tests {
     #[test]
     fn an_opened_project_names_its_fields_as_the_interface_does() {
         let path = fixture("project-v1.cuebo");
-        let opened = open(path.to_str().unwrap(), Path::new("/no/backups")).unwrap();
+        let opened = open(path.to_str().unwrap(), Some(Path::new("/no/backups"))).unwrap();
         let json = serde_json::to_value(&opened).unwrap();
         assert_eq!(json["path"], path.to_str().unwrap());
         assert_eq!(json["project"]["tracks"][0]["name"], "Mở màn");
@@ -405,6 +415,27 @@ mod tests {
     }
 
     #[test]
+    fn a_project_opens_when_the_data_folder_is_unknown() {
+        let opened = open(fixture("project-v1.cuebo").to_str().unwrap(), None).unwrap();
+        assert_eq!(opened.backup_of, None);
+        assert_eq!(opened.project.tracks[0].name, "Mở màn");
+    }
+
+    #[test]
+    fn the_folder_to_look_in_is_known_from_the_settings_even_without_the_data_folder() {
+        let data = Path::new("/data/Cuebo");
+        assert_eq!(
+            known_backup_dir(&settings_with(Some("/mnt/safe"), 20), None),
+            Some(PathBuf::from("/mnt/safe"))
+        );
+        assert_eq!(known_backup_dir(&settings_with(None, 20), None), None);
+        assert_eq!(
+            known_backup_dir(&settings_with(None, 20), Some(data)),
+            Some(PathBuf::from("/data/Cuebo/Backups"))
+        );
+    }
+
+    #[test]
     fn the_backup_folder_is_the_chosen_one_or_backups_in_the_data_folder() {
         let data = Path::new("/data/Cuebo");
         assert_eq!(
@@ -426,16 +457,18 @@ mod tests {
         for path in [&backup, &copy] {
             cuebo_project::save(path, &project()).unwrap();
         }
-        let opened = open(backup.to_str().unwrap(), dir.path()).unwrap();
+        let opened = open(backup.to_str().unwrap(), Some(dir.path())).unwrap();
         assert_eq!(opened.backup_of.as_deref(), Some("Tour"));
         assert_eq!(serde_json::to_value(&opened).unwrap()["backupOf"], "Tour");
         // The same name in another folder is an ordinary project, and so is another name here.
-        let copied = open(copy.to_str().unwrap(), dir.path()).unwrap();
+        let copied = open(copy.to_str().unwrap(), Some(dir.path())).unwrap();
         assert_eq!(copied.backup_of, None);
         let plain = dir.path().join("Tour.cuebo");
         cuebo_project::save(&plain, &project()).unwrap();
         assert_eq!(
-            open(plain.to_str().unwrap(), dir.path()).unwrap().backup_of,
+            open(plain.to_str().unwrap(), Some(dir.path()))
+                .unwrap()
+                .backup_of,
             None
         );
     }
@@ -520,7 +553,7 @@ mod tests {
 
     #[test]
     fn opening_what_is_not_a_project_reports_its_code() {
-        let none = Path::new("/no/backups");
+        let none = Some(Path::new("/no/backups"));
         let error = open(fixture("audio/tone.wav").to_str().unwrap(), none).unwrap_err();
         assert_eq!(error.code, "notAProject");
         let missing = open(fixture("no-such.cuebo").to_str().unwrap(), none).unwrap_err();

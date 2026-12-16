@@ -299,6 +299,25 @@ test("the encoding warning is in Vietnamese when the language is", async () => {
   expect(dialog.getByText(/không phải UTF-8/)).toBeTruthy();
 });
 
+test("a table of 500 columns shows 64 and says only those are used", async () => {
+  const wide = Array.from({ length: 500 }, (_, i) => (i === 0 ? "00:00:01:00" : `c${i}`));
+  const app = await open(csv([wide, ["00:00:02:00", "x"]]));
+  const dialog = await start(app);
+  const columns = dialog.getAllByRole("combobox", { name: /^Column \d+$/ });
+  expect(columns).toHaveLength(64);
+  expect(columns.at(-1)?.getAttribute("aria-label")).toBe("Column 64");
+  expect(dialog.getByText("Only the first 64 columns are used.")).toBeTruthy();
+  expect(status(dialog)).toBe("2 cues will be imported.");
+});
+
+test.each([7, 64])("a table of %i columns has no note about columns", async (width) => {
+  const row = Array.from({ length: width }, (_, i) => (i === 0 ? "00:00:01:00" : `c${i}`));
+  const app = await open(csv([row]));
+  const dialog = await start(app);
+  expect(dialog.getAllByRole("combobox", { name: /^Column \d+$/ })).toHaveLength(width);
+  expect(dialog.queryByText(/columns are used/)).toBeNull();
+});
+
 test("a file with no rows says there is nothing to import", async () => {
   const app = await open(csv([]));
   const dialog = await start(app);

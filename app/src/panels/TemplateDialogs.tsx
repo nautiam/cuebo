@@ -62,9 +62,11 @@ function SaveTemplateForm() {
     if (name.trim()) void save("create");
   };
 
+  // Two dialogs, not one that changes: each must get the keyboard when it appears.
   if (replacing) {
     return (
       <Modal
+        key="replace"
         title={t("templates.replaceTitle", { name })}
         onCancel={() => setReplacing(false)}
         actions={
@@ -90,6 +92,7 @@ function SaveTemplateForm() {
 
   return (
     <Modal
+      key="save"
       title={t("templates.saveTitle")}
       onCancel={close}
       actions={

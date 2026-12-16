@@ -110,19 +110,30 @@ export function ShortcutSettings() {
       assign(waiting, captured);
       setWaiting(null);
     };
+    // WebKit on a Mac does not focus a button that is clicked, so no blur would end the wait.
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target?.closest('[data-waiting="true"]')) setWaiting(null);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("pointerdown", onPointerDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("pointerdown", onPointerDown, true);
+    };
+  });
+
+  // Outlives the wait: the release comes after it has ended, and must not press the button.
+  useEffect(() => {
     const onKeyUp = (event: KeyboardEvent) => {
       if (swallowed.current !== event.key) return;
       swallowed.current = null;
       event.preventDefault();
       event.stopPropagation();
     };
-    window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("keyup", onKeyUp, true);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown, true);
-      window.removeEventListener("keyup", onKeyUp, true);
-    };
-  });
+    return () => window.removeEventListener("keyup", onKeyUp, true);
+  }, []);
 
   const saveStep = (size: Size, text: string, unit?: NudgeUnit) => {
     const nudge = useSettings.getState().settings.shortcuts.nudge;

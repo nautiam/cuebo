@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  type BackendError,
   DEFAULT_SETTINGS,
   type FrameRate,
   type Language,
@@ -98,6 +99,13 @@ function RestoreDefaults({ onClick }: { onClick: () => void }) {
       {t("settings.restore")}
     </button>
   );
+}
+
+function asError(reason: unknown): BackendError {
+  if (typeof reason === "object" && reason !== null && "code" in reason) {
+    return reason as BackendError;
+  }
+  return { code: "io", message: reason instanceof Error ? reason.message : String(reason) };
 }
 
 function Check(props: { label: string; checked: boolean; onChange(checked: boolean): void }) {
@@ -420,8 +428,17 @@ function BackupSettings() {
     else if (keep === null) setKeepText(String(backup.keep));
   };
 
+  const [pickFailure, setPickFailure] = useState<string | null>(null);
   const change = async () => {
-    const picked = await backend.pickFolder();
+    setPickFailure(null);
+    let picked: string | null;
+    try {
+      picked = await backend.pickFolder();
+    } catch (reason) {
+      const failure = asError(reason);
+      setPickFailure(`${t(`errors.${failure.code}`)} ${failure.message}`);
+      return;
+    }
     if (picked) await setFolderChoice(picked);
   };
 
@@ -484,6 +501,11 @@ function BackupSettings() {
         <fieldset className="settings-choices">
           <legend>{t("settings.backupOptions.folder")}</legend>
           <span className="settings-path">{folder}</span>
+          {pickFailure ? (
+            <p className="field-error" role="alert">
+              {t("settings.backupOptions.pickFailed", { reason: pickFailure })}
+            </p>
+          ) : null}
           <div className="settings-buttons">
             <button type="button" className="button" onClick={() => void change()}>
               {t("settings.backupOptions.change")}

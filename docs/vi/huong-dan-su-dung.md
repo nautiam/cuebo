@@ -272,7 +272,8 @@ cue. Cue có fade kèm một tam giác mờ chạy từ cue tới hết fade.
   phát dời tới đó và vùng chọn được bỏ.
 - **Dời:** kéo ghim. Mọi cue đang chọn dời cùng một số khung; cả nhóm dừng lại khi cue
   đầu chạm đầu nhạc hoặc cue cuối chạm cuối nhạc. Kim phát đi theo cue đang kéo; giữ Ctrl
-  trong lúc kéo để làm ngược lại.
+  trong lúc kéo để làm ngược lại. Lần kéo bị hệ thống hủy (chẳng hạn cửa sổ khác giành con
+  trỏ) thì cue và kim phát về chỗ cũ.
 - **Sao chép:** giữ Alt/Option khi bắt đầu kéo. Cue cũ ở yên, các bản sao được chọn.
 - Cue của loại đã khóa không dời được. Cả một lần kéo là một bước undo.
 
@@ -321,8 +322,8 @@ cue tại hoặc ngay trước kim phát được đánh dấu, và khi đang ph
 
 Muốn gõ nhãn ngay khi thả cue, bật **Đặt nhãn khi tạo cue** bằng Mod+Alt+L. Enter giữ nhãn;
 Esc giữ cue mà không có nhãn. Muốn nhạc dừng khi bạn gõ vào bất kỳ ô nào của bảng, bật
-**Khi đặt nhãn: Tạm dừng** bằng Mod+Alt+P; nhạc phát tiếp khi ô đóng lại. Mỗi lần bật tắt,
-Cuebo báo trạng thái mới.
+**Khi đặt nhãn: Tạm dừng** bằng Mod+Alt+P; nhạc phát tiếp khi ô đóng lại, và bấm nút Phát
+lúc đó thì nhạc vẫn phát. Mỗi lần bật tắt, Cuebo báo trạng thái mới.
 
 ### Nhập cue
 
@@ -333,7 +334,7 @@ UTF-16 có BOM. Chữ ở bảng mã khác được đọc như Latin-1, và h�
 có thể sai; hãy lưu lại file dạng "CSV UTF-8" trong bảng tính rồi nhập. File lớn hơn 8 MB hoặc quá 50.000 dòng, hay không phải chữ,
 bị từ chối và hộp thoại nói lý do; không có gì thay đổi.
 
-Hộp thoại hiện tám dòng đầu. Phía trên mỗi cột, chọn cột đó chứa gì: **TIME**, **CUE** (số
+Hộp thoại hiện tám dòng đầu, và chỉ dùng tối đa 64 cột đầu của file rộng hơn (có báo). Phía trên mỗi cột, chọn cột đó chứa gì: **TIME**, **CUE** (số
 cue), **LOẠI CUE**, **NHÃN**, **FADE** hoặc **GHI CHÚ**, hay *Không dùng*. Mỗi trường nằm
 trên một cột. Cuebo đoán cột theo dòng đầu khi tên là `time`, `timecode`, `tc` hoặc `start`;
 `label`, `name`, `cue name` hoặc `description`; `cue`, `cue id`, `cue number`, `number` hoặc

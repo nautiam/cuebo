@@ -23,7 +23,7 @@ function GoToCueForm() {
 
   const go = (event?: FormEvent) => {
     event?.preventDefault();
-    const wanted = number.trim().replace(",", ".");
+    const wanted = number.trim();
     const bounds = selectedTrackBounds();
     if (!wanted || !bounds) return;
     const { document, selectedTrackId, selectCues } = useDocument.getState();

@@ -280,6 +280,8 @@ the end of the fade.
 - **Move:** drag a pin. Every selected cue moves by the same number of frames, and the
   group stops when its first cue reaches the start of the music or its last cue the end.
   The playhead follows the cue you hold; hold Ctrl during the drag for the other way.
+  A drag the system cancels (another window takes the pointer, say) puts the cues and the
+  playhead back where they were.
 - **Copy:** hold Alt/Option when you start the drag. The cues stay and the copies are
   selected.
 - Cues of a locked type do not move. A whole drag is one undo step.
@@ -332,7 +334,8 @@ plays the list scrolls to keep it in view.
 To type a cue's label as soon as you drop it, turn on **Label cues when they are created**
 with Mod+Alt+L. Enter keeps the label; Escape keeps the cue without one. To stop the music
 while you type in any cell of the list, turn on **Pause while labelling** with Mod+Alt+P;
-playback goes on when the cell closes. Cuebo says which way each one is now.
+playback goes on when the cell closes, and a click on Play then leaves it playing. Cuebo
+says which way each one is now.
 
 ### Importing cues
 
@@ -345,7 +348,8 @@ your spreadsheet and import it. A file larger than 8 MB
 or with more than 50,000 rows, or one that is not text, is refused and the dialog says
 why; nothing changes.
 
-The dialog shows the first eight rows. Above each column, choose what it holds: **TIME**,
+The dialog shows the first eight rows, and uses at most the first 64 columns of a wider
+file (it says so). Above each column, choose what it holds: **TIME**,
 **CUE** (the number), **CUE TYPE**, **LABEL**, **FADE** or **NOTE**, or *Not used*. A field
 is on one column only. Cuebo guesses the columns from the first row when its names are
 `time`, `timecode`, `tc` or `start`; `label`, `name`, `cue name` or `description`; `cue`,

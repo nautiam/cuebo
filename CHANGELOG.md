@@ -160,6 +160,16 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   not on every key, so a half-typed number is not kept.
 - The Timeline Breakdown scrolls when there are more cue types than fit.
 - A paste that adds no cue keeps the cues you had selected.
+- Settings > Shortcuts: a click anywhere else ends the wait for a key, also where a click does
+  not move focus; the key that was just taken is not pressed again as it is released. The
+  Replace questions (templates, export) put the keyboard on their Replace button.
+- Import Cues… uses at most the first 64 columns of a file and says so. A file or folder dialog
+  that fails is reported in Export and in Settings > Backup instead of being ignored. Select
+  All, S and the arrow keys work on a selection of hundreds of thousands of cues. A project
+  opens even when Cuebo's data folder cannot be found.
+- Go to Cue takes only a number the Cue cell takes, so "1e1" or "0x10" no longer finds cue
+  10 or 16. A cue drag the system cancels puts the playhead back too. A click on Play while
+  Pause while labelling has stopped the music leaves it playing instead of pausing it.
 - macOS: *Quit* (Cmd+Q) asks about unsaved changes instead of quitting at once. Not yet
   confirmed on a Mac.
 - Reloading the page inside the app window (F5, Ctrl/Cmd+R, or *Reload* in the
