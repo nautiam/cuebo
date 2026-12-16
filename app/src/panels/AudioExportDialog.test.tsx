@@ -1,0 +1,131 @@
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
+import { MemoryBackend } from "../backend/memory";
+import { useSession } from "../project/session";
+import { resetShowMode, setShowMode } from "../show/showMode";
+import { openApp, sampleProject } from "../test/app";
+
+beforeEach(() => {
+  resetShowMode();
+});
+
+const MENU = "Project menu";
+
+async function openTrack(paths: (string | null)[] = ["/music/a.wav"]) {
+  const backend = new MemoryBackend();
+  const app = await openApp(sampleProject(paths), backend);
+  return { ...app, backend };
+}
+
+async function openMenu(user: Awaited<ReturnType<typeof openTrack>>["user"]) {
+  await user.click(screen.getByRole("button", { name: MENU }));
+}
+
+const item = (name: string) => screen.getByRole("menuitem", { name }) as HTMLButtonElement;
+
+async function ready(user: Awaited<ReturnType<typeof openTrack>>["user"]) {
+  await waitFor(async () => {
+    await openMenu(user);
+    const enabled = !item("Export Audio File: LTC only…").disabled;
+    if (!enabled) await user.keyboard("{Escape}");
+    expect(enabled).toBe(true);
+  });
+}
+
+test("the menu has Export Audio File with three choices", async () => {
+  const { user } = await openTrack();
+  await ready(user);
+  for (const name of ["LTC only…", "LTC left…", "LTC right…"]) {
+    expect(item(`Export Audio File: ${name}`).disabled).toBe(false);
+  }
+});
+
+test("the save dialog suggests a name from the track", async () => {
+  const { user, backend } = await openTrack();
+  const pick = vi.spyOn(backend, "pickAudioSavePath").mockResolvedValue(null);
+  await ready(user);
+  for (const [choice, name] of [
+    ["LTC only…", "a LTC.wav"],
+    ["LTC left…", "a LTC left.wav"],
+    ["LTC right…", "a LTC right.wav"],
+  ] as const) {
+    await user.click(item(`Export Audio File: ${choice}`));
+    await waitFor(() => expect(pick).toHaveBeenLastCalledWith(name));
+    await openMenu(user);
+  }
+  // A cancelled save dialog starts nothing.
+  expect(backend.exports()).toEqual([]);
+});
+
+test("the request carries the track, the layout, the LTC level and the path", async () => {
+  const { user, backend } = await openTrack();
+  vi.spyOn(backend, "pickAudioSavePath").mockResolvedValue("/out/a LTC left.wav");
+  await ready(user);
+  await user.click(item("Export Audio File: LTC left…"));
+  await waitFor(() => expect(backend.exports()).toHaveLength(1));
+  expect(backend.exports()[0]).toMatchObject({
+    layout: "ltcLeft",
+    ltcLevelDbfs: -18,
+    outPath: "/out/a LTC left.wav",
+    track: { mediaPath: "/music/a.wav", sampleRate: 48000, frameRate: "30", offsetFrames: 0 },
+  });
+});
+
+test("progress and cancel", async () => {
+  const { user, backend } = await openTrack();
+  vi.spyOn(backend, "pickAudioSavePath").mockResolvedValue("/out/a LTC.wav");
+  const release = backend.holdExports();
+  await ready(user);
+  await user.click(item("Export Audio File: LTC only…"));
+  const dialog = within(await screen.findByRole("dialog"));
+  await waitFor(() => expect(dialog.getByRole("progressbar")).toBeTruthy());
+  await user.click(dialog.getByRole("button", { name: "Cancel" }));
+  act(() => release());
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  // A cancel is not an error.
+  expect(useSession.getState().notice).toBeNull();
+});
+
+test("a finished export closes the dialog and says what was written", async () => {
+  const { user, backend } = await openTrack();
+  vi.spyOn(backend, "pickAudioSavePath").mockResolvedValue("/out/a LTC.wav");
+  await ready(user);
+  await user.click(item("Export Audio File: LTC only…"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(useSession.getState().notice).toMatchObject({ kind: "info", key: "audioExport.done" });
+});
+
+test("a track without playable music cannot export", async () => {
+  const { user } = await openTrack([null]);
+  await openMenu(user);
+  expect(item("Export Audio File: LTC only…").disabled).toBe(true);
+  expect(screen.getByText("Export Audio File needs a track with music to play.")).toBeTruthy();
+});
+
+test.each([
+  ["io", "The file could not be read or written."],
+  ["notFound", "The audio file was not found."],
+  ["busy", "Another audio export is still running."],
+] as const)("an %s error shows a line", async (code, text) => {
+  const { user, backend } = await openTrack();
+  vi.spyOn(backend, "pickAudioSavePath").mockResolvedValue("/out/a LTC.wav");
+  backend.failNextExport({ code, message: "disk said no" });
+  await ready(user);
+  await user.click(item("Export Audio File: LTC only…"));
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(await dialog.findByText(new RegExp(text.replace(/[.]/g, "\\.")))).toBeTruthy();
+  await user.click(dialog.getByRole("button", { name: "Close" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("export works in Show Mode", async () => {
+  const { user, backend } = await openTrack();
+  vi.spyOn(backend, "pickAudioSavePath").mockResolvedValue("/out/a LTC.wav");
+  await ready(user);
+  await user.keyboard("{Escape}");
+  await act(() => setShowMode(true));
+  await openMenu(user);
+  expect(item("Export Audio File: LTC only…").disabled).toBe(false);
+  await user.click(item("Export Audio File: LTC only…"));
+  await waitFor(() => expect(backend.exports()).toHaveLength(1));
+});

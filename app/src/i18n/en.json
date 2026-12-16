@@ -133,7 +133,9 @@
     "invalidName": "This name cannot be used as a file name.",
     "tooLarge": "The file is too large: up to 8 MB and 50,000 rows.",
     "notText": "This file is not text.",
-    "backingUp": "The project could not be backed up"
+    "backingUp": "The project could not be backed up",
+    "notFound": "The audio file was not found.",
+    "busy": "Another audio export is still running."
   },
   "trackDialog": {
     "newTitle": "New Track",
@@ -283,7 +285,8 @@
     "audioFilter": "Audio",
     "tableFilter": "Table",
     "csvFilter": "CSV",
-    "tabFilter": "TAB"
+    "tabFilter": "TAB",
+    "wavFilter": "WAV audio"
   },
   "cueList": {
     "label": "Cues",
@@ -499,5 +502,17 @@
     "quit": "Quit",
     "cancel": "Cancel",
     "locked": "Locked by Show Mode"
+  },
+  "audioExport": {
+    "title": "Export Audio File",
+    "ltcOnly": "Export Audio File: LTC only…",
+    "ltcLeft": "Export Audio File: LTC left…",
+    "ltcRight": "Export Audio File: LTC right…",
+    "needsMusic": "Export Audio File needs a track with music to play.",
+    "writing": "Writing {{name}}…",
+    "progress": "Export progress",
+    "cancel": "Cancel",
+    "close": "Close",
+    "done": "Wrote {{name}}."
   }
 }

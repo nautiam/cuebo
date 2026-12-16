@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { MemoryBackend } from "./memory";
-import { DEFAULT_SETTINGS, type ProjectDocument } from "./port";
+import { type AudioExportRequest, DEFAULT_SETTINGS, type ProjectDocument } from "./port";
 
 const doc: ProjectDocument = {
   tracks: [
@@ -150,4 +150,45 @@ test("MemoryBackend keeps written tables and can be seeded with one", async () =
 
 test("memory backend has no audio port", () => {
   expect(new MemoryBackend().audio).toBeNull();
+});
+
+const exportRequest: AudioExportRequest = {
+  track: {
+    id: "t1",
+    mediaPath: "/show/a.wav",
+    sampleRate: 48000,
+    frames: 96000,
+    preRollSamples: 48000,
+    frameRate: "30",
+    offsetFrames: 0,
+  },
+  layout: "ltcOnly",
+  ltcLevelDbfs: -18,
+  outPath: "/out/a LTC.wav",
+};
+
+test("an audio export reports progress a few times and then finishes", async () => {
+  const backend = new MemoryBackend();
+  const seen: number[] = [];
+  const done = await backend.exportAudio(exportRequest, (fraction) => seen.push(fraction));
+  expect(done).toEqual({ outPath: "/out/a LTC.wav", sampleRate: 48000, samples: 144000 });
+  expect(seen.length).toBeGreaterThan(2);
+  expect(seen.at(-1)).toBe(1);
+  expect(seen).toEqual([...seen].sort((a, b) => a - b));
+  expect(backend.exports()).toEqual([exportRequest]);
+});
+
+test("an audio export can be cancelled, and only one runs at a time", async () => {
+  const backend = new MemoryBackend();
+  const release = backend.holdExports();
+  const first = backend.exportAudio(exportRequest, () => {});
+  const failed = first.catch((error) => error);
+  await expect(backend.exportAudio(exportRequest, () => {})).rejects.toMatchObject({
+    code: "busy",
+  });
+  await backend.cancelAudioExport();
+  release();
+  expect(await failed).toMatchObject({ code: "cancelled" });
+  // The next one runs again.
+  await expect(backend.exportAudio(exportRequest, () => {})).resolves.toBeTruthy();
 });

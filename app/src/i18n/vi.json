@@ -133,7 +133,9 @@
     "invalidName": "Tên này không dùng làm tên file được.",
     "tooLarge": "File quá lớn: tối đa 8 MB và 50.000 dòng.",
     "notText": "File này không phải văn bản.",
-    "backingUp": "Không sao lưu được dự án"
+    "backingUp": "Không sao lưu được dự án",
+    "notFound": "Không tìm thấy file nhạc.",
+    "busy": "Một lần xuất file âm thanh khác vẫn đang chạy."
   },
   "trackDialog": {
     "newTitle": "Track mới",
@@ -283,7 +285,8 @@
     "audioFilter": "File nhạc",
     "tableFilter": "Bảng",
     "csvFilter": "CSV",
-    "tabFilter": "TAB"
+    "tabFilter": "TAB",
+    "wavFilter": "Âm thanh WAV"
   },
   "cueList": {
     "label": "Danh sách cue",
@@ -499,5 +502,17 @@
     "quit": "Thoát",
     "cancel": "Hủy",
     "locked": "Bị khóa bởi Show Mode"
+  },
+  "audioExport": {
+    "title": "Xuất file âm thanh",
+    "ltcOnly": "Xuất file âm thanh: chỉ LTC…",
+    "ltcLeft": "Xuất file âm thanh: LTC bên trái…",
+    "ltcRight": "Xuất file âm thanh: LTC bên phải…",
+    "needsMusic": "Xuất file âm thanh cần một track có nhạc để phát.",
+    "writing": "Đang ghi {{name}}…",
+    "progress": "Tiến độ xuất",
+    "cancel": "Hủy",
+    "close": "Đóng",
+    "done": "Đã ghi {{name}}."
   }
 }

@@ -181,7 +181,9 @@ export type BackendErrorCode =
   | "invalidName"
   | "notATemplate"
   | "tooLarge"
-  | "notText";
+  | "notText"
+  | "busy"
+  | "notFound";
 
 export type Delimiter = "comma" | "semicolon" | "tab";
 
@@ -256,6 +258,22 @@ export interface EngineLevels {
   ltcMuted: boolean;
 }
 
+export type AudioExportLayout = "ltcOnly" | "ltcLeft" | "ltcRight";
+
+export interface AudioExportRequest {
+  /** Exactly what the interface sent the engine when it loaded this track. */
+  track: EngineTrack;
+  layout: AudioExportLayout;
+  ltcLevelDbfs: number;
+  outPath: string;
+}
+
+export interface AudioExportDone {
+  outPath: string;
+  sampleRate: number;
+  samples: number;
+}
+
 /** The playback engine. Transport commands and levels are sent without waiting. */
 export interface AudioPort {
   devices(): Promise<AudioDevice[]>;
@@ -300,6 +318,16 @@ export interface Backend {
   pickTableToImport(): Promise<string | null>;
   pickTableSavePath(suggestedName: string, format: "csv" | "tab"): Promise<string | null>;
   pickFolder(): Promise<string | null>;
+  pickAudioSavePath(suggestedName: string): Promise<string | null>;
+  /**
+   * Rejects with "cancelled" when `cancelAudioExport` stops it, "busy" when another export is
+   * running, and the file error codes ("notFound", "io", …) otherwise. `onProgress` gets 0 to 1.
+   */
+  exportAudio(
+    request: AudioExportRequest,
+    onProgress: (fraction: number) => void,
+  ): Promise<AudioExportDone>;
+  cancelAudioExport(): Promise<void>;
   onFilesDropped(handler: (paths: string[]) => void): () => void;
   /** The handler resolves to true to let the window close. */
   onCloseRequested(handler: () => Promise<boolean>): () => void;

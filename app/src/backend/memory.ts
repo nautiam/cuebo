@@ -1,4 +1,6 @@
 import {
+  type AudioExportDone,
+  type AudioExportRequest,
   type AudioPort,
   type Backend,
   type BackendError,
@@ -103,6 +105,11 @@ export class MemoryBackend implements Backend {
   private picks: (string | string[] | null)[] = [];
   private dropHandlers = new Set<(paths: string[]) => void>();
   private closeHandlers = new Set<() => Promise<boolean>>();
+  private exportLog: AudioExportRequest[] = [];
+  private exporting = false;
+  private exportCancelled = false;
+  private exportGate: Promise<void> | null = null;
+  private exportFailure: BackendError | null = null;
 
   /** `backupOf` makes the file open as an automatic backup of that project. */
   seedProject(path: string, project: ProjectDocument, backupOf: string | null = null): void {
@@ -134,6 +141,27 @@ export class MemoryBackend implements Backend {
 
   seedTemplate(name: string, result: TemplateType[] | BackendError): void {
     this.templates.set(name, structuredClone(result));
+  }
+
+  /** Every audio export that started, oldest first. */
+  exports(): AudioExportRequest[] {
+    return structuredClone(this.exportLog);
+  }
+
+  /** The next audio export stops after its first progress report until the returned call. */
+  holdExports(): () => void {
+    let release: () => void = () => {};
+    this.exportGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return () => {
+      this.exportGate = null;
+      release();
+    };
+  }
+
+  failNextExport(error: BackendError): void {
+    this.exportFailure = error;
   }
 
   seedMedia(path: string, result: MediaAnalysis | BackendError): void {
@@ -295,6 +323,42 @@ export class MemoryBackend implements Backend {
 
   async pickFolder(): Promise<string | null> {
     return this.nextPick();
+  }
+
+  async pickAudioSavePath(_suggestedName: string): Promise<string | null> {
+    return this.nextPick();
+  }
+
+  async exportAudio(
+    request: AudioExportRequest,
+    onProgress: (fraction: number) => void,
+  ): Promise<AudioExportDone> {
+    if (this.exporting)
+      throw { code: "busy", message: "an export is running" } satisfies BackendError;
+    this.exporting = true;
+    this.exportCancelled = false;
+    try {
+      const failure = this.exportFailure;
+      this.exportFailure = null;
+      if (failure) throw failure;
+      this.exportLog.push(structuredClone(request));
+      for (const fraction of [0, 0.25, 0.5, 0.75]) {
+        onProgress(fraction);
+        await (this.exportGate ?? Promise.resolve());
+        if (this.exportCancelled) {
+          throw { code: "cancelled", message: "cancelled" } satisfies BackendError;
+        }
+      }
+      onProgress(1);
+      const { sampleRate, preRollSamples, frames } = request.track;
+      return { outPath: request.outPath, sampleRate, samples: preRollSamples + frames };
+    } finally {
+      this.exporting = false;
+    }
+  }
+
+  async cancelAudioExport(): Promise<void> {
+    this.exportCancelled = true;
   }
 
   onFilesDropped(handler: (paths: string[]) => void): () => void {
