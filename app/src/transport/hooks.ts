@@ -63,6 +63,7 @@ export function useTransportSync(): void {
     ) {
       transport.load(timing);
       transport.seek(before.positionSamples);
+      if (before.status === "playing") transport.play();
       return;
     }
     if (timing && before.trackId && before.trackId !== timing.id) {

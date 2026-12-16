@@ -77,6 +77,57 @@ test("changing only the offset reloads the track for the engine but keeps the pl
   expect(transport.getState().positionSamples).toBe(48000);
 });
 
+async function syncedTrack() {
+  let clock = 0;
+  const transport = createMockTransport(() => clock);
+  const services = await boot(new MemoryBackend(), "en", transport);
+  const doc = sampleProject(["/music/song.wav"]);
+  const track = doc.tracks[0];
+  if (!track) throw new Error("no track");
+  act(() => {
+    useDocument.getState().reset(doc, true);
+    useDocument.getState().selectTrack(track.id);
+  });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <ServicesProvider value={services}>{children}</ServicesProvider>
+  );
+  renderHook(() => useTransportSync(), { wrapper });
+  // Playing needs the audio's length, which comes once the file is read.
+  await waitFor(() => {
+    act(() => transport.play());
+    expect(transport.getState().status).toBe("playing");
+  });
+  act(() => transport.seek(48000));
+  clock = 500;
+  act(() => transport.tick());
+  const offset = (offsetFrames: number) =>
+    act(() =>
+      useDocument.getState().setTrackTiming(track.id, {
+        frameRate: track.frameRate,
+        offsetFrames,
+        preRollSeconds: track.preRollSeconds,
+      }),
+    );
+  return { transport, offset };
+}
+
+test("changing only the offset while playing keeps playing from the same place", async () => {
+  const { transport, offset } = await syncedTrack();
+  expect(transport.getState().positionSamples).toBe(48000 + 24000);
+  offset(1800);
+  expect(transport.getState().status).toBe("playing");
+  expect(transport.getState().positionSamples).toBe(72000);
+});
+
+test("changing only the offset while paused stays paused", async () => {
+  const { transport, offset } = await syncedTrack();
+  act(() => transport.pause());
+  expect(transport.getState()).toMatchObject({ status: "paused", positionSamples: 72000 });
+  offset(1800);
+  expect(transport.getState().status).not.toBe("playing");
+  expect(transport.getState().positionSamples).toBe(72000);
+});
+
 const STATUS: EngineStatus = {
   device: { name: "Speakers", channels: 2, sampleRate: 48000 },
   problem: null,
