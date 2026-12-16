@@ -119,6 +119,9 @@ function ExportForm() {
     useSession.setState({ notice: { kind: "info", ...notice } });
   };
 
+  // Reaper reads its marker file as it is written; a byte-order mark could spoil its first cell.
+  const tableOptions: [] | [{ bom: boolean }] = format === "reaper" ? [{ bom: false }] : [];
+
   const toFile = async (file: File) => {
     let chosen: string | null;
     try {
@@ -133,7 +136,7 @@ function ExportForm() {
     const path = named ? chosen : `${chosen}${ADDED[format]}`;
     try {
       // The system dialog asked about the name as typed, so a name given an ending is checked here.
-      await backend.writeTable(path, file.table, named ? "replace" : "create");
+      await backend.writeTable(path, file.table, named ? "replace" : "create", ...tableOptions);
     } catch (reasonGiven) {
       const failure = asError(reasonGiven);
       if (!named && failure.code === "exists") {
@@ -157,7 +160,12 @@ function ExportForm() {
     const clash: File[] = [];
     for (const file of list) {
       try {
-        await backend.writeTable(joinPath(folder, file.fileName), file.table, mode);
+        await backend.writeTable(
+          joinPath(folder, file.fileName),
+          file.table,
+          mode,
+          ...tableOptions,
+        );
         written.push(file);
       } catch (reasonGiven) {
         const failure = asError(reasonGiven);
@@ -205,7 +213,12 @@ function ExportForm() {
     try {
       if (answer.single) {
         try {
-          await backend.writeTable(answer.single.path, answer.single.file.table, "replace");
+          await backend.writeTable(
+            answer.single.path,
+            answer.single.file.table,
+            "replace",
+            ...tableOptions,
+          );
         } catch (reasonGiven) {
           fail(fileNameOf(answer.single.path), asError(reasonGiven), 0);
           return;
