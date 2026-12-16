@@ -258,6 +258,7 @@ class EngineBackend extends MemoryBackend {
     setLevels: (levels) => {
       this.levels.push(levels);
     },
+    setNext: () => {},
   };
 
   override async saveSettings(settings: Settings): Promise<void> {
@@ -378,8 +379,33 @@ test("says nothing about the device before the engine has reported", async () =>
   act(() => useEngineStatus.setState({ status: null }));
   expect(playhead.getState().engine).toBe("none");
   expect(bar().queryByTestId("transport-notice")).toBeNull();
-  // Once it has: no device and no problem still says so.
+});
+
+test("says nothing about the device before the engine's first status", async () => {
+  const backend = new EngineBackend();
+  const playhead = createEngineTransport(backend.audio, () => 0);
+  await openTrack({}, backend, playhead);
+  // The engine starts on its silent clock with no device and no problem while it opens one.
   act(() => useEngineStatus.setState({ status: { ...ENGINE_OK, device: null } }));
+  expect(bar().queryByTestId("transport-notice")).toBeNull();
+  act(() => useEngineStatus.setState({ status: ENGINE_OK }));
+  expect(bar().queryByTestId("transport-notice")).toBeNull();
+  // Losing the device: the moment between the device going and the problem coming says nothing.
+  act(() => useEngineStatus.setState({ status: { ...ENGINE_OK, device: null } }));
+  expect(bar().queryByTestId("transport-notice")).toBeNull();
+  act(() =>
+    useEngineStatus.setState({
+      status: { ...ENGINE_OK, device: null, problem: { code: "deviceLost", message: "gone" } },
+    }),
+  );
+  expect(bar().getByTestId("transport-notice").textContent).toBe(
+    "Audio device disconnected: paused",
+  );
+  act(() =>
+    useEngineStatus.setState({
+      status: { ...ENGINE_OK, device: null, problem: { code: "noDevice", message: "none" } },
+    }),
+  );
   expect(bar().getByTestId("transport-notice").textContent).toBe(
     "No audio device: playing silently",
   );

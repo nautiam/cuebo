@@ -29,6 +29,7 @@ function track(id: string, frameRate: FrameRate = "30"): Track {
     frameRate,
     offsetFrames: 0,
     preRollSeconds: 0,
+    endOfTrack: null,
   };
 }
 

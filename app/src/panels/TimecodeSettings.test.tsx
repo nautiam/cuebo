@@ -49,6 +49,7 @@ class EngineBackend extends MemoryBackend {
     setLevels: (levels) => {
       this.levels.push(levels);
     },
+    setNext: () => {},
   };
 
   override async saveSettings(settings: Settings): Promise<void> {
@@ -197,8 +198,48 @@ test("does not save an address that is not IPv4", async () => {
   await user.type(address, "192.168.1.50");
   expect(address.getAttribute("aria-invalid")).not.toBe("true");
   expect(artnet.queryByText("Enter an IPv4 address, for example 192.168.1.50")).toBeNull();
+  fireEvent.blur(address);
   expect(saved().artnet.address).toBe("192.168.1.50");
   expect((await backend.loadSettings()).timecode.artnet.address).toBe("192.168.1.50");
+});
+
+test("saves the unicast address on blur, not while typing", async () => {
+  const backend = new EngineBackend();
+  const { artnet, user } = await openTimecode(backend, RUNNING, {
+    artnet: { ...DEFAULT_SETTINGS.timecode.artnet, mode: "unicast", address: "10.0.0.20" },
+  });
+  const address = artnet.getByRole("textbox", { name: "IP address" }) as HTMLInputElement;
+  await user.clear(address);
+  // "192.168.1.2" is a valid address on the way to the one meant.
+  await user.type(address, "192.168.1.20");
+  expect(backend.saves).toBe(0);
+  expect(saved().artnet.address).toBe("10.0.0.20");
+  fireEvent.blur(address);
+  await waitFor(() => expect(backend.saves).toBe(1));
+  expect(saved().artnet.address).toBe("192.168.1.20");
+  // Enter saves too; the same address again saves nothing.
+  await user.clear(address);
+  await user.type(address, "10.0.0.7{Enter}");
+  await waitFor(() => expect(backend.saves).toBe(2));
+  expect(saved().artnet.address).toBe("10.0.0.7");
+  fireEvent.blur(address);
+  expect(backend.saves).toBe(2);
+});
+
+test("does not save an invalid address", async () => {
+  const backend = new EngineBackend();
+  const { artnet, user } = await openTimecode(backend, RUNNING, {
+    artnet: { ...DEFAULT_SETTINGS.timecode.artnet, mode: "unicast", address: "10.0.0.20" },
+  });
+  const address = artnet.getByRole("textbox", { name: "IP address" }) as HTMLInputElement;
+  for (const text of ["192.168.1.", "300.1.1.1", "01.2.3.4"]) {
+    await user.clear(address);
+    await user.type(address, `${text}{Enter}`);
+    fireEvent.blur(address);
+    expect(address.getAttribute("aria-invalid")).toBe("true");
+  }
+  expect(backend.saves).toBe(0);
+  expect(saved().artnet.address).toBe("10.0.0.20");
 });
 
 test("hides the address field for broadcast", async () => {

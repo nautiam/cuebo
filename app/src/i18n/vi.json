@@ -59,6 +59,13 @@
     "stereo": "stereo",
     "channels": "{{count}} kênh"
   },
+  "endOfTrack": {
+    "label": "Khi hết track",
+    "stop": "Dừng",
+    "playNext": "Phát track kế",
+    "advance": "Chuyển sang track kế rồi chờ",
+    "asSettings": "Theo Cài đặt ({{choice}})"
+  },
   "side": {
     "label": "Timecode và cue"
   },
@@ -236,6 +243,7 @@
       "inUse": "Đang dùng: {{name}}, {{channels}} kênh, {{rate}} Hz",
       "routing": "Các kênh",
       "channel": "Kênh {{n}}",
+      "tooManyChannels": "Các kênh sau kênh {{max}} không dùng được.",
       "sources": {
         "mute": "Tắt",
         "left": "Nhạc Track kênh trái",

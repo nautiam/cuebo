@@ -15,7 +15,12 @@ export interface Track {
   frameRate: FrameRate;
   offsetFrames: number;
   preRollSeconds: number;
+  /** null follows Settings > Tracks. */
+  endOfTrack: EndOfTrack | null;
 }
+
+/** "advance" goes to the next track and waits at the start of its pre-roll. */
+export type EndOfTrack = "stop" | "playNext" | "advance";
 
 export interface CueType {
   id: string;
@@ -84,7 +89,7 @@ export interface Settings {
   recentProjects: string[];
   trackDefaults: { frameRate: FrameRate; preRollSeconds: number };
   returnToStartOnStop: boolean;
-  tracks: { numbering: TrackNumbering; skipToStartOnChange: boolean };
+  tracks: { numbering: TrackNumbering; skipToStartOnChange: boolean; endOfTrack: EndOfTrack };
   cues: {
     labelOnCreate: boolean;
     pauseWhileLabelling: boolean;
@@ -130,7 +135,7 @@ export const DEFAULT_SETTINGS: Settings = {
   recentProjects: [],
   trackDefaults: { frameRate: "30", preRollSeconds: 0 },
   returnToStartOnStop: false,
-  tracks: { numbering: "numberAndName", skipToStartOnChange: true },
+  tracks: { numbering: "numberAndName", skipToStartOnChange: true, endOfTrack: "stop" },
   cues: {
     labelOnCreate: false,
     pauseWhileLabelling: false,
@@ -265,6 +270,8 @@ export interface AudioPort {
   seek(seq: number, positionSamples: number): void;
   setReturnToStart(seq: number, enabled: boolean): void;
   setLevels(levels: EngineLevels): void;
+  /** What to do when the loaded track ends; no seq, it changes nothing until then. */
+  setNext(next: EngineTrack | null, endAction: EndOfTrack): void;
 }
 
 export interface Backend {

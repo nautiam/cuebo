@@ -25,9 +25,10 @@ function fakeAudio() {
     seek: (seq, position) => sent.push(["seek", seq, position]),
     setReturnToStart: (seq, enabled) => sent.push(["returnToStart", seq, enabled]),
     setLevels: (levels) => sent.push(["levels", levels]),
+    setNext: (next, endAction) => sent.push(["next", next, endAction]),
   };
   const lastSeq = () => {
-    const last = sent.filter(([command]) => command !== "levels").at(-1);
+    const last = sent.filter(([command]) => command !== "levels" && command !== "next").at(-1);
     return typeof last?.[1] === "number" ? last[1] : 0;
   };
   const emit = (state: Partial<EngineTransportState>) => {
@@ -264,9 +265,65 @@ test("seek while playing moves the guess at once", () => {
   clock = 100;
   fake.transport.seek(48000);
   expect(fake.transport.getState()).toMatchObject({ status: "playing", positionSamples: 48000 });
+  // It waits there until the engine hears the new place, then runs from it.
   clock = 200;
   fake.transport.tick();
+  expect(fake.transport.getState().positionSamples).toBe(48000);
+  fake.emit({ status: "playing", positionSamples: 48000 });
+  clock = 300;
+  fake.transport.tick();
   expect(fake.transport.getState().positionSamples).toBe(48000 + 4800);
+});
+
+// 40 ms of output latency at 48 kHz is 1920 samples.
+test("does not step back behind the start after play", () => {
+  const fake = setup();
+  fake.transport.seek(48000);
+  fake.transport.play();
+  fake.emit({ status: "playing", positionSamples: 46080 });
+  expect(fake.transport.getState()).toMatchObject({ status: "playing", positionSamples: 48000 });
+  clock = 30;
+  fake.transport.tick();
+  expect(fake.transport.getState().positionSamples).toBe(48000);
+  fake.emit({ status: "playing", positionSamples: 47520 });
+  expect(fake.transport.getState().positionSamples).toBe(48000);
+});
+
+test("does not step back behind a seek while playing", () => {
+  const fake = setup();
+  fake.transport.seek(0);
+  playing(fake, 0);
+  clock = 500;
+  fake.transport.tick();
+  fake.transport.seek(48000);
+  fake.emit({ status: "playing", positionSamples: 46080 });
+  expect(fake.transport.getState().positionSamples).toBe(48000);
+  clock = 530;
+  fake.transport.tick();
+  expect(fake.transport.getState().positionSamples).toBe(48000);
+  // An event from before the seek is ignored, as ever.
+  fake.emit({ seq: fake.lastSeq() - 1, status: "playing", positionSamples: 24000 });
+  expect(fake.transport.getState().positionSamples).toBe(48000);
+});
+
+test("moves on once the heard position passes the start", () => {
+  const fake = setup();
+  fake.transport.seek(48000);
+  fake.transport.play();
+  fake.emit({ status: "playing", positionSamples: 46080 });
+  expect(fake.transport.getState().positionSamples).toBe(48000);
+  clock = 60;
+  fake.emit({ status: "playing", positionSamples: 48960 });
+  expect(fake.transport.getState().positionSamples).toBe(48960);
+  clock = 160;
+  fake.transport.tick();
+  expect(fake.transport.getState().positionSamples).toBe(48960 + 4800);
+  // A later pause and play holds at the new start again.
+  fake.transport.pause();
+  fake.emit({ status: "paused", positionSamples: 53760 });
+  fake.transport.play();
+  fake.emit({ status: "playing", positionSamples: 51840 });
+  expect(fake.transport.getState().positionSamples).toBe(53760);
 });
 
 test("follows an engine pause it did not ask for", () => {
@@ -324,4 +381,119 @@ test("dispose stops listening", () => {
   useEngineStatus.setState({ status: WITH_DEVICE });
   expect(fake.transport.getState().engine).toBe("none");
   expect(seen).toEqual([]);
+});
+
+// A second track of 1 s with 0.5 s of pre-roll at 44.1 kHz, so a move is easy to see.
+const nextOne: LoadedTrack = {
+  id: "b",
+  sampleRate: 44100,
+  frames: 44100,
+  preRollSamples: 22050,
+  mediaPath: "/music/b.wav",
+  frameRate: "25",
+  offsetFrames: 90000,
+};
+
+test("sends the next track and its end action", () => {
+  const fake = setup();
+  fake.transport.setNext(nextOne, "playNext");
+  expect(fake.sent.at(-1)).toEqual(["next", { ...nextOne }, "playNext"]);
+  fake.transport.setNext(null, "stop");
+  expect(fake.sent.at(-1)).toEqual(["next", null, "stop"]);
+  // No seq: it changes nothing about the transport.
+  expect(fake.lastSeq()).toBe(1);
+  expect(fake.transport.getState()).toMatchObject({ trackId: "a", status: "stopped" });
+});
+
+test("load clears the next track", () => {
+  const fake = setup();
+  fake.transport.setNext(nextOne, "advance");
+  fake.transport.load(track);
+  // The engine forgets it on load as well; a move to it is no longer expected.
+  fake.emit({ trackId: "b", status: "stopped", positionSamples: -22050 });
+  expect(fake.transport.getState().trackId).toBe("a");
+});
+
+test("takes over the next track when the engine moves on", () => {
+  const fake = setup();
+  fake.transport.setNext(nextOne, "playNext");
+  fake.transport.seek(90000);
+  playing(fake, 90000);
+  const seen: (string | null)[] = [];
+  fake.transport.subscribe((state) => seen.push(state.trackId));
+  clock = 100;
+  fake.emit({ trackId: "b", status: "playing", positionSamples: -22000, sampleRate: 48000 });
+  expect(fake.transport.getState()).toMatchObject({
+    trackId: "b",
+    status: "playing",
+    positionSamples: -22000,
+    sampleRate: 44100,
+  });
+  expect(seen).toEqual(["b"]);
+  // The playhead now runs in the next track's samples and up to its end.
+  clock = 200;
+  fake.transport.tick();
+  expect(fake.transport.getState().positionSamples).toBe(-22000 + 4410);
+  fake.transport.seek(999_999);
+  expect(fake.transport.getState().positionSamples).toBe(44100);
+  // The promise is used up.
+  fake.emit({ trackId: "b", status: "playing", positionSamples: 44100 });
+  fake.emit({ trackId: "a", status: "playing", positionSamples: 0 });
+  expect(fake.transport.getState().trackId).toBe("b");
+});
+
+test("takes over the next track while it waits at the start of a play", () => {
+  const fake = setup();
+  fake.transport.setNext(nextOne, "playNext");
+  fake.transport.seek(95000);
+  fake.transport.play();
+  // The heard position is still behind the start: the playhead is held at 95000.
+  fake.emit({ status: "playing", positionSamples: 94000 });
+  expect(fake.transport.getState().positionSamples).toBe(95000);
+  fake.emit({ trackId: "b", status: "playing", positionSamples: -21000 });
+  expect(fake.transport.getState()).toMatchObject({ trackId: "b", positionSamples: -21000 });
+  clock = 100;
+  fake.transport.tick();
+  expect(fake.transport.getState().positionSamples).toBe(-21000 + 4410);
+});
+
+test("goes to the next track and waits when the engine says so", () => {
+  const fake = setup();
+  fake.transport.setNext(nextOne, "advance");
+  playing(fake, 90000);
+  fake.emit({ trackId: "b", status: "stopped", positionSamples: -22050 });
+  expect(fake.transport.getState()).toMatchObject({
+    trackId: "b",
+    status: "stopped",
+    positionSamples: -22050,
+  });
+  clock = 500;
+  fake.transport.tick();
+  expect(fake.transport.getState().positionSamples).toBe(-22050);
+  // Play from there plays the new track.
+  fake.transport.play();
+  expect(fake.sent.at(-1)?.[0]).toBe("play");
+  expect(fake.transport.getState().status).toBe("starting");
+});
+
+test("ignores a move to a track it was not told about", () => {
+  const fake = setup();
+  fake.transport.setNext(nextOne, "playNext");
+  playing(fake, 90000);
+  fake.emit({ trackId: "c", status: "playing", positionSamples: 0 });
+  expect(fake.transport.getState()).toMatchObject({ trackId: "a", positionSamples: 90000 });
+});
+
+test("ignores a stale move after the user chose another track", () => {
+  const fake = setup();
+  fake.transport.setNext(nextOne, "playNext"); // the engine still has seq 1
+  fake.transport.seek(1000); // seq 2
+  fake.transport.play(); // seq 3
+  fake.transport.load({ ...track, id: "c" }); // seq 4
+  expect(fake.lastSeq()).toBe(4);
+  fake.emit({ seq: 3, trackId: "b", status: "playing", positionSamples: -22050 });
+  expect(fake.transport.getState()).toMatchObject({ trackId: "c", status: "stopped" });
+  // And with the right seq too: the load dropped the promise.
+  fake.emit({ seq: 4, trackId: "b", status: "playing", positionSamples: -22050 });
+  expect(fake.transport.getState().trackId).toBe("c");
 });

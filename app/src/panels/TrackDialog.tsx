@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { FrameRate, Track } from "../backend/port";
+import type { EndOfTrack, FrameRate, Track } from "../backend/port";
 import { Modal } from "../components/Modal";
 import { TRACK_COLORS } from "../document/defaults";
 import { parsePreRoll } from "../document/model";
+import { END_OF_TRACK } from "../document/nextTrack";
 import { useDocument } from "../document/store";
 import * as ops from "../document/tracks";
 import { forgetMedia } from "../project/mediaCache";
@@ -60,6 +61,8 @@ function TrackForm({ track }: { track: Track | undefined }) {
   const [preRollText, setPreRollText] = useState(
     String(track?.preRollSeconds ?? defaults.preRollSeconds),
   );
+  const [endOfTrack, setEndOfTrack] = useState<EndOfTrack | null>(track?.endOfTrack ?? null);
+  const settingsEnd = useSettings((state) => state.settings.tracks.endOfTrack ?? "stop");
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const close = () => useUi.setState({ trackDialog: null });
@@ -95,7 +98,8 @@ function TrackForm({ track }: { track: Track | undefined }) {
           () => crypto.randomUUID(),
         );
         const id = added.tracks.at(-1)?.id ?? "";
-        return ops.setTrackTiming(ops.setTrackColor(added, id, color), id, timing);
+        const timed = ops.setTrackTiming(ops.setTrackColor(added, id, color), id, timing);
+        return ops.setTrackEndOfTrack(timed, id, endOfTrack);
       });
       const added = useDocument.getState().document.tracks.at(-1);
       if (added) useDocument.getState().selectTrack(added.id);
@@ -116,6 +120,9 @@ function TrackForm({ track }: { track: Track | undefined }) {
       if (color !== track.color) next = ops.setTrackColor(next, id, color);
       if (mediaChanged) next = ops.setTrackMedia(next, id, mediaPath);
       if (timingChanged) next = ops.setTrackTiming(next, id, timing);
+      if (endOfTrack !== (track.endOfTrack ?? null)) {
+        next = ops.setTrackEndOfTrack(next, id, endOfTrack);
+      }
       return next;
     });
     if (mediaChanged && mediaPath) {
@@ -312,6 +319,23 @@ function TrackForm({ track }: { track: Track | undefined }) {
         <p className="field-error">{t(`trackDialog.offsetErrors.${offset.error}`)}</p>
       )}
       {preRoll === null ? <p className="field-error">{t("trackDialog.preRollError")}</p> : null}
+
+      <label className="field">
+        {t("endOfTrack.label")}
+        <select
+          value={endOfTrack ?? ""}
+          onChange={(event) => setEndOfTrack((event.target.value || null) as EndOfTrack | null)}
+        >
+          <option value="">
+            {t("endOfTrack.asSettings", { choice: t(`endOfTrack.${settingsEnd}`) })}
+          </option>
+          {END_OF_TRACK.map((choice) => (
+            <option key={choice} value={choice}>
+              {t(`endOfTrack.${choice}`)}
+            </option>
+          ))}
+        </select>
+      </label>
     </Modal>
   );
 }

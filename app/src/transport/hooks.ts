@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import type { Track } from "../backend/port";
+import { endOfTrackFor, nextTrackOf } from "../document/nextTrack";
 import { useDocument } from "../document/store";
 import { useTrackMedia } from "../project/mediaCache";
 import { useServices } from "../services";
@@ -23,6 +25,18 @@ function useSelectedTrack() {
   const track = useDocument((state) =>
     state.document.tracks.find((candidate) => candidate.id === state.selectedTrackId),
   );
+  return useTrackTiming(track);
+}
+
+/** The track after the selected one, when its audio has been read; it is analysed ahead too. */
+function useNextTrackTiming(): LoadedTrack | null {
+  const next = useDocument((state) => nextTrackOf(state.document, state.selectedTrackId));
+  const { timing } = useTrackTiming(next ?? undefined);
+  // A next track with nothing to play is no next track.
+  return timing && timing.mediaPath !== null && timing.frames > 0 ? timing : null;
+}
+
+function useTrackTiming(track: Track | undefined) {
   const media = useTrackMedia(track?.id ?? null);
   const id = track?.id ?? null;
   const ready = media.status === "ready";
@@ -48,10 +62,32 @@ export function useTransportSync(): void {
   // Held until the new track's audio is read, since its length and rate come with it.
   const carried = useRef<{ trackId: string; seconds: number } | null>(null);
   const loaded = useRef<LoadedTrack | null>(null);
+  const promised = useRef<string | null>(null);
+  const next = useNextTrackTiming();
+  const selected = useDocument((state) =>
+    state.document.tracks.find((track) => track.id === state.selectedTrackId),
+  );
+  const settings = useSettings((state) => state.settings);
+  const endAction = selected ? endOfTrackFor(selected, settings) : "stop";
+
+  // When the transport moves on to the promised track by itself, the list follows it.
+  useEffect(
+    () =>
+      transport.subscribe((state) => {
+        const moved = state.trackId !== null && state.trackId === promised.current;
+        if (moved && useDocument.getState().selectedTrackId !== state.trackId) {
+          useDocument.getState().selectTrack(state.trackId);
+        }
+      }),
+    [transport],
+  );
+
   useEffect(() => {
     const before = transport.getState();
     const previous = loaded.current;
     loaded.current = timing;
+    // The transport moved on to this track itself: it has it loaded and playing already.
+    if (timing && before.trackId === timing.id && previous?.id !== timing.id) return;
     // The engine needs the new frame rate or offset, but the playhead stays where it was.
     if (
       timing &&
@@ -83,6 +119,12 @@ export function useTransportSync(): void {
     transport.seek(nearestFrameSample(sample, timing.sampleRate, frameRate));
     if (settled) carried.current = null;
   }, [transport, timing, settled]);
+  // After the load above, since a load forgets the next track; `timing` is a dependency for that.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each load needs the promise again
+  useEffect(() => {
+    promised.current = next && endAction !== "stop" ? next.id : null;
+    transport.setNext(next, endAction);
+  }, [transport, timing, next, endAction]);
   useEffect(() => transport.setReturnToStart(returnToStart), [transport, returnToStart]);
   useEffect(() => () => transport.load(null), [transport]);
 }

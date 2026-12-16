@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { EndOfTrack } from "../backend/port";
 import { applyImport, type ImportMapping, type ImportResult } from "../exchange/importMap";
 import * as cues from "./cues";
 import * as cueTypes from "./cueTypes";
@@ -38,6 +39,7 @@ interface DocumentState {
   moveTrack(id: string, toIndex: number): void;
   removeTrack(id: string): void;
   setTrackTiming(id: string, timing: tracks.TrackTiming): void;
+  setTrackEndOfTrack(id: string, value: EndOfTrack | null): void;
   /** Several changes as one undo step. */
   change(edit: (document: ProjectDocument) => ProjectDocument): void;
 
@@ -174,6 +176,8 @@ export const useDocument = create<DocumentState>((set, get) => {
     moveTrack: (id, toIndex) => edit((document) => tracks.moveTrack(document, id, toIndex)),
     removeTrack: (id) => edit((document) => tracks.removeTrack(document, id)),
     setTrackTiming: (id, timing) => edit((document) => tracks.setTrackTiming(document, id, timing)),
+    setTrackEndOfTrack: (id, value) =>
+      edit((document) => tracks.setTrackEndOfTrack(document, id, value)),
     change: edit,
 
     selectCues: (ids, anchorId = null) =>

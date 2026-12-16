@@ -1,0 +1,102 @@
+{
+  "language": "vi",
+  "recentProjects": [
+    "/shows/tour.cuebo",
+    "C:\\shows\\opening.cuebo"
+  ],
+  "trackDefaults": {
+    "frameRate": "25",
+    "preRollSeconds": 2.0
+  },
+  "returnToStartOnStop": true,
+  "tracks": {
+    "numbering": "numberOnly",
+    "skipToStartOnChange": false
+  },
+  "cues": {
+    "labelOnCreate": true,
+    "pauseWhileLabelling": false,
+    "defaultFadeSeconds": 1.5,
+    "countdown": true,
+    "autoScroll": false,
+    "playheadFollowsDrag": true,
+    "rowHeight": "large",
+    "columns": [
+      {
+        "id": "note",
+        "shown": false
+      },
+      {
+        "id": "number",
+        "shown": true
+      },
+      {
+        "id": "fade",
+        "shown": true
+      }
+    ],
+    "columnWidths": {
+      "time": 96.0
+    }
+  },
+  "layout": {
+    "breakdown": true,
+    "timelineShare": 0.5
+  },
+  "backup": {
+    "enabled": true,
+    "intervalMinutes": 10,
+    "keep": 7,
+    "folder": null
+  },
+  "shortcuts": {
+    "nudge": {
+      "small": {
+        "amount": 1,
+        "unit": "frames"
+      },
+      "medium": {
+        "amount": 10,
+        "unit": "frames"
+      },
+      "large": {
+        "amount": 5,
+        "unit": "seconds"
+      }
+    },
+    "bindings": {
+      "dropCue": "Enter",
+      "goToCue": null
+    }
+  },
+  "audioOutput": {
+    "device": "Scarlett 4i4",
+    "routes": {
+      "Scarlett 4i4": [
+        "left",
+        "right",
+        "mute",
+        "ltc"
+      ]
+    },
+    "volumeDb": -6.5
+  },
+  "timecode": {
+    "ltc": {
+      "levelDb": -12.0,
+      "muted": false
+    },
+    "mtc": {
+      "enabled": true,
+      "port": null,
+      "offsetFrames": -2
+    },
+    "artnet": {
+      "enabled": true,
+      "interface": "eth0",
+      "mode": "unicast",
+      "address": "10.0.0.20",
+      "offsetFrames": 3
+    }
+  }
+}

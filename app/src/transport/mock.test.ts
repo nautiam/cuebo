@@ -158,3 +158,85 @@ test("listeners hear each change once and nothing after they leave", () => {
   advance(10);
   expect(listener).toHaveBeenCalledTimes(3);
 });
+
+// One second of audio after `plain`, with half a second of pre-roll.
+const following: LoadedTrack = {
+  ...plain,
+  id: "next",
+  sampleRate: 44100,
+  frames: 44100,
+  preRollSamples: 22050,
+};
+
+test("plays the next track at the end when told to", () => {
+  const { transport, advance } = setup();
+  transport.load(plain);
+  transport.setNext(following, "playNext");
+  transport.seek(90000);
+  transport.play();
+  advance(200);
+  expect(transport.getState()).toMatchObject({
+    status: "playing",
+    trackId: "next",
+    positionSamples: -22050,
+    sampleRate: 44100,
+  });
+  advance(100);
+  expect(transport.getState().positionSamples).toBe(-22050 + 4410);
+  // The promise is used up: at the end of the next track it stops.
+  advance(2000);
+  expect(transport.getState()).toMatchObject({ status: "stopped", trackId: "next" });
+});
+
+test("goes to the next track and waits when told to", () => {
+  const { transport, advance } = setup();
+  transport.load(plain);
+  transport.setReturnToStart(true);
+  transport.setNext(following, "advance");
+  transport.seek(90000);
+  transport.play();
+  advance(500);
+  // Return to start does not apply to a move to the next track.
+  expect(transport.getState()).toMatchObject({
+    status: "stopped",
+    trackId: "next",
+    positionSamples: -22050,
+  });
+  transport.play();
+  advance(100);
+  expect(transport.getState().positionSamples).toBe(-22050 + 4410);
+});
+
+test("stops at the end by default", () => {
+  const { transport, advance } = setup();
+  transport.load(plain);
+  transport.seek(90000);
+  transport.play();
+  advance(500);
+  expect(transport.getState()).toMatchObject({
+    status: "stopped",
+    trackId: "a",
+    positionSamples: 96000,
+  });
+  // A next track without "playNext" or "advance", or one with no audio, changes nothing.
+  for (const [next, action] of [
+    [following, "stop"],
+    [{ ...following, frames: 0 }, "playNext"],
+    [null, "advance"],
+  ] as const) {
+    transport.load(plain);
+    transport.setNext(next, action);
+    transport.seek(90000);
+    transport.play();
+    advance(500);
+    expect(transport.getState()).toMatchObject({ status: "stopped", trackId: "a" });
+  }
+  // load forgets the promise.
+  transport.load(plain);
+  transport.setNext(following, "playNext");
+  transport.load(plain);
+  transport.seek(90000);
+  transport.play();
+  advance(500);
+  expect(transport.getState().trackId).toBe("a");
+});
