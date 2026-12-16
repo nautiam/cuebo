@@ -58,6 +58,8 @@ pub enum TrackNumbering {
 pub struct Tracks {
     pub numbering: TrackNumbering,
     pub skip_to_start_on_change: bool,
+    /// What a track whose own choice is null does at its end.
+    pub end_of_track: EndOfTrack,
 }
 
 impl Default for Tracks {
@@ -65,8 +67,18 @@ impl Default for Tracks {
         Self {
             numbering: TrackNumbering::default(),
             skip_to_start_on_change: true,
+            end_of_track: EndOfTrack::default(),
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EndOfTrack {
+    #[default]
+    Stop,
+    PlayNext,
+    Advance,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -723,9 +735,55 @@ mod tests {
         let object = written.as_object_mut().unwrap();
         assert!(object.remove("audioOutput").is_some());
         assert!(object.remove("timecode").is_some());
+        let tracks = object["tracks"].as_object_mut().unwrap();
+        assert_eq!(tracks.remove("endOfTrack"), Some(serde_json::json!("stop")));
         let original: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(written, original);
         assert!(!dir.path().join("settings.bad.json").exists());
+    }
+
+    #[test]
+    fn plan_5_settings_read_with_stop() {
+        let text = fixture("settings-plan5.json");
+        let (settings, dir) = load_text(&text);
+        assert_eq!(settings.tracks.end_of_track, EndOfTrack::Stop);
+        assert_eq!(settings.tracks.numbering, TrackNumbering::NumberOnly);
+        assert!(!settings.tracks.skip_to_start_on_change);
+        // Everything else the file held comes back as it was.
+        let mut written = serde_json::to_value(&settings).unwrap();
+        let tracks = written["tracks"].as_object_mut().unwrap();
+        assert_eq!(tracks.remove("endOfTrack"), Some(serde_json::json!("stop")));
+        let original: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(written, original);
+        assert!(!dir.path().join("settings.bad.json").exists());
+    }
+
+    #[test]
+    fn an_unknown_end_of_track_falls_back_to_stop() {
+        for value in [r#""loop""#, "3", "null"] {
+            let (settings, _dir) = load_text(&format!(
+                r#"{{ "language": "vi", "tracks": {{ "endOfTrack": {value}, "numbering": "nameOnly" }},
+                     "layout": {{ "breakdown": true }} }}"#
+            ));
+            // Like any value the section cannot take: the section goes back to its defaults alone.
+            assert_eq!(settings.tracks, Tracks::default(), "{value}");
+            assert_eq!(settings.tracks.end_of_track, EndOfTrack::Stop);
+            assert_eq!(settings.language, Some(Language::Vi));
+            assert!(settings.layout.breakdown);
+        }
+        for (text, expected) in [
+            ("stop", EndOfTrack::Stop),
+            ("playNext", EndOfTrack::PlayNext),
+            ("advance", EndOfTrack::Advance),
+        ] {
+            let (settings, _dir) =
+                load_text(&format!(r#"{{ "tracks": {{ "endOfTrack": "{text}" }} }}"#));
+            assert_eq!(settings.tracks.end_of_track, expected);
+            assert_eq!(
+                serde_json::to_value(&settings).unwrap()["tracks"]["endOfTrack"],
+                serde_json::json!(text)
+            );
+        }
     }
 
     fn audio_custom() -> Settings {

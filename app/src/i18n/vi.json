@@ -59,6 +59,13 @@
     "stereo": "stereo",
     "channels": "{{count}} kênh"
   },
+  "endOfTrack": {
+    "label": "Khi hết track",
+    "stop": "Dừng",
+    "playNext": "Phát track kế",
+    "advance": "Chuyển sang track kế rồi chờ",
+    "asSettings": "Theo Cài đặt ({{choice}})"
+  },
   "side": {
     "label": "Timecode và cue"
   },

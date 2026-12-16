@@ -337,7 +337,7 @@ test("Restore Defaults in Cues leaves Tracks, Backup and Shortcuts alone", async
     ...DEFAULT_SETTINGS,
     returnToStartOnStop: true,
     trackDefaults: { frameRate: "24", preRollSeconds: 3 },
-    tracks: { numbering: "nameOnly", skipToStartOnChange: false },
+    tracks: { numbering: "nameOnly", skipToStartOnChange: false, endOfTrack: "advance" },
     backup: { ...DEFAULT_SETTINGS.backup, keep: 3 },
     shortcuts: { ...DEFAULT_SETTINGS.shortcuts, bindings: { save: "Mod+K" } },
     cues: { ...DEFAULT_SETTINGS.cues, countdown: false, columnWidths: { note: 90 } },
@@ -359,7 +359,7 @@ test("Restore Defaults in Tracks also resets numbering and go-to-start", async (
   const custom: Settings = {
     ...DEFAULT_SETTINGS,
     trackDefaults: { frameRate: "24", preRollSeconds: 3 },
-    tracks: { numbering: "nameOnly", skipToStartOnChange: false },
+    tracks: { numbering: "nameOnly", skipToStartOnChange: false, endOfTrack: "playNext" },
     cues: { ...DEFAULT_SETTINGS.cues, countdown: false },
   };
   await backend.saveSettings(custom);
@@ -513,4 +513,25 @@ test("Mod+, still opens the settings on the first section", async () => {
   await app.user.keyboard("{Control>},{/Control}");
   const dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
   expect(dialog.getByRole("tab", { name: "Cues" }).getAttribute("aria-selected")).toBe("true");
+});
+
+test("settings change the end of track choice", async () => {
+  const backend = new MemoryBackend();
+  const app = await openApp(sampleProject(["/music/intro.wav"]), backend);
+  const dialog = await openSettings(app);
+  const choice = (name: string) => dialog.getByRole("radio", { name }) as HTMLInputElement;
+  expect(dialog.getByRole("group", { name: "When a track ends" })).toBeTruthy();
+  expect(choice("Stop").checked).toBe(true);
+  await app.user.click(choice("Play the next track"));
+  expect((await saved(backend)).tracks.endOfTrack).toBe("playNext");
+  await app.user.click(choice("Go to the next track and wait"));
+  expect((await saved(backend)).tracks).toEqual({
+    ...DEFAULT_SETTINGS.tracks,
+    endOfTrack: "advance",
+  });
+  // The project is not touched: the choice is the computer's.
+  expect(useDocument.getState().dirty).toBe(false);
+  await app.user.click(dialog.getByRole("button", { name: "Restore Defaults" }));
+  expect((await saved(backend)).tracks.endOfTrack).toBe("stop");
+  expect(choice("Stop").checked).toBe(true);
 });

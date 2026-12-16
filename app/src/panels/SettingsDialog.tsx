@@ -15,6 +15,7 @@ import {
 import { Modal } from "../components/Modal";
 import { formatSeconds, parseSeconds } from "../document/cueText";
 import { parsePreRoll } from "../document/model";
+import { END_OF_TRACK } from "../document/nextTrack";
 import { resolveLanguage } from "../i18n";
 import type { BackupResult } from "../project/backup";
 import { useSession } from "../project/session";
@@ -382,6 +383,20 @@ function TrackDefaults() {
           checked={tracks.skipToStartOnChange}
           onChange={(skipToStartOnChange) => void updateSection("tracks", { skipToStartOnChange })}
         />
+        <fieldset className="settings-choices">
+          <legend>{t("endOfTrack.label")}</legend>
+          {END_OF_TRACK.map((choice) => (
+            <label key={choice}>
+              <input
+                type="radio"
+                name="settings-end-of-track"
+                checked={(tracks.endOfTrack ?? "stop") === choice}
+                onChange={() => void updateSection("tracks", { endOfTrack: choice })}
+              />
+              {t(`endOfTrack.${choice}`)}
+            </label>
+          ))}
+        </fieldset>
       </div>
       <RestoreDefaults
         onClick={() => {

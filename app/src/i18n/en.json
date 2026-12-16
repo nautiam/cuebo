@@ -59,6 +59,13 @@
     "stereo": "stereo",
     "channels": "{{count}} channels"
   },
+  "endOfTrack": {
+    "label": "When a track ends",
+    "stop": "Stop",
+    "playNext": "Play the next track",
+    "advance": "Go to the next track and wait",
+    "asSettings": "As in Settings ({{choice}})"
+  },
   "side": {
     "label": "Timecode and cues"
   },
