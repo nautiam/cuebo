@@ -272,7 +272,8 @@ cue. Cue có fade kèm một tam giác mờ chạy từ cue tới hết fade.
   phát dời tới đó và vùng chọn được bỏ.
 - **Dời:** kéo ghim. Mọi cue đang chọn dời cùng một số khung; cả nhóm dừng lại khi cue
   đầu chạm đầu nhạc hoặc cue cuối chạm cuối nhạc. Kim phát đi theo cue đang kéo; giữ Ctrl
-  trong lúc kéo để làm ngược lại.
+  trong lúc kéo để làm ngược lại. Lần kéo bị hệ thống hủy (chẳng hạn cửa sổ khác giành con
+  trỏ) thì cue và kim phát về chỗ cũ.
 - **Sao chép:** giữ Alt/Option khi bắt đầu kéo. Cue cũ ở yên, các bản sao được chọn.
 - Cue của loại đã khóa không dời được. Cả một lần kéo là một bước undo.
 
@@ -321,8 +322,8 @@ cue tại hoặc ngay trước kim phát được đánh dấu, và khi đang ph
 
 Muốn gõ nhãn ngay khi thả cue, bật **Đặt nhãn khi tạo cue** bằng Mod+Alt+L. Enter giữ nhãn;
 Esc giữ cue mà không có nhãn. Muốn nhạc dừng khi bạn gõ vào bất kỳ ô nào của bảng, bật
-**Khi đặt nhãn: Tạm dừng** bằng Mod+Alt+P; nhạc phát tiếp khi ô đóng lại. Mỗi lần bật tắt,
-Cuebo báo trạng thái mới.
+**Khi đặt nhãn: Tạm dừng** bằng Mod+Alt+P; nhạc phát tiếp khi ô đóng lại, và bấm nút Phát
+lúc đó thì nhạc vẫn phát. Mỗi lần bật tắt, Cuebo báo trạng thái mới.
 
 ### Nhập cue
 

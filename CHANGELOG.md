@@ -167,6 +167,9 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   that fails is reported in Export and in Settings > Backup instead of being ignored. Select
   All, S and the arrow keys work on a selection of hundreds of thousands of cues. A project
   opens even when Cuebo's data folder cannot be found.
+- Go to Cue takes only a number the Cue cell takes, so "1e1" or "0x10" no longer finds cue
+  10 or 16. A cue drag the system cancels puts the playhead back too. A click on Play while
+  Pause while labelling has stopped the music leaves it playing instead of pausing it.
 - macOS: *Quit* (Cmd+Q) asks about unsaved changes instead of quitting at once. Not yet
   confirmed on a Mac.
 - Reloading the page inside the app window (F5, Ctrl/Cmd+R, or *Reload* in the

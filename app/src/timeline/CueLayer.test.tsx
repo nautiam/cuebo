@@ -47,6 +47,7 @@ async function showLayer(cues: [string, number, number?][]) {
       track={track}
       sampleRate={48000}
       maxFrame={1799}
+      positionSamples={4800}
       onSeek={onSeek}
       onEdit={(id) => beginEdit(id, "label", { transport })}
     />,
@@ -200,6 +201,31 @@ test("a drag the system cancels moves nothing", async () => {
   fireEvent.pointerMove(window, { clientX: 130 });
   fireEvent.pointerCancel(window, { clientX: 130 });
   expect(frames()).toEqual({ a: 30 });
+});
+
+test("a cancelled drag puts back the playhead it moved", async () => {
+  const { onSeek } = await showLayer([["a", 30]]);
+  fireEvent.pointerDown(marker("a"), { button: 0, clientX: 100 });
+  fireEvent.pointerMove(window, { clientX: 130 });
+  expect(onSeek).toHaveBeenLastCalledWith(39 * 1600);
+  fireEvent.pointerCancel(window, { clientX: 130 });
+  expect(onSeek).toHaveBeenLastCalledWith(4800);
+});
+
+test("a cancelled drag leaves alone a playhead it did not move", async () => {
+  const { onSeek } = await showLayer([["a", 30]]);
+  await updateSection("cues", { playheadFollowsDrag: false });
+  fireEvent.pointerDown(marker("a"), { button: 0, clientX: 100 });
+  fireEvent.pointerMove(window, { clientX: 130 });
+  fireEvent.pointerCancel(window, { clientX: 130 });
+  expect(onSeek).not.toHaveBeenCalled();
+});
+
+test("a finished drag keeps the playhead where the cue went", async () => {
+  const { onSeek } = await showLayer([["a", 30]]);
+  drag("a", 100, 130);
+  expect(onSeek).toHaveBeenCalledTimes(1);
+  expect(onSeek).toHaveBeenLastCalledWith(39 * 1600);
 });
 
 test("a click that does not move is not an undo step", async () => {

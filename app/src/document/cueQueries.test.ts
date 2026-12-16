@@ -101,6 +101,21 @@ test("a cue is found by its number, however the number was typed", () => {
   expect(cueByNumber([cue("z", 1)], "0")).toBeUndefined();
 });
 
+test("only a number the cue cell takes finds a cue", () => {
+  const cues = [
+    cue("t", 1, "a", { number: "10" }),
+    cue("s", 2, "a", { number: "16" }),
+    cue("d", 3, "a", { number: "10.5" }),
+  ];
+  expect(cueByNumber(cues, "1e1")).toBeUndefined();
+  expect(cueByNumber(cues, "0x10")).toBeUndefined();
+  expect(cueByNumber(cues, "+10")).toBeUndefined();
+  expect(cueByNumber(cues, "")).toBeUndefined();
+  expect(cueByNumber(cues, " 10 ")?.id).toBe("t");
+  expect(cueByNumber(cues, "10,5")?.id).toBe("d");
+  expect(cueByNumber(cues, "010")?.id).toBe("t");
+});
+
 test("a fade to the next cue stops at the next cue of the same type", () => {
   const first = cue("x", 10, "a", { fadeToNext: true });
   const cues = [first, cue("other", 20, "b"), cue("next", 70, "a")];

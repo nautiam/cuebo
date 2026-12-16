@@ -1,4 +1,5 @@
 import { Pause, Play, RotateCcw, Settings, SkipBack, SkipForward } from "lucide-react";
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useDocument } from "../document/store";
 import { useServices } from "../services";
@@ -24,6 +25,8 @@ export function TransportBar() {
   const position = Math.min(Math.max(positionSamples, first), last);
   const sampleRate = timing?.sampleRate ?? 1;
   const playing = status === "playing";
+  // Read on pointerdown: the blur of a label cell that follows may already restart the music.
+  const pausePressed = useRef<boolean | null>(null);
 
   return (
     <>
@@ -63,7 +66,16 @@ export function TransportBar() {
           className="transport-play"
           aria-label={playing ? t("transport.pause") : t("transport.play")}
           disabled={last === 0}
-          onClick={() => (playing ? transport.pause() : transport.play())}
+          onPointerDown={() => {
+            pausePressed.current = playing;
+          }}
+          onClick={(event) => {
+            // A key press has no pointerdown before it (detail 0), so a stale value is skipped.
+            const pause = event.detail > 0 ? (pausePressed.current ?? playing) : playing;
+            pausePressed.current = null;
+            if (pause) transport.pause();
+            else transport.play();
+          }}
         >
           {playing ? <Pause size={18} aria-hidden="true" /> : <Play size={18} aria-hidden="true" />}
         </button>

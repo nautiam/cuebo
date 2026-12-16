@@ -1,4 +1,5 @@
 import { exactFps } from "../timecode/timecode";
+import { parseCueNumber } from "./cueText";
 import type { Cue, CueType, FrameRate, ProjectDocument } from "./model";
 
 export function shownTypes(doc: ProjectDocument): CueType[] {
@@ -43,8 +44,11 @@ export function currentCueIndex(cues: readonly Cue[], frame: number): number {
   return (next < 0 ? cues.length : next) - 1;
 }
 
+// Only what the CUE cell takes, so `Number()` never reads "1e1" or "0x10"; a comma may be the point.
 export function cueByNumber(cues: readonly Cue[], number: string): Cue | undefined {
-  const wanted = Number(number);
+  const parsed = parseCueNumber(number.replace(",", "."));
+  if (!parsed.ok || parsed.value === null) return undefined;
+  const wanted = Number(parsed.value);
   return cues.find((cue) => cue.number !== null && Number(cue.number) === wanted);
 }
 

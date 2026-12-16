@@ -280,6 +280,8 @@ the end of the fade.
 - **Move:** drag a pin. Every selected cue moves by the same number of frames, and the
   group stops when its first cue reaches the start of the music or its last cue the end.
   The playhead follows the cue you hold; hold Ctrl during the drag for the other way.
+  A drag the system cancels (another window takes the pointer, say) puts the cues and the
+  playhead back where they were.
 - **Copy:** hold Alt/Option when you start the drag. The cues stay and the copies are
   selected.
 - Cues of a locked type do not move. A whole drag is one undo step.
@@ -332,7 +334,8 @@ plays the list scrolls to keep it in view.
 To type a cue's label as soon as you drop it, turn on **Label cues when they are created**
 with Mod+Alt+L. Enter keeps the label; Escape keeps the cue without one. To stop the music
 while you type in any cell of the list, turn on **Pause while labelling** with Mod+Alt+P;
-playback goes on when the cell closes. Cuebo says which way each one is now.
+playback goes on when the cell closes, and a click on Play then leaves it playing. Cuebo
+says which way each one is now.
 
 ### Importing cues
 

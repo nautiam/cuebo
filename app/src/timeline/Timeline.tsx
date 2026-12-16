@@ -251,6 +251,7 @@ function Waveform(props: WaveformProps) {
               track={track}
               sampleRate={sampleRate}
               maxFrame={maxFrame}
+              positionSamples={positionSamples}
               onSeek={onSeek}
               onEdit={onEditCue}
             />

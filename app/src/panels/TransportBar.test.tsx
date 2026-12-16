@@ -5,7 +5,9 @@ import type { MediaAnalysis } from "../backend/port";
 import { useDocument } from "../document/store";
 import { updateSection, useSettings } from "../settings/store";
 import { installPageGuards } from "../shell/guards";
+import { runAction } from "../shortcuts/actions";
 import { openApp, sampleProject } from "../test/app";
+import { cueOf } from "../test/cues";
 import { sampleAtFrame } from "../timecode/timecode";
 import { createMockTransport } from "../transport/mock";
 import type { Transport, TransportState } from "../transport/port";
@@ -142,6 +144,36 @@ test("Play and Space start and pause, and the button says what it will do", asyn
   expect(transport.getState().status).toBe("playing");
   await user.keyboard(" ");
   expect(transport.getState().status).toBe("paused");
+});
+
+async function labelWhilePlaying(playFirst: boolean) {
+  const doc = sampleProject(["/music/song.wav"]);
+  doc.cues = [cueOf(doc, "a", 30)];
+  const app = await openApp(doc, new MemoryBackend());
+  const { transport } = app.services;
+  await waitFor(() => expect(transport.getState().trackId).toBe(doc.tracks[0]?.id));
+  await act(() => updateSection("cues", { pauseWhileLabelling: true }));
+  act(() => useDocument.getState().selectCues(["a"]));
+  if (playFirst) act(() => transport.play());
+  act(() => runAction("labelCue", app.services));
+  expect(transport.getState().status).not.toBe("playing");
+  return { ...app, transport };
+}
+
+test("clicking Play while labelling has paused the music leaves it playing", async () => {
+  const { user, transport } = await labelWhilePlaying(true);
+  const field = screen.getByRole("textbox");
+  expect(document.activeElement).toBe(field);
+  // A real click: pointerdown on the button, the cell's blur, then the click.
+  await user.click(bar().getByRole("button", { name: "Play" }));
+  expect(document.activeElement).not.toBe(field);
+  expect(transport.getState().status).toBe("playing");
+});
+
+test("clicking Play while labelling music that was already paused plays it", async () => {
+  const { user, transport } = await labelWhilePlaying(false);
+  await user.click(bar().getByRole("button", { name: "Play" }));
+  expect(transport.getState().status).toBe("playing");
 });
 
 test("return to start on stop is a saved setting, toggled by its button and by R", async () => {
