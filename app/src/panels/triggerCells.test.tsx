@@ -140,6 +140,30 @@ test("trigdelay accepts seconds", async () => {
   expect(cueOf("b")?.trigger?.delaySeconds).toBe(0);
 });
 
+test.each(["Tab", "Enter", "blur"])(
+  "leaving trigdelay by %s without typing keeps the cue",
+  async (how) => {
+    // 13/30 s, as switching to F/O sets it, shows rounded to 0.4.
+    const { grid } = await show([
+      ["a", 30],
+      ["b", 43, { trigger: { kind: "withPrevious", delaySeconds: 13 / 30 } }],
+    ]);
+    const before = cueOf("b");
+    fireEvent.doubleClick(cell(grid, "b", "trigDelay"));
+    const input = within(cell(grid, "b", "trigDelay")).getByRole("textbox");
+    if (how === "blur") {
+      vi.spyOn(document, "hasFocus").mockReturnValue(true);
+      fireEvent.blur(input);
+      vi.restoreAllMocks();
+    } else {
+      fireEvent.keyDown(input, { key: how });
+    }
+    expect(cueOf("b")).toEqual(before);
+    const { canUndo, dirty } = useDocument.getState();
+    expect({ canUndo, dirty }).toEqual({ canUndo: false, dirty: false });
+  },
+);
+
 test("trigdelay is blank and skipped for TC cues", async () => {
   const { grid } = await show();
   expect(cell(grid, "c", "trigDelay").textContent).toBe("");

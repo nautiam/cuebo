@@ -446,6 +446,14 @@ function CellEditor({ cue, cell, label, onMove }: CellEditorProps) {
   const [problem, setProblem] = useState<CellProblem | null>(null);
   const input = useRef<HTMLInputElement & HTMLSelectElement>(null);
   const finished = useRef(false);
+  // An untouched cell saves nothing: its text may be rounded, as TRIGDELAY is.
+  const [opened] = useState(() =>
+    cell === "trigger" ? (cue.trigger?.kind ?? "tc") : cellText(cue, cell, ""),
+  );
+  const save = () => {
+    const text = input.current?.value ?? "";
+    return text === opened ? null : commitCell(cue.id, cell, text);
+  };
   const from = { cueId: cue.id, cell };
   // The first cue of its type has nothing to follow.
   const canFollow =
@@ -463,7 +471,7 @@ function CellEditor({ cue, cell, label, onMove }: CellEditorProps) {
     owner?.focus();
   };
   const apply = (): boolean => {
-    const found = commitCell(cue.id, cell, input.current?.value ?? "");
+    const found = save();
     setProblem(found);
     return found === null;
   };
@@ -507,7 +515,7 @@ function CellEditor({ cue, cell, label, onMove }: CellEditorProps) {
       // Leaving the cell keeps a good value and drops a refused one.
       // The whole window lost focus: the cell stays open for when it comes back.
       if (finished.current || !document.hasFocus()) return;
-      commitCell(cue.id, cell, input.current?.value ?? "");
+      save();
       finished.current = true;
       endEdit({ transport });
     },
@@ -516,7 +524,7 @@ function CellEditor({ cue, cell, label, onMove }: CellEditorProps) {
   return (
     <>
       {cell === "trigger" ? (
-        <select ref={input} defaultValue={cue.trigger?.kind ?? "tc"} {...common}>
+        <select ref={input} defaultValue={opened} {...common}>
           <option value="tc">{t("cueList.trigger.tc")}</option>
           {canFollow ? (
             <>
@@ -526,7 +534,7 @@ function CellEditor({ cue, cell, label, onMove }: CellEditorProps) {
           ) : null}
         </select>
       ) : (
-        <input ref={input} type="text" defaultValue={cellText(cue, cell, "")} {...common} />
+        <input ref={input} type="text" defaultValue={opened} {...common} />
       )}
       {problem ? (
         <span className="cue-list-problem" role="alert">
