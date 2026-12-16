@@ -196,6 +196,11 @@ export type BackendErrorCode =
   | "busy"
   | "notFound";
 
+export interface TableWriteOptions {
+  /** A UTF-8 byte-order mark at the start. Not given: yes for commas (for spreadsheets), no for tabs. */
+  bom?: boolean;
+}
+
 export type Delimiter = "comma" | "semicolon" | "tab";
 
 export interface Table {
@@ -316,7 +321,12 @@ export interface Backend {
   backupFolder(): Promise<string>;
   readTable(path: string): Promise<Table>;
   /** CSV is written with a byte order mark, TAB without; semicolons are refused. */
-  writeTable(path: string, table: Table, mode: "replace" | "create"): Promise<void>;
+  writeTable(
+    path: string,
+    table: Table,
+    mode: "replace" | "create",
+    options?: TableWriteOptions,
+  ): Promise<void>;
   listTemplates(): Promise<string[]>;
   loadTemplate(name: string): Promise<TemplateType[]>;
   /** With "create", a template of that name is left alone and the call fails with `exists`. */

@@ -22,6 +22,7 @@ import {
   SEMICOLON_REFUSED,
   type Settings,
   type Table,
+  type TableWriteOptions,
   type TemplateType,
 } from "./port";
 
@@ -158,9 +159,14 @@ export class TauriBackend implements Backend {
     return call("table_read", { path });
   }
 
-  async writeTable(path: string, table: Table, mode: "replace" | "create"): Promise<void> {
+  async writeTable(
+    path: string,
+    table: Table,
+    mode: "replace" | "create",
+    options?: TableWriteOptions,
+  ): Promise<void> {
     if (table.delimiter === "semicolon") throw SEMICOLON_REFUSED;
-    const bom = table.delimiter === "comma";
+    const bom = options?.bom ?? table.delimiter === "comma";
     await call("table_write", { path, table, bom, createNew: mode === "create" });
   }
 

@@ -15,6 +15,7 @@ import {
   SEMICOLON_REFUSED,
   type Settings,
   type Table,
+  type TableWriteOptions,
   type TemplateType,
 } from "./port";
 
@@ -100,6 +101,7 @@ export class MemoryBackend implements Backend {
   private media = new Map<string, MediaAnalysis | BackendError>();
   private missingMedia = new Set<string>();
   private tables = new Map<string, Table | BackendError>();
+  private boms = new Map<string, boolean>();
   private templates = new Map<string, TemplateType[] | BackendError>();
   private settings: Settings = structuredClone(DEFAULT_SETTINGS);
   private picks: (string | string[] | null)[] = [];
@@ -240,12 +242,23 @@ export class MemoryBackend implements Backend {
     return structuredClone(stored);
   }
 
-  async writeTable(path: string, table: Table, mode: "replace" | "create"): Promise<void> {
+  async writeTable(
+    path: string,
+    table: Table,
+    mode: "replace" | "create",
+    options?: TableWriteOptions,
+  ): Promise<void> {
     if (table.delimiter === "semicolon") throw SEMICOLON_REFUSED;
     if (mode === "create" && this.tables.has(path)) {
       throw { code: "exists", message: `Already there: ${path}` } satisfies BackendError;
     }
     this.tables.set(path, structuredClone(table));
+    this.boms.set(path, options?.bom ?? table.delimiter === "comma");
+  }
+
+  /** Whether the last table written to `path` got a byte-order mark. */
+  writtenBom(path: string): boolean | undefined {
+    return this.boms.get(path);
   }
 
   async listTemplates(): Promise<string[]> {

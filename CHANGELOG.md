@@ -8,6 +8,12 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Added
 
+**Reaper markers** (2026-12-17)
+
+- Reaper markers (CSV): a format in the Export Cues dialog that writes each cue as a marker
+  for REAPER's Region/Marker Manager, timed from the start of the music on its track. The
+  file layout is worked out from REAPER's User Guide and has not yet been tried on REAPER.
+
 **Follow-on cues** (2026-12-17)
 
 - Follow-on cues (TRIGGER/TRIGDELAY): a cue can follow the cue before it of the same type,
