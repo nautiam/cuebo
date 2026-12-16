@@ -138,7 +138,10 @@ export function requestExport(): void {
 export function runAction(action: Action, reach: Reach): void {
   const { transport, lifecycle } = reach;
   if (action === "openProject") void lifecycle.openProject();
-  if (action === "openSettings") useUi.setState({ settingsOpen: true });
+  if (action === "openSettings") useUi.setState({ settingsOpen: true, settingsSection: null });
+  if (action === "openAudioSettings") {
+    useUi.setState({ settingsOpen: true, settingsSection: "audioOutput" });
+  }
   if (useSession.getState().screen !== "project") return;
 
   const document = useDocument.getState();

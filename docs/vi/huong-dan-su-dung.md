@@ -2,10 +2,10 @@
 
 English: [../user-guide.md](../user-guide.md).
 
-Hướng dẫn này viết cho các bản dựng thử từ `main`. Cuebo còn sớm: bạn lập được dự án
-gồm các track, xem dạng sóng và timecode của chúng, nhưng **chưa có tiếng, chưa phát
-timecode ra ngoài và chưa có cue**. Bấm Phát thì kim phát chạy trong im lặng. Việc sắp
-làm nằm ở [lộ trình](../roadmap.md) (tiếng Anh).
+Hướng dẫn này viết cho các bản dựng thử từ `main`. Cuebo còn sớm và chưa sẵn sàng cho
+show: nó phát một track qua một thiết bị âm thanh, đặt cue trên track, và phát timecode ra
+LTC, MIDI Timecode và Art-Net, nhưng các bản dựng này chưa được thử trên máy Windows hay
+Mac thật. Việc sắp làm nằm ở [lộ trình](../roadmap.md) (tiếng Anh).
 
 Tên nút và tên trường dưới đây viết đúng như trên giao diện tiếng Việt.
 
@@ -17,6 +17,7 @@ Tên nút và tên trường dưới đây viết đúng như trên giao diện 
 - [Frame rate, offset và pre-roll](#frame-rate-offset-và-pre-roll)
 - [Dạng sóng](#dạng-sóng)
 - [Phát và đồng hồ timecode](#phát-và-đồng-hồ-timecode)
+- [Âm thanh và timecode ra](#âm-thanh-và-timecode-ra)
 - [Loại cue](#loại-cue)
 - [Sao lưu](#sao-lưu)
 - [Undo và redo](#undo-và-redo)
@@ -56,7 +57,7 @@ Cuebo mở ra màn hình khởi động với hai nút, một ô chọn và mộ
 │              ├──────────────────────────────────────────┤               │
 │ + Mới   Sửa  │ Thông tin track                          │               │
 ├──────────────┴──────────────────────────────────────────┴───────────────┤
-│ ⚙   ⏮  ▶  ↺    0:12 ───●────────────────────────────────  3:48          │
+│ ⚙   ⏮  ▶  ↺   0:12 ───●───────────────────  3:48   OUT ━━●━  LTC ━●━ ◁) │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -67,7 +68,7 @@ Cuebo mở ra màn hình khởi động với hai nút, một ô chọn và mộ
 | **Dạng sóng** (ở giữa) | Track đang chọn, có thước timecode ở trên và dải tổng quan cả track ở dưới. |
 | **Cue kế và thông tin track** (dưới dạng sóng) | Cue kế kèm đếm ngược, rồi file nhạc, thời lượng, định dạng, frame rate, offset và pre-roll của track đang chọn. Nếu thiếu file thì báo ở đây, kèm nút **Chỉ file…**. Mod+T đổi phần thông tin track thành Timeline Breakdown. |
 | **Timecode và cue** (bên phải) | Timecode tại kim phát, frame rate của track, và bên dưới là bảng cue của track đang chọn. |
-| **Điều khiển phát** (dưới cùng) | Cài đặt, về đầu, về cuối, phát hoặc tạm dừng, quay về điểm bắt đầu khi dừng, và thanh vị trí. |
+| **Điều khiển phát** (dưới cùng) | Cài đặt, về đầu, về cuối, phát hoặc tạm dừng, quay về điểm bắt đầu khi dừng, thanh vị trí, âm lượng nhạc (**OUT**), mức LTC và nút tắt LTC. Ở đầu bên phải có dòng báo khi không có thiết bị âm thanh. |
 
 Tiêu đề cửa sổ là tên dự án. Dấu chấm đứng trước (`• Chưa đặt tên — Cuebo`) nghĩa là có
 thay đổi chưa lưu.
@@ -182,9 +183,11 @@ thôi chạy theo cho tới khi kim phát quay lại trong tầm nhìn hoặc b�
 
 ## Phát và đồng hồ timecode
 
-Các bản dựng này chưa có lõi phát âm thanh, và thanh dưới cùng có ghi điều đó. Bấm Phát
-thì kim phát chạy đúng tốc độ nhưng không có tiếng, đủ để soát offset, pre-roll và frame
-rate theo đồng hồ.
+Bấm Phát thì track đang chọn được phát qua thiết bị âm thanh chọn trong
+[Cài đặt > Đầu ra âm thanh](#đầu-ra-âm-thanh), và timecode được gửi ra các đường ra đang
+bật; xem [Âm thanh và timecode ra](#âm-thanh-và-timecode-ra). Không có thiết bị âm thanh
+thì kim phát và timecode vẫn chạy, trong im lặng, và thanh dưới cùng ghi
+*Không có thiết bị âm thanh: đang phát im lặng*.
 
 | Nút | Phím tắt | Tác dụng |
 |---|---|---|
@@ -219,6 +222,107 @@ solo có làn. Nhấn Mod+T lần nữa để quay lại thông tin track.
 
 Kéo mép giữa dạng sóng và phần bên dưới để chia chiều cao; dạng sóng chiếm từ 30 % tới
 80 %. Bạn cũng có thể bấm vào mép đó rồi nhấn ↑ hoặc ↓. Cuebo nhớ tỉ lệ này.
+
+## Âm thanh và timecode ra
+
+Cuebo phát nhạc của track đang chọn qua một thiết bị âm thanh và gửi timecode theo ba
+đường, cả ba chạy cùng lúc được:
+
+- **LTC** là một tín hiệu âm thanh trên một kênh của cùng thiết bị với nhạc, nên luôn khớp
+  với nhạc tới từng mẫu.
+- **MTC** (MIDI Timecode) đi ra một cổng MIDI. Lúc đầu nó tắt.
+- **Art-Net** timecode đi qua mạng. Lúc đầu nó tắt, và khi nó tắt Cuebo không gửi gói mạng
+  nào.
+
+### Đầu ra âm thanh
+
+**Cài đặt > Đầu ra âm thanh** chọn thiết bị và việc mỗi kênh của thiết bị phát gì.
+Ctrl+Shift+, (Cmd+Shift+, trên Mac) mở Cài đặt ở đúng mục này.
+
+- **Thiết bị ra:** **Mặc định của hệ điều hành** đi theo thiết bị mà hệ điều hành đang dùng;
+  hoặc chọn một thiết bị trong danh sách, ghi dạng *tên (N kênh)*. Thiết bị bạn đã chọn
+  trước đó mà giờ không cắm vẫn nằm trong danh sách, ghi *tên (chưa kết nối)*. **Làm mới**
+  đọc lại danh sách, khi bạn cắm thiết bị trong lúc Cài đặt đang mở.
+- Dòng bên dưới cho biết đang dùng thiết bị nào: *Đang dùng: tên, N kênh, tần số Hz*, hoặc
+  vì sao không có.
+- **Các kênh:** mỗi kênh của thiết bị đang dùng một dòng, **Kênh 1**, **Kênh 2**…, mỗi dòng
+  chọn một trong **Tắt**, **Nhạc Track kênh trái**, **Nhạc Track kênh phải**,
+  **Nhạc Track mono** hoặc **LTC**. Các dòng này chỉ có khi đang dùng một thiết bị, và
+  Cuebo nhớ chúng cho từng thiết bị. Thiết bị một kênh bắt đầu với **Nhạc Track mono**;
+  thiết bị từ hai kênh trở lên bắt đầu với **Nhạc Track kênh trái** ở kênh 1,
+  **Nhạc Track kênh phải** ở kênh 2 và **Tắt** ở các kênh còn lại.
+- **Đặt lại mặc định** trả về **Mặc định của hệ điều hành**, trả các kênh của thiết bị đang
+  dùng về mặc định (các kênh của thiết bị khác giữ nguyên) và đặt âm lượng nhạc về 0 dB.
+
+Hai cách đấu thường gặp:
+
+| Thiết bị | Các kênh | Kết quả |
+|---|---|---|
+| Laptop hoặc card stereo (2 kênh) | Kênh 1 **Nhạc Track mono**, Kênh 2 **LTC** | Nhạc, gộp mono, ra cổng trái; LTC ra cổng phải, cắm vào cổng timecode của bàn điều khiển. |
+| Card nhiều cổng ra (ví dụ 4) | Kênh 1 **Nhạc Track kênh trái**, Kênh 2 **Nhạc Track kênh phải**, Kênh 3 **LTC**, Kênh 4 **Tắt** | Nhạc stereo ra cổng 1 và 2; LTC riêng ở cổng 3. |
+
+### Mức trên thanh dưới cùng
+
+Ở bên phải thanh dưới cùng:
+
+- **OUT** là âm lượng nhạc, từ -60 dB tới 0 dB. Ở -60 dB nó ghi *Tắt* và nhạc im hẳn. Nó
+  không đổi LTC.
+- **LTC** là mức LTC, từ -40 dB tới 0 dB; lúc đầu là -18 dB.
+- Nút hình loa, **Tắt LTC**, làm LTC im và để nhạc phát tiếp.
+
+Thanh trượt đổi tiếng ngay trong lúc bạn kéo, và giá trị được lưu khi bạn thả tay. Ở bản
+dựng không có lõi phát âm thanh, như khi giao diện chạy trong trình duyệt, thanh dưới ghi
+*Bản dựng này chưa có lõi phát âm thanh* và ba điều khiển này bị tắt.
+
+### Timecode
+
+**Cài đặt > Timecode** có một nhóm cho mỗi đường ra.
+
+- **LTC:** **Mức LTC** và **Tắt LTC**, giống trên thanh dưới cùng. Kênh nào mang LTC thì
+  chọn ở [Đầu ra âm thanh](#đầu-ra-âm-thanh).
+- **MTC:**
+  - **Gửi MIDI Timecode** để bật.
+  - **Cổng MIDI:** trên macOS và Linux lựa chọn đầu tiên là **Cuebo (cổng ảo)**: Cuebo tạo
+    một cổng MIDI tên `Cuebo` để các phần mềm khác trên cùng máy nghe. Windows không có cổng
+    MIDI ảo: hãy cài loopMIDI, tạo một cổng trong đó, rồi chọn cổng đó ở đây. Với một
+    MIDI interface hay cổng MIDI vào của bàn điều khiển, chọn thẳng cổng của nó. **Làm mới**
+    đọc lại danh sách cổng.
+- **Art-Net:**
+  - **Gửi Art-Net timecode** để bật.
+  - **Giao diện mạng:** **Tự chọn**, hoặc giao diện để gửi đi, ghi dạng *tên (địa chỉ)*.
+  - **Broadcast** gửi cho mọi máy trong mạng; **Một địa chỉ** gửi cho một máy, có địa chỉ
+    IPv4 ghi vào ô **Địa chỉ IP** (ví dụ `192.168.1.50`). Địa chỉ không phải IPv4 thì ô
+    báo lỗi và không được lưu.
+  - Art-Net dùng cổng UDP 6454.
+- **Offset (khung)**, trong nhóm MTC và Art-Net, dời timecode mà đường ra đó gửi đi từ -30
+  tới 30 khung, cho thiết bị nhận chạy sớm hay muộn. Giá trị ngoài khoảng đó thành đầu mút
+  gần nhất khi bạn rời ô.
+- Mỗi nhóm có dòng trạng thái: *Đang tắt*, *Đang gửi* hoặc *Không gửi được*, kèm lý do sau
+  *Không gửi được* (cổng không còn, giao diện mạng không có).
+- **Đặt lại mặc định** trả mọi cài đặt timecode về như cũ: LTC ở -18 dB và không tắt, MTC và
+  Art-Net tắt, cổng ảo, tự chọn giao diện mạng, broadcast, không offset.
+
+### Các đường ra làm gì
+
+- **Timecode là offset của track cộng với vị trí kim phát**, theo frame rate của track,
+  làm tròn xuống khung. Đó cũng là timecode trên đồng hồ.
+- **Trong pre-roll**, timecode đếm dần lên tới offset trong khi nhạc im.
+- **Tạm dừng:** LTC im; MTC và Art-Net gửi vị trí thêm một lần rồi ngừng.
+- **Dời kim phát:** LTC bắt đầu lại ở biên khung kế tiếp; MTC gửi một gói full-frame mang vị
+  trí mới.
+- **Rút thiết bị âm thanh khi đang phát:** việc phát tạm dừng và thanh dưới cùng ghi
+  *Thiết bị âm thanh đã ngắt: đã tạm dừng*. Cuebo không tự chuyển sang thiết bị khác. Cắm
+  lại thiết bị rồi bấm Phát để phát tiếp.
+- **Không mở được thiết bị âm thanh:** thanh dưới ghi *Không mở được thiết bị âm thanh:
+  đang phát im lặng*, và kim phát cùng timecode chạy trong im lặng.
+- **Không phát được nhạc của một track:** thanh dưới ghi *Không phát được file nhạc của track
+  này*.
+- **Khi đang phát, máy không tự ngủ.**
+
+### Giới hạn
+
+- Track dài quá 90 phút chưa phát được: Cuebo giữ cả track trong bộ nhớ khi phát.
+- Mỗi lần một thiết bị âm thanh, và chưa có ASIO trên Windows.
 
 ## Loại cue
 
@@ -458,6 +562,9 @@ Nút bánh răng ở đầu bên trái thanh dưới cùng (hoặc Ctrl/Cmd+,) m
   thư mục sao lưu (**Đổi thư mục…**, **Dùng thư mục mặc định**) và **Sao lưu ngay**; xem
   [Sao lưu](#sao-lưu). **Đặt lại mặc định** trả về tự sao lưu mỗi 5 phút, giữ 20 bản, thư
   mục mặc định.
+- **Đầu ra âm thanh:** thiết bị và việc mỗi kênh của nó phát gì; xem
+  [Đầu ra âm thanh](#đầu-ra-âm-thanh).
+- **Timecode:** LTC, MTC và Art-Net; xem [Timecode](#timecode).
 - **Ngôn ngữ:** **Theo hệ điều hành**, **English** hoặc **Tiếng Việt**. Đổi là có tác
   dụng ngay. **Đặt lại mặc định** ở mục này trả về **Theo hệ điều hành**.
 
@@ -484,6 +591,7 @@ Cài đặt được lưu ngay khi bạn đổi và dùng chung cho mọi dự �
 | Mod+S | Lưu |
 | Mod+Shift+S | Lưu thành |
 | Mod+, | Cài đặt |
+| Mod+Shift+, | Cài đặt, mở ở mục Đầu ra âm thanh |
 | Mod+Z | Undo |
 | Mod+Shift+Z | Redo (trên Windows và Linux có thêm Ctrl+Y) |
 | 1 … 9, 0 | Thả cue của mười loại đang hiện đầu tiên tại kim phát |
@@ -531,8 +639,8 @@ không đổi gì.
   vậy. Phím mà thành một biến thể Shift, Ctrl, Cmd hay Alt của hai phím di chuyển thì bị từ
   chối, và thông báo nói của ô nào.
 - **Không đổi được:** mọi phím tắt có Ctrl hoặc Cmd (mới, mở, lưu, undo, cắt, sao chép, dán,
-  chọn tất cả, Tới cue, Timeline Breakdown, nhập, xuất và hai cài đặt nhãn), Delete và
-  Backspace. Khi gõ trong ô chữ, phím đã đổi vẫn không chạy.
+  chọn tất cả, Tới cue, Timeline Breakdown, nhập, xuất, hai cài đặt nhãn, Cài đặt và mở cài
+  đặt Đầu ra âm thanh), Delete và Backspace. Khi gõ trong ô chữ, phím đã đổi vẫn không chạy.
 - **Cỡ bước** nằm trong cùng mục: số của mỗi bước, một số nguyên từ 1 đến 600, tính bằng
   khung hay giây. Nó được lưu khi nhấn Enter hoặc rời ô, và giá trị Cuebo không nhận thì ô
   trở về giá trị đã lưu.
@@ -603,4 +711,5 @@ Danh sách đầy đủ hơn về các điểm khác CuePoints và những gì c
 | macOS | `~/Library/Application Support/io.github.nautiam.cuebo/` |
 | Linux | `~/.config/io.github.nautiam.cuebo/` |
 
-Cuebo không dùng mạng, không có tài khoản và không gửi gì đi đâu.
+Cuebo không có tài khoản và không gửi gì đi đâu. Thứ duy nhất nó đưa lên mạng là Art-Net
+timecode, và chỉ khi **Gửi Art-Net timecode** đang bật.

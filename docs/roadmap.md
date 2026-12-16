@@ -12,7 +12,7 @@ The full design, with the reasons, is the spec in
 | Phase | State |
 |---|---|
 | 0. Hardware probe | The tool is built. Waiting for runs on real Windows and Mac hardware. |
-| 1A. Programming | In progress: projects, tracks, waveform, cues and cue types, templates, CSV and TAB import and export, backups, settings and both languages are in. Sound and timecode output are not. |
+| 1A. Programming | In progress: projects, tracks, waveform, cues and cue types, templates, CSV and TAB import and export, backups, settings, both languages, audio playback, timecode out and channel routing are in. The audio has not yet been measured on real Windows and Mac hardware. |
 | 1B. Running a show | Not started. |
 | 2. Console export | Not started. |
 | 3. Two-way sync | Not started. |
@@ -39,11 +39,11 @@ the LTC decodes back without a wrong frame.
 | Projects: new, open, save, recent list | Done |
 | Tracks with frame rate, offset and pre-roll | Done |
 | Waveform, ruler, zoom, overview | Done |
-| Settings, English and Vietnamese | Done: Cues, Tracks, Shortcuts, Backup, Language |
+| Settings, English and Vietnamese | Done: Cues, Tracks, Shortcuts, Backup, Audio Output, Timecode, Language |
 | Installers for Windows, macOS and Linux | Built by CI, unsigned |
-| Audio playback | Next: waits on the probe results |
-| Timecode out: LTC, MIDI Timecode, Art-Net | The encoders are in the `timecode` crate; sending waits on the audio engine |
-| Channel routing on one audio device | Not started |
+| Audio playback | Done in the code; not yet measured on real Windows and Mac machines (phase 0 and the [hardware checklist](hardware-checklist.md) are still to run) |
+| Timecode out: LTC, MIDI Timecode, Art-Net | Done in the code; not yet measured on real Windows and Mac machines (phase 0 and the [hardware checklist](hardware-checklist.md) are still to run) |
+| Channel routing on one audio device | Done in the code; not yet measured on real Windows and Mac machines (phase 0 and the [hardware checklist](hardware-checklist.md) are still to run) |
 | Cue types, cues on the waveform, the cue list, Timeline Breakdown | Done |
 | Reassigning the playback and cue keys | Done |
 | CSV and TAB import and export | Done |

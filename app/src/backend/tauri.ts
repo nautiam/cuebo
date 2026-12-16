@@ -1,15 +1,20 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import i18n from "i18next";
 import {
   AUDIO_EXTENSIONS,
+  type AudioDevice,
+  type AudioPort,
   type Backend,
   type BackendError,
   type BackendErrorCode,
+  type EngineStatus,
   fileNameOf,
   type MediaAnalysis,
+  type NetworkInterface,
   type OpenedProject,
   type ProjectDocument,
   SEMICOLON_REFUSED,
@@ -81,10 +86,49 @@ function asBuffer(bytes: unknown): ArrayBuffer {
   return new ArrayBuffer(0);
 }
 
+// Not awaited: a late or failed transport command must not hold up or break the interface.
+function send(command: string, args: Record<string, unknown>): void {
+  invoke(command, args).catch((reason) => console.error(command, reason));
+}
+
+function ask<T>(command: string): Promise<T> {
+  return call<T>(command);
+}
+
+function subscribe<T>(event: string, handler: (payload: T) => void): () => void {
+  let stopped = false;
+  const listening = listen<T>(event, ({ payload }) => {
+    if (!stopped) handler(payload);
+  });
+  listening.catch((reason) => console.error(event, reason));
+  return () => {
+    stopped = true;
+    void listening.then((unlisten) => unlisten()).catch(() => {});
+  };
+}
+
+/** The playback engine in the shell, by the command and event names it registers. */
+const engine: AudioPort = {
+  devices: () => ask<AudioDevice[]>("audio_devices"),
+  midiPorts: () => ask<string[]>("midi_ports"),
+  networkInterfaces: () => ask<NetworkInterface[]>("network_interfaces"),
+  status: () => ask<EngineStatus>("engine_status"),
+  onStatus: (handler) => subscribe("engine://status", handler),
+  onTransport: (handler) => subscribe("transport://state", handler),
+  load: (seq, track) => send("transport_load", { seq, track }),
+  play: (seq) => send("transport_play", { seq }),
+  pause: (seq) => send("transport_pause", { seq }),
+  seek: (seq, positionSamples) => send("transport_seek", { seq, positionSamples }),
+  setReturnToStart: (seq, enabled) => send("transport_return_to_start", { seq, enabled }),
+  setLevels: (levels) => send("engine_levels", { levels }),
+};
+
 const projectFilter = () => [{ name: i18n.t("dialogs.projectFilter"), extensions: ["cuebo"] }];
 
 /** Talks to the desktop shell: files, dialogs and the window. */
 export class TauriBackend implements Backend {
+  readonly audio: AudioPort = engine;
+
   openProject(path: string): Promise<OpenedProject> {
     return call("project_open", { path });
   }

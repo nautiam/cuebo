@@ -34,3 +34,16 @@ cargo test --workspace --release
 `pnpm --dir app build` phải chạy trước các lệnh cargo: crate `cuebo` (vỏ Tauri) nhúng thư mục `app/dist` lúc biên dịch.
 
 Máy Linux chưa có `libasound2-dev` và `pkg-config` thì thêm `--no-default-features` vào hai lệnh cargo sau: phần không đụng thiết bị âm thanh vẫn dựng và chạy kiểm thử được. Máy chưa có các thư viện của Tauri (`libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `librsvg2-dev`, `libayatana-appindicator3-dev`, `libxdo-dev`, `libssl-dev`) thì thêm `--exclude cuebo` vào hai lệnh đó.
+
+## Review theo rủi ro
+
+Số lượt review toàn nhánh tính theo phần rủi ro nhất của thay đổi:
+
+| Loại thay đổi | Số lượt review toàn nhánh |
+|---|---|
+| Chỉ comment, docs nhỏ, chỉ sửa test | 1 |
+| Code thường | 2 |
+| Bảo mật, spec IDP, migration DB, đổi hợp đồng giữa các repo | 3 |
+
+- Đã review từng task thì lượt toàn nhánh cuối chỉ cần 1.
+- Re-review sau khi sửa chỉ xem phần diff vừa sửa, không chạy lại cả nhánh.

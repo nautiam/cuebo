@@ -71,6 +71,54 @@
   accent-color: var(--accent);
 }
 
+/* Shrinks before the play buttons do; the dB numbers go first. */
+.transport-levels {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-dim);
+  font-size: var(--text-xs);
+}
+
+.transport-level {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.transport-level-name {
+  flex: none;
+  font-weight: 600;
+}
+
+.transport-level input {
+  width: 80px;
+  min-width: 32px;
+  flex: 0 1 80px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.transport-level input:disabled {
+  opacity: 0.4;
+}
+
+.transport-level-db {
+  flex: none;
+  min-width: 40px;
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  .transport-level-db {
+    display: none;
+  }
+}
+
 .transport-notice {
   flex: none;
   color: var(--text-dim);

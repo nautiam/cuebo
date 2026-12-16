@@ -197,7 +197,79 @@ export interface BackendError {
   message: string;
 }
 
+export interface AudioDevice {
+  name: string;
+  channels: number;
+  isDefault: boolean;
+}
+
+/** IPv4. */
+export interface NetworkInterface {
+  name: string;
+  address: string;
+  broadcast: string;
+}
+
+export interface OutputStatus {
+  state: "off" | "running" | "failed";
+  message: string | null;
+}
+
+export interface EngineStatus {
+  /** null: the silent clock runs, there is no device. */
+  device: { name: string; channels: number; sampleRate: number } | null;
+  problem: { code: "noDevice" | "deviceOpen" | "deviceLost" | "media"; message: string } | null;
+  mtc: OutputStatus;
+  artnet: OutputStatus;
+  /** false on Windows. */
+  virtualMidi: boolean;
+}
+
+/** Positions are in the track's samples, from the first sample of the music. */
+export interface EngineTrack {
+  id: string;
+  mediaPath: string | null;
+  sampleRate: number;
+  frames: number;
+  preRollSamples: number;
+  frameRate: FrameRate;
+  offsetFrames: number;
+}
+
+export interface EngineTransportState {
+  /** The seq of the last transport command the engine applied. */
+  seq: number;
+  status: "stopped" | "playing" | "paused";
+  trackId: string | null;
+  positionSamples: number;
+  sampleRate: number;
+}
+
+export interface EngineLevels {
+  volumeDb: number;
+  ltcLevelDb: number;
+  ltcMuted: boolean;
+}
+
+/** The playback engine. Transport commands and levels are sent without waiting. */
+export interface AudioPort {
+  devices(): Promise<AudioDevice[]>;
+  midiPorts(): Promise<string[]>;
+  networkInterfaces(): Promise<NetworkInterface[]>;
+  status(): Promise<EngineStatus>;
+  onStatus(handler: (status: EngineStatus) => void): () => void;
+  onTransport(handler: (state: EngineTransportState) => void): () => void;
+  load(seq: number, track: EngineTrack | null): void;
+  play(seq: number): void;
+  pause(seq: number): void;
+  seek(seq: number, positionSamples: number): void;
+  setReturnToStart(seq: number, enabled: boolean): void;
+  setLevels(levels: EngineLevels): void;
+}
+
 export interface Backend {
+  /** null when there is no engine, as in the memory backend. */
+  readonly audio: AudioPort | null;
   openProject(path: string): Promise<OpenedProject>;
   /** With "create", a file already at `path` is left alone and the call fails with `exists`. */
   saveProject(path: string, project: ProjectDocument, mode?: "replace" | "create"): Promise<void>;

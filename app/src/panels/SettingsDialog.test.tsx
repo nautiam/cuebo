@@ -198,7 +198,15 @@ test("the Cues section comes first and shows every option with its saved value",
   await app.user.keyboard("{Control>},{/Control}");
   const dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
   const tabs = dialog.getAllByRole("tab").map((tab) => tab.textContent);
-  expect(tabs).toEqual(["Cues", "Tracks", "Shortcuts", "Backup", "Language"]);
+  expect(tabs).toEqual([
+    "Cues",
+    "Tracks",
+    "Shortcuts",
+    "Backup",
+    "Audio Output",
+    "Timecode",
+    "Language",
+  ]);
   expect(dialog.getByRole("tab", { name: "Cues" }).getAttribute("aria-selected")).toBe("true");
   expect(checkbox(dialog, "Label cues when they are created").checked).toBe(true);
   expect((dialog.getByRole("radio", { name: "Pause" }) as HTMLInputElement).checked).toBe(true);
@@ -475,4 +483,34 @@ test("a folder dialog that fails says so in the Backup section", async () => {
   await app.user.click(dialog.getByRole("button", { name: "Change Folder…" }));
   expect(await dialog.findByText("/my/backups")).toBeTruthy();
   expect(dialog.queryByRole("alert")).toBeNull();
+});
+
+test("Mod+Shift+, opens the settings on Audio Output", async () => {
+  const app = await openApp(sampleProject(["/music/song.wav"]));
+  await app.user.keyboard("{Control>}{Shift>}<{/Shift}{/Control}");
+  const dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
+  expect(dialog.getByRole("tab", { name: "Audio Output" }).getAttribute("aria-selected")).toBe(
+    "true",
+  );
+  expect(dialog.getByText("No audio engine in this build")).toBeTruthy();
+  // On the start screen too, like Mod+,.
+  await app.user.click(dialog.getByRole("button", { name: "Done" }));
+  app.view.unmount();
+  const fresh = await startApp();
+  await fresh.user.keyboard("{Control>}{Shift>}<{/Shift}{/Control}");
+  const again = within(await screen.findByRole("dialog", { name: "Settings" }));
+  expect(again.getByRole("tab", { name: "Audio Output" }).getAttribute("aria-selected")).toBe(
+    "true",
+  );
+});
+
+test("Mod+, still opens the settings on the first section", async () => {
+  const app = await openApp(sampleProject(["/music/song.wav"]));
+  await app.user.keyboard("{Control>}{Shift>}<{/Shift}{/Control}");
+  const first = within(await screen.findByRole("dialog", { name: "Settings" }));
+  await app.user.click(first.getByRole("button", { name: "Done" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await app.user.keyboard("{Control>},{/Control}");
+  const dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
+  expect(dialog.getByRole("tab", { name: "Cues" }).getAttribute("aria-selected")).toBe("true");
 });

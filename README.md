@@ -16,8 +16,8 @@ Early, and not ready for a show. The app has no release yet; test builds come fr
 | Tracks: add, rename, reorder, colour, frame rate, offset, pre-roll, relink a moved file | Works |
 | Waveform, timecode ruler, zoom, overview strip, playhead, timecode clock | Works |
 | Keyboard shortcuts (the playback and cue keys can be reassigned), undo and redo, settings, English and Vietnamese | Works |
-| Sound | Not yet: Play moves the playhead in silence |
-| Timecode output (LTC, MIDI Timecode, Art-Net) | Not yet in the app; the timecode library and a hardware probe exist |
+| Sound on one audio device, with each channel assigned to the music or LTC | In the code; not yet tried on real Windows and Mac hardware |
+| Timecode output (LTC, MIDI Timecode, Art-Net) | In the code; not yet tried on real Windows and Mac hardware |
 | Cue types and cues: drop, drag, label, number, fade, solo, lock, hide, cut and paste, Go to Cue, Timeline Breakdown | Works |
 | Templates of cue types, CSV and TAB import and export, automatic backups | Works |
 
@@ -63,7 +63,7 @@ What comes next is in the [roadmap](docs/roadmap.md).
 |---|---|
 | Using the app | [User guide](docs/user-guide.md), [Hướng dẫn sử dụng](docs/vi/huong-dan-su-dung.md) |
 | Coming from CuePoints | [Known differences](docs/known-differences.md) |
-| Testing audio hardware before the app plays sound | [Hardware probe](docs/tc-probe.md) |
+| Testing audio hardware | [Hardware probe](docs/tc-probe.md), [Hardware checklist](docs/hardware-checklist.md) |
 | Building and changing the code | [Development](docs/development.md), [Architecture](docs/architecture.md) |
 | The `.cuebo` file | [Project file format](docs/project-file-format.md) |
 | What changed | [Changelog](CHANGELOG.md) |

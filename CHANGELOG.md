@@ -28,8 +28,7 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - Waveform with a timecode ruler (drop-frame aware, wraps at 24 hours), zoom around the
   pointer, an overview strip, and a shaded pre-roll.
 - Playhead, timecode clock, transport bar (go to start, play or pause, return to start
-  on stop, position slider with elapsed and remaining time). There is no audio engine
-  yet: the playhead runs on a clock.
+  on stop, position slider with elapsed and remaining time).
 - Keyboard shortcuts for transport, moving the playhead, tracks and project commands.
 - Undo and redo for every change to the project.
 - Settings: default frame rate and pre-roll for new tracks, and language (same as the
@@ -136,6 +135,29 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - A message that only reports what happened (cues imported or left out, files skipped)
   goes away after 8 seconds, so it no longer covers the cue type bar; errors stay until
   dismissed.
+
+**Sound and timecode out** (2026-12-16)
+
+- Playback through one audio device: the selected track plays on Play, with the playhead
+  and the clock following the audio. The music is held in memory and resampled to the
+  device's rate, so cues fall where they are heard. Without a device, or when it cannot be
+  opened, the playhead and the timecode run in silence and the bottom bar says so; a device
+  unplugged while playing pauses playback, and Cuebo does not switch to another one.
+- Timecode out, all three at once: LTC on a channel of the same device, locked to the
+  music sample by sample, restarting on a frame edge after the playhead moves; MIDI
+  Timecode, with a virtual port named `Cuebo` on macOS and Linux, or a chosen port (on
+  Windows, loopMIDI); Art-Net timecode on UDP port 6454, broadcast or to one IPv4 address,
+  from a chosen network interface. MTC and Art-Net are off at first; with Art-Net off no
+  network packet is sent. Each has an offset of -30 to 30 frames.
+- Channel routing: each channel of the device plays Mute, Track Audio Left, Track Audio
+  Right, Track Audio Mono or LTC, remembered for each device. A two-channel device can
+  carry mono music on one side and LTC on the other.
+- Settings > Audio Output (device, Refresh, channels) and Settings > Timecode (LTC, MTC,
+  Art-Net, with the state of each output). Mod+Shift+, opens Settings on Audio Output.
+- Bottom bar: **OUT** music volume (-60 dB is off), **LTC** level (-18 dB at first) and
+  **Mute LTC**. They change the sound while dragged and are saved on release.
+- While playing, the computer does not go to sleep. Tracks longer than 90 minutes cannot be
+  played.
 
 **Timecode library and hardware probe** (2026-12-15)
 

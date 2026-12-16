@@ -25,12 +25,17 @@ function useSelectedTrack() {
   );
   const media = useTrackMedia(track?.id ?? null);
   const id = track?.id ?? null;
-  const sampleRate = media.status === "ready" ? media.analysis.sampleRate : FALLBACK_SAMPLE_RATE;
-  const frames = media.status === "ready" ? media.analysis.frames : 0;
+  const ready = media.status === "ready";
+  const sampleRate = ready ? media.analysis.sampleRate : FALLBACK_SAMPLE_RATE;
+  const frames = ready ? media.analysis.frames : 0;
   const preRollSamples = Math.round((track?.preRollSeconds ?? 0) * sampleRate);
-  const timing = useMemo(
-    () => (id ? { id, sampleRate, frames, preRollSamples } : null),
-    [id, sampleRate, frames, preRollSamples],
+  const mediaPath = ready ? (track?.media.main?.absolutePath ?? null) : null;
+  const frameRate = track?.frameRate ?? "30";
+  const offsetFrames = track?.offsetFrames ?? 0;
+  const timing = useMemo<LoadedTrack | null>(
+    () =>
+      id ? { id, sampleRate, frames, preRollSamples, mediaPath, frameRate, offsetFrames } : null,
+    [id, sampleRate, frames, preRollSamples, mediaPath, frameRate, offsetFrames],
   );
   return { timing, settled: media.status !== "loading" };
 }
@@ -42,8 +47,25 @@ export function useTransportSync(): void {
   const returnToStart = useSettings((state) => state.settings.returnToStartOnStop);
   // Held until the new track's audio is read, since its length and rate come with it.
   const carried = useRef<{ trackId: string; seconds: number } | null>(null);
+  const loaded = useRef<LoadedTrack | null>(null);
   useEffect(() => {
     const before = transport.getState();
+    const previous = loaded.current;
+    loaded.current = timing;
+    // The engine needs the new frame rate or offset, but the playhead stays where it was.
+    if (
+      timing &&
+      previous?.id === timing.id &&
+      before.trackId === timing.id &&
+      previous.sampleRate === timing.sampleRate &&
+      previous.frames === timing.frames &&
+      previous.preRollSamples === timing.preRollSamples
+    ) {
+      transport.load(timing);
+      transport.seek(before.positionSamples);
+      if (before.status === "playing") transport.play();
+      return;
+    }
     if (timing && before.trackId && before.trackId !== timing.id) {
       carried.current = useSettings.getState().settings.tracks.skipToStartOnChange
         ? null
