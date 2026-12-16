@@ -101,18 +101,32 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Shortcuts: a settings file with a clash | a key written in the file beats a stock key; between two written keys the earlier slot in the list keeps it; an unusable value is ignored and the stock key stays |
 | Shortcuts: Restore Defaults | puts back every key and the three step sizes, without asking |
 | Waveform share of the height | 60 % at first, from 30 % to 80 %; ↑ and ↓ on the focused edge change it by 5 % |
+| Audio device | the system's default output, opened at the device's default sample rate with the most channels it offers there |
+| Channels of a device with no saved routing | one channel: Track Audio Mono; two or more: channel 1 Track Audio Left, channel 2 Track Audio Right, the rest Mute |
+| Music volume | 0 dB, from -60 dB to 0 dB; at -60 dB the music is off |
+| LTC level | -18 dBFS, from -40 to 0 |
+| MTC and Art-Net offset | 0 frames, from -30 to 30 |
+| Art-Net destination | broadcast |
+| Name of the virtual MIDI port | `Cuebo` |
+| Music on play, pause and moving the playhead | fades in or out over 5 ms |
+| Longest track that can be played | 90 minutes; the music is held in memory |
 
 ## Not there yet
 
-- No sound and no timecode output: the playhead runs on a clock until the playback engine lands.
 - One media slot per track (audio). The project file already has room for the other two.
 - No Edit All Tracks: the track dialog changes one track at a time, with Previous Track and Next Track to go through them.
 - Go to End has a button and no default key.
-- Settings has no Audio Output or Timecode section yet.
 - Cue types are shown or hidden for the whole project, not for each track.
 - No TRIGGER, TRIGDELAY, OSC or COMMAND columns, no XML import, no export to lighting consoles, and no audio file with LTC.
-- TIME in the cue list cannot be typed, there is no box-select of cues, and the cue list draws every row, so a track with thousands of cues is slower to scroll.
+- TIME in the cue list cannot be typed, and there is no box-select of cues.
 - The macOS menu has no items for the new cue commands (import, export, templates); they are in the project menu and on their keys.
 - The window cannot be made narrower than 1024 × 640.
 - At the deepest zoom the waveform is drawn in steps of 256 samples.
 - The builds are not signed, so Windows and macOS warn before the first run.
+- No ASIO on Windows.
+- No level meters.
+- No A–B loop.
+- No choice of what happens at the end of a track: playback stops there, and the next track does not start or come up by itself (auto-advance).
+- No Show Mode.
+- A track longer than 90 minutes cannot be played: the whole track is held in memory while it plays.
+- The shortcut that opens Settings on Audio Output (Mod+Shift+,) cannot be reassigned, like the other shortcuts with Ctrl or Cmd.
