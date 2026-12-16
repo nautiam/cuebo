@@ -620,3 +620,16 @@ test("the audio save picker filters by wav", async () => {
     filters: [{ name: "WAV audio", extensions: ["wav"] }],
   });
 });
+
+test("writeTable passes bom false", async () => {
+  const backend = new TauriBackend();
+  const table = { delimiter: "comma" as const, rows: [["#", "Name"]] };
+  vi.mocked(invoke).mockResolvedValueOnce(null);
+  await backend.writeTable("/out/markers.csv", table, "replace", { bom: false });
+  expect(invoke).toHaveBeenLastCalledWith("table_write", {
+    path: "/out/markers.csv",
+    table,
+    bom: false,
+    createNew: false,
+  });
+});

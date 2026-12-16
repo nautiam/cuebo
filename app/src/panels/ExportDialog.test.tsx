@@ -206,7 +206,11 @@ test("a name that already ends like the format is written as it is, with replace
     backend.queuePick(name);
     await app.user.click(exportButton(dialog));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(write).toHaveBeenLastCalledWith(name, expect.anything(), "replace");
+    if (format.source === "Reaper") {
+      expect(write).toHaveBeenLastCalledWith(name, expect.anything(), "replace", { bom: false });
+    } else {
+      expect(write).toHaveBeenLastCalledWith(name, expect.anything(), "replace");
+    }
     expect(backend.writtenTable(name)).toBeDefined();
   }
 });
@@ -480,4 +484,29 @@ test("the dialog is in Vietnamese and the file's header stays English", async ()
   await app.user.click(dialog.getByRole("button", { name: "Xuất" }));
   await waitFor(() => expect(backend.writtenTable("/out/show.csv")).toBeDefined());
   expect(backend.writtenTable("/out/show.csv")?.rows[0]).toEqual([...EXPORT_HEADER]);
+});
+
+test("reaper files have no bom", async () => {
+  const backend = new MemoryBackend();
+  const write = vi.spyOn(backend, "writeTable");
+  const app = await open(backend);
+  const dialog = await start(app);
+  await app.user.click(dialog.getByRole("radio", { name: "Reaper markers (CSV)" }));
+  backend.queuePick("/out/show.csv");
+  await app.user.click(exportButton(dialog));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(backend.writtenBom("/out/show.csv")).toBe(false);
+  expect(write).toHaveBeenCalledWith("/out/show.csv", expect.anything(), "replace", { bom: false });
+});
+
+test("csv files keep the bom", async () => {
+  const backend = new MemoryBackend();
+  const write = vi.spyOn(backend, "writeTable");
+  const app = await open(backend);
+  const dialog = await start(app);
+  backend.queuePick("/out/show.csv");
+  await app.user.click(exportButton(dialog));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(backend.writtenBom("/out/show.csv")).toBe(true);
+  expect(write).toHaveBeenCalledWith("/out/show.csv", expect.anything(), "replace");
 });
