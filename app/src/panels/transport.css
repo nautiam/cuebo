@@ -5,6 +5,11 @@
   padding: 0 var(--space-3);
 }
 
+.region-transport > .icon-button,
+.transport-buttons {
+  flex: none;
+}
+
 .transport-buttons {
   display: flex;
   align-items: center;
@@ -36,9 +41,10 @@
   cursor: default;
 }
 
+/* The times and a bar that can still be dragged, even in the smallest window. */
 .transport-progress {
   flex: 1;
-  min-width: 0;
+  min-width: 200px;
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr) 44px;
   align-items: end;
@@ -113,19 +119,25 @@
   white-space: nowrap;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1200px) {
   .transport-level-db {
     display: none;
   }
 }
 
+/* Cut short before the controls are pushed over; the whole text is in its title. */
 .transport-notice {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--text-dim);
   font-size: var(--text-xs);
 }
 
 .transport-notice-alert {
+  flex: none;
   color: var(--danger);
 }
 
