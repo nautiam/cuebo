@@ -71,6 +71,9 @@ fixtures/                files shared by the Rust and TypeScript tests
 docs/                    this documentation
 ```
 
+The app icons in `app/src-tauri/icons/` are made from `icon.svg`, `icon-macos.svg` (with the margin of the macOS grid) and `icon-small-16.svg`, `icon-small-24.svg`, `icon-small-32.svg` (drawn on whole pixels for 32 px and below).
+After changing one, run `scripts/build-icons.sh` from the repository root: it rebuilds every icon file the bundle lists.
+
 ## Checks
 
 Run all six before a commit, in this order. CI runs the same on Windows, macOS and

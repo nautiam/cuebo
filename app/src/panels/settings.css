@@ -188,6 +188,8 @@
 
 .shortcut-key[data-waiting="true"] {
   border-color: var(--accent);
+  /* The accent is under AA on --raised. */
+  background: var(--bg);
   color: var(--accent);
 }
 

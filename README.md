@@ -1,3 +1,9 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/cuebo-mark_nen-toi.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/brand/cuebo-mark_nen-sang.svg">
+  <img alt="Cuebo" src="assets/brand/cuebo-mark_nen-sang.svg" width="64">
+</picture>
+
 # Cuebo
 
 An open-source desktop app for placing cues on a music track and sending timecode
@@ -104,7 +110,11 @@ the checks to run before a commit and the layout of the code are in
 
 ## Licence
 
-GPL-3.0-or-later. See [LICENSE](LICENSE).
+- Cuebo, copyright 2026 Hoang Anh Tuan, is licensed GPL-3.0-or-later. See [LICENSE](LICENSE).
+- The fonts Be Vietnam Pro and JetBrains Mono are under the SIL Open Font License 1.1;
+  their licences are in `app/src/assets/fonts/`.
+
+The full notice is in [NOTICE](NOTICE).
 
 Cuebo follows the layout and default shortcuts of CuePoints so that its users can work
 without relearning. It is a separate program written from scratch, is not affiliated

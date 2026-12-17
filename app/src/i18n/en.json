@@ -169,6 +169,13 @@
     "menu": "Tools",
     "noteOverlay": "Enable Note Overlay"
   },
+  "about": {
+    "menu": "About Cuebo",
+    "title": "About Cuebo",
+    "version": "Version {{version}}",
+    "license": "Free software under the GNU General Public License, version 3 or later (GPL-3.0-or-later).",
+    "close": "Close"
+  },
   "project": {
     "untitled": "Untitled",
     "new": "New Project",

@@ -19,7 +19,7 @@ export function readTheme(element: Element): Theme {
     border: token("--border"),
     text: token("--text"),
     textDim: token("--text-dim"),
-    font: `${token("--text-xs")} ${token("--font")}`,
+    font: `${token("--text-xs")} ${token("--font-mono")}`,
   };
 }
 
