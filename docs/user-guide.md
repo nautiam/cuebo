@@ -356,12 +356,12 @@ The line under each slot says what the slot is doing:
 | *Connected · N output channels* | The device is open and plays LTC on its **LTC** channels. | Nothing. |
 | *Not connected · last seen with N channels* | The device was working and has gone. Cuebo tries to open it again every second. The channels you set are kept. | Plug it in again, or pick another device yourself. Cuebo never picks another device for you. |
 | *Not connected* | As above, with no channel count to show. | The same. |
-| *Could not open the device* | The device is chosen but Cuebo cannot open it, for example because another program holds it or it does not take the settings. The channels you set are kept. | Close the other program, or pick another device yourself. Cuebo never picks another device for you. |
+| *Could not open the device · Cuebo tries again every second* | The device is chosen but Cuebo cannot open it, for example because another program holds it or it does not take the settings. Cuebo tries to open it again every second. The channels you set are kept. | Close the other program, or pick another device yourself. Cuebo never picks another device for you. |
 | *Same device as slot 1: set LTC on its channels* | You chose the device of slot 1. Cuebo opens it once and does not open it a second time. | Set **LTC** on a channel in slot 1, or choose another device. |
 
 A slot that is switched off shows no line apart from *No device* when it has none. Inside
 Cuebo a slot is *off*, *running*, *lost*, *failed* or *same as music*. The screen has its
-own line for *lost* (*Not connected…*) and for *failed* (*Could not open the device*). The
+own line for *lost* (*Not connected…*) and for *failed* (*Could not open the device…*). In both, Cuebo tries again every second. The
 bottom bar says *LTC device disconnected* for both (below).
 
 **When a device goes away during a show**

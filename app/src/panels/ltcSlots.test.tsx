@@ -208,7 +208,9 @@ test("a slot that could not be opened says so, not that it was last seen", async
         status: { ...RUNNING, ltcSlots: [OFF, { state: "failed", device: null, lastChannels }] },
       });
     });
-    expect(slotLine(dialog, 3)?.textContent).toBe("Could not open the device");
+    expect(slotLine(dialog, 3)?.textContent).toBe(
+      "Could not open the device · Cuebo tries again every second",
+    );
   }
   act(() => {
     heard.setState({

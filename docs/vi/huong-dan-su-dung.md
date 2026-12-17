@@ -343,13 +343,13 @@ Dòng dưới mỗi khe cho biết khe đang làm gì:
 | *Đã kết nối · N kênh ra* | Thiết bị đang mở và phát LTC ở các kênh **LTC**. | Không cần làm gì. |
 | *Chưa kết nối · lần cuối thấy với N kênh* | Thiết bị đã chạy rồi biến mất. Cuebo thử mở lại mỗi giây. Các kênh bạn đặt vẫn được giữ. | Cắm lại thiết bị, hoặc tự chọn thiết bị khác. Cuebo không bao giờ tự chọn thiết bị khác thay bạn. |
 | *Chưa kết nối* | Như trên, nhưng không có số kênh để hiện. | Như trên. |
-| *Không mở được thiết bị* | Thiết bị đã được chọn nhưng Cuebo không mở được, ví dụ vì chương trình khác đang giữ nó hoặc nó không nhận cấu hình. Các kênh bạn đặt vẫn được giữ. | Đóng chương trình khác, hoặc tự chọn thiết bị khác. Cuebo không bao giờ tự chọn thiết bị khác thay bạn. |
+| *Không mở được thiết bị · Cuebo thử lại mỗi giây* | Thiết bị đã được chọn nhưng Cuebo không mở được, ví dụ vì chương trình khác đang giữ nó hoặc nó không nhận cấu hình. Cuebo thử mở lại mỗi giây. Các kênh bạn đặt vẫn được giữ. | Đóng chương trình khác, hoặc tự chọn thiết bị khác. Cuebo không bao giờ tự chọn thiết bị khác thay bạn. |
 | *Cùng thiết bị với khe 1: đặt LTC trên các kênh của nó* | Bạn chọn đúng thiết bị của khe 1. Cuebo mở nó một lần và không mở lần thứ hai. | Đặt **LTC** ở một kênh của khe 1, hoặc chọn thiết bị khác. |
 
 Khe đang tắt không hiện dòng nào, trừ *Không có thiết bị* khi chưa chọn. Bên trong Cuebo,
 một khe ở một trong các trạng thái *off* (tắt), *running* (đang chạy), *lost* (mất),
 *failed* (lỗi) và *sameAsMusic* (trùng thiết bị nhạc). Màn hình có
-dòng riêng cho *lost* (*Chưa kết nối…*) và cho *failed* (*Không mở được thiết bị*). Thanh dưới
+dòng riêng cho *lost* (*Chưa kết nối…*) và cho *failed* (*Không mở được thiết bị…*). Ở cả hai, Cuebo thử lại mỗi giây. Thanh dưới
 báo *Thiết bị LTC đã ngắt* cho cả hai (xem dưới).
 
 **Khi thiết bị mất giữa buổi diễn**
