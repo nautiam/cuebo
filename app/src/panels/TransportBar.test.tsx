@@ -647,3 +647,43 @@ test("playing, seeking and the position slider still work in show mode", async (
   expect(position()).toBe(96000);
   expect(useDocument.getState().dirty).toBe(false);
 });
+
+test("on the OUT and LTC sliders the arrow keys move the slider, not the playhead", async () => {
+  const { user, position, transport } = await withEngine();
+  act(() => transport.seek(48_000));
+  const before = position();
+  for (const slider of [volume(), ltcLevel()]) {
+    act(() => slider.focus());
+    for (const key of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"]) {
+      // Not prevented: the browser moves the slider.
+      expect(fireEvent.keyDown(slider, { key }), key).toBe(true);
+    }
+    await user.keyboard("{ArrowLeft}{ArrowDown}");
+    expect(fireEvent.keyDown(slider, { key: "PageUp" })).toBe(true);
+    expect(position()).toBe(before);
+  }
+  // Away from the sliders the arrows are the transport's again.
+  act(() => ltcLevel().blur());
+  await user.keyboard("{ArrowRight}");
+  expect(position()).toBeGreaterThan(before);
+});
+
+test("on a slider Shift and Mod with an arrow still nudge the playhead, and Space still plays", async () => {
+  const { user, position, transport } = await withEngine();
+  act(() => transport.seek(480_000));
+  act(() => volume().focus());
+  await user.keyboard("{Control>}{ArrowLeft}{/Control}");
+  expect(position()).toBe(240_000);
+  await user.keyboard("{Shift>}{ArrowLeft}{/Shift}");
+  expect(position()).toBeLessThan(240_000);
+  await user.keyboard(" ");
+  expect(["starting", "playing"]).toContain(transport.getState().status);
+});
+
+test("the arrows on the position bar still step the playhead by a frame", async () => {
+  const { user, position, transport } = await withEngine();
+  act(() => transport.seek(48_000));
+  act(() => bar().getByRole("slider", { name: "Position" }).focus());
+  await user.keyboard("{ArrowRight}");
+  expect(position()).toBe(48_000 + 1_600);
+});

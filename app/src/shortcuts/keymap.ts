@@ -154,6 +154,25 @@ export function takesText(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && target.isContentEditable;
 }
 
+const SLIDER_KEYS = new Set([
+  "ArrowLeft",
+  "ArrowRight",
+  "ArrowUp",
+  "ArrowDown",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+]);
+
+// The position bar is marked `data-transport-keys`: its keys are the playhead's anyway.
+function movesWithKeys(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement) || target.dataset.transportKeys !== undefined) return false;
+  if (target instanceof HTMLInputElement && target.type === "range") return true;
+  const role = target.getAttribute("role");
+  return role === "slider" || role === "spinbutton";
+}
+
 // In a text field these mean undo typing and move the caret.
 const TEXT_EDITING: ReadonlySet<Action> = new Set([
   "undo",
@@ -217,6 +236,8 @@ export function matchAction(
 ): Action | null {
   const combo = comboOf(event, isMac);
   if (!combo) return null;
+  // Only the plain key moves a slider; Shift, Mod and Alt combos stay shortcuts.
+  if (combo === event.key && SLIDER_KEYS.has(event.key) && movesWithKeys(event.target)) return null;
   const typing = takesText(event.target);
   // AltGr reports Ctrl and Alt on Windows and Linux; in a text field it types a character.
   if (typing && event.getModifierState?.("AltGraph")) return null;
