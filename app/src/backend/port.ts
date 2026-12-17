@@ -145,6 +145,25 @@ export type RowHeight = "small" | "medium" | "large";
 
 export type ChannelSource = "mute" | "left" | "right" | "mono" | "ltc";
 
+export type InSource = "disabled" | "ltc" | "mtc" | "artnet";
+/** Follow only shows the incoming timecode; Chase plays the music along with it. */
+export type ChaseMode = "follow" | "chase";
+
+export interface TimecodeInSettings {
+  source: InSource;
+  mode: ChaseMode;
+  /** device null is the system's default input; channel counts from 0. */
+  ltc: { device: string | null; channel: number };
+  /** port null is the virtual input named Cuebo In. */
+  mtc: { port: string | null };
+  /** stream null takes every stream. */
+  artnet: { interface: string | null; stream: number | null };
+  offsetFrames: number;
+  freewheelFrames: number;
+}
+
+export const MAX_FREEWHEEL_FRAMES = 250;
+
 export interface Settings {
   language: Language | null;
   recentProjects: string[];
@@ -189,6 +208,7 @@ export interface Settings {
       offsetFrames: number;
     };
   };
+  timecodeIn: TimecodeInSettings;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -228,6 +248,15 @@ export const DEFAULT_SETTINGS: Settings = {
     ltc: { levelDb: -18, muted: false },
     mtc: { enabled: false, port: null, offsetFrames: 0 },
     artnet: { enabled: false, interface: null, mode: "broadcast", address: "", offsetFrames: 0 },
+  },
+  timecodeIn: {
+    source: "disabled",
+    mode: "follow",
+    ltc: { device: null, channel: 0 },
+    mtc: { port: null },
+    artnet: { interface: null, stream: null },
+    offsetFrames: 0,
+    freewheelFrames: 10,
   },
 };
 
@@ -289,6 +318,26 @@ export interface OutputStatus {
   message: string | null;
 }
 
+/** An input device the engine can listen to for LTC. */
+export interface AudioInputDevice {
+  name: string;
+  channels: number;
+}
+
+export type TimecodeInState = "off" | "noSignal" | "locking" | "locked" | "freewheel" | "stopped";
+export type TimecodeInProblem = "inputDevice" | "portInUse" | "rateMismatch" | "otherTrack";
+
+export interface TimecodeInStatus {
+  state: TimecodeInState;
+  /** The rate the sender uses, once known. */
+  rate: FrameRate | null;
+  /** `HH:MM:SS:FF`, or `HH:MM:SS;FF` for drop-frame; the sender's, before the track's offset. */
+  timecode: string | null;
+  problem: TimecodeInProblem | null;
+  /** The track the incoming timecode belongs to, when `problem` is "otherTrack". */
+  otherTrackId: string | null;
+}
+
 export interface EngineStatus {
   /** null: the silent clock runs, there is no device. */
   device: { name: string; channels: number; sampleRate: number } | null;
@@ -297,7 +346,11 @@ export interface EngineStatus {
   artnet: OutputStatus;
   /** false on Windows. */
   virtualMidi: boolean;
+  timecodeIn: TimecodeInStatus;
 }
+
+/** Who moves the playhead: the interface's commands, or the incoming timecode. */
+export type TransportDriver = "app" | "chase";
 
 /** Positions are in the track's samples, from the first sample of the music. */
 export interface EngineTrack {
@@ -318,6 +371,7 @@ export interface EngineTransportState {
   trackId: string | null;
   positionSamples: number;
   sampleRate: number;
+  driver: TransportDriver;
 }
 
 export interface EngineLevels {
@@ -348,6 +402,8 @@ export interface AudioExportDone {
 export interface AudioPort {
   devices(): Promise<AudioDevice[]>;
   midiPorts(): Promise<string[]>;
+  inputDevices(): Promise<AudioInputDevice[]>;
+  midiInputPorts(): Promise<string[]>;
   networkInterfaces(): Promise<NetworkInterface[]>;
   status(): Promise<EngineStatus>;
   onStatus(handler: (status: EngineStatus) => void): () => void;
@@ -360,6 +416,10 @@ export interface AudioPort {
   setLevels(levels: EngineLevels): void;
   /** What to do when the loaded track ends; no seq, it changes nothing until then. */
   setNext(next: EngineTrack | null, endAction: EndOfTrack): void;
+  /** Back to Follow: the engine stops moving the playhead by the incoming timecode. */
+  stopChasing(): void;
+  /** Every track of the show, so the engine can name the one incoming timecode belongs to. */
+  setTracks(tracks: EngineTrack[]): void;
 }
 
 export interface Backend {

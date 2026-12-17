@@ -566,5 +566,45 @@
     "unsupported": "{{fps}} fps is not a frame rate Cuebo offers: the frame rate and offset are left as they are.",
     "nothingToApply": "With the LTC channel kept, Apply changes nothing for this file.",
     "allLtc": "Every channel is LTC: the music will be silent."
+  },
+  "timecodeIn": {
+    "title": "Timecode in",
+    "out": "Timecode out",
+    "source": "Source",
+    "sources": {
+      "disabled": "Off",
+      "ltc": "LTC audio input",
+      "mtc": "MIDI Timecode",
+      "artnet": "Art-Net timecode"
+    },
+    "inputDevice": "Input device",
+    "channel": "Channel",
+    "virtualPort": "Cuebo In (virtual port)",
+    "stream": "Stream",
+    "streamError": "Enter a stream from 0 to 255, or leave it empty to take every stream",
+    "mode": "Mode",
+    "modes": {
+      "follow": "Follow",
+      "chase": "Chase"
+    },
+    "freewheel": "Freewheel (frames)",
+    "portConflict": "MIDI Timecode in and out cannot use the same port.",
+    "state": {
+      "off": "Off",
+      "noSignal": "No signal",
+      "locking": "Locking",
+      "locked": "Locked",
+      "freewheel": "Freewheeling",
+      "stopped": "Stopped"
+    },
+    "problem": {
+      "inputDevice": "Cannot open the timecode input",
+      "portInUse": "Port 6454 is in use",
+      "rateMismatch": "Incoming rate ({{incoming}}) differs from this track ({{track}})",
+      "otherTrack": "Incoming timecode belongs to track {{name}}"
+    },
+    "in": "IN",
+    "chasing": "Chasing",
+    "stopChasing": "Stop chasing"
   }
 }

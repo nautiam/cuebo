@@ -44,6 +44,8 @@ pub fn run() {
             commands::settings_save,
             audio::audio_devices,
             audio::midi_ports,
+            audio::audio_input_devices,
+            audio::midi_input_ports,
             audio::network_interfaces,
             audio::engine_status,
             audio::engine_levels,
@@ -53,6 +55,8 @@ pub fn run() {
             audio::transport_seek,
             audio::transport_return_to_start,
             audio::transport_set_next,
+            audio::engine_stop_chasing,
+            audio::engine_set_tracks,
             export::audio_export,
             export::audio_export_cancel,
         ])

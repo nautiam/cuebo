@@ -9,10 +9,12 @@ import {
   type AudioDevice,
   type AudioExportDone,
   type AudioExportRequest,
+  type AudioInputDevice,
   type AudioPort,
   type Backend,
   type BackendError,
   type BackendErrorCode,
+  DEFAULT_SETTINGS,
   type EngineStatus,
   fileNameOf,
   type LtcHint,
@@ -157,6 +159,8 @@ function subscribe<T>(event: string, handler: (payload: T) => void): () => void 
 const engine: AudioPort = {
   devices: () => ask<AudioDevice[]>("audio_devices"),
   midiPorts: () => ask<string[]>("midi_ports"),
+  inputDevices: () => ask<AudioInputDevice[]>("audio_input_devices"),
+  midiInputPorts: () => ask<string[]>("midi_input_ports"),
   networkInterfaces: () => ask<NetworkInterface[]>("network_interfaces"),
   status: () => ask<EngineStatus>("engine_status"),
   onStatus: (handler) => subscribe("engine://status", handler),
@@ -168,6 +172,8 @@ const engine: AudioPort = {
   setReturnToStart: (seq, enabled) => send("transport_return_to_start", { seq, enabled }),
   setLevels: (levels) => send("engine_levels", { levels }),
   setNext: (next, endAction) => send("transport_set_next", { next, endAction }),
+  stopChasing: () => send("engine_stop_chasing", {}),
+  setTracks: (tracks) => send("engine_set_tracks", { tracks }),
 };
 
 const projectFilter = () => [{ name: i18n.t("dialogs.projectFilter"), extensions: ["cuebo"] }];
@@ -248,8 +254,12 @@ export class TauriBackend implements Backend {
     }
   }
 
-  loadSettings(): Promise<Settings> {
-    return call("settings_load");
+  async loadSettings(): Promise<Settings> {
+    const settings = await call<Settings>("settings_load");
+    // A shell that does not know timecode in yet sends no section for it.
+    return settings.timecodeIn
+      ? settings
+      : { ...settings, timecodeIn: structuredClone(DEFAULT_SETTINGS.timecodeIn) };
   }
 
   async saveSettings(settings: Settings): Promise<void> {

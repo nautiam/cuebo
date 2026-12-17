@@ -12,6 +12,8 @@ use tauri::{AppHandle, Manager, State};
 use timecode::ltc::scan::{suggest_offset, MeasuredRate};
 use timecode::FrameRate;
 
+use crate::audio::rate_label;
+
 use crate::audio::AudioHost;
 use crate::settings::{self, Settings};
 
@@ -177,15 +179,6 @@ fn rate_code(rate: MeasuredRate) -> u8 {
 }
 
 /// The labels of the project file.
-fn rate_label(rate: FrameRate) -> &'static str {
-    match rate {
-        FrameRate::F24 => "24",
-        FrameRate::F25 => "25",
-        FrameRate::F2997Df => "29.97",
-        FrameRate::F30 => "30",
-    }
-}
-
 const MAX_SENT_RUNS: usize = 64;
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -481,6 +474,12 @@ pub fn settings_save(
     host: State<'_, AudioHost>,
     settings: Settings,
 ) -> Result<(), CommandError> {
+    if settings.mtc_loops_back() {
+        return Err(CommandError::new(
+            "invalid",
+            "MTC in and MTC out cannot use the same MIDI port",
+        ));
+    }
     // The engine follows the settings even when the file cannot be written.
     host.apply_saved(&settings);
     settings::save(&config_dir(&app)?, &settings).map_err(|error| CommandError::new("io", error))

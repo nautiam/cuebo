@@ -20,6 +20,7 @@ const RUNNING: EngineStatus = {
   mtc: { state: "off", message: null },
   artnet: { state: "off", message: null },
   virtualMidi: true,
+  timecodeIn: { state: "off", rate: null, timecode: null, problem: null, otherTrackId: null },
 };
 
 class EngineBackend extends MemoryBackend {
@@ -47,6 +48,10 @@ class EngineBackend extends MemoryBackend {
     setReturnToStart: () => {},
     setLevels: () => {},
     setNext: () => {},
+    inputDevices: async () => [],
+    midiInputPorts: async () => [],
+    stopChasing: () => {},
+    setTracks: () => {},
   };
 }
 

@@ -102,7 +102,11 @@ Chưa đọc: templates, audio-output, osc, recording, collaboration, licences, 
 | Đồng hồ lớn hiện timecode hiện tại | Có trong hình minh họa [home] | Có | giống |
 | Nhãn frame rate | Không nêu | `30 FPS`, `29.97 DF` | giả định |
 | Đếm ngược tới cue kế và từ cue trước | Có, là tùy chọn [cues] | Có, Settings > Cues; mặc định bật | giả định |
-| Kim thứ hai theo timecode vào | Có [home] | Chưa có; Cuebo chưa nhận timecode đang chạy vào (giai đoạn 3); mới đọc được LTC ghi trong file | về sau |
+| Kim thứ hai theo timecode vào | Có [home] | Có: thước vẽ kim thứ hai và đồng hồ có dòng IN, ở cả Follow (mặc định) và Chase; chưa thử với thiết bị thật | giống |
+| Nguồn timecode vào: LTC từ đầu vào âm thanh (thiết bị, kênh), MIDI Timecode (cổng), Art-Net timecode (stream 0 đến 255, để trống là mọi stream); mặc định Tắt | Có [timecode] | Có: cùng ba nguồn, một nguồn mỗi lần; Art-Net dùng cổng 6454 không chia sẻ, cổng bận thì báo; thêm cổng MIDI vào ảo `Cuebo In` trên macOS và Linux; chưa thử với thiết bị thật | giống |
+| Vào và ra bật cùng lúc, chuyển tiếp đồng hồ | Có [timecode] | Có: ra luôn tạo từ vị trí của Cuebo, nên làm cầu nối được; không dùng chung một cổng MIDI cho vào và ra | giống |
+| Frame rate của track phải trùng máy gửi | Có [timecode] | Có: khác thì vẫn chạy theo và báo, không tự đổi rate | giống |
+| Phát nhạc theo timecode vào, mất tín hiệu, nhảy timecode, đổi track theo timecode | Không nêu | Có, giả định: Chase là lựa chọn của người dùng; lệch quá 2 khung thì nhảy lại, không đổi tốc độ nhạc; mất tín hiệu thì chạy đà 10 khung (0 đến 250) rồi dừng; không tự đổi track | giả định |
 
 ## Phím tắt trong phạm vi
 

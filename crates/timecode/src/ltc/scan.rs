@@ -330,7 +330,8 @@ impl Gaps {
     }
 }
 
-fn match_rate(
+/// `counted` frame intervals over `span` samples, as one of the rates Cuebo runs at if close enough.
+pub fn match_rate(
     counted: u64,
     span: u64,
     sample_rate: u32,

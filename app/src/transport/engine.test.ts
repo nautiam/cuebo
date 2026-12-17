@@ -1,5 +1,12 @@
 import { beforeEach, expect, test } from "vitest";
-import type { AudioPort, EngineStatus, EngineTrack, EngineTransportState } from "../backend/port";
+import {
+  type AudioPort,
+  DEFAULT_SETTINGS,
+  type EngineStatus,
+  type EngineTrack,
+  type EngineTransportState,
+} from "../backend/port";
+import { useSettings } from "../settings/store";
 import { createEngineTransport } from "./engine";
 import { useEngineStatus } from "./engineStatus";
 import type { LoadedTrack } from "./port";
@@ -26,9 +33,17 @@ function fakeAudio() {
     setReturnToStart: (seq, enabled) => sent.push(["returnToStart", seq, enabled]),
     setLevels: (levels) => sent.push(["levels", levels]),
     setNext: (next, endAction) => sent.push(["next", next, endAction]),
+    inputDevices: async () => [],
+    midiInputPorts: async () => [],
+    stopChasing: () => sent.push(["stopChasing"]),
+    setTracks: () => {},
   };
   const lastSeq = () => {
-    const last = sent.filter(([command]) => command !== "levels" && command !== "next").at(-1);
+    const last = sent
+      .filter(
+        ([command]) => command !== "levels" && command !== "next" && command !== "stopChasing",
+      )
+      .at(-1);
     return typeof last?.[1] === "number" ? last[1] : 0;
   };
   const emit = (state: Partial<EngineTransportState>) => {
@@ -37,6 +52,7 @@ function fakeAudio() {
       status: "stopped",
       trackId: "a",
       positionSamples: 0,
+      driver: "app",
       sampleRate: 48000,
       ...state,
     };
@@ -51,6 +67,7 @@ const NO_DEVICE: EngineStatus = {
   mtc: { state: "off", message: null },
   artnet: { state: "off", message: null },
   virtualMidi: true,
+  timecodeIn: { state: "off", rate: null, timecode: null, problem: null, otherTrackId: null },
 };
 const WITH_DEVICE: EngineStatus = {
   ...NO_DEVICE,
@@ -92,6 +109,7 @@ function playing(fake: ReturnType<typeof setup>, positionSamples?: number) {
 
 beforeEach(() => {
   useEngineStatus.setState({ status: null });
+  useSettings.setState({ settings: structuredClone(DEFAULT_SETTINGS) });
 });
 
 test("the channels the file keeps LTC on go to the engine with the track", () => {
@@ -568,4 +586,116 @@ test("the same promise is sent once until a load", () => {
   fake.emit({ trackId: "b", status: "stopped", positionSamples: -22050 });
   fake.transport.setNext({ ...nextOne, offsetFrames: 1 }, "advance");
   expect(nexts()).toBe(5);
+});
+
+test("the driver is the app until the engine says it chases", () => {
+  const fake = setup();
+  expect(fake.transport.getState().driver).toBe("app");
+  fake.emit({ status: "playing", positionSamples: 100, driver: "chase" });
+  expect(fake.transport.getState()).toMatchObject({ driver: "chase", status: "playing" });
+  fake.emit({ status: "paused", positionSamples: 100, driver: "app" });
+  expect(fake.transport.getState()).toMatchObject({ driver: "app", status: "paused" });
+  // An event without the field comes from an engine that never chases.
+  fake.emit({ status: "playing", positionSamples: 200 });
+  expect(fake.transport.getState().driver).toBe("app");
+});
+
+test("play and pause while chasing stop the chase and send no transport command", () => {
+  const fake = setup();
+  fake.emit({ status: "playing", positionSamples: 100, driver: "chase" });
+  const before = fake.sent.length;
+  fake.transport.pause();
+  fake.transport.play();
+  expect(fake.sent.slice(before)).toEqual([["stopChasing"], ["stopChasing"]]);
+  // The state is the engine's to change.
+  expect(fake.transport.getState()).toMatchObject({ driver: "chase", status: "playing" });
+});
+
+test("a play waiting for its seq does not stick when the engine turns to chase", () => {
+  const fake = setup();
+  fake.transport.play();
+  expect(fake.transport.getState().status).toBe("starting");
+  // The engine started chasing and has not yet applied the play: its seq is older.
+  fake.emit({ seq: 0, status: "playing", positionSamples: 1200, driver: "chase" });
+  expect(fake.transport.getState()).toMatchObject({
+    status: "playing",
+    driver: "chase",
+    positionSamples: 1200,
+  });
+  // The button works at once: it stops the chase instead of waiting.
+  fake.transport.pause();
+  expect(fake.sent.at(-1)).toEqual(["stopChasing"]);
+  // And the engine, back in Follow, answers with the app's own seq.
+  fake.emit({ seq: fake.lastSeq(), status: "paused", positionSamples: 1300, driver: "app" });
+  expect(fake.transport.getState()).toMatchObject({ driver: "app", status: "paused" });
+});
+
+test("the transport stays usable after a chase ends with an older seq", () => {
+  const fake = setup();
+  fake.transport.seek(500);
+  fake.transport.seek(600);
+  fake.emit({ seq: 0, status: "playing", positionSamples: 700, driver: "chase" });
+  // Leaving the chase is accepted even when its seq trails what was sent.
+  fake.emit({ seq: 0, status: "paused", positionSamples: 710, driver: "app" });
+  expect(fake.transport.getState()).toMatchObject({ driver: "app", status: "paused" });
+  fake.transport.play();
+  expect(fake.sent.at(-1)?.[0]).toBe("play");
+});
+
+test.each(["playNext", "advance"] as const)(
+  "the driver returns to the app when the engine moves to the %s track out of a chase",
+  (endAction) => {
+    const fake = setup();
+    fake.transport.setNext(nextOne, endAction);
+    fake.emit({ status: "playing", positionSamples: 90000, driver: "chase" });
+    expect(fake.transport.getState().driver).toBe("chase");
+    fake.emit({ trackId: "b", status: "playing", positionSamples: -22000, driver: "app" });
+    expect(fake.transport.getState()).toMatchObject({
+      trackId: "b",
+      driver: "app",
+      status: "playing",
+      positionSamples: -22000,
+    });
+    // The button works as usual again.
+    fake.transport.pause();
+    expect(fake.sent.at(-1)?.[0]).toBe("pause");
+  },
+);
+
+test("a chase event of an unknown track leaves the shown track but applies the driver", () => {
+  const fake = setup();
+  fake.transport.setNext(nextOne, "playNext");
+  fake.emit({ status: "playing", positionSamples: 90000, driver: "chase" });
+  fake.emit({ trackId: "zzz", status: "stopped", positionSamples: 0, driver: "app" });
+  expect(fake.transport.getState()).toMatchObject({ trackId: "a", driver: "app" });
+});
+
+const savedMode = () => useSettings.getState().settings.timecodeIn.mode;
+
+const chasing = () => {
+  const settings = structuredClone(DEFAULT_SETTINGS);
+  settings.timecodeIn = { ...settings.timecodeIn, source: "artnet", mode: "chase" };
+  useSettings.setState({ settings });
+  const fake = setup();
+  fake.emit({ status: "playing", positionSamples: 100, driver: "chase" });
+  return fake;
+};
+
+test.each([
+  ["play", (fake: ReturnType<typeof setup>) => fake.transport.play()],
+  ["pause", (fake: ReturnType<typeof setup>) => fake.transport.pause()],
+  ["seek", (fake: ReturnType<typeof setup>) => fake.transport.seek(5000)],
+  ["stop chasing", (fake: ReturnType<typeof setup>) => fake.transport.stopChasing()],
+])("%s while chasing saves Follow, so a later save does not chase again", (_, press) => {
+  const fake = chasing();
+  press(fake);
+  expect(savedMode()).toBe("follow");
+});
+
+test("the transport does not touch a Follow setting", () => {
+  const fake = setup();
+  const settings = useSettings.getState().settings;
+  fake.transport.pause();
+  fake.transport.stopChasing();
+  expect(useSettings.getState().settings).toBe(settings);
 });

@@ -4,7 +4,9 @@ import type {
   EngineStatus,
   EngineTrack,
   EngineTransportState,
+  TransportDriver,
 } from "../backend/port";
+import { updateSection, useSettings } from "../settings/store";
 import { useEngineStatus } from "./engineStatus";
 import { type LoadedTrack, MAX_PROMISED_TRACKS, type Transport, type TransportState } from "./port";
 
@@ -24,6 +26,13 @@ const engineTrack = (track: LoadedTrack): EngineTrack => ({
   ltcChannels: track.ltcChannels,
 });
 
+// The engine stops chasing by itself; the setting follows, so a later save does not chase again.
+const saveFollow = () => {
+  if (useSettings.getState().settings.timecodeIn.mode === "chase") {
+    void updateSection("timecodeIn", { mode: "follow" });
+  }
+};
+
 const sameTrack = (a: EngineTrack | null, b: EngineTrack | null) =>
   a === b || (a !== null && b !== null && JSON.stringify(a) === JSON.stringify(b));
 
@@ -41,6 +50,7 @@ export function createEngineTransport(
     positionSamples: 0,
     sampleRate: IDLE_SAMPLE_RATE,
     engine: engineOf(useEngineStatus.getState().status),
+    driver: "app",
   };
   let track: LoadedTrack | null = null;
   let seq = 0;
@@ -68,7 +78,8 @@ export function createEngineTransport(
       next.trackId === state.trackId &&
       next.positionSamples === state.positionSamples &&
       next.sampleRate === state.sampleRate &&
-      next.engine === state.engine;
+      next.engine === state.engine &&
+      next.driver === state.driver;
     if (same) return;
     state = next;
     for (const listener of [...listeners]) listener(state);
@@ -91,7 +102,11 @@ export function createEngineTransport(
     );
 
   // The engine moved on to the promised next track by itself: same seq, the next track's id.
-  const takeOver = (event: EngineTransportState, next: LoadedTrack) => {
+  const takeOver = (
+    event: EngineTransportState,
+    next: LoadedTrack,
+    driver: TransportDriver = state.driver,
+  ) => {
     track = next;
     promised = [];
     sent = null;
@@ -104,10 +119,33 @@ export function createEngineTransport(
       trackId: next.id,
       positionSamples: event.positionSamples,
       sampleRate: next.sampleRate,
+      driver,
     });
   };
 
+  // The engine moves the playhead by the incoming timecode: what it says is the truth, and it
+  // may not have applied the commands sent meanwhile, so its seq is not compared.
+  const onChaseEvent = (event: EngineTransportState, driver: TransportDriver) => {
+    if (event.trackId !== state.trackId) {
+      // The driver is always applied, or the button stays on "Stop chasing" for good.
+      const moved = promised.find((one) => one.id === event.trackId);
+      if (moved) takeOver(event, moved, driver);
+      else set({ driver });
+      return;
+    }
+    holdAt = null;
+    pauseSeq = null;
+    anchorAt(event.positionSamples);
+    set({ status: event.status, positionSamples: event.positionSamples, driver });
+  };
+
   const onEvent = (event: EngineTransportState) => {
+    const driver = event.driver ?? "app";
+    // Leaving a chase counts too: the commands sent during it were answered by stopping it.
+    if (driver === "chase" || state.driver === "chase") {
+      onChaseEvent(event, driver);
+      return;
+    }
     if (event.seq < seq) return;
     if (event.trackId !== state.trackId) {
       const moved =
@@ -156,6 +194,11 @@ export function createEngineTransport(
     set({ positionSamples: guess() });
   };
 
+  const stopChasing = () => {
+    audio.stopChasing();
+    saveFollow();
+  };
+
   return {
     getState: () => state,
     subscribe(listener) {
@@ -192,6 +235,10 @@ export function createEngineTransport(
       audio.setNext(wanted, endAction);
     },
     play() {
+      if (state.driver === "chase") {
+        stopChasing();
+        return;
+      }
       if (!track || track.frames === 0) return;
       if (state.status === "playing" || state.status === "starting") return;
       startedFrom = state.positionSamples >= last() ? first() : state.positionSamples;
@@ -201,6 +248,10 @@ export function createEngineTransport(
       audio.play(nextSeq());
     },
     pause() {
+      if (state.driver === "chase") {
+        stopChasing();
+        return;
+      }
       if (state.status === "starting") {
         holdAt = null;
         set({ status: beforeStart });
@@ -220,6 +271,7 @@ export function createEngineTransport(
     },
     seek(positionSamples) {
       if (Number.isNaN(positionSamples)) return;
+      if (state.driver === "chase") saveFollow();
       const position = Math.min(Math.max(Math.round(positionSamples), first()), last());
       startedFrom = position;
       holdAt = state.status === "playing" || state.status === "starting" ? position : null;
@@ -231,6 +283,7 @@ export function createEngineTransport(
       returnToStart = enabled;
       audio.setReturnToStart(nextSeq(), enabled);
     },
+    stopChasing,
     tick,
     dispose() {
       stopTransport();

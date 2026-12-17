@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  type AudioInputDevice,
   DEFAULT_SETTINGS,
   type NetworkInterface,
   type OutputStatus,
   type Settings,
 } from "../backend/port";
 import { useServices } from "../services";
-import { updateSection, useSettings } from "../settings/store";
+import { updateSection, updateSettings, useSettings } from "../settings/store";
 import { useEngineStatus } from "../transport/engineStatus";
+import { IntField } from "./IntField";
+import { samePort, TimecodeInGroup } from "./TimecodeInSettings";
 import "./settings.css";
 
 type Timecode = Settings["timecode"];
@@ -30,6 +33,8 @@ export function TimecodeSettings() {
   const { audio } = useServices().backend;
   const [ports, setPorts] = useState<string[]>([]);
   const [interfaces, setInterfaces] = useState<NetworkInterface[]>([]);
+  const [inputDevices, setInputDevices] = useState<AudioInputDevice[]>([]);
+  const [inputPorts, setInputPorts] = useState<string[]>([]);
 
   const refreshPorts = useCallback(async () => {
     if (!audio) return;
@@ -47,6 +52,20 @@ export function TimecodeSettings() {
       setInterfaces([]);
     }
   }, [audio]);
+  const refreshInputs = useCallback(async () => {
+    if (!audio) return;
+    try {
+      setInputDevices(await audio.inputDevices());
+    } catch {
+      setInputDevices([]);
+    }
+    try {
+      setInputPorts(await audio.midiInputPorts());
+    } catch {
+      setInputPorts([]);
+    }
+  }, [audio]);
+  useEffect(() => void refreshInputs(), [refreshInputs]);
   useEffect(() => void refreshPorts(), [refreshPorts]);
   useEffect(() => void refreshInterfaces(), [refreshInterfaces]);
 
@@ -55,6 +74,15 @@ export function TimecodeSettings() {
     <>
       {audio ? null : <p className="settings-hint">{t("transport.noEngine")}</p>}
       <div className="settings-list">
+        <TimecodeInGroup
+          off={off}
+          devices={inputDevices}
+          ports={inputPorts}
+          interfaces={interfaces}
+          onRefreshInputs={() => void refreshInputs()}
+          onRefreshInterfaces={() => void refreshInterfaces()}
+        />
+        <h3 className="settings-subtitle">{t("timecodeIn.out")}</h3>
         <LtcGroup off={off} />
         <MtcGroup off={off} ports={ports} onRefresh={() => void refreshPorts()} />
         <ArtnetGroup off={off} interfaces={interfaces} onRefresh={() => void refreshInterfaces()} />
@@ -63,7 +91,12 @@ export function TimecodeSettings() {
         type="button"
         className="button settings-restore"
         disabled={off}
-        onClick={() => save(structuredClone(DEFAULT_SETTINGS.timecode))}
+        onClick={() =>
+          void updateSettings({
+            timecode: structuredClone(DEFAULT_SETTINGS.timecode),
+            timecodeIn: structuredClone(DEFAULT_SETTINGS.timecodeIn),
+          })
+        }
       >
         {t("settings.restore")}
       </button>
@@ -141,6 +174,8 @@ function MtcGroup(props: { off: boolean; ports: string[]; onRefresh(): void }) {
   const virtual = status?.virtualMidi ?? true;
   const set = (patch: Partial<Timecode["mtc"]>) => save({ mtc: { ...current().mtc, ...patch } });
   const gone = mtc.port !== null && !ports.includes(mtc.port);
+  const inPort = useSettings((state) => state.settings.timecodeIn.mtc.port);
+  const [refused, setRefused] = useState(false);
 
   return (
     <fieldset className="settings-group">
@@ -160,7 +195,16 @@ function MtcGroup(props: { off: boolean; ports: string[]; onRefresh(): void }) {
           <select
             value={mtc.port ?? ""}
             disabled={off}
-            onChange={(event) => set({ port: event.target.value || null })}
+            onChange={(event) => {
+              const port = event.target.value || null;
+              // What is sent on the port the timecode in listens to would come back in.
+              if (samePort(port, inPort)) {
+                setRefused(true);
+                return;
+              }
+              setRefused(false);
+              set({ port });
+            }}
           >
             {virtual ? (
               <option value="">{t("settings.timecodeOptions.virtualPort")}</option>
@@ -184,6 +228,11 @@ function MtcGroup(props: { off: boolean; ports: string[]; onRefresh(): void }) {
         </button>
       </div>
       {virtual ? null : <p className="settings-hint">{t("settings.timecodeOptions.loopMidi")}</p>}
+      {refused ? (
+        <p className="field-error" role="alert">
+          {t("timecodeIn.portConflict")}
+        </p>
+      ) : null}
       <OffsetField
         value={mtc.offsetFrames}
         disabled={off}
@@ -299,41 +348,15 @@ function ArtnetGroup(props: { off: boolean; interfaces: NetworkInterface[]; onRe
   );
 }
 
-const WHOLE = /^-?\d+$/;
-
-// Saved when the field is left or on Enter; outside the range it is held at the nearest end.
 function OffsetField(props: { value: number; disabled: boolean; onSave(value: number): void }) {
-  const { value, disabled, onSave } = props;
   const { t } = useTranslation();
-  const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(value)), [value]);
-  const commit = () => {
-    const trimmed = text.trim();
-    if (!WHOLE.test(trimmed)) {
-      setText(String(value));
-      return;
-    }
-    const next = Math.min(MAX_OFFSET, Math.max(-MAX_OFFSET, Number(trimmed)));
-    setText(String(next));
-    if (next !== value) onSave(next);
-  };
-
   return (
-    <label className="field settings-narrow">
-      {t("settings.timecodeOptions.offset")}
-      <input
-        type="text"
-        inputMode="numeric"
-        className="tabular"
-        value={text}
-        disabled={disabled}
-        onChange={(event) => setText(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") commit();
-        }}
-      />
-    </label>
+    <IntField
+      label={t("settings.timecodeOptions.offset")}
+      min={-MAX_OFFSET}
+      max={MAX_OFFSET}
+      {...props}
+    />
   );
 }
 

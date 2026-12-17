@@ -8,6 +8,39 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Added
 
+**Timecode in and Chase** (2026-12-17)
+
+- Cuebo can listen to timecode from another machine, one source at a time: LTC from an audio
+  input (a device and a channel; it need not be the output device), MIDI Timecode from a MIDI
+  port (on macOS and Linux also a virtual port, *Cuebo In*), or Art-Net timecode from a network
+  interface and an optional stream. It never switches to another source by itself.
+- **Follow** is the mode at first. Cuebo's own transport does not change: the timeline draws a
+  second needle at the incoming position and the clock shows the incoming timecode on a line
+  of its own. Nothing plays and nothing is sent because of it.
+- **Chase** plays, jumps and pauses to match the incoming timecode, on the selected track,
+  with the track's offset taken off. Cuebo does not change the speed of the music: when it is
+  more than 2 frames from the incoming position for half a second it jumps to it, and when the
+  incoming timecode jumps and stays there it follows at once. Choosing a source never starts
+  Chase by itself.
+- **Freewheel:** when the signal stops without warning, Cuebo goes on at the last speed for a
+  few frames (10 at first, 0 to 250 in the settings) and then stops where it got to. A source
+  that stops on purpose (a MIDI Timecode full-frame message, or timecode that stands still for
+  2 frames) stops Cuebo at once.
+- Play, Pause or a seek while Chase is on takes Cuebo back to Follow, in the settings too, and
+  stops the music; Play then works as usual. Show Mode locks the source and the mode, but **Stop chasing** still
+  works.
+- The group in the settings says what is wrong: *Incoming rate (25) differs from this track
+  (30)* when the frame rates differ (Cuebo does not change the track's rate), *Incoming
+  timecode belongs to track …* when it comes from another track, and *Port 6454 is in use*
+  when another program holds the Art-Net port. A device or MIDI port that cannot be opened is
+  reported the same way.
+- The LTC, MIDI Timecode and Art-Net that Cuebo sends are still made from its own position, so
+  Cuebo can bridge one kind of timecode to another. Art-Net that Cuebo sent itself is ignored
+  when it comes back in.
+- **Settings > Timecode** has the **Timecode in** group (source, mode, offset, freewheel and
+  what the engine hears), and the bottom bar says **Chasing** while Cuebo chases. Not yet
+  tried with real equipment.
+
 **LTC in an audio file** (2026-12-17)
 
 - Adding audio files, by dropping them on the window or with **New Track**, now asks one

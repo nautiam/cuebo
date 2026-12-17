@@ -59,6 +59,17 @@
   border-bottom: 0;
 }
 
+/* The incoming timecode: a different colour and a dashed line, so it is never taken for the playhead. */
+.timeline-in-needle {
+  background: none;
+  border-left: 1px dashed var(--accent);
+}
+
+.timeline-in-needle::before {
+  left: -6px;
+  border-top-color: var(--accent);
+}
+
 .timeline-notice {
   align-content: center;
   justify-items: center;

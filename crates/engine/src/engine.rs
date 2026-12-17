@@ -17,6 +17,7 @@ use timecode::artnet::ARTNET_PORT;
 use timecode::ltc::dbfs_to_amplitude;
 use timecode::FrameRate;
 
+use crate::chase::{ChaseConfig, ChaseState, Chaser, InputProblem, TimecodeSample, TimecodeSource};
 use crate::core::{Command, Core, EndAction, LoadedTrack, Snapshot, Status};
 use crate::media::{load_media, Media, MediaError, MediaInfo};
 use crate::outputs::artnet::{self, ArtnetConfig, PacketSink};
@@ -67,6 +68,38 @@ pub struct TransportState {
     /// While playing, the sample being heard; otherwise where the transport stands.
     pub position_samples: i64,
     pub sample_rate: u32,
+    pub driver: Driver,
+}
+
+/// Who moves the transport: the app's commands, or timecode coming in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Driver {
+    App,
+    Chase,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChaseMode {
+    /// Timecode in is only shown.
+    Follow,
+    /// The transport plays, seeks and pauses with it.
+    Chase,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InProblem {
+    InputDevice,
+    PortInUse,
+    RateMismatch,
+    OtherTrack { track_id: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TimecodeInStatus {
+    pub state: ChaseState,
+    /// The frame coming in now, since midnight at its own rate.
+    pub timecode: Option<u64>,
+    pub problem: Option<InProblem>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -113,6 +146,7 @@ pub struct EngineStatus {
     pub mtc: OutputState,
     pub artnet: OutputState,
     pub virtual_midi: bool,
+    pub timecode_in: Option<TimecodeInStatus>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -140,6 +174,14 @@ const HALT_WAIT: Duration = Duration::from_millis(100);
 const DEVICE_SILENCE: Duration = Duration::from_secs(2);
 /// A gap this long between two ticks means the control thread itself was held up.
 const CONTROL_STALL: Duration = Duration::from_millis(500);
+/// Chasing, the transport is seeked again once this far off for `RESYNC_AFTER`.
+pub const RESYNC_FRAMES: f64 = 2.0;
+const RESYNC_AFTER: Duration = Duration::from_millis(500);
+/// A seek the chase sent is not judged until it has had time to be heard.
+const CHASE_SETTLE: Duration = Duration::from_millis(150);
+/// First guess at how long after a seek is sent its sample is heard: the silent clock's lead.
+const CHASE_LEAD: f64 = 0.05;
+const MAX_CHASE_LEAD: f64 = 0.5;
 
 /// What new settings do to a timecode output that may be running.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -486,12 +528,19 @@ enum Message {
     Next(Option<TrackSpec>, EndAction),
     Mtc(MtcConfig, Option<Box<dyn MidiSink>>),
     Artnet(ArtnetConfig, Option<Box<dyn PacketSink>>),
+    TimecodeIn(Option<ChaseSetup>),
+    ChaseSettings(ChaseConfig, ChaseMode),
+    CloseTimecodeIn(Sender<()>),
+    StopChasing,
+    Tracks(Vec<TrackSpec>),
     Loaded {
         id: u64,
         result: Result<(Media, MediaInfo), MediaError>,
     },
     Shutdown,
 }
+
+pub type ChaseSetup = (Box<dyn TimecodeSource>, ChaseConfig, ChaseMode);
 
 struct Public {
     state: Mutex<TransportState>,
@@ -532,6 +581,7 @@ impl Engine {
             mtc: OutputState::Off,
             artnet: OutputState::Off,
             virtual_midi: cfg!(all(unix, feature = "audio")),
+            timecode_in: None,
         };
         let public = Arc::new(Public {
             state: Mutex::new(TransportState {
@@ -540,6 +590,7 @@ impl Engine {
                 track_id: None,
                 position_samples: 0,
                 sample_rate: SILENT_RATE,
+                driver: Driver::App,
             }),
             status: Mutex::new(status.clone()),
         });
@@ -655,6 +706,33 @@ impl Engine {
         self.send(Message::Artnet(config, Some(sink)));
     }
 
+    /// `None` turns timecode in off.
+    pub fn set_timecode_in(&self, setup: Option<ChaseSetup>) {
+        self.send(Message::TimecodeIn(setup));
+    }
+
+    /// A new mode or config for the open source, which stays open.
+    pub fn set_chase(&self, config: ChaseConfig, mode: ChaseMode) {
+        self.send(Message::ChaseSettings(config, mode));
+    }
+
+    /// Turns timecode in off and returns once its source is closed, so its port can be opened again.
+    pub fn close_timecode_in(&self) {
+        let (done, wait) = mpsc::channel();
+        self.send(Message::CloseTimecodeIn(done));
+        let _ = wait.recv();
+    }
+
+    /// Back to Follow: what Play, Pause and Seek do while chasing.
+    pub fn stop_chasing(&self) {
+        self.send(Message::StopChasing);
+    }
+
+    /// The show's tracks, to tell which one timecode coming in belongs to.
+    pub fn set_tracks(&self, tracks: Vec<TrackSpec>) {
+        self.send(Message::Tracks(tracks));
+    }
+
     /// Real MIDI output ports, by name.
     pub fn midi_ports(&self) -> Vec<String> {
         mtc::port_names()
@@ -745,6 +823,64 @@ struct SentNext {
     music: bool,
 }
 
+/// Timecode coming in, and what the transport does about it.
+struct Chase {
+    source: Box<dyn TimecodeSource>,
+    chaser: Chaser,
+    mode: ChaseMode,
+    samples: Vec<TimecodeSample>,
+    /// Since when the transport has been more than `RESYNC_FRAMES` off.
+    off_since: Option<Instant>,
+    /// When the chase last moved the transport.
+    moved: Option<Instant>,
+    /// Seconds from sending a seek to hearing its sample, learnt from the first one.
+    lead: f64,
+    learnt: bool,
+    /// The track position the chase last paused the transport at.
+    held: Option<i64>,
+}
+
+impl Chase {
+    fn new(source: Box<dyn TimecodeSource>, config: ChaseConfig, mode: ChaseMode) -> Chase {
+        Chase {
+            source,
+            chaser: Chaser::new(config),
+            mode,
+            samples: Vec::new(),
+            off_since: None,
+            moved: None,
+            lead: CHASE_LEAD,
+            learnt: false,
+            held: None,
+        }
+    }
+
+    fn settled(&self, now: Instant) -> bool {
+        self.moved.is_none_or(|moved| now >= moved + CHASE_SETTLE)
+    }
+}
+
+fn fps(rate: FrameRate) -> f64 {
+    let (num, den) = rate.exact();
+    num as f64 / den as f64
+}
+
+/// Where `frame` (at `rate`) falls in `spec`, in its samples; outside `0..frames` it is not
+/// in the track. Within half a day either way, so midnight is crossed the short way.
+fn track_samples(frame: f64, rate: FrameRate, spec: &TrackSpec) -> f64 {
+    let day = rate.frames_per_day() as f64;
+    let origin = spec.offset_frames as f64 * fps(rate) / fps(spec.rate);
+    let mut into = (frame - origin).rem_euclid(day);
+    if into >= day / 2.0 {
+        into -= day;
+    }
+    into / fps(rate) * f64::from(spec.sample_rate)
+}
+
+fn in_track(samples: f64, spec: &TrackSpec) -> bool {
+    (0.0..spec.frames as f64).contains(&samples)
+}
+
 struct Parts {
     loader: Loader,
     events: Box<dyn Fn(EngineEvent) + Send>,
@@ -811,6 +947,11 @@ struct Control {
     artnet_config: Option<ArtnetConfig>,
     artnet_state: OutputState,
     status: EngineStatus,
+    chase: Option<Chase>,
+    timecode_in: Option<TimecodeInStatus>,
+    driver: Driver,
+    /// The show's tracks, from `set_tracks`.
+    tracks: Vec<TrackSpec>,
     watch: Watchdog,
     /// Starts as the state the engine starts in, which is no change to report.
     reported: Option<TransportState>,
@@ -867,6 +1008,10 @@ impl Control {
             artnet_state: OutputState::Off,
             mtc_state: OutputState::Off,
             status: parts.status,
+            chase: None,
+            timecode_in: None,
+            driver: Driver::App,
+            tracks: Vec::new(),
             watch: Watchdog::new(epoch),
             reported,
             next_report: epoch,
@@ -904,6 +1049,15 @@ impl Control {
 
     fn handle(&mut self, message: Message) {
         match message {
+            Message::Play(seq) | Message::Pause(seq) | Message::Seek(seq, _)
+                if self.driver == Driver::Chase =>
+            {
+                self.stop_chasing();
+                // Answered without moving the transport.
+                self.sent_seq = seq;
+                let enabled = self.return_to_start;
+                self.send(Command::ReturnToStart { seq, enabled });
+            }
             Message::Load(seq, spec) => self.load(seq, spec),
             Message::Play(seq) => {
                 let on_device = matches!(self.output, Some(Output::Device(_)));
@@ -950,6 +1104,42 @@ impl Control {
             Message::Next(spec, end) => self.set_next(spec, end),
             Message::Mtc(config, sink) => self.set_mtc(config, sink),
             Message::Artnet(config, sink) => self.set_artnet(config, sink),
+            Message::TimecodeIn(setup) => {
+                self.stop_chasing();
+                self.chase = setup.map(|(source, config, mode)| Chase::new(source, config, mode));
+                self.driver = match self.chase.as_ref().map(|chase| chase.mode) {
+                    Some(ChaseMode::Chase) => Driver::Chase,
+                    _ => Driver::App,
+                };
+                self.timecode_in = self.chase.as_ref().map(|_| TimecodeInStatus {
+                    state: ChaseState::NoSignal,
+                    timecode: None,
+                    problem: None,
+                });
+                self.publish_status();
+            }
+            Message::ChaseSettings(config, mode) => {
+                let Some(chase) = &mut self.chase else {
+                    return;
+                };
+                chase.chaser.set_config(config);
+                match mode {
+                    ChaseMode::Follow => self.stop_chasing(),
+                    ChaseMode::Chase => {
+                        chase.mode = mode;
+                        self.driver = Driver::Chase;
+                    }
+                }
+            }
+            Message::CloseTimecodeIn(done) => {
+                self.stop_chasing();
+                self.chase = None;
+                self.timecode_in = None;
+                self.publish_status();
+                let _ = done.send(());
+            }
+            Message::StopChasing => self.stop_chasing(),
+            Message::Tracks(tracks) => self.tracks = tracks,
             Message::Loaded { id, result } => self.loaded(id, result),
             Message::Shutdown => {}
         }
@@ -1779,6 +1969,7 @@ impl Control {
         status.problem = self.device_problem.clone().or(self.media_problem.clone());
         status.mtc = self.mtc_state.clone();
         status.artnet = self.artnet_state.clone();
+        status.timecode_in = self.timecode_in.clone();
         if status == self.status {
             return;
         }
@@ -1839,6 +2030,188 @@ impl Control {
             self.publish_status();
         }
         self.report();
+        self.chase_tick();
+    }
+
+    fn stop_chasing(&mut self) {
+        if let Some(chase) = &mut self.chase {
+            chase.mode = ChaseMode::Follow;
+        }
+        if self.driver == Driver::Chase {
+            // Only the chase plays while it drives; its play must not come after it.
+            self.waiting_play = None;
+        }
+        self.driver = Driver::App;
+    }
+
+    fn chase_tick(&mut self) {
+        let Some(chase) = &mut self.chase else {
+            return;
+        };
+        chase.source.poll(&mut chase.samples);
+        for sample in chase.samples.drain(..) {
+            chase.chaser.push(sample);
+        }
+        let now = Instant::now();
+        let state = chase.chaser.state_at(now);
+        let jumped = chase.chaser.take_jump();
+        let (frame, rate) = match state {
+            ChaseState::Locked { rate } | ChaseState::Freewheel { rate } => {
+                (chase.chaser.position_at(now), Some(rate))
+            }
+            ChaseState::Stopped { rate, frame } => (Some(frame as f64), Some(rate)),
+            ChaseState::NoSignal | ChaseState::Locking => (None, None),
+        };
+        let source_problem = chase.source.problem().map(|problem| match problem {
+            InputProblem::InputDevice => InProblem::InputDevice,
+            InputProblem::PortInUse => InProblem::PortInUse,
+        });
+        let mode = chase.mode;
+        let placed = frame
+            .zip(rate)
+            .zip(self.spec.as_ref())
+            .map(|((frame, rate), spec)| {
+                let samples = track_samples(frame, rate, spec);
+                (samples, in_track(samples, spec), rate != spec.rate)
+            });
+        let other = match (frame.zip(rate), placed) {
+            (Some((frame, rate)), Some((_, false, _))) => self.track_holding(frame, rate),
+            _ => None,
+        };
+        let problem = source_problem
+            .or(other.map(|track_id| InProblem::OtherTrack { track_id }))
+            .or(placed
+                .is_some_and(|(_, _, mismatch)| mismatch)
+                .then_some(InProblem::RateMismatch));
+        self.timecode_in = Some(TimecodeInStatus {
+            state,
+            timecode: frame.map(|frame| frame.floor() as u64),
+            problem,
+        });
+        self.publish_status();
+        if mode == ChaseMode::Chase {
+            self.drive(state, jumped, now);
+        }
+    }
+
+    /// Another of the show's tracks whose time `frame` falls in.
+    fn track_holding(&self, frame: f64, rate: FrameRate) -> Option<String> {
+        let current = self.spec.as_ref().map(|spec| spec.id.as_str());
+        self.tracks
+            .iter()
+            .filter(|track| Some(track.id.as_str()) != current)
+            .find(|track| in_track(track_samples(frame, rate, track), track))
+            .map(|track| track.id.clone())
+    }
+
+    fn drive(&mut self, state: ChaseState, jumped: bool, now: Instant) {
+        let Some(spec) = self.spec.clone() else {
+            return;
+        };
+        let Some(chase) = &self.chase else {
+            return;
+        };
+        let end = spec.frames as i64;
+        match state {
+            ChaseState::Locked { rate } | ChaseState::Freewheel { rate } => {
+                let at = |t: Instant| {
+                    chase
+                        .chaser
+                        .position_at(t)
+                        .map(|frame| track_samples(frame, rate, &spec))
+                };
+                let (Some(heard_by_seek), Some(now_target)) =
+                    (at(now + Duration::from_secs_f64(chase.lead)), at(now))
+                else {
+                    return;
+                };
+                if !in_track(heard_by_seek, &spec) {
+                    let at_end = if heard_by_seek < 0.0 { 0 } else { end };
+                    self.hold_at(at_end);
+                    return;
+                }
+                let seek = heard_by_seek.round() as i64;
+                if !self.playing() {
+                    if chase.settled(now) {
+                        self.chase_play(seek, now);
+                    }
+                    return;
+                }
+                if jumped {
+                    self.chase_seek(seek, now);
+                    return;
+                }
+                if !chase.settled(now) {
+                    return;
+                }
+                let heard = lock(&self.public.state).position_samples as f64;
+                let off = heard - now_target;
+                let off_frames = off / f64::from(spec.sample_rate) * fps(spec.rate);
+                let chase = self.chase.as_mut().unwrap();
+                if !chase.learnt {
+                    chase.learnt = true;
+                    chase.lead =
+                        (chase.lead - off / f64::from(spec.sample_rate)).clamp(0.0, MAX_CHASE_LEAD);
+                }
+                if off_frames.abs() <= RESYNC_FRAMES {
+                    chase.off_since = None;
+                    return;
+                }
+                let since = *chase.off_since.get_or_insert(now);
+                if now >= since + RESYNC_AFTER {
+                    self.chase_seek(seek, now);
+                }
+            }
+            ChaseState::Stopped { rate, frame } => {
+                let samples = track_samples(frame as f64, rate, &spec);
+                let samples = (samples.round() as i64).clamp(0, end);
+                self.hold_at(samples);
+            }
+            ChaseState::NoSignal => {
+                self.waiting_play = None;
+                if self.playing() {
+                    let seq = self.sent_seq;
+                    self.send(Command::Pause { seq });
+                }
+            }
+            ChaseState::Locking => self.waiting_play = None,
+        }
+    }
+
+    fn chase_play(&mut self, position: i64, now: Instant) {
+        self.chase_seek(position, now);
+        let seq = self.sent_seq;
+        if self.loading.is_some() {
+            self.waiting_play = Some(seq);
+        } else {
+            self.send(Command::Play { seq });
+        }
+    }
+
+    fn chase_seek(&mut self, position: i64, now: Instant) {
+        if let Some(chase) = &mut self.chase {
+            chase.moved = Some(now);
+            chase.off_since = None;
+            chase.held = None;
+        }
+        self.seek_to(position);
+    }
+
+    /// Paused at `position`, sent once.
+    fn hold_at(&mut self, position: i64) {
+        let playing = self.playing();
+        let Some(chase) = &mut self.chase else {
+            return;
+        };
+        if !playing && chase.held == Some(position) {
+            return;
+        }
+        chase.held = Some(position);
+        chase.off_since = None;
+        let seq = self.sent_seq;
+        self.waiting_play = None;
+        self.send(Command::Pause { seq });
+        self.seek_to(position);
     }
 
     fn device_gone(&mut self) -> Option<String> {
@@ -1911,13 +2284,17 @@ impl Control {
             track_id: view.map(|view| view.id.clone()),
             position_samples: self.to_track(view, applied.loads, position),
             sample_rate: view.map_or(self.engine_rate, |view| view.rate),
+            driver: self.driver,
         }
     }
 
     /// Sends `state` if it differs from the last one sent, or, when `periodic`, if it is time.
     fn send_state(&mut self, state: TransportState, periodic: bool) {
         let changed = self.reported.as_ref().is_none_or(|last| {
-            last.seq != state.seq || last.status != state.status || last.track_id != state.track_id
+            last.seq != state.seq
+                || last.status != state.status
+                || last.track_id != state.track_id
+                || last.driver != state.driver
         });
         let now = Instant::now();
         let due = periodic && state.status == Status::Playing && now >= self.next_report;

@@ -1,0 +1,654 @@
+//! LTC from an audio input. The device callback only copies the LTC channel into a ring; the
+//! `cuebo-ltc-in` thread decodes it and times each frame by when its samples were captured.
+// Without devices, only the tests read a capture.
+#![cfg_attr(not(feature = "audio"), allow(dead_code, unused_imports))]
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::SyncSender;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use ringbuf::traits::{Consumer, Observer, Producer, Split};
+use ringbuf::{HeapCons, HeapProd, HeapRb};
+use timecode::ltc::scan::{match_rate, MeasuredRate};
+use timecode::ltc::{DecodedFrame, LtcDecoder};
+use timecode::FrameRate;
+
+use super::ProblemFlag;
+use crate::chase::{InputProblem, SampleKind, TimecodeSample, TimecodeSource};
+
+/// Device blocks the ring holds marks for; far more than arrive between two reads.
+const MARKS: usize = 1024;
+const RING_SECONDS: usize = 1;
+const SCRATCH_FRAMES: usize = 4096;
+const IDLE: Duration = Duration::from_millis(2);
+/// The rate is measured over at least this many samples' worth of seconds.
+const MEASURE_SECONDS: u64 = 1;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InputDeviceInfo {
+    pub name: String,
+    pub channels: u16,
+    pub is_default: bool,
+}
+
+/// One device block: where it starts in the stream and when its first sample was captured.
+#[derive(Clone, Copy, Debug)]
+struct Mark {
+    first: u64,
+    frames: u32,
+    capture: Instant,
+}
+
+/// The device callback's half.
+pub(crate) struct Writer {
+    samples: HeapProd<f32>,
+    marks: HeapProd<Mark>,
+    next: u64,
+}
+
+impl Writer {
+    /// One block of `channels` interleaved samples with the LTC on `channel`. Never allocates.
+    pub(crate) fn write<T: Copy>(
+        &mut self,
+        data: &[T],
+        channels: usize,
+        channel: usize,
+        capture: Instant,
+        to_f32: impl Fn(T) -> f32,
+    ) {
+        let channels = channels.max(1);
+        let frames = data.len() / channels;
+        let first = self.next;
+        self.next += frames as u64;
+        // A block that does not fit is skipped whole: the reader sees the gap in the marks.
+        if channel >= channels
+            || frames > u32::MAX as usize
+            || self.samples.vacant_len() < frames
+            || self.marks.is_full()
+        {
+            return;
+        }
+        for frame in data.chunks_exact(channels) {
+            let _ = self.samples.try_push(to_f32(frame[channel]));
+        }
+        let _ = self.marks.try_push(Mark {
+            first,
+            frames: frames as u32,
+            capture,
+        });
+    }
+}
+
+/// Consecutive frames measured so far for the rate.
+struct Measure {
+    first_end: u64,
+    last_end: u64,
+    reference: u64,
+    intervals: u64,
+}
+
+/// The decoding thread's half.
+pub(crate) struct Reader {
+    samples: HeapCons<f32>,
+    marks: HeapCons<Mark>,
+    sample_rate: u32,
+    decoder: LtcDecoder,
+    /// Stream index of the decoder's first sample.
+    base: u64,
+    next: u64,
+    scratch: Vec<f32>,
+    rate: Option<FrameRate>,
+    measure: Option<Measure>,
+}
+
+pub(crate) fn capture(sample_rate: u32, ring_frames: usize) -> (Writer, Reader) {
+    let (samples, samples_out) = HeapRb::<f32>::new(ring_frames.max(1)).split();
+    let (marks, marks_out) = HeapRb::<Mark>::new(MARKS).split();
+    let writer = Writer {
+        samples,
+        marks,
+        next: 0,
+    };
+    let reader = Reader {
+        samples: samples_out,
+        marks: marks_out,
+        sample_rate: sample_rate.max(1),
+        decoder: LtcDecoder::new(sample_rate.max(1)),
+        base: 0,
+        next: 0,
+        scratch: vec![0.0; SCRATCH_FRAMES],
+        rate: None,
+        measure: None,
+    };
+    (writer, reader)
+}
+
+impl Reader {
+    /// Decodes every block captured so far; false when there was none.
+    pub(crate) fn read(&mut self, out: &mut impl FnMut(TimecodeSample)) -> bool {
+        let mut any = false;
+        while let Some(mark) = self.marks.try_pop() {
+            any = true;
+            if mark.first != self.next {
+                self.decoder = LtcDecoder::new(self.sample_rate);
+                self.base = mark.first;
+                self.measure = None;
+            }
+            self.next = mark.first + u64::from(mark.frames);
+            let mut left = mark.frames as usize;
+            while left > 0 {
+                let chunk = left.min(self.scratch.len());
+                let popped = self.samples.pop_slice(&mut self.scratch[..chunk]);
+                left -= chunk;
+                for frame in self.decoder.push(&self.scratch[..popped]) {
+                    self.accept(frame, mark, out);
+                }
+                if popped < chunk {
+                    break;
+                }
+            }
+        }
+        any
+    }
+
+    fn accept(&mut self, frame: DecodedFrame, mark: Mark, out: &mut impl FnMut(TimecodeSample)) {
+        let end = self.base + frame.end_sample;
+        self.measure_rate(end, frame.drop_frame);
+        let Some(rate) = self.rate else {
+            return;
+        };
+        if frame.drop_frame != rate.is_drop_frame() {
+            return;
+        }
+        let Ok(number) = frame.timecode.to_frame_number(rate) else {
+            return;
+        };
+        let (num, den) = rate.exact();
+        let frame_length = Duration::from_nanos(den * 1_000_000_000 / num);
+        let Some(at) = self
+            .instant_of(end, mark)
+            .and_then(|end| end.checked_sub(frame_length))
+        else {
+            return;
+        };
+        out(TimecodeSample {
+            at,
+            frame: number,
+            rate,
+            kind: SampleKind::Running,
+        });
+    }
+
+    fn instant_of(&self, sample: u64, mark: Mark) -> Option<Instant> {
+        let nanos = |samples: u64| {
+            Duration::from_nanos(
+                (u128::from(samples) * 1_000_000_000 / u128::from(self.sample_rate)) as u64,
+            )
+        };
+        if sample >= mark.first {
+            mark.capture.checked_add(nanos(sample - mark.first))
+        } else {
+            mark.capture.checked_sub(nanos(mark.first - sample))
+        }
+    }
+
+    fn measure_rate(&mut self, end: u64, drop_frame: bool) {
+        let sr = u64::from(self.sample_rate);
+        let Some(measure) = self.measure.as_mut() else {
+            self.measure = Some(Measure {
+                first_end: end,
+                last_end: end,
+                reference: 0,
+                intervals: 0,
+            });
+            return;
+        };
+        let gap = end.saturating_sub(measure.last_end);
+        // A frame of 23.976 to 30 fps, near the first gap of this stretch.
+        let plausible = 31 * gap >= sr && 23 * gap <= sr;
+        let near = measure.reference == 0
+            || (2 * gap <= 3 * measure.reference && 2 * measure.reference <= 3 * gap);
+        if !plausible || !near {
+            *measure = Measure {
+                first_end: end,
+                last_end: end,
+                reference: 0,
+                intervals: 0,
+            };
+            return;
+        }
+        if measure.reference == 0 {
+            measure.reference = gap;
+        }
+        measure.last_end = end;
+        measure.intervals += 1;
+        let span = end - measure.first_end;
+        if span < MEASURE_SECONDS * sr {
+            return;
+        }
+        let fps_milli = (u128::from(measure.intervals) * u128::from(sr) * 1000 / u128::from(span))
+            .min(u128::from(u32::MAX)) as u32;
+        if let MeasuredRate::Known(rate) = match_rate(
+            measure.intervals,
+            span,
+            self.sample_rate,
+            drop_frame,
+            fps_milli,
+        ) {
+            self.rate = Some(rate);
+        }
+        *measure = Measure {
+            first_end: end,
+            last_end: end,
+            reference: 0,
+            intervals: 0,
+        };
+    }
+}
+
+fn run(
+    mut reader: Reader,
+    samples: SyncSender<TimecodeSample>,
+    stop: &AtomicBool,
+    problem: &ProblemFlag,
+) {
+    while !stop.load(Ordering::Relaxed) {
+        let read = reader.read(&mut |sample| {
+            let _ = samples.try_send(sample);
+        });
+        if !read {
+            std::thread::sleep(IDLE);
+        }
+        if problem.get().is_some() {
+            return;
+        }
+    }
+}
+
+/// A source reading an already captured stream, for tests without a device.
+#[cfg(test)]
+pub(crate) fn from_reader(reader: Reader) -> Box<dyn TimecodeSource> {
+    let (samples, received) = super::queue();
+    let stop = Arc::new(AtomicBool::new(false));
+    let problem = ProblemFlag::default();
+    let thread = {
+        let (stop, problem) = (stop.clone(), problem.clone());
+        std::thread::Builder::new()
+            .name("cuebo-ltc-in".into())
+            .spawn(move || run(reader, samples, &stop, &problem))
+            .ok()
+    };
+    Box::new(super::Fed::new(received, problem, stop, thread, None))
+}
+
+/// `device: None` is the default input. `channel` counts from 0.
+#[cfg(feature = "audio")]
+pub fn open_ltc(
+    device: Option<&str>,
+    channel: u16,
+) -> Result<Box<dyn TimecodeSource>, InputProblem> {
+    let (samples, received) = super::queue();
+    let stop = Arc::new(AtomicBool::new(false));
+    let problem = ProblemFlag::default();
+    let (opened, wait) = std::sync::mpsc::sync_channel(1);
+    let device = device.map(str::to_string);
+    let thread = {
+        let (stop, problem) = (stop.clone(), problem.clone());
+        std::thread::Builder::new()
+            .name("cuebo-ltc-in".into())
+            .spawn(move || {
+                // cpal streams are not Send everywhere, so this thread owns it from start to end.
+                let stream = device::open(device.as_deref(), usize::from(channel), &problem);
+                let reader = match stream {
+                    Ok((stream, reader)) => {
+                        let _ = opened.send(Ok(()));
+                        Some((stream, reader))
+                    }
+                    Err(error) => {
+                        let _ = opened.send(Err(error));
+                        None
+                    }
+                };
+                if let Some((_stream, reader)) = reader {
+                    run(reader, samples, &stop, &problem);
+                }
+            })
+            .map_err(|_| InputProblem::InputDevice)?
+    };
+    match wait.recv() {
+        Ok(Ok(())) => Ok(Box::new(super::Fed::new(
+            received,
+            problem,
+            stop,
+            Some(thread),
+            None,
+        ))),
+        Ok(Err(error)) => {
+            let _ = thread.join();
+            Err(error)
+        }
+        Err(_) => Err(InputProblem::InputDevice),
+    }
+}
+
+#[cfg(not(feature = "audio"))]
+pub fn open_ltc(_: Option<&str>, _: u16) -> Result<Box<dyn TimecodeSource>, InputProblem> {
+    Err(InputProblem::InputDevice)
+}
+
+#[cfg(feature = "audio")]
+pub fn ltc_input_devices() -> Vec<InputDeviceInfo> {
+    device::list()
+}
+
+#[cfg(not(feature = "audio"))]
+pub fn ltc_input_devices() -> Vec<InputDeviceInfo> {
+    Vec::new()
+}
+
+#[cfg(feature = "audio")]
+mod device {
+    use std::time::{Duration, Instant};
+
+    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    use cpal::{
+        Device, ErrorKind, FromSample, InputCallbackInfo, SampleFormat, SizedSample, Stream,
+        StreamConfig, I24,
+    };
+
+    use super::{capture, InputDeviceInfo, Reader, Writer, RING_SECONDS};
+    use crate::chase::InputProblem;
+    use crate::device::{device_id, device_name, format_rank, unique_names};
+    use crate::inputs::ProblemFlag;
+
+    fn named(host: &cpal::Host) -> Vec<(Device, String)> {
+        let Ok(devices) = host.input_devices() else {
+            return Vec::new();
+        };
+        let devices: Vec<Device> = devices.collect();
+        let names: Vec<(String, Option<String>)> = devices
+            .iter()
+            .map(|device| (device_name(device), device_id(device)))
+            .collect();
+        devices.into_iter().zip(unique_names(&names)).collect()
+    }
+
+    pub(super) fn list() -> Vec<InputDeviceInfo> {
+        let host = cpal::default_host();
+        let default = host
+            .default_input_device()
+            .and_then(|device| device_id(&device));
+        named(&host)
+            .into_iter()
+            .map(|(device, name)| InputDeviceInfo {
+                is_default: default.is_some() && device_id(&device) == default,
+                channels: device
+                    .supported_input_configs()
+                    .map(|configs| configs.map(|config| config.channels()).max().unwrap_or(0))
+                    .unwrap_or(0),
+                name,
+            })
+            .collect()
+    }
+
+    pub(super) fn open(
+        name: Option<&str>,
+        channel: usize,
+        problem: &ProblemFlag,
+    ) -> Result<(Stream, Reader), InputProblem> {
+        let host = cpal::default_host();
+        let device = match name {
+            None => host.default_input_device(),
+            Some(name) => named(&host)
+                .into_iter()
+                .find(|(_, label)| label == name)
+                .map(|(device, _)| device),
+        }
+        .ok_or(InputProblem::InputDevice)?;
+        let lost = |_| InputProblem::InputDevice;
+        let default = device.default_input_config().map_err(lost)?;
+        let supported = if usize::from(default.channels()) > channel {
+            default
+        } else {
+            let rate = default.sample_rate();
+            device
+                .supported_input_configs()
+                .map_err(lost)?
+                .filter(|range| usize::from(range.channels()) > channel)
+                .filter(|range| format_rank(range.sample_format()) > 0)
+                .filter_map(|range| range.try_with_sample_rate(rate))
+                .max_by_key(|config| format_rank(config.sample_format()))
+                .ok_or(InputProblem::InputDevice)?
+        };
+        let format = supported.sample_format();
+        let config = supported.config();
+        let rate = config.sample_rate.max(1);
+        let (writer, reader) = capture(rate, rate as usize * RING_SECONDS);
+        let problem = problem.clone();
+        let stream = match format {
+            SampleFormat::F32 => build::<f32>(&device, config, channel, writer, problem),
+            SampleFormat::I16 => build::<i16>(&device, config, channel, writer, problem),
+            SampleFormat::I32 => build::<i32>(&device, config, channel, writer, problem),
+            SampleFormat::I24 => build::<I24>(&device, config, channel, writer, problem),
+            SampleFormat::F64 => build::<f64>(&device, config, channel, writer, problem),
+            SampleFormat::U16 => build::<u16>(&device, config, channel, writer, problem),
+            SampleFormat::I8 => build::<i8>(&device, config, channel, writer, problem),
+            SampleFormat::U8 => build::<u8>(&device, config, channel, writer, problem),
+            _ => return Err(InputProblem::InputDevice),
+        }
+        .map_err(lost)?;
+        stream.play().map_err(lost)?;
+        Ok((stream, reader))
+    }
+
+    fn build<T>(
+        device: &Device,
+        config: StreamConfig,
+        channel: usize,
+        mut writer: Writer,
+        problem: ProblemFlag,
+    ) -> Result<Stream, cpal::Error>
+    where
+        T: SizedSample,
+        f32: FromSample<T>,
+    {
+        let channels = usize::from(config.channels.max(1));
+        let rate = u64::from(config.sample_rate.max(1));
+        device.build_input_stream(
+            config,
+            move |data: &[T], info: &InputCallbackInfo| {
+                let now = Instant::now();
+                let frames = (data.len() / channels) as u64;
+                let stamp = info.timestamp();
+                let delay = stamp
+                    .callback
+                    .checked_duration_since(stamp.capture)
+                    .filter(|delay| !delay.is_zero())
+                    .unwrap_or_else(|| Duration::from_nanos(frames * 1_000_000_000 / rate));
+                let capture = now.checked_sub(delay).unwrap_or(now);
+                writer.write(data, channels, channel, capture, f32::from_sample_);
+            },
+            move |error| match error.kind() {
+                ErrorKind::DeviceNotAvailable
+                | ErrorKind::HostUnavailable
+                | ErrorKind::StreamInvalidated => problem.set(InputProblem::InputDevice),
+                _ => {}
+            },
+            None,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use timecode::ltc::{dbfs_to_amplitude, render_ltc};
+    use timecode::{sample_at_frame, Timecode};
+
+    const BLOCK: usize = 480;
+
+    fn origin(rate: FrameRate) -> u64 {
+        Timecode::parse("01:00:00:00", rate)
+            .unwrap()
+            .to_frame_number(rate)
+            .unwrap()
+    }
+
+    /// `seconds` of LTC from 01:00:00:00 on channel 1 of a stereo input, music-like noise on 0.
+    fn stereo(sample_rate: u32, rate: FrameRate, seconds: u32, amplitude: f32) -> Vec<f32> {
+        let frames = (seconds * sample_rate) as usize;
+        let mut code = vec![0.0f32; frames];
+        render_ltc(&mut code, 0, origin(rate), sample_rate, rate, amplitude);
+        let mut seed = 7u32;
+        code.iter()
+            .flat_map(|&ltc| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                [(seed >> 8) as f32 / (1u32 << 24) as f32 - 0.5, ltc]
+            })
+            .collect()
+    }
+
+    /// Feeds `data` block by block as if captured from `start`, reading after each block.
+    fn feed(sample_rate: u32, data: &[f32], start: Instant) -> Vec<TimecodeSample> {
+        let (mut writer, mut reader) = capture(sample_rate, sample_rate as usize);
+        let mut found = Vec::new();
+        for (index, block) in data.chunks(BLOCK * 2).enumerate() {
+            let first = (index * BLOCK) as u64;
+            let at = start + Duration::from_nanos(first * 1_000_000_000 / u64::from(sample_rate));
+            writer.write(block, 2, 1, at, |sample| sample);
+            reader.read(&mut |sample| found.push(sample));
+        }
+        found
+    }
+
+    fn check_timing(sample_rate: u32, rate: FrameRate, found: &[TimecodeSample], start: Instant) {
+        assert!(
+            found.len() > 25,
+            "{rate:?} at {sample_rate}: {} samples",
+            found.len()
+        );
+        let origin = origin(rate);
+        for sample in found {
+            assert_eq!(sample.rate, rate);
+            assert_eq!(sample.kind, SampleKind::Running);
+            let k = sample.frame - origin;
+            let expected = start
+                + Duration::from_nanos(
+                    sample_at_frame(k as i64, sample_rate, rate) as u64 * 1_000_000_000
+                        / u64::from(sample_rate),
+                );
+            let error = if sample.at > expected {
+                sample.at - expected
+            } else {
+                expected - sample.at
+            };
+            assert!(
+                error <= Duration::from_millis(1),
+                "{rate:?} at {sample_rate}: frame {k} is {error:?} off"
+            );
+        }
+    }
+
+    #[test]
+    fn every_rate_is_timed_within_a_millisecond() {
+        for sample_rate in [44_100, 48_000] {
+            for rate in FrameRate::ALL {
+                let start = Instant::now();
+                let data = stereo(sample_rate, rate, 3, 0.5);
+                let found = feed(sample_rate, &data, start);
+                check_timing(sample_rate, rate, &found, start);
+            }
+        }
+    }
+
+    #[test]
+    fn nothing_comes_out_before_a_second_of_measuring() {
+        let start = Instant::now();
+        let data = stereo(48_000, FrameRate::F25, 3, 0.5);
+        let found = feed(48_000, &data, start);
+        let first = found.first().unwrap().frame - origin(FrameRate::F25);
+        assert!((25..=27).contains(&first), "first frame {first}");
+    }
+
+    #[test]
+    fn inverted_and_quiet_ltc_are_timed_the_same() {
+        let start = Instant::now();
+        let quiet = stereo(48_000, FrameRate::F30, 3, dbfs_to_amplitude(-40.0));
+        check_timing(48_000, FrameRate::F30, &feed(48_000, &quiet, start), start);
+        let inverted: Vec<f32> = stereo(48_000, FrameRate::F30, 3, 0.5)
+            .iter()
+            .enumerate()
+            .map(|(index, &sample)| if index % 2 == 1 { -sample } else { sample })
+            .collect();
+        check_timing(
+            48_000,
+            FrameRate::F30,
+            &feed(48_000, &inverted, start),
+            start,
+        );
+    }
+
+    #[test]
+    fn noise_alone_gives_nothing() {
+        let mut seed = 1u32;
+        let noise: Vec<f32> = (0..48_000 * 3 * 2)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (seed >> 8) as f32 / (1u32 << 24) as f32 - 0.5
+            })
+            .collect();
+        assert!(feed(48_000, &noise, Instant::now()).is_empty());
+    }
+
+    #[test]
+    fn a_block_that_does_not_fit_is_skipped_and_decoding_starts_over() {
+        let sample_rate = 48_000;
+        let data = stereo(sample_rate, FrameRate::F25, 4, 0.5);
+        let (mut writer, mut reader) = capture(sample_rate, BLOCK * 4);
+        let start = Instant::now();
+        let mut found = Vec::new();
+        for (index, block) in data.chunks(BLOCK * 2).enumerate() {
+            let first = (index * BLOCK) as u64;
+            let at = start + Duration::from_nanos(first * 1_000_000_000 / u64::from(sample_rate));
+            writer.write(block, 2, 1, at, |sample| sample);
+            // The reader falls behind by more than the ring holds, two seconds in.
+            if !(199..205).contains(&index) {
+                reader.read(&mut |sample| found.push(sample));
+            }
+        }
+        check_timing(sample_rate, FrameRate::F25, &found, start);
+        let frames: Vec<u64> = found.iter().map(|sample| sample.frame).collect();
+        assert!(frames.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+
+    #[test]
+    fn a_wrong_channel_writes_nothing() {
+        let (mut writer, mut reader) = capture(48_000, 48_000);
+        writer.write(&[0.5f32; 64], 2, 2, Instant::now(), |sample| sample);
+        assert!(!reader.read(&mut |_| panic!("no sample")));
+    }
+
+    #[test]
+    fn the_reader_thread_hands_samples_to_poll() {
+        let sample_rate = 48_000;
+        let data = stereo(sample_rate, FrameRate::F25, 3, 0.5);
+        let (mut writer, reader) = capture(sample_rate, data.len());
+        let start = Instant::now();
+        for (index, block) in data.chunks(BLOCK * 2).enumerate() {
+            let first = (index * BLOCK) as u64;
+            let at = start + Duration::from_nanos(first * 1_000_000_000 / u64::from(sample_rate));
+            writer.write(block, 2, 1, at, |sample| sample);
+        }
+        let mut source = from_reader(reader);
+        let mut found = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while found.len() < 40 && Instant::now() < deadline {
+            source.poll(&mut found);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(found.len() >= 40, "{} samples", found.len());
+        assert_eq!(source.problem(), None);
+        check_timing(sample_rate, FrameRate::F25, &found, start);
+    }
+}

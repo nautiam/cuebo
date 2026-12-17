@@ -18,6 +18,7 @@ hardware. What comes next is in the [roadmap](roadmap.md).
 - [The waveform](#the-waveform)
 - [Playback and the clock](#playback-and-the-clock)
 - [Sound and timecode out](#sound-and-timecode-out)
+- [Following timecode from another machine](#following-timecode-from-another-machine)
 - [Running a show](#running-a-show)
 - [Cue types](#cue-types)
 - [Backups](#backups)
@@ -383,6 +384,115 @@ says *No audio engine in this build* and the three controls are off.
 - A track longer than 90 minutes cannot be played yet: Cuebo keeps the whole track in
   memory while it plays.
 - One audio device at a time, and no ASIO on Windows.
+
+## Following timecode from another machine
+
+*Not yet tried with real equipment* (an LTC input, a MIDI port, an Art-Net console); the
+[hardware checklist](hardware-checklist.md#timecode-in) has the checks still to run.
+
+Cuebo can listen to timecode from another machine (a sound desk, a playback computer, a
+lighting console) and either show where that machine is or play the music along with it.
+It listens to one source at a time.
+
+### Choosing the source
+
+**Settings > Timecode** has two halves: **Timecode in** at the top and **Timecode out** below
+it (LTC, MTC and Art-Net, as before). The **Timecode in** group has a **Source**:
+
+- **Off** (the default).
+- **LTC audio input:** choose the **Input device** and the **Channel** that carries LTC.
+  The input device does not have to be the output device.
+- **MIDI Timecode:** choose the **MIDI port** to listen to. On macOS and Linux the list
+  starts with **Cuebo In (virtual port)**: Cuebo makes a MIDI port named `Cuebo In` that
+  other programs on the same computer can send to. Windows has no virtual MIDI ports:
+  use loopMIDI, as for MTC out.
+- **Art-Net timecode:** choose the **Network interface** and, if you want, a **Stream**
+  (0 to 255). With **Stream** empty, Cuebo takes every stream.
+
+The virtual port `Cuebo In` is offered on macOS and Linux, as the output port is.
+
+Settings also has **Offset (frames)**, which shifts the incoming timecode by -30 to 30
+frames for a source that arrives early or late (a slow audio interface, for instance).
+The group shows its state: *Off*, *No signal*, *Locking*, *Locked*, *Freewheeling* or *Stopped*,
+with the reason after a problem (the device or port cannot be opened, the port is in
+use, the frame rate differs).
+
+Cuebo does not send out and listen on the same MIDI port: Settings refuses that choice.
+Art-Net that Cuebo itself sends is ignored when it comes back in.
+
+Art-Net uses UDP port 6454, and Cuebo does not share it. If another program on the
+same computer already holds the port (a console's onPC software, for example), the group
+says *Port 6454 is in use*. Close the other program, or listen from another computer.
+To try the port again, change any setting of the group, for example **Source** to **Off**
+and back.
+
+### Follow and Chase
+
+**Mode** has two choices.
+
+- **Follow:** Cuebo's own transport does not change. The timeline draws a second needle at
+  the incoming position, and the clock shows a second line, **IN**, with the incoming
+  timecode. Nothing plays and nothing is sent because of the incoming timecode. Use it
+  to see where the other machine is and which cue is next.
+- **Chase:** Cuebo plays, jumps and pauses to match the incoming timecode, and the music
+  comes out of the speakers. The incoming timecode minus the track's offset is the
+  position in the track. Before the start of the track Cuebo waits at the start, silent;
+  after its end it waits at the end.
+
+**Follow** is the mode at first. Choosing a source never starts the music by
+itself; you switch to **Chase** yourself.
+
+Cuebo does not change the speed of the music to match the other machine. The two
+clocks drift apart by a few milliseconds a minute, so when Cuebo is more than 2 frames
+away from the incoming position for half a second, it jumps to it. You may hear a small
+click at that moment. When the incoming timecode jumps by more than a frame and stays
+there, Cuebo jumps to it at once.
+
+Cuebo follows on the selected track only and never changes track by itself. When
+the incoming timecode belongs to another track, the group says *Incoming timecode belongs
+to track …* and Cuebo waits.
+
+While Chase is on, the **Play** button and Space read **Stop chasing**. Pressing
+them takes Cuebo back to **Follow**, and **Mode** in the settings turns to **Follow** too;
+the music stops, and Play works as usual again after that. Choose **Chase** to chase again. The bottom bar says **Chasing** while it follows.
+
+The timecode Cuebo sends out (LTC, MTC, Art-Net) goes on being made from Cuebo's own
+position, so a console downstream sees a steady clock even when the source wobbles. This
+makes Cuebo a bridge: LTC in from the sound desk, Art-Net out to a console that has no LTC
+input. In **Follow**, the outputs follow Cuebo's own transport as before.
+
+### The second needle
+
+In **Follow** and in **Chase** the timeline draws a second needle, in another colour, at
+the incoming position when it falls inside the selected track. Its timecode is the **IN**
+line of the clock. It is the same timecode the source sends, less the track's offset,
+and the needle moves only when there is a signal.
+
+### When the signal is lost
+
+- **Freewheel:** when the signal stops without warning (an LTC cable that drops a few
+  frames, a network hiccup), Cuebo goes on at the last speed for a short time and then
+  stops where it got to. The group says *Freewheeling*, then *No signal*.
+- A source that stops on purpose (MIDI Timecode's full-frame message, or timecode that
+  stands still for 2 frames) stops Cuebo at once, with no freewheel.
+- Cuebo never switches to another source or device by itself.
+
+The freewheel lasts **10 frames**. **Freewheel (frames)** in the same group sets it
+from 0 to 250 frames.
+
+### A different frame rate
+
+Set the track to the frame rate of the machine that sends. If they differ, Cuebo still
+follows, but the group says *Incoming rate (25) differs from this track (30)* and the
+numbers will not agree. Cuebo does not change the track's frame rate for you. LTC and
+MIDI Timecode report their rate; Cuebo needs about a second of LTC to tell 29.97 from 30.
+
+### Show Mode
+
+Show Mode locks the **Source** and the **Mode**, since changing them in the middle of a
+show is dangerous. **Stop chasing** still works. Quitting while Cuebo chases asks
+*Quit while playing?*, as it does for playback. If the signal is lost, Cuebo freewheels and
+stops; it does not look for another source.
 
 ## Running a show
 

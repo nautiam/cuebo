@@ -1,6 +1,7 @@
 //! Art-Net timecode: one packet a frame while playing, one at every break.
 
-use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
+use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 use timecode::artnet::artnet_timecode_packet;
@@ -112,9 +113,53 @@ pub(crate) fn destination(
     Ok((bind, SocketAddrV4::new(to, port)))
 }
 
-struct Udp {
+/// Where Cuebo's own Art-Net sockets send from, so Art-Net in can drop what Cuebo sent.
+static OWN_SENDERS: Mutex<Vec<SocketAddr>> = Mutex::new(Vec::new());
+
+/// Keeps a socket's address among the own senders while the socket lives.
+pub(crate) struct OwnSender(Option<SocketAddr>);
+
+impl OwnSender {
+    pub(crate) fn register(socket: &UdpSocket) -> Self {
+        let address = socket.local_addr().ok();
+        if let Some(address) = address {
+            own_list().push(address);
+        }
+        OwnSender(address)
+    }
+}
+
+impl Drop for OwnSender {
+    fn drop(&mut self) {
+        let Some(address) = self.0 else {
+            return;
+        };
+        let mut list = own_list();
+        if let Some(place) = list.iter().position(|own| *own == address) {
+            list.swap_remove(place);
+        }
+    }
+}
+
+fn own_list() -> std::sync::MutexGuard<'static, Vec<SocketAddr>> {
+    OWN_SENDERS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(crate) fn own_senders() -> Vec<SocketAddr> {
+    own_list().clone()
+}
+
+pub(crate) struct Udp {
     socket: UdpSocket,
     to: SocketAddrV4,
+    _own: OwnSender,
+}
+
+impl Udp {
+    #[cfg(test)]
+    pub(crate) fn socket_address(&self) -> SocketAddr {
+        self.socket.local_addr().unwrap()
+    }
 }
 
 impl PacketSink for Udp {
@@ -136,6 +181,17 @@ pub(crate) fn connect(
     if !config.enabled {
         return Ok(None);
     }
+    let sink = udp(config, interfaces, port)?;
+    start_sender(Box::new(sink), epoch)
+        .map(Some)
+        .map_err(|error| error.to_string())
+}
+
+pub(crate) fn udp(
+    config: &ArtnetConfig,
+    interfaces: &[InterfaceInfo],
+    port: u16,
+) -> Result<Udp, String> {
     let (bind, to) = destination(config, interfaces, port)?;
     let socket = UdpSocket::bind((bind, 0)).map_err(|error| error.to_string())?;
     if config.target == ArtnetTarget::Broadcast {
@@ -143,9 +199,12 @@ pub(crate) fn connect(
             .set_broadcast(true)
             .map_err(|error| error.to_string())?;
     }
-    start_sender(Box::new(Udp { socket, to }), epoch)
-        .map(Some)
-        .map_err(|error| error.to_string())
+    let own = OwnSender::register(&socket);
+    Ok(Udp {
+        socket,
+        to,
+        _own: own,
+    })
 }
 
 pub(crate) fn start_sender(

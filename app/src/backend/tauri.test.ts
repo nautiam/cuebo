@@ -395,6 +395,9 @@ test("every new command is called with the argument names the shell expects", ()
   expect(sent.get("table_write")).toEqual(["bom", "createNew", "path", "table"]);
   expect(sent.get("project_backup")).toEqual(["name", "project", "stamp"]);
   expect(sent.get("transport_seek")).toEqual(["positionSamples", "seq"]);
+  expect(sent.get("audio_input_devices")).toEqual([]);
+  expect(sent.get("midi_input_ports")).toEqual([]);
+  expect(sent.get("engine_stop_chasing")).toEqual([]);
   for (const name of [
     "audio_devices",
     "midi_ports",
@@ -503,6 +506,7 @@ test("asks for devices, MIDI ports, interfaces and status by their command names
     mtc: { state: "off", message: null },
     artnet: { state: "off", message: null },
     virtualMidi: true,
+    timecodeIn: { state: "off", rate: null, timecode: null, problem: null, otherTrackId: null },
   };
   vi.mocked(invoke).mockResolvedValueOnce(status);
   expect(await audio.status()).toBe(status);
@@ -526,6 +530,7 @@ test("passes transport and status events to the handlers", async () => {
     trackId: "t1",
     positionSamples: 2400,
     sampleRate: 48000,
+    driver: "app",
   };
   events.handlers.get("transport://state")?.({ payload: state });
   expect(onState).toHaveBeenCalledWith(state);
@@ -755,4 +760,66 @@ test("analyzeMedia sends the channels to leave out, and scanLtc asks media_scan_
 
   vi.mocked(invoke).mockResolvedValueOnce({ nonsense: true });
   await expect(backend.scanLtc("/music/a.wav")).rejects.toMatchObject({ code: "decode" });
+});
+
+test("asks for input devices and MIDI input ports, and tells the engine to stop chasing", async () => {
+  const audio = audioPort();
+  const inputs = [{ name: "Interface", channels: 4 }];
+  vi.mocked(invoke).mockClear().mockResolvedValueOnce(inputs);
+  expect(await audio.inputDevices()).toBe(inputs);
+  expect(invoke).toHaveBeenLastCalledWith("audio_input_devices", undefined);
+  vi.mocked(invoke).mockResolvedValueOnce(["IAC Bus 1"]);
+  expect(await audio.midiInputPorts()).toEqual(["IAC Bus 1"]);
+  expect(invoke).toHaveBeenLastCalledWith("midi_input_ports", undefined);
+  vi.mocked(invoke).mockResolvedValue(null);
+  audio.stopChasing();
+  expect(invoke).toHaveBeenLastCalledWith("engine_stop_chasing", {});
+});
+
+test("the timecode-in status and the driver pass through to the handlers", () => {
+  const audio = audioPort();
+  const onState = vi.fn();
+  const onStatus = vi.fn();
+  audio.onTransport(onState);
+  audio.onStatus(onStatus);
+  const state: EngineTransportState = {
+    seq: 4,
+    status: "playing",
+    trackId: "t1",
+    positionSamples: 2400,
+    sampleRate: 48000,
+    driver: "chase",
+  };
+  events.handlers.get("transport://state")?.({ payload: state });
+  expect(onState).toHaveBeenCalledWith(state);
+  const status = {
+    timecodeIn: {
+      state: "locked",
+      rate: "25",
+      timecode: "01:00:00:00",
+      problem: null,
+      otherTrackId: null,
+    },
+  };
+  events.handlers.get("engine://status")?.({ payload: status });
+  expect(onStatus).toHaveBeenCalledWith(status);
+});
+
+test("settings travel with the timecodeIn section and old files get its defaults", async () => {
+  const backend = new TauriBackend();
+  vi.mocked(invoke).mockClear().mockResolvedValue(null);
+  await backend.saveSettings(DEFAULT_SETTINGS);
+  const sent = vi.mocked(invoke).mock.calls.at(-1)?.[1] as { settings: typeof DEFAULT_SETTINGS };
+  expect(sent.settings.timecodeIn).toEqual({
+    source: "disabled",
+    mode: "follow",
+    ltc: { device: null, channel: 0 },
+    mtc: { port: null },
+    artnet: { interface: null, stream: null },
+    offsetFrames: 0,
+    freewheelFrames: 10,
+  });
+  const { timecodeIn: _left, ...old } = structuredClone(DEFAULT_SETTINGS);
+  vi.mocked(invoke).mockResolvedValueOnce(old);
+  expect((await backend.loadSettings()).timecodeIn).toEqual(DEFAULT_SETTINGS.timecodeIn);
 });

@@ -252,6 +252,7 @@ const STATUS: EngineStatus = {
   mtc: { state: "off", message: null },
   artnet: { state: "off", message: null },
   virtualMidi: true,
+  timecodeIn: { state: "off", rate: null, timecode: null, problem: null, otherTrackId: null },
 };
 
 function statusAudio() {
@@ -303,6 +304,7 @@ test("the list follows the engine to an earlier promised track", async () => {
     positionSamples: 0,
     sampleRate: 48000,
     engine: "audio",
+    driver: "app",
   };
   const listeners = new Set<(state: TransportState) => void>();
   const promises: (string | null)[] = [];
@@ -321,6 +323,7 @@ test("the list follows the engine to an earlier promised track", async () => {
     seek() {},
     setReturnToStart() {},
     setNext: (next) => promises.push(next?.id ?? null),
+    stopChasing() {},
   };
   const backend = new MemoryBackend();
   await backend.saveSettings({
@@ -358,6 +361,7 @@ async function handTransport() {
     positionSamples: 0,
     sampleRate: 48000,
     engine: "audio",
+    driver: "app",
   };
   const listeners = new Set<(state: TransportState) => void>();
   const promises: (string | null)[] = [];
@@ -390,6 +394,7 @@ async function handTransport() {
       promises.push(next?.id ?? null);
       calls.push(`next:${next?.id ?? null}`);
     },
+    stopChasing() {},
   };
   const backend = new MemoryBackend();
   await backend.saveSettings({

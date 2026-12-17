@@ -13,7 +13,9 @@ import { useDocument } from "../document/store";
 import { useUi } from "../panels/ui";
 import { type MediaState, useTrackMedia } from "../project/mediaCache";
 import { useShowMode } from "../show/showMode";
+import { incomingSample } from "../timecode/incoming";
 import { frameAtSample, nearestFrameSample } from "../timecode/timecode";
+import { useEngineStatus } from "../transport/engineStatus";
 import { CueLayer } from "./CueLayer";
 import {
   clampView,
@@ -236,6 +238,12 @@ function Waveform(props: WaveformProps) {
   };
 
   const playheadX = view ? xAtSample(view, positionSamples) : -1;
+  // The second needle: where the timecode coming in puts this track, when it is inside it.
+  const incoming = useEngineStatus((state) => state.status?.timecodeIn ?? null);
+  const incomingAt = incoming ? incomingSample(incoming, track, sampleRate) : null;
+  const inside =
+    incomingAt !== null && incomingAt >= extent.firstSample && incomingAt <= extent.lastSample;
+  const incomingX = view && inside ? xAtSample(view, incomingAt) : -1;
   return (
     <div className="timeline">
       <div className="timeline-main" ref={main}>
@@ -270,6 +278,13 @@ function Waveform(props: WaveformProps) {
         </div>
         {view && playheadX >= 0 && playheadX <= view.widthPx ? (
           <div className="timeline-playhead" style={{ transform: `translateX(${playheadX}px)` }} />
+        ) : null}
+        {view && incomingX >= 0 && incomingX <= view.widthPx ? (
+          <div
+            className="timeline-playhead timeline-in-needle"
+            data-testid="timeline-in-needle"
+            style={{ transform: `translateX(${incomingX}px)` }}
+          />
         ) : null}
       </div>
       {view ? (

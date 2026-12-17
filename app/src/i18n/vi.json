@@ -566,5 +566,45 @@
     "unsupported": "{{fps}} fps không phải frame rate Cuebo có: frame rate và offset được giữ nguyên.",
     "nothingToApply": "Khi giữ kênh LTC, Áp dụng không đổi gì ở file này.",
     "allLtc": "Mọi kênh đều là LTC: nhạc sẽ im."
+  },
+  "timecodeIn": {
+    "title": "Timecode vào",
+    "out": "Timecode ra",
+    "source": "Nguồn",
+    "sources": {
+      "disabled": "Tắt",
+      "ltc": "LTC từ đầu vào âm thanh",
+      "mtc": "MIDI Timecode",
+      "artnet": "Art-Net timecode"
+    },
+    "inputDevice": "Thiết bị vào",
+    "channel": "Kênh",
+    "virtualPort": "Cuebo In (cổng ảo)",
+    "stream": "Stream",
+    "streamError": "Nhập stream từ 0 đến 255, hoặc để trống để nhận mọi stream",
+    "mode": "Chế độ",
+    "modes": {
+      "follow": "Follow (chỉ theo dõi)",
+      "chase": "Chase (chạy theo)"
+    },
+    "freewheel": "Chạy đà (khung)",
+    "portConflict": "MIDI Timecode vào và ra không dùng chung một cổng được.",
+    "state": {
+      "off": "Tắt",
+      "noSignal": "Không có tín hiệu",
+      "locking": "Đang khóa",
+      "locked": "Đã khóa",
+      "freewheel": "Đang chạy đà",
+      "stopped": "Đã dừng"
+    },
+    "problem": {
+      "inputDevice": "Không mở được đầu vào timecode",
+      "portInUse": "Cổng 6454 đang bận",
+      "rateMismatch": "Frame rate vào ({{incoming}}) khác track ({{track}})",
+      "otherTrack": "Timecode vào thuộc track {{name}}"
+    },
+    "in": "IN",
+    "chasing": "Đang chạy theo",
+    "stopChasing": "Thôi chạy theo"
   }
 }

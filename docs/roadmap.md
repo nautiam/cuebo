@@ -15,7 +15,7 @@ The full design, with the reasons, is the spec in
 | 1A. Programming | In progress: projects, tracks, waveform, cues and cue types, templates, CSV and TAB import and export, backups, settings, both languages, audio playback, timecode out and channel routing are in. The audio has not yet been measured on real Windows and Mac hardware. |
 | 1B. Running a show | Done in the code: what a track does at its end, the next track read ahead, Show Mode. Not yet measured on real Windows and Mac hardware. The first public release comes next. |
 | 2. Console export | In progress: follow-on cues and the audio file with LTC are done in the code. Reaper markers and the ChamSys MagicQ export are done in the code. The other consoles and XML import are not started. |
-| 3. Two-way sync | In progress: reading LTC that is already in an audio file is done in the code. The rest is not started. |
+| 3. Two-way sync | In progress: receiving timecode and chasing it, and reading LTC that is already in an audio file, are done in the code. The rest is not started. |
 | 4. Video | Not started. |
 
 ## Phase 0: hardware probe
@@ -77,7 +77,7 @@ with the [hardware checklist](hardware-checklist.md).
 
 ## Phase 3: two-way sync
 
-- Receiving timecode (LTC, MIDI Timecode, Art-Net) and chasing it.
+- Receiving timecode (LTC, MIDI Timecode, Art-Net) and chasing it: done in the code (see [the user guide](user-guide.md#following-timecode-from-another-machine)); not yet tried with real equipment.
 - Reading LTC that is already in an audio file: done in the code (see [the user guide](user-guide.md#files-with-ltc-already-in-them)); not yet tried on real files from a show.
 - OSC in and out, with OSC and command columns.
 - Several audio devices at once.
