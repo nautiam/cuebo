@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use cuebo_project::{
     load, relative_to, resolve_media, save, validate, MediaRef, MediaSlot, Project, ProjectError,
-    SCHEMA_VERSION,
+    MAX_SLOT_GAIN_DB, MIN_SLOT_GAIN_DB, SCHEMA_VERSION,
 };
 use tempfile::TempDir;
 use unicode_normalization::UnicodeNormalization;
@@ -42,16 +42,19 @@ fn invalid_reason(project: &Project) -> String {
     }
 }
 
-/// The version 1 fixture as a save writes it: version 7, every media with `offsetSeconds` and
-/// `hidden`, every track with `endOfTrack`, `ltcChannels` and `hiddenCueTypes`, every cue type
+/// The version 1 fixture as a save writes it: version 8, every media with `offsetSeconds`,
+/// `hidden`, `gainDb` and `muted`, every track with `endOfTrack`, `ltcChannels` and `hiddenCueTypes`, every cue type
 /// with `osc`, every cue with `trigger`, `osc` and `command`, and project-wide visibility.
 fn fixture_as_saved() -> String {
-    let text = fixture_text().replace("\"schemaVersion\": 1", "\"schemaVersion\": 7");
+    let text = fixture_text().replace("\"schemaVersion\": 1", "\"schemaVersion\": 8");
     let mut out = String::new();
     for line in text.lines() {
         out.push_str(line);
         if line.trim_start().starts_with("\"absolutePath\"") {
-            out.push_str(",\n          \"offsetSeconds\": 0.0,\n          \"hidden\": false");
+            out.push_str(concat!(
+                ",\n          \"offsetSeconds\": 0.0,\n          \"hidden\": false",
+                ",\n          \"gainDb\": 0.0,\n          \"muted\": false"
+            ));
         }
         if line.trim_start().starts_with("\"preRollSeconds\"") {
             out.push_str(",\n      \"endOfTrack\": null,\n      \"ltcChannels\": [],\n      \"hiddenCueTypes\": []");
@@ -502,8 +505,8 @@ fn saved_paths_aside(path: &Path) -> serde_json::Value {
 }
 
 #[test]
-fn the_v7_fixture_saves_back_the_same() {
-    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/project-v7.cuebo");
+fn the_v8_fixture_saves_back_the_same() {
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/project-v8.cuebo");
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("show.cuebo");
     fs::copy(&fixture, &path).unwrap();
@@ -560,9 +563,15 @@ fn video_slots_survive_a_save_and_load() {
 
     save(&path, &loaded.project).unwrap();
     let mut fixture = json_of(&v6_fixture());
-    fixture["schemaVersion"] = 7.into();
+    fixture["schemaVersion"] = 8.into();
     for track in fixture["tracks"].as_array_mut().unwrap() {
         track["hiddenCueTypes"] = serde_json::json!([]);
+        for (slot, media) in track["media"].as_object_mut().unwrap() {
+            if let Some(media) = media.as_object_mut() {
+                media.insert("gainDb".into(), 0.0.into());
+                media.insert("muted".into(), (slot != "main").into());
+            }
+        }
     }
     fixture["cueTypeVisibility"] = "project".into();
     assert_eq!(saved_paths_aside(&path), without_absolute_paths(fixture));
@@ -616,4 +625,42 @@ fn main_with_an_offset_is_invalid() {
     let mut project = fixture_project();
     project.tracks[0].media.main.as_mut().unwrap().hidden = true;
     assert!(invalid_reason(&project).contains("main"));
+}
+
+fn with_gain(slot: MediaSlot, gain_db: f64) -> Project {
+    let mut project = with_aux1_offset(0.0);
+    let media = &mut project.tracks[0].media;
+    let media = match slot {
+        MediaSlot::Main => &mut media.main,
+        _ => &mut media.aux1,
+    };
+    media.as_mut().unwrap().gain_db = gain_db;
+    project
+}
+
+#[test]
+fn check_media_rejects_bad_gain() {
+    for slot in [MediaSlot::Main, MediaSlot::Aux1] {
+        for gain in [-60.5, 0.5, f64::NAN, f64::NEG_INFINITY] {
+            assert!(
+                invalid_reason(&with_gain(slot, gain)).contains("volume"),
+                "{slot:?} {gain}"
+            );
+        }
+        for gain in [MIN_SLOT_GAIN_DB, MAX_SLOT_GAIN_DB, -6.5] {
+            assert_eq!(validate(&with_gain(slot, gain)), Ok(()), "{slot:?} {gain}");
+        }
+    }
+    assert_eq!((MIN_SLOT_GAIN_DB, MAX_SLOT_GAIN_DB), (-60.0, 0.0));
+}
+
+#[test]
+fn check_media_rejects_muted_main() {
+    let mut project = fixture_project();
+    project.tracks[0].media.main.as_mut().unwrap().muted = true;
+    assert!(invalid_reason(&project).contains("main"));
+
+    let mut project = with_aux1_offset(0.0);
+    project.tracks[0].media.aux1.as_mut().unwrap().muted = true;
+    assert_eq!(validate(&project), Ok(()));
 }

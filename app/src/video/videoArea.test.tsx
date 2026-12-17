@@ -37,6 +37,8 @@ const video = (path: string, more: Partial<MediaRef> = {}): MediaRef => ({
   absolutePath: path,
   offsetSeconds: 0,
   hidden: false,
+  gainDb: 0,
+  muted: false,
   ...more,
 });
 

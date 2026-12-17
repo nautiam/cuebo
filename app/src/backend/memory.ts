@@ -279,6 +279,9 @@ export class MemoryBackend implements Backend {
         if (!ref) continue;
         ref.offsetSeconds ??= 0;
         ref.hidden ??= false;
+        ref.gainDb ??= 0;
+        // Before version 8 an aux slot played no sound.
+        ref.muted ??= slot !== "main";
       }
     }
     for (const type of project.cueTypes) type.osc ??= "";

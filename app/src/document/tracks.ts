@@ -45,6 +45,8 @@ function mediaRef(path: string | null, keep?: MediaRef | null): MediaRef | null 
     absolutePath: path,
     offsetSeconds: keep?.offsetSeconds ?? 0,
     hidden: keep?.hidden ?? false,
+    gainDb: keep?.gainDb ?? 0,
+    muted: keep?.muted ?? false,
   };
 }
 
@@ -122,11 +124,11 @@ export function setTrackMedia(
 ): ProjectDocument {
   return updateTrack(doc, id, (track) => ({
     ...track,
-    media: { ...track.media, main: mediaRef(mediaPath) },
+    media: { ...track.media, main: mediaRef(mediaPath, track.media.main) },
   }));
 }
 
-/** A new file keeps the slot's offset and visibility, so relinking a moved video loses neither. */
+/** A new file keeps the slot's offset, visibility and mix, so relinking a moved video loses none. */
 export function setVideoSlot(
   doc: ProjectDocument,
   id: string,
