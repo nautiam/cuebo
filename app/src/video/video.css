@@ -28,3 +28,40 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+
+.video-area {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.video-view {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: #000000;
+  overflow: hidden;
+}
+
+.video-element {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Black before the video starts: the element stays, so it does not have to load again. */
+.video-view[data-black] .video-element {
+  visibility: hidden;
+}
+
+.video-problem {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: var(--space-4);
+  color: #ffffff;
+  text-align: center;
+}

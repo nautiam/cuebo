@@ -45,6 +45,22 @@
   letter-spacing: -0.02em;
 }
 
+.next-cue-strip {
+  min-height: 0;
+  padding-top: var(--space-1);
+  padding-bottom: var(--space-1);
+  border-top: 1px solid var(--border);
+  border-bottom: 0;
+}
+
+.next-cue-strip .next-cue-name {
+  font-size: var(--text-md, 14px);
+}
+
+.next-cue-strip .next-cue-countdown {
+  font-size: 20px;
+}
+
 .next-cue[data-soon] .next-cue-countdown {
   color: var(--type);
 }

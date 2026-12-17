@@ -425,6 +425,10 @@ export class MemoryBackend implements Backend {
     return pick ? [pick] : [];
   }
 
+  async pickVideoFile(): Promise<string | null> {
+    return this.nextPick();
+  }
+
   async pickTableToImport(): Promise<string | null> {
     return this.nextPick();
   }

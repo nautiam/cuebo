@@ -201,8 +201,7 @@ what it chose.
 
 ## Not there yet
 
-- Planned (plan 13, not in the app yet): the two extra media slots of a track, **Video 1**
-  and **Video 2**, take video only. CuePoints also takes audio there; in Cuebo the music is
+- The two extra media slots of a track, **Video 1** and **Video 2**, take video only. CuePoints also takes audio there; in Cuebo the music is
   only the main slot, and audio in the extra slots is left to a later plan.
 - No NDI: video goes to a screen of the computer, through the video window, and nowhere else.
 - No Edit All Tracks: the track dialog changes one track at a time, with Previous Track and Next Track to go through them.

@@ -33,6 +33,7 @@ import { useShortcuts } from "./shortcuts/useShortcuts";
 import { Timeline } from "./timeline/Timeline";
 import { useTransportState, useTransportSync } from "./transport/hooks";
 import { useVideoWindowFeed } from "./video/feed";
+import { useVideoServing } from "./video/sources";
 import { getVideoWindowControl } from "./video/windowBridge";
 
 // Only this part re-renders as the playhead moves.
@@ -56,6 +57,7 @@ function Shell() {
   useVideoWindowFeed(getVideoWindowControl(), backend, transport, i18n.language);
   useOscSync();
   useOscCommands();
+  useVideoServing();
   const share = useSettings((state) => state.settings.layout.timelineShare);
   return (
     <div className="shell" style={shareStyle(share)}>
