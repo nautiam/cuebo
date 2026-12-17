@@ -516,6 +516,7 @@ fn stopped_status() -> &'static EngineStatus {
         artnet: OutputState::Off,
         virtual_midi: false,
         timecode_in: None,
+        osc: Vec::new(),
     })
 }
 
@@ -732,6 +733,7 @@ mod tests {
                 artnet: OutputState::Off,
                 virtual_midi: true,
                 timecode_in: None,
+                osc: Vec::new(),
             })
         }
         fn set_device(&self, _: Option<&str>) {
@@ -828,6 +830,7 @@ mod tests {
             artnet: OutputState::Failed("no route".into()),
             virtual_midi: true,
             timecode_in: None,
+            osc: Vec::new(),
         };
         let value = serde_json::to_value(status_payload(&status)).unwrap();
         assert_eq!(value["device"], json!(null));
@@ -870,6 +873,7 @@ mod tests {
                 artnet: OutputState::Off,
                 virtual_midi: false,
                 timecode_in: None,
+                osc: Vec::new(),
             };
             let problem = status_payload(&status).problem.unwrap();
             (problem.code, problem.message)
