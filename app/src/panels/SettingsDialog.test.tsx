@@ -544,3 +544,25 @@ test("settings change the end of track choice", async () => {
   expect((await saved(backend)).tracks.endOfTrack).toBe("stop");
   expect(choice("Stop").checked).toBe(true);
 });
+
+test("the sections are one Tab stop, walked with the arrows, Home and End", async () => {
+  const app = await openApp(sampleProject());
+  const dialog = await openSettings(app, "Settings", "Cues");
+  const tab = (name: string) => dialog.getByRole("tab", { name });
+  const selected = () => dialog.getByRole("tab", { selected: true });
+  expect(dialog.getAllByRole("tab").filter((each) => each.tabIndex === 0)).toEqual([tab("Cues")]);
+  tab("Cues").focus();
+  await app.user.keyboard("{ArrowDown}");
+  expect(document.activeElement).toBe(tab("Tracks"));
+  expect(selected()).toBe(tab("Tracks"));
+  expect(tab("Tracks").tabIndex).toBe(0);
+  expect(tab("Cues").tabIndex).toBe(-1);
+  await app.user.keyboard("{End}");
+  expect(selected()).toBe(tab("Language"));
+  await app.user.keyboard("{ArrowDown}");
+  expect(selected()).toBe(tab("Cues"));
+  await app.user.keyboard("{ArrowUp}");
+  expect(selected()).toBe(tab("Language"));
+  await app.user.keyboard("{Home}");
+  expect(document.activeElement).toBe(tab("Cues"));
+});
