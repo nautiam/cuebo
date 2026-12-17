@@ -62,10 +62,11 @@ export function saveVolume(): void {
   saveTimer = null;
   const { db } = useLiveVolume.getState();
   if (db === null) return;
-  useLiveVolume.setState({ db: null });
+  // The settings first: cleared before, OUT would read the old file's level for a moment.
   if (db !== useSettings.getState().settings.audioOutput.volumeDb) {
     void updateSection("audioOutput", { volumeDb: db });
   }
+  useLiveVolume.setState({ db: null });
 }
 
 // A fader sends many messages a second: the file is written once they stop.
