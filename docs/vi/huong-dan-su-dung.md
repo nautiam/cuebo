@@ -1384,8 +1384,10 @@ Trong hộp thoại **Xuất cue**, định dạng **ChamSys MagicQ (CSV)** ghi 
 MagicQ đọc như bảng giờ của cue. Loại cue, track và **Mỗi track một file** hoạt động như với
 file CSV.
 
-Để đưa vào MagicQ, mở **Cue Stack › View TC › Import TC Timings**, chọn file, rồi dùng
-**Make Cues**. Đặt **Timecode Frame Type** khớp frame rate của track:
+Để đưa vào MagicQ, trước hết chọn đúng playback sẽ nhận cue, rồi mở **Cue Stack › View TC ›
+Import TC Timings**, chọn file, và dùng **Make Cues**. Ở đó MagicQ còn có **Make TC Stack** và
+**Load Markers**; file của Cuebo mới chỉ được thử với **Make Cues**, trên MagicQ 1.9.8.3. Đặt
+**Timecode Frame Type** khớp frame rate của track:
 
 | Track | Frame Type |
 |---|---|

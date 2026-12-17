@@ -1458,8 +1458,11 @@ In the **Export Cues** dialog, the format **ChamSys MagicQ (CSV)** writes the cu
 that MagicQ reads as cue timings. The cue types, the tracks and **One file for each track**
 work as for a CSV file.
 
-To bring it into MagicQ, open **Cue Stack › View TC › Import TC Timings**, choose the file, and
-use **Make Cues**. Set the **Timecode Frame Type** to match the frame rate of the track:
+To bring it into MagicQ, first select the playback the cues are for, then open **Cue Stack ›
+View TC › Import TC Timings**, choose the file, and use **Make Cues**. MagicQ also offers
+**Make TC Stack** and **Load Markers** there; Cuebo's file has only been tried with **Make
+Cues**, on MagicQ 1.9.8.3. Set the **Timecode Frame Type** to match the frame rate of the
+track:
 
 | Track | Frame Type |
 |---|---|
