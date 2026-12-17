@@ -88,6 +88,24 @@ fn the_switch_does_not_allocate() {
 }
 
 #[test]
+fn the_loop_does_not_allocate() {
+    let mut core = Core::new(48_000, 3);
+    core.apply(Command::Load {
+        seq: 1,
+        track: Some(track("a", 48_000, 0)),
+    });
+    let mut out = vec![0.0; 512 * 3];
+    let before = heap_calls();
+    core.apply(Command::Loop(Some((1_600, 4_800))));
+    core.apply(Command::Play { seq: 2 });
+    for _ in 0..40 {
+        core.render(&mut out);
+    }
+    assert_eq!(heap_calls() - before, 0);
+    assert!(core.snapshot().generation >= 2 + 5, "{:?}", core.snapshot());
+}
+
+#[test]
 fn the_ltc_of_another_device_does_not_allocate() {
     let map = Arc::new(TimeMap::default());
     let (mut control, mut renderer) = ltc_out(map.clone(), 44_100, 2);
