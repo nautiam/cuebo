@@ -36,7 +36,7 @@
   - Cmd/Ctrl+L bật hoặc tắt; gán lại được trong Settings › Shortcuts;
   - bắt dính theo khung của track; giữ Shift khi kéo thì nhích mịn theo 1 ms;
   - mỗi lần kéo xong là một bước undo; Esc huỷ lần kéo đang dở;
-  - offset giữ trong 0..3600 s (`MAX_VIDEO_OFFSET_SECONDS`), không đổi lược đồ cho việc này;
+  - offset giữ trong −3600..3600 s (`MAX_VIDEO_OFFSET_SECONDS`, như hộp track và `setVideoOffset`), không đổi lược đồ cho việc này;
   - chưa làm phần cân âm lượng: để kế hoạch 18.
 - Show Mode khoá mọi lệnh sửa: bật/tắt loại, Reset to Used Types, đổi chế độ, kéo trên Line-Up.
 - Chữ giao diện có cả en và vi. Comment ít, tiếng Anh, chỉ nói lý do.
@@ -148,7 +148,7 @@ Với `trackId` null ở chế độ `perTrack`, mọi loại đều hiện.
   - không có độ dài thì thanh mờ, dài tới hết track;
   - khe `hidden` vẫn có làn, vẽ mờ.
 - [ ] Kéo thanh:
-  - bắt dính theo khung, Shift thì theo 1 ms, kẹp 0..3600;
+  - bắt dính theo khung, Shift thì theo 1 ms, kẹp −3600..3600;
   - lúc kéo chỉ vẽ, thả ra thì gọi `setVideoOffset` một lần (một bước undo);
   - Esc huỷ lần kéo;
   - Show Mode khoá.
