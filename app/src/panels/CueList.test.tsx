@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MemoryBackend } from "../backend/memory";
@@ -113,6 +115,30 @@ test("optional columns follow the settings, in the settings' order", async () =>
   expect(headers).toEqual(["TIME", "CUE TYPE", "LABEL", "NOTE", "FADE"]);
   expect(cell(grid, "a", "fade").textContent).toBe("2");
   expect(cell(grid, "a", "number")).toBeNull();
+});
+
+// Widths measured in the app's fonts: the headers, the longest default type names and GHI CHÚ.
+test("the default columns fit their headers and type names, and the side panel", async () => {
+  const { grid } = await showList([["a", 30]]);
+  const template = grid.style.getPropertyValue("--cue-columns");
+  expect(template).toBe("90px 36px 72px minmax(64px, 1fr) 40px 56px");
+  const widths = [...template.matchAll(/(\d+)px/g)].map((match) => Number(match[1]));
+  // The side column is 360px, less its 1px border.
+  expect(widths.reduce((sum, width) => sum + width, 0)).toBeLessThanOrEqual(359);
+  // The widths count on 4px of padding each side.
+  const css = readFileSync(resolve(process.cwd(), "src/panels/cueList.css"), "utf8");
+  for (const rule of [".cue-list-header {", ".cue-list-cell {"]) {
+    const body = css.slice(css.indexOf(rule), css.indexOf("}", css.indexOf(rule)));
+    expect(body, rule).toMatch(/padding: (\S+ )?var\(--space-1\);/);
+  }
+});
+
+test("the TRIGDELAY header fits its column", async () => {
+  const { grid } = await showList([["a", 30]]);
+  await act(() => updateSection("cues", { columns: [{ id: "trigger", shown: true }] }));
+  expect(grid.style.getPropertyValue("--cue-columns")).toBe(
+    "90px 72px minmax(64px, 1fr) 72px 76px",
+  );
 });
 
 test("the row at or before the playhead is marked current", async () => {

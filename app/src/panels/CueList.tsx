@@ -51,16 +51,16 @@ const DEFAULT_WIDTHS: Record<SizedColumn, number> = {
   // A monospaced timecode at the small size.
   time: 90,
   number: 36,
-  type: 64,
+  type: 72,
   fade: 40,
   note: 56,
   trigger: 72,
-  trigDelay: 64,
+  trigDelay: 76,
   osc: 140,
   command: 100,
 };
 // All columns at their default widths fit the side panel.
-const LABEL_MIN_WIDTH = 72;
+const LABEL_MIN_WIDTH = 64;
 const ROW_HEIGHTS = { small: 22, medium: 28, large: 36 } as const;
 // Rows drawn beyond the viewport so a quick scroll does not show blanks.
 const OVERSCAN = 10;
