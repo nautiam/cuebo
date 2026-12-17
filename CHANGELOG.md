@@ -8,6 +8,20 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Added
 
+**Long tracks** (2026-12-17)
+
+- A track can be up to 4 hours long; a longer one is refused. A track longer than 90 minutes
+  is read once into a cache on disk (*Preparing music… 42%*, **Play** greyed out until it is
+  ready), and plays from there with little memory. It is read again only when its file, its
+  LTC channel or the device's sample rate changes.
+- **Settings > Audio Output > Long tracks**: **Cache limit (GB)**, 20 at first, from 1 to
+  1024, applied at once; the files played least recently go first, never those of the loaded
+  track and the next one. **Clear cache** empties the rest.
+- When the disk cannot keep up, the music is silent for a moment while the timecode runs on,
+  and the bottom bar says *Music dropped out: the disk could not keep up* for 5 seconds. A
+  full disk gives *not enough disk space for the cache*.
+- A WAV file larger than 4 GB (RF64) cannot be read yet: use FLAC.
+
 **Edit All Tracks and the Track menu on macOS** (2026-12-17)
 
 - **⋯ › Edit All Tracks…** in the project menu opens the track dialog on the first track, to

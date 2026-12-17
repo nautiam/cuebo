@@ -150,7 +150,9 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Reaper markers (CSV): the layout | the columns `#`, `Name`, `Start`, `End`, `Length`, with `Start` as `m:ss.mmm` from the start of the music (no offset, no pre-roll) and `End` and `Length` empty; worked out from the screenshot of the Region/Marker Manager in REAPER's User Guide (v7.86), and not yet tried on REAPER itself; no byte order mark |
 | ChamSys MagicQ (CSV): the layout | a header line `Timecode,Name,Comment,Options`, then `hh:mm:ss.cc` (the offset added, hundredths of a second as `floor(frames × 100 / nominal fps)`), the name (number and label, 15 bytes at most, cut between characters), the comment (full name and note, 159 bytes at most) and an empty cell; times in order; no byte order mark; measured by importing into MagicQ 1.9.8.3 in Demo Mode on Linux |
 | ChamSys MagicQ (CSV): the frames-to-hundredths conversion | `floor(frames × 100 / nominal fps)`. Measured: MagicQ turns hundredths back into frames by rounding half up, so the original frame comes back, and 25 fps cues ran on the right frame with MagicQ's Timecode Simulator. Not tried: a Frame Type other than EBU 25 (locked in Demo Mode) and live timecode. A show that crosses 24:00:00 is written in wrapped order, so the stack order is not the play order |
-| Longest track that can be played | 90 minutes; the music is held in memory |
+| Longest track that can be played | 4 hours; a longer one is refused, naming the limit. Up to 90 minutes the music is held in memory; a longer track is read once into a cache on disk and plays from there |
+| The cache of long tracks | the `pcm-cache` folder in Cuebo's data folder; 20 GB at first (1 to 1024 GB, of 1024³ bytes); the files played least recently go first, never those of the loaded track and the next one |
+| The cache: when a track is read again | when its audio file has another path, size or modification date, when the LTC channel taken out of the music changes, or when the device runs at another sample rate |
 
 ## Timecode in
 
@@ -242,6 +244,10 @@ chose.
 - The level meters show the output only: no meter for the audio inputs, none while an audio file is exported, and no loudness (LUFS) or RMS.
 - No OSC message reports the A–B loop's state.
 - LTC that runs backwards in a file is not recognised. 23.976 and 29.97 without drop-frame are reported but not set, because Cuebo has no such frame rate.
-- A track longer than 90 minutes cannot be played: the whole track is held in memory while it plays. While a track plays the next one is held too, so two long tracks in a row take twice the memory.
+- A track longer than 4 hours cannot be played. A track longer than 90 minutes cannot be played until it is read into the cache, which the first time takes a while (*Preparing music… 42%*).
+- While chasing timecode from another machine, a long track can be silent for a few tens of milliseconds after a large jump: the chase does not wait for the music to be read from the disk. A seek, Go to cue or an OSC command waits for it, up to 250 ms.
+- A WAV file larger than 4 GB (RF64) cannot be read yet. Use FLAC for a track that long.
+- An exported audio file with LTC also stops at 4 GB, the most a WAV file can hold: an export that would pass it is refused and leaves no file. With two channels that is about 4 hours at 48 kHz and about 2 hours at 96 kHz.
+- The cache knows a file by its modification date. On a FAT or exFAT drive, which keeps dates in local time, a change of time zone or of daylight saving time makes the cache be read again. FAT32 keeps dates to 2 seconds only, so a file replaced within 2 seconds by another of the same size could keep the old cache.
 - No timecode that runs on through all the tracks without jumping: at each change it goes to the next track's offset.
 - The shortcut that opens Settings on Audio Output (Mod+Shift+,) cannot be reassigned, like the other shortcuts with Ctrl or Cmd.

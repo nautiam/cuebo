@@ -530,6 +530,50 @@ How to read it:
 In a build without the audio engine, such as the interface running in a browser, the meters
 say *No device* and do not move.
 
+### Long tracks
+
+*Not tried on real hardware yet.*
+
+A track can be up to 4 hours long. A track up to 90 minutes is held in memory while it plays,
+as before. A longer one is read once into a cache on disk, and plays from there, so it takes
+little memory.
+
+- **The first time.** While a long track is read into the cache, the bottom bar says
+  *Preparing music… 42%*, and **Play** is greyed out, with the same words when you point at
+  it, until the cache is ready. Reading a 4-hour file takes a while; it happens once.
+- **After that** the track plays from its cache at once, also after Cuebo is restarted. It is
+  read again only when its audio file changes (another file in its place, or a new size or
+  date), when the LTC channel taken out of the music changes (see
+  [Files with LTC already in them](#files-with-ltc-already-in-them)), or when the audio
+  device runs at another sample rate.
+- **Where.** The cache is the `pcm-cache` folder in Cuebo's data folder
+  (`%APPDATA%\io.github.nautiam.cuebo\` on Windows,
+  `~/Library/Application Support/io.github.nautiam.cuebo/` on macOS,
+  `~/.local/share/io.github.nautiam.cuebo/` on Linux). It holds samples at the device's rate:
+  about 1.3 GB for each hour of music at 48 kHz.
+
+**Settings > Audio Output** has a **Long tracks** group:
+
+- **Cache limit (GB)** is 20 at first, from 1 to 1024; a value outside goes to the nearest
+  end. A change applies at once. When the cache passes the limit, the files played least
+  recently go first; the loaded track and the next one are always kept.
+- **Clear cache** removes every file of the cache but those of the loaded track and the next
+  one. It then says *Removed 5.2 GB from the cache.*, *The cache was already empty.*, or
+  *The cache could not be cleared.*
+
+When things go wrong:
+
+- **The disk cannot keep up.** If a part of the music is not read from the disk in time, that
+  part is silent, the playhead and the timecode (LTC, MTC, Art-Net, OSC) run on without a
+  jump, and the music fades back in. The bottom bar says *Music dropped out: the disk could
+  not keep up* for 5 seconds, in Show Mode too.
+- **The disk is full.** When the cache cannot be written, nothing half-written is kept, and
+  the bar says *Cannot play this track's audio file*; pointing at it gives the reason, *not
+  enough disk space for the cache*. Free some space on that disk, or lower the cache limit,
+  then select the track again.
+- **Longer than 4 hours.** Such a track is refused: the bar says *Cannot play this track's
+  audio file*, and pointing at it gives the reason, *longer than 4 hours*.
+
 ### Timecode
 
 **Settings > Timecode** has a group for each output.
@@ -578,8 +622,8 @@ say *No device* and do not move.
 
 ### Limits
 
-- A track longer than 90 minutes cannot be played yet: Cuebo keeps the whole track in
-  memory while it plays.
+- A track can be up to 4 hours long; one longer than 90 minutes plays from a cache on disk
+  (see [Long tracks](#long-tracks)).
 - The music plays on one audio device, slot 1. Slots 2 and 3 carry LTC only. There is no ASIO on Windows.
 
 ## Following timecode from another machine
@@ -1085,7 +1129,8 @@ Cuebo never changes to a track you have just moved away from. If you select anot
 track before the end, that track plays on with its own choice, and if you change the next
 track (its file, offset or place in the list), the change is taken into account at once.
 
-Only two tracks are kept in memory: the one that plays and the one after it.
+Only two tracks are kept in memory: the one that plays and the one after it. A track longer
+than 90 minutes plays from its cache on disk instead (see [Long tracks](#long-tracks)).
 
 ### Show Mode
 
@@ -1708,6 +1753,7 @@ A longer list of what differs from CuePoints, and what is not there yet, is in
 | Projects | Where you save them, as `.cuebo` files. The format is described in [project-file-format.md](project-file-format.md). |
 | Templates | `Documents/Cuebo/Templates/`, one `.cuebo-template` file each. |
 | Backups | The `Backups` folder in Cuebo's data folder, or the folder chosen in Settings > Backup; see [Backups](#backups). |
+| The cache of long tracks | The `pcm-cache` folder in Cuebo's data folder; see [Long tracks](#long-tracks). |
 | Settings and the recent list | `settings.json` in Cuebo's configuration folder (below). |
 
 | System | Configuration folder |

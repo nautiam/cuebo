@@ -111,6 +111,50 @@ the timecode the file carries (look at it on a receiver or in the editor that ma
   Expected: no dropout in the music; at the end the three receivers show the same timecode,
   within one frame, and the LTC receiver never lost lock. The computer did not go to sleep.
 
+## Long tracks
+
+Use a track of 3 to 4 hours (FLAC, or a WAV under 4 GB) with cues spread over it, and a
+second long track after it. Clear the cache first (**Settings > Audio Output > Clear cache**).
+
+- [ ] **Preparing.** Select the long track.
+  Expected: the bottom bar says *Preparing music… n%*, counting up; **Play** is greyed out
+  until it reaches the end, then plays. Selecting the track again after a restart of Cuebo
+  plays at once, with no *Preparing*.
+- [ ] **On an SSD.** With the cache on an SSD, play the long track for 30 minutes with LTC,
+  MTC and Art-Net received.
+  Expected: no dropout and no *Music dropped out: the disk could not keep up*; the receivers
+  show the same timecode within one frame.
+- [ ] **On a spinning disk.** Do the same with Cuebo's data folder on a spinning disk (on an
+  external drive, or a computer that has one).
+  Expected: as on the SSD. Write down any dropout and when it happened.
+- [ ] **Under load.** Play the long track while the computer is busy: copy a large file on
+  the same disk, and keep the processor busy (a build, a video export).
+  Expected: no dropout. If one happens, the music is silent for a moment, then fades back
+  in; the playhead and the LTC run on without a jump, and the notice goes after 5 seconds.
+- [ ] **Seek far and Go to cue.** While playing, click far ahead on the ruler, then go to a
+  cue near the end, then one near the start.
+  Expected: the music comes in at the new place within about 250 ms each time, at the right
+  place, and the timecode on the receivers jumps there with the music.
+- [ ] **A–B loop.** Set a loop of about 10 seconds near the end of the long track and let it
+  go round several times.
+  Expected: each time round the music comes back at A with no gap and no stray sound, and
+  the LTC jumps back with it.
+- [ ] **The next track.** Set the long track to play the next one at its end (also long),
+  and play across the change.
+  Expected: the next track starts with no gap, as with short tracks.
+- [ ] **Clear cache.** With the long track loaded and other long tracks played before, click
+  **Clear cache**.
+  Expected: *Removed … from the cache.* Clicking again says *The cache was already empty.*,
+  as only the files of the loaded track and the next one are left; those two still play at
+  once. Another long track played before says *Preparing music…* again when selected.
+- [ ] **Changing the limit.** With several long tracks in the cache, set **Cache limit (GB)**
+  below what they take, then leave the field.
+  Expected: at once, the files played least recently are removed until the cache fits; the
+  loaded track and the next one are kept. The size of the `pcm-cache` folder shows it.
+- [ ] **The 95-minute test.** Before a release, on a build machine, run
+  `CUEBO_CACHE_MINUTES=95 cargo test --release -p cuebo-engine --lib -- --ignored --nocapture --exact pcm_cache::tests::measure_a_long_build`.
+  Expected: it passes. Write down the time and the memory (VmHWM, on Linux) it prints.
+
 ## Channels
 
 - [ ] **A two-channel device.** On a laptop's own output or a stereo card, set Channel 1 to
