@@ -4,6 +4,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::sync::Arc;
 
+use cuebo_engine::outputs::Meter;
 use cuebo_engine::{
     ltc_out, Anchor, ChannelSource, Command, Core, EndAction, LoadedTrack, LtcCommand, LtcFeed,
     LtcNext, LtcTrack, Media, TimeMap, MAX_CHANNELS, MAX_WRAPS,
@@ -63,6 +64,8 @@ fn track(id: &str, len: usize, pre_roll: i64) -> Arc<LoadedTrack> {
 fn the_switch_does_not_allocate() {
     for end in [EndAction::PlayNext, EndAction::Advance] {
         let mut core = Core::new(48_000, 3);
+        let meter = Arc::new(Meter::new(3));
+        core.set_meter(meter.clone());
         let a = track("a", 10_000, 0);
         let b = track("b", 10_000, 4_800);
         let mut out = vec![0.0; 512 * 3];
@@ -83,6 +86,7 @@ fn the_switch_does_not_allocate() {
         assert_eq!(heap_calls() - before, 0, "{end:?}");
         assert!(released.is_some(), "{end:?}");
         assert_eq!(core.snapshot().advances, 1, "{end:?}");
+        assert!(meter.take()[0] > 0.0, "{end:?}");
         drop((replaced, released));
     }
 }
@@ -149,6 +153,8 @@ fn many_jumps_in_a_buffer_and_their_anchors_do_not_allocate() {
 fn the_ltc_of_another_device_does_not_allocate() {
     let map = Arc::new(TimeMap::default());
     let (mut control, mut renderer) = ltc_out(map.clone(), 44_100, 2);
+    let meter = Arc::new(Meter::new(2));
+    renderer.set_meter(meter.clone());
     let mut routes = [ChannelSource::Mute; MAX_CHANNELS];
     routes[1] = ChannelSource::Ltc;
     let a = LtcTrack {
@@ -205,6 +211,7 @@ fn the_ltc_of_another_device_does_not_allocate() {
     }
     assert_eq!(heap_calls() - before, 0);
     assert!(sounded > 0);
+    assert!(meter.take()[1] > 0.0);
 }
 
 #[test]

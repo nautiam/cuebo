@@ -853,6 +853,7 @@ mod tests {
             "settings-save",
             "transport-play",
             "video-serve",
+            "meter-watch",
         ] {
             let permission = format!("allow-{command}");
             assert!(main.contains(&permission), "{command}");

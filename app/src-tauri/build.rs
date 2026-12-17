@@ -32,6 +32,7 @@ const COMMANDS: &[&str] = &[
     "engine_stop_chasing",
     "engine_set_tracks",
     "engine_set_loop",
+    "meter_watch",
     "audio_export",
     "audio_export_cancel",
     "video_serve",

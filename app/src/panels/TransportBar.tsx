@@ -13,10 +13,11 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { EngineLevels } from "../backend/port";
 import { useDocument } from "../document/store";
+import { MeterStrip } from "../meters/MeterStrip";
 import { useServices } from "../services";
 import { updateSection, updateSettings, useSettings } from "../settings/store";
 import { runAction } from "../shortcuts/actions";
@@ -27,6 +28,7 @@ import { useEngineStatus } from "../transport/engineStatus";
 import { useSelectedTrackTiming, useTransportState } from "../transport/hooks";
 import { loopPlays, useLoops } from "../transport/loop";
 import type { TransportState } from "../transport/port";
+import { defaultRouting, routingFor } from "./AudioSettings";
 import { useTimecodeInProblem } from "./timecodeInText";
 import "./transport.css";
 import { useUi } from "./ui";
@@ -186,11 +188,23 @@ export function TransportBar() {
         </span>
       ) : null}
       <Levels />
+      <MusicMeter />
       <EngineNotice engine={engine} />
       <LtcSlotNotice />
       <TimecodeInNotice />
     </>
   );
+}
+
+/** Slot 1, one thin bar per channel; its own component, so the playhead does not draw it. */
+function MusicMeter() {
+  const device = useEngineStatus((state) => state.status?.device ?? null);
+  const routes = useSettings((state) => state.settings.audioOutput.routes);
+  const routing = useMemo(
+    () => (device ? routingFor(routes, device) : defaultRouting(2)),
+    [device, routes],
+  );
+  return <MeterStrip slot={1} routing={routing} compact />;
 }
 
 const NOTICES = {

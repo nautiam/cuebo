@@ -72,7 +72,7 @@ Cuebo opens on a start screen with two buttons, a choice and a list:
 | **Waveform** (centre) | The selected track, with a timecode ruler above it and an overview of the whole track below. |
 | **Next cue and track details** (below the waveform) | The next cue with a countdown, and the selected track's audio file, length, format, frame rate, offset and pre-roll. If the file is missing, it says so here and offers **Locate File…**. Mod+T swaps the track details for the Timeline Breakdown. |
 | **Timecode and cues** (right) | The timecode at the playhead and the track's frame rate, and below them the cue list of the selected track. |
-| **Playback controls** (bottom) | Settings, go to start, go to end, play or pause, return to start on stop, the A–B loop, Show Mode, the position slider, the music volume (**OUT**), the LTC level and the LTC mute button. A message at the right end says when there is no audio device. |
+| **Playback controls** (bottom) | Settings, go to start, go to end, play or pause, return to start on stop, the A–B loop, Show Mode, the position slider, the music volume (**OUT**), the LTC level, the LTC mute button and the level meter of slot 1 (see *Level meters*). A message at the right end says when there is no audio device. |
 
 The window title shows the project's name. A dot in front of it (`• Untitled — Cuebo`)
 means there are changes that are not saved.
@@ -487,6 +487,43 @@ At the right of the bottom bar:
 The sliders change the sound as you drag them, and the value is saved when you let go.
 In a build without the audio engine, such as the interface running in a browser, the bar
 says *No audio engine in this build* and the three controls are off.
+
+### Level meters
+
+*Not tried on real hardware yet.*
+
+A level meter shows the peak of each output channel of a device slot, as it goes out: after
+the routing, the **OUT** volume, the LTC level, **Mute** and **Mono**. Use it to see that the
+music and the timecode reach the channels you meant, and that nothing clips.
+
+- **Bottom bar:** a thin meter for slot 1, one bar per channel, at the right after the LTC
+  controls. It has no channel names.
+- **Settings > Audio Output:** a meter for slot 1 under its channels, with the name of what
+  each channel plays (*Left*, *Right*, *Mono*, *LTC*, *Mute*), and one for **Slot 2** and
+  **Slot 3** under their channels while the slot is switched on.
+
+How to read it:
+
+- Each bar runs from −60 dBFS at the left to 0 dBFS at the right, with marks at −18, −6 and
+  0 dBFS. Lower than −60 dBFS the bar is empty. LTC at its first level, −18 dBFS, reaches the
+  first mark.
+- The bar rises at once and falls by 20 dB a second. A thin mark stays on the highest peak
+  for 1.5 seconds, then falls at the same speed.
+- The round light at the right of a bar turns red when a peak reaches 0 dBFS, the top of the
+  scale: the sound on that channel clipped. It stays red until you click it. Each channel has
+  its own light.
+- A **Mute** channel stays empty. A **Mono** channel shows the music as it goes out, left and
+  right added and halved.
+- With no device open for the slot, the meter is dimmed and says *No device*. Slot 1 still
+  moves then, since Cuebo plays in silence on its own clock: the routing can be checked
+  before the device is plugged in. Slot 2 or 3 shows its channels empty until its device
+  opens.
+- A slot set to the same device as slot 1 shows the meter of slot 1.
+- The meters are read about 30 times a second, and only while one is on screen. A hidden
+  window stops them.
+
+In a build without the audio engine, such as the interface running in a browser, the meters
+say *No device* and do not move.
 
 ### Timecode
 

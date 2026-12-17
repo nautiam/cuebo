@@ -31,6 +31,7 @@ import {
   type ProjectDocument,
   SEMICOLON_REFUSED,
   type Settings,
+  type SlotLevels,
   type Table,
   type TableWriteOptions,
   type TemplateType,
@@ -631,6 +632,7 @@ export class MemoryAudio implements AudioPort {
     };
     if (!("loop" in state)) this.playLoop(full);
     if (!("heardAtMs" in state)) full.heardAtMs = full.status === "playing" ? Date.now() : null;
+    this.playing = full.status === "playing";
     this.heard = { trackId: full.trackId, positionSamples: full.positionSamples };
     this.seeked = false;
     for (const handler of [...this.transportHandlers]) handler(full);
@@ -708,12 +710,15 @@ export class MemoryAudio implements AudioPort {
   }
   load(seq: number, track: EngineTrack | null): void {
     this.sent.push(["load", seq, track]);
+    this.playing = false;
   }
   play(seq: number): void {
     this.sent.push(["play", seq]);
+    this.playing = true;
   }
   pause(seq: number): void {
     this.sent.push(["pause", seq]);
+    this.playing = false;
   }
   seek(seq: number, positionSamples: number): void {
     this.sent.push(["seek", seq, positionSamples]);
@@ -734,6 +739,61 @@ export class MemoryAudio implements AudioPort {
   setTracks(tracks: EngineTrack[]): void {
     this.sent.push(["tracks", tracks]);
   }
+
+  /** Every `watchMeters` call, in order. */
+  meterWatches: boolean[] = [];
+  private meterHandlers = new Set<(slots: SlotLevels[]) => void>();
+  private meterTimer: ReturnType<typeof setInterval> | null = null;
+  private meterLevels: SlotLevels[] | null = null;
+  private playing = false;
+
+  /** One report now, as the shell would send it, watched or not. */
+  emitMeters(slots: SlotLevels[]): void {
+    for (const handler of [...this.meterHandlers]) handler(structuredClone(slots));
+  }
+
+  /** What the meters say from now on; null goes back to the made-up levels. */
+  setMeterLevels(slots: SlotLevels[] | null): void {
+    this.meterLevels = slots ? structuredClone(slots) : null;
+  }
+
+  // Music near −6 dBFS on the first two channels and LTC near −12 dBFS on the rest, while playing.
+  private madeUpLevels(): SlotLevels[] {
+    const music = this.playing ? 0.5 : 0;
+    const ltc = this.playing ? 0.25 : 0;
+    const channels = this.current.device?.channels ?? 2;
+    const slots: SlotLevels[] = [
+      {
+        slot: 1,
+        live: false,
+        peaks: Array.from({ length: channels }, (_, at) => (at < 2 ? music : ltc)),
+      },
+    ];
+    this.current.ltcSlots?.forEach((info, index) => {
+      if (info.state === "off") return;
+      const count = info.device?.channels ?? info.lastChannels ?? 2;
+      slots.push({ slot: (index + 2) as 2 | 3, live: false, peaks: Array(count).fill(ltc) });
+    });
+    return slots;
+  }
+
+  async watchMeters(on: boolean): Promise<void> {
+    this.meterWatches.push(on);
+    if (!on) {
+      if (this.meterTimer) clearInterval(this.meterTimer);
+      this.meterTimer = null;
+      return;
+    }
+    this.meterTimer ??= setInterval(() => {
+      const slots = this.meterLevels ? structuredClone(this.meterLevels) : this.madeUpLevels();
+      for (const handler of [...this.meterHandlers]) handler(slots);
+    }, 1000 / 30);
+  }
+  onMeters(listener: (slots: SlotLevels[]) => void): () => void {
+    this.meterHandlers.add(listener);
+    return () => this.meterHandlers.delete(listener);
+  }
+
   async setLoop(range: LoopRange | null): Promise<void> {
     if (range) {
       const times = [range.startSeconds, range.endSeconds];

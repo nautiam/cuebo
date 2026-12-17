@@ -34,7 +34,7 @@ The design this follows is the spec in
 | Part | Where | What it owns |
 |---|---|---|
 | Interface | `app/src` | Everything on screen, the project while it is open, undo. React 19, TypeScript, Zustand, i18next. |
-| Shell | `app/src-tauri` (crate `cuebo`) | The windows, the 42 commands, the settings file, the macOS menu, the video server. Tauri 2. |
+| Shell | `app/src-tauri` (crate `cuebo`) | The windows, the 43 commands, the settings file, the macOS menu, the video server. Tauri 2. |
 | `cuebo-project` | `crates/project` | The `.cuebo` file: model, rules, reading, writing, finding media. Cue type templates. Backup files and how many are kept. |
 | `cuebo-exchange` | `crates/exchange` | Reading and writing the CSV and TAB tables of import and export: text encodings, the separator, size limits. Knows nothing about cues. |
 | `cuebo-media` | `crates/media` | Decoding audio (Symphonia), reducing it to waveform peaks, finding LTC in a file, and choosing which channels are music. |
@@ -237,6 +237,34 @@ timecode frame      = frame at the playhead + the track's offsetFrames, wrapped 
 
 with the rate as an exact fraction (30000/1001 for 29.97), so nothing drifts.
 
+## Level meters
+
+The meters show what goes out on each channel of a device slot. The peak is taken after `mix`,
+so the routing, the volume, the LTC level, **Mute** and **Mono** are in it: in `Core::render`
+for slot 1, the silent clock included, and in `LtcRenderer::render` for slots 2 and 3, after the
+LTC is written. Each block takes the highest absolute value of each channel in a local and
+writes it once into that channel's `AtomicU32` with `fetch_max` on the `f32` bits
+(`meter.rs`), which order as the numbers do for values of zero or more. The callback takes no
+lock and allocates nothing; `tests/no_alloc.rs` covers the metered path. The array of a slot is
+made when its device opens, with that device's number of channels, so a new device brings its
+own count.
+
+`Engine::take_levels` reads every array with `swap(0)`: each peak is the highest since the last
+read, and 0 when nothing sounded. A slot that is switched off is not in the list; one that is on
+but not open reports zeros with `live: false`; one on the device of slot 1 reports the peaks of
+slot 1. Slot 1 is `live` only on a device, not on the silent clock.
+
+The shell's `meter_watch(on)` starts or stops one thread, `cuebo-meters`, that reads the levels
+every 33 ms and sends `meter://levels` to the main window alone, as
+`{ slots: [{ slot, live, peaks }] }` with the peaks linear and rounded to four places. A second
+`on` while it runs starts nothing; `off` returns once the thread has ended, and a start
+meanwhile waits for it. When the main window closes the thread is told to stop without waiting
+on the main thread. An empty list is sent once, not at every tick. The page asks for levels
+only while a meter is on screen and the window is not hidden (`app/src/meters/useMeters.ts`);
+each strip keeps the highest peak of the reports since its last animation frame, and
+`levels.ts` turns it into dB, holds the peak mark 1.5 s and lets the bar and the mark fall
+20 dB a second.
+
 ## OSC
 
 The `cuebo-osc` crate (`crates/osc`) is pure, like `timecode`: it writes and reads OSC 1.0
@@ -403,7 +431,7 @@ untrusted input.
   start-up, so the shell adds exactly `http://127.0.0.1:<port>` to the policy then; the file
   itself has `media-src 'self'`.
 - **Few permissions.** Each command is declared in `src-tauri/build.rs`, so a window may call
-  only those its capability lists. Besides 40 of Cuebo's 42 commands, the main window may
+  only those its capability lists. Besides 41 of Cuebo's 43 commands, the main window may
   listen to events, set its title, close itself, and show the open and save dialogs
   (`src-tauri/capabilities/default.json`). It has no file-system, shell or network
   permission: every file access goes through a command with a fixed purpose.

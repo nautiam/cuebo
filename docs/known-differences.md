@@ -115,6 +115,7 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Channels of a device with no saved routing | one channel: Track Audio Mono; two or more: channel 1 Track Audio Left, channel 2 Track Audio Right, the rest Mute |
 | Music volume | 0 dB, from -60 dB to 0 dB; at -60 dB the music is off |
 | LTC level | -18 dBFS, from -40 to 0 |
+| Level meters | peak, from -60 to 0 dBFS with marks at -18, -6 and 0; the peak mark held 1.5 s; the bar and the mark fall 20 dB a second; the clip light at 0 dBFS stays until clicked |
 | MTC and Art-Net offset | 0 frames, from -30 to 30 |
 | Art-Net destination | broadcast |
 | Name of the virtual MIDI port | `Cuebo` |
@@ -232,7 +233,7 @@ chose.
   music can already be played on two interfaces (see the user guide).
 - When the music stops, the LTC on slot 2 or 3 can run on past the stopping point by up to
   half a frame. Slot 1 stops the LTC with the music at the same sample, as now.
-- No level meters.
+- The level meters show the output only: no meter for the audio inputs, none while an audio file is exported, and no loudness (LUFS) or RMS.
 - No OSC message reports the A–B loop's state.
 - LTC that runs backwards in a file is not recognised. 23.976 and 29.97 without drop-frame are reported but not set, because Cuebo has no such frame rate.
 - A track longer than 90 minutes cannot be played: the whole track is held in memory while it plays. While a track plays the next one is held too, so two long tracks in a row take twice the memory.
