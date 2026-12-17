@@ -22,6 +22,7 @@ import {
   type LtcHint,
   type LtcReport,
   type LtcSlotStatus,
+  MAX_WINDOW_FRAMES,
   type MediaAnalysis,
   type MediaSlot,
   type MediaStatus,
@@ -138,6 +139,8 @@ export class MemoryBackend implements Backend {
   private media = new Map<string, MediaAnalysis | BackendError>();
   private ltcHints = new Map<string, LtcHint>();
   private ltcReports = new Map<string, LtcReport>();
+  private samples = new Map<string, Float32Array>();
+  private windowLog: [string, number[], number, number][] = [];
   private analysisLog: [string, number[]][] = [];
   private missingMedia = new Set<string>();
   private tables = new Map<string, Table | BackendError>();
@@ -239,6 +242,16 @@ export class MemoryBackend implements Backend {
   /** What `scanLtc` returns for `path`; with none given the file has no LTC. */
   seedLtcReport(path: string, report: LtcReport): void {
     this.ltcReports.set(path, structuredClone(report));
+  }
+
+  /** The mono samples `readWindow` cuts from; a file with none seeded cannot be read. */
+  seedSamples(path: string, samples: Float32Array): void {
+    this.samples.set(path, samples);
+  }
+
+  /** Every `readWindow` call: the path, the channels left out, the first frame and the count. */
+  windows(): [string, number[], number, number][] {
+    return structuredClone(this.windowLog);
   }
 
   /** Every `analyzeMedia` call: the path and the channels left out, in order. */
@@ -402,6 +415,23 @@ export class MemoryBackend implements Backend {
     // As the engine: with channels left out it does not look for LTC.
     const ltcHint = excludeChannels.length === 0 ? (this.ltcHints.get(path) ?? null) : null;
     return { ...analysis, ltcHint };
+  }
+
+  async readWindow(
+    path: string,
+    excludeChannels: number[],
+    startFrame: number,
+    frames: number,
+    signal?: AbortSignal,
+  ): Promise<Float32Array> {
+    this.windowLog.push([path, [...excludeChannels], startFrame, frames]);
+    if (signal?.aborted) throw { code: "cancelled", message: "cancelled" } satisfies BackendError;
+    if (frames > MAX_WINDOW_FRAMES) {
+      throw { code: "invalid", message: "too long" } satisfies BackendError;
+    }
+    const samples = this.samples.get(path);
+    if (!samples) throw { code: "unsupportedMedia", message: "no samples" } satisfies BackendError;
+    return samples.slice(startFrame, startFrame + frames);
   }
 
   async scanLtc(path: string, signal?: AbortSignal): Promise<LtcReport> {

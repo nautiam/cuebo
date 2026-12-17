@@ -395,6 +395,14 @@ test("every new command is called with the argument names the shell expects", ()
   expect(sent.get("media_analyze")).toEqual(["excludeChannels", "path"]);
   expect(sent.get("media_scan_ltc")).toEqual(["path", "scanId"]);
   expect(sent.get("media_scan_ltc_cancel")).toEqual(["scanId"]);
+  expect(sent.get("media_window")).toEqual([
+    "excludeChannels",
+    "frames",
+    "path",
+    "startFrame",
+    "windowId",
+  ]);
+  expect(sent.get("media_window_cancel")).toEqual(["windowId"]);
   expect(sent.get("audio_export")).toEqual(["onProgress", "request"]);
   expect(sent.get("audio_export_cancel")).toEqual([]);
   expect(sent.get("table_write")).toEqual(["bom", "createNew", "path", "table"]);
@@ -836,6 +844,44 @@ test("analyzeMedia sends the channels to leave out, and scanLtc asks media_scan_
 
   vi.mocked(invoke).mockResolvedValueOnce({ nonsense: true });
   await expect(backend.scanLtc("/music/a.wav")).rejects.toMatchObject({ code: "decode" });
+});
+
+test("readWindow reads the shell's samples, and aborting it cancels that read", async () => {
+  const backend = new TauriBackend();
+  vi.mocked(invoke).mockResolvedValueOnce(new Uint8Array(Float32Array.of(0.5, -0.25).buffer));
+  const samples = await backend.readWindow("/music/a.wav", [1], 9_000, 2);
+  expect(invoke).toHaveBeenLastCalledWith("media_window", {
+    path: "/music/a.wav",
+    excludeChannels: [1],
+    startFrame: 9_000,
+    frames: 2,
+    windowId: expect.any(Number),
+  });
+  expect([...samples]).toEqual([0.5, -0.25]);
+
+  vi.mocked(invoke).mockResolvedValueOnce(new Uint8Array(6));
+  await expect(backend.readWindow("/music/a.wav", [], 0, 2)).rejects.toMatchObject({
+    code: "decode",
+  });
+
+  let fail: (error: unknown) => void = () => {};
+  vi.mocked(invoke).mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+  );
+  const stop = new AbortController();
+  const reading = backend.readWindow("/music/a.wav", [], 0, 2, stop.signal);
+  const { windowId } = (vi.mocked(invoke).mock.lastCall?.[1] ?? {}) as { windowId: number };
+  vi.mocked(invoke).mockResolvedValueOnce(undefined);
+  stop.abort();
+  expect(invoke).toHaveBeenLastCalledWith("media_window_cancel", { windowId });
+  fail({ code: "cancelled", message: "cancelled" });
+  await expect(reading).rejects.toMatchObject({ code: "cancelled" });
+  await expect(backend.readWindow("/music/a.wav", [], 0, 2, stop.signal)).rejects.toMatchObject({
+    code: "cancelled",
+  });
 });
 
 test("asks for input devices and MIDI input ports, and tells the engine to stop chasing", async () => {

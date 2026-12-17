@@ -13,6 +13,8 @@
     "allow-media-analyze",
     "allow-media-scan-ltc",
     "allow-media-scan-ltc-cancel",
+    "allow-media-window",
+    "allow-media-window-cancel",
     "allow-table-read",
     "allow-table-write",
     "allow-templates-list",

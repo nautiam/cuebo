@@ -34,10 +34,10 @@ The design this follows is the spec in
 | Part | Where | What it owns |
 |---|---|---|
 | Interface | `app/src` | Everything on screen, the project while it is open, undo. React 19, TypeScript, Zustand, i18next. |
-| Shell | `app/src-tauri` (crate `cuebo`) | The windows, the 47 commands, the settings file, the macOS menu, the video server. Tauri 2. |
+| Shell | `app/src-tauri` (crate `cuebo`) | The windows, the 49 commands, the settings file, the macOS menu, the video server. Tauri 2. |
 | `cuebo-project` | `crates/project` | The `.cuebo` file: model, rules, reading, writing, finding media. Cue type templates. Backup files and how many are kept. |
 | `cuebo-exchange` | `crates/exchange` | Reading and writing the CSV and TAB tables of import and export: text encodings, the separator, size limits. Knows nothing about cues. |
-| `cuebo-media` | `crates/media` | Decoding audio (Symphonia), reducing it to waveform peaks, finding LTC in a file, and choosing which channels are music. |
+| `cuebo-media` | `crates/media` | Decoding audio (Symphonia), reducing it to waveform peaks, reading the samples of one stretch for a deep zoom, finding LTC in a file, and choosing which channels are music. |
 | `cuebo-engine` | `crates/engine` | Playback to the audio device, LTC locked to the music, MTC and Art-Net out. Timecode in: LTC, MTC and Art-Net readers (`inputs/`) and the chase logic (`chase.rs`) that locks onto the incoming timecode, rides out dropouts and moves the playhead in Chase. |
 | `timecode` | `crates/timecode` | SMPTE maths, LTC encode and decode, MIDI Timecode, Art-Net timecode. No I/O, no dependencies. |
 | `cuebo-osc` | `crates/osc` | OSC 1.0 messages: writing one, reading packets from the network with fixed limits, and reading the text of a cue's OSC cell. No I/O, no dependencies. |
@@ -56,8 +56,9 @@ The interface reaches the outside world through two interfaces and nothing else.
 Files, dialogs and the window: open, save and back up a project, analyse a media file,
 read and write a CSV or TAB table, list, load and save templates, load and save settings,
 the file and folder pickers, files dropped on the window, the window's close request, and
-its title. The shell has fourteen commands for this: `project_open`, `project_save`,
-`project_backup`, `backup_folder`, `media_analyze`, `media_scan_ltc`, `media_scan_ltc_cancel`, `table_read`,
+its title. The shell has sixteen commands for this: `project_open`, `project_save`,
+`project_backup`, `backup_folder`, `media_analyze`, `media_scan_ltc`, `media_scan_ltc_cancel`,
+`media_window`, `media_window_cancel`, `table_read`,
 `table_write`, `templates_list`, `template_load`, `template_save`, `settings_load`,
 `settings_save`.
 Tauri turns their snake_case arguments into camelCase on the page's side;
@@ -71,6 +72,9 @@ Two of the methods deal with LTC recorded in a file:
 - `scanLtc(path, signal)` reads the whole file and returns an `LtcReport`: for each channel
   that holds LTC, its runs, the measured frame rate and an offset suggestion. Aborting
   `signal` sends `media_scan_ltc_cancel` for that scan. The dialog reads two files at a time.
+- `readWindow(path, excludeChannels, startFrame, frames, signal)` returns raw mono samples for
+  the waveform at a deep zoom (step 8 of *Media and the waveform*). Aborting `signal` sends
+  `media_window_cancel`.
 
 | Implementation | Used | Behaviour |
 |---|---|---|
@@ -185,6 +189,21 @@ sets the window title.
 7. `media_scan_ltc` decodes the whole file at its own sample rate, on a blocking thread
    like `media_analyze`, and gives up after 60 seconds if no channel has locked. The
    LTC dialog calls it when the user asks to read the LTC of a track.
+
+8. Once a device pixel of the waveform spans fewer samples than a bucket of the peaks, the
+   page asks `media_window` for the raw samples shown and half as much again on each side,
+   80 ms after the view stops moving, at most 2^20 frames (4 MB). The shell seeks in the file
+   (`WindowReader` in `cuebo-media`: a seek a little before, then decoding on, since MP3 and
+   AAC need some audio before the first sample comes out right) and mixes the channels as
+   for the peaks. It keeps the reader of the last file open, so an MP3 without a seek table
+   is walked through once. The page checks every whole bucket of the window against the
+   peaks and draws it only if the lowest and highest values are the same: a window read from
+   the wrong place is dropped and logged, and that file is not asked again until it is
+   analysed again; so is a file whose read fails for any reason but a cancel. It keeps the last
+   two windows. Where a pixel spans at most one sample it draws a line through the samples;
+   otherwise a minimum and a maximum per pixel, as from the peaks. The check compares only
+   the extremes, so it catches a wrong seek or an encoder delay in music but not a shift in
+   silence or a steady tone.
 
 The format of a file is recognised from its content, not from its extension. The
 extension list (`AUDIO_EXTENSIONS`) only decides what the file picker offers and which
@@ -452,7 +471,7 @@ untrusted input.
   start-up, so the shell adds exactly `http://127.0.0.1:<port>` to the policy then; the file
   itself has `media-src 'self'`.
 - **Few permissions.** Each command is declared in `src-tauri/build.rs`, so a window may call
-  only those its capability lists. Besides 45 of Cuebo's 47 commands, the main window may
+  only those its capability lists. Besides 47 of Cuebo's 49 commands, the main window may
   listen to events, set its title, close itself, and show the open and save dialogs
   (`src-tauri/capabilities/default.json`). It has no file-system, shell or network
   permission: every file access goes through a command with a fixed purpose.

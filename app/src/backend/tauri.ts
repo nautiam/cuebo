@@ -197,6 +197,7 @@ const projectFilter = () => [{ name: i18n.t("dialogs.projectFilter"), extensions
 /** Talks to the desktop shell: files, dialogs and the window. */
 export class TauriBackend implements Backend {
   private lastScan = 0;
+  private lastWindow = 0;
 
   readonly audio: AudioPort = engine;
 
@@ -265,6 +266,31 @@ export class TauriBackend implements Backend {
     signal?.addEventListener("abort", stop, { once: true });
     try {
       return decodeLtcReport(await call("media_scan_ltc", { path, scanId }));
+    } finally {
+      signal?.removeEventListener("abort", stop);
+    }
+  }
+
+  async readWindow(
+    path: string,
+    excludeChannels: number[],
+    startFrame: number,
+    frames: number,
+    signal?: AbortSignal,
+  ): Promise<Float32Array> {
+    this.lastWindow += 1;
+    const windowId = this.lastWindow;
+    const stop = () => {
+      call("media_window_cancel", { windowId }).catch(() => {});
+    };
+    if (signal?.aborted) throw cancelled;
+    signal?.addEventListener("abort", stop, { once: true });
+    try {
+      const bytes = asBuffer(
+        await call("media_window", { path, excludeChannels, startFrame, frames, windowId }),
+      );
+      if (bytes.byteLength % 4 !== 0) throw { code: "decode", message: "malformed samples" };
+      return new Float32Array(bytes);
     } finally {
       signal?.removeEventListener("abort", stop);
     }

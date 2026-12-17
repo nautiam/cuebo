@@ -68,6 +68,18 @@ function ensure(path: string, channels: string): void {
   );
 }
 
+/** Raw samples of a file, mixed as its waveform for a track leaving out `channels` was. */
+export function readMediaWindow(
+  path: string,
+  channels: readonly number[] | undefined,
+  startFrame: number,
+  frames: number,
+  signal?: AbortSignal,
+): Promise<Float32Array> {
+  if (!backend) return Promise.reject({ code: "io", message: "no backend" } satisfies BackendError);
+  return backend.readWindow(path, channelsOf(channelsKey(channels)), startFrame, frames, signal);
+}
+
 export function onMediaChange(listener: () => void): () => void {
   return useCache.subscribe(listener);
 }
