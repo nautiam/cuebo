@@ -39,10 +39,18 @@ const NOT_IN_FIXTURE_YET = ["timecodeIn", "osc"];
 
 test("the TypeScript defaults match the shared fixture", () => {
   const fixture = JSON.parse(readFixture("settings-default.json"));
-  const wanted = Object.fromEntries(
-    Object.entries(DEFAULT_SETTINGS).filter(
-      ([key]) => !NOT_IN_FIXTURE_YET.includes(key) || key in fixture,
+  const wanted = structuredClone(
+    Object.fromEntries(
+      Object.entries(DEFAULT_SETTINGS).filter(
+        ([key]) => !NOT_IN_FIXTURE_YET.includes(key) || key in fixture,
+      ),
     ),
+  ) as typeof DEFAULT_SETTINGS;
+  // The columns OSC and COMMAND come with the shell side of plan 11; empty this when they do.
+  const fixtureColumns: { id: string }[] = fixture.cues.columns;
+  wanted.cues.columns = wanted.cues.columns.filter(
+    (column) =>
+      !["osc", "command"].includes(column.id) || fixtureColumns.some((c) => c.id === column.id),
   );
   expect(wanted).toEqual(fixture);
 });

@@ -28,6 +28,7 @@ import { currentCueIndex, trackCues } from "../document/cueQueries";
 import { formatFade } from "../document/cueText";
 import { anchorsOf } from "../document/followers";
 import { useDocument } from "../document/store";
+import { cellProblem } from "../osc/describe";
 import { useServices } from "../services";
 import { updateSection, useSettings } from "../settings/store";
 import { modKey } from "../shortcuts/platform";
@@ -54,6 +55,8 @@ const DEFAULT_WIDTHS: Record<SizedColumn, number> = {
   note: 56,
   trigger: 72,
   trigDelay: 64,
+  osc: 140,
+  command: 100,
 };
 // All columns at their default widths fit the side panel.
 const LABEL_MIN_WIDTH = 72;
@@ -402,11 +405,16 @@ const CueRow = memo(function CueRow(props: CueRowProps) {
             </td>
           );
         }
+        // An empty OSC cell sends the message of its type, and is read as that.
+        const inherited = column === "osc" && cue.osc === "" ? (type?.osc ?? "") : "";
+        const problem = column === "osc" ? cellProblem(t, inherited || cue.osc) : null;
         return (
           <td
             key={column}
             data-cell={column}
             tabIndex={-1}
+            data-invalid={problem ? "true" : undefined}
+            title={problem ?? undefined}
             className={`cue-list-cell cue-list-${column}`}
             onDoubleClick={() => edit(column)}
             onKeyDown={(event) => {
@@ -423,6 +431,10 @@ const CueRow = memo(function CueRow(props: CueRowProps) {
                 label={t(`cueList.columns.${column}`)}
                 onMove={props.onMove}
               />
+            ) : inherited ? (
+              <span className="cue-list-inherited" title={t("cueList.fromType")}>
+                {inherited}
+              </span>
             ) : (
               cellText(cue, column, t("cueList.trigger.tc"))
             )}
@@ -450,6 +462,9 @@ function CellEditor({ cue, cell, label, onMove }: CellEditorProps) {
   const [opened] = useState(() =>
     cell === "trigger" ? (cue.trigger?.kind ?? "tc") : cellText(cue, cell, ""),
   );
+  // What is wrong with the message so far, said while it is typed.
+  const [draft, setDraft] = useState(opened);
+  const hint = cell === "osc" ? cellProblem(t, draft) : null;
   const save = () => {
     const text = input.current?.value ?? "";
     return text === opened ? null : commitCell(cue.id, cell, text);
@@ -511,6 +526,7 @@ function CellEditor({ cue, cell, label, onMove }: CellEditorProps) {
     "aria-label": label,
     "aria-invalid": problem ? (true as const) : undefined,
     onKeyDown,
+    onChange: (event: { target: { value: string } }) => setDraft(event.target.value),
     onClick: (event: { stopPropagation(): void }) => event.stopPropagation(),
     onDoubleClick: (event: { stopPropagation(): void }) => event.stopPropagation(),
     onBlur: () => {
@@ -541,6 +557,10 @@ function CellEditor({ cue, cell, label, onMove }: CellEditorProps) {
       {problem ? (
         <span className="cue-list-problem" role="alert">
           {t(`cueList.problems.${problem}`)}
+        </span>
+      ) : hint ? (
+        <span className="cue-list-problem" role="status">
+          {hint}
         </span>
       ) : null}
     </>

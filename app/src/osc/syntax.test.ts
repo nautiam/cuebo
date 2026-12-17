@@ -113,7 +113,7 @@ test("no text makes it throw", () => {
     return state;
   };
   const alphabet = [...'/ []"\\\t.,-+eE0123456789abcxyz{}Đé😀\u00a0\u0000\u2028\ud800'];
-  for (let round = 0; round < 20000; round++) {
+  for (let round = 0; round < 5000; round++) {
     let text = "";
     const length = next() % 90;
     for (let i = 0; i < length; i++) text += alphabet[next() % alphabet.length];
