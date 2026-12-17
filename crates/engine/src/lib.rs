@@ -15,6 +15,7 @@ mod meter;
 pub mod outputs;
 mod route;
 mod silent;
+mod slot_follow;
 mod timemap;
 mod units;
 
@@ -42,5 +43,6 @@ pub use outputs::osc::{
     MAX_OSC_DESTINATIONS, MAX_OSC_OFFSET_MS, MAX_OSC_PACKET,
 };
 pub use route::{default_routing, ChannelSource, MAX_CHANNELS};
+pub use slot_follow::{follow, FollowConfig, FollowMode, FollowTap, Follower};
 pub use timemap::{Anchor, InEffect, Smoother, TimeMap};
 pub use units::{to_engine, to_track};

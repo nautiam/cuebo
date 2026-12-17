@@ -1,9 +1,11 @@
 //! LTC on a second audio device, timed by the music device's clock: virtual time, no sleeping.
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use cuebo_engine::{
-    Anchor, ChannelSource, Command, Core, LoadedTrack, Media, Smoother, TimeMap, MAX_CHANNELS,
+    follow, Anchor, ChannelSource, Command, Core, FollowConfig, FollowMode, LoadedTrack, Media,
+    Smoother, TimeMap, MAX_CHANNELS,
 };
 use timecode::ltc::{render_ltc, LtcDecoder};
 use timecode::{sample_at_frame, FrameRate};
@@ -1337,4 +1339,438 @@ fn the_second_device_goes_past_b_once_the_loop_is_cleared() {
         .filter(|&&(key, at)| at > cleared && key >= 1_000_300)
         .count();
     assert!(past_b >= 25, "{past_b} frames past B");
+}
+
+// Slot 1's music on a second device: the follower resamples it to that device's clock.
+
+const TONE_HZ: f64 = 1_000.0;
+const TONE: f64 = 0.5;
+/// After this the loop has narrowed and the checks apply.
+const SETTLED_S: f64 = 30.0;
+
+fn tone(sample: f64, sample_rate: u32) -> f64 {
+    TONE * (std::f64::consts::TAU * TONE_HZ * sample / f64::from(sample_rate)).sin()
+}
+
+#[derive(Clone, Copy, Debug)]
+struct FollowSetup {
+    source: FakeClock,
+    own: FakeClock,
+    mode: FollowMode,
+    /// Slot 1 skips writing the block that starts after this.
+    hole_s: Option<f64>,
+    /// The second device's timestamps jump this much later from then on, as after an xrun.
+    own_jump: Option<(f64, f64)>,
+}
+
+impl FollowSetup {
+    fn new(own_rate: u32, ppm: f64, own_block: usize, mode: FollowMode) -> Self {
+        FollowSetup {
+            source: FakeClock {
+                sample_rate: 48_000,
+                ppm: 0.0,
+                latency_ns: 30e6,
+                block: 512,
+                jitter_ns: 100e3,
+                start_ns: 0.0,
+            },
+            own: FakeClock {
+                sample_rate: own_rate,
+                ppm,
+                latency_ns: 12e6,
+                block: own_block,
+                jitter_ns: 100e3,
+                start_ns: 3.7e6,
+            },
+            mode,
+            hole_s: None,
+            own_jump: None,
+        }
+    }
+}
+
+/// What the second device played, by its own sample.
+struct Followed {
+    setup: FollowSetup,
+    out: Vec<f32>,
+    /// When each callback's first sample was really heard, and the ratio the follower had.
+    callbacks: Vec<(f64, Option<f64>)>,
+    mode: FollowMode,
+}
+
+fn follow_for(setup: FollowSetup, seconds: f64) -> Followed {
+    follow_timed(setup, seconds, |_| {})
+}
+
+/// With `timed` told how long each callback of the second device took to render.
+fn follow_timed(setup: FollowSetup, seconds: f64, mut timed: impl FnMut(Duration)) -> Followed {
+    let (mut tap, mut follower) = follow(FollowConfig {
+        source_rate: setup.source.sample_rate,
+        own_rate: setup.own.sample_rate,
+        max_block: 512,
+        ring_frames: 1 << 15,
+        delay_nanos: 0,
+        mode: setup.mode,
+    });
+    let source = setup.source;
+    let mut own = setup.own;
+    let (mut source_jitter, mut own_jitter) = (Lcg(11), Lcg(12));
+    let mut block = vec![0.0f32; source.block];
+    let (mut left, mut right) = (vec![0.0f32; own.block], vec![0.0f32; own.block]);
+    let mut out = Vec::new();
+    let mut callbacks = Vec::new();
+    let (mut s, mut o) = (0u64, 0u64);
+    let mut holed = false;
+    let end = seconds * 1e9;
+    loop {
+        let (at_source, at_own) = (source.callback_ns(s), own.callback_ns(o));
+        if at_source.min(at_own) > end {
+            break;
+        }
+        if at_source <= at_own {
+            let first = s * source.block as u64;
+            for (n, value) in block.iter_mut().enumerate() {
+                *value = tone((first + n as u64) as f64, source.sample_rate) as f32;
+            }
+            let hole = setup
+                .hole_s
+                .is_some_and(|at| !holed && at_source >= at * 1e9);
+            holed |= hole;
+            if !hole {
+                let heard = source.heard_ns(first as f64) + source_jitter.next() * source.jitter_ns;
+                tap.write(&block, &block, first as i64, heard as u64);
+            }
+            s += 1;
+        } else {
+            if let Some((at, by)) = setup.own_jump {
+                if own.start_ns == setup.own.start_ns && at_own >= at * 1e9 {
+                    own.start_ns += by;
+                }
+            }
+            let first = o * own.block as u64;
+            let heard = own.heard_ns(first as f64);
+            let reported = heard + own_jitter.next() * own.jitter_ns;
+            let began = Instant::now();
+            follower.render(&mut left, &mut right, first as i64, reported as u64);
+            timed(began.elapsed());
+            assert_eq!(left, right);
+            out.extend_from_slice(&left);
+            callbacks.push((heard, follower.ratio()));
+            o += 1;
+        }
+    }
+    Followed {
+        setup,
+        out,
+        callbacks,
+        mode: follower.mode(),
+    }
+}
+
+impl Followed {
+    /// Slot 1's sample heard at the same time as this device's sample `n`.
+    fn source_sample(&self, n: usize) -> f64 {
+        let block = self.setup.own.block;
+        let heard =
+            self.callbacks[n / block].0 + (n % block) as f64 / self.setup.own.real_rate() * 1e9;
+        let source = self.setup.source;
+        (heard - source.start_ns - source.latency_ns) * source.real_rate() / 1e9
+    }
+
+    fn phase(&self, n: usize) -> f64 {
+        std::f64::consts::TAU * TONE_HZ * self.source_sample(n)
+            / f64::from(self.setup.source.sample_rate)
+    }
+
+    fn sample_at(&self, seconds: f64) -> usize {
+        (seconds * self.setup.own.real_rate()) as usize
+    }
+
+    /// How late the tone is, in slot 1's samples, over `len` samples from `from`.
+    fn lag(&self, from: usize, len: usize) -> f64 {
+        let (mut ss, mut sc, mut cc, mut ys, mut yc) = (0.0, 0.0, 0.0, 0.0, 0.0);
+        for n in from..from + len {
+            let (sin, cos) = self.phase(n).sin_cos();
+            let y = f64::from(self.out[n]);
+            ss += sin * sin;
+            sc += sin * cos;
+            cc += cos * cos;
+            ys += y * sin;
+            yc += y * cos;
+        }
+        let det = ss * cc - sc * sc;
+        let a = (ys * cc - yc * sc) / det;
+        let b = (yc * ss - ys * sc) / det;
+        // y = A sin(θ - φ) = A cos φ sin θ - A sin φ cos θ.
+        let lag = (-b).atan2(a);
+        lag / std::f64::consts::TAU / TONE_HZ * f64::from(self.setup.source.sample_rate)
+    }
+
+    fn mean_lag(&self, from_s: f64, to_s: f64) -> f64 {
+        let window = 2_048;
+        let (from, to) = (
+            self.sample_at(from_s),
+            self.sample_at(to_s).min(self.out.len()),
+        );
+        let lags: Vec<f64> = (from..to - window)
+            .step_by(window)
+            .map(|n| self.lag(n, window))
+            .collect();
+        lags.iter().sum::<f64>() / lags.len() as f64
+    }
+
+    fn worst_lag(&self, from_s: f64, to_s: f64) -> f64 {
+        let window = 2_048;
+        let (from, to) = (
+            self.sample_at(from_s),
+            self.sample_at(to_s).min(self.out.len()),
+        );
+        (from..to - window)
+            .step_by(window)
+            .map(|n| self.lag(n, window))
+            .fold(
+                0.0,
+                |worst: f64, lag| if lag.abs() > worst.abs() { lag } else { worst },
+            )
+    }
+
+    /// The ratio's worst distance from the clocks' true one, in ppm.
+    fn worst_ratio_ppm(&self, from_s: f64) -> f64 {
+        let truth = self.setup.own.real_rate() / self.setup.source.real_rate();
+        let from = self.sample_at(from_s) / self.setup.own.block;
+        self.callbacks[from..]
+            .iter()
+            .map(|(_, ratio)| (ratio.expect("playing") / truth - 1.0) * 1e6)
+            .fold(
+                0.0,
+                |worst: f64, ppm| if ppm.abs() > worst.abs() { ppm } else { worst },
+            )
+    }
+
+    /// What is left of each window once the tone is taken out, against the tone, in dB.
+    fn worst_noise_db(&self, from_s: f64, to_s: f64) -> f64 {
+        let window = 4_096;
+        let (from, to) = (
+            self.sample_at(from_s),
+            self.sample_at(to_s).min(self.out.len()),
+        );
+        (from..to - window)
+            .step_by(window)
+            .map(|n| self.noise_db(n, window, 5))
+            .fold(f64::NEG_INFINITY, f64::max)
+    }
+
+    /// Least squares on the tone; with 4 terms its gain and phase may move, with 5 an offset too.
+    fn residual(&self, from: usize, len: usize, terms: usize) -> (f64, f64) {
+        let mut normal = [[0.0f64; 6]; 5];
+        let basis = |n: usize| {
+            let (sin, cos) = self.phase(n).sin_cos();
+            let t = (n - from) as f64 / len as f64 - 0.5;
+            [sin, cos, t * sin, t * cos, 1.0]
+        };
+        for (n, &y) in self.out.iter().enumerate().skip(from).take(len) {
+            let row = basis(n);
+            let y = f64::from(y);
+            for i in 0..terms {
+                for j in 0..terms {
+                    normal[i][j] += row[i] * row[j];
+                }
+                normal[i][5] += row[i] * y;
+            }
+        }
+        let fit = solve(&mut normal, terms);
+        let (mut noise, mut signal) = (0.0, 0.0);
+        for (n, &y) in self.out.iter().enumerate().skip(from).take(len) {
+            let row = basis(n);
+            let model: f64 = (0..terms).map(|i| fit[i] * row[i]).sum();
+            noise += (f64::from(y) - model).powi(2);
+            signal += model * model;
+        }
+        (noise / len as f64, signal / len as f64)
+    }
+
+    fn noise_db(&self, from: usize, len: usize, terms: usize) -> f64 {
+        let (noise, signal) = self.residual(from, len, terms);
+        10.0 * (noise / signal).log10()
+    }
+}
+
+/// Gaussian elimination on an augmented matrix of `terms` rows.
+fn solve(matrix: &mut [[f64; 6]; 5], terms: usize) -> [f64; 5] {
+    for col in 0..terms {
+        let pivot = (col..terms)
+            .max_by(|&a, &b| matrix[a][col].abs().total_cmp(&matrix[b][col].abs()))
+            .unwrap();
+        matrix.swap(col, pivot);
+        for row in 0..terms {
+            if row != col && matrix[col][col] != 0.0 {
+                let factor = matrix[row][col] / matrix[col][col];
+                for k in col..6 {
+                    matrix[row][k] -= factor * matrix[col][k];
+                }
+            }
+        }
+    }
+    let mut fit = [0.0; 5];
+    for i in 0..terms {
+        fit[i] = if matrix[i][i] == 0.0 {
+            0.0
+        } else {
+            matrix[i][5] / matrix[i][i]
+        };
+    }
+    fit
+}
+
+#[test]
+fn the_follower_locks_to_a_second_device_within_a_sample() {
+    let mut failed = Vec::new();
+    for (own_rate, block, mode) in [
+        (44_100, 441, FollowMode::Async),
+        (48_000, 64, FollowMode::Async),
+        (48_000, 256, FollowMode::Slip),
+    ] {
+        // 3 ppm: clocks so close that Slip slips once in seconds.
+        for ppm in [200.0, -200.0, 3.0] {
+            let run = follow_for(FollowSetup::new(own_rate, ppm, block, mode), 90.0);
+            assert_eq!(run.mode, mode);
+            let lag = run.worst_lag(SETTLED_S, 90.0);
+            let ratio = run.worst_ratio_ppm(SETTLED_S);
+            let mean = run.mean_lag(SETTLED_S, 90.0);
+            let line = format!("{own_rate} Hz, block {block}, {mode:?}, {ppm} ppm: lag {lag:.3} samples (mean {mean:.3}), ratio {ratio:.2} ppm");
+            println!("{line}");
+            if lag.abs() > 1.0 || ratio.abs() > 20.0 {
+                failed.push(line);
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{failed:#?}");
+}
+
+#[test]
+fn a_1_khz_tone_through_async_keeps_its_noise_under_minus_90_db() {
+    for ppm in [200.0, -200.0] {
+        let run = follow_for(FollowSetup::new(44_100, ppm, 441, FollowMode::Async), 40.0);
+        let noise = run.worst_noise_db(SETTLED_S, 40.0);
+        println!("{ppm} ppm: {noise:.1} dB");
+        assert!(noise < -90.0, "{ppm} ppm: {noise} dB");
+    }
+}
+
+/// Every short window is the tone faded in or out, or silence: nothing else.
+fn assert_no_garbage(run: &Followed, from_s: f64, to_s: f64) {
+    let window = 32;
+    let (from, to) = (run.sample_at(from_s), run.sample_at(to_s));
+    let mut faded = false;
+    for n in (from..to).step_by(window) {
+        let peak = run.out[n..n + window]
+            .iter()
+            .fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(f64::from(peak) <= TONE * 1.01, "{n}: {peak}");
+        faded |= f64::from(peak) < 0.1 * TONE;
+        if peak == 0.0 {
+            continue;
+        }
+        // The corner where a fade starts or ends leaves about 4 %; a cut or a wrong sample, far more.
+        let (noise, _) = run.residual(n, window, 4);
+        assert!(noise.sqrt() < 0.05 * TONE, "{n}: {}", noise.sqrt());
+    }
+    assert!(faded, "it never faded out");
+}
+
+#[test]
+fn a_hole_in_the_ring_fades_out_and_in_again_on_time() {
+    for mode in [FollowMode::Async, FollowMode::Slip] {
+        let mut setup = FollowSetup::new(48_000, 200.0, 256, mode);
+        setup.hole_s = Some(40.0);
+        let run = follow_for(setup, 60.0);
+        assert_no_garbage(&run, 39.9, 40.5);
+        let lag = run.worst_lag(40.5, 60.0);
+        println!("{mode:?}: lag {lag:.3} after the hole");
+        assert!(lag.abs() <= 1.0, "{mode:?}: {lag}");
+    }
+}
+
+#[test]
+fn an_xrun_on_the_second_device_fades_out_and_in_again_on_time() {
+    for (mode, jump) in [
+        (FollowMode::Async, 30e6),
+        (FollowMode::Slip, 30e6),
+        (FollowMode::Async, 10e6),
+    ] {
+        let mut setup = FollowSetup::new(48_000, -200.0, 256, mode);
+        setup.own_jump = Some((40.0, jump));
+        let run = follow_for(setup, 70.0);
+        assert_no_garbage(&run, 39.9, 40.5);
+        // It starts again on the device's new line, a sample or so off at first, and the loop
+        // opens wide to pull in.
+        let early = run.worst_lag(40.5, 50.0);
+        let lag = run.worst_lag(50.0, 70.0);
+        println!(
+            "{mode:?}, {} ms: lag {early:.3} in the first 10 s, then {lag:.3}",
+            jump / 1e6
+        );
+        assert!(lag.abs() <= 1.0, "{mode:?}: {lag}");
+    }
+}
+
+#[test]
+fn slip_falls_back_to_async_between_two_rates() {
+    let run = follow_for(FollowSetup::new(44_100, 0.0, 441, FollowMode::Slip), 1.0);
+    assert_eq!(run.mode, FollowMode::Async);
+}
+
+/// The numbers for the report: `cargo test --release -p cuebo-engine --test multidevice
+/// follower_numbers -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn follower_numbers_with_more_jitter() {
+    for jitter_ns in [100e3, 200e3, 1e6] {
+        for (own_rate, block, mode) in [
+            (44_100, 441, FollowMode::Async),
+            (48_000, 256, FollowMode::Slip),
+        ] {
+            let mut setup = FollowSetup::new(own_rate, 200.0, block, mode);
+            setup.source.jitter_ns = jitter_ns;
+            setup.own.jitter_ns = jitter_ns;
+            let run = follow_for(setup, 90.0);
+            println!(
+                "jitter {} µs, {mode:?}: lag {:.2} / {:.2} / {:.2} / {:.2} samples (0-10, 10-20, 20-30, 30-90 s), ratio {:.1} ppm after 30 s",
+                jitter_ns / 1e3,
+                run.worst_lag(0.5, 10.0),
+                run.worst_lag(10.0, 20.0),
+                run.worst_lag(20.0, 30.0),
+                run.worst_lag(30.0, 90.0),
+                run.worst_ratio_ppm(30.0),
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore]
+fn follower_cpu_per_callback() {
+    for (own_rate, mode) in [
+        (48_000, FollowMode::Slip),
+        (48_000, FollowMode::Async),
+        (44_100, FollowMode::Async),
+    ] {
+        for block in [64, 512] {
+            let mut times = Vec::new();
+            let mut setup = FollowSetup::new(own_rate, 200.0, block, mode);
+            setup.source.latency_ns = 40e6;
+            follow_timed(setup, 20.0, |took| times.push(took.as_secs_f64() * 1e6));
+            let settled = times.split_off(times.len() / 4);
+            let mut sorted = settled.clone();
+            sorted.sort_by(f64::total_cmp);
+            let mean = settled.iter().sum::<f64>() / settled.len() as f64;
+            let p99 = sorted[sorted.len() * 99 / 100];
+            let period = block as f64 / f64::from(own_rate) * 1e6;
+            println!(
+                "{mode:?} 48000 -> {own_rate} Hz, block {block}: mean {mean:.1} µs, p99 {p99:.1} µs, max {:.1} µs, {:.2} % of the callback",
+                sorted[sorted.len() - 1],
+                mean / period * 100.0,
+            );
+        }
+    }
 }
