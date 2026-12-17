@@ -59,12 +59,17 @@ pub struct Anchor {
 
 pub struct TimeMap {
     cell: SeqCell<5>,
+    /// The first anchor of the latest generation: a sender may only see later ones.
+    began: SeqCell<2>,
+    began_generation: AtomicU64,
 }
 
 impl Default for TimeMap {
     fn default() -> Self {
         TimeMap {
             cell: SeqCell::new([0; 5]),
+            began: SeqCell::new([u64::MAX, 0]),
+            began_generation: AtomicU64::new(u64::MAX),
         }
     }
 }
@@ -72,6 +77,13 @@ impl Default for TimeMap {
 impl TimeMap {
     /// From the audio thread; never blocks.
     pub fn publish(&self, anchor: Anchor) {
+        // Before the anchor, so a reader that sees the anchor sees where its generation began.
+        if self.began_generation.load(Ordering::Relaxed) != anchor.generation {
+            self.began_generation
+                .store(anchor.generation, Ordering::Relaxed);
+            self.began
+                .write([anchor.generation, anchor.position as u64]);
+        }
         self.cell.write([
             anchor.position as u64,
             anchor.at_nanos,
@@ -79,6 +91,12 @@ impl TimeMap {
             anchor.generation,
             anchor.loads,
         ]);
+    }
+
+    /// Where generation `generation` began, while it is the latest.
+    pub fn began(&self, generation: u64) -> Option<i64> {
+        let [began, position] = self.began.read();
+        (began == generation).then_some(position as i64)
     }
 
     pub fn read(&self) -> Anchor {
@@ -100,6 +118,7 @@ const RATE_GAIN: f64 = GAIN * GAIN / (2.0 - GAIN);
 const MAX_RATE_ERROR: f64 = 0.01;
 
 /// A steady line through the anchors: the device's sample clock against the system clock.
+#[derive(Clone, Copy, Debug)]
 pub struct Smoother {
     nominal: f64,
     nanos_per_sample: f64,
@@ -157,11 +176,20 @@ impl Smoother {
 
     /// Stands still while the transport does.
     pub fn position_at(&self, nanos: u64) -> i64 {
+        self.exact_position_at(nanos).floor() as i64
+    }
+
+    /// With the fraction of a sample: what a device at another rate needs.
+    pub fn exact_position_at(&self, nanos: u64) -> f64 {
         if !self.playing {
-            return self.base_position;
+            return self.base_position as f64;
         }
         let since = nanos as f64 - self.base_nanos;
-        self.base_position + (since / self.nanos_per_sample).floor() as i64
+        self.base_position as f64 + since / self.nanos_per_sample
+    }
+
+    pub fn nanos_per_sample(&self) -> f64 {
+        self.nanos_per_sample
     }
 }
 
@@ -276,6 +304,23 @@ mod tests {
     }
 
     #[test]
+    fn the_exact_position_falls_between_samples() {
+        let mut smoother = Smoother::new(48_000);
+        for k in 0..100 {
+            smoother.update(anchor(480 * k, TICK * k as u64, 1));
+        }
+        // A quarter of a sample (5208.3 ns) after sample 48_000.
+        let at = TICK * 100 + 5_208;
+        let exact = smoother.exact_position_at(at);
+        assert!((exact - 48_000.25).abs() < 0.01, "{exact}");
+        assert_eq!(exact.floor() as i64, smoother.position_at(at));
+        let mut paused = anchor(5_000, 3_000_000_000, 2);
+        paused.playing = false;
+        smoother.update(paused);
+        assert_eq!(smoother.exact_position_at(9_000_000_000), 5_000.0);
+    }
+
+    #[test]
     fn smoother_restarts_on_a_new_generation() {
         let mut smoother = Smoother::new(48_000);
         for k in 0..100 {
@@ -288,5 +333,18 @@ mod tests {
         paused.playing = false;
         smoother.update(paused);
         assert_eq!(smoother.position_at(9_000_000_000), 5_000);
+    }
+
+    #[test]
+    fn began_is_the_first_anchor_of_the_latest_generation() {
+        let map = TimeMap::default();
+        assert_eq!(map.began(0), None);
+        map.publish(anchor(100, TICK, 1));
+        map.publish(anchor(580, 2 * TICK, 1));
+        assert_eq!(map.began(1), Some(100));
+        map.publish(anchor(9_000, 3 * TICK, 2));
+        map.publish(anchor(9_480, 4 * TICK, 2));
+        assert_eq!(map.began(2), Some(9_000));
+        assert_eq!(map.began(1), None);
     }
 }

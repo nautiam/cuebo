@@ -2,7 +2,7 @@
 
 use std::net::Ipv4Addr;
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -105,7 +105,18 @@ impl TimecodeSource for Source {
 type Events = Arc<Mutex<Vec<(Instant, EngineEvent)>>>;
 
 fn silence() -> Loader {
-    Arc::new(|_: &Path, _: &[u16], rate: u32, _: &AtomicBool| {
+    gated(Arc::new(AtomicBool::new(true)))
+}
+
+/// Silence that decodes only once `open` is set.
+fn gated(open: Arc<AtomicBool>) -> Loader {
+    Arc::new(move |_: &Path, _: &[u16], rate: u32, cancel: &AtomicBool| {
+        while !open.load(Ordering::SeqCst) {
+            if cancel.load(Ordering::SeqCst) {
+                return Err(MediaError::Cancelled);
+            }
+            sleep(Duration::from_millis(2));
+        }
         let len = SECONDS as usize * rate as usize;
         let media = Media {
             sample_rate: rate,
@@ -135,9 +146,13 @@ fn track(id: &str, offset_frames: u64) -> TrackSpec {
 }
 
 fn start() -> (Engine, Events) {
+    start_loading(silence())
+}
+
+fn start_loading(loader: Loader) -> (Engine, Events) {
     let events: Events = Arc::default();
     let sink = events.clone();
-    let engine = Engine::start_with(silence(), move |event| {
+    let engine = Engine::start_with(loader, move |event| {
         sink.lock().unwrap().push((Instant::now(), event))
     });
     engine.load(1, Some(track("a", START)));
@@ -418,4 +433,118 @@ fn a_rate_other_than_the_tracks_is_followed_and_reported() {
     assert_eq!(status.problem, Some(InProblem::RateMismatch));
     let seconds = engine.state().position_samples as f64 / f64::from(SR);
     assert!((seconds - 5.2).abs() < 0.3, "{seconds} s into the track");
+}
+
+fn played_after(events: &Events, after: Instant) -> bool {
+    events.lock().unwrap().iter().any(|(at, event)| {
+        matches!(event, EngineEvent::Transport(state)
+            if *at > after && state.status == Status::Playing)
+    })
+}
+
+/// Chase locks while the music still decodes, so its play waits for the music.
+fn locked_while_loading() -> (Engine, Events, Sender, Arc<AtomicBool>) {
+    let open = Arc::new(AtomicBool::new(false));
+    let (engine, events) = start_loading(gated(open.clone()));
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    wait_until("locked", 2.0, || {
+        engine
+            .status()
+            .timecode_in
+            .is_some_and(|status| matches!(status.state, ChaseState::Locked { .. }))
+    });
+    sleep(Duration::from_millis(300));
+    (engine, events, sender, open)
+}
+
+#[test]
+fn a_play_waiting_for_the_music_is_dropped_when_chasing_stops() {
+    let (engine, events, _sender, open) = locked_while_loading();
+    engine.stop_chasing();
+    sleep(Duration::from_millis(50));
+    let stopped = Instant::now();
+    open.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(500));
+    assert!(
+        !played_after(&events, stopped),
+        "the chase's play came late"
+    );
+    assert_ne!(engine.state().status, Status::Playing);
+}
+
+#[test]
+fn a_play_waiting_for_the_music_is_dropped_when_the_signal_goes() {
+    let (engine, events, sender, open) = locked_while_loading();
+    sender.go_quiet(None);
+    wait_until("no signal", 2.0, || {
+        engine
+            .status()
+            .timecode_in
+            .is_some_and(|status| status.state == ChaseState::NoSignal)
+    });
+    let lost = Instant::now();
+    open.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(500));
+    assert!(!played_after(&events, lost), "the chase's play came late");
+}
+
+/// A source that says when it is dropped, as a socket frees its port.
+struct Bound(Source, Arc<AtomicBool>);
+
+impl TimecodeSource for Bound {
+    fn poll(&mut self, out: &mut Vec<TimecodeSample>) {
+        self.0.poll(out);
+    }
+
+    fn problem(&self) -> Option<InputProblem> {
+        self.0.problem()
+    }
+}
+
+impl Drop for Bound {
+    fn drop(&mut self) {
+        self.1.store(false, Ordering::SeqCst);
+    }
+}
+
+fn bound(engine: &Engine, sender: &Sender, mode: ChaseMode) -> Arc<AtomicBool> {
+    let open = Arc::new(AtomicBool::new(true));
+    let source = Box::new(Bound(Source(sender.clone()), open.clone()));
+    engine.set_timecode_in(Some((source, ChaseConfig::default(), mode)));
+    open
+}
+
+#[test]
+fn closing_timecode_in_frees_the_source_before_it_returns() {
+    let (engine, _) = start();
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    let open = bound(&engine, &sender, ChaseMode::Chase);
+    wait_status(&engine, Status::Playing);
+    engine.close_timecode_in();
+    assert!(!open.load(Ordering::SeqCst), "the source is still open");
+    assert!(engine.status().timecode_in.is_none());
+    wait_until("following", 1.0, || engine.state().driver == Driver::App);
+}
+
+#[test]
+fn a_new_mode_or_config_keeps_the_source() {
+    let (engine, _) = start();
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    let open = bound(&engine, &sender, ChaseMode::Follow);
+    let offset = ChaseConfig {
+        offset_frames: 25,
+        ..ChaseConfig::default()
+    };
+    engine.set_chase(offset, ChaseMode::Chase);
+    wait_status(&engine, Status::Playing);
+    assert_eq!(engine.state().driver, Driver::Chase);
+    sleep(Duration::from_millis(500));
+    // The offset puts the track a second ahead of the sender.
+    let lag = lag(&engine, &sender);
+    assert!((lag - 25.0).abs() < 1.0, "{lag} frames off");
+
+    engine.set_chase(offset, ChaseMode::Follow);
+    wait_until("following", 1.0, || engine.state().driver == Driver::App);
+    assert!(open.load(Ordering::SeqCst), "the source was reopened");
 }

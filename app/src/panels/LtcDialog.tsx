@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { LtcChannelReport, LtcReport, Track } from "../backend/port";
 import { Modal } from "../components/Modal";
@@ -9,6 +9,8 @@ import { formatTimecode, timecodeFromFrameNumber } from "../timecode/timecode";
 import { useUi } from "./ui";
 
 type Row = { status: "scanning" } | { status: "error" } | { status: "done"; report: LtcReport };
+
+const MAX_SCANS = 2;
 
 // Frames this far from Cuebo's own frame edges are worth a word.
 const PHASE_LIMIT_SECONDS = 0.0005;
@@ -45,7 +47,8 @@ function specOf(track: Track, report: LtcReport, takeOut: boolean): LtcApply | n
 
 export function LtcDialog() {
   const asked = useUi((state) => state.ltcDialog);
-  return asked ? <LtcForm trackIds={asked.trackIds} /> : null;
+  // A new ask is a new dialog, so its tracks are read too.
+  return asked ? <LtcForm key={asked.trackIds.join()} trackIds={asked.trackIds} /> : null;
 }
 
 function LtcForm({ trackIds }: { trackIds: string[] }) {
@@ -55,27 +58,35 @@ function LtcForm({ trackIds }: { trackIds: string[] }) {
   const [rows, setRows] = useState<Record<string, Row>>({});
   const [chosen, setChosen] = useState<Record<string, boolean>>({});
   const [takeOut, setTakeOut] = useState(true);
-  const alive = useRef(true);
 
   // The paths are read once, when the dialog opens.
   // biome-ignore lint/correctness/useExhaustiveDependencies: one scan per opened dialog
   useEffect(() => {
-    alive.current = true;
+    const stop = new AbortController();
     const tracks = useDocument.getState().document.tracks;
-    for (const id of trackIds) {
+    const waiting = trackIds.flatMap((id) => {
       const path = tracks.find((track) => track.id === id)?.media.main?.absolutePath;
-      if (!path) continue;
-      setRows((now) => ({ ...now, [id]: { status: "scanning" } }));
-      backend.scanLtc(path).then(
-        (report) =>
-          alive.current && setRows((now) => ({ ...now, [id]: { status: "done", report } })),
-        () => alive.current && setRows((now) => ({ ...now, [id]: { status: "error" } })),
-      );
-    }
-    return () => {
+      return path ? [{ id, path }] : [];
+    });
+    for (const { id } of waiting) setRows((now) => ({ ...now, [id]: { status: "scanning" } }));
+    const set = (id: string, row: Row) => {
       // A result that comes after the dialog is closed has nowhere to go.
-      alive.current = false;
+      if (!stop.signal.aborted) setRows((now) => ({ ...now, [id]: row }));
     };
+    const next = () => {
+      const job = waiting.shift();
+      if (!job || stop.signal.aborted) return;
+      backend
+        .scanLtc(job.path, stop.signal)
+        .then(
+          (report) => set(job.id, { status: "done", report }),
+          () => set(job.id, { status: "error" }),
+        )
+        .finally(next);
+    };
+    // Each scan reads a whole file: a large drop must not read them all at once.
+    for (let i = 0; i < MAX_SCANS; i += 1) next();
+    return () => stop.abort();
   }, []);
 
   const shown = useMemo(
@@ -160,18 +171,17 @@ function RowText({ row }: { row: Row | undefined }) {
   if (row.status === "error") return <p className="hint">{t("ltc.error")}</p>;
   const one = channelOf(row.report);
   if (!one) return <p className="hint">{t("ltc.none")}</p>;
-  const offset =
-    one.rate && one.suggestion
-      ? formatTimecode(timecodeFromFrameNumber(one.suggestion.offsetFrames, one.rate))
-      : "–";
+  const fps = fpsText(one.measuredFps);
+  const channel = one.channel + 1;
   return (
     <p className="hint">
-      {t("ltc.found", {
-        channel: one.channel + 1,
-        timecode: one.runs[0]?.timecode ?? "–",
-        fps: fpsText(one.measuredFps),
-        offset,
-      })}
+      {one.rate && one.suggestion
+        ? t("ltc.found", {
+            channel,
+            offset: formatTimecode(timecodeFromFrameNumber(one.suggestion.offsetFrames, one.rate)),
+            fps,
+          })
+        : t("ltc.foundOther", { channel, fps })}
     </p>
   );
 }
@@ -192,8 +202,10 @@ function Warnings({ report, takeOut }: { report: LtcReport; takeOut: boolean }) 
     const ms = fpsText((Math.abs(phase) / report.sampleRate) * 1000);
     notes.push({ text: t("ltc.phase", { ms }) });
   }
-  if (one.rate === null)
+  if (one.rate === null) {
     notes.push({ text: t("ltc.unsupported", { fps: fpsText(one.measuredFps) }) });
+    if (!takeOut) notes.push({ text: t("ltc.nothingToApply"), info: true });
+  }
   // The music is the first two channels; none is left when each of them is LTC.
   const music = Array.from({ length: Math.min(report.channels, 2) }, (_, i) => i);
   if (takeOut && music.every((channel) => report.found.some((f) => f.channel === channel))) {

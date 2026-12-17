@@ -314,7 +314,7 @@
         "connected": "Đã kết nối · {{channels}} kênh ra",
         "lost": "Chưa kết nối · lần cuối thấy với {{channels}} kênh",
         "lostUnknown": "Chưa kết nối",
-        "failed": "Không mở được thiết bị",
+        "failed": "Không mở được thiết bị · Cuebo thử lại mỗi giây",
         "none": "Không có thiết bị",
         "same": "Cùng thiết bị với khe 1: đặt LTC trên các kênh của nó"
       },
@@ -624,7 +624,8 @@
     "reading": "Đang đọc file…",
     "error": "Không đọc được file này.",
     "none": "Không thấy LTC",
-    "found": "Kênh {{channel}}: {{timecode}}, {{fps}} fps, offset {{offset}}",
+    "found": "Kênh {{channel}}: {{offset}} ở đầu file, {{fps}} fps",
+    "foundOther": "Kênh {{channel}}: {{fps}} fps",
     "use": "Dùng cho {{name}}",
     "takeOut": "Tắt kênh LTC khỏi nhạc và dạng sóng",
     "apply": "Áp dụng",
@@ -633,6 +634,7 @@
     "dropout": "LTC rớt rồi trở lại đúng chỗ: offset vẫn đúng.",
     "phase": "Biên khung của LTC lệch {{ms}} ms so với biên khung của Cuebo.",
     "unsupported": "{{fps}} fps không phải frame rate Cuebo có: frame rate và offset được giữ nguyên.",
+    "nothingToApply": "Khi giữ kênh LTC, Áp dụng không đổi gì ở file này.",
     "allLtc": "Mọi kênh đều là LTC: nhạc sẽ im."
   },
   "timecodeIn": {

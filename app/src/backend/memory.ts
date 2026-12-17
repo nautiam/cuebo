@@ -395,7 +395,8 @@ export class MemoryBackend implements Backend {
     return { ...analysis, ltcHint };
   }
 
-  async scanLtc(path: string): Promise<LtcReport> {
+  async scanLtc(path: string, signal?: AbortSignal): Promise<LtcReport> {
+    if (signal?.aborted) throw { code: "cancelled", message: "cancelled" } satisfies BackendError;
     const seeded = this.ltcReports.get(path);
     if (seeded) return structuredClone(seeded);
     const seededMedia = this.media.get(path);
@@ -613,6 +614,7 @@ export class MemoryAudio implements AudioPort {
       trackId: null,
       positionSamples: 0,
       sampleRate: 48000,
+      driver: "app",
       ...state,
     };
     for (const handler of [...this.transportHandlers]) handler(full);
@@ -682,5 +684,8 @@ export class MemoryAudio implements AudioPort {
   }
   stopChasing(): void {
     this.sent.push(["stopChasing"]);
+  }
+  setTracks(tracks: EngineTrack[]): void {
+    this.sent.push(["tracks", tracks]);
   }
 }

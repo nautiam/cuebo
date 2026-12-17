@@ -12,6 +12,7 @@ use cpal::{
 };
 
 use crate::engine::{DeviceInfo, OpenDevice, Problem};
+use crate::ltc_out::LtcRenderer;
 use crate::outputs::{Devices, Health, Opened, Renderer};
 use crate::route::MAX_CHANNELS;
 
@@ -165,10 +166,27 @@ macro_rules! with_sample_type {
 /// Frames rendered at a time, so a device buffer of any size needs no allocation.
 const SCRATCH_FRAMES: usize = 4096;
 
-fn build<T: SizedSample + FromSample<f32>>(
+/// What a stream's callback runs: the music, or the LTC of a device beside it.
+trait Render: Send + 'static {
+    fn render(&mut self, out: &mut [f32], heard_at: u64);
+}
+
+impl Render for Renderer {
+    fn render(&mut self, out: &mut [f32], heard_at: u64) {
+        Renderer::render(self, out, heard_at);
+    }
+}
+
+impl Render for LtcRenderer {
+    fn render(&mut self, out: &mut [f32], heard_at: u64) {
+        LtcRenderer::render(self, out, heard_at);
+    }
+}
+
+fn build<T: SizedSample + FromSample<f32>, R: Render>(
     device: &Device,
     config: StreamConfig,
-    mut renderer: Renderer,
+    mut renderer: R,
     health: Arc<Health>,
     epoch: Instant,
 ) -> Result<Stream, cpal::Error> {
@@ -244,80 +262,95 @@ impl Devices for Cpal {
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem> {
-        let host = cpal::default_host();
-        let list_error = |error: cpal::Error| Problem::DeviceOpen(error.to_string());
-        let (device, label) = match name {
-            None => {
-                let device = host.default_output_device().ok_or(Problem::NoDevice)?;
-                let id = device_id(&device);
-                // The default device's own entry in the list, so the name reads the same there.
-                let label = named_devices(&host)
-                    .ok()
-                    .and_then(|devices| {
-                        devices
-                            .into_iter()
-                            .find(|(listed, _)| id.is_some() && device_id(listed) == id)
-                    })
-                    .map(|(_, label)| label)
-                    .unwrap_or_else(|| device_name(&device).trim().to_string());
-                (device, label)
-            }
-            Some(name) => {
-                let devices = named_devices(&host).map_err(list_error)?;
-                if devices.is_empty() {
-                    return Err(Problem::NoDevice);
-                }
-                devices
-                    .into_iter()
-                    .find(|(_, label)| label == name)
-                    .ok_or_else(|| {
-                        Problem::DeviceOpen(format!("no output device is named {name}"))
-                    })?
-            }
-        };
-        let open_error = |error: cpal::Error| Problem::DeviceOpen(error.to_string());
-        let default_rate = device
-            .default_output_config()
-            .map_err(open_error)?
-            .sample_rate();
-        let mut ranges: Vec<_> = device
-            .supported_output_configs()
-            .map_err(open_error)?
-            .collect();
-        let candidates: Vec<Candidate> = ranges
-            .iter()
-            .map(|range| Candidate {
-                channels: range.channels(),
-                format: range.sample_format(),
-                min_rate: range.min_sample_rate(),
-                max_rate: range.max_sample_rate(),
-            })
-            .collect();
-        let (index, rate) = pick_config(&candidates, default_rate).ok_or_else(|| {
-            Problem::DeviceOpen(format!(
-                "no output format the engine can use at {default_rate} Hz"
-            ))
-        })?;
-        let supported = ranges.swap_remove(index).with_sample_rate(rate);
-        let format = supported.sample_format();
-        let config = supported.config();
-        let channels = config.channels;
-        let renderer = make(rate, usize::from(channels));
-        let health = Arc::new(Health::default());
-        let stream = with_sample_type!(format, T => build::<T>(&device, config, renderer, health.clone(), epoch))
-            .map_err(open_error)?;
-        stream.play().map_err(open_error)?;
-        let stream: Box<dyn Any> = Box::new(stream);
-        Ok(Opened {
-            info: OpenDevice {
-                name: label,
-                channels,
-                sample_rate: rate,
-            },
-            health,
-            stream,
-        })
+        open_with(name, epoch, make)
     }
+
+    fn open_ltc(
+        &self,
+        name: &str,
+        epoch: Instant,
+        make: &mut dyn FnMut(u32, usize) -> LtcRenderer,
+    ) -> Result<Opened, Problem> {
+        open_with(Some(name), epoch, make)
+    }
+}
+
+fn open_with<R: Render>(
+    name: Option<&str>,
+    epoch: Instant,
+    make: &mut dyn FnMut(u32, usize) -> R,
+) -> Result<Opened, Problem> {
+    let host = cpal::default_host();
+    let list_error = |error: cpal::Error| Problem::DeviceOpen(error.to_string());
+    let (device, label) = match name {
+        None => {
+            let device = host.default_output_device().ok_or(Problem::NoDevice)?;
+            let id = device_id(&device);
+            // The default device's own entry in the list, so the name reads the same there.
+            let label = named_devices(&host)
+                .ok()
+                .and_then(|devices| {
+                    devices
+                        .into_iter()
+                        .find(|(listed, _)| id.is_some() && device_id(listed) == id)
+                })
+                .map(|(_, label)| label)
+                .unwrap_or_else(|| device_name(&device).trim().to_string());
+            (device, label)
+        }
+        Some(name) => {
+            let devices = named_devices(&host).map_err(list_error)?;
+            if devices.is_empty() {
+                return Err(Problem::NoDevice);
+            }
+            devices
+                .into_iter()
+                .find(|(_, label)| label == name)
+                .ok_or_else(|| Problem::DeviceOpen(format!("no output device is named {name}")))?
+        }
+    };
+    let open_error = |error: cpal::Error| Problem::DeviceOpen(error.to_string());
+    let default_rate = device
+        .default_output_config()
+        .map_err(open_error)?
+        .sample_rate();
+    let mut ranges: Vec<_> = device
+        .supported_output_configs()
+        .map_err(open_error)?
+        .collect();
+    let candidates: Vec<Candidate> = ranges
+        .iter()
+        .map(|range| Candidate {
+            channels: range.channels(),
+            format: range.sample_format(),
+            min_rate: range.min_sample_rate(),
+            max_rate: range.max_sample_rate(),
+        })
+        .collect();
+    let (index, rate) = pick_config(&candidates, default_rate).ok_or_else(|| {
+        Problem::DeviceOpen(format!(
+            "no output format the engine can use at {default_rate} Hz"
+        ))
+    })?;
+    let supported = ranges.swap_remove(index).with_sample_rate(rate);
+    let format = supported.sample_format();
+    let config = supported.config();
+    let channels = config.channels;
+    let renderer = make(rate, usize::from(channels));
+    let health = Arc::new(Health::default());
+    let stream = with_sample_type!(format, T => build::<T, R>(&device, config, renderer, health.clone(), epoch))
+            .map_err(open_error)?;
+    stream.play().map_err(open_error)?;
+    let stream: Box<dyn Any> = Box::new(stream);
+    Ok(Opened {
+        info: OpenDevice {
+            name: label,
+            channels,
+            sample_rate: rate,
+        },
+        health,
+        stream,
+    })
 }
 
 #[cfg(test)]

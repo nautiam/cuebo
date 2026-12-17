@@ -20,6 +20,7 @@ const RUNNING: EngineStatus = {
   mtc: { state: "off", message: null },
   artnet: { state: "off", message: null },
   virtualMidi: true,
+  timecodeIn: { state: "off", rate: null, timecode: null, problem: null, otherTrackId: null },
 };
 
 class EngineBackend extends MemoryBackend {
@@ -55,6 +56,7 @@ class EngineBackend extends MemoryBackend {
     stopChasing: () => {},
     setOscEvents: async () => ({ refused: 0 }),
     onOscCommand: () => () => {},
+    setTracks: () => {},
   };
 
   override async saveSettings(settings: Settings): Promise<void> {
