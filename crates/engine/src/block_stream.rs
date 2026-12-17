@@ -234,7 +234,7 @@ impl BlockStream {
         inner
             .last_target
             .store(inner.target.load(Ordering::Relaxed), Ordering::Relaxed);
-        inner.target.store(target, Ordering::Relaxed);
+        inner.target.store(target, Ordering::Release);
         self.wake();
     }
 
@@ -386,8 +386,9 @@ impl Inner {
         if looping {
             plan[1] = pinned(a, (b - 1).min(last));
         }
+        // The target first: what it was set over is in `last_target` by then.
         for (run, target) in [(2, &self.target), (3, &self.last_target)] {
-            let target = target.load(Ordering::Relaxed);
+            let target = target.load(Ordering::Acquire);
             if target != UNSET {
                 plan[run] = pinned(target, last);
             }

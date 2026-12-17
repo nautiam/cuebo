@@ -849,3 +849,84 @@ fn a_next_tracks_problem_like_the_last_tracks_fault_stays_told() {
     sleep(Duration::from_millis(200));
     assert_eq!(engine.status().problem, Some(Problem::Media(fault)));
 }
+
+/// Running timecode at 30 fps from `from`, as real time passes.
+struct Running {
+    origin: Instant,
+    from: u64,
+    emitted: u64,
+}
+
+impl cuebo_engine::chase::TimecodeSource for Running {
+    fn poll(&mut self, out: &mut Vec<cuebo_engine::chase::TimecodeSample>) {
+        let due = (self.origin.elapsed().as_secs_f64() * 30.0) as u64;
+        while self.emitted <= due {
+            out.push(cuebo_engine::chase::TimecodeSample {
+                at: self.origin + Duration::from_secs_f64(self.emitted as f64 / 30.0),
+                frame: self.from + self.emitted,
+                rate: FrameRate::F30,
+                kind: cuebo_engine::chase::SampleKind::Running,
+            });
+            self.emitted += 1;
+        }
+    }
+
+    fn problem(&self) -> Option<cuebo_engine::chase::InputProblem> {
+        None
+    }
+}
+
+#[test]
+fn a_seek_dropped_while_chasing_leaves_the_waits_after_it() {
+    use cuebo_engine::{chase::ChaseConfig, ChaseMode, Driver};
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let long = wav(dir.path(), "long.wav", 6.0);
+    let (engine, _) = start(StreamConfig {
+        block_frames: 4_096,
+        ahead_seconds: 0.5,
+        ahead_seconds_while_caching: 0.5,
+        behind_seconds: 0.2,
+        ..config(&cache)
+    });
+    engine.load(1, Some(spec("a", &long, 6.0)));
+    engine.play(2);
+    playing_past(&engine, 2, 0);
+    let running = Running {
+        origin: Instant::now(),
+        from: 15,
+        emitted: 0,
+    };
+    engine.set_timecode_in(Some((
+        Box::new(running),
+        ChaseConfig::default(),
+        ChaseMode::Chase,
+    )));
+    wait_for("the chase", || engine.state().driver == Driver::Chase);
+    // Taken back by the app: the seek itself is dropped.
+    engine.seek(3, 24_000);
+    wait_for("the app driving", || engine.state().driver == Driver::App);
+    engine.close_timecode_in();
+    let file = cache.join(&caches(&cache)[0]);
+    std::fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_len(4_096 + 48_000 * 8)
+        .unwrap();
+    // A's blocks will not read: the loop waits its quarter second for them.
+    engine.set_loop(Some(LoopRange {
+        track_id: "a".into(),
+        start_sample: 3 * 48_000,
+        end_sample: 5 * 48_000,
+    }));
+    let sent = Instant::now();
+    // Not a seek, which the wait would rightly give up for.
+    engine.pause(4);
+    wait_for("the pause after the loop", || engine.state().seq == 4);
+    assert!(
+        sent.elapsed() >= Duration::from_millis(200),
+        "{:?}",
+        sent.elapsed()
+    );
+}
