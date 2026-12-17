@@ -73,7 +73,7 @@ Cuebo mở ra màn hình khởi động với hai nút, một ô chọn và mộ
 | **Dạng sóng** (ở giữa) | Track đang chọn, có thước timecode ở trên và dải tổng quan cả track ở dưới. |
 | **Cue kế và thông tin track** (dưới dạng sóng) | Cue kế kèm đếm ngược, rồi file nhạc, thời lượng, định dạng, frame rate, offset và pre-roll của track đang chọn. Nếu thiếu file thì báo ở đây, kèm nút **Chỉ file…**. Mod+T đổi phần thông tin track thành Timeline Breakdown. |
 | **Timecode và cue** (bên phải) | Timecode tại kim phát, frame rate của track, và bên dưới là bảng cue của track đang chọn. |
-| **Điều khiển phát** (dưới cùng) | Cài đặt, về đầu, về cuối, phát hoặc tạm dừng, quay về điểm bắt đầu khi dừng, thanh vị trí, âm lượng nhạc (**OUT**), mức LTC và nút tắt LTC. Ở đầu bên phải có dòng báo khi không có thiết bị âm thanh. |
+| **Điều khiển phát** (dưới cùng) | Cài đặt, về đầu, về cuối, phát hoặc tạm dừng, quay về điểm bắt đầu khi dừng, vòng lặp A–B, Show Mode, thanh vị trí, âm lượng nhạc (**OUT**), mức LTC, nút tắt LTC và đồng hồ mức của khe 1 (xem *Đồng hồ mức*). Ở đầu bên phải có dòng báo khi không có thiết bị âm thanh. |
 
 Tiêu đề cửa sổ là tên dự án. Dấu chấm đứng trước (`• Chưa đặt tên — Cuebo`) nghĩa là có
 thay đổi chưa lưu.
@@ -225,7 +225,7 @@ trở lại làm nhạc, bấm **Dùng lại kênh này làm nhạc**.
 
 | Muốn | Làm thế này |
 |---|---|
-| Dời kim phát | Bấm vào dạng sóng. Kim phát rơi vào khung gần nhất. |
+| Dời kim phát | Bấm vào dạng sóng. Kim phát rơi vào khung gần nhất. Kéo dọc thước timecode để tua. |
 | Cuộn ngang | Lăn con lăn chuột, hoặc vuốt ngang trên bàn di. |
 | Zoom | Giữ Alt (Option trên Mac) rồi lăn con lăn, hoặc chụm hai ngón. Điểm dưới con trỏ đứng yên. |
 | Xem trọn track | Bấm đúp vào thước timecode. |
@@ -248,9 +248,10 @@ thì kim phát và timecode vẫn chạy, trong im lặng, và thanh dưới cù
 | Nút | Phím tắt | Tác dụng |
 |---|---|---|
 | **Về đầu** | `,` | Đưa kim phát về đầu track: đầu pre-roll, nếu track có pre-roll. |
-| **Về cuối** | | Đưa kim phát về cuối track. |
+| **Về cuối** | `.` | Đưa kim phát về cuối track. |
 | **Phát** / **Tạm dừng** | Space | |
 | **Quay về điểm bắt đầu khi dừng** | `R` | Khi bật, tạm dừng sẽ đưa kim phát về chỗ đã bắt đầu phát. Track chạy hết cũng vậy, trừ khi nó giao sang track kế (xem [Khi hết track](#khi-hết-track)). |
+| **Vòng lặp A–B** | `\` | Bật hay tắt vòng lặp; xem [Vòng lặp A–B](#vòng-lặp-ab). |
 | Thanh **Vị trí** | | Kéo để đi trong track. Bên trái là thời gian đã qua, bên phải là thời gian còn lại. |
 
 Bấm Phát khi đang ở cuối track thì track phát lại từ đầu. Chọn track khác thì kim phát
@@ -266,13 +267,51 @@ ghi đủ loại, số và nhãn, kèm số đếm ngược đủ lớn để đ
 mang màu của loại cue. Cả hai đếm theo các cue đang hiện trong bảng, nên khi solo chỉ các
 loại được solo được tính. Tắt chúng bằng **Đếm tới cue kế và từ cue trước** trong Cài đặt > Cue.
 
+### Vòng lặp A–B
+
+Vòng lặp A–B phát đi phát lại một đoạn của track, để tập. Nó thuộc về track đã nạp để phát,
+thường là track đang chọn.
+
+| Muốn | Làm thế này |
+|---|---|
+| Đặt đầu vòng lặp (A) | Bấm `[`. |
+| Đặt cuối vòng lặp (B) | Bấm `]`. |
+| Bật hay tắt vòng lặp | Bấm `\`, hoặc nút vòng lặp ở thanh dưới cùng, ngay sau **Quay về điểm bắt đầu khi dừng**. Nút sáng khi vòng lặp đang chạy. |
+| Dời A hay B | Kéo mép trái hay mép phải của vòng lặp trên thước. |
+
+- `[` và `]` đặt điểm ở đầu khung hình chứa kim phát; trong pre-roll thì ở đầu nhạc. Đặt
+  điểm không tự bật vòng lặp.
+- Không có A thì vòng lặp bắt đầu ở đầu nhạc; không có B thì kết thúc ở cuối track; không có
+  cả hai thì là cả track. B nằm trước A thì hai điểm đổi chỗ, kéo một mép qua mép kia cũng vậy.
+- Vòng lặp dài ít nhất một khung hình và luôn nằm trong track.
+- Trên thước, vòng lặp là một dải nhạt, đậm hơn khi đang chạy. Mép của nó bám vào ranh giới
+  khung hình. Bấm vào trong dải thì kim phát dời tới đó, như bấm vào thước.
+- Khi vòng lặp bật và kim phát tới B, nó nhảy về A, đúng mẫu, không fade. Có thể có tiếng
+  click, như khi tua. Phát từ trước A thì chạy tới B rồi mới lặp; phát từ sau B thì chạy tiếp
+  tới hết mà không lặp. Trong lúc lặp, track không bao giờ chạy tới cuối, nên
+  [việc track làm khi hết](#khi-hết-track) không xảy ra.
+- Timecode nhảy về theo nhạc mỗi vòng: LTC, MIDI Timecode và Art-Net về A, như sau một lần
+  tua. Thông điệp OSC của các cue trong vòng lặp được gửi lại mỗi vòng, theo luật nhảy lùi
+  (xem [Khi nào thông điệp đi](#khi-nào-thông-điệp-đi)).
+- Mỗi track giữ A, B và trạng thái bật tắt của riêng nó trong lúc Cuebo chạy. Vòng lặp không
+  được lưu vào dự án và không là một bước undo; khởi động lại Cuebo thì nó mất.
+- **Show Mode** tắt mọi vòng lặp ngay, nhạc vẫn phát tiếp. Trong lúc Show Mode bật, phím, nút,
+  mép và lệnh OSC của vòng lặp không làm gì. A và B vẫn được giữ: thôi Show Mode rồi bấm `\`
+  là lặp lại được.
+- **Chase** tắt mọi vòng lặp khi bắt đầu. Trong lúc chạy theo, nút bị mờ và báo vòng lặp đang
+  tắt, còn phím, mép và lệnh OSC không làm gì. Thôi chạy theo thì vòng lặp vẫn tắt; bạn tự
+  bật lại.
+- Qua OSC, `/cuebo/abloop` và `/cuebo/abloop/set` làm được các việc này; xem
+  [Lệnh từ máy khác](#lệnh-từ-máy-khác).
+
 ### Timeline Breakdown
 
 Nhấn Mod+T để đặt Timeline Breakdown vào chỗ thông tin track: mỗi loại cue đang hiện một
 làn, theo thứ tự của thanh loại cue, mỗi cue của loại đó là một vạch thẳng hàng với ghim của
 nó trên dạng sóng. Các làn đi theo dạng sóng khi bạn zoom và cuộn, và kim phát chạy qua
-chúng. Bấm vào một vạch để chọn cue đó và đưa kim phát tới nó. Khi solo, chỉ các loại được
-solo có làn. Nhấn Mod+T lần nữa để quay lại thông tin track.
+chúng. Bấm vào một vạch để chọn cue đó và đưa kim phát tới nó. Kéo trên chỗ trống của các
+làn để chọn bằng khung như trên dạng sóng: chỉ cue ở các làn khung chạm được chọn, và Shift
+cộng thêm. Bấm vào chỗ trống của một làn thì không có gì xảy ra. Khi solo, chỉ các loại được solo có làn. Nhấn Mod+T lần nữa để quay lại thông tin track.
 
 ### Chiều cao dạng sóng
 
@@ -432,6 +471,40 @@ Thanh trượt đổi tiếng ngay trong lúc bạn kéo, và giá trị đượ
 dựng không có lõi phát âm thanh, như khi giao diện chạy trong trình duyệt, thanh dưới ghi
 *Bản dựng này chưa có lõi phát âm thanh* và ba điều khiển này bị tắt.
 
+### Đồng hồ mức
+
+*Chưa thử trên máy thật.*
+
+Đồng hồ mức hiện mức đỉnh của từng kênh ra của một khe thiết bị, đúng như lúc nó ra dây: sau
+định tuyến, âm lượng **OUT**, mức LTC, **Tắt** và **Mono**. Dùng nó để thấy nhạc và timecode
+ra đúng kênh bạn định, và không kênh nào bị cắt.
+
+- **Thanh dưới cùng:** một đồng hồ mảnh cho khe 1, mỗi kênh một vạch, ở bên phải sau các nút
+  LTC. Đồng hồ này không ghi tên kênh.
+- **Cài đặt > Đầu ra âm thanh:** một đồng hồ cho khe 1 dưới các kênh của nó, có tên thứ mỗi
+  kênh phát (*Trái*, *Phải*, *Mono*, *LTC*, *Tắt*), và một đồng hồ cho **Khe 2** và **Khe 3**
+  dưới các kênh của khe khi khe đang bật.
+
+Cách đọc:
+
+- Mỗi vạch chạy từ −60 dBFS ở bên trái tới 0 dBFS ở bên phải, có vạch chia ở −18, −6 và
+  0 dBFS. Dưới −60 dBFS thì vạch trống. LTC ở mức ban đầu, −18 dBFS, chạm vạch chia đầu.
+- Vạch lên ngay và tụt 20 dB mỗi giây. Một dấu mảnh đứng ở đỉnh cao nhất trong 1,5 giây, rồi
+  tụt cùng tốc độ.
+- Đèn tròn ở bên phải vạch chuyển đỏ khi một đỉnh chạm 0 dBFS, đỉnh thang: tiếng ở kênh đó bị
+  cắt. Đèn đỏ tới khi bạn nhấp vào nó. Mỗi kênh có đèn riêng.
+- Kênh **Tắt** luôn trống. Kênh **Mono** hiện nhạc như lúc ra dây, trái và phải cộng lại rồi
+  chia đôi.
+- Khe chưa mở được thiết bị thì đồng hồ mờ đi và ghi *Không có thiết bị*. Khi ấy khe 1 vẫn
+  chạy, vì Cuebo phát im lặng theo đồng hồ riêng: có thể kiểm định tuyến trước khi cắm thiết
+  bị. Khe 2 hay 3 để các kênh trống tới khi thiết bị của nó mở.
+- Khe đặt cùng thiết bị với khe 1 hiện đồng hồ của khe 1.
+- Đồng hồ được đọc khoảng 30 lần mỗi giây, và chỉ khi có một đồng hồ trên màn hình. Cửa sổ bị
+  ẩn thì đồng hồ dừng.
+
+Ở bản dựng không có lõi phát âm thanh, như khi giao diện chạy trong trình duyệt, đồng hồ ghi
+*Không có thiết bị* và không chạy.
+
 ### Timecode
 
 **Cài đặt > Timecode** có một nhóm cho mỗi đường ra.
@@ -544,7 +617,8 @@ track khác, nhóm này ghi *Timecode vào thuộc track …* và Cuebo đứng 
 Khi đang Chase, nút **Phát** và phím Space đổi thành **Thôi chạy theo**. Bấm vào thì
 Cuebo về **Follow**, và **Chế độ** trong Cài đặt cũng chuyển sang **Follow**; nhạc dừng, và
 sau đó Phát lại dùng như thường. Muốn chạy theo lại thì chọn **Chase**. Thanh dưới cùng ghi
-**Đang chạy theo** trong lúc chạy theo.
+**Đang chạy theo** trong lúc chạy theo. Chase tắt [vòng lặp A–B](#vòng-lặp-ab), và sau đó
+vòng lặp vẫn tắt.
 
 Timecode Cuebo gửi ra (LTC, MTC, Art-Net) vẫn được tạo từ vị trí của chính Cuebo, nên bàn ở
 phía sau thấy đồng hồ đều ngay cả khi nguồn rung. Nhờ vậy Cuebo làm cầu nối: LTC vào từ bàn
@@ -721,8 +795,9 @@ Show Mode. **Đặt lại mặc định** đưa mục này về trống.
 
 ### Lệnh từ máy khác
 
-Cuebo nhận các thông điệp OSC sau. Không cái nào làm đổi dự án, nên cái nào cũng dùng được
-trong Show Mode. Khi chưa mở dự án nào thì chúng không làm gì.
+Cuebo nhận các thông điệp OSC sau. Không cái nào làm đổi dự án, nên chúng dùng được cả trong
+Show Mode, trừ hai lệnh của vòng lặp A–B, mà Show Mode và lúc chạy theo bỏ qua. Khi chưa mở
+dự án nào thì chúng không làm gì.
 
 | Địa chỉ | Tham số | Việc |
 |---|---|---|
@@ -736,6 +811,8 @@ trong Show Mode. Khi chưa mở dự án nào thì chúng không làm gì.
 | `/cuebo/track/select` | số từ 1, hoặc tên | Chọn track đó |
 | `/cuebo/track/next`, `/cuebo/track/prev` | không | Track kế hoặc track trước |
 | `/cuebo/chase/stop` | không | Thôi chạy theo |
+| `/cuebo/abloop` | không, hoặc `0` / `1` (cả `false` / `true`) | Không tham số thì bật hay tắt [vòng lặp A–B](#vòng-lặp-ab) của track đã nạp; `0` là tắt, `1` là bật |
+| `/cuebo/abloop/set` | hai số: A và B, tính bằng giây từ đầu nhạc, không âm | Đặt A và B cho vòng lặp của track đã nạp rồi bật nó; B trước A thì đổi chỗ; cả hai bằng hoặc sau cuối track thì bị bỏ qua |
 
 - Cue được tìm theo số trước (5.0 là cue 5), rồi theo nhãn. Cue của loại bị ẩn trên track đang
   chọn không được tìm thấy. Không có thì một dòng báo cho bạn.
@@ -747,7 +824,8 @@ trong Show Mode. Khi chưa mở dự án nào thì chúng không làm gì.
 
 Trong Show Mode, ô OSC và COMMAND không sửa được, và các đích, giao diện, cổng và **Máy được
 phép gửi** của Cài đặt > OSC bị khóa, cùng với **Gửi OSC** và **Nghe lệnh**. Thông điệp của
-các cue vẫn đi, **Tắt OSC** vẫn dùng được, và mọi lệnh gửi tới cũng vậy.
+các cue vẫn đi, **Tắt OSC** vẫn dùng được, và các lệnh gửi tới cũng vậy, trừ `/cuebo/abloop`
+và `/cuebo/abloop/set`, bị bỏ qua.
 
 ### Khi mở một dự án
 
@@ -972,6 +1050,9 @@ Khi nó bật, **không gì trong dự án đổi được**:
 - Không đổi hay nạp được loại cue và template, và không nhập được gì.
 - Undo và redo không làm gì.
 
+Bật Show Mode cũng tắt [vòng lặp A–B](#vòng-lặp-ab), và vòng lặp bị khóa trong lúc Show Mode
+bật.
+
 Những việc này vẫn chạy: Phát, Tạm dừng, thanh vị trí và dời kim phát, đi tới cue (các phím
 cue, **Tới cue**), chọn track, **Quay về điểm bắt đầu khi dừng**, Timeline Breakdown, Lưu, mở
 dự án và Cài đặt (để vẫn sửa được thiết bị âm thanh giữa buổi diễn). Chọn track và cue, và
@@ -1058,9 +1139,15 @@ cue. Cue có fade kèm một tam giác mờ chạy từ cue tới hết fade.
 
 - **Chọn:** bấm vào ghim. Cmd/Ctrl-bấm để thêm cue vào vùng chọn hoặc bỏ ra; Shift-bấm
   để chọn mọi cue từ cue bấm trước tới cue này. Bấm vào chỗ trống trên dạng sóng thì kim
-  phát dời tới đó và vùng chọn được bỏ.
+  phát dời tới đó và vùng chọn được bỏ; nếu đang giữ Shift thì chỉ dời kim phát, vùng chọn
+  giữ nguyên.
+- **Chọn bằng khung:** kéo trên chỗ trống của dạng sóng. Một khung mờ đi theo con trỏ; thả
+  chuột thì các cue có ghim nằm trong khung được chọn, thay cho vùng chọn cũ; giữ Shift để
+  cộng thêm vào vùng chọn. Khung dừng ở mép dạng sóng, và Escape bỏ khung mà không đổi vùng
+  chọn. Dời chưa tới 4 px là một cú bấm. Chọn bằng khung vẫn dùng được trong Show Mode.
 - **Dời:** kéo ghim. Mọi cue đang chọn dời cùng một số khung; cả nhóm dừng lại khi cue
-  đầu chạm đầu nhạc hoặc cue cuối chạm cuối nhạc. Kim phát đi theo cue đang kéo; giữ Ctrl
+  đầu chạm đầu nhạc hoặc cue cuối chạm cuối nhạc, hoặc khi một cue nối tiếp bị đẩy theo chạm
+  cuối nhạc. S và Alt+← / Alt+→ cũng dừng ở đó. Kim phát đi theo cue đang kéo; giữ Ctrl
   trong lúc kéo để làm ngược lại. Lần kéo bị hệ thống hủy (chẳng hạn cửa sổ khác giành con
   trỏ) thì cue và kim phát về chỗ cũ.
 - **Sao chép:** giữ Alt/Option khi bắt đầu kéo. Cue cũ ở yên, các bản sao được chọn.
@@ -1079,7 +1166,16 @@ cue tại hoặc ngay trước kim phát được đánh dấu, và khi đang ph
   trị cũ. Tab và Shift+Tab áp dụng rồi sang ô kế hoặc ô trước; mũi tên lên xuống áp dụng
   rồi sang cùng ô ở dòng trên hoặc dưới. Nếu Cuebo không dùng được điều bạn gõ, ô vẫn mở
   và báo lý do. Bấm ra ngoài ô thì giá trị dùng được được giữ, giá trị không dùng được bị
-  bỏ. Ô TIME và LOẠI CUE không sửa ở đây. Cue của loại đã khóa không sửa được.
+  bỏ. Ô LOẠI CUE không sửa ở đây. Cue của loại đã khóa không sửa được.
+- **TIME** nhận timecode như bảng đang hiện, đã cộng offset của track: `HH:MM:SS:FF`, dùng
+  `;` trước số khung cũng được. Cuebo trừ offset, dời cue tới đó như khi kéo ghim, sắp lại
+  bảng và giữ cue đang chọn; mỗi lần là một bước undo. Giờ trước đầu track, sau cuối track,
+  hay một số khung mà drop-frame bỏ qua thì bị từ chối kèm lý do; giờ làm một cue nối tiếp
+  của cue này rơi sau cuối track cũng bị từ chối. Khi Cuebo chưa biết độ dài của nhạc (file
+  mất hoặc không đọc được), nó không biết đâu là cuối: giờ muộn hơn vẫn được nhận, như khi kéo
+  ghim. Giờ của cue nối tiếp lấy theo cue nó đi
+  sau, nên ô TIME của nó không sửa được. Mũi tên lên xuống đi từ ô TIME sang ô TIME theo thứ
+  tự mới của bảng, bỏ qua các cue nối tiếp; Tab sang ô đầu của dòng.
 - **CUE** nhận số như `12` hoặc `12.5`. Gõ `10+1` để đánh số cue này là 10 và các cue cùng
   loại phía dưới là 11, 12…; khi đang chọn nhiều dòng thì các cue đang chọn được đánh số,
   theo thứ tự thời gian.
@@ -1395,6 +1491,9 @@ Cài đặt được lưu ngay khi bạn đổi và dùng chung cho mọi dự �
 | Shift+← / Shift+→ | Dời kim phát mười khung |
 | Mod+← / Mod+→ | Dời kim phát năm giây |
 | `,` | Về đầu track |
+| `.` | Về cuối track |
+| `[` / `]` | Đặt đầu (A) / cuối (B) của vòng lặp A–B tại kim phát |
+| `\` | Bật hoặc tắt vòng lặp A–B |
 | `<` / `>` | Track trước / track sau |
 | `R` | Bật hoặc tắt quay về điểm bắt đầu khi dừng |
 | Mod+N | Track mới |
@@ -1439,8 +1538,10 @@ nó có tác dụng ngay. **Delete** hoặc **Backspace** khi phím đang chờ 
 cạnh) gỡ phím và để hành động không có phím; **Escape**, hay bấm ra chỗ khác, thôi chờ và
 không đổi gì.
 
-- **Đổi được gì:** Phát / Tạm dừng, hai phím di chuyển, cue trước và cue kế, về đầu, track
-  trước và track sau, quay về điểm bắt đầu khi dừng, bật hoặc tắt Show Mode và mở hoặc đóng cửa sổ video (cả hai lúc đầu chưa có phím), bật hoặc tắt Media Line-Up, đưa cue về kim phát, nhãn, fade, và mười
+- **Đổi được gì:** Phát / Tạm dừng, hai phím di chuyển, cue trước và cue kế, về đầu, về cuối,
+  A, B và bật tắt của vòng lặp, track trước và track sau, quay về điểm bắt đầu khi dừng, bật
+  hoặc tắt Show Mode và mở hoặc đóng cửa sổ video (cả hai lúc đầu chưa có phím), bật hoặc tắt
+  Media Line-Up, đưa cue về kim phát, nhãn, fade, và mười
   phím thả cue của mười loại đầu. Mỗi ô nhận một phím, kèm Shift cũng được, nhưng không nhận
   tổ hợp với Ctrl, Cmd hay Alt. Riêng Media Line-Up thì ngược lại: nó nhận Ctrl (Cmd trên Mac)
   kèm một chữ cái, và chỉ nhận như vậy.

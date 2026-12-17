@@ -10,8 +10,12 @@ const NOT_TYPES: Record<string, readonly string[]> = {
   "backend/memory.ts": ["ref"],
   "document/tracks.ts": ["keep", "next", "old"],
   "exchange/importMap.ts": ["target", "skipped"],
+  "meters/MeterStrip.tsx": ["hold"],
+  "meters/useMeters.ts": ["document"],
   "panels/TrackDialog.tsx": ["draft", "old"],
   "panels/VideoSlotRow.tsx": ["media", "draft"],
+  "timeline/LineUpLanes.tsx": ["media"],
+  "timeline/marquee.tsx": ["element"],
   "video/VideoView.tsx": ["media"],
 };
 

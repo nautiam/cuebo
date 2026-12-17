@@ -38,11 +38,13 @@ async function showTimeline(doc: ProjectDocument = sampleProject(["/music/song.w
   return { onSeek, wave };
 }
 
-test("a click seeks to the nearest frame boundary", async () => {
+test("a click seeks to the nearest frame boundary; dragging on the ruler scrubs", async () => {
   const { onSeek, wave } = await showTimeline();
   fireEvent.pointerDown(wave, { button: 0, clientX: 101 });
+  fireEvent.pointerUp(window, { clientX: 101 });
   // 363600 samples is 227.25 frames in.
   expect(onSeek).toHaveBeenLastCalledWith(363200);
+  fireEvent.pointerDown(screen.getByTestId("timeline-ruler"), { button: 0, clientX: 101 });
   fireEvent.pointerMove(window, { clientX: 400 });
   expect(onSeek).toHaveBeenLastCalledWith(1440000);
   fireEvent.pointerMove(window, { clientX: 5000 });
@@ -61,6 +63,7 @@ test("a click in the pre-roll seeks before the start of the audio", async () => 
   if (track) track.preRollSeconds = 5;
   const { onSeek, wave } = await showTimeline(doc);
   fireEvent.pointerDown(wave, { button: 0, clientX: 0 });
+  fireEvent.pointerUp(window, { clientX: 0 });
   expect(onSeek).toHaveBeenLastCalledWith(-240000);
 });
 
@@ -96,6 +99,7 @@ test("dragging the overview box scrolls the view", async () => {
   fireEvent.pointerUp(window, { clientX: 300 });
   expect(box.style.left).toBe("200px");
   fireEvent.pointerDown(wave, { button: 0, clientX: 0 });
+  fireEvent.pointerUp(window, { clientX: 0 });
   expect(onSeek).toHaveBeenLastCalledWith(720000);
 });
 
@@ -136,6 +140,7 @@ test("wheel events that arrive before the next paint add up", async () => {
   });
   // Three steps of e: 3600 / e^3 samples per pixel, so 800 px in is 143389 samples.
   fireEvent.pointerDown(wave, { button: 0, clientX: 800 });
+  fireEvent.pointerUp(window, { clientX: 800 });
   expect(onSeek).toHaveBeenLastCalledWith(144000);
 });
 
@@ -270,4 +275,63 @@ test("choosing one cue draws only a few pins again", async () => {
   act(() => useDocument.getState().selectCues(["c10"], "c10"));
   expect(document.querySelector('[data-cue-id="c10"]')?.getAttribute("aria-pressed")).toBe("true");
   expect(format.mock.calls.length).toBeLessThan(10);
+});
+
+test("the loop is drawn over the ruler, and its edges move A and B", async () => {
+  const { setLoopPoint, loopFor } = await import("../transport/loop");
+  const { setShowMode } = await import("../show/showMode");
+  await showTimeline();
+  const id = useDocument.getState().selectedTrackId ?? "";
+  expect(screen.queryByTestId("timeline-loop")).toBeNull();
+  act(() => {
+    setLoopPoint(id, "a", 10);
+    setLoopPoint(id, "b", 20);
+  });
+  const band = screen.getByTestId("timeline-loop");
+  // 3600 samples a pixel: 10 s is 133.3 px in, and the loop as wide.
+  expect(Number.parseFloat(band.style.left)).toBeCloseTo(133.33, 1);
+  expect(Number.parseFloat(band.style.width)).toBeCloseTo(133.33, 1);
+  fireEvent.pointerDown(screen.getByTestId("loop-edge-b"), { button: 0, clientX: 400 });
+  expect(loopFor(id)).toMatchObject({ a: 10, b: 30 });
+  // Past A, the edge carries A along instead, on a frame boundary.
+  fireEvent.pointerMove(window, { clientX: 50 });
+  fireEvent.pointerUp(window, { clientX: 50 });
+  expect(loopFor(id).a).toBeCloseTo(113 / 30, 6);
+  expect(loopFor(id).b).toBe(30);
+  await act(() => setShowMode(true));
+  expect(screen.queryByTestId("loop-edge-a")).toBeNull();
+  await act(() => setShowMode(false));
+});
+
+test("an engine's loop is drawn on only once it plays it, and the edge being dragged leads", async () => {
+  const { setLoopPoint, setLoopOn, useLoops } = await import("../transport/loop");
+  await showTimeline();
+  const id = useDocument.getState().selectedTrackId ?? "";
+  act(() => {
+    useLoops.setState({ engine: true });
+    setLoopPoint(id, "a", 10);
+    setLoopPoint(id, "b", 20);
+    setLoopOn(id, true);
+  });
+  const band = () => screen.getByTestId("timeline-loop");
+  // Asked for, but the engine plays no loop: not drawn as playing.
+  expect(band().dataset.on).toBeUndefined();
+  act(() => useLoops.setState({ heard: { trackId: id, startSeconds: 10, endSeconds: 20.5 } }));
+  expect(band().dataset.on).toBe("true");
+  expect(Number.parseFloat(band().style.width)).toBeCloseTo(140, 1);
+  // While B is dragged the band follows the pointer, not the engine's last word.
+  fireEvent.pointerDown(screen.getByTestId("loop-edge-b"), { button: 0, clientX: 400 });
+  expect(Number.parseFloat(band().style.width)).toBeCloseTo(266.67, 1);
+  fireEvent.pointerUp(window, { clientX: 400 });
+  expect(Number.parseFloat(band().style.width)).toBeCloseTo(140, 1);
+  act(() => useLoops.setState({ engine: false, heard: null }));
+});
+
+test("a loop on over the whole track, with no A or B, is drawn and has its edges", async () => {
+  const { setLoopOn } = await import("../transport/loop");
+  await showTimeline();
+  const id = useDocument.getState().selectedTrackId ?? "";
+  act(() => setLoopOn(id, true));
+  expect(Number.parseFloat(screen.getByTestId("timeline-loop").style.left)).toBeCloseTo(0, 1);
+  expect(screen.getByTestId("loop-edge-b")).not.toBeNull();
 });

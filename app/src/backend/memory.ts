@@ -1,5 +1,6 @@
 import { tidyVisibility, withVisibilityFields } from "../document/visibility";
 import { parseCell } from "../osc/syntax";
+import { exactFps } from "../timecode/timecode";
 import {
   type AudioDevice,
   type AudioExportDone,
@@ -16,6 +17,7 @@ import {
   type EngineTransportState,
   fileNameOf,
   joinPath,
+  type LoopRange,
   LTC_SLOT_COUNT,
   type LtcHint,
   type LtcReport,
@@ -30,6 +32,7 @@ import {
   type ProjectDocument,
   SEMICOLON_REFUSED,
   type Settings,
+  type SlotLevels,
   type Table,
   type TableWriteOptions,
   type TemplateType,
@@ -566,6 +569,9 @@ export const MEMORY_STATUS: EngineStatus = {
  * A playback engine the test moves by hand: it answers with the lists and the status it was
  * given, tells what the interface sent it, and says what the test makes it say.
  */
+const KNOWN_FRAME_RATES = new Set(["24", "25", "29.97", "30"]);
+const RECENT_TRACKS = 8;
+
 export class MemoryAudio implements AudioPort {
   outputs: AudioDevice[] = [];
   inputs: AudioInputDevice[] = [];
@@ -581,6 +587,11 @@ export class MemoryAudio implements AudioPort {
   private current: EngineStatus = structuredClone(MEMORY_STATUS);
   private statusHandlers = new Set<(status: EngineStatus) => void>();
   private transportHandlers = new Set<(state: EngineTransportState) => void>();
+  /** The loop the engine holds, as the interface sent it; none is kept while chasing. */
+  loop: LoopRange | null = null;
+  private chasing = false;
+  private heard: { trackId: string | null; positionSamples: number } | null = null;
+  private seeked = false;
 
   /** How many times the interface asked to stop chasing. */
   stopChasingCount(): number {
@@ -627,11 +638,45 @@ export class MemoryAudio implements AudioPort {
       positionSamples: 0,
       sampleRate: 48000,
       driver: "app",
+      loop: null,
       heardAtMs: null,
       ...state,
     };
+    if (!("loop" in state)) this.playLoop(full);
     if (!("heardAtMs" in state)) full.heardAtMs = full.status === "playing" ? Date.now() : null;
+    this.playing = full.status === "playing";
+    this.heard = { trackId: full.trackId, positionSamples: full.positionSamples };
+    this.seeked = false;
     for (const handler of [...this.transportHandlers]) handler(full);
+  }
+
+  // As the engine does: crossing B while playing goes back to A; a seek past B plays on.
+  private playLoop(state: EngineTransportState): void {
+    // Timecode coming in ends the loop, and it stays ended after the chase.
+    this.chasing = state.driver === "chase";
+    if (this.chasing) this.loop = null;
+    const span = state.trackId === null ? null : this.span(state.trackId);
+    if (!span) return;
+    const { a, b, rate } = span;
+    state.loop = { startSeconds: a / rate, endSeconds: b / rate };
+    const before = this.heard?.trackId === state.trackId ? this.heard.positionSamples : null;
+    const crossed = !this.seeked && before !== null && before < b && state.positionSamples >= b;
+    if (state.status === "playing" && crossed) {
+      state.positionSamples = a + ((state.positionSamples - b) % (b - a));
+    }
+  }
+
+  // The span the core plays, in samples of the track: ordered, inside it, at least a frame.
+  private span(trackId: string): { a: number; b: number; rate: number } | null {
+    const loop = this.loop;
+    const track = this.known().get(trackId);
+    if (!loop || loop.trackId !== trackId || !track) return null;
+    const rate = track.sampleRate;
+    const [x, y] = [Math.round(loop.startSeconds * rate), Math.round(loop.endSeconds * rate)];
+    const a = Math.max(Math.min(x, y), 0);
+    const b = Math.min(Math.max(x, y), track.frames);
+    const [num, den] = exactFps(track.frameRate);
+    return b > a && (b - a) * num >= rate * den ? { a, b, rate } : null;
   }
 
   /** An OSC command comes in, as the shell would tell it. */
@@ -677,15 +722,19 @@ export class MemoryAudio implements AudioPort {
   }
   load(seq: number, track: EngineTrack | null): void {
     this.sent.push(["load", seq, track]);
+    this.playing = false;
   }
   play(seq: number): void {
     this.sent.push(["play", seq]);
+    this.playing = true;
   }
   pause(seq: number): void {
     this.sent.push(["pause", seq]);
+    this.playing = false;
   }
   seek(seq: number, positionSamples: number): void {
     this.sent.push(["seek", seq, positionSamples]);
+    this.seeked = true;
   }
   setReturnToStart(seq: number, enabled: boolean): void {
     this.sent.push(["returnToStart", seq, enabled]);
@@ -701,5 +750,103 @@ export class MemoryAudio implements AudioPort {
   }
   setTracks(tracks: EngineTrack[]): void {
     this.sent.push(["tracks", tracks]);
+  }
+
+  /** Every `watchMeters` call, in order. */
+  meterWatches: boolean[] = [];
+  private meterHandlers = new Set<(slots: SlotLevels[]) => void>();
+  private meterTimer: ReturnType<typeof setInterval> | null = null;
+  private meterLevels: SlotLevels[] | null = null;
+  private playing = false;
+
+  /** One report now, as the shell would send it, watched or not. */
+  emitMeters(slots: SlotLevels[]): void {
+    for (const handler of [...this.meterHandlers]) handler(structuredClone(slots));
+  }
+
+  /** What the meters say from now on; null goes back to the made-up levels. */
+  setMeterLevels(slots: SlotLevels[] | null): void {
+    this.meterLevels = slots ? structuredClone(slots) : null;
+  }
+
+  // Music near −6 dBFS on the first two channels and LTC near −12 dBFS on the rest, while playing.
+  private madeUpLevels(): SlotLevels[] {
+    const music = this.playing ? 0.5 : 0;
+    const ltc = this.playing ? 0.25 : 0;
+    const channels = this.current.device?.channels ?? 2;
+    const slots: SlotLevels[] = [
+      {
+        slot: 1,
+        live: false,
+        peaks: Array.from({ length: channels }, (_, at) => (at < 2 ? music : ltc)),
+      },
+    ];
+    this.current.ltcSlots?.forEach((info, index) => {
+      if (info.state === "off") return;
+      const count = info.device?.channels ?? info.lastChannels ?? 2;
+      slots.push({ slot: (index + 2) as 2 | 3, live: false, peaks: Array(count).fill(ltc) });
+    });
+    return slots;
+  }
+
+  async watchMeters(on: boolean): Promise<void> {
+    this.meterWatches.push(on);
+    if (!on) {
+      if (this.meterTimer) clearInterval(this.meterTimer);
+      this.meterTimer = null;
+      return;
+    }
+    this.meterTimer ??= setInterval(() => {
+      const slots = this.meterLevels ? structuredClone(this.meterLevels) : this.madeUpLevels();
+      for (const handler of [...this.meterHandlers]) handler(slots);
+    }, 1000 / 30);
+  }
+  onMeters(listener: (slots: SlotLevels[]) => void): () => void {
+    this.meterHandlers.add(listener);
+    return () => this.meterHandlers.delete(listener);
+  }
+
+  async setLoop(range: LoopRange | null): Promise<void> {
+    if (range) {
+      const times = [range.startSeconds, range.endSeconds];
+      if (!times.every((time) => Number.isFinite(time) && time >= 0)) {
+        throw { code: "invalid", message: "a loop time is not a time" } satisfies BackendError;
+      }
+      const track = this.known().get(range.trackId);
+      if (!track) {
+        throw { code: "invalid", message: "the engine has no such track" } satisfies BackendError;
+      }
+      if (times.some((time) => Math.round(time * track.sampleRate) > track.frames)) {
+        const message = "a loop time is past the end of the track";
+        throw { code: "invalid", message } satisfies BackendError;
+      }
+    }
+    this.sent.push(["loop", range]);
+    if (!this.chasing) this.loop = range ? { ...range } : null;
+  }
+
+  // As the shell: the last show list, and the last few tracks loaded or promised next, newest
+  // first; a frame rate the engine does not know is no track.
+  private known(): Map<string, EngineTrack> {
+    const known = new Map<string, EngineTrack>();
+    const recent: EngineTrack[] = [];
+    let show: EngineTrack[] = [];
+    for (const [name, ...args] of this.sent) {
+      const track = (
+        name === "load" ? args[1] : name === "next" ? args[0] : null
+      ) as EngineTrack | null;
+      if (track) recent.push(track);
+      if (name === "tracks") show = args[0] as EngineTrack[];
+    }
+    const takes = (track: EngineTrack) => KNOWN_FRAME_RATES.has(track.frameRate);
+    for (const track of show.filter(takes)) known.set(track.id, track);
+    const seen = new Set<string>();
+    const last = recent
+      .reverse()
+      .filter((track) => takes(track) && !seen.has(track.id) && seen.add(track.id))
+      .slice(0, RECENT_TRACKS)
+      .reverse();
+    for (const track of last) known.set(track.id, track);
+    return known;
   }
 }

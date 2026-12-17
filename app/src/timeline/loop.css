@@ -1,0 +1,31 @@
+.timeline-loop {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgb(76 141 255 / 14%);
+  box-shadow:
+    inset 1px 0 var(--accent),
+    inset -1px 0 var(--accent);
+  pointer-events: none;
+}
+
+.timeline-loop[data-on="true"] {
+  background: rgb(76 141 255 / 28%);
+}
+
+.timeline-loop-edge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: ew-resize;
+  pointer-events: auto;
+}
+
+.timeline-loop-a {
+  left: -4px;
+}
+
+.timeline-loop-b {
+  right: -4px;
+}

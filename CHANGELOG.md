@@ -35,6 +35,43 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - The key can be changed in Settings > Shortcuts; it takes Ctrl or Cmd with a letter.
 - There is no balance of the sound between the slots yet.
 
+**Level meters** (2026-12-17)
+
+- **Level meters** show the peak of every output channel of a device slot, as it goes out
+  after the routing, the volume, Mute, Mono and the LTC level: a thin one for slot 1 on the
+  bottom bar, and one with the channel names for each slot switched on in Settings > Audio
+  Output. The scale runs from -60 to 0 dBFS with marks at -18, -6 and 0; the peak mark holds
+  for 1.5 s, and the bar and the mark fall 20 dB a second.
+- A red light shows that a channel reached 0 dBFS, and stays on until it is clicked.
+- With no device open the meter is dimmed and says *No device*; slot 1 still moves on the
+  silent clock, so the routing can be checked before the device is plugged in.
+- The meters are read about 30 times a second, and only while one is on screen.
+
+**A–B loop and quicker cue editing** (2026-12-17)
+
+- **A–B loop**, to rehearse a part of a track: `[` sets A and `]` sets B at the playhead, on a
+  frame boundary; `\` or a new button on the bottom bar turns the loop on and off. On the
+  ruler the loop is a band whose edges can be dragged. The music jumps from B back to A on
+  the sample, and LTC, MIDI Timecode and Art-Net jump with it; the OSC of the cues in the loop
+  goes again each time. A loop is at least one frame, stays inside the track, and swaps A and
+  B when B comes first. Each track has its own, for the session only: it is not saved.
+- Show Mode turns every loop off and locks it; a chase turns it off too, and it stays off
+  afterwards.
+- OSC: `/cuebo/abloop` turns the loop of the loaded track on or off (no argument), or sets it
+  (`0` or `1`); `/cuebo/abloop/set a b` sets A and B in seconds and turns it on. Show Mode and
+  a chase ignore them.
+- **Go to End** has a key, `.`. It, and the three loop keys, can be changed in Settings >
+  Shortcuts.
+- **TIME** in the cue list can be typed, as the list shows it, with the track's offset. The cue
+  moves there with its follow-on cues, as one undo step. A time before the start or after the
+  end of the track, or one that would carry a follow-on cue past the end, is refused with the
+  reason. A follow-on cue's own TIME cannot be typed.
+- **Select cues with a box**: drag across the empty waveform, or across the empty lanes of the
+  Timeline Breakdown; Shift adds to the selection, Escape drops the box. Dragging along the
+  ruler scrubs the playhead. A Shift-click on the empty waveform moves the playhead and keeps
+  the selection.
+- Dragging a pin, Alt+arrow and `S` stop where a follow-on cue would pass the end of the track.
+
 **Video** (2026-12-17)
 
 - **Settings > Video**: the **Notes Overlay** (on or off, text size 12 to 200 px, shrink to
@@ -454,7 +491,7 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   by someone else could make the computer log in to a server of their choosing. Undoing
   a relink does not bring such a path back as readable.
 - The app window loads only its own bundled files (a strict Content-Security-Policy; the
-  video server's address is the one addition, for video). Beyond 39 of Cuebo's 41 commands
+  video server's address is the one addition, for video). Beyond 41 of Cuebo's 43 commands
   it may only listen to window events, set the window title, close the window, and show the
   open and save dialogs. The video window may only listen to events and call its own two
   commands (its state and full screen); it can change nothing in the project.

@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use cuebo_engine::chase::TimecodeSource;
 use cuebo_engine::chase::{ChaseConfig, ChaseState, InputProblem, SampleKind, TimecodeSample};
 use cuebo_engine::{
-    ArtnetConfig, ArtnetTarget, ChaseMode, Driver, Engine, EngineEvent, InProblem, Loader, Media,
-    MediaError, MediaInfo, PacketSink, Status, TrackSpec, TransportState,
+    ArtnetConfig, ArtnetTarget, ChaseMode, Driver, Engine, EngineEvent, InProblem, Loader,
+    LoopRange, Media, MediaError, MediaInfo, PacketSink, Status, TrackSpec, TransportState,
 };
 use timecode::FrameRate;
 
@@ -420,6 +420,38 @@ fn transport_commands_while_chasing_stop_it_and_are_answered() {
     sleep(Duration::from_millis(500));
     assert_eq!(engine.state().status, Status::Paused, "no longer chasing");
     assert!(engine.status().timecode_in.is_some(), "still followed");
+}
+
+#[test]
+fn no_loop_while_chasing() {
+    let (engine, _) = start();
+    let range = || {
+        Some(LoopRange {
+            track_id: "a".into(),
+            // The sender starts 5 s into the track.
+            start_sample: u64::from(SR) * 11 / 2,
+            end_sample: u64::from(SR) * 6,
+        })
+    };
+    engine.set_loop(range());
+    wait_until("the loop", 1.0, || engine.state().loop_range.is_some());
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    wait_until("no loop", 1.0, || engine.state().loop_range.is_none());
+    wait_status(&engine, Status::Playing);
+    engine.set_loop(range());
+    // The chase plays on past B.
+    wait_until("past B", 3.0, || {
+        engine.state().position_samples > i64::from(SR) * 13 / 2
+    });
+    assert_eq!(engine.state().loop_range, None);
+    // After the chase the loop stays off.
+    engine.stop_chasing();
+    wait_until("the app driving", 1.0, || {
+        engine.state().driver == Driver::App
+    });
+    sleep(Duration::from_millis(100));
+    assert_eq!(engine.state().loop_range, None);
 }
 
 #[test]

@@ -2,7 +2,14 @@ import { expect, test, vi } from "vitest";
 import { shownTypes } from "../document/cueQueries";
 import { readFixture } from "../test/fixtures";
 import { MemoryAudio, MemoryBackend } from "./memory";
-import { type AudioExportRequest, DEFAULT_SETTINGS, type ProjectDocument } from "./port";
+import {
+  type AudioExportRequest,
+  DEFAULT_SETTINGS,
+  type EngineTrack,
+  type EngineTransportState,
+  type ProjectDocument,
+  type SlotLevels,
+} from "./port";
 
 const doc: ProjectDocument = {
   tracks: [
@@ -295,6 +302,164 @@ test("MemoryAudio moves one LTC slot and tells the interface, leaving the other 
   expect(heard).toHaveLength(2);
   audio.setLtcSlotState(0, { state: "off", device: null });
   expect((await audio.status()).ltcSlots?.[1]?.state).toBe("lost");
+});
+
+test("MemoryAudio sends made-up levels 30 times a second while watched, and stops when told", async () => {
+  vi.useFakeTimers();
+  try {
+    const audio = new MemoryAudio();
+    const heard: SlotLevels[][] = [];
+    audio.onMeters((slots) => heard.push(slots));
+    await audio.watchMeters(true);
+    // Watched twice is still one stream.
+    await audio.watchMeters(true);
+    vi.advanceTimersByTime(1000);
+    expect(heard.length).toBeGreaterThanOrEqual(29);
+    expect(heard.length).toBeLessThanOrEqual(31);
+    // Stopped: nothing plays, and there is no device behind it.
+    expect(heard.at(-1)).toEqual([{ slot: 1, live: false, peaks: [0, 0] }]);
+    audio.play(1);
+    vi.advanceTimersByTime(40);
+    expect(heard.at(-1)).toEqual([{ slot: 1, live: false, peaks: [0.5, 0.5] }]);
+    // An LTC slot that runs is there too, with LTC on it.
+    const device = { name: "Scarlett", channels: 4, sampleRate: 48000 };
+    audio.setLtcSlotState(0, { state: "running", device });
+    vi.advanceTimersByTime(40);
+    expect(heard.at(-1)?.[1]).toEqual({ slot: 2, live: false, peaks: [0.25, 0.25, 0.25, 0.25] });
+    audio.pause(2);
+    vi.advanceTimersByTime(40);
+    expect(heard.at(-1)?.[0]?.peaks).toEqual([0, 0]);
+    // The test sets them by hand, until it gives them back.
+    const set: SlotLevels[] = [{ slot: 1, live: true, peaks: [1, 0.1, 0] }];
+    audio.setMeterLevels(set);
+    vi.advanceTimersByTime(40);
+    expect(heard.at(-1)).toEqual(set);
+    audio.setMeterLevels(null);
+    vi.advanceTimersByTime(40);
+    expect(heard.at(-1)?.[0]?.live).toBe(false);
+    await audio.watchMeters(false);
+    const count = heard.length;
+    vi.advanceTimersByTime(1000);
+    expect(heard).toHaveLength(count);
+    expect(audio.meterWatches).toEqual([true, true, false]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// Ten seconds at 48 kHz and 30 fps.
+const engineTrack = (id: string, patch: Partial<EngineTrack> = {}): EngineTrack => ({
+  id,
+  mediaPath: null,
+  sampleRate: 48000,
+  frames: 480000,
+  preRollSamples: 0,
+  frameRate: "30",
+  offsetFrames: 0,
+  ltcChannels: [],
+  ...patch,
+});
+
+test("MemoryAudio loops a track it was given, as the engine does", async () => {
+  const audio = new MemoryAudio();
+  const heard: EngineTransportState[] = [];
+  audio.onTransport((state) => heard.push(state));
+  const range = { trackId: "a", startSeconds: 1, endSeconds: 2 };
+  // A track the engine was never given, or a time that is not one, is refused.
+  await expect(audio.setLoop(range)).rejects.toMatchObject({ code: "invalid" });
+  audio.setTracks([engineTrack("a")]);
+  for (const bad of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    await expect(audio.setLoop({ ...range, startSeconds: bad })).rejects.toMatchObject({
+      code: "invalid",
+    });
+  }
+  await audio.setLoop(range);
+  expect(audio.sent.at(-1)).toEqual(["loop", range]);
+
+  const play = (positionSamples: number, trackId = "a") =>
+    audio.emitTransport({ status: "playing", trackId, positionSamples });
+  play(47000);
+  play(96500);
+  // Past B by 500 samples: back at A plus those 500.
+  expect(heard.at(-1)).toMatchObject({
+    positionSamples: 48500,
+    loop: { startSeconds: 1, endSeconds: 2 },
+  });
+  // A seek past B plays on; another track does not loop.
+  audio.seek(1, 200000);
+  play(200000);
+  play(210000);
+  expect(heard.at(-1)?.positionSamples).toBe(210000);
+  play(96500, "b");
+  expect(heard.at(-1)).toMatchObject({ positionSamples: 96500, loop: null });
+  // Chasing, the engine does not loop.
+  audio.emitTransport({ status: "playing", trackId: "a", positionSamples: 47000, driver: "chase" });
+  expect(heard.at(-1)?.loop).toBeNull();
+
+  await audio.setLoop(null);
+  play(47000);
+  play(96500);
+  expect(heard.at(-1)).toMatchObject({ positionSamples: 96500, loop: null });
+});
+
+test("MemoryAudio knows only the tracks the engine holds now", async () => {
+  const audio = new MemoryAudio();
+  const range = (trackId: string) => ({ trackId, startSeconds: 1, endSeconds: 2 });
+  audio.setTracks([engineTrack("old")]);
+  audio.setTracks([engineTrack("new")]);
+  await expect(audio.setLoop(range("old"))).rejects.toMatchObject({ code: "invalid" });
+  await audio.setLoop(range("new"));
+  // A loaded or next track outlives a new show list; a frame rate the engine refuses does not count.
+  audio.load(1, engineTrack("playing"));
+  audio.setNext(engineTrack("odd", { frameRate: "23.976" as EngineTrack["frameRate"] }), "stop");
+  audio.setTracks([]);
+  await audio.setLoop(range("playing"));
+  await expect(audio.setLoop(range("odd"))).rejects.toMatchObject({ code: "invalid" });
+  // A time past the track, however large, is refused rather than wrapped.
+  for (const end of [10.001, 1e30]) {
+    await expect(audio.setLoop({ ...range("playing"), endSeconds: end })).rejects.toMatchObject({
+      code: "invalid",
+    });
+  }
+});
+
+test("MemoryAudio plays the loop as the core fits it", async () => {
+  const audio = new MemoryAudio();
+  const heard: EngineTransportState[] = [];
+  audio.onTransport((state) => heard.push(state));
+  audio.setTracks([engineTrack("a")]);
+  const report = async (startSeconds: number, endSeconds: number) => {
+    await audio.setLoop({ trackId: "a", startSeconds, endSeconds });
+    audio.emitTransport({ status: "paused", trackId: "a", positionSamples: 0 });
+    return heard.at(-1)?.loop;
+  };
+  // B before A is turned round; the ends are whole samples.
+  expect(await report(3, 1)).toEqual({ startSeconds: 1, endSeconds: 3 });
+  expect(await report(1.00001, 2)).toEqual({ startSeconds: 48000 / 48000, endSeconds: 2 });
+  // Less than a frame (1600 samples) is no loop, though the command was taken.
+  expect(await report(1, 1 + 1599 / 48000)).toBeNull();
+  expect(await report(1, 1 + 1600 / 48000)).toEqual({
+    startSeconds: 1,
+    endSeconds: 1 + 1600 / 48000,
+  });
+});
+
+test("MemoryAudio drops a loop while chasing, and the chase ends the one it had", async () => {
+  const audio = new MemoryAudio();
+  const heard: EngineTransportState[] = [];
+  audio.onTransport((state) => heard.push(state));
+  audio.setTracks([engineTrack("a")]);
+  await audio.setLoop({ trackId: "a", startSeconds: 1, endSeconds: 2 });
+  audio.emitTransport({ trackId: "a", driver: "chase" });
+  expect(audio.loop).toBeNull();
+  await audio.setLoop({ trackId: "a", startSeconds: 1, endSeconds: 2 });
+  expect(audio.loop).toBeNull();
+  // Back to following the app, the loop stays off until it is set again.
+  audio.emitTransport({ trackId: "a", driver: "app" });
+  expect(heard.at(-1)?.loop).toBeNull();
+  await audio.setLoop({ trackId: "a", startSeconds: 1, endSeconds: 2 });
+  audio.emitTransport({ trackId: "a", driver: "app" });
+  expect(heard.at(-1)?.loop).toEqual({ startSeconds: 1, endSeconds: 2 });
 });
 
 test("a served video gets a stable address whose v goes up", async () => {

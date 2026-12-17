@@ -9,6 +9,7 @@ use ringbuf::{HeapCons, HeapProd, HeapRb};
 use timecode::ltc::{dbfs_to_amplitude, render_ltc, DEFAULT_LTC_LEVEL_DBFS};
 use timecode::{frame_at_sample, sample_at_frame, FrameRate};
 
+use crate::meter::Meter;
 use crate::route::{ChannelSource, MAX_CHANNELS};
 use crate::timemap::{Anchor, Smoother, TimeMap};
 
@@ -86,6 +87,8 @@ struct Segment {
     ltc_from: i64,
     /// Unbroken LTC: moving on to the next track keeps it.
     line: u64,
+    /// B of the loop the music plays: it goes no further until it jumps back.
+    loop_end: Option<i64>,
     track: Option<LtcTrack>,
     next: Option<LtcNext>,
 }
@@ -149,6 +152,7 @@ pub struct LtcRenderer {
     lines: u64,
     counter: Option<Counter>,
     scratch: Box<[f32]>,
+    meter: Option<Arc<Meter>>,
 }
 
 pub fn ltc_out(map: Arc<TimeMap>, sample_rate: u32, channels: usize) -> (LtcControl, LtcRenderer) {
@@ -170,6 +174,7 @@ pub fn ltc_out(map: Arc<TimeMap>, sample_rate: u32, channels: usize) -> (LtcCont
         lines: 0,
         counter: None,
         scratch: vec![0.0; SCRATCH].into_boxed_slice(),
+        meter: None,
     };
     (LtcControl { commands }, renderer)
 }
@@ -186,9 +191,21 @@ fn frame_edge(position: i64, rate: FrameRate, sample_rate: u32) -> i64 {
 }
 
 impl LtcRenderer {
+    /// What reaches each output channel is noted here, after the LTC is written.
+    pub fn set_meter(&mut self, meter: Arc<Meter>) {
+        self.meter = Some(meter);
+    }
+
     /// `out` is interleaved; `heard_at` is when its first frame reaches the listener, in
     /// nanoseconds from the engine's epoch.
     pub fn render(&mut self, out: &mut [f32], heard_at: u64) {
+        self.write_ltc(out, heard_at);
+        if let Some(meter) = &self.meter {
+            meter.note_block(out, self.channels);
+        }
+    }
+
+    fn write_ltc(&mut self, out: &mut [f32], heard_at: u64) {
         while let Some(command) = self.commands.try_pop() {
             match command {
                 LtcCommand::Feed(feed) => self.feed = Some(feed),
@@ -224,7 +241,8 @@ impl LtcRenderer {
         let Some(feed) = self.feed else {
             return;
         };
-        self.follow(&feed);
+        // A loop may jump more than once in a buffer: each jump is followed when it is heard.
+        let mut next_break = self.follow(&feed, start);
         if self.previous.is_some_and(|(_, until)| start >= until) {
             self.previous = None;
         }
@@ -238,6 +256,9 @@ impl LtcRenderer {
         let mut i = 0;
         while i < frames {
             let at = |i: usize| start + i as f64 * step;
+            if next_break.is_some_and(|nanos| at(i) >= nanos as f64) {
+                next_break = self.follow(&feed, at(i));
+            }
             let Some((line, (loads, position, track))) = self.locate(at(i), feed.engine_rate)
             else {
                 self.counter = None;
@@ -264,6 +285,7 @@ impl LtcRenderer {
             let mut n = 1;
             while i + n < frames
                 && n < SCRATCH
+                && next_break.is_none_or(|nanos| at(i + n) < nanos as f64)
                 && self
                     .locate(at(i + n), feed.engine_rate)
                     .is_some_and(|(l, (t, _, _))| l == line && t == loads)
@@ -321,21 +343,25 @@ impl LtcRenderer {
             Some((previous, until)) if nanos < *until => previous,
             _ => self.current.as_ref()?,
         };
-        segment
-            .locate(nanos, engine_rate)
-            .map(|located| (segment.line, located))
+        let located = segment.locate(nanos, engine_rate)?;
+        // Ahead of the music, the jump back from B may not be published yet: silence till then.
+        let past_b = segment.loop_end.is_some_and(|b| located.1 >= b as f64);
+        (!past_b).then_some((segment.line, located))
     }
 
-    fn follow(&mut self, feed: &LtcFeed) {
-        let anchor = self.map.read();
+    /// Gives when the next break is heard.
+    fn follow(&mut self, feed: &LtcFeed, nanos: f64) -> Option<u64> {
+        let effect = self.map.in_effect(nanos.max(0.0) as u64);
+        let anchor = effect.anchor;
         if anchor.at_nanos == 0 {
-            return;
+            return None;
         }
         match &mut self.current {
             Some(current) if current.generation == anchor.generation => {
                 current.music.update(anchor);
+                current.loop_end = effect.loop_end;
             }
-            _ => self.begin(anchor, feed),
+            _ => self.begin(anchor, effect.loop_end, feed),
         }
         if let Some(current) = &mut self.current {
             let before = current.track;
@@ -348,9 +374,10 @@ impl LtcRenderer {
         if let Some((previous, _)) = &mut self.previous {
             previous.refresh(feed);
         }
+        effect.next_break
     }
 
-    fn begin(&mut self, anchor: Anchor, feed: &LtcFeed) {
+    fn begin(&mut self, anchor: Anchor, loop_end: Option<i64>, feed: &LtcFeed) {
         let old = self.current;
         let mut music = old.map_or(Smoother::new(feed.engine_rate), |old| old.music);
         // The music went on into the next track: that is where its line goes on.
@@ -397,6 +424,7 @@ impl LtcRenderer {
             from_nanos,
             ltc_from,
             line,
+            loop_end,
             track: None,
             next: None,
         };

@@ -10,6 +10,7 @@ pub mod export;
 pub mod inputs;
 mod ltc_out;
 mod media;
+mod meter;
 #[doc(hidden)]
 pub mod outputs;
 mod route;
@@ -17,11 +18,13 @@ mod silent;
 mod timemap;
 mod units;
 
-pub use core::{Command, Core, EndAction, LoadedTrack, Replaced, Snapshot, Status};
+pub use core::{
+    Command, Core, EndAction, LoadedTrack, Replaced, Snapshot, Status, Wrap, MAX_WRAPS,
+};
 pub use engine::{
     ChaseMode, ChaseSetup, DeviceInfo, Driver, Engine, EngineEvent, EngineStatus, InProblem,
-    Levels, Loader, LtcSlot, LtcSlotState, LtcSlotStatus, OpenDevice, OutputState, Problem,
-    TimecodeInStatus, TrackSpec, TransportState, MAX_LTC_SLOTS, RESYNC_FRAMES,
+    Levels, Loader, LoopRange, LtcSlot, LtcSlotState, LtcSlotStatus, OpenDevice, OutputState,
+    Problem, SlotLevels, TimecodeInStatus, TrackSpec, TransportState, MAX_LTC_SLOTS, RESYNC_FRAMES,
 };
 pub use inputs::{
     ltc_input_devices, mtc_input_ports, open_artnet, open_ltc, open_mtc, InputDeviceInfo,
@@ -39,5 +42,5 @@ pub use outputs::osc::{
     MAX_OSC_DESTINATIONS, MAX_OSC_OFFSET_MS, MAX_OSC_PACKET,
 };
 pub use route::{default_routing, ChannelSource, MAX_CHANNELS};
-pub use timemap::{Anchor, Smoother, TimeMap};
+pub use timemap::{Anchor, InEffect, Smoother, TimeMap};
 pub use units::{to_engine, to_track};

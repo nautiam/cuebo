@@ -72,7 +72,7 @@ Cuebo opens on a start screen with two buttons, a choice and a list:
 | **Waveform** (centre) | The selected track, with a timecode ruler above it and an overview of the whole track below. |
 | **Next cue and track details** (below the waveform) | The next cue with a countdown, and the selected track's audio file, length, format, frame rate, offset and pre-roll. If the file is missing, it says so here and offers **Locate File…**. Mod+T swaps the track details for the Timeline Breakdown. |
 | **Timecode and cues** (right) | The timecode at the playhead and the track's frame rate, and below them the cue list of the selected track. |
-| **Playback controls** (bottom) | Settings, go to start, go to end, play or pause, return to start on stop, the position slider, the music volume (**OUT**), the LTC level and the LTC mute button. A message at the right end says when there is no audio device. |
+| **Playback controls** (bottom) | Settings, go to start, go to end, play or pause, return to start on stop, the A–B loop, Show Mode, the position slider, the music volume (**OUT**), the LTC level, the LTC mute button and the level meter of slot 1 (see *Level meters*). A message at the right end says when there is no audio device. |
 
 The window title shows the project's name. A dot in front of it (`• Untitled — Cuebo`)
 means there are changes that are not saved.
@@ -232,7 +232,7 @@ again**.
 
 | To do this | Do this |
 |---|---|
-| Move the playhead | Click the waveform. The playhead lands on the nearest frame. |
+| Move the playhead | Click the waveform. The playhead lands on the nearest frame. Drag along the ruler to scrub. |
 | Scroll sideways | Turn the mouse wheel, or swipe sideways on a trackpad. |
 | Zoom | Hold Alt (Option on a Mac) and turn the wheel, or pinch. The point under the pointer stays put. |
 | Fit the whole track | Double-click the ruler. |
@@ -255,9 +255,10 @@ playhead and the timecode still run, in silence, and the bottom bar says
 | Control | Shortcut | What it does |
 |---|---|---|
 | **Go to start** | `,` | Puts the playhead at the start of the track: the start of the pre-roll, if there is one. |
-| **Go to end** | | Puts the playhead at the end of the track. |
+| **Go to end** | `.` | Puts the playhead at the end of the track. |
 | **Play** / **Pause** | Space | |
 | **Return to start on stop** | `R` | When on, pausing puts the playhead back where playback began. The same happens when the track runs to its end, but not when it hands over to the next track (see [When a track ends](#when-a-track-ends)). |
+| **A–B loop** | `\` | Turns the loop on or off; see [A–B loop](#ab-loop). |
 | **Position** slider | | Drag to move through the track. Elapsed time is on its left, remaining time on its right. |
 
 Pressing Play at the end of a track starts it over. Selecting another track puts the
@@ -275,13 +276,54 @@ from across a room. In its last five seconds the countdown takes the colour of t
 type. Both count the cues the cue list shows, so in solo only the soloed types count.
 Turn them off with **Countdown to the next and from the previous cue** in Settings > Cues.
 
+### A–B loop
+
+The A–B loop plays one part of a track over and over, to rehearse it. It belongs to the track
+loaded to play, which is normally the selected one.
+
+| To do this | Do this |
+|---|---|
+| Set the start of the loop (A) | Press `[`. |
+| Set the end of the loop (B) | Press `]`. |
+| Turn the loop on or off | Press `\`, or the loop button on the bottom bar, after **Return to start on stop**. The button is lit while the loop plays. |
+| Move A or B | Drag the left or right edge of the loop on the ruler. |
+
+- `[` and `]` put the point at the start of the frame the playhead is in; in the pre-roll,
+  at the start of the music. Setting a point does not turn the loop on.
+- With no A the loop starts at the start of the music; with no B it ends at the end of the
+  track; with neither it is the whole track. A B before A swaps the two, and so does dragging
+  one edge past the other.
+- The loop is at least one frame long and stays inside the track.
+- On the ruler the loop is a light band, darker while it plays. Its edges land on frame
+  boundaries. A click inside the band moves the playhead, as a click on the ruler does.
+- While the loop is on and the playhead reaches B, it jumps back to A, on the very sample,
+  with no fade. It can click, as a seek can. Playing from before A goes on to B and then
+  loops; playing from after B goes on to the end without looping. While it loops the track
+  never reaches its end, so [what a track does at its end](#when-a-track-ends) does not happen.
+- The timecode jumps back with the music each time: LTC, MIDI Timecode and Art-Net go back to
+  A, as after a seek. The OSC messages of the cues in the loop go again each time round, by the
+  rule for jumping back (see [When the messages go](#when-the-messages-go)).
+- Each track keeps its own A, B and on or off while Cuebo runs. The loop is not saved in the
+  project and is not an undo step; it is gone when Cuebo starts again.
+- **Show Mode** turns every loop off at once, and the music plays on. While it is on, the
+  keys, the button, the edges and the OSC commands of the loop do nothing. A and B are kept:
+  after Show Mode, press `\` to loop again.
+- **Chase** turns every loop off when it starts. While Cuebo chases, the button is dimmed
+  and says the loop is off, and the keys, the edges and the OSC commands do nothing. After
+  the chase the loop stays off; turn it on again yourself.
+- Over OSC, `/cuebo/abloop` and `/cuebo/abloop/set` do the same; see
+  [Commands from other machines](#commands-from-other-machines).
+
 ### Timeline Breakdown
 
 Press Mod+T to put the Timeline Breakdown where the track details are: one lane for each
 shown cue type, in the cue type bar's order, with every cue of that type as a mark lined
 up with its pin on the waveform. The lanes follow the waveform as you zoom and scroll, and
 the playhead runs through them. Click a mark to select the cue and move the playhead to
-it. In solo only the soloed types have a lane. Press Mod+T again for the track details.
+it. Drag across empty lanes to select with a box, as on the waveform: only the cues in the
+lanes the box touches are selected, and Shift adds them. A click on an empty lane does
+nothing. In solo only the soloed types
+have a lane. Press Mod+T again for the track details.
 
 ### Waveform height
 
@@ -451,6 +493,43 @@ The sliders change the sound as you drag them, and the value is saved when you l
 In a build without the audio engine, such as the interface running in a browser, the bar
 says *No audio engine in this build* and the three controls are off.
 
+### Level meters
+
+*Not tried on real hardware yet.*
+
+A level meter shows the peak of each output channel of a device slot, as it goes out: after
+the routing, the **OUT** volume, the LTC level, **Mute** and **Mono**. Use it to see that the
+music and the timecode reach the channels you meant, and that nothing clips.
+
+- **Bottom bar:** a thin meter for slot 1, one bar per channel, at the right after the LTC
+  controls. It has no channel names.
+- **Settings > Audio Output:** a meter for slot 1 under its channels, with the name of what
+  each channel plays (*Left*, *Right*, *Mono*, *LTC*, *Mute*), and one for **Slot 2** and
+  **Slot 3** under their channels while the slot is switched on.
+
+How to read it:
+
+- Each bar runs from −60 dBFS at the left to 0 dBFS at the right, with marks at −18, −6 and
+  0 dBFS. Lower than −60 dBFS the bar is empty. LTC at its first level, −18 dBFS, reaches the
+  first mark.
+- The bar rises at once and falls by 20 dB a second. A thin mark stays on the highest peak
+  for 1.5 seconds, then falls at the same speed.
+- The round light at the right of a bar turns red when a peak reaches 0 dBFS, the top of the
+  scale: the sound on that channel clipped. It stays red until you click it. Each channel has
+  its own light.
+- A **Mute** channel stays empty. A **Mono** channel shows the music as it goes out, left and
+  right added and halved.
+- With no device open for the slot, the meter is dimmed and says *No device*. Slot 1 still
+  moves then, since Cuebo plays in silence on its own clock: the routing can be checked
+  before the device is plugged in. Slot 2 or 3 shows its channels empty until its device
+  opens.
+- A slot set to the same device as slot 1 shows the meter of slot 1.
+- The meters are read about 30 times a second, and only while one is on screen. A hidden
+  window stops them.
+
+In a build without the audio engine, such as the interface running in a browser, the meters
+say *No device* and do not move.
+
 ### Timecode
 
 **Settings > Timecode** has a group for each output.
@@ -572,7 +651,8 @@ to track …* and Cuebo waits.
 
 While Chase is on, the **Play** button and Space read **Stop chasing**. Pressing
 them takes Cuebo back to **Follow**, and **Mode** in the settings turns to **Follow** too;
-the music stops, and Play works as usual again after that. Choose **Chase** to chase again. The bottom bar says **Chasing** while it follows.
+the music stops, and Play works as usual again after that. Choose **Chase** to chase again. The bottom bar says **Chasing** while it follows. A chase
+turns the [A–B loop](#ab-loop) off, and it stays off afterwards.
 
 The timecode Cuebo sends out (LTC, MTC, Art-Net) goes on being made from Cuebo's own
 position, so a console downstream sees a steady clock even when the source wobbles. This
@@ -758,8 +838,9 @@ works in Show Mode. **Restore Defaults** empties the section.
 
 ### Commands from other machines
 
-Cuebo takes these OSC messages. None of them changes the project, so all of them work in Show
-Mode too. They do nothing while no project is open.
+Cuebo takes these OSC messages. None of them changes the project, so they work in Show Mode
+too, except the two of the A–B loop, which Show Mode and a chase ignore. They do nothing while
+no project is open.
 
 | Address | Argument | Does |
 |---|---|---|
@@ -773,6 +854,8 @@ Mode too. They do nothing while no project is open.
 | `/cuebo/track/select` | a number from 1, or a name | Select that track |
 | `/cuebo/track/next`, `/cuebo/track/prev` | none | The next or the previous track |
 | `/cuebo/chase/stop` | none | Stop chasing |
+| `/cuebo/abloop` | none, or `0` / `1` (`false` / `true` too) | With none, turn the [A–B loop](#ab-loop) of the loaded track on or off; with `0` turn it off, with `1` on |
+| `/cuebo/abloop/set` | two numbers: A and B, in seconds from the start of the music, not negative | Set A and B of the loaded track's loop and turn it on; a B before A swaps them; both at or past the end of the track: ignored |
 
 - A cue is found by its number first (5.0 is cue 5), then by its label. A cue of a type hidden
   on the selected track is not found. If there is none, a line says so.
@@ -785,7 +868,8 @@ Mode too. They do nothing while no project is open.
 In Show Mode the cells OSC and COMMAND cannot be edited, and the destinations, the interface,
 the port and the **Allowed senders** of Settings > OSC are locked, with **Send OSC** and
 **Listen for commands**. The messages of the cues still go, **Mute OSC** still works, and so
-do all the commands that come in.
+do the commands that come in, all but `/cuebo/abloop` and `/cuebo/abloop/set`, which are
+ignored.
 
 ### When you open a project
 
@@ -1019,6 +1103,9 @@ While it is on, **nothing in the project changes**:
 - Cue types and templates cannot be changed or loaded, and nothing can be imported.
 - Undo and redo do nothing.
 
+Turning Show Mode on also turns the [A–B loop](#ab-loop) off, and the loop stays locked
+while Show Mode is on.
+
 These still work: Play, Pause, the position slider and moving the playhead, going to a
 cue (the cue keys, **Go to Cue**), choosing a track, **Return to start on stop**,
 Timeline Breakdown, Save, opening a project and Settings (so that you can still fix an
@@ -1111,10 +1198,17 @@ the end of the fade.
 
 - **Select:** click a pin. Cmd/Ctrl-click adds a cue to the selection or takes it out;
   Shift-click selects every cue between the last one clicked and this one. A click on
-  the empty waveform moves the playhead and clears the selection.
+  the empty waveform moves the playhead and clears the selection; with Shift held it only
+  moves the playhead.
+- **Select with a box:** drag across the empty waveform. A faint box follows the pointer,
+  and on release the cues whose pins lie inside it are selected in place of the old
+  selection; hold Shift to add them to it. The box stops at the edges of the waveform, and
+  Escape drops it without changing the selection. A move of less than 4 px is a click.
+  Selecting with a box works in Show Mode too.
 - **Move:** drag a pin. Every selected cue moves by the same number of frames, and the
-  group stops when its first cue reaches the start of the music or its last cue the end.
-  The playhead follows the cue you hold; hold Ctrl during the drag for the other way.
+  group stops when its first cue reaches the start of the music or its last cue the end,
+  or when a follow-on cue it pushes along reaches the end. S and Alt+← / Alt+→ stop there
+  too. The playhead follows the cue you hold; hold Ctrl during the drag for the other way.
   A drag the system cancels (another window takes the pointer, say) puts the cues and the
   playhead back where they were.
 - **Copy:** hold Alt/Option when you start the drag. The cues stay and the copies are
@@ -1134,8 +1228,17 @@ plays the list scrolls to keep it in view.
   puts the old value back. Tab and Shift+Tab apply and move to the next or previous cell;
   the up and down arrows apply and move to the same cell one row up or down. If Cuebo
   cannot use what you typed, the cell stays open and says why. Clicking outside the cell
-  keeps a value Cuebo can use and drops one it cannot. TIME and CUE TYPE are not
-  edited here. Cues of a locked type cannot be edited.
+  keeps a value Cuebo can use and drops one it cannot. CUE TYPE is not edited here. Cues of
+  a locked type cannot be edited.
+- **TIME** takes a timecode as the list shows it, with the track's offset: `HH:MM:SS:FF`, and
+  `;` before the frames works too. Cuebo takes the offset off, moves the cue there as dragging
+  its pin would, orders the list again and keeps the cue selected; this is one undo step. A
+  time before the start of the track, after its end, or a frame that drop-frame timecode
+  skips is refused with the reason, and so is a time that would carry a follow-on cue of
+  this one past the end. While Cuebo does not know the length of the music (it is missing
+  or cannot be read), it cannot tell the end: a later time is taken, as a dragged pin is. A follow-on cue's time comes from the cue it follows, so its TIME
+  cannot be typed. The up and down arrows go from TIME to TIME in the new order of the list,
+  passing over follow-on cues; Tab goes on to the first cell of the row.
 - **CUE** takes a number such as `12` or `12.5`. Type `10+1` to number this cue 10 and
   the cues of the same type below it 11, 12, and so on; with several rows selected, the
   selected cues are numbered instead, in time order.
@@ -1471,6 +1574,9 @@ These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which
 | Shift+← / Shift+→ | Move the playhead ten frames |
 | Mod+← / Mod+→ | Move the playhead five seconds |
 | `,` | Go to the start of the track |
+| `.` | Go to the end of the track |
+| `[` / `]` | Set the start (A) / the end (B) of the A–B loop at the playhead |
+| `\` | A–B loop, on or off |
 | `<` / `>` | Previous / next track |
 | `R` | Return to start on stop, on or off |
 | Mod+N | New track |
@@ -1516,10 +1622,12 @@ beside it) takes the key away and leaves the action with no key; **Escape**, or 
 elsewhere, stops waiting and changes nothing.
 
 - **What can be changed:** Play / Pause, the two move keys, previous and next cue, go to
-  start, previous and next track, return to start on stop, bring the cues to the playhead,
-  label, fade, Show Mode on or off and the video window open or close (neither has a key at first), Media Line-Up on or off, and the ten keys that drop a cue of the first ten types. A slot takes one key,
-  with Shift if you like, but not Ctrl, Cmd or Alt combinations. Media Line-Up is the one
-  exception: it takes Ctrl (Cmd on a Mac) with a letter, and nothing else.
+  start, go to end, the loop's A, B and on or off, previous and next track, return to start
+  on stop, bring the cues to the playhead, label, fade, Show Mode on or off and the video
+  window open or close (neither has a key at first), Media Line-Up on or off, and the ten
+  keys that drop a cue of the first ten types. A slot takes one key, with Shift if you like,
+  but not Ctrl, Cmd or Alt combinations. Media Line-Up is the one exception: it takes Ctrl
+  (Cmd on a Mac) with a letter, and nothing else.
 - **The move keys carry the rest.** The key you give *Move the playhead back* is the small
   step, with Shift the medium step, with Ctrl or Cmd the large step, and with Alt (and Shift,
   and Ctrl or Cmd) the same steps that move the selected cues too. So these two take only a

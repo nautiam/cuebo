@@ -2,6 +2,7 @@
 //! device) and the timecode senders.
 
 pub use crate::engine::{Devices, Health, Opened, Renderer};
+pub use crate::meter::Meter;
 
 pub(crate) mod artnet;
 pub(crate) mod mtc;
