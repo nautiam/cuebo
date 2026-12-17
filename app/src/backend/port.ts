@@ -578,6 +578,9 @@ export interface EngineStatus {
   problem: {
     code: "noDevice" | "deviceOpen" | "deviceLost" | "media" | "cache";
     message: string;
+    /** Only on a media problem the page words by itself; the message is then for the tooltip. */
+    reason?: MediaReason;
+    limitSeconds?: number;
   } | null;
   mtc: OutputStatus;
   artnet: OutputStatus;
@@ -615,7 +618,11 @@ export type AuxState =
   | { state: "ready" }
   | { state: "failed"; reason: AuxFailure };
 
-export type AuxFailure = "noAudio" | "unreadable" | "damaged" | "diskFull" | "notStarted";
+export type AuxFailure =
+  "noAudio" | "unreadable" | "damaged" | "diskFull" | "tooLong" | "notStarted";
+
+export type MediaReason =
+  "diskFull" | "tooLong" | "noLength" | "cacheRead" | "cacheTooLarge" | "cacheWrite";
 
 export type LtcSlotState = "off" | "running" | "lost" | "failed" | "sameAsMusic";
 
