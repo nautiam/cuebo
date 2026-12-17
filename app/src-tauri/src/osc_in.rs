@@ -80,6 +80,13 @@ pub struct Command {
     pub cue: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub track: Option<TrackRef>,
+    /// For `abloop`: on or off; none toggles.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub on: Option<bool>,
+    #[serde(rename = "startSeconds", skip_serializing_if = "Option::is_none")]
+    pub start_seconds: Option<f64>,
+    #[serde(rename = "endSeconds", skip_serializing_if = "Option::is_none")]
+    pub end_seconds: Option<f64>,
 }
 
 impl Command {
@@ -89,6 +96,9 @@ impl Command {
             seconds: None,
             cue: None,
             track: None,
+            on: None,
+            start_seconds: None,
+            end_seconds: None,
         }
     }
 }
@@ -100,6 +110,21 @@ fn number(arg: &Arg) -> Option<f64> {
         // Through the text, so 12.3 stays 12.3 and does not become 12.300000190734863.
         Arg::Float(f) if f.is_finite() => f.to_string().parse().ok(),
         _ => None,
+    }
+}
+
+fn seconds(arg: &Arg) -> Option<f64> {
+    number(arg).filter(|s| *s >= 0.0)
+}
+
+fn switch(arg: &Arg) -> Option<bool> {
+    match arg {
+        Arg::True => Some(true),
+        Arg::False => Some(false),
+        _ => {
+            let n = number(arg)?;
+            (n == 0.0 || n == 1.0).then_some(n == 1.0)
+        }
     }
 }
 
@@ -127,7 +152,8 @@ fn track_ref(arg: &Arg) -> Option<TrackRef> {
 }
 
 /// The command an address and its arguments mean; None for an address Cuebo does not answer to
-/// or an argument of the wrong type. Commands that take no argument ignore any that come.
+/// or an argument of the wrong type. Commands that take no argument ignore any that come; `abloop`
+/// toggles with none and sets with one.
 pub fn command_of(message: &Message) -> Option<Command> {
     let one = |args: &[Arg]| match args {
         [arg] => Some(arg.clone()),
@@ -145,7 +171,7 @@ pub fn command_of(message: &Message) -> Option<Command> {
         "/cuebo/track/prev" => Command::named("trackPrev"),
         "/cuebo/chase/stop" => Command::named("stopChasing"),
         "/cuebo/transport/goto" => {
-            let seconds = number(&one(args)?).filter(|s| *s >= 0.0)?;
+            let seconds = seconds(&one(args)?)?;
             Command {
                 seconds: Some(seconds),
                 ..Command::named("goto")
@@ -158,6 +184,22 @@ pub fn command_of(message: &Message) -> Option<Command> {
         "/cuebo/track/select" => Command {
             track: Some(track_ref(&one(args)?)?),
             ..Command::named("trackSelect")
+        },
+        "/cuebo/abloop" => Command {
+            on: match args {
+                [] => None,
+                [arg] => Some(switch(arg)?),
+                _ => return None,
+            },
+            ..Command::named("abloop")
+        },
+        "/cuebo/abloop/set" => match args {
+            [start, end] => Command {
+                start_seconds: Some(seconds(start)?),
+                end_seconds: Some(seconds(end)?),
+                ..Command::named("abloopSet")
+            },
+            _ => return None,
         },
         _ => return None,
     };
@@ -656,6 +698,27 @@ mod tests {
             plain("/cuebo/track/next", "trackNext"),
             plain("/cuebo/track/prev", "trackPrev"),
             plain("/cuebo/chase/stop", "stopChasing"),
+            plain("/cuebo/abloop", "abloop"),
+            (
+                "/cuebo/abloop",
+                vec![Arg::Int(1)],
+                json!({ "command": "abloop", "on": true }),
+            ),
+            (
+                "/cuebo/abloop",
+                vec![Arg::Float(0.0)],
+                json!({ "command": "abloop", "on": false }),
+            ),
+            (
+                "/cuebo/abloop",
+                vec![Arg::True],
+                json!({ "command": "abloop", "on": true }),
+            ),
+            (
+                "/cuebo/abloop/set",
+                vec![Arg::Float(12.5), Arg::Int(30)],
+                json!({ "command": "abloopSet", "startSeconds": 12.5, "endSeconds": 30.0 }),
+            ),
         ]
     }
 
@@ -690,6 +753,25 @@ mod tests {
             packet("/cuebo/track/select", vec![Arg::Int(-3)]),
             packet("/cuebo/track/select", vec![Arg::Float(1.5)]),
             packet("/cuebo/track/select", vec![Arg::False]),
+            packet("/cuebo/abloop", vec![Arg::Int(2)]),
+            packet("/cuebo/abloop", vec![Arg::Float(0.5)]),
+            packet("/cuebo/abloop", vec![Arg::Str("on".into())]),
+            packet("/cuebo/abloop", vec![Arg::Int(1), Arg::Int(0)]),
+            packet("/cuebo/abloop/set", vec![]),
+            packet("/cuebo/abloop/set", vec![Arg::Float(1.0)]),
+            packet("/cuebo/abloop/set", vec![Arg::Float(-1.0), Arg::Float(2.0)]),
+            packet(
+                "/cuebo/abloop/set",
+                vec![Arg::Float(1.0), Arg::Float(f32::NAN)],
+            ),
+            packet(
+                "/cuebo/abloop/set",
+                vec![Arg::Float(1.0), Arg::Str("2".into())],
+            ),
+            packet(
+                "/cuebo/abloop/set",
+                vec![Arg::Int(1), Arg::Int(2), Arg::Int(3)],
+            ),
         ];
         for bytes in &bad {
             assert!(handle(&mut inbox, bytes, source).is_empty());

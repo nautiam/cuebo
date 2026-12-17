@@ -399,6 +399,7 @@ test("every new command is called with the argument names the shell expects", ()
   expect(sent.get("midi_input_ports")).toEqual([]);
   expect(sent.get("engine_stop_chasing")).toEqual([]);
   expect(sent.get("osc_set_events")).toEqual(["events", "trackId"]);
+  expect(sent.get("engine_set_loop")).toEqual(["range"]);
   for (const name of [
     "audio_devices",
     "midi_ports",
@@ -532,6 +533,7 @@ test("passes transport and status events to the handlers", async () => {
     positionSamples: 2400,
     sampleRate: 48000,
     driver: "app",
+    loop: { startSeconds: 1.5, endSeconds: 4 },
   };
   events.handlers.get("transport://state")?.({ payload: state });
   expect(onState).toHaveBeenCalledWith(state);
@@ -790,6 +792,7 @@ test("the timecode-in status and the driver pass through to the handlers", () =>
     positionSamples: 2400,
     sampleRate: 48000,
     driver: "chase",
+    loop: null,
   };
   events.handlers.get("transport://state")?.({ payload: state });
   expect(onState).toHaveBeenCalledWith(state);
@@ -848,6 +851,21 @@ test("a damaged LTC slot is read as its default, and the other slot is kept", as
     { enabled: true, device: "A", delayMs: 0 },
     { enabled: true, device: "B", delayMs: 4 },
   ]);
+});
+
+test("sets and clears the loop, and hears the shell refuse one", async () => {
+  const audio = audioPort();
+  vi.mocked(invoke).mockClear().mockResolvedValueOnce(null);
+  const range = { trackId: "t1", startSeconds: 1.5, endSeconds: 4 };
+  await audio.setLoop(range);
+  expect(invoke).toHaveBeenLastCalledWith("engine_set_loop", { range });
+  vi.mocked(invoke).mockResolvedValueOnce(null);
+  await audio.setLoop(null);
+  expect(invoke).toHaveBeenLastCalledWith("engine_set_loop", { range: null });
+  vi.mocked(invoke).mockRejectedValueOnce({ code: "invalid", message: "no such track" });
+  await expect(audio.setLoop({ ...range, trackId: "gone" })).rejects.toMatchObject({
+    code: "invalid",
+  });
 });
 
 test("sends the messages of a track and hears the commands that come in over OSC", async () => {
