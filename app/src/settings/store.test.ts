@@ -32,12 +32,19 @@ beforeEach(async () => {
   await initSettings(new MemoryBackend());
 });
 
+// Sections whose shell side is on another branch (plan 10 task 5, plan 11 task 4): the fixture
+// has them once that merges. Until then the rest is compared; afterwards the whole is, so empty
+// this list then.
+const NOT_IN_FIXTURE_YET = ["timecodeIn", "osc"];
+
 test("the TypeScript defaults match the shared fixture", () => {
   const fixture = JSON.parse(readFixture("settings-default.json"));
-  // Plan 10, task 5 adds timecodeIn to this fixture on the shell branch. Until it merges the
-  // fixture has none, so only the rest is compared; afterwards the whole is: drop this then.
-  const { timecodeIn: _timecodeIn, ...rest } = DEFAULT_SETTINGS;
-  expect("timecodeIn" in fixture ? DEFAULT_SETTINGS : rest).toEqual(fixture);
+  const wanted = Object.fromEntries(
+    Object.entries(DEFAULT_SETTINGS).filter(
+      ([key]) => !NOT_IN_FIXTURE_YET.includes(key) || key in fixture,
+    ),
+  );
+  expect(wanted).toEqual(fixture);
 });
 
 test("updating a section keeps the other sections", async () => {

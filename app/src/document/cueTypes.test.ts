@@ -37,6 +37,8 @@ function cue(id: string, typeId: string): Cue {
     fadeToNext: false,
     note: "",
     trigger: null,
+    osc: "",
+    command: "",
   };
 }
 
@@ -50,6 +52,7 @@ test("a new type takes the first colour no type uses", () => {
     color: CUE_TYPE_COLORS[7],
     hidden: false,
     locked: false,
+    osc: "",
   });
   expect(nextCueTypeColor(next)).toBe(CUE_TYPE_COLORS[8]);
 });
@@ -148,6 +151,7 @@ test("template types are appended, and a name already there is skipped", () => {
     color: "#00FF00",
     hidden: false,
     locked: false,
+    osc: "",
   });
   const none = addTemplateTypes(doc, [{ name: "Sound", color: "#000000" }], ids());
   expect(none).toEqual({ doc, added: 0 });

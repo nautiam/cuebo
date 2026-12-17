@@ -6,8 +6,8 @@ import { frameDelta, markers, rangeBetween } from "./cueGeometry";
 import { type View, xAtSample } from "./geometry";
 
 const types: CueType[] = [
-  { id: "light", name: "Lighting", color: "#F2B33D", hidden: false, locked: false },
-  { id: "pyro", name: "Pyro", color: "#F2736B", hidden: false, locked: true },
+  { id: "light", name: "Lighting", color: "#F2B33D", hidden: false, locked: false, osc: "" },
+  { id: "pyro", name: "Pyro", color: "#F2736B", hidden: false, locked: true, osc: "" },
 ];
 
 function cue(id: string, frame: number, extra: Partial<Cue> = {}): Cue {
@@ -23,6 +23,8 @@ function cue(id: string, frame: number, extra: Partial<Cue> = {}): Cue {
     fadeToNext: false,
     note: "",
     trigger: null,
+    osc: "",
+    command: "",
     ...extra,
   };
 }
@@ -78,7 +80,7 @@ test("a range runs between the anchor and the target in time order", () => {
 test("fade widths match fadeFrames cue by cue, with mixed types, shared frames and fades", () => {
   const all: CueType[] = [
     ...types,
-    { id: "smoke", name: "Smoke", color: "#999999", hidden: false, locked: false },
+    { id: "smoke", name: "Smoke", color: "#999999", hidden: false, locked: false, osc: "" },
   ];
   const list: Cue[] = [];
   for (let i = 0; i < 300; i++) {

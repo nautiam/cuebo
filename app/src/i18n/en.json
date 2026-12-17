@@ -309,7 +309,9 @@
       "fade": "FADE",
       "note": "NOTE",
       "trigger": "TRIGGER",
-      "trigDelay": "TRIGDELAY"
+      "trigDelay": "TRIGDELAY",
+      "osc": "OSC",
+      "command": "COMMAND"
     },
     "resize": "Resize {{column}}",
     "problems": {

@@ -35,7 +35,7 @@ function track(id: string, frameRate: FrameRate = "30"): Track {
 }
 
 function type(id: string, name: string, flags: Partial<CueType> = {}): CueType {
-  return { id, name, color: "#F2B33D", hidden: false, locked: false, ...flags };
+  return { id, name, color: "#F2B33D", hidden: false, locked: false, osc: "", ...flags };
 }
 
 function cue(id: string, frame: number, typeId = "light", more: Partial<Cue> = {}): Cue {
@@ -51,6 +51,8 @@ function cue(id: string, frame: number, typeId = "light", more: Partial<Cue> = {
     fadeToNext: false,
     note: "",
     trigger: null,
+    osc: "",
+    command: "",
     ...more,
   };
 }
@@ -248,6 +250,8 @@ const blank = {
   fadeToNext: false,
   note: "",
   trigger: null,
+  osc: "",
+  command: "",
 };
 
 test("pasting into a hidden type or one left out of solo is skipped and counted", () => {

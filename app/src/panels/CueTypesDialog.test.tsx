@@ -28,6 +28,8 @@ function withCues(doc: ProjectDocument, typeIndex: number, count: number): Proje
     fadeToNext: false,
     note: "",
     trigger: null,
+    osc: "",
+    command: "",
   }));
   return { ...doc, cues };
 }

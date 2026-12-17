@@ -22,7 +22,7 @@ import { useUi } from "./ui";
 const PREVIEW_ROWS = 8;
 const GUESS_ROWS = 50;
 const MAX_COLUMNS = 64;
-const FIELDS: ImportField[] = ["time", "number", "type", "label", "fade", "note"];
+const FIELDS: ImportField[] = ["time", "number", "type", "label", "fade", "note", "osc", "command"];
 
 function asError(reason: unknown): BackendError {
   if (typeof reason === "object" && reason !== null && "code" in reason) {

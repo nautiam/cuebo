@@ -50,6 +50,8 @@ class EngineBackend extends MemoryBackend {
     inputDevices: async () => [],
     midiInputPorts: async () => [],
     stopChasing: () => {},
+    setOscEvents: async () => ({ refused: 0 }),
+    onOscCommand: () => () => {},
   };
 }
 

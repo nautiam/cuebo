@@ -1,3 +1,4 @@
+import { parseCell } from "../osc/syntax";
 import {
   type AudioDevice,
   type AudioExportDone,
@@ -21,6 +22,8 @@ import {
   type MediaStatus,
   type NetworkInterface,
   type OpenedProject,
+  type OscCommand,
+  type OscEvent,
   type ProjectDocument,
   SEMICOLON_REFUSED,
   type Settings,
@@ -254,6 +257,11 @@ export class MemoryBackend implements Backend {
     const project = structuredClone(stored);
     // A file from before the field has none.
     for (const track of project.tracks) track.ltcChannels ??= [];
+    for (const type of project.cueTypes) type.osc ??= "";
+    for (const cue of project.cues) {
+      cue.osc ??= "";
+      cue.command ??= "";
+    }
     const media: MediaStatus[] = [];
     for (const track of project.tracks) {
       for (const slot of SLOTS) {
@@ -505,6 +513,10 @@ export class MemoryAudio implements AudioPort {
   interfaces: NetworkInterface[] = [];
   /** Every command the interface sent, in order, as `[name, ...arguments]`. */
   sent: [string, ...unknown[]][] = [];
+  /** The messages last set for each track, and how many times they were set. */
+  oscEvents = new Map<string, OscEvent[]>();
+  oscSets = 0;
+  private commandHandlers = new Set<(command: OscCommand) => void>();
   private current: EngineStatus = structuredClone(MEMORY_STATUS);
   private statusHandlers = new Set<(status: EngineStatus) => void>();
   private transportHandlers = new Set<(state: EngineTransportState) => void>();
@@ -541,6 +553,21 @@ export class MemoryAudio implements AudioPort {
       ...state,
     };
     for (const handler of [...this.transportHandlers]) handler(full);
+  }
+
+  /** An OSC command comes in, as the shell would tell it. */
+  emitOscCommand(command: OscCommand): void {
+    for (const handler of [...this.commandHandlers]) handler(command);
+  }
+
+  async setOscEvents(trackId: string, events: OscEvent[]): Promise<{ refused: number }> {
+    this.oscSets += 1;
+    this.oscEvents.set(trackId, structuredClone(events));
+    return { refused: events.filter((event) => !("ok" in parseCell(event.text))).length };
+  }
+  onOscCommand(handler: (command: OscCommand) => void): () => void {
+    this.commandHandlers.add(handler);
+    return () => this.commandHandlers.delete(handler);
   }
 
   async devices(): Promise<AudioDevice[]> {

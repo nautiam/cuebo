@@ -309,7 +309,9 @@
       "fade": "FADE",
       "note": "GHI CHÚ",
       "trigger": "TRIGGER",
-      "trigDelay": "TRIGDELAY"
+      "trigDelay": "TRIGDELAY",
+      "osc": "OSC",
+      "command": "COMMAND"
     },
     "resize": "Đổi độ rộng cột {{column}}",
     "problems": {
