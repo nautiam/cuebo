@@ -9,7 +9,7 @@ test("text on the accent is in --on-accent", () => {
   const files = readdirSync(SRC, { recursive: true, encoding: "utf8" });
   for (const file of files.filter((name) => name.endsWith(".css"))) {
     const css = readFileSync(join(SRC, file), "utf8");
-    for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    for (const [, selector = "", body = ""] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       if (!/background: var\(--accent\);/.test(body)) continue;
       const color = body.match(/(?:^|[;\s])color: ([^;]+);/)?.[1];
       if (color && color !== "var(--on-accent)") wrong.push(`${file} ${selector.trim()}: ${color}`);
