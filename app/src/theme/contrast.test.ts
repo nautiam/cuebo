@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test } from "vitest";
 
@@ -61,4 +61,26 @@ test("a cue type dimmed by solo can still be clicked, so its name stays AA", () 
   const name = over(token("--text"), panel, opacity);
   const chip = over(token("--raised"), panel, opacity);
   expect(ratio(name, chip)).toBeGreaterThanOrEqual(4.5);
+});
+
+test("a form control's border stands out 3:1 from the panel and the page it sits on", () => {
+  for (const under of ["--panel", "--bg"]) {
+    expect(ratio(token("--border-control"), token(under)), under).toBeGreaterThanOrEqual(3);
+  }
+});
+
+test("inputs, selects and text areas draw their border in --border-control", () => {
+  const wrong: string[] = [];
+  const files = readdirSync(SRC, { recursive: true, encoding: "utf8" });
+  for (const file of files.filter((name) => name.endsWith(".css"))) {
+    for (const [, selector = "", body = ""] of css(file).matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const control =
+        /\b(input|select|textarea)\b/.test(selector) ||
+        /\.(cue-type-name|cue-type-colour|start-template)\b/.test(selector);
+      if (control && /border(-color)?:[^;]*var\(--border\)/.test(body)) {
+        wrong.push(`${file} ${selector.trim()}`);
+      }
+    }
+  }
+  expect(wrong).toEqual([]);
 });
