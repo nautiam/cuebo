@@ -1232,7 +1232,8 @@ trong hộp track và ở Media Line-Up:
 
 | Lý do | Khe ghi | Nên làm |
 | --- | --- | --- |
-| Không có tiếng Cuebo phát được: video không có tiếng, định dạng tiếng Cuebo không đọc, hay file dài hơn 4 giờ | *File này không có tiếng mà Cuebo phát được* | Lưu lại tiếng thành AAC-LC hay PCM (hoặc thành một file âm thanh riêng), hay cắt ngắn file. |
+| Không có tiếng Cuebo phát được: video không có tiếng, hay định dạng tiếng Cuebo không đọc | *File này không có tiếng mà Cuebo phát được* | Lưu lại tiếng thành AAC-LC hay PCM (hoặc thành một file âm thanh riêng). |
+| File dài hơn 4 giờ | *File này dài hơn mức Cuebo phát được* | Cắt ngắn file, hay chia nó thành hai track. |
 | Không mở được file | *Không mở được file này. Có thể file đã bị chuyển đi hoặc bị xoá.* | Kiểm tra file còn ở chỗ cũ không, rồi chọn lại. |
 | Tiếng trong file bị hỏng | *Tiếng trong file này bị hỏng.* | Xuất lại file từ nguồn của nó. |
 | Đĩa chứa cache đầy | *Không đủ chỗ trống trên đĩa để chuẩn bị file này.* | Dọn chỗ trên đĩa chứa thư mục dữ liệu của Cuebo, hoặc bấm **Xoá cache**, rồi chọn lại track. |

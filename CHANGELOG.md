@@ -627,6 +627,13 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - User guide in English and Vietnamese, development and architecture notes, the project
   file format, the roadmap and this changelog.
 
+### Changed
+
+- Media 2 and Media 3 now say so plainly when a file is longer than 4 hours: *This file is
+  longer than Cuebo can play*. The notices for a file that is too long, a file that does not
+  give its length and the cache are now chosen by what went wrong, not by the words of the
+  engine, so the bottom bar and the slots tell them the same way.
+
 ### Fixed
 
 - After pressing Play or moving the playhead during playback, the playhead no longer steps
