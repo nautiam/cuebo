@@ -1200,9 +1200,6 @@ says why, in the track dialog and in Media Line-Up:
 | The sound in the file is damaged | *The audio in this file is damaged.* | Export the file again from its source. |
 | The disk of the cache is full | *Not enough disk space to prepare this file.* | Free some space on the disk of Cuebo's data folder, or click **Clear cache**, then select the track again. |
 | Cuebo could not start reading it | *Couldn't start preparing this file.* | Select the track again; if it stays, restart Cuebo. |
-- A project saved before this version that has a video in Media 2 or Media 3 opens with that
-  slot muted, so that it sounds as it did: turn **Mute** off to hear it. A file put in a slot
-  from now on is not muted.
 
 **The picture.** Only one video is shown, in the video area and in the video window: the
 first of Media 2 and Media 3 that is a video and is shown. An audio file in Media 2 leaves
@@ -1224,6 +1221,10 @@ missing file with **Locate Media 2…** or **Locate Media 3…**; the offset, th
 path, and the video area says *Video file not found*. The file of each slot, its offset,
 volume, mute and whether it is shown are saved in the project (version 8 of the
 [project file](project-file-format.md)).
+
+A project saved before this version that has a video in Media 2 or Media 3 opens with that
+slot muted, so that it sounds as it did: turn **Mute** off to hear it. A file put in a slot
+from now on is not muted.
 
 ### Media Line-Up
 
@@ -1788,8 +1789,9 @@ music Cuebo can play.
   track's offset minus its pre-roll (it wraps at 24 hours), and ends at the last sample of
   the music. The music is silent during the pre-roll while the LTC runs.
 - The LTC level is the one in **Settings > Timecode**. The music keeps its own level: the
-  **OUT** volume does not apply. The LTC is the same, sample for sample, as the LTC Cuebo
-  plays for that track at that sample rate.
+  **OUT** volume does not apply, nor does the track's *Volume of the main file*, nor the
+  volume of Media 2 or Media 3: the file keeps the level of the music file. The LTC is the
+  same, sample for sample, as the LTC Cuebo plays for that track at that sample rate.
 - **Cancel**, or a failure such as a full disk or a folder that cannot be written, leaves no
   file behind, not even a half-written one. Only one export runs at a time.
 - Exporting does not change the project, and works in [Show Mode](#show-mode) and while
