@@ -5,6 +5,7 @@ import {
   DEFAULT_SETTINGS,
   errorDetail,
   joinPath,
+  normalizeCacheCapGb,
   normalizeLtcSlots,
 } from "./port";
 
@@ -43,6 +44,7 @@ test("has defaults for the audio output and timecode sections", () => {
     routes: {},
     volumeDb: 0,
     ltcSlots: [OFF, OFF],
+    cacheCapGb: 20,
   });
   expect(DEFAULT_SETTINGS.timecode).toEqual({
     ltc: { levelDb: -18, muted: false },
@@ -117,4 +119,22 @@ test("a slot that is not an object goes back to its own default only", () => {
   const second = { enabled: true, device: "B", delayMs: 9 };
   expect(normalizeLtcSlots([5, second])).toEqual([OFF, second]);
   expect(normalizeLtcSlots([null, second])).toEqual([OFF, second]);
+});
+
+test.each([
+  [20, 20],
+  [1, 1],
+  [1024, 1024],
+  [2.5, 2.5],
+  [0, 20],
+  [0.5, 20],
+  [1025, 20],
+  [-3, 20],
+  [Number.NaN, 20],
+  [Number.POSITIVE_INFINITY, 20],
+  ["30", 20],
+  [null, 20],
+  [undefined, 20],
+])("a cache cap of %s GB is read as %s", (value, read) => {
+  expect(normalizeCacheCapGb(value)).toBe(read);
 });

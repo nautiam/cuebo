@@ -57,6 +57,7 @@ class EngineBackend extends MemoryBackend {
     setLoop: async () => {},
     watchMeters: async () => {},
     onMeters: () => () => {},
+    clearCache: async () => 0,
   };
 }
 
@@ -232,6 +233,7 @@ test("restores the defaults", async () => {
     volumeDb: 0,
     routes: { Other: ["mono"] },
     ltcSlots: DEFAULT_SETTINGS.audioOutput.ltcSlots,
+    cacheCapGb: 20,
   });
   expect((await backend.loadSettings()).audioOutput.volumeDb).toBe(0);
   expect(deviceSelect(dialog).value).toBe("");

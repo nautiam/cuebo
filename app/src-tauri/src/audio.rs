@@ -10,7 +10,8 @@ use cuebo_engine::{
     ArtnetConfig, ArtnetTarget, ChaseMode, ChaseSetup, DeviceInfo, Driver, EndAction, Engine,
     EngineEvent, EngineStatus, InProblem, InterfaceInfo, Levels, LoopRange, LtcSlot, LtcSlotState,
     LtcSlotStatus, MtcConfig, OpenDevice, OscDestination, OscEvent, OscOutState, OscOutStatus,
-    OutputState, Problem, SlotLevels, Status, TimecodeInStatus, TrackSpec, TransportState,
+    OutputState, Problem, SlotLevels, Status, StreamConfig, TimecodeInStatus, TrackSpec,
+    TransportState,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -48,6 +49,7 @@ pub trait EngineControl: Send + Sync {
     fn set_ltc_slots(&self, slots: Vec<Option<LtcSlot>>);
     fn set_loop(&self, range: Option<LoopRange>);
     fn take_levels(&self) -> Vec<SlotLevels>;
+    fn clear_cache(&self) -> std::io::Result<u64>;
 }
 
 impl EngineControl for Engine {
@@ -122,6 +124,9 @@ impl EngineControl for Engine {
     }
     fn take_levels(&self) -> Vec<SlotLevels> {
         Engine::take_levels(self)
+    }
+    fn clear_cache(&self) -> std::io::Result<u64> {
+        Engine::clear_cache(self)
     }
 }
 
@@ -336,6 +341,15 @@ pub struct StatusPayload {
     pub osc: Option<OscPayload>,
     pub timecode_in: TimecodeInPayload,
     pub ltc_slots: Vec<LtcSlotPayload>,
+    pub underruns: u64,
+    pub preparing: Option<PreparingPayload>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreparingPayload {
+    pub track_id: String,
+    pub progress: f32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -562,6 +576,11 @@ pub fn status_payload(status: &EngineStatus) -> StatusPayload {
         ltc_slots: (0..LTC_SLOTS)
             .map(|index| ltc_slot_payload(status.ltc_slots.get(index).unwrap_or(&off)))
             .collect(),
+        underruns: status.underruns,
+        preparing: status.preparing.as_ref().map(|preparing| PreparingPayload {
+            track_id: preparing.track_id.clone(),
+            progress: preparing.progress,
+        }),
     }
 }
 
@@ -932,6 +951,17 @@ impl AudioHost {
         self.engine()
     }
 
+    /// The bytes removed from the long tracks' cache.
+    pub fn clear_cache(&self) -> std::io::Result<u64> {
+        let engine = self.engine().ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotConnected,
+                "the engine is not running",
+            )
+        })?;
+        engine.clear_cache()
+    }
+
     /// The peaks since the last read; none while the engine is not there.
     pub fn take_levels(&self) -> Vec<SlotLevels> {
         self.engine()
@@ -1058,6 +1088,8 @@ fn stopped_status() -> &'static EngineStatus {
         virtual_midi: false,
         timecode_in: None,
         ltc_slots: Vec::new(),
+        underruns: 0,
+        preparing: None,
         osc: Vec::new(),
     })
 }
@@ -1142,31 +1174,56 @@ pub fn apply(host: &AudioHost, before: Option<&Settings>, after: &Settings) {
     }
 }
 
+/// The cache gets a folder of its own: clearing it removes every file in that folder.
+pub fn stream_config(data_dir: Option<PathBuf>, settings: &Settings) -> StreamConfig {
+    let Some(dir) = data_dir else {
+        return StreamConfig::in_memory_only();
+    };
+    let gib = settings.audio_output.cache_cap_gb.clamp(1.0, 1024.0);
+    StreamConfig {
+        cache_cap_bytes: (gib * f64::from(1u32 << 30)) as u64,
+        ..StreamConfig::new(dir.join("pcm-cache"))
+    }
+}
+
 /// Starts the engine, its events going to the window, and applies the saved settings.
 pub fn start(app: &AppHandle, settings: Settings) {
+    let data_dir = app
+        .path()
+        .app_data_dir()
+        .inspect_err(|error| {
+            eprintln!("Cuebo has no data folder for the music cache: {error}");
+        })
+        .ok();
+    let stream = stream_config(data_dir, &settings);
     let events = app.clone();
-    let engine = Engine::start(move |event| {
-        let host = events.try_state::<AudioHost>();
-        if let Some(host) = &host {
-            host.on_event(&event);
-        }
-        let _ = match &event {
-            EngineEvent::Transport(state) => {
-                let payload = transport_payload(state);
-                if let Some(video) = events.try_state::<VideoFeedState>() {
-                    video.remember_transport(&payload);
+    let engine = Engine::start_with_devices(
+        Arc::new(cuebo_engine::load_media),
+        cuebo_engine::system_devices(),
+        stream,
+        move |event| {
+            let host = events.try_state::<AudioHost>();
+            if let Some(host) = &host {
+                host.on_event(&event);
+            }
+            let _ = match &event {
+                EngineEvent::Transport(state) => {
+                    let payload = transport_payload(state);
+                    if let Some(video) = events.try_state::<VideoFeedState>() {
+                        video.remember_transport(&payload);
+                    }
+                    events.emit("transport://state", payload)
                 }
-                events.emit("transport://state", payload)
-            }
-            EngineEvent::Status(status) => {
-                let payload = match &host {
-                    Some(host) => host.with_shell(status),
-                    None => status_payload(status),
-                };
-                events.emit("engine://status", payload)
-            }
-        };
-    });
+                EngineEvent::Status(status) => {
+                    let payload = match &host {
+                        Some(host) => host.with_shell(status),
+                        None => status_payload(status),
+                    };
+                    events.emit("engine://status", payload)
+                }
+            };
+        },
+    );
     let host = AudioHost::new(Arc::new(engine), Awake::system());
     let emitter = app.clone();
     host.on_status_change(Box::new(move |payload| {
@@ -1248,6 +1305,13 @@ pub fn engine_set_loop(
 ) -> Result<(), CommandError> {
     host.set_loop(range)
         .map_err(|why| CommandError::new("invalid", why))
+}
+
+// Async: removing many GB of files takes a while.
+#[tauri::command(async)]
+pub fn engine_clear_cache(host: State<'_, AudioHost>) -> Result<u64, CommandError> {
+    host.clear_cache()
+        .map_err(|error| CommandError::new("io", error))
 }
 
 #[tauri::command]
@@ -1334,6 +1398,7 @@ pub fn transport_set_next(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cuebo_engine::Preparing;
     use serde_json::{json, Value};
     use settings::ChannelSource as Route;
 
@@ -1391,6 +1456,8 @@ mod tests {
                 virtual_midi: true,
                 timecode_in: None,
                 ltc_slots: Vec::new(),
+                underruns: 0,
+                preparing: None,
                 osc: Vec::new(),
             })
         }
@@ -1463,6 +1530,10 @@ mod tests {
                 live: false,
                 peaks: vec![0.5],
             }]
+        }
+        fn clear_cache(&self) -> std::io::Result<u64> {
+            self.call("clear_cache");
+            Ok(4096)
         }
     }
 
@@ -1649,6 +1720,38 @@ mod tests {
         assert!(host.take_levels().is_empty());
     }
 
+    #[test]
+    fn the_cache_has_a_folder_of_its_own_and_the_cap_of_the_settings() {
+        let mut settings = Settings::default();
+        let stream = stream_config(Some(PathBuf::from("/data/cuebo")), &settings);
+        assert_eq!(stream.cache_dir, PathBuf::from("/data/cuebo/pcm-cache"));
+        assert_eq!(stream.cache_cap_bytes, 20 << 30);
+        assert_eq!(
+            stream,
+            StreamConfig {
+                cache_dir: PathBuf::from("/data/cuebo/pcm-cache"),
+                ..StreamConfig::new(PathBuf::new())
+            }
+        );
+        settings.audio_output.cache_cap_gb = 2.5;
+        let stream = stream_config(Some(PathBuf::from("/data/cuebo")), &settings);
+        assert_eq!(stream.cache_cap_bytes, 5 << 29);
+        // Without a folder of its own the engine keeps every track in memory.
+        assert_eq!(
+            stream_config(None, &settings),
+            StreamConfig::in_memory_only()
+        );
+    }
+
+    #[test]
+    fn the_cache_is_cleared_by_the_engine_and_not_once_it_is_gone() {
+        let (host, fake) = host();
+        assert_eq!(host.clear_cache().unwrap(), 4096);
+        assert!(fake.calls().contains(&"clear_cache".to_string()));
+        host.shutdown();
+        assert!(host.clear_cache().is_err());
+    }
+
     fn host() -> (AudioHost, Arc<Fake>) {
         let fake = Arc::new(Fake::default());
         let awake = Awake::new(Box::new(|| Err("not in tests".into())));
@@ -1813,6 +1916,8 @@ mod tests {
             virtual_midi: true,
             timecode_in: None,
             ltc_slots: Vec::new(),
+            underruns: 0,
+            preparing: None,
             osc: Vec::new(),
         };
         let value = serde_json::to_value(status_payload(&status)).unwrap();
@@ -1828,6 +1933,22 @@ mod tests {
         );
         assert_eq!(value["virtualMidi"], json!(true));
         assert_eq!(value["timecodeIn"]["state"], json!("off"));
+        assert_eq!(value["underruns"], json!(0));
+        assert_eq!(value["preparing"], json!(null));
+        let caching = EngineStatus {
+            underruns: 3,
+            preparing: Some(Preparing {
+                track_id: "t1".into(),
+                progress: 0.25,
+            }),
+            ..status.clone()
+        };
+        let value = serde_json::to_value(status_payload(&caching)).unwrap();
+        assert_eq!(value["underruns"], json!(3));
+        assert_eq!(
+            value["preparing"],
+            json!({"trackId": "t1", "progress": 0.25})
+        );
         let open = EngineStatus {
             device: Some(OpenDevice {
                 name: "Speakers".into(),
@@ -1858,6 +1979,8 @@ mod tests {
                 virtual_midi: false,
                 timecode_in: None,
                 ltc_slots: Vec::new(),
+                underruns: 0,
+                preparing: None,
                 osc: Vec::new(),
             };
             let problem = status_payload(&status).problem.unwrap();

@@ -24,6 +24,7 @@ mod units;
 pub use core::{
     Command, Core, EndAction, LoadedTrack, Replaced, Snapshot, Status, Wrap, MAX_WRAPS,
 };
+pub use engine::system_devices;
 pub use engine::{
     ChaseMode, ChaseSetup, DeviceInfo, Driver, Engine, EngineEvent, EngineStatus, InProblem,
     Levels, Loader, LoopRange, LtcSlot, LtcSlotState, LtcSlotStatus, OpenDevice, OutputState,

@@ -8,6 +8,7 @@ use std::thread::{sleep, JoinHandle};
 use std::time::{Duration, Instant};
 
 use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
+use cuebo_engine::StreamConfig;
 use cuebo_engine::{
     DeviceInfo, EndAction, Engine, Loader, Media, MediaInfo, OpenDevice, Problem, Status,
     TrackSpec, TransportState,
@@ -145,7 +146,12 @@ fn wait_for(engine: &Engine, done: impl Fn(&TransportState) -> bool) -> Transpor
 
 fn start(fake: &Arc<Fake>, rates: &Arc<Mutex<Vec<u32>>>) -> Engine {
     let devices: Arc<dyn Devices> = fake.clone();
-    Engine::start_with_devices(loader(rates.clone()), devices, |_| {})
+    Engine::start_with_devices(
+        loader(rates.clone()),
+        devices,
+        StreamConfig::in_memory_only(),
+        |_| {},
+    )
 }
 
 #[test]
@@ -281,7 +287,8 @@ fn a_new_device_decodes_the_next_track_again_at_its_rate() {
         },
     );
     let devices: Arc<dyn Devices> = fake.clone();
-    let engine = Engine::start_with_devices(loader, devices, |_| {});
+    let engine =
+        Engine::start_with_devices(loader, devices, StreamConfig::in_memory_only(), |_| {});
     let b_rates = || -> Vec<u32> {
         let asked = asked.lock().unwrap();
         asked

@@ -43,6 +43,7 @@ function fakeAudio() {
     setLoop: async () => {},
     watchMeters: async () => {},
     onMeters: () => () => {},
+    clearCache: async () => 0,
   };
   const lastSeq = () => {
     const last = sent

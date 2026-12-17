@@ -563,6 +563,8 @@ export const MEMORY_STATUS: EngineStatus = {
   artnet: { state: "off", message: null },
   virtualMidi: true,
   timecodeIn: { state: "off", rate: null, timecode: null, problem: null, otherTrackId: null },
+  underruns: 0,
+  preparing: null,
 };
 
 /**
@@ -804,6 +806,16 @@ export class MemoryAudio implements AudioPort {
   onMeters(listener: (slots: SlotLevels[]) => void): () => void {
     this.meterHandlers.add(listener);
     return () => this.meterHandlers.delete(listener);
+  }
+
+  /** What the next `clearCache` removes. */
+  cacheBytes = 0;
+
+  async clearCache(): Promise<number> {
+    this.sent.push(["clearCache"]);
+    const removed = this.cacheBytes;
+    this.cacheBytes = 0;
+    return removed;
   }
 
   async setLoop(range: LoopRange | null): Promise<void> {

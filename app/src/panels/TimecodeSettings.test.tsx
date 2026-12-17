@@ -60,6 +60,7 @@ class EngineBackend extends MemoryBackend {
     setLoop: async () => {},
     watchMeters: async () => {},
     onMeters: () => () => {},
+    clearCache: async () => 0,
   };
 
   override async saveSettings(settings: Settings): Promise<void> {
