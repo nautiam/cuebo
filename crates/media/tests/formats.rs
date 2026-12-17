@@ -1,7 +1,9 @@
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
-use cuebo_media::{analyze, decode, MediaError, MediaInfo, Peaks, PEAK_BUCKET_FRAMES};
+use cuebo_media::{
+    analyze, decode, decode_frames, MediaError, MediaInfo, Peaks, PEAK_BUCKET_FRAMES,
+};
 
 fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -196,4 +198,39 @@ fn a_truncated_file_yields_the_frames_before_the_cut() {
         info.frames
     );
     assert_eq!(peaks.max.len() as u64, info.frames.div_ceil(256));
+}
+
+#[test]
+fn decode_frames_tells_the_length_the_header_gives_with_each_block() {
+    for name in ["tone.wav", "tone.flac"] {
+        let mut told = Vec::new();
+        let info = decode_frames(
+            &fixture(name),
+            &AtomicBool::new(false),
+            &mut |_, _, _, expected| told.push(expected),
+        )
+        .unwrap();
+        assert_eq!(info.frames, 48_000, "{name}");
+        assert!(!told.is_empty(), "{name}");
+        assert!(told.iter().all(|&e| e == Some(48_000)), "{name}: {told:?}");
+    }
+}
+
+#[test]
+fn probe_reads_the_length_without_decoding() {
+    for name in ["tone.wav", "tone.flac"] {
+        assert_eq!(
+            cuebo_media::probe(&fixture(name)).unwrap(),
+            cuebo_media::Probe {
+                sample_rate: 48_000,
+                channels: 2,
+                frames: Some(48_000)
+            },
+            "{name}"
+        );
+    }
+    assert!(matches!(
+        cuebo_media::probe(&fixture("no-such-file.wav")),
+        Err(MediaError::Io(_))
+    ));
 }

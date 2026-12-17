@@ -198,6 +198,14 @@ export interface LtcSlotSetting {
 
 export const DEFAULT_LTC_SLOT: LtcSlotSetting = { enabled: false, device: null, delayMs: 0 };
 
+/** The cap of the long tracks' cache on disk, in GB of 1024³ bytes. */
+export const CACHE_CAP_GB = { min: 1, max: 1024, default: 20 } as const;
+
+export function normalizeCacheCapGb(raw: unknown): number {
+  const fits = typeof raw === "number" && raw >= CACHE_CAP_GB.min && raw <= CACHE_CAP_GB.max;
+  return fits ? raw : CACHE_CAP_GB.default;
+}
+
 /** Two slots whatever was read: a missing or damaged one goes back to its own default. */
 export function normalizeLtcSlots(raw: unknown): LtcSlotSetting[] {
   const list = Array.isArray(raw) ? raw : [];
@@ -392,6 +400,8 @@ export interface Settings {
     volumeDb: number;
     /** Slots 2 and 3: LTC on devices of their own. Always two, in order. */
     ltcSlots: LtcSlotSetting[];
+    /** GB of 1024³ bytes. */
+    cacheCapGb: number;
   };
   timecode: {
     ltc: { levelDb: number; muted: boolean };
@@ -450,6 +460,7 @@ export const DEFAULT_SETTINGS: Settings = {
     routes: {},
     volumeDb: 0,
     ltcSlots: [{ ...DEFAULT_LTC_SLOT }, { ...DEFAULT_LTC_SLOT }],
+    cacheCapGb: CACHE_CAP_GB.default,
   },
   timecode: {
     ltc: { levelDb: -18, muted: false },
@@ -558,7 +569,10 @@ export interface TimecodeInStatus {
 export interface EngineStatus {
   /** null: the silent clock runs, there is no device. */
   device: { name: string; channels: number; sampleRate: number } | null;
-  problem: { code: "noDevice" | "deviceOpen" | "deviceLost" | "media"; message: string } | null;
+  problem: {
+    code: "noDevice" | "deviceOpen" | "deviceLost" | "media" | "cache";
+    message: string;
+  } | null;
   mtc: OutputStatus;
   artnet: OutputStatus;
   /** false on Windows. */
@@ -568,6 +582,10 @@ export interface EngineStatus {
   ltcSlots?: LtcSlotStatus[];
   /** Absent from an engine that does not send or listen for OSC. */
   osc?: OscStatus;
+  /** Times the music ran dry since the device opened. Absent from an engine with no cache. */
+  underruns?: number;
+  /** The track whose cache is being made; it cannot play until it is done. */
+  preparing?: { trackId: string; progress: number } | null;
 }
 
 export type LtcSlotState = "off" | "running" | "lost" | "failed" | "sameAsMusic";
@@ -677,6 +695,8 @@ export interface EngineTransportState {
   loop: { startSeconds: number; endSeconds: number } | null;
   /** While playing, when `positionSamples` reaches the ear, in ms since the Unix epoch. */
   heardAtMs: number | null;
+  /** A play waits for the track's music: the engine plays once it is prepared, unless paused. */
+  playPending?: boolean;
 }
 
 export interface EngineLevels {
@@ -740,6 +760,8 @@ export interface AudioPort {
   /** Levels come about 30 times a second while on; off, they stop. */
   watchMeters(on: boolean): Promise<void>;
   onMeters(listener: (slots: SlotLevels[]) => void): () => void;
+  /** The bytes removed; the cache of the current and the next track stays. */
+  clearCache(): Promise<number>;
 }
 
 /** The peak of each output channel of a device slot since the last report, linear (1 is 0 dBFS). */

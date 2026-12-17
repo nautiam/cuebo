@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use cuebo_engine::{
     ArtnetConfig, ArtnetTarget, Engine, EngineEvent, Loader, Media, MediaError, MediaInfo,
-    MtcConfig, OutputState, Problem, Status, TrackSpec, TransportState,
+    MtcConfig, OutputState, Problem, Status, StreamConfig, TrackSpec, TransportState,
 };
 use timecode::FrameRate;
 
@@ -614,4 +614,93 @@ fn the_heard_at_of_a_seek_is_the_new_anchor() {
             "the seek sounded at {started}, asked at {asked}, seen at {confirmed}: {state:?}"
         );
     }
+}
+
+#[test]
+fn a_new_engine_counts_no_underruns_and_prepares_nothing() {
+    let (engine, _) = start(None);
+    let status = engine.status();
+    assert_eq!((status.underruns, status.preparing), (0, None));
+}
+
+#[test]
+fn clear_cache_empties_the_folder_the_engine_was_given() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(cache.join("00000000000000aa.pcm"), [0u8; 700]).unwrap();
+    std::fs::write(cache.join("00000000000000bb.pcm"), [0u8; 300]).unwrap();
+    let engine = Engine::start_with_devices(
+        Arc::new(cuebo_engine::load_media),
+        cuebo_engine::system_devices(),
+        StreamConfig::new(cache.clone()),
+        |_| {},
+    );
+    assert_eq!(engine.clear_cache().unwrap(), 1000);
+    assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 0);
+    assert_eq!(engine.clear_cache().unwrap(), 0);
+    std::fs::remove_dir(&cache).unwrap();
+    assert_eq!(engine.clear_cache().unwrap(), 0);
+}
+
+#[test]
+fn an_engine_without_a_cache_folder_clears_nothing() {
+    let (engine, _) = start(None);
+    assert_eq!(engine.clear_cache().unwrap(), 0);
+}
+
+#[test]
+fn a_lower_cache_cap_takes_effect_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    for (n, hours) in [(1u8, 3u64), (2, 2), (3, 1)] {
+        let path = cache.join(format!("{:016x}.pcm", n));
+        std::fs::write(&path, [0u8; 600]).unwrap();
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(std::time::SystemTime::now() - Duration::from_secs(hours * 3600))
+            .unwrap();
+    }
+    let engine = Engine::start_with_devices(
+        Arc::new(cuebo_engine::load_media),
+        cuebo_engine::system_devices(),
+        StreamConfig::new(cache.clone()),
+        |_| {},
+    );
+    assert_eq!(engine.set_cache_cap(10_000).unwrap(), 0);
+    assert_eq!(engine.set_cache_cap(1000).unwrap(), 1200);
+    let left: Vec<_> = std::fs::read_dir(&cache)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(left, [std::ffi::OsString::from(format!("{:016x}.pcm", 3))]);
+    let (memory_only, _) = start(None);
+    assert_eq!(memory_only.set_cache_cap(0).unwrap(), 0);
+}
+
+/// Field 19 of the thread's stat line is its nice value.
+#[cfg(target_os = "linux")]
+fn own_nice() -> i32 {
+    let stat = std::fs::read_to_string("/proc/thread-self/stat").unwrap();
+    let after_name = &stat[stat.rfind(')').unwrap() + 2..];
+    after_name.split(' ').nth(16).unwrap().parse().unwrap()
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn music_is_decoded_on_a_low_priority_thread() {
+    let seen = Arc::new(Mutex::new(None));
+    let record = seen.clone();
+    let loader: Loader = Arc::new(move |_: &Path, _: &[u16], rate, _: &AtomicBool| {
+        *record.lock().unwrap() = Some(own_nice());
+        Ok(fake(rate, rate, 1.0))
+    });
+    let (engine, _) = start(Some(loader));
+    engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 1.0)));
+    let until = Instant::now() + Duration::from_secs(2);
+    while seen.lock().unwrap().is_none() && Instant::now() < until {
+        sleep(Duration::from_millis(5));
+    }
+    let nice = seen.lock().unwrap().expect("the loader ran");
+    assert!(nice > own_nice(), "{nice}");
 }

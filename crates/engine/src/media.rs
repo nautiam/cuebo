@@ -8,10 +8,12 @@ use rubato::{Fft, FixedSync, Indexing, Resampler};
 
 pub use cuebo_media::{music_channels, MediaError, MediaInfo, MusicLayout};
 
-/// Longer tracks are refused: the whole track lives in memory.
-pub const MAX_TRACK_SECONDS: u64 = 5400;
+/// Longer tracks are refused.
+pub const MAX_TRACK_SECONDS: u64 = 14_400;
+/// Longer tracks play from a cache on disk; decoding into memory refuses them.
+pub const MEMORY_TRACK_SECONDS: u64 = 5_400;
 // The length limit counts in the file's own rate, so a file may not claim more than this.
-const MAX_FILE_RATE: u32 = 384_000;
+pub(crate) const MAX_FILE_RATE: u32 = 384_000;
 
 /// Two channels of the same length at the engine's rate; a mono file is on both.
 pub struct Media {
@@ -42,9 +44,9 @@ pub fn load_media(
             stop.store(true, Ordering::Relaxed);
             return;
         }
-        let limit = MAX_TRACK_SECONDS as usize * rate as usize;
+        let limit = MEMORY_TRACK_SECONDS as usize * rate as usize;
         if left.len() + block.len() / channels > limit {
-            refused = Some(format!("longer than {} minutes", MAX_TRACK_SECONDS / 60));
+            refused = Some(format!("longer than {} minutes", MEMORY_TRACK_SECONDS / 60));
             stop.store(true, Ordering::Relaxed);
             return;
         }
@@ -264,7 +266,7 @@ mod tests {
     #[test]
     fn too_long_is_refused() {
         let rate = 1000;
-        let frames = (MAX_TRACK_SECONDS as usize + 1) * rate as usize;
+        let frames = (MEMORY_TRACK_SECONDS as usize + 1) * rate as usize;
         let path = wav("long.wav", rate, 1, frames, |_, _| 0);
         assert!(matches!(
             load(&path, 48_000),
@@ -274,12 +276,12 @@ mod tests {
             "ninety.wav",
             rate,
             1,
-            MAX_TRACK_SECONDS as usize * rate as usize,
+            MEMORY_TRACK_SECONDS as usize * rate as usize,
             |_, _| 0,
         );
         assert_eq!(
             load(&ok, rate).unwrap().0.left.len(),
-            MAX_TRACK_SECONDS as usize * rate as usize
+            MEMORY_TRACK_SECONDS as usize * rate as usize
         );
     }
 

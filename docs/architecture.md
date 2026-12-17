@@ -34,7 +34,7 @@ The design this follows is the spec in
 | Part | Where | What it owns |
 |---|---|---|
 | Interface | `app/src` | Everything on screen, the project while it is open, undo. React 19, TypeScript, Zustand, i18next. |
-| Shell | `app/src-tauri` (crate `cuebo`) | The windows, the 49 commands, the settings file, the macOS menu, the video server. Tauri 2. |
+| Shell | `app/src-tauri` (crate `cuebo`) | The windows, the 50 commands, the settings file, the macOS menu, the video server. Tauri 2. |
 | `cuebo-project` | `crates/project` | The `.cuebo` file: model, rules, reading, writing, finding media. Cue type templates. Backup files and how many are kept. |
 | `cuebo-exchange` | `crates/exchange` | Reading and writing the CSV and TAB tables of import and export: text encodings, the separator, size limits. Knows nothing about cues. |
 | `cuebo-media` | `crates/media` | Decoding audio (Symphonia), reducing it to waveform peaks, reading the samples of one stretch for a deep zoom, finding LTC in a file, and choosing which channels are music. |
@@ -208,6 +208,69 @@ sets the window title.
 The format of a file is recognised from its content, not from its extension. The
 extension list (`AUDIO_EXTENSIONS`) only decides what the file picker offers and which
 dropped files become tracks.
+
+## Long tracks
+
+The engine has two sources of music. A track up to 90 minutes is decoded into memory, as
+before. A longer one, up to 4 hours (`StreamConfig` in `crates/engine/src/stream.rs`), plays
+from a PCM cache on disk through a block stream. The shell passes the cache folder
+(`pcm-cache` in the app's data folder) and the cap from the settings; without a data folder
+the engine keeps every track in memory.
+
+- **The cache** (`pcm_cache.rs`): the track decoded once at the engine's rate to a file of
+  stereo f32, behind a header with a format version and the key: absolute path, size,
+  modification time, the LTC channels left out, the rate. A wrong header or length is no
+  cache. It is written to a temporary file and renamed; an error or a cancel removes the
+  temporary file, and a full disk is `not enough disk space for the cache`. While something
+  plays, writing is held to 50 MB/s. Opening a cache touches its modification time.
+- **The cap**: before a build the other caches are trimmed to the cap less the new one's
+  size, and to the cap after it; on a full disk everything not kept goes and the build is
+  tried once more. Eviction is by modification time, oldest first, and never removes the
+  caches held, being made or wanted (the loaded track and the next one). A file that cannot
+  be removed, or a cache folder that cannot be read, leaves `Problem::Cache` (the count of
+  stuck files, or the error of the folder), which does not stop playback and clears at the
+  next trim that leaves nothing stuck.
+- **The block stream** (`block_stream.rs`): a loader thread reads blocks of 32,768 frames into
+  slots allocated up front, around the playhead (6 s ahead, 10 s while a cache is being made,
+  2 s behind). A table of atomics maps each block to its slot, and a slot's version is odd
+  while it is written, so a read that saw it change is thrown away. The audio side never
+  waits: a block not there yet is silence, counted in `EngineStatus.underruns`, and the music
+  fades back in when it comes; the position and the timecode run on.
+- **Faults**: a block that fails is tried again; three failures in a row give
+  `Problem::Media` (*the cache could not be read*), which clears once every block reads again.
+  A load waits at most 5 s for the head of the track before it plays silence.
+- **The next track**: its cache is made while the current one plays, at the write limit; if
+  it is not ready at the end, the engine changes to it and holds a play until the cache is
+  done. `TransportState.play_pending` (`playPending` in the shell) says so, the page shows
+  it as *starting*, so Pause stays on and cancels it; a Play or Go sent while a track is
+  prepared is held the same way. The progress of the next track is reported too, and the bar
+  shows it before the change.
+- **Background builds**: when the next track's build is left (that track or another is
+  loaded), it is kept as the one background build (`keep_background`; a new one cancels the
+  old). A load, or a next track, with the same file at the same rate takes it back
+  (`adopt`) and goes on from its progress; a next track with another file or none, a new rate
+  or the shutdown cancels it. A build that ends with nobody wanting it is kept as the spare.
+- **Priority**: the `cuebo-load` thread, which decodes and builds caches, lowers itself to the
+  lowest priority (`ThreadPriority::Min`; a refusal is ignored), so that it leaves the CPU to
+  the music.
+- **Temp files**: a build writes to a temp file it alone made; an error or a cancel removes
+  it. A temp file of another run is removed by a trim after `STALE_TEMP` (10 minutes), and at
+  any age by a trim to 0: **Clear cache**, and the retry after a full disk.
+- **Seeking**: before a `Seek` goes to the core, the control thread pins the target in the
+  stream and waits for its blocks, at most 250 ms (`SEEK_WAIT`), so the core and every output
+  jump together. A newer seek ends the wait at once, so a drag on the ruler is never held
+  back and the last seek wins; so does a block that keeps failing. Every seek is counted,
+  also one dropped while chasing (it turns the chase off and does not move the playhead), so
+  the waits after it do not give up at once. Past 250 ms the seek is sent anyway and the
+  missing blocks play as an underrun. The same pin and wait come before a loop goes to the
+  core (at A), when a track whose stream is still held is selected again (at 0), and for the
+  last seek once a load is done. The loader reads the next two blocks to play first, then
+  the first two of the seek target, then the rest in order (behind the playhead, the nearest
+  first). Four blocks (`PIN_BLOCKS`, about 2.7 s at 48 kHz) stay loaded from each of the last
+  two targets, and from loop A while the playhead is before B. While chase drives, nothing
+  waits (`chase_seek`): a short silence beats falling behind the incoming timecode.
+- **A file that does not give its length** (`probe` has no frame count) cannot be cached,
+  since the cache is sized up front: it is decoded into memory and refused past 90 minutes.
 
 ## Timecode
 
@@ -471,7 +534,7 @@ untrusted input.
   start-up, so the shell adds exactly `http://127.0.0.1:<port>` to the policy then; the file
   itself has `media-src 'self'`.
 - **Few permissions.** Each command is declared in `src-tauri/build.rs`, so a window may call
-  only those its capability lists. Besides 47 of Cuebo's 49 commands, the main window may
+  only those its capability lists. Besides 48 of Cuebo's 50 commands, the main window may
   listen to events, set its title, close itself, and show the open and save dialogs
   (`src-tauri/capabilities/default.json`). It has no file-system, shell or network
   permission: every file access goes through a command with a fixed purpose.

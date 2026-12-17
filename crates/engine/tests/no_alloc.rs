@@ -2,12 +2,15 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
+use std::io;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
+use cuebo_engine::block_stream::{BlockSource, BlockStream, Streams, Window};
 use cuebo_engine::outputs::Meter;
 use cuebo_engine::{
     ltc_out, Anchor, ChannelSource, Command, Core, EndAction, LoadedTrack, LtcCommand, LtcFeed,
-    LtcNext, LtcTrack, Media, TimeMap, MAX_CHANNELS, MAX_WRAPS,
+    LtcNext, LtcTrack, Media, Music, TimeMap, MAX_CHANNELS, MAX_WRAPS,
 };
 use timecode::FrameRate;
 
@@ -48,11 +51,11 @@ fn heap_calls() -> usize {
 fn track(id: &str, len: usize, pre_roll: i64) -> Arc<LoadedTrack> {
     Arc::new(LoadedTrack {
         id: id.into(),
-        media: Some(Arc::new(Media {
+        media: Some(Music::Memory(Arc::new(Media {
             sample_rate: 48_000,
             left: vec![0.25; len].into_boxed_slice(),
             right: vec![0.25; len].into_boxed_slice(),
-        })),
+        }))),
         frames: len as i64,
         pre_roll,
         rate: FrameRate::F30,
@@ -89,6 +92,72 @@ fn the_switch_does_not_allocate() {
         assert!(meter.take()[0] > 0.0, "{end:?}");
         drop((replaced, released));
     }
+}
+
+/// The disk has only the first `upto` frames.
+struct Partial {
+    media: Media,
+    upto: u64,
+}
+
+impl BlockSource for Partial {
+    fn frames(&self) -> u64 {
+        self.media.frames()
+    }
+
+    fn read(&self, first: u64, out: &mut [f32], scratch: &mut Vec<u8>) -> io::Result<usize> {
+        if first >= self.upto {
+            return Err(io::Error::other("not on the disk"));
+        }
+        self.media.read(first, out, scratch)
+    }
+}
+
+#[test]
+fn reading_a_stream_does_not_allocate_even_past_a_missing_block() {
+    let source = Arc::new(Partial {
+        media: Media {
+            sample_rate: 48_000,
+            left: vec![0.25; 48_000].into_boxed_slice(),
+            right: vec![0.25; 48_000].into_boxed_slice(),
+        },
+        upto: 24_000,
+    });
+    let window = Window {
+        block_frames: 4_096,
+        ahead: 48_000,
+        ahead_while_building: 48_000,
+        behind: 0,
+    };
+    let streams = Arc::new(Streams::default());
+    let stream = Arc::new(BlockStream::start(source, window, streams.clone()).unwrap());
+    let started = Instant::now();
+    // Blocks 0 to 5, up to frame 24_575, are all the disk gives.
+    while !stream.read(24_575, &mut [0.0], &mut [0.0]) {
+        assert!(started.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let mut core = Core::new(48_000, 3);
+    core.apply(Command::Load {
+        seq: 1,
+        track: Some(Arc::new(LoadedTrack {
+            id: "long".into(),
+            media: Some(Music::Stream(stream.clone())),
+            frames: 48_000,
+            pre_roll: 0,
+            rate: FrameRate::F30,
+            offset_frames: 0,
+        })),
+    });
+    core.apply(Command::Play { seq: 2 });
+    let mut out = vec![0.0; 512 * 3];
+    let before = heap_calls();
+    for _ in 0..80 {
+        core.render(&mut out);
+    }
+    assert_eq!(heap_calls() - before, 0);
+    assert!(out.iter().all(|&v| v == 0.0), "past the disk: silence");
+    assert!(streams.underruns() > 0);
 }
 
 #[test]

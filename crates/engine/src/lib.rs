@@ -1,6 +1,8 @@
 //! Cuebo's playback core: the music of a track in memory, played to a device with LTC locked
 //! to it sample by sample, and the position that MIDI timecode and Art-Net follow.
 
+#[doc(hidden)]
+pub mod block_stream;
 pub mod chase;
 mod core;
 #[cfg(feature = "audio")]
@@ -13,14 +15,17 @@ mod media;
 mod meter;
 #[doc(hidden)]
 pub mod outputs;
+mod pcm_cache;
 mod route;
 mod silent;
+mod stream;
 mod timemap;
 mod units;
 
 pub use core::{
-    Command, Core, EndAction, LoadedTrack, Replaced, Snapshot, Status, Wrap, MAX_WRAPS,
+    Command, Core, EndAction, LoadedTrack, Music, Replaced, Snapshot, Status, Wrap, MAX_WRAPS,
 };
+pub use engine::system_devices;
 pub use engine::{
     ChaseMode, ChaseSetup, DeviceInfo, Driver, Engine, EngineEvent, EngineStatus, InProblem,
     Levels, Loader, LoopRange, LtcSlot, LtcSlotState, LtcSlotStatus, OpenDevice, OutputState,
@@ -33,6 +38,7 @@ pub use inputs::{
 pub use ltc_out::{ltc_out, LtcCommand, LtcControl, LtcFeed, LtcNext, LtcRenderer, LtcTrack};
 pub use media::{
     load_media, music_channels, Media, MediaError, MediaInfo, MusicLayout, MAX_TRACK_SECONDS,
+    MEMORY_TRACK_SECONDS,
 };
 pub use outputs::artnet::{ArtnetConfig, ArtnetSchedule, ArtnetTarget, PacketSink};
 pub use outputs::mtc::{MidiSink, MtcConfig, MtcSchedule, VIRTUAL_PORT_NAME};
@@ -42,5 +48,6 @@ pub use outputs::osc::{
     MAX_OSC_DESTINATIONS, MAX_OSC_OFFSET_MS, MAX_OSC_PACKET,
 };
 pub use route::{default_routing, ChannelSource, MAX_CHANNELS};
+pub use stream::{Preparing, StreamConfig};
 pub use timemap::{Anchor, InEffect, Smoother, TimeMap};
 pub use units::{to_engine, to_track};

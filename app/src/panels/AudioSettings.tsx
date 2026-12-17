@@ -2,8 +2,12 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   type AudioDevice,
+  type AudioPort,
+  type BackendError,
+  CACHE_CAP_GB,
   type ChannelSource,
   DEFAULT_LTC_SLOT,
+  errorText,
   LTC_SLOT_COUNT,
   type LtcSlotSetting,
   MAX_LTC_DELAY_MS,
@@ -27,6 +31,7 @@ const PROBLEMS = {
   deviceOpen: "transport.deviceOpen",
   deviceLost: "transport.deviceLost",
   media: "transport.media",
+  cache: "transport.cache",
 } as const;
 
 /** What a device plays when nothing is saved for it. */
@@ -206,6 +211,7 @@ export function AudioSettings() {
             disabled={!audio}
           />
         ))}
+        <LongTrackCache audio={audio} />
       </div>
       <button type="button" className="button settings-restore" disabled={!audio} onClick={restore}>
         {t("settings.restore")}
@@ -350,6 +356,78 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
         disabled={disabled}
         onSave={(delayMs) => void setSlot({ delayMs })}
       />
+    </fieldset>
+  );
+}
+
+const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB"] as const;
+
+/** In units of 1024, as the cache limit is: one decimal below ten, none above. */
+export function formatBytes(bytes: number, language: string): string {
+  let unit = 0;
+  let value = bytes;
+  const digitsOf = (at: number) => (unit > 0 && at < 10 ? 1 : 0);
+  const rounded = (at: number) => Math.round(at * 10 ** digitsOf(at)) / 10 ** digitsOf(at);
+  // Rounded first, so 1023.95 KB reads as 1 MB rather than 1,024 KB.
+  while (rounded(value) >= 1024 && unit < BYTE_UNITS.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  const digits = digitsOf(value);
+  const number = new Intl.NumberFormat(language, { maximumFractionDigits: digits }).format(value);
+  return `${number} ${BYTE_UNITS[unit]}`;
+}
+
+function LongTrackCache({ audio }: { audio: AudioPort | null }) {
+  const { t, i18n } = useTranslation();
+  const cap = useSettings((state) => state.settings.audioOutput.cacheCapGb);
+  const [busy, setBusy] = useState(false);
+  const [told, setTold] = useState<{ text: string; failed: boolean } | null>(null);
+  const clear = async () => {
+    if (!audio) return;
+    setBusy(true);
+    try {
+      const removed = await audio.clearCache();
+      const text =
+        removed > 0
+          ? t("settings.audio.cacheRemoved", { size: formatBytes(removed, i18n.language) })
+          : t("settings.audio.cacheEmpty");
+      setTold({ text, failed: false });
+    } catch (error) {
+      const text = errorText(error as BackendError, t("settings.audio.cacheFailed"));
+      setTold({ text, failed: true });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <fieldset className="settings-choices">
+      <legend>{t("settings.audio.cache")}</legend>
+      <p className="settings-hint">{t("settings.audio.cacheHint")}</p>
+      <IntField
+        label={t("settings.audio.cacheCap")}
+        value={cap}
+        min={CACHE_CAP_GB.min}
+        max={CACHE_CAP_GB.max}
+        disabled={!audio}
+        onSave={(cacheCapGb) => void updateSection("audioOutput", { cacheCapGb })}
+      />
+      <button
+        type="button"
+        className="button"
+        disabled={!audio || busy}
+        onClick={() => void clear()}
+      >
+        {t("settings.audio.clearCache")}
+      </button>
+      {told ? (
+        <p
+          className={told.failed ? "settings-status settings-status-failed" : "settings-status"}
+          role="status"
+        >
+          {told.text}
+        </p>
+      ) : null}
     </fieldset>
   );
 }

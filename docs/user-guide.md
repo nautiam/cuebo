@@ -534,6 +534,96 @@ How to read it:
 In a build without the audio engine, such as the interface running in a browser, the meters
 say *No device* and do not move.
 
+### Long tracks
+
+*Not tried on real hardware yet.*
+
+A track can be up to 4 hours long. A track up to 90 minutes is held in memory while it plays,
+as before. A longer one is read once into a cache on disk, and plays from there, so it takes
+little memory.
+
+- **The first time.** While a long track is read into the cache, the bottom bar says
+  *Preparing music… 42%*, and **Play** is greyed out, with the same words when you point at
+  it, until the cache is ready. Reading a 4-hour file takes a while. If you select another
+  track or close Cuebo before it is done, the reading starts again from the beginning next
+  time.
+- **After that** the track plays from its cache at once, also after Cuebo is restarted. It is
+  read again only when its audio file changes (another file in its place, the file in another
+  place, or a new size or date), when the LTC channels taken out of the music change (see
+  [Files with LTC already in them](#files-with-ltc-already-in-them)), or when the audio
+  device runs at another sample rate.
+- **The next track.** A long next track is read into the cache as soon as this one is
+  loaded, more slowly once this one plays. Until the change the transport bar says *Next
+  track: preparing music… 42%*. If it is not ready when this track ends, Cuebo changes to it
+  and waits until the cache is ready, then plays. While it waits the button shows **Pause**:
+  pressing Pause (or Stop) cancels the waiting, and the track does not start by itself. A
+  Play or a Go pressed while a track is still being prepared works the same way.
+- **A next track left half read.** If you load that next track at once, or load another
+  track, its reading goes on in the background; only one such reading runs at a time.
+  Loading that track again, or making it the next track again, goes on from where the reading
+  was instead of from 0 %. Making a track with another file the next one, leaving no next
+  track, a change of sample rate or quitting Cuebo stops it. Before a show, select each long
+  track in turn and wait until it is ready.
+- **Where.** The cache is the `pcm-cache` folder in Cuebo's data folder
+  (`%APPDATA%\io.github.nautiam.cuebo\` on Windows,
+  `~/Library/Application Support/io.github.nautiam.cuebo/` on macOS,
+  `~/.local/share/io.github.nautiam.cuebo/` on Linux). It holds samples at the device's rate:
+  about 1.3 GB for each hour of music at 48 kHz, twice that at 96 kHz. The limit of 20 GB
+  holds about 15 hours at 48 kHz.
+
+**Settings > Audio Output** has a **Long tracks** group:
+
+- **Cache limit (GB)** is 20 at first, from 1 to 1024; a value outside goes to the nearest
+  end. A change applies at once. When the cache passes the limit, the files used least
+  recently go first; the loaded track and the next one are always kept. A track larger than
+  the limit is still read into the cache and plays, and the cache is then over its limit.
+- **Clear cache** removes every file of the cache but those of the loaded track and the next
+  one, and also the half-written files that a run of Cuebo quit while reading left behind,
+  however old they are. It then says *Removed 5.2 GB from the cache.*, *The cache was already
+  empty.*, or *The cache could not be cleared.*, with how many files could not be removed.
+
+When things go wrong:
+
+- **The disk cannot keep up.** If a part of the music is not read from the disk in time, that
+  part is silent, the playhead, the timecode (LTC, MTC, Art-Net) and the OSC cues run on
+  without a jump, and the music fades back in. The bottom bar says *Music dropped out: the
+  disk could not keep up*, until 5 seconds after the last dropout, in Show Mode too.
+- **The disk cannot be read.** A part of the cache that cannot be read sounds the same: it
+  is silent, and the bar says *Music dropped out: the disk could not keep up*. After three
+  failures in a row the bar says *Cannot play this track's audio file*; pointing at it gives
+  *the cache could not be read:* and the reason. The line goes by itself once the cache can
+  be read again. If it stays, click **Clear cache** and select the track again: its cache is
+  made anew.
+- **The disk is full.** When the cache cannot be written, Cuebo first removes every old cache
+  it does not need and tries again. If there is still not enough room, nothing half-written
+  is kept, and the bar says *Cannot play this track's audio file*; pointing at it gives the
+  reason, *not enough disk space for the cache*. Free some space on the disk that holds
+  Cuebo's data folder (not the disk of the music file), then select the track again.
+- **Old caches that cannot be removed.** The bar, and Settings > Audio Output, say *Some old
+  music caches could not be removed: the cache may be over its limit*; pointing at it gives
+  how many, or why the folder could not be read. Another program most often holds the files
+  (an antivirus on Windows), or the folder's permissions forbid it. The music still plays.
+  Close that program and click **Clear cache**: the line goes once nothing is left stuck.
+- **Longer than 4 hours.** Such a track is refused: the bar says *Cannot play this track's
+  audio file*, and pointing at it gives the reason, *longer than 4 hours*.
+- **A file that does not give its length.** Some files do not say how long they are: some
+  MP3 files, a FLAC file that does not record its count of samples, some Ogg and AAC files.
+  Such a file cannot go to the cache, so it plays only from memory, up to 90 minutes. A
+  longer one is refused, after Cuebo has read it up to that point, which takes a while: the
+  bar says *Cannot play this track's audio file*, and pointing at it gives *the file does not
+  give its length and is longer than 90 minutes: save it again as FLAC* (in English only).
+  Save it again as FLAC and point the track at the new file.
+
+**Moving the playhead in a long track.** A seek, **Go to Cue**, a cue picked in the list or
+an OSC command to a place whose music is not read yet waits for it, up to 250 ms: the music,
+the playhead, the timecode (LTC, MTC, Art-Net) and the OSC cues go on from where they were,
+then jump there together. A seek stops waiting as soon as a newer one comes, so a drag on the
+ruler is never held back, and it ends where you let go. If the music is not there after
+250 ms, the jump goes ahead anyway: the music is
+silent until it is read, and the bar says *Music dropped out: the disk could not keep up*.
+An [A–B loop](#ab-loop) keeps the music from A on at hand, so each lap comes back at A with
+no gap.
+
 ### Timecode
 
 **Settings > Timecode** has a group for each output.
@@ -582,8 +672,8 @@ say *No device* and do not move.
 
 ### Limits
 
-- A track longer than 90 minutes cannot be played yet: Cuebo keeps the whole track in
-  memory while it plays.
+- A track can be up to 4 hours long; one longer than 90 minutes plays from a cache on disk
+  (see [Long tracks](#long-tracks)).
 - The music plays on one audio device, slot 1. Slots 2 and 3 carry LTC only. There is no ASIO on Windows.
 
 ## Following timecode from another machine
@@ -648,6 +738,11 @@ clocks drift apart by a few milliseconds a minute, so when Cuebo is more than 2 
 away from the incoming position for half a second, it jumps to it. You may hear a small
 click at that moment. When the incoming timecode jumps by more than a frame and stays
 there, Cuebo jumps to it at once.
+
+With a [long track](#long-tracks) played from the cache, Cuebo does not wait for the music
+while the incoming timecode drives, so that it never falls behind the other machine. After a
+large jump the music can be silent for a moment, how long depending on the disk, and the bar
+says *Music dropped out: the disk could not keep up*.
 
 Cuebo follows on the selected track only and never changes track by itself. When
 the incoming timecode belongs to another track, the group says *Incoming timecode belongs
@@ -1184,7 +1279,12 @@ Cuebo never changes to a track you have just moved away from. If you select anot
 track before the end, that track plays on with its own choice, and if you change the next
 track (its file, offset or place in the list), the change is taken into account at once.
 
-Only two tracks are kept in memory: the one that plays and the one after it.
+Only two tracks are kept in memory: the one that plays and the one after it. A track longer
+than 90 minutes plays from its cache on disk instead (see [Long tracks](#long-tracks)). A
+long next track that is not in the cache yet is read while this one plays, and the bar says
+*Next track: preparing music… n%*; if it is not ready at the change, Cuebo changes to it and
+waits until it is ready, then plays, and **Pause** cancels that (see
+[Long tracks](#long-tracks)).
 
 ### Show Mode
 
@@ -1818,6 +1918,7 @@ A longer list of what differs from CuePoints, and what is not there yet, is in
 | Projects | Where you save them, as `.cuebo` files. The format is described in [project-file-format.md](project-file-format.md). |
 | Templates | `Documents/Cuebo/Templates/`, one `.cuebo-template` file each. |
 | Backups | The `Backups` folder in Cuebo's data folder, or the folder chosen in Settings > Backup; see [Backups](#backups). |
+| The cache of long tracks | The `pcm-cache` folder in Cuebo's data folder; see [Long tracks](#long-tracks). |
 | Settings and the recent list | `settings.json` in Cuebo's configuration folder (below). |
 
 | System | Configuration folder |

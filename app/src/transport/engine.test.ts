@@ -45,6 +45,7 @@ function fakeAudio() {
     sendStatus: async () => {},
     watchMeters: async () => {},
     onMeters: () => () => {},
+    clearCache: async () => 0,
   };
   const lastSeq = () => {
     const last = sent
@@ -207,6 +208,22 @@ test("a file the engine cannot play ends the wait", () => {
     status: { ...WITH_DEVICE, problem: { code: "media", message: "cannot decode" } },
   });
   expect(fake.transport.getState().status).toBe("stopped");
+});
+
+test("a cache over its cap does not end the wait", () => {
+  const fake = setup();
+  useEngineStatus.setState({ status: WITH_DEVICE });
+  fake.transport.play();
+  useEngineStatus.setState({
+    status: {
+      ...WITH_DEVICE,
+      problem: {
+        code: "cache",
+        message: "some cache files could not be removed (1); the cache may be over its cap",
+      },
+    },
+  });
+  expect(fake.transport.getState().status).toBe("starting");
 });
 
 test("moves the playhead between engine events", () => {
@@ -514,6 +531,28 @@ test("goes to the next track and waits when the engine says so", () => {
   expect(fake.transport.getState().status).toBe("starting");
 });
 
+test("a Play Next the engine holds until the music is prepared can be paused", () => {
+  const fake = setup();
+  fake.transport.setNext(nextOne, "playNext");
+  playing(fake, 90000);
+  fake.emit({ trackId: "b", status: "stopped", positionSamples: -22050, playPending: true });
+  expect(fake.transport.getState()).toMatchObject({ trackId: "b", status: "starting" });
+  fake.transport.pause();
+  expect(fake.sent.at(-1)?.[0]).toBe("pause");
+  expect(fake.transport.getState().status).toBe("stopped");
+  fake.emit({ trackId: "b", status: "stopped", positionSamples: -22050 });
+  expect(fake.transport.getState().status).toBe("stopped");
+});
+
+test("a play the engine holds for the music stays starting", () => {
+  const fake = setup();
+  fake.transport.play();
+  fake.emit({ status: "stopped", positionSamples: -48000, playPending: true });
+  expect(fake.transport.getState().status).toBe("starting");
+  fake.emit({ status: "playing", positionSamples: -48000 });
+  expect(fake.transport.getState().status).toBe("playing");
+});
+
 test("ignores a move to a track it was not told about", () => {
   const fake = setup();
   fake.transport.setNext(nextOne, "playNext");
@@ -767,4 +806,25 @@ test("the heard moment is null unless playing", () => {
   expect(fake.transport.getState()).toMatchObject({ status: "paused", heardAtMs: null });
   fake.transport.load(track);
   expect(fake.transport.getState().heardAtMs).toBeNull();
+});
+
+test("a track whose music is still being prepared does not play", () => {
+  const fake = setup();
+  const preparing = (trackId: string) =>
+    useEngineStatus.setState({
+      status: { ...WITH_DEVICE, preparing: { trackId, progress: 0.42 } },
+    });
+  preparing("a");
+  fake.transport.play();
+  expect(fake.sent.map(([command]) => command)).toEqual(["load"]);
+  expect(fake.transport.getState().status).toBe("stopped");
+  // Stopping a chase is never held.
+  fake.emit({ driver: "chase" });
+  fake.transport.play();
+  expect(fake.sent.at(-1)).toEqual(["stopChasing"]);
+  fake.emit({ driver: "app" });
+  // Another track's music being prepared does not hold this one.
+  preparing("b");
+  fake.transport.play();
+  expect(fake.sent.at(-1)).toEqual(["play", 2]);
 });

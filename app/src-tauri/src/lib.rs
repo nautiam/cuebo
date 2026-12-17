@@ -90,6 +90,7 @@ pub fn run() {
             audio::engine_stop_chasing,
             audio::engine_set_tracks,
             audio::engine_set_loop,
+            audio::engine_clear_cache,
             meter::meter_watch,
             export::audio_export,
             export::audio_export_cancel,

@@ -295,6 +295,10 @@
   accent-color: var(--accent);
 }
 
+.settings-status-failed {
+  color: var(--danger);
+}
+
 .settings-status-detail {
   margin-left: var(--space-2);
   color: var(--danger);

@@ -23,6 +23,7 @@ import {
   type MenuCheck,
   type MenuKey,
   type NetworkInterface,
+  normalizeCacheCapGb,
   normalizeLtcSlots,
   normalizeVideoSettings,
   type OpenedProject,
@@ -190,6 +191,7 @@ const engine: AudioPort = {
   watchMeters: (on) => call<void>("meter_watch", { on }),
   onMeters: (handler) =>
     subscribe<{ slots: SlotLevels[] }>("meter://levels", ({ slots }) => handler(slots)),
+  clearCache: () => call<number>("engine_clear_cache", {}),
 };
 
 const projectFilter = () => [{ name: i18n.t("dialogs.projectFilter"), extensions: ["cuebo"] }];
@@ -298,21 +300,25 @@ export class TauriBackend implements Backend {
 
   async loadSettings(): Promise<Settings> {
     const settings = await call<Settings>("settings_load");
-    // A shell that does not know timecode in, OSC or the LTC slots yet sends no part for them.
+    // A shell that does not know timecode in, OSC, the LTC slots or the cache cap yet sends no
+    // part for them.
     // Nor does it know the columns OSC and COMMAND: they come after the others, hidden.
     const slots = normalizeLtcSlots(settings.audioOutput?.ltcSlots);
     const sameSlots = JSON.stringify(slots) === JSON.stringify(settings.audioOutput?.ltcSlots);
+    const cacheCapGb = normalizeCacheCapGb(settings.audioOutput?.cacheCapGb);
+    const sameCap = cacheCapGb === settings.audioOutput?.cacheCapGb;
     const video = normalizeVideoSettings(settings.video);
     const sameVideo = JSON.stringify(video) === JSON.stringify(settings.video);
     const have = new Set(settings.cues.columns.map((column) => column.id));
     const missing = DEFAULT_SETTINGS.cues.columns.filter((column) => !have.has(column.id));
-    if (settings.timecodeIn && settings.osc && sameSlots && sameVideo && missing.length === 0) {
+    const same = sameSlots && sameCap && sameVideo && missing.length === 0;
+    if (settings.timecodeIn && settings.osc && same) {
       return settings;
     }
     return {
       ...settings,
       video,
-      audioOutput: { ...settings.audioOutput, ltcSlots: slots },
+      audioOutput: { ...settings.audioOutput, ltcSlots: slots, cacheCapGb },
       timecodeIn: settings.timecodeIn ?? structuredClone(DEFAULT_SETTINGS.timecodeIn),
       osc: settings.osc ?? structuredClone(DEFAULT_SETTINGS.osc),
       cues: { ...settings.cues, columns: [...settings.cues.columns, ...structuredClone(missing)] },
