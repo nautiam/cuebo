@@ -1283,6 +1283,7 @@ fn stopped_status() -> &'static EngineStatus {
         ltc_slots: Vec::new(),
         underruns: 0,
         preparing: None,
+        music_slot: Default::default(),
         osc: Vec::new(),
     })
 }
@@ -1686,6 +1687,7 @@ mod tests {
                 ltc_slots: Vec::new(),
                 underruns: 0,
                 preparing: None,
+                music_slot: Default::default(),
                 osc: Vec::new(),
             })
         }
@@ -2462,6 +2464,7 @@ mod tests {
             ltc_slots: Vec::new(),
             underruns: 0,
             preparing: None,
+            music_slot: Default::default(),
             osc: Vec::new(),
         };
         let value = serde_json::to_value(status_payload(&status)).unwrap();
@@ -2526,6 +2529,7 @@ mod tests {
                 underruns: 0,
                 preparing: None,
                 osc: Vec::new(),
+                music_slot: Default::default(),
             };
             let problem = status_payload(&status).problem.unwrap();
             (problem.code, problem.message)

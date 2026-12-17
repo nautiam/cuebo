@@ -14,7 +14,7 @@ use timecode::ltc::scan::{match_rate, MeasuredRate};
 use timecode::ltc::{DecodedFrame, LtcDecoder};
 use timecode::FrameRate;
 
-use super::ProblemFlag;
+use super::{Fed, ProblemFlag};
 use crate::chase::{InputProblem, SampleKind, TimecodeSample, TimecodeSource};
 
 /// Device blocks the ring holds marks for; far more than arrive between two reads.
@@ -279,7 +279,46 @@ pub(crate) fn from_reader(reader: Reader) -> Box<dyn TimecodeSource> {
             .spawn(move || run(reader, samples, &stop, &problem))
             .ok()
     };
-    Box::new(super::Fed::new(received, problem, stop, thread, None))
+    Box::new(Fed::new(received, problem, stop, thread, None))
+}
+
+type OpenFed = fn(Option<&str>, u16) -> Result<Fed, InputProblem>;
+
+/// Keeps its channel, so it opens itself again once the device is back.
+struct LtcIn {
+    device: Option<String>,
+    channel: u16,
+    fed: Option<Fed>,
+    open: OpenFed,
+}
+
+impl TimecodeSource for LtcIn {
+    fn poll(&mut self, out: &mut Vec<TimecodeSample>) {
+        if let Some(fed) = &mut self.fed {
+            fed.poll(out);
+        }
+    }
+
+    fn problem(&self) -> Option<InputProblem> {
+        match &self.fed {
+            Some(fed) => fed.problem(),
+            None => Some(InputProblem::InputDevice),
+        }
+    }
+
+    fn input_device(&self) -> Option<String> {
+        self.device.clone()
+    }
+
+    fn reopen(&mut self, device: &str) -> bool {
+        // Closed first: some systems will not open a device a dead stream still holds.
+        self.fed = None;
+        self.fed = (self.open)(Some(device), self.channel).ok();
+        if self.fed.is_some() {
+            self.device = Some(device.to_string());
+        }
+        self.fed.is_some()
+    }
 }
 
 /// `device: None` is the default input. `channel` counts from 0.
@@ -288,6 +327,17 @@ pub fn open_ltc(
     device: Option<&str>,
     channel: u16,
 ) -> Result<Box<dyn TimecodeSource>, InputProblem> {
+    let fed = open_fed(device, channel)?;
+    Ok(Box::new(LtcIn {
+        device: device.map(str::to_string),
+        channel,
+        fed: Some(fed),
+        open: open_fed,
+    }))
+}
+
+#[cfg(feature = "audio")]
+fn open_fed(device: Option<&str>, channel: u16) -> Result<Fed, InputProblem> {
     let (samples, received) = super::queue();
     let stop = Arc::new(AtomicBool::new(false));
     let problem = ProblemFlag::default();
@@ -317,13 +367,7 @@ pub fn open_ltc(
             .map_err(|_| InputProblem::InputDevice)?
     };
     match wait.recv() {
-        Ok(Ok(())) => Ok(Box::new(super::Fed::new(
-            received,
-            problem,
-            stop,
-            Some(thread),
-            None,
-        ))),
+        Ok(Ok(())) => Ok(Fed::new(received, problem, stop, Some(thread), None)),
         Ok(Err(error)) => {
             let _ = thread.join();
             Err(error)
@@ -483,6 +527,7 @@ mod device {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::AtomicUsize;
     use timecode::ltc::{dbfs_to_amplitude, render_ltc};
     use timecode::{sample_at_frame, Timecode};
 
@@ -650,5 +695,72 @@ mod tests {
         assert!(found.len() >= 40, "{} samples", found.len());
         assert_eq!(source.problem(), None);
         check_timing(sample_rate, FrameRate::F25, &found, start);
+    }
+
+    static OPEN_FEDS: AtomicUsize = AtomicUsize::new(0);
+    static OPENS: AtomicUsize = AtomicUsize::new(0);
+    static REFUSE: AtomicBool = AtomicBool::new(false);
+
+    struct Live;
+
+    impl Drop for Live {
+        fn drop(&mut self) {
+            OPEN_FEDS.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    fn live_fed(problem: Option<InputProblem>) -> Fed {
+        let (sender, received) = crate::inputs::queue();
+        let flag = ProblemFlag::default();
+        if let Some(problem) = problem {
+            flag.set(problem);
+        }
+        OPEN_FEDS.fetch_add(1, Ordering::SeqCst);
+        let keep: Box<dyn Send> = Box::new((sender, Live));
+        Fed::new(
+            received,
+            flag,
+            Arc::new(AtomicBool::new(false)),
+            None,
+            Some(keep),
+        )
+    }
+
+    fn fake_open(device: Option<&str>, channel: u16) -> Result<Fed, InputProblem> {
+        assert_eq!((device, channel), (Some("Mic #2"), 1));
+        assert_eq!(
+            OPEN_FEDS.load(Ordering::SeqCst),
+            0,
+            "the old stream is still open"
+        );
+        OPENS.fetch_add(1, Ordering::SeqCst);
+        if REFUSE.load(Ordering::SeqCst) {
+            return Err(InputProblem::InputDevice);
+        }
+        Ok(live_fed(None))
+    }
+
+    #[test]
+    fn a_lost_input_opens_its_channel_again_under_the_name_listed_now() {
+        let mut source = LtcIn {
+            device: Some("Mic".into()),
+            channel: 1,
+            fed: Some(live_fed(Some(InputProblem::InputDevice))),
+            open: fake_open,
+        };
+        assert_eq!(source.input_device().as_deref(), Some("Mic"));
+        assert_eq!(source.problem(), Some(InputProblem::InputDevice));
+        REFUSE.store(true, Ordering::SeqCst);
+        assert!(!source.reopen("Mic #2"));
+        assert_eq!(source.problem(), Some(InputProblem::InputDevice));
+        assert_eq!(source.input_device().as_deref(), Some("Mic"));
+        let mut out = Vec::new();
+        source.poll(&mut out);
+        assert!(out.is_empty());
+        REFUSE.store(false, Ordering::SeqCst);
+        assert!(source.reopen("Mic #2"));
+        assert_eq!(source.problem(), None);
+        assert_eq!(source.input_device().as_deref(), Some("Mic #2"));
+        assert_eq!(OPENS.load(Ordering::SeqCst), 2);
     }
 }
