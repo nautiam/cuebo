@@ -394,7 +394,7 @@ impl Watchdog {
 /// What the audio side publishes after every render, read without locks.
 pub(crate) struct Shared {
     pub(crate) map: Arc<TimeMap>,
-    snapshot: SeqCell<10>,
+    snapshot: SeqCell<12>,
 }
 
 /// The transport as the audio side left it, with how many loads and commands it has applied.
@@ -409,7 +409,7 @@ impl Shared {
     fn new() -> Shared {
         Shared {
             map: Arc::default(),
-            snapshot: SeqCell::new([0; 10]),
+            snapshot: SeqCell::new([0; 12]),
         }
     }
 
@@ -438,11 +438,13 @@ impl Shared {
             looping,
             a,
             b,
+            snapshot.output_delay as u64,
+            u64::from(snapshot.drained),
         ]);
     }
 
     fn read(&self) -> Applied {
-        let [seq, status, position, generation, advances, loads, commands, looping, a, b] =
+        let [seq, status, position, generation, advances, loads, commands, looping, a, b, delay, drained] =
             self.snapshot.read();
         let status = match status {
             1 => Status::Playing,
@@ -457,6 +459,8 @@ impl Shared {
                 generation,
                 advances,
                 loop_span: (looping == 1).then_some((a as i64, b as i64)),
+                output_delay: delay as usize,
+                drained: drained == 1,
             },
             loads,
             commands,

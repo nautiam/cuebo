@@ -415,6 +415,18 @@ impl Follower {
         self.deliberate = true;
     }
 
+    /// The marks `(first, frames, heard_at)` and frames in the ring, taken out.
+    #[cfg(test)]
+    pub(crate) fn drain_for_test(&mut self) -> (Vec<(i64, usize, u64)>, Vec<[f32; 2]>) {
+        let marks = std::iter::from_fn(|| self.marks.try_pop())
+            .map(|mark| (mark.first, mark.frames, mark.heard_at))
+            .collect();
+        (
+            marks,
+            std::iter::from_fn(|| self.frames.try_pop()).collect(),
+        )
+    }
+
     pub fn mode(&self) -> FollowMode {
         self.mode
     }
