@@ -48,13 +48,35 @@ test("shows one chip per shown type, with its drop key on the first ten", async 
   }
   cleanup();
   await openApp(doc);
-  act(() => useDocument.getState().setCueTypeHidden(doc.cueTypes[2]?.id ?? "", true));
+  act(() =>
+    useDocument
+      .getState()
+      .setCueTypeShown(useDocument.getState().selectedTrackId, doc.cueTypes[2]?.id ?? "", false),
+  );
   expect(chipNames()).not.toContain("Video");
   expect(chip("Sound").getAttribute("aria-keyshortcuts")).toBe("2");
   expect(chip("Pyro").getAttribute("aria-keyshortcuts")).toBe("3");
   expect(chip("C").getAttribute("aria-keyshortcuts")).toBe("9");
   expect(chip("D").getAttribute("aria-keyshortcuts")).toBe("0");
   expect(chip("E").hasAttribute("aria-keyshortcuts")).toBe(false);
+});
+
+test("the chips and their keys follow the track selected", async () => {
+  const doc = sampleProject(["/music/a.wav", "/music/b.wav"]);
+  const [first, second] = doc.tracks.map((track) => track.id);
+  const sound = doc.cueTypes[1]?.id ?? "";
+  await openApp({
+    ...doc,
+    tracks: doc.tracks.map((track) =>
+      track.id === first ? { ...track, hiddenCueTypes: [sound] } : track,
+    ),
+  });
+  act(() => useDocument.getState().selectTrack(first ?? ""));
+  expect(chipNames()).not.toContain("Sound");
+  expect(chip("Video").getAttribute("aria-keyshortcuts")).toBe("2");
+  act(() => useDocument.getState().selectTrack(second ?? ""));
+  expect(chipNames()).toContain("Sound");
+  expect(chip("Video").getAttribute("aria-keyshortcuts")).toBe("3");
 });
 
 test("clicking a chip drops a cue", async () => {

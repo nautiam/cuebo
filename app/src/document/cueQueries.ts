@@ -2,13 +2,43 @@ import { exactFps } from "../timecode/timecode";
 import { parseCueNumber } from "./cueText";
 import type { Cue, CueType, FrameRate, ProjectDocument } from "./model";
 
-export function shownTypes(doc: ProjectDocument): CueType[] {
-  return doc.cueTypes.filter((type) => !type.hidden);
+// The only place that reads whether a type is hidden (hiddenReads.test.ts keeps it so).
+function hides(doc: ProjectDocument, trackId: string | null): (type: CueType) => boolean {
+  if (doc.cueTypeVisibility === "project") return (type) => type.hidden;
+  const track = doc.tracks.find((candidate) => candidate.id === trackId);
+  if (!track) return () => false;
+  const hidden = new Set(track.hiddenCueTypes);
+  return (type) => hidden.has(type.id);
+}
+
+/** Per track with no track (or one not there), every type shows. */
+export function isShown(doc: ProjectDocument, trackId: string | null, typeId: string): boolean {
+  const type = doc.cueTypes.find((candidate) => candidate.id === typeId);
+  return type !== undefined && !hides(doc, trackId)(type);
+}
+
+export function shownTypes(doc: ProjectDocument, trackId: string | null): CueType[] {
+  const hidden = hides(doc, trackId);
+  return doc.cueTypes.filter((type) => !hidden(type));
+}
+
+/** In the order of `cueTypes`. */
+export function hiddenTypeIds(doc: ProjectDocument, trackId: string | null): string[] {
+  const hidden = hides(doc, trackId);
+  return doc.cueTypes.filter(hidden).map((type) => type.id);
+}
+
+export function shownOnAny(
+  doc: ProjectDocument,
+  trackIds: readonly string[],
+  typeId: string,
+): boolean {
+  return trackIds.some((trackId) => isShown(doc, trackId, typeId));
 }
 
 /** The types the keys 1 to 9 and 0 drop a cue on. */
-export function dropSlots(doc: ProjectDocument): CueType[] {
-  return shownTypes(doc).slice(0, 10);
+export function dropSlots(doc: ProjectDocument, trackId: string | null): CueType[] {
+  return shownTypes(doc, trackId).slice(0, 10);
 }
 
 /** The cues a person sees for a track: time order, then cue type order, then file order. */
@@ -19,7 +49,7 @@ export function trackCues(
 ): Cue[] {
   if (trackId === null) return [];
   const order = new Map<string, number>();
-  shownTypes(doc).forEach((type, index) => {
+  shownTypes(doc, trackId).forEach((type, index) => {
     if (solo === null || solo.includes(type.id)) order.set(type.id, index);
   });
   return doc.cues

@@ -1,4 +1,5 @@
 import { type Action, comboOf, DEFAULT_KEYMAP } from "./keymap";
+import { isMac } from "./platform";
 
 export type DropSlot =
   | "dropCue1"
@@ -28,6 +29,7 @@ export type Slot =
   | "toggleReturnToStart"
   | "toggleShowMode"
   | "toggleVideoWindow"
+  | "toggleLineUp"
   | "snapCuesToPlayhead"
   | "labelCue"
   | "fadeCue"
@@ -50,6 +52,7 @@ export const SLOTS: readonly Slot[] = [
   "toggleReturnToStart",
   "toggleShowMode",
   "toggleVideoWindow",
+  "toggleLineUp",
   "snapCuesToPlayhead",
   "labelCue",
   "fadeCue",
@@ -82,6 +85,7 @@ export const DEFAULT_SLOT_KEYS: Record<Slot, string | null> = {
   toggleReturnToStart: "R",
   toggleShowMode: null,
   toggleVideoWindow: null,
+  toggleLineUp: "Mod+L",
   snapCuesToPlayhead: "S",
   labelCue: "L",
   fadeCue: "F",
@@ -122,6 +126,13 @@ const SKIP_ACTIONS: Record<SkipSlot, readonly Action[]> = {
 const SKIP_PREFIXES = ["", "Shift+", "Mod+", "Alt+", "Alt+Shift+", "Mod+Alt+"] as const;
 
 const isSkip = (slot: Slot): slot is SkipSlot => slot === "skipBack" || slot === "skipForward";
+
+// The slots whose key is Ctrl or Cmd with a letter, as CuePoints has Cmd+L for Media Line-Up.
+const MOD_SLOTS: ReadonlySet<Slot> = new Set<Slot>(["toggleLineUp"]);
+const MOD_LETTER = /^(?:Mod|Ctrl)\+([A-Za-z])$/;
+
+/** Whether `slot` takes Ctrl or Cmd with a letter, not a key of its own. */
+export const takesModKey = (slot: Slot) => MOD_SLOTS.has(slot);
 
 function actionsOf(slot: Slot): readonly Action[] {
   return isSkip(slot) ? SKIP_ACTIONS[slot] : [slot as Action];
@@ -193,6 +204,10 @@ function canonical(raw: unknown): { shift: boolean; name: string; key: string } 
 }
 
 function usable(slot: Slot, raw: unknown): string | null {
+  if (takesModKey(slot)) {
+    const letter = typeof raw === "string" ? MOD_LETTER.exec(raw)?.[1] : undefined;
+    return letter ? `Mod+${letter.toUpperCase()}` : null;
+  }
   const parsed = canonical(raw);
   if (!parsed) return null;
   // Letters and named keys only: the keymap leaves Shift off a digit or a punctuation key, so the
@@ -271,9 +286,17 @@ export function effectiveKeymap(bindings: Bindings): Record<Action, string[]> {
 const IGNORED_KEYS = new Set(["Escape", "Enter", "Tab"]);
 
 /** The key a person pressed to give a slot, "remove" for Delete or Backspace, or null if it is none. */
-export function captureKey(event: KeyboardEvent): string | "remove" | null {
-  if (event.ctrlKey || event.metaKey || event.altKey) return null;
-  if (event.key === "Delete" || event.key === "Backspace") return "remove";
+export function captureKey(event: KeyboardEvent, slot?: Slot): string | "remove" | null {
+  const mod = event.ctrlKey || event.metaKey;
+  if (!mod && !event.altKey && (event.key === "Delete" || event.key === "Backspace")) {
+    return "remove";
+  }
+  if (slot && takesModKey(slot)) {
+    if (event.altKey || event.shiftKey) return null;
+    const combo = comboOf(event, isMac());
+    return combo !== null && MOD_LETTER.test(combo) ? combo : null;
+  }
+  if (mod || event.altKey) return null;
   if (IGNORED_KEYS.has(event.key) || NOT_KEYS.has(event.key)) return null;
   const combo = comboOf(event, false);
   return combo === null ? null : (canonical(combo)?.key ?? null);
