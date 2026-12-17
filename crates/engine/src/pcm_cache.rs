@@ -13,7 +13,7 @@ use rubato::audioadapter_buffers::direct::SequentialSliceOfVecs;
 use rubato::{Fft, FixedSync, Indexing, Resampler};
 
 use crate::block_stream::BlockSource;
-use crate::media::{music_channels, MediaError, MusicLayout, MAX_FILE_RATE};
+use crate::media::{music_channels, CacheFault, MediaError, MusicLayout, MAX_FILE_RATE};
 use crate::stream::StreamConfig;
 
 const MAGIC: &[u8; 8] = b"CUEBOPCM";
@@ -247,10 +247,14 @@ fn write_error(error: io::Error) -> MediaError {
     match error.kind() {
         io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => MediaError::CacheDiskFull,
         // FAT32 holds no file over 4 GiB, however much room it has.
-        io::ErrorKind::FileTooLarge => {
-            MediaError::Io("the cache file is too large for the disk it is on".into())
-        }
-        _ => MediaError::Io(format!("the cache could not be written: {error}")),
+        io::ErrorKind::FileTooLarge => MediaError::Cache(
+            CacheFault::TooLarge,
+            "the cache file is too large for the disk it is on".into(),
+        ),
+        _ => MediaError::Cache(
+            CacheFault::Write,
+            format!("the cache could not be written: {error}"),
+        ),
     }
 }
 
@@ -261,7 +265,10 @@ fn build_with(
     create: &mut dyn FnMut(&Path) -> io::Result<Box<dyn CacheWriter>>,
 ) -> Result<PcmCache, MediaError> {
     if !config.has_cache() {
-        return Err(MediaError::Io("there is no cache folder".into()));
+        return Err(MediaError::Cache(
+            CacheFault::Write,
+            "there is no cache folder".into(),
+        ));
     }
     if run.cancel.load(Ordering::Relaxed) {
         return Err(MediaError::Cancelled);
@@ -281,7 +288,12 @@ fn build_with(
         let _ = fs::remove_file(&temp);
         return Err(error);
     }
-    open(dir, key).ok_or_else(|| MediaError::Io("the cache just made does not read back".into()))
+    open(dir, key).ok_or_else(|| {
+        MediaError::Cache(
+            CacheFault::Read,
+            "the cache just made does not read back".into(),
+        )
+    })
 }
 
 /// A temp file only this build made, so that a failure removes nothing else.
@@ -301,7 +313,8 @@ fn create_temp(
             Err(error) => return Err(write_error(error)),
         }
     }
-    Err(MediaError::Io(
+    Err(MediaError::Cache(
+        CacheFault::Write,
         "no name is free for a temp file in the cache".into(),
     ))
 }
@@ -336,7 +349,9 @@ fn write_temp(
             let layout = music_channels(channels, &key.ltc);
             let channels = usize::from(channels.max(1));
             if rate == 0 || rate > MAX_FILE_RATE {
-                refused = Some(format!("a sample rate of {rate} Hz is not supported"));
+                refused = Some(MediaError::Unsupported(format!(
+                    "a sample rate of {rate} Hz is not supported"
+                )));
                 stop.store(true, Ordering::Relaxed);
                 return;
             }
@@ -344,10 +359,9 @@ fn write_temp(
             let frames = (block.len() / channels) as u64;
             // The header's length refuses a long file before gigabytes are written for nothing.
             if input_frames + frames > limit || expected.is_some_and(|total| total > limit) {
-                refused = Some(format!(
-                    "longer than {}",
-                    duration_text(config.max_track_seconds)
-                ));
+                refused = Some(MediaError::TooLong {
+                    limit_seconds: config.max_track_seconds.round() as u64,
+                });
                 stop.store(true, Ordering::Relaxed);
                 return;
             }
@@ -392,7 +406,7 @@ fn write_temp(
         return Err(error);
     }
     match (decoded, refused) {
-        (Err(MediaError::Cancelled), Some(reason)) => return Err(MediaError::Unsupported(reason)),
+        (Err(MediaError::Cancelled), Some(refusal)) => return Err(refusal),
         (other, _) => other?,
     };
     if run.cancel.load(Ordering::Relaxed) {
@@ -417,19 +431,6 @@ fn write_temp(
         .map_err(write_error)?;
     progress(1.0);
     Ok(())
-}
-
-pub(crate) fn duration_text(seconds: f64) -> String {
-    let seconds = seconds.round() as u64;
-    let (count, unit) = if seconds.is_multiple_of(3600) {
-        (seconds / 3600, "hour")
-    } else if seconds.is_multiple_of(60) {
-        (seconds / 60, "minute")
-    } else {
-        (seconds, "second")
-    };
-    let plural = if count == 1 { "" } else { "s" };
-    format!("{count} {unit}{plural}")
 }
 
 struct Output<'a> {
@@ -994,7 +995,11 @@ mod tests {
         assert!(open(&dirs.cache, &key).is_none());
         // Another failure says what it was, and leaves nothing either.
         let other = fail_after(&config, &key, 200_000, io::ErrorKind::PermissionDenied);
-        assert!(matches!(other, Err(MediaError::Io(_))), "{other:?}");
+        assert!(
+            matches!(&other, Err(MediaError::Cache(CacheFault::Write, why))
+                if why.starts_with("the cache could not be written: ")),
+            "{other:?}"
+        );
         assert_eq!(files(&dirs.cache), Vec::<String>::new());
     }
 
@@ -1056,8 +1061,8 @@ mod tests {
         let long = wav(&dirs.music, "long.wav", 1000, 1, 21_000, |_, _| 0);
         let refused = make(&config, &CacheKey::of(&long, &[], 1000).unwrap());
         match refused {
-            Err(MediaError::Unsupported(reason)) => {
-                assert!(reason.contains("20 seconds"), "{reason}")
+            Err(error @ MediaError::TooLong { limit_seconds: 20 }) => {
+                assert_eq!(error.to_string(), "longer than 20 seconds")
             }
             other => panic!("{:?}", other.err()),
         }
@@ -1301,7 +1306,7 @@ mod tests {
             },
         );
         assert!(
-            matches!(refused, Err(MediaError::Unsupported(_))),
+            matches!(refused, Err(MediaError::TooLong { limit_seconds: 20 })),
             "{refused:?}"
         );
         assert!(
@@ -1321,7 +1326,13 @@ mod tests {
         assert!(StreamConfig::new(dirs.cache.clone()).has_cache());
         let key = CacheKey::of(&source, &[], 48_000).unwrap();
         let made = make(&memory_only, &key);
-        assert!(matches!(made, Err(MediaError::Io(_))), "{made:?}");
+        assert_eq!(
+            made.err(),
+            Some(MediaError::Cache(
+                CacheFault::Write,
+                "there is no cache folder".into()
+            ))
+        );
         // A bare path is never taken for the working folder.
         let here = std::env::current_dir().unwrap();
         let real = make(&config(&dirs.cache), &key).unwrap();
@@ -1343,13 +1354,16 @@ mod tests {
             error(io::ErrorKind::QuotaExceeded),
             MediaError::CacheDiskFull
         );
-        let MediaError::Io(too_large) = error(io::ErrorKind::FileTooLarge) else {
-            panic!("FileTooLarge");
-        };
-        assert!(too_large.contains("too large for the disk"), "{too_large}");
+        assert_eq!(
+            error(io::ErrorKind::FileTooLarge),
+            MediaError::Cache(
+                CacheFault::TooLarge,
+                "the cache file is too large for the disk it is on".into()
+            )
+        );
         assert!(matches!(
             error(io::ErrorKind::PermissionDenied),
-            MediaError::Io(_)
+            MediaError::Cache(CacheFault::Write, _)
         ));
     }
 

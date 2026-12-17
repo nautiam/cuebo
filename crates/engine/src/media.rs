@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use rubato::audioadapter_buffers::direct::SequentialSliceOfVecs;
 use rubato::{Fft, FixedSync, Indexing, Resampler};
 
-pub use cuebo_media::{music_channels, MediaError, MediaInfo, MusicLayout};
+pub use cuebo_media::{music_channels, CacheFault, MediaError, MediaInfo, MusicLayout};
 
 /// Longer tracks are refused.
 pub const MAX_TRACK_SECONDS: u64 = 14_400;
@@ -40,13 +40,17 @@ pub fn load_media(
         let layout = music_channels(channels, ltc);
         let channels = usize::from(channels.max(1));
         if rate == 0 || rate > MAX_FILE_RATE {
-            refused = Some(format!("a sample rate of {rate} Hz is not supported"));
+            refused = Some(MediaError::Unsupported(format!(
+                "a sample rate of {rate} Hz is not supported"
+            )));
             stop.store(true, Ordering::Relaxed);
             return;
         }
         let limit = MEMORY_TRACK_SECONDS as usize * rate as usize;
         if left.len() + block.len() / channels > limit {
-            refused = Some(format!("longer than {} minutes", MEMORY_TRACK_SECONDS / 60));
+            refused = Some(MediaError::TooLong {
+                limit_seconds: MEMORY_TRACK_SECONDS,
+            });
             stop.store(true, Ordering::Relaxed);
             return;
         }
@@ -64,7 +68,7 @@ pub fn load_media(
         }
     });
     let info = match (decoded, refused) {
-        (Err(MediaError::Cancelled), Some(reason)) => return Err(MediaError::Unsupported(reason)),
+        (Err(MediaError::Cancelled), Some(refusal)) => return Err(refusal),
         (other, _) => other?,
     };
     if cancel.load(Ordering::Relaxed) {
@@ -268,10 +272,12 @@ mod tests {
         let rate = 1000;
         let frames = (MEMORY_TRACK_SECONDS as usize + 1) * rate as usize;
         let path = wav("long.wav", rate, 1, frames, |_, _| 0);
-        assert!(matches!(
-            load(&path, 48_000),
-            Err(MediaError::Unsupported(_))
-        ));
+        assert_eq!(
+            load(&path, 48_000).err(),
+            Some(MediaError::TooLong {
+                limit_seconds: MEMORY_TRACK_SECONDS
+            })
+        );
         let ok = wav(
             "ninety.wav",
             rate,
