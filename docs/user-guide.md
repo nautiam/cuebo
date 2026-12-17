@@ -937,10 +937,9 @@ three are added together into *Track Audio* and go where the
 the sum down: three loud files together can pass 0 dBFS and clip. Watch the
 [level meters](#level-meters) and lower a **Volume** when a meter turns red.
 
-- The sound of a slot is first read into a cache on disk, whatever its length; it can be up
-  to 4 hours long, as the music can. While a slot is being read, the slot shows how far it
-  is, **Play** still works, and the slot is silent until it is ready; then it comes in at the
-  right place.
+- The sound of a slot is first read into a cache on disk, whatever its length. While a slot
+  is being read, the slot shows how far it is, **Play** still works, and the slot is silent
+  until it is ready; then it comes in at the right place.
 - Cuebo reads the sound of a video in `mp4`, `m4v` and `mov` when it is AAC-LC (mono or
   stereo) or PCM. In any other case, such as a `webm` file, or AAC with more than two
   channels, the video still plays, without sound, and the slot says *Can't read the audio in
@@ -1505,6 +1504,7 @@ music Cuebo can play.
 - The file is 24-bit WAV at the sample rate of the track's audio file. Nothing is
   resampled. A mono music file stays as it is; a stereo one is mixed to mono as
   (left + right) / 2.
+- The file holds the music of the main slot only, not Media 2 or Media 3.
 - The file starts at the start of the track's pre-roll, so its first LTC frame is the
   track's offset minus its pre-roll (it wraps at 24 hours), and ends at the last sample of
   the music. The music is silent during the pre-roll while the LTC runs.

@@ -892,9 +892,9 @@ khe; trước khi khe bắt đầu và sau khi file của nó hết, khe im. Ba 
 không có kênh riêng. Không có gì giữ tổng lại: ba file to cộng lại có thể vượt 0 dBFS và bị
 cắt. Hãy xem [đồng hồ mức](#đồng-hồ-mức) và hạ **Volume** khi đèn chuyển đỏ.
 
-- Tiếng của một khe được đọc vào cache trên đĩa trước, dù dài hay ngắn; nó có thể dài tới 4
-  giờ, như nhạc. Trong lúc một khe đang được đọc, khe hiện tiến độ, **Phát** vẫn chạy, và khe
-  im tới khi sẵn sàng; rồi nó vào đúng chỗ.
+- Tiếng của một khe được đọc vào cache trên đĩa trước, dù dài hay ngắn. Trong lúc một khe
+  đang được đọc, khe hiện tiến độ, **Phát** vẫn chạy, và khe im tới khi sẵn sàng; rồi nó vào
+  đúng chỗ.
 - Cuebo đọc tiếng của video `mp4`, `m4v` và `mov` khi tiếng là AAC-LC (mono hay stereo) hoặc
   PCM. Các trường hợp khác, như file `webm` hay AAC hơn hai kênh, thì video vẫn phát nhưng
   không có tiếng, và khe ghi *Không đọc được tiếng của file này*.
@@ -923,10 +923,9 @@ dự án (phiên bản 8 của [file dự án](../project-file-format.md), tiế
 ### Media Line-Up
 
 Media Line-Up căn Media 2 và Media 3 theo nhạc bằng cách kéo, thay vì gõ offset, và chỉnh âm
-lượng của chúng. Bật hay tắt bằng
-**Công cụ > Media Line-Up** (mục có dấu chọn khi đang bật) hoặc Ctrl+L (Cmd+L trên Mac), phím
-này đổi được trong Cài đặt > Phím tắt. Nó chỉ đổi cái được hiện, nên dùng được cả trong Show
-Mode, và mỗi lần mở Cuebo nó đều tắt.
+lượng của chúng. Bật hay tắt bằng **Công cụ > Media Line-Up** (mục có dấu chọn khi đang bật)
+hoặc Ctrl+L (Cmd+L trên Mac), phím này đổi được trong Cài đặt > Phím tắt. Nó chỉ đổi cái được
+hiện, nên dùng được cả trong Show Mode, và mỗi lần mở Cuebo nó đều tắt.
 
 Khi bật, dưới dạng sóng có một làn cho mỗi khe Media 2 và Media 3 có file của track đang
 chọn: một thanh từ chỗ khe bắt đầu tới chỗ khe hết, ghi tên khe và tên file. Khe có tiếng mà
@@ -944,7 +943,7 @@ track; vẫn kéo được. Mỗi làn còn có **Volume** và **Mute** của kh
 - Kéo trên thanh không dời kim phát và không đổi các cue đang chọn.
 
 - Kéo **Volume** rồi thả là một bước undo, bấm **Mute** cũng vậy. Cả hai đổi tiếng ngay, kể
-  cả khi đang phát, không lách tách, không ngắt. Show Mode khoá chúng, như khoá các thanh.
+  cả khi đang phát, không lách tách, không ngắt. Show Mode khóa chúng, như khóa các thanh.
 
 ### File Cuebo phát được
 
@@ -971,9 +970,9 @@ mất 17 tới 34 ms (lần tua đầu ngay sau khi bắt đầu phát mất kho
 
 Khi track đang chọn có video đang hiện, vùng dưới dạng sóng hiện video đó: khe đầu tiên trong
 **Media 2** và **Media 3** là video và đang hiện. Cue kế và đếm ngược thu lại thành một dải
-dưới khung hình, kèm nút **Mở cửa sổ video** (**Đóng cửa sổ video** khi nó đang mở), và Notes Overlay được
-vẽ đè lên hình. Track không có video thì vùng này giữ như cũ, với thông tin track hay Timeline
-Breakdown.
+dưới khung hình, kèm nút **Mở cửa sổ video** (**Đóng cửa sổ video** khi nó đang mở), và Notes
+Overlay được vẽ đè lên hình. Track không có video thì vùng này giữ như cũ, với thông tin track
+hay Timeline Breakdown.
 
 Cuebo nhắm giữ video lệch nhạc không quá một khung (40 ms ở 25 fps) khi đang phát, và tới đúng
 hình trong nửa giây sau khi tua, đổi track hay nhảy trong lúc chạy theo timecode. Nó chỉ dời
@@ -1424,6 +1423,7 @@ mục bị tắt, kèm một dòng nói lý do, khi track đang chọn không c�
 
 - File là WAV 24 bit, tần số lấy mẫu của chính file nhạc của track. Không lấy mẫu lại. File
   nhạc mono giữ nguyên; file stereo được gộp mono theo (trái + phải) / 2.
+- File chỉ có nhạc của khe chính, không có Media 2 hay Media 3.
 - File bắt đầu ở đầu pre-roll của track, nên khung LTC đầu tiên là offset của track trừ
   pre-roll (quấn lại sau 24 giờ), và kết thúc ở mẫu cuối của nhạc. Trong pre-roll nhạc im
   trong khi LTC chạy.

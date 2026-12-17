@@ -16,14 +16,15 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   send Track Audio. The sound of an mp4, m4v or mov is read when it is AAC-LC (mono, stereo)
   or PCM; otherwise the video plays without sound and the slot says *Can't read the audio in
   this file*. The main slot is still required.
-- **Volume** for each slot, the music too, from −∞ (−60 dB) to 0 dB, and **Mute** for Media 2
-  and Media 3, in the track dialog and in Media Line-Up, one undo step for each change. Show
-  Mode locks them. There is no limiter.
+- **Volume** for each slot, from −∞ (−60 dB) to 0 dB, and **Mute** for Media 2 and Media 3.
+  The music's **Volume** is set in the track dialog only; Media 2 and Media 3 have **Volume**
+  and **Mute** in the track dialog and on their lanes in Media Line-Up, one undo step for each
+  change. Show Mode locks them. There is no limiter.
 - Media Line-Up draws the waveform of a slot with sound.
 - Project file version 8: `gainDb` and `muted` on every media reference. A video in Media 2 or
   Media 3 of an older project opens muted, so the show sounds as before.
-- m4a and mp4 files now skip the encoder's priming samples, as their edit list (`elst`) says:
-  their sound comes about 21 ms earlier than in the build before, as in other players.
+- An m4a in the main slot now skips the encoder's priming samples, as its edit list (`elst`)
+  says: its sound and waveform come about 21 ms earlier than before.
 
 **Edit All Tracks and the Track menu on macOS** (2026-12-17)
 
