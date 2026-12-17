@@ -217,7 +217,7 @@ pub struct EngineStatus {
     pub osc: Vec<OscOutStatus>,
     /// `MAX_LTC_SLOTS` of them.
     pub ltc_slots: Vec<LtcSlotStatus>,
-    /// Buffers played as silence because the music was not read in time, since the device opened.
+    /// Renders played as silence because the music was not read in time, since the engine started.
     pub underruns: u64,
     pub preparing: Option<Preparing>,
 }
@@ -241,6 +241,8 @@ const CONTROL_TICK: Duration = Duration::from_millis(10);
 const HEAD_WAIT: Duration = Duration::from_secs(5);
 /// The longest the control thread holds a seek or a loop for its blocks; an SSD takes a few ms.
 const SEEK_WAIT: Duration = Duration::from_millis(250);
+/// The control thread's wait for a next track's head, read from a cache already open.
+const SHARE_WAIT: Duration = Duration::from_millis(250);
 const PLAYING_REPORT: Duration = Duration::from_millis(50);
 const COMMAND_QUEUE: usize = 1024;
 /// Tracks the audio side may hand back at once; loads beyond it wait on the control thread.
@@ -732,6 +734,8 @@ struct Public {
     /// Caches open for a track, which clearing the cache leaves; one is never made again while
     /// open, which Windows would refuse anyway.
     caches: Mutex<Vec<Weak<PcmCache>>>,
+    /// Caches a loading thread is opening or making, not held yet.
+    pending: Mutex<Vec<PathBuf>>,
     streams: Arc<Streams>,
     /// May change while the engine runs.
     cache_cap: AtomicU64,
@@ -1054,6 +1058,7 @@ impl Public {
             status: Mutex::new(status),
             meters: Mutex::default(),
             caches: Mutex::default(),
+            pending: Mutex::default(),
             streams: Arc::default(),
             cache_cap: AtomicU64::new(cache_cap),
         }
@@ -1074,13 +1079,37 @@ impl Public {
         cache
     }
 
+    fn pending(&self, path: PathBuf) -> Pending<'_> {
+        lock(&self.pending).push(path.clone());
+        Pending { public: self, path }
+    }
+
     fn evict(&self, dir: &Path, cap_bytes: u64) -> std::io::Result<u64> {
         let held: Vec<Arc<PcmCache>> = lock(&self.caches)
             .iter()
             .filter_map(Weak::upgrade)
             .collect();
-        let keep: Vec<&Path> = held.iter().map(|cache| cache.path()).collect();
+        let pending = lock(&self.pending).clone();
+        let keep: Vec<&Path> = held
+            .iter()
+            .map(|cache| cache.path())
+            .chain(pending.iter().map(PathBuf::as_path))
+            .collect();
         pcm_cache::evict(dir, cap_bytes, &keep)?.into_result()
+    }
+}
+
+struct Pending<'a> {
+    public: &'a Public,
+    path: PathBuf,
+}
+
+impl Drop for Pending<'_> {
+    fn drop(&mut self) {
+        let mut pending = lock(&self.public.pending);
+        if let Some(at) = pending.iter().position(|path| *path == self.path) {
+            pending.swap_remove(at);
+        }
     }
 }
 
@@ -1143,7 +1172,9 @@ fn stream_music(
 ) -> Result<BlockStream, MediaError> {
     let (config, public) = (&caching.config, &caching.public);
     let key = CacheKey::of(&source.path, &source.ltc, rate)?;
-    let held = public.held_cache(&config.cache_dir.join(key.file_name()));
+    let path = config.cache_dir.join(key.file_name());
+    let held = public.held_cache(&path);
+    let _pending = held.is_none().then(|| public.pending(path));
     let cache = match held {
         Some(cache) => cache,
         None => match pcm_cache::open(&config.cache_dir, &key) {
@@ -1240,7 +1271,15 @@ impl Cached {
     fn share(&self) -> Option<Cached> {
         let media = match &self.media {
             Music::Memory(media) => Music::Memory(media.clone()),
-            Music::Stream(stream) => Music::Stream(Arc::new(stream.fork().ok()?)),
+            Music::Stream(stream) => {
+                let fork = stream.fork().ok()?;
+                // The switch may come at once; its blocks are read in a few ms.
+                let until = Instant::now() + SHARE_WAIT;
+                while !fork.ready(0) && Instant::now() < until {
+                    thread::sleep(Duration::from_millis(1));
+                }
+                Music::Stream(Arc::new(fork))
+            }
         };
         Some(Cached {
             media,
@@ -3484,6 +3523,42 @@ mod tests {
             let (stream, _) = streamed(&source, &caching);
             assert!(stream.ready(0));
         }
+    }
+
+    #[test]
+    fn music_shared_with_the_next_track_is_handed_over_with_its_head_loaded() {
+        let dir = tempfile::tempdir().unwrap();
+        let (caching, source) = (caching(dir.path()), one_second(dir.path()));
+        let (stream, _) = streamed(&source, &caching);
+        let cached = Cached {
+            source,
+            engine_rate: 48_000,
+            file_rate: 48_000,
+            media: Music::Stream(Arc::new(stream)),
+        };
+        for _ in 0..3 {
+            let Some(Cached {
+                media: Music::Stream(fork),
+                ..
+            }) = cached.share()
+            else {
+                panic!("no stream shared");
+            };
+            assert!(fork.ready(0));
+        }
+    }
+
+    #[test]
+    fn a_cache_being_opened_or_made_is_not_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("00000000000000aa.pcm");
+        std::fs::write(&path, [0u8; 100]).unwrap();
+        let public = Public::new(u64::MAX);
+        let pending = public.pending(path.clone());
+        assert_eq!(public.evict(dir.path(), 0).unwrap(), 0);
+        assert!(path.exists());
+        drop(pending);
+        assert_eq!(public.evict(dir.path(), 0).unwrap(), 100);
     }
 
     #[test]
