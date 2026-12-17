@@ -1104,7 +1104,13 @@ cắt. Hãy xem [đồng hồ mức](#đồng-hồ-mức) và hạ âm lượng 
   lại. Nó được đọc vào cache trên đĩa dù dài hay ngắn, như track dài hơn 90 phút (file không
   ghi độ dài, hay máy không có thư mục dữ liệu, thì giữ trong bộ nhớ). Trong lúc một khe đang
   được đọc, khe ghi *Đang chuẩn bị… 42%*, trong hộp track và ở Media Line-Up, và khe im; xong
-  thì nó vào đúng chỗ, kể cả giữa lúc đang phát. Như một track, một khe dài tối đa 4 giờ.
+  thì nó vào đúng chỗ, kể cả giữa lúc đang phát. Khe vào giữa lúc đang phát thì im tới khi
+  đọc được khối tiếng đầu tiên, rồi fade vào trong 5 ms, nên không lách tách. Như một track,
+  một khe dài tối đa 4 giờ.
+- Tua xa trong track thì chờ cả tiếng của các khe, như với nhạc: tối đa 250 ms tính chung
+  cho mọi khe. Khe chưa xong lúc đó thì im một lúc rồi vào đúng chỗ.
+- Âm lượng và **Tắt tiếng** của một khe thuộc về track của nó: không đổi Media 2 hay Media 3
+  của track khác.
 - Đổi âm lượng, **Tắt tiếng** hay offset khi đang phát không nạp lại track. Âm lượng hay
   **Tắt tiếng** mới đi dần trong 10 ms, nên không lách tách. Offset mới làm khe fade ra, dời
   đi, rồi fade vào lại ở chỗ mới, chứ không nhảy thẳng.
@@ -1113,8 +1119,18 @@ cắt. Hãy xem [đồng hồ mức](#đồng-hồ-mức) và hạ âm lượng 
 - [Đồng hồ mức](#đồng-hồ-mức) của khe 1 đo cả tổng, gồm Media 2 và Media 3.
 - Cuebo đọc tiếng của video `mp4`, `m4v` và `mov` khi tiếng là AAC-LC (mono hay stereo) hoặc
   PCM. Các trường hợp khác, như file `webm` hay AAC hơn hai kênh, thì video vẫn phát nhưng
-  không có tiếng, track vẫn phát như thường, và khe ghi *Không đọc được tiếng của file này*.
-  Khe không đọc được tiếng vì lý do khác (file hỏng, dài hơn 4 giờ) cũng ghi như vậy.
+  không có tiếng, và track vẫn phát như thường.
+
+Khi không phát được tiếng của một khe, track vẫn phát mà không có khe đó, và khe ghi lý do,
+trong hộp track và ở Media Line-Up:
+
+| Lý do | Khe ghi | Nên làm |
+| --- | --- | --- |
+| Không có tiếng Cuebo phát được: video không có tiếng, định dạng tiếng Cuebo không đọc, hay file dài hơn 4 giờ | *File này không có tiếng mà Cuebo phát được* | Lưu lại tiếng thành AAC-LC hay PCM (hoặc thành một file âm thanh riêng), hay cắt ngắn file. |
+| Không mở được file | *Không mở được file này. Có thể file đã bị chuyển đi hoặc bị xoá.* | Kiểm tra file còn ở chỗ cũ không, rồi chọn lại. |
+| Tiếng trong file bị hỏng | *Tiếng trong file này bị hỏng.* | Xuất lại file từ nguồn của nó. |
+| Đĩa chứa cache đầy | *Không đủ chỗ trống trên đĩa để chuẩn bị file này.* | Dọn chỗ trên đĩa chứa thư mục dữ liệu của Cuebo, hoặc bấm **Xoá cache**, rồi chọn lại track. |
+| Cuebo không bắt đầu đọc được | *Không bắt đầu chuẩn bị file này được.* | Chọn lại track; nếu vẫn vậy, mở lại Cuebo. |
 - Dự án lưu trước bản này có video ở Media 2 hay Media 3 thì mở ra với khe đó đang tắt tiếng,
   để nghe như trước: bỏ **Tắt tiếng** để nghe tiếng. File đặt vào khe từ nay về sau thì không
   bị tắt tiếng.
@@ -1152,7 +1168,8 @@ chọn: một thanh từ chỗ khe bắt đầu tới chỗ khe hết, ghi tên 
 Cuebo đọc được thì vẽ dạng sóng trong thanh; video không đọc được tiếng thì giữ thanh trơn.
 Khe bị ẩn vẫn có làn, vẽ mờ. File mà Cuebo chưa đọc được độ dài thì có thanh mờ chạy tới hết
 track; vẫn kéo được. Mỗi làn còn có thanh trượt âm lượng của khe và nút **M** (*Tắt tiếng
-Media 2*), và ghi *Đang chuẩn bị… n%* hay *Không đọc được tiếng của file này* khi có chuyện đó.
+Media 2*), và ghi *Đang chuẩn bị… n%*, hay lý do không phát được tiếng của khe (xem bảng ở
+trên), khi có chuyện đó.
 
 - Kéo thanh sang ngang để dời khe, cả hình lẫn tiếng. Offset bám vào khung hình của track;
   giữ Shift thì đi từng mili giây. Dời chưa tới 3 pixel thì không dời gì.

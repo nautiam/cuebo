@@ -1164,7 +1164,14 @@ the sum down: three loud files together can pass 0 dBFS and clip. Watch the
   minutes is (a file that does not give its length, or a computer with no data folder, keeps
   it in memory). While a slot is being read it says *Preparing… 42%*, in the track dialog and
   in Media Line-Up, and it is silent; once it is ready it comes in at the right place, also
-  in the middle of playing. Like a track, a slot is at most 4 hours long.
+  in the middle of playing. A slot that comes in while playing stays silent until its first
+  block of sound is read, then fades in over 5 ms, so it does not click. Like a track, a
+  slot is at most 4 hours long.
+- A seek far into the track waits for the sound of the slots too, as for the music: at most
+  250 ms in all, for every slot together. A slot not ready by then is silent for a moment
+  and comes in at the right place.
+- The volume and **Mute** of a slot belong to its track: they do not change Media 2 or
+  Media 3 of another track.
 - A change of volume, of **Mute** or of offset while playing does not load the track again.
   A new volume or **Mute** ramps in over 10 ms, so it does not click. A new offset fades the
   slot out, moves it, and fades it back in at its new place, instead of jumping.
@@ -1174,9 +1181,18 @@ the sum down: three loud files together can pass 0 dBFS and clip. Watch the
 - The [level meters](#level-meters) of slot 1 measure the sum, Media 2 and Media 3 included.
 - Cuebo reads the sound of a video in `mp4`, `m4v` and `mov` when it is AAC-LC (mono or
   stereo) or PCM. In any other case, such as a `webm` file, or AAC with more than two
-  channels, the video still plays, without sound, the track plays as usual, and the slot
-  says *Can't read the audio in this file*. A slot whose sound cannot be read for another
-  reason (a damaged file, more than 4 hours) says the same.
+  channels, the video still plays, without sound, and the track plays as usual.
+
+When the sound of a slot cannot be played, the track still plays without it, and the slot
+says why, in the track dialog and in Media Line-Up:
+
+| Why | The slot says | What to do |
+| --- | --- | --- |
+| No sound Cuebo can play: a video without sound, a sound format it does not read, or a file longer than 4 hours | *This file has no audio Cuebo can play* | Save the sound again as AAC-LC or PCM (or as a separate audio file), or shorten the file. |
+| The file cannot be opened | *Can't open this file. It may have been moved or deleted.* | Check that the file is where it was, then choose it again. |
+| The sound in the file is damaged | *The audio in this file is damaged.* | Export the file again from its source. |
+| The disk of the cache is full | *Not enough disk space to prepare this file.* | Free some space on the disk of Cuebo's data folder, or click **Clear cache**, then select the track again. |
+| Cuebo could not start reading it | *Couldn't start preparing this file.* | Select the track again; if it stays, restart Cuebo. |
 - A project saved before this version that has a video in Media 2 or Media 3 opens with that
   slot muted, so that it sounds as it did: turn **Mute** off to hear it. A file put in a slot
   from now on is not muted.
@@ -1218,7 +1234,8 @@ the file name. A slot with sound Cuebo can read draws its waveform in the bar; a
 without readable sound keeps a plain bar. A hidden slot keeps its lane, drawn faint. A file
 whose length Cuebo could not read (yet) has a faint bar that runs to the end of the track; it
 can still be dragged. Each lane also has the slot's volume slider and an **M** button (*Mute
-Media 2*), and says *Preparing… n%* or *Can't read the audio in this file* when that is so.
+Media 2*), and says *Preparing… n%*, or why its sound cannot be played (see the table
+above), when that is so.
 
 - Drag a bar sideways to move its slot, picture and sound together. The offset lands on a
   frame of the track; hold Shift for steps of one millisecond. A move of less than 3 pixels
