@@ -36,7 +36,7 @@ afterEach(() => {
 });
 
 function video(path: string, offsetSeconds: number, hidden = false): MediaRef {
-  return { relativePath: null, absolutePath: path, offsetSeconds, hidden };
+  return { relativePath: null, absolutePath: path, offsetSeconds, hidden, gainDb: 0, muted: false };
 }
 
 // One 60 s track at 48 kHz and 30 fps in an 800 px window: 3600 samples a pixel, 40 px for 3 s.

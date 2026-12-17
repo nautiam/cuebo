@@ -9,7 +9,7 @@ use tempfile::NamedTempFile;
 use crate::model::{tidy_hidden_cue_types, validate, MediaSlot, Project, ProjectError};
 use crate::paths::{existing, relative_to, resolve_media};
 
-pub const SCHEMA_VERSION: u32 = 7;
+pub const SCHEMA_VERSION: u32 = 8;
 const FORMAT: &str = "cuebo-project";
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -169,7 +169,7 @@ fn keep_mode(_temp: &Path, _target: &Path) -> Result<(), ProjectError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{CueTypeVisibility, EndOfTrack, Track, Trigger, TriggerKind};
+    use crate::model::{CueTypeVisibility, EndOfTrack, MediaRef, Track, Trigger, TriggerKind};
 
     fn fixture(name: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -472,12 +472,12 @@ mod tests {
     }
 
     #[test]
-    fn a_v6_file_saved_is_v7_and_opens_the_same() {
+    fn a_v6_file_saved_is_current_and_opens_the_same() {
         let (_dir, path) = written(&fs::read_to_string(fixture("project-v6.cuebo")).unwrap());
         let loaded = load(&path).unwrap().project;
         save(&path, &loaded).unwrap();
         let json = raw(&path);
-        assert_eq!(json["schemaVersion"], 7);
+        assert_eq!(json["schemaVersion"], SCHEMA_VERSION);
         assert_eq!(json["cueTypeVisibility"], "project");
         for track in json["tracks"].as_array().unwrap() {
             assert_eq!(track["hiddenCueTypes"], serde_json::json!([]));
@@ -610,5 +610,145 @@ mod tests {
                 vec!["type-video"]
             ]
         );
+    }
+
+    fn slot_mix(project: &Project) -> Vec<[Option<(f64, bool)>; 3]> {
+        project
+            .tracks
+            .iter()
+            .map(|track| {
+                track
+                    .media
+                    .iter()
+                    .map(|(_, media)| media.as_ref().map(|media| (media.gain_db, media.muted)))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn v7_aux_slots_open_muted() {
+        let path = fixture("project-v7.cuebo");
+        assert_eq!(raw(&path)["schemaVersion"], 7);
+        let project = load(&path).unwrap().project;
+        assert_eq!(
+            slot_mix(&project),
+            [
+                [Some((0.0, false)), Some((0.0, true)), None],
+                [Some((0.0, false)), None, Some((0.0, true))],
+                [Some((0.0, false)), None, None],
+            ]
+        );
+    }
+
+    #[test]
+    fn a_v7_file_saved_as_v8_opens_with_its_aux_slots_still_muted() {
+        let (_dir, path) = written(&fs::read_to_string(fixture("project-v7.cuebo")).unwrap());
+        let loaded = load(&path).unwrap().project;
+        save(&path, &loaded).unwrap();
+        let json = raw(&path);
+        assert_eq!(json["schemaVersion"], 8);
+        assert_eq!(json["tracks"][0]["media"]["main"]["muted"], false);
+        assert_eq!(json["tracks"][0]["media"]["aux1"]["muted"], true);
+        assert_eq!(json["tracks"][0]["media"]["aux1"]["gainDb"], 0.0);
+        assert_eq!(json["tracks"][1]["media"]["aux2"]["muted"], true);
+        assert_eq!(load(&path).unwrap().project, loaded);
+    }
+
+    #[test]
+    fn every_older_version_opens_its_aux_slots_muted() {
+        for version in 1..=7 {
+            let project = load(&fixture(&format!("project-v{version}.cuebo")))
+                .unwrap()
+                .project;
+            for track in &project.tracks {
+                for (slot, media) in track.media.iter() {
+                    let Some(media) = media else { continue };
+                    assert_eq!(media.muted, slot != MediaSlot::Main, "v{version}");
+                    assert_eq!(media.gain_db, 0.0, "v{version}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn v8_round_trip_keeps_gain_and_mute() {
+        let (_dir, path) = written(&fs::read_to_string(fixture("project-v7.cuebo")).unwrap());
+        let mut project = load(&path).unwrap().project;
+        project.tracks[0].media.main.as_mut().unwrap().gain_db = -6.0;
+        let aux = project.tracks[0].media.aux1.as_mut().unwrap();
+        aux.gain_db = -12.5;
+        aux.muted = false;
+        save(&path, &project).unwrap();
+        let json = raw(&path);
+        assert_eq!(json["tracks"][0]["media"]["main"]["gainDb"], -6.0);
+        assert_eq!(json["tracks"][0]["media"]["main"]["muted"], false);
+        assert_eq!(json["tracks"][0]["media"]["aux1"]["gainDb"], -12.5);
+        assert_eq!(json["tracks"][0]["media"]["aux1"]["muted"], false);
+        let again = load(&path).unwrap().project;
+        assert_eq!(again, project);
+        assert_eq!(slot_mix(&again)[0][1], Some((-12.5, false)));
+    }
+
+    #[test]
+    fn a_new_media_ref_is_full_volume_and_not_muted() {
+        let media = MediaRef::default();
+        assert_eq!((media.gain_db, media.muted), (0.0, false));
+    }
+
+    #[test]
+    fn reads_v8_fixture() {
+        let path = fixture("project-v8.cuebo");
+        assert_eq!(raw(&path)["schemaVersion"], 8);
+        let project = load(&path).unwrap().project;
+        assert_eq!(
+            slot_mix(&project),
+            [
+                [Some((-6.0, false)), Some((-12.5, false)), None],
+                [Some((0.0, false)), None, Some((0.0, true))],
+                [Some((0.0, false)), Some((-3.0, false)), None],
+            ]
+        );
+        let audio = project.tracks[2].media.aux1.as_ref().unwrap();
+        assert_eq!(audio.relative_path.as_deref(), Some("audio/crowd.wav"));
+    }
+
+    // The rule is the same in any version: a file left without `muted` plays as v7 did.
+    #[test]
+    fn a_v8_media_ref_without_mix_keys_reads_as_a_v7_one() {
+        let mut json = raw(&fixture("project-v8.cuebo"));
+        for slot in ["main", "aux1"] {
+            let media = json["tracks"][0]["media"][slot].as_object_mut().unwrap();
+            media.remove("gainDb");
+            media.remove("muted");
+        }
+        let (_dir, path) = written(&json.to_string());
+        let project = load(&path).unwrap().project;
+        assert_eq!(
+            slot_mix(&project)[0],
+            [Some((0.0, false)), Some((0.0, true)), None]
+        );
+    }
+
+    #[test]
+    fn a_wrongly_typed_mix_field_is_invalid() {
+        let cases = [
+            ("/tracks/0/media/aux1/muted", serde_json::json!(null)),
+            ("/tracks/0/media/aux1/muted", serde_json::json!(0)),
+            ("/tracks/0/media/aux1/muted", serde_json::json!("false")),
+            ("/tracks/0/media/main/gainDb", serde_json::json!(null)),
+            ("/tracks/0/media/main/gainDb", serde_json::json!("-6")),
+            ("/tracks/0/media/main/gainDb", serde_json::json!(-60.5)),
+            ("/tracks/0/media/aux1/gainDb", serde_json::json!(0.5)),
+            ("/tracks/0/media/main/muted", serde_json::json!(true)),
+        ];
+        for (pointer, value) in cases {
+            let mut json = raw(&fixture("project-v8.cuebo"));
+            *json.pointer_mut(pointer).unwrap() = value.clone();
+            let (_dir, path) = written(&json.to_string());
+            assert!(
+                matches!(load(&path), Err(ProjectError::Invalid(_))),
+                "{pointer} = {value}"
+            );
+        }
     }
 }
