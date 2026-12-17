@@ -8,6 +8,23 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Added
 
+**Sound in Media 2 and Media 3** (2026-12-17)
+
+- The two extra slots of a track, now **Media 2** and **Media 3** (before: Video 1 and
+  Video 2), take an audio file (wav, mp3, flac, m4a, aac, ogg) or a video. Their sound plays
+  with the music, sample for sample, moved by the slot's offset, and goes where the channels
+  send Track Audio. The sound of an mp4, m4v or mov is read when it is AAC-LC (mono, stereo)
+  or PCM; otherwise the video plays without sound and the slot says *Can't read the audio in
+  this file*. The main slot is still required.
+- **Volume** for each slot, the music too, from −∞ (−60 dB) to 0 dB, and **Mute** for Media 2
+  and Media 3, in the track dialog and in Media Line-Up, one undo step for each change. Show
+  Mode locks them. There is no limiter.
+- Media Line-Up draws the waveform of a slot with sound.
+- Project file version 8: `gainDb` and `muted` on every media reference. A video in Media 2 or
+  Media 3 of an older project opens muted, so the show sounds as before.
+- m4a and mp4 files now skip the encoder's priming samples, as their edit list (`elst`) says:
+  their sound comes about 21 ms earlier than in the build before, as in other players.
+
 **Edit All Tracks and the Track menu on macOS** (2026-12-17)
 
 - **⋯ › Edit All Tracks…** in the project menu opens the track dialog on the first track, to
