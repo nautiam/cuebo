@@ -22,7 +22,7 @@ use crate::block_stream::{BlockSource, BlockStream, Streams, Window};
 use crate::chase::{ChaseConfig, ChaseState, Chaser, InputProblem, TimecodeSample, TimecodeSource};
 use crate::core::{
     fit_loop, Command, Core, EndAction, LoadedTrack, Music, SlotMix, Snapshot, Status,
-    MAX_OUTPUT_DELAY_MS,
+    MAX_OUTPUT_DELAY_MS, MAX_TAPS,
 };
 use crate::ltc_out::{ltc_out, LtcCommand, LtcControl, LtcFeed, LtcNext, LtcRenderer, LtcTrack};
 use crate::media::{load_media, Media, MediaError, MediaInfo};
@@ -399,6 +399,8 @@ impl Watchdog {
 pub(crate) struct Shared {
     pub(crate) map: Arc<TimeMap>,
     snapshot: SeqCell<12>,
+    /// Taps freed on the audio thread for want of room to send them back: a bug if not 0.
+    tap_overflows: AtomicU64,
 }
 
 /// The transport as the audio side left it, with how many loads and commands it has applied.
@@ -414,6 +416,7 @@ impl Shared {
         Shared {
             map: Arc::default(),
             snapshot: SeqCell::new([0; 12]),
+            tap_overflows: AtomicU64::new(0),
         }
     }
 
@@ -515,6 +518,13 @@ impl Renderer {
                 continue;
             }
             let command = match command {
+                Command::Tap { slot, tap } if slot >= MAX_TAPS => {
+                    if let Some(tap) = tap {
+                        tap_back(&mut self.tap_returns, &self.shared, tap);
+                    }
+                    debug_assert!(false, "a tap for slot {slot}");
+                    continue;
+                }
                 Command::Attach { loads, track } if loads != self.loads => {
                     let _ = self.returns.try_push(track);
                     continue;
@@ -527,7 +537,7 @@ impl Renderer {
                 let _ = self.returns.try_push(old);
             }
             for tap in self.core.take_released_taps() {
-                let _ = self.tap_returns.try_push(tap);
+                tap_back(&mut self.tap_returns, &self.shared, tap);
             }
             if transport {
                 self.record();
@@ -752,6 +762,25 @@ impl Link {
             tap_returns,
         };
         (link, renderer)
+    }
+}
+
+fn tap_back(returns: &mut HeapProd<Box<FollowTap>>, shared: &Shared, tap: Box<FollowTap>) {
+    if returns.try_push(tap).is_err() {
+        shared.tap_overflows.fetch_add(1, Ordering::Relaxed);
+        debug_assert!(false, "no room to send a tap back");
+    }
+}
+
+/// What the audio side may hand back always has room to go.
+fn has_room(command: &Command, outstanding: usize, taps_outstanding: usize) -> bool {
+    match command {
+        Command::Load { track: Some(_), .. }
+        | Command::Next { track: Some(_), .. }
+        | Command::Retime { .. }
+        | Command::Attach { .. } => outstanding < RETURN_QUEUE,
+        Command::Tap { tap: Some(_), .. } => taps_outstanding < TAP_RETURNS,
+        _ => true,
     }
 }
 
@@ -1846,6 +1875,7 @@ struct Control {
     backlog: VecDeque<Command>,
     /// Tracks sent that the audio side may still hand back.
     outstanding: usize,
+    taps_outstanding: usize,
     commands_sent: u64,
     /// A new output says nothing until it has applied this many commands: what it says before
     /// is half set up.
@@ -1950,6 +1980,7 @@ impl Control {
             output: None,
             backlog: VecDeque::new(),
             outstanding: 0,
+            taps_outstanding: 0,
             commands_sent: 0,
             settled_at: 0,
             output_delay_nanos: 0,
@@ -2758,6 +2789,7 @@ impl Control {
         self.nexts.clear();
         self.refresh_next();
         self.outstanding = 0;
+        self.taps_outstanding = 0;
         self.commands_sent = 0;
         self.backlog.clear();
         self.seek = None;
@@ -3949,20 +3981,16 @@ impl Control {
 
     fn flush(&mut self) {
         while let Some(command) = self.backlog.pop_front() {
-            let carries_track = matches!(
-                command,
-                Command::Load { track: Some(_), .. }
-                    | Command::Next { track: Some(_), .. }
-                    | Command::Retime { .. }
-                    | Command::Attach { .. }
-            );
-            if carries_track && self.outstanding >= RETURN_QUEUE {
+            if !has_room(&command, self.outstanding, self.taps_outstanding) {
                 self.backlog.push_front(command);
                 return;
             }
+            let carries_track = !has_room(&command, RETURN_QUEUE, 0);
+            let carries_tap = matches!(command, Command::Tap { tap: Some(_), .. });
             match self.link.commands.try_push(command) {
                 Ok(()) => {
                     self.outstanding += usize::from(carries_track);
+                    self.taps_outstanding += usize::from(carries_tap);
                     self.commands_sent += 1;
                 }
                 Err(command) => {
@@ -3979,6 +4007,7 @@ impl Control {
             drop(old);
         }
         while let Some(tap) = self.link.tap_returns.try_pop() {
+            self.taps_outstanding = self.taps_outstanding.saturating_sub(1);
             drop(tap);
         }
         self.flush();
@@ -4938,6 +4967,59 @@ mod tests {
         };
         let (plain, tapped) = (run(false), run(true));
         assert!(plain == tapped, "a tap nobody reads changed slot 1");
+    }
+
+    fn small_tap() -> Box<FollowTap> {
+        let (tap, _) = follow(FollowConfig {
+            source_rate: 48_000,
+            own_rate: 48_000,
+            max_block: 512,
+            ring_frames: 1 << 10,
+            delay_nanos: 0,
+            mode: FollowMode::Async,
+        });
+        Box::new(tap)
+    }
+
+    #[test]
+    fn two_taps_for_one_slot_in_one_callback_both_come_back() {
+        let (mut link, mut renderer) = Link::new(48_000, 2, 0);
+        for tap in [Some(small_tap()), Some(small_tap()), None] {
+            assert!(link
+                .commands
+                .try_push(Command::Tap { slot: 0, tap })
+                .is_ok());
+        }
+        renderer.render(&mut [0.0; 512], 0);
+        assert_eq!(std::iter::from_fn(|| link.tap_returns.try_pop()).count(), 2);
+        assert_eq!(link.shared.tap_overflows.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn a_tap_for_no_slot_comes_back() {
+        let (mut link, mut renderer) = Link::new(48_000, 2, 0);
+        let tap = Some(small_tap());
+        let slot = MAX_TAPS;
+        assert!(link.commands.try_push(Command::Tap { slot, tap }).is_ok());
+        let rendered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            renderer.render(&mut [0.0; 512], 0)
+        }));
+        // Debug builds stop at the assertion; the tap still is not freed there.
+        assert_eq!(rendered.is_err(), cfg!(debug_assertions));
+        assert_eq!(std::iter::from_fn(|| link.tap_returns.try_pop()).count(), 1);
+    }
+
+    #[test]
+    fn taps_wait_for_room_in_their_return_queue() {
+        let tap = || Command::Tap {
+            slot: 0,
+            tap: Some(small_tap()),
+        };
+        assert!(has_room(&tap(), 0, TAP_RETURNS - 1));
+        assert!(!has_room(&tap(), 0, TAP_RETURNS));
+        let none = Command::Tap { slot: 0, tap: None };
+        assert!(has_room(&none, 0, TAP_RETURNS));
+        assert!(has_room(&Command::Halt, RETURN_QUEUE, TAP_RETURNS));
     }
 
     #[test]
