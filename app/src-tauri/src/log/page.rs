@@ -172,7 +172,7 @@ fn starts_path(text: &str, at: usize) -> bool {
     let after_gap = text[..at]
         .chars()
         .next_back()
-        .is_none_or(|c| !c.is_alphanumeric() && !"._-/\\".contains(c));
+        .is_none_or(|c| !c.is_alphanumeric() && !"._-+/\\".contains(c));
     if !after_gap {
         return false;
     }
@@ -194,15 +194,12 @@ fn starts_path(text: &str, at: usize) -> bool {
     }
 }
 
-// Paths hold spaces, so a path ends only where a quote, a bracket or a clause does.
+// Folder names hold spaces, brackets and quotes: a path ends only with its clause.
 fn path_end(text: &str, at: usize) -> usize {
     let mut chars = text[at..].char_indices().peekable();
     while let Some((index, c)) = chars.next() {
-        let next = chars.peek().map(|&(_, next)| next);
-        // A bracket in a folder's name is followed by the next separator.
-        let closes = "\"'`)]}<>|".contains(c) && !next.is_some_and(|next| "/\\".contains(next));
-        let clause = (c == ':' || c == ',') && next.is_some_and(char::is_whitespace);
-        if closes || clause {
+        let spaced = chars.peek().is_some_and(|&(_, next)| next.is_whitespace());
+        if c == '|' || (c == ':' && spaced) {
             return at + index;
         }
     }
@@ -220,7 +217,9 @@ const FILE_TYPES: &[&str] = &[
 fn file_and_after(segment: &str) -> Option<&str> {
     let mut offset = 0;
     for word in segment.split_inclusive(char::is_whitespace) {
-        let bare = word.trim_end().trim_end_matches(['.', ',', ';', '!', '?']);
+        let bare = word
+            .trim_end()
+            .trim_end_matches(['.', ',', ';', '!', '?', ')', ']', '}', '>', '"', '\'', '`']);
         let typed = bare.rsplit_once('.').is_some_and(|(stem, kind)| {
             !stem.is_empty()
                 && FILE_TYPES
@@ -442,7 +441,14 @@ mod tests {
             ("open /Volumes/Show (2027)/Ana/x.cuebo", "open …/x.cuebo"),
             ("/Users/Bob [old]/Ana/x", "…"),
             ("x;/Volumes/Ana/a.wav", "x;…/a.wav"),
-            ("{/Users/Ana/a}", "{…}"),
+            ("{/Users/Ana/a}", "{…"),
+            ("open /Volumes/Show (2027) Ana/x.cuebo", "open …/x.cuebo"),
+            ("/Users/Ana's Mac/x.wav", "…/x.wav"),
+            (
+                "\"/Volumes/Ana/x.wav\" is gone, retry",
+                "\"…/x.wav\" is gone, retry",
+            ),
+            ("gain +/- 3 dB later", "gain +/- 3 dB later"),
             (
                 "could not open /home/ana/x.cuebo: try a/b",
                 "could not open …/x.cuebo: try a/b",
