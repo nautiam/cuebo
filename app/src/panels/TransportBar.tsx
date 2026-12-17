@@ -168,6 +168,7 @@ export function TransportBar() {
           <input
             type="range"
             aria-label={t("transport.position")}
+            data-transport-keys
             min={first}
             max={last}
             step={1}
