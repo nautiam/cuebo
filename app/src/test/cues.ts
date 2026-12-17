@@ -41,8 +41,13 @@ export function songProject(tracks = 1): ProjectDocument {
 }
 
 /** Boots against memory, opens `doc` on its first track, and loads 60 s of audio at 48 kHz. */
-export async function openTrack(doc: ProjectDocument, transport: Transport, track = 0) {
-  await boot(new MemoryBackend(), "en", transport);
+export async function openTrack(
+  doc: ProjectDocument,
+  transport: Transport,
+  track = 0,
+  backend = new MemoryBackend(),
+) {
+  await boot(backend, "en", transport);
   act(() => {
     useDocument.getState().reset(doc, true);
     useDocument.getState().selectTrack(doc.tracks[track]?.id ?? null);

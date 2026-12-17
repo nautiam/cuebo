@@ -1,0 +1,92 @@
+import { type PointerEvent as ReactPointerEvent, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { Track } from "../backend/port";
+import { useShowMode } from "../show/showMode";
+import { nearestFrameSample } from "../timecode/timecode";
+import {
+  fitLoop,
+  loopFor,
+  loopPlays,
+  loopsLocked,
+  setLoopPoint,
+  useLoops,
+} from "../transport/loop";
+import { type Extent, sampleAtX, type View, xAtSample } from "./geometry";
+import { trackPointer } from "./hooks";
+import "./loop.css";
+
+/** The A–B loop of the track over the ruler, its two edges dragged to move A and B. */
+export function LoopBand(props: { view: View; track: Track; sampleRate: number; extent: Extent }) {
+  const { view, track, sampleRate, extent } = props;
+  const { t } = useTranslation();
+  const loop = useLoops((state) => state.byTrack[track.id]);
+  const heard = useLoops((state) => (state.heard?.trackId === track.id ? state.heard : null));
+  const showMode = useShowMode((state) => state.on);
+  const chasing = useLoops((state) => state.chasing);
+  const plays = useLoops((state) => loopPlays(state, track.id));
+  const [dragging, setDragging] = useState(false);
+  if (!loop || (loop.a === null && loop.b === null && !loop.on)) return null;
+  const fitted = fitLoop(loop, {
+    sampleRate,
+    frames: extent.lastSample,
+    frameRate: track.frameRate,
+  });
+  // What the engine plays, once it does; what it would be asked while not, or while dragged.
+  const span =
+    plays && heard && !dragging ? { start: heard.startSeconds, end: heard.endSeconds } : fitted;
+  if (!span) return null;
+  const left = xAtSample(view, span.start * sampleRate);
+  const right = xAtSample(view, span.end * sampleRate);
+  if (right < 0 || left > view.widthPx) return null;
+  const locked = showMode || chasing;
+
+  const drag = (start: "a" | "b") => (event: ReactPointerEvent) => {
+    if (event.button !== 0 || locked) return;
+    event.preventDefault();
+    const box = event.currentTarget.parentElement?.getBoundingClientRect().left ?? 0;
+    let which = start;
+    const moveTo = (clientX: number) => {
+      if (loopsLocked()) return;
+      const sample = Math.min(Math.max(sampleAtX(view, clientX - box), 0), extent.lastSample);
+      const seconds = nearestFrameSample(Math.round(sample), sampleRate, track.frameRate);
+      const at = Math.min(Math.max(seconds, 0), extent.lastSample) / sampleRate;
+      const now = loopFor(track.id);
+      // Dragged past the other edge, this edge becomes the other point.
+      if (which === "a" && now.b !== null && at > now.b) which = "b";
+      else if (which === "b" && now.a !== null && at < now.a) which = "a";
+      setLoopPoint(track.id, which, at);
+    };
+    setDragging(true);
+    moveTo(event.clientX);
+    trackPointer(
+      (moved) => moveTo(moved.clientX),
+      () => setDragging(false),
+    );
+  };
+
+  return (
+    <div
+      className="timeline-loop"
+      data-testid="timeline-loop"
+      data-on={plays ? "true" : undefined}
+      style={{ left: `${left}px`, width: `${Math.max(right - left, 1)}px` }}
+    >
+      {locked ? null : (
+        <>
+          <span
+            className="timeline-loop-edge timeline-loop-a"
+            data-testid="loop-edge-a"
+            title={t("loop.dragA")}
+            onPointerDown={drag("a")}
+          />
+          <span
+            className="timeline-loop-edge timeline-loop-b"
+            data-testid="loop-edge-b"
+            title={t("loop.dragB")}
+            onPointerDown={drag("b")}
+          />
+        </>
+      )}
+    </div>
+  );
+}

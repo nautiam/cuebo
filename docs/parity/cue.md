@@ -82,7 +82,7 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Đánh số liên tiếp cho vùng chọn (bấm phải) | Có [cues] | Gõ `10+1` khi đang chọn nhiều dòng | khác có chủ ý |
 | Gõ `+` vào ô fade: fade tới cue kế; `1/2`: lên 1 giây, xuống 2 giây | Có [cues] | Có; "cue kế" là cue kế cùng loại; nhận cả dấu phẩy thập phân | giống |
 | Số cue của cue mới | Không nêu | Để trống | giả định |
-| Sửa TIME bằng cách gõ | Không nêu | Không; dời bằng kéo, S hoặc Option + mũi tên | giả định |
+| Sửa TIME bằng cách gõ | Không nêu | Có, trừ cue nối tiếp (giờ lấy theo cue nó đi sau); gõ như bảng hiện, có offset; cũng dời bằng kéo, S hoặc Option + mũi tên | giả định |
 | Chiều cao dòng (cài đặt, khuyên Medium) | Có [cues] | Small, Medium, Large; mặc định Medium | giống |
 | Sắp xếp | Không nêu | Luôn theo thời gian | giả định |
 
@@ -146,7 +146,7 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 |---|---|---|---|
 | Nhân đôi track | Bấm phải [tracks] | Nút trong hộp thoại track; chép cả cue | khác có chủ ý |
 | Edit All Tracks: đi lần lượt từng track | Có [tracks] | Có: lệnh **Edit All Tracks…** (menu dự án, và menu Track trên macOS) mở hộp thoại track ở track đầu, rồi nút track trước, track sau; không có phím. Mục ở menu dự án tắt khi chưa có track hay trong Show Mode; mục ở menu macOS lúc nào cũng bấm được, nhưng không làm gì khi chưa có track, khi Show Mode bật, hoặc khi đang mở một hộp thoại | giống |
-| Tới cuối track | Nút; phím không nêu [playback] | Nút, không có phím | giống |
+| Tới cuối track | Nút; phím không nêu [playback] | Nút, và phím `.` (kế hoạch 14) | giả định |
 | Thay file nhạc của track | Cue giữ nguyên timecode [tracks] | Cue giữ nguyên khung nên giữ nguyên timecode; cue nằm sau cuối file mới vẫn còn và chỉ dời lùi được | giống |
 
 ## Template

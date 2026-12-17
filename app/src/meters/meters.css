@@ -1,0 +1,108 @@
+/* No transitions anywhere: the bars move only as the level does, so reduced motion needs nothing. */
+.meter-strip {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 160px;
+  color: var(--text-dim);
+  font-size: var(--text-xs);
+}
+
+.meter-strip[data-compact="true"] {
+  gap: 1px;
+  min-width: 64px;
+  width: 96px;
+}
+
+.meter-channel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.meter-strip[data-live="false"] .meter-channel {
+  opacity: 0.4;
+}
+
+.meter-no-device {
+  font-size: var(--text-xs);
+  color: var(--text-dim);
+}
+
+.meter-strip[data-compact="true"] .meter-no-device {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.meter-name {
+  flex: 0 0 48px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meter-column {
+  position: relative;
+  flex: 1;
+  height: 8px;
+  overflow: hidden;
+  background: var(--panel);
+  border: 1px solid var(--border);
+}
+
+.meter-strip[data-compact="true"] .meter-column {
+  height: 3px;
+  border: 0;
+}
+
+.meter-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--border);
+}
+
+.meter-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 0;
+  background: var(--accent);
+}
+
+.meter-hold {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -2px;
+  background: var(--text);
+}
+
+.meter-clip {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.meter-strip[data-compact="true"] .meter-clip {
+  width: 4px;
+  height: 4px;
+}
+
+.meter-clip[data-clipped="true"] {
+  border-color: var(--danger);
+  background: var(--danger);
+}

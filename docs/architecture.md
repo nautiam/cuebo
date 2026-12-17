@@ -34,7 +34,7 @@ The design this follows is the spec in
 | Part | Where | What it owns |
 |---|---|---|
 | Interface | `app/src` | Everything on screen, the project while it is open, undo. React 19, TypeScript, Zustand, i18next. |
-| Shell | `app/src-tauri` (crate `cuebo`) | The windows, the 41 commands, the settings file, the macOS menu, the video server. Tauri 2. |
+| Shell | `app/src-tauri` (crate `cuebo`) | The windows, the 43 commands, the settings file, the macOS menu, the video server. Tauri 2. |
 | `cuebo-project` | `crates/project` | The `.cuebo` file: model, rules, reading, writing, finding media. Cue type templates. Backup files and how many are kept. |
 | `cuebo-exchange` | `crates/exchange` | Reading and writing the CSV and TAB tables of import and export: text encodings, the separator, size limits. Knows nothing about cues. |
 | `cuebo-media` | `crates/media` | Decoding audio (Symphonia), reducing it to waveform peaks, finding LTC in a file, and choosing which channels are music. |
@@ -205,6 +205,29 @@ asks the same pure `render_ltc` function for the frame there. When the two clock
 sample or more apart it moves the LTC by whole samples; it never resamples and never changes
 the speed of the music. The callback takes no lock and allocates nothing.
 
+An A–B loop belongs to one track and is held by the engine in that track's samples
+(`Engine::set_loop`). The core goes back from B to A on the sample, inside the callback and
+with no fade; each jump is a new generation, so the LTC starts again at the first frame edge
+after A and MTC, Art-Net and the other LTC slots relocate at once. The callback publishes an
+anchor for each jump in its buffer, and the `TimeMap` keeps the recent anchors in a fixed
+array of 400, by time: an anchor less than 10 ms after the one kept before it takes its place,
+unless that one is a break. The senders read the anchor in effect a few milliseconds ahead
+(`in_effect`), and an LTC slot follows each jump that falls inside its own buffer, so a loop
+shorter than a buffer is followed jump by jump. A reader looks back from the newest anchor only
+as far as the time it asks about, so its cost grows with the output delay, not with the array.
+The kept anchors reach at least 2.4 s back, even with a jump every frame and buffers of 128
+samples; with a longer output delay the oldest anchor kept is taken, so a jump can be told
+early by what the delay is past that. Each anchor carries B of the loop when B is still ahead
+of it: an output that runs ahead of what the music has rendered holds at B until the jump is
+published, so nothing past B goes out. A loop set behind the playhead holds nothing back, and a
+loop cleared lets the outputs go on when the music after the clear is heard. One render keeps
+at most 15 jumps; with a loop so short that a buffer holds more,
+the outputs skip the earlier rounds of that buffer (they hold at B) and never play past B. A
+load or the switch to the next track ends the loop on the audio side; the engine sends it again
+when its track is loaded again, but not to the next track, even one with the same id. B is held
+before the end of the track, a span shorter than a frame is refused and forgotten, and chasing
+timecode turns the loop off.
+
 A track's timecode is always derived, never stored as text:
 
 ```
@@ -213,6 +236,34 @@ timecode frame      = frame at the playhead + the track's offsetFrames, wrapped 
 ```
 
 with the rate as an exact fraction (30000/1001 for 29.97), so nothing drifts.
+
+## Level meters
+
+The meters show what goes out on each channel of a device slot. The peak is taken after `mix`,
+so the routing, the volume, the LTC level, **Mute** and **Mono** are in it: in `Core::render`
+for slot 1, the silent clock included, and in `LtcRenderer::render` for slots 2 and 3, after the
+LTC is written. Each block takes the highest absolute value of each channel in a local and
+writes it once into that channel's `AtomicU32` with `fetch_max` on the `f32` bits
+(`meter.rs`), which order as the numbers do for values of zero or more. The callback takes no
+lock and allocates nothing; `tests/no_alloc.rs` covers the metered path. The array of a slot is
+made when its device opens, with that device's number of channels, so a new device brings its
+own count.
+
+`Engine::take_levels` reads every array with `swap(0)`: each peak is the highest since the last
+read, and 0 when nothing sounded. A slot that is switched off is not in the list; one that is on
+but not open reports zeros with `live: false`; one on the device of slot 1 reports the peaks of
+slot 1. Slot 1 is `live` only on a device, not on the silent clock.
+
+The shell's `meter_watch(on)` starts or stops one thread, `cuebo-meters`, that reads the levels
+every 33 ms and sends `meter://levels` to the main window alone, as
+`{ slots: [{ slot, live, peaks }] }` with the peaks linear and rounded to four places. A second
+`on` while it runs starts nothing; `off` returns once the thread has ended, and a start
+meanwhile waits for it. When the main window closes the thread is told to stop without waiting
+on the main thread. An empty list is sent once, not at every tick. The page asks for levels
+only while a meter is on screen and the window is not hidden (`app/src/meters/useMeters.ts`);
+each strip keeps the highest peak of the reports since its last animation frame, and
+`levels.ts` turns it into dB, holds the peak mark 1.5 s and lets the bar and the mark fall
+20 dB a second.
 
 ## OSC
 
@@ -380,7 +431,7 @@ untrusted input.
   start-up, so the shell adds exactly `http://127.0.0.1:<port>` to the policy then; the file
   itself has `media-src 'self'`.
 - **Few permissions.** Each command is declared in `src-tauri/build.rs`, so a window may call
-  only those its capability lists. Besides 39 of Cuebo's 41 commands, the main window may
+  only those its capability lists. Besides 41 of Cuebo's 43 commands, the main window may
   listen to events, set its title, close itself, and show the open and save dialogs
   (`src-tauri/capabilities/default.json`). It has no file-system, shell or network
   permission: every file access goes through a command with a fixed purpose.

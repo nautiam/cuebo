@@ -3,10 +3,12 @@ import type { OscCommand } from "../backend/port";
 import { selectedTrackBounds } from "../cues/bounds";
 import { trackCues } from "../document/cueQueries";
 import { useDocument } from "../document/store";
+import { trackLength } from "../project/mediaCache";
 import { useSession } from "../project/session";
 import { type Services, useServices } from "../services";
-import { runAction } from "../shortcuts/actions";
+import { runAction, switchLoop } from "../shortcuts/actions";
 import { nearestFrameSample, sampleAtFrame } from "../timecode/timecode";
+import { loopsLocked, setLoopRange } from "../transport/loop";
 
 type Reach = Pick<Services, "transport" | "lifecycle">;
 
@@ -60,7 +62,7 @@ function selectTrack(which: string | number): void {
 
 /**
  * Runs a command that came in over OSC as the key for it would run. None of them changes the
- * project, so Show Mode lets them all through.
+ * project, so Show Mode lets them through, all but the loop.
  */
 export function runOscCommand(command: OscCommand, reach: Reach): void {
   if (useSession.getState().screen !== "project") return;
@@ -103,6 +105,19 @@ export function runOscCommand(command: OscCommand, reach: Reach): void {
     case "stopChasing":
       transport.stopChasing();
       break;
+    case "abloop":
+      switchLoop(reach, command.on);
+      break;
+    case "abloopSet": {
+      const { trackId } = transport.getState();
+      const { startSeconds: a, endSeconds: b } = command;
+      if (!trackId || loopsLocked() || !Number.isFinite(a) || !Number.isFinite(b)) break;
+      const length = trackLength(trackId);
+      // Both points past the end would loop the last frame, which nobody asks for.
+      if (length && Math.min(a as number, b as number) * length.sampleRate >= length.frames) break;
+      setLoopRange(trackId, a as number, b as number);
+      break;
+    }
     default:
   }
 }

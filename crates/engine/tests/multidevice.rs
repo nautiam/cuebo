@@ -819,14 +819,35 @@ impl World {
         let before = music.core.snapshot();
         let first = music.n * music.clock.block as u64;
         let heard = music.clock.heard_ns(first as f64) + self.noise.next() * music.clock.jitter_ns;
-        music.map.publish(Anchor {
-            position: before.position,
-            at_nanos: heard as u64,
-            playing: before.status == Status::Playing,
-            generation: before.generation,
-            loads: music.loads,
-        });
+        let end = before
+            .loop_span
+            .map(|(_, b)| b)
+            .filter(|&b| before.position < b);
+        music.map.publish_in_loop(
+            Anchor {
+                position: before.position,
+                at_nanos: heard as u64,
+                playing: before.status == Status::Playing,
+                generation: before.generation,
+                loads: music.loads,
+            },
+            end,
+        );
         music.core.render(&mut music.out);
+        let end = music.core.snapshot().loop_span.map(|(_, b)| b);
+        for wrap in music.core.wraps() {
+            music.map.publish_in_loop(
+                Anchor {
+                    position: wrap.position,
+                    at_nanos: heard as u64
+                        + wrap.frames as u64 * 1_000_000_000 / u64::from(MUSIC_RATE),
+                    playing: true,
+                    generation: wrap.generation,
+                    loads: music.loads,
+                },
+                end,
+            );
+        }
         let after = music.core.snapshot();
         if after.advances != before.advances {
             music.loads = music.pending.take().unwrap_or(music.loads);
@@ -1214,4 +1235,106 @@ fn the_renderer_follows_for_an_hour_at_200_ppm() {
 fn the_renderer_follows_for_three_hours_at_200_ppm() {
     follows_for(3.0 * 3600.0, 200.0);
     follows_for(3.0 * 3600.0, -200.0);
+}
+
+#[test]
+fn the_second_device_follows_a_loop_that_jumps_twice_in_a_buffer() {
+    // Two chunks of the core in each callback, and a loop of four frames: two jumps a buffer.
+    let mut music = music_clock();
+    music.block = 16_384;
+    // A jump inside the second device's buffer too.
+    let mut ltc = ltc_clock(100.0);
+    ltc.block = 8_820;
+    let mut world = World::new(music, ltc);
+    let rate = FrameRate::F25;
+    world.load(silent_track("a", rate, ONE_HOUR, 60, 0));
+    world.command(
+        Command::Loop {
+            loads: 1,
+            span: Some((mid_frame(rate, 50), mid_frame(rate, 54))),
+        },
+        None,
+    );
+    world.play();
+    world.run(12.0);
+    // 01:00:02:01 to 01:00:02:03: the whole frames between A and B.
+    let looped = [1_000_201, 1_000_202, 1_000_203];
+    let settled: Vec<u32> = world
+        .ltc
+        .heard
+        .frames
+        .iter()
+        .filter(|&&(_, at)| at > SETTLED_NS)
+        .map(|&(key, _)| key)
+        .collect();
+    assert!(
+        settled.iter().all(|key| looped.contains(key)),
+        "{settled:?}"
+    );
+    // About 44 rounds of the loop after the clocks settled; most show a frame or more.
+    assert!(settled.len() >= 40, "{settled:?}");
+}
+
+#[test]
+fn a_loop_set_behind_the_playhead_leaves_the_second_device_sounding() {
+    let mut world = World::new(music_clock(), ltc_clock(100.0));
+    let rate = FrameRate::F25;
+    world.load(silent_track("a", rate, ONE_HOUR, 60, 0));
+    world.play();
+    world.run(6.0);
+    let set_at = world.now_ns();
+    // Marking the bar just heard: A and B are both well behind.
+    world.command(
+        Command::Loop {
+            loads: 1,
+            span: Some((mid_frame(rate, 10), mid_frame(rate, 14))),
+        },
+        None,
+    );
+    world.run(4.0);
+    let after: Vec<u32> = world
+        .ltc
+        .heard
+        .frames
+        .iter()
+        .filter(|&&(_, at)| at > set_at + 0.5e9)
+        .map(|&(key, _)| key)
+        .collect();
+    // 3.5 s at 25 fps, frame after frame.
+    assert!(after.len() >= 80, "{after:?}");
+    assert!(after.windows(2).all(|pair| pair[1] > pair[0]), "{after:?}");
+}
+
+#[test]
+fn the_second_device_goes_past_b_once_the_loop_is_cleared() {
+    let mut world = World::new(music_clock(), ltc_clock(100.0));
+    let rate = FrameRate::F25;
+    world.load(silent_track("a", rate, ONE_HOUR, 60, 0));
+    world.command(
+        Command::Loop {
+            loads: 1,
+            span: Some((mid_frame(rate, 50), mid_frame(rate, 75))),
+        },
+        None,
+    );
+    world.play();
+    world.run(7.0);
+    world.command(
+        Command::Loop {
+            loads: 1,
+            span: None,
+        },
+        None,
+    );
+    let cleared = world.now_ns();
+    world.run(3.0);
+    // 01:00:03:00 is frame 75: past B.
+    let past_b = world
+        .ltc
+        .heard
+        .frames
+        .iter()
+        .filter(|&&(key, at)| at > cleared && key >= 1_000_300)
+        .count();
+    assert!(past_b >= 25, "{past_b} frames past B");
 }
