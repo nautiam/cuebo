@@ -138,10 +138,14 @@ impl Log {
             next: self.cap,
             header: header.to_owned(),
         };
-        let started = if open.size >= self.cap {
-            self.turn(&mut open)
-        } else {
+        let started = if open.size < self.cap {
             open.write_header()
+        } else {
+            match self.turn(&mut open) {
+                Turn::New => true,
+                Turn::Later => open.write_header(),
+                Turn::Failed => false,
+            }
         };
         if !started {
             drop(sink);
@@ -187,7 +191,7 @@ impl Log {
             Sink::Early(_) | Sink::Closed => {}
             Sink::File(open) => {
                 let length = text.len() as u64 + 1;
-                let room = open.size + length <= open.next || self.turn(open);
+                let room = open.size + length <= open.next || self.turn(open) != Turn::Failed;
                 if !room || !open.write(text) {
                     *sink = Sink::Closed;
                 }
@@ -195,13 +199,13 @@ impl Log {
         }
     }
 
-    /// Moves the full file aside and starts a new one; false when nothing can be written.
-    fn turn(&self, open: &mut Open) -> bool {
+    /// Moves the full file aside and starts a new one, headed; or leaves it for a later try.
+    fn turn(&self, open: &mut Open) -> Turn {
         let file = if rotate(&open.dir, self.rename) {
             create(&open.dir)
         } else if open.size + self.cap / 4 <= 2 * self.cap {
             open.next = open.size + self.cap / 4;
-            return true;
+            return Turn::Later;
         } else {
             // Held for good: losing this session's older lines beats a file without end.
             OpenOptions::new()
@@ -211,13 +215,24 @@ impl Log {
                 .and_then(|_| create(&open.dir))
         };
         let Ok(file) = file else {
-            return false;
+            return Turn::Failed;
         };
         open.size = file.metadata().map_or(0, |meta| meta.len());
         open.file = file;
         open.next = self.cap;
-        open.write_header()
+        if open.write_header() {
+            Turn::New
+        } else {
+            Turn::Failed
+        }
     }
+}
+
+#[derive(PartialEq)]
+enum Turn {
+    New,
+    Later,
+    Failed,
 }
 
 impl Open {
@@ -397,6 +412,18 @@ mod tests {
         let size = fs::metadata(path(dir.path(), 0)).unwrap().len();
         assert!(size <= 2 * 400, "{size}");
         assert!(read(dir.path(), 0).contains(&format!("line {:02}", lines - 1)));
+    }
+
+    #[test]
+    fn a_full_file_that_will_not_move_still_gets_the_header() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(path(dir.path(), 0), "x".repeat(450)).unwrap();
+        let log = Log {
+            rename: stuck,
+            ..Log::new(400)
+        };
+        log.open(dir.path(), "header");
+        assert!(read(dir.path(), 0).ends_with(" header\n"));
     }
 
     #[test]
