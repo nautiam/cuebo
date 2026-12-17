@@ -14,8 +14,10 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   is read once into a cache on disk (*Preparing music… 42%*, **Play** greyed out until it is
   ready), and plays from there with little memory. It is read again only when its file, its
   LTC channels or the device's sample rate changes, or when a reading was cut short. A long
-  next track is read while this one plays; if it is not ready at the change, Cuebo waits
-  there before it plays.
+  next track is read while this one plays, with *Next track: preparing music… 42%* on the
+  bar; if it is not ready at the change, Cuebo waits until it is, then plays, and **Pause**
+  cancels the wait. A next track left half read goes on in the background, one at a time,
+  and picks up where it was when it is loaded again.
 - **Settings > Audio Output > Long tracks**: **Cache limit (GB)**, 20 at first, from 1 to
   1024, applied at once; the files used least recently go first, never those of the loaded
   track and the next one. **Clear cache** empties the rest.

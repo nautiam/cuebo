@@ -549,10 +549,17 @@ little memory.
   [Files with LTC already in them](#files-with-ltc-already-in-them)), or when the audio
   device runs at another sample rate.
 - **The next track.** A long next track is read into the cache as soon as this one is
-  loaded, more slowly once this one plays, and the bar shows no progress for it. If it is not
-  ready when this track ends, Cuebo changes to it and waits, with *Preparing music… n%*,
-  before it plays. Selecting another track, or changing which track is next, starts that
-  reading again. Before a show, select each long track in turn and wait until it is ready.
+  loaded, more slowly once this one plays. Until the change the transport bar says *Next
+  track: preparing music… 42%*. If it is not ready when this track ends, Cuebo changes to it
+  and waits until the cache is ready, then plays. While it waits the button shows **Pause**:
+  pressing Pause (or Stop) cancels the waiting, and the track does not start by itself. A
+  Play or a Go pressed while a track is still being prepared works the same way.
+- **A next track left half read.** If you load that next track at once, or load another
+  track, its reading goes on in the background; only one such reading runs at a time.
+  Loading that track again, or making it the next track again, goes on from where the reading
+  was instead of from 0 %. Making a track with another file the next one, leaving no next
+  track, a change of sample rate or quitting Cuebo stops it. Before a show, select each long
+  track in turn and wait until it is ready.
 - **Where.** The cache is the `pcm-cache` folder in Cuebo's data folder
   (`%APPDATA%\io.github.nautiam.cuebo\` on Windows,
   `~/Library/Application Support/io.github.nautiam.cuebo/` on macOS,
@@ -567,8 +574,9 @@ little memory.
   recently go first; the loaded track and the next one are always kept. A track larger than
   the limit is still read into the cache and plays, and the cache is then over its limit.
 - **Clear cache** removes every file of the cache but those of the loaded track and the next
-  one. It then says *Removed 5.2 GB from the cache.*, *The cache was already empty.*, or
-  *The cache could not be cleared.*, with how many files could not be removed.
+  one, and also the half-written files that a run of Cuebo quit while reading left behind,
+  however old they are. It then says *Removed 5.2 GB from the cache.*, *The cache was already
+  empty.*, or *The cache could not be cleared.*, with how many files could not be removed.
 
 When things go wrong:
 
@@ -1174,8 +1182,10 @@ track (its file, offset or place in the list), the change is taken into account 
 
 Only two tracks are kept in memory: the one that plays and the one after it. A track longer
 than 90 minutes plays from its cache on disk instead (see [Long tracks](#long-tracks)). A
-long next track that is not in the cache yet is read while this one plays; if it is not
-ready at the change, Cuebo changes to it and waits (*Preparing music…*) before it plays.
+long next track that is not in the cache yet is read while this one plays, and the bar says
+*Next track: preparing music… n%*; if it is not ready at the change, Cuebo changes to it and
+waits until it is ready, then plays, and **Pause** cancels that (see
+[Long tracks](#long-tracks)).
 
 ### Show Mode
 
