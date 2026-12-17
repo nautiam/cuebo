@@ -662,6 +662,24 @@ Only on macOS.
   while each is on, whichever way it changed, and the overlay is ticked again after the
   restart. With Settings open nothing changes, and neither tick moves.
 
+## Log file
+
+- [ ] **Open Log Folder.** On each system, choose **Tools > Open Log Folder** (the wrench above
+  the track list), and on macOS also **Tools › Open Log Folder** in the menu bar.
+  Expected: the file manager opens the log folder named in the user guide
+  (`%LOCALAPPDATA%\io.github.nautiam.cuebo\logs\` on Windows,
+  `~/Library/Logs/io.github.nautiam.cuebo/` on macOS,
+  `~/.local/share/io.github.nautiam.cuebo/logs/` on Linux), and `cuebo.log` is in it.
+- [ ] **Session header.** Quit Cuebo, start it again, and open `cuebo.log`.
+  Expected: the session starts with a line such as `2026-12-18T10:23:45.123Z Cuebo 0.1.0 on
+  windows x86_64`: the time in UTC, the version, the system and the architecture, and no
+  account name and no machine name.
+- [ ] **Device lines.** Unplug the audio device of slot 1, wait a few seconds, and plug it
+  back in. Then open `cuebo.log`.
+  Expected: a line `Cuebo: audio device X is not connected` when it went and `Cuebo: audio
+  device X is back` when it opened again, each after a time in UTC; on Windows too, where
+  Cuebo has no console.
+
 ## Look and icons
 
 The icons come from the SVGs in `app/src-tauri/icons/`: `icon.svg` for the large sizes,

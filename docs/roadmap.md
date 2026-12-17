@@ -66,6 +66,7 @@ the LTC decodes back without a wrong frame.
 | Show Mode, which locks the project during a show | Done |
 | Project file version 2 (`endOfTrack`) | Done |
 | A *Release* workflow that builds the installers and makes a draft release when a tag is pushed | Done; not yet run on a real tag |
+| A log file (`cuebo.log`, with **Tools > Open Log Folder**) to attach to a problem report | Done in the code; not yet tried on real Windows and Mac machines |
 
 The first public release comes after this. What is left to do by hand before it is in
 [`releasing.md`](releasing.md), under *Before the first public release*: the trademark
