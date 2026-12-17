@@ -192,6 +192,25 @@ fn a_long_next_track_is_prepared_under_its_own_id() {
     assert!(!made.is_empty());
     assert!(made.iter().all(|p| p.track_id == "b"), "{made:?}");
     assert_eq!(caches(&cache).len(), 1);
+    assert_eq!(engine.status().underruns, 0);
+}
+
+#[test]
+fn a_long_track_goes_on_to_another_long_one_without_a_miss() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let first = wav(dir.path(), "first.wav", 3.0);
+    let second = wav(dir.path(), "second.wav", 2.0);
+    let (engine, _) = start(config(&cache));
+    engine.load(1, Some(spec("a", &first, 3.0)));
+    engine.set_next(Some(spec("b", &second, 2.0)), EndAction::PlayNext);
+    engine.play(2);
+    playing_past(&engine, 2, 4_800);
+    wait_for("both caches", || caches(&cache).len() == 2);
+    wait_for("the switch to b", || {
+        engine.state().track_id.as_deref() == Some("b") && engine.state().position_samples > 24_000
+    });
+    assert_eq!(engine.status().underruns, 0);
 }
 
 #[test]
@@ -286,6 +305,34 @@ fn the_same_long_file_loaded_again_starts_with_its_head() {
     assert_eq!(engine.status().underruns, 0);
 }
 
+#[test]
+fn the_same_long_file_loaded_again_without_a_loop_reads_past_the_old_b() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let long = wav(dir.path(), "long.wav", 6.0);
+    let (engine, _) = start(StreamConfig {
+        block_frames: 4_096,
+        ahead_seconds: 0.5,
+        ahead_seconds_while_caching: 0.5,
+        behind_seconds: 0.2,
+        ..config(&cache)
+    });
+    // On a block's start: with the old loop, nothing from B on is read before B is reached.
+    let b = 36 * 4_096;
+    engine.load(1, Some(spec("a", &long, 6.0)));
+    engine.set_loop(Some(LoopRange {
+        track_id: "a".into(),
+        start_sample: 48_000,
+        end_sample: b,
+    }));
+    engine.play(2);
+    playing_past(&engine, 2, 4_800);
+    engine.load(3, Some(spec("b", &long, 6.0)));
+    engine.play(4);
+    playing_past(&engine, 4, b as i64 + 24_000);
+    assert_eq!(engine.status().underruns, 0);
+}
+
 /// A mono 8 kHz WAV whose header claims `seconds`, with one second of data behind it.
 fn claimed(dir: &Path, seconds: u32) -> PathBuf {
     let path = dir.join("claimed.wav");
@@ -323,6 +370,31 @@ fn a_track_over_four_hours_is_refused_with_the_limit() {
     let problem = format!("{:?}", engine.status().problem);
     assert!(problem.contains("longer than 4 hours"), "{problem}");
     assert!(caches(&cache).is_empty());
+}
+
+#[test]
+fn a_track_over_four_hours_removes_no_other_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    let old = cache.join("00000000000000aa.pcm");
+    std::fs::write(&old, vec![0u8; 600_000]).unwrap();
+    let path = claimed(dir.path(), 4 * 3600 + 60);
+    let (engine, _) = start(StreamConfig {
+        cache_cap_bytes: 1_000_000,
+        ..StreamConfig::new(cache.clone())
+    });
+    let mut too_long = spec("a", &path, 4.0 * 3600.0 + 60.0);
+    too_long.sample_rate = 8_000;
+    too_long.frames = (4 * 3600 + 60) * 8_000;
+    engine.load(1, Some(too_long));
+    wait_for("the refusal", || engine.status().problem.is_some());
+    let left: Vec<_> = std::fs::read_dir(&cache)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    // Nor a temp file of its own.
+    assert_eq!(left, vec![old]);
 }
 
 #[test]
@@ -680,4 +752,100 @@ fn a_cache_that_reads_again_plays_again() {
     playing_past(&engine, 4, 4_800);
     sleep(Duration::from_millis(1_500));
     assert_eq!(engine.status().problem, None);
+}
+
+#[test]
+fn a_burst_of_seeks_where_the_cache_will_not_read_waits_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let long = wav(dir.path(), "long.wav", 6.0);
+    let (engine, _) = start(StreamConfig {
+        block_frames: 4_096,
+        ahead_seconds: 0.5,
+        ahead_seconds_while_caching: 0.5,
+        behind_seconds: 0.2,
+        ..config(&cache)
+    });
+    engine.load(1, Some(spec("a", &long, 6.0)));
+    engine.play(2);
+    playing_past(&engine, 2, 0);
+    let file = cache.join(&caches(&cache)[0]);
+    std::fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_len(4_096 + 48_000 * 8)
+        .unwrap();
+    let started = Instant::now();
+    for seq in 3..11u64 {
+        engine.seek(seq, (seq as i64) * 24_000);
+    }
+    engine.seek(11, 24_000);
+    playing_past(&engine, 11, 24_000);
+    // Each of the eight would wait a quarter second for blocks that never come.
+    assert!(
+        started.elapsed() < Duration::from_millis(1_000),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn a_next_tracks_problem_like_the_last_tracks_fault_stays_told() {
+    use cuebo_engine::{MediaError, Problem};
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let long = wav(dir.path(), "long.wav", 20.0);
+    let short = wav(dir.path(), "b.wav", 0.5);
+    // A second cache on the same failing disk would fail with the same words.
+    let told: Arc<Mutex<String>> = Arc::default();
+    let engine = {
+        let told = told.clone();
+        Engine::start_with_devices(
+            Arc::new(move |path: &Path, ltc: &[u16], rate, cancel: &_| {
+                if path.ends_with("b.wav") {
+                    return Err(MediaError::Io(told.lock().unwrap().clone()));
+                }
+                cuebo_engine::load_media(path, ltc, rate, cancel)
+            }),
+            cuebo_engine::system_devices(),
+            StreamConfig {
+                block_frames: 4_096,
+                ahead_seconds: 0.5,
+                ahead_seconds_while_caching: 0.5,
+                behind_seconds: 0.2,
+                ..config(&cache)
+            },
+            |_| {},
+        )
+    };
+    engine.load(1, Some(spec("a", &long, 20.0)));
+    engine.play(2);
+    playing_past(&engine, 2, 0);
+    let file = cache.join(&caches(&cache)[0]);
+    std::fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_len(4_096 + 48_000 * 8)
+        .unwrap();
+    // Still, so that the same blocks fail again and again.
+    engine.pause(3);
+    engine.seek(4, 10 * 48_000);
+    wait_for("the fault told", || {
+        matches!(engine.status().problem, Some(Problem::Media(_)))
+    });
+    let Some(Problem::Media(fault)) = engine.status().problem else {
+        unreachable!()
+    };
+    *told.lock().unwrap() = fault.clone();
+    engine.set_next(Some(spec("b", &short, 0.5)), EndAction::PlayNext);
+    sleep(Duration::from_millis(100));
+    engine.seek(5, 19 * 48_000 + 36_000);
+    engine.play(6);
+    wait_for("the next track", || {
+        engine.state().track_id.as_deref() == Some("b")
+    });
+    sleep(Duration::from_millis(200));
+    assert_eq!(engine.status().problem, Some(Problem::Media(fault)));
 }

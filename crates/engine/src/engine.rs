@@ -689,7 +689,8 @@ enum Message {
     Load(u64, Option<TrackSpec>),
     Play(u64),
     Pause(u64),
-    Seek(u64, i64),
+    /// With the seek's number, to tell whether a newer one is queued.
+    Seek(u64, i64, u64),
     ReturnToStart(u64, bool),
     Routing([ChannelSource; MAX_CHANNELS]),
     Levels(Levels),
@@ -743,6 +744,8 @@ struct Public {
     trouble: Mutex<Option<String>>,
     /// Counts changes of `trouble`, for the control thread to see at a glance.
     troubled: AtomicU64,
+    /// Seeks sent: one that waits gives up once a newer one is queued.
+    seeks: AtomicU64,
 }
 
 /// The caches eviction leaves.
@@ -869,7 +872,8 @@ impl Engine {
     }
 
     pub fn seek(&self, seq: u64, position_samples: i64) {
-        self.send(Message::Seek(seq, position_samples));
+        let number = self.public.seeks.fetch_add(1, Ordering::Relaxed) + 1;
+        self.send(Message::Seek(seq, position_samples, number));
     }
 
     /// The track to go on to at the end of the current one; a `load` clears it.
@@ -1084,6 +1088,7 @@ impl Public {
             cache_cap: AtomicU64::new(cache_cap),
             trouble: Mutex::default(),
             troubled: AtomicU64::new(0),
+            seeks: AtomicU64::new(0),
         }
     }
 
@@ -1222,6 +1227,14 @@ fn load_music(
             unsized_file = probe.frames.is_none();
             let limit = config.in_memory_max_seconds * f64::from(probe.sample_rate);
             if let Some(frames) = probe.frames.filter(|&frames| frames as f64 > limit) {
+                // Before any room is made for it: that would remove other caches for nothing.
+                let max = config.max_track_seconds * f64::from(probe.sample_rate);
+                if frames as f64 > max {
+                    return Err(MediaError::Unsupported(format!(
+                        "longer than {}",
+                        pcm_cache::duration_text(config.max_track_seconds)
+                    )));
+                }
                 let info = MediaInfo {
                     sample_rate: probe.sample_rate,
                     channels: probe.channels,
@@ -1236,7 +1249,7 @@ fn load_music(
     // Only a length known up front can go to a cache, so such a file stays within memory.
     let unsized_refusal = || {
         MediaError::Unsupported(format!(
-            "the file does not give its length and is longer than {}: save it again as WAV or FLAC",
+            "the file does not give its length and is longer than {}: save it again as FLAC",
             pcm_cache::duration_text(config.in_memory_max_seconds)
         ))
     };
@@ -1257,11 +1270,16 @@ fn load_music(
 }
 
 /// Waits for the blocks at `position`, at most `SEEK_WAIT`; false when they did not come.
-fn wait_for_blocks(stream: &BlockStream, position: i64) -> bool {
-    stream.pin(Some(position));
+/// Gives up early on a newer seek, or on a block that keeps failing.
+fn wait_for_blocks(stream: &BlockStream, position: i64, newer: impl Fn() -> bool) -> bool {
     let until = Instant::now() + SEEK_WAIT;
+    let failing = || {
+        stream
+            .fault()
+            .is_some_and(|(tries, _)| tries >= FAULT_TRIES)
+    };
     while !stream.holds(position) {
-        if Instant::now() >= until {
+        if Instant::now() >= until || newer() || failing() {
             return false;
         }
         thread::sleep(Duration::from_millis(1));
@@ -1578,6 +1596,8 @@ struct Control {
     troubled: u64,
     /// The problem a fault of the current stream set, taken back once the cache reads again.
     fault_told: Option<Problem>,
+    /// The number of the last seek handled.
+    seek_number: u64,
     status: EngineStatus,
     chase: Option<Chase>,
     timecode_in: Option<TimecodeInStatus>,
@@ -1660,6 +1680,7 @@ impl Control {
             osc_counted: 0,
             troubled: 0,
             fault_told: None,
+            seek_number: 0,
             status: parts.status,
             chase: None,
             timecode_in: None,
@@ -1708,7 +1729,7 @@ impl Control {
 
     fn handle(&mut self, message: Message) {
         match message {
-            Message::Play(seq) | Message::Pause(seq) | Message::Seek(seq, _)
+            Message::Play(seq) | Message::Pause(seq) | Message::Seek(seq, _, _)
                 if self.driver == Driver::Chase =>
             {
                 self.stop_chasing();
@@ -1737,8 +1758,9 @@ impl Control {
                 self.sent_seq = seq;
                 self.send(Command::Pause { seq });
             }
-            Message::Seek(seq, position) => {
+            Message::Seek(seq, position, number) => {
                 self.sent_seq = seq;
+                self.seek_number = number;
                 self.seek_to(position);
             }
             Message::ReturnToStart(seq, enabled) => {
@@ -2426,17 +2448,26 @@ impl Control {
             None => position,
         };
         if let Some(stream) = self.current_stream() {
+            stream.pin(Some(position));
             if wait {
-                wait_for_blocks(&stream, position);
-            } else {
-                stream.pin(Some(position));
+                self.wait_for(&stream, position);
             }
         }
         let seq = self.sent_seq;
         self.send(Command::Seek { seq, position });
     }
 
-    /// The stream of the track playing, if it plays from a cache.
+    /// Not while the timecode coming in drives: a short silence beats falling behind it.
+    fn wait_for(&self, stream: &BlockStream, position: i64) -> bool {
+        if self.driver == Driver::Chase {
+            return false;
+        }
+        let (public, number) = (self.public.clone(), self.seek_number);
+        wait_for_blocks(stream, position, move || {
+            public.seeks.load(Ordering::Relaxed) > number
+        })
+    }
+
     fn current_stream(&self) -> Option<Arc<BlockStream>> {
         let source = self.spec.as_ref()?.source()?;
         let cached = self
@@ -2453,6 +2484,7 @@ impl Control {
         self.sent_seq = seq;
         self.waiting_play = None;
         self.media_problem = None;
+        self.fault_told = None;
         let wanted = spec.as_ref().and_then(TrackSpec::source);
         // The app sets the next track again after a load.
         self.drop_next();
@@ -2508,7 +2540,8 @@ impl Control {
                     self.cancel_loading();
                     if let Music::Stream(stream) = &cached {
                         // Played before, maybe far from its start.
-                        wait_for_blocks(stream, 0);
+                        stream.pin(Some(0));
+                        self.wait_for(stream, 0);
                     }
                     if file_rate == spec.sample_rate {
                         media = Some(cached);
@@ -2703,7 +2736,8 @@ impl Control {
         if let Some((_, engine, track)) = last_seek {
             self.seek = Some((self.current, engine, track));
             if let Some(stream) = self.current_stream() {
-                wait_for_blocks(&stream, engine);
+                stream.pin(Some(engine));
+                self.wait_for(&stream, engine);
             }
             let seq = self.sent_seq;
             self.send(Command::Seek {
@@ -2968,6 +3002,7 @@ impl Control {
         self.cancel_loading();
         self.waiting_play = None;
         self.media_problem = None;
+        self.fault_told = None;
         self.seek = None;
         self.view = self
             .views
@@ -3105,13 +3140,14 @@ impl Control {
         if ours && span.is_none() {
             self.loop_range = None;
         }
-        if span.is_some() || clear || ours {
-            if let Some(stream) = self.current_stream() {
-                stream.set_loop(span);
-                if let Some((a, _)) = span {
-                    wait_for_blocks(&stream, a);
-                }
+        // Always: a stream used again may still hold the loop of the cue it played before.
+        if let Some(stream) = self.current_stream() {
+            stream.set_loop(span);
+            if let Some((a, _)) = span {
+                self.wait_for(&stream, a);
             }
+        }
+        if span.is_some() || clear || ours {
             let loads = self.current;
             self.send(Command::Loop { loads, span });
         }
@@ -3875,9 +3911,18 @@ mod tests {
         let window = Window::new(&StreamConfig::new("/cache".into()), 48_000);
         let stream = BlockStream::start(Arc::new(Unreadable), window, Arc::default()).unwrap();
         let started = Instant::now();
-        assert!(!wait_for_blocks(&stream, 500_000));
+        assert!(!wait_for_blocks(&stream, 500_000, || false));
         let waited = started.elapsed();
         assert!(waited >= SEEK_WAIT && waited < SEEK_WAIT * 4, "{waited:?}");
+    }
+
+    #[test]
+    fn a_seek_wait_ends_at_once_when_a_newer_seek_is_queued() {
+        let window = Window::new(&StreamConfig::new("/cache".into()), 48_000);
+        let stream = BlockStream::start(Arc::new(Unreadable), window, Arc::default()).unwrap();
+        let started = Instant::now();
+        assert!(!wait_for_blocks(&stream, 500_000, || true));
+        assert!(started.elapsed() < SEEK_WAIT / 4, "{:?}", started.elapsed());
     }
 
     #[test]

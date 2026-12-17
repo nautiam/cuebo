@@ -17,7 +17,7 @@ const RETRY: Duration = Duration::from_secs(1);
 const FORGET: Duration = Duration::from_secs(5);
 const CHANNELS: usize = 2;
 /// Blocks kept from loop A on, and from each of the last two seek targets on.
-pub const PIN_BLOCKS: usize = 4;
+const PIN_BLOCKS: usize = 4;
 const UNSET: i64 = i64::MIN;
 /// Loop A and two seek targets.
 const PINS: usize = 3;
@@ -100,7 +100,7 @@ impl Window {
         }
     }
 
-    /// Every block the widest window and both pins can touch.
+    /// Every block the widest window and the three pins can touch.
     fn slots(&self) -> usize {
         let window = (self.ahead.max(self.ahead_while_building) + self.behind) / self.block_frames;
         window + 2 + PINS * (PIN_BLOCKS + 1)
@@ -132,6 +132,9 @@ struct Inner {
     target: AtomicI64,
     /// A seek sent just before the last one may not have been played yet.
     last_target: AtomicI64,
+    /// Bumped on each pin or loop change; `seen` is the last the loader planned with.
+    pins: AtomicU64,
+    seen: AtomicU64,
     stop: AtomicBool,
     streams: Arc<Streams>,
     /// The most times a block failed in a row, and the last error; none once all read again.
@@ -177,6 +180,8 @@ impl BlockStream {
             loop_b: AtomicI64::new(UNSET),
             target: AtomicI64::new(UNSET),
             last_target: AtomicI64::new(UNSET),
+            pins: AtomicU64::new(0),
+            seen: AtomicU64::new(0),
             stop: AtomicBool::new(false),
             streams,
             fault: Mutex::new(None),
@@ -216,21 +221,31 @@ impl BlockStream {
         self.wake();
     }
 
-    /// Keeps the blocks from `target` on, for a seek about to be sent.
-    pub fn pin(&self, target: Option<i64>) {
-        let target = target.unwrap_or(UNSET);
-        let last = self.inner.target.swap(target, Ordering::Relaxed);
-        self.inner.last_target.store(last, Ordering::Relaxed);
-        self.wake();
-    }
-
     fn wake(&self) {
+        self.inner.pins.fetch_add(1, Ordering::Release);
         self.loader.unpark();
     }
 
+    /// Keeps the blocks from `target` on, for a seek about to be sent.
+    pub fn pin(&self, target: Option<i64>) {
+        let target = target.unwrap_or(UNSET);
+        let inner = &self.inner;
+        // Never a moment with neither the new target nor the old one kept.
+        inner
+            .last_target
+            .store(inner.target.load(Ordering::Relaxed), Ordering::Relaxed);
+        inner.target.store(target, Ordering::Relaxed);
+        self.wake();
+    }
+
     /// The block of `position` and the one after are loaded, or there is nothing to play.
+    /// After a pin or a loop change, only once the loader has planned with it: a read
+    /// already under way could still replace a block that was loaded.
     pub fn holds(&self, position: i64) -> bool {
         let inner = &*self.inner;
+        if inner.seen.load(Ordering::Acquire) < inner.pins.load(Ordering::Acquire) {
+            return false;
+        }
         if position >= inner.frames {
             return true;
         }
@@ -382,15 +397,21 @@ impl Inner {
         plan
     }
 
-    /// The first block of the plan not loaded yet; behind the playhead, the nearest first.
+    /// The first block of the plan not loaded yet: the next two blocks to play and the first
+    /// two of the seek target, then the rest in order; behind the playhead, the nearest first.
     fn wanted(plan: &Plan, table: &[AtomicU32], failed: &[(usize, Instant)]) -> Option<usize> {
         let missing = |block: &usize| {
             table[*block].load(Ordering::Relaxed) == 0
                 && !failed.iter().any(|&(failed, _)| failed == *block)
         };
+        let first_two = |run: Option<(usize, usize)>| {
+            run.into_iter()
+                .flat_map(|(first, last)| first..=last.min(first + 1))
+        };
         let ahead = plan[..BEHIND].iter().flatten();
-        ahead
-            .flat_map(|&(first, last)| first..=last)
+        first_two(plan[0])
+            .chain(first_two(plan[2]))
+            .chain(ahead.flat_map(|&(first, last)| first..=last))
             .chain(
                 plan[BEHIND]
                     .into_iter()
@@ -433,12 +454,12 @@ impl Inner {
             failed.retain(|&(_, until)| until > now);
             tries.retain(|&(_, _, at)| now < at + FORGET);
             self.clear_fault(&tries);
-            let head = self.playhead.load(Ordering::Relaxed);
-            let plan = self.plan(head);
-            let at = (head.clamp(0, (self.frames - 1).max(0)) as usize) / block_frames;
+            let pins = self.pins.load(Ordering::Acquire);
+            let (plan, at) = self.plan_now();
+            self.seen.store(pins, Ordering::Release);
             let job = Inner::wanted(&plan, &self.table, &failed)
-                .and_then(|block| Some((block, Inner::victim(&held, &plan, at)?)));
-            let Some((block, slot)) = job else {
+                .filter(|_| Inner::victim(&held, &plan, at).is_some());
+            let Some(block) = job else {
                 thread::park_timeout(POLL);
                 continue;
             };
@@ -454,12 +475,23 @@ impl Inner {
             tries.retain(|&(failed, _, _)| failed != block);
             self.clear_fault(&tries);
             samples[read * CHANNELS..].fill(0.0);
+            // Chosen only now: a pin sent while the read was under way must keep its blocks.
+            let (plan, at) = self.plan_now();
+            let Some(slot) = Inner::victim(&held, &plan, at) else {
+                continue;
+            };
             if let Some(old) = held[slot].take() {
                 self.table[old].store(0, Ordering::Relaxed);
             }
             self.write(slot, block, &samples);
             held[slot] = Some(block);
         }
+    }
+
+    fn plan_now(&self) -> (Plan, usize) {
+        let head = self.playhead.load(Ordering::Relaxed);
+        let at = (head.clamp(0, (self.frames - 1).max(0)) as usize) / self.window.block_frames;
+        (self.plan(head), at)
     }
 
     fn note_fault(
@@ -486,10 +518,7 @@ impl Inner {
 
     fn clear_fault(&self, tries: &[(usize, u32, Instant)]) {
         if tries.is_empty() {
-            let mut fault = self.fault.lock().unwrap_or_else(PoisonError::into_inner);
-            if fault.is_some() {
-                *fault = None;
-            }
+            *self.fault.lock().unwrap_or_else(PoisonError::into_inner) = None;
         }
     }
 
@@ -659,7 +688,7 @@ mod tests {
         assert_eq!(reads, vec![1_000, 1_100, 1_200, 1_300, 900]);
     }
 
-    // The frames `reads` asked for once `source` opens, with the playhead at `head`.
+    // The frames read once `source` opens, with the playhead at `head`.
     fn read_order(source: &Arc<Counting>, stream: &BlockStream, head: i64) -> Vec<u64> {
         stream.set_playhead(head);
         thread::sleep(Duration::from_millis(20));
@@ -706,6 +735,77 @@ mod tests {
         stream.pin(None);
         stream.set_playhead(10_000);
         wait("the window", || stream.ready(10_000));
+    }
+
+    #[test]
+    fn a_seek_targets_first_blocks_come_right_after_the_playheads() {
+        let source = Counting::new(5_000);
+        source.open.store(false, Ordering::Release);
+        let stream = stream(&source);
+        stream.pin(Some(1_550));
+        stream.set_playhead(700);
+        thread::sleep(Duration::from_millis(20));
+        source.reads.lock().unwrap().clear();
+        source.open.store(true, Ordering::Release);
+        wait("the window and the target", || {
+            stream.ready(700) && stream.holds(1_850)
+        });
+        let reads: Vec<u64> = source
+            .reads
+            .lock()
+            .unwrap()
+            .iter()
+            .copied()
+            .filter(|&f| f != 0)
+            .collect();
+        assert_eq!(
+            reads,
+            vec![700, 800, 1_500, 1_600, 900, 1_700, 1_800, 1_900, 600, 500]
+        );
+    }
+
+    #[test]
+    fn a_block_pinned_during_a_read_is_not_the_one_it_replaces() {
+        let source = Counting::new(20_000);
+        let stream = stream(&source);
+        for head in (0..2_500).step_by(100) {
+            stream.set_playhead(head);
+            wait("the window", || stream.ready(head));
+        }
+        stream.pin(Some(15_450));
+        wait("the first target", || stream.holds(15_750));
+        stream.pin(None);
+        stream.pin(None);
+        // The loader takes the next read with the farthest block, 158, as the one to replace.
+        source.open.store(false, Ordering::Release);
+        stream.set_playhead(3_000);
+        thread::sleep(Duration::from_millis(20));
+        stream.pin(Some(15_750));
+        source.open.store(true, Ordering::Release);
+        wait("the new window and target", || {
+            stream.ready(3_000) && stream.holds(16_050)
+        });
+        let reads = source.reads.lock().unwrap();
+        assert_eq!(
+            reads.iter().filter(|&&f| f == 15_800).count(),
+            1,
+            "{reads:?}"
+        );
+    }
+
+    #[test]
+    fn a_pin_holds_only_once_the_loader_has_planned_with_it() {
+        let source = Counting::new(5_000);
+        let stream = stream(&source);
+        wait("the window", || stream.ready(0));
+        source.open.store(false, Ordering::Release);
+        stream.set_playhead(1_000);
+        thread::sleep(Duration::from_millis(20));
+        stream.pin(Some(0));
+        thread::sleep(Duration::from_millis(20));
+        assert!(!stream.holds(0));
+        source.open.store(true, Ordering::Release);
+        wait("the pin", || stream.holds(0));
     }
 
     #[test]
