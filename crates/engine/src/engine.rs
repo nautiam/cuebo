@@ -722,6 +722,8 @@ struct Public {
     meters: Mutex<Vec<SlotMeter>>,
     /// Caches of the tracks the engine holds, which clearing the cache leaves.
     held_caches: Mutex<Vec<PathBuf>>,
+    /// May change while the engine runs.
+    cache_cap: AtomicU64,
 }
 
 enum Reading {
@@ -798,6 +800,7 @@ impl Engine {
             status: Mutex::new(status.clone()),
             meters: Mutex::default(),
             held_caches: Mutex::default(),
+            cache_cap: AtomicU64::new(stream.cache_cap_bytes),
         });
         let parts = Parts {
             loader,
@@ -1020,9 +1023,22 @@ impl Engine {
 
     /// Removes every cache but those of the tracks held. Gives the bytes removed.
     pub fn clear_cache(&self) -> std::io::Result<u64> {
+        self.evict(0)
+    }
+
+    /// From now on; caches over the new cap go at once, least used first, never a track held.
+    pub fn set_cache_cap(&self, bytes: u64) -> std::io::Result<u64> {
+        self.public.cache_cap.store(bytes, Ordering::Relaxed);
+        self.evict(bytes)
+    }
+
+    fn evict(&self, cap_bytes: u64) -> std::io::Result<u64> {
+        if !self.stream.has_cache() {
+            return Ok(0);
+        }
         let held = lock(&self.public.held_caches).clone();
         let keep: Vec<&Path> = held.iter().map(PathBuf::as_path).collect();
-        pcm_cache::clear(&self.stream.cache_dir, &keep)
+        pcm_cache::evict(&self.stream.cache_dir, cap_bytes, &keep)
     }
 }
 
