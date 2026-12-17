@@ -434,3 +434,10 @@ test("every key of the timecode in exists in English and in Vietnamese", () => {
     expect(typeof find(vi, key), `vi ${key}`).toBe("string");
   }
 });
+
+test("samePort ignores spaces around the name, like the Rust side", async () => {
+  const { samePort } = await import("./TimecodeInSettings");
+  expect(samePort(" Port A ", "Port A")).toBe(true);
+  expect(samePort("Port A", "Port B")).toBe(false);
+  expect(samePort(null, null)).toBe(false);
+});
