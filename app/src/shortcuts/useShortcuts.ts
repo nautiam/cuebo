@@ -8,10 +8,17 @@ import { isMac as onMac } from "./platform";
 
 /** The macOS menu items the page carries out; the others the system does itself. */
 export const MENU_ACTIONS: Readonly<Record<string, Action>> = {
+  importCues: "importCues",
+  exportCues: "exportCues",
+  saveTemplate: "saveTemplate",
+  loadTemplate: "loadTemplate",
   editAllTracks: "editAllTracks",
   togglePerTrackVisibility: "togglePerTrackVisibility",
   resetToUsedTypes: "resetToUsedTypes",
   copyTypeVisibilityToAllTracks: "copyTypeVisibilityToAllTracks",
+  toggleNoteOverlay: "toggleNoteOverlay",
+  toggleLineUp: "toggleLineUp",
+  toggleVideoWindow: "toggleVideoWindow",
 };
 
 export function useShortcuts(): void {

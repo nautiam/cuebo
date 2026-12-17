@@ -59,6 +59,16 @@ test("Mod+Shift+E and the menu item open the dialog", async () => {
   expect(useUi.getState().exportOpen).toBe(true);
 });
 
+test("File › Export Cues… in the macOS menu opens the dialog, but not over another", async () => {
+  const app = await open();
+  act(() => app.backend.chooseMenuItem("exportCues"));
+  const dialog = within(await screen.findByRole("dialog", { name: "Export Cues" }));
+  act(() => app.backend.chooseMenuItem("importCues"));
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  await app.user.click(dialog.getByRole("button", { name: "Cancel" }));
+  expect(useUi.getState().exportOpen).toBe(false);
+});
+
 test("a project without cues says so and opens nothing", async () => {
   const app = await open(new MemoryBackend(), { ...project(), cues: [] });
   await app.user.keyboard("{Control>}{Shift>}e{/Shift}{/Control}");

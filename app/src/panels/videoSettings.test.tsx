@@ -154,6 +154,28 @@ test("Tools › Media Line-Up shows the lanes and says so; Show Mode leaves it o
   });
 });
 
+test("Tools in the macOS menu turns the overlay and Line-Up on and off, also in Show Mode", async () => {
+  const backend = new MemoryBackend();
+  await openApp(sampleProject(["/m/a.wav"]), backend);
+  useLineUp.setState({ on: false });
+  await act(() => setShowMode(true));
+  await act(async () => backend.chooseMenuItem("toggleNoteOverlay"));
+  act(() => backend.chooseMenuItem("toggleLineUp"));
+  expect(video().notesOverlay.enabled).toBe(true);
+  expect(useLineUp.getState().on).toBe(true);
+  act(() => useUi.setState({ settingsOpen: true }));
+  await screen.findByRole("dialog", { name: "Settings" });
+  await act(async () => backend.chooseMenuItem("toggleNoteOverlay"));
+  act(() => backend.chooseMenuItem("toggleLineUp"));
+  expect(video().notesOverlay.enabled).toBe(true);
+  expect(useLineUp.getState().on).toBe(true);
+  act(() => {
+    useUi.setState({ settingsOpen: false });
+    useLineUp.setState({ on: false });
+    resetShowMode();
+  });
+});
+
 test("every new text exists in English and in Vietnamese", () => {
   const keys = [
     ["settings", "video"],

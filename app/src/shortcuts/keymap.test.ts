@@ -127,6 +127,9 @@ test("no two actions share a key combination", () => {
   expect(unbound.map(([action]) => action)).toEqual([
     "toggleShowMode",
     "toggleVideoWindow",
+    "toggleNoteOverlay",
+    "saveTemplate",
+    "loadTemplate",
     "editAllTracks",
     "togglePerTrackVisibility",
     "resetToUsedTypes",

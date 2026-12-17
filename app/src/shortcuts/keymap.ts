@@ -17,12 +17,15 @@ export type Action =
   | "toggleShowMode"
   | "toggleVideoWindow"
   | "toggleLineUp"
+  | "toggleNoteOverlay"
   | "newTrack"
   | "openProject"
   | "save"
   | "saveAs"
   | "importCues"
   | "exportCues"
+  | "saveTemplate"
+  | "loadTemplate"
   | "editTrack"
   | "editAllTracks"
   | "togglePerTrackVisibility"
@@ -84,12 +87,15 @@ export const DEFAULT_KEYMAP: Record<Action, string[]> = {
   toggleShowMode: [],
   toggleVideoWindow: [],
   toggleLineUp: ["Mod+L"],
+  toggleNoteOverlay: [],
   newTrack: ["Mod+N"],
   openProject: ["Mod+O"],
   save: ["Mod+S"],
   saveAs: ["Mod+Shift+S"],
   importCues: ["Mod+Shift+I"],
   exportCues: ["Mod+Shift+E"],
+  saveTemplate: [],
+  loadTemplate: [],
   editTrack: ["Mod+E"],
   // As in CuePoints, which names the command but gives it no key.
   editAllTracks: [],
