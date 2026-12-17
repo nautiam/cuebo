@@ -2987,6 +2987,52 @@ mod tests {
         );
     }
 
+    /// The page reads what the shell sends: every state and field, under the same names.
+    #[test]
+    fn the_music_slot_is_sent_as_the_page_reads_it() {
+        let port = include_str!("../../src/backend/port.ts");
+        let union = port
+            .lines()
+            .find(|line| line.starts_with("export type MusicSlotState ="))
+            .unwrap();
+        let mut read: Vec<&str> = union.split('"').skip(1).step_by(2).collect();
+        let mut sent: Vec<&str> = [
+            MusicSlotState::Running,
+            MusicSlotState::NotConnected,
+            MusicSlotState::Failed,
+            MusicSlotState::NoDevice,
+        ]
+        .map(|state| music_slot_payload(&music_slot(state, None)).state)
+        .to_vec();
+        read.sort();
+        sent.sort();
+        assert_eq!(read, sent);
+
+        let body = port
+            .split("export interface MusicSlotStatus {")
+            .nth(1)
+            .unwrap();
+        let mut fields: Vec<&str> = body[..body.find('}').unwrap()]
+            .lines()
+            .filter_map(|line| line.trim().split_once(':').map(|(name, _)| name))
+            .filter(|name| !name.starts_with('/') && !name.starts_with('*'))
+            .collect();
+        let value = serde_json::to_value(music_slot_payload(&music_slot(
+            MusicSlotState::Running,
+            None,
+        )))
+        .unwrap();
+        let mut keys: Vec<&str> = value
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        fields.sort();
+        keys.sort();
+        assert_eq!(fields, keys);
+    }
+
     fn with_slots(
         music: MusicSlotStatus,
         device: Option<OpenDevice>,

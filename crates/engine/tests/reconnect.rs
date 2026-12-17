@@ -407,6 +407,11 @@ fn a_device_listed_that_will_not_open_is_tried_once_a_second() {
     let engine = start(&fake);
     engine.set_device(Some("A"));
     assert_eq!(slot_1(&engine), MusicSlotState::Failed);
+    // The page says why from the problem: a device that will not open.
+    assert!(matches!(
+        engine.status().problem,
+        Some(Problem::DeviceOpen(_))
+    ));
     let from = fake.opens();
     sleep(Duration::from_millis(3_500));
     let tries = fake.opens() - from;
