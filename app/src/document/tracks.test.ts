@@ -239,7 +239,7 @@ test("timing outside the valid range is refused", () => {
 });
 
 test("the TypeScript model has the same keys as the Rust fixture", () => {
-  const fixture = JSON.parse(readFixture("project-v3.cuebo"));
+  const fixture = JSON.parse(readFixture("project-v4.cuebo"));
   const newId = ids();
   const doc = addTrack(
     newProject(newId),
@@ -251,8 +251,7 @@ test("the TypeScript model has the same keys as the Rust fixture", () => {
   if (!track?.media.main) throw new Error("no track");
 
   expect(keys(doc)).toEqual(keys(fixture).filter((k) => k !== "format" && k !== "schemaVersion"));
-  // The version 4 fixture (W1, Task 2) will carry ltcChannels itself; until then it is added here.
-  expect(keys(track)).toEqual([...keys(fixture.tracks[0]), "ltcChannels"].sort());
+  expect(keys(track)).toEqual(keys(fixture.tracks[0]));
   expect(keys(track.media)).toEqual(keys(fixture.tracks[0].media));
   expect(keys(track.media.main)).toEqual(keys(fixture.tracks[0].media.main));
   expect(keys(doc.cueTypes[0] ?? {})).toEqual(keys(fixture.cueTypes[0]));

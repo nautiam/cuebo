@@ -10,7 +10,9 @@ fn fixture(name: &str) -> PathBuf {
 }
 
 fn analyzed(name: &str) -> (MediaInfo, Peaks) {
-    analyze(&fixture(name), &AtomicBool::new(false)).unwrap_or_else(|e| panic!("{name}: {e:?}"))
+    let (info, peaks, _) = analyze(&fixture(name), &[], &AtomicBool::new(false))
+        .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+    (info, peaks)
 }
 
 fn highest(peaks: &Peaks) -> f32 {
@@ -141,7 +143,7 @@ fn unicode_path_opens() {
 
 #[test]
 fn wrong_content_is_unsupported_not_a_panic() {
-    let result = analyze(&fixture("fake.wav"), &AtomicBool::new(false));
+    let result = analyze(&fixture("fake.wav"), &[], &AtomicBool::new(false));
     assert!(
         matches!(result, Err(MediaError::Unsupported(_))),
         "{result:?}"
@@ -150,7 +152,7 @@ fn wrong_content_is_unsupported_not_a_panic() {
 
 #[test]
 fn empty_file_is_an_error() {
-    let result = analyze(&fixture("empty.wav"), &AtomicBool::new(false));
+    let result = analyze(&fixture("empty.wav"), &[], &AtomicBool::new(false));
     assert!(
         matches!(
             result,
@@ -162,19 +164,19 @@ fn empty_file_is_an_error() {
 
 #[test]
 fn missing_file_is_io() {
-    let result = analyze(&fixture("nope.wav"), &AtomicBool::new(false));
+    let result = analyze(&fixture("nope.wav"), &[], &AtomicBool::new(false));
     assert!(matches!(result, Err(MediaError::Io(_))), "{result:?}");
 }
 
 #[test]
 fn a_folder_is_an_error_not_a_panic() {
-    let result = analyze(&fixture(""), &AtomicBool::new(false));
+    let result = analyze(&fixture(""), &[], &AtomicBool::new(false));
     assert!(result.is_err());
 }
 
 #[test]
 fn cancel_stops_the_decode() {
-    let result = analyze(&fixture("tone.wav"), &AtomicBool::new(true));
+    let result = analyze(&fixture("tone.wav"), &[], &AtomicBool::new(true));
     assert_eq!(result.unwrap_err(), MediaError::Cancelled);
 }
 
@@ -185,9 +187,9 @@ fn a_truncated_file_yields_the_frames_before_the_cut() {
     std::fs::create_dir_all(&dir).unwrap();
     let cut = dir.join("cut.flac");
     std::fs::write(&cut, &bytes[..bytes.len() / 2]).unwrap();
-    let result = analyze(&cut, &AtomicBool::new(false));
+    let result = analyze(&cut, &[], &AtomicBool::new(false));
     std::fs::remove_dir_all(&dir).unwrap();
-    let (info, peaks) = result.expect("a cut file still opens");
+    let (info, peaks, _) = result.expect("a cut file still opens");
     assert!(
         info.frames > 0 && info.frames < 48_000,
         "{} frames",
