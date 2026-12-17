@@ -40,6 +40,8 @@ function fakeAudio() {
     setOscEvents: async () => ({ refused: 0 }),
     onOscCommand: () => () => {},
     setTracks: () => {},
+    watchMeters: async () => {},
+    onMeters: () => () => {},
   };
   const lastSeq = () => {
     const last = sent
