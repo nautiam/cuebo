@@ -4566,7 +4566,7 @@ mod tests {
             out: &mut [f32],
             scratch: &mut Vec<u8>,
         ) -> std::io::Result<usize> {
-            thread::sleep(Duration::from_millis(50));
+            thread::sleep(Duration::from_millis(10));
             self.0.read(first, out, scratch)
         }
     }
