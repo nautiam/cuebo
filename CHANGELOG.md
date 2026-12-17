@@ -24,8 +24,10 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   name: the exact name first, then the name without its suffix when only one device has it
   and no other slot uses or waits for it. A device that is listed but will not open is
   tried once a second (*Could not open the device · Cuebo tries again every second*).
-- The LTC input of timecode in will be opened again by itself too (not yet in the code).
-  <!-- KH22 -->
+- The LTC input of timecode in is opened again by itself too, on the same channel, when its
+  named device is back, also under another label (*USB Audio #2* back as *USB Audio*); one
+  that will not open is tried once a second. **System default** as the input is not looked
+  for.
 - With **System default**, a change of the system's default device (headphones, an HDMI
   screen), or a new sample rate on the device in use, opens the device again at once;
   playback pauses there.
@@ -34,6 +36,10 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   stops. Started with no device at all on **System default**, slot 1 says *No audio device ·
   Cuebo opens one when it is plugged in*. A lost device never changes the settings, and
   there is no message when it is back.
+- Each time a slot's device goes, will not open or is back, Cuebo writes one line to its
+  standard error, such as `Cuebo: audio device X is not connected`, `… would not open`,
+  `… is back` or `Cuebo: there is no audio output device`, with `(LTC slot N)` for slots 2
+  and 3; a state that does not change is not written again.
 
 **OSC volume, label, system, save and status** (2026-12-17)
 

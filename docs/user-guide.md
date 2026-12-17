@@ -472,14 +472,28 @@ soon as it returns.
   disconnected*, also in Show Mode. When the same device is plugged in again Cuebo opens it
   by itself, and the LTC goes on at the right frame for where the music is, without pressing
   Play. If it does not come back, look at the cable and the line under the slot.
-- **The device of timecode in lost** (not yet in the code): the LTC input will come back by
-  itself too when its device is plugged in again (see
+- **The device of timecode in lost:** the LTC input comes back by itself too when its device
+  is plugged in again, on the same channel (see
   [Following timecode from another machine](#following-timecode-from-another-machine)).
-  <!-- KH22 -->
 - **When it is back,** the line that said the device was gone goes away by itself. There is
   no message that it is connected again.
-- **A log line for each change** (not yet in the code): Cuebo will write in its log when a
-  device goes and when it is back. <!-- KH22 -->
+- **The log.** Each time a slot's device goes, will not open or comes back, Cuebo writes one
+  line to its log, in English only:
+
+  | Line | When |
+  | --- | --- |
+  | `Cuebo: audio device X is not connected` | The device X of slot 1 is gone. |
+  | `Cuebo: audio device X would not open` | X is listed but does not open. |
+  | `Cuebo: audio device X is back` | X is open again. |
+  | `Cuebo: there is no audio output device` | Slot 1 is on **System default** and the system has no output device. |
+  | `Cuebo: the system default audio device would not open` | Slot 1 is on **System default**, a device is listed, and the default does not open. Once one opens, the line is `Cuebo: audio device X is back`, with X the device opened. |
+  | `Cuebo: audio device X (LTC slot 2) is not connected` | The same three lines for slot 2 or 3, with the slot. |
+
+  A line is written only when the state changes: a device that still does not open, tried
+  again every second, is not written again. Switching on a slot whose device is missing
+  writes its *not connected* line once. The log is what Cuebo prints on its standard error:
+  start Cuebo from a terminal on Linux or macOS to see it. A Windows build has no console,
+  so the lines are not shown there.
 - **Starting Cuebo without the device:** if the device saved in the settings is not plugged
   in, slot 1 says *Not connected · waiting for name*, and Play still moves the playhead and
   the timecode, in silence; the bar then says *Audio device disconnected: music is silent,
@@ -747,8 +761,13 @@ and the needle moves only when there is a signal.
 - A source that stops on purpose (MIDI Timecode's full-frame message, or timecode that
   stands still for 2 frames) stops Cuebo at once, with no freewheel.
 - Cuebo never switches to another source or device by itself. When the **Input device** of
-  LTC is unplugged and plugged in again, Cuebo will open it again by itself and listen on
-  (not yet in the code). <!-- KH22 -->
+  LTC is unplugged, the group says *Cannot open the timecode input*, and Cuebo looks for the
+  device's name once a second. Plugged in again, it is opened by itself on the same
+  **Channel**, within about a second, and Cuebo listens on. If the system lists it under
+  another label when it comes back (*USB Audio #2* becomes *USB Audio* when its twin is
+  not plugged in), Cuebo opens it under that label and keeps it. A device that is listed but
+  will not open is tried again once a second. With **System default** as the **Input
+  device** there is no name to look for, so it is not opened by itself: choose it again.
 
 The freewheel lasts **10 frames**. **Freewheel (frames)** in the same group sets it
 from 0 to 250 frames.

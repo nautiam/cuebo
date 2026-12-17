@@ -450,12 +450,26 @@ khi thiết bị của khe 1 mất, và tự nhận lại thiết bị ngay khi 
   cả trong Show Mode. Khi cắm lại đúng thiết bị đó, Cuebo tự mở lại, và LTC đi tiếp đúng
   khung của chỗ nhạc đang phát, không cần bấm Play. Nếu không trở lại, hãy kiểm tra dây và
   dòng dưới khe.
-- **Mất thiết bị của timecode vào** (chưa có trong code): Cuebo cũng sẽ tự mở lại đầu vào LTC
-  khi thiết bị được cắm lại (xem
-  [Chạy theo timecode từ máy khác](#chạy-theo-timecode-từ-máy-khác)). <!-- KH22 -->
+- **Mất thiết bị của timecode vào:** Cuebo cũng tự mở lại đầu vào LTC khi thiết bị được cắm
+  lại, đúng kênh cũ (xem
+  [Chạy theo timecode từ máy khác](#chạy-theo-timecode-từ-máy-khác)).
 - **Khi thiết bị trở lại,** dòng báo mất thiết bị tự tắt. Không có thông báo đã kết nối lại.
-- **Mỗi lần đổi trạng thái một dòng log** (chưa có trong code): Cuebo sẽ ghi vào log khi một
-  thiết bị mất và khi nó trở lại. <!-- KH22 -->
+- **Log.** Mỗi lần thiết bị của một khe mất, không mở được hay trở lại, Cuebo ghi một dòng
+  vào log, chỉ bằng tiếng Anh:
+
+  | Dòng | Khi nào |
+  | --- | --- |
+  | `Cuebo: audio device X is not connected` | Thiết bị X của khe 1 đã mất. |
+  | `Cuebo: audio device X would not open` | X có trong danh sách nhưng không mở được. |
+  | `Cuebo: audio device X is back` | X đã mở lại. |
+  | `Cuebo: there is no audio output device` | Khe 1 chọn **Mặc định của hệ điều hành** và hệ điều hành không có thiết bị ra nào. |
+  | `Cuebo: the system default audio device would not open` | Khe 1 chọn **Mặc định của hệ điều hành**, có thiết bị trong danh sách, mà thiết bị mặc định không mở được. Khi mở được một thiết bị thì dòng log là `Cuebo: audio device X is back`, với X là thiết bị đã mở. |
+  | `Cuebo: audio device X (LTC slot 2) is not connected` | Ba dòng như trên cho khe 2 hay 3, kèm số khe. |
+
+  Chỉ ghi khi trạng thái đổi: thiết bị vẫn không mở được, thử lại mỗi giây, thì không ghi lại.
+  Bật một khe mà thiết bị của nó đang thiếu thì ghi dòng *not connected* của nó một lần. Log là
+  những gì Cuebo in ra standard error: mở Cuebo từ terminal trên Linux hay macOS để xem. Bản
+  dựng cho Windows không có cửa sổ console, nên ở đó không thấy các dòng này.
 - **Mở Cuebo khi chưa cắm thiết bị:** nếu thiết bị lưu trong cài đặt chưa được cắm, khe 1 ghi
   *Chưa kết nối · đang chờ tên*, và Phát vẫn chạy kim phát và timecode, trong im lặng; khi đó
   thanh dưới ghi *Thiết bị âm thanh đã ngắt: nhạc đang im lặng, timecode vẫn chạy* lúc đang
@@ -703,7 +717,13 @@ nguồn gửi, bớt offset của track. Kim chỉ di chuyển khi có tín hi�
 - Nguồn dừng có chủ ý (thông điệp full-frame của MIDI Timecode, hay timecode đứng yên 2
   khung) thì Cuebo dừng ngay, không chạy đà.
 - Cuebo không bao giờ tự chuyển sang nguồn hay thiết bị khác. Khi **Thiết bị vào** của LTC
-  bị rút rồi cắm lại, Cuebo sẽ tự mở lại nó và nghe tiếp (chưa có trong code). <!-- KH22 -->
+  bị rút, nhóm ghi *Không mở được đầu vào timecode*, và Cuebo tìm tên thiết bị mỗi giây một
+  lần. Cắm lại thì nó được tự mở, đúng **Kênh** cũ, trong khoảng một giây, và Cuebo nghe
+  tiếp. Nếu lúc trở lại hệ điều hành ghi nó dưới một nhãn khác (*USB Audio #2* thành *USB
+  Audio* khi thiết bị cùng loại kia chưa cắm), Cuebo mở nó theo nhãn đó và giữ nhãn đó. Thiết
+  bị có trong danh sách mà không mở được thì được thử lại mỗi giây. Với **Mặc định của hệ
+  điều hành** làm **Thiết bị vào** thì không có tên để tìm, nên nó không được tự mở: hãy chọn
+  lại.
 
 Chạy đà kéo dài **10 khung**. Ô **Chạy đà (khung)** trong cùng nhóm chỉnh từ 0 đến 250
 khung.

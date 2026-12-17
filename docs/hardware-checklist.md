@@ -301,9 +301,11 @@ second computer or a phone that can send OSC for the commands.
   and the bar says *Audio device disconnected: music is silent, timecode runs on*. The
   device is not opened while it plays; at Pause it is opened by itself and the lines go
   away.
-- [ ] **The LTC input** (plan 22 T1c, not yet in the code). With timecode in from an LTC
-  input device, unplug it and plug it back in.
-  Expected: Cuebo opens it again by itself and locks to the timecode again. <!-- KH22 -->
+- [ ] **Unplug the LTC input.** With timecode in from a named LTC input device (not
+  **System default**), unplug it and plug it back in.
+  Expected: the group says *Cannot open the timecode input* while it is out; within about
+  1 s of the plug-back Cuebo opens it again by itself, on the same channel, and locks to the
+  timecode again. Write down whether the device comes back under the same name.
 - [ ] **Unplug in Chase.** In Chase with the sender running, unplug the device of slot 1 and
   plug it back in; then stop the sender and start it again.
   Expected: Cuebo keeps following the sender, in silence after the unplug; the device is not
