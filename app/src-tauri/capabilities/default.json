@@ -34,6 +34,7 @@
     "allow-audio-export-cancel",
     "allow-video-serve",
     "allow-video-unserve",
+    "allow-video-clear",
     "allow-video-monitors",
     "allow-video-window-open",
     "allow-video-window-close",

@@ -234,11 +234,36 @@ fn wanted(range: Option<&str>, length: u64) -> Wanted {
     }
 }
 
-fn file_reply(path: &Path, range: Option<&str>, head: bool) -> Option<Reply> {
-    // The file may have been swapped since it was registered; a FIFO would block the open.
-    fs::metadata(path).ok().filter(|meta| meta.is_file())?;
+/// The registered file, still itself: a path that now leads elsewhere, through a link put in
+/// its place or in a folder above it, is refused.
+fn open_registered(path: &Path) -> Option<File> {
+    if fs::canonicalize(path).ok()? != path || !is_video(path) {
+        return None;
+    }
+    // Checked before opening: a FIFO would block the open.
+    let before = fs::symlink_metadata(path)
+        .ok()
+        .filter(|meta| meta.is_file())?;
     let file = File::open(path).ok()?;
-    let length = file.metadata().ok().filter(|meta| meta.is_file())?.len();
+    let after = file.metadata().ok().filter(|meta| meta.is_file())?;
+    same_file(&before, &after).then_some(file)
+}
+
+/// A link swapped in between the check and the open would give another file.
+#[cfg(unix)]
+fn same_file(before: &fs::Metadata, after: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    before.dev() == after.dev() && before.ino() == after.ino()
+}
+
+#[cfg(not(unix))]
+fn same_file(_: &fs::Metadata, _: &fs::Metadata) -> bool {
+    true
+}
+
+fn file_reply(path: &Path, range: Option<&str>, head: bool) -> Option<Reply> {
+    let file = open_registered(path)?;
+    let length = file.metadata().ok()?.len();
     let mut headers = vec![
         ("Content-Type", content_type(path).to_string()),
         ("Accept-Ranges", "bytes".to_string()),
@@ -302,6 +327,12 @@ pub fn video_serve(
     path: String,
 ) -> Result<String, CommandError> {
     table.serve(&track_id, &slot, &path)
+}
+
+/// When the page leaves a project without opening another: closing it, or a new one.
+#[tauri::command]
+pub fn video_clear(table: State<'_, VideoTable>) {
+    table.clear();
 }
 
 #[tauri::command]
@@ -572,6 +603,38 @@ pub(crate) mod tests {
             .serve("t", "aux2", &fifo.to_string_lossy())
             .unwrap_err();
         assert_eq!(error.code, "invalid");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_swapped_for_a_link_after_it_was_served_is_not_found() {
+        let show = Show::new();
+        let secret = show.file("secret.txt", b"secret");
+        let other = show.file("other.mp4", b"other");
+        let video = show.file("a.mp4", b"video");
+        show.table.serve("t", "aux1", &video).unwrap();
+        assert_eq!(show.get("/t/aux1", None).body, b"video");
+        for target in [&secret, &other] {
+            fs::remove_file(&video).unwrap();
+            std::os::unix::fs::symlink(target, &video).unwrap();
+            let got = show.get("/t/aux1", None);
+            assert_eq!(got.status, 404, "{target}");
+            assert!(got.body.is_empty(), "{target}");
+        }
+        // The same through a folder above it.
+        let folder = show.dir.path().join("show");
+        fs::create_dir(&folder).unwrap();
+        let inside = folder.join("b.webm");
+        fs::write(&inside, b"inside").unwrap();
+        show.table
+            .serve("t", "aux2", &inside.to_string_lossy())
+            .unwrap();
+        let elsewhere = show.dir.path().join("elsewhere");
+        fs::create_dir(&elsewhere).unwrap();
+        fs::write(elsewhere.join("b.webm"), b"elsewhere").unwrap();
+        fs::rename(&folder, show.dir.path().join("moved")).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &folder).unwrap();
+        assert_eq!(show.get("/t/aux2", None).status, 404);
     }
 
     #[test]

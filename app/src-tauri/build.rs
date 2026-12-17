@@ -29,6 +29,7 @@ const COMMANDS: &[&str] = &[
     "audio_export_cancel",
     "video_serve",
     "video_unserve",
+    "video_clear",
     "video_monitors",
     "video_window_open",
     "video_window_close",

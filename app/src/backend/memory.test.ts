@@ -306,6 +306,8 @@ test("a served video gets a stable address whose v goes up", async () => {
   expect(backend.servedVideo("t1", "aux1")).toBe("/show/other.MOV");
   await backend.unserveVideo("t1", "aux1");
   expect(backend.servedVideo("t1", "aux1")).toBeNull();
+  await backend.clearVideos();
+  expect(backend.servedVideo("t 2", "aux2")).toBeNull();
 });
 
 test("a video that is not a video file, or missing, is refused", async () => {

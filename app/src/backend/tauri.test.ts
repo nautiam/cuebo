@@ -450,6 +450,9 @@ test("a video is served and given back by track and slot", async () => {
   vi.mocked(invoke).mockResolvedValueOnce(undefined);
   await backend.unserveVideo("t1", "aux2");
   expect(invoke).toHaveBeenLastCalledWith("video_unserve", { trackId: "t1", slot: "aux2" });
+  vi.mocked(invoke).mockResolvedValueOnce(undefined);
+  await backend.clearVideos();
+  expect(invoke).toHaveBeenLastCalledWith("video_clear", undefined);
   expect(calls().get("video_serve")).toEqual(["path", "slot", "trackId"]);
 });
 

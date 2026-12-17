@@ -75,6 +75,7 @@ pub fn run() {
             export::audio_export_cancel,
             video::video_serve,
             video::video_unserve,
+            video::video_clear,
             video::window::video_monitors,
             video::window::video_window_open,
             video::window::video_window_close,
