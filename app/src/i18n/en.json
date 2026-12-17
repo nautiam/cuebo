@@ -345,6 +345,7 @@
       "timeDropped": "Drop-frame timecode skips this frame number.",
       "timeBefore": "This time is before the start of the track.",
       "timeAfter": "This time is after the end of the track.",
+      "followerAfter": "A cue that follows this one would land after the end of the track.",
       "follower": "A follow-on cue's time comes from the cue it follows."
     },
     "trigger": {

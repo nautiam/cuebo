@@ -82,7 +82,7 @@ Chưa đọc: audio-output, recording, collaboration, licences. Đọc khi làm 
 | Đánh số liên tiếp cho vùng chọn (bấm phải) | Có [cues] | Gõ `10+1` khi đang chọn nhiều dòng | khác có chủ ý |
 | Gõ `+` vào ô fade: fade tới cue kế; `1/2`: lên 1 giây, xuống 2 giây | Có [cues] | Có; "cue kế" là cue kế cùng loại; nhận cả dấu phẩy thập phân | giống |
 | Số cue của cue mới | Không nêu | Để trống | giả định |
-| Sửa TIME bằng cách gõ | Không nêu | Không; dời bằng kéo, S hoặc Option + mũi tên | giả định |
+| Sửa TIME bằng cách gõ | Không nêu | Có, trừ cue nối tiếp (giờ lấy theo cue nó đi sau); gõ như bảng hiện, có offset; cũng dời bằng kéo, S hoặc Option + mũi tên | giả định |
 | Chiều cao dòng (cài đặt, khuyên Medium) | Có [cues] | Small, Medium, Large; mặc định Medium | giống |
 | Sắp xếp | Không nêu | Luôn theo thời gian | giả định |
 

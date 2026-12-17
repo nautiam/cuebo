@@ -895,9 +895,10 @@ cue tại hoặc ngay trước kim phát được đánh dấu, và khi đang ph
 - **TIME** nhận timecode như bảng đang hiện, đã cộng offset của track: `HH:MM:SS:FF`, dùng
   `;` trước số khung cũng được. Cuebo trừ offset, dời cue tới đó như khi kéo ghim, sắp lại
   bảng và giữ cue đang chọn; mỗi lần là một bước undo. Giờ trước đầu track, sau cuối track,
-  hay một số khung mà drop-frame bỏ qua thì bị từ chối kèm lý do. Giờ của cue nối tiếp lấy
-  theo cue nó đi sau, nên ô TIME của nó không sửa được; mũi tên lên xuống đi từ ô TIME sang ô
-  TIME.
+  hay một số khung mà drop-frame bỏ qua thì bị từ chối kèm lý do; giờ làm một cue nối tiếp
+  của cue này rơi sau cuối track cũng bị từ chối. Giờ của cue nối tiếp lấy theo cue nó đi
+  sau, nên ô TIME của nó không sửa được. Mũi tên lên xuống đi từ ô TIME sang ô TIME theo thứ
+  tự mới của bảng, bỏ qua các cue nối tiếp; Tab sang ô đầu của dòng.
 - **CUE** nhận số như `12` hoặc `12.5`. Gõ `10+1` để đánh số cue này là 10 và các cue cùng
   loại phía dưới là 11, 12…; khi đang chọn nhiều dòng thì các cue đang chọn được đánh số,
   theo thứ tự thời gian.

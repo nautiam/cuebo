@@ -182,7 +182,10 @@ export function CueList() {
   }, []);
 
   const move = useCallback((from: { cueId: string; cell: CueCell }, direction: CellMove) => {
-    const { cueIds: ids, cells: typed, transport: audio } = latest.current;
+    const { cells: typed, transport: audio } = latest.current;
+    // The order after the change just applied, which the last render has not seen yet.
+    const { document: doc, selectedTrackId } = useDocument.getState();
+    const ids = trackCues(doc, selectedTrackId, useCueSession.getState().solo).map((cue) => cue.id);
     // TIME is left out of Tab's round so the other cells keep theirs; from it, Tab goes on to
     // the row's first cell, and Up and Down stay in TIME.
     const shown: readonly CueCell[] = from.cell === "time" ? ["time", ...typed] : typed;

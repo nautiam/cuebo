@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { MemoryBackend } from "../backend/memory";
-import type { Cue, FrameRate, ProjectDocument } from "../backend/port";
+import type { Cue, FrameRate, MediaAnalysis, ProjectDocument } from "../backend/port";
 import { useCueSession } from "../cues/session";
 import { useDocument } from "../document/store";
 import { trackLength } from "../project/mediaCache";
@@ -49,9 +49,24 @@ function project(rows: Row[], rate: FrameRate = "30", offsetFrames = 108000): Pr
   return { ...base, tracks: [track], cues };
 }
 
-async function show(doc: ProjectDocument) {
+function silence(seconds: number): MediaAnalysis {
+  const buckets = Math.ceil((48000 * seconds) / 256);
+  return {
+    sampleRate: 48000,
+    channels: 2,
+    frames: 48000 * seconds,
+    framesPerBucket: 256,
+    min: new Float32Array(buckets),
+    max: new Float32Array(buckets),
+    ltcHint: null,
+  };
+}
+
+async function show(doc: ProjectDocument, seconds?: number) {
   const transport = createMockTransport(() => 0);
-  const app = await openApp(doc, new MemoryBackend(), transport);
+  const backend = new MemoryBackend();
+  if (seconds !== undefined) backend.seedMedia("/music/song.wav", silence(seconds));
+  const app = await openApp(doc, backend, transport);
   const id = doc.tracks[0]?.id ?? "";
   // The length of the track is what tells a time after its end.
   await waitFor(() => expect(trackLength(id)).not.toBeNull());
@@ -198,4 +213,89 @@ test("Tab from TIME applies it and opens the next cell of the row; Down goes to 
   fireEvent.doubleClick(cell(app.grid, "a"));
   await app.user.keyboard("{ArrowDown}");
   expect(editing()).toEqual({ cueId: "b", cell: "time" });
+});
+
+const after = (delaySeconds: number): Partial<Cue> => ({
+  trigger: { kind: "withPrevious", delaySeconds },
+});
+const FOLLOWER_AFTER_END = "A cue that follows this one would land after the end of the track.";
+
+test("a time that pushes a follow-on cue past the end of the track is refused", async () => {
+  // 180 s: a at 170 s, b 15 s after it. 01:02:55:00 is 175 s with the offset.
+  const app = await show(
+    project([
+      ["a", 5100],
+      ["b", 5550, after(15)],
+    ]),
+    180,
+  );
+  const before = useDocument.getState().document;
+  await type(app, "a", "01:02:55:00");
+  expect(within(cell(app.grid, "a")).getByRole("alert").textContent).toBe(FOLLOWER_AFTER_END);
+  expect(cueOf("a")?.frame).toBe(5100);
+  expect(useDocument.getState().document).toBe(before);
+});
+
+test("a follower of a follower is checked too; within the end the move is taken", async () => {
+  // a at 160 s, b 10 s after it, c 5 s after b: c is at 175 s of 180.
+  const app = await show(
+    project([
+      ["a", 4800],
+      ["b", 5100, after(10)],
+      ["c", 5250, after(5)],
+    ]),
+    180,
+  );
+  await type(app, "a", "01:02:46:00");
+  expect(within(cell(app.grid, "a")).getByRole("alert").textContent).toBe(FOLLOWER_AFTER_END);
+  expect(cueOf("c")?.frame).toBe(5250);
+  const input = within(cell(app.grid, "a")).getByRole("textbox", { name: "TIME" });
+  await app.user.clear(input);
+  await app.user.type(input, "01:02:44:00{Enter}");
+  expect(cueOf("a")?.frame).toBe(4920);
+  expect(cueOf("c")?.frame).toBe(5370);
+});
+
+test("Down from TIME passes over a follow-on cue's TIME to the next one that can be typed", async () => {
+  const app = await show(
+    project([
+      ["a", 30],
+      ["b", 60, after(1)],
+      ["c", 150],
+    ]),
+  );
+  fireEvent.doubleClick(cell(app.grid, "a"));
+  const input = within(cell(app.grid, "a")).getByRole("textbox", { name: "TIME" });
+  await app.user.clear(input);
+  await app.user.type(input, "01:00:02:00{ArrowDown}");
+  expect(cueOf("a")?.frame).toBe(60);
+  expect(editing()).toEqual({ cueId: "c", cell: "time" });
+  await app.user.keyboard("{ArrowUp}");
+  expect(editing()).toEqual({ cueId: "a", cell: "time" });
+});
+
+test("Up and Down after a new time go by the new order of the rows", async () => {
+  const app = await show(
+    project([
+      ["a", 30],
+      ["b", 90],
+      ["c", 150],
+      ["d", 210],
+    ]),
+  );
+  fireEvent.doubleClick(cell(app.grid, "a"));
+  let input = within(cell(app.grid, "a")).getByRole("textbox", { name: "TIME" });
+  await app.user.clear(input);
+  // 8 s puts a last: b, c, d, a.
+  await app.user.type(input, "01:00:08:00{ArrowUp}");
+  expect(rowOrder(app.grid)).toEqual(["b", "c", "d", "a"]);
+  expect(editing()).toEqual({ cueId: "d", cell: "time" });
+  await app.user.keyboard("{Escape}");
+  fireEvent.doubleClick(cell(app.grid, "a"));
+  input = within(cell(app.grid, "a")).getByRole("textbox", { name: "TIME" });
+  await app.user.clear(input);
+  // 4 s puts a second: b, a, c, d.
+  await app.user.type(input, "01:00:04:00{ArrowDown}");
+  expect(rowOrder(app.grid)).toEqual(["b", "a", "c", "d"]);
+  expect(editing()).toEqual({ cueId: "c", cell: "time" });
 });
