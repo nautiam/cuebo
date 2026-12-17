@@ -9,6 +9,7 @@ use std::thread::{sleep, JoinHandle};
 use std::time::{Duration, Instant};
 
 use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
+use cuebo_engine::StreamConfig;
 use cuebo_engine::{
     ArtnetConfig, ArtnetTarget, ChannelSource, Command, Core, DeviceInfo, EndAction, Engine,
     EngineEvent, LoadedTrack, Loader, LoopRange, Media, MediaError, MediaInfo, OpenDevice,
@@ -762,7 +763,12 @@ fn artnet_of_a_loop(a: u64, b: u64, seconds: f64) -> Vec<(Instant, u32)> {
 }
 
 fn artnet_on(device: Buffers, a: u64, b: u64, seconds: f64) -> Vec<(Instant, u32)> {
-    let engine = Engine::start_with_devices(silence(), Arc::new(device), |_| {});
+    let engine = Engine::start_with_devices(
+        silence(),
+        Arc::new(device),
+        StreamConfig::in_memory_only(),
+        |_| {},
+    );
     engine.set_device(Some("big"));
     let sent: Sent = Arc::default();
     engine.set_artnet_with(
@@ -849,7 +855,12 @@ fn outputs_ahead_of_the_music_wait_at_b_for_the_jump() {
 #[test]
 fn after_a_jump_the_window_is_told_when_a_is_heard() {
     let (a, b): (i64, i64) = (24_000, 72_000);
-    let engine = Engine::start_with_devices(silence(), Arc::new(big_buffers(false)), |_| {});
+    let engine = Engine::start_with_devices(
+        silence(),
+        Arc::new(big_buffers(false)),
+        StreamConfig::in_memory_only(),
+        |_| {},
+    );
     engine.set_device(Some("big"));
     engine.load(1, Some(spec("a")));
     engine.set_loop(range("a", a as u64, b as u64));
@@ -893,7 +904,12 @@ fn after_a_jump_the_window_is_told_when_a_is_heard() {
 }
 
 fn artnet_engine(device: Buffers) -> (Engine, Sent) {
-    let engine = Engine::start_with_devices(silence(), Arc::new(device), |_| {});
+    let engine = Engine::start_with_devices(
+        silence(),
+        Arc::new(device),
+        StreamConfig::in_memory_only(),
+        |_| {},
+    );
     engine.set_device(Some("big"));
     let sent: Sent = Arc::default();
     engine.set_artnet_with(
