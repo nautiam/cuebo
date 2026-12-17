@@ -594,6 +594,18 @@ export interface EngineStatus {
   preparing?: { trackId: string; progress: number } | null;
   /** Media 2 and Media 3 of the loaded track. Absent from an engine without them. */
   aux?: [AuxState, AuxState];
+  /** Absent from an engine that does not wait for slot 1's device: read as running. */
+  musicSlot?: MusicSlotStatus;
+}
+
+export type MusicSlotState = "running" | "notConnected" | "failed" | "noDevice";
+
+/** Slot 1: whether its device is open, or what Cuebo waits for. */
+export interface MusicSlotStatus {
+  state: MusicSlotState;
+  /** The device Cuebo waits for; null is System default. */
+  wanted: string | null;
+  lastChannels: number | null;
 }
 
 /** What the engine makes of a Media 2/3 file. Preparing does not hold up Play: the slot is silent. */

@@ -1,7 +1,6 @@
 //! The real output device, through cpal.
 
 use std::any::Any;
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -11,7 +10,9 @@ use cpal::{
     StreamConfig, I24,
 };
 
-use crate::engine::{DeviceInfo, OpenDevice, Problem};
+pub(crate) use crate::device_watch::unique_names;
+use crate::device_watch::{CpalNames, DeviceNames};
+use crate::engine::{no_device_named, DeviceInfo, OpenDevice, Problem};
 use crate::ltc_out::LtcRenderer;
 use crate::outputs::{Devices, Health, Opened, Renderer};
 use crate::route::MAX_CHANNELS;
@@ -67,41 +68,6 @@ pub(crate) fn device_name(device: &Device) -> String {
             .map(|id| id.to_string())
             .unwrap_or_else(|_| "unknown device".to_string()),
     }
-}
-
-/// Names repeated in `devices` get the device's id, or failing that their place among the
-/// devices of that name, so `set_device` can tell them apart.
-pub(crate) fn unique_names(devices: &[(String, Option<String>)]) -> Vec<String> {
-    let count = |names: &[String], name: &str| names.iter().filter(|n| *n == name).count();
-    let trimmed: Vec<String> = devices
-        .iter()
-        .map(|(name, _)| name.trim().to_string())
-        .collect();
-    let mut seen = HashMap::<&str, usize>::new();
-    let with_ids: Vec<String> = devices
-        .iter()
-        .zip(&trimmed)
-        .map(|((_, id), name)| {
-            let place = seen.entry(name).and_modify(|n| *n += 1).or_insert(1);
-            match id {
-                _ if count(&trimmed, name) == 1 => name.clone(),
-                Some(id) => format!("{name} ({id})"),
-                None => format!("{name} #{place}"),
-            }
-        })
-        .collect();
-    let mut seen = HashMap::<&str, usize>::new();
-    with_ids
-        .iter()
-        .map(|name| {
-            let place = seen.entry(name).and_modify(|n| *n += 1).or_insert(1);
-            if count(&with_ids, name) == 1 {
-                name.clone()
-            } else {
-                format!("{name} #{place}")
-            }
-        })
-        .collect()
 }
 
 pub(crate) fn device_id(device: &Device) -> Option<String> {
@@ -219,9 +185,10 @@ fn build<T: SizedSample + FromSample<f32>, R: Render>(
         },
         move |error| match error.kind() {
             ErrorKind::Xrun => health.xrun(),
-            ErrorKind::DeviceNotAvailable
-            | ErrorKind::HostUnavailable
-            | ErrorKind::StreamInvalidated => health.lose(error.to_string()),
+            ErrorKind::DeviceNotAvailable | ErrorKind::HostUnavailable => {
+                health.lose(error.to_string())
+            }
+            ErrorKind::StreamInvalidated => health.invalidate(error.to_string()),
             // Running without real-time priority, or rerouted to the new default: still playing.
             _ => {}
         },
@@ -273,6 +240,18 @@ impl Devices for Cpal {
     ) -> Result<Opened, Problem> {
         open_with(Some(name), epoch, make)
     }
+
+    fn outputs(&self) -> Vec<(String, Option<String>)> {
+        CpalNames.outputs()
+    }
+
+    fn inputs(&self) -> Vec<(String, Option<String>)> {
+        CpalNames.inputs()
+    }
+
+    fn default_output(&self) -> Option<String> {
+        CpalNames.default_output()
+    }
 }
 
 fn open_with<R: Render>(
@@ -306,7 +285,7 @@ fn open_with<R: Render>(
             devices
                 .into_iter()
                 .find(|(_, label)| label == name)
-                .ok_or_else(|| Problem::DeviceOpen(format!("no output device is named {name}")))?
+                .ok_or_else(|| no_device_named(name))?
         }
     };
     let open_error = |error: cpal::Error| Problem::DeviceOpen(error.to_string());
