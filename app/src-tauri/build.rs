@@ -46,6 +46,7 @@ const COMMANDS: &[&str] = &[
     "video_window_state",
     "video_window_set_fullscreen",
     "menu_set_accelerators",
+    "menu_set_checked",
 ];
 
 fn main() {

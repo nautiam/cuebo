@@ -855,6 +855,7 @@ mod tests {
             "video-serve",
             "meter-watch",
             "menu-set-accelerators",
+            "menu-set-checked",
         ] {
             let permission = format!("allow-{command}");
             assert!(main.contains(&permission), "{command}");

@@ -408,6 +408,7 @@ test("every new command is called with the argument names the shell expects", ()
   expect(sent.get("osc_send_loop_state")).toEqual(["state"]);
   expect(sent.get("meter_watch")).toEqual(["on"]);
   expect(sent.get("menu_set_accelerators")).toEqual(["items"]);
+  expect(sent.get("menu_set_checked")).toEqual(["items"]);
   for (const name of [
     "audio_devices",
     "midi_ports",

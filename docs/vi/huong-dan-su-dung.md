@@ -873,8 +873,8 @@ trước kim phát. Cue không có ghi chú thì không hiện gì, kể cả kh
 
 Bật hay tắt bằng **Công cụ > Bật Notes Overlay**: nút hình cờ lê ở đầu danh sách track, cạnh
 menu dự án. Mục này có dấu chọn khi overlay đang bật. Trên macOS còn có **Tools › Enable Note
-Overlay** ở thanh menu; mục đó không có dấu chọn, và không làm gì khi đang mở một hộp thoại.
-Nó dùng được cả trong Show Mode, vì chỉ đổi cái được hiện.
+Overlay** ở thanh menu; mục đó cũng có dấu chọn như vậy, và không làm gì khi đang mở một hộp
+thoại. Nó dùng được cả trong Show Mode, vì chỉ đổi cái được hiện.
 
 **Cài đặt > Video**, nhóm **Notes Overlay**:
 
@@ -927,9 +927,9 @@ và việc khe có hiện hay không được lưu trong dự án (phiên bản 
 Media Line-Up căn video theo nhạc bằng cách kéo, thay vì gõ offset. Bật hay tắt bằng
 **Công cụ > Media Line-Up** (mục có dấu chọn khi đang bật) hoặc Ctrl+L (Cmd+L trên Mac), phím
 này đổi được trong Cài đặt > Phím tắt. Trên macOS còn có **Tools › Media Line-Up** ở thanh
-menu; mục đó không có dấu chọn, ghi phím đang đặt trong Cài đặt và đổi theo khi bạn đổi phím,
-và không làm gì khi đang mở một hộp thoại. Nó chỉ đổi cái được hiện, nên dùng được cả trong Show Mode, và mỗi lần mở
-Cuebo nó đều tắt.
+menu; mục đó cũng có dấu chọn như vậy, ghi phím đang đặt trong Cài đặt và đổi theo khi bạn
+đổi phím, và không làm gì khi đang mở một hộp thoại. Nó chỉ đổi cái được hiện, nên dùng được
+cả trong Show Mode, và mỗi lần mở Cuebo nó đều tắt.
 
 Khi bật, dưới dạng sóng có một làn cho mỗi khe video có file của track đang chọn: một thanh
 từ chỗ video bắt đầu tới chỗ video hết, ghi tên khe và tên file. Khe bị ẩn vẫn có làn, vẽ mờ.

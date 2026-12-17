@@ -20,6 +20,7 @@ import {
   type LtcHint,
   type LtcReport,
   type MediaAnalysis,
+  type MenuCheck,
   type MenuKey,
   type NetworkInterface,
   normalizeLtcSlots,
@@ -370,6 +371,10 @@ export class TauriBackend implements Backend {
 
   async setMenuAccelerators(items: readonly MenuKey[]): Promise<void> {
     await call("menu_set_accelerators", { items });
+  }
+
+  async setMenuChecked(items: readonly MenuCheck[]): Promise<void> {
+    await call("menu_set_checked", { items });
   }
 
   onCloseRequested(handler: () => Promise<boolean>): () => void {

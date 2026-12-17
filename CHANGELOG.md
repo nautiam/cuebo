@@ -8,6 +8,11 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Added
 
+**Ticks in the macOS Tools menu** (2026-12-17)
+
+- **Tools › Enable Note Overlay** and **Tools › Media Line-Up** in the macOS menu bar have a
+  tick while each is on, as in the Tools button's menu, however it was turned on or off.
+
 **The A–B loop's state over OSC** (2026-12-17)
 
 - **Send the A–B loop state**, in Settings > OSC and off at first, sends

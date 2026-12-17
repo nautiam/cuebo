@@ -44,13 +44,23 @@ test("a menu item shows its action's key, unless Settings can change that key", 
   const reassignable = new Set<string>(SLOTS);
   for (const [id, action] of Object.entries(MENU_ACTIONS)) {
     const item = new RegExp(
-      `with_id\\(\\s*app,\\s*"${id}",\\s*"[^"]+",\\s*true,\\s*(Some\\("([^"]+)"\\)|None::<&str>),?\\s*\\)`,
+      `with_id\\(\\s*app,\\s*"${id}",\\s*"[^"]+",\\s*true,\\s*(?:false,\\s*)?(Some\\("([^"]+)"\\)|None::<&str>),?\\s*\\)`,
     ).exec(MENU_RS);
     expect(item, id).not.toBeNull();
     const keys = reassignable.has(action) ? [] : DEFAULT_KEYMAP[action];
     expect(item?.[2], id).toBe(keys[0]?.replace("Mod+", "CmdOrCtrl+"));
   }
   expect(reassignable.has("toggleLineUp")).toBe(true);
+});
+
+test("the items with a tick are the shell's check items and the ones the page ticks", () => {
+  const list = MENU_RS.match(/const CHECK_ITEMS: &\[&str\] = &\[([^\]]*)\]/)?.[1] ?? "";
+  const ticked = [...list.matchAll(/"(\w+)"/g)].map((match) => match[1]);
+  const built = [...MENU_RS.matchAll(/CheckMenuItem::with_id\(\s*app,\s*"(\w+)"/g)].map(
+    (match) => match[1],
+  );
+  expect(ticked.sort()).toEqual(["toggleLineUp", "toggleNoteOverlay"]);
+  expect(built.sort()).toEqual(ticked);
 });
 
 test("a keymap combination becomes the shell's menu key, or none", () => {
