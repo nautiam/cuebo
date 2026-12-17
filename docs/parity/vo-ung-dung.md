@@ -1,6 +1,6 @@
 # Đối chiếu với CuePoints V2: vỏ ứng dụng
 
-Phạm vi: các màn hình của kế hoạch 3 (`docs/superpowers/plans/2026-12-15-app-shell-and-project.md`), làm mới ngày 2026-12-17 cho các kế hoạch 5 đến 7 (phát âm thanh, timecode ra, chạy show), rồi cho các kế hoạch 9 đến 13 (timecode vào, OSC, nhiều thiết bị âm thanh, video), kế hoạch 14 (vòng lặp A–B) và kế hoạch 15 (đồng hồ mức). Nguồn là tài liệu công khai của CuePoints, đọc ngày 2026-12-15, mô tả lại bằng lời của dự án. "Không nêu" nghĩa là các trang đã đọc không nói tới.
+Phạm vi: các màn hình của kế hoạch 3 (`docs/superpowers/plans/2026-12-15-app-shell-and-project.md`), làm mới ngày 2026-12-17 cho các kế hoạch 5 đến 7 (phát âm thanh, timecode ra, chạy show), rồi cho các kế hoạch 9 đến 13 (timecode vào, OSC, nhiều thiết bị âm thanh, video), kế hoạch 14 (vòng lặp A–B) và kế hoạch 15 (đồng hồ mức), và ngày 2026-12-18 cho kế hoạch 18 (tiếng của khe Media 2 và Media 3). Nguồn là tài liệu công khai của CuePoints, đọc ngày 2026-12-15, mô tả lại bằng lời của dự án. "Không nêu" nghĩa là các trang đã đọc không nói tới.
 
 Trạng thái: `giống`, `khác có chủ ý`, `giả định` (họ không nêu, Cuebo tự chọn; ghi ở `docs/known-differences.md`), `về sau` (giai đoạn ở `docs/roadmap.md`; nếu roadmap chưa xếp thì ghi là chưa xếp). Các dòng từng ghi `kế hoạch 4` đã cập nhật theo bản đã xây ngày 2026-12-16; chi tiết ở `docs/parity/cue.md`.
 
@@ -44,7 +44,7 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Thả nhiều file vào danh sách, mỗi file một track | Có [tracks] | Có, theo thứ tự tên file | giống |
 | Tên track lấy từ tên file | Có [tracks] | Có, bỏ phần mở rộng | giống |
 | Kéo để đổi thứ tự, số tự đánh lại | Có [tracks] | Có | giống |
-| Ba khe media mỗi track (chính, phụ 1, phụ 2), nhận âm thanh hoặc video | Có [tracks] | File dự án có đủ ba khe, và từ phiên bản 6 khe phụ có offset (giây) và ẩn hiện. Kế hoạch 13: khe chính là nhạc, hai khe phụ chỉ nhận video (mp4, m4v, webm, mov), video luôn tắt tiếng; âm thanh ở khe phụ để kế hoạch sau. Hộp track có Video 1, Video 2 (offset, ẩn hiện), vùng video và cửa sổ video đã có trong mã, chưa thử trên máy thật | khác một phần |
+| Ba khe media mỗi track (chính, phụ 1, phụ 2), nhận âm thanh hoặc video | Có [tracks] | File dự án có đủ ba khe, và từ phiên bản 6 khe phụ có offset (giây) và ẩn hiện. Khe chính là nhạc và bắt buộc. Từ kế hoạch 18, hai khe phụ là **Media 2** và **Media 3** (trước là Video 1, Video 2), nhận file âm thanh (wav, mp3, flac, m4a, aac, ogg) hoặc video (mp4, m4v, mov, webm); tiếng của chúng phát cùng nhạc, cộng vào Track Audio, mỗi khe có offset, thanh âm lượng, **Mute** và (với video) **Show**; file dự án phiên bản 8 có `gainDb` và `muted`. Vùng video và cửa sổ video (kế hoạch 13), tiếng của khe phụ: có trong mã, chưa thử trên máy thật | khác một phần |
 | Media có LTC ghi sẵn (striped media): hỏi khi thêm file | Có [tracks] [timecode] | Có: khi thêm file âm thanh, hỏi một câu cho cả lượt "Media này có LTC ghi sẵn không?", mặc định "Không có LTC". "Có LTC" mở hộp nhiều dòng đặt frame rate, offset và tách kênh LTC khỏi nhạc, dạng sóng và file xuất, trong một bước undo; nếu đã chọn "Không có" mà bộ dò vẫn thấy LTC thì chi tiết track hiện một dòng báo | giống |
 | Cuebo có phát lại LTC có sẵn trong file | Không nêu | Không: LTC, MTC và Art-Net luôn được tạo từ offset của track | giả định |
 | Rate của LTC trong file | Không nêu | Nhận 24, 25, 29.97 DF, 30; 23.976 và 29.97 không drop chỉ được báo, không tự đổi | giả định |
@@ -85,7 +85,7 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Bấm vào waveform để đưa kim tới | Không nêu | Có, bắt vào biên khung | giả định |
 | Bấm đúp thước để vừa khít cả track | Không nêu | Có | giả định |
 | Timeline Breakdown | Có, menu Tools, Cmd+T [playback] | Có, Mod+T; thay chỗ phần thông tin track | giống |
-| Chế độ căn media (Cmd+L) | Có [tracks] | Có (kế hoạch 16): Media Line-Up, Ctrl+L (Cmd+L trên Mac) hay Tools › Media Line-Up (cả trong menu Tools trên macOS, ở đó mục có dấu chọn khi đang bật và ghi phím đang đặt, đổi theo Cài đặt); mỗi khe video một làn dưới dạng sóng, kéo thanh để đổi offset, bắt vào khung (Shift: 1 ms), Esc huỷ, một bước undo, offset −3600..3600 s; Show Mode khoá việc kéo; chưa cân âm lượng giữa các khe | khác một phần |
+| Chế độ căn media (Cmd+L) | Có [tracks] | Có (kế hoạch 16): Media Line-Up, Ctrl+L (Cmd+L trên Mac) hay Tools › Media Line-Up (cả trong menu Tools trên macOS, ở đó mục có dấu chọn khi đang bật và ghi phím đang đặt, đổi theo Cài đặt); mỗi khe video một làn dưới dạng sóng, kéo thanh để đổi offset, bắt vào khung (Shift: 1 ms), Esc huỷ, một bước undo, offset −3600..3600 s; Show Mode khoá việc kéo; từ kế hoạch 18 mỗi làn của Media 2, Media 3 vẽ dạng sóng của tiếng, có thanh âm lượng và nút **M** (tắt tiếng), mỗi thay đổi một bước undo | khác một phần |
 
 ## Thanh điều khiển phát
 
