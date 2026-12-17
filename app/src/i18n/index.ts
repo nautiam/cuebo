@@ -21,5 +21,11 @@ export function initI18n(language: Language): typeof i18n {
     interpolation: { escapeValue: false },
     initAsync: false,
   });
+  // A screen reader picks its voice from the page's lang.
+  const tell = (lng: string) => {
+    document.documentElement.lang = lng;
+  };
+  tell(i18n.language);
+  i18n.on("languageChanged", tell);
   return i18n;
 }
