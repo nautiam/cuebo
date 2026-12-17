@@ -5,9 +5,11 @@
 
 mod decode;
 mod encode;
+mod syntax;
 
 pub use decode::{decode, DecodeError};
 pub use encode::{encode, EncodeError};
+pub use syntax::{parse_cell, CellError, CellErrorKind, MAX_CELL_CHARS};
 
 /// The longest packet, written or read.
 pub const MAX_PACKET: usize = 1024;
