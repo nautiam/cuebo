@@ -46,7 +46,7 @@ Còn sớm, chưa dùng cho show được. Ứng dụng chưa có bản phát h�
 | Tự mở lại thiết bị âm thanh bị mất khi được cắm lại: với khe 1, phát dừng và thiết bị được mở lại ở chỗ đã dừng, không tự phát tiếp; các khe LTC và đầu vào LTC cũng tự mở lại | Đã có trong mã; chưa thử trên máy Windows và Mac thật |
 | Kim phát, timecode và cue chạy tiếp khi mất thiết bị của khe 1, và nhạc vào lại đúng chỗ | Đang làm |
 
-Việc sắp làm nằm ở [lộ trình](docs/roadmap.md).
+Việc sắp làm nằm ở [lộ trình](docs/roadmap.md) (tiếng Anh).
 
 ## Dùng thử
 
