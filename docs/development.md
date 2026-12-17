@@ -137,6 +137,35 @@ pnpm --dir app exec biome check --write .
 Nothing yet tests the built app through a real window. Before a release, the app has
 to be operated by hand on each system.
 
+### Tests that hold under load
+
+CI runners and a dev machine can be very busy. A test must not count on something being
+done within a set time.
+
+- **Wait for a condition, with a wide limit,** instead of sleeping a fixed time:
+  `waitFor` in the interface, a loop with a deadline in Rust.
+
+  ```rust
+  let until = Instant::now() + Duration::from_secs(10);
+  while still_held() {
+      assert!(Instant::now() < until);
+      thread::sleep(Duration::from_millis(1));
+  }
+  ```
+
+- **After a click that starts work in the background, wait until the screen is ready
+  again** before the next click. A button clicked while it is still disabled does nothing:
+  `await waitFor(() => expect(button.disabled).toBe(false))`.
+- **Fake only the timers the test needs.** `vi.useFakeTimers()` fakes
+  `requestAnimationFrame` too, so advancing the clock runs every frame of a drawing loop:
+  ten minutes of them took seconds under load. Use
+  `vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })`.
+- **Before changing a file or another resource that a thread may still hold, wait for the
+  thread to let go of it**, as in the loop above, which waits for the reader of a stream to
+  release its cache before the test damages the file.
+- **Run the checks one after another**, as listed in [Checks](#checks); on a small
+  machine, do not run Vitest and `cargo test` at the same time.
+
 ## CI
 
 `.github/workflows/ci.yml` runs on every push and pull request.
