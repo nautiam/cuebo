@@ -12,16 +12,35 @@ const playing: VideoClockInput = {
   receivedAtMs: 0,
 };
 
+// The frames asked for and not cancelled, in order; `shift()` runs the next one.
 let frames: FrameRequestCallback[] = [];
+let pending = new Map<number, FrameRequestCallback>();
+let nextId = 0;
 
 beforeEach(() => {
   initI18n("en");
-  frames = [];
+  pending = new Map();
+  nextId = 0;
+  const queue = {
+    get length() {
+      return pending.size;
+    },
+    shift() {
+      const [first] = pending.entries();
+      if (!first) return undefined;
+      pending.delete(first[0]);
+      return first[1];
+    },
+  };
+  frames = queue as unknown as FrameRequestCallback[];
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
-    frames.push(callback);
-    return frames.length;
+    nextId += 1;
+    pending.set(nextId, callback);
+    return nextId;
   });
-  vi.stubGlobal("cancelAnimationFrame", () => {});
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => {
+    pending.delete(id);
+  });
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
 });
@@ -118,4 +137,63 @@ test("each frame follows the clock it is given, with the offset", () => {
   act(() => frames.shift()?.(0));
   expect(element()?.currentTime).toBeCloseTo(8, 2);
   expect(box(container).dataset.black).toBeUndefined();
+});
+
+// Runs `count` animation frames, `stepMs` apart on Date.now.
+function runFrames(count: number, start: { ms: number }, stepMs = 1000 / 60) {
+  for (let i = 0; i < count; i += 1) {
+    start.ms += stepMs;
+    const next = frames.shift();
+    act(() => next?.(start.ms));
+  }
+}
+
+test("after a playback error the loop stops, and a new address starts it again", () => {
+  const clockAt = { ms: 1_000_000 };
+  vi.spyOn(Date, "now").mockImplementation(() => clockAt.ms);
+  const play = vi.mocked(HTMLMediaElement.prototype.play);
+  const props = {
+    name: "a.mp4",
+    offsetSeconds: 0,
+    trackSeconds: 60,
+    clock: () => ({ ...playing, receivedAtMs: clockAt.ms }),
+  };
+  const { rerender } = render(<VideoPicture url="http://127.0.0.1:4000/t/x/aux1?v=1" {...props} />);
+  runFrames(3, clockAt);
+  expect(play).toHaveBeenCalled();
+  fireEvent.error(element() as HTMLVideoElement);
+  play.mockClear();
+  runFrames(10, clockAt);
+  expect(play).not.toHaveBeenCalled();
+  expect(frames).toHaveLength(0);
+  rerender(<VideoPicture url="http://127.0.0.1:4000/t/x/aux1?v=2" {...props} />);
+  runFrames(3, clockAt);
+  expect(play).toHaveBeenCalled();
+});
+
+test("while the music stands still the element is checked only now and then", () => {
+  const clockAt = { ms: 1_000_000 };
+  vi.spyOn(Date, "now").mockImplementation(() => clockAt.ms);
+  const paused = vi.spyOn(HTMLMediaElement.prototype, "paused", "get").mockReturnValue(true);
+  const still = { ...playing, status: "paused" as const, positionSamples: 480000 };
+  const at = { input: still };
+  render(
+    <VideoPicture
+      url="http://127.0.0.1:4000/t/x/aux1?v=1"
+      name="a.mp4"
+      offsetSeconds={0}
+      trackSeconds={60}
+      clock={() => ({ ...at.input, receivedAtMs: clockAt.ms })}
+    />,
+  );
+  runFrames(2, clockAt);
+  expect(element()?.currentTime).toBeCloseTo(10, 2);
+  paused.mockClear();
+  runFrames(60, clockAt);
+  // About one check every 250 ms in a second of 60 frames.
+  expect(paused.mock.calls.length).toBeLessThanOrEqual(5);
+  // A seek while stopped is followed at the next frame.
+  at.input = { ...still, positionSamples: 1_440_000 };
+  runFrames(1, clockAt);
+  expect(element()?.currentTime).toBeCloseTo(30, 2);
 });

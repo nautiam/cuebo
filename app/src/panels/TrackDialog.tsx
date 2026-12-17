@@ -11,7 +11,7 @@ import { forgetMedia } from "../project/mediaCache";
 import { useSession } from "../project/session";
 import { useServices } from "../services";
 import { useSettings } from "../settings/store";
-import { useShowMode } from "../show/showMode";
+import { editsLocked, useShowMode } from "../show/showMode";
 import { rateOptionLabel } from "../timecode/labels";
 import {
   FRAME_RATES,
@@ -126,6 +126,8 @@ function TrackForm({ track }: { track: Track | undefined }) {
   // Hands back the edited track's id, or null when a field holds a refused value.
   const apply = (): string | null => {
     if (!offset.ok || preRoll === null || !videosValid) return null;
+    // The store refuses the edit in Show Mode; then no picked path may be trusted either.
+    if (editsLocked()) return null;
     const timing = { frameRate, offsetFrames: offset.value, preRollSeconds: preRoll };
     const store = useDocument.getState();
     if (!track) {

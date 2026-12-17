@@ -256,7 +256,9 @@ and is moved to follow the position the engine reports. In the code today:
 - `app/src/video/sources.ts`, `useVideoServing`: asks the backend to serve the file of every
   video slot of the open project (`serveVideo`), and stops serving a slot whose file is
   removed (`unserveVideo`). A path that was not found when the project opened is never
-  handed over. Opening a project clears the table, as the shell forgets its own then. The page
+  handed over. Opening a project clears the table, as the shell forgets its own then; closing
+  to the start screen and starting a new project clear it too, and first ask the shell to
+  forget its own (`clearVideos`, `video_clear`), since only the page knows of those. The page
   only plays the address `serveVideo` gives back.
 - `app/src/video/VideoView.tsx`: one `<video muted playsInline>` per shown slot. On every
   animation frame it reads the transport, asks `videoTarget` and `correction`, and seeks,
@@ -272,7 +274,7 @@ Linux; the project owner chose this server for all three on 17 December.
   `http://127.0.0.1:<port>/<token>/<trackId>/<slot>?v=<n>`: no path in it, the track id
   encoded. `v` goes up on each registration, so that the web view does not keep an old copy.
   The call is refused with `io` when the server could not start, and with `invalid` for a file
-  that is not a video. `video_unserve` forgets a slot.
+  that is not a video. `video_unserve` forgets a slot, and `video_clear` every slot.
 - The port is chosen by the system at start-up, and the token, 128 bits from the system's
   random source, is made fresh at each start.
 - Without a `Range` header the whole file is sent, in pieces of 64 KiB; with one, the part
@@ -344,7 +346,8 @@ untrusted input.
   - At most 16 connections are open at once, and a silent one is closed after 15 seconds.
   - Tauri's `asset:` scheme stays off, and there is no scheme of Cuebo's own.
 
-  Opening another project forgets every registered video.
+  Opening another project forgets every registered video, on its own; closing to the start
+  screen and starting a new project forget them through `video_clear`.
 - **No network path chosen by a file (Windows).** Opening a path such as
   `\\server\share\file` makes Windows log in to that server, which hands over the
   user's password hash. So a media path on a share is only tried when the project file

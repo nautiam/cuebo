@@ -123,6 +123,16 @@ export function createLifecycle(backend: Backend) {
     return pendingAnswer;
   }
 
+  // The shell forgets on its own only when a project opens. Waited for, so that it cannot
+  // forget a video of the next project served meanwhile; a failure stops nothing.
+  async function forgetVideos(): Promise<void> {
+    try {
+      await backend.clearVideos();
+    } catch (reason) {
+      console.error("video_clear", reason);
+    }
+  }
+
   /** Without a template, the project starts with the default cue types. */
   async function startNew(template?: string): Promise<boolean> {
     if (!(await confirmDiscard())) return false;
@@ -139,6 +149,7 @@ export function createLifecycle(backend: Backend) {
         return false;
       }
     }
+    await forgetVideos();
     clearMediaCache();
     clearVideoSources();
     useDocument.getState().reset(document, true);
@@ -182,6 +193,7 @@ export function createLifecycle(backend: Backend) {
 
   async function closeToStart(): Promise<boolean> {
     if (!(await confirmDiscard())) return false;
+    await forgetVideos();
     clearMediaCache();
     clearVideoSources();
     useDocument.getState().reset(
