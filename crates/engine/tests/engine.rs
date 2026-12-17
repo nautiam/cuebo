@@ -628,8 +628,8 @@ fn clear_cache_empties_the_folder_the_engine_was_given() {
     let dir = tempfile::tempdir().unwrap();
     let cache = dir.path().join("cache");
     std::fs::create_dir_all(&cache).unwrap();
-    std::fs::write(cache.join("a.pcm"), [0u8; 700]).unwrap();
-    std::fs::write(cache.join("b.pcm"), [0u8; 300]).unwrap();
+    std::fs::write(cache.join("00000000000000aa.pcm"), [0u8; 700]).unwrap();
+    std::fs::write(cache.join("00000000000000bb.pcm"), [0u8; 300]).unwrap();
     let engine = Engine::start_with_devices(
         Arc::new(cuebo_engine::load_media),
         cuebo_engine::system_devices(),
@@ -641,4 +641,39 @@ fn clear_cache_empties_the_folder_the_engine_was_given() {
     assert_eq!(engine.clear_cache().unwrap(), 0);
     std::fs::remove_dir(&cache).unwrap();
     assert_eq!(engine.clear_cache().unwrap(), 0);
+}
+
+#[test]
+fn an_engine_without_a_cache_folder_clears_nothing() {
+    let (engine, _) = start(None);
+    assert_eq!(engine.clear_cache().unwrap(), 0);
+}
+
+#[test]
+fn a_lower_cache_cap_takes_effect_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    for (n, hours) in [(1u8, 3u64), (2, 2), (3, 1)] {
+        let path = cache.join(format!("{:016x}.pcm", n));
+        std::fs::write(&path, [0u8; 600]).unwrap();
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(std::time::SystemTime::now() - Duration::from_secs(hours * 3600))
+            .unwrap();
+    }
+    let engine = Engine::start_with_devices(
+        Arc::new(cuebo_engine::load_media),
+        cuebo_engine::system_devices(),
+        StreamConfig::new(cache.clone()),
+        |_| {},
+    );
+    assert_eq!(engine.set_cache_cap(10_000).unwrap(), 0);
+    assert_eq!(engine.set_cache_cap(1000).unwrap(), 1200);
+    let left: Vec<_> = std::fs::read_dir(&cache)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(left, [std::ffi::OsString::from(format!("{:016x}.pcm", 3))]);
+    let (memory_only, _) = start(None);
+    assert_eq!(memory_only.set_cache_cap(0).unwrap(), 0);
 }
