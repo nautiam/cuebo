@@ -3897,9 +3897,23 @@ impl Control {
             Kind::DefaultOutput if self.slot_1_waits() && self.chosen == Some(None) => {
                 self.slot_1_found(found)
             }
-            Kind::DefaultOutput | Kind::Input => {}
+            Kind::Input => {
+                if self.lost_input().as_deref() == Some(found.wanted.as_str()) {
+                    if let Some(chase) = &mut self.chase {
+                        chase.source.reopen(&found.device);
+                    }
+                }
+            }
+            Kind::DefaultOutput => {}
         }
         self.publish_status();
+    }
+
+    fn lost_input(&self) -> Option<String> {
+        let source = &self.chase.as_ref()?.source;
+        (source.problem() == Some(InputProblem::InputDevice))
+            .then(|| source.input_device())
+            .flatten()
     }
 
     fn slot_1_found(&mut self, found: Found) {
@@ -3934,6 +3948,7 @@ impl Control {
         }
         wanted.default_output =
             self.held_found.is_none() && self.slot_1_waits() && self.chosen == Some(None);
+        wanted.inputs.extend(self.lost_input());
         if self.watch_sent.as_ref() == Some(&wanted) {
             return;
         }
