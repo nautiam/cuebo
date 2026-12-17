@@ -7,6 +7,7 @@ use timecode::ltc::{dbfs_to_amplitude, render_ltc, DEFAULT_LTC_LEVEL_DBFS};
 use timecode::{frame_at_sample, sample_at_frame, FrameRate};
 
 use crate::media::Media;
+use crate::meter::Meter;
 use crate::route::{default_routing, mix, ChannelSource, MAX_CHANNELS};
 
 /// A device buffer is rendered in blocks of at most this many frames.
@@ -129,6 +130,7 @@ pub struct Core {
     left: Vec<f32>,
     right: Vec<f32>,
     ltc: Vec<f32>,
+    meter: Option<Arc<Meter>>,
 }
 
 impl Core {
@@ -163,7 +165,13 @@ impl Core {
             left: vec![0.0; BLOCK_FRAMES],
             right: vec![0.0; BLOCK_FRAMES],
             ltc: vec![0.0; BLOCK_FRAMES],
+            meter: None,
         }
+    }
+
+    /// What reaches each output channel is noted here, after the mix.
+    pub fn set_meter(&mut self, meter: Arc<Meter>) {
+        self.meter = Some(meter);
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -382,6 +390,9 @@ impl Core {
                 &self.right[..n],
                 &self.ltc[..n],
             );
+            if let Some(meter) = &self.meter {
+                meter.note_block(chunk, channels);
+            }
         }
     }
 

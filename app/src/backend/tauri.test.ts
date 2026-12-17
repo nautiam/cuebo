@@ -363,10 +363,10 @@ const filledByTauri = /^(?:AppHandle|State<|Window|WebviewWindow)/;
 function commands(): Map<string, string[]> {
   const handler = /generate_handler!\[([^\]]*)\]/.exec(source("../../src-tauri/src/lib.rs"));
   const registered = [
-    ...(handler?.[1] ?? "").matchAll(/\b(commands|audio|export|video)::(\w+)/g),
+    ...(handler?.[1] ?? "").matchAll(/\b(commands|audio|export|video|meter)::(\w+)/g),
   ].map(([, module, name]) => `${module}::${name}`);
   const found = new Map<string, string[]>();
-  for (const module of ["commands", "audio", "export", "video"]) {
+  for (const module of ["commands", "audio", "export", "video", "meter"]) {
     const rust = source(`../../src-tauri/src/${module}.rs`);
     for (const [, name, params] of rust.matchAll(/pub (?:async )?fn (\w+)\(([^)]*)\)/g)) {
       if (!registered.includes(`${module}::${name}`)) continue;
@@ -399,6 +399,7 @@ test("every new command is called with the argument names the shell expects", ()
   expect(sent.get("midi_input_ports")).toEqual([]);
   expect(sent.get("engine_stop_chasing")).toEqual([]);
   expect(sent.get("osc_set_events")).toEqual(["events", "trackId"]);
+  expect(sent.get("meter_watch")).toEqual(["on"]);
   for (const name of [
     "audio_devices",
     "midi_ports",
@@ -575,6 +576,33 @@ test("passes transport and status events to the handlers", async () => {
   events.handlers.get("engine://status")?.({ payload: status });
   expect(onStatus).toHaveBeenCalledWith(status);
   expect(onState).toHaveBeenCalledTimes(1);
+});
+
+test("meters are watched with meter_watch and heard from meter://levels", async () => {
+  const audio = audioPort();
+  vi.mocked(invoke).mockClear();
+  vi.mocked(invoke).mockResolvedValueOnce(undefined);
+  await audio.watchMeters(true);
+  expect(invoke).toHaveBeenLastCalledWith("meter_watch", { on: true });
+  vi.mocked(invoke).mockRejectedValueOnce("command meter_watch not allowed");
+  await expect(audio.watchMeters(false)).rejects.toEqual({
+    code: "io",
+    message: "command meter_watch not allowed",
+  });
+  const heard = vi.fn();
+  const stop = audio.onMeters(heard);
+  expect(listen).toHaveBeenCalledWith("meter://levels", expect.any(Function));
+  const slots = [
+    { slot: 1, live: true, peaks: [0.5, 0.1235] },
+    { slot: 2, live: false, peaks: [] },
+  ];
+  events.handlers.get("meter://levels")?.({ payload: { slots } });
+  expect(heard).toHaveBeenCalledWith(slots);
+  events.handlers.get("meter://levels")?.({ payload: { slots: [] } });
+  expect(heard).toHaveBeenLastCalledWith([]);
+  stop();
+  await vi.waitFor(() => expect(events.unlisten.get("meter://levels")).toHaveBeenCalledTimes(1));
+  expect(heard).toHaveBeenCalledTimes(2);
 });
 
 test("stops listening when unsubscribed, even before listen resolves", async () => {

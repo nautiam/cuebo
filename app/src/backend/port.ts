@@ -687,6 +687,17 @@ export interface AudioPort {
   onOscCommand(handler: (command: OscCommand) => void): () => void;
   /** Every track of the show, so the engine can name the one incoming timecode belongs to. */
   setTracks(tracks: EngineTrack[]): void;
+  /** Levels come about 30 times a second while on; off, they stop. */
+  watchMeters(on: boolean): Promise<void>;
+  onMeters(listener: (slots: SlotLevels[]) => void): () => void;
+}
+
+/** The peak of each output channel of a device slot since the last report, linear (1 is 0 dBFS). */
+export interface SlotLevels {
+  slot: 1 | 2 | 3;
+  /** false when the slot runs on the silent clock or its device is not open yet. */
+  live: boolean;
+  peaks: number[];
 }
 
 export interface Backend {

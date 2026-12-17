@@ -27,6 +27,7 @@ import {
   type ProjectDocument,
   SEMICOLON_REFUSED,
   type Settings,
+  type SlotLevels,
   type Table,
   type TableWriteOptions,
   type TemplateType,
@@ -181,6 +182,9 @@ const engine: AudioPort = {
     call<{ refused: number }>("osc_set_events", { trackId, events }),
   onOscCommand: (handler) => subscribe("osc://command", handler),
   setTracks: (tracks) => send("engine_set_tracks", { tracks }),
+  watchMeters: (on) => call<void>("meter_watch", { on }),
+  onMeters: (handler) =>
+    subscribe<{ slots: SlotLevels[] }>("meter://levels", ({ slots }) => handler(slots)),
 };
 
 const projectFilter = () => [{ name: i18n.t("dialogs.projectFilter"), extensions: ["cuebo"] }];
