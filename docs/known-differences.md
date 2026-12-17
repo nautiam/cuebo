@@ -63,6 +63,7 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Switching to the whole project | a type is hidden when it was hidden on every track |
 | A new track (per track) | hides what the selected track hides; with no track selected, every type shows. A new cue type shows on every track |
 | Reset Type Visibility to Used Types | sets the whole list again: per track, each track shows the types it has cues of and hides the others; for the whole project, the types some track has cues of show and the others are hidden; one undo step |
+| Copy Type Visibility to All Tracks | per track only, from the selected track: every track hides and shows what it does; one undo step, no key |
 | Deleting a cue type | deletes its cues too, after asking with their count; a locked type must be unlocked first |
 | A second cue of the same type on the same frame | selects the cue already there instead |
 | Dropping a cue in the pre-roll | the cue goes on the first frame of the music |
@@ -150,7 +151,9 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Reaper markers (CSV): the layout | the columns `#`, `Name`, `Start`, `End`, `Length`, with `Start` as `m:ss.mmm` from the start of the music (no offset, no pre-roll) and `End` and `Length` empty; worked out from the screenshot of the Region/Marker Manager in REAPER's User Guide (v7.86), and not yet tried on REAPER itself; no byte order mark |
 | ChamSys MagicQ (CSV): the layout | a header line `Timecode,Name,Comment,Options`, then `hh:mm:ss.cc` (the offset added, hundredths of a second as `floor(frames × 100 / nominal fps)`), the name (number and label, 15 bytes at most, cut between characters), the comment (full name and note, 159 bytes at most) and an empty cell; times in order; no byte order mark; measured by importing into MagicQ 1.9.8.3 in Demo Mode on Linux |
 | ChamSys MagicQ (CSV): the frames-to-hundredths conversion | `floor(frames × 100 / nominal fps)`. Measured: MagicQ turns hundredths back into frames by rounding half up, so the original frame comes back, and 25 fps cues ran on the right frame with MagicQ's Timecode Simulator. Not tried: a Frame Type other than EBU 25 (locked in Demo Mode) and live timecode. A show that crosses 24:00:00 is written in wrapped order, so the stack order is not the play order |
-| Longest track that can be played | 90 minutes; the music is held in memory |
+| Longest track that can be played | 4 hours; a longer one is refused, naming the limit. Up to 90 minutes the music is held in memory; a longer track is read once into a cache on disk and plays from there |
+| The cache of long tracks | the `pcm-cache` folder in Cuebo's data folder; 20 GB at first (1 to 1024 GB, of 1024³ bytes); the files used least recently go first, never those of the loaded track and the next one; a track larger than the limit is still cached, and the cache is then over it |
+| The cache: when a track is read again | when its audio file has another path, size or modification date, when the LTC channels taken out of the music change, when the device runs at another sample rate, or when a reading was cut short (another track selected, Cuebo closed), which starts it again from the beginning |
 
 ## Timecode in
 
@@ -185,12 +188,35 @@ CuePoints' public documentation is the model. These are where Cuebo differs, and
 chose.
 
 - **Only UDP.** There is no TCP and no SLIP.
-- **Nothing is sent back.** Cuebo does not report its position or its state to the sender of a
-  command, nor whether the A–B loop is on.
+- **Status goes to the destinations, named `/cuebo/<group>/state`.** With **Send status** on,
+  every destination of this computer gets `/cuebo/transport/state`, `/cuebo/volume/state`,
+  `/cuebo/chase/state` and `/cuebo/abloop/state`, where CuePoints names its messages
+  `/status/...`. They go when they change, at most once in 100 ms for each address, with no
+  1 Hz beat. There is no recording, loop or connection status, and the position is not
+  reported.
+- **Only `ping` and `version` are answered.** The answer goes straight from the listening
+  port to the source address and port of the question, whatever Send OSC and Mute OSC say. A
+  bundle gets one answer, for its first question. A `version` that carries an argument is
+  taken for an answer and dropped, so that two Cuebos do not answer each other for ever. A
+  question from a multicast or broadcast address gets no answer. Nothing else goes back to the
+  sender of a command, and no command asks for the status.
+- **Status needs Send OSC on and Mute OSC off.** It goes to every destination from the port
+  the cues send from. The whole set (the loop's state and the three others) goes again when
+  Send status is ticked, Send OSC is turned on, a destination is added or its address, port
+  or interface changes, Mute OSC is turned off, or a failed destination is tried again; a new
+  offset alone sends nothing. A message the shell refuses is not tried again until the next
+  change, as for the loop's state.
 - **The commands start with `/cuebo/`**, where CuePoints' start with `/cuepoints/`. The groups
-  transport, cue and track are there, with `/cuebo/chase/stop`, and the A–B loop as
-  `/cuebo/abloop` (on or off) and `/cuebo/abloop/set` (A and B in seconds). CuePoints' volume,
-  recording, label and system groups are not.
+  transport, cue, track, volume, label and system are there, with `/cuebo/chase/stop`,
+  `/cuebo/project/save`, and the A–B loop as `/cuebo/abloop` (on or off) and
+  `/cuebo/abloop/set` (A and B in seconds). CuePoints' recording group is not.
+- **The volume scale is Cuebo's own.** CuePoints gives a scale of 0 to 255 and does not say
+  how it maps to the sound. Cuebo makes it even in dB: `dB = −60 + 60 × v / 255`, so 0 is off
+  and 255 is 0 dB.
+- **`/cuebo/label/show` and `/cuebo/label/hide` switch the Notes Overlay**, the text over the
+  video.
+- **`/cuebo/cue/goto` by label.** Cuebo looks for the cue number first, then for the label,
+  ignoring capitals. CuePoints matches the label exactly and takes the last cue that matches.
 - **Show Mode and a chase ignore the loop's commands.** The other commands work in Show Mode.
 - **Cuebo does not run COMMAND.** As in CuePoints, it is a text for the receiving console. It
   goes into the CSV file, and `{Command}` puts it into a message.
@@ -225,11 +251,9 @@ chose.
 - Media Line-Up has no balance of the sound between the slots: it only moves the videos,
   which are silent.
 - No NDI: video goes to a screen of the computer, through the video window, and nowhere else.
-- No command copies which cue types are shown from one track to the others.
 - No XML import, and no export to grandMA, Eos, Hog 4 or Avolites.
-- The macOS menu has no items for the new cue commands (import, export, templates), nor for **Tools > Enable Note Overlay**, **Tools > Media Line-Up** and **Window > Video Window**; they are in the project menu, in the buttons at the top of the track list, and on their keys.
+- In the macOS menu, an item shows no key the menu cannot name: a punctuation key (such as `,`), since the menu names a key by where it sits and the keymap by the character it types, Space, or a key past F12.
 - The window cannot be made narrower than 1024 × 640.
-- At the deepest zoom the waveform is drawn in steps of 256 samples.
 - The builds are not signed, so Windows and macOS warn before the first run.
 - No ASIO on Windows.
 - CuePoints has up to three device slots, and the music can play on any of them. In Cuebo the
@@ -240,8 +264,15 @@ chose.
 - When the music stops, the LTC on slot 2 or 3 can run on past the stopping point by up to
   half a frame. Slot 1 stops the LTC with the music at the same sample, as now.
 - The level meters show the output only: no meter for the audio inputs, none while an audio file is exported, and no loudness (LUFS) or RMS.
-- No OSC message reports the A–B loop's state.
 - LTC that runs backwards in a file is not recognised. 23.976 and 29.97 without drop-frame are reported but not set, because Cuebo has no such frame rate.
-- A track longer than 90 minutes cannot be played: the whole track is held in memory while it plays. While a track plays the next one is held too, so two long tracks in a row take twice the memory.
+- A track longer than 4 hours cannot be played. A track longer than 90 minutes cannot be played until it is read into the cache, which takes a while (*Preparing music… 42%*), and starts again from the beginning if it was cut short. A long next track that is not ready at the change makes Cuebo wait there until it is, then play; Pause cancels that wait, and the track does not start by itself. A next track left half read goes on reading in the background, one at a time, and picks up where it was when it is loaded again.
+- With two copies of Cuebo open at once, **Clear cache** in one can spoil a cache that the other is making, since it removes half-written files however new they are. Do not open two copies at once.
+- While chasing timecode from another machine, a long track can be silent for a moment after a large jump, for as long as the disk takes (not measured yet), and the bar says *Music dropped out: the disk could not keep up*: while the incoming timecode drives, Cuebo does not wait for the music to be read from the disk.
+- A seek, Go to Cue or an OSC command in a long track waits for the music, up to 250 ms; meanwhile the music, the playhead and the timecode go on from where they were, then jump together. A seek stops waiting as soon as a newer one comes, so a drag on the ruler is never held back and ends where you let go. Past 250 ms the jump goes ahead and the music is silent until it is read, with the dropout notice. The A–B loop keeps the music from A on at hand.
+- A file that does not give its length (some MP3, FLAC, Ogg or AAC files) cannot go to the cache, so it plays only from memory, up to 90 minutes; a longer one is refused, after being read up to that point, with *the file does not give its length and is longer than 90 minutes: save it again as FLAC*.
+- A WAV file larger than 4 GB (RF64) cannot be read yet. Use FLAC for a track that long.
+- An exported audio file with LTC also stops at 4 GB, the most a WAV file can hold: an export that would pass it is refused and leaves no file. With two channels that is about 4 hours at 48 kHz and about 2 hours at 96 kHz.
+- The cache knows a file by its modification date. On a FAT32 drive (and maybe exFAT, depending on the system), which keeps dates in local time, a change of time zone or of daylight saving time makes the cache be read again. FAT32 keeps dates to 2 seconds only, so a file replaced within 2 seconds by another of the same size could keep the old cache.
+- With Cuebo's data folder on a FAT32 drive, a cache over 4 GiB (about 3.1 hours at 48 kHz) cannot be written, and the track says *the cache file is too large for the disk it is on*.
 - No timecode that runs on through all the tracks without jumping: at each change it goes to the next track's offset.
 - The shortcut that opens Settings on Audio Output (Mod+Shift+,) cannot be reassigned, like the other shortcuts with Ctrl or Cmd.

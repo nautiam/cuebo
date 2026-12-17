@@ -244,6 +244,10 @@ the view there.
 While a track plays, the view follows the playhead. If you scroll or zoom by hand, it
 stops following until the playhead comes back into view or you press Play again.
 
+Zoomed in far, the waveform shows the samples themselves, read from the file once the view
+stays still for a moment; at the deepest zoom it is a line through each sample. Until they
+arrive, and for a file whose samples cannot be read in place, it shows the coarser shape.
+
 ## Playback and the clock
 
 Play plays the selected track through the audio device chosen in
@@ -530,6 +534,96 @@ How to read it:
 In a build without the audio engine, such as the interface running in a browser, the meters
 say *No device* and do not move.
 
+### Long tracks
+
+*Not tried on real hardware yet.*
+
+A track can be up to 4 hours long. A track up to 90 minutes is held in memory while it plays,
+as before. A longer one is read once into a cache on disk, and plays from there, so it takes
+little memory.
+
+- **The first time.** While a long track is read into the cache, the bottom bar says
+  *Preparing music… 42%*, and **Play** is greyed out, with the same words when you point at
+  it, until the cache is ready. Reading a 4-hour file takes a while. If you select another
+  track or close Cuebo before it is done, the reading starts again from the beginning next
+  time.
+- **After that** the track plays from its cache at once, also after Cuebo is restarted. It is
+  read again only when its audio file changes (another file in its place, the file in another
+  place, or a new size or date), when the LTC channels taken out of the music change (see
+  [Files with LTC already in them](#files-with-ltc-already-in-them)), or when the audio
+  device runs at another sample rate.
+- **The next track.** A long next track is read into the cache as soon as this one is
+  loaded, more slowly once this one plays. Until the change the transport bar says *Next
+  track: preparing music… 42%*. If it is not ready when this track ends, Cuebo changes to it
+  and waits until the cache is ready, then plays. While it waits the button shows **Pause**:
+  pressing Pause (or Stop) cancels the waiting, and the track does not start by itself. A
+  Play or a Go pressed while a track is still being prepared works the same way.
+- **A next track left half read.** If you load that next track at once, or load another
+  track, its reading goes on in the background; only one such reading runs at a time.
+  Loading that track again, or making it the next track again, goes on from where the reading
+  was instead of from 0 %. Making a track with another file the next one, leaving no next
+  track, a change of sample rate or quitting Cuebo stops it. Before a show, select each long
+  track in turn and wait until it is ready.
+- **Where.** The cache is the `pcm-cache` folder in Cuebo's data folder
+  (`%APPDATA%\io.github.nautiam.cuebo\` on Windows,
+  `~/Library/Application Support/io.github.nautiam.cuebo/` on macOS,
+  `~/.local/share/io.github.nautiam.cuebo/` on Linux). It holds samples at the device's rate:
+  about 1.3 GB for each hour of music at 48 kHz, twice that at 96 kHz. The limit of 20 GB
+  holds about 15 hours at 48 kHz.
+
+**Settings > Audio Output** has a **Long tracks** group:
+
+- **Cache limit (GB)** is 20 at first, from 1 to 1024; a value outside goes to the nearest
+  end. A change applies at once. When the cache passes the limit, the files used least
+  recently go first; the loaded track and the next one are always kept. A track larger than
+  the limit is still read into the cache and plays, and the cache is then over its limit.
+- **Clear cache** removes every file of the cache but those of the loaded track and the next
+  one, and also the half-written files that a run of Cuebo quit while reading left behind,
+  however old they are. It then says *Removed 5.2 GB from the cache.*, *The cache was already
+  empty.*, or *The cache could not be cleared.*, with how many files could not be removed.
+
+When things go wrong:
+
+- **The disk cannot keep up.** If a part of the music is not read from the disk in time, that
+  part is silent, the playhead, the timecode (LTC, MTC, Art-Net) and the OSC cues run on
+  without a jump, and the music fades back in. The bottom bar says *Music dropped out: the
+  disk could not keep up*, until 5 seconds after the last dropout, in Show Mode too.
+- **The disk cannot be read.** A part of the cache that cannot be read sounds the same: it
+  is silent, and the bar says *Music dropped out: the disk could not keep up*. After three
+  failures in a row the bar says *Cannot play this track's audio file*; pointing at it gives
+  *the cache could not be read:* and the reason. The line goes by itself once the cache can
+  be read again. If it stays, click **Clear cache** and select the track again: its cache is
+  made anew.
+- **The disk is full.** When the cache cannot be written, Cuebo first removes every old cache
+  it does not need and tries again. If there is still not enough room, nothing half-written
+  is kept, and the bar says *Cannot play this track's audio file*; pointing at it gives the
+  reason, *not enough disk space for the cache*. Free some space on the disk that holds
+  Cuebo's data folder (not the disk of the music file), then select the track again.
+- **Old caches that cannot be removed.** The bar, and Settings > Audio Output, say *Some old
+  music caches could not be removed: the cache may be over its limit*; pointing at it gives
+  how many, or why the folder could not be read. Another program most often holds the files
+  (an antivirus on Windows), or the folder's permissions forbid it. The music still plays.
+  Close that program and click **Clear cache**: the line goes once nothing is left stuck.
+- **Longer than 4 hours.** Such a track is refused: the bar says *Cannot play this track's
+  audio file*, and pointing at it gives the reason, *longer than 4 hours*.
+- **A file that does not give its length.** Some files do not say how long they are: some
+  MP3 files, a FLAC file that does not record its count of samples, some Ogg and AAC files.
+  Such a file cannot go to the cache, so it plays only from memory, up to 90 minutes. A
+  longer one is refused, after Cuebo has read it up to that point, which takes a while: the
+  bar says *Cannot play this track's audio file*, and pointing at it gives *the file does not
+  give its length and is longer than 90 minutes: save it again as FLAC* (in English only).
+  Save it again as FLAC and point the track at the new file.
+
+**Moving the playhead in a long track.** A seek, **Go to Cue**, a cue picked in the list or
+an OSC command to a place whose music is not read yet waits for it, up to 250 ms: the music,
+the playhead, the timecode (LTC, MTC, Art-Net) and the OSC cues go on from where they were,
+then jump there together. A seek stops waiting as soon as a newer one comes, so a drag on the
+ruler is never held back, and it ends where you let go. If the music is not there after
+250 ms, the jump goes ahead anyway: the music is
+silent until it is read, and the bar says *Music dropped out: the disk could not keep up*.
+An [A–B loop](#ab-loop) keeps the music from A on at hand, so each lap comes back at A with
+no gap.
+
 ### Timecode
 
 **Settings > Timecode** has a group for each output.
@@ -578,8 +672,8 @@ say *No device* and do not move.
 
 ### Limits
 
-- A track longer than 90 minutes cannot be played yet: Cuebo keeps the whole track in
-  memory while it plays.
+- A track can be up to 4 hours long; one longer than 90 minutes plays from a cache on disk
+  (see [Long tracks](#long-tracks)).
 - The music plays on one audio device, slot 1. Slots 2 and 3 carry LTC only. There is no ASIO on Windows.
 
 ## Following timecode from another machine
@@ -644,6 +738,11 @@ clocks drift apart by a few milliseconds a minute, so when Cuebo is more than 2 
 away from the incoming position for half a second, it jumps to it. You may hear a small
 click at that moment. When the incoming timecode jumps by more than a frame and stays
 there, Cuebo jumps to it at once.
+
+With a [long track](#long-tracks) played from the cache, Cuebo does not wait for the music
+while the incoming timecode drives, so that it never falls behind the other machine. After a
+large jump the music can be silent for a moment, how long depending on the disk, and the bar
+says *Music dropped out: the disk could not keep up*.
 
 Cuebo follows on the selected track only and never changes track by itself. When
 the incoming timecode belongs to another track, the group says *Incoming timecode belongs
@@ -798,6 +897,10 @@ type that does not read is red there too.
 
 - **Send OSC** is off at first. A project that someone else made cannot send a thing until you
   turn it on here: destinations belong to your computer, never to the project file.
+- **Send status** is off at first. While **Send OSC** is on, it sends to every destination,
+  when they change, `/cuebo/abloop/state` (the A–B loop of the loaded track),
+  `/cuebo/volume/state` (OUT, 0–255), `/cuebo/transport/state` (1 while playing) and
+  `/cuebo/chase/state` (1 while chasing). See [Status messages](#status-messages).
 - **Destinations**, up to five, each with:
   - **Name**: not empty, not the name of another, and without `[` or `]`;
   - **IP address**: an IPv4 address, such as `192.168.1.50`;
@@ -831,7 +934,8 @@ works in Show Mode. **Restore Defaults** empties the section.
   source address of a UDP packet, so this is not a password or any kind of sign-in.
 - At first Cuebo listens on this computer only. When it listens on a network interface, use
   it only on a show network you trust.
-- The commands only drive playback and choose a cue or a track; they never edit the project.
+- The commands drive playback, choose a cue or a track, set the OUT volume, turn the Notes
+  Overlay on or off, and save the project to its own file; they never edit the project.
 - A project from someone else can hold OSC messages. While **Send OSC** is on, they go to the
   destinations set on this computer as soon as you press Play. Cuebo says so when the project
   opens (see below); if the project is not yours, read its OSC column first.
@@ -840,7 +944,9 @@ works in Show Mode. **Restore Defaults** empties the section.
 
 Cuebo takes these OSC messages. None of them changes the project, so they work in Show Mode
 too, except the two of the A–B loop, which Show Mode and a chase ignore. They do nothing while
-no project is open.
+no project is open, on the start screen, volume, label and save included; only the two of
+`/cuebo/system/` are answered at any time. Like the other commands, they do not wait for an
+open dialog.
 
 | Address | Argument | Does |
 |---|---|---|
@@ -856,20 +962,101 @@ no project is open.
 | `/cuebo/chase/stop` | none | Stop chasing |
 | `/cuebo/abloop` | none, or `0` / `1` (`false` / `true` too) | With none, turn the [A–B loop](#ab-loop) of the loaded track on or off; with `0` turn it off, with `1` on |
 | `/cuebo/abloop/set` | two numbers: A and B, in seconds from the start of the music, not negative | Set A and B of the loaded track's loop and turn it on; a B before A swaps them; both at or past the end of the track: ignored |
+| `/cuebo/volume/set` | a number from 0 to 255, whole or not; outside, the nearest end | Set the **OUT** volume (table below) |
+| `/cuebo/volume/adjust` | a number with a sign, whole or not, such as `10` or `-2.5`; held from −255 to 255 | Add it to the volume on the same 0–255 scale, held from 0 to 255 |
+| `/cuebo/label/show`, `/cuebo/label/hide` | none | Turn the [Notes Overlay](#notes-overlay) on or off, as **Tools > Enable Note Overlay** does |
+| `/cuebo/project/save` | none | Save the project to its file. Nothing is saved when the project has no file yet, such as a backup just opened (a line says *Not saved over OSC: the project has no file yet*), or while a save is under way (*Not saved over OSC: a save is under way*) |
+| `/cuebo/system/ping` | none; one is ignored | Answer `/cuebo/system/pong`, with no argument |
+| `/cuebo/system/version` | none | Answer `/cuebo/system/version` with the version of Cuebo as text, such as `"0.1.0"`. A `version` that carries an argument is an answer, not a question: it is dropped and counted, so that two Cuebos do not answer each other for ever |
 
 - A cue is found by its number first (5.0 is cue 5), then by its label. A cue of a type hidden
   on the selected track is not found. If there is none, a line says so.
-- Anything else is dropped and counted. No command turns Show Mode on or off, changes a
-  setting or edits the project. Cuebo sends nothing back.
+- Anything else is dropped and counted. No command turns Show Mode on or off or edits the
+  project, and only the volume and the Notes Overlay change a setting.
+- The two answers go back to the address and port the question came from, straight from the
+  port Cuebo listens on, whatever **Send OSC** and **Mute OSC** say. Only a question that
+  passed every filter is answered: **Allowed senders**, the limit below, and not sent by Cuebo
+  itself. A bundle gets one answer, for its first question; the questions after it are
+  dropped and counted. A question from a multicast or broadcast address gets no answer.
+  Nothing else is sent back to the sender of a command.
+- *Last command* in Settings > OSC shows `ping` or `version` for a question that is answered.
+  A question that gets no answer, such as one from a multicast or broadcast address or one
+  after the first of a bundle, does not show there and is counted as dropped.
 - At most 50 commands a second from one address are taken.
+
+The volume scale is even in dB: `dB = −60 + 60 × v / 255`, where 0 is off, as **OUT** at its
+lowest, and 255 is 0 dB. Some values:
+
+| Value | OUT |
+|---|---|
+| 255 | 0 dB |
+| 191 | −15.1 dB |
+| 128 | −29.9 dB |
+| 64 | −44.9 dB |
+| 0 | *Off* |
+
+- The sound changes at once. The setting is written to disk half a second after the last
+  volume message, so a fade by OSC does not write the file at every step.
+- A volume set by OSC keeps its decimals, and the bottom bar shows it with one decimal, such
+  as `-29.9 dB`; a whole number shows as before, such as `-6 dB`. At a level such as
+  −29.88 dB the slider's knob stands at the nearest step (−30) while the label says
+  `-29.9 dB`; dragging the slider goes back to steps of 1 dB.
+- **Restore Defaults** in Settings > Audio Output drops a level that OSC set and that is not
+  written to the file yet, and puts **OUT** back to 0 dB.
+
+### Status messages
+
+With **Send status** ticked in Settings > OSC, while **Send OSC** is on and **Mute OSC** is
+off, Cuebo tells every destination what it is doing, so that a controller can show it. The
+messages leave from the same port as the messages of the cues.
+
+| Address | Argument |
+|---|---|
+| `/cuebo/transport/state` | `1` while playing, also when a chase started it; `0` when not |
+| `/cuebo/volume/state` | the **OUT** volume on the 0–255 scale above, a whole number: `round((dB + 60) × 255 / 60)`, so a whole value set by OSC comes back as it went in; one with a decimal comes back rounded (`12.5` comes back as `13`) |
+| `/cuebo/chase/state` | `1` while chasing timecode from another machine, `0` when not |
+| `/cuebo/abloop/state` | the state of the A–B loop (below) |
+
+- Each goes when it changes, from the slider, from OSC or from Settings, at most once in each
+  tenth of a second for each address; the last value always goes.
+- The whole set, the loop's state and the three above, goes once when **Send status** is
+  ticked, when **Send OSC** is turned on, when a destination is added or its address, port or
+  interface changes, when **Mute OSC** is turned off, and when a destination that failed is
+  tried again (the same settings saved again). A change of a destination's **Offset (ms)**
+  alone sends nothing. Nothing is sent on a timer.
+- A message the shell refuses is not tried again until the next change, as for the loop's
+  state.
+- Cuebo sends no recording, loop or connection status, and not the play position.
+
+### The state of the A–B loop
+
+The status messages include what the [A–B loop](#ab-loop) of the loaded track does.
+
+| Address | Arguments |
+|---|---|
+| `/cuebo/abloop/state` | Three: on (`1`) or off (`0`), a whole number; then A and B, in seconds from the start of the music, numbers with a decimal part |
+
+- A and B are those the loop band shows: an A not set is the start of the track, a B not set
+  its end, and A is never after B. They are sent while the loop is off too.
+- On is `1` only while the loop plays. A chase turns the loop off, so it sends `0`.
+- With no project open or no track loaded, the message is `0 0.0 0.0`.
+- It goes when on, A or B changes, and when another track is loaded. While an edge of the loop
+  is dragged, at most one message goes in each tenth of a second, and the last value always
+  goes.
+- It also goes once at each of the times the whole set goes (above). It is not sent again on
+  a timer.
+- **Mute OSC** stops it, as it stops the messages of the cues. It counts in what each
+  destination sent and could not send.
+- It goes to the destinations of this computer only, never back to the sender of a command,
+  and no command asks for it.
 
 ### Show Mode and OSC
 
 In Show Mode the cells OSC and COMMAND cannot be edited, and the destinations, the interface,
-the port and the **Allowed senders** of Settings > OSC are locked, with **Send OSC** and
-**Listen for commands**. The messages of the cues still go, **Mute OSC** still works, and so
-do the commands that come in, all but `/cuebo/abloop` and `/cuebo/abloop/set`, which are
-ignored.
+the port and the **Allowed senders** of Settings > OSC are locked, with **Send OSC**, **Send
+status** and **Listen for commands**. The messages of the cues still go, **Mute OSC** still
+works, and so do the commands that come in, volume, label and save included, all but
+`/cuebo/abloop` and `/cuebo/abloop/set`, which are ignored.
 
 ### When you open a project
 
@@ -890,8 +1077,10 @@ one, and nothing shows before the first cue. With **Show the cue ID before the n
 number comes first (`12 House to half`); a cue without a number shows its note alone.
 
 Turn it on or off with **Tools > Enable Note Overlay**: the wrench button at the top of the
-track list, next to the project menu. The item has a tick while the overlay is on. It works in
-Show Mode too, since it only changes what is shown.
+track list, next to the project menu. The item has a tick while the overlay is on. On macOS
+it is also **Tools › Enable Note Overlay** in the menu bar; that item has the same tick, and
+does nothing while a dialog is open. It works in Show Mode too, since it only changes what is
+shown.
 
 **Settings > Video**, group **Notes Overlay**:
 
@@ -945,8 +1134,10 @@ dialog finds it too. Until then Cuebo does not read the old path, and the video 
 
 Media Line-Up lines the videos up with the music by dragging, instead of typing the offset.
 Turn it on or off with **Tools > Media Line-Up** (the item has a tick while it is on) or with
-Ctrl+L (Cmd+L on a Mac), which you can change in Settings > Shortcuts. It only changes what is
-shown, so it works in Show Mode too, and it is off whenever Cuebo starts.
+Ctrl+L (Cmd+L on a Mac), which you can change in Settings > Shortcuts. On macOS it is also
+**Tools › Media Line-Up** in the menu bar; that item has the same tick, shows the key it has
+in Settings and follows a change there, and does nothing while a dialog is open. It only
+changes what is shown, so it works in Show Mode too, and it is off whenever Cuebo starts.
 
 While it is on, a lane under the waveform shows each video slot of the selected track that has
 a file: a bar from where the video starts to where it ends, with the slot and the file name. A
@@ -1005,8 +1196,11 @@ yet been measured on real hardware.
 The video can also go to a window of its own, for another screen. Open or close it with
 **Window > Video Window** (the window button at the top of the track list; the item has a tick
 while the window is open), with the button in the video area, or with a key you set for
-**Open or close the video window** in Settings > Shortcuts (it has none at first). There is one
-video window. It is there only in the desktop app, not in a plain browser.
+**Open or close the video window** in Settings > Shortcuts (it has none at first). On macOS it
+is also **Window › Video Window** in the menu bar; that item has no tick, shows the key you gave
+it (not a punctuation key such as `,`, nor Space or a key past F12), can always be chosen, and does nothing while a dialog
+is open. There is one video window. It is there only
+in the desktop app, not in a plain browser.
 
 - It opens on the screen and at the place where it was last. If its saved place no longer fits
   on that screen, it opens in the middle of that screen; if that screen is no longer
@@ -1085,7 +1279,12 @@ Cuebo never changes to a track you have just moved away from. If you select anot
 track before the end, that track plays on with its own choice, and if you change the next
 track (its file, offset or place in the list), the change is taken into account at once.
 
-Only two tracks are kept in memory: the one that plays and the one after it.
+Only two tracks are kept in memory: the one that plays and the one after it. A track longer
+than 90 minutes plays from its cache on disk instead (see [Long tracks](#long-tracks)). A
+long next track that is not in the cache yet is read while this one plays, and the bar says
+*Next track: preparing music… n%*; if it is not ready at the change, Cuebo changes to it and
+waits until it is ready, then plays, and **Pause** cancels that (see
+[Long tracks](#long-tracks)).
 
 ### Show Mode
 
@@ -1165,14 +1364,15 @@ Cue types can be shown or hidden for each track, or for the whole project.
 - **⋯ › Reset Type Visibility to Used Types** shows only the types that have cues and hides
   the others: per track, each track shows the types it has cues of; for the whole project,
   the types that some track has cues of.
-- Each of these is one undo step, and Show Mode locks them.
-- On macOS both are in the **Track** menu too. The items there have no tick: the cue type
+- **⋯ › Copy Type Visibility to All Tracks** makes every track hide what the selected track
+  hides, and show what it shows. It is off for the whole project and with no track selected.
+- Each of these is one undo step, and Show Mode locks them. They have no keys.
+- On macOS all three are in the **Track** menu too. The items there have no tick: the cue type
   menu shows the mode. In Show Mode the macOS items can be chosen, and do nothing.
 - A cue of a type hidden on its track cannot be selected and is not sent over OSC. A type
   hidden on a track drops no cue there, pasting onto that track leaves out its cues, and
   importing into that track leaves out its rows. When the export dialog opens, a type is
   ticked when it shows on at least one of the ticked tracks.
-- No command copies which types are shown from one track to the others yet.
 
 ### Templates
 
@@ -1188,6 +1388,9 @@ other projects with.
   matching names and ignoring capitals, as one undo step. A notice says how many were
   added.
 - On the start screen, pick a template in **Cue types** before **New Project**.
+- On macOS both are also in the **File** menu, as **Save Template…** and **Load Template…**.
+  They can always be chosen, but do nothing while a dialog is open, and **Load Template…**
+  does nothing in Show Mode.
 
 Templates are files in the `Cuebo/Templates` folder of your Documents folder, one
 `.cuebo-template` file each. Copy one to another computer's folder to use it there.
@@ -1317,9 +1520,11 @@ says which way each one is now.
 ### Importing cues
 
 **⋯ › Import Cues…** in the project menu, or Mod+Shift+I, reads a CSV or TAB file into
-the selected track. Cuebo recognises the separator itself (comma, semicolon or tab: the one most of the first
-lines have, so a title line does not matter) and reads UTF-8 files, with or without a byte
-order mark, and UTF-16 files with one. Text in any other encoding is read as Latin-1, and the
+the selected track. On macOS it is also **File › Import Cues…** in the menu bar, which can
+always be chosen but does nothing in Show Mode or while a dialog is open. Cuebo recognises
+the separator itself (comma, semicolon or tab: the one most of the first lines have, so a
+title line does not matter) and reads UTF-8 files, with or without a byte order mark, and
+UTF-16 files with one. Text in any other encoding is read as Latin-1, and the
 dialog warns that accented letters may be wrong; save the file again as "CSV UTF-8" in
 your spreadsheet and import it. A file larger than 8 MB
 or with more than 50,000 rows, or one that is not text, is refused and the dialog says
@@ -1356,9 +1561,11 @@ is one undo step and the imported cues are selected.
 ### Exporting cues
 
 **⋯ › Export Cues…** in the project menu, or Mod+Shift+E, writes the cues to a CSV or TAB
-file. The dialog has three parts: the **cue types** to write, the **tracks** (with **Select
-All**), and the **format**. At first every track is ticked, and so is every type that shows
-on at least one of them. A type hidden on every ticked track, or one left out of solo, is
+file. On macOS it is also **File › Export Cues…** in the menu bar, which can always be
+chosen but does nothing while a dialog is open. The dialog has three parts: the **cue
+types** to write, the **tracks** (with **Select All**), and the **format**. At first every
+track is ticked, and so is every type that shows on at least one of them. A type hidden on
+every ticked track, or one left out of solo, is
 listed and not ticked; tick it to write its cues. A locked type is ticked like any other:
 exporting only reads. **Export** is off while nothing is left to write, and the dialog says
 how many cues and files it will write.
@@ -1417,8 +1624,11 @@ In the **Export Cues** dialog, the format **ChamSys MagicQ (CSV)** writes the cu
 that MagicQ reads as cue timings. The cue types, the tracks and **One file for each track**
 work as for a CSV file.
 
-To bring it into MagicQ, open **Cue Stack › View TC › Import TC Timings**, choose the file, and
-use **Make Cues**. Set the **Timecode Frame Type** to match the frame rate of the track:
+To bring it into MagicQ, first select the playback the cues are for, then open **Cue Stack ›
+View TC › Import TC Timings**, choose the file, and use **Make Cues**. MagicQ also offers
+**Make TC Stack** and **Load Markers** there; Cuebo's file has only been tried with **Make
+Cues**, on MagicQ 1.9.8.3. Set the **Timecode Frame Type** to match the frame rate of the
+track:
 
 | Track | Frame Type |
 |---|---|
@@ -1708,6 +1918,7 @@ A longer list of what differs from CuePoints, and what is not there yet, is in
 | Projects | Where you save them, as `.cuebo` files. The format is described in [project-file-format.md](project-file-format.md). |
 | Templates | `Documents/Cuebo/Templates/`, one `.cuebo-template` file each. |
 | Backups | The `Backups` folder in Cuebo's data folder, or the folder chosen in Settings > Backup; see [Backups](#backups). |
+| The cache of long tracks | The `pcm-cache` folder in Cuebo's data folder; see [Long tracks](#long-tracks). |
 | Settings and the recent list | `settings.json` in Cuebo's configuration folder (below). |
 
 | System | Configuration folder |
@@ -1718,5 +1929,7 @@ A longer list of what differs from CuePoints, and what is not there yet, is in
 
 Cuebo has no account and sends nothing anywhere. All it puts on the network is Art-Net
 timecode, only while **Send Art-Net timecode** is on, and the OSC messages of the cues, only
-while **Send OSC** is on. It listens for OSC only while **Listen for commands** is on. The
+while **Send OSC** is on, with the status messages when **Send status** is on too. It
+listens for OSC only while **Listen for commands** is on, and answers only `ping` and
+`version`, to the machine that asked. The
 videos come from a small server on 127.0.0.1, which only this computer can reach.

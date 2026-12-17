@@ -111,6 +111,85 @@ the timecode the file carries (look at it on a receiver or in the editor that ma
   Expected: no dropout in the music; at the end the three receivers show the same timecode,
   within one frame, and the LTC receiver never lost lock. The computer did not go to sleep.
 
+## Long tracks
+
+Use a track of 3 to 4 hours (FLAC, or a WAV under 4 GB) with cues spread over it, and a
+second long track after it. Clear the cache first (**Settings > Audio Output > Clear cache**).
+
+- [ ] **Preparing.** Select the long track.
+  Expected: the bottom bar says *Preparing music… n%*, counting up; **Play** is greyed out
+  until it reaches the end, then plays. Selecting the track again after a restart of Cuebo
+  plays at once, with no *Preparing*.
+- [ ] **On an SSD.** With the cache on an SSD, play the long track for 30 minutes with LTC,
+  MTC and Art-Net received.
+  Expected: no dropout and no *Music dropped out: the disk could not keep up*; the receivers
+  show the same timecode within one frame.
+- [ ] **On a spinning disk.** Do the same with Cuebo's data folder on a spinning disk (on an
+  external drive, or a computer that has one).
+  Expected: as on the SSD. Write down any dropout and when it happened.
+- [ ] **Under load.** Play the long track while the computer is busy: copy a large file on
+  the same disk, and keep the processor busy (a build, a video export).
+  Expected: no dropout. If one happens, the music is silent for a moment, then fades back
+  in; the playhead and the LTC run on without a jump, and the notice goes 5 seconds after
+  the last dropout.
+- [ ] **Seek far and Go to cue.** While playing, click far ahead on the ruler, then go to a
+  cue near the end, then one near the start.
+  Expected: the music comes in at the new place within about 250 ms each time, at the right
+  place; the playhead and the timecode on the receivers jump there with the music, together.
+  Drag the playhead along the ruler too: the music follows the drag, as with a short track,
+  and stops right where you let go. On a slow disk there can be short silences during the
+  drag. If the disk is too slow for 250 ms, the music is silent a little longer and the bar
+  says *Music dropped out: the disk could not keep up*.
+- [ ] **A–B loop.** Set a loop of about 10 seconds near the end of the long track and let it
+  go round several times.
+  Expected: each time round the music comes back at A with no gap and no stray sound, and
+  the LTC jumps back with it.
+- [ ] **Chase on a long track.** Chase timecode from another machine on the long track, and
+  make the sender jump far ahead.
+  Expected: Cuebo follows the jump at once; the music may be silent for a moment and the bar
+  may say *Music dropped out: the disk could not keep up*. Write down how long the silence
+  lasts on an SSD and on a spinning disk.
+- [ ] **The next track, already in the cache.** Select the first long track and wait until
+  the second, next to it, is ready (select it once to see). Set the first to play the next
+  one at its end, and play across the change.
+  Expected: the next track starts with no gap, as with short tracks.
+- [ ] **The next track, not in the cache yet.** Select a track that is not next to either
+  long track and click **Clear cache**. The second long track must be long (3 to 4 hours,
+  about 4 to 5.5 GB at 48 kHz). Set the first long track to play the next one at its end,
+  select it, and at once seek to about a minute before its end and press Play.
+  Expected: if the second track is not ready at the change, Cuebo changes to it and waits,
+  the bar says *Preparing music… n%*, and it plays by itself once ready. Write down how long
+  it waited.
+  If the second track was ready before the change, write that down and try again with a
+  longer next track.
+- [ ] **Next track preparing.** Set up as in the item above.
+  Expected: before the change the transport bar says *Next track: preparing music… n%*.
+  After the change the button shows **Pause** while Cuebo waits; pressing **Pause** cancels
+  the wait, and the track does not start by itself once its cache is ready.
+- [ ] **Load the next track while it is prepared.** While the second long track is being
+  prepared as the next one, select it (or load another track), then load it again.
+  Expected: its *Preparing music… n%* goes on from where it was, not from 0 %.
+- [ ] **Clear cache.** With the long track loaded and other long tracks played before, click
+  **Clear cache**.
+  Expected: *Removed … from the cache.* Clicking again says *The cache was already empty.*,
+  as only the files of the loaded track and the next one are left; those two still play at
+  once. Another long track played before says *Preparing music…* again when selected.
+- [ ] **Changing the limit.** With several long tracks in the cache, set **Cache limit (GB)**
+  below what they take, then leave the field.
+  Expected: at once, the files used least recently are removed until the cache fits; the
+  loaded track and the next one are kept. The size of the `pcm-cache` folder shows it.
+- [ ] **The 95-minute test.** Before a release, on a build machine, run
+  `CUEBO_CACHE_MINUTES=95 cargo test --release -p cuebo-engine --lib -- --ignored --nocapture --exact pcm_cache::tests::measure_a_long_build`.
+  Expected: it passes. Write down the time and the memory (VmHWM, on Linux) it prints.
+- [ ] **Seek and loop near the end of 95 minutes.** Before a release, on a build machine, run
+  `cargo test --release -p cuebo-engine --test long_tracks -- --ignored --nocapture --exact ninety_five_minutes_seek_and_loop_near_the_end`.
+  Expected: it passes.
+- [ ] **Apple Silicon.** On a Mac with Apple Silicon, run
+  `cargo test --release -p cuebo-engine`, then the ignored tests of `long_tracks` too
+  (`cargo test --release -p cuebo-engine --test long_tracks -- --ignored`). The tests of
+  the block stream on x86 cannot catch a missing memory fence; an ARM machine can.
+  Expected: every test passes.
+
 ## Channels
 
 - [ ] **A two-channel device.** On a laptop's own output or a stereo card, set Channel 1 to
@@ -224,6 +303,20 @@ second computer or a phone that can send OSC for the commands.
 - [ ] **The firewall.** On Windows and macOS, turn listening on with a network interface.
   Expected: the system may ask to allow Cuebo on the network. After you allow it, another
   computer reaches the port.
+- [ ] **Volume, label, system, save and status.** Use an OSC tool already on the machine
+  that can both send and show what it receives. Turn **Listen for commands**, **Send OSC** and
+  **Send status** on, and add the tool's address and port as a destination. Send
+  `/cuebo/volume/set 128`, `/cuebo/volume/adjust 10`, `/cuebo/system/ping`,
+  `/cuebo/system/version`, `/cuebo/project/save`, `/cuebo/label/show` and
+  `/cuebo/label/hide`. Then press Play and Pause, drag **OUT**, and start and stop a chase.
+  Expected: **OUT** shows `-29.9 dB`, then `-27.5 dB`; the tool receives
+  `/cuebo/system/pong` and `/cuebo/system/version` with the version, at the port it sent
+  from, also with **Mute OSC** on, and *Last command* shows `ping`, then `version`; a saved
+  project is saved, and an unsaved one says *Not saved over OSC: the project has no file
+  yet*; the Notes Overlay turns on and off. Sending `/cuebo/system/version "0.1.0"` gets no
+  answer and counts as dropped. The tool receives `/cuebo/volume/state` (128, then 138),
+  `/cuebo/transport/state` 1 and 0, and `/cuebo/chase/state` 1 and 0, each when it changes,
+  with no steady repeat.
 
 ## Losing the device
 
@@ -428,12 +521,34 @@ Only on macOS.
   with no track, in Show Mode, and while a dialog (Settings, say) is open.
   Expected: with tracks it opens the track dialog on the first track. The item can always
   be chosen, but with no track, in Show Mode or with a dialog open it does nothing.
-- [ ] **Shown per track.** **Cue Type Visibility Per Track** and **Reset Type Visibility to
-  Used Types** are in the cue type menu (⋯ on the cue type bar). Choose each of them in the
-  macOS menu bar, then turn Show Mode on and choose them again.
+- [ ] **Shown per track.** **Cue Type Visibility Per Track**, **Reset Type Visibility to
+  Used Types** and **Copy Type Visibility to All Tracks** are in the cue type menu (⋯ on the
+  cue type bar). Choose each of them in the macOS menu bar, then turn Show Mode on and choose
+  them again.
   Expected: each does what the same item of the ⋯ menu does: the first switches between per
-  track and the whole project, the second shows on each track only the types it has cues of.
-  In Show Mode neither does anything.
+  track and the whole project, the second shows on each track only the types it has cues of,
+  the third makes every track show what the selected track shows. In Show Mode none of them
+  does anything.
+- [ ] **File, Tools and Window.** Choose **File › Import Cues…**, **Export Cues…**,
+  **Save Template…**, **Load Template…**, **Tools › Enable Note Overlay**, **Tools › Media
+  Line-Up** and **Window › Video Window** in the menu bar; press Cmd+Shift+I, Cmd+Shift+E and
+  Cmd+L; then turn Show Mode on and try them again, and once more with Settings open.
+  Expected: each does what the same item of the project, Tools or Window menu does, once per
+  choice or key press. In Show Mode Import Cues… and Load Template… do nothing and the others
+  still work; with Settings open none of them does anything.
+- [ ] **Menu keys follow Settings.** Look at **Tools › Media Line-Up**, then change its key to
+  Cmd+K in Settings > Shortcuts and look again; give **Window › Video Window** the key V, then
+  take both keys away.
+  Expected: the item shows Cmd+L, then Cmd+K at once, and Cmd+K turns Line-Up on and off
+  once per press while Cmd+L no longer does anything. Video Window shows V, and V opens and
+  closes the window once per press; typing v in a cue's LABEL cell types the letter and opens
+  nothing. With both keys taken away the items show none, and neither key does anything.
+- [ ] **Menu ticks.** Turn the Notes Overlay and Media Line-Up on and off from the menu bar,
+  from the Tools button, with Cmd+L and from Settings > Video; quit with the overlay on and
+  start again; then open Settings and choose both items in the menu bar.
+  Expected: **Tools › Enable Note Overlay** and **Tools › Media Line-Up** are ticked exactly
+  while each is on, whichever way it changed, and the overlay is ticked again after the
+  restart. With Settings open nothing changes, and neither tick moves.
 
 ## Notes
 

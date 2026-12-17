@@ -98,3 +98,26 @@ test("a slot whose key was removed does nothing when its old key is pressed", as
   await app.user.keyboard("2");
   expect(useDocument.getState().document.cues).toHaveLength(1);
 });
+
+test("the macOS menu shows each item's key, and follows a key changed or taken off", async () => {
+  const app = await open();
+  const last = () =>
+    Object.fromEntries(
+      (app.backend.menuKeys.at(-1) ?? []).map((item) => [item.id, item.accelerator]),
+    );
+  await waitFor(() => expect(last().toggleLineUp).toBe("CmdOrCtrl+L"));
+  expect(last()).toMatchObject({ importCues: "CmdOrCtrl+Shift+I", toggleVideoWindow: null });
+  const calls = app.backend.menuKeys.length;
+  await act(() =>
+    updateSection("shortcuts", { bindings: { toggleLineUp: "Mod+K", toggleVideoWindow: "V" } }),
+  );
+  expect(last()).toMatchObject({ toggleLineUp: "CmdOrCtrl+K", toggleVideoWindow: "V" });
+  expect(app.backend.menuKeys.length).toBe(calls + 1);
+  await act(() =>
+    updateSection("shortcuts", { bindings: { toggleLineUp: null, toggleVideoWindow: "," } }),
+  );
+  expect(last()).toMatchObject({ toggleLineUp: null, toggleVideoWindow: null });
+  // A change elsewhere in the settings sends nothing again.
+  await act(() => updateSection("cues", { labelOnCreate: true }));
+  expect(app.backend.menuKeys.length).toBe(calls + 2);
+});

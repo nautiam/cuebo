@@ -158,6 +158,17 @@ export function requestExport(): void {
   useUi.setState({ exportOpen: true });
 }
 
+export function showNoteOverlay(enabled: boolean): void {
+  const current = useSettings.getState().settings.video.notesOverlay;
+  if (current.enabled === enabled) return;
+  void updateSection("video", { notesOverlay: { ...current, enabled } });
+}
+
+/** Shows the cue notes over the video, or stops showing them. */
+export function toggleNoteOverlay(): void {
+  showNoteOverlay(!useSettings.getState().settings.video.notesOverlay.enabled);
+}
+
 // Keys that open or start an edit. Show Mode turns them off before they do anything at all,
 // so not even the playhead moves with a cue that cannot move.
 const EDITING: ReadonlySet<Action> = new Set<Action>([
@@ -176,7 +187,9 @@ const EDITING: ReadonlySet<Action> = new Set<Action>([
   "editAllTracks",
   "togglePerTrackVisibility",
   "resetToUsedTypes",
+  "copyTypeVisibilityToAllTracks",
   "importCues",
+  "loadTemplate",
   "undo",
   "redo",
   "dropCue1",
@@ -310,6 +323,9 @@ export function runAction(action: Action, reach: Reach): void {
       // Only what is shown: Show Mode leaves it, and locks the drag of the bars instead.
       toggleLineUp();
       break;
+    case "toggleNoteOverlay":
+      toggleNoteOverlay();
+      break;
     case "toggleVideoWindow":
       void toggleVideoWindow(getVideoWindowControl());
       break;
@@ -338,6 +354,10 @@ export function runAction(action: Action, reach: Reach): void {
     case "resetToUsedTypes":
       document.resetToUsedTypes();
       break;
+    case "copyTypeVisibilityToAllTracks":
+      if (document.selectedTrackId)
+        document.copyTypeVisibilityToAllTracks(document.selectedTrackId);
+      break;
     case "save":
       void lifecycle.save();
       break;
@@ -349,6 +369,12 @@ export function runAction(action: Action, reach: Reach): void {
       break;
     case "exportCues":
       requestExport();
+      break;
+    case "saveTemplate":
+      useUi.setState({ saveTemplateOpen: true });
+      break;
+    case "loadTemplate":
+      useUi.setState({ loadTemplateOpen: true });
       break;
     case "undo":
       document.undo();

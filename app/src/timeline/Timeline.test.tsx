@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { MemoryBackend } from "../backend/memory";
 import type { MediaAnalysis, ProjectDocument } from "../backend/port";
@@ -334,4 +334,35 @@ test("a loop on over the whole track, with no A or B, is drawn and has its edges
   act(() => setLoopOn(id, true));
   expect(Number.parseFloat(screen.getByTestId("timeline-loop").style.left)).toBeCloseTo(0, 1);
   expect(screen.getByTestId("loop-edge-b")).not.toBeNull();
+});
+
+test("a deep view reads the samples under it, without the track's LTC channels", async () => {
+  const backend = new MemoryBackend();
+  const samples = Float32Array.from(
+    { length: 96_000 },
+    (_, i) => (Math.sin(i * 0.37) * (i % 977)) / 977,
+  );
+  const buckets = Array.from({ length: 375 }, (_, i) => samples.subarray(i * 256, (i + 1) * 256));
+  backend.seedMedia("/music/song.wav", {
+    sampleRate: 48000,
+    channels: 4,
+    frames: samples.length,
+    framesPerBucket: 256,
+    min: Float32Array.from(buckets, (bucket) => Math.min(...bucket)),
+    max: Float32Array.from(buckets, (bucket) => Math.max(...bucket)),
+    ltcHint: null,
+  });
+  backend.seedSamples("/music/song.wav", samples);
+  await boot(backend, "en");
+  const doc = sampleProject(["/music/song.wav"]);
+  const [track] = doc.tracks;
+  if (track) track.ltcChannels = [3, 1];
+  act(() => {
+    useDocument.getState().reset(doc, true);
+    useDocument.getState().selectTrack(track?.id ?? null);
+  });
+  // Two seconds in 800 px is 120 samples a pixel: finer than a bucket of the peaks.
+  render(<Timeline positionSamples={0} onSeek={vi.fn()} />);
+  await screen.findByTestId("timeline-wave");
+  await waitFor(() => expect(backend.windows()).toEqual([["/music/song.wav", [1, 3], 0, 96_000]]));
 });

@@ -381,10 +381,10 @@ const filledByTauri = /^(?:AppHandle|State<|Window|WebviewWindow)/;
 function commands(): Map<string, string[]> {
   const handler = /generate_handler!\[([^\]]*)\]/.exec(source("../../src-tauri/src/lib.rs"));
   const registered = [
-    ...(handler?.[1] ?? "").matchAll(/\b(commands|audio|export|video|meter)::(\w+)/g),
+    ...(handler?.[1] ?? "").matchAll(/\b(commands|audio|export|video|meter|menu)::(\w+)/g),
   ].map(([, module, name]) => `${module}::${name}`);
   const found = new Map<string, string[]>();
-  for (const module of ["commands", "audio", "export", "video", "meter"]) {
+  for (const module of ["commands", "audio", "export", "video", "meter", "menu"]) {
     const rust = source(`../../src-tauri/src/${module}.rs`);
     for (const [, name, params] of rust.matchAll(/pub (?:async )?fn (\w+)\(([^)]*)\)/g)) {
       if (!registered.includes(`${module}::${name}`)) continue;
@@ -409,6 +409,14 @@ test("every new command is called with the argument names the shell expects", ()
   expect(sent.get("media_analyze_cancel")).toEqual(["analysisId"]);
   expect(sent.get("media_scan_ltc")).toEqual(["path", "scanId"]);
   expect(sent.get("media_scan_ltc_cancel")).toEqual(["scanId"]);
+  expect(sent.get("media_window")).toEqual([
+    "excludeChannels",
+    "frames",
+    "path",
+    "startFrame",
+    "windowId",
+  ]);
+  expect(sent.get("media_window_cancel")).toEqual(["windowId"]);
   expect(sent.get("audio_export")).toEqual(["onProgress", "request"]);
   expect(sent.get("audio_export_cancel")).toEqual([]);
   expect(sent.get("table_write")).toEqual(["bom", "createNew", "path", "table"]);
@@ -419,8 +427,12 @@ test("every new command is called with the argument names the shell expects", ()
   expect(sent.get("engine_stop_chasing")).toEqual([]);
   expect(sent.get("osc_set_events")).toEqual(["events", "trackId"]);
   expect(sent.get("engine_set_loop")).toEqual(["range"]);
+  expect(sent.get("osc_send_loop_state")).toEqual(["state"]);
+  expect(sent.get("osc_send_status")).toEqual(["status"]);
   expect(sent.get("meter_watch")).toEqual(["on"]);
   expect(sent.get("engine_clear_cache")).toEqual([]);
+  expect(sent.get("menu_set_accelerators")).toEqual(["items"]);
+  expect(sent.get("menu_set_checked")).toEqual(["items"]);
   for (const name of [
     "audio_devices",
     "midi_ports",
@@ -890,6 +902,44 @@ test("analyzeMedia sends the channels to leave out, and scanLtc asks media_scan_
   await expect(backend.scanLtc("/music/a.wav")).rejects.toMatchObject({ code: "decode" });
 });
 
+test("readWindow reads the shell's samples, and aborting it cancels that read", async () => {
+  const backend = new TauriBackend();
+  vi.mocked(invoke).mockResolvedValueOnce(new Uint8Array(Float32Array.of(0.5, -0.25).buffer));
+  const samples = await backend.readWindow("/music/a.wav", [1], 9_000, 2);
+  expect(invoke).toHaveBeenLastCalledWith("media_window", {
+    path: "/music/a.wav",
+    excludeChannels: [1],
+    startFrame: 9_000,
+    frames: 2,
+    windowId: expect.any(Number),
+  });
+  expect([...samples]).toEqual([0.5, -0.25]);
+
+  vi.mocked(invoke).mockResolvedValueOnce(new Uint8Array(6));
+  await expect(backend.readWindow("/music/a.wav", [], 0, 2)).rejects.toMatchObject({
+    code: "decode",
+  });
+
+  let fail: (error: unknown) => void = () => {};
+  vi.mocked(invoke).mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+  );
+  const stop = new AbortController();
+  const reading = backend.readWindow("/music/a.wav", [], 0, 2, stop.signal);
+  const { windowId } = (vi.mocked(invoke).mock.lastCall?.[1] ?? {}) as { windowId: number };
+  vi.mocked(invoke).mockResolvedValueOnce(undefined);
+  stop.abort();
+  expect(invoke).toHaveBeenLastCalledWith("media_window_cancel", { windowId });
+  fail({ code: "cancelled", message: "cancelled" });
+  await expect(reading).rejects.toMatchObject({ code: "cancelled" });
+  await expect(backend.readWindow("/music/a.wav", [], 0, 2, stop.signal)).rejects.toMatchObject({
+    code: "cancelled",
+  });
+});
+
 test("asks for input devices and MIDI input ports, and tells the engine to stop chasing", async () => {
   const audio = audioPort();
   const inputs = [{ name: "Interface", channels: 4 }];
@@ -1008,6 +1058,17 @@ test("sets and clears the loop, and hears the shell refuse one", async () => {
   });
 });
 
+test("hands the loop state to the shell", async () => {
+  const audio = audioPort();
+  vi.mocked(invoke).mockClear().mockResolvedValueOnce(null);
+  const state = { on: true, startSeconds: 1.5, endSeconds: 4 };
+  await audio.sendLoopState(state);
+  expect(invoke).toHaveBeenLastCalledWith("osc_send_loop_state", { state });
+  const status = { playing: true, volume: 128, chasing: false };
+  await audio.sendStatus(status);
+  expect(invoke).toHaveBeenLastCalledWith("osc_send_status", { status });
+});
+
 test("sends the messages of a track and hears the commands that come in over OSC", async () => {
   const audio = audioPort();
   const messages = [{ sample: 48000, dest: 0, text: "/cue/1/start" }];
@@ -1033,6 +1094,7 @@ test("the settings of a shell that knows no OSC get the defaults of it", async (
   expect((await backend.loadSettings()).osc).toEqual({
     send: false,
     muted: false,
+    sendState: false,
     destinations: [],
     listen: { enabled: false, interface: null, port: 8000, allowed: [] },
   });

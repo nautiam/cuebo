@@ -65,6 +65,7 @@ interface DocumentState {
   setCueTypeShown(trackId: string | null, typeId: string, shown: boolean): void;
   setCueTypeVisibility(mode: CueTypeVisibility): void;
   resetToUsedTypes(): void;
+  copyTypeVisibilityToAllTracks(trackId: string): void;
   setCueTypeLocked(id: string, locked: boolean): void;
   removeCueType(id: string): void;
   /** Returns how many types were added. */
@@ -168,6 +169,7 @@ const REFUSED = {
   setCueTypeShown: () => undefined,
   setCueTypeVisibility: () => undefined,
   resetToUsedTypes: () => undefined,
+  copyTypeVisibilityToAllTracks: () => undefined,
   setCueTypeLocked: () => undefined,
   removeCueType: () => undefined,
   addTemplateTypes: () => 0,
@@ -312,6 +314,8 @@ function build(set: SetState, get: () => DocumentState): DocumentState {
     setCueTypeVisibility: (mode) =>
       edit((document) => visibility.setCueTypeVisibility(document, mode)),
     resetToUsedTypes: () => edit(visibility.resetToUsedTypes),
+    copyTypeVisibilityToAllTracks: (trackId) =>
+      edit((document) => visibility.copyTypeVisibility(document, trackId)),
     setCueTypeLocked: (id, locked) =>
       edit((document) => cueTypes.setCueTypeLocked(document, id, locked)),
     removeCueType: (id) => edit((document) => cueTypes.removeCueType(document, id)),

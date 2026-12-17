@@ -86,7 +86,7 @@ pub fn probe(path: &Path) -> Result<Probe, MediaError> {
 }
 
 /// A damaged or missing edit list leaves the sound as symphonia decodes it.
-fn edit_of(path: &Path, format: &dyn FormatReader, rate: Option<u32>) -> Edit {
+pub(crate) fn edit_of(path: &Path, format: &dyn FormatReader, rate: Option<u32>) -> Edit {
     let Some(rate) = rate.filter(|_| format.format_info().short_name == "isomp4") else {
         return Edit::default();
     };
@@ -102,7 +102,7 @@ fn edited_length(frames: u64, edit: Edit) -> u64 {
         .saturating_add(edit.delay_frames)
 }
 
-fn open_format(path: &Path) -> Result<Box<dyn FormatReader>, MediaError> {
+pub(crate) fn open_format(path: &Path) -> Result<Box<dyn FormatReader>, MediaError> {
     let file = File::open(path).map_err(|error| MediaError::Io(error.to_string()))?;
     let stream = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();

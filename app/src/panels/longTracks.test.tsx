@@ -57,6 +57,17 @@ test("a track whose music is being prepared says how far along it is, and cannot
   expect(playButton().disabled).toBe(false);
 });
 
+test("the next track's music being prepared is told before the switch", async () => {
+  const { audio } = await openTrack();
+  act(() => audio.setStatus({ preparing: { trackId: "other", progress: 0.4 } }));
+  expect(bar().getByTestId("next-preparing-notice").textContent).toBe(
+    "Next track: preparing music… 40%",
+  );
+  expect(playButton().disabled).toBe(false);
+  act(() => audio.setStatus({ preparing: null }));
+  expect(bar().queryByTestId("next-preparing-notice")).toBeNull();
+});
+
 test("a dropout shows one line for a few seconds, in Show Mode too, and only when it grows", async () => {
   // A count the engine had before the page first heard from it is not news.
   const { audio } = await openTrack((engine) => engine.setStatus({ underruns: 3 }));

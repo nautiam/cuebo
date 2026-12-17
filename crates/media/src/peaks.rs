@@ -15,6 +15,32 @@ pub struct Peaks {
     pub max: Vec<f32>,
 }
 
+/// The one mono mix of the waveform: a window read later must give the same bits.
+pub(crate) struct Mix {
+    scale: f32,
+    layout: Option<MusicLayout>,
+}
+
+impl Mix {
+    pub(crate) fn new(channels: u16, exclude: &[u16]) -> Mix {
+        Mix {
+            scale: 1.0 / channels as f32,
+            layout: (!exclude.is_empty()).then(|| music_channels(channels, exclude)),
+        }
+    }
+
+    pub(crate) fn of(&self, frame: &[f32]) -> f32 {
+        match self.layout {
+            None => frame.iter().sum::<f32>() * self.scale,
+            Some(MusicLayout::Stereo(l, r)) => {
+                (frame[usize::from(l)] + frame[usize::from(r)]) / 2.0
+            }
+            Some(MusicLayout::Mono(c)) => frame[usize::from(c)],
+            Some(MusicLayout::Silent) => 0.0,
+        }
+    }
+}
+
 struct PeakBuilder {
     peaks: Peaks,
     low: f32,
@@ -37,17 +63,9 @@ impl PeakBuilder {
     }
 
     fn push(&mut self, block: &[f32], channels: u16, exclude: &[u16]) {
-        let scale = 1.0 / channels as f32;
-        let layout = (!exclude.is_empty()).then(|| music_channels(channels, exclude));
+        let mix = Mix::new(channels, exclude);
         for frame in block.chunks_exact(channels as usize) {
-            let mono = match layout {
-                None => frame.iter().sum::<f32>() * scale,
-                Some(MusicLayout::Stereo(l, r)) => {
-                    (frame[usize::from(l)] + frame[usize::from(r)]) / 2.0
-                }
-                Some(MusicLayout::Mono(c)) => frame[usize::from(c)],
-                Some(MusicLayout::Silent) => 0.0,
-            };
+            let mono = mix.of(frame);
             self.low = self.low.min(mono);
             self.high = self.high.max(mono);
             self.filled += 1;

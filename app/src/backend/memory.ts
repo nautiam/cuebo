@@ -23,13 +23,18 @@ import {
   type LtcHint,
   type LtcReport,
   type LtcSlotStatus,
+  MAX_WINDOW_FRAMES,
   type MediaAnalysis,
   type MediaSlot,
   type MediaStatus,
+  type MenuCheck,
+  type MenuKey,
   type NetworkInterface,
   type OpenedProject,
   type OscCommand,
   type OscEvent,
+  type OscLoopState,
+  type OscStatusState,
   type ProjectDocument,
   SEMICOLON_REFUSED,
   type Settings,
@@ -131,6 +136,8 @@ export class MemoryBackend implements Backend {
   private media = new Map<string, MediaAnalysis | BackendError>();
   private ltcHints = new Map<string, LtcHint>();
   private ltcReports = new Map<string, LtcReport>();
+  private samples = new Map<string, Float32Array>();
+  private windowLog: [string, number[], number, number][] = [];
   private analysisLog: [string, number[]][] = [];
   private missingMedia = new Set<string>();
   private tables = new Map<string, Table | BackendError>();
@@ -234,6 +241,16 @@ export class MemoryBackend implements Backend {
   /** What `scanLtc` returns for `path`; with none given the file has no LTC. */
   seedLtcReport(path: string, report: LtcReport): void {
     this.ltcReports.set(path, structuredClone(report));
+  }
+
+  /** The mono samples `readWindow` cuts from; a file with none seeded cannot be read. */
+  seedSamples(path: string, samples: Float32Array): void {
+    this.samples.set(path, samples);
+  }
+
+  /** Every `readWindow` call: the path, the channels left out, the first frame and the count. */
+  windows(): [string, number[], number, number][] {
+    return structuredClone(this.windowLog);
   }
 
   /** Every `analyzeMedia` call: the path and the channels left out, in order. */
@@ -430,6 +447,23 @@ export class MemoryBackend implements Backend {
     return { ...analysis, ltcHint };
   }
 
+  async readWindow(
+    path: string,
+    excludeChannels: number[],
+    startFrame: number,
+    frames: number,
+    signal?: AbortSignal,
+  ): Promise<Float32Array> {
+    this.windowLog.push([path, [...excludeChannels], startFrame, frames]);
+    if (signal?.aborted) throw { code: "cancelled", message: "cancelled" } satisfies BackendError;
+    if (frames > MAX_WINDOW_FRAMES) {
+      throw { code: "invalid", message: "too long" } satisfies BackendError;
+    }
+    const samples = this.samples.get(path);
+    if (!samples) throw { code: "unsupportedMedia", message: "no samples" } satisfies BackendError;
+    return samples.slice(startFrame, startFrame + frames);
+  }
+
   async scanLtc(path: string, signal?: AbortSignal): Promise<LtcReport> {
     if (signal?.aborted) throw { code: "cancelled", message: "cancelled" } satisfies BackendError;
     const seeded = this.ltcReports.get(path);
@@ -535,6 +569,16 @@ export class MemoryBackend implements Backend {
     this.menuHandlers.add(handler);
     return () => this.menuHandlers.delete(handler);
   }
+  /** Every list of keys the page gave the macOS menu, the last one last. */
+  readonly menuKeys: MenuKey[][] = [];
+  async setMenuAccelerators(items: readonly MenuKey[]): Promise<void> {
+    this.menuKeys.push([...items]);
+  }
+  /** Every list of ticks the page gave the macOS menu, the last one last. */
+  readonly menuChecks: MenuCheck[][] = [];
+  async setMenuChecked(items: readonly MenuCheck[]): Promise<void> {
+    this.menuChecks.push([...items]);
+  }
   /** An item of the macOS menu is chosen, as the shell would tell it. */
   chooseMenuItem(id: string): void {
     for (const handler of [...this.menuHandlers]) handler(id);
@@ -615,6 +659,8 @@ export class MemoryAudio implements AudioPort {
   /** The messages last set for each track, and how many times they were set. */
   oscEvents = new Map<string, OscEvent[]>();
   oscSets = 0;
+  loopStates: OscLoopState[] = [];
+  statuses: OscStatusState[] = [];
   private commandHandlers = new Set<(command: OscCommand) => void>();
   private current: EngineStatus = structuredClone(MEMORY_STATUS);
   private statusHandlers = new Set<(status: EngineStatus) => void>();
@@ -849,6 +895,14 @@ export class MemoryAudio implements AudioPort {
     const removed = this.cacheBytes;
     this.cacheBytes = 0;
     return removed;
+  }
+
+  async sendLoopState(state: OscLoopState): Promise<void> {
+    this.loopStates.push(structuredClone(state));
+  }
+
+  async sendStatus(status: OscStatusState): Promise<void> {
+    this.statuses.push(structuredClone(status));
   }
 
   async setLoop(range: LoopRange | null): Promise<void> {

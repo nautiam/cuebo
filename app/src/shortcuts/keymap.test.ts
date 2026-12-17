@@ -105,11 +105,52 @@ test("plain keys are ignored while typing in a field, Mod combos are not", () =>
     expect(press("s", { mod: true }, false, target)).toBe("save");
     expect(press(",", { mod: true }, false, target)).toBe("openSettings");
   }
-  // A slider or a checkbox takes no text, so the plain keys stay with the transport.
-  const slider = document.createElement("input");
-  slider.type = "range";
-  expect(press(" ", {}, false, slider)).toBe("playPause");
-  expect(press("ArrowRight", {}, false, slider)).toBe("nudgeForwardSmall");
+  // A checkbox takes no text, so the plain keys stay with the transport.
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  expect(press(" ", {}, false, box)).toBe("playPause");
+  expect(press("ArrowRight", {}, false, box)).toBe("nudgeForwardSmall");
+});
+
+test("a slider or a spin button keeps its plain keys; Space and Shift, Mod or Alt combos stay shortcuts", () => {
+  const range = document.createElement("input");
+  range.type = "range";
+  const slider = document.createElement("div");
+  slider.setAttribute("role", "slider");
+  const spin = document.createElement("div");
+  spin.setAttribute("role", "spinbutton");
+  for (const target of [range, slider, spin]) {
+    for (const key of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]) {
+      expect(press(key, {}, false, target), key).toBeNull();
+    }
+    expect(press("Home", {}, false, target)).toBeNull();
+    expect(press("ArrowLeft", { shift: true }, false, target)).toBe("nudgeBackMedium");
+    expect(press("ArrowRight", { shift: true }, false, target)).toBe("nudgeForwardMedium");
+    expect(press(" ", {}, false, target)).toBe("playPause");
+    expect(press(",", {}, false, target)).toBe("toTrackStart");
+    expect(press("ArrowLeft", { mod: true }, false, target)).toBe("nudgeBackLarge");
+    expect(press("ArrowLeft", { alt: true }, false, target)).toBe("nudgeCuesBackSmall");
+  }
+  const seekBar = document.createElement("input");
+  seekBar.type = "range";
+  seekBar.dataset.transportKeys = "";
+  expect(press("ArrowRight", {}, false, seekBar)).toBe("nudgeForwardSmall");
+});
+
+test("Home, End and the page keys are a slider's even when Settings binds them", () => {
+  const range = document.createElement("input");
+  range.type = "range";
+  const keymap = { ...DEFAULT_KEYMAP, toTrackStart: ["Home"], nextCue: ["PageDown"] };
+  const event = (key: string) => {
+    const pressed = new KeyboardEvent("keydown", { key });
+    Object.defineProperty(pressed, "target", { value: range });
+    return pressed;
+  };
+  expect(matchAction(event("Home"), keymap, false)).toBeNull();
+  expect(matchAction(event("PageDown"), keymap, false)).toBeNull();
+  const away = new KeyboardEvent("keydown", { key: "Home" });
+  Object.defineProperty(away, "target", { value: document.body });
+  expect(matchAction(away, keymap, false)).toBe("toTrackStart");
 });
 
 test("a text field keeps its own undo and caret keys", () => {
@@ -127,9 +168,13 @@ test("no two actions share a key combination", () => {
   expect(unbound.map(([action]) => action)).toEqual([
     "toggleShowMode",
     "toggleVideoWindow",
+    "toggleNoteOverlay",
+    "saveTemplate",
+    "loadTemplate",
     "editAllTracks",
     "togglePerTrackVisibility",
     "resetToUsedTypes",
+    "copyTypeVisibilityToAllTracks",
   ]);
 });
 

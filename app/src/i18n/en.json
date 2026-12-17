@@ -18,6 +18,7 @@
     "edit": "Edit Cue Types…",
     "perTrack": "Cue Type Visibility Per Track",
     "resetToUsed": "Reset Type Visibility to Used Types",
+    "copyToAll": "Copy Type Visibility to All Tracks",
     "leaveSolo": "Leave solo",
     "leaveSoloHint": "Leave solo. Alt-click: clear the choice and stay in solo.",
     "locked": "Locked",
@@ -98,6 +99,7 @@
     "deviceLost": "Audio device disconnected: paused",
     "ltcLost": "LTC device disconnected",
     "preparing": "Preparing music… {{percent}}%",
+    "preparingNext": "Next track: preparing music… {{percent}}%",
     "underrun": "Music dropped out: the disk could not keep up",
     "media": "Cannot play this track's audio file",
     "cache": "Some old music caches could not be removed: the cache may be over its limit",
@@ -746,6 +748,8 @@
     "in": "OSC in",
     "send": "Send OSC",
     "sendHint": "Off at first. While it is off nothing is sent, whatever the cues hold.",
+    "sendState": "Send status",
+    "sendStateHint": "Off at first. While Send OSC is on, sends to every destination, when they change, /cuebo/abloop/state (the A–B loop of the loaded track), /cuebo/volume/state (OUT, 0–255), /cuebo/transport/state (1 while playing) and /cuebo/chase/state (1 while chasing).",
     "noDestinations": "No destination yet. Add one to send the messages of the cues.",
     "destinationOf": "Destination {{n}}",
     "name": "Name",
@@ -788,6 +792,8 @@
     "sendsTo": "This project sends OSC to {{names}}",
     "cueNotFound": "No cue {{cue}} on this track",
     "trackNotFound": "No track {{track}}",
+    "saveNoFile": "Not saved over OSC: the project has no file yet",
+    "saveBusy": "Not saved over OSC: a save is under way",
     "removeButton": "Remove"
   },
   "loop": {

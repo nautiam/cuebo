@@ -9,6 +9,8 @@ const COMMANDS: &[&str] = &[
     "media_analyze_cancel",
     "media_scan_ltc",
     "media_scan_ltc_cancel",
+    "media_window",
+    "media_window_cancel",
     "table_read",
     "table_write",
     "templates_list",
@@ -22,6 +24,8 @@ const COMMANDS: &[&str] = &[
     "midi_input_ports",
     "network_interfaces",
     "osc_set_events",
+    "osc_send_loop_state",
+    "osc_send_status",
     "engine_status",
     "engine_levels",
     "transport_load",
@@ -46,6 +50,8 @@ const COMMANDS: &[&str] = &[
     "video_window_feed",
     "video_window_state",
     "video_window_set_fullscreen",
+    "menu_set_accelerators",
+    "menu_set_checked",
 ];
 
 fn main() {

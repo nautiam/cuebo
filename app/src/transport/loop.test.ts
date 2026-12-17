@@ -49,7 +49,7 @@ const PER_FRAME = 1600; // 48 kHz at 30 fps
 
 let backend: WithAudio;
 let shell: ReturnType<typeof chasingTransport>;
-let reach: Pick<Services, "transport" | "lifecycle">;
+let reach: Pick<Services, "transport" | "lifecycle" | "backend">;
 
 async function open(tracks = 1) {
   const doc = songProject(tracks);
@@ -69,7 +69,7 @@ beforeEach(() => {
   backend = new WithAudio();
   vi.spyOn(backend.audio, "setLoop").mockResolvedValue();
   shell = chasingTransport();
-  reach = { transport: shell.transport, lifecycle: {} as Services["lifecycle"] };
+  reach = { transport: shell.transport, lifecycle: {} as Services["lifecycle"], backend };
 });
 
 test("[ and ] set A and B at the playhead's frame, and \\ plays the loop", async () => {

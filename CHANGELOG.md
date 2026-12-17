@@ -8,14 +8,97 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Added
 
+**The samples themselves at a deep zoom** (2026-12-18)
+
+- Zoomed in far, the waveform shows the samples read from the file instead of steps of 256
+  samples: a line through each sample at the deepest zoom, the lowest and highest sample of
+  each pixel just above it. They are read once the view stays still for 80 ms, at most
+  2^20 frames at a time, and drawn only if they match the waveform already read; until then,
+  or when they do not match, the waveform looks as before.
+
+**Long tracks** (2026-12-17)
+
+- A track can be up to 4 hours long; a longer one is refused. A track longer than 90 minutes
+  is read once into a cache on disk (*Preparing music… 42%*, **Play** greyed out until it is
+  ready), and plays from there with little memory. It is read again only when its file, its
+  LTC channels or the device's sample rate changes, or when a reading was cut short. A long
+  next track is read while this one plays, with *Next track: preparing music… 42%* on the
+  bar; if it is not ready at the change, Cuebo waits until it is, then plays, and **Pause**
+  cancels the wait. A next track left half read goes on in the background, one at a time,
+  and picks up where it was when it is loaded again.
+- **Settings > Audio Output > Long tracks**: **Cache limit (GB)**, 20 at first, from 1 to
+  1024, applied at once; the files used least recently go first, never those of the loaded
+  track and the next one. **Clear cache** empties the rest.
+- When the disk cannot keep up, or a part of the cache cannot be read, the music is silent
+  for a moment while the timecode runs on, and the bottom bar says *Music dropped out: the
+  disk could not keep up* until 5 seconds after the last dropout. A cache that cannot be read
+  three times in a row, or a full disk, gives *Cannot play this track's audio file*, with
+  the reason when you point at it; the first goes by itself once the cache reads again.
+- *Some old music caches could not be removed: the cache may be over its limit* says that
+  files of the cache are held by another program or forbidden, or that the cache folder could
+  not be read; the music still plays, and **Clear cache** tries again.
+- A WAV file larger than 4 GB (RF64) cannot be read yet: use FLAC.
+- A file that does not give its length (some MP3, FLAC, Ogg or AAC files) plays from memory
+  only, up to 90 minutes; a longer one is refused with *the file does not give its length
+  and is longer than 90 minutes: save it again as FLAC*.
+
+**OSC volume, label, system, save and status** (2026-12-17)
+
+- New commands: `/cuebo/volume/set` and `/cuebo/volume/adjust` (0 to 255, even in dB: 0 is
+  off, 255 is 0 dB; the setting is written half a second after the last message),
+  `/cuebo/label/show` and `/cuebo/label/hide` (the Notes Overlay), `/cuebo/project/save`
+  (only a project that has a file and is not being written), and `/cuebo/system/ping` and
+  `/cuebo/system/version`, answered with `/cuebo/system/pong` and the version, straight to the
+  source address and port of the question, one answer for each packet; a `version` with an
+  argument gets none. Show Mode and a chase let them through.
+- A save that `/cuebo/project/save` cannot do says *Not saved over OSC: the project has no
+  file yet* or *Not saved over OSC: a save is under way*; a volume set by OSC can have a
+  decimal, shown on the bar as `-29.9 dB`.
+- **Send the A–B loop state** in Settings > OSC is now **Send status**. Ticked, it also sends
+  `/cuebo/transport/state`, `/cuebo/volume/state` (0 to 255) and `/cuebo/chase/state` when
+  they change, at most once in 100 ms for each. Whoever ticked the box for the A–B loop now
+  gets these three messages too.
+
+**Ticks in the macOS Tools menu** (2026-12-17)
+
+- **Tools › Enable Note Overlay** and **Tools › Media Line-Up** in the macOS menu bar have a
+  tick while each is on, as in the Tools button's menu, however it was turned on or off.
+
+**The A–B loop's state over OSC** (2026-12-17)
+
+- **Send the A–B loop state**, in Settings > OSC and off at first, sends
+  `/cuebo/abloop/state` to every destination: on (`1`) or off (`0`), then A and B in seconds
+  from the start of the music. With no track loaded it is `0 0.0 0.0`.
+- It goes when the loop of the loaded track changes, at most once in each 100 ms while an edge
+  is dragged and always with the last value; and once more when Send OSC or the box is turned
+  on, when a destination is added or moved, and when Mute OSC is turned off. Mute OSC stops it;
+  it counts in each destination's sent and missed.
+
+**macOS menu keys follow Settings** (2026-12-17)
+
+- **Tools › Media Line-Up** and **Window › Video Window** in the macOS menu show the key they
+  have in Settings > Shortcuts, and change with it at once. A key taken away leaves the item
+  with none, and the menu no longer takes that key. A punctuation key (such as `,`), Space or
+  a key past F12 is not shown on the item.
+
+**More items in the macOS menu** (2026-12-17)
+
+- A **File** menu has **Import Cues…** (Cmd+Shift+I), **Export Cues…** (Cmd+Shift+E),
+  **Save Template…** and **Load Template…**; **Tools** has **Enable Note Overlay** and
+  **Media Line-Up**; **Window** has **Video Window**. Each does what the same item of the
+  page's menus does. None has a tick.
+- Like the Track menu, the items can always be chosen but do nothing while a dialog is open;
+  Import Cues… and Load Template… also do nothing in Show Mode.
+
 **Edit All Tracks and the Track menu on macOS** (2026-12-17)
 
 - **⋯ › Edit All Tracks…** in the project menu opens the track dialog on the first track, to
   go through them all with **Next Track**. It has no key, and is off with no track and in
   Show Mode.
-- On macOS a **Track** menu has **Edit All Tracks…**, **Cue Type Visibility Per Track** and
-  **Reset Type Visibility to Used Types**. Its items have no tick; they do nothing while there
-  is no track, while Show Mode is on, or while a dialog is open.
+- On macOS a **Track** menu has **Edit All Tracks…**, **Cue Type Visibility Per Track**,
+  **Reset Type Visibility to Used Types** and **Copy Type Visibility to All Tracks**. Its items
+  have no tick; they do nothing while there is no track, while Show Mode is on, or while a
+  dialog is open.
 
 **Cue types shown or hidden per track** (2026-12-17)
 
@@ -25,13 +108,15 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - **Reset Type Visibility to Used Types** sets the list again: each track shows the types it
   has cues of and hides the others (for the whole project: the types some track uses show,
   the others are hidden), as one undo step.
+- **Copy Type Visibility to All Tracks**, under it in the same menu, makes every track hide
+  and show what the selected track does, as one undo step. It is off for the whole project
+  and with no track selected, has no key, and is in the macOS **Track** menu too.
 - The number keys 1 to 0, the cue list, paste and import follow the types shown on the
   selected (or target) track, and a cue of a type hidden on its track sends no OSC. When the
   export dialog opens, a type is ticked when it shows on at least one of the ticked tracks.
 - Project file version 7: `cueTypeVisibility` and each track's `hiddenCueTypes`. Older files
   still open; an older Cuebo refuses a version 7 file.
-- Show Mode locks both menu items. There is no command yet to copy what is shown from one
-  track to another.
+- Show Mode locks the three menu items.
 
 **Media Line-Up** (2026-12-17)
 

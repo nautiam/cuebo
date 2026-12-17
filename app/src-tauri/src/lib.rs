@@ -52,6 +52,7 @@ pub fn run() {
             app.manage(export::AudioExports::default());
             app.manage(commands::LtcScans::default());
             app.manage(commands::Analyses::default());
+            app.manage(commands::MediaWindows::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -63,6 +64,8 @@ pub fn run() {
             commands::media_analyze_cancel,
             commands::media_scan_ltc,
             commands::media_scan_ltc_cancel,
+            commands::media_window,
+            commands::media_window_cancel,
             commands::table_read,
             commands::table_write,
             commands::templates_list,
@@ -76,6 +79,8 @@ pub fn run() {
             audio::midi_input_ports,
             audio::network_interfaces,
             audio::osc_set_events,
+            audio::osc_send_loop_state,
+            audio::osc_send_status,
             audio::engine_status,
             audio::engine_levels,
             audio::transport_load,
@@ -100,6 +105,8 @@ pub fn run() {
             video::window::video_window_feed,
             video::window::video_window_state,
             video::window::video_window_set_fullscreen,
+            menu::menu_set_accelerators,
+            menu::menu_set_checked,
         ])
         .build(context)
         .expect("Cuebo could not start");

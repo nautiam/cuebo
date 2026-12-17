@@ -4,6 +4,8 @@ import { useCueSession } from "./cues/session";
 import { newProject } from "./document/defaults";
 import { useDocument } from "./document/store";
 import { initI18n, resolveLanguage } from "./i18n";
+import { initLoopState } from "./osc/loopState";
+import { initStatus } from "./osc/status";
 import { closeDialogs } from "./panels/ui";
 import { createBackups } from "./project/backup";
 import { createLifecycle, type Lifecycle } from "./project/lifecycle";
@@ -15,6 +17,7 @@ import { initEngineStatus } from "./transport/engineStatus";
 import { initLoops } from "./transport/loop";
 import { createMockTransport } from "./transport/mock";
 import type { Transport } from "./transport/port";
+import { resetLiveVolume } from "./transport/volume";
 
 export interface Services {
   backend: Backend;
@@ -60,6 +63,7 @@ export async function boot(
   });
   closeDialogs();
   useCueSession.setState({ solo: null, editing: null });
+  resetLiveVolume();
   const lifecycle = createLifecycle(backend);
   const backups = createBackups(backend);
   const stopLifecycle = lifecycle.start();
@@ -67,12 +71,16 @@ export async function boot(
   const stopEngineStatus = initEngineStatus(backend.audio);
   const stopShowMode = initShowMode(transport);
   const stopLoops = initLoops(transport, backend.audio);
+  const stopLoopState = initLoopState(transport, backend.audio);
+  const stopStatus = initStatus(transport, backend.audio);
   stopPrevious = () => {
     stopLifecycle();
     stopBackups();
     stopEngineStatus();
     stopShowMode();
     stopLoops();
+    stopLoopState();
+    stopStatus();
   };
   return { backend, lifecycle, backups, transport };
 }

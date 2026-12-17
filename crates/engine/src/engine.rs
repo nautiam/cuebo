@@ -13,6 +13,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ringbuf::traits::{Consumer, Producer, Split};
 use ringbuf::{HeapCons, HeapProd, HeapRb};
+use thread_priority::{set_current_thread_priority, ThreadPriority};
 use timecode::artnet::ARTNET_PORT;
 use timecode::ltc::dbfs_to_amplitude;
 use timecode::FrameRate;
@@ -30,7 +31,7 @@ use crate::outputs::mtc::{self, MidiSink, MtcConfig};
 use crate::outputs::net;
 use crate::outputs::osc::{
     self, Counts, OscDestination, OscEvent, OscOutState, OscOutStatus, OscSink, OscTrack,
-    MAX_OSC_DESTINATIONS, MAX_OSC_OFFSET_MS, MAX_OSC_PACKET,
+    SharedSink, MAX_OSC_DESTINATIONS, MAX_OSC_OFFSET_MS, MAX_OSC_PACKET,
 };
 use crate::outputs::sender::{Feed, TimecodeSender};
 use crate::pcm_cache::{self, Build, CacheKey, Evicted, PcmCache};
@@ -107,6 +108,8 @@ pub struct TransportState {
     /// While playing, when `position_samples` reaches the ear from slot 1's device, in
     /// milliseconds since the Unix epoch on the system clock.
     pub heard_at_unix_ms: Option<f64>,
+    /// A Play waits for the track's music: it plays once that is prepared, unless paused.
+    pub play_pending: bool,
 }
 
 /// A–B on one track, in samples of the track; B is not played.
@@ -292,6 +295,8 @@ pub const RESYNC_FRAMES: f64 = 2.0;
 const RESYNC_AFTER: Duration = Duration::from_millis(500);
 /// A seek the chase sent is not judged until it has had time to be heard.
 const CHASE_SETTLE: Duration = Duration::from_millis(150);
+/// A chase waiting for its music plays again every `CHASE_SETTLE`: the device is tried less often.
+const CHASE_DEVICE_RETRY: Duration = Duration::from_secs(1);
 /// First guess at how long after a seek is sent its sample is heard: the silent clock's lead.
 const CHASE_LEAD: f64 = 0.05;
 const MAX_CHASE_LEAD: f64 = 0.5;
@@ -733,6 +738,7 @@ enum Message {
     Artnet(ArtnetConfig, Option<Box<dyn PacketSink>>),
     Osc(OscSetup, Option<Box<dyn OscSink>>),
     OscEvents(String, Vec<OscEvent>),
+    OscState(Option<Vec<u8>>),
     TimecodeIn(Option<ChaseSetup>),
     ChaseSettings(ChaseConfig, ChaseMode),
     CloseTimecodeIn(Sender<()>),
@@ -760,6 +766,7 @@ struct OscSetup {
 
 struct OscOut {
     sender: TimecodeSender<OscTrack>,
+    sink: SharedSink,
     counts: Arc<[Counts]>,
     opened: Vec<bool>,
 }
@@ -977,6 +984,11 @@ impl Engine {
         self.send(Message::Artnet(config, Some(sink)));
     }
 
+    /// Sent at once to every destination, and again when they open anew or OSC is unmuted.
+    pub fn set_osc_state(&self, packet: Option<Vec<u8>>) {
+        self.send(Message::OscState(packet));
+    }
+
     /// The OSC of one track's cues, in the track's own samples; replaces what it had.
     pub fn set_osc_events(&self, track_id: &str, events: Vec<OscEvent>) {
         self.send(Message::OscEvents(track_id.to_string(), events));
@@ -1121,6 +1133,7 @@ impl Public {
                 driver: Driver::App,
                 loop_range: None,
                 heard_at_unix_ms: None,
+                play_pending: false,
             }),
             status: Mutex::new(status),
             meters: Mutex::default(),
@@ -1259,7 +1272,7 @@ fn load_music(
     rate: u32,
     cancel: &AtomicBool,
     caching: &Caching,
-    progress: &mut dyn FnMut(f32),
+    progress: &mut (dyn FnMut(f32) + Send),
 ) -> Result<(Music, MediaInfo), MediaError> {
     let config = &caching.config;
     let mut unsized_file = false;
@@ -1279,8 +1292,8 @@ fn load_music(
             pcm_cache::duration_text(config.in_memory_max_seconds)
         ))
     };
-    let (media, info) =
-        loader(&source.path, &source.ltc, rate, cancel).map_err(|error| match error {
+    let (media, info) = at_low_priority(|| loader(&source.path, &source.ltc, rate, cancel))
+        .map_err(|error| match error {
             MediaError::Unsupported(reason)
                 if unsized_file && reason.starts_with("longer than") =>
             {
@@ -1302,7 +1315,7 @@ fn stream_probed(
     rate: u32,
     cancel: &AtomicBool,
     caching: &Caching,
-    progress: &mut dyn FnMut(f32),
+    progress: &mut (dyn FnMut(f32) + Send),
 ) -> Result<(Music, MediaInfo), MediaError> {
     let config = &caching.config;
     // Before any room is made for it: that would remove other caches for nothing.
@@ -1330,7 +1343,7 @@ fn load_aux(
     rate: u32,
     cancel: &AtomicBool,
     caching: &Caching,
-    progress: &mut dyn FnMut(f32),
+    progress: &mut (dyn FnMut(f32) + Send),
 ) -> Result<(Music, MediaInfo), MediaError> {
     if !caching.config.has_cache() {
         return load_music(loader, source, rate, cancel, caching, progress);
@@ -1360,6 +1373,26 @@ fn wait_for_blocks(stream: &BlockStream, position: i64, newer: impl Fn() -> bool
     true
 }
 
+/// Runs `work` at low priority, on a thread of its own: a thread starts at the priority of the
+/// one that starts it, so the readers of the music must start from a thread at normal priority.
+fn at_low_priority<T: Send>(
+    work: impl FnOnce() -> Result<T, MediaError> + Send,
+) -> Result<T, MediaError> {
+    thread::scope(|scope| {
+        let worker = thread::Builder::new()
+            .name("cuebo-decode".into())
+            .spawn_scoped(scope, || {
+                // A refusal leaves it at normal priority, which is no harm.
+                let _ = set_current_thread_priority(ThreadPriority::Min);
+                work()
+            })
+            .map_err(|error| MediaError::Io(error.to_string()))?;
+        worker
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
 /// `frames` at the engine's rate, for the room the cache needs.
 fn stream_music(
     source: &Source,
@@ -1367,7 +1400,7 @@ fn stream_music(
     frames: u64,
     cancel: &AtomicBool,
     caching: &Caching,
-    progress: &mut dyn FnMut(f32),
+    progress: &mut (dyn FnMut(f32) + Send),
 ) -> Result<BlockStream, MediaError> {
     let (config, public) = (&caching.config, &caching.public);
     let key = CacheKey::of(&source.path, &source.ltc, rate)?;
@@ -1381,13 +1414,15 @@ fn stream_music(
                 // Errors are kept for the status by `trim`, here and below.
                 let _ = public.trim(dir, cap.saturating_sub(pcm_cache::bytes_for(frames)));
                 let building = public.streams.building();
-                let build = |progress: &mut dyn FnMut(f32)| {
-                    let run = Build {
-                        cancel,
-                        throttled: &caching.playing,
-                        progress,
-                    };
-                    pcm_cache::build(config, &key, run)
+                let build = |progress: &mut (dyn FnMut(f32) + Send)| {
+                    at_low_priority(|| {
+                        let run = Build {
+                            cancel,
+                            throttled: &caching.playing,
+                            progress,
+                        };
+                        pcm_cache::build(config, &key, run)
+                    })
                 };
                 let made = match build(progress) {
                     // Room the least used caches can give, under the cap or not.
@@ -1630,6 +1665,7 @@ struct Chase {
     learnt: bool,
     /// The track position the chase last paused the transport at.
     held: Option<i64>,
+    device_tried: Option<Instant>,
 }
 
 impl Chase {
@@ -1644,6 +1680,7 @@ impl Chase {
             lead: CHASE_LEAD,
             learnt: false,
             held: None,
+            device_tried: None,
         }
     }
 
@@ -1723,6 +1760,10 @@ struct Control {
     /// The last seek of the current track, as (load number, engine, track) samples.
     seek: Option<(u64, i64, i64)>,
     loading: Option<Loading>,
+    /// A dropped next track's cache, left to finish: a load of it or the next Next takes it.
+    background: Option<Loading>,
+    /// How far it was, shown again once a track takes it.
+    background_progress: Option<f32>,
     load_ids: u64,
     waiting_play: Option<u64>,
     cache: Option<Cached>,
@@ -1752,6 +1793,7 @@ struct Control {
     osc_offsets: Arc<[i32]>,
     osc_events: HashMap<String, Arc<[OscEvent]>>,
     no_osc_events: Arc<[OscEvent]>,
+    osc_state: Option<Vec<u8>>,
     /// Sent and missed, as last published.
     osc_counted: u64,
     troubled: u64,
@@ -1815,6 +1857,8 @@ impl Control {
             nexts: VecDeque::new(),
             seek: None,
             loading: None,
+            background: None,
+            background_progress: None,
             load_ids: 0,
             waiting_play: None,
             cache: None,
@@ -1840,6 +1884,7 @@ impl Control {
             osc_offsets: Arc::new([]),
             osc_events: HashMap::new(),
             no_osc_events: Arc::new([]),
+            osc_state: None,
             osc_counted: 0,
             troubled: 0,
             fault_told: None,
@@ -1880,7 +1925,9 @@ impl Control {
 
     fn shut_down(&mut self) {
         self.cancel_loading();
+        // After the next track is dropped: that leaves its build in the background.
         self.drop_next();
+        self.cancel_background();
         self.spare = None;
         self.mtc = None;
         self.hold();
@@ -1907,12 +1954,7 @@ impl Control {
             }
             Message::Load(seq, spec) => self.load(seq, spec),
             Message::Play(seq) => {
-                let on_device = matches!(self.output, Some(Output::Device(_)));
-                if !on_device && !self.playing() {
-                    if let Some(chosen) = self.chosen.clone() {
-                        self.reopen(Some(chosen));
-                    }
-                }
+                self.reopen_chosen();
                 if self.loading.is_some() {
                     self.waiting_play = Some(seq);
                 } else {
@@ -1958,6 +2000,10 @@ impl Control {
             Message::Artnet(config, sink) => self.set_artnet(config, sink),
             Message::Osc(setup, sink) => self.set_osc(setup, sink),
             Message::OscEvents(track_id, events) => self.set_osc_events(track_id, events),
+            Message::OscState(packet) => {
+                self.osc_state = packet.filter(|packet| packet.len() <= MAX_OSC_PACKET);
+                self.send_osc_state();
+            }
             Message::TimecodeIn(setup) => {
                 self.stop_chasing();
                 self.chase = setup.map(|(source, config, mode)| Chase::new(source, config, mode));
@@ -2094,7 +2140,7 @@ impl Control {
                 .offset_ms
                 .clamp(-MAX_OSC_OFFSET_MS, MAX_OSC_OFFSET_MS);
         }
-        self.osc_muted.store(setup.muted, Ordering::Relaxed);
+        let unmuted = self.osc_muted.swap(setup.muted, Ordering::Relaxed) && !setup.muted;
         let place = |destinations: &[OscDestination]| -> Vec<_> {
             (destinations.iter())
                 .map(|to| (to.target, to.interface))
@@ -2116,6 +2162,9 @@ impl Control {
             if moved {
                 self.feed_osc();
             }
+            if unmuted {
+                self.send_osc_state();
+            }
             return;
         }
         self.osc = None;
@@ -2130,17 +2179,32 @@ impl Control {
             };
             let counts: Arc<[Counts]> = opened.iter().map(|_| Counts::default()).collect();
             let muted = self.osc_muted.clone();
-            if let Ok(sender) = osc::start_sender(sink, muted, counts.clone(), self.epoch) {
+            let sink: SharedSink = Arc::new(Mutex::new(sink));
+            if let Ok(sender) = osc::start_sender(sink.clone(), muted, counts.clone(), self.epoch) {
                 self.osc = Some(OscOut {
                     sender,
+                    sink,
                     counts,
                     opened,
                 });
                 self.feed_osc();
+                self.send_osc_state();
             }
         }
         self.osc_counted = 0;
         self.publish_status();
+    }
+
+    fn send_osc_state(&self) {
+        let (Some(out), Some(packet)) = (&self.osc, &self.osc_state) else {
+            return;
+        };
+        if self.osc_muted.load(Ordering::Relaxed) {
+            return;
+        }
+        for dest in 0..out.counts.len() {
+            osc::send_counted(&out.sink, &out.counts, dest as u8, packet);
+        }
     }
 
     fn osc_status(&self) -> Vec<OscOutStatus> {
@@ -2792,11 +2856,49 @@ impl Control {
     }
 
     fn start_loading(&mut self, source: Source) {
-        // The current track's music comes first; the next one's decode starts again after.
+        // The current track's music comes first; the next one's goes on from where it was after.
         if let Some(loading) = self.next.as_mut().and_then(|next| next.loading.take()) {
+            self.keep_background(loading);
+        }
+        self.loading = match self.adopt(&source) {
+            Some(loading) => {
+                let track_id = self.spec.as_ref().map(|spec| spec.id.clone());
+                self.show_background_progress(&loading, track_id);
+                Some(loading)
+            }
+            None => self.spawn_loading(source, false),
+        };
+    }
+
+    fn show_background_progress(&mut self, loading: &Loading, track_id: Option<String>) {
+        let progress = self.background_progress.take();
+        if let Some((progress, track_id)) = progress.zip(track_id) {
+            self.preparing = Some((loading.id, Preparing { track_id, progress }));
+        }
+    }
+
+    /// A cache build thrown away costs minutes, so it goes on until no track wants it.
+    fn keep_background(&mut self, loading: Loading) {
+        self.background_progress = self
+            .preparing
+            .take_if(|(id, _)| *id == loading.id)
+            .map(|(_, preparing)| preparing.progress);
+        if let Some(old) = self.background.replace(loading) {
+            old.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    fn adopt(&mut self, source: &Source) -> Option<Loading> {
+        let rate = self.engine_rate;
+        self.background
+            .take_if(|loading| loading.source == *source && loading.engine_rate == rate)
+    }
+
+    fn cancel_background(&mut self) {
+        self.background_progress = None;
+        if let Some(loading) = self.background.take() {
             loading.cancel.store(true, Ordering::Relaxed);
         }
-        self.loading = self.spawn_loading(source, false);
     }
 
     fn spawn_loading(&mut self, source: Source, aux: bool) -> Option<Loading> {
@@ -2887,6 +2989,19 @@ impl Control {
         if self.preparing.as_ref().is_some_and(|(of, _)| *of == id) {
             self.preparing = None;
             self.publish_status();
+        }
+        if let Some(loading) = self.background.take_if(|loading| loading.id == id) {
+            // Kept for a next track on the same file, like the music of a dropped one.
+            if let Ok((media, info)) = result {
+                self.spare = Some(Cached {
+                    source: loading.source,
+                    engine_rate: loading.engine_rate,
+                    file_rate: info.sample_rate,
+                    media,
+                });
+            }
+            self.prepare_next();
+            return;
         }
         let of_next = self
             .next
@@ -3130,6 +3245,10 @@ impl Control {
         if self.spare.as_ref().map(|spare| &spare.source) != source.as_ref() {
             self.spare = None;
         }
+        let wanted = spec.as_ref().and_then(TrackSpec::source);
+        if self.background.as_ref().map(|loading| &loading.source) != wanted.as_ref() {
+            self.cancel_background();
+        }
         let Some(mut spec) = spec else {
             self.tracks_sent += 1;
             self.send(Command::Next {
@@ -3171,7 +3290,7 @@ impl Control {
             return;
         };
         if let Some(loading) = next.loading {
-            loading.cancel.store(true, Ordering::Relaxed);
+            self.keep_background(loading);
         }
         if next.cached.is_some() {
             self.spare = next.cached;
@@ -3183,6 +3302,13 @@ impl Control {
     fn refresh_next(&mut self) {
         let rate = self.engine_rate;
         self.spare.take_if(|spare| spare.engine_rate != rate);
+        if self
+            .background
+            .as_ref()
+            .is_some_and(|loading| loading.engine_rate != rate)
+        {
+            self.cancel_background();
+        }
         let kept = self
             .next
             .as_ref()
@@ -3226,6 +3352,19 @@ impl Control {
             .take()
             .filter(|cached| cached.source == source && cached.engine_rate == rate);
         if next.loading.is_some() || next.problem.is_some() || ready {
+            return;
+        }
+        // Already under way: taking it adds no work beside the current track's.
+        if let Some(loading) = self
+            .background
+            .take_if(|loading| loading.source == source && loading.engine_rate == rate)
+        {
+            let track_id = Some(next.spec.id.clone());
+            self.show_background_progress(&loading, track_id);
+            if let Some(next) = self.next.as_mut() {
+                next.loading = Some(loading);
+            }
+            self.publish_status();
             return;
         }
         if self.loading.is_some() && spare.is_none() {
@@ -3789,9 +3928,24 @@ impl Control {
                     self.hold_at(at_end);
                     return;
                 }
-                let seek = heard_by_seek.round() as i64;
+                let mut seek = heard_by_seek.round() as i64;
                 if !self.playing() {
                     if chase.settled(now) {
+                        let lead = Duration::from_secs_f64(chase.lead);
+                        let may_try = chase
+                            .device_tried
+                            .is_none_or(|at| now >= at + CHASE_DEVICE_RETRY);
+                        let mut now = now;
+                        if may_try && self.reopen_chosen() {
+                            // Opening the device took a while: where the timecode is by now.
+                            now = Instant::now();
+                            let chase = self.chase.as_mut().unwrap();
+                            chase.device_tried = Some(now);
+                            let Some(frame) = chase.chaser.position_at(now + lead) else {
+                                return;
+                            };
+                            seek = (track_samples(frame, rate, &spec).round() as i64).clamp(0, end);
+                        }
                         self.chase_play(seek, now);
                     }
                     return;
@@ -3835,6 +3989,19 @@ impl Control {
             }
             ChaseState::Locking => self.waiting_play = None,
         }
+    }
+
+    /// Before a play on the silent clock: one try at the device chosen. True if it tried.
+    fn reopen_chosen(&mut self) -> bool {
+        let on_device = matches!(self.output, Some(Output::Device(_)));
+        if on_device || self.playing() {
+            return false;
+        }
+        let Some(chosen) = self.chosen.clone() else {
+            return false;
+        };
+        self.reopen(Some(chosen));
+        true
     }
 
     fn chase_play(&mut self, position: i64, now: Instant) {
@@ -3947,6 +4114,7 @@ impl Control {
             driver: self.driver,
             loop_range: self.loop_range_of(view, applied.loads, applied.snapshot.loop_span),
             heard_at_unix_ms: self.heard_at(applied.snapshot, position),
+            play_pending: self.waiting_play.is_some(),
         }
     }
 
@@ -3977,6 +4145,7 @@ impl Control {
                 || last.track_id != state.track_id
                 || last.driver != state.driver
                 || last.loop_range != state.loop_range
+                || last.play_pending != state.play_pending
         });
         let now = Instant::now();
         let due = periodic && state.status == Status::Playing && now >= self.next_report;

@@ -3,7 +3,9 @@ import { expect, test } from "vitest";
 import { MemoryBackend } from "../backend/memory";
 import { useDocument } from "../document/store";
 import { useSession } from "../project/session";
+import { resetShowMode, setShowMode } from "../show/showMode";
 import { openApp, sampleProject, startApp } from "../test/app";
+import { useUi } from "./ui";
 
 const typeNames = () => useDocument.getState().document.cueTypes.map((type) => type.name);
 
@@ -166,4 +168,34 @@ test("Load Template adds the missing types as one undo step and says how many", 
       "Every cue type in Tour is already there.",
     ),
   );
+});
+
+test("File › Save Template… and Load Template… in the macOS menu open their dialogs", async () => {
+  const backend = new MemoryBackend();
+  backend.seedTemplate("Tour", [{ name: "Smoke", color: "#112233" }]);
+  const app = await openApp(sampleProject(), backend);
+  act(() => backend.chooseMenuItem("saveTemplate"));
+  let dialog = within(await screen.findByRole("dialog"));
+  // A dialog keeps the window to itself.
+  act(() => backend.chooseMenuItem("loadTemplate"));
+  expect(useUi.getState().loadTemplateOpen).toBe(false);
+  await app.user.click(dialog.getByRole("button", { name: "Cancel" }));
+  act(() => backend.chooseMenuItem("loadTemplate"));
+  dialog = within(await screen.findByRole("dialog"));
+  expect(dialog.getByRole("radio", { name: "Tour" })).toBeTruthy();
+  await app.user.click(dialog.getByRole("button", { name: "Cancel" }));
+});
+
+test("in Show Mode the macOS menu loads no template, but still saves one", async () => {
+  const backend = new MemoryBackend();
+  await openApp(sampleProject(), backend);
+  await act(() => setShowMode(true));
+  act(() => backend.chooseMenuItem("loadTemplate"));
+  expect(useUi.getState().loadTemplateOpen).toBe(false);
+  act(() => backend.chooseMenuItem("saveTemplate"));
+  expect(useUi.getState().saveTemplateOpen).toBe(true);
+  act(() => {
+    useUi.setState({ saveTemplateOpen: false });
+    resetShowMode();
+  });
 });

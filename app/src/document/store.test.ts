@@ -161,6 +161,9 @@ function showProject() {
   const b = store.addTrack({ ...input, mediaPath: "/music/b.wav" });
   // A video for the offset and visibility edits to change.
   useDocument.getState().setVideoSlot(b, "aux1", "/video/b.mp4");
+  // A type hidden on b only, for copying b's visibility to a.
+  const other = useDocument.getState().document.cueTypes[1]?.id ?? "";
+  useDocument.getState().setCueTypeShown(b, other, false);
   const typeId = useDocument.getState().document.cueTypes[0]?.id ?? "";
   const [c1, c2] = useDocument.getState().addCues([
     { trackId: a, typeId, frame: 30 },
@@ -215,6 +218,7 @@ test("refuses every edit while show mode is on", async () => {
     setCueTypeShown: () => useDocument.getState().setCueTypeShown(a, typeId, false),
     setCueTypeVisibility: () => useDocument.getState().setCueTypeVisibility("project"),
     resetToUsedTypes: () => useDocument.getState().resetToUsedTypes(),
+    copyTypeVisibilityToAllTracks: () => useDocument.getState().copyTypeVisibilityToAllTracks(b),
     setCueTypeLocked: () => useDocument.getState().setCueTypeLocked(typeId, true),
     removeCueType: () => useDocument.getState().removeCueType(typeId),
     addTemplateTypes: () =>
@@ -440,4 +444,22 @@ test("reset to used types and the change of mode are one undo step each", () => 
   expect(useDocument.getState().history.past.length).toBe(steps + 2);
   useDocument.getState().undo();
   expect(useDocument.getState().document.cueTypeVisibility).toBe("perTrack");
+});
+
+test("copying a track's visibility to every track is one undo step", () => {
+  const store = useDocument.getState();
+  const a = store.addTrack(input);
+  useDocument.getState().selectTrack(null);
+  const b = useDocument.getState().addTrack(input);
+  const typeId = store.document.cueTypes[1]?.id ?? "";
+  useDocument.getState().setCueTypeShown(a, typeId, false);
+  const steps = useDocument.getState().history.past.length;
+  useDocument.getState().copyTypeVisibilityToAllTracks(a);
+  expect(hiddenOn(b)).toEqual([typeId]);
+  expect(useDocument.getState().history.past.length).toBe(steps + 1);
+  // Nothing left to copy: no step.
+  useDocument.getState().copyTypeVisibilityToAllTracks(a);
+  expect(useDocument.getState().history.past.length).toBe(steps + 1);
+  useDocument.getState().undo();
+  expect(hiddenOn(b)).toEqual([]);
 });

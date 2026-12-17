@@ -679,3 +679,30 @@ fn a_lower_cache_cap_takes_effect_at_once() {
     let (memory_only, _) = start(None);
     assert_eq!(memory_only.set_cache_cap(0).unwrap(), 0);
 }
+
+/// Field 19 of the thread's stat line is its nice value.
+#[cfg(target_os = "linux")]
+fn own_nice() -> i32 {
+    let stat = std::fs::read_to_string("/proc/thread-self/stat").unwrap();
+    let after_name = &stat[stat.rfind(')').unwrap() + 2..];
+    after_name.split(' ').nth(16).unwrap().parse().unwrap()
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn music_is_decoded_on_a_low_priority_thread() {
+    let seen = Arc::new(Mutex::new(None));
+    let record = seen.clone();
+    let loader: Loader = Arc::new(move |_: &Path, _: &[u16], rate, _: &AtomicBool| {
+        *record.lock().unwrap() = Some(own_nice());
+        Ok(fake(rate, rate, 1.0))
+    });
+    let (engine, _) = start(Some(loader));
+    engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 1.0)));
+    let until = Instant::now() + Duration::from_secs(2);
+    while seen.lock().unwrap().is_none() && Instant::now() < until {
+        sleep(Duration::from_millis(5));
+    }
+    let nice = seen.lock().unwrap().expect("the loader ran");
+    assert!(nice > own_nice(), "{nice}");
+}

@@ -43,6 +43,11 @@ export function CueTypeBar() {
             perTrack,
           ],
           [t("cueTypes.resetToUsed"), () => runAction("resetToUsedTypes", services), locked],
+          [
+            t("cueTypes.copyToAll"),
+            () => runAction("copyTypeVisibilityToAllTracks", services),
+            locked || !perTrack || trackId === null,
+          ],
         ]}
       />
       {solo !== null ? (

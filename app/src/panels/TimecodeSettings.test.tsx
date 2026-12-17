@@ -11,7 +11,9 @@ import {
 } from "../backend/port";
 import { useSettings } from "../settings/store";
 import { startApp } from "../test/app";
+import { shellLevels } from "../test/shell";
 import { useEngineStatus } from "../transport/engineStatus";
+import { setVolumeFromOsc, volumeFromOsc } from "../transport/volume";
 import { isIpv4 } from "./TimecodeSettings";
 
 const RUNNING: EngineStatus = {
@@ -31,6 +33,8 @@ class EngineBackend extends MemoryBackend {
   ];
   askedPorts = 0;
   levels: EngineLevels[] = [];
+  /** Sends the file's levels on a save, as the shell does. */
+  shell = false;
   saves = 0;
   override readonly audio: AudioPort = {
     devices: async () => [],
@@ -58,6 +62,8 @@ class EngineBackend extends MemoryBackend {
     onOscCommand: () => () => {},
     setTracks: () => {},
     setLoop: async () => {},
+    sendLoopState: async () => {},
+    sendStatus: async () => {},
     watchMeters: async () => {},
     onMeters: () => () => {},
     clearCache: async () => 0,
@@ -66,7 +72,9 @@ class EngineBackend extends MemoryBackend {
 
   override async saveSettings(settings: Settings): Promise<void> {
     this.saves += 1;
+    const heard = this.shell ? shellLevels(await this.loadSettings(), settings) : null;
     await super.saveSettings(settings);
+    if (heard) this.levels.push(heard);
   }
 }
 
@@ -329,6 +337,51 @@ test("moves the LTC level with the engine while dragging and saves it on release
   await waitFor(() => expect(backend.saves).toBe(2));
   expect(saved().ltc).toEqual({ levelDb: -30, muted: true });
   expect(backend.levels.at(-1)).toEqual({ volumeDb: -6, ltcLevelDb: -30, ltcMuted: true });
+});
+
+// The shell sends the file's levels on every save, so the file must have OSC's level by then.
+test("a level OSC set and the file does not have yet stays on when LTC changes", async () => {
+  const backend = new EngineBackend();
+  backend.shell = true;
+  const { ltc } = await openTimecode(backend);
+  const osc = volumeFromOsc(128);
+  act(() => setVolumeFromOsc(128, backend));
+  let from = backend.levels.length;
+  fireEvent.click(ltc.getByRole("checkbox", { name: "Mute LTC" }));
+  await waitFor(async () => expect((await backend.loadSettings()).timecode.ltc.muted).toBe(true));
+  // One write: a first one with the old LTC would sound it again after the engine muted it.
+  expect(backend.saves).toBe(1);
+  expect(backend.levels.slice(from)).toEqual([
+    { volumeDb: osc, ltcLevelDb: -18, ltcMuted: true },
+    { volumeDb: osc, ltcLevelDb: -18, ltcMuted: true },
+  ]);
+
+  act(() => setVolumeFromOsc(64, backend));
+  const level = ltc.getByRole("slider", { name: "LTC level" });
+  fireEvent.change(level, { target: { value: -30 } });
+  from = backend.levels.length;
+  fireEvent.pointerUp(level);
+  await waitFor(async () => expect((await backend.loadSettings()).timecode.ltc.levelDb).toBe(-30));
+  expect(backend.saves).toBe(2);
+  expect(backend.levels.slice(from)).toEqual([
+    { volumeDb: volumeFromOsc(64), ltcLevelDb: -30, ltcMuted: true },
+  ]);
+});
+
+test("Restore Defaults keeps a level OSC set and the file does not have yet", async () => {
+  const backend = new EngineBackend();
+  backend.shell = true;
+  const { dialog, user } = await openTimecode(backend, RUNNING, {
+    ltc: { levelDb: -10, muted: true },
+  });
+  act(() => setVolumeFromOsc(128, backend));
+  const from = backend.levels.length;
+  await user.click(dialog.getByRole("button", { name: "Restore Defaults" }));
+  await waitFor(async () => expect((await backend.loadSettings()).timecode.ltc.muted).toBe(false));
+  expect(backend.saves).toBe(1);
+  expect(backend.levels.slice(from)).toEqual([
+    { volumeDb: volumeFromOsc(128), ltcLevelDb: -18, ltcMuted: false },
+  ]);
 });
 
 test("restores the defaults", async () => {

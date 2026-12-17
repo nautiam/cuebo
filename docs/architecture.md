@@ -34,10 +34,10 @@ The design this follows is the spec in
 | Part | Where | What it owns |
 |---|---|---|
 | Interface | `app/src` | Everything on screen, the project while it is open, undo. React 19, TypeScript, Zustand, i18next. |
-| Shell | `app/src-tauri` (crate `cuebo`) | The windows, the 44 commands, the settings file, the macOS menu, the video server. Tauri 2. |
+| Shell | `app/src-tauri` (crate `cuebo`) | The windows, the 50 commands, the settings file, the macOS menu, the video server. Tauri 2. |
 | `cuebo-project` | `crates/project` | The `.cuebo` file: model, rules, reading, writing, finding media. Cue type templates. Backup files and how many are kept. |
 | `cuebo-exchange` | `crates/exchange` | Reading and writing the CSV and TAB tables of import and export: text encodings, the separator, size limits. Knows nothing about cues. |
-| `cuebo-media` | `crates/media` | Decoding audio (Symphonia), reducing it to waveform peaks, finding LTC in a file, and choosing which channels are music. |
+| `cuebo-media` | `crates/media` | Decoding audio (Symphonia), reducing it to waveform peaks, reading the samples of one stretch for a deep zoom, finding LTC in a file, and choosing which channels are music. |
 | `cuebo-engine` | `crates/engine` | Playback to the audio device, LTC locked to the music, MTC and Art-Net out. Timecode in: LTC, MTC and Art-Net readers (`inputs/`) and the chase logic (`chase.rs`) that locks onto the incoming timecode, rides out dropouts and moves the playhead in Chase. |
 | `timecode` | `crates/timecode` | SMPTE maths, LTC encode and decode, MIDI Timecode, Art-Net timecode. No I/O, no dependencies. |
 | `cuebo-osc` | `crates/osc` | OSC 1.0 messages: writing one, reading packets from the network with fixed limits, and reading the text of a cue's OSC cell. No I/O, no dependencies. |
@@ -56,8 +56,9 @@ The interface reaches the outside world through two interfaces and nothing else.
 Files, dialogs and the window: open, save and back up a project, analyse a media file,
 read and write a CSV or TAB table, list, load and save templates, load and save settings,
 the file and folder pickers, files dropped on the window, the window's close request, and
-its title. The shell has fourteen commands for this: `project_open`, `project_save`,
-`project_backup`, `backup_folder`, `media_analyze`, `media_scan_ltc`, `media_scan_ltc_cancel`, `table_read`,
+its title. The shell has sixteen commands for this: `project_open`, `project_save`,
+`project_backup`, `backup_folder`, `media_analyze`, `media_scan_ltc`, `media_scan_ltc_cancel`,
+`media_window`, `media_window_cancel`, `table_read`,
 `table_write`, `templates_list`, `template_load`, `template_save`, `settings_load`,
 `settings_save`.
 Tauri turns their snake_case arguments into camelCase on the page's side;
@@ -71,6 +72,9 @@ Two of the methods deal with LTC recorded in a file:
 - `scanLtc(path, signal)` reads the whole file and returns an `LtcReport`: for each channel
   that holds LTC, its runs, the measured frame rate and an offset suggestion. Aborting
   `signal` sends `media_scan_ltc_cancel` for that scan. The dialog reads two files at a time.
+- `readWindow(path, excludeChannels, startFrame, frames, signal)` returns raw mono samples for
+  the waveform at a deep zoom (step 8 of *Media and the waveform*). Aborting `signal` sends
+  `media_window_cancel`.
 
 | Implementation | Used | Behaviour |
 |---|---|---|
@@ -146,6 +150,13 @@ sets the window title.
   window go. On macOS, *Quit* in the menu is replaced with an item that sends the same
   close request (`src-tauri/src/menu.rs`), because the stock item quits the process
   without asking the page.
+- **Menu keys.** The macOS menu's items for page commands go to the page as `menu://item`.
+  Their keys follow the key map: at start and after each change in Settings the page sends
+  them with `menu_set_accelerators`, which refuses an item or a key it does not know.
+- **Menu ticks.** **Tools › Enable Note Overlay** and **Tools › Media Line-Up** are ticked
+  from the page: it sends their state with `menu_set_checked` whenever it changes. The system
+  flips a tick when the item is clicked; the shell flips it back before telling the page, so a
+  click the page refuses (a dialog open) leaves the tick as it was.
 - **Save As** with a typed name that lacks `.cuebo`: the save dialog only confirmed
   the name as typed, so the shell is asked to create the file and to refuse if one is
   there (`exists`); the dialog then opens again on the full name, where the system asks
@@ -179,9 +190,87 @@ sets the window title.
    like `media_analyze`, and gives up after 60 seconds if no channel has locked. The
    LTC dialog calls it when the user asks to read the LTC of a track.
 
+8. Once a device pixel of the waveform spans fewer samples than a bucket of the peaks, the
+   page asks `media_window` for the raw samples shown and half as much again on each side,
+   80 ms after the view stops moving, at most 2^20 frames (4 MB). The shell seeks in the file
+   (`WindowReader` in `cuebo-media`: a seek a little before, then decoding on, since MP3 and
+   AAC need some audio before the first sample comes out right) and mixes the channels as
+   for the peaks. It keeps the reader of the last file open, so an MP3 without a seek table
+   is walked through once. The page checks every whole bucket of the window against the
+   peaks and draws it only if the lowest and highest values are the same: a window read from
+   the wrong place is dropped and logged, and that file is not asked again until it is
+   analysed again; so is a file whose read fails for any reason but a cancel. It keeps the last
+   two windows. Where a pixel spans at most one sample it draws a line through the samples;
+   otherwise a minimum and a maximum per pixel, as from the peaks. The check compares only
+   the extremes, so it catches a wrong seek or an encoder delay in music but not a shift in
+   silence or a steady tone.
+
 The format of a file is recognised from its content, not from its extension. The
 extension list (`AUDIO_EXTENSIONS`) only decides what the file picker offers and which
 dropped files become tracks.
+
+## Long tracks
+
+The engine has two sources of music. A track up to 90 minutes is decoded into memory, as
+before. A longer one, up to 4 hours (`StreamConfig` in `crates/engine/src/stream.rs`), plays
+from a PCM cache on disk through a block stream. The shell passes the cache folder
+(`pcm-cache` in the app's data folder) and the cap from the settings; without a data folder
+the engine keeps every track in memory.
+
+- **The cache** (`pcm_cache.rs`): the track decoded once at the engine's rate to a file of
+  stereo f32, behind a header with a format version and the key: absolute path, size,
+  modification time, the LTC channels left out, the rate. A wrong header or length is no
+  cache. It is written to a temporary file and renamed; an error or a cancel removes the
+  temporary file, and a full disk is `not enough disk space for the cache`. While something
+  plays, writing is held to 50 MB/s. Opening a cache touches its modification time.
+- **The cap**: before a build the other caches are trimmed to the cap less the new one's
+  size, and to the cap after it; on a full disk everything not kept goes and the build is
+  tried once more. Eviction is by modification time, oldest first, and never removes the
+  caches held, being made or wanted (the loaded track and the next one). A file that cannot
+  be removed, or a cache folder that cannot be read, leaves `Problem::Cache` (the count of
+  stuck files, or the error of the folder), which does not stop playback and clears at the
+  next trim that leaves nothing stuck.
+- **The block stream** (`block_stream.rs`): a loader thread reads blocks of 32,768 frames into
+  slots allocated up front, around the playhead (6 s ahead, 10 s while a cache is being made,
+  2 s behind). A table of atomics maps each block to its slot, and a slot's version is odd
+  while it is written, so a read that saw it change is thrown away. The audio side never
+  waits: a block not there yet is silence, counted in `EngineStatus.underruns`, and the music
+  fades back in when it comes; the position and the timecode run on.
+- **Faults**: a block that fails is tried again; three failures in a row give
+  `Problem::Media` (*the cache could not be read*), which clears once every block reads again.
+  A load waits at most 5 s for the head of the track before it plays silence.
+- **The next track**: its cache is made while the current one plays, at the write limit; if
+  it is not ready at the end, the engine changes to it and holds a play until the cache is
+  done. `TransportState.play_pending` (`playPending` in the shell) says so, the page shows
+  it as *starting*, so Pause stays on and cancels it; a Play or Go sent while a track is
+  prepared is held the same way. The progress of the next track is reported too, and the bar
+  shows it before the change.
+- **Background builds**: when the next track's build is left (that track or another is
+  loaded), it is kept as the one background build (`keep_background`; a new one cancels the
+  old). A load, or a next track, with the same file at the same rate takes it back
+  (`adopt`) and goes on from its progress; a next track with another file or none, a new rate
+  or the shutdown cancels it. A build that ends with nobody wanting it is kept as the spare.
+- **Priority**: the `cuebo-load` thread, which decodes and builds caches, lowers itself to the
+  lowest priority (`ThreadPriority::Min`; a refusal is ignored), so that it leaves the CPU to
+  the music.
+- **Temp files**: a build writes to a temp file it alone made; an error or a cancel removes
+  it. A temp file of another run is removed by a trim after `STALE_TEMP` (10 minutes), and at
+  any age by a trim to 0: **Clear cache**, and the retry after a full disk.
+- **Seeking**: before a `Seek` goes to the core, the control thread pins the target in the
+  stream and waits for its blocks, at most 250 ms (`SEEK_WAIT`), so the core and every output
+  jump together. A newer seek ends the wait at once, so a drag on the ruler is never held
+  back and the last seek wins; so does a block that keeps failing. Every seek is counted,
+  also one dropped while chasing (it turns the chase off and does not move the playhead), so
+  the waits after it do not give up at once. Past 250 ms the seek is sent anyway and the
+  missing blocks play as an underrun. The same pin and wait come before a loop goes to the
+  core (at A), when a track whose stream is still held is selected again (at 0), and for the
+  last seek once a load is done. The loader reads the next two blocks to play first, then
+  the first two of the seek target, then the rest in order (behind the playhead, the nearest
+  first). Four blocks (`PIN_BLOCKS`, about 2.7 s at 48 kHz) stay loaded from each of the last
+  two targets, and from loop A while the playhead is before B. While chase drives, nothing
+  waits (`chase_seek`): a short silence beats falling behind the incoming timecode.
+- **A file that does not give its length** (`probe` has no frame count) cannot be cached,
+  since the cache is sized up front: it is decoded into memory and refused past 90 minutes.
 
 ## Timecode
 
@@ -293,10 +382,24 @@ sample, moved by its destination's offset. A jump over a cue does not send it, a
 under half a second sends nothing again. The time map keeps where each break began, so a cue
 just after a Play or a seek is not taken for one that was jumped over.
 
+The state of the A–B loop is not timed (`app/src/osc/loopState.ts`): the interface sends it
+with `osc_send_loop_state` on each change, at most once in 100 ms. The shell encodes
+`/cuebo/abloop/state` and keeps the last one, and gives it to the engine only while its box is
+ticked. The engine sends it at once through the same sockets as the cues, with their counts and
+Mute, and again when the sockets open anew or Mute is turned off. The other status messages
+(playing, volume, chase) go the same way: the interface sends them with `osc_send_status`, at
+most once in 100 ms for each, and the shell keeps the last of each next to the loop's state.
+`osc_send_loop_state` is unchanged.
+
 OSC in is the shell's (`src-tauri/src/osc_in.rs`): a UDP socket on the interface and port of the settings, read into a
 buffer of 1024 bytes. A command that passes the checks leaves the shell as the event
 `osc://command` (`app/src/osc/commands.ts` listens), and the interface runs it as it runs a
 key, with its own sequence numbers. The engine takes no transport command from the network.
+`/cuebo/system/ping` and `/cuebo/system/version` never reach the interface: the shell answers
+them from the listening socket, to the source address and port, once they pass the checks,
+and neither Send OSC nor Mute OSC applies (`reply_of` in `osc_in.rs`). A packet gets one answer
+at most, so a bundle of questions cannot turn into a burst; a `version` with an argument is an
+answer, dropped, so that two Cuebos do not answer each other for ever.
 
 ## Video
 
@@ -431,7 +534,7 @@ untrusted input.
   start-up, so the shell adds exactly `http://127.0.0.1:<port>` to the policy then; the file
   itself has `media-src 'self'`.
 - **Few permissions.** Each command is declared in `src-tauri/build.rs`, so a window may call
-  only those its capability lists. Besides 42 of Cuebo's 44 commands, the main window may
+  only those its capability lists. Besides 48 of Cuebo's 50 commands, the main window may
   listen to events, set its title, close itself, and show the open and save dialogs
   (`src-tauri/capabilities/default.json`). It has no file-system, shell or network
   permission: every file access goes through a command with a fixed purpose.
@@ -478,7 +581,12 @@ untrusted input.
   cannot be the address and port that Cuebo listens on, and a packet from one of the
   sockets Cuebo sends from is dropped, so that it cannot hear itself. A socket bound to no
   interface is known by its port and an address of this computer. No command edits the
-  project, turns Show Mode on or off, or changes a setting.
+  project or turns Show Mode on or off; only the volume and the Notes Overlay change a
+  setting, and `/cuebo/project/save` only writes the project to the file it already has.
+  Only `ping` and `version` are answered, to the source address and port, after every check
+  (not sent by Cuebo, Allowed senders, 50 messages a second from one address), with one
+  answer for each packet; an answer is never answered, and a source that is multicast,
+  broadcast or port 0 gets none.
 - **Allowed senders is not authentication.** It compares the source IP address of a UDP
   packet, which another computer on the network can fake. Listening on a network interface
   is meant for a show network the user trusts.

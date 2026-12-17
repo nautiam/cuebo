@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { MemoryBackend } from "../backend/memory";
 import { initI18n } from "../i18n";
+import { openApp, sampleProject } from "../test/app";
 import { useVideoWindow } from "./feed";
 import { VideoWindowButton } from "./VideoWindowButton";
 import { getVideoWindowControl, type VideoWindowControl } from "./windowBridge";
@@ -45,6 +47,17 @@ test("the button opens and closes the video window", async () => {
   await act(async () => fireEvent.click(pressed));
   expect(control.close).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("button", { name: "Open the video window" })).toBeTruthy();
+});
+
+test("Window › Video Window in the macOS menu opens and closes the window", async () => {
+  const control = fakeControl();
+  vi.mocked(getVideoWindowControl).mockReturnValue(control);
+  const backend = new MemoryBackend();
+  await openApp(sampleProject(), backend);
+  await act(async () => backend.chooseMenuItem("toggleVideoWindow"));
+  expect(control.open).toHaveBeenCalledTimes(1);
+  await act(async () => backend.chooseMenuItem("toggleVideoWindow"));
+  expect(control.close).toHaveBeenCalledTimes(1);
 });
 
 test("the button speaks Vietnamese", () => {

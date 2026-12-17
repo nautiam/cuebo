@@ -154,6 +154,66 @@ test("Tools › Media Line-Up shows the lanes and says so; Show Mode leaves it o
   });
 });
 
+test("Tools in the macOS menu turns the overlay and Line-Up on and off, also in Show Mode", async () => {
+  const backend = new MemoryBackend();
+  await openApp(sampleProject(["/m/a.wav"]), backend);
+  useLineUp.setState({ on: false });
+  await act(() => setShowMode(true));
+  await act(async () => backend.chooseMenuItem("toggleNoteOverlay"));
+  act(() => backend.chooseMenuItem("toggleLineUp"));
+  expect(video().notesOverlay.enabled).toBe(true);
+  expect(useLineUp.getState().on).toBe(true);
+  act(() => useUi.setState({ settingsOpen: true }));
+  await screen.findByRole("dialog", { name: "Settings" });
+  await act(async () => backend.chooseMenuItem("toggleNoteOverlay"));
+  act(() => backend.chooseMenuItem("toggleLineUp"));
+  expect(video().notesOverlay.enabled).toBe(true);
+  expect(useLineUp.getState().on).toBe(true);
+  act(() => {
+    useUi.setState({ settingsOpen: false });
+    useLineUp.setState({ on: false });
+    resetShowMode();
+  });
+});
+
+test("the ticks of the macOS menu follow the overlay and Line-Up, however they change", async () => {
+  const backend = new MemoryBackend();
+  await backend.saveSettings({
+    ...DEFAULT_SETTINGS,
+    video: {
+      ...DEFAULT_SETTINGS.video,
+      notesOverlay: { ...DEFAULT_SETTINGS.video.notesOverlay, enabled: true },
+    },
+  });
+  const app = await openApp(sampleProject(["/m/a.wav"]), backend);
+  act(() => useLineUp.setState({ on: false }));
+  const ticks = () =>
+    Object.fromEntries((backend.menuChecks.at(-1) ?? []).map((item) => [item.id, item.checked]));
+  // The settings read at the start tick the overlay.
+  await waitFor(() => expect(ticks()).toEqual({ toggleNoteOverlay: true, toggleLineUp: false }));
+  await app.user.keyboard("{Control>}l{/Control}");
+  expect(ticks()).toEqual({ toggleNoteOverlay: true, toggleLineUp: true });
+  await app.user.click(screen.getByRole("button", { name: "Tools" }));
+  await app.user.click(screen.getByRole("menuitemcheckbox", { name: "Enable Note Overlay" }));
+  expect(ticks()).toEqual({ toggleNoteOverlay: false, toggleLineUp: true });
+  await act(() => setShowMode(true));
+  await act(async () => backend.chooseMenuItem("toggleNoteOverlay"));
+  expect(ticks()).toEqual({ toggleNoteOverlay: true, toggleLineUp: true });
+  // A dialog refuses the item: the page sends nothing, so the shell's own tick, put back
+  // after the click, stays as it was.
+  const sent = backend.menuChecks.length;
+  act(() => useUi.setState({ settingsOpen: true }));
+  await screen.findByRole("dialog", { name: "Settings" });
+  await act(async () => backend.chooseMenuItem("toggleNoteOverlay"));
+  act(() => backend.chooseMenuItem("toggleLineUp"));
+  expect(backend.menuChecks.length).toBe(sent);
+  act(() => {
+    useUi.setState({ settingsOpen: false });
+    useLineUp.setState({ on: false });
+    resetShowMode();
+  });
+});
+
 test("every new text exists in English and in Vietnamese", () => {
   const keys = [
     ["settings", "video"],
