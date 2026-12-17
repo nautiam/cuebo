@@ -113,6 +113,12 @@
   color: var(--text-dim);
 }
 
+.panel-menus {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
 .panel-header {
   display: flex;
   align-items: center;
