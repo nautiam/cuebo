@@ -235,9 +235,7 @@ second computer or a phone that can send OSC for the commands.
 
 ## Several audio devices
 
-Nothing here can be done until the engine of plan 12 is in the app, except the first line,
-which tries the Aggregate Device of the user guide. Use two real interfaces; a third one that
-records two channels is best for the measurements.
+Use two real interfaces; a third one that records two channels is best for the measurements.
 
 - [ ] **The Aggregate Device on macOS.** Follow "Two audio interfaces today" in the user
   guide: music on the first interface, LTC on a channel of the second.

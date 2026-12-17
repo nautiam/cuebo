@@ -587,7 +587,9 @@ struct Slot {
     out: Option<LtcOut>,
     state: LtcSlotState,
     last_channels: Option<u16>,
-    retry_at: Option<Instant>,
+    retry: bool,
+    /// A full command queue dropped something: configure again on the next tick.
+    unsent: bool,
 }
 
 fn ltc_routes(routes: &[ChannelSource]) -> [ChannelSource; MAX_CHANNELS] {
@@ -1101,6 +1103,8 @@ struct Control {
     tracks: Vec<TrackSpec>,
     watch: Watchdog,
     ltc_slots: [Slot; MAX_LTC_SLOTS],
+    /// One time for every slot, so lost slots list the devices once a second between them.
+    ltc_retry_at: Option<Instant>,
     /// Starts as the state the engine starts in, which is no change to report.
     reported: Option<TransportState>,
     next_report: Instant,
@@ -1170,6 +1174,7 @@ impl Control {
             tracks: Vec::new(),
             watch: Watchdog::new(epoch),
             ltc_slots: Default::default(),
+            ltc_retry_at: None,
             reported,
             next_report: epoch,
         };
@@ -1255,12 +1260,10 @@ impl Control {
                 let (music, ltc) = gains(levels);
                 self.gains = Some((music, ltc));
                 self.send(Command::Gains { music, ltc });
-                for out in self
-                    .ltc_slots
-                    .iter_mut()
-                    .filter_map(|slot| slot.out.as_mut())
-                {
-                    out.control.send(LtcCommand::Gain(ltc));
+                for slot in &mut self.ltc_slots {
+                    if let Some(out) = &mut slot.out {
+                        slot.unsent |= !out.control.send(LtcCommand::Gain(ltc));
+                    }
                 }
             }
             Message::SetDevice(name, done) => {
@@ -1522,12 +1525,10 @@ impl Control {
 
     fn feed_ltc(&mut self) {
         let feed = self.ltc_feed();
-        for out in self
-            .ltc_slots
-            .iter_mut()
-            .filter_map(|slot| slot.out.as_mut())
-        {
-            out.control.send(LtcCommand::Feed(feed));
+        for slot in &mut self.ltc_slots {
+            if let Some(out) = &mut slot.out {
+                slot.unsent |= !out.control.send(LtcCommand::Feed(feed));
+            }
         }
     }
 
@@ -1563,6 +1564,7 @@ impl Control {
 
     fn set_ltc_slots(&mut self, slots: Vec<Option<LtcSlot>>) {
         let mut slots = slots.into_iter();
+        let mut listed = None;
         for index in 0..MAX_LTC_SLOTS {
             let wanted = slots.next().flatten();
             let slot = &mut self.ltc_slots[index];
@@ -1576,21 +1578,27 @@ impl Control {
                     slot.out = None;
                     slot.last_channels = None;
                 }
-                self.open_ltc(index);
+                self.open_ltc(index, &mut listed);
             }
         }
         self.publish_status();
     }
 
-    fn open_ltc(&mut self, index: usize) {
+    fn open_ltc(&mut self, index: usize, listed: &mut Option<Vec<DeviceInfo>>) {
         let music = self.output_name();
         let slot = &mut self.ltc_slots[index];
-        slot.retry_at = None;
+        slot.retry = false;
         let Some(wanted) = slot.wanted.clone() else {
             slot.out = None;
             slot.state = LtcSlotState::Off;
             return;
         };
+        // No clock to follow: the next install, which brings one, opens the slot again.
+        if self.output.is_none() {
+            slot.out = None;
+            slot.state = LtcSlotState::Failed;
+            return;
+        }
         if music.as_ref() == Some(&wanted.device) {
             slot.out = None;
             slot.state = LtcSlotState::SameAsMusic;
@@ -1600,9 +1608,11 @@ impl Control {
             return;
         }
         let now = Instant::now();
-        if !self.devices.list().iter().any(|d| d.name == wanted.device) {
+        let listed = listed.get_or_insert_with(|| self.devices.list());
+        if !listed.iter().any(|d| d.name == wanted.device) {
             slot.state = LtcSlotState::Lost;
-            slot.retry_at = Some(now + LTC_RETRY);
+            slot.retry = true;
+            self.ltc_retry_at.get_or_insert(now + LTC_RETRY);
             return;
         }
         let map = self.link.shared.map.clone();
@@ -1628,7 +1638,8 @@ impl Control {
             }
             _ => {
                 slot.state = LtcSlotState::Failed;
-                slot.retry_at = Some(now + LTC_RETRY);
+                slot.retry = true;
+                self.ltc_retry_at.get_or_insert(now + LTC_RETRY);
             }
         }
     }
@@ -1640,19 +1651,18 @@ impl Control {
         let (Some(wanted), Some(out)) = (&slot.wanted, &mut slot.out) else {
             return;
         };
-        out.control
-            .send(LtcCommand::Routing(ltc_routes(&wanted.routes)));
         let delay = wanted.delay_ms;
         let delay = if (MIN_LTC_DELAY_MS..=MAX_LTC_DELAY_MS).contains(&delay) {
             delay
         } else {
             0
         };
-        out.control.send(LtcCommand::DelayMs(delay));
-        if let Some(gain) = gain {
-            out.control.send(LtcCommand::Gain(gain));
-        }
-        out.control.send(LtcCommand::Feed(feed));
+        let control = &mut out.control;
+        let sent = control.send(LtcCommand::Routing(ltc_routes(&wanted.routes)))
+            & control.send(LtcCommand::DelayMs(delay))
+            & gain.is_none_or(|gain| control.send(LtcCommand::Gain(gain)))
+            & control.send(LtcCommand::Feed(feed));
+        slot.unsent = !sent;
     }
 
     fn ltc_tick(&mut self) {
@@ -1665,13 +1675,24 @@ impl Control {
                 if health.lost().is_some() || out.watch.check(health.callbacks(), now) {
                     slot.out = None;
                     slot.state = LtcSlotState::Lost;
-                    slot.retry_at = Some(now + LTC_RETRY);
+                    slot.retry = true;
+                    self.ltc_retry_at.get_or_insert(now + LTC_RETRY);
                     changed = true;
                 }
-            } else if slot.retry_at.is_some_and(|at| at <= now) {
-                let before = slot.state.clone();
-                self.open_ltc(index);
-                changed |= self.ltc_slots[index].state != before;
+            }
+            if self.ltc_slots[index].unsent {
+                self.configure_ltc(index);
+            }
+        }
+        if self.ltc_retry_at.is_some_and(|at| at <= now) {
+            self.ltc_retry_at = None;
+            let mut listed = None;
+            for index in 0..MAX_LTC_SLOTS {
+                if self.ltc_slots[index].retry {
+                    let before = self.ltc_slots[index].state.clone();
+                    self.open_ltc(index, &mut listed);
+                    changed |= self.ltc_slots[index].state != before;
+                }
             }
         }
         if changed {
@@ -1751,9 +1772,20 @@ impl Control {
         let kept = self.hold();
         let on_device = matches!(self.output, Some(Output::Device(_)));
         let mut opened = None;
+        let mut freed = Vec::new();
         if let Some(name) = &target {
             if on_device {
                 self.close_output();
+            }
+            // A device holds one stream: an LTC slot on it must let go before the music opens it.
+            if let Some(name) = name {
+                for (index, slot) in self.ltc_slots.iter_mut().enumerate() {
+                    if slot.out.is_some() && slot.wanted.as_ref().is_some_and(|w| &w.device == name)
+                    {
+                        slot.out = None;
+                        freed.push(index);
+                    }
+                }
             }
             let mut made = None;
             let make = &mut |rate: u32, channels: usize| {
@@ -1782,6 +1814,11 @@ impl Control {
                 self.start_silent(kept);
             }
             None => {}
+        }
+        // Already reopened by install when the music moved; otherwise back on their device.
+        let mut listed = None;
+        for index in freed {
+            self.open_ltc(index, &mut listed);
         }
         self.publish_status();
     }
@@ -1858,9 +1895,10 @@ impl Control {
         }
         self.settled_at = self.commands_sent + self.backlog.len() as u64;
         // The LTC devices follow the music device's clock: this one's, from now on.
+        let mut listed = None;
         for index in 0..MAX_LTC_SLOTS {
             self.ltc_slots[index].out = None;
-            self.open_ltc(index);
+            self.open_ltc(index, &mut listed);
         }
         self.feed_senders();
     }

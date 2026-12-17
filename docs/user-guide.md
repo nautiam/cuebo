@@ -324,9 +324,7 @@ Two common set-ups:
 
 ### Three device slots
 
-> **Planned (plan 12).** The settings and screens below are in the app. The engine that opens
-> the second and third device is not, so until it is, slots 2 and 3 can be set but send no
-> LTC. *Not tried on real hardware yet.*
+*Not tried on real hardware yet.*
 
 **Settings > Audio Output** has three slots, **Slot 1**, **Slot 2** and **Slot 3**. Each
 slot has a device and a switch, **Use slot 2** and **Use slot 3**.

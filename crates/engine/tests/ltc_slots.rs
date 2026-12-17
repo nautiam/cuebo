@@ -44,6 +44,7 @@ type Render = Box<dyn FnMut(&mut [f32], u64) + Send>;
 struct Running {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    streams: Arc<AtomicUsize>,
 }
 
 impl Drop for Running {
@@ -52,6 +53,7 @@ impl Drop for Running {
         if let Some(thread) = self.thread.take() {
             thread.join().unwrap();
         }
+        self.streams.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -62,6 +64,10 @@ struct Plug {
     quiet: Arc<AtomicBool>,
     /// Listed, but it will not open.
     broken: AtomicBool,
+    /// It will play LTC but not music.
+    no_music: AtomicBool,
+    /// Open now: as on an exclusive backend, a second stream is refused.
+    streams: Arc<AtomicUsize>,
     health: Mutex<Option<Arc<Health>>>,
     heard: Arc<Mutex<Heard>>,
 }
@@ -71,6 +77,7 @@ struct Fake {
     names: Vec<String>,
     opens: Mutex<Vec<String>>,
     threads: Arc<AtomicUsize>,
+    lists: AtomicUsize,
 }
 
 impl Fake {
@@ -89,6 +96,8 @@ impl Fake {
                     plugged: AtomicBool::new(true),
                     quiet: Arc::default(),
                     broken: AtomicBool::new(false),
+                    no_music: AtomicBool::new(false),
+                    streams: Arc::default(),
                     health: Mutex::new(None),
                     heard: Arc::default(),
                 };
@@ -100,6 +109,7 @@ impl Fake {
             names: devices.iter().map(|(name, _)| name.to_string()).collect(),
             opens: Mutex::default(),
             threads: Arc::default(),
+            lists: AtomicUsize::new(0),
         })
     }
 
@@ -121,6 +131,11 @@ impl Fake {
         let plug = &self.plugs[name];
         plug.quiet.store(false, Ordering::SeqCst);
         plug.plugged.store(true, Ordering::SeqCst);
+    }
+
+    /// Callbacks stop for a moment, too short for the watchdog.
+    fn hold(&self, name: &str, held: bool) {
+        self.plugs[name].quiet.store(held, Ordering::SeqCst);
     }
 
     fn opens_of(&self, name: &str) -> usize {
@@ -145,6 +160,10 @@ impl Fake {
                 plug.plugged.load(Ordering::SeqCst) && !plug.broken.load(Ordering::SeqCst)
             })
             .ok_or_else(|| Problem::DeviceOpen("not here".into()))?;
+        if plug.streams.load(Ordering::SeqCst) > 0 {
+            return Err(Problem::DeviceOpen("busy".into()));
+        }
+        plug.streams.fetch_add(1, Ordering::SeqCst);
         let health = Arc::new(Health::default());
         *plug.health.lock().unwrap() = Some(health.clone());
         let stop = Arc::new(AtomicBool::new(false));
@@ -185,6 +204,7 @@ impl Fake {
         let stream: Box<dyn Any> = Box::new(Running {
             stop,
             thread: Some(thread),
+            streams: plug.streams.clone(),
         });
         Ok(Opened {
             info: OpenDevice {
@@ -200,6 +220,7 @@ impl Fake {
 
 impl Devices for Fake {
     fn list(&self) -> Vec<DeviceInfo> {
+        self.lists.fetch_add(1, Ordering::SeqCst);
         self.names
             .iter()
             .filter(|name| self.plugs[*name].plugged.load(Ordering::SeqCst))
@@ -219,6 +240,14 @@ impl Devices for Fake {
     ) -> Result<Opened, Problem> {
         let name = name.unwrap_or("music");
         let rate = self.plugs.get(name).map_or(MUSIC_RATE, |plug| plug.rate);
+        if self
+            .plugs
+            .get(name)
+            .is_some_and(|plug| plug.no_music.load(Ordering::SeqCst))
+        {
+            self.opens.lock().unwrap().push(name.to_string());
+            return Err(Problem::DeviceOpen("no music here".into()));
+        }
         let mut renderer = make(rate, CHANNELS);
         self.start(
             name,
@@ -565,5 +594,99 @@ fn a_device_that_will_not_open_is_failed_and_tried_again() {
     fake.plugs["ltc a"].broken.store(false, Ordering::SeqCst);
     wait_until("running", || {
         slot_state(&engine, 0) == LtcSlotState::Running
+    });
+}
+
+#[test]
+fn the_device_of_a_slot_can_become_the_music_device() {
+    let fake = Fake::new();
+    let engine = playing(&fake);
+    engine.set_ltc_slots(vec![slot("ltc a"), None]);
+    wait_until("slot 2", || slot_state(&engine, 0) == LtcSlotState::Running);
+    engine.set_device(Some("ltc a"));
+    let status = engine.status();
+    assert_eq!(
+        status.device.map(|open| open.name).as_deref(),
+        Some("ltc a")
+    );
+    assert_eq!(status.problem, None);
+    assert_eq!(status.ltc_slots[0].state, LtcSlotState::SameAsMusic);
+}
+
+#[test]
+fn a_slot_freed_for_a_music_device_that_will_not_open_opens_again() {
+    let fake = Fake::new();
+    let engine = playing(&fake);
+    engine.set_ltc_slots(vec![slot("ltc a"), None]);
+    wait_until("slot 2", || slot_state(&engine, 0) == LtcSlotState::Running);
+    fake.plugs["ltc a"].no_music.store(true, Ordering::SeqCst);
+    engine.set_device(Some("ltc a"));
+    assert_ne!(
+        engine.status().device.map(|open| open.name).as_deref(),
+        Some("ltc a")
+    );
+    wait_until("slot 2 again", || {
+        let status = engine.status().ltc_slots[0].clone();
+        status.state == LtcSlotState::Running
+            && status.device.map(|open| open.name).as_deref() == Some("ltc a")
+    });
+}
+
+#[test]
+fn lost_slots_list_the_devices_at_most_once_a_second() {
+    let fake = Fake::new();
+    let engine = playing(&fake);
+    fake.unplug("ltc a");
+    fake.unplug("ltc b");
+    engine.set_ltc_slots(vec![slot("ltc a"), slot("ltc b")]);
+    wait_until("both lost", || {
+        slot_state(&engine, 0) == LtcSlotState::Lost && slot_state(&engine, 1) == LtcSlotState::Lost
+    });
+    fake.lists.store(0, Ordering::SeqCst);
+    sleep(Duration::from_secs(3));
+    let lists = fake.lists.load(Ordering::SeqCst);
+    assert!((2..=3).contains(&lists), "{lists} listings in 3 s");
+}
+
+#[test]
+fn commands_a_full_queue_dropped_are_sent_again() {
+    let fake = Fake::new();
+    let started = Instant::now();
+    let engine = playing(&fake);
+    engine.set_ltc_slots(vec![slot("ltc b"), None]);
+    wait_until("slot 2", || slot_state(&engine, 0) == LtcSlotState::Running);
+    fake.hold("ltc b", true);
+    for delay_ms in (100..=130).chain([20]) {
+        engine.set_ltc_slots(vec![
+            Some(LtcSlot {
+                delay_ms,
+                ..slot("ltc b").unwrap()
+            }),
+            None,
+        ]);
+    }
+    sleep(Duration::from_millis(300));
+    fake.hold("ltc b", false);
+    let from = now_ns(started) + 1e9;
+    sleep(Duration::from_secs(4));
+    assert_frames_later(&fake, "music", "ltc b", from, 20e6, "the last delay");
+}
+
+#[test]
+fn a_slot_freed_while_on_the_silent_clock_opens_again() {
+    let fake = Fake::new();
+    let engine = Engine::start_with_devices(loader(), fake.clone(), |_| {});
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    engine.set_ltc_slots(vec![slot("ltc a"), None]);
+    wait_until("slot 2", || slot_state(&engine, 0) == LtcSlotState::Running);
+    fake.plugs["ltc a"].no_music.store(true, Ordering::SeqCst);
+    engine.set_device(Some("ltc a"));
+    assert_eq!(engine.status().device, None);
+    wait_until("slot 2 again", || {
+        let status = engine.status().ltc_slots[0].clone();
+        status.state == LtcSlotState::Running
+            && status.device.map(|open| open.name).as_deref() == Some("ltc a")
     });
 }
