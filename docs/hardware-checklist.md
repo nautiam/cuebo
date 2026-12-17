@@ -185,6 +185,43 @@ where they say so.
   Expected: the bottom bar says *No audio device: playing silently*; Play still moves the
   playhead and the clock.
 
+## Several audio devices
+
+Nothing here can be done until plan 12 is in the app, except the first line, which tries
+the Aggregate Device of the user guide. Use two real interfaces; a third one that records
+two channels is best for the measurements.
+
+- [ ] **The Aggregate Device on macOS.** Follow "Two audio interfaces today" in the user
+  guide: music on the first interface, LTC on a channel of the second.
+  Expected: the music is heard on the first; the receiver locks on the LTC of the second and
+  keeps lock for 30 minutes.
+- [ ] **Two real USB devices, or one USB and the computer's own.** Measure how far the LTC
+  frame edge is from the music by recording both on a third device, or on a device with two
+  inputs, for 30 minutes and for three hours.
+  Expected: the LTC edge stays within 1 ms of the music, at the 99th percentile.
+- [ ] **The latency cpal reports.** Compare the delay between a click in the music and its
+  LTC edge with what the setting *LTC delay* needs to cancel it.
+  Expected: write down, for each system, how far the reported latency is from the real one.
+  Decide the default of *LTC delay* from it.
+- [ ] **Unplug the LTC device while playing, then plug it back in.**
+  Expected: the music keeps playing; the bottom bar says *LTC device disconnected*, also in
+  Show Mode; after the plug-back the LTC goes on at the right frame without pressing Play.
+- [ ] **Unplug the music device while playing, then plug it back in.**
+  Expected: playback pauses and the LTC stops with it; Cuebo does not switch to another
+  device.
+- [ ] **Two devices of the same model.** Use two identical USB interfaces.
+  Expected: they have distinct names in the list and each keeps its own channels.
+- [ ] **Each system.** Repeat the checks above on Windows (WASAPI), on macOS, and on Linux with
+  PipeWire and with plain ALSA.
+  Expected: write down which of them open two devices at once, and which do not.
+- [ ] **A real console.** Feed the LTC of the second device to a lighting console.
+  Expected: it locks and stays locked while the music plays, pauses, and moves to another
+  track.
+- [ ] **Pause and seek.** Pause, seek and change track many times while the LTC of the
+  second device is recorded.
+  Expected: no LTC with a wrong frame, and none that runs on past the stopping point by more
+  than half a frame.
+
 ## ChamSys MagicQ
 
 - [ ] **Cues run at the timecode Cuebo plays.** Export a track as **ChamSys MagicQ (CSV)**,

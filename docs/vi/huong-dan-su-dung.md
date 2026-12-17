@@ -310,6 +310,39 @@ Hai cách đấu thường gặp:
 | Laptop hoặc card stereo (2 kênh) | Kênh 1 **Nhạc Track mono**, Kênh 2 **LTC** | Nhạc, gộp mono, ra cổng trái; LTC ra cổng phải, cắm vào cổng timecode của bàn điều khiển. |
 | Card nhiều cổng ra (ví dụ 4) | Kênh 1 **Nhạc Track kênh trái**, Kênh 2 **Nhạc Track kênh phải**, Kênh 3 **LTC**, Kênh 4 **Tắt** | Nhạc stereo ra cổng 1 và 2; LTC riêng ở cổng 3. |
 
+### Hai thiết bị âm thanh, cách làm hôm nay
+
+Cuebo mở một thiết bị âm thanh, nhưng một thiết bị có nhiều kênh là đủ để đưa nhạc ra
+một card và LTC ra một card khác. Hệ điều hành ghép hai card thành một thiết bị, và Cuebo
+thấy nó là một thiết bị có kênh của cả hai.
+
+*Chưa thử trên máy thật.*
+
+**macOS: Aggregate Device**
+
+1. Mở **Audio MIDI Setup** (Applications › Utilities).
+2. Bấm **+** ở góc dưới bên trái và chọn **Create Aggregate Device**.
+3. Trong danh sách, tick **Use** cho từng card. Thứ tự tick các đầu ra quyết định số kênh,
+   nên tick card phát nhạc trước và card phát LTC sau.
+4. Đặt **Clock Source** là card phát nhạc, và tick **Drift Correction** cho mọi card còn
+   lại. Hệ điều hành sẽ bù độ trôi giữa hai đồng hồ.
+5. Trong Cuebo, mở **Cài đặt > Đầu ra âm thanh** và chọn Aggregate Device ở **Thiết bị ra**.
+6. Đặt các kênh của card thứ nhất là **Nhạc Track kênh trái** và **Nhạc Track kênh phải**,
+   và một kênh của card thứ hai là **LTC**. Các kênh còn lại để **Tắt**.
+
+**Linux: PipeWire**
+
+PipeWire có thể ghép nhiều đầu ra thành một sink chung (combine-sink). Nếu máy bạn có tính
+năng này, ghép hai card thành một sink, chọn nó trong Cuebo và đặt kênh như trên. Cách tạo
+sink tùy bản phân phối, và Cuebo không tự làm việc đó.
+
+**Windows**
+
+Hôm nay chưa có cách. Hãy dùng một card có đủ cổng ra.
+
+Cuebo sẽ có các khe thiết bị riêng, để LTC đi ra card thứ hai hay thứ ba mà không cần
+hệ điều hành ghép (kế hoạch 12). Từ giờ tới lúc đó, đây là cách làm.
+
 ### Mức trên thanh dưới cùng
 
 Ở bên phải thanh dưới cùng:

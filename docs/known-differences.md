@@ -178,6 +178,13 @@ its own so that one can change without the others.
 - At the deepest zoom the waveform is drawn in steps of 256 samples.
 - The builds are not signed, so Windows and macOS warn before the first run.
 - No ASIO on Windows.
+- Planned (plan 12, not in the app yet): CuePoints has up to three device slots, and the
+  music can play on any of them. In Cuebo the music will play on slot 1 only; slots 2 and 3
+  carry LTC and nothing else, because music moved by whole samples to follow another clock
+  would be heard.
+- Planned (plan 12, not in the app yet): when the music stops, the LTC on slot 2 or 3 can
+  run on past the stopping point by up to half a frame. Slot 1 stops the LTC with the music
+  at the same sample, as now.
 - No level meters.
 - No A–B loop.
 - LTC that runs backwards in a file is not recognised. 23.976 and 29.97 without drop-frame are reported but not set, because Cuebo has no such frame rate.

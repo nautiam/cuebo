@@ -319,6 +319,41 @@ Two common set-ups:
 | A laptop or a stereo card (2 channels) | Channel 1 **Track Audio Mono**, Channel 2 **LTC** | The music, folded to mono, on the left output; LTC on the right, for the console's timecode input. |
 | A card with more outputs (for example 4) | Channel 1 **Track Audio Left**, Channel 2 **Track Audio Right**, Channel 3 **LTC**, Channel 4 **Mute** | Stereo music on outputs 1 and 2; LTC alone on output 3. |
 
+### Two audio interfaces today
+
+Cuebo opens one audio device, but a device with many channels is enough to put the music
+on one interface and the LTC on another. The system joins the two interfaces into one
+device, and Cuebo sees it as a single device with the channels of both.
+
+*Not tried on real hardware yet.*
+
+**macOS: an Aggregate Device**
+
+1. Open **Audio MIDI Setup** (Applications › Utilities).
+2. Click **+** at the bottom left and choose **Create Aggregate Device**.
+3. In the list, tick **Use** for each interface. The order in which the outputs are ticked
+   decides their channel numbers, so tick the interface for the music first and the one
+   for the LTC second.
+4. Set **Clock Source** to the interface for the music, and tick **Drift Correction** for
+   every other interface. The system then follows the drift between the two clocks.
+5. In Cuebo, open **Settings > Audio Output** and choose the Aggregate Device as the
+   **Output device**.
+6. Set the channels of the first interface to **Track Audio Left** and **Track Audio
+   Right**, and a channel of the second interface to **LTC**. Leave the rest on **Mute**.
+
+**Linux: PipeWire**
+
+PipeWire can join several outputs into one combined sink. If your system has this, make one
+combined sink of the two interfaces, choose it in Cuebo, and set the channels as above. The
+way to make it depends on the distribution, and Cuebo does not set it up for you.
+
+**Windows**
+
+There is no way to do this today. Use one interface that has enough outputs.
+
+Cuebo will have device slots of its own, so that the LTC can go to a second or third
+interface without the system joining them (plan 12). Until then this page is the way.
+
 ### Levels on the bottom bar
 
 At the right of the bottom bar:

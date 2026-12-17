@@ -137,5 +137,6 @@ Chưa đọc: templates, audio-output, osc, recording, collaboration, licences, 
 | Tracks: ẩn/hiện loại cue theo track hay theo dự án | Có [tracks] [cues] | Chỉ theo dự án; theo từng track cần đổi định dạng file | về sau |
 | Mục CuePoints, Shortcuts | Có [cues] [keys] | Mục Cues và Shortcuts | giống |
 | Mục Audio Output, Timecode | Có [timecode] | Có: Audio Output chọn thiết bị và gán từng kênh (Mute, Track Audio Left, Right, Mono, LTC); Timecode có LTC, MTC, Art-Net | giống |
-| Nhiều thiết bị âm thanh cùng lúc, ASIO | Không nêu (trang audio-output chưa đọc) | Một thiết bị; chưa có ASIO trên Windows | về sau |
+| Nhiều thiết bị âm thanh cùng lúc | Tối đa 3 khe thiết bị; mỗi khe có thiết bị, bảng kênh và nút bật/tắt riêng; trên macOS dùng Aggregate Device (Audio MIDI Setup). Không nói về độ trôi hay độ trễ [audio-output] | Hôm nay một thiết bị; cách tạm là thiết bị tổng hợp của hệ điều hành (chưa thử máy thật). Kế hoạch 12: ba khe, nhưng nhạc chỉ phát ở khe 1, khe 2 và 3 chỉ có Mute và LTC | giả định, có kế hoạch |
+| ASIO | Không nêu | Chưa có trên Windows | về sau |
 | Language | Không có | English, Tiếng Việt | khác có chủ ý |
