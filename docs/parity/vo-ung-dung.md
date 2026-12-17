@@ -55,6 +55,7 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Đổi tên tại chỗ | Không nêu (đổi trong Edit track) | Bấm đúp tên, và trong hộp thoại | khác có chủ ý |
 | Cách hiện số và tên track (cài đặt) | Có [tracks] | Ba lựa chọn trong Settings > Tracks; mặc định số và tên | giả định |
 | Định dạng file nhận | Không nêu | wav, mp3, flac, m4a, aac, ogg | giả định |
+| Độ dài track tối đa | Không nêu | Tới 4 giờ (kế hoạch 17); track tới 90 phút nằm trong bộ nhớ, dài hơn thì đọc một lần vào cache trên đĩa (giới hạn 20 GB lúc đầu, đổi được trong Audio Output), rồi phát từ đó; dài hơn 4 giờ thì bị từ chối; WAV lớn hơn 4 GB (RF64) chưa đọc được | giả định |
 
 ## Hộp thoại track
 

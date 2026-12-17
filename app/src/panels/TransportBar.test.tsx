@@ -278,6 +278,8 @@ class EngineBackend extends MemoryBackend {
     sendStatus: async () => {},
     watchMeters: async () => {},
     onMeters: () => () => {},
+    clearCache: async () => ({ removedBytes: 0, keptBytes: 0, failed: null }),
+    setSlotMix: async () => {},
   };
 
   override async saveSettings(settings: Settings): Promise<void> {
@@ -412,8 +414,61 @@ test("explains a missing device, a lost device and an unplayable file", async ()
   act(() => useEngineStatus.setState({ status: problem("media", true) }));
   expect(notice().textContent).toBe("Cannot play this track's audio file");
   expect(notice().getAttribute("title")).toBe("detail of media");
+  act(() => useEngineStatus.setState({ status: problem("cache", true) }));
+  expect(notice().textContent).toBe(
+    "Some old music caches could not be removed: the cache may be over its limit",
+  );
   act(() => useEngineStatus.setState({ status: ENGINE_OK }));
   expect(bar().queryByTestId("transport-notice")).toBeNull();
+});
+
+test("a track that cannot play says why on the bar, in a few words", async () => {
+  const media = (message: string) => ({
+    ...ENGINE_OK,
+    problem: { code: "media" as const, message },
+  });
+  await withEngine(media("not enough disk space for the cache"));
+  const notice = () => bar().getByTestId("transport-notice");
+  // The engine's words, from crates/engine (pcm_cache.rs, engine.rs, media.rs).
+  const cases: [string, string][] = [
+    [
+      "not enough disk space for the cache",
+      "Not enough disk space for this track's cache: free some space or clear the cache",
+    ],
+    ["longer than 4 hours", "This track is longer than 4 hours: Cuebo cannot play it"],
+    ["longer than 90 minutes", "This track is longer than 90 minutes: Cuebo cannot play it"],
+    ["longer than 1 hour", "This track is longer than 1 hour: Cuebo cannot play it"],
+    [
+      "the file does not give its length and is longer than 90 minutes: save it again as FLAC",
+      "This file does not give its length and is longer than 90 minutes: save it again as FLAC",
+    ],
+    [
+      "the cache could not be read: unexpected end of file",
+      "Cannot read this track's cache: clear the cache and load the track again",
+    ],
+    [
+      "the cache just made does not read back",
+      "Cannot read this track's cache: clear the cache and load the track again",
+    ],
+    [
+      "the cache file is too large for the disk it is on",
+      "The cache's disk cannot hold a file this large (FAT32)",
+    ],
+    [
+      "the cache could not be written: Permission denied (os error 13)",
+      "Cannot write this track's cache: check that Cuebo may write to its data folder",
+    ],
+    [
+      "no name is free for a temp file in the cache",
+      "Cannot write this track's cache: check that Cuebo may write to its data folder",
+    ],
+    ["the file is 44100 Hz but the track says 48000 Hz", "Cannot play this track's audio file"],
+  ];
+  for (const [message, said] of cases) {
+    act(() => useEngineStatus.setState({ status: media(message) }));
+    expect(notice().textContent).toBe(said);
+    expect(notice().getAttribute("title")).toBe(message);
+  }
 });
 
 test("says nothing about the device before the engine has reported", async () => {
@@ -646,4 +701,44 @@ test("playing, seeking and the position slider still work in show mode", async (
   fireEvent.change(slider, { target: { value: "96000" } });
   expect(position()).toBe(96000);
   expect(useDocument.getState().dirty).toBe(false);
+});
+
+test("on the OUT and LTC sliders the arrow keys move the slider, not the playhead", async () => {
+  const { user, position, transport } = await withEngine();
+  act(() => transport.seek(48_000));
+  const before = position();
+  for (const slider of [volume(), ltcLevel()]) {
+    act(() => slider.focus());
+    for (const key of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"]) {
+      // Not prevented: the browser moves the slider.
+      expect(fireEvent.keyDown(slider, { key }), key).toBe(true);
+    }
+    await user.keyboard("{ArrowLeft}{ArrowDown}");
+    expect(fireEvent.keyDown(slider, { key: "PageUp" })).toBe(true);
+    expect(position()).toBe(before);
+  }
+  // Away from the sliders the arrows are the transport's again.
+  act(() => ltcLevel().blur());
+  await user.keyboard("{ArrowRight}");
+  expect(position()).toBeGreaterThan(before);
+});
+
+test("on a slider Shift and Mod with an arrow still nudge the playhead, and Space still plays", async () => {
+  const { user, position, transport } = await withEngine();
+  act(() => transport.seek(480_000));
+  act(() => volume().focus());
+  await user.keyboard("{Control>}{ArrowLeft}{/Control}");
+  expect(position()).toBe(240_000);
+  await user.keyboard("{Shift>}{ArrowLeft}{/Shift}");
+  expect(position()).toBeLessThan(240_000);
+  await user.keyboard(" ");
+  expect(["starting", "playing"]).toContain(transport.getState().status);
+});
+
+test("the arrows on the position bar still step the playhead by a frame", async () => {
+  const { user, position, transport } = await withEngine();
+  act(() => transport.seek(48_000));
+  act(() => bar().getByRole("slider", { name: "Position" }).focus());
+  await user.keyboard("{ArrowRight}");
+  expect(position()).toBe(48_000 + 1_600);
 });

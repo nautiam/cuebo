@@ -2,7 +2,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  background: rgb(76 141 255 / 14%);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
   box-shadow:
     inset 1px 0 var(--accent),
     inset -1px 0 var(--accent);
@@ -10,7 +10,7 @@
 }
 
 .timeline-loop[data-on="true"] {
-  background: rgb(76 141 255 / 28%);
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
 .timeline-loop-edge {

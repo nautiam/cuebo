@@ -31,7 +31,7 @@ import {
   xAtSample,
   zoomAt,
 } from "./geometry";
-import { trackPointer, useElementSize, usePixelRatio } from "./hooks";
+import { trackPointer, useCanvasFont, useElementSize, usePixelRatio } from "./hooks";
 import { LineUpLanes } from "./LineUpLanes";
 import { LoopBand } from "./LoopBand";
 import { cuesBetween, selectPicked, useMarquee } from "./marquee";
@@ -39,6 +39,7 @@ import { Overview } from "./Overview";
 import { paintRuler, paintWaveform, prepare, readTheme } from "./paint";
 import { buildLevels, peakColumns } from "./peaks";
 import { rulerTicks } from "./ruler";
+import { sampleLine, useSampleWindow, windowColumns } from "./sampleWindows";
 import "./timeline.css";
 import { useTimelineView } from "./viewStore";
 
@@ -194,18 +195,35 @@ function Waveform(props: WaveformProps) {
     () => (view ? rulerTicks(view, sampleRate, track.frameRate, track.offsetFrames) : []),
     [view, sampleRate, track.frameRate, track.offsetFrames],
   );
-  const columns = useMemo(
-    () => (view ? peakColumns(levels, view, pixelRatio) : null),
-    [levels, view, pixelRatio],
+  const samples = useSampleWindow(
+    track.media.main?.absolutePath ?? null,
+    track.ltcChannels,
+    analysis,
+    view,
+    pixelRatio,
   );
+  const line = useMemo(
+    () =>
+      view && samples && view.samplesPerPixel <= pixelRatio
+        ? sampleLine(samples, view, analysis.frames)
+        : null,
+    [view, samples, pixelRatio, analysis.frames],
+  );
+  const columns = useMemo(() => {
+    if (!view) return null;
+    if (samples) return windowColumns(samples, view, pixelRatio, analysis.frames);
+    return peakColumns(levels, view, pixelRatio);
+  }, [levels, view, pixelRatio, samples, analysis.frames]);
   const maxFrame = frameAtSample(Math.max(0, analysis.frames - 1), sampleRate, track.frameRate);
+  const canvasFont = useCanvasFont();
   const waveHeight = Math.max(size.height - RULER_HEIGHT, 0);
 
   useLayoutEffect(() => {
     if (!view || !ruler.current) return;
     const context = prepare(ruler.current, view.widthPx, RULER_HEIGHT, pixelRatio);
-    if (context) paintRuler(context, RULER_HEIGHT, ticks, readTheme(ruler.current));
-  }, [view, ticks, pixelRatio]);
+    const theme = { ...readTheme(ruler.current), font: canvasFont.font };
+    if (context) paintRuler(context, RULER_HEIGHT, ticks, theme);
+  }, [view, ticks, pixelRatio, canvasFont]);
 
   useLayoutEffect(() => {
     if (!view || !columns || !wave.current) return;
@@ -221,10 +239,11 @@ function Waveform(props: WaveformProps) {
         audioStartX: xAtSample(view, 0),
         audioEndX: xAtSample(view, extent.lastSample),
         color: track.color,
+        line,
       },
       readTheme(wave.current),
     );
-  }, [view, columns, waveHeight, pixelRatio, extent, track.color]);
+  }, [view, columns, line, waveHeight, pixelRatio, extent, track.color]);
 
   const seekAt = (clientX: number, left: number) => {
     const current = latest.current;
@@ -320,6 +339,7 @@ function Waveform(props: WaveformProps) {
           track={track}
           sampleRate={sampleRate}
           lastSample={extent.lastSample}
+          pixelRatio={pixelRatio}
         />
       ) : null}
       {view ? (

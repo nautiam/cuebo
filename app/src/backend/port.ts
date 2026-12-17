@@ -1,7 +1,7 @@
 export type FrameRate = "24" | "25" | "29.97" | "30";
 export type Language = "en" | "vi";
 export type MediaSlot = "main" | "aux1" | "aux2";
-/** The slots that take video; `main` is always the music. */
+/** Media 2 and Media 3; `main` is always the music. */
 export type VideoSlot = Exclude<MediaSlot, "main">;
 
 export interface MediaRef {
@@ -11,7 +11,13 @@ export interface MediaRef {
   offsetSeconds: number;
   /** Always false in `main`. */
   hidden: boolean;
+  /** From MIN_SLOT_GAIN_DB (silent) to 0. */
+  gainDb: number;
+  /** Always false in `main`. */
+  muted: boolean;
 }
+
+export const MIN_SLOT_GAIN_DB = -60;
 
 export interface Track {
   id: string;
@@ -197,6 +203,14 @@ export interface LtcSlotSetting {
 }
 
 export const DEFAULT_LTC_SLOT: LtcSlotSetting = { enabled: false, device: null, delayMs: 0 };
+
+/** The cap of the long tracks' cache on disk, in GB of 1024³ bytes. */
+export const CACHE_CAP_GB = { min: 1, max: 1024, default: 20 } as const;
+
+export function normalizeCacheCapGb(raw: unknown): number {
+  const fits = typeof raw === "number" && raw >= CACHE_CAP_GB.min && raw <= CACHE_CAP_GB.max;
+  return fits ? raw : CACHE_CAP_GB.default;
+}
 
 /** Two slots whatever was read: a missing or damaged one goes back to its own default. */
 export function normalizeLtcSlots(raw: unknown): LtcSlotSetting[] {
@@ -392,6 +406,8 @@ export interface Settings {
     volumeDb: number;
     /** Slots 2 and 3: LTC on devices of their own. Always two, in order. */
     ltcSlots: LtcSlotSetting[];
+    /** GB of 1024³ bytes. */
+    cacheCapGb: number;
   };
   timecode: {
     ltc: { levelDb: number; muted: boolean };
@@ -450,6 +466,7 @@ export const DEFAULT_SETTINGS: Settings = {
     routes: {},
     volumeDb: 0,
     ltcSlots: [{ ...DEFAULT_LTC_SLOT }, { ...DEFAULT_LTC_SLOT }],
+    cacheCapGb: CACHE_CAP_GB.default,
   },
   timecode: {
     ltc: { levelDb: -18, muted: false },
@@ -558,7 +575,10 @@ export interface TimecodeInStatus {
 export interface EngineStatus {
   /** null: the silent clock runs, there is no device. */
   device: { name: string; channels: number; sampleRate: number } | null;
-  problem: { code: "noDevice" | "deviceOpen" | "deviceLost" | "media"; message: string } | null;
+  problem: {
+    code: "noDevice" | "deviceOpen" | "deviceLost" | "media" | "cache";
+    message: string;
+  } | null;
   mtc: OutputStatus;
   artnet: OutputStatus;
   /** false on Windows. */
@@ -568,7 +588,22 @@ export interface EngineStatus {
   ltcSlots?: LtcSlotStatus[];
   /** Absent from an engine that does not send or listen for OSC. */
   osc?: OscStatus;
+  /** Times the music ran dry since the device opened. Absent from an engine with no cache. */
+  underruns?: number;
+  /** The track whose cache is being made; it cannot play until it is done. */
+  preparing?: { trackId: string; progress: number } | null;
+  /** Media 2 and Media 3 of the loaded track. Absent from an engine without them. */
+  aux?: [AuxState, AuxState];
 }
+
+/** What the engine makes of a Media 2/3 file. Preparing does not hold up Play: the slot is silent. */
+export type AuxState =
+  | { state: "empty" }
+  | { state: "preparing"; progress: number }
+  | { state: "ready" }
+  | { state: "failed"; reason: AuxFailure };
+
+export type AuxFailure = "noAudio" | "unreadable" | "damaged" | "diskFull" | "notStarted";
 
 export type LtcSlotState = "off" | "running" | "lost" | "failed" | "sameAsMusic";
 
@@ -663,6 +698,21 @@ export interface EngineTrack {
   frameRate: FrameRate;
   offsetFrames: number;
   ltcChannels: number[];
+  mainGainDb: number;
+  /** Media 2 and Media 3. */
+  aux: [EngineAux | null, EngineAux | null];
+}
+
+/** How one slot sounds; changing it is `setSlotMix`, not a new load. */
+export interface SlotMix {
+  /** Positive starts the slot later than the music. */
+  offsetSeconds: number;
+  gainDb: number;
+  muted: boolean;
+}
+
+export interface EngineAux extends SlotMix {
+  path: string;
 }
 
 export interface EngineTransportState {
@@ -677,6 +727,8 @@ export interface EngineTransportState {
   loop: { startSeconds: number; endSeconds: number } | null;
   /** While playing, when `positionSamples` reaches the ear, in ms since the Unix epoch. */
   heardAtMs: number | null;
+  /** A play waits for the track's music: the engine plays once it is prepared, unless paused. */
+  playPending?: boolean;
 }
 
 export interface EngineLevels {
@@ -740,6 +792,20 @@ export interface AudioPort {
   /** Levels come about 30 times a second while on; off, they stop. */
   watchMeters(on: boolean): Promise<void>;
   onMeters(listener: (slots: SlotLevels[]) => void): () => void;
+  /** The cache of the current and the next track stays. */
+  clearCache(): Promise<CacheCleared>;
+  /**
+   * The mix of track `trackId`: main, Media 2, Media 3. The main slot's offset and mute are
+   * ignored, and so is a mix for a track the engine no longer has.
+   */
+  setSlotMix(trackId: string, mix: [SlotMix, SlotMix, SlotMix]): Promise<void>;
+}
+
+export interface CacheCleared {
+  removedBytes: number;
+  keptBytes: number;
+  /** null when every file that should go went. */
+  failed: string | null;
 }
 
 /** The peak of each output channel of a device slot since the last report, linear (1 is 0 dBFS). */
@@ -766,13 +832,31 @@ export interface Backend {
   openProject(path: string): Promise<OpenedProject>;
   /** With "create", a file already at `path` is left alone and the call fails with `exists`. */
   saveProject(path: string, project: ProjectDocument, mode?: "replace" | "create"): Promise<void>;
-  /** `excludeChannels` are left out of the waveform; with none, the start is searched for LTC. */
-  analyzeMedia(path: string, excludeChannels?: number[]): Promise<MediaAnalysis>;
+  /**
+   * `excludeChannels` are left out of the waveform; with none, the start is searched for LTC.
+   * Aborting `signal` stops the read, which then rejects with "cancelled".
+   */
+  analyzeMedia(
+    path: string,
+    excludeChannels?: number[],
+    signal?: AbortSignal,
+  ): Promise<MediaAnalysis>;
   /**
    * Reads the whole file for LTC; none found is an empty `found`, not an error. Aborting `signal`
    * stops the read, which then rejects with "cancelled".
    */
   scanLtc(path: string, signal?: AbortSignal): Promise<LtcReport>;
+  /**
+   * Mono samples of `path` from `startFrame`, mixed as `analyzeMedia` mixes the waveform; fewer
+   * when the file ends first. At most MAX_WINDOW_FRAMES; aborting `signal` rejects with "cancelled".
+   */
+  readWindow(
+    path: string,
+    excludeChannels: number[],
+    startFrame: number,
+    frames: number,
+    signal?: AbortSignal,
+  ): Promise<Float32Array>;
   /** Writes `<name> <stamp>.cuebo` in the backup folder; resolves to the path written. */
   backupProject(name: string, stamp: string, project: ProjectDocument): Promise<string>;
   /** The folder backups go to now: the chosen one, or the default one. */
@@ -794,8 +878,8 @@ export interface Backend {
   pickProjectToOpen(): Promise<string | null>;
   pickProjectSavePath(suggestedName: string): Promise<string | null>;
   pickMediaFiles(): Promise<string[]>;
-  /** One file for a video slot, filtered by `VIDEO_EXTENSIONS`. */
-  pickVideoFile(): Promise<string | null>;
+  /** One file for Media 2 or 3, filtered by `SLOT_EXTENSIONS`. */
+  pickSlotFile(): Promise<string | null>;
   pickTableToImport(): Promise<string | null>;
   pickTableSavePath(suggestedName: string, format: "csv" | "tab"): Promise<string | null>;
   pickFolder(): Promise<string | null>;
@@ -836,10 +920,25 @@ export interface Backend {
   clearVideos(): Promise<void>;
 }
 
+export const MAX_WINDOW_FRAMES = 2 ** 20;
+
 /** What `analyzeMedia` can read, as file extensions in lower case. */
 export const AUDIO_EXTENSIONS = ["wav", "mp3", "flac", "m4a", "aac", "ogg"] as const;
-/** What the video slots take, in lower case; the shell keeps the same list. */
+/** What the video server plays, in lower case; the shell keeps the same list. */
 export const VIDEO_EXTENSIONS = ["mp4", "m4v", "webm", "mov"] as const;
+/** What Media 2 and Media 3 take. */
+export const SLOT_EXTENSIONS = [...AUDIO_EXTENSIONS, ...VIDEO_EXTENSIONS] as const;
+
+const extensionOf = (path: string) => {
+  const name = fileNameOf(path);
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+};
+
+/** By its name: a file the video window can show. */
+export function isVideoFile(path: string): boolean {
+  return (VIDEO_EXTENSIONS as readonly string[]).includes(extensionOf(path));
+}
 
 export function joinPath(folder: string, fileName: string): string {
   const separator = folder.includes("\\") ? "\\" : "/";

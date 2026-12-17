@@ -1,14 +1,25 @@
 :root {
-  --bg: #14171c;
-  --panel: #1b1f26;
-  --raised: #232832;
-  --border: #2e3440;
-  --text: #e6e9ef;
-  --text-dim: #98a1b0;
-  --accent: #4c8dff;
-  --danger: #f2736b;
+  --bg: #0b0b0b;
+  --panel: #1c1c1b;
+  /* Between the panel and the border, for inputs and hover. */
+  --raised: #252423;
+  --border: #2e2d2b;
+  --text: #f2f0ec;
+  --text-body: #c9c6c0;
+  --text-dim: #a8a49e;
+  --accent: #f04e23;
+  /* Light text on the accent is below AA. */
+  --on-accent: #0b0b0b;
+  --picture: #000000;
 
-  --font: "Inter Variable", system-ui, sans-serif;
+  /* One meaning each. */
+  --standby: #f2b33d;
+  --go: #3dbe6b;
+  --danger: #ff5c7a;
+  --info: #6e9bff;
+
+  --font: "Be Vietnam Pro", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
   --text-xs: 11px;
   --text-sm: 12px;
   --text-md: 13px;
@@ -64,8 +75,6 @@ select {
 }
 
 .tabular {
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-feature-settings:
-    "zero" 0,
-    "ss01" 1;
 }

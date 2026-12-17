@@ -170,6 +170,8 @@ test("another track sends its own loop, or none", async () => {
       frameRate: "30",
       offsetFrames: 0,
       ltcChannels: [],
+      mainGainDb: 0,
+      aux: [null, null],
     });
   });
   expect(lastLoop()).toBeNull();
@@ -184,6 +186,8 @@ test("another track sends its own loop, or none", async () => {
       frameRate: "30",
       offsetFrames: 0,
       ltcChannels: [],
+      mainGainDb: 0,
+      aux: [null, null],
     });
   });
   expect(lastLoop()).toEqual(mine);

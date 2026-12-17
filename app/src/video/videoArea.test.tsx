@@ -1,10 +1,11 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { MemoryBackend } from "../backend/memory";
+import { MemoryAudio, MemoryBackend } from "../backend/memory";
 import {
   type Cue,
   DEFAULT_SETTINGS,
   type MediaRef,
+  type MediaSlot,
   type ProjectDocument,
   type VideoSlot,
 } from "../backend/port";
@@ -13,6 +14,7 @@ import { useUi } from "../panels/ui";
 import { useSession } from "../project/session";
 import { resetShowMode, setShowMode, useShowMode } from "../show/showMode";
 import { openApp, sampleProject } from "../test/app";
+import { shownSlot } from "./VideoView";
 
 class FakeResizeObserver {
   observe() {}
@@ -37,6 +39,8 @@ const video = (path: string, more: Partial<MediaRef> = {}): MediaRef => ({
   absolutePath: path,
   offsetSeconds: 0,
   hidden: false,
+  gainDb: 0,
+  muted: false,
   ...more,
 });
 
@@ -158,17 +162,17 @@ async function editTrack(doc: ProjectDocument, backend = new MemoryBackend()) {
   const app = await open(doc, backend);
   act(() => useUi.setState({ trackDialog: { kind: "edit", trackId: trackId(0) } }));
   const dialog = within(await screen.findByRole("dialog", { name: "Edit Track" }));
-  const slot = (n: 1 | 2) => within(dialog.getByRole("group", { name: `Video ${n}` }));
+  const slot = (n: 1 | 2) => within(dialog.getByRole("group", { name: `Media ${n + 1}` }));
   return { ...app, dialog, slot };
 }
 
-const media = (slot: VideoSlot) => useDocument.getState().document.tracks[0]?.media[slot] ?? null;
+const media = (slot: MediaSlot) => useDocument.getState().document.tracks[0]?.media[slot] ?? null;
 
 test("the track dialog sets, offsets, hides and removes a video, all in one undo step", async () => {
   const backend = new MemoryBackend();
   backend.queuePick("/v/one.mp4");
   const { user, dialog, slot } = await editTrack(project([{}]), backend);
-  await user.click(slot(1).getByRole("button", { name: "Choose a file for Video 1" }));
+  await user.click(slot(1).getByRole("button", { name: "Choose a file for Media 2" }));
   expect(slot(1).getByText("one.mp4")).toBeTruthy();
   const offset = slot(1).getByRole("textbox", { name: "Offset (seconds)" });
   await user.clear(offset);
@@ -185,11 +189,11 @@ test("the track dialog sets, offsets, hides and removes a video, all in one undo
 
   act(() => useUi.setState({ trackDialog: { kind: "edit", trackId: trackId(0) } }));
   const again = within(await screen.findByRole("dialog", { name: "Edit Track" }));
-  const first = within(again.getByRole("group", { name: "Video 1" }));
+  const first = within(again.getByRole("group", { name: "Media 2" }));
   expect((first.getByRole("textbox", { name: "Offset (seconds)" }) as HTMLInputElement).value).toBe(
     "-2.5",
   );
-  await user.click(first.getByRole("button", { name: "Remove Video 1" }));
+  await user.click(first.getByRole("button", { name: "Remove Media 2" }));
   await user.click(again.getByRole("button", { name: "Done" }));
   expect(media("aux1")).toBeNull();
 });
@@ -200,7 +204,7 @@ test("picking again the very file that was not found trusts it, as relinking doe
   const { user, dialog, slot } = await editTrack(project([{ aux1: video("/v/one.mp4") }]), backend);
   expect(useSession.getState().unverifiedPaths).toContain("/v/one.mp4");
   backend.queuePick("/v/one.mp4");
-  await user.click(slot(1).getByRole("button", { name: "Choose a file for Video 1" }));
+  await user.click(slot(1).getByRole("button", { name: "Choose a file for Media 2" }));
   await user.click(dialog.getByRole("button", { name: "Done" }));
   expect(useSession.getState().unverifiedPaths).not.toContain("/v/one.mp4");
 });
@@ -223,7 +227,7 @@ test("an offset past an hour is held at 3600 either way, and a broken one is ref
 
   act(() => useUi.setState({ trackDialog: { kind: "edit", trackId: trackId(0) } }));
   const again = within(await screen.findByRole("dialog", { name: "Edit Track" }));
-  const field = within(again.getByRole("group", { name: "Video 1" })).getByRole("textbox", {
+  const field = within(again.getByRole("group", { name: "Media 2" })).getByRole("textbox", {
     name: "Offset (seconds)",
   });
   await user.clear(field);
@@ -233,7 +237,7 @@ test("an offset past an hour is held at 3600 either way, and a broken one is ref
 
   act(() => useUi.setState({ trackDialog: { kind: "edit", trackId: trackId(0) } }));
   const third = within(await screen.findByRole("dialog", { name: "Edit Track" }));
-  const broken = within(third.getByRole("group", { name: "Video 1" })).getByRole("textbox", {
+  const broken = within(third.getByRole("group", { name: "Media 2" })).getByRole("textbox", {
     name: "Offset (seconds)",
   });
   await user.clear(broken);
@@ -248,8 +252,12 @@ test("Show Mode locks the video rows of the track dialog", async () => {
   act(() => useUi.setState({ trackDialog: { kind: "edit", trackId: trackId(0) } }));
   const dialog = within(await screen.findByRole("dialog", { name: "Edit Track" }));
   for (const n of [1, 2]) {
-    const slot = within(dialog.getByRole("group", { name: `Video ${n}` }));
-    for (const control of [...slot.queryAllByRole("button"), ...slot.queryAllByRole("textbox")]) {
+    const slot = within(dialog.getByRole("group", { name: `Media ${n + 1}` }));
+    for (const control of [
+      ...slot.queryAllByRole("button"),
+      ...slot.queryAllByRole("textbox"),
+      ...slot.queryAllByRole("slider"),
+    ]) {
       expect((control as HTMLButtonElement).disabled, `${n} ${control.outerHTML}`).toBe(true);
     }
     for (const box of slot.queryAllByRole("checkbox")) {
@@ -273,7 +281,7 @@ test("a missing video is offered for relinking, and relinking keeps its offset a
   const dialog = within(await screen.findByRole("dialog"));
   expect(dialog.getByText("/v/gone.mp4")).toBeTruthy();
   backend.queuePick("/v/found.mp4");
-  fireEvent.click(dialog.getByRole("button", { name: "Locate Video 1…" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Locate Media 2…" }));
   await waitFor(() => expect(media("aux1")?.absolutePath).toBe("/v/found.mp4"));
   expect(media("aux1")).toMatchObject({ offsetSeconds: -2.5, hidden: true });
   expect(useSession.getState().unverifiedPaths).not.toContain("/v/found.mp4");
@@ -364,4 +372,87 @@ test("opening the project again after closing serves its video again, at a new a
   expect(serve).toHaveBeenCalledWith(trackId(0), "aux1", "/v/one.mp4");
   expect(shownVideo()?.getAttribute("src")).not.toBe(first);
   expect(backend.servedVideo(trackId(0), "aux1")).toBe("/v/one.mp4");
+});
+
+test("Media 2 or 3 holding a sound file is never the video shown", () => {
+  const track = (aux1: MediaRef | null, aux2: MediaRef | null) => {
+    const [one] = project([{}]).tracks;
+    if (!one) throw new Error("no track");
+    return { ...one, media: { ...one.media, aux1, aux2 } };
+  };
+  expect(shownSlot(track(video("/a/click.wav"), video("/v/b.mp4")))).toBe("aux2");
+  expect(shownSlot(track(video("/a/click.wav"), video("/a/pad.MP3")))).toBeNull();
+  expect(shownSlot(track(video("/v/a.MOV"), video("/v/b.mp4")))).toBe("aux1");
+});
+
+test("a sound file in Media 2 is not served to the video window", async () => {
+  const backend = new MemoryBackend();
+  const serve = vi.spyOn(backend, "serveVideo");
+  await open(project([{ aux1: video("/a/click.wav"), aux2: video("/v/b.mp4") }]), backend);
+  await waitFor(() => expect(backend.servedVideo(trackId(0), "aux2")).toBe("/v/b.mp4"));
+  expect(serve.mock.calls.map(([, slot]) => slot)).toEqual(["aux2"]);
+});
+
+test("the track dialog sets the volume and mute of Media 2 and the main volume, in one undo step", async () => {
+  const backend = new MemoryBackend();
+  backend.queuePick("/a/click.wav");
+  const { user, dialog, slot } = await editTrack(project([{}]), backend);
+  await user.click(slot(1).getByRole("button", { name: "Choose a file for Media 2" }));
+  // A sound file has no picture to show or hide.
+  expect(slot(1).queryByRole("checkbox", { name: "Show" })).toBeNull();
+  fireEvent.change(slot(1).getByRole("slider", { name: "Volume of Media 2" }), {
+    target: { value: "-60" },
+  });
+  expect(slot(1).getByText("−∞")).toBeTruthy();
+  fireEvent.change(slot(1).getByRole("slider", { name: "Volume of Media 2" }), {
+    target: { value: "-12.5" },
+  });
+  expect(slot(1).getByText("−12.5 dB")).toBeTruthy();
+  await user.click(slot(1).getByRole("checkbox", { name: "Mute Media 2" }));
+  fireEvent.change(dialog.getByRole("slider", { name: "Volume of the main file" }), {
+    target: { value: "-3" },
+  });
+  const before = useDocument.getState().history.past.length;
+  await user.click(dialog.getByRole("button", { name: "Done" }));
+  expect(media("aux1")).toMatchObject({ absolutePath: "/a/click.wav", gainDb: -12.5, muted: true });
+  expect(media("main")?.gainDb).toBe(-3);
+  expect(useDocument.getState().history.past.length).toBe(before + 1);
+});
+
+class EngineBackend extends MemoryBackend {
+  override readonly audio = new MemoryAudio();
+}
+
+test("the slot row says when the engine cannot read a file's sound, or is preparing it", async () => {
+  const backend = new EngineBackend();
+  const { slot } = await editTrack(
+    project([{ aux1: video("/v/a.mp4"), aux2: video("/a/b.wav") }]),
+    backend,
+  );
+  act(() =>
+    backend.audio.setStatus({
+      aux: [
+        { state: "failed", reason: "noAudio" },
+        { state: "preparing", progress: 0.425 },
+      ],
+    }),
+  );
+  expect(await slot(1).findByText("This file has no audio Cuebo can play")).toBeTruthy();
+  expect(slot(2).getByText("Preparing… 42%")).toBeTruthy();
+  act(() => backend.audio.setStatus({ aux: [{ state: "ready" }, { state: "ready" }] }));
+  expect(slot(1).queryByText("This file has no audio Cuebo can play")).toBeNull();
+});
+
+test("the slot row says why the engine could not prepare a file", async () => {
+  const backend = new EngineBackend();
+  const { slot } = await editTrack(project([{ aux1: video("/v/a.mp4") }]), backend);
+  for (const [reason, text] of [
+    ["unreadable", "Can't open this file. It may have been moved or deleted."],
+    ["damaged", "The audio in this file is damaged."],
+    ["diskFull", "Not enough disk space to prepare this file."],
+    ["notStarted", "Couldn't start preparing this file."],
+  ] as const) {
+    act(() => backend.audio.setStatus({ aux: [{ state: "failed", reason }, { state: "empty" }] }));
+    expect(await slot(1).findByText(text)).toBeTruthy();
+  }
 });

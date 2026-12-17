@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use cuebo_engine::{
-    default_routing, ChannelSource, Command, Core, LoadedTrack, Media, Status, MAX_CHANNELS,
+    default_routing, ChannelSource, Command, Core, LoadedTrack, Media, Music, Status, MAX_CHANNELS,
 };
 use timecode::ltc::{dbfs_to_amplitude, render_ltc, LtcDecoder};
 use timecode::{frame_at_sample, sample_at_frame, wrap_frame, FrameRate, Timecode};
@@ -51,7 +51,7 @@ fn track(
     let frames = media.as_ref().map_or(0, |media| media.left.len() as i64);
     Arc::new(LoadedTrack {
         id: "t".into(),
-        media: media.map(Arc::new),
+        media: media.map(Music::from),
         frames,
         pre_roll: (pre_roll_seconds * f64::from(sr)).round() as i64,
         rate,
@@ -59,6 +59,8 @@ fn track(
             .unwrap()
             .to_frame_number(rate)
             .unwrap(),
+        aux: [None, None],
+        mix: [cuebo_engine::SlotMix::default(); 3],
     })
 }
 
@@ -809,11 +811,13 @@ fn a_retime_moves_ltc_to_the_new_offset_on_the_next_frame_edge_and_keeps_the_mus
     let timed = |tc: &str| {
         Arc::new(LoadedTrack {
             id: "t".into(),
-            media: Some(music.clone()),
+            media: Some(Music::Memory(music.clone())),
             frames: music.left.len() as i64,
             pre_roll: 0,
             rate,
             offset_frames: offset(rate, tc),
+            aux: [None, None],
+            mix: [cuebo_engine::SlotMix::default(); 3],
         })
     };
     let first = timed("01:00:00:00");
@@ -868,6 +872,8 @@ fn a_retime_for_another_track_is_handed_back() {
         pre_roll: 0,
         rate,
         offset_frames: 0,
+        aux: [None, None],
+        mix: [cuebo_engine::SlotMix::default(); 3],
     });
     let [back, none] = core.apply(Command::Retime {
         track: other.clone(),

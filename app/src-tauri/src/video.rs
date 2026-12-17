@@ -36,7 +36,7 @@ fn invalid(message: impl ToString) -> CommandError {
     CommandError::new("invalid", message)
 }
 
-fn is_video(path: &Path) -> bool {
+pub(crate) fn is_video(path: &Path) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| {

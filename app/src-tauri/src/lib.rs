@@ -51,6 +51,8 @@ pub fn run() {
             audio::start(handle, settings);
             app.manage(export::AudioExports::default());
             app.manage(commands::LtcScans::default());
+            app.manage(commands::Analyses::default());
+            app.manage(commands::MediaWindows::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -59,8 +61,11 @@ pub fn run() {
             commands::project_backup,
             commands::backup_folder,
             commands::media_analyze,
+            commands::media_analyze_cancel,
             commands::media_scan_ltc,
             commands::media_scan_ltc_cancel,
+            commands::media_window,
+            commands::media_window_cancel,
             commands::table_read,
             commands::table_write,
             commands::templates_list,
@@ -87,6 +92,8 @@ pub fn run() {
             audio::engine_stop_chasing,
             audio::engine_set_tracks,
             audio::engine_set_loop,
+            audio::engine_clear_cache,
+            audio::engine_set_slot_mix,
             meter::meter_watch,
             export::audio_export,
             export::audio_export_cancel,

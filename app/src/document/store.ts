@@ -1,5 +1,5 @@
 import { create, type StoreApi } from "zustand";
-import type { CueTypeVisibility, EndOfTrack, VideoSlot } from "../backend/port";
+import type { CueTypeVisibility, EndOfTrack, MediaSlot, VideoSlot } from "../backend/port";
 import { applyImport, type ImportMapping, type ImportResult } from "../exchange/importMap";
 import { editsLocked } from "../show/showMode";
 import { hiddenTypeIds } from "./cueQueries";
@@ -43,6 +43,8 @@ interface DocumentState {
   setVideoSlot(id: string, slot: VideoSlot, path: string | null): void;
   setVideoOffset(id: string, slot: VideoSlot, seconds: number): void;
   setVideoHidden(id: string, slot: VideoSlot, hidden: boolean): void;
+  setSlotGain(id: string, slot: MediaSlot, db: number): void;
+  setSlotMuted(id: string, slot: VideoSlot, muted: boolean): void;
   moveTrack(id: string, toIndex: number): void;
   removeTrack(id: string): void;
   setTrackTiming(id: string, timing: tracks.TrackTiming): void;
@@ -151,6 +153,8 @@ const REFUSED = {
   setVideoSlot: () => undefined,
   setVideoOffset: () => undefined,
   setVideoHidden: () => undefined,
+  setSlotGain: () => undefined,
+  setSlotMuted: () => undefined,
   moveTrack: () => undefined,
   removeTrack: () => undefined,
   setTrackTiming: () => undefined,
@@ -280,6 +284,9 @@ function build(set: SetState, get: () => DocumentState): DocumentState {
       edit((document) => tracks.setVideoOffset(document, id, slot, seconds)),
     setVideoHidden: (id, slot, hidden) =>
       edit((document) => tracks.setVideoHidden(document, id, slot, hidden)),
+    setSlotGain: (id, slot, db) => edit((document) => tracks.setSlotGain(document, id, slot, db)),
+    setSlotMuted: (id, slot, muted) =>
+      edit((document) => tracks.setSlotMuted(document, id, slot, muted)),
     moveTrack: (id, toIndex) => edit((document) => tracks.moveTrack(document, id, toIndex)),
     removeTrack: (id) => edit((document) => tracks.removeTrack(document, id)),
     setTrackTiming: (id, timing) => edit((document) => tracks.setTrackTiming(document, id, timing)),

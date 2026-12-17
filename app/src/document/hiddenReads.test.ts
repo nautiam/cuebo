@@ -13,7 +13,7 @@ const NOT_TYPES: Record<string, readonly string[]> = {
   "meters/MeterStrip.tsx": ["hold"],
   "meters/useMeters.ts": ["document"],
   "panels/TrackDialog.tsx": ["draft", "old"],
-  "panels/VideoSlotRow.tsx": ["media", "draft"],
+  "panels/MediaSlotRow.tsx": ["media", "draft"],
   "timeline/LineUpLanes.tsx": ["media"],
   "timeline/marquee.tsx": ["element"],
   "video/VideoView.tsx": ["media"],

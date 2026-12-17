@@ -10,6 +10,7 @@ use std::thread::{sleep, JoinHandle};
 use std::time::{Duration, Instant};
 
 use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
+use cuebo_engine::StreamConfig;
 use cuebo_engine::{
     ChannelSource, DeviceInfo, Engine, EngineStatus, Loader, LtcRenderer, LtcSlot, LtcSlotState,
     Media, MediaInfo, OpenDevice, Problem, Status, TrackSpec, TransportState, MAX_LTC_SLOTS,
@@ -299,6 +300,8 @@ fn spec() -> TrackSpec {
         rate: FrameRate::F25,
         offset_frames: 25 * 3600,
         ltc_channels: vec![],
+        main_gain_db: 0.0,
+        aux: [None, None],
     }
 }
 
@@ -324,7 +327,12 @@ fn slot_state(engine: &Engine, slot: usize) -> LtcSlotState {
 
 /// Playing on "music", with its LTC on the second channel.
 fn playing(fake: &Arc<Fake>) -> Engine {
-    let engine = Engine::start_with_devices(loader(), fake.clone(), |_| {});
+    let engine = Engine::start_with_devices(
+        loader(),
+        fake.clone(),
+        StreamConfig::in_memory_only(),
+        |_| {},
+    );
     engine.set_device(Some("music"));
     engine.set_routing(&[ChannelSource::Mute, ChannelSource::Ltc]);
     engine.load(1, Some(spec()));
@@ -384,7 +392,12 @@ fn assert_frames_later(
 #[test]
 fn the_status_lists_every_slot_as_off_at_first() {
     let fake = Fake::new();
-    let engine = Engine::start_with_devices(loader(), fake.clone(), |_| {});
+    let engine = Engine::start_with_devices(
+        loader(),
+        fake.clone(),
+        StreamConfig::in_memory_only(),
+        |_| {},
+    );
     let status: EngineStatus = engine.status();
     assert_eq!(status.ltc_slots.len(), MAX_LTC_SLOTS);
     assert!(status
@@ -675,7 +688,12 @@ fn commands_a_full_queue_dropped_are_sent_again() {
 #[test]
 fn a_slot_freed_while_on_the_silent_clock_opens_again() {
     let fake = Fake::new();
-    let engine = Engine::start_with_devices(loader(), fake.clone(), |_| {});
+    let engine = Engine::start_with_devices(
+        loader(),
+        fake.clone(),
+        StreamConfig::in_memory_only(),
+        |_| {},
+    );
     engine.load(1, Some(spec()));
     engine.play(2);
     wait_until("play", || engine.state().status == Status::Playing);

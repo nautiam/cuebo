@@ -9,9 +9,10 @@ use std::time::{Duration, Instant};
 
 use cuebo_engine::chase::{ChaseConfig, InputProblem, SampleKind, TimecodeSample, TimecodeSource};
 use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
+use cuebo_engine::StreamConfig;
 use cuebo_engine::{
-    ChaseMode, DeviceInfo, EndAction, Engine, Loader, Media, MediaInfo, OpenDevice, Problem,
-    Status, TrackSpec, TransportState,
+    ChaseMode, DeviceInfo, EndAction, Engine, Loader, Media, MediaError, MediaInfo, OpenDevice,
+    Problem, Status, TrackSpec, TransportState,
 };
 use timecode::FrameRate;
 
@@ -99,9 +100,13 @@ impl Devices for Fake {
 
 /// Music for any engine rate, remembering the rates it was asked for.
 fn loader(rates: Arc<Mutex<Vec<u32>>>) -> Loader {
+    loader_of(rates, 2)
+}
+
+fn loader_of(rates: Arc<Mutex<Vec<u32>>>, seconds: usize) -> Loader {
     Arc::new(move |_: &Path, _: &[u16], rate: u32, _: &AtomicBool| {
         rates.lock().unwrap().push(rate);
-        let len = rate as usize * 2;
+        let len = rate as usize * seconds;
         let media = Media {
             sample_rate: rate,
             left: vec![0.0; len].into_boxed_slice(),
@@ -110,7 +115,7 @@ fn loader(rates: Arc<Mutex<Vec<u32>>>) -> Loader {
         let info = MediaInfo {
             sample_rate: 48_000,
             channels: 2,
-            frames: 96_000,
+            frames: 48_000 * seconds as u64,
         };
         Ok((media, info))
     })
@@ -130,6 +135,8 @@ fn named(id: &str) -> TrackSpec {
         rate: FrameRate::F30,
         offset_frames: 0,
         ltc_channels: vec![],
+        main_gain_db: 0.0,
+        aux: [None, None],
     }
 }
 
@@ -146,7 +153,12 @@ fn wait_for(engine: &Engine, done: impl Fn(&TransportState) -> bool) -> Transpor
 
 fn start(fake: &Arc<Fake>, rates: &Arc<Mutex<Vec<u32>>>) -> Engine {
     let devices: Arc<dyn Devices> = fake.clone();
-    Engine::start_with_devices(loader(rates.clone()), devices, |_| {})
+    Engine::start_with_devices(
+        loader(rates.clone()),
+        devices,
+        StreamConfig::in_memory_only(),
+        |_| {},
+    )
 }
 
 #[test]
@@ -282,7 +294,8 @@ fn a_new_device_decodes_the_next_track_again_at_its_rate() {
         },
     );
     let devices: Arc<dyn Devices> = fake.clone();
-    let engine = Engine::start_with_devices(loader, devices, |_| {});
+    let engine =
+        Engine::start_with_devices(loader, devices, StreamConfig::in_memory_only(), |_| {});
     let b_rates = || -> Vec<u32> {
         let asked = asked.lock().unwrap();
         asked
@@ -381,4 +394,46 @@ fn a_chase_that_plays_in_silence_tries_the_chosen_device_like_play() {
     sleep(Duration::from_millis(300));
     assert_eq!(fake.opens.load(Ordering::SeqCst), 2);
     assert!(engine.status().device.is_none());
+}
+
+#[test]
+fn a_chase_waiting_for_the_music_tries_the_device_once_a_second() {
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
+    let ready = Arc::new(AtomicBool::new(true));
+    // Long enough that a slow machine does not reach the end before the chase plays.
+    let music = loader_of(rates, 10);
+    let gate = ready.clone();
+    let slow: Loader = Arc::new(
+        move |path: &Path, skip: &[u16], rate: u32, cancel: &AtomicBool| {
+            while !gate.load(Ordering::SeqCst) {
+                if cancel.load(Ordering::SeqCst) {
+                    return Err(MediaError::Cancelled);
+                }
+                sleep(Duration::from_millis(2));
+            }
+            music(path, skip, rate, cancel)
+        },
+    );
+    let devices: Arc<dyn Devices> = fake.clone();
+    let engine = Engine::start_with_devices(slow, devices, StreamConfig::in_memory_only(), |_| {});
+    engine.set_device(Some("fake"));
+    lose(&engine, &fake);
+    ready.store(false, Ordering::SeqCst);
+    engine.load(
+        1,
+        Some(TrackSpec {
+            frames: 480_000,
+            ..spec()
+        }),
+    );
+    chase(&engine);
+    sleep(Duration::from_millis(1_300));
+    let tries = fake.opens.load(Ordering::SeqCst) - 1;
+    assert!((1..=2).contains(&tries), "{tries} tries in 1.3 s");
+    assert!(engine.status().device.is_none());
+
+    ready.store(true, Ordering::SeqCst);
+    let playing = wait_for(&engine, |state| state.status == Status::Playing);
+    assert_eq!(playing.status, Status::Playing);
+    assert_eq!(playing.track_id.as_deref(), Some("a"));
 }

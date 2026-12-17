@@ -48,7 +48,8 @@ import { renderPlan, scrollTopToShow, visibleRange } from "./cueWindow";
 type Column = "time" | "type" | "label" | CueCell;
 
 const DEFAULT_WIDTHS: Record<SizedColumn, number> = {
-  time: 80,
+  // A monospaced timecode at the small size.
+  time: 90,
   number: 36,
   type: 64,
   fade: 40,

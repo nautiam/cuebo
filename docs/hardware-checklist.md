@@ -111,6 +111,93 @@ the timecode the file carries (look at it on a receiver or in the editor that ma
   Expected: no dropout in the music; at the end the three receivers show the same timecode,
   within one frame, and the LTC receiver never lost lock. The computer did not go to sleep.
 
+## Long tracks
+
+Use a track of 3 to 4 hours (FLAC, or a WAV under 4 GB) with cues spread over it, and a
+second long track after it. Clear the cache first (**Settings > Audio Output > Clear cache**).
+
+- [ ] **Preparing.** Select the long track.
+  Expected: the bottom bar says *Preparing music… n%*, counting up; **Play** is greyed out
+  until it reaches the end, then plays. Selecting the track again after a restart of Cuebo
+  plays at once, with no *Preparing*.
+- [ ] **On an SSD.** With the cache on an SSD, play the long track for 30 minutes with LTC,
+  MTC and Art-Net received.
+  Expected: no dropout and no *Music dropped out: the disk could not keep up*; the receivers
+  show the same timecode within one frame.
+- [ ] **On a spinning disk.** Do the same with Cuebo's data folder on a spinning disk (on an
+  external drive, or a computer that has one).
+  Expected: as on the SSD. Write down any dropout and when it happened.
+- [ ] **Under load.** Play the long track while the computer is busy: copy a large file on
+  the same disk, and keep the processor busy (a build, a video export).
+  Expected: no dropout. If one happens, the music is silent for a moment, then fades back
+  in; the playhead and the LTC run on without a jump, and the notice goes 5 seconds after
+  the last dropout.
+- [ ] **Seek far and Go to cue.** While playing, click far ahead on the ruler, then go to a
+  cue near the end, then one near the start.
+  Expected: the music comes in at the new place within about 250 ms each time, at the right
+  place; the playhead and the timecode on the receivers jump there with the music, together.
+  Drag the playhead along the ruler too: the music follows the drag, as with a short track,
+  and stops right where you let go. On a slow disk there can be short silences during the
+  drag. If the disk is too slow for 250 ms, the music is silent a little longer and the bar
+  says *Music dropped out: the disk could not keep up*.
+- [ ] **A–B loop.** Set a loop of about 10 seconds near the end of the long track and let it
+  go round several times.
+  Expected: each time round the music comes back at A with no gap and no stray sound, and
+  the LTC jumps back with it.
+- [ ] **Chase on a long track.** Chase timecode from another machine on the long track, and
+  make the sender jump far ahead.
+  Expected: Cuebo follows the jump at once; the music may be silent for a moment and the bar
+  may say *Music dropped out: the disk could not keep up*. Write down how long the silence
+  lasts on an SSD and on a spinning disk.
+- [ ] **The next track, already in the cache.** Select the first long track and wait until
+  the second, next to it, is ready (select it once to see). Set the first to play the next
+  one at its end, and play across the change.
+  Expected: the next track starts with no gap, as with short tracks.
+- [ ] **The next track, not in the cache yet.** Select a track that is not next to either
+  long track and click **Clear cache**. The second long track must be long (3 to 4 hours,
+  about 4 to 5.5 GB at 48 kHz). Set the first long track to play the next one at its end,
+  select it, and at once seek to about a minute before its end and press Play.
+  Expected: if the second track is not ready at the change, Cuebo changes to it and waits,
+  the bar says *Preparing music… n%*, and it plays by itself once ready. Write down how long
+  it waited.
+  If the second track was ready before the change, write that down and try again with a
+  longer next track.
+- [ ] **Next track preparing.** Set up as in the item above.
+  Expected: before the change the transport bar says *Next track: preparing music… n%*.
+  After the change the button shows **Pause** while Cuebo waits; pressing **Pause** cancels
+  the wait, and the track does not start by itself once its cache is ready.
+- [ ] **Load the next track while it is prepared.** While the second long track is being
+  prepared as the next one, select it (or load another track), then load it again.
+  Expected: its *Preparing music… n%* goes on from where it was, not from 0 %.
+- [ ] **Clear cache.** With the long track loaded and other long tracks played before, click
+  **Clear cache**.
+  Expected: *Removed … from the cache; … is kept for the loaded and next tracks.* Clicking
+  again says *Nothing to remove: … is kept for the loaded and next tracks.*, as only the
+  files of the loaded track and the next one are left; those two still play at once.
+  Another long track played before says *Preparing music…* again when selected.
+- [ ] **A nearly full disk.** Put Cuebo's data folder on a disk with less free space than
+  a long track not in the cache takes (about 1.3 GB an hour at 48 kHz), and select that
+  track, with no other long track in the cache.
+  Expected: the bottom bar says *Not enough disk space for this track's cache: free some
+  space or clear the cache*; pointing at it gives *not enough disk space for the cache*. No
+  half-written file is left in `pcm-cache`. Free some space, select the track again: it is
+  prepared and plays.
+- [ ] **Changing the limit.** With several long tracks in the cache, set **Cache limit (GB)**
+  below what they take, then leave the field.
+  Expected: at once, the files used least recently are removed until the cache fits; the
+  loaded track and the next one are kept. The size of the `pcm-cache` folder shows it.
+- [ ] **The 95-minute test.** Before a release, on a build machine, run
+  `CUEBO_CACHE_MINUTES=95 cargo test --release -p cuebo-engine --lib -- --ignored --nocapture --exact pcm_cache::tests::measure_a_long_build`.
+  Expected: it passes. Write down the time and the memory (VmHWM, on Linux) it prints.
+- [ ] **Seek and loop near the end of 95 minutes.** Before a release, on a build machine, run
+  `cargo test --release -p cuebo-engine --test long_tracks -- --ignored --nocapture --exact ninety_five_minutes_seek_and_loop_near_the_end`.
+  Expected: it passes.
+- [ ] **Apple Silicon.** On a Mac with Apple Silicon, run
+  `cargo test --release -p cuebo-engine`, then the ignored tests of `long_tracks` too
+  (`cargo test --release -p cuebo-engine --test long_tracks -- --ignored`). The tests of
+  the block stream on x86 cannot catch a missing memory fence; an ARM machine can.
+  Expected: every test passes.
+
 ## Channels
 
 - [ ] **A two-channel device.** On a laptop's own output or a stereo card, set Channel 1 to
@@ -384,7 +471,8 @@ Use two real interfaces; a third one that records two channels is best for the m
 ## Video
 
 Make a test track whose music has a click and whose video has a flash at the same time (user guide, *Measuring how far the video
-is from the music*). Use an H.264 `mp4` and a VP9 `webm`.
+is from the music*). Use an H.264 `mp4` and a VP9 `webm`, in Media 2. If the video has sound
+of its own, turn **Mute** on in its slot for this section, so that only the music clicks.
 
 - [ ] **Each system.** Play both files on Windows (WebView2), on macOS and on Linux.
   Expected: both play, or the video area says *Cannot play this video* with the file name and
@@ -397,7 +485,7 @@ is from the music*). Use an H.264 `mp4` and a VP9 `webm`.
 - [ ] **Seek, change track, chase.** Seek, change track and let a chase jump 10 seconds.
   Expected: the right picture within half a second each time; black before the video's start,
   also in the pre-roll when the offset is 0.
-- [ ] **Offset.** Give Video 1 an offset of +2 s and then −2 s.
+- [ ] **Offset.** Give Media 2 an offset of +2 s and then −2 s.
   Expected: the flash moves by 2 s against the click, later and then earlier. With −2 s the
   video already runs in the pre-roll, and stopped at the start it shows the frame 2 s into the
   file; with +2 s the first 2 s are black.
@@ -461,19 +549,19 @@ is from the music*). Use an H.264 `mp4` and a VP9 `webm`.
 ## Media Line-Up
 
 Use the test track of the Video section (the click and the flash), with a video in both
-Video 1 and Video 2.
+Media 2 and Media 3, both muted.
 
 - [ ] **Turning it on.** Choose **Tools > Media Line-Up**, then turn it off and on again with
   Ctrl+L on Windows and Linux, and Cmd+L on macOS.
-  Expected: a lane under the waveform for each video slot, with a bar from where the video
-  starts to where it ends and the slot and file name on it; the menu item has a tick while
-  it is on, and the key turns it on and off as the menu does.
-- [ ] **Drag on a frame.** Drag the bar of Video 1 to the right by about one second, let go,
+  Expected: a lane under the waveform for each of Media 2 and Media 3, with a bar from where
+  the video starts to where it ends and the slot and file name on it; the menu item has a
+  tick while it is on, and the key turns it on and off as the menu does.
+- [ ] **Drag on a frame.** Drag the bar of Media 2 to the right by about one second, let go,
   and play across the flash.
   Expected: the offset in the track dialog is a whole number of frames of the track (at
   30 fps, a multiple of 1/30 s); the flash moves by the same amount against the click, and
   the video and the music stay in step from there on.
-- [ ] **Drag by the millisecond.** Drag the bar of Video 2 while holding Shift, let go, and
+- [ ] **Drag by the millisecond.** Drag the bar of Media 3 while holding Shift, let go, and
   play across the flash.
   Expected: the offset moves in steps of one millisecond, not of a frame; the video follows
   it, as above.
@@ -482,12 +570,42 @@ Video 1 and Video 2.
 - [ ] **One undo step.** Drag a bar, let go, and undo once (Mod+Z).
   Expected: the offset is back to what it was before the drag, in one step.
 - [ ] **A video of unknown length.** Put a file that is not a real video, such as a text file
-  renamed `broken.mp4`, in a video slot.
+  renamed `broken.mp4`, in Media 2.
   Expected: its bar is faint and runs to the end of the track; it can still be dragged.
 - [ ] **Show Mode.** Turn Show Mode on and try to drag a bar; then turn Media Line-Up off and
   on.
   Expected: the bar does not move and the offset does not change; the lanes still turn on and
   off.
+
+## Media 2 and 3 audio
+
+Make a track whose music has a click every second, and a Media 2 file with a click at the
+same times (the same click track with a flash, for a video). Turn **Mute** off in Media 2.
+
+- [ ] **mp4 from QuickTime, HandBrake and ffmpeg.** Put in Media 2 an `mp4` made by each of
+  QuickTime (macOS), HandBrake and ffmpeg, all with AAC sound, and play each one on Linux,
+  macOS and Windows.
+  Expected: the click of Media 2 lands on the click of the music, within 1 ms, and on the
+  flash of the picture, within one frame. Write down any file whose sound is late (an `mp4`
+  without an edit list can be 20 to 45 ms late).
+- [ ] **Changing it while playing.** Open Media Line-Up and, while the track plays, drag the
+  bar of Media 2, drag its slider (*Volume of Media 2*) from 0 dB to −∞ and back, and click
+  **M** (*Mute Media 2*) on and off.
+  Expected: no click, crackle or gap in the music or in Media 2; the playhead and the LTC do
+  not jump; each drag and each click is one undo step.
+- [ ] **Three long files on a spinning disk.** Put the project and three files of an hour or
+  more (music, Media 2, Media 3) on a spinning disk, and play for 30 minutes, with a few
+  seeks.
+  Expected: no *Music dropped out: the disk could not keep up*, and no gap in any of the
+  three.
+- [ ] **A 4-hour Media 2.** Put a 4-hour audio file in Media 2 of a long track, and play
+  near its end.
+  Expected: the track plays while Media 2 is still being prepared, Media 2 silent; once it is
+  ready, its sound comes in at the right place, also near the end.
+- [ ] **An old show.** Open a project saved by a Cuebo before this version, with a video in
+  Media 2 (shown as Video 1 there).
+  Expected: Media 2 is muted, so the show sounds as before; saved and opened again, it still
+  is.
 
 ## ChamSys MagicQ
 

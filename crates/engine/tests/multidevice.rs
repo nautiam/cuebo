@@ -24,15 +24,17 @@ fn ltc_track(sample_rate: u32, rate: FrameRate, frames: i64) -> Arc<LoadedTrack>
     let silence = vec![0.0; frames as usize].into_boxed_slice();
     Arc::new(LoadedTrack {
         id: "a".into(),
-        media: Some(Arc::new(Media {
+        media: Some(cuebo_engine::Music::Memory(Arc::new(Media {
             sample_rate,
             left: silence.clone(),
             right: silence,
-        })),
+        }))),
         frames,
         pre_roll: 0,
         rate,
         offset_frames: OFFSET_FRAMES,
+        aux: [None, None],
+        mix: [cuebo_engine::SlotMix::default(); 3],
     })
 }
 
@@ -543,15 +545,17 @@ fn silent_track(
     let silence = vec![0.0; (seconds * MUSIC_RATE) as usize].into_boxed_slice();
     Arc::new(LoadedTrack {
         id: id.into(),
-        media: Some(Arc::new(Media {
+        media: Some(cuebo_engine::Music::Memory(Arc::new(Media {
             sample_rate: MUSIC_RATE,
             left: silence.clone(),
             right: silence,
-        })),
+        }))),
         frames: i64::from(seconds * MUSIC_RATE),
         pre_roll,
         rate,
         offset_frames: origin,
+        aux: [None, None],
+        mix: [cuebo_engine::SlotMix::default(); 3],
     })
 }
 
@@ -761,6 +765,7 @@ impl World {
         let track = Arc::new(LoadedTrack {
             id: track.id.clone(),
             media: track.media.clone(),
+            aux: track.aux.clone(),
             offset_frames: origin,
             ..*track
         });
