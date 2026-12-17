@@ -30,6 +30,21 @@ pub enum MediaError {
     Decode(String),
     Cancelled,
     CacheDiskFull,
+    TooLong {
+        limit_seconds: u64,
+    },
+    /// Longer than can be held in memory, and the file gives no length to cache it by.
+    NoLength {
+        limit_seconds: u64,
+    },
+    Cache(CacheFault, String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CacheFault {
+    Read,
+    TooLarge,
+    Write,
 }
 
 impl fmt::Display for MediaError {
@@ -37,11 +52,32 @@ impl fmt::Display for MediaError {
         match self {
             MediaError::Io(reason)
             | MediaError::Unsupported(reason)
-            | MediaError::Decode(reason) => f.write_str(reason),
+            | MediaError::Decode(reason)
+            | MediaError::Cache(_, reason) => f.write_str(reason),
             MediaError::Cancelled => f.write_str("cancelled"),
             MediaError::CacheDiskFull => f.write_str("not enough disk space for the cache"),
+            MediaError::TooLong { limit_seconds } => {
+                write!(f, "longer than {}", duration_text(*limit_seconds))
+            }
+            MediaError::NoLength { limit_seconds } => write!(
+                f,
+                "the file does not give its length and is longer than {}: save it again as FLAC",
+                duration_text(*limit_seconds)
+            ),
         }
     }
+}
+
+fn duration_text(seconds: u64) -> String {
+    let (count, unit) = if seconds.is_multiple_of(3600) {
+        (seconds / 3600, "hour")
+    } else if seconds.is_multiple_of(60) {
+        (seconds / 60, "minute")
+    } else {
+        (seconds, "second")
+    };
+    let plural = if count == 1 { "" } else { "s" };
+    format!("{count} {unit}{plural}")
 }
 
 impl std::error::Error for MediaError {}

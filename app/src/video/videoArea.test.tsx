@@ -451,6 +451,7 @@ test("the slot row says why the engine could not prepare a file", async () => {
     ["damaged", "The audio in this file is damaged."],
     ["diskFull", "Not enough disk space to prepare this file."],
     ["notStarted", "Couldn't start preparing this file."],
+    ["tooLong", "This file is longer than Cuebo can play"],
   ] as const) {
     act(() => backend.audio.setStatus({ aux: [{ state: "failed", reason }, { state: "empty" }] }));
     expect(await slot(1).findByText(text)).toBeTruthy();

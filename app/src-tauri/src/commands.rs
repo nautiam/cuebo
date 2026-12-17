@@ -77,8 +77,10 @@ impl From<WindowError> for CommandError {
 impl From<MediaError> for CommandError {
     fn from(error: MediaError) -> Self {
         let code = match error {
-            MediaError::Io(_) => "io",
-            MediaError::Unsupported(_) => "unsupportedMedia",
+            MediaError::Io(_) | MediaError::Cache(..) => "io",
+            MediaError::Unsupported(_)
+            | MediaError::TooLong { .. }
+            | MediaError::NoLength { .. } => "unsupportedMedia",
             MediaError::Decode(_) => "decode",
             MediaError::Cancelled => "cancelled",
             // The page shows the message; a code of its own would need one there too.
@@ -1024,6 +1026,21 @@ mod tests {
         );
         assert_eq!(code(MediaError::Decode("no audio".into())), "decode");
         assert_eq!(code(MediaError::Cancelled), "cancelled");
+        assert_eq!(
+            code(MediaError::TooLong { limit_seconds: 60 }),
+            "unsupportedMedia"
+        );
+        assert_eq!(
+            code(MediaError::NoLength { limit_seconds: 60 }),
+            "unsupportedMedia"
+        );
+        assert_eq!(
+            code(MediaError::Cache(
+                cuebo_media::CacheFault::Write,
+                "x".into()
+            )),
+            "io"
+        );
         let full = CommandError::from(MediaError::CacheDiskFull);
         assert_eq!(
             (full.code.as_str(), full.message.as_str()),

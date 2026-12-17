@@ -31,8 +31,8 @@ pub use engine::system_devices;
 pub use engine::{
     AuxFailure, AuxSpec, AuxState, ChaseMode, ChaseSetup, DeviceInfo, Driver, Engine, EngineEvent,
     EngineStatus, InProblem, Levels, Loader, LoopRange, LtcSlot, LtcSlotState, LtcSlotStatus,
-    MusicSlotState, MusicSlotStatus, OpenDevice, OutputState, Problem, SlotLevels,
-    TimecodeInStatus, TrackSpec, TransportState, MAX_LTC_SLOTS, RESYNC_FRAMES,
+    MediaProblem, MediaReason, MusicSlotState, MusicSlotStatus, OpenDevice, OutputState, Problem,
+    SlotLevels, TimecodeInStatus, TrackSpec, TransportState, MAX_LTC_SLOTS, RESYNC_FRAMES,
 };
 pub use inputs::{
     ltc_input_devices, mtc_input_ports, open_artnet, open_ltc, open_mtc, InputDeviceInfo,
@@ -40,8 +40,8 @@ pub use inputs::{
 };
 pub use ltc_out::{ltc_out, LtcCommand, LtcControl, LtcFeed, LtcNext, LtcRenderer, LtcTrack};
 pub use media::{
-    load_media, music_channels, Media, MediaError, MediaInfo, MusicLayout, MAX_TRACK_SECONDS,
-    MEMORY_TRACK_SECONDS,
+    load_media, music_channels, CacheFault, Media, MediaError, MediaInfo, MusicLayout,
+    MAX_TRACK_SECONDS, MEMORY_TRACK_SECONDS,
 };
 pub use outputs::artnet::{ArtnetConfig, ArtnetSchedule, ArtnetTarget, PacketSink};
 pub use outputs::mtc::{MidiSink, MtcConfig, MtcSchedule, VIRTUAL_PORT_NAME};

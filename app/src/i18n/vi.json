@@ -175,6 +175,7 @@
       "unreadable": "Không mở được file này. Có thể file đã bị chuyển đi hoặc bị xoá.",
       "damaged": "Tiếng trong file này bị hỏng.",
       "diskFull": "Không đủ chỗ trống trên đĩa để chuẩn bị file này.",
+      "tooLong": "File này dài hơn mức Cuebo phát được",
       "notStarted": "Không bắt đầu chuẩn bị file này được."
     },
     "preparing": "Đang chuẩn bị… {{percent}}%",
