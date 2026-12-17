@@ -510,6 +510,63 @@ test("says nothing about the device before the engine's first status", async () 
   );
 });
 
+const lostSlot1 = (problem = true): EngineStatus => ({
+  ...ENGINE_OK,
+  device: null,
+  problem: problem ? { code: "deviceLost", message: "the device went away" } : null,
+  musicSlot: { state: "notConnected", wanted: "Speakers", lastChannels: 2 },
+});
+
+test("a lost slot 1 device: silent music while playing, press Play once back while stopped", async () => {
+  const { transport } = await withEngine(lostSlot1());
+  const notice = () => bar().getByTestId("transport-notice");
+  expect(notice().textContent).toBe("Audio device disconnected: press Play once it is back");
+  expect(notice().getAttribute("role")).toBe("alert");
+  expect(notice().getAttribute("title")).toBe("the device went away");
+  act(() => transport.play());
+  expect(transport.getState().status).not.toBe("stopped");
+  expect(notice().textContent).toBe("Audio device disconnected: music is silent, timecode runs on");
+  act(() => transport.pause());
+  expect(notice().textContent).toBe("Audio device disconnected: press Play once it is back");
+  // Waiting is enough to tell it, before the engine names a problem.
+  act(() => useEngineStatus.setState({ status: lostSlot1(false) }));
+  expect(notice().textContent).toBe("Audio device disconnected: press Play once it is back");
+  act(() =>
+    useEngineStatus.setState({
+      status: {
+        ...ENGINE_OK,
+        musicSlot: { state: "running", wanted: "Speakers", lastChannels: 2 },
+      },
+    }),
+  );
+  expect(bar().queryByTestId("transport-notice")).toBeNull();
+});
+
+test("Show Mode does not hide the lost slot 1 notice", async () => {
+  const { transport } = await withEngine(lostSlot1());
+  await act(() => setShowMode(true));
+  const notice = () => bar().getByTestId("transport-notice");
+  expect(notice().textContent).toBe("Audio device disconnected: press Play once it is back");
+  act(() => transport.play());
+  expect(notice().textContent).toBe("Audio device disconnected: music is silent, timecode runs on");
+  act(() => transport.pause());
+  await act(() => setShowMode(false));
+});
+
+test("slot 1 failing to open or having no device keeps the notices it has today", async () => {
+  const slot = (state: "failed" | "noDevice", code: "deviceOpen" | "noDevice"): EngineStatus => ({
+    ...ENGINE_OK,
+    device: null,
+    problem: { code, message: code },
+    musicSlot: { state, wanted: null, lastChannels: null },
+  });
+  await withEngine(slot("failed", "deviceOpen"));
+  const notice = () => bar().getByTestId("transport-notice");
+  expect(notice().textContent).toBe("Cannot open the audio device: playing silently");
+  act(() => useEngineStatus.setState({ status: slot("noDevice", "noDevice") }));
+  expect(notice().textContent).toBe("No audio device: playing silently");
+});
+
 test("keeps the no-engine notice for the mock transport", async () => {
   await openTrack();
   expect(bar().getByTestId("transport-notice").textContent).toBe("No audio engine in this build");
@@ -741,4 +798,19 @@ test("the arrows on the position bar still step the playhead by a frame", async 
   act(() => bar().getByRole("slider", { name: "Position" }).focus());
   await user.keyboard("{ArrowRight}");
   expect(position()).toBe(48_000 + 1_600);
+});
+
+test("the bar's meter names slot 1's channels from the routing of the name chosen", async () => {
+  await withEngine({
+    ...ENGINE_OK,
+    device: { name: "USB Audio", channels: 3, sampleRate: 48000 },
+    musicSlot: { state: "running", wanted: "USB Audio (id1)", lastChannels: 3 },
+  });
+  await act(() => updateSection("audioOutput", { routes: { "USB Audio (id1)": ["ltc", "mono"] } }));
+  const strip = within(bar().getByTestId("meter-slot-1"));
+  expect(strip.getAllByRole("meter").map((meter) => meter.getAttribute("aria-label"))).toEqual([
+    "Channel 1, LTC",
+    "Channel 2, Mono",
+    "Channel 3, Mute",
+  ]);
 });

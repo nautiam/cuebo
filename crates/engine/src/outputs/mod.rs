@@ -1,7 +1,7 @@
 //! Where the engine's sound and timecode go: the device seam (public so that tests can fake a
 //! device) and the timecode senders.
 
-pub use crate::engine::{Devices, Health, Opened, Renderer};
+pub use crate::engine::{no_device_named, Devices, Health, Opened, Renderer};
 pub use crate::meter::Meter;
 
 pub(crate) mod artnet;
