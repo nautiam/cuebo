@@ -7,7 +7,11 @@ import { type Action, allowsRepeat, matchAction } from "./keymap";
 import { isMac as onMac } from "./platform";
 
 /** The macOS menu items the page carries out; the others the system does itself. */
-const MENU_ACTIONS: Readonly<Record<string, Action>> = { editAllTracks: "editAllTracks" };
+export const MENU_ACTIONS: Readonly<Record<string, Action>> = {
+  editAllTracks: "editAllTracks",
+  togglePerTrackVisibility: "togglePerTrackVisibility",
+  resetToUsedTypes: "resetToUsedTypes",
+};
 
 export function useShortcuts(): void {
   const { transport, lifecycle, backend } = useServices();

@@ -8,6 +8,7 @@ import { shownTypes } from "../document/cueQueries";
 import { useDocument } from "../document/store";
 import { useServices } from "../services";
 import { useSettings } from "../settings/store";
+import { runAction } from "../shortcuts/actions";
 import { type DropSlot, keyLabel, slotKey } from "../shortcuts/bindings";
 import { useShowMode } from "../show/showMode";
 import "./cues.css";
@@ -17,7 +18,8 @@ const DROP_KEYS = 10;
 
 export function CueTypeBar() {
   const { t } = useTranslation();
-  const { transport } = useServices();
+  const services = useServices();
+  const { transport } = services;
   const doc = useDocument((state) => state.document);
   const trackId = useDocument((state) => state.selectedTrackId);
   const locked = useShowMode((state) => state.on);
@@ -36,11 +38,11 @@ export function CueTypeBar() {
           [t("cueTypes.edit"), () => openDialog(false), locked],
           [
             t("cueTypes.perTrack"),
-            () => useDocument.getState().setCueTypeVisibility(perTrack ? "project" : "perTrack"),
+            () => runAction("togglePerTrackVisibility", services),
             locked,
             perTrack,
           ],
-          [t("cueTypes.resetToUsed"), () => useDocument.getState().resetToUsedTypes(), locked],
+          [t("cueTypes.resetToUsed"), () => runAction("resetToUsedTypes", services), locked],
         ]}
       />
       {solo !== null ? (

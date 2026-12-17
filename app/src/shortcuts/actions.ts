@@ -156,6 +156,8 @@ const EDITING: ReadonlySet<Action> = new Set<Action>([
   "newTrack",
   "editTrack",
   "editAllTracks",
+  "togglePerTrackVisibility",
+  "resetToUsedTypes",
   "importCues",
   "undo",
   "redo",
@@ -297,6 +299,14 @@ export function runAction(action: Action, reach: Reach): void {
       if (first) useUi.setState({ trackDialog: { kind: "edit", trackId: first.id } });
       break;
     }
+    case "togglePerTrackVisibility":
+      document.setCueTypeVisibility(
+        document.document.cueTypeVisibility === "perTrack" ? "project" : "perTrack",
+      );
+      break;
+    case "resetToUsedTypes":
+      document.resetToUsedTypes();
+      break;
     case "save":
       void lifecycle.save();
       break;

@@ -21,6 +21,8 @@ export type Action =
   | "exportCues"
   | "editTrack"
   | "editAllTracks"
+  | "togglePerTrackVisibility"
+  | "resetToUsedTypes"
   | "openSettings"
   | "openAudioSettings"
   | "undo"
@@ -82,6 +84,8 @@ export const DEFAULT_KEYMAP: Record<Action, string[]> = {
   editTrack: ["Mod+E"],
   // As in CuePoints, which names the command but gives it no key.
   editAllTracks: [],
+  togglePerTrackVisibility: [],
+  resetToUsedTypes: [],
   openSettings: ["Mod+,"],
   // Mod+Shift+, as typed: Shift turns the comma into "<".
   openAudioSettings: ["Mod+<"],

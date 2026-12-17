@@ -5,7 +5,11 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 const QUIT_ID: &str = "quit";
 /// Items the page carries out: their id goes to it as the payload of `MENU_EVENT`.
-const PAGE_ITEMS: &[&str] = &["editAllTracks"];
+const PAGE_ITEMS: &[&str] = &[
+    "editAllTracks",
+    "togglePerTrackVisibility",
+    "resetToUsedTypes",
+];
 pub const MENU_EVENT: &str = "menu://item";
 pub const MAIN_LABEL: &str = "main";
 
@@ -63,18 +67,36 @@ pub fn macos_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                 true,
                 &[&PredefinedMenuItem::fullscreen(app, None)?],
             )?,
-            // No key, as in CuePoints. With no track the page does nothing.
+            // No keys, as in CuePoints. In Show Mode, or with no track, the page does nothing.
             &Submenu::with_items(
                 app,
                 "Track",
                 true,
-                &[&MenuItem::with_id(
-                    app,
-                    "editAllTracks",
-                    "Edit All Tracks…",
-                    true,
-                    None::<&str>,
-                )?],
+                &[
+                    &MenuItem::with_id(
+                        app,
+                        "editAllTracks",
+                        "Edit All Tracks…",
+                        true,
+                        None::<&str>,
+                    )?,
+                    &PredefinedMenuItem::separator(app)?,
+                    // A plain item: a tick would have to follow undo and every file opened.
+                    &MenuItem::with_id(
+                        app,
+                        "togglePerTrackVisibility",
+                        "Cue Type Visibility Per Track",
+                        true,
+                        None::<&str>,
+                    )?,
+                    &MenuItem::with_id(
+                        app,
+                        "resetToUsedTypes",
+                        "Reset Type Visibility to Used Types",
+                        true,
+                        None::<&str>,
+                    )?,
+                ],
             )?,
             &Submenu::with_id_and_items(
                 app,

@@ -1006,6 +1006,9 @@ Loại cue có thể ẩn hay hiện theo từng track, hoặc chung cho cả d�
 - **⋯ › Chỉ hiện các loại cue đang dùng** ẩn các loại không có cue: theo track thì mỗi track
   chỉ giữ các loại nó có cue; chung cho cả dự án thì ẩn các loại không track nào có cue.
 - Mỗi lệnh này là một bước undo, và Show Mode khóa chúng.
+- Trên macOS, cả hai còn nằm trong menu **Track**, với tên tiếng Anh. Mục ở đó không có dấu
+  chọn: menu loại cue mới cho biết chế độ đang dùng. Khi Show Mode bật, mục ở menu macOS vẫn
+  bấm được nhưng không có gì xảy ra.
 - Cue của loại bị ẩn trên track của nó thì không chọn được và không gửi OSC; khi xuất, một loại
   được chọn sẵn khi nó hiện trên ít nhất một track đang chọn; nhập vào một track thì bỏ các
   dòng của loại bị ẩn trên track đó.
