@@ -22,7 +22,8 @@ export interface MeterStripProps {
 }
 
 const percent = (db: number) => `${(meterFraction(db) * 100).toFixed(2)}%`;
-const shownDb = (db: number) => String(Math.round(Math.max(db, METER_FLOOR_DB)));
+const shownDb = (db: number) =>
+  String(Math.round(Math.min(METER_TOP_DB, Math.max(db, METER_FLOOR_DB))));
 
 /**
  * A peak meter for each output channel of a slot. Only a change in the number of channels or in
@@ -38,23 +39,37 @@ export const MeterStrip = memo(function MeterStrip({ slot, routing, compact }: M
   const channels = count >= 0 ? count : routing.length;
   const root = useRef<HTMLDivElement>(null);
   const meters = useRef<ChannelMeter[]>([]);
+  // The highest peak of each channel in the reports since the last frame; none is read twice.
+  const heard = useRef<number[] | null>(null);
+
+  useEffect(() => {
+    heard.current = null;
+    return useMeterFeed.subscribe((state, before) => {
+      if (state.seq === before.seq) return;
+      const found = state.slots.find((one) => one.slot === slot);
+      if (!found) return;
+      const old = heard.current ?? [];
+      const length = Math.max(old.length, found.peaks.length);
+      heard.current = Array.from({ length }, (_, at) =>
+        Math.max(old[at] ?? 0, found.peaks[at] ?? 0),
+      );
+    });
+  }, [slot]);
 
   useEffect(() => {
     let frame = 0;
-    let seen = -1;
     const draw = (now: number) => {
       frame = requestAnimationFrame(draw);
-      const { slots, seq } = useMeterFeed.getState();
-      const found = seq !== seen ? slots.find((one) => one.slot === slot) : undefined;
-      seen = seq;
+      const found = heard.current;
+      heard.current = null;
       // A frame with no new report counts as silence, so that the bars fall.
-      const peaks = Array.from({ length: channels }, (_, at) => found?.peaks[at] ?? 0);
+      const peaks = Array.from({ length: channels }, (_, at) => found?.[at] ?? 0);
       meters.current = step(meters.current, peaks, now);
       paint(root.current, meters.current);
     };
     frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);
-  }, [slot, channels]);
+  }, [channels]);
 
   const clear = (channel: number) => {
     meters.current = resetClip(meters.current, channel);

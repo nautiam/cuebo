@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { createElement, type ReactNode } from "react";
+import { createElement, Profiler, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MemoryAudio, MemoryBackend } from "../backend/memory";
 import type { ChannelSource, SlotLevels } from "../backend/port";
@@ -34,6 +34,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   Reflect.deleteProperty(document, "hidden");
 });
@@ -157,15 +159,118 @@ test("levels are asked for while a strip is shown, and not while none is or the 
 });
 
 test("a strip's bars move without rendering it again", async () => {
-  const { show, send } = await setup();
-  show();
+  const { send, wrapper } = await setup();
+  let renders = 0;
+  render(
+    <Profiler id="strip" onRender={() => (renders += 1)}>
+      <MeterStrip slot={1} routing={["left", "right"]} />
+    </Profiler>,
+    { wrapper },
+  );
   send([{ slot: 1, live: true, peaks: [0.5, 0.5] }]);
+  frame(0);
   const column = columns()[0];
-  for (let at = 0; at < 10; at += 1) {
-    send([{ slot: 1, live: true, peaks: [0.1 * (at + 1), 0.5] }]);
+  const before = renders;
+  for (let at = 1; at <= 10; at += 1) {
+    send([{ slot: 1, live: true, peaks: [0.1 * at, 0.5] }]);
     frame(at * 33);
   }
+  expect(renders).toBe(before);
   // The same element all along, updated in place.
   expect(columns()[0]).toBe(column);
   expect(column?.getAttribute("aria-valuenow")).toBe("0");
+});
+
+test("two reports between two frames both count: a clip in the first is not lost", async () => {
+  const { show, send } = await setup();
+  const { container } = show();
+  send([{ slot: 1, live: true, peaks: [1, 0.1] }]);
+  send([{ slot: 1, live: true, peaks: [0.1, 0.5] }]);
+  frame(0);
+  const [first, second] = clips(container);
+  expect(first?.dataset.clipped).toBe("true");
+  expect(second?.dataset.clipped).toBe("false");
+  expect(columns()[0]?.getAttribute("aria-valuenow")).toBe("0");
+  expect(columns()[1]?.getAttribute("aria-valuenow")).toBe("-6");
+});
+
+test("a strip shown after a report does not take that report as new", async () => {
+  const { show, send } = await setup();
+  const one = show();
+  send([{ slot: 1, live: true, peaks: [1, 1] }]);
+  frame(0);
+  expect(clips(one.container)[0]?.dataset.clipped).toBe("true");
+  const two = show();
+  frame(33);
+  expect(clips(two.container).map((clip) => clip.dataset.clipped)).toEqual(["false", "false"]);
+  const fresh = within(two.container).getAllByRole("meter");
+  expect(fresh.map((column) => column.getAttribute("aria-valuenow"))).toEqual(["-60", "-60"]);
+});
+
+test("a report that changes the number of channels is not read twice", async () => {
+  const { show, send } = await setup();
+  const { container } = show(["left"]);
+  send([{ slot: 1, live: true, peaks: [1, 1] }]);
+  frame(0);
+  fireEvent.click(clips(container)[0] as HTMLElement);
+  frame(33);
+  expect(clips(container).map((clip) => clip.dataset.clipped)).toEqual(["false", "true"]);
+});
+
+test("the reading is never above 0 dB, however high the peak", async () => {
+  const { show, send } = await setup();
+  show();
+  send([{ slot: 1, live: true, peaks: [1.5, Number.POSITIVE_INFINITY] }]);
+  frame(0);
+  expect(columns().map((column) => column.getAttribute("aria-valuenow"))).toEqual(["0", "0"]);
+});
+
+test("a refused request for levels is asked again on the next change", async () => {
+  const { engine, show } = await setup();
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const watch = vi.spyOn(engine, "watchMeters").mockRejectedValueOnce(new Error("busy"));
+  show();
+  await act(async () => {});
+  act(() => document.dispatchEvent(new Event("visibilitychange")));
+  expect(watch.mock.calls).toEqual([[true], [true]]);
+});
+
+test("a refused stop is sent again, so the shell does not go on sending", async () => {
+  const { engine, show } = await setup();
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const watch = vi.spyOn(engine, "watchMeters");
+  const one = show();
+  const two = show(["ltc"], 2);
+  watch.mockRejectedValueOnce(new Error("busy"));
+  let hidden = true;
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+  act(() => document.dispatchEvent(new Event("visibilitychange")));
+  await act(async () => {});
+  act(() => document.dispatchEvent(new Event("visibilitychange")));
+  expect(watch.mock.calls).toEqual([[true], [false], [false]]);
+  hidden = false;
+  one.unmount();
+  two.unmount();
+});
+
+test("a request refused every time is tried again a few times, spaced out, then left", async () => {
+  vi.useFakeTimers();
+  const { engine, show } = await setup();
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const watch = vi.spyOn(engine, "watchMeters").mockRejectedValue(new Error("busy"));
+  show();
+  await act(async () => {});
+  expect(watch).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(100);
+  });
+  expect(watch).toHaveBeenCalledTimes(1);
+  for (let round = 0; round < 10; round += 1) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+  }
+  const tries = watch.mock.calls.length;
+  expect(tries).toBeGreaterThan(1);
+  expect(tries).toBeLessThanOrEqual(6);
 });
