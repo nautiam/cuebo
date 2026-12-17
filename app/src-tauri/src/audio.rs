@@ -7,10 +7,11 @@ use std::sync::{mpsc, Arc, Mutex, OnceLock, PoisonError, RwLock};
 
 use cuebo_engine::chase::{ChaseConfig, ChaseState, InputProblem, TimecodeSample, TimecodeSource};
 use cuebo_engine::{
-    ArtnetConfig, ArtnetTarget, ChaseMode, ChaseSetup, DeviceInfo, Driver, EndAction, Engine,
-    EngineEvent, EngineStatus, InProblem, InterfaceInfo, Levels, LoopRange, LtcSlot, LtcSlotState,
-    LtcSlotStatus, MtcConfig, OpenDevice, OscDestination, OscEvent, OscOutState, OscOutStatus,
-    OutputState, Problem, SlotLevels, Status, TimecodeInStatus, TrackSpec, TransportState,
+    ArtnetConfig, ArtnetTarget, AuxFailure, AuxSpec, AuxState, ChaseMode, ChaseSetup, DeviceInfo,
+    Driver, EndAction, Engine, EngineEvent, EngineStatus, InProblem, InterfaceInfo, Levels,
+    LoopRange, LtcSlot, LtcSlotState, LtcSlotStatus, MtcConfig, OpenDevice, OscDestination,
+    OscEvent, OscOutState, OscOutStatus, OutputState, Problem, SlotLevels, SlotMix, Status,
+    StreamConfig, TimecodeInStatus, TrackSpec, TransportState,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -49,6 +50,10 @@ pub trait EngineControl: Send + Sync {
     fn set_ltc_slots(&self, slots: Vec<Option<LtcSlot>>);
     fn set_loop(&self, range: Option<LoopRange>);
     fn take_levels(&self) -> Vec<SlotLevels>;
+    fn clear_cache(&self) -> std::io::Result<u64>;
+    fn set_cache_cap(&self, bytes: u64) -> std::io::Result<u64>;
+    fn set_slot_mix(&self, track_id: &str, mix: [SlotMix; 3]);
+    fn track_rate(&self) -> Option<u32>;
 }
 
 impl EngineControl for Engine {
@@ -126,6 +131,19 @@ impl EngineControl for Engine {
     }
     fn take_levels(&self) -> Vec<SlotLevels> {
         Engine::take_levels(self)
+    }
+    fn clear_cache(&self) -> std::io::Result<u64> {
+        Engine::clear_cache(self)
+    }
+    fn set_cache_cap(&self, bytes: u64) -> std::io::Result<u64> {
+        Engine::set_cache_cap(self, bytes)
+    }
+    fn set_slot_mix(&self, track_id: &str, mix: [SlotMix; 3]) {
+        Engine::set_slot_mix(self, track_id, mix)
+    }
+    fn track_rate(&self) -> Option<u32> {
+        let state = Engine::state(self);
+        state.track_id.map(|_| state.sample_rate)
     }
 }
 
@@ -322,6 +340,7 @@ pub struct TransportPayload {
     #[serde(rename = "loop")]
     pub loop_seconds: Option<LoopSeconds>,
     pub heard_at_ms: Option<f64>,
+    pub play_pending: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -404,6 +423,56 @@ pub struct StatusPayload {
     pub osc: Option<OscPayload>,
     pub timecode_in: TimecodeInPayload,
     pub ltc_slots: Vec<LtcSlotPayload>,
+    pub underruns: u64,
+    pub preparing: Option<PreparingPayload>,
+    pub aux: [AuxPayload; 2],
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum AuxPayload {
+    Empty,
+    Preparing { progress: f32 },
+    Ready,
+    Failed { reason: AuxFailurePayload },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AuxFailurePayload {
+    NoAudio,
+    Unreadable,
+    Damaged,
+    DiskFull,
+    NotStarted,
+}
+
+impl From<&AuxState> for AuxPayload {
+    fn from(state: &AuxState) -> AuxPayload {
+        match state {
+            AuxState::Empty => AuxPayload::Empty,
+            AuxState::Preparing { progress } => AuxPayload::Preparing {
+                progress: *progress,
+            },
+            AuxState::Ready => AuxPayload::Ready,
+            AuxState::Failed(reason) => AuxPayload::Failed {
+                reason: match reason {
+                    AuxFailure::NoAudio => AuxFailurePayload::NoAudio,
+                    AuxFailure::Unreadable => AuxFailurePayload::Unreadable,
+                    AuxFailure::Damaged => AuxFailurePayload::Damaged,
+                    AuxFailure::DiskFull => AuxFailurePayload::DiskFull,
+                    AuxFailure::NotStarted => AuxFailurePayload::NotStarted,
+                },
+            },
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreparingPayload {
+    pub track_id: String,
+    pub progress: f32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -461,6 +530,27 @@ pub struct EngineTrack {
     /// An absent list keeps all the channels.
     #[serde(default)]
     pub ltc_channels: Vec<u16>,
+    #[serde(default)]
+    pub main_gain_db: f64,
+    #[serde(default)]
+    pub aux: [Option<EngineAux>; 2],
+}
+
+/// How one slot sounds, as the window says it: `offsetSeconds` is later than the music.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlotMixPayload {
+    pub offset_seconds: f64,
+    pub gain_db: f64,
+    pub muted: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineAux {
+    pub path: String,
+    #[serde(flatten)]
+    pub mix: SlotMixPayload,
 }
 
 /// What happens at the end of the loaded track: `"stop" | "playNext" | "advance"`.
@@ -513,6 +603,7 @@ pub fn transport_payload(state: &TransportState) -> TransportPayload {
             }
         }),
         heard_at_ms: state.heard_at_unix_ms,
+        play_pending: state.play_pending,
     }
 }
 
@@ -619,6 +710,7 @@ pub fn status_payload(status: &EngineStatus) -> StatusPayload {
                 Problem::DeviceOpen(why) => ("deviceOpen", why.clone()),
                 Problem::DeviceLost(why) => ("deviceLost", why.clone()),
                 Problem::Media(why) => ("media", why.clone()),
+                Problem::Cache(why) => ("cache", why.clone()),
             };
             ProblemPayload { code, message }
         }),
@@ -630,6 +722,15 @@ pub fn status_payload(status: &EngineStatus) -> StatusPayload {
         ltc_slots: (0..LTC_SLOTS)
             .map(|index| ltc_slot_payload(status.ltc_slots.get(index).unwrap_or(&off)))
             .collect(),
+        underruns: status.underruns,
+        preparing: status.preparing.as_ref().map(|preparing| PreparingPayload {
+            track_id: preparing.track_id.clone(),
+            progress: preparing.progress,
+        }),
+        aux: [
+            AuxPayload::from(&status.aux[0]),
+            AuxPayload::from(&status.aux[1]),
+        ],
     }
 }
 
@@ -657,7 +758,40 @@ pub fn track_spec(track: EngineTrack) -> Option<TrackSpec> {
         pre_roll_samples: track.pre_roll_samples,
         offset_frames: track.offset_frames,
         ltc_channels: track.ltc_channels,
+        main_gain_db: slot_gain(track.main_gain_db),
+        aux: track.aux.map(|aux| {
+            let aux = aux.filter(|aux| !aux.path.is_empty())?;
+            Some(AuxSpec {
+                path: PathBuf::from(aux.path),
+                mix: slot_mix(aux.mix, track.sample_rate),
+            })
+        }),
     })
+}
+
+fn slot_gain(db: f64) -> f64 {
+    if db.is_finite() {
+        db.clamp(
+            cuebo_project::MIN_SLOT_GAIN_DB,
+            cuebo_project::MAX_SLOT_GAIN_DB,
+        )
+    } else {
+        0.0
+    }
+}
+
+/// The offset in samples of the track at `rate`, as every position of a `TrackSpec` is.
+pub fn slot_mix(mix: SlotMixPayload, rate: u32) -> SlotMix {
+    let samples = mix.offset_seconds * f64::from(rate);
+    SlotMix {
+        offset_samples: if samples.is_finite() {
+            samples.round() as i64
+        } else {
+            0
+        },
+        gain_db: slot_gain(mix.gain_db),
+        muted: mix.muted,
+    }
 }
 
 fn engine_source(source: settings::ChannelSource) -> cuebo_engine::ChannelSource {
@@ -850,6 +984,22 @@ pub struct AudioHost {
     osc_out: Mutex<HeldOsc>,
     /// The tracks the engine took, to turn a loop's seconds into samples.
     known: Mutex<KnownTracks>,
+    cache_dir: OnceLock<PathBuf>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CacheCleared {
+    pub removed_bytes: u64,
+    pub kept_bytes: u64,
+    pub failed: Option<String>,
+}
+
+/// A cache, or one being made, as `pcm_cache.rs` names them: a stray file is not the cache.
+fn is_cache_file(name: &str) -> bool {
+    let (hash, rest) = name.split_at_checked(16).unwrap_or(("", ""));
+    let hex = hash.len() == 16 && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    hex && (rest == ".pcm" || (rest.starts_with(".pcm.") && rest.ends_with(".tmp")))
 }
 
 /// Loaded and next tracks outlive a new show list: the engine may still be playing one.
@@ -946,6 +1096,7 @@ impl AudioHost {
             osc_out: Mutex::default(),
             open_input: Box::new(open_input),
             known: Mutex::default(),
+            cache_dir: OnceLock::new(),
         }
     }
 
@@ -1067,6 +1218,49 @@ impl AudioHost {
 
     fn engine_control(&self) -> Option<Arc<dyn EngineControl>> {
         self.engine()
+    }
+
+    pub fn set_cache_dir(&self, dir: PathBuf) {
+        let _ = self.cache_dir.set(dir);
+    }
+
+    /// Clears the long tracks' cache, but for the files the engine holds.
+    pub fn clear_cache(&self) -> std::io::Result<CacheCleared> {
+        let engine = self.engine().ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotConnected,
+                "the engine is not running",
+            )
+        })?;
+        let before = self.cache_bytes();
+        let cleared = engine.clear_cache();
+        let kept_bytes = self.cache_bytes();
+        Ok(match cleared {
+            Ok(removed_bytes) => CacheCleared {
+                removed_bytes,
+                kept_bytes,
+                failed: None,
+            },
+            // A file that stays makes the engine drop its count: the folder tells what went.
+            Err(error) => CacheCleared {
+                removed_bytes: before.saturating_sub(kept_bytes),
+                kept_bytes,
+                failed: Some(error.to_string()),
+            },
+        })
+    }
+
+    fn cache_bytes(&self) -> u64 {
+        let Some(Ok(entries)) = self.cache_dir.get().map(std::fs::read_dir) else {
+            return 0;
+        };
+        entries
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_str().is_some_and(is_cache_file))
+            .filter_map(|entry| entry.metadata().ok())
+            .filter(|metadata| metadata.is_file())
+            .map(|metadata| metadata.len())
+            .sum()
     }
 
     /// The peaks since the last read; none while the engine is not there.
@@ -1195,7 +1389,10 @@ fn stopped_status() -> &'static EngineStatus {
         virtual_midi: false,
         timecode_in: None,
         ltc_slots: Vec::new(),
+        underruns: 0,
+        preparing: None,
         osc: Vec::new(),
+        aux: Default::default(),
     })
 }
 
@@ -1222,6 +1419,13 @@ pub fn apply(host: &AudioHost, before: Option<&Settings>, after: &Settings) {
     });
     if device_changed || own_routes_changed {
         host.route(open.as_ref(), true);
+    }
+    // The engine started with the saved cap; a smaller one clears old caches at once.
+    let cap = cache_cap_bytes(after);
+    if before.is_some_and(|before| cache_cap_bytes(before) != cap) {
+        if let Err(error) = engine.set_cache_cap(cap) {
+            eprintln!("Cuebo could not apply the cache cap: {error}");
+        }
     }
     let levels = levels_of(after);
     if before.map(levels_of) != Some(levels) {
@@ -1279,32 +1483,65 @@ pub fn apply(host: &AudioHost, before: Option<&Settings>, after: &Settings) {
     }
 }
 
+/// The cache gets a folder of its own: clearing it removes every file in that folder.
+pub fn stream_config(data_dir: Option<PathBuf>, settings: &Settings) -> StreamConfig {
+    let Some(dir) = data_dir else {
+        return StreamConfig::in_memory_only();
+    };
+    StreamConfig {
+        cache_cap_bytes: cache_cap_bytes(settings),
+        ..StreamConfig::new(dir.join("pcm-cache"))
+    }
+}
+
+fn cache_cap_bytes(settings: &Settings) -> u64 {
+    let gib = settings.audio_output.cache_cap_gb.clamp(1.0, 1024.0);
+    (gib * f64::from(1u32 << 30)) as u64
+}
+
 /// Starts the engine, its events going to the window, and applies the saved settings.
 pub fn start(app: &AppHandle, settings: Settings) {
+    let data_dir = app
+        .path()
+        .app_data_dir()
+        .inspect_err(|error| {
+            eprintln!("Cuebo has no data folder for the music cache: {error}");
+        })
+        .ok();
+    let stream = stream_config(data_dir, &settings);
+    let cache_dir = stream.has_cache().then(|| stream.cache_dir.clone());
     let events = app.clone();
-    let engine = Engine::start(move |event| {
-        let host = events.try_state::<AudioHost>();
-        if let Some(host) = &host {
-            host.on_event(&event);
-        }
-        let _ = match &event {
-            EngineEvent::Transport(state) => {
-                let payload = transport_payload(state);
-                if let Some(video) = events.try_state::<VideoFeedState>() {
-                    video.remember_transport(&payload);
+    let engine = Engine::start_with_devices(
+        Arc::new(cuebo_engine::load_media),
+        cuebo_engine::system_devices(),
+        stream,
+        move |event| {
+            let host = events.try_state::<AudioHost>();
+            if let Some(host) = &host {
+                host.on_event(&event);
+            }
+            let _ = match &event {
+                EngineEvent::Transport(state) => {
+                    let payload = transport_payload(state);
+                    if let Some(video) = events.try_state::<VideoFeedState>() {
+                        video.remember_transport(&payload);
+                    }
+                    events.emit("transport://state", payload)
                 }
-                events.emit("transport://state", payload)
-            }
-            EngineEvent::Status(status) => {
-                let payload = match &host {
-                    Some(host) => host.with_shell(status),
-                    None => status_payload(status),
-                };
-                events.emit("engine://status", payload)
-            }
-        };
-    });
+                EngineEvent::Status(status) => {
+                    let payload = match &host {
+                        Some(host) => host.with_shell(status),
+                        None => status_payload(status),
+                    };
+                    events.emit("engine://status", payload)
+                }
+            };
+        },
+    );
     let host = AudioHost::new(Arc::new(engine), Awake::system());
+    if let Some(dir) = cache_dir {
+        host.set_cache_dir(dir);
+    }
     let emitter = app.clone();
     host.on_status_change(Box::new(move |payload| {
         let _ = emitter.emit("engine://status", payload);
@@ -1385,6 +1622,27 @@ pub fn engine_set_loop(
 ) -> Result<(), CommandError> {
     host.set_loop(range)
         .map_err(|why| CommandError::new("invalid", why))
+}
+
+#[tauri::command]
+pub fn engine_set_slot_mix(host: State<'_, AudioHost>, track_id: String, mix: [SlotMixPayload; 3]) {
+    set_slot_mix(&host, &track_id, mix);
+}
+
+/// The engine leaves it alone unless `track_id` is the track it has now.
+pub fn set_slot_mix(host: &AudioHost, track_id: &str, mix: [SlotMixPayload; 3]) {
+    with_engine(host, |engine| {
+        if let Some(rate) = engine.track_rate() {
+            engine.set_slot_mix(track_id, mix.map(|slot| slot_mix(slot, rate)));
+        }
+    });
+}
+
+// Async: removing many GB of files takes a while.
+#[tauri::command(async)]
+pub fn engine_clear_cache(host: State<'_, AudioHost>) -> Result<CacheCleared, CommandError> {
+    host.clear_cache()
+        .map_err(|error| CommandError::new("io", error))
 }
 
 #[tauri::command]
@@ -1485,6 +1743,7 @@ pub fn transport_set_next(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cuebo_engine::Preparing;
     use serde_json::{json, Value};
     use settings::ChannelSource as Route;
 
@@ -1506,6 +1765,12 @@ mod tests {
         tracks: Mutex<Vec<Vec<TrackSpec>>>,
         ltc_slots: Mutex<Vec<Vec<Option<LtcSlot>>>>,
         loops: Mutex<Vec<Option<LoopRange>>>,
+        cache_caps: Mutex<Vec<u64>>,
+        cap_refused: Mutex<bool>,
+        mixes: Mutex<Vec<(String, [SlotMix; 3])>>,
+        track_rate: Mutex<Option<u32>>,
+        /// A folder whose files named 0… `clear_cache` removes; one named f… makes it fail.
+        clearing: Mutex<Option<PathBuf>>,
     }
 
     impl Fake {
@@ -1544,7 +1809,10 @@ mod tests {
                 virtual_midi: true,
                 timecode_in: None,
                 ltc_slots: Vec::new(),
+                underruns: 0,
+                preparing: None,
                 osc: Vec::new(),
+                aux: Default::default(),
             })
         }
         fn set_device(&self, _: Option<&str>) {
@@ -1620,6 +1888,46 @@ mod tests {
                 live: false,
                 peaks: vec![0.5],
             }]
+        }
+        fn clear_cache(&self) -> std::io::Result<u64> {
+            self.call("clear_cache");
+            let Some(dir) = lock(&self.clearing).clone() else {
+                return Ok(4096);
+            };
+            let mut removed = 0;
+            let mut stuck = false;
+            for entry in std::fs::read_dir(&dir)? {
+                let path = entry?.path();
+                let name = path.file_name().unwrap().to_string_lossy().to_string();
+                if !path.is_file() {
+                    continue;
+                }
+                if name.starts_with('0') {
+                    removed += std::fs::metadata(&path)?.len();
+                    std::fs::remove_file(&path)?;
+                }
+                stuck |= name.starts_with('f');
+            }
+            if stuck {
+                return Err(std::io::Error::other(
+                    "1 file in the cache could not be removed",
+                ));
+            }
+            Ok(removed)
+        }
+        fn set_slot_mix(&self, track_id: &str, mix: [SlotMix; 3]) {
+            lock(&self.mixes).push((track_id.into(), mix));
+        }
+        fn track_rate(&self) -> Option<u32> {
+            *lock(&self.track_rate)
+        }
+        fn set_cache_cap(&self, bytes: u64) -> std::io::Result<u64> {
+            self.call("set_cache_cap");
+            lock(&self.cache_caps).push(bytes);
+            if *lock(&self.cap_refused) {
+                return Err(std::io::Error::other("disk gone"));
+            }
+            Ok(0)
         }
     }
 
@@ -2027,6 +2335,86 @@ mod tests {
         assert!(host.take_levels().is_empty());
     }
 
+    #[test]
+    fn the_cache_has_a_folder_of_its_own_and_the_cap_of_the_settings() {
+        let mut settings = Settings::default();
+        let stream = stream_config(Some(PathBuf::from("/data/cuebo")), &settings);
+        assert_eq!(stream.cache_dir, PathBuf::from("/data/cuebo/pcm-cache"));
+        assert_eq!(stream.cache_cap_bytes, 20 << 30);
+        assert_eq!(
+            stream,
+            StreamConfig {
+                cache_dir: PathBuf::from("/data/cuebo/pcm-cache"),
+                ..StreamConfig::new(PathBuf::new())
+            }
+        );
+        settings.audio_output.cache_cap_gb = 2.5;
+        let stream = stream_config(Some(PathBuf::from("/data/cuebo")), &settings);
+        assert_eq!(stream.cache_cap_bytes, 5 << 29);
+        // Without a folder of its own the engine keeps every track in memory.
+        assert_eq!(
+            stream_config(None, &settings),
+            StreamConfig::in_memory_only()
+        );
+    }
+
+    #[test]
+    fn clearing_the_cache_says_what_is_kept_and_what_went_when_some_would_not() {
+        let (host, fake) = host();
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str, bytes: usize| std::fs::write(dir.path().join(name), vec![0; bytes]);
+        const OLD: &str = "0000000000000000.pcm";
+        file("1111111111111111.pcm", 3000).unwrap();
+        file(OLD, 5000).unwrap();
+        // The next track's cache being made is kept; a file of someone else's is not the cache.
+        file("2222222222222222.pcm.4242-0.tmp", 700).unwrap();
+        file("notes.txt", 100_000).unwrap();
+        std::fs::create_dir(dir.path().join("0000000000000001.pcm")).unwrap();
+        host.set_cache_dir(dir.path().to_path_buf());
+        *lock(&fake.clearing) = Some(dir.path().to_path_buf());
+        let cleared = host.clear_cache().unwrap();
+        assert_eq!(
+            cleared,
+            CacheCleared {
+                removed_bytes: 5000,
+                kept_bytes: 3700,
+                failed: None,
+            }
+        );
+        assert_eq!(
+            serde_json::to_value(&cleared).unwrap(),
+            json!({ "removedBytes": 5000, "keptBytes": 3700, "failed": null })
+        );
+
+        // The engine gives no count when a file stays: the folder says what went.
+        file(OLD, 4000).unwrap();
+        file("ffffffffffffffff.pcm", 2000).unwrap();
+        assert_eq!(
+            host.clear_cache().unwrap(),
+            CacheCleared {
+                removed_bytes: 4000,
+                kept_bytes: 5700,
+                failed: Some("1 file in the cache could not be removed".into()),
+            }
+        );
+    }
+
+    #[test]
+    fn the_cache_is_cleared_by_the_engine_and_not_once_it_is_gone() {
+        let (host, fake) = host();
+        assert_eq!(
+            host.clear_cache().unwrap(),
+            CacheCleared {
+                removed_bytes: 4096,
+                kept_bytes: 0,
+                failed: None,
+            }
+        );
+        assert!(fake.calls().contains(&"clear_cache".to_string()));
+        host.shutdown();
+        assert!(host.clear_cache().is_err());
+    }
+
     fn host() -> (AudioHost, Arc<Fake>) {
         let fake = Arc::new(Fake::default());
         let awake = Awake::new(Box::new(|| Err("not in tests".into())));
@@ -2055,6 +2443,7 @@ mod tests {
                 driver: cuebo_engine::Driver::App,
                 loop_range: None,
                 heard_at_unix_ms: None,
+                play_pending: false,
             })
         };
         let began = std::time::Instant::now();
@@ -2082,10 +2471,11 @@ mod tests {
             driver: cuebo_engine::Driver::App,
             loop_range: None,
             heard_at_unix_ms: Some(1_765_000_000_123.5),
+            play_pending: false,
         };
         assert_eq!(
             serde_json::to_value(transport_payload(&state)).unwrap(),
-            json!({"seq": 3, "status": "playing", "trackId": "t1", "positionSamples": 4800, "sampleRate": 48000, "driver": "app", "loop": null, "heardAtMs": 1_765_000_000_123.5})
+            json!({"seq": 3, "status": "playing", "trackId": "t1", "positionSamples": 4800, "sampleRate": 48000, "driver": "app", "loop": null, "heardAtMs": 1_765_000_000_123.5, "playPending": false})
         );
         let looping = TransportState {
             loop_range: Some((72_000, 192_000)),
@@ -2098,11 +2488,22 @@ mod tests {
         let stopped = TransportState {
             status: Status::Stopped,
             heard_at_unix_ms: None,
+            play_pending: false,
             ..state.clone()
         };
         assert_eq!(
             serde_json::to_value(transport_payload(&stopped)).unwrap()["heardAtMs"],
             json!(null)
+        );
+        let waiting = TransportState {
+            status: Status::Stopped,
+            heard_at_unix_ms: None,
+            play_pending: true,
+            ..state.clone()
+        };
+        assert_eq!(
+            serde_json::to_value(transport_payload(&waiting)).unwrap()["playPending"],
+            json!(true)
         );
         let chasing = TransportState {
             driver: Driver::Chase,
@@ -2191,7 +2592,10 @@ mod tests {
             virtual_midi: true,
             timecode_in: None,
             ltc_slots: Vec::new(),
+            underruns: 0,
+            preparing: None,
             osc: Vec::new(),
+            aux: Default::default(),
         };
         let value = serde_json::to_value(status_payload(&status)).unwrap();
         assert_eq!(value["device"], json!(null));
@@ -2206,6 +2610,22 @@ mod tests {
         );
         assert_eq!(value["virtualMidi"], json!(true));
         assert_eq!(value["timecodeIn"]["state"], json!("off"));
+        assert_eq!(value["underruns"], json!(0));
+        assert_eq!(value["preparing"], json!(null));
+        let caching = EngineStatus {
+            underruns: 3,
+            preparing: Some(Preparing {
+                track_id: "t1".into(),
+                progress: 0.25,
+            }),
+            ..status.clone()
+        };
+        let value = serde_json::to_value(status_payload(&caching)).unwrap();
+        assert_eq!(value["underruns"], json!(3));
+        assert_eq!(
+            value["preparing"],
+            json!({"trackId": "t1", "progress": 0.25})
+        );
         let open = EngineStatus {
             device: Some(OpenDevice {
                 name: "Speakers".into(),
@@ -2236,7 +2656,10 @@ mod tests {
                 virtual_midi: false,
                 timecode_in: None,
                 ltc_slots: Vec::new(),
+                underruns: 0,
+                preparing: None,
                 osc: Vec::new(),
+                aux: Default::default(),
             };
             let problem = status_payload(&status).problem.unwrap();
             (problem.code, problem.message)
@@ -2263,6 +2686,8 @@ mod tests {
             frame_rate: frame_rate.into(),
             offset_frames: 108_000,
             ltc_channels: vec![],
+            main_gain_db: 0.0,
+            aux: [None, None],
         }
     }
 
@@ -2280,6 +2705,8 @@ mod tests {
                 rate: FrameRate::F2997Df,
                 offset_frames: 108_000,
                 ltc_channels: vec![],
+                main_gain_db: 0.0,
+                aux: [None, None],
             }
         );
         for (text, rate) in [
@@ -2298,6 +2725,150 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(parsed.media_path, None);
+    }
+
+    fn aux(path: &str, offset_seconds: f64, gain_db: f64, muted: bool) -> EngineAux {
+        EngineAux {
+            path: path.into(),
+            mix: SlotMixPayload {
+                offset_seconds,
+                gain_db,
+                muted,
+            },
+        }
+    }
+
+    #[test]
+    fn engine_track_converts_aux() {
+        let mut track = track("25", Some("/music/a.wav"));
+        track.sample_rate = 48_000;
+        track.main_gain_db = -6.0;
+        track.aux = [
+            Some(aux("/video/a.mp4", 0.5, -3.0, false)),
+            Some(aux("/music/b.wav", -0.25, -60.0, true)),
+        ];
+        let spec = track_spec(track.clone()).unwrap();
+        assert_eq!(spec.main_gain_db, -6.0);
+        assert_eq!(
+            spec.aux,
+            [
+                Some(AuxSpec {
+                    path: PathBuf::from("/video/a.mp4"),
+                    mix: SlotMix {
+                        offset_samples: 24_000,
+                        gain_db: -3.0,
+                        muted: false,
+                    },
+                }),
+                Some(AuxSpec {
+                    path: PathBuf::from("/music/b.wav"),
+                    mix: SlotMix {
+                        offset_samples: -12_000,
+                        gain_db: -60.0,
+                        muted: true,
+                    },
+                }),
+            ]
+        );
+        // Samples of the track, not of the device it plays on.
+        track.sample_rate = 44_100;
+        let at_44 = track_spec(track.clone()).unwrap();
+        assert_eq!(at_44.aux[0].as_ref().unwrap().mix.offset_samples, 22_050);
+        track.aux = [Some(aux("", 1.0, 0.0, false)), None];
+        assert_eq!(track_spec(track.clone()).unwrap().aux, [None, None]);
+        track.aux = [Some(aux("/a.mp4", f64::NAN, f64::INFINITY, false)), None];
+        track.main_gain_db = -90.0;
+        let odd = track_spec(track).unwrap();
+        assert_eq!(odd.main_gain_db, -60.0);
+        let mix = odd.aux[0].as_ref().unwrap().mix;
+        assert_eq!((mix.offset_samples, mix.gain_db), (0, 0.0));
+        let parsed: EngineTrack = serde_json::from_value(json!({
+            "id": "t1", "mediaPath": "/a.wav", "sampleRate": 48000, "frames": 0,
+            "preRollSamples": 0, "frameRate": "25", "offsetFrames": 0, "mainGainDb": -1.5,
+            "aux": [null, { "path": "/v.mov", "offsetSeconds": 2, "gainDb": -3, "muted": true }]
+        }))
+        .unwrap();
+        assert_eq!(parsed.main_gain_db, -1.5);
+        assert_eq!(parsed.aux, [None, Some(aux("/v.mov", 2.0, -3.0, true))]);
+    }
+
+    #[test]
+    fn set_slot_mix_reaches_engine() {
+        let (host, fake) = host();
+        let mix = [
+            SlotMixPayload {
+                offset_seconds: 3.0,
+                gain_db: -2.0,
+                muted: true,
+            },
+            SlotMixPayload {
+                offset_seconds: 0.5,
+                gain_db: 0.0,
+                muted: false,
+            },
+            SlotMixPayload {
+                offset_seconds: -0.25,
+                gain_db: -12.5,
+                muted: true,
+            },
+        ];
+        // Nothing loaded: nothing to mix.
+        set_slot_mix(&host, "t", mix);
+        assert!(lock(&fake.mixes).is_empty());
+        *lock(&fake.track_rate) = Some(48_000);
+        set_slot_mix(&host, "t", mix);
+        let slot = |offset_samples, gain_db, muted| SlotMix {
+            offset_samples,
+            gain_db,
+            muted,
+        };
+        assert_eq!(
+            *lock(&fake.mixes),
+            [(
+                "t".to_string(),
+                [
+                    slot(144_000, -2.0, true),
+                    slot(24_000, 0.0, false),
+                    slot(-12_000, -12.5, true)
+                ]
+            )]
+        );
+    }
+
+    #[test]
+    fn status_carries_aux_state() {
+        let mut status = Fake::default().status();
+        status.aux = [
+            AuxState::Preparing { progress: 0.5 },
+            AuxState::Failed(AuxFailure::NoAudio),
+        ];
+        let value = serde_json::to_value(status_payload(&status)).unwrap();
+        assert_eq!(
+            value["aux"],
+            json!([
+                { "state": "preparing", "progress": 0.5 },
+                { "state": "failed", "reason": "noAudio" }
+            ])
+        );
+        for (reason, name) in [
+            (AuxFailure::Unreadable, "unreadable"),
+            (AuxFailure::Damaged, "damaged"),
+            (AuxFailure::DiskFull, "diskFull"),
+            (AuxFailure::NotStarted, "notStarted"),
+        ] {
+            status.aux[0] = AuxState::Failed(reason);
+            let value = serde_json::to_value(status_payload(&status)).unwrap();
+            assert_eq!(
+                value["aux"][0],
+                json!({ "state": "failed", "reason": name })
+            );
+        }
+        status.aux = [AuxState::Empty, AuxState::Ready];
+        let value = serde_json::to_value(status_payload(&status)).unwrap();
+        assert_eq!(
+            value["aux"],
+            json!([{ "state": "empty" }, { "state": "ready" }])
+        );
     }
 
     #[test]
@@ -2558,6 +3129,31 @@ mod tests {
         louder.audio_output.volume_db = -6.0;
         apply(&host, Some(&settings), &louder);
         assert_eq!(fake.calls()[start..], ["set_levels"]);
+    }
+
+    #[test]
+    fn a_new_cache_cap_goes_to_the_engine_at_once_and_a_refusal_stops_nothing_else() {
+        let (host, fake) = host();
+        fake.open("Desk", 2);
+        let settings = Settings::default();
+        // The engine started with the saved cap.
+        apply(&host, None, &settings);
+        assert!(lock(&fake.cache_caps).is_empty());
+        let mut smaller = settings.clone();
+        smaller.audio_output.cache_cap_gb = 2.5;
+        let start = fake.calls().len();
+        apply(&host, Some(&settings), &smaller);
+        assert_eq!(fake.calls()[start..], ["set_cache_cap"]);
+        assert_eq!(*lock(&fake.cache_caps), [5 << 29]);
+        apply(&host, Some(&smaller), &smaller);
+        assert_eq!(lock(&fake.cache_caps).len(), 1);
+        *lock(&fake.cap_refused) = true;
+        let mut both = smaller.clone();
+        both.audio_output.cache_cap_gb = 64.0;
+        both.audio_output.volume_db = -6.0;
+        let start = fake.calls().len();
+        apply(&host, Some(&smaller), &both);
+        assert_eq!(fake.calls()[start..], ["set_cache_cap", "set_levels"]);
     }
 
     #[test]
@@ -2985,6 +3581,8 @@ mod tests {
             frame_rate: rate.into(),
             offset_frames: 90_000,
             ltc_channels: vec![],
+            main_gain_db: 0.0,
+            aux: [None, None],
         };
         set_tracks(
             &host,

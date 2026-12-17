@@ -9,6 +9,7 @@ use std::thread::{sleep, JoinHandle};
 use std::time::{Duration, Instant};
 
 use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
+use cuebo_engine::StreamConfig;
 use cuebo_engine::{
     DeviceInfo, EndAction, Engine, Loader, Media, MediaError, MediaInfo, OpenDevice,
     OscDestination, OscEvent, OscOutState, OscSink, Problem, Status, TrackSpec,
@@ -71,6 +72,8 @@ fn track(id: &str, file: &str, seconds: f64) -> TrackSpec {
         rate: FrameRate::F30,
         offset_frames: 0,
         ltc_channels: vec![],
+        main_gain_db: 0.0,
+        aux: [None, None],
     }
 }
 
@@ -562,7 +565,12 @@ impl Devices for BigBuffers {
 
 #[test]
 fn a_new_address_sends_nothing_heard_since_the_anchor_in_effect() {
-    let engine = Engine::start_with_devices(silence(), Arc::new(BigBuffers), |_| {});
+    let engine = Engine::start_with_devices(
+        silence(),
+        Arc::new(BigBuffers),
+        StreamConfig::in_memory_only(),
+        |_| {},
+    );
     engine.set_device(Some("big"));
     let before: Sent = Arc::default();
     let recorder = Recorder {

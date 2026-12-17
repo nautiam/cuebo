@@ -8,10 +8,11 @@ use std::thread::{sleep, JoinHandle};
 use std::time::{Duration, Instant};
 
 use cuebo_engine::outputs::{Devices, Health, Meter, Opened, Renderer};
+use cuebo_engine::StreamConfig;
 use cuebo_engine::{
     ltc_out, Anchor, ChannelSource, Command, Core, DeviceInfo, Engine, LoadedTrack, Loader,
-    LtcCommand, LtcFeed, LtcRenderer, LtcSlot, LtcTrack, Media, MediaInfo, OpenDevice, Problem,
-    SlotLevels, Status, TimeMap, TrackSpec, MAX_CHANNELS,
+    LtcCommand, LtcFeed, LtcRenderer, LtcSlot, LtcTrack, Media, MediaInfo, Music, OpenDevice,
+    Problem, SlotLevels, Status, TimeMap, TrackSpec, MAX_CHANNELS,
 };
 use timecode::ltc::{dbfs_to_amplitude, DEFAULT_LTC_LEVEL_DBFS};
 use timecode::FrameRate;
@@ -27,15 +28,17 @@ fn media(left: Vec<f32>, right: Vec<f32>) -> Arc<LoadedTrack> {
     let frames = left.len() as i64;
     Arc::new(LoadedTrack {
         id: "a".into(),
-        media: Some(Arc::new(Media {
+        media: Some(Music::Memory(Arc::new(Media {
             sample_rate: RATE,
             left: left.into_boxed_slice(),
             right: right.into_boxed_slice(),
-        })),
+        }))),
         frames,
         pre_roll: 0,
         rate: FrameRate::F25,
         offset_frames: 0,
+        aux: [None, None],
+        mix: [cuebo_engine::SlotMix::default(); 3],
     })
 }
 
@@ -351,6 +354,8 @@ fn spec() -> TrackSpec {
         rate: FrameRate::F25,
         offset_frames: 0,
         ltc_channels: vec![],
+        main_gain_db: 0.0,
+        aux: [None, None],
     }
 }
 
@@ -389,7 +394,7 @@ fn ltc_slot(device: &str, channels: usize) -> Option<LtcSlot> {
 #[test]
 fn the_silent_clock_is_not_live_but_still_measures() {
     let fake = Fake::new(Vec::new());
-    let engine = Engine::start_with_devices(loader(), fake, |_| {});
+    let engine = Engine::start_with_devices(loader(), fake, StreamConfig::in_memory_only(), |_| {});
     engine.load(1, Some(spec()));
     engine.play(2);
     let until = Instant::now() + Duration::from_secs(8);
@@ -407,7 +412,7 @@ fn the_silent_clock_is_not_live_but_still_measures() {
 #[test]
 fn the_channels_follow_the_device_and_an_off_slot_is_not_listed() {
     let fake = Fake::new(vec![("two", 2), ("eight", 8), ("eight b", 8)]);
-    let engine = Engine::start_with_devices(loader(), fake, |_| {});
+    let engine = Engine::start_with_devices(loader(), fake, StreamConfig::in_memory_only(), |_| {});
     engine.set_device(Some("two"));
     wait_for("two channels", &engine, |levels| {
         shape(levels) == vec![(1, true, 2)]
@@ -441,7 +446,7 @@ fn the_channels_follow_the_device_and_an_off_slot_is_not_listed() {
 #[test]
 fn a_device_that_will_not_open_falls_back_to_the_silent_clock() {
     let fake = Fake::new(vec![("two", 2)]);
-    let engine = Engine::start_with_devices(loader(), fake, |_| {});
+    let engine = Engine::start_with_devices(loader(), fake, StreamConfig::in_memory_only(), |_| {});
     engine.set_device(Some("two"));
     wait_for("the device", &engine, |levels| {
         shape(levels) == vec![(1, true, 2)]
@@ -455,7 +460,12 @@ fn a_device_that_will_not_open_falls_back_to_the_silent_clock() {
 #[test]
 fn a_slot_on_the_music_device_reads_what_slot_1_reads() {
     let fake = Fake::new(vec![("eight", 8)]);
-    let engine = Engine::start_with_devices(loader(), fake.clone(), |_| {});
+    let engine = Engine::start_with_devices(
+        loader(),
+        fake.clone(),
+        StreamConfig::in_memory_only(),
+        |_| {},
+    );
     engine.set_device(Some("eight"));
     engine.set_ltc_slots(vec![None, ltc_slot("eight", 8)]);
     engine.load(1, Some(spec()));

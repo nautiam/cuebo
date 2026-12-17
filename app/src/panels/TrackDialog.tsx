@@ -22,8 +22,9 @@ import {
   timecodeFromFrameNumber,
 } from "../timecode/timecode";
 import "./tracks.css";
+import { MediaSlotRow, parseVideoOffset, type SlotDraft, slotDraft } from "./MediaSlotRow";
+import { SlotVolume } from "./SlotMixControls";
 import { useUi } from "./ui";
-import { parseVideoOffset, type VideoDraft, VideoSlotRow, videoDraft } from "./VideoSlotRow";
 
 const VIDEO_SLOTS: readonly VideoSlot[] = ["aux1", "aux2"];
 
@@ -67,10 +68,11 @@ function TrackForm({ track }: { track: Track | undefined }) {
   );
   const [endOfTrack, setEndOfTrack] = useState<EndOfTrack | null>(track?.endOfTrack ?? null);
   const settingsEnd = useSettings((state) => state.settings.tracks.endOfTrack ?? "stop");
-  const [videos, setVideos] = useState<Record<VideoSlot, VideoDraft>>({
-    aux1: videoDraft(track?.media.aux1 ?? null),
-    aux2: videoDraft(track?.media.aux2 ?? null),
+  const [videos, setVideos] = useState<Record<VideoSlot, SlotDraft>>({
+    aux1: slotDraft(track?.media.aux1 ?? null),
+    aux2: slotDraft(track?.media.aux2 ?? null),
   });
+  const [mainGainDb, setMainGainDb] = useState(track?.media.main?.gainDb ?? 0);
   const locked = useShowMode((state) => state.on);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [hasLtc, setHasLtc] = useState(false);
@@ -98,7 +100,7 @@ function TrackForm({ track }: { track: Track | undefined }) {
   );
   const valid = offset.ok && preRoll !== null && videosValid;
 
-  // Each video slot as the dialog holds it; a slot left as it was is not touched.
+  // Media 2 and 3 as the dialog holds them; a slot left as it was is not touched.
   const applyVideos = (document: ProjectDocument, id: string): ProjectDocument => {
     let next = document;
     for (const slot of VIDEO_SLOTS) {
@@ -111,7 +113,13 @@ function TrackForm({ track }: { track: Track | undefined }) {
       if (draft.hidden !== (old?.hidden ?? false)) {
         next = ops.setVideoHidden(next, id, slot, draft.hidden);
       }
+      if (draft.gainDb !== (old?.gainDb ?? 0)) next = ops.setSlotGain(next, id, slot, draft.gainDb);
+      if (draft.muted !== (old?.muted ?? false)) {
+        next = ops.setSlotMuted(next, id, slot, draft.muted);
+      }
     }
+    const main = next.tracks.find((one) => one.id === id)?.media.main;
+    if (main && main.gainDb !== mainGainDb) next = ops.setSlotGain(next, id, "main", mainGainDb);
     return next;
   };
   const trustVideos = () => {
@@ -306,12 +314,23 @@ function TrackForm({ track }: { track: Track | undefined }) {
             {t("trackDialog.chooseFile")}
           </button>
         </div>
+        {mediaPath ? (
+          <div className="field-row slot-mix">
+            <SlotVolume
+              label={t("trackDialog.mainVolume")}
+              value={mainGainDb}
+              disabled={locked}
+              onInput={setMainGainDb}
+            />
+          </div>
+        ) : null}
       </div>
 
-      {VIDEO_SLOTS.map((slot, index) => (
-        <VideoSlotRow
+      {VIDEO_SLOTS.map((slot) => (
+        <MediaSlotRow
           key={slot}
-          n={index === 0 ? 1 : 2}
+          slot={slot}
+          trackId={track?.id ?? null}
           draft={videos[slot]}
           disabled={locked}
           onChange={(next) => setVideos((all) => ({ ...all, [slot]: next }))}

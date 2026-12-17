@@ -14,6 +14,7 @@ import {
   type Backend,
   type BackendError,
   type BackendErrorCode,
+  type CacheCleared,
   DEFAULT_SETTINGS,
   type EngineStatus,
   fileNameOf,
@@ -23,17 +24,18 @@ import {
   type MenuCheck,
   type MenuKey,
   type NetworkInterface,
+  normalizeCacheCapGb,
   normalizeLtcSlots,
   normalizeVideoSettings,
   type OpenedProject,
   type ProjectDocument,
   SEMICOLON_REFUSED,
   type Settings,
+  SLOT_EXTENSIONS,
   type SlotLevels,
   type Table,
   type TableWriteOptions,
   type TemplateType,
-  VIDEO_EXTENSIONS,
   type VideoSlot,
 } from "./port";
 
@@ -190,6 +192,8 @@ const engine: AudioPort = {
   watchMeters: (on) => call<void>("meter_watch", { on }),
   onMeters: (handler) =>
     subscribe<{ slots: SlotLevels[] }>("meter://levels", ({ slots }) => handler(slots)),
+  clearCache: () => call<CacheCleared>("engine_clear_cache", {}),
+  setSlotMix: (trackId, mix) => call<void>("engine_set_slot_mix", { trackId, mix }),
 };
 
 const projectFilter = () => [{ name: i18n.t("dialogs.projectFilter"), extensions: ["cuebo"] }];
@@ -197,6 +201,8 @@ const projectFilter = () => [{ name: i18n.t("dialogs.projectFilter"), extensions
 /** Talks to the desktop shell: files, dialogs and the window. */
 export class TauriBackend implements Backend {
   private lastScan = 0;
+  private lastAnalysis = 0;
+  private lastWindow = 0;
 
   readonly audio: AudioPort = engine;
 
@@ -251,8 +257,24 @@ export class TauriBackend implements Backend {
     await call("template_save", { name, types, createNew: mode === "create" });
   }
 
-  async analyzeMedia(path: string, excludeChannels: number[] = []): Promise<MediaAnalysis> {
-    return decodeAnalysis(asBuffer(await call("media_analyze", { path, excludeChannels })));
+  async analyzeMedia(
+    path: string,
+    excludeChannels: number[] = [],
+    signal?: AbortSignal,
+  ): Promise<MediaAnalysis> {
+    this.lastAnalysis += 1;
+    const analysisId = this.lastAnalysis;
+    const stop = () => {
+      call("media_analyze_cancel", { analysisId }).catch(() => {});
+    };
+    if (signal?.aborted) throw cancelled;
+    signal?.addEventListener("abort", stop, { once: true });
+    try {
+      const bytes = await call("media_analyze", { path, excludeChannels, analysisId });
+      return decodeAnalysis(asBuffer(bytes));
+    } finally {
+      signal?.removeEventListener("abort", stop);
+    }
   }
 
   async scanLtc(path: string, signal?: AbortSignal): Promise<LtcReport> {
@@ -270,23 +292,52 @@ export class TauriBackend implements Backend {
     }
   }
 
+  async readWindow(
+    path: string,
+    excludeChannels: number[],
+    startFrame: number,
+    frames: number,
+    signal?: AbortSignal,
+  ): Promise<Float32Array> {
+    this.lastWindow += 1;
+    const windowId = this.lastWindow;
+    const stop = () => {
+      call("media_window_cancel", { windowId }).catch(() => {});
+    };
+    if (signal?.aborted) throw cancelled;
+    signal?.addEventListener("abort", stop, { once: true });
+    try {
+      const bytes = asBuffer(
+        await call("media_window", { path, excludeChannels, startFrame, frames, windowId }),
+      );
+      if (bytes.byteLength % 4 !== 0) throw { code: "decode", message: "malformed samples" };
+      return new Float32Array(bytes);
+    } finally {
+      signal?.removeEventListener("abort", stop);
+    }
+  }
+
   async loadSettings(): Promise<Settings> {
     const settings = await call<Settings>("settings_load");
-    // A shell that does not know timecode in, OSC or the LTC slots yet sends no part for them.
+    // A shell that does not know timecode in, OSC, the LTC slots or the cache cap yet sends no
+    // part for them.
     // Nor does it know the columns OSC and COMMAND: they come after the others, hidden.
     const slots = normalizeLtcSlots(settings.audioOutput?.ltcSlots);
     const sameSlots = JSON.stringify(slots) === JSON.stringify(settings.audioOutput?.ltcSlots);
+    const cacheCapGb = normalizeCacheCapGb(settings.audioOutput?.cacheCapGb);
+    const sameCap = cacheCapGb === settings.audioOutput?.cacheCapGb;
     const video = normalizeVideoSettings(settings.video);
     const sameVideo = JSON.stringify(video) === JSON.stringify(settings.video);
     const have = new Set(settings.cues.columns.map((column) => column.id));
     const missing = DEFAULT_SETTINGS.cues.columns.filter((column) => !have.has(column.id));
-    if (settings.timecodeIn && settings.osc && sameSlots && sameVideo && missing.length === 0) {
+    const same = sameSlots && sameCap && sameVideo && missing.length === 0;
+    if (settings.timecodeIn && settings.osc && same) {
       return settings;
     }
     return {
       ...settings,
       video,
-      audioOutput: { ...settings.audioOutput, ltcSlots: slots },
+      audioOutput: { ...settings.audioOutput, ltcSlots: slots, cacheCapGb },
       timecodeIn: settings.timecodeIn ?? structuredClone(DEFAULT_SETTINGS.timecodeIn),
       osc: settings.osc ?? structuredClone(DEFAULT_SETTINGS.osc),
       cues: { ...settings.cues, columns: [...settings.cues.columns, ...structuredClone(missing)] },
@@ -313,10 +364,10 @@ export class TauriBackend implements Backend {
     return picked ?? [];
   }
 
-  pickVideoFile(): Promise<string | null> {
+  pickSlotFile(): Promise<string | null> {
     return open({
       multiple: false,
-      filters: [{ name: i18n.t("dialogs.videoFilter"), extensions: [...VIDEO_EXTENSIONS] }],
+      filters: [{ name: i18n.t("dialogs.slotFilter"), extensions: [...SLOT_EXTENSIONS] }],
     });
   }
 

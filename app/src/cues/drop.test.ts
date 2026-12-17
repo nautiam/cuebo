@@ -34,6 +34,8 @@ async function open(doc: ProjectDocument) {
     frameRate: track.frameRate,
     offsetFrames: track.offsetFrames,
     ltcChannels: [],
+    mainGainDb: 0,
+    aux: [null, null],
   });
   return doc;
 }

@@ -34,10 +34,10 @@ The design this follows is the spec in
 | Part | Where | What it owns |
 |---|---|---|
 | Interface | `app/src` | Everything on screen, the project while it is open, undo. React 19, TypeScript, Zustand, i18next. |
-| Shell | `app/src-tauri` (crate `cuebo`) | The windows, the 47 commands, the settings file, the macOS menu, the video server. Tauri 2. |
+| Shell | `app/src-tauri` (crate `cuebo`) | The windows, the 52 commands, the settings file, the macOS menu, the video server. Tauri 2. |
 | `cuebo-project` | `crates/project` | The `.cuebo` file: model, rules, reading, writing, finding media. Cue type templates. Backup files and how many are kept. |
 | `cuebo-exchange` | `crates/exchange` | Reading and writing the CSV and TAB tables of import and export: text encodings, the separator, size limits. Knows nothing about cues. |
-| `cuebo-media` | `crates/media` | Decoding audio (Symphonia), reducing it to waveform peaks, finding LTC in a file, and choosing which channels are music. |
+| `cuebo-media` | `crates/media` | Decoding audio (Symphonia), reducing it to waveform peaks, reading the samples of one stretch for a deep zoom, finding LTC in a file, and choosing which channels are music. |
 | `cuebo-engine` | `crates/engine` | Playback to the audio device, LTC locked to the music, MTC and Art-Net out. Timecode in: LTC, MTC and Art-Net readers (`inputs/`) and the chase logic (`chase.rs`) that locks onto the incoming timecode, rides out dropouts and moves the playhead in Chase. |
 | `timecode` | `crates/timecode` | SMPTE maths, LTC encode and decode, MIDI Timecode, Art-Net timecode. No I/O, no dependencies. |
 | `cuebo-osc` | `crates/osc` | OSC 1.0 messages: writing one, reading packets from the network with fixed limits, and reading the text of a cue's OSC cell. No I/O, no dependencies. |
@@ -56,8 +56,9 @@ The interface reaches the outside world through two interfaces and nothing else.
 Files, dialogs and the window: open, save and back up a project, analyse a media file,
 read and write a CSV or TAB table, list, load and save templates, load and save settings,
 the file and folder pickers, files dropped on the window, the window's close request, and
-its title. The shell has fourteen commands for this: `project_open`, `project_save`,
-`project_backup`, `backup_folder`, `media_analyze`, `media_scan_ltc`, `media_scan_ltc_cancel`, `table_read`,
+its title. The shell has sixteen commands for this: `project_open`, `project_save`,
+`project_backup`, `backup_folder`, `media_analyze`, `media_scan_ltc`, `media_scan_ltc_cancel`,
+`media_window`, `media_window_cancel`, `table_read`,
 `table_write`, `templates_list`, `template_load`, `template_save`, `settings_load`,
 `settings_save`.
 Tauri turns their snake_case arguments into camelCase on the page's side;
@@ -71,6 +72,9 @@ Two of the methods deal with LTC recorded in a file:
 - `scanLtc(path, signal)` reads the whole file and returns an `LtcReport`: for each channel
   that holds LTC, its runs, the measured frame rate and an offset suggestion. Aborting
   `signal` sends `media_scan_ltc_cancel` for that scan. The dialog reads two files at a time.
+- `readWindow(path, excludeChannels, startFrame, frames, signal)` returns raw mono samples for
+  the waveform at a deep zoom (step 8 of *Media and the waveform*). Aborting `signal` sends
+  `media_window_cancel`.
 
 | Implementation | Used | Behaviour |
 |---|---|---|
@@ -186,9 +190,101 @@ sets the window title.
    like `media_analyze`, and gives up after 60 seconds if no channel has locked. The
    LTC dialog calls it when the user asks to read the LTC of a track.
 
+8. Once a device pixel of the waveform spans fewer samples than a bucket of the peaks, the
+   page asks `media_window` for the raw samples shown and half as much again on each side,
+   80 ms after the view stops moving, at most 2^20 frames (4 MB). The shell seeks in the file
+   (`WindowReader` in `cuebo-media`: a seek a little before, then decoding on, since MP3 and
+   AAC need some audio before the first sample comes out right) and mixes the channels as
+   for the peaks. It keeps the reader of the last file open, so an MP3 without a seek table
+   is walked through once. The page checks every whole bucket of the window against the
+   peaks and draws it only if the lowest and highest values are the same: a window read from
+   the wrong place is dropped and logged, and that file is not asked again until it is
+   analysed again; so is a file whose read fails for any reason but a cancel. It keeps the last
+   two windows. Where a pixel spans at most one sample it draws a line through the samples;
+   otherwise a minimum and a maximum per pixel, as from the peaks. The check compares only
+   the extremes, so it catches a wrong seek or an encoder delay in music but not a shift in
+   silence or a steady tone.
+
 The format of a file is recognised from its content, not from its extension. The
 extension list (`AUDIO_EXTENSIONS`) only decides what the file picker offers and which
 dropped files become tracks.
+
+An MP4 file's sound starts with the encoder's priming samples, which its edit list (`elst`)
+says to skip. symphonia 0.6.1 reads that box and ignores it, so `cuebo-media` reads it itself
+(`elst.rs`), only when symphonia opened the file as `isomp4` (mp4, m4a, m4v, mov, whatever
+the extension). It takes the first track whose handler is `soun`, and in its edit list the
+first edit with a media time: that media time is skipped, and the empty edits (`-1`) before it
+become silence in front of the sound. Both are turned from the track's and the movie's
+timescale into frames at the rate `decode` runs at. A box that is damaged, missing or strange
+(another negative media time, a skip past the track's length or over an hour) leaves the sound
+as symphonia decodes it. `decode_frames` drops and inserts those frames, and `probe` gives the
+length with them, so the waveform, the LTC scan, playback from memory, the PCM cache and the
+audio export all move together; the cache's `FORMAT_VERSION` is 2, so a cache made before is
+made again. The test files are in `fixtures/video`, with the commands that made them in its
+`README.md`. Later edits are not followed, so the padding at the end of the sound is not cut.
+
+## Long tracks
+
+The engine has two sources of music. A track up to 90 minutes is decoded into memory, as
+before. A longer one, up to 4 hours (`StreamConfig` in `crates/engine/src/stream.rs`), plays
+from a PCM cache on disk through a block stream. The shell passes the cache folder
+(`pcm-cache` in the app's data folder) and the cap from the settings; without a data folder
+the engine keeps every track in memory.
+
+- **The cache** (`pcm_cache.rs`): the track decoded once at the engine's rate to a file of
+  stereo f32, behind a header with a format version and the key: absolute path, size,
+  modification time, the LTC channels left out, the rate. A wrong header or length is no
+  cache. It is written to a temporary file and renamed; an error or a cancel removes the
+  temporary file, and a full disk is `not enough disk space for the cache`. While something
+  plays, writing is held to 50 MB/s. Opening a cache touches its modification time.
+- **The cap**: before a build the other caches are trimmed to the cap less the new one's
+  size, and to the cap after it; on a full disk everything not kept goes and the build is
+  tried once more. Eviction is by modification time, oldest first, and never removes the
+  caches held, being made or wanted (the loaded track and the next one). A file that cannot
+  be removed, or a cache folder that cannot be read, leaves `Problem::Cache` (the count of
+  stuck files, or the error of the folder), which does not stop playback and clears at the
+  next trim that leaves nothing stuck.
+- **The block stream** (`block_stream.rs`): a loader thread reads blocks of 32,768 frames into
+  slots allocated up front, around the playhead (6 s ahead, 10 s while a cache is being made,
+  2 s behind). A table of atomics maps each block to its slot, and a slot's version is odd
+  while it is written, so a read that saw it change is thrown away. The audio side never
+  waits: a block not there yet is silence, counted in `EngineStatus.underruns`, and the music
+  fades back in when it comes; the position and the timecode run on.
+- **Faults**: a block that fails is tried again; three failures in a row give
+  `Problem::Media` (*the cache could not be read*), which clears once every block reads again.
+  A load waits at most 5 s for the head of the track before it plays silence.
+- **The next track**: its cache is made while the current one plays, at the write limit; if
+  it is not ready at the end, the engine changes to it and holds a play until the cache is
+  done. `TransportState.play_pending` (`playPending` in the shell) says so, the page shows
+  it as *starting*, so Pause stays on and cancels it; a Play or Go sent while a track is
+  prepared is held the same way. The progress of the next track is reported too, and the bar
+  shows it before the change.
+- **Background builds**: when the next track's build is left (that track or another is
+  loaded), it is kept as the one background build (`keep_background`; a new one cancels the
+  old). A load, or a next track, with the same file at the same rate takes it back
+  (`adopt`) and goes on from its progress; a next track with another file or none, a new rate
+  or the shutdown cancels it. A build that ends with nobody wanting it is kept as the spare.
+- **Priority**: the `cuebo-load` thread, which decodes and builds caches, lowers itself to the
+  lowest priority (`ThreadPriority::Min`; a refusal is ignored), so that it leaves the CPU to
+  the music.
+- **Temp files**: a build writes to a temp file it alone made; an error or a cancel removes
+  it. A temp file of another run is removed by a trim after `STALE_TEMP` (10 minutes), and at
+  any age by a trim to 0: **Clear cache**, and the retry after a full disk.
+- **Seeking**: before a `Seek` goes to the core, the control thread pins the target in the
+  stream and waits for its blocks, at most 250 ms (`SEEK_WAIT`), so the core and every output
+  jump together. A newer seek ends the wait at once, so a drag on the ruler is never held
+  back and the last seek wins; so does a block that keeps failing. Every seek is counted,
+  also one dropped while chasing (it turns the chase off and does not move the playhead), so
+  the waits after it do not give up at once. Past 250 ms the seek is sent anyway and the
+  missing blocks play as an underrun. The same pin and wait come before a loop goes to the
+  core (at A), when a track whose stream is still held is selected again (at 0), and for the
+  last seek once a load is done. The loader reads the next two blocks to play first, then
+  the first two of the seek target, then the rest in order (behind the playhead, the nearest
+  first). Four blocks (`PIN_BLOCKS`, about 2.7 s at 48 kHz) stay loaded from each of the last
+  two targets, and from loop A while the playhead is before B. While chase drives, nothing
+  waits (`chase_seek`): a short silence beats falling behind the incoming timecode.
+- **A file that does not give its length** (`probe` has no frame count) cannot be cached,
+  since the cache is sized up front: it is decoded into memory and refused past 90 minutes.
 
 ## Timecode
 
@@ -484,7 +580,7 @@ untrusted input.
   start-up, so the shell adds exactly `http://127.0.0.1:<port>` to the policy then; the file
   itself has `media-src 'self'`.
 - **Few permissions.** Each command is declared in `src-tauri/build.rs`, so a window may call
-  only those its capability lists. Besides 45 of Cuebo's 47 commands, the main window may
+  only those its capability lists. Besides 50 of Cuebo's 52 commands, the main window may
   listen to events, set its title, close itself, and show the open and save dialogs
   (`src-tauri/capabilities/default.json`). It has no file-system, shell or network
   permission: every file access goes through a command with a fixed purpose.

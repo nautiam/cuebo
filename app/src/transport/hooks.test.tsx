@@ -219,6 +219,21 @@ test("sends the next track again when its timing changes", async () => {
   await waitFor(() => expect(nexts.at(-1)?.[0]).not.toBe(b.id));
 });
 
+test("a new mix on the next track is promised again, and nothing is loaded", async () => {
+  const { transport, nexts, loads, b } = await threeTracks("playNext");
+  await waitFor(() => expect(nexts.at(-1)).toEqual([b.id, "playNext", 0]));
+  const promised: LoadedTrack[] = [];
+  const { setNext } = transport;
+  transport.setNext = (next, action) => {
+    if (next) promised.push(next);
+    setNext(next, action);
+  };
+  const loadCount = loads.length;
+  act(() => useDocument.getState().setSlotGain(b.id, "main", -6));
+  expect(promised.at(-1)?.mainGainDb).toBe(-6);
+  expect(loads).toHaveLength(loadCount);
+});
+
 test("sends the end action again when the setting changes", async () => {
   const { nexts, a, b } = await threeTracks("stop");
   await waitFor(() => expect(nexts.at(-1)).toEqual([b.id, "stop", 0]));

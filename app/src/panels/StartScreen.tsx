@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import mark from "../assets/brand/cuebo-mark_nen-toi.svg";
 import "../components/ui.css";
 import { DEFAULT_CUE_TYPES } from "../document/defaults";
 import { useServices } from "../services";
@@ -57,6 +58,7 @@ export function StartScreen() {
         )}
       </section>
       <section className="start-main">
+        <img className="start-mark" src={mark} alt="" />
         <h1 className="start-name">Cuebo</h1>
         <div className="start-rail" aria-hidden="true">
           {DEFAULT_CUE_TYPES.map((type, index) => (

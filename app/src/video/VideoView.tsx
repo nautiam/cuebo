@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { Track, VideoSlot } from "../backend/port";
+import { isVideoFile, type Track, type VideoSlot } from "../backend/port";
 import { trackCues } from "../document/cueQueries";
 import { useDocument } from "../document/store";
 import { useTrackMedia } from "../project/mediaCache";
@@ -14,11 +14,11 @@ import { NotesOverlay } from "./NotesOverlay";
 import { useVideoSource } from "./sources";
 import "./video.css";
 
-/** The slot the video area shows for a track: Video 1, or Video 2 when Video 1 is hidden or empty. */
+/** The slot the video area shows: the first of Media 2 and 3 that holds a video and is not hidden. */
 export function shownSlot(track: Track | undefined): VideoSlot | null {
   for (const slot of ["aux1", "aux2"] as const) {
     const media = track?.media[slot];
-    if (media && !media.hidden) return slot;
+    if (media && !media.hidden && isVideoFile(media.absolutePath)) return slot;
   }
   return null;
 }

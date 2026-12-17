@@ -11,6 +11,7 @@ import {
   type EngineStatus,
   type EngineTrack,
   type EngineTransportState,
+  type SlotMix,
 } from "./port";
 import { decodeAnalysis, TauriBackend } from "./tauri";
 
@@ -99,6 +100,7 @@ test("analysis bytes decode into MediaAnalysis", async () => {
   expect(invoke).toHaveBeenLastCalledWith("media_analyze", {
     path: "/music/a.wav",
     excludeChannels: [],
+    analysisId: expect.any(Number),
   });
   expect([...viaCommand.max]).toEqual([1]);
   // Some transports hand the bytes over as a typed array.
@@ -226,6 +228,18 @@ test("pickers filter by file type and turn a cancel into nothing chosen", async 
   });
   vi.mocked(open).mockResolvedValueOnce(null);
   expect(await backend.pickMediaFiles()).toEqual([]);
+
+  vi.mocked(open).mockResolvedValueOnce("/m/click.flac");
+  expect(await backend.pickSlotFile()).toBe("/m/click.flac");
+  expect(open).toHaveBeenLastCalledWith({
+    multiple: false,
+    filters: [
+      {
+        name: "Audio and video",
+        extensions: ["wav", "mp3", "flac", "m4a", "aac", "ogg", "mp4", "m4v", "webm", "mov"],
+      },
+    ],
+  });
 });
 
 test("dropped files reach the handler until it unsubscribes", async () => {
@@ -392,9 +406,18 @@ test("every new command is called with the argument names the shell expects", ()
   for (const [name, keys] of sent) {
     expect({ name, keys }).toEqual({ name, keys: taken.get(name) });
   }
-  expect(sent.get("media_analyze")).toEqual(["excludeChannels", "path"]);
+  expect(sent.get("media_analyze")).toEqual(["analysisId", "excludeChannels", "path"]);
+  expect(sent.get("media_analyze_cancel")).toEqual(["analysisId"]);
   expect(sent.get("media_scan_ltc")).toEqual(["path", "scanId"]);
   expect(sent.get("media_scan_ltc_cancel")).toEqual(["scanId"]);
+  expect(sent.get("media_window")).toEqual([
+    "excludeChannels",
+    "frames",
+    "path",
+    "startFrame",
+    "windowId",
+  ]);
+  expect(sent.get("media_window_cancel")).toEqual(["windowId"]);
   expect(sent.get("audio_export")).toEqual(["onProgress", "request"]);
   expect(sent.get("audio_export_cancel")).toEqual([]);
   expect(sent.get("table_write")).toEqual(["bom", "createNew", "path", "table"]);
@@ -408,8 +431,10 @@ test("every new command is called with the argument names the shell expects", ()
   expect(sent.get("osc_send_loop_state")).toEqual(["state"]);
   expect(sent.get("osc_send_status")).toEqual(["status"]);
   expect(sent.get("meter_watch")).toEqual(["on"]);
+  expect(sent.get("engine_clear_cache")).toEqual([]);
   expect(sent.get("menu_set_accelerators")).toEqual(["items"]);
   expect(sent.get("menu_set_checked")).toEqual(["items"]);
+  expect(sent.get("engine_set_slot_mix")).toEqual(["mix", "trackId"]);
   for (const name of [
     "audio_devices",
     "midi_ports",
@@ -495,6 +520,8 @@ const engineTrack: EngineTrack = {
   frameRate: "29.97",
   offsetFrames: 107892,
   ltcChannels: [],
+  mainGainDb: 0,
+  aux: [null, null],
 };
 
 function audioPort(): AudioPort {
@@ -523,6 +550,23 @@ test("sends each transport command with its seq", () => {
   audio.load(6, null);
   expect(invoke).toHaveBeenLastCalledWith("transport_load", { seq: 6, track: null });
   expect(invoke).toHaveBeenCalledTimes(6);
+});
+
+test("the slot mix goes to the shell, and a refusal reaches the caller", async () => {
+  const audio = audioPort();
+  const mix: [SlotMix, SlotMix, SlotMix] = [
+    { offsetSeconds: 0, gainDb: -3, muted: false },
+    { offsetSeconds: 0.5, gainDb: 0, muted: true },
+    { offsetSeconds: -0.25, gainDb: -60, muted: false },
+  ];
+  vi.mocked(invoke).mockClear().mockResolvedValueOnce(null);
+  await audio.setSlotMix("t", mix);
+  expect(invoke).toHaveBeenCalledExactlyOnceWith("engine_set_slot_mix", { trackId: "t", mix });
+  vi.mocked(invoke).mockRejectedValueOnce("command engine_set_slot_mix not found");
+  await expect(audio.setSlotMix("t", mix)).rejects.toEqual({
+    code: "io",
+    message: "command engine_set_slot_mix not found",
+  });
 });
 
 test("a transport command that fails is logged, not thrown", async () => {
@@ -614,6 +658,16 @@ test("meters are watched with meter_watch and heard from meter://levels", async 
   stop();
   await vi.waitFor(() => expect(events.unlisten.get("meter://levels")).toHaveBeenCalledTimes(1));
   expect(heard).toHaveBeenCalledTimes(2);
+});
+
+test("the cache is cleared with engine_clear_cache, which answers what went and what stayed", async () => {
+  const audio = audioPort();
+  const cleared = { removedBytes: 7_340_032, keptBytes: 1024, failed: null };
+  vi.mocked(invoke).mockClear().mockResolvedValueOnce(cleared);
+  expect(await audio.clearCache()).toEqual(cleared);
+  expect(invoke).toHaveBeenLastCalledWith("engine_clear_cache", {});
+  vi.mocked(invoke).mockRejectedValueOnce({ code: "io", message: "busy" });
+  await expect(audio.clearCache()).rejects.toEqual({ code: "io", message: "busy" });
 });
 
 test("stops listening when unsubscribed, even before listen resolves", async () => {
@@ -766,6 +820,35 @@ test("no hint is 0xFFFF, and bytes from an older shell have no tail", () => {
   expect(() => decodeAnalysis(short.buffer)).toThrow();
 });
 
+test("aborting analyzeMedia cancels that analysis in the shell, and each has its own id", async () => {
+  const backend = new TauriBackend();
+  let fail: (error: unknown) => void = () => {};
+  vi.mocked(invoke).mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+  );
+  const stop = new AbortController();
+  const reading = backend.analyzeMedia("/music/a.wav", [], stop.signal);
+  const { analysisId } = (vi.mocked(invoke).mock.lastCall?.[1] ?? {}) as { analysisId: number };
+  vi.mocked(invoke).mockResolvedValueOnce(undefined);
+  stop.abort();
+  expect(invoke).toHaveBeenLastCalledWith("media_analyze_cancel", { analysisId });
+  fail({ code: "cancelled", message: "cancelled" });
+  await expect(reading).rejects.toMatchObject({ code: "cancelled" });
+
+  vi.mocked(invoke).mockResolvedValueOnce(analysisBytes([-1], [1]));
+  await backend.analyzeMedia("/music/b.wav");
+  const next = (vi.mocked(invoke).mock.lastCall?.[1] ?? {}) as { analysisId: number };
+  expect(next.analysisId).not.toBe(analysisId);
+  const calls = vi.mocked(invoke).mock.calls.length;
+  await expect(backend.analyzeMedia("/music/c.wav", [], stop.signal)).rejects.toMatchObject({
+    code: "cancelled",
+  });
+  expect(vi.mocked(invoke).mock.calls.length).toBe(calls);
+});
+
 test("aborting scanLtc cancels that scan in the shell", async () => {
   const backend = new TauriBackend();
   let fail: (error: unknown) => void = () => {};
@@ -797,6 +880,7 @@ test("analyzeMedia sends the channels to leave out, and scanLtc asks media_scan_
   expect(invoke).toHaveBeenLastCalledWith("media_analyze", {
     path: "/music/a.wav",
     excludeChannels: [2, 1],
+    analysisId: expect.any(Number),
   });
 
   vi.mocked(invoke).mockResolvedValueOnce({
@@ -836,6 +920,44 @@ test("analyzeMedia sends the channels to leave out, and scanLtc asks media_scan_
 
   vi.mocked(invoke).mockResolvedValueOnce({ nonsense: true });
   await expect(backend.scanLtc("/music/a.wav")).rejects.toMatchObject({ code: "decode" });
+});
+
+test("readWindow reads the shell's samples, and aborting it cancels that read", async () => {
+  const backend = new TauriBackend();
+  vi.mocked(invoke).mockResolvedValueOnce(new Uint8Array(Float32Array.of(0.5, -0.25).buffer));
+  const samples = await backend.readWindow("/music/a.wav", [1], 9_000, 2);
+  expect(invoke).toHaveBeenLastCalledWith("media_window", {
+    path: "/music/a.wav",
+    excludeChannels: [1],
+    startFrame: 9_000,
+    frames: 2,
+    windowId: expect.any(Number),
+  });
+  expect([...samples]).toEqual([0.5, -0.25]);
+
+  vi.mocked(invoke).mockResolvedValueOnce(new Uint8Array(6));
+  await expect(backend.readWindow("/music/a.wav", [], 0, 2)).rejects.toMatchObject({
+    code: "decode",
+  });
+
+  let fail: (error: unknown) => void = () => {};
+  vi.mocked(invoke).mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+  );
+  const stop = new AbortController();
+  const reading = backend.readWindow("/music/a.wav", [], 0, 2, stop.signal);
+  const { windowId } = (vi.mocked(invoke).mock.lastCall?.[1] ?? {}) as { windowId: number };
+  vi.mocked(invoke).mockResolvedValueOnce(undefined);
+  stop.abort();
+  expect(invoke).toHaveBeenLastCalledWith("media_window_cancel", { windowId });
+  fail({ code: "cancelled", message: "cancelled" });
+  await expect(reading).rejects.toMatchObject({ code: "cancelled" });
+  await expect(backend.readWindow("/music/a.wav", [], 0, 2, stop.signal)).rejects.toMatchObject({
+    code: "cancelled",
+  });
 });
 
 test("asks for input devices and MIDI input ports, and tells the engine to stop chasing", async () => {
@@ -910,6 +1032,20 @@ test("the settings of a shell that knows no LTC slots get two that are off", asy
   const loaded = await backend.loadSettings();
   expect(loaded.audioOutput.ltcSlots).toEqual(DEFAULT_SETTINGS.audioOutput.ltcSlots);
   expect(loaded.audioOutput.volumeDb).toBe(-6);
+});
+
+test("the settings of a shell that knows no cache cap get 20 GB, and a cap it sent is kept", async () => {
+  const backend = new TauriBackend();
+  const { cacheCapGb: _cap, ...output } = structuredClone(DEFAULT_SETTINGS.audioOutput);
+  const old = { ...structuredClone(DEFAULT_SETTINGS), audioOutput: { ...output, volumeDb: -6 } };
+  vi.mocked(invoke).mockClear().mockResolvedValueOnce(old);
+  const loaded = await backend.loadSettings();
+  expect(loaded.audioOutput.cacheCapGb).toBe(20);
+  expect(loaded.audioOutput.volumeDb).toBe(-6);
+  const kept = structuredClone(DEFAULT_SETTINGS);
+  kept.audioOutput.cacheCapGb = 64;
+  vi.mocked(invoke).mockResolvedValueOnce(kept);
+  expect((await backend.loadSettings()).audioOutput.cacheCapGb).toBe(64);
 });
 
 test("a damaged LTC slot is read as its default, and the other slot is kept", async () => {

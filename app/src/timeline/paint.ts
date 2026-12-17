@@ -1,4 +1,5 @@
 import type { Tick } from "./ruler";
+import type { SampleLine } from "./sampleWindows";
 
 export interface Theme {
   background: string;
@@ -18,7 +19,7 @@ export function readTheme(element: Element): Theme {
     border: token("--border"),
     text: token("--text"),
     textDim: token("--text-dim"),
-    font: `${token("--text-xs")} ${token("--font")}`,
+    font: `${token("--text-xs")} ${token("--font-mono")}`,
   };
 }
 
@@ -69,6 +70,8 @@ export interface WaveformShape {
   audioStartX: number;
   audioEndX: number;
   color: string;
+  /** Drawn in place of the columns when every sample is wider than a device pixel. */
+  line?: SampleLine | null;
 }
 
 export function paintWaveform(
@@ -91,6 +94,10 @@ export function paintWaveform(
   context.fillRect(start, Math.round(middle), end - start, 1 / pixelRatio);
 
   const reach = middle - 2;
+  if (shape.line) {
+    paintLine(context, shape.line, middle, reach, shape.color);
+    return;
+  }
   const column = 1 / pixelRatio;
   context.fillStyle = shape.color;
   context.beginPath();
@@ -102,4 +109,23 @@ export function paintWaveform(
     context.rect(i * column, top, column, Math.max(middle - min * reach - top, column));
   }
   context.fill();
+}
+
+function paintLine(
+  context: CanvasRenderingContext2D,
+  { firstX, stepX, values }: SampleLine,
+  middle: number,
+  reach: number,
+  color: string,
+): void {
+  context.strokeStyle = color;
+  context.lineWidth = 1;
+  context.beginPath();
+  for (let i = 0; i < values.length; i++) {
+    const x = firstX + i * stepX;
+    const y = middle - (values[i] ?? 0) * reach;
+    if (i === 0) context.moveTo(x, y);
+    else context.lineTo(x, y);
+  }
+  context.stroke();
 }

@@ -52,8 +52,8 @@
   },
   "lineUp": {
     "label": "Media Line-Up",
-    "bar": "Video {{n}}: {{name}}, Offset {{seconds}} s",
-    "noVideo": "No video on this track"
+    "bar": "Media {{n}}: {{name}}, Offset {{seconds}} s",
+    "noMedia": "No Media 2 or 3 on this track"
   },
   "details": {
     "label": "Track details",
@@ -98,7 +98,23 @@
     "deviceOpen": "Cannot open the audio device: playing silently",
     "deviceLost": "Audio device disconnected: paused",
     "ltcLost": "LTC device disconnected",
+    "preparing": "Preparing music… {{percent}}%",
+    "preparingNext": "Next track: preparing music… {{percent}}%",
+    "underrun": "Music dropped out: the disk could not keep up",
     "media": "Cannot play this track's audio file",
+    "mediaDiskFull": "Not enough disk space for this track's cache: free some space or clear the cache",
+    "mediaTooLong": "This track is longer than {{limit}}: Cuebo cannot play it",
+    "mediaNoLength": "This file does not give its length and is longer than {{limit}}: save it again as FLAC",
+    "mediaCacheRead": "Cannot read this track's cache: clear the cache and load the track again",
+    "mediaCacheTooLarge": "The cache's disk cannot hold a file this large (FAT32)",
+    "mediaCacheWrite": "Cannot write this track's cache: check that Cuebo may write to its data folder",
+    "hours_one": "{{count}} hour",
+    "hours_other": "{{count}} hours",
+    "minutes_one": "{{count}} minute",
+    "minutes_other": "{{count}} minutes",
+    "seconds_one": "{{count}} second",
+    "seconds_other": "{{count}} seconds",
+    "cache": "Some old music caches could not be removed: the cache may be over its limit",
     "volume": "Music volume",
     "volumeOff": "Off",
     "ltcLevel": "LTC level",
@@ -135,23 +151,43 @@
     "windowHint": "Shown over the picture in the video window.",
     "windowTimecode": "Show the timecode",
     "windowCountdown": "Show the countdown",
-    "slot": "Video {{n}}",
-    "noFile": "No video",
+    "slot": "Media {{n}}",
+    "noFile": "No file",
     "remove": "Remove",
     "offset": "Offset (seconds)",
     "offsetError": "Enter seconds from -3600 to 3600, such as -2.5.",
     "shown": "Show",
     "cannotPlay": "Cannot play this video: {{name}}",
     "missing": "Video file not found: {{name}}",
-    "choose": "Choose a file for Video {{n}}",
-    "removeSlot": "Remove Video {{n}}",
+    "choose": "Choose a file for Media {{n}}",
+    "removeSlot": "Remove Media {{n}}",
     "feedTrimmed": "The video window shows this track's cues cut short: at most {{count}} cues, and long texts shortened.",
     "feedFailed": "The video window could not be updated: {{message}}",
-    "windowFailed": "Could not open or close the video window: {{message}}"
+    "windowFailed": "Could not open or close the video window: {{message}}",
+    "mute": "Mute",
+    "muteOf": "Mute Media {{n}}",
+    "volumeOf": "Volume of Media {{n}}",
+    "silent": "−∞",
+    "failed": {
+      "noAudio": "This file has no audio Cuebo can play",
+      "unreadable": "Can't open this file. It may have been moved or deleted.",
+      "damaged": "The audio in this file is damaged.",
+      "diskFull": "Not enough disk space to prepare this file.",
+      "notStarted": "Couldn't start preparing this file."
+    },
+    "preparing": "Preparing… {{percent}}%",
+    "muteShort": "M"
   },
   "tools": {
     "menu": "Tools",
     "noteOverlay": "Enable Note Overlay"
+  },
+  "about": {
+    "menu": "About Cuebo",
+    "title": "About Cuebo",
+    "version": "Version {{version}}",
+    "license": "Free software under the GNU General Public License, version 3 or later (GPL-3.0-or-later).",
+    "close": "Close"
   },
   "project": {
     "untitled": "Untitled",
@@ -229,14 +265,15 @@
     "ltcNone": "None",
     "ltcChannel": "Channel {{channel}}",
     "readLtc": "Read LTC…",
-    "useAsMusic": "Use this channel as music again"
+    "useAsMusic": "Use this channel as music again",
+    "mainVolume": "Volume of the main file"
   },
   "relink": {
     "title": "Locate the audio file for {{name}}",
     "body": "Cuebo could not find this file. It may have been moved or renamed.",
     "locate": "Locate File…",
     "titleFiles": "Locate the missing files for {{name}}",
-    "locateVideo": "Locate Video {{n}}…"
+    "locateVideo": "Locate Media {{n}}…"
   },
   "clock": {
     "label": "Timecode",
@@ -323,6 +360,18 @@
       "slotDevice": "Slot {{n}} device",
       "slotNone": "Choose a device",
       "slotDelay": "Slot {{n}} LTC delay (ms)",
+      "cache": "Long tracks",
+      "cacheHint": "Music longer than 90 minutes is read once into a cache on disk, and plays from there. When the cache is full, the files played least recently go first; the loaded track and the next one are always kept.",
+      "cacheCap": "Cache limit (GB)",
+      "clearCache": "Clear cache",
+      "cacheRemoved": "Removed {{size}} from the cache.",
+      "cacheRemovedKept": "Removed {{size}} from the cache; {{kept}} is kept for the loaded and next tracks.",
+      "cacheNothingToRemove": "Nothing to remove: {{kept}} is kept for the loaded and next tracks.",
+      "cachePartly": "Removed {{size}}, but some files could not be removed: {{kept}} is still in the cache.",
+      "cacheNoneRemoved": "No file could be removed: {{kept}} is still in the cache.",
+      "cachePartlyUnknown": "Removed {{size}}, but some files could not be removed.",
+      "cacheEmpty": "The cache was already empty.",
+      "cacheFailed": "The cache could not be cleared.",
       "slotChannel": "Slot {{n}} channel {{channel}}",
       "slotStatus": {
         "connected": "Connected · {{channels}} output channels",
@@ -373,7 +422,7 @@
     "csvFilter": "CSV",
     "tabFilter": "TAB",
     "wavFilter": "WAV audio",
-    "videoFilter": "Video"
+    "slotFilter": "Audio and video"
   },
   "cueList": {
     "label": "Cues",

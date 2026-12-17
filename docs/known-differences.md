@@ -26,6 +26,10 @@ If one of these gets in your way during a show, open an issue: an assumed defaul
 - A locked cue type is saved in the project and protects its cues from every change, for everyone who opens the file.
 - On Windows, media on a network share (`\\server\share\…`) is found automatically only when the project file is on the same share. Otherwise map the share to a drive letter, or point Cuebo at the file again. This stops a project file made by someone else from making your computer log in to a server of their choosing.
 - Cuebo does not play the LTC that is in a file. The LTC it sends is always made from the track's offset.
+- The sound of Media 2 and Media 3 is added to the music as Track Audio and goes where the channels send Track Audio. A slot cannot be sent to channels of its own.
+- No limiter: when the music and the two extra slots together pass 0 dBFS, the sound clips. Nothing lowers it on its own; the level meters show it, and each slot has its volume slider (*Volume of Media 2*, *Volume of Media 3*).
+- An exported audio file with LTC holds the music of the main slot only, not the sound of Media 2 or Media 3.
+- An exported audio file keeps the music at the level of its file: the track's *Volume of the main file* is not applied to it, nor is the **OUT** volume.
 
 ## Assumed defaults
 
@@ -151,7 +155,9 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Reaper markers (CSV): the layout | the columns `#`, `Name`, `Start`, `End`, `Length`, with `Start` as `m:ss.mmm` from the start of the music (no offset, no pre-roll) and `End` and `Length` empty; worked out from the screenshot of the Region/Marker Manager in REAPER's User Guide (v7.86), and not yet tried on REAPER itself; no byte order mark |
 | ChamSys MagicQ (CSV): the layout | a header line `Timecode,Name,Comment,Options`, then `hh:mm:ss.cc` (the offset added, hundredths of a second as `floor(frames × 100 / nominal fps)`), the name (number and label, 15 bytes at most, cut between characters), the comment (full name and note, 159 bytes at most) and an empty cell; times in order; no byte order mark; measured by importing into MagicQ 1.9.8.3 in Demo Mode on Linux |
 | ChamSys MagicQ (CSV): the frames-to-hundredths conversion | `floor(frames × 100 / nominal fps)`. Measured: MagicQ turns hundredths back into frames by rounding half up, so the original frame comes back, and 25 fps cues ran on the right frame with MagicQ's Timecode Simulator. Not tried: a Frame Type other than EBU 25 (locked in Demo Mode) and live timecode. A show that crosses 24:00:00 is written in wrapped order, so the stack order is not the play order |
-| Longest track that can be played | 90 minutes; the music is held in memory |
+| Longest track that can be played | 4 hours; a longer one is refused, naming the limit. Up to 90 minutes the music is held in memory; a longer track is read once into a cache on disk and plays from there |
+| The cache of long tracks | the `pcm-cache` folder in Cuebo's data folder; 20 GB at first (1 to 1024 GB, of 1024³ bytes); the files used least recently go first, never those of the loaded track and the next one; a track larger than the limit is still cached, and the cache is then over it |
+| The cache: when a track is read again | when its audio file has another path, size or modification date, when the LTC channels taken out of the music change, when the device runs at another sample rate, or when a reading was cut short (another track selected, Cuebo closed), which starts it again from the beginning |
 
 ## Timecode in
 
@@ -245,15 +251,14 @@ chose.
 
 ## Not there yet
 
-- The two extra media slots of a track, **Video 1** and **Video 2**, take video only. CuePoints also takes audio there; in Cuebo the music is
-  only the main slot, and audio in the extra slots is left to a later plan.
-- Media Line-Up has no balance of the sound between the slots: it only moves the videos,
-  which are silent.
+- The sound of a video in Media 2 or Media 3 is read only when it is AAC-LC (mono or stereo) or PCM in `mp4`, `m4v` or `mov`. Not read: `webm` (Opus, Vorbis), AC-3, E-AC-3, HE-AAC, AAC with more than two channels, ALAC. The video still plays, without sound, and the slot says *This file has no audio Cuebo can play*. Other failures have lines of their own (see the user guide).
+- An `mp4` file that has no edit list (`elst`) plays its sound 20 to 45 ms late against the picture, as in every other player: the encoder's priming samples are not marked, so nothing knows to skip them.
+- A track with only Media 2 or Media 3 and no main slot does not play: the main slot is still required.
+- A large video on a slow disk takes longer to be read before its sound is ready: about 2.6 s for a 390 MB file on a spinning disk (an estimate, not measured), about 0.6 s when the file is already in the system's cache. The track plays meanwhile, the slot silent and marked *Preparing… n%*.
 - No NDI: video goes to a screen of the computer, through the video window, and nowhere else.
 - No XML import, and no export to grandMA, Eos, Hog 4 or Avolites.
 - In the macOS menu, an item shows no key the menu cannot name: a punctuation key (such as `,`), since the menu names a key by where it sits and the keymap by the character it types, Space, or a key past F12.
 - The window cannot be made narrower than 1024 × 640.
-- At the deepest zoom the waveform is drawn in steps of 256 samples.
 - The builds are not signed, so Windows and macOS warn before the first run.
 - No ASIO on Windows.
 - CuePoints has up to three device slots, and the music can play on any of them. In Cuebo
@@ -270,6 +275,14 @@ chose.
   half a frame. Slot 1 stops the LTC with the music at the same sample, as now.
 - The level meters show the output only: no meter for the audio inputs, none while an audio file is exported, and no loudness (LUFS) or RMS.
 - LTC that runs backwards in a file is not recognised. 23.976 and 29.97 without drop-frame are reported but not set, because Cuebo has no such frame rate.
-- A track longer than 90 minutes cannot be played: the whole track is held in memory while it plays. While a track plays the next one is held too, so two long tracks in a row take twice the memory.
+- A track longer than 4 hours cannot be played. A track longer than 90 minutes cannot be played until it is read into the cache, which takes a while (*Preparing music… 42%*), and starts again from the beginning if it was cut short. A long next track that is not ready at the change makes Cuebo wait there until it is, then play; Pause cancels that wait, and the track does not start by itself. A next track left half read goes on reading in the background, one at a time, and picks up where it was when it is loaded again.
+- With two copies of Cuebo open at once, **Clear cache** in one can spoil a cache that the other is making, since it removes half-written files however new they are. Do not open two copies at once.
+- While chasing timecode from another machine, a long track can be silent for a moment after a large jump, for as long as the disk takes (not measured yet), and the bar says *Music dropped out: the disk could not keep up*: while the incoming timecode drives, Cuebo does not wait for the music to be read from the disk.
+- A seek, Go to Cue or an OSC command in a long track waits for the music, up to 250 ms; meanwhile the music, the playhead and the timecode go on from where they were, then jump together. A seek stops waiting as soon as a newer one comes, so a drag on the ruler is never held back and ends where you let go. Past 250 ms the jump goes ahead and the music is silent until it is read, with the dropout notice. The A–B loop keeps the music from A on at hand.
+- A file that does not give its length (some MP3, FLAC, Ogg or AAC files) cannot go to the cache, so it plays only from memory, up to 90 minutes; a longer one is refused, after being read up to that point, with *the file does not give its length and is longer than 90 minutes: save it again as FLAC*.
+- A WAV file larger than 4 GB (RF64) cannot be read yet. Use FLAC for a track that long.
+- An exported audio file with LTC also stops at 4 GB, the most a WAV file can hold: an export that would pass it is refused and leaves no file. With two channels that is about 4 hours at 48 kHz and about 2 hours at 96 kHz.
+- The cache knows a file by its modification date. On a FAT32 drive (and maybe exFAT, depending on the system), which keeps dates in local time, a change of time zone or of daylight saving time makes the cache be read again. FAT32 keeps dates to 2 seconds only, so a file replaced within 2 seconds by another of the same size could keep the old cache.
+- With Cuebo's data folder on a FAT32 drive, a cache over 4 GiB (about 3.1 hours at 48 kHz) cannot be written, and the track says *the cache file is too large for the disk it is on*.
 - No timecode that runs on through all the tracks without jumping: at each change it goes to the next track's offset.
 - The shortcut that opens Settings on Audio Output (Mod+Shift+,) cannot be reassigned, like the other shortcuts with Ctrl or Cmd.

@@ -39,7 +39,8 @@
     "ltcSlots": [
       { "enabled": false, "device": null, "delayMs": 0 },
       { "enabled": false, "device": null, "delayMs": 0 }
-    ]
+    ],
+    "cacheCapGb": 20.0
   },
   "timecode": {
     "ltc": { "levelDb": -18.0, "muted": false },

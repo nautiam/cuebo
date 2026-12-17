@@ -12,11 +12,11 @@ The full design, with the reasons, is the spec in
 | Phase | State |
 |---|---|
 | 0. Hardware probe | The tool is built. Waiting for runs on real Windows and Mac hardware. |
-| 1A. Programming | In progress: projects, tracks, waveform, cues and cue types, templates, CSV and TAB import and export, backups, settings, both languages, audio playback, timecode out and channel routing are in. The audio has not yet been measured on real Windows and Mac hardware. |
+| 1A. Programming | In progress: projects, tracks, waveform (down to the samples at a deep zoom), cues and cue types, templates, CSV and TAB import and export, backups, settings, both languages, audio playback, timecode out, channel routing, level meters, the A–B loop, cue types per track, tracks up to 4 hours, the macOS menu bar and the new look are in. The audio has not yet been measured on real Windows and Mac hardware. |
 | 1B. Running a show | Done in the code: what a track does at its end, the next track read ahead, Show Mode. Not yet measured on real Windows and Mac hardware. The first public release comes next. |
 | 2. Console export | In progress: follow-on cues and the audio file with LTC are done in the code. Reaper markers and the ChamSys MagicQ export are done in the code. The other consoles and XML import are not started. |
-| 3. Two-way sync | In progress: receiving timecode and chasing it, OSC in and out, and reading LTC that is already in an audio file are done in the code. The rest is not started. |
-| 4. Video | Done in the code (plan 13): the video slots, the video area, the video window, the Notes Overlay and the engine's moment of hearing (`heardAtMs`). Not yet tried on real hardware. Audio in the extra slots is for a later plan. |
+| 3. Two-way sync | In progress: receiving timecode and chasing it, OSC in and out, reading LTC that is already in an audio file and three device slots are done in the code. Music on slots 2 and 3, and opening a lost device again by itself, are being built. The rest is not started. |
+| 4. Video | Done in the code (plan 13): the video slots, the video area, the video window, the Notes Overlay and the engine's moment of hearing (`heardAtMs`). Audio in the extra slots, now **Media 2** and **Media 3**, is done in the code too (plan 18). Not yet tried on real hardware. |
 
 ## Phase 0: hardware probe
 
@@ -52,6 +52,10 @@ the LTC decodes back without a wrong frame.
 | The A–B loop for rehearsing a part of a track, with its keys, the ruler, and OSC `/cuebo/abloop` (plan 14) | Done in the code; the jump of the timecode at each loop not yet tried on a real receiver |
 | Level meters for every output channel of the three device slots, on the bottom bar and in Settings > Audio Output (plan 15) | Done in the code; not yet tried on real hardware |
 | Cue types shown or hidden per track (project file version 7), **Edit All Tracks…** in the project menu, and a **Track** menu on macOS (plan 16) | Done |
+| Tracks up to 4 hours: longer than 90 minutes, the music is read once into a cache on disk and plays from it, with a cache limit and **Clear cache** in Settings > Audio Output (plan 17) | Done in the code; not yet tried on real hardware |
+| The waveform down to the samples themselves at a deep zoom | Done |
+| The macOS menu bar: **File**, **Track**, **Tools** (with ticks) and **Window** menus, whose keys follow Settings > Shortcuts | Done in the code; not yet tried on a Mac |
+| A new look (a dark palette with one orange-red accent, Be Vietnam Pro and JetBrains Mono bundled), a new app icon, and **Tools > About Cuebo** | Done; the icons not yet checked in real installers |
 
 ### 1B. Running a show
 
@@ -83,16 +87,18 @@ with the [hardware checklist](hardware-checklist.md).
 
 - Receiving timecode (LTC, MIDI Timecode, Art-Net) and chasing it: done in the code (see [the user guide](user-guide.md#following-timecode-from-another-machine)); not yet tried with real equipment.
 - Reading LTC that is already in an audio file: done in the code (see [the user guide](user-guide.md#files-with-ltc-already-in-them)); not yet tried on real files from a show.
-- OSC in and out, with OSC and command columns (plan 11, done in the code: see [the user guide](user-guide.md#osc-messages-from-the-cues-and-commands-from-other-machines)).
-- Several audio devices at once (plan 12): three device slots, where slots 2 and 3 play LTC with their own delay. Done in the code; not yet tried on real hardware. Music on slots 2 and 3 (plan 20): a **Play music** switch for each, a copy of slot 1 resampled to follow its clock, one **Slot N delay (ms)** for music and LTC, and an extra delay of every output when a slot is slower than slot 1. Not yet in the code.
+- OSC in and out, with OSC and command columns (plan 11, done in the code: see [the user guide](user-guide.md#osc-messages-from-the-cues-and-commands-from-other-machines)). Volume, Notes Overlay, save, ping and version commands, and the status messages (transport, volume, chase, A–B loop), are done in the code too; not yet tried with QLab or a console.
+- Several audio devices at once (plan 12): three device slots, where slots 2 and 3 play LTC with their own delay. Done in the code; not yet tried on real hardware. Music on slots 2 and 3 (plan 20): a **Play music** switch for each, a copy of slot 1 resampled to follow its clock, one **Slot N delay (ms)** for music and LTC, and an extra delay of every output when a slot is slower than slot 1. Being built.
+- A device that goes away during a show, opened again by itself when it is plugged back in (plan 22): being built.
 
 ## Phase 4: video
 
-Plan 13, and Media Line-Up in plan 16. Everything below is done in the code; none of it has been tried on real hardware
-yet.
+Plan 13, Media Line-Up in plan 16, and the sound of the extra slots in plan 18. Everything
+below is done in the code; none of it has been tried on real hardware yet.
 
-- The two extra media slots per track, **Video 1** and **Video 2**, with an offset and a switch
-  to hide them (project file version 6): done in the code.
+- The two extra media slots per track, **Video 1** and **Video 2** (now **Media 2** and
+  **Media 3**), with an offset and a switch to hide them (project file version 6): done in
+  the code.
 - Video playback in the area below the waveform, muted and following the music within a
   frame: done in the code, not yet measured.
 - A video window that can go on another screen, with the timecode and the countdown under the
@@ -104,7 +110,10 @@ yet.
 - Media Line-Up (plan 16): **Tools > Media Line-Up**, or Ctrl+L (Cmd+L on a Mac), shows a lane
   for each video slot of the selected track; dragging a slot's bar changes its offset. Done in
   the code; not yet tried on real hardware.
-- Audio in the extra slots is plan 18.
+- Audio in the extra slots (plan 18): **Media 2** and **Media 3** take an audio file or a
+  video, and their sound plays with the music, with a volume and **Mute** for each slot, in
+  the track dialog and in Media Line-Up (project file version 8). Done in the code; not yet
+  tried on real hardware.
 
 ## Not planned
 

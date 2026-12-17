@@ -9,6 +9,7 @@ import {
   type AudioPort,
   type Backend,
   type BackendError,
+  type CacheCleared,
   DEFAULT_SETTINGS,
   type EndOfTrack,
   type EngineLevels,
@@ -16,12 +17,14 @@ import {
   type EngineTrack,
   type EngineTransportState,
   fileNameOf,
+  isVideoFile,
   joinPath,
   type LoopRange,
   LTC_SLOT_COUNT,
   type LtcHint,
   type LtcReport,
   type LtcSlotStatus,
+  MAX_WINDOW_FRAMES,
   type MediaAnalysis,
   type MediaSlot,
   type MediaStatus,
@@ -37,20 +40,16 @@ import {
   SEMICOLON_REFUSED,
   type Settings,
   type SlotLevels,
+  type SlotMix,
   type Table,
   type TableWriteOptions,
   type TemplateType,
   type TimecodeInStatus,
-  VIDEO_EXTENSIONS,
   type VideoSlot,
 } from "./port";
 
 const SLOTS: MediaSlot[] = ["main", "aux1", "aux2"];
 
-const isVideo = (path: string) =>
-  (VIDEO_EXTENSIONS as readonly string[]).includes(
-    path.slice(path.lastIndexOf(".") + 1).toLowerCase(),
-  );
 const SYNTHETIC_RATE = 48000;
 const SYNTHETIC_SECONDS = 60;
 const BUCKET_FRAMES = 256;
@@ -138,6 +137,8 @@ export class MemoryBackend implements Backend {
   private media = new Map<string, MediaAnalysis | BackendError>();
   private ltcHints = new Map<string, LtcHint>();
   private ltcReports = new Map<string, LtcReport>();
+  private samples = new Map<string, Float32Array>();
+  private windowLog: [string, number[], number, number][] = [];
   private analysisLog: [string, number[]][] = [];
   private missingMedia = new Set<string>();
   private tables = new Map<string, Table | BackendError>();
@@ -152,6 +153,8 @@ export class MemoryBackend implements Backend {
   private exporting = false;
   private exportCancelled = false;
   private exportGate: Promise<void> | null = null;
+  private analysisGate: Promise<void> | null = null;
+  private readonly cancelLog: string[] = [];
   private exportEndGate: Promise<void> | null = null;
   private exportFailure: BackendError | null = null;
   private videos = new Map<string, string>();
@@ -241,9 +244,36 @@ export class MemoryBackend implements Backend {
     this.ltcReports.set(path, structuredClone(report));
   }
 
+  /** The mono samples `readWindow` cuts from; a file with none seeded cannot be read. */
+  seedSamples(path: string, samples: Float32Array): void {
+    this.samples.set(path, samples);
+  }
+
+  /** Every `readWindow` call: the path, the channels left out, the first frame and the count. */
+  windows(): [string, number[], number, number][] {
+    return structuredClone(this.windowLog);
+  }
+
   /** Every `analyzeMedia` call: the path and the channels left out, in order. */
   analyses(): [string, number[]][] {
     return structuredClone(this.analysisLog);
+  }
+
+  /** The paths of the analyses the page cancelled, in order. */
+  cancelledAnalyses(): string[] {
+    return [...this.cancelLog];
+  }
+
+  /** Analyses wait until the returned call, so the page can drop one under way. */
+  holdAnalyses(): () => void {
+    let release: () => void = () => {};
+    this.analysisGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return () => {
+      this.analysisGate = null;
+      release();
+    };
   }
 
   seedMedia(path: string, result: MediaAnalysis | BackendError): void {
@@ -283,6 +313,9 @@ export class MemoryBackend implements Backend {
         if (!ref) continue;
         ref.offsetSeconds ??= 0;
         ref.hidden ??= false;
+        ref.gainDb ??= 0;
+        // Before version 8 an aux slot played no sound.
+        ref.muted ??= slot !== "main";
       }
     }
     for (const type of project.cueTypes) type.osc ??= "";
@@ -394,14 +427,42 @@ export class MemoryBackend implements Backend {
     );
   }
 
-  async analyzeMedia(path: string, excludeChannels: number[] = []): Promise<MediaAnalysis> {
+  async analyzeMedia(
+    path: string,
+    excludeChannels: number[] = [],
+    signal?: AbortSignal,
+  ): Promise<MediaAnalysis> {
     this.analysisLog.push([path, [...excludeChannels]]);
+    signal?.addEventListener("abort", () => this.cancelLog.push(path), { once: true });
+    if (this.analysisGate) await this.analysisGate;
+    if (signal?.aborted) throw { code: "cancelled", message: "cancelled" } satisfies BackendError;
     const seeded = this.media.get(path);
     if (isError(seeded)) throw seeded;
+    // A video is taken to have no sound unless the test seeds one.
+    if (!seeded && isVideoFile(path)) {
+      throw { code: "unsupportedMedia", message: `${path} has no audio` } satisfies BackendError;
+    }
     const analysis = seeded ?? syntheticAnalysis(path);
     // As the engine: with channels left out it does not look for LTC.
     const ltcHint = excludeChannels.length === 0 ? (this.ltcHints.get(path) ?? null) : null;
     return { ...analysis, ltcHint };
+  }
+
+  async readWindow(
+    path: string,
+    excludeChannels: number[],
+    startFrame: number,
+    frames: number,
+    signal?: AbortSignal,
+  ): Promise<Float32Array> {
+    this.windowLog.push([path, [...excludeChannels], startFrame, frames]);
+    if (signal?.aborted) throw { code: "cancelled", message: "cancelled" } satisfies BackendError;
+    if (frames > MAX_WINDOW_FRAMES) {
+      throw { code: "invalid", message: "too long" } satisfies BackendError;
+    }
+    const samples = this.samples.get(path);
+    if (!samples) throw { code: "unsupportedMedia", message: "no samples" } satisfies BackendError;
+    return samples.slice(startFrame, startFrame + frames);
   }
 
   async scanLtc(path: string, signal?: AbortSignal): Promise<LtcReport> {
@@ -435,7 +496,7 @@ export class MemoryBackend implements Backend {
     return pick ? [pick] : [];
   }
 
-  async pickVideoFile(): Promise<string | null> {
+  async pickSlotFile(): Promise<string | null> {
     return this.nextPick();
   }
 
@@ -539,7 +600,7 @@ export class MemoryBackend implements Backend {
   }
 
   async serveVideo(trackId: string, slot: VideoSlot, path: string): Promise<string> {
-    if ((slot !== "aux1" && slot !== "aux2") || !isVideo(path) || this.missingMedia.has(path)) {
+    if ((slot !== "aux1" && slot !== "aux2") || !isVideoFile(path) || this.missingMedia.has(path)) {
       throw { code: "invalid", message: `${path} is not a video file` } satisfies BackendError;
     }
     this.videos.set(`${trackId}\n${slot}`, path);
@@ -577,6 +638,8 @@ export const MEMORY_STATUS: EngineStatus = {
   artnet: { state: "off", message: null },
   virtualMidi: true,
   timecodeIn: { state: "off", rate: null, timecode: null, problem: null, otherTrackId: null },
+  underruns: 0,
+  preparing: null,
 };
 
 /**
@@ -767,6 +830,9 @@ export class MemoryAudio implements AudioPort {
   setTracks(tracks: EngineTrack[]): void {
     this.sent.push(["tracks", tracks]);
   }
+  async setSlotMix(trackId: string, mix: [SlotMix, SlotMix, SlotMix]): Promise<void> {
+    this.sent.push(["slotMix", structuredClone(mix), trackId]);
+  }
 
   /** Every `watchMeters` call, in order. */
   meterWatches: boolean[] = [];
@@ -820,6 +886,17 @@ export class MemoryAudio implements AudioPort {
   onMeters(listener: (slots: SlotLevels[]) => void): () => void {
     this.meterHandlers.add(listener);
     return () => this.meterHandlers.delete(listener);
+  }
+
+  cacheBytes = 0;
+  cacheKept = 0;
+  cacheFailure: string | null = null;
+
+  async clearCache(): Promise<CacheCleared> {
+    this.sent.push(["clearCache"]);
+    const removedBytes = this.cacheBytes;
+    this.cacheBytes = 0;
+    return { removedBytes, keptBytes: this.cacheKept, failed: this.cacheFailure };
   }
 
   async sendLoopState(state: OscLoopState): Promise<void> {

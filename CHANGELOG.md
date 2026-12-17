@@ -23,6 +23,56 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - A slot that cannot keep up fades its music out, keeps its LTC, says so, and tries again
   after a second; slot 1 goes on.
 
+**The Cuebo mark** (2026-12-18)
+
+- A new look: a dark palette with one orange-red accent (#F04E23), Be Vietnam Pro for text
+  and JetBrains Mono for timecode, both bundled with the app, and a new app icon made from
+  the HM block, with sharper versions for 16, 24 and 32 px. **Tools > About Cuebo** shows the
+  mark, the version and the licence.
+- The mark of Cuebo, the HM block, at the top of the README, in a dark and a light version,
+  with the mark files and their rules of use in `assets/brand/`. A `NOTICE` file says that
+  the code is GPL-3.0-or-later and that the fonts are under the SIL Open Font License 1.1.
+
+**The samples themselves at a deep zoom** (2026-12-18)
+
+- Zoomed in far, the waveform shows the samples read from the file instead of steps of 256
+  samples: a line through each sample at the deepest zoom, the lowest and highest sample of
+  each pixel just above it. They are read once the view stays still for 80 ms, at most
+  2^20 frames at a time, and drawn only if they match the waveform already read; until then,
+  or when they do not match, the waveform looks as before.
+
+**Long tracks** (2026-12-17)
+
+- A track can be up to 4 hours long; a longer one is refused. A track longer than 90 minutes
+  is read once into a cache on disk (*Preparing music… 42%*, **Play** greyed out until it is
+  ready), and plays from there with little memory. It is read again only when its file, its
+  LTC channels or the device's sample rate changes, or when a reading was cut short. A long
+  next track is read while this one plays, with *Next track: preparing music… 42%* on the
+  bar; if it is not ready at the change, Cuebo waits until it is, then plays, and **Pause**
+  cancels the wait. A next track left half read goes on in the background, one at a time,
+  and picks up where it was when it is loaded again.
+- **Settings > Audio Output > Long tracks**: **Cache limit (GB)**, 20 at first, from 1 to
+  1024, applied at once; the files used least recently go first, never those of the loaded
+  track and the next one. **Clear cache** empties the rest.
+- When the disk cannot keep up, or a part of the cache cannot be read, the music is silent
+  for a moment while the timecode runs on, and the bottom bar says *Music dropped out: the
+  disk could not keep up* until 5 seconds after the last dropout. A cache that cannot be read
+  three times in a row gives a notice that goes by itself once the cache reads again.
+- The bottom bar names each cache problem and what to do, for example *Not enough disk space
+  for this track's cache: free some space or clear the cache*, *Cannot read this track's
+  cache: clear the cache and load the track again* or *This track is longer than 4 hours:
+  Cuebo cannot play it*; pointing at it gives the engine's reason. Any other problem still
+  says *Cannot play this track's audio file*. **Clear cache** says what it removed and what
+  it kept for the loaded and next tracks, or what is still in the cache when some files
+  could not be removed.
+- *Some old music caches could not be removed: the cache may be over its limit* says that
+  files of the cache are held by another program or forbidden, or that the cache folder could
+  not be read; the music still plays, and **Clear cache** tries again.
+- A WAV file larger than 4 GB (RF64) cannot be read yet: use FLAC.
+- A file that does not give its length (some MP3, FLAC, Ogg or AAC files) plays from memory
+  only, up to 90 minutes; a longer one is refused with *This file does not give its length
+  and is longer than 90 minutes: save it again as FLAC*.
+
 **OSC volume, label, system, save and status** (2026-12-17)
 
 - New commands: `/cuebo/volume/set` and `/cuebo/volume/adjust` (0 to 255, even in dB: 0 is
@@ -70,6 +120,37 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   page's menus does. None has a tick.
 - Like the Track menu, the items can always be chosen but do nothing while a dialog is open;
   Import Cues… and Load Template… also do nothing in Show Mode.
+
+**Sound in Media 2 and Media 3** (2026-12-17)
+
+- The two extra slots of a track, now **Media 2** and **Media 3** (before: Video 1 and
+  Video 2), take an audio file (wav, mp3, flac, m4a, aac, ogg) or a video. Their sound plays
+  with the music, sample for sample, moved by the slot's offset, and goes where the channels
+  send Track Audio. The sound of an mp4, m4v or mov is read when it is AAC-LC (mono, stereo)
+  or PCM; otherwise the video plays without sound and the slot says *This file has no audio
+  Cuebo can play*. The main slot is still required.
+- A slot whose sound cannot be played says why, and the track plays without it: no sound
+  Cuebo can play, a file that cannot be opened, damaged sound, a full cache disk, or a
+  reading that could not start, each with its own line (*Can't open this file. It may have
+  been moved or deleted.*, *Not enough disk space to prepare this file.* and so on). A slot
+  that comes in while playing fades in over 5 ms; a seek far into the track waits for the
+  slots too, at most 250 ms in all; the volume and **Mute** of a slot apply to its own track
+  only.
+- A volume slider for each slot, from −∞ (−60 dB) to 0 dB, and **Mute** for Media 2 and
+  Media 3. The music's slider (*Volume of the main file*) is in the track dialog only; Media 2
+  and Media 3 have theirs (*Volume of Media 2*) and **Mute** in the track dialog, and a slider
+  and **M** (*Mute Media 2*) on their lanes in Media Line-Up, one undo step for each change.
+  Show Mode locks them. There is no limiter.
+- Media 2 and Media 3 start loading once the music is in and never hold up Play: a slot
+  still preparing (*Preparing… n%*) is silent, then comes in at the right place. A change of
+  volume or **Mute** while playing ramps over 10 ms; a new offset fades the slot out and back
+  in at its new place; none of them loads the track again. The level meters of slot 1 include
+  Media 2 and Media 3.
+- Media Line-Up draws the waveform of a slot with sound.
+- Project file version 8: `gainDb` and `muted` on every media reference. A video in Media 2 or
+  Media 3 of an older project opens muted, so the show sounds as before.
+- An m4a in the main slot now skips the encoder's priming samples, as its edit list (`elst`)
+  says: its sound and waveform come about 21 ms earlier than before.
 
 **Edit All Tracks and the Track menu on macOS** (2026-12-17)
 
@@ -566,7 +647,7 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   by someone else could make the computer log in to a server of their choosing. Undoing
   a relink does not bring such a path back as readable.
 - The app window loads only its own bundled files (a strict Content-Security-Policy; the
-  video server's address is the one addition, for video). Beyond 41 of Cuebo's 43 commands
+  video server's address is the one addition, for video). Beyond 42 of Cuebo's 44 commands
   it may only listen to window events, set the window title, close the window, and show the
   open and save dialogs. The video window may only listen to events and call its own two
   commands (its state and full screen); it can change nothing in the project.
