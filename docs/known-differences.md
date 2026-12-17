@@ -198,8 +198,11 @@ chose.
   taken for an answer and dropped, so that two Cuebos do not answer each other for ever.
   Nothing else goes back to the sender of a command, and no command asks for the status.
 - **Status needs Send OSC on and Mute OSC off.** It goes to every destination from the port
-  the cues send from, and the whole set goes again when Send OSC or Send status is turned on,
-  a destination is added or moved, or Mute OSC is turned off.
+  the cues send from. The whole set (the loop's state and the three others) goes again when
+  Send status is ticked, Send OSC is turned on, a destination is added or its address, port
+  or interface changes, Mute OSC is turned off, or a failed destination is tried again; a new
+  offset alone sends nothing. A message the shell refuses is not tried again until the next
+  change, as for the loop's state.
 - **The commands start with `/cuebo/`**, where CuePoints' start with `/cuepoints/`. The groups
   transport, cue, track, volume, label and system are there, with `/cuebo/chase/stop`,
   `/cuebo/project/save`, and the A–B loop as `/cuebo/abloop` (on or off) and

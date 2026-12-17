@@ -757,8 +757,10 @@ riêng đang trống thì gửi thông điệp của loại. Ô hiện nó mờ.
 
 - **Gửi OSC** lúc đầu tắt. Dự án do người khác làm không gửi được gì cho tới khi bạn bật nó ở
   đây: các đích thuộc về máy của bạn, không bao giờ nằm trong file dự án.
-- **Gửi trạng thái** lúc đầu tắt. Khi đánh dấu, mọi đích nhận thêm các
-  [thông điệp trạng thái](#thông-điệp-trạng-thái): phát, âm lượng, chạy theo và vòng lặp A–B.
+- **Gửi trạng thái** lúc đầu tắt. Khi **Gửi OSC** đang bật, nó gửi tới mọi đích, mỗi khi thay
+  đổi, `/cuebo/abloop/state` (vòng lặp A–B của track đang nạp), `/cuebo/volume/state` (OUT,
+  0–255), `/cuebo/transport/state` (1 khi đang phát) và `/cuebo/chase/state` (1 khi đang chạy
+  theo timecode vào). Xem [Thông điệp trạng thái](#thông-điệp-trạng-thái).
 - **Đích**, tối đa năm, mỗi đích có:
   - **Tên**: không trống, không trùng tên đích khác, và không có `[` hay `]`;
   - **Địa chỉ IP**: địa chỉ IPv4, như `192.168.1.50`;
@@ -872,8 +874,12 @@ Các thông điệp đi ra từ cùng cổng với thông điệp của các cue
 
 - Mỗi thông điệp đi khi nó đổi, do thanh trượt, OSC hay Cài đặt, mỗi địa chỉ tối đa một lần
   trong mỗi một phần mười giây; giá trị cuối luôn được gửi.
-- Cả bộ đi một lần khi bật **Gửi OSC** hay **Gửi trạng thái**, khi thêm một đích hay đổi địa
-  chỉ, cổng hay giao diện của nó, và khi tắt **Tắt OSC**. Không có gì gửi lặp theo giờ.
+- Cả bộ, tức trạng thái vòng lặp và ba thông điệp trên, đi một lần khi đánh dấu **Gửi trạng
+  thái**, khi bật **Gửi OSC**, khi thêm một đích hay đổi địa chỉ, cổng hay giao diện của nó,
+  khi tắt **Tắt OSC**, và khi thử lại một đích bị lỗi (lưu lại đúng các cài đặt đó). Chỉ đổi
+  **Offset (ms)** của một đích thì không gửi gì. Không có gì gửi lặp theo giờ.
+- Thông điệp bị vỏ từ chối thì không được thử lại cho tới lần thay đổi kế tiếp, như trạng
+  thái vòng lặp.
 - Cuebo không gửi trạng thái ghi âm, lặp hay kết nối, và không gửi vị trí phát.
 
 ### Trạng thái của vòng lặp A–B
@@ -890,9 +896,7 @@ Các thông điệp trạng thái có cả [vòng lặp A–B](#vòng-lặp-ab) 
 - Khi chưa mở dự án hay chưa nạp track nào, thông điệp là `0 0.0 0.0`.
 - Thông điệp đi khi bật/tắt, A hay B đổi, và khi nạp track khác. Khi đang kéo một mép vòng
   lặp, mỗi một phần mười giây đi tối đa một thông điệp, và giá trị cuối luôn được gửi.
-- Nó cũng đi một lần khi bật **Gửi OSC** hay **Gửi trạng thái**, khi thêm một
-  đích hay đổi địa chỉ, cổng hay giao diện của nó, và khi tắt **Tắt OSC**. Nó không được gửi
-  lặp theo giờ.
+- Nó cũng đi một lần ở mỗi dịp cả bộ đi (ở trên). Nó không được gửi lặp theo giờ.
 - **Tắt OSC** chặn nó, như chặn thông điệp của các cue. Nó được đếm vào số đã gửi và số không
   gửi được của từng đích.
 - Nó chỉ đi tới các đích của máy này, không bao giờ trả về máy gửi lệnh, và không có lệnh nào

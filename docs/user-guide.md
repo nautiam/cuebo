@@ -798,8 +798,10 @@ type that does not read is red there too.
 
 - **Send OSC** is off at first. A project that someone else made cannot send a thing until you
   turn it on here: destinations belong to your computer, never to the project file.
-- **Send status** is off at first. Ticked, every destination also gets the
-  [status messages](#status-messages): playback, volume, chase and the A–B loop.
+- **Send status** is off at first. While **Send OSC** is on, it sends to every destination,
+  when they change, `/cuebo/abloop/state` (the A–B loop of the loaded track),
+  `/cuebo/volume/state` (OUT, 0–255), `/cuebo/transport/state` (1 while playing) and
+  `/cuebo/chase/state` (1 while chasing). See [Status messages](#status-messages).
 - **Destinations**, up to five, each with:
   - **Name**: not empty, not the name of another, and without `[` or `]`;
   - **IP address**: an IPv4 address, such as `192.168.1.50`;
@@ -915,9 +917,13 @@ messages leave from the same port as the messages of the cues.
 
 - Each goes when it changes, from the slider, from OSC or from Settings, at most once in each
   tenth of a second for each address; the last value always goes.
-- The whole set goes once when **Send OSC** or **Send status** is turned on, when a
-  destination is added or its address, port or interface changes, and when **Mute OSC** is
-  turned off. Nothing is sent on a timer.
+- The whole set, the loop's state and the three above, goes once when **Send status** is
+  ticked, when **Send OSC** is turned on, when a destination is added or its address, port or
+  interface changes, when **Mute OSC** is turned off, and when a destination that failed is
+  tried again (the same settings saved again). A change of a destination's **Offset (ms)**
+  alone sends nothing. Nothing is sent on a timer.
+- A message the shell refuses is not tried again until the next change, as for the loop's
+  state.
 - Cuebo sends no recording, loop or connection status, and not the play position.
 
 ### The state of the A–B loop
@@ -935,9 +941,8 @@ The status messages include what the [A–B loop](#ab-loop) of the loaded track 
 - It goes when on, A or B changes, and when another track is loaded. While an edge of the loop
   is dragged, at most one message goes in each tenth of a second, and the last value always
   goes.
-- It also goes once when **Send OSC** or **Send status** is turned on, when a
-  destination is added or its address, port or interface changes, and when **Mute OSC** is
-  turned off. It is not sent again on a timer.
+- It also goes once at each of the times the whole set goes (above). It is not sent again on
+  a timer.
 - **Mute OSC** stops it, as it stops the messages of the cues. It counts in what each
   destination sent and could not send.
 - It goes to the destinations of this computer only, never back to the sender of a command,
