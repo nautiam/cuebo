@@ -1593,6 +1593,12 @@ impl Control {
             slot.state = LtcSlotState::Off;
             return;
         };
+        // No clock to follow: the next install, which brings one, opens the slot again.
+        if self.output.is_none() {
+            slot.out = None;
+            slot.state = LtcSlotState::Failed;
+            return;
+        }
         if music.as_ref() == Some(&wanted.device) {
             slot.out = None;
             slot.state = LtcSlotState::SameAsMusic;
