@@ -36,10 +36,12 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 **Three audio device slots** (2026-12-17)
 
-- **Settings > Audio Output** has three device slots. Slot 1 plays the music and keeps the
-  clock. Slots 2 and 3 play LTC only, each with its own channels (**Mute** or **LTC**) and an
-  **LTC delay** from -250 to 250 ms, and stay within 1 ms of the music. Not tried on real
-  hardware yet.
+- Done in the code; not tried on real hardware. In **Settings > Audio Output**, slot 1 plays
+  the music and keeps the clock. Slots 2 and 3 play LTC only, each on a device of its own
+  with its own channels (**Mute** or **LTC**) and an **LTC delay** from -250 to 250 ms. They
+  aim to stay within 1 ms of the music. In a simulation of 30 minutes with clocks up to
+  200 ppm apart, 99 % of the frame edges were within 0.33 ms; with 5 ms of jitter in the
+  times the system reports, within 1.3 ms. Two slots cannot share a device.
 - A slot says *Connected*, *Not connected · last seen with N channels* or *Same device as
   slot 1*. When the device of slot 2 or 3 is lost, the music goes on, the bottom bar says
   *LTC device disconnected*, and the slot opens again when the device returns. In Show Mode,

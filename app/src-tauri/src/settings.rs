@@ -910,6 +910,20 @@ impl Settings {
                 slot.delay_ms = 0;
             }
         }
+        // Two slots on one device would open it twice; the later one waits, off, as the
+        // window's own reading does.
+        for later in 1..audio.ltc_slots.len() {
+            let (earlier, rest) = audio.ltc_slots.split_at_mut(later);
+            let slot = &mut rest[0];
+            if slot.enabled
+                && slot.device.is_some()
+                && earlier
+                    .iter()
+                    .any(|one| one.enabled && one.device == slot.device)
+            {
+                slot.enabled = false;
+            }
+        }
 
         let timecode = &mut self.timecode;
         if !(-40.0..=0.0).contains(&timecode.ltc.level_db) {
@@ -1871,9 +1885,10 @@ mod tests {
             slots_of(serde_json::json!([first])),
             vec![a.clone(), off.clone()]
         );
+        // Two slots on one device: the later is off (two_slots_on_one_device_turn_the_later_one_off).
         assert_eq!(
             slots_of(serde_json::json!([first, first, { "enabled": true, "device": "C" }])),
-            vec![a.clone(), a.clone()]
+            vec![a.clone(), slot(false, Some("A"), 5)]
         );
         assert_eq!(
             slots_of(serde_json::json!([5, first])),
@@ -1884,6 +1899,35 @@ mod tests {
             vec![off.clone(), off.clone()]
         );
         assert_eq!(slots_of(serde_json::json!(null)), vec![off.clone(), off]);
+    }
+
+    #[test]
+    fn two_slots_on_one_device_turn_the_later_one_off() {
+        let a = serde_json::json!({ "enabled": true, "device": "A", "delayMs": 5 });
+        let a_late = serde_json::json!({ "enabled": true, "device": "A", "delayMs": -7 });
+        // The later slot is off; its device and delay are kept for when the other moves.
+        assert_eq!(
+            slots_of(serde_json::json!([a, a_late])),
+            vec![slot(true, Some("A"), 5), slot(false, Some("A"), -7)]
+        );
+        // Only two slots that are both on clash.
+        let a_off = serde_json::json!({ "enabled": false, "device": "A", "delayMs": 5 });
+        assert_eq!(
+            slots_of(serde_json::json!([a_off, a_late])),
+            vec![slot(false, Some("A"), 5), slot(true, Some("A"), -7)]
+        );
+        let b = serde_json::json!({ "enabled": true, "device": "B", "delayMs": 0 });
+        assert_eq!(
+            slots_of(serde_json::json!([a, b])),
+            vec![slot(true, Some("A"), 5), slot(true, Some("B"), 0)]
+        );
+        // The same holds when the settings come from the window.
+        let mut settings = Settings::default();
+        settings.audio_output.ltc_slots = vec![slot(true, Some("A"), 5), slot(true, Some("A"), 9)];
+        assert_eq!(
+            settings.repaired().audio_output.ltc_slots,
+            vec![slot(true, Some("A"), 5), slot(false, Some("A"), 9)]
+        );
     }
 
     #[test]
