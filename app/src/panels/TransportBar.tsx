@@ -36,7 +36,7 @@ import {
   stageVolume,
   useLiveVolume,
 } from "../transport/volume";
-import { defaultRouting, routingFor } from "./AudioSettings";
+import { defaultRouting, musicRouteName, routingFor } from "./AudioSettings";
 import { mediaProblemText } from "./mediaProblemText";
 import { useTimecodeInProblem } from "./timecodeInText";
 import "./transport.css";
@@ -222,10 +222,11 @@ export function TransportBar() {
 /** Slot 1, one thin bar per channel; its own component, so the playhead does not draw it. */
 function MusicMeter() {
   const device = useEngineStatus((state) => state.status?.device ?? null);
+  const slot = useEngineStatus((state) => state.status?.musicSlot);
   const routes = useSettings((state) => state.settings.audioOutput.routes);
   const routing = useMemo(
-    () => (device ? routingFor(routes, device) : defaultRouting(2)),
-    [device, routes],
+    () => (device ? routingFor(routes, device, musicRouteName(device, slot)) : defaultRouting(2)),
+    [device, slot, routes],
   );
   return <MeterStrip slot={1} routing={routing} compact />;
 }

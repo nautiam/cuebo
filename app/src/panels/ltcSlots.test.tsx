@@ -302,6 +302,32 @@ test("a slot on the device of slot 1 names its meter's channels as slot 1 routes
   ]);
 });
 
+test("a slot on the device of slot 1 back under another label reads slot 1's saved routing", async () => {
+  const { dialog, engine } = await openAudio(
+    [{ enabled: true, device: "USB Audio (id1)" }],
+    {
+      ...RUNNING,
+      device: { name: "USB Audio", channels: 4, sampleRate: 48000 },
+      musicSlot: { state: "running", wanted: "USB Audio (id1)", lastChannels: 4 },
+      ltcSlots: [{ state: "sameAsMusic", device: null, lastChannels: null }, OFF],
+    },
+    { device: "USB Audio (id1)", routes: { "USB Audio (id1)": ["left", "right", "ltc", "mute"] } },
+  );
+  act(() =>
+    engine.emitMeters([
+      { slot: 1, live: true, peaks: [0, 0, 0, 0] },
+      { slot: 2, live: true, peaks: [0, 0, 0, 0] },
+    ]),
+  );
+  const strip = within(dialog.getByTestId("meter-slot-2"));
+  expect(strip.getAllByRole("meter").map((meter) => meter.getAttribute("aria-label"))).toEqual([
+    "Channel 1, Left",
+    "Channel 2, Right",
+    "Channel 3, LTC",
+    "Channel 4, Mute",
+  ]);
+});
+
 test("the bottom bar says in red when a slot's device is lost or failed", async () => {
   const backend = new SlotBackend();
   current = backend.engine;

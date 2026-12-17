@@ -799,3 +799,18 @@ test("the arrows on the position bar still step the playhead by a frame", async 
   await user.keyboard("{ArrowRight}");
   expect(position()).toBe(48_000 + 1_600);
 });
+
+test("the bar's meter names slot 1's channels from the routing of the name chosen", async () => {
+  await withEngine({
+    ...ENGINE_OK,
+    device: { name: "USB Audio", channels: 3, sampleRate: 48000 },
+    musicSlot: { state: "running", wanted: "USB Audio (id1)", lastChannels: 3 },
+  });
+  await act(() => updateSection("audioOutput", { routes: { "USB Audio (id1)": ["ltc", "mono"] } }));
+  const strip = within(bar().getByTestId("meter-slot-1"));
+  expect(strip.getAllByRole("meter").map((meter) => meter.getAttribute("aria-label"))).toEqual([
+    "Channel 1, LTC",
+    "Channel 2, Mono",
+    "Channel 3, Mute",
+  ]);
+});

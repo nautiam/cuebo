@@ -12,6 +12,7 @@ import {
   LTC_SLOT_COUNT,
   type LtcSlotSetting,
   MAX_LTC_DELAY_MS,
+  type MusicSlotStatus,
   type Settings,
 } from "../backend/port";
 import { MeterStrip } from "../meters/MeterStrip";
@@ -53,11 +54,17 @@ export const MAX_CHANNELS = 64;
 export function routingFor(
   routes: Routes,
   device: { name: string; channels: number },
+  name = device.name,
 ): ChannelSource[] {
   const channels = Math.min(device.channels, MAX_CHANNELS);
-  const saved = routes[device.name];
+  const saved = routes[name];
   if (!saved) return defaultRouting(channels);
   return Array.from({ length: channels }, (_, index) => saved[index] ?? "mute");
+}
+
+/** A twin back under another label keeps the routing saved for the name chosen, as in the shell. */
+export function musicRouteName(open: { name: string }, slot: MusicSlotStatus | undefined): string {
+  return slot?.wanted ?? open.name;
 }
 
 /** What a slot 2 or 3 channel plays: LTC where it is saved, Mute everywhere else. */
@@ -92,18 +99,19 @@ export function AudioSettings() {
   useEffect(() => void refresh(), [refresh, slotState]);
 
   const open = status?.device ?? null;
-  const routing = open ? routingFor(output.routes, open) : [];
+  const routeName = open ? musicRouteName(open, status?.musicSlot) : null;
+  const routing = open && routeName !== null ? routingFor(output.routes, open, routeName) : [];
   const gone = output.device !== null && !devices.some((device) => device.name === output.device);
 
   const route = (channel: number, source: ChannelSource) => {
-    if (!open) return;
-    const next = routingFor(output.routes, open);
+    if (!open || routeName === null) return;
+    const next = routingFor(output.routes, open, routeName);
     next[channel] = source;
-    void updateSection("audioOutput", { routes: { ...output.routes, [open.name]: next } });
+    void updateSection("audioOutput", { routes: { ...output.routes, [routeName]: next } });
   };
   const restore = () => {
     const routes = { ...output.routes };
-    if (open) delete routes[open.name];
+    if (routeName !== null) delete routes[routeName];
     void updateSection("audioOutput", { device: null, routes, volumeDb: 0 });
     // A level OSC set and the file does not have yet would win over the restored 0.
     resetLiveVolume();
@@ -288,8 +296,13 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
 
   const routing = slot.device && !same ? ltcRoutingFor(output.routes, slot.device, channels) : [];
   const music = useEngineStatus((state) => state.status?.device ?? null);
+  const musicSlot = useEngineStatus((state) => state.status?.musicSlot);
   // On the device of slot 1 the slot plays what slot 1 routes there, and its meter says so.
-  const metered = same ? (music ? routingFor(output.routes, music) : []) : routing;
+  const metered = same
+    ? music
+      ? routingFor(output.routes, music, musicRouteName(music, musicSlot))
+      : []
+    : routing;
 
   return (
     <fieldset className="settings-choices">
