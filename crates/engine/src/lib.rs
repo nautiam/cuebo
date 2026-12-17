@@ -8,6 +8,7 @@ mod device;
 mod engine;
 pub mod export;
 pub mod inputs;
+mod ltc_out;
 mod media;
 #[doc(hidden)]
 pub mod outputs;
@@ -26,6 +27,7 @@ pub use inputs::{
     ltc_input_devices, mtc_input_ports, open_artnet, open_ltc, open_mtc, InputDeviceInfo,
     VIRTUAL_INPUT_NAME,
 };
+pub use ltc_out::{ltc_out, LtcCommand, LtcControl, LtcFeed, LtcNext, LtcRenderer, LtcTrack};
 pub use media::{
     load_media, music_channels, Media, MediaError, MediaInfo, MusicLayout, MAX_TRACK_SECONDS,
 };

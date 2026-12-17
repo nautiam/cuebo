@@ -1,0 +1,381 @@
+//! LTC on a device other than the music's, timed by the music device's clock. Each callback
+//! asks when its samples are heard, finds the music position heard then, and plays the LTC
+//! of that position; drift between the two clocks is taken up by slipping one whole sample.
+
+use std::sync::Arc;
+
+use ringbuf::traits::{Consumer, Producer, Split};
+use ringbuf::{HeapCons, HeapProd, HeapRb};
+use timecode::ltc::{dbfs_to_amplitude, render_ltc, DEFAULT_LTC_LEVEL_DBFS};
+use timecode::{frame_at_sample, sample_at_frame, FrameRate};
+
+use crate::route::{ChannelSource, MAX_CHANNELS};
+use crate::timemap::{Anchor, Smoother, TimeMap};
+
+const COMMANDS: usize = 64;
+const SCRATCH: usize = 1024;
+/// Past this, in samples of this device, the LTC jumps instead of slipping.
+const JUMP_SAMPLES: f64 = 2_000.0;
+
+// Positions are in engine samples of the music device.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LtcTrack {
+    pub rate: FrameRate,
+    /// The timecode frame at the track's sample 0.
+    pub origin: u64,
+    pub end: i64,
+}
+
+/// The track set to follow, from the load number the music device plays it at.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LtcNext {
+    pub track: LtcTrack,
+    pub from: u64,
+    pub first: i64,
+    /// The music carries on into it; otherwise it stops at the end.
+    pub plays: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LtcFeed {
+    pub engine_rate: u32,
+    pub track: Option<LtcTrack>,
+    pub loads: u64,
+    pub next: Option<LtcNext>,
+}
+
+impl LtcFeed {
+    fn track_of(&self, loads: u64) -> Option<(LtcTrack, Option<Option<LtcNext>>)> {
+        if loads == self.loads {
+            let next = self.next.filter(|next| next.from > loads);
+            return self.track.map(|track| (track, Some(next)));
+        }
+        let next = self.next.filter(|next| next.from == loads)?;
+        Some((next.track, None))
+    }
+}
+
+pub enum LtcCommand {
+    Feed(LtcFeed),
+    Gain(f32),
+    Routing([ChannelSource; MAX_CHANNELS]),
+    /// Positive: the LTC is heard later than the music.
+    DelayMs(i32),
+}
+
+pub struct LtcControl {
+    commands: HeapProd<LtcCommand>,
+}
+
+impl LtcControl {
+    pub fn send(&mut self, command: LtcCommand) -> bool {
+        self.commands.try_push(command).is_ok()
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Segment {
+    music: Smoother,
+    generation: u64,
+    loads: u64,
+    playing: bool,
+    from_nanos: f64,
+    /// The LTC sounds from this music sample on: a frame edge, as on the music device.
+    ltc_from: i64,
+    /// Unbroken LTC: moving on to the next track keeps it.
+    line: u64,
+    track: Option<LtcTrack>,
+    next: Option<LtcNext>,
+}
+
+impl Segment {
+    fn refresh(&mut self, feed: &LtcFeed) {
+        if let Some((track, next)) = feed.track_of(self.loads) {
+            self.track = Some(track);
+            if let Some(next) = next {
+                self.next = next;
+            }
+        }
+    }
+
+    fn locate(&self, nanos: f64, engine_rate: u32) -> Option<(u64, f64, LtcTrack)> {
+        if !self.playing || nanos < self.from_nanos {
+            return None;
+        }
+        let track = self.track?;
+        let position = self.music.exact_position_at(nanos.max(0.0) as u64);
+        if position < self.ltc_from as f64 {
+            return None;
+        }
+        if position < track.end as f64 {
+            return Some((self.loads, position, track));
+        }
+        let next = self.next.filter(|next| next.plays)?;
+        let into = next.first as f64 + (position - track.end as f64);
+        if into < frame_edge(next.first, next.track.rate, engine_rate) as f64 {
+            return None;
+        }
+        Some((next.from, into, next.track))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Counter {
+    line: u64,
+    loads: u64,
+    next: i64,
+    /// Silent before this sample, so a start mid-frame waits for the frame's edge.
+    sound_from: i64,
+}
+
+/// Runs in the callback of the LTC device: no allocation, no lock.
+pub struct LtcRenderer {
+    commands: HeapCons<LtcCommand>,
+    map: Arc<TimeMap>,
+    sample_rate: u32,
+    channels: usize,
+    feed: Option<LtcFeed>,
+    gain: f32,
+    routes: [ChannelSource; MAX_CHANNELS],
+    delay_nanos: f64,
+    own: Smoother,
+    written: i64,
+    current: Option<Segment>,
+    /// Still heard up to the given time, when the current segment began on a break.
+    previous: Option<(Segment, f64)>,
+    lines: u64,
+    counter: Option<Counter>,
+    scratch: Box<[f32]>,
+}
+
+pub fn ltc_out(map: Arc<TimeMap>, sample_rate: u32, channels: usize) -> (LtcControl, LtcRenderer) {
+    let (commands, inbox) = HeapRb::new(COMMANDS).split();
+    let renderer = LtcRenderer {
+        commands: inbox,
+        map,
+        sample_rate,
+        channels: channels.clamp(1, MAX_CHANNELS),
+        feed: None,
+        gain: dbfs_to_amplitude(DEFAULT_LTC_LEVEL_DBFS),
+        routes: [ChannelSource::Mute; MAX_CHANNELS],
+        delay_nanos: 0.0,
+        own: Smoother::new(sample_rate),
+        written: 0,
+        current: None,
+        previous: None,
+        lines: 0,
+        counter: None,
+        scratch: vec![0.0; SCRATCH].into_boxed_slice(),
+    };
+    (LtcControl { commands }, renderer)
+}
+
+/// The first sample of a frame at or after `position`, as the music device's LTC starts.
+fn frame_edge(position: i64, rate: FrameRate, sample_rate: u32) -> i64 {
+    let frame = frame_at_sample(position, sample_rate, rate);
+    let edge = sample_at_frame(frame, sample_rate, rate);
+    if edge == position {
+        edge
+    } else {
+        sample_at_frame(frame + 1, sample_rate, rate)
+    }
+}
+
+impl LtcRenderer {
+    /// `out` is interleaved; `heard_at` is when its first frame reaches the listener, in
+    /// nanoseconds from the engine's epoch.
+    pub fn render(&mut self, out: &mut [f32], heard_at: u64) {
+        while let Some(command) = self.commands.try_pop() {
+            match command {
+                LtcCommand::Feed(feed) => self.feed = Some(feed),
+                LtcCommand::Gain(gain) => self.gain = gain,
+                LtcCommand::Routing(routes) => self.routes = routes,
+                LtcCommand::DelayMs(ms) => self.delay_nanos = f64::from(ms) * 1e6,
+            }
+        }
+        out.fill(0.0);
+        let frames = out.len() / self.channels;
+        self.own.update(Anchor {
+            position: self.written,
+            at_nanos: heard_at,
+            playing: true,
+            generation: 0,
+            loads: 0,
+        });
+        let start = self.own.nanos_at(self.written) as f64 - self.delay_nanos;
+        let step = self.own.nanos_per_sample();
+        self.written += frames as i64;
+        let Some(feed) = self.feed else {
+            return;
+        };
+        self.follow(&feed);
+        if self.previous.is_some_and(|(_, until)| start >= until) {
+            self.previous = None;
+        }
+        if self.gain == 0.0 || !self.routes[..self.channels].contains(&ChannelSource::Ltc) {
+            self.counter = None;
+            return;
+        }
+        let mut slip = true;
+        let mut i = 0;
+        while i < frames {
+            let at = |i: usize| start + i as f64 * step;
+            let Some((line, (loads, position, track))) = self.locate(at(i), feed.engine_rate)
+            else {
+                self.counter = None;
+                i += 1;
+                continue;
+            };
+            let target = position * f64::from(self.sample_rate) / f64::from(feed.engine_rate);
+            let counter = match self.counter {
+                Some(counter) if counter.line == line && counter.loads == loads => {
+                    let mut counter = counter;
+                    let off = target - counter.next as f64;
+                    if slip && off.abs() > JUMP_SAMPLES {
+                        counter.next = target.ceil() as i64;
+                    } else if slip && off.abs() >= 1.0 {
+                        counter.next += off.signum() as i64;
+                    }
+                    counter
+                }
+                _ => self.start_line(line, loads, target, track.rate),
+            };
+            slip = false;
+            let mut n = 1;
+            while i + n < frames
+                && n < SCRATCH
+                && self
+                    .locate(at(i + n), feed.engine_rate)
+                    .is_some_and(|(l, (t, _, _))| l == line && t == loads)
+            {
+                n += 1;
+            }
+            let wave = &mut self.scratch[..n];
+            render_ltc(
+                wave,
+                counter.next,
+                track.origin,
+                self.sample_rate,
+                track.rate,
+                self.gain,
+            );
+            let quiet = (counter.sound_from - counter.next).clamp(0, n as i64) as usize;
+            wave[..quiet].fill(0.0);
+            for (k, &value) in wave.iter().enumerate() {
+                let frame = &mut out[(i + k) * self.channels..(i + k + 1) * self.channels];
+                for (sample, route) in frame.iter_mut().zip(&self.routes) {
+                    if *route == ChannelSource::Ltc {
+                        *sample = value;
+                    }
+                }
+            }
+            self.counter = Some(Counter {
+                next: counter.next + n as i64,
+                ..counter
+            });
+            i += n;
+        }
+    }
+
+    /// A new line starts at a frame edge, as the music device's LTC does after a break.
+    fn start_line(&self, line: u64, loads: u64, target: f64, rate: FrameRate) -> Counter {
+        let next = target.ceil() as i64;
+        let frame = frame_at_sample(next, self.sample_rate, rate);
+        let edge = sample_at_frame(frame, self.sample_rate, rate);
+        // Rounding puts the music's edge up to a sample either side.
+        let sound_from = if next - edge <= 1 {
+            next
+        } else {
+            sample_at_frame(frame + 1, self.sample_rate, rate)
+        };
+        Counter {
+            line,
+            loads,
+            next,
+            sound_from,
+        }
+    }
+
+    fn locate(&self, nanos: f64, engine_rate: u32) -> Option<(u64, (u64, f64, LtcTrack))> {
+        let segment = match &self.previous {
+            Some((previous, until)) if nanos < *until => previous,
+            _ => self.current.as_ref()?,
+        };
+        segment
+            .locate(nanos, engine_rate)
+            .map(|located| (segment.line, located))
+    }
+
+    fn follow(&mut self, feed: &LtcFeed) {
+        let anchor = self.map.read();
+        if anchor.at_nanos == 0 {
+            return;
+        }
+        match &mut self.current {
+            Some(current) if current.generation == anchor.generation => {
+                current.music.update(anchor);
+            }
+            _ => self.begin(anchor, feed),
+        }
+        if let Some(current) = &mut self.current {
+            current.refresh(feed);
+        }
+        if let Some((previous, _)) = &mut self.previous {
+            previous.refresh(feed);
+        }
+    }
+
+    fn begin(&mut self, anchor: Anchor, feed: &LtcFeed) {
+        let old = self.current;
+        let mut music = old.map_or(Smoother::new(feed.engine_rate), |old| old.music);
+        // The music went on into the next track: that is where its line goes on.
+        let switch = old.and_then(|old| {
+            let track = old.track?;
+            let next = old
+                .next
+                .filter(|next| next.plays && next.from == anchor.loads)?;
+            (old.playing && anchor.playing).then_some((old, track, next))
+        });
+        let (from_nanos, line, ltc_from) = match switch {
+            Some((old, track, next)) => {
+                let at = old.music.nanos_at(track.end);
+                music.update(Anchor {
+                    position: next.first,
+                    at_nanos: at,
+                    playing: true,
+                    ..anchor
+                });
+                music.update(anchor);
+                let edge = frame_edge(next.first, next.track.rate, feed.engine_rate);
+                (at as f64, old.line, edge)
+            }
+            None => {
+                music.update(anchor);
+                self.lines += 1;
+                let edge = feed
+                    .track_of(anchor.loads)
+                    .map_or(anchor.position, |(track, _)| {
+                        frame_edge(anchor.position, track.rate, feed.engine_rate)
+                    });
+                (anchor.at_nanos as f64, self.lines, edge)
+            }
+        };
+        self.previous = old.filter(|old| old.playing).map(|old| (old, from_nanos));
+        let mut current = Segment {
+            music,
+            generation: anchor.generation,
+            loads: anchor.loads,
+            playing: anchor.playing,
+            from_nanos,
+            ltc_from,
+            line,
+            track: None,
+            next: None,
+        };
+        current.refresh(feed);
+        if let Some((_, _, next)) = switch {
+            current.track = current.track.or(Some(next.track));
+        }
+        self.current = Some(current);
+    }
+}
