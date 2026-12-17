@@ -10,7 +10,7 @@ import {
 import type { Cue, Track } from "../backend/port";
 import { useCueSession } from "../cues/session";
 import { trackCues } from "../document/cueQueries";
-import { editableCueIds, groupDelta } from "../document/cues";
+import { editableCueIds, groupDelta, moveDelta } from "../document/cues";
 import { followerOrder } from "../document/followers";
 import { useDocument } from "../document/store";
 import { useSettings } from "../settings/store";
@@ -152,7 +152,10 @@ export const CueLayer = memo(function CueLayer(props: CueLayerProps) {
       (move) => {
         if (moving.size === 0) return;
         const wanted = frameDelta(view, sampleRate, track.frameRate, startX, move.clientX);
-        const next = groupDelta(movingCues, wanted, maxFrame);
+        // A move also stops where a follow-on cue it pushes meets the end; a copy pushes none.
+        const next = copy
+          ? groupDelta(movingCues, wanted, maxFrame)
+          : moveDelta(store.document, editable, wanted, maxFrame);
         if (next === delta) return;
         delta = next;
         setDrag({ ids: moving, delta, copy });
