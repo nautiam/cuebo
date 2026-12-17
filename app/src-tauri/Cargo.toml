@@ -16,6 +16,7 @@ tauri-build = { version = "2", features = [] }
 cuebo-engine = { path = "../../crates/engine", default-features = false }
 cuebo-exchange = { path = "../../crates/exchange" }
 cuebo-media = { path = "../../crates/media" }
+cuebo-osc = { path = "../../crates/osc" }
 cuebo-project = { path = "../../crates/project" }
 keepawake = "0.6"
 serde = { version = "1", features = ["derive"] }

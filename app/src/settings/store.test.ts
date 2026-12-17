@@ -32,10 +32,10 @@ beforeEach(async () => {
   await initSettings(new MemoryBackend());
 });
 
-// Sections whose shell side is on another branch (plan 10 task 5, plan 11 task 4): the fixture
-// has them once that merges. Until then the rest is compared; afterwards the whole is, so empty
+// Sections whose shell side is on another branch (plan 10 task 5): the fixture has them once
+// that merges. Until then the rest is compared; afterwards the whole is, so empty
 // this list then.
-const NOT_IN_FIXTURE_YET = ["timecodeIn", "osc"];
+const NOT_IN_FIXTURE_YET = ["timecodeIn"];
 
 test("the TypeScript defaults match the shared fixture", () => {
   const fixture = JSON.parse(readFixture("settings-default.json"));
@@ -46,12 +46,6 @@ test("the TypeScript defaults match the shared fixture", () => {
       ),
     ),
   ) as typeof DEFAULT_SETTINGS;
-  // The columns OSC and COMMAND come with the shell side of plan 11; empty this when they do.
-  const fixtureColumns: { id: string }[] = fixture.cues.columns;
-  wanted.cues.columns = wanted.cues.columns.filter(
-    (column) =>
-      !["osc", "command"].includes(column.id) || fixtureColumns.some((c) => c.id === column.id),
-  );
   expect(wanted).toEqual(fixture);
 });
 

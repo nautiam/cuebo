@@ -11,6 +11,7 @@ use timecode::ltc::scan::{suggest_offset, MeasuredRate};
 use timecode::FrameRate;
 
 use crate::audio::AudioHost;
+use crate::osc_in;
 use crate::settings::{self, Settings};
 
 /// `code` is one of the interface's BackendErrorCode values.
@@ -432,6 +433,9 @@ pub fn settings_save(
     host: State<'_, AudioHost>,
     settings: Settings,
 ) -> Result<(), CommandError> {
+    // Refused whole: a save that makes Cuebo hear its own messages changes nothing.
+    settings::check_osc(&settings, &osc_in::interface_address)
+        .map_err(|why| CommandError::new("invalid", why))?;
     // The engine follows the settings even when the file cannot be written.
     host.apply_saved(&settings);
     settings::save(&config_dir(&app)?, &settings).map_err(|error| CommandError::new("io", error))

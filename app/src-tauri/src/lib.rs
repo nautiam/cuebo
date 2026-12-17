@@ -3,6 +3,7 @@ mod awake;
 mod commands;
 mod export;
 mod menu;
+mod osc_in;
 mod settings;
 
 use tauri::Manager;
