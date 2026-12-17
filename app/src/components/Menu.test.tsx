@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { Menu, type MenuItem } from "./Menu";
@@ -100,4 +100,14 @@ test("an item takes Space as a press, not as the page's Play", async () => {
   window.removeEventListener("keydown", page);
   expect(items[1]?.[1]).toHaveBeenCalled();
   expect(page).not.toHaveBeenCalledWith(expect.objectContaining({ key: " " }));
+});
+
+// WebKit does not focus a clicked button, so the click alone must hand focus back.
+test("clicking the menu button again closes it and leaves the keyboard on the button", async () => {
+  const { user, button } = setup();
+  button.focus();
+  await user.keyboard("{Enter}");
+  fireEvent.click(button);
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(document.activeElement).toBe(button);
 });

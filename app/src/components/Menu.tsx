@@ -90,7 +90,7 @@ export function Menu({
         title={Icon === Ellipsis ? undefined : label}
         aria-haspopup="menu"
         aria-expanded={open !== null}
-        onClick={() => setOpen(open ? null : "first")}
+        onClick={() => (open ? close() : setOpen("first"))}
         onKeyDown={onButtonKey}
       >
         <Icon size={16} aria-hidden />
