@@ -8,6 +8,17 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Added
 
+**Video** (2026-12-17, in progress)
+
+- **Settings > Video**: the **Notes Overlay** (on or off, text size 12 to 200 px, shrink to
+  fit, top, middle or bottom, the colour of the cue type, black or white, the cue number
+  before the note, the background colour and its opacity) and what the video window shows
+  (the timecode, the countdown). Show Mode locks the section.
+- **Tools > Enable Note Overlay**, the wrench button next to the project menu, turns the
+  overlay on and off, also in Show Mode.
+- Not in the app yet (plan 13): the video slots of the track dialog, the video area, the video
+  window, and the overlay drawn over the video.
+
 **Three audio device slots** (2026-12-17)
 
 - Planned as plan 12. **Settings > Audio Output** has the screens and the settings; the
