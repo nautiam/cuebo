@@ -1038,7 +1038,7 @@ impl Engine {
         }
         let held = lock(&self.public.held_caches).clone();
         let keep: Vec<&Path> = held.iter().map(PathBuf::as_path).collect();
-        pcm_cache::evict(&self.stream.cache_dir, cap_bytes, &keep)
+        pcm_cache::evict(&self.stream.cache_dir, cap_bytes, &keep)?.into_result()
     }
 }
 
