@@ -369,7 +369,9 @@ thiết bị và một công tắc, **Dùng khe 2** và **Dùng khe 3**.
   **Thiết bị khe 3**), công tắc **Phát nhạc**, lúc đầu tắt, mỗi kênh một dòng (**Kênh 1**,
   **Kênh 2**…) và **Độ trễ khe 2 (ms)** (hay **Độ trễ khe 3 (ms)**). Chọn thiết bị, bật khe,
   rồi đặt các kênh. Các kênh của một thiết bị được nhớ theo tên thiết bị, như khe 1.
-  - Khi **Phát nhạc** tắt, mỗi kênh là **Tắt** hoặc **LTC**, như trước.
+  - Khi **Phát nhạc** tắt, mỗi kênh là **Tắt** hoặc **LTC**, như trước. Đổi một kênh vẫn giữ
+    các kênh khác đã lưu cho thiết bị đó: các kênh được lưu theo tên thiết bị, và dùng chung
+    với khe 1.
   - Khi **Phát nhạc** bật, mỗi kênh chọn được đủ năm nguồn của khe 1: **Tắt**, **Nhạc Track
     kênh trái**, **Nhạc Track kênh phải**, **Nhạc Track mono** hoặc **LTC**. Các dòng hiện lại
     những gì đã lưu cho thiết bị đó; kênh chưa lưu gì là **Tắt**.
@@ -402,9 +404,8 @@ gian từ lúc bấm Phát tới lúc nghe nhạc dài thêm chừng ấy.
 
 **Khi một khe không theo kịp.** Nếu khe 2 hay 3 mất quá nhiều bộ đệm, hay đồng hồ của nó
 chạy lệch khe 1 quá 1000 phần triệu, nhạc của khe đó fade ra rồi im, LTC của nó vẫn chạy, và
-dòng dưới khe, đang bật **Phát nhạc**, ghi *Nhạc đang im: thiết bị này không theo kịp khe 1 ·
-LTC vẫn chạy*. Sau một giây Cuebo thử bám lại khe 1. Khe 1 không
-bị ảnh hưởng.
+dòng dưới khe, đang bật **Phát nhạc**, ghi *Nhạc bị tắt tiếng: thiết bị này không theo kịp khe
+1 · LTC vẫn chạy*. Sau một giây Cuebo thử bám lại khe 1. Khe 1 không bị ảnh hưởng.
 
 **Ví dụ: tai nghe.** Nhạc phát ra loa chính qua khe 1. Một interface USB nhỏ cho tai nghe
 của người vận hành là khe 2, bật **Phát nhạc**, hai kênh đặt là **Nhạc Track kênh trái** và
@@ -417,7 +418,7 @@ Dòng dưới mỗi khe cho biết khe đang làm gì:
 |---|---|---|
 | *Không có thiết bị* | Khe chưa chọn thiết bị. | Chọn một thiết bị ở **Thiết bị khe n**. |
 | *Đã kết nối · N kênh ra* | Thiết bị đang mở và phát LTC ở các kênh **LTC**, và phát nhạc ở các kênh nhạc khi **Phát nhạc** bật. | Không cần làm gì. |
-| *Nhạc đang im: thiết bị này không theo kịp khe 1 · LTC vẫn chạy* | **Phát nhạc** đang bật, nhưng thiết bị mất quá nhiều bộ đệm hay đồng hồ của nó lệch khe 1 quá xa. Sau một giây Cuebo thử lại. | Không cần làm gì: Cuebo tự thử lại. |
+| *Nhạc bị tắt tiếng: thiết bị này không theo kịp khe 1 · LTC vẫn chạy* | **Phát nhạc** đang bật, nhưng thiết bị mất quá nhiều bộ đệm hay đồng hồ của nó lệch khe 1 quá xa. Sau một giây Cuebo thử lại. | Không cần làm gì: Cuebo tự thử lại. |
 | *Chưa kết nối · lần cuối thấy với N kênh* | Thiết bị đã chạy rồi biến mất. Cuebo thử mở lại mỗi giây. Các kênh bạn đặt vẫn được giữ. | Cắm lại thiết bị, hoặc tự chọn thiết bị khác. Cuebo không bao giờ tự chọn thiết bị khác thay bạn. |
 | *Chưa kết nối* | Như trên, nhưng không có số kênh để hiện. | Như trên. |
 | *Không mở được thiết bị · Cuebo thử lại mỗi giây* | Thiết bị đã được chọn nhưng Cuebo không mở được, ví dụ vì chương trình khác đang giữ nó hoặc nó không nhận cấu hình. Cuebo thử mở lại mỗi giây. Các kênh bạn đặt vẫn được giữ. | Đóng chương trình khác, hoặc tự chọn thiết bị khác. Cuebo không bao giờ tự chọn thiết bị khác thay bạn. |
@@ -440,10 +441,11 @@ báo *Thiết bị LTC đã ngắt* cho cả hai (xem dưới).
 
 **Show Mode.** Đổi hay tắt khe 2 và 3 vẫn được phép trong Show Mode. Khi nhạc đang phát,
 Cuebo hỏi *Đổi thiết bị LTC khi đang phát?* trước, và nói rằng timecode trên thiết bị đó có
-thể ngắt trong chốc lát; nhạc ở khe 1 không bị động tới dù chọn thế nào. Bật hay tắt **Phát
-nhạc** khi nhạc đang phát thì Cuebo hỏi *Đổi nhạc trên thiết bị này khi đang phát?* trước,
-với **Đổi** và **Hủy**; nhạc trên thiết bị đó bật hoặc tắt ngay. Đổi khe 1 thì tạm dừng
-phát, như trước.
+thể ngắt trong chốc lát; nhạc ở khe 1 không bị động tới dù chọn thế nào. Với khe đang bật
+**Phát nhạc**, mọi thay đổi khi nhạc đang phát (công tắc **Phát nhạc**, **Dùng khe n**, thiết
+bị, các kênh) thì Cuebo hỏi *Đổi nhạc trên thiết bị này khi đang phát?* trước, với **Đổi** và
+**Hủy**; nhạc trên thiết bị đó bật hoặc tắt ngay. Bật hay tắt **Phát nhạc** trên một khe đang
+tắt hay chưa có thiết bị thì không hỏi. Đổi khe 1 thì tạm dừng phát, như trước.
 
 **Đo độ lệch**
 

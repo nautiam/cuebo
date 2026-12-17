@@ -385,7 +385,9 @@ slot has a device and a switch, **Use slot 2** and **Use slot 3**.
   (**Channel 1**, **Channel 2** and so on) and **Slot 2 delay (ms)** (or **Slot 3 delay
   (ms)**). Pick the device, switch the slot on, and set its channels. The channels of a device
   are remembered by its name, as for slot 1.
-  - With **Play music** off, a channel is **Mute** or **LTC**, as before.
+  - With **Play music** off, a channel is **Mute** or **LTC**, as before. Changing one keeps
+    the other channels saved for that device: the channels are saved by the device's name,
+    and shared with slot 1.
   - With **Play music** on, a channel takes any of the five sources of slot 1: **Mute**,
     **Track Audio Left**, **Track Audio Right**, **Track Audio Mono** or **LTC**. The rows
     show again what was saved for that device; a channel with nothing saved is **Mute**.
@@ -460,9 +462,11 @@ bottom bar says *LTC device disconnected* for both (below).
 **Show Mode.** Changing or switching off slot 2 or 3 is allowed in Show Mode. While the
 music plays, Cuebo asks *Change the LTC device while playing?* first and says that the
 timecode on that device may stop for a moment; the music of slot 1 is not touched either
-way. Turning **Play music** on or off while the music plays asks *Change the music on this
-device while playing?* first, with **Change** and **Cancel**; the music on that device starts
-or stops at once. Changing slot 1 pauses playback, as before.
+way. On a slot with **Play music** on, any change while the music plays (the **Play music**
+switch, **Use slot n**, the device, the channels) asks *Change the music on this device while
+playing?* first, with **Change** and **Cancel**; the music on that device starts or stops at
+once. Turning **Play music** on or off on a slot that is switched off or has no device asks
+nothing. Changing slot 1 pauses playback, as before.
 
 **Measuring the delay**
 
