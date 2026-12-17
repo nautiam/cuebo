@@ -6,4 +6,5 @@ license.workspace = true
 description = "Decodes audio files and computes waveform peaks for Cuebo."
 
 [dependencies]
+timecode = { path = "../timecode" }
 symphonia = { version = "0.6", default-features = false, features = ["wav", "pcm", "flac", "mp3", "aac", "isomp4", "ogg", "vorbis"] }

@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use cuebo_media::{MediaError, MediaInfo};
+
+use crate::media::{music_channels, MusicLayout};
 use timecode::ltc::{dbfs_to_amplitude, render_ltc};
 use timecode::FrameRate;
 
@@ -24,6 +26,8 @@ pub struct ExportJob {
     pub pre_roll_samples: u64,
     pub frame_rate: FrameRate,
     pub offset_frames: u64,
+    /// Channels of the file that carry LTC, left out of the music.
+    pub ltc_channels: Vec<u16>,
     pub layout: ExportLayout,
     pub ltc_level_dbfs: f32,
     pub out_path: PathBuf,
@@ -211,6 +215,7 @@ struct Output<W: Write + Seek> {
     layout: ExportLayout,
     frame_rate: FrameRate,
     offset_frames: u64,
+    ltc_channels: Vec<u16>,
     amplitude: f32,
     rate: u32,
     /// Engine position of the next sample: the pre-roll counts up from below zero.
@@ -277,15 +282,19 @@ impl<W: Write + Seek> Output<W> {
         Ok(())
     }
 
-    fn music(&mut self, block: &[f32], channels: usize) -> Result<(), ExportError> {
+    fn music(&mut self, block: &[f32], channels: u16) -> Result<(), ExportError> {
+        // The engine's music, mixed to mono as a Track Audio Mono channel plays it.
+        let layout = music_channels(channels, &self.ltc_channels);
+        let channels = usize::from(channels.max(1));
         for piece in block.chunks(CHUNK * channels) {
             self.write(piece.len() / channels, |i| {
                 let frame = &piece[i * channels..];
-                // The engine's mono rule: the first two channels averaged, a mono file as it is.
-                if channels > 1 {
-                    (frame[0] + frame[1]) / 2.0
-                } else {
-                    frame[0]
+                match layout {
+                    MusicLayout::Stereo(l, r) => {
+                        (frame[usize::from(l)] + frame[usize::from(r)]) / 2.0
+                    }
+                    MusicLayout::Mono(c) => frame[usize::from(c)],
+                    MusicLayout::Silent => 0.0,
                 }
             })?;
         }
@@ -314,6 +323,7 @@ fn write_export<W: Write + Seek>(
         layout: job.layout,
         frame_rate: job.frame_rate,
         offset_frames: job.offset_frames,
+        ltc_channels: job.ltc_channels.clone(),
         amplitude: if job.ltc_level_dbfs.is_finite() {
             dbfs_to_amplitude(job.ltc_level_dbfs.min(0.0))
         } else {
@@ -338,7 +348,7 @@ fn write_export<W: Write + Seek>(
         }
         let written = output
             .start(rate)
-            .and_then(|_| output.music(block, usize::from(channels.max(1))));
+            .and_then(|_| output.music(block, channels));
         if let Err(error) = written {
             failure = Some(error);
             stop.store(true, Ordering::Relaxed);
@@ -424,6 +434,7 @@ mod tests {
             pre_roll_samples: 2 * 48_000,
             frame_rate: FrameRate::F30,
             offset_frames: 3600 * 30,
+            ltc_channels: Vec::new(),
             layout,
             ltc_level_dbfs: -18.0,
             out_path: out,
@@ -635,6 +646,110 @@ mod tests {
         }
     }
 
+    // An MP3 usually starts with encoder padding that a decoder may drop or keep. The export reads
+    // the file through the same `cuebo_media::decode` the engine plays from, so whatever it keeps
+    // or drops, the music in the file is what the engine plays, and cues land where they sound.
+    #[test]
+    fn an_mp3_exports_the_music_the_engine_plays() {
+        let dir = tempfile::tempdir().unwrap();
+        let media = fixture("tone.mp3");
+        let out = dir.path().join("mp3.wav");
+        let job = job(media.clone(), out.clone(), ExportLayout::LtcLeft);
+        let done = run(&job);
+
+        let (_, _, rate) = decoded(&media);
+        let mix = mono_mix(&media);
+        assert!(!mix.is_empty(), "the decoder returned no music");
+        let pre_roll = job.pre_roll_samples as usize;
+        assert_eq!(done.sample_rate, rate);
+        assert_eq!(done.samples as usize, pre_roll + mix.len());
+
+        let written = read(&out);
+        assert_eq!(written.rate, rate);
+        let music = &written.channels[1];
+        assert_eq!(music.len(), pre_roll + mix.len());
+        assert!(music[..pre_roll].iter().all(|&s| s == 0), "silent pre-roll");
+        for (i, (&got, &want)) in music[pre_roll..].iter().zip(&mix).enumerate() {
+            assert!(
+                (got - to_i24(want)).abs() <= 1,
+                "sample {i}: {got} vs {}",
+                to_i24(want)
+            );
+        }
+    }
+
+    #[test]
+    fn an_mp3_export_starts_its_ltc_at_the_first_sample() {
+        let dir = tempfile::tempdir().unwrap();
+        let media = fixture("tone.mp3");
+        let out = dir.path().join("mp3-ltc.wav");
+        let job = job(media.clone(), out.clone(), ExportLayout::LtcLeft);
+        run(&job);
+
+        let (_, _, rate) = decoded(&media);
+        let music = mono_mix(&media).len() as u64;
+        let written = read(&out);
+        let frames = ltc_frames(&written.channels[0], rate);
+        // The first frame is the offset minus the pre-roll, as with a WAV file.
+        assert_consecutive(
+            &frames,
+            frame_of("00:59:58:00", FrameRate::F30),
+            last_frame(&job, music, rate),
+            FrameRate::F30,
+        );
+        // And the first samples are the ones the engine renders from the start of the pre-roll.
+        let pre_roll = job.pre_roll_samples as i64;
+        let mut engine = vec![0.0; 4_800];
+        render_ltc(
+            &mut engine,
+            -pre_roll,
+            job.offset_frames,
+            rate,
+            job.frame_rate,
+            dbfs_to_amplitude(job.ltc_level_dbfs),
+        );
+        for (i, (&got, &want)) in written.channels[0].iter().zip(&engine).enumerate() {
+            assert!(
+                (got - to_i24(want)).abs() <= 1,
+                "sample {i}: {got} vs {}",
+                to_i24(want)
+            );
+        }
+    }
+
+    #[test]
+    fn export_leaves_the_ltc_channel_out_of_the_music() {
+        let dir = tempfile::tempdir().unwrap();
+        let media = stereo_wav(dir.path(), 48_000, 24_000);
+        let (samples, channels, _) = decoded(&media);
+        let left: Vec<f32> = samples
+            .chunks_exact(channels)
+            .map(|frame| frame[0])
+            .collect();
+        let out = dir.path().join("left.wav");
+        let mut job = job(media, out.clone(), ExportLayout::LtcLeft);
+        job.ltc_channels = vec![1];
+        run(&job);
+
+        let music = &read(&out).channels[1];
+        let pre_roll = 2 * 48_000;
+        assert_eq!(music.len() - pre_roll, left.len());
+        for (i, (&got, &want)) in music[pre_roll..].iter().zip(&left).enumerate() {
+            assert!(
+                (got - to_i24(want)).abs() <= 1,
+                "sample {i}: {got} vs {}",
+                to_i24(want)
+            );
+        }
+
+        job.ltc_channels = vec![0, 1];
+        run(&job);
+        assert!(
+            read(&out).channels[1].iter().all(|&s| s == 0),
+            "all LTC: silent"
+        );
+    }
+
     #[test]
     fn pre_roll_wraps_past_midnight() {
         let dir = tempfile::tempdir().unwrap();
@@ -766,6 +881,7 @@ mod tests {
             layout: ExportLayout::LtcLeft,
             frame_rate: FrameRate::F30,
             offset_frames: 0,
+            ltc_channels: Vec::new(),
             amplitude: 0.5,
             rate: 0,
             position: 0,

@@ -387,18 +387,11 @@ test("every new command is called with the argument names the shell expects", ()
   const sent = calls();
   const taken = commands();
   expect(sent.get("transport_set_next")).toEqual(["endAction", "next"]);
-  // The Rust half of the LTC scan is on another branch until the two are merged: empty this then.
-  const pending = (name: string) =>
-    (name === "media_scan_ltc" && !taken.has(name)) ||
-    (name === "media_analyze" && !taken.get(name)?.includes("excludeChannels")) ||
-    notMerged(name);
-  expect(
-    [...sent.keys()]
-      .filter((name) => (name !== "media_scan_ltc" || taken.has(name)) && !notMerged(name))
-      .sort(),
-  ).toEqual([...taken.keys()].sort());
+  expect([...sent.keys()].filter((name) => !notMerged(name)).sort()).toEqual(
+    [...taken.keys()].sort(),
+  );
   for (const [name, keys] of sent) {
-    if (!pending(name)) expect({ name, keys }).toEqual({ name, keys: taken.get(name) });
+    if (!notMerged(name)) expect({ name, keys }).toEqual({ name, keys: taken.get(name) });
   }
   expect(sent.get("media_analyze")).toEqual(["excludeChannels", "path"]);
   expect(sent.get("media_scan_ltc")).toEqual(["path"]);

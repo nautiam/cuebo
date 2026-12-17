@@ -27,6 +27,9 @@ pub struct Track {
     /// `None` follows the settings.
     #[serde(default)]
     pub end_of_track: Option<EndOfTrack>,
+    /// Channels of the main media that carry LTC, left out of the music.
+    #[serde(default)]
+    pub ltc_channels: Vec<u16>,
 }
 
 /// What happens when a track plays to its end.

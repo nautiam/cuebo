@@ -98,7 +98,7 @@ impl Devices for Fake {
 
 /// Music for any engine rate, remembering the rates it was asked for.
 fn loader(rates: Arc<Mutex<Vec<u32>>>) -> Loader {
-    Arc::new(move |_: &Path, rate: u32, _: &AtomicBool| {
+    Arc::new(move |_: &Path, _: &[u16], rate: u32, _: &AtomicBool| {
         rates.lock().unwrap().push(rate);
         let len = rate as usize * 2;
         let media = Media {
@@ -128,6 +128,7 @@ fn named(id: &str) -> TrackSpec {
         pre_roll_samples: 0,
         rate: FrameRate::F30,
         offset_frames: 0,
+        ltc_channels: vec![],
     }
 }
 
@@ -272,11 +273,13 @@ fn a_new_device_decodes_the_next_track_again_at_its_rate() {
     let record = asked.clone();
     let rates: Arc<Mutex<Vec<u32>>> = Arc::default();
     let inner = loader(rates);
-    let loader: Loader = Arc::new(move |path: &Path, rate: u32, cancel: &AtomicBool| {
-        let name = path.to_string_lossy().into_owned();
-        record.lock().unwrap().push((name, rate));
-        inner(path, rate, cancel)
-    });
+    let loader: Loader = Arc::new(
+        move |path: &Path, ltc: &[u16], rate: u32, cancel: &AtomicBool| {
+            let name = path.to_string_lossy().into_owned();
+            record.lock().unwrap().push((name, rate));
+            inner(path, ltc, rate, cancel)
+        },
+    );
     let devices: Arc<dyn Devices> = fake.clone();
     let engine = Engine::start_with_devices(loader, devices, |_| {});
     let b_rates = || -> Vec<u32> {

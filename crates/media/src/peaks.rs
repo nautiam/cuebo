@@ -1,7 +1,9 @@
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
+use crate::channels::{music_channels, MusicLayout};
 use crate::decode::{decode, MediaError, MediaInfo};
+use crate::ltc::{HintFinder, LtcHint};
 
 pub const PEAK_BUCKET_FRAMES: u32 = 256;
 
@@ -34,10 +36,18 @@ impl PeakBuilder {
         }
     }
 
-    fn push(&mut self, block: &[f32], channels: u16) {
+    fn push(&mut self, block: &[f32], channels: u16, exclude: &[u16]) {
         let scale = 1.0 / channels as f32;
+        let layout = (!exclude.is_empty()).then(|| music_channels(channels, exclude));
         for frame in block.chunks_exact(channels as usize) {
-            let mono = frame.iter().sum::<f32>() * scale;
+            let mono = match layout {
+                None => frame.iter().sum::<f32>() * scale,
+                Some(MusicLayout::Stereo(l, r)) => {
+                    (frame[usize::from(l)] + frame[usize::from(r)]) / 2.0
+                }
+                Some(MusicLayout::Mono(c)) => frame[usize::from(c)],
+                Some(MusicLayout::Silent) => 0.0,
+            };
             self.low = self.low.min(mono);
             self.high = self.high.max(mono);
             self.filled += 1;
@@ -63,10 +73,71 @@ impl PeakBuilder {
     }
 }
 
-pub fn analyze(path: &Path, cancel: &AtomicBool) -> Result<(MediaInfo, Peaks), MediaError> {
+/// With `exclude` empty, every channel is in the waveform and the first seconds are searched for
+/// LTC. Otherwise the waveform is the music the engine plays without those channels.
+pub fn analyze(
+    path: &Path,
+    exclude: &[u16],
+    cancel: &AtomicBool,
+) -> Result<(MediaInfo, Peaks, Option<LtcHint>), MediaError> {
     let mut builder = PeakBuilder::new();
-    let info = decode(path, cancel, &mut |block, channels, _rate| {
-        builder.push(block, channels)
+    let mut hints = exclude.is_empty().then(HintFinder::new);
+    let info = decode(path, cancel, &mut |block, channels, rate| {
+        builder.push(block, channels, exclude);
+        if let Some(hints) = hints.as_mut() {
+            hints.push(block, channels, rate);
+        }
     })?;
-    Ok((info, builder.finish()))
+    Ok((info, builder.finish(), hints.and_then(HintFinder::finish)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ltc::tests::{music_left_ltc_right, starts_at_one_hour, SINE_AMPLITUDE};
+    use timecode::ltc::scan::MeasuredRate;
+    use timecode::FrameRate;
+
+    #[test]
+    fn analyze_hints_the_ltc_channel() {
+        let path = music_left_ltc_right("hint.wav", 48_000, 3);
+        let (info, _, hint) = analyze(&path, &[], &AtomicBool::new(false)).unwrap();
+        assert_eq!(info.channels, 2);
+        let hint = hint.expect("a hint");
+        assert_eq!(hint.channel, 1);
+        assert!(starts_at_one_hour(hint.first), "{}", hint.first);
+        assert!(!hint.drop_frame);
+        assert_eq!(hint.rate, MeasuredRate::Known(FrameRate::F25));
+        assert!(hint.fps_milli.abs_diff(25_000) <= 1, "{}", hint.fps_milli);
+    }
+
+    #[test]
+    fn analyze_without_the_ltc_channel_draws_only_music() {
+        let path = music_left_ltc_right("music.wav", 48_000, 3);
+        let (_, mixed, _) = analyze(&path, &[], &AtomicBool::new(false)).unwrap();
+        let (_, music, hint) = analyze(&path, &[1], &AtomicBool::new(false)).unwrap();
+        assert_eq!(hint, None);
+        let loudest = |peaks: &Peaks| {
+            peaks
+                .max
+                .iter()
+                .chain(&peaks.min)
+                .fold(0.0f32, |most, value| most.max(value.abs()))
+        };
+        assert!(
+            loudest(&music) <= SINE_AMPLITUDE + 1e-3,
+            "{}",
+            loudest(&music)
+        );
+        assert!(loudest(&music) > SINE_AMPLITUDE - 1e-2);
+        assert!(
+            loudest(&mixed) > SINE_AMPLITUDE + 0.05,
+            "{}",
+            loudest(&mixed)
+        );
+        assert_eq!(music.min.len(), mixed.min.len());
+
+        let (_, silent, _) = analyze(&path, &[0, 1], &AtomicBool::new(false)).unwrap();
+        assert_eq!(loudest(&silent), 0.0);
+    }
 }

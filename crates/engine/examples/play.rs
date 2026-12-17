@@ -101,7 +101,7 @@ fn main() -> Result<(), String> {
 
     // Decoded once here only to learn the file's rate and length, as the app knows them.
     let (_, info) =
-        load_media(&file, 48_000, &AtomicBool::new(false)).map_err(|e| e.to_string())?;
+        load_media(&file, &[], 48_000, &AtomicBool::new(false)).map_err(|e| e.to_string())?;
     let offset_frames = Timecode::parse(&args.offset, args.rate)
         .and_then(|tc| tc.to_frame_number(args.rate))
         .map_err(|e| format!("--offset: {e:?}"))?;
@@ -128,6 +128,7 @@ fn main() -> Result<(), String> {
             pre_roll_samples: 0,
             rate: args.rate,
             offset_frames,
+            ltc_channels: vec![],
         }),
     );
     engine.play(2);
