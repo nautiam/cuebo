@@ -5,6 +5,8 @@ import { Modal } from "../components/Modal";
 import { checkCueTypeName, type NameProblem } from "../document/cueTypes";
 import type { CueType } from "../document/model";
 import { useDocument } from "../document/store";
+import { cellProblem } from "../osc/describe";
+import { fitsCell } from "../osc/syntax";
 import "./cues.css";
 import { useUi } from "./ui";
 
@@ -217,8 +219,51 @@ function TypeRow({ type, index, first, last, autoFocus, onDelete }: TypeRowProps
           <Trash2 size={15} aria-hidden />
         </button>
       </span>
+      <OscDefault type={type} />
       <NameError problem={problem} />
     </li>
+  );
+}
+
+// The message the cues of a type send when their own is empty; read as a cue's is.
+function OscDefault({ type }: { type: CueType }) {
+  const { t } = useTranslation();
+  const [text, setText] = useState(type.osc);
+  const [tooLong, setTooLong] = useState(false);
+  useEffect(() => {
+    setText(type.osc);
+    setTooLong(false);
+  }, [type.osc]);
+  const commit = () => {
+    const kept = text.trim();
+    if (kept === type.osc) {
+      setText(type.osc);
+      return;
+    }
+    setTooLong(!fitsCell(kept));
+    if (fitsCell(kept)) store().setCueTypeOsc(type.id, kept);
+  };
+  const problem = tooLong ? t("cueList.problems.tooLong") : cellProblem(t, text);
+  return (
+    <div className="cue-type-osc">
+      <input
+        type="text"
+        value={text}
+        placeholder={t("cueTypes.defaultOsc")}
+        aria-label={t("cueTypes.oscOf", { name: type.name })}
+        aria-invalid={problem ? true : undefined}
+        onChange={(event) => setText(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") commit();
+        }}
+      />
+      {problem ? (
+        <p className="field-error" role={tooLong ? "alert" : undefined}>
+          {problem}
+        </p>
+      ) : null}
+    </div>
   );
 }
 

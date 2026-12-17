@@ -105,6 +105,15 @@
   background: var(--raised);
 }
 
+.cue-type-osc {
+  grid-column: 2 / -1;
+}
+
+.cue-type-osc input {
+  width: 100%;
+  min-width: 0;
+}
+
 .cue-type-colour {
   width: 28px;
   height: 22px;

@@ -840,3 +840,28 @@ test("the settings of a shell that knows no OSC get the defaults of it", async (
   const sent = vi.mocked(invoke).mock.calls.at(-1)?.[1] as { settings: typeof DEFAULT_SETTINGS };
   expect(sent.settings.osc.listen.port).toBe(8000);
 });
+
+test("settings from a shell that does not know the OSC columns get them, hidden, after the others", async () => {
+  const backend = new TauriBackend();
+  const old = structuredClone(DEFAULT_SETTINGS);
+  old.cues.columns = [
+    { id: "note", shown: true },
+    { id: "number", shown: false },
+    { id: "fade", shown: true },
+    { id: "trigger", shown: true },
+  ];
+  vi.mocked(invoke).mockClear().mockResolvedValueOnce(old);
+  const loaded = await backend.loadSettings();
+  expect(loaded.cues.columns).toEqual([
+    { id: "note", shown: true },
+    { id: "number", shown: false },
+    { id: "fade", shown: true },
+    { id: "trigger", shown: true },
+    { id: "osc", shown: false },
+    { id: "command", shown: false },
+  ]);
+  // One that has them is left as it is.
+  const whole = structuredClone(DEFAULT_SETTINGS);
+  vi.mocked(invoke).mockResolvedValueOnce(whole);
+  expect(await backend.loadSettings()).toBe(whole);
+});

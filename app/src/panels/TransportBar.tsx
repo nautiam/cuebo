@@ -3,6 +3,8 @@ import {
   Lock,
   Pause,
   Play,
+  Radio,
+  RadioOff,
   RotateCcw,
   Settings,
   SkipBack,
@@ -226,6 +228,7 @@ function Levels() {
   const volumeDb = dragging.volumeDb ?? saved.audioOutput.volumeDb;
   const ltcLevelDb = dragging.ltcLevelDb ?? saved.timecode.ltc.levelDb;
   const ltcMuted = saved.timecode.ltc.muted;
+  const oscMuted = saved.osc.muted;
   const off = !backend.audio;
 
   const tell = (levels: EngineLevels) => backend.audio?.setLevels(levels);
@@ -304,6 +307,23 @@ function Levels() {
           <VolumeX size={16} aria-hidden="true" />
         ) : (
           <Volume2 size={16} aria-hidden="true" />
+        )}
+      </button>
+      <button
+        type="button"
+        className="icon-button"
+        aria-label={t("transport.muteOsc")}
+        title={t("transport.muteOsc")}
+        aria-pressed={oscMuted}
+        disabled={off}
+        onClick={() =>
+          void updateSection("osc", { muted: !useSettings.getState().settings.osc.muted })
+        }
+      >
+        {oscMuted ? (
+          <RadioOff size={16} aria-hidden="true" />
+        ) : (
+          <Radio size={16} aria-hidden="true" />
         )}
       </button>
     </div>

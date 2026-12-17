@@ -206,6 +206,7 @@ test("the Cues section comes first and shows every option with its saved value",
     "Backup",
     "Audio Output",
     "Timecode",
+    "OSC",
     "Language",
   ]);
   expect(dialog.getByRole("tab", { name: "Cues" }).getAttribute("aria-selected")).toBe("true");
@@ -318,6 +319,8 @@ test("columns can be ticked and reordered; Reset Order and Reset Widths each lea
     { id: "note", shown: true },
     { id: "fade", shown: false },
     { id: "trigger", shown: false },
+    { id: "osc", shown: false },
+    { id: "command", shown: false },
   ]);
   await app.user.click(dialog.getByRole("button", { name: "Reset Order" }));
   let cues = (await saved(backend)).cues;
@@ -326,6 +329,8 @@ test("columns can be ticked and reordered; Reset Order and Reset Widths each lea
     { id: "fade", shown: false },
     { id: "note", shown: true },
     { id: "trigger", shown: false },
+    { id: "osc", shown: false },
+    { id: "command", shown: false },
   ]);
   expect(cues.columnWidths).toEqual({ note: 120 });
   await app.user.click(dialog.getByRole("button", { name: "Reset Widths" }));

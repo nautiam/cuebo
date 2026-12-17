@@ -872,6 +872,7 @@ dependencies = [
  "cuebo-engine",
  "cuebo-exchange",
  "cuebo-media",
+ "cuebo-osc",
  "cuebo-project",
  "keepawake",
  "serde",

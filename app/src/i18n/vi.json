@@ -37,7 +37,9 @@
       "tooLong": "Tên dài tối đa 40 ký tự.",
       "duplicate": "Đã có một loại cue khác mang tên này."
     },
-    "unlockToDelete": "Mở khóa {{name}} để xóa"
+    "unlockToDelete": "Mở khóa {{name}} để xóa",
+    "defaultOsc": "OSC mặc định",
+    "oscOf": "OSC mặc định của {{name}}"
   },
   "timeline": {
     "label": "Dạng sóng",
@@ -93,7 +95,8 @@
     "db": "{{value}} dB",
     "showMode": "Show Mode",
     "showModeOn": "Show Mode đang bật. Tắt nó để sửa.",
-    "showModeOff": "Bật Show Mode: khóa mọi thứ làm đổi dự án"
+    "showModeOff": "Bật Show Mode: khóa mọi thứ làm đổi dự án",
+    "muteOsc": "Tắt OSC"
   },
   "project": {
     "untitled": "Chưa đặt tên",
@@ -287,7 +290,8 @@
         "running": "Đang gửi",
         "failed": "Không gửi được"
       }
-    }
+    },
+    "osc": "OSC"
   },
   "dialogs": {
     "projectFilter": "Dự án Cuebo",
@@ -319,13 +323,15 @@
       "fadeFormat": "Viết fade dạng 2, 1/2 hoặc +.",
       "fadeRange": "Fade dài tối đa 3600 giây.",
       "locked": "Loại của cue này đã khóa.",
-      "trigDelay": "Ghi độ trễ bằng giây, từ 0 đến 3600."
+      "trigDelay": "Ghi độ trễ bằng giây, từ 0 đến 3600.",
+      "tooLong": "Tối đa 512 ký tự"
     },
     "trigger": {
       "tc": "TC",
       "withPrevious": "F/O With",
       "afterPrevious": "F/O After"
-    }
+    },
+    "fromType": "Từ loại cue của nó"
   },
   "goToCue": {
     "title": "Tới cue",
@@ -606,5 +612,74 @@
     "in": "IN",
     "chasing": "Đang chạy theo",
     "stopChasing": "Thôi chạy theo"
+  },
+  "osc": {
+    "problem": "Ký tự {{at}}: {{message}}",
+    "errors": {
+      "TooLong": "văn bản dài hơn 512 ký tự",
+      "Empty": "không có gì để gửi",
+      "UnclosedName": "dấu [ không có dấu ] đóng",
+      "EmptyName": "tên giữa [ và ] đang trống",
+      "MissingAddress": "sau tên phải có địa chỉ bắt đầu bằng /",
+      "BadAddress": "địa chỉ phải bắt đầu bằng /",
+      "AddressTooLong": "địa chỉ dài hơn 256 byte",
+      "TooManyArgs": "có hơn 16 tham số",
+      "UnclosedString": "dấu nháy chưa đóng",
+      "BadEscape": "sau \\ chỉ được là \\ hoặc \"",
+      "TextAfterString": "có chữ dính ngay sau dấu nháy đóng, không có khoảng trắng",
+      "StrayQuote": "có dấu nháy ở giữa một từ",
+      "StringTooLong": "một chuỗi dài hơn 256 byte",
+      "NulChar": "có ký tự không gửi được",
+      "BadNumber": "trông như số nhưng không phải số (dùng dấu chấm: 1.5)",
+      "NumberOutOfRange": "số quá lớn",
+      "PacketTooLong": "thông điệp sẽ dài hơn 1024 byte"
+    },
+    "out": "OSC ra",
+    "in": "OSC vào",
+    "send": "Gửi OSC",
+    "sendHint": "Lúc đầu tắt. Khi tắt thì không gửi gì, dù cue có gì.",
+    "noDestinations": "Chưa có đích nào. Thêm một đích để gửi thông điệp của cue.",
+    "destinationOf": "Đích {{n}}",
+    "name": "Tên",
+    "host": "Địa chỉ IP",
+    "port": "Cổng",
+    "interface": "Giao diện mạng",
+    "offset": "Offset (ms)",
+    "add": "Thêm đích",
+    "remove": "Xóa {{name}}",
+    "limit": "Tối đa {{max}} đích.",
+    "nameErrors": {
+      "empty": "Hãy đặt tên cho đích",
+      "taken": "Đã có đích khác tên này",
+      "brackets": "Tên không được chứa [ hay ]"
+    },
+    "hostError": "Nhập địa chỉ IPv4, ví dụ 192.168.1.50",
+    "portError": "Cổng là số từ 1 đến 65535",
+    "sameAsListen": "Đây là nơi Cuebo đang nghe: nó sẽ nghe lại chính thông điệp của mình",
+    "listenSameAsDestination": "Có đích gửi tới địa chỉ và cổng này: nó sẽ nghe lại ở đây",
+    "listen": "Nghe lệnh",
+    "listenInterface": "Nghe trên",
+    "thisComputerOnly": "Chỉ máy này",
+    "listenPort": "Cổng nghe",
+    "allowed": "Máy được phép gửi",
+    "allowedHint": "Địa chỉ IPv4, cách nhau bằng dấu phẩy. Để trống: nhận lệnh từ mọi máy tới được giao diện đã chọn ở trên.",
+    "allowedError": "Mỗi máy gửi phải là địa chỉ IPv4, ví dụ 192.168.1.50",
+    "state": {
+      "off": "Tắt",
+      "sending": "Đang gửi",
+      "failed": "Lỗi",
+      "listening": "Đang nghe"
+    },
+    "outCounts": "Đã gửi {{sent}}, chưa gửi được {{missed}}",
+    "inCounts": "Đã nhận {{received}}, bỏ {{dropped}}",
+    "lastCommand": "Lệnh cuối: {{command}}",
+    "inProblems": {
+      "portInUse": "Cổng {{port}} đang bận",
+      "inputInterface": "Không có giao diện mạng này"
+    },
+    "sendsTo": "Dự án này gửi OSC tới {{names}}",
+    "cueNotFound": "Không có cue {{cue}} trên track này",
+    "trackNotFound": "Không có track {{track}}",
+    "removeButton": "Xóa"
   }
 }

@@ -15,6 +15,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use timecode::FrameRate;
 
 use crate::awake::Awake;
+use crate::osc_in::{self, OscIn, OscPayload};
 use crate::settings::{self, ArtnetMode, Settings};
 
 /// What the shell asks of the engine, so the settings logic can be tested on a fake one.
@@ -118,6 +119,9 @@ pub struct StatusPayload {
     pub mtc: OutputPayload,
     pub artnet: OutputPayload,
     pub virtual_midi: bool,
+    /// Only the shell knows it: the engine's own status has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub osc: Option<OscPayload>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -227,6 +231,7 @@ pub fn status_payload(status: &EngineStatus) -> StatusPayload {
         mtc: output_payload(&status.mtc),
         artnet: output_payload(&status.artnet),
         virtual_midi: status.virtual_midi,
+        osc: None,
     }
 }
 
@@ -346,6 +351,7 @@ pub struct AudioHost {
     /// Whether the machine is kept awake, told to the thread that asks the system.
     awake: Mutex<(bool, mpsc::Sender<bool>)>,
     emit_status: OnceLock<Box<dyn Fn(StatusPayload) + Send + Sync>>,
+    osc_in: OscIn,
 }
 
 #[derive(Default)]
@@ -377,7 +383,12 @@ impl AudioHost {
             artnet_problem: Mutex::new(None),
             awake: Mutex::new((false, tell)),
             emit_status: OnceLock::new(),
+            osc_in: OscIn::default(),
         }
+    }
+
+    pub fn osc_in(&self) -> &OscIn {
+        &self.osc_in
     }
 
     fn engine(&self) -> Option<Arc<dyn EngineControl>> {
@@ -408,6 +419,7 @@ impl AudioHost {
                 message: Some(why),
             };
         }
+        payload.osc = Some(self.osc_in.payload());
         payload
     }
 
@@ -477,6 +489,7 @@ impl AudioHost {
 
     /// Stops the engine, so no sound thread outlives the window.
     pub fn shutdown(&self) {
+        self.osc_in.stop();
         let engine = self
             .engine
             .write()
@@ -512,6 +525,8 @@ pub fn apply(host: &AudioHost, before: Option<&Settings>, after: &Settings) {
         return;
     };
     let output = &after.audio_output;
+    host.osc_in
+        .apply(&after.osc.listen, &osc_in::interface_address);
     let device_changed = before.map(|b| &b.audio_output.device) != Some(&output.device);
     let routes_changed = before.map(|b| &b.audio_output.routes) != Some(&output.routes);
     if routes_changed {
@@ -567,6 +582,18 @@ pub fn start(app: &AppHandle, settings: Settings) {
     host.on_status_change(Box::new(move |payload| {
         let _ = emitter.emit("engine://status", payload);
     }));
+    let told = app.clone();
+    let heard = app.clone();
+    host.osc_in().connect(
+        Box::new(move |command| {
+            let _ = heard.emit("osc://command", command);
+        }),
+        Box::new(move || {
+            if let Some(host) = told.try_state::<AudioHost>() {
+                let _ = told.emit("engine://status", host.status());
+            }
+        }),
+    );
     app.manage(host);
     let starting = app.clone();
     // Opening the device takes a moment; the window does not wait for it.

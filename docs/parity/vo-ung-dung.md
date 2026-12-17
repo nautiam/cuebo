@@ -13,8 +13,9 @@ Nguồn:
 - [cues]: https://cuepoints.com/docs/cues
 - [timecode]: https://cuepoints.com/docs/timecode
 - [home]: https://cuepoints.com
+- [osc]: tài liệu OSC của CuePoints, đọc cho kế hoạch 11 (địa chỉ trang chưa được ghi lại ở đây)
 
-Chưa đọc: templates, audio-output, osc, recording, collaboration, licences, importing. Đọc khi làm kế hoạch có tính năng tương ứng.
+Chưa đọc: templates, audio-output, recording, collaboration, licences, importing. Đọc khi làm kế hoạch có tính năng tương ứng.
 
 ## Màn hình khởi động và dự án
 
@@ -107,6 +108,22 @@ Chưa đọc: templates, audio-output, osc, recording, collaboration, licences, 
 | Vào và ra bật cùng lúc, chuyển tiếp đồng hồ | Có [timecode] | Dự kiến: ra luôn tạo từ vị trí của Cuebo, nên làm cầu nối được; không dùng chung một cổng MIDI cho vào và ra | về sau |
 | Frame rate của track phải trùng máy gửi | Có [timecode] | Dự kiến: khác thì vẫn chạy theo và báo, không tự đổi rate | về sau |
 | Phát nhạc theo timecode vào, mất tín hiệu, nhảy timecode, đổi track theo timecode | Không nêu | Dự kiến, giả định: Chase là lựa chọn của người dùng; lệch quá 2 khung thì nhảy lại, không đổi tốc độ nhạc; mất tín hiệu thì chạy đà 10 khung (0 đến 250) rồi dừng; không tự đổi track | giả định |
+
+## OSC
+
+| Hành vi | CuePoints | Cuebo | Trạng thái |
+|---|---|---|---|
+| Cột OSC và COMMAND trong bảng cue, tùy chọn | Có [cues] [osc] | Có, tắt sẵn; OSC là một thông điệp, COMMAND là chữ tự do cho bàn nhận | giống |
+| Cuebo chạy COMMAND | Không: là chữ cho bàn nhận [osc] | Không; đi theo file CSV và dùng được qua `{Command}` | giống |
+| Thông điệp OSC mặc định theo loại cue, ô của cue thay thế khi không trống | Có [osc] | Có: dòng "OSC mặc định" của loại cue, hiện mờ trong ô OSC rỗng | giống |
+| Chỗ giữ chỗ trong thông điệp: CueID, CueType, CueLabel, Command, Note, PositionSeconds, PositionHHMMSSFF, Fade, OutFade | Có, không phân biệt hoa thường [osc] | Có; chữ thành một tham số chuỗi, trong địa chỉ thì khoảng trắng và dấu nháy thành `_`, số luôn là float, thiếu fade là `0.0` | giả định |
+| Số đích OSC ra | Năm kết nối [osc] | Tối đa 5 đích có tên (tên, địa chỉ IPv4, cổng, giao diện mạng, offset ms); `[tên]` đầu thông điệp chọn đích | giống |
+| Cue gửi thông điệp khi nhạc tới | Có [osc] | Có, đúng lúc nghe thấy; tua vượt qua thì không gửi, tua lùi từ nửa giây trở lên thì gửi lại | giả định |
+| Gửi OSC | Không nêu | Tắt sẵn, nằm trong cài đặt của máy; mở dự án có OSC lúc bật thì báo đích | giả định |
+| Lệnh OSC vào | Có, tiền tố `/cuepoints/`, các nhóm transport, cue, track, volume, loop, recording, label, system [osc] | Tiền tố `/cuebo/`, các nhóm transport, cue, track và chase; không có volume, loop, recording, label, system | khác có chủ ý |
+| Nghe lệnh | Không nêu | Tắt sẵn; lúc đầu chỉ 127.0.0.1, cổng 8000, danh sách máy được phép, tối đa 50 lệnh mỗi giây mỗi địa chỉ | giả định |
+| Giao thức và phản hồi | Không nêu | Chỉ UDP; không gửi gì trả lại | giả định |
+| Trạng thái trong bản dựng | | Giao diện đã có; lõi gửi và vỏ nghe chưa có | về sau |
 
 ## Phím tắt trong phạm vi
 

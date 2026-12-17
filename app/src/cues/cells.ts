@@ -3,9 +3,11 @@ import { trackCues } from "../document/cueQueries";
 import { parseCueNumber, parseFade, parseRenumber } from "../document/cueText";
 import { MAX_TRIGGER_DELAY_SECONDS } from "../document/followers";
 import { useDocument } from "../document/store";
+import { fitsCell } from "../osc/syntax";
 import { type CueCell, useCueSession } from "./session";
 
-export type CellProblem = "number" | "fadeFormat" | "fadeRange" | "trigDelay" | "locked";
+export type CellProblem =
+  "number" | "fadeFormat" | "fadeRange" | "trigDelay" | "locked" | "tooLong";
 export type CellMove = "next" | "previous" | "up" | "down";
 
 /** The cells a person can type in, left to right. */
@@ -83,6 +85,14 @@ export function commitCell(cueId: string, cell: CueCell, text: string): CellProb
     case "note":
       store.updateCue(cueId, { note: text.trim() });
       return null;
+    case "osc":
+    case "command": {
+      const kept = text.trim();
+      if (!fitsCell(kept)) return "tooLong";
+      if (cell === "osc") store.setCueOsc(cueId, kept);
+      else store.setCueCommand(cueId, kept);
+      return null;
+    }
     case "fade": {
       const fade = parseFade(text);
       if (!fade.ok) return fade.error === "range" ? "fadeRange" : "fadeFormat";
