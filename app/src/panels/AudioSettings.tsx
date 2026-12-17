@@ -80,7 +80,10 @@ export function AudioSettings() {
       setDevices([]);
     }
   }, [audio]);
-  useEffect(() => void refresh(), [refresh]);
+  const slotState = status?.musicSlot?.state;
+  // Read again when slot 1's device goes or comes back, so the list agrees with the line below.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: slotState is the trigger
+  useEffect(() => void refresh(), [refresh, slotState]);
 
   const open = status?.device ?? null;
   const routing = open ? routingFor(output.routes, open) : [];
@@ -103,8 +106,17 @@ export function AudioSettings() {
     audio?.setLevels({ volumeDb: 0, ltcLevelDb: ltc.levelDb, ltcMuted: ltc.muted });
   };
 
+  const slot = status?.musicSlot;
   let line: { text: string; title?: string } | null = null;
-  if (open) {
+  if (slot && slot.state !== "running") {
+    const text =
+      slot.state !== "notConnected"
+        ? t(`settings.audio.waiting.${slot.state}`)
+        : slot.wanted === null
+          ? t("settings.audio.waiting.systemDefault")
+          : t("settings.audio.waiting.notConnected", { name: slot.wanted });
+    line = { text, title: status?.problem?.message };
+  } else if (open) {
     line = {
       text: t("settings.audio.inUse", {
         name: open.name,

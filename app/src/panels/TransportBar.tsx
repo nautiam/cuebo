@@ -197,7 +197,7 @@ export function TransportBar() {
       ) : null}
       <Levels />
       <MusicMeter />
-      <EngineNotice engine={engine} />
+      <EngineNotice engine={engine} playing={playing} />
       <LtcSlotNotice />
       <TimecodeInNotice />
     </>
@@ -222,20 +222,24 @@ const NOTICES = {
   media: "transport.media",
 } as const;
 
-function EngineNotice({ engine }: { engine: TransportState["engine"] }) {
+function EngineNotice({ engine, playing }: { engine: TransportState["engine"]; playing: boolean }) {
   const { t } = useTranslation();
   const problem = useEngineStatus((state) => state.status?.problem ?? null);
+  const waiting = useEngineStatus((state) => state.status?.musicSlot?.state === "notConnected");
   let key: string | null = null;
   if (engine === "mock") key = "transport.noEngine";
+  else if (waiting) key = playing ? "transport.deviceGonePlaying" : "transport.deviceGoneStopped";
   else if (problem?.code === "media") key = NOTICES.media;
   // No device and no problem is the engine still opening one (at start-up, or between losing a
   // device and saying so): only a reported problem is told.
   else if (engine === "none" && problem) key = NOTICES[problem.code];
   if (!key) return null;
+  const alert = engine !== "mock" && waiting;
   return (
     <span
-      className="transport-notice"
+      className={alert ? "transport-notice transport-notice-alert" : "transport-notice"}
       data-testid="transport-notice"
+      role={alert ? "alert" : undefined}
       title={engine === "mock" ? undefined : (problem?.message ?? undefined)}
     >
       {t(key)}

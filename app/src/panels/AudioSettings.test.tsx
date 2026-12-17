@@ -235,6 +235,47 @@ test("has no routing table without a device", async () => {
   expect(dialog.getByText("No audio device: playing silently")).toBeTruthy();
 });
 
+test("slot 1 says what Cuebo waits for while its device is away, and the saved name stays", async () => {
+  const away = (musicSlot: NonNullable<EngineStatus["musicSlot"]>): EngineStatus => ({
+    ...RUNNING,
+    device: null,
+    problem: { code: "deviceLost", message: "the device went away" },
+    musicSlot,
+  });
+  const backend = new EngineBackend();
+  const { dialog } = await openAudio(
+    backend,
+    away({ state: "notConnected", wanted: "Old DAC", lastChannels: 2 }),
+    { device: "Old DAC" },
+  );
+  await waitFor(() => expect(deviceSelect(dialog).options).toHaveLength(4));
+  expect(deviceSelect(dialog).value).toBe("Old DAC");
+  expect(optionTexts(deviceSelect(dialog))).toContain("Old DAC (not connected)");
+  const line = dialog.getByText("Not connected · waiting for Old DAC");
+  expect(line.getAttribute("title")).toBe("the device went away");
+  expect(dialog.queryByText("Audio device disconnected: paused")).toBeNull();
+
+  const show = (status: EngineStatus) => act(() => useEngineStatus.setState({ status }));
+  show(away({ state: "notConnected", wanted: null, lastChannels: 2 }));
+  expect(dialog.getByText("Not connected · waiting for an output device")).toBeTruthy();
+  show(away({ state: "failed", wanted: "Old DAC", lastChannels: 2 }));
+  expect(
+    dialog.getByText("Could not open the device · Cuebo tries again every second"),
+  ).toBeTruthy();
+  show(away({ state: "noDevice", wanted: null, lastChannels: null }));
+  expect(dialog.getByText("No audio device · Cuebo opens one when it is plugged in")).toBeTruthy();
+  // Back: the line names the open device, and the list is read again, so it agrees.
+  const asked = backend.asked;
+  backend.deviceList = [...backend.deviceList, { name: "Old DAC", channels: 2, isDefault: false }];
+  const back = { ...RUNNING, device: { name: "Old DAC", channels: 2, sampleRate: 48000 } };
+  show({ ...back, musicSlot: { state: "running", wanted: "Old DAC", lastChannels: 2 } });
+  expect(dialog.getByText("In use: Old DAC, 2 channels, 48000 Hz")).toBeTruthy();
+  await waitFor(() => expect(optionTexts(deviceSelect(dialog))).toContain("Old DAC (2 ch)"));
+  expect(optionTexts(deviceSelect(dialog))).not.toContain("Old DAC (not connected)");
+  expect(backend.asked).toBe(asked + 1);
+  expect(saved().device).toBe("Old DAC");
+});
+
 // The file is at 0 dB already, so the shell sees no change and sends nothing.
 test("Restore Defaults puts the engine back at 0 dB after a level OSC set", async () => {
   const backend = new EngineBackend();

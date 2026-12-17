@@ -97,6 +97,8 @@
     "noDevice": "No audio device: playing silently",
     "deviceOpen": "Cannot open the audio device: playing silently",
     "deviceLost": "Audio device disconnected: paused",
+    "deviceGonePlaying": "Audio device disconnected: music is silent, timecode runs on",
+    "deviceGoneStopped": "Audio device disconnected: plays again when it is back",
     "ltcLost": "LTC device disconnected",
     "media": "Cannot play this track's audio file",
     "volume": "Music volume",
@@ -312,6 +314,12 @@
       "device": "Output device",
       "systemDefault": "System default",
       "deviceOption": "{{name}} ({{channels}} ch)",
+      "waiting": {
+        "notConnected": "Not connected · waiting for {{name}}",
+        "systemDefault": "Not connected · waiting for an output device",
+        "failed": "Could not open the device · Cuebo tries again every second",
+        "noDevice": "No audio device · Cuebo opens one when it is plugged in"
+      },
       "notConnected": "{{name}} (not connected)",
       "refresh": "Refresh",
       "inUse": "In use: {{name}}, {{channels}} channels, {{rate}} Hz",
