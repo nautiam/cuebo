@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { forgetVideoDurations, setVideoProbe, useVideoDuration } from "./videoDuration";
 
 interface Probe {
@@ -14,6 +14,8 @@ beforeEach(() => {
   probes = [];
   setVideoProbe(() => {
     const video = document.createElement("video");
+    // jsdom has no media loading.
+    video.load = () => {};
     probes.push({
       video,
       get url() {
@@ -69,4 +71,38 @@ test("no address yet reads nothing, and a new address for the same file reads ag
   expect(probes).toHaveLength(2);
   loaded(probes[1], 30);
   expect(result.current).toBe(30);
+});
+
+test("a probe stops its load when done, and gives up after 10 s", () => {
+  vi.useFakeTimers();
+  try {
+    const read = renderHook(() => useVideoDuration("/v/slow.mp4", "media://slow"));
+    const probe = probes[0];
+    if (!probe) throw new Error("no probe");
+    const load = vi.spyOn(probe.video, "load").mockImplementation(() => {});
+    act(() => {
+      vi.advanceTimersByTime(9_999);
+    });
+    expect(probe.url).toBe("media://slow");
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    // The address is taken away and the load stopped, so the element can go.
+    expect(probe.video.hasAttribute("src")).toBe(false);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(read.result.current).toBeNull();
+    // Metadata that comes too late is not taken.
+    loaded(probe, 30);
+    expect(read.result.current).toBeNull();
+
+    const quick = renderHook(() => useVideoDuration("/v/quick.mp4", "media://quick"));
+    const second = probes[1];
+    if (!second) throw new Error("no probe");
+    const stop = vi.spyOn(second.video, "load").mockImplementation(() => {});
+    loaded(second, 8);
+    expect(quick.result.current).toBe(8);
+    expect(stop).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });

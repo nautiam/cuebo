@@ -172,3 +172,97 @@ test("a track with no video says so", async () => {
   await showLanes();
   expect(screen.getByTestId("lineup-lanes").textContent).toBe("No video on this track");
 });
+
+// Two tracks, each with a video on slot 1; the first is selected.
+async function showTwo() {
+  const doc: ProjectDocument = sampleProject(["/music/one.wav", "/music/two.wav"]);
+  doc.tracks.forEach((track, index) => {
+    track.media = { ...track.media, aux1: video(`/video/${index}.mp4`, 1) };
+  });
+  await boot(new MemoryBackend(), "en");
+  act(() => {
+    useDocument.getState().reset(doc, true);
+    useDocument.getState().selectTrack(doc.tracks[0]?.id ?? null);
+  });
+  const view = render(<Timeline positionSamples={0} onSeek={vi.fn()} />);
+  await screen.findByTestId("timeline-wave");
+  const offsets = () =>
+    useDocument.getState().document.tracks.map((t) => t.media.aux1?.offsetSeconds);
+  return { doc, view, offsets };
+}
+
+test("a track chosen during a drag ends it: nothing is written to either track", async () => {
+  const { doc, offsets } = await showTwo();
+  fireEvent.pointerDown(bar("aux1"), { button: 0, clientX: 100 });
+  fireEvent.pointerMove(window, { clientX: 140 });
+  act(() => useDocument.getState().selectTrack(doc.tracks[1]?.id ?? null));
+  // The second track's bar shows its own offset, not the dragged one.
+  const second = await screen.findByTestId("lineup-bar-aux1");
+  expect(px(second, "left")).toBeCloseTo(1 * (48000 / 3600), 3);
+  fireEvent.pointerMove(window, { clientX: 180 });
+  fireEvent.pointerUp(window, { clientX: 180 });
+  expect(offsets()).toEqual([1, 1]);
+  expect(useDocument.getState().canUndo).toBe(false);
+});
+
+test("Show Mode turned on during a drag ends it, and nothing is written", async () => {
+  await showLanes({ aux1: video("/video/a.mp4", 1) });
+  fireEvent.pointerDown(bar("aux1"), { button: 0, clientX: 100 });
+  fireEvent.pointerMove(window, { clientX: 140 });
+  const dragged = px(bar("aux1"), "left");
+  act(() => useShowMode.setState({ on: true }));
+  // The bar is back where the offset is at once, not where the pointer took it.
+  expect(px(bar("aux1"), "left")).toBeCloseTo(dragged - 40, 3);
+  fireEvent.pointerMove(window, { clientX: 180 });
+  expect(px(bar("aux1"), "left")).toBeCloseTo(dragged - 40, 3);
+  fireEvent.pointerUp(window, { clientX: 180 });
+  expect(offset("aux1")).toBe(1);
+  expect(useDocument.getState().canUndo).toBe(false);
+});
+
+test("Line-Up turned off during a drag ends it, and nothing is written", async () => {
+  await showLanes({ aux1: video("/video/a.mp4", 1) });
+  fireEvent.pointerDown(bar("aux1"), { button: 0, clientX: 100 });
+  fireEvent.pointerMove(window, { clientX: 140 });
+  act(() => useLineUp.setState({ on: false }));
+  fireEvent.pointerUp(window, { clientX: 140 });
+  expect(offset("aux1")).toBe(1);
+});
+
+test("a timeline taken away during a drag lets go of the pointer and of Escape", async () => {
+  const { view } = await showTwo();
+  const later = vi.fn();
+  fireEvent.pointerDown(bar("aux1"), { button: 0, clientX: 100 });
+  fireEvent.pointerMove(window, { clientX: 140 });
+  view.unmount();
+  window.addEventListener("keydown", later);
+  fireEvent.keyDown(window, { key: "Escape" });
+  window.removeEventListener("keydown", later);
+  // Escape is no longer taken by a drag that is gone.
+  expect(later).toHaveBeenCalled();
+  fireEvent.pointerUp(window, { clientX: 140 });
+  expect(useDocument.getState().document.tracks[0]?.media.aux1?.offsetSeconds).toBe(1);
+  expect(useDocument.getState().canUndo).toBe(false);
+});
+
+test("an offset off the frame grid stays put until the pointer really moves", async () => {
+  // 1.0105 s is on no frame at 30 fps.
+  await showLanes({ aux1: video("/video/a.mp4", 1.0105) });
+  fireEvent.pointerDown(bar("aux1"), { button: 0, clientX: 100 });
+  fireEvent.pointerMove(window, { clientX: 100 });
+  fireEvent.pointerMove(window, { clientX: 102 });
+  fireEvent.pointerUp(window, { clientX: 102 });
+  expect(offset("aux1")).toBe(1.0105);
+  expect(useDocument.getState().canUndo).toBe(false);
+});
+
+test("a zoom during a drag keeps the scale the drag started with", async () => {
+  await showLanes({ aux1: video("/video/a.mp4", 1) });
+  fireEvent.pointerDown(bar("aux1"), { button: 0, clientX: 100 });
+  fireEvent.pointerMove(window, { clientX: 120 });
+  fireEvent.wheel(screen.getByTestId("timeline-wave"), { deltaY: -500, altKey: true, clientX: 0 });
+  fireEvent.pointerMove(window, { clientX: 140 });
+  fireEvent.pointerUp(window, { clientX: 140 });
+  // 40 px at 3600 samples a pixel, as when the drag began: 3 s.
+  expect(offset("aux1")).toBeCloseTo(4, 9);
+});

@@ -24,15 +24,22 @@ function put(path: string, known: Known): void {
   useDurations.setState((state) => ({ byPath: { ...state.byPath, [path]: known } }));
 }
 
+/** A file that has given no length by then is taken to have none. */
+const PROBE_TIMEOUT_MS = 10_000;
+
 function probe(path: string, url: string): void {
   put(path, { url, seconds: null });
   const video = makeProbe();
   const finish = (seconds: number | null) => {
+    clearTimeout(timer);
     video.removeEventListener("loadedmetadata", onLoaded);
     video.removeEventListener("error", onError);
     video.removeAttribute("src");
+    // Without a src, load() stops the fetch under way, so the element can be let go.
+    video.load();
     if (useDurations.getState().byPath[path]?.url === url) put(path, { url, seconds });
   };
+  const timer = setTimeout(() => finish(null), PROBE_TIMEOUT_MS);
   const onLoaded = () => {
     const seconds = video.duration;
     // A stream that never ends reports Infinity.
