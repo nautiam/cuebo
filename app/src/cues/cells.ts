@@ -73,7 +73,7 @@ export function isSkipped(cueId: string, cell: CueCell): boolean {
 /** Whether moving `cueId` by `delta` would carry one of its followers past `maxFrame`. */
 function pushesFollowerPastEnd(cueId: string, delta: number, maxFrame: number): boolean {
   const before = useDocument.getState().document;
-  const after = resolveFollowers(before, moveCues(before, [cueId], delta, maxFrame));
+  const after = resolveFollowers(before, moveCues(before, [cueId], delta, null));
   const old = new Map(before.cues.map((cue) => [cue.id, cue.frame]));
   // Only a cue pushed later counts, so a follower already past the end can still be pulled back.
   return after.cues.some(

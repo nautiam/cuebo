@@ -38,11 +38,13 @@ async function showTimeline(doc: ProjectDocument = sampleProject(["/music/song.w
   return { onSeek, wave };
 }
 
-test("a click seeks to the nearest frame boundary", async () => {
+test("a click seeks to the nearest frame boundary; dragging on the ruler scrubs", async () => {
   const { onSeek, wave } = await showTimeline();
   fireEvent.pointerDown(wave, { button: 0, clientX: 101 });
+  fireEvent.pointerUp(window, { clientX: 101 });
   // 363600 samples is 227.25 frames in.
   expect(onSeek).toHaveBeenLastCalledWith(363200);
+  fireEvent.pointerDown(screen.getByTestId("timeline-ruler"), { button: 0, clientX: 101 });
   fireEvent.pointerMove(window, { clientX: 400 });
   expect(onSeek).toHaveBeenLastCalledWith(1440000);
   fireEvent.pointerMove(window, { clientX: 5000 });
@@ -61,6 +63,7 @@ test("a click in the pre-roll seeks before the start of the audio", async () => 
   if (track) track.preRollSeconds = 5;
   const { onSeek, wave } = await showTimeline(doc);
   fireEvent.pointerDown(wave, { button: 0, clientX: 0 });
+  fireEvent.pointerUp(window, { clientX: 0 });
   expect(onSeek).toHaveBeenLastCalledWith(-240000);
 });
 
@@ -96,6 +99,7 @@ test("dragging the overview box scrolls the view", async () => {
   fireEvent.pointerUp(window, { clientX: 300 });
   expect(box.style.left).toBe("200px");
   fireEvent.pointerDown(wave, { button: 0, clientX: 0 });
+  fireEvent.pointerUp(window, { clientX: 0 });
   expect(onSeek).toHaveBeenLastCalledWith(720000);
 });
 
@@ -136,6 +140,7 @@ test("wheel events that arrive before the next paint add up", async () => {
   });
   // Three steps of e: 3600 / e^3 samples per pixel, so 800 px in is 143389 samples.
   fireEvent.pointerDown(wave, { button: 0, clientX: 800 });
+  fireEvent.pointerUp(window, { clientX: 800 });
   expect(onSeek).toHaveBeenLastCalledWith(144000);
 });
 

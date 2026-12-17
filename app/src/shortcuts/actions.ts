@@ -3,7 +3,7 @@ import { selectedTrackBounds } from "../cues/bounds";
 import { dropCue } from "../cues/drop";
 import { activeCue, beginEdit, type CueCell, useCueSession } from "../cues/session";
 import { dropSlots, nextCueIndex, trackCues } from "../document/cueQueries";
-import { editableCueIds, groupDelta } from "../document/cues";
+import { editableCueIds, moveDelta } from "../document/cues";
 import { useDocument } from "../document/store";
 import { useUi } from "../panels/ui";
 import { useSession } from "../project/session";
@@ -52,7 +52,7 @@ function nudgeCues(reach: Reach, direction: 1 | -1, size: Size): void {
   const chosen = new Set(ids);
   const moving = store.document.cues.filter((cue) => chosen.has(cue.id));
   const step = direction * stepFrames(size, at.bounds.track.frameRate);
-  const delta = moving.length > 0 ? groupDelta(moving, step, at.bounds.maxFrame) : step;
+  const delta = moving.length > 0 ? moveDelta(store.document, ids, step, at.bounds.maxFrame) : step;
   if (moving.length > 0) store.moveCues(ids, delta, at.bounds.maxFrame);
   at.seekFrame(at.frame + delta);
 }
