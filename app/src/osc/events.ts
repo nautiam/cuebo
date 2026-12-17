@@ -7,7 +7,7 @@ import { parseCell } from "./syntax";
 /**
  * The messages a track sends, in time order. A cue sends its own message, or its type's when it
  * has none; names in braces are replaced; a message that is empty or does not read is left out.
- * A cue of a type hidden on the track is left out as it is from the list and from an export.
+ * A cue of a type hidden on the track is left out, as it is from the track's cue list.
  */
 export function oscEvents(
   doc: ProjectDocument,

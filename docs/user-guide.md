@@ -697,7 +697,7 @@ type that does not read is red there too.
   - A jump back of less than half a second, such as the small catch-up of a chase, sends
     nothing again.
   - Pausing and playing again at the very place of a cue does not send that cue twice.
-- A cue of a type hidden on its track is not sent, as it is not in the list or in the export.
+- A cue is not sent when its type is hidden on its track.
 - A cue with no message, or one that does not read, sends nothing.
 - With **Mute OSC** on, nothing is sent but the cues go by: turning it off in the middle of a
   song does not send the ones you missed.
@@ -1046,13 +1046,15 @@ Cue types can be shown or hidden for each track, or for the whole project.
 - **⋯ › Cue Type Visibility Per Track** in the cue type menu has a tick while it is per track,
   and switches between the two. What shows on a track keeps showing there: switching to per
   track gives every track what the project hid, and switching to the whole project hides a
-  type only where it was hidden on every track.
-- **⋯ › Reset Type Visibility to Used Types** hides the types with no cue: per track, each
-  track keeps only the types it has cues of; for the whole project, the types that no track
-  has a cue of.
+  type only when it was hidden on every track.
+- **⋯ › Reset Type Visibility to Used Types** shows only the types that have cues and hides
+  the others: per track, each track shows the types it has cues of; for the whole project,
+  the types that some track has cues of.
 - Each of these is one undo step, and Show Mode locks them.
-- A cue of a type hidden on its track cannot be selected and is not sent over OSC; when
-  exporting, a type is ticked at first when it shows on at least one of the ticked tracks; importing into a track leaves out the rows of a type hidden there.
+- A cue of a type hidden on its track cannot be selected and is not sent over OSC. A type
+  hidden on a track drops no cue there, pasting onto that track leaves out its cues, and
+  importing into that track leaves out its rows. When the export dialog opens, a type is
+  ticked when it shows on at least one of the ticked tracks.
 - No command copies which types are shown from one track to the others yet.
 
 ### Templates
@@ -1164,8 +1166,9 @@ more columns in the cue list:
   same. Pasted cues go on the selected track with the first cue on the playhead, and are
   selected. A cue is left out, and Cuebo says how many were, when it would land past the
   end of the track, on a cue of its type at the same frame, or in a type that is locked,
-  hidden or left out of solo. A type the project does not have yet is added, except in
-  solo. Cut takes only the cues it removes, so locked cues stay put and are not copied.
+  hidden on the selected track, or left out of solo. A type the project does not have yet is
+  added, except in solo. Cut takes only the cues it removes, so locked cues stay put and are
+  not copied.
   Copied cues also go on the clipboard as text, one cue a line, with tabs between
   Track, Time, Cue, Type, Label, Fade and Note, ready for a spreadsheet.
 - **Mod+G** opens *Go to Cue*: type a cue number and press Enter to move the playhead to
@@ -1204,24 +1207,25 @@ that holds a time never does); untick it if the first row is a cue. Spaces aroun
 - **Cue type:** a name in the type column picks the type, ignoring capitals. A name the
   project does not have becomes a new cue type, up to 32 per file, under the same rules as
   in Cue Types. An empty cell, a name that is refused, or a file with no type column uses
-  **Cue type when the file gives none**, which can only be a type that is shown, not
-  locked, and in solo if you are in solo.
+  **Cue type when the file gives none**, which can only be a type that is shown on the
+  track the cues go to, not locked, and in solo if you are in solo.
 - **Cue** and **Fade** are read like the cells of the cue list; one that cannot be read
   leaves that field empty and the cue still comes in.
 
 The dialog says how many cues will come in. A row is left out, and the message after the
 import counts it, when its time cannot be read or lies outside the track (before the
-offset, or after the end of the audio), when its type is locked, hidden or left out of
-solo, or when a cue of that type is already on that frame, on the track or earlier in the
-file. Blank rows are skipped without being counted. The whole import is one undo step and
-the imported cues are selected.
+offset, or after the end of the audio), when its type is locked, hidden on the track the
+cues go to, or left out of solo, or when a cue of that type is already on that frame, on the
+track or earlier in the file. Blank rows are skipped without being counted. The whole import
+is one undo step and the imported cues are selected.
 
 ### Exporting cues
 
 **⋯ › Export Cues…** in the project menu, or Mod+Shift+E, writes the cues to a CSV or TAB
 file. The dialog has three parts: the **cue types** to write, the **tracks** (with **Select
-All**), and the **format**. At first every shown type and every track is ticked. A hidden
-type, or one left out of solo, is listed and not ticked; tick it to write its cues. A locked
+All**), and the **format**. At first every track is ticked, and so is every type that shows
+on at least one of them. A type hidden on every ticked track, or one left out of solo, is
+listed and not ticked; tick it to write its cues. A locked
 type is ticked like any other: exporting only reads. **Export** is off while nothing is left
 to write, and the dialog says how many cues and files it will write.
 

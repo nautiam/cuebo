@@ -55,7 +55,7 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Switching to per track | every track hides what the project hid, so nothing changes on screen |
 | Switching to the whole project | a type is hidden when it was hidden on every track |
 | A new track (per track) | hides what the selected track hides; with no track selected, every type shows. A new cue type shows on every track |
-| Reset Type Visibility to Used Types | per track, each track hides the types it has no cue of; for the whole project, the types no track has a cue of; one undo step |
+| Reset Type Visibility to Used Types | sets the whole list again: per track, each track shows the types it has cues of and hides the others; for the whole project, the types some track has cues of show and the others are hidden; one undo step |
 | Deleting a cue type | deletes its cues too, after asking with their count; a locked type must be unlocked first |
 | A second cue of the same type on the same frame | selects the cue already there instead |
 | Dropping a cue in the pre-roll | the cue goes on the first frame of the music |
@@ -199,7 +199,7 @@ chose.
 - **A jump of the playhead sends no cue that it jumps over.** A jump back of half a second or
   more sends the cues after the new place again, and a smaller one, as a chase makes, sends
   nothing again.
-- **A cue of a type hidden on its track sends nothing**, since it is not shown or exported.
+- **A cue of a type hidden on its track sends nothing**, since its type is hidden on that track.
 - **A destination has an offset in milliseconds**, from -250 to 250, for a receiver that is
   early or late.
 - **A destination's host is an IPv4 address or `localhost`.** No names are looked up.

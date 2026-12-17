@@ -665,8 +665,7 @@ riêng đang trống thì gửi thông điệp của loại. Ô hiện nó mờ.
   - Sau khi nhảy lùi từ nửa giây trở lên, phát sẽ gửi lại các cue sau chỗ mới.
   - Nhảy lùi chưa tới nửa giây, như lần bắt kịp nhỏ của chế độ Chase, không gửi lại gì.
   - Tạm dừng rồi phát tiếp đúng chỗ của một cue thì không gửi cue đó hai lần.
-- Cue thuộc loại bị ẩn trên track của nó không được gửi, như nó không có trong bảng và trong
-  file xuất.
+- Cue không được gửi khi loại của nó bị ẩn trên track của nó.
 - Cue không có thông điệp, hay có thông điệp không đọc được, không gửi gì.
 - Khi **Tắt OSC** đang bật, không gì được gửi nhưng các cue vẫn trôi qua: tắt nó giữa bài
   không gửi bù những cue đã lỡ.
@@ -998,12 +997,14 @@ Loại cue có thể ẩn hay hiện theo từng track, hoặc chung cho cả d�
   và chuyển qua lại giữa hai cách. Cái gì đang hiện trên một track thì vẫn hiện ở đó: chuyển
   sang theo track thì mọi track nhận những gì dự án đang ẩn, còn chuyển sang chung cho cả dự án
   thì một loại chỉ bị ẩn khi nó đang ẩn trên mọi track.
-- **⋯ › Chỉ hiện các loại cue đang dùng** ẩn các loại không có cue: theo track thì mỗi track
-  chỉ giữ các loại nó có cue; chung cho cả dự án thì ẩn các loại không track nào có cue.
+- **⋯ › Chỉ hiện các loại cue đang dùng** chỉ hiện các loại có cue và ẩn các loại còn lại:
+  theo track thì mỗi track hiện các loại nó có cue; chung cho cả dự án thì hiện các loại mà
+  có track nào đó có cue.
 - Mỗi lệnh này là một bước undo, và Show Mode khóa chúng.
-- Cue của loại bị ẩn trên track của nó thì không chọn được và không gửi OSC; khi xuất, một loại
-  được chọn sẵn khi nó hiện trên ít nhất một track đang chọn; nhập vào một track thì bỏ các
-  dòng của loại bị ẩn trên track đó.
+- Cue của loại bị ẩn trên track của nó thì không chọn được và không gửi OSC. Loại bị ẩn trên
+  một track thì không thả được cue ở track đó, dán vào track đó thì bỏ các cue của loại ấy,
+  và nhập vào track đó thì bỏ các dòng của loại ấy. Khi hộp thoại xuất mở ra, một loại được
+  chọn sẵn khi nó hiện trên ít nhất một track đang được chọn.
 - Chưa có lệnh chép cách ẩn/hiện từ một track sang các track khác.
 
 ### Template
@@ -1107,9 +1108,9 @@ bảng cue:
 - **Mod+X, Mod+C và Mod+V** cắt, sao chép và dán các cue đang chọn; menu Edit cũng vậy. Cue
   dán vào track đang chọn, cue đầu tiên nằm ở kim phát, và được chọn sẵn. Cue bị bỏ, và
   Cuebo báo bao nhiêu cue bị bỏ, khi nó rơi ra sau cuối track, rơi trúng một cue cùng loại
-  ở cùng khung, hoặc thuộc loại đang khóa, đang ẩn hay nằm ngoài solo. Loại nào dự án chưa
-  có thì được thêm, trừ khi đang solo. Cắt chỉ lấy các cue nó xóa, nên cue khóa ở nguyên
-  chỗ và không bị chép. Cue sao chép cũng nằm trên clipboard dưới dạng chữ, mỗi
+  ở cùng khung, hoặc thuộc loại đang khóa, đang ẩn trên track đang chọn hay nằm ngoài solo.
+  Loại nào dự án chưa có thì được thêm, trừ khi đang solo. Cắt chỉ lấy các cue nó xóa, nên cue
+  khóa ở nguyên chỗ và không bị chép. Cue sao chép cũng nằm trên clipboard dưới dạng chữ, mỗi
   cue một dòng, các ô Track, Time, Cue, Type, Label, Fade, Note cách nhau bằng tab, dán
   thẳng vào bảng tính được.
 - **Mod+G** mở hộp *Tới cue*: gõ số cue rồi Enter để đưa kim phát tới cue đó trên track
@@ -1145,23 +1146,24 @@ Khoảng trắng hai đầu ô bị bỏ.
 - **Loại cue:** tên trong cột loại chọn loại, không phân biệt hoa thường. Tên dự án chưa
   có thì thành loại cue mới, tối đa 32 loại mỗi file, theo cùng luật như trong hộp loại
   cue. Ô trống, tên bị từ chối, hoặc file không có cột loại thì dùng **Loại cue khi file
-  không nêu loại**, chỉ có thể là loại đang hiện, không khóa, và nằm trong solo nếu đang
-  solo.
+  không nêu loại**, chỉ có thể là loại đang hiện trên track nhận cue, không khóa, và nằm trong
+  solo nếu đang solo.
 - **Cue** và **Fade** đọc như các ô của bảng cue; ô nào không đọc được thì trường đó để
   trống và cue vẫn được nhập.
 
 Hộp thoại cho biết sẽ nhập bao nhiêu cue. Một dòng bị bỏ, và thông báo sau khi nhập đếm
 chúng, khi thời gian không đọc được hoặc nằm ngoài track (trước offset, hoặc sau cuối
-nhạc), khi loại của nó đang khóa, đang ẩn hay nằm ngoài solo, hoặc khi đã có cue cùng loại
-ở khung đó, trên track hay ở dòng trước trong file. Dòng trống bị bỏ qua mà không đếm. Cả
-lần nhập là một bước undo và các cue vừa nhập được chọn sẵn.
+nhạc), khi loại của nó đang khóa, đang ẩn trên track nhận cue hay nằm ngoài solo, hoặc khi
+đã có cue cùng loại ở khung đó, trên track hay ở dòng trước trong file. Dòng trống bị bỏ qua
+mà không đếm. Cả lần nhập là một bước undo và các cue vừa nhập được chọn sẵn.
 
 ### Xuất cue
 
 **⋯ › Xuất cue…** trong menu dự án, hoặc Mod+Shift+E, ghi cue ra file CSV hoặc TAB. Hộp
 thoại có ba phần: **loại cue** cần ghi, **track** (có **Chọn tất cả**) và **định dạng**. Lúc
-đầu mọi loại đang hiện và mọi track đều được tích. Loại đang ẩn, hoặc nằm ngoài solo, có
-trong danh sách nhưng chưa tích; tích nó để ghi cue của nó. Loại đã khóa được tích như các
+đầu mọi track đều được tích, và mọi loại hiện trên ít nhất một track trong số đó cũng vậy.
+Loại bị ẩn trên mọi track được tích, hoặc nằm ngoài solo, có trong danh sách nhưng chưa tích;
+tích nó để ghi cue của nó. Loại đã khóa được tích như các
 loại khác: xuất chỉ đọc. Nút **Xuất** tắt khi không còn gì để ghi, và hộp thoại cho biết sẽ
 ghi bao nhiêu cue vào bao nhiêu file.
 
