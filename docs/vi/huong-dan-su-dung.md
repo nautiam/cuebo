@@ -818,19 +818,22 @@ Như các lệnh khác, chúng không chờ hộp thoại đang mở.
 | `/cuebo/abloop` | không, hoặc `0` / `1` (cả `false` / `true`) | Không tham số thì bật hay tắt [vòng lặp A–B](#vòng-lặp-ab) của track đã nạp; `0` là tắt, `1` là bật |
 | `/cuebo/abloop/set` | hai số: A và B, tính bằng giây từ đầu nhạc, không âm | Đặt A và B cho vòng lặp của track đã nạp rồi bật nó; B trước A thì đổi chỗ; cả hai bằng hoặc sau cuối track thì bị bỏ qua |
 | `/cuebo/volume/set` | một số từ 0 đến 255, nguyên hay không; ngoài khoảng thì lấy đầu gần nhất | Đặt âm lượng **OUT** (bảng dưới) |
-| `/cuebo/volume/adjust` | một số có dấu, như `10` hay `-10` | Cộng vào âm lượng trên cùng thang 0–255, giữ trong 0 đến 255 |
+| `/cuebo/volume/adjust` | một số có dấu, nguyên hay không, như `10` hay `-2.5`; giữ trong −255 đến 255 | Cộng vào âm lượng trên cùng thang 0–255, giữ trong 0 đến 255 |
 | `/cuebo/label/show`, `/cuebo/label/hide` | không | Bật hay tắt [Notes Overlay](#notes-overlay), như **Công cụ > Bật Notes Overlay** |
-| `/cuebo/project/save` | không | Lưu dự án vào file của nó. Dự án chưa có file, như bản sao lưu vừa mở, hay đang ghi dở: không lưu gì, và một dòng báo cho bạn |
-| `/cuebo/system/ping` | không | Trả lời `/cuebo/system/pong`, không tham số |
-| `/cuebo/system/version` | không | Trả lời `/cuebo/system/version` kèm phiên bản Cuebo dạng chữ, như `"0.1.0"` |
+| `/cuebo/project/save` | không | Lưu dự án vào file của nó. Không lưu gì khi dự án chưa có file, như bản sao lưu vừa mở (một dòng báo *Không lưu qua OSC: dự án chưa có file.*), hay khi đang lưu dở (*Không lưu qua OSC: đang lưu dở.*) |
+| `/cuebo/system/ping` | không; có thì bị bỏ qua | Trả lời `/cuebo/system/pong`, không tham số |
+| `/cuebo/system/version` | không | Trả lời `/cuebo/system/version` kèm phiên bản Cuebo dạng chữ, như `"0.1.0"`. Một `version` có kèm tham số là câu trả lời, không phải câu hỏi: nó bị bỏ và được đếm, để hai Cuebo không trả lời nhau mãi |
 
 - Cue được tìm theo số trước (5.0 là cue 5), rồi theo nhãn. Cue của loại bị ẩn trên track đang
   chọn không được tìm thấy. Không có thì một dòng báo cho bạn.
 - Mọi thứ khác bị bỏ và được đếm. Không lệnh nào bật hay tắt Show Mode hay sửa dự án, và chỉ
   âm lượng với Notes Overlay là đổi cài đặt.
-- Hai câu trả lời đi về đúng địa chỉ và cổng mà câu hỏi gửi từ đó, từ cổng Cuebo đang nghe.
-  Chỉ câu hỏi đã qua mọi bộ lọc mới được trả lời: **Máy được phép gửi**, giới hạn dưới đây, và
-  không phải do chính Cuebo gửi. Ngoài hai câu đó, không có gì được gửi trả lại máy gửi lệnh.
+- Hai câu trả lời đi về đúng địa chỉ và cổng mà câu hỏi gửi từ đó, đi thẳng từ cổng Cuebo
+  đang nghe, dù **Gửi OSC** và **Tắt OSC** đang thế nào. Chỉ câu hỏi đã qua mọi bộ lọc mới
+  được trả lời: **Máy được phép gửi**, giới hạn dưới đây, và không phải do chính Cuebo gửi.
+  Một bundle chỉ được một câu trả lời, cho câu hỏi đầu; các câu hỏi sau bị bỏ và được đếm.
+  Ngoài hai câu đó, không có gì được gửi trả lại máy gửi lệnh.
+- *Lệnh cuối* trong Cài đặt > OSC hiện `ping` hay `version` cho một câu hỏi.
 - Mỗi địa chỉ được nhận tối đa 50 lệnh mỗi giây.
 
 Thang âm lượng đều theo dB: `dB = −60 + 60 × v / 255`, với 0 là tắt, như **OUT** ở mức thấp
@@ -839,20 +842,22 @@ nhất, và 255 là 0 dB. Vài giá trị:
 | Giá trị | OUT |
 |---|---|
 | 255 | 0 dB |
-| 191 | −15,1 dB |
-| 128 | −29,9 dB |
-| 64 | −44,9 dB |
+| 191 | −15.1 dB |
+| 128 | −29.9 dB |
+| 64 | −44.9 dB |
 | 0 | *Tắt* |
 
 - Tiếng đổi ngay. Cài đặt được ghi xuống đĩa nửa giây sau thông điệp âm lượng cuối, nên một
   lần fade bằng OSC không ghi file ở mỗi bước.
 - Âm lượng do OSC đặt giữ phần lẻ, và thanh dưới cùng hiện nó với một chữ số thập phân, như
-  `−29,9 dB`. Kéo thanh trượt vẫn đi từng bước 1 dB.
+  `-29.9 dB`, dấu chấm như trong bản tiếng Anh; số nguyên thì hiện như cũ, như `-6 dB`. Kéo
+  thanh trượt vẫn đi từng bước 1 dB.
 
 ### Thông điệp trạng thái
 
-Khi đánh dấu **Gửi trạng thái** trong Cài đặt > OSC, và trong lúc **Gửi OSC** đang bật, Cuebo
-báo cho mọi đích biết nó đang làm gì, để một bàn điều khiển hiện được.
+Khi đánh dấu **Gửi trạng thái** trong Cài đặt > OSC, trong lúc **Gửi OSC** đang bật và **Tắt
+OSC** không bật, Cuebo báo cho mọi đích biết nó đang làm gì, để một bàn điều khiển hiện được.
+Các thông điệp đi ra từ cùng cổng với thông điệp của các cue.
 
 | Địa chỉ | Tham số |
 |---|---|

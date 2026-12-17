@@ -192,9 +192,14 @@ chose.
   `/status/...`. They go when they change, at most once in 100 ms for each address, with no
   1 Hz beat. There is no recording, loop or connection status, and the position is not
   reported.
-- **Only `ping` and `version` are answered.** The answer goes to the source address and port
-  of the question. Nothing else goes back to the sender of a command, and no command asks for
-  the status.
+- **Only `ping` and `version` are answered.** The answer goes straight from the listening
+  port to the source address and port of the question, whatever Send OSC and Mute OSC say. A
+  bundle gets one answer, for its first question. A `version` that carries an argument is
+  taken for an answer and dropped, so that two Cuebos do not answer each other for ever.
+  Nothing else goes back to the sender of a command, and no command asks for the status.
+- **Status needs Send OSC on and Mute OSC off.** It goes to every destination from the port
+  the cues send from, and the whole set goes again when Send OSC or Send status is turned on,
+  a destination is added or moved, or Mute OSC is turned off.
 - **The commands start with `/cuebo/`**, where CuePoints' start with `/cuepoints/`. The groups
   transport, cue, track, volume, label and system are there, with `/cuebo/chase/stop`,
   `/cuebo/project/save`, and the A–B loop as `/cuebo/abloop` (on or off) and

@@ -314,7 +314,10 @@ buffer of 1024 bytes. A command that passes the checks leaves the shell as the e
 `osc://command` (`app/src/osc/commands.ts` listens), and the interface runs it as it runs a
 key, with its own sequence numbers. The engine takes no transport command from the network.
 `/cuebo/system/ping` and `/cuebo/system/version` never reach the interface: the shell answers
-them from the listening socket, to the source address and port, once they pass the checks.
+them from the listening socket, to the source address and port, once they pass the checks,
+and neither Send OSC nor Mute OSC applies (`reply_of` in `osc_in.rs`). A packet gets one answer
+at most, so a bundle of questions cannot turn into a burst; a `version` with an argument is an
+answer, dropped, so that two Cuebos do not answer each other for ever.
 
 ## Video
 

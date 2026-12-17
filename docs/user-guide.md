@@ -861,20 +861,22 @@ the other commands, they do not wait for an open dialog.
 | `/cuebo/abloop` | none, or `0` / `1` (`false` / `true` too) | With none, turn the [A–B loop](#ab-loop) of the loaded track on or off; with `0` turn it off, with `1` on |
 | `/cuebo/abloop/set` | two numbers: A and B, in seconds from the start of the music, not negative | Set A and B of the loaded track's loop and turn it on; a B before A swaps them; both at or past the end of the track: ignored |
 | `/cuebo/volume/set` | a number from 0 to 255, whole or not; outside, the nearest end | Set the **OUT** volume (table below) |
-| `/cuebo/volume/adjust` | a number with a sign, such as `10` or `-10` | Add it to the volume on the same 0–255 scale, held from 0 to 255 |
+| `/cuebo/volume/adjust` | a number with a sign, whole or not, such as `10` or `-2.5`; held from −255 to 255 | Add it to the volume on the same 0–255 scale, held from 0 to 255 |
 | `/cuebo/label/show`, `/cuebo/label/hide` | none | Turn the [Notes Overlay](#notes-overlay) on or off, as **Tools > Enable Note Overlay** does |
-| `/cuebo/project/save` | none | Save the project to its file. A project with no file yet, such as a backup just opened, or one still being written: nothing is saved, and a line says so |
-| `/cuebo/system/ping` | none | Answer `/cuebo/system/pong`, with no argument |
-| `/cuebo/system/version` | none | Answer `/cuebo/system/version` with the version of Cuebo as text, such as `"0.1.0"` |
+| `/cuebo/project/save` | none | Save the project to its file. Nothing is saved when the project has no file yet, such as a backup just opened (a line says *Not saved over OSC: the project has no file yet.*), or while a save is under way (*Not saved over OSC: a save is under way.*) |
+| `/cuebo/system/ping` | none; one is ignored | Answer `/cuebo/system/pong`, with no argument |
+| `/cuebo/system/version` | none | Answer `/cuebo/system/version` with the version of Cuebo as text, such as `"0.1.0"`. A `version` that carries an argument is an answer, not a question: it is dropped and counted, so that two Cuebos do not answer each other for ever |
 
 - A cue is found by its number first (5.0 is cue 5), then by its label. A cue of a type hidden
   on the selected track is not found. If there is none, a line says so.
 - Anything else is dropped and counted. No command turns Show Mode on or off or edits the
   project, and only the volume and the Notes Overlay change a setting.
-- The two answers go back to the address and port the question came from, from the port
-  Cuebo listens on. Only a question that passed every filter is answered: **Allowed
-  senders**, the limit below, and not sent by Cuebo itself. Nothing else is sent back to the
-  sender of a command.
+- The two answers go back to the address and port the question came from, straight from the
+  port Cuebo listens on, whatever **Send OSC** and **Mute OSC** say. Only a question that
+  passed every filter is answered: **Allowed senders**, the limit below, and not sent by Cuebo
+  itself. A bundle gets one answer, for its first question; the questions after it are
+  dropped and counted. Nothing else is sent back to the sender of a command.
+- *Last command* in Settings > OSC shows `ping` or `version` for a question.
 - At most 50 commands a second from one address are taken.
 
 The volume scale is even in dB: `dB = −60 + 60 × v / 255`, where 0 is off, as **OUT** at its
@@ -891,12 +893,14 @@ lowest, and 255 is 0 dB. Some values:
 - The sound changes at once. The setting is written to disk half a second after the last
   volume message, so a fade by OSC does not write the file at every step.
 - A volume set by OSC keeps its decimals, and the bottom bar shows it with one decimal, such
-  as `−29.9 dB`. Dragging the slider still moves in steps of 1 dB.
+  as `-29.9 dB`; a whole number shows as before, such as `-6 dB`. Dragging the slider still
+  moves in steps of 1 dB.
 
 ### Status messages
 
-With **Send status** ticked in Settings > OSC, and while **Send OSC** is on, Cuebo tells every
-destination what it is doing, so that a controller can show it.
+With **Send status** ticked in Settings > OSC, while **Send OSC** is on and **Mute OSC** is
+off, Cuebo tells every destination what it is doing, so that a controller can show it. The
+messages leave from the same port as the messages of the cues.
 
 | Address | Argument |
 |---|---|
