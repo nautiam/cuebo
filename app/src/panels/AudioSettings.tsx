@@ -5,6 +5,7 @@ import {
   type AudioPort,
   type BackendError,
   CACHE_CAP_GB,
+  type CacheCleared,
   type ChannelSource,
   DEFAULT_LTC_SLOT,
   errorText,
@@ -424,21 +425,33 @@ export function formatBytes(bytes: number, language: string): string {
   return `${number} ${BYTE_UNITS[unit]}`;
 }
 
+function clearedKey({ removedBytes, keptBytes, failed }: CacheCleared): string {
+  // Nothing measured in a failed clear is a folder that could not be read: no size is told.
+  if (failed && keptBytes === 0) return removedBytes > 0 ? "cachePartlyUnknown" : "cacheFailed";
+  if (failed) return removedBytes > 0 ? "cachePartly" : "cacheNoneRemoved";
+  if (removedBytes > 0) return keptBytes > 0 ? "cacheRemovedKept" : "cacheRemoved";
+  return keptBytes > 0 ? "cacheNothingToRemove" : "cacheEmpty";
+}
+
 function LongTrackCache({ audio }: { audio: AudioPort | null }) {
   const { t, i18n } = useTranslation();
   const cap = useSettings((state) => state.settings.audioOutput.cacheCapGb);
   const [busy, setBusy] = useState(false);
-  const [told, setTold] = useState<{ text: string; failed: boolean } | null>(null);
+  const [told, setTold] = useState<{ text: string; failed: boolean; why?: string } | null>(null);
   const clear = async () => {
     if (!audio) return;
     setBusy(true);
     try {
-      const removed = await audio.clearCache();
-      const text =
-        removed > 0
-          ? t("settings.audio.cacheRemoved", { size: formatBytes(removed, i18n.language) })
-          : t("settings.audio.cacheEmpty");
-      setTold({ text, failed: false });
+      const cleared = await audio.clearCache();
+      const size = formatBytes(cleared.removedBytes, i18n.language);
+      const kept = formatBytes(cleared.keptBytes, i18n.language);
+      const key = clearedKey(cleared);
+      const text = t(`settings.audio.${key}`, { size, kept });
+      setTold({
+        text: key === "cacheFailed" ? `${text} ${cleared.failed}` : text,
+        failed: cleared.failed !== null,
+        why: cleared.failed ?? undefined,
+      });
     } catch (error) {
       const text = errorText(error as BackendError, t("settings.audio.cacheFailed"));
       setTold({ text, failed: true });
@@ -470,6 +483,7 @@ function LongTrackCache({ audio }: { audio: AudioPort | null }) {
         <p
           className={told.failed ? "settings-status settings-status-failed" : "settings-status"}
           role="status"
+          title={told.why}
         >
           {told.text}
         </p>

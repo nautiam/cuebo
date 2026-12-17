@@ -1443,7 +1443,7 @@ fn load_aux(
 }
 
 /// Waits for the blocks at `position`, at most `SEEK_WAIT`; false when they did not come.
-/// Gives up early on a newer seek, or on a block that keeps failing.
+/// Gives up early on a newer seek; a stream that keeps failing is given up alone.
 /// One wait for them all, as long as for one.
 fn wait_for_all_blocks(targets: &[(&BlockStream, i64)], newer: impl Fn() -> bool) -> bool {
     let until = Instant::now() + SEEK_WAIT;
@@ -1452,15 +1452,20 @@ fn wait_for_all_blocks(targets: &[(&BlockStream, i64)], newer: impl Fn() -> bool
             .fault()
             .is_some_and(|(tries, _)| tries >= FAULT_TRIES)
     };
+    let mut all = true;
     for &(stream, position) in targets {
         while !stream.holds(position) {
-            if Instant::now() >= until || newer() || failing(stream) {
+            if Instant::now() >= until || newer() {
                 return false;
+            }
+            if failing(stream) {
+                all = false;
+                break;
             }
             thread::sleep(Duration::from_millis(1));
         }
     }
-    true
+    all
 }
 
 /// Runs `work` at low priority, on a thread of its own: a thread starts at the priority of the
@@ -4667,6 +4672,43 @@ mod tests {
         let started = Instant::now();
         assert!(!wait_for_all_blocks(&[(&stream, 500_000)], || true));
         assert!(started.elapsed() < SEEK_WAIT / 4, "{:?}", started.elapsed());
+    }
+
+    struct Slow(Media);
+
+    impl BlockSource for Slow {
+        fn frames(&self) -> u64 {
+            self.0.frames()
+        }
+
+        fn read(
+            &self,
+            first: u64,
+            out: &mut [f32],
+            scratch: &mut Vec<u8>,
+        ) -> std::io::Result<usize> {
+            thread::sleep(Duration::from_millis(10));
+            self.0.read(first, out, scratch)
+        }
+    }
+
+    #[test]
+    fn a_failing_slot_does_not_end_the_wait_for_the_music() {
+        let window = || Window::new(&StreamConfig::new("/cache".into()), 48_000);
+        let aux = BlockStream::start(Arc::new(Unreadable), window(), Arc::default()).unwrap();
+        let until = Instant::now() + Duration::from_secs(10);
+        while !aux.fault().is_some_and(|(tries, _)| tries >= FAULT_TRIES) {
+            assert!(Instant::now() < until, "the slot never failed");
+            thread::sleep(Duration::from_millis(10));
+        }
+        let media = Media {
+            sample_rate: 48_000,
+            left: vec![0.0; 48_000].into_boxed_slice(),
+            right: vec![0.0; 48_000].into_boxed_slice(),
+        };
+        let music = BlockStream::start(Arc::new(Slow(media)), window(), Arc::default()).unwrap();
+        assert!(!wait_for_all_blocks(&[(&aux, 0), (&music, 0)], || false));
+        assert!(music.holds(0));
     }
 
     #[test]

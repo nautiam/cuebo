@@ -541,12 +541,18 @@ test("the memory engine hears a playing position at the moment it reports it", (
   expect(seen).toEqual([1_765_000_000_000, null, 5]);
 });
 
-test("MemoryAudio's cache is cleared once, and the second clear removes nothing", async () => {
+test("MemoryAudio's cache is cleared once, and says what it keeps and why some stayed", async () => {
   const audio = new MemoryAudio();
   expect(await audio.status()).toMatchObject({ underruns: 0, preparing: null });
   audio.cacheBytes = 5_000_000;
-  expect(await audio.clearCache()).toBe(5_000_000);
-  expect(await audio.clearCache()).toBe(0);
+  expect(await audio.clearCache()).toEqual({ removedBytes: 5_000_000, keptBytes: 0, failed: null });
+  audio.cacheKept = 300;
+  audio.cacheFailure = "1 file in the cache could not be removed";
+  expect(await audio.clearCache()).toEqual({
+    removedBytes: 0,
+    keptBytes: 300,
+    failed: "1 file in the cache could not be removed",
+  });
   expect(audio.sent.filter(([name]) => name === "clearCache")).toHaveLength(2);
 });
 

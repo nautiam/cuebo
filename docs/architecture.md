@@ -34,7 +34,7 @@ The design this follows is the spec in
 | Part | Where | What it owns |
 |---|---|---|
 | Interface | `app/src` | Everything on screen, the project while it is open, undo. React 19, TypeScript, Zustand, i18next. |
-| Shell | `app/src-tauri` (crate `cuebo`) | The windows, the 50 commands, the settings file, the macOS menu, the video server. Tauri 2. |
+| Shell | `app/src-tauri` (crate `cuebo`) | The windows, the 52 commands, the settings file, the macOS menu, the video server. Tauri 2. |
 | `cuebo-project` | `crates/project` | The `.cuebo` file: model, rules, reading, writing, finding media. Cue type templates. Backup files and how many are kept. |
 | `cuebo-exchange` | `crates/exchange` | Reading and writing the CSV and TAB tables of import and export: text encodings, the separator, size limits. Knows nothing about cues. |
 | `cuebo-media` | `crates/media` | Decoding audio (Symphonia), reducing it to waveform peaks, reading the samples of one stretch for a deep zoom, finding LTC in a file, and choosing which channels are music. |
@@ -208,6 +208,20 @@ sets the window title.
 The format of a file is recognised from its content, not from its extension. The
 extension list (`AUDIO_EXTENSIONS`) only decides what the file picker offers and which
 dropped files become tracks.
+
+An MP4 file's sound starts with the encoder's priming samples, which its edit list (`elst`)
+says to skip. symphonia 0.6.1 reads that box and ignores it, so `cuebo-media` reads it itself
+(`elst.rs`), only when symphonia opened the file as `isomp4` (mp4, m4a, m4v, mov, whatever
+the extension). It takes the first track whose handler is `soun`, and in its edit list the
+first edit with a media time: that media time is skipped, and the empty edits (`-1`) before it
+become silence in front of the sound. Both are turned from the track's and the movie's
+timescale into frames at the rate `decode` runs at. A box that is damaged, missing or strange
+(another negative media time, a skip past the track's length or over an hour) leaves the sound
+as symphonia decodes it. `decode_frames` drops and inserts those frames, and `probe` gives the
+length with them, so the waveform, the LTC scan, playback from memory, the PCM cache and the
+audio export all move together; the cache's `FORMAT_VERSION` is 2, so a cache made before is
+made again. The test files are in `fixtures/video`, with the commands that made them in its
+`README.md`. Later edits are not followed, so the padding at the end of the sound is not cut.
 
 ## Long tracks
 
@@ -534,7 +548,7 @@ untrusted input.
   start-up, so the shell adds exactly `http://127.0.0.1:<port>` to the policy then; the file
   itself has `media-src 'self'`.
 - **Few permissions.** Each command is declared in `src-tauri/build.rs`, so a window may call
-  only those its capability lists. Besides 48 of Cuebo's 50 commands, the main window may
+  only those its capability lists. Besides 50 of Cuebo's 52 commands, the main window may
   listen to events, set its title, close itself, and show the open and save dialogs
   (`src-tauri/capabilities/default.json`). It has no file-system, shell or network
   permission: every file access goes through a command with a fixed purpose.

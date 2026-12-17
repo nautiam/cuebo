@@ -77,6 +77,13 @@ Cuebo opens on a start screen with two buttons, a choice and a list:
 The window title shows the project's name. A dot in front of it (`• Untitled — Cuebo`)
 means there are changes that are not saved.
 
+The Tools menu (the wrench) has **Enable Note Overlay** (see
+[Notes Overlay](#notes-overlay)), **Media Line-Up** (see [Media Line-Up](#media-line-up))
+and **About Cuebo**. **About Cuebo** shows the version and the licence: *Free software under
+the GNU General Public License, version 3 or later (GPL-3.0-or-later).* **Close** shuts it.
+On macOS the menu bar also has the system's own **About Cuebo**, in the Cuebo menu, with the
+name and the version.
+
 ## Projects
 
 A project is one file with the `.cuebo` extension. It holds the tracks and their
@@ -138,14 +145,14 @@ track dialog:
 | Field | Notes |
 |---|---|
 | **Name** | |
-| **Audio file** | **Choose File…** points the track at another file. |
+| **Audio file** | **Choose File…** points the track at another file. A slider, *Volume of the main file*, sets its level, from −∞ to 0 dB (see [Media 2 and Media 3 on a track](#media-2-and-media-3-on-a-track)). |
 | **Colour** | The colour of the track's marker and waveform. |
 | **Frame rate** | 24, 25, 29.97 drop-frame or 30. |
 | **Offset** | The timecode of the first sample of the audio, written `HH:MM:SS:FF`. |
 | **Pre-roll (seconds)** | 0 to 3600. |
 | **LTC in the file** | *None*, or *Channel n* when the file carries LTC. **Read LTC…** opens [the LTC dialog](#files-with-ltc-already-in-them); **Use this channel as music again** puts the channel back into the music. |
 | **When a track ends** | *As in Settings* (and the choice it stands for), *Stop*, *Play the next track* or *Go to the next track and wait*. See [When a track ends](#when-a-track-ends). |
-| **Video 1**, **Video 2** | A video file, its **Offset (seconds)** and **Show**. See [Video slots on a track](#video-slots-on-a-track). |
+| **Media 2**, **Media 3** | An audio or a video file, its **Offset (seconds)**, a volume slider, **Mute** and, for a video, **Show**. See [Media 2 and Media 3 on a track](#media-2-and-media-3-on-a-track). |
 
 **Delete Track** is at the bottom of the same dialog and asks before it deletes.
 **Duplicate Track** adds a copy of the track, with its cues, right after it and opens the
@@ -579,8 +586,23 @@ little memory.
   the limit is still read into the cache and plays, and the cache is then over its limit.
 - **Clear cache** removes every file of the cache but those of the loaded track and the next
   one, and also the half-written files that a run of Cuebo quit while reading left behind,
-  however old they are. It then says *Removed 5.2 GB from the cache.*, *The cache was already
-  empty.*, or *The cache could not be cleared.*, with how many files could not be removed.
+  however old they are. It then says what it removed and what it kept:
+
+  | When | It says |
+  | --- | --- |
+  | Files removed, the loaded or next track kept | *Removed 5.2 GB from the cache; 2.6 GB is kept for the loaded and next tracks.* |
+  | Files removed, nothing kept | *Removed 5.2 GB from the cache.* |
+  | Only the loaded and next tracks were there | *Nothing to remove: 2.6 GB is kept for the loaded and next tracks.* |
+  | The cache was empty | *The cache was already empty.* |
+  | Some files could not be removed | *Removed 5.2 GB, but some files could not be removed: 3.1 GB is still in the cache.* |
+  | No file could be removed | *No file could be removed: 3.1 GB is still in the cache.* |
+  | Some files removed, what is left unknown | *Removed 5.2 GB, but some files could not be removed.* |
+  | Nothing removed, the folder could not be read | *The cache could not be cleared.* and the reason |
+
+  What is kept is the cache of the loaded track and of the next track: once another track is
+  loaded or made the next one, **Clear cache** removes it too. Where some files could not be
+  removed, pointing at the line gives how many (*3 files in the cache could not be removed*,
+  in English only).
 
 When things go wrong:
 
@@ -590,29 +612,44 @@ When things go wrong:
   disk could not keep up*, until 5 seconds after the last dropout, in Show Mode too.
 - **The disk cannot be read.** A part of the cache that cannot be read sounds the same: it
   is silent, and the bar says *Music dropped out: the disk could not keep up*. After three
-  failures in a row the bar says *Cannot play this track's audio file*; pointing at it gives
-  *the cache could not be read:* and the reason. The line goes by itself once the cache can
-  be read again. If it stays, click **Clear cache** and select the track again: its cache is
-  made anew.
+  failures in a row the bar says *Cannot read this track's cache: clear the cache and load
+  the track again*; pointing at it gives *the cache could not be read:* and the reason. The
+  line goes by itself once the cache can be read again. If it stays, click **Clear cache**
+  and select the track again: its cache is made anew.
 - **The disk is full.** When the cache cannot be written, Cuebo first removes every old cache
   it does not need and tries again. If there is still not enough room, nothing half-written
-  is kept, and the bar says *Cannot play this track's audio file*; pointing at it gives the
-  reason, *not enough disk space for the cache*. Free some space on the disk that holds
-  Cuebo's data folder (not the disk of the music file), then select the track again.
+  is kept, and the bar says *Not enough disk space for this track's cache: free some space or
+  clear the cache*; pointing at it gives the reason, *not enough disk space for the cache*.
+  Free some space on the disk that holds Cuebo's data folder (not the disk of the music
+  file), then select the track again.
 - **Old caches that cannot be removed.** The bar, and Settings > Audio Output, say *Some old
   music caches could not be removed: the cache may be over its limit*; pointing at it gives
   how many, or why the folder could not be read. Another program most often holds the files
   (an antivirus on Windows), or the folder's permissions forbid it. The music still plays.
   Close that program and click **Clear cache**: the line goes once nothing is left stuck.
-- **Longer than 4 hours.** Such a track is refused: the bar says *Cannot play this track's
-  audio file*, and pointing at it gives the reason, *longer than 4 hours*.
+- **Longer than 4 hours.** Such a track is refused: the bar says *This track is longer than
+  4 hours: Cuebo cannot play it*, and pointing at it gives the reason, *longer than 4 hours*.
 - **A file that does not give its length.** Some files do not say how long they are: some
   MP3 files, a FLAC file that does not record its count of samples, some Ogg and AAC files.
   Such a file cannot go to the cache, so it plays only from memory, up to 90 minutes. A
   longer one is refused, after Cuebo has read it up to that point, which takes a while: the
-  bar says *Cannot play this track's audio file*, and pointing at it gives *the file does not
-  give its length and is longer than 90 minutes: save it again as FLAC* (in English only).
-  Save it again as FLAC and point the track at the new file.
+  bar says *This file does not give its length and is longer than 90 minutes: save it again
+  as FLAC*, and pointing at it gives the reason in the engine's words. Save it again as FLAC
+  and point the track at the new file.
+
+The bottom bar names the problem and what to do; pointing at it always gives the reason as
+the engine gave it, in English. A problem it does not know still says *Cannot play this
+track's audio file*.
+
+| Problem | The bottom bar says | What to do |
+| --- | --- | --- |
+| The disk of the cache is full | *Not enough disk space for this track's cache: free some space or clear the cache* | Free space on the disk of Cuebo's data folder, or click **Clear cache**, then select the track again. |
+| The track is over 4 hours | *This track is longer than 4 hours: Cuebo cannot play it* | Cut the file into shorter tracks. |
+| The file gives no length and is over 90 minutes | *This file does not give its length and is longer than 90 minutes: save it again as FLAC* | Save it again as FLAC and point the track at the new file. |
+| The cache cannot be read | *Cannot read this track's cache: clear the cache and load the track again* | Click **Clear cache**, then select the track again. |
+| The disk of the cache refuses a file that large (most often FAT32, 4 GB a file at most) | *The cache's disk cannot hold a file this large (FAT32)* | Keep Cuebo's data folder on a disk that is not FAT32 (NTFS, APFS, ext4). |
+| The cache cannot be written | *Cannot write this track's cache: check that Cuebo may write to its data folder* | Check the permissions of Cuebo's data folder, then select the track again. |
+| Anything else | *Cannot play this track's audio file* | Point at it for the reason. |
 
 **Moving the playhead in a long track.** A seek, **Go to Cue**, a cue picked in the list or
 an OSC command to a place whose music is not read yet waits for it, up to 250 ms: the music,
@@ -1098,21 +1135,75 @@ The group **Video window** has **Show the timecode** and **Show the countdown**,
 first; they apply to the video window (below). **Restore Defaults** puts the section back and
 keeps where the video window was. Show Mode locks the section.
 
-### Video slots on a track
+### Media 2 and Media 3 on a track
 
-The track dialog has two more groups, **Video 1** and **Video 2**. Each has:
+The music of a track is its main slot, which every track must have. The track dialog has two
+more groups, **Media 2** and **Media 3**, for a second and a third file that plays with it.
+Each takes an audio file (`wav`, `mp3`, `flac`, `m4a`, `aac`, `ogg`) or a video file (`mp4`,
+`m4v`, `mov`, `webm`). Each group has:
 
-- **Choose File…**, for a video file, and **Remove**;
-- **Offset (seconds)**, from −3600 to 3600, such as `-2.5`: a positive offset starts the video
-  later than the music, a negative one starts it earlier, inside the file. A number past an
-  hour is held at 3600 or −3600; a text that is not a number turns the field red and **Done**
-  waits for a good one;
-- **Show**: with it off, the slot is kept in the project but not shown.
+- **Choose File…**, for the file, and **Remove**;
+- **Offset (seconds)**, from −3600 to 3600, such as `-2.5`: a positive offset starts the slot
+  later than the music, a negative one starts it earlier, inside the file. It moves the
+  picture and the sound together. A number past an hour is held at 3600 or −3600; a text that
+  is not a number turns the field red and **Done** waits for a good one;
+- a volume slider, *Volume of Media 2* (or 3), from −∞ (−60 dB, off) to 0 dB, in steps of
+  0.5 dB, 0 dB at first; the value is shown next to it, such as `−6 dB` or `−∞`;
+- **Mute**, which turns the sound of the slot off and keeps its volume;
+- **Show**, for a video file only: with it off, the slot's video is not shown. It does not
+  change the sound.
+
+The music has a volume slider of its own too, *Volume of the main file*, from −∞ to 0 dB,
+but no **Mute**.
 
 Like the other fields of the dialog, they apply when you press **Done**, as one undo step.
 Show Mode locks them.
 
-Against the music:
+**The sound.** The sound of Media 2 and Media 3 plays with the music, sample for sample, moved
+by the slot's offset; before the slot starts and after its file ends, the slot is silent. The
+three are added together into *Track Audio* and go where the
+[channels](#audio-output) send Track Audio. A slot has no channels of its own. Nothing holds
+the sum down: three loud files together can pass 0 dBFS and clip. Watch the
+[level meters](#level-meters) and lower a volume when a meter turns red.
+
+- The sound of a slot is read once the music of the track is in, and never holds **Play**
+  back. It is read into a cache on disk whatever its length, as a track longer than 90
+  minutes is (a file that does not give its length, or a computer with no data folder, keeps
+  it in memory). While a slot is being read it says *Preparing… 42%*, in the track dialog and
+  in Media Line-Up, and it is silent; once it is ready it comes in at the right place, also
+  in the middle of playing. A slot that comes in while playing stays silent until its first
+  block of sound is read, then fades in over 5 ms, so it does not click. Like a track, a
+  slot is at most 4 hours long.
+- A seek far into the track waits for the sound of the slots too, as for the music: at most
+  250 ms in all, for every slot together. A slot not ready by then is silent for a moment
+  and comes in at the right place.
+- The volume and **Mute** of a slot belong to its track: they do not change Media 2 or
+  Media 3 of another track.
+- A change of volume, of **Mute** or of offset while playing does not load the track again.
+  A new volume or **Mute** ramps in over 10 ms, so it does not click. A new offset fades the
+  slot out, moves it, and fades it back in at its new place, instead of jumping.
+- If the disk does not give the music of a slot in time, only that slot is silent for a
+  moment; the playhead and the LTC do not move, and the bar says *Music dropped out: the disk
+  could not keep up*, as for the music of the track.
+- The [level meters](#level-meters) of slot 1 measure the sum, Media 2 and Media 3 included.
+- Cuebo reads the sound of a video in `mp4`, `m4v` and `mov` when it is AAC-LC (mono or
+  stereo) or PCM. In any other case, such as a `webm` file, or AAC with more than two
+  channels, the video still plays, without sound, and the track plays as usual.
+
+When the sound of a slot cannot be played, the track still plays without it, and the slot
+says why, in the track dialog and in Media Line-Up:
+
+| Why | The slot says | What to do |
+| --- | --- | --- |
+| No sound Cuebo can play: a video without sound, a sound format it does not read, or a file longer than 4 hours | *This file has no audio Cuebo can play* | Save the sound again as AAC-LC or PCM (or as a separate audio file), or shorten the file. |
+| The file cannot be opened | *Can't open this file. It may have been moved or deleted.* | Check that the file is where it was, then choose it again. |
+| The sound in the file is damaged | *The audio in this file is damaged.* | Export the file again from its source. |
+| The disk of the cache is full | *Not enough disk space to prepare this file.* | Free some space on the disk of Cuebo's data folder, or click **Clear cache**, then select the track again. |
+| Cuebo could not start reading it | *Couldn't start preparing this file.* | Select the track again; if it stays, restart Cuebo. |
+
+**The picture.** Only one video is shown, in the video area and in the video window: the
+first of Media 2 and Media 3 that is a video and is shown. An audio file in Media 2 leaves
+the picture to a video in Media 3. Against the music:
 
 - the picture is black until the video starts: with no offset that is the first sample of
   the music, so the pre-roll is black; a positive offset keeps it black for that many seconds
@@ -1124,42 +1215,55 @@ Against the music:
 
 A video that is not found when the project opens gets the same warning as missing music in
 the track list, with the label *Locate the missing files for …*. The dialog it opens names each
-missing video with **Locate Video 1…** or **Locate Video 2…**; the offset and **Show** of the
-slot stay as they were. Choosing the same file again with **Choose File…** in the track
-dialog finds it too. Until then Cuebo does not read the old path, and the video area says
-*Video file not found*. The video, its offset and whether it is shown are saved in the project
-(version 6 of the [project file](project-file-format.md)).
+missing file with **Locate Media 2…** or **Locate Media 3…**; the offset, the volume,
+**Mute** and **Show** of the slot stay as they were. Choosing the same file again with
+**Choose File…** in the track dialog finds it too. Until then Cuebo does not read the old
+path, and the video area says *Video file not found*. The file of each slot, its offset,
+volume, mute and whether it is shown are saved in the project (version 8 of the
+[project file](project-file-format.md)).
+
+A project saved before this version that has a video in Media 2 or Media 3 opens with that
+slot muted, so that it sounds as it did: turn **Mute** off to hear it. A file put in a slot
+from now on is not muted.
 
 ### Media Line-Up
 
-Media Line-Up lines the videos up with the music by dragging, instead of typing the offset.
+Media Line-Up lines Media 2 and Media 3 up with the music by dragging, instead of typing the
+offset, and sets their volume.
 Turn it on or off with **Tools > Media Line-Up** (the item has a tick while it is on) or with
 Ctrl+L (Cmd+L on a Mac), which you can change in Settings > Shortcuts. On macOS it is also
 **Tools › Media Line-Up** in the menu bar; that item has the same tick, shows the key it has
 in Settings and follows a change there, and does nothing while a dialog is open. It only
 changes what is shown, so it works in Show Mode too, and it is off whenever Cuebo starts.
 
-While it is on, a lane under the waveform shows each video slot of the selected track that has
-a file: a bar from where the video starts to where it ends, with the slot and the file name. A
-hidden slot keeps its lane, drawn faint. A video whose length Cuebo could not read (yet) has a
-faint bar that runs to the end of the track; it can still be dragged.
+While it is on, a lane under the waveform shows each of Media 2 and Media 3 of the selected
+track that has a file: a bar from where the slot starts to where it ends, with the slot and
+the file name. A slot with sound Cuebo can read draws its waveform in the bar; a video
+without readable sound keeps a plain bar. A hidden slot keeps its lane, drawn faint. A file
+whose length Cuebo could not read (yet) has a faint bar that runs to the end of the track; it
+can still be dragged. Each lane also has the slot's volume slider and an **M** button (*Mute
+Media 2*), and says *Preparing… n%*, or why its sound cannot be played (see the table
+above), when that is so.
 
-- Drag a bar sideways to move its video. The offset lands on a frame of the track; hold Shift
-  for steps of one millisecond. A move of less than 3 pixels moves nothing.
+- Drag a bar sideways to move its slot, picture and sound together. The offset lands on a
+  frame of the track; hold Shift for steps of one millisecond. A move of less than 3 pixels
+  moves nothing.
 - The offset stays from −3600 to 3600 seconds, as in the track dialog.
 - The bar follows the pointer, and the project changes once, when you let go: one undo step.
   Escape during the drag puts the bar back and changes nothing.
 - Choosing another track, turning Media Line-Up off or turning Show Mode on during a drag ends
   it, and nothing is changed. In Show Mode the bars cannot be dragged.
 - A drag on a bar neither moves the playhead nor changes the cue selection.
-
-Media Line-Up does not balance the sound of the slots: the videos are always silent.
+- Dragging the volume and letting go is one undo step, and so is a click on **M**. Both
+  change the sound at once, while playing too, without a click or a gap. Show Mode locks
+  them, as it locks the bars.
 
 ### Files Cuebo plays
 
-Cuebo takes `mp4`, `m4v`, `webm` and `mov` files. Whether a file plays depends on the codecs
-of the system's web view, not on Cuebo: Windows uses WebView2, macOS WebKit, Linux WebKitGTK.
-The sound of a video is always off: what you hear comes only from the music of the track.
+Cuebo takes `mp4`, `m4v`, `webm` and `mov` files as video. Whether the picture plays depends
+on the codecs of the system's web view, not on Cuebo: Windows uses WebView2, macOS WebKit,
+Linux WebKitGTK. The web view plays the picture only. The sound of a video is read by Cuebo
+itself and plays with the music (see [Media 2 and Media 3](#media-2-and-media-3-on-a-track)).
 
 When a file cannot be played, the video area says *Cannot play this video:* and the name of
 the file. The music, LTC, MIDI Timecode, Art-Net and OSC go on as before.
@@ -1177,11 +1281,12 @@ VP9 in WebM, which GStreamer on its own can read. With them, on Ubuntu 24.04, bo
 
 ### The video area
 
-When the selected track has a video that is shown, the area below the waveform shows it:
-**Video 1**, or **Video 2** when Video 1 is hidden or empty. The next cue and its countdown
-become a strip under the picture, with the button **Open the video window** (**Close the
-video window** while it is open), and the Notes Overlay is drawn over the picture. A track
-without a video keeps the area as it was, with the track details or the Timeline Breakdown.
+When the selected track has a video that is shown, the area below the waveform shows it: the
+first of **Media 2** and **Media 3** that is a video and is shown. The next cue and its
+countdown become a strip under the picture, with the button **Open the video window**
+(**Close the video window** while it is open), and the Notes Overlay is drawn over the
+picture. A track without a video keeps the area as it was, with the track details or the
+Timeline Breakdown.
 
 Cuebo aims to keep the video within one frame of the music (40 ms at 25 fps) while playing,
 and to reach the right picture within half a second after a seek, a change of track or a jump
@@ -1210,9 +1315,9 @@ in the desktop app, not in a plain browser.
 - Double-click it or press F to fill the screen; Esc leaves full screen. Full screen left with
   the system's own button or keys is noticed too. A window closed in full screen opens in full
   screen next time.
-- It shows the video of the track loaded to play, which is normally the selected one, with
-  Video 2 when Video 1 is hidden or empty. A track without a video shows *No video for this
-  track*.
+- It shows the video of the track loaded to play, which is normally the selected one: the
+  same slot as the video area, the first of Media 2 and Media 3 that is a video and is shown.
+  A track without a video shows *No video for this track*.
 - It takes at most 20,000 cues of a track and 256 cue types, and a label, note or file name
   of at most 4096 bytes. A track with more shows its first 20,000 cues and the long texts cut
   short, and a message in the main window says so, once for that track. When the window
@@ -1679,12 +1784,14 @@ music Cuebo can play.
 - The file is 24-bit WAV at the sample rate of the track's audio file. Nothing is
   resampled. A mono music file stays as it is; a stereo one is mixed to mono as
   (left + right) / 2.
+- The file holds the music of the main slot only, not Media 2 or Media 3.
 - The file starts at the start of the track's pre-roll, so its first LTC frame is the
   track's offset minus its pre-roll (it wraps at 24 hours), and ends at the last sample of
   the music. The music is silent during the pre-roll while the LTC runs.
 - The LTC level is the one in **Settings > Timecode**. The music keeps its own level: the
-  **OUT** volume does not apply. The LTC is the same, sample for sample, as the LTC Cuebo
-  plays for that track at that sample rate.
+  **OUT** volume does not apply, nor does the track's *Volume of the main file*, nor the
+  volume of Media 2 or Media 3: the file keeps the level of the music file. The LTC is the
+  same, sample for sample, as the LTC Cuebo plays for that track at that sample rate.
 - **Cancel**, or a failure such as a full disk or a folder that cannot be written, leaves no
   file behind, not even a half-written one. Only one export runs at a time.
 - Exporting does not change the project, and works in [Show Mode](#show-mode) and while

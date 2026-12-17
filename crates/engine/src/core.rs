@@ -156,8 +156,9 @@ struct AuxFade {
     faded_in: usize,
     fading_out: usize,
     heard: (f32, f32),
-    /// Attached while playing: silent and untold until its first block is read.
-    waiting: bool,
+    /// Attached while playing: silent and untold until its first block is read, for this many
+    /// samples at most, so a cache that never fills is still told.
+    waiting: usize,
 }
 
 impl AuxFade {
@@ -166,7 +167,7 @@ impl AuxFade {
             faded_in: ramp,
             fading_out: 0,
             heard: (0.0, 0.0),
-            waiting: false,
+            waiting: 0,
         }
     }
 }
@@ -600,7 +601,7 @@ impl Core {
                         if track.aux[index].is_some() && had.is_some_and(|had| !had[index]) {
                             *fade = AuxFade {
                                 faded_in: 0,
-                                waiting: true,
+                                waiting: self.rate as usize,
                                 ..AuxFade::sounding(self.ramp)
                             };
                         }
@@ -970,16 +971,17 @@ impl Core {
                 );
                 let mut fade = self.aux_fades[index];
                 if fresh {
-                    fade.waiting = false;
+                    fade.waiting = 0;
                     fade.fading_out = 0;
                 } else {
                     if fade.faded_in > 0 {
                         fade.fading_out = self.ramp;
                     }
                     fade.faded_in = 0;
-                    if !fade.waiting {
+                    if fade.waiting == 0 {
                         self.note_miss(music);
                     }
+                    fade.waiting = fade.waiting.saturating_sub(run);
                 }
                 let mut used = 0;
                 while used < run {
@@ -2270,6 +2272,33 @@ mod tests {
             .collect();
         assert_eq!(heard[512..512 + ramp], rising[..]);
         assert!(heard[512 + ramp..].iter().all(|&v| v == 0.5));
+    }
+
+    #[test]
+    fn a_slot_attached_while_playing_that_never_reads_is_told_after_a_second() {
+        let streams = Arc::new(Streams::default());
+        let never = Arc::new(Late {
+            media: constant(0.5, 96_000),
+            open: AtomicBool::new(false),
+        });
+        let stream = BlockStream::start(never, whole(96_000), streams.clone()).unwrap();
+        let track = with_aux(constant(0.0, 96_000), None, 0.0, SlotMix::default());
+        let mut core = playing(&track);
+        left(&mut core, 512, 256);
+        let attached = with_aux(
+            constant(0.0, 96_000),
+            Some(Music::Stream(Arc::new(stream))),
+            0.0,
+            SlotMix::default(),
+        );
+        core.apply(Command::Attach {
+            loads: 1,
+            track: attached,
+        });
+        left(&mut core, 47_872, 256);
+        assert_eq!(streams.underruns(), 0);
+        left(&mut core, 512, 256);
+        assert!(streams.underruns() > 0);
     }
 
     #[test]

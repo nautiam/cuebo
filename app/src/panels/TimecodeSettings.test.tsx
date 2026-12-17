@@ -66,7 +66,7 @@ class EngineBackend extends MemoryBackend {
     sendStatus: async () => {},
     watchMeters: async () => {},
     onMeters: () => () => {},
-    clearCache: async () => 0,
+    clearCache: async () => ({ removedBytes: 0, keptBytes: 0, failed: null }),
     setSlotMix: async () => {},
   };
 

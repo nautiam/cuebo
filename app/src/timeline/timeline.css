@@ -105,7 +105,7 @@
   min-width: 3px;
   border: 1px solid var(--accent);
   border-radius: 2px;
-  background: rgb(76 141 255 / 16%);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
   cursor: grab;
 }
 

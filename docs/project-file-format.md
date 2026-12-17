@@ -33,7 +33,9 @@ that old files still open.
 Every field is required, except the ones that may be `null` (`relativePath`, the three
 `media` slots, `number`, `fadeUp`, `fadeDown`, `endOfTrack`): leaving one of those out means `null`.
 `offsetSeconds`, `hidden` and `gainDb` of a media reference may be left out too, and read as `0`,
-`false` and `0`. `muted` left out reads as `false` in `main` and `true` in `aux1` and `aux2`.
+`false` and `0`. `muted` left out reads as `false` in `main` and `true` in `aux1` and `aux2`,
+whatever the file's version, so that a video of an older file stays silent; a `muted` that is
+`null` or not a boolean makes the file invalid.
 `cueTypeVisibility` may be left out and reads as `"project"`, and `hiddenCueTypes` of a track
 reads as empty.
 A missing required field makes the file invalid. Cuebo always writes every field.
@@ -79,7 +81,7 @@ Fields Cuebo does not know are ignored when the file is read and are not written
 | `id` | string | Not empty, unique among tracks. The app writes UUIDs. |
 | `name` | string | |
 | `color` | string | `#RRGGBB`. |
-| `media` | object | Three slots: `main`, `aux1`, `aux2`. Each is `null` or a [media reference](#media-reference). `main` is the music; `aux1` and `aux2` hold video or audio, whose sound plays with the music. |
+| `media` | object | Three slots: `main`, `aux1`, `aux2`, shown in the app as the music, **Media 2** and **Media 3**. Each is `null` or a [media reference](#media-reference). `main` is the music; `aux1` and `aux2` hold video or audio, whose sound plays with the music. |
 | `frameRate` | string | `"24"`, `"25"`, `"29.97"` (drop-frame) or `"30"`. |
 | `offsetFrames` | whole number ≥ 0 | The timecode at the first sample of the audio, as a count of frames since `00:00:00:00` at the track's rate. Must be less than the frames in 24 hours. |
 | `preRollSeconds` | number | 0 to 3600. |
@@ -111,10 +113,10 @@ drop-frame, 2 592 000 at 30.
 |---|---|---|
 | `relativePath` | string or `null` | The file as seen from the project file's folder, with `/` separators on every system. May start with `../`. `null` when the two share no root, such as different drives on Windows. |
 | `absolutePath` | string | The full path the file had when the project was last saved, in the spelling of the system that saved it. |
-| `offsetSeconds` | number | Where the video starts against the music, in seconds: positive starts it later, negative earlier. A finite number from −3600 to 3600; always `0` in `main`. Another value makes the file invalid. Added in version 6. |
-| `hidden` | boolean | The slot is not shown in the video area or the video window: with Video 1 (`aux1`) hidden, Video 2 (`aux2`) is shown. Always `false` in `main`; another value there makes the file invalid. Added in version 6. |
-| `gainDb` | number | The volume of the slot's sound, in dB: from −60 (silent) to 0. Another value makes the file invalid. Added in version 8. |
-| `muted` | boolean | The slot's sound is not played. Always `false` in `main`; another value there makes the file invalid. Left out, it reads as `true` in `aux1` and `aux2`, which played no sound before version 8. Added in version 8. |
+| `offsetSeconds` | number | Where the slot starts against the music, in seconds: positive starts it later, negative earlier. It moves both the picture and the sound. A finite number from −3600 to 3600; always `0` in `main`. Another value makes the file invalid. Added in version 6. |
+| `hidden` | boolean | The slot's video is not shown in the video area or the video window: with Media 2 (`aux1`) hidden or holding an audio file, a video in Media 3 (`aux2`) is shown. It does not change the sound. Always `false` in `main`; another value there makes the file invalid. Added in version 6. |
+| `gainDb` | number | The volume of the slot's sound, in dB: from −60 (silent) to 0. Left out, it reads as `0`. Another value makes the file invalid. Added in version 8. |
+| `muted` | boolean | The slot's sound is not played. Always `false` in `main`; another value there makes the file invalid. Left out, it reads as `true` in `aux1` and `aux2`, which played no sound before version 8, and `false` in `main`, in a file of any version; `null` or a value that is not a boolean makes the file invalid. Added in version 8. |
 
 How Cuebo finds the file on opening a project:
 
@@ -242,9 +244,9 @@ one. An old build refuses a newer file outright, without trying to make sense of
   it saved, and every track would show what the cue types' own `hidden` says; so a version 7
   file is refused by such a build.
 - **Version 8** adds `gainDb` and `muted` to every media reference, so the sound of `aux1` and
-  `aux2` plays with the music at a volume of its own. A build that only knows version 7 would
-  drop them when it saved, and every slot would play at full volume again; so a version 8 file
-  is refused by such a build.
+  `aux2`, which can now hold an audio file too, plays with the music at a volume of its own. A
+  build that only knows version 7 would drop them when it saved, and every slot would play at
+  full volume again; so a version 8 file is refused by such a build.
 
 A version 1 to 7 file opens as it is: a track without `endOfTrack`, or a cue without
 `trigger`, reads as `null`, a track without `ltcChannels` reads as empty, and a cue type or cue
