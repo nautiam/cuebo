@@ -620,6 +620,11 @@ export interface OscCommand {
   /** For `abloopSet`, in seconds of the loaded track. */
   startSeconds?: number;
   endSeconds?: number;
+  /**
+   * On the 0–255 scale, already clamped by the shell: the level for `volumeSet`, the signed
+   * step for `volumeAdjust`.
+   */
+  value?: number;
 }
 
 /** A stretch of one track that plays over and over, in seconds of that track. */
