@@ -619,6 +619,8 @@ export interface EngineTransportState {
   positionSamples: number;
   sampleRate: number;
   driver: TransportDriver;
+  /** While playing, when `positionSamples` reaches the ear, in ms since the Unix epoch. */
+  heardAtMs: number | null;
 }
 
 export interface EngineLevels {

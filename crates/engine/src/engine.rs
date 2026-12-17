@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ringbuf::traits::{Consumer, Producer, Split};
 use ringbuf::{HeapCons, HeapProd, HeapRb};
@@ -65,7 +65,7 @@ struct Source {
     ltc: Vec<u16>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct TransportState {
     pub seq: u64,
     pub status: Status,
@@ -74,6 +74,9 @@ pub struct TransportState {
     pub position_samples: i64,
     pub sample_rate: u32,
     pub driver: Driver,
+    /// While playing, when `position_samples` reaches the ear from slot 1's device, in
+    /// milliseconds since the Unix epoch on the system clock.
+    pub heard_at_unix_ms: Option<f64>,
 }
 
 /// Who moves the transport: the app's commands, or timecode coming in.
@@ -191,7 +194,7 @@ pub struct EngineStatus {
     pub ltc_slots: Vec<LtcSlotStatus>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum EngineEvent {
     Transport(TransportState),
     Status(EngineStatus),
@@ -694,6 +697,7 @@ impl Engine {
                 position_samples: 0,
                 sample_rate: SILENT_RATE,
                 driver: Driver::App,
+                heard_at_unix_ms: None,
             }),
             status: Mutex::new(status.clone()),
         });
@@ -1039,6 +1043,8 @@ struct Control {
     public: Arc<Public>,
     devices: Arc<dyn Devices>,
     epoch: Instant,
+    /// The system clock at `epoch`, which the window's clock is read against.
+    epoch_unix_ms: f64,
     link: Link,
     output: Option<Output>,
     backlog: VecDeque<Command>,
@@ -1113,6 +1119,9 @@ struct Control {
 impl Control {
     fn new(parts: Parts) -> Control {
         let epoch = Instant::now();
+        let epoch_unix_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0.0, |since| since.as_secs_f64() * 1000.0);
         let reported = Some(lock(&parts.public.state).clone());
         let (link, _) = Link::new(SILENT_RATE, SILENT_CHANNELS);
         let mut control = Control {
@@ -1123,6 +1132,7 @@ impl Control {
             public: parts.public,
             devices: parts.devices,
             epoch,
+            epoch_unix_ms,
             link,
             output: None,
             backlog: VecDeque::new(),
@@ -2801,7 +2811,27 @@ impl Control {
             position_samples: self.to_track(view, applied.loads, position),
             sample_rate: view.map_or(self.engine_rate, |view| view.rate),
             driver: self.driver,
+            heard_at_unix_ms: self.heard_at(applied.snapshot, position),
         }
+    }
+
+    /// From the smoothed line of slot 1's clock, so the window's clock does not shake; a break
+    /// the smoother has not seen yet is read from its first anchor.
+    fn heard_at(&self, snapshot: Snapshot, position: i64) -> Option<f64> {
+        if snapshot.status != Status::Playing {
+            return None;
+        }
+        let nanos = if self.smoother.generation() == Some(snapshot.generation) {
+            self.smoother.nanos_at(position) as f64
+        } else {
+            let anchor = self.link.shared.map.read();
+            if anchor.generation != snapshot.generation || !anchor.playing {
+                return None;
+            }
+            let per_sample = 1e9 / f64::from(self.engine_rate.max(1));
+            anchor.at_nanos as f64 + (position - anchor.position) as f64 * per_sample
+        };
+        Some(self.epoch_unix_ms + nanos / 1e6)
     }
 
     /// Sends `state` if it differs from the last one sent, or, when `periodic`, if it is time.

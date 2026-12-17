@@ -345,3 +345,16 @@ test("a media reference from before version 6 opens with offset 0 and shown", as
     hidden: false,
   });
 });
+
+test("the memory engine hears a playing position at the moment it reports it", () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(1_765_000_000_000);
+  const audio = new MemoryAudio();
+  const seen: (number | null)[] = [];
+  audio.onTransport((state) => seen.push(state.heardAtMs));
+  audio.emitTransport({ status: "playing", positionSamples: 4800 });
+  audio.emitTransport({ status: "paused" });
+  audio.emitTransport({ status: "playing", heardAtMs: 5 });
+  vi.useRealTimers();
+  expect(seen).toEqual([1_765_000_000_000, null, 5]);
+});

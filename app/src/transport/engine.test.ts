@@ -56,6 +56,7 @@ function fakeAudio() {
       positionSamples: 0,
       driver: "app",
       sampleRate: 48000,
+      heardAtMs: null,
       ...state,
     };
     for (const handler of [...transportHandlers]) handler(full);
