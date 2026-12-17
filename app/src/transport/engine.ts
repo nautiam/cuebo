@@ -263,6 +263,8 @@ export function createEngineTransport(
       }
       if (!track || track.frames === 0) return;
       if (state.status === "playing" || state.status === "starting") return;
+      // The engine cannot play a long track until its cache on disk is made.
+      if (useEngineStatus.getState().status?.preparing?.trackId === track.id) return;
       startedFrom = state.positionSamples >= last() ? first() : state.positionSamples;
       holdAt = startedFrom;
       beforeStart = state.status;
