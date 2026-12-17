@@ -190,7 +190,7 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Chọn thư mục đích | Có [export] | Một file: hộp thoại lưu; mỗi track một file: chọn thư mục | giống |
 | Thời gian đã cộng offset của track | Có [export] | Có | giống |
 | CSV và TAB chung | Có; CSV có hai cột "note" và "info", mỗi cột chọn được là tên loại cue, timecode hoặc để trống; các cột khác, dòng tiêu đề, bảng mã không nêu [export] | Bố cục riêng (thiết kế mục 8): UTF-8, có dòng tiêu đề, cột Track, Time, Cue, Type, Label, Fade, Note; CSV có BOM để Excel đọc đúng tiếng Việt | khác có chủ ý |
-| Loại và track được tích sẵn | Không nêu | Mọi track và mọi loại đang hiện; loại ẩn hoặc ngoài solo có trong danh sách, chưa tích; loại khóa vẫn tích | giả định |
+| Loại và track được tích sẵn | Không nêu | Mọi track, và mọi loại hiện trên ít nhất một track được tích; loại ẩn trên tất cả các track đó hoặc ngoài solo có trong danh sách, chưa tích; loại khóa vẫn tích | giả định |
 | Track không có cue nào để ghi | Không nêu | Không tạo file; nút Export tắt khi không còn gì để ghi | giả định |
 | File đã có trong thư mục khi mỗi track một file | Không nêu | Nêu tên trong một câu hỏi, chỉ thay khi đồng ý | giả định |
 | Xuất không đổi dự án | Không nêu | Không là bước undo, không đánh dấu dự án đã đổi | giả định |

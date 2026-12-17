@@ -1237,10 +1237,11 @@ plays the list scrolls to keep it in view.
   its pin would, orders the list again and keeps the cue selected; this is one undo step. A
   time before the start of the track, after its end, or a frame that drop-frame timecode
   skips is refused with the reason, and so is a time that would carry a follow-on cue of
-  this one past the end. While Cuebo does not know the length of the music (it is missing
-  or cannot be read), it cannot tell the end: a later time is taken, as a dragged pin is. A follow-on cue's time comes from the cue it follows, so its TIME
-  cannot be typed. The up and down arrows go from TIME to TIME in the new order of the list,
-  passing over follow-on cues; Tab goes on to the first cell of the row.
+  this one past the end. While Cuebo does not know the length of the music (it is missing or
+  cannot be read), it cannot tell the end: a later time is taken, as a dragged pin is. A
+  follow-on cue's time comes from the cue it follows, so its TIME cannot be typed. The up
+  and down arrows go from TIME to TIME in the new order of the list, passing over follow-on
+  cues; Tab goes on to the first cell of the row.
 - **CUE** takes a number such as `12` or `12.5`. Type `10+1` to number this cue 10 and
   the cues of the same type below it 11, 12, and so on; with several rows selected, the
   selected cues are numbered instead, in time order.
@@ -1629,7 +1630,8 @@ elsewhere, stops waiting and changes nothing.
   window open or close (neither has a key at first), Media Line-Up on or off, and the ten
   keys that drop a cue of the first ten types. A slot takes one key, with Shift if you like,
   but not Ctrl, Cmd or Alt combinations. Media Line-Up is the one exception: it takes Ctrl
-  (Cmd on a Mac) with a letter, and nothing else.
+  (Cmd on a Mac) with a letter, and nothing else, except Q, H, M and W, which macOS uses to
+  quit, hide, minimize and close the window.
 - **The move keys carry the rest.** The key you give *Move the playhead back* is the small
   step, with Shift the medium step, with Ctrl or Cmd the large step, and with Alt (and Shift,
   and Ctrl or Cmd) the same steps that move the selected cues too. So these two take only a

@@ -406,6 +406,7 @@ test("every new command is called with the argument names the shell expects", ()
   expect(sent.get("osc_set_events")).toEqual(["events", "trackId"]);
   expect(sent.get("engine_set_loop")).toEqual(["range"]);
   expect(sent.get("meter_watch")).toEqual(["on"]);
+  expect(sent.get("engine_clear_cache")).toEqual([]);
   for (const name of [
     "audio_devices",
     "midi_ports",
@@ -610,6 +611,15 @@ test("meters are watched with meter_watch and heard from meter://levels", async 
   stop();
   await vi.waitFor(() => expect(events.unlisten.get("meter://levels")).toHaveBeenCalledTimes(1));
   expect(heard).toHaveBeenCalledTimes(2);
+});
+
+test("the cache is cleared with engine_clear_cache, which answers the bytes it removed", async () => {
+  const audio = audioPort();
+  vi.mocked(invoke).mockClear().mockResolvedValueOnce(7_340_032);
+  expect(await audio.clearCache()).toBe(7_340_032);
+  expect(invoke).toHaveBeenLastCalledWith("engine_clear_cache", {});
+  vi.mocked(invoke).mockRejectedValueOnce({ code: "io", message: "busy" });
+  await expect(audio.clearCache()).rejects.toEqual({ code: "io", message: "busy" });
 });
 
 test("stops listening when unsubscribed, even before listen resolves", async () => {
@@ -906,6 +916,20 @@ test("the settings of a shell that knows no LTC slots get two that are off", asy
   const loaded = await backend.loadSettings();
   expect(loaded.audioOutput.ltcSlots).toEqual(DEFAULT_SETTINGS.audioOutput.ltcSlots);
   expect(loaded.audioOutput.volumeDb).toBe(-6);
+});
+
+test("the settings of a shell that knows no cache cap get 20 GB, and a cap it sent is kept", async () => {
+  const backend = new TauriBackend();
+  const { cacheCapGb: _cap, ...output } = structuredClone(DEFAULT_SETTINGS.audioOutput);
+  const old = { ...structuredClone(DEFAULT_SETTINGS), audioOutput: { ...output, volumeDb: -6 } };
+  vi.mocked(invoke).mockClear().mockResolvedValueOnce(old);
+  const loaded = await backend.loadSettings();
+  expect(loaded.audioOutput.cacheCapGb).toBe(20);
+  expect(loaded.audioOutput.volumeDb).toBe(-6);
+  const kept = structuredClone(DEFAULT_SETTINGS);
+  kept.audioOutput.cacheCapGb = 64;
+  vi.mocked(invoke).mockResolvedValueOnce(kept);
+  expect((await backend.loadSettings()).audioOutput.cacheCapGb).toBe(64);
 });
 
 test("a damaged LTC slot is read as its default, and the other slot is kept", async () => {

@@ -126,15 +126,18 @@ function wanted(trackId: string): LoopRange | null {
   return fitted && { trackId, startSeconds: fitted.start, endSeconds: fitted.end };
 }
 
+// Never the text of a range, so the next sync sends what is wanted.
+const UNKNOWN = "unknown";
+
 /** Keeps the engine playing the loop of the loaded track, or none, and hears what it plays. */
 export function initLoops(transport: Transport, audio: AudioPort | null): () => void {
   useLoops.setState({ byTrack: {}, heard: null, chasing: false, engine: audio !== null });
   // The engine starts with no loop.
   let sent = "null";
-  let taken = "null";
   let refused: string | null = null;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let resentAt = Number.NEGATIVE_INFINITY;
+  let stopped = false;
   const later = (wait: number) => {
     clearTimeout(retry);
     retry = setTimeout(() => {
@@ -145,8 +148,13 @@ export function initLoops(transport: Transport, audio: AudioPort | null): () => 
   // The engine drops a loop itself on going on to the same track: ask again, never in a burst.
   const dropped = () => {
     if (sent === "null") return;
+    // A refused loop keeps its wait; the engine plays none meanwhile.
+    if (sent === UNKNOWN && retry !== undefined) {
+      sent = "null";
+      return;
+    }
     refused = sent;
-    sent = taken = "null";
+    sent = "null";
     const wait = Math.max(0, resentAt + RETRY_MS - Date.now());
     resentAt = Date.now() + wait;
     if (wait > 0) return later(wait);
@@ -164,18 +172,14 @@ export function initLoops(transport: Transport, audio: AudioPort | null): () => 
     const text = JSON.stringify(range);
     if (text === sent || (retry !== undefined && text === refused)) return;
     sent = text;
-    audio?.setLoop(range).then(
-      () => {
-        taken = text;
-      },
-      (reason) => {
-        console.error("engine_set_loop", reason);
-        if (sent !== text) return;
-        sent = taken;
-        refused = text;
-        later(RETRY_MS);
-      },
-    );
+    audio?.setLoop(range).catch((reason) => {
+      console.error("engine_set_loop", reason);
+      if (stopped || sent !== text) return;
+      // An earlier send may still have been taken after this one went out.
+      sent = UNKNOWN;
+      refused = text;
+      later(RETRY_MS);
+    });
   };
   const stops = [
     transport.subscribe(sync),
@@ -192,12 +196,15 @@ export function initLoops(transport: Transport, audio: AudioPort | null): () => 
       const heard = event.loop && event.trackId ? { trackId: event.trackId, ...event.loop } : null;
       const before = useLoops.getState().heard;
       if (JSON.stringify(heard) !== JSON.stringify(before)) {
+        // A loop the engine put back on its own: what it holds is no longer what was sent.
+        if (heard && sent === "null") sent = UNKNOWN;
         useLoops.setState({ heard });
         if (!heard && before?.trackId === event.trackId) dropped();
       }
     }) ?? (() => {}),
   ];
   return () => {
+    stopped = true;
     clearTimeout(retry);
     for (const stop of stops) stop();
   };

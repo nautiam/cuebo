@@ -43,6 +43,7 @@ function fakeAudio() {
     setLoop: async () => {},
     watchMeters: async () => {},
     onMeters: () => () => {},
+    clearCache: async () => 0,
   };
   const lastSeq = () => {
     const last = sent
@@ -765,4 +766,25 @@ test("the heard moment is null unless playing", () => {
   expect(fake.transport.getState()).toMatchObject({ status: "paused", heardAtMs: null });
   fake.transport.load(track);
   expect(fake.transport.getState().heardAtMs).toBeNull();
+});
+
+test("a track whose music is still being prepared does not play", () => {
+  const fake = setup();
+  const preparing = (trackId: string) =>
+    useEngineStatus.setState({
+      status: { ...WITH_DEVICE, preparing: { trackId, progress: 0.42 } },
+    });
+  preparing("a");
+  fake.transport.play();
+  expect(fake.sent.map(([command]) => command)).toEqual(["load"]);
+  expect(fake.transport.getState().status).toBe("stopped");
+  // Stopping a chase is never held.
+  fake.emit({ driver: "chase" });
+  fake.transport.play();
+  expect(fake.sent.at(-1)).toEqual(["stopChasing"]);
+  fake.emit({ driver: "app" });
+  // Another track's music being prepared does not hold this one.
+  preparing("b");
+  fake.transport.play();
+  expect(fake.sent.at(-1)).toEqual(["play", 2]);
 });

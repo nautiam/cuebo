@@ -88,6 +88,21 @@ test("Media Line-Up takes Ctrl or Cmd with a letter, Mod+L at first", () => {
   expect(keyLabel("Mod+L")).toBe("Mod+L");
 });
 
+test("Media Line-Up takes no Mod+Q, H, M or W, which the macOS menu keeps for itself", () => {
+  for (const letter of ["Q", "H", "M", "W"]) {
+    // A settings file that has one falls back to Mod+L.
+    expect(slotKey({ toggleLineUp: `Mod+${letter}` }, "toggleLineUp")).toBe("Mod+L");
+    expect(slotKey({ toggleLineUp: `Ctrl+${letter}` }, "toggleLineUp")).toBe("Mod+L");
+    expect(checkAssign({}, "toggleLineUp", `Mod+${letter}`)).toEqual({
+      ok: false,
+      reason: "invalid",
+    });
+    expect(captureKey(keydown(letter.toLowerCase(), { ctrl: true }), "toggleLineUp")).toBeNull();
+  }
+  expect(slotKey({ toggleLineUp: "Mod+K" }, "toggleLineUp")).toBe("Mod+K");
+  expect(captureKey(keydown("k", { ctrl: true }), "toggleLineUp")).toBe("Mod+K");
+});
+
 test("every slot's default key is the one the default keymap holds", () => {
   for (const slot of SLOTS) expect(slotKey({}, slot)).toBe(DEFAULT_SLOT_KEYS[slot]);
 });
