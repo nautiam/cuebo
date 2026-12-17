@@ -837,7 +837,9 @@ dự án nào, ở màn khởi động, thì chúng không làm gì, kể cả �
   Một bundle chỉ được một câu trả lời, cho câu hỏi đầu; các câu hỏi sau bị bỏ và được đếm.
   Câu hỏi từ một địa chỉ multicast hay broadcast không được trả lời. Ngoài hai câu đó, không
   có gì được gửi trả lại máy gửi lệnh.
-- *Lệnh cuối* trong Cài đặt > OSC hiện `ping` hay `version` cho một câu hỏi.
+- *Lệnh cuối* trong Cài đặt > OSC hiện `ping` hay `version` cho một câu hỏi được trả lời. Câu
+  hỏi không được trả lời, như câu từ một địa chỉ multicast hay broadcast, hay câu sau câu đầu
+  của một bundle, không hiện ở đó và được đếm là tin bị bỏ.
 - Mỗi địa chỉ được nhận tối đa 50 lệnh mỗi giây.
 
 Thang âm lượng đều theo dB: `dB = −60 + 60 × v / 255`, với 0 là tắt, như **OUT** ở mức thấp

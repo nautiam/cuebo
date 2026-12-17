@@ -502,9 +502,9 @@ untrusted input.
   project or turns Show Mode on or off; only the volume and the Notes Overlay change a
   setting, and `/cuebo/project/save` only writes the project to the file it already has.
   Only `ping` and `version` are answered, to the source address and port, after every check
-  (not sent by Cuebo, Allowed senders, 50 messages a second), with one answer for each
-  packet; an answer is never answered, and a source that is multicast, broadcast or port 0
-  gets none.
+  (not sent by Cuebo, Allowed senders, 50 messages a second from one address), with one
+  answer for each packet; an answer is never answered, and a source that is multicast,
+  broadcast or port 0 gets none.
 - **Allowed senders is not authentication.** It compares the source IP address of a UDP
   packet, which another computer on the network can fake. Listening on a network interface
   is meant for a show network the user trusts.

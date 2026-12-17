@@ -880,7 +880,9 @@ open dialog.
   itself. A bundle gets one answer, for its first question; the questions after it are
   dropped and counted. A question from a multicast or broadcast address gets no answer.
   Nothing else is sent back to the sender of a command.
-- *Last command* in Settings > OSC shows `ping` or `version` for a question.
+- *Last command* in Settings > OSC shows `ping` or `version` for a question that is answered.
+  A question that gets no answer, such as one from a multicast or broadcast address or one
+  after the first of a bundle, does not show there and is counted as dropped.
 - At most 50 commands a second from one address are taken.
 
 The volume scale is even in dB: `dB = −60 + 60 × v / 255`, where 0 is off, as **OUT** at its
