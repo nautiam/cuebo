@@ -163,7 +163,8 @@ its own so that one can change without the others.
 - **Follow is the default mode.** With a source chosen, Cuebo draws a second needle and an
   **IN** line on the clock and plays nothing. **Chase**, which plays the music along with
   the source, is a choice the user makes.
-- **No varispeed.** Cuebo does not change the speed of the music to match the sender. It
+- **No varispeed.** Cuebo does not change the speed of the music on slot 1 to match the
+  sender (slots 2 and 3 with music only follow slot 1, by a few hundred ppm). It
   jumps to the incoming position when it is more than 2 frames away for half a second, and
   a small click can be heard at that moment.
 - **No change of track.** Chase works on the selected track. Timecode that belongs to
@@ -255,11 +256,16 @@ chose.
 - At the deepest zoom the waveform is drawn in steps of 256 samples.
 - The builds are not signed, so Windows and macOS warn before the first run.
 - No ASIO on Windows.
-- CuePoints has up to three device slots, and the music can play on any of them. In Cuebo the
-  music plays on slot 1 only. Slots 2 and 3 carry LTC and nothing else: their channels are
-  **Mute** or **LTC**, because music moved by whole samples to follow another clock would be
-  heard. Music on slots 2 and 3 is left to a later plan. With the system's joined device the
-  music can already be played on two interfaces (see the user guide).
+- CuePoints has up to three device slots, and the music can play on any of them. In Cuebo
+  slots 2 and 3 play music only with **Play music** <!-- KH20 nhãn --> on, off at first, and
+  then they play a copy of slot 1, resampled by a few hundred ppm to follow its clock; slot 1
+  is never resampled. CuePoints' page says nothing about drift between devices and shows no
+  delay for each slot, so the resampling, the one **Delay** <!-- KH20 nhãn --> for each slot
+  (music and LTC together) and the extra delay D of every output (at most 500 ms) when a
+  slot with music is slower than slot 1 are Cuebo's own choices.
+- A slot with music stays within about a sample of slot 1 when the device's timestamps jitter
+  by a few hundred microseconds; with ±1 ms of jitter (WASAPI, some USB drivers) it stays
+  within about 3 samples. Measured on a simulated clock, not yet on real hardware.
 - When the music stops, the LTC on slot 2 or 3 can run on past the stopping point by up to
   half a frame. Slot 1 stops the LTC with the music at the same sample, as now.
 - The level meters show the output only: no meter for the audio inputs, none while an audio file is exported, and no loudness (LUFS) or RMS.

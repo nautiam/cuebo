@@ -209,8 +209,40 @@ that runs in the callback of its own device. It reads the `TimeMap` of slot 1, t
 device, which says where the music is at a given time, and keeps a smoother for its own
 clock. It turns "this sample reaches the ear at this moment" into a position in the music and
 asks the same pure `render_ltc` function for the frame there. When the two clocks are a
-sample or more apart it moves the LTC by whole samples; it never resamples and never changes
-the speed of the music. The callback takes no lock and allocates nothing.
+sample or more apart it moves the LTC by whole samples; it never resamples the LTC and never
+changes the speed of the music on slot 1. The callback takes no lock and allocates nothing.
+
+Music on slots 2 and 3 (plan 20) is not read again there: slot 1's core is the one place
+that reads music, and the other slots copy what it plays.
+
+- **The tap.** Just before `mix`, after the volume, the fades, the loop and the sound of
+  Media 2 and 3 are in `left` and `right`, the callback of slot 1 copies them into a ring
+  for each slot that plays music (`FollowTap`), with a mark for each block: the first output
+  frame of slot 1, the count and when it is heard. The ring holds output frames, not
+  positions in the music, so a seek, a chase or a change of track needs nothing on the other
+  side. A block that does not fit is left out whole, and the reader sees a hole.
+- **The follower** (`Follower`, in `slot_follow.rs`) runs in the callback of slot 2 or 3. It
+  keeps a smoother for slot 1's clock, from the marks, and one for its own device. For each
+  callback it wants the frame of slot 1 heard at the same moment as its own first frame,
+  less the slot's **Delay**, and a second-order loop on that phase error sets the ratio of a
+  `rubato::Async` sinc resampler (128 taps; its delay of 63 frames of slot 1 is counted in
+  the position). The loop is wide (0.5 Hz) while it locks and narrows to 0.01 Hz, so that the
+  jitter of timestamps does not reach the pitch. An error over 5 ms, or a clock that breaks,
+  fades out in 5 ms and starts again at the wanted frame; a hole fades out and goes on where
+  the lock would have been. Every buffer is allocated when the slot opens.
+- **The delay D.** A slot can only play frames slot 1 has already made. When a slot with
+  music is heard later than slot 1, its **Delay** counted, slot 1 runs ahead by D, up to
+  500 ms: the core renders D early, the anchors it publishes say `heard_at + D`, and slot 1's
+  own sound goes through a delay line of D before the device. Since LTC, MTC, Art-Net, OSC
+  and the video all read their time from the `TimeMap`, they move by D together. D only
+  changes when a device opens or closes.
+- **Not keeping up.** A slot whose ratio leaves ±1000 ppm, or that keeps losing buffers,
+  fades its music out and reports it, keeps its LTC, and tries to follow again after a
+  second. Slot 1 does not notice.
+
+On a simulated clock (`tests/multidevice.rs`, ±200 ppm, ±100 µs of jitter) the follower stays
+within half a sample of slot 1, and the rest after taking out a 1 kHz tone is −109 dB; with
+±1 ms of jitter it stays within about 3 samples.
 
 An A–B loop belongs to one track and is held by the engine in that track's samples
 (`Engine::set_loop`). The core goes back from B to A on the sample, inside the callback and
