@@ -209,10 +209,17 @@ An A–B loop belongs to one track and is held by the engine in that track's sam
 (`Engine::set_loop`). The core goes back from B to A on the sample, inside the callback and
 with no fade; each jump is a new generation, so the LTC starts again at the first frame edge
 after A and MTC, Art-Net and the other LTC slots relocate at once. The callback publishes an
-extra anchor at the jump, so the senders do not wait for the next buffer. A load or the
-switch to the next track ends the loop on the audio side; the engine sends it again when its
-track is loaded again. B is held before the end of the track, a span shorter than a frame is
-refused, and chasing timecode turns the loop off.
+anchor for each jump in its buffer, and the `TimeMap` keeps the last 16 anchors in a fixed
+array: the senders read the anchor in effect a few milliseconds ahead (`read_at`), and an LTC
+slot follows each jump that falls inside its own buffer, so a loop shorter than a buffer is
+followed jump by jump. The `TimeMap` also carries B for the track playing: an output that runs
+ahead of what the music has rendered holds at B until the jump is published, so nothing past B
+goes out. One render keeps at most 15 jumps; with a loop so short that a buffer holds more,
+the outputs skip the earlier rounds of that buffer (they hold at B) and never play past B. A
+load or the switch to the next track ends the loop on the audio side; the engine sends it again
+when its track is loaded again, but not to the next track, even one with the same id. B is held
+before the end of the track, a span shorter than a frame is refused and forgotten, and chasing
+timecode turns the loop off.
 
 A track's timecode is always derived, never stored as text:
 

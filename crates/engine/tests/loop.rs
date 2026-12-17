@@ -12,7 +12,7 @@ use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
 use cuebo_engine::{
     ArtnetConfig, ArtnetTarget, ChannelSource, Command, Core, DeviceInfo, EndAction, Engine,
     EngineEvent, LoadedTrack, Loader, LoopRange, Media, MediaError, MediaInfo, OpenDevice,
-    PacketSink, Problem, Status, TrackSpec, TransportState, MAX_CHANNELS,
+    PacketSink, Problem, Status, TrackSpec, TransportState, Wrap, MAX_CHANNELS, MAX_WRAPS,
 };
 use timecode::ltc::LtcDecoder;
 use timecode::FrameRate;
@@ -98,7 +98,10 @@ fn frames_of(ltc: &[f32]) -> Vec<u64> {
 fn a_loop_wraps_from_b_to_a_on_the_sample() {
     let (a, b) = (9_600, 19_200);
     let mut core = core_with(track("a", 48_000));
-    core.apply(Command::Loop(Some((a, b))));
+    core.apply(Command::Loop {
+        loads: 1,
+        span: Some((a, b)),
+    });
     core.apply(Command::Play { seq: 2 });
     let heard = (b + 3 * (b - a) + 500) as usize;
     let (music, _) = render(&mut core, heard, 256);
@@ -117,7 +120,10 @@ fn a_loop_wraps_from_b_to_a_on_the_sample() {
 fn each_wrap_is_a_new_generation() {
     let (a, b) = (9_600, 19_200);
     let mut core = core_with(track("a", 48_000));
-    core.apply(Command::Loop(Some((a, b))));
+    core.apply(Command::Loop {
+        loads: 1,
+        span: Some((a, b)),
+    });
     core.apply(Command::Play { seq: 2 });
     let started = core.snapshot().generation;
     let mut seen = vec![started];
@@ -138,7 +144,10 @@ fn the_ltc_jumps_back_cleanly_on_a_frame_edge() {
     // and no frame is heard that the music did not reach.
     let (a, b) = (5 * FRAME + 400, 9 * FRAME + 720);
     let mut core = core_with(track("a", 48_000));
-    core.apply(Command::Loop(Some((a, b))));
+    core.apply(Command::Loop {
+        loads: 1,
+        span: Some((a, b)),
+    });
     core.apply(Command::Play { seq: 2 });
     let (_, ltc) = render(&mut core, (b + 3 * (b - a)) as usize, 512);
     let decoded = frames_of(&ltc);
@@ -166,7 +175,10 @@ fn the_next_track_does_not_loop() {
             track: Some(track("b", 48_000)),
             end,
         });
-        core.apply(Command::Loop(Some((9_600, 19_200))));
+        core.apply(Command::Loop {
+            loads: 1,
+            span: Some((9_600, 19_200)),
+        });
         // Past B the loop lets the track play to its end.
         core.apply(Command::Seek {
             seq: 2,
@@ -194,7 +206,10 @@ fn b_after_the_end_is_held_before_the_end() {
         track: Some(track("b", 48_000)),
         end: EndAction::PlayNext,
     });
-    core.apply(Command::Loop(Some((40_000, 60_000))));
+    core.apply(Command::Loop {
+        loads: 1,
+        span: Some((40_000, 60_000)),
+    });
     assert_eq!(core.snapshot().loop_span, Some((40_000, 48_000)));
     core.apply(Command::Seek {
         seq: 2,
@@ -214,19 +229,31 @@ fn b_after_the_end_is_held_before_the_end() {
 #[test]
 fn a_range_shorter_than_a_frame_is_refused() {
     let mut core = core_with(track("a", 48_000));
-    core.apply(Command::Loop(Some((9_600, 9_600 + FRAME - 1))));
+    core.apply(Command::Loop {
+        loads: 1,
+        span: Some((9_600, 9_600 + FRAME - 1)),
+    });
     assert_eq!(core.snapshot().loop_span, None);
-    core.apply(Command::Loop(Some((9_600, 9_600 + FRAME))));
+    core.apply(Command::Loop {
+        loads: 1,
+        span: Some((9_600, 9_600 + FRAME)),
+    });
     assert_eq!(core.snapshot().loop_span, Some((9_600, 9_600 + FRAME)));
     // A refused range turns a loop off.
-    core.apply(Command::Loop(Some((9_600, 9_601))));
+    core.apply(Command::Loop {
+        loads: 1,
+        span: Some((9_600, 9_601)),
+    });
     assert_eq!(core.snapshot().loop_span, None);
 }
 
 #[test]
 fn b_before_a_is_swapped() {
     let mut core = core_with(track("a", 48_000));
-    core.apply(Command::Loop(Some((19_200, 9_600))));
+    core.apply(Command::Loop {
+        loads: 1,
+        span: Some((19_200, 9_600)),
+    });
     assert_eq!(core.snapshot().loop_span, Some((9_600, 19_200)));
 }
 
@@ -234,7 +261,10 @@ fn b_before_a_is_swapped() {
 fn seeking_before_a_plays_to_b_then_wraps() {
     let (a, b) = (19_200, 28_800);
     let mut core = core_with(track("a", 48_000));
-    core.apply(Command::Loop(Some((a, b))));
+    core.apply(Command::Loop {
+        loads: 1,
+        span: Some((a, b)),
+    });
     core.apply(Command::Seek {
         seq: 2,
         position: 4_800,
@@ -248,7 +278,10 @@ fn seeking_before_a_plays_to_b_then_wraps() {
 #[test]
 fn seeking_after_b_plays_on() {
     let mut core = core_with(track("a", 48_000));
-    core.apply(Command::Loop(Some((9_600, 19_200))));
+    core.apply(Command::Loop {
+        loads: 1,
+        span: Some((9_600, 19_200)),
+    });
     core.apply(Command::Seek {
         seq: 2,
         position: 19_200,
@@ -265,7 +298,10 @@ fn seeking_after_b_plays_on() {
 #[test]
 fn a_new_timing_keeps_the_loop_and_holds_b_before_a_shorter_end() {
     let mut core = core_with(track("a", 48_000));
-    core.apply(Command::Loop(Some((9_600, 40_000))));
+    core.apply(Command::Loop {
+        loads: 1,
+        span: Some((9_600, 40_000)),
+    });
     core.apply(Command::Retime {
         track: track("a", 30_000),
     });
@@ -277,9 +313,104 @@ fn a_new_timing_keeps_the_loop_and_holds_b_before_a_shorter_end() {
 }
 
 #[test]
+fn the_fade_of_a_pause_just_before_b_goes_on_from_a() {
+    let (a, b) = (9_600, 19_200);
+    let mut core = core_with(track("a", 48_000));
+    core.apply(Command::Loop {
+        loads: 1,
+        span: Some((a, b)),
+    });
+    core.apply(Command::Seek {
+        seq: 2,
+        position: b - 1_000,
+    });
+    core.apply(Command::Play { seq: 3 });
+    render(&mut core, 900, 100);
+    core.apply(Command::Pause { seq: 4 });
+    let (tail, _) = render(&mut core, RAMP, RAMP);
+    // The fade reads on from where the music stopped: up to B, then from A.
+    let read: Vec<i64> = (b - 100..b).chain(a..a + RAMP as i64 - 100).collect();
+    for (i, (&got, &position)) in tail.iter().zip(&read).enumerate() {
+        let level = (RAMP - i) as f32 / RAMP as f32;
+        let want = position as f32 * level;
+        assert!(
+            (got - want).abs() <= want * 1e-5,
+            "sample {i}: {got} for {want}"
+        );
+    }
+}
+
+#[test]
+fn a_jump_in_a_later_chunk_of_a_buffer_is_placed_by_its_frame() {
+    // A buffer longer than the core's block is rendered in chunks.
+    let (a, b) = (3_840, 12_000);
+    let mut core = core_with(track("a", 48_000));
+    core.apply(Command::Loop {
+        loads: 1,
+        span: Some((a, b)),
+    });
+    core.apply(Command::Play { seq: 2 });
+    let (music, _) = render(&mut core, 20_000, 20_000);
+    let wraps: Vec<Wrap> = core.wraps().collect();
+    assert_eq!(wraps.len(), 1, "{wraps:?}");
+    assert_eq!(wraps[0].frames, 12_000);
+    assert_eq!(wraps[0].position, a);
+    assert_eq!(wraps[0].generation, core.snapshot().generation);
+    let expected: Vec<f32> = positions(0..b).chain(positions(a..a + 8_000)).collect();
+    assert_heard(&music, &expected);
+}
+
+#[test]
+fn a_loop_shorter_than_a_buffer_gives_every_jump() {
+    let (a, b) = (9_600, 9_600 + FRAME);
+    let mut core = core_with(track("a", 48_000));
+    core.apply(Command::Loop {
+        loads: 1,
+        span: Some((a, b)),
+    });
+    core.apply(Command::Seek {
+        seq: 2,
+        position: a,
+    });
+    core.apply(Command::Play { seq: 3 });
+    let before = core.snapshot().generation;
+    render(&mut core, 8_192, 8_192);
+    let wraps: Vec<Wrap> = core.wraps().collect();
+    let frames: Vec<usize> = wraps.iter().map(|wrap| wrap.frames).collect();
+    assert_eq!(frames, [1_920, 3_840, 5_760, 7_680]);
+    let generations: Vec<u64> = wraps.iter().map(|wrap| wrap.generation).collect();
+    assert_eq!(generations, (before + 1..=before + 4).collect::<Vec<_>>());
+    assert!(wraps.iter().all(|wrap| wrap.position == a));
+    // The next render starts with none.
+    render(&mut core, 64, 64);
+    assert_eq!(core.wraps().count(), 0);
+}
+
+#[test]
+fn past_the_most_a_buffer_keeps_the_last_jumps() {
+    let (a, b) = (0, FRAME);
+    let mut core = core_with(track("a", 480_000));
+    core.apply(Command::Loop {
+        loads: 1,
+        span: Some((a, b)),
+    });
+    core.apply(Command::Play { seq: 2 });
+    let wraps_in = 40 * FRAME as usize;
+    render(&mut core, wraps_in, wraps_in);
+    let frames: Vec<usize> = core.wraps().map(|wrap| wrap.frames).collect();
+    let last: Vec<usize> = (40 - MAX_WRAPS + 1..=40)
+        .map(|k| k * FRAME as usize)
+        .collect();
+    assert_eq!(frames, last);
+}
+
+#[test]
 fn a_load_ends_the_loop() {
     let mut core = core_with(track("a", 48_000));
-    core.apply(Command::Loop(Some((9_600, 19_200))));
+    core.apply(Command::Loop {
+        loads: 1,
+        span: Some((9_600, 19_200)),
+    });
     core.apply(Command::Load {
         seq: 2,
         track: Some(track("a", 48_000)),
@@ -292,7 +423,12 @@ fn a_load_ends_the_loop() {
 const SECONDS: u64 = 4;
 
 fn silence() -> Loader {
-    Arc::new(|_: &Path, _: &[u16], rate: u32, _: &AtomicBool| {
+    silence_at(RATE)
+}
+
+/// Silent music of a file at `file_rate`, decoded at the engine's rate.
+fn silence_at(file_rate: u32) -> Loader {
+    Arc::new(move |_: &Path, _: &[u16], rate: u32, _: &AtomicBool| {
         let len = SECONDS as usize * rate as usize;
         let media = Media {
             sample_rate: rate,
@@ -300,9 +436,9 @@ fn silence() -> Loader {
             right: vec![0.0; len].into_boxed_slice(),
         };
         let info = MediaInfo {
-            sample_rate: RATE,
+            sample_rate: file_rate,
             channels: 2,
-            frames: SECONDS * u64::from(RATE),
+            frames: SECONDS * u64::from(file_rate),
         };
         Ok::<_, MediaError>((media, info))
     })
@@ -394,6 +530,111 @@ fn a_new_loop_is_told_to_the_app_while_stopped() {
 }
 
 #[test]
+fn a_track_at_another_rate_loops_where_it_was_asked() {
+    let engine = Engine::start_with(silence_at(44_100), |_| {});
+    let at_44k = TrackSpec {
+        sample_rate: 44_100,
+        frames: SECONDS * 44_100,
+        ..spec("a")
+    };
+    engine.load(1, Some(at_44k));
+    // Neither end falls on a sample of the engine's 48 kHz.
+    let (a, b) = (4_801, 9_601);
+    engine.set_loop(range("a", a, b));
+    engine.play(2);
+    wait_for(&engine, "the loop", |state| {
+        state.loop_range == Some((a, b)) && state.status == Status::Playing
+    });
+    for _ in 0..20 {
+        sleep(Duration::from_millis(25));
+        let state = engine.state();
+        assert_eq!(state.loop_range, Some((a, b)));
+        assert!(state.position_samples < b as i64, "{state:?}");
+    }
+}
+
+#[test]
+fn b_past_the_end_is_told_as_held() {
+    let engine = playing("a");
+    engine.set_loop(range("a", 4_800, 10 * u64::from(RATE)));
+    wait_for(&engine, "the loop", |state| {
+        state.loop_range == Some((4_800, SECONDS * u64::from(RATE)))
+    });
+}
+
+#[test]
+fn an_end_past_i64_is_refused() {
+    let engine = playing("a");
+    engine.set_loop(range("a", 4_800, u64::MAX));
+    sleep(Duration::from_millis(200));
+    assert_eq!(engine.state().loop_range, None);
+}
+
+#[test]
+fn a_new_timing_keeps_a_loop_it_fits_and_forgets_one_it_does_not() {
+    let engine = Engine::start_with(silence(), |_| {});
+    engine.load(1, Some(spec("a")));
+    // Exactly a frame at 25 fps: too short at 24.
+    engine.set_loop(range("a", 4_800, 4_800 + FRAME as u64));
+    wait_for(&engine, "the loop", |state| state.loop_range.is_some());
+    let moved = TrackSpec {
+        offset_frames: 90_000,
+        ..spec("a")
+    };
+    engine.load(2, Some(moved.clone()));
+    sleep(Duration::from_millis(100));
+    assert_eq!(
+        engine.state().loop_range,
+        Some((4_800, 4_800 + FRAME as u64))
+    );
+    engine.load(
+        3,
+        Some(TrackSpec {
+            rate: FrameRate::F24,
+            ..moved.clone()
+        }),
+    );
+    wait_for(&engine, "no loop", |state| {
+        state.seq == 3 && state.loop_range.is_none()
+    });
+    // Forgotten: back at 25 fps it does not come back.
+    engine.load(4, Some(moved));
+    wait_for(&engine, "the load", |state| state.seq == 4);
+    sleep(Duration::from_millis(100));
+    assert_eq!(engine.state().loop_range, None);
+}
+
+#[test]
+fn the_next_track_does_not_loop_even_with_the_same_id() {
+    // Still decoding at the switch, the next track is loaded again once it is ready.
+    let slow = silence();
+    let loader: Loader = Arc::new(
+        move |path: &Path, channels: &[u16], rate, cancel: &AtomicBool| {
+            if path.ends_with("again.wav") {
+                sleep(Duration::from_millis(1_500));
+            }
+            slow(path, channels, rate, cancel)
+        },
+    );
+    let engine = Engine::start_with(loader, |_| {});
+    engine.load(1, Some(spec("a")));
+    let again = TrackSpec {
+        media: Some("again.wav".into()),
+        ..spec("a")
+    };
+    engine.set_next(Some(again), EndAction::PlayNext);
+    engine.set_loop(range("a", 4_800, 9_600));
+    // From past B the first one plays to its end, then the next starts.
+    engine.seek(2, 3 * i64::from(RATE));
+    engine.play(3);
+    wait_for(&engine, "the next track", |state| {
+        state.status == Status::Playing && state.position_samples < i64::from(RATE)
+    });
+    wait_for(&engine, "past B", |state| state.position_samples > 12_000);
+    assert_eq!(engine.state().loop_range, None);
+}
+
+#[test]
 fn a_loop_on_another_track_does_nothing() {
     let engine = playing("a");
     engine.set_loop(range("b", 4_800, 9_600));
@@ -418,8 +659,11 @@ fn the_loop_of_a_track_comes_back_with_it() {
     });
 }
 
-/// A device that renders big buffers, each as it starts to be heard.
-struct BigBuffers;
+/// A device that renders big buffers, each as it starts to be heard, or when `late`, once it
+/// has been heard: the outputs are then ahead of what the music has rendered.
+struct BigBuffers {
+    late: bool,
+}
 
 const BIG: usize = 8_192;
 
@@ -453,6 +697,7 @@ impl Devices for BigBuffers {
         make: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem> {
         let mut renderer = make(RATE, 2);
+        let late = if self.late { BIG as u64 } else { 0 };
         let health = Arc::new(Health::default());
         let stop = Arc::new(AtomicBool::new(false));
         let (stopping, beat) = (stop.clone(), health.clone());
@@ -462,7 +707,7 @@ impl Devices for BigBuffers {
             let mut out = vec![0.0; BIG * 2];
             while !stopping.load(Ordering::SeqCst) {
                 let due = began.elapsed().as_nanos() as u64 * u64::from(RATE) / 1_000_000_000;
-                while clock <= due {
+                while clock + late <= due {
                     let at = began.duration_since(epoch).as_nanos() as u64
                         + clock * 1_000_000_000 / u64::from(RATE);
                     renderer.render(&mut out, at);
@@ -487,20 +732,29 @@ impl Devices for BigBuffers {
     }
 }
 
-struct Recorder(Arc<Mutex<Vec<[u8; 19]>>>);
+type Sent = Arc<Mutex<Vec<(Instant, u32)>>>;
+
+/// Art-Net frames as they are sent, counted at 25 fps.
+struct Recorder(Sent);
 
 impl PacketSink for Recorder {
     fn send(&mut self, packet: &[u8; 19]) -> Result<(), String> {
-        self.0.lock().unwrap().push(*packet);
+        let [f, s, m, h] = [packet[14], packet[15], packet[16], packet[17]].map(u32::from);
+        let frame = ((h * 60 + m) * 60 + s) * 25 + f;
+        self.0.lock().unwrap().push((Instant::now(), frame));
         Ok(())
     }
 }
 
-#[test]
-fn the_outputs_jump_back_when_b_is_heard_not_a_buffer_later() {
-    let engine = Engine::start_with_devices(silence(), Arc::new(BigBuffers), |_| {});
+/// Plays a loop on a device of big buffers for `seconds`, giving the Art-Net frames sent.
+fn artnet_of_a_loop(a: u64, b: u64, seconds: f64) -> Vec<(Instant, u32)> {
+    artnet_on(BigBuffers { late: false }, a, b, seconds)
+}
+
+fn artnet_on(device: BigBuffers, a: u64, b: u64, seconds: f64) -> Vec<(Instant, u32)> {
+    let engine = Engine::start_with_devices(silence(), Arc::new(device), |_| {});
     engine.set_device(Some("big"));
-    let sent: Arc<Mutex<Vec<[u8; 19]>>> = Arc::default();
+    let sent: Sent = Arc::default();
     engine.set_artnet_with(
         ArtnetConfig {
             enabled: true,
@@ -511,22 +765,73 @@ fn the_outputs_jump_back_when_b_is_heard_not_a_buffer_later() {
         Box::new(Recorder(sent.clone())),
     );
     engine.load(1, Some(spec("a")));
-    // B inside frame 37, A inside frame 12; a buffer is more than four frames.
-    let (a, b) = (24_000, 72_000);
     engine.set_loop(range("a", a, b));
+    wait_for(&engine, "the loop", |state| state.loop_range.is_some());
     engine.play(2);
-    wait_for(&engine, "playing", |state| state.status == Status::Playing);
-    sleep(Duration::from_millis(3_200));
-    let frames: Vec<u32> = sent
-        .lock()
-        .unwrap()
+    sleep(Duration::from_secs_f64(seconds));
+    let sent = sent.lock().unwrap().clone();
+    sent
+}
+
+/// Where the frames go back, and when.
+fn jumps(sent: &[(Instant, u32)]) -> Vec<(Instant, u32)> {
+    sent.windows(2)
+        .filter(|pair| pair[1].1 < pair[0].1)
+        .map(|pair| pair[1])
+        .collect()
+}
+
+#[test]
+fn the_outputs_jump_back_when_b_is_heard_not_a_buffer_later() {
+    // A inside frame 12, B inside frame 37; a buffer is more than four frames.
+    let sent = artnet_of_a_loop(24_000, 72_000, 3.2);
+    let frames: Vec<u32> = sent.iter().map(|&(_, frame)| frame).collect();
+    assert!(frames.iter().all(|&frame| frame <= 37), "{frames:?}");
+    let jumps = jumps(&sent);
+    assert!(jumps.len() >= 2, "{frames:?}");
+    for &(_, frame) in &jumps {
+        assert_eq!(frame, 12, "{frames:?}");
+    }
+    // A second of music between jumps, give or take the sender's wait and a frame edge.
+    for pair in jumps.windows(2) {
+        let between = pair[1].0 - pair[0].0;
+        assert!(
+            between.abs_diff(Duration::from_secs(1)) < Duration::from_millis(30),
+            "{between:?}"
+        );
+    }
+}
+
+#[test]
+fn a_loop_shorter_than_a_buffer_jumps_every_time() {
+    // 50 ms: frames 12 and 13, about three jumps in each buffer.
+    let (a, b) = (24_000, 26_400);
+    let sent = artnet_of_a_loop(a, b, 2.0);
+    let frames: Vec<u32> = sent.iter().map(|&(_, frame)| frame).collect();
+    let first = jumps(&sent).first().map(|&(at, _)| at).expect("a jump");
+    let looped: Vec<u32> = sent
         .iter()
-        .map(|packet| {
-            let [f, s, m, h] = [packet[14], packet[15], packet[16], packet[17]].map(u32::from);
-            ((h * 60 + m) * 60 + s) * 25 + f
-        })
+        .filter(|&&(at, _)| at >= first)
+        .map(|&(_, frame)| frame)
         .collect();
-    let jumps = frames.windows(2).filter(|pair| pair[1] < pair[0]).count();
-    assert!(jumps >= 2, "{frames:?}");
+    assert!(
+        looped.iter().all(|&frame| frame == 12 || frame == 13),
+        "{frames:?}"
+    );
+    let jumps = jumps(&sent);
+    let span = jumps.last().unwrap().0 - first;
+    let expected = span.as_secs_f64() / 0.05;
+    assert!(
+        jumps.len() as f64 >= expected * 0.9,
+        "{} jumps in {span:?}: {frames:?}",
+        jumps.len()
+    );
+}
+
+#[test]
+fn outputs_ahead_of_the_music_wait_at_b_for_the_jump() {
+    let sent = artnet_on(BigBuffers { late: true }, 24_000, 72_000, 3.2);
+    let frames: Vec<u32> = sent.iter().map(|&(_, frame)| frame).collect();
+    assert!(jumps(&sent).len() >= 2, "{frames:?}");
     assert!(frames.iter().all(|&frame| frame <= 37), "{frames:?}");
 }
