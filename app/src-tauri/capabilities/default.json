@@ -27,6 +27,7 @@
     "allow-network-interfaces",
     "allow-osc-set-events",
     "allow-osc-send-loop-state",
+    "allow-osc-send-status",
     "allow-engine-status",
     "allow-engine-levels",
     "allow-transport-load",

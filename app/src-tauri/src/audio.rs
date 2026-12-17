@@ -157,6 +157,40 @@ fn loop_state_packet(state: LoopState) -> Result<Vec<u8>, &'static str> {
     Ok(bytes)
 }
 
+/// What the window reports for the status messages.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OscStatus {
+    pub playing: bool,
+    /// OUT on OSC's 0–255 scale.
+    pub volume: u8,
+    pub chasing: bool,
+}
+
+pub const STATUS_ADDRESSES: [&str; 3] = [
+    "/cuebo/volume/state",
+    "/cuebo/transport/state",
+    "/cuebo/chase/state",
+];
+
+fn status_packets(status: OscStatus) -> [Vec<u8>; 3] {
+    let values = [
+        i32::from(status.volume),
+        i32::from(status.playing),
+        i32::from(status.chasing),
+    ];
+    std::array::from_fn(|n| {
+        let message = cuebo_osc::Message {
+            address: STATUS_ADDRESSES[n].into(),
+            args: vec![cuebo_osc::Arg::Int(values[n])],
+        };
+        let mut bytes = Vec::new();
+        // An address and one int always encode.
+        let _ = cuebo_osc::encode(&message, &mut bytes);
+        bytes
+    })
+}
+
 /// One OSC message of a track, as the window writes it.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct OscEventText {
@@ -865,6 +899,18 @@ struct HeldOsc {
     texts: HashMap<String, Vec<OscEventText>>,
     /// The last `/cuebo/abloop/state`, kept while its box is off to send when it is ticked.
     loop_state: Option<Vec<u8>>,
+    /// The last of each of `STATUS_ADDRESSES`, kept the same way.
+    status: [Option<Vec<u8>>; 3],
+}
+
+impl HeldOsc {
+    fn sending_state(&self) -> bool {
+        self.given.as_ref().is_some_and(|osc| osc.send_state)
+    }
+
+    fn state_packets(&self) -> impl Iterator<Item = &Vec<u8>> {
+        self.loop_state.iter().chain(self.status.iter().flatten())
+    }
 }
 
 #[derive(Default)]
@@ -944,7 +990,7 @@ impl AudioHost {
     fn set_osc_out(&self, engine: &dyn EngineControl, osc: OscOut) {
         let mut out = lock(&self.osc_out);
         let moved = out.given.as_ref().map(|old| &old.places) != Some(&osc.places);
-        let was_sending_state = out.given.as_ref().is_some_and(|old| old.send_state);
+        let was_sending_state = out.sending_state();
         // Off before new sockets open, which send the state the engine holds; on after.
         if was_sending_state && !osc.send_state {
             engine.set_osc_state(None);
@@ -955,10 +1001,35 @@ impl AudioHost {
                 engine.set_osc_events(track_id, osc_events_of(texts, &osc.places).0);
             }
         }
-        if osc.send_state && !was_sending_state {
-            engine.set_osc_state(out.loop_state.clone());
+        // The engine holds one packet and sends it again itself; the whole set is sent again here,
+        // after `set_osc`, so the sockets it opens are there to send it.
+        let reopened = out.given.as_ref().is_none_or(|old| {
+            old.enabled != osc.enabled
+                || old.destinations != osc.destinations
+                || (old.muted && !osc.muted)
+        });
+        if osc.send_state && (!was_sending_state || reopened) {
+            for packet in out.state_packets() {
+                engine.set_osc_state(Some(packet.clone()));
+            }
         }
         out.given = Some(osc);
+    }
+
+    /// Each message whose value changed goes to the engine, which sends it at once.
+    pub fn set_status(&self, status: OscStatus) {
+        let mut out = lock(&self.osc_out);
+        let sending = out.sending_state();
+        let engine = self.engine();
+        for (held, packet) in out.status.iter_mut().zip(status_packets(status)) {
+            if held.as_ref() == Some(&packet) {
+                continue;
+            }
+            *held = Some(packet.clone());
+            if let (true, Some(engine)) = (sending, &engine) {
+                engine.set_osc_state(Some(packet));
+            }
+        }
     }
 
     pub fn set_loop_state(&self, state: LoopState) -> Result<(), &'static str> {
@@ -968,7 +1039,7 @@ impl AudioHost {
             return Ok(());
         }
         out.loop_state = Some(packet.clone());
-        if out.given.as_ref().is_some_and(|osc| osc.send_state) {
+        if out.sending_state() {
             if let Some(engine) = self.engine() {
                 engine.set_osc_state(Some(packet));
             }
@@ -1338,6 +1409,11 @@ pub fn osc_send_loop_state(
 }
 
 #[tauri::command]
+pub fn osc_send_status(host: State<'_, AudioHost>, status: OscStatus) {
+    host.set_status(status);
+}
+
+#[tauri::command]
 pub fn engine_status(host: State<'_, AudioHost>) -> StatusPayload {
     host.status()
 }
@@ -1671,6 +1747,147 @@ mod tests {
         host.apply_saved(&moved);
         assert_eq!(lock(&fake.osc).len(), 2);
         assert_eq!(lock(&fake.osc_states).last(), Some(&(1, None)));
+    }
+
+    fn status(playing: bool, volume: u8, chasing: bool) -> OscStatus {
+        OscStatus {
+            playing,
+            volume,
+            chasing,
+        }
+    }
+
+    #[test]
+    fn the_status_is_three_messages_of_one_int() {
+        let packets = status_packets(status(true, 128, false));
+        let messages: Vec<_> = packets
+            .iter()
+            .map(|packet| cuebo_osc::decode(packet).unwrap().remove(0))
+            .collect();
+        let pairs: Vec<_> = messages
+            .iter()
+            .map(|m| (m.address.as_str(), m.args.clone()))
+            .collect();
+        use cuebo_osc::Arg::Int;
+        assert_eq!(
+            pairs,
+            [
+                ("/cuebo/volume/state", vec![Int(128)]),
+                ("/cuebo/transport/state", vec![Int(1)]),
+                ("/cuebo/chase/state", vec![Int(0)]),
+            ]
+        );
+        let sent: OscStatus =
+            serde_json::from_value(json!({ "playing": true, "volume": 255, "chasing": true }))
+                .unwrap();
+        assert_eq!(sent, status(true, 255, true));
+        assert!(serde_json::from_value::<OscStatus>(
+            json!({ "playing": true, "volume": 256, "chasing": true })
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn a_changed_status_message_goes_alone_and_the_set_goes_again_after_set_osc() {
+        let (host, fake) = host();
+        let states = |fake: &Fake| lock(&fake.osc_states).clone();
+        host.apply_initial(qlab_and_lights());
+        host.set_loop_state(loop_state(true, 1.0, 2.0)).unwrap();
+        host.set_status(status(true, 128, false));
+        assert!(states(&fake).is_empty());
+        let mut ticked = qlab_and_lights();
+        ticked.osc.send_state = true;
+        host.apply_saved(&ticked);
+        let opened = lock(&fake.osc).len();
+        let loop_packet = loop_state_packet(loop_state(true, 1.0, 2.0)).unwrap();
+        let [volume, transport, chase] = status_packets(status(true, 128, false));
+        let set = |at: usize| {
+            [&loop_packet, &volume, &transport, &chase].map(|packet| (at, Some(packet.clone())))
+        };
+        assert_eq!(states(&fake), set(opened));
+        host.set_status(status(true, 128, false));
+        assert_eq!(states(&fake).len(), 4);
+        host.set_status(status(true, 130, false));
+        let [louder, _, _] = status_packets(status(true, 130, false));
+        assert_eq!(states(&fake)[4..], [(opened, Some(louder.clone()))]);
+        let mut muted = ticked.clone();
+        muted.osc.muted = true;
+        host.apply_saved(&muted);
+        host.set_status(status(false, 130, false));
+        let [_, stopped, _] = status_packets(status(false, 130, false));
+        assert_eq!(states(&fake)[5..], [(opened + 1, Some(stopped.clone()))]);
+        host.apply_saved(&ticked);
+        let unmuted = lock(&fake.osc).len();
+        assert_eq!(unmuted, opened + 2);
+        // Each after the engine was given the sockets again, the loop state among them.
+        let again: Vec<_> = [&loop_packet, &louder, &stopped, &chase]
+            .map(|packet| (unmuted, Some(packet.clone())))
+            .into();
+        assert_eq!(states(&fake)[6..], again);
+        // Saving the same settings again sends nothing.
+        host.apply_saved(&ticked);
+        assert_eq!(states(&fake).len(), 10);
+    }
+
+    fn heard(socket: &std::net::UdpSocket) -> Vec<cuebo_osc::Message> {
+        let mut buffer = [0u8; 2048];
+        let mut messages = Vec::new();
+        while let Ok(length) = socket.recv(&mut buffer) {
+            messages.extend(cuebo_osc::decode(&buffer[..length]).unwrap());
+        }
+        messages
+    }
+
+    fn addresses(messages: &[cuebo_osc::Message]) -> std::collections::BTreeSet<&str> {
+        messages.iter().map(|m| m.address.as_str()).collect()
+    }
+
+    #[test]
+    fn the_engine_sends_every_status_message_and_all_of_them_again_when_unmuted() {
+        use std::time::Duration;
+        let theirs = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        theirs
+            .set_read_timeout(Some(Duration::from_millis(400)))
+            .unwrap();
+        let port = theirs.local_addr().unwrap().port();
+        let loader: cuebo_engine::Loader = Arc::new(
+            |_: &std::path::Path, _: &[u16], _: u32, _: &std::sync::atomic::AtomicBool| {
+                unreachable!("no track")
+            },
+        );
+        let engine: Arc<dyn EngineControl> =
+            Arc::new(cuebo_engine::Engine::start_with(loader, |_| {}));
+        let awake = Awake::new(Box::new(|| Err("not in tests".into())));
+        let host = AudioHost::new(engine.clone(), awake);
+        let mut settings =
+            osc_settings(json!([{ "name": "Here", "host": "127.0.0.1", "port": port }]));
+        settings.osc.send_state = true;
+        let out = |settings: &Settings| osc_out_of(settings, &|_| None);
+        host.set_osc_out(engine.as_ref(), out(&settings));
+        host.set_loop_state(loop_state(true, 1.0, 2.0)).unwrap();
+        host.set_status(status(true, 128, false));
+        let all = std::collections::BTreeSet::from([
+            "/cuebo/abloop/state",
+            "/cuebo/chase/state",
+            "/cuebo/transport/state",
+            "/cuebo/volume/state",
+        ]);
+        // Four in a row, each sent as it came.
+        assert_eq!(addresses(&heard(&theirs)), all);
+        settings.osc.muted = true;
+        host.set_osc_out(engine.as_ref(), out(&settings));
+        host.set_status(status(false, 128, false));
+        assert!(heard(&theirs).is_empty());
+        settings.osc.muted = false;
+        host.set_osc_out(engine.as_ref(), out(&settings));
+        let again = heard(&theirs);
+        assert_eq!(addresses(&again), all);
+        let playing = again
+            .iter()
+            .rev()
+            .find(|m| m.address == "/cuebo/transport/state")
+            .unwrap();
+        assert_eq!(playing.args, [cuebo_osc::Arg::Int(0)]);
     }
 
     #[test]
