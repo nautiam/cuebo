@@ -9,6 +9,7 @@ import {
   MAX_LTC_DELAY_MS,
   type Settings,
 } from "../backend/port";
+import { MeterStrip } from "../meters/MeterStrip";
 import { useServices } from "../services";
 import { updateSection, useSettings } from "../settings/store";
 import { askBeforeLtcChange } from "../show/showMode";
@@ -188,6 +189,7 @@ export function AudioSettings() {
               ) : null}
             </fieldset>
           ) : null}
+          <MeterStrip slot={1} routing={open ? routing : defaultRouting(2)} />
         </fieldset>
         {Array.from({ length: LTC_SLOT_COUNT }, (_, index) => (
           <LtcSlot
@@ -330,6 +332,7 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
           </label>
         );
       })}
+      {slot.enabled ? <MeterStrip slot={n as 2 | 3} routing={routing} /> : null}
       <IntField
         label={t("settings.audio.slotDelay", { n })}
         value={slot.delayMs}
