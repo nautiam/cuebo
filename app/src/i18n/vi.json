@@ -49,6 +49,11 @@
     "label": "Dạng sóng",
     "empty": "Chọn một track để xem dạng sóng"
   },
+  "lineUp": {
+    "label": "Media Line-Up",
+    "bar": "Video {{n}}: {{name}}, Offset {{seconds}} giây",
+    "noVideo": "Track này không có video"
+  },
   "details": {
     "label": "Thông tin track",
     "empty": "Chọn một track để xem thông tin",
@@ -433,7 +438,8 @@
       "fadeCue": "Đặt fade cho cue",
       "dropCue": "Thả cue loại {{n}}",
       "toggleShowMode": "Bật hoặc tắt Show Mode",
-      "toggleVideoWindow": "Mở hoặc đóng cửa sổ video"
+      "toggleVideoWindow": "Mở hoặc đóng cửa sổ video",
+      "toggleLineUp": "Bật hoặc tắt Media Line-Up"
     },
     "fixed": {
       "undo": "Undo",

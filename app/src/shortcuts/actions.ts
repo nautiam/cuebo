@@ -11,6 +11,7 @@ import type { Services } from "../services";
 import { updateSection, updateSettings, useSettings } from "../settings/store";
 import { editsLocked, setShowMode } from "../show/showMode";
 import { frameAtSample, nominalFps, sampleAtFrame } from "../timecode/timecode";
+import { toggleLineUp } from "../timeline/lineUp";
 import { toggleVideoWindow } from "../video/feed";
 import { getVideoWindowControl } from "../video/windowBridge";
 import type { Action, DropAction } from "./keymap";
@@ -277,6 +278,10 @@ export function runAction(action: Action, reach: Reach): void {
       void updateSettings({ returnToStartOnStop: !on });
       break;
     }
+    case "toggleLineUp":
+      // Only what is shown: Show Mode leaves it, and locks the drag of the bars instead.
+      toggleLineUp();
+      break;
     case "toggleVideoWindow":
       void toggleVideoWindow(getVideoWindowControl());
       break;

@@ -211,6 +211,8 @@ chose.
 
 - The two extra media slots of a track, **Video 1** and **Video 2**, take video only. CuePoints also takes audio there; in Cuebo the music is
   only the main slot, and audio in the extra slots is left to a later plan.
+- Media Line-Up has no balance of the sound between the slots: it only moves the videos,
+  which are silent.
 - No NDI: video goes to a screen of the computer, through the video window, and nowhere else.
 - Go to End has a button and no default key.
 - No command copies which cue types are shown from one track to the others.

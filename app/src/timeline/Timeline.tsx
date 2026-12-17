@@ -30,6 +30,7 @@ import {
   zoomAt,
 } from "./geometry";
 import { trackPointer, useElementSize, usePixelRatio } from "./hooks";
+import { LineUpLanes } from "./LineUpLanes";
 import { Overview } from "./Overview";
 import { paintRuler, paintWaveform, prepare, readTheme } from "./paint";
 import { buildLevels, peakColumns } from "./peaks";
@@ -287,6 +288,14 @@ function Waveform(props: WaveformProps) {
           />
         ) : null}
       </div>
+      {view ? (
+        <LineUpLanes
+          view={view}
+          track={track}
+          sampleRate={sampleRate}
+          lastSample={extent.lastSample}
+        />
+      ) : null}
       {view ? (
         <Overview
           levels={levels}

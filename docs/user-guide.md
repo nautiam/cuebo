@@ -857,6 +857,29 @@ dialog finds it too. Until then Cuebo does not read the old path, and the video 
 *Video file not found*. The video, its offset and whether it is shown are saved in the project
 (version 6 of the [project file](project-file-format.md)).
 
+### Media Line-Up
+
+Media Line-Up lines the videos up with the music by dragging, instead of typing the offset.
+Turn it on or off with **Tools > Media Line-Up** (the item has a tick while it is on) or with
+Ctrl+L (Cmd+L on a Mac), which you can change in Settings > Shortcuts. It only changes what is
+shown, so it works in Show Mode too, and it is off whenever Cuebo starts.
+
+While it is on, a lane under the waveform shows each video slot of the selected track that has
+a file: a bar from where the video starts to where it ends, with the slot and the file name. A
+hidden slot keeps its lane, drawn faint. A video whose length Cuebo could not read (yet) has a
+faint bar that runs to the end of the track; it can still be dragged.
+
+- Drag a bar sideways to move its video. The offset lands on a frame of the track; hold Shift
+  for steps of one millisecond. A move of less than 3 pixels moves nothing.
+- The offset stays from −3600 to 3600 seconds, as in the track dialog.
+- The bar follows the pointer, and the project changes once, when you let go: one undo step.
+  Escape during the drag puts the bar back and changes nothing.
+- Choosing another track, turning Media Line-Up off or turning Show Mode on during a drag ends
+  it, and nothing is changed. In Show Mode the bars cannot be dragged.
+- A drag on a bar neither moves the playhead nor changes the cue selection.
+
+Media Line-Up does not balance the sound of the slots: the videos are always silent.
+
 ### Files Cuebo plays
 
 Cuebo takes `mp4`, `m4v`, `webm` and `mov` files. Whether a file plays depends on the codecs
@@ -1473,6 +1496,7 @@ These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which
 | Mod+T | Timeline Breakdown, on or off |
 | | Show Mode, on or off (no key at first; [give it one](#changing-keys)) |
 | | The video window, open or close (no key at first; [give it one](#changing-keys)) |
+| Mod+L | [Media Line-Up](#media-line-up), on or off |
 | Mod+Alt+L | Label cues when they are created, on or off |
 | Mod+Alt+P | Pause while typing in a cue, on or off |
 
@@ -1493,8 +1517,9 @@ elsewhere, stops waiting and changes nothing.
 
 - **What can be changed:** Play / Pause, the two move keys, previous and next cue, go to
   start, previous and next track, return to start on stop, bring the cues to the playhead,
-  label, fade, Show Mode on or off and the video window open or close (neither has a key at first), and the ten keys that drop a cue of the first ten types. A slot takes one key,
-  with Shift if you like, but not Ctrl, Cmd or Alt combinations.
+  label, fade, Show Mode on or off and the video window open or close (neither has a key at first), Media Line-Up on or off, and the ten keys that drop a cue of the first ten types. A slot takes one key,
+  with Shift if you like, but not Ctrl, Cmd or Alt combinations. Media Line-Up is the one
+  exception: it takes Ctrl (Cmd on a Mac) with a letter, and nothing else.
 - **The move keys carry the rest.** The key you give *Move the playhead back* is the small
   step, with Shift the medium step, with Ctrl or Cmd the large step, and with Alt (and Shift,
   and Ctrl or Cmd) the same steps that move the selected cues too. So these two take only a
@@ -1505,7 +1530,7 @@ elsewhere, stops waiting and changes nothing.
 - **A key someone else has** is taken from that slot, which is then left with no key, and a
   message says so. A key that would be one of the move keys' Shift, Ctrl, Cmd or Alt
   variants is refused instead, and the message says whose.
-- **What cannot be changed:** every shortcut with Ctrl or Cmd (new, open, save, undo, cut,
+- **What cannot be changed:** every other shortcut with Ctrl or Cmd (new, open, save, undo, cut,
   copy, paste, select all, Go to Cue, Timeline Breakdown, import, export, the two label
   settings, Settings and Audio Output settings), Delete and Backspace. Typing in a text field still never runs a changed key.
 - **Step sizes** are in the same section: the amount of each step, a whole number from 1
