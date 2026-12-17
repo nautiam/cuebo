@@ -520,6 +520,88 @@ fn follow_without_the_heap(own_rate: u32, mode: FollowMode) -> usize {
 }
 
 #[test]
+fn taps_and_the_output_delay_do_not_allocate() {
+    let mut core = Core::new(48_000, 2);
+    let mut taps = Vec::new();
+    let mut followers = Vec::new();
+    for _ in 0..4 {
+        let (tap, follower) = follow(FollowConfig {
+            source_rate: 48_000,
+            own_rate: 48_000,
+            max_block: 512,
+            ring_frames: 1 << 12,
+            delay_nanos: 0,
+            mode: FollowMode::Slip,
+        });
+        taps.push(Some(Box::new(tap)));
+        followers.push(follower);
+    }
+    let mut back = Vec::with_capacity(8);
+    let mut out = vec![0.0; 512 * 2];
+    let mut heard = 0u64;
+    core.apply(Command::Load {
+        seq: 1,
+        track: Some(track("a", 400_000, 0)),
+    });
+    let before = heap_calls();
+    // As the renderer does: what a command hands back is taken before the next one.
+    let mut apply = |core: &mut Core, command| {
+        core.apply(command);
+        back.extend(core.take_released_taps());
+    };
+    apply(
+        &mut core,
+        Command::Tap {
+            slot: 0,
+            tap: taps[0].take(),
+        },
+    );
+    apply(
+        &mut core,
+        Command::Tap {
+            slot: 1,
+            tap: taps[1].take(),
+        },
+    );
+    apply(&mut core, Command::OutputDelay { frames: 4_800 });
+    apply(&mut core, Command::Play { seq: 2 });
+    let mut render = |core: &mut Core, blocks: usize| {
+        for _ in 0..blocks {
+            core.render_heard(&mut out, heard);
+            heard += 512 * 1_000_000_000 / 48_000;
+        }
+    };
+    render(&mut core, 40);
+    // Waits while the music sounds.
+    apply(&mut core, Command::OutputDelay { frames: 960 });
+    render(&mut core, 10);
+    assert_eq!(core.snapshot().output_delay, 4_800);
+    // Two taps in one callback, the first replacing the slot's own.
+    apply(
+        &mut core,
+        Command::Tap {
+            slot: 0,
+            tap: taps[2].take(),
+        },
+    );
+    apply(
+        &mut core,
+        Command::Tap {
+            slot: 0,
+            tap: taps[3].take(),
+        },
+    );
+    render(&mut core, 10);
+    apply(&mut core, Command::Pause { seq: 3 });
+    render(&mut core, 30);
+    let applied = core.snapshot().output_delay;
+    let calls = heap_calls() - before;
+    assert_eq!(calls, 0);
+    assert_eq!(applied, 960);
+    assert_eq!(back.len(), 2);
+}
+
+#[test]
 fn the_follower_does_not_allocate() {
     for (rate, mode) in [
         (48_000, FollowMode::Slip),

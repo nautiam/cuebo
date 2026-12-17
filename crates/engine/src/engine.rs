@@ -4894,11 +4894,13 @@ mod tests {
     }
 
     #[test]
-    fn a_new_link_starts_with_its_delay_and_drained() {
-        let (link, _renderer) = Link::new(44_100, 2, 300_000_000);
-        let applied = link.shared.read().snapshot;
-        assert_eq!(applied.output_delay, 13_230);
-        assert!(applied.drained);
+    fn a_new_core_is_built_with_the_delay() {
+        for (rate, frames) in [(44_100, 13_230), (48_000, 14_400), (96_000, 28_800)] {
+            let (link, _renderer) = Link::new(rate, 2, 300_000_000);
+            let applied = link.shared.read().snapshot;
+            assert_eq!(applied.output_delay, frames, "at {rate} Hz");
+            assert!(applied.drained);
+        }
     }
 
     #[test]

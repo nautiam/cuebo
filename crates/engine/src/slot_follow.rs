@@ -417,7 +417,7 @@ impl Follower {
 
     /// The marks `(first, frames, heard_at)` and frames in the ring, taken out.
     #[cfg(test)]
-    pub(crate) fn drain_for_test(&mut self) -> (Vec<(i64, usize, u64)>, Vec<[f32; 2]>) {
+    pub(crate) fn drain_for_test(&mut self) -> Drained {
         let marks = std::iter::from_fn(|| self.marks.try_pop())
             .map(|mark| (mark.first, mark.frames, mark.heard_at))
             .collect();
@@ -669,7 +669,14 @@ fn steer(lock: &mut Lock, error: f64, frames: usize, own_rate: f64, nominal: f64
         (lock.learned + 2.0 * DAMPING * omega / own_rate * lock.smoothed_error).clamp(low, high);
 }
 
+#[cfg(test)]
+pub(crate) type Drained = (Vec<(i64, usize, u64)>, Vec<[f32; 2]>);
+
 /// What a music slot asks of slot 1's output delay.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "planned from the slots' settings next")
+)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Need {
     Off,
@@ -679,6 +686,10 @@ pub(crate) enum Need {
     Frames(f64),
 }
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "planned from the slots' settings next")
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct DelayPlan {
     pub frames: usize,
@@ -687,6 +698,10 @@ pub(crate) struct DelayPlan {
 
 /// The delay for the slots that fit under `max`; the others are behind. Stopped, it moves
 /// either way past `hysteresis`; in a drained pause it only rises.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "planned from the slots' settings next")
+)]
 pub(crate) fn plan_output_delay(
     current: usize,
     needs: &[Need; MAX_TAPS],
@@ -728,6 +743,10 @@ pub(crate) fn plan_output_delay(
 }
 
 /// A slot's need from the latencies its devices report, in slot 1's frames at `rate`.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "planned from the slots' settings next")
+)]
 pub(crate) fn first_need(
     latency_1: u64,
     latency_k: u64,

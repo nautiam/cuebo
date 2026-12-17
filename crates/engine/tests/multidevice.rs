@@ -1539,6 +1539,17 @@ impl Followed {
             )
     }
 
+    /// The lowest RMS, over windows of 2048 samples.
+    fn quietest(&self, from_s: f64, to_s: f64) -> f64 {
+        let to = self.sample_at(to_s).min(self.out.len());
+        self.out[self.sample_at(from_s)..to]
+            .as_chunks::<2_048>()
+            .0
+            .iter()
+            .map(|w| (w.iter().map(|&y| f64::from(y).powi(2)).sum::<f64>() / 2_048.0).sqrt())
+            .fold(f64::INFINITY, f64::min)
+    }
+
     /// The ratio's worst distance from the clocks' true one, in ppm.
     fn worst_ratio_ppm(&self, from_s: f64) -> f64 {
         let truth = self.setup.own.real_rate() / self.setup.source.real_rate();
@@ -1650,6 +1661,32 @@ fn the_follower_locks_to_a_second_device_within_a_sample() {
         }
     }
     assert!(failed.is_empty(), "{failed:#?}");
+}
+
+/// Slot 1 heard 12 ms after its callback, then `delay_ns` later through the output delay;
+/// the follower 30 ms after its own.
+fn behind_a_slow_follower(delay_ns: f64) -> Followed {
+    let mut setup = FollowSetup::new(44_100, 50.0, 441, FollowMode::Async);
+    setup.source.latency_ns = 12e6 + delay_ns;
+    setup.own.latency_ns = 30e6;
+    follow_for(setup, 45.0)
+}
+
+#[test]
+fn a_follower_fed_by_slot_1_plays_on_time_with_a_delay() {
+    // The plan's rule: what the follower needs, then 20 ms and one slot 1 callback of margin.
+    let need_s = 30e-3 + 441.0 / 44_100.0 - 12e-3 + 63.0 / 48_000.0;
+    let delay_ns = (need_s + 20e-3 + 512.0 / 48_000.0) * 1e9;
+    let run = behind_a_slow_follower(delay_ns);
+    let lag = run.worst_lag(SETTLED_S, 45.0);
+    assert!(lag.abs() <= 1.0, "{lag} samples off with {delay_ns} ns");
+    assert!(
+        run.quietest(SETTLED_S, 45.0) > TONE * 0.6,
+        "the tone drops out"
+    );
+    // Without the delay its samples come after it had to play them.
+    let late = behind_a_slow_follower(0.0);
+    assert!(late.quietest(SETTLED_S, 45.0) < TONE * 0.1);
 }
 
 #[test]

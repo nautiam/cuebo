@@ -398,6 +398,29 @@ mod tests {
     }
 
     #[test]
+    fn a_delay_lowered_while_stopped_finds_the_new_line() {
+        let map = TimeMap::default();
+        let ms = |ms: u64| ms * 1_000_000;
+        let stopped = |at| Anchor {
+            playing: false,
+            ..anchor(4_800, at, 1)
+        };
+        // Stopped at 4800 with 300 ms of delay: each block is heard 300 ms after it is made.
+        for block in 0..50 {
+            map.publish(stopped(ms(300 + 10 * block)));
+        }
+        // The delay drops to 0 at 500 ms: the new line is heard before the anchors kept.
+        let new_line = anchor(9_600, ms(500), 2);
+        map.publish(new_line);
+        for at in [500, 650, 790, 900] {
+            assert_eq!(map.read_at(ms(at)), new_line, "at {at} ms");
+        }
+        let before = map.in_effect(ms(499));
+        assert_eq!(before.anchor.generation, 1);
+        assert_eq!(before.next_break, Some(ms(500)));
+    }
+
+    #[test]
     fn smoother_follows_a_steady_clock() {
         let mut smoother = Smoother::new(48_000);
         for k in 0..1000 {

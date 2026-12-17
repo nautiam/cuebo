@@ -531,6 +531,8 @@ impl Core {
             Command::Halt => self.pause(),
             Command::Tap { slot, tap } => {
                 if let Some(held) = self.taps.get_mut(slot) {
+                    // Freeing a tap here would free it on the audio thread.
+                    debug_assert!(self.released_taps[slot].is_none(), "taps not taken back");
                     self.released_taps[slot] = std::mem::replace(held, tap);
                 }
             }
