@@ -209,6 +209,28 @@ pub struct LtcSlotStatus {
     pub last_channels: Option<u16>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MusicSlotState {
+    /// On the chosen device, or on System default's.
+    #[default]
+    Running,
+    /// The chosen device is not listed; Cuebo waits for it.
+    NotConnected,
+    /// Listed but it would not open: tried again every second.
+    Failed,
+    /// System default, and the system has no output device.
+    NoDevice,
+}
+
+/// Slot 1, the music device.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MusicSlotStatus {
+    pub state: MusicSlotState,
+    /// The name Cuebo waits for; None is System default.
+    pub wanted: Option<String>,
+    pub last_channels: Option<u16>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct EngineStatus {
     /// None: the silent clock.
@@ -225,8 +247,11 @@ pub struct EngineStatus {
     /// Renders played as silence because the music was not read in time, since the engine started.
     pub underruns: u64,
     pub preparing: Option<Preparing>,
+    pub music_slot: MusicSlotStatus,
 }
 
+// A status goes out only when it changes, so its size costs little.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum EngineEvent {
     Transport(TransportState),
@@ -1081,6 +1106,7 @@ impl Public {
             ltc_slots: vec![LtcSlotStatus::default(); MAX_LTC_SLOTS],
             underruns: 0,
             preparing: None,
+            music_slot: MusicSlotStatus::default(),
         };
         Public {
             state: Mutex::new(TransportState {
