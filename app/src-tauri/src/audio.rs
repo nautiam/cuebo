@@ -242,6 +242,7 @@ pub struct TransportPayload {
     pub position_samples: i64,
     pub sample_rate: u32,
     pub driver: &'static str,
+    pub heard_at_ms: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -378,6 +379,7 @@ pub fn transport_payload(state: &TransportState) -> TransportPayload {
             Driver::App => "app",
             Driver::Chase => "chase",
         },
+        heard_at_ms: state.heard_at_unix_ms,
     }
 }
 
@@ -1499,6 +1501,7 @@ mod tests {
                 position_samples: 0,
                 sample_rate: 48_000,
                 driver: cuebo_engine::Driver::App,
+                heard_at_unix_ms: None,
             })
         };
         let began = std::time::Instant::now();
@@ -1524,10 +1527,20 @@ mod tests {
             position_samples: 4800,
             sample_rate: 48_000,
             driver: cuebo_engine::Driver::App,
+            heard_at_unix_ms: Some(1_765_000_000_123.5),
         };
         assert_eq!(
             serde_json::to_value(transport_payload(&state)).unwrap(),
-            json!({"seq": 3, "status": "playing", "trackId": "t1", "positionSamples": 4800, "sampleRate": 48000, "driver": "app"})
+            json!({"seq": 3, "status": "playing", "trackId": "t1", "positionSamples": 4800, "sampleRate": 48000, "driver": "app", "heardAtMs": 1_765_000_000_123.5})
+        );
+        let stopped = TransportState {
+            status: Status::Stopped,
+            heard_at_unix_ms: None,
+            ..state.clone()
+        };
+        assert_eq!(
+            serde_json::to_value(transport_payload(&stopped)).unwrap()["heardAtMs"],
+            json!(null)
         );
         let chasing = TransportState {
             driver: Driver::Chase,

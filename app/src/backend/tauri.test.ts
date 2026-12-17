@@ -567,6 +567,7 @@ test("passes transport and status events to the handlers", async () => {
     positionSamples: 2400,
     sampleRate: 48000,
     driver: "app",
+    heardAtMs: 1765000000123.5,
   };
   events.handlers.get("transport://state")?.({ payload: state });
   expect(onState).toHaveBeenCalledWith(state);
@@ -825,6 +826,7 @@ test("the timecode-in status and the driver pass through to the handlers", () =>
     positionSamples: 2400,
     sampleRate: 48000,
     driver: "chase",
+    heardAtMs: null,
   };
   events.handlers.get("transport://state")?.({ payload: state });
   expect(onState).toHaveBeenCalledWith(state);

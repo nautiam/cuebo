@@ -615,8 +615,10 @@ export class MemoryAudio implements AudioPort {
       positionSamples: 0,
       sampleRate: 48000,
       driver: "app",
+      heardAtMs: null,
       ...state,
     };
+    if (!("heardAtMs" in state)) full.heardAtMs = full.status === "playing" ? Date.now() : null;
     for (const handler of [...this.transportHandlers]) handler(full);
   }
 

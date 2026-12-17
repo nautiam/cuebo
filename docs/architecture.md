@@ -273,9 +273,19 @@ and is moved to follow the position the engine reports. In the code today:
   On every animation frame it reads the transport and, through `videoTarget` and
   `correction`, seeks, plays or pauses the element. While the music stands still and the
   picture is right, it looks at the element only every 250 ms, but a seek or a Play is met at
-  the next frame. After a playback error it stops until the address changes. Until the
-  transport carries `heardAtMs` it passes `null`, and the clock counts from the moment of
-  reading.
+  the next frame. After a playback error it stops until the address changes. The clock counts
+  from the transport's `heardAtMs`; without one, from the moment of reading.
+- `transport/engine.ts` keeps the engine's last word on when a position is heard, and pairs
+  every position it shows with the moment that line gives it: the engine's own, a guess
+  between events, or the start of a play or a seek it holds while the sound catches up. A seek
+  or a load forgets it until the engine answers, and outside playing it is `null`.
+- `heardAtMs` in the engine's transport state: while playing, the time on the system clock at
+  which `positionSamples` is heard at the output of the music device, `null` otherwise. The
+  engine takes it from the smoothed line of the music device's clock (the `Smoother` over the
+  anchors of the `TimeMap`), so it does not shake with the callbacks. The offset between that
+  clock and the system clock is read again at each report, because the monotonic clock stops
+  while the machine sleeps and the system clock can be set. Right after a seek or a play it
+  comes from the first anchor of the new sound. While chasing it is still the music device's.
 
 The files come from a small HTTP server of the shell on 127.0.0.1 (`app/src-tauri/src/video.rs`
 and `video/server.rs`), the same on the three systems. WebKitGTK hands a media URL to
@@ -291,14 +301,6 @@ Linux; the project owner chose this server for all three on 17 December.
   random source, is made fresh at each start.
 - Without a `Range` header the whole file is sent, in pieces of 64 KiB; with one, the part
   asked for (206). Connections are kept alive.
-
-> **Planned (plan 13), not built yet:**
->
-> **`heardAtMs`.** The transport state gains the time, on the system clock, at which its
-> `positionSamples` is heard at the output of the music device, taken from the `Anchor` of the
-> `TimeMap` through the engine's epoch and smoothed. The page then knows the delay of the
-> output and of the message itself, and `videoTarget` counts from that moment instead of from
-> when the message arrived.
 
 The video window is a second web view of the same app (`?view=video`), with its own
 capability, `capabilities/video.json`. It hears the same transport events, and gets from the
@@ -412,6 +414,5 @@ untrusted input.
 | Part | Where it will go |
 |---|---|
 | Export to grandMA3, grandMA2, Eos, Hog 4 and Avolites; XML import from grandMA2, grandMA3 and Hog 4 | Phase 2. The exports that exist, ChamSys MagicQ and Reaper markers, are in `app/src/exchange`. |
-| `heardAtMs` | Phase 4, plan 13; see [Video](#video). |
 
 The order is in the [roadmap](roadmap.md).
