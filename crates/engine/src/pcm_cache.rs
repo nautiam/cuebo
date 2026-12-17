@@ -1317,6 +1317,62 @@ mod tests {
         assert_eq!(files(&dirs.cache), Vec::<String>::new());
     }
 
+    fn build_into(
+        config: &StreamConfig,
+        key: &CacheKey,
+        create: &mut dyn FnMut(&Path) -> io::Result<Box<dyn CacheWriter>>,
+    ) -> Result<PcmCache, MediaError> {
+        let run = Build {
+            cancel: &AtomicBool::new(false),
+            throttled: &AtomicBool::new(false),
+            progress: &mut |_| {},
+        };
+        build_with(config, key, run, create)
+    }
+
+    #[test]
+    fn a_cache_that_cannot_be_made_or_read_back_says_which() {
+        let dirs = dirs();
+        let source = wav(&dirs.music, "song.wav", 48_000, 2, 4800, value);
+        let config = config(&dirs.cache);
+        let key = CacheKey::of(&source, &[], 48_000).unwrap();
+        let taken = build_into(&config, &key, &mut |_| {
+            Err(io::ErrorKind::AlreadyExists.into())
+        });
+        assert_eq!(
+            taken.err(),
+            Some(MediaError::Cache(
+                CacheFault::Write,
+                "no name is free for a temp file in the cache".into()
+            ))
+        );
+        // What is written goes nowhere: the file renamed into place is empty.
+        let lost = build_into(&config, &key, &mut |path| {
+            File::create_new(path)?;
+            Ok(Box::new(io::Cursor::new(Vec::new())))
+        });
+        assert_eq!(
+            lost.err(),
+            Some(MediaError::Cache(
+                CacheFault::Read,
+                "the cache just made does not read back".into()
+            ))
+        );
+    }
+
+    #[test]
+    fn an_absurd_sample_rate_is_refused_before_the_cache() {
+        let dirs = dirs();
+        let source = wav(&dirs.music, "fast.wav", 1_000_000, 1, 2000, value);
+        let key = CacheKey::of(&source, &[], 48_000).unwrap();
+        assert_eq!(
+            make(&config(&dirs.cache), &key).err(),
+            Some(MediaError::Unsupported(
+                "a sample rate of 1000000 Hz is not supported".into()
+            ))
+        );
+    }
+
     #[test]
     fn an_engine_without_a_cache_folder_makes_no_cache() {
         let dirs = dirs();

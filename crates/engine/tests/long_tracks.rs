@@ -841,6 +841,32 @@ fn a_file_without_its_length_over_the_memory_limit_is_refused_clearly() {
     assert_eq!(engine.status().problem, None);
 }
 
+#[test]
+fn a_file_without_its_length_the_memory_loader_refuses_names_the_remedy() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let path = without_length(dir.path());
+    let engine = Engine::start_with_devices(
+        Arc::new(|_: &Path, _: &[u16], _, _: &_| {
+            Err(cuebo_engine::MediaError::TooLong {
+                limit_seconds: 5_400,
+            })
+        }),
+        cuebo_engine::system_devices(),
+        config(&cache),
+        |_| {},
+    );
+    engine.load(1, Some(spec("a", &path, 1.0)));
+    wait_for("the refusal", || engine.status().problem.is_some());
+    let Some(Problem::Media(problem)) = engine.status().problem else {
+        panic!("{:?}", engine.status().problem);
+    };
+    assert_eq!(
+        (problem.reason, problem.limit_seconds),
+        (Some(MediaReason::NoLength), Some(1))
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn a_cache_that_reads_again_plays_again() {

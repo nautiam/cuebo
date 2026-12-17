@@ -452,6 +452,18 @@ test("a track that cannot play says why on the bar, in a few words", async () =>
       "This track is longer than 61 seconds: Cuebo cannot play it",
     ],
     [
+      media("longer than 1 minute", "tooLong", 60),
+      "This track is longer than 1 minute: Cuebo cannot play it",
+    ],
+    [
+      media(
+        "the file does not give its length and is longer than 1 second: save it again as FLAC",
+        "noLength",
+        1,
+      ),
+      "This file does not give its length and is longer than 1 second: save it again as FLAC",
+    ],
+    [
       media(
         "the file does not give its length and is longer than 90 minutes: save it again as FLAC",
         "noLength",

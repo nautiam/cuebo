@@ -295,10 +295,12 @@ mod tests {
     fn an_absurd_sample_rate_is_refused() {
         // The length limit counts in the file's own rate, so that rate must be believable.
         let path = wav("fast.wav", 1_000_000, 1, 2000, |_, _| 0);
-        assert!(matches!(
-            load(&path, 48_000),
-            Err(MediaError::Unsupported(_))
-        ));
+        assert_eq!(
+            load(&path, 48_000).err(),
+            Some(MediaError::Unsupported(
+                "a sample rate of 1000000 Hz is not supported".into()
+            ))
+        );
     }
 
     #[test]
