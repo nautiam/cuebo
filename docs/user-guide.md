@@ -386,8 +386,8 @@ says *No audio engine in this build* and the three controls are off.
 
 ## Following timecode from another machine
 
-> **Planned, not in the app yet.** This section describes what plan 10 adds. It stays
-> marked until the whole plan is done and tried on hardware.
+*Not yet tried with real equipment* (an LTC input, a MIDI port, an Art-Net console); the
+[hardware checklist](hardware-checklist.md#timecode-in) has the checks still to run.
 
 Cuebo can listen to timecode from another machine (a sound desk, a playback computer, a
 lighting console) and either show where that machine is or play the music along with it.

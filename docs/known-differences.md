@@ -138,9 +138,9 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | ChamSys MagicQ (CSV): the frames-to-hundredths conversion | `floor(frames × 100 / nominal fps)`. Measured: MagicQ turns hundredths back into frames by rounding half up, so the original frame comes back, and 25 fps cues ran on the right frame with MagicQ's Timecode Simulator. Not tried: a Frame Type other than EBU 25 (locked in Demo Mode) and live timecode. A show that crosses 24:00:00 is written in wrapped order, so the stack order is not the play order |
 | Longest track that can be played | 90 minutes; the music is held in memory |
 
-## Timecode in (planned)
+## Timecode in
 
-Plan 10 will let Cuebo receive timecode. CuePoints' public documentation lists the sources
+Cuebo receives timecode and can chase it. CuePoints' public documentation lists the sources
 (LTC audio input, MIDI Timecode, Art-Net timecode) and a second needle on the home screen,
 and says nothing on what follows. The choices below are Cuebo's own, and each is a line of
 its own so that one can change without the others.
