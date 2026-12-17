@@ -321,6 +321,16 @@ test("two hundred tracks render and the last one is reachable from the keyboard"
   expect(rows()[1]?.getAttribute("aria-selected")).toBe("true");
 });
 
+test("the list tells a screen reader which track the arrows have reached", async () => {
+  const app = await openProject(sampleProject([null, null, null]));
+  const list = screen.getByRole("listbox");
+  list.focus();
+  await app.user.keyboard("{ArrowDown}{ArrowDown}");
+  const active = document.getElementById(list.getAttribute("aria-activedescendant") ?? "");
+  expect(active).toBe(rows()[2]);
+  expect(active?.getAttribute("aria-selected")).toBe("true");
+});
+
 test("the details panel describes the selected track", async () => {
   const backend = new MemoryBackend();
   backend.seedMedia("/music/bad.wav", { code: "unsupportedMedia", message: "x" });
