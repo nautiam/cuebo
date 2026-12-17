@@ -20,11 +20,14 @@ Early, and not ready for a show. The app has no release yet; test builds come fr
 |---|---|
 | Projects: new, open, save, recent list, prompt before losing changes | Works |
 | Tracks: add, rename, reorder, colour, frame rate, offset, pre-roll, relink a moved file | Works |
-| Waveform, timecode ruler, zoom, overview strip, playhead, timecode clock | Works |
+| Waveform, timecode ruler, zoom (down to the samples themselves), overview strip, playhead, timecode clock | Works |
 | Keyboard shortcuts (the playback and cue keys can be reassigned), undo and redo, settings, English and Vietnamese | Works |
-| Sound: the music on one audio device, with each channel assigned to the music or LTC, and LTC on up to two more devices | In the code; not yet tried on real Windows and Mac hardware |
+| Sound: the music on one audio device, with each channel assigned to the music or LTC, LTC on up to two more devices, and level meters for every output channel | In the code; not yet tried on real Windows and Mac hardware |
+| Tracks up to 4 hours: one longer than 90 minutes is read once into a cache on disk and plays from it, with a cache limit and **Clear cache** | In the code; not yet tried on real hardware |
 | Timecode output (LTC, MIDI Timecode, Art-Net) | In the code; not yet tried on real Windows and Mac hardware |
 | Cue types and cues: drop, drag, label, number, fade, solo, lock, hide, cut and paste, Go to Cue, Timeline Breakdown | Works |
+| Typing a cue's TIME in the cue list, selecting cues with a box, cue types shown or hidden per track, **Edit All Tracks…** | Works |
+| The A–B loop for rehearsing a part of a track | In the code; the jump of the timecode at each loop not yet tried on a real receiver |
 | Templates of cue types, CSV and TAB import and export, automatic backups | Works |
 | Follow-on cues: a cue goes a set time after another cue, or after its fade, wherever that cue is (TRIGGER and TRIGDELAY columns; project file version 3) | Works |
 | Export an audio file with LTC (LTC only, LTC on the left, LTC on the right; 24-bit WAV) | In the code; not yet measured on real Windows and Mac hardware |
@@ -33,8 +36,13 @@ Early, and not ready for a show. The app has no release yet; test builds come fr
 | What a track does at its end (stop, play the next, go to the next and wait), the next track read ahead, Show Mode | In the code; not yet tried on real Windows and Mac hardware |
 | Read LTC already recorded in an audio file: the frame rate and offset from it, and the channel left out of the music | In the code; not yet tried on real files from a show |
 | Receive timecode (LTC from an audio input, MIDI Timecode, Art-Net) and follow it, or chase it with the music | In the code; not yet tried with real equipment |
-| Send an OSC message from each cue (OSC column, a default per cue type, up to five destinations) and take transport commands over OSC | In the code; not yet tried with QLab or a console |
-| Video on two extra slots per track, a video window for another screen, the Notes Overlay | In the code; not yet tried on real hardware |
+| Send an OSC message from each cue (OSC column, a default per cue type, up to five destinations), take transport, A–B loop, volume, Notes Overlay and save commands over OSC, answer ping and version, and send the state back | In the code; not yet tried with QLab or a console |
+| Video on two extra slots per track, a video window for another screen, the Notes Overlay, Media Line-Up to line the videos up by dragging | In the code; not yet tried on real hardware |
+| The macOS menu bar: File, Track, Tools and Window menus, with the keys set in Settings | In the code; not yet tried on a Mac |
+| The look: a dark palette with an orange-red accent, bundled fonts, the app icon, **Tools > About Cuebo** | Works; the icons not yet checked in real installers |
+| Sound from the two extra slots of a track | In progress |
+| Music on device slots 2 and 3 | In progress |
+| A lost audio device opened again by itself when it is plugged back in | In progress |
 
 What comes next is in the [roadmap](docs/roadmap.md).
 
