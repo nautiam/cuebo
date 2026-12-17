@@ -31,7 +31,7 @@ import { type Services, ServicesProvider, useServices } from "./services";
 import { useSettings } from "./settings/store";
 import { useShortcuts } from "./shortcuts/useShortcuts";
 import { Timeline } from "./timeline/Timeline";
-import { useEngineTracks } from "./transport/engineTracks";
+import { useEngineTracks, useSlotMix } from "./transport/engineTracks";
 import { useTransportState, useTransportSync } from "./transport/hooks";
 import { useVideoWindowFeed } from "./video/feed";
 import { useVideoServing } from "./video/sources";
@@ -115,6 +115,7 @@ function Screens() {
   const screen = useSession((state) => state.screen);
   useShortcuts();
   useEngineTracks();
+  useSlotMix();
   return screen === "start" ? <StartScreen /> : <Shell />;
 }
 

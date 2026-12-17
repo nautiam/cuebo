@@ -10,6 +10,11 @@ use symphonia::core::formats::{FormatOptions, FormatReader, TrackType};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 
+use crate::elst::{audio_edit_at, Edit};
+
+// Silence for an edit's delay goes to the sink in blocks of this many frames.
+const SILENCE_FRAMES: usize = 4096;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MediaInfo {
     pub sample_rate: u32,
@@ -72,11 +77,29 @@ pub fn probe(path: &Path) -> Result<Probe, MediaError> {
         .and_then(|params| params.audio())
         .ok_or_else(|| MediaError::Unsupported("no audio track".into()))?;
     let unknown = || MediaError::Unsupported("the file does not say its rate or channels".into());
+    let edit = edit_of(path, format.as_ref(), params.sample_rate);
     Ok(Probe {
         sample_rate: params.sample_rate.ok_or_else(unknown)?,
         channels: params.channels.as_ref().ok_or_else(unknown)?.count() as u16,
-        frames: track.num_frames,
+        frames: track.num_frames.map(|frames| edited_length(frames, edit)),
     })
+}
+
+/// A damaged or missing edit list leaves the sound as symphonia decodes it.
+fn edit_of(path: &Path, format: &dyn FormatReader, rate: Option<u32>) -> Edit {
+    let Some(rate) = rate.filter(|_| format.format_info().short_name == "isomp4") else {
+        return Edit::default();
+    };
+    File::open(path)
+        .ok()
+        .and_then(|mut file| audio_edit_at(&mut file, rate).ok().flatten())
+        .unwrap_or_default()
+}
+
+fn edited_length(frames: u64, edit: Edit) -> u64 {
+    frames
+        .saturating_sub(edit.skip_frames)
+        .saturating_add(edit.delay_frames)
 }
 
 fn open_format(path: &Path) -> Result<Box<dyn FormatReader>, MediaError> {
@@ -120,7 +143,10 @@ pub fn decode_frames(
         .make_audio_decoder(params, &AudioDecoderOptions::default())
         .map_err(unsupported)?;
     let track_id = track.id;
-    let expected = track.num_frames;
+    let edit = edit_of(path, format.as_ref(), params.sample_rate);
+    let expected = track.num_frames.map(|frames| edited_length(frames, edit));
+    let mut skip = edit.skip_frames;
+    let mut delay = edit.delay_frames;
 
     let mut layout: Option<(u32, u16)> = None;
     let mut frames = 0u64;
@@ -158,8 +184,32 @@ pub fn decode_frames(
         }
         samples.resize(buffer.samples_interleaved(), 0.0);
         buffer.copy_to_slice_interleaved(&mut samples);
-        sink(&samples, block_layout.1, block_layout.0, expected);
-        frames += buffer.frames() as u64;
+        let channels = usize::from(block_layout.1);
+        let dropped = skip.min(buffer.frames() as u64);
+        skip -= dropped;
+        let block = &samples[dropped as usize * channels..];
+        if block.is_empty() {
+            continue;
+        }
+        if delay > 0 {
+            let silence = vec![0.0; SILENCE_FRAMES.min(delay as usize) * channels];
+            while delay > 0 {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(MediaError::Cancelled);
+                }
+                let run = (delay as usize).min(SILENCE_FRAMES);
+                sink(
+                    &silence[..run * channels],
+                    block_layout.1,
+                    block_layout.0,
+                    expected,
+                );
+                delay -= run as u64;
+                frames += run as u64;
+            }
+        }
+        sink(block, block_layout.1, block_layout.0, expected);
+        frames += (block.len() / channels) as u64;
     }
 
     match layout {

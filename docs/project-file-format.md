@@ -4,8 +4,8 @@ A Cuebo project is one UTF-8 JSON file with the `.cuebo` extension. It holds tra
 cue types and cues. It does not hold audio: tracks point at audio files by path.
 
 The code that reads and writes it is the `cuebo-project` crate (`crates/project`). A
-complete example of the current version is `fixtures/project-v7.cuebo`; the version 1 to 6
-files ([`fixtures/project-v6.cuebo`](../fixtures/project-v6.cuebo) among them) are kept to test
+complete example of the current version is `fixtures/project-v8.cuebo`; the version 1 to 7
+files ([`fixtures/project-v7.cuebo`](../fixtures/project-v7.cuebo) among them) are kept to test
 that old files still open.
 
 ## Shape
@@ -13,7 +13,7 @@ that old files still open.
 ```json
 {
   "format": "cuebo-project",
-  "schemaVersion": 7,
+  "schemaVersion": 8,
   "tracks": [ … ],
   "cueTypes": [ … ],
   "cues": [ … ],
@@ -24,7 +24,7 @@ that old files still open.
 | Field | Type | Notes |
 |---|---|---|
 | `format` | string | Always `"cuebo-project"`. A file without it is not a Cuebo project. |
-| `schemaVersion` | whole number ≥ 1 | `7` today. See [Versions](#versions). |
+| `schemaVersion` | whole number ≥ 1 | `8` today. See [Versions](#versions). |
 | `tracks` | list of [track](#track) | In show order. |
 | `cueTypes` | list of [cue type](#cue-type) | In display order. |
 | `cues` | list of [cue](#cue) | |
@@ -32,7 +32,8 @@ that old files still open.
 
 Every field is required, except the ones that may be `null` (`relativePath`, the three
 `media` slots, `number`, `fadeUp`, `fadeDown`, `endOfTrack`): leaving one of those out means `null`.
-`offsetSeconds` and `hidden` of a media reference may be left out too, and read as `0` and `false`.
+`offsetSeconds`, `hidden` and `gainDb` of a media reference may be left out too, and read as `0`,
+`false` and `0`. `muted` left out reads as `false` in `main` and `true` in `aux1` and `aux2`.
 `cueTypeVisibility` may be left out and reads as `"project"`, and `hiddenCueTypes` of a track
 reads as empty.
 A missing required field makes the file invalid. Cuebo always writes every field.
@@ -50,13 +51,17 @@ Fields Cuebo does not know are ignored when the file is read and are not written
       "relativePath": "audio/Mở màn.wav",
       "absolutePath": "/shows/demo/audio/Mở màn.wav",
       "offsetSeconds": 0.0,
-      "hidden": false
+      "hidden": false,
+      "gainDb": -6.0,
+      "muted": false
     },
     "aux1": {
       "relativePath": "video/Mở màn.mp4",
       "absolutePath": "/shows/demo/video/Mở màn.mp4",
       "offsetSeconds": -2.5,
-      "hidden": false
+      "hidden": false,
+      "gainDb": -12.5,
+      "muted": false
     },
     "aux2": null
   },
@@ -74,7 +79,7 @@ Fields Cuebo does not know are ignored when the file is read and are not written
 | `id` | string | Not empty, unique among tracks. The app writes UUIDs. |
 | `name` | string | |
 | `color` | string | `#RRGGBB`. |
-| `media` | object | Three slots: `main`, `aux1`, `aux2`. Each is `null` or a [media reference](#media-reference). `main` is the music; `aux1` and `aux2` hold video. |
+| `media` | object | Three slots: `main`, `aux1`, `aux2`. Each is `null` or a [media reference](#media-reference). `main` is the music; `aux1` and `aux2` hold video or audio, whose sound plays with the music. |
 | `frameRate` | string | `"24"`, `"25"`, `"29.97"` (drop-frame) or `"30"`. |
 | `offsetFrames` | whole number ≥ 0 | The timecode at the first sample of the audio, as a count of frames since `00:00:00:00` at the track's rate. Must be less than the frames in 24 hours. |
 | `preRollSeconds` | number | 0 to 3600. |
@@ -96,7 +101,9 @@ drop-frame, 2 592 000 at 30.
   "relativePath": "video/Mở màn.mp4",
   "absolutePath": "/shows/demo/video/Mở màn.mp4",
   "offsetSeconds": -2.5,
-  "hidden": false
+  "hidden": false,
+  "gainDb": -12.5,
+  "muted": false
 }
 ```
 
@@ -106,6 +113,8 @@ drop-frame, 2 592 000 at 30.
 | `absolutePath` | string | The full path the file had when the project was last saved, in the spelling of the system that saved it. |
 | `offsetSeconds` | number | Where the video starts against the music, in seconds: positive starts it later, negative earlier. A finite number from −3600 to 3600; always `0` in `main`. Another value makes the file invalid. Added in version 6. |
 | `hidden` | boolean | The slot is not shown in the video area or the video window: with Video 1 (`aux1`) hidden, Video 2 (`aux2`) is shown. Always `false` in `main`; another value there makes the file invalid. Added in version 6. |
+| `gainDb` | number | The volume of the slot's sound, in dB: from −60 (silent) to 0. Another value makes the file invalid. Added in version 8. |
+| `muted` | boolean | The slot's sound is not played. Always `false` in `main`; another value there makes the file invalid. Left out, it reads as `true` in `aux1` and `aux2`, which played no sound before version 8. Added in version 8. |
 
 How Cuebo finds the file on opening a project:
 
@@ -232,15 +241,21 @@ one. An old build refuses a newer file outright, without trying to make sense of
   show or hide cue types for each track. A build that only knows version 6 would drop them when
   it saved, and every track would show what the cue types' own `hidden` says; so a version 7
   file is refused by such a build.
+- **Version 8** adds `gainDb` and `muted` to every media reference, so the sound of `aux1` and
+  `aux2` plays with the music at a volume of its own. A build that only knows version 7 would
+  drop them when it saved, and every slot would play at full volume again; so a version 8 file
+  is refused by such a build.
 
-A version 1 to 6 file opens as it is: a track without `endOfTrack`, or a cue without
+A version 1 to 7 file opens as it is: a track without `endOfTrack`, or a cue without
 `trigger`, reads as `null`, a track without `ltcChannels` reads as empty, and a cue type or cue
 without `osc` or `command` reads as empty text, and a media reference without `offsetSeconds` or
-`hidden` reads as `0` and `false`. Such a file has no `cueTypeVisibility`, so it opens with cue
-types shown or hidden for the whole project, as before, and its tracks have empty
-`hiddenCueTypes`. Cuebo always saves the file as version 7, so an older project is upgraded
-the first time it is saved, with nothing else changed. There is no downgrade: open a version 7
-file in an older Cuebo and it says *This project was made by a newer version of Cuebo.*
+`hidden` reads as `0` and `false`. A file from before version 7 has no `cueTypeVisibility`, so it
+opens with cue types shown or hidden for the whole project, as before, and its tracks have empty
+`hiddenCueTypes`. A media reference without `gainDb` or `muted` is at full volume, and muted in
+`aux1` and `aux2`, so a version 7 project sounds as it did. Cuebo always saves the file as
+version 8, so an older project is upgraded the first time it is saved, with nothing else changed.
+There is no downgrade: open a version 8 file in an older Cuebo and it says *This project was
+made by a newer version of Cuebo.*
 
 ## Templates
 
