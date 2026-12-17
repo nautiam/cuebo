@@ -4,6 +4,7 @@ import { removeCueType } from "./cueTypes";
 import type { Cue, CueType, ProjectDocument, Track } from "./model";
 import { addTrack, duplicateTrack } from "./tracks";
 import {
+  copyTypeVisibility,
   resetToUsedTypes,
   setCueTypeShown,
   setCueTypeVisibility,
@@ -219,4 +220,27 @@ test("a new track hides what it is given; a duplicate keeps the original's", () 
   expect(addTrack(perTrack(), input, newId).tracks.at(-1)?.hiddenCueTypes).toEqual([]);
   const copy = duplicateTrack(perTrack(), "t2", "copy", newId);
   expect(copy.doc.tracks[2]?.hiddenCueTypes).toEqual(["a", "c"]);
+});
+
+test("copying a track's visibility makes every track hide what it hides", () => {
+  const doc: ProjectDocument = {
+    ...perTrack(),
+    tracks: [track("t1", ["b"]), track("t2", ["a", "c"]), track("t3")],
+  };
+  const copied = copyTypeVisibility(doc, "t2");
+  expect(lists(copied)).toEqual([
+    ["a", "c"],
+    ["a", "c"],
+    ["a", "c"],
+  ]);
+  // The track copied from is left as it was.
+  expect(copied.tracks[1]).toBe(doc.tracks[1]);
+  expect(copyTypeVisibility(copied, "t1")).toBe(copied);
+});
+
+test("copying visibility changes nothing project wide or from a track that is not there", () => {
+  const wide = projectWide();
+  expect(copyTypeVisibility(wide, "t1")).toBe(wide);
+  const doc = perTrack();
+  expect(copyTypeVisibility(doc, "gone")).toBe(doc);
 });

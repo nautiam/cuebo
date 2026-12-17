@@ -708,6 +708,8 @@ pub struct Osc {
     /// Off at first: a project from someone else must not send anything by itself.
     pub send: bool,
     pub muted: bool,
+    /// Off at first: a receiver that knows only the cues' messages need not see it.
+    pub send_state: bool,
     pub destinations: Vec<OscDestination>,
     pub listen: OscListen,
 }
@@ -726,6 +728,7 @@ impl From<serde_json::Value> for Osc {
         Self {
             send: section(&map, "send"),
             muted: section(&map, "muted"),
+            send_state: section(&map, "sendState"),
             destinations,
             listen: section(&map, "listen"),
         }
@@ -2020,6 +2023,7 @@ mod tests {
         let osc = Osc {
             send: true,
             muted: true,
+            send_state: true,
             destinations: vec![
                 destination("QLab", "192.168.1.20", 53000),
                 OscDestination {
@@ -2044,6 +2048,7 @@ mod tests {
         let json = serde_json::to_value(&settings.osc).unwrap();
         assert_eq!(json["destinations"][1]["offsetMs"], -40);
         assert_eq!(json["listen"]["port"], 9100);
+        assert_eq!(json["sendState"], true);
     }
 
     #[test]
@@ -2051,6 +2056,7 @@ mod tests {
         let (settings, _dir) = load_text(r#"{ "language": "vi" }"#);
         assert_eq!(settings.osc, Osc::default());
         assert!(!settings.osc.send);
+        assert!(!settings.osc.send_state);
         assert_eq!(settings.osc.listen.port, 8000);
     }
 

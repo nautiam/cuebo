@@ -84,7 +84,7 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Bấm vào waveform để đưa kim tới | Không nêu | Có, bắt vào biên khung | giả định |
 | Bấm đúp thước để vừa khít cả track | Không nêu | Có | giả định |
 | Timeline Breakdown | Có, menu Tools, Cmd+T [playback] | Có, Mod+T; thay chỗ phần thông tin track | giống |
-| Chế độ căn media (Cmd+L) | Có [tracks] | Có (kế hoạch 16): Media Line-Up, Ctrl+L (Cmd+L trên Mac) hay Tools › Media Line-Up; mỗi khe video một làn dưới dạng sóng, kéo thanh để đổi offset, bắt vào khung (Shift: 1 ms), Esc huỷ, một bước undo, offset −3600..3600 s; Show Mode khoá việc kéo; chưa cân âm lượng giữa các khe | khác một phần |
+| Chế độ căn media (Cmd+L) | Có [tracks] | Có (kế hoạch 16): Media Line-Up, Ctrl+L (Cmd+L trên Mac) hay Tools › Media Line-Up (cả trong menu Tools trên macOS, ở đó mục có dấu chọn khi đang bật và ghi phím đang đặt, đổi theo Cài đặt); mỗi khe video một làn dưới dạng sóng, kéo thanh để đổi offset, bắt vào khung (Shift: 1 ms), Esc huỷ, một bước undo, offset −3600..3600 s; Show Mode khoá việc kéo; chưa cân âm lượng giữa các khe | khác một phần |
 
 ## Thanh điều khiển phát
 
@@ -127,10 +127,10 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Số đích OSC ra | Năm kết nối [osc] | Tối đa 5 đích có tên (tên, địa chỉ IPv4, cổng, giao diện mạng, offset ms); `[tên]` đầu thông điệp chọn đích | giống |
 | Cue gửi thông điệp khi nhạc tới | Có [osc] | Có, đúng lúc nghe thấy; tua vượt qua thì không gửi, tua lùi từ nửa giây trở lên thì gửi lại | giả định |
 | Gửi OSC | Không nêu | Tắt sẵn, nằm trong cài đặt của máy; mở dự án có OSC lúc bật thì báo đích | giả định |
-| Lệnh OSC vào | Có, tiền tố `/cuepoints/`, các nhóm transport, cue, track, volume, loop, recording, label, system [osc] | Tiền tố `/cuebo/`, các nhóm transport, cue, track và chase, và vòng lặp A–B: `/cuebo/abloop` (không tham số là bật tắt, `0`/`1` là đặt) và `/cuebo/abloop/set a b` (giây, đặt rồi bật), bị bỏ qua trong Show Mode và lúc Chase; không có volume, recording, label, system | khác có chủ ý |
-| Phản hồi trạng thái vòng lặp qua OSC | Không nêu | Không có: Cuebo không gửi gì trả lại | khác có chủ ý |
+| Lệnh OSC vào | Có, tiền tố `/cuepoints/`, các nhóm transport, cue, track, volume, loop, recording, label, system [osc] | Tiền tố `/cuebo/`, các nhóm transport, cue, track và chase, và vòng lặp A–B: `/cuebo/abloop` (không tham số là bật tắt, `0`/`1` là đặt) và `/cuebo/abloop/set a b` (giây, đặt rồi bật), bị bỏ qua trong Show Mode và lúc Chase; volume (`set`, `adjust`, thang 0–255 đều theo dB, luật Cuebo tự chọn), label (`show`, `hide`, bật tắt Notes Overlay), system (`ping`, `version`, trả lời về địa chỉ và cổng nguồn) và `/cuebo/project/save` (lưu dự án đã có file); không có recording | khác có chủ ý |
+| Phản hồi trạng thái qua OSC | Không nêu | Bốn tin tới mọi đích khi đánh dấu **Gửi trạng thái** (tắt sẵn) và **Gửi OSC** đang bật: `/cuebo/abloop/state` (int bật/tắt, float A, float B, giây), `/cuebo/transport/state`, `/cuebo/volume/state` và `/cuebo/chase/state`; mỗi tin gửi khi nó đổi, tối đa một tin mỗi 100 ms cho mỗi địa chỉ; cả bộ gửi lại một lần khi đánh dấu **Gửi trạng thái**, bật **Gửi OSC**, mở đích mới hay đổi đích (địa chỉ, cổng, giao diện; chỉ đổi offset thì không), bỏ **Tắt OSC**, hay thử lại một đích lỗi; không bao giờ về máy gửi lệnh | giả định |
 | Nghe lệnh | Không nêu | Tắt sẵn; lúc đầu chỉ 127.0.0.1, cổng 8000, danh sách máy được phép, tối đa 50 lệnh mỗi giây mỗi địa chỉ | giả định |
-| Giao thức và phản hồi | Không nêu | Chỉ UDP; không gửi gì trả lại | giả định |
+| Giao thức và phản hồi | Không nêu | Chỉ UDP; chỉ `ping` và `version` được trả lời, thẳng từ cổng nghe về địa chỉ và cổng nguồn của câu hỏi, không xét Gửi OSC hay Tắt OSC; mỗi gói một câu trả lời; `version` kèm tham số bị bỏ | giả định |
 | Trạng thái trong bản dựng | | Có trong code (kế hoạch 11): giao diện, lõi gửi theo lúc nghe thấy, vỏ nghe lệnh; chưa thử với bàn thật | giống |
 
 ## Phím tắt trong phạm vi
@@ -159,7 +159,7 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Tracks: pre-roll mặc định | Không nêu | Có, 0 giây | khác có chủ ý |
 | Tracks: cách hiện số và tên track | Có [tracks] | Cùng ba lựa chọn; mặc định số và tên | giả định |
 | Tracks: về đầu khi đổi track (On/Off) | Có; mặc định không nêu, họ gợi ý On [tracks] | Có; mặc định bật | giả định |
-| Tracks: ẩn/hiện loại cue theo track hay theo dự án | Có [tracks] [cues] | Có (kế hoạch 16): dự án mới ẩn/hiện theo track, file trước phiên bản 7 mở ở chế độ cả dự án; **Cue Type Visibility Per Track** trong menu loại cue chuyển chế độ, **Reset Type Visibility to Used Types** cho mỗi track chỉ hiện các loại nó có cue. Chưa có lệnh chép ẩn/hiện giữa các track | khác một phần |
+| Tracks: ẩn/hiện loại cue theo track hay theo dự án | Có [tracks] [cues] | Có (kế hoạch 16): dự án mới ẩn/hiện theo track, file trước phiên bản 7 mở ở chế độ cả dự án; **Cue Type Visibility Per Track** trong menu loại cue chuyển chế độ, **Reset Type Visibility to Used Types** cho mỗi track chỉ hiện các loại nó có cue; **⋯ › Chép ẩn/hiện loại cue sang mọi track** chép cách ẩn/hiện của track đang chọn sang mọi track, một bước undo, không có phím. CuePoints không nói đích chép; Cuebo chép sang mọi track | giả định |
 | Mục CuePoints, Shortcuts | Có [cues] [keys] | Mục Cues và Shortcuts | giống |
 | Mục Audio Output, Timecode | Có [timecode] | Có: Audio Output chọn thiết bị và gán từng kênh (Mute, Track Audio Left, Right, Mono, LTC); Timecode có LTC, MTC, Art-Net | giống |
 | Nhiều thiết bị âm thanh cùng lúc | Tối đa 3 khe thiết bị; mỗi khe có thiết bị, bảng kênh và nút bật/tắt riêng; trên macOS dùng Aggregate Device (Audio MIDI Setup). Không nói về độ trôi hay độ trễ [audio-output] | Kế hoạch 12: ba khe (có trong code, chưa thử máy thật), mỗi khe có thiết bị, bảng kênh và nút bật/tắt; khe 2 và 3 có thêm LTC delay −250 đến 250 ms. Nhạc chỉ phát ở khe 1, khe 2 và 3 chỉ có Mute và LTC (nhạc trên khe 2 và 3 để kế hoạch sau). Thiết bị tổng hợp của hệ điều hành vẫn dùng được như cách khác (chưa thử máy thật) | khác một phần: CuePoints phát nhạc được ở cả ba khe; có kế hoạch |

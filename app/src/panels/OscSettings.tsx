@@ -85,6 +85,16 @@ export function OscSettings() {
           {t("osc.send")}
         </label>
         <p className="settings-hint">{t("osc.sendHint")}</p>
+        <label className="settings-check">
+          <input
+            type="checkbox"
+            checked={osc.sendState}
+            disabled={off}
+            onChange={(event) => save({ sendState: event.target.checked })}
+          />
+          {t("osc.sendState")}
+        </label>
+        <p className="settings-hint">{t("osc.sendStateHint")}</p>
         {osc.destinations.length === 0 ? (
           <p className="settings-hint">{t("osc.noDestinations")}</p>
         ) : null}

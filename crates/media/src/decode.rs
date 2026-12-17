@@ -79,7 +79,7 @@ pub fn probe(path: &Path) -> Result<Probe, MediaError> {
     })
 }
 
-fn open_format(path: &Path) -> Result<Box<dyn FormatReader>, MediaError> {
+pub(crate) fn open_format(path: &Path) -> Result<Box<dyn FormatReader>, MediaError> {
     let file = File::open(path).map_err(|error| MediaError::Io(error.to_string()))?;
     let stream = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();

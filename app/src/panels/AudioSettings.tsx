@@ -18,6 +18,7 @@ import { useServices } from "../services";
 import { updateSection, useSettings } from "../settings/store";
 import { askBeforeLtcChange } from "../show/showMode";
 import { useEngineStatus } from "../transport/engineStatus";
+import { resetLiveVolume } from "../transport/volume";
 import { IntField } from "./IntField";
 import "./settings.css";
 
@@ -100,6 +101,11 @@ export function AudioSettings() {
     const routes = { ...output.routes };
     if (open) delete routes[open.name];
     void updateSection("audioOutput", { device: null, routes, volumeDb: 0 });
+    // A level OSC set and the file does not have yet would win over the restored 0.
+    resetLiveVolume();
+    // With the file at 0 dB already the shell sees no change and would leave OSC's level on.
+    const { ltc } = useSettings.getState().settings.timecode;
+    audio?.setLevels({ volumeDb: 0, ltcLevelDb: ltc.levelDb, ltcMuted: ltc.muted });
   };
 
   let line: { text: string; title?: string } | null = null;

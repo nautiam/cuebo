@@ -5,12 +5,15 @@ import {
   type AudioDevice,
   type AudioPort,
   DEFAULT_SETTINGS,
+  type EngineLevels,
   type EngineStatus,
   type Settings,
 } from "../backend/port";
 import { useSettings } from "../settings/store";
 import { startApp } from "../test/app";
+import { shellLevels } from "../test/shell";
 import { useEngineStatus } from "../transport/engineStatus";
+import { setVolumeFromOsc } from "../transport/volume";
 import { defaultRouting, routingFor } from "./AudioSettings";
 
 const SCARLETT = { name: "Scarlett 4i4", channels: 4, sampleRate: 48000 };
@@ -30,6 +33,9 @@ class EngineBackend extends MemoryBackend {
   ];
   asked = 0;
   failDevices = false;
+  levels: EngineLevels[] = [];
+  /** Sends the file's levels on a save, as the shell does. */
+  shell = false;
   override readonly audio: AudioPort = {
     devices: async () => {
       this.asked += 1;
@@ -46,7 +52,9 @@ class EngineBackend extends MemoryBackend {
     pause: () => {},
     seek: () => {},
     setReturnToStart: () => {},
-    setLevels: () => {},
+    setLevels: (levels) => {
+      this.levels.push(levels);
+    },
     setNext: () => {},
     inputDevices: async () => [],
     midiInputPorts: async () => [],
@@ -55,10 +63,18 @@ class EngineBackend extends MemoryBackend {
     onOscCommand: () => () => {},
     setTracks: () => {},
     setLoop: async () => {},
+    sendLoopState: async () => {},
+    sendStatus: async () => {},
     watchMeters: async () => {},
     onMeters: () => () => {},
     clearCache: async () => 0,
   };
+
+  override async saveSettings(settings: Settings): Promise<void> {
+    const heard = this.shell ? shellLevels(await this.loadSettings(), settings) : null;
+    await super.saveSettings(settings);
+    if (heard) this.levels.push(heard);
+  }
 }
 
 async function openAudio(
@@ -218,6 +234,17 @@ test("has no routing table without a device", async () => {
   expect(line.getAttribute("title")).toBe("the device went away");
   act(() => useEngineStatus.setState({ status: { ...lost, problem: null } }));
   expect(dialog.getByText("No audio device: playing silently")).toBeTruthy();
+});
+
+// The file is at 0 dB already, so the shell sees no change and sends nothing.
+test("Restore Defaults puts the engine back at 0 dB after a level OSC set", async () => {
+  const backend = new EngineBackend();
+  backend.shell = true;
+  const { dialog, user } = await openAudio(backend, RUNNING, { device: "Scarlett 4i4" });
+  act(() => setVolumeFromOsc(128, backend));
+  await user.click(dialog.getByRole("button", { name: "Restore Defaults" }));
+  await waitFor(async () => expect((await backend.loadSettings()).audioOutput.device).toBeNull());
+  expect(backend.levels.at(-1)?.volumeDb).toBe(0);
 });
 
 test("restores the defaults", async () => {

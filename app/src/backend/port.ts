@@ -252,6 +252,8 @@ export interface OscSettings {
   /** Off at first: a project from someone else must not send anything by itself. */
   send: boolean;
   muted: boolean;
+  /** Off at first: sends `/cuebo/abloop/state` to every destination. */
+  sendState: boolean;
   destinations: OscDestination[];
   listen: {
     enabled: boolean;
@@ -477,6 +479,7 @@ export const DEFAULT_SETTINGS: Settings = {
   osc: {
     send: false,
     muted: false,
+    sendState: false,
     destinations: [],
     listen: { enabled: false, interface: null, port: 8000, allowed: [] },
   },
@@ -635,11 +638,32 @@ export interface OscCommand {
   /** For `abloopSet`, in seconds of the loaded track. */
   startSeconds?: number;
   endSeconds?: number;
+  /**
+   * On the 0–255 scale, already clamped by the shell: the level for `volumeSet`, the signed
+   * step for `volumeAdjust`.
+   */
+  value?: number;
 }
 
 /** A stretch of one track that plays over and over, in seconds of that track. */
 export interface LoopRange {
   trackId: string;
+  startSeconds: number;
+  endSeconds: number;
+}
+
+/** What `/cuebo/volume/state`, `/cuebo/transport/state` and `/cuebo/chase/state` say. */
+export interface OscStatusState {
+  /** Playing, whether the user or the incoming timecode started it. */
+  playing: boolean;
+  /** OUT on the 0–255 scale. */
+  volume: number;
+  chasing: boolean;
+}
+
+/** What `/cuebo/abloop/state` says of the loaded track's loop, in seconds of that track. */
+export interface OscLoopState {
+  on: boolean;
   startSeconds: number;
   endSeconds: number;
 }
@@ -729,6 +753,10 @@ export interface AudioPort {
   setTracks(tracks: EngineTrack[]): void;
   /** Refused with `invalid` for a track the engine was not given or a time that is not one. */
   setLoop(range: LoopRange | null): Promise<void>;
+  /** Kept by the shell, which sends it only while Settings > OSC asks for it. */
+  sendLoopState(state: OscLoopState): Promise<void>;
+  /** The same; the shell sends only the messages whose value changed. */
+  sendStatus(status: OscStatusState): Promise<void>;
   /** Levels come about 30 times a second while on; off, they stop. */
   watchMeters(on: boolean): Promise<void>;
   onMeters(listener: (slots: SlotLevels[]) => void): () => void;
@@ -744,6 +772,16 @@ export interface SlotLevels {
   peaks: number[];
 }
 
+export interface MenuKey {
+  id: string;
+  accelerator: string | null;
+}
+
+export interface MenuCheck {
+  id: string;
+  checked: boolean;
+}
+
 export interface Backend {
   /** null when there is no engine, as in the memory backend. */
   readonly audio: AudioPort | null;
@@ -757,6 +795,17 @@ export interface Backend {
    * stops the read, which then rejects with "cancelled".
    */
   scanLtc(path: string, signal?: AbortSignal): Promise<LtcReport>;
+  /**
+   * Mono samples of `path` from `startFrame`, mixed as `analyzeMedia` mixes the waveform; fewer
+   * when the file ends first. At most MAX_WINDOW_FRAMES; aborting `signal` rejects with "cancelled".
+   */
+  readWindow(
+    path: string,
+    excludeChannels: number[],
+    startFrame: number,
+    frames: number,
+    signal?: AbortSignal,
+  ): Promise<Float32Array>;
   /** Writes `<name> <stamp>.cuebo` in the backup folder; resolves to the path written. */
   backupProject(name: string, stamp: string, project: ProjectDocument): Promise<string>;
   /** The folder backups go to now: the chosen one, or the default one. */
@@ -797,6 +846,13 @@ export interface Backend {
   onFilesDropped(handler: (paths: string[]) => void): () => void;
   /** An item of the macOS menu that the page carries out, by its id. */
   onMenuItem(handler: (id: string) => void): () => void;
+  /**
+   * The keys those items show and take, in the shell's accelerator syntax. Refused with
+   * "invalid", and nothing set, for an id or a key the shell does not know.
+   */
+  setMenuAccelerators(items: readonly MenuKey[]): Promise<void>;
+  /** The ticks of the items that show a state; refused with "invalid" for an id without one. */
+  setMenuChecked(items: readonly MenuCheck[]): Promise<void>;
   /** The handler resolves to true to let the window close. */
   onCloseRequested(handler: () => Promise<boolean>): () => void;
   setWindowTitle(title: string): void;
@@ -812,6 +868,8 @@ export interface Backend {
   /** Forgets every served video; for closing a project, or a new one. */
   clearVideos(): Promise<void>;
 }
+
+export const MAX_WINDOW_FRAMES = 2 ** 20;
 
 /** What `analyzeMedia` can read, as file extensions in lower case. */
 export const AUDIO_EXTENSIONS = ["wav", "mp3", "flac", "m4a", "aac", "ogg"] as const;

@@ -29,7 +29,7 @@ use crate::outputs::mtc::{self, MidiSink, MtcConfig};
 use crate::outputs::net;
 use crate::outputs::osc::{
     self, Counts, OscDestination, OscEvent, OscOutState, OscOutStatus, OscSink, OscTrack,
-    MAX_OSC_DESTINATIONS, MAX_OSC_OFFSET_MS, MAX_OSC_PACKET,
+    SharedSink, MAX_OSC_DESTINATIONS, MAX_OSC_OFFSET_MS, MAX_OSC_PACKET,
 };
 use crate::outputs::sender::{Feed, TimecodeSender};
 use crate::pcm_cache::{self, Build, CacheKey, Evicted, PcmCache};
@@ -269,6 +269,8 @@ pub const RESYNC_FRAMES: f64 = 2.0;
 const RESYNC_AFTER: Duration = Duration::from_millis(500);
 /// A seek the chase sent is not judged until it has had time to be heard.
 const CHASE_SETTLE: Duration = Duration::from_millis(150);
+/// A chase waiting for its music plays again every `CHASE_SETTLE`: the device is tried less often.
+const CHASE_DEVICE_RETRY: Duration = Duration::from_secs(1);
 /// First guess at how long after a seek is sent its sample is heard: the silent clock's lead.
 const CHASE_LEAD: f64 = 0.05;
 const MAX_CHASE_LEAD: f64 = 0.5;
@@ -703,6 +705,7 @@ enum Message {
     Artnet(ArtnetConfig, Option<Box<dyn PacketSink>>),
     Osc(OscSetup, Option<Box<dyn OscSink>>),
     OscEvents(String, Vec<OscEvent>),
+    OscState(Option<Vec<u8>>),
     TimecodeIn(Option<ChaseSetup>),
     ChaseSettings(ChaseConfig, ChaseMode),
     CloseTimecodeIn(Sender<()>),
@@ -729,6 +732,7 @@ struct OscSetup {
 
 struct OscOut {
     sender: TimecodeSender<OscTrack>,
+    sink: SharedSink,
     counts: Arc<[Counts]>,
     opened: Vec<bool>,
 }
@@ -938,6 +942,11 @@ impl Engine {
     #[doc(hidden)]
     pub fn set_artnet_with(&self, config: ArtnetConfig, sink: Box<dyn PacketSink>) {
         self.send(Message::Artnet(config, Some(sink)));
+    }
+
+    /// Sent at once to every destination, and again when they open anew or OSC is unmuted.
+    pub fn set_osc_state(&self, packet: Option<Vec<u8>>) {
+        self.send(Message::OscState(packet));
     }
 
     /// The OSC of one track's cues, in the track's own samples; replaces what it had.
@@ -1476,6 +1485,7 @@ struct Chase {
     learnt: bool,
     /// The track position the chase last paused the transport at.
     held: Option<i64>,
+    device_tried: Option<Instant>,
 }
 
 impl Chase {
@@ -1490,6 +1500,7 @@ impl Chase {
             lead: CHASE_LEAD,
             learnt: false,
             held: None,
+            device_tried: None,
         }
     }
 
@@ -1597,6 +1608,7 @@ struct Control {
     osc_offsets: Arc<[i32]>,
     osc_events: HashMap<String, Arc<[OscEvent]>>,
     no_osc_events: Arc<[OscEvent]>,
+    osc_state: Option<Vec<u8>>,
     /// Sent and missed, as last published.
     osc_counted: u64,
     troubled: u64,
@@ -1684,6 +1696,7 @@ impl Control {
             osc_offsets: Arc::new([]),
             osc_events: HashMap::new(),
             no_osc_events: Arc::new([]),
+            osc_state: None,
             osc_counted: 0,
             troubled: 0,
             fault_told: None,
@@ -1752,12 +1765,7 @@ impl Control {
             }
             Message::Load(seq, spec) => self.load(seq, spec),
             Message::Play(seq) => {
-                let on_device = matches!(self.output, Some(Output::Device(_)));
-                if !on_device && !self.playing() {
-                    if let Some(chosen) = self.chosen.clone() {
-                        self.reopen(Some(chosen));
-                    }
-                }
+                self.reopen_chosen();
                 if self.loading.is_some() {
                     self.waiting_play = Some(seq);
                 } else {
@@ -1803,6 +1811,10 @@ impl Control {
             Message::Artnet(config, sink) => self.set_artnet(config, sink),
             Message::Osc(setup, sink) => self.set_osc(setup, sink),
             Message::OscEvents(track_id, events) => self.set_osc_events(track_id, events),
+            Message::OscState(packet) => {
+                self.osc_state = packet.filter(|packet| packet.len() <= MAX_OSC_PACKET);
+                self.send_osc_state();
+            }
             Message::TimecodeIn(setup) => {
                 self.stop_chasing();
                 self.chase = setup.map(|(source, config, mode)| Chase::new(source, config, mode));
@@ -1938,7 +1950,7 @@ impl Control {
                 .offset_ms
                 .clamp(-MAX_OSC_OFFSET_MS, MAX_OSC_OFFSET_MS);
         }
-        self.osc_muted.store(setup.muted, Ordering::Relaxed);
+        let unmuted = self.osc_muted.swap(setup.muted, Ordering::Relaxed) && !setup.muted;
         let place = |destinations: &[OscDestination]| -> Vec<_> {
             (destinations.iter())
                 .map(|to| (to.target, to.interface))
@@ -1960,6 +1972,9 @@ impl Control {
             if moved {
                 self.feed_osc();
             }
+            if unmuted {
+                self.send_osc_state();
+            }
             return;
         }
         self.osc = None;
@@ -1974,17 +1989,32 @@ impl Control {
             };
             let counts: Arc<[Counts]> = opened.iter().map(|_| Counts::default()).collect();
             let muted = self.osc_muted.clone();
-            if let Ok(sender) = osc::start_sender(sink, muted, counts.clone(), self.epoch) {
+            let sink: SharedSink = Arc::new(Mutex::new(sink));
+            if let Ok(sender) = osc::start_sender(sink.clone(), muted, counts.clone(), self.epoch) {
                 self.osc = Some(OscOut {
                     sender,
+                    sink,
                     counts,
                     opened,
                 });
                 self.feed_osc();
+                self.send_osc_state();
             }
         }
         self.osc_counted = 0;
         self.publish_status();
+    }
+
+    fn send_osc_state(&self) {
+        let (Some(out), Some(packet)) = (&self.osc, &self.osc_state) else {
+            return;
+        };
+        if self.osc_muted.load(Ordering::Relaxed) {
+            return;
+        }
+        for dest in 0..out.counts.len() {
+            osc::send_counted(&out.sink, &out.counts, dest as u8, packet);
+        }
     }
 
     fn osc_status(&self) -> Vec<OscOutStatus> {
@@ -3478,9 +3508,24 @@ impl Control {
                     self.hold_at(at_end);
                     return;
                 }
-                let seek = heard_by_seek.round() as i64;
+                let mut seek = heard_by_seek.round() as i64;
                 if !self.playing() {
                     if chase.settled(now) {
+                        let lead = Duration::from_secs_f64(chase.lead);
+                        let may_try = chase
+                            .device_tried
+                            .is_none_or(|at| now >= at + CHASE_DEVICE_RETRY);
+                        let mut now = now;
+                        if may_try && self.reopen_chosen() {
+                            // Opening the device took a while: where the timecode is by now.
+                            now = Instant::now();
+                            let chase = self.chase.as_mut().unwrap();
+                            chase.device_tried = Some(now);
+                            let Some(frame) = chase.chaser.position_at(now + lead) else {
+                                return;
+                            };
+                            seek = (track_samples(frame, rate, &spec).round() as i64).clamp(0, end);
+                        }
                         self.chase_play(seek, now);
                     }
                     return;
@@ -3524,6 +3569,19 @@ impl Control {
             }
             ChaseState::Locking => self.waiting_play = None,
         }
+    }
+
+    /// Before a play on the silent clock: one try at the device chosen. True if it tried.
+    fn reopen_chosen(&mut self) -> bool {
+        let on_device = matches!(self.output, Some(Output::Device(_)));
+        if on_device || self.playing() {
+            return false;
+        }
+        let Some(chosen) = self.chosen.clone() else {
+            return false;
+        };
+        self.reopen(Some(chosen));
+        true
     }
 
     fn chase_play(&mut self, position: i64, now: Instant) {

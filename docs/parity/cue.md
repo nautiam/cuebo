@@ -37,7 +37,7 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Xóa một loại | Không nêu | Xóa cả cue của nó, có hỏi kèm số cue; loại đang khóa thì không xóa được, phải mở khóa trước | giả định |
 | Tên loại trùng nhau | Có thể trùng: nạp template có loại đã có thì dự án có cả hai bộ, người dùng tự xóa bớt [templates] | Không cho trùng (không phân biệt hoa thường): nhập, xuất và dán cue nhận loại theo tên | khác có chủ ý |
 | Thuộc tính thứ ba của loại, ngoài tên và màu | Có nhắc tới, không giải thích [cues] | Không có | về sau |
-| Ẩn/hiện loại theo từng track | Có, là cài đặt, được khuyên dùng; kèm lệnh đặt lại mỗi track về các loại nó đang dùng và chép cách ẩn/hiện giữa các track [tracks] [cues] | Có (kế hoạch 16): dự án mới ẩn/hiện theo track, file trước phiên bản 7 mở ở chế độ cả dự án; mục **Cue Type Visibility Per Track** trong menu loại cue chuyển chế độ, **Reset Type Visibility to Used Types** cho mỗi track chỉ hiện các loại nó có cue; phím 1–0 theo track đang chọn. Chưa có lệnh chép ẩn/hiện giữa các track | khác một phần |
+| Ẩn/hiện loại theo từng track | Có, là cài đặt, được khuyên dùng; kèm lệnh đặt lại mỗi track về các loại nó đang dùng và chép cách ẩn/hiện giữa các track [tracks] [cues] | Có (kế hoạch 16): dự án mới ẩn/hiện theo track, file trước phiên bản 7 mở ở chế độ cả dự án; mục **Cue Type Visibility Per Track** trong menu loại cue chuyển chế độ, **Reset Type Visibility to Used Types** cho mỗi track chỉ hiện các loại nó có cue; phím 1–0 theo track đang chọn; **Copy Type Visibility to All Tracks** chép cách ẩn/hiện của track đang chọn sang mọi track. CuePoints không nói đích chép; Cuebo chép sang mọi track | giả định |
 | Quyền theo người dùng trên dự án chia sẻ | Có [cues] | Không có tài khoản | khác có chủ ý |
 
 ## Cue trên waveform
@@ -117,7 +117,7 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Go to Cue, Timeline Breakdown | Cmd+G, Cmd+T | giống | giống |
 | Bật/tắt đặt nhãn khi tạo cue, tạm dừng khi đặt nhãn | Cmd+Option+L, Cmd+Option+P | giống, Option thành Alt | giống |
 | Audio Output | Cmd+Shift+, | Cmd/Ctrl+Shift+, mở Settings ở mục Audio Output; cố định, không gán lại được | giống |
-| Chế độ căn media | Cmd+L | Có: Media Line-Up, Ctrl+L (Cmd+L trên Mac), gán lại được; mục Tools › Media Line-Up | giống |
+| Chế độ căn media | Cmd+L | Có: Media Line-Up, Ctrl+L (Cmd+L trên Mac), gán lại được; mục Tools › Media Line-Up, và trong menu Tools trên macOS | giống |
 | Import bằng OCR | Cmd+Shift+O | Không làm | khác có chủ ý |
 
 ## Cài đặt
@@ -154,7 +154,7 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Hành vi | CuePoints | Cuebo | Trạng thái |
 |---|---|---|---|
 | Template là một bộ loại cue: tên, màu, thứ tự | Có [templates] | Có | giống |
-| Lưu bằng File > Save Template…, đặt tên | Có [templates] | Save Template… trong menu dự án | giống |
+| Lưu bằng File > Save Template…, đặt tên | Có [templates] | Save Template… trong menu dự án, và File › Save Template… trên macOS | giống |
 | Nơi lưu | Thư mục Templates trong Documents của ứng dụng [templates] | `Documents/Cuebo/Templates`, file `.cuebo-template` | giống |
 | Chọn template khi tạo dự án, ở màn hình khởi động | Có [templates] | Có | giống |
 | Nạp template vào dự án đang mở thì cộng thêm, không thay thế | Có; loại đã có vẫn được thêm lần nữa, người dùng tự xóa bớt [templates] | Cộng thêm; loại trùng tên với loại đã có thì bỏ qua | khác có chủ ý |

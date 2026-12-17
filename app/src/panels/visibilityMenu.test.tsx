@@ -31,6 +31,7 @@ async function openMenu(app: App) {
 const perTrack = () =>
   screen.getByRole("menuitemcheckbox", { name: "Cue Type Visibility Per Track" });
 const reset = () => screen.getByRole("menuitem", { name: "Reset Type Visibility to Used Types" });
+const copy = () => screen.getByRole("menuitem", { name: "Copy Type Visibility to All Tracks" });
 const mode = () => useDocument.getState().document.cueTypeVisibility;
 
 test("Cue Type Visibility Per Track is ticked per track, switches the mode, and undoes", async () => {
@@ -123,9 +124,19 @@ test("the ⋯ items go the same way as the macOS menu", async () => {
   await app.user.click(perTrack());
   await openMenu(app);
   await app.user.click(reset());
+  // Copying needs the mode per track and a track selected.
+  await openMenu(app);
+  await app.user.click(perTrack());
+  act(() =>
+    useDocument.getState().selectTrack(useDocument.getState().document.tracks[0]?.id ?? null),
+  );
+  await openMenu(app);
+  await app.user.click(copy());
   expect(run.mock.calls.map(([action]) => action)).toEqual([
     "togglePerTrackVisibility",
     "resetToUsedTypes",
+    "togglePerTrackVisibility",
+    "copyTypeVisibilityToAllTracks",
   ]);
   run.mockRestore();
 });
@@ -138,6 +149,81 @@ test("over an open dialog the macOS menu items change nothing", async () => {
   await screen.findByRole("dialog");
   act(() => backend.chooseMenuItem("togglePerTrackVisibility"));
   act(() => backend.chooseMenuItem("resetToUsedTypes"));
+  expect(useDocument.getState().document).toBe(before);
+  act(() => useUi.setState({ trackDialog: null }));
+});
+
+// Two tracks: the first hides Video, the second shows every type.
+async function twoTracks(backend?: MemoryBackend) {
+  const doc = sampleProject(["/music/a.wav", "/music/b.wav"]);
+  const video = doc.cueTypes.find((type) => type.name === "Video")?.id ?? "";
+  const [first, second] = doc.tracks;
+  if (!first || !second) throw new Error("no tracks");
+  const app = await openApp(
+    { ...doc, tracks: [{ ...first, hiddenCueTypes: [video] }, second] },
+    backend,
+  );
+  act(() => useDocument.getState().selectTrack(first.id));
+  const names = (trackId: string) =>
+    shownTypes(useDocument.getState().document, trackId).map((type) => type.name);
+  return { app, first: first.id, second: second.id, names };
+}
+
+test("Copy Type Visibility to All Tracks hides on every track what the selected one hides", async () => {
+  const { app, first, second, names } = await twoTracks();
+  expect(names(second)).toContain("Video");
+  await openMenu(app);
+  await app.user.click(copy());
+  expect(names(second)).toEqual(names(first));
+  expect(names(second)).not.toContain("Video");
+  act(() => useDocument.getState().undo());
+  expect(names(second)).toContain("Video");
+});
+
+test("Copy Type Visibility to All Tracks is off project wide and with no track selected", async () => {
+  const { app } = await twoTracks();
+  act(() => useDocument.getState().selectTrack(null));
+  await openMenu(app);
+  expect((copy() as HTMLButtonElement).disabled).toBe(true);
+  await app.user.keyboard("{Escape}");
+  act(() =>
+    useDocument.getState().selectTrack(useDocument.getState().document.tracks[0]?.id ?? null),
+  );
+  act(() => useDocument.getState().setCueTypeVisibility("project"));
+  await openMenu(app);
+  expect((copy() as HTMLButtonElement).disabled).toBe(true);
+});
+
+test("the macOS menu copies the selected track's visibility, and does nothing project wide", async () => {
+  const backend = new MemoryBackend();
+  const { first, second, names } = await twoTracks(backend);
+  act(() => backend.chooseMenuItem("copyTypeVisibilityToAllTracks"));
+  expect(names(second)).toEqual(names(first));
+  act(() => useDocument.getState().undo());
+  act(() => useDocument.getState().setCueTypeVisibility("project"));
+  const before = useDocument.getState().document;
+  act(() => backend.chooseMenuItem("copyTypeVisibilityToAllTracks"));
+  expect(useDocument.getState().document).toBe(before);
+});
+
+test("Show Mode locks the copy, in the ⋯ menu and in the macOS menu", async () => {
+  const backend = new MemoryBackend();
+  const { app } = await twoTracks(backend);
+  const before = useDocument.getState().document;
+  await act(() => setShowMode(true));
+  await openMenu(app);
+  expect((copy() as HTMLButtonElement).disabled).toBe(true);
+  act(() => backend.chooseMenuItem("copyTypeVisibilityToAllTracks"));
+  expect(useDocument.getState().document).toBe(before);
+});
+
+test("over an open dialog the macOS copy changes nothing", async () => {
+  const backend = new MemoryBackend();
+  await twoTracks(backend);
+  const before = useDocument.getState().document;
+  act(() => useUi.setState({ trackDialog: { kind: "new" } }));
+  await screen.findByRole("dialog");
+  act(() => backend.chooseMenuItem("copyTypeVisibilityToAllTracks"));
   expect(useDocument.getState().document).toBe(before);
   act(() => useUi.setState({ trackDialog: null }));
 });

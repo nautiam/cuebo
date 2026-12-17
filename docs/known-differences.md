@@ -63,6 +63,7 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Switching to the whole project | a type is hidden when it was hidden on every track |
 | A new track (per track) | hides what the selected track hides; with no track selected, every type shows. A new cue type shows on every track |
 | Reset Type Visibility to Used Types | sets the whole list again: per track, each track shows the types it has cues of and hides the others; for the whole project, the types some track has cues of show and the others are hidden; one undo step |
+| Copy Type Visibility to All Tracks | per track only, from the selected track: every track hides and shows what it does; one undo step, no key |
 | Deleting a cue type | deletes its cues too, after asking with their count; a locked type must be unlocked first |
 | A second cue of the same type on the same frame | selects the cue already there instead |
 | Dropping a cue in the pre-roll | the cue goes on the first frame of the music |
@@ -185,12 +186,35 @@ CuePoints' public documentation is the model. These are where Cuebo differs, and
 chose.
 
 - **Only UDP.** There is no TCP and no SLIP.
-- **Nothing is sent back.** Cuebo does not report its position or its state to the sender of a
-  command, nor whether the A–B loop is on.
+- **Status goes to the destinations, named `/cuebo/<group>/state`.** With **Send status** on,
+  every destination of this computer gets `/cuebo/transport/state`, `/cuebo/volume/state`,
+  `/cuebo/chase/state` and `/cuebo/abloop/state`, where CuePoints names its messages
+  `/status/...`. They go when they change, at most once in 100 ms for each address, with no
+  1 Hz beat. There is no recording, loop or connection status, and the position is not
+  reported.
+- **Only `ping` and `version` are answered.** The answer goes straight from the listening
+  port to the source address and port of the question, whatever Send OSC and Mute OSC say. A
+  bundle gets one answer, for its first question. A `version` that carries an argument is
+  taken for an answer and dropped, so that two Cuebos do not answer each other for ever. A
+  question from a multicast or broadcast address gets no answer. Nothing else goes back to the
+  sender of a command, and no command asks for the status.
+- **Status needs Send OSC on and Mute OSC off.** It goes to every destination from the port
+  the cues send from. The whole set (the loop's state and the three others) goes again when
+  Send status is ticked, Send OSC is turned on, a destination is added or its address, port
+  or interface changes, Mute OSC is turned off, or a failed destination is tried again; a new
+  offset alone sends nothing. A message the shell refuses is not tried again until the next
+  change, as for the loop's state.
 - **The commands start with `/cuebo/`**, where CuePoints' start with `/cuepoints/`. The groups
-  transport, cue and track are there, with `/cuebo/chase/stop`, and the A–B loop as
-  `/cuebo/abloop` (on or off) and `/cuebo/abloop/set` (A and B in seconds). CuePoints' volume,
-  recording, label and system groups are not.
+  transport, cue, track, volume, label and system are there, with `/cuebo/chase/stop`,
+  `/cuebo/project/save`, and the A–B loop as `/cuebo/abloop` (on or off) and
+  `/cuebo/abloop/set` (A and B in seconds). CuePoints' recording group is not.
+- **The volume scale is Cuebo's own.** CuePoints gives a scale of 0 to 255 and does not say
+  how it maps to the sound. Cuebo makes it even in dB: `dB = −60 + 60 × v / 255`, so 0 is off
+  and 255 is 0 dB.
+- **`/cuebo/label/show` and `/cuebo/label/hide` switch the Notes Overlay**, the text over the
+  video.
+- **`/cuebo/cue/goto` by label.** Cuebo looks for the cue number first, then for the label,
+  ignoring capitals. CuePoints matches the label exactly and takes the last cue that matches.
 - **Show Mode and a chase ignore the loop's commands.** The other commands work in Show Mode.
 - **Cuebo does not run COMMAND.** As in CuePoints, it is a text for the receiving console. It
   goes into the CSV file, and `{Command}` puts it into a message.
@@ -225,11 +249,9 @@ chose.
 - Media Line-Up has no balance of the sound between the slots: it only moves the videos,
   which are silent.
 - No NDI: video goes to a screen of the computer, through the video window, and nowhere else.
-- No command copies which cue types are shown from one track to the others.
 - No XML import, and no export to grandMA, Eos, Hog 4 or Avolites.
-- The macOS menu has no items for the new cue commands (import, export, templates), nor for **Tools > Enable Note Overlay**, **Tools > Media Line-Up** and **Window > Video Window**; they are in the project menu, in the buttons at the top of the track list, and on their keys.
+- In the macOS menu, an item shows no key the menu cannot name: a punctuation key (such as `,`), since the menu names a key by where it sits and the keymap by the character it types, Space, or a key past F12.
 - The window cannot be made narrower than 1024 × 640.
-- At the deepest zoom the waveform is drawn in steps of 256 samples.
 - The builds are not signed, so Windows and macOS warn before the first run.
 - No ASIO on Windows.
 - CuePoints has up to three device slots, and the music can play on any of them. In Cuebo the
@@ -240,7 +262,6 @@ chose.
 - When the music stops, the LTC on slot 2 or 3 can run on past the stopping point by up to
   half a frame. Slot 1 stops the LTC with the music at the same sample, as now.
 - The level meters show the output only: no meter for the audio inputs, none while an audio file is exported, and no loudness (LUFS) or RMS.
-- No OSC message reports the A–B loop's state.
 - LTC that runs backwards in a file is not recognised. 23.976 and 29.97 without drop-frame are reported but not set, because Cuebo has no such frame rate.
 - A track longer than 90 minutes cannot be played: the whole track is held in memory while it plays. While a track plays the next one is held too, so two long tracks in a row take twice the memory.
 - No timecode that runs on through all the tracks without jumping: at each change it goes to the next track's offset.

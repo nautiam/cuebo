@@ -87,6 +87,13 @@ export function setCueTypeVisibility(
   return { ...withTypesHidden(doc, hidden), cueTypeVisibility: mode };
 }
 
+/** Per track only: every track hides what `trackId` hides. */
+export function copyTypeVisibility(doc: ProjectDocument, trackId: string): ProjectDocument {
+  const from = doc.tracks.find((track) => track.id === trackId);
+  if (doc.cueTypeVisibility !== "perTrack" || !from) return doc;
+  return mapTracks(doc, (track) => withHidden(doc, track, from.hiddenCueTypes));
+}
+
 /** Hides the types with no cue: on each track per track, on every track project wide. */
 export function resetToUsedTypes(doc: ProjectDocument): ProjectDocument {
   const unused = (cues: ProjectDocument["cues"]) => {

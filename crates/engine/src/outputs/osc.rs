@@ -226,24 +226,34 @@ pub(crate) struct Counts {
     pub missed: AtomicU64,
 }
 
+/// The state messages go out at once from the engine's thread, beside the cue sender.
+pub(crate) type SharedSink = Arc<Mutex<Box<dyn OscSink>>>;
+
+pub(crate) fn send_counted(sink: &SharedSink, counts: &[Counts], dest: u8, packet: &[u8]) {
+    let Some(count) = counts.get(usize::from(dest)) else {
+        return;
+    };
+    let sent = sink
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .send(dest, packet);
+    match sent {
+        Ok(()) => count.sent.fetch_add(1, Ordering::Relaxed),
+        Err(_) => count.missed.fetch_add(1, Ordering::Relaxed),
+    };
+}
+
 pub(crate) fn start_sender(
-    mut sink: Box<dyn OscSink>,
+    sink: SharedSink,
     muted: Arc<AtomicBool>,
     counts: Arc<[Counts]>,
     epoch: Instant,
 ) -> std::io::Result<TimecodeSender<OscTrack>> {
     let send = Box::new(move |packet: &OscPacket| {
         // Muted still walks the schedule, so unmuting sends nothing that was due before.
-        if muted.load(Ordering::Relaxed) {
-            return Ok(());
+        if !muted.load(Ordering::Relaxed) {
+            send_counted(&sink, &counts, packet.dest, &packet.bytes);
         }
-        let Some(count) = counts.get(usize::from(packet.dest)) else {
-            return Ok(());
-        };
-        match sink.send(packet.dest, &packet.bytes) {
-            Ok(()) => count.sent.fetch_add(1, Ordering::Relaxed),
-            Err(_) => count.missed.fetch_add(1, Ordering::Relaxed),
-        };
         // A failed send never stops the others.
         Ok(())
     });
@@ -500,7 +510,7 @@ mod tests {
         let epoch = Instant::now();
         let times: Times = Arc::default();
         let counts: Arc<[Counts]> = vec![Counts::default()].into();
-        let sink = Box::new(Clocked(epoch, times.clone()));
+        let sink: SharedSink = Arc::new(Mutex::new(Box::new(Clocked(epoch, times.clone()))));
         let sender = start_sender(sink, Arc::default(), counts.clone(), epoch).unwrap();
         let map = Arc::new(TimeMap::default());
         let events = (1..=9).map(|k| event(4_800 * k, 0, k as u8)).collect();

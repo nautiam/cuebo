@@ -18,6 +18,7 @@
     "edit": "Sửa loại cue…",
     "perTrack": "Ẩn/hiện loại cue theo từng track",
     "resetToUsed": "Chỉ hiện các loại cue đang dùng",
+    "copyToAll": "Chép ẩn/hiện loại cue sang mọi track",
     "leaveSolo": "Thoát solo",
     "leaveSoloHint": "Thoát solo. Alt-bấm: bỏ hết lựa chọn mà vẫn ở solo.",
     "locked": "Khóa",
@@ -739,6 +740,8 @@
     "in": "OSC vào",
     "send": "Gửi OSC",
     "sendHint": "Lúc đầu tắt. Khi tắt thì không gửi gì, dù cue có gì.",
+    "sendState": "Gửi trạng thái",
+    "sendStateHint": "Lúc đầu tắt. Khi Gửi OSC đang bật, gửi tới mọi đích, mỗi khi thay đổi, /cuebo/abloop/state (vòng lặp A–B của track đang nạp), /cuebo/volume/state (OUT, 0–255), /cuebo/transport/state (1 khi đang phát) và /cuebo/chase/state (1 khi đang chạy theo timecode vào).",
     "noDestinations": "Chưa có đích nào. Thêm một đích để gửi thông điệp của cue.",
     "destinationOf": "Đích {{n}}",
     "name": "Tên",
@@ -781,6 +784,8 @@
     "sendsTo": "Dự án này gửi OSC tới {{names}}",
     "cueNotFound": "Không có cue {{cue}} trên track này",
     "trackNotFound": "Không có track {{track}}",
+    "saveNoFile": "Không lưu qua OSC: dự án chưa có file",
+    "saveBusy": "Không lưu qua OSC: đang lưu dở",
     "removeButton": "Xóa"
   },
   "loop": {

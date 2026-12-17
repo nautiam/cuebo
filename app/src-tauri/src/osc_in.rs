@@ -1,7 +1,8 @@
 //! Listens for OSC commands from other programs and hands them to the window as events.
 //!
 //! One thread reads one UDP socket. Nothing here touches the project, the settings or Show Mode:
-//! a command is only passed on, and the window decides what it does with it.
+//! a command is only passed on, and the window decides what it does with it. Only `ping` and
+//! `version` are answered here, to the sender, as they need no window.
 
 use std::collections::HashMap;
 use std::io;
@@ -11,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use cuebo_osc::{decode, Arg, Message, MAX_PACKET};
+use cuebo_osc::{decode, encode, Arg, Message, MAX_PACKET};
 use serde::Serialize;
 
 use crate::settings::OscListen;
@@ -59,6 +60,55 @@ fn local_addresses() -> Vec<Ipv4Addr> {
         .collect()
 }
 
+// A forged group or broadcast source would send the answer to the whole network.
+fn answerable(from: SocketAddrV4, broadcasts: &mut Broadcasts, now: Instant) -> bool {
+    let ip = from.ip();
+    from.port() != 0
+        && !ip.is_multicast()
+        && !ip.is_broadcast()
+        && !ip.is_unspecified()
+        && !broadcasts.contains(ip, now)
+}
+
+const BROADCASTS_FOR: Duration = Duration::from_secs(1);
+
+/// Read again at most once a second: a system call on the listening thread for every answer
+/// would let a flood of pings hold up the commands.
+struct Broadcasts {
+    read: fn() -> Vec<Ipv4Addr>,
+    addresses: Vec<Ipv4Addr>,
+    read_at: Option<Instant>,
+}
+
+impl Broadcasts {
+    fn new(read: fn() -> Vec<Ipv4Addr>) -> Self {
+        Self {
+            read,
+            addresses: Vec::new(),
+            read_at: None,
+        }
+    }
+
+    fn contains(&mut self, ip: &Ipv4Addr, now: Instant) -> bool {
+        let stale = self
+            .read_at
+            .is_none_or(|at| now.saturating_duration_since(at) >= BROADCASTS_FOR);
+        if stale {
+            self.addresses = (self.read)();
+            self.read_at = Some(now);
+        }
+        self.addresses.contains(ip)
+    }
+}
+
+fn broadcast_addresses() -> Vec<Ipv4Addr> {
+    (cuebo_engine::interfaces().into_iter())
+        // A point-to-point link's "broadcast" is its own address.
+        .filter(|interface| interface.broadcast != interface.address)
+        .map(|interface| interface.broadcast)
+        .collect()
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -87,6 +137,9 @@ pub struct Command {
     pub start_seconds: Option<f64>,
     #[serde(rename = "endSeconds", skip_serializing_if = "Option::is_none")]
     pub end_seconds: Option<f64>,
+    /// On the 0–255 scale: the level for `volumeSet`, the signed step for `volumeAdjust`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value: Option<f64>,
 }
 
 impl Command {
@@ -99,6 +152,7 @@ impl Command {
             on: None,
             start_seconds: None,
             end_seconds: None,
+            value: None,
         }
     }
 }
@@ -151,6 +205,8 @@ fn track_ref(arg: &Arg) -> Option<TrackRef> {
     }
 }
 
+const VOLUME_MAX: f64 = 255.0;
+
 /// The command an address and its arguments mean; None for an address Cuebo does not answer to
 /// or an argument of the wrong type. Commands that take no argument ignore any that come; `abloop`
 /// toggles with none and sets with one.
@@ -170,6 +226,17 @@ pub fn command_of(message: &Message) -> Option<Command> {
         "/cuebo/track/next" => Command::named("trackNext"),
         "/cuebo/track/prev" => Command::named("trackPrev"),
         "/cuebo/chase/stop" => Command::named("stopChasing"),
+        "/cuebo/label/show" => Command::named("labelShow"),
+        "/cuebo/label/hide" => Command::named("labelHide"),
+        "/cuebo/project/save" => Command::named("projectSave"),
+        "/cuebo/volume/set" => Command {
+            value: Some(number(&one(args)?)?.clamp(0.0, VOLUME_MAX)),
+            ..Command::named("volumeSet")
+        },
+        "/cuebo/volume/adjust" => Command {
+            value: Some(number(&one(args)?)?.clamp(-VOLUME_MAX, VOLUME_MAX)),
+            ..Command::named("volumeAdjust")
+        },
         "/cuebo/transport/goto" => {
             let seconds = seconds(&one(args)?)?;
             Command {
@@ -204,6 +271,29 @@ pub fn command_of(message: &Message) -> Option<Command> {
         _ => return None,
     };
     Some(command)
+}
+
+/// The answer to a question the shell takes itself, for the address it came from.
+fn reply_of(message: &Message) -> Option<(&'static str, Message)> {
+    match message.address.as_str() {
+        "/cuebo/system/ping" => Some((
+            "ping",
+            Message {
+                address: "/cuebo/system/pong".into(),
+                args: vec![],
+            },
+        )),
+        // Never with an argument: the answer has one, so a sender that is another Cuebo, or a
+        // forged source that is this one, gets no answer to the answer.
+        "/cuebo/system/version" if message.args.is_empty() => Some((
+            "version",
+            Message {
+                address: "/cuebo/system/version".into(),
+                args: vec![Arg::Str(env!("CARGO_PKG_VERSION").into())],
+            },
+        )),
+        _ => None,
+    }
 }
 
 /// At most 50 messages a second from one source address, and a table that cannot grow past
@@ -255,6 +345,9 @@ pub struct Inbox {
     pub received: u64,
     pub dropped: u64,
     pub last: Option<&'static str>,
+    /// For the sender of the packet just handled.
+    pub replies: Vec<Message>,
+    broadcasts: Broadcasts,
 }
 
 impl Inbox {
@@ -270,6 +363,8 @@ impl Inbox {
             received: 0,
             dropped: 0,
             last: None,
+            replies: Vec::new(),
+            broadcasts: Broadcasts::new(broadcast_addresses),
         }
     }
 
@@ -309,10 +404,22 @@ impl Inbox {
             self.refuse();
             return;
         };
+        // One answer a packet: a bundle of questions must not turn into a burst of answers.
+        let mut answered = false;
         for message in messages {
             self.received += 1;
             if !self.limits.allow(*from.ip(), now) {
                 self.dropped += 1;
+                continue;
+            }
+            if let Some((name, reply)) = reply_of(&message) {
+                if answered || !answerable(from, &mut self.broadcasts, now) {
+                    self.dropped += 1;
+                } else {
+                    answered = true;
+                    self.last = Some(name);
+                    self.replies.push(reply);
+                }
                 continue;
             }
             match command_of(&message) {
@@ -452,6 +559,7 @@ fn run(socket: &UdpSocket, stop: &AtomicBool, mut inbox: Inbox, shared: &Shared)
     // One byte more than the longest packet, so a longer one shows as longer and not as equal.
     let mut buffer = [0u8; MAX_PACKET + 1];
     let mut commands = Vec::new();
+    let mut reply = Vec::new();
     let mut shown = (0, 0);
     let mut last_shown = Instant::now();
     while !stop.load(Ordering::Relaxed) {
@@ -464,6 +572,13 @@ fn run(socket: &UdpSocket, stop: &AtomicBool, mut inbox: Inbox, shared: &Shared)
                     }
                 }
                 commands.clear();
+                for message in inbox.replies.drain(..) {
+                    reply.clear();
+                    // From the socket asked: senders match the answer by the port they sent to.
+                    if encode(&message, &mut reply).is_ok() {
+                        let _ = socket.send_to(&reply, from);
+                    }
+                }
             }
             Err(error)
                 if matches!(
@@ -616,7 +731,6 @@ impl OscIn {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cuebo_osc::encode;
     use serde_json::json;
     use std::sync::mpsc;
 
@@ -698,6 +812,44 @@ mod tests {
             plain("/cuebo/track/next", "trackNext"),
             plain("/cuebo/track/prev", "trackPrev"),
             plain("/cuebo/chase/stop", "stopChasing"),
+            plain("/cuebo/label/show", "labelShow"),
+            plain("/cuebo/label/hide", "labelHide"),
+            plain("/cuebo/project/save", "projectSave"),
+            (
+                "/cuebo/volume/set",
+                vec![Arg::Int(128)],
+                json!({ "command": "volumeSet", "value": 128.0 }),
+            ),
+            (
+                "/cuebo/volume/set",
+                vec![Arg::Float(12.5)],
+                json!({ "command": "volumeSet", "value": 12.5 }),
+            ),
+            (
+                "/cuebo/volume/set",
+                vec![Arg::Int(300)],
+                json!({ "command": "volumeSet", "value": 255.0 }),
+            ),
+            (
+                "/cuebo/volume/set",
+                vec![Arg::Float(-4.0)],
+                json!({ "command": "volumeSet", "value": 0.0 }),
+            ),
+            (
+                "/cuebo/volume/adjust",
+                vec![Arg::Int(-10)],
+                json!({ "command": "volumeAdjust", "value": -10.0 }),
+            ),
+            (
+                "/cuebo/volume/adjust",
+                vec![Arg::Float(0.5)],
+                json!({ "command": "volumeAdjust", "value": 0.5 }),
+            ),
+            (
+                "/cuebo/volume/adjust",
+                vec![Arg::Int(1000)],
+                json!({ "command": "volumeAdjust", "value": 255.0 }),
+            ),
             plain("/cuebo/abloop", "abloop"),
             (
                 "/cuebo/abloop",
@@ -772,6 +924,18 @@ mod tests {
                 "/cuebo/abloop/set",
                 vec![Arg::Int(1), Arg::Int(2), Arg::Int(3)],
             ),
+            packet("/cuebo/volume/set", vec![]),
+            packet("/cuebo/volume/set", vec![Arg::Str("128".into())]),
+            packet("/cuebo/volume/set", vec![Arg::True]),
+            packet("/cuebo/volume/set", vec![Arg::Float(f32::NAN)]),
+            packet("/cuebo/volume/set", vec![Arg::Float(f32::INFINITY)]),
+            packet("/cuebo/volume/set", vec![Arg::Int(1), Arg::Int(2)]),
+            packet("/cuebo/volume/adjust", vec![]),
+            packet("/cuebo/volume/adjust", vec![Arg::Str("+1".into())]),
+            packet("/cuebo/volume/adjust", vec![Arg::Float(f32::NEG_INFINITY)]),
+            packet("/cuebo/volume/adjust", vec![Arg::Int(1), Arg::Int(1)]),
+            packet("/cuebo/volume", vec![Arg::Int(1)]),
+            packet("/cuebo/label", vec![]),
         ];
         for bytes in &bad {
             assert!(handle(&mut inbox, bytes, source).is_empty());
@@ -996,6 +1160,228 @@ mod tests {
         let status = lock(&shared.status).clone();
         assert_eq!((status.received, status.dropped), (1, 0), "{status:?}");
         drop(engine);
+        listener.stop();
+    }
+
+    #[test]
+    fn the_loop_state_cuebo_sends_to_its_own_port_is_not_heard() {
+        let shared = Arc::new(Shared::default());
+        let listener = Listener::start(
+            Ipv4Addr::LOCALHOST,
+            0,
+            vec![],
+            Arc::new(own_send_addresses),
+            Arc::clone(&shared),
+        )
+        .unwrap();
+        let SocketAddr::V4(to) = listener.local else {
+            panic!("not IPv4");
+        };
+        let engine = cuebo_engine::Engine::start_with(silence(), |_| {});
+        let destination = cuebo_engine::OscDestination {
+            target: to,
+            interface: None,
+            offset_ms: 0,
+        };
+        engine.set_osc(true, false, vec![destination]);
+        let mut bytes = Vec::new();
+        let state = Message {
+            address: "/cuebo/abloop/state".into(),
+            args: vec![Arg::Int(1), Arg::Float(1.0), Arg::Float(2.0)],
+        };
+        encode(&state, &mut bytes).unwrap();
+        engine.set_osc_state(Some(bytes));
+        let until = Instant::now() + WAIT;
+        while engine.status().osc.first().map_or(0, |out| out.sent) < 1 {
+            assert!(Instant::now() < until, "{:?}", engine.status().osc);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        let status = lock(&shared.status).clone();
+        assert_eq!((status.received, status.dropped), (0, 0), "{status:?}");
+        drop(engine);
+        listener.stop();
+    }
+
+    fn version() -> Message {
+        Message {
+            address: "/cuebo/system/version".into(),
+            args: vec![Arg::Str(env!("CARGO_PKG_VERSION").into())],
+        }
+    }
+
+    #[test]
+    fn ping_and_version_are_answered_and_not_passed_on() {
+        let mut inbox = Inbox::new(vec![], nobody());
+        let source = from([10, 0, 0, 1]);
+        assert!(handle(&mut inbox, &packet("/cuebo/system/ping", vec![]), source).is_empty());
+        assert_eq!(inbox.last, Some("ping"));
+        // Like the other commands without an argument, ping ignores one.
+        let with = packet("/cuebo/system/ping", vec![Arg::Int(7)]);
+        assert!(handle(&mut inbox, &with, source).is_empty());
+        let asked = packet("/cuebo/system/version", vec![]);
+        assert!(handle(&mut inbox, &asked, source).is_empty());
+        assert_eq!(inbox.last, Some("version"));
+        let pong = Message {
+            address: "/cuebo/system/pong".into(),
+            args: vec![],
+        };
+        assert_eq!(inbox.replies, [pong.clone(), pong, version()]);
+        assert_eq!((inbox.received, inbox.dropped), (3, 0));
+    }
+
+    #[test]
+    fn a_version_that_carries_an_argument_is_an_answer_and_gets_none() {
+        let mut inbox = Inbox::new(vec![], nobody());
+        let mut answer = Vec::new();
+        encode(&version(), &mut answer).unwrap();
+        assert!(handle(&mut inbox, &answer, from([10, 0, 0, 1])).is_empty());
+        assert!(inbox.replies.is_empty());
+        assert_eq!((inbox.received, inbox.dropped), (1, 1));
+        let pong = packet("/cuebo/system/pong", vec![]);
+        assert!(handle(&mut inbox, &pong, from([10, 0, 0, 1])).is_empty());
+        assert!(inbox.replies.is_empty());
+    }
+
+    #[test]
+    fn pings_over_fifty_a_second_and_pings_not_allowed_get_no_answer() {
+        let mut inbox = Inbox::new(vec![Ipv4Addr::new(10, 0, 0, 1)], nobody());
+        let now = Instant::now();
+        let ping = packet("/cuebo/system/ping", vec![]);
+        for _ in 0..80 {
+            inbox.handle(&ping, from([10, 0, 0, 1]), now, &mut Vec::new());
+        }
+        assert_eq!(inbox.replies.len(), 50);
+        inbox.handle(&ping, from([10, 0, 0, 2]), now, &mut Vec::new());
+        assert_eq!(inbox.replies.len(), 50);
+        assert_eq!((inbox.received, inbox.dropped), (81, 31));
+        let own: Own = Arc::new(|| vec![from([10, 0, 0, 1])]);
+        let mut inbox = Inbox::new(vec![], own);
+        inbox.handle(&ping, from([10, 0, 0, 1]), now, &mut Vec::new());
+        assert!(inbox.replies.is_empty());
+    }
+
+    #[test]
+    fn a_group_broadcast_or_port_0_sender_gets_no_answer() {
+        let ping = packet("/cuebo/system/ping", vec![]);
+        let mut inbox = Inbox::new(vec![], nobody());
+        inbox.broadcasts = Broadcasts::new(|| vec![Ipv4Addr::new(192, 168, 1, 255)]);
+        for source in [
+            from([224, 0, 0, 1]),
+            from([239, 255, 0, 9]),
+            from([255, 255, 255, 255]),
+            from([192, 168, 1, 255]),
+            from([0, 0, 0, 0]),
+            SocketAddr::from(([10, 0, 0, 1], 0)),
+        ] {
+            assert!(handle(&mut inbox, &ping, source).is_empty());
+            assert!(inbox.replies.is_empty(), "{source}");
+        }
+        assert_eq!((inbox.received, inbox.dropped), (6, 6));
+        handle(&mut inbox, &ping, from([192, 168, 1, 20]));
+        assert_eq!(inbox.replies.len(), 1);
+    }
+
+    static BROADCAST_READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    fn counted_broadcasts() -> Vec<Ipv4Addr> {
+        BROADCAST_READS.fetch_add(1, Ordering::Relaxed);
+        vec![Ipv4Addr::new(192, 168, 1, 255)]
+    }
+
+    #[test]
+    fn a_flood_of_pings_reads_the_broadcast_addresses_once_a_second() {
+        let ping = packet("/cuebo/system/ping", vec![]);
+        let mut inbox = Inbox::new(vec![], nobody());
+        inbox.broadcasts = Broadcasts::new(counted_broadcasts);
+        let now = Instant::now();
+        for source in 1..=40 {
+            inbox.handle(&ping, from([10, 0, 0, source]), now, &mut Vec::new());
+        }
+        assert_eq!(inbox.replies.len(), 40);
+        assert_eq!(BROADCAST_READS.load(Ordering::Relaxed), 1);
+        let later = now + Duration::from_millis(999);
+        inbox.handle(&ping, from([10, 0, 0, 1]), later, &mut Vec::new());
+        assert_eq!(BROADCAST_READS.load(Ordering::Relaxed), 1);
+        // An interface that came up meanwhile is seen within a second.
+        inbox.handle(
+            &ping,
+            from([10, 0, 0, 1]),
+            now + Duration::from_secs(1),
+            &mut Vec::new(),
+        );
+        assert_eq!(BROADCAST_READS.load(Ordering::Relaxed), 2);
+        inbox.handle(
+            &ping,
+            from([192, 168, 1, 255]),
+            now + Duration::from_secs(1),
+            &mut Vec::new(),
+        );
+        assert_eq!(inbox.replies.len(), 42);
+    }
+
+    #[test]
+    fn a_bundle_of_questions_gets_one_answer_and_its_commands_still_pass() {
+        let ping = packet("/cuebo/system/ping", vec![]);
+        let version = packet("/cuebo/system/version", vec![]);
+        let play = packet("/cuebo/transport/play", vec![]);
+        let mut bundle = b"#bundle\0".to_vec();
+        bundle.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 1]);
+        for element in [&ping, &play, &ping, &version] {
+            bundle.extend_from_slice(&(element.len() as u32).to_be_bytes());
+            bundle.extend_from_slice(element);
+        }
+        let mut inbox = Inbox::new(vec![], nobody());
+        let commands = handle(&mut inbox, &bundle, from([10, 0, 0, 1]));
+        assert_eq!(commands.len(), 1);
+        assert_eq!(inbox.replies.len(), 1);
+        assert_eq!(inbox.replies[0].address, "/cuebo/system/pong");
+        assert_eq!((inbox.received, inbox.dropped), (4, 2));
+        // The next packet is asked anew.
+        handle(&mut inbox, &version, from([10, 0, 0, 1]));
+        assert_eq!(inbox.replies.len(), 2);
+    }
+
+    #[test]
+    fn the_answer_goes_from_the_listening_socket_to_the_port_that_asked() {
+        let (listener, rx, _shared) = listen_on_loopback(vec![]);
+        let asker = UdpSocket::bind("127.0.0.1:0").unwrap();
+        asker.set_read_timeout(Some(WAIT)).unwrap();
+        let mut buffer = [0u8; MAX_PACKET];
+        for (question, answer) in [
+            ("/cuebo/system/ping", "/cuebo/system/pong"),
+            ("/cuebo/system/version", "/cuebo/system/version"),
+        ] {
+            asker
+                .send_to(&packet(question, vec![]), listener.local)
+                .unwrap();
+            let (length, came_from) = asker.recv_from(&mut buffer).expect(question);
+            assert_eq!(came_from, listener.local);
+            let messages = decode(&buffer[..length]).unwrap();
+            assert_eq!(messages.len(), 1);
+            assert_eq!(messages[0].address, answer);
+        }
+        assert!(rx.try_recv().is_err());
+        listener.stop();
+    }
+
+    #[test]
+    fn a_sender_that_is_not_allowed_gets_no_answer_through_a_real_socket() {
+        let (listener, _rx, shared) = listen_on_loopback(vec![Ipv4Addr::new(10, 9, 9, 9)]);
+        let asker = UdpSocket::bind("127.0.0.1:0").unwrap();
+        asker
+            .set_read_timeout(Some(Duration::from_millis(300)))
+            .unwrap();
+        asker
+            .send_to(&packet("/cuebo/system/ping", vec![]), listener.local)
+            .unwrap();
+        let mut buffer = [0u8; MAX_PACKET];
+        assert!(asker.recv_from(&mut buffer).is_err());
+        let until = Instant::now() + WAIT;
+        while lock(&shared.status).dropped < 1 && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(lock(&shared.status).dropped, 1);
         listener.stop();
     }
 

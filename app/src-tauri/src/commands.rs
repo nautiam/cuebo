@@ -1,10 +1,11 @@
 use std::collections::HashMap;
+use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use cuebo_exchange::{ExchangeError, Table};
-use cuebo_media::{LtcHint, LtcReport, MediaError, MediaInfo, Peaks};
+use cuebo_media::{LtcHint, LtcReport, MediaError, MediaInfo, Peaks, WindowError, WindowReader};
 use cuebo_project::{MediaStatus, Project, ProjectError, TemplateType};
 use serde::Serialize;
 use tauri::ipc::Response;
@@ -60,6 +61,16 @@ impl From<ExchangeError> for CommandError {
             ExchangeError::Exists => "exists",
         };
         Self::new(code, error)
+    }
+}
+
+impl From<WindowError> for CommandError {
+    fn from(error: WindowError) -> Self {
+        match error {
+            WindowError::Media(error) => error.into(),
+            WindowError::TooLong => Self::new("invalid", error),
+            _ => Self::new("decode", error),
+        }
     }
 }
 
@@ -364,14 +375,23 @@ pub async fn media_analyze(
     Ok(Response::new(analysis_bytes(&info, &peaks, hint.as_ref())))
 }
 
-/// Past this many flags, those of cancelled scans are dropped.
-const MAX_LTC_SCAN_FLAGS: usize = 64;
+/// Past this many flags, those of cancelled reads are dropped.
+const MAX_CANCEL_FLAGS: usize = 64;
 
-/// Cancel flags of LTC scans, by the id the interface gave each.
-#[derive(Default)]
-pub struct LtcScans(Mutex<HashMap<u32, Arc<AtomicBool>>>);
+/// Cancel flags of the reads of one kind, by the id the interface gave each.
+pub struct Cancels<Of>(Mutex<HashMap<u32, Arc<AtomicBool>>>, PhantomData<Of>);
 
-impl LtcScans {
+pub enum LtcScan {}
+pub enum Window {}
+pub type LtcScans = Cancels<LtcScan>;
+
+impl<Of> Default for Cancels<Of> {
+    fn default() -> Self {
+        Self(Mutex::default(), PhantomData)
+    }
+}
+
+impl<Of> Cancels<Of> {
     fn map(&self) -> std::sync::MutexGuard<'_, HashMap<u32, Arc<AtomicBool>>> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -379,7 +399,7 @@ impl LtcScans {
     // A cancel may come before its scan has begun, so either side makes the flag.
     fn flag(&self, id: u32) -> Arc<AtomicBool> {
         let mut map = self.map();
-        if map.len() >= MAX_LTC_SCAN_FLAGS {
+        if map.len() >= MAX_CANCEL_FLAGS {
             map.retain(|_, flag| !flag.load(Ordering::Relaxed));
         }
         map.entry(id).or_default().clone()
@@ -423,6 +443,88 @@ pub async fn media_scan_ltc(
 #[tauri::command]
 pub fn media_scan_ltc_cancel(scan_id: u32, scans: State<'_, LtcScans>) {
     scans.cancel(scan_id);
+}
+
+struct OpenWindow {
+    path: String,
+    exclude: Vec<u16>,
+    reader: WindowReader,
+}
+
+/// The reader of the file last read from stays open: an MP3 without a seek table is walked
+/// through once to find where its frames are.
+#[derive(Default)]
+pub struct MediaWindows {
+    flags: Cancels<Window>,
+    open: Arc<Mutex<Option<OpenWindow>>>,
+}
+
+fn read_samples(
+    open: &Mutex<Option<OpenWindow>>,
+    path: String,
+    exclude: Vec<u16>,
+    start: u64,
+    frames: u64,
+    cancel: &AtomicBool,
+) -> Result<Vec<u8>, CommandError> {
+    let mut open = open.lock().unwrap_or_else(|e| e.into_inner());
+    let reusable = open
+        .as_ref()
+        .is_some_and(|window| window.path == path && window.exclude == exclude);
+    if !reusable {
+        *open = None;
+        let reader = WindowReader::open(Path::new(&path), &exclude)?;
+        *open = Some(OpenWindow {
+            path,
+            exclude,
+            reader,
+        });
+    }
+    let Some(window) = open.as_mut() else {
+        return Err(CommandError::new("decode", "no reader"));
+    };
+    let samples = match window.reader.read(start, frames, cancel) {
+        Ok(samples) => samples,
+        // Every read seeks first, so a cancelled one leaves the reader fit to use; the page
+        // cancels a read whenever the view moves.
+        Err(WindowError::Media(MediaError::Cancelled)) => return Err(MediaError::Cancelled.into()),
+        Err(error) => {
+            *open = None;
+            return Err(error.into());
+        }
+    };
+    let mut bytes = Vec::with_capacity(samples.len() * 4);
+    for sample in samples {
+        bytes.extend_from_slice(&sample.to_le_bytes());
+    }
+    Ok(bytes)
+}
+
+/// Mono f32 samples, little-endian, mixed as the waveform is; fewer when the file ends first.
+#[tauri::command]
+pub async fn media_window(
+    path: String,
+    exclude_channels: Option<Vec<u16>>,
+    start_frame: u64,
+    frames: u64,
+    window_id: u32,
+    windows: State<'_, MediaWindows>,
+) -> Result<Response, CommandError> {
+    let cancel = windows.flags.flag(window_id);
+    let open = windows.open.clone();
+    let exclude = exclude_channels.unwrap_or_default();
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        read_samples(&open, path, exclude, start_frame, frames, &cancel)
+    })
+    .await
+    .map_err(|error| CommandError::new("decode", error));
+    windows.flags.done(window_id);
+    Ok(Response::new(bytes??))
+}
+
+#[tauri::command]
+pub fn media_window_cancel(window_id: u32, windows: State<'_, MediaWindows>) {
+    windows.flags.cancel(window_id);
 }
 
 #[tauri::command(async)]
@@ -535,10 +637,61 @@ mod tests {
     #[test]
     fn cancels_of_scans_that_ended_do_not_pile_up() {
         let scans = LtcScans::default();
-        for id in 0..10 * MAX_LTC_SCAN_FLAGS as u32 {
+        for id in 0..10 * MAX_CANCEL_FLAGS as u32 {
             scans.cancel(id);
         }
-        assert!(scans.len() <= MAX_LTC_SCAN_FLAGS);
+        assert!(scans.len() <= MAX_CANCEL_FLAGS);
+    }
+
+    fn samples_of(bytes: &[u8]) -> Vec<f32> {
+        let (fours, _) = bytes.as_chunks::<4>();
+        fours.iter().map(|four| f32::from_le_bytes(*four)).collect()
+    }
+
+    #[test]
+    fn a_window_keeps_its_reader_for_the_same_file_and_channels() {
+        let open = Mutex::new(None);
+        let go = AtomicBool::new(false);
+        let dir = std::env::temp_dir().join(format!("cuebo-window-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let copy = dir.join("tone.wav");
+        std::fs::copy(fixture("audio/tone.wav"), &copy).unwrap();
+        let path = || copy.to_string_lossy().into_owned();
+        let first = read_samples(&open, path(), vec![], 9_000, 512, &go).unwrap();
+        // Only the reader kept open can still read a file that is gone.
+        std::fs::remove_file(&copy).unwrap();
+        let again = read_samples(&open, path(), vec![], 9_000, 512, &go).unwrap();
+        assert_eq!(first.len(), 512 * 4);
+        assert_eq!(first, again);
+        let other = read_samples(&open, path(), vec![1], 9_000, 512, &go);
+        assert_eq!(other.unwrap_err().code, "io");
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let tone = fixture("audio/tone.wav").to_string_lossy().into_owned();
+        let left = read_samples(&open, tone, vec![1], 9_000, 512, &go).unwrap();
+        assert_eq!(open.lock().unwrap().as_ref().unwrap().exclude, vec![1]);
+
+        let (_, peaks, _) = cuebo_media::analyze(&fixture("audio/tone.wav"), &[1], &go).unwrap();
+        assert_eq!(
+            cuebo_media::check_window(9_000, &samples_of(&left), &peaks),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn a_cancelled_window_keeps_its_reader_and_one_that_fails_drops_it() {
+        let open = Mutex::new(None);
+        let path = fixture("audio/tone.wav").to_string_lossy().into_owned();
+        let stop = AtomicBool::new(true);
+        let error = read_samples(&open, path.clone(), vec![], 0, 512, &stop).unwrap_err();
+        assert_eq!(error.code, "cancelled");
+        assert!(open.lock().unwrap().is_some());
+        let too_long = cuebo_media::MAX_WINDOW_FRAMES + 1;
+        let error = read_samples(&open, path, vec![], 0, too_long, &stop).unwrap_err();
+        assert_eq!(error.code, "invalid");
+        assert!(open.lock().unwrap().is_none());
+        let missing = read_samples(&open, "/no/such.wav".into(), vec![], 0, 512, &stop);
+        assert_eq!(missing.unwrap_err().code, "io");
     }
 
     fn fixture(name: &str) -> PathBuf {

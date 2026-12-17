@@ -20,6 +20,8 @@ import {
   type LtcHint,
   type LtcReport,
   type MediaAnalysis,
+  type MenuCheck,
+  type MenuKey,
   type NetworkInterface,
   normalizeCacheCapGb,
   normalizeLtcSlots,
@@ -184,6 +186,8 @@ const engine: AudioPort = {
   onOscCommand: (handler) => subscribe("osc://command", handler),
   setTracks: (tracks) => send("engine_set_tracks", { tracks }),
   setLoop: (range) => call<void>("engine_set_loop", { range }),
+  sendLoopState: (state) => call<void>("osc_send_loop_state", { state }),
+  sendStatus: (status) => call<void>("osc_send_status", { status }),
   watchMeters: (on) => call<void>("meter_watch", { on }),
   onMeters: (handler) =>
     subscribe<{ slots: SlotLevels[] }>("meter://levels", ({ slots }) => handler(slots)),
@@ -195,6 +199,7 @@ const projectFilter = () => [{ name: i18n.t("dialogs.projectFilter"), extensions
 /** Talks to the desktop shell: files, dialogs and the window. */
 export class TauriBackend implements Backend {
   private lastScan = 0;
+  private lastWindow = 0;
 
   readonly audio: AudioPort = engine;
 
@@ -263,6 +268,31 @@ export class TauriBackend implements Backend {
     signal?.addEventListener("abort", stop, { once: true });
     try {
       return decodeLtcReport(await call("media_scan_ltc", { path, scanId }));
+    } finally {
+      signal?.removeEventListener("abort", stop);
+    }
+  }
+
+  async readWindow(
+    path: string,
+    excludeChannels: number[],
+    startFrame: number,
+    frames: number,
+    signal?: AbortSignal,
+  ): Promise<Float32Array> {
+    this.lastWindow += 1;
+    const windowId = this.lastWindow;
+    const stop = () => {
+      call("media_window_cancel", { windowId }).catch(() => {});
+    };
+    if (signal?.aborted) throw cancelled;
+    signal?.addEventListener("abort", stop, { once: true });
+    try {
+      const bytes = asBuffer(
+        await call("media_window", { path, excludeChannels, startFrame, frames, windowId }),
+      );
+      if (bytes.byteLength % 4 !== 0) throw { code: "decode", message: "malformed samples" };
+      return new Float32Array(bytes);
     } finally {
       signal?.removeEventListener("abort", stop);
     }
@@ -370,6 +400,14 @@ export class TauriBackend implements Backend {
 
   onMenuItem(handler: (id: string) => void): () => void {
     return subscribe<string>("menu://item", handler);
+  }
+
+  async setMenuAccelerators(items: readonly MenuKey[]): Promise<void> {
+    await call("menu_set_accelerators", { items });
+  }
+
+  async setMenuChecked(items: readonly MenuCheck[]): Promise<void> {
+    await call("menu_set_checked", { items });
   }
 
   onCloseRequested(handler: () => Promise<boolean>): () => void {

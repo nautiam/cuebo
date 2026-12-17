@@ -17,16 +17,20 @@ export type Action =
   | "toggleShowMode"
   | "toggleVideoWindow"
   | "toggleLineUp"
+  | "toggleNoteOverlay"
   | "newTrack"
   | "openProject"
   | "save"
   | "saveAs"
   | "importCues"
   | "exportCues"
+  | "saveTemplate"
+  | "loadTemplate"
   | "editTrack"
   | "editAllTracks"
   | "togglePerTrackVisibility"
   | "resetToUsedTypes"
+  | "copyTypeVisibilityToAllTracks"
   | "openSettings"
   | "openAudioSettings"
   | "undo"
@@ -83,17 +87,21 @@ export const DEFAULT_KEYMAP: Record<Action, string[]> = {
   toggleShowMode: [],
   toggleVideoWindow: [],
   toggleLineUp: ["Mod+L"],
+  toggleNoteOverlay: [],
   newTrack: ["Mod+N"],
   openProject: ["Mod+O"],
   save: ["Mod+S"],
   saveAs: ["Mod+Shift+S"],
   importCues: ["Mod+Shift+I"],
   exportCues: ["Mod+Shift+E"],
+  saveTemplate: [],
+  loadTemplate: [],
   editTrack: ["Mod+E"],
   // As in CuePoints, which names the command but gives it no key.
   editAllTracks: [],
   togglePerTrackVisibility: [],
   resetToUsedTypes: [],
+  copyTypeVisibilityToAllTracks: [],
   openSettings: ["Mod+,"],
   // Mod+Shift+, as typed: Shift turns the comma into "<".
   openAudioSettings: ["Mod+<"],
@@ -144,6 +152,25 @@ export function takesText(target: EventTarget | null): boolean {
   if (target instanceof HTMLInputElement) return !NOT_TEXT.has(target.type);
   if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
   return target instanceof HTMLElement && target.isContentEditable;
+}
+
+const SLIDER_KEYS = new Set([
+  "ArrowLeft",
+  "ArrowRight",
+  "ArrowUp",
+  "ArrowDown",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+]);
+
+// The position bar is marked `data-transport-keys`: its keys are the playhead's anyway.
+function movesWithKeys(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement) || target.dataset.transportKeys !== undefined) return false;
+  if (target instanceof HTMLInputElement && target.type === "range") return true;
+  const role = target.getAttribute("role");
+  return role === "slider" || role === "spinbutton";
 }
 
 // In a text field these mean undo typing and move the caret.
@@ -209,6 +236,8 @@ export function matchAction(
 ): Action | null {
   const combo = comboOf(event, isMac);
   if (!combo) return null;
+  // Only the plain key moves a slider; Shift, Mod and Alt combos stay shortcuts.
+  if (combo === event.key && SLIDER_KEYS.has(event.key) && movesWithKeys(event.target)) return null;
   const typing = takesText(event.target);
   // AltGr reports Ctrl and Alt on Windows and Linux; in a text field it types a character.
   if (typing && event.getModifierState?.("AltGraph")) return null;

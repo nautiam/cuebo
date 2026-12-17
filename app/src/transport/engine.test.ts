@@ -41,6 +41,8 @@ function fakeAudio() {
     onOscCommand: () => () => {},
     setTracks: () => {},
     setLoop: async () => {},
+    sendLoopState: async () => {},
+    sendStatus: async () => {},
     watchMeters: async () => {},
     onMeters: () => () => {},
     clearCache: async () => 0,

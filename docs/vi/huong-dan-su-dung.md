@@ -237,6 +237,10 @@ khung để cuộn, kéo hai mép khung để zoom, hoặc bấm ra ngoài khung
 Khi track đang phát, vùng nhìn chạy theo kim phát. Nếu bạn tự cuộn hoặc zoom, vùng nhìn
 thôi chạy theo cho tới khi kim phát quay lại trong tầm nhìn hoặc bạn bấm Phát lần nữa.
 
+Khi zoom thật gần, dạng sóng vẽ chính các mẫu âm thanh, đọc từ file khi vùng nhìn đứng yên
+một lát; ở mức zoom sâu nhất nó là một đường nối từng mẫu. Trong lúc chờ, và với file không
+đọc được mẫu tại chỗ, nó vẫn vẽ hình thô như ở mức zoom xa hơn.
+
 ## Phát và đồng hồ timecode
 
 Bấm Phát thì track đang chọn được phát qua thiết bị âm thanh chọn trong
@@ -757,6 +761,10 @@ riêng đang trống thì gửi thông điệp của loại. Ô hiện nó mờ.
 
 - **Gửi OSC** lúc đầu tắt. Dự án do người khác làm không gửi được gì cho tới khi bạn bật nó ở
   đây: các đích thuộc về máy của bạn, không bao giờ nằm trong file dự án.
+- **Gửi trạng thái** lúc đầu tắt. Khi **Gửi OSC** đang bật, nó gửi tới mọi đích, mỗi khi thay
+  đổi, `/cuebo/abloop/state` (vòng lặp A–B của track đang nạp), `/cuebo/volume/state` (OUT,
+  0–255), `/cuebo/transport/state` (1 khi đang phát) và `/cuebo/chase/state` (1 khi đang chạy
+  theo timecode vào). Xem [Thông điệp trạng thái](#thông-điệp-trạng-thái).
 - **Đích**, tối đa năm, mỗi đích có:
   - **Tên**: không trống, không trùng tên đích khác, và không có `[` hay `]`;
   - **Địa chỉ IP**: địa chỉ IPv4, như `192.168.1.50`;
@@ -788,7 +796,8 @@ Show Mode. **Đặt lại mặc định** đưa mục này về trống.
   của gói UDP, nên đây không phải mật khẩu hay cách xác thực nào.
 - Lúc đầu Cuebo chỉ nghe trên máy này. Khi nghe trên một giao diện mạng, chỉ dùng ở mạng của
   show mà bạn tin.
-- Các lệnh chỉ điều khiển việc phát và chọn cue, track; chúng không bao giờ sửa dự án.
+- Các lệnh điều khiển việc phát, chọn cue, track, đặt âm lượng **OUT**, bật hay tắt Notes
+  Overlay, và lưu dự án vào chính file của nó; chúng không bao giờ sửa dự án.
 - Dự án của người khác có thể chứa thông điệp OSC. Khi **Gửi OSC** đang bật, các thông điệp đó
   đi tới các đích đặt trên máy này ngay khi bạn bấm phát. Cuebo báo điều này khi mở dự án (xem
   dưới); nếu dự án không phải của bạn, hãy xem cột OSC trước.
@@ -797,7 +806,9 @@ Show Mode. **Đặt lại mặc định** đưa mục này về trống.
 
 Cuebo nhận các thông điệp OSC sau. Không cái nào làm đổi dự án, nên chúng dùng được cả trong
 Show Mode, trừ hai lệnh của vòng lặp A–B, mà Show Mode và lúc chạy theo bỏ qua. Khi chưa mở
-dự án nào thì chúng không làm gì.
+dự án nào, ở màn khởi động, thì chúng không làm gì, kể cả âm lượng, nhãn và lưu; chỉ hai lệnh
+`/cuebo/system/` là lúc nào cũng được trả lời. Như các lệnh khác, chúng không chờ hộp thoại
+đang mở.
 
 | Địa chỉ | Tham số | Việc |
 |---|---|---|
@@ -813,19 +824,97 @@ dự án nào thì chúng không làm gì.
 | `/cuebo/chase/stop` | không | Thôi chạy theo |
 | `/cuebo/abloop` | không, hoặc `0` / `1` (cả `false` / `true`) | Không tham số thì bật hay tắt [vòng lặp A–B](#vòng-lặp-ab) của track đã nạp; `0` là tắt, `1` là bật |
 | `/cuebo/abloop/set` | hai số: A và B, tính bằng giây từ đầu nhạc, không âm | Đặt A và B cho vòng lặp của track đã nạp rồi bật nó; B trước A thì đổi chỗ; cả hai bằng hoặc sau cuối track thì bị bỏ qua |
+| `/cuebo/volume/set` | một số từ 0 đến 255, nguyên hay không; ngoài khoảng thì lấy đầu gần nhất | Đặt âm lượng **OUT** (bảng dưới) |
+| `/cuebo/volume/adjust` | một số có dấu, nguyên hay không, như `10` hay `-2.5`; giữ trong −255 đến 255 | Cộng vào âm lượng trên cùng thang 0–255, giữ trong 0 đến 255 |
+| `/cuebo/label/show`, `/cuebo/label/hide` | không | Bật hay tắt [Notes Overlay](#notes-overlay), như **Công cụ > Bật Notes Overlay** |
+| `/cuebo/project/save` | không | Lưu dự án vào file của nó. Không lưu gì khi dự án chưa có file, như bản sao lưu vừa mở (một dòng báo *Không lưu qua OSC: dự án chưa có file*), hay khi đang lưu dở (*Không lưu qua OSC: đang lưu dở*) |
+| `/cuebo/system/ping` | không; có thì bị bỏ qua | Trả lời `/cuebo/system/pong`, không tham số |
+| `/cuebo/system/version` | không | Trả lời `/cuebo/system/version` kèm phiên bản Cuebo dạng chữ, như `"0.1.0"`. Một `version` có kèm tham số là câu trả lời, không phải câu hỏi: nó bị bỏ và được đếm, để hai Cuebo không trả lời nhau mãi |
 
 - Cue được tìm theo số trước (5.0 là cue 5), rồi theo nhãn. Cue của loại bị ẩn trên track đang
   chọn không được tìm thấy. Không có thì một dòng báo cho bạn.
-- Mọi thứ khác bị bỏ và được đếm. Không lệnh nào bật hay tắt Show Mode, đổi cài đặt hay sửa
-  dự án. Cuebo không gửi gì trả lại.
+- Mọi thứ khác bị bỏ và được đếm. Không lệnh nào bật hay tắt Show Mode hay sửa dự án, và chỉ
+  âm lượng với Notes Overlay là đổi cài đặt.
+- Hai câu trả lời đi về đúng địa chỉ và cổng mà câu hỏi gửi từ đó, đi thẳng từ cổng Cuebo
+  đang nghe, dù **Gửi OSC** và **Tắt OSC** đang thế nào. Chỉ câu hỏi đã qua mọi bộ lọc mới
+  được trả lời: **Máy được phép gửi**, giới hạn dưới đây, và không phải do chính Cuebo gửi.
+  Một bundle chỉ được một câu trả lời, cho câu hỏi đầu; các câu hỏi sau bị bỏ và được đếm.
+  Câu hỏi từ một địa chỉ multicast hay broadcast không được trả lời. Ngoài hai câu đó, không
+  có gì được gửi trả lại máy gửi lệnh.
+- *Lệnh cuối* trong Cài đặt > OSC hiện `ping` hay `version` cho một câu hỏi được trả lời. Câu
+  hỏi không được trả lời, như câu từ một địa chỉ multicast hay broadcast, hay câu sau câu đầu
+  của một bundle, không hiện ở đó và được đếm là tin bị bỏ.
 - Mỗi địa chỉ được nhận tối đa 50 lệnh mỗi giây.
+
+Thang âm lượng đều theo dB: `dB = −60 + 60 × v / 255`, với 0 là tắt, như **OUT** ở mức thấp
+nhất, và 255 là 0 dB. Vài giá trị:
+
+| Giá trị | OUT |
+|---|---|
+| 255 | 0 dB |
+| 191 | −15.1 dB |
+| 128 | −29.9 dB |
+| 64 | −44.9 dB |
+| 0 | *Tắt* |
+
+- Tiếng đổi ngay. Cài đặt được ghi xuống đĩa nửa giây sau thông điệp âm lượng cuối, nên một
+  lần fade bằng OSC không ghi file ở mỗi bước.
+- Âm lượng do OSC đặt giữ phần lẻ, và thanh dưới cùng hiện nó với một chữ số thập phân, như
+  `-29.9 dB`, dấu chấm như trong bản tiếng Anh; số nguyên thì hiện như cũ, như `-6 dB`. Ở
+  một mức như −29,88 dB, núm của thanh trượt đứng ở bước gần nhất (−30) trong khi nhãn ghi
+  `-29.9 dB`; kéo thanh trượt thì lại đi từng bước 1 dB.
+- **Đặt lại mặc định** trong Cài đặt > Đầu ra âm thanh bỏ mức do OSC đặt mà chưa ghi vào
+  file, và đưa **OUT** về 0 dB.
+
+### Thông điệp trạng thái
+
+Khi đánh dấu **Gửi trạng thái** trong Cài đặt > OSC, trong lúc **Gửi OSC** đang bật và **Tắt
+OSC** không bật, Cuebo báo cho mọi đích biết nó đang làm gì, để một bàn điều khiển hiện được.
+Các thông điệp đi ra từ cùng cổng với thông điệp của các cue.
+
+| Địa chỉ | Tham số |
+|---|---|
+| `/cuebo/transport/state` | `1` khi đang phát, kể cả khi lúc chạy theo làm nó phát; `0` khi không |
+| `/cuebo/volume/state` | âm lượng **OUT** trên thang 0–255 ở trên, một số nguyên: `round((dB + 60) × 255 / 60)`, nên giá trị nguyên do OSC đặt đi ra đúng như lúc vào; giá trị có phần lẻ thì đi ra đã làm tròn (`12.5` ra `13`) |
+| `/cuebo/chase/state` | `1` khi đang chạy theo timecode từ máy khác, `0` khi không |
+| `/cuebo/abloop/state` | trạng thái của vòng lặp A–B (dưới đây) |
+
+- Mỗi thông điệp đi khi nó đổi, do thanh trượt, OSC hay Cài đặt, mỗi địa chỉ tối đa một lần
+  trong mỗi một phần mười giây; giá trị cuối luôn được gửi.
+- Cả bộ, tức trạng thái vòng lặp và ba thông điệp trên, đi một lần khi đánh dấu **Gửi trạng
+  thái**, khi bật **Gửi OSC**, khi thêm một đích hay đổi địa chỉ, cổng hay giao diện của nó,
+  khi tắt **Tắt OSC**, và khi thử lại một đích bị lỗi (lưu lại đúng các cài đặt đó). Chỉ đổi
+  **Offset (ms)** của một đích thì không gửi gì. Không có gì gửi lặp theo giờ.
+- Thông điệp bị vỏ từ chối thì không được thử lại cho tới lần thay đổi kế tiếp, như trạng
+  thái vòng lặp.
+- Cuebo không gửi trạng thái ghi âm, lặp hay kết nối, và không gửi vị trí phát.
+
+### Trạng thái của vòng lặp A–B
+
+Các thông điệp trạng thái có cả [vòng lặp A–B](#vòng-lặp-ab) của track đã nạp đang thế nào.
+
+| Địa chỉ | Tham số |
+|---|---|
+| `/cuebo/abloop/state` | Ba: bật (`1`) hay tắt (`0`), một số nguyên; rồi A và B, tính bằng giây từ đầu nhạc, là số có phần thập phân |
+
+- A và B là những điểm dải vòng lặp đang hiện: A chưa đặt là đầu track, B chưa đặt là cuối
+  track, và A không bao giờ sau B. Chúng vẫn được gửi khi vòng lặp tắt.
+- Bật là `1` chỉ khi vòng lặp đang chạy. Lúc chạy theo timecode vòng lặp tắt, nên gửi `0`.
+- Khi chưa mở dự án hay chưa nạp track nào, thông điệp là `0 0.0 0.0`.
+- Thông điệp đi khi bật/tắt, A hay B đổi, và khi nạp track khác. Khi đang kéo một mép vòng
+  lặp, mỗi một phần mười giây đi tối đa một thông điệp, và giá trị cuối luôn được gửi.
+- Nó cũng đi một lần ở mỗi dịp cả bộ đi (ở trên). Nó không được gửi lặp theo giờ.
+- **Tắt OSC** chặn nó, như chặn thông điệp của các cue. Nó được đếm vào số đã gửi và số không
+  gửi được của từng đích.
+- Nó chỉ đi tới các đích của máy này, không bao giờ trả về máy gửi lệnh, và không có lệnh nào
+  để hỏi nó.
 
 ### Show Mode và OSC
 
 Trong Show Mode, ô OSC và COMMAND không sửa được, và các đích, giao diện, cổng và **Máy được
-phép gửi** của Cài đặt > OSC bị khóa, cùng với **Gửi OSC** và **Nghe lệnh**. Thông điệp của
-các cue vẫn đi, **Tắt OSC** vẫn dùng được, và các lệnh gửi tới cũng vậy, trừ `/cuebo/abloop`
-và `/cuebo/abloop/set`, bị bỏ qua.
+phép gửi** của Cài đặt > OSC bị khóa, cùng với **Gửi OSC**, **Gửi trạng thái** và **Nghe
+lệnh**. Thông điệp của các cue vẫn đi, **Tắt OSC** vẫn dùng được, và các lệnh gửi tới cũng
+vậy, kể cả âm lượng, nhãn và lưu, trừ `/cuebo/abloop` và `/cuebo/abloop/set`, bị bỏ qua.
 
 ### Khi mở một dự án
 
@@ -846,8 +935,9 @@ trước kim phát. Cue không có ghi chú thì không hiện gì, kể cả kh
 (`12 Đèn khán phòng còn nửa`); cue không có số thì chỉ hiện ghi chú.
 
 Bật hay tắt bằng **Công cụ > Bật Notes Overlay**: nút hình cờ lê ở đầu danh sách track, cạnh
-menu dự án. Mục này có dấu chọn khi overlay đang bật. Nó dùng được cả trong Show Mode, vì chỉ
-đổi cái được hiện.
+menu dự án. Mục này có dấu chọn khi overlay đang bật. Trên macOS còn có **Tools › Enable Note
+Overlay** ở thanh menu; mục đó cũng có dấu chọn như vậy, và không làm gì khi đang mở một hộp
+thoại. Nó dùng được cả trong Show Mode, vì chỉ đổi cái được hiện.
 
 **Cài đặt > Video**, nhóm **Notes Overlay**:
 
@@ -899,8 +989,10 @@ và việc khe có hiện hay không được lưu trong dự án (phiên bản 
 
 Media Line-Up căn video theo nhạc bằng cách kéo, thay vì gõ offset. Bật hay tắt bằng
 **Công cụ > Media Line-Up** (mục có dấu chọn khi đang bật) hoặc Ctrl+L (Cmd+L trên Mac), phím
-này đổi được trong Cài đặt > Phím tắt. Nó chỉ đổi cái được hiện, nên dùng được cả trong Show
-Mode, và mỗi lần mở Cuebo nó đều tắt.
+này đổi được trong Cài đặt > Phím tắt. Trên macOS còn có **Tools › Media Line-Up** ở thanh
+menu; mục đó cũng có dấu chọn như vậy, ghi phím đang đặt trong Cài đặt và đổi theo khi bạn
+đổi phím, và không làm gì khi đang mở một hộp thoại. Nó chỉ đổi cái được hiện, nên dùng được
+cả trong Show Mode, và mỗi lần mở Cuebo nó đều tắt.
 
 Khi bật, dưới dạng sóng có một làn cho mỗi khe video có file của track đang chọn: một thanh
 từ chỗ video bắt đầu tới chỗ video hết, ghi tên khe và tên file. Khe bị ẩn vẫn có làn, vẽ mờ.
@@ -957,8 +1049,10 @@ tua cách nhau ít nhất 100 ms, để file nạp chậm không bị bảo tua 
 Video cũng có thể ra một cửa sổ riêng, để đưa sang màn hình khác. Mở hay đóng nó bằng
 **Cửa sổ > Cửa sổ video** (nút hình cửa sổ ở đầu danh sách track; mục này có dấu chọn khi cửa sổ
 đang mở), bằng nút trong vùng video, hoặc bằng một phím bạn đặt cho **Mở hoặc đóng cửa sổ video**
-trong Cài đặt > Phím tắt (lúc đầu không có phím). Chỉ có một cửa sổ video. Nó chỉ có trong ứng
-dụng desktop, không có khi chạy trong trình duyệt.
+trong Cài đặt > Phím tắt (lúc đầu không có phím). Trên macOS còn có **Window › Video Window**
+ở thanh menu; mục đó không có dấu chọn, ghi phím bạn đặt (trừ phím dấu câu như `,`, phím cách và phím sau F12), lúc nào
+cũng bấm được, và không làm gì khi đang mở một hộp thoại. Chỉ có một cửa sổ video. Nó chỉ có trong ứng dụng desktop, không có khi chạy trong
+trình duyệt.
 
 - Nó mở ở màn hình và chỗ lần trước. Nếu chỗ đã lưu không còn vừa màn hình đó, nó mở giữa màn
   hình đó; nếu màn hình đó không còn cắm, nó mở giữa màn hình chính. Không bao giờ mở ra ngoài
@@ -1108,15 +1202,16 @@ Loại cue có thể ẩn hay hiện theo từng track, hoặc chung cho cả d�
 - **⋯ › Chỉ hiện các loại cue đang dùng** chỉ hiện các loại có cue và ẩn các loại còn lại:
   theo track thì mỗi track hiện các loại nó có cue; chung cho cả dự án thì hiện các loại mà
   có track nào đó có cue.
-- Mỗi lệnh này là một bước undo, và Show Mode khóa chúng.
-- Trên macOS, cả hai còn nằm trong menu **Track**, với tên tiếng Anh. Mục ở đó không có dấu
+- **⋯ › Chép ẩn/hiện loại cue sang mọi track** làm mọi track ẩn đúng những gì track đang chọn
+  ẩn, và hiện những gì nó hiện. Lệnh tắt khi đang chung cho cả dự án hoặc chưa chọn track nào.
+- Mỗi lệnh này là một bước undo, và Show Mode khóa chúng. Chúng không có phím tắt.
+- Trên macOS, cả ba còn nằm trong menu **Track**, với tên tiếng Anh. Mục ở đó không có dấu
   chọn: menu loại cue mới cho biết chế độ đang dùng. Khi Show Mode bật, mục ở menu macOS vẫn
   bấm được nhưng không có gì xảy ra.
 - Cue của loại bị ẩn trên track của nó thì không chọn được và không gửi OSC. Loại bị ẩn trên
   một track thì không thả được cue ở track đó, dán vào track đó thì bỏ các cue của loại ấy,
   và nhập vào track đó thì bỏ các dòng của loại ấy. Khi hộp thoại xuất mở ra, một loại được
   chọn sẵn khi nó hiện trên ít nhất một track đang được chọn.
-- Chưa có lệnh chép cách ẩn/hiện từ một track sang các track khác.
 
 ### Template
 
@@ -1131,6 +1226,9 @@ khác.
 - **⋯ › Nạp template…** thêm các loại của template mà dự án chưa có (so tên, không phân
   biệt hoa thường), thành một bước undo. Một thông báo cho biết đã thêm mấy loại.
 - Ở màn hình khởi động, chọn template trong ô **Loại cue** trước khi bấm **Dự án mới**.
+- Trên macOS cả hai còn nằm trong menu **File**, với tên tiếng Anh **Save Template…** và
+  **Load Template…**. Hai mục lúc nào cũng bấm được, nhưng không làm gì khi đang mở một hộp
+  thoại, và **Load Template…** không làm gì trong Show Mode.
 
 Mỗi template là một file `.cuebo-template` trong thư mục `Cuebo/Templates` của thư mục
 Documents. Chép file sang thư mục đó trên máy khác để dùng ở đó.
@@ -1250,9 +1348,11 @@ lúc đó thì nhạc vẫn phát. Mỗi lần bật tắt, Cuebo báo trạng t
 ### Nhập cue
 
 **⋯ › Nhập cue…** trong menu dự án, hoặc Mod+Shift+I, đọc một file CSV hoặc TAB vào track
-đang chọn. Cuebo tự nhận dấu phân cách (phẩy, chấm phẩy hay tab: dấu có mặt trên nhiều dòng đầu nhất,
-nên một dòng tiêu đề không làm lẫn) và đọc được file UTF-8, có hoặc không có BOM, và file
-UTF-16 có BOM. Chữ ở bảng mã khác được đọc như Latin-1, và hộp thoại cảnh báo chữ có dấu
+đang chọn. Trên macOS còn có **File › Import Cues…** ở thanh menu; mục đó lúc nào cũng bấm
+được, nhưng không làm gì trong Show Mode hay khi đang mở một hộp thoại. Cuebo tự nhận dấu
+phân cách (phẩy, chấm phẩy hay tab: dấu có mặt trên nhiều dòng đầu nhất, nên một dòng tiêu
+đề không làm lẫn) và đọc được file UTF-8, có hoặc không có BOM, và file UTF-16 có BOM. Chữ
+ở bảng mã khác được đọc như Latin-1, và hộp thoại cảnh báo chữ có dấu
 có thể sai; hãy lưu lại file dạng "CSV UTF-8" trong bảng tính rồi nhập. File lớn hơn 8 MB hoặc quá 50.000 dòng, hay không phải chữ,
 bị từ chối và hộp thoại nói lý do; không có gì thay đổi.
 
@@ -1285,9 +1385,11 @@ mà không đếm. Cả lần nhập là một bước undo và các cue vừa n
 
 ### Xuất cue
 
-**⋯ › Xuất cue…** trong menu dự án, hoặc Mod+Shift+E, ghi cue ra file CSV hoặc TAB. Hộp
-thoại có ba phần: **loại cue** cần ghi, **track** (có **Chọn tất cả**) và **định dạng**. Lúc
-đầu mọi track đều được tích, và mọi loại hiện trên ít nhất một track trong số đó cũng vậy.
+**⋯ › Xuất cue…** trong menu dự án, hoặc Mod+Shift+E, ghi cue ra file CSV hoặc TAB. Trên
+macOS còn có **File › Export Cues…** ở thanh menu; mục đó lúc nào cũng bấm được, nhưng không
+làm gì khi đang mở một hộp thoại. Hộp thoại có ba phần: **loại cue** cần ghi, **track** (có
+**Chọn tất cả**) và **định dạng**. Lúc đầu mọi track đều được tích, và mọi loại hiện trên ít
+nhất một track trong số đó cũng vậy.
 Loại bị ẩn trên mọi track được tích, hoặc nằm ngoài solo, có trong danh sách nhưng chưa tích;
 tích nó để ghi cue của nó. Loại đã khóa được tích như các loại khác: xuất chỉ đọc. Nút
 **Xuất** tắt khi không còn gì để ghi, và hộp thoại cho biết sẽ ghi bao nhiêu cue vào bao
@@ -1345,8 +1447,10 @@ Trong hộp thoại **Xuất cue**, định dạng **ChamSys MagicQ (CSV)** ghi 
 MagicQ đọc như bảng giờ của cue. Loại cue, track và **Mỗi track một file** hoạt động như với
 file CSV.
 
-Để đưa vào MagicQ, mở **Cue Stack › View TC › Import TC Timings**, chọn file, rồi dùng
-**Make Cues**. Đặt **Timecode Frame Type** khớp frame rate của track:
+Để đưa vào MagicQ, trước hết chọn đúng playback sẽ nhận cue, rồi mở **Cue Stack › View TC ›
+Import TC Timings**, chọn file, và dùng **Make Cues**. Ở đó MagicQ còn có **Make TC Stack** và
+**Load Markers**; file của Cuebo mới chỉ được thử với **Make Cues**, trên MagicQ 1.9.8.3. Đặt
+**Timecode Frame Type** khớp frame rate của track:
 
 | Track | Frame Type |
 |---|---|
@@ -1633,6 +1737,7 @@ Danh sách đầy đủ hơn về các điểm khác CuePoints và những gì c
 | Linux | `~/.config/io.github.nautiam.cuebo/` |
 
 Cuebo không có tài khoản và không gửi gì đi đâu. Nó chỉ đưa lên mạng Art-Net timecode, khi
-**Gửi Art-Net timecode** đang bật, và các thông điệp OSC của cue, khi **Gửi OSC** đang bật. Nó
-chỉ nghe OSC khi **Nghe lệnh** đang bật. Video đến từ một máy chủ nhỏ trên 127.0.0.1, chỉ
-chính máy này với tới được.
+**Gửi Art-Net timecode** đang bật, và các thông điệp OSC của cue, khi **Gửi OSC** đang bật,
+cùng các thông điệp trạng thái khi **Gửi trạng thái** cũng bật. Nó chỉ nghe OSC khi **Nghe
+lệnh** đang bật, và chỉ trả lời `ping` và `version` cho máy hỏi. Video đến từ một máy chủ
+nhỏ trên 127.0.0.1, chỉ chính máy này với tới được.
