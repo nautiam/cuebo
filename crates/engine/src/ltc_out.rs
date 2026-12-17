@@ -11,10 +11,15 @@ use timecode::{frame_at_sample, sample_at_frame, FrameRate};
 
 use crate::meter::Meter;
 use crate::route::{ChannelSource, MAX_CHANNELS};
+use crate::slot_follow::{FollowStats, Follower};
 use crate::timemap::{Anchor, Smoother, TimeMap};
 
 const COMMANDS: usize = 64;
 const SCRATCH: usize = 1024;
+/// Followers sent and not yet handed back may not pass this: none is freed on the audio thread.
+pub const FOLLOWER_RETURNS: usize = 4;
+/// The follower renders in parts of this many frames, its `max_block`.
+pub const MUSIC_PART: usize = 512;
 /// Past this, in samples of this device, the LTC jumps instead of slipping.
 const JUMP_SAMPLES: f64 = 2_000.0;
 /// A device timestamp this far off its line is a jump (an xrun), not jitter.
@@ -62,17 +67,31 @@ pub enum LtcCommand {
     Feed(LtcFeed),
     Gain(f32),
     Routing([ChannelSource; MAX_CHANNELS]),
-    /// Positive: the LTC is heard later than the music.
+    /// Positive: the LTC and the music are heard later than slot 1.
     DelayMs(i32),
+    /// Slot 1's music, followed; the one it had goes back.
+    Follower(Option<Box<Follower>>),
+    /// Fades the follower's music in or out; it keeps tracking either way.
+    Music(bool),
 }
 
 pub struct LtcControl {
     commands: HeapProd<LtcCommand>,
+    returns: HeapCons<Box<Follower>>,
+    stats: Arc<FollowStats>,
 }
 
 impl LtcControl {
     pub fn send(&mut self, command: LtcCommand) -> bool {
         self.commands.try_push(command).is_ok()
+    }
+
+    pub fn take_returned(&mut self) -> Option<Box<Follower>> {
+        self.returns.try_pop()
+    }
+
+    pub fn stats(&self) -> &FollowStats {
+        &self.stats
     }
 }
 
@@ -153,10 +172,18 @@ pub struct LtcRenderer {
     counter: Option<Counter>,
     scratch: Box<[f32]>,
     meter: Option<Arc<Meter>>,
+    follower: Option<Box<Follower>>,
+    returns: HeapProd<Box<Follower>>,
+    /// Waits here for room to go back, rather than be freed on the audio thread.
+    stranded: Option<Box<Follower>>,
+    stats: Arc<FollowStats>,
+    lanes: [Box<[f32]>; 2],
 }
 
 pub fn ltc_out(map: Arc<TimeMap>, sample_rate: u32, channels: usize) -> (LtcControl, LtcRenderer) {
     let (commands, inbox) = HeapRb::new(COMMANDS).split();
+    let (returns, returned) = HeapRb::new(FOLLOWER_RETURNS).split();
+    let stats = Arc::new(FollowStats::default());
     let renderer = LtcRenderer {
         commands: inbox,
         map,
@@ -175,8 +202,18 @@ pub fn ltc_out(map: Arc<TimeMap>, sample_rate: u32, channels: usize) -> (LtcCont
         counter: None,
         scratch: vec![0.0; SCRATCH].into_boxed_slice(),
         meter: None,
+        follower: None,
+        returns,
+        stranded: None,
+        stats: stats.clone(),
+        lanes: [(); 2].map(|_| vec![0.0; MUSIC_PART].into_boxed_slice()),
     };
-    (LtcControl { commands }, renderer)
+    let control = LtcControl {
+        commands,
+        returns: returned,
+        stats,
+    };
+    (control, renderer)
 }
 
 /// The first sample of a frame at or after `position`, as the music device's LTC starts.
@@ -205,7 +242,20 @@ impl LtcRenderer {
         }
     }
 
+    fn give_back(&mut self, follower: Box<Follower>) {
+        if let Err(follower) = self.returns.try_push(follower) {
+            debug_assert!(
+                self.stranded.is_none(),
+                "more followers out than room for them"
+            );
+            self.stranded = Some(follower);
+        }
+    }
+
     fn write_ltc(&mut self, out: &mut [f32], heard_at: u64) {
+        if let Some(follower) = self.stranded.take() {
+            self.give_back(follower);
+        }
         while let Some(command) = self.commands.try_pop() {
             match command {
                 LtcCommand::Feed(feed) => self.feed = Some(feed),
@@ -217,12 +267,31 @@ impl LtcRenderer {
                     if nanos != self.delay_nanos {
                         self.delay_nanos = nanos;
                         self.counter = None;
+                        if let Some(follower) = &mut self.follower {
+                            follower.set_delay(i64::from(ms) * 1_000_000);
+                        }
+                    }
+                }
+                LtcCommand::Follower(follower) => {
+                    let mut follower = follower;
+                    if let Some(new) = &mut follower {
+                        new.set_delay(self.delay_nanos as i64);
+                    }
+                    if let Some(old) = std::mem::replace(&mut self.follower, follower) {
+                        self.give_back(old);
+                    }
+                }
+                LtcCommand::Music(on) => {
+                    if let Some(follower) = &mut self.follower {
+                        follower.set_gain(on);
                     }
                 }
             }
         }
         out.fill(0.0);
         let frames = out.len() / self.channels;
+        // Before any way out below: the follower keeps slot 1's clock even when nothing plays.
+        self.play_music(out, frames, heard_at);
         let predicted = self.own.nanos_at(self.written) as f64;
         if self.own.generation().is_some() && (heard_at as f64 - predicted).abs() > CLOCK_JUMP_NANOS
         {
@@ -317,6 +386,34 @@ impl LtcRenderer {
             });
             i += n;
         }
+    }
+
+    fn play_music(&mut self, out: &mut [f32], frames: usize, heard_at: u64) {
+        let Some(follower) = &mut self.follower else {
+            return;
+        };
+        let routes = &self.routes[..self.channels.min(MAX_CHANNELS)];
+        let [left, right] = &mut self.lanes;
+        let mut done = 0;
+        while done < frames {
+            let part = (frames - done).min(MUSIC_PART);
+            let at = heard_at + (done as u64 * 1_000_000_000 / u64::from(self.sample_rate));
+            let (left, right) = (&mut left[..part], &mut right[..part]);
+            follower.render(left, right, self.written + done as i64, at);
+            for (k, (&l, &r)) in left.iter().zip(right.iter()).enumerate() {
+                let frame = &mut out[(done + k) * self.channels..(done + k + 1) * self.channels];
+                for (sample, route) in frame.iter_mut().zip(routes) {
+                    match route {
+                        ChannelSource::Left => *sample = l,
+                        ChannelSource::Right => *sample = r,
+                        ChannelSource::Mono => *sample = (l + r) / 2.0,
+                        ChannelSource::Mute | ChannelSource::Ltc => {}
+                    }
+                }
+            }
+            done += part;
+        }
+        self.stats.note(follower);
     }
 
     /// A new line starts at a frame edge, as the music device's LTC does after a break.
@@ -439,6 +536,96 @@ impl LtcRenderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::slot_follow::{follow, FollowConfig, FollowMode, FollowTap, Follower};
+
+    fn pair() -> (FollowTap, Box<Follower>) {
+        let (tap, follower) = follow(FollowConfig {
+            source_rate: 48_000,
+            own_rate: 48_000,
+            max_block: 512,
+            ring_frames: 1 << 16,
+            delay_nanos: 0,
+            mode: FollowMode::Async,
+        });
+        (tap, Box::new(follower))
+    }
+
+    /// Slot 1 heard 30 ms after it renders a steady 0.25, this device 12 ms; 10 ms callbacks.
+    fn run(
+        tap: &mut FollowTap,
+        renderer: &mut LtcRenderer,
+        channels: usize,
+        seconds: u64,
+    ) -> Vec<f32> {
+        let block = vec![0.25f32; 480];
+        let mut out = vec![0.0; 480 * channels];
+        let mut last = Vec::new();
+        for n in 0..seconds * 100 {
+            let at = n * 10_000_000;
+            tap.write(&block, &block, n as i64 * 480, at + 30_000_000, 0);
+            renderer.render(&mut out, at + 12_000_000);
+            last.clone_from(&out);
+        }
+        last
+    }
+
+    #[test]
+    fn the_music_plays_with_no_feed_no_ltc_gain_and_no_ltc_route() {
+        let map = Arc::new(TimeMap::default());
+        let (mut control, mut renderer) = ltc_out(map, 48_000, 3);
+        let (mut tap, follower) = pair();
+        let mut routes = [ChannelSource::Mute; MAX_CHANNELS];
+        routes[..3].copy_from_slice(&[
+            ChannelSource::Left,
+            ChannelSource::Mono,
+            ChannelSource::Mute,
+        ]);
+        assert!(control.send(LtcCommand::Routing(routes)));
+        assert!(control.send(LtcCommand::Gain(0.0)));
+        assert!(control.send(LtcCommand::Follower(Some(follower))));
+        assert!(control.send(LtcCommand::Music(true)));
+        let out = run(&mut tap, &mut renderer, 3, 3);
+        for frame in out.chunks(3) {
+            assert!((frame[0] - 0.25).abs() < 1e-3, "{frame:?}");
+            assert!((frame[1] - 0.25).abs() < 1e-3, "{frame:?}");
+            assert_eq!(frame[2], 0.0);
+        }
+        let reading = control.stats().take();
+        assert!(reading.sounding);
+        assert!(reading.least_lead.is_some_and(|lead| lead > 0.0));
+    }
+
+    #[test]
+    fn music_off_fades_out_and_the_follower_keeps_tracking() {
+        let map = Arc::new(TimeMap::default());
+        let (mut control, mut renderer) = ltc_out(map, 48_000, 2);
+        let (mut tap, follower) = pair();
+        let mut routes = [ChannelSource::Mute; MAX_CHANNELS];
+        (routes[0], routes[1]) = (ChannelSource::Left, ChannelSource::Right);
+        assert!(control.send(LtcCommand::Routing(routes)));
+        assert!(control.send(LtcCommand::Follower(Some(follower))));
+        assert!(control.send(LtcCommand::Music(true)));
+        run(&mut tap, &mut renderer, 2, 2);
+        assert!(control.send(LtcCommand::Music(false)));
+        let out = run(&mut tap, &mut renderer, 2, 1);
+        assert!(out.iter().all(|&v| v == 0.0));
+        let reading = control.stats().take();
+        assert!(!reading.sounding);
+        assert!(reading.least_lead.is_some());
+    }
+
+    #[test]
+    fn a_replaced_follower_goes_back() {
+        let map = Arc::new(TimeMap::default());
+        let (mut control, mut renderer) = ltc_out(map, 48_000, 2);
+        let (_, a) = pair();
+        let (_, b) = pair();
+        assert!(control.send(LtcCommand::Follower(Some(a))));
+        assert!(control.send(LtcCommand::Follower(Some(b))));
+        assert!(control.send(LtcCommand::Follower(None)));
+        renderer.render(&mut [0.0; 960], 0);
+        assert_eq!(std::iter::from_fn(|| control.take_returned()).count(), 2);
+    }
 
     #[test]
     fn a_device_with_more_channels_than_routes_keeps_its_layout() {

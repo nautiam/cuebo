@@ -602,6 +602,54 @@ fn taps_and_the_output_delay_do_not_allocate() {
 }
 
 #[test]
+fn the_ltc_device_with_a_follower_does_not_allocate() {
+    let map = Arc::new(TimeMap::default());
+    let (mut control, mut renderer) = ltc_out(map, 48_000, 2);
+    let pair = || {
+        follow(FollowConfig {
+            source_rate: 48_000,
+            own_rate: 44_100,
+            max_block: 512,
+            ring_frames: 1 << 16,
+            delay_nanos: 0,
+            mode: FollowMode::Async,
+        })
+    };
+    let (mut tap, follower) = pair();
+    let mut spares: Vec<_> = (0..5).map(|_| Some(Box::new(pair().1))).collect();
+    let mut routes = [ChannelSource::Mute; MAX_CHANNELS];
+    (routes[0], routes[1]) = (ChannelSource::Left, ChannelSource::Mono);
+    assert!(control.send(LtcCommand::Routing(routes)));
+    assert!(control.send(LtcCommand::Follower(Some(Box::new(follower)))));
+    let block = vec![0.25f32; 480];
+    let mut out = vec![0.0; 441 * 2];
+    let mut before = 0;
+    for n in 0..400u64 {
+        let at = n * 10_000_000;
+        tap.write(&block, &block, n as i64 * 480, at + 30_000_000, 0);
+        if n == 200 {
+            before = heap_calls();
+        }
+        match n {
+            250 => assert!(control.send(LtcCommand::Music(false))),
+            270 => assert!(control.send(LtcCommand::Music(true))),
+            // Five replaced into a queue of four: the last waits for room.
+            300..=304 => {
+                assert!(control.send(LtcCommand::Follower(spares[n as usize - 300].take())))
+            }
+            _ => {}
+        }
+        renderer.render(&mut out, at + 12_000_000);
+    }
+    let calls = heap_calls() - before;
+    let back: Vec<_> = std::iter::from_fn(|| control.take_returned()).collect();
+    assert_eq!(calls, 0);
+    assert_eq!(back.len(), 4);
+    renderer.render(&mut out, 4_100_000_000);
+    assert!(control.take_returned().is_some(), "the one that waited");
+}
+
+#[test]
 fn the_follower_does_not_allocate() {
     for (rate, mode) in [
         (48_000, FollowMode::Slip),
