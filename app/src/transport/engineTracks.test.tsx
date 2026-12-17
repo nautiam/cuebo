@@ -1,9 +1,10 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { MemoryAudio, MemoryBackend } from "../backend/memory";
-import type { EngineTrack, MediaAnalysis } from "../backend/port";
+import type { EngineTrack, MediaAnalysis, SlotMix } from "../backend/port";
 import { useDocument } from "../document/store";
 import { openApp, sampleProject } from "../test/app";
+import { useMixPreview } from "./engineTracks";
 
 function analysis(sampleRate: number, seconds: number): MediaAnalysis {
   const buckets = Math.ceil((sampleRate * seconds) / 256);
@@ -68,6 +69,8 @@ test("opening a project sends every track that has audio, as the load command wo
       frameRate: "30",
       offsetFrames: 0,
       ltcChannels: [],
+      mainGainDb: 0,
+      aux: [null, null],
     },
     {
       id: third?.id,
@@ -78,6 +81,8 @@ test("opening a project sends every track that has audio, as the load command wo
       frameRate: "30",
       offsetFrames: 0,
       ltcChannels: [],
+      mainGainDb: 0,
+      aux: [null, null],
     },
   ]);
 });
@@ -180,4 +185,101 @@ test("the notice for timecode that belongs to another track names that track", a
   expect((await screen.findByTestId("timecode-in-notice")).textContent).toBe(
     `Incoming timecode belongs to track ${name}`,
   );
+});
+
+const sentMixes = (backend: ShowBackend): SlotMix[][] =>
+  backend.audio.sent.flatMap((entry) => (entry[0] === "slotMix" ? [entry[1] as SlotMix[]] : []));
+
+async function showWithAux(backend: ShowBackend) {
+  const doc = show(backend);
+  const [first] = doc.tracks;
+  if (first) {
+    first.media.aux1 = {
+      relativePath: null,
+      absolutePath: "/media/click.wav",
+      offsetSeconds: 1.5,
+      hidden: false,
+      gainDb: 0,
+      muted: true,
+    };
+  }
+  const app = await openApp(doc, backend);
+  await waitFor(() => expect(sentTracks(backend).at(-1)).toHaveLength(2));
+  await waitFor(() => expect(sentMixes(backend)).toHaveLength(1));
+  const load = vi.spyOn(app.services.transport, "load");
+  return { id: first?.id ?? "", load };
+}
+
+test("the loaded track's mix goes to the engine, and its Media 2 goes with its track", async () => {
+  const backend = new ShowBackend();
+  await showWithAux(backend);
+  expect(sentTracks(backend).at(-1)?.[0]?.aux).toEqual([
+    { path: "/media/click.wav", offsetSeconds: 1.5, gainDb: 0, muted: true },
+    null,
+  ]);
+  expect(sentMixes(backend).at(-1)).toEqual([
+    { offsetSeconds: 0, gainDb: 0, muted: false },
+    { offsetSeconds: 1.5, gainDb: 0, muted: true },
+    { offsetSeconds: 0, gainDb: 0, muted: false },
+  ]);
+});
+
+test("a volume, mute or offset change is one mix message and no load; the list follows it", async () => {
+  const backend = new ShowBackend();
+  const { id, load } = await showWithAux(backend);
+  const tracksBefore = sentTracks(backend).length;
+  act(() => useDocument.getState().setSlotGain(id, "aux1", -12));
+  await waitFor(() => expect(sentMixes(backend)).toHaveLength(2));
+  expect(sentMixes(backend).at(-1)?.[1]).toEqual({ offsetSeconds: 1.5, gainDb: -12, muted: true });
+  act(() => useDocument.getState().setSlotMuted(id, "aux1", false));
+  act(() => useDocument.getState().setSlotGain(id, "main", -3));
+  await waitFor(() => expect(sentMixes(backend)).toHaveLength(4));
+  expect(sentMixes(backend).at(-1)?.slice(0, 2)).toEqual([
+    { offsetSeconds: 0, gainDb: -3, muted: false },
+    { offsetSeconds: 1.5, gainDb: -12, muted: false },
+  ]);
+  act(() => useDocument.getState().setVideoOffset(id, "aux1", 3));
+  await waitFor(() => expect(sentMixes(backend)).toHaveLength(5));
+  expect(sentMixes(backend).at(-1)?.[1]?.offsetSeconds).toBe(3);
+  // A track the engine moves to by itself starts with the mix it was last told.
+  await waitFor(() => expect(sentTracks(backend)).toHaveLength(tracksBefore + 4));
+  expect(sentTracks(backend).at(-1)?.[0]).toMatchObject({
+    mainGainDb: -3,
+    aux: [{ path: "/media/click.wav", offsetSeconds: 3, gainDb: -12, muted: false }, null],
+  });
+  expect(load).not.toHaveBeenCalled();
+});
+
+test("a new file in Media 2 is a new track for the engine, and keeps the slot's mix", async () => {
+  const backend = new ShowBackend();
+  const { id, load } = await showWithAux(backend);
+  const tracksBefore = sentTracks(backend).length;
+  act(() => useDocument.getState().setVideoSlot(id, "aux1", "/media/other.mp3"));
+  await waitFor(() => expect(sentTracks(backend)).toHaveLength(tracksBefore + 1));
+  expect(sentTracks(backend).at(-1)?.[0]?.aux[0]).toEqual({
+    path: "/media/other.mp3",
+    offsetSeconds: 1.5,
+    gainDb: 0,
+    muted: true,
+  });
+  expect(load).toHaveBeenCalledTimes(1);
+  expect(load.mock.calls[0]?.[0]?.aux[0]?.path).toBe("/media/other.mp3");
+});
+
+test("each track the transport loads gets its own mix, and a held slider is heard before it is let go", async () => {
+  const backend = new ShowBackend();
+  const { id } = await showWithAux(backend);
+  const third = useDocument.getState().document.tracks[2]?.id ?? "";
+  act(() => useDocument.getState().setSlotGain(third, "main", -9));
+  act(() => useDocument.getState().selectTrack(third));
+  await waitFor(() => expect(sentMixes(backend).at(-1)?.[0]?.gainDb).toBe(-9));
+  expect(sentMixes(backend).at(-1)?.[1]).toEqual({ offsetSeconds: 0, gainDb: 0, muted: false });
+  act(() => useDocument.getState().selectTrack(id));
+  await waitFor(() => expect(sentMixes(backend).at(-1)?.[1]?.muted).toBe(true));
+  const count = sentMixes(backend).length;
+  act(() => useMixPreview.setState({ preview: { trackId: id, slot: "aux1", gainDb: -30 } }));
+  await waitFor(() => expect(sentMixes(backend)).toHaveLength(count + 1));
+  expect(sentMixes(backend).at(-1)?.[1]?.gainDb).toBe(-30);
+  expect(useDocument.getState().document.tracks[0]?.media.aux1?.gainDb).toBe(0);
+  act(() => useMixPreview.setState({ preview: null }));
 });

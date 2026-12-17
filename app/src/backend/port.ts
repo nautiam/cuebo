@@ -1,7 +1,7 @@
 export type FrameRate = "24" | "25" | "29.97" | "30";
 export type Language = "en" | "vi";
 export type MediaSlot = "main" | "aux1" | "aux2";
-/** The slots that take video; `main` is always the music. */
+/** Media 2 and Media 3; `main` is always the music. */
 export type VideoSlot = Exclude<MediaSlot, "main">;
 
 export interface MediaRef {
@@ -586,7 +586,16 @@ export interface EngineStatus {
   underruns?: number;
   /** The track whose cache is being made; it cannot play until it is done. */
   preparing?: { trackId: string; progress: number } | null;
+  /** Media 2 and Media 3 of the loaded track. Absent from an engine without them. */
+  aux?: [AuxState, AuxState];
 }
+
+/** What the engine makes of a Media 2/3 file. Preparing does not hold up Play: the slot is silent. */
+export type AuxState =
+  | { state: "empty" }
+  | { state: "preparing"; progress: number }
+  | { state: "ready" }
+  | { state: "noAudio" };
 
 export type LtcSlotState = "off" | "running" | "lost" | "failed" | "sameAsMusic";
 
@@ -660,6 +669,21 @@ export interface EngineTrack {
   frameRate: FrameRate;
   offsetFrames: number;
   ltcChannels: number[];
+  mainGainDb: number;
+  /** Media 2 and Media 3. */
+  aux: [EngineAux | null, EngineAux | null];
+}
+
+/** How one slot sounds; changing it is `setSlotMix`, not a new load. */
+export interface SlotMix {
+  /** Positive starts the slot later than the music. */
+  offsetSeconds: number;
+  gainDb: number;
+  muted: boolean;
+}
+
+export interface EngineAux extends SlotMix {
+  path: string;
 }
 
 export interface EngineTransportState {
@@ -735,6 +759,8 @@ export interface AudioPort {
   onMeters(listener: (slots: SlotLevels[]) => void): () => void;
   /** The bytes removed; the cache of the current and the next track stays. */
   clearCache(): Promise<number>;
+  /** The mix of the loaded track: main, Media 2, Media 3. The main slot's offset and mute are ignored. */
+  setSlotMix(mix: [SlotMix, SlotMix, SlotMix]): Promise<void>;
 }
 
 /** The peak of each output channel of a device slot since the last report, linear (1 is 0 dBFS). */
@@ -779,8 +805,8 @@ export interface Backend {
   pickProjectToOpen(): Promise<string | null>;
   pickProjectSavePath(suggestedName: string): Promise<string | null>;
   pickMediaFiles(): Promise<string[]>;
-  /** One file for a video slot, filtered by `VIDEO_EXTENSIONS`. */
-  pickVideoFile(): Promise<string | null>;
+  /** One file for Media 2 or 3, filtered by `SLOT_EXTENSIONS`. */
+  pickSlotFile(): Promise<string | null>;
   pickTableToImport(): Promise<string | null>;
   pickTableSavePath(suggestedName: string, format: "csv" | "tab"): Promise<string | null>;
   pickFolder(): Promise<string | null>;
@@ -816,8 +842,21 @@ export interface Backend {
 
 /** What `analyzeMedia` can read, as file extensions in lower case. */
 export const AUDIO_EXTENSIONS = ["wav", "mp3", "flac", "m4a", "aac", "ogg"] as const;
-/** What the video slots take, in lower case; the shell keeps the same list. */
+/** What the video server plays, in lower case; the shell keeps the same list. */
 export const VIDEO_EXTENSIONS = ["mp4", "m4v", "webm", "mov"] as const;
+/** What Media 2 and Media 3 take. */
+export const SLOT_EXTENSIONS = [...AUDIO_EXTENSIONS, ...VIDEO_EXTENSIONS] as const;
+
+const extensionOf = (path: string) => {
+  const name = fileNameOf(path);
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+};
+
+/** By its name: a file the video window can show. */
+export function isVideoFile(path: string): boolean {
+  return (VIDEO_EXTENSIONS as readonly string[]).includes(extensionOf(path));
+}
 
 export function joinPath(folder: string, fileName: string): string {
   const separator = folder.includes("\\") ? "\\" : "/";

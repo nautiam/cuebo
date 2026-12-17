@@ -51,8 +51,8 @@
   },
   "lineUp": {
     "label": "Media Line-Up",
-    "bar": "Video {{n}}: {{name}}, Offset {{seconds}} s",
-    "noVideo": "No video on this track"
+    "bar": "Media {{n}}: {{name}}, Offset {{seconds}} s",
+    "noMedia": "No Media 2 or 3 on this track"
   },
   "details": {
     "label": "Track details",
@@ -136,19 +136,26 @@
     "windowHint": "Shown over the picture in the video window.",
     "windowTimecode": "Show the timecode",
     "windowCountdown": "Show the countdown",
-    "slot": "Video {{n}}",
-    "noFile": "No video",
+    "slot": "Media {{n}}",
+    "noFile": "No file",
     "remove": "Remove",
     "offset": "Offset (seconds)",
     "offsetError": "Enter seconds from -3600 to 3600, such as -2.5.",
     "shown": "Show",
     "cannotPlay": "Cannot play this video: {{name}}",
     "missing": "Video file not found: {{name}}",
-    "choose": "Choose a file for Video {{n}}",
-    "removeSlot": "Remove Video {{n}}",
+    "choose": "Choose a file for Media {{n}}",
+    "removeSlot": "Remove Media {{n}}",
     "feedTrimmed": "The video window shows this track's cues cut short: at most {{count}} cues, and long texts shortened.",
     "feedFailed": "The video window could not be updated: {{message}}",
-    "windowFailed": "Could not open or close the video window: {{message}}"
+    "windowFailed": "Could not open or close the video window: {{message}}",
+    "mute": "Mute",
+    "muteOf": "Mute Media {{n}}",
+    "volumeOf": "Volume of Media {{n}}",
+    "silent": "−∞",
+    "noAudio": "Can't read the audio in this file",
+    "preparing": "Preparing… {{percent}}%",
+    "muteShort": "M"
   },
   "tools": {
     "menu": "Tools",
@@ -230,14 +237,15 @@
     "ltcNone": "None",
     "ltcChannel": "Channel {{channel}}",
     "readLtc": "Read LTC…",
-    "useAsMusic": "Use this channel as music again"
+    "useAsMusic": "Use this channel as music again",
+    "mainVolume": "Volume of the main file"
   },
   "relink": {
     "title": "Locate the audio file for {{name}}",
     "body": "Cuebo could not find this file. It may have been moved or renamed.",
     "locate": "Locate File…",
     "titleFiles": "Locate the missing files for {{name}}",
-    "locateVideo": "Locate Video {{n}}…"
+    "locateVideo": "Locate Media {{n}}…"
   },
   "clock": {
     "label": "Timecode",
@@ -381,7 +389,7 @@
     "csvFilter": "CSV",
     "tabFilter": "TAB",
     "wavFilter": "WAV audio",
-    "videoFilter": "Video"
+    "slotFilter": "Audio and video"
   },
   "cueList": {
     "label": "Cues",

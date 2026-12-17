@@ -44,6 +44,7 @@ function fakeAudio() {
     watchMeters: async () => {},
     onMeters: () => () => {},
     clearCache: async () => 0,
+    setSlotMix: async () => {},
   };
   const lastSeq = () => {
     const last = sent
@@ -94,6 +95,8 @@ const track: LoadedTrack = {
   frameRate: "30",
   offsetFrames: 108000,
   ltcChannels: [],
+  mainGainDb: 0,
+  aux: [null, null],
 };
 
 let clock = 0;
@@ -429,6 +432,8 @@ const nextOne: LoadedTrack = {
   frameRate: "25",
   offsetFrames: 90000,
   ltcChannels: [],
+  mainGainDb: 0,
+  aux: [null, null],
 };
 
 test("sends the next track and its end action", () => {

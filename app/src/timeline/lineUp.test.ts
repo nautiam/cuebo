@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from "vitest";
-import { barSpan, draggedOffset, snapOffset, toggleLineUp, useLineUp } from "./lineUp";
+import { barSpan, draggedOffset, slotView, snapOffset, toggleLineUp, useLineUp } from "./lineUp";
 
 beforeEach(() => useLineUp.setState({ on: false }));
 
@@ -45,4 +45,15 @@ test("a bar runs from its offset for the length of the video, or to the end of t
   const late = barSpan(view, 48000, 70, null, 2880000);
   expect(late.left).toBeCloseTo(933.33, 1);
   expect(late.width).toBeGreaterThanOrEqual(8);
+});
+
+test("a slot's view is the main view moved by its offset, in the slot's own samples", () => {
+  const view = { startSample: 96000, samplesPerPixel: 480, widthPx: 800 };
+  // Two seconds into a 48 kHz track, a 44.1 kHz file that starts one second late is 1 s in.
+  expect(slotView(view, 48000, 1, 44100)).toEqual({
+    startSample: 44100,
+    samplesPerPixel: 441,
+    widthPx: 800,
+  });
+  expect(slotView(view, 48000, -0.5, 48000).startSample).toBe(120000);
 });
