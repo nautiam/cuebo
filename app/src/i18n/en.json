@@ -46,6 +46,11 @@
     "label": "Waveform",
     "empty": "Select a track to see its waveform"
   },
+  "lineUp": {
+    "label": "Media Line-Up",
+    "bar": "Video {{n}}: {{name}}, Offset {{seconds}} s",
+    "noVideo": "No video on this track"
+  },
   "details": {
     "label": "Track details",
     "empty": "Select a track to see its details",
