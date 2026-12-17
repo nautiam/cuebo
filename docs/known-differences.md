@@ -57,6 +57,7 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | How a cue looks on the waveform | a pin and a line in the type's colour; a shaded triangle for the fade |
 | Double-click on a cue | opens its label for editing |
 | Click on the empty waveform | moves the playhead and clears the cue selection |
+| Drag on the empty waveform | selects the cues inside a box; Shift adds; dragging the ruler scrubs |
 | Playhead during a cue drag | follows the cue; Ctrl swaps this for one drag |
 | Columns shown in the cue list | CUE, FADE and NOTE all shown, in that order |
 | Auto-scroll of the cue list while playing | on |
@@ -209,7 +210,7 @@ chose.
 - Go to End has a button and no default key.
 - Cue types are shown or hidden for the whole project, not for each track.
 - No XML import, and no export to grandMA, Eos, Hog 4 or Avolites.
-- TIME in the cue list cannot be typed, and there is no box-select of cues.
+- TIME in the cue list cannot be typed.
 - The macOS menu has no items for the new cue commands (import, export, templates); they are in the project menu and on their keys.
 - The window cannot be made narrower than 1024 × 640.
 - At the deepest zoom the waveform is drawn in steps of 256 samples.

@@ -218,7 +218,7 @@ trở lại làm nhạc, bấm **Dùng lại kênh này làm nhạc**.
 
 | Muốn | Làm thế này |
 |---|---|
-| Dời kim phát | Bấm vào dạng sóng. Kim phát rơi vào khung gần nhất. |
+| Dời kim phát | Bấm vào dạng sóng. Kim phát rơi vào khung gần nhất. Kéo dọc thước timecode để tua. |
 | Cuộn ngang | Lăn con lăn chuột, hoặc vuốt ngang trên bàn di. |
 | Zoom | Giữ Alt (Option trên Mac) rồi lăn con lăn, hoặc chụm hai ngón. Điểm dưới con trỏ đứng yên. |
 | Xem trọn track | Bấm đúp vào thước timecode. |
@@ -264,8 +264,9 @@ loại được solo được tính. Tắt chúng bằng **Đếm tới cue kế
 Nhấn Mod+T để đặt Timeline Breakdown vào chỗ thông tin track: mỗi loại cue đang hiện một
 làn, theo thứ tự của thanh loại cue, mỗi cue của loại đó là một vạch thẳng hàng với ghim của
 nó trên dạng sóng. Các làn đi theo dạng sóng khi bạn zoom và cuộn, và kim phát chạy qua
-chúng. Bấm vào một vạch để chọn cue đó và đưa kim phát tới nó. Khi solo, chỉ các loại được
-solo có làn. Nhấn Mod+T lần nữa để quay lại thông tin track.
+chúng. Bấm vào một vạch để chọn cue đó và đưa kim phát tới nó. Kéo trên chỗ trống của các
+làn để chọn bằng khung như trên dạng sóng: chỉ cue ở các làn khung chạm được chọn, và Shift
+cộng thêm. Khi solo, chỉ các loại được solo có làn. Nhấn Mod+T lần nữa để quay lại thông tin track.
 
 ### Chiều cao dạng sóng
 
@@ -871,6 +872,10 @@ cue. Cue có fade kèm một tam giác mờ chạy từ cue tới hết fade.
 - **Chọn:** bấm vào ghim. Cmd/Ctrl-bấm để thêm cue vào vùng chọn hoặc bỏ ra; Shift-bấm
   để chọn mọi cue từ cue bấm trước tới cue này. Bấm vào chỗ trống trên dạng sóng thì kim
   phát dời tới đó và vùng chọn được bỏ.
+- **Chọn bằng khung:** kéo trên chỗ trống của dạng sóng. Một khung mờ đi theo con trỏ; thả
+  chuột thì các cue có ghim nằm trong khung được chọn, thay cho vùng chọn cũ; giữ Shift để
+  cộng thêm vào vùng chọn. Khung dừng ở mép dạng sóng, và Escape bỏ khung mà không đổi vùng
+  chọn. Dời chưa tới 4 px là một cú bấm. Chọn bằng khung vẫn dùng được trong Show Mode.
 - **Dời:** kéo ghim. Mọi cue đang chọn dời cùng một số khung; cả nhóm dừng lại khi cue
   đầu chạm đầu nhạc hoặc cue cuối chạm cuối nhạc. Kim phát đi theo cue đang kéo; giữ Ctrl
   trong lúc kéo để làm ngược lại. Lần kéo bị hệ thống hủy (chẳng hạn cửa sổ khác giành con

@@ -225,7 +225,7 @@ again**.
 
 | To do this | Do this |
 |---|---|
-| Move the playhead | Click the waveform. The playhead lands on the nearest frame. |
+| Move the playhead | Click the waveform. The playhead lands on the nearest frame. Drag along the ruler to scrub. |
 | Scroll sideways | Turn the mouse wheel, or swipe sideways on a trackpad. |
 | Zoom | Hold Alt (Option on a Mac) and turn the wheel, or pinch. The point under the pointer stays put. |
 | Fit the whole track | Double-click the ruler. |
@@ -274,7 +274,9 @@ Press Mod+T to put the Timeline Breakdown where the track details are: one lane 
 shown cue type, in the cue type bar's order, with every cue of that type as a mark lined
 up with its pin on the waveform. The lanes follow the waveform as you zoom and scroll, and
 the playhead runs through them. Click a mark to select the cue and move the playhead to
-it. In solo only the soloed types have a lane. Press Mod+T again for the track details.
+it. Drag across empty lanes to select with a box, as on the waveform: only the cues in the
+lanes the box touches are selected, and Shift adds them. In solo only the soloed types
+have a lane. Press Mod+T again for the track details.
 
 ### Waveform height
 
@@ -916,6 +918,11 @@ the end of the fade.
 - **Select:** click a pin. Cmd/Ctrl-click adds a cue to the selection or takes it out;
   Shift-click selects every cue between the last one clicked and this one. A click on
   the empty waveform moves the playhead and clears the selection.
+- **Select with a box:** drag across the empty waveform. A faint box follows the pointer,
+  and on release the cues whose pins lie inside it are selected in place of the old
+  selection; hold Shift to add them to it. The box stops at the edges of the waveform, and
+  Escape drops it without changing the selection. A move of less than 4 px is a click.
+  Selecting with a box works in Show Mode too.
 - **Move:** drag a pin. Every selected cue moves by the same number of frames, and the
   group stops when its first cue reaches the start of the music or its last cue the end.
   The playhead follows the cue you hold; hold Ctrl during the drag for the other way.

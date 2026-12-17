@@ -9,6 +9,8 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import type { MediaAnalysis, Track } from "../backend/port";
+import { useCueSession } from "../cues/session";
+import { trackCues } from "../document/cueQueries";
 import { useDocument } from "../document/store";
 import { useUi } from "../panels/ui";
 import { type MediaState, useTrackMedia } from "../project/mediaCache";
@@ -30,6 +32,7 @@ import {
   zoomAt,
 } from "./geometry";
 import { trackPointer, useElementSize, usePixelRatio } from "./hooks";
+import { type Box, cuesBetween, Marquee, selectPicked, trackMarquee } from "./marquee";
 import { Overview } from "./Overview";
 import { paintRuler, paintWaveform, prepare, readTheme } from "./paint";
 import { buildLevels, peakColumns } from "./peaks";
@@ -221,20 +224,57 @@ function Waveform(props: WaveformProps) {
     );
   }, [view, columns, waveHeight, pixelRatio, extent, track.color]);
 
-  const seek = (event: ReactPointerEvent) => {
+  const seekAt = (clientX: number, left: number) => {
+    const current = latest.current;
+    if (!current.view) return;
+    const x = Math.min(Math.max(clientX - left, 0), current.view.widthPx);
+    const { firstSample, lastSample } = current.extent;
+    const sample = Math.min(Math.max(sampleAtX(current.view, x), firstSample), lastSample);
+    const snapped = nearestFrameSample(Math.round(sample), sampleRate, track.frameRate);
+    onSeek(Math.min(Math.max(snapped, firstSample), lastSample));
+  };
+
+  // The ruler scrubs: the playhead follows the pointer while it is held.
+  const scrub = (event: ReactPointerEvent) => {
     if (event.button !== 0) return;
     const left = event.currentTarget.getBoundingClientRect().left;
-    const seekTo = (clientX: number) => {
-      const current = latest.current;
-      if (!current.view) return;
-      const x = Math.min(Math.max(clientX - left, 0), current.view.widthPx);
-      const { firstSample, lastSample } = current.extent;
-      const sample = Math.min(Math.max(sampleAtX(current.view, x), firstSample), lastSample);
-      const snapped = nearestFrameSample(Math.round(sample), sampleRate, track.frameRate);
-      onSeek(Math.min(Math.max(snapped, firstSample), lastSample));
-    };
-    seekTo(event.clientX);
-    trackPointer((moved) => seekTo(moved.clientX));
+    seekAt(event.clientX, left);
+    trackPointer((moved) => seekAt(moved.clientX, left));
+  };
+
+  // The waveform draws a box to select cues; a press that hardly moves is a click.
+  const [box, setBox] = useState<Box | null>(null);
+  const waveArea = useRef<HTMLDivElement>(null);
+  const pressWave = (event: ReactPointerEvent) => {
+    const area = waveArea.current;
+    if (event.button !== 0 || !area) return;
+    const { clientX } = event;
+    const left = event.currentTarget.getBoundingClientRect().left;
+    trackMarquee(event, area, {
+      onDraw: setBox,
+      onClick: () => {
+        useDocument.getState().selectCues([]);
+        seekAt(clientX, left);
+      },
+      onDone: (drawn, add) => {
+        const shown = latest.current.view;
+        if (!shown) return;
+        const cues = trackCues(
+          useDocument.getState().document,
+          track.id,
+          useCueSession.getState().solo,
+        );
+        const picked = cuesBetween(
+          cues,
+          shown,
+          sampleRate,
+          track.frameRate,
+          drawn.left,
+          drawn.right,
+        );
+        selectPicked(picked, add);
+      },
+    });
   };
 
   const playheadX = view ? xAtSample(view, positionSamples) : -1;
@@ -251,19 +291,12 @@ function Waveform(props: WaveformProps) {
           <canvas
             ref={ruler}
             data-testid="timeline-ruler"
-            onPointerDown={seek}
+            onPointerDown={scrub}
             onDoubleClick={() => setZoom(null)}
           />
         </div>
-        <div className="timeline-wave">
-          <canvas
-            ref={wave}
-            data-testid="timeline-wave"
-            onPointerDown={(event) => {
-              if (event.button === 0) useDocument.getState().selectCues([]);
-              seek(event);
-            }}
-          />
+        <div className="timeline-wave" ref={waveArea}>
+          <canvas ref={wave} data-testid="timeline-wave" onPointerDown={pressWave} />
           {view ? (
             <CueLayer
               view={view}
@@ -275,6 +308,7 @@ function Waveform(props: WaveformProps) {
               onEdit={editFromLayer}
             />
           ) : null}
+          {box ? <Marquee box={box} /> : null}
         </div>
         {view && playheadX >= 0 && playheadX <= view.widthPx ? (
           <div className="timeline-playhead" style={{ transform: `translateX(${playheadX}px)` }} />

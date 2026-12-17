@@ -1,4 +1,12 @@
-import { type CSSProperties, memo, useCallback, useMemo, useRef } from "react";
+import {
+  type CSSProperties,
+  memo,
+  type PointerEvent as ReactPointerEvent,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import type { Cue, Track } from "../backend/port";
 import { useCueSession } from "../cues/session";
@@ -13,6 +21,7 @@ import {
 } from "../timecode/timecode";
 import { type Marker, markers } from "../timeline/cueGeometry";
 import { type View, xAtSample } from "../timeline/geometry";
+import { type Box, cuesBetween, Marquee, selectPicked, trackMarquee } from "../timeline/marquee";
 import { useTimelineView } from "../timeline/viewStore";
 import { useTransportState } from "../transport/hooks";
 import "./breakdown.css";
@@ -106,6 +115,44 @@ export function Breakdown() {
     audio.seek(sampleAtFrame(cue.frame, rate, shown.frameRate));
   }, []);
 
+  // A box selects the cues in the rows it touches, between its left and right edges.
+  const [box, setBox] = useState<Box | null>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const lanesRef = useRef<HTMLUListElement>(null);
+  const press = (event: ReactPointerEvent) => {
+    const area = body.current;
+    const list = lanesRef.current;
+    if (event.button !== 0 || !area || !list) return;
+    if ((event.target as Element).closest(".breakdown-mark")) return;
+    trackMarquee(event, area, {
+      onDraw: setBox,
+      onClick: () => {},
+      onDone: (drawn, add) => {
+        const { view: shown, sampleRate: rate } = useTimelineView.getState();
+        const { track: current } = latest.current;
+        if (!shown || !current) return;
+        const top = area.getBoundingClientRect().top;
+        const touched = new Set<string>();
+        for (const lane of list.querySelectorAll<HTMLElement>(".breakdown-lane")) {
+          const rect = lane.getBoundingClientRect();
+          const laneTop = rect.top - top;
+          const laneBottom = laneTop + rect.height;
+          if (laneBottom > drawn.top && laneTop < drawn.bottom && lane.dataset.typeId) {
+            touched.add(lane.dataset.typeId);
+          }
+        }
+        const state = useDocument.getState();
+        const cues = trackCues(state.document, current.id, useCueSession.getState().solo).filter(
+          (cue) => touched.has(cue.typeId),
+        );
+        selectPicked(
+          cuesBetween(cues, shown, rate, current.frameRate, drawn.left, drawn.right),
+          add,
+        );
+      },
+    });
+  };
+
   return (
     <section className="breakdown" aria-label={t("breakdown.label")}>
       {!track ? (
@@ -113,12 +160,13 @@ export function Breakdown() {
       ) : lanes.length === 0 ? (
         <p className="hint">{t("breakdown.noTypes")}</p>
       ) : (
-        <div className="breakdown-body">
-          <ul className="breakdown-lanes">
+        <div className="breakdown-body" ref={body}>
+          <ul className="breakdown-lanes" ref={lanesRef} onPointerDown={press}>
             {lanes.map(({ type, marks }) => (
               <li
                 key={type.id}
                 className="breakdown-lane"
+                data-type-id={type.id}
                 aria-label={type.name}
                 style={{ "--type": type.color } as CSSProperties}
               >
@@ -141,6 +189,7 @@ export function Breakdown() {
             ))}
           </ul>
           {view ? <Playhead view={view} /> : null}
+          {box ? <Marquee box={box} /> : null}
         </div>
       )}
     </section>
