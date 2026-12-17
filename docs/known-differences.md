@@ -50,7 +50,12 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Changing the frame rate of a track | the offset keeps its timecode, and cues keep their place in time |
 | Audio files accepted | wav, mp3, flac, m4a, aac, ogg |
 | Cue types of a new project | Lighting, Sound, Video, Pyro, Choreo, Notes, Standby |
-| A hidden cue type | its cues leave the waveform and the cue list; the number keys of the types after it move up |
+| A hidden cue type | its cues leave the waveform and the cue list of that track; the number keys of the types after it move up |
+| Where cue types are shown or hidden | for each track in a new project; for the whole project in a file from before version 7, as before; **Cue Type Visibility Per Track** in the cue type menu switches |
+| Switching to per track | every track hides what the project hid, so nothing changes on screen |
+| Switching to the whole project | a type is hidden when it was hidden on every track |
+| A new track (per track) | hides what the selected track hides; with no track selected, every type shows. A new cue type shows on every track |
+| Reset Type Visibility to Used Types | sets the whole list again: per track, each track shows the types it has cues of and hides the others; for the whole project, the types some track has cues of show and the others are hidden; one undo step |
 | Deleting a cue type | deletes its cues too, after asking with their count; a locked type must be unlocked first |
 | A second cue of the same type on the same frame | selects the cue already there instead |
 | Dropping a cue in the pre-roll | the cue goes on the first frame of the music |
@@ -83,11 +88,11 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Import: text encoding | UTF-8 with or without a byte-order mark; UTF-16 only with one; any other file is read as Latin-1 and the dialog warns that accented letters may be wrong |
 | Import: time | a timecode includes the track's offset; seconds count from the start of the track; a time before the offset, or after the end of the audio, is left out; with no audio length, a time before the offset is left out unless it wraps past midnight within twelve hours |
 | Import: cue type | a name in the type column picks the type, a new name adds one (32 at most per file); an empty or refused name uses the type chosen in the dialog, which cannot be hidden, locked or out of solo |
-| Import: rows left out | unreadable time, outside the track, locked type, hidden type or out of solo, same type and frame as another cue; counted in a message |
+| Import: rows left out | unreadable time, outside the track, locked type, a type hidden on that track or out of solo, same type and frame as another cue; counted in a message |
 | Import: a cue number or fade that cannot be read | that field stays empty and the cue comes in |
 | Import: a very wide file | the first 64 columns are used and shown; the rest are left out |
 | Import: one undo step | the imported cues are selected afterwards |
-| Export: what is ticked at first | every track and every shown type; a hidden type or one out of solo is listed and not ticked; a locked type is ticked |
+| Export: what is ticked at first | every track, and every type shown on at least one of the ticked tracks; a type hidden on all of them, or out of solo, is listed and not ticked; a locked type is ticked |
 | Export: file names | `<project>.csv` or `<project>.tsv`; with one file for each track `<project> - 01 <track>.csv`, numbered by the track's place in the project; characters a file name cannot hold become `_`, names are cut to 120 characters |
 | Export: a track with no cue to write | gets no file; Export is off when no cue is left |
 | Export: files already in the folder | named in one question; a no keeps them and everything else is still written |
@@ -194,7 +199,7 @@ chose.
 - **A jump of the playhead sends no cue that it jumps over.** A jump back of half a second or
   more sends the cues after the new place again, and a smaller one, as a chase makes, sends
   nothing again.
-- **A cue of a hidden type sends nothing**, since it is not shown or exported.
+- **A cue of a type hidden on its track sends nothing.**
 - **A destination has an offset in milliseconds**, from -250 to 250, for a receiver that is
   early or late.
 - **A destination's host is an IPv4 address or `localhost`.** No names are looked up.
@@ -209,7 +214,7 @@ chose.
 - No NDI: video goes to a screen of the computer, through the video window, and nowhere else.
 - No Edit All Tracks: the track dialog changes one track at a time, with Previous Track and Next Track to go through them.
 - Go to End has a button and no default key.
-- Cue types are shown or hidden for the whole project, not for each track.
+- No command copies which cue types are shown from one track to the others.
 - No XML import, and no export to grandMA, Eos, Hog 4 or Avolites.
 - TIME in the cue list cannot be typed, and there is no box-select of cues.
 - The macOS menu has no items for the new cue commands (import, export, templates), nor for **Tools > Enable Note Overlay** and **Window > Video Window**; they are in the project menu, in the buttons at the top of the track list, and on their keys.

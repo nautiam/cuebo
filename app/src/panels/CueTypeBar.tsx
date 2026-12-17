@@ -21,6 +21,7 @@ export function CueTypeBar() {
   const doc = useDocument((state) => state.document);
   const trackId = useDocument((state) => state.selectedTrackId);
   const locked = useShowMode((state) => state.on);
+  const perTrack = doc.cueTypeVisibility === "perTrack";
   const solo = useCueSession((state) => state.solo);
   const bindings = useSettings((state) => state.settings.shortcuts.bindings);
   const openDialog = (startNew: boolean) =>
@@ -33,6 +34,13 @@ export function CueTypeBar() {
         items={[
           [t("cueTypes.newType"), () => openDialog(true), locked],
           [t("cueTypes.edit"), () => openDialog(false), locked],
+          [
+            t("cueTypes.perTrack"),
+            () => useDocument.getState().setCueTypeVisibility(perTrack ? "project" : "perTrack"),
+            locked,
+            perTrack,
+          ],
+          [t("cueTypes.resetToUsed"), () => useDocument.getState().resetToUsedTypes(), locked],
         ]}
       />
       {solo !== null ? (
