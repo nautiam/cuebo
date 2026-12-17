@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { growth } from "../test/scaling";
 import {
   addCues,
   moveCues,
@@ -278,32 +279,54 @@ test("no_followers_returns_the_same_document", () => {
   expect(resolveFollowers(start, start)).toBe(start);
 });
 
-test("large_document_is_fast", () => {
+function followerDocument(count: number): Cue[] {
   const cues: Cue[] = [];
-  for (let i = 0; i < 100_000; i += 1) {
+  for (let i = 0; i < count; i += 1) {
     const follower = i % 10 === 9;
     cues.push(cue(`c${i}`, i * 10, follower ? { trigger: withPrevious(0.1) } : {}));
   }
-  const start = settled(cues);
+  return cues;
+}
+
+test("large_document_is_fast", () => {
+  const start = settled(followerDocument(100_000));
   const moved = moveCues(start, ["c50000"], 2, null);
-  const began = performance.now();
-  const resolved = resolveFollowers(start, moved);
-  const took = performance.now() - began;
-  expect(frameOf(resolved, "c50000")).toBe(500_002);
-  // Wide, so a slow machine passes; a quadratic version takes minutes.
-  expect(took).toBeLessThan(2000);
+  expect(frameOf(resolveFollowers(start, moved), "c50000")).toBe(500_002);
+  // About 1 for linear work, about 10 for quadratic work; a fixed time limit would follow the
+  // load of the machine instead.
+  const grew = growth(
+    (count) => {
+      const small = settled(followerDocument(count));
+      const smallMoved = moveCues(small, [`c${count / 2}`], 2, null);
+      return () => void resolveFollowers(small, smallMoved);
+    },
+    10_000,
+    100_000,
+  );
+  expect(grew).toBeLessThan(5);
 });
 
-test("set_cue_trigger_on_a_large_selection_is_fast", () => {
+function plainDocument(count: number) {
   const cues: Cue[] = [];
-  for (let i = 0; i < 100_000; i += 1) cues.push(cue(`c${i}`, i * 10));
+  for (let i = 0; i < count; i += 1) cues.push(cue(`c${i}`, i * 10));
   const start = settled(cues);
   const selected = cues.filter((_, i) => i % 10 === 5).map((one) => one.id);
-  const began = performance.now();
+  return { start, selected };
+}
+
+test("set_cue_trigger_on_a_large_selection_is_fast", () => {
+  const { start, selected } = plainDocument(100_000);
   const changed = setCueTrigger(start, selected, "afterPrevious");
-  const took = performance.now() - began;
   expect(at(changed, "c95")?.trigger).toEqual(afterPrevious(1 / 3));
   expect(changed.cues.filter((one) => one.trigger !== null)).toHaveLength(10_000);
-  // Wide, so a slow machine passes; a quadratic version takes minutes.
-  expect(took).toBeLessThan(2000);
+  // About 1 for linear work, about 10 for quadratic work.
+  const grew = growth(
+    (count) => {
+      const small = plainDocument(count);
+      return () => void setCueTrigger(small.start, small.selected, "afterPrevious");
+    },
+    10_000,
+    100_000,
+  );
+  expect(grew).toBeLessThan(5);
 });
