@@ -206,6 +206,7 @@ fn build<T: SizedSample + FromSample<f32>, R: Render>(
                 .checked_duration_since(stamp.callback)
                 .filter(|latency| !latency.is_zero())
                 .unwrap_or_else(|| Duration::from_nanos(frames * 1_000_000_000 / rate));
+            beat.note_latency(latency.as_nanos() as u64, frames as usize);
             let mut done = 0u64;
             for chunk in data.chunks_mut(scratch.len()) {
                 let rendered = &mut scratch[..chunk.len()];

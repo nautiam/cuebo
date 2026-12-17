@@ -9,9 +9,11 @@ use std::time::{Duration, Instant};
 
 use cuebo_engine::chase::TimecodeSource;
 use cuebo_engine::chase::{ChaseConfig, ChaseState, InputProblem, SampleKind, TimecodeSample};
+use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
 use cuebo_engine::{
-    ArtnetConfig, ArtnetTarget, ChaseMode, Driver, Engine, EngineEvent, InProblem, Loader,
-    LoopRange, Media, MediaError, MediaInfo, PacketSink, Status, TrackSpec, TransportState,
+    ArtnetConfig, ArtnetTarget, ChaseMode, DeviceInfo, Driver, Engine, EngineEvent, InProblem,
+    Loader, LoopRange, Media, MediaError, MediaInfo, OpenDevice, PacketSink, Problem, Status,
+    StreamConfig, TrackSpec, TransportState, RESYNC_FRAMES,
 };
 use timecode::FrameRate;
 
@@ -65,6 +67,13 @@ impl Sender {
         s.emitted = 0;
     }
 
+    /// Sends again, from where it would be had it never stopped.
+    fn resume(&self) {
+        let now = self.frame_at(Instant::now()) as u64;
+        self.jump(now);
+        self.0.lock().unwrap().quiet = false;
+    }
+
     fn go_quiet(&self, problem: Option<InputProblem>) {
         let mut s = self.0.lock().unwrap();
         s.quiet = true;
@@ -106,6 +115,188 @@ type Events = Arc<Mutex<Vec<(Instant, EngineEvent)>>>;
 
 fn silence() -> Loader {
     gated(Arc::new(AtomicBool::new(true)))
+}
+
+const LOUD: f32 = 0.1;
+
+fn loud() -> Loader {
+    Arc::new(move |_: &Path, _: &[u16], rate: u32, _: &AtomicBool| {
+        let len = SECONDS as usize * rate as usize;
+        let media = Media {
+            sample_rate: rate,
+            left: vec![LOUD; len].into_boxed_slice(),
+            right: vec![LOUD; len].into_boxed_slice(),
+        };
+        let info = MediaInfo {
+            sample_rate: SR,
+            channels: 2,
+            frames: SECONDS * u64::from(SR),
+        };
+        Ok::<_, MediaError>((media, info))
+    })
+}
+
+/// A device heard `latency` after each callback, which it reports as cpal does. Each stream
+/// it opens records its left channel.
+struct Late {
+    latency: Duration,
+    streams: Mutex<Vec<Arc<Mutex<Vec<f32>>>>>,
+}
+
+struct Running {
+    stop: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(thread) = self.thread.take() {
+            thread.join().unwrap();
+        }
+    }
+}
+
+const LATE_BLOCK: usize = 480;
+
+impl Devices for Late {
+    fn list(&self) -> Vec<DeviceInfo> {
+        vec![DeviceInfo {
+            name: "late".into(),
+            channels: 2,
+            is_default: true,
+        }]
+    }
+
+    fn open(
+        &self,
+        _: Option<&str>,
+        epoch: Instant,
+        make: &mut dyn FnMut(u32, usize) -> Renderer,
+    ) -> Result<Opened, Problem> {
+        let mut renderer = make(SR, 2);
+        let health = Arc::new(Health::default());
+        let stop = Arc::new(AtomicBool::new(false));
+        let (stopping, beat) = (stop.clone(), health.clone());
+        let recorded = Arc::new(Mutex::new(Vec::new()));
+        self.streams.lock().unwrap().push(recorded.clone());
+        let latency = self.latency.as_nanos() as u64;
+        let thread = std::thread::spawn(move || {
+            let began = Instant::now();
+            let mut clock = 0u64;
+            let mut out = vec![0.0; LATE_BLOCK * 2];
+            while !stopping.load(Ordering::SeqCst) {
+                let due = began.elapsed().as_nanos() as u64 * u64::from(SR) / 1_000_000_000;
+                while clock + LATE_BLOCK as u64 <= due {
+                    let at = began.duration_since(epoch).as_nanos() as u64
+                        + clock * 1_000_000_000 / u64::from(SR)
+                        + latency;
+                    beat.callback();
+                    beat.note_latency(latency, LATE_BLOCK);
+                    renderer.render(&mut out, at);
+                    recorded.lock().unwrap().extend(out.iter().step_by(2));
+                    clock += LATE_BLOCK as u64;
+                }
+                sleep(Duration::from_millis(2));
+            }
+        });
+        Ok(Opened {
+            info: OpenDevice {
+                name: "late".into(),
+                channels: 2,
+                sample_rate: SR,
+            },
+            health,
+            stream: Box::new(Running {
+                stop,
+                thread: Some(thread),
+            }),
+        })
+    }
+}
+
+fn start_late(latency: Duration, loader: Loader) -> (Engine, Events, Arc<Late>) {
+    let events: Events = Arc::default();
+    let sink = events.clone();
+    let late = Arc::new(Late {
+        latency,
+        streams: Mutex::default(),
+    });
+    let devices: Arc<dyn Devices> = late.clone();
+    let engine = Engine::start_with_devices(
+        loader,
+        devices,
+        StreamConfig::in_memory_only(),
+        move |event| sink.lock().unwrap().push((Instant::now(), event)),
+    );
+    engine.set_device(Some("late"));
+    engine.load(1, Some(track("a", START)));
+    (engine, events, late)
+}
+
+/// Locked, and no seek over ten seconds once settled.
+fn stays_locked(engine: &Engine, sender: &Sender, events: &Events) {
+    wait_until("playing", 5.0, || engine.state().status == Status::Playing);
+    sleep(Duration::from_secs(3));
+    let from = Instant::now();
+    sleep(Duration::from_secs(10));
+    assert_eq!(seeks(events, from), 0, "seeking on");
+    let lag = lag(engine, sender);
+    assert!(lag.abs() < RESYNC_FRAMES, "{lag} frames off");
+}
+
+#[test]
+fn a_chase_locks_with_an_output_delay() {
+    let (engine, events, _late) = start_late(Duration::from_millis(40), silence());
+    engine.set_output_delay(Duration::from_millis(300));
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    stays_locked(&engine, &sender, &events);
+}
+
+#[test]
+fn a_long_delay_on_a_slow_device_does_not_resync_forever() {
+    let (engine, events, _late) = start_late(Duration::from_millis(200), silence());
+    engine.set_output_delay(Duration::from_millis(500));
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    stays_locked(&engine, &sender, &events);
+}
+
+#[test]
+fn a_chase_stays_locked_when_the_delay_changes_between_runs() {
+    let (engine, events, _late) = start_late(Duration::from_millis(40), silence());
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    stays_locked(&engine, &sender, &events);
+    sender.go_quiet(None);
+    wait_until("paused without a signal", 5.0, || {
+        engine.state().status != Status::Playing
+    });
+    // The chase holds the transport: the delay may change, and the lead it learnt with it.
+    engine.set_output_delay(Duration::from_millis(60));
+    sleep(Duration::from_millis(200));
+    engine.set_output_delay(Duration::from_millis(300));
+    sleep(Duration::from_millis(200));
+    sender.resume();
+    stays_locked(&engine, &sender, &events);
+}
+
+#[test]
+fn a_device_change_while_playing_lets_the_delayed_music_fade_out() {
+    let (engine, _events, late) = start_late(Duration::from_millis(10), loud());
+    engine.set_output_delay(Duration::from_millis(300));
+    sleep(Duration::from_millis(100));
+    engine.play(2);
+    wait_status(&engine, Status::Playing);
+    sleep(Duration::from_millis(800));
+    engine.set_device(Some("late"));
+    let first = late.streams.lock().unwrap()[0].clone();
+    let heard = first.lock().unwrap().clone();
+    let last = heard.iter().rposition(|&v| v != 0.0).expect("music heard");
+    // The fade reached the wire before the stream closed: no cut at full level.
+    assert!(heard[last].abs() < LOUD / 4.0, "cut at {}", heard[last]);
+    assert!(heard[..last].iter().any(|&v| (v - LOUD).abs() < 1e-6));
 }
 
 /// Silence that decodes only once `open` is set.

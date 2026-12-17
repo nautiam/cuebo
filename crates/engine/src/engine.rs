@@ -22,6 +22,7 @@ use crate::block_stream::{BlockSource, BlockStream, Streams, Window};
 use crate::chase::{ChaseConfig, ChaseState, Chaser, InputProblem, TimecodeSample, TimecodeSource};
 use crate::core::{
     fit_loop, Command, Core, EndAction, LoadedTrack, Music, SlotMix, Snapshot, Status,
+    MAX_OUTPUT_DELAY_MS,
 };
 use crate::ltc_out::{ltc_out, LtcCommand, LtcControl, LtcFeed, LtcNext, LtcRenderer, LtcTrack};
 use crate::media::{load_media, Media, MediaError, MediaInfo};
@@ -601,6 +602,9 @@ pub struct Health {
     callbacks: AtomicU64,
     xruns: AtomicU64,
     lost: Mutex<Option<String>>,
+    // 0: not told yet.
+    latency_nanos: AtomicU64,
+    block_frames: AtomicU64,
 }
 
 impl Health {
@@ -610,6 +614,18 @@ impl Health {
 
     pub fn xrun(&self) {
         self.xruns.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// How long after a callback its first frame is heard, and how many frames it asked for.
+    pub fn note_latency(&self, nanos: u64, frames: usize) {
+        self.latency_nanos.store(nanos, Ordering::Relaxed);
+        self.block_frames.store(frames as u64, Ordering::Relaxed);
+    }
+
+    pub fn latency(&self) -> Option<(u64, usize)> {
+        let nanos = self.latency_nanos.load(Ordering::Relaxed);
+        let frames = self.block_frames.load(Ordering::Relaxed);
+        (nanos > 0 && frames > 0).then_some((nanos, frames as usize))
     }
 
     /// The device is gone; the first reason given is kept.
@@ -739,6 +755,16 @@ impl Link {
     }
 }
 
+fn max_chase_lead(delay_nanos: u64) -> f64 {
+    MAX_CHASE_LEAD + delay_nanos as f64 / 1e9
+}
+
+/// The music is heard later or sooner by as much as the delay moved.
+fn shifted_lead(lead: f64, from_nanos: u64, to_nanos: u64) -> f64 {
+    let moved = (to_nanos as f64 - from_nanos as f64) / 1e9;
+    (lead + moved).clamp(0.0, max_chase_lead(to_nanos))
+}
+
 fn delay_frames(nanos: u64, rate: u32) -> usize {
     (u128::from(nanos) * u128::from(rate) / 1_000_000_000) as usize
 }
@@ -799,6 +825,7 @@ enum Message {
     StopChasing,
     Loop(Option<LoopRange>),
     SlotMix(String, [SlotMix; 3]),
+    OutputDelay(u64),
     Tracks(Vec<TrackSpec>),
     LtcSlots(Vec<Option<LtcSlot>>),
     Preparing {
@@ -970,6 +997,12 @@ impl Engine {
     /// if it is the current one; the music goes on.
     pub fn set_slot_mix(&self, track_id: &str, mix: [SlotMix; 3]) {
         self.send(Message::SlotMix(track_id.into(), mix));
+    }
+
+    /// Slot 1 played this much later; it takes effect once nothing is sounding.
+    #[doc(hidden)]
+    pub fn set_output_delay(&self, delay: Duration) {
+        self.send(Message::OutputDelay(delay.as_nanos() as u64));
     }
 
     pub fn seek(&self, seq: u64, position_samples: i64) {
@@ -1748,8 +1781,10 @@ impl Chase {
         }
     }
 
-    fn settled(&self, now: Instant) -> bool {
-        self.moved.is_none_or(|moved| now >= moved + CHASE_SETTLE)
+    /// `heard_in`: how much later than the silent clock the music reaches the room.
+    fn settled(&self, now: Instant, heard_in: Duration) -> bool {
+        self.moved
+            .is_none_or(|moved| now >= moved + CHASE_SETTLE + heard_in)
     }
 }
 
@@ -1802,6 +1837,7 @@ struct Control {
     output_delay_nanos: u64,
     /// The delay the core last said it applied: the chase moves with it.
     applied_delay_nanos: u64,
+    delay_sent: usize,
     backlog: VecDeque<Command>,
     /// Tracks sent that the audio side may still hand back.
     outstanding: usize,
@@ -1913,6 +1949,7 @@ impl Control {
             settled_at: 0,
             output_delay_nanos: 0,
             applied_delay_nanos: 0,
+            delay_sent: 0,
             engine_rate: SILENT_RATE,
             smoother: Smoother::new(SILENT_RATE),
             generation_start: 0,
@@ -2077,6 +2114,9 @@ impl Control {
             Message::TimecodeIn(setup) => {
                 self.stop_chasing();
                 self.chase = setup.map(|(source, config, mode)| Chase::new(source, config, mode));
+                if let Some(chase) = &mut self.chase {
+                    chase.lead = shifted_lead(chase.lead, 0, self.applied_delay_nanos);
+                }
                 self.driver = match self.chase.as_ref().map(|chase| chase.mode) {
                     Some(ChaseMode::Chase) => Driver::Chase,
                     _ => Driver::App,
@@ -2120,6 +2160,9 @@ impl Control {
                 }
             }
             Message::SlotMix(track_id, mix) => self.set_slot_mix(&track_id, mix),
+            Message::OutputDelay(nanos) => {
+                self.output_delay_nanos = nanos.min(u64::from(MAX_OUTPUT_DELAY_MS) * 1_000_000);
+            }
             Message::Tracks(tracks) => self.tracks = tracks,
             Message::LtcSlots(slots) => self.set_ltc_slots(slots),
             Message::Preparing { id, progress } => self.prepared(id, progress),
@@ -2671,10 +2714,15 @@ impl Control {
 
     /// Pauses if playing, and gives the track position the transport stands at.
     fn hold(&mut self) -> Option<i64> {
-        if self.playing() {
+        let playing = self.playing();
+        if playing {
             self.send(Command::Halt);
-            let until = Instant::now() + HALT_WAIT;
-            while self.playing() && Instant::now() < until {
+        }
+        // The fade has to come out of the delay line before the stream may close.
+        let drained = |control: &Self| control.link.shared.read().snapshot.drained;
+        if playing || !drained(self) {
+            let until = Instant::now() + HALT_WAIT + Duration::from_nanos(self.applied_delay_nanos);
+            while !drained(self) && Instant::now() < until {
                 thread::sleep(Duration::from_millis(2));
             }
         }
@@ -2709,6 +2757,9 @@ impl Control {
         self.backlog.clear();
         self.seek = None;
         self.watch = Watchdog::new(Instant::now());
+        let applied = self.link.shared.read().snapshot.output_delay;
+        self.delay_sent = applied;
+        self.applied_delay_nanos = (applied as u128 * 1_000_000_000 / u128::from(rate)) as u64;
         if let Some((music, ltc)) = self.gains {
             self.send(Command::Gains { music, ltc });
         }
@@ -2733,6 +2784,31 @@ impl Control {
             self.open_ltc(index, &mut listed);
         }
         self.feed_senders();
+    }
+
+    fn heard_in(&self) -> Duration {
+        let latency = match &self.output {
+            Some(Output::Device(device)) => device.health.latency().map_or(0, |(nanos, _)| nanos),
+            _ => 0,
+        };
+        Duration::from_nanos(self.applied_delay_nanos + latency)
+    }
+
+    /// The core keeps a new delay until nothing sounds, so it is sent once.
+    fn follow_delay(&mut self) {
+        let applied = self.link.shared.read().snapshot.output_delay;
+        let nanos = (applied as u128 * 1_000_000_000 / u128::from(self.engine_rate)) as u64;
+        if nanos != self.applied_delay_nanos {
+            if let Some(chase) = &mut self.chase {
+                chase.lead = shifted_lead(chase.lead, self.applied_delay_nanos, nanos);
+            }
+            self.applied_delay_nanos = nanos;
+        }
+        let wanted = delay_frames(self.output_delay_nanos, self.engine_rate);
+        if wanted != self.delay_sent {
+            self.delay_sent = wanted;
+            self.send(Command::OutputDelay { frames: wanted });
+        }
     }
 
     /// Held until its blocks are there, so that the core and every output jump together.
@@ -3943,6 +4019,7 @@ impl Control {
         }
         self.ltc_tick();
         self.report();
+        self.follow_delay();
         self.chase_tick();
     }
 
@@ -4021,20 +4098,21 @@ impl Control {
         let Some(spec) = self.spec.clone() else {
             return;
         };
+        let heard_in = self.heard_in();
         let Some(chase) = &self.chase else {
             return;
         };
         let end = spec.frames as i64;
         match state {
             ChaseState::Locked { rate } | ChaseState::Freewheel { rate } => {
-                let at = |t: Instant| {
+                let at = |ahead: Duration| {
                     chase
                         .chaser
-                        .position_at(t)
+                        .position_ahead(now, ahead)
                         .map(|frame| track_samples(frame, rate, &spec))
                 };
                 let (Some(heard_by_seek), Some(now_target)) =
-                    (at(now + Duration::from_secs_f64(chase.lead)), at(now))
+                    (at(Duration::from_secs_f64(chase.lead)), at(Duration::ZERO))
                 else {
                     return;
                 };
@@ -4045,7 +4123,7 @@ impl Control {
                 }
                 let mut seek = heard_by_seek.round() as i64;
                 if !self.playing() {
-                    if chase.settled(now) {
+                    if chase.settled(now, heard_in) {
                         let lead = Duration::from_secs_f64(chase.lead);
                         let may_try = chase
                             .device_tried
@@ -4056,7 +4134,7 @@ impl Control {
                             now = Instant::now();
                             let chase = self.chase.as_mut().unwrap();
                             chase.device_tried = Some(now);
-                            let Some(frame) = chase.chaser.position_at(now + lead) else {
+                            let Some(frame) = chase.chaser.position_ahead(now, lead) else {
                                 return;
                             };
                             seek = (track_samples(frame, rate, &spec).round() as i64).clamp(0, end);
@@ -4069,7 +4147,7 @@ impl Control {
                     self.chase_seek(seek, now);
                     return;
                 }
-                if !chase.settled(now) {
+                if !chase.settled(now, heard_in) {
                     return;
                 }
                 let heard = lock(&self.public.state).position_samples as f64;
@@ -4078,8 +4156,8 @@ impl Control {
                 let chase = self.chase.as_mut().unwrap();
                 if !chase.learnt {
                     chase.learnt = true;
-                    chase.lead =
-                        (chase.lead - off / f64::from(spec.sample_rate)).clamp(0.0, MAX_CHASE_LEAD);
+                    chase.lead = (chase.lead - off / f64::from(spec.sample_rate))
+                        .clamp(0.0, max_chase_lead(self.applied_delay_nanos));
                 }
                 if off_frames.abs() <= RESYNC_FRAMES {
                     chase.off_since = None;
@@ -5088,6 +5166,16 @@ mod tests {
                 "{tick_ms} ms ticks: {reports} reports, expected {expected}"
             );
         }
+    }
+
+    #[test]
+    fn a_delay_changed_while_the_chase_holds_keeps_the_lead() {
+        let ms = |ms: u64| ms * 1_000_000;
+        let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-9, "{a} against {b}");
+        close(shifted_lead(0.12, 0, ms(300)), 0.42);
+        close(shifted_lead(0.42, ms(300), ms(60)), 0.18);
+        close(shifted_lead(0.1, ms(500), 0), 0.0);
+        close(shifted_lead(0.6, 0, ms(500)), MAX_CHASE_LEAD + 0.5);
     }
 
     #[test]
