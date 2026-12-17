@@ -523,3 +523,12 @@ test("the memory engine hears a playing position at the moment it reports it", (
   vi.useRealTimers();
   expect(seen).toEqual([1_765_000_000_000, null, 5]);
 });
+
+test("MemoryAudio's cache is cleared once, and the second clear removes nothing", async () => {
+  const audio = new MemoryAudio();
+  expect(await audio.status()).toMatchObject({ underruns: 0, preparing: null });
+  audio.cacheBytes = 5_000_000;
+  expect(await audio.clearCache()).toBe(5_000_000);
+  expect(await audio.clearCache()).toBe(0);
+  expect(audio.sent.filter(([name]) => name === "clearCache")).toHaveLength(2);
+});

@@ -274,6 +274,8 @@ pub enum ChannelSource {
     Ltc,
 }
 
+pub const DEFAULT_CACHE_CAP_GB: f64 = 20.0;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AudioOutput {
@@ -285,6 +287,8 @@ pub struct AudioOutput {
     /// LTC on devices other than the music's; each plays the channels routed to LTC there.
     #[serde(deserialize_with = "ltc_slots")]
     pub ltc_slots: Vec<LtcSlotSetting>,
+    /// The long tracks' cache on disk, in GB of 1024³ bytes.
+    pub cache_cap_gb: f64,
 }
 
 impl Default for AudioOutput {
@@ -294,6 +298,7 @@ impl Default for AudioOutput {
             routes: BTreeMap::new(),
             volume_db: 0.0,
             ltc_slots: vec![LtcSlotSetting::default(); LTC_SLOT_COUNT],
+            cache_cap_gb: DEFAULT_CACHE_CAP_GB,
         }
     }
 }
@@ -894,6 +899,9 @@ impl Settings {
         if !(-60.0..=0.0).contains(&audio.volume_db) {
             audio.volume_db = 0.0;
         }
+        if !(1.0..=1024.0).contains(&audio.cache_cap_gb) {
+            audio.cache_cap_gb = DEFAULT_CACHE_CAP_GB;
+        }
         short_name(&mut audio.device);
         if audio.routes.len() > MAX_ROUTED_DEVICES {
             audio.routes.clear();
@@ -1180,6 +1188,7 @@ mod tests {
                 audio.remove("ltcSlots"),
                 Some(serde_json::json!([off, off]))
             );
+            assert_eq!(audio.remove("cacheCapGb"), Some(serde_json::json!(20.0)));
         }
     }
 
@@ -1695,7 +1704,8 @@ mod tests {
                 "ltcSlots": [
                     { "enabled": false, "device": null, "delayMs": 0 },
                     { "enabled": false, "device": null, "delayMs": 0 }
-                ]
+                ],
+                "cacheCapGb": 20.0
             })
         );
         assert_eq!(
@@ -1746,6 +1756,28 @@ mod tests {
         assert_eq!(edges.timecode.ltc.level_db, -40.0);
         assert_eq!(edges.timecode.mtc.offset_frames, -30);
         assert_eq!(edges.timecode.artnet.offset_frames, 30);
+    }
+
+    #[test]
+    fn a_cache_cap_out_of_range_is_20_gb() {
+        for (cap, read) in [
+            ("1", 1.0),
+            ("1024", 1024.0),
+            ("2.5", 2.5),
+            ("64", 64.0),
+            ("0", 20.0),
+            ("0.5", 20.0),
+            ("1025", 20.0),
+            ("-3", 20.0),
+        ] {
+            let (settings, _dir) = load_text(&format!(
+                r#"{{ "audioOutput": {{ "volumeDb": -3, "cacheCapGb": {cap} }} }}"#
+            ));
+            assert_eq!(settings.audio_output.cache_cap_gb, read, "{cap}");
+            assert_eq!(settings.audio_output.volume_db, -3.0, "{cap}");
+        }
+        let (old, _dir) = load_text(r#"{ "audioOutput": { "volumeDb": -3 } }"#);
+        assert_eq!(old.audio_output.cache_cap_gb, 20.0);
     }
 
     #[test]

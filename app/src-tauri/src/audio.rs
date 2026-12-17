@@ -48,6 +48,7 @@ pub trait EngineControl: Send + Sync {
     fn set_ltc_slots(&self, slots: Vec<Option<LtcSlot>>);
     fn set_loop(&self, range: Option<LoopRange>);
     fn take_levels(&self) -> Vec<SlotLevels>;
+    fn clear_cache(&self) -> std::io::Result<u64>;
 }
 
 impl EngineControl for Engine {
@@ -122,6 +123,13 @@ impl EngineControl for Engine {
     }
     fn take_levels(&self) -> Vec<SlotLevels> {
         Engine::take_levels(self)
+    }
+    // Until the engine keeps its own cache (plan 17), there is none to clear.
+    fn clear_cache(&self) -> std::io::Result<u64> {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "this engine keeps no cache",
+        ))
     }
 }
 
@@ -932,6 +940,17 @@ impl AudioHost {
         self.engine()
     }
 
+    /// The bytes removed from the long tracks' cache.
+    pub fn clear_cache(&self) -> std::io::Result<u64> {
+        let engine = self.engine().ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotConnected,
+                "the engine is not running",
+            )
+        })?;
+        engine.clear_cache()
+    }
+
     /// The peaks since the last read; none while the engine is not there.
     pub fn take_levels(&self) -> Vec<SlotLevels> {
         self.engine()
@@ -1250,6 +1269,13 @@ pub fn engine_set_loop(
         .map_err(|why| CommandError::new("invalid", why))
 }
 
+// Async: removing many GB of files takes a while.
+#[tauri::command(async)]
+pub fn engine_clear_cache(host: State<'_, AudioHost>) -> Result<u64, CommandError> {
+    host.clear_cache()
+        .map_err(|error| CommandError::new("io", error))
+}
+
 #[tauri::command]
 pub fn network_interfaces() -> Vec<NetworkInterfacePayload> {
     cuebo_engine::interfaces()
@@ -1464,6 +1490,10 @@ mod tests {
                 peaks: vec![0.5],
             }]
         }
+        fn clear_cache(&self) -> std::io::Result<u64> {
+            self.call("clear_cache");
+            Ok(4096)
+        }
     }
 
     fn osc_settings(destinations: serde_json::Value) -> Settings {
@@ -1647,6 +1677,15 @@ mod tests {
         assert_eq!(levels[0].peaks, [0.5]);
         host.shutdown();
         assert!(host.take_levels().is_empty());
+    }
+
+    #[test]
+    fn the_cache_is_cleared_by_the_engine_and_not_once_it_is_gone() {
+        let (host, fake) = host();
+        assert_eq!(host.clear_cache().unwrap(), 4096);
+        assert!(fake.calls().contains(&"clear_cache".to_string()));
+        host.shutdown();
+        assert!(host.clear_cache().is_err());
     }
 
     fn host() -> (AudioHost, Arc<Fake>) {

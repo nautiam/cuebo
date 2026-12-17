@@ -464,7 +464,7 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   by someone else could make the computer log in to a server of their choosing. Undoing
   a relink does not bring such a path back as readable.
 - The app window loads only its own bundled files (a strict Content-Security-Policy; the
-  video server's address is the one addition, for video). Beyond 41 of Cuebo's 43 commands
+  video server's address is the one addition, for video). Beyond 42 of Cuebo's 44 commands
   it may only listen to window events, set the window title, close the window, and show the
   open and save dialogs. The video window may only listen to events and call its own two
   commands (its state and full screen); it can change nothing in the project.
