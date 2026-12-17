@@ -1231,7 +1231,7 @@ fn load_music(
     rate: u32,
     cancel: &AtomicBool,
     caching: &Caching,
-    progress: &mut dyn FnMut(f32),
+    progress: &mut (dyn FnMut(f32) + Send),
 ) -> Result<(Music, MediaInfo), MediaError> {
     let config = &caching.config;
     let mut unsized_file = false;
@@ -1266,8 +1266,8 @@ fn load_music(
             pcm_cache::duration_text(config.in_memory_max_seconds)
         ))
     };
-    let (media, info) =
-        loader(&source.path, &source.ltc, rate, cancel).map_err(|error| match error {
+    let (media, info) = at_low_priority(|| loader(&source.path, &source.ltc, rate, cancel))
+        .map_err(|error| match error {
             MediaError::Unsupported(reason)
                 if unsized_file && reason.starts_with("longer than") =>
             {
@@ -1300,6 +1300,26 @@ fn wait_for_blocks(stream: &BlockStream, position: i64, newer: impl Fn() -> bool
     true
 }
 
+/// Runs `work` at low priority, on a thread of its own: a thread starts at the priority of the
+/// one that starts it, so the readers of the music must start from a thread at normal priority.
+fn at_low_priority<T: Send>(
+    work: impl FnOnce() -> Result<T, MediaError> + Send,
+) -> Result<T, MediaError> {
+    thread::scope(|scope| {
+        let worker = thread::Builder::new()
+            .name("cuebo-decode".into())
+            .spawn_scoped(scope, || {
+                // A refusal leaves it at normal priority, which is no harm.
+                let _ = set_current_thread_priority(ThreadPriority::Min);
+                work()
+            })
+            .map_err(|error| MediaError::Io(error.to_string()))?;
+        worker
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
 /// `frames` at the engine's rate, for the room the cache needs.
 fn stream_music(
     source: &Source,
@@ -1307,7 +1327,7 @@ fn stream_music(
     frames: u64,
     cancel: &AtomicBool,
     caching: &Caching,
-    progress: &mut dyn FnMut(f32),
+    progress: &mut (dyn FnMut(f32) + Send),
 ) -> Result<BlockStream, MediaError> {
     let (config, public) = (&caching.config, &caching.public);
     let key = CacheKey::of(&source.path, &source.ltc, rate)?;
@@ -1321,13 +1341,15 @@ fn stream_music(
                 // Errors are kept for the status by `trim`, here and below.
                 let _ = public.trim(dir, cap.saturating_sub(pcm_cache::bytes_for(frames)));
                 let building = public.streams.building();
-                let build = |progress: &mut dyn FnMut(f32)| {
-                    let run = Build {
-                        cancel,
-                        throttled: &caching.playing,
-                        progress,
-                    };
-                    pcm_cache::build(config, &key, run)
+                let build = |progress: &mut (dyn FnMut(f32) + Send)| {
+                    at_low_priority(|| {
+                        let run = Build {
+                            cancel,
+                            throttled: &caching.playing,
+                            progress,
+                        };
+                        pcm_cache::build(config, &key, run)
+                    })
                 };
                 let made = match build(progress) {
                     // Room the least used caches can give, under the cap or not.
@@ -1582,6 +1604,8 @@ struct Control {
     loading: Option<Loading>,
     /// A dropped next track's cache, left to finish: a load of it or the next Next takes it.
     background: Option<Loading>,
+    /// How far it was, shown again once a track takes it.
+    background_progress: Option<f32>,
     load_ids: u64,
     waiting_play: Option<u64>,
     cache: Option<Cached>,
@@ -1673,6 +1697,7 @@ impl Control {
             seek: None,
             loading: None,
             background: None,
+            background_progress: None,
             load_ids: 0,
             waiting_play: None,
             cache: None,
@@ -1737,8 +1762,9 @@ impl Control {
 
     fn shut_down(&mut self) {
         self.cancel_loading();
-        self.cancel_background();
+        // After the next track is dropped: that leaves its build in the background.
         self.drop_next();
+        self.cancel_background();
         self.spare = None;
         self.mtc = None;
         self.hold();
@@ -2659,18 +2685,29 @@ impl Control {
         if let Some(loading) = self.next.as_mut().and_then(|next| next.loading.take()) {
             self.keep_background(loading);
         }
-        self.loading = self.adopt(&source).or_else(|| self.spawn_loading(source));
+        self.loading = match self.adopt(&source) {
+            Some(loading) => {
+                let track_id = self.spec.as_ref().map(|spec| spec.id.clone());
+                self.show_background_progress(&loading, track_id);
+                Some(loading)
+            }
+            None => self.spawn_loading(source),
+        };
+    }
+
+    fn show_background_progress(&mut self, loading: &Loading, track_id: Option<String>) {
+        let progress = self.background_progress.take();
+        if let Some((progress, track_id)) = progress.zip(track_id) {
+            self.preparing = Some((loading.id, Preparing { track_id, progress }));
+        }
     }
 
     /// A cache build thrown away costs minutes, so it goes on until no track wants it.
     fn keep_background(&mut self, loading: Loading) {
-        if self
+        self.background_progress = self
             .preparing
-            .as_ref()
-            .is_some_and(|(id, _)| *id == loading.id)
-        {
-            self.preparing = None;
-        }
+            .take_if(|(id, _)| *id == loading.id)
+            .map(|(_, preparing)| preparing.progress);
         if let Some(old) = self.background.replace(loading) {
             old.cancel.store(true, Ordering::Relaxed);
         }
@@ -2683,6 +2720,7 @@ impl Control {
     }
 
     fn cancel_background(&mut self) {
+        self.background_progress = None;
         if let Some(loading) = self.background.take() {
             loading.cancel.store(true, Ordering::Relaxed);
         }
@@ -2698,8 +2736,6 @@ impl Control {
         let started = thread::Builder::new()
             .name("cuebo-load".into())
             .spawn(move || {
-                // A decode or a cache build must leave the CPU to the music; a refusal is no harm.
-                let _ = set_current_thread_priority(ThreadPriority::Min);
                 let mut progress = |progress| {
                     let _ = messages.send(Message::Preparing { id, progress });
                 };
@@ -2910,11 +2946,12 @@ impl Control {
     fn refresh_next(&mut self) {
         let rate = self.engine_rate;
         self.spare.take_if(|spare| spare.engine_rate != rate);
-        if let Some(loading) = self
+        if self
             .background
-            .take_if(|loading| loading.engine_rate != rate)
+            .as_ref()
+            .is_some_and(|loading| loading.engine_rate != rate)
         {
-            loading.cancel.store(true, Ordering::Relaxed);
+            self.cancel_background();
         }
         let kept = self
             .next
@@ -2963,7 +3000,12 @@ impl Control {
             .background
             .take_if(|loading| loading.source == source && loading.engine_rate == rate)
         {
-            next.loading = Some(loading);
+            let track_id = Some(next.spec.id.clone());
+            self.show_background_progress(&loading, track_id);
+            if let Some(next) = self.next.as_mut() {
+                next.loading = Some(loading);
+            }
+            self.publish_status();
             return;
         }
         if self.loading.is_some() && spare.is_none() {

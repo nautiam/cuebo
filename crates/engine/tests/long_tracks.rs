@@ -1036,3 +1036,134 @@ fn a_seek_dropped_while_chasing_leaves_the_waits_after_it() {
         sent.elapsed()
     );
 }
+
+/// Field 19 of a thread's stat line.
+#[cfg(target_os = "linux")]
+fn nice_in(stat: &str) -> i32 {
+    let after_name = &stat[stat.rfind(')').unwrap() + 2..];
+    after_name.split(' ').nth(16).unwrap().parse().unwrap()
+}
+
+#[cfg(target_os = "linux")]
+fn nice_of_threads(name: &str) -> Vec<i32> {
+    std::fs::read_dir("/proc/self/task")
+        .unwrap()
+        .filter_map(|task| {
+            let dir = task.ok()?.path();
+            let comm = std::fs::read_to_string(dir.join("comm")).ok()?;
+            let stat = std::fs::read_to_string(dir.join("stat")).ok()?;
+            (comm.trim() == name).then(|| nice_in(&stat))
+        })
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_reader_of_a_playing_cache_keeps_normal_priority() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let long = wav(dir.path(), "long.wav", 2.0);
+    let (engine, _) = start(config(&cache));
+    engine.load(1, Some(spec("a", &long, 2.0)));
+    engine.play(2);
+    playing_past(&engine, 2, 0);
+    let normal = nice_in(&std::fs::read_to_string("/proc/thread-self/stat").unwrap());
+    let readers = nice_of_threads("cuebo-stream");
+    assert!(!readers.is_empty());
+    assert!(readers.iter().all(|&nice| nice == normal), "{readers:?}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_cache_is_made_at_low_priority() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let playing = wav(dir.path(), "playing.wav", 10.0);
+    let next = wav(dir.path(), "next.wav", 4.0);
+    let (engine, events) = start(StreamConfig {
+        write_bytes_per_second: 200_000,
+        ..config(&cache)
+    });
+    engine.load(1, Some(spec("a", &playing, 10.0)));
+    engine.play(2);
+    playing_past(&engine, 2, 0);
+    engine.set_next(Some(spec("x", &next, 4.0)), EndAction::PlayNext);
+    wait_for("x being made", || {
+        preparing(&events).iter().any(|p| p.track_id == "x")
+    });
+    let normal = nice_in(&std::fs::read_to_string("/proc/thread-self/stat").unwrap());
+    let makers = nice_of_threads("cuebo-decode");
+    assert!(!makers.is_empty());
+    assert!(makers.iter().all(|&nice| nice > normal), "{makers:?}");
+}
+
+#[test]
+fn a_next_tracks_cache_being_made_stops_when_the_engine_does() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let playing = wav(dir.path(), "playing.wav", 10.0);
+    let next = wav(dir.path(), "next.wav", 4.0);
+    let (engine, events) = start(StreamConfig {
+        write_bytes_per_second: 200_000,
+        ..config(&cache)
+    });
+    engine.load(1, Some(spec("a", &playing, 10.0)));
+    engine.play(2);
+    playing_past(&engine, 2, 0);
+    engine.set_next(Some(spec("x", &next, 4.0)), EndAction::PlayNext);
+    wait_for("x being made", || {
+        preparing(&events).iter().any(|p| p.track_id == "x")
+    });
+    let made = caches(&cache);
+    drop(engine);
+    let temps = || {
+        std::fs::read_dir(&cache)
+            .unwrap()
+            .filter(|e| {
+                e.as_ref()
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .ends_with(".tmp")
+            })
+            .count()
+    };
+    wait_for("the temp file gone", || temps() == 0);
+    assert_eq!(caches(&cache), made);
+}
+
+#[test]
+fn a_build_taken_back_by_a_load_keeps_showing_its_progress() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let playing = wav(dir.path(), "playing.wav", 10.0);
+    let next = wav(dir.path(), "next.wav", 4.0);
+    let (engine, events) = start(StreamConfig {
+        write_bytes_per_second: 200_000,
+        ..config(&cache)
+    });
+    engine.load(1, Some(spec("a", &playing, 10.0)));
+    engine.play(2);
+    playing_past(&engine, 2, 0);
+    engine.set_next(Some(spec("x", &next, 4.0)), EndAction::PlayNext);
+    wait_for("x a fifth made", || {
+        progress_of(&preparing(&events), "x")
+            .iter()
+            .any(|&p| p >= 0.2)
+    });
+    let before = events.lock().unwrap().len();
+    engine.load(3, Some(spec("x", &next, 4.0)));
+    wait_for("x's cache", || {
+        engine.status().preparing.is_none() && caches(&cache).len() == 2
+    });
+    let told: Vec<bool> = events.lock().unwrap()[before..]
+        .iter()
+        .filter_map(|event| match event {
+            EngineEvent::Status(status) => Some(status.preparing.is_some()),
+            EngineEvent::Transport(_) => None,
+        })
+        .collect();
+    // Shown until the cache is made, never gone in between.
+    let first_gone = told.iter().position(|&shown| !shown).unwrap();
+    assert!(told[first_gone..].iter().all(|&shown| !shown), "{told:?}");
+}
