@@ -416,7 +416,8 @@ same times (the same click track with a flash, for a video). Turn **Mute** off i
   flash of the picture, within one frame. Write down any file whose sound is late (an `mp4`
   without an edit list can be 20 to 45 ms late).
 - [ ] **Changing it while playing.** Open Media Line-Up and, while the track plays, drag the
-  bar of Media 2, drag its **Volume** from 0 dB to −∞ and back, and click **Mute** on and off.
+  bar of Media 2, drag its slider (*Volume of Media 2*) from 0 dB to −∞ and back, and click
+  **M** (*Mute Media 2*) on and off.
   Expected: no click, crackle or gap in the music or in Media 2; the playhead and the LTC do
   not jump; each drag and each click is one undo step.
 - [ ] **Three long files on a spinning disk.** Put the project and three files of an hour or

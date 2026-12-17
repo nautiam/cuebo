@@ -16,10 +16,16 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   send Track Audio. The sound of an mp4, m4v or mov is read when it is AAC-LC (mono, stereo)
   or PCM; otherwise the video plays without sound and the slot says *Can't read the audio in
   this file*. The main slot is still required.
-- **Volume** for each slot, from −∞ (−60 dB) to 0 dB, and **Mute** for Media 2 and Media 3.
-  The music's **Volume** is set in the track dialog only; Media 2 and Media 3 have **Volume**
-  and **Mute** in the track dialog and on their lanes in Media Line-Up, one undo step for each
-  change. Show Mode locks them. There is no limiter.
+- A volume slider for each slot, from −∞ (−60 dB) to 0 dB, and **Mute** for Media 2 and
+  Media 3. The music's slider (*Volume of the main file*) is in the track dialog only; Media 2
+  and Media 3 have theirs (*Volume of Media 2*) and **Mute** in the track dialog, and a slider
+  and **M** (*Mute Media 2*) on their lanes in Media Line-Up, one undo step for each change.
+  Show Mode locks them. There is no limiter.
+- Media 2 and Media 3 start loading once the music is in and never hold up Play: a slot
+  still preparing (*Preparing… n%*) is silent, then comes in at the right place. A change of
+  volume or **Mute** while playing ramps over 10 ms; a new offset fades the slot out and back
+  in at its new place; none of them loads the track again. The level meters of slot 1 include
+  Media 2 and Media 3.
 - Media Line-Up draws the waveform of a slot with sound.
 - Project file version 8: `gainDb` and `muted` on every media reference. A video in Media 2 or
   Media 3 of an older project opens muted, so the show sounds as before.

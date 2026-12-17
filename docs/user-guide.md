@@ -138,14 +138,14 @@ track dialog:
 | Field | Notes |
 |---|---|
 | **Name** | |
-| **Audio file** | **Choose File…** points the track at another file. **Volume** sets its level, from −∞ to 0 dB (see [Media 2 and Media 3 on a track](#media-2-and-media-3-on-a-track)). |
+| **Audio file** | **Choose File…** points the track at another file. A slider, *Volume of the main file*, sets its level, from −∞ to 0 dB (see [Media 2 and Media 3 on a track](#media-2-and-media-3-on-a-track)). |
 | **Colour** | The colour of the track's marker and waveform. |
 | **Frame rate** | 24, 25, 29.97 drop-frame or 30. |
 | **Offset** | The timecode of the first sample of the audio, written `HH:MM:SS:FF`. |
 | **Pre-roll (seconds)** | 0 to 3600. |
 | **LTC in the file** | *None*, or *Channel n* when the file carries LTC. **Read LTC…** opens [the LTC dialog](#files-with-ltc-already-in-them); **Use this channel as music again** puts the channel back into the music. |
 | **When a track ends** | *As in Settings* (and the choice it stands for), *Stop*, *Play the next track* or *Go to the next track and wait*. See [When a track ends](#when-a-track-ends). |
-| **Media 2**, **Media 3** | An audio or a video file, its **Offset (seconds)**, **Volume**, **Mute** and **Show**. See [Media 2 and Media 3 on a track](#media-2-and-media-3-on-a-track). |
+| **Media 2**, **Media 3** | An audio or a video file, its **Offset (seconds)**, a volume slider, **Mute** and, for a video, **Show**. See [Media 2 and Media 3 on a track](#media-2-and-media-3-on-a-track). |
 
 **Delete Track** is at the bottom of the same dialog and asks before it deletes.
 **Duplicate Track** adds a copy of the track, with its cues, right after it and opens the
@@ -921,11 +921,14 @@ Each takes an audio file (`wav`, `mp3`, `flac`, `m4a`, `aac`, `ogg`) or a video 
   later than the music, a negative one starts it earlier, inside the file. It moves the
   picture and the sound together. A number past an hour is held at 3600 or −3600; a text that
   is not a number turns the field red and **Done** waits for a good one;
-- **Volume**, from −∞ (−60 dB, silent) to 0 dB, in steps of 0.5 dB; 0 dB at first;
+- a volume slider, *Volume of Media 2* (or 3), from −∞ (−60 dB, off) to 0 dB, in steps of
+  0.5 dB, 0 dB at first; the value is shown next to it, such as `−6 dB` or `−∞`;
 - **Mute**, which turns the sound of the slot off and keeps its volume;
-- **Show**: with it off, the slot's video is not shown. It does not change the sound.
+- **Show**, for a video file only: with it off, the slot's video is not shown. It does not
+  change the sound.
 
-The music has a **Volume** of its own too, from −∞ to 0 dB, but no **Mute**.
+The music has a volume slider of its own too, *Volume of the main file*, from −∞ to 0 dB,
+but no **Mute**.
 
 Like the other fields of the dialog, they apply when you press **Done**, as one undo step.
 Show Mode locks them.
@@ -935,15 +938,26 @@ by the slot's offset; before the slot starts and after its file ends, the slot i
 three are added together into *Track Audio* and go where the
 [channels](#audio-output) send Track Audio. A slot has no channels of its own. Nothing holds
 the sum down: three loud files together can pass 0 dBFS and clip. Watch the
-[level meters](#level-meters) and lower a **Volume** when a meter turns red.
+[level meters](#level-meters) and lower a volume when a meter turns red.
 
-- The sound of a slot is first read into a cache on disk, whatever its length. While a slot
-  is being read, the slot shows how far it is, **Play** still works, and the slot is silent
-  until it is ready; then it comes in at the right place.
+- The sound of a slot is read once the music of the track is in, and never holds **Play**
+  back. It is read into a cache on disk whatever its length, as a track longer than 90
+  minutes is (a file that does not give its length, or a computer with no data folder, keeps
+  it in memory). While a slot is being read it says *Preparing… 42%*, in the track dialog and
+  in Media Line-Up, and it is silent; once it is ready it comes in at the right place, also
+  in the middle of playing. Like a track, a slot is at most 4 hours long.
+- A change of volume, of **Mute** or of offset while playing does not load the track again.
+  A new volume or **Mute** ramps in over 10 ms, so it does not click. A new offset fades the
+  slot out, moves it, and fades it back in at its new place, instead of jumping.
+- If the disk does not give the music of a slot in time, only that slot is silent for a
+  moment; the playhead and the LTC do not move, and the bar says *Music dropped out: the disk
+  could not keep up*, as for the music of the track.
+- The [level meters](#level-meters) of slot 1 measure the sum, Media 2 and Media 3 included.
 - Cuebo reads the sound of a video in `mp4`, `m4v` and `mov` when it is AAC-LC (mono or
   stereo) or PCM. In any other case, such as a `webm` file, or AAC with more than two
-  channels, the video still plays, without sound, and the slot says *Can't read the audio in
-  this file*.
+  channels, the video still plays, without sound, the track plays as usual, and the slot
+  says *Can't read the audio in this file*. A slot whose sound cannot be read for another
+  reason (a damaged file, more than 4 hours) says the same.
 - A project saved before this version that has a video in Media 2 or Media 3 opens with that
   slot muted, so that it sounds as it did: turn **Mute** off to hear it. A file put in a slot
   from now on is not muted.
@@ -962,7 +976,7 @@ the picture to a video in Media 3. Against the music:
 
 A video that is not found when the project opens gets the same warning as missing music in
 the track list, with the label *Locate the missing files for …*. The dialog it opens names each
-missing file with **Locate Media 2…** or **Locate Media 3…**; the offset, **Volume**,
+missing file with **Locate Media 2…** or **Locate Media 3…**; the offset, the volume,
 **Mute** and **Show** of the slot stay as they were. Choosing the same file again with
 **Choose File…** in the track dialog finds it too. Until then Cuebo does not read the old
 path, and the video area says *Video file not found*. The file of each slot, its offset,
@@ -982,7 +996,8 @@ track that has a file: a bar from where the slot starts to where it ends, with t
 the file name. A slot with sound Cuebo can read draws its waveform in the bar; a video
 without readable sound keeps a plain bar. A hidden slot keeps its lane, drawn faint. A file
 whose length Cuebo could not read (yet) has a faint bar that runs to the end of the track; it
-can still be dragged. Each lane also has the slot's **Volume** and **Mute**.
+can still be dragged. Each lane also has the slot's volume slider and an **M** button (*Mute
+Media 2*), and says *Preparing… n%* or *Can't read the audio in this file* when that is so.
 
 - Drag a bar sideways to move its slot, picture and sound together. The offset lands on a
   frame of the track; hold Shift for steps of one millisecond. A move of less than 3 pixels
@@ -993,7 +1008,7 @@ can still be dragged. Each lane also has the slot's **Volume** and **Mute**.
 - Choosing another track, turning Media Line-Up off or turning Show Mode on during a drag ends
   it, and nothing is changed. In Show Mode the bars cannot be dragged.
 - A drag on a bar neither moves the playhead nor changes the cue selection.
-- Dragging **Volume** and letting go is one undo step, and so is a click on **Mute**. Both
+- Dragging the volume and letting go is one undo step, and so is a click on **M**. Both
   change the sound at once, while playing too, without a click or a gap. Show Mode locks
   them, as it locks the bars.
 
