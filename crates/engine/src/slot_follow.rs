@@ -98,7 +98,7 @@ impl FollowStats {
             // The reader resets it at any time: a plain store could undo that.
             let _ = self
                 .least_lead
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |seen| {
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |seen| {
                     (lead < f64::from_bits(seen)).then_some(lead.to_bits())
                 });
             if lead < 0.0 {
