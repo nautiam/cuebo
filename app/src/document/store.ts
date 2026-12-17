@@ -1,5 +1,5 @@
 import { create, type StoreApi } from "zustand";
-import type { EndOfTrack } from "../backend/port";
+import type { EndOfTrack, VideoSlot } from "../backend/port";
 import { applyImport, type ImportMapping, type ImportResult } from "../exchange/importMap";
 import { editsLocked } from "../show/showMode";
 import * as cues from "./cues";
@@ -38,6 +38,9 @@ interface DocumentState {
   renameTrack(id: string, name: string): void;
   setTrackColor(id: string, color: string): void;
   setTrackMedia(id: string, mediaPath: string | null): void;
+  setVideoSlot(id: string, slot: VideoSlot, path: string | null): void;
+  setVideoOffset(id: string, slot: VideoSlot, seconds: number): void;
+  setVideoHidden(id: string, slot: VideoSlot, hidden: boolean): void;
   moveTrack(id: string, toIndex: number): void;
   removeTrack(id: string): void;
   setTrackTiming(id: string, timing: tracks.TrackTiming): void;
@@ -139,6 +142,9 @@ const REFUSED = {
   renameTrack: () => undefined,
   setTrackColor: () => undefined,
   setTrackMedia: () => undefined,
+  setVideoSlot: () => undefined,
+  setVideoOffset: () => undefined,
+  setVideoHidden: () => undefined,
   moveTrack: () => undefined,
   removeTrack: () => undefined,
   setTrackTiming: () => undefined,
@@ -250,6 +256,12 @@ function build(set: SetState, get: () => DocumentState): DocumentState {
     renameTrack: (id, name) => edit((document) => tracks.renameTrack(document, id, name)),
     setTrackColor: (id, color) => edit((document) => tracks.setTrackColor(document, id, color)),
     setTrackMedia: (id, path) => edit((document) => tracks.setTrackMedia(document, id, path)),
+    setVideoSlot: (id, slot, path) =>
+      edit((document) => tracks.setVideoSlot(document, id, slot, path)),
+    setVideoOffset: (id, slot, seconds) =>
+      edit((document) => tracks.setVideoOffset(document, id, slot, seconds)),
+    setVideoHidden: (id, slot, hidden) =>
+      edit((document) => tracks.setVideoHidden(document, id, slot, hidden)),
     moveTrack: (id, toIndex) => edit((document) => tracks.moveTrack(document, id, toIndex)),
     removeTrack: (id) => edit((document) => tracks.removeTrack(document, id)),
     setTrackTiming: (id, timing) => edit((document) => tracks.setTrackTiming(document, id, timing)),
