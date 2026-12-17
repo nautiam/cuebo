@@ -28,6 +28,13 @@ import { useEngineStatus } from "../transport/engineStatus";
 import { useSelectedTrackTiming, useTransportState } from "../transport/hooks";
 import { loopPlays, useLoops } from "../transport/loop";
 import type { TransportState } from "../transport/port";
+import {
+  currentVolumeDb,
+  formatVolumeDb,
+  SILENT_DB,
+  saveVolume,
+  useLiveVolume,
+} from "../transport/volume";
 import { defaultRouting, routingFor } from "./AudioSettings";
 import { useTimecodeInProblem } from "./timecodeInText";
 import "./transport.css";
@@ -266,35 +273,32 @@ function TimecodeInNotice() {
   );
 }
 
-const MUTED_DB = -60;
-
 // While a slider is held, the engine hears every step; the settings file is written on release.
+// OUT shares its level with OSC, so the last one to move it wins.
 function Levels() {
   const { t } = useTranslation();
   const { backend } = useServices();
   const saved = useSettings((state) => state.settings);
-  const [dragging, setDragging] = useState<{ volumeDb?: number; ltcLevelDb?: number }>({});
-  const volumeDb = dragging.volumeDb ?? saved.audioOutput.volumeDb;
+  const live = useLiveVolume((state) => state.db);
+  const [dragging, setDragging] = useState<{ ltcLevelDb?: number }>({});
+  const volumeDb = live ?? saved.audioOutput.volumeDb;
   const ltcLevelDb = dragging.ltcLevelDb ?? saved.timecode.ltc.levelDb;
   const ltcMuted = saved.timecode.ltc.muted;
   const oscMuted = saved.osc.muted;
   const off = !backend.audio;
 
   const tell = (levels: EngineLevels) => backend.audio?.setLevels(levels);
-  const dragTo = (patch: { volumeDb?: number; ltcLevelDb?: number }) => {
-    const next = { ...dragging, ...patch };
-    setDragging(next);
-    tell({
-      volumeDb: next.volumeDb ?? volumeDb,
-      ltcLevelDb: next.ltcLevelDb ?? ltcLevelDb,
-      ltcMuted,
-    });
+  const dragLtc = (ltcLevel: number) => {
+    setDragging({ ltcLevelDb: ltcLevel });
+    tell({ volumeDb: currentVolumeDb(), ltcLevelDb: ltcLevel, ltcMuted });
+  };
+  const dragVolume = (db: number) => {
+    useLiveVolume.setState({ db });
+    tell({ volumeDb: db, ltcLevelDb, ltcMuted });
   };
   const release = () => {
+    saveVolume();
     const { settings } = useSettings.getState();
-    if (dragging.volumeDb !== undefined && dragging.volumeDb !== settings.audioOutput.volumeDb) {
-      void updateSection("audioOutput", { volumeDb: dragging.volumeDb });
-    }
     const ltc = settings.timecode.ltc;
     if (dragging.ltcLevelDb !== undefined && dragging.ltcLevelDb !== ltc.levelDb) {
       void updateSection("timecode", { ltc: { ...ltc, levelDb: dragging.ltcLevelDb } });
@@ -302,7 +306,7 @@ function Levels() {
     setDragging({});
   };
   const releaseOn = { onPointerUp: release, onKeyUp: release, onBlur: release };
-  const db = (value: number) => t("transport.db", { value });
+  const db = (value: number) => t("transport.db", { value: formatVolumeDb(value) });
 
   return (
     <div className="transport-levels">
@@ -311,16 +315,16 @@ function Levels() {
         <input
           type="range"
           aria-label={t("transport.volume")}
-          min={MUTED_DB}
+          min={SILENT_DB}
           max={0}
           step={1}
           value={volumeDb}
           disabled={off}
-          onChange={(event) => dragTo({ volumeDb: Number(event.target.value) })}
+          onChange={(event) => dragVolume(Number(event.target.value))}
           {...releaseOn}
         />
         <span className="transport-level-db tabular">
-          {volumeDb <= MUTED_DB ? t("transport.volumeOff") : db(volumeDb)}
+          {volumeDb <= SILENT_DB ? t("transport.volumeOff") : db(volumeDb)}
         </span>
       </label>
       <label className="transport-level">
@@ -333,7 +337,7 @@ function Levels() {
           step={1}
           value={ltcLevelDb}
           disabled={off}
-          onChange={(event) => dragTo({ ltcLevelDb: Number(event.target.value) })}
+          onChange={(event) => dragLtc(Number(event.target.value))}
           {...releaseOn}
         />
         <span className="transport-level-db tabular">{db(ltcLevelDb)}</span>
@@ -348,6 +352,7 @@ function Levels() {
         onClick={() => {
           const ltc = useSettings.getState().settings.timecode.ltc;
           const muted = !ltc.muted;
+          saveVolume();
           void updateSection("timecode", { ltc: { ...ltc, muted } });
           tell({ volumeDb, ltcLevelDb, ltcMuted: muted });
         }}

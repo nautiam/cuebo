@@ -10,6 +10,7 @@ import {
 import { useServices } from "../services";
 import { updateSection, updateSettings, useSettings } from "../settings/store";
 import { useEngineStatus } from "../transport/engineStatus";
+import { currentVolumeDb, saveVolume } from "../transport/volume";
 import { IntField } from "./IntField";
 import { samePort, TimecodeInGroup } from "./TimecodeInSettings";
 import "./settings.css";
@@ -91,12 +92,13 @@ export function TimecodeSettings() {
         type="button"
         className="button settings-restore"
         disabled={off}
-        onClick={() =>
+        onClick={() => {
+          saveVolume();
           void updateSettings({
             timecode: structuredClone(DEFAULT_SETTINGS.timecode),
             timecodeIn: structuredClone(DEFAULT_SETTINGS.timecodeIn),
-          })
-        }
+          });
+        }}
       >
         {t("settings.restore")}
       </button>
@@ -112,13 +114,14 @@ function LtcGroup({ off }: { off: boolean }) {
   const levelDb = dragging ?? ltc.levelDb;
   const tell = (ltcLevelDb: number, ltcMuted: boolean) =>
     audio?.setLevels({
-      volumeDb: useSettings.getState().settings.audioOutput.volumeDb,
+      volumeDb: currentVolumeDb(),
       ltcLevelDb,
       ltcMuted,
     });
   const release = () => {
     const saved = current().ltc;
     if (dragging !== null && dragging !== saved.levelDb) {
+      saveVolume();
       save({ ltc: { ...saved, levelDb: dragging } });
     }
     setDragging(null);
@@ -155,6 +158,7 @@ function LtcGroup({ off }: { off: boolean }) {
           disabled={off}
           onChange={(event) => {
             const muted = event.target.checked;
+            saveVolume();
             save({ ltc: { ...current().ltc, muted } });
             tell(levelDb, muted);
           }}

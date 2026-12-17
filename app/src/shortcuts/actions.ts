@@ -158,10 +158,15 @@ export function requestExport(): void {
   useUi.setState({ exportOpen: true });
 }
 
+export function showNoteOverlay(enabled: boolean): void {
+  const current = useSettings.getState().settings.video.notesOverlay;
+  if (current.enabled === enabled) return;
+  void updateSection("video", { notesOverlay: { ...current, enabled } });
+}
+
 /** Shows the cue notes over the video, or stops showing them. */
 export function toggleNoteOverlay(): void {
-  const current = useSettings.getState().settings.video.notesOverlay;
-  void updateSection("video", { notesOverlay: { ...current, enabled: !current.enabled } });
+  showNoteOverlay(!useSettings.getState().settings.video.notesOverlay.enabled);
 }
 
 // Keys that open or start an edit. Show Mode turns them off before they do anything at all,

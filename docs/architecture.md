@@ -34,7 +34,7 @@ The design this follows is the spec in
 | Part | Where | What it owns |
 |---|---|---|
 | Interface | `app/src` | Everything on screen, the project while it is open, undo. React 19, TypeScript, Zustand, i18next. |
-| Shell | `app/src-tauri` (crate `cuebo`) | The windows, the 46 commands, the settings file, the macOS menu, the video server. Tauri 2. |
+| Shell | `app/src-tauri` (crate `cuebo`) | The windows, the 47 commands, the settings file, the macOS menu, the video server. Tauri 2. |
 | `cuebo-project` | `crates/project` | The `.cuebo` file: model, rules, reading, writing, finding media. Cue type templates. Backup files and how many are kept. |
 | `cuebo-exchange` | `crates/exchange` | Reading and writing the CSV and TAB tables of import and export: text encodings, the separator, size limits. Knows nothing about cues. |
 | `cuebo-media` | `crates/media` | Decoding audio (Symphonia), reducing it to waveform peaks, finding LTC in a file, and choosing which channels are music. |
@@ -304,12 +304,20 @@ The state of the A–B loop is not timed (`app/src/osc/loopState.ts`): the inter
 with `osc_send_loop_state` on each change, at most once in 100 ms. The shell encodes
 `/cuebo/abloop/state` and keeps the last one, and gives it to the engine only while its box is
 ticked. The engine sends it at once through the same sockets as the cues, with their counts and
-Mute, and again when the sockets open anew or Mute is turned off.
+Mute, and again when the sockets open anew or Mute is turned off. The other status messages
+(playing, volume, chase) go the same way: the interface sends them with `osc_send_status`, at
+most once in 100 ms for each, and the shell keeps the last of each next to the loop's state.
+`osc_send_loop_state` is unchanged.
 
 OSC in is the shell's (`src-tauri/src/osc_in.rs`): a UDP socket on the interface and port of the settings, read into a
 buffer of 1024 bytes. A command that passes the checks leaves the shell as the event
 `osc://command` (`app/src/osc/commands.ts` listens), and the interface runs it as it runs a
 key, with its own sequence numbers. The engine takes no transport command from the network.
+`/cuebo/system/ping` and `/cuebo/system/version` never reach the interface: the shell answers
+them from the listening socket, to the source address and port, once they pass the checks,
+and neither Send OSC nor Mute OSC applies (`reply_of` in `osc_in.rs`). A packet gets one answer
+at most, so a bundle of questions cannot turn into a burst; a `version` with an argument is an
+answer, dropped, so that two Cuebos do not answer each other for ever.
 
 ## Video
 
@@ -444,7 +452,7 @@ untrusted input.
   start-up, so the shell adds exactly `http://127.0.0.1:<port>` to the policy then; the file
   itself has `media-src 'self'`.
 - **Few permissions.** Each command is declared in `src-tauri/build.rs`, so a window may call
-  only those its capability lists. Besides 44 of Cuebo's 46 commands, the main window may
+  only those its capability lists. Besides 45 of Cuebo's 47 commands, the main window may
   listen to events, set its title, close itself, and show the open and save dialogs
   (`src-tauri/capabilities/default.json`). It has no file-system, shell or network
   permission: every file access goes through a command with a fixed purpose.
@@ -491,7 +499,12 @@ untrusted input.
   cannot be the address and port that Cuebo listens on, and a packet from one of the
   sockets Cuebo sends from is dropped, so that it cannot hear itself. A socket bound to no
   interface is known by its port and an address of this computer. No command edits the
-  project, turns Show Mode on or off, or changes a setting.
+  project or turns Show Mode on or off; only the volume and the Notes Overlay change a
+  setting, and `/cuebo/project/save` only writes the project to the file it already has.
+  Only `ping` and `version` are answered, to the source address and port, after every check
+  (not sent by Cuebo, Allowed senders, 50 messages a second), with one answer for each
+  packet; an answer is never answered, and a source that is multicast, broadcast or port 0
+  gets none.
 - **Allowed senders is not authentication.** It compares the source IP address of a UDP
   packet, which another computer on the network can fake. Listening on a network interface
   is meant for a show network the user trusts.
