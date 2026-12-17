@@ -91,13 +91,33 @@ test("only the cues of the track are in", () => {
   expect(events(doc, 1).map((event) => event.text)).toEqual(["/b"]);
 });
 
-test("a cue of a hidden type is not sent, as it is not shown or exported", () => {
+test("a cue of a type hidden project wide is not sent, as it is not shown or exported", () => {
   const doc = project((d) => ({
     ...d,
+    cueTypeVisibility: "project",
     cueTypes: d.cueTypes.map((type, index) => (index === 1 ? { ...type, hidden: true } : type)),
     cues: [cueOf(d, "a", 10, 0, { osc: "/shown" }), cueOf(d, "b", 20, 1, { osc: "/hidden" })],
   }));
   expect(events(doc).map((event) => event.text)).toEqual(["/shown"]);
+});
+
+test("a cue of a type hidden on one track is still sent on another", () => {
+  const doc = project((d) => {
+    const hidden = d.cueTypes[1]?.id ?? "";
+    return {
+      ...d,
+      tracks: d.tracks.map((track, index) =>
+        index === 0 ? { ...track, hiddenCueTypes: [hidden] } : track,
+      ),
+      cues: [
+        cueOf(d, "a", 10, 1, { osc: "/on a" }),
+        cueOf(d, "b", 20, 1, { osc: "/on b" }, 1),
+        cueOf(d, "c", 30, 0, { osc: "/shown on a" }),
+      ],
+    };
+  });
+  expect(events(doc, 0).map((event) => event.text)).toEqual(["/shown on a"]);
+  expect(events(doc, 1).map((event) => event.text)).toEqual(["/on b"]);
 });
 
 test("a locked type is still sent", () => {

@@ -214,7 +214,7 @@ test("the type for rows without one cannot be a hidden or locked type", async ()
   act(() => {
     const store = useDocument.getState();
     const [lighting, sound, video] = store.document.cueTypes;
-    store.setCueTypeHidden(lighting?.id ?? "", true);
+    store.setCueTypeShown(store.selectedTrackId, lighting?.id ?? "", false);
     store.setCueTypeLocked(sound?.id ?? "", true);
     expect(video).toBeDefined();
   });
@@ -236,7 +236,8 @@ test("with no type that can take cues, Import is off and says why", async () => 
   const app = await open(csv([["Time"], ["00:00:01:00"]]));
   act(() => {
     const store = useDocument.getState();
-    for (const type of store.document.cueTypes) store.setCueTypeHidden(type.id, true);
+    for (const type of store.document.cueTypes)
+      store.setCueTypeShown(store.selectedTrackId, type.id, false);
   });
   const dialog = await start(app);
   expect(dialog.getByText(/No cue type can take imported cues/)).toBeTruthy();

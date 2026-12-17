@@ -1,4 +1,5 @@
 import { fitsCell } from "../osc/syntax";
+import { hiddenTypeIds } from "./cueQueries";
 import { numberSeries } from "./cueText";
 import { checkCueTypeName, findCueTypeByName } from "./cueTypes";
 import { followerGaps, MAX_TRIGGER_DELAY_SECONDS, resolveFollowers } from "./followers";
@@ -334,8 +335,9 @@ export function pasteClip(
   const taken = new Set(
     doc.cues.filter((cue) => cue.trackId === trackId).map((cue) => `${cue.typeId}@${cue.frame}`),
   );
+  const hidden = new Set(hiddenTypeIds(doc, trackId));
   const listed = (type: CueType) =>
-    !type.locked && !type.hidden && (solo === null || solo.includes(type.id));
+    !type.locked && !hidden.has(type.id) && (solo === null || solo.includes(type.id));
   for (const item of clip.cues) {
     const frame = atFrame + frameAtRate(item.offsetFrames, clip.rate, track.frameRate);
     const current = { ...doc, cueTypes };

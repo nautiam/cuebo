@@ -2,6 +2,7 @@ import { ChevronDown, ChevronUp, Trash2 } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Modal } from "../components/Modal";
+import { isShown } from "../document/cueQueries";
 import { checkCueTypeName, type NameProblem } from "../document/cueTypes";
 import type { CueType } from "../document/model";
 import { useDocument } from "../document/store";
@@ -118,6 +119,12 @@ function TypeRow({ type, index, first, last, autoFocus, onDelete }: TypeRowProps
   const [text, setText] = useState(type.name);
   const [problem, setProblem] = useState<NameProblem | null>(null);
   const colour = useRef<HTMLInputElement>(null);
+  const trackId = useDocument((state) => state.selectedTrackId);
+  const shown = useDocument((state) => isShown(state.document, trackId, type.id));
+  // Per track, the box shows and sets the selected track; with none there is nothing to set.
+  const noTrack = useDocument(
+    (state) => state.document.cueTypeVisibility === "perTrack" && trackId === null,
+  );
 
   useEffect(() => {
     setText(type.name);
@@ -149,7 +156,7 @@ function TypeRow({ type, index, first, last, autoFocus, onDelete }: TypeRowProps
   };
 
   return (
-    <li className="cue-type-row" data-hidden={type.hidden ? "true" : undefined}>
+    <li className="cue-type-row" data-hidden={shown ? undefined : "true"}>
       <input
         ref={colour}
         key={type.color}
@@ -174,8 +181,9 @@ function TypeRow({ type, index, first, last, autoFocus, onDelete }: TypeRowProps
       <label className="cue-type-toggle">
         <input
           type="checkbox"
-          checked={!type.hidden}
-          onChange={(event) => store().setCueTypeHidden(type.id, !event.target.checked)}
+          checked={shown}
+          disabled={noTrack}
+          onChange={(event) => store().setCueTypeShown(trackId, type.id, event.target.checked)}
         />
         {t("cueTypes.shown")}
       </label>

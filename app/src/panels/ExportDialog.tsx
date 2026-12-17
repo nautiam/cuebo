@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 import { type BackendError, errorText, fileNameOf, joinPath } from "../backend/port";
 import { Modal } from "../components/Modal";
 import { useCueSession } from "../cues/session";
+import { isShown, shownOnAny } from "../document/cueQueries";
+import type { ProjectDocument } from "../document/model";
 import { useDocument } from "../document/store";
 import { type ExportOptions, exportFiles } from "../exchange/exportRows";
 import { useSession } from "../project/session";
@@ -56,19 +58,25 @@ function finishedFile(file: File, path: string) {
   });
 }
 
+// With no track chosen a type is shown as the project has it.
+function shownOnChosen(doc: ProjectDocument, trackIds: readonly string[], typeId: string) {
+  return trackIds.length === 0 ? isShown(doc, null, typeId) : shownOnAny(doc, trackIds, typeId);
+}
+
 function ExportForm() {
   const { t } = useTranslation();
   const { backend } = useServices();
   const doc = useDocument((state) => state.document);
   const path = useSession((state) => state.path);
+  // Every track starts chosen: a type starts chosen when one of them shows it.
   const [typeIds, setTypeIds] = useState<Set<string>>(() => {
     const solo = useCueSession.getState().solo;
+    const { document } = useDocument.getState();
+    const all = document.tracks.map((track) => track.id);
     return new Set(
-      useDocument
-        .getState()
-        .document.cueTypes.filter(
-          (type) => !type.hidden && (solo === null || solo.includes(type.id)),
-        )
+      document.cueTypes
+        .filter((type) => shownOnChosen(document, all, type.id))
+        .filter((type) => solo === null || solo.includes(type.id))
         .map((type) => type.id),
     );
   });
@@ -312,7 +320,9 @@ function ExportForm() {
                 checked={typeIds.has(type.id)}
                 onChange={(event) => setTypeIds(toggle(typeIds, type.id, event.target.checked))}
               />
-              {type.hidden ? t("export.hiddenType", { name: type.name }) : type.name}
+              {shownOnChosen(doc, [...trackIds], type.id)
+                ? type.name
+                : t("export.hiddenType", { name: type.name })}
             </label>
           ))}
         </fieldset>

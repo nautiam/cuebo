@@ -31,6 +31,7 @@ function track(id: string, frameRate: FrameRate = "30"): Track {
     ltcChannels: [],
     preRollSeconds: 0,
     endOfTrack: null,
+    hiddenCueTypes: [],
   };
 }
 
@@ -66,6 +67,7 @@ function doc(cues: Cue[] = [], more: Partial<ProjectDocument> = {}): ProjectDocu
       type("locked", "Pyro", { locked: true }),
     ],
     cues,
+    cueTypeVisibility: "project",
     ...more,
   };
 }
@@ -253,6 +255,19 @@ const blank = {
   osc: "",
   command: "",
 };
+
+test("per track, a paste skips only the types hidden on the track it lands on", () => {
+  const base = doc([cue("a", 0), cue("b", 10, "sound")], {
+    cueTypeVisibility: "perTrack",
+    tracks: [{ ...track("t1"), hiddenCueTypes: ["sound"] }, track("t2")],
+  });
+  const clip = clipFromCues(base, ["a", "b"]) as CueClip;
+  const onT1 = pasteClip(base, clip, "t1", 100, null, ids());
+  expect(onT1.skipped).toBe(1);
+  const onT2 = pasteClip(base, clip, "t2", 100, null, ids());
+  expect(onT2.doc.cues.slice(2).map((c) => c.typeId)).toEqual(["light", "sound"]);
+  expect(onT2.skipped).toBe(0);
+});
 
 test("pasting into a hidden type or one left out of solo is skipped and counted", () => {
   const base = doc([cue("a", 0), cue("b", 10, "sound")], {

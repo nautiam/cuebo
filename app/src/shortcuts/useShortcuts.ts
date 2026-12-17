@@ -3,11 +3,29 @@ import { useServices } from "../services";
 import { useSettings } from "../settings/store";
 import { runAction } from "./actions";
 import { effectiveKeymap } from "./bindings";
-import { allowsRepeat, matchAction } from "./keymap";
+import { type Action, allowsRepeat, matchAction } from "./keymap";
 import { isMac as onMac } from "./platform";
 
+/** The macOS menu items the page carries out; the others the system does itself. */
+export const MENU_ACTIONS: Readonly<Record<string, Action>> = {
+  editAllTracks: "editAllTracks",
+  togglePerTrackVisibility: "togglePerTrackVisibility",
+  resetToUsedTypes: "resetToUsedTypes",
+};
+
 export function useShortcuts(): void {
-  const { transport, lifecycle } = useServices();
+  const { transport, lifecycle, backend } = useServices();
+  useEffect(
+    () =>
+      backend.onMenuItem((id) => {
+        const action = MENU_ACTIONS[id];
+        // As a key would: a dialog keeps the window to itself.
+        if (action && !document.querySelector('[aria-modal="true"]')) {
+          runAction(action, { transport, lifecycle });
+        }
+      }),
+    [backend, transport, lifecycle],
+  );
   useEffect(() => {
     const isMac = onMac();
     let spaceTaken = false;

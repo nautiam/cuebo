@@ -153,7 +153,10 @@ test("a cue of a hidden type is not found, as it is not in the list", async () =
   const { transport, send } = await open();
   act(() => {
     const type = useDocument.getState().document.cueTypes[1];
-    if (type) useDocument.getState().setCueTypeHidden(type.id, true);
+    if (type)
+      useDocument
+        .getState()
+        .setCueTypeShown(useDocument.getState().selectedTrackId, type.id, false);
   });
   send({ command: "cueGoto", cue: "7" });
   expect(position(transport)).toBe(0);

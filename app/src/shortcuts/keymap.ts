@@ -16,6 +16,7 @@ export type Action =
   | "toggleReturnToStart"
   | "toggleShowMode"
   | "toggleVideoWindow"
+  | "toggleLineUp"
   | "newTrack"
   | "openProject"
   | "save"
@@ -23,6 +24,9 @@ export type Action =
   | "importCues"
   | "exportCues"
   | "editTrack"
+  | "editAllTracks"
+  | "togglePerTrackVisibility"
+  | "resetToUsedTypes"
   | "openSettings"
   | "openAudioSettings"
   | "undo"
@@ -78,6 +82,7 @@ export const DEFAULT_KEYMAP: Record<Action, string[]> = {
   toggleReturnToStart: ["R"],
   toggleShowMode: [],
   toggleVideoWindow: [],
+  toggleLineUp: ["Mod+L"],
   newTrack: ["Mod+N"],
   openProject: ["Mod+O"],
   save: ["Mod+S"],
@@ -85,6 +90,10 @@ export const DEFAULT_KEYMAP: Record<Action, string[]> = {
   importCues: ["Mod+Shift+I"],
   exportCues: ["Mod+Shift+E"],
   editTrack: ["Mod+E"],
+  // As in CuePoints, which names the command but gives it no key.
+  editAllTracks: [],
+  togglePerTrackVisibility: [],
+  resetToUsedTypes: [],
   openSettings: ["Mod+,"],
   // Mod+Shift+, as typed: Shift turns the comma into "<".
   openAudioSettings: ["Mod+<"],

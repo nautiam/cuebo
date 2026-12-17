@@ -8,6 +8,7 @@ import { shownTypes } from "../document/cueQueries";
 import { useDocument } from "../document/store";
 import { useServices } from "../services";
 import { useSettings } from "../settings/store";
+import { runAction } from "../shortcuts/actions";
 import { type DropSlot, keyLabel, slotKey } from "../shortcuts/bindings";
 import { useShowMode } from "../show/showMode";
 import "./cues.css";
@@ -17,9 +18,12 @@ const DROP_KEYS = 10;
 
 export function CueTypeBar() {
   const { t } = useTranslation();
-  const { transport } = useServices();
+  const services = useServices();
+  const { transport } = services;
   const doc = useDocument((state) => state.document);
+  const trackId = useDocument((state) => state.selectedTrackId);
   const locked = useShowMode((state) => state.on);
+  const perTrack = doc.cueTypeVisibility === "perTrack";
   const solo = useCueSession((state) => state.solo);
   const bindings = useSettings((state) => state.settings.shortcuts.bindings);
   const openDialog = (startNew: boolean) =>
@@ -32,6 +36,13 @@ export function CueTypeBar() {
         items={[
           [t("cueTypes.newType"), () => openDialog(true), locked],
           [t("cueTypes.edit"), () => openDialog(false), locked],
+          [
+            t("cueTypes.perTrack"),
+            () => runAction("togglePerTrackVisibility", services),
+            locked,
+            perTrack,
+          ],
+          [t("cueTypes.resetToUsed"), () => runAction("resetToUsedTypes", services), locked],
         ]}
       />
       {solo !== null ? (
@@ -46,7 +57,7 @@ export function CueTypeBar() {
         </button>
       ) : null}
       <div className="cue-chips">
-        {shownTypes(doc).map((type, index) => {
+        {shownTypes(doc, trackId).map((type, index) => {
           const slot = index < DROP_KEYS ? (`dropCue${index + 1}` as DropSlot) : null;
           const bound = slot ? slotKey(bindings, slot) : null;
           const key = bound === null ? undefined : bound;

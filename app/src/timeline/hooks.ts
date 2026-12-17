@@ -38,14 +38,19 @@ export function usePixelRatio(): number {
 export function trackPointer(
   onMove: (event: PointerEvent) => void,
   onEnd?: (event: PointerEvent) => void,
-): void {
-  const end = (event: PointerEvent) => {
+): () => void {
+  const stop = () => {
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", end);
     window.removeEventListener("pointercancel", end);
+  };
+  const end = (event: PointerEvent) => {
+    stop();
     onEnd?.(event);
   };
   window.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", end);
   window.addEventListener("pointercancel", end);
+  // Lets go without an end: for a drag whose owner is gone.
+  return stop;
 }

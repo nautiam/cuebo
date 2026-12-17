@@ -122,7 +122,7 @@ test("number keys drop on the first ten shown types", async () => {
   const doc = await open(() => []);
   act(() => {
     for (const name of ["Eight", "Nine", "Ten", "Eleven"]) store().addCueType(name);
-    store().setCueTypeHidden(doc.cueTypes[0]?.id ?? "", true);
+    store().setCueTypeShown(store().selectedTrackId, doc.cueTypes[0]?.id ?? "", false);
   });
   const types = store().document.cueTypes;
   seekFrame(30);
@@ -130,6 +130,26 @@ test("number keys drop on the first ten shown types", async () => {
   run("dropCue10");
   const dropped = store().document.cues.map((cue) => cue.typeId);
   expect(dropped).toEqual([types[1]?.id, types[10]?.id]);
+});
+
+test("number keys follow the types shown on the selected track", async () => {
+  const doc = await open(() => [], 2);
+  const [first, second] = doc.tracks.map((track) => track.id);
+  const types = doc.cueTypes.map((type) => type.id);
+  act(() => {
+    store().selectTrack(first ?? "");
+    store().setCueTypeShown(first ?? "", types[0] ?? "", false);
+  });
+  seekFrame(30);
+  run("dropCue1");
+  act(() => store().selectTrack(second ?? ""));
+  seekFrame(30);
+  run("dropCue1");
+  const dropped = store().document.cues.map((cue) => [cue.trackId, cue.typeId]);
+  expect(dropped).toEqual([
+    [first, types[1]],
+    [second, types[0]],
+  ]);
 });
 
 test("Delete removes the selected cues, except locked ones", async () => {
@@ -150,7 +170,7 @@ test("Mod+A selects every listed cue of the track, not hidden ones", async () =>
     ],
     2,
   );
-  act(() => store().setCueTypeHidden(doc.cueTypes[2]?.id ?? "", true));
+  act(() => store().setCueTypeShown(store().selectedTrackId, doc.cueTypes[2]?.id ?? "", false));
   run("selectAllCues");
   expect(store().selectedCueIds).toEqual(["a", "b"]);
 });

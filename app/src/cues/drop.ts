@@ -1,3 +1,4 @@
+import { isShown } from "../document/cueQueries";
 import { findCueAt } from "../document/cues";
 import { useDocument } from "../document/store";
 import type { Services } from "../services";
@@ -14,10 +15,10 @@ export function dropCue(typeId: string, reach: Pick<Services, "transport">): str
   const store = useDocument.getState();
   const type = store.document.cueTypes.find((candidate) => candidate.id === typeId);
   const solo = useCueSession.getState().solo;
-  if (!type || type.hidden || type.locked) return null;
+  const trackId = bounds.track.id;
+  if (!type || !isShown(store.document, trackId, typeId) || type.locked) return null;
   if (solo !== null && !solo.includes(typeId)) return null;
 
-  const trackId = bounds.track.id;
   const frame = playheadFrame(reach.transport, bounds);
   const existing = findCueAt(store.document, trackId, typeId, frame);
   if (existing) {
