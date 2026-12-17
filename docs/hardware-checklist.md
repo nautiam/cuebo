@@ -662,6 +662,28 @@ Only on macOS.
   while each is on, whichever way it changed, and the overlay is ticked again after the
   restart. With Settings open nothing changes, and neither tick moves.
 
+## Keyboard only
+
+- [ ] **A show without the mouse.** Unplug the mouse, or leave it alone. Open a project with
+  Mod+O, add a track with Mod+N, drop cues with the number keys, edit a TIME and a LABEL in
+  the cue list (Tab to the list, Enter or F2 to edit), play and pause with Space, and open
+  and close Settings with Mod+, and Escape.
+  Expected: everything can be done, and the keyboard focus can always be seen.
+- [ ] **Cue list keys in the real window.** In the cue list, try ←, →, ↑, ↓, Home, End,
+  Enter, F2 and Escape, on each system.
+  Expected: they do what the user guide says (*Using the cue list from the keyboard*): ↑ and
+  ↓ select a cue without moving the playhead, and Escape puts the old value back. Neither
+  the system nor the web view takes any of these keys. On macOS, try Fn+← and Fn+→ too, the
+  Home and End of a laptop keyboard.
+- [ ] **Menus from the keyboard.** Tab to the **⋯** button of the project menu and to the
+  wrench of the Tools menu, open each with Enter, move with ↑ and ↓, and close with Escape.
+  Expected: ↑ and ↓ go round the items, and after Escape the focus is back on the button that
+  opened the menu.
+- [ ] **Screen reader.** Turn on Narrator (Windows), VoiceOver (macOS) or Orca (Linux), and
+  go through the track list with ↑ and ↓.
+  Expected: the name of each track the arrows reach is read out. With the interface in
+  Vietnamese, the voice reads Vietnamese when the system has a Vietnamese voice.
+
 ## Log file
 
 - [ ] **Open Log Folder.** On each system, choose **Tools > Open Log Folder** (the wrench above
