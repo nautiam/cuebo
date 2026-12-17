@@ -1166,6 +1166,8 @@ Cue types can be shown or hidden for each track, or for the whole project.
   the others: per track, each track shows the types it has cues of; for the whole project,
   the types that some track has cues of.
 - Each of these is one undo step, and Show Mode locks them.
+- On macOS both are in the **Track** menu too. The items there have no tick: the cue type
+  menu shows the mode. In Show Mode the macOS items can be chosen, and do nothing.
 - A cue of a type hidden on its track cannot be selected and is not sent over OSC. A type
   hidden on a track drops no cue there, pasting onto that track leaves out its cues, and
   importing into that track leaves out its rows. When the export dialog opens, a type is
