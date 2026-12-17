@@ -18,7 +18,7 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   source address and port of the question, one answer for each packet; a `version` with an
   argument gets none. Show Mode and a chase let them through.
 - A save that `/cuebo/project/save` cannot do says *Not saved over OSC: the project has no
-  file yet.* or *Not saved over OSC: a save is under way.*; a volume set by OSC can have a
+  file yet* or *Not saved over OSC: a save is under way*; a volume set by OSC can have a
   decimal, shown on the bar as `-29.9 dB`.
 - **Send the A–B loop state** in Settings > OSC is now **Send status**. Ticked, it also sends
   `/cuebo/transport/state`, `/cuebo/volume/state` (0 to 255) and `/cuebo/chase/state` when

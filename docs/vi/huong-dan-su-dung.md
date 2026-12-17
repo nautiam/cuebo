@@ -800,8 +800,9 @@ Show Mode. **Đặt lại mặc định** đưa mục này về trống.
 
 Cuebo nhận các thông điệp OSC sau. Không cái nào làm đổi dự án, nên chúng dùng được cả trong
 Show Mode, trừ hai lệnh của vòng lặp A–B, mà Show Mode và lúc chạy theo bỏ qua. Khi chưa mở
-dự án nào thì chúng không làm gì, trừ hai lệnh `/cuebo/system/`, lúc nào cũng được trả lời.
-Như các lệnh khác, chúng không chờ hộp thoại đang mở.
+dự án nào, ở màn khởi động, thì chúng không làm gì, kể cả âm lượng, nhãn và lưu; chỉ hai lệnh
+`/cuebo/system/` là lúc nào cũng được trả lời. Như các lệnh khác, chúng không chờ hộp thoại
+đang mở.
 
 | Địa chỉ | Tham số | Việc |
 |---|---|---|
@@ -820,7 +821,7 @@ Như các lệnh khác, chúng không chờ hộp thoại đang mở.
 | `/cuebo/volume/set` | một số từ 0 đến 255, nguyên hay không; ngoài khoảng thì lấy đầu gần nhất | Đặt âm lượng **OUT** (bảng dưới) |
 | `/cuebo/volume/adjust` | một số có dấu, nguyên hay không, như `10` hay `-2.5`; giữ trong −255 đến 255 | Cộng vào âm lượng trên cùng thang 0–255, giữ trong 0 đến 255 |
 | `/cuebo/label/show`, `/cuebo/label/hide` | không | Bật hay tắt [Notes Overlay](#notes-overlay), như **Công cụ > Bật Notes Overlay** |
-| `/cuebo/project/save` | không | Lưu dự án vào file của nó. Không lưu gì khi dự án chưa có file, như bản sao lưu vừa mở (một dòng báo *Không lưu qua OSC: dự án chưa có file.*), hay khi đang lưu dở (*Không lưu qua OSC: đang lưu dở.*) |
+| `/cuebo/project/save` | không | Lưu dự án vào file của nó. Không lưu gì khi dự án chưa có file, như bản sao lưu vừa mở (một dòng báo *Không lưu qua OSC: dự án chưa có file*), hay khi đang lưu dở (*Không lưu qua OSC: đang lưu dở*) |
 | `/cuebo/system/ping` | không; có thì bị bỏ qua | Trả lời `/cuebo/system/pong`, không tham số |
 | `/cuebo/system/version` | không | Trả lời `/cuebo/system/version` kèm phiên bản Cuebo dạng chữ, như `"0.1.0"`. Một `version` có kèm tham số là câu trả lời, không phải câu hỏi: nó bị bỏ và được đếm, để hai Cuebo không trả lời nhau mãi |
 
@@ -850,8 +851,11 @@ nhất, và 255 là 0 dB. Vài giá trị:
 - Tiếng đổi ngay. Cài đặt được ghi xuống đĩa nửa giây sau thông điệp âm lượng cuối, nên một
   lần fade bằng OSC không ghi file ở mỗi bước.
 - Âm lượng do OSC đặt giữ phần lẻ, và thanh dưới cùng hiện nó với một chữ số thập phân, như
-  `-29.9 dB`, dấu chấm như trong bản tiếng Anh; số nguyên thì hiện như cũ, như `-6 dB`. Kéo
-  thanh trượt vẫn đi từng bước 1 dB.
+  `-29.9 dB`, dấu chấm như trong bản tiếng Anh; số nguyên thì hiện như cũ, như `-6 dB`. Ở
+  một mức như −29,88 dB, núm của thanh trượt đứng ở bước gần nhất (−30) trong khi nhãn ghi
+  `-29.9 dB`; kéo thanh trượt thì lại đi từng bước 1 dB.
+- **Đặt lại mặc định** trong Cài đặt > Đầu ra âm thanh bỏ mức do OSC đặt mà chưa ghi vào
+  file, và đưa **OUT** về 0 dB.
 
 ### Thông điệp trạng thái
 

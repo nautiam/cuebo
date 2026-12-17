@@ -234,7 +234,7 @@ second computer or a phone that can send OSC for the commands.
   `/cuebo/system/pong` and `/cuebo/system/version` with the version, at the port it sent
   from, also with **Mute OSC** on, and *Last command* shows `ping`, then `version`; a saved
   project is saved, and an unsaved one says *Not saved over OSC: the project has no file
-  yet.*; the Notes Overlay turns on and off. Sending `/cuebo/system/version "0.1.0"` gets no
+  yet*; the Notes Overlay turns on and off. Sending `/cuebo/system/version "0.1.0"` gets no
   answer and counts as dropped. The tool receives `/cuebo/volume/state` (128, then 138),
   `/cuebo/transport/state` 1 and 0, and `/cuebo/chase/state` 1 and 0, each when it changes,
   with no steady repeat.

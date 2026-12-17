@@ -843,8 +843,9 @@ works in Show Mode. **Restore Defaults** empties the section.
 
 Cuebo takes these OSC messages. None of them changes the project, so they work in Show Mode
 too, except the two of the A–B loop, which Show Mode and a chase ignore. They do nothing while
-no project is open, but for the two of `/cuebo/system/`, which are answered at any time. Like
-the other commands, they do not wait for an open dialog.
+no project is open, on the start screen, volume, label and save included; only the two of
+`/cuebo/system/` are answered at any time. Like the other commands, they do not wait for an
+open dialog.
 
 | Address | Argument | Does |
 |---|---|---|
@@ -863,7 +864,7 @@ the other commands, they do not wait for an open dialog.
 | `/cuebo/volume/set` | a number from 0 to 255, whole or not; outside, the nearest end | Set the **OUT** volume (table below) |
 | `/cuebo/volume/adjust` | a number with a sign, whole or not, such as `10` or `-2.5`; held from −255 to 255 | Add it to the volume on the same 0–255 scale, held from 0 to 255 |
 | `/cuebo/label/show`, `/cuebo/label/hide` | none | Turn the [Notes Overlay](#notes-overlay) on or off, as **Tools > Enable Note Overlay** does |
-| `/cuebo/project/save` | none | Save the project to its file. Nothing is saved when the project has no file yet, such as a backup just opened (a line says *Not saved over OSC: the project has no file yet.*), or while a save is under way (*Not saved over OSC: a save is under way.*) |
+| `/cuebo/project/save` | none | Save the project to its file. Nothing is saved when the project has no file yet, such as a backup just opened (a line says *Not saved over OSC: the project has no file yet*), or while a save is under way (*Not saved over OSC: a save is under way*) |
 | `/cuebo/system/ping` | none; one is ignored | Answer `/cuebo/system/pong`, with no argument |
 | `/cuebo/system/version` | none | Answer `/cuebo/system/version` with the version of Cuebo as text, such as `"0.1.0"`. A `version` that carries an argument is an answer, not a question: it is dropped and counted, so that two Cuebos do not answer each other for ever |
 
@@ -893,8 +894,11 @@ lowest, and 255 is 0 dB. Some values:
 - The sound changes at once. The setting is written to disk half a second after the last
   volume message, so a fade by OSC does not write the file at every step.
 - A volume set by OSC keeps its decimals, and the bottom bar shows it with one decimal, such
-  as `-29.9 dB`; a whole number shows as before, such as `-6 dB`. Dragging the slider still
-  moves in steps of 1 dB.
+  as `-29.9 dB`; a whole number shows as before, such as `-6 dB`. At a level such as
+  −29.88 dB the slider's knob stands at the nearest step (−30) while the label says
+  `-29.9 dB`; dragging the slider goes back to steps of 1 dB.
+- **Restore Defaults** in Settings > Audio Output drops a level that OSC set and that is not
+  written to the file yet, and puts **OUT** back to 0 dB.
 
 ### Status messages
 
