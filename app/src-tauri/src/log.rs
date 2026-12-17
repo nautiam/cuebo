@@ -8,7 +8,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, PoisonError, TryLockError};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tauri::{AppHandle, Manager};
 
@@ -20,6 +20,8 @@ const CAP: u64 = 1 << 20;
 const KEPT: usize = 3;
 /// Lines told before the folder is known, as the video server's: kept for the file.
 const EARLY: usize = 64;
+/// Tries, 5 ms apart, a panic gives a line another thread is writing.
+const PANIC_TRIES: usize = 20;
 
 static LOG: Log = Log::new(CAP);
 
@@ -84,13 +86,29 @@ pub fn open_log_folder(app: AppHandle) -> Result<(), CommandError> {
 
 enum Sink {
     Early(Vec<String>),
-    File { file: File, dir: PathBuf, size: u64 },
+    File(Open),
     Closed,
+}
+
+struct Open {
+    file: File,
+    dir: PathBuf,
+    size: u64,
+    /// The size at which the file is moved aside; later after a move that failed.
+    next: u64,
+    header: String,
+}
+
+type Rename = fn(&Path, &Path) -> std::io::Result<()>;
+
+fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::rename(from, to)
 }
 
 struct Log {
     sink: Mutex<Sink>,
     cap: u64,
+    rename: Rename,
 }
 
 impl Log {
@@ -98,6 +116,7 @@ impl Log {
         Log {
             sink: Mutex::new(Sink::Early(Vec::new())),
             cap,
+            rename,
         }
     }
 
@@ -107,18 +126,29 @@ impl Log {
             Sink::Early(lines) => lines,
             _ => Vec::new(),
         };
-        let Ok(file) = fs::create_dir_all(dir).and_then(|()| append(dir, self.cap)) else {
+        let Ok(file) = fs::create_dir_all(dir).and_then(|()| create(dir)) else {
             drop(sink);
             eprintln!("Cuebo could not write its log in {}", dir.display());
             return;
         };
-        let size = file.metadata().map_or(0, |meta| meta.len());
-        *sink = Sink::File {
+        let mut open = Open {
+            size: file.metadata().map_or(0, |meta| meta.len()),
             file,
             dir: dir.to_path_buf(),
-            size,
+            next: self.cap,
+            header: header.to_owned(),
         };
-        self.write(&mut sink, &format!("{} {header}", stamp(SystemTime::now())));
+        let started = if open.size >= self.cap {
+            self.turn(&mut open)
+        } else {
+            open.write_header()
+        };
+        if !started {
+            drop(sink);
+            eprintln!("Cuebo could not write its log in {}", dir.display());
+            return;
+        }
+        *sink = Sink::File(open);
         for text in early {
             self.write(&mut sink, &text);
         }
@@ -137,45 +167,72 @@ impl Log {
         self.write(&mut sink, &text);
     }
 
-    // A panic while a line is being written must not wait on the lock it holds.
+    // The lock may be this thread's own, taken by the line it panicked in: so a short wait.
     fn panicked(&self, text: &str) {
         let text = format!("{} panic: {text}", stamp(SystemTime::now()));
-        let mut sink = match self.sink.try_lock() {
-            Ok(sink) => sink,
-            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-            Err(TryLockError::WouldBlock) => return,
-        };
-        self.write(&mut sink, &text);
+        for _ in 0..PANIC_TRIES {
+            match self.sink.try_lock() {
+                Ok(mut sink) => return self.write(&mut sink, &text),
+                Err(TryLockError::Poisoned(poisoned)) => {
+                    return self.write(&mut poisoned.into_inner(), &text);
+                }
+                Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(5)),
+            }
+        }
     }
 
     fn write(&self, sink: &mut Sink, text: &str) {
         match sink {
             Sink::Early(lines) if lines.len() < EARLY => lines.push(text.to_owned()),
             Sink::Early(_) | Sink::Closed => {}
-            Sink::File { file, dir, size } => {
+            Sink::File(open) => {
                 let length = text.len() as u64 + 1;
-                if *size > 0 && *size + length > self.cap {
-                    rotate(dir);
-                    match create(dir) {
-                        // A rename that failed leaves the file full: the next line tries again.
-                        Ok(new) => {
-                            *size = new.metadata().map_or(0, |meta| meta.len());
-                            *file = new;
-                        }
-                        Err(_) => {
-                            *sink = Sink::Closed;
-                            return;
-                        }
-                    }
-                }
-                // Unbuffered: a line written is on disk even if Cuebo dies right after.
-                if writeln!(file, "{text}").is_ok() {
-                    *size += length;
-                } else {
+                let room = open.size + length <= open.next || self.turn(open);
+                if !room || !open.write(text) {
                     *sink = Sink::Closed;
                 }
             }
         }
+    }
+
+    /// Moves the full file aside and starts a new one; false when nothing can be written.
+    fn turn(&self, open: &mut Open) -> bool {
+        let file = if rotate(&open.dir, self.rename) {
+            create(&open.dir)
+        } else if open.size + self.cap / 4 <= 2 * self.cap {
+            open.next = open.size + self.cap / 4;
+            return true;
+        } else {
+            // Held for good: losing this session's older lines beats a file without end.
+            OpenOptions::new()
+                .write(true)
+                .truncate(true)
+                .open(path(&open.dir, 0))
+                .and_then(|_| create(&open.dir))
+        };
+        let Ok(file) = file else {
+            return false;
+        };
+        open.size = file.metadata().map_or(0, |meta| meta.len());
+        open.file = file;
+        open.next = self.cap;
+        open.write_header()
+    }
+}
+
+impl Open {
+    fn write_header(&mut self) -> bool {
+        let header = format!("{} {}", stamp(SystemTime::now()), self.header);
+        self.write(&header)
+    }
+
+    // Unbuffered: a line written is on disk even if Cuebo dies right after.
+    fn write(&mut self, text: &str) -> bool {
+        let written = writeln!(self.file, "{text}").is_ok();
+        if written {
+            self.size += text.len() as u64 + 1;
+        }
+        written
     }
 }
 
@@ -193,18 +250,18 @@ fn create(dir: &Path) -> std::io::Result<File> {
         .open(path(dir, 0))
 }
 
-fn append(dir: &Path, cap: u64) -> std::io::Result<File> {
-    if fs::metadata(path(dir, 0)).is_ok_and(|meta| meta.len() >= cap) {
-        rotate(dir);
+// The full file moves first: when it cannot, the older ones are left as they are.
+fn rotate(dir: &Path, rename: Rename) -> bool {
+    let moving = dir.join(format!("{NAME}.moving.log"));
+    if rename(&path(dir, 0), &moving).is_err() {
+        return false;
     }
-    create(dir)
-}
-
-fn rotate(dir: &Path) {
     let _ = fs::remove_file(path(dir, KEPT));
-    for index in (0..KEPT).rev() {
-        let _ = fs::rename(path(dir, index), path(dir, index + 1));
+    for index in (1..KEPT).rev() {
+        let _ = rename(&path(dir, index), &path(dir, index + 1));
     }
+    let _ = rename(&moving, &path(dir, 1));
+    true
 }
 
 /// `2026-12-18T10:23:45.123Z`, in UTC.
@@ -282,11 +339,13 @@ mod tests {
         let log = Log::new(100);
         log.open(dir.path(), "header");
         for index in 0..30 {
-            log.line(&format!("line {index:02} {}", "x".repeat(40)), false);
+            log.line(&format!("line {index:02} {}", "x".repeat(10)), false);
         }
         for index in 0..=KEPT {
             let text = read(dir.path(), index);
-            assert!(!text.is_empty() && text.len() <= 100, "{index}: {text:?}");
+            assert!(text.len() <= 100, "{index}: {text:?}");
+            let first = text.lines().next().unwrap_or_default();
+            assert!(first.ends_with(" header"), "{index}: {text:?}");
         }
         assert!(!path(dir.path(), KEPT + 1).exists());
         assert!(read(dir.path(), 0).contains("line 29"));
@@ -302,6 +361,62 @@ mod tests {
         assert!(read(dir.path(), 0).ends_with(" header\n"));
         assert_eq!(read(dir.path(), 1), "x".repeat(200));
         assert_eq!(read(dir.path(), 2), "older");
+    }
+
+    static STUCK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    // As when another program holds cuebo.log open without letting it move.
+    fn stuck(from: &Path, to: &Path) -> std::io::Result<()> {
+        if from.file_name() == Some(std::ffi::OsStr::new("cuebo.log")) {
+            STUCK.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            return Err(std::io::Error::other("held"));
+        }
+        fs::rename(from, to)
+    }
+
+    #[test]
+    fn a_file_that_will_not_move_keeps_the_old_ones_and_stays_bounded() {
+        let dir = tempfile::tempdir().unwrap();
+        for index in 1..=KEPT {
+            fs::write(path(dir.path(), index), format!("old {index}")).unwrap();
+        }
+        let log = Log {
+            rename: stuck,
+            ..Log::new(400)
+        };
+        log.open(dir.path(), "header");
+        let lines = 60;
+        for index in 0..lines {
+            log.line(&format!("line {index:02}"), false);
+        }
+        for index in 1..=KEPT {
+            assert_eq!(read(dir.path(), index), format!("old {index}"));
+        }
+        let tries = STUCK.load(std::sync::atomic::Ordering::Relaxed);
+        assert!(tries > 0 && tries < lines / 4, "{tries}");
+        let size = fs::metadata(path(dir.path(), 0)).unwrap().len();
+        assert!(size <= 2 * 400, "{size}");
+        assert!(read(dir.path(), 0).contains(&format!("line {:02}", lines - 1)));
+    }
+
+    #[test]
+    fn a_panic_waits_a_little_for_a_line_being_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = std::sync::Arc::new(Log::new(CAP));
+        log.open(dir.path(), "header");
+        let (held, release) = std::sync::mpsc::channel();
+        let writer = {
+            let log = log.clone();
+            std::thread::spawn(move || {
+                let _sink = log.sink.lock().unwrap();
+                held.send(()).unwrap();
+                std::thread::sleep(Duration::from_millis(20));
+            })
+        };
+        release.recv().unwrap();
+        log.panicked("while a line was written");
+        writer.join().unwrap();
+        assert!(read(dir.path(), 0).contains("panic: while a line was written"));
     }
 
     #[cfg(unix)]
