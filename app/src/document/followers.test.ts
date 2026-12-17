@@ -22,6 +22,7 @@ const track: Track = {
   ltcChannels: [],
   preRollSeconds: 0,
   endOfTrack: null,
+  hiddenCueTypes: [],
 };
 
 const withPrevious = (delaySeconds: number): Trigger => ({ kind: "withPrevious", delaySeconds });
@@ -54,6 +55,7 @@ function doc(cues: Cue[]): ProjectDocument {
       { id: "sound", name: "Sound", color: "#2CC6A0", hidden: false, locked: false, osc: "" },
     ],
     cues,
+    cueTypeVisibility: "perTrack",
   };
 }
 

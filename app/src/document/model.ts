@@ -1,6 +1,7 @@
 export type {
   Cue,
   CueType,
+  CueTypeVisibility,
   FrameRate,
   MediaRef,
   MediaSlot,

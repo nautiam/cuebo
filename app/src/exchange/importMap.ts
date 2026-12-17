@@ -30,6 +30,8 @@ export interface ImportTarget {
   existing?: readonly Cue[];
   /** The types shown in solo, or null when not in solo. */
   solo?: readonly string[] | null;
+  /** The types hidden on the track. */
+  hidden?: readonly string[];
 }
 
 export interface ImportResult {
@@ -163,7 +165,9 @@ export function mapRows(
   const byName = new Map(types.map((type) => [key(type.name), type]));
   const fallback = types.find((type) => type.id === mapping.typeId);
   const solo = target.solo ?? null;
-  const shown = (type: CueType) => !type.hidden && (solo === null || solo.includes(type.id));
+  const hidden = new Set(target.hidden ?? []);
+  const shown = (type: CueType) =>
+    !hidden.has(type.id) && (solo === null || solo.includes(type.id));
   const taken = new Set((target.existing ?? []).map((cue) => `${cue.typeId}@${cue.frame}`));
   const added = new Map<string, string>();
   const cell = (row: string[], field: ImportField): string => {

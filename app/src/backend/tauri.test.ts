@@ -127,7 +127,12 @@ test("a rejected command becomes a BackendError", async () => {
   });
   vi.mocked(invoke).mockRejectedValueOnce("command project_save not found");
   await expect(
-    backend.saveProject("/a.cuebo", { tracks: [], cueTypes: [], cues: [] }),
+    backend.saveProject("/a.cuebo", {
+      tracks: [],
+      cueTypes: [],
+      cues: [],
+      cueTypeVisibility: "perTrack" as const,
+    }),
   ).rejects.toEqual({ code: "io", message: "command project_save not found" });
   vi.mocked(invoke).mockRejectedValueOnce(new Error("ipc down"));
   await expect(backend.loadSettings()).rejects.toEqual({ code: "io", message: "ipc down" });
@@ -137,7 +142,7 @@ test("a rejected command becomes a BackendError", async () => {
 
 test("commands carry their arguments", async () => {
   const backend = new TauriBackend();
-  const project = { tracks: [], cueTypes: [], cues: [] };
+  const project = { tracks: [], cueTypes: [], cues: [], cueTypeVisibility: "perTrack" as const };
   const opened = { path: "/a.cuebo", project, media: [], backupOf: null };
   vi.mocked(invoke).mockResolvedValueOnce(opened);
   expect(await backend.openProject("/a.cuebo")).toBe(opened);
@@ -462,7 +467,7 @@ test("the window may play only its own files and the registered videos", () => {
 
 test("an opened project carries backupOf", async () => {
   const backend = new TauriBackend();
-  const project = { tracks: [], cueTypes: [], cues: [] };
+  const project = { tracks: [], cueTypes: [], cues: [], cueTypeVisibility: "perTrack" as const };
   vi.mocked(invoke).mockResolvedValueOnce({
     path: "/data/Backups/Tour 2026-12-15 21.30.05.cuebo",
     project,

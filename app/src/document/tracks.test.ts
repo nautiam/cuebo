@@ -251,7 +251,7 @@ test("timing outside the valid range is refused", () => {
 });
 
 test("the TypeScript model has the same keys as the Rust fixture", () => {
-  const fixture = JSON.parse(readFixture("project-v6.cuebo"));
+  const fixture = JSON.parse(readFixture("project-v7.cuebo"));
   const newId = ids();
   const doc = addTrack(
     newProject(newId),

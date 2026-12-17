@@ -1,7 +1,8 @@
 import { create, type StoreApi } from "zustand";
-import type { EndOfTrack, VideoSlot } from "../backend/port";
+import type { CueTypeVisibility, EndOfTrack, VideoSlot } from "../backend/port";
 import { applyImport, type ImportMapping, type ImportResult } from "../exchange/importMap";
 import { editsLocked } from "../show/showMode";
+import { hiddenTypeIds } from "./cueQueries";
 import * as cues from "./cues";
 import * as cueTypes from "./cueTypes";
 import { newProject, withOscFields } from "./defaults";
@@ -9,6 +10,7 @@ import { resolveFollowers } from "./followers";
 import { apply, createHistory, type History, isDirty, markSaved, redo, undo } from "./history";
 import type { ProjectDocument, TriggerKind } from "./model";
 import * as tracks from "./tracks";
+import * as visibility from "./visibility";
 
 const newId = () => crypto.randomUUID();
 
@@ -57,7 +59,10 @@ interface DocumentState {
   renameCueType(id: string, name: string): void;
   setCueTypeColor(id: string, color: string): void;
   moveCueType(id: string, toIndex: number): void;
-  setCueTypeHidden(id: string, hidden: boolean): void;
+  /** Per track it changes `trackId` only, and nothing when that is null; project wide, all. */
+  setCueTypeShown(trackId: string | null, typeId: string, shown: boolean): void;
+  setCueTypeVisibility(mode: CueTypeVisibility): void;
+  resetToUsedTypes(): void;
   setCueTypeLocked(id: string, locked: boolean): void;
   removeCueType(id: string): void;
   /** Returns how many types were added. */
@@ -94,7 +99,7 @@ interface Selection {
 }
 
 function selectable(document: ProjectDocument, trackId: string | null): Set<string> {
-  const hidden = new Set(document.cueTypes.filter((type) => type.hidden).map((type) => type.id));
+  const hidden = new Set(hiddenTypeIds(document, trackId));
   return new Set(
     document.cues
       .filter((cue) => cue.trackId === trackId && !hidden.has(cue.typeId))
@@ -156,7 +161,9 @@ const REFUSED = {
   renameCueType: () => undefined,
   setCueTypeColor: () => undefined,
   moveCueType: () => undefined,
-  setCueTypeHidden: () => undefined,
+  setCueTypeShown: () => undefined,
+  setCueTypeVisibility: () => undefined,
+  resetToUsedTypes: () => undefined,
   setCueTypeLocked: () => undefined,
   removeCueType: () => undefined,
   addTemplateTypes: () => 0,
@@ -204,6 +211,13 @@ function build(set: SetState, get: () => DocumentState): DocumentState {
     const { selectedTrackId, selectedCueIds, cueAnchorId } = get();
     return { trackId: selectedTrackId, cueIds: selectedCueIds, anchorId: cueAnchorId };
   };
+  // A new track hides what the selected one hides.
+  const hiddenForNewTrack = () => {
+    const { document, selectedTrackId } = get();
+    return document.cueTypeVisibility === "perTrack"
+      ? hiddenTypeIds(document, selectedTrackId)
+      : [];
+  };
   // For edits that hand something back besides the new document.
   function editWith<R extends { doc: ProjectDocument }>(run: (document: ProjectDocument) => R): R {
     const result = run(get().document);
@@ -216,7 +230,7 @@ function build(set: SetState, get: () => DocumentState): DocumentState {
 
     // What was opened is placed once, and that is what counts as saved.
     reset: (document, saved) => {
-      const whole = withOscFields(document);
+      const whole = visibility.withVisibilityFields(withOscFields(document));
       set(derive(createHistory(resolveFollowers(whole, whole), saved), NO_SELECTION));
     },
     markSaved: (document) => {
@@ -232,15 +246,17 @@ function build(set: SetState, get: () => DocumentState): DocumentState {
     },
 
     addTrack: (input) => {
-      edit((document) => tracks.addTrack(document, input, newId));
+      const hidden = hiddenForNewTrack();
+      edit((document) => tracks.addTrack(document, input, newId, hidden));
       const added = get().document.tracks.at(-1)?.id ?? "";
       get().selectTrack(added);
       return added;
     },
     addTracks: (inputs) => {
       const before = get().document.tracks.length;
+      const hidden = hiddenForNewTrack();
       edit((document) =>
-        inputs.reduce((next, input) => tracks.addTrack(next, input, newId), document),
+        inputs.reduce((next, input) => tracks.addTrack(next, input, newId, hidden), document),
       );
       const added = get()
         .document.tracks.slice(before)
@@ -284,8 +300,11 @@ function build(set: SetState, get: () => DocumentState): DocumentState {
     setCueTypeColor: (id, color) =>
       edit((document) => cueTypes.setCueTypeColor(document, id, color)),
     moveCueType: (id, toIndex) => edit((document) => cueTypes.moveCueType(document, id, toIndex)),
-    setCueTypeHidden: (id, hidden) =>
-      edit((document) => cueTypes.setCueTypeHidden(document, id, hidden)),
+    setCueTypeShown: (trackId, typeId, shown) =>
+      edit((document) => visibility.setCueTypeShown(document, trackId, typeId, shown)),
+    setCueTypeVisibility: (mode) =>
+      edit((document) => visibility.setCueTypeVisibility(document, mode)),
+    resetToUsedTypes: () => edit(visibility.resetToUsedTypes),
     setCueTypeLocked: (id, locked) =>
       edit((document) => cueTypes.setCueTypeLocked(document, id, locked)),
     removeCueType: (id) => edit((document) => cueTypes.removeCueType(document, id)),

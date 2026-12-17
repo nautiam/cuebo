@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { MemoryAudio, MemoryBackend } from "../backend/memory";
-import type { TransportDriver } from "../backend/port";
+import type { FrameRate, TransportDriver } from "../backend/port";
 import { useDocument } from "../document/store";
 import { runOscCommand } from "../osc/commands";
 import { forgetMedia, trackLength, useTrackMedia } from "../project/mediaCache";
@@ -11,7 +11,7 @@ import { effectiveKeymap } from "../shortcuts/bindings";
 import { matchAction } from "../shortcuts/keymap";
 import { resetShowMode, setShowMode } from "../show/showMode";
 import { openTrack, songProject } from "../test/cues";
-import { loopFor, useLoops } from "./loop";
+import { fitLoop, loopFor, useLoops } from "./loop";
 import { createMockTransport } from "./mock";
 import type { Transport, TransportState } from "./port";
 
@@ -277,4 +277,82 @@ test("a loop waits for the track's length and is sent once the media is read aga
   await waitFor(() => expect(media.result.current.status).toBe("ready"));
   media.unmount();
   expect(lastLoop()).toEqual(range);
+});
+
+// The engine's own fitting: each end rounded up to its rate, then at least one frame there.
+function engineTakes(
+  span: { start: number; end: number },
+  trackRate: number,
+  deviceRate: number,
+  rate: FrameRate,
+) {
+  const engine = (seconds: number) =>
+    Math.ceil((Math.round(seconds * trackRate) * deviceRate) / trackRate);
+  const [num, den] = rate === "29.97" ? [30000, 1001] : [Number(rate), 1];
+  return (engine(span.end) - engine(span.start)) * num >= deviceRate * den;
+}
+
+test("the shortest loop is one the engine takes, whatever the device's rate", () => {
+  const failures: string[] = [];
+  for (const trackRate of [8000, 44100, 48000, 96000, 192000, 384000]) {
+    for (const deviceRate of [8000, 22050, 44100, 48000, 96000, 192000]) {
+      for (const frameRate of ["24", "25", "29.97", "30"] as const) {
+        for (const at of [0, 1, 7, 12345, 99999]) {
+          const a = (at * 37) / trackRate;
+          const span = fitLoop(
+            { a, b: a, on: true },
+            { sampleRate: trackRate, frames: trackRate * 60, frameRate },
+          );
+          if (!span || !engineTakes(span, trackRate, deviceRate, frameRate)) {
+            failures.push(`${trackRate} on ${deviceRate} at ${frameRate}, sample ${at * 37}`);
+          }
+        }
+      }
+    }
+  }
+  expect(failures).toEqual([]);
+});
+
+test("/abloop/set with both points at or past the end of the track is ignored", async () => {
+  await open();
+  const length = trackLength(loaded());
+  const end = (length?.frames ?? 0) / (length?.sampleRate ?? 1);
+  const before = loops().length;
+  for (const [startSeconds, endSeconds] of [
+    [end, end + 5],
+    [end + 9, end + 2],
+  ]) {
+    act(() => runOscCommand({ command: "abloopSet", startSeconds, endSeconds }, reach));
+  }
+  expect(loopFor(loaded())).toEqual({ a: null, b: null, on: false });
+  expect(loops().length).toBe(before);
+  act(() => runOscCommand({ command: "abloopSet", startSeconds: end + 5, endSeconds: 1 }, reach));
+  expect(loopFor(loaded())).toEqual({ a: 1, b: end + 5, on: true });
+});
+
+test("a loop the engine drops on its own is sent again, at most once a second", async () => {
+  await open();
+  vi.useFakeTimers();
+  try {
+    run("toggleLoop");
+    const range = lastLoop() as { startSeconds: number; endSeconds: number };
+    const plays = { startSeconds: range.startSeconds, endSeconds: range.endSeconds };
+    const heard = (loop: typeof plays | null) =>
+      act(() => backend.audio.emitTransport({ trackId: loaded(), loop }));
+    // The engine forgets the loop when it goes on to the same track at its end.
+    heard(plays);
+    heard(null);
+    expect(loops()).toEqual([range, range]);
+    // Still not heard: the engine did not take it, and nothing more goes out.
+    heard(null);
+    expect(loops()).toHaveLength(2);
+    heard(plays);
+    heard(null);
+    at(10);
+    expect(loops()).toHaveLength(2);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(loops()).toEqual([range, range, range]);
+  } finally {
+    vi.useRealTimers();
+  }
 });

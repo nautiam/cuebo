@@ -61,5 +61,6 @@ export function newProject(newId: () => string): ProjectDocument {
       osc: "",
     })),
     cues: [],
+    cueTypeVisibility: "perTrack",
   };
 }

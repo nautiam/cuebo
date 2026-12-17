@@ -4,12 +4,28 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use timecode::FrameRate;
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+// Default is for a new project, which hides per track; a file without `cueTypeVisibility` is from
+// before version 7 and gets `Project` from serde instead, so it shows as it did.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
     pub tracks: Vec<Track>,
     pub cue_types: Vec<CueType>,
     pub cues: Vec<Cue>,
+    #[serde(default = "project_visibility")]
+    pub cue_type_visibility: CueTypeVisibility,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CueTypeVisibility {
+    #[default]
+    PerTrack,
+    Project,
+}
+
+fn project_visibility() -> CueTypeVisibility {
+    CueTypeVisibility::Project
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -30,6 +46,9 @@ pub struct Track {
     /// Channels of the main media that carry LTC, left out of the music.
     #[serde(default)]
     pub ltc_channels: Vec<u16>,
+    /// Only read when cue types are hidden per track.
+    #[serde(default)]
+    pub hidden_cue_types: Vec<String>,
 }
 
 /// What happens when a track plays to its end.
@@ -286,6 +305,19 @@ fn check_media(track: &Track) -> Result<(), ProjectError> {
         }
     }
     Ok(())
+}
+
+/// Unknown and repeated ids are dropped rather than refused, so a stale id never blocks a file.
+pub(crate) fn tidy_hidden_cue_types(project: &mut Project) {
+    for track in &mut project.tracks {
+        let hidden = std::mem::take(&mut track.hidden_cue_types);
+        track.hidden_cue_types = project
+            .cue_types
+            .iter()
+            .filter(|cue_type| hidden.contains(&cue_type.id))
+            .map(|cue_type| cue_type.id.clone())
+            .collect();
+    }
 }
 
 pub fn validate(project: &Project) -> Result<(), ProjectError> {

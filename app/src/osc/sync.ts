@@ -17,12 +17,13 @@ export function useOscSync(): void {
   const tracks = useDocument((state) => state.document.tracks);
   const cues = useDocument((state) => state.document.cues);
   const cueTypes = useDocument((state) => state.document.cueTypes);
+  const visibility = useDocument((state) => state.document.cueTypeVisibility);
   const selected = useSelectedTrackTiming();
   const next = useNextTrackTiming();
   // What the engine was last told for each track: the load it was told under, and the messages.
   const told = useRef(new Map<string, { timing: LoadedTrack; json: string }>());
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: tracks, cues and types are what the messages are made of
+  // biome-ignore lint/correctness/useExhaustiveDependencies: tracks, cues, types and visibility are what the messages are made of
   useEffect(() => {
     if (!audio) return;
     const document = useDocument.getState().document;
@@ -43,5 +44,5 @@ export function useOscSync(): void {
     }
     // A track the engine no longer holds is told again when it comes back.
     for (const id of told.current.keys()) if (!playable.has(id)) told.current.delete(id);
-  }, [audio, selected, next, tracks, cues, cueTypes]);
+  }, [audio, selected, next, tracks, cues, cueTypes, visibility]);
 }

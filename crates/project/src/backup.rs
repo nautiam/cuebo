@@ -108,11 +108,7 @@ mod tests {
     use super::*;
 
     fn empty() -> Project {
-        Project {
-            tracks: vec![],
-            cue_types: vec![],
-            cues: vec![],
-        }
+        Project::default()
     }
 
     #[test]

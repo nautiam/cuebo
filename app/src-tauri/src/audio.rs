@@ -2433,6 +2433,31 @@ mod tests {
         assert!(lock(&opened).is_empty());
     }
 
+    #[test]
+    fn a_ninth_track_pushes_the_oldest_out_of_the_recent_ones() {
+        let known = |frames| KnownTrack {
+            sample_rate: 48_000,
+            frames,
+        };
+        let mut tracks = KnownTracks::default();
+        tracks.show.insert("t0".into(), known(1));
+        for i in 0..=RECENT_TRACKS as u64 {
+            tracks.add(format!("t{i}"), known(100 + i));
+        }
+        assert_eq!(tracks.recent.len(), RECENT_TRACKS);
+        // Out of the recent ones, the show's own length is read again.
+        assert_eq!(tracks.get("t0"), Some(known(1)));
+        assert_eq!(tracks.get("t1"), Some(known(101)));
+        // Loaded again, a track takes no second place and is the newest.
+        tracks.add("t1".into(), known(201));
+        tracks.add("t1".into(), known(201));
+        assert_eq!(tracks.get("t2"), Some(known(102)));
+        tracks.add("t9".into(), known(109));
+        assert_eq!(tracks.get("t1"), Some(known(201)));
+        assert_eq!(tracks.get("t2"), None);
+        assert_eq!(tracks.recent.len(), RECENT_TRACKS);
+    }
+
     fn request(track_id: &str, start_seconds: f64, end_seconds: f64) -> LoopRequest {
         LoopRequest {
             track_id: track_id.into(),

@@ -41,6 +41,9 @@ export function loopPlays(state: LoopState, trackId: string): boolean {
   );
 }
 
+// No audio device runs slower than this; the page does not know the device's rate.
+const LOWEST_DEVICE_RATE = 8000;
+
 // A refused loop is asked again after this, not on every tick of the transport.
 const RETRY_MS = 1000;
 
@@ -102,8 +105,9 @@ export function fitLoop(loop: TrackLoop, track: LoopTrack): { start: number; end
   let b = inside(loop.b === null ? end : Math.round(loop.b * rate));
   if (b < a) [a, b] = [b, a];
   const [num, den] = exactFps(track.frameRate);
-  // The engine refuses less than a frame. One sample spare: it may round to its own rate.
-  const shortest = Math.ceil((rate * den) / num) + 1;
+  // The engine refuses less than a frame at its own rate, after rounding each end up to it:
+  // one sample of the slowest device spare keeps that frame whole on any device.
+  const shortest = Math.ceil((rate * den) / num) + Math.ceil(rate / LOWEST_DEVICE_RATE);
   if (b - a < shortest) {
     b = Math.min(a + shortest, end);
     a = Math.max(0, b - shortest);
@@ -130,6 +134,26 @@ export function initLoops(transport: Transport, audio: AudioPort | null): () => 
   let taken = "null";
   let refused: string | null = null;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  let resentAt = Number.NEGATIVE_INFINITY;
+  const later = (wait: number) => {
+    clearTimeout(retry);
+    retry = setTimeout(() => {
+      retry = undefined;
+      sync();
+    }, wait);
+  };
+  // The engine drops a loop itself on going on to the same track: ask again, never in a burst.
+  const dropped = () => {
+    if (sent === "null") return;
+    refused = sent;
+    sent = taken = "null";
+    const wait = Math.max(0, resentAt + RETRY_MS - Date.now());
+    resentAt = Date.now() + wait;
+    if (wait > 0) return later(wait);
+    clearTimeout(retry);
+    retry = undefined;
+    sync();
+  };
   const sync = () => {
     const { trackId, driver } = transport.getState();
     const chasing = driver === "chase";
@@ -149,11 +173,7 @@ export function initLoops(transport: Transport, audio: AudioPort | null): () => 
         if (sent !== text) return;
         sent = taken;
         refused = text;
-        clearTimeout(retry);
-        retry = setTimeout(() => {
-          retry = undefined;
-          sync();
-        }, RETRY_MS);
+        later(RETRY_MS);
       },
     );
   };
@@ -170,8 +190,10 @@ export function initLoops(transport: Transport, audio: AudioPort | null): () => 
     }),
     audio?.onTransport((event) => {
       const heard = event.loop && event.trackId ? { trackId: event.trackId, ...event.loop } : null;
-      if (JSON.stringify(heard) !== JSON.stringify(useLoops.getState().heard)) {
+      const before = useLoops.getState().heard;
+      if (JSON.stringify(heard) !== JSON.stringify(before)) {
         useLoops.setState({ heard });
+        if (!heard && before?.trackId === event.trackId) dropped();
       }
     }) ?? (() => {}),
   ];

@@ -57,10 +57,12 @@ function updateTrack(
   return { ...doc, tracks: doc.tracks.map((track) => (track.id === id ? change(track) : track)) };
 }
 
+/** `hidden`: the cue types the new track hides. */
 export function addTrack(
   doc: ProjectDocument,
   input: NewTrackInput,
   newId: () => string,
+  hidden: readonly string[] = [],
 ): ProjectDocument {
   const fallback = input.mediaPath
     ? trackNameFromPath(fileNameOf(input.mediaPath))
@@ -75,6 +77,7 @@ export function addTrack(
     preRollSeconds: input.preRollSeconds,
     endOfTrack: null,
     ltcChannels: [],
+    hiddenCueTypes: [...hidden],
   };
   return { ...doc, tracks: [...doc.tracks, track] };
 }

@@ -4,7 +4,7 @@ import type { AudioExportLayout, EngineTrack, Track } from "../backend/port";
 import { Menu } from "../components/Menu";
 import { useDocument } from "../document/store";
 import { useServices } from "../services";
-import { requestExport, requestImport } from "../shortcuts/actions";
+import { requestExport, requestImport, runAction } from "../shortcuts/actions";
 import { useShowMode } from "../show/showMode";
 import { useTrackTiming } from "../transport/hooks";
 import { AudioExportDialog } from "./AudioExportDialog";
@@ -12,8 +12,10 @@ import { useUi } from "./ui";
 
 export function ProjectMenu() {
   const { t } = useTranslation();
-  const { lifecycle } = useServices();
+  const services = useServices();
+  const { lifecycle } = services;
   const locked = useShowMode((state) => state.on);
+  const noTracks = useDocument((state) => state.document.tracks.length === 0);
   const track = useDocument((state) =>
     state.document.tracks.find((candidate) => candidate.id === state.selectedTrackId),
   );
@@ -41,6 +43,7 @@ export function ProjectMenu() {
           [t("project.open"), () => lifecycle.openProject()],
           [t("project.save"), lifecycle.save],
           [t("project.saveAs"), lifecycle.saveAs],
+          [t("tracks.editAll"), () => runAction("editAllTracks", services), locked || noTracks],
           [t("import.menu"), requestImport, locked],
           [t("export.menu"), requestExport],
           [t("templates.save"), () => useUi.setState({ saveTemplateOpen: true })],

@@ -372,6 +372,37 @@ is from the music*). Use an H.264 `mp4` and a VP9 `webm`.
   Expected: Cuebo asks first, as with one window; opening, closing and full screen still work;
   the video window offers no way to change the project.
 
+## Media Line-Up
+
+Use the test track of the Video section (the click and the flash), with a video in both
+Video 1 and Video 2.
+
+- [ ] **Turning it on.** Choose **Tools > Media Line-Up**, then turn it off and on again with
+  Ctrl+L on Windows and Linux, and Cmd+L on macOS.
+  Expected: a lane under the waveform for each video slot, with a bar from where the video
+  starts to where it ends and the slot and file name on it; the menu item has a tick while
+  it is on, and the key turns it on and off as the menu does.
+- [ ] **Drag on a frame.** Drag the bar of Video 1 to the right by about one second, let go,
+  and play across the flash.
+  Expected: the offset in the track dialog is a whole number of frames of the track (at
+  30 fps, a multiple of 1/30 s); the flash moves by the same amount against the click, and
+  the video and the music stay in step from there on.
+- [ ] **Drag by the millisecond.** Drag the bar of Video 2 while holding Shift, let go, and
+  play across the flash.
+  Expected: the offset moves in steps of one millisecond, not of a frame; the video follows
+  it, as above.
+- [ ] **Escape.** Start dragging a bar, press Escape before letting go, then let go.
+  Expected: the bar goes back to where it was and the offset does not change.
+- [ ] **One undo step.** Drag a bar, let go, and undo once (Mod+Z).
+  Expected: the offset is back to what it was before the drag, in one step.
+- [ ] **A video of unknown length.** Put a file that is not a real video, such as a text file
+  renamed `broken.mp4`, in a video slot.
+  Expected: its bar is faint and runs to the end of the track; it can still be dragged.
+- [ ] **Show Mode.** Turn Show Mode on and try to drag a bar; then turn Media Line-Up off and
+  on.
+  Expected: the bar does not move and the offset does not change; the lanes still turn on and
+  off.
+
 ## ChamSys MagicQ
 
 - [ ] **Cues run at the timecode Cuebo plays.** Export a track as **ChamSys MagicQ (CSV)**,
@@ -379,6 +410,30 @@ is from the music*). Use an H.264 `mp4` and a VP9 `webm`.
   to Unlocked Mode, taking Art-Net, MIDI Timecode or LTC from Cuebo. Play the track at 24, 25
   and 30 fps and at 29.97 drop-frame.
   Expected: each cue goes at the moment of its time, within a frame, at every frame rate.
+
+## Cue types shown per track
+
+- [ ] **An old project keeps its look.** Open a project saved before version 7 of the file
+  (by an older Cuebo, or `fixtures/project-v6.cuebo`). Open the cue type menu (⋯ on the cue
+  type bar), then save the project, close it and open it again.
+  Expected: **Cue Type Visibility Per Track** has no tick, so types are shown or hidden for
+  the whole project, and every track shows the same types as before. After saving and
+  opening again it is still the same: no tick, the same types shown.
+
+## Menus on macOS
+
+Only on macOS.
+
+- [ ] **Edit All Tracks.** Choose **Track › Edit All Tracks…** in the menu bar: with tracks,
+  with no track, in Show Mode, and while a dialog (Settings, say) is open.
+  Expected: with tracks it opens the track dialog on the first track. The item can always
+  be chosen, but with no track, in Show Mode or with a dialog open it does nothing.
+- [ ] **Shown per track.** **Cue Type Visibility Per Track** and **Reset Type Visibility to
+  Used Types** are in the cue type menu (⋯ on the cue type bar). Choose each of them in the
+  macOS menu bar, then turn Show Mode on and choose them again.
+  Expected: each does what the same item of the ⋯ menu does: the first switches between per
+  track and the whole project, the second shows on each track only the types it has cues of.
+  In Show Mode neither does anything.
 
 ## Notes
 

@@ -4,6 +4,7 @@
     "empty": "Drop audio files here to add tracks",
     "new": "New Track",
     "edit": "Edit",
+    "editAll": "Edit All Tracks…",
     "nameLabel": "Track name",
     "locate": "Locate the audio file for {{name}}",
     "skipped_one": "{{count}} file was skipped because it is not audio.",
@@ -15,6 +16,8 @@
     "menu": "Cue type menu",
     "newType": "New Type",
     "edit": "Edit Cue Types…",
+    "perTrack": "Cue Type Visibility Per Track",
+    "resetToUsed": "Reset Type Visibility to Used Types",
     "leaveSolo": "Leave solo",
     "leaveSoloHint": "Leave solo. Alt-click: clear the choice and stay in solo.",
     "locked": "Locked",
@@ -45,6 +48,11 @@
   "timeline": {
     "label": "Waveform",
     "empty": "Select a track to see its waveform"
+  },
+  "lineUp": {
+    "label": "Media Line-Up",
+    "bar": "Video {{n}}: {{name}}, Offset {{seconds}} s",
+    "noVideo": "No video on this track"
   },
   "details": {
     "label": "Track details",
@@ -443,7 +451,8 @@
       "setLoopStart": "Set the loop start (A)",
       "setLoopEnd": "Set the loop end (B)",
       "toggleLoop": "Turn the A–B loop on or off",
-      "toggleVideoWindow": "Open or close the video window"
+      "toggleVideoWindow": "Open or close the video window",
+      "toggleLineUp": "Media Line-Up"
     },
     "fixed": {
       "undo": "Undo",
