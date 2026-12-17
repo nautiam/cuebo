@@ -249,7 +249,7 @@ chose.
 
 ## Not there yet
 
-- The sound of a video in Media 2 or Media 3 is read only when it is AAC-LC (mono or stereo) or PCM in `mp4`, `m4v` or `mov`. Not read: `webm` (Opus, Vorbis), AC-3, E-AC-3, HE-AAC, AAC with more than two channels, ALAC. The video still plays, without sound, and the slot says *Can't read the audio in this file*.
+- The sound of a video in Media 2 or Media 3 is read only when it is AAC-LC (mono or stereo) or PCM in `mp4`, `m4v` or `mov`. Not read: `webm` (Opus, Vorbis), AC-3, E-AC-3, HE-AAC, AAC with more than two channels, ALAC. The video still plays, without sound, and the slot says *This file has no audio Cuebo can play*. Other failures have lines of their own (see the user guide).
 - An `mp4` file that has no edit list (`elst`) plays its sound 20 to 45 ms late against the picture, as in every other player: the encoder's priming samples are not marked, so nothing knows to skip them.
 - A track with only Media 2 or Media 3 and no main slot does not play: the main slot is still required.
 - A large video on a slow disk takes longer to be read before its sound is ready: about 2.6 s for a 390 MB file on a spinning disk (an estimate, not measured), about 0.6 s when the file is already in the system's cache. The track plays meanwhile, the slot silent and marked *Preparing… n%*.

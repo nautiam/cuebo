@@ -96,8 +96,15 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   Video 2), take an audio file (wav, mp3, flac, m4a, aac, ogg) or a video. Their sound plays
   with the music, sample for sample, moved by the slot's offset, and goes where the channels
   send Track Audio. The sound of an mp4, m4v or mov is read when it is AAC-LC (mono, stereo)
-  or PCM; otherwise the video plays without sound and the slot says *Can't read the audio in
-  this file*. The main slot is still required.
+  or PCM; otherwise the video plays without sound and the slot says *This file has no audio
+  Cuebo can play*. The main slot is still required.
+- A slot whose sound cannot be played says why, and the track plays without it: no sound
+  Cuebo can play, a file that cannot be opened, damaged sound, a full cache disk, or a
+  reading that could not start, each with its own line (*Can't open this file. It may have
+  been moved or deleted.*, *Not enough disk space to prepare this file.* and so on). A slot
+  that comes in while playing fades in over 5 ms; a seek far into the track waits for the
+  slots too, at most 250 ms in all; the volume and **Mute** of a slot apply to its own track
+  only.
 - A volume slider for each slot, from −∞ (−60 dB) to 0 dB, and **Mute** for Media 2 and
   Media 3. The music's slider (*Volume of the main file*) is in the track dialog only; Media 2
   and Media 3 have theirs (*Volume of Media 2*) and **Mute** in the track dialog, and a slider
