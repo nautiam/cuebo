@@ -287,12 +287,13 @@ impl<S: Schedule> Run<S> {
                 let began = match feed.map.began(anchor.generation) {
                     Some(began) if position == anchor.position => {
                         // A sender that saw no break before this one started in the middle of
-                        // it: what was heard before it started is not late, it is gone.
+                        // it: what was heard before it started is not late, it is gone. The
+                        // anchor in effect is often already heard, so `heard` may be past it.
                         let late = if before.is_some() { LATE_MAX_MS } else { 0 };
                         let late = late * i64::from(feed.engine_rate) / 1000;
                         let now = self.epoch.elapsed().as_nanos() as u64;
                         let heard = smoother.position_at(now).saturating_sub(late);
-                        began.max(heard).min(position)
+                        began.max(heard)
                     }
                     _ => position,
                 };
