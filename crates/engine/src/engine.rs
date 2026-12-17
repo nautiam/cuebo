@@ -2764,7 +2764,7 @@ impl Control {
         self.watch = Watchdog::new(Instant::now());
         let applied = self.link.shared.read().snapshot.output_delay;
         self.delay_sent = applied;
-        self.applied_delay_nanos = (applied as u128 * 1_000_000_000 / u128::from(rate)) as u64;
+        self.delay_applied(applied);
         if let Some((music, ltc)) = self.gains {
             self.send(Command::Gains { music, ltc });
         }
@@ -2799,16 +2799,21 @@ impl Control {
         Duration::from_nanos(self.applied_delay_nanos + latency)
     }
 
-    /// The core keeps a new delay until nothing sounds, so it is sent once.
-    fn follow_delay(&mut self) {
-        let applied = self.link.shared.read().snapshot.output_delay;
-        let nanos = (applied as u128 * 1_000_000_000 / u128::from(self.engine_rate)) as u64;
+    /// In frames at `engine_rate`; a new core at another rate holding the same time moves nothing.
+    fn delay_applied(&mut self, frames: usize) {
+        let nanos = (frames as u128 * 1_000_000_000 / u128::from(self.engine_rate)) as u64;
         if nanos != self.applied_delay_nanos {
             if let Some(chase) = &mut self.chase {
                 chase.lead = shifted_lead(chase.lead, self.applied_delay_nanos, nanos);
             }
             self.applied_delay_nanos = nanos;
         }
+    }
+
+    /// The core keeps a new delay until nothing sounds, so it is sent once.
+    fn follow_delay(&mut self) {
+        let applied = self.link.shared.read().snapshot.output_delay;
+        self.delay_applied(applied);
         let wanted = delay_frames(self.output_delay_nanos, self.engine_rate);
         if wanted != self.delay_sent {
             self.delay_sent = wanted;

@@ -283,6 +283,19 @@ fn a_chase_stays_locked_when_the_delay_changes_between_runs() {
 }
 
 #[test]
+fn a_delay_applied_by_a_device_change_keeps_the_chase_locked() {
+    let (engine, events, _late) = start_late(Duration::from_millis(40), silence());
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    stays_locked(&engine, &sender, &events);
+    // Waits while playing; the device change drains the line and the new core starts with it.
+    engine.set_output_delay(Duration::from_millis(300));
+    sleep(Duration::from_millis(50));
+    engine.set_device(Some("late"));
+    stays_locked(&engine, &sender, &events);
+}
+
+#[test]
 fn a_device_change_while_playing_lets_the_delayed_music_fade_out() {
     let (engine, _events, late) = start_late(Duration::from_millis(10), loud());
     engine.set_output_delay(Duration::from_millis(300));
