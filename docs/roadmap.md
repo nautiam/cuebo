@@ -80,7 +80,7 @@ with the [hardware checklist](hardware-checklist.md).
 - Receiving timecode (LTC, MIDI Timecode, Art-Net) and chasing it: done in the code (see [the user guide](user-guide.md#following-timecode-from-another-machine)); not yet tried with real equipment.
 - Reading LTC that is already in an audio file: done in the code (see [the user guide](user-guide.md#files-with-ltc-already-in-them)); not yet tried on real files from a show.
 - OSC in and out, with OSC and command columns (plan 11, done in the code: see [the user guide](user-guide.md#osc-messages-from-the-cues-and-commands-from-other-machines)).
-- Several audio devices at once (plan 12): three device slots, where slots 2 and 3 play LTC with their own delay. The settings screen is done; the engine is not built yet. Music on slots 2 and 3 is for a later plan.
+- Several audio devices at once (plan 12): three device slots, where slots 2 and 3 play LTC with their own delay. Done in the code; not yet tried on real hardware. Music on slots 2 and 3 is for a later plan.
 
 ## Phase 4: video
 

@@ -197,14 +197,13 @@ from the decoder; the page only shows its report. Cuebo does not play the LTC of
 back: a channel marked as LTC is left out of the music, and the LTC Cuebo sends is always
 the one it generates from the track's offset.
 
-With several audio devices (plan 12), the LTC of slots 2 and 3 is made by an `LtcRenderer`
+With several audio devices, the LTC of slots 2 and 3 is made by an `LtcRenderer`
 that runs in the callback of its own device. It reads the `TimeMap` of slot 1, the music
 device, which says where the music is at a given time, and keeps a smoother for its own
 clock. It turns "this sample reaches the ear at this moment" into a position in the music and
 asks the same pure `render_ltc` function for the frame there. When the two clocks are a
 sample or more apart it moves the LTC by whole samples; it never resamples and never changes
-the speed of the music. The callback takes no lock and allocates nothing. This is planned
-and not built yet.
+the speed of the music. The callback takes no lock and allocates nothing.
 
 A track's timecode is always derived, never stored as text:
 
@@ -324,7 +323,6 @@ untrusted input.
 | Part | Where it will go |
 |---|---|
 | Export to grandMA3, grandMA2, Eos, Hog 4 and Avolites; XML import from grandMA2, grandMA3 and Hog 4 | Phase 2. The exports that exist, ChamSys MagicQ and Reaper markers, are in `app/src/exchange`. |
-| Several audio devices at once | Phase 3. |
 | Video | Phase 4. |
 
 The order is in the [roadmap](roadmap.md).

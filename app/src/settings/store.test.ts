@@ -34,13 +34,7 @@ beforeEach(async () => {
 
 test("the TypeScript defaults match the shared fixture", () => {
   const fixture = JSON.parse(readFixture("settings-default.json"));
-  const wanted = structuredClone(DEFAULT_SETTINGS);
-  // The LTC slots come with the shell side of plan 12; empty this when they do.
-  if (!("ltcSlots" in fixture.audioOutput)) {
-    const { ltcSlots: _slots, ...rest } = wanted.audioOutput;
-    wanted.audioOutput = rest as typeof wanted.audioOutput;
-  }
-  expect(wanted).toEqual(fixture);
+  expect(DEFAULT_SETTINGS).toEqual(fixture);
 });
 
 test("updating a section keeps the other sections", async () => {

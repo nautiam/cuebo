@@ -8,9 +8,9 @@ use std::sync::{mpsc, Arc, Mutex, OnceLock, PoisonError, RwLock};
 use cuebo_engine::chase::{ChaseConfig, ChaseState, InputProblem, TimecodeSample, TimecodeSource};
 use cuebo_engine::{
     ArtnetConfig, ArtnetTarget, ChaseMode, ChaseSetup, DeviceInfo, Driver, EndAction, Engine,
-    EngineEvent, EngineStatus, InProblem, InterfaceInfo, Levels, MtcConfig, OpenDevice,
-    OscDestination, OscEvent, OscOutState, OscOutStatus, OutputState, Problem, Status,
-    TimecodeInStatus, TrackSpec, TransportState,
+    EngineEvent, EngineStatus, InProblem, InterfaceInfo, Levels, LtcSlot, LtcSlotState,
+    LtcSlotStatus, MtcConfig, OpenDevice, OscDestination, OscEvent, OscOutState, OscOutStatus,
+    OutputState, Problem, Status, TimecodeInStatus, TrackSpec, TransportState,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -43,6 +43,7 @@ pub trait EngineControl: Send + Sync {
     fn close_timecode_in(&self);
     fn stop_chasing(&self);
     fn set_tracks(&self, tracks: Vec<TrackSpec>);
+    fn set_ltc_slots(&self, slots: Vec<Option<LtcSlot>>);
 }
 
 impl EngineControl for Engine {
@@ -108,6 +109,9 @@ impl EngineControl for Engine {
     }
     fn set_tracks(&self, tracks: Vec<TrackSpec>) {
         Engine::set_tracks(self, tracks);
+    }
+    fn set_ltc_slots(&self, slots: Vec<Option<LtcSlot>>) {
+        Engine::set_ltc_slots(self, slots);
     }
 }
 
@@ -271,7 +275,18 @@ pub struct StatusPayload {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub osc: Option<OscPayload>,
     pub timecode_in: TimecodeInPayload,
+    pub ltc_slots: Vec<LtcSlotPayload>,
 }
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LtcSlotPayload {
+    pub state: &'static str,
+    pub device: Option<DevicePayload>,
+    pub last_channels: Option<u16>,
+}
+
+const LTC_SLOTS: usize = 2;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -436,13 +451,32 @@ fn output_payload(state: &OutputState) -> OutputPayload {
     }
 }
 
+fn device_payload(device: &OpenDevice) -> DevicePayload {
+    DevicePayload {
+        name: device.name.clone(),
+        channels: device.channels,
+        sample_rate: device.sample_rate,
+    }
+}
+
+fn ltc_slot_payload(slot: &LtcSlotStatus) -> LtcSlotPayload {
+    LtcSlotPayload {
+        state: match slot.state {
+            LtcSlotState::Off => "off",
+            LtcSlotState::Running => "running",
+            LtcSlotState::Lost => "lost",
+            LtcSlotState::Failed => "failed",
+            LtcSlotState::SameAsMusic => "sameAsMusic",
+        },
+        device: slot.device.as_ref().map(device_payload),
+        last_channels: slot.last_channels,
+    }
+}
+
 pub fn status_payload(status: &EngineStatus) -> StatusPayload {
+    let off = LtcSlotStatus::default();
     StatusPayload {
-        device: status.device.as_ref().map(|device| DevicePayload {
-            name: device.name.clone(),
-            channels: device.channels,
-            sample_rate: device.sample_rate,
-        }),
+        device: status.device.as_ref().map(device_payload),
         problem: status.problem.as_ref().map(|problem| {
             let (code, message) = match problem {
                 Problem::NoDevice => ("noDevice", "there is no audio output device".to_string()),
@@ -457,6 +491,9 @@ pub fn status_payload(status: &EngineStatus) -> StatusPayload {
         virtual_midi: status.virtual_midi,
         osc: None,
         timecode_in: timecode_in_payload(status.timecode_in.as_ref()),
+        ltc_slots: (0..LTC_SLOTS)
+            .map(|index| ltc_slot_payload(status.ltc_slots.get(index).unwrap_or(&off)))
+            .collect(),
     }
 }
 
@@ -507,6 +544,32 @@ fn routing_for(
         Some(saved) => saved.iter().copied().map(engine_source).collect(),
         None => cuebo_engine::default_routing(usize::from(device.channels)),
     }
+}
+
+/// A slot plays only what is routed to LTC on its device; the music there is not its to play.
+fn ltc_slots_of(settings: &Settings) -> Vec<Option<LtcSlot>> {
+    let output = &settings.audio_output;
+    output
+        .ltc_slots
+        .iter()
+        .map(|slot| {
+            let device = slot.device.clone().filter(|_| slot.enabled)?;
+            let routes = output.routes.get(&device).map_or_else(Vec::new, |saved| {
+                saved
+                    .iter()
+                    .map(|route| match route {
+                        settings::ChannelSource::Ltc => cuebo_engine::ChannelSource::Ltc,
+                        _ => cuebo_engine::ChannelSource::Mute,
+                    })
+                    .collect()
+            });
+            Some(LtcSlot {
+                device,
+                routes,
+                delay_ms: slot.delay_ms,
+            })
+        })
+        .collect()
 }
 
 fn levels_of(settings: &Settings) -> Levels {
@@ -876,12 +939,21 @@ pub fn apply(host: &AudioHost, before: Option<&Settings>, after: &Settings) {
     if device_changed {
         engine.set_device(output.device.as_deref());
     }
-    if device_changed || routes_changed {
-        host.route(engine.status().device.as_ref(), true);
+    let open = engine.status().device;
+    // Routes saved for an LTC slot's device are not the music device's business.
+    let own_routes_changed = open.as_ref().is_some_and(|open| {
+        before.map(|b| b.audio_output.routes.get(&open.name)) != Some(output.routes.get(&open.name))
+    });
+    if device_changed || own_routes_changed {
+        host.route(open.as_ref(), true);
     }
     let levels = levels_of(after);
     if before.map(levels_of) != Some(levels) {
         engine.set_levels(levels);
+    }
+    let slots = ltc_slots_of(after);
+    if before.map(ltc_slots_of) != Some(slots.clone()) {
+        engine.set_ltc_slots(slots);
     }
     // A failed output is opened again by saving the same settings: the way to retry it.
     let status = engine.status();
@@ -1120,6 +1192,7 @@ mod tests {
         held: Mutex<Option<Box<dyn TimecodeSource>>>,
         chases: Mutex<Vec<(ChaseConfig, ChaseMode)>>,
         tracks: Mutex<Vec<Vec<TrackSpec>>>,
+        ltc_slots: Mutex<Vec<Vec<Option<LtcSlot>>>>,
     }
 
     impl Fake {
@@ -1216,6 +1289,10 @@ mod tests {
         }
         fn set_tracks(&self, tracks: Vec<TrackSpec>) {
             lock(&self.tracks).push(tracks);
+        }
+        fn set_ltc_slots(&self, slots: Vec<Option<LtcSlot>>) {
+            self.call("set_ltc_slots");
+            lock(&self.ltc_slots).push(slots);
         }
     }
 
@@ -1769,11 +1846,123 @@ mod tests {
                 "set_artnet",
                 "set_device",
                 "set_levels",
+                "set_ltc_slots",
                 "set_mtc",
                 "set_routing",
                 "set_timecode_in"
             ]
         );
+    }
+
+    fn ltc_slot(device: &str, delay_ms: i32) -> settings::LtcSlotSetting {
+        settings::LtcSlotSetting {
+            enabled: true,
+            device: Some(device.into()),
+            delay_ms,
+        }
+    }
+
+    #[test]
+    fn a_slot_plays_only_the_channels_routed_to_ltc_on_its_device() {
+        use cuebo_engine::ChannelSource::{Ltc, Mute};
+        let mut settings = Settings::default();
+        settings.audio_output.routes.insert(
+            "Desk".into(),
+            vec![Route::Left, Route::Ltc, Route::Mono, Route::Ltc],
+        );
+        settings.audio_output.ltc_slots = vec![ltc_slot("Desk", -20), ltc_slot("Spare", 7)];
+        assert_eq!(
+            ltc_slots_of(&settings),
+            vec![
+                Some(LtcSlot {
+                    device: "Desk".into(),
+                    routes: vec![Mute, Ltc, Mute, Ltc],
+                    delay_ms: -20,
+                }),
+                Some(LtcSlot {
+                    device: "Spare".into(),
+                    routes: Vec::new(),
+                    delay_ms: 7,
+                }),
+            ]
+        );
+        settings.audio_output.ltc_slots[0].enabled = false;
+        settings.audio_output.ltc_slots[1].device = None;
+        assert_eq!(ltc_slots_of(&settings), vec![None, None]);
+    }
+
+    #[test]
+    fn a_change_of_slots_leaves_the_music_device_alone() {
+        use cuebo_engine::ChannelSource::{Ltc, Mute};
+        let (host, fake) = host();
+        fake.open("Speakers", 2);
+        let settings = Settings::default();
+        apply(&host, None, &settings);
+        assert_eq!(lock(&fake.ltc_slots).clone(), [vec![None, None]]);
+        let start = fake.calls().len();
+        let mut with_slot = settings.clone();
+        with_slot.audio_output.ltc_slots[0] = ltc_slot("Desk", 0);
+        with_slot
+            .audio_output
+            .routes
+            .insert("Desk".into(), vec![Route::Mute, Route::Ltc]);
+        apply(&host, Some(&settings), &with_slot);
+        assert_eq!(fake.calls()[start..], ["set_ltc_slots"]);
+        assert_eq!(
+            lock(&fake.ltc_slots).last().unwrap()[0]
+                .as_ref()
+                .map(|slot| slot.routes.clone()),
+            Some(vec![Mute, Ltc])
+        );
+        let start = fake.calls().len();
+        apply(&host, Some(&with_slot), &with_slot);
+        assert_eq!(fake.calls()[start..], [] as [String; 0]);
+    }
+
+    #[test]
+    fn the_status_lists_two_slots_in_the_windows_names() {
+        let device = OpenDevice {
+            name: "Desk".into(),
+            channels: 4,
+            sample_rate: 48_000,
+        };
+        let status = EngineStatus {
+            ltc_slots: vec![LtcSlotStatus {
+                state: LtcSlotState::Running,
+                device: Some(device),
+                last_channels: Some(4),
+            }],
+            ..stopped_status().clone()
+        };
+        let value = serde_json::to_value(status_payload(&status)).unwrap();
+        assert_eq!(
+            value["ltcSlots"],
+            json!([
+                {
+                    "state": "running",
+                    "device": { "name": "Desk", "channels": 4, "sampleRate": 48_000 },
+                    "lastChannels": 4
+                },
+                { "state": "off", "device": null, "lastChannels": null }
+            ])
+        );
+        for (state, name) in [
+            (LtcSlotState::Off, "off"),
+            (LtcSlotState::Running, "running"),
+            (LtcSlotState::Lost, "lost"),
+            (LtcSlotState::Failed, "failed"),
+            (LtcSlotState::SameAsMusic, "sameAsMusic"),
+        ] {
+            let status = EngineStatus {
+                ltc_slots: vec![LtcSlotStatus {
+                    state,
+                    ..LtcSlotStatus::default()
+                }],
+                ..stopped_status().clone()
+            };
+            let value = serde_json::to_value(status_payload(&status)).unwrap();
+            assert_eq!(value["ltcSlots"][0]["state"], json!(name));
+        }
     }
 
     #[test]

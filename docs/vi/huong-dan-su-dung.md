@@ -313,9 +313,7 @@ Hai cách đấu thường gặp:
 
 ### Ba khe thiết bị
 
-> **Có trong kế hoạch 12.** Phần cài đặt và màn hình dưới đây đã có trong ứng dụng. Phần lõi
-> mở thiết bị thứ hai và thứ ba thì chưa, nên khe 2 và 3 hiện chỉ đặt được, chưa phát LTC.
-> *Chưa thử trên máy thật.*
+*Chưa thử trên máy thật.*
 
 **Cài đặt > Đầu ra âm thanh** có ba khe: **Khe 1**, **Khe 2** và **Khe 3**. Mỗi khe có một
 thiết bị và một công tắc, **Dùng khe 2** và **Dùng khe 3**.
