@@ -8,6 +8,15 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Added
 
+**Edit All Tracks and the Track menu on macOS** (2026-12-17)
+
+- **⋯ › Edit All Tracks…** in the project menu opens the track dialog on the first track, to
+  go through them all with **Next Track**. It has no key, and is off with no track and in
+  Show Mode.
+- On macOS a **Track** menu has **Edit All Tracks…**, **Cue Type Visibility Per Track** and
+  **Reset Type Visibility to Used Types**. Its items have no tick; they do nothing while there
+  is no track, while Show Mode is on, or while a dialog is open.
+
 **Cue types shown or hidden per track** (2026-12-17)
 
 - Each track can show or hide cue types of its own. A new project works per track; a project

@@ -1175,10 +1175,10 @@ cue tại hoặc ngay trước kim phát được đánh dấu, và khi đang ph
   bảng và giữ cue đang chọn; mỗi lần là một bước undo. Giờ trước đầu track, sau cuối track,
   hay một số khung mà drop-frame bỏ qua thì bị từ chối kèm lý do; giờ làm một cue nối tiếp
   của cue này rơi sau cuối track cũng bị từ chối. Khi Cuebo chưa biết độ dài của nhạc (file
-  mất hoặc không đọc được), nó không biết đâu là cuối: giờ muộn hơn vẫn được nhận, như khi kéo
-  ghim. Giờ của cue nối tiếp lấy theo cue nó đi
-  sau, nên ô TIME của nó không sửa được. Mũi tên lên xuống đi từ ô TIME sang ô TIME theo thứ
-  tự mới của bảng, bỏ qua các cue nối tiếp; Tab sang ô đầu của dòng.
+  mất hoặc không đọc được), nó không biết đâu là cuối: giờ muộn hơn vẫn được nhận, như khi
+  kéo ghim. Giờ của cue nối tiếp lấy theo cue nó đi sau, nên ô TIME của nó không sửa được.
+  Mũi tên lên xuống đi từ ô TIME sang ô TIME theo thứ tự mới của bảng, bỏ qua các cue nối
+  tiếp; Tab sang ô đầu của dòng.
 - **CUE** nhận số như `12` hoặc `12.5`. Gõ `10+1` để đánh số cue này là 10 và các cue cùng
   loại phía dưới là 11, 12…; khi đang chọn nhiều dòng thì các cue đang chọn được đánh số,
   theo thứ tự thời gian.
@@ -1547,7 +1547,8 @@ không đổi gì.
   Media Line-Up, đưa cue về kim phát, nhãn, fade, và mười
   phím thả cue của mười loại đầu. Mỗi ô nhận một phím, kèm Shift cũng được, nhưng không nhận
   tổ hợp với Ctrl, Cmd hay Alt. Riêng Media Line-Up thì ngược lại: nó nhận Ctrl (Cmd trên Mac)
-  kèm một chữ cái, và chỉ nhận như vậy.
+  kèm một chữ cái, và chỉ nhận như vậy, trừ Q, H, M và W, là các phím macOS dùng để thoát,
+  ẩn, thu nhỏ và đóng cửa sổ.
 - **Hai phím di chuyển kéo theo các phím còn lại.** Phím bạn gán cho *Lùi kim phát* là bước
   nhỏ, thêm Shift là bước vừa, thêm Ctrl hoặc Cmd là bước lớn, và thêm Alt (cùng Shift, cùng
   Ctrl hoặc Cmd) là các bước đó nhưng dời luôn các cue đang chọn. Vì thế hai ô này chỉ nhận

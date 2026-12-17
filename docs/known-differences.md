@@ -110,7 +110,7 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Backup: the name of a project | its file name without `.cuebo`, or *Untitled* (*Chưa đặt tên* in Vietnamese), repaired so that every system takes it: forbidden and control characters become `_`, ends trimmed, cut to 80 characters, `_` in front of a Windows device name |
 | Backup: a failure | one message at the top, shown again only after a backup worked in between |
 | Backup: opening one | an unsaved copy named after its project, not in the recent list; Save asks where to save; it is not backed up again until you change it |
-| Shortcuts: what can be reassigned | the playback and cue group (23 keys, one of them, Show Mode, with no key at first); the shortcuts with Ctrl or Cmd, Delete and Backspace are fixed |
+| Shortcuts: what can be reassigned | the playback and cue group (29 keys, some with no key at first); the shortcuts with Ctrl or Cmd, Delete and Backspace are fixed, except Media Line-Up, which takes Ctrl or Cmd with a letter |
 | Shortcuts: the two move keys | their Shift, Ctrl or Cmd, and Alt variants follow the key; they take a letter or a named key only (no digit, no punctuation, no Shift), and a key that would make a fixed shortcut (`S`, `Z`, `C`, `X`, `V`, `A`, …) is refused |
 | Shortcuts: a key another slot has | taken from that slot, which is left with no key; a key that is a variant of a move key is refused, both ways round |
 | Shortcuts: a settings file with a clash | a key written in the file beats a stock key; between two written keys the earlier slot in the list keeps it; an unusable value is ignored and the stock key stays |
@@ -227,7 +227,7 @@ chose.
 - No NDI: video goes to a screen of the computer, through the video window, and nowhere else.
 - No command copies which cue types are shown from one track to the others.
 - No XML import, and no export to grandMA, Eos, Hog 4 or Avolites.
-- The macOS menu has no items for the new cue commands (import, export, templates), nor for **Tools > Enable Note Overlay** and **Window > Video Window**; they are in the project menu, in the buttons at the top of the track list, and on their keys.
+- The macOS menu has no items for the new cue commands (import, export, templates), nor for **Tools > Enable Note Overlay**, **Tools > Media Line-Up** and **Window > Video Window**; they are in the project menu, in the buttons at the top of the track list, and on their keys.
 - The window cannot be made narrower than 1024 × 640.
 - At the deepest zoom the waveform is drawn in steps of 256 samples.
 - The builds are not signed, so Windows and macOS warn before the first run.

@@ -51,6 +51,7 @@ the LTC decodes back without a wrong frame.
 | Quicker cue editing (plan 14): typing TIME in the cue list, selecting cues with a box, a key for Go to End | Done |
 | The A–B loop for rehearsing a part of a track, with its keys, the ruler, and OSC `/cuebo/abloop` (plan 14) | Done in the code; the jump of the timecode at each loop not yet tried on a real receiver |
 | Level meters for every output channel of the three device slots, on the bottom bar and in Settings > Audio Output (plan 15) | Done in the code; not yet tried on real hardware |
+| Cue types shown or hidden per track (project file version 7), **Edit All Tracks…** in the project menu, and a **Track** menu on macOS (plan 16) | Done |
 
 ### 1B. Running a show
 
@@ -87,7 +88,7 @@ with the [hardware checklist](hardware-checklist.md).
 
 ## Phase 4: video
 
-Plan 13. Everything below is done in the code; none of it has been tried on real hardware
+Plan 13, and Media Line-Up in plan 16. Everything below is done in the code; none of it has been tried on real hardware
 yet.
 
 - The two extra media slots per track, **Video 1** and **Video 2**, with an offset and a switch
@@ -100,7 +101,10 @@ yet.
   code.
 - The moment the engine hears a position (`heardAtMs`), so that the video makes up for the
   delay of the output: done in the code.
-- Audio in the extra slots is for a later plan.
+- Media Line-Up (plan 16): **Tools > Media Line-Up**, or Ctrl+L (Cmd+L on a Mac), shows a lane
+  for each video slot of the selected track; dragging a slot's bar changes its offset. Done in
+  the code; not yet tried on real hardware.
+- Audio in the extra slots is plan 18.
 
 ## Not planned
 
