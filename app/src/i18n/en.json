@@ -18,6 +18,7 @@
     "edit": "Edit Cue Types…",
     "perTrack": "Cue Type Visibility Per Track",
     "resetToUsed": "Reset Type Visibility to Used Types",
+    "copyToAll": "Copy Type Visibility to All Tracks",
     "leaveSolo": "Leave solo",
     "leaveSoloHint": "Leave solo. Alt-click: clear the choice and stay in solo.",
     "locked": "Locked",

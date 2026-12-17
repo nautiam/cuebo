@@ -11,6 +11,7 @@ const LABELS: Record<string, string> = {
   editAllTracks: en.tracks.editAll,
   togglePerTrackVisibility: en.cueTypes.perTrack,
   resetToUsedTypes: en.cueTypes.resetToUsed,
+  copyTypeVisibilityToAllTracks: en.cueTypes.copyToAll,
 };
 
 test("the shell sends the page exactly the menu items the page carries out", () => {

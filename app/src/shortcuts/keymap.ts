@@ -27,6 +27,7 @@ export type Action =
   | "editAllTracks"
   | "togglePerTrackVisibility"
   | "resetToUsedTypes"
+  | "copyTypeVisibilityToAllTracks"
   | "openSettings"
   | "openAudioSettings"
   | "undo"
@@ -94,6 +95,7 @@ export const DEFAULT_KEYMAP: Record<Action, string[]> = {
   editAllTracks: [],
   togglePerTrackVisibility: [],
   resetToUsedTypes: [],
+  copyTypeVisibilityToAllTracks: [],
   openSettings: ["Mod+,"],
   // Mod+Shift+, as typed: Shift turns the comma into "<".
   openAudioSettings: ["Mod+<"],

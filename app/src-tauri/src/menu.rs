@@ -9,6 +9,7 @@ const PAGE_ITEMS: &[&str] = &[
     "editAllTracks",
     "togglePerTrackVisibility",
     "resetToUsedTypes",
+    "copyTypeVisibilityToAllTracks",
 ];
 pub const MENU_EVENT: &str = "menu://item";
 pub const MAIN_LABEL: &str = "main";
@@ -93,6 +94,13 @@ pub fn macos_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                         app,
                         "resetToUsedTypes",
                         "Reset Type Visibility to Used Types",
+                        true,
+                        None::<&str>,
+                    )?,
+                    &MenuItem::with_id(
+                        app,
+                        "copyTypeVisibilityToAllTracks",
+                        "Copy Type Visibility to All Tracks",
                         true,
                         None::<&str>,
                     )?,

@@ -428,12 +428,14 @@ Only on macOS.
   with no track, in Show Mode, and while a dialog (Settings, say) is open.
   Expected: with tracks it opens the track dialog on the first track. The item can always
   be chosen, but with no track, in Show Mode or with a dialog open it does nothing.
-- [ ] **Shown per track.** **Cue Type Visibility Per Track** and **Reset Type Visibility to
-  Used Types** are in the cue type menu (⋯ on the cue type bar). Choose each of them in the
-  macOS menu bar, then turn Show Mode on and choose them again.
+- [ ] **Shown per track.** **Cue Type Visibility Per Track**, **Reset Type Visibility to
+  Used Types** and **Copy Type Visibility to All Tracks** are in the cue type menu (⋯ on the
+  cue type bar). Choose each of them in the macOS menu bar, then turn Show Mode on and choose
+  them again.
   Expected: each does what the same item of the ⋯ menu does: the first switches between per
-  track and the whole project, the second shows on each track only the types it has cues of.
-  In Show Mode neither does anything.
+  track and the whole project, the second shows on each track only the types it has cues of,
+  the third makes every track show what the selected track shows. In Show Mode none of them
+  does anything.
 
 ## Notes
 
