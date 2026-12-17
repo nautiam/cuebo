@@ -30,6 +30,7 @@ import {
   type MediaStatus,
   type MenuCheck,
   type MenuKey,
+  type MusicSlotStatus,
   type NetworkInterface,
   type OpenedProject,
   type OscCommand,
@@ -702,6 +703,12 @@ export class MemoryAudio implements AudioPort {
       lastChannels: patch.lastChannels === undefined ? before.lastChannels : patch.lastChannels,
     };
     this.setStatus({ ltcSlots: slots });
+  }
+
+  /** What the engine says about slot 1's device; running until told otherwise. */
+  setMusicSlot(patch: Partial<MusicSlotStatus>): void {
+    const before = this.current.musicSlot ?? { state: "running", wanted: null, lastChannels: null };
+    this.setStatus({ musicSlot: { ...before, ...patch } });
   }
 
   /** What the engine says about the incoming timecode. */

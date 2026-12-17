@@ -165,8 +165,8 @@ pub struct MusicSlotStatus {
   ```rust
   /// The input device it reads, for a source that can lose one.
   fn input_device(&self) -> Option<String> { None }
-  /// Opens its device again; false if it still will not open.
-  fn reopen(&mut self) -> bool { false }
+  /// Opens its device again, under the name it is listed as now; false if it still will not open.
+  fn reopen(&mut self, _device: &str) -> bool { false }
   ```
 
 **Trạng thái gửi trang** (`StatusPayload.musicSlot`, camelCase):
@@ -183,12 +183,12 @@ Engine cũ không có trường này, nên trang coi thiếu là `running`.
 
 **Câu báo (T3b, en; bản vi theo cùng khoá):**
 - Audio Settings, dòng dưới ô chọn thiết bị khe 1:
-  - `notConnected`: "Not connected · waiting for {{name}}" (System default: "Not connected · waiting for an output device");
+  - `notConnected`: "Not connected · waiting for {{name}}" (System default không chờ theo tên: không có thiết bị thì là `noDevice`);
   - `failed`: "Could not open the device · Cuebo tries again every second";
   - `noDevice`: "No audio device · Cuebo opens one when it is plugged in".
 - Thanh dưới, cả trong Show Mode, chọn theo transport:
   - đang phát: "Audio device disconnected: music is silent, timecode runs on";
-  - đang dừng: "Audio device disconnected: plays again when it is back".
+  - đang dừng: "Audio device disconnected: press Play once it is back" (cách A gắn lại thiết bị nhưng không tự phát; đến T2 thì xem lại câu này).
   Trước T2 thì mất thiết bị là dừng, nên chỉ thấy câu thứ hai. Trang không cần biết T2 đã vào hay chưa.
 
 ---
@@ -258,12 +258,14 @@ Engine cũ không có trường này, nên trang coi thiếu là `running`.
 
 **Quy tắc:**
 - Nguồn báo `InputProblem::InputDevice` và có `input_device()` thì tên đó vào `Wanted.inputs`.
-- `Found { kind: Input }` thì engine gọi `source.reopen()` trên luồng điều khiển.
+- `Found { kind: Input }` thì engine gọi `source.reopen(&found.device)` trên luồng điều khiển.
+  - Tên đã khớp có thể khác hậu tố, như LTC ra (`open_ltc_as`). Nguồn mở theo tên đó và giữ tên mới khi mở được.
   - Được: problem về None, Chase nghe tiếp.
   - Không được: `want` lại, nên thử lại ở nhịp sau.
 - Nguồn LTC giữ tên thiết bị và kênh để mở lại chính nó. Vỏ không phải mở lại.
+- Điều phối duyệt đổi chữ ký (18/12): `reopen(&mut self, device: &str)` thay cho `reopen(&mut self)`.
 
-- [ ] **Step 1:** test viết trước, mong FAIL: nguồn giả mất thiết bị, rồi tên trở lại trong `DeviceNames` giả. `reopen()` được gọi đúng một lần; `timecode_in.problem` về None.
+- [ ] **Step 1:** test viết trước, mong FAIL: nguồn giả mất thiết bị, rồi tên trở lại trong `DeviceNames` giả. `reopen` được gọi đúng một lần; `timecode_in.problem` về None. Thêm: LTC vào dùng "USB Audio #2", watch báo Found với device "USB Audio"; `reopen` được gọi một lần với "USB Audio", problem về None, `input_device()` trả "USB Audio".
 - [ ] **Step 2:** cài; sáu lệnh kiểm tra.
 - [ ] **Step 3:** commit `feat(engine): LTC vào tự mở lại khi thiết bị trở lại (kế hoạch 22 T1c)`.
 

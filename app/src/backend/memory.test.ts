@@ -595,6 +595,26 @@ test("hidden lists come back tidied as the shell tidies them, from a seed or a s
   expect(saved.tracks[1]?.hiddenCueTypes).toEqual(["type-sound", "type-notes"]);
 });
 
+test("MemoryAudio says what slot 1 waits for, and is running until told", async () => {
+  const audio = new MemoryAudio();
+  const heard: unknown[] = [];
+  audio.onStatus((status) => heard.push(status.musicSlot?.state));
+  expect((await audio.status()).musicSlot).toBeUndefined();
+  audio.setMusicSlot({ state: "notConnected", wanted: "Scarlett", lastChannels: 4 });
+  expect((await audio.status()).musicSlot).toEqual({
+    state: "notConnected",
+    wanted: "Scarlett",
+    lastChannels: 4,
+  });
+  audio.setMusicSlot({ state: "running" });
+  expect((await audio.status()).musicSlot).toEqual({
+    state: "running",
+    wanted: "Scarlett",
+    lastChannels: 4,
+  });
+  expect(heard).toEqual(["notConnected", "running"]);
+});
+
 /** A project file as the shell hands it over. */
 function fixtureProject(name: string): ProjectDocument {
   const { format: _, schemaVersion: __, ...project } = JSON.parse(readFixture(name));

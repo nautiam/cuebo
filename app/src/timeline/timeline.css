@@ -308,5 +308,5 @@
 .lineup-mute[aria-pressed="true"] {
   border-color: var(--accent);
   background: var(--accent);
-  color: var(--bg);
+  color: var(--on-accent);
 }

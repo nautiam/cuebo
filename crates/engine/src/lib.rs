@@ -7,6 +7,7 @@ pub mod chase;
 mod core;
 #[cfg(feature = "audio")]
 mod device;
+pub mod device_watch;
 mod engine;
 pub mod export;
 pub mod inputs;
@@ -30,8 +31,8 @@ pub use engine::system_devices;
 pub use engine::{
     AuxFailure, AuxSpec, AuxState, ChaseMode, ChaseSetup, DeviceInfo, Driver, Engine, EngineEvent,
     EngineStatus, InProblem, Levels, Loader, LoopRange, LtcSlot, LtcSlotState, LtcSlotStatus,
-    OpenDevice, OutputState, Problem, SlotLevels, TimecodeInStatus, TrackSpec, TransportState,
-    MAX_LTC_SLOTS, RESYNC_FRAMES,
+    MusicSlotState, MusicSlotStatus, OpenDevice, OutputState, Problem, SlotLevels,
+    TimecodeInStatus, TrackSpec, TransportState, MAX_LTC_SLOTS, RESYNC_FRAMES,
 };
 pub use inputs::{
     ltc_input_devices, mtc_input_ports, open_artnet, open_ltc, open_mtc, InputDeviceInfo,
