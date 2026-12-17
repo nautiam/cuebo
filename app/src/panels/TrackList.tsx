@@ -195,6 +195,7 @@ export function TrackList() {
         <button
           type="button"
           className="button"
+          data-first-focus
           disabled={locked}
           onClick={() => useUi.setState({ trackDialog: { kind: "new" } })}
         >
