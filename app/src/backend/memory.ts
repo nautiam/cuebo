@@ -1,3 +1,4 @@
+import { tidyVisibility, withVisibilityFields } from "../document/visibility";
 import { parseCell } from "../osc/syntax";
 import {
   type AudioDevice,
@@ -278,6 +279,7 @@ export class MemoryBackend implements Backend {
       }
     }
     for (const type of project.cueTypes) type.osc ??= "";
+    Object.assign(project, tidyVisibility(withVisibilityFields(project)));
     for (const cue of project.cues) {
       cue.osc ??= "";
       cue.command ??= "";

@@ -116,7 +116,8 @@ function selectNeighbour(step: 1 | -1): void {
 
 function dropOnSlot(action: DropAction, reach: Reach): void {
   const slot = Number(action.slice("dropCue".length)) - 1;
-  const type = dropSlots(useDocument.getState().document)[slot];
+  const { document, selectedTrackId } = useDocument.getState();
+  const type = dropSlots(document, selectedTrackId)[slot];
   if (type) dropCue(type.id, reach);
 }
 

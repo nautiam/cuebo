@@ -25,6 +25,8 @@ export interface Track {
   endOfTrack: EndOfTrack | null;
   /** Channels of the audio file that carry LTC, counted from 0; left out of the music. */
   ltcChannels: number[];
+  /** Ids of the cue types this track hides, in the order of `cueTypes`; used in `perTrack`. */
+  hiddenCueTypes: string[];
 }
 
 /** "advance" goes to the next track and waits at the start of its pre-roll. */
@@ -66,10 +68,14 @@ export interface Trigger {
   delaySeconds: number;
 }
 
+/** `perTrack`: each track hides its own types. `project`: `CueType.hidden` hides for every track. */
+export type CueTypeVisibility = "perTrack" | "project";
+
 export interface ProjectDocument {
   tracks: Track[];
   cueTypes: CueType[];
   cues: Cue[];
+  cueTypeVisibility: CueTypeVisibility;
 }
 
 export interface MediaStatus {

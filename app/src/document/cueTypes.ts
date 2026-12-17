@@ -81,14 +81,6 @@ export function setCueTypeColor(doc: ProjectDocument, id: string, color: string)
   return updateType(doc, id, (type) => (type.color === color ? type : { ...type, color }));
 }
 
-export function setCueTypeHidden(
-  doc: ProjectDocument,
-  id: string,
-  hidden: boolean,
-): ProjectDocument {
-  return updateType(doc, id, (type) => (type.hidden === hidden ? type : { ...type, hidden }));
-}
-
 export function setCueTypeLocked(
   doc: ProjectDocument,
   id: string,
@@ -119,6 +111,12 @@ export function removeCueType(doc: ProjectDocument, id: string): ProjectDocument
   if (!type || type.locked) return doc;
   return {
     ...doc,
+    tracks: doc.tracks.some((track) => track.hiddenCueTypes.includes(id))
+      ? doc.tracks.map((track) => ({
+          ...track,
+          hiddenCueTypes: track.hiddenCueTypes.filter((other) => other !== id),
+        }))
+      : doc.tracks,
     cueTypes: doc.cueTypes.filter((type) => type.id !== id),
     cues: doc.cues.filter((cue) => cue.typeId !== id),
   };

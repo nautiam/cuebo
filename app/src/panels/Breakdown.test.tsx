@@ -53,7 +53,11 @@ const rowNames = (breakdown: HTMLElement) =>
 
 test("has one row per shown type, in type order", async () => {
   const { doc, breakdown } = await showBreakdown();
-  act(() => useDocument.getState().setCueTypeHidden(doc.cueTypes[2]?.id ?? "", true));
+  act(() =>
+    useDocument
+      .getState()
+      .setCueTypeShown(useDocument.getState().selectedTrackId, doc.cueTypes[2]?.id ?? "", false),
+  );
   const names = doc.cueTypes.filter((_, index) => index !== 2).map((type) => type.name);
   expect(rowNames(breakdown)).toEqual(names);
 });
