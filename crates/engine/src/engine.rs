@@ -4892,6 +4892,16 @@ mod tests {
         let (first, _) = streamed(&source, &caching);
         let heard = first_frames(&first);
         drop(first);
+        // The stream's reader lets go of the cache a moment after the stream goes.
+        let until = Instant::now() + Duration::from_secs(10);
+        while lock(&caching.public.caches)
+            .held
+            .iter()
+            .any(|cache| cache.strong_count() > 0)
+        {
+            assert!(Instant::now() < until);
+            thread::sleep(Duration::from_millis(1));
+        }
         let path = damage(&caching, &source);
         let (again, reports) = streamed(&source, &caching);
         assert!(reports > 0);
