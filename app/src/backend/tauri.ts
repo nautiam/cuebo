@@ -30,6 +30,7 @@ import {
   type Table,
   type TableWriteOptions,
   type TemplateType,
+  type VideoSlot,
 } from "./port";
 
 const CODES: readonly BackendErrorCode[] = [
@@ -345,5 +346,13 @@ export class TauriBackend implements Backend {
 
   fileName(path: string): string {
     return fileNameOf(path);
+  }
+
+  serveVideo(trackId: string, slot: VideoSlot, path: string): Promise<string> {
+    return call<string>("video_serve", { trackId, slot, path });
+  }
+
+  unserveVideo(trackId: string, slot: VideoSlot): Promise<void> {
+    return call<void>("video_unserve", { trackId, slot });
   }
 }
