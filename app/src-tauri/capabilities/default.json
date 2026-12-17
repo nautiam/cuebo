@@ -11,6 +11,7 @@
     "allow-project-backup",
     "allow-backup-folder",
     "allow-media-analyze",
+    "allow-media-analyze-cancel",
     "allow-media-scan-ltc",
     "allow-media-scan-ltc-cancel",
     "allow-table-read",

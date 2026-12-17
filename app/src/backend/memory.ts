@@ -145,6 +145,8 @@ export class MemoryBackend implements Backend {
   private exporting = false;
   private exportCancelled = false;
   private exportGate: Promise<void> | null = null;
+  private analysisGate: Promise<void> | null = null;
+  private readonly cancelLog: string[] = [];
   private exportEndGate: Promise<void> | null = null;
   private exportFailure: BackendError | null = null;
   private videos = new Map<string, string>();
@@ -237,6 +239,23 @@ export class MemoryBackend implements Backend {
   /** Every `analyzeMedia` call: the path and the channels left out, in order. */
   analyses(): [string, number[]][] {
     return structuredClone(this.analysisLog);
+  }
+
+  /** The paths of the analyses the page cancelled, in order. */
+  cancelledAnalyses(): string[] {
+    return [...this.cancelLog];
+  }
+
+  /** Analyses wait until the returned call, so the page can drop one under way. */
+  holdAnalyses(): () => void {
+    let release: () => void = () => {};
+    this.analysisGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return () => {
+      this.analysisGate = null;
+      release();
+    };
   }
 
   seedMedia(path: string, result: MediaAnalysis | BackendError): void {
@@ -390,8 +409,15 @@ export class MemoryBackend implements Backend {
     );
   }
 
-  async analyzeMedia(path: string, excludeChannels: number[] = []): Promise<MediaAnalysis> {
+  async analyzeMedia(
+    path: string,
+    excludeChannels: number[] = [],
+    signal?: AbortSignal,
+  ): Promise<MediaAnalysis> {
     this.analysisLog.push([path, [...excludeChannels]]);
+    signal?.addEventListener("abort", () => this.cancelLog.push(path), { once: true });
+    if (this.analysisGate) await this.analysisGate;
+    if (signal?.aborted) throw { code: "cancelled", message: "cancelled" } satisfies BackendError;
     const seeded = this.media.get(path);
     if (isError(seeded)) throw seeded;
     // A video is taken to have no sound unless the test seeds one.
