@@ -496,6 +496,7 @@ mod tests {
                 CueTypeVisibility::Project,
                 "v{version}"
             );
+            assert!(hidden(&project).iter().all(Vec::is_empty), "v{version}");
         }
     }
 
@@ -554,5 +555,60 @@ mod tests {
         json["cueTypeVisibility"] = "everywhere".into();
         let (_dir, path) = written(&json.to_string());
         assert!(matches!(load(&path), Err(ProjectError::Invalid(_))));
+    }
+
+    #[test]
+    fn a_wrongly_typed_visibility_field_is_invalid() {
+        let cases = [
+            ("/tracks/0/hiddenCueTypes", serde_json::json!(null)),
+            ("/tracks/0/hiddenCueTypes", serde_json::json!(3)),
+            ("/tracks/0/hiddenCueTypes", serde_json::json!("type-sound")),
+            ("/tracks/0/hiddenCueTypes", serde_json::json!({})),
+            ("/tracks/0/hiddenCueTypes", serde_json::json!([1])),
+            ("/cueTypeVisibility", serde_json::json!(null)),
+            ("/cueTypeVisibility", serde_json::json!(1)),
+        ];
+        for (pointer, value) in cases {
+            let mut json = raw(&fixture("project-v7.cuebo"));
+            *json.pointer_mut(pointer).unwrap() = value.clone();
+            let (_dir, path) = written(&json.to_string());
+            assert!(
+                matches!(load(&path), Err(ProjectError::Invalid(_))),
+                "{pointer} = {value}"
+            );
+        }
+    }
+
+    // Chosen: a v7 file without these keys reads as a v6 one would, not as an error.
+    #[test]
+    fn a_v7_file_without_the_new_keys_opens_project_wide_with_none_hidden() {
+        let mut json = raw(&fixture("project-v7.cuebo"));
+        json.as_object_mut().unwrap().remove("cueTypeVisibility");
+        for track in json["tracks"].as_array_mut().unwrap() {
+            track.as_object_mut().unwrap().remove("hiddenCueTypes");
+        }
+        let (_dir, path) = written(&json.to_string());
+        let project = load(&path).unwrap().project;
+        assert_eq!(project.cue_type_visibility, CueTypeVisibility::Project);
+        assert!(hidden(&project).iter().all(Vec::is_empty));
+    }
+
+    #[test]
+    fn hidden_types_are_kept_while_the_project_hides_for_all() {
+        let mut json = raw(&fixture("project-v7.cuebo"));
+        json["cueTypeVisibility"] = "project".into();
+        let (_dir, path) = written(&json.to_string());
+        let loaded = load(&path).unwrap().project;
+        save(&path, &loaded).unwrap();
+        let again = load(&path).unwrap().project;
+        assert_eq!(again.cue_type_visibility, CueTypeVisibility::Project);
+        assert_eq!(
+            hidden(&again),
+            [
+                vec!["type-sound", "type-standby"],
+                vec![],
+                vec!["type-video"]
+            ]
+        );
     }
 }

@@ -4,13 +4,14 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use timecode::FrameRate;
 
+// Default is for a new project, which hides per track; a file without `cueTypeVisibility` is from
+// before version 7 and gets `Project` from serde instead, so it shows as it did.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
     pub tracks: Vec<Track>,
     pub cue_types: Vec<CueType>,
     pub cues: Vec<Cue>,
-    /// Files from before version 7 hide cue types for the whole project.
     #[serde(default = "project_visibility")]
     pub cue_type_visibility: CueTypeVisibility,
 }
