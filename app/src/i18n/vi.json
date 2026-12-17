@@ -425,7 +425,8 @@
       "labelCue": "Đặt nhãn cho cue",
       "fadeCue": "Đặt fade cho cue",
       "dropCue": "Thả cue loại {{n}}",
-      "toggleShowMode": "Bật hoặc tắt Show Mode"
+      "toggleShowMode": "Bật hoặc tắt Show Mode",
+      "toggleVideoWindow": "Mở hoặc đóng cửa sổ video"
     },
     "fixed": {
       "undo": "Undo",
@@ -745,5 +746,15 @@
     "cueNotFound": "Không có cue {{cue}} trên track này",
     "trackNotFound": "Không có track {{track}}",
     "removeButton": "Xóa"
+  },
+  "window": {
+    "menu": "Cửa sổ",
+    "video": "Cửa sổ video",
+    "openVideo": "Mở cửa sổ video",
+    "closeVideo": "Đóng cửa sổ video"
+  },
+  "videoWindow": {
+    "none": "Track này không có video",
+    "next": "{{label}} sau {{time}}"
   }
 }

@@ -4,6 +4,7 @@ use tauri::menu::{
 use tauri::{AppHandle, Manager, Runtime};
 
 const QUIT_ID: &str = "quit";
+const MAIN_LABEL: &str = "main";
 
 // macOS's own Quit item ends the process without a close request to the window, so the
 // unsaved-changes prompt would never run. This menu is the system default with a Quit item
@@ -79,8 +80,9 @@ pub fn on_menu_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
     if event.id() != QUIT_ID {
         return;
     }
-    for window in app.webview_windows().values() {
-        // `close` raises the close request the page answers; `destroy` would skip it.
-        let _ = window.close();
+    // `close` raises the close request the page answers; `destroy` would skip it. The video
+    // window closes when the main one is gone, so a quit the page cancels leaves it open.
+    if let Some(main) = app.get_webview_window(MAIN_LABEL) {
+        let _ = main.close();
     }
 }

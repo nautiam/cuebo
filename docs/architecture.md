@@ -34,7 +34,7 @@ The design this follows is the spec in
 | Part | Where | What it owns |
 |---|---|---|
 | Interface | `app/src` | Everything on screen, the project while it is open, undo. React 19, TypeScript, Zustand, i18next. |
-| Shell | `app/src-tauri` (crate `cuebo`) | The window, its 35 commands, the settings file, the macOS menu, the video server. Tauri 2. |
+| Shell | `app/src-tauri` (crate `cuebo`) | The windows, the 41 commands, the settings file, the macOS menu, the video server. Tauri 2. |
 | `cuebo-project` | `crates/project` | The `.cuebo` file: model, rules, reading, writing, finding media. Cue type templates. Backup files and how many are kept. |
 | `cuebo-exchange` | `crates/exchange` | Reading and writing the CSV and TAB tables of import and export: text encodings, the separator, size limits. Knows nothing about cues. |
 | `cuebo-media` | `crates/media` | Decoding audio (Symphonia), reducing it to waveform peaks, finding LTC in a file, and choosing which channels are music. |
@@ -290,14 +290,20 @@ Linux; the project owner chose this server for all three on 17 December.
 
 > **Planned (plan 13), not built yet:**
 >
-> - **`heardAtMs`.** The transport state gains the time, on the system clock, at which its
->   `positionSamples` is heard at the output of the music device, taken from the `Anchor` of
->   the `TimeMap` through the engine's epoch and smoothed. The page then knows the delay of the
->   output and of the message itself, and `videoTarget` counts from that moment instead of from
->   when the message arrived.
-> - **The video window**, a second web view of the same app (`?view=video`), with its own
->   capability, `capabilities/video.json`. It hears the same transport events and gets the
->   notes of the cues through `video://cues`, only the fields the overlay needs.
+> **`heardAtMs`.** The transport state gains the time, on the system clock, at which its
+> `positionSamples` is heard at the output of the music device, taken from the `Anchor` of the
+> `TimeMap` through the engine's epoch and smoothed. The page then knows the delay of the
+> output and of the message itself, and `videoTarget` counts from that moment instead of from
+> when the message arrived.
+
+The video window is a second web view of the same app (`?view=video`), with its own
+capability, `capabilities/video.json`. It hears the same transport events, and gets from the
+shell, through `video://cues`, only what its overlays need: the cues' frames, numbers, labels
+and notes, the colours of the cue types, the address of the video and the overlay settings.
+The shell checks that feed: unknown fields are refused, and the address must be one it
+serves. The window's place, in physical pixels, follows the window as it moves and is written
+under `video.window` in the settings file when it closes; a settings file that cannot be read
+is not written over.
 
 ## Settings
 
@@ -334,8 +340,9 @@ untrusted input.
   exception: `media-src` also names the video server, with its port. The port is known only at
   start-up, so the shell adds exactly `http://127.0.0.1:<port>` to the policy then; the file
   itself has `media-src 'self'`.
-- **Few permissions.** Besides Cuebo's own 35 commands, the window may listen to
-  events, set its title, close itself, and show the open and save dialogs
+- **Few permissions.** Each command is declared in `src-tauri/build.rs`, so a window may call
+  only those its capability lists. Besides 39 of Cuebo's 41 commands, the main window may
+  listen to events, set its title, close itself, and show the open and save dialogs
   (`src-tauri/capabilities/default.json`). It has no file-system, shell or network
   permission: every file access goes through a command with a fixed purpose.
 - **Videos come from a server on this computer only.** The shell serves the videos the page
@@ -387,9 +394,11 @@ untrusted input.
   destinations are in the settings of the computer, Send OSC is off at first, and opening a
   project that holds messages says where they would go. With Send OSC on, the messages of a
   project from someone else do go to those destinations once Play is pressed.
-- **The video window can change nothing** (plan 13; not built yet). Its capability allows
-  listening to events and setting its title, and none of the project commands; it has no
-  context menu and cannot be reloaded. Quitting closes it with the main window.
+- **The video window can change nothing.** Its capability (`capabilities/video.json`) allows
+  listening to events and two commands of its own, `video_window_state` and
+  `video_window_set_fullscreen`, and none of the project commands; the main window cannot call
+  those two. It has no context menu and cannot be reloaded. Quitting closes it with the main
+  window.
 - **The page cannot be reloaded from inside.** The webview's reload keys and its
   context menu (outside text fields) are disabled, since a reload would drop the open
   project.

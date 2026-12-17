@@ -425,7 +425,8 @@
       "labelCue": "Label the cue",
       "fadeCue": "Set the fade of the cue",
       "dropCue": "Drop a cue of type {{n}}",
-      "toggleShowMode": "Turn Show Mode on or off"
+      "toggleShowMode": "Turn Show Mode on or off",
+      "toggleVideoWindow": "Open or close the video window"
     },
     "fixed": {
       "undo": "Undo",
@@ -745,5 +746,15 @@
     "cueNotFound": "No cue {{cue}} on this track",
     "trackNotFound": "No track {{track}}",
     "removeButton": "Remove"
+  },
+  "window": {
+    "menu": "Window",
+    "video": "Video Window",
+    "openVideo": "Open the video window",
+    "closeVideo": "Close the video window"
+  },
+  "videoWindow": {
+    "none": "No video for this track",
+    "next": "{{label}} in {{time}}"
   }
 }

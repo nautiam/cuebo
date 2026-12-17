@@ -839,8 +839,6 @@ bị dừng vô cớ. Việc này chưa được đo trên máy thật.
 
 ### Cửa sổ video
 
-> **Dự kiến (kế hoạch 13), chưa có trong ứng dụng.**
-
 Video cũng có thể ra một cửa sổ riêng, để đưa sang màn hình khác: **Window > Video Window**,
 nút trong vùng video, hoặc một phím bạn đặt cho **Bật/tắt cửa sổ video** trong Cài đặt > Phím
 tắt (lúc đầu không có phím). Chỉ có một cửa sổ video.
@@ -850,7 +848,8 @@ tắt (lúc đầu không có phím). Chỉ có một cửa sổ video.
 - Đè lên hình: timecode và đếm ngược tới cue kế (Cài đặt > Video, nhóm **Cửa sổ video**), và
   Notes Overlay.
 - Không có gì trong cửa sổ video làm đổi dự án. Nó không có menu chuột phải và không nạp lại
-  được. Show Mode khóa các nút chỉnh trong đó.
+  được. Nó chỉ có một việc chỉnh là toàn màn hình; Show Mode không khóa việc đó, cũng không khóa
+  nút và menu mở hay đóng cửa sổ.
 - Thoát Cuebo thì nó đóng theo. Đóng cửa sổ chính khi đang phát vẫn hỏi trước, như cũ.
 
 ### Đo độ lệch giữa video và nhạc

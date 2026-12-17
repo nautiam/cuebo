@@ -19,6 +19,7 @@ use timecode::{FrameRate, Timecode};
 use crate::awake::Awake;
 use crate::osc_in::{self, OscIn, OscPayload, OutStatus};
 use crate::settings::{self, ArtnetMode, InMode, InSource, Settings, TimecodeIn};
+use crate::video::window::VideoFeedState;
 
 /// What the shell asks of the engine, so the settings logic can be tested on a fake one.
 pub trait EngineControl: Send + Sync {
@@ -1013,7 +1014,11 @@ pub fn start(app: &AppHandle, settings: Settings) {
         }
         let _ = match &event {
             EngineEvent::Transport(state) => {
-                events.emit("transport://state", transport_payload(state))
+                let payload = transport_payload(state);
+                if let Some(video) = events.try_state::<VideoFeedState>() {
+                    video.remember_transport(&payload);
+                }
+                events.emit("transport://state", payload)
             }
             EngineEvent::Status(status) => {
                 let payload = match &host {

@@ -1075,8 +1075,42 @@ pub fn load(dir: &Path) -> Settings {
 }
 
 pub fn save(dir: &Path, settings: &Settings) -> io::Result<()> {
+    write_file(
+        dir,
+        serde_json::to_string_pretty(&settings.clone().repaired())?,
+    )
+}
+
+/// Puts the video window's place into the file and leaves every other part as it is. A file that
+/// cannot be read is not written: closing the window must not replace the user's settings.
+pub fn save_video_window(dir: &Path, window: &VideoWindow) -> io::Result<()> {
+    let bytes = match fs::read(dir.join(FILE)) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let mut settings = Settings::default();
+            settings.video.window = window.clone();
+            return save(dir, &settings);
+        }
+        Err(error) => return Err(error),
+    };
+    let Ok(serde_json::Value::Object(mut map)) = serde_json::from_slice(&bytes) else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "the settings file is not a JSON object",
+        ));
+    };
+    let video = map
+        .entry("video")
+        .or_insert_with(|| serde_json::Value::Object(Default::default()));
+    if !video.is_object() {
+        *video = serde_json::Value::Object(Default::default());
+    }
+    video["window"] = serde_json::to_value(window)?;
+    write_file(dir, serde_json::to_string_pretty(&map)?)
+}
+
+fn write_file(dir: &Path, mut text: String) -> io::Result<()> {
     fs::create_dir_all(dir)?;
-    let mut text = serde_json::to_string_pretty(&settings.clone().repaired())?;
     text.push('\n');
     // Written beside the target and renamed, so a crash cannot leave half a file.
     let mut temp = tempfile::NamedTempFile::new_in(dir)?;
@@ -1403,6 +1437,46 @@ mod tests {
         assert_eq!(settings.track_defaults.frame_rate, "30");
         assert_eq!(settings.track_defaults.pre_roll_seconds, 0.0);
         assert!(!settings.return_to_start_on_stop);
+    }
+
+    #[test]
+    fn the_video_window_place_is_saved_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let place = VideoWindow {
+            monitor: Some("DP-2".into()),
+            x: Some(1920),
+            y: Some(0),
+            ..VideoWindow::default()
+        };
+        // No file yet: the defaults, with the place.
+        save_video_window(dir.path(), &place).unwrap();
+        assert_eq!(load(dir.path()).video.window, place);
+
+        // Every other part stays as written, even one this version cannot read.
+        let file = dir.path().join(FILE);
+        fs::write(
+            &file,
+            r#"{ "language": "vi", "timecode": "broken", "fromLater": [1],
+                 "video": { "notesOverlay": { "enabled": true }, "window": 3 } }"#,
+        )
+        .unwrap();
+        save_video_window(dir.path(), &place).unwrap();
+        let raw: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        assert_eq!(raw["language"], "vi");
+        assert_eq!(raw["timecode"], "broken");
+        assert_eq!(raw["fromLater"], serde_json::json!([1]));
+        assert_eq!(
+            raw["video"]["notesOverlay"],
+            serde_json::json!({ "enabled": true })
+        );
+        assert_eq!(load(dir.path()).video.window, place);
+
+        // A file that is not settings is left alone.
+        for text in ["{ not json", "[1, 2]"] {
+            fs::write(&file, text).unwrap();
+            assert!(save_video_window(dir.path(), &place).is_err());
+            assert_eq!(fs::read_to_string(&file).unwrap(), text);
+        }
     }
 
     #[test]

@@ -880,8 +880,6 @@ not yet been measured on real hardware.
 
 ### The video window
 
-> **Planned (plan 13), not in the app yet.**
-
 The video can also go to a window of its own, for another screen: **Window > Video Window**,
 the button in the video area, or a key you set for **Toggle Video Window** in Settings >
 Shortcuts (it has none at first). There is one video window.
@@ -892,7 +890,8 @@ Shortcuts (it has none at first). There is one video window.
 - Over the picture: the timecode and the countdown to the next cue (Settings > Video, group
   **Video window**) and the Notes Overlay.
 - Nothing in the video window changes the project. It has no right-click menu and cannot be
-  reloaded. Show Mode locks its controls.
+  reloaded. Its only control is full screen, which Show Mode leaves alone, as it does the
+  button and the menu that open and close the window.
 - Quitting Cuebo closes it. Closing the main window while playing asks first, as before.
 
 ### Measuring how far the video is from the music
