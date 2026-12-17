@@ -11,7 +11,7 @@ import { effectiveKeymap } from "../shortcuts/bindings";
 import { matchAction } from "../shortcuts/keymap";
 import { resetShowMode, setShowMode } from "../show/showMode";
 import { openTrack, songProject } from "../test/cues";
-import { fitLoop, loopFor, useLoops } from "./loop";
+import { fitLoop, initLoops, loopFor, useLoops } from "./loop";
 import { createMockTransport } from "./mock";
 import type { Transport, TransportState } from "./port";
 
@@ -251,13 +251,13 @@ test("a loop the engine refuses is sent again a moment later, and a new one at o
     expect(loops()).toHaveLength(1);
     await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(loops()).toEqual([range, range]);
-    // Refused again, then turned off: the off goes out without waiting.
+    // The off is refused, then the loop is turned on again: it goes out without waiting.
     vi.mocked(backend.audio.setLoop).mockRejectedValueOnce({ code: "invalid", message: "no" });
     at(20);
     run("toggleLoop");
     await act(() => vi.advanceTimersByTimeAsync(0));
     run("toggleLoop");
-    expect(lastLoop()).toBeNull();
+    expect(loops()).toEqual([range, range, null, range]);
   } finally {
     vi.useRealTimers();
     error.mockRestore();
@@ -354,5 +354,175 @@ test("a loop the engine drops on its own is sent again, at most once a second", 
     expect(loops()).toEqual([range, range, range]);
   } finally {
     vi.useRealTimers();
+  }
+});
+
+// Turns the loop on, then has the engine drop it twice, the second time within a second.
+async function droppedTwice() {
+  run("toggleLoop");
+  const range = lastLoop() as { startSeconds: number; endSeconds: number };
+  const plays = { startSeconds: range.startSeconds, endSeconds: range.endSeconds };
+  const heard = (loop: typeof plays | null, trackId = loaded()) =>
+    act(() => backend.audio.emitTransport({ trackId, loop }));
+  heard(plays);
+  heard(null);
+  heard(plays);
+  heard(null);
+  return { range, plays, heard };
+}
+
+test("a loop the engine puts back by itself while the app wants none is turned off", async () => {
+  await open();
+  vi.useFakeTimers();
+  try {
+    const { range, plays, heard } = await droppedTwice();
+    expect(loops()).toEqual([range, range]);
+    // Turned off while the engine has none: nothing to send.
+    run("toggleLoop");
+    expect(loops()).toHaveLength(2);
+    // The engine plays it again on its own, and is told not to.
+    heard(plays);
+    expect(loops()).toEqual([range, range, null]);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(loops()).toHaveLength(3);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a loop dropped again before the engine answered, then refused, is asked again", async () => {
+  await open();
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.useFakeTimers();
+  try {
+    let answer = () => {};
+    run("toggleLoop");
+    const range = lastLoop() as { startSeconds: number; endSeconds: number };
+    const plays = { startSeconds: range.startSeconds, endSeconds: range.endSeconds };
+    const heard = (loop: typeof plays | null) =>
+      act(() => backend.audio.emitTransport({ trackId: loaded(), loop }));
+    vi.mocked(backend.audio.setLoop).mockImplementationOnce(
+      () => new Promise<void>((resolve) => (answer = resolve)),
+    );
+    heard(plays);
+    heard(null);
+    expect(loops()).toEqual([range, range]);
+    // Dropped again before the engine answered the second send.
+    heard(plays);
+    heard(null);
+    await act(async () => answer());
+    vi.mocked(backend.audio.setLoop).mockRejectedValueOnce({ code: "invalid", message: "no" });
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(loops()).toEqual([range, range, range]);
+    // Refused: the engine has no loop, so it is asked again.
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(loops()).toEqual([range, range, range, range]);
+  } finally {
+    vi.useRealTimers();
+    error.mockRestore();
+  }
+});
+
+test("a loop that ends on another track is not sent again", async () => {
+  await open();
+  vi.useFakeTimers();
+  try {
+    run("toggleLoop");
+    const range = lastLoop() as { startSeconds: number; endSeconds: number };
+    const plays = { startSeconds: range.startSeconds, endSeconds: range.endSeconds };
+    act(() => backend.audio.emitTransport({ trackId: loaded(), loop: plays }));
+    act(() => backend.audio.emitTransport({ trackId: "another", loop: null }));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(loops()).toEqual([range]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a loop cleared while it waits to be sent again sends nothing and leaves no timer", async () => {
+  await open();
+  vi.useFakeTimers();
+  try {
+    const { range } = await droppedTwice();
+    expect(vi.getTimerCount()).toBe(1);
+    run("toggleLoop");
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(loops()).toEqual([range, range]);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a refusal that comes after the loops are stopped sets no timer", async () => {
+  await open();
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.useFakeTimers();
+  try {
+    const audio = new MemoryAudio();
+    let refuse = (_reason: unknown) => {};
+    const setLoop = vi
+      .spyOn(audio, "setLoop")
+      .mockImplementation(() => new Promise<void>((_resolve, reject) => (refuse = reject)));
+    const stop = initLoops(shell.transport, audio);
+    run("toggleLoop");
+    expect(setLoop).toHaveBeenCalledTimes(1);
+    stop();
+    await act(async () => refuse({ code: "invalid", message: "no" }));
+    expect(vi.getTimerCount()).toBe(0);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(setLoop).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+    error.mockRestore();
+  }
+});
+
+test("after a refusal the loop turned off goes out, whichever send the engine took last", async () => {
+  await open();
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.useFakeTimers();
+  try {
+    let take = () => {};
+    let refuse = (_reason: unknown) => {};
+    vi.mocked(backend.audio.setLoop)
+      .mockImplementationOnce(() => new Promise<void>((resolve) => (take = resolve)))
+      .mockImplementationOnce(() => new Promise<void>((_resolve, reject) => (refuse = reject)));
+    run("toggleLoop");
+    at(30);
+    run("setLoopStart");
+    expect(loops()).toHaveLength(2);
+    // The engine takes the first and refuses the second: it plays the first.
+    await act(async () => take());
+    await act(async () => refuse({ code: "invalid", message: "no" }));
+    run("toggleLoop");
+    expect(lastLoop()).toBeNull();
+  } finally {
+    vi.useRealTimers();
+    error.mockRestore();
+  }
+});
+
+test("a refused loop the engine then drops still waits its second", async () => {
+  await open();
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.useFakeTimers();
+  try {
+    vi.mocked(backend.audio.setLoop).mockRejectedValueOnce({ code: "invalid", message: "no" });
+    run("toggleLoop");
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    const range = lastLoop() as { startSeconds: number; endSeconds: number };
+    const plays = { startSeconds: range.startSeconds, endSeconds: range.endSeconds };
+    // An older loop the engine still played ends on the same track.
+    act(() => backend.audio.emitTransport({ trackId: loaded(), loop: plays }));
+    act(() => backend.audio.emitTransport({ trackId: loaded(), loop: null }));
+    at(10);
+    expect(loops()).toEqual([range]);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(loops()).toEqual([range, range]);
+  } finally {
+    vi.useRealTimers();
+    error.mockRestore();
   }
 });
