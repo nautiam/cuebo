@@ -415,7 +415,8 @@ long, with a click every second.
   sample on the simulated clock, about 3 samples when the device's times wobble by ±1 ms.
   Write down the largest distance and when it was.
 - [ ] **The extra delay D.** Look at Settings > Audio Output with slot 2 playing music, and
-  set **Slot 2 delay (ms)** to 0, then to -50.
+  set **Slot 2 delay (ms)** to 0, then to -50, stopping in between (D changes only while
+  nothing sounds; not yet in the code). <!-- KH20 -->
   Expected: when slot 2 is slower than slot 1, the line *Every output plays N ms later so
   that slots 2 and 3 keep up.* shows, with N larger at -50 than at 0, never more than 500.
   Record the music of slot 1 and its LTC
@@ -426,14 +427,26 @@ long, with a click every second.
   offer only **Mute** and **LTC**, and the line about the extra delay goes. On again, the rows
   offer the five sources and show the channels saved before; a channel never set is **Mute**.
 - [ ] **Show Mode.** In Show Mode, while playing, turn **Play music** on or off on slot 2.
-  Expected: Cuebo asks *Change the music on this device while playing?*; **Change** starts or
-  stops the music on that device at once, **Cancel** changes nothing; slot 1 plays on.
+  Expected: Cuebo asks *Change the music on this device while playing?*; **Cancel** changes
+  nothing; after **Change**, music turned off fades out at once, and music turned on comes in
+  about a second later, or at the next Play when the delay D has no room for it; slot 1
+  plays on. (Not yet in the code.) <!-- KH20 -->
 - [ ] **A slot that cannot keep up.** While the tone plays, load the computer heavily or
-  unplug and plug back the cable of slot 2.
+  unplug and plug back the cable of slot 2. Then stop and press Play again.
   Expected: the music of slot 2 fades out instead of crackling, its LTC goes on, the line
   under slot 2 says *The music is silent: this device cannot keep up with slot 1 · the LTC
-  still plays*, and the music comes back by itself a second or so
-  after the slot is steady again. Slot 1 plays on untouched.
+  still plays*, and the music stays silent until the stop, even once the slot is steady.
+  After the stop the line about the extra delay may show a larger N, and at Play the music
+  of slot 2 comes back. Slot 1 plays on untouched. (Not yet in the code.) <!-- KH20 -->
+- [ ] **D does not change while playing.** With slot 2 playing music, play a track that goes
+  on to the next one by itself, through three tracks, and watch the line *Every output plays
+  N ms later so that slots 2 and 3 keep up.*.
+  Expected: N stays the same until the transport stops; Pause shows paused at once and the
+  music stops about N ms later. (Not yet in the code.) <!-- KH20 -->
+- [ ] **Slot 1 carries LTC only.** Set every channel of slot 1 to **LTC** or **Mute**, and
+  slot 2 to **Track Audio Left** and **Track Audio Right**, with **Play music** on.
+  Expected: the music plays on slot 2 at the level of **OUT**; slot 1 plays only LTC. (Not
+  yet in the code.) <!-- KH20 -->
 
 ## Video
 

@@ -270,7 +270,23 @@ chose.
   slot with music is slower than slot 1 are Cuebo's own choices.
 - A slot with music stays within about a sample of slot 1 when the device's timestamps jitter
   by a few hundred microseconds; with ±1 ms of jitter (WASAPI, some USB drivers) it stays
-  within about 3 samples. Measured on a simulated clock, not yet on real hardware.
+  within about 3 samples and 14 ppm. Measured on a simulated clock, not yet on real hardware.
+  <!-- KH20 -->
+- (Not yet in the code.) The delay D of every output changes only while nothing sounds
+  (stopped, a pause that has played out, a chase holding), never while playing. Every
+  transport command, Pause too, is heard D later; Play pressed right after Pause keeps the old
+  D, and a new one waits for the next silence. <!-- KH20 -->
+- (Not yet in the code.) A slot that cannot keep up while playing stays silent until the
+  next stop, then D rises and its music comes back at the next Play. It can stay silent for a
+  whole song when the show never stops (track after track, or an A–B loop) or when Play is
+  pressed very soon after the slot opened, before D was worked out. Music turned on for a
+  slot while playing comes in about a second later if D has room, otherwise at the next Play.
+  <!-- KH20 -->
+- (Not yet in the code.) The music of slots 2 and 3 is taken before slot 1's channels, so
+  slot 1 can carry LTC only. The **OUT** volume sets all three slots; slots 2 and 3 have no
+  volume of their own. There is no setting to follow slot 1 by whole samples (Slip) instead
+  of resampling. When slot 1 is lost, the music of slots 2 and 3 is silent too.
+  <!-- KH20 -->
 - When the music stops, the LTC on slot 2 or 3 can run on past the stopping point by up to
   half a frame. Slot 1 stops the LTC with the music at the same sample, as now.
 - The level meters show the output only: no meter for the audio inputs, none while an audio file is exported, and no loudness (LUFS) or RMS.

@@ -20,8 +20,12 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   both the music and the LTC of its slot.
 - When a slot with music is slower than slot 1, every output waits a little longer (at most
   500 ms, shown in Audio Output), so that LTC, MTC, Art-Net, OSC and the video stay together.
-- A slot that cannot keep up fades its music out, keeps its LTC, says so, and tries again
-  after a second; slot 1 goes on.
+  That delay changes only while nothing sounds, never while playing, and every transport
+  command is heard that much later. (Not yet in the code.) <!-- KH20 -->
+- A slot that cannot keep up while playing fades its music out, keeps its LTC, says so, and
+  stays silent until the next stop; then the delay rises and its music comes back at the next
+  Play. Music turned on while playing comes in about a second later if there is room. Slot 1
+  goes on. (Not yet in the code.) <!-- KH20 -->
 
 **The Cuebo mark** (2026-12-18)
 

@@ -406,6 +406,11 @@ slot has a device and a switch, **Use slot 2** and **Use slot 3**.
   and the sound of Media 2 and Media 3. To stay with slot 1, whose device has a clock of its
   own, Cuebo plays it a few hundred parts per million faster or slower, too little to hear
   as a change of pitch. The music on slot 1 is not changed at all, bit for bit.
+- (Not yet in the code.) The music is taken from slot 1 after the mix, before slot 1's own
+  channels: slot 1 can carry LTC only while slot 2 plays the music. The **OUT** volume sets
+  slots 2 and 3 too; a slot has no volume of its own. Cuebo always follows slot 1 by
+  resampling the music: there is no setting to move it by whole samples instead.
+  <!-- KH20 -->
 - Slots 2 and 3 cannot share a device: the device of the other slot is in the list as
   *name (used by slot n)* and cannot be chosen. A settings file that has both on the same
   device turns slot 3 off and keeps its device and delay.
@@ -426,17 +431,49 @@ positive value plays that slot later, a negative one earlier. Set it from a meas
 **When a slot with music is slower than slot 1.** A device that takes longer than slot 1 to
 play a sound (with its delay counted) would play the music late. Then every output of Cuebo
 waits a little longer, the same amount for all of them, so that this slot can keep up. Cuebo
-works the amount out itself, at most 500 ms, and Settings > Audio Output says *Every output
-plays N ms later so that slots 2 and 3 keep up.* when it is above 0. Slot 1, the LTC of
-every slot, MTC, Art-Net, the OSC messages and the video all
-move by it together, so they stay in step with one another; only the time from pressing Play
-to hearing the music grows by that much.
+works the amount out itself (below it is called D), at most 500 ms, and Settings > Audio
+Output says *Every output plays N ms later so that slots 2 and 3 keep up.* when it is above
+0. Slot 1, the LTC of every slot, MTC, Art-Net, the OSC messages and the video all move by it
+together, so they stay in step with one another; only the time from pressing Play to hearing
+the music grows by that much (not yet in the code). <!-- KH20 -->
 
-**When a slot cannot keep up.** If slot 2 or 3 loses too many buffers, or its clock runs more
-than 1000 parts per million away from slot 1, the music of that slot fades out and stops, its
-LTC goes on, and the line under the slot, which has **Play music** on, says *The music is
-silent: this device cannot keep up with slot 1 · the LTC still plays*. Cuebo tries to follow
-slot 1 again after a second. Slot 1 is not touched.
+**When D changes** (not yet in the code). D changes only while nothing sounds: while the
+transport is stopped, once a pause has played out its last sound, or while a chase holds
+the transport waiting for timecode. While the music plays, D never changes. The first D
+comes from the delays the devices report, as soon as slot 1 and the slot have both started.
+After that, at each stop, Cuebo measures how much room each slot had and sets D again, up or
+down; after a pause it only raises D. When no slot plays music any more, D stays as it is
+until the next silence and then goes back to 0. <!-- KH20 -->
+
+**Everything is heard D later** (not yet in the code). With D above 0, every transport
+command is heard D later: Play, Pause, Stop, a seek, **Go to Cue**, a jump of the A–B loop.
+Pause shows the transport paused at once, while the music goes on for up to D. Press Play
+again before that has played out, and a new D waits for the next silence. <!-- KH20 -->
+
+**When a slot cannot keep up** (not yet in the code). While playing, if slot 2 or 3 has less
+than 3 ms of music in hand for half a second, has a gap, or has to start again three times
+in a second, its music fades out and its LTC goes on; one short dip is not enough. The line
+under the slot, which has **Play music** on, says *The music is silent: this device cannot
+keep up with slot 1 · the LTC still plays*. The music does not come back by itself while
+playing: at the next silence Cuebo raises D so that the slot fits, and the music comes back
+at the next Play. A slot that would need more than 500 ms stays silent, and the other slot
+still plays. Slot 1 is not touched. <!-- KH20 -->
+
+A slot can stay silent for a whole song in two cases (not yet in the code): a show that never
+stops, going on from track to track or round an A–B loop, so that there is no silence to
+raise D in; and Play pressed very soon after the slot opened, before D could be worked out,
+when the D in place was not enough. Stop once and press Play again. <!-- KH20 -->
+
+**Turning the music on while playing** (not yet in the code). A slot whose **Play music** is
+turned on, or that opens, while the music plays starts silent and waits. If the D in place
+leaves it room for a whole second, its music fades in, about a second later; if it has not
+come in after 3 seconds it stays silent until the next stop, as above. Turning **Play
+music** off while playing fades the music of that slot out. <!-- KH20 -->
+
+**Timestamps that wobble** (not yet in the code). Cuebo follows slot 1 from the times the
+devices give for each buffer. When they wobble by ±1 ms, as on WASAPI and with some USB
+drivers, the music of a slot stays within about 3 samples of slot 1, and its speed within
+about 14 parts per million. <!-- KH20 -->
 
 **An example: headphones.** The music plays on the main speakers through slot 1. A small
 USB interface for the operator's headphones is slot 2, with **Play music** on and its two
@@ -449,7 +486,7 @@ The line under each slot says what the slot is doing:
 |---|---|---|
 | *No device* | No device is chosen for the slot. | Choose one in **Slot n device**. |
 | *Connected · N output channels* | The device is open and plays LTC on its **LTC** channels, and the music on its **Track Audio** channels when **Play music** is on. | Nothing. |
-| *The music is silent: this device cannot keep up with slot 1 · the LTC still plays* | **Play music** is on, but the device lost too many buffers or its clock is too far from slot 1. Cuebo tries again after a second. | Nothing: Cuebo tries again by itself. |
+| *The music is silent: this device cannot keep up with slot 1 · the LTC still plays* | **Play music** is on, but the slot did not have enough music in hand while playing (not yet in the code). It stays silent until the transport stops; then Cuebo raises the delay of every output, and the music comes back at the next Play. <!-- KH20 --> | Stop when the song allows, and press Play again. |
 | *Not connected · last seen with N channels* | The device was working and has gone. Cuebo tries to open it again every second. The channels you set are kept. | Plug it in again, or pick another device yourself. Cuebo never picks another device for you. |
 | *Not connected* | As above, with no channel count to show. | The same. |
 | *Could not open the device · Cuebo tries again every second* | The device is chosen but Cuebo cannot open it, for example because another program holds it or it does not take the settings. Cuebo tries to open it again every second. The channels you set are kept. | Close the other program, or pick another device yourself. Cuebo never picks another device for you. |
@@ -467,7 +504,8 @@ bottom bar says *LTC device disconnected* for both (below).
   by itself, and the LTC goes on at the right frame for where the music is, without pressing
   Play. If it does not come back, look at the cable and the line under the slot.
 - Slot 1 lost: playback pauses, as with one device, and the LTC of slots 2 and 3 stops with
-  it.
+  it. The music of slots 2 and 3 is silent too until slot 1 is back, and D stays as it was
+  (not yet in the code). <!-- KH20 -->
 - Cuebo never switches to another device on its own.
 
 **Show Mode.** Changing or switching off slot 2 or 3 is allowed in Show Mode. While the
@@ -475,9 +513,10 @@ music plays, Cuebo asks *Change the LTC device while playing?* first and says th
 timecode on that device may stop for a moment; the music of slot 1 is not touched either
 way. On a slot with **Play music** on, any change while the music plays (the **Play music**
 switch, **Use slot n**, the device, the channels) asks *Change the music on this device while
-playing?* first, with **Change** and **Cancel**; the music on that device starts or stops at
-once. Turning **Play music** on or off on a slot that is switched off or has no device asks
-nothing. Changing slot 1 pauses playback, as before.
+playing?* first, with **Change** and **Cancel**. After **Change**, music turned off fades out
+at once; music turned on waits to come in, as in *Turning the music on while playing* (not
+yet in the code). <!-- KH20 --> Turning **Play music** on or off on a slot that is switched
+off or has no device asks nothing. Changing slot 1 pauses playback, as before.
 
 **Measuring the delay**
 

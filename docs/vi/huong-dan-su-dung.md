@@ -389,6 +389,10 @@ thiết bị và một công tắc, **Dùng khe 2** và **Dùng khe 3**.
   tiếng của Media 2 và Media 3. Để bám theo khe 1, vốn có đồng hồ riêng, Cuebo phát nó nhanh
   hay chậm vài trăm phần triệu, quá nhỏ để nghe ra là đổi cao độ. Nhạc ở khe 1 không bị đổi
   chút nào, y nguyên từng bit.
+- (Chưa có trong code.) Nhạc được lấy từ khe 1 sau khi trộn, trước bảng kênh của khe 1: khe 1
+  có thể chỉ mang LTC trong khi khe 2 phát nhạc. Âm lượng **OUT** áp cho cả khe 2 và 3; khe
+  không có âm lượng riêng. Cuebo luôn bám khe 1 bằng cách resample nhạc: không có cài đặt nào
+  để dời nhạc theo từng mẫu thay vào đó. <!-- KH20 -->
 - Khe 2 và khe 3 không dùng chung một thiết bị: thiết bị của khe kia có trong danh sách, ghi
   *tên (khe n đang dùng)*, và không chọn được. File cài đặt có hai khe bật trên cùng một thiết
   bị thì khe 3 bị tắt, giữ nguyên thiết bị và độ trễ.
@@ -406,16 +410,46 @@ hơn. Hãy đặt theo số đo (xem dưới), đừng đoán.
 
 **Khi một khe phát nhạc chậm hơn khe 1.** Một thiết bị mất lâu hơn khe 1 để phát âm thanh
 (tính cả độ trễ của nó) sẽ phát nhạc muộn. Khi đó mọi đầu ra của Cuebo chờ thêm một chút,
-cùng một khoảng cho tất cả, để khe này theo kịp. Cuebo tự tính khoảng đó, tối đa 500 ms, và
+cùng một khoảng cho tất cả, để khe này theo kịp. Cuebo tự tính khoảng đó (dưới đây gọi là D),
+tối đa 500 ms, và
 Cài đặt > Đầu ra âm thanh ghi *Mọi đầu ra trễ thêm N ms để khe 2 và 3 theo kịp.* khi nó lớn
 hơn 0. Khe 1, LTC của mọi khe, MTC,
 Art-Net, các thông điệp OSC và video đều dời cùng khoảng đó, nên vẫn khớp nhau; chỉ thời
-gian từ lúc bấm Phát tới lúc nghe nhạc dài thêm chừng ấy.
+gian từ lúc bấm Phát tới lúc nghe nhạc dài thêm chừng ấy (chưa có trong code). <!-- KH20 -->
 
-**Khi một khe không theo kịp.** Nếu khe 2 hay 3 mất quá nhiều bộ đệm, hay đồng hồ của nó
-chạy lệch khe 1 quá 1000 phần triệu, nhạc của khe đó fade ra rồi im, LTC của nó vẫn chạy, và
-dòng dưới khe, đang bật **Phát nhạc**, ghi *Nhạc bị tắt tiếng: thiết bị này không theo kịp khe
-1 · LTC vẫn chạy*. Sau một giây Cuebo thử bám lại khe 1. Khe 1 không bị ảnh hưởng.
+**Khi nào D đổi** (chưa có trong code). D chỉ đổi lúc không có gì kêu: khi transport dừng,
+khi tạm dừng đã phát hết tiếng cuối, hay khi chạy theo timecode đang giữ transport chờ
+timecode. Khi nhạc đang phát, D không bao giờ đổi. D đầu tiên lấy từ độ trễ các thiết bị báo,
+ngay khi khe 1 và khe đó đều đã chạy. Sau đó, mỗi lần dừng, Cuebo đo xem mỗi khe còn dư bao
+nhiêu rồi đặt lại D, tăng hay giảm; sau một lần tạm dừng thì chỉ tăng. Khi không còn khe nào
+phát nhạc, D giữ nguyên tới lần im kế rồi về 0. <!-- KH20 -->
+
+**Mọi thứ nghe trễ đi D** (chưa có trong code). Khi D lớn hơn 0, mọi lệnh transport nghe trễ
+đi D: Phát, Tạm dừng, Dừng, tua, **Tới cue**, một lần nhảy của vòng lặp A–B. Tạm dừng hiện là
+đã dừng ngay, trong khi nhạc còn kêu thêm tới D. Bấm Phát lại trước khi phần đó kêu hết thì D
+mới chờ tới lần im sau. <!-- KH20 -->
+
+**Khi một khe không theo kịp** (chưa có trong code). Khi đang phát, nếu khe 2 hay 3 còn dư
+dưới 3 ms nhạc suốt nửa giây, bị hụt một đoạn, hay phải bắt đầu lại ba lần trong một giây,
+nhạc của khe đó fade ra và LTC của nó vẫn chạy; một lần hụt ngắn thì chưa đủ. Dòng dưới khe,
+đang bật **Phát nhạc**, ghi *Nhạc bị tắt tiếng: thiết bị này không theo kịp khe 1 · LTC vẫn
+chạy*. Nhạc không tự vào lại khi đang phát: tới lần im kế Cuebo tăng D cho khe vừa, và nhạc vào
+lại ở lần Phát kế. Khe cần hơn 500 ms thì vẫn im, còn khe kia vẫn phát. Khe 1 không bị ảnh
+hưởng. <!-- KH20 -->
+
+Có hai trường hợp một khe im suốt cả bài (chưa có trong code): show không bao giờ dừng, đi
+liền từ track này sang track kế hay quanh vòng lặp A–B, nên không có lần im nào để tăng D; và
+bấm Phát rất sớm sau khi khe mở, trước khi kịp tính D, mà D đang có không đủ. Hãy dừng một
+lần rồi bấm Phát lại. <!-- KH20 -->
+
+**Bật nhạc khi đang phát** (chưa có trong code). Khe được bật **Phát nhạc**, hay được mở, khi
+nhạc đang phát thì bắt đầu im và chờ. Nếu D đang có đủ chỗ cho nó suốt một giây, nhạc của nó
+fade vào, khoảng một giây sau; sau 3 giây mà chưa vào thì nó im tới lần dừng kế, như trên.
+Tắt **Phát nhạc** khi đang phát thì nhạc của khe đó fade ra. <!-- KH20 -->
+
+**Timestamp bị rung** (chưa có trong code). Cuebo bám khe 1 theo thời điểm các thiết bị ghi cho
+mỗi bộ đệm. Khi các thời điểm đó rung ±1 ms, như trên WASAPI và với vài driver USB, nhạc của
+khe lệch khe 1 trong khoảng 3 mẫu, và tốc độ lệch trong khoảng 14 phần triệu. <!-- KH20 -->
 
 **Ví dụ: tai nghe.** Nhạc phát ra loa chính qua khe 1. Một interface USB nhỏ cho tai nghe
 của người vận hành là khe 2, bật **Phát nhạc**, hai kênh đặt là **Nhạc Track kênh trái** và
@@ -428,7 +462,7 @@ Dòng dưới mỗi khe cho biết khe đang làm gì:
 |---|---|---|
 | *Không có thiết bị* | Khe chưa chọn thiết bị. | Chọn một thiết bị ở **Thiết bị khe n**. |
 | *Đã kết nối · N kênh ra* | Thiết bị đang mở và phát LTC ở các kênh **LTC**, và phát nhạc ở các kênh nhạc khi **Phát nhạc** bật. | Không cần làm gì. |
-| *Nhạc bị tắt tiếng: thiết bị này không theo kịp khe 1 · LTC vẫn chạy* | **Phát nhạc** đang bật, nhưng thiết bị mất quá nhiều bộ đệm hay đồng hồ của nó lệch khe 1 quá xa. Sau một giây Cuebo thử lại. | Không cần làm gì: Cuebo tự thử lại. |
+| *Nhạc bị tắt tiếng: thiết bị này không theo kịp khe 1 · LTC vẫn chạy* | **Phát nhạc** đang bật, nhưng khe không còn đủ nhạc dư khi đang phát (chưa có trong code). Khe im tới khi transport dừng; lúc đó Cuebo tăng độ trễ chung của mọi đầu ra, và nhạc vào lại ở lần Phát kế. <!-- KH20 --> | Dừng khi bài cho phép, rồi bấm Phát lại. |
 | *Chưa kết nối · lần cuối thấy với N kênh* | Thiết bị đã chạy rồi biến mất. Cuebo thử mở lại mỗi giây. Các kênh bạn đặt vẫn được giữ. | Cắm lại thiết bị, hoặc tự chọn thiết bị khác. Cuebo không bao giờ tự chọn thiết bị khác thay bạn. |
 | *Chưa kết nối* | Như trên, nhưng không có số kênh để hiện. | Như trên. |
 | *Không mở được thiết bị · Cuebo thử lại mỗi giây* | Thiết bị đã được chọn nhưng Cuebo không mở được, ví dụ vì chương trình khác đang giữ nó hoặc nó không nhận cấu hình. Cuebo thử mở lại mỗi giây. Các kênh bạn đặt vẫn được giữ. | Đóng chương trình khác, hoặc tự chọn thiết bị khác. Cuebo không bao giờ tự chọn thiết bị khác thay bạn. |
@@ -447,6 +481,8 @@ báo *Thiết bị LTC đã ngắt* cho cả hai (xem dưới).
   của chỗ nhạc đang phát, không cần bấm Play. Nếu không trở lại, hãy kiểm tra dây và dòng
   dưới khe.
 - Mất khe 1: phát nhạc tạm dừng, như khi dùng một thiết bị, và LTC của khe 2 và 3 dừng theo.
+  Nhạc của khe 2 và 3 cũng im tới khi khe 1 trở lại, và D giữ nguyên (chưa có trong code).
+  <!-- KH20 -->
 - Cuebo không bao giờ tự đổi sang thiết bị khác.
 
 **Show Mode.** Đổi hay tắt khe 2 và 3 vẫn được phép trong Show Mode. Khi nhạc đang phát,
@@ -454,7 +490,8 @@ Cuebo hỏi *Đổi thiết bị LTC khi đang phát?* trước, và nói rằng
 thể ngắt trong chốc lát; nhạc ở khe 1 không bị động tới dù chọn thế nào. Với khe đang bật
 **Phát nhạc**, mọi thay đổi khi nhạc đang phát (công tắc **Phát nhạc**, **Dùng khe n**, thiết
 bị, các kênh) thì Cuebo hỏi *Đổi nhạc trên thiết bị này khi đang phát?* trước, với **Đổi** và
-**Hủy**; nhạc trên thiết bị đó bật hoặc tắt ngay. Bật hay tắt **Phát nhạc** trên một khe đang
+**Hủy**. Sau **Đổi**, nhạc bị tắt thì fade ra ngay; nhạc được bật thì chờ vào, như ở *Bật nhạc
+khi đang phát* (chưa có trong code). <!-- KH20 --> Bật hay tắt **Phát nhạc** trên một khe đang
 tắt hay chưa có thiết bị thì không hỏi. Đổi khe 1 thì tạm dừng phát, như trước.
 
 **Đo độ lệch**
