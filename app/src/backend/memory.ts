@@ -25,6 +25,7 @@ import {
   type MediaAnalysis,
   type MediaSlot,
   type MediaStatus,
+  type MenuCheck,
   type MenuKey,
   type NetworkInterface,
   type OpenedProject,
@@ -511,6 +512,11 @@ export class MemoryBackend implements Backend {
   readonly menuKeys: MenuKey[][] = [];
   async setMenuAccelerators(items: readonly MenuKey[]): Promise<void> {
     this.menuKeys.push([...items]);
+  }
+  /** Every list of ticks the page gave the macOS menu, the last one last. */
+  readonly menuChecks: MenuCheck[][] = [];
+  async setMenuChecked(items: readonly MenuCheck[]): Promise<void> {
+    this.menuChecks.push([...items]);
   }
   /** An item of the macOS menu is chosen, as the shell would tell it. */
   chooseMenuItem(id: string): void {

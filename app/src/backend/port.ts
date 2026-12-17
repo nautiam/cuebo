@@ -739,6 +739,11 @@ export interface MenuKey {
   accelerator: string | null;
 }
 
+export interface MenuCheck {
+  id: string;
+  checked: boolean;
+}
+
 export interface Backend {
   /** null when there is no engine, as in the memory backend. */
   readonly audio: AudioPort | null;
@@ -797,6 +802,8 @@ export interface Backend {
    * "invalid", and nothing set, for an id or a key the shell does not know.
    */
   setMenuAccelerators(items: readonly MenuKey[]): Promise<void>;
+  /** The ticks of the items that show a state; refused with "invalid" for an id without one. */
+  setMenuChecked(items: readonly MenuCheck[]): Promise<void>;
   /** The handler resolves to true to let the window close. */
   onCloseRequested(handler: () => Promise<boolean>): () => void;
   setWindowTitle(title: string): void;

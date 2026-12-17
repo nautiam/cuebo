@@ -917,8 +917,8 @@ number comes first (`12 House to half`); a cue without a number shows its note a
 
 Turn it on or off with **Tools > Enable Note Overlay**: the wrench button at the top of the
 track list, next to the project menu. The item has a tick while the overlay is on. On macOS
-it is also **Tools › Enable Note Overlay** in the menu bar; that item has no tick, and does
-nothing while a dialog is open. It works in Show Mode too, since it only changes what is
+it is also **Tools › Enable Note Overlay** in the menu bar; that item has the same tick, and
+does nothing while a dialog is open. It works in Show Mode too, since it only changes what is
 shown.
 
 **Settings > Video**, group **Notes Overlay**:
@@ -974,9 +974,9 @@ dialog finds it too. Until then Cuebo does not read the old path, and the video 
 Media Line-Up lines the videos up with the music by dragging, instead of typing the offset.
 Turn it on or off with **Tools > Media Line-Up** (the item has a tick while it is on) or with
 Ctrl+L (Cmd+L on a Mac), which you can change in Settings > Shortcuts. On macOS it is also
-**Tools › Media Line-Up** in the menu bar; that item has no tick, shows the key it has in
-Settings and follows a change there, and does nothing while a dialog is open. It only changes what is
-shown, so it works in Show Mode too, and it is off whenever Cuebo starts.
+**Tools › Media Line-Up** in the menu bar; that item has the same tick, shows the key it has
+in Settings and follows a change there, and does nothing while a dialog is open. It only
+changes what is shown, so it works in Show Mode too, and it is off whenever Cuebo starts.
 
 While it is on, a lane under the waveform shows each video slot of the selected track that has
 a file: a bar from where the video starts to where it ends, with the slot and the file name. A

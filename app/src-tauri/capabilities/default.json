@@ -49,6 +49,7 @@
     "allow-video-window-close",
     "allow-video-window-feed",
     "allow-menu-set-accelerators",
+    "allow-menu-set-checked",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:window:allow-set-title",

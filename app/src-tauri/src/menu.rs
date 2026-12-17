@@ -1,7 +1,7 @@
 use serde::Deserialize;
 use tauri::menu::{
-    AboutMetadata, Menu, MenuEvent, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu,
-    WINDOW_SUBMENU_ID,
+    AboutMetadata, CheckMenuItem, Menu, MenuEvent, MenuItem, MenuItemKind, PredefinedMenuItem,
+    Submenu, WINDOW_SUBMENU_ID,
 };
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
@@ -22,6 +22,8 @@ const PAGE_ITEMS: &[&str] = &[
     "toggleLineUp",
     "toggleVideoWindow",
 ];
+/// Of those, the items with a tick, which shows what the page last reported.
+const CHECK_ITEMS: &[&str] = &["toggleNoteOverlay", "toggleLineUp"];
 pub const MENU_EVENT: &str = "menu://item";
 pub const MAIN_LABEL: &str = "main";
 
@@ -142,20 +144,28 @@ pub fn macos_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                     )?,
                 ],
             )?,
-            // No ticks, as in Track. Line-Up's key comes from the page (`menu_set_accelerators`).
+            // Line-Up's key comes from the page (`menu_set_accelerators`), the ticks too.
             &Submenu::with_items(
                 app,
                 "Tools",
                 true,
                 &[
-                    &MenuItem::with_id(
+                    &CheckMenuItem::with_id(
                         app,
                         "toggleNoteOverlay",
                         "Enable Note Overlay",
                         true,
+                        false,
                         None::<&str>,
                     )?,
-                    &MenuItem::with_id(app, "toggleLineUp", "Media Line-Up", true, None::<&str>)?,
+                    &CheckMenuItem::with_id(
+                        app,
+                        "toggleLineUp",
+                        "Media Line-Up",
+                        true,
+                        false,
+                        None::<&str>,
+                    )?,
                 ],
             )?,
             &Submenu::with_id_and_items(
@@ -246,12 +256,9 @@ fn check_keys(items: &[ItemKey]) -> Result<(), CommandError> {
     Ok(())
 }
 
-fn find_item<R: Runtime>(menu: &Menu<R>, id: &str) -> Option<MenuItem<R>> {
+fn find_item<R: Runtime>(menu: &Menu<R>, id: &str) -> Option<MenuItemKind<R>> {
     menu.items().ok()?.into_iter().find_map(|kind| match kind {
-        MenuItemKind::Submenu(submenu) => match submenu.get(id) {
-            Some(MenuItemKind::MenuItem(item)) => Some(item),
-            _ => None,
-        },
+        MenuItemKind::Submenu(submenu) => submenu.get(id),
         _ => None,
     })
 }
@@ -268,9 +275,55 @@ pub fn menu_set_accelerators(app: AppHandle, items: Vec<ItemKey>) -> Result<(), 
         return Ok(());
     };
     for item in &items {
-        if let Some(found) = find_item(&menu, &item.id) {
+        let set = match find_item(&menu, &item.id) {
+            Some(MenuItemKind::MenuItem(found)) => {
+                found.set_accelerator(item.accelerator.as_deref())
+            }
+            Some(MenuItemKind::Check(found)) => found.set_accelerator(item.accelerator.as_deref()),
+            _ => Ok(()),
+        };
+        set.map_err(|error| CommandError::new("io", error))?;
+    }
+    Ok(())
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ItemCheck {
+    id: String,
+    checked: bool,
+}
+
+fn check_marks(items: &[ItemCheck]) -> Result<(), CommandError> {
+    let invalid = |message: String| Err(CommandError::new("invalid", message));
+    for (index, item) in items.iter().enumerate() {
+        if !CHECK_ITEMS.contains(&item.id.as_str()) {
+            return invalid(format!("no ticked menu item {:?}", item.id));
+        }
+        if items[..index].iter().any(|before| before.id == item.id) {
+            return invalid(format!("menu item {:?} given twice", item.id));
+        }
+    }
+    Ok(())
+}
+
+fn check_item<R: Runtime>(app: &AppHandle<R>, id: &str) -> Option<CheckMenuItem<R>> {
+    match find_item(&app.menu()?, id)? {
+        MenuItemKind::Check(item) => Some(item),
+        _ => None,
+    }
+}
+
+/// One item it does not know refuses them all, as for the keys.
+#[tauri::command]
+pub fn menu_set_checked(app: AppHandle, items: Vec<ItemCheck>) -> Result<(), CommandError> {
+    check_marks(&items)?;
+    if !cfg!(target_os = "macos") {
+        return Ok(());
+    }
+    for item in &items {
+        if let Some(found) = check_item(&app, &item.id) {
             found
-                .set_accelerator(item.accelerator.as_deref())
+                .set_checked(item.checked)
                 .map_err(|error| CommandError::new("io", error))?;
         }
     }
@@ -280,6 +333,15 @@ pub fn menu_set_accelerators(app: AppHandle, items: Vec<ItemKey>) -> Result<(), 
 pub fn on_menu_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
     let id: &str = event.id().as_ref();
     if PAGE_ITEMS.contains(&id) {
+        // The system flips a tick on the click: put it back, as the page may refuse (a dialog
+        // open), and its report sets the tick when it does not.
+        if CHECK_ITEMS.contains(&id) {
+            if let Some(item) = check_item(app, id) {
+                let _ = item
+                    .is_checked()
+                    .and_then(|checked| item.set_checked(!checked));
+            }
+        }
         let _ = app.emit_to(MAIN_LABEL, MENU_EVENT, id);
         return;
     }
@@ -373,6 +435,27 @@ mod tests {
             key("toggleLineUp", None),
             key("toggleLineUp", Some("CmdOrCtrl+L")),
         ];
+        assert_eq!(refused(&twice), "invalid");
+    }
+
+    fn mark(id: &str, checked: bool) -> ItemCheck {
+        ItemCheck {
+            id: id.to_string(),
+            checked,
+        }
+    }
+
+    #[test]
+    fn only_the_ticked_items_take_a_tick() {
+        assert!(CHECK_ITEMS.iter().all(|id| PAGE_ITEMS.contains(id)));
+        assert!(
+            check_marks(&[mark("toggleNoteOverlay", true), mark("toggleLineUp", false)]).is_ok()
+        );
+        assert!(check_marks(&[]).is_ok());
+        let refused = |items: &[ItemCheck]| check_marks(items).unwrap_err().code;
+        assert_eq!(refused(&[mark("toggleVideoWindow", true)]), "invalid");
+        assert_eq!(refused(&[mark("quit", false)]), "invalid");
+        let twice = [mark("toggleLineUp", true), mark("toggleLineUp", false)];
         assert_eq!(refused(&twice), "invalid");
     }
 }

@@ -450,6 +450,12 @@ Only on macOS.
   once per press while Cmd+L no longer does anything. Video Window shows V, and V opens and
   closes the window once per press; typing v in a cue's LABEL cell types the letter and opens
   nothing. With both keys taken away the items show none, and neither key does anything.
+- [ ] **Menu ticks.** Turn the Notes Overlay and Media Line-Up on and off from the menu bar,
+  from the Tools button, with Cmd+L and from Settings > Video; quit with the overlay on and
+  start again; then open Settings and choose both items in the menu bar.
+  Expected: **Tools › Enable Note Overlay** and **Tools › Media Line-Up** are ticked exactly
+  while each is on, whichever way it changed, and the overlay is ticked again after the
+  restart. With Settings open nothing changes, and neither tick moves.
 
 ## Notes
 
