@@ -27,6 +27,7 @@ Còn sớm, chưa dùng cho show được. Ứng dụng chưa có bản phát h�
 | Việc track làm khi hết (dừng, phát track kế, chuyển sang track kế rồi chờ), đọc trước track kế, Show Mode | Đã có trong mã; chưa thử trên máy Windows và Mac thật |
 | Đọc LTC ghi sẵn trong file âm thanh: lấy frame rate và offset từ đó, và bỏ kênh LTC ra khỏi nhạc | Đã có trong mã; chưa thử với file thật của một show |
 | Nhận timecode (LTC từ đầu vào âm thanh, MIDI Timecode, Art-Net) rồi theo dõi, hoặc chạy theo với nhạc | Đã có trong mã; chưa thử với thiết bị thật |
+| Gửi thông điệp OSC từ mỗi cue (cột OSC, OSC mặc định cho từng loại cue, tối đa năm đích) và nhận lệnh điều khiển phát qua OSC | Đã có trong mã; chưa thử với QLab hay bàn điều khiển |
 
 Việc sắp làm nằm ở [lộ trình](docs/roadmap.md).
 

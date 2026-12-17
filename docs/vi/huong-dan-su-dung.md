@@ -599,6 +599,17 @@ riêng đang trống thì gửi thông điệp của loại. Ô hiện nó mờ.
 **Tắt OSC** ở thanh dưới, cạnh Tắt LTC, dừng thông điệp của các cue ngay. Nó dùng được trong
 Show Mode. **Đặt lại mặc định** đưa mục này về trống.
 
+**An toàn**
+
+- **Máy được phép gửi** chỉ so địa chỉ IP. Một máy trong cùng mạng có thể giả địa chỉ nguồn
+  của gói UDP, nên đây không phải mật khẩu hay cách xác thực nào.
+- Lúc đầu Cuebo chỉ nghe trên máy này. Khi nghe trên một giao diện mạng, chỉ dùng ở mạng của
+  show mà bạn tin.
+- Các lệnh chỉ điều khiển việc phát và chọn cue, track; chúng không bao giờ sửa dự án.
+- Dự án của người khác có thể chứa thông điệp OSC. Khi **Gửi OSC** đang bật, các thông điệp đó
+  đi tới các đích đặt trên máy này ngay khi bạn bấm phát. Cuebo báo điều này khi mở dự án (xem
+  dưới); nếu dự án không phải của bạn, hãy xem cột OSC trước.
+
 ### Lệnh từ máy khác
 
 Cuebo nhận các thông điệp OSC sau. Không cái nào làm đổi dự án, nên cái nào cũng dùng được
