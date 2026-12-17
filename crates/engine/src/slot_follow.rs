@@ -3,7 +3,7 @@
 //! its own clock. Not yet called by the engine.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use ringbuf::traits::{Consumer, Observer, Producer, Split};
@@ -59,6 +59,68 @@ pub struct FollowConfig {
     /// Heard this much later than slot 1 (negative: earlier), as an LTC slot's delay.
     pub delay_nanos: i64,
     pub mode: FollowMode,
+}
+
+/// What a follower shows the control thread, written from its own device's callback.
+#[derive(Debug)]
+pub struct FollowStats {
+    /// `f64` bits; infinity: none since the last read.
+    least_lead: AtomicU64,
+    restarts: AtomicU64,
+    hole: AtomicBool,
+    sounding: AtomicBool,
+}
+
+impl Default for FollowStats {
+    fn default() -> Self {
+        FollowStats {
+            least_lead: AtomicU64::new(f64::INFINITY.to_bits()),
+            restarts: AtomicU64::new(0),
+            hole: AtomicBool::new(false),
+            sounding: AtomicBool::new(false),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FollowReading {
+    /// In slot 1's frames, since the last read.
+    pub least_lead: Option<f64>,
+    pub restarts: u64,
+    /// The ring did not have what a callback needed, since the last read.
+    pub hole: bool,
+    pub sounding: bool,
+}
+
+impl FollowStats {
+    pub fn note(&self, follower: &Follower) {
+        if let Some(lead) = follower.lead_frames() {
+            // The reader resets it at any time: a plain store could undo that.
+            let _ = self
+                .least_lead
+                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |seen| {
+                    (lead < f64::from_bits(seen)).then_some(lead.to_bits())
+                });
+            if lead < 0.0 {
+                self.hole.store(true, Ordering::Relaxed);
+            }
+        }
+        self.restarts.store(follower.restarts(), Ordering::Relaxed);
+        self.sounding.store(follower.sounding(), Ordering::Relaxed);
+    }
+
+    pub fn take(&self) -> FollowReading {
+        let least = f64::from_bits(
+            self.least_lead
+                .swap(f64::INFINITY.to_bits(), Ordering::Relaxed),
+        );
+        FollowReading {
+            least_lead: least.is_finite().then_some(least),
+            restarts: self.restarts.load(Ordering::Relaxed),
+            hole: self.hole.swap(false, Ordering::Relaxed),
+            sounding: self.sounding.load(Ordering::Relaxed),
+        }
+    }
 }
 
 /// One block of slot 1: its first output sample and when that sample is heard.
@@ -402,6 +464,11 @@ impl Follower {
     /// Starts after a hole, a jump or a break of its own clock or ring; not slot 1's, not a line.
     pub fn restarts(&self) -> u64 {
         self.restarts
+    }
+
+    /// Some of its music reaches the device.
+    pub fn sounding(&self) -> bool {
+        self.lock.is_some() && self.music_gain > 0.0
     }
 
     /// Off fades the music out; the follower keeps tracking slot 1.
@@ -968,6 +1035,66 @@ mod tests {
         );
         assert_eq!(loud_after, 0.0);
         assert!(follower.ratio().is_some());
+    }
+
+    #[test]
+    fn the_stats_keep_the_least_lead_until_read() {
+        let (mut tap, mut follower) = follow(config(RATE, 1 << 16));
+        let stats = FollowStats::default();
+        assert_eq!(stats.take().least_lead, None);
+        let block = vec![0.25f32; 256];
+        let (mut left, mut right) = (vec![0.0; 256], vec![0.0; 256]);
+        let mut least = f64::INFINITY;
+        drive(
+            3.0,
+            (RATE, 256, 0.0),
+            (RATE, 256),
+            |first, at| tap.write(&block, &block, first, (at + 30e6) as u64, 0),
+            |first, at| {
+                follower.render(&mut left, &mut right, first, (at + 12e6) as u64);
+                stats.note(&follower);
+                if at > 2e9 {
+                    least = least.min(follower.lead_frames().unwrap());
+                }
+                if (1.9e9..2e9).contains(&at) {
+                    stats.take();
+                }
+            },
+        );
+        let reading = stats.take();
+        assert_eq!(reading.least_lead, Some(least));
+        assert!(!reading.hole);
+        assert!(reading.sounding);
+        assert_eq!(reading.restarts, 0);
+        assert_eq!(stats.take().least_lead, None);
+        follower.set_gain(false);
+        for _ in 0..100 {
+            follower.render(&mut left, &mut right, 0, 0);
+        }
+        stats.note(&follower);
+        assert!(!stats.take().sounding);
+    }
+
+    #[test]
+    fn a_follower_ahead_of_its_ring_is_a_hole() {
+        let (mut tap, mut follower) = follow(config(RATE, 1 << 16));
+        let stats = FollowStats::default();
+        let block = vec![0.25f32; 256];
+        let (mut left, mut right) = (vec![0.0; 256], vec![0.0; 256]);
+        // Slot 1 heard 5 ms after it renders, the follower 30 ms: the ring is always short.
+        drive(
+            2.0,
+            (RATE, 256, 0.0),
+            (RATE, 256),
+            |first, at| tap.write(&block, &block, first, (at + 5e6) as u64, 0),
+            |first, at| {
+                follower.render(&mut left, &mut right, first, (at + 30e6) as u64);
+                stats.note(&follower);
+            },
+        );
+        let reading = stats.take();
+        assert!(reading.hole);
+        assert!(reading.least_lead.unwrap() < 0.0);
     }
 
     #[test]
