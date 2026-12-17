@@ -540,37 +540,58 @@ little memory.
 
 - **The first time.** While a long track is read into the cache, the bottom bar says
   *Preparing music… 42%*, and **Play** is greyed out, with the same words when you point at
-  it, until the cache is ready. Reading a 4-hour file takes a while; it happens once.
+  it, until the cache is ready. Reading a 4-hour file takes a while. If you select another
+  track or close Cuebo before it is done, the reading starts again from the beginning next
+  time.
 - **After that** the track plays from its cache at once, also after Cuebo is restarted. It is
-  read again only when its audio file changes (another file in its place, or a new size or
-  date), when the LTC channel taken out of the music changes (see
+  read again only when its audio file changes (another file in its place, the file in another
+  place, or a new size or date), when the LTC channels taken out of the music change (see
   [Files with LTC already in them](#files-with-ltc-already-in-them)), or when the audio
   device runs at another sample rate.
+- **The next track.** A long next track is read into the cache while this one plays, more
+  slowly than when nothing plays, and the bar shows no progress for it. If it is not ready
+  when this track ends, Cuebo changes to it and waits, with *Preparing music… n%*, before it
+  plays. Selecting another track, or changing which track is next, starts that reading again.
+  Before a show, select each long track in turn and wait until it is ready.
 - **Where.** The cache is the `pcm-cache` folder in Cuebo's data folder
   (`%APPDATA%\io.github.nautiam.cuebo\` on Windows,
   `~/Library/Application Support/io.github.nautiam.cuebo/` on macOS,
   `~/.local/share/io.github.nautiam.cuebo/` on Linux). It holds samples at the device's rate:
-  about 1.3 GB for each hour of music at 48 kHz.
+  about 1.3 GB for each hour of music at 48 kHz, twice that at 96 kHz. The limit of 20 GB
+  holds about 15 hours at 48 kHz.
 
 **Settings > Audio Output** has a **Long tracks** group:
 
 - **Cache limit (GB)** is 20 at first, from 1 to 1024; a value outside goes to the nearest
-  end. A change applies at once. When the cache passes the limit, the files played least
-  recently go first; the loaded track and the next one are always kept.
+  end. A change applies at once. When the cache passes the limit, the files used least
+  recently go first; the loaded track and the next one are always kept. A track larger than
+  the limit is still read into the cache and plays, and the cache is then over its limit.
 - **Clear cache** removes every file of the cache but those of the loaded track and the next
   one. It then says *Removed 5.2 GB from the cache.*, *The cache was already empty.*, or
-  *The cache could not be cleared.*
+  *The cache could not be cleared.*, with how many files could not be removed.
 
 When things go wrong:
 
 - **The disk cannot keep up.** If a part of the music is not read from the disk in time, that
-  part is silent, the playhead and the timecode (LTC, MTC, Art-Net, OSC) run on without a
-  jump, and the music fades back in. The bottom bar says *Music dropped out: the disk could
-  not keep up* for 5 seconds, in Show Mode too.
-- **The disk is full.** When the cache cannot be written, nothing half-written is kept, and
-  the bar says *Cannot play this track's audio file*; pointing at it gives the reason, *not
-  enough disk space for the cache*. Free some space on that disk, or lower the cache limit,
-  then select the track again.
+  part is silent, the playhead, the timecode (LTC, MTC, Art-Net) and the OSC cues run on
+  without a jump, and the music fades back in. The bottom bar says *Music dropped out: the
+  disk could not keep up*, until 5 seconds after the last dropout, in Show Mode too.
+- **The disk cannot be read.** A part of the cache that cannot be read sounds the same: it
+  is silent, and the bar says *Music dropped out: the disk could not keep up*. After three
+  failures in a row the bar says *Cannot play this track's audio file*; pointing at it gives
+  *the cache could not be read:* and the reason. The line goes by itself once the cache can
+  be read again. If it stays, click **Clear cache** and select the track again: its cache is
+  made anew.
+- **The disk is full.** When the cache cannot be written, Cuebo first removes every old cache
+  it does not need and tries again. If there is still not enough room, nothing half-written
+  is kept, and the bar says *Cannot play this track's audio file*; pointing at it gives the
+  reason, *not enough disk space for the cache*. Free some space on the disk that holds
+  Cuebo's data folder (not the disk of the music file), then select the track again.
+- **Old caches that cannot be removed.** The bar, and Settings > Audio Output, say *Some old
+  music caches could not be removed: the cache may be over its limit*; pointing at it gives
+  how many. Another program most often holds the files (an antivirus on Windows), or the
+  folder's permissions forbid it. The music still plays. Close that program and click
+  **Clear cache**: the line goes once nothing is left stuck.
 - **Longer than 4 hours.** Such a track is refused: the bar says *Cannot play this track's
   audio file*, and pointing at it gives the reason, *longer than 4 hours*.
 
@@ -1130,7 +1151,9 @@ track before the end, that track plays on with its own choice, and if you change
 track (its file, offset or place in the list), the change is taken into account at once.
 
 Only two tracks are kept in memory: the one that plays and the one after it. A track longer
-than 90 minutes plays from its cache on disk instead (see [Long tracks](#long-tracks)).
+than 90 minutes plays from its cache on disk instead (see [Long tracks](#long-tracks)). A
+long next track that is not in the cache yet is read while this one plays; if it is not
+ready at the change, Cuebo changes to it and waits (*Preparing music…*) before it plays.
 
 ### Show Mode
 

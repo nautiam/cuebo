@@ -130,18 +130,25 @@ second long track after it. Clear the cache first (**Settings > Audio Output > C
 - [ ] **Under load.** Play the long track while the computer is busy: copy a large file on
   the same disk, and keep the processor busy (a build, a video export).
   Expected: no dropout. If one happens, the music is silent for a moment, then fades back
-  in; the playhead and the LTC run on without a jump, and the notice goes after 5 seconds.
+  in; the playhead and the LTC run on without a jump, and the notice goes 5 seconds after
+  the last dropout.
 - [ ] **Seek far and Go to cue.** While playing, click far ahead on the ruler, then go to a
   cue near the end, then one near the start.
   Expected: the music comes in at the new place within about 250 ms each time, at the right
-  place, and the timecode on the receivers jumps there with the music.
+  place, and the timecode on the receivers jumps there with the music. <!-- T3 -->
 - [ ] **A–B loop.** Set a loop of about 10 seconds near the end of the long track and let it
   go round several times.
   Expected: each time round the music comes back at A with no gap and no stray sound, and
-  the LTC jumps back with it.
-- [ ] **The next track.** Set the long track to play the next one at its end (also long),
-  and play across the change.
+  the LTC jumps back with it. <!-- T3 -->
+- [ ] **The next track, already in the cache.** Select the second long track and wait until
+  it is ready, then select the first again. Set it to play the next one at its end, and play
+  across the change.
   Expected: the next track starts with no gap, as with short tracks.
+- [ ] **The next track, not in the cache yet.** Clear the cache with only the first long track
+  loaded, set it to play the next one at its end, and play it from about a minute before its
+  end.
+  Expected: if the second track is not ready at the change, Cuebo changes to it and waits,
+  the bar says *Preparing music… n%*, and it plays once ready. Write down how long it waited.
 - [ ] **Clear cache.** With the long track loaded and other long tracks played before, click
   **Clear cache**.
   Expected: *Removed … from the cache.* Clicking again says *The cache was already empty.*,
@@ -149,11 +156,16 @@ second long track after it. Clear the cache first (**Settings > Audio Output > C
   once. Another long track played before says *Preparing music…* again when selected.
 - [ ] **Changing the limit.** With several long tracks in the cache, set **Cache limit (GB)**
   below what they take, then leave the field.
-  Expected: at once, the files played least recently are removed until the cache fits; the
+  Expected: at once, the files used least recently are removed until the cache fits; the
   loaded track and the next one are kept. The size of the `pcm-cache` folder shows it.
 - [ ] **The 95-minute test.** Before a release, on a build machine, run
   `CUEBO_CACHE_MINUTES=95 cargo test --release -p cuebo-engine --lib -- --ignored --nocapture --exact pcm_cache::tests::measure_a_long_build`.
   Expected: it passes. Write down the time and the memory (VmHWM, on Linux) it prints.
+- [ ] **Apple Silicon.** On a Mac with Apple Silicon, run
+  `cargo test --release -p cuebo-engine`, then the ignored tests of `long_tracks` too
+  (`cargo test --release -p cuebo-engine --test long_tracks -- --ignored`). The tests of
+  the block stream on x86 cannot catch a missing memory fence; an ARM machine can.
+  Expected: every test passes.
 
 ## Channels
 

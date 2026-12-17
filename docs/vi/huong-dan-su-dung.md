@@ -514,36 +514,58 @@ Track dài hơn được đọc một lần vào cache trên đĩa, rồi phát 
 
 - **Lần đầu.** Trong lúc một track dài được đọc vào cache, thanh dưới cùng ghi *Đang chuẩn
   bị nhạc… 42%*, và nút **Phát** mờ đi, trỏ vào thì hiện đúng câu đó, tới khi cache xong.
-  Đọc một file 4 giờ mất một lúc; việc này chỉ làm một lần.
+  Đọc một file 4 giờ mất một lúc. Nếu bạn chọn track khác hay đóng Cuebo trước khi xong, lần
+  sau việc đọc làm lại từ đầu.
 - **Từ đó về sau** track phát ngay từ cache, kể cả sau khi mở lại Cuebo. Track chỉ được đọc
-  lại khi file nhạc của nó đổi (một file khác ở chỗ đó, hay kích thước hoặc ngày sửa mới),
-  khi kênh LTC được tắt khỏi nhạc đổi (xem [File có LTC ghi sẵn](#file-có-ltc-ghi-sẵn)), hay
-  khi thiết bị âm thanh chạy ở tần số mẫu khác.
+  lại khi file nhạc của nó đổi (một file khác ở chỗ đó, file ở chỗ khác, hay kích thước hoặc
+  ngày sửa mới), khi các kênh LTC được tách khỏi nhạc thay đổi (xem
+  [File có LTC ghi sẵn](#file-có-ltc-ghi-sẵn)), hay khi thiết bị âm thanh chạy ở tần số mẫu
+  khác.
+- **Track kế.** Track kế dài được đọc vào cache trong lúc track này phát, chậm hơn khi không
+  có gì phát, và thanh dưới không hiện tiến độ của nó. Nếu nó chưa xong khi track này hết,
+  Cuebo chuyển sang nó rồi chờ, với *Đang chuẩn bị nhạc… n%*, rồi mới phát. Chọn track khác,
+  hay đổi track kế, làm việc đọc đó bắt đầu lại. Trước show, hãy chọn lần lượt từng track dài
+  và chờ tới khi xong.
 - **Ở đâu.** Cache là thư mục `pcm-cache` trong thư mục dữ liệu của Cuebo
   (`%APPDATA%\io.github.nautiam.cuebo\` trên Windows,
   `~/Library/Application Support/io.github.nautiam.cuebo/` trên macOS,
   `~/.local/share/io.github.nautiam.cuebo/` trên Linux). Cache giữ mẫu ở tần số của thiết
-  bị: khoảng 1,3 GB cho mỗi giờ nhạc ở 48 kHz.
+  bị: khoảng 1,3 GB cho mỗi giờ nhạc ở 48 kHz, gấp đôi ở 96 kHz. Giới hạn 20 GB chứa được
+  khoảng 15 giờ ở 48 kHz.
 
 **Cài đặt > Đầu ra âm thanh** có nhóm **Track dài**:
 
 - **Giới hạn cache (GB)** lúc đầu là 20, từ 1 tới 1024; giá trị ngoài khoảng đó thành đầu
   mút gần nhất. Đổi là có tác dụng ngay. Khi cache vượt giới hạn, file lâu chưa dùng nhất bị
-  xoá trước; track đang nạp và track kế luôn được giữ lại.
+  xoá trước; track đang nạp và track kế luôn được giữ lại. Một track lớn hơn giới hạn vẫn
+  được đọc vào cache và phát được, và khi đó cache vượt giới hạn.
 - **Xoá cache** xoá mọi file trong cache, trừ file của track đang nạp và track kế. Rồi nó
-  ghi *Đã xoá 5,2 GB khỏi cache.*, *Cache đã trống sẵn.*, hoặc *Không xoá được cache.*
+  ghi *Đã xoá 5,2 GB khỏi cache.*, *Cache đã trống sẵn.*, hoặc *Không xoá được cache.*, kèm
+  số file không xoá được.
 
 Khi có chuyện:
 
 - **Đĩa đọc không kịp.** Nếu một đoạn nhạc không được đọc từ đĩa kịp lúc, đoạn đó im, kim
-  phát và timecode (LTC, MTC, Art-Net, OSC) vẫn chạy tiếp không nhảy, rồi nhạc fade vào lại.
-  Thanh dưới cùng ghi *Nhạc bị ngắt: không đọc kịp từ đĩa* trong 5 giây, cả trong Show Mode.
-- **Đĩa đầy.** Khi không ghi được cache, không có gì ghi dở được giữ lại, và thanh dưới ghi
-  *Không phát được file nhạc của track này*; trỏ vào thì hiện lý do, *not enough disk space
-  for the cache* (câu này chỉ có tiếng Anh). Hãy dọn chỗ trên đĩa đó, hoặc hạ giới hạn
-  cache, rồi chọn lại track.
+  phát, timecode (LTC, MTC, Art-Net) và các cue OSC vẫn chạy tiếp không nhảy, rồi nhạc fade
+  vào lại. Thanh dưới cùng ghi *Nhạc bị ngắt: không đọc kịp từ đĩa*, tới 5 giây sau lần ngắt
+  cuối, cả trong Show Mode.
+- **Đĩa không đọc được.** Một phần cache không đọc được nghe cũng như vậy: đoạn đó im, và
+  thanh dưới ghi *Nhạc bị ngắt: không đọc kịp từ đĩa*. Sau ba lần lỗi liền, thanh dưới ghi
+  *Không phát được file nhạc của track này*; trỏ vào thì hiện *the cache could not be read:*
+  kèm lý do (câu này chỉ có tiếng Anh). Dòng này tự hết khi đọc lại được cache. Nếu nó không
+  hết, bấm **Xoá cache** rồi chọn lại track: cache được tạo lại.
+- **Đĩa đầy.** Khi không ghi được cache, Cuebo xoá trước mọi cache cũ không cần tới rồi thử
+  lại. Nếu vẫn không đủ chỗ, không có gì ghi dở được giữ lại, và thanh dưới ghi *Không phát
+  được file nhạc của track này*; trỏ vào thì hiện lý do, *not enough disk space for the cache*
+  (câu này chỉ có tiếng Anh). Hãy dọn chỗ trên đĩa chứa thư mục dữ liệu của Cuebo (không phải
+  đĩa chứa file nhạc), rồi chọn lại track.
+- **Cache cũ không xoá được.** Thanh dưới, và Cài đặt > Đầu ra âm thanh, ghi *Không xoá được
+  một số cache nhạc cũ: cache có thể vượt giới hạn*; trỏ vào thì thấy số file. Thường là do
+  một chương trình khác đang giữ file (trình diệt virus trên Windows), hay quyền của thư mục
+  không cho. Nhạc vẫn phát. Đóng chương trình đó rồi bấm **Xoá cache**: dòng này hết khi
+  không còn file nào kẹt.
 - **Dài hơn 4 giờ.** Track như vậy bị từ chối: thanh dưới ghi *Không phát được file nhạc của
-  track này*, trỏ vào thì hiện lý do, *longer than 4 hours*.
+  track này*, trỏ vào thì hiện lý do, *longer than 4 hours* (câu này chỉ có tiếng Anh).
 
 ### Timecode
 
@@ -1073,7 +1095,10 @@ Cuebo không bao giờ chuyển sang một track mà bạn vừa rời đi. Nế
 khi hết, track đó phát tiếp theo lựa chọn riêng của nó; và nếu bạn đổi track kế (file,
 offset hoặc vị trí trong danh sách), thay đổi có hiệu lực ngay.
 
-Bộ nhớ chỉ giữ hai track: track đang phát và track sau nó.
+Bộ nhớ chỉ giữ hai track: track đang phát và track sau nó. Track dài hơn 90 phút thì phát từ
+cache trên đĩa (xem [Track dài](#track-dài)). Track kế dài chưa có trong cache được đọc trong
+lúc track này phát; nếu nó chưa xong lúc chuyển, Cuebo chuyển sang nó rồi chờ (*Đang chuẩn bị
+nhạc…*) mới phát.
 
 ### Show Mode
 

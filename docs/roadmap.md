@@ -52,6 +52,7 @@ the LTC decodes back without a wrong frame.
 | The A–B loop for rehearsing a part of a track, with its keys, the ruler, and OSC `/cuebo/abloop` (plan 14) | Done in the code; the jump of the timecode at each loop not yet tried on a real receiver |
 | Level meters for every output channel of the three device slots, on the bottom bar and in Settings > Audio Output (plan 15) | Done in the code; not yet tried on real hardware |
 | Cue types shown or hidden per track (project file version 7), **Edit All Tracks…** in the project menu, and a **Track** menu on macOS (plan 16) | Done |
+| Tracks up to 4 hours: longer than 90 minutes, the music is read once into a cache on disk and plays from it, with a cache limit and **Clear cache** in Settings > Audio Output (plan 17) | Done in the code; not yet tried on real hardware |
 
 ### 1B. Running a show
 
