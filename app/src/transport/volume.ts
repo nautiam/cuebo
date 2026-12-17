@@ -57,8 +57,22 @@ export function resetLiveVolume(): void {
   useLiveVolume.setState({ db: null });
 }
 
-// Also before any other save that changes the levels: the shell then sends the file's to the
-// engine, and they must have the live level.
+// Before a save that changes the levels, which the shell sends the engine from the file: one
+// write with both, as two would have the engine hear the old LTC between them.
+export function stageVolume(): void {
+  if (saveTimer !== null) clearTimeout(saveTimer);
+  saveTimer = null;
+  const { db } = useLiveVolume.getState();
+  if (db === null) return;
+  const { settings } = useSettings.getState();
+  if (db !== settings.audioOutput.volumeDb) {
+    useSettings.setState({
+      settings: { ...settings, audioOutput: { ...settings.audioOutput, volumeDb: db } },
+    });
+  }
+  useLiveVolume.setState({ db: null });
+}
+
 export function saveVolume(): void {
   if (saveTimer !== null) clearTimeout(saveTimer);
   saveTimer = null;

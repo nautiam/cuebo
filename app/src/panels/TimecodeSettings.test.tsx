@@ -344,20 +344,26 @@ test("a level OSC set and the file does not have yet stays on when LTC changes",
   const { ltc } = await openTimecode(backend);
   const osc = volumeFromOsc(128);
   act(() => setVolumeFromOsc(128, backend));
+  let from = backend.levels.length;
   fireEvent.click(ltc.getByRole("checkbox", { name: "Mute LTC" }));
   await waitFor(async () => expect((await backend.loadSettings()).timecode.ltc.muted).toBe(true));
-  expect(backend.levels.at(-1)).toEqual({ volumeDb: osc, ltcLevelDb: -18, ltcMuted: true });
+  // One write: a first one with the old LTC would sound it again after the engine muted it.
+  expect(backend.saves).toBe(1);
+  expect(backend.levels.slice(from)).toEqual([
+    { volumeDb: osc, ltcLevelDb: -18, ltcMuted: true },
+    { volumeDb: osc, ltcLevelDb: -18, ltcMuted: true },
+  ]);
 
   act(() => setVolumeFromOsc(64, backend));
   const level = ltc.getByRole("slider", { name: "LTC level" });
   fireEvent.change(level, { target: { value: -30 } });
+  from = backend.levels.length;
   fireEvent.pointerUp(level);
   await waitFor(async () => expect((await backend.loadSettings()).timecode.ltc.levelDb).toBe(-30));
-  expect(backend.levels.at(-1)).toEqual({
-    volumeDb: volumeFromOsc(64),
-    ltcLevelDb: -30,
-    ltcMuted: true,
-  });
+  expect(backend.saves).toBe(2);
+  expect(backend.levels.slice(from)).toEqual([
+    { volumeDb: volumeFromOsc(64), ltcLevelDb: -30, ltcMuted: true },
+  ]);
 });
 
 test("Restore Defaults keeps a level OSC set and the file does not have yet", async () => {
@@ -367,13 +373,13 @@ test("Restore Defaults keeps a level OSC set and the file does not have yet", as
     ltc: { levelDb: -10, muted: true },
   });
   act(() => setVolumeFromOsc(128, backend));
+  const from = backend.levels.length;
   await user.click(dialog.getByRole("button", { name: "Restore Defaults" }));
   await waitFor(async () => expect((await backend.loadSettings()).timecode.ltc.muted).toBe(false));
-  expect(backend.levels.at(-1)).toEqual({
-    volumeDb: volumeFromOsc(128),
-    ltcLevelDb: -18,
-    ltcMuted: false,
-  });
+  expect(backend.saves).toBe(1);
+  expect(backend.levels.slice(from)).toEqual([
+    { volumeDb: volumeFromOsc(128), ltcLevelDb: -18, ltcMuted: false },
+  ]);
 });
 
 test("restores the defaults", async () => {

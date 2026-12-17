@@ -366,13 +366,23 @@ test("Mute LTC keeps a level OSC set and the file does not have yet", async () =
   const { backend, user } = await withEngine();
   backend.shell = true;
   act(() => setVolumeFromOsc(128, backend));
+  let from = backend.levels.length;
   await user.click(muteLtc());
   await waitFor(async () => expect((await backend.loadSettings()).timecode.ltc.muted).toBe(true));
-  expect(backend.levels.at(-1)).toEqual({
-    volumeDb: volumeFromOsc(128),
-    ltcLevelDb: -18,
-    ltcMuted: true,
-  });
+  // One write: a first one with the old LTC would sound it again after the engine muted it.
+  expect(backend.saves).toBe(1);
+  const muted = { volumeDb: volumeFromOsc(128), ltcLevelDb: -18, ltcMuted: true };
+  expect(backend.levels.slice(from)).toEqual([muted, muted]);
+
+  act(() => setVolumeFromOsc(64, backend));
+  fireEvent.change(ltcLevel(), { target: { value: -24 } });
+  from = backend.levels.length;
+  fireEvent.keyUp(ltcLevel(), { key: "ArrowLeft" });
+  await waitFor(async () => expect((await backend.loadSettings()).timecode.ltc.levelDb).toBe(-24));
+  expect(backend.saves).toBe(2);
+  expect(backend.levels.slice(from)).toEqual([
+    { volumeDb: volumeFromOsc(64), ltcLevelDb: -24, ltcMuted: true },
+  ]);
 });
 
 test("disables the level controls without an engine", async () => {
