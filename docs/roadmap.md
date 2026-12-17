@@ -15,7 +15,7 @@ The full design, with the reasons, is the spec in
 | 1A. Programming | In progress: projects, tracks, waveform (down to the samples at a deep zoom), cues and cue types, templates, CSV and TAB import and export, backups, settings, both languages, audio playback, timecode out, channel routing, level meters, the A–B loop, cue types per track, tracks up to 4 hours, the macOS menu bar and the new look are in. The audio has not yet been measured on real Windows and Mac hardware. |
 | 1B. Running a show | Done in the code: what a track does at its end, the next track read ahead, Show Mode. Not yet measured on real Windows and Mac hardware. The first public release comes next. |
 | 2. Console export | In progress: follow-on cues and the audio file with LTC are done in the code. Reaper markers and the ChamSys MagicQ export are done in the code. The other consoles and XML import are not started. |
-| 3. Two-way sync | In progress: receiving timecode and chasing it, OSC in and out, reading LTC that is already in an audio file and three device slots are done in the code. Music on slots 2 and 3, and opening a lost device again by itself, are being built. The rest is not started. |
+| 3. Two-way sync | In progress: receiving timecode and chasing it, OSC in and out, reading LTC that is already in an audio file and three device slots are done in the code. A device that goes away is opened again by itself when it is plugged back in, done in the code (plan 22, part 1). Music on slots 2 and 3, and running on while slot 1 is lost, are being built. The rest is not started. |
 | 4. Video | Done in the code (plan 13): the video slots, the video area, the video window, the Notes Overlay and the engine's moment of hearing (`heardAtMs`). Audio in the extra slots, now **Media 2** and **Media 3**, is done in the code too (plan 18). Not yet tried on real hardware. |
 
 ## Phase 0: hardware probe
@@ -89,7 +89,8 @@ with the [hardware checklist](hardware-checklist.md).
 - Reading LTC that is already in an audio file: done in the code (see [the user guide](user-guide.md#files-with-ltc-already-in-them)); not yet tried on real files from a show.
 - OSC in and out, with OSC and command columns (plan 11, done in the code: see [the user guide](user-guide.md#osc-messages-from-the-cues-and-commands-from-other-machines)). Volume, Notes Overlay, save, ping and version commands, and the status messages (transport, volume, chase, A–B loop), are done in the code too; not yet tried with QLab or a console.
 - Several audio devices at once (plan 12): three device slots, where slots 2 and 3 play LTC with their own delay. Done in the code; not yet tried on real hardware. Music on slots 2 and 3 is being built (plan 20).
-- A device that goes away during a show, opened again by itself when it is plugged back in (plan 22): being built.
+- A device that goes away during a show, opened again by itself when it is plugged back in (plan 22, part 1): done in the code; not yet tried on real Windows and Mac hardware. Slot 1 lost while playing stops playback; once the device is back it opens where it stopped, and Play goes on. The LTC slots and the LTC input of timecode in open again by themselves too.
+- The playhead, the timecode and the cues running on while the device of slot 1 is lost, and the music coming back at the right place with a fade-in (plan 22, part 2): being built.
 
 ## Phase 4: video
 
