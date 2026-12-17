@@ -16,6 +16,8 @@ const COMMANDS: usize = 64;
 const SCRATCH: usize = 1024;
 /// Past this, in samples of this device, the LTC jumps instead of slipping.
 const JUMP_SAMPLES: f64 = 2_000.0;
+/// A device timestamp this far off its line is a jump (an xrun), not jitter.
+const CLOCK_JUMP_NANOS: f64 = 20e6;
 
 // Positions are in engine samples of the music device.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -139,6 +141,7 @@ pub struct LtcRenderer {
     routes: [ChannelSource; MAX_CHANNELS],
     delay_nanos: f64,
     own: Smoother,
+    own_breaks: u64,
     written: i64,
     current: Option<Segment>,
     /// Still heard up to the given time, when the current segment began on a break.
@@ -154,12 +157,13 @@ pub fn ltc_out(map: Arc<TimeMap>, sample_rate: u32, channels: usize) -> (LtcCont
         commands: inbox,
         map,
         sample_rate,
-        channels: channels.clamp(1, MAX_CHANNELS),
+        channels: channels.max(1),
         feed: None,
         gain: dbfs_to_amplitude(DEFAULT_LTC_LEVEL_DBFS),
         routes: [ChannelSource::Mute; MAX_CHANNELS],
         delay_nanos: 0.0,
         own: Smoother::new(sample_rate),
+        own_breaks: 0,
         written: 0,
         current: None,
         previous: None,
@@ -195,11 +199,16 @@ impl LtcRenderer {
         }
         out.fill(0.0);
         let frames = out.len() / self.channels;
+        let predicted = self.own.nanos_at(self.written) as f64;
+        if self.own.generation().is_some() && (heard_at as f64 - predicted).abs() > CLOCK_JUMP_NANOS
+        {
+            self.own_breaks += 1;
+        }
         self.own.update(Anchor {
             position: self.written,
             at_nanos: heard_at,
             playing: true,
-            generation: 0,
+            generation: self.own_breaks,
             loads: 0,
         });
         let start = self.own.nanos_at(self.written) as f64 - self.delay_nanos;
@@ -212,7 +221,9 @@ impl LtcRenderer {
         if self.previous.is_some_and(|(_, until)| start >= until) {
             self.previous = None;
         }
-        if self.gain == 0.0 || !self.routes[..self.channels].contains(&ChannelSource::Ltc) {
+        if self.gain == 0.0
+            || !self.routes[..self.channels.min(MAX_CHANNELS)].contains(&ChannelSource::Ltc)
+        {
             self.counter = None;
             return;
         }
@@ -232,11 +243,13 @@ impl LtcRenderer {
                     let mut counter = counter;
                     let off = target - counter.next as f64;
                     if slip && off.abs() > JUMP_SAMPLES {
-                        counter.next = target.ceil() as i64;
-                    } else if slip && off.abs() >= 1.0 {
-                        counter.next += off.signum() as i64;
+                        self.start_line(line, loads, target, track.rate)
+                    } else {
+                        if slip && off.abs() >= 1.0 {
+                            counter.next += off.signum() as i64;
+                        }
+                        counter
                     }
-                    counter
                 }
                 _ => self.start_line(line, loads, target, track.rate),
             };
@@ -318,7 +331,12 @@ impl LtcRenderer {
             _ => self.begin(anchor, feed),
         }
         if let Some(current) = &mut self.current {
+            let before = current.track;
             current.refresh(feed);
+            // A new offset or rate: as on the music device, the LTC goes on from a frame edge.
+            if before.is_some() && current.track != before {
+                self.counter = None;
+            }
         }
         if let Some((previous, _)) = &mut self.previous {
             previous.refresh(feed);
@@ -352,12 +370,15 @@ impl LtcRenderer {
             None => {
                 music.update(anchor);
                 self.lines += 1;
-                let edge = feed
-                    .track_of(anchor.loads)
-                    .map_or(anchor.position, |(track, _)| {
-                        frame_edge(anchor.position, track.rate, feed.engine_rate)
-                    });
-                (anchor.at_nanos as f64, self.lines, edge)
+                // Seen late, the latest anchor is past where the music's LTC started.
+                let began = self
+                    .map
+                    .began(anchor.generation)
+                    .map_or(anchor.position, |began| began.min(anchor.position));
+                let edge = feed.track_of(anchor.loads).map_or(began, |(track, _)| {
+                    frame_edge(began, track.rate, feed.engine_rate)
+                });
+                (music.nanos_at(began) as f64, self.lines, edge)
             }
         };
         self.previous = old.filter(|old| old.playing).map(|old| (old, from_nanos));
@@ -377,5 +398,49 @@ impl LtcRenderer {
             current.track = current.track.or(Some(next.track));
         }
         self.current = Some(current);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_device_with_more_channels_than_routes_keeps_its_layout() {
+        let map = Arc::new(TimeMap::default());
+        let channels = MAX_CHANNELS + 6;
+        let (mut control, mut renderer) = ltc_out(map.clone(), 48_000, channels);
+        let mut routes = [ChannelSource::Mute; MAX_CHANNELS];
+        routes[0] = ChannelSource::Ltc;
+        assert!(control.send(LtcCommand::Routing(routes)));
+        let track = LtcTrack {
+            rate: FrameRate::F25,
+            origin: 0,
+            end: 48_000 * 3600,
+        };
+        assert!(control.send(LtcCommand::Feed(LtcFeed {
+            engine_rate: 48_000,
+            track: Some(track),
+            loads: 1,
+            next: None,
+        })));
+        let mut out = vec![0.0; 480 * channels];
+        let mut sounded = false;
+        for n in 0..100u64 {
+            let at = n * 10_000_000;
+            map.publish(Anchor {
+                position: n as i64 * 480,
+                at_nanos: at,
+                playing: true,
+                generation: 1,
+                loads: 1,
+            });
+            renderer.render(&mut out, at);
+            for frame in out.chunks(channels) {
+                assert!(frame[1..].iter().all(|&v| v == 0.0), "callback {n}");
+                sounded |= frame[0] != 0.0;
+            }
+        }
+        assert!(sounded);
     }
 }

@@ -487,7 +487,7 @@ fn without_slipping_the_drift_shows() {
 
 // The renderer itself, behind a music device that is a real `Core`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use cuebo_engine::{
     ltc_out, EndAction, LtcCommand, LtcControl, LtcFeed, LtcNext, LtcRenderer, LtcTrack, Status,
@@ -753,6 +753,25 @@ impl World {
 
     fn send(&mut self, command: LtcCommand) {
         assert!(self.ltc.control.send(command));
+    }
+
+    /// A new offset for the track playing, sent to both devices at once, as the engine does.
+    fn retime(&mut self, origin: u64) {
+        let (track, number) = self.app.track.clone().unwrap();
+        let track = Arc::new(LoadedTrack {
+            id: track.id.clone(),
+            media: track.media.clone(),
+            offset_frames: origin,
+            ..*track
+        });
+        self.command(
+            Command::Retime {
+                track: track.clone(),
+            },
+            None,
+        );
+        self.app.track = Some((track, number));
+        self.feed();
     }
 
     fn now_ns(&self) -> f64 {
@@ -1062,6 +1081,83 @@ fn moving_on_to_a_track_at_another_rate_changes_at_the_switch() {
     let (ltc_key, ltc_at) = b(&world.ltc.heard);
     assert_eq!(ltc_key, music_key, "the first frame of b");
     assert!((ltc_at - music_at).abs() / 1e6 <= MATCH_MS);
+}
+
+#[test]
+fn the_ltc_starts_on_the_frame_the_music_starts_on() {
+    // The LTC device hears its sound sooner and sees the map late, a long callback after
+    // the music started.
+    let mut music = music_clock();
+    music.latency_ns = 40e6;
+    let mut ltc = ltc_clock(0.0);
+    ltc.latency_ns = 3e6;
+    ltc.block = 2048;
+    for rate in RATES {
+        for before in [1, 300, 900] {
+            let mut world = World::new(music, ltc);
+            world.load(silent_track("a", rate, ONE_HOUR, 60, 0));
+            let edge = sample_at_frame(250, MUSIC_RATE, rate) as i64;
+            world.seek(edge - before);
+            world.run(1.0);
+            world.play();
+            world.run(2.0);
+            let first = |heard: &Heard| heard.frames.first().map(|(key, _)| *key);
+            assert_eq!(
+                first(&world.ltc.heard),
+                first(&world.music.heard),
+                "{rate:?}, {before} samples before an edge"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_new_offset_while_playing_changes_the_ltc_on_a_frame_edge() {
+    for rate in RATES {
+        let mut world = playing_world(0.0, rate);
+        world.run(8.0);
+        world.retime(2 * ONE_HOUR);
+        let retimed = world.now_ns();
+        world.run(4.0);
+        let played: HashSet<u32> = world
+            .music
+            .heard
+            .frames
+            .iter()
+            .map(|(key, _)| *key)
+            .collect();
+        let music_until = world.music.heard.frames.last().unwrap().1;
+        let garbled: Vec<u32> = world
+            .ltc
+            .heard
+            .frames
+            .iter()
+            .filter(|(key, at)| *at < music_until && !played.contains(key))
+            .map(|(key, _)| *key)
+            .collect();
+        assert!(
+            garbled.is_empty(),
+            "{rate:?}: frames the music never played {garbled:?}"
+        );
+        world
+            .compare_from(retimed, 0.0)
+            .assert_follows(&format!("{rate:?}"), 1);
+    }
+}
+
+#[test]
+fn a_jump_in_the_ltc_devices_clock_starts_again_on_a_frame_edge() {
+    // As after an xrun: from now on its samples are heard 100 ms later.
+    for rate in RATES {
+        let mut world = playing_world(0.0, rate);
+        world.run(8.0);
+        world.ltc.clock.latency_ns += 100e6;
+        let jumped = world.now_ns();
+        world.run(6.0);
+        world
+            .compare_from(jumped, 0.0)
+            .assert_follows(&format!("{rate:?}"), 1);
+    }
 }
 
 #[test]
