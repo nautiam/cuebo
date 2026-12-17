@@ -1728,6 +1728,10 @@ impl Control {
     }
 
     fn handle(&mut self, message: Message) {
+        // Even one dropped while chasing: a wait gives up while a newer seek is queued.
+        if let Message::Seek(_, _, number) = message {
+            self.seek_number = self.seek_number.max(number);
+        }
         match message {
             Message::Play(seq) | Message::Pause(seq) | Message::Seek(seq, _, _)
                 if self.driver == Driver::Chase =>
@@ -1758,9 +1762,8 @@ impl Control {
                 self.sent_seq = seq;
                 self.send(Command::Pause { seq });
             }
-            Message::Seek(seq, position, number) => {
+            Message::Seek(seq, position, _) => {
                 self.sent_seq = seq;
-                self.seek_number = number;
                 self.seek_to(position);
             }
             Message::ReturnToStart(seq, enabled) => {
