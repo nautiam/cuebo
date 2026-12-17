@@ -1137,9 +1137,6 @@ trong hộp track và ở Media Line-Up:
 | Tiếng trong file bị hỏng | *Tiếng trong file này bị hỏng.* | Xuất lại file từ nguồn của nó. |
 | Đĩa chứa cache đầy | *Không đủ chỗ trống trên đĩa để chuẩn bị file này.* | Dọn chỗ trên đĩa chứa thư mục dữ liệu của Cuebo, hoặc bấm **Xoá cache**, rồi chọn lại track. |
 | Cuebo không bắt đầu đọc được | *Không bắt đầu chuẩn bị file này được.* | Chọn lại track; nếu vẫn vậy, mở lại Cuebo. |
-- Dự án lưu trước bản này có video ở Media 2 hay Media 3 thì mở ra với khe đó đang tắt tiếng,
-  để nghe như trước: bỏ **Tắt tiếng** để nghe tiếng. File đặt vào khe từ nay về sau thì không
-  bị tắt tiếng.
 
 **Hình.** Chỉ một video được hiện, ở vùng video và ở cửa sổ video: khe đầu tiên trong Media 2
 và Media 3 là video và đang hiện. File audio ở Media 2 nhường hình cho video ở Media 3. So với
@@ -1159,6 +1156,10 @@ track, với nhãn *Tìm lại các file bị thiếu của …*. Hộp mở ra 
 được tính là đã tìm thấy. Trước đó Cuebo không đọc đường dẫn cũ, và vùng video báo *Không tìm
 thấy file video*. File của mỗi khe, offset, âm lượng, tắt tiếng và việc khe có hiện hay không
 được lưu trong dự án (phiên bản 8 của [file dự án](../project-file-format.md), tiếng Anh).
+
+Dự án lưu trước bản này có video ở Media 2 hay Media 3 thì mở ra với khe đó đang tắt tiếng,
+để nghe như trước: bỏ **Tắt tiếng** để nghe tiếng. File đặt vào khe từ nay về sau thì không
+bị tắt tiếng.
 
 ### Media Line-Up
 
@@ -1687,8 +1688,9 @@ mục bị tắt, kèm một dòng nói lý do, khi track đang chọn không c�
 - File bắt đầu ở đầu pre-roll của track, nên khung LTC đầu tiên là offset của track trừ
   pre-roll (quấn lại sau 24 giờ), và kết thúc ở mẫu cuối của nhạc. Trong pre-roll nhạc im
   trong khi LTC chạy.
-- Mức LTC lấy từ **Cài đặt > Timecode**. Nhạc giữ mức của nó: âm lượng **OUT** không áp
-  dụng. LTC giống từng mẫu với LTC mà Cuebo phát cho track đó ở cùng tần số lấy mẫu.
+- Mức LTC lấy từ **Cài đặt > Timecode**. Nhạc giữ mức gốc của file: âm lượng **OUT**, thanh
+  *Âm lượng file chính* của track và âm lượng của Media 2, Media 3 đều không áp vào file
+  xuất. LTC giống từng mẫu với LTC mà Cuebo phát cho track đó ở cùng tần số lấy mẫu.
 - **Hủy**, hay một lỗi như đĩa đầy hoặc thư mục không ghi được, không để lại file nào, kể cả
   file ghi dở. Mỗi lúc chỉ chạy một lần xuất.
 - Xuất không đổi dự án, và chạy được trong [Show Mode](#show-mode) lẫn khi nhạc đang phát;

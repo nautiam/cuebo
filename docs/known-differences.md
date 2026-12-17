@@ -29,6 +29,7 @@ If one of these gets in your way during a show, open an issue: an assumed defaul
 - The sound of Media 2 and Media 3 is added to the music as Track Audio and goes where the channels send Track Audio. A slot cannot be sent to channels of its own.
 - No limiter: when the music and the two extra slots together pass 0 dBFS, the sound clips. Nothing lowers it on its own; the level meters show it, and each slot has its volume slider (*Volume of Media 2*, *Volume of Media 3*).
 - An exported audio file with LTC holds the music of the main slot only, not the sound of Media 2 or Media 3.
+- An exported audio file keeps the music at the level of its file: the track's *Volume of the main file* is not applied to it, nor is the **OUT** volume.
 
 ## Assumed defaults
 

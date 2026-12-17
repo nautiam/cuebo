@@ -16,7 +16,7 @@ The full design, with the reasons, is the spec in
 | 1B. Running a show | Done in the code: what a track does at its end, the next track read ahead, Show Mode. Not yet measured on real Windows and Mac hardware. The first public release comes next. |
 | 2. Console export | In progress: follow-on cues and the audio file with LTC are done in the code. Reaper markers and the ChamSys MagicQ export are done in the code. The other consoles and XML import are not started. |
 | 3. Two-way sync | In progress: receiving timecode and chasing it, OSC in and out, reading LTC that is already in an audio file and three device slots are done in the code. Music on slots 2 and 3, and opening a lost device again by itself, are being built. The rest is not started. |
-| 4. Video | Done in the code (plan 13): the video slots, the video area, the video window, the Notes Overlay and the engine's moment of hearing (`heardAtMs`). Not yet tried on real hardware. Audio in the extra slots is being built (plan 18). |
+| 4. Video | Done in the code (plan 13): the video slots, the video area, the video window, the Notes Overlay and the engine's moment of hearing (`heardAtMs`). Audio in the extra slots, now **Media 2** and **Media 3**, is done in the code too (plan 18). Not yet tried on real hardware. |
 
 ## Phase 0: hardware probe
 
@@ -93,11 +93,12 @@ with the [hardware checklist](hardware-checklist.md).
 
 ## Phase 4: video
 
-Plan 13, and Media Line-Up in plan 16. Everything below is done in the code; none of it has been tried on real hardware
-yet.
+Plan 13, Media Line-Up in plan 16, and the sound of the extra slots in plan 18. Everything
+below is done in the code; none of it has been tried on real hardware yet.
 
-- The two extra media slots per track, **Video 1** and **Video 2**, with an offset and a switch
-  to hide them (project file version 6): done in the code.
+- The two extra media slots per track, **Video 1** and **Video 2** (now **Media 2** and
+  **Media 3**), with an offset and a switch to hide them (project file version 6): done in
+  the code.
 - Video playback in the area below the waveform, muted and following the music within a
   frame: done in the code, not yet measured.
 - A video window that can go on another screen, with the timecode and the countdown under the
@@ -109,7 +110,10 @@ yet.
 - Media Line-Up (plan 16): **Tools > Media Line-Up**, or Ctrl+L (Cmd+L on a Mac), shows a lane
   for each video slot of the selected track; dragging a slot's bar changes its offset. Done in
   the code; not yet tried on real hardware.
-- Audio in the extra slots (plan 18): being built.
+- Audio in the extra slots (plan 18): **Media 2** and **Media 3** take an audio file or a
+  video, and their sound plays with the music, with a volume and **Mute** for each slot, in
+  the track dialog and in Media Line-Up (project file version 8). Done in the code; not yet
+  tried on real hardware.
 
 ## Not planned
 
