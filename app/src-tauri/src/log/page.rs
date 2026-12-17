@@ -153,12 +153,10 @@ fn without_folders(text: &str) -> String {
             let end = path_end(text, at);
             if let Some(separator) = text[at..end].rfind(['/', '\\']) {
                 out.push_str(&text[from..at]);
-                let last = &text[at + separator + 1..end];
-                if has_extension(last) {
-                    out.push_str("…/");
-                    out.push_str(last);
-                } else {
-                    out.push('…');
+                out.push('…');
+                if let Some(file) = file_and_after(&text[at + separator + 1..end]) {
+                    out.push('/');
+                    out.push_str(file);
                 }
                 (from, at) = (end, end);
                 continue;
@@ -174,7 +172,7 @@ fn starts_path(text: &str, at: usize) -> bool {
     let after_gap = text[..at]
         .chars()
         .next_back()
-        .is_none_or(|c| c.is_whitespace() || "\"'`([<=:,@".contains(c));
+        .is_none_or(|c| !c.is_alphanumeric() && !"._-/\\".contains(c));
     if !after_gap {
         return false;
     }
@@ -200,28 +198,41 @@ fn starts_path(text: &str, at: usize) -> bool {
 fn path_end(text: &str, at: usize) -> usize {
     let mut chars = text[at..].char_indices().peekable();
     while let Some((index, c)) = chars.next() {
-        let spaced = chars.peek().is_some_and(|(_, next)| next.is_whitespace());
-        if "\"'`)]<>|".contains(c) || ((c == ':' || c == ',') && spaced) {
+        let next = chars.peek().map(|&(_, next)| next);
+        // A bracket in a folder's name is followed by the next separator.
+        let closes = "\"'`)]}<>|".contains(c) && !next.is_some_and(|next| "/\\".contains(next));
+        let clause = (c == ':' || c == ',') && next.is_some_and(char::is_whitespace);
+        if closes || clause {
             return at + index;
         }
     }
     text.len()
 }
 
-fn has_extension(name: &str) -> bool {
-    name.match_indices('.').any(|(dot, _)| {
-        let extension = &name[dot + 1..];
-        let length = extension
-            .bytes()
-            .take_while(u8::is_ascii_alphanumeric)
-            .count();
-        dot > 0
-            && (1..=8).contains(&length)
-            && extension[length..]
-                .chars()
-                .next()
-                .is_none_or(|c| c.is_whitespace() || ".,;:!?".contains(c))
-    })
+// A folder's name may hold a dot too: only these are taken for a file.
+const FILE_TYPES: &[&str] = &[
+    "cuebo", "wav", "wave", "aif", "aiff", "flac", "mp3", "m4a", "aac", "ogg", "oga", "opus",
+    "mp4", "m4v", "mov", "webm", "mkv", "pcm", "json", "csv", "tsv", "txt", "log", "js", "mjs",
+    "css", "html", "png", "jpg", "jpeg", "svg",
+];
+
+/// From the first word that is a file name to the end; the words before it may name a folder.
+fn file_and_after(segment: &str) -> Option<&str> {
+    let mut offset = 0;
+    for word in segment.split_inclusive(char::is_whitespace) {
+        let bare = word.trim_end().trim_end_matches(['.', ',', ';', '!', '?']);
+        let typed = bare.rsplit_once('.').is_some_and(|(stem, kind)| {
+            !stem.is_empty()
+                && FILE_TYPES
+                    .iter()
+                    .any(|known| known.eq_ignore_ascii_case(kind))
+        });
+        if typed {
+            return Some(&segment[offset..]);
+        }
+        offset += word.len();
+    }
+    None
 }
 
 fn replace_ignoring_ascii_case(text: &str, needle: &str, with: &str) -> String {
@@ -365,7 +376,7 @@ mod tests {
                 Some(stack),
                 Some("/home/ana"),
             ),
-            "Cuebo page error: could not read …/Tour 2027.cuebo | load (app.js:3:4)"
+            "Cuebo page error: could not read …/2027.cuebo | load (app.js:3:4)"
         );
         // Windows: as given, with forward slashes in URLs, with %20, in another case.
         let windows = Some(r"C:\Users\Ana Lê");
@@ -422,6 +433,16 @@ mod tests {
             ("no folder /Volumes/Ana", "no folder …"),
             ("no folder /Volumes/Ana is gone. Try again", "no folder …"),
             ("no folder /Volumes/ana.backup2027x", "no folder …"),
+            // A dot does not make a file: only a kind of file Cuebo knows.
+            ("open /Volumes/Ana.Lee", "open …"),
+            ("/Volumes/Ana.Lee is gone", "…"),
+            ("/Volumes/Acme v1.2 Tour", "…"),
+            ("/Volumes/Ana is gone x.WAV.", "…/x.WAV."),
+            // Brackets in a folder's name do not end the path.
+            ("open /Volumes/Show (2027)/Ana/x.cuebo", "open …/x.cuebo"),
+            ("/Users/Bob [old]/Ana/x", "…"),
+            ("x;/Volumes/Ana/a.wav", "x;…/a.wav"),
+            ("{/Users/Ana/a}", "{…}"),
             (
                 "could not open /home/ana/x.cuebo: try a/b",
                 "could not open …/x.cuebo: try a/b",
