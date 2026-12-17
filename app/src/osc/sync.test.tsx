@@ -89,7 +89,9 @@ test("a change of a cue, a type or the track sends the new events, once", async 
   await waitFor(() => expect(texts(audio, first)).toContain("/type"));
 
   before = sets();
-  act(() => store().setCueTypeHidden(store().document.cueTypes[1]?.id ?? "", true));
+  act(() =>
+    store().setCueTypeShown(store().selectedTrackId, store().document.cueTypes[1]?.id ?? "", false),
+  );
   await waitFor(() => expect(texts(audio, first)).not.toContain("/a/7"));
   expect(sets()).toBe(before + 1);
 

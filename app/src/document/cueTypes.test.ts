@@ -9,11 +9,11 @@ import {
   removeCueType,
   renameCueType,
   setCueTypeColor,
-  setCueTypeHidden,
   setCueTypeLocked,
 } from "./cueTypes";
 import { CUE_TYPE_COLORS, newProject } from "./defaults";
 import type { Cue, ProjectDocument } from "./model";
+import { setCueTypeShown } from "./visibility";
 
 function ids() {
   let n = 0;
@@ -104,13 +104,13 @@ test("a locked type cannot be removed", () => {
 });
 
 test("hiding or locking a type changes only that flag", () => {
-  const doc = project();
+  const doc: ProjectDocument = { ...project(), cueTypeVisibility: "project" };
   const id = doc.cueTypes[2]?.id ?? "";
-  const hidden = setCueTypeHidden(doc, id, true);
+  const hidden = setCueTypeShown(doc, null, id, false);
   expect(hidden.cueTypes[2]).toEqual({ ...doc.cueTypes[2], hidden: true });
   const locked = setCueTypeLocked(doc, id, true);
   expect(locked.cueTypes[2]).toEqual({ ...doc.cueTypes[2], locked: true });
-  expect(setCueTypeHidden(doc, id, false)).toBe(doc);
+  expect(setCueTypeShown(doc, null, id, true)).toBe(doc);
   expect(setCueTypeColor(doc, id, "#123456").cueTypes[2]?.color).toBe("#123456");
 });
 

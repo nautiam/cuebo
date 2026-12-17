@@ -19,6 +19,7 @@ export function CueTypeBar() {
   const { t } = useTranslation();
   const { transport } = useServices();
   const doc = useDocument((state) => state.document);
+  const trackId = useDocument((state) => state.selectedTrackId);
   const locked = useShowMode((state) => state.on);
   const solo = useCueSession((state) => state.solo);
   const bindings = useSettings((state) => state.settings.shortcuts.bindings);
@@ -46,7 +47,7 @@ export function CueTypeBar() {
         </button>
       ) : null}
       <div className="cue-chips">
-        {shownTypes(doc).map((type, index) => {
+        {shownTypes(doc, trackId).map((type, index) => {
           const slot = index < DROP_KEYS ? (`dropCue${index + 1}` as DropSlot) : null;
           const bound = slot ? slotKey(bindings, slot) : null;
           const key = bound === null ? undefined : bound;

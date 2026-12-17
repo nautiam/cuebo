@@ -77,7 +77,9 @@ export function Breakdown() {
   const track = doc.tracks.find((candidate) => candidate.id === trackId);
 
   const lanes = useMemo(() => {
-    const types = shownTypes(doc).filter((type) => solo === null || solo.includes(type.id));
+    const types = shownTypes(doc, trackId).filter(
+      (type) => solo === null || solo.includes(type.id),
+    );
     const byType = new Map<string, Marker[]>(types.map((type) => [type.id, []]));
     if (view && track) {
       const cues = trackCues(doc, track.id, solo);
@@ -93,7 +95,7 @@ export function Breakdown() {
       }
     }
     return types.map((type) => ({ type, marks: byType.get(type.id) ?? [] }));
-  }, [doc, solo, view, track, sampleRate, selected]);
+  }, [doc, solo, view, track, sampleRate, selected, trackId]);
 
   // One handler for every mark, keeping its identity, so a mark draws again only when it changes.
   const latest = useRef({ track, transport });

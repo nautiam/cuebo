@@ -104,7 +104,7 @@ test("nothing is dropped on a hidden, locked or dimmed type, or without a track"
   const doc = await open(sampleProject(["/music/song.wav"]));
   const store = useDocument.getState();
   act(() => {
-    store.setCueTypeHidden(typeId(doc, 0), true);
+    store.setCueTypeShown(store.selectedTrackId, typeId(doc, 0), false);
     store.setCueTypeLocked(typeId(doc, 1), true);
   });
   toggleSolo(typeId(doc, 3));
