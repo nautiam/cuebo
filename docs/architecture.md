@@ -364,7 +364,8 @@ untrusted input.
   - Only regular files with a video extension (`mp4`, `m4v`, `webm`, `mov`) are served, at
     most 512. A link is resolved when the file is registered, the file is checked again when
     it is read, and a FIFO is never opened.
-  - At most 16 connections are open at once, and a silent one is closed after 15 seconds.
+  - At most 16 connections are open at once. A silent one is closed after 15 seconds, and so is
+    one whose request head has not arrived whole 15 seconds after its first byte.
   - Tauri's `asset:` scheme stays off, and there is no scheme of Cuebo's own.
 
   Opening another project forgets every registered video, on its own; closing to the start

@@ -8,7 +8,7 @@ use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::{Reply, VideoTable};
 
@@ -20,7 +20,8 @@ const COPY_CHUNK: usize = 64 * 1024;
 pub struct Limits {
     /// Connections open at once; one past it is closed unanswered.
     pub connections: usize,
-    /// How long a connection may wait for a request, or for the window to take a part.
+    /// How long a connection may wait for a request, or for the window to take a part; also
+    /// the time a whole request head may take once it began.
     pub idle: Duration,
 }
 
@@ -212,18 +213,48 @@ fn write_reply(stream: &mut TcpStream, reply: Reply, keep_alive: bool) -> io::Re
     stream.flush()
 }
 
+/// Reads with a wait of `idle`, or only until `deadline` when one is set: a head sent a byte
+/// at a time would otherwise hold its connection for as long as it likes.
+struct Timed {
+    stream: TcpStream,
+    idle: Duration,
+    deadline: Option<Instant>,
+}
+
+impl Read for Timed {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let wait = match self.deadline {
+            None => self.idle,
+            Some(deadline) => deadline
+                .checked_duration_since(Instant::now())
+                .filter(|left| !left.is_zero())
+                .ok_or_else(|| io::Error::from(io::ErrorKind::TimedOut))?,
+        };
+        self.stream.set_read_timeout(Some(wait))?;
+        self.stream.read(buf)
+    }
+}
+
 fn serve_connection(
     table: &VideoTable,
     host: &str,
     stream: TcpStream,
     idle: Duration,
 ) -> io::Result<()> {
-    stream.set_read_timeout(Some(idle))?;
     stream.set_write_timeout(Some(idle))?;
     stream.set_nodelay(true)?;
     let mut writer = stream.try_clone()?;
-    let mut reader = BufReader::new(stream);
+    let mut reader = BufReader::new(Timed {
+        stream,
+        idle,
+        deadline: None,
+    });
     loop {
+        reader.get_mut().deadline = None;
+        if reader.fill_buf()?.is_empty() {
+            return Ok(());
+        }
+        reader.get_mut().deadline = Some(Instant::now() + idle);
         let head = match read_head(&mut reader) {
             Ok(Some(head)) => head,
             Ok(None) => return Ok(()),
@@ -263,8 +294,6 @@ fn serve_connection(
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
-
     use super::super::tests::{bytes, Show};
     use super::*;
 
@@ -505,6 +534,59 @@ mod tests {
         assert!(rest.is_empty());
         let waited = started.elapsed();
         assert!(waited < Duration::from_secs(5), "closed after {waited:?}");
+    }
+
+    #[test]
+    fn a_head_sent_a_byte_at_a_time_has_one_deadline() {
+        let server = Server::start(Limits {
+            connections: 2,
+            idle: Duration::from_millis(300),
+        });
+        let mut slow = server.connect();
+        slow.set_read_timeout(Some(Duration::from_millis(50)))
+            .unwrap();
+        let host = server.host().to_string();
+        slow.write_all(format!("GET / HTTP/1.1\r\nHost: {host}\r\nX-Slow: ").as_bytes())
+            .unwrap();
+        let started = Instant::now();
+        // Each byte well within the wait between reads, the head never done.
+        let closed = loop {
+            if started.elapsed() > Duration::from_secs(3) {
+                break false;
+            }
+            if slow.write_all(b"a").is_err() {
+                break true;
+            }
+            match slow.read(&mut [0u8; 64]) {
+                Ok(_) => break true,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                Err(error) if error.kind() == io::ErrorKind::TimedOut => {}
+                Err(_) => break true,
+            }
+            thread::sleep(Duration::from_millis(50));
+        };
+        assert!(closed, "still open after {:?}", started.elapsed());
+        assert!(started.elapsed() < Duration::from_millis(1_500));
+    }
+
+    #[test]
+    fn each_request_of_a_kept_connection_has_its_own_deadline() {
+        let server = Server::start(Limits {
+            connections: 2,
+            idle: Duration::from_millis(300),
+        });
+        let path = server.serve("a.mp4", b"video");
+        let host = server.host().to_string();
+        let stream = server.connect();
+        let mut writer = stream.try_clone().unwrap();
+        let mut reader = BufReader::new(stream);
+        for _ in 0..4 {
+            thread::sleep(Duration::from_millis(200));
+            writer
+                .write_all(format!("GET {path} HTTP/1.1\r\nHost: {host}\r\n\r\n").as_bytes())
+                .unwrap();
+            assert_eq!(answer(&mut reader, false).unwrap().body, b"video");
+        }
     }
 
     #[test]
