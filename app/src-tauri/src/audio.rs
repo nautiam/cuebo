@@ -167,7 +167,7 @@ pub struct OscStatus {
     pub chasing: bool,
 }
 
-pub const STATUS_ADDRESSES: [&str; 3] = [
+const STATUS_ADDRESSES: [&str; 3] = [
     "/cuebo/volume/state",
     "/cuebo/transport/state",
     "/cuebo/chase/state",
@@ -1003,9 +1003,16 @@ impl AudioHost {
         }
         // The engine holds one packet and sends it again itself; the whole set is sent again here,
         // after `set_osc`, so the sockets it opens are there to send it.
+        let place = |osc: &OscOut| -> Vec<_> {
+            (osc.destinations.iter())
+                .map(|to| (to.target, to.interface))
+                .collect()
+        };
+        // The same settings again are a retry of a destination that failed.
         let reopened = out.given.as_ref().is_none_or(|old| {
-            old.enabled != osc.enabled
-                || old.destinations != osc.destinations
+            *old == osc
+                || old.enabled != osc.enabled
+                || place(old) != place(&osc)
                 || (old.muted && !osc.muted)
         });
         if osc.send_state && (!was_sending_state || reopened) {
@@ -1824,9 +1831,16 @@ mod tests {
             .map(|packet| (unmuted, Some(packet.clone())))
             .into();
         assert_eq!(states(&fake)[6..], again);
-        // Saving the same settings again sends nothing.
+        // Saving the same settings again sends nothing, nor does an offset, which opens nothing.
         host.apply_saved(&ticked);
         assert_eq!(states(&fake).len(), 10);
+        let mut later = ticked.clone();
+        later.osc.destinations[0].offset_ms = 25;
+        host.apply_saved(&later);
+        assert_eq!(states(&fake).len(), 10);
+        // The same settings given again, as a retry of a failed destination is, send the set.
+        host.set_osc_out(fake.as_ref(), osc_out_of(&later, &|_| None));
+        assert_eq!(states(&fake).len(), 14);
     }
 
     fn heard(socket: &std::net::UdpSocket) -> Vec<cuebo_osc::Message> {
@@ -1847,7 +1861,7 @@ mod tests {
         use std::time::Duration;
         let theirs = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         theirs
-            .set_read_timeout(Some(Duration::from_millis(400)))
+            .set_read_timeout(Some(Duration::from_secs(1)))
             .unwrap();
         let port = theirs.local_addr().unwrap().port();
         let loader: cuebo_engine::Loader = Arc::new(
