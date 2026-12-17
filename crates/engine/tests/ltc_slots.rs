@@ -77,6 +77,7 @@ struct Fake {
     names: Vec<String>,
     opens: Mutex<Vec<String>>,
     threads: Arc<AtomicUsize>,
+    lists: AtomicUsize,
 }
 
 impl Fake {
@@ -108,6 +109,7 @@ impl Fake {
             names: devices.iter().map(|(name, _)| name.to_string()).collect(),
             opens: Mutex::default(),
             threads: Arc::default(),
+            lists: AtomicUsize::new(0),
         })
     }
 
@@ -213,6 +215,7 @@ impl Fake {
 
 impl Devices for Fake {
     fn list(&self) -> Vec<DeviceInfo> {
+        self.lists.fetch_add(1, Ordering::SeqCst);
         self.names
             .iter()
             .filter(|name| self.plugs[*name].plugged.load(Ordering::SeqCst))
@@ -622,6 +625,22 @@ fn a_slot_freed_for_a_music_device_that_will_not_open_opens_again() {
         status.state == LtcSlotState::Running
             && status.device.map(|open| open.name).as_deref() == Some("ltc a")
     });
+}
+
+#[test]
+fn lost_slots_list_the_devices_at_most_once_a_second() {
+    let fake = Fake::new();
+    let engine = playing(&fake);
+    fake.unplug("ltc a");
+    fake.unplug("ltc b");
+    engine.set_ltc_slots(vec![slot("ltc a"), slot("ltc b")]);
+    wait_until("both lost", || {
+        slot_state(&engine, 0) == LtcSlotState::Lost && slot_state(&engine, 1) == LtcSlotState::Lost
+    });
+    fake.lists.store(0, Ordering::SeqCst);
+    sleep(Duration::from_secs(3));
+    let lists = fake.lists.load(Ordering::SeqCst);
+    assert!((2..=3).contains(&lists), "{lists} listings in 3 s");
 }
 
 #[test]
