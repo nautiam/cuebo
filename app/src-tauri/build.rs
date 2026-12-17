@@ -21,6 +21,7 @@ const COMMANDS: &[&str] = &[
     "midi_input_ports",
     "network_interfaces",
     "osc_set_events",
+    "osc_send_loop_state",
     "engine_status",
     "engine_levels",
     "transport_load",

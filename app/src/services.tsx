@@ -4,6 +4,7 @@ import { useCueSession } from "./cues/session";
 import { newProject } from "./document/defaults";
 import { useDocument } from "./document/store";
 import { initI18n, resolveLanguage } from "./i18n";
+import { initLoopState } from "./osc/loopState";
 import { closeDialogs } from "./panels/ui";
 import { createBackups } from "./project/backup";
 import { createLifecycle, type Lifecycle } from "./project/lifecycle";
@@ -67,12 +68,14 @@ export async function boot(
   const stopEngineStatus = initEngineStatus(backend.audio);
   const stopShowMode = initShowMode(transport);
   const stopLoops = initLoops(transport, backend.audio);
+  const stopLoopState = initLoopState(transport, backend.audio);
   stopPrevious = () => {
     stopLifecycle();
     stopBackups();
     stopEngineStatus();
     stopShowMode();
     stopLoops();
+    stopLoopState();
   };
   return { backend, lifecycle, backups, transport };
 }

@@ -186,8 +186,10 @@ CuePoints' public documentation is the model. These are where Cuebo differs, and
 chose.
 
 - **Only UDP.** There is no TCP and no SLIP.
-- **Nothing is sent back.** Cuebo does not report its position or its state to the sender of a
-  command, nor whether the A–B loop is on.
+- **Only the A–B loop's state is sent, and not back.** With **Send the A–B loop state** on,
+  every destination of this computer gets `/cuebo/abloop/state` (on or off, A and B in seconds)
+  when the loop changes. Nothing goes back to the sender of a command, the position is not
+  reported, and no command asks for the state.
 - **The commands start with `/cuebo/`**, where CuePoints' start with `/cuepoints/`. The groups
   transport, cue and track are there, with `/cuebo/chase/stop`, and the A–B loop as
   `/cuebo/abloop` (on or off) and `/cuebo/abloop/set` (A and B in seconds). CuePoints' volume,
@@ -240,7 +242,6 @@ chose.
 - When the music stops, the LTC on slot 2 or 3 can run on past the stopping point by up to
   half a frame. Slot 1 stops the LTC with the music at the same sample, as now.
 - The level meters show the output only: no meter for the audio inputs, none while an audio file is exported, and no loudness (LUFS) or RMS.
-- No OSC message reports the A–B loop's state.
 - LTC that runs backwards in a file is not recognised. 23.976 and 29.97 without drop-frame are reported but not set, because Cuebo has no such frame rate.
 - A track longer than 90 minutes cannot be played: the whole track is held in memory while it plays. While a track plays the next one is held too, so two long tracks in a row take twice the memory.
 - No timecode that runs on through all the tracks without jumping: at each change it goes to the next track's offset.

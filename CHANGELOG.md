@@ -8,6 +8,16 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Added
 
+**The A–B loop's state over OSC** (2026-12-17)
+
+- **Send the A–B loop state**, in Settings > OSC and off at first, sends
+  `/cuebo/abloop/state` to every destination: on (`1`) or off (`0`), then A and B in seconds
+  from the start of the music. With no track loaded it is `0 0.0 0.0`.
+- It goes when the loop of the loaded track changes, at most once in each 100 ms while an edge
+  is dragged and always with the last value; and once more when Send OSC or the box is turned
+  on, when a destination is added or moved, and when Mute OSC is turned off. Mute OSC stops it;
+  it counts in each destination's sent and missed.
+
 **macOS menu keys follow Settings** (2026-12-17)
 
 - **Tools › Media Line-Up** and **Window › Video Window** in the macOS menu show the key they

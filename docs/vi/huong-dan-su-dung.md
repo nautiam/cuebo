@@ -757,6 +757,8 @@ riêng đang trống thì gửi thông điệp của loại. Ô hiện nó mờ.
 
 - **Gửi OSC** lúc đầu tắt. Dự án do người khác làm không gửi được gì cho tới khi bạn bật nó ở
   đây: các đích thuộc về máy của bạn, không bao giờ nằm trong file dự án.
+- **Gửi trạng thái vòng lặp A–B** lúc đầu tắt. Khi đánh dấu, mọi đích nhận thêm
+  [trạng thái của vòng lặp A–B](#trạng-thái-của-vòng-lặp-ab).
 - **Đích**, tối đa năm, mỗi đích có:
   - **Tên**: không trống, không trùng tên đích khác, và không có `[` hay `]`;
   - **Địa chỉ IP**: địa chỉ IPv4, như `192.168.1.50`;
@@ -817,13 +819,37 @@ dự án nào thì chúng không làm gì.
 - Cue được tìm theo số trước (5.0 là cue 5), rồi theo nhãn. Cue của loại bị ẩn trên track đang
   chọn không được tìm thấy. Không có thì một dòng báo cho bạn.
 - Mọi thứ khác bị bỏ và được đếm. Không lệnh nào bật hay tắt Show Mode, đổi cài đặt hay sửa
-  dự án. Cuebo không gửi gì trả lại.
+  dự án. Không có gì được gửi trả lại cho máy gửi lệnh.
 - Mỗi địa chỉ được nhận tối đa 50 lệnh mỗi giây.
+
+### Trạng thái của vòng lặp A–B
+
+Khi đánh dấu **Gửi trạng thái vòng lặp A–B** trong Cài đặt > OSC, Cuebo báo cho mọi đích biết
+[vòng lặp A–B](#vòng-lặp-ab) của track đã nạp đang thế nào, để một bàn điều khiển hiện được.
+
+| Địa chỉ | Tham số |
+|---|---|
+| `/cuebo/abloop/state` | Ba: bật (`1`) hay tắt (`0`), một số nguyên; rồi A và B, tính bằng giây từ đầu nhạc, là số có phần thập phân |
+
+- A và B là những điểm dải vòng lặp đang hiện: A chưa đặt là đầu track, B chưa đặt là cuối
+  track, và A không bao giờ sau B. Chúng vẫn được gửi khi vòng lặp tắt.
+- Bật là `1` chỉ khi vòng lặp đang chạy. Lúc chạy theo timecode vòng lặp tắt, nên gửi `0`.
+- Khi chưa mở dự án hay chưa nạp track nào, thông điệp là `0 0.0 0.0`.
+- Thông điệp đi khi bật/tắt, A hay B đổi, và khi nạp track khác. Khi đang kéo một mép vòng
+  lặp, mỗi một phần mười giây đi tối đa một thông điệp, và giá trị cuối luôn được gửi.
+- Nó cũng đi một lần khi bật **Gửi OSC** hay **Gửi trạng thái vòng lặp A–B**, khi thêm một
+  đích hay đổi địa chỉ, cổng hay giao diện của nó, và khi tắt **Tắt OSC**. Nó không được gửi
+  lặp theo giờ.
+- **Tắt OSC** chặn nó, như chặn thông điệp của các cue. Nó được đếm vào số đã gửi và số không
+  gửi được của từng đích.
+- Nó chỉ đi tới các đích của máy này, không bao giờ trả về máy gửi lệnh, và không có lệnh nào
+  để hỏi nó.
 
 ### Show Mode và OSC
 
 Trong Show Mode, ô OSC và COMMAND không sửa được, và các đích, giao diện, cổng và **Máy được
-phép gửi** của Cài đặt > OSC bị khóa, cùng với **Gửi OSC** và **Nghe lệnh**. Thông điệp của
+phép gửi** của Cài đặt > OSC bị khóa, cùng với **Gửi OSC**, **Gửi trạng thái vòng lặp A–B** và
+**Nghe lệnh**. Thông điệp của
 các cue vẫn đi, **Tắt OSC** vẫn dùng được, và các lệnh gửi tới cũng vậy, trừ `/cuebo/abloop`
 và `/cuebo/abloop/set`, bị bỏ qua.
 
@@ -1646,6 +1672,7 @@ Danh sách đầy đủ hơn về các điểm khác CuePoints và những gì c
 | Linux | `~/.config/io.github.nautiam.cuebo/` |
 
 Cuebo không có tài khoản và không gửi gì đi đâu. Nó chỉ đưa lên mạng Art-Net timecode, khi
-**Gửi Art-Net timecode** đang bật, và các thông điệp OSC của cue, khi **Gửi OSC** đang bật. Nó
-chỉ nghe OSC khi **Nghe lệnh** đang bật. Video đến từ một máy chủ nhỏ trên 127.0.0.1, chỉ
-chính máy này với tới được.
+**Gửi Art-Net timecode** đang bật, và các thông điệp OSC của cue, khi **Gửi OSC** đang bật,
+cùng trạng thái vòng lặp A–B khi **Gửi trạng thái vòng lặp A–B** cũng bật. Nó chỉ nghe OSC khi
+**Nghe lệnh** đang bật. Video đến từ một máy chủ nhỏ trên 127.0.0.1, chỉ chính máy này với tới
+được.

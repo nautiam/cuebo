@@ -64,6 +64,7 @@
   "osc": {
     "send": false,
     "muted": false,
+    "sendState": false,
     "destinations": [],
     "listen": { "enabled": false, "interface": null, "port": 8000, "allowed": [] }
   },

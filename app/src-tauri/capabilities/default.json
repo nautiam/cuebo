@@ -26,6 +26,7 @@
     "allow-midi-input-ports",
     "allow-network-interfaces",
     "allow-osc-set-events",
+    "allow-osc-send-loop-state",
     "allow-engine-status",
     "allow-engine-levels",
     "allow-transport-load",

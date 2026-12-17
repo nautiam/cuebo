@@ -74,6 +74,7 @@ pub fn run() {
             audio::midi_input_ports,
             audio::network_interfaces,
             audio::osc_set_events,
+            audio::osc_send_loop_state,
             audio::engine_status,
             audio::engine_levels,
             audio::transport_load,

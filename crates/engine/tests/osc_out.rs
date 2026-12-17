@@ -603,3 +603,81 @@ fn a_new_address_sends_nothing_heard_since_the_anchor_in_effect() {
     let marks = |sent: &Sent| -> Vec<u8> { sent.lock().unwrap().iter().map(|s| s.2[0]).collect() };
     assert_eq!((marks(&before), marks(&after)), (vec![1], vec![2]));
 }
+
+fn status_sent(engine: &Engine) -> Vec<(u64, u64)> {
+    let status = engine.status().osc;
+    status.iter().map(|out| (out.sent, out.missed)).collect()
+}
+
+fn wait_counted(engine: &Engine, counted: &[(u64, u64)]) {
+    let until = Instant::now() + WAIT;
+    while status_sent(engine) != counted {
+        assert!(Instant::now() < until, "{:?}", status_sent(engine));
+        sleep(Duration::from_millis(2));
+    }
+}
+
+#[test]
+fn the_state_goes_at_once_to_every_destination_and_is_counted() {
+    let show = Show::new(&[0, 0, 0], vec![1], false);
+    show.engine.set_osc_state(Some(vec![7]));
+    show.wait_sent(2);
+    wait_counted(&show.engine, &[(1, 0), (0, 1), (1, 0)]);
+    let sent = show.sent.lock().unwrap().clone();
+    let to: Vec<(u8, u8)> = sent
+        .iter()
+        .map(|(_, dest, bytes)| (*dest, bytes[0]))
+        .collect();
+    assert_eq!(to, [(0, 7), (2, 7)]);
+}
+
+#[test]
+fn muted_holds_the_state_and_unmuting_sends_it_once() {
+    let show = Show::new(&[0], vec![], true);
+    show.engine.set_osc_state(Some(vec![7]));
+    show.engine.set_osc_state(Some(vec![8]));
+    sleep(Duration::from_millis(100));
+    assert!(show.marks().is_empty());
+    // The same place without a sink keeps the recorder: only the mute changes.
+    show.engine.set_osc(true, false, vec![destination(0)]);
+    show.wait_sent(1);
+    show.engine.set_osc(true, false, vec![destination(0)]);
+    sleep(Duration::from_millis(100));
+    assert_eq!(show.marks(), [8]);
+}
+
+#[test]
+fn new_destinations_get_the_last_state_and_none_stops_it() {
+    let mut show = Show::new(&[0], vec![], false);
+    show.engine.set_osc_state(Some(vec![7]));
+    show.wait_sent(1);
+    let again = show.send_to(true);
+    show.wait_sent(1);
+    assert_eq!(again.lock().unwrap()[0].2, [7]);
+    show.engine.set_osc_state(None);
+    let after = show.send_to(true);
+    sleep(Duration::from_millis(100));
+    assert!(after.lock().unwrap().is_empty());
+}
+
+#[test]
+fn off_sends_no_state() {
+    let mut show = Show::new(&[0], vec![], false);
+    let off = show.send_to(false);
+    show.engine.set_osc_state(Some(vec![7]));
+    sleep(Duration::from_millis(100));
+    assert!(off.lock().unwrap().is_empty());
+    let on = show.send_to(true);
+    show.wait_sent(1);
+    assert_eq!(on.lock().unwrap()[0].2, [7]);
+}
+
+#[test]
+fn unmuting_onto_new_destinations_sends_the_state_once() {
+    let mut show = Show::new(&[0], vec![], true);
+    show.engine.set_osc_state(Some(vec![7]));
+    let again = show.send_to(true);
+    show.wait_sent(1);
+    sleep(Duration::from_millis(100));
+    assert_eq!(again.lock().unwrap().len(), 1);
+}

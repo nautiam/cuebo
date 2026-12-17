@@ -405,6 +405,7 @@ test("every new command is called with the argument names the shell expects", ()
   expect(sent.get("engine_stop_chasing")).toEqual([]);
   expect(sent.get("osc_set_events")).toEqual(["events", "trackId"]);
   expect(sent.get("engine_set_loop")).toEqual(["range"]);
+  expect(sent.get("osc_send_loop_state")).toEqual(["state"]);
   expect(sent.get("meter_watch")).toEqual(["on"]);
   expect(sent.get("menu_set_accelerators")).toEqual(["items"]);
   for (const name of [
@@ -939,6 +940,14 @@ test("sets and clears the loop, and hears the shell refuse one", async () => {
   });
 });
 
+test("hands the loop state to the shell", async () => {
+  const audio = audioPort();
+  vi.mocked(invoke).mockClear().mockResolvedValueOnce(null);
+  const state = { on: true, startSeconds: 1.5, endSeconds: 4 };
+  await audio.sendLoopState(state);
+  expect(invoke).toHaveBeenLastCalledWith("osc_send_loop_state", { state });
+});
+
 test("sends the messages of a track and hears the commands that come in over OSC", async () => {
   const audio = audioPort();
   const messages = [{ sample: 48000, dest: 0, text: "/cue/1/start" }];
@@ -964,6 +973,7 @@ test("the settings of a shell that knows no OSC get the defaults of it", async (
   expect((await backend.loadSettings()).osc).toEqual({
     send: false,
     muted: false,
+    sendState: false,
     destinations: [],
     listen: { enabled: false, interface: null, port: 8000, allowed: [] },
   });
