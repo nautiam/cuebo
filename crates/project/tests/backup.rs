@@ -14,7 +14,7 @@ fn project(note: &str) -> Project {
             locked: false,
             osc: String::new(),
         }],
-        cues: vec![],
+        ..Project::default()
     }
 }
 
