@@ -5,13 +5,14 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 pub(super) const LINE_BYTES: usize = 2048;
+/// Read of each of the page's texts; far past the cut, so a path is never split before it.
+const INPUT_BYTES: usize = 64 * 1024;
 const FRAMES: usize = 3;
 const PER_MINUTE: usize = 20;
 const MINUTE: Duration = Duration::from_secs(60);
 
 static LIMIT: Mutex<Option<Limit>> = Mutex::new(None);
 
-/// The line to write, or none while the page is over its limit.
 pub(super) fn told(message: &str, stack: Option<&str>, home: Option<&Path>) -> Option<String> {
     let now = Instant::now();
     let lost = LIMIT
@@ -28,11 +29,8 @@ pub(super) fn page_line(
     home: Option<&Path>,
     lost: usize,
 ) -> String {
-    let mut text = match lost {
-        0 => "Cuebo page error: ".to_string(),
-        n => format!("Cuebo page error ({n} more not logged): "),
-    };
-    text.push_str(message);
+    let (message, stack) = (head(message), stack.map(head));
+    let mut body = message.to_string();
     // V8 starts the stack with the message; WebKit does not.
     let frames = stack.map(|stack| stack.strip_prefix(message).unwrap_or(stack));
     for frame in frames
@@ -41,13 +39,10 @@ pub(super) fn page_line(
         .filter_map(frame)
         .take(FRAMES)
     {
-        text.push_str(" | ");
-        text.push_str(&frame);
+        body.push_str(" | ");
+        body.push_str(&frame);
     }
-    if let Some(home) = home {
-        text = without_home(&text, home);
-    }
-    let text: String = text
+    let mut body: String = body
         .chars()
         .map(|c| {
             if c.is_control() || c == '\u{2028}' || c == '\u{2029}' {
@@ -57,41 +52,68 @@ pub(super) fn page_line(
             }
         })
         .collect();
+    if let Some(home) = home {
+        body = without_home(&body, home);
+    }
+    body = without_folders(&body);
+    if let Some(home) = home {
+        body = without_user(&body, home);
+    }
+    let text = match lost {
+        0 => format!("Cuebo page error: {body}"),
+        n => format!("Cuebo page error ({n} more not logged): {body}"),
+    };
     capped(text)
 }
 
-/// `name (file:line:column)`, without the folders or the origin of the file.
+fn head(text: &str) -> &str {
+    let mut end = text.len().min(INPUT_BYTES);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
 fn frame(line: &str) -> Option<String> {
     let line = line.trim();
     let v8 = line.strip_prefix("at ");
     if v8.is_none() && !line.contains('@') && line.contains(char::is_whitespace) {
         return None;
     }
-    let line = v8.unwrap_or(line);
-    let (name, place) = match (line.strip_suffix(')'), line.rfind('@')) {
-        (Some(open), _) if open.contains(" (") => open.rsplit_once(" (")?,
-        (_, Some(at)) => (&line[..at], &line[at + 1..]),
-        _ => ("", line),
+    // The first split, not the last: a folder may hold " (" or "@", a name does not.
+    let (name, place) = match v8 {
+        Some(v8) => v8
+            .strip_suffix(')')
+            .and_then(|open| open.split_once(" ("))
+            .unwrap_or(("", v8)),
+        None => line.split_once('@').unwrap_or(("", line)),
     };
-    let file = place.rsplit(['/', '\\']).next()?;
-    let (rest, column) = file.rsplit_once(':')?;
-    let (_, row) = rest.rsplit_once(':')?;
+    let (rest, column) = place.rsplit_once(':')?;
+    let (url, row) = rest.rsplit_once(':')?;
     let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
     if !digits(row) || !digits(column) {
         return None;
     }
+    let url = url.split(['?', '#']).next().unwrap_or(url);
+    let file = url
+        .rsplit(['/', '\\'])
+        .next()
+        .filter(|file| !file.is_empty())?;
     Some(match name.trim() {
-        "" => file.to_string(),
-        name => format!("{name} ({file})"),
+        "" => format!("{file}:{row}:{column}"),
+        name => format!("{name} ({file}:{row}:{column})"),
     })
+}
+
+fn home_text(home: &Path) -> String {
+    home.to_string_lossy()
+        .trim_end_matches(['/', '\\'])
+        .to_string()
 }
 
 // As the OS gives it, with forward slashes as in a URL, and percent-encoded as in a file URL.
 fn without_home(text: &str, home: &Path) -> String {
-    let given = home
-        .to_string_lossy()
-        .trim_end_matches(['/', '\\'])
-        .to_string();
+    let given = home_text(home);
     let slashed = given.replace('\\', "/");
     let encoded: String = slashed
         .bytes()
@@ -110,6 +132,96 @@ fn without_home(text: &str, home: &Path) -> String {
         }
     }
     text
+}
+
+// The name may come in a form no path match catches: encoded, in words, after a symlink.
+fn without_user(text: &str, home: &Path) -> String {
+    let given = home_text(home);
+    let user = given.rsplit(['/', '\\']).next().unwrap_or_default();
+    if user.len() < 3 {
+        return text.to_string();
+    }
+    replace_ignoring_ascii_case(text, user, "~")
+}
+
+/// Every path, whoever's it is, loses its folders; a file name stays, for the report to be read.
+fn without_folders(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let (mut from, mut at) = (0, 0);
+    while at < text.len() {
+        if starts_path(text, at) {
+            let end = path_end(text, at);
+            if let Some(separator) = text[at..end].rfind(['/', '\\']) {
+                out.push_str(&text[from..at]);
+                let last = &text[at + separator + 1..end];
+                if has_extension(last) {
+                    out.push_str("…/");
+                    out.push_str(last);
+                } else {
+                    out.push('…');
+                }
+                (from, at) = (end, end);
+                continue;
+            }
+        }
+        at += text[at..].chars().next().map_or(1, char::len_utf8);
+    }
+    out.push_str(&text[from..]);
+    out
+}
+
+fn starts_path(text: &str, at: usize) -> bool {
+    let after_gap = text[..at]
+        .chars()
+        .next_back()
+        .is_none_or(|c| c.is_whitespace() || "\"'`([<=:,@".contains(c));
+    if !after_gap {
+        return false;
+    }
+    let rest = &text[at..];
+    let separator = |byte: &u8| *byte == b'/' || *byte == b'\\';
+    match rest.as_bytes() {
+        [b'~', next, ..] => separator(next),
+        [b'\\', b'\\', next, ..] => !next.is_ascii_whitespace(),
+        [b'/', next, ..] => !next.is_ascii_whitespace(),
+        [drive, b':', next, ..] if drive.is_ascii_alphabetic() && separator(next) => true,
+        [first, ..] if first.is_ascii_alphabetic() => {
+            let scheme = rest
+                .bytes()
+                .take_while(|byte| byte.is_ascii_alphanumeric() || b"+.-".contains(byte))
+                .count();
+            rest[scheme..].starts_with("://")
+        }
+        _ => false,
+    }
+}
+
+// Paths hold spaces, so a path ends only where a quote, a bracket or a clause does.
+fn path_end(text: &str, at: usize) -> usize {
+    let mut chars = text[at..].char_indices().peekable();
+    while let Some((index, c)) = chars.next() {
+        let spaced = chars.peek().is_some_and(|(_, next)| next.is_whitespace());
+        if "\"'`)]<>|".contains(c) || ((c == ':' || c == ',') && spaced) {
+            return at + index;
+        }
+    }
+    text.len()
+}
+
+fn has_extension(name: &str) -> bool {
+    name.match_indices('.').any(|(dot, _)| {
+        let extension = &name[dot + 1..];
+        let length = extension
+            .bytes()
+            .take_while(u8::is_ascii_alphanumeric)
+            .count();
+        dot > 0
+            && (1..=8).contains(&length)
+            && extension[length..]
+                .chars()
+                .next()
+                .is_none_or(|c| c.is_whitespace() || ".,;:!?".contains(c))
+    })
 }
 
 fn replace_ignoring_ascii_case(text: &str, needle: &str, with: &str) -> String {
@@ -138,7 +250,7 @@ fn capped(mut text: String) -> String {
     text
 }
 
-/// A minute at a time from its first line; a line told after a full minute says how many were lost.
+// A minute at a time from its first line, so a page in a loop of errors writes 20 a minute.
 pub(super) struct Limit {
     since: Instant,
     written: usize,
@@ -154,7 +266,6 @@ impl Limit {
         }
     }
 
-    /// `Some(lost)` when this line is written, with the count lost since the last one.
     pub(super) fn admit(&mut self, now: Instant) -> Option<usize> {
         if now.duration_since(self.since) >= MINUTE {
             self.since = now;
@@ -207,16 +318,54 @@ mod tests {
     }
 
     #[test]
+    fn a_frame_keeps_its_name_and_the_file_name_only() {
+        for (line, kept) in [
+            (
+                "at render (http://tauri.localhost/assets/index-Ab12.js:12:34)",
+                Some("render (index-Ab12.js:12:34)"),
+            ),
+            ("at http://x/a.js:1:2", Some("a.js:1:2")),
+            (
+                "at async load (http://x/a.js?v=3:5:6)",
+                Some("async load (a.js:5:6)"),
+            ),
+            (
+                "at new Foo (http://x/a.js#/route:7:8)",
+                Some("new Foo (a.js:7:8)"),
+            ),
+            ("at f (/home/a@b/x.js:1:2)", Some("f (x.js:1:2)")),
+            ("at /home/a@b/x.js:1:2", Some("x.js:1:2")),
+            (
+                "at f (/Volumes/Show (2027)/app.js:1:2)",
+                Some("f (app.js:1:2)"),
+            ),
+            (
+                "render@tauri://localhost/x.js:1:2",
+                Some("render (x.js:1:2)"),
+            ),
+            ("@tauri://localhost/assets/x.js:3:4", Some("x.js:3:4")),
+            ("f@/Users/a@b/x.js:1:2", Some("f (x.js:1:2)")),
+            ("at Array.map (<anonymous>)", None),
+            ("at async Promise.all (index 0)", None),
+            ("[native code]", None),
+            ("TypeError: x is undefined", None),
+        ] {
+            assert_eq!(frame(line).as_deref(), kept, "{line}");
+        }
+        let eval = frame("at eval (eval at f (http://x/a.js:1:2), <anonymous>:1:1)").unwrap();
+        assert!(!eval.contains("http") && !eval.contains("x/"), "{eval}");
+    }
+
+    #[test]
     fn the_users_folder_is_never_written() {
         let stack = "Error: gone\n    at load (file:///home/ana/shows/app.js:3:4)";
-        let told = line(
-            "could not read /home/ana/shows/Tour 2027.cuebo",
-            Some(stack),
-            Some("/home/ana"),
-        );
         assert_eq!(
-            told,
-            "Cuebo page error: could not read ~/shows/Tour 2027.cuebo | load (app.js:3:4)"
+            line(
+                "could not read /home/ana/shows/Tour 2027.cuebo",
+                Some(stack),
+                Some("/home/ana"),
+            ),
+            "Cuebo page error: could not read …/Tour 2027.cuebo | load (app.js:3:4)"
         );
         // Windows: as given, with forward slashes in URLs, with %20, in another case.
         let windows = Some(r"C:\Users\Ana Lê");
@@ -226,16 +375,75 @@ mod tests {
             "could not read file:///C:/Users/Ana%20L%C3%AA/show.cuebo",
             "could not read c:/users/ana lê/show.cuebo",
         ] {
-            let told = line(message, None, windows);
-            assert!(!told.to_lowercase().contains("ana"), "{told}");
-            assert!(told.contains('~'), "{told}");
+            assert_eq!(
+                line(message, None, windows),
+                "Cuebo page error: could not read …/show.cuebo",
+                "{message}"
+            );
         }
-        // A home too short to be a name is left alone, not every slash replaced.
+        // The name alone, wherever it is, even inside a word or an encoded URL.
+        assert_eq!(
+            line(
+                "user ana: no access to %2Fhome%2Fana",
+                None,
+                Some("/home/ana")
+            ),
+            "Cuebo page error: user ~: no access to %2Fhome%2F~"
+        );
+        // A home too short to be a name is left alone, not every slash or drive replaced.
         assert_eq!(line("a/b", None, Some("/")), "Cuebo page error: a/b");
         assert_eq!(
-            line("C:/show.cuebo", None, Some(r"C:\")),
-            "Cuebo page error: C:/show.cuebo"
+            line("disk C: is full", None, Some(r"C:\")),
+            "Cuebo page error: disk C: is full"
         );
+        // Not the words of the line itself, whatever the name.
+        assert_eq!(line("x", None, Some("/home/page")), "Cuebo page error: x");
+    }
+
+    #[test]
+    fn folders_are_left_out_wherever_they_are_and_whoever_owns_them() {
+        for (message, told) in [
+            (
+                "could not open /Volumes/Acme Tour/Ana/show.cuebo",
+                "could not open …/show.cuebo",
+            ),
+            (
+                r"D:\Clients\Ana\x.cuebo: access denied",
+                "…/x.cuebo: access denied",
+            ),
+            (r"open \\NAS\ana\x.cuebo", "open …/x.cuebo"),
+            (
+                "read /home/ana/a.cuebo because the disk is gone",
+                "read …/a.cuebo because the disk is gone",
+            ),
+            ("(/run/media/ana/USB/a.wav)", "(…/a.wav)"),
+            ("see http://tauri.localhost/assets/x.js", "see …/x.js"),
+            // A folder's own name is a name: none of it is kept.
+            ("no folder /Volumes/Ana", "no folder …"),
+            ("no folder /Volumes/Ana is gone. Try again", "no folder …"),
+            ("no folder /Volumes/ana.backup2027x", "no folder …"),
+            (
+                "could not open /home/ana/x.cuebo: try a/b",
+                "could not open …/x.cuebo: try a/b",
+            ),
+            (
+                "half 1/2, and/or a / b, ../up/x",
+                "half 1/2, and/or a / b, ../up/x",
+            ),
+        ] {
+            assert_eq!(
+                line(message, None, None),
+                format!("Cuebo page error: {told}")
+            );
+        }
+    }
+
+    #[test]
+    fn a_huge_text_is_read_only_so_far() {
+        let huge = "é".repeat(INPUT_BYTES);
+        let read = head(&huge);
+        assert!(read.len() <= INPUT_BYTES && read.len() > INPUT_BYTES - 2);
+        assert_eq!(head("short"), "short");
     }
 
     #[test]

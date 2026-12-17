@@ -17,7 +17,6 @@ import { tauriSource } from "./video/windowBridge";
 
 async function start() {
   const backend = getBackend();
-  installPageErrorLog(backend);
   // Without an engine (a plain browser) the playhead runs on the clock, in silence.
   const transport = createTransport(backend, () => performance.now());
   const frame = () => {
@@ -48,6 +47,8 @@ function startVideoWindow() {
   );
 }
 
+// Only the main window may write to the log.
+if (!isVideoWindow(window.location.search)) installPageErrorLog(getBackend());
 installPageGuards();
 if (isVideoWindow(window.location.search)) startVideoWindow();
 else void start();
