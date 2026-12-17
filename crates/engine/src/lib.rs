@@ -7,6 +7,7 @@ mod core;
 mod device;
 mod engine;
 pub mod export;
+pub mod inputs;
 mod media;
 #[doc(hidden)]
 pub mod outputs;
@@ -17,8 +18,13 @@ mod units;
 
 pub use core::{Command, Core, EndAction, LoadedTrack, Replaced, Snapshot, Status};
 pub use engine::{
-    DeviceInfo, Engine, EngineEvent, EngineStatus, Levels, Loader, OpenDevice, OutputState,
-    Problem, TrackSpec, TransportState,
+    ChaseMode, ChaseSetup, DeviceInfo, Driver, Engine, EngineEvent, EngineStatus, InProblem,
+    Levels, Loader, OpenDevice, OutputState, Problem, TimecodeInStatus, TrackSpec, TransportState,
+    RESYNC_FRAMES,
+};
+pub use inputs::{
+    ltc_input_devices, mtc_input_ports, open_artnet, open_ltc, open_mtc, InputDeviceInfo,
+    VIRTUAL_INPUT_NAME,
 };
 pub use media::{
     load_media, music_channels, Media, MediaError, MediaInfo, MusicLayout, MAX_TRACK_SECONDS,
