@@ -916,6 +916,8 @@ export interface Backend {
   setMenuAccelerators(items: readonly MenuKey[]): Promise<void>;
   /** The ticks of the items that show a state; refused with "invalid" for an id without one. */
   setMenuChecked(items: readonly MenuCheck[]): Promise<void>;
+  /** Shows Cuebo's log folder in the system's file manager, made first if it is not there. */
+  openLogFolder(): Promise<void>;
   /** The handler resolves to true to let the window close. */
   onCloseRequested(handler: () => Promise<boolean>): () => void;
   setWindowTitle(title: string): void;

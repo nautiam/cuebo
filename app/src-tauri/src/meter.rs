@@ -180,7 +180,7 @@ pub fn meter_watch(
             return false;
         }
         if let Err(error) = emitter.emit_to(MAIN_LABEL, EVENT, payload) {
-            eprintln!("Cuebo could not send the levels: {error}");
+            crate::log::line(format_args!("Cuebo could not send the levels: {error}"));
         }
         true
     });

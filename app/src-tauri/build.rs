@@ -53,6 +53,7 @@ const COMMANDS: &[&str] = &[
     "video_window_set_fullscreen",
     "menu_set_accelerators",
     "menu_set_checked",
+    "open_log_folder",
 ];
 
 fn main() {
