@@ -54,13 +54,34 @@ test("body text and dim text are AA on the panel and on raised", () => {
   }
 });
 
-test("a cue type dimmed by solo can still be clicked, so its name stays AA", () => {
-  const body = /\.cue-chip\[data-dimmed\]\s*\{([^}]*)\}/.exec(css("panels/cues.css"))?.[1] ?? "";
-  const opacity = Number(/opacity:\s*([\d.]+)/.exec(body)?.[1] ?? 1);
-  const panel = token("--panel");
-  const name = over(token("--text"), panel, opacity);
-  const chip = over(token("--raised"), panel, opacity);
-  expect(ratio(name, chip)).toBeGreaterThanOrEqual(4.5);
+// Opacity a rule in cues.css gives `selector`, 1 if none does.
+const opacityIn = (selector: string) => {
+  for (const [, list = "", body = ""] of css("panels/cues.css")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!list.split(",").some((one) => one.trim() === selector)) continue;
+    const value = /opacity:\s*([\d.]+)/.exec(body)?.[1];
+    if (value) return Number(value);
+  }
+  return 1;
+};
+const dimmed = (part: string) =>
+  opacityIn(".cue-chip[data-dimmed]") * opacityIn(`.cue-chip[data-dimmed] ${part}`);
+
+test("a cue type dimmed by solo can still be Alt-clicked, so its name stays AA", () => {
+  const raised = token("--raised");
+  expect(dimmed(".cue-chip-name")).toBeCloseTo(0.6, 5);
+  expect(
+    ratio(over(token("--text"), raised, dimmed(".cue-chip-name")), raised),
+  ).toBeGreaterThanOrEqual(4.5);
+});
+
+test("the key badge on a dimmed cue type stays AA", () => {
+  const raised = token("--raised");
+  const opacity = dimmed(".cue-chip-key");
+  const text = over(token("--text-dim"), raised, opacity);
+  const badge = over(token("--bg"), raised, opacity);
+  expect(ratio(text, badge)).toBeGreaterThanOrEqual(4.5);
 });
 
 test("a form control's border stands out 3:1 from the panel and the page it sits on", () => {
