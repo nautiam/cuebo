@@ -9,6 +9,7 @@ import {
   type AudioPort,
   type Backend,
   type BackendError,
+  type CacheCleared,
   DEFAULT_SETTINGS,
   type EndOfTrack,
   type EngineLevels,
@@ -887,14 +888,15 @@ export class MemoryAudio implements AudioPort {
     return () => this.meterHandlers.delete(listener);
   }
 
-  /** What the next `clearCache` removes. */
   cacheBytes = 0;
+  cacheKept = 0;
+  cacheFailure: string | null = null;
 
-  async clearCache(): Promise<number> {
+  async clearCache(): Promise<CacheCleared> {
     this.sent.push(["clearCache"]);
-    const removed = this.cacheBytes;
+    const removedBytes = this.cacheBytes;
     this.cacheBytes = 0;
-    return removed;
+    return { removedBytes, keptBytes: this.cacheKept, failed: this.cacheFailure };
   }
 
   async sendLoopState(state: OscLoopState): Promise<void> {

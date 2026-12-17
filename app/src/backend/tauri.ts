@@ -14,6 +14,7 @@ import {
   type Backend,
   type BackendError,
   type BackendErrorCode,
+  type CacheCleared,
   DEFAULT_SETTINGS,
   type EngineStatus,
   fileNameOf,
@@ -191,7 +192,7 @@ const engine: AudioPort = {
   watchMeters: (on) => call<void>("meter_watch", { on }),
   onMeters: (handler) =>
     subscribe<{ slots: SlotLevels[] }>("meter://levels", ({ slots }) => handler(slots)),
-  clearCache: () => call<number>("engine_clear_cache", {}),
+  clearCache: () => call<CacheCleared>("engine_clear_cache", {}),
   setSlotMix: (trackId, mix) => call<void>("engine_set_slot_mix", { trackId, mix }),
 };
 

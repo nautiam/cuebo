@@ -32,14 +32,20 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - When the disk cannot keep up, or a part of the cache cannot be read, the music is silent
   for a moment while the timecode runs on, and the bottom bar says *Music dropped out: the
   disk could not keep up* until 5 seconds after the last dropout. A cache that cannot be read
-  three times in a row, or a full disk, gives *Cannot play this track's audio file*, with
-  the reason when you point at it; the first goes by itself once the cache reads again.
+  three times in a row gives a notice that goes by itself once the cache reads again.
+- The bottom bar names each cache problem and what to do, for example *Not enough disk space
+  for this track's cache: free some space or clear the cache*, *Cannot read this track's
+  cache: clear the cache and load the track again* or *This track is longer than 4 hours:
+  Cuebo cannot play it*; pointing at it gives the engine's reason. Any other problem still
+  says *Cannot play this track's audio file*. **Clear cache** says what it removed and what
+  it kept for the loaded and next tracks, or what is still in the cache when some files
+  could not be removed.
 - *Some old music caches could not be removed: the cache may be over its limit* says that
   files of the cache are held by another program or forbidden, or that the cache folder could
   not be read; the music still plays, and **Clear cache** tries again.
 - A WAV file larger than 4 GB (RF64) cannot be read yet: use FLAC.
 - A file that does not give its length (some MP3, FLAC, Ogg or AAC files) plays from memory
-  only, up to 90 minutes; a longer one is refused with *the file does not give its length
+  only, up to 90 minutes; a longer one is refused with *This file does not give its length
   and is longer than 90 minutes: save it again as FLAC*.
 
 **OSC volume, label, system, save and status** (2026-12-17)

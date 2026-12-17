@@ -579,8 +579,23 @@ little memory.
   the limit is still read into the cache and plays, and the cache is then over its limit.
 - **Clear cache** removes every file of the cache but those of the loaded track and the next
   one, and also the half-written files that a run of Cuebo quit while reading left behind,
-  however old they are. It then says *Removed 5.2 GB from the cache.*, *The cache was already
-  empty.*, or *The cache could not be cleared.*, with how many files could not be removed.
+  however old they are. It then says what it removed and what it kept:
+
+  | When | It says |
+  | --- | --- |
+  | Files removed, the loaded or next track kept | *Removed 5.2 GB from the cache; 2.6 GB is kept for the loaded and next tracks.* |
+  | Files removed, nothing kept | *Removed 5.2 GB from the cache.* |
+  | Only the loaded and next tracks were there | *Nothing to remove: 2.6 GB is kept for the loaded and next tracks.* |
+  | The cache was empty | *The cache was already empty.* |
+  | Some files could not be removed | *Removed 5.2 GB, but some files could not be removed: 3.1 GB is still in the cache.* |
+  | No file could be removed | *No file could be removed: 3.1 GB is still in the cache.* |
+  | Some files removed, what is left unknown | *Removed 5.2 GB, but some files could not be removed.* |
+  | Nothing removed, the folder could not be read | *The cache could not be cleared.* and the reason |
+
+  What is kept is the cache of the loaded track and of the next track: once another track is
+  loaded or made the next one, **Clear cache** removes it too. Where some files could not be
+  removed, pointing at the line gives how many (*3 files in the cache could not be removed*,
+  in English only).
 
 When things go wrong:
 
@@ -590,29 +605,44 @@ When things go wrong:
   disk could not keep up*, until 5 seconds after the last dropout, in Show Mode too.
 - **The disk cannot be read.** A part of the cache that cannot be read sounds the same: it
   is silent, and the bar says *Music dropped out: the disk could not keep up*. After three
-  failures in a row the bar says *Cannot play this track's audio file*; pointing at it gives
-  *the cache could not be read:* and the reason. The line goes by itself once the cache can
-  be read again. If it stays, click **Clear cache** and select the track again: its cache is
-  made anew.
+  failures in a row the bar says *Cannot read this track's cache: clear the cache and load
+  the track again*; pointing at it gives *the cache could not be read:* and the reason. The
+  line goes by itself once the cache can be read again. If it stays, click **Clear cache**
+  and select the track again: its cache is made anew.
 - **The disk is full.** When the cache cannot be written, Cuebo first removes every old cache
   it does not need and tries again. If there is still not enough room, nothing half-written
-  is kept, and the bar says *Cannot play this track's audio file*; pointing at it gives the
-  reason, *not enough disk space for the cache*. Free some space on the disk that holds
-  Cuebo's data folder (not the disk of the music file), then select the track again.
+  is kept, and the bar says *Not enough disk space for this track's cache: free some space or
+  clear the cache*; pointing at it gives the reason, *not enough disk space for the cache*.
+  Free some space on the disk that holds Cuebo's data folder (not the disk of the music
+  file), then select the track again.
 - **Old caches that cannot be removed.** The bar, and Settings > Audio Output, say *Some old
   music caches could not be removed: the cache may be over its limit*; pointing at it gives
   how many, or why the folder could not be read. Another program most often holds the files
   (an antivirus on Windows), or the folder's permissions forbid it. The music still plays.
   Close that program and click **Clear cache**: the line goes once nothing is left stuck.
-- **Longer than 4 hours.** Such a track is refused: the bar says *Cannot play this track's
-  audio file*, and pointing at it gives the reason, *longer than 4 hours*.
+- **Longer than 4 hours.** Such a track is refused: the bar says *This track is longer than
+  4 hours: Cuebo cannot play it*, and pointing at it gives the reason, *longer than 4 hours*.
 - **A file that does not give its length.** Some files do not say how long they are: some
   MP3 files, a FLAC file that does not record its count of samples, some Ogg and AAC files.
   Such a file cannot go to the cache, so it plays only from memory, up to 90 minutes. A
   longer one is refused, after Cuebo has read it up to that point, which takes a while: the
-  bar says *Cannot play this track's audio file*, and pointing at it gives *the file does not
-  give its length and is longer than 90 minutes: save it again as FLAC* (in English only).
-  Save it again as FLAC and point the track at the new file.
+  bar says *This file does not give its length and is longer than 90 minutes: save it again
+  as FLAC*, and pointing at it gives the reason in the engine's words. Save it again as FLAC
+  and point the track at the new file.
+
+The bottom bar names the problem and what to do; pointing at it always gives the reason as
+the engine gave it, in English. A problem it does not know still says *Cannot play this
+track's audio file*.
+
+| Problem | The bottom bar says | What to do |
+| --- | --- | --- |
+| The disk of the cache is full | *Not enough disk space for this track's cache: free some space or clear the cache* | Free space on the disk of Cuebo's data folder, or click **Clear cache**, then select the track again. |
+| The track is over 4 hours | *This track is longer than 4 hours: Cuebo cannot play it* | Cut the file into shorter tracks. |
+| The file gives no length and is over 90 minutes | *This file does not give its length and is longer than 90 minutes: save it again as FLAC* | Save it again as FLAC and point the track at the new file. |
+| The cache cannot be read | *Cannot read this track's cache: clear the cache and load the track again* | Click **Clear cache**, then select the track again. |
+| The disk of the cache refuses a file that large (most often FAT32, 4 GB a file at most) | *The cache's disk cannot hold a file this large (FAT32)* | Keep Cuebo's data folder on a disk that is not FAT32 (NTFS, APFS, ext4). |
+| The cache cannot be written | *Cannot write this track's cache: check that Cuebo may write to its data folder* | Check the permissions of Cuebo's data folder, then select the track again. |
+| Anything else | *Cannot play this track's audio file* | Point at it for the reason. |
 
 **Moving the playhead in a long track.** A seek, **Go to Cue**, a cue picked in the list or
 an OSC command to a place whose music is not read yet waits for it, up to 250 ms: the music,

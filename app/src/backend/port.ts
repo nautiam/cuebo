@@ -792,13 +792,20 @@ export interface AudioPort {
   /** Levels come about 30 times a second while on; off, they stop. */
   watchMeters(on: boolean): Promise<void>;
   onMeters(listener: (slots: SlotLevels[]) => void): () => void;
-  /** The bytes removed; the cache of the current and the next track stays. */
-  clearCache(): Promise<number>;
+  /** The cache of the current and the next track stays. */
+  clearCache(): Promise<CacheCleared>;
   /**
    * The mix of track `trackId`: main, Media 2, Media 3. The main slot's offset and mute are
    * ignored, and so is a mix for a track the engine no longer has.
    */
   setSlotMix(trackId: string, mix: [SlotMix, SlotMix, SlotMix]): Promise<void>;
+}
+
+export interface CacheCleared {
+  removedBytes: number;
+  keptBytes: number;
+  /** null when every file that should go went. */
+  failed: string | null;
 }
 
 /** The peak of each output channel of a device slot since the last report, linear (1 is 0 dBFS). */

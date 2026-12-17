@@ -660,10 +660,11 @@ test("meters are watched with meter_watch and heard from meter://levels", async 
   expect(heard).toHaveBeenCalledTimes(2);
 });
 
-test("the cache is cleared with engine_clear_cache, which answers the bytes it removed", async () => {
+test("the cache is cleared with engine_clear_cache, which answers what went and what stayed", async () => {
   const audio = audioPort();
-  vi.mocked(invoke).mockClear().mockResolvedValueOnce(7_340_032);
-  expect(await audio.clearCache()).toBe(7_340_032);
+  const cleared = { removedBytes: 7_340_032, keptBytes: 1024, failed: null };
+  vi.mocked(invoke).mockClear().mockResolvedValueOnce(cleared);
+  expect(await audio.clearCache()).toEqual(cleared);
   expect(invoke).toHaveBeenLastCalledWith("engine_clear_cache", {});
   vi.mocked(invoke).mockRejectedValueOnce({ code: "io", message: "busy" });
   await expect(audio.clearCache()).rejects.toEqual({ code: "io", message: "busy" });

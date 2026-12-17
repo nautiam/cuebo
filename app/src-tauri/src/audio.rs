@@ -984,6 +984,22 @@ pub struct AudioHost {
     osc_out: Mutex<HeldOsc>,
     /// The tracks the engine took, to turn a loop's seconds into samples.
     known: Mutex<KnownTracks>,
+    cache_dir: OnceLock<PathBuf>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CacheCleared {
+    pub removed_bytes: u64,
+    pub kept_bytes: u64,
+    pub failed: Option<String>,
+}
+
+/// A cache, or one being made, as `pcm_cache.rs` names them: a stray file is not the cache.
+fn is_cache_file(name: &str) -> bool {
+    let (hash, rest) = name.split_at_checked(16).unwrap_or(("", ""));
+    let hex = hash.len() == 16 && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    hex && (rest == ".pcm" || (rest.starts_with(".pcm.") && rest.ends_with(".tmp")))
 }
 
 /// Loaded and next tracks outlive a new show list: the engine may still be playing one.
@@ -1080,6 +1096,7 @@ impl AudioHost {
             osc_out: Mutex::default(),
             open_input: Box::new(open_input),
             known: Mutex::default(),
+            cache_dir: OnceLock::new(),
         }
     }
 
@@ -1203,15 +1220,47 @@ impl AudioHost {
         self.engine()
     }
 
-    /// The bytes removed from the long tracks' cache.
-    pub fn clear_cache(&self) -> std::io::Result<u64> {
+    pub fn set_cache_dir(&self, dir: PathBuf) {
+        let _ = self.cache_dir.set(dir);
+    }
+
+    /// Clears the long tracks' cache, but for the files the engine holds.
+    pub fn clear_cache(&self) -> std::io::Result<CacheCleared> {
         let engine = self.engine().ok_or_else(|| {
             std::io::Error::new(
                 std::io::ErrorKind::NotConnected,
                 "the engine is not running",
             )
         })?;
-        engine.clear_cache()
+        let before = self.cache_bytes();
+        let cleared = engine.clear_cache();
+        let kept_bytes = self.cache_bytes();
+        Ok(match cleared {
+            Ok(removed_bytes) => CacheCleared {
+                removed_bytes,
+                kept_bytes,
+                failed: None,
+            },
+            // A file that stays makes the engine drop its count: the folder tells what went.
+            Err(error) => CacheCleared {
+                removed_bytes: before.saturating_sub(kept_bytes),
+                kept_bytes,
+                failed: Some(error.to_string()),
+            },
+        })
+    }
+
+    fn cache_bytes(&self) -> u64 {
+        let Some(Ok(entries)) = self.cache_dir.get().map(std::fs::read_dir) else {
+            return 0;
+        };
+        entries
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_str().is_some_and(is_cache_file))
+            .filter_map(|entry| entry.metadata().ok())
+            .filter(|metadata| metadata.is_file())
+            .map(|metadata| metadata.len())
+            .sum()
     }
 
     /// The peaks since the last read; none while the engine is not there.
@@ -1460,6 +1509,7 @@ pub fn start(app: &AppHandle, settings: Settings) {
         })
         .ok();
     let stream = stream_config(data_dir, &settings);
+    let cache_dir = stream.has_cache().then(|| stream.cache_dir.clone());
     let events = app.clone();
     let engine = Engine::start_with_devices(
         Arc::new(cuebo_engine::load_media),
@@ -1489,6 +1539,9 @@ pub fn start(app: &AppHandle, settings: Settings) {
         },
     );
     let host = AudioHost::new(Arc::new(engine), Awake::system());
+    if let Some(dir) = cache_dir {
+        host.set_cache_dir(dir);
+    }
     let emitter = app.clone();
     host.on_status_change(Box::new(move |payload| {
         let _ = emitter.emit("engine://status", payload);
@@ -1587,7 +1640,7 @@ pub fn set_slot_mix(host: &AudioHost, track_id: &str, mix: [SlotMixPayload; 3]) 
 
 // Async: removing many GB of files takes a while.
 #[tauri::command(async)]
-pub fn engine_clear_cache(host: State<'_, AudioHost>) -> Result<u64, CommandError> {
+pub fn engine_clear_cache(host: State<'_, AudioHost>) -> Result<CacheCleared, CommandError> {
     host.clear_cache()
         .map_err(|error| CommandError::new("io", error))
 }
@@ -1716,6 +1769,8 @@ mod tests {
         cap_refused: Mutex<bool>,
         mixes: Mutex<Vec<(String, [SlotMix; 3])>>,
         track_rate: Mutex<Option<u32>>,
+        /// A folder whose files named 0… `clear_cache` removes; one named f… makes it fail.
+        clearing: Mutex<Option<PathBuf>>,
     }
 
     impl Fake {
@@ -1836,7 +1891,29 @@ mod tests {
         }
         fn clear_cache(&self) -> std::io::Result<u64> {
             self.call("clear_cache");
-            Ok(4096)
+            let Some(dir) = lock(&self.clearing).clone() else {
+                return Ok(4096);
+            };
+            let mut removed = 0;
+            let mut stuck = false;
+            for entry in std::fs::read_dir(&dir)? {
+                let path = entry?.path();
+                let name = path.file_name().unwrap().to_string_lossy().to_string();
+                if !path.is_file() {
+                    continue;
+                }
+                if name.starts_with('0') {
+                    removed += std::fs::metadata(&path)?.len();
+                    std::fs::remove_file(&path)?;
+                }
+                stuck |= name.starts_with('f');
+            }
+            if stuck {
+                return Err(std::io::Error::other(
+                    "1 file in the cache could not be removed",
+                ));
+            }
+            Ok(removed)
         }
         fn set_slot_mix(&self, track_id: &str, mix: [SlotMix; 3]) {
             lock(&self.mixes).push((track_id.into(), mix));
@@ -2282,9 +2359,57 @@ mod tests {
     }
 
     #[test]
+    fn clearing_the_cache_says_what_is_kept_and_what_went_when_some_would_not() {
+        let (host, fake) = host();
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str, bytes: usize| std::fs::write(dir.path().join(name), vec![0; bytes]);
+        const OLD: &str = "0000000000000000.pcm";
+        file("1111111111111111.pcm", 3000).unwrap();
+        file(OLD, 5000).unwrap();
+        // The next track's cache being made is kept; a file of someone else's is not the cache.
+        file("2222222222222222.pcm.4242-0.tmp", 700).unwrap();
+        file("notes.txt", 100_000).unwrap();
+        std::fs::create_dir(dir.path().join("0000000000000001.pcm")).unwrap();
+        host.set_cache_dir(dir.path().to_path_buf());
+        *lock(&fake.clearing) = Some(dir.path().to_path_buf());
+        let cleared = host.clear_cache().unwrap();
+        assert_eq!(
+            cleared,
+            CacheCleared {
+                removed_bytes: 5000,
+                kept_bytes: 3700,
+                failed: None,
+            }
+        );
+        assert_eq!(
+            serde_json::to_value(&cleared).unwrap(),
+            json!({ "removedBytes": 5000, "keptBytes": 3700, "failed": null })
+        );
+
+        // The engine gives no count when a file stays: the folder says what went.
+        file(OLD, 4000).unwrap();
+        file("ffffffffffffffff.pcm", 2000).unwrap();
+        assert_eq!(
+            host.clear_cache().unwrap(),
+            CacheCleared {
+                removed_bytes: 4000,
+                kept_bytes: 5700,
+                failed: Some("1 file in the cache could not be removed".into()),
+            }
+        );
+    }
+
+    #[test]
     fn the_cache_is_cleared_by_the_engine_and_not_once_it_is_gone() {
         let (host, fake) = host();
-        assert_eq!(host.clear_cache().unwrap(), 4096);
+        assert_eq!(
+            host.clear_cache().unwrap(),
+            CacheCleared {
+                removed_bytes: 4096,
+                kept_bytes: 0,
+                failed: None,
+            }
+        );
         assert!(fake.calls().contains(&"clear_cache".to_string()));
         host.shutdown();
         assert!(host.clear_cache().is_err());
