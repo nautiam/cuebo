@@ -60,6 +60,8 @@ const FAILURES: u32 = 3;
 /// Four 1024-sample blocks at 48 kHz, about what a late silent clock renders at once; a seek
 /// made that close to the start of the next track is not one a person makes.
 const SWITCH_WINDOW_NANOS: u64 = 100_000_000;
+/// How far behind a break a sender that ran late still sends what it missed.
+const LATE_MAX_MS: i64 = 150;
 
 type SendPacket<P> = Box<dyn FnMut(&P) -> Result<(), String> + Send>;
 
@@ -269,7 +271,15 @@ impl<S: Schedule> Run<S> {
                 playing = anchor.playing;
                 let (position, at) = restart(&anchor, &smoother, switched.take());
                 let began = match feed.map.began(anchor.generation) {
-                    Some(began) if position == anchor.position => began.min(position),
+                    Some(began) if position == anchor.position => {
+                        // A sender that saw no break before this one started in the middle of
+                        // it: what was heard before it started is not late, it is gone.
+                        let late = if before.is_some() { LATE_MAX_MS } else { 0 };
+                        let late = late * i64::from(feed.engine_rate) / 1000;
+                        let now = self.epoch.elapsed().as_nanos() as u64;
+                        let heard = smoother.position_at(now).saturating_sub(late);
+                        began.max(heard).min(position)
+                    }
                     _ => position,
                 };
                 pending = schedule

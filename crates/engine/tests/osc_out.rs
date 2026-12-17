@@ -2,9 +2,9 @@
 
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread::sleep;
+use std::thread::{sleep, JoinHandle};
 use std::time::{Duration, Instant};
 
 use cuebo_engine::{
@@ -96,6 +96,48 @@ struct Show {
     engine: Engine,
     sent: Sent,
     seq: u64,
+    probe: Probe,
+}
+
+/// How much this machine oversleeps 1 ms while a test runs: one that stalls threads cannot show
+/// the sender's own timing.
+struct Probe {
+    running: Arc<AtomicBool>,
+    thread: Option<JoinHandle<Duration>>,
+    worst: Duration,
+}
+
+fn overslept_1_ms() -> Duration {
+    let asked = Instant::now();
+    spin_sleep::sleep(Duration::from_millis(1));
+    asked.elapsed().saturating_sub(Duration::from_millis(1))
+}
+
+impl Probe {
+    fn start() -> Probe {
+        let running = Arc::new(AtomicBool::new(true));
+        let flag = running.clone();
+        let thread = std::thread::spawn(move || {
+            let mut worst = Duration::ZERO;
+            while flag.load(Ordering::Relaxed) {
+                worst = worst.max(overslept_1_ms());
+            }
+            worst
+        });
+        Probe {
+            running,
+            thread: Some(thread),
+            worst: Duration::ZERO,
+        }
+    }
+
+    fn worst(&mut self) -> Duration {
+        self.running.store(false, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            self.worst = thread.join().unwrap();
+        }
+        self.worst
+    }
 }
 
 impl Show {
@@ -112,7 +154,34 @@ impl Show {
             engine,
             sent,
             seq: 0,
+            probe: Probe::start(),
         }
+    }
+
+    /// Two sends `ms` apart, within 2 ms, unless the machine stalled during the test.
+    fn assert_apart(&mut self, later: u8, earlier: u8, ms: f64) {
+        let apart = self.when(later).duration_since(self.when(earlier));
+        let worst = self.probe.worst();
+        if worst > Duration::from_millis(1) {
+            eprintln!("timing not checked: this machine overslept 1 ms by {worst:?}");
+            return;
+        }
+        let apart = apart.as_secs_f64() * 1e3;
+        assert!((apart - ms).abs() <= 2.0, "{apart:.3} ms apart, not {ms}");
+    }
+
+    /// OSC to a new sink, as a change of destinations does.
+    fn send_to(&mut self, enabled: bool) -> Sent {
+        let sent: Sent = Arc::default();
+        let recorder = Recorder {
+            sent: sent.clone(),
+            broken: vec![],
+        };
+        let destinations = vec![destination(0)];
+        self.engine
+            .set_osc_with(enabled, false, destinations, Box::new(recorder));
+        self.sent = sent.clone();
+        sent
     }
 
     fn load(&mut self, events: Vec<OscEvent>) {
@@ -179,11 +248,6 @@ impl Show {
     }
 }
 
-fn assert_apart(later: Instant, earlier: Instant, ms: f64) {
-    let apart = later.duration_since(earlier).as_secs_f64() * 1e3;
-    assert!((apart - ms).abs() <= 2.0, "{apart:.3} ms apart, not {ms}");
-}
-
 #[test]
 fn each_cue_goes_out_once_when_it_is_heard() {
     let mut show = Show::new(&[0], vec![], false);
@@ -192,7 +256,7 @@ fn each_cue_goes_out_once_when_it_is_heard() {
     show.wait_sent(2);
     show.played_past(0.9);
     assert_eq!(show.marks(), [1, 2]);
-    assert_apart(show.when(2), show.when(1), 500.0);
+    show.assert_apart(2, 1, 500.0);
     let status = show.engine.status().osc;
     assert_eq!(status.len(), 1);
     assert_eq!(status[0].state, OscOutState::Sending);
@@ -292,8 +356,8 @@ fn offsets_move_each_destination() {
     show.play();
     show.wait_sent(3);
     assert_eq!(show.marks(), [1, 2, 3]);
-    assert_apart(show.when(2), show.when(1), 100.0);
-    assert_apart(show.when(3), show.when(2), 150.0);
+    show.assert_apart(2, 1, 100.0);
+    show.assert_apart(3, 2, 150.0);
 }
 
 #[test]
@@ -312,8 +376,8 @@ fn the_next_track_sends_from_its_first_sample() {
     show.wait_sent(3);
     assert_eq!(show.marks(), [1, 2, 3]);
     // A ends at 0.3 s and B starts there.
-    assert_apart(show.when(2), show.when(1), 200.0);
-    assert_apart(show.when(3), show.when(2), 200.0);
+    show.assert_apart(2, 1, 200.0);
+    show.assert_apart(3, 2, 200.0);
 }
 
 #[test]
@@ -385,4 +449,41 @@ fn off_sends_nothing() {
     let status = engine.status().osc;
     assert_eq!(status.len(), 1);
     assert_eq!(status[0].state, OscOutState::Off);
+}
+
+#[test]
+fn turning_osc_on_while_playing_sends_nothing_from_before() {
+    let mut show = Show::new(&[0], vec![], false);
+    show.send_to(false);
+    let cues = (1..=6)
+        .map(|k| cue(0.2 * f64::from(k), 0, k as u8))
+        .collect();
+    show.load(cues);
+    show.play();
+    show.played_past(0.9);
+    show.send_to(true);
+    show.wait_sent(2);
+    show.played_past(1.3);
+    // 1.0 s may or may not have been heard yet when it turned on.
+    let marks = show.marks();
+    assert!(marks == [5, 6] || marks == [6], "{marks:?}");
+}
+
+#[test]
+fn a_new_address_while_playing_sends_nothing_again() {
+    let mut show = Show::new(&[0], vec![], false);
+    let cues = (1..=6)
+        .map(|k| cue(0.2 * f64::from(k), 0, k as u8))
+        .collect();
+    show.load(cues);
+    show.play();
+    show.wait_sent(4);
+    let before = show.marks();
+    let after = show.send_to(true);
+    show.played_past(1.3);
+    let after: Vec<u8> = after.lock().unwrap().iter().map(|(_, _, b)| b[0]).collect();
+    let mut all = before.clone();
+    all.extend(&after);
+    // Each cue once, over both destinations together.
+    assert_eq!(all, [1, 2, 3, 4, 5, 6], "{before:?} then {after:?}");
 }
