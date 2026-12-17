@@ -4261,13 +4261,21 @@ impl Control {
                 self.hold_at(samples);
             }
             ChaseState::NoSignal => {
-                self.waiting_play = None;
+                self.drop_waiting_play();
                 if self.playing() {
                     let seq = self.sent_seq;
                     self.send(Command::Pause { seq });
                 }
             }
-            ChaseState::Locking => self.waiting_play = None,
+            ChaseState::Locking => self.drop_waiting_play(),
+        }
+    }
+
+    /// The chase drives now: an app's play still waiting for its track is answered by the
+    /// chase's next command, not dropped.
+    fn drop_waiting_play(&mut self) {
+        if let Some(seq) = self.waiting_play.take() {
+            self.sent_seq = self.sent_seq.max(seq);
         }
     }
 
@@ -4285,6 +4293,7 @@ impl Control {
     }
 
     fn chase_play(&mut self, position: i64, now: Instant) {
+        self.drop_waiting_play();
         self.chase_seek(position, now);
         let seq = self.sent_seq;
         if self.loading.is_some() {
@@ -4315,8 +4324,8 @@ impl Control {
         }
         chase.held = Some(position);
         chase.off_since = None;
+        self.drop_waiting_play();
         let seq = self.sent_seq;
-        self.waiting_play = None;
         self.send(Command::Pause { seq });
         self.jump(position, false);
     }

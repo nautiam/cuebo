@@ -660,6 +660,21 @@ fn transport_commands_while_chasing_stop_it_and_are_answered() {
 }
 
 #[test]
+fn a_play_waiting_for_its_track_is_answered_when_a_chase_takes_over() {
+    let open = Arc::new(AtomicBool::new(false));
+    let (engine, _) = start_loading(gated(open.clone()));
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    engine.play(2);
+    chase(&engine, &sender, ChaseMode::Chase);
+    // The chase locks while the track still loads.
+    sleep(Duration::from_millis(500));
+    open.store(true, Ordering::SeqCst);
+    wait_until("seq 2 answered", 3.0, || engine.state().seq >= 2);
+    wait_status(&engine, Status::Playing);
+    assert_eq!(engine.state().driver, Driver::Chase);
+}
+
+#[test]
 fn no_loop_while_chasing() {
     let (engine, _) = start();
     let range = || {
