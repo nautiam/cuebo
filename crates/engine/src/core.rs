@@ -1679,6 +1679,26 @@ mod tests {
     }
 
     #[test]
+    fn a_play_right_after_the_line_drains_applies_the_delay_first() {
+        let track = played(Kind::Memory, "t", 1.0, 60_000, 0);
+        let mut from = 0;
+        let mut core = delayed(&track, 480);
+        core.apply(Command::Play { seq: 2 });
+        heard(&mut core, 2_048, &mut from);
+        core.apply(Command::Pause { seq: 3 });
+        core.apply(Command::OutputDelay { frames: 960 });
+        let mut out = vec![0.0; 16 * 2];
+        // Rendering stops in the callback where the line drains, before a new one settles it.
+        while !core.snapshot().drained {
+            core.render_heard(&mut out, from * 1_000_000_000 / u64::from(SR));
+            from += 16;
+        }
+        assert_eq!(core.snapshot().output_delay, 480);
+        core.apply(Command::Play { seq: 4 });
+        assert_eq!(core.snapshot().output_delay, 960);
+    }
+
+    #[test]
     fn drained_is_published_once_the_line_is_empty() {
         let track = played(Kind::Memory, "t", 1.0, 60_000, 0);
         let mut from = 0;
