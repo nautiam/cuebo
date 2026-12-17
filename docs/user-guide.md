@@ -336,6 +336,9 @@ slot has a device and a switch, **Use slot 2** and **Use slot 3**.
   **Mute** or **LTC**) and **Slot 2 LTC delay (ms)**. Pick the device, switch the slot on,
   and set the channel that goes to the console to **LTC**. The channels of a device are
   remembered by its name, as for slot 1.
+- Slots 2 and 3 cannot share a device: the device of the other slot is in the list as
+  *name (used by slot n)* and cannot be chosen. A settings file that has both on the same
+  device turns slot 3 off and keeps its device and delay.
 - LTC on slots 2 and 3 stays in step with the music even though the devices have clocks of
   their own. Cuebo does not change the speed of the music; it moves the LTC by one whole
   sample when the two clocks have drifted that far.

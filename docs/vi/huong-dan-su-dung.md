@@ -323,6 +323,9 @@ thiết bị và một công tắc, **Dùng khe 2** và **Dùng khe 3**.
   mỗi kênh một dòng (**Kênh 1**, **Kênh 2**…, mỗi dòng là **Tắt** hoặc **LTC**) và **Độ trễ
   LTC khe 2 (ms)**. Chọn thiết bị, bật khe, rồi đặt kênh nối tới bàn điều khiển là **LTC**.
   Các kênh của một thiết bị được nhớ theo tên thiết bị, như khe 1.
+- Khe 2 và khe 3 không dùng chung một thiết bị: thiết bị của khe kia có trong danh sách, ghi
+  *tên (khe n đang dùng)*, và không chọn được. File cài đặt có hai khe bật trên cùng một thiết
+  bị thì khe 3 bị tắt, giữ nguyên thiết bị và độ trễ.
 - LTC ở khe 2 và 3 vẫn khớp với nhạc dù các thiết bị có đồng hồ riêng. Cuebo không đổi tốc
   độ nhạc; nó dời LTC đúng một mẫu khi hai đồng hồ đã trôi lệch tới mức đó.
 - Các khe được lưu trong cài đặt của máy này, không lưu trong dự án.
