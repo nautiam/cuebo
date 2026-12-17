@@ -70,6 +70,8 @@ impl From<MediaError> for CommandError {
             MediaError::Unsupported(_) => "unsupportedMedia",
             MediaError::Decode(_) => "decode",
             MediaError::Cancelled => "cancelled",
+            // The page shows the message; a code of its own would need one there too.
+            MediaError::CacheDiskFull => "io",
         };
         Self::new(code, error)
     }
@@ -775,6 +777,11 @@ mod tests {
         );
         assert_eq!(code(MediaError::Decode("no audio".into())), "decode");
         assert_eq!(code(MediaError::Cancelled), "cancelled");
+        let full = CommandError::from(MediaError::CacheDiskFull);
+        assert_eq!(
+            (full.code.as_str(), full.message.as_str()),
+            ("io", "not enough disk space for the cache")
+        );
     }
 
     #[test]

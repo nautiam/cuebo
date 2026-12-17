@@ -24,6 +24,7 @@ pub enum MediaError {
     Unsupported(String),
     Decode(String),
     Cancelled,
+    CacheDiskFull,
 }
 
 impl fmt::Display for MediaError {
@@ -33,6 +34,7 @@ impl fmt::Display for MediaError {
             | MediaError::Unsupported(reason)
             | MediaError::Decode(reason) => f.write_str(reason),
             MediaError::Cancelled => f.write_str("cancelled"),
+            MediaError::CacheDiskFull => f.write_str("not enough disk space for the cache"),
         }
     }
 }
@@ -45,6 +47,21 @@ pub fn decode(
     path: &Path,
     cancel: &AtomicBool,
     sink: &mut dyn FnMut(&[f32], u16, u32),
+) -> Result<MediaInfo, MediaError> {
+    decode_frames(path, cancel, &mut |block, channels, rate, _| {
+        sink(block, channels, rate)
+    })
+}
+
+/// A block as `decode` gives it, then the length the file's header gives, if any: a guess for a
+/// damaged file.
+pub type FramesSink<'a> = dyn FnMut(&[f32], u16, u32, Option<u64>) + 'a;
+
+/// As `decode`, with the length the header gives.
+pub fn decode_frames(
+    path: &Path,
+    cancel: &AtomicBool,
+    sink: &mut FramesSink<'_>,
 ) -> Result<MediaInfo, MediaError> {
     let file = File::open(path).map_err(|error| MediaError::Io(error.to_string()))?;
     let stream = MediaSourceStream::new(Box::new(file), Default::default());
@@ -74,6 +91,7 @@ pub fn decode(
         .make_audio_decoder(params, &AudioDecoderOptions::default())
         .map_err(unsupported)?;
     let track_id = track.id;
+    let expected = track.num_frames;
 
     let mut layout: Option<(u32, u16)> = None;
     let mut frames = 0u64;
@@ -111,7 +129,7 @@ pub fn decode(
         }
         samples.resize(buffer.samples_interleaved(), 0.0);
         buffer.copy_to_slice_interleaved(&mut samples);
-        sink(&samples, block_layout.1, block_layout.0);
+        sink(&samples, block_layout.1, block_layout.0, expected);
         frames += buffer.frames() as u64;
     }
 

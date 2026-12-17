@@ -6,6 +6,6 @@ mod ltc;
 mod peaks;
 
 pub use channels::{music_channels, MusicLayout};
-pub use decode::{decode, MediaError, MediaInfo};
+pub use decode::{decode, decode_frames, FramesSink, MediaError, MediaInfo};
 pub use ltc::{scan_ltc, LtcHint, LtcReport, GIVE_UP_SECONDS, HINT_SECONDS};
 pub use peaks::{analyze, Peaks, PEAK_BUCKET_FRAMES};
