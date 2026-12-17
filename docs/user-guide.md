@@ -145,6 +145,7 @@ track dialog:
 | **Pre-roll (seconds)** | 0 to 3600. |
 | **LTC in the file** | *None*, or *Channel n* when the file carries LTC. **Read LTC…** opens [the LTC dialog](#files-with-ltc-already-in-them); **Use this channel as music again** puts the channel back into the music. |
 | **When a track ends** | *As in Settings* (and the choice it stands for), *Stop*, *Play the next track* or *Go to the next track and wait*. See [When a track ends](#when-a-track-ends). |
+| **Video 1**, **Video 2** | A video file, its **Offset (seconds)** and **Show**. See [Video slots on a track](#video-slots-on-a-track). |
 
 **Delete Track** is at the bottom of the same dialog and asks before it deletes.
 **Duplicate Track** adds a copy of the track, with its cues, right after it and opens the
@@ -836,15 +837,18 @@ Show Mode locks them.
 Against the music:
 
 - the picture is black until the video starts: with no offset that is the first sample of
-  the music, so the pre-roll is black; with a negative offset the video already runs during
-  the pre-roll;
+  the music, so the pre-roll is black; a positive offset keeps it black for that many seconds
+  of music. With a negative offset the video already runs during the pre-roll, and stopped at
+  the start the picture shows the frame the music will start on (that many seconds into the
+  file);
 - a video shorter than the music holds its last frame;
 - a video longer than the music stops at the frame where the music ends.
 
 A video that is not found when the project opens gets the same warning as missing music in
 the track list, with the label *Locate the missing files for …*. The dialog it opens names each
 missing video with **Locate Video 1…** or **Locate Video 2…**; the offset and **Show** of the
-slot stay as they were. Until then Cuebo does not read the old path, and the video area says
+slot stay as they were. Choosing the same file again with **Choose File…** in the track
+dialog finds it too. Until then Cuebo does not read the old path, and the video area says
 *Video file not found*. The video, its offset and whether it is shown are saved in the project
 (version 6 of the [project file](project-file-format.md)).
 
@@ -879,8 +883,10 @@ without a video keeps the area as it was, with the track details or the Timeline
 Cuebo aims to keep the video within one frame of the music (40 ms at 25 fps) while playing,
 and to reach the right picture within half a second after a seek, a change of track or a jump
 while chasing. It moves the picture only when it is more than 80 ms off, or between 40 and
-80 ms off several times in a row, so that a steady video is not stopped for nothing. This has
-not yet been measured on real hardware.
+80 ms off several times in a row, so that a steady video is not stopped for nothing. While the
+video is still seeking or has no picture yet, it is not asked to seek again, and two seeks are
+at least 100 ms apart, so that a file slow to load is not asked over and over. This has not
+yet been measured on real hardware.
 
 ### The video window
 
@@ -892,11 +898,20 @@ video window. It is there only in the desktop app, not in a plain browser.
 
 - It opens on the screen and at the place where it was last. If its saved place no longer fits
   on that screen, it opens in the middle of that screen; if that screen is no longer
-  connected, in the middle of the main screen. Never outside a screen.
-- Double-click it or press F to fill the screen; Esc leaves full screen.
+  connected, in the middle of the main screen. Never outside a screen. Wayland on Linux names
+  no main screen, so there it is the first screen the system lists; Wayland may also not let
+  Cuebo put the window where it was.
+- Double-click it or press F to fill the screen; Esc leaves full screen. Full screen left with
+  the system's own button or keys is noticed too. A window closed in full screen opens in full
+  screen next time.
 - It shows the video of the track loaded to play, which is normally the selected one, with
   Video 2 when Video 1 is hidden or empty. A track without a video shows *No video for this
   track*.
+- It takes at most 20,000 cues of a track and 256 cue types, and a label, note or file name
+  of at most 4096 bytes. A track with more shows its first 20,000 cues and the long texts cut
+  short, and a message in the main window says so, once for that track. When the window
+  cannot be updated, a message says why and Cuebo tries again within a second. When the window
+  cannot be opened or closed, a message says why too.
 - Under the picture: the timecode and the next cue's label (or number) with its countdown,
   each switched in Settings > Video, group **Video window**. Over it: the Notes Overlay, when
   it is on.
@@ -1532,5 +1547,7 @@ A longer list of what differs from CuePoints, and what is not there yet, is in
 | macOS | `~/Library/Application Support/io.github.nautiam.cuebo/` |
 | Linux | `~/.config/io.github.nautiam.cuebo/` |
 
-Cuebo has no account and sends nothing anywhere. The only thing it puts on the network is
-Art-Net timecode, and only while **Send Art-Net timecode** is on.
+Cuebo has no account and sends nothing anywhere. All it puts on the network is Art-Net
+timecode, only while **Send Art-Net timecode** is on, and the OSC messages of the cues, only
+while **Send OSC** is on. It listens for OSC only while **Listen for commands** is on. The
+videos come from a small server on 127.0.0.1, which only this computer can reach.

@@ -145,6 +145,7 @@ thoại track:
 | **Pre-roll (giây)** | Từ 0 đến 3600. |
 | **LTC trong file** | *Không có*, hoặc *Kênh n* khi file có LTC. **Đọc LTC…** mở [hộp LTC](#file-có-ltc-ghi-sẵn); **Dùng lại kênh này làm nhạc** đưa kênh trở lại vào nhạc. |
 | **Khi hết track** | *Theo Cài đặt* (kèm lựa chọn nó đang chỉ tới), *Dừng*, *Phát track kế* hoặc *Chuyển sang track kế rồi chờ*. Xem [Khi hết track](#khi-hết-track). |
+| **Video 1**, **Video 2** | Một file video, **Offset (giây)** và **Hiện** của nó. Xem [Khe video của track](#khe-video-của-track). |
 
 **Xóa track** nằm ở cuối hộp thoại này và hỏi lại trước khi xóa. Xóa rồi vẫn undo được.
 **Nhân đôi track** thêm một bản sao của track, cùng các cue của nó, ngay sau track gốc và
@@ -797,13 +798,16 @@ khóa chúng.
 So với nhạc:
 
 - hình là màn đen cho tới khi video bắt đầu: không có offset thì đó là mẫu đầu tiên của nhạc,
-  nên pre-roll là màn đen; với offset âm thì video đã chạy trong pre-roll;
+  nên pre-roll là màn đen; offset dương giữ màn đen thêm chừng ấy giây nhạc. Với offset âm thì
+  video đã chạy trong pre-roll, và khi dừng ở đầu, hình hiện khung mà nhạc sẽ bắt đầu ở đó
+  (chừng ấy giây tính từ đầu file);
 - video ngắn hơn nhạc thì giữ khung cuối;
 - video dài hơn nhạc thì dừng ở khung lúc nhạc hết.
 
 Video không tìm thấy khi mở dự án có cùng dấu cảnh báo như nhạc bị thiếu trong danh sách
 track, với nhãn *Tìm lại các file bị thiếu của …*. Hộp mở ra ghi từng video bị thiếu kèm nút
-**Chỉ file Video 1…** hay **Chỉ file Video 2…**; offset và ô **Hiện** của khe giữ nguyên. Trước
+**Chỉ file Video 1…** hay **Chỉ file Video 2…**; offset và ô **Hiện** của khe giữ nguyên. Chọn
+lại đúng file đó bằng **Chọn file…** trong hộp track cũng được tính là đã tìm thấy. Trước
 đó Cuebo không đọc đường dẫn cũ, và vùng video báo *Không tìm thấy file video*. Video, offset
 và việc khe có hiện hay không được lưu trong dự án (phiên bản 6 của
 [file dự án](../project-file-format.md), tiếng Anh).
@@ -839,7 +843,9 @@ Breakdown.
 Cuebo nhắm giữ video lệch nhạc không quá một khung (40 ms ở 25 fps) khi đang phát, và tới đúng
 hình trong nửa giây sau khi tua, đổi track hay nhảy trong lúc chạy theo timecode. Nó chỉ dời
 hình khi lệch quá 80 ms, hoặc lệch từ 40 tới 80 ms nhiều lần liền, để video đang chạy đều không
-bị dừng vô cớ. Việc này chưa được đo trên máy thật.
+bị dừng vô cớ. Khi video còn đang tua hay chưa có hình, Cuebo không bảo nó tua nữa, và hai lần
+tua cách nhau ít nhất 100 ms, để file nạp chậm không bị bảo tua đi tua lại. Việc này chưa được
+đo trên máy thật.
 
 ### Cửa sổ video
 
@@ -851,10 +857,18 @@ dụng desktop, không có khi chạy trong trình duyệt.
 
 - Nó mở ở màn hình và chỗ lần trước. Nếu chỗ đã lưu không còn vừa màn hình đó, nó mở giữa màn
   hình đó; nếu màn hình đó không còn cắm, nó mở giữa màn hình chính. Không bao giờ mở ra ngoài
-  màn hình.
-- Nhấp đúp vào nó hoặc bấm F để toàn màn hình; Esc để thoát toàn màn hình.
+  màn hình. Wayland trên Linux không chỉ màn nào là màn chính, nên ở đó là màn hình đầu tiên
+  trong danh sách của hệ thống; Wayland cũng có thể không cho Cuebo đặt cửa sổ về chỗ cũ.
+- Nhấp đúp vào nó hoặc bấm F để toàn màn hình; Esc để thoát toàn màn hình. Thoát toàn màn hình
+  bằng nút hay phím của hệ điều hành cũng được nhận ra. Cửa sổ đóng khi đang toàn màn hình thì
+  lần sau mở lại toàn màn hình.
 - Nó hiện video của track đã nạp để phát, thường là track đang chọn, và Video 2 khi Video 1
   bị ẩn hay trống. Track không có video thì hiện *Track này không có video*.
+- Nó nhận tối đa 20 000 cue của một track và 256 loại cue, và mỗi nhãn, ghi chú hay tên file
+  tối đa 4096 byte. Track nhiều hơn thế thì cửa sổ hiện 20 000 cue đầu và các chữ dài bị cắt
+  bớt, và cửa sổ chính báo một lần cho track đó. Khi không cập nhật được cửa sổ, một thông báo
+  nói lý do và Cuebo thử lại trong vòng một giây. Khi không mở hay đóng được cửa sổ, thông
+  báo cũng nói lý do.
 - Dưới hình: timecode, và nhãn (hoặc số) của cue kế kèm đếm ngược, mỗi thứ bật tắt ở Cài đặt >
   Video, nhóm **Cửa sổ video**. Đè lên hình: Notes Overlay, khi đang bật.
 - Không có gì trong cửa sổ video làm đổi dự án. Nó không có menu chuột phải và không nạp lại
@@ -1458,5 +1472,7 @@ Danh sách đầy đủ hơn về các điểm khác CuePoints và những gì c
 | macOS | `~/Library/Application Support/io.github.nautiam.cuebo/` |
 | Linux | `~/.config/io.github.nautiam.cuebo/` |
 
-Cuebo không có tài khoản và không gửi gì đi đâu. Thứ duy nhất nó đưa lên mạng là Art-Net
-timecode, và chỉ khi **Gửi Art-Net timecode** đang bật.
+Cuebo không có tài khoản và không gửi gì đi đâu. Nó chỉ đưa lên mạng Art-Net timecode, khi
+**Gửi Art-Net timecode** đang bật, và các thông điệp OSC của cue, khi **Gửi OSC** đang bật. Nó
+chỉ nghe OSC khi **Nghe lệnh** đang bật. Video đến từ một máy chủ nhỏ trên 127.0.0.1, chỉ
+chính máy này với tới được.

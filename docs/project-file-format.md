@@ -206,6 +206,13 @@ compares well in version control.
 one. An old build refuses a newer file outright, without trying to make sense of it.
 
 - **Version 1** was the first. It had no `endOfTrack` on a track.
+- **Version 2** adds `endOfTrack` to every track. Version 2 exists because a version 1
+  build would drop the field when it saved, and with it the track's choice of what to do
+  at its end; so a version 2 file is refused by a build that only knows version 1.
+- **Version 3** adds `trigger` to every cue, for follow-on cues. Version 3 exists because a
+  build that only knows version 2 would drop the field when it saved, and with it which
+  cues follow which, so that moving a cue would no longer move its followers; a version 3
+  file is refused by such a build.
 - **Version 4** adds `ltcChannels` to every track, for audio files that carry LTC. Version 4
   exists because a build that only knows version 3 would drop the field when it saved, and
   the LTC channel would play as music again; a version 4 file is refused by such a build.
@@ -215,13 +222,6 @@ one. An old build refuses a newer file outright, without trying to make sense of
 - **Version 6** adds `offsetSeconds` and `hidden` to every media reference, for the video in
   `aux1` and `aux2`. A build that only knows version 5 would drop them when it saved, and the
   video would no longer line up with the music; so a version 6 file is refused by such a build.
-- **Version 3** adds `trigger` to every cue, for follow-on cues. Version 3 exists because a
-  build that only knows version 2 would drop the field when it saved, and with it which
-  cues follow which, so that moving a cue would no longer move its followers; a version 3
-  file is refused by such a build.
-- **Version 2** adds `endOfTrack` to every track. Version 2 exists because a version 1
-  build would drop the field when it saved, and with it the track's choice of what to do
-  at its end; so a version 2 file is refused by a build that only knows version 1.
 
 A version 1 to 5 file opens as it is: a track without `endOfTrack`, or a cue without
 `trigger`, reads as `null`, a track without `ltcChannels` reads as empty, and a cue type or cue

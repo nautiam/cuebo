@@ -32,6 +32,17 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   start; only the files of the open project are served.
 - The engine tells the page when a position is heard at the output (`heardAtMs`), so the
   video makes up for the delay of the output and of the message.
+- Stopped at the start, a video with a negative offset shows the frame the music will start on;
+  with a positive offset the picture stays black until the video starts. A video still seeking
+  or without a picture is not asked to seek again, and seeks are at least 100 ms apart, so a
+  file slow to load is not asked over and over.
+- The video window takes at most 20,000 cues, 256 cue types and 4096 bytes per text; a track
+  with more is cut short with a message. A window that could not be updated is tried again within
+  a second, and one that could not be opened or closed says so. Full screen left with the
+  system's own button or keys is noticed, and the window opens in full screen again if it was
+  closed that way.
+- The video server closes a connection whose request head has not arrived whole within
+  15 seconds.
 - Done in the code; not tried on real hardware.
 
 **Three audio device slots** (2026-12-17)
@@ -415,8 +426,13 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   file, unless the project file itself is on that share. Without this, a project made
   by someone else could make the computer log in to a server of their choosing. Undoing
   a relink does not bring such a path back as readable.
-- The app window loads only its own bundled files (a strict Content-Security-Policy).
-  Beyond Cuebo's own five commands it may only listen to window events, set the window
-  title, close the window, and show the open and save dialogs.
+- The app window loads only its own bundled files (a strict Content-Security-Policy; the
+  video server's address is the one addition, for video). Beyond 39 of Cuebo's 41 commands
+  it may only listen to window events, set the window title, close the window, and show the
+  open and save dialogs. The video window may only listen to events and call its own two
+  commands (its state and full screen); it can change nothing in the project.
+- The video server answers only on 127.0.0.1, only a request whose `Host` is exactly its own
+  address and whose URL holds the token made at that start, and only for the files the open
+  project registered. A URL holds no file path.
 
 [Unreleased]: https://github.com/nautiam/cuebo/commits/main

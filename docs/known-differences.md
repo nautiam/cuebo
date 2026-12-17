@@ -212,7 +212,7 @@ chose.
 - Cue types are shown or hidden for the whole project, not for each track.
 - No XML import, and no export to grandMA, Eos, Hog 4 or Avolites.
 - TIME in the cue list cannot be typed, and there is no box-select of cues.
-- The macOS menu has no items for the new cue commands (import, export, templates); they are in the project menu and on their keys.
+- The macOS menu has no items for the new cue commands (import, export, templates), nor for **Tools > Enable Note Overlay** and **Window > Video Window**; they are in the project menu, in the buttons at the top of the track list, and on their keys.
 - The window cannot be made narrower than 1024 × 640.
 - At the deepest zoom the waveform is drawn in steps of 256 samples.
 - The builds are not signed, so Windows and macOS warn before the first run.

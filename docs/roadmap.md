@@ -16,7 +16,7 @@ The full design, with the reasons, is the spec in
 | 1B. Running a show | Done in the code: what a track does at its end, the next track read ahead, Show Mode. Not yet measured on real Windows and Mac hardware. The first public release comes next. |
 | 2. Console export | In progress: follow-on cues and the audio file with LTC are done in the code. Reaper markers and the ChamSys MagicQ export are done in the code. The other consoles and XML import are not started. |
 | 3. Two-way sync | In progress: receiving timecode and chasing it, OSC in and out, and reading LTC that is already in an audio file are done in the code. The rest is not started. |
-| 4. Video | In progress (plan 13): the video slots, the video area, the video window and the Notes Overlay and the engine's moment of hearing (`heardAtMs`) are done in the code, not yet tried on real hardware. |
+| 4. Video | Done in the code (plan 13): the video slots, the video area, the video window, the Notes Overlay and the engine's moment of hearing (`heardAtMs`). Not yet tried on real hardware. Audio in the extra slots is for a later plan. |
 
 ## Phase 0: hardware probe
 

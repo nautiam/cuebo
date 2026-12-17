@@ -255,8 +255,10 @@ and is moved to follow the position the engine reports. In the code today:
 - `app/src/video/clock.ts`, pure functions: `videoTarget` says what the video should show at a
   given moment (black, or a time in the file, playing or held), from the last transport state,
   the slot's offset, the length of the video and of the music. Black before the video starts
-  (in the pre-roll too, unless the offset is negative), the last frame of a video shorter than the music, the frame where the
-  music ends for a longer one. `correction` says whether to seek or to start or stop the
+  (in the pre-roll too, unless the offset is negative), the last frame of a video shorter than
+  the music, the frame where the music ends for a longer one. Stopped at position 0, it is black
+  unless the offset is negative; then it is the frame at −offset, where the music will start.
+  A sample rate of 0 or a time that is not a finite number gives black, never a seek. `correction` says whether to seek or to start or stop the
   element: at once when it is more than 80 ms off, after five calls in a row between 40 and
   80 ms, and never under 40 ms.
 - `app/src/video/NotesOverlay.tsx`, the note of the cue just passed, and Settings > Video
@@ -266,15 +268,22 @@ and is moved to follow the position the engine reports. In the code today:
   removed (`unserveVideo`). A path that was not found when the project opened is never
   handed over. Opening a project clears the table, as the shell forgets its own then; closing
   to the start screen and starting a new project clear it too, and first ask the shell to
-  forget its own (`clearVideos`, `video_clear`), since only the page knows of those. The page
-  only plays the address `serveVideo` gives back.
+  forget its own (`clearVideos`, `video_clear`), since only the page knows of those. The shell
+  runs commands side by side, so the page sends serving, `video_clear` and opening a project
+  one at a time (`replacingVideos`): a serve asked for before a clear cannot land after it,
+  and one asked for while a project opens never reaches the shell. The page only plays the
+  address `serveVideo` gives back.
 - `app/src/video/VideoView.tsx`: `VideoPicture`, one `<video muted playsInline>` that reads no
   store, so the video window draws it too, and `VideoView`, which feeds it in the main window.
   On every animation frame it reads the transport and, through `videoTarget` and
   `correction`, seeks, plays or pauses the element. While the music stands still and the
   picture is right, it looks at the element only every 250 ms, but a seek or a Play is met at
-  the next frame. After a playback error it stops until the address changes. The clock counts
-  from the transport's `heardAtMs`; without one, from the moment of reading.
+  the next frame. `stepVideo` does not seek while the element is still seeking or has no
+  current frame (`readyState` under `HAVE_CURRENT_DATA`), nor within 100 ms of its last seek
+  (`SEEK_INTERVAL_MS`): a slow decoder reports the new `currentTime` before the picture, and
+  measuring drift from it would seek again and again. An error inside a frame is logged once
+  and the loop goes on. After a playback error it stops until the address changes. The clock
+  counts from the transport's `heardAtMs`; without one, from the moment of reading.
 - `transport/engine.ts` keeps the engine's last word on when a position is heard, and pairs
   every position it shows with the moment that line gives it: the engine's own, a guess
   between events, or the start of a play or a seek it holds while the sound catches up. A seek
@@ -306,17 +315,41 @@ The video window is a second web view of the same app (`?view=video`), with its 
 capability, `capabilities/video.json`. It hears the same transport events, and gets from the
 shell, through `video://cues`, only what its overlays need: the cues' frames, numbers, labels
 and notes, the colours of the cue types, the address of the video and the overlay settings.
-The shell checks that feed: unknown fields are refused, and the address must be one it
-serves. The window's place, in physical pixels, follows the window as it moves and is written
-under `video.window` in the settings file when it closes; a settings file that cannot be read
-is not written over.
+The shell checks that feed: unknown fields are refused, the address must be one it serves,
+times must be finite, and it takes at most 20,000 cues, 256 cue types and 4096 bytes in each
+label, note or file name; a feed over a limit is refused whole. So the page
+(`app/src/video/feed.ts`, `fitFeed`) cuts the feed down to those limits first and says so once
+per track (`video.feedTrimmed`). The page sends a feed 100 ms after a change and checks every
+second; a send that fails is sent again at the next check, and its error is shown once until
+a send works again. The shell keeps the last feed and transport state for a window that opens
+later (`video_window_state`), and forgets the feed when the window closes, since it may name
+videos no longer served.
+
+The main window calls `video_window_open`, `video_window_close`, `video_window_feed` and
+`video_monitors` (the screens, with the main one marked; the page has it in
+`windowBridge.ts` but nothing calls it yet). The video window calls only `video_window_state`
+(the last feed, the last transport state and whether it is in full screen) and
+`video_window_set_fullscreen`. With `video_serve`, `video_unserve` and `video_clear` these
+are the shell's nine video commands.
+
+`video_window_open` builds the window once: two calls at once find the window the first one
+built, and in the page a second press while an open or close is still running does nothing
+(`toggleVideoWindow`); whether the window is open changes only when the shell says so
+(`video://window`). A failure to open or close it is shown as a message. When the system
+changes full screen on its own (its button or keys), the shell notices it as the window moves
+or resizes and tells the window through `video://fullscreen`. The window's place, in physical
+pixels, and whether it is in full screen follow the window as it moves and are written under
+`video.window` in the settings file when it closes; the next open uses them. A settings file
+that cannot be read is not written over.
 
 ## Settings
 
 `settings.json` in the system's configuration folder for `io.github.nautiam.cuebo`:
 language, the recent list, the defaults for new tracks, whether the playhead returns to
-the start on stop, the Cues, Tracks, Backup and Shortcuts sections, and the layout
-(Timeline Breakdown on or off, the waveform's share of the height). The shell reads and writes it
+the start on stop, the Cues, Tracks, Backup and Shortcuts sections, the layout
+(Timeline Breakdown on or off, the waveform's share of the height), Audio Output, the
+timecode out and in, OSC, and Video (the Notes Overlay, what the video window shows, and the
+video window's place). The shell reads and writes it
 (`src-tauri/src/settings.rs`); loading never fails. Values out of range are put back to
 their defaults, and a file that cannot be parsed is moved aside as `settings.bad.json`
 so that the next save does not destroy it.
@@ -360,7 +393,8 @@ untrusted input.
   - its track and slot are not registered.
 
   Other limits:
-  - Only GET and HEAD are answered; a request with a body is refused.
+  - Only GET and HEAD are answered (others get 405); a request with a body gets 400.
+  - A request head is at most 8 KiB and 64 lines; a longer or malformed one gets 400.
   - Only regular files with a video extension (`mp4`, `m4v`, `webm`, `mov`) are served, at
     most 512. A link is resolved when the file is registered, the file is checked again when
     it is read, and a FIFO is never opened.
