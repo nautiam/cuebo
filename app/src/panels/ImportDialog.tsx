@@ -5,6 +5,7 @@ import { type BackendError, type CueType, errorText, type Table } from "../backe
 import { Modal } from "../components/Modal";
 import { selectedTrackBounds } from "../cues/bounds";
 import { useCueSession } from "../cues/session";
+import { hiddenTypeIds, shownTypes } from "../document/cueQueries";
 import { useDocument } from "../document/store";
 import {
   guessMapping,
@@ -97,9 +98,7 @@ function ImportFailed({ error }: { error: BackendError | "empty" }) {
 
 // The types a cue without a type of its own may take: ones the list would show and not locked.
 function usableTypes(types: readonly CueType[], solo: readonly string[] | null): CueType[] {
-  return types.filter(
-    (type) => !type.hidden && !type.locked && (solo === null || solo.includes(type.id)),
-  );
+  return types.filter((type) => !type.locked && (solo === null || solo.includes(type.id)));
 }
 
 function skipDetails(skipped: ImportResult["skipped"], t: TFunction) {
@@ -123,12 +122,13 @@ function ImportForm({ table }: { table: Table }) {
           maxFrame: bounds.maxFrame,
           existing: store.document.cues.filter((cue) => cue.trackId === bounds.track.id),
           solo,
+          hidden: hiddenTypeIds(store.document, bounds.track.id),
         }
       : null;
     return {
       target,
       types: store.document.cueTypes,
-      usable: usableTypes(store.document.cueTypes, solo),
+      usable: usableTypes(shownTypes(store.document, bounds?.track.id ?? null), solo),
     };
   });
   const { target, types, usable } = snapshot;

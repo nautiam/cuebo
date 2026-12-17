@@ -67,7 +67,7 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Pre-roll mặc định | Không nêu | 0 giây | giả định |
 | Các frame rate có trong danh sách | Không nêu | 24, 25, 29.97 DF, 30 | giả định |
 | Đổi offset, frame rate, pre-roll có hiệu lực ngay | Có [tracks] [timecode] | Có; cue giữ nguyên vị trí theo thời gian thật | giống |
-| Edit All Tracks (đi lần lượt từng track) | Có [tracks] | Nút track trước, track sau trong hộp thoại track | khác có chủ ý |
+| Edit All Tracks (đi lần lượt từng track) | Có [tracks] | Có: lệnh **Edit All Tracks…** (menu dự án, và menu Track trên macOS) mở hộp thoại track ở track đầu, rồi nút track trước, track sau; không có phím. Mục ở menu dự án tắt khi chưa có track hay trong Show Mode; mục ở menu macOS lúc nào cũng bấm được, nhưng không làm gì khi chưa có track, khi Show Mode bật, hoặc khi đang mở một hộp thoại | giống |
 | Bật bộ phát LTC theo track | Có [timecode] | Không bật theo từng track: LTC đi cùng nhạc của track đang phát, trên kênh gán LTC ở Settings > Audio Output; tắt chung bằng Mute LTC (thanh dưới hoặc Settings > Timecode) | khác có chủ ý |
 
 ## Waveform và thước
@@ -84,7 +84,7 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Bấm vào waveform để đưa kim tới | Không nêu | Có, bắt vào biên khung | giả định |
 | Bấm đúp thước để vừa khít cả track | Không nêu | Có | giả định |
 | Timeline Breakdown | Có, menu Tools, Cmd+T [playback] | Có, Mod+T; thay chỗ phần thông tin track | giống |
-| Chế độ căn media (Cmd+L) | Có [tracks] | Chưa có; roadmap chưa xếp giai đoạn | về sau |
+| Chế độ căn media (Cmd+L) | Có [tracks] | Có (kế hoạch 16): Media Line-Up, Ctrl+L (Cmd+L trên Mac) hay Tools › Media Line-Up; mỗi khe video một làn dưới dạng sóng, kéo thanh để đổi offset, bắt vào khung (Shift: 1 ms), Esc huỷ, một bước undo, offset −3600..3600 s; Show Mode khoá việc kéo; chưa cân âm lượng giữa các khe | khác một phần |
 
 ## Thanh điều khiển phát
 

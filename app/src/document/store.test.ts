@@ -135,7 +135,7 @@ test("cues of a hidden type and cues of other tracks cannot be selected", () => 
   useDocument.getState().selectTrack(trackId);
   useDocument.getState().selectCues([...ids, elsewhere ?? "", "nope"]);
   expect(useDocument.getState().selectedCueIds).toEqual(ids);
-  useDocument.getState().setCueTypeHidden(typeId, true);
+  useDocument.getState().setCueTypeShown(trackId, typeId, false);
   expect(useDocument.getState().selectedCueIds).toEqual([]);
 });
 
@@ -210,7 +210,9 @@ test("refuses every edit while show mode is on", async () => {
     renameCueType: () => useDocument.getState().renameCueType(typeId, "Light"),
     setCueTypeColor: () => useDocument.getState().setCueTypeColor(typeId, "#654321"),
     moveCueType: () => useDocument.getState().moveCueType(typeId, 3),
-    setCueTypeHidden: () => useDocument.getState().setCueTypeHidden(typeId, true),
+    setCueTypeShown: () => useDocument.getState().setCueTypeShown(a, typeId, false),
+    setCueTypeVisibility: () => useDocument.getState().setCueTypeVisibility("project"),
+    resetToUsedTypes: () => useDocument.getState().resetToUsedTypes(),
     setCueTypeLocked: () => useDocument.getState().setCueTypeLocked(typeId, true),
     removeCueType: () => useDocument.getState().removeCueType(typeId),
     addTemplateTypes: () =>
@@ -388,4 +390,52 @@ test("one_undo_after_a_frame_rate_change_restores_a_packed_chain", () => {
   useDocument.getState().undo();
   expect(useDocument.getState().document).toEqual(before);
   expect(useDocument.getState().canUndo).toBe(true);
+});
+
+const hiddenOn = (trackId: string) =>
+  useDocument.getState().document.tracks.find((track) => track.id === trackId)?.hiddenCueTypes;
+
+test("a new project shows cue types per track", () => {
+  expect(useDocument.getState().document.cueTypeVisibility).toBe("perTrack");
+});
+
+test("showing or hiding a type on a track is one undo step and leaves other tracks alone", () => {
+  const store = useDocument.getState();
+  const a = store.addTrack(input);
+  const b = store.addTrack(input);
+  const typeId = store.document.cueTypes[1]?.id ?? "";
+  useDocument.getState().setCueTypeShown(a, typeId, false);
+  expect(hiddenOn(a)).toEqual([typeId]);
+  expect(hiddenOn(b)).toEqual([]);
+  useDocument.getState().undo();
+  expect(hiddenOn(a)).toEqual([]);
+});
+
+test("a new track hides what the selected track hides; with none selected it shows every type", () => {
+  const store = useDocument.getState();
+  const a = store.addTrack(input);
+  const [first, second] = store.document.cueTypes.map((type) => type.id);
+  useDocument.getState().setCueTypeShown(a, first ?? "", false);
+  useDocument.getState().setCueTypeShown(a, second ?? "", false);
+  const b = useDocument.getState().addTrack(input);
+  expect(hiddenOn(b)).toEqual([first, second]);
+  useDocument.getState().selectTrack(null);
+  const [c] = useDocument.getState().addTracks([input]);
+  expect(hiddenOn(c ?? "")).toEqual([]);
+});
+
+test("reset to used types and the change of mode are one undo step each", () => {
+  const store = useDocument.getState();
+  const a = store.addTrack(input);
+  const types = store.document.cueTypes.map((type) => type.id);
+  useDocument.getState().addCues([{ trackId: a, typeId: types[2] ?? "", frame: 10 }]);
+  const steps = useDocument.getState().history.past.length;
+  useDocument.getState().resetToUsedTypes();
+  expect(hiddenOn(a)).toEqual(types.filter((_, index) => index !== 2));
+  expect(useDocument.getState().history.past.length).toBe(steps + 1);
+  useDocument.getState().setCueTypeVisibility("project");
+  expect(useDocument.getState().document.cueTypeVisibility).toBe("project");
+  expect(useDocument.getState().history.past.length).toBe(steps + 2);
+  useDocument.getState().undo();
+  expect(useDocument.getState().document.cueTypeVisibility).toBe("perTrack");
 });

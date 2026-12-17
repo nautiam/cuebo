@@ -48,7 +48,18 @@ test("the Shortcuts section lists every slot with its key", async () => {
   for (const [name, key] of expected) {
     expect(slotButton(dialog, `${name}: ${key}`)).toBeTruthy();
   }
-  expect(dialog.getAllByRole("listitem")).toHaveLength(28);
+  expect(dialog.getAllByRole("listitem")).toHaveLength(29);
+});
+
+test("Media Line-Up shows Ctrl+L and takes another key pressed with Ctrl", async () => {
+  const { app, dialog } = await open();
+  await app.user.click(slotButton(dialog, "Media Line-Up: Ctrl+L"));
+  // A plain key is not one for this slot: the wait goes on.
+  await app.user.keyboard("k");
+  expect(slotButton(dialog, "Media Line-Up: Press a key…")).toBeTruthy();
+  await app.user.keyboard("{Control>}k{/Control}");
+  expect(slotButton(dialog, "Media Line-Up: Ctrl+K")).toBeTruthy();
+  expect(bindings()).toEqual({ toggleLineUp: "Mod+K" });
 });
 
 test("clicking a slot and pressing a key rebinds it at once", async () => {
@@ -276,7 +287,7 @@ test("a binding the settings file made up does not break the section", async () 
   const { dialog } = await open(messy);
   expect(slotButton(dialog, "Label the cue: L")).toBeTruthy();
   expect(slotButton(dialog, "Set the fade of the cue: F")).toBeTruthy();
-  expect(dialog.getAllByRole("listitem")).toHaveLength(28);
+  expect(dialog.getAllByRole("listitem")).toHaveLength(29);
 });
 
 test("a rebound key shows on the slot when the file gave it", async () => {

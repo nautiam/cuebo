@@ -44,7 +44,7 @@ const press = (
 
 test("with no bindings the keymap is the default one", () => {
   expect(effectiveKeymap({})).toEqual(DEFAULT_KEYMAP);
-  expect(SLOTS).toHaveLength(28);
+  expect(SLOTS).toHaveLength(29);
   expect(DEFAULT_SLOT_KEYS.dropCue10).toBe("0");
   expect(DEFAULT_SLOT_KEYS.skipBack).toBe("ArrowLeft");
 });
@@ -53,6 +53,39 @@ test("Show Mode has no key until one is given, and a given key runs it", () => {
   expect(DEFAULT_SLOT_KEYS.toggleShowMode).toBeNull();
   expect(effectiveKeymap({}).toggleShowMode).toEqual([]);
   expect(effectiveKeymap({ toggleShowMode: "M" }).toggleShowMode).toEqual(["M"]);
+});
+
+test("Media Line-Up takes Ctrl or Cmd with a letter, Mod+L at first", () => {
+  expect(DEFAULT_SLOT_KEYS.toggleLineUp).toBe("Mod+L");
+  const keymap = effectiveKeymap({});
+  expect(keymap.toggleLineUp).toEqual(["Mod+L"]);
+  expect(press(keymap, "l", { ctrl: true })).toBe("toggleLineUp");
+  expect(press(keymap, "l", { meta: true }, true)).toBe("toggleLineUp");
+  expect(press(keymap, "l")).toBe("labelCue");
+  // It is given a key with Ctrl or Cmd held, and only so.
+  expect(captureKey(keydown("k", { ctrl: true }), "toggleLineUp")).toBe("Mod+K");
+  expect(captureKey(keydown("k"), "toggleLineUp")).toBeNull();
+  expect(captureKey(keydown("k", { ctrl: true, alt: true }), "toggleLineUp")).toBeNull();
+  expect(captureKey(keydown("k", { ctrl: true }), "labelCue")).toBeNull();
+  expect(checkAssign({}, "toggleLineUp", "Mod+K")).toEqual({ ok: true, takenFrom: [] });
+  expect(checkAssign({}, "toggleLineUp", "K")).toEqual({ ok: false, reason: "invalid" });
+  expect(checkAssign({}, "labelCue", "Mod+K")).toEqual({ ok: false, reason: "invalid" });
+  expect(checkAssign({}, "toggleLineUp", "Mod+S")).toMatchObject({
+    ok: false,
+    reason: "fixed",
+    action: "save",
+  });
+  // A move key's Ctrl or Cmd variant belongs to the move.
+  expect(checkAssign({ skipBack: "J" }, "toggleLineUp", "Mod+J")).toMatchObject({
+    ok: false,
+    reason: "variant",
+    other: "skipBack",
+  });
+  const moved = assignKey({}, "toggleLineUp", "Mod+K");
+  expect(effectiveKeymap(moved).toggleLineUp).toEqual(["Mod+K"]);
+  expect(slotKey({ toggleLineUp: "Ctrl+K" }, "toggleLineUp")).toBe("Mod+K");
+  expect(slotKey({ toggleLineUp: "K" }, "toggleLineUp")).toBe("Mod+L");
+  expect(keyLabel("Mod+L")).toBe("Mod+L");
 });
 
 test("every slot's default key is the one the default keymap holds", () => {

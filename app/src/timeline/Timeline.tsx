@@ -32,6 +32,7 @@ import {
   zoomAt,
 } from "./geometry";
 import { trackPointer, useElementSize, usePixelRatio } from "./hooks";
+import { LineUpLanes } from "./LineUpLanes";
 import { LoopBand } from "./LoopBand";
 import { cuesBetween, selectPicked, useMarquee } from "./marquee";
 import { Overview } from "./Overview";
@@ -313,6 +314,14 @@ function Waveform(props: WaveformProps) {
           />
         ) : null}
       </div>
+      {view ? (
+        <LineUpLanes
+          view={view}
+          track={track}
+          sampleRate={sampleRate}
+          lastSample={extent.lastSample}
+        />
+      ) : null}
       {view ? (
         <Overview
           levels={levels}
