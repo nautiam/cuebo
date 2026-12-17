@@ -627,8 +627,18 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - User guide in English and Vietnamese, development and architecture notes, the project
   file format, the roadmap and this changelog.
 
+### Changed
+
+- **Tools > About Cuebo** now shows the copyright line, *Copyright (C) 2026 Hoang Anh
+  Tuan*, and *Comes with absolutely no warranty.*, as the GPL asks of a program you use on
+  screen; the About item of the macOS menu shows the copyright line too.
+
 ### Fixed
 
+- In the smallest window the bottom bar no longer draws over itself: the times and the
+  position slider always keep room, a long notice is cut short with "…" and shows in full
+  when you point at it, and below 1200 px wide the dB values of the level sliders are
+  hidden.
 - After pressing Play or moving the playhead during playback, the playhead no longer steps
   back to the position the audio had reached a moment before.
 - The bottom bar no longer flashes *No audio device: playing silently* while the audio
