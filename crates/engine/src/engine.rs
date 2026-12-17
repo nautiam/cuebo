@@ -21,6 +21,7 @@ use timecode::FrameRate;
 use crate::block_stream::{BlockSource, BlockStream, Streams, Window};
 use crate::chase::{ChaseConfig, ChaseState, Chaser, InputProblem, TimecodeSample, TimecodeSource};
 use crate::core::{fit_loop, Command, Core, EndAction, LoadedTrack, Music, Snapshot, Status};
+use crate::device_watch::{self, DeviceNames, DeviceWatch, Found, Kind, WATCH_EVERY};
 use crate::ltc_out::{ltc_out, LtcCommand, LtcControl, LtcFeed, LtcNext, LtcRenderer, LtcTrack};
 use crate::media::{load_media, Media, MediaError, MediaInfo};
 use crate::meter::Meter;
@@ -283,8 +284,6 @@ const RETURN_QUEUE: usize = 64;
 const HALT_WAIT: Duration = Duration::from_millis(100);
 /// A device that has not asked for audio for this long is taken as gone.
 const DEVICE_SILENCE: Duration = Duration::from_secs(2);
-/// A lost LTC device is looked for again this often, by its name only.
-const LTC_RETRY: Duration = Duration::from_secs(1);
 const MIN_LTC_DELAY_MS: i32 = -250;
 const MAX_LTC_DELAY_MS: i32 = 250;
 /// A gap this long between two ticks means the control thread itself was held up.
@@ -554,6 +553,7 @@ pub struct Health {
     callbacks: AtomicU64,
     xruns: AtomicU64,
     lost: Mutex<Option<String>>,
+    invalidated: Mutex<Option<String>>,
 }
 
 impl Health {
@@ -580,6 +580,15 @@ impl Health {
 
     fn lost(&self) -> Option<String> {
         lock(&self.lost).clone()
+    }
+
+    /// The stream must be opened again: its config changed, or the system default moved.
+    pub fn invalidate(&self, why: String) {
+        lock(&self.invalidated).get_or_insert(why);
+    }
+
+    fn invalidated(&self) -> Option<String> {
+        lock(&self.invalidated).clone()
     }
 }
 
@@ -608,9 +617,26 @@ pub trait Devices: Send + Sync {
         make: &mut dyn FnMut(u32, usize) -> LtcRenderer,
     ) -> Result<Opened, Problem> {
         let _ = (epoch, make);
-        Err(Problem::DeviceOpen(format!(
-            "no output device is named {name}"
-        )))
+        Err(no_device_named(name))
+    }
+
+    /// Names and ids only, for the device watch; it never opens or reads configs.
+    fn outputs(&self) -> Vec<(String, Option<String>)> {
+        self.list()
+            .into_iter()
+            .map(|device| (device.name, None))
+            .collect()
+    }
+
+    fn inputs(&self) -> Vec<(String, Option<String>)> {
+        Vec::new()
+    }
+
+    fn default_output(&self) -> Option<String> {
+        self.list()
+            .into_iter()
+            .find(|device| device.is_default)
+            .map(|device| device.name)
     }
 }
 
@@ -630,6 +656,38 @@ impl Devices for NoDevices {
         _: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem> {
         Err(Problem::NoDevice)
+    }
+}
+
+struct Names(Arc<dyn Devices>);
+
+impl DeviceNames for Names {
+    fn outputs(&self) -> Vec<(String, Option<String>)> {
+        self.0.outputs()
+    }
+
+    fn inputs(&self) -> Vec<(String, Option<String>)> {
+        self.0.inputs()
+    }
+
+    fn default_output(&self) -> Option<String> {
+        self.0.default_output()
+    }
+}
+
+const NOT_NAMED: &str = "no output device is named";
+
+/// The error a [`Devices`] returns for a name it does not list, so the engine waits for it.
+pub fn no_device_named(name: &str) -> Problem {
+    Problem::DeviceOpen(format!("{NOT_NAMED} {name}"))
+}
+
+/// An open that failed because the device is not there, so listing it again tells nothing.
+fn not_listed(problem: &Problem) -> bool {
+    match problem {
+        Problem::NoDevice => true,
+        Problem::DeviceOpen(why) => why.starts_with(NOT_NAMED),
+        _ => false,
     }
 }
 
@@ -700,7 +758,7 @@ struct Slot {
     out: Option<LtcOut>,
     state: LtcSlotState,
     last_channels: Option<u16>,
-    retry: bool,
+    invalidated_at: Option<Instant>,
     /// A full command queue dropped something: configure again on the next tick.
     unsent: bool,
 }
@@ -738,6 +796,7 @@ enum Message {
     Loop(Option<LoopRange>),
     Tracks(Vec<TrackSpec>),
     LtcSlots(Vec<Option<LtcSlot>>),
+    DeviceFound(Found),
     Preparing {
         id: u64,
         progress: f32,
@@ -1675,8 +1734,13 @@ struct Control {
     tracks: Vec<TrackSpec>,
     watch: Watchdog,
     ltc_slots: [Slot; MAX_LTC_SLOTS],
-    /// One time for every slot, so lost slots list the devices once a second between them.
-    ltc_retry_at: Option<Instant>,
+    device_watch: Option<DeviceWatch>,
+    /// What the watch was last asked for; None sends it again.
+    watch_sent: Option<device_watch::Wanted>,
+    music_slot: MusicSlotStatus,
+    /// Slot 1's device came back while the transport ran on the silent clock.
+    held_found: Option<Found>,
+    invalidated_at: Option<Instant>,
     /// Starts as the state the engine starts in, which is no change to report.
     reported: Option<TransportState>,
     next_report: Instant,
@@ -1760,10 +1824,20 @@ impl Control {
             tracks: Vec::new(),
             watch: Watchdog::new(epoch),
             ltc_slots: Default::default(),
-            ltc_retry_at: None,
+            device_watch: None,
+            watch_sent: None,
+            music_slot: MusicSlotStatus::default(),
+            held_found: None,
+            invalidated_at: None,
             reported,
             next_report: epoch,
         };
+        let messages = control.messages.clone();
+        let names = Arc::new(Names(control.devices.clone()));
+        control.device_watch = DeviceWatch::start(names, WATCH_EVERY, move |found| {
+            let _ = messages.send(Message::DeviceFound(found));
+        })
+        .ok();
         control.start_silent(None);
         control.publish_status();
         control
@@ -1855,6 +1929,8 @@ impl Control {
             }
             Message::SetDevice(name, done) => {
                 self.chosen = Some(name.clone());
+                self.held_found = None;
+                self.music_slot.wanted = name.clone();
                 self.reopen(Some(name));
                 let _ = done.send(());
             }
@@ -1914,6 +1990,7 @@ impl Control {
             }
             Message::Tracks(tracks) => self.tracks = tracks,
             Message::LtcSlots(slots) => self.set_ltc_slots(slots),
+            Message::DeviceFound(found) => self.device_found(found),
             Message::Preparing { id, progress } => self.prepared(id, progress),
             Message::Loaded { id, result } => self.loaded(id, result),
             Message::Shutdown => {}
@@ -2184,7 +2261,6 @@ impl Control {
 
     fn set_ltc_slots(&mut self, slots: Vec<Option<LtcSlot>>) {
         let mut slots = slots.into_iter();
-        let mut listed = None;
         for index in 0..MAX_LTC_SLOTS {
             let wanted = slots.next().flatten();
             let slot = &mut self.ltc_slots[index];
@@ -2198,16 +2274,20 @@ impl Control {
                     slot.out = None;
                     slot.last_channels = None;
                 }
-                self.open_ltc(index, &mut listed);
+                self.open_ltc(index);
             }
         }
         self.publish_status();
     }
 
-    fn open_ltc(&mut self, index: usize, listed: &mut Option<Vec<DeviceInfo>>) {
+    fn open_ltc(&mut self, index: usize) {
+        self.open_ltc_as(index, None);
+    }
+
+    /// `listed` is the name the watch found the device under, when not the saved one.
+    fn open_ltc_as(&mut self, index: usize, listed: Option<&str>) {
         let music = self.output_name();
         let slot = &mut self.ltc_slots[index];
-        slot.retry = false;
         let Some(wanted) = slot.wanted.clone() else {
             slot.out = None;
             slot.state = LtcSlotState::Off;
@@ -2228,13 +2308,6 @@ impl Control {
             return;
         }
         let now = Instant::now();
-        let listed = listed.get_or_insert_with(|| self.devices.list());
-        if !listed.iter().any(|d| d.name == wanted.device) {
-            slot.state = LtcSlotState::Lost;
-            slot.retry = true;
-            self.ltc_retry_at.get_or_insert(now + LTC_RETRY);
-            return;
-        }
         let map = self.link.shared.map.clone();
         let mut made = None;
         let make = &mut |rate: u32, channels: usize| {
@@ -2244,10 +2317,8 @@ impl Control {
             made = Some((control, meter));
             renderer
         };
-        match (
-            self.devices.open_ltc(&wanted.device, self.epoch, make),
-            made,
-        ) {
+        let name = listed.unwrap_or(&wanted.device);
+        let problem = match (self.devices.open_ltc(name, self.epoch, make), made) {
             (Ok(opened), Some((control, meter))) => {
                 slot.last_channels = Some(opened.info.channels);
                 slot.state = LtcSlotState::Running;
@@ -2258,13 +2329,55 @@ impl Control {
                     watch: Watchdog::new(now),
                 });
                 self.configure_ltc(index);
+                return;
             }
-            _ => {
-                slot.state = LtcSlotState::Failed;
-                slot.retry = true;
-                self.ltc_retry_at.get_or_insert(now + LTC_RETRY);
+            (Ok(_), None) => None,
+            (Err(problem), _) => Some(problem),
+        };
+        self.ltc_slots[index].state = if self.listed(&wanted.device, problem.as_ref()) {
+            LtcSlotState::Failed
+        } else {
+            LtcSlotState::Lost
+        };
+    }
+
+    /// Whether `name` is listed as the watch would find it, beside the other names waiting;
+    /// `problem` is why it did not open.
+    fn listed(&self, name: &str, problem: Option<&Problem>) -> bool {
+        if problem.is_some_and(not_listed) {
+            return false;
+        }
+        let mut names = vec![name.to_string()];
+        names.extend(
+            self.waiting_outputs()
+                .into_iter()
+                .filter(|other| other != name),
+        );
+        let outputs = self.devices.outputs();
+        device_watch::matches(&names, &self.names_in_use(), &outputs)
+            .iter()
+            .any(|(wanted, _)| wanted == name)
+    }
+
+    fn waiting_outputs(&self) -> Vec<String> {
+        let mut names = Vec::new();
+        if let (Some(Some(name)), true) = (&self.chosen, self.slot_1_waits()) {
+            names.push(name.clone());
+        }
+        for slot in &self.ltc_slots {
+            if matches!(slot.state, LtcSlotState::Lost | LtcSlotState::Failed) {
+                names.extend(slot.wanted.as_ref().map(|w| w.device.clone()));
             }
         }
+        names
+    }
+
+    fn names_in_use(&self) -> Vec<String> {
+        let ltc = self
+            .ltc_slots
+            .iter()
+            .filter_map(|slot| slot.out.as_ref().map(|out| out.opened.info.name.clone()));
+        self.output_name().into_iter().chain(ltc).collect()
     }
 
     fn configure_ltc(&mut self, index: usize) {
@@ -2295,27 +2408,24 @@ impl Control {
             let slot = &mut self.ltc_slots[index];
             if let Some(out) = &mut slot.out {
                 let health = &out.opened.health;
-                if health.lost().is_some() || out.watch.check(health.callbacks(), now) {
+                let again = slot.invalidated_at.is_some_and(|at| now < at + WATCH_EVERY);
+                if health.invalidated().is_some() && !again {
+                    slot.invalidated_at = Some(now);
+                    let name = out.opened.info.name.clone();
+                    slot.out = None;
+                    self.open_ltc_as(index, Some(&name));
+                    changed = true;
+                } else if health.invalidated().is_some()
+                    || health.lost().is_some()
+                    || out.watch.check(health.callbacks(), now)
+                {
                     slot.out = None;
                     slot.state = LtcSlotState::Lost;
-                    slot.retry = true;
-                    self.ltc_retry_at.get_or_insert(now + LTC_RETRY);
                     changed = true;
                 }
             }
             if self.ltc_slots[index].unsent {
                 self.configure_ltc(index);
-            }
-        }
-        if self.ltc_retry_at.is_some_and(|at| at <= now) {
-            self.ltc_retry_at = None;
-            let mut listed = None;
-            for index in 0..MAX_LTC_SLOTS {
-                if self.ltc_slots[index].retry {
-                    let before = self.ltc_slots[index].state.clone();
-                    self.open_ltc(index, &mut listed);
-                    changed |= self.ltc_slots[index].state != before;
-                }
             }
         }
         if changed {
@@ -2425,10 +2535,14 @@ impl Control {
                 (Err(problem), _) => self.device_problem = Some(problem),
             }
         }
+        let failed = opened.is_none();
         match opened {
             Some((device, link, rate)) => {
                 self.close_output();
                 self.device_problem = None;
+                self.music_slot.state = MusicSlotState::Running;
+                self.music_slot.last_channels = Some(device.info.channels);
+                self.held_found = None;
                 self.install(Some(Output::Device(device)), link, rate, kept);
             }
             // A device that would not open leaves the silent clock running as it was.
@@ -2438,10 +2552,15 @@ impl Control {
             }
             None => {}
         }
+        if failed {
+            if let Some(chosen) = self.chosen.clone() {
+                let problem = self.device_problem.clone().filter(|_| target.is_some());
+                self.music_slot.state = self.slot_1_state(chosen.as_deref(), problem.as_ref());
+            }
+        }
         // Already reopened by install when the music moved; otherwise back on their device.
-        let mut listed = None;
         for index in freed {
-            self.open_ltc(index, &mut listed);
+            self.open_ltc(index);
         }
         self.publish_status();
     }
@@ -2518,10 +2637,9 @@ impl Control {
         }
         self.settled_at = self.commands_sent + self.backlog.len() as u64;
         // The LTC devices follow the music device's clock: this one's, from now on.
-        let mut listed = None;
         for index in 0..MAX_LTC_SLOTS {
             self.ltc_slots[index].out = None;
-            self.open_ltc(index, &mut listed);
+            self.open_ltc(index);
         }
         self.feed_senders();
     }
@@ -3363,6 +3481,7 @@ impl Control {
     }
 
     fn publish_status(&mut self) {
+        self.update_watch();
         // Before the check below: a new device can leave the status as it was.
         self.publish_meters();
         let mut status = self.status.clone();
@@ -3380,6 +3499,7 @@ impl Control {
         status.timecode_in = self.timecode_in.clone();
         status.osc = self.osc_status();
         status.ltc_slots = self.ltc_status();
+        status.music_slot = self.music_slot.clone();
         status.underruns = self.public.streams.underruns();
         status.preparing = self
             .preparing
@@ -3469,9 +3589,27 @@ impl Control {
             }
             _ => {}
         }
-        if let Some(why) = self.device_gone() {
+        let invalidated = self.device_invalidated();
+        if let Some(why) = invalidated.clone().filter(|_| self.reopen_now()) {
+            // Opened again at once; System default may be another device now.
+            let target = match &self.chosen {
+                Some(None) => None,
+                _ => self.output_name(),
+            };
+            self.reopen(Some(target));
+            if !matches!(self.output, Some(Output::Device(_))) {
+                self.device_problem = Some(Problem::DeviceLost(why));
+                self.publish_status();
+            }
+        } else if let Some(why) = invalidated.or_else(|| self.device_gone()) {
             self.reopen(None);
             self.device_problem = Some(Problem::DeviceLost(why));
+            self.publish_status();
+        }
+        if self.held_found.is_some() && !self.busy() {
+            if let Some(found) = self.held_found.take().filter(|_| self.slot_1_waits()) {
+                self.slot_1_found(found);
+            }
             self.publish_status();
         }
         self.ltc_tick();
@@ -3648,7 +3786,16 @@ impl Control {
         let Some(chosen) = self.chosen.clone() else {
             return false;
         };
-        self.reopen(Some(chosen));
+        // The watch may have found it under another name.
+        let target = match &self.held_found {
+            Some(Found {
+                kind: Kind::Output,
+                device,
+                ..
+            }) => Some(device.clone()),
+            _ => chosen,
+        };
+        self.reopen(Some(target));
         true
     }
 
@@ -3687,6 +3834,113 @@ impl Control {
         self.waiting_play = None;
         self.send(Command::Pause { seq });
         self.jump(position, false);
+    }
+
+    /// Invalidated again within a second: lost instead, and found by the watch.
+    fn reopen_now(&mut self) -> bool {
+        let now = Instant::now();
+        let again = self.invalidated_at.is_some_and(|at| now < at + WATCH_EVERY);
+        self.invalidated_at = Some(now);
+        !again
+    }
+
+    fn device_invalidated(&self) -> Option<String> {
+        match &self.output {
+            Some(Output::Device(device)) => device.health.invalidated(),
+            _ => None,
+        }
+    }
+
+    /// Running on the silent clock where a new device would stop it: T2 lifts this.
+    fn busy(&self) -> bool {
+        self.playing() || self.driver == Driver::Chase
+    }
+
+    fn slot_1_waits(&self) -> bool {
+        self.music_slot.state != MusicSlotState::Running
+    }
+
+    fn slot_1_state(&self, name: Option<&str>, problem: Option<&Problem>) -> MusicSlotState {
+        match name {
+            Some(name) if self.listed(name, problem) => MusicSlotState::Failed,
+            Some(_) => MusicSlotState::NotConnected,
+            None if matches!(problem, Some(Problem::NoDevice)) => MusicSlotState::NoDevice,
+            None if self.devices.outputs().is_empty() => MusicSlotState::NoDevice,
+            None => MusicSlotState::Failed,
+        }
+    }
+
+    fn device_found(&mut self, found: Found) {
+        // A name is told once: what still fails is asked for again.
+        self.watch_sent = None;
+        match found.kind {
+            Kind::Output
+                if self.slot_1_waits()
+                    && matches!(&self.chosen, Some(Some(name)) if *name == found.wanted) =>
+            {
+                self.slot_1_found(found)
+            }
+            Kind::Output => {
+                for index in 0..MAX_LTC_SLOTS {
+                    let slot = &self.ltc_slots[index];
+                    let waits = matches!(slot.state, LtcSlotState::Lost | LtcSlotState::Failed);
+                    if waits
+                        && slot
+                            .wanted
+                            .as_ref()
+                            .is_some_and(|w| w.device == found.wanted)
+                    {
+                        self.open_ltc_as(index, Some(&found.device));
+                    }
+                }
+            }
+            Kind::DefaultOutput if self.slot_1_waits() && self.chosen == Some(None) => {
+                self.slot_1_found(found)
+            }
+            Kind::DefaultOutput | Kind::Input => {}
+        }
+        self.publish_status();
+    }
+
+    fn slot_1_found(&mut self, found: Found) {
+        if self.busy() {
+            self.held_found = Some(found);
+            return;
+        }
+        let target = match found.kind {
+            Kind::DefaultOutput => None,
+            Kind::Output | Kind::Input => Some(found.device),
+        };
+        self.reopen(Some(target));
+    }
+
+    fn update_watch(&mut self) {
+        let mut wanted = device_watch::Wanted {
+            outputs_in_use: self.names_in_use(),
+            ..device_watch::Wanted::default()
+        };
+        wanted.outputs = self.waiting_outputs();
+        if let (Some(_), Some(Some(name))) = (&self.held_found, &self.chosen) {
+            wanted.outputs.retain(|other| other != name);
+        }
+        // Kept for slot 1, so no twin's name takes it meanwhile.
+        if let Some(Found {
+            kind: Kind::Output,
+            device,
+            ..
+        }) = &self.held_found
+        {
+            wanted.outputs_in_use.push(device.clone());
+        }
+        wanted.default_output =
+            self.held_found.is_none() && self.slot_1_waits() && self.chosen == Some(None);
+        if self.watch_sent.as_ref() == Some(&wanted) {
+            return;
+        }
+        if let Some(watch) = &self.device_watch {
+            watch.want(wanted.clone());
+        }
+        self.watch_sent = Some(wanted);
     }
 
     fn device_gone(&mut self) -> Option<String> {

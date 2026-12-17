@@ -11,7 +11,8 @@ use cpal::{
 };
 
 pub(crate) use crate::device_watch::unique_names;
-use crate::engine::{DeviceInfo, OpenDevice, Problem};
+use crate::device_watch::{CpalNames, DeviceNames};
+use crate::engine::{no_device_named, DeviceInfo, OpenDevice, Problem};
 use crate::ltc_out::LtcRenderer;
 use crate::outputs::{Devices, Health, Opened, Renderer};
 use crate::route::MAX_CHANNELS;
@@ -184,9 +185,10 @@ fn build<T: SizedSample + FromSample<f32>, R: Render>(
         },
         move |error| match error.kind() {
             ErrorKind::Xrun => health.xrun(),
-            ErrorKind::DeviceNotAvailable
-            | ErrorKind::HostUnavailable
-            | ErrorKind::StreamInvalidated => health.lose(error.to_string()),
+            ErrorKind::DeviceNotAvailable | ErrorKind::HostUnavailable => {
+                health.lose(error.to_string())
+            }
+            ErrorKind::StreamInvalidated => health.invalidate(error.to_string()),
             // Running without real-time priority, or rerouted to the new default: still playing.
             _ => {}
         },
@@ -238,6 +240,18 @@ impl Devices for Cpal {
     ) -> Result<Opened, Problem> {
         open_with(Some(name), epoch, make)
     }
+
+    fn outputs(&self) -> Vec<(String, Option<String>)> {
+        CpalNames.outputs()
+    }
+
+    fn inputs(&self) -> Vec<(String, Option<String>)> {
+        CpalNames.inputs()
+    }
+
+    fn default_output(&self) -> Option<String> {
+        CpalNames.default_output()
+    }
 }
 
 fn open_with<R: Render>(
@@ -271,7 +285,7 @@ fn open_with<R: Render>(
             devices
                 .into_iter()
                 .find(|(_, label)| label == name)
-                .ok_or_else(|| Problem::DeviceOpen(format!("no output device is named {name}")))?
+                .ok_or_else(|| no_device_named(name))?
         }
     };
     let open_error = |error: cpal::Error| Problem::DeviceOpen(error.to_string());
