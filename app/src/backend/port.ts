@@ -189,6 +189,18 @@ export const DEFAULT_LTC_SLOT: LtcSlotSetting = { enabled: false, device: null, 
 /** Two slots whatever was read: a missing or damaged one goes back to its own default. */
 export function normalizeLtcSlots(raw: unknown): LtcSlotSetting[] {
   const list = Array.isArray(raw) ? raw : [];
+  const slots = readLtcSlots(list);
+  // Two slots on one device would open it twice; the later one waits, off, as the shell reads it.
+  return slots.map((slot, index) =>
+    slot.enabled &&
+    slot.device !== null &&
+    slots.slice(0, index).some((one) => one.enabled && one.device === slot.device)
+      ? { ...slot, enabled: false }
+      : slot,
+  );
+}
+
+function readLtcSlots(list: readonly unknown[]): LtcSlotSetting[] {
   return Array.from({ length: LTC_SLOT_COUNT }, (_, index) => {
     const slot: unknown = list[index];
     const found =

@@ -129,6 +129,22 @@ test("turning a slot on and choosing its device are saved on that slot only", as
   expect(saved().ltcSlots[1]?.device).toBeNull();
 });
 
+test("a device the other LTC slot uses cannot be chosen, until that slot moves", async () => {
+  const { dialog, user } = await openAudio([{ enabled: true, device: "Focusrite 2i2" }]);
+  const option = (n: 2 | 3, name: string) =>
+    [...select(dialog, `Slot ${n} device`).options].find((one) => one.value === name);
+  expect(option(3, "Focusrite 2i2")?.disabled).toBe(true);
+  expect(option(3, "Focusrite 2i2")?.textContent).toBe("Focusrite 2i2 (used by slot 2)");
+  // The music device stays a choice: it becomes "Same device as slot 1".
+  expect(option(3, "Scarlett 4i4")?.disabled).toBe(false);
+  expect(option(2, "Focusrite 2i2")?.disabled).toBe(false);
+  await user.selectOptions(select(dialog, "Slot 2 device"), "Behringer 8");
+  expect(option(3, "Focusrite 2i2")?.disabled).toBe(false);
+  expect(option(3, "Behringer 8")?.disabled).toBe(true);
+  await user.selectOptions(select(dialog, "Slot 3 device"), "Focusrite 2i2");
+  expect(saved().ltcSlots[1]?.device).toBe("Focusrite 2i2");
+});
+
 test("the channels of slot 2 offer only Mute and LTC, all muted at first", async () => {
   const { dialog, user } = await openAudio([{ enabled: true, device: "Behringer 8" }]);
   const rows = dialog.getByRole("group", { name: "Slot 2" });

@@ -77,7 +77,21 @@ test("settings from before the LTC slots get two slots that are off", () => {
 test("there are always two slots: one is filled in, a third is cut", () => {
   const first = { enabled: true, device: "Scarlett", delayMs: 12 };
   expect(normalizeLtcSlots([first])).toEqual([first, OFF]);
-  expect(normalizeLtcSlots([first, first, { ...first, device: "Third" }])).toEqual([first, first]);
+  expect(normalizeLtcSlots([first, { ...first, device: "Second" }, first])).toEqual([
+    first,
+    { ...first, device: "Second" },
+  ]);
+});
+
+test("two slots on one device: the later is turned off, keeping its device and delay", () => {
+  const first = { enabled: true, device: "X", delayMs: 12 };
+  const later = { enabled: true, device: "X", delayMs: -4 };
+  expect(normalizeLtcSlots([first, later])).toEqual([first, { ...later, enabled: false }]);
+  // Only two that are both on clash, as the shell reads them.
+  const off = { ...first, enabled: false };
+  expect(normalizeLtcSlots([off, later])).toEqual([off, later]);
+  const other = { enabled: true, device: "Y", delayMs: 0 };
+  expect(normalizeLtcSlots([first, other])).toEqual([first, other]);
 });
 
 test.each([
