@@ -121,10 +121,10 @@ test("optional columns follow the settings, in the settings' order", async () =>
 test("the default columns fit their headers and type names, and the side panel", async () => {
   const { grid } = await showList([["a", 30]]);
   const template = grid.style.getPropertyValue("--cue-columns");
-  expect(template).toBe("90px 36px 72px minmax(64px, 1fr) 40px 56px");
+  expect(template).toBe("90px 36px 72px minmax(48px, 1fr) 40px 56px");
   const widths = [...template.matchAll(/(\d+)px/g)].map((match) => Number(match[1]));
-  // The side column is 360px, less its 1px border.
-  expect(widths.reduce((sum, width) => sum + width, 0)).toBeLessThanOrEqual(359);
+  // The side column is 360px, less its 1px border and a 17px scrollbar, as on Windows.
+  expect(widths.reduce((sum, width) => sum + width, 0)).toBeLessThanOrEqual(342);
   // The widths count on 4px of padding each side.
   const css = readFileSync(resolve(process.cwd(), "src/panels/cueList.css"), "utf8");
   for (const rule of [".cue-list-header {", ".cue-list-cell {"]) {
@@ -137,7 +137,7 @@ test("the TRIGDELAY header fits its column", async () => {
   const { grid } = await showList([["a", 30]]);
   await act(() => updateSection("cues", { columns: [{ id: "trigger", shown: true }] }));
   expect(grid.style.getPropertyValue("--cue-columns")).toBe(
-    "90px 72px minmax(64px, 1fr) 72px 76px",
+    "90px 72px minmax(48px, 1fr) 72px 76px",
   );
 });
 

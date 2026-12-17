@@ -59,8 +59,8 @@ const DEFAULT_WIDTHS: Record<SizedColumn, number> = {
   osc: 140,
   command: 100,
 };
-// All columns at their default widths fit the side panel.
-const LABEL_MIN_WIDTH = 64;
+// The default columns fit the side panel even beside a 17px scrollbar.
+const LABEL_MIN_WIDTH = 48;
 const ROW_HEIGHTS = { small: 22, medium: 28, large: 36 } as const;
 // Rows drawn beyond the viewport so a quick scroll does not show blanks.
 const OVERSCAN = 10;
