@@ -1,6 +1,6 @@
 # Đối chiếu với CuePoints V2: vỏ ứng dụng
 
-Phạm vi: các màn hình của kế hoạch 3 (`docs/superpowers/plans/2026-12-15-app-shell-and-project.md`), làm mới ngày 2026-12-17 cho các kế hoạch 5 đến 7 (phát âm thanh, timecode ra, chạy show), rồi cho các kế hoạch 9 đến 13 (timecode vào, OSC, nhiều thiết bị âm thanh, video). Nguồn là tài liệu công khai của CuePoints, đọc ngày 2026-12-15, mô tả lại bằng lời của dự án. "Không nêu" nghĩa là các trang đã đọc không nói tới.
+Phạm vi: các màn hình của kế hoạch 3 (`docs/superpowers/plans/2026-12-15-app-shell-and-project.md`), làm mới ngày 2026-12-17 cho các kế hoạch 5 đến 7 (phát âm thanh, timecode ra, chạy show), rồi cho các kế hoạch 9 đến 13 (timecode vào, OSC, nhiều thiết bị âm thanh, video), kế hoạch 14 (vòng lặp A–B) và kế hoạch 15 (đồng hồ mức). Nguồn là tài liệu công khai của CuePoints, đọc ngày 2026-12-15, mô tả lại bằng lời của dự án. "Không nêu" nghĩa là các trang đã đọc không nói tới.
 
 Trạng thái: `giống`, `khác có chủ ý`, `giả định` (họ không nêu, Cuebo tự chọn; ghi ở `docs/known-differences.md`), `về sau` (giai đoạn ở `docs/roadmap.md`; nếu roadmap chưa xếp thì ghi là chưa xếp). Các dòng từng ghi `kế hoạch 4` đã cập nhật theo bản đã xây ngày 2026-12-16; chi tiết ở `docs/parity/cue.md`.
 
@@ -98,6 +98,7 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Vòng lặp A–B | Có [playback] | Có (kế hoạch 14): `[` đặt A, `]` đặt B ở đầu khung hình tại kim phát, `\` hay nút ở thanh dưới bật tắt; dải trên thước, kéo mép để dời. Nhảy B về A đúng mẫu, LTC, MTC, Art-Net nhảy theo. Mỗi track một vòng, chỉ trong phiên, không lưu vào file. Show Mode và Chase tắt và khóa vòng lặp | giả định |
 | Âm lượng (chỉ nhạc, không đụng timecode) | Có [playback] | Có, thanh trượt OUT từ -60 dB (tắt) đến 0 dB; không đổi mức LTC | giống |
 | Mức LTC và tắt tiếng LTC trên thanh dưới | Không nêu | Thanh trượt LTC từ -40 đến 0 dB (mặc định -18) và nút Mute LTC | giả định |
+| Đồng hồ mức của các kênh ra | Không nêu trong các trang đã đọc | Có (kế hoạch 15, chưa thử máy thật): mức đỉnh từng kênh ra sau định tuyến, thang -60 đến 0 dBFS, vạch -18, -6, 0, giữ đỉnh 1,5 s, tụt 20 dB/s, đèn cắt ở 0 dBFS giữ tới khi nhấp. Thanh dưới có dải gọn cho khe 1; Settings > Audio Output có dải đủ kênh cho mỗi khe đang bật. Không có thiết bị thì vẽ mờ, ghi "No device". Không đo đầu vào, không LUFS | giả định |
 | Hết track thì làm gì | Không nêu | Ba lựa chọn: dừng, phát track kế không hụt, hoặc chuyển sang track kế rồi chờ; đặt chung hoặc riêng từng track; mặc định dừng | giả định |
 | Show Mode: khóa mọi thao tác sửa khi chạy show | Không nêu (tài liệu công khai của họ không có chế độ này) | Nút khóa trên thanh dưới; còn phát, tìm vị trí, đi tới cue, đổi track, lưu; tắt hoặc thoát khi đang phát thì hỏi; mặc định tắt, không lưu | khác có chủ ý |
 | Thời gian đã qua và còn lại | Không nêu bằng lời | Có, `m:ss` | giả định |

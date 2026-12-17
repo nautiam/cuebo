@@ -55,6 +55,8 @@ class EngineBackend extends MemoryBackend {
     onOscCommand: () => () => {},
     setTracks: () => {},
     setLoop: async () => {},
+    watchMeters: async () => {},
+    onMeters: () => () => {},
   };
 }
 

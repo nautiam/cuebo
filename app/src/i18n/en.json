@@ -776,5 +776,18 @@
   "videoWindow": {
     "none": "No video for this track",
     "next": "{{label}} in {{time}}"
+  },
+  "meters": {
+    "slot": "Levels of slot {{n}}",
+    "channel": "Channel {{n}}, {{name}}",
+    "noDevice": "No device",
+    "clip": "Channel {{n}} clipped: click to clear",
+    "sources": {
+      "mute": "Mute",
+      "left": "Left",
+      "right": "Right",
+      "mono": "Mono",
+      "ltc": "LTC"
+    }
   }
 }

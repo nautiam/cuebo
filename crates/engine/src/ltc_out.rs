@@ -9,6 +9,7 @@ use ringbuf::{HeapCons, HeapProd, HeapRb};
 use timecode::ltc::{dbfs_to_amplitude, render_ltc, DEFAULT_LTC_LEVEL_DBFS};
 use timecode::{frame_at_sample, sample_at_frame, FrameRate};
 
+use crate::meter::Meter;
 use crate::route::{ChannelSource, MAX_CHANNELS};
 use crate::timemap::{Anchor, Smoother, TimeMap};
 
@@ -151,6 +152,7 @@ pub struct LtcRenderer {
     lines: u64,
     counter: Option<Counter>,
     scratch: Box<[f32]>,
+    meter: Option<Arc<Meter>>,
 }
 
 pub fn ltc_out(map: Arc<TimeMap>, sample_rate: u32, channels: usize) -> (LtcControl, LtcRenderer) {
@@ -172,6 +174,7 @@ pub fn ltc_out(map: Arc<TimeMap>, sample_rate: u32, channels: usize) -> (LtcCont
         lines: 0,
         counter: None,
         scratch: vec![0.0; SCRATCH].into_boxed_slice(),
+        meter: None,
     };
     (LtcControl { commands }, renderer)
 }
@@ -188,9 +191,21 @@ fn frame_edge(position: i64, rate: FrameRate, sample_rate: u32) -> i64 {
 }
 
 impl LtcRenderer {
+    /// What reaches each output channel is noted here, after the LTC is written.
+    pub fn set_meter(&mut self, meter: Arc<Meter>) {
+        self.meter = Some(meter);
+    }
+
     /// `out` is interleaved; `heard_at` is when its first frame reaches the listener, in
     /// nanoseconds from the engine's epoch.
     pub fn render(&mut self, out: &mut [f32], heard_at: u64) {
+        self.write_ltc(out, heard_at);
+        if let Some(meter) = &self.meter {
+            meter.note_block(out, self.channels);
+        }
+    }
+
+    fn write_ltc(&mut self, out: &mut [f32], heard_at: u64) {
         while let Some(command) = self.commands.try_pop() {
             match command {
                 LtcCommand::Feed(feed) => self.feed = Some(feed),

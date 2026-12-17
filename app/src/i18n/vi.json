@@ -776,5 +776,18 @@
   "videoWindow": {
     "none": "Track này không có video",
     "next": "{{label}} sau {{time}}"
+  },
+  "meters": {
+    "slot": "Mức của khe {{n}}",
+    "channel": "Kênh {{n}}, {{name}}",
+    "noDevice": "Không có thiết bị",
+    "clip": "Kênh {{n}} bị cắt: nhấp để xóa",
+    "sources": {
+      "mute": "Tắt",
+      "left": "Trái",
+      "right": "Phải",
+      "mono": "Mono",
+      "ltc": "LTC"
+    }
   }
 }
