@@ -13,7 +13,7 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { EngineLevels } from "../backend/port";
 import { useDocument } from "../document/store";
@@ -43,6 +43,7 @@ export function TransportBar() {
   const returnToStart = useSettings((state) => state.settings.returnToStartOnStop);
   const showMode = useShowMode((state) => state.on);
   const looping = useLoops((state) => (trackId ? loopPlays(state, trackId) : false));
+  const preparing = usePreparing(trackId);
 
   const first = timing ? -timing.preRollSamples : 0;
   const last = timing?.frames ?? 0;
@@ -95,9 +96,9 @@ export function TransportBar() {
           type="button"
           className="transport-play"
           aria-label={playLabel}
-          title={chasing ? playLabel : undefined}
+          title={chasing ? playLabel : (preparing ?? undefined)}
           // Stopping a chase is never refused for want of audio: the engine is moving the playhead.
-          disabled={last === 0 && !chasing}
+          disabled={(last === 0 || (preparing !== null && !playing)) && !chasing}
           onPointerDown={() => {
             pausePressed.current = playing;
           }}
@@ -190,6 +191,12 @@ export function TransportBar() {
       <Levels />
       <MusicMeter />
       <EngineNotice engine={engine} />
+      {preparing ? (
+        <span className="transport-notice" data-testid="preparing-notice">
+          {preparing}
+        </span>
+      ) : null}
+      <UnderrunNotice />
       <LtcSlotNotice />
       <TimecodeInNotice />
     </>
@@ -205,6 +212,52 @@ function MusicMeter() {
     [device, routes],
   );
   return <MeterStrip slot={1} routing={routing} compact />;
+}
+
+function usePreparing(trackId: string | null): string | null {
+  const { t } = useTranslation();
+  const progress = useEngineStatus((state) => {
+    const preparing = state.status?.preparing;
+    return preparing && preparing.trackId === trackId ? preparing.progress : null;
+  });
+  if (progress === null) return null;
+  const percent = Math.min(100, Math.max(0, Math.floor(progress * 100)));
+  return t("transport.preparing", { percent });
+}
+
+const UNDERRUN_NOTICE_MS = 5000;
+
+// Quiet, with no alert role: it says what happened, and the show goes on.
+function UnderrunNotice() {
+  const { t } = useTranslation();
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    // The count runs from when the device opened; only a rise the page sees is news.
+    let last = useEngineStatus.getState().status?.underruns ?? null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = useEngineStatus.subscribe(({ status }) => {
+      // A new engine starts a new count: its first word is not news either.
+      if (!status) last = null;
+      const count = status?.underruns;
+      if (count === undefined) return;
+      const grew = last !== null && count > last;
+      last = count;
+      if (!grew) return;
+      setShown(true);
+      clearTimeout(timer);
+      timer = setTimeout(() => setShown(false), UNDERRUN_NOTICE_MS);
+    });
+    return () => {
+      stop();
+      clearTimeout(timer);
+    };
+  }, []);
+  if (!shown) return null;
+  return (
+    <span className="transport-notice" data-testid="underrun-notice">
+      {t("transport.underrun")}
+    </span>
+  );
 }
 
 const NOTICES = {
