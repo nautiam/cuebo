@@ -94,7 +94,7 @@ pub fn analyze(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ltc::tests::{music_left_ltc_right, starts_at_one_hour, SINE_AMPLITUDE};
+    use crate::ltc::tests::{music_left_ltc_right, SINE_AMPLITUDE};
     use timecode::ltc::scan::MeasuredRate;
     use timecode::FrameRate;
 
@@ -105,7 +105,8 @@ mod tests {
         assert_eq!(info.channels, 2);
         let hint = hint.expect("a hint");
         assert_eq!(hint.channel, 1);
-        assert!(starts_at_one_hour(hint.first), "{}", hint.first);
+        // The first decoded frame is 01:00:00:01; the file itself starts at 01:00:00:00.
+        assert_eq!(hint.at_sample_zero, Some(90_000));
         assert!(!hint.drop_frame);
         assert_eq!(hint.rate, MeasuredRate::Known(FrameRate::F25));
         assert!(hint.fps_milli.abs_diff(25_000) <= 1, "{}", hint.fps_milli);

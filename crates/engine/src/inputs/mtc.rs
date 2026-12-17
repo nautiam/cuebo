@@ -90,13 +90,57 @@ pub fn open_mtc(port: Option<&str>) -> Result<Box<dyn TimecodeSource>, InputProb
         }
     }
     .map_err(|_| InputProblem::InputDevice)?;
+    let problem = super::ProblemFlag::default();
+    let stop = Arc::new(AtomicBool::new(false));
+    // midir says nothing when a port goes away, so a named port is looked for once a second.
+    let watcher = port.map(str::to_string).and_then(|name| {
+        let (problem, stop) = (problem.clone(), stop.clone());
+        std::thread::Builder::new()
+            .name("cuebo-mtc-watch".into())
+            .spawn(move || watch(&name, &problem, &stop, port_listed))
+            .ok()
+    });
     Ok(Box::new(super::Fed::new(
         received,
-        super::ProblemFlag::default(),
-        Arc::new(AtomicBool::new(false)),
-        None,
+        problem,
+        stop,
+        watcher,
         Some(Box::new(connection)),
     )))
+}
+
+const WATCH_EVERY: Duration = Duration::from_secs(1);
+const WATCH_STEP: Duration = Duration::from_millis(50);
+
+fn watch(
+    name: &str,
+    problem: &super::ProblemFlag,
+    stop: &std::sync::atomic::AtomicBool,
+    listed: impl Fn(&str) -> bool,
+) {
+    use std::sync::atomic::Ordering;
+    let mut since = Instant::now();
+    while !stop.load(Ordering::Relaxed) {
+        std::thread::sleep(WATCH_STEP);
+        if since.elapsed() < WATCH_EVERY {
+            continue;
+        }
+        since = Instant::now();
+        if !listed(name) {
+            problem.set(InputProblem::InputDevice);
+            return;
+        }
+    }
+}
+
+#[cfg(feature = "audio")]
+fn port_listed(name: &str) -> bool {
+    midir::MidiInput::new(VIRTUAL_INPUT_NAME).is_ok_and(|input| {
+        input
+            .ports()
+            .iter()
+            .any(|port| input.port_name(port).is_ok_and(|found| found == name))
+    })
 }
 
 #[cfg(not(feature = "audio"))]
@@ -215,6 +259,37 @@ mod tests {
         source.poll(&mut found);
         assert!(found.is_empty());
         assert_eq!(source.problem(), None);
+    }
+
+    #[test]
+    fn a_port_that_goes_away_is_noticed_within_two_seconds() {
+        use std::sync::atomic::Ordering;
+        let problem = crate::inputs::ProblemFlag::default();
+        let stop = Arc::new(AtomicBool::new(false));
+        let present = Arc::new(AtomicBool::new(true));
+        let watcher = {
+            let (problem, stop, present) = (problem.clone(), stop.clone(), present.clone());
+            std::thread::spawn(move || {
+                watch("Desk", &problem, &stop, |_| present.load(Ordering::Relaxed))
+            })
+        };
+        std::thread::sleep(Duration::from_millis(1300));
+        assert_eq!(problem.get(), None);
+        present.store(false, Ordering::Relaxed);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while problem.get().is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(problem.get(), Some(InputProblem::InputDevice));
+        watcher.join().unwrap();
+    }
+
+    #[test]
+    fn a_stopped_watcher_ends_without_a_problem() {
+        let problem = crate::inputs::ProblemFlag::default();
+        let stop = Arc::new(AtomicBool::new(true));
+        watch("Desk", &problem, &stop, |_| false);
+        assert_eq!(problem.get(), None);
     }
 
     #[test]

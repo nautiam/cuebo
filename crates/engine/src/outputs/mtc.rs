@@ -5,7 +5,7 @@ use std::time::Instant;
 use timecode::mtc::{mtc_full_frame, mtc_quarter_frame, quarter_frame_at_sample};
 use timecode::{frame_at_sample, wrap_frame, FrameRate, Timecode};
 
-use super::sender::{Schedule, TimecodeSender};
+use super::sender::{Schedule, TimecodeSender, Timecoded};
 
 /// The port made on macOS and Linux when no port is chosen.
 pub const VIRTUAL_PORT_NAME: &str = "Cuebo";
@@ -99,17 +99,24 @@ impl MtcMessage {
 impl Schedule for MtcSchedule {
     type Packet = MtcMessage;
 
-    fn for_track(rate: FrameRate, engine_rate: u32, origin_frame: u64, offset_frames: i32) -> Self {
+    type Track = Timecoded;
+
+    fn for_track(&(rate, origin_frame): &Timecoded, engine_rate: u32, offset_frames: i32) -> Self {
         MtcSchedule::new(rate, engine_rate, origin_frame, offset_frames)
     }
 
-    fn locate_packet(&mut self, position: i64) -> MtcMessage {
-        MtcMessage::Full(self.locate(position))
+    fn locate_packet(
+        &mut self,
+        position: i64,
+        _began: i64,
+        _from: Option<i64>,
+    ) -> Option<MtcMessage> {
+        Some(MtcMessage::Full(self.locate(position)))
     }
 
-    fn next_packet(&mut self) -> (i64, MtcMessage) {
+    fn next_packet(&mut self) -> Option<(i64, MtcMessage)> {
         let (position, message) = self.next();
-        (position, MtcMessage::Quarter(message))
+        Some((position, MtcMessage::Quarter(message)))
     }
 }
 

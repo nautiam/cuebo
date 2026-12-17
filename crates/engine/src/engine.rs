@@ -2,7 +2,7 @@
 //! music is decoded on threads of its own; what the transport does comes back as events.
 
 use std::any::Any;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -23,6 +23,10 @@ use crate::media::{load_media, Media, MediaError, MediaInfo};
 use crate::outputs::artnet::{self, ArtnetConfig, PacketSink};
 use crate::outputs::mtc::{self, MidiSink, MtcConfig};
 use crate::outputs::net;
+use crate::outputs::osc::{
+    self, Counts, OscDestination, OscEvent, OscOutState, OscOutStatus, OscSink, OscTrack,
+    MAX_OSC_DESTINATIONS, MAX_OSC_OFFSET_MS, MAX_OSC_PACKET,
+};
 use crate::outputs::sender::{Feed, TimecodeSender};
 use crate::route::{ChannelSource, MAX_CHANNELS};
 use crate::silent::{Silent, SILENT_CHANNELS, SILENT_RATE};
@@ -147,6 +151,8 @@ pub struct EngineStatus {
     pub artnet: OutputState,
     pub virtual_midi: bool,
     pub timecode_in: Option<TimecodeInStatus>,
+    /// One for each OSC destination.
+    pub osc: Vec<OscOutStatus>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -528,7 +534,11 @@ enum Message {
     Next(Option<TrackSpec>, EndAction),
     Mtc(MtcConfig, Option<Box<dyn MidiSink>>),
     Artnet(ArtnetConfig, Option<Box<dyn PacketSink>>),
+    Osc(OscSetup, Option<Box<dyn OscSink>>),
+    OscEvents(String, Vec<OscEvent>),
     TimecodeIn(Option<ChaseSetup>),
+    ChaseSettings(ChaseConfig, ChaseMode),
+    CloseTimecodeIn(Sender<()>),
     StopChasing,
     Tracks(Vec<TrackSpec>),
     Loaded {
@@ -536,6 +546,18 @@ enum Message {
         result: Result<(Media, MediaInfo), MediaError>,
     },
     Shutdown,
+}
+
+struct OscSetup {
+    enabled: bool,
+    muted: bool,
+    destinations: Vec<OscDestination>,
+}
+
+struct OscOut {
+    sender: TimecodeSender<OscTrack>,
+    counts: Arc<[Counts]>,
+    opened: Vec<bool>,
 }
 
 pub type ChaseSetup = (Box<dyn TimecodeSource>, ChaseConfig, ChaseMode);
@@ -580,6 +602,7 @@ impl Engine {
             artnet: OutputState::Off,
             virtual_midi: cfg!(all(unix, feature = "audio")),
             timecode_in: None,
+            osc: Vec::new(),
         };
         let public = Arc::new(Public {
             state: Mutex::new(TransportState {
@@ -704,9 +727,53 @@ impl Engine {
         self.send(Message::Artnet(config, Some(sink)));
     }
 
+    /// The OSC of one track's cues, in the track's own samples; replaces what it had.
+    pub fn set_osc_events(&self, track_id: &str, events: Vec<OscEvent>) {
+        self.send(Message::OscEvents(track_id.to_string(), events));
+    }
+
+    /// At most `MAX_OSC_DESTINATIONS`; an event names its destination by index.
+    pub fn set_osc(&self, enabled: bool, muted: bool, destinations: Vec<OscDestination>) {
+        let setup = OscSetup {
+            enabled,
+            muted,
+            destinations,
+        };
+        self.send(Message::Osc(setup, None));
+    }
+
+    /// OSC to `sink` instead of the network.
+    #[doc(hidden)]
+    pub fn set_osc_with(
+        &self,
+        enabled: bool,
+        muted: bool,
+        destinations: Vec<OscDestination>,
+        sink: Box<dyn OscSink>,
+    ) {
+        let setup = OscSetup {
+            enabled,
+            muted,
+            destinations,
+        };
+        self.send(Message::Osc(setup, Some(sink)));
+    }
+
     /// `None` turns timecode in off.
     pub fn set_timecode_in(&self, setup: Option<ChaseSetup>) {
         self.send(Message::TimecodeIn(setup));
+    }
+
+    /// A new mode or config for the open source, which stays open.
+    pub fn set_chase(&self, config: ChaseConfig, mode: ChaseMode) {
+        self.send(Message::ChaseSettings(config, mode));
+    }
+
+    /// Turns timecode in off and returns once its source is closed, so its port can be opened again.
+    pub fn close_timecode_in(&self) {
+        let (done, wait) = mpsc::channel();
+        self.send(Message::CloseTimecodeIn(done));
+        let _ = wait.recv();
     }
 
     /// Back to Follow: what Play, Pause and Seek do while chasing.
@@ -932,6 +999,15 @@ struct Control {
     artnet: Option<TimecodeSender>,
     artnet_config: Option<ArtnetConfig>,
     artnet_state: OutputState,
+    osc: Option<OscOut>,
+    osc_enabled: bool,
+    osc_muted: Arc<AtomicBool>,
+    osc_destinations: Vec<OscDestination>,
+    osc_offsets: Arc<[i32]>,
+    osc_events: HashMap<String, Arc<[OscEvent]>>,
+    no_osc_events: Arc<[OscEvent]>,
+    /// Sent and missed, as last published.
+    osc_counted: u64,
     status: EngineStatus,
     chase: Option<Chase>,
     timecode_in: Option<TimecodeInStatus>,
@@ -993,6 +1069,14 @@ impl Control {
             artnet_config: None,
             artnet_state: OutputState::Off,
             mtc_state: OutputState::Off,
+            osc: None,
+            osc_enabled: false,
+            osc_muted: Arc::default(),
+            osc_destinations: Vec::new(),
+            osc_offsets: Arc::new([]),
+            osc_events: HashMap::new(),
+            no_osc_events: Arc::new([]),
+            osc_counted: 0,
             status: parts.status,
             chase: None,
             timecode_in: None,
@@ -1090,7 +1174,10 @@ impl Control {
             Message::Next(spec, end) => self.set_next(spec, end),
             Message::Mtc(config, sink) => self.set_mtc(config, sink),
             Message::Artnet(config, sink) => self.set_artnet(config, sink),
+            Message::Osc(setup, sink) => self.set_osc(setup, sink),
+            Message::OscEvents(track_id, events) => self.set_osc_events(track_id, events),
             Message::TimecodeIn(setup) => {
+                self.stop_chasing();
                 self.chase = setup.map(|(source, config, mode)| Chase::new(source, config, mode));
                 self.driver = match self.chase.as_ref().map(|chase| chase.mode) {
                     Some(ChaseMode::Chase) => Driver::Chase,
@@ -1102,6 +1189,26 @@ impl Control {
                     problem: None,
                 });
                 self.publish_status();
+            }
+            Message::ChaseSettings(config, mode) => {
+                let Some(chase) = &mut self.chase else {
+                    return;
+                };
+                chase.chaser.set_config(config);
+                match mode {
+                    ChaseMode::Follow => self.stop_chasing(),
+                    ChaseMode::Chase => {
+                        chase.mode = mode;
+                        self.driver = Driver::Chase;
+                    }
+                }
+            }
+            Message::CloseTimecodeIn(done) => {
+                self.stop_chasing();
+                self.chase = None;
+                self.timecode_in = None;
+                self.publish_status();
+                let _ = done.send(());
             }
             Message::StopChasing => self.stop_chasing(),
             Message::Tracks(tracks) => self.tracks = tracks,
@@ -1185,10 +1292,133 @@ impl Control {
         self.publish_status();
     }
 
-    /// Tells the timecode senders which audio side and track to follow.
+    fn set_osc(&mut self, mut setup: OscSetup, sink: Option<Box<dyn OscSink>>) {
+        setup.destinations.truncate(MAX_OSC_DESTINATIONS);
+        for destination in &mut setup.destinations {
+            destination.offset_ms = destination
+                .offset_ms
+                .clamp(-MAX_OSC_OFFSET_MS, MAX_OSC_OFFSET_MS);
+        }
+        self.osc_muted.store(setup.muted, Ordering::Relaxed);
+        let place = |destinations: &[OscDestination]| -> Vec<_> {
+            (destinations.iter())
+                .map(|to| (to.target, to.interface))
+                .collect()
+        };
+        // Saving the settings again must not restart what is being sent.
+        let same_place = self.osc.is_some()
+            && setup.enabled
+            && sink.is_none()
+            && place(&self.osc_destinations) == place(&setup.destinations);
+        let offsets: Vec<i32> = setup.destinations.iter().map(|to| to.offset_ms).collect();
+        let moved = *self.osc_offsets != *offsets;
+        if moved {
+            self.osc_offsets = offsets.into();
+        }
+        self.osc_destinations = setup.destinations;
+        self.osc_enabled = setup.enabled;
+        if same_place {
+            if moved {
+                self.feed_osc();
+            }
+            return;
+        }
+        self.osc = None;
+        if setup.enabled && !self.osc_destinations.is_empty() {
+            let (sink, opened): (Box<dyn OscSink>, Vec<bool>) = match sink {
+                Some(sink) => (sink, vec![true; self.osc_destinations.len()]),
+                None => {
+                    let udp = osc::connect(&self.osc_destinations);
+                    let opened = udp.opened();
+                    (Box::new(udp), opened)
+                }
+            };
+            let counts: Arc<[Counts]> = opened.iter().map(|_| Counts::default()).collect();
+            let muted = self.osc_muted.clone();
+            if let Ok(sender) = osc::start_sender(sink, muted, counts.clone(), self.epoch) {
+                self.osc = Some(OscOut {
+                    sender,
+                    counts,
+                    opened,
+                });
+                self.feed_osc();
+            }
+        }
+        self.osc_counted = 0;
+        self.publish_status();
+    }
+
+    fn osc_status(&self) -> Vec<OscOutStatus> {
+        let status = |state| OscOutStatus {
+            state,
+            sent: 0,
+            missed: 0,
+        };
+        (0..self.osc_destinations.len())
+            .map(|index| match &self.osc {
+                // Enabled with nothing running: the sender thread did not start.
+                None if self.osc_enabled => status(OscOutState::Failed),
+                None => status(OscOutState::Off),
+                Some(out) => OscOutStatus {
+                    state: if out.opened[index] {
+                        OscOutState::Sending
+                    } else {
+                        OscOutState::Failed
+                    },
+                    sent: out.counts[index].sent.load(Ordering::Relaxed),
+                    missed: out.counts[index].missed.load(Ordering::Relaxed),
+                },
+            })
+            .collect()
+    }
+
+    fn osc_counted(&self) -> u64 {
+        self.osc.as_ref().map_or(0, |out| {
+            (out.counts.iter())
+                .map(|count| {
+                    count.sent.load(Ordering::Relaxed) + count.missed.load(Ordering::Relaxed)
+                })
+                .sum()
+        })
+    }
+
+    fn set_osc_events(&mut self, track_id: String, mut events: Vec<OscEvent>) {
+        events.retain(|event| event.bytes.len() <= MAX_OSC_PACKET);
+        events.sort_by_key(|event| event.sample);
+        let followed = self.spec.as_ref().is_some_and(|spec| spec.id == track_id)
+            || (self.next.as_ref()).is_some_and(|next| next.spec.id == track_id);
+        if events.is_empty() {
+            self.osc_events.remove(&track_id);
+        } else {
+            self.osc_events.insert(track_id, events.into());
+        }
+        if followed {
+            self.feed_osc();
+        }
+    }
+
+    fn osc_track(&self, spec: &TrackSpec) -> OscTrack {
+        let events = self.osc_events.get(&spec.id);
+        OscTrack {
+            id: spec.id.clone(),
+            sample_rate: spec.sample_rate,
+            events: events.unwrap_or(&self.no_osc_events).clone(),
+            offsets_ms: self.osc_offsets.clone(),
+        }
+    }
+
+    fn feed_osc(&self) {
+        if let Some(out) = &self.osc {
+            out.sender
+                .feed(self.feed_of(0, |spec| self.osc_track(spec)));
+        }
+    }
+
+    /// Tells the timecode and OSC senders which audio side and track to follow.
     fn feed_senders(&self) {
         self.feed_mtc();
         self.feed_artnet();
+        self.feed_osc();
     }
 
     fn feed_artnet(&self) {
@@ -1212,13 +1442,14 @@ impl Control {
     }
 
     fn feed(&self, offset_frames: i32) -> Feed {
+        self.feed_of(offset_frames, |spec| (spec.rate, spec.offset_frames))
+    }
+
+    fn feed_of<T>(&self, offset_frames: i32, track: impl Fn(&TrackSpec) -> T) -> Feed<T> {
         Feed {
             map: self.link.shared.map.clone(),
             engine_rate: self.engine_rate,
-            track: self
-                .spec
-                .as_ref()
-                .map(|spec| (spec.rate, spec.offset_frames)),
+            track: self.spec.as_ref().map(&track),
             offset_frames,
             loads: self.current,
             next: self.next.as_ref().and_then(|next| {
@@ -1229,7 +1460,7 @@ impl Control {
                     spec.sample_rate,
                     self.engine_rate,
                 );
-                Some((spec.rate, spec.offset_frames, from, -pre_roll))
+                Some((track(spec), from, -pre_roll))
             }),
         }
     }
@@ -1935,6 +2166,7 @@ impl Control {
         status.mtc = self.mtc_state.clone();
         status.artnet = self.artnet_state.clone();
         status.timecode_in = self.timecode_in.clone();
+        status.osc = self.osc_status();
         if status == self.status {
             return;
         }
@@ -1989,6 +2221,11 @@ impl Control {
             self.artnet_state = OutputState::Failed(why);
             self.publish_status();
         }
+        let counted = self.osc_counted();
+        if counted != self.osc_counted {
+            self.osc_counted = counted;
+            self.publish_status();
+        }
         if let Some(why) = self.device_gone() {
             self.reopen(None);
             self.device_problem = Some(Problem::DeviceLost(why));
@@ -2001,6 +2238,10 @@ impl Control {
     fn stop_chasing(&mut self) {
         if let Some(chase) = &mut self.chase {
             chase.mode = ChaseMode::Follow;
+        }
+        if self.driver == Driver::Chase {
+            // Only the chase plays while it drives; its play must not come after it.
+            self.waiting_play = None;
         }
         self.driver = Driver::App;
     }
@@ -2129,12 +2370,13 @@ impl Control {
                 self.hold_at(samples);
             }
             ChaseState::NoSignal => {
+                self.waiting_play = None;
                 if self.playing() {
                     let seq = self.sent_seq;
                     self.send(Command::Pause { seq });
                 }
             }
-            ChaseState::Locking => {}
+            ChaseState::Locking => self.waiting_play = None,
         }
     }
 

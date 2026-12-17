@@ -84,7 +84,7 @@ export interface OpenedProject {
 export interface LtcHint {
   /** From 0. */
   channel: number;
-  /** The first timecode seen, as a frame number of the day at `rate`; 0 when there is no `rate`. */
+  /** The timecode at sample 0 of the file, as a frame number of the day at `rate`; 0 without `rate`. */
   frame: number;
   /** null when the speed is not one Cuebo offers. */
   rate: FrameRate | null;
@@ -431,8 +431,7 @@ export interface EngineStatus {
   artnet: OutputStatus;
   /** false on Windows. */
   virtualMidi: boolean;
-  /** Absent from an engine that does not listen for timecode. */
-  timecodeIn?: TimecodeInStatus;
+  timecodeIn: TimecodeInStatus;
   /** Absent from an engine that does not play LTC on devices of its own. */
   ltcSlots?: LtcSlotStatus[];
   /** Absent from an engine that does not send or listen for OSC. */
@@ -508,8 +507,7 @@ export interface EngineTransportState {
   trackId: string | null;
   positionSamples: number;
   sampleRate: number;
-  /** Absent means "app". */
-  driver?: TransportDriver;
+  driver: TransportDriver;
 }
 
 export interface EngineLevels {
@@ -562,6 +560,8 @@ export interface AudioPort {
    */
   setOscEvents(trackId: string, events: OscEvent[]): Promise<{ refused: number }>;
   onOscCommand(handler: (command: OscCommand) => void): () => void;
+  /** Every track of the show, so the engine can name the one incoming timecode belongs to. */
+  setTracks(tracks: EngineTrack[]): void;
 }
 
 export interface Backend {
@@ -572,8 +572,11 @@ export interface Backend {
   saveProject(path: string, project: ProjectDocument, mode?: "replace" | "create"): Promise<void>;
   /** `excludeChannels` are left out of the waveform; with none, the start is searched for LTC. */
   analyzeMedia(path: string, excludeChannels?: number[]): Promise<MediaAnalysis>;
-  /** Reads the whole file for LTC; none found is an empty `found`, not an error. */
-  scanLtc(path: string): Promise<LtcReport>;
+  /**
+   * Reads the whole file for LTC; none found is an empty `found`, not an error. Aborting `signal`
+   * stops the read, which then rejects with "cancelled".
+   */
+  scanLtc(path: string, signal?: AbortSignal): Promise<LtcReport>;
   /** Writes `<name> <stamp>.cuebo` in the backup folder; resolves to the path written. */
   backupProject(name: string, stamp: string, project: ProjectDocument): Promise<string>;
   /** The folder backups go to now: the chosen one, or the default one. */

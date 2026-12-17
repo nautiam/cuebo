@@ -138,9 +138,9 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | ChamSys MagicQ (CSV): the frames-to-hundredths conversion | `floor(frames × 100 / nominal fps)`. Measured: MagicQ turns hundredths back into frames by rounding half up, so the original frame comes back, and 25 fps cues ran on the right frame with MagicQ's Timecode Simulator. Not tried: a Frame Type other than EBU 25 (locked in Demo Mode) and live timecode. A show that crosses 24:00:00 is written in wrapped order, so the stack order is not the play order |
 | Longest track that can be played | 90 minutes; the music is held in memory |
 
-## Timecode in (planned)
+## Timecode in
 
-Plan 10 will let Cuebo receive timecode. CuePoints' public documentation lists the sources
+Cuebo receives timecode and can chase it. CuePoints' public documentation lists the sources
 (LTC audio input, MIDI Timecode, Art-Net timecode) and a second needle on the home screen,
 and says nothing on what follows. The choices below are Cuebo's own, and each is a line of
 its own so that one can change without the others.
@@ -165,11 +165,10 @@ its own so that one can change without the others.
   follows, with a warning; and Cuebo does not send out and listen on the same MIDI port.
 - Show Mode locks the source and the mode of timecode in.
 
-## OSC (planned)
+## OSC
 
-The interface for OSC is in; sending and listening arrive with the engine and the shell part
-of plan 11. CuePoints' public documentation is the model. These are where Cuebo differs, and
-what it chose.
+CuePoints' public documentation is the model. These are where Cuebo differs, and what it
+chose.
 
 - **Only UDP.** There is no TCP and no SLIP.
 - **Nothing is sent back.** Cuebo does not report its position or its state to the sender of a
@@ -198,6 +197,10 @@ what it chose.
 - **A cue of a hidden type sends nothing**, since it is not shown or exported.
 - **A destination has an offset in milliseconds**, from -250 to 250, for a receiver that is
   early or late.
+- **A destination's host is an IPv4 address or `localhost`.** No names are looked up.
+- **A new offset while a song plays can send a cue twice.** A cue that already went can go once
+  more when its destination's offset grows. A new address or interface, or turning Send OSC on
+  in the middle of a song, sends only the cues still ahead.
 
 ## Not there yet
 

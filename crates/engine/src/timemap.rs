@@ -59,12 +59,17 @@ pub struct Anchor {
 
 pub struct TimeMap {
     cell: SeqCell<5>,
+    /// The first anchor of the latest generation: a sender may only see later ones.
+    began: SeqCell<2>,
+    began_generation: AtomicU64,
 }
 
 impl Default for TimeMap {
     fn default() -> Self {
         TimeMap {
             cell: SeqCell::new([0; 5]),
+            began: SeqCell::new([u64::MAX, 0]),
+            began_generation: AtomicU64::new(u64::MAX),
         }
     }
 }
@@ -72,6 +77,13 @@ impl Default for TimeMap {
 impl TimeMap {
     /// From the audio thread; never blocks.
     pub fn publish(&self, anchor: Anchor) {
+        // Before the anchor, so a reader that sees the anchor sees where its generation began.
+        if self.began_generation.load(Ordering::Relaxed) != anchor.generation {
+            self.began_generation
+                .store(anchor.generation, Ordering::Relaxed);
+            self.began
+                .write([anchor.generation, anchor.position as u64]);
+        }
         self.cell.write([
             anchor.position as u64,
             anchor.at_nanos,
@@ -79,6 +91,12 @@ impl TimeMap {
             anchor.generation,
             anchor.loads,
         ]);
+    }
+
+    /// Where generation `generation` began, while it is the latest.
+    pub fn began(&self, generation: u64) -> Option<i64> {
+        let [began, position] = self.began.read();
+        (began == generation).then_some(position as i64)
     }
 
     pub fn read(&self) -> Anchor {
@@ -315,5 +333,18 @@ mod tests {
         paused.playing = false;
         smoother.update(paused);
         assert_eq!(smoother.position_at(9_000_000_000), 5_000);
+    }
+
+    #[test]
+    fn began_is_the_first_anchor_of_the_latest_generation() {
+        let map = TimeMap::default();
+        assert_eq!(map.began(0), None);
+        map.publish(anchor(100, TICK, 1));
+        map.publish(anchor(580, 2 * TICK, 1));
+        assert_eq!(map.began(1), Some(100));
+        map.publish(anchor(9_000, 3 * TICK, 2));
+        map.publish(anchor(9_480, 4 * TICK, 2));
+        assert_eq!(map.began(2), Some(9_000));
+        assert_eq!(map.began(1), None);
     }
 }

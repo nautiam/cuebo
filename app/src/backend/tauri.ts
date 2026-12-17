@@ -56,6 +56,8 @@ function toBackendError(reason: unknown): BackendError {
   return { code: "io", message: String(reason) };
 }
 
+const cancelled: BackendError = { code: "cancelled", message: "cancelled" };
+
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   try {
     return await invoke<T>(command, args);
@@ -175,12 +177,15 @@ const engine: AudioPort = {
   setOscEvents: (trackId, events) =>
     call<{ refused: number }>("osc_set_events", { trackId, events }),
   onOscCommand: (handler) => subscribe("osc://command", handler),
+  setTracks: (tracks) => send("engine_set_tracks", { tracks }),
 };
 
 const projectFilter = () => [{ name: i18n.t("dialogs.projectFilter"), extensions: ["cuebo"] }];
 
 /** Talks to the desktop shell: files, dialogs and the window. */
 export class TauriBackend implements Backend {
+  private lastScan = 0;
+
   readonly audio: AudioPort = engine;
 
   openProject(path: string): Promise<OpenedProject> {
@@ -238,8 +243,19 @@ export class TauriBackend implements Backend {
     return decodeAnalysis(asBuffer(await call("media_analyze", { path, excludeChannels })));
   }
 
-  async scanLtc(path: string): Promise<LtcReport> {
-    return decodeLtcReport(await call("media_scan_ltc", { path }));
+  async scanLtc(path: string, signal?: AbortSignal): Promise<LtcReport> {
+    this.lastScan += 1;
+    const scanId = this.lastScan;
+    const stop = () => {
+      call("media_scan_ltc_cancel", { scanId }).catch(() => {});
+    };
+    if (signal?.aborted) throw cancelled;
+    signal?.addEventListener("abort", stop, { once: true });
+    try {
+      return decodeLtcReport(await call("media_scan_ltc", { path, scanId }));
+    } finally {
+      signal?.removeEventListener("abort", stop);
+    }
   }
 
   async loadSettings(): Promise<Settings> {

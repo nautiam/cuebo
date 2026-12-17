@@ -183,21 +183,20 @@ hay Escape là chọn nó, và các track được thêm như thường. **Có L
 bước, rồi mở hộp timecode đúng cho những track đó. Hộp **Track mới** cũng hỏi như vậy, với **Không có LTC** và **Có LTC** ở mục *LTC trong file*, sau khi đã chọn file.
 
 Nếu bạn đã chọn **Không có LTC** mà 30 giây đầu của file vẫn có LTC, chi tiết track ghi *Kênh n
-có LTC: HH:MM:SS:FF, nn fps*, kèm nút **Dùng timecode này…**. (Kênh đánh số từ 1.) Dòng này
+có LTC: HH:MM:SS:FF, nn fps*, là timecode ở đầu file, kèm nút **Dùng timecode này…**. (Kênh đánh số từ 1.) Dòng này
 không hiện khi bật Show Mode, hay khi kênh đã được tách khỏi nhạc. Hộp đó cũng mở từ nút
 **Đọc LTC…** của track.
 
 Hộp **Timecode trong file** đọc cả mỗi file và có một dòng cho mỗi track:
 
-- tên track, kênh, timecode đầu tiên, frame rate đo được, và **Offset** mà Cuebo gợi ý. Offset
-  là timecode ở mẫu đầu tiên của file: nếu LTC bắt đầu sau một đoạn im, Cuebo đếm lùi về đầu
-  file. Dòng được tích sẵn chỉ khi có đúng một kênh LTC, ở frame rate Cuebo có, chạy liền một
+- tên track, kênh, timecode ở mẫu đầu tiên của file, là **Offset** mà Cuebo gợi ý, và frame
+  rate đo được. Nếu LTC bắt đầu sau một đoạn im, Cuebo đếm lùi về đầu file. Dòng được tích sẵn chỉ khi có đúng một kênh LTC, ở frame rate Cuebo có, chạy liền một
   mạch. File không có LTC ghi *Không thấy LTC* và không tích được.
 - **Tắt kênh LTC khỏi nhạc và dạng sóng** được tích sẵn, chung cho mọi dòng. Kênh đó khi ấy
   không còn được phát, vẽ, hay ghi vào file âm thanh xuất. File mà mọi kênh đều là LTC thì
   không còn nhạc, và track phát im lặng với cùng độ dài.
-- **Áp dụng** đặt frame rate, offset và kênh của mọi dòng đã tích cùng lúc, là một bước mà
-  **Undo** trả lại trọn vẹn, các cue vẫn ở chỗ cũ. Đóng hộp thì không đặt gì; file đang đọc dở
+- **Áp dụng** đặt frame rate, offset và kênh của mọi dòng đã tích cùng lúc, trong một bước. Cue
+  giữ nguyên chỗ trong bản nhạc; timecode của cue đi theo offset mới. **Undo** trả lại tất cả. Đóng hộp thì không đặt gì; file đang đọc dở
   hay track bị xóa trong lúc đó thì bị bỏ qua.
 
 Hộp thoại cảnh báo khi:
@@ -477,8 +476,8 @@ dựng không có lõi phát âm thanh, như khi giao diện chạy trong trình
 
 ## Chạy theo timecode từ máy khác
 
-> **Dự kiến, chưa có trong ứng dụng.** Mục này mô tả những gì kế hoạch 10 thêm vào. Nó giữ
-> nhãn này cho tới khi cả kế hoạch xong và được thử trên máy thật.
+*Chưa thử với thiết bị thật* (đầu vào LTC, cổng MIDI, bàn gửi Art-Net); các bước còn phải
+thử nằm trong [danh sách thử phần cứng](../hardware-checklist.md#timecode-in).
 
 Cuebo nghe được timecode từ máy khác (bàn âm thanh, máy phát nhạc, bàn ánh sáng) và hoặc
 hiện máy đó đang ở đâu, hoặc phát nhạc theo máy đó. Mỗi lần Cuebo nghe một nguồn.
@@ -509,7 +508,8 @@ chính Cuebo gửi mà quay lại thì bị bỏ qua.
 
 Art-Net dùng cổng UDP 6454 và Cuebo không dùng chung cổng. Nếu chương trình khác trên
 cùng máy đã giữ cổng (ví dụ phần mềm onPC của một bàn), nhóm này báo *Cổng 6454 đang bận*.
-Hãy đóng chương trình kia, hoặc nghe từ máy khác.
+Hãy đóng chương trình kia, hoặc nghe từ máy khác. Muốn thử mở lại cổng, hãy đổi một cài
+đặt bất kỳ của nhóm, ví dụ **Nguồn** sang **Tắt** rồi chọn lại.
 
 ### Follow và Chase
 
@@ -534,7 +534,8 @@ Cuebo chỉ chạy theo trên track đang chọn và không tự đổi track. K
 track khác, nhóm này ghi *Timecode vào thuộc track …* và Cuebo đứng chờ.
 
 Khi đang Chase, nút **Phát** và phím Space đổi thành **Thôi chạy theo**. Bấm vào thì
-Cuebo về **Follow**, nhạc dừng, và sau đó Phát lại dùng như thường. Thanh dưới cùng ghi
+Cuebo về **Follow**, và **Chế độ** trong Cài đặt cũng chuyển sang **Follow**; nhạc dừng, và
+sau đó Phát lại dùng như thường. Muốn chạy theo lại thì chọn **Chase**. Thanh dưới cùng ghi
 **Đang chạy theo** trong lúc chạy theo.
 
 Timecode Cuebo gửi ra (LTC, MTC, Art-Net) vẫn được tạo từ vị trí của chính Cuebo, nên bàn ở
@@ -574,11 +575,6 @@ theo** vẫn dùng được. Thoát ứng dụng khi đang chạy theo thì hỏ
 khi đang phát nhạc. Mất tín hiệu thì Cuebo chạy đà rồi dừng, và không đi tìm nguồn khác.
 
 ## OSC: thông điệp từ cue và lệnh từ máy khác
-
-> **Chưa đủ trong ứng dụng.** Giao diện cho OSC đã có: hai cột, thông điệp của loại cue, mục
-> Cài đặt > OSC, nút Tắt OSC và các lệnh. Việc gửi thông điệp và nghe lệnh cần phần lõi và
-> phần vỏ của kế hoạch 11, chưa có trong các bản dựng thử. Cho tới lúc đó, chưa có gì đi
-> ra và chưa nghe được gì.
 
 OSC là một thông điệp ngắn gửi qua mạng tới một chương trình hay một bàn: QLab, bàn ánh
 sáng, máy chiếu. Một cue có thể gửi một thông điệp khi nhạc tới đó. Máy khác cũng có thể gửi
@@ -703,6 +699,17 @@ riêng đang trống thì gửi thông điệp của loại. Ô hiện nó mờ.
 
 **Tắt OSC** ở thanh dưới, cạnh Tắt LTC, dừng thông điệp của các cue ngay. Nó dùng được trong
 Show Mode. **Đặt lại mặc định** đưa mục này về trống.
+
+**An toàn**
+
+- **Máy được phép gửi** chỉ so địa chỉ IP. Một máy trong cùng mạng có thể giả địa chỉ nguồn
+  của gói UDP, nên đây không phải mật khẩu hay cách xác thực nào.
+- Lúc đầu Cuebo chỉ nghe trên máy này. Khi nghe trên một giao diện mạng, chỉ dùng ở mạng của
+  show mà bạn tin.
+- Các lệnh chỉ điều khiển việc phát và chọn cue, track; chúng không bao giờ sửa dự án.
+- Dự án của người khác có thể chứa thông điệp OSC. Khi **Gửi OSC** đang bật, các thông điệp đó
+  đi tới các đích đặt trên máy này ngay khi bạn bấm phát. Cuebo báo điều này khi mở dự án (xem
+  dưới); nếu dự án không phải của bạn, hãy xem cột OSC trước.
 
 ### Lệnh từ máy khác
 

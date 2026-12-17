@@ -34,6 +34,10 @@ pub use media::{
 pub use outputs::artnet::{ArtnetConfig, ArtnetSchedule, ArtnetTarget, PacketSink};
 pub use outputs::mtc::{MidiSink, MtcConfig, MtcSchedule, VIRTUAL_PORT_NAME};
 pub use outputs::net::{interfaces, InterfaceInfo};
+pub use outputs::osc::{
+    osc_send_addresses, OscDestination, OscEvent, OscOutState, OscOutStatus, OscSink,
+    MAX_OSC_DESTINATIONS, MAX_OSC_OFFSET_MS, MAX_OSC_PACKET,
+};
 pub use route::{default_routing, ChannelSource, MAX_CHANNELS};
 pub use timemap::{Anchor, Smoother, TimeMap};
 pub use units::{to_engine, to_track};

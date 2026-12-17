@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { create } from "zustand";
-import type { Backend, BackendError, MediaAnalysis } from "../backend/port";
+import type { Backend, BackendError, MediaAnalysis, Track } from "../backend/port";
 import { useDocument } from "../document/store";
 import { useSession } from "./session";
 
@@ -99,4 +99,30 @@ export function useTrackMedia(trackId: string | null): MediaState {
   if (!media) return NONE;
   if (missing) return MISSING;
   return state ?? LOADING;
+}
+
+/**
+ * The analysis of the main media of every track in `tracks`, in order. Each is started on first
+ * use, so the engine can be told the length of tracks that are not selected.
+ */
+export function useTracksMedia(tracks: readonly Track[]): MediaState[] {
+  const byPath = useCache((cache) => cache.byPath);
+  const unverified = useSession((state) => state.unverifiedPaths);
+  const wanted = tracks.map((track) => {
+    const path = track.media.main?.absolutePath ?? null;
+    return path && !unverified.includes(path)
+      ? { path, channels: channelsKey(track.ltcChannels) }
+      : null;
+  });
+  const key = JSON.stringify(wanted);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` is what `wanted` says
+  useEffect(() => {
+    for (const one of wanted) if (one) ensure(one.path, one.channels);
+  }, [key]);
+  return tracks.map((track, index) => {
+    const one = wanted[index];
+    if (!track.media.main) return NONE;
+    if (!one) return MISSING;
+    return byPath[cacheKey(one.path, one.channels)] ?? LOADING;
+  });
 }

@@ -44,6 +44,15 @@
       "offsetFrames": 0
     }
   },
+  "timecodeIn": {
+    "source": "disabled",
+    "mode": "follow",
+    "ltc": { "device": null, "channel": 0 },
+    "mtc": { "port": null },
+    "artnet": { "interface": null, "stream": null },
+    "offsetFrames": 0,
+    "freewheelFrames": 10
+  },
   "osc": {
     "send": false,
     "muted": false,

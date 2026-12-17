@@ -17,11 +17,11 @@ The design this follows is the spec in
 │        └──────────┬─────────┘                          │                         │
 │              Backend port                         Transport port                 │
 └───────────────────│────────────────────────────────────│─────────────────────────┘
-                    │ Tauri commands, dialogs,           │ today: a clock in the page
-                    │ window events                      │ later: the audio engine
+                    │ Tauri commands, dialogs,           │ the audio engine, or a clock
+                    │ window events                      │ in the page without one
 ┌───────────────────▼──────────────────────────┐   ┌─────▼───────────────────────────┐
-│ shell crate `cuebo` (app/src-tauri)          │   │ audio engine (not built)        │
-│   commands, macOS menu, settings file        │   │   playback + LTC / MTC / Art-Net│
+│ shell crate `cuebo` (app/src-tauri)          │   │ audio engine `cuebo-engine`     │
+│   commands, macOS menu, settings file        │   │   playback, timecode out and in │
 │        │                  │                  │   │        │                        │
 │ `cuebo-project`     `cuebo-media`            │   │   `timecode` crate              │
 │ .cuebo read/write   decode, waveform peaks   │   └─────────────────────────────────┘
@@ -34,17 +34,18 @@ The design this follows is the spec in
 | Part | Where | What it owns |
 |---|---|---|
 | Interface | `app/src` | Everything on screen, the project while it is open, undo. React 19, TypeScript, Zustand, i18next. |
-| Shell | `app/src-tauri` (crate `cuebo`) | The window, the thirteen commands, the settings file, the macOS menu. Tauri 2. |
+| Shell | `app/src-tauri` (crate `cuebo`) | The window, the fourteen commands, the settings file, the macOS menu. Tauri 2. |
 | `cuebo-project` | `crates/project` | The `.cuebo` file: model, rules, reading, writing, finding media. Cue type templates. Backup files and how many are kept. |
 | `cuebo-exchange` | `crates/exchange` | Reading and writing the CSV and TAB tables of import and export: text encodings, the separator, size limits. Knows nothing about cues. |
 | `cuebo-media` | `crates/media` | Decoding audio (Symphonia), reducing it to waveform peaks, finding LTC in a file, and choosing which channels are music. |
+| `cuebo-engine` | `crates/engine` | Playback to the audio device, LTC locked to the music, MTC and Art-Net out. Timecode in: LTC, MTC and Art-Net readers (`inputs/`) and the chase logic (`chase.rs`) that locks onto the incoming timecode, rides out dropouts and moves the playhead in Chase. |
 | `timecode` | `crates/timecode` | SMPTE maths, LTC encode and decode, MIDI Timecode, Art-Net timecode. No I/O, no dependencies. |
 | `cuebo-osc` | `crates/osc` | OSC 1.0 messages: writing one, reading packets from the network with fixed limits, and reading the text of a cue's OSC cell. No I/O, no dependencies. |
 | `tc-probe` | `crates/probe` | The Phase 0 hardware probe. Throwaway code, kept apart from the app. |
 
 The Rust crates under `crates/` know nothing about Tauri, so they can be tested and
 reused without a window. `cuebo-project` already depends on `timecode`, for the frame
-rates and the 24-hour limit; the sending side of `timecode` waits for the audio engine.
+rates and the 24-hour limit; `cuebo-engine` uses it to send and to read timecode.
 
 ## Two ports
 
@@ -55,8 +56,8 @@ The interface reaches the outside world through two interfaces and nothing else.
 Files, dialogs and the window: open, save and back up a project, analyse a media file,
 read and write a CSV or TAB table, list, load and save templates, load and save settings,
 the file and folder pickers, files dropped on the window, the window's close request, and
-its title. The shell has thirteen commands for this: `project_open`, `project_save`,
-`project_backup`, `backup_folder`, `media_analyze`, `media_scan_ltc`, `table_read`,
+its title. The shell has fourteen commands for this: `project_open`, `project_save`,
+`project_backup`, `backup_folder`, `media_analyze`, `media_scan_ltc`, `media_scan_ltc_cancel`, `table_read`,
 `table_write`, `templates_list`, `template_load`, `template_save`, `settings_load`,
 `settings_save`.
 Tauri turns their snake_case arguments into camelCase on the page's side;
@@ -65,9 +66,11 @@ Tauri turns their snake_case arguments into camelCase on the page's side;
 Two of the methods deal with LTC recorded in a file:
 
 - `analyzeMedia(path, excludeChannels)` returns the waveform and, when no channel is
-  excluded, an `ltcHint` (channel, first frame, frame rate) from the first 30 seconds.
-- `scanLtc(path)` reads the whole file and returns an `LtcReport`: for each channel
-  that holds LTC, its runs, the measured frame rate and an offset suggestion.
+  excluded, an `ltcHint` (channel, timecode at the start of the file, frame rate) from the
+  first 30 seconds.
+- `scanLtc(path, signal)` reads the whole file and returns an `LtcReport`: for each channel
+  that holds LTC, its runs, the measured frame rate and an offset suggestion. Aborting
+  `signal` sends `media_scan_ltc_cancel` for that scan. The dialog reads two files at a time.
 
 | Implementation | Used | Behaviour |
 |---|---|---|
@@ -83,10 +86,10 @@ The playhead: load a track, play, pause, seek, and a state the interface subscri
 (status, position in samples, sample rate, which engine). Position is relative to the
 first sample of the audio and is negative during the pre-roll.
 
-Today the only implementation is `createMockTransport`: a playhead advanced by the
-page's clock, in silence. The audio engine will be a second implementation of the same
-interface, with the position coming from the audio device's own clock. The interface
-above the port should not have to change.
+There are two implementations. `createEngineTransport` drives the audio engine, and the
+position comes from the audio device's own clock; while the engine chases incoming
+timecode its state says `driver: "chase"`. `createMockTransport`, used when there is no
+engine (a plain browser), is a playhead advanced by the page's clock, in silence.
 
 ## The project in memory
 
@@ -229,12 +232,18 @@ file holds the cases of the names in braces, which only the interface replaces
 The interface owns the cues, so it works out what each track sends (`app/src/osc/events.ts`):
 a list of a sample and a text for each cue that has a message. It sends the list of the loaded
 track and of the next one to the engine with `osc_set_events(trackId, events)` whenever the
-cues, the types or the loading change (`app/src/osc/sync.ts`). The engine does not know
-cues. It is to read each text with `parse_cell` and send the packet when the audio side has
-reached that sample, following the same time map as the timecode outputs. That part, and the
-command, are not built yet.
+cues, the types or the loading change (`app/src/osc/sync.ts`). The shell
+(`src-tauri/src/audio.rs`) reads each text with `parse_cell`, picks its destination (a
+`[name]` wins over the place the interface gave), encodes it, and counts the cells it refuses.
+It keeps the texts, so that new destinations in the settings send them again with their new
+places. The engine does not know cues: it gets a sample, a destination and the bytes of each
+message (`crates/engine/src/outputs/osc.rs`). Its sender follows the same time map as the
+timecode outputs and sends each message as one datagram when the audio side reaches its
+sample, moved by its destination's offset. A jump over a cue does not send it, and a jump back
+under half a second sends nothing again. The time map keeps where each break began, so a cue
+just after a Play or a seek is not taken for one that was jumped over.
 
-OSC in is to be the shell's, and is not built yet: a UDP socket on the interface and port of the settings, read into a
+OSC in is the shell's (`src-tauri/src/osc_in.rs`): a UDP socket on the interface and port of the settings, read into a
 buffer of 1024 bytes. A command that passes the checks leaves the shell as the event
 `osc://command` (`app/src/osc/commands.ts` listens), and the interface runs it as it runs a
 key, with its own sequence numbers. The engine takes no transport command from the network.
@@ -271,7 +280,7 @@ untrusted input.
 - **The window loads only what is bundled.** The Content-Security-Policy is
   `default-src 'self'`, with inline styles, `data:` fonts and images, and the IPC
   channel as the only additions. No remote scripts, no `eval`.
-- **Few permissions.** Besides Cuebo's own thirteen commands, the window may listen to
+- **Few permissions.** Besides Cuebo's own fourteen commands, the window may listen to
   events, set its title, close itself, and show the open and save dialogs
   (`src-tauri/capabilities/default.json`). It has no file-system, shell or network
   permission: every file access goes through a command with a fixed purpose.
@@ -290,17 +299,22 @@ untrusted input.
 - **Imported files are bounded.** A table over 8 MB or 50,000 rows, or one that is not
   text, is refused before it reaches the page; a template is read up to 1 MB and 200
   types.
-- **OSC listens only when asked** (plan 11; the shell part is not built yet). Listening is off at first, and then it is on 127.0.0.1,
+- **OSC listens only when asked.** Listening is off at first, and then it is on 127.0.0.1,
   this computer only. Reaching it from another computer takes a network interface chosen in
   Settings, and Allowed senders can narrow that to some addresses. Packets are read in a buffer
   of 1024 bytes with the limits of the `cuebo-osc` crate, at most 50 commands a second from one
   address are taken, and a packet that the checks refuse is dropped and counted. A destination
-  cannot be the address and port that Cuebo listens on, and a packet that comes from the
-  socket Cuebo sends from is dropped, so that it cannot hear itself. No command edits the
+  cannot be the address and port that Cuebo listens on, and a packet from one of the
+  sockets Cuebo sends from is dropped, so that it cannot hear itself. A socket bound to no
+  interface is known by its port and an address of this computer. No command edits the
   project, turns Show Mode on or off, or changes a setting.
+- **Allowed senders is not authentication.** It compares the source IP address of a UDP
+  packet, which another computer on the network can fake. Listening on a network interface
+  is meant for a show network the user trusts.
 - **A project cannot choose where OSC goes.** A cue holds only the text of a message. The
   destinations are in the settings of the computer, Send OSC is off at first, and opening a
-  project that holds messages says where they would go.
+  project that holds messages says where they would go. With Send OSC on, the messages of a
+  project from someone else do go to those destinations once Play is pressed.
 - **The page cannot be reloaded from inside.** The webview's reload keys and its
   context menu (outside text fields) are disabled, since a reload would drop the open
   project.
@@ -309,9 +323,8 @@ untrusted input.
 
 | Part | Where it will go |
 |---|---|
-| Audio engine and timecode output | A Rust engine behind the `Transport` port, using the `timecode` crate. The hardware probe exists to prove the audio library first; see [tc-probe.md](tc-probe.md). |
-| Export to lighting consoles, XML import | Phase 2; new formats beside `cuebo-exchange`. |
-| Receiving timecode | Phase 3, plan 10. |
-| OSC | Phase 3, plan 11: the crate and the interface are in; sending from the engine and listening in the shell are not yet. |
+| Export to grandMA3, grandMA2, Eos, Hog 4 and Avolites; XML import from grandMA2, grandMA3 and Hog 4 | Phase 2. The exports that exist, ChamSys MagicQ and Reaper markers, are in `app/src/exchange`. |
+| Several audio devices at once | Phase 3. |
+| Video | Phase 4. |
 
 The order is in the [roadmap](roadmap.md).
