@@ -481,17 +481,23 @@ test("Edit All Tracks… opens the first track, whichever is selected, and Next 
   expect(name().value).toBe("b");
 });
 
-test("Edit All Tracks… is off with no track and in Show Mode, and has no key", async () => {
+test("Edit All Tracks… is off with no track, and has no key", async () => {
   const app = await openProject(sampleProject([]));
   expect((await chooseEditAll(app)).disabled).toBe(true);
   act(() => runAction("editAllTracks", app.services));
   expect(useUi.getState().trackDialog).toBeNull();
   expect(DEFAULT_KEYMAP.editAllTracks).toEqual([]);
   await app.user.keyboard("{Escape}");
+});
 
-  const other = await openProject(sampleProject(["/music/a.wav"]));
+test("Edit All Tracks… in the project menu is off in Show Mode", async () => {
+  const app = await openProject(sampleProject(["/music/a.wav"]));
+  expect((await chooseEditAll(app)).disabled).toBe(false);
+  await app.user.keyboard("{Escape}");
   await act(() => setShowMode(true));
-  act(() => runAction("editAllTracks", other.services));
+  expect((await chooseEditAll(app)).disabled).toBe(true);
+  await app.user.keyboard("{Escape}");
+  act(() => runAction("editAllTracks", app.services));
   expect(useUi.getState().trackDialog).toBeNull();
   act(() => resetShowMode());
 });
@@ -505,5 +511,26 @@ test("the macOS menu's Edit All Tracks… opens the first track", async () => {
   act(() => backend.chooseMenuItem("editAllTracks"));
   await screen.findByRole("dialog");
   expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("a");
-  expect(app.services).toBeTruthy();
+  await app.user.keyboard("{Escape}");
+});
+
+test("the macOS menu does nothing for an unknown item, over an open dialog, or in Show Mode", async () => {
+  const backend = new MemoryBackend();
+  const app = await openProject(sampleProject(["/music/a.wav", "/music/b.wav"]), backend);
+  act(() => backend.chooseMenuItem("bogus"));
+  expect(useUi.getState().trackDialog).toBeNull();
+
+  // The second track's dialog is open: the menu item does not move it to the first.
+  const second = useDocument.getState().document.tracks[1]?.id ?? "";
+  act(() => useUi.setState({ trackDialog: { kind: "edit", trackId: second } }));
+  await screen.findByRole("dialog");
+  act(() => backend.chooseMenuItem("editAllTracks"));
+  expect(useUi.getState().trackDialog).toEqual({ kind: "edit", trackId: second });
+  await app.user.keyboard("{Escape}");
+  expect(useUi.getState().trackDialog).toBeNull();
+
+  await act(() => setShowMode(true));
+  act(() => backend.chooseMenuItem("editAllTracks"));
+  expect(useUi.getState().trackDialog).toBeNull();
+  act(() => resetShowMode());
 });
