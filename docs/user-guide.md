@@ -899,8 +899,8 @@ video window. It is there only in the desktop app, not in a plain browser.
 - It opens on the screen and at the place where it was last. If its saved place no longer fits
   on that screen, it opens in the middle of that screen; if that screen is no longer
   connected, in the middle of the main screen. Never outside a screen. Wayland on Linux names
-  no main screen, so there it is the first screen the system lists; Wayland may also not let
-  Cuebo put the window where it was.
+  no main screen, so there it is the screen the main window is on (the first screen the system
+  lists when that is not known); Wayland may also not let Cuebo put the window where it was.
 - Double-click it or press F to fill the screen; Esc leaves full screen. Full screen left with
   the system's own button or keys is noticed too. A window closed in full screen opens in full
   screen next time.
