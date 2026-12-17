@@ -44,6 +44,7 @@ export function TransportBar() {
   const showMode = useShowMode((state) => state.on);
   const looping = useLoops((state) => (trackId ? loopPlays(state, trackId) : false));
   const preparing = usePreparing(trackId);
+  const preparingNext = usePreparing(trackId, true);
 
   const first = timing ? -timing.preRollSamples : 0;
   const last = timing?.frames ?? 0;
@@ -196,6 +197,11 @@ export function TransportBar() {
           {preparing}
         </span>
       ) : null}
+      {preparingNext ? (
+        <span className="transport-notice" data-testid="next-preparing-notice">
+          {preparingNext}
+        </span>
+      ) : null}
       <UnderrunNotice />
       <LtcSlotNotice />
       <TimecodeInNotice />
@@ -214,15 +220,17 @@ function MusicMeter() {
   return <MeterStrip slot={1} routing={routing} compact />;
 }
 
-function usePreparing(trackId: string | null): string | null {
+// The engine prepares only the loaded track and the next one, so another id is the next one.
+function usePreparing(trackId: string | null, ofNext = false): string | null {
   const { t } = useTranslation();
   const progress = useEngineStatus((state) => {
     const preparing = state.status?.preparing;
-    return preparing && preparing.trackId === trackId ? preparing.progress : null;
+    if (!preparing || (preparing.trackId === trackId) === ofNext) return null;
+    return preparing.progress;
   });
   if (progress === null) return null;
   const percent = Math.min(100, Math.max(0, Math.floor(progress * 100)));
-  return t("transport.preparing", { percent });
+  return t(ofNext ? "transport.preparingNext" : "transport.preparing", { percent });
 }
 
 const UNDERRUN_NOTICE_MS = 5000;

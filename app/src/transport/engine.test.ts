@@ -529,6 +529,28 @@ test("goes to the next track and waits when the engine says so", () => {
   expect(fake.transport.getState().status).toBe("starting");
 });
 
+test("a Play Next the engine holds until the music is prepared can be paused", () => {
+  const fake = setup();
+  fake.transport.setNext(nextOne, "playNext");
+  playing(fake, 90000);
+  fake.emit({ trackId: "b", status: "stopped", positionSamples: -22050, playPending: true });
+  expect(fake.transport.getState()).toMatchObject({ trackId: "b", status: "starting" });
+  fake.transport.pause();
+  expect(fake.sent.at(-1)?.[0]).toBe("pause");
+  expect(fake.transport.getState().status).toBe("stopped");
+  fake.emit({ trackId: "b", status: "stopped", positionSamples: -22050 });
+  expect(fake.transport.getState().status).toBe("stopped");
+});
+
+test("a play the engine holds for the music stays starting", () => {
+  const fake = setup();
+  fake.transport.play();
+  fake.emit({ status: "stopped", positionSamples: -48000, playPending: true });
+  expect(fake.transport.getState().status).toBe("starting");
+  fake.emit({ status: "playing", positionSamples: -48000 });
+  expect(fake.transport.getState().status).toBe("playing");
+});
+
 test("ignores a move to a track it was not told about", () => {
   const fake = setup();
   fake.transport.setNext(nextOne, "playNext");

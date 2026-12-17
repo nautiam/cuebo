@@ -13,6 +13,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ringbuf::traits::{Consumer, Producer, Split};
 use ringbuf::{HeapCons, HeapProd, HeapRb};
+use thread_priority::{set_current_thread_priority, ThreadPriority};
 use timecode::artnet::ARTNET_PORT;
 use timecode::ltc::dbfs_to_amplitude;
 use timecode::FrameRate;
@@ -83,6 +84,8 @@ pub struct TransportState {
     /// While playing, when `position_samples` reaches the ear from slot 1's device, in
     /// milliseconds since the Unix epoch on the system clock.
     pub heard_at_unix_ms: Option<f64>,
+    /// A Play waits for the track's music: it plays once that is prepared, unless paused.
+    pub play_pending: bool,
 }
 
 /// A–B on one track, in samples of the track; B is not played.
@@ -1080,6 +1083,7 @@ impl Public {
                 driver: Driver::App,
                 loop_range: None,
                 heard_at_unix_ms: None,
+                play_pending: false,
             }),
             status: Mutex::new(status),
             meters: Mutex::default(),
@@ -1565,6 +1569,8 @@ struct Control {
     /// The last seek of the current track, as (load number, engine, track) samples.
     seek: Option<(u64, i64, i64)>,
     loading: Option<Loading>,
+    /// A dropped next track's cache, left to finish: a load of it or the next Next takes it.
+    background: Option<Loading>,
     load_ids: u64,
     waiting_play: Option<u64>,
     cache: Option<Cached>,
@@ -1654,6 +1660,7 @@ impl Control {
             nexts: VecDeque::new(),
             seek: None,
             loading: None,
+            background: None,
             load_ids: 0,
             waiting_play: None,
             cache: None,
@@ -1717,6 +1724,7 @@ impl Control {
 
     fn shut_down(&mut self) {
         self.cancel_loading();
+        self.cancel_background();
         self.drop_next();
         self.spare = None;
         self.mtc = None;
@@ -2617,11 +2625,37 @@ impl Control {
     }
 
     fn start_loading(&mut self, source: Source) {
-        // The current track's music comes first; the next one's decode starts again after.
+        // The current track's music comes first; the next one's goes on from where it was after.
         if let Some(loading) = self.next.as_mut().and_then(|next| next.loading.take()) {
+            self.keep_background(loading);
+        }
+        self.loading = self.adopt(&source).or_else(|| self.spawn_loading(source));
+    }
+
+    /// A cache build thrown away costs minutes, so it goes on until no track wants it.
+    fn keep_background(&mut self, loading: Loading) {
+        if self
+            .preparing
+            .as_ref()
+            .is_some_and(|(id, _)| *id == loading.id)
+        {
+            self.preparing = None;
+        }
+        if let Some(old) = self.background.replace(loading) {
+            old.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    fn adopt(&mut self, source: &Source) -> Option<Loading> {
+        let rate = self.engine_rate;
+        self.background
+            .take_if(|loading| loading.source == *source && loading.engine_rate == rate)
+    }
+
+    fn cancel_background(&mut self) {
+        if let Some(loading) = self.background.take() {
             loading.cancel.store(true, Ordering::Relaxed);
         }
-        self.loading = self.spawn_loading(source);
     }
 
     fn spawn_loading(&mut self, source: Source) -> Option<Loading> {
@@ -2634,6 +2668,8 @@ impl Control {
         let started = thread::Builder::new()
             .name("cuebo-load".into())
             .spawn(move || {
+                // A decode or a cache build must leave the CPU to the music; a refusal is no harm.
+                let _ = set_current_thread_priority(ThreadPriority::Min);
                 let mut progress = |progress| {
                     let _ = messages.send(Message::Preparing { id, progress });
                 };
@@ -2685,6 +2721,19 @@ impl Control {
         if self.preparing.as_ref().is_some_and(|(of, _)| *of == id) {
             self.preparing = None;
             self.publish_status();
+        }
+        if let Some(loading) = self.background.take_if(|loading| loading.id == id) {
+            // Kept for a next track on the same file, like the music of a dropped one.
+            if let Ok((media, info)) = result {
+                self.spare = Some(Cached {
+                    source: loading.source,
+                    engine_rate: loading.engine_rate,
+                    file_rate: info.sample_rate,
+                    media,
+                });
+            }
+            self.prepare_next();
+            return;
         }
         let of_next = self
             .next
@@ -2778,6 +2827,10 @@ impl Control {
         if self.spare.as_ref().map(|spare| &spare.source) != source.as_ref() {
             self.spare = None;
         }
+        let wanted = spec.as_ref().and_then(TrackSpec::source);
+        if self.background.as_ref().map(|loading| &loading.source) != wanted.as_ref() {
+            self.cancel_background();
+        }
         let Some(mut spec) = spec else {
             self.tracks_sent += 1;
             self.send(Command::Next {
@@ -2816,7 +2869,7 @@ impl Control {
             return;
         };
         if let Some(loading) = next.loading {
-            loading.cancel.store(true, Ordering::Relaxed);
+            self.keep_background(loading);
         }
         if next.cached.is_some() {
             self.spare = next.cached;
@@ -2827,6 +2880,12 @@ impl Control {
     fn refresh_next(&mut self) {
         let rate = self.engine_rate;
         self.spare.take_if(|spare| spare.engine_rate != rate);
+        if let Some(loading) = self
+            .background
+            .take_if(|loading| loading.engine_rate != rate)
+        {
+            loading.cancel.store(true, Ordering::Relaxed);
+        }
         let kept = self
             .next
             .as_ref()
@@ -2867,6 +2926,14 @@ impl Control {
             .take()
             .filter(|cached| cached.source == source && cached.engine_rate == rate);
         if next.loading.is_some() || next.problem.is_some() || ready {
+            return;
+        }
+        // Already under way: taking it adds no work beside the current track's.
+        if let Some(loading) = self
+            .background
+            .take_if(|loading| loading.source == source && loading.engine_rate == rate)
+        {
+            next.loading = Some(loading);
             return;
         }
         if self.loading.is_some() && spare.is_none() {
@@ -3569,6 +3636,7 @@ impl Control {
             driver: self.driver,
             loop_range: self.loop_range_of(view, applied.loads, applied.snapshot.loop_span),
             heard_at_unix_ms: self.heard_at(applied.snapshot, position),
+            play_pending: self.waiting_play.is_some(),
         }
     }
 
@@ -3599,6 +3667,7 @@ impl Control {
                 || last.track_id != state.track_id
                 || last.driver != state.driver
                 || last.loop_range != state.loop_range
+                || last.play_pending != state.play_pending
         });
         let now = Instant::now();
         let due = periodic && state.status == Status::Playing && now >= self.next_report;

@@ -98,6 +98,7 @@
     "deviceLost": "Audio device disconnected: paused",
     "ltcLost": "LTC device disconnected",
     "preparing": "Preparing music… {{percent}}%",
+    "preparingNext": "Next track: preparing music… {{percent}}%",
     "underrun": "Music dropped out: the disk could not keep up",
     "media": "Cannot play this track's audio file",
     "cache": "Some old music caches could not be removed: the cache may be over its limit",

@@ -558,6 +558,8 @@ fn a_track_left_while_its_cache_is_made_leaves_nothing_behind() {
     });
     let other = wav(dir.path(), "other.wav", 0.5);
     engine.load(3, Some(spec("other", &other, 0.5)));
+    // As the app does after every load.
+    engine.set_next(None, EndAction::Stop);
     engine.play(4);
     playing_past(&engine, 4, 0);
     let temps = || {
@@ -578,6 +580,110 @@ fn a_track_left_while_its_cache_is_made_leaves_nothing_behind() {
     wait_for("the temp file gone", || temps() == 0);
     wait_for("nothing preparing", || engine.status().preparing.is_none());
     assert!(caches(&cache).is_empty());
+}
+
+fn transports(events: &Events) -> Vec<TransportState> {
+    events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|event| match event {
+            EngineEvent::Transport(state) => Some(state.clone()),
+            EngineEvent::Status(_) => None,
+        })
+        .collect()
+}
+
+fn progress_of(made: &[Preparing], id: &str) -> Vec<f32> {
+    made.iter()
+        .filter(|p| p.track_id == id)
+        .map(|p| p.progress)
+        .collect()
+}
+
+#[test]
+fn loading_the_next_track_while_its_cache_is_made_goes_on_from_where_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let playing = wav(dir.path(), "playing.wav", 10.0);
+    let next = wav(dir.path(), "next.wav", 4.0);
+    let (engine, events) = start(StreamConfig {
+        write_bytes_per_second: 200_000,
+        ..config(&cache)
+    });
+    engine.load(1, Some(spec("a", &playing, 10.0)));
+    engine.play(2);
+    playing_past(&engine, 2, 0);
+    engine.set_next(Some(spec("x", &next, 4.0)), EndAction::PlayNext);
+    wait_for("x a fifth made", || {
+        progress_of(&preparing(&events), "x")
+            .iter()
+            .any(|&p| p >= 0.2)
+    });
+    let before = preparing(&events).len();
+    let reached = progress_of(&preparing(&events), "x")
+        .into_iter()
+        .fold(0.0, f32::max);
+    engine.load(3, Some(spec("x", &next, 4.0)));
+    wait_for("x's cache", || {
+        engine.status().preparing.is_none() && caches(&cache).len() == 2
+    });
+    let after = progress_of(&preparing(&events)[before..], "x");
+    assert!(
+        after.iter().all(|&p| p >= reached - 0.011),
+        "{reached} then {after:?}"
+    );
+}
+
+#[test]
+fn a_play_next_waiting_for_the_cache_is_told_and_a_pause_ends_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let short = wav(dir.path(), "short.wav", 0.5);
+    // Long enough that its cache, made at full speed once nothing plays, takes a while.
+    let long = wav(dir.path(), "long.wav", 60.0);
+    let (engine, events) = start(StreamConfig {
+        write_bytes_per_second: 100_000,
+        ..config(&cache)
+    });
+    engine.load(1, Some(spec("a", &short, 0.5)));
+    engine.set_next(Some(spec("b", &long, 60.0)), EndAction::PlayNext);
+    engine.play(2);
+    wait_for("the switch to b, waiting", || {
+        transports(&events).iter().any(|state| {
+            state.track_id.as_deref() == Some("b")
+                && state.status == Status::Stopped
+                && state.play_pending
+        })
+    });
+    engine.pause(3);
+    wait_for("the wait ended", || {
+        let state = engine.state();
+        state.seq == 3 && !state.play_pending
+    });
+    wait_for("b's cache", || engine.status().preparing.is_none());
+    sleep(Duration::from_millis(200));
+    assert_ne!(engine.state().status, Status::Playing);
+}
+
+#[test]
+fn a_play_waiting_for_the_cache_is_told_until_it_plays() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let long = wav(dir.path(), "long.wav", 20.0);
+    let (engine, events) = start(config(&cache));
+    engine.load(1, Some(spec("a", &long, 20.0)));
+    // The load told first: then only the wait itself can tell of the Play.
+    wait_for("the load told", || {
+        transports(&events)
+            .iter()
+            .any(|state| state.track_id.as_deref() == Some("a"))
+    });
+    engine.play(2);
+    playing_past(&engine, 2, 0);
+    let told = transports(&events);
+    assert!(told.iter().any(|state| state.play_pending), "{told:?}");
+    assert!(!engine.state().play_pending);
 }
 
 #[test]

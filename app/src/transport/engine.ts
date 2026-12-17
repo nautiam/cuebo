@@ -117,6 +117,13 @@ export function createEngineTransport(
       last(),
     );
 
+  // A play the engine holds until the music is prepared is a play still starting.
+  const shownStatus = (event: EngineTransportState): TransportState["status"] => {
+    if (!event.playPending || event.status === "playing") return event.status;
+    beforeStart = event.status;
+    return "starting";
+  };
+
   // The engine moved on to the promised next track by itself: same seq, the next track's id.
   const takeOver = (
     event: EngineTransportState,
@@ -132,7 +139,7 @@ export function createEngineTransport(
     anchorAt(event.positionSamples);
     hear(event);
     set({
-      status: event.status,
+      status: shownStatus(event),
       trackId: next.id,
       positionSamples: event.positionSamples,
       sampleRate: next.sampleRate,
@@ -198,7 +205,7 @@ export function createEngineTransport(
       return;
     }
     set({
-      status: event.status,
+      status: shownStatus(event),
       positionSamples: changed || confirmsPause ? event.positionSamples : state.positionSamples,
     });
   };

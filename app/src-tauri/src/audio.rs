@@ -263,6 +263,7 @@ pub struct TransportPayload {
     #[serde(rename = "loop")]
     pub loop_seconds: Option<LoopSeconds>,
     pub heard_at_ms: Option<f64>,
+    pub play_pending: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -463,6 +464,7 @@ pub fn transport_payload(state: &TransportState) -> TransportPayload {
             }
         }),
         heard_at_ms: state.heard_at_unix_ms,
+        play_pending: state.play_pending,
     }
 }
 
@@ -1806,6 +1808,7 @@ mod tests {
                 driver: cuebo_engine::Driver::App,
                 loop_range: None,
                 heard_at_unix_ms: None,
+                play_pending: false,
             })
         };
         let began = std::time::Instant::now();
@@ -1833,10 +1836,11 @@ mod tests {
             driver: cuebo_engine::Driver::App,
             loop_range: None,
             heard_at_unix_ms: Some(1_765_000_000_123.5),
+            play_pending: false,
         };
         assert_eq!(
             serde_json::to_value(transport_payload(&state)).unwrap(),
-            json!({"seq": 3, "status": "playing", "trackId": "t1", "positionSamples": 4800, "sampleRate": 48000, "driver": "app", "loop": null, "heardAtMs": 1_765_000_000_123.5})
+            json!({"seq": 3, "status": "playing", "trackId": "t1", "positionSamples": 4800, "sampleRate": 48000, "driver": "app", "loop": null, "heardAtMs": 1_765_000_000_123.5, "playPending": false})
         );
         let looping = TransportState {
             loop_range: Some((72_000, 192_000)),
@@ -1849,11 +1853,22 @@ mod tests {
         let stopped = TransportState {
             status: Status::Stopped,
             heard_at_unix_ms: None,
+            play_pending: false,
             ..state.clone()
         };
         assert_eq!(
             serde_json::to_value(transport_payload(&stopped)).unwrap()["heardAtMs"],
             json!(null)
+        );
+        let waiting = TransportState {
+            status: Status::Stopped,
+            heard_at_unix_ms: None,
+            play_pending: true,
+            ..state.clone()
+        };
+        assert_eq!(
+            serde_json::to_value(transport_payload(&waiting)).unwrap()["playPending"],
+            json!(true)
         );
         let chasing = TransportState {
             driver: Driver::Chase,

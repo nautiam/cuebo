@@ -98,6 +98,7 @@
     "deviceLost": "Thiết bị âm thanh đã ngắt: đã tạm dừng",
     "ltcLost": "Thiết bị LTC đã ngắt",
     "preparing": "Đang chuẩn bị nhạc… {{percent}}%",
+    "preparingNext": "Track kế: đang chuẩn bị nhạc… {{percent}}%",
     "underrun": "Nhạc bị ngắt: không đọc kịp từ đĩa",
     "media": "Không phát được file nhạc của track này",
     "cache": "Không xoá được một số cache nhạc cũ: cache có thể vượt giới hạn",

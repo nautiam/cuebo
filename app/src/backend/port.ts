@@ -671,6 +671,8 @@ export interface EngineTransportState {
   loop: { startSeconds: number; endSeconds: number } | null;
   /** While playing, when `positionSamples` reaches the ear, in ms since the Unix epoch. */
   heardAtMs: number | null;
+  /** A play waits for the track's music: the engine plays once it is prepared, unless paused. */
+  playPending?: boolean;
 }
 
 export interface EngineLevels {

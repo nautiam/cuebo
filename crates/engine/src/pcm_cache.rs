@@ -628,7 +628,9 @@ fn evict_with(
         if is_cache_name(text) {
             caches.push((used, meta.len(), entry.path(), name));
         } else if let Some(pid) = temp_pid(text) {
-            let stale = now.duration_since(used).is_ok_and(|age| age >= STALE_TEMP);
+            // Emptying is for a quit mid-build too: one app runs at a time, so its temp goes now.
+            let stale =
+                cap_bytes == 0 || now.duration_since(used).is_ok_and(|age| age >= STALE_TEMP);
             if stale && pid != std::process::id() && remove(&entry.path()).is_ok() {
                 removed += meta.len();
             }
@@ -1149,11 +1151,9 @@ mod tests {
         let other_spelling = dirs.cache.join("..").join("cache").join(&d);
         assert_eq!(
             clear(&dirs.cache, &[&other_spelling]).unwrap().removed,
-            1000
+            1300
         );
-        let mut left = vec![d.clone(), live.clone()];
-        left.sort();
-        assert_eq!(files(&dirs.cache), left);
+        assert_eq!(files(&dirs.cache), [d]);
         assert_eq!(evict(&dirs.music.join("none"), 0, &[]).unwrap().removed, 0);
     }
 
@@ -1173,6 +1173,16 @@ mod tests {
         }
         assert_eq!(clear(&dirs.cache, &[]).unwrap().removed, 0);
         assert_eq!(files(&dirs.cache).len(), 6);
+    }
+
+    #[test]
+    fn clearing_removes_a_temp_file_another_run_left_at_any_age() {
+        let dirs = dirs();
+        let left = temp_name(1, std::process::id().wrapping_add(1));
+        blob(&dirs.cache, &left, 100, Duration::ZERO);
+        assert_eq!(evict(&dirs.cache, 1000, &[]).unwrap().removed, 0);
+        assert_eq!(clear(&dirs.cache, &[]).unwrap().removed, 100);
+        assert!(files(&dirs.cache).is_empty());
     }
 
     #[test]
