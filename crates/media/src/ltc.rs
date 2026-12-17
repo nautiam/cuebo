@@ -3,8 +3,7 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use timecode::ltc::scan::{ChannelLtc, LtcScanner, MeasuredRate};
-use timecode::Timecode;
+use timecode::ltc::scan::{suggest_offset, ChannelLtc, LtcScanner, MeasuredRate};
 
 use crate::decode::{decode, MediaError, MediaInfo};
 
@@ -25,7 +24,8 @@ pub struct LtcReport {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LtcHint {
     pub channel: u16,
-    pub first: Timecode,
+    /// Frame number of the timecode at sample 0 of the file, at a rate Cuebo offers.
+    pub at_sample_zero: Option<u64>,
     pub drop_frame: bool,
     pub rate: MeasuredRate,
     pub fps_milli: u32,
@@ -75,6 +75,7 @@ pub fn scan_ltc(path: &Path, cancel: &AtomicBool) -> Result<LtcReport, MediaErro
 /// Looks for LTC in the first `HINT_SECONDS` of decoded blocks.
 pub(crate) struct HintFinder {
     scanner: Option<LtcScanner>,
+    sample_rate: u32,
     left: u64,
     done: bool,
     hint: Option<LtcHint>,
@@ -84,6 +85,7 @@ impl HintFinder {
     pub(crate) fn new() -> Self {
         HintFinder {
             scanner: None,
+            sample_rate: 0,
             left: 0,
             done: false,
             hint: None,
@@ -96,6 +98,7 @@ impl HintFinder {
         }
         if self.scanner.is_none() {
             self.scanner = Some(LtcScanner::new(rate, channels));
+            self.sample_rate = rate;
             self.left = HINT_SECONDS * u64::from(rate);
         }
         let width = usize::from(channels.max(1));
@@ -114,11 +117,18 @@ impl HintFinder {
         let Some(scanner) = self.scanner.take() else {
             return;
         };
+        let sample_rate = self.sample_rate;
         self.hint = scanner.finish().iter().find_map(|found| {
             let run = found.runs.first()?;
+            let at_sample_zero = match found.rate {
+                MeasuredRate::Known(rate) => {
+                    Some(suggest_offset(found, sample_rate, rate).offset_frames)
+                }
+                MeasuredRate::Other { .. } => None,
+            };
             Some(LtcHint {
                 channel: found.channel,
-                first: run.first,
+                at_sample_zero,
                 drop_frame: run.drop_frame,
                 rate: found.rate,
                 fps_milli: found.fps_milli,
@@ -137,8 +147,7 @@ pub(crate) mod tests {
     use super::*;
     use std::path::PathBuf;
     use timecode::ltc::render_ltc;
-    use timecode::ltc::scan::suggest_offset;
-    use timecode::FrameRate;
+    use timecode::{FrameRate, Timecode};
 
     pub(crate) const SINE_AMPLITUDE: f32 = 0.25;
 

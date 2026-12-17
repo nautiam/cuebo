@@ -185,22 +185,23 @@ Enter or Escape chooses it. It adds the tracks as usual. **Has LTC** adds the tr
 step, then opens the timecode dialog on exactly those tracks. The **New Track** dialog asks the same, with **No LTC** and **Has LTC** under *LTC in the file*, once a file is chosen.
 
 If you answered **No LTC** and the first 30 seconds of the file still hold LTC, the track's
-details say *Channel n has LTC: HH:MM:SS:FF, nn fps*, with a button **Use this timecode…**.
+details say *Channel n has LTC: HH:MM:SS:FF, nn fps*, the timecode at the start of the file, with a button **Use this timecode…**.
 (Channels are counted from 1.) The line is not shown in Show Mode, or once the channel has
 been set aside. The same dialog opens from a track's **Read LTC…** button.
 
 The **Timecode in the file** dialog reads each file whole and has a row for each track:
 
-- the track's name, the channel, the first timecode, the frame rate measured, and the
-  **Offset** Cuebo suggests. The offset is the timecode at the very first sample of the file:
-  if the LTC starts after some silence, Cuebo counts back to the start of the file. A row is
+- the track's name, the channel, the timecode at the very first sample of the file, which
+  Cuebo suggests as the **Offset**, and the frame rate measured. If the LTC starts after some
+  silence, Cuebo counts back to the start of the file. A row is
   ticked at first only when there is one channel with LTC, at a frame rate Cuebo offers, in
   one steady run. A file with no LTC says *No LTC found* and cannot be ticked.
 - **Take the LTC channel out of the music and the waveform** is ticked, for every row. The
   channel is then no longer played, drawn, or written into an exported audio file. A file
   whose every channel is LTC has no music left, and the track plays silence of the same length.
 - **Apply** sets the frame rate, the offset and the channel of every ticked row together, as
-  one step that **Undo** takes back whole, with the cues where they were. Closing the dialog
+  one step. Cues keep their place in the music; their timecodes follow the new offset. **Undo**
+  puts it all back. Closing the dialog
   sets nothing; a file that is still being read, or a track deleted meanwhile, is left alone.
 
 The dialog warns when:
@@ -324,9 +325,7 @@ Two common set-ups:
 
 ### Three device slots
 
-> **Planned (plan 12).** The settings and screens below are in the app. The engine that opens
-> the second and third device is not, so until it is, slots 2 and 3 can be set but send no
-> LTC. *Not tried on real hardware yet.*
+*Not tried on real hardware yet.*
 
 **Settings > Audio Output** has three slots, **Slot 1**, **Slot 2** and **Slot 3**. Each
 slot has a device and a switch, **Use slot 2** and **Use slot 3**.
@@ -357,12 +356,12 @@ The line under each slot says what the slot is doing:
 | *Connected · N output channels* | The device is open and plays LTC on its **LTC** channels. | Nothing. |
 | *Not connected · last seen with N channels* | The device was working and has gone. Cuebo tries to open it again every second. The channels you set are kept. | Plug it in again, or pick another device yourself. Cuebo never picks another device for you. |
 | *Not connected* | As above, with no channel count to show. | The same. |
-| *Could not open the device* | The device is chosen but Cuebo cannot open it, for example because another program holds it or it does not take the settings. The channels you set are kept. | Close the other program, or pick another device yourself. Cuebo never picks another device for you. |
+| *Could not open the device · Cuebo tries again every second* | The device is chosen but Cuebo cannot open it, for example because another program holds it or it does not take the settings. Cuebo tries to open it again every second. The channels you set are kept. | Close the other program, or pick another device yourself. Cuebo never picks another device for you. |
 | *Same device as slot 1: set LTC on its channels* | You chose the device of slot 1. Cuebo opens it once and does not open it a second time. | Set **LTC** on a channel in slot 1, or choose another device. |
 
 A slot that is switched off shows no line apart from *No device* when it has none. Inside
 Cuebo a slot is *off*, *running*, *lost*, *failed* or *same as music*. The screen has its
-own line for *lost* (*Not connected…*) and for *failed* (*Could not open the device*). The
+own line for *lost* (*Not connected…*) and for *failed* (*Could not open the device…*). In both, Cuebo tries again every second. The
 bottom bar says *LTC device disconnected* for both (below).
 
 **When a device goes away during a show**
@@ -497,8 +496,8 @@ says *No audio engine in this build* and the three controls are off.
 
 ## Following timecode from another machine
 
-> **Planned, not in the app yet.** This section describes what plan 10 adds. It stays
-> marked until the whole plan is done and tried on hardware.
+*Not yet tried with real equipment* (an LTC input, a MIDI port, an Art-Net console); the
+[hardware checklist](hardware-checklist.md#timecode-in) has the checks still to run.
 
 Cuebo can listen to timecode from another machine (a sound desk, a playback computer, a
 lighting console) and either show where that machine is or play the music along with it.
@@ -533,6 +532,8 @@ Art-Net that Cuebo itself sends is ignored when it comes back in.
 Art-Net uses UDP port 6454, and Cuebo does not share it. If another program on the
 same computer already holds the port (a console's onPC software, for example), the group
 says *Port 6454 is in use*. Close the other program, or listen from another computer.
+To try the port again, change any setting of the group, for example **Source** to **Off**
+and back.
 
 ### Follow and Chase
 
@@ -561,8 +562,8 @@ the incoming timecode belongs to another track, the group says *Incoming timecod
 to track …* and Cuebo waits.
 
 While Chase is on, the **Play** button and Space read **Stop chasing**. Pressing
-them takes Cuebo back to **Follow**; the music stops, and Play works as usual again after
-that. The bottom bar says **Chasing** while it follows.
+them takes Cuebo back to **Follow**, and **Mode** in the settings turns to **Follow** too;
+the music stops, and Play works as usual again after that. Choose **Chase** to chase again. The bottom bar says **Chasing** while it follows.
 
 The timecode Cuebo sends out (LTC, MTC, Art-Net) goes on being made from Cuebo's own
 position, so a console downstream sees a steady clock even when the source wobbles. This
@@ -603,11 +604,6 @@ show is dangerous. **Stop chasing** still works. Quitting while Cuebo chases ask
 stops; it does not look for another source.
 
 ## OSC: messages from the cues, and commands from other machines
-
-> **Not complete in the app yet.** The interface for OSC is in: the two columns, the
-> messages of the cue types, Settings > OSC, Mute OSC and the commands. Sending the messages
-> and listening for commands need the engine and the shell part of plan 11, which is not
-> in the test builds yet. Until then nothing goes out and nothing is heard.
 
 OSC is a short message sent over the network to a program or a console: QLab, a lighting
 desk, a projector. A cue can send one when the music reaches it. Another machine can also
@@ -703,6 +699,9 @@ type that does not read is red there too.
   song does not send the ones you missed.
 - When a message cannot be sent, the others still go. The destination counts what was not
   sent.
+- Changing a destination's offset in the middle of a song can send a cue that already went
+  once more. Turning Send OSC on, or changing a destination's address, in the middle of a song
+  sends only the cues still ahead.
 
 ### Settings > OSC
 
@@ -736,6 +735,17 @@ type that does not read is red there too.
 
 **Mute OSC** on the bottom bar, next to Mute LTC, stops the messages of the cues at once. It
 works in Show Mode. **Restore Defaults** empties the section.
+
+**Safety**
+
+- **Allowed senders** only compares IP addresses. A computer on the same network can fake the
+  source address of a UDP packet, so this is not a password or any kind of sign-in.
+- At first Cuebo listens on this computer only. When it listens on a network interface, use
+  it only on a show network you trust.
+- The commands only drive playback and choose a cue or a track; they never edit the project.
+- A project from someone else can hold OSC messages. While **Send OSC** is on, they go to the
+  destinations set on this computer as soon as you press Play. Cuebo says so when the project
+  opens (see below); if the project is not yours, read its OSC column first.
 
 ### Commands from other machines
 

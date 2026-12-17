@@ -1,22 +1,24 @@
 //! The playback engine seen from the window: commands, events, and the settings it follows.
 
-use std::collections::BTreeMap;
-use std::net::Ipv4Addr;
+use std::collections::{BTreeMap, HashMap};
+use std::net::{Ipv4Addr, SocketAddrV4};
 use std::path::PathBuf;
 use std::sync::{mpsc, Arc, Mutex, OnceLock, PoisonError, RwLock};
 
+use cuebo_engine::chase::{ChaseConfig, ChaseState, InputProblem, TimecodeSample, TimecodeSource};
 use cuebo_engine::{
-    ArtnetConfig, ArtnetTarget, DeviceInfo, EndAction, Engine, EngineEvent, EngineStatus,
-    InterfaceInfo, Levels, MtcConfig, OpenDevice, OutputState, Problem, Status, TrackSpec,
-    TransportState,
+    ArtnetConfig, ArtnetTarget, ChaseMode, ChaseSetup, DeviceInfo, Driver, EndAction, Engine,
+    EngineEvent, EngineStatus, InProblem, InterfaceInfo, Levels, LtcSlot, LtcSlotState,
+    LtcSlotStatus, MtcConfig, OpenDevice, OscDestination, OscEvent, OscOutState, OscOutStatus,
+    OutputState, Problem, Status, TimecodeInStatus, TrackSpec, TransportState,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
-use timecode::FrameRate;
+use timecode::{FrameRate, Timecode};
 
 use crate::awake::Awake;
-use crate::osc_in::{self, OscIn, OscPayload};
-use crate::settings::{self, ArtnetMode, Settings};
+use crate::osc_in::{self, OscIn, OscPayload, OutStatus};
+use crate::settings::{self, ArtnetMode, InMode, InSource, Settings, TimecodeIn};
 
 /// What the shell asks of the engine, so the settings logic can be tested on a fake one.
 pub trait EngineControl: Send + Sync {
@@ -34,6 +36,14 @@ pub trait EngineControl: Send + Sync {
     fn seek(&self, seq: u64, position_samples: i64);
     fn set_return_to_start(&self, seq: u64, enabled: bool);
     fn set_next(&self, next: Option<TrackSpec>, end: EndAction);
+    fn set_osc(&self, enabled: bool, muted: bool, destinations: Vec<OscDestination>);
+    fn set_osc_events(&self, track_id: &str, events: Vec<OscEvent>);
+    fn set_timecode_in(&self, setup: Option<ChaseSetup>);
+    fn set_chase(&self, config: ChaseConfig, mode: ChaseMode);
+    fn close_timecode_in(&self);
+    fn stop_chasing(&self);
+    fn set_tracks(&self, tracks: Vec<TrackSpec>);
+    fn set_ltc_slots(&self, slots: Vec<Option<LtcSlot>>);
 }
 
 impl EngineControl for Engine {
@@ -79,6 +89,147 @@ impl EngineControl for Engine {
     fn set_next(&self, next: Option<TrackSpec>, end: EndAction) {
         Engine::set_next(self, next, end);
     }
+    fn set_osc(&self, enabled: bool, muted: bool, destinations: Vec<OscDestination>) {
+        Engine::set_osc(self, enabled, muted, destinations)
+    }
+    fn set_osc_events(&self, track_id: &str, events: Vec<OscEvent>) {
+        Engine::set_osc_events(self, track_id, events)
+    }
+    fn set_timecode_in(&self, setup: Option<ChaseSetup>) {
+        Engine::set_timecode_in(self, setup);
+    }
+    fn set_chase(&self, config: ChaseConfig, mode: ChaseMode) {
+        Engine::set_chase(self, config, mode);
+    }
+    fn close_timecode_in(&self) {
+        Engine::close_timecode_in(self);
+    }
+    fn stop_chasing(&self) {
+        Engine::stop_chasing(self);
+    }
+    fn set_tracks(&self, tracks: Vec<TrackSpec>) {
+        Engine::set_tracks(self, tracks);
+    }
+    fn set_ltc_slots(&self, slots: Vec<Option<LtcSlot>>) {
+        Engine::set_ltc_slots(self, slots);
+    }
+}
+
+/// One OSC message of a track, as the window writes it.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct OscEventText {
+    /// In samples of the track.
+    pub sample: i64,
+    /// The destination by its place in the settings; a `[name]` in the text wins.
+    pub dest: usize,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct OscEventsPayload {
+    pub refused: usize,
+}
+
+/// The destinations of the settings, in order, each with its place in the engine's list.
+/// `None`: it could not be given to the engine (no such interface, or a host that is not an
+/// IPv4 address), and it shows as failed.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct OscPlaces(Vec<(String, Option<u8>)>);
+
+#[derive(Clone, Debug, PartialEq)]
+struct OscOut {
+    enabled: bool,
+    muted: bool,
+    destinations: Vec<OscDestination>,
+    places: OscPlaces,
+}
+
+fn osc_out_of(settings: &Settings, address_of: &dyn Fn(&str) -> Option<Ipv4Addr>) -> OscOut {
+    let osc = &settings.osc;
+    let mut destinations = Vec::new();
+    let mut places = Vec::new();
+    for one in &osc.destinations {
+        let host = settings::destination_address(&one.host);
+        let interface = match &one.interface {
+            None => Some(None),
+            Some(name) => address_of(name).map(Some),
+        };
+        let place = match (host, interface) {
+            (Some(host), Some(interface)) => {
+                destinations.push(OscDestination {
+                    target: SocketAddrV4::new(host, one.port),
+                    interface,
+                    offset_ms: one.offset_ms,
+                });
+                u8::try_from(destinations.len() - 1).ok()
+            }
+            _ => None,
+        };
+        places.push((one.name.clone(), place));
+    }
+    OscOut {
+        enabled: osc.send,
+        muted: osc.muted,
+        destinations,
+        places: OscPlaces(places),
+    }
+}
+
+/// The engine's messages for one track, and how many cells could not be sent.
+fn osc_events_of(texts: &[OscEventText], places: &OscPlaces) -> (Vec<OscEvent>, usize) {
+    let mut events = Vec::new();
+    let mut refused = 0;
+    for one in texts {
+        let Ok((name, message)) = cuebo_osc::parse_cell(&one.text) else {
+            refused += 1;
+            continue;
+        };
+        let place = match &name {
+            Some(name) => places
+                .0
+                .iter()
+                .find(|(own, _)| own.eq_ignore_ascii_case(name)),
+            None => places.0.get(one.dest),
+        };
+        let Some((_, place)) = place else {
+            refused += 1;
+            continue;
+        };
+        let mut bytes = Vec::new();
+        if cuebo_osc::encode(&message, &mut bytes).is_err() {
+            refused += 1;
+            continue;
+        }
+        // A destination that could not be opened shows as failed; its cells are not refused.
+        if let Some(dest) = place {
+            events.push(OscEvent {
+                sample: one.sample,
+                dest: *dest,
+                bytes,
+            });
+        }
+    }
+    (events, refused)
+}
+
+fn out_status(places: &OscPlaces, engine: &[OscOutStatus]) -> Vec<OutStatus> {
+    (places.0.iter())
+        .map(|(name, place)| {
+            let status = place.and_then(|place| engine.get(usize::from(place)));
+            let state = match (place, status.map(|status| status.state)) {
+                (None, _) => "failed",
+                (_, Some(OscOutState::Sending)) => "sending",
+                (_, Some(OscOutState::Failed)) => "failed",
+                _ => "off",
+            };
+            OutStatus {
+                name: name.clone(),
+                state,
+                sent: status.map_or(0, |status| status.sent),
+                missed: status.map_or(0, |status| status.missed),
+            }
+        })
+        .collect()
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -89,6 +240,7 @@ pub struct TransportPayload {
     pub track_id: Option<String>,
     pub position_samples: i64,
     pub sample_rate: u32,
+    pub driver: &'static str,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -122,6 +274,35 @@ pub struct StatusPayload {
     /// Only the shell knows it: the engine's own status has none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub osc: Option<OscPayload>,
+    pub timecode_in: TimecodeInPayload,
+    pub ltc_slots: Vec<LtcSlotPayload>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LtcSlotPayload {
+    pub state: &'static str,
+    pub device: Option<DevicePayload>,
+    pub last_channels: Option<u16>,
+}
+
+const LTC_SLOTS: usize = 2;
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimecodeInPayload {
+    pub state: &'static str,
+    pub rate: Option<&'static str>,
+    pub timecode: Option<String>,
+    pub problem: Option<&'static str>,
+    pub other_track_id: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioInputPayload {
+    pub name: String,
+    pub channels: u16,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -149,7 +330,7 @@ pub struct EngineTrack {
     pub pre_roll_samples: u64,
     pub frame_rate: String,
     pub offset_frames: u64,
-    /// The interface does not send it yet; an absent list keeps all the channels.
+    /// An absent list keeps all the channels.
     #[serde(default)]
     pub ltc_channels: Vec<u16>,
 }
@@ -192,6 +373,64 @@ pub fn transport_payload(state: &TransportState) -> TransportPayload {
         track_id: state.track_id.clone(),
         position_samples: state.position_samples,
         sample_rate: state.sample_rate,
+        driver: match state.driver {
+            Driver::App => "app",
+            Driver::Chase => "chase",
+        },
+    }
+}
+
+pub(crate) fn rate_label(rate: FrameRate) -> &'static str {
+    match rate {
+        FrameRate::F24 => "24",
+        FrameRate::F25 => "25",
+        FrameRate::F2997Df => "29.97",
+        FrameRate::F30 => "30",
+    }
+}
+
+/// `HH:MM:SS:FF`, or `HH:MM:SS;FF` for drop-frame.
+fn timecode_label(frame: u64, rate: FrameRate) -> String {
+    let tc = Timecode::from_frame_number(frame, rate);
+    let mark = if rate.is_drop_frame() { ';' } else { ':' };
+    format!(
+        "{:02}:{:02}:{:02}{mark}{:02}",
+        tc.hours, tc.minutes, tc.seconds, tc.frames
+    )
+}
+
+pub fn timecode_in_payload(status: Option<&TimecodeInStatus>) -> TimecodeInPayload {
+    let Some(status) = status else {
+        return TimecodeInPayload {
+            state: "off",
+            rate: None,
+            timecode: None,
+            problem: None,
+            other_track_id: None,
+        };
+    };
+    let (state, rate) = match status.state {
+        ChaseState::NoSignal => ("noSignal", None),
+        ChaseState::Locking => ("locking", None),
+        ChaseState::Locked { rate } => ("locked", Some(rate)),
+        ChaseState::Freewheel { rate } => ("freewheel", Some(rate)),
+        ChaseState::Stopped { rate, .. } => ("stopped", Some(rate)),
+    };
+    let (problem, other_track_id) = match &status.problem {
+        None => (None, None),
+        Some(InProblem::InputDevice) => (Some("inputDevice"), None),
+        Some(InProblem::PortInUse) => (Some("portInUse"), None),
+        Some(InProblem::RateMismatch) => (Some("rateMismatch"), None),
+        Some(InProblem::OtherTrack { track_id }) => (Some("otherTrack"), Some(track_id.clone())),
+    };
+    TimecodeInPayload {
+        state,
+        rate: rate.map(rate_label),
+        timecode: rate
+            .zip(status.timecode)
+            .map(|(rate, frame)| timecode_label(frame, rate)),
+        problem,
+        other_track_id,
     }
 }
 
@@ -212,13 +451,32 @@ fn output_payload(state: &OutputState) -> OutputPayload {
     }
 }
 
+fn device_payload(device: &OpenDevice) -> DevicePayload {
+    DevicePayload {
+        name: device.name.clone(),
+        channels: device.channels,
+        sample_rate: device.sample_rate,
+    }
+}
+
+fn ltc_slot_payload(slot: &LtcSlotStatus) -> LtcSlotPayload {
+    LtcSlotPayload {
+        state: match slot.state {
+            LtcSlotState::Off => "off",
+            LtcSlotState::Running => "running",
+            LtcSlotState::Lost => "lost",
+            LtcSlotState::Failed => "failed",
+            LtcSlotState::SameAsMusic => "sameAsMusic",
+        },
+        device: slot.device.as_ref().map(device_payload),
+        last_channels: slot.last_channels,
+    }
+}
+
 pub fn status_payload(status: &EngineStatus) -> StatusPayload {
+    let off = LtcSlotStatus::default();
     StatusPayload {
-        device: status.device.as_ref().map(|device| DevicePayload {
-            name: device.name.clone(),
-            channels: device.channels,
-            sample_rate: device.sample_rate,
-        }),
+        device: status.device.as_ref().map(device_payload),
         problem: status.problem.as_ref().map(|problem| {
             let (code, message) = match problem {
                 Problem::NoDevice => ("noDevice", "there is no audio output device".to_string()),
@@ -232,6 +490,10 @@ pub fn status_payload(status: &EngineStatus) -> StatusPayload {
         artnet: output_payload(&status.artnet),
         virtual_midi: status.virtual_midi,
         osc: None,
+        timecode_in: timecode_in_payload(status.timecode_in.as_ref()),
+        ltc_slots: (0..LTC_SLOTS)
+            .map(|index| ltc_slot_payload(status.ltc_slots.get(index).unwrap_or(&off)))
+            .collect(),
     }
 }
 
@@ -282,6 +544,32 @@ fn routing_for(
         Some(saved) => saved.iter().copied().map(engine_source).collect(),
         None => cuebo_engine::default_routing(usize::from(device.channels)),
     }
+}
+
+/// A slot plays only what is routed to LTC on its device; the music there is not its to play.
+fn ltc_slots_of(settings: &Settings) -> Vec<Option<LtcSlot>> {
+    let output = &settings.audio_output;
+    output
+        .ltc_slots
+        .iter()
+        .map(|slot| {
+            let device = slot.device.clone().filter(|_| slot.enabled)?;
+            let routes = output.routes.get(&device).map_or_else(Vec::new, |saved| {
+                saved
+                    .iter()
+                    .map(|route| match route {
+                        settings::ChannelSource::Ltc => cuebo_engine::ChannelSource::Ltc,
+                        _ => cuebo_engine::ChannelSource::Mute,
+                    })
+                    .collect()
+            });
+            Some(LtcSlot {
+                device,
+                routes,
+                delay_ms: slot.delay_ms,
+            })
+        })
+        .collect()
 }
 
 fn levels_of(settings: &Settings) -> Levels {
@@ -341,6 +629,76 @@ pub fn interface_payload(interface: InterfaceInfo) -> NetworkInterfacePayload {
     }
 }
 
+/// A timecode input that could not be opened: it only tells why, for the window to show.
+struct Unopened(InputProblem);
+
+impl TimecodeSource for Unopened {
+    fn poll(&mut self, _: &mut Vec<TimecodeSample>) {}
+    fn problem(&self) -> Option<InputProblem> {
+        Some(self.0)
+    }
+}
+
+type Opener =
+    Box<dyn Fn(&TimecodeIn) -> Result<Box<dyn TimecodeSource>, InputProblem> + Send + Sync>;
+
+fn open_input(input: &TimecodeIn) -> Result<Box<dyn TimecodeSource>, InputProblem> {
+    match input.source {
+        InSource::Disabled => Err(InputProblem::InputDevice),
+        InSource::Ltc => cuebo_engine::open_ltc(input.ltc.device.as_deref(), input.ltc.channel),
+        InSource::Mtc => cuebo_engine::open_mtc(input.mtc.port.as_deref()),
+        InSource::Artnet => {
+            let interface = match &input.artnet.interface {
+                None => None,
+                Some(name) => Some(
+                    cuebo_engine::interfaces()
+                        .into_iter()
+                        .find(|interface| &interface.name == name)
+                        .map(|interface| interface.address)
+                        .ok_or(InputProblem::InputDevice)?,
+                ),
+            };
+            cuebo_engine::open_artnet(interface, input.artnet.stream, None)
+        }
+    }
+}
+
+/// What the engine is told about timecode in, and whether it would hear its own MTC.
+fn timecode_in_of(settings: &Settings) -> (TimecodeIn, bool) {
+    (settings.timecode_in.clone(), settings.mtc_loops_back())
+}
+
+fn chase_setup(host: &AudioHost, input: &TimecodeIn, loops_back: bool) -> Option<ChaseSetup> {
+    if input.source == InSource::Disabled {
+        return None;
+    }
+    let source = if loops_back {
+        Err(InputProblem::PortInUse)
+    } else {
+        (host.open_input)(input)
+    };
+    let source = source.unwrap_or_else(|problem| Box::new(Unopened(problem)));
+    let (config, mode) = chase_of(input);
+    Some((source, config, mode))
+}
+
+fn chase_of(input: &TimecodeIn) -> (ChaseConfig, ChaseMode) {
+    let config = ChaseConfig {
+        freewheel_frames: input.freewheel_frames,
+        offset_frames: input.offset_frames,
+    };
+    let mode = match input.mode {
+        InMode::Follow => ChaseMode::Follow,
+        InMode::Chase => ChaseMode::Chase,
+    };
+    (config, mode)
+}
+
+/// What opens the source; the rest is changed on the open one.
+fn same_source((a, a_loops): &(TimecodeIn, bool), (b, b_loops): &(TimecodeIn, bool)) -> bool {
+    (a.source, &a.ltc, &a.mtc, &a.artnet, a_loops) == (b.source, &b.ltc, &b.mtc, &b.artnet, b_loops)
+}
+
 /// The engine, the settings applied to it, and what the shell adds to its status.
 pub struct AudioHost {
     engine: RwLock<Option<Arc<dyn EngineControl>>>,
@@ -351,7 +709,17 @@ pub struct AudioHost {
     /// Whether the machine is kept awake, told to the thread that asks the system.
     awake: Mutex<(bool, mpsc::Sender<bool>)>,
     emit_status: OnceLock<Box<dyn Fn(StatusPayload) + Send + Sync>>,
+    open_input: Opener,
     osc_in: OscIn,
+    osc_out: Mutex<HeldOsc>,
+}
+
+/// What OSC out was last given, and the text of each track's messages to read again when the
+/// destinations change.
+#[derive(Default)]
+struct HeldOsc {
+    given: Option<OscOut>,
+    texts: HashMap<String, Vec<OscEventText>>,
 }
 
 #[derive(Default)]
@@ -384,7 +752,37 @@ impl AudioHost {
             awake: Mutex::new((false, tell)),
             emit_status: OnceLock::new(),
             osc_in: OscIn::default(),
+            osc_out: Mutex::default(),
+            open_input: Box::new(open_input),
         }
+    }
+
+    /// Replaces the messages of one track; gives how many cells were refused.
+    pub fn set_osc_events(&self, track_id: &str, texts: Vec<OscEventText>) -> usize {
+        let mut out = lock(&self.osc_out);
+        let places = out
+            .given
+            .as_ref()
+            .map(|osc| osc.places.clone())
+            .unwrap_or_default();
+        let (events, refused) = osc_events_of(&texts, &places);
+        out.texts.insert(track_id.to_string(), texts);
+        if let Some(engine) = self.engine() {
+            engine.set_osc_events(track_id, events);
+        }
+        refused
+    }
+
+    fn set_osc_out(&self, engine: &dyn EngineControl, osc: OscOut) {
+        let mut out = lock(&self.osc_out);
+        let moved = out.given.as_ref().map(|old| &old.places) != Some(&osc.places);
+        engine.set_osc(osc.enabled, osc.muted, osc.destinations.clone());
+        if moved {
+            for (track_id, texts) in &out.texts {
+                engine.set_osc_events(track_id, osc_events_of(texts, &osc.places).0);
+            }
+        }
+        out.given = Some(osc);
     }
 
     pub fn osc_in(&self) -> &OscIn {
@@ -419,7 +817,11 @@ impl AudioHost {
                 message: Some(why),
             };
         }
-        payload.osc = Some(self.osc_in.payload());
+        let mut osc = self.osc_in.payload();
+        if let Some(out) = &lock(&self.osc_out).given {
+            osc.out = out_status(&out.places, &status.osc);
+        }
+        payload.osc = Some(osc);
         payload
     }
 
@@ -516,6 +918,8 @@ fn stopped_status() -> &'static EngineStatus {
         artnet: OutputState::Off,
         virtual_midi: false,
         timecode_in: None,
+        ltc_slots: Vec::new(),
+        osc: Vec::new(),
     })
 }
 
@@ -535,12 +939,21 @@ pub fn apply(host: &AudioHost, before: Option<&Settings>, after: &Settings) {
     if device_changed {
         engine.set_device(output.device.as_deref());
     }
-    if device_changed || routes_changed {
-        host.route(engine.status().device.as_ref(), true);
+    let open = engine.status().device;
+    // Routes saved for an LTC slot's device are not the music device's business.
+    let own_routes_changed = open.as_ref().is_some_and(|open| {
+        before.map(|b| b.audio_output.routes.get(&open.name)) != Some(output.routes.get(&open.name))
+    });
+    if device_changed || own_routes_changed {
+        host.route(open.as_ref(), true);
     }
     let levels = levels_of(after);
     if before.map(levels_of) != Some(levels) {
         engine.set_levels(levels);
+    }
+    let slots = ltc_slots_of(after);
+    if before.map(ltc_slots_of) != Some(slots.clone()) {
+        engine.set_ltc_slots(slots);
     }
     // A failed output is opened again by saving the same settings: the way to retry it.
     let status = engine.status();
@@ -553,6 +966,40 @@ pub fn apply(host: &AudioHost, before: Option<&Settings>, after: &Settings) {
     if before.map(artnet_of) != Some((artnet.clone(), problem.clone())) || failed(&status.artnet) {
         engine.set_artnet(artnet);
         host.set_artnet_problem(problem);
+    }
+    let osc = osc_out_of(after, &osc_in::interface_address);
+    let osc_failed = status
+        .osc
+        .iter()
+        .any(|out| out.state == OscOutState::Failed)
+        || osc.places.0.iter().any(|(_, place)| place.is_none());
+    if lock(&host.osc_out).given.as_ref() != Some(&osc) || osc_failed {
+        host.set_osc_out(engine.as_ref(), osc);
+    }
+    // Only a change of this section touches the input: a retry of an unopened one would chase
+    // again from a saved Chase the user has since stopped.
+    let input = timecode_in_of(after);
+    let was = before.map(timecode_in_of);
+    if was.as_ref() == Some(&input) {
+        return;
+    }
+    let unopened = status.timecode_in.as_ref().is_some_and(|input| {
+        matches!(
+            input.problem,
+            Some(InProblem::InputDevice | InProblem::PortInUse)
+        )
+    });
+    match was {
+        Some(was) if !unopened && same_source(&was, &input) => {
+            let (config, mode) = chase_of(&input.0);
+            engine.set_chase(config, mode);
+        }
+        Some(_) => {
+            // The old source holds the port the new one may need.
+            engine.close_timecode_in();
+            engine.set_timecode_in(chase_setup(host, &input.0, input.1));
+        }
+        None => engine.set_timecode_in(chase_setup(host, &input.0, input.1)),
     }
 }
 
@@ -618,12 +1065,55 @@ pub fn midi_ports(host: State<'_, AudioHost>) -> Vec<String> {
     with_engine(&host, |engine| engine.midi_ports()).unwrap_or_default()
 }
 
+#[tauri::command(async)]
+pub fn audio_input_devices() -> Vec<AudioInputPayload> {
+    cuebo_engine::ltc_input_devices()
+        .into_iter()
+        .map(|device| AudioInputPayload {
+            name: device.name,
+            channels: device.channels,
+        })
+        .collect()
+}
+
+#[tauri::command(async)]
+pub fn midi_input_ports() -> Vec<String> {
+    cuebo_engine::mtc_input_ports()
+}
+
+#[tauri::command]
+pub fn engine_stop_chasing(host: State<'_, AudioHost>) {
+    with_engine(&host, |engine| engine.stop_chasing());
+}
+
+pub fn set_tracks(host: &AudioHost, tracks: Vec<EngineTrack>) {
+    let specs = tracks.into_iter().filter_map(track_spec).collect();
+    with_engine(host, |engine| engine.set_tracks(specs));
+}
+
+/// The show's tracks, so the engine can name the one timecode coming in belongs to.
+#[tauri::command]
+pub fn engine_set_tracks(host: State<'_, AudioHost>, tracks: Vec<EngineTrack>) {
+    set_tracks(&host, tracks);
+}
+
 #[tauri::command]
 pub fn network_interfaces() -> Vec<NetworkInterfacePayload> {
     cuebo_engine::interfaces()
         .into_iter()
         .map(interface_payload)
         .collect()
+}
+
+#[tauri::command]
+pub fn osc_set_events(
+    host: State<'_, AudioHost>,
+    track_id: String,
+    events: Vec<OscEventText>,
+) -> OscEventsPayload {
+    OscEventsPayload {
+        refused: host.set_osc_events(&track_id, events),
+    }
 }
 
 #[tauri::command]
@@ -685,7 +1175,7 @@ pub fn transport_set_next(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use serde_json::{json, Value};
     use settings::ChannelSource as Route;
 
     #[derive(Default)]
@@ -695,6 +1185,14 @@ mod tests {
         routings: Mutex<Vec<Vec<cuebo_engine::ChannelSource>>>,
         artnet: Mutex<Vec<ArtnetConfig>>,
         nexts: Mutex<Vec<(Option<TrackSpec>, EndAction)>>,
+        osc: Mutex<Vec<(bool, bool, Vec<OscDestination>)>>,
+        osc_events: Mutex<Vec<(String, Vec<OscEvent>)>>,
+        inputs: Mutex<Inputs>,
+        /// The open source, kept as the engine keeps it.
+        held: Mutex<Option<Box<dyn TimecodeSource>>>,
+        chases: Mutex<Vec<(ChaseConfig, ChaseMode)>>,
+        tracks: Mutex<Vec<Vec<TrackSpec>>>,
+        ltc_slots: Mutex<Vec<Vec<Option<LtcSlot>>>>,
     }
 
     impl Fake {
@@ -732,6 +1230,8 @@ mod tests {
                 artnet: OutputState::Off,
                 virtual_midi: true,
                 timecode_in: None,
+                ltc_slots: Vec::new(),
+                osc: Vec::new(),
             })
         }
         fn set_device(&self, _: Option<&str>) {
@@ -759,6 +1259,213 @@ mod tests {
         fn set_next(&self, next: Option<TrackSpec>, end: EndAction) {
             lock(&self.nexts).push((next, end));
         }
+        fn set_osc(&self, enabled: bool, muted: bool, destinations: Vec<OscDestination>) {
+            lock(&self.osc).push((enabled, muted, destinations));
+        }
+        fn set_osc_events(&self, track_id: &str, events: Vec<OscEvent>) {
+            lock(&self.osc_events).push((track_id.into(), events));
+        }
+        fn set_timecode_in(&self, setup: Option<ChaseSetup>) {
+            self.call("set_timecode_in");
+            let (record, source) = match setup {
+                Some((source, config, mode)) => {
+                    (Some((source.problem(), config, mode)), Some(source))
+                }
+                None => (None, None),
+            };
+            lock(&self.inputs).push(record);
+            *lock(&self.held) = source;
+        }
+        fn set_chase(&self, config: ChaseConfig, mode: ChaseMode) {
+            self.call("set_chase");
+            lock(&self.chases).push((config, mode));
+        }
+        fn close_timecode_in(&self) {
+            self.call("close_timecode_in");
+            *lock(&self.held) = None;
+        }
+        fn stop_chasing(&self) {
+            self.call("stop_chasing");
+        }
+        fn set_tracks(&self, tracks: Vec<TrackSpec>) {
+            lock(&self.tracks).push(tracks);
+        }
+        fn set_ltc_slots(&self, slots: Vec<Option<LtcSlot>>) {
+            self.call("set_ltc_slots");
+            lock(&self.ltc_slots).push(slots);
+        }
+    }
+
+    fn osc_settings(destinations: serde_json::Value) -> Settings {
+        let mut settings = Settings::default();
+        settings.osc.send = true;
+        settings.osc.destinations = serde_json::from_value(destinations).unwrap();
+        settings
+    }
+
+    fn qlab_and_lights() -> Settings {
+        osc_settings(json!([
+            { "name": "QLab", "host": "10.0.0.2", "port": 53000 },
+            { "name": "Lights", "host": "localhost", "port": 8001, "offsetMs": -40 },
+        ]))
+    }
+
+    fn text(sample: i64, dest: usize, text: &str) -> OscEventText {
+        OscEventText {
+            sample,
+            dest,
+            text: text.into(),
+        }
+    }
+
+    fn bytes(address: &str, args: Vec<cuebo_osc::Arg>) -> Vec<u8> {
+        let mut out = Vec::new();
+        let message = cuebo_osc::Message {
+            address: address.into(),
+            args,
+        };
+        cuebo_osc::encode(&message, &mut out).unwrap();
+        out
+    }
+
+    #[test]
+    fn the_destinations_go_to_the_engine_in_their_order() {
+        let (host, fake) = host();
+        host.apply_initial(qlab_and_lights());
+        let osc = lock(&fake.osc).clone();
+        assert_eq!(osc.len(), 1);
+        let (enabled, muted, destinations) = &osc[0];
+        assert!(*enabled && !*muted);
+        assert_eq!(
+            destinations,
+            &[
+                OscDestination {
+                    target: "10.0.0.2:53000".parse().unwrap(),
+                    interface: None,
+                    offset_ms: 0,
+                },
+                OscDestination {
+                    target: "127.0.0.1:8001".parse().unwrap(),
+                    interface: None,
+                    offset_ms: -40,
+                },
+            ]
+        );
+        // Saving the same settings again leaves what is being sent alone.
+        host.apply_saved(&qlab_and_lights());
+        assert_eq!(lock(&fake.osc).len(), 1);
+    }
+
+    #[test]
+    fn osc_events_are_encoded_and_bad_cells_counted() {
+        let (host, fake) = host();
+        host.apply_initial(qlab_and_lights());
+        let refused = host.set_osc_events(
+            "t1",
+            vec![
+                text(100, 0, "/go 1"),
+                text(200, 0, "[lights] /cue \"a b\""),
+                text(300, 1, "/go 1,5"),
+                text(400, 0, "[Sound] /go"),
+                text(500, 7, "/go"),
+                text(600, 0, ""),
+            ],
+        );
+        assert_eq!(refused, 4);
+        let events = lock(&fake.osc_events).clone();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].0, "t1");
+        assert_eq!(
+            events[0].1,
+            [
+                OscEvent {
+                    sample: 100,
+                    dest: 0,
+                    bytes: bytes("/go", vec![cuebo_osc::Arg::Int(1)]),
+                },
+                OscEvent {
+                    sample: 200,
+                    dest: 1,
+                    bytes: bytes("/cue", vec![cuebo_osc::Arg::Str("a b".into())]),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn new_destinations_send_the_held_messages_again_with_their_places() {
+        let (host, fake) = host();
+        host.apply_initial(qlab_and_lights());
+        host.set_osc_events("t1", vec![text(100, 1, "/go"), text(200, 0, "[QLab] /go")]);
+        // Lights moved to the front.
+        let swapped = osc_settings(json!([
+            { "name": "Lights", "host": "localhost", "port": 8001 },
+            { "name": "QLab", "host": "10.0.0.2", "port": 53000 },
+        ]));
+        host.apply_saved(&swapped);
+        let events = lock(&fake.osc_events).clone();
+        assert_eq!(events.len(), 2);
+        let dests: Vec<u8> = events[1].1.iter().map(|event| event.dest).collect();
+        assert_eq!(dests, [1, 1]);
+    }
+
+    #[test]
+    fn a_destination_on_a_missing_interface_is_failed_and_the_others_keep_their_place() {
+        let (host, fake) = host();
+        let settings = osc_settings(json!([
+            { "name": "Far", "host": "10.0.0.9", "port": 9000, "interface": "eth-gone" },
+            { "name": "Near", "host": "127.0.0.1", "port": 9001 },
+        ]));
+        host.apply_initial(settings);
+        let destinations = lock(&fake.osc)[0].2.clone();
+        assert_eq!(destinations.len(), 1);
+        assert_eq!(destinations[0].target, "127.0.0.1:9001".parse().unwrap());
+        let refused = host.set_osc_events("t", vec![text(1, 0, "/far"), text(2, 1, "/near")]);
+        assert_eq!(refused, 0);
+        let events = lock(&fake.osc_events)[0].1.clone();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].dest, 0);
+        *lock(&fake.status) = Some(EngineStatus {
+            ltc_slots: Vec::new(),
+            osc: vec![OscOutStatus {
+                state: OscOutState::Sending,
+                sent: 3,
+                missed: 1,
+            }],
+            ..fake.status()
+        });
+        let out = host.status().osc.unwrap().out;
+        let json = serde_json::to_value(&out).unwrap();
+        assert_eq!(
+            json,
+            json!([
+                { "name": "Far", "state": "failed", "sent": 0, "missed": 0 },
+                { "name": "Near", "state": "sending", "sent": 3, "missed": 1 },
+            ])
+        );
+    }
+
+    #[test]
+    fn osc_off_shows_each_destination_off() {
+        let (host, fake) = host();
+        let mut settings = qlab_and_lights();
+        settings.osc.send = false;
+        host.apply_initial(settings);
+        assert!(!lock(&fake.osc)[0].0);
+        *lock(&fake.status) = Some(EngineStatus {
+            ltc_slots: Vec::new(),
+            osc: vec![
+                OscOutStatus {
+                    state: OscOutState::Off,
+                    sent: 0,
+                    missed: 0,
+                };
+                2
+            ],
+            ..fake.status()
+        });
+        let out = host.status().osc.unwrap().out;
+        assert!(out.iter().all(|one| one.state == "off"), "{out:?}");
     }
 
     fn host() -> (AudioHost, Arc<Fake>) {
@@ -815,8 +1522,83 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_value(transport_payload(&state)).unwrap(),
-            json!({"seq": 3, "status": "playing", "trackId": "t1", "positionSamples": 4800, "sampleRate": 48000})
+            json!({"seq": 3, "status": "playing", "trackId": "t1", "positionSamples": 4800, "sampleRate": 48000, "driver": "app"})
         );
+        let chasing = TransportState {
+            driver: Driver::Chase,
+            ..state
+        };
+        assert_eq!(
+            serde_json::to_value(transport_payload(&chasing)).unwrap()["driver"],
+            json!("chase")
+        );
+    }
+
+    fn input_status(state: ChaseState, timecode: Option<u64>, problem: Option<InProblem>) -> Value {
+        let status = TimecodeInStatus {
+            state,
+            timecode,
+            problem,
+        };
+        serde_json::to_value(timecode_in_payload(Some(&status))).unwrap()
+    }
+
+    #[test]
+    fn the_timecode_in_status_has_the_contract_shape() {
+        assert_eq!(
+            serde_json::to_value(timecode_in_payload(None)).unwrap(),
+            json!({"state": "off", "rate": null, "timecode": null, "problem": null, "otherTrackId": null})
+        );
+        let hour = |rate| {
+            Timecode::parse("01:00:00:00", rate)
+                .unwrap()
+                .to_frame_number(rate)
+                .unwrap()
+        };
+        assert_eq!(
+            input_status(
+                ChaseState::Locked {
+                    rate: FrameRate::F25
+                },
+                Some(hour(FrameRate::F25) + 3),
+                None
+            ),
+            json!({"state": "locked", "rate": "25", "timecode": "01:00:00:03", "problem": null, "otherTrackId": null})
+        );
+        let df = FrameRate::F2997Df;
+        assert_eq!(
+            input_status(
+                ChaseState::Freewheel { rate: df },
+                Some(hour(df) + 5),
+                Some(InProblem::OtherTrack {
+                    track_id: "t2".into()
+                })
+            ),
+            json!({"state": "freewheel", "rate": "29.97", "timecode": "01:00:00;05", "problem": "otherTrack", "otherTrackId": "t2"})
+        );
+        let stopped = input_status(
+            ChaseState::Stopped {
+                rate: FrameRate::F30,
+                frame: 9,
+            },
+            Some(9),
+            Some(InProblem::RateMismatch),
+        );
+        assert_eq!(stopped["state"], json!("stopped"));
+        assert_eq!(stopped["timecode"], json!("00:00:00:09"));
+        assert_eq!(stopped["problem"], json!("rateMismatch"));
+        for (state, label) in [
+            (ChaseState::NoSignal, "noSignal"),
+            (ChaseState::Locking, "locking"),
+        ] {
+            let value = input_status(state, Some(100), Some(InProblem::InputDevice));
+            assert_eq!(value["state"], json!(label));
+            assert_eq!(value["rate"], json!(null));
+            assert_eq!(value["timecode"], json!(null));
+            assert_eq!(value["problem"], json!("inputDevice"));
+        }
+        let busy = input_status(ChaseState::NoSignal, None, Some(InProblem::PortInUse));
+        assert_eq!(busy["problem"], json!("portInUse"));
     }
 
     #[test]
@@ -828,6 +1610,8 @@ mod tests {
             artnet: OutputState::Failed("no route".into()),
             virtual_midi: true,
             timecode_in: None,
+            ltc_slots: Vec::new(),
+            osc: Vec::new(),
         };
         let value = serde_json::to_value(status_payload(&status)).unwrap();
         assert_eq!(value["device"], json!(null));
@@ -841,6 +1625,7 @@ mod tests {
             json!({"state": "failed", "message": "no route"})
         );
         assert_eq!(value["virtualMidi"], json!(true));
+        assert_eq!(value["timecodeIn"]["state"], json!("off"));
         let open = EngineStatus {
             device: Some(OpenDevice {
                 name: "Speakers".into(),
@@ -870,6 +1655,8 @@ mod tests {
                 artnet: OutputState::Off,
                 virtual_midi: false,
                 timecode_in: None,
+                ltc_slots: Vec::new(),
+                osc: Vec::new(),
             };
             let problem = status_payload(&status).problem.unwrap();
             (problem.code, problem.message)
@@ -1059,10 +1846,123 @@ mod tests {
                 "set_artnet",
                 "set_device",
                 "set_levels",
+                "set_ltc_slots",
                 "set_mtc",
-                "set_routing"
+                "set_routing",
+                "set_timecode_in"
             ]
         );
+    }
+
+    fn ltc_slot(device: &str, delay_ms: i32) -> settings::LtcSlotSetting {
+        settings::LtcSlotSetting {
+            enabled: true,
+            device: Some(device.into()),
+            delay_ms,
+        }
+    }
+
+    #[test]
+    fn a_slot_plays_only_the_channels_routed_to_ltc_on_its_device() {
+        use cuebo_engine::ChannelSource::{Ltc, Mute};
+        let mut settings = Settings::default();
+        settings.audio_output.routes.insert(
+            "Desk".into(),
+            vec![Route::Left, Route::Ltc, Route::Mono, Route::Ltc],
+        );
+        settings.audio_output.ltc_slots = vec![ltc_slot("Desk", -20), ltc_slot("Spare", 7)];
+        assert_eq!(
+            ltc_slots_of(&settings),
+            vec![
+                Some(LtcSlot {
+                    device: "Desk".into(),
+                    routes: vec![Mute, Ltc, Mute, Ltc],
+                    delay_ms: -20,
+                }),
+                Some(LtcSlot {
+                    device: "Spare".into(),
+                    routes: Vec::new(),
+                    delay_ms: 7,
+                }),
+            ]
+        );
+        settings.audio_output.ltc_slots[0].enabled = false;
+        settings.audio_output.ltc_slots[1].device = None;
+        assert_eq!(ltc_slots_of(&settings), vec![None, None]);
+    }
+
+    #[test]
+    fn a_change_of_slots_leaves_the_music_device_alone() {
+        use cuebo_engine::ChannelSource::{Ltc, Mute};
+        let (host, fake) = host();
+        fake.open("Speakers", 2);
+        let settings = Settings::default();
+        apply(&host, None, &settings);
+        assert_eq!(lock(&fake.ltc_slots).clone(), [vec![None, None]]);
+        let start = fake.calls().len();
+        let mut with_slot = settings.clone();
+        with_slot.audio_output.ltc_slots[0] = ltc_slot("Desk", 0);
+        with_slot
+            .audio_output
+            .routes
+            .insert("Desk".into(), vec![Route::Mute, Route::Ltc]);
+        apply(&host, Some(&settings), &with_slot);
+        assert_eq!(fake.calls()[start..], ["set_ltc_slots"]);
+        assert_eq!(
+            lock(&fake.ltc_slots).last().unwrap()[0]
+                .as_ref()
+                .map(|slot| slot.routes.clone()),
+            Some(vec![Mute, Ltc])
+        );
+        let start = fake.calls().len();
+        apply(&host, Some(&with_slot), &with_slot);
+        assert_eq!(fake.calls()[start..], [] as [String; 0]);
+    }
+
+    #[test]
+    fn the_status_lists_two_slots_in_the_windows_names() {
+        let device = OpenDevice {
+            name: "Desk".into(),
+            channels: 4,
+            sample_rate: 48_000,
+        };
+        let status = EngineStatus {
+            ltc_slots: vec![LtcSlotStatus {
+                state: LtcSlotState::Running,
+                device: Some(device),
+                last_channels: Some(4),
+            }],
+            ..stopped_status().clone()
+        };
+        let value = serde_json::to_value(status_payload(&status)).unwrap();
+        assert_eq!(
+            value["ltcSlots"],
+            json!([
+                {
+                    "state": "running",
+                    "device": { "name": "Desk", "channels": 4, "sampleRate": 48_000 },
+                    "lastChannels": 4
+                },
+                { "state": "off", "device": null, "lastChannels": null }
+            ])
+        );
+        for (state, name) in [
+            (LtcSlotState::Off, "off"),
+            (LtcSlotState::Running, "running"),
+            (LtcSlotState::Lost, "lost"),
+            (LtcSlotState::Failed, "failed"),
+            (LtcSlotState::SameAsMusic, "sameAsMusic"),
+        ] {
+            let status = EngineStatus {
+                ltc_slots: vec![LtcSlotStatus {
+                    state,
+                    ..LtcSlotStatus::default()
+                }],
+                ..stopped_status().clone()
+            };
+            let value = serde_json::to_value(status_payload(&status)).unwrap();
+            assert_eq!(value["ltcSlots"][0]["state"], json!(name));
+        }
     }
 
     #[test]
@@ -1119,5 +2019,247 @@ mod tests {
             ArtnetTarget::Unicast(Ipv4Addr::new(10, 0, 0, 30))
         );
         assert_eq!(host.status().artnet.state, "off");
+    }
+
+    struct Quiet;
+
+    impl TimecodeSource for Quiet {
+        fn poll(&mut self, _: &mut Vec<TimecodeSample>) {}
+        fn problem(&self) -> Option<InputProblem> {
+            None
+        }
+    }
+
+    type Inputs = Vec<Option<(Option<InputProblem>, ChaseConfig, ChaseMode)>>;
+
+    fn opening(
+        host: &mut AudioHost,
+        result: Result<(), InputProblem>,
+    ) -> Arc<Mutex<Vec<InSource>>> {
+        let opened = Arc::new(Mutex::new(Vec::new()));
+        let record = opened.clone();
+        host.open_input = Box::new(move |input: &TimecodeIn| {
+            lock(&record).push(input.source);
+            result.map(|()| Box::new(Quiet) as Box<dyn TimecodeSource>)
+        });
+        opened
+    }
+
+    fn with_input(change: impl FnOnce(&mut TimecodeIn)) -> Settings {
+        let mut settings = Settings::default();
+        change(&mut settings.timecode_in);
+        settings
+    }
+
+    #[test]
+    fn timecode_in_is_opened_with_its_mode_and_config() {
+        let (mut host, fake) = host();
+        let opened = opening(&mut host, Ok(()));
+        host.apply_initial(Settings::default());
+        let chase = with_input(|input| {
+            input.source = InSource::Artnet;
+            input.mode = InMode::Chase;
+            input.offset_frames = -3;
+            input.freewheel_frames = 40;
+        });
+        host.apply_saved(&chase);
+        host.apply_saved(&chase);
+        host.apply_saved(&Settings::default());
+        let inputs: Inputs = lock(&fake.inputs).clone();
+        let config = ChaseConfig {
+            freewheel_frames: 40,
+            offset_frames: -3,
+        };
+        assert_eq!(
+            inputs,
+            [None, Some((None, config, ChaseMode::Chase)), None],
+            "the same settings again open nothing"
+        );
+        assert_eq!(*lock(&opened), [InSource::Artnet]);
+    }
+
+    fn port_in_use(fake: &Fake) {
+        *lock(&fake.status) = Some(EngineStatus {
+            timecode_in: Some(TimecodeInStatus {
+                state: ChaseState::NoSignal,
+                timecode: None,
+                problem: Some(InProblem::PortInUse),
+            }),
+            ..fake.status()
+        });
+    }
+
+    #[test]
+    fn an_input_that_cannot_open_is_tried_again_when_its_settings_change() {
+        let (mut host, fake) = host();
+        let opened = opening(&mut host, Err(InputProblem::PortInUse));
+        let follow = with_input(|input| input.source = InSource::Artnet);
+        host.apply_initial(follow.clone());
+        port_in_use(&fake);
+        host.apply_saved(&follow);
+        assert_eq!(lock(&opened).len(), 1, "the same settings open nothing");
+
+        let chase = with_input(|input| {
+            input.source = InSource::Artnet;
+            input.mode = InMode::Chase;
+        });
+        host.apply_saved(&chase);
+        let inputs: Inputs = lock(&fake.inputs).clone();
+        let config = ChaseConfig {
+            freewheel_frames: 10,
+            offset_frames: 0,
+        };
+        assert_eq!(
+            inputs,
+            [
+                Some((Some(InputProblem::PortInUse), config, ChaseMode::Follow)),
+                Some((Some(InputProblem::PortInUse), config, ChaseMode::Chase)),
+            ]
+        );
+        assert_eq!(lock(&opened).len(), 2);
+    }
+
+    #[test]
+    fn a_lost_input_is_not_set_chasing_again_by_another_save() {
+        let (mut host, fake) = host();
+        opening(&mut host, Err(InputProblem::PortInUse));
+        let chase = with_input(|input| {
+            input.source = InSource::Artnet;
+            input.mode = InMode::Chase;
+        });
+        host.apply_initial(chase.clone());
+        port_in_use(&fake);
+        // Play while chasing stops it in the engine.
+        fake.stop_chasing();
+        let mut louder = chase;
+        louder.audio_output.volume_db = -3.0;
+        let before = fake.calls().len();
+        host.apply_saved(&louder);
+        let after = fake.calls()[before..].to_vec();
+        assert!(
+            after
+                .iter()
+                .all(|call| !call.contains("timecode_in") && call != "set_chase"),
+            "{after:?}"
+        );
+    }
+
+    struct Port(Arc<std::sync::atomic::AtomicBool>);
+
+    impl TimecodeSource for Port {
+        fn poll(&mut self, _: &mut Vec<TimecodeSample>) {}
+        fn problem(&self) -> Option<InputProblem> {
+            None
+        }
+    }
+
+    impl Drop for Port {
+        fn drop(&mut self) {
+            self.0.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    /// Opens like an Art-Net socket: one at a time on the port.
+    fn exclusive(host: &mut AudioHost) -> Arc<Mutex<Vec<InSource>>> {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let bound = Arc::new(AtomicBool::new(false));
+        let opened = Arc::new(Mutex::new(Vec::new()));
+        let record = opened.clone();
+        host.open_input = Box::new(move |input: &TimecodeIn| {
+            lock(&record).push(input.source);
+            bound
+                .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                .map(|_| Box::new(Port(bound.clone())) as Box<dyn TimecodeSource>)
+                .map_err(|_| InputProblem::PortInUse)
+        });
+        opened
+    }
+
+    #[test]
+    fn a_new_source_opens_after_the_old_one_is_closed() {
+        let (mut host, fake) = host();
+        let opened = exclusive(&mut host);
+        host.apply_initial(with_input(|input| input.source = InSource::Artnet));
+        host.apply_saved(&with_input(|input| {
+            input.source = InSource::Artnet;
+            input.artnet.interface = Some("eth1".into());
+        }));
+        let inputs: Inputs = lock(&fake.inputs).clone();
+        let problems: Vec<_> = inputs
+            .iter()
+            .map(|input| input.as_ref().unwrap().0)
+            .collect();
+        assert_eq!(problems, [None, None]);
+        assert_eq!(lock(&opened).len(), 2);
+    }
+
+    #[test]
+    fn a_new_mode_or_config_keeps_the_input_open() {
+        let (mut host, fake) = host();
+        let opened = exclusive(&mut host);
+        host.apply_initial(with_input(|input| input.source = InSource::Artnet));
+        host.apply_saved(&with_input(|input| {
+            input.source = InSource::Artnet;
+            input.mode = InMode::Chase;
+            input.offset_frames = 5;
+        }));
+        assert_eq!(lock(&opened).len(), 1);
+        let config = ChaseConfig {
+            freewheel_frames: 10,
+            offset_frames: 5,
+        };
+        assert_eq!(*lock(&fake.chases), [(config, ChaseMode::Chase)]);
+        assert_eq!(lock(&fake.inputs).len(), 1);
+    }
+
+    #[test]
+    fn mtc_in_on_the_mtc_out_port_is_refused_without_opening_it() {
+        let (mut host, fake) = host();
+        let opened = opening(&mut host, Ok(()));
+        let mut looped = with_input(|input| {
+            input.source = InSource::Mtc;
+            input.mtc.port = Some("Desk".into());
+        });
+        looped.timecode.mtc.enabled = true;
+        looped.timecode.mtc.port = Some("Desk".into());
+        host.apply_initial(looped);
+        let inputs: Inputs = lock(&fake.inputs).clone();
+        assert_eq!(
+            inputs[0].as_ref().map(|(problem, ..)| *problem),
+            Some(Some(InputProblem::PortInUse))
+        );
+        assert!(lock(&opened).is_empty());
+    }
+
+    #[test]
+    fn the_show_tracks_reach_the_engine_without_unknown_rates() {
+        let (host, fake) = host();
+        let track = |id: &str, rate: &str| EngineTrack {
+            id: id.into(),
+            media_path: Some("/m/a.wav".into()),
+            sample_rate: 48_000,
+            frames: 480_000,
+            pre_roll_samples: 0,
+            frame_rate: rate.into(),
+            offset_frames: 90_000,
+            ltc_channels: vec![],
+        };
+        set_tracks(
+            &host,
+            vec![track("a", "25"), track("b", "23.976"), track("c", "30")],
+        );
+        let sent = lock(&fake.tracks).clone();
+        let ids: Vec<Vec<&str>> = sent
+            .iter()
+            .map(|tracks| tracks.iter().map(|track| track.id.as_str()).collect())
+            .collect();
+        assert_eq!(ids, [["a", "c"]]);
+    }
+
+    #[test]
+    fn stop_chasing_reaches_the_engine() {
+        let (host, fake) = host();
+        with_engine(&host, |engine| engine.stop_chasing());
+        assert_eq!(fake.calls(), ["stop_chasing"]);
     }
 }

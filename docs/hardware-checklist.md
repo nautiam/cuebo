@@ -119,8 +119,8 @@ the timecode the file carries (look at it on a receiver or in the editor that ma
 
 ## Timecode in
 
-Nothing here can be done until plan 10 is in the app. For a source you can use another
-copy of Cuebo (sending LTC, MTC or Art-Net), or the real equipment below. Set the track to
+Timecode in is in the app, but none of this has been tried on real equipment yet. For a
+source you can use another copy of Cuebo (sending LTC, MTC or Art-Net), or the real equipment below. Set the track to
 the frame rate of the sender. Start with **Follow**, then repeat the checks in **Chase**
 where they say so.
 
@@ -235,9 +235,7 @@ second computer or a phone that can send OSC for the commands.
 
 ## Several audio devices
 
-Nothing here can be done until the engine of plan 12 is in the app, except the first line,
-which tries the Aggregate Device of the user guide. Use two real interfaces; a third one that
-records two channels is best for the measurements.
+Use two real interfaces; a third one that records two channels is best for the measurements.
 
 - [ ] **The Aggregate Device on macOS.** Follow "Two audio interfaces today" in the user
   guide: music on the first interface, LTC on a channel of the second.
@@ -246,7 +244,9 @@ records two channels is best for the measurements.
 - [ ] **Two real USB devices, or one USB and the computer's own.** Measure how far the LTC
   frame edge is from the music by recording both on a third device, or on a device with two
   inputs, for 30 minutes and for three hours.
-  Expected: the LTC edge stays within 1 ms of the music, at the 99th percentile.
+  Expected: the LTC edge stays within 1 ms of the music, at the 99th percentile. In the
+  tests this holds while the times the devices report wobble by up to 3 ms; at 5 ms the 99th
+  percentile is past 1 ms. When it misses, write down the system and how far it is off.
 - [ ] **The latency cpal reports.** Compare the delay between a click in the music and its
   LTC edge with what the setting *LTC delay* needs to cancel it.
   Expected: write down, for each system, how far the reported latency is from the real one.

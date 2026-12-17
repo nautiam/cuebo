@@ -103,11 +103,11 @@ Chưa đọc: templates, audio-output, recording, collaboration, licences, impor
 | Đồng hồ lớn hiện timecode hiện tại | Có trong hình minh họa [home] | Có | giống |
 | Nhãn frame rate | Không nêu | `30 FPS`, `29.97 DF` | giả định |
 | Đếm ngược tới cue kế và từ cue trước | Có, là tùy chọn [cues] | Có, Settings > Cues; mặc định bật | giả định |
-| Kim thứ hai theo timecode vào | Có [home] | Dự kiến (kế hoạch 10): thước vẽ kim thứ hai và đồng hồ có dòng IN ở chế độ Follow, mặc định; chưa có trong bản dựng | về sau |
-| Nguồn timecode vào: LTC từ đầu vào âm thanh (thiết bị, kênh), MIDI Timecode (cổng), Art-Net timecode (stream 0 đến 255, để trống là mọi stream); mặc định Tắt | Có [timecode] | Dự kiến (kế hoạch 10): cùng ba nguồn, một nguồn mỗi lần; Art-Net dùng cổng 6454 không chia sẻ, cổng bận thì báo; thêm cổng MIDI vào ảo `Cuebo In` trên macOS và Linux | về sau |
-| Vào và ra bật cùng lúc, chuyển tiếp đồng hồ | Có [timecode] | Dự kiến: ra luôn tạo từ vị trí của Cuebo, nên làm cầu nối được; không dùng chung một cổng MIDI cho vào và ra | về sau |
-| Frame rate của track phải trùng máy gửi | Có [timecode] | Dự kiến: khác thì vẫn chạy theo và báo, không tự đổi rate | về sau |
-| Phát nhạc theo timecode vào, mất tín hiệu, nhảy timecode, đổi track theo timecode | Không nêu | Dự kiến, giả định: Chase là lựa chọn của người dùng; lệch quá 2 khung thì nhảy lại, không đổi tốc độ nhạc; mất tín hiệu thì chạy đà 10 khung (0 đến 250) rồi dừng; không tự đổi track | giả định |
+| Kim thứ hai theo timecode vào | Có [home] | Có: thước vẽ kim thứ hai và đồng hồ có dòng IN, ở cả Follow (mặc định) và Chase; chưa thử với thiết bị thật | giống |
+| Nguồn timecode vào: LTC từ đầu vào âm thanh (thiết bị, kênh), MIDI Timecode (cổng), Art-Net timecode (stream 0 đến 255, để trống là mọi stream); mặc định Tắt | Có [timecode] | Có: cùng ba nguồn, một nguồn mỗi lần; Art-Net dùng cổng 6454 không chia sẻ, cổng bận thì báo; thêm cổng MIDI vào ảo `Cuebo In` trên macOS và Linux; chưa thử với thiết bị thật | giống |
+| Vào và ra bật cùng lúc, chuyển tiếp đồng hồ | Có [timecode] | Có: ra luôn tạo từ vị trí của Cuebo, nên làm cầu nối được; không dùng chung một cổng MIDI cho vào và ra | giống |
+| Frame rate của track phải trùng máy gửi | Có [timecode] | Có: khác thì vẫn chạy theo và báo, không tự đổi rate | giống |
+| Phát nhạc theo timecode vào, mất tín hiệu, nhảy timecode, đổi track theo timecode | Không nêu | Có, giả định: Chase là lựa chọn của người dùng; lệch quá 2 khung thì nhảy lại, không đổi tốc độ nhạc; mất tín hiệu thì chạy đà 10 khung (0 đến 250) rồi dừng; không tự đổi track | giả định |
 
 ## OSC
 
@@ -154,6 +154,6 @@ Chưa đọc: templates, audio-output, recording, collaboration, licences, impor
 | Tracks: ẩn/hiện loại cue theo track hay theo dự án | Có [tracks] [cues] | Chỉ theo dự án; theo từng track cần đổi định dạng file | về sau |
 | Mục CuePoints, Shortcuts | Có [cues] [keys] | Mục Cues và Shortcuts | giống |
 | Mục Audio Output, Timecode | Có [timecode] | Có: Audio Output chọn thiết bị và gán từng kênh (Mute, Track Audio Left, Right, Mono, LTC); Timecode có LTC, MTC, Art-Net | giống |
-| Nhiều thiết bị âm thanh cùng lúc | Tối đa 3 khe thiết bị; mỗi khe có thiết bị, bảng kênh và nút bật/tắt riêng; trên macOS dùng Aggregate Device (Audio MIDI Setup). Không nói về độ trôi hay độ trễ [audio-output] | Kế hoạch 12: ba khe (Settings › Audio Output đã có; lõi chưa có), mỗi khe có thiết bị, bảng kênh và nút bật/tắt; khe 2 và 3 có thêm LTC delay −250 đến 250 ms. Nhạc chỉ phát ở khe 1, khe 2 và 3 chỉ có Mute và LTC (nhạc trên khe 2 và 3 để kế hoạch sau). Thiết bị tổng hợp của hệ điều hành vẫn dùng được như cách khác (chưa thử máy thật) | khác một phần: CuePoints phát nhạc được ở cả ba khe; có kế hoạch |
+| Nhiều thiết bị âm thanh cùng lúc | Tối đa 3 khe thiết bị; mỗi khe có thiết bị, bảng kênh và nút bật/tắt riêng; trên macOS dùng Aggregate Device (Audio MIDI Setup). Không nói về độ trôi hay độ trễ [audio-output] | Kế hoạch 12: ba khe (có trong code, chưa thử máy thật), mỗi khe có thiết bị, bảng kênh và nút bật/tắt; khe 2 và 3 có thêm LTC delay −250 đến 250 ms. Nhạc chỉ phát ở khe 1, khe 2 và 3 chỉ có Mute và LTC (nhạc trên khe 2 và 3 để kế hoạch sau). Thiết bị tổng hợp của hệ điều hành vẫn dùng được như cách khác (chưa thử máy thật) | khác một phần: CuePoints phát nhạc được ở cả ba khe; có kế hoạch |
 | ASIO | Không nêu | Chưa có trên Windows | về sau |
 | Language | Không có | English, Tiếng Việt | khác có chủ ý |

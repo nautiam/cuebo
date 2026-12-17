@@ -15,7 +15,7 @@ The full design, with the reasons, is the spec in
 | 1A. Programming | In progress: projects, tracks, waveform, cues and cue types, templates, CSV and TAB import and export, backups, settings, both languages, audio playback, timecode out and channel routing are in. The audio has not yet been measured on real Windows and Mac hardware. |
 | 1B. Running a show | Done in the code: what a track does at its end, the next track read ahead, Show Mode. Not yet measured on real Windows and Mac hardware. The first public release comes next. |
 | 2. Console export | In progress: follow-on cues and the audio file with LTC are done in the code. Reaper markers and the ChamSys MagicQ export are done in the code. The other consoles and XML import are not started. |
-| 3. Two-way sync | In progress: reading LTC that is already in an audio file is done in the code. OSC in and out is partly built: the interface is in, the engine and the shell are not. The rest is not started. |
+| 3. Two-way sync | In progress: receiving timecode and chasing it, OSC in and out, and reading LTC that is already in an audio file are done in the code. The rest is not started. |
 | 4. Video | In progress (plan 13): the video slots, the video area and the Notes Overlay are done in the code, not yet tried on real hardware; the video window is being built. |
 
 ## Phase 0: hardware probe
@@ -77,10 +77,10 @@ with the [hardware checklist](hardware-checklist.md).
 
 ## Phase 3: two-way sync
 
-- Receiving timecode (LTC, MIDI Timecode, Art-Net) and chasing it (planned as plan 10; a draft of the user guide is written; not built yet).
+- Receiving timecode (LTC, MIDI Timecode, Art-Net) and chasing it: done in the code (see [the user guide](user-guide.md#following-timecode-from-another-machine)); not yet tried with real equipment.
 - Reading LTC that is already in an audio file: done in the code (see [the user guide](user-guide.md#files-with-ltc-already-in-them)); not yet tried on real files from a show.
-- OSC in and out, with OSC and command columns (planned as plan 11: the crate and the interface are done in the code, see [the user guide](user-guide.md#osc-messages-from-the-cues-and-commands-from-other-machines); the engine that sends and the shell that listens are not built yet).
-- Several audio devices at once (plan 12): three device slots, where slots 2 and 3 play LTC with their own delay. The settings screen is done; the engine is not built yet. Music on slots 2 and 3 is for a later plan.
+- OSC in and out, with OSC and command columns (plan 11, done in the code: see [the user guide](user-guide.md#osc-messages-from-the-cues-and-commands-from-other-machines)).
+- Several audio devices at once (plan 12): three device slots, where slots 2 and 3 play LTC with their own delay. Done in the code; not yet tried on real hardware. Music on slots 2 and 3 is for a later plan.
 
 ## Phase 4: video
 

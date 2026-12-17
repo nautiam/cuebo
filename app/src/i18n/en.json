@@ -314,7 +314,7 @@
         "connected": "Connected · {{channels}} output channels",
         "lost": "Not connected · last seen with {{channels}} channels",
         "lostUnknown": "Not connected",
-        "failed": "Could not open the device",
+        "failed": "Could not open the device · Cuebo tries again every second",
         "none": "No device",
         "same": "Same device as slot 1: set LTC on its channels"
       },
@@ -624,7 +624,8 @@
     "reading": "Reading the file…",
     "error": "This file could not be read.",
     "none": "No LTC found",
-    "found": "Channel {{channel}}: {{timecode}}, {{fps}} fps, offset {{offset}}",
+    "found": "Channel {{channel}}: {{offset}} at the start of the file, {{fps}} fps",
+    "foundOther": "Channel {{channel}}: {{fps}} fps",
     "use": "Use for {{name}}",
     "takeOut": "Take the LTC channel out of the music and the waveform",
     "apply": "Apply",
@@ -633,6 +634,7 @@
     "dropout": "The LTC drops out and comes back in place: the offset still holds.",
     "phase": "The LTC's frames are {{ms}} ms off Cuebo's frame edges.",
     "unsupported": "{{fps}} fps is not a frame rate Cuebo offers: the frame rate and offset are left as they are.",
+    "nothingToApply": "With the LTC channel kept, Apply changes nothing for this file.",
     "allLtc": "Every channel is LTC: the music will be silent."
   },
   "timecodeIn": {

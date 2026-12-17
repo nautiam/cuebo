@@ -1,13 +1,14 @@
 //! Art-Net timecode: one packet a frame while playing, one at every break.
 
-use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
+use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 use timecode::artnet::artnet_timecode_packet;
 use timecode::{frame_at_sample, sample_at_frame, wrap_frame, FrameRate, Timecode};
 
 use super::net::InterfaceInfo;
-use super::sender::{Schedule, TimecodeSender};
+use super::sender::{Schedule, TimecodeSender, Timecoded};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ArtnetTarget {
@@ -74,16 +75,23 @@ impl ArtnetSchedule {
 impl Schedule for ArtnetSchedule {
     type Packet = [u8; 19];
 
-    fn for_track(rate: FrameRate, engine_rate: u32, origin_frame: u64, offset_frames: i32) -> Self {
+    type Track = Timecoded;
+
+    fn for_track(&(rate, origin_frame): &Timecoded, engine_rate: u32, offset_frames: i32) -> Self {
         ArtnetSchedule::new(rate, engine_rate, origin_frame, offset_frames)
     }
 
-    fn locate_packet(&mut self, position: i64) -> [u8; 19] {
-        self.locate(position)
+    fn locate_packet(
+        &mut self,
+        position: i64,
+        _began: i64,
+        _from: Option<i64>,
+    ) -> Option<[u8; 19]> {
+        Some(self.locate(position))
     }
 
-    fn next_packet(&mut self) -> (i64, [u8; 19]) {
-        self.next()
+    fn next_packet(&mut self) -> Option<(i64, [u8; 19])> {
+        Some(self.next())
     }
 }
 
@@ -112,9 +120,53 @@ pub(crate) fn destination(
     Ok((bind, SocketAddrV4::new(to, port)))
 }
 
-struct Udp {
+/// Where Cuebo's own Art-Net sockets send from, so Art-Net in can drop what Cuebo sent.
+static OWN_SENDERS: Mutex<Vec<SocketAddr>> = Mutex::new(Vec::new());
+
+/// Keeps a socket's address among the own senders while the socket lives.
+pub(crate) struct OwnSender(Option<SocketAddr>);
+
+impl OwnSender {
+    pub(crate) fn register(socket: &UdpSocket) -> Self {
+        let address = socket.local_addr().ok();
+        if let Some(address) = address {
+            own_list().push(address);
+        }
+        OwnSender(address)
+    }
+}
+
+impl Drop for OwnSender {
+    fn drop(&mut self) {
+        let Some(address) = self.0 else {
+            return;
+        };
+        let mut list = own_list();
+        if let Some(place) = list.iter().position(|own| *own == address) {
+            list.swap_remove(place);
+        }
+    }
+}
+
+fn own_list() -> std::sync::MutexGuard<'static, Vec<SocketAddr>> {
+    OWN_SENDERS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(crate) fn own_senders() -> Vec<SocketAddr> {
+    own_list().clone()
+}
+
+pub(crate) struct Udp {
     socket: UdpSocket,
     to: SocketAddrV4,
+    _own: OwnSender,
+}
+
+impl Udp {
+    #[cfg(test)]
+    pub(crate) fn socket_address(&self) -> SocketAddr {
+        self.socket.local_addr().unwrap()
+    }
 }
 
 impl PacketSink for Udp {
@@ -136,6 +188,17 @@ pub(crate) fn connect(
     if !config.enabled {
         return Ok(None);
     }
+    let sink = udp(config, interfaces, port)?;
+    start_sender(Box::new(sink), epoch)
+        .map(Some)
+        .map_err(|error| error.to_string())
+}
+
+pub(crate) fn udp(
+    config: &ArtnetConfig,
+    interfaces: &[InterfaceInfo],
+    port: u16,
+) -> Result<Udp, String> {
     let (bind, to) = destination(config, interfaces, port)?;
     let socket = UdpSocket::bind((bind, 0)).map_err(|error| error.to_string())?;
     if config.target == ArtnetTarget::Broadcast {
@@ -143,9 +206,12 @@ pub(crate) fn connect(
             .set_broadcast(true)
             .map_err(|error| error.to_string())?;
     }
-    start_sender(Box::new(Udp { socket, to }), epoch)
-        .map(Some)
-        .map_err(|error| error.to_string())
+    let own = OwnSender::register(&socket);
+    Ok(Udp {
+        socket,
+        to,
+        _own: own,
+    })
 }
 
 pub(crate) fn start_sender(
