@@ -32,7 +32,7 @@ import {
   zoomAt,
 } from "./geometry";
 import { trackPointer, useElementSize, usePixelRatio } from "./hooks";
-import { type Box, cuesBetween, Marquee, selectPicked, trackMarquee } from "./marquee";
+import { cuesBetween, selectPicked, useMarquee } from "./marquee";
 import { Overview } from "./Overview";
 import { paintRuler, paintWaveform, prepare, readTheme } from "./paint";
 import { buildLevels, peakColumns } from "./peaks";
@@ -243,39 +243,27 @@ function Waveform(props: WaveformProps) {
   };
 
   // The waveform draws a box to select cues; a press that hardly moves is a click.
-  const [box, setBox] = useState<Box | null>(null);
   const waveArea = useRef<HTMLDivElement>(null);
-  const pressWave = (event: ReactPointerEvent) => {
-    const area = waveArea.current;
-    if (event.button !== 0 || !area) return;
-    const { clientX } = event;
-    const left = event.currentTarget.getBoundingClientRect().left;
-    trackMarquee(event, area, {
-      onDraw: setBox,
-      onClick: () => {
-        useDocument.getState().selectCues([]);
-        seekAt(clientX, left);
-      },
-      onDone: (drawn, add) => {
-        const shown = latest.current.view;
-        if (!shown) return;
-        const cues = trackCues(
-          useDocument.getState().document,
-          track.id,
-          useCueSession.getState().solo,
-        );
-        const picked = cuesBetween(
-          cues,
-          shown,
-          sampleRate,
-          track.frameRate,
-          drawn.left,
-          drawn.right,
-        );
-        selectPicked(picked, add);
-      },
-    });
-  };
+  const marquee = useMarquee({
+    area: waveArea,
+    view,
+    owner: () => useDocument.getState().selectedTrackId,
+    onClick: (press) => {
+      // Shift keeps the selection, as it would be kept for a box.
+      if (!press.shiftKey) useDocument.getState().selectCues([]);
+      seekAt(press.clientX, waveArea.current?.getBoundingClientRect().left ?? 0);
+    },
+    onDone: (sweep, add) => {
+      const { document, selectedTrackId } = useDocument.getState();
+      const shown = document.tracks.find((one) => one.id === selectedTrackId);
+      if (!shown) return;
+      const cues = trackCues(document, shown.id, useCueSession.getState().solo);
+      selectPicked(
+        cuesBetween(cues, sampleRate, shown.frameRate, sweep.fromSample, sweep.toSample),
+        add,
+      );
+    },
+  });
 
   const playheadX = view ? xAtSample(view, positionSamples) : -1;
   // The second needle: where the timecode coming in puts this track, when it is inside it.
@@ -296,7 +284,7 @@ function Waveform(props: WaveformProps) {
           />
         </div>
         <div className="timeline-wave" ref={waveArea}>
-          <canvas ref={wave} data-testid="timeline-wave" onPointerDown={pressWave} />
+          <canvas ref={wave} data-testid="timeline-wave" onPointerDown={marquee.press} />
           {view ? (
             <CueLayer
               view={view}
@@ -308,7 +296,7 @@ function Waveform(props: WaveformProps) {
               onEdit={editFromLayer}
             />
           ) : null}
-          {box ? <Marquee box={box} /> : null}
+          {marquee.element}
         </div>
         {view && playheadX >= 0 && playheadX <= view.widthPx ? (
           <div className="timeline-playhead" style={{ transform: `translateX(${playheadX}px)` }} />

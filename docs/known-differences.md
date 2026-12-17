@@ -56,7 +56,7 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Dropping a cue in the pre-roll | the cue goes on the first frame of the music |
 | How a cue looks on the waveform | a pin and a line in the type's colour; a shaded triangle for the fade |
 | Double-click on a cue | opens its label for editing |
-| Click on the empty waveform | moves the playhead and clears the cue selection |
+| Click on the empty waveform | moves the playhead and clears the cue selection; with Shift it only moves the playhead |
 | Drag on the empty waveform | selects the cues inside a box; Shift adds; dragging the ruler scrubs |
 | Playhead during a cue drag | follows the cue; Ctrl swaps this for one drag |
 | Columns shown in the cue list | CUE, FADE and NOTE all shown, in that order |

@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { Profiler } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MemoryBackend } from "../backend/memory";
 import type { Cue, ProjectDocument } from "../backend/port";
@@ -77,20 +78,31 @@ function cue(doc: ProjectDocument, id: string, frame: number): Cue {
 // 60 s at 30 fps in 800 px: frames 300, 900 and 1500 sit at x 133, 400 and 667.
 async function showThree() {
   await boot(new MemoryBackend(), "en");
-  const base = sampleProject(["/music/song.wav"]);
-  const doc = { ...base, cues: [cue(base, "a", 300), cue(base, "b", 900), cue(base, "c", 1500)] };
+  const base = sampleProject(["/music/song.wav", "/music/other.wav"]);
+  const other = { ...cue(base, "x", 300), trackId: base.tracks[1]?.id ?? "" };
+  const doc = {
+    ...base,
+    cues: [cue(base, "a", 300), cue(base, "b", 900), cue(base, "c", 1500), other],
+  };
   const onSeek = vi.fn();
   act(() => {
     useDocument.getState().reset(doc, true);
     useDocument.getState().selectTrack(doc.tracks[0]?.id ?? null);
   });
-  render(<Timeline positionSamples={0} onSeek={onSeek} />);
+  // Each commit of the tree below counts; a drawn box should not make one.
+  const commits = vi.fn();
+  const view = render(
+    <Profiler id="timeline" onRender={commits}>
+      <Timeline positionSamples={0} onSeek={onSeek} />
+    </Profiler>,
+  );
   const wave = await screen.findByTestId("timeline-wave");
-  return { onSeek, wave };
+  return { onSeek, wave, commits, doc, unmount: view.unmount };
 }
 
 const selected = () => useDocument.getState().selectedCueIds;
-const box = () => document.querySelector(".marquee");
+// The box element stays in place while hidden, so that drawing it renders nothing.
+const box = () => document.querySelector<HTMLElement>(".marquee:not([hidden])");
 
 function sweep(
   from: HTMLElement,
@@ -183,6 +195,98 @@ test("in Show Mode the box still selects and the document stays as it was", asyn
   sweep(wave, 300, 700);
   expect(selected()).toEqual(["b", "c"]);
   expect(useDocument.getState().document).toBe(before);
+});
+
+test("the box keeps the time it was pressed at when the view moves during the drag", async () => {
+  const { wave } = await showThree();
+  // Zoomed in by e at the left: 3600 / e samples per pixel, so x 10 is 0.28 s.
+  fireEvent.wheel(wave, { deltaY: -500, altKey: true, clientX: 0 });
+  fireEvent.pointerDown(wave, { button: 0, clientX: 10, clientY: 100 });
+  fireEvent.pointerMove(window, { clientX: 1, clientY: 150 });
+  // 400 px to the right is about 11 s: the press is now left of the view, so the box starts at 0.
+  fireEvent.wheel(wave, { deltaY: 400, clientX: 400 });
+  expect(box()?.style.left).toBe("0px");
+  expect(box()?.style.width).toBe("1px");
+  fireEvent.pointerUp(window, { clientX: 1, clientY: 150 });
+  // From 0.28 s to 11 s: a (10 s) only.
+  expect(selected()).toEqual(["a"]);
+});
+
+test("a track chosen during the drag ends the box and selects nothing", async () => {
+  const { wave, doc } = await showThree();
+  fireEvent.pointerDown(wave, { button: 0, clientX: 100, clientY: 100 });
+  fireEvent.pointerMove(window, { clientX: 450, clientY: 150 });
+  act(() => useDocument.getState().selectTrack(doc.tracks[1]?.id ?? null));
+  act(() => useDocument.getState().selectCues(["x"], "x"));
+  fireEvent.pointerUp(window, { clientX: 450, clientY: 150 });
+  expect(selected()).toEqual(["x"]);
+});
+
+test("a timeline taken away during the drag ends the box quietly", async () => {
+  const { wave, unmount } = await showThree();
+  const errors = vi.spyOn(console, "error");
+  act(() => useDocument.getState().selectCues(["c"], "c"));
+  fireEvent.pointerDown(wave, { button: 0, clientX: 100, clientY: 100 });
+  fireEvent.pointerMove(window, { clientX: 450, clientY: 150 });
+  unmount();
+  fireEvent.pointerUp(window, { clientX: 450, clientY: 150 });
+  expect(selected()).toEqual(["c"]);
+  expect(errors).not.toHaveBeenCalled();
+});
+
+test("leaving the window ends the box and changes nothing", async () => {
+  const { wave } = await showThree();
+  act(() => useDocument.getState().selectCues(["c"], "c"));
+  fireEvent.pointerDown(wave, { button: 0, clientX: 100, clientY: 100 });
+  fireEvent.pointerMove(window, { clientX: 450, clientY: 150 });
+  fireEvent.blur(window);
+  expect(box()).toBeNull();
+  fireEvent.pointerUp(window, { clientX: 450, clientY: 150 });
+  expect(selected()).toEqual(["c"]);
+});
+
+test("only the pointer that pressed moves and ends the box", async () => {
+  const { wave } = await showThree();
+  fireEvent.pointerDown(wave, { button: 0, clientX: 100, clientY: 100, pointerId: 1 });
+  fireEvent.pointerMove(window, { clientX: 450, clientY: 150, pointerId: 2 });
+  expect(box()).toBeNull();
+  fireEvent.pointerMove(window, { clientX: 450, clientY: 150, pointerId: 1 });
+  fireEvent.pointerUp(window, { clientX: 700, clientY: 150, pointerId: 2 });
+  expect(box()).toBeTruthy();
+  expect(selected()).toEqual([]);
+  fireEvent.pointerUp(window, { clientX: 450, clientY: 150, pointerId: 1 });
+  expect(selected()).toEqual(["a", "b"]);
+});
+
+test("Escape before the box is drawn is left to the rest of the app", async () => {
+  const { wave } = await showThree();
+  fireEvent.pointerDown(wave, { button: 0, clientX: 100, clientY: 100 });
+  const key = createEvent.keyDown(window, { key: "Escape" });
+  fireEvent(window, key);
+  expect(key.defaultPrevented).toBe(false);
+  fireEvent.pointerMove(window, { clientX: 450, clientY: 150 });
+  fireEvent.pointerUp(window, { clientX: 450, clientY: 150 });
+  expect(selected()).toEqual(["a", "b"]);
+});
+
+test("a Shift-click on the empty waveform moves the playhead and keeps the selection", async () => {
+  const { wave, onSeek } = await showThree();
+  act(() => useDocument.getState().selectCues(["c"], "c"));
+  fireEvent.pointerDown(wave, { button: 0, clientX: 200, clientY: 100, shiftKey: true });
+  fireEvent.pointerUp(window, { clientX: 200, clientY: 100, shiftKey: true });
+  expect(onSeek).toHaveBeenLastCalledWith(720000);
+  expect(selected()).toEqual(["c"]);
+});
+
+test("drawing the box commits nothing; only the selection does", async () => {
+  const { wave, commits } = await showThree();
+  commits.mockClear();
+  fireEvent.pointerDown(wave, { button: 0, clientX: 100, clientY: 100 });
+  for (const x of [150, 200, 300, 450]) fireEvent.pointerMove(window, { clientX: x, clientY: 150 });
+  expect(box()).toBeTruthy();
+  expect(commits).not.toHaveBeenCalled();
+  fireEvent.pointerUp(window, { clientX: 450, clientY: 150 });
+  expect(selected()).toEqual(["a", "b"]);
 });
 
 // 480 samples per pixel at 48 kHz and 30 fps: frames 30, 60 and 90 sit at x 100, 200 and 300.
