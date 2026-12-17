@@ -274,11 +274,12 @@ Kéo mép giữa dạng sóng và phần bên dưới để chia chiều cao; d�
 
 ## Âm thanh và timecode ra
 
-Cuebo phát nhạc của track đang chọn qua một thiết bị âm thanh và gửi timecode theo ba
+Cuebo phát nhạc của track đang chọn qua một thiết bị âm thanh (khe 1) và gửi timecode theo ba
 đường, cả ba chạy cùng lúc được:
 
 - **LTC** là một tín hiệu âm thanh trên một kênh của cùng thiết bị với nhạc, nên luôn khớp
-  với nhạc tới từng mẫu.
+  với nhạc tới từng mẫu. Nó cũng đi ra được thiết bị thứ hai hay thứ ba (xem *Ba khe thiết
+  bị*).
 - **MTC** (MIDI Timecode) đi ra một cổng MIDI. Lúc đầu nó tắt.
 - **Art-Net** timecode đi qua mạng. Lúc đầu nó tắt, và khi nó tắt Cuebo không gửi gói mạng
   nào.
@@ -310,11 +311,78 @@ Hai cách đấu thường gặp:
 | Laptop hoặc card stereo (2 kênh) | Kênh 1 **Nhạc Track mono**, Kênh 2 **LTC** | Nhạc, gộp mono, ra cổng trái; LTC ra cổng phải, cắm vào cổng timecode của bàn điều khiển. |
 | Card nhiều cổng ra (ví dụ 4) | Kênh 1 **Nhạc Track kênh trái**, Kênh 2 **Nhạc Track kênh phải**, Kênh 3 **LTC**, Kênh 4 **Tắt** | Nhạc stereo ra cổng 1 và 2; LTC riêng ở cổng 3. |
 
-### Hai thiết bị âm thanh, cách làm hôm nay
+### Ba khe thiết bị
 
-Cuebo mở một thiết bị âm thanh, nhưng một thiết bị có nhiều kênh là đủ để đưa nhạc ra
-một card và LTC ra một card khác. Hệ điều hành ghép hai card thành một thiết bị, và Cuebo
-thấy nó là một thiết bị có kênh của cả hai.
+> **Có trong kế hoạch 12.** Phần cài đặt và màn hình dưới đây đã có trong ứng dụng. Phần lõi
+> mở thiết bị thứ hai và thứ ba thì chưa, nên khe 2 và 3 hiện chỉ đặt được, chưa phát LTC.
+> *Chưa thử trên máy thật.*
+
+**Cài đặt > Đầu ra âm thanh** có ba khe: **Khe 1**, **Khe 2** và **Khe 3**. Mỗi khe có một
+thiết bị và một công tắc, **Dùng khe 2** và **Dùng khe 3**.
+
+- **Khe 1** là thiết bị ở mục trên. Nó phát nhạc và giữ đồng hồ: mọi thứ khác chạy theo nó.
+- **Khe 2 và khe 3** chỉ phát LTC. Mỗi khe có **Thiết bị khe 2** (hay **Thiết bị khe 3**),
+  mỗi kênh một dòng (**Kênh 1**, **Kênh 2**…, mỗi dòng là **Tắt** hoặc **LTC**) và **Độ trễ
+  LTC khe 2 (ms)**. Chọn thiết bị, bật khe, rồi đặt kênh nối tới bàn điều khiển là **LTC**.
+  Các kênh của một thiết bị được nhớ theo tên thiết bị, như khe 1.
+- LTC ở khe 2 và 3 vẫn khớp với nhạc dù các thiết bị có đồng hồ riêng. Cuebo không đổi tốc
+  độ nhạc; nó dời LTC đúng một mẫu khi hai đồng hồ đã trôi lệch tới mức đó.
+- Các khe được lưu trong cài đặt của máy này, không lưu trong dự án.
+- MTC, Art-Net và chạy theo timecode vẫn bám khe 1, như trước.
+
+**Độ trễ LTC (ms)** từ −250 tới 250, ban đầu là 0. Hệ điều hành báo một thiết bị mất bao lâu
+để phát âm thanh, và có thiết bị báo sai. Số dương phát LTC của khe đó muộn hơn, số âm sớm
+hơn. Hãy đặt theo số đo (xem dưới), đừng đoán.
+
+Dòng dưới mỗi khe cho biết khe đang làm gì:
+
+| Dòng | Nghĩa | Việc cần làm |
+|---|---|---|
+| *Không có thiết bị* | Khe chưa chọn thiết bị. | Chọn một thiết bị ở **Thiết bị khe n**. |
+| *Đã kết nối · N kênh ra* | Thiết bị đang mở và phát LTC ở các kênh **LTC**. | Không cần làm gì. |
+| *Chưa kết nối · lần cuối thấy với N kênh* | Thiết bị đã mất hoặc không mở được. Các kênh bạn đặt vẫn được giữ. | Cắm lại thiết bị, hoặc tự chọn thiết bị khác. Cuebo không bao giờ tự chọn thiết bị khác thay bạn. |
+| *Chưa kết nối* | Như trên, nhưng không có số kênh để hiện. | Như trên. |
+| *Cùng thiết bị với khe 1: đặt LTC trên các kênh của nó* | Bạn chọn đúng thiết bị của khe 1. Cuebo mở nó một lần và không mở lần thứ hai. | Đặt **LTC** ở một kênh của khe 1, hoặc chọn thiết bị khác. |
+
+Khe đang tắt không hiện dòng nào, trừ *Không có thiết bị* khi chưa chọn. Bên trong Cuebo,
+một khe ở một trong các trạng thái *off* (tắt), *running* (đang chạy), *lost* (mất),
+*failed* (lỗi) và *sameAsMusic* (trùng thiết bị nhạc). Màn hình hiện *lost* và *failed* bằng
+cùng một dòng (*Chưa kết nối…*); thanh dưới cho biết khi nào cần bạn can thiệp (xem dưới).
+
+**Khi thiết bị mất giữa buổi diễn**
+
+- Mất khe 2 hay 3: nhạc vẫn phát. Thanh dưới chuyển đỏ với dòng *Thiết bị LTC đã ngắt*, cả
+  trong Show Mode. Khi cắm lại đúng thiết bị đó, Cuebo tự mở lại, và LTC đi tiếp đúng khung
+  của chỗ nhạc đang phát, không cần bấm Play. Nếu không trở lại, hãy kiểm tra dây và dòng
+  dưới khe.
+- Mất khe 1: phát nhạc tạm dừng, như khi dùng một thiết bị, và LTC của khe 2 và 3 dừng theo.
+- Cuebo không bao giờ tự đổi sang thiết bị khác.
+
+**Show Mode.** Đổi hay tắt khe 2 và 3 vẫn được phép trong Show Mode. Khi nhạc đang phát,
+Cuebo hỏi *Đổi thiết bị LTC khi đang phát?* trước, và nói rằng timecode trên thiết bị đó có
+thể ngắt trong chốc lát; nhạc không bị động tới dù chọn thế nào. Đổi khe 1 thì tạm dừng
+phát, như trước.
+
+**Đo độ lệch**
+
+1. Đặt **Độ trễ LTC khe 2 (ms)** là 0, và dùng một track có tiếng click đúng đầu khung ở
+   khe 1, hoặc bản xuất **chỉ LTC**.
+2. Ghi âm đồng thời đầu ra nhạc và đầu ra LTC, trên một thiết bị thứ ba hoặc thiết bị có
+   hai đầu vào, ở 48 kHz trở lên. Hoặc đưa LTC vào một máy thu có hiện độ lệch giữa đầu vào
+   của nó và tín hiệu chuẩn.
+3. Mở bản ghi trong phần mềm âm thanh: đo khoảng cách, tính bằng mili giây, giữa một cạnh
+   khung của LTC và nhịp tương ứng của nhạc. Khoảng cách dương nghĩa là LTC trễ.
+4. Điền số đối của nó vào **Độ trễ LTC** rồi ghi lại. Mục tiêu của Cuebo là cạnh LTC lệch
+   nhạc không quá 1 ms, và số đo của bạn nên gần mức đó. Đo lại sau nửa giờ phát, vì đồng
+   hồ của hai thiết bị trôi dần.
+
+**Đa số show chỉ cần một thiết bị.** Một card đủ cổng ra thì chỉ cần khe 1.
+
+### Cách khác: một thiết bị do hệ điều hành ghép
+
+Một thiết bị có nhiều kênh là đủ để đưa nhạc ra một card và LTC ra một card khác. Hệ điều
+hành ghép hai card thành một thiết bị, và Cuebo thấy nó là một thiết bị có kênh của cả hai.
+Khác với các khe ở trên, cách này còn phát được nhạc ra cả hai card.
 
 *Chưa thử trên máy thật.*
 
@@ -338,10 +406,8 @@ sink tùy bản phân phối, và Cuebo không tự làm việc đó.
 
 **Windows**
 
-Hôm nay chưa có cách. Hãy dùng một card có đủ cổng ra.
-
-Cuebo sẽ có các khe thiết bị riêng, để LTC đi ra card thứ hai hay thứ ba mà không cần
-hệ điều hành ghép (kế hoạch 12). Từ giờ tới lúc đó, đây là cách làm.
+Hệ điều hành không có thiết bị ghép nào mà Cuebo dùng được. Hãy dùng một card có đủ cổng
+ra, hoặc các khe ở trên cho LTC ra card thứ hai hay thứ ba.
 
 ### Mức trên thanh dưới cùng
 
@@ -404,7 +470,7 @@ dựng không có lõi phát âm thanh, như khi giao diện chạy trong trình
 ### Giới hạn
 
 - Track dài quá 90 phút chưa phát được: Cuebo giữ cả track trong bộ nhớ khi phát.
-- Mỗi lần một thiết bị âm thanh, và chưa có ASIO trên Windows.
+- Nhạc chỉ phát trên một thiết bị âm thanh, khe 1. Khe 2 và 3 chỉ mang LTC. Chưa có ASIO trên Windows.
 
 ## Chạy theo timecode từ máy khác
 

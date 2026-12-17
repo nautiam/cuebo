@@ -8,6 +8,19 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Added
 
+**Three audio device slots** (2026-12-17)
+
+- Planned as plan 12. **Settings > Audio Output** has the screens and the settings; the
+  engine that opens the second and third device is not built yet. Slot 1 plays the music and
+  keeps the clock. Slots 2 and 3 play LTC only, each with its own channels (**Mute** or
+  **LTC**) and an **LTC delay** from -250 to 250 ms, and stay within 1 ms of the music.
+- A slot says *Connected*, *Not connected · last seen with N channels* or *Same device as
+  slot 1*. When the device of slot 2 or 3 is lost, the music goes on, the bottom bar says
+  *LTC device disconnected*, and the slot opens again when the device returns. In Show Mode,
+  changing these slots asks first.
+- The user guide has a new section, *Three device slots*, with how to measure the delay. The
+  Aggregate Device way stays as another way. Music on slots 2 and 3 is for a later plan.
+
 **LTC in an audio file** (2026-12-17)
 
 - Adding audio files, by dropping them on the window or with **New Track**, now asks one
