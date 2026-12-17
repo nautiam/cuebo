@@ -87,6 +87,9 @@ pub struct Command {
     pub start_seconds: Option<f64>,
     #[serde(rename = "endSeconds", skip_serializing_if = "Option::is_none")]
     pub end_seconds: Option<f64>,
+    /// On the 0–255 scale: the level for `volumeSet`, the signed step for `volumeAdjust`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value: Option<f64>,
 }
 
 impl Command {
@@ -99,6 +102,7 @@ impl Command {
             on: None,
             start_seconds: None,
             end_seconds: None,
+            value: None,
         }
     }
 }
@@ -151,6 +155,8 @@ fn track_ref(arg: &Arg) -> Option<TrackRef> {
     }
 }
 
+const VOLUME_MAX: f64 = 255.0;
+
 /// The command an address and its arguments mean; None for an address Cuebo does not answer to
 /// or an argument of the wrong type. Commands that take no argument ignore any that come; `abloop`
 /// toggles with none and sets with one.
@@ -170,6 +176,17 @@ pub fn command_of(message: &Message) -> Option<Command> {
         "/cuebo/track/next" => Command::named("trackNext"),
         "/cuebo/track/prev" => Command::named("trackPrev"),
         "/cuebo/chase/stop" => Command::named("stopChasing"),
+        "/cuebo/label/show" => Command::named("labelShow"),
+        "/cuebo/label/hide" => Command::named("labelHide"),
+        "/cuebo/project/save" => Command::named("projectSave"),
+        "/cuebo/volume/set" => Command {
+            value: Some(number(&one(args)?)?.clamp(0.0, VOLUME_MAX)),
+            ..Command::named("volumeSet")
+        },
+        "/cuebo/volume/adjust" => Command {
+            value: Some(number(&one(args)?)?.clamp(-VOLUME_MAX, VOLUME_MAX)),
+            ..Command::named("volumeAdjust")
+        },
         "/cuebo/transport/goto" => {
             let seconds = seconds(&one(args)?)?;
             Command {
@@ -698,6 +715,44 @@ mod tests {
             plain("/cuebo/track/next", "trackNext"),
             plain("/cuebo/track/prev", "trackPrev"),
             plain("/cuebo/chase/stop", "stopChasing"),
+            plain("/cuebo/label/show", "labelShow"),
+            plain("/cuebo/label/hide", "labelHide"),
+            plain("/cuebo/project/save", "projectSave"),
+            (
+                "/cuebo/volume/set",
+                vec![Arg::Int(128)],
+                json!({ "command": "volumeSet", "value": 128.0 }),
+            ),
+            (
+                "/cuebo/volume/set",
+                vec![Arg::Float(12.5)],
+                json!({ "command": "volumeSet", "value": 12.5 }),
+            ),
+            (
+                "/cuebo/volume/set",
+                vec![Arg::Int(300)],
+                json!({ "command": "volumeSet", "value": 255.0 }),
+            ),
+            (
+                "/cuebo/volume/set",
+                vec![Arg::Float(-4.0)],
+                json!({ "command": "volumeSet", "value": 0.0 }),
+            ),
+            (
+                "/cuebo/volume/adjust",
+                vec![Arg::Int(-10)],
+                json!({ "command": "volumeAdjust", "value": -10.0 }),
+            ),
+            (
+                "/cuebo/volume/adjust",
+                vec![Arg::Float(0.5)],
+                json!({ "command": "volumeAdjust", "value": 0.5 }),
+            ),
+            (
+                "/cuebo/volume/adjust",
+                vec![Arg::Int(1000)],
+                json!({ "command": "volumeAdjust", "value": 255.0 }),
+            ),
             plain("/cuebo/abloop", "abloop"),
             (
                 "/cuebo/abloop",
@@ -772,6 +827,18 @@ mod tests {
                 "/cuebo/abloop/set",
                 vec![Arg::Int(1), Arg::Int(2), Arg::Int(3)],
             ),
+            packet("/cuebo/volume/set", vec![]),
+            packet("/cuebo/volume/set", vec![Arg::Str("128".into())]),
+            packet("/cuebo/volume/set", vec![Arg::True]),
+            packet("/cuebo/volume/set", vec![Arg::Float(f32::NAN)]),
+            packet("/cuebo/volume/set", vec![Arg::Float(f32::INFINITY)]),
+            packet("/cuebo/volume/set", vec![Arg::Int(1), Arg::Int(2)]),
+            packet("/cuebo/volume/adjust", vec![]),
+            packet("/cuebo/volume/adjust", vec![Arg::Str("+1".into())]),
+            packet("/cuebo/volume/adjust", vec![Arg::Float(f32::NEG_INFINITY)]),
+            packet("/cuebo/volume/adjust", vec![Arg::Int(1), Arg::Int(1)]),
+            packet("/cuebo/volume", vec![Arg::Int(1)]),
+            packet("/cuebo/label", vec![]),
         ];
         for bytes in &bad {
             assert!(handle(&mut inbox, bytes, source).is_empty());
