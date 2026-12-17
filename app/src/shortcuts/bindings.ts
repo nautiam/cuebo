@@ -19,8 +19,12 @@ export type Slot =
   | "previousCue"
   | "nextCue"
   | "toTrackStart"
+  | "toTrackEnd"
   | "previousTrack"
   | "nextTrack"
+  | "setLoopStart"
+  | "setLoopEnd"
+  | "toggleLoop"
   | "toggleReturnToStart"
   | "toggleShowMode"
   | "snapCuesToPlayhead"
@@ -36,8 +40,12 @@ export const SLOTS: readonly Slot[] = [
   "previousCue",
   "nextCue",
   "toTrackStart",
+  "toTrackEnd",
   "previousTrack",
   "nextTrack",
+  "setLoopStart",
+  "setLoopEnd",
+  "toggleLoop",
   "toggleReturnToStart",
   "toggleShowMode",
   "snapCuesToPlayhead",
@@ -63,8 +71,12 @@ export const DEFAULT_SLOT_KEYS: Record<Slot, string | null> = {
   previousCue: "ArrowUp",
   nextCue: "ArrowDown",
   toTrackStart: ",",
+  toTrackEnd: ".",
   previousTrack: "<",
   nextTrack: ">",
+  setLoopStart: "[",
+  setLoopEnd: "]",
+  toggleLoop: "\\",
   toggleReturnToStart: "R",
   toggleShowMode: null,
   snapCuesToPlayhead: "S",

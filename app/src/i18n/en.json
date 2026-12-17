@@ -97,7 +97,9 @@
     "showMode": "Show Mode",
     "showModeOn": "Show Mode is on. Turn it off to edit.",
     "showModeOff": "Turn on Show Mode: lock everything that changes the project",
-    "muteOsc": "Mute OSC"
+    "muteOsc": "Mute OSC",
+    "loop": "A–B loop",
+    "loopChasing": "The A–B loop is off while chasing timecode"
   },
   "project": {
     "untitled": "Untitled",
@@ -389,7 +391,11 @@
       "labelCue": "Label the cue",
       "fadeCue": "Set the fade of the cue",
       "dropCue": "Drop a cue of type {{n}}",
-      "toggleShowMode": "Turn Show Mode on or off"
+      "toggleShowMode": "Turn Show Mode on or off",
+      "toTrackEnd": "Go to end",
+      "setLoopStart": "Set the loop start (A)",
+      "setLoopEnd": "Set the loop end (B)",
+      "toggleLoop": "Turn the A–B loop on or off"
     },
     "fixed": {
       "undo": "Undo",
@@ -409,7 +415,6 @@
       "togglePauseWhileLabelling": "Pause while labelling",
       "importCues": "Import Cues",
       "exportCues": "Export Cues",
-      "toTrackEnd": "Go to end",
       "copy": "Copy",
       "cut": "Cut",
       "paste": "Paste"
@@ -709,5 +714,9 @@
     "cueNotFound": "No cue {{cue}} on this track",
     "trackNotFound": "No track {{track}}",
     "removeButton": "Remove"
+  },
+  "loop": {
+    "dragA": "Drag to move the loop start (A)",
+    "dragB": "Drag to move the loop end (B)"
   }
 }

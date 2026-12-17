@@ -5,6 +5,7 @@ import {
   Play,
   Radio,
   RadioOff,
+  Repeat,
   RotateCcw,
   Settings,
   SkipBack,
@@ -24,6 +25,7 @@ import { formatDuration } from "../timecode/labels";
 import { nearestFrameSample } from "../timecode/timecode";
 import { useEngineStatus } from "../transport/engineStatus";
 import { useSelectedTrackTiming, useTransportState } from "../transport/hooks";
+import { useLoops } from "../transport/loop";
 import type { TransportState } from "../transport/port";
 import { useTimecodeInProblem } from "./timecodeInText";
 import "./transport.css";
@@ -33,11 +35,12 @@ export function TransportBar() {
   const { t } = useTranslation();
   const services = useServices();
   const { transport } = services;
-  const { status, positionSamples, engine, driver } = useTransportState();
+  const { status, positionSamples, engine, driver, trackId } = useTransportState();
   const timing = useSelectedTrackTiming();
   const track = useDocument((state) => state.document.tracks.find((t) => t.id === timing?.id));
   const returnToStart = useSettings((state) => state.settings.returnToStartOnStop);
   const showMode = useShowMode((state) => state.on);
+  const looping = useLoops((state) => (trackId ? (state.byTrack[trackId]?.on ?? false) : false));
 
   const first = timing ? -timing.preRollSamples : 0;
   const last = timing?.frames ?? 0;
@@ -122,6 +125,17 @@ export function TransportBar() {
           onClick={() => void updateSettings({ returnToStartOnStop: !returnToStart })}
         >
           <RotateCcw size={16} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={t("transport.loop")}
+          title={t(chasing ? "transport.loopChasing" : "transport.loop")}
+          aria-pressed={looping}
+          disabled={!trackId || last === 0 || showMode || chasing}
+          onClick={() => runAction("toggleLoop", services)}
+        >
+          <Repeat size={16} aria-hidden="true" />
         </button>
         <button
           type="button"

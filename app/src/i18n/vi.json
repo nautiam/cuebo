@@ -97,7 +97,9 @@
     "showMode": "Show Mode",
     "showModeOn": "Show Mode đang bật. Tắt nó để sửa.",
     "showModeOff": "Bật Show Mode: khóa mọi thứ làm đổi dự án",
-    "muteOsc": "Tắt OSC"
+    "muteOsc": "Tắt OSC",
+    "loop": "Vòng lặp A–B",
+    "loopChasing": "Vòng lặp A–B tắt khi đang chạy theo timecode"
   },
   "project": {
     "untitled": "Chưa đặt tên",
@@ -389,7 +391,11 @@
       "labelCue": "Đặt nhãn cho cue",
       "fadeCue": "Đặt fade cho cue",
       "dropCue": "Thả cue loại {{n}}",
-      "toggleShowMode": "Bật hoặc tắt Show Mode"
+      "toggleShowMode": "Bật hoặc tắt Show Mode",
+      "toTrackEnd": "Về cuối",
+      "setLoopStart": "Đặt đầu vòng lặp (A)",
+      "setLoopEnd": "Đặt cuối vòng lặp (B)",
+      "toggleLoop": "Bật hoặc tắt vòng lặp A–B"
     },
     "fixed": {
       "undo": "Undo",
@@ -409,7 +415,6 @@
       "togglePauseWhileLabelling": "Tạm dừng khi đặt nhãn",
       "importCues": "Nhập cue",
       "exportCues": "Xuất cue",
-      "toTrackEnd": "Về cuối",
       "copy": "Sao chép",
       "cut": "Cắt",
       "paste": "Dán"
@@ -709,5 +714,9 @@
     "cueNotFound": "Không có cue {{cue}} trên track này",
     "trackNotFound": "Không có track {{track}}",
     "removeButton": "Xóa"
+  },
+  "loop": {
+    "dragA": "Kéo để dời đầu vòng lặp (A)",
+    "dragB": "Kéo để dời cuối vòng lặp (B)"
   }
 }

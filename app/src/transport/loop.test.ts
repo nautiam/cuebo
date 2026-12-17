@@ -1,0 +1,236 @@
+import { act } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
+import { MemoryAudio, MemoryBackend } from "../backend/memory";
+import type { TransportDriver } from "../backend/port";
+import { useDocument } from "../document/store";
+import { runOscCommand } from "../osc/commands";
+import { trackLength } from "../project/mediaCache";
+import type { Services } from "../services";
+import { runAction } from "../shortcuts/actions";
+import { effectiveKeymap } from "../shortcuts/bindings";
+import { matchAction } from "../shortcuts/keymap";
+import { resetShowMode, setShowMode } from "../show/showMode";
+import { openTrack, songProject } from "../test/cues";
+import { loopFor, useLoops } from "./loop";
+import { createMockTransport } from "./mock";
+import type { Transport, TransportState } from "./port";
+
+class WithAudio extends MemoryBackend {
+  override readonly audio = new MemoryAudio();
+}
+
+// The mock transport always follows the app; this one can be put into a chase.
+function chasingTransport() {
+  const mock = createMockTransport(() => 0);
+  const listeners = new Set<(state: TransportState) => void>();
+  let driver: TransportDriver = "app";
+  const getState = () => ({ ...mock.getState(), driver });
+  const transport: Transport = {
+    ...mock,
+    getState,
+    subscribe(listener) {
+      listeners.add(listener);
+      const stop = mock.subscribe(() => listener(getState()));
+      return () => {
+        listeners.delete(listener);
+        stop();
+      };
+    },
+  };
+  const setDriver = (next: TransportDriver) => {
+    driver = next;
+    for (const listener of [...listeners]) listener(getState());
+  };
+  return { transport, setDriver };
+}
+
+const RATE = 48000;
+const PER_FRAME = 1600; // 48 kHz at 30 fps
+
+let backend: WithAudio;
+let shell: ReturnType<typeof chasingTransport>;
+let reach: Pick<Services, "transport" | "lifecycle">;
+
+async function open(tracks = 1) {
+  const doc = songProject(tracks);
+  await openTrack(doc, shell.transport, 0, backend);
+  return doc;
+}
+
+const run = (action: Parameters<typeof runAction>[0]) => act(() => runAction(action, reach));
+const at = (frame: number) => act(() => shell.transport.seek(frame * PER_FRAME));
+const loaded = () => shell.transport.getState().trackId ?? "";
+// The memory engine refuses a track it was not loaded with; the mock transport loads none.
+const loops = () => vi.mocked(backend.audio.setLoop).mock.calls.map(([range]) => range);
+const lastLoop = () => loops().at(-1);
+
+beforeEach(() => {
+  resetShowMode();
+  backend = new WithAudio();
+  vi.spyOn(backend.audio, "setLoop").mockResolvedValue();
+  shell = chasingTransport();
+  reach = { transport: shell.transport, lifecycle: {} as Services["lifecycle"] };
+});
+
+test("[ and ] set A and B at the playhead's frame, and \\ plays the loop", async () => {
+  await open();
+  at(30);
+  act(() => shell.transport.seek(30 * PER_FRAME + 700));
+  run("setLoopStart");
+  at(90);
+  run("setLoopEnd");
+  expect(loopFor(loaded())).toEqual({ a: 1, b: 3, on: false });
+  expect(lastLoop() ?? null).toBeNull();
+  run("toggleLoop");
+  expect(loopFor(loaded()).on).toBe(true);
+  expect(lastLoop()).toEqual({ trackId: loaded(), startSeconds: 1, endSeconds: 3 });
+  run("toggleLoop");
+  expect(lastLoop()).toBeNull();
+});
+
+test("B set before A swaps the two", async () => {
+  await open();
+  at(90);
+  run("setLoopStart");
+  at(30);
+  run("setLoopEnd");
+  expect(loopFor(loaded())).toMatchObject({ a: 1, b: 3 });
+});
+
+test("a loop shorter than a frame is drawn out to one, and B stays inside the track", async () => {
+  await open();
+  at(30);
+  run("setLoopStart");
+  run("setLoopEnd");
+  run("toggleLoop");
+  const range = lastLoop() as { startSeconds: number; endSeconds: number };
+  expect(range.startSeconds).toBe(1);
+  // At least one frame, in whole samples: the engine refuses less.
+  expect((range.endSeconds - range.startSeconds) * RATE).toBeGreaterThanOrEqual(PER_FRAME);
+  const length = trackLength(loaded());
+  const end = (length?.frames ?? 0) / (length?.sampleRate ?? 1);
+  act(() => runOscCommand({ command: "abloopSet", startSeconds: 1, endSeconds: end + 50 }, reach));
+  expect((lastLoop() as { endSeconds: number }).endSeconds).toBeLessThanOrEqual(end);
+});
+
+test("a loop with only A set runs to the end of the track; with none, over the whole track", async () => {
+  await open();
+  const length = trackLength(loaded());
+  const end = (length?.frames ?? 0) / (length?.sampleRate ?? 1);
+  run("toggleLoop");
+  expect(lastLoop()).toEqual({ trackId: loaded(), startSeconds: 0, endSeconds: end });
+  at(60);
+  run("setLoopStart");
+  expect(lastLoop()).toEqual({ trackId: loaded(), startSeconds: 2, endSeconds: end });
+});
+
+test("Show Mode turns the loop off and locks its keys and OSC", async () => {
+  await open();
+  run("toggleLoop");
+  expect(loopFor(loaded()).on).toBe(true);
+  await act(() => setShowMode(true));
+  expect(loopFor(loaded()).on).toBe(false);
+  expect(lastLoop()).toBeNull();
+  run("toggleLoop");
+  at(30);
+  run("setLoopStart");
+  act(() => runOscCommand({ command: "abloop" }, reach));
+  act(() => runOscCommand({ command: "abloopSet", startSeconds: 1, endSeconds: 2 }, reach));
+  expect(loopFor(loaded())).toEqual({ a: null, b: null, on: false });
+  expect(lastLoop()).toBeNull();
+});
+
+test("a chase turns the loop off, its keys do nothing, and it stays off after", async () => {
+  await open();
+  run("toggleLoop");
+  act(() => shell.setDriver("chase"));
+  expect(loopFor(loaded()).on).toBe(false);
+  expect(lastLoop()).toBeNull();
+  run("toggleLoop");
+  expect(loopFor(loaded()).on).toBe(false);
+  act(() => shell.setDriver("app"));
+  expect(loopFor(loaded()).on).toBe(false);
+  expect(lastLoop()).toBeNull();
+});
+
+test("another track sends its own loop, or none", async () => {
+  const doc = await open(2);
+  const [first, second] = doc.tracks.map((track) => track.id) as [string, string];
+  at(30);
+  run("setLoopStart");
+  run("toggleLoop");
+  const mine = lastLoop();
+  act(() => {
+    shell.transport.load({
+      id: second,
+      sampleRate: RATE,
+      frames: 2880000,
+      preRollSamples: 0,
+      mediaPath: null,
+      frameRate: "30",
+      offsetFrames: 0,
+      ltcChannels: [],
+    });
+  });
+  expect(lastLoop()).toBeNull();
+  expect(loopFor(first).on).toBe(true);
+  act(() => {
+    shell.transport.load({
+      id: first,
+      sampleRate: RATE,
+      frames: 2880000,
+      preRollSamples: 0,
+      mediaPath: null,
+      frameRate: "30",
+      offsetFrames: 0,
+      ltcChannels: [],
+    });
+  });
+  expect(lastLoop()).toEqual(mine);
+  // Kept for the session only: the document has no loop in it.
+  expect(JSON.stringify(useDocument.getState().document)).not.toContain("loop");
+});
+
+test("OSC toggles the loop, turns it on or off, and sets A and B", async () => {
+  await open();
+  const osc = (command: Parameters<typeof runOscCommand>[0]) =>
+    act(() => runOscCommand(command, reach));
+  osc({ command: "abloop" });
+  expect(loopFor(loaded()).on).toBe(true);
+  osc({ command: "abloop", on: true });
+  expect(loopFor(loaded()).on).toBe(true);
+  osc({ command: "abloop", on: false });
+  expect(loopFor(loaded()).on).toBe(false);
+  osc({ command: "abloopSet", startSeconds: 4, endSeconds: 2 });
+  expect(loopFor(loaded())).toEqual({ a: 2, b: 4, on: true });
+  expect(lastLoop()).toEqual({ trackId: loaded(), startSeconds: 2, endSeconds: 4 });
+});
+
+test("the loop the engine says it plays is kept for the ruler", async () => {
+  await open();
+  act(() =>
+    backend.audio.emitTransport({
+      trackId: loaded(),
+      loop: { startSeconds: 1, endSeconds: 2.5 },
+    }),
+  );
+  expect(useLoops.getState().heard).toEqual({
+    trackId: loaded(),
+    startSeconds: 1,
+    endSeconds: 2.5,
+  });
+  act(() => backend.audio.emitTransport({ trackId: loaded(), loop: null }));
+  expect(useLoops.getState().heard).toBeNull();
+});
+
+test(". goes to the end, and the loop keys are [ ] and \\ by default", async () => {
+  await open();
+  run("toTrackEnd");
+  expect(shell.transport.getState().positionSamples).toBe(2880000);
+  const keymap = effectiveKeymap({});
+  const key = (key: string) => matchAction(new KeyboardEvent("keydown", { key }), keymap, false);
+  expect(key(".")).toBe("toTrackEnd");
+  expect(key("[")).toBe("setLoopStart");
+  expect(key("]")).toBe("setLoopEnd");
+  expect(key("\\")).toBe("toggleLoop");
+});

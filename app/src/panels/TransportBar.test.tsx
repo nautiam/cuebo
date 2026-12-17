@@ -18,6 +18,7 @@ import { cueOf } from "../test/cues";
 import { sampleAtFrame } from "../timecode/timecode";
 import { createEngineTransport } from "../transport/engine";
 import { useEngineStatus } from "../transport/engineStatus";
+import { loopFor } from "../transport/loop";
 import { createMockTransport } from "../transport/mock";
 import type { Transport, TransportState } from "../transport/port";
 import { useUi } from "./ui";
@@ -481,6 +482,30 @@ test("Go to End puts the playhead on the end of the track", async () => {
   await user.click(bar().getByRole("button", { name: "Go to end" }));
   // Where playback stops, so Play from there starts the track again.
   expect(position()).toBe(2880000);
+});
+
+test("the loop button, [ ] \\ and . reach the loop and the end of the track", async () => {
+  const { user, transport, position } = await openTrack();
+  const id = transport.getState().trackId ?? "";
+  const button = bar().getByRole("button", { name: "A–B loop" });
+  expect(button.getAttribute("aria-pressed")).toBe("false");
+  act(() => transport.seek(48000));
+  // "[" is user-event's own bracket: doubled, it is the key.
+  await user.keyboard("[[");
+  act(() => transport.seek(96000));
+  await user.keyboard("]");
+  expect(loopFor(id)).toEqual({ a: 1, b: 2, on: false });
+  await user.keyboard("\\");
+  expect(button.getAttribute("aria-pressed")).toBe("true");
+  await user.click(button);
+  expect(button.getAttribute("aria-pressed")).toBe("false");
+  await user.keyboard(".");
+  expect(position()).toBe(2880000);
+  await user.click(button);
+  await act(() => setShowMode(true));
+  expect(button.getAttribute("aria-pressed")).toBe("false");
+  expect((button as HTMLButtonElement).disabled).toBe(true);
+  await act(() => setShowMode(false));
 });
 
 async function twoTracks(skipToStart: boolean) {

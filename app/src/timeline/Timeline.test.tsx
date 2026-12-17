@@ -276,3 +276,29 @@ test("choosing one cue draws only a few pins again", async () => {
   expect(document.querySelector('[data-cue-id="c10"]')?.getAttribute("aria-pressed")).toBe("true");
   expect(format.mock.calls.length).toBeLessThan(10);
 });
+
+test("the loop is drawn over the ruler, and its edges move A and B", async () => {
+  const { setLoopPoint, loopFor } = await import("../transport/loop");
+  const { setShowMode } = await import("../show/showMode");
+  await showTimeline();
+  const id = useDocument.getState().selectedTrackId ?? "";
+  expect(screen.queryByTestId("timeline-loop")).toBeNull();
+  act(() => {
+    setLoopPoint(id, "a", 10);
+    setLoopPoint(id, "b", 20);
+  });
+  const band = screen.getByTestId("timeline-loop");
+  // 3600 samples a pixel: 10 s is 133.3 px in, and the loop as wide.
+  expect(Number.parseFloat(band.style.left)).toBeCloseTo(133.33, 1);
+  expect(Number.parseFloat(band.style.width)).toBeCloseTo(133.33, 1);
+  fireEvent.pointerDown(screen.getByTestId("loop-edge-b"), { button: 0, clientX: 400 });
+  expect(loopFor(id)).toMatchObject({ a: 10, b: 30 });
+  // Past A, the edge carries A along instead, on a frame boundary.
+  fireEvent.pointerMove(window, { clientX: 50 });
+  fireEvent.pointerUp(window, { clientX: 50 });
+  expect(loopFor(id).a).toBeCloseTo(113 / 30, 6);
+  expect(loopFor(id).b).toBe(30);
+  await act(() => setShowMode(true));
+  expect(screen.queryByTestId("loop-edge-a")).toBeNull();
+  await act(() => setShowMode(false));
+});

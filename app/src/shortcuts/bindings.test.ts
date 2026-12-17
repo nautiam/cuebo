@@ -44,7 +44,7 @@ const press = (
 
 test("with no bindings the keymap is the default one", () => {
   expect(effectiveKeymap({})).toEqual(DEFAULT_KEYMAP);
-  expect(SLOTS).toHaveLength(23);
+  expect(SLOTS).toHaveLength(27);
   expect(DEFAULT_SLOT_KEYS.dropCue10).toBe("0");
   expect(DEFAULT_SLOT_KEYS.skipBack).toBe("ArrowLeft");
 });
