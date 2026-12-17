@@ -1043,8 +1043,6 @@ struct Control {
     public: Arc<Public>,
     devices: Arc<dyn Devices>,
     epoch: Instant,
-    /// The system clock at `epoch`, which the window's clock is read against.
-    epoch_unix_ms: f64,
     link: Link,
     output: Option<Output>,
     backlog: VecDeque<Command>,
@@ -1119,9 +1117,6 @@ struct Control {
 impl Control {
     fn new(parts: Parts) -> Control {
         let epoch = Instant::now();
-        let epoch_unix_ms = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0.0, |since| since.as_secs_f64() * 1000.0);
         let reported = Some(lock(&parts.public.state).clone());
         let (link, _) = Link::new(SILENT_RATE, SILENT_CHANNELS);
         let mut control = Control {
@@ -1132,7 +1127,6 @@ impl Control {
             public: parts.public,
             devices: parts.devices,
             epoch,
-            epoch_unix_ms,
             link,
             output: None,
             backlog: VecDeque::new(),
@@ -2831,7 +2825,7 @@ impl Control {
             let per_sample = 1e9 / f64::from(self.engine_rate.max(1));
             anchor.at_nanos as f64 + (position - anchor.position) as f64 * per_sample
         };
-        Some(self.epoch_unix_ms + nanos / 1e6)
+        unix_ms_at(nanos, self.epoch.elapsed(), SystemTime::now())
     }
 
     /// Sends `state` if it differs from the last one sent, or, when `periodic`, if it is time.
@@ -2890,9 +2884,33 @@ fn next_report(due: Instant, now: Instant) -> Instant {
     }
 }
 
+/// `nanos` after the epoch, on the system clock. Read again at each report: the monotonic clock
+/// stops while the machine sleeps and the system clock may be set, so their offset moves.
+fn unix_ms_at(nanos: f64, since_epoch: Duration, now: SystemTime) -> Option<f64> {
+    let now_ms = now.duration_since(UNIX_EPOCH).ok()?.as_secs_f64() * 1000.0;
+    Some(now_ms - since_epoch.as_secs_f64() * 1000.0 + nanos / 1e6)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_system_clock_is_read_again_at_each_report() {
+        let start = UNIX_EPOCH + Duration::from_secs(1_000);
+        let elapsed = Duration::from_secs(5);
+        let before = unix_ms_at(5e9, elapsed, start + elapsed).unwrap();
+        assert_eq!(before, 1_005_000.0);
+        // Ten seconds of sleep: the system clock moved on, the monotonic one did not.
+        let after = unix_ms_at(5e9, elapsed, start + elapsed + Duration::from_secs(10)).unwrap();
+        assert_eq!(after, 1_015_000.0);
+    }
+
+    #[test]
+    fn a_system_clock_before_1970_gives_no_time() {
+        let before_1970 = UNIX_EPOCH - Duration::from_secs(1);
+        assert_eq!(unix_ms_at(0.0, Duration::ZERO, before_1970), None);
+    }
 
     fn mtc(enabled: bool, port: Option<&str>, offset_frames: i32) -> MtcConfig {
         MtcConfig {

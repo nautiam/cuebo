@@ -277,8 +277,9 @@ and is moved to follow the position the engine reports. In the code today:
 - `heardAtMs` in the engine's transport state: while playing, the time on the system clock at
   which `positionSamples` is heard at the output of the music device, `null` otherwise. The
   engine takes it from the smoothed line of the music device's clock (the `Smoother` over the
-  anchors of the `TimeMap`), read against the system clock at the engine's epoch, so it does
-  not shake with the callbacks; right after a seek or a play it comes from the first anchor
+  anchors of the `TimeMap`), so it does not shake with the callbacks. The offset between that
+  clock and the system clock is read again at each report, because the monotonic clock stops
+  while the machine sleeps and the system clock can be set; right after a seek or a play it comes from the first anchor
   of the new sound. While chasing it is still the music device's.
 
 The files come from a small HTTP server of the shell on 127.0.0.1 (`app/src-tauri/src/video.rs`
