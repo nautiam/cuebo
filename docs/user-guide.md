@@ -67,7 +67,7 @@ Cuebo opens on a start screen with two buttons, a choice and a list:
 
 | Area | What it is for |
 |---|---|
-| **Tracks** (left) | The tracks of the project, in show order. The **⋯** button at the top is the project menu, and the wrench beside it the Tools menu; **New Track** and **Edit** are at the bottom. |
+| **Tracks** (left) | The tracks of the project, in show order. The **⋯** button at the top is the project menu, the wrench beside it the Tools menu, and the window button after it the Window menu; **New Track** and **Edit** are at the bottom. |
 | **Cue types** (above the waveform) | One key per cue type. Click one to drop a cue at the playhead. The **⋯** button opens the cue type menu. |
 | **Waveform** (centre) | The selected track, with a timecode ruler above it and an overview of the whole track below. |
 | **Next cue and track details** (below the waveform) | The next cue with a countdown, and the selected track's audio file, length, format, frame rate, offset and pre-roll. If the file is missing, it says so here and offers **Locate File…**. Mod+T swaps the track details for the Timeline Breakdown. |
@@ -869,8 +869,9 @@ VP9 in WebM, which GStreamer on its own can read. With them, on Ubuntu 24.04, bo
 
 When the selected track has a video that is shown, the area below the waveform shows it:
 **Video 1**, or **Video 2** when Video 1 is hidden or empty. The next cue and its countdown
-become a strip under the picture, and the Notes Overlay is drawn over it. A track without a
-video keeps the area as it was, with the track details or the Timeline Breakdown.
+become a strip under the picture, with the button **Open the video window** (**Close the
+video window** while it is open), and the Notes Overlay is drawn over the picture. A track
+without a video keeps the area as it was, with the track details or the Timeline Breakdown.
 
 Cuebo aims to keep the video within one frame of the music (40 ms at 25 fps) while playing,
 and to reach the right picture within half a second after a seek, a change of track or a jump
@@ -880,15 +881,22 @@ not yet been measured on real hardware.
 
 ### The video window
 
-The video can also go to a window of its own, for another screen: **Window > Video Window**,
-the button in the video area, or a key you set for **Toggle Video Window** in Settings >
-Shortcuts (it has none at first). There is one video window.
+The video can also go to a window of its own, for another screen. Open or close it with
+**Window > Video Window** (the window button at the top of the track list; the item has a tick
+while the window is open), with the button in the video area, or with a key you set for
+**Open or close the video window** in Settings > Shortcuts (it has none at first). There is one
+video window. It is there only in the desktop app, not in a plain browser.
 
-- It opens on the screen and at the place where it was last. If that screen is no longer
-  connected, it opens in the middle of the main screen.
+- It opens on the screen and at the place where it was last. If its saved place no longer fits
+  on that screen, it opens in the middle of that screen; if that screen is no longer
+  connected, in the middle of the main screen. Never outside a screen.
 - Double-click it or press F to fill the screen; Esc leaves full screen.
-- Over the picture: the timecode and the countdown to the next cue (Settings > Video, group
-  **Video window**) and the Notes Overlay.
+- It shows the video of the track loaded to play, which is normally the selected one, with
+  Video 2 when Video 1 is hidden or empty. A track without a video shows *No video for this
+  track*.
+- Under the picture: the timecode and the next cue's label (or number) with its countdown,
+  each switched in Settings > Video, group **Video window**. Over it: the Notes Overlay, when
+  it is on.
 - Nothing in the video window changes the project. It has no right-click menu and cannot be
   reloaded. Its only control is full screen, which Show Mode leaves alone, as it does the
   button and the menu that open and close the window.
@@ -1414,6 +1422,7 @@ These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which
 | Mod+Shift+E | Export cues to a CSV or TAB file |
 | Mod+T | Timeline Breakdown, on or off |
 | | Show Mode, on or off (no key at first; [give it one](#changing-keys)) |
+| | The video window, open or close (no key at first; [give it one](#changing-keys)) |
 | Mod+Alt+L | Label cues when they are created, on or off |
 | Mod+Alt+P | Pause while typing in a cue, on or off |
 
@@ -1434,7 +1443,7 @@ elsewhere, stops waiting and changes nothing.
 
 - **What can be changed:** Play / Pause, the two move keys, previous and next cue, go to
   start, previous and next track, return to start on stop, bring the cues to the playhead,
-  label, fade, Show Mode on or off (which has no key at first), and the ten keys that drop a cue of the first ten types. A slot takes one key,
+  label, fade, Show Mode on or off and the video window open or close (neither has a key at first), and the ten keys that drop a cue of the first ten types. A slot takes one key,
   with Shift if you like, but not Ctrl, Cmd or Alt combinations.
 - **The move keys carry the rest.** The key you give *Move the playhead back* is the small
   step, with Shift the medium step, with Ctrl or Cmd the large step, and with Alt (and Shift,

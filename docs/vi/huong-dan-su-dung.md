@@ -68,7 +68,7 @@ Cuebo mở ra màn hình khởi động với hai nút, một ô chọn và mộ
 
 | Vùng | Để làm gì |
 |---|---|
-| **Track** (bên trái) | Các track của dự án, theo thứ tự show. Nút **⋯** ở trên cùng là menu dự án, và nút cờ lê cạnh nó là menu Công cụ; **Track mới** và **Sửa** nằm ở dưới cùng. |
+| **Track** (bên trái) | Các track của dự án, theo thứ tự show. Nút **⋯** ở trên cùng là menu dự án, nút cờ lê cạnh nó là menu Công cụ, và nút cửa sổ sau đó là menu Cửa sổ; **Track mới** và **Sửa** nằm ở dưới cùng. |
 | **Loại cue** (trên dạng sóng) | Mỗi loại cue một phím. Bấm vào một loại để thả cue tại kim phát. Nút **⋯** mở menu loại cue. |
 | **Dạng sóng** (ở giữa) | Track đang chọn, có thước timecode ở trên và dải tổng quan cả track ở dưới. |
 | **Cue kế và thông tin track** (dưới dạng sóng) | Cue kế kèm đếm ngược, rồi file nhạc, thời lượng, định dạng, frame rate, offset và pre-roll của track đang chọn. Nếu thiếu file thì báo ở đây, kèm nút **Chỉ file…**. Mod+T đổi phần thông tin track thành Timeline Breakdown. |
@@ -829,8 +829,9 @@ mất 17 tới 34 ms (lần tua đầu ngay sau khi bắt đầu phát mất kho
 
 Khi track đang chọn có video đang hiện, vùng dưới dạng sóng hiện video đó: **Video 1**, hoặc
 **Video 2** khi Video 1 bị ẩn hay trống. Cue kế và đếm ngược thu lại thành một dải dưới khung
-hình, và Notes Overlay được vẽ đè lên hình. Track không có video thì vùng này giữ như cũ, với
-thông tin track hay Timeline Breakdown.
+hình, kèm nút **Mở cửa sổ video** (**Đóng cửa sổ video** khi nó đang mở), và Notes Overlay được
+vẽ đè lên hình. Track không có video thì vùng này giữ như cũ, với thông tin track hay Timeline
+Breakdown.
 
 Cuebo nhắm giữ video lệch nhạc không quá một khung (40 ms ở 25 fps) khi đang phát, và tới đúng
 hình trong nửa giây sau khi tua, đổi track hay nhảy trong lúc chạy theo timecode. Nó chỉ dời
@@ -839,14 +840,20 @@ bị dừng vô cớ. Việc này chưa được đo trên máy thật.
 
 ### Cửa sổ video
 
-Video cũng có thể ra một cửa sổ riêng, để đưa sang màn hình khác: **Window > Video Window**,
-nút trong vùng video, hoặc một phím bạn đặt cho **Bật/tắt cửa sổ video** trong Cài đặt > Phím
-tắt (lúc đầu không có phím). Chỉ có một cửa sổ video.
+Video cũng có thể ra một cửa sổ riêng, để đưa sang màn hình khác. Mở hay đóng nó bằng
+**Cửa sổ > Cửa sổ video** (nút hình cửa sổ ở đầu danh sách track; mục này có dấu chọn khi cửa sổ
+đang mở), bằng nút trong vùng video, hoặc bằng một phím bạn đặt cho **Mở hoặc đóng cửa sổ video**
+trong Cài đặt > Phím tắt (lúc đầu không có phím). Chỉ có một cửa sổ video. Nó chỉ có trong ứng
+dụng desktop, không có khi chạy trong trình duyệt.
 
-- Nó mở ở màn hình và chỗ lần trước. Nếu màn hình đó không còn cắm, nó mở giữa màn hình chính.
+- Nó mở ở màn hình và chỗ lần trước. Nếu chỗ đã lưu không còn vừa màn hình đó, nó mở giữa màn
+  hình đó; nếu màn hình đó không còn cắm, nó mở giữa màn hình chính. Không bao giờ mở ra ngoài
+  màn hình.
 - Nhấp đúp vào nó hoặc bấm F để toàn màn hình; Esc để thoát toàn màn hình.
-- Đè lên hình: timecode và đếm ngược tới cue kế (Cài đặt > Video, nhóm **Cửa sổ video**), và
-  Notes Overlay.
+- Nó hiện video của track đã nạp để phát, thường là track đang chọn, và Video 2 khi Video 1
+  bị ẩn hay trống. Track không có video thì hiện *Track này không có video*.
+- Dưới hình: timecode, và nhãn (hoặc số) của cue kế kèm đếm ngược, mỗi thứ bật tắt ở Cài đặt >
+  Video, nhóm **Cửa sổ video**. Đè lên hình: Notes Overlay, khi đang bật.
 - Không có gì trong cửa sổ video làm đổi dự án. Nó không có menu chuột phải và không nạp lại
   được. Nó chỉ có một việc chỉnh là toàn màn hình; Show Mode không khóa việc đó, cũng không khóa
   nút và menu mở hay đóng cửa sổ.
@@ -1300,7 +1307,6 @@ Nút bánh răng ở đầu bên trái thanh dưới cùng (hoặc Ctrl/Cmd+,) m
   [Đầu ra âm thanh](#đầu-ra-âm-thanh).
 - **Timecode:** LTC, MTC và Art-Net; xem [Timecode](#timecode).
 - **Video:** Notes Overlay và những gì cửa sổ video hiện; xem [Notes Overlay](#notes-overlay).
-- **Video:** Notes Overlay và những gì cửa sổ video hiện; xem [Notes Overlay](#notes-overlay).
 - **Ngôn ngữ:** **Theo hệ điều hành**, **English** hoặc **Tiếng Việt**. Đổi là có tác
   dụng ngay. **Đặt lại mặc định** ở mục này trả về **Theo hệ điều hành**.
 
@@ -1343,6 +1349,7 @@ Cài đặt được lưu ngay khi bạn đổi và dùng chung cho mọi dự �
 | Mod+Shift+E | Xuất cue ra file CSV hoặc TAB |
 | Mod+T | Bật hoặc tắt Timeline Breakdown |
 | | Bật hoặc tắt Show Mode (lúc đầu chưa có phím; [tự gán](#đổi-phím)) |
+| | Mở hoặc đóng cửa sổ video (lúc đầu chưa có phím; [tự gán](#đổi-phím)) |
 | Mod+Alt+L | Bật hoặc tắt đặt nhãn khi tạo cue |
 | Mod+Alt+P | Bật hoặc tắt tạm dừng khi gõ vào cue |
 
@@ -1362,7 +1369,7 @@ cạnh) gỡ phím và để hành động không có phím; **Escape**, hay b�
 không đổi gì.
 
 - **Đổi được gì:** Phát / Tạm dừng, hai phím di chuyển, cue trước và cue kế, về đầu, track
-  trước và track sau, quay về điểm bắt đầu khi dừng, bật hoặc tắt Show Mode (lúc đầu chưa có phím), đưa cue về kim phát, nhãn, fade, và mười
+  trước và track sau, quay về điểm bắt đầu khi dừng, bật hoặc tắt Show Mode và mở hoặc đóng cửa sổ video (cả hai lúc đầu chưa có phím), đưa cue về kim phát, nhãn, fade, và mười
   phím thả cue của mười loại đầu. Mỗi ô nhận một phím, kèm Shift cũng được, nhưng không nhận
   tổ hợp với Ctrl, Cmd hay Alt.
 - **Hai phím di chuyển kéo theo các phím còn lại.** Phím bạn gán cho *Lùi kim phát* là bước
