@@ -6,13 +6,14 @@ import { useDocument } from "../document/store";
 import { trackLength } from "../project/mediaCache";
 import { useSession } from "../project/session";
 import { type Services, useServices } from "../services";
-import { runAction, switchLoop } from "../shortcuts/actions";
+import { runAction, showNoteOverlay, switchLoop } from "../shortcuts/actions";
 import { nearestFrameSample, sampleAtFrame } from "../timecode/timecode";
 import { loopsLocked, setLoopRange } from "../transport/loop";
+import { adjustVolumeFromOsc, setVolumeFromOsc } from "../transport/volume";
 
-type Reach = Pick<Services, "transport" | "lifecycle">;
+type Reach = Pick<Services, "transport" | "lifecycle" | "backend">;
 
-const tell = (key: string, values: Record<string, unknown>) =>
+const tell = (key: string, values: Record<string, unknown> = {}) =>
   useSession.setState({ notice: { kind: "info", key, values } });
 
 const WHOLE = /^\d+$/;
@@ -58,6 +59,12 @@ function selectTrack(which: string | number): void {
   const track = found ?? (typeof which === "string" ? named() : undefined);
   if (track) choose(track.id);
   else tell("osc.trackNotFound", { track: String(which) });
+}
+
+function saveProject({ lifecycle }: Reach): void {
+  const saving = lifecycle.saveInPlace();
+  if (saving === "noFile") tell("osc.saveNoFile");
+  else if (saving === "busy") tell("osc.saveBusy");
 }
 
 /**
@@ -107,6 +114,21 @@ export function runOscCommand(command: OscCommand, reach: Reach): void {
       break;
     case "abloop":
       switchLoop(reach, command.on);
+      break;
+    case "volumeSet":
+      if (typeof command.value === "number") setVolumeFromOsc(command.value, reach.backend);
+      break;
+    case "volumeAdjust":
+      if (typeof command.value === "number") adjustVolumeFromOsc(command.value, reach.backend);
+      break;
+    case "labelShow":
+      showNoteOverlay(true);
+      break;
+    case "labelHide":
+      showNoteOverlay(false);
+      break;
+    case "projectSave":
+      saveProject(reach);
       break;
     case "abloopSet": {
       const { trackId } = transport.getState();

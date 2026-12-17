@@ -47,6 +47,7 @@ function sendsOscNotice(): Notice | null {
 
 export function createLifecycle(backend: Backend) {
   let pendingAnswer: Promise<boolean> | null = null;
+  let writing = 0;
 
   const displayName = () => {
     const path = useSession.getState().path;
@@ -68,17 +69,22 @@ export function createLifecycle(backend: Backend) {
 
   async function write(path: string, mode: "replace" | "create" = "replace"): Promise<boolean> {
     const document = useDocument.getState().document;
+    writing += 1;
     try {
-      await backend.saveProject(path, document, mode);
-    } catch (reason) {
-      if (mode === "create" && toError(reason).code === "exists") throw reason;
-      return fail("save", path, reason);
+      try {
+        await backend.saveProject(path, document, mode);
+      } catch (reason) {
+        if (mode === "create" && toError(reason).code === "exists") throw reason;
+        return fail("save", path, reason);
+      }
+      // Edits made while the file was being written stay unsaved.
+      useDocument.getState().markSaved(document);
+      useSession.setState({ path, backupOf: null, backupBase: null, notice: null });
+      await addRecent(path);
+      return true;
+    } finally {
+      writing -= 1;
     }
-    // Edits made while the file was being written stay unsaved.
-    useDocument.getState().markSaved(document);
-    useSession.setState({ path, backupOf: null, backupBase: null, notice: null });
-    await addRecent(path);
-    return true;
   }
 
   async function saveAs(): Promise<boolean> {
@@ -102,6 +108,14 @@ export function createLifecycle(backend: Backend) {
   function save(): Promise<boolean> {
     const path = useSession.getState().path;
     return path ? write(path) : saveAs();
+  }
+
+  /** Never asks where: a save from another program has nobody at the screen to answer. */
+  function saveInPlace(): Promise<boolean> | "noFile" | "busy" {
+    const path = useSession.getState().path;
+    if (!path) return "noFile";
+    if (writing > 0) return "busy";
+    return write(path);
   }
 
   /** Resolves to true when the current document may be thrown away. */
@@ -246,6 +260,7 @@ export function createLifecycle(backend: Backend) {
     newProject: startNew,
     openProject,
     save,
+    saveInPlace,
     saveAs,
     closeToStart,
     removeRecent,

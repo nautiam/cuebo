@@ -16,6 +16,7 @@ import { initEngineStatus } from "./transport/engineStatus";
 import { initLoops } from "./transport/loop";
 import { createMockTransport } from "./transport/mock";
 import type { Transport } from "./transport/port";
+import { resetLiveVolume } from "./transport/volume";
 
 export interface Services {
   backend: Backend;
@@ -61,6 +62,7 @@ export async function boot(
   });
   closeDialogs();
   useCueSession.setState({ solo: null, editing: null });
+  resetLiveVolume();
   const lifecycle = createLifecycle(backend);
   const backups = createBackups(backend);
   const stopLifecycle = lifecycle.start();
