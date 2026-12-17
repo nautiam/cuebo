@@ -19,6 +19,7 @@ use timecode::FrameRate;
 
 use crate::chase::{ChaseConfig, ChaseState, Chaser, InputProblem, TimecodeSample, TimecodeSource};
 use crate::core::{Command, Core, EndAction, LoadedTrack, Snapshot, Status};
+use crate::ltc_out::{ltc_out, LtcCommand, LtcControl, LtcFeed, LtcNext, LtcRenderer, LtcTrack};
 use crate::media::{load_media, Media, MediaError, MediaInfo};
 use crate::outputs::artnet::{self, ArtnetConfig, PacketSink};
 use crate::outputs::mtc::{self, MidiSink, MtcConfig};
@@ -142,6 +143,39 @@ pub enum OutputState {
     Failed(String),
 }
 
+/// Slots 2 and 3: devices that play only LTC, timed by the music device.
+pub const MAX_LTC_SLOTS: usize = 2;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LtcSlot {
+    pub device: String,
+    /// Anything but `Ltc` is silent: these devices play no music.
+    pub routes: Vec<ChannelSource>,
+    /// Positive: the LTC is heard later.
+    pub delay_ms: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum LtcSlotState {
+    #[default]
+    Off,
+    Running,
+    /// Not in the device list: looked for again every second.
+    Lost,
+    /// Listed but it would not open: tried again every second.
+    Failed,
+    /// The music device's own channels play its LTC.
+    SameAsMusic,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LtcSlotStatus {
+    pub state: LtcSlotState,
+    pub device: Option<OpenDevice>,
+    /// From the last time it was open.
+    pub last_channels: Option<u16>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EngineStatus {
     /// None: the silent clock.
@@ -153,6 +187,8 @@ pub struct EngineStatus {
     pub timecode_in: Option<TimecodeInStatus>,
     /// One for each OSC destination.
     pub osc: Vec<OscOutStatus>,
+    /// `MAX_LTC_SLOTS` of them.
+    pub ltc_slots: Vec<LtcSlotStatus>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -178,6 +214,10 @@ const RETURN_QUEUE: usize = 64;
 const HALT_WAIT: Duration = Duration::from_millis(100);
 /// A device that has not asked for audio for this long is taken as gone.
 const DEVICE_SILENCE: Duration = Duration::from_secs(2);
+/// A lost LTC device is looked for again this often, by its name only.
+const LTC_RETRY: Duration = Duration::from_secs(1);
+const MIN_LTC_DELAY_MS: i32 = -250;
+const MAX_LTC_DELAY_MS: i32 = 250;
 /// A gap this long between two ticks means the control thread itself was held up.
 const CONTROL_STALL: Duration = Duration::from_millis(500);
 /// Chasing, the transport is seeked again once this far off for `RESYNC_AFTER`.
@@ -454,6 +494,18 @@ pub trait Devices: Send + Sync {
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem>;
+
+    fn open_ltc(
+        &self,
+        name: &str,
+        epoch: Instant,
+        make: &mut dyn FnMut(u32, usize) -> LtcRenderer,
+    ) -> Result<Opened, Problem> {
+        let _ = (epoch, make);
+        Err(Problem::DeviceOpen(format!(
+            "no output device is named {name}"
+        )))
+    }
 }
 
 #[cfg(not(feature = "audio"))]
@@ -522,6 +574,32 @@ enum Output {
     Device(Opened),
 }
 
+/// An LTC device playing: dropping it closes the stream.
+struct LtcOut {
+    opened: Opened,
+    control: LtcControl,
+    watch: Watchdog,
+}
+
+#[derive(Default)]
+struct Slot {
+    wanted: Option<LtcSlot>,
+    out: Option<LtcOut>,
+    state: LtcSlotState,
+    last_channels: Option<u16>,
+    retry_at: Option<Instant>,
+}
+
+fn ltc_routes(routes: &[ChannelSource]) -> [ChannelSource; MAX_CHANNELS] {
+    let mut map = [ChannelSource::Mute; MAX_CHANNELS];
+    for (slot, route) in map.iter_mut().zip(routes) {
+        if *route == ChannelSource::Ltc {
+            *slot = ChannelSource::Ltc;
+        }
+    }
+    map
+}
+
 enum Message {
     Load(u64, Option<TrackSpec>),
     Play(u64),
@@ -541,6 +619,7 @@ enum Message {
     CloseTimecodeIn(Sender<()>),
     StopChasing,
     Tracks(Vec<TrackSpec>),
+    LtcSlots(Vec<Option<LtcSlot>>),
     Loaded {
         id: u64,
         result: Result<(Media, MediaInfo), MediaError>,
@@ -603,6 +682,7 @@ impl Engine {
             virtual_midi: cfg!(all(unix, feature = "audio")),
             timecode_in: None,
             osc: Vec::new(),
+            ltc_slots: vec![LtcSlotStatus::default(); MAX_LTC_SLOTS],
         };
         let public = Arc::new(Public {
             state: Mutex::new(TransportState {
@@ -787,6 +867,11 @@ impl Engine {
     }
 
     /// Real MIDI output ports, by name.
+    /// Index 0 is slot 2; `None` turns a slot off. Past `MAX_LTC_SLOTS` is ignored.
+    pub fn set_ltc_slots(&self, slots: Vec<Option<LtcSlot>>) {
+        self.send(Message::LtcSlots(slots));
+    }
+
     pub fn midi_ports(&self) -> Vec<String> {
         mtc::port_names()
     }
@@ -1015,6 +1100,7 @@ struct Control {
     /// The show's tracks, from `set_tracks`.
     tracks: Vec<TrackSpec>,
     watch: Watchdog,
+    ltc_slots: [Slot; MAX_LTC_SLOTS],
     /// Starts as the state the engine starts in, which is no change to report.
     reported: Option<TransportState>,
     next_report: Instant,
@@ -1083,6 +1169,7 @@ impl Control {
             driver: Driver::App,
             tracks: Vec::new(),
             watch: Watchdog::new(epoch),
+            ltc_slots: Default::default(),
             reported,
             next_report: epoch,
         };
@@ -1114,6 +1201,9 @@ impl Control {
         self.spare = None;
         self.mtc = None;
         self.hold();
+        for slot in &mut self.ltc_slots {
+            slot.out = None;
+        }
         self.close_output();
     }
 
@@ -1165,6 +1255,13 @@ impl Control {
                 let (music, ltc) = gains(levels);
                 self.gains = Some((music, ltc));
                 self.send(Command::Gains { music, ltc });
+                for out in self
+                    .ltc_slots
+                    .iter_mut()
+                    .filter_map(|slot| slot.out.as_mut())
+                {
+                    out.control.send(LtcCommand::Gain(ltc));
+                }
             }
             Message::SetDevice(name, done) => {
                 self.chosen = Some(name.clone());
@@ -1212,6 +1309,7 @@ impl Control {
             }
             Message::StopChasing => self.stop_chasing(),
             Message::Tracks(tracks) => self.tracks = tracks,
+            Message::LtcSlots(slots) => self.set_ltc_slots(slots),
             Message::Loaded { id, result } => self.loaded(id, result),
             Message::Shutdown => {}
         }
@@ -1415,10 +1513,181 @@ impl Control {
     }
 
     /// Tells the timecode and OSC senders which audio side and track to follow.
-    fn feed_senders(&self) {
+    fn feed_senders(&mut self) {
         self.feed_mtc();
         self.feed_artnet();
         self.feed_osc();
+        self.feed_ltc();
+    }
+
+    fn feed_ltc(&mut self) {
+        let feed = self.ltc_feed();
+        for out in self
+            .ltc_slots
+            .iter_mut()
+            .filter_map(|slot| slot.out.as_mut())
+        {
+            out.control.send(LtcCommand::Feed(feed));
+        }
+    }
+
+    fn ltc_track(&self, spec: &TrackSpec) -> LtcTrack {
+        LtcTrack {
+            rate: spec.rate,
+            origin: spec.offset_frames,
+            end: to_engine(spec.frames as i64, spec.sample_rate, self.engine_rate),
+        }
+    }
+
+    fn ltc_feed(&self) -> LtcFeed {
+        LtcFeed {
+            engine_rate: self.engine_rate,
+            track: self.spec.as_ref().map(|spec| self.ltc_track(spec)),
+            loads: self.current,
+            next: self.next.as_ref().and_then(|next| {
+                let spec = &next.spec;
+                let pre_roll = to_engine(
+                    spec.pre_roll_samples as i64,
+                    spec.sample_rate,
+                    self.engine_rate,
+                );
+                Some(LtcNext {
+                    track: self.ltc_track(spec),
+                    from: next.from?,
+                    first: -pre_roll,
+                    plays: next.end == EndAction::PlayNext,
+                })
+            }),
+        }
+    }
+
+    fn set_ltc_slots(&mut self, slots: Vec<Option<LtcSlot>>) {
+        let mut slots = slots.into_iter();
+        for index in 0..MAX_LTC_SLOTS {
+            let wanted = slots.next().flatten();
+            let slot = &mut self.ltc_slots[index];
+            let same_device =
+                slot.wanted.as_ref().map(|w| &w.device) == wanted.as_ref().map(|w| &w.device);
+            slot.wanted = wanted;
+            if same_device && slot.out.is_some() {
+                self.configure_ltc(index);
+            } else {
+                if !same_device {
+                    slot.out = None;
+                    slot.last_channels = None;
+                }
+                self.open_ltc(index);
+            }
+        }
+        self.publish_status();
+    }
+
+    fn open_ltc(&mut self, index: usize) {
+        let music = self.output_name();
+        let slot = &mut self.ltc_slots[index];
+        slot.retry_at = None;
+        let Some(wanted) = slot.wanted.clone() else {
+            slot.out = None;
+            slot.state = LtcSlotState::Off;
+            return;
+        };
+        if music.as_ref() == Some(&wanted.device) {
+            slot.out = None;
+            slot.state = LtcSlotState::SameAsMusic;
+            return;
+        }
+        if slot.out.is_some() {
+            return;
+        }
+        let now = Instant::now();
+        if !self.devices.list().iter().any(|d| d.name == wanted.device) {
+            slot.state = LtcSlotState::Lost;
+            slot.retry_at = Some(now + LTC_RETRY);
+            return;
+        }
+        let map = self.link.shared.map.clone();
+        let mut made = None;
+        let make = &mut |rate: u32, channels: usize| {
+            let (control, renderer) = ltc_out(map.clone(), rate, channels);
+            made = Some(control);
+            renderer
+        };
+        match (
+            self.devices.open_ltc(&wanted.device, self.epoch, make),
+            made,
+        ) {
+            (Ok(opened), Some(control)) => {
+                slot.last_channels = Some(opened.info.channels);
+                slot.state = LtcSlotState::Running;
+                slot.out = Some(LtcOut {
+                    opened,
+                    control,
+                    watch: Watchdog::new(now),
+                });
+                self.configure_ltc(index);
+            }
+            _ => {
+                slot.state = LtcSlotState::Failed;
+                slot.retry_at = Some(now + LTC_RETRY);
+            }
+        }
+    }
+
+    fn configure_ltc(&mut self, index: usize) {
+        let feed = self.ltc_feed();
+        let gain = self.gains.map(|(_, ltc)| ltc);
+        let slot = &mut self.ltc_slots[index];
+        let (Some(wanted), Some(out)) = (&slot.wanted, &mut slot.out) else {
+            return;
+        };
+        out.control
+            .send(LtcCommand::Routing(ltc_routes(&wanted.routes)));
+        let delay = wanted.delay_ms;
+        let delay = if (MIN_LTC_DELAY_MS..=MAX_LTC_DELAY_MS).contains(&delay) {
+            delay
+        } else {
+            0
+        };
+        out.control.send(LtcCommand::DelayMs(delay));
+        if let Some(gain) = gain {
+            out.control.send(LtcCommand::Gain(gain));
+        }
+        out.control.send(LtcCommand::Feed(feed));
+    }
+
+    fn ltc_tick(&mut self) {
+        let now = Instant::now();
+        let mut changed = false;
+        for index in 0..MAX_LTC_SLOTS {
+            let slot = &mut self.ltc_slots[index];
+            if let Some(out) = &mut slot.out {
+                let health = &out.opened.health;
+                if health.lost().is_some() || out.watch.check(health.callbacks(), now) {
+                    slot.out = None;
+                    slot.state = LtcSlotState::Lost;
+                    slot.retry_at = Some(now + LTC_RETRY);
+                    changed = true;
+                }
+            } else if slot.retry_at.is_some_and(|at| at <= now) {
+                let before = slot.state.clone();
+                self.open_ltc(index);
+                changed |= self.ltc_slots[index].state != before;
+            }
+        }
+        if changed {
+            self.publish_status();
+        }
+    }
+
+    fn ltc_status(&self) -> Vec<LtcSlotStatus> {
+        self.ltc_slots
+            .iter()
+            .map(|slot| LtcSlotStatus {
+                state: slot.state.clone(),
+                device: slot.out.as_ref().map(|out| out.opened.info.clone()),
+                last_channels: slot.last_channels,
+            })
+            .collect()
     }
 
     fn feed_artnet(&self) {
@@ -1588,6 +1857,11 @@ impl Control {
             }
         }
         self.settled_at = self.commands_sent + self.backlog.len() as u64;
+        // The LTC devices follow the music device's clock: this one's, from now on.
+        for index in 0..MAX_LTC_SLOTS {
+            self.ltc_slots[index].out = None;
+            self.open_ltc(index);
+        }
         self.feed_senders();
     }
 
@@ -2167,6 +2441,7 @@ impl Control {
         status.artnet = self.artnet_state.clone();
         status.timecode_in = self.timecode_in.clone();
         status.osc = self.osc_status();
+        status.ltc_slots = self.ltc_status();
         if status == self.status {
             return;
         }
@@ -2231,6 +2506,7 @@ impl Control {
             self.device_problem = Some(Problem::DeviceLost(why));
             self.publish_status();
         }
+        self.ltc_tick();
         self.report();
         self.chase_tick();
     }

@@ -855,6 +855,7 @@ fn stopped_status() -> &'static EngineStatus {
         artnet: OutputState::Off,
         virtual_midi: false,
         timecode_in: None,
+        ltc_slots: Vec::new(),
         osc: Vec::new(),
     })
 }
@@ -1156,6 +1157,7 @@ mod tests {
                 artnet: OutputState::Off,
                 virtual_midi: true,
                 timecode_in: None,
+                ltc_slots: Vec::new(),
                 osc: Vec::new(),
             })
         }
@@ -1347,6 +1349,7 @@ mod tests {
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].dest, 0);
         *lock(&fake.status) = Some(EngineStatus {
+            ltc_slots: Vec::new(),
             osc: vec![OscOutStatus {
                 state: OscOutState::Sending,
                 sent: 3,
@@ -1373,6 +1376,7 @@ mod tests {
         host.apply_initial(settings);
         assert!(!lock(&fake.osc)[0].0);
         *lock(&fake.status) = Some(EngineStatus {
+            ltc_slots: Vec::new(),
             osc: vec![
                 OscOutStatus {
                     state: OscOutState::Off,
@@ -1529,6 +1533,7 @@ mod tests {
             artnet: OutputState::Failed("no route".into()),
             virtual_midi: true,
             timecode_in: None,
+            ltc_slots: Vec::new(),
             osc: Vec::new(),
         };
         let value = serde_json::to_value(status_payload(&status)).unwrap();
@@ -1573,6 +1578,7 @@ mod tests {
                 artnet: OutputState::Off,
                 virtual_midi: false,
                 timecode_in: None,
+                ltc_slots: Vec::new(),
                 osc: Vec::new(),
             };
             let problem = status_payload(&status).problem.unwrap();

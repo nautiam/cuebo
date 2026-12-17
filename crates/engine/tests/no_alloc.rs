@@ -4,7 +4,10 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::sync::Arc;
 
-use cuebo_engine::{Command, Core, EndAction, LoadedTrack, Media};
+use cuebo_engine::{
+    ltc_out, Anchor, ChannelSource, Command, Core, EndAction, LoadedTrack, LtcCommand, LtcFeed,
+    LtcNext, LtcTrack, Media, TimeMap, MAX_CHANNELS,
+};
 use timecode::FrameRate;
 
 struct Counting;
@@ -82,4 +85,66 @@ fn the_switch_does_not_allocate() {
         assert_eq!(core.snapshot().advances, 1, "{end:?}");
         drop((replaced, released));
     }
+}
+
+#[test]
+fn the_ltc_of_another_device_does_not_allocate() {
+    let map = Arc::new(TimeMap::default());
+    let (mut control, mut renderer) = ltc_out(map.clone(), 44_100, 2);
+    let mut routes = [ChannelSource::Mute; MAX_CHANNELS];
+    routes[1] = ChannelSource::Ltc;
+    let a = LtcTrack {
+        rate: FrameRate::F25,
+        origin: 90_000,
+        end: 48_000 * 20,
+    };
+    let b = LtcTrack {
+        rate: FrameRate::F30,
+        origin: 216_000,
+        end: 48_000 * 60,
+    };
+    let feed = LtcFeed {
+        engine_rate: 48_000,
+        track: Some(a),
+        loads: 1,
+        next: Some(LtcNext {
+            track: b,
+            from: 2,
+            first: 0,
+            plays: true,
+        }),
+    };
+    let mut out = vec![0.0; 441 * 2];
+    let mut sounded = 0;
+    let before = heap_calls();
+    for n in 0..3_000i64 {
+        match n {
+            0 => assert!(control.send(LtcCommand::Routing(routes))),
+            1 => assert!(control.send(LtcCommand::Feed(feed))),
+            500 => assert!(control.send(LtcCommand::DelayMs(20))),
+            700 => assert!(control.send(LtcCommand::Gain(0.0))),
+            800 => assert!(control.send(LtcCommand::Gain(0.5))),
+            _ => {}
+        }
+        let at = n as u64 * 10_000_000;
+        // A seek at 10 s, the switch to b at a's end, then b on its own.
+        let (position, generation, loads) = match n {
+            0..1_000 => (n * 480, 1, 1),
+            1_000..1_500 => (48_000 * 15 + (n - 1_000) * 480, 2, 1),
+            _ => ((n - 1_500) * 480, 2, 2),
+        };
+        map.publish(Anchor {
+            position,
+            at_nanos: at + 12_000_000,
+            playing: true,
+            generation,
+            loads,
+        });
+        // Its own clock jumps 100 ms at 25 s, as after an xrun.
+        let heard = at + 27_000_000 + if n >= 2_500 { 100_000_000 } else { 0 };
+        renderer.render(&mut out, heard);
+        sounded += out.iter().filter(|&&v| v != 0.0).count();
+    }
+    assert_eq!(heap_calls() - before, 0);
+    assert!(sounded > 0);
 }

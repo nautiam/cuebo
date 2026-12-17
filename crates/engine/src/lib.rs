@@ -20,8 +20,8 @@ mod units;
 pub use core::{Command, Core, EndAction, LoadedTrack, Replaced, Snapshot, Status};
 pub use engine::{
     ChaseMode, ChaseSetup, DeviceInfo, Driver, Engine, EngineEvent, EngineStatus, InProblem,
-    Levels, Loader, OpenDevice, OutputState, Problem, TimecodeInStatus, TrackSpec, TransportState,
-    RESYNC_FRAMES,
+    Levels, Loader, LtcSlot, LtcSlotState, LtcSlotStatus, OpenDevice, OutputState, Problem,
+    TimecodeInStatus, TrackSpec, TransportState, MAX_LTC_SLOTS, RESYNC_FRAMES,
 };
 pub use inputs::{
     ltc_input_devices, mtc_input_ports, open_artnet, open_ltc, open_mtc, InputDeviceInfo,

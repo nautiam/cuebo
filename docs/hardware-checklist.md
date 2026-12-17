@@ -246,7 +246,9 @@ records two channels is best for the measurements.
 - [ ] **Two real USB devices, or one USB and the computer's own.** Measure how far the LTC
   frame edge is from the music by recording both on a third device, or on a device with two
   inputs, for 30 minutes and for three hours.
-  Expected: the LTC edge stays within 1 ms of the music, at the 99th percentile.
+  Expected: the LTC edge stays within 1 ms of the music, at the 99th percentile. In the
+  tests this holds while the times the devices report wobble by up to 3 ms; at 5 ms the 99th
+  percentile is past 1 ms. When it misses, write down the system and how far it is off.
 - [ ] **The latency cpal reports.** Compare the delay between a click in the music and its
   LTC edge with what the setting *LTC delay* needs to cancel it.
   Expected: write down, for each system, how far the reported latency is from the real one.

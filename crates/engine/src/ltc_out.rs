@@ -194,7 +194,14 @@ impl LtcRenderer {
                 LtcCommand::Feed(feed) => self.feed = Some(feed),
                 LtcCommand::Gain(gain) => self.gain = gain,
                 LtcCommand::Routing(routes) => self.routes = routes,
-                LtcCommand::DelayMs(ms) => self.delay_nanos = f64::from(ms) * 1e6,
+                LtcCommand::DelayMs(ms) => {
+                    let nanos = f64::from(ms) * 1e6;
+                    // Slipping there one sample at a time would take seconds.
+                    if nanos != self.delay_nanos {
+                        self.delay_nanos = nanos;
+                        self.counter = None;
+                    }
+                }
             }
         }
         out.fill(0.0);
