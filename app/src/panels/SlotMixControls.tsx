@@ -51,8 +51,8 @@ export function useAuxState(trackId: string, slot: VideoSlot): AuxState | null {
 
 export function SlotNotice({ state }: { state: AuxState | null }) {
   const { t } = useTranslation();
-  if (state?.state === "noAudio") {
-    return <span className="slot-notice">{t("video.noAudio")}</span>;
+  if (state?.state === "failed") {
+    return <span className="slot-notice">{t(`video.failed.${state.reason}`)}</span>;
   }
   if (state?.state === "preparing") {
     return (

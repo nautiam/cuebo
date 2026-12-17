@@ -431,11 +431,28 @@ test("the slot row says when the engine cannot read a file's sound, or is prepar
   );
   act(() =>
     backend.audio.setStatus({
-      aux: [{ state: "noAudio" }, { state: "preparing", progress: 0.425 }],
+      aux: [
+        { state: "failed", reason: "noAudio" },
+        { state: "preparing", progress: 0.425 },
+      ],
     }),
   );
-  expect(await slot(1).findByText("Can't read the audio in this file")).toBeTruthy();
+  expect(await slot(1).findByText("This file has no audio Cuebo can play")).toBeTruthy();
   expect(slot(2).getByText("Preparing… 42%")).toBeTruthy();
   act(() => backend.audio.setStatus({ aux: [{ state: "ready" }, { state: "ready" }] }));
-  expect(slot(1).queryByText("Can't read the audio in this file")).toBeNull();
+  expect(slot(1).queryByText("This file has no audio Cuebo can play")).toBeNull();
+});
+
+test("the slot row says why the engine could not prepare a file", async () => {
+  const backend = new EngineBackend();
+  const { slot } = await editTrack(project([{ aux1: video("/v/a.mp4") }]), backend);
+  for (const [reason, text] of [
+    ["unreadable", "Can't open this file. It may have been moved or deleted."],
+    ["damaged", "The audio in this file is damaged."],
+    ["diskFull", "Not enough disk space to prepare this file."],
+    ["notStarted", "Couldn't start preparing this file."],
+  ] as const) {
+    act(() => backend.audio.setStatus({ aux: [{ state: "failed", reason }, { state: "empty" }] }));
+    expect(await slot(1).findByText(text)).toBeTruthy();
+  }
 });

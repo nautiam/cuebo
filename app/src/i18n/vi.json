@@ -156,7 +156,13 @@
     "muteOf": "Tắt tiếng Media {{n}}",
     "volumeOf": "Âm lượng Media {{n}}",
     "silent": "−∞",
-    "noAudio": "Không đọc được tiếng của file này",
+    "failed": {
+      "noAudio": "File này không có tiếng mà Cuebo phát được",
+      "unreadable": "Không mở được file này. Có thể file đã bị chuyển đi hoặc bị xoá.",
+      "damaged": "Tiếng trong file này bị hỏng.",
+      "diskFull": "Không đủ chỗ trống trên đĩa để chuẩn bị file này.",
+      "notStarted": "Không bắt đầu chuẩn bị file này được."
+    },
     "preparing": "Đang chuẩn bị… {{percent}}%",
     "muteShort": "M"
   },

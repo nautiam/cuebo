@@ -106,6 +106,6 @@ export function useSlotMix(): void {
     if (sent.current === key) return;
     sent.current = key;
     if (!audio || !trackId) return;
-    audio.setSlotMix(mix).catch((error) => console.error("engine_set_slot_mix", error));
+    audio.setSlotMix(trackId, mix).catch((error) => console.error("engine_set_slot_mix", error));
   }, [audio, key]);
 }

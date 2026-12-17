@@ -431,7 +431,10 @@ fn three_sources_and_their_mix_do_not_allocate() {
         for _ in 0..10 {
             core.render(&mut out);
         }
-        core.apply(Command::SlotMix { mix: moved });
+        core.apply(Command::SlotMix {
+            loads: 1,
+            mix: moved,
+        });
         let attached = core.apply(Command::Attach {
             loads: 1,
             track: again,

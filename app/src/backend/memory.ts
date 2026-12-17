@@ -829,8 +829,8 @@ export class MemoryAudio implements AudioPort {
   setTracks(tracks: EngineTrack[]): void {
     this.sent.push(["tracks", tracks]);
   }
-  async setSlotMix(mix: [SlotMix, SlotMix, SlotMix]): Promise<void> {
-    this.sent.push(["slotMix", structuredClone(mix)]);
+  async setSlotMix(trackId: string, mix: [SlotMix, SlotMix, SlotMix]): Promise<void> {
+    this.sent.push(["slotMix", structuredClone(mix), trackId]);
   }
 
   /** Every `watchMeters` call, in order. */

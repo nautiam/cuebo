@@ -610,7 +610,9 @@ export type AuxState =
   | { state: "empty" }
   | { state: "preparing"; progress: number }
   | { state: "ready" }
-  | { state: "noAudio" };
+  | { state: "failed"; reason: AuxFailure };
+
+export type AuxFailure = "noAudio" | "unreadable" | "damaged" | "diskFull" | "notStarted";
 
 export type LtcSlotState = "off" | "running" | "lost" | "failed" | "sameAsMusic";
 
@@ -803,8 +805,11 @@ export interface AudioPort {
   onMeters(listener: (slots: SlotLevels[]) => void): () => void;
   /** The bytes removed; the cache of the current and the next track stays. */
   clearCache(): Promise<number>;
-  /** The mix of the loaded track: main, Media 2, Media 3. The main slot's offset and mute are ignored. */
-  setSlotMix(mix: [SlotMix, SlotMix, SlotMix]): Promise<void>;
+  /**
+   * The mix of track `trackId`: main, Media 2, Media 3. The main slot's offset and mute are
+   * ignored, and so is a mix for a track the engine no longer has.
+   */
+  setSlotMix(trackId: string, mix: [SlotMix, SlotMix, SlotMix]): Promise<void>;
 }
 
 /** The peak of each output channel of a device slot since the last report, linear (1 is 0 dBFS). */
