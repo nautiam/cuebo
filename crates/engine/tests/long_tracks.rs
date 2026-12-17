@@ -604,3 +604,42 @@ fn a_cache_that_stops_reading_is_told_and_counted() {
     });
     assert!(engine.status().underruns > 0);
 }
+
+/// The one-second `tone.flac` with its length cleared, as a stream may write it.
+fn without_length(dir: &Path) -> PathBuf {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/audio/tone.flac");
+    let mut bytes = std::fs::read(fixture).unwrap();
+    // STREAMINFO: the low 36 bits of its bytes 10 to 17 are the total samples.
+    assert_eq!(&bytes[..4], b"fLaC");
+    bytes[8 + 13] &= 0xf0;
+    bytes[8 + 14..8 + 18].fill(0);
+    let path = dir.join("no length.flac");
+    std::fs::write(&path, bytes).unwrap();
+    path
+}
+
+#[test]
+fn a_file_without_its_length_over_the_memory_limit_is_refused_clearly() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let path = without_length(dir.path());
+    let (engine, _) = start(StreamConfig {
+        in_memory_max_seconds: 0.5,
+        ..config(&cache)
+    });
+    engine.load(1, Some(spec("a", &path, 1.0)));
+    wait_for("the refusal", || engine.status().problem.is_some());
+    let problem = format!("{:?}", engine.status().problem);
+    assert!(
+        problem.contains("does not give its length and is longer than 1 second"),
+        "{problem}"
+    );
+    assert!(caches(&cache).is_empty());
+
+    // Under the limit it plays from memory, as before.
+    let (engine, _) = start(config(&cache));
+    engine.load(1, Some(spec("a", &path, 1.0)));
+    engine.play(2);
+    playing_past(&engine, 2, 0);
+    assert_eq!(engine.status().problem, None);
+}

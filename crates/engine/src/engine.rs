@@ -1203,8 +1203,10 @@ fn load_music(
     progress: &mut dyn FnMut(f32),
 ) -> Result<(Music, MediaInfo), MediaError> {
     let config = &caching.config;
+    let mut unsized_file = false;
     if config.has_cache() {
         if let Ok(probe) = cuebo_media::probe(&source.path) {
+            unsized_file = probe.frames.is_none();
             let limit = config.in_memory_max_seconds * f64::from(probe.sample_rate);
             if let Some(frames) = probe.frames.filter(|&frames| frames as f64 > limit) {
                 let info = MediaInfo {
@@ -1218,7 +1220,26 @@ fn load_music(
             }
         }
     }
-    let (media, info) = loader(&source.path, &source.ltc, rate, cancel)?;
+    // Only a length known up front can go to a cache, so such a file stays within memory.
+    let unsized_refusal = || {
+        MediaError::Unsupported(format!(
+            "the file does not give its length and is longer than {}: save it again as WAV or FLAC",
+            pcm_cache::duration_text(config.in_memory_max_seconds)
+        ))
+    };
+    let (media, info) =
+        loader(&source.path, &source.ltc, rate, cancel).map_err(|error| match error {
+            MediaError::Unsupported(reason)
+                if unsized_file && reason.starts_with("longer than") =>
+            {
+                unsized_refusal()
+            }
+            error => error,
+        })?;
+    let seconds = media.left.len() as f64 / f64::from(rate.max(1));
+    if unsized_file && seconds > config.in_memory_max_seconds {
+        return Err(unsized_refusal());
+    }
     Ok((media.into(), info))
 }
 

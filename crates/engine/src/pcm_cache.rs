@@ -419,7 +419,7 @@ fn write_temp(
     Ok(())
 }
 
-fn duration_text(seconds: f64) -> String {
+pub(crate) fn duration_text(seconds: f64) -> String {
     let seconds = seconds.round() as u64;
     let (count, unit) = if seconds.is_multiple_of(3600) {
         (seconds / 3600, "hour")
