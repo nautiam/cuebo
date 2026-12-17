@@ -218,10 +218,12 @@ Hộp thoại cảnh báo khi:
 - timecode **nhảy**: *Timecode nhảy ở m:ss*. LTC không chạy liền một mạch, và offset chỉ đúng
   cho đoạn trước chỗ nhảy.
 - LTC **rớt rồi trở lại đúng chỗ**. Đây chỉ là ghi chú: offset vẫn đúng.
-- biên khung của LTC không trùng biên khung của Cuebo (lệch hơn nửa mili giây). LTC Cuebo tự
-  phát cho track sẽ sớm hoặc muộn một phần khung so với LTC trong file.
-- frame rate **không được hỗ trợ** (23.976, hoặc 29.97 không drop-frame). Khi đó Cuebo không
-  đổi frame rate hay offset, chỉ cho tách kênh khỏi nhạc.
+- biên khung của LTC không trùng biên khung của Cuebo, lệch hơn nửa mili giây (*Biên khung của
+  LTC lệch … ms*). LTC Cuebo tự phát cho track sẽ sớm hoặc muộn một phần khung so với LTC trong
+  file.
+- frame rate **không được hỗ trợ** (23.976, hoặc 29.97 không drop-frame): *… fps không phải
+  frame rate Cuebo có*. Khi đó Cuebo không đổi frame rate hay offset, chỉ cho tách kênh khỏi
+  nhạc.
 - **mọi kênh đều là LTC**: nhạc sẽ im.
 
 Cuebo không phát lại LTC có trong file. LTC, MIDI Timecode và Art-Net mà nó gửi được tạo từ
@@ -972,6 +974,8 @@ riêng đang trống thì gửi thông điệp của loại. Ô hiện nó mờ.
   không gửi bù những cue đã lỡ.
 - Khi một thông điệp không gửi được, các thông điệp khác vẫn đi. Đích đếm số thông điệp chưa
   gửi được.
+- Đổi offset của một đích giữa bài có thể gửi lại một lần một cue đã đi. Bật Gửi OSC, hay đổi
+  địa chỉ của một đích, giữa bài thì chỉ gửi các cue còn ở phía trước.
 
 ### Cài đặt > OSC
 
@@ -1282,7 +1286,6 @@ trên), khi có chuyện đó.
 - Chọn track khác, tắt Media Line-Up hay bật Show Mode trong lúc kéo thì lần kéo dừng lại và
   không đổi gì. Trong Show Mode không kéo được thanh.
 - Kéo trên thanh không dời kim phát và không đổi các cue đang chọn.
-
 - Kéo âm lượng rồi thả là một bước undo, bấm **M** cũng vậy. Cả hai đổi tiếng ngay, kể
   cả khi đang phát, không lách tách, không ngắt. Show Mode khóa chúng, như khóa các thanh.
 
