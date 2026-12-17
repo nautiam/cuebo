@@ -494,6 +494,12 @@ khi thiết bị của khe 1 mất, và tự nhận lại thiết bị ngay khi 
   *Không mở được thiết bị · Cuebo thử lại mỗi giây* và thanh dưới ghi *Không mở được thiết
   bị âm thanh: đang phát im lặng*; Cuebo thử lại mỗi giây trên Windows và macOS, còn trên
   Linux thì mỗi lần danh sách thiết bị đổi.
+- **Linux, Mặc định của hệ điều hành, thiết bị cắm lại rất nhanh:** nếu thiết bị mặc định mất
+  rồi có lại trong danh sách trong vòng khoảng một giây, trước khi Cuebo xem danh sách, thì
+  sau đó danh sách không đổi nữa, nên khe 1 có thể đứng ở *Không mở được thiết bị · Cuebo thử
+  lại mỗi giây* (hay ở *Không có thiết bị âm thanh · Cuebo mở thiết bị khi được cắm vào*) mà
+  không mở nó. Hãy bấm Phát, lúc đó Cuebo thử thiết bị thêm một lần, hoặc
+  chọn một **Thiết bị ra** khác rồi chọn lại **Mặc định của hệ điều hành**.
 - **Mặc định của hệ điều hành:** khi khe 1 chọn **Mặc định của hệ điều hành**, thiết bị mặc
   định của hệ điều hành đổi (cắm tai nghe, bật màn HDMI) thì Cuebo mở thiết bị mặc định mới
   ngay, không chờ lượt dò kế. Phát dừng ở lúc đó, như khi mất thiết bị: bấm Phát để chạy
@@ -848,9 +854,12 @@ nguồn gửi, bớt offset của track. Kim chỉ di chuyển khi có tín hi�
   lần. Cắm lại thì nó được tự mở, đúng **Kênh** cũ, trong khoảng một giây, và Cuebo nghe
   tiếp. Nếu lúc trở lại hệ điều hành ghi nó dưới một nhãn khác (*USB Audio #2* thành *USB
   Audio* khi thiết bị cùng loại kia chưa cắm), Cuebo mở nó theo nhãn đó và giữ nhãn đó. Thiết
-  bị có trong danh sách mà không mở được thì được thử lại mỗi giây. Với **Mặc định của hệ
-  điều hành** làm **Thiết bị vào** thì không có tên để tìm, nên nó không được tự mở: hãy chọn
-  lại.
+  bị có trong danh sách mà không mở được thì được thử lại mỗi giây.
+- Cuebo chỉ tìm thiết bị vào khi nó mất trong lúc đang chạy. Có hai trường hợp Cuebo không
+  tìm: thiết bị đã thiếu từ lúc mở Cuebo, hay từ lần đổi cài đặt Timecode gần nhất; hoặc
+  **Thiết bị vào** là **Mặc định của hệ điều hành**, không có tên để tìm. Khi đó hãy cắm thiết
+  bị vào rồi đặt **Nguồn** về **Tắt** rồi lại **LTC từ đầu vào âm thanh** (hoặc chọn lại thiết
+  bị ở **Thiết bị vào**): Cuebo sẽ mở nó.
 
 Chạy đà kéo dài **10 khung**. Ô **Chạy đà (khung)** trong cùng nhóm chỉnh từ 0 đến 250
 khung.

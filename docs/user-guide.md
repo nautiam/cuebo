@@ -519,6 +519,12 @@ soon as it returns.
   device · Cuebo tries again every second* and the bar *Cannot open the audio device:
   playing silently*; Cuebo tries again every second on Windows and macOS, and on Linux each
   time the list of devices changes.
+- **Linux, System default, a device plugged back very fast:** if the default device goes and
+  is listed again within about a second, before Cuebo looks at the list, the list does not
+  change after that, so slot 1 can stay at *Could not open the device · Cuebo tries again
+  every second* (or at *No audio device · Cuebo opens one when it is plugged in*) without
+  opening it. Press Play, which tries the device once more, or choose
+  another **Output device** and then **System default** again.
 - **System default:** with **System default** chosen for slot 1, a change of the system's
   default device (headphones plugged in, an HDMI screen switched on) makes Cuebo open the new
   default at once, without waiting for the next look. Playback stops at that moment, as
@@ -903,8 +909,12 @@ and the needle moves only when there is a signal.
   **Channel**, within about a second, and Cuebo listens on. If the system lists it under
   another label when it comes back (*USB Audio #2* becomes *USB Audio* when its twin is
   not plugged in), Cuebo opens it under that label and keeps it. A device that is listed but
-  will not open is tried again once a second. With **System default** as the **Input
-  device** there is no name to look for, so it is not opened by itself: choose it again.
+  will not open is tried again once a second.
+- Cuebo looks for the input device only when it was lost while it ran. It does not look in
+  two cases: the device was already missing when Cuebo started, or when the Timecode
+  settings were last changed; or the **Input device** is **System default**, which has no
+  name to look for. Then plug the device in and set **Source** to **Off** and back to **LTC
+  audio input** (or choose the device again in **Input device**): Cuebo opens it.
 
 The freewheel lasts **10 frames**. **Freewheel (frames)** in the same group sets it
 from 0 to 250 frames.
