@@ -703,6 +703,11 @@ export class MemoryAudio implements AudioPort {
   private meterLevels: SlotLevels[] | null = null;
   private playing = false;
 
+  /** One report now, as the shell would send it, watched or not. */
+  emitMeters(slots: SlotLevels[]): void {
+    for (const handler of [...this.meterHandlers]) handler(structuredClone(slots));
+  }
+
   /** What the meters say from now on; null goes back to the made-up levels. */
   setMeterLevels(slots: SlotLevels[] | null): void {
     this.meterLevels = slots ? structuredClone(slots) : null;

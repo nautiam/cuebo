@@ -1,0 +1,171 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { MemoryAudio, MemoryBackend } from "../backend/memory";
+import type { ChannelSource, SlotLevels } from "../backend/port";
+import { boot, ServicesProvider } from "../services";
+import { FALL_DB_PER_SECOND, HOLD_MS, METER_FLOOR_DB, toDb } from "./levels";
+import { MeterStrip } from "./MeterStrip";
+
+class MeterBackend extends MemoryBackend {
+  readonly engine = new MemoryAudio();
+  override readonly audio = this.engine;
+}
+
+// Frames run when the test says, at the time it says.
+let pending = new Map<number, FrameRequestCallback>();
+let nextId = 0;
+function frame(now: number): void {
+  const due = [...pending.values()];
+  pending = new Map();
+  act(() => {
+    for (const callback of due) callback(now);
+  });
+}
+
+beforeEach(() => {
+  pending = new Map();
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    nextId += 1;
+    pending.set(nextId, callback);
+    return nextId;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => pending.delete(id));
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  Reflect.deleteProperty(document, "hidden");
+});
+
+async function setup() {
+  const backend = new MeterBackend();
+  const services = await boot(backend, "en");
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(ServicesProvider, { value: services }, children);
+  const show = (routing: ChannelSource[] = ["left", "right"], slot: 1 | 2 | 3 = 1) =>
+    render(<MeterStrip slot={slot} routing={routing} />, { wrapper });
+  const send = (slots: SlotLevels[]) => act(() => backend.engine.emitMeters(slots));
+  return { engine: backend.engine, show, send, wrapper };
+}
+
+const columns = () => screen.getAllByRole("meter");
+const clips = (strip: HTMLElement) => [...strip.querySelectorAll<HTMLElement>(".meter-clip")];
+
+test("each channel is a meter from −60 to 0 dBFS that reads the peak in whole dB", async () => {
+  const { show, send } = await setup();
+  show();
+  send([{ slot: 1, live: true, peaks: [0.5, 0] }]);
+  frame(0);
+  const [left, right] = columns();
+  expect(left?.getAttribute("aria-valuemin")).toBe("-60");
+  expect(left?.getAttribute("aria-valuemax")).toBe("0");
+  expect(left?.getAttribute("aria-valuenow")).toBe("-6");
+  expect(right?.getAttribute("aria-valuenow")).toBe("-60");
+  expect(left?.getAttribute("aria-label")).toBe("Channel 1, Left");
+});
+
+test("the mark holds the peak 1.5 s, then falls 20 dB a second", async () => {
+  const { show, send } = await setup();
+  const { container } = show(["left"]);
+  send([{ slot: 1, live: true, peaks: [1] }]);
+  frame(0);
+  const hold = container.querySelector<HTMLElement>(".meter-hold") as HTMLElement;
+  const at = () => Number.parseFloat(hold.style.left);
+  expect(at()).toBe(100);
+  frame(1500);
+  expect(at()).toBe(100);
+  // Half a second of fall is 10 dB: −10 dB is 5/6 of the scale.
+  frame(2000);
+  expect(at()).toBeCloseTo((50 / 60) * 100, 1);
+});
+
+test("a clip lights the channel's light red until it is clicked", async () => {
+  const { show, send } = await setup();
+  const { container } = show();
+  send([{ slot: 1, live: true, peaks: [1, 0.5] }]);
+  frame(0);
+  const [first, second] = clips(container);
+  expect(first?.dataset.clipped).toBe("true");
+  expect(second?.dataset.clipped).toBe("false");
+  frame(10_000);
+  expect(first?.dataset.clipped).toBe("true");
+  fireEvent.click(first as HTMLElement);
+  expect(first?.dataset.clipped).toBe("false");
+  expect(first?.getAttribute("aria-label")).toBe("Channel 1 clipped: click to clear");
+});
+
+test("with no device the strip is drawn faint and says so", async () => {
+  const { show, send } = await setup();
+  const { container } = show();
+  const strip = within(container).getByTestId("meter-slot-1");
+  // Nothing heard yet is no device too, and the routing gives the columns.
+  expect(strip.dataset.live).toBe("false");
+  expect(within(strip).getByText("No device")).toBeTruthy();
+  expect(columns()).toHaveLength(2);
+  send([{ slot: 1, live: true, peaks: [0.1, 0.1] }]);
+  expect(strip.dataset.live).toBe("true");
+  expect(within(strip).queryByText("No device")).toBeNull();
+  send([{ slot: 1, live: false, peaks: [0.1, 0.1] }]);
+  expect(within(strip).getByText("No device")).toBeTruthy();
+});
+
+test("the columns follow the number of channels the engine reports", async () => {
+  const { show, send } = await setup();
+  show();
+  send([{ slot: 1, live: true, peaks: [0.5, 0.5] }]);
+  expect(columns()).toHaveLength(2);
+  send([{ slot: 1, live: true, peaks: [0.5, 0.5, 0.25, 0.25, 0, 0, 0, 0] }]);
+  expect(columns()).toHaveLength(8);
+  frame(0);
+  expect(columns()[2]?.getAttribute("aria-valuenow")).toBe("-12");
+  // Past the routing a channel is named by its number.
+  expect(columns()[7]?.getAttribute("aria-label")).toBe("Channel 8, Channel 8");
+});
+
+test("LTC turned off falls to the floor after the hold and the fall, and holds no old peak", async () => {
+  const { show, send } = await setup();
+  const { container } = show(["left", "ltc"]);
+  send([{ slot: 1, live: true, peaks: [0.5, 0.25] }]);
+  frame(0);
+  // No report since: each frame is silence.
+  const gone = HOLD_MS + ((toDb(0.25) - METER_FLOOR_DB) / FALL_DB_PER_SECOND) * 1000;
+  frame(gone - 100);
+  const ltcHold = container.querySelectorAll<HTMLElement>(".meter-hold")[1] as HTMLElement;
+  expect(ltcHold.hidden).toBe(false);
+  frame(gone + 1);
+  expect(ltcHold.hidden).toBe(true);
+  expect(columns()[1]?.getAttribute("aria-valuenow")).toBe("-60");
+});
+
+test("levels are asked for while a strip is shown, and not while none is or the window is hidden", async () => {
+  const { engine, show } = await setup();
+  const one = show();
+  const two = show(["ltc"], 2);
+  expect(engine.meterWatches).toEqual([true]);
+  one.unmount();
+  expect(engine.meterWatches).toEqual([true]);
+  let hidden = true;
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+  act(() => document.dispatchEvent(new Event("visibilitychange")));
+  expect(engine.meterWatches).toEqual([true, false]);
+  hidden = false;
+  act(() => document.dispatchEvent(new Event("visibilitychange")));
+  expect(engine.meterWatches).toEqual([true, false, true]);
+  two.unmount();
+  expect(engine.meterWatches).toEqual([true, false, true, false]);
+});
+
+test("a strip's bars move without rendering it again", async () => {
+  const { show, send } = await setup();
+  show();
+  send([{ slot: 1, live: true, peaks: [0.5, 0.5] }]);
+  const column = columns()[0];
+  for (let at = 0; at < 10; at += 1) {
+    send([{ slot: 1, live: true, peaks: [0.1 * (at + 1), 0.5] }]);
+    frame(at * 33);
+  }
+  // The same element all along, updated in place.
+  expect(columns()[0]).toBe(column);
+  expect(column?.getAttribute("aria-valuenow")).toBe("0");
+});

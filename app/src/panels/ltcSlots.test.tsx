@@ -448,3 +448,35 @@ test("every new text exists in English and in Vietnamese", () => {
     expect(typeof read(vi, path), path.join(".")).toBe("string");
   }
 });
+
+test("the transport bar has a thin meter of slot 1, one bar per channel", async () => {
+  const backend = new SlotBackend();
+  current = backend.engine;
+  await openApp(sampleProject(["/music/a.wav"]), backend);
+  act(() => backend.engine.setStatus(RUNNING));
+  const bar = within(screen.getByTestId("transport-bar")).getByTestId("meter-slot-1");
+  expect(bar.dataset.compact).toBe("true");
+  expect(within(bar).getAllByRole("meter")).toHaveLength(4);
+  expect(within(bar).queryByText("Left")).toBeNull();
+});
+
+test("Audio Settings has a meter for each slot in use, its channels named by the routing", async () => {
+  const slot2: LtcSlotStatus = { state: "running", device: FOCUSRITE, lastChannels: null };
+  const { dialog } = await openAudio([{ enabled: true, device: "Focusrite 2i2" }], {
+    ...RUNNING,
+    ltcSlots: [slot2, OFF],
+  });
+  // Slot 1 is the Scarlett with the default routing; its channels are named after it.
+  const music = within(dialog.getByTestId("meter-slot-1"));
+  expect(music.getAllByRole("meter").map((one) => one.getAttribute("aria-label"))).toEqual([
+    "Channel 1, Left",
+    "Channel 2, Right",
+    "Channel 3, Mute",
+    "Channel 4, Mute",
+  ]);
+  expect(music.getByText("Left")).toBeTruthy();
+  const ltc = within(dialog.getByTestId("meter-slot-2"));
+  expect(ltc.getAllByRole("meter")).toHaveLength(2);
+  // Slot 3 is not in use: no meter.
+  expect(dialog.queryByTestId("meter-slot-3")).toBeNull();
+});
