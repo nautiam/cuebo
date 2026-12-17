@@ -143,7 +143,7 @@ export interface NudgeStep {
   amount: number;
   unit: NudgeUnit;
 }
-export type CueColumn = "number" | "fade" | "note" | "trigger";
+export type CueColumn = "number" | "fade" | "note" | "trigger" | "osc" | "command";
 /** "trigger" is two cells, TRIGGER and TRIGDELAY, each with its own width. */
 export type SizedColumn = "time" | "type" | "trigDelay" | CueColumn;
 export type TrackNumbering = "numberAndName" | "numberOnly" | "nameOnly";
@@ -300,6 +300,8 @@ export const DEFAULT_SETTINGS: Settings = {
       { id: "fade", shown: true },
       { id: "note", shown: true },
       { id: "trigger", shown: false },
+      { id: "osc", shown: false },
+      { id: "command", shown: false },
     ],
     columnWidths: {},
   },
@@ -374,6 +376,8 @@ export interface Table {
 export interface TemplateType {
   name: string;
   color: string;
+  /** The type's OSC message; a version 1 template has none. */
+  osc?: string;
 }
 
 export interface BackendError {

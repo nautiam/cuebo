@@ -40,9 +40,10 @@ function SaveTemplateForm() {
   const close = () => useUi.setState({ saveTemplateOpen: false });
 
   const save = async (mode: "create" | "replace") => {
-    const types = useDocument.getState().document.cueTypes.map(({ name, color }) => ({
+    const types = useDocument.getState().document.cueTypes.map(({ name, color, osc }) => ({
       name,
       color,
+      osc,
     }));
     try {
       await backend.saveTemplate(name, types, mode);

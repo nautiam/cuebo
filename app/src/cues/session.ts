@@ -8,7 +8,8 @@ import { useSettings } from "../settings/store";
 import { editsLocked } from "../show/showMode";
 import type { Transport } from "../transport/port";
 
-export type CueCell = "label" | "number" | "fade" | "note" | "trigger" | "trigDelay";
+export type CueCell =
+  "label" | "number" | "fade" | "note" | "trigger" | "trigDelay" | "osc" | "command";
 
 interface CueSessionState {
   /** null when not in solo; an empty list is solo with nothing chosen. */

@@ -12,6 +12,7 @@ fn project(note: &str) -> Project {
             color: "#F2B33D".into(),
             hidden: false,
             locked: false,
+            osc: String::new(),
         }],
         cues: vec![],
     }

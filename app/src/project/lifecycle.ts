@@ -3,11 +3,12 @@ import type { Backend, BackendError, OpenedProject } from "../backend/port";
 import { addTemplateTypes } from "../document/cueTypes";
 import { newProject } from "../document/defaults";
 import { useDocument } from "../document/store";
+import { oscDestinationsOf } from "../osc/warning";
 import { updateSettings, useSettings } from "../settings/store";
 import { askBeforeQuit, editsLocked } from "../show/showMode";
 import { addTracksFromFiles } from "./addFiles";
 import { clearMediaCache } from "./mediaCache";
-import { type UnsavedAnswer, useSession } from "./session";
+import { type Notice, type UnsavedAnswer, useSession } from "./session";
 
 const EXTENSION = ".cuebo";
 const MAX_RECENT = 10;
@@ -34,6 +35,15 @@ function unresolvedPaths(opened: OpenedProject): string[] {
 export type Lifecycle = ReturnType<typeof createLifecycle>;
 
 /** The only place that opens and saves projects; panels call these, never the backend. */
+// A project from someone else may send OSC: with Send OSC on, say where, as it opens.
+function sendsOscNotice(): Notice | null {
+  const names = oscDestinationsOf(
+    useDocument.getState().document,
+    useSettings.getState().settings.osc,
+  );
+  return names === null ? null : { kind: "info", key: "osc.sendsTo", values: { names } };
+}
+
 export function createLifecycle(backend: Backend) {
   let pendingAnswer: Promise<boolean> | null = null;
 
@@ -161,7 +171,7 @@ export function createLifecycle(backend: Backend) {
       backupOf: opened.backupOf,
       backupBase: isBackup ? useDocument.getState().document : null,
       unverifiedPaths: unresolvedPaths(opened),
-      notice: null,
+      notice: sendsOscNotice(),
     });
     if (!isBackup) await addRecent(opened.path);
     return true;

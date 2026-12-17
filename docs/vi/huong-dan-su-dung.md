@@ -20,6 +20,7 @@ Tên nút và tên trường dưới đây viết đúng như trên giao diện 
 - [Phát và đồng hồ timecode](#phát-và-đồng-hồ-timecode)
 - [Âm thanh và timecode ra](#âm-thanh-và-timecode-ra)
 - [Chạy theo timecode từ máy khác](#chạy-theo-timecode-từ-máy-khác)
+- [OSC: thông điệp từ cue và lệnh từ máy khác](#osc-thông-điệp-từ-cue-và-lệnh-từ-máy-khác)
 - [Chạy show](#chạy-show)
 - [Loại cue](#loại-cue)
 - [Sao lưu](#sao-lưu)
@@ -571,6 +572,173 @@ phân biệt 29.97 với 30.
 Show Mode khóa ô **Nguồn** và ô **Chế độ**, vì đổi chúng giữa show là nguy hiểm. **Thôi chạy
 theo** vẫn dùng được. Thoát ứng dụng khi đang chạy theo thì hỏi *Thoát khi đang phát?*, như
 khi đang phát nhạc. Mất tín hiệu thì Cuebo chạy đà rồi dừng, và không đi tìm nguồn khác.
+
+## OSC: thông điệp từ cue và lệnh từ máy khác
+
+> **Chưa đủ trong ứng dụng.** Giao diện cho OSC đã có: hai cột, thông điệp của loại cue, mục
+> Cài đặt > OSC, nút Tắt OSC và các lệnh. Việc gửi thông điệp và nghe lệnh cần phần lõi và
+> phần vỏ của kế hoạch 11, chưa có trong các bản dựng thử. Cho tới lúc đó, chưa có gì đi
+> ra và chưa nghe được gì.
+
+OSC là một thông điệp ngắn gửi qua mạng tới một chương trình hay một bàn: QLab, bàn ánh
+sáng, máy chiếu. Một cue có thể gửi một thông điệp khi nhạc tới đó. Máy khác cũng có thể gửi
+lệnh cho Cuebo, như Phát hay Tới cue 12.
+
+### Thông điệp trong cue
+
+Tích **OSC** và **COMMAND** trong **Cài đặt > Cue** để có hai cột. Lúc đầu chúng tắt. Nhấp
+đúp vào ô, hoặc nhấn Enter, để sửa như sửa NOTE.
+
+Một thông điệp viết trên một dòng:
+
+```
+[QLab] /cue/12/go
+/light 1 0.5 "hai chữ"
+/fx/strobe true
+```
+
+- **`[tên]`** là tên một đích trong Cài đặt > OSC. Không có thì thông điệp tới đích đầu
+  tiên.
+- **Địa chỉ** đi sau. Nó bắt đầu bằng `/` và không có khoảng trắng.
+- **Các tham số** theo sau, cách nhau bằng khoảng trắng:
+  - `12` và `-3` là số nguyên;
+  - `1.5` là số có phần thập phân. Dùng dấu chấm, không dùng dấu phẩy;
+  - `"hai chữ"` là chữ. Trong dấu nháy, `\"` là dấu nháy và `\\` là gạch chéo ngược;
+  - một từ không có dấu nháy, như `hello`, cũng là chữ;
+  - `true` và `false`, viết thường, là có và không.
+- Một từ bắt đầu như số thì phải là số. `1,5`, `12abc`, `1.2.3`, `+5`, `.5`, `5.` và `1e3`
+  bị từ chối, không được gửi đi như chữ. Số nguyên phải vừa 32 bit.
+- Tối đa 16 tham số, 256 byte cho địa chỉ và cho mỗi đoạn chữ, 512 ký tự cho cả ô, và 1024
+  byte cho cả thông điệp.
+
+Ô không đọc được có viền đỏ. Chú thích của nó nói ở đâu và vì sao: *Ký tự 4: trông như số
+nhưng không phải số (dùng dấu chấm: 1.5)*. Khi đang gõ, dòng đó cũng hiện dưới ô. Thông điệp
+không đọc được vẫn được giữ để bạn sửa, và không được gửi. Chữ dài quá 512 ký tự bị từ chối,
+không bị cắt.
+
+### Tên trong ngoặc nhọn
+
+Tên trong ngoặc nhọn được thay bằng một giá trị của cue trước khi thông điệp được đọc. Chữ
+hoa hay thường không quan trọng.
+
+| Tên | Được thay bằng |
+|---|---|
+| `{CueID}` | Số cue; trống nếu không có. |
+| `{CueType}` | Tên loại cue. |
+| `{CueLabel}` | Nhãn. |
+| `{Command}` | COMMAND của cue. |
+| `{Note}` | Ghi chú. |
+| `{PositionSeconds}` | Thời điểm của cue tính bằng giây từ đầu nhạc, dạng số. Offset của track không tính. |
+| `{PositionHHMMSSFF}` | Thời điểm bảng cue hiện, có cộng offset của track, dạng chữ. |
+| `{Fade}` | Thời gian fade lên của cue, bằng giây, dạng số. |
+| `{OutFade}` | Thời gian fade xuống, bằng giây, dạng số. |
+
+- **Chữ** (`CueID`, `CueType`, `CueLabel`, `Command`, `Note`, `PositionHHMMSSFF`) đứng giữa
+  các tham số thành đúng một tham số chữ, dù nó chứa gì: dấu nháy, khoảng trắng hay gạch chéo
+  ngược cũng không phá được thông điệp. `/text {CueLabel}` với nhãn `Say "hi"` gửi
+  `/text "Say \"hi\""`. Trong dấu nháy do bạn tự viết, chữ chỉ được thoát ký tự:
+  `/text "Cue {CueID}: {CueLabel}"` gửi một đoạn chữ.
+- **Trong địa chỉ**, chữ được đặt vào nguyên vẹn, chỉ có khoảng trắng và dấu nháy đổi thành
+  `_`: `/cue/{CueID}/start` với cue 12 gửi `/cue/12/start`, và nhãn `Intro A` trong
+  `/go/{CueLabel}` gửi `/go/Intro_A`.
+- **Số** được viết với tối đa 3 chữ số thập phân và ít nhất một: 12 là `12.0`, 12.3456 là
+  `12.346`. Fade không có là `0.0`. Số không bao giờ bị đặt trong dấu nháy.
+- Tên Cuebo không biết, hay tên thiếu ngoặc đóng, được để nguyên. Không có gì được thay trong
+  `[tên]`, và một giá trị trông như tên không bị đọc lại.
+
+**COMMAND** là chữ tự do cho bàn nhận. Cuebo không chạy nó. Nó đi vào file CSV khi bạn xuất
+cue, và bạn gửi nó đi bằng `{Command}`.
+
+### Thông điệp của loại cue
+
+Trong **⋯ › Sửa loại cue…**, mỗi loại có dòng **OSC mặc định**. Cue của loại đó mà ô OSC
+riêng đang trống thì gửi thông điệp của loại. Ô hiện nó mờ. Thông điệp của loại mà không đọc
+được cũng đỏ ở đó.
+
+### Khi nào thông điệp đi
+
+- Thông điệp đi vào lúc nhạc của cue được nghe thấy, như LTC của lúc đó. Cue của loại nối
+  tiếp đi ở chỗ khung của nó nằm.
+- Các cue cùng một khung đi theo thứ tự trong bảng. Mỗi thông điệp là một gói riêng, gửi
+  bằng UDP.
+- **Khi dời kim phát:**
+  - Cue mà kim nhảy qua thì không gửi.
+  - Sau khi nhảy lùi từ nửa giây trở lên, phát sẽ gửi lại các cue sau chỗ mới.
+  - Nhảy lùi chưa tới nửa giây, như lần bắt kịp nhỏ của chế độ Chase, không gửi lại gì.
+  - Tạm dừng rồi phát tiếp đúng chỗ của một cue thì không gửi cue đó hai lần.
+- Cue thuộc loại bị ẩn không được gửi, như nó không có trong bảng và trong file xuất.
+- Cue không có thông điệp, hay có thông điệp không đọc được, không gửi gì.
+- Khi **Tắt OSC** đang bật, không gì được gửi nhưng các cue vẫn trôi qua: tắt nó giữa bài
+  không gửi bù những cue đã lỡ.
+- Khi một thông điệp không gửi được, các thông điệp khác vẫn đi. Đích đếm số thông điệp chưa
+  gửi được.
+
+### Cài đặt > OSC
+
+**Ra**
+
+- **Gửi OSC** lúc đầu tắt. Dự án do người khác làm không gửi được gì cho tới khi bạn bật nó ở
+  đây: các đích thuộc về máy của bạn, không bao giờ nằm trong file dự án.
+- **Đích**, tối đa năm, mỗi đích có:
+  - **Tên**: không trống, không trùng tên đích khác, và không có `[` hay `]`;
+  - **Địa chỉ IP**: địa chỉ IPv4, như `192.168.1.50`;
+  - **Cổng**: từ 1 đến 65535;
+  - **Giao diện mạng**: **Tự chọn**, hoặc giao diện để gửi ra;
+  - **Offset (ms)**, từ -250 đến 250: giá trị dương gửi muộn hơn, giá trị âm gửi sớm hơn, cho
+    máy nhận chậm hay nhanh. Giá trị ngoài khoảng bị giữ ở đầu gần nhất.
+- Mỗi đích hiện *Tắt*, *Đang gửi* hay *Lỗi*, cùng số thông điệp đã gửi và số không gửi được.
+- Đích không được là địa chỉ và cổng mà Cuebo đang nghe: nó sẽ nghe lại chính thông điệp của
+  mình. Cài đặt từ chối và nói rõ.
+
+**Vào**
+
+- **Nghe lệnh** lúc đầu tắt.
+- **Nghe trên**: lúc đầu là **Chỉ máy này**, hoặc một giao diện mạng. Chọn giao diện mạng để
+  máy khác gửi tới được.
+- **Cổng nghe**: lúc đầu 8000. Nếu chương trình khác đang giữ, nhóm này báo *Cổng 8000 đang
+  bận*.
+- **Máy được phép gửi**: các địa chỉ IPv4, cách nhau bằng dấu phẩy. Để trống là mọi máy tới
+  được giao diện đã chọn ở trên.
+- Nhóm này hiện *Tắt*, *Đang nghe* hay *Lỗi*, số lệnh đã nhận và đã bỏ, và lệnh cuối.
+
+**Tắt OSC** ở thanh dưới, cạnh Tắt LTC, dừng thông điệp của các cue ngay. Nó dùng được trong
+Show Mode. **Đặt lại mặc định** đưa mục này về trống.
+
+### Lệnh từ máy khác
+
+Cuebo nhận các thông điệp OSC sau. Không cái nào làm đổi dự án, nên cái nào cũng dùng được
+trong Show Mode. Khi chưa mở dự án nào thì chúng không làm gì.
+
+| Địa chỉ | Tham số | Việc |
+|---|---|---|
+| `/cuebo/transport/play` | không | Phát |
+| `/cuebo/transport/pause` | không | Tạm dừng |
+| `/cuebo/transport/stop` | không | Tạm dừng và về đầu track |
+| `/cuebo/transport/playpause` | không | Phát hoặc tạm dừng |
+| `/cuebo/transport/goto` | giây, một số | Tới thời điểm đó của track |
+| `/cuebo/cue/next`, `/cuebo/cue/prev` | không | Cue kế hoặc cue trước |
+| `/cuebo/cue/goto` | số cue hoặc nhãn | Tới cue đó của track đang chọn |
+| `/cuebo/track/select` | số từ 1, hoặc tên | Chọn track đó |
+| `/cuebo/track/next`, `/cuebo/track/prev` | không | Track kế hoặc track trước |
+| `/cuebo/chase/stop` | không | Thôi chạy theo |
+
+- Cue được tìm theo số trước (5.0 là cue 5), rồi theo nhãn. Cue của loại bị ẩn không được tìm
+  thấy. Không có thì một dòng báo cho bạn.
+- Mọi thứ khác bị bỏ và được đếm. Không lệnh nào bật hay tắt Show Mode, đổi cài đặt hay sửa
+  dự án. Cuebo không gửi gì trả lại.
+- Mỗi địa chỉ được nhận tối đa 50 lệnh mỗi giây.
+
+### Show Mode và OSC
+
+Trong Show Mode, ô OSC và COMMAND không sửa được, và các đích, giao diện, cổng và **Máy được
+phép gửi** của Cài đặt > OSC bị khóa, cùng với **Gửi OSC** và **Nghe lệnh**. Thông điệp của
+các cue vẫn đi, **Tắt OSC** vẫn dùng được, và mọi lệnh gửi tới cũng vậy.
+
+### Khi mở một dự án
+
+Nếu **Gửi OSC** đang bật và dự án có thông điệp OSC trong một cue hay một loại cue, một dòng
+báo *Dự án này gửi OSC tới* cùng tên các đích của bạn. Chưa có gì được gửi trước khi bạn
+phát, và các đích luôn là của bạn, không bao giờ của dự án.
 
 ## Chạy show
 

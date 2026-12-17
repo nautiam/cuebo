@@ -119,6 +119,16 @@
   color: var(--text-dim);
 }
 
+/* A message that does not read: the cell is edged in red and says why in its title. */
+.cue-list-cell[data-invalid="true"] {
+  outline: 1px solid var(--danger);
+  outline-offset: -1px;
+}
+
+.cue-list-inherited {
+  color: var(--text-dim);
+}
+
 .cue-list-input {
   width: 100%;
   min-width: 0;

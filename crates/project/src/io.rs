@@ -9,7 +9,7 @@ use tempfile::NamedTempFile;
 use crate::model::{validate, MediaSlot, Project, ProjectError};
 use crate::paths::{existing, relative_to, resolve_media};
 
-pub const SCHEMA_VERSION: u32 = 4;
+pub const SCHEMA_VERSION: u32 = 5;
 const FORMAT: &str = "cuebo-project";
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -204,7 +204,7 @@ mod tests {
         let path = dir.path().join("show.cuebo");
         save(&path, &project).unwrap();
         let json = raw(&path);
-        assert_eq!(json["schemaVersion"], 4);
+        assert_eq!(json["schemaVersion"], SCHEMA_VERSION);
         for track in json["tracks"].as_array().unwrap() {
             assert_eq!(track.get("endOfTrack"), Some(&Value::Null));
         }
@@ -256,13 +256,13 @@ mod tests {
     }
 
     #[test]
-    fn save_writes_version_4_and_null_triggers() {
+    fn save_writes_the_current_version_and_null_triggers() {
         let project = load(&fixture("project-v2.cuebo")).unwrap().project;
         let dir = tempfile::TempDir::new().unwrap();
         let path = dir.path().join("show.cuebo");
         save(&path, &project).unwrap();
         let json = raw(&path);
-        assert_eq!(json["schemaVersion"], 4);
+        assert_eq!(json["schemaVersion"], 5);
         for cue in json["cues"].as_array().unwrap() {
             assert_eq!(cue.get("trigger"), Some(&Value::Null));
         }
@@ -323,22 +323,102 @@ mod tests {
             ]
         );
         save(&path, &loaded).unwrap();
+        assert_eq!(raw(&path)["schemaVersion"], 5);
+        assert_eq!(load(&path).unwrap().project, loaded);
+    }
+
+    #[test]
+    fn a_v4_file_opens_with_no_osc_or_command() {
+        let path = fixture("project-v4.cuebo");
         assert_eq!(raw(&path)["schemaVersion"], 4);
+        let loaded = load(&path).unwrap().project;
+        assert!(loaded
+            .cue_types
+            .iter()
+            .all(|cue_type| cue_type.osc.is_empty()));
+        assert!(loaded
+            .cues
+            .iter()
+            .all(|cue| cue.osc.is_empty() && cue.command.is_empty()));
+    }
+
+    /// `project-v5.cuebo` beside the media it names, in a temp folder.
+    fn v5_show() -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::TempDir::new().unwrap();
+        fs::create_dir(dir.path().join("audio")).unwrap();
+        for name in ["Mở màn.wav", "tone.wav", "mono-44100.wav"] {
+            fs::write(dir.path().join("audio").join(name), b"audio").unwrap();
+        }
+        let path = dir.path().join("show.cuebo");
+        fs::copy(fixture("project-v5.cuebo"), &path).unwrap();
+        (dir, path)
+    }
+
+    #[test]
+    fn osc_and_command_survive_a_save_and_load() {
+        let (_dir, path) = v5_show();
+        let loaded = load(&path).unwrap().project;
+        let types: Vec<_> = loaded.cue_types.iter().map(|t| t.osc.as_str()).collect();
+        assert_eq!(types[..3], ["/eos/cue/{number}/fire", "/qlab/go", ""]);
+        let cues: Vec<_> = loaded
+            .cues
+            .iter()
+            .map(|cue| (cue.osc.as_str(), cue.command.as_str()))
+            .collect();
+        assert_eq!(
+            cues[..3],
+            [
+                ("/eos/cue/1/fire", ""),
+                ("", "GO 10.5"),
+                ("/show/standby \"Encore\" 1 0.5", "STANDBY"),
+            ]
+        );
+        save(&path, &loaded).unwrap();
+        assert_eq!(raw(&path)["schemaVersion"], 5);
         assert_eq!(
             without_absolute_paths(raw(&path)),
-            without_absolute_paths(raw(&source))
+            without_absolute_paths(raw(&fixture("project-v5.cuebo")))
         );
         assert_eq!(load(&path).unwrap().project, loaded);
     }
 
     #[test]
+    fn a_cell_over_512_characters_is_invalid() {
+        let cells = [("cueTypes", "osc"), ("cues", "osc"), ("cues", "command")];
+        for (list, field) in cells {
+            let (_dir, path) = v5_show();
+            let mut json = raw(&path);
+            json[list][0][field] = "é".repeat(512).into();
+            fs::write(&path, json.to_string()).unwrap();
+            assert!(load(&path).is_ok(), "{list} {field} at 512");
+
+            json[list][0][field] = "é".repeat(513).into();
+            fs::write(&path, json.to_string()).unwrap();
+            assert!(
+                matches!(load(&path), Err(ProjectError::Invalid(_))),
+                "{list} {field} at 513"
+            );
+            let mut project = load(&fixture("project-v5.cuebo")).unwrap().project;
+            match (list, field) {
+                ("cueTypes", _) => project.cue_types[0].osc = "x".repeat(513),
+                (_, "osc") => project.cues[0].osc = "x".repeat(513),
+                _ => project.cues[0].command = "x".repeat(513),
+            }
+            assert!(matches!(
+                save(&path, &project),
+                Err(ProjectError::Invalid(_))
+            ));
+        }
+    }
+
+    #[test]
     fn a_newer_schema_is_still_refused() {
-        let mut json = raw(&fixture("project-v4.cuebo"));
-        json["schemaVersion"] = 5.into();
+        let mut json = raw(&fixture("project-v5.cuebo"));
+        json["schemaVersion"] = 6.into();
         let (_dir, path) = written(&json.to_string());
         assert!(matches!(
             load(&path),
-            Err(ProjectError::NewerVersion { found: 5 })
+            Err(ProjectError::NewerVersion { found: 6 })
         ));
     }
 

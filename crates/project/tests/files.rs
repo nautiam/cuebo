@@ -41,18 +41,23 @@ fn invalid_reason(project: &Project) -> String {
     }
 }
 
-/// The version 1 fixture as a save writes it: version 4, every track with `endOfTrack` and
-/// `ltcChannels`, every cue with `trigger`.
+/// The version 1 fixture as a save writes it: version 5, every track with `endOfTrack` and
+/// `ltcChannels`, every cue type with `osc`, every cue with `trigger`, `osc` and `command`.
 fn fixture_as_saved() -> String {
-    let text = fixture_text().replace("\"schemaVersion\": 1", "\"schemaVersion\": 4");
+    let text = fixture_text().replace("\"schemaVersion\": 1", "\"schemaVersion\": 5");
     let mut out = String::new();
     for line in text.lines() {
         out.push_str(line);
         if line.trim_start().starts_with("\"preRollSeconds\"") {
             out.push_str(",\n      \"endOfTrack\": null,\n      \"ltcChannels\": []");
         }
+        if line.trim_start().starts_with("\"locked\"") {
+            out.push_str(",\n      \"osc\": \"\"");
+        }
         if line.trim_start().starts_with("\"note\"") {
-            out.push_str(",\n      \"trigger\": null");
+            out.push_str(
+                ",\n      \"trigger\": null,\n      \"osc\": \"\",\n      \"command\": \"\"",
+            );
         }
         out.push('\n');
     }
@@ -60,7 +65,7 @@ fn fixture_as_saved() -> String {
 }
 
 #[test]
-fn fixture_loads_and_saves_back_as_version_3() {
+fn fixture_loads_and_saves_back_as_the_current_version() {
     let (dir, path) = show_dir();
     let loaded = load(&path).unwrap();
     assert_eq!(loaded.project.tracks.len(), 2);
@@ -277,11 +282,11 @@ fn other_json_is_not_a_project() {
 #[test]
 fn newer_schema_is_refused_with_its_number() {
     let (_dir, path) = show_dir();
-    let newer = fixture_text().replace("\"schemaVersion\": 1", "\"schemaVersion\": 5");
+    let newer = fixture_text().replace("\"schemaVersion\": 1", "\"schemaVersion\": 6");
     fs::write(&path, newer).unwrap();
     assert_eq!(
         load(&path).unwrap_err(),
-        ProjectError::NewerVersion { found: 5 }
+        ProjectError::NewerVersion { found: 6 }
     );
 }
 

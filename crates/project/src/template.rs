@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::io::write_atomic;
-use crate::model::check_color;
+use crate::model::{check_color, fits_cell};
 use crate::names::safe_file_stem;
 use crate::ProjectError;
 
@@ -14,7 +14,7 @@ pub const TEMPLATE_EXTENSION: &str = "cuebo-template";
 pub const MAX_TEMPLATE_TYPES: usize = 200;
 
 const FORMAT: &str = "cuebo-template";
-const SCHEMA_VERSION: u64 = 1;
+const SCHEMA_VERSION: u64 = 2;
 const MAX_TEMPLATE_BYTES: u64 = 1024 * 1024;
 const MAX_TYPE_NAME_CHARS: usize = 40;
 
@@ -22,6 +22,9 @@ const MAX_TYPE_NAME_CHARS: usize = 40;
 pub struct TemplateType {
     pub name: String,
     pub color: String,
+    /// Version 1 templates have none.
+    #[serde(default)]
+    pub osc: String,
 }
 
 #[derive(Serialize)]
@@ -52,12 +55,14 @@ fn checked(types: &[TemplateType]) -> Result<Vec<TemplateType>, ProjectError> {
             if name.is_empty()
                 || name.chars().count() > MAX_TYPE_NAME_CHARS
                 || check_color(&cue_type.color).is_err()
+                || !fits_cell(&cue_type.osc)
             {
                 return Err(ProjectError::NotATemplate);
             }
             Ok(TemplateType {
                 name: name.to_string(),
                 color: cue_type.color.clone(),
+                osc: cue_type.osc.clone(),
             })
         })
         .collect()
@@ -100,7 +105,10 @@ pub fn load_template(dir: &Path, name: &str) -> Result<Vec<TemplateType>, Projec
 
     let value: Value = serde_json::from_slice(&bytes).map_err(|_| ProjectError::NotATemplate)?;
     if value.get("format").and_then(Value::as_str) != Some(FORMAT)
-        || value.get("schemaVersion").and_then(Value::as_u64) != Some(SCHEMA_VERSION)
+        || !value
+            .get("schemaVersion")
+            .and_then(Value::as_u64)
+            .is_some_and(|version| (1..=SCHEMA_VERSION).contains(&version))
     {
         return Err(ProjectError::NotATemplate);
     }

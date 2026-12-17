@@ -16,7 +16,9 @@
       { "id": "number", "shown": true },
       { "id": "fade", "shown": true },
       { "id": "note", "shown": true },
-      { "id": "trigger", "shown": false }
+      { "id": "trigger", "shown": false },
+      { "id": "osc", "shown": false },
+      { "id": "command", "shown": false }
     ],
     "columnWidths": {}
   },
@@ -41,5 +43,11 @@
       "address": "",
       "offsetFrames": 0
     }
+  },
+  "osc": {
+    "send": false,
+    "muted": false,
+    "destinations": [],
+    "listen": { "enabled": false, "interface": null, "port": 8000, "allowed": [] }
   }
 }

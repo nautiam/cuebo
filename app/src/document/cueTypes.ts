@@ -38,8 +38,14 @@ export function nextCueTypeColor(doc: ProjectDocument): string {
   return free ?? CUE_TYPE_COLORS[doc.cueTypes.length % CUE_TYPE_COLORS.length] ?? "#B8C0CC";
 }
 
-function withType(doc: ProjectDocument, name: string, color: string, id: string): ProjectDocument {
-  const type: CueType = { id, name: name.trim(), color, hidden: false, locked: false, osc: "" };
+function withType(
+  doc: ProjectDocument,
+  name: string,
+  color: string,
+  id: string,
+  osc = "",
+): ProjectDocument {
+  const type: CueType = { id, name: name.trim(), color, hidden: false, locked: false, osc };
   return { ...doc, cueTypes: [...doc.cueTypes, type] };
 }
 
@@ -120,7 +126,7 @@ export function removeCueType(doc: ProjectDocument, id: string): ProjectDocument
 
 export function addTemplateTypes(
   doc: ProjectDocument,
-  types: readonly { name: string; color: string }[],
+  types: readonly { name: string; color: string; osc?: string }[],
   newId: () => string,
 ): { doc: ProjectDocument; added: number } {
   let next = doc;
@@ -128,7 +134,8 @@ export function addTemplateTypes(
   for (const type of types) {
     if (checkCueTypeName(next, type.name) !== null) continue;
     const color = COLOR.test(type.color) ? type.color : nextCueTypeColor(next);
-    next = withType(next, type.name, color, newId());
+    const osc = type.osc !== undefined && fitsCell(type.osc) ? type.osc : "";
+    next = withType(next, type.name, color, newId(), osc);
     added += 1;
   }
   return { doc: next, added };

@@ -363,7 +363,7 @@ export class MemoryBackend implements Backend {
     }
     this.templates.set(
       name,
-      types.map(({ name, color }) => ({ name, color })),
+      types.map(({ name, color, osc }) => ({ name, color, osc: osc ?? "" })),
     );
   }
 

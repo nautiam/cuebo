@@ -32,18 +32,20 @@ beforeEach(async () => {
   await initSettings(new MemoryBackend());
 });
 
-// Sections whose shell side is on another branch (plan 10 task 5, plan 11 task 4): the fixture
-// has them once that merges. Until then the rest is compared; afterwards the whole is, so empty
+// Sections whose shell side is on another branch (plan 10 task 5): the fixture has them once
+// that merges. Until then the rest is compared; afterwards the whole is, so empty
 // this list then.
-const NOT_IN_FIXTURE_YET = ["timecodeIn", "osc"];
+const NOT_IN_FIXTURE_YET = ["timecodeIn"];
 
 test("the TypeScript defaults match the shared fixture", () => {
   const fixture = JSON.parse(readFixture("settings-default.json"));
-  const wanted = Object.fromEntries(
-    Object.entries(DEFAULT_SETTINGS).filter(
-      ([key]) => !NOT_IN_FIXTURE_YET.includes(key) || key in fixture,
+  const wanted = structuredClone(
+    Object.fromEntries(
+      Object.entries(DEFAULT_SETTINGS).filter(
+        ([key]) => !NOT_IN_FIXTURE_YET.includes(key) || key in fixture,
+      ),
     ),
-  );
+  ) as typeof DEFAULT_SETTINGS;
   // The LTC slots come with the shell side of plan 12; empty this when they do.
   if (!("ltcSlots" in fixture.audioOutput)) {
     const { ltcSlots: _slots, ...rest } = wanted.audioOutput;

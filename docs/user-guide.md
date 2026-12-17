@@ -19,6 +19,7 @@ hardware. What comes next is in the [roadmap](roadmap.md).
 - [Playback and the clock](#playback-and-the-clock)
 - [Sound and timecode out](#sound-and-timecode-out)
 - [Following timecode from another machine](#following-timecode-from-another-machine)
+- [OSC: messages from the cues, and commands from other machines](#osc-messages-from-the-cues-and-commands-from-other-machines)
 - [Running a show](#running-a-show)
 - [Cue types](#cue-types)
 - [Backups](#backups)
@@ -599,6 +600,178 @@ Show Mode locks the **Source** and the **Mode**, since changing them in the midd
 show is dangerous. **Stop chasing** still works. Quitting while Cuebo chases asks
 *Quit while playing?*, as it does for playback. If the signal is lost, Cuebo freewheels and
 stops; it does not look for another source.
+
+## OSC: messages from the cues, and commands from other machines
+
+> **Not complete in the app yet.** The interface for OSC is in: the two columns, the
+> messages of the cue types, Settings > OSC, Mute OSC and the commands. Sending the messages
+> and listening for commands need the engine and the shell part of plan 11, which is not
+> in the test builds yet. Until then nothing goes out and nothing is heard.
+
+OSC is a short message sent over the network to a program or a console: QLab, a lighting
+desk, a projector. A cue can send one when the music reaches it. Another machine can also
+send commands to Cuebo, such as Play or Go to cue 12.
+
+### A message in a cue
+
+Tick **OSC** and **COMMAND** in **Settings > Cues** to get the two columns. They are off at
+first. Double-click a cell, or press Enter on it, to edit it as you edit NOTE.
+
+A message is written as one line:
+
+```
+[QLab] /cue/12/go
+/light 1 0.5 "two words"
+/fx/strobe true
+```
+
+- **`[name]`** is the name of a destination in Settings > OSC. Without it the message goes
+  to the first destination.
+- **The address** comes next. It starts with `/` and has no spaces.
+- **The arguments** follow, separated by spaces:
+  - `12` and `-3` are whole numbers;
+  - `1.5` is a number with a decimal part. Use a dot, not a comma;
+  - `"two words"` is text. Inside the quotes, `\"` is a quote and `\\` is a backslash;
+  - a word with no quotes, such as `hello`, is text too;
+  - `true` and `false`, in small letters, are yes and no.
+- A word that starts like a number must be one. `1,5`, `12abc`, `1.2.3`, `+5`, `.5`, `5.`
+  and `1e3` are refused, not sent as text. A whole number must fit in 32 bits.
+- At most 16 arguments, 256 bytes for the address and for each text, 512 characters for the
+  cell, and 1024 bytes for the whole message.
+
+A cell that does not read has a red edge. Its tooltip says where and why: *Character 4: this
+looks like a number but is not one (use a dot: 1.5)*. While you type, the same line shows
+under the cell. A message that does not read is kept, so that you can mend it, and is not
+sent. A text of more than 512 characters is refused, not cut.
+
+### Names in braces
+
+A name in braces is replaced by a value of the cue before the message is read. Capitals do
+not matter.
+
+| Name | Is replaced by |
+|---|---|
+| `{CueID}` | The cue number; empty without one. |
+| `{CueType}` | The name of the cue type. |
+| `{CueLabel}` | The label. |
+| `{Command}` | The COMMAND of the cue. |
+| `{Note}` | The note. |
+| `{PositionSeconds}` | The time of the cue in seconds from the start of the music, as a number. The track's offset is not counted. |
+| `{PositionHHMMSSFF}` | The time the cue list shows, with the track's offset, as text. |
+| `{Fade}` | The fade time up of the cue, in seconds, as a number. |
+| `{OutFade}` | The fade time down, in seconds, as a number. |
+
+- **Text** (`CueID`, `CueType`, `CueLabel`, `Command`, `Note`, `PositionHHMMSSFF`) among the
+  arguments becomes one text argument, whatever it holds: quotes, spaces and backslashes
+  cannot break the message. `/text {CueLabel}` with the label `Say "hi"` sends
+  `/text "Say \"hi\""`. Inside quotes you wrote yourself, the text is only escaped:
+  `/text "Cue {CueID}: {CueLabel}"` sends one text.
+- **In the address**, the text is put in as it is, except that each space and quote becomes
+  `_`: `/cue/{CueID}/start` with cue 12 sends `/cue/12/start`, and a label `Intro A` in
+  `/go/{CueLabel}` sends `/go/Intro_A`.
+- **Numbers** are written with up to 3 decimals and at least one: 12 is `12.0`, 12.3456 is
+  `12.346`. A missing fade is `0.0`. A number is never put in quotes.
+- A name that Cuebo does not know, or one with no closing brace, stays as it is. Nothing is
+  replaced inside `[name]`, and a value that looks like a name is not read again.
+
+**COMMAND** is free text for the receiving console. Cuebo does not run it. It goes into the
+CSV file when you export cues, and you can send it with `{Command}`.
+
+### The message of a cue type
+
+In **⋯ › Edit Cue Types…** each type has a **Default OSC** line. A cue of that type whose own
+OSC cell is empty sends the message of its type. The cell shows it dimmed. A message of a
+type that does not read is red there too.
+
+### When the messages go
+
+- A message goes at the moment the music of the cue is heard, as the LTC for that moment
+  does. The cues of a follow-on type go where their frame is.
+- Cues on the same frame go in the order of the list. Each message is a packet of its own,
+  sent by UDP.
+- **Moving the playhead:**
+  - Cues that the playhead jumps over are not sent.
+  - After a jump back of half a second or more, playing sends the cues after the new place
+    again.
+  - A jump back of less than half a second, such as the small catch-up of a chase, sends
+    nothing again.
+  - Pausing and playing again at the very place of a cue does not send that cue twice.
+- A cue of a hidden type is not sent, as it is not in the list or in the export.
+- A cue with no message, or one that does not read, sends nothing.
+- With **Mute OSC** on, nothing is sent but the cues go by: turning it off in the middle of a
+  song does not send the ones you missed.
+- When a message cannot be sent, the others still go. The destination counts what was not
+  sent.
+
+### Settings > OSC
+
+**Out**
+
+- **Send OSC** is off at first. A project that someone else made cannot send a thing until you
+  turn it on here: destinations belong to your computer, never to the project file.
+- **Destinations**, up to five, each with:
+  - **Name**: not empty, not the name of another, and without `[` or `]`;
+  - **IP address**: an IPv4 address, such as `192.168.1.50`;
+  - **Port**: 1 to 65535;
+  - **Network interface**: **Automatic**, or the one to send from;
+  - **Offset (ms)**, from -250 to 250: a positive value sends later, a negative one earlier,
+    for a receiver that is slow or fast. A value outside is held at the nearest end.
+- Each destination shows *Off*, *Sending* or *Failed*, with how many messages were sent and
+  how many could not be.
+- A destination cannot be the address and port on which Cuebo listens: it would hear its own
+  messages. Settings refuse it and say so.
+
+**In**
+
+- **Listen for commands** is off at first.
+- **Listen on**: **This computer only** at first, or a network interface. Choose a network
+  interface to be heard from other computers.
+- **Listening port**: 8000 at first. If another program has it, the group says *Port 8000 is
+  in use*.
+- **Allowed senders**: IPv4 addresses, separated by commas. Empty means every computer that
+  can reach the interface chosen above.
+- The group shows *Off*, *Listening* or *Failed*, how many commands came in and were dropped,
+  and the last command.
+
+**Mute OSC** on the bottom bar, next to Mute LTC, stops the messages of the cues at once. It
+works in Show Mode. **Restore Defaults** empties the section.
+
+### Commands from other machines
+
+Cuebo takes these OSC messages. None of them changes the project, so all of them work in Show
+Mode too. They do nothing while no project is open.
+
+| Address | Argument | Does |
+|---|---|---|
+| `/cuebo/transport/play` | none | Play |
+| `/cuebo/transport/pause` | none | Pause |
+| `/cuebo/transport/stop` | none | Pause and go to the start of the track |
+| `/cuebo/transport/playpause` | none | Play or pause |
+| `/cuebo/transport/goto` | seconds, a number | Go to that time of the track |
+| `/cuebo/cue/next`, `/cuebo/cue/prev` | none | The next or the previous cue |
+| `/cuebo/cue/goto` | the cue number or the label | Go to that cue of the selected track |
+| `/cuebo/track/select` | a number from 1, or a name | Select that track |
+| `/cuebo/track/next`, `/cuebo/track/prev` | none | The next or the previous track |
+| `/cuebo/chase/stop` | none | Stop chasing |
+
+- A cue is found by its number first (5.0 is cue 5), then by its label. A cue of a hidden type
+  is not found. If there is none, a line says so.
+- Anything else is dropped and counted. No command turns Show Mode on or off, changes a
+  setting or edits the project. Cuebo sends nothing back.
+- At most 50 commands a second from one address are taken.
+
+### Show Mode and OSC
+
+In Show Mode the cells OSC and COMMAND cannot be edited, and the destinations, the interface,
+the port and the **Allowed senders** of Settings > OSC are locked, with **Send OSC** and
+**Listen for commands**. The messages of the cues still go, **Mute OSC** still works, and so
+do all the commands that come in.
+
+### When you open a project
+
+If **Send OSC** is on and the project has an OSC message in a cue or a cue type, a line says
+*This project sends OSC to* and the names of your destinations. Nothing is sent before you
+play, and the destinations are always yours, never the project's.
 
 ## Running a show
 

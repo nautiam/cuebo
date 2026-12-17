@@ -245,14 +245,18 @@ export class TauriBackend implements Backend {
   async loadSettings(): Promise<Settings> {
     const settings = await call<Settings>("settings_load");
     // A shell that does not know timecode in, OSC or the LTC slots yet sends no part for them.
+    // Nor does it know the columns OSC and COMMAND: they come after the others, hidden.
     const slots = normalizeLtcSlots(settings.audioOutput?.ltcSlots);
     const sameSlots = JSON.stringify(slots) === JSON.stringify(settings.audioOutput?.ltcSlots);
-    if (settings.timecodeIn && settings.osc && sameSlots) return settings;
+    const have = new Set(settings.cues.columns.map((column) => column.id));
+    const missing = DEFAULT_SETTINGS.cues.columns.filter((column) => !have.has(column.id));
+    if (settings.timecodeIn && settings.osc && sameSlots && missing.length === 0) return settings;
     return {
       ...settings,
       audioOutput: { ...settings.audioOutput, ltcSlots: slots },
       timecodeIn: settings.timecodeIn ?? structuredClone(DEFAULT_SETTINGS.timecodeIn),
       osc: settings.osc ?? structuredClone(DEFAULT_SETTINGS.osc),
+      cues: { ...settings.cues, columns: [...settings.cues.columns, ...structuredClone(missing)] },
     };
   }
 
