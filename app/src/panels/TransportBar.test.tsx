@@ -15,12 +15,14 @@ import { runAction } from "../shortcuts/actions";
 import { setShowMode } from "../show/showMode";
 import { openApp, sampleProject } from "../test/app";
 import { cueOf } from "../test/cues";
+import { shellLevels } from "../test/shell";
 import { sampleAtFrame } from "../timecode/timecode";
 import { createEngineTransport } from "../transport/engine";
 import { useEngineStatus } from "../transport/engineStatus";
 import { loopFor, useLoops } from "../transport/loop";
 import { createMockTransport } from "../transport/mock";
 import type { Transport, TransportState } from "../transport/port";
+import { setVolumeFromOsc, volumeFromOsc } from "../transport/volume";
 import { useUi } from "./ui";
 
 const bar = () => within(screen.getByTestId("transport-bar"));
@@ -245,6 +247,8 @@ const ENGINE_OK: EngineStatus = {
 
 class EngineBackend extends MemoryBackend {
   levels: EngineLevels[] = [];
+  /** Sends the file's levels on a save, as the shell does. */
+  shell = false;
   saves = 0;
   override readonly audio: AudioPort = {
     devices: async () => [],
@@ -278,7 +282,9 @@ class EngineBackend extends MemoryBackend {
 
   override async saveSettings(settings: Settings): Promise<void> {
     this.saves += 1;
+    const heard = this.shell ? shellLevels(await this.loadSettings(), settings) : null;
     await super.saveSettings(settings);
+    if (heard) this.levels.push(heard);
   }
 }
 
@@ -354,6 +360,19 @@ test("toggles LTC mute, saves it and tells the engine", async () => {
   expect(muteLtc().getAttribute("aria-pressed")).toBe("true");
   await user.click(muteLtc());
   expect(backend.levels.at(-1)?.ltcMuted).toBe(false);
+});
+
+test("Mute LTC keeps a level OSC set and the file does not have yet", async () => {
+  const { backend, user } = await withEngine();
+  backend.shell = true;
+  act(() => setVolumeFromOsc(128, backend));
+  await user.click(muteLtc());
+  await waitFor(async () => expect((await backend.loadSettings()).timecode.ltc.muted).toBe(true));
+  expect(backend.levels.at(-1)).toEqual({
+    volumeDb: volumeFromOsc(128),
+    ltcLevelDb: -18,
+    ltcMuted: true,
+  });
 });
 
 test("disables the level controls without an engine", async () => {

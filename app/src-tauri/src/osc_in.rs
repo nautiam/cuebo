@@ -60,6 +60,24 @@ fn local_addresses() -> Vec<Ipv4Addr> {
         .collect()
 }
 
+// A forged group or broadcast source would send the answer to the whole network.
+fn answerable(from: SocketAddrV4, broadcasts: fn() -> Vec<Ipv4Addr>) -> bool {
+    let ip = from.ip();
+    from.port() != 0
+        && !ip.is_multicast()
+        && !ip.is_broadcast()
+        && !ip.is_unspecified()
+        && !broadcasts().contains(ip)
+}
+
+fn broadcast_addresses() -> Vec<Ipv4Addr> {
+    (cuebo_engine::interfaces().into_iter())
+        // A point-to-point link's "broadcast" is its own address.
+        .filter(|interface| interface.broadcast != interface.address)
+        .map(|interface| interface.broadcast)
+        .collect()
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -298,6 +316,7 @@ pub struct Inbox {
     pub last: Option<&'static str>,
     /// For the sender of the packet just handled.
     pub replies: Vec<Message>,
+    broadcasts: fn() -> Vec<Ipv4Addr>,
 }
 
 impl Inbox {
@@ -314,6 +333,7 @@ impl Inbox {
             dropped: 0,
             last: None,
             replies: Vec::new(),
+            broadcasts: broadcast_addresses,
         }
     }
 
@@ -362,7 +382,7 @@ impl Inbox {
                 continue;
             }
             if let Some((name, reply)) = reply_of(&message) {
-                if answered {
+                if answered || !answerable(from, self.broadcasts) {
                     self.dropped += 1;
                 } else {
                     answered = true;
@@ -1208,6 +1228,27 @@ mod tests {
         let mut inbox = Inbox::new(vec![], own);
         inbox.handle(&ping, from([10, 0, 0, 1]), now, &mut Vec::new());
         assert!(inbox.replies.is_empty());
+    }
+
+    #[test]
+    fn a_group_broadcast_or_port_0_sender_gets_no_answer() {
+        let ping = packet("/cuebo/system/ping", vec![]);
+        let mut inbox = Inbox::new(vec![], nobody());
+        inbox.broadcasts = || vec![Ipv4Addr::new(192, 168, 1, 255)];
+        for source in [
+            from([224, 0, 0, 1]),
+            from([239, 255, 0, 9]),
+            from([255, 255, 255, 255]),
+            from([192, 168, 1, 255]),
+            from([0, 0, 0, 0]),
+            SocketAddr::from(([10, 0, 0, 1], 0)),
+        ] {
+            assert!(handle(&mut inbox, &ping, source).is_empty());
+            assert!(inbox.replies.is_empty(), "{source}");
+        }
+        assert_eq!((inbox.received, inbox.dropped), (6, 6));
+        handle(&mut inbox, &ping, from([192, 168, 1, 20]));
+        assert_eq!(inbox.replies.len(), 1);
     }
 
     #[test]
