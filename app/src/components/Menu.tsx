@@ -1,9 +1,15 @@
 import { Check, Ellipsis, type LucideIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import "./ui.css";
 
 /** `checked` makes the item a switch that shows whether it is on. */
 export type MenuItem = [label: string, run: () => unknown, disabled?: boolean, checked?: boolean];
+
+type Start = "first" | "last";
+
+const enabled = (list: HTMLElement | null) => [
+  ...(list?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []),
+];
 
 /** A "…" button, or `icon`, with a list of commands under it. */
 export function Menu({
@@ -15,43 +21,93 @@ export function Menu({
   items: MenuItem[];
   icon?: LucideIcon;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<Start | null>(null);
   const root = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+
+  // Back to the button first, so a dialog the item opens returns the keyboard there.
+  const close = () => {
+    setOpen(null);
+    button.current?.focus();
+  };
 
   useEffect(() => {
     if (!open) return;
+    const all = enabled(list.current);
+    (open === "last" ? all.at(-1) : all[0])?.focus();
+    const box = root.current;
     const onPointer = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
+      if (!box?.contains(event.target as Node)) setOpen(null);
     };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+    const onLeave = (event: FocusEvent) => {
+      if (!box?.contains(event.relatedTarget as Node | null)) setOpen(null);
     };
     document.addEventListener("pointerdown", onPointer);
-    document.addEventListener("keydown", onKey);
+    box?.addEventListener("focusout", onLeave);
     return () => {
       document.removeEventListener("pointerdown", onPointer);
-      document.removeEventListener("keydown", onKey);
+      box?.removeEventListener("focusout", onLeave);
     };
   }, [open]);
+
+  // Stopped here, so the page's own keys (the arrows, Space) wait while the menu is open.
+  const onMenuKey = (event: KeyboardEvent) => {
+    const all = enabled(list.current);
+    const at = all.indexOf(document.activeElement as HTMLButtonElement);
+    const to =
+      event.key === "ArrowDown"
+        ? all[(at + 1) % all.length]
+        : event.key === "ArrowUp"
+          ? all[(at - 1 + all.length) % all.length]
+          : event.key === "Home"
+            ? all[0]
+            : event.key === "End"
+              ? all.at(-1)
+              : undefined;
+    const press = event.key === " " || event.key === "Enter";
+    if (to) to.focus();
+    else if (event.key === "Escape") close();
+    else if (!press) return;
+    if (!press) event.preventDefault();
+    event.stopPropagation();
+  };
+
+  const onButtonKey = (event: KeyboardEvent) => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    event.stopPropagation();
+    setOpen(event.key === "ArrowUp" ? "last" : "first");
+  };
 
   return (
     <div ref={root} className="menu-anchor">
       <button
+        ref={button}
         type="button"
         className="icon-button"
         aria-label={label}
         title={Icon === Ellipsis ? undefined : label}
         aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        aria-expanded={open !== null}
+        onClick={() => setOpen(open ? null : "first")}
+        onKeyDown={onButtonKey}
       >
         <Icon size={16} aria-hidden />
       </button>
       {open ? (
-        <div className="menu" role="menu">
+        <div
+          ref={list}
+          className="menu"
+          role="menu"
+          aria-label={label}
+          onKeyDown={onMenuKey}
+          // A click keeps the keyboard where it is: WebKit does not focus a clicked button.
+          onMouseDown={(event) => event.preventDefault()}
+        >
           {items.map(([itemLabel, run, disabled, checked]) => {
             const choose = () => {
-              setOpen(false);
+              close();
               void run();
             };
             return checked === undefined ? (
@@ -59,6 +115,7 @@ export function Menu({
                 key={itemLabel}
                 type="button"
                 role="menuitem"
+                tabIndex={-1}
                 disabled={disabled}
                 onClick={choose}
               >
@@ -69,6 +126,7 @@ export function Menu({
                 key={itemLabel}
                 type="button"
                 role="menuitemcheckbox"
+                tabIndex={-1}
                 aria-checked={checked}
                 disabled={disabled}
                 onClick={choose}
