@@ -615,6 +615,7 @@ pub struct Health {
     // 0: not told yet.
     latency_nanos: AtomicU64,
     block_frames: AtomicU64,
+    latency_guessed: AtomicBool,
 }
 
 impl Health {
@@ -628,8 +629,25 @@ impl Health {
 
     /// How long after a callback its first frame is heard, and how many frames it asked for.
     pub fn note_latency(&self, nanos: u64, frames: usize) {
+        self.note(nanos, frames, false);
+    }
+
+    /// The device told nothing: one buffer is the guess.
+    pub fn note_guessed_latency(&self, nanos: u64, frames: usize) {
+        self.note(nanos, frames, true);
+    }
+
+    fn note(&self, nanos: u64, frames: usize, guessed: bool) {
+        if nanos == 0 || frames == 0 {
+            return;
+        }
         self.latency_nanos.store(nanos, Ordering::Relaxed);
         self.block_frames.store(frames as u64, Ordering::Relaxed);
+        self.latency_guessed.store(guessed, Ordering::Relaxed);
+    }
+
+    pub fn latency_reported(&self) -> bool {
+        !self.latency_guessed.load(Ordering::Relaxed)
     }
 
     pub fn latency(&self) -> Option<(u64, usize)> {
@@ -5020,6 +5038,19 @@ mod tests {
         let none = Command::Tap { slot: 0, tap: None };
         assert!(has_room(&none, 0, TAP_RETURNS));
         assert!(has_room(&Command::Halt, RETURN_QUEUE, TAP_RETURNS));
+    }
+
+    #[test]
+    fn an_empty_callback_keeps_the_latency_and_a_guess_is_told_apart() {
+        let health = Health::default();
+        assert_eq!(health.latency(), None);
+        health.note_latency(12_000_000, 480);
+        health.note_latency(0, 0);
+        assert_eq!(health.latency(), Some((12_000_000, 480)));
+        assert!(health.latency_reported());
+        health.note_guessed_latency(10_000_000, 480);
+        assert_eq!(health.latency(), Some((10_000_000, 480)));
+        assert!(!health.latency_reported());
     }
 
     #[test]

@@ -201,12 +201,17 @@ fn build<T: SizedSample + FromSample<f32>, R: Render>(
             let now = epoch.elapsed().as_nanos() as u64;
             let frames = (data.len() / channels) as u64;
             let stamp = info.timestamp();
-            let latency = stamp
+            let reported = stamp
                 .playback
                 .checked_duration_since(stamp.callback)
-                .filter(|latency| !latency.is_zero())
-                .unwrap_or_else(|| Duration::from_nanos(frames * 1_000_000_000 / rate));
-            beat.note_latency(latency.as_nanos() as u64, frames as usize);
+                .filter(|latency| !latency.is_zero());
+            let latency =
+                reported.unwrap_or_else(|| Duration::from_nanos(frames * 1_000_000_000 / rate));
+            let nanos = latency.as_nanos() as u64;
+            match reported {
+                Some(_) => beat.note_latency(nanos, frames as usize),
+                None => beat.note_guessed_latency(nanos, frames as usize),
+            }
             let mut done = 0u64;
             for chunk in data.chunks_mut(scratch.len()) {
                 let rendered = &mut scratch[..chunk.len()];
