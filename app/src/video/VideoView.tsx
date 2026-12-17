@@ -25,21 +25,20 @@ export function shownSlot(track: Track | undefined): VideoSlot | null {
 
 /**
  * What the clock needs from a transport state, for the video of `trackId`. The engine's moment
- * of hearing once the state carries it; until then the moment of reading, `nowMs`.
+ * of hearing when the state has one; otherwise the moment of reading, `nowMs`.
  */
 export function transportClock(
   state: TransportState,
   trackId: string,
   nowMs: number,
 ): VideoClockInput {
-  const heard = (state as TransportState & { heardAtMs?: number | null }).heardAtMs;
   const ours = state.trackId === trackId;
   return {
     // Another track loaded: this video waits at its start, black.
     status: ours ? state.status : "stopped",
     positionSamples: ours ? state.positionSamples : 0,
     sampleRate: state.sampleRate,
-    heardAtMs: ours ? (heard ?? null) : null,
+    heardAtMs: ours ? (state.heardAtMs ?? null) : null,
     receivedAtMs: nowMs,
   };
 }

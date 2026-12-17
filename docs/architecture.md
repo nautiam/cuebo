@@ -268,8 +268,12 @@ and is moved to follow the position the engine reports. In the code today:
   only plays the address `serveVideo` gives back.
 - `app/src/video/VideoView.tsx`: one `<video muted playsInline>` per shown slot. On every
   animation frame it reads the transport, asks `videoTarget` and `correction`, and seeks,
-  plays or pauses the element. The page's transport (`transport/engine.ts`) does not hand
-  `heardAtMs` on yet, so it passes `null`, and the clock counts from the moment of reading.
+  plays or pauses the element. The clock counts from the transport's `heardAtMs`; without
+  one, from the moment of reading.
+- `transport/engine.ts` keeps the engine's last word on when a position is heard, and pairs
+  every position it shows with the moment that line gives it: the engine's own, a guess
+  between events, or the start of a play or a seek it holds while the sound catches up. A seek
+  or a load forgets it until the engine answers, and outside playing it is `null`.
 - `heardAtMs` in the engine's transport state: while playing, the time on the system clock at
   which `positionSamples` is heard at the output of the music device, `null` otherwise. The
   engine takes it from the smoothed line of the music device's clock (the `Smoother` over the

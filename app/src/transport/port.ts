@@ -13,6 +13,11 @@ export interface TransportState {
   engine: "none" | "mock" | "audio";
   /** "chase" while the engine moves the playhead by the incoming timecode. */
   driver: TransportDriver;
+  /**
+   * While playing, when `positionSamples` reaches the ear, in ms since the Unix epoch; null
+   * when the engine has not said. Absent from a transport without an engine.
+   */
+  heardAtMs?: number | null;
 }
 
 export interface LoadedTrack {
