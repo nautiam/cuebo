@@ -857,8 +857,9 @@ dụng desktop, không có khi chạy trong trình duyệt.
 
 - Nó mở ở màn hình và chỗ lần trước. Nếu chỗ đã lưu không còn vừa màn hình đó, nó mở giữa màn
   hình đó; nếu màn hình đó không còn cắm, nó mở giữa màn hình chính. Không bao giờ mở ra ngoài
-  màn hình. Wayland trên Linux không chỉ màn nào là màn chính, nên ở đó là màn hình đầu tiên
-  trong danh sách của hệ thống; Wayland cũng có thể không cho Cuebo đặt cửa sổ về chỗ cũ.
+  màn hình. Wayland trên Linux không chỉ màn nào là màn chính, nên ở đó là màn hình đang có
+  cửa sổ chính (hoặc màn hình đầu tiên trong danh sách của hệ thống khi không biết cửa sổ chính
+  ở đâu); Wayland cũng có thể không cho Cuebo đặt cửa sổ về chỗ cũ.
 - Nhấp đúp vào nó hoặc bấm F để toàn màn hình; Esc để thoát toàn màn hình. Thoát toàn màn hình
   bằng nút hay phím của hệ điều hành cũng được nhận ra. Cửa sổ đóng khi đang toàn màn hình thì
   lần sau mở lại toàn màn hình.

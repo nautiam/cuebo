@@ -337,10 +337,11 @@ is from the music*). Use an H.264 `mp4` and a VP9 `webm`.
 - [ ] **Wayland (Linux).** On a Wayland session with two screens, open the video window for
   the first time (no saved place), then move it to the second screen, close it and open it
   again.
-  Expected: Wayland names no screen as the main one, so the first open goes to the first
-  screen in the system's list, not always the one with the main window. Wayland does not let
-  an app place its own windows, so the saved place may not be kept; write down where the
-  window opens. An X11 session should keep the place.
+  Expected: Wayland names no screen as the main one, so the first open goes to the screen the
+  main window is on (move the main window to the second screen first to check this). Wayland
+  does not let an app place its own windows, so the saved place may not be kept, and Cuebo may
+  not learn where the main window is; then the first screen in the system's list is used. Write
+  down where the window opens. An X11 session should keep the place.
 - [ ] **The video window cannot reach other commands.** In a debug build, open the web
   inspector of the video window and call, from its console,
   `window.__TAURI_INTERNALS__.invoke("settings_load")`, then `"project_save"`, `"video_serve"`
