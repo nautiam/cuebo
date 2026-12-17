@@ -171,9 +171,17 @@ second long track after it. Clear the cache first (**Settings > Audio Output > C
   Expected: its *Preparing music… n%* goes on from where it was, not from 0 %.
 - [ ] **Clear cache.** With the long track loaded and other long tracks played before, click
   **Clear cache**.
-  Expected: *Removed … from the cache.* Clicking again says *The cache was already empty.*,
-  as only the files of the loaded track and the next one are left; those two still play at
-  once. Another long track played before says *Preparing music…* again when selected.
+  Expected: *Removed … from the cache; … is kept for the loaded and next tracks.* Clicking
+  again says *Nothing to remove: … is kept for the loaded and next tracks.*, as only the
+  files of the loaded track and the next one are left; those two still play at once.
+  Another long track played before says *Preparing music…* again when selected.
+- [ ] **A nearly full disk.** Put Cuebo's data folder on a disk with less free space than
+  a long track not in the cache takes (about 1.3 GB an hour at 48 kHz), and select that
+  track, with no other long track in the cache.
+  Expected: the bottom bar says *Not enough disk space for this track's cache: free some
+  space or clear the cache*; pointing at it gives *not enough disk space for the cache*. No
+  half-written file is left in `pcm-cache`. Free some space, select the track again: it is
+  prepared and plays.
 - [ ] **Changing the limit.** With several long tracks in the cache, set **Cache limit (GB)**
   below what they take, then leave the field.
   Expected: at once, the files used least recently are removed until the cache fits; the

@@ -550,8 +550,22 @@ Track dài hơn được đọc một lần vào cache trên đĩa, rồi phát 
   được đọc vào cache và phát được, và khi đó cache vượt giới hạn.
 - **Xoá cache** xoá mọi file trong cache, trừ file của track đang nạp và track kế, và cả các
   file ghi dở mà một lần chạy Cuebo bị thoát giữa lúc đọc để lại, dù cũ hay mới. Rồi nó
-  ghi *Đã xoá 5,2 GB khỏi cache.*, *Cache đã trống sẵn.*, hoặc *Không xoá được cache.*, kèm
-  số file không xoá được.
+  ghi đã xoá gì và giữ gì:
+
+  | Khi | Nó ghi |
+  | --- | --- |
+  | Có file được xoá, giữ track đang nạp hay track kế | *Đã xoá 5,2 GB khỏi cache; giữ lại 2,6 GB cho track đang nạp và track kế.* |
+  | Có file được xoá, không giữ gì | *Đã xoá 5,2 GB khỏi cache.* |
+  | Chỉ có track đang nạp và track kế | *Không có gì để xoá: giữ lại 2,6 GB cho track đang nạp và track kế.* |
+  | Cache trống | *Cache đã trống sẵn.* |
+  | Một số file không xoá được | *Đã xoá 5,2 GB, nhưng một số file không xoá được: cache vẫn còn 3,1 GB.* |
+  | Không xoá được file nào | *Không xoá được file nào: cache vẫn còn 3,1 GB.* |
+  | Có file được xoá, không biết còn lại bao nhiêu | *Đã xoá 5,2 GB, nhưng một số file không xoá được.* |
+  | Không xoá được gì, không đọc được thư mục | *Không xoá được cache.* kèm lý do |
+
+  Phần giữ lại là cache của track đang nạp và của track kế: khi một track khác được nạp hay
+  thành track kế, **Xoá cache** xoá cả phần đó. Khi có file không xoá được, trỏ vào dòng đó
+  thì thấy số file (*3 files in the cache could not be removed*, chỉ có tiếng Anh).
 
 Khi có chuyện:
 
@@ -561,28 +575,41 @@ Khi có chuyện:
   cuối, cả trong Show Mode.
 - **Đĩa không đọc được.** Một phần cache không đọc được nghe cũng như vậy: đoạn đó im, và
   thanh dưới ghi *Nhạc bị ngắt: không đọc kịp từ đĩa*. Sau ba lần lỗi liền, thanh dưới ghi
-  *Không phát được file nhạc của track này*; trỏ vào thì hiện *the cache could not be read:*
-  kèm lý do (câu này chỉ có tiếng Anh). Dòng này tự hết khi đọc lại được cache. Nếu nó không
-  hết, bấm **Xoá cache** rồi chọn lại track: cache được tạo lại.
+  *Không đọc được cache của track này: xoá cache rồi nạp lại track*; trỏ vào thì hiện *the
+  cache could not be read:* kèm lý do (câu này chỉ có tiếng Anh). Dòng này tự hết khi đọc lại
+  được cache. Nếu nó không hết, bấm **Xoá cache** rồi chọn lại track: cache được tạo lại.
 - **Đĩa đầy.** Khi không ghi được cache, Cuebo xoá trước mọi cache cũ không cần tới rồi thử
-  lại. Nếu vẫn không đủ chỗ, không có gì ghi dở được giữ lại, và thanh dưới ghi *Không phát
-  được file nhạc của track này*; trỏ vào thì hiện lý do, *not enough disk space for the cache*
-  (câu này chỉ có tiếng Anh). Hãy dọn chỗ trên đĩa chứa thư mục dữ liệu của Cuebo (không phải
-  đĩa chứa file nhạc), rồi chọn lại track.
+  lại. Nếu vẫn không đủ chỗ, không có gì ghi dở được giữ lại, và thanh dưới ghi *Không đủ chỗ
+  trên đĩa cho cache của track này: dọn bớt đĩa hoặc xoá cache*; trỏ vào thì hiện lý do, *not
+  enough disk space for the cache* (câu này chỉ có tiếng Anh). Hãy dọn chỗ trên đĩa chứa thư
+  mục dữ liệu của Cuebo (không phải đĩa chứa file nhạc), rồi chọn lại track.
 - **Cache cũ không xoá được.** Thanh dưới, và Cài đặt > Đầu ra âm thanh, ghi *Không xoá được
   một số cache nhạc cũ: cache có thể vượt giới hạn*; trỏ vào thì thấy số file, hay lý do không
   đọc được thư mục (câu này chỉ có tiếng Anh). Thường là do
   một chương trình khác đang giữ file (trình diệt virus trên Windows), hay quyền của thư mục
   không cho. Nhạc vẫn phát. Đóng chương trình đó rồi bấm **Xoá cache**: dòng này hết khi
   không còn file nào kẹt.
-- **Dài hơn 4 giờ.** Track như vậy bị từ chối: thanh dưới ghi *Không phát được file nhạc của
-  track này*, trỏ vào thì hiện lý do, *longer than 4 hours* (câu này chỉ có tiếng Anh).
+- **Dài hơn 4 giờ.** Track như vậy bị từ chối: thanh dưới ghi *Track này dài hơn 4 giờ: Cuebo
+  không phát được*, trỏ vào thì hiện lý do, *longer than 4 hours* (câu này chỉ có tiếng Anh).
 - **File không ghi độ dài.** Có file không cho biết nó dài bao nhiêu: vài file MP3, file
   FLAC không ghi số mẫu, vài file Ogg và AAC. File như vậy không vào được cache, nên chỉ phát
   từ bộ nhớ, tới 90 phút. File dài hơn bị từ chối, sau khi Cuebo đã đọc nó tới mốc đó, nên
-  mất một lúc: thanh dưới ghi *Không phát được file nhạc của track này*, trỏ vào thì hiện
-  *the file does not give its length and is longer than 90 minutes: save it again as FLAC*
-  (câu này chỉ có tiếng Anh). Hãy lưu lại file thành FLAC rồi trỏ track sang file mới.
+  mất một lúc: thanh dưới ghi *File này không ghi độ dài và dài hơn 90 phút: hãy lưu lại thành
+  FLAC*, trỏ vào thì hiện lý do bằng lời của engine (chỉ có tiếng Anh). Hãy lưu lại file thành
+  FLAC rồi trỏ track sang file mới.
+
+Thanh dưới nói rõ chuyện gì và nên làm gì; trỏ vào thì luôn hiện lý do gốc của engine, bằng
+tiếng Anh. Chuyện nào nó không nhận ra thì vẫn ghi *Không phát được file nhạc của track này*.
+
+| Chuyện | Thanh dưới ghi | Nên làm |
+| --- | --- | --- |
+| Đĩa chứa cache đầy | *Không đủ chỗ trên đĩa cho cache của track này: dọn bớt đĩa hoặc xoá cache* | Dọn chỗ trên đĩa chứa thư mục dữ liệu của Cuebo, hoặc bấm **Xoá cache**, rồi chọn lại track. |
+| Track dài hơn 4 giờ | *Track này dài hơn 4 giờ: Cuebo không phát được* | Cắt file thành các track ngắn hơn. |
+| File không ghi độ dài và dài hơn 90 phút | *File này không ghi độ dài và dài hơn 90 phút: hãy lưu lại thành FLAC* | Lưu lại thành FLAC rồi trỏ track sang file mới. |
+| Không đọc được cache | *Không đọc được cache của track này: xoá cache rồi nạp lại track* | Bấm **Xoá cache** rồi chọn lại track. |
+| Đĩa chứa cache không nhận file lớn như vậy (thường là FAT32, mỗi file tối đa 4 GB) | *Đĩa chứa cache không giữ được file lớn như vậy (FAT32)* | Để thư mục dữ liệu của Cuebo trên một đĩa không phải FAT32 (NTFS, APFS, ext4). |
+| Không ghi được cache | *Không ghi được cache của track này: kiểm tra quyền ghi vào thư mục dữ liệu của Cuebo* | Kiểm tra quyền của thư mục dữ liệu của Cuebo, rồi chọn lại track. |
+| Chuyện khác | *Không phát được file nhạc của track này* | Trỏ vào để xem lý do. |
 
 **Dời kim phát trong track dài.** Tua, **Tới cue**, chọn một cue trong bảng hay một lệnh
 OSC tới chỗ mà nhạc chưa được đọc thì chờ nhạc, tối đa 250 ms: nhạc, kim phát, timecode
