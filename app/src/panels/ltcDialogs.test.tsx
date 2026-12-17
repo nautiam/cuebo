@@ -143,13 +143,28 @@ test("a row is ticked only for one locked channel with a known rate and a steady
   const box = (name: string) =>
     dialog.getByRole("checkbox", { name: `Use for ${name}` }) as HTMLInputElement;
   await waitFor(() => expect(box("a").checked).toBe(true));
-  expect(dialog.getByText(/Channel 2: 01:00:00:00, 25 fps, offset 01:00:00:00/)).toBeTruthy();
+  expect(dialog.getByText("Channel 2: 01:00:00:00 at the start of the file, 25 fps")).toBeTruthy();
   expect(box("b").checked).toBe(false);
   expect(box("b").disabled).toBe(true);
   expect(dialog.getByText("No LTC found")).toBeTruthy();
   expect(box("c").checked).toBe(false);
   expect(box("d").checked).toBe(false);
   expect(box("e").checked).toBe(false);
+});
+
+test("a row gives the timecode at the start of the file, not the first frame read", async () => {
+  // LTC from sample 0 is first read on its second frame.
+  const { dialog } = await openRows({
+    "/m/a.wav": report(
+      found({ runs: [{ startSample: 1920, timecode: "01:00:00:01", frames: 749 }] }),
+    ),
+    "/m/b.wav": report(found({ rate: null, measuredFps: 23.976, suggestion: null })),
+  });
+  expect(
+    await dialog.findByText("Channel 2: 01:00:00:00 at the start of the file, 25 fps"),
+  ).toBeTruthy();
+  expect(dialog.queryByText(/01:00:00:01/)).toBeNull();
+  expect(dialog.getByText("Channel 2: 23.976 fps")).toBeTruthy();
 });
 
 test("Apply sets rate, offset and channel of every ticked row as one undo step", async () => {
@@ -245,6 +260,60 @@ test("the dialog warns of a jump, of drop-outs, of an off-grid phase and of a fi
   expect(dialog.getByText(/drops out and comes back in place/)).toBeTruthy();
   expect(dialog.getByText(/10 ms off/)).toBeTruthy();
   expect(dialog.getByText(/Every channel is LTC: the music will be silent/)).toBeTruthy();
+});
+
+test("asking again while the dialog is open reads the new tracks", async () => {
+  const { backend } = await project(["/m/a.wav", "/m/b.wav"]);
+  backend.seedLtcReport("/m/a.wav", report(found()));
+  backend.seedLtcReport("/m/b.wav", report(found()));
+  const [first, second] = tracks();
+  act(() => useUi.setState({ ltcDialog: { trackIds: [first?.id ?? ""] } }));
+  await screen.findByRole("dialog", { name: "Timecode in the file" });
+  // Looked up each time: the dialog may be drawn anew.
+  const dialog = () => within(ltcDialog() as HTMLElement);
+  const box = (name: string) =>
+    dialog().queryByRole("checkbox", { name: `Use for ${name}` }) as HTMLInputElement | null;
+  await waitFor(() => expect(box("a")?.checked).toBe(true));
+  act(() => useUi.setState({ ltcDialog: { trackIds: [second?.id ?? ""] } }));
+  await waitFor(() => expect(box("b")?.checked).toBe(true));
+  expect(dialog().queryByText(/Reading/)).toBeNull();
+});
+
+test("two files are read at a time, and closing the dialog stops the reading", async () => {
+  const { backend, user } = await project(["/m/a.wav", "/m/b.wav", "/m/c.wav"]);
+  const reading: { path: string; signal?: AbortSignal; finish: (report: LtcReport) => void }[] = [];
+  vi.spyOn(backend, "scanLtc").mockImplementation(
+    (path, signal) =>
+      new Promise<LtcReport>((resolve) => {
+        reading.push({ path, signal, finish: resolve });
+      }),
+  );
+  act(() => useUi.setState({ ltcDialog: { trackIds: tracks().map((track) => track.id) } }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Timecode in the file" }));
+  expect(dialog.getAllByText(/Reading/)).toHaveLength(3);
+  expect(reading.map((one) => one.path)).toEqual(["/m/a.wav", "/m/b.wav"]);
+  await act(async () => reading[0]?.finish(report(found())));
+  await waitFor(() => expect(reading).toHaveLength(3));
+  expect(reading[2]?.path).toBe("/m/c.wav");
+  await user.click(dialog.getByRole("button", { name: "Cancel" }));
+  expect(reading.slice(1).map((one) => one.signal?.aborted)).toEqual([true, true]);
+});
+
+test("a rate Cuebo does not offer with the channel kept says Apply leaves the file alone", async () => {
+  const { dialog, user } = await openRows({
+    "/m/a.wav": report(found({ rate: null, measuredFps: 23.976, suggestion: null })),
+  });
+  await dialog.findByText(/23\.976 fps is not a frame rate Cuebo offers/);
+  const nothing = /Apply changes nothing for this file/;
+  expect(dialog.queryByText(nothing)).toBeNull();
+  await user.click(dialog.getByRole("checkbox", { name: "Use for a" }));
+  await user.click(
+    dialog.getByRole("checkbox", {
+      name: "Take the LTC channel out of the music and the waveform",
+    }),
+  );
+  expect(dialog.getByText(nothing)).toBeTruthy();
+  expect((dialog.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(true);
 });
 
 test("a result that arrives after the dialog was closed changes nothing", async () => {

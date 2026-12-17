@@ -13,10 +13,12 @@ use timecode::parse_artnet_timecode;
 
 use super::ProblemFlag;
 use crate::chase::{InputProblem, SampleKind, TimecodeSample, TimecodeSource};
+use crate::outputs::artnet::own_senders;
 
 const BUFFER: usize = 1024;
 /// How long a read waits, so dropping the source stops the thread soon.
 const WAIT: Duration = Duration::from_millis(50);
+const ERROR_PAUSE: Duration = Duration::from_millis(1);
 
 /// Which packets count.
 #[derive(Clone, Debug)]
@@ -31,12 +33,14 @@ struct Filter {
 
 impl Filter {
     fn accepts_source(&self, from: SocketAddr) -> bool {
-        if let Some(own) = self.own_sender {
+        let sent_by = |own: SocketAddr| {
             let own_address = own.ip().is_unspecified()
                 && (from.ip().is_loopback() || self.local.contains(&from.ip()));
-            if from == own || (own.port() == from.port() && own_address) {
-                return false;
-            }
+            from == own || (own.port() == from.port() && own_address)
+        };
+        // Cuebo's own Art-Net out, whatever socket it is on at the moment.
+        if self.own_sender.into_iter().any(sent_by) || own_senders().into_iter().any(sent_by) {
+            return false;
         }
         match (self.subnet, from.ip()) {
             (None, _) => true,
@@ -72,9 +76,15 @@ fn read(socket: UdpSocket, filter: Filter, samples: SyncSender<TimecodeSample>, 
     while !stop.load(Ordering::Relaxed) {
         let (length, from) = match socket.recv_from(&mut buffer) {
             Ok(received) => received,
-            // Timeouts, and on Windows a packet larger than the buffer; elsewhere it is cut
-            // short and fails the checks below.
-            Err(_) => continue,
+            Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                continue
+            }
+            // On Windows a packet larger than the buffer (elsewhere it is cut short and fails
+            // the checks below), or an error that repeats at once: a pause keeps it off a core.
+            Err(_) => {
+                std::thread::sleep(ERROR_PAUSE);
+                continue;
+            }
         };
         let now = Instant::now();
         if !filter.accepts_source(from) {
@@ -133,7 +143,7 @@ pub(crate) fn open_on(
         subnet,
         stream,
         own_sender,
-        local: own_sender.map(|_| local_addresses()).unwrap_or_default(),
+        local: local_addresses(),
     };
     let (samples, received) = super::queue();
     let stop = Arc::new(AtomicBool::new(false));
@@ -156,6 +166,7 @@ pub(crate) fn open_on(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::outputs::artnet::{udp, ArtnetConfig, ArtnetTarget, PacketSink, Udp};
     use timecode::artnet::artnet_timecode_packet;
     use timecode::{FrameRate, Timecode};
 
@@ -289,6 +300,112 @@ mod tests {
             .unwrap();
         let frames = settle(&mut source, &sender(), port);
         assert!(!frames.contains(&frame("01:00:00:00")));
+    }
+
+    fn our_output(target: ArtnetTarget, port: u16) -> Result<Udp, String> {
+        let config = ArtnetConfig {
+            enabled: true,
+            interface: None,
+            target,
+            offset_frames: 0,
+        };
+        udp(&config, &[], port)
+    }
+
+    #[test]
+    fn cuebos_own_art_net_out_is_not_heard() {
+        let port = free_port();
+        let mut source = open_on(port, None, None, None).unwrap();
+        let mut ours = our_output(ArtnetTarget::Unicast(Ipv4Addr::LOCALHOST), port).unwrap();
+        ours.send(&packet("01:00:00:00", 0)).unwrap();
+        let other = sender();
+        other
+            .send_to(&packet("02:00:00:00", 0), (Ipv4Addr::LOCALHOST, port))
+            .unwrap();
+        let frames = settle(&mut source, &other, port);
+        assert!(!frames.contains(&frame("01:00:00:00")));
+        assert!(frames.contains(&frame("02:00:00:00")));
+    }
+
+    #[test]
+    fn cuebos_own_broadcast_is_not_heard() {
+        let port = free_port();
+        let mut source = open_on(port, None, None, None).unwrap();
+        let Ok(mut ours) = our_output(ArtnetTarget::Broadcast, port) else {
+            return;
+        };
+        let other = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
+        other.set_broadcast(true).unwrap();
+        // A machine without a route for broadcast cannot run this test.
+        if ours.send(&packet("01:00:00:00", 0)).is_err()
+            || other
+                .send_to(&packet("02:00:00:00", 0), (Ipv4Addr::BROADCAST, port))
+                .is_err()
+        {
+            return;
+        }
+        let frames = settle(&mut source, &sender(), port);
+        if !frames.contains(&frame("02:00:00:00")) {
+            return;
+        }
+        assert!(!frames.contains(&frame("01:00:00:00")));
+    }
+
+    /// Returns the interfaces it could run on: one whose broadcast comes back to this machine.
+    fn own_broadcast_on_each_interface_is_not_heard() -> usize {
+        let mut ran = 0;
+        for interface in crate::outputs::net::interfaces() {
+            let port = free_port();
+            let mut source = open_on(port, None, None, None).unwrap();
+            let config = ArtnetConfig {
+                enabled: true,
+                interface: Some(interface.name.clone()),
+                target: ArtnetTarget::Broadcast,
+                offset_frames: 0,
+            };
+            let Ok(mut ours) = udp(&config, std::slice::from_ref(&interface), port) else {
+                continue;
+            };
+            let Ok(other) = UdpSocket::bind((interface.address, 0)) else {
+                continue;
+            };
+            let to = (interface.broadcast, port);
+            let sent = other.set_broadcast(true).is_ok()
+                && ours.send(&packet("01:00:00:00", 0)).is_ok()
+                && other.send_to(&packet("02:00:00:00", 0), to).is_ok();
+            if !sent {
+                continue;
+            }
+            let frames = settle(&mut source, &sender(), port);
+            if !frames.contains(&frame("02:00:00:00")) {
+                continue;
+            }
+            assert!(
+                !frames.contains(&frame("01:00:00:00")),
+                "heard our own broadcast on {}",
+                interface.name
+            );
+            ran += 1;
+        }
+        ran
+    }
+
+    #[test]
+    fn cuebos_own_broadcast_on_an_interface_is_not_heard() {
+        // Machines without a network that loops broadcast back have nothing to check.
+        let ran = own_broadcast_on_each_interface_is_not_heard();
+        if std::env::var_os("CUEBO_REQUIRE_BROADCAST").is_some() {
+            assert!(ran > 0, "no interface delivered its broadcast back");
+        }
+    }
+
+    #[test]
+    fn a_closed_output_is_no_longer_ours() {
+        let ours = our_output(ArtnetTarget::Unicast(Ipv4Addr::LOCALHOST), free_port()).unwrap();
+        let address = ours.socket_address();
+        assert!(own_senders().contains(&address));
+        drop(ours);
+        assert!(!own_senders().contains(&address));
     }
 
     #[test]
