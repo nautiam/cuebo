@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
 use cuebo_engine::{
-    AuxSpec, AuxState, DeviceInfo, Engine, EngineEvent, Loader, Media, MediaInfo, OpenDevice,
-    Problem, SlotMix, Status, StreamConfig, TrackSpec,
+    AuxFailure, AuxSpec, AuxState, DeviceInfo, EndAction, Engine, EngineEvent, Loader, Media,
+    MediaInfo, OpenDevice, Problem, SlotMix, Status, StreamConfig, TrackSpec,
 };
 use timecode::FrameRate;
 
@@ -21,6 +21,9 @@ const MAIN: f32 = 0.25;
 const AUX: f32 = 0.5;
 
 type Heard = Arc<Mutex<Vec<f32>>>;
+
+/// Opens at the track's rate, where the other opens at `RATE`.
+const OTHER_RATE_DEVICE: &str = "rec48";
 
 /// Renders in real time and keeps the left channel of everything it rendered.
 struct Recorder(Heard);
@@ -41,20 +44,28 @@ impl Drop for Rendering {
 
 impl Devices for Recorder {
     fn list(&self) -> Vec<DeviceInfo> {
-        vec![DeviceInfo {
-            name: "rec".into(),
-            channels: 2,
-            is_default: true,
-        }]
+        ["rec", OTHER_RATE_DEVICE]
+            .into_iter()
+            .map(|name| DeviceInfo {
+                name: name.into(),
+                channels: 2,
+                is_default: name == "rec",
+            })
+            .collect()
     }
 
     fn open(
         &self,
-        _: Option<&str>,
+        name: Option<&str>,
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem> {
-        let mut renderer = make(RATE, 2);
+        let rate = if name == Some(OTHER_RATE_DEVICE) {
+            TRACK_RATE
+        } else {
+            RATE
+        };
+        let mut renderer = make(rate, 2);
         let heard = self.0.clone();
         let health = Arc::new(Health::default());
         let stop = Arc::new(AtomicBool::new(false));
@@ -65,10 +76,10 @@ impl Devices for Recorder {
             let mut clock = 0u64;
             let mut out = vec![0.0; FRAMES * 2];
             while !stopping.load(Ordering::SeqCst) {
-                let due = began.elapsed().as_nanos() as u64 * u64::from(RATE) / 1_000_000_000;
+                let due = began.elapsed().as_nanos() as u64 * u64::from(rate) / 1_000_000_000;
                 while clock <= due {
                     let at = began.duration_since(epoch).as_nanos() as u64
-                        + clock * 1_000_000_000 / u64::from(RATE);
+                        + clock * 1_000_000_000 / u64::from(rate);
                     renderer.render(&mut out, at);
                     beat.callback();
                     heard.lock().unwrap().extend(out.iter().step_by(2));
@@ -79,9 +90,9 @@ impl Devices for Recorder {
         });
         Ok(Opened {
             info: OpenDevice {
-                name: "rec".into(),
+                name: name.unwrap_or("rec").into(),
                 channels: 2,
-                sample_rate: RATE,
+                sample_rate: rate,
             },
             health,
             stream: Box::new(Rendering {
@@ -170,9 +181,13 @@ fn slot(offset_samples: i64, gain_db: f64, muted: bool) -> SlotMix {
 }
 
 fn track(aux: Option<&Path>, mix: SlotMix) -> TrackSpec {
+    named("t", aux, mix)
+}
+
+fn named(id: &str, aux: Option<&Path>, mix: SlotMix) -> TrackSpec {
     TrackSpec {
-        id: "t".into(),
-        media: Some("main.wav".into()),
+        id: id.into(),
+        media: Some(format!("{id}.wav").into()),
         sample_rate: TRACK_RATE,
         frames: (SECONDS * f64::from(TRACK_RATE)) as u64,
         pre_roll_samples: 0,
@@ -255,8 +270,10 @@ fn a_new_slot_mix_while_playing_reloads_nothing() {
     let before = rig.engine.state().position_samples;
     let events_before = rig.events.lock().unwrap().len();
     let from = heard_now(&rig);
-    rig.engine
-        .set_slot_mix([slot(0, 0.0, false), slot(0, 0.0, true), SlotMix::default()]);
+    rig.engine.set_slot_mix(
+        "t",
+        [slot(0, 0.0, false), slot(0, 0.0, true), SlotMix::default()],
+    );
     wait_for("the slot muted", || {
         let heard = heard_since(&rig, from);
         heard.len() > 4_410 && heard[heard.len() - 1] == MAIN
@@ -314,12 +331,23 @@ fn a_video_without_audio_is_told_and_the_track_plays() {
     rig.engine
         .load(1, Some(track(Some(&video), slot(0, 0.0, false))));
     wait_for("no audio told", || {
-        rig.engine.status().aux[0] == AuxState::NoAudio
+        rig.engine.status().aux[0] == AuxState::Failed(AuxFailure::NoAudio)
     });
     assert_eq!(rig.engine.status().problem, None);
     rig.engine.play(2);
     playing(&rig, 2);
     wait_for("the main slot heard", || sounds(&rig, from, MAIN));
+}
+
+#[test]
+fn a_slot_file_gone_from_disk_is_told_as_unreadable() {
+    let rig = rig(StreamConfig::new);
+    let gone = rig.dir.join("gone.wav");
+    rig.engine
+        .load(1, Some(track(Some(&gone), slot(0, 0.0, false))));
+    wait_for("unreadable told", || {
+        rig.engine.status().aux[0] == AuxState::Failed(AuxFailure::Unreadable)
+    });
 }
 
 #[test]
@@ -339,4 +367,177 @@ fn the_meter_of_slot_1_sees_the_slots() {
     let levels = rig.engine.take_levels();
     let music = levels.iter().find(|slot| slot.slot == 1).unwrap();
     assert!(music.peaks[0] > MAIN + 0.2, "{levels:?}");
+}
+
+fn made_caches(dir: &Path) -> usize {
+    std::fs::read_dir(dir).map_or(0, |entries| {
+        entries
+            .flatten()
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "pcm"))
+            .count()
+    })
+}
+
+#[test]
+fn a_slot_made_after_its_next_track_was_dropped_is_ready_when_that_track_loads() {
+    let rig = rig(|cache| StreamConfig {
+        write_bytes_per_second: 10_000_000,
+        ..StreamConfig::new(cache)
+    });
+    let aux = wav(&rig.dir, "aux.wav", 30.0);
+    let caches = rig.dir.join("cache");
+    rig.engine
+        .load(1, Some(named("a", None, SlotMix::default())));
+    // A cache is made at full speed until something plays.
+    rig.engine.play(2);
+    playing(&rig, 2);
+    let b = named("b", Some(&aux), slot(0, 0.0, false));
+    rig.engine.set_next(Some(b.clone()), EndAction::PlayNext);
+    sleep(Duration::from_millis(200));
+    assert_eq!(made_caches(&caches), 0);
+    rig.engine.set_next(Some(b.clone()), EndAction::Stop);
+    wait_for("the slot's cache made", || made_caches(&caches) > 0);
+    // Its result reaches the control thread while the slot is still set aside.
+    sleep(Duration::from_millis(300));
+    rig.engine.load(3, Some(b));
+    wait_for("the slot ready", || {
+        rig.engine.status().aux[0] == AuxState::Ready
+    });
+}
+
+/// From where the music is heard from `from` on, the samples until the slot comes in.
+fn until_the_slot(rig: &Rig, from: usize) -> usize {
+    let heard = heard_since(rig, from);
+    // The fade-in of a play is silent at its first sample.
+    let start = heard.iter().position(|&s| s != 0.0).unwrap() - 1;
+    let enter = heard.iter().position(|&s| s > MAIN + 0.01).unwrap();
+    enter - start
+}
+
+fn smooth(heard: &[f32]) {
+    for (at, pair) in heard.windows(2).enumerate() {
+        assert!((pair[1] - pair[0]).abs() < 0.01, "at {at}: {pair:?}");
+    }
+}
+
+#[test]
+fn a_slot_ready_far_into_the_song_comes_in_untold_and_without_a_click() {
+    let rig = rig(|cache| StreamConfig {
+        write_bytes_per_second: 10_000_000,
+        ..StreamConfig::new(cache)
+    });
+    let aux = wav(&rig.dir, "aux.wav", 60.0);
+    rig.engine
+        .load(1, Some(track(Some(&aux), slot(0, 0.0, false))));
+    rig.engine.seek(2, 15 * i64::from(TRACK_RATE));
+    let from = heard_now(&rig);
+    rig.engine.play(3);
+    playing(&rig, 3);
+    wait_for("the slot ready", || {
+        rig.engine.status().aux[0] == AuxState::Ready
+    });
+    wait_for("the slot heard", || sounds(&rig, from, MAIN + AUX));
+    sleep(Duration::from_millis(50));
+    assert_eq!(rig.engine.status().underruns, 0);
+    let heard = heard_since(&rig, from);
+    let start = heard.iter().position(|&s| s >= MAIN).unwrap();
+    smooth(&heard[start..]);
+}
+
+#[test]
+fn a_far_seek_waits_for_the_slots_when_the_music_is_in_memory() {
+    let rig = rig(StreamConfig::new);
+    let aux = wav(&rig.dir, "aux.wav", 30.0);
+    rig.engine
+        .load(1, Some(track(Some(&aux), slot(0, 0.0, false))));
+    wait_for("the slot ready", || {
+        rig.engine.status().aux[0] == AuxState::Ready
+    });
+    let from = heard_now(&rig);
+    rig.engine.play(2);
+    wait_for("both heard", || sounds(&rig, from, MAIN + AUX));
+    let from = heard_now(&rig);
+    rig.engine.seek(3, 20 * i64::from(TRACK_RATE));
+    wait_for("the seek heard", || {
+        rig.engine.state().position_samples > 20 * i64::from(TRACK_RATE)
+    });
+    sleep(Duration::from_millis(100));
+    assert_eq!(rig.engine.status().underruns, 0);
+    let heard = heard_since(&rig, from);
+    let back = heard.iter().rposition(|&s| s < MAIN + AUX - 1e-3).unwrap();
+    // The seek fades out and in again; past that, both sound with nothing missing.
+    assert!(heard.len() - back > 4_410, "{}", heard.len() - back);
+}
+
+#[test]
+fn a_next_track_whose_slot_starts_far_into_its_file_plays_it_from_the_first_sample() {
+    let rig = rig(StreamConfig::new);
+    let caches = rig.dir.join("cache");
+    let aux = wav(&rig.dir, "aux.wav", 30.0);
+    rig.engine
+        .load(1, Some(named("a", None, SlotMix::default())));
+    // Ten seconds into its file at the next track's first sample.
+    let b = named(
+        "b",
+        Some(&aux),
+        slot(-10 * i64::from(TRACK_RATE), 0.0, false),
+    );
+    rig.engine.set_next(Some(b), EndAction::PlayNext);
+    wait_for("the slot's cache made", || made_caches(&caches) > 0);
+    sleep(Duration::from_millis(300));
+    rig.engine.seek(2, 28 * i64::from(TRACK_RATE));
+    let from = heard_now(&rig);
+    rig.engine.play(3);
+    wait_for("the slot heard", || sounds(&rig, from, MAIN + AUX));
+    assert_eq!(until_the_slot(&rig, from), 2 * RATE as usize);
+    assert_eq!(rig.engine.status().underruns, 0);
+}
+
+#[test]
+fn a_device_of_another_rate_plays_the_slot_again_at_its_offset() {
+    let rig = rig(StreamConfig::new);
+    let aux = wav(&rig.dir, "aux.wav", 2.0);
+    rig.engine
+        .load(1, Some(track(Some(&aux), slot(24_000, 0.0, false))));
+    wait_for("the slot ready", || {
+        rig.engine.status().aux[0] == AuxState::Ready
+    });
+    rig.engine.set_device(Some(OTHER_RATE_DEVICE));
+    wait_for("the other device", || {
+        rig.engine
+            .status()
+            .device
+            .is_some_and(|device| device.sample_rate == TRACK_RATE)
+    });
+    wait_for("the slot ready again", || {
+        rig.engine.status().aux[0] == AuxState::Ready
+    });
+    let from = heard_now(&rig);
+    rig.engine.play(2);
+    wait_for("the slot heard", || sounds(&rig, from, MAIN + AUX));
+    assert_eq!(until_the_slot(&rig, from), 24_000);
+}
+
+#[test]
+fn a_slot_mix_for_another_track_is_left_alone() {
+    let rig = rig(StreamConfig::new);
+    let aux = wav(&rig.dir, "aux.wav", 2.0);
+    rig.engine
+        .load(1, Some(track(Some(&aux), slot(0, 0.0, false))));
+    wait_for("the slot ready", || {
+        rig.engine.status().aux[0] == AuxState::Ready
+    });
+    let from = heard_now(&rig);
+    rig.engine.play(2);
+    wait_for("both heard", || sounds(&rig, from, MAIN + AUX));
+    rig.engine.set_slot_mix(
+        "another",
+        [slot(0, 0.0, false), slot(0, 0.0, true), SlotMix::default()],
+    );
+    sleep(Duration::from_millis(100));
+    let from = heard_now(&rig);
+    sleep(Duration::from_millis(50));
+    assert!(heard_since(&rig, from)
+        .iter()
+        .all(|&s| (s - MAIN - AUX).abs() < 1e-3));
 }

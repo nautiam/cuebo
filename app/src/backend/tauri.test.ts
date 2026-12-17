@@ -434,7 +434,7 @@ test("every new command is called with the argument names the shell expects", ()
   expect(sent.get("engine_clear_cache")).toEqual([]);
   expect(sent.get("menu_set_accelerators")).toEqual(["items"]);
   expect(sent.get("menu_set_checked")).toEqual(["items"]);
-  expect(sent.get("engine_set_slot_mix")).toEqual(["mix"]);
+  expect(sent.get("engine_set_slot_mix")).toEqual(["mix", "trackId"]);
   for (const name of [
     "audio_devices",
     "midi_ports",
@@ -560,10 +560,10 @@ test("the slot mix goes to the shell, and a refusal reaches the caller", async (
     { offsetSeconds: -0.25, gainDb: -60, muted: false },
   ];
   vi.mocked(invoke).mockClear().mockResolvedValueOnce(null);
-  await audio.setSlotMix(mix);
-  expect(invoke).toHaveBeenCalledExactlyOnceWith("engine_set_slot_mix", { mix });
+  await audio.setSlotMix("t", mix);
+  expect(invoke).toHaveBeenCalledExactlyOnceWith("engine_set_slot_mix", { trackId: "t", mix });
   vi.mocked(invoke).mockRejectedValueOnce("command engine_set_slot_mix not found");
-  await expect(audio.setSlotMix(mix)).rejects.toEqual({
+  await expect(audio.setSlotMix("t", mix)).rejects.toEqual({
     code: "io",
     message: "command engine_set_slot_mix not found",
   });

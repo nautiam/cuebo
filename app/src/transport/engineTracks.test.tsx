@@ -212,7 +212,8 @@ async function showWithAux(backend: ShowBackend) {
 
 test("the loaded track's mix goes to the engine, and its Media 2 goes with its track", async () => {
   const backend = new ShowBackend();
-  await showWithAux(backend);
+  const { id } = await showWithAux(backend);
+  expect(backend.audio.sent.filter((entry) => entry[0] === "slotMix").at(-1)?.[2]).toBe(id);
   expect(sentTracks(backend).at(-1)?.[0]?.aux).toEqual([
     { path: "/media/click.wav", offsetSeconds: 1.5, gainDb: 0, muted: true },
     null,

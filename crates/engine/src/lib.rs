@@ -28,7 +28,7 @@ pub use core::{
 };
 pub use engine::system_devices;
 pub use engine::{
-    AuxSpec, AuxState, ChaseMode, ChaseSetup, DeviceInfo, Driver, Engine, EngineEvent,
+    AuxFailure, AuxSpec, AuxState, ChaseMode, ChaseSetup, DeviceInfo, Driver, Engine, EngineEvent,
     EngineStatus, InProblem, Levels, Loader, LoopRange, LtcSlot, LtcSlotState, LtcSlotStatus,
     OpenDevice, OutputState, Problem, SlotLevels, TimecodeInStatus, TrackSpec, TransportState,
     MAX_LTC_SLOTS, RESYNC_FRAMES,

@@ -156,7 +156,13 @@
     "muteOf": "Mute Media {{n}}",
     "volumeOf": "Volume of Media {{n}}",
     "silent": "−∞",
-    "noAudio": "Can't read the audio in this file",
+    "failed": {
+      "noAudio": "This file has no audio Cuebo can play",
+      "unreadable": "Can't open this file. It may have been moved or deleted.",
+      "damaged": "The audio in this file is damaged.",
+      "diskFull": "Not enough disk space to prepare this file.",
+      "notStarted": "Couldn't start preparing this file."
+    },
     "preparing": "Preparing… {{percent}}%",
     "muteShort": "M"
   },

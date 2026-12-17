@@ -7,11 +7,11 @@ use std::sync::{mpsc, Arc, Mutex, OnceLock, PoisonError, RwLock};
 
 use cuebo_engine::chase::{ChaseConfig, ChaseState, InputProblem, TimecodeSample, TimecodeSource};
 use cuebo_engine::{
-    ArtnetConfig, ArtnetTarget, AuxSpec, AuxState, ChaseMode, ChaseSetup, DeviceInfo, Driver,
-    EndAction, Engine, EngineEvent, EngineStatus, InProblem, InterfaceInfo, Levels, LoopRange,
-    LtcSlot, LtcSlotState, LtcSlotStatus, MtcConfig, OpenDevice, OscDestination, OscEvent,
-    OscOutState, OscOutStatus, OutputState, Problem, SlotLevels, SlotMix, Status, StreamConfig,
-    TimecodeInStatus, TrackSpec, TransportState,
+    ArtnetConfig, ArtnetTarget, AuxFailure, AuxSpec, AuxState, ChaseMode, ChaseSetup, DeviceInfo,
+    Driver, EndAction, Engine, EngineEvent, EngineStatus, InProblem, InterfaceInfo, Levels,
+    LoopRange, LtcSlot, LtcSlotState, LtcSlotStatus, MtcConfig, OpenDevice, OscDestination,
+    OscEvent, OscOutState, OscOutStatus, OutputState, Problem, SlotLevels, SlotMix, Status,
+    StreamConfig, TimecodeInStatus, TrackSpec, TransportState,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -52,7 +52,7 @@ pub trait EngineControl: Send + Sync {
     fn take_levels(&self) -> Vec<SlotLevels>;
     fn clear_cache(&self) -> std::io::Result<u64>;
     fn set_cache_cap(&self, bytes: u64) -> std::io::Result<u64>;
-    fn set_slot_mix(&self, mix: [SlotMix; 3]);
+    fn set_slot_mix(&self, track_id: &str, mix: [SlotMix; 3]);
     fn track_rate(&self) -> Option<u32>;
 }
 
@@ -138,8 +138,8 @@ impl EngineControl for Engine {
     fn set_cache_cap(&self, bytes: u64) -> std::io::Result<u64> {
         Engine::set_cache_cap(self, bytes)
     }
-    fn set_slot_mix(&self, mix: [SlotMix; 3]) {
-        Engine::set_slot_mix(self, mix)
+    fn set_slot_mix(&self, track_id: &str, mix: [SlotMix; 3]) {
+        Engine::set_slot_mix(self, track_id, mix)
     }
     fn track_rate(&self) -> Option<u32> {
         let state = Engine::state(self);
@@ -434,7 +434,17 @@ pub enum AuxPayload {
     Empty,
     Preparing { progress: f32 },
     Ready,
+    Failed { reason: AuxFailurePayload },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AuxFailurePayload {
     NoAudio,
+    Unreadable,
+    Damaged,
+    DiskFull,
+    NotStarted,
 }
 
 impl From<&AuxState> for AuxPayload {
@@ -445,7 +455,15 @@ impl From<&AuxState> for AuxPayload {
                 progress: *progress,
             },
             AuxState::Ready => AuxPayload::Ready,
-            AuxState::NoAudio => AuxPayload::NoAudio,
+            AuxState::Failed(reason) => AuxPayload::Failed {
+                reason: match reason {
+                    AuxFailure::NoAudio => AuxFailurePayload::NoAudio,
+                    AuxFailure::Unreadable => AuxFailurePayload::Unreadable,
+                    AuxFailure::Damaged => AuxFailurePayload::Damaged,
+                    AuxFailure::DiskFull => AuxFailurePayload::DiskFull,
+                    AuxFailure::NotStarted => AuxFailurePayload::NotStarted,
+                },
+            },
         }
     }
 }
@@ -1554,15 +1572,15 @@ pub fn engine_set_loop(
 }
 
 #[tauri::command]
-pub fn engine_set_slot_mix(host: State<'_, AudioHost>, mix: [SlotMixPayload; 3]) {
-    set_slot_mix(&host, mix);
+pub fn engine_set_slot_mix(host: State<'_, AudioHost>, track_id: String, mix: [SlotMixPayload; 3]) {
+    set_slot_mix(&host, &track_id, mix);
 }
 
-/// For the track the engine has now, which a play of the next track may have changed.
-pub fn set_slot_mix(host: &AudioHost, mix: [SlotMixPayload; 3]) {
+/// The engine leaves it alone unless `track_id` is the track it has now.
+pub fn set_slot_mix(host: &AudioHost, track_id: &str, mix: [SlotMixPayload; 3]) {
     with_engine(host, |engine| {
         if let Some(rate) = engine.track_rate() {
-            engine.set_slot_mix(mix.map(|slot| slot_mix(slot, rate)));
+            engine.set_slot_mix(track_id, mix.map(|slot| slot_mix(slot, rate)));
         }
     });
 }
@@ -1696,7 +1714,7 @@ mod tests {
         loops: Mutex<Vec<Option<LoopRange>>>,
         cache_caps: Mutex<Vec<u64>>,
         cap_refused: Mutex<bool>,
-        mixes: Mutex<Vec<[SlotMix; 3]>>,
+        mixes: Mutex<Vec<(String, [SlotMix; 3])>>,
         track_rate: Mutex<Option<u32>>,
     }
 
@@ -1820,8 +1838,8 @@ mod tests {
             self.call("clear_cache");
             Ok(4096)
         }
-        fn set_slot_mix(&self, mix: [SlotMix; 3]) {
-            lock(&self.mixes).push(mix);
+        fn set_slot_mix(&self, track_id: &str, mix: [SlotMix; 3]) {
+            lock(&self.mixes).push((track_id.into(), mix));
         }
         fn track_rate(&self) -> Option<u32> {
             *lock(&self.track_rate)
@@ -2670,10 +2688,10 @@ mod tests {
             },
         ];
         // Nothing loaded: nothing to mix.
-        set_slot_mix(&host, mix);
+        set_slot_mix(&host, "t", mix);
         assert!(lock(&fake.mixes).is_empty());
         *lock(&fake.track_rate) = Some(48_000);
-        set_slot_mix(&host, mix);
+        set_slot_mix(&host, "t", mix);
         let slot = |offset_samples, gain_db, muted| SlotMix {
             offset_samples,
             gain_db,
@@ -2681,23 +2699,45 @@ mod tests {
         };
         assert_eq!(
             *lock(&fake.mixes),
-            [[
-                slot(144_000, -2.0, true),
-                slot(24_000, 0.0, false),
-                slot(-12_000, -12.5, true)
-            ]]
+            [(
+                "t".to_string(),
+                [
+                    slot(144_000, -2.0, true),
+                    slot(24_000, 0.0, false),
+                    slot(-12_000, -12.5, true)
+                ]
+            )]
         );
     }
 
     #[test]
     fn status_carries_aux_state() {
         let mut status = Fake::default().status();
-        status.aux = [AuxState::Preparing { progress: 0.5 }, AuxState::NoAudio];
+        status.aux = [
+            AuxState::Preparing { progress: 0.5 },
+            AuxState::Failed(AuxFailure::NoAudio),
+        ];
         let value = serde_json::to_value(status_payload(&status)).unwrap();
         assert_eq!(
             value["aux"],
-            json!([{ "state": "preparing", "progress": 0.5 }, { "state": "noAudio" }])
+            json!([
+                { "state": "preparing", "progress": 0.5 },
+                { "state": "failed", "reason": "noAudio" }
+            ])
         );
+        for (reason, name) in [
+            (AuxFailure::Unreadable, "unreadable"),
+            (AuxFailure::Damaged, "damaged"),
+            (AuxFailure::DiskFull, "diskFull"),
+            (AuxFailure::NotStarted, "notStarted"),
+        ] {
+            status.aux[0] = AuxState::Failed(reason);
+            let value = serde_json::to_value(status_payload(&status)).unwrap();
+            assert_eq!(
+                value["aux"][0],
+                json!({ "state": "failed", "reason": name })
+            );
+        }
         status.aux = [AuxState::Empty, AuxState::Ready];
         let value = serde_json::to_value(status_payload(&status)).unwrap();
         assert_eq!(
