@@ -24,6 +24,7 @@ pub fn run() {
                 .unwrap_or_default();
             audio::start(handle, settings);
             app.manage(export::AudioExports::default());
+            app.manage(commands::LtcScans::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -33,6 +34,7 @@ pub fn run() {
             commands::backup_folder,
             commands::media_analyze,
             commands::media_scan_ltc,
+            commands::media_scan_ltc_cancel,
             commands::table_read,
             commands::table_write,
             commands::templates_list,

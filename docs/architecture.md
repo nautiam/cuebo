@@ -34,7 +34,7 @@ The design this follows is the spec in
 | Part | Where | What it owns |
 |---|---|---|
 | Interface | `app/src` | Everything on screen, the project while it is open, undo. React 19, TypeScript, Zustand, i18next. |
-| Shell | `app/src-tauri` (crate `cuebo`) | The window, the thirteen commands, the settings file, the macOS menu. Tauri 2. |
+| Shell | `app/src-tauri` (crate `cuebo`) | The window, the fourteen commands, the settings file, the macOS menu. Tauri 2. |
 | `cuebo-project` | `crates/project` | The `.cuebo` file: model, rules, reading, writing, finding media. Cue type templates. Backup files and how many are kept. |
 | `cuebo-exchange` | `crates/exchange` | Reading and writing the CSV and TAB tables of import and export: text encodings, the separator, size limits. Knows nothing about cues. |
 | `cuebo-media` | `crates/media` | Decoding audio (Symphonia), reducing it to waveform peaks, finding LTC in a file, and choosing which channels are music. |
@@ -54,8 +54,8 @@ The interface reaches the outside world through two interfaces and nothing else.
 Files, dialogs and the window: open, save and back up a project, analyse a media file,
 read and write a CSV or TAB table, list, load and save templates, load and save settings,
 the file and folder pickers, files dropped on the window, the window's close request, and
-its title. The shell has thirteen commands for this: `project_open`, `project_save`,
-`project_backup`, `backup_folder`, `media_analyze`, `media_scan_ltc`, `table_read`,
+its title. The shell has fourteen commands for this: `project_open`, `project_save`,
+`project_backup`, `backup_folder`, `media_analyze`, `media_scan_ltc`, `media_scan_ltc_cancel`, `table_read`,
 `table_write`, `templates_list`, `template_load`, `template_save`, `settings_load`,
 `settings_save`.
 Tauri turns their snake_case arguments into camelCase on the page's side;
@@ -64,9 +64,11 @@ Tauri turns their snake_case arguments into camelCase on the page's side;
 Two of the methods deal with LTC recorded in a file:
 
 - `analyzeMedia(path, excludeChannels)` returns the waveform and, when no channel is
-  excluded, an `ltcHint` (channel, first frame, frame rate) from the first 30 seconds.
-- `scanLtc(path)` reads the whole file and returns an `LtcReport`: for each channel
-  that holds LTC, its runs, the measured frame rate and an offset suggestion.
+  excluded, an `ltcHint` (channel, timecode at the start of the file, frame rate) from the
+  first 30 seconds.
+- `scanLtc(path, signal)` reads the whole file and returns an `LtcReport`: for each channel
+  that holds LTC, its runs, the measured frame rate and an offset suggestion. Aborting
+  `signal` sends `media_scan_ltc_cancel` for that scan. The dialog reads two files at a time.
 
 | Implementation | Used | Behaviour |
 |---|---|---|
@@ -234,7 +236,7 @@ untrusted input.
 - **The window loads only what is bundled.** The Content-Security-Policy is
   `default-src 'self'`, with inline styles, `data:` fonts and images, and the IPC
   channel as the only additions. No remote scripts, no `eval`.
-- **Few permissions.** Besides Cuebo's own thirteen commands, the window may listen to
+- **Few permissions.** Besides Cuebo's own fourteen commands, the window may listen to
   events, set its title, close itself, and show the open and save dialogs
   (`src-tauri/capabilities/default.json`). It has no file-system, shell or network
   permission: every file access goes through a command with a fixed purpose.

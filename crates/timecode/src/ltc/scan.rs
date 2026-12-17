@@ -189,16 +189,53 @@ struct Group {
 fn channel_ltc(
     channel: u16,
     frames: &[DecodedFrame],
-    mut truncated: bool,
+    truncated: bool,
     sample_rate: u32,
 ) -> Option<ChannelLtc> {
-    let highest = frames.iter().map(|frame| frame.timecode.frames).max()?;
-    let nominal = match highest {
-        0..=23 => 24,
-        24 => 25,
-        _ => 30,
-    };
+    // A stray label from noise must not decide the rate, so each nominal groups the frames and
+    // the one that keeps the most frames in the fewest runs wins.
+    let (groups, truncated) = [24, 25, 30]
+        .into_iter()
+        .map(|nominal| group_frames(frames, nominal, truncated))
+        .max_by_key(|(groups, _)| {
+            let kept: u64 = groups.iter().map(|group| group.frames).sum();
+            (kept, std::cmp::Reverse(groups.len()))
+        })?;
 
+    let longest = groups.iter().max_by_key(|group| group.frames)?;
+    let span = u64::max(longest.last_end - longest.first.end_sample, 1);
+    let counted = longest.frames - 1;
+    let fps_milli = ((2 * u128::from(counted) * u128::from(sample_rate) * 1000 + u128::from(span))
+        / (2 * u128::from(span))) as u32;
+    let rate = match_rate(
+        counted,
+        span,
+        sample_rate,
+        longest.first.drop_frame,
+        fps_milli,
+    );
+
+    let runs: Vec<LtcRun> = groups
+        .iter()
+        .map(|group| LtcRun {
+            start_sample: start_of(group.first.end_sample, sample_rate, fps_milli),
+            end_sample: group.last_end,
+            first: group.first.timecode,
+            drop_frame: group.first.drop_frame,
+            frames: group.frames,
+        })
+        .collect();
+    Some(ChannelLtc {
+        channel,
+        frames: runs.iter().map(|run| run.frames).sum(),
+        runs,
+        truncated,
+        rate,
+        fps_milli,
+    })
+}
+
+fn group_frames(frames: &[DecodedFrame], nominal: u8, mut truncated: bool) -> (Vec<Group>, bool) {
     let mut groups: Vec<Group> = Vec::new();
     let mut current: Option<(Group, Gaps)> = None;
     let mut previous: Option<DecodedFrame> = None;
@@ -236,38 +273,7 @@ fn channel_ltc(
     if let Some((group, _)) = current.take() {
         keep(group, &mut groups, &mut truncated);
     }
-
-    let longest = groups.iter().max_by_key(|group| group.frames)?;
-    let span = u64::max(longest.last_end - longest.first.end_sample, 1);
-    let counted = longest.frames - 1;
-    let fps_milli = ((2 * u128::from(counted) * u128::from(sample_rate) * 1000 + u128::from(span))
-        / (2 * u128::from(span))) as u32;
-    let rate = match_rate(
-        counted,
-        span,
-        sample_rate,
-        longest.first.drop_frame,
-        fps_milli,
-    );
-
-    let runs: Vec<LtcRun> = groups
-        .iter()
-        .map(|group| LtcRun {
-            start_sample: start_of(group.first.end_sample, sample_rate, fps_milli),
-            end_sample: group.last_end,
-            first: group.first.timecode,
-            drop_frame: group.first.drop_frame,
-            frames: group.frames,
-        })
-        .collect();
-    Some(ChannelLtc {
-        channel,
-        frames: runs.iter().map(|run| run.frames).sum(),
-        runs,
-        truncated,
-        rate,
-        fps_milli,
-    })
+    (groups, truncated)
 }
 
 /// Runs too short to be LTC are noise; past `MAX_RUNS` the rest is dropped.
@@ -791,6 +797,36 @@ mod tests {
                 expected,
                 "{on}"
             );
+        }
+    }
+
+    #[test]
+    fn a_stray_frame_label_does_not_set_the_frame_count() {
+        let sr = 48_000;
+        let mut burst = ltc(
+            0.1,
+            frame("00:00:00:26", FrameRate::F30),
+            sr,
+            FrameRate::F30,
+            0,
+            -18.0,
+        );
+        burst.extend(silence(0.5, sr));
+        let stray: Vec<u8> = LtcDecoder::new(sr)
+            .push(&burst)
+            .into_iter()
+            .map(|decoded| decoded.timecode.frames)
+            .collect();
+        assert!(stray.iter().any(|&label| label >= 25), "{stray:?}");
+        for rate in [FrameRate::F24, FrameRate::F25] {
+            let mut samples = burst.clone();
+            samples.extend(ltc(10.0, frame("01:00:00:00", rate), sr, rate, 0, -18.0));
+            let found = scan(&samples, sr, 1);
+            assert_eq!(found.len(), 1, "{rate:?}: {found:?}");
+            let found = &found[0];
+            assert_eq!(found.rate, MeasuredRate::Known(rate), "{rate:?}");
+            assert_eq!(found.runs.len(), 1, "{rate:?}: {:?}", found.runs);
+            assert!(!found.truncated, "{rate:?}");
         }
     }
 

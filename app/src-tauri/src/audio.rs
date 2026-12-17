@@ -145,7 +145,7 @@ pub struct EngineTrack {
     pub pre_roll_samples: u64,
     pub frame_rate: String,
     pub offset_frames: u64,
-    /// The interface does not send it yet; an absent list keeps all the channels.
+    /// An absent list keeps all the channels.
     #[serde(default)]
     pub ltc_channels: Vec<u16>,
 }
