@@ -682,7 +682,7 @@ fn routing_for(
     }
 }
 
-/// A slot plays only what is routed to LTC on its device; the music there is not its to play.
+/// Without music a slot gets only its LTC routes; the engine mutes the rest either way for now.
 fn ltc_slots_of(settings: &Settings) -> Vec<Option<LtcSlot>> {
     let output = &settings.audio_output;
     output
@@ -694,6 +694,7 @@ fn ltc_slots_of(settings: &Settings) -> Vec<Option<LtcSlot>> {
                 saved
                     .iter()
                     .map(|route| match route {
+                        _ if slot.music => engine_source(*route),
                         settings::ChannelSource::Ltc => cuebo_engine::ChannelSource::Ltc,
                         _ => cuebo_engine::ChannelSource::Mute,
                     })
@@ -703,6 +704,7 @@ fn ltc_slots_of(settings: &Settings) -> Vec<Option<LtcSlot>> {
                 device,
                 routes,
                 delay_ms: slot.delay_ms,
+                music: slot.music,
             })
         })
         .collect()
@@ -2439,6 +2441,7 @@ mod tests {
             enabled: true,
             device: Some(device.into()),
             delay_ms,
+            music: false,
         }
     }
 
@@ -2458,17 +2461,41 @@ mod tests {
                     device: "Desk".into(),
                     routes: vec![Mute, Ltc, Mute, Ltc],
                     delay_ms: -20,
+                    music: false,
                 }),
                 Some(LtcSlot {
                     device: "Spare".into(),
                     routes: Vec::new(),
                     delay_ms: 7,
+                    music: false,
                 }),
             ]
         );
         settings.audio_output.ltc_slots[0].enabled = false;
         settings.audio_output.ltc_slots[1].device = None;
         assert_eq!(ltc_slots_of(&settings), vec![None, None]);
+    }
+
+    #[test]
+    fn a_slot_that_plays_music_gets_its_routes_whole() {
+        use cuebo_engine::ChannelSource::{Left, Ltc, Mono};
+        let mut settings = Settings::default();
+        settings.audio_output.routes.insert(
+            "Desk".into(),
+            vec![Route::Left, Route::Ltc, Route::Mono, Route::Ltc],
+        );
+        settings.audio_output.ltc_slots = vec![
+            settings::LtcSlotSetting {
+                music: true,
+                ..ltc_slot("Desk", 0)
+            },
+            ltc_slot("Spare", 0),
+        ];
+        let slots = ltc_slots_of(&settings);
+        let desk = slots[0].as_ref().unwrap();
+        assert!(desk.music);
+        assert_eq!(desk.routes, vec![Left, Ltc, Mono, Ltc]);
+        assert!(!slots[1].as_ref().unwrap().music);
     }
 
     #[test]

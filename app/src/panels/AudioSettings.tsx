@@ -12,7 +12,7 @@ import {
 import { MeterStrip } from "../meters/MeterStrip";
 import { useServices } from "../services";
 import { updateSection, useSettings } from "../settings/store";
-import { askBeforeLtcChange } from "../show/showMode";
+import { askBeforeLtcChange, askBeforeSlotMusicChange } from "../show/showMode";
 import { useEngineStatus } from "../transport/engineStatus";
 import { resetLiveVolume } from "../transport/volume";
 import { IntField } from "./IntField";
@@ -60,6 +60,17 @@ export function ltcRoutingFor(routes: Routes, name: string, channels: number): C
   return Array.from({ length: channels }, (_, index) =>
     saved?.[index] === "ltc" ? "ltc" : "mute",
   );
+}
+
+export function slotRoutingFor(
+  routes: Routes,
+  slot: Pick<LtcSlotSetting, "music">,
+  name: string,
+  channels: number,
+): ChannelSource[] {
+  if (!slot.music) return ltcRoutingFor(routes, name, channels);
+  const saved = routes[name];
+  return Array.from({ length: channels }, (_, index) => saved?.[index] ?? "mute");
 }
 
 const LTC_SOURCES: ChannelSource[] = ["mute", "ltc"];
@@ -206,6 +217,11 @@ export function AudioSettings() {
             disabled={!audio}
           />
         ))}
+        {status?.outputDelayMs ? (
+          <p className="settings-hint" data-testid="output-delay">
+            {t("settings.audio.outputDelay", { ms: status.outputDelayMs })}
+          </p>
+        ) : null}
       </div>
       <button type="button" className="button settings-restore" disabled={!audio} onClick={restore}>
         {t("settings.restore")}
@@ -214,7 +230,7 @@ export function AudioSettings() {
   );
 }
 
-/** Slot 2 or 3 (`index` 0 or 1): a device that plays LTC and nothing else. */
+/** Slot 2 or 3 (`index` 0 or 1): a device that plays LTC, and the music when asked to. */
 function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boolean }) {
   const { index, devices, disabled } = props;
   const { t } = useTranslation();
@@ -237,22 +253,29 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
   // In Show Mode while playing the person confirms first; the music is not touched either way.
   const commit = async (
     change: (current: Settings["audioOutput"]) => Partial<Settings["audioOutput"]>,
+    ask = askBeforeLtcChange,
   ) => {
-    if (!(await askBeforeLtcChange())) return;
+    if (!(await ask())) return;
     await updateSection("audioOutput", change(useSettings.getState().settings.audioOutput));
   };
-  const setSlot = (patch: Partial<LtcSlotSetting>) =>
-    commit((current) => ({
-      ltcSlots: current.ltcSlots.map((one, at) => (at === index ? { ...one, ...patch } : one)),
-    }));
+  // With music on, a change of the slot starts or stops music too.
+  const askBeforeChange = slot.music ? askBeforeSlotMusicChange : askBeforeLtcChange;
+  const setSlot = (patch: Partial<LtcSlotSetting>, ask = askBeforeChange) =>
+    commit(
+      (current) => ({
+        ltcSlots: current.ltcSlots.map((one, at) => (at === index ? { ...one, ...patch } : one)),
+      }),
+      ask,
+    );
   const route = (channel: number, source: ChannelSource) => {
     const name = slot.device;
     if (!name) return;
     void commit((current) => {
-      const next = ltcRoutingFor(current.routes, name, channels);
+      // What is saved for the other channels stays, even what only music would play.
+      const next = slotRoutingFor(current.routes, { music: true }, name, channels);
       next[channel] = source;
       return { routes: { ...current.routes, [name]: next } };
-    });
+    }, askBeforeChange);
   };
 
   let text: string | null = null;
@@ -268,7 +291,9 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
         : t("settings.audio.slotStatus.lost", { channels: info.lastChannels });
   } else if (slot.device === null) text = t("settings.audio.slotStatus.none");
 
-  const routing = slot.device && !same ? ltcRoutingFor(output.routes, slot.device, channels) : [];
+  const routing =
+    slot.device && !same ? slotRoutingFor(output.routes, slot, slot.device, channels) : [];
+  const sources = slot.music ? SOURCES : LTC_SOURCES;
   const music = useEngineStatus((state) => state.status?.device ?? null);
   // On the device of slot 1 the slot plays what slot 1 routes there, and its meter says so.
   const metered = same ? (music ? routingFor(output.routes, music) : []) : routing;
@@ -285,6 +310,22 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
           onChange={(event) => void setSlot({ enabled: event.target.checked })}
         />
         {t("settings.audio.slotUse", { n })}
+      </label>
+      <label className="settings-check">
+        <input
+          type="checkbox"
+          aria-label={t("settings.audio.slotMusicOn", { n })}
+          checked={slot.music}
+          disabled={disabled}
+          onChange={(event) =>
+            void setSlot(
+              { music: event.target.checked },
+              // A slot that is off or has no device plays nothing either way.
+              slot.enabled && slot.device ? askBeforeSlotMusicChange : async () => true,
+            )
+          }
+        />
+        {t("settings.audio.slotMusic")}
       </label>
       <label className="field">
         {t("settings.audio.slotDevice", { n })}
@@ -320,6 +361,11 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
           {text}
         </p>
       ) : null}
+      {slot.music && info?.behind ? (
+        <p className="settings-status" data-testid={`slot-${n}-behind`}>
+          {t("settings.audio.slotStatus.behind")}
+        </p>
+      ) : null}
       {routing.map((source, channel) => {
         const name = t("settings.audio.slotChannel", { n, channel: channel + 1 });
         return (
@@ -332,7 +378,7 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
               disabled={disabled}
               onChange={(event) => route(channel, event.target.value as ChannelSource)}
             >
-              {LTC_SOURCES.map((option) => (
+              {sources.map((option) => (
                 <option key={option} value={option}>
                   {t(`settings.audio.sources.${option}`)}
                 </option>

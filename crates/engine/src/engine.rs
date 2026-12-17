@@ -178,6 +178,8 @@ pub struct LtcSlot {
     pub routes: Vec<ChannelSource>,
     /// Positive: the LTC is heard later.
     pub delay_ms: i32,
+    /// Asked for in Settings, not played yet: the slot still plays only LTC.
+    pub music: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

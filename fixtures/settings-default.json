@@ -37,8 +37,8 @@
     "routes": {},
     "volumeDb": 0.0,
     "ltcSlots": [
-      { "enabled": false, "device": null, "delayMs": 0 },
-      { "enabled": false, "device": null, "delayMs": 0 }
+      { "enabled": false, "device": null, "delayMs": 0, "music": false },
+      { "enabled": false, "device": null, "delayMs": 0, "music": false }
     ]
   },
   "timecode": {

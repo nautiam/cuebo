@@ -322,7 +322,9 @@
       "slotUse": "Dùng khe {{n}}",
       "slotDevice": "Thiết bị khe {{n}}",
       "slotNone": "Chọn một thiết bị",
-      "slotDelay": "Độ trễ LTC khe {{n}} (ms)",
+      "slotMusic": "Phát nhạc",
+      "slotMusicOn": "Phát nhạc trên khe {{n}}",
+      "slotDelay": "Độ trễ khe {{n}} (ms)",
       "slotChannel": "Khe {{n}} kênh {{channel}}",
       "slotStatus": {
         "connected": "Đã kết nối · {{channels}} kênh ra",
@@ -330,7 +332,8 @@
         "lostUnknown": "Chưa kết nối",
         "failed": "Không mở được thiết bị · Cuebo thử lại mỗi giây",
         "none": "Không có thiết bị",
-        "same": "Cùng thiết bị với khe 1: đặt LTC trên các kênh của nó"
+        "same": "Cùng thiết bị với khe 1: đặt LTC trên các kênh của nó",
+        "behind": "Nhạc bị tắt tiếng: thiết bị này không theo kịp khe 1 · LTC vẫn chạy"
       },
       "sources": {
         "mute": "Tắt",
@@ -339,7 +342,8 @@
         "mono": "Nhạc Track mono",
         "ltc": "LTC"
       },
-      "slotTaken": "{{name}} (khe {{n}} đang dùng)"
+      "slotTaken": "{{name}} (khe {{n}} đang dùng)",
+      "outputDelay": "Mọi đầu ra trễ thêm {{ms}} ms để khe 2 và 3 theo kịp."
     },
     "timecode": "Timecode",
     "timecodeOptions": {
@@ -622,6 +626,8 @@
     "ltcTitle": "Đổi thiết bị LTC khi đang phát?",
     "ltcBody": "Nhạc đang phát và Show Mode đang bật. Timecode trên thiết bị này có thể ngắt trong chốc lát.",
     "ltcChange": "Đổi",
+    "slotMusicTitle": "Đổi nhạc trên thiết bị này khi đang phát?",
+    "slotMusicBody": "Nhạc đang phát và Show Mode đang bật. Nhạc trên thiết bị này sẽ bật hoặc tắt ngay.",
     "cancel": "Hủy",
     "locked": "Bị khóa bởi Show Mode"
   },
