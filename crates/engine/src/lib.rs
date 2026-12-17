@@ -15,8 +15,7 @@ mod media;
 mod meter;
 #[doc(hidden)]
 pub mod outputs;
-#[doc(hidden)]
-pub mod pcm_cache;
+mod pcm_cache;
 mod route;
 mod silent;
 mod stream;

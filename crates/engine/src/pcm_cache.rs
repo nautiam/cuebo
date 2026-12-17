@@ -12,6 +12,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use rubato::audioadapter_buffers::direct::SequentialSliceOfVecs;
 use rubato::{Fft, FixedSync, Indexing, Resampler};
 
+use crate::block_stream::BlockSource;
 use crate::media::{music_channels, MediaError, MusicLayout, MAX_FILE_RATE};
 use crate::stream::StreamConfig;
 
@@ -126,10 +127,6 @@ impl PcmCache {
         &self.path
     }
 
-    pub fn frames(&self) -> u64 {
-        self.frames
-    }
-
     /// Fills `out` from frame `first` on, two samples a frame; fewer frames at the end.
     /// `scratch` is kept between calls, so that a reader that reuses it does not allocate.
     pub fn read_frames(
@@ -149,6 +146,16 @@ impl PcmCache {
             *sample = f32::from_le_bytes(*le);
         }
         Ok(frames)
+    }
+}
+
+impl BlockSource for PcmCache {
+    fn frames(&self) -> u64 {
+        self.frames
+    }
+
+    fn read(&self, first: u64, out: &mut [f32], scratch: &mut Vec<u8>) -> io::Result<usize> {
+        self.read_frames(first, out, scratch)
     }
 }
 
@@ -668,14 +675,13 @@ fn temp_pid(name: &str) -> Option<u32> {
     (is_cache_name(cache) && digits(n) && digits(pid)).then(|| pid.parse().ok())?
 }
 
-/// Every cache but those in `keep`.
-pub fn clear(dir: &Path, keep: &[&Path]) -> io::Result<Evicted> {
-    evict(dir, 0, keep)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn clear(dir: &Path, keep: &[&Path]) -> io::Result<Evicted> {
+        evict(dir, 0, keep)
+    }
     use std::time::{Duration, Instant, SystemTime};
 
     use crate::media::load_media;
