@@ -1,0 +1,464 @@
+//! Looks for missing devices by name, once a second, on a thread of its own. It lists names
+//! only and opens nothing: whoever is told a device is back opens it.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+pub const WATCH_EVERY: Duration = Duration::from_secs(1);
+
+/// Each device as its name and id, as `unique_names` takes them.
+pub trait DeviceNames: Send + Sync {
+    fn outputs(&self) -> Vec<(String, Option<String>)>;
+    fn inputs(&self) -> Vec<(String, Option<String>)>;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Output,
+    Input,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Wanted {
+    pub outputs: Vec<String>,
+    pub inputs: Vec<String>,
+    /// Open on other slots: never given to a wanted name, so a twin is not taken for it.
+    pub outputs_in_use: Vec<String>,
+    pub inputs_in_use: Vec<String>,
+}
+
+impl Wanted {
+    fn is_empty(&self) -> bool {
+        self.outputs.is_empty() && self.inputs.is_empty()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Found {
+    pub kind: Kind,
+    pub wanted: String,
+    pub device: String,
+}
+
+struct State {
+    wanted: Wanted,
+    stop: bool,
+}
+
+struct Shared {
+    state: Mutex<State>,
+    wake: Condvar,
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+pub struct DeviceWatch {
+    shared: Arc<Shared>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl DeviceWatch {
+    /// A name found is told once and no longer looked for: `want` it again if it would not open.
+    pub fn start(
+        host: Arc<dyn DeviceNames>,
+        every: Duration,
+        found: impl FnMut(Found) + Send + 'static,
+    ) -> std::io::Result<DeviceWatch> {
+        let shared = Arc::new(Shared {
+            state: Mutex::new(State {
+                wanted: Wanted::default(),
+                stop: false,
+            }),
+            wake: Condvar::new(),
+        });
+        let thread = {
+            let shared = shared.clone();
+            std::thread::Builder::new()
+                .name("cuebo-devices".into())
+                .spawn(move || run(&shared, &*host, every, found))?
+        };
+        Ok(DeviceWatch {
+            shared,
+            thread: Some(thread),
+        })
+    }
+
+    /// A look already due keeps its time.
+    pub fn want(&self, wanted: Wanted) {
+        self.shared.lock().wanted = wanted;
+        self.shared.wake.notify_all();
+    }
+}
+
+impl Drop for DeviceWatch {
+    fn drop(&mut self) {
+        self.shared.lock().stop = true;
+        self.shared.wake.notify_all();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+fn run(shared: &Shared, host: &dyn DeviceNames, every: Duration, mut found: impl FnMut(Found)) {
+    let mut state = shared.lock();
+    loop {
+        while !state.stop && state.wanted.is_empty() {
+            state = shared.wake.wait(state).unwrap_or_else(|p| p.into_inner());
+        }
+        let due = Instant::now() + every;
+        loop {
+            let now = Instant::now();
+            if state.stop || now >= due {
+                break;
+            }
+            state = shared
+                .wake
+                .wait_timeout(state, due - now)
+                .unwrap_or_else(|p| p.into_inner())
+                .0;
+        }
+        if state.stop {
+            return;
+        }
+        let wanted = state.wanted.clone();
+        if wanted.is_empty() {
+            continue;
+        }
+        drop(state);
+        let mut back = Vec::new();
+        for (kind, names, in_use) in [
+            (Kind::Output, &wanted.outputs, &wanted.outputs_in_use),
+            (Kind::Input, &wanted.inputs, &wanted.inputs_in_use),
+        ] {
+            if names.is_empty() {
+                continue;
+            }
+            let listed = match kind {
+                Kind::Output => host.outputs(),
+                Kind::Input => host.inputs(),
+            };
+            back.extend(
+                matches(names, in_use, &listed)
+                    .into_iter()
+                    .map(|(wanted, device)| Found {
+                        kind,
+                        wanted,
+                        device,
+                    }),
+            );
+        }
+        state = shared.lock();
+        // Told devices count as in use until the next `want`, or a later look could give one
+        // to its twin's name before it is opened.
+        for item in &back {
+            let wanted = &mut state.wanted;
+            let (names, in_use) = match item.kind {
+                Kind::Output => (&mut wanted.outputs, &mut wanted.outputs_in_use),
+                Kind::Input => (&mut wanted.inputs, &mut wanted.inputs_in_use),
+            };
+            names.retain(|name| *name != item.wanted);
+            in_use.push(item.wanted.clone());
+        }
+        drop(state);
+        back.into_iter().for_each(&mut found);
+        state = shared.lock();
+    }
+}
+
+/// The base name and id a listed name was made from: "name (id)", "name #n", or both.
+fn parts(label: &str) -> (&str, Option<&str>) {
+    let label = match label.rsplit_once(" #") {
+        Some((rest, place)) if !place.is_empty() && place.bytes().all(|b| b.is_ascii_digit()) => {
+            rest
+        }
+        _ => label,
+    };
+    match label
+        .strip_suffix(')')
+        .and_then(|rest| rest.rsplit_once(" ("))
+    {
+        Some((base, id)) => (base, Some(id)),
+        None => (label, None),
+    }
+}
+
+/// Each name in `wanted` found among `listed`, with the name it is listed under now.
+///
+/// The same name first, then the same id under the same base name. Failing both, the one
+/// device of that base name whose id no other name holds: a second one leaves it unfound, and
+/// so does a device in use that cannot be told from it. A device goes to one name only.
+pub(crate) fn matches(
+    wanted: &[String],
+    in_use: &[String],
+    listed: &[(String, Option<String>)],
+) -> Vec<(String, String)> {
+    let labels = unique_names(listed);
+    let bases: Vec<&str> = listed.iter().map(|(name, _)| name.trim()).collect();
+    let ids: Vec<Option<&str>> = listed.iter().map(|(_, id)| id.as_deref()).collect();
+    let held: HashSet<&str> = wanted
+        .iter()
+        .chain(in_use)
+        .filter_map(|name| parts(name).1)
+        .collect();
+    let same_or_id = |name: &str, i: usize| {
+        let (base, id) = parts(name);
+        labels[i] == name || (id.is_some() && bases[i] == base && ids[i] == id)
+    };
+    let mut taken = vec![false; listed.len()];
+    let mut unplaced = HashSet::new();
+    for name in in_use {
+        match (0..listed.len()).find(|&i| same_or_id(name, i)) {
+            Some(at) => taken[at] = true,
+            None => {
+                unplaced.insert(parts(name).0);
+            }
+        }
+    }
+    let mut out: Vec<Option<usize>> = vec![None; wanted.len()];
+    let mut pass = |fits: &dyn Fn(&str, usize) -> bool, only: bool| {
+        for (index, name) in wanted.iter().enumerate() {
+            if out[index].is_some() {
+                continue;
+            }
+            let mut fitting = (0..listed.len()).filter(|&i| !taken[i] && fits(name, i));
+            let at = match (fitting.next(), fitting.next()) {
+                (Some(first), None) => Some(first),
+                (Some(first), Some(_)) if !only => Some(first),
+                _ => None,
+            };
+            if let Some(at) = at {
+                taken[at] = true;
+                out[index] = Some(at);
+            }
+        }
+    };
+    pass(&|name, i| labels[i] == name, false);
+    pass(
+        &|name, i| {
+            let (base, id) = parts(name);
+            id.is_some() && bases[i] == base && ids[i] == id
+        },
+        false,
+    );
+    pass(
+        &|name, i| {
+            let (base, own) = parts(name);
+            bases[i] == base
+                && !unplaced.contains(base)
+                && ids[i].is_none_or(|id| Some(id) == own || !held.contains(id))
+        },
+        true,
+    );
+    wanted
+        .iter()
+        .zip(out)
+        .filter_map(|(name, at)| Some((name.clone(), labels[at?].clone())))
+        .collect()
+}
+
+/// Names repeated in `devices` get the device's id, or failing that their place among the
+/// devices of that name, so `set_device` can tell them apart.
+pub(crate) fn unique_names(devices: &[(String, Option<String>)]) -> Vec<String> {
+    let count = |names: &[String], name: &str| names.iter().filter(|n| *n == name).count();
+    let trimmed: Vec<String> = devices
+        .iter()
+        .map(|(name, _)| name.trim().to_string())
+        .collect();
+    let mut seen = HashMap::<&str, usize>::new();
+    let with_ids: Vec<String> = devices
+        .iter()
+        .zip(&trimmed)
+        .map(|((_, id), name)| {
+            let place = seen.entry(name).and_modify(|n| *n += 1).or_insert(1);
+            match id {
+                _ if count(&trimmed, name) == 1 => name.clone(),
+                Some(id) => format!("{name} ({id})"),
+                None => format!("{name} #{place}"),
+            }
+        })
+        .collect();
+    let mut seen = HashMap::<&str, usize>::new();
+    with_ids
+        .iter()
+        .map(|name| {
+            let place = seen.entry(name).and_modify(|n| *n += 1).or_insert(1);
+            if count(&with_ids, name) == 1 {
+                name.clone()
+            } else {
+                format!("{name} #{place}")
+            }
+        })
+        .collect()
+}
+
+/// The default host's devices, read by name and id only.
+#[cfg(feature = "audio")]
+pub struct CpalNames;
+
+#[cfg(feature = "audio")]
+impl DeviceNames for CpalNames {
+    fn outputs(&self) -> Vec<(String, Option<String>)> {
+        use cpal::traits::HostTrait;
+        let host = cpal::default_host();
+        host.output_devices()
+            .map(|devices| devices.map(|d| named(&d)).collect())
+            .unwrap_or_default()
+    }
+
+    fn inputs(&self) -> Vec<(String, Option<String>)> {
+        use cpal::traits::HostTrait;
+        let host = cpal::default_host();
+        host.input_devices()
+            .map(|devices| devices.map(|d| named(&d)).collect())
+            .unwrap_or_default()
+    }
+}
+
+#[cfg(feature = "audio")]
+fn named(device: &cpal::Device) -> (String, Option<String>) {
+    (
+        crate::device::device_name(device),
+        crate::device::device_id(device),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn listed(devices: &[(&str, Option<&str>)]) -> Vec<(String, Option<String>)> {
+        devices
+            .iter()
+            .map(|(name, id)| (name.to_string(), id.map(str::to_string)))
+            .collect()
+    }
+
+    fn found(wanted: &[&str], devices: &[(&str, Option<&str>)]) -> Vec<(String, String)> {
+        found_beside(wanted, &[], devices)
+    }
+
+    fn found_beside(
+        wanted: &[&str],
+        in_use: &[&str],
+        devices: &[(&str, Option<&str>)],
+    ) -> Vec<(String, String)> {
+        let strings = |names: &[&str]| {
+            names
+                .iter()
+                .map(|name| name.to_string())
+                .collect::<Vec<_>>()
+        };
+        matches(&strings(wanted), &strings(in_use), &listed(devices))
+    }
+
+    fn pair(wanted: &str, device: &str) -> (String, String) {
+        (wanted.into(), device.into())
+    }
+
+    #[test]
+    fn parts_undo_the_suffixes_of_unique_names() {
+        assert_eq!(parts("USB Audio"), ("USB Audio", None));
+        assert_eq!(parts("USB Audio (hw:2)"), ("USB Audio", Some("hw:2")));
+        assert_eq!(parts("USB Audio #2"), ("USB Audio", None));
+        assert_eq!(parts("USB Audio (x) #2"), ("USB Audio", Some("x")));
+        assert_eq!(parts("Take #two"), ("Take #two", None));
+    }
+
+    #[test]
+    fn the_same_name_is_found_as_it_is() {
+        assert_eq!(found(&["A"], &[("B", None), ("A", None)]), [pair("A", "A")]);
+        assert!(found(&["A"], &[("B", None)]).is_empty());
+    }
+
+    #[test]
+    fn a_changed_suffix_finds_the_one_device_of_that_name() {
+        assert_eq!(
+            found(&["USB Audio (id1)"], &[("USB Audio", Some("id3"))]),
+            [pair("USB Audio (id1)", "USB Audio")]
+        );
+        assert_eq!(
+            found(
+                &["USB Audio (id1)"],
+                &[("Other", Some("id1")), ("USB Audio", Some("id3"))]
+            ),
+            [pair("USB Audio (id1)", "USB Audio")]
+        );
+        assert_eq!(
+            found(&["USB Audio #2"], &[("USB Audio", None)]),
+            [pair("USB Audio #2", "USB Audio")]
+        );
+    }
+
+    #[test]
+    fn two_devices_of_that_name_leave_it_unfound() {
+        let two = [("USB Audio", Some("id2")), ("USB Audio", Some("id3"))];
+        assert!(found(&["USB Audio (id1)"], &two).is_empty());
+        assert!(found(&["USB Audio"], &two).is_empty());
+        assert_eq!(
+            found(&["USB Audio (id2)"], &two),
+            [pair("USB Audio (id2)", "USB Audio (id2)")]
+        );
+    }
+
+    #[test]
+    fn a_device_still_there_answers_to_its_id_when_its_twin_is_gone() {
+        // Two alike were listed with ids; the one left now goes by the bare name.
+        let left = [("USB Audio", Some("id2"))];
+        assert_eq!(
+            found(&["USB Audio (id1)", "USB Audio (id2)"], &left),
+            [pair("USB Audio (id2)", "USB Audio")]
+        );
+        assert_eq!(
+            found(&["USB Audio (id2)", "USB Audio (id1)"], &left),
+            [pair("USB Audio (id2)", "USB Audio")]
+        );
+    }
+
+    #[test]
+    fn a_device_is_given_to_one_name_only() {
+        assert_eq!(
+            found(&["USB Audio", "USB Audio #2"], &[("USB Audio", None)]),
+            [pair("USB Audio", "USB Audio")]
+        );
+        assert_eq!(
+            found(
+                &["USB Audio", "USB Audio (id2)"],
+                &[("USB Audio", Some("id2"))]
+            ),
+            [pair("USB Audio", "USB Audio")]
+        );
+    }
+
+    #[test]
+    fn a_twin_used_by_another_slot_is_not_taken() {
+        // Slot 1 had "X (id1)", slot 2 still plays on "X (id2)", listed bare now that it is alone.
+        assert!(found_beside(&["X (id1)"], &["X (id2)"], &[("X", Some("id2"))]).is_empty());
+        // Without ids the twins were told apart by their place only.
+        assert!(found_beside(&["X #1"], &["X #2"], &[("X", None)]).is_empty());
+        assert!(found_beside(&["X #2"], &["X #1"], &[("X", None)]).is_empty());
+        // Slot 1's own device back beside it: each keeps its own.
+        let both = [("X", Some("id1")), ("X", Some("id2"))];
+        assert_eq!(
+            found_beside(&["X (id1)"], &["X (id2)"], &both),
+            [pair("X (id1)", "X (id1)")]
+        );
+        // Nothing else of that name in use: a changed id is still taken.
+        assert_eq!(
+            found_beside(
+                &["X (id1)"],
+                &["Other"],
+                &[("X", Some("id3")), ("Other", None)]
+            ),
+            [pair("X (id1)", "X")]
+        );
+    }
+}

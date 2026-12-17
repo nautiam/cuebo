@@ -5,6 +5,7 @@ pub mod chase;
 mod core;
 #[cfg(feature = "audio")]
 mod device;
+pub mod device_watch;
 mod engine;
 pub mod export;
 pub mod inputs;
