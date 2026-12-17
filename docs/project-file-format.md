@@ -4,8 +4,8 @@ A Cuebo project is one UTF-8 JSON file with the `.cuebo` extension. It holds tra
 cue types and cues. It does not hold audio: tracks point at audio files by path.
 
 The code that reads and writes it is the `cuebo-project` crate (`crates/project`). A
-complete example of the current version is `fixtures/project-v5.cuebo`; the version 1 to 4
-files ([`fixtures/project-v4.cuebo`](../fixtures/project-v4.cuebo) among them) are kept to test
+complete example of the current version is `fixtures/project-v6.cuebo`; the version 1 to 5
+files ([`fixtures/project-v5.cuebo`](../fixtures/project-v5.cuebo) among them) are kept to test
 that old files still open.
 
 ## Shape
@@ -13,7 +13,7 @@ that old files still open.
 ```json
 {
   "format": "cuebo-project",
-  "schemaVersion": 5,
+  "schemaVersion": 6,
   "tracks": [ … ],
   "cueTypes": [ … ],
   "cues": [ … ]
@@ -23,13 +23,14 @@ that old files still open.
 | Field | Type | Notes |
 |---|---|---|
 | `format` | string | Always `"cuebo-project"`. A file without it is not a Cuebo project. |
-| `schemaVersion` | whole number ≥ 1 | `5` today. See [Versions](#versions). |
+| `schemaVersion` | whole number ≥ 1 | `6` today. See [Versions](#versions). |
 | `tracks` | list of [track](#track) | In show order. |
 | `cueTypes` | list of [cue type](#cue-type) | In display order. |
 | `cues` | list of [cue](#cue) | |
 
 Every field is required, except the ones that may be `null` (`relativePath`, the three
 `media` slots, `number`, `fadeUp`, `fadeDown`, `endOfTrack`): leaving one of those out means `null`.
+`offsetSeconds` and `hidden` of a media reference may be left out too, and read as `0` and `false`.
 A missing required field makes the file invalid. Cuebo always writes every field.
 Fields Cuebo does not know are ignored when the file is read and are not written back.
 
@@ -41,8 +42,18 @@ Fields Cuebo does not know are ignored when the file is read and are not written
   "name": "Mở màn",
   "color": "#4C8DFF",
   "media": {
-    "main": { "relativePath": "audio/Mở màn.wav", "absolutePath": "/shows/demo/audio/Mở màn.wav" },
-    "aux1": null,
+    "main": {
+      "relativePath": "audio/Mở màn.wav",
+      "absolutePath": "/shows/demo/audio/Mở màn.wav",
+      "offsetSeconds": 0.0,
+      "hidden": false
+    },
+    "aux1": {
+      "relativePath": "video/Mở màn.mp4",
+      "absolutePath": "/shows/demo/video/Mở màn.mp4",
+      "offsetSeconds": -2.5,
+      "hidden": false
+    },
     "aux2": null
   },
   "frameRate": "30",
@@ -58,7 +69,7 @@ Fields Cuebo does not know are ignored when the file is read and are not written
 | `id` | string | Not empty, unique among tracks. The app writes UUIDs. |
 | `name` | string | |
 | `color` | string | `#RRGGBB`. |
-| `media` | object | Three slots: `main`, `aux1`, `aux2`. Each is `null` or a [media reference](#media-reference). The app uses `main` only. |
+| `media` | object | Three slots: `main`, `aux1`, `aux2`. Each is `null` or a [media reference](#media-reference). `main` is the music; `aux1` and `aux2` hold video. |
 | `frameRate` | string | `"24"`, `"25"`, `"29.97"` (drop-frame) or `"30"`. |
 | `offsetFrames` | whole number ≥ 0 | The timecode at the first sample of the audio, as a count of frames since `00:00:00:00` at the track's rate. Must be less than the frames in 24 hours. |
 | `preRollSeconds` | number | 0 to 3600. |
@@ -75,13 +86,20 @@ drop-frame, 2 592 000 at 30.
 ### Media reference
 
 ```json
-{ "relativePath": "audio/Mở màn.wav", "absolutePath": "/shows/demo/audio/Mở màn.wav" }
+{
+  "relativePath": "video/Mở màn.mp4",
+  "absolutePath": "/shows/demo/video/Mở màn.mp4",
+  "offsetSeconds": -2.5,
+  "hidden": false
+}
 ```
 
 | Field | Type | Notes |
 |---|---|---|
 | `relativePath` | string or `null` | The file as seen from the project file's folder, with `/` separators on every system. May start with `../`. `null` when the two share no root, such as different drives on Windows. |
 | `absolutePath` | string | The full path the file had when the project was last saved, in the spelling of the system that saved it. |
+| `offsetSeconds` | number | Where the video starts against the music, in seconds: positive starts it later, negative earlier. A finite number from −3600 to 3600; always `0` in `main`. Another value makes the file invalid. Added in version 6. |
+| `hidden` | boolean | The slot is hidden on the timeline. Always `false` in `main`. Added in version 6. |
 
 How Cuebo finds the file on opening a project:
 
@@ -194,6 +212,9 @@ one. An old build refuses a newer file outright, without trying to make sense of
 - **Version 5** adds `osc` to every cue type, and `osc` and `command` to every cue. A build
   that only knows version 4 would drop them when it saved, and with them every OSC message of
   the show; so a version 5 file is refused by such a build.
+- **Version 6** adds `offsetSeconds` and `hidden` to every media reference, for the video in
+  `aux1` and `aux2`. A build that only knows version 5 would drop them when it saved, and the
+  video would no longer line up with the music; so a version 6 file is refused by such a build.
 - **Version 3** adds `trigger` to every cue, for follow-on cues. Version 3 exists because a
   build that only knows version 2 would drop the field when it saved, and with it which
   cues follow which, so that moving a cue would no longer move its followers; a version 3
@@ -202,10 +223,11 @@ one. An old build refuses a newer file outright, without trying to make sense of
   build would drop the field when it saved, and with it the track's choice of what to do
   at its end; so a version 2 file is refused by a build that only knows version 1.
 
-A version 1 to 4 file opens as it is: a track without `endOfTrack`, or a cue without
+A version 1 to 5 file opens as it is: a track without `endOfTrack`, or a cue without
 `trigger`, reads as `null`, a track without `ltcChannels` reads as empty, and a cue type or cue
-without `osc` or `command` reads as empty text. Cuebo always saves the file as version 5, so an
-older project is upgraded the first time it is saved, with nothing else changed. There is no downgrade: open a version 5 file in an older Cuebo and it says *This project was made by a newer version of Cuebo.*
+without `osc` or `command` reads as empty text, and a media reference without `offsetSeconds` or
+`hidden` reads as `0` and `false`. Cuebo always saves the file as version 6, so an
+older project is upgraded the first time it is saved, with nothing else changed. There is no downgrade: open a version 6 file in an older Cuebo and it says *This project was made by a newer version of Cuebo.*
 
 ## Templates
 

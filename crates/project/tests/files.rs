@@ -41,13 +41,17 @@ fn invalid_reason(project: &Project) -> String {
     }
 }
 
-/// The version 1 fixture as a save writes it: version 5, every track with `endOfTrack` and
-/// `ltcChannels`, every cue type with `osc`, every cue with `trigger`, `osc` and `command`.
+/// The version 1 fixture as a save writes it: version 6, every media with `offsetSeconds` and
+/// `hidden`, every track with `endOfTrack` and `ltcChannels`, every cue type with `osc`, every
+/// cue with `trigger`, `osc` and `command`.
 fn fixture_as_saved() -> String {
-    let text = fixture_text().replace("\"schemaVersion\": 1", "\"schemaVersion\": 5");
+    let text = fixture_text().replace("\"schemaVersion\": 1", "\"schemaVersion\": 6");
     let mut out = String::new();
     for line in text.lines() {
         out.push_str(line);
+        if line.trim_start().starts_with("\"absolutePath\"") {
+            out.push_str(",\n          \"offsetSeconds\": 0.0,\n          \"hidden\": false");
+        }
         if line.trim_start().starts_with("\"preRollSeconds\"") {
             out.push_str(",\n      \"endOfTrack\": null,\n      \"ltcChannels\": []");
         }
@@ -106,6 +110,7 @@ fn media_resolves_relative_first_then_absolute() {
     let media = MediaRef {
         relative_path: Some("audio/a.wav".into()),
         absolute_path: text(&far),
+        ..MediaRef::default()
     };
 
     fs::create_dir_all(&project_dir).unwrap();
@@ -166,6 +171,7 @@ fn relative_path_written_on_windows_resolves_elsewhere() {
     let media = MediaRef {
         relative_path: Some("audio\\Mở màn.wav".into()),
         absolute_path: "C:\\Shows\\Demo\\audio\\Mở màn.wav".into(),
+        ..MediaRef::default()
     };
     assert_eq!(resolve_media(dir.path(), &media), Some(audio));
 }
@@ -179,6 +185,7 @@ fn save_rewrites_relative_paths_from_the_new_location() {
     project.tracks[0].media.main = Some(MediaRef {
         relative_path: None,
         absolute_path: text(&audio),
+        ..MediaRef::default()
     });
 
     let first = dir.path().join("show").join("a.cuebo");
@@ -242,6 +249,7 @@ fn unicode_names_round_trip_in_nfc_and_nfd() {
         let media = MediaRef {
             relative_path: Some(format!("audio/{in_project}")),
             absolute_path: "/nowhere/a.wav".into(),
+            ..MediaRef::default()
         };
         let found = resolve_media(dir.path(), &media).expect("media not found");
         assert!(found.exists());
@@ -282,11 +290,11 @@ fn other_json_is_not_a_project() {
 #[test]
 fn newer_schema_is_refused_with_its_number() {
     let (_dir, path) = show_dir();
-    let newer = fixture_text().replace("\"schemaVersion\": 1", "\"schemaVersion\": 6");
+    let newer = fixture_text().replace("\"schemaVersion\": 1", "\"schemaVersion\": 7");
     fs::write(&path, newer).unwrap();
     assert_eq!(
         load(&path).unwrap_err(),
-        ProjectError::NewerVersion { found: 6 }
+        ProjectError::NewerVersion { found: 7 }
     );
 }
 
@@ -454,6 +462,123 @@ fn a_relative_path_cannot_jump_to_a_drive() {
     let media = MediaRef {
         relative_path: Some("C:/Windows/win.ini".into()),
         absolute_path: "Z:\\nowhere\\a.wav".into(),
+        ..MediaRef::default()
     };
     assert_eq!(resolve_media(dir.path(), &media), None);
+}
+
+fn v6_fixture() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/project-v6.cuebo")
+}
+
+fn json_of(path: &Path) -> serde_json::Value {
+    serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+}
+
+#[test]
+fn a_v5_file_opens_with_offset_zero_and_shown() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/project-v5.cuebo");
+    assert_eq!(json_of(&path)["schemaVersion"], 5);
+    let project = load(&path).unwrap().project;
+    for track in &project.tracks {
+        for (_, media) in track.media.iter() {
+            if let Some(media) = media {
+                assert_eq!(media.offset_seconds, 0.0);
+                assert!(!media.hidden);
+            }
+        }
+    }
+}
+
+#[test]
+fn video_slots_survive_a_save_and_load() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("show.cuebo");
+    fs::copy(v6_fixture(), &path).unwrap();
+    let loaded = load(&path).unwrap();
+    let media = &loaded.project.tracks[0].media;
+    assert_eq!(media.aux1.as_ref().unwrap().offset_seconds, -2.5);
+    assert!(!media.aux1.as_ref().unwrap().hidden);
+    let aux2 = loaded.project.tracks[1].media.aux2.as_ref().unwrap();
+    assert!(aux2.hidden);
+    let slots: Vec<_> = loaded
+        .media
+        .iter()
+        .map(|m| (m.track_id.as_str(), m.slot))
+        .collect();
+    assert_eq!(
+        slots,
+        [
+            ("track-1", MediaSlot::Main),
+            ("track-1", MediaSlot::Aux1),
+            ("track-2", MediaSlot::Main),
+            ("track-2", MediaSlot::Aux2),
+            ("track-3", MediaSlot::Main),
+        ]
+    );
+
+    save(&path, &loaded.project).unwrap();
+    let mut saved = json_of(&path);
+    let mut fixture = json_of(&v6_fixture());
+    // Media that cannot be found keeps its paths; only the absolute ones depend on the folder.
+    for json in [&mut saved, &mut fixture] {
+        for track in json["tracks"].as_array_mut().unwrap() {
+            for media in track["media"].as_object_mut().unwrap().values_mut() {
+                if let Some(media) = media.as_object_mut() {
+                    media.remove("absolutePath");
+                }
+            }
+        }
+    }
+    assert_eq!(saved, fixture);
+    assert_eq!(load(&path).unwrap().project, loaded.project);
+}
+
+fn with_aux1_offset(offset: f64) -> Project {
+    let mut project = fixture_project();
+    project.tracks[0].media.aux1 = Some(MediaRef {
+        absolute_path: "/shows/video/a.mp4".into(),
+        offset_seconds: offset,
+        ..MediaRef::default()
+    });
+    project
+}
+
+#[test]
+fn an_offset_outside_an_hour_is_invalid() {
+    for offset in [3600.001, -3600.001, f64::NAN, f64::INFINITY] {
+        assert!(
+            invalid_reason(&with_aux1_offset(offset)).contains("offset"),
+            "{offset}"
+        );
+    }
+    for offset in [3600.0, -3600.0, 0.0, -2.5] {
+        assert_eq!(validate(&with_aux1_offset(offset)), Ok(()), "{offset}");
+    }
+
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("show.cuebo");
+    let text = fs::read_to_string(v6_fixture()).unwrap();
+    fs::write(
+        &path,
+        text.replace("\"offsetSeconds\": -2.5", "\"offsetSeconds\": 3600.001"),
+    )
+    .unwrap();
+    assert!(matches!(load(&path), Err(ProjectError::Invalid(_))));
+}
+
+#[test]
+fn main_with_an_offset_is_invalid() {
+    let mut project = fixture_project();
+    project.tracks[0]
+        .media
+        .main
+        .as_mut()
+        .unwrap()
+        .offset_seconds = 1.0;
+    assert!(invalid_reason(&project).contains("main"));
+
+    let mut project = fixture_project();
+    project.tracks[0].media.main.as_mut().unwrap().hidden = true;
+    assert!(invalid_reason(&project).contains("main"));
 }

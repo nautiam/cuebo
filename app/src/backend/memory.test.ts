@@ -8,7 +8,11 @@ const doc: ProjectDocument = {
       id: "t1",
       name: "Mở màn",
       color: "#4C8DFF",
-      media: { main: { relativePath: null, absolutePath: "/show/a.wav" }, aux1: null, aux2: null },
+      media: {
+        main: { relativePath: null, absolutePath: "/show/a.wav", offsetSeconds: 0, hidden: false },
+        aux1: null,
+        aux2: null,
+      },
       frameRate: "30",
       offsetFrames: 0,
       ltcChannels: [],

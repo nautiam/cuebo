@@ -1,10 +1,16 @@
 export type FrameRate = "24" | "25" | "29.97" | "30";
 export type Language = "en" | "vi";
 export type MediaSlot = "main" | "aux1" | "aux2";
+/** The slots that take video; `main` is always the music. */
+export type VideoSlot = Exclude<MediaSlot, "main">;
 
 export interface MediaRef {
   relativePath: string | null;
   absolutePath: string;
+  /** Positive starts the video later than the music. Always 0 in `main`. */
+  offsetSeconds: number;
+  /** Always false in `main`. */
+  hidden: boolean;
 }
 
 export interface Track {

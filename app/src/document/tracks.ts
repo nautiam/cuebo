@@ -8,7 +8,15 @@ import {
   timecodeFromFrameNumber,
 } from "../timecode/timecode";
 import { TRACK_COLORS } from "./defaults";
-import { type FrameRate, MAX_PRE_ROLL_SECONDS, type ProjectDocument, type Track } from "./model";
+import {
+  type FrameRate,
+  MAX_PRE_ROLL_SECONDS,
+  MAX_VIDEO_OFFSET_SECONDS,
+  type MediaRef,
+  type ProjectDocument,
+  type Track,
+  type VideoSlot,
+} from "./model";
 
 export interface NewTrackInput {
   name?: string;
@@ -29,9 +37,15 @@ export function trackNameFromPath(fileName: string): string {
   return dot > 0 ? fileName.slice(0, dot) : fileName;
 }
 
-function mediaRef(path: string | null) {
+function mediaRef(path: string | null, keep?: MediaRef | null): MediaRef | null {
+  if (path === null) return null;
   // The relative path is worked out when the project is saved, once its folder is known.
-  return path === null ? null : { relativePath: null, absolutePath: path };
+  return {
+    relativePath: null,
+    absolutePath: path,
+    offsetSeconds: keep?.offsetSeconds ?? 0,
+    hidden: keep?.hidden ?? false,
+  };
 }
 
 function updateTrack(
@@ -107,6 +121,58 @@ export function setTrackMedia(
     ...track,
     media: { ...track.media, main: mediaRef(mediaPath) },
   }));
+}
+
+/** A new file keeps the slot's offset and visibility, so relinking a moved video loses neither. */
+export function setVideoSlot(
+  doc: ProjectDocument,
+  id: string,
+  slot: VideoSlot,
+  path: string | null,
+): ProjectDocument {
+  const track = doc.tracks.find((candidate) => candidate.id === id);
+  const old = track?.media[slot] ?? null;
+  if (!track || (old?.absolutePath ?? null) === path) return doc;
+  return updateTrack(doc, id, (track) => ({
+    ...track,
+    media: { ...track.media, [slot]: mediaRef(path, old) },
+  }));
+}
+
+function updateVideo(
+  doc: ProjectDocument,
+  id: string,
+  slot: VideoSlot,
+  change: Partial<MediaRef>,
+): ProjectDocument {
+  const old = doc.tracks.find((track) => track.id === id)?.media[slot];
+  if (!old) return doc;
+  const next = { ...old, ...change };
+  if (next.offsetSeconds === old.offsetSeconds && next.hidden === old.hidden) return doc;
+  return updateTrack(doc, id, (track) => ({ ...track, media: { ...track.media, [slot]: next } }));
+}
+
+export function setVideoOffset(
+  doc: ProjectDocument,
+  id: string,
+  slot: VideoSlot,
+  seconds: number,
+): ProjectDocument {
+  if (!Number.isFinite(seconds)) return doc;
+  const offsetSeconds = Math.min(
+    MAX_VIDEO_OFFSET_SECONDS,
+    Math.max(-MAX_VIDEO_OFFSET_SECONDS, seconds),
+  );
+  return updateVideo(doc, id, slot, { offsetSeconds });
+}
+
+export function setVideoHidden(
+  doc: ProjectDocument,
+  id: string,
+  slot: VideoSlot,
+  hidden: boolean,
+): ProjectDocument {
+  return updateVideo(doc, id, slot, { hidden });
 }
 
 export function moveTrack(doc: ProjectDocument, id: string, toIndex: number): ProjectDocument {
