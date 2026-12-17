@@ -47,8 +47,9 @@
   box-shadow: inset 0 0 0 1px var(--chip);
 }
 
+/* Still clickable (Alt-click solos it too): the name stays above AA. */
 .cue-chip[data-dimmed] {
-  opacity: 0.35;
+  opacity: 0.6;
   cursor: default;
 }
 

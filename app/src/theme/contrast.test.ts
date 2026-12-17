@@ -1,0 +1,64 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { expect, test } from "vitest";
+
+const SRC = resolve(process.cwd(), "src");
+const css = (file: string) => readFileSync(resolve(SRC, file), "utf8");
+
+const tokens = new Map(
+  [...css("theme/tokens.css").matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6});/gi)].map(
+    ([, name = "", value = ""]) => [name, value],
+  ),
+);
+const token = (name: string) => {
+  const value = tokens.get(name);
+  if (!value) throw new Error(`no ${name} in tokens.css`);
+  return value;
+};
+
+const rgb = (hex: string) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+// `top` drawn at `opacity` over `under`, as the browser composes it.
+const over = (top: string, under: string, opacity: number) => {
+  const [a, b] = [rgb(top), rgb(under)];
+  return `#${a
+    .map((v, i) =>
+      Math.round(v * opacity + (b[i] ?? 0) * (1 - opacity))
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`;
+};
+const luminance = (hex: string) => {
+  const [r = 0, g = 0, b = 0] = rgb(hex).map((v) => {
+    const c = v / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+/** WCAG 2 contrast ratio. */
+const ratio = (a: string, b: string) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return ((hi ?? 0) + 0.05) / ((lo ?? 0) + 0.05);
+};
+
+test("the ratios are WCAG's", () => {
+  expect(ratio("#ffffff", "#000000")).toBeCloseTo(21, 5);
+  expect(ratio("#a8a49e", "#1c1c1b")).toBeCloseTo(6.88, 2);
+});
+
+test("body text and dim text are AA on the panel and on raised", () => {
+  for (const text of ["--text", "--text-body", "--text-dim"]) {
+    for (const under of ["--bg", "--panel", "--raised"]) {
+      expect(ratio(token(text), token(under)), `${text} on ${under}`).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+});
+
+test("a cue type dimmed by solo can still be clicked, so its name stays AA", () => {
+  const body = /\.cue-chip\[data-dimmed\]\s*\{([^}]*)\}/.exec(css("panels/cues.css"))?.[1] ?? "";
+  const opacity = Number(/opacity:\s*([\d.]+)/.exec(body)?.[1] ?? 1);
+  const panel = token("--panel");
+  const name = over(token("--text"), panel, opacity);
+  const chip = over(token("--raised"), panel, opacity);
+  expect(ratio(name, chip)).toBeGreaterThanOrEqual(4.5);
+});
