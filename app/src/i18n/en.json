@@ -334,7 +334,9 @@
       "slotUse": "Use slot {{n}}",
       "slotDevice": "Slot {{n}} device",
       "slotNone": "Choose a device",
-      "slotDelay": "Slot {{n}} LTC delay (ms)",
+      "slotMusic": "Play music",
+      "slotMusicOn": "Play music on slot {{n}}",
+      "slotDelay": "Slot {{n}} delay (ms)",
       "cache": "Long tracks",
       "cacheHint": "Music longer than 90 minutes is read once into a cache on disk, and plays from there. When the cache is full, the files played least recently go first; the loaded track and the next one are always kept.",
       "cacheCap": "Cache limit (GB)",
@@ -349,7 +351,8 @@
         "lostUnknown": "Not connected",
         "failed": "Could not open the device · Cuebo tries again every second",
         "none": "No device",
-        "same": "Same device as slot 1: set LTC on its channels"
+        "same": "Same device as slot 1: set LTC on its channels",
+        "behind": "The music is silent: this device cannot keep up with slot 1 · the LTC still plays"
       },
       "sources": {
         "mute": "Mute",
@@ -358,7 +361,8 @@
         "mono": "Track Audio Mono",
         "ltc": "LTC"
       },
-      "slotTaken": "{{name}} (used by slot {{n}})"
+      "slotTaken": "{{name}} (used by slot {{n}})",
+      "outputDelay": "Every output plays {{ms}} ms later so that slots 2 and 3 keep up."
     },
     "timecode": "Timecode",
     "timecodeOptions": {
@@ -641,6 +645,8 @@
     "ltcTitle": "Change the LTC device while playing?",
     "ltcBody": "The music is playing, and Show Mode is on. The timecode on this device may stop for a moment.",
     "ltcChange": "Change",
+    "slotMusicTitle": "Change the music on this device while playing?",
+    "slotMusicBody": "The music is playing, and Show Mode is on. The music on this device starts or stops at once.",
     "cancel": "Cancel",
     "locked": "Locked by Show Mode"
   },

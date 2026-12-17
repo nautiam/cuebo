@@ -10,6 +10,7 @@ export function ShowModeDialog() {
     turnOff: ["showMode.turnOffTitle", "showMode.turnOffBody", "showMode.turnOff"],
     quit: ["showMode.quitTitle", "showMode.quitBody", "showMode.quit"],
     ltc: ["showMode.ltcTitle", "showMode.ltcBody", "showMode.ltcChange"],
+    slotMusic: ["showMode.slotMusicTitle", "showMode.slotMusicBody", "showMode.ltcChange"],
   }[asking.kind] as [string, string, string];
   const [title, body, confirm] = texts;
   return (
