@@ -1,7 +1,7 @@
 //! The playback engine seen from the window: commands, events, and the settings it follows.
 
-use std::collections::BTreeMap;
-use std::net::Ipv4Addr;
+use std::collections::{BTreeMap, HashMap};
+use std::net::{Ipv4Addr, SocketAddrV4};
 use std::path::PathBuf;
 use std::sync::{mpsc, Arc, Mutex, OnceLock, PoisonError, RwLock};
 
@@ -9,13 +9,15 @@ use cuebo_engine::chase::{ChaseConfig, ChaseState, InputProblem, TimecodeSample,
 use cuebo_engine::{
     ArtnetConfig, ArtnetTarget, ChaseMode, ChaseSetup, DeviceInfo, Driver, EndAction, Engine,
     EngineEvent, EngineStatus, InProblem, InterfaceInfo, Levels, MtcConfig, OpenDevice,
-    OutputState, Problem, Status, TimecodeInStatus, TrackSpec, TransportState,
+    OscDestination, OscEvent, OscOutState, OscOutStatus, OutputState, Problem, Status,
+    TimecodeInStatus, TrackSpec, TransportState,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 use timecode::{FrameRate, Timecode};
 
 use crate::awake::Awake;
+use crate::osc_in::{self, OscIn, OscPayload, OutStatus};
 use crate::settings::{self, ArtnetMode, InMode, InSource, Settings, TimecodeIn};
 
 /// What the shell asks of the engine, so the settings logic can be tested on a fake one.
@@ -34,6 +36,8 @@ pub trait EngineControl: Send + Sync {
     fn seek(&self, seq: u64, position_samples: i64);
     fn set_return_to_start(&self, seq: u64, enabled: bool);
     fn set_next(&self, next: Option<TrackSpec>, end: EndAction);
+    fn set_osc(&self, enabled: bool, muted: bool, destinations: Vec<OscDestination>);
+    fn set_osc_events(&self, track_id: &str, events: Vec<OscEvent>);
     fn set_timecode_in(&self, setup: Option<ChaseSetup>);
     fn set_chase(&self, config: ChaseConfig, mode: ChaseMode);
     fn close_timecode_in(&self);
@@ -84,6 +88,12 @@ impl EngineControl for Engine {
     fn set_next(&self, next: Option<TrackSpec>, end: EndAction) {
         Engine::set_next(self, next, end);
     }
+    fn set_osc(&self, enabled: bool, muted: bool, destinations: Vec<OscDestination>) {
+        Engine::set_osc(self, enabled, muted, destinations)
+    }
+    fn set_osc_events(&self, track_id: &str, events: Vec<OscEvent>) {
+        Engine::set_osc_events(self, track_id, events)
+    }
     fn set_timecode_in(&self, setup: Option<ChaseSetup>) {
         Engine::set_timecode_in(self, setup);
     }
@@ -99,6 +109,123 @@ impl EngineControl for Engine {
     fn set_tracks(&self, tracks: Vec<TrackSpec>) {
         Engine::set_tracks(self, tracks);
     }
+}
+
+/// One OSC message of a track, as the window writes it.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct OscEventText {
+    /// In samples of the track.
+    pub sample: i64,
+    /// The destination by its place in the settings; a `[name]` in the text wins.
+    pub dest: usize,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct OscEventsPayload {
+    pub refused: usize,
+}
+
+/// The destinations of the settings, in order, each with its place in the engine's list.
+/// `None`: it could not be given to the engine (no such interface, or a host that is not an
+/// IPv4 address), and it shows as failed.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct OscPlaces(Vec<(String, Option<u8>)>);
+
+#[derive(Clone, Debug, PartialEq)]
+struct OscOut {
+    enabled: bool,
+    muted: bool,
+    destinations: Vec<OscDestination>,
+    places: OscPlaces,
+}
+
+fn osc_out_of(settings: &Settings, address_of: &dyn Fn(&str) -> Option<Ipv4Addr>) -> OscOut {
+    let osc = &settings.osc;
+    let mut destinations = Vec::new();
+    let mut places = Vec::new();
+    for one in &osc.destinations {
+        let host = settings::destination_address(&one.host);
+        let interface = match &one.interface {
+            None => Some(None),
+            Some(name) => address_of(name).map(Some),
+        };
+        let place = match (host, interface) {
+            (Some(host), Some(interface)) => {
+                destinations.push(OscDestination {
+                    target: SocketAddrV4::new(host, one.port),
+                    interface,
+                    offset_ms: one.offset_ms,
+                });
+                u8::try_from(destinations.len() - 1).ok()
+            }
+            _ => None,
+        };
+        places.push((one.name.clone(), place));
+    }
+    OscOut {
+        enabled: osc.send,
+        muted: osc.muted,
+        destinations,
+        places: OscPlaces(places),
+    }
+}
+
+/// The engine's messages for one track, and how many cells could not be sent.
+fn osc_events_of(texts: &[OscEventText], places: &OscPlaces) -> (Vec<OscEvent>, usize) {
+    let mut events = Vec::new();
+    let mut refused = 0;
+    for one in texts {
+        let Ok((name, message)) = cuebo_osc::parse_cell(&one.text) else {
+            refused += 1;
+            continue;
+        };
+        let place = match &name {
+            Some(name) => places
+                .0
+                .iter()
+                .find(|(own, _)| own.eq_ignore_ascii_case(name)),
+            None => places.0.get(one.dest),
+        };
+        let Some((_, place)) = place else {
+            refused += 1;
+            continue;
+        };
+        let mut bytes = Vec::new();
+        if cuebo_osc::encode(&message, &mut bytes).is_err() {
+            refused += 1;
+            continue;
+        }
+        // A destination that could not be opened shows as failed; its cells are not refused.
+        if let Some(dest) = place {
+            events.push(OscEvent {
+                sample: one.sample,
+                dest: *dest,
+                bytes,
+            });
+        }
+    }
+    (events, refused)
+}
+
+fn out_status(places: &OscPlaces, engine: &[OscOutStatus]) -> Vec<OutStatus> {
+    (places.0.iter())
+        .map(|(name, place)| {
+            let status = place.and_then(|place| engine.get(usize::from(place)));
+            let state = match (place, status.map(|status| status.state)) {
+                (None, _) => "failed",
+                (_, Some(OscOutState::Sending)) => "sending",
+                (_, Some(OscOutState::Failed)) => "failed",
+                _ => "off",
+            };
+            OutStatus {
+                name: name.clone(),
+                state,
+                sent: status.map_or(0, |status| status.sent),
+                missed: status.map_or(0, |status| status.missed),
+            }
+        })
+        .collect()
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -140,6 +267,9 @@ pub struct StatusPayload {
     pub mtc: OutputPayload,
     pub artnet: OutputPayload,
     pub virtual_midi: bool,
+    /// Only the shell knows it: the engine's own status has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub osc: Option<OscPayload>,
     pub timecode_in: TimecodeInPayload,
 }
 
@@ -325,6 +455,7 @@ pub fn status_payload(status: &EngineStatus) -> StatusPayload {
         mtc: output_payload(&status.mtc),
         artnet: output_payload(&status.artnet),
         virtual_midi: status.virtual_midi,
+        osc: None,
         timecode_in: timecode_in_payload(status.timecode_in.as_ref()),
     }
 }
@@ -516,6 +647,16 @@ pub struct AudioHost {
     awake: Mutex<(bool, mpsc::Sender<bool>)>,
     emit_status: OnceLock<Box<dyn Fn(StatusPayload) + Send + Sync>>,
     open_input: Opener,
+    osc_in: OscIn,
+    osc_out: Mutex<HeldOsc>,
+}
+
+/// What OSC out was last given, and the text of each track's messages to read again when the
+/// destinations change.
+#[derive(Default)]
+struct HeldOsc {
+    given: Option<OscOut>,
+    texts: HashMap<String, Vec<OscEventText>>,
 }
 
 #[derive(Default)]
@@ -547,8 +688,42 @@ impl AudioHost {
             artnet_problem: Mutex::new(None),
             awake: Mutex::new((false, tell)),
             emit_status: OnceLock::new(),
+            osc_in: OscIn::default(),
+            osc_out: Mutex::default(),
             open_input: Box::new(open_input),
         }
+    }
+
+    /// Replaces the messages of one track; gives how many cells were refused.
+    pub fn set_osc_events(&self, track_id: &str, texts: Vec<OscEventText>) -> usize {
+        let mut out = lock(&self.osc_out);
+        let places = out
+            .given
+            .as_ref()
+            .map(|osc| osc.places.clone())
+            .unwrap_or_default();
+        let (events, refused) = osc_events_of(&texts, &places);
+        out.texts.insert(track_id.to_string(), texts);
+        if let Some(engine) = self.engine() {
+            engine.set_osc_events(track_id, events);
+        }
+        refused
+    }
+
+    fn set_osc_out(&self, engine: &dyn EngineControl, osc: OscOut) {
+        let mut out = lock(&self.osc_out);
+        let moved = out.given.as_ref().map(|old| &old.places) != Some(&osc.places);
+        engine.set_osc(osc.enabled, osc.muted, osc.destinations.clone());
+        if moved {
+            for (track_id, texts) in &out.texts {
+                engine.set_osc_events(track_id, osc_events_of(texts, &osc.places).0);
+            }
+        }
+        out.given = Some(osc);
+    }
+
+    pub fn osc_in(&self) -> &OscIn {
+        &self.osc_in
     }
 
     fn engine(&self) -> Option<Arc<dyn EngineControl>> {
@@ -579,6 +754,11 @@ impl AudioHost {
                 message: Some(why),
             };
         }
+        let mut osc = self.osc_in.payload();
+        if let Some(out) = &lock(&self.osc_out).given {
+            osc.out = out_status(&out.places, &status.osc);
+        }
+        payload.osc = Some(osc);
         payload
     }
 
@@ -648,6 +828,7 @@ impl AudioHost {
 
     /// Stops the engine, so no sound thread outlives the window.
     pub fn shutdown(&self) {
+        self.osc_in.stop();
         let engine = self
             .engine
             .write()
@@ -674,6 +855,7 @@ fn stopped_status() -> &'static EngineStatus {
         artnet: OutputState::Off,
         virtual_midi: false,
         timecode_in: None,
+        osc: Vec::new(),
     })
 }
 
@@ -683,6 +865,8 @@ pub fn apply(host: &AudioHost, before: Option<&Settings>, after: &Settings) {
         return;
     };
     let output = &after.audio_output;
+    host.osc_in
+        .apply(&after.osc.listen, &osc_in::interface_address);
     let device_changed = before.map(|b| &b.audio_output.device) != Some(&output.device);
     let routes_changed = before.map(|b| &b.audio_output.routes) != Some(&output.routes);
     if routes_changed {
@@ -709,6 +893,15 @@ pub fn apply(host: &AudioHost, before: Option<&Settings>, after: &Settings) {
     if before.map(artnet_of) != Some((artnet.clone(), problem.clone())) || failed(&status.artnet) {
         engine.set_artnet(artnet);
         host.set_artnet_problem(problem);
+    }
+    let osc = osc_out_of(after, &osc_in::interface_address);
+    let osc_failed = status
+        .osc
+        .iter()
+        .any(|out| out.state == OscOutState::Failed)
+        || osc.places.0.iter().any(|(_, place)| place.is_none());
+    if lock(&host.osc_out).given.as_ref() != Some(&osc) || osc_failed {
+        host.set_osc_out(engine.as_ref(), osc);
     }
     // Only a change of this section touches the input: a retry of an unopened one would chase
     // again from a saved Chase the user has since stopped.
@@ -763,6 +956,18 @@ pub fn start(app: &AppHandle, settings: Settings) {
     host.on_status_change(Box::new(move |payload| {
         let _ = emitter.emit("engine://status", payload);
     }));
+    let told = app.clone();
+    let heard = app.clone();
+    host.osc_in().connect(
+        Box::new(move |command| {
+            let _ = heard.emit("osc://command", command);
+        }),
+        Box::new(move || {
+            if let Some(host) = told.try_state::<AudioHost>() {
+                let _ = told.emit("engine://status", host.status());
+            }
+        }),
+    );
     app.manage(host);
     let starting = app.clone();
     // Opening the device takes a moment; the window does not wait for it.
@@ -825,6 +1030,17 @@ pub fn network_interfaces() -> Vec<NetworkInterfacePayload> {
         .into_iter()
         .map(interface_payload)
         .collect()
+}
+
+#[tauri::command]
+pub fn osc_set_events(
+    host: State<'_, AudioHost>,
+    track_id: String,
+    events: Vec<OscEventText>,
+) -> OscEventsPayload {
+    OscEventsPayload {
+        refused: host.set_osc_events(&track_id, events),
+    }
 }
 
 #[tauri::command]
@@ -896,6 +1112,8 @@ mod tests {
         routings: Mutex<Vec<Vec<cuebo_engine::ChannelSource>>>,
         artnet: Mutex<Vec<ArtnetConfig>>,
         nexts: Mutex<Vec<(Option<TrackSpec>, EndAction)>>,
+        osc: Mutex<Vec<(bool, bool, Vec<OscDestination>)>>,
+        osc_events: Mutex<Vec<(String, Vec<OscEvent>)>>,
         inputs: Mutex<Inputs>,
         /// The open source, kept as the engine keeps it.
         held: Mutex<Option<Box<dyn TimecodeSource>>>,
@@ -938,6 +1156,7 @@ mod tests {
                 artnet: OutputState::Off,
                 virtual_midi: true,
                 timecode_in: None,
+                osc: Vec::new(),
             })
         }
         fn set_device(&self, _: Option<&str>) {
@@ -965,6 +1184,12 @@ mod tests {
         fn set_next(&self, next: Option<TrackSpec>, end: EndAction) {
             lock(&self.nexts).push((next, end));
         }
+        fn set_osc(&self, enabled: bool, muted: bool, destinations: Vec<OscDestination>) {
+            lock(&self.osc).push((enabled, muted, destinations));
+        }
+        fn set_osc_events(&self, track_id: &str, events: Vec<OscEvent>) {
+            lock(&self.osc_events).push((track_id.into(), events));
+        }
         fn set_timecode_in(&self, setup: Option<ChaseSetup>) {
             self.call("set_timecode_in");
             let (record, source) = match setup {
@@ -990,6 +1215,176 @@ mod tests {
         fn set_tracks(&self, tracks: Vec<TrackSpec>) {
             lock(&self.tracks).push(tracks);
         }
+    }
+
+    fn osc_settings(destinations: serde_json::Value) -> Settings {
+        let mut settings = Settings::default();
+        settings.osc.send = true;
+        settings.osc.destinations = serde_json::from_value(destinations).unwrap();
+        settings
+    }
+
+    fn qlab_and_lights() -> Settings {
+        osc_settings(json!([
+            { "name": "QLab", "host": "10.0.0.2", "port": 53000 },
+            { "name": "Lights", "host": "localhost", "port": 8001, "offsetMs": -40 },
+        ]))
+    }
+
+    fn text(sample: i64, dest: usize, text: &str) -> OscEventText {
+        OscEventText {
+            sample,
+            dest,
+            text: text.into(),
+        }
+    }
+
+    fn bytes(address: &str, args: Vec<cuebo_osc::Arg>) -> Vec<u8> {
+        let mut out = Vec::new();
+        let message = cuebo_osc::Message {
+            address: address.into(),
+            args,
+        };
+        cuebo_osc::encode(&message, &mut out).unwrap();
+        out
+    }
+
+    #[test]
+    fn the_destinations_go_to_the_engine_in_their_order() {
+        let (host, fake) = host();
+        host.apply_initial(qlab_and_lights());
+        let osc = lock(&fake.osc).clone();
+        assert_eq!(osc.len(), 1);
+        let (enabled, muted, destinations) = &osc[0];
+        assert!(*enabled && !*muted);
+        assert_eq!(
+            destinations,
+            &[
+                OscDestination {
+                    target: "10.0.0.2:53000".parse().unwrap(),
+                    interface: None,
+                    offset_ms: 0,
+                },
+                OscDestination {
+                    target: "127.0.0.1:8001".parse().unwrap(),
+                    interface: None,
+                    offset_ms: -40,
+                },
+            ]
+        );
+        // Saving the same settings again leaves what is being sent alone.
+        host.apply_saved(&qlab_and_lights());
+        assert_eq!(lock(&fake.osc).len(), 1);
+    }
+
+    #[test]
+    fn osc_events_are_encoded_and_bad_cells_counted() {
+        let (host, fake) = host();
+        host.apply_initial(qlab_and_lights());
+        let refused = host.set_osc_events(
+            "t1",
+            vec![
+                text(100, 0, "/go 1"),
+                text(200, 0, "[lights] /cue \"a b\""),
+                text(300, 1, "/go 1,5"),
+                text(400, 0, "[Sound] /go"),
+                text(500, 7, "/go"),
+                text(600, 0, ""),
+            ],
+        );
+        assert_eq!(refused, 4);
+        let events = lock(&fake.osc_events).clone();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].0, "t1");
+        assert_eq!(
+            events[0].1,
+            [
+                OscEvent {
+                    sample: 100,
+                    dest: 0,
+                    bytes: bytes("/go", vec![cuebo_osc::Arg::Int(1)]),
+                },
+                OscEvent {
+                    sample: 200,
+                    dest: 1,
+                    bytes: bytes("/cue", vec![cuebo_osc::Arg::Str("a b".into())]),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn new_destinations_send_the_held_messages_again_with_their_places() {
+        let (host, fake) = host();
+        host.apply_initial(qlab_and_lights());
+        host.set_osc_events("t1", vec![text(100, 1, "/go"), text(200, 0, "[QLab] /go")]);
+        // Lights moved to the front.
+        let swapped = osc_settings(json!([
+            { "name": "Lights", "host": "localhost", "port": 8001 },
+            { "name": "QLab", "host": "10.0.0.2", "port": 53000 },
+        ]));
+        host.apply_saved(&swapped);
+        let events = lock(&fake.osc_events).clone();
+        assert_eq!(events.len(), 2);
+        let dests: Vec<u8> = events[1].1.iter().map(|event| event.dest).collect();
+        assert_eq!(dests, [1, 1]);
+    }
+
+    #[test]
+    fn a_destination_on_a_missing_interface_is_failed_and_the_others_keep_their_place() {
+        let (host, fake) = host();
+        let settings = osc_settings(json!([
+            { "name": "Far", "host": "10.0.0.9", "port": 9000, "interface": "eth-gone" },
+            { "name": "Near", "host": "127.0.0.1", "port": 9001 },
+        ]));
+        host.apply_initial(settings);
+        let destinations = lock(&fake.osc)[0].2.clone();
+        assert_eq!(destinations.len(), 1);
+        assert_eq!(destinations[0].target, "127.0.0.1:9001".parse().unwrap());
+        let refused = host.set_osc_events("t", vec![text(1, 0, "/far"), text(2, 1, "/near")]);
+        assert_eq!(refused, 0);
+        let events = lock(&fake.osc_events)[0].1.clone();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].dest, 0);
+        *lock(&fake.status) = Some(EngineStatus {
+            osc: vec![OscOutStatus {
+                state: OscOutState::Sending,
+                sent: 3,
+                missed: 1,
+            }],
+            ..fake.status()
+        });
+        let out = host.status().osc.unwrap().out;
+        let json = serde_json::to_value(&out).unwrap();
+        assert_eq!(
+            json,
+            json!([
+                { "name": "Far", "state": "failed", "sent": 0, "missed": 0 },
+                { "name": "Near", "state": "sending", "sent": 3, "missed": 1 },
+            ])
+        );
+    }
+
+    #[test]
+    fn osc_off_shows_each_destination_off() {
+        let (host, fake) = host();
+        let mut settings = qlab_and_lights();
+        settings.osc.send = false;
+        host.apply_initial(settings);
+        assert!(!lock(&fake.osc)[0].0);
+        *lock(&fake.status) = Some(EngineStatus {
+            osc: vec![
+                OscOutStatus {
+                    state: OscOutState::Off,
+                    sent: 0,
+                    missed: 0,
+                };
+                2
+            ],
+            ..fake.status()
+        });
+        let out = host.status().osc.unwrap().out;
+        assert!(out.iter().all(|one| one.state == "off"), "{out:?}");
     }
 
     fn host() -> (AudioHost, Arc<Fake>) {
@@ -1134,6 +1529,7 @@ mod tests {
             artnet: OutputState::Failed("no route".into()),
             virtual_midi: true,
             timecode_in: None,
+            osc: Vec::new(),
         };
         let value = serde_json::to_value(status_payload(&status)).unwrap();
         assert_eq!(value["device"], json!(null));
@@ -1177,6 +1573,7 @@ mod tests {
                 artnet: OutputState::Off,
                 virtual_midi: false,
                 timecode_in: None,
+                osc: Vec::new(),
             };
             let problem = status_payload(&status).problem.unwrap();
             (problem.code, problem.message)

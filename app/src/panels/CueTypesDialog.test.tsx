@@ -28,6 +28,8 @@ function withCues(doc: ProjectDocument, typeIndex: number, count: number): Proje
     fadeToNext: false,
     note: "",
     trigger: null,
+    osc: "",
+    command: "",
   }));
   return { ...doc, cues };
 }
@@ -190,4 +192,42 @@ test("Tab stays inside the open dialog", async () => {
   expect(document.activeElement).toBe(done);
   await user.tab();
   expect(document.activeElement).toBe(first);
+});
+
+test("a type has a default OSC message, saved as one step and read like a cue's", async () => {
+  const { user, dialog } = await openDialog();
+  const input = within(row(dialog, "Lighting")).getByRole("textbox", {
+    name: "Default OSC of Lighting",
+  }) as HTMLInputElement;
+  expect(input.value).toBe("");
+  const before = steps();
+  await user.type(input, "/type/go 1");
+  await user.tab();
+  expect(types()[0]?.osc).toBe("/type/go 1");
+  expect(steps()).toBe(before + 1);
+  expect(input.getAttribute("aria-invalid")).toBeNull();
+  await user.clear(input);
+  await user.type(input, "go");
+  await user.tab();
+  // What does not read is kept, shown red with the reason, and sent by no cue.
+  expect(types()[0]?.osc).toBe("go");
+  expect(input.getAttribute("aria-invalid")).toBe("true");
+  expect(
+    within(row(dialog, "Lighting")).getByText("Character 1: the address must start with /"),
+  ).toBeTruthy();
+  act(() => useDocument.getState().undo());
+  expect(types()[0]?.osc).toBe("/type/go 1");
+});
+
+test("a default OSC message of more than 512 characters is refused with the reason", async () => {
+  const { dialog } = await openDialog();
+  const input = within(row(dialog, "Sound")).getByRole("textbox", {
+    name: "Default OSC of Sound",
+  }) as HTMLInputElement;
+  fireEvent.change(input, { target: { value: `/a ${"x".repeat(600)}` } });
+  fireEvent.blur(input);
+  expect(types()[1]?.osc).toBe("");
+  expect(within(row(dialog, "Sound")).getByRole("alert").textContent).toBe(
+    "512 characters at most",
+  );
 });

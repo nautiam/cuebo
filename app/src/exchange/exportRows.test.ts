@@ -31,7 +31,17 @@ const all = (
 test("the first row is the header", () => {
   const doc = build(["A"], () => []);
   expect(exportRows(doc, ids(doc), types(doc))).toEqual([[...EXPORT_HEADER]]);
-  expect(EXPORT_HEADER).toEqual(["Track", "Time", "Cue", "Type", "Label", "Fade", "Note"]);
+  expect(EXPORT_HEADER).toEqual([
+    "Track",
+    "Time",
+    "Cue",
+    "Type",
+    "Label",
+    "Fade",
+    "Note",
+    "OSC",
+    "COMMAND",
+  ]);
 });
 
 test("rows carry track name, offset timecode, number, type, label, fade text and note", () => {
@@ -42,6 +52,8 @@ test("rows carry track name, offset timecode, number, type, label, fade text and
       fadeUp: 1,
       fadeDown: 2,
       note: "check",
+      osc: '/cue/1/start "x, y"',
+      command: "go 5",
     }),
   ]);
   const [track] = doc.tracks;
@@ -54,6 +66,8 @@ test("rows carry track name, offset timecode, number, type, label, fade text and
     "Đèn mở màn",
     "1/2",
     "check",
+    '/cue/1/start "x, y"',
+    "go 5",
   ]);
 });
 
@@ -191,9 +205,23 @@ test.each(sources)(
   "what is exported imports back as the same cues ($format)",
   async ({ format, delimiter }) => {
     const doc = build(["Mở màn", "Second"], (d) => [
-      cueOf(d, "a", 0, 0, { label: 'Đèn "mở", màn' }, 0),
+      cueOf(
+        d,
+        "a",
+        0,
+        0,
+        { label: 'Đèn "mở", màn', osc: '/a "x, \\"y\\"" 1.5', command: "go, 5" },
+        0,
+      ),
       cueOf(d, "b", 1799, 1, { label: "Tiếng nổ", number: "12.5", fadeUp: 1, fadeDown: 2 }, 0),
-      cueOf(d, "c", 2500, 0, { fadeToNext: true, note: "ghi chú, có dấu phẩy" }, 0),
+      cueOf(
+        d,
+        "c",
+        2500,
+        0,
+        { fadeToNext: true, note: "ghi chú, có dấu phẩy", osc: " /spaced ", command: "tab\there" },
+        0,
+      ),
       cueOf(d, "d", 77, 1, { label: "other track" }, 1),
     ]);
     const [track] = doc.tracks;
@@ -241,6 +269,8 @@ test.each(sources)(
         cue.fadeDown,
         cue.fadeToNext,
         cue.note,
+        cue.osc,
+        cue.command,
       ]),
     ).toEqual(
       doc.cues
@@ -255,6 +285,8 @@ test.each(sources)(
           cue.fadeDown,
           cue.fadeToNext,
           cue.note,
+          cue.osc,
+          cue.command,
         ]),
     );
   },

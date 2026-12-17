@@ -1,6 +1,8 @@
 import { useTranslation } from "react-i18next";
 import "./App.css";
 import { beginEdit } from "./cues/session";
+import { useOscCommands } from "./osc/commands";
+import { useOscSync } from "./osc/sync";
 import { CueList } from "./panels/CueList";
 import { CueTypeBar } from "./panels/CueTypeBar";
 import { CueTypesDialog } from "./panels/CueTypesDialog";
@@ -47,6 +49,8 @@ function PlayingTimeline() {
 function Shell() {
   const { t } = useTranslation();
   useTransportSync();
+  useOscSync();
+  useOscCommands();
   const share = useSettings((state) => state.settings.layout.timelineShare);
   return (
     <div className="shell" style={shareStyle(share)}>

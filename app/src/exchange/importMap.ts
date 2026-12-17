@@ -2,6 +2,7 @@ import type { Cue, CueType, FrameRate, ProjectDocument } from "../backend/port";
 import { addCues, type NewCue } from "../document/cues";
 import { parseCueNumber, parseFade } from "../document/cueText";
 import { addCueType, checkNameAmong, findCueTypeByName } from "../document/cueTypes";
+import { fitsCell } from "../osc/syntax";
 import {
   exactFps,
   frameNumberFromTimecode,
@@ -9,7 +10,8 @@ import {
   parseTimecode,
 } from "../timecode/timecode";
 
-export type ImportField = "time" | "label" | "number" | "fade" | "note" | "type";
+export type ImportField =
+  "time" | "label" | "number" | "fade" | "note" | "type" | "osc" | "command";
 
 export interface ImportMapping {
   header: boolean;
@@ -54,6 +56,8 @@ const NAMES: Record<ImportField, string[]> = {
   fade: ["fade", "fade time"],
   note: ["note", "notes", "info", "comment"],
   type: ["type", "cue type"],
+  osc: ["osc", "osc message"],
+  command: ["command"],
 };
 const FIELDS = Object.keys(NAMES) as ImportField[];
 const SECONDS = /^\d+(?:[.,]\d+)?$/;
@@ -166,6 +170,12 @@ export function mapRows(
     const column = mapping.columns[field];
     return column === undefined ? "" : (row[column] ?? "").trim();
   };
+  // A message is kept as written: its spaces can be part of it. One too long to be a cell is not.
+  const text = (row: string[], field: ImportField): string => {
+    const column = mapping.columns[field];
+    const value = column === undefined ? "" : (row[column] ?? "");
+    return fitsCell(value) ? value : "";
+  };
 
   for (const row of mapping.header ? rows.slice(1) : rows) {
     if (row.every((text) => text.trim() === "")) continue;
@@ -234,6 +244,8 @@ export function mapRows(
       fadeUp: fade.ok ? fade.value.fadeUp : null,
       fadeDown: fade.ok ? fade.value.fadeDown : null,
       fadeToNext: fade.ok ? fade.value.fadeToNext : false,
+      osc: text(row, "osc"),
+      command: text(row, "command"),
     });
   }
   return result;

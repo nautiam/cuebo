@@ -8,6 +8,31 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Added
 
+**OSC** (2026-12-17)
+
+- **OSC** and **COMMAND**, two columns of the cue list, off at first: Settings > Cues turns
+  them on. A cell is edited in place. OSC holds one message, such as `[QLab] /cue/12/go` or
+  `/light 1 0.5 "two words"`; a message that does not read has a red edge and says where and
+  why. COMMAND is free text for the receiving console, and Cuebo does not run it.
+- Names in braces in a message are replaced by the cue's own: `{CueID}`, `{CueType}`,
+  `{CueLabel}`, `{Command}`, `{Note}`, `{PositionSeconds}`, `{PositionHHMMSSFF}`, `{Fade}` and
+  `{OutFade}`. A text from a cue always stays one argument, whatever quotes it holds.
+- **Default OSC** for each cue type, in the Cue Types dialog: sent by the cues of the type that
+  have no message of their own.
+- **Settings > OSC**: **Send OSC** (off at first) and up to five destinations, each with a
+  name, an IPv4 address, a port, a network interface and an **Offset (ms)**; **Listen for
+  commands** (off at first) with the interface (this computer only at first), the port (8000)
+  and **Allowed senders**. A destination cannot be the address Cuebo listens on. Each part shows
+  its state and its counts.
+- **Mute OSC** on the bottom bar, next to Mute LTC; it works in Show Mode. Show Mode locks the
+  two cells, the destinations, the interface, the port and the switches.
+- Commands over OSC: play, pause, stop, play or pause, go to a time, the next and previous cue,
+  go to a cue by its number or its label, select a track by its number or its name, the next and
+  previous track, and stop chasing, all under `/cuebo/`. None of them changes the project.
+- Opening a project that holds OSC messages, with **Send OSC** on, says where they would go.
+  The destinations are in the settings of the computer, never in the project file.
+- The CSV file of the cues has two more columns, OSC and COMMAND, and the import takes them.
+
 **Timecode in and Chase** (2026-12-17)
 
 - Cuebo can listen to timecode from another machine, one source at a time: LTC from an audio

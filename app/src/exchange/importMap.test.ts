@@ -48,6 +48,8 @@ const placed = (over: Partial<Cue> = {}): Cue => ({
   fadeToNext: false,
   note: "",
   trigger: null,
+  osc: "",
+  command: "",
   ...over,
 });
 
@@ -429,4 +431,58 @@ test("50 000 rows map, and the time grows in step with the rows, not with their 
     50000,
   );
   expect(grew).toBeLessThan(5);
+});
+
+test("the OSC and COMMAND columns are matched by name, in any case", () => {
+  const rows = [
+    ["time", "osc", "COMMAND", "Label"],
+    ["00:00:01:00", "/a 1", "go 5", "x"],
+  ];
+  expect(guessMapping(rows, "30", lighting.id).columns).toEqual({
+    time: 0,
+    osc: 1,
+    command: 2,
+    label: 3,
+  });
+});
+
+test("the OSC and COMMAND of a row are kept as they were written, spaces included", () => {
+  const rows = [
+    ["Time", "Label", "OSC", "COMMAND"],
+    ["00:00:01:00", "a", ' /go "x, y" ', " go 5 "],
+    ["00:00:02:00", "b", "", ""],
+  ];
+  const map = guessMapping(rows, "30", lighting.id);
+  const result = mapRows(rows, map, target(), types);
+  expect(result.cues.map((cue) => [cue.osc, cue.command])).toEqual([
+    [' /go "x, y" ', " go 5 "],
+    ["", ""],
+  ]);
+  const withTrack = { ...doc, tracks: [newProjectTrack()] };
+  const applied = applyImport(withTrack, result, map, newId);
+  expect(applied.doc.cues.map((cue) => [cue.osc, cue.command])).toEqual([
+    [' /go "x, y" ', " go 5 "],
+    ["", ""],
+  ]);
+});
+
+test("a file without those columns gives cues without OSC", () => {
+  const rows = [
+    ["Time", "Label"],
+    ["00:00:01:00", "a"],
+  ];
+  const map = guessMapping(rows, "30", lighting.id);
+  const result = mapRows(rows, map, target(), types);
+  expect(result.cues.map((cue) => [cue.osc ?? "", cue.command ?? ""])).toEqual([["", ""]]);
+});
+
+test("a text of more than 512 characters in those columns is left out, the cue is not", () => {
+  const rows = [
+    ["Time", "Label", "OSC", "COMMAND"],
+    ["00:00:01:00", "a", `/a ${"x".repeat(600)}`, "y".repeat(513)],
+  ];
+  const map = guessMapping(rows, "30", lighting.id);
+  const result = mapRows(rows, map, target(), types);
+  expect(result.cues).toHaveLength(1);
+  expect([result.cues[0]?.osc, result.cues[0]?.command]).toEqual(["", ""]);
 });

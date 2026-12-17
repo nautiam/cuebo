@@ -218,6 +218,9 @@ test("refuses every edit while show mode is on", async () => {
     renumberCues: () => useDocument.getState().renumberCues([c1, c2], "1", "1"),
     setCueTrigger: () => useDocument.getState().setCueTrigger([c2], "afterPrevious"),
     setCueTriggerDelay: () => useDocument.getState().setCueTriggerDelay([c2], 2),
+    setCueOsc: () => useDocument.getState().setCueOsc(c1, "/go 1"),
+    setCueCommand: () => useDocument.getState().setCueCommand(c1, "go 5"),
+    setCueTypeOsc: () => useDocument.getState().setCueTypeOsc(typeId, "/type 1"),
     importCues: () => useDocument.getState().importCues(result, mapping),
     pasteClip: () => useDocument.getState().pasteClip(clip, b, 500, null),
   };

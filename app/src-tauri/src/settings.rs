@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Write};
+use std::net::Ipv4Addr;
 use std::path::Path;
 
 use serde::de::DeserializeOwned;
@@ -9,7 +10,7 @@ use serde::{Deserialize, Serialize};
 pub const MAX_RECENT_PROJECTS: usize = 10;
 const MAX_PRE_ROLL_SECONDS: f64 = 3600.0;
 const FRAME_RATES: [&str; 4] = ["24", "25", "29.97", "30"];
-const SIZED_COLUMNS: [&str; 7] = [
+const SIZED_COLUMNS: [&str; 9] = [
     "time",
     "type",
     "number",
@@ -17,6 +18,8 @@ const SIZED_COLUMNS: [&str; 7] = [
     "note",
     "trigger",
     "trigDelay",
+    "osc",
+    "command",
 ];
 const MAX_BINDINGS: usize = 64;
 const MAX_BINDING_CHARS: usize = 32;
@@ -26,6 +29,11 @@ const MAX_ROUTED_DEVICES: usize = 32;
 const MAX_ROUTED_CHANNELS: usize = 64;
 const MAX_NAME_CHARS: usize = 256;
 const MAX_ADDRESS_CHARS: usize = 64;
+pub const MAX_OSC_DESTINATIONS: usize = 5;
+const MAX_OSC_NAME_CHARS: usize = 64;
+const MAX_OSC_OFFSET_MS: i32 = 250;
+const MAX_OSC_ALLOWED: usize = 32;
+pub const DEFAULT_OSC_LISTEN_PORT: u16 = 8000;
 const DEFAULT_FREEWHEEL_FRAMES: u32 = 10;
 const MAX_FREEWHEEL_FRAMES: u32 = 250;
 const MAX_IN_CHANNEL: u16 = 63;
@@ -108,6 +116,8 @@ pub enum CueColumn {
     Fade,
     Note,
     Trigger,
+    Osc,
+    Command,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -148,6 +158,7 @@ pub struct Cues {
 impl Default for Cues {
     fn default() -> Self {
         let shown = |id| ColumnChoice { id, shown: true };
+        let hidden = |id| ColumnChoice { id, shown: false };
         Self {
             label_on_create: false,
             pause_while_labelling: false,
@@ -160,10 +171,9 @@ impl Default for Cues {
                 shown(CueColumn::Number),
                 shown(CueColumn::Fade),
                 shown(CueColumn::Note),
-                ColumnChoice {
-                    id: CueColumn::Trigger,
-                    shown: false,
-                },
+                hidden(CueColumn::Trigger),
+                hidden(CueColumn::Osc),
+                hidden(CueColumn::Command),
             ],
             column_widths: BTreeMap::new(),
         }
@@ -413,6 +423,158 @@ pub struct Settings {
     pub audio_output: AudioOutput,
     pub timecode: TimecodeSettings,
     pub timecode_in: TimecodeIn,
+    pub osc: Osc,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OscDestination {
+    pub name: String,
+    pub host: String,
+    pub port: u16,
+    /// An interface name; None lets the system choose.
+    #[serde(default)]
+    pub interface: Option<String>,
+    #[serde(default)]
+    pub offset_ms: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", from = "serde_json::Value")]
+pub struct OscListen {
+    pub enabled: bool,
+    /// An interface name; None is 127.0.0.1, this computer only.
+    pub interface: Option<String>,
+    pub port: u16,
+    /// IPv4 addresses; empty takes every sender that reaches the interface.
+    pub allowed: Vec<String>,
+}
+
+impl Default for OscListen {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            interface: None,
+            port: DEFAULT_OSC_LISTEN_PORT,
+            allowed: Vec::new(),
+        }
+    }
+}
+
+fn object_of(value: serde_json::Value) -> serde_json::Map<String, serde_json::Value> {
+    match value {
+        serde_json::Value::Object(map) => map,
+        _ => serde_json::Map::new(),
+    }
+}
+
+// Each field is read alone, so one bad value costs only itself.
+impl From<serde_json::Value> for OscListen {
+    fn from(value: serde_json::Value) -> Self {
+        let map = object_of(value);
+        Self {
+            enabled: section(&map, "enabled"),
+            interface: section(&map, "interface"),
+            // A port that does not fit 16 bits reads as 0, which repair turns into the default.
+            port: section(&map, "port"),
+            allowed: section(&map, "allowed"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", from = "serde_json::Value")]
+pub struct Osc {
+    /// Off at first: a project from someone else must not send anything by itself.
+    pub send: bool,
+    pub muted: bool,
+    pub destinations: Vec<OscDestination>,
+    pub listen: OscListen,
+}
+
+impl From<serde_json::Value> for Osc {
+    fn from(value: serde_json::Value) -> Self {
+        let map = object_of(value);
+        // A destination that cannot be read is dropped; the others stay.
+        let destinations = match map.get("destinations") {
+            Some(serde_json::Value::Array(items)) => items
+                .iter()
+                .filter_map(|item| OscDestination::deserialize(item).ok())
+                .collect(),
+            _ => Vec::new(),
+        };
+        Self {
+            send: section(&map, "send"),
+            muted: section(&map, "muted"),
+            destinations,
+            listen: section(&map, "listen"),
+        }
+    }
+}
+
+fn valid_destination(destination: &OscDestination) -> bool {
+    let name = destination.name.trim();
+    let host = destination.host.trim();
+    !name.is_empty()
+        && name.chars().count() <= MAX_OSC_NAME_CHARS
+        && destination_address(host).is_some()
+        && destination.port != 0
+}
+
+/// The address a destination's host names: an IPv4 address, or `localhost`.
+pub fn destination_address(host: &str) -> Option<Ipv4Addr> {
+    let host = host.trim();
+    if host.eq_ignore_ascii_case("localhost") {
+        return Some(Ipv4Addr::LOCALHOST);
+    }
+    host.parse().ok()
+}
+
+/// Whether a destination would send to the port Cuebo listens on, on this computer.
+pub fn sends_to_itself(
+    destination: &OscDestination,
+    listen: &OscListen,
+    address_of: &dyn Fn(&str) -> Option<Ipv4Addr>,
+) -> bool {
+    let port = if listen.port == 0 {
+        DEFAULT_OSC_LISTEN_PORT
+    } else {
+        listen.port
+    };
+    if destination.port != port {
+        return false;
+    }
+    let host = destination.host.trim();
+    let loopback = Ipv4Addr::LOCALHOST;
+    let listening = match listen.interface.as_deref() {
+        None => Some(loopback),
+        Some(name) => address_of(name),
+    };
+    let host = if host.eq_ignore_ascii_case("localhost") {
+        Some(loopback)
+    } else {
+        host.parse::<Ipv4Addr>().ok()
+    };
+    host.is_some_and(|host| host == loopback || Some(host) == listening)
+}
+
+/// A save that would make Cuebo hear its own messages is refused, as the settings page does.
+pub fn check_osc(
+    settings: &Settings,
+    address_of: &dyn Fn(&str) -> Option<Ipv4Addr>,
+) -> Result<(), String> {
+    let osc = &settings.osc;
+    match osc
+        .destinations
+        .iter()
+        .find(|one| sends_to_itself(one, &osc.listen, address_of))
+    {
+        Some(one) => Err(format!(
+            "destination {} sends to the port Cuebo listens on",
+            one.name
+        )),
+        None => Ok(()),
+    }
 }
 
 fn short_name(name: &mut Option<String>) {
@@ -450,14 +612,24 @@ impl Settings {
         }
         let mut ids: Vec<CueColumn> = cues.columns.iter().map(|c| c.id).collect();
         ids.sort_by_key(|id| *id as u8);
-        let old = [CueColumn::Number, CueColumn::Fade, CueColumn::Note];
-        if ids == old {
-            // A file from before the TRIGGER column: it joins at the end, off.
-            cues.columns.push(ColumnChoice {
-                id: CueColumn::Trigger,
-                shown: false,
-            });
-        } else if ids != [old[0], old[1], old[2], CueColumn::Trigger] {
+        let all = [
+            CueColumn::Number,
+            CueColumn::Fade,
+            CueColumn::Note,
+            CueColumn::Trigger,
+            CueColumn::Osc,
+            CueColumn::Command,
+        ];
+        // A file from before a column existed: the missing ones join at the end, off.
+        let known = [3, 4, 6].into_iter().find(|n| ids == all[..*n]);
+        if let Some(known) = known {
+            for id in &all[known..] {
+                cues.columns.push(ColumnChoice {
+                    id: *id,
+                    shown: false,
+                });
+            }
+        } else if ids != all {
             cues.columns = Cues::default().columns;
         }
         cues.column_widths.retain(|column, width| {
@@ -528,6 +700,32 @@ impl Settings {
             artnet.address.clear();
         }
 
+        let osc = &mut self.osc;
+        osc.destinations.retain(valid_destination);
+        let mut seen = Vec::new();
+        // Names are compared without case, as the sender picks a destination by name.
+        osc.destinations.retain(|one| {
+            let name = one.name.trim().to_lowercase();
+            let fresh = !seen.contains(&name);
+            seen.push(name);
+            fresh
+        });
+        osc.destinations.truncate(MAX_OSC_DESTINATIONS);
+        for one in &mut osc.destinations {
+            short_name(&mut one.interface);
+            if !(-MAX_OSC_OFFSET_MS..=MAX_OSC_OFFSET_MS).contains(&one.offset_ms) {
+                one.offset_ms = 0;
+            }
+        }
+        let listen = &mut osc.listen;
+        short_name(&mut listen.interface);
+        if listen.port == 0 {
+            listen.port = DEFAULT_OSC_LISTEN_PORT;
+        }
+        listen
+            .allowed
+            .retain(|one| one.trim().parse::<Ipv4Addr>().is_ok());
+        listen.allowed.truncate(MAX_OSC_ALLOWED);
         let input = &mut self.timecode_in;
         short_name(&mut input.ltc.device);
         if input.ltc.channel > MAX_IN_CHANNEL {
@@ -629,6 +827,7 @@ pub fn load(dir: &Path) -> Settings {
         audio_output: section(&map, "audioOutput"),
         timecode: section(&map, "timecode"),
         timecode_in: timecode_in(&map),
+        osc: section(&map, "osc"),
     }
     .repaired()
 }
@@ -670,13 +869,17 @@ mod tests {
         fs::read_to_string(path).unwrap()
     }
 
-    // Files from before the TRIGGER column come back with it added, off, at the end.
-    fn without_trigger_column(settings: &mut serde_json::Value) {
+    // Files from before the TRIGGER, OSC and COMMAND columns come back with them added, off,
+    // at the end; and without the osc section.
+    fn without_new_parts(settings: &mut serde_json::Value) {
         let columns = settings["cues"]["columns"].as_array_mut().unwrap();
-        assert_eq!(
-            columns.pop(),
-            Some(serde_json::json!({ "id": "trigger", "shown": false }))
-        );
+        for id in ["command", "osc", "trigger"] {
+            assert_eq!(
+                columns.pop(),
+                Some(serde_json::json!({ "id": id, "shown": false }))
+            );
+        }
+        assert!(settings.as_object_mut().unwrap().remove("osc").is_some());
     }
 
     fn load_text(text: &str) -> (Settings, tempfile::TempDir) {
@@ -803,7 +1006,9 @@ mod tests {
                 (CueColumn::Note, false),
                 (CueColumn::Trigger, true),
                 (CueColumn::Number, true),
-                (CueColumn::Fade, true)
+                (CueColumn::Fade, true),
+                (CueColumn::Osc, false),
+                (CueColumn::Command, false)
             ]
         );
     }
@@ -830,7 +1035,9 @@ mod tests {
                 (CueColumn::Note, false),
                 (CueColumn::Number, true),
                 (CueColumn::Fade, false),
-                (CueColumn::Trigger, true)
+                (CueColumn::Trigger, true),
+                (CueColumn::Osc, false),
+                (CueColumn::Command, false)
             ]
         );
         // The rest of the section is kept too.
@@ -857,7 +1064,9 @@ mod tests {
                 (CueColumn::Fade, true),
                 (CueColumn::Note, false),
                 (CueColumn::Number, true),
-                (CueColumn::Trigger, false)
+                (CueColumn::Trigger, false),
+                (CueColumn::Osc, false),
+                (CueColumn::Command, false)
             ]
         );
     }
@@ -895,7 +1104,9 @@ mod tests {
                 (CueColumn::Note, false),
                 (CueColumn::Number, true),
                 (CueColumn::Fade, true),
-                (CueColumn::Trigger, false)
+                (CueColumn::Trigger, false),
+                (CueColumn::Osc, false),
+                (CueColumn::Command, false)
             ]
         );
         assert_eq!(
@@ -1034,7 +1245,7 @@ mod tests {
         assert!(object.remove("timecodeIn").is_some());
         let tracks = object["tracks"].as_object_mut().unwrap();
         assert_eq!(tracks.remove("endOfTrack"), Some(serde_json::json!("stop")));
-        without_trigger_column(&mut written);
+        without_new_parts(&mut written);
         let original: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(written, original);
         assert!(!dir.path().join("settings.bad.json").exists());
@@ -1056,7 +1267,7 @@ mod tests {
         );
         let tracks = written["tracks"].as_object_mut().unwrap();
         assert_eq!(tracks.remove("endOfTrack"), Some(serde_json::json!("stop")));
-        without_trigger_column(&mut written);
+        without_new_parts(&mut written);
         let original: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(written, original);
         assert!(!dir.path().join("settings.bad.json").exists());
@@ -1269,6 +1480,199 @@ mod tests {
         negative.track_defaults.pre_roll_seconds = -1.0;
         save(dir.path(), &negative).unwrap();
         assert_eq!(load(dir.path()).track_defaults.pre_roll_seconds, 0.0);
+    }
+
+    fn destination(name: &str, host: &str, port: u16) -> OscDestination {
+        OscDestination {
+            name: name.into(),
+            host: host.into(),
+            port,
+            interface: None,
+            offset_ms: 0,
+        }
+    }
+
+    fn no_interfaces(_: &str) -> Option<Ipv4Addr> {
+        None
+    }
+
+    #[test]
+    fn the_osc_section_round_trips() {
+        let dir = tempfile::tempdir().unwrap();
+        let osc = Osc {
+            send: true,
+            muted: true,
+            destinations: vec![
+                destination("QLab", "192.168.1.20", 53000),
+                OscDestination {
+                    interface: Some("en0".into()),
+                    offset_ms: -40,
+                    ..destination("Companion", "192.168.1.30", 12321)
+                },
+            ],
+            listen: OscListen {
+                enabled: true,
+                interface: Some("en0".into()),
+                port: 9100,
+                allowed: vec!["192.168.1.30".into()],
+            },
+        };
+        let settings = Settings {
+            osc,
+            ..Settings::default()
+        };
+        save(dir.path(), &settings).unwrap();
+        assert_eq!(load(dir.path()), settings);
+        let json = serde_json::to_value(&settings.osc).unwrap();
+        assert_eq!(json["destinations"][1]["offsetMs"], -40);
+        assert_eq!(json["listen"]["port"], 9100);
+    }
+
+    #[test]
+    fn a_file_without_the_osc_section_gets_the_defaults() {
+        let (settings, _dir) = load_text(r#"{ "language": "vi" }"#);
+        assert_eq!(settings.osc, Osc::default());
+        assert!(!settings.osc.send);
+        assert_eq!(settings.osc.listen.port, 8000);
+    }
+
+    #[test]
+    fn one_bad_osc_value_loses_only_itself() {
+        let (settings, _dir) = load_text(
+            r#"{ "osc": { "send": true, "muted": "yes",
+                          "destinations": [{ "name": "QLab", "host": "10.0.0.2", "port": 53000 }],
+                          "listen": { "enabled": true, "interface": 7, "port": 99999,
+                                      "allowed": ["10.0.0.9", "not an address"] } } }"#,
+        );
+        assert!(settings.osc.send);
+        assert!(!settings.osc.muted);
+        assert_eq!(
+            settings.osc.destinations,
+            vec![destination("QLab", "10.0.0.2", 53000)]
+        );
+        assert!(settings.osc.listen.enabled);
+        assert_eq!(settings.osc.listen.interface, None);
+        assert_eq!(settings.osc.listen.port, 8000);
+        assert_eq!(settings.osc.listen.allowed, vec!["10.0.0.9".to_string()]);
+    }
+
+    #[test]
+    fn a_bad_osc_section_keeps_the_other_sections() {
+        let (settings, _dir) = load_text(r#"{ "osc": 5, "language": "vi" }"#);
+        assert_eq!(settings.osc, Osc::default());
+        assert_eq!(settings.language, Some(Language::Vi));
+    }
+
+    #[test]
+    fn six_destinations_are_cut_to_five() {
+        let mut settings = Settings::default();
+        settings.osc.destinations = (0..6)
+            .map(|n| destination(&format!("d{n}"), "10.0.0.2", 9000 + n))
+            .collect();
+        let (loaded, _dir) = load_text(&serde_json::to_string(&settings).unwrap());
+        let names: Vec<_> = loaded.osc.destinations.iter().map(|d| &d.name).collect();
+        assert_eq!(names, ["d0", "d1", "d2", "d3", "d4"]);
+    }
+
+    #[test]
+    fn a_destination_host_is_an_ipv4_address_or_localhost() {
+        let (settings, _dir) = load_text(
+            r#"{ "osc": { "destinations": [
+                { "name": "Here", "host": " localhost ", "port": 9000 },
+                { "name": "Name", "host": "qlab.local", "port": 9000 },
+                { "name": "Six", "host": "::1", "port": 9000 },
+                { "name": "Lan", "host": "192.168.1.20", "port": 9000 }] } }"#,
+        );
+        let names: Vec<_> = settings.osc.destinations.iter().map(|d| &d.name).collect();
+        assert_eq!(names, ["Here", "Lan"]);
+        assert_eq!(destination_address("LocalHost"), Some(Ipv4Addr::LOCALHOST));
+        assert_eq!(destination_address("300.1.1.1"), None);
+    }
+
+    #[test]
+    fn destination_names_are_distinct_without_case_and_ports_are_in_range() {
+        let (settings, _dir) = load_text(
+            r#"{ "osc": { "destinations": [
+                { "name": "QLab", "host": "10.0.0.2", "port": 53000 },
+                { "name": "qlab", "host": "10.0.0.3", "port": 53000 },
+                { "name": "Zero", "host": "10.0.0.4", "port": 0 },
+                { "name": "Big", "host": "10.0.0.5", "port": 70000 },
+                { "name": "", "host": "10.0.0.6", "port": 9000 },
+                { "name": "Far", "host": "10.0.0.7", "port": 9000, "offsetMs": 5000 }] } }"#,
+        );
+        let names: Vec<_> = settings.osc.destinations.iter().map(|d| &d.name).collect();
+        assert_eq!(names, ["QLab", "Far"]);
+        // An offset out of range goes back to 0 and the destination stays.
+        assert_eq!(settings.osc.destinations[1].offset_ms, 0);
+    }
+
+    #[test]
+    fn osc_and_command_widths_are_kept() {
+        let (settings, _dir) = load_text(
+            r#"{ "cues": { "columnWidths": { "osc": 120, "command": 90, "other": 90 } } }"#,
+        );
+        assert_eq!(
+            settings.cues.column_widths,
+            BTreeMap::from([("osc".to_string(), 120.0), ("command".to_string(), 90.0)])
+        );
+    }
+
+    #[test]
+    fn a_four_column_file_gains_hidden_osc_and_command_columns() {
+        let (settings, _dir) = load_text(
+            r#"{ "cues": { "columns": [{ "id": "trigger", "shown": true }, { "id": "number", "shown": false },
+                                        { "id": "fade", "shown": true }, { "id": "note", "shown": true }] } }"#,
+        );
+        let order: Vec<_> = settings
+            .cues
+            .columns
+            .iter()
+            .map(|c| (c.id, c.shown))
+            .collect();
+        assert_eq!(
+            order,
+            [
+                (CueColumn::Trigger, true),
+                (CueColumn::Number, false),
+                (CueColumn::Fade, true),
+                (CueColumn::Note, true),
+                (CueColumn::Osc, false),
+                (CueColumn::Command, false)
+            ]
+        );
+    }
+
+    #[test]
+    fn the_new_columns_use_their_interface_names() {
+        let json = serde_json::to_value(Cues::default()).unwrap();
+        assert_eq!(
+            json["columns"][4],
+            serde_json::json!({ "id": "osc", "shown": false })
+        );
+        assert_eq!(
+            json["columns"][5],
+            serde_json::json!({ "id": "command", "shown": false })
+        );
+    }
+
+    #[test]
+    fn a_destination_equal_to_the_listener_is_refused() {
+        let mut settings = Settings::default();
+        settings.osc.listen.port = 8000;
+        // This computer, whatever the interface.
+        settings.osc.destinations = vec![destination("Self", "127.0.0.1", 8000)];
+        assert!(check_osc(&settings, &no_interfaces).is_err());
+        settings.osc.destinations = vec![destination("Other port", "127.0.0.1", 8001)];
+        assert!(check_osc(&settings, &no_interfaces).is_ok());
+        // The address of the listening interface.
+        settings.osc.listen.interface = Some("en0".into());
+        let en0 = |name: &str| (name == "en0").then(|| Ipv4Addr::new(192, 168, 1, 5));
+        settings.osc.destinations = vec![destination("Self", "192.168.1.5", 8000)];
+        assert!(check_osc(&settings, &en0).is_err());
+        settings.osc.destinations = vec![destination("Else", "192.168.1.6", 8000)];
+        assert!(check_osc(&settings, &en0).is_ok());
+        settings.osc.destinations = vec![destination("Loop", "localhost", 8000)];
+        assert!(check_osc(&settings, &en0).is_err());
     }
 
     fn chasing() -> TimecodeIn {

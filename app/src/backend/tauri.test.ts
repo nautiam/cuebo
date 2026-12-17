@@ -398,6 +398,7 @@ test("every new command is called with the argument names the shell expects", ()
   expect(sent.get("audio_input_devices")).toEqual([]);
   expect(sent.get("midi_input_ports")).toEqual([]);
   expect(sent.get("engine_stop_chasing")).toEqual([]);
+  expect(sent.get("osc_set_events")).toEqual(["events", "trackId"]);
   for (const name of [
     "audio_devices",
     "midi_ports",
@@ -822,4 +823,63 @@ test("settings travel with the timecodeIn section and old files get its defaults
   const { timecodeIn: _left, ...old } = structuredClone(DEFAULT_SETTINGS);
   vi.mocked(invoke).mockResolvedValueOnce(old);
   expect((await backend.loadSettings()).timecodeIn).toEqual(DEFAULT_SETTINGS.timecodeIn);
+});
+
+test("sends the messages of a track and hears the commands that come in over OSC", async () => {
+  const audio = audioPort();
+  const messages = [{ sample: 48000, dest: 0, text: "/cue/1/start" }];
+  vi.mocked(invoke).mockClear().mockResolvedValueOnce({ refused: 1 });
+  expect(await audio.setOscEvents("t1", messages)).toEqual({ refused: 1 });
+  expect(invoke).toHaveBeenLastCalledWith("osc_set_events", {
+    trackId: "t1",
+    events: messages,
+  });
+
+  const heard = vi.fn();
+  audio.onOscCommand(heard);
+  expect(listen).toHaveBeenCalledWith("osc://command", expect.any(Function));
+  const command = { command: "cueGoto", cue: "12" };
+  events.handlers.get("osc://command")?.({ payload: command });
+  expect(heard).toHaveBeenCalledWith(command);
+});
+
+test("the settings of a shell that knows no OSC get the defaults of it", async () => {
+  const backend = new TauriBackend();
+  const { osc: _osc, ...old } = structuredClone(DEFAULT_SETTINGS);
+  vi.mocked(invoke).mockClear().mockResolvedValueOnce(old);
+  expect((await backend.loadSettings()).osc).toEqual({
+    send: false,
+    muted: false,
+    destinations: [],
+    listen: { enabled: false, interface: null, port: 8000, allowed: [] },
+  });
+  vi.mocked(invoke).mockResolvedValue(null);
+  await backend.saveSettings(DEFAULT_SETTINGS);
+  const sent = vi.mocked(invoke).mock.calls.at(-1)?.[1] as { settings: typeof DEFAULT_SETTINGS };
+  expect(sent.settings.osc.listen.port).toBe(8000);
+});
+
+test("settings from a shell that does not know the OSC columns get them, hidden, after the others", async () => {
+  const backend = new TauriBackend();
+  const old = structuredClone(DEFAULT_SETTINGS);
+  old.cues.columns = [
+    { id: "note", shown: true },
+    { id: "number", shown: false },
+    { id: "fade", shown: true },
+    { id: "trigger", shown: true },
+  ];
+  vi.mocked(invoke).mockClear().mockResolvedValueOnce(old);
+  const loaded = await backend.loadSettings();
+  expect(loaded.cues.columns).toEqual([
+    { id: "note", shown: true },
+    { id: "number", shown: false },
+    { id: "fade", shown: true },
+    { id: "trigger", shown: true },
+    { id: "osc", shown: false },
+    { id: "command", shown: false },
+  ]);
+  // One that has them is left as it is.
+  const whole = structuredClone(DEFAULT_SETTINGS);
+  vi.mocked(invoke).mockResolvedValueOnce(whole);
+  expect(await backend.loadSettings()).toBe(whole);
 });

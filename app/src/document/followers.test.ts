@@ -40,6 +40,8 @@ function cue(id: string, frame: number, more: Partial<Cue> = {}): Cue {
     fadeToNext: false,
     note: "",
     trigger: null,
+    osc: "",
+    command: "",
     ...more,
   };
 }
@@ -48,8 +50,8 @@ function doc(cues: Cue[]): ProjectDocument {
   return {
     tracks: [track],
     cueTypes: [
-      { id: "light", name: "Lighting", color: "#F2B33D", hidden: false, locked: false },
-      { id: "sound", name: "Sound", color: "#2CC6A0", hidden: false, locked: false },
+      { id: "light", name: "Lighting", color: "#F2B33D", hidden: false, locked: false, osc: "" },
+      { id: "sound", name: "Sound", color: "#2CC6A0", hidden: false, locked: false, osc: "" },
     ],
     cues,
   };

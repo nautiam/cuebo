@@ -37,6 +37,8 @@ async function showLayer(
     fadeToNext: false,
     note: "",
     trigger: null,
+    osc: "",
+    command: "",
     ...extra,
   }));
   act(() => {

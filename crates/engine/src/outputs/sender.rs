@@ -14,26 +14,43 @@ use crate::timemap::{Anchor, Smoother, TimeMap};
 /// Which packet goes out at which engine sample, for one track.
 pub(crate) trait Schedule: Send + 'static {
     type Packet: Send + 'static;
+    /// What a feed names a track by: frame rate and the timecode frame of its first sample.
+    type Track: Clone + PartialEq + Send + 'static;
 
-    fn for_track(rate: FrameRate, engine_rate: u32, origin_frame: u64, offset_frames: i32) -> Self;
-    /// The packet sent at a break, which also restarts the schedule there.
-    fn locate_packet(&mut self, position: i64) -> Self::Packet;
-    fn next_packet(&mut self) -> (i64, Self::Packet);
+    fn for_track(track: &Self::Track, engine_rate: u32, offset_frames: i32) -> Self;
+    /// A new feed with an equal track; true when what is waiting to be sent changed.
+    fn refresh(&mut self, _track: &Self::Track) -> bool {
+        false
+    }
+    /// The packet sent at a break, which also restarts the schedule there. `began`: where the
+    /// break put the transport, which `position` may be past by the time the sender sees it;
+    /// `from`: where the transport was heard just before.
+    fn locate_packet(
+        &mut self,
+        position: i64,
+        began: i64,
+        from: Option<i64>,
+    ) -> Option<Self::Packet>;
+    fn next_packet(&mut self) -> Option<(i64, Self::Packet)>;
+    /// The packet `next_packet` gave last went out, or failed to.
+    fn sent(&mut self) {}
 }
 
+/// The track of a timecode output: frame rate and the timecode frame of its first sample.
+pub(crate) type Timecoded = (FrameRate, u64);
+
 /// What the sender follows: the time map of the audio side, and the track it plays.
-pub(crate) struct Feed {
+pub(crate) struct Feed<T = Timecoded> {
     pub map: Arc<TimeMap>,
     pub engine_rate: u32,
-    /// Frame rate and the timecode frame of the music's first sample.
-    pub track: Option<(FrameRate, u64)>,
+    pub track: Option<T>,
     pub offset_frames: i32,
     /// The number of the track's load: until the audio side has applied it, its time map
     /// still shows the old track.
     pub loads: u64,
-    /// The track set to follow at the end: frame rate, timecode frame of its first sample, the
-    /// number from which the audio side plays it, and its first engine sample.
-    pub next: Option<(FrameRate, u64, u64, i64)>,
+    /// The track set to follow at the end, the number from which the audio side plays it, and
+    /// its first engine sample.
+    pub next: Option<(T, u64, i64)>,
 }
 
 const IDLE: Duration = Duration::from_millis(2);
@@ -43,22 +60,24 @@ const FAILURES: u32 = 3;
 /// Four 1024-sample blocks at 48 kHz, about what a late silent clock renders at once; a seek
 /// made that close to the start of the next track is not one a person makes.
 const SWITCH_WINDOW_NANOS: u64 = 100_000_000;
+/// How far behind a break a sender that ran late still sends what it missed.
+const LATE_MAX_MS: i64 = 150;
 
 type SendPacket<P> = Box<dyn FnMut(&P) -> Result<(), String> + Send>;
 
-pub(crate) struct TimecodeSender {
-    feeds: Sender<Feed>,
+pub(crate) struct TimecodeSender<T = Timecoded> {
+    feeds: Sender<Feed<T>>,
     stop: Arc<AtomicBool>,
     failed: Arc<Mutex<Option<String>>>,
     thread: Option<JoinHandle<()>>,
 }
 
-impl TimecodeSender {
-    pub(crate) fn start<S: Schedule>(
+impl<T: Send + 'static> TimecodeSender<T> {
+    pub(crate) fn start<S: Schedule<Track = T>>(
         name: &str,
         send: SendPacket<S::Packet>,
         epoch: Instant,
-    ) -> std::io::Result<TimecodeSender> {
+    ) -> std::io::Result<TimecodeSender<T>> {
         let (feeds, inbox) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
         let failed = Arc::new(Mutex::new(None));
@@ -82,7 +101,7 @@ impl TimecodeSender {
         })
     }
 
-    pub(crate) fn feed(&self, feed: Feed) {
+    pub(crate) fn feed(&self, feed: Feed<T>) {
         let _ = self.feeds.send(feed);
     }
 
@@ -95,7 +114,7 @@ impl TimecodeSender {
     }
 }
 
-impl Drop for TimecodeSender {
+impl<T> Drop for TimecodeSender<T> {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
         if let Some(thread) = self.thread.take() {
@@ -133,20 +152,20 @@ struct SwitchWatch {
 
 impl SwitchWatch {
     /// A new feed on the same clock replaces `old`.
-    fn feed_changed(&mut self, old: &Feed, new: &Feed) {
-        let Some((rate, origin, from, first)) = old.next else {
+    fn feed_changed<T: PartialEq>(&mut self, old: &Feed<T>, new: &Feed<T>) {
+        let Some((track, from, first)) = &old.next else {
             return;
         };
-        let unseen = self.last.is_none_or(|last| last.loads < from);
-        if unseen && new.loads >= from && new.track == Some((rate, origin)) {
-            self.carried = Some((from, first));
+        let unseen = self.last.is_none_or(|last| last.loads < *from);
+        if unseen && new.loads >= *from && new.track.as_ref() == Some(track) {
+            self.carried = Some((*from, *first));
         }
     }
 
     /// The first sample of the next track and when the last anchor before it was heard, once
     /// `anchor` is the first one seen of that track.
-    fn see(&mut self, feed: &Feed, anchor: Anchor) -> Option<(i64, u64)> {
-        let promised = feed.next.map(|(_, _, from, first)| (from, first));
+    fn see<T>(&mut self, feed: &Feed<T>, anchor: Anchor) -> Option<(i64, u64)> {
+        let promised = feed.next.as_ref().map(|(_, from, first)| (*from, *first));
         let mut switched = None;
         if let Some(before) = self.last {
             for (from, first) in [self.carried, promised].into_iter().flatten() {
@@ -165,7 +184,7 @@ impl SwitchWatch {
 
 struct Run<S: Schedule> {
     send: SendPacket<S::Packet>,
-    inbox: Receiver<Feed>,
+    inbox: Receiver<Feed<S::Track>>,
     epoch: Instant,
     stop: Arc<AtomicBool>,
     failed: Arc<Mutex<Option<String>>>,
@@ -173,14 +192,16 @@ struct Run<S: Schedule> {
 
 impl<S: Schedule> Run<S> {
     fn run(&mut self) {
-        let mut feed: Option<Feed> = None;
+        let mut feed: Option<Feed<S::Track>> = None;
         let mut schedule: Option<S> = None;
         // The track the schedule is for; `None` until there is one to build.
-        let mut following: Option<Option<(FrameRate, u64)>> = None;
+        let mut following: Option<Option<S::Track>> = None;
+        let mut fresh = false;
         let mut smoother = Smoother::new(48_000);
         let mut generation = None;
         let mut playing = false;
-        let mut pending: Option<(u64, S::Packet)> = None;
+        // When, what, and whether it came from `next_packet`.
+        let mut pending: Option<(u64, S::Packet, bool)> = None;
         let mut watch = SwitchWatch::default();
         let mut switched: Option<(i64, u64)> = None;
         let mut failures = 0;
@@ -203,6 +224,7 @@ impl<S: Schedule> Run<S> {
                     watch.feed_changed(old, &next);
                 }
                 feed = Some(next);
+                fresh = true;
             }
             let Some(feed) = &feed else {
                 thread::sleep(IDLE);
@@ -217,34 +239,59 @@ impl<S: Schedule> Run<S> {
             if let Some(seen) = watch.see(feed, anchor) {
                 switched = Some(seen);
             }
-            let wanted = match feed.next {
-                Some((rate, origin, from, _)) if anchor.loads >= from => Some((rate, origin)),
-                _ => feed.track,
+            let wanted = match &feed.next {
+                Some((track, from, _)) if anchor.loads >= *from => Some(track),
+                _ => feed.track.as_ref(),
             };
-            if following != Some(wanted) {
-                following = Some(wanted);
-                schedule = wanted.map(|(rate, origin)| {
-                    S::for_track(rate, feed.engine_rate, origin, feed.offset_frames)
-                });
+            if following.as_ref().map(Option::as_ref) != Some(wanted) {
+                following = Some(wanted.cloned());
+                schedule =
+                    wanted.map(|track| S::for_track(track, feed.engine_rate, feed.offset_frames));
                 generation = None;
                 pending = None;
+            } else if fresh {
+                let refreshed = schedule
+                    .as_mut()
+                    .zip(wanted)
+                    .is_some_and(|(schedule, track)| schedule.refresh(track));
+                if refreshed {
+                    pending = None;
+                }
             }
+            fresh = false;
             let Some(schedule) = schedule.as_mut() else {
                 thread::sleep(IDLE);
                 continue;
             };
+            // Where the transport was heard until this anchor, if it is a break of the same track.
+            let before = generation.map(|_| smoother.position_at(anchor.at_nanos));
             smoother.update(anchor);
             if generation != Some(anchor.generation) {
                 generation = Some(anchor.generation);
                 playing = anchor.playing;
                 let (position, at) = restart(&anchor, &smoother, switched.take());
-                pending = Some((at, schedule.locate_packet(position)));
+                let began = match feed.map.began(anchor.generation) {
+                    Some(began) if position == anchor.position => {
+                        // A sender that saw no break before this one started in the middle of
+                        // it: what was heard before it started is not late, it is gone.
+                        let late = if before.is_some() { LATE_MAX_MS } else { 0 };
+                        let late = late * i64::from(feed.engine_rate) / 1000;
+                        let now = self.epoch.elapsed().as_nanos() as u64;
+                        let heard = smoother.position_at(now).saturating_sub(late);
+                        began.max(heard).min(position)
+                    }
+                    _ => position,
+                };
+                pending = schedule
+                    .locate_packet(position, began, before)
+                    .map(|packet| (at, packet, false));
             }
             if pending.is_none() && playing && smoother.generation() == generation {
-                let (position, packet) = schedule.next_packet();
-                pending = Some((smoother.nanos_at(position), packet));
+                pending = schedule
+                    .next_packet()
+                    .map(|(position, packet)| (smoother.nanos_at(position), packet, true));
             }
-            let Some((at, packet)) = &pending else {
+            let Some((at, packet, scheduled)) = &pending else {
                 thread::sleep(IDLE);
                 continue;
             };
@@ -255,6 +302,9 @@ impl<S: Schedule> Run<S> {
                 continue;
             }
             let sent = (self.send)(packet);
+            if *scheduled {
+                schedule.sent();
+            }
             pending = None;
             match sent {
                 Ok(()) => failures = 0,
@@ -296,7 +346,7 @@ mod tests {
             track: Some((FrameRate::F30, 0)),
             offset_frames: 0,
             loads,
-            next: next.map(|(from, first)| (FrameRate::F30, 0, from, first)),
+            next: next.map(|(from, first)| ((FrameRate::F30, 0), from, first)),
         }
     }
 

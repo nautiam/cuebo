@@ -46,6 +46,8 @@ function project(rows: Row[], offsetFrames = 0): ProjectDocument {
     fadeToNext: false,
     note: "",
     trigger: null,
+    osc: "",
+    command: "",
     ...extra,
   }));
   return { ...base, tracks, cues };

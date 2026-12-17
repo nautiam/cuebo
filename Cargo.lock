@@ -872,6 +872,7 @@ dependencies = [
  "cuebo-engine",
  "cuebo-exchange",
  "cuebo-media",
+ "cuebo-osc",
  "cuebo-project",
  "keepawake",
  "serde",
@@ -916,6 +917,10 @@ dependencies = [
  "symphonia",
  "timecode",
 ]
+
+[[package]]
+name = "cuebo-osc"
+version = "0.1.0"
 
 [[package]]
 name = "cuebo-project"

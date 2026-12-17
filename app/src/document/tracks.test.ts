@@ -44,6 +44,8 @@ function cue(id: string, trackId: string, frame: number, typeId: string): Cue {
     fadeToNext: false,
     note: "",
     trigger: null,
+    osc: "",
+    command: "",
   };
 }
 
@@ -239,7 +241,7 @@ test("timing outside the valid range is refused", () => {
 });
 
 test("the TypeScript model has the same keys as the Rust fixture", () => {
-  const fixture = JSON.parse(readFixture("project-v4.cuebo"));
+  const fixture = JSON.parse(readFixture("project-v5.cuebo"));
   const newId = ids();
   const doc = addTrack(
     newProject(newId),
@@ -256,6 +258,7 @@ test("the TypeScript model has the same keys as the Rust fixture", () => {
   expect(keys(track.media.main)).toEqual(keys(fixture.tracks[0].media.main));
   expect(keys(doc.cueTypes[0] ?? {})).toEqual(keys(fixture.cueTypes[0]));
   expect(keys(cue("c", "t", 0, "y"))).toEqual(keys(fixture.cues[0]));
+
   expect(doc.cueTypes.map((t) => [t.name, t.color])).toEqual(
     fixture.cueTypes.map((t: { name: string; color: string }) => [t.name, t.color]),
   );

@@ -173,6 +173,9 @@ const engine: AudioPort = {
   setLevels: (levels) => send("engine_levels", { levels }),
   setNext: (next, endAction) => send("transport_set_next", { next, endAction }),
   stopChasing: () => send("engine_stop_chasing", {}),
+  setOscEvents: (trackId, events) =>
+    call<{ refused: number }>("osc_set_events", { trackId, events }),
+  onOscCommand: (handler) => subscribe("osc://command", handler),
   setTracks: (tracks) => send("engine_set_tracks", { tracks }),
 };
 
@@ -256,10 +259,17 @@ export class TauriBackend implements Backend {
 
   async loadSettings(): Promise<Settings> {
     const settings = await call<Settings>("settings_load");
-    // A shell that does not know timecode in yet sends no section for it.
-    return settings.timecodeIn
-      ? settings
-      : { ...settings, timecodeIn: structuredClone(DEFAULT_SETTINGS.timecodeIn) };
+    // A shell that does not know timecode in or OSC yet sends no section for them.
+    // Nor does it know the columns OSC and COMMAND: they come after the others, hidden.
+    const have = new Set(settings.cues.columns.map((column) => column.id));
+    const missing = DEFAULT_SETTINGS.cues.columns.filter((column) => !have.has(column.id));
+    if (settings.timecodeIn && settings.osc && missing.length === 0) return settings;
+    return {
+      ...settings,
+      timecodeIn: settings.timecodeIn ?? structuredClone(DEFAULT_SETTINGS.timecodeIn),
+      osc: settings.osc ?? structuredClone(DEFAULT_SETTINGS.osc),
+      cues: { ...settings.cues, columns: [...settings.cues.columns, ...structuredClone(missing)] },
+    };
   }
 
   async saveSettings(settings: Settings): Promise<void> {

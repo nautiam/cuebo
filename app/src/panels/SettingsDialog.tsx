@@ -25,11 +25,13 @@ import { rateOptionLabel } from "../timecode/labels";
 import { FRAME_RATES } from "../timecode/timecode";
 import { AudioSettings } from "./AudioSettings";
 import "./settings.css";
+import { OscSettings } from "./OscSettings";
 import { ShortcutSettings } from "./ShortcutSettings";
 import { TimecodeSettings } from "./TimecodeSettings";
 import { useUi } from "./ui";
 
-type Section = "cues" | "tracks" | "shortcuts" | "backup" | "audioOutput" | "timecode" | "language";
+type Section =
+  "cues" | "tracks" | "shortcuts" | "backup" | "audioOutput" | "timecode" | "osc" | "language";
 const SECTIONS: Section[] = [
   "cues",
   "tracks",
@@ -37,6 +39,7 @@ const SECTIONS: Section[] = [
   "backup",
   "audioOutput",
   "timecode",
+  "osc",
   "language",
 ];
 
@@ -99,6 +102,8 @@ function SettingsBody() {
             <AudioSettings />
           ) : section === "timecode" ? (
             <TimecodeSettings />
+          ) : section === "osc" ? (
+            <OscSettings />
           ) : (
             <LanguageChoice />
           )}

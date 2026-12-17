@@ -3,6 +3,7 @@ mod awake;
 mod commands;
 mod export;
 mod menu;
+mod osc_in;
 mod settings;
 
 use tauri::Manager;
@@ -47,6 +48,7 @@ pub fn run() {
             audio::audio_input_devices,
             audio::midi_input_ports,
             audio::network_interfaces,
+            audio::osc_set_events,
             audio::engine_status,
             audio::engine_levels,
             audio::transport_load,

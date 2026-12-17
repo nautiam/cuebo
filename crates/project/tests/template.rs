@@ -16,8 +16,16 @@ fn types() -> Vec<TemplateType> {
     .map(|(name, color)| TemplateType {
         name: name.to_string(),
         color: color.to_string(),
+        osc: String::new(),
     })
     .collect()
+}
+
+/// The types with an OSC message on the first.
+fn types_with_osc() -> Vec<TemplateType> {
+    let mut list = types();
+    list[0].osc = "/eos/cue/{number}/fire".into();
+    list
 }
 
 fn write_raw(dir: &Path, name: &str, text: &str) {
@@ -63,7 +71,7 @@ fn a_saved_template_loads_with_the_same_types_in_order() {
 
     let text = fs::read_to_string(templates.join("Tour 2027.cuebo-template")).unwrap();
     assert!(text.contains("\"format\": \"cuebo-template\""));
-    assert!(text.contains("\"schemaVersion\": 1"));
+    assert!(text.contains("\"schemaVersion\": 2"));
     assert!(text.ends_with('\n'));
 
     // Names are trimmed on the way in; unknown fields are ignored; a missing file is an I/O error.
@@ -77,7 +85,8 @@ fn a_saved_template_loads_with_the_same_types_in_order() {
         load_template(&templates, "Hand").unwrap(),
         vec![TemplateType {
             name: "Spaced".into(),
-            color: "#A1B2C3".into()
+            color: "#A1B2C3".into(),
+            osc: String::new(),
         }]
     );
     assert!(matches!(
@@ -98,6 +107,7 @@ fn saving_as_new_refuses_to_replace_a_template() {
     let other = vec![TemplateType {
         name: "Only".into(),
         color: "#000000".into(),
+        osc: String::new(),
     }];
     assert_eq!(
         save_template(dir.path(), "Tour", &other, true),
@@ -150,6 +160,10 @@ fn a_file_that_is_not_a_template_is_refused() {
         vec![r##"{"name":"a","color":"#000000"}"##; MAX_TEMPLATE_TYPES].join(",")
     );
     let long_name = format!(r##"[{{"name":"{}","color":"#000000"}}]"##, "n".repeat(41));
+    let long_osc = format!(
+        r##"[{{"name":"a","color":"#000000","osc":"/{}"}}]"##,
+        "é".repeat(512)
+    );
     let cases = [
         ("other json", r#"{"hello":"world"}"#.to_string()),
         ("not json", "just text".to_string()),
@@ -159,9 +173,14 @@ fn a_file_that_is_not_a_template_is_refused() {
             r##"{"format":"cuebo-project","schemaVersion":1,"cueTypes":[]}"##.to_string(),
         ),
         (
-            "version 2",
-            r##"{"format":"cuebo-template","schemaVersion":2,"cueTypes":[]}"##.to_string(),
+            "version 3",
+            r##"{"format":"cuebo-template","schemaVersion":3,"cueTypes":[]}"##.to_string(),
         ),
+        (
+            "version 0",
+            r##"{"format":"cuebo-template","schemaVersion":0,"cueTypes":[]}"##.to_string(),
+        ),
+        ("long osc", wrap(&long_osc)),
         (
             "no version",
             r##"{"format":"cuebo-template","cueTypes":[]}"##.to_string(),
@@ -223,6 +242,7 @@ fn a_file_that_is_not_a_template_is_refused() {
         vec![TemplateType {
             name: name.into(),
             color: color.into(),
+            osc: String::new(),
         }]
     };
     for list in [
@@ -230,6 +250,10 @@ fn a_file_that_is_not_a_template_is_refused() {
         bad("  ", "#000000"),
         bad("a", "#12"),
         bad(&"n".repeat(41), "#000000"),
+        vec![TemplateType {
+            osc: "x".repeat(513),
+            ..bad("a", "#000000")[0].clone()
+        }],
         vec![bad("a", "#000000")[0].clone(); MAX_TEMPLATE_TYPES + 1],
     ] {
         assert_eq!(
@@ -250,6 +274,7 @@ fn a_failed_save_leaves_the_old_template() {
     let bad = vec![TemplateType {
         name: "".into(),
         color: "#000000".into(),
+        osc: String::new(),
     }];
     assert_eq!(
         save_template(dir.path(), "Tour", &bad, false),
@@ -288,4 +313,46 @@ fn a_failed_save_leaves_the_old_template() {
         names,
         vec!["Blocked.cuebo-template", "Tour.cuebo-template", "file"]
     );
+}
+
+#[test]
+fn a_version_1_template_opens_with_no_osc_and_a_save_writes_version_2() {
+    let dir = tempfile::tempdir().unwrap();
+    write_raw(
+        dir.path(),
+        "Old",
+        r##"{"format":"cuebo-template","schemaVersion":1,
+            "cueTypes":[{"name":"Lighting","color":"#F2B33D"}]}"##,
+    );
+    let loaded = load_template(dir.path(), "Old").unwrap();
+    assert_eq!(loaded[0].osc, "");
+    save_template(dir.path(), "Old", &loaded, false).unwrap();
+    let text = fs::read_to_string(dir.path().join("Old.cuebo-template")).unwrap();
+    assert!(text.contains("\"schemaVersion\": 2"), "{text}");
+    assert!(text.contains("\"osc\": \"\""), "{text}");
+}
+
+#[test]
+fn the_osc_of_each_type_round_trips() {
+    let dir = tempfile::tempdir().unwrap();
+    save_template(dir.path(), "Tour", &types_with_osc(), false).unwrap();
+    assert_eq!(load_template(dir.path(), "Tour").unwrap(), types_with_osc());
+
+    let edge = vec![TemplateType {
+        osc: "é".repeat(512),
+        ..types()[0].clone()
+    }];
+    save_template(dir.path(), "Edge", &edge, false).unwrap();
+    assert_eq!(load_template(dir.path(), "Edge").unwrap(), edge);
+}
+
+#[test]
+fn the_version_2_fixture_opens() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/template-v2.cuebo-template");
+    fs::copy(&fixture, dir.path().join("Shared.cuebo-template")).unwrap();
+    let loaded = load_template(dir.path(), "Shared").unwrap();
+    let osc: Vec<_> = loaded.iter().map(|t| t.osc.as_str()).collect();
+    assert_eq!(osc, ["/eos/cue/{number}/fire", "", "/qlab/go"]);
 }

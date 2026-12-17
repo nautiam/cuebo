@@ -188,6 +188,8 @@ function withCue(doc: ProjectDocument, frame: number): ProjectDocument {
     fadeToNext: false,
     note: "",
     trigger: null,
+    osc: "",
+    command: "",
   };
   return { ...doc, cues: [cue] };
 }
@@ -231,6 +233,8 @@ function manyCues(doc: ProjectDocument, count: number): ProjectDocument {
     fadeToNext: false,
     note: "",
     trigger: null,
+    osc: "",
+    command: "",
   }));
   return { ...doc, cues };
 }

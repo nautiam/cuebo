@@ -90,6 +90,9 @@ pub struct CueType {
     pub color: String,
     pub hidden: bool,
     pub locked: bool,
+    /// The OSC message a new cue of this type starts with.
+    #[serde(default)]
+    pub osc: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -109,6 +112,10 @@ pub struct Cue {
     /// `None` is a timecode cue; a follower's `frame` is still its resolved position.
     #[serde(default)]
     pub trigger: Option<Trigger>,
+    #[serde(default)]
+    pub osc: String,
+    #[serde(default)]
+    pub command: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -182,6 +189,8 @@ mod rate_label {
 
 const MAX_PRE_ROLL_SECONDS: f64 = 3_600.0;
 const MAX_TRIGGER_DELAY_SECONDS: f64 = 3_600.0;
+/// The interface refuses longer OSC and COMMAND cells; a file is held to the same.
+pub const MAX_CELL_CHARS: usize = 512;
 
 fn invalid<T>(reason: String) -> Result<T, ProjectError> {
     Err(ProjectError::Invalid(reason))
@@ -219,6 +228,20 @@ fn check_fade(cue: &Cue, fade: Option<f64>) -> Result<(), ProjectError> {
             cue.id
         )),
         _ => Ok(()),
+    }
+}
+
+pub(crate) fn fits_cell(text: &str) -> bool {
+    text.chars().count() <= MAX_CELL_CHARS
+}
+
+fn check_cell(owner: &str, id: &str, field: &str, text: &str) -> Result<(), ProjectError> {
+    if fits_cell(text) {
+        Ok(())
+    } else {
+        invalid(format!(
+            "{field} of {owner} \"{id}\" is longer than {MAX_CELL_CHARS} characters"
+        ))
     }
 }
 
@@ -260,6 +283,7 @@ pub fn validate(project: &Project) -> Result<(), ProjectError> {
     }
     for cue_type in &project.cue_types {
         check_color(&cue_type.color)?;
+        check_cell("cue type", &cue_type.id, "OSC", &cue_type.osc)?;
     }
     for cue in &project.cues {
         if !tracks.contains(cue.track_id.as_str()) {
@@ -277,6 +301,8 @@ pub fn validate(project: &Project) -> Result<(), ProjectError> {
         check_fade(cue, cue.fade_up)?;
         check_fade(cue, cue.fade_down)?;
         check_trigger(cue)?;
+        check_cell("cue", &cue.id, "OSC", &cue.osc)?;
+        check_cell("cue", &cue.id, "COMMAND", &cue.command)?;
     }
     Ok(())
 }

@@ -15,6 +15,7 @@ use timecode::FrameRate;
 use crate::audio::rate_label;
 
 use crate::audio::AudioHost;
+use crate::osc_in;
 use crate::settings::{self, Settings};
 
 /// `code` is one of the interface's BackendErrorCode values.
@@ -474,6 +475,9 @@ pub fn settings_save(
     host: State<'_, AudioHost>,
     settings: Settings,
 ) -> Result<(), CommandError> {
+    // Refused whole: a save that makes Cuebo hear its own messages changes nothing.
+    settings::check_osc(&settings, &osc_in::interface_address)
+        .map_err(|why| CommandError::new("invalid", why))?;
     if settings.mtc_loops_back() {
         return Err(CommandError::new(
             "invalid",

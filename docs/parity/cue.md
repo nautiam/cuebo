@@ -17,7 +17,7 @@ Nguồn:
 - [tracks]: https://cuepoints.com/docs/tracks-media
 - [chamsys]: https://docs.cuepoints.com/chamsys (chỉ phần bố cục cửa sổ xuất, theo ghi chép trong `chamsys-research.md` mục 5; trang nhắc tới một trang "AVO & Reaper" riêng, chưa đọc)
 
-Chưa đọc: audio-output, osc, recording, collaboration, licences. Đọc khi làm kế hoạch có tính năng tương ứng.
+Chưa đọc: audio-output, recording, collaboration, licences. Đọc khi làm kế hoạch có tính năng tương ứng.
 
 ## Loại cue
 
@@ -65,7 +65,7 @@ Chưa đọc: audio-output, osc, recording, collaboration, licences. Đọc khi 
 |---|---|---|---|
 | Cột luôn hiện: TIME, CUE TYPE (theo màu loại), LABEL (giãn theo chỗ trống) | Có [cues] | Có | giống |
 | Cột tùy chọn: CUE (số cue, cho thập phân, đứng đầu), FADE, NOTE | Có [cues] | Có | giống |
-| Cột OSC, COMMAND | Có [cues] | Chưa có | về sau |
+| Cột OSC, COMMAND | Có [cues] | Có trên giao diện, tắt sẵn; gửi và nghe còn chờ lõi (kế hoạch 11); xem phần OSC của `vo-ung-dung.md` | giống |
 | Cột TRIGGER, TRIGDELAY | Có [cues] | Có; một công tắc trong Settings > Cues bật cả hai, tắt sẵn; ô TRIGDELAY của cue TC để trống và Tab đi qua | giống |
 | Bật/tắt và kéo sắp xếp cột trong Settings; Reset order, Reset widths (mỗi nút không đụng tới thứ kia, cũng không đụng việc ẩn/hiện) | Có [cues] | Có; sắp xếp bằng nút lên xuống | giống |
 | Bật tắt nhanh cột CUE và FADE từ menu Tools | Có [cues] | Không; bật tắt trong Settings > Cues | khác có chủ ý |

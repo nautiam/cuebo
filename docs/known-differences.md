@@ -165,13 +165,50 @@ its own so that one can change without the others.
   follows, with a warning; and Cuebo does not send out and listen on the same MIDI port.
 - Show Mode locks the source and the mode of timecode in.
 
+## OSC
+
+CuePoints' public documentation is the model. These are where Cuebo differs, and what it
+chose.
+
+- **Only UDP.** There is no TCP and no SLIP.
+- **Nothing is sent back.** Cuebo does not report its position or its state to the sender of a
+  command.
+- **The commands start with `/cuebo/`**, where CuePoints' start with `/cuepoints/`. The groups
+  transport, cue and track are there, with `/cuebo/chase/stop`. CuePoints' volume, loop,
+  recording, label and system groups are not.
+- **Cuebo does not run COMMAND.** As in CuePoints, it is a text for the receiving console. It
+  goes into the CSV file, and `{Command}` puts it into a message.
+- **Send OSC and Listen for commands are off at first.** A project from someone else sends
+  nothing until you turn Send OSC on, and opening one that holds messages says where they
+  would go.
+- **The destinations are in the settings of the computer**, never in the project file. There
+  are five at most, and `[name]` at the start of a message picks one.
+- **A destination cannot be the address and port that Cuebo listens on.**
+- **Listening starts on this computer only** (127.0.0.1). Listening to other computers means
+  choosing a network interface, and **Allowed senders** can narrow it to some addresses. At
+  most 50 commands a second from one address are taken.
+- **In an address, a text from a cue has its spaces and quotes turned into `_`**; among the
+  arguments it is always one text.
+- **Numbers are strict.** A word that starts like a number and is not one (`1,5`, `12abc`)
+  makes the cell red and is not sent as text. `true` and `false` are in small letters.
+- **A jump of the playhead sends no cue that it jumps over.** A jump back of half a second or
+  more sends the cues after the new place again, and a smaller one, as a chase makes, sends
+  nothing again.
+- **A cue of a hidden type sends nothing**, since it is not shown or exported.
+- **A destination has an offset in milliseconds**, from -250 to 250, for a receiver that is
+  early or late.
+- **A destination's host is an IPv4 address or `localhost`.** No names are looked up.
+- **A new offset while a song plays can send a cue twice.** A cue that already went can go once
+  more when its destination's offset grows. A new address or interface, or turning Send OSC on
+  in the middle of a song, sends only the cues still ahead.
+
 ## Not there yet
 
 - One media slot per track (audio). The project file already has room for the other two.
 - No Edit All Tracks: the track dialog changes one track at a time, with Previous Track and Next Track to go through them.
 - Go to End has a button and no default key.
 - Cue types are shown or hidden for the whole project, not for each track.
-- No OSC or COMMAND columns, no XML import and no export to lighting consoles.
+- No XML import, and no export to grandMA, Eos, Hog 4 or Avolites.
 - TIME in the cue list cannot be typed, and there is no box-select of cues.
 - The macOS menu has no items for the new cue commands (import, export, templates); they are in the project menu and on their keys.
 - The window cannot be made narrower than 1024 × 640.

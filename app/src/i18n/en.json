@@ -37,7 +37,9 @@
       "tooLong": "Use 40 characters or fewer.",
       "duplicate": "Another cue type already has this name."
     },
-    "unlockToDelete": "Unlock {{name}} to delete it"
+    "unlockToDelete": "Unlock {{name}} to delete it",
+    "defaultOsc": "Default OSC",
+    "oscOf": "Default OSC of {{name}}"
   },
   "timeline": {
     "label": "Waveform",
@@ -93,7 +95,8 @@
     "db": "{{value}} dB",
     "showMode": "Show Mode",
     "showModeOn": "Show Mode is on. Turn it off to edit.",
-    "showModeOff": "Turn on Show Mode: lock everything that changes the project"
+    "showModeOff": "Turn on Show Mode: lock everything that changes the project",
+    "muteOsc": "Mute OSC"
   },
   "project": {
     "untitled": "Untitled",
@@ -287,7 +290,8 @@
         "running": "Sending",
         "failed": "Failed"
       }
-    }
+    },
+    "osc": "OSC"
   },
   "dialogs": {
     "projectFilter": "Cuebo project",
@@ -309,7 +313,9 @@
       "fade": "FADE",
       "note": "NOTE",
       "trigger": "TRIGGER",
-      "trigDelay": "TRIGDELAY"
+      "trigDelay": "TRIGDELAY",
+      "osc": "OSC",
+      "command": "COMMAND"
     },
     "resize": "Resize {{column}}",
     "problems": {
@@ -317,13 +323,15 @@
       "fadeFormat": "Write a fade like 2, 1/2 or +.",
       "fadeRange": "A fade can last up to 3600 seconds.",
       "locked": "This cue's type is locked.",
-      "trigDelay": "Write a delay in seconds, from 0 to 3600."
+      "trigDelay": "Write a delay in seconds, from 0 to 3600.",
+      "tooLong": "512 characters at most"
     },
     "trigger": {
       "tc": "TC",
       "withPrevious": "F/O With",
       "afterPrevious": "F/O After"
-    }
+    },
+    "fromType": "From its cue type"
   },
   "goToCue": {
     "title": "Go to Cue",
@@ -606,5 +614,74 @@
     "in": "IN",
     "chasing": "Chasing",
     "stopChasing": "Stop chasing"
+  },
+  "osc": {
+    "problem": "Character {{at}}: {{message}}",
+    "errors": {
+      "TooLong": "the text is longer than 512 characters",
+      "Empty": "there is nothing to send",
+      "UnclosedName": "the [ has no closing ]",
+      "EmptyName": "the name between [ and ] is empty",
+      "MissingAddress": "an address starting with / must follow the name",
+      "BadAddress": "the address must start with /",
+      "AddressTooLong": "the address is longer than 256 bytes",
+      "TooManyArgs": "there are more than 16 arguments",
+      "UnclosedString": "the quote is not closed",
+      "BadEscape": "after \\ only \\ or \" can follow",
+      "TextAfterString": "text follows a closing quote without a space",
+      "StrayQuote": "a quote is in the middle of a word",
+      "StringTooLong": "a text is longer than 256 bytes",
+      "NulChar": "a character that cannot be sent",
+      "BadNumber": "this looks like a number but is not one (use a dot: 1.5)",
+      "NumberOutOfRange": "the number is too large",
+      "PacketTooLong": "the message would be longer than 1024 bytes"
+    },
+    "out": "OSC out",
+    "in": "OSC in",
+    "send": "Send OSC",
+    "sendHint": "Off at first. While it is off nothing is sent, whatever the cues hold.",
+    "noDestinations": "No destination yet. Add one to send the messages of the cues.",
+    "destinationOf": "Destination {{n}}",
+    "name": "Name",
+    "host": "IP address",
+    "port": "Port",
+    "interface": "Network interface",
+    "offset": "Offset (ms)",
+    "add": "Add destination",
+    "remove": "Remove {{name}}",
+    "limit": "At most {{max}} destinations.",
+    "nameErrors": {
+      "empty": "Give the destination a name",
+      "taken": "Another destination has this name",
+      "brackets": "The name cannot hold [ or ]"
+    },
+    "hostError": "Enter an IPv4 address, for example 192.168.1.50",
+    "portError": "The port is a number from 1 to 65535",
+    "sameAsListen": "This is where Cuebo listens: it would hear its own messages",
+    "listenSameAsDestination": "A destination sends to this address and port: it would be heard here",
+    "listen": "Listen for commands",
+    "listenInterface": "Listen on",
+    "thisComputerOnly": "This computer only",
+    "listenPort": "Listening port",
+    "allowed": "Allowed senders",
+    "allowedHint": "IPv4 addresses, separated by commas. Empty: commands are taken from every computer that can reach the interface chosen above.",
+    "allowedError": "Each sender must be an IPv4 address, for example 192.168.1.50",
+    "state": {
+      "off": "Off",
+      "sending": "Sending",
+      "failed": "Failed",
+      "listening": "Listening"
+    },
+    "outCounts": "{{sent}} sent, {{missed}} not sent",
+    "inCounts": "{{received}} received, {{dropped}} dropped",
+    "lastCommand": "Last command: {{command}}",
+    "inProblems": {
+      "portInUse": "Port {{port}} is in use",
+      "inputInterface": "The network interface is not there"
+    },
+    "sendsTo": "This project sends OSC to {{names}}",
+    "cueNotFound": "No cue {{cue}} on this track",
+    "trackNotFound": "No track {{track}}",
+    "removeButton": "Remove"
   }
 }

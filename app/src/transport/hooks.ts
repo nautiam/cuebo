@@ -29,7 +29,7 @@ function useSelectedTrack() {
 }
 
 /** The track after the selected one, when its audio has been read; it is analysed ahead too. */
-function useNextTrackTiming(): LoadedTrack | null {
+export function useNextTrackTiming(): LoadedTrack | null {
   const next = useDocument((state) => nextTrackOf(state.document, state.selectedTrackId));
   const { timing } = useTrackTiming(next ?? undefined);
   // A next track with nothing to play is no next track.

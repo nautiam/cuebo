@@ -30,6 +30,8 @@ export interface CueType {
   color: string;
   hidden: boolean;
   locked: boolean;
+  /** The OSC message that cues of this type send when their own is empty; "" is none. */
+  osc: string;
 }
 
 export interface Cue {
@@ -45,6 +47,10 @@ export interface Cue {
   note: string;
   /** Null for a timecode cue. A follower's `frame` is still its resolved position. */
   trigger: Trigger | null;
+  /** The text of an OSC message sent when the cue is reached; "" is none, and the type's is used. */
+  osc: string;
+  /** Free text for the receiving console; it is {Command} in an OSC message. */
+  command: string;
 }
 
 export type TriggerKind = "withPrevious" | "afterPrevious";
@@ -137,7 +143,7 @@ export interface NudgeStep {
   amount: number;
   unit: NudgeUnit;
 }
-export type CueColumn = "number" | "fade" | "note" | "trigger";
+export type CueColumn = "number" | "fade" | "note" | "trigger" | "osc" | "command";
 /** "trigger" is two cells, TRIGGER and TRIGDELAY, each with its own width. */
 export type SizedColumn = "time" | "type" | "trigDelay" | CueColumn;
 export type TrackNumbering = "numberAndName" | "numberOnly" | "nameOnly";
@@ -163,6 +169,32 @@ export interface TimecodeInSettings {
 }
 
 export const MAX_FREEWHEEL_FRAMES = 250;
+
+export const MAX_OSC_DESTINATIONS = 5;
+
+export interface OscDestination {
+  name: string;
+  host: string;
+  port: number;
+  /** A network interface by name; null lets the system choose. */
+  interface: string | null;
+  offsetMs: number;
+}
+
+export interface OscSettings {
+  /** Off at first: a project from someone else must not send anything by itself. */
+  send: boolean;
+  muted: boolean;
+  destinations: OscDestination[];
+  listen: {
+    enabled: boolean;
+    /** null is 127.0.0.1, this computer only. */
+    interface: string | null;
+    port: number;
+    /** IPv4 addresses; empty takes every sender that reaches the interface. */
+    allowed: string[];
+  };
+}
 
 export interface Settings {
   language: Language | null;
@@ -209,6 +241,7 @@ export interface Settings {
     };
   };
   timecodeIn: TimecodeInSettings;
+  osc: OscSettings;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -230,6 +263,8 @@ export const DEFAULT_SETTINGS: Settings = {
       { id: "fade", shown: true },
       { id: "note", shown: true },
       { id: "trigger", shown: false },
+      { id: "osc", shown: false },
+      { id: "command", shown: false },
     ],
     columnWidths: {},
   },
@@ -257,6 +292,12 @@ export const DEFAULT_SETTINGS: Settings = {
     artnet: { interface: null, stream: null },
     offsetFrames: 0,
     freewheelFrames: 10,
+  },
+  osc: {
+    send: false,
+    muted: false,
+    destinations: [],
+    listen: { enabled: false, interface: null, port: 8000, allowed: [] },
   },
 };
 
@@ -293,6 +334,8 @@ export interface Table {
 export interface TemplateType {
   name: string;
   color: string;
+  /** The type's OSC message; a version 1 template has none. */
+  osc?: string;
 }
 
 export interface BackendError {
@@ -347,6 +390,45 @@ export interface EngineStatus {
   /** false on Windows. */
   virtualMidi: boolean;
   timecodeIn: TimecodeInStatus;
+  /** Absent from an engine that does not send or listen for OSC. */
+  osc?: OscStatus;
+}
+
+export interface OscOutStatus {
+  name: string;
+  state: "off" | "sending" | "failed";
+  sent: number;
+  missed: number;
+}
+
+export interface OscInStatus {
+  state: "off" | "listening" | "failed";
+  problem: "portInUse" | "inputInterface" | null;
+  received: number;
+  dropped: number;
+  lastCommand: string | null;
+}
+
+export interface OscStatus {
+  out: OscOutStatus[];
+  in: OscInStatus;
+}
+
+/** A message the engine will send when the playhead reaches `sample`. */
+export interface OscEvent {
+  /** In samples of the track, from the first sample of its music. */
+  sample: number;
+  /** The destination, by place in the settings; a [name] in the text wins. */
+  dest: number;
+  text: string;
+}
+
+/** A command that came in over OSC, for the interface to run as it runs a key. */
+export interface OscCommand {
+  command: string;
+  seconds?: number;
+  cue?: string;
+  track?: string | number;
 }
 
 /** Who moves the playhead: the interface's commands, or the incoming timecode. */
@@ -418,6 +500,12 @@ export interface AudioPort {
   setNext(next: EngineTrack | null, endAction: EndOfTrack): void;
   /** Back to Follow: the engine stops moving the playhead by the incoming timecode. */
   stopChasing(): void;
+  /**
+   * What to send when the playhead of a track reaches each sample. `refused` counts the texts
+   * the engine could not read, which it does not send.
+   */
+  setOscEvents(trackId: string, events: OscEvent[]): Promise<{ refused: number }>;
+  onOscCommand(handler: (command: OscCommand) => void): () => void;
   /** Every track of the show, so the engine can name the one incoming timecode belongs to. */
   setTracks(tracks: EngineTrack[]): void;
 }

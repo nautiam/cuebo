@@ -4,6 +4,7 @@ import { MAX_FADE_SECONDS, parseCueNumber } from "../document/cueText";
 import { MAX_TRIGGER_DELAY_SECONDS } from "../document/followers";
 import { useDocument } from "../document/store";
 import { cueRow } from "../exchange/exportRows";
+import { fitsCell } from "../osc/syntax";
 import { useSession } from "../project/session";
 import type { Services } from "../services";
 import { takesText } from "../shortcuts/keymap";
@@ -26,6 +27,9 @@ const isFade = (value: unknown) =>
   (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= MAX_FADE_SECONDS);
 const isNumber = (value: unknown) =>
   value === null || (typeof value === "string" && parseCueNumber(value).ok);
+// A clip copied before cues had OSC messages has none; what is there must be a text that fits.
+const isCellText = (value: unknown) =>
+  value === undefined || (typeof value === "string" && fitsCell(value));
 // A clip copied before cues had triggers has none.
 const isTrigger = (value: unknown) => {
   if (value === undefined || value === null) return true;
@@ -59,20 +63,27 @@ function isClipCue(value: unknown): value is ClipCue {
     isFade(cue.fadeDown) &&
     typeof cue.fadeToNext === "boolean" &&
     typeof cue.note === "string" &&
-    isTrigger(cue.trigger)
+    isTrigger(cue.trigger) &&
+    isCellText(cue.osc) &&
+    isCellText(cue.command)
   );
 }
 
 // The clipboard may hold anything another program put there.
-function readClip(json: string): CueClip | null {
+export function readClip(json: string): CueClip | null {
   try {
     const value: unknown = JSON.parse(json);
     if (typeof value !== "object" || value === null) return null;
     const { rate, cues } = value as Record<string, unknown>;
     if (!FRAME_RATES.includes(rate as CueClip["rate"]) || !Array.isArray(cues)) return null;
     if (cues.length === 0 || cues.length > MAX_CLIP_CUES || !cues.every(isClipCue)) return null;
-    const withTriggers = cues.map((cue: ClipCue) => ({ ...cue, trigger: cue.trigger ?? null }));
-    return { rate: rate as CueClip["rate"], cues: withTriggers };
+    const whole = cues.map((cue: ClipCue) => ({
+      ...cue,
+      trigger: cue.trigger ?? null,
+      osc: cue.osc ?? "",
+      command: cue.command ?? "",
+    }));
+    return { rate: rate as CueClip["rate"], cues: whole };
   } catch {
     return null;
   }
