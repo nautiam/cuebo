@@ -9,5 +9,7 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["src/test/setup.ts"],
     restoreMocks: true,
+    // Whole-app renders on a busy shared machine take seconds; none of them waits on the clock.
+    testTimeout: 15000,
   },
 });
