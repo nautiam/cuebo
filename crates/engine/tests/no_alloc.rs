@@ -10,7 +10,7 @@ use cuebo_engine::block_stream::{BlockSource, BlockStream, Streams, Window};
 use cuebo_engine::outputs::Meter;
 use cuebo_engine::{
     ltc_out, Anchor, ChannelSource, Command, Core, EndAction, LoadedTrack, LtcCommand, LtcFeed,
-    LtcNext, LtcTrack, Media, Music, TimeMap, MAX_CHANNELS, MAX_WRAPS,
+    LtcNext, LtcTrack, Media, Music, SlotMix, TimeMap, MAX_CHANNELS, MAX_WRAPS,
 };
 use timecode::FrameRate;
 
@@ -331,4 +331,130 @@ fn the_ltc_of_another_device_follows_jumps_without_allocating() {
         renderer.render(&mut out, at + 20_000_000);
     }
     assert_eq!(heap_calls() - before, 0);
+}
+
+fn memory(value: f32, len: usize) -> Music {
+    Music::Memory(Arc::new(Media {
+        sample_rate: 48_000,
+        left: vec![value; len].into_boxed_slice(),
+        right: vec![value; len].into_boxed_slice(),
+    }))
+}
+
+fn with_slots(id: &str, len: usize, pre_roll: i64, aux: [Option<Music>; 2]) -> Arc<LoadedTrack> {
+    let slot = |offset_samples| SlotMix {
+        offset_samples,
+        gain_db: -6.0,
+        muted: false,
+    };
+    Arc::new(LoadedTrack {
+        id: id.into(),
+        media: Some(memory(0.25, len)),
+        frames: len as i64,
+        pre_roll,
+        rate: FrameRate::F30,
+        offset_frames: 0,
+        aux,
+        mix: [SlotMix::default(), slot(1_000), slot(-500)],
+    })
+}
+
+#[test]
+fn three_sources_and_their_mix_do_not_allocate() {
+    let media = Media {
+        sample_rate: 48_000,
+        left: vec![0.5; 48_000].into_boxed_slice(),
+        right: vec![0.5; 48_000].into_boxed_slice(),
+    };
+    let window = Window {
+        block_frames: 4_096,
+        ahead: 48_000,
+        ahead_while_building: 48_000,
+        behind: 0,
+    };
+    let source = Arc::new(Partial {
+        media,
+        upto: 48_000,
+    });
+    let stream = Arc::new(BlockStream::start(source, window, Arc::default()).unwrap());
+    let started = Instant::now();
+    while !stream.read(47_999, &mut [0.0], &mut [0.0]) {
+        assert!(started.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    for end in [EndAction::PlayNext, EndAction::Advance] {
+        let mut core = Core::new(48_000, 3);
+        let a = with_slots(
+            "a",
+            10_000,
+            0,
+            [
+                Some(Music::Stream(stream.clone())),
+                Some(memory(0.1, 20_000)),
+            ],
+        );
+        let b = with_slots("b", 10_000, 4_800, [Some(memory(0.2, 20_000)), None]);
+        let again = with_slots(
+            "a",
+            10_000,
+            0,
+            [
+                Some(Music::Stream(stream.clone())),
+                Some(memory(0.3, 20_000)),
+            ],
+        );
+        let moved = [
+            SlotMix::default(),
+            SlotMix {
+                offset_samples: 3_000,
+                gain_db: 0.0,
+                muted: false,
+            },
+            SlotMix {
+                offset_samples: -500,
+                gain_db: -60.0,
+                muted: true,
+            },
+        ];
+        let mut out = vec![0.0; 512 * 3];
+        core.apply(Command::Load {
+            seq: 1,
+            track: Some(a),
+        });
+        let before = heap_calls();
+        core.apply(Command::Loop {
+            loads: 1,
+            span: Some((500, 3_000)),
+        });
+        core.apply(Command::Play { seq: 2 });
+        for _ in 0..10 {
+            core.render(&mut out);
+        }
+        core.apply(Command::SlotMix { mix: moved });
+        let attached = core.apply(Command::Attach {
+            loads: 1,
+            track: again,
+        });
+        // The fade after a pause reads the slots too.
+        core.apply(Command::Pause { seq: 3 });
+        for _ in 0..4 {
+            core.render(&mut out);
+        }
+        core.apply(Command::Play { seq: 4 });
+        core.apply(Command::Loop {
+            loads: 1,
+            span: None,
+        });
+        let replaced = core.apply(Command::Next {
+            track: Some(b),
+            end,
+        });
+        for _ in 0..40 {
+            core.render(&mut out);
+        }
+        let released = core.take_released();
+        assert_eq!(heap_calls() - before, 0, "{end:?}");
+        assert_eq!(core.snapshot().advances, 1, "{end:?}");
+        drop((attached, replaced, released));
+    }
 }
