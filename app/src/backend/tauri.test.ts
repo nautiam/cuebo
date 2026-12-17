@@ -414,8 +414,10 @@ test("every new command is called with the argument names the shell expects", ()
   expect(sent.get("osc_set_events")).toEqual(["events", "trackId"]);
   expect(sent.get("engine_set_loop")).toEqual(["range"]);
   expect(sent.get("osc_send_loop_state")).toEqual(["state"]);
+  expect(sent.get("osc_send_status")).toEqual(["status"]);
   expect(sent.get("meter_watch")).toEqual(["on"]);
   expect(sent.get("menu_set_accelerators")).toEqual(["items"]);
+  expect(sent.get("menu_set_checked")).toEqual(["items"]);
   for (const name of [
     "audio_devices",
     "midi_ports",
@@ -992,6 +994,9 @@ test("hands the loop state to the shell", async () => {
   const state = { on: true, startSeconds: 1.5, endSeconds: 4 };
   await audio.sendLoopState(state);
   expect(invoke).toHaveBeenLastCalledWith("osc_send_loop_state", { state });
+  const status = { playing: true, volume: 128, chasing: false };
+  await audio.sendStatus(status);
+  expect(invoke).toHaveBeenLastCalledWith("osc_send_status", { status });
 });
 
 test("sends the messages of a track and hears the commands that come in over OSC", async () => {

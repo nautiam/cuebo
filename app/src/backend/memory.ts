@@ -26,12 +26,14 @@ import {
   type MediaAnalysis,
   type MediaSlot,
   type MediaStatus,
+  type MenuCheck,
   type MenuKey,
   type NetworkInterface,
   type OpenedProject,
   type OscCommand,
   type OscEvent,
   type OscLoopState,
+  type OscStatusState,
   type ProjectDocument,
   SEMICOLON_REFUSED,
   type Settings,
@@ -542,6 +544,11 @@ export class MemoryBackend implements Backend {
   async setMenuAccelerators(items: readonly MenuKey[]): Promise<void> {
     this.menuKeys.push([...items]);
   }
+  /** Every list of ticks the page gave the macOS menu, the last one last. */
+  readonly menuChecks: MenuCheck[][] = [];
+  async setMenuChecked(items: readonly MenuCheck[]): Promise<void> {
+    this.menuChecks.push([...items]);
+  }
   /** An item of the macOS menu is chosen, as the shell would tell it. */
   chooseMenuItem(id: string): void {
     for (const handler of [...this.menuHandlers]) handler(id);
@@ -621,6 +628,7 @@ export class MemoryAudio implements AudioPort {
   oscEvents = new Map<string, OscEvent[]>();
   oscSets = 0;
   loopStates: OscLoopState[] = [];
+  statuses: OscStatusState[] = [];
   private commandHandlers = new Set<(command: OscCommand) => void>();
   private current: EngineStatus = structuredClone(MEMORY_STATUS);
   private statusHandlers = new Set<(status: EngineStatus) => void>();
@@ -846,6 +854,10 @@ export class MemoryAudio implements AudioPort {
 
   async sendLoopState(state: OscLoopState): Promise<void> {
     this.loopStates.push(structuredClone(state));
+  }
+
+  async sendStatus(status: OscStatusState): Promise<void> {
+    this.statuses.push(structuredClone(status));
   }
 
   async setLoop(range: LoopRange | null): Promise<void> {

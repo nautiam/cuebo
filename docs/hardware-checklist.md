@@ -224,6 +224,20 @@ second computer or a phone that can send OSC for the commands.
 - [ ] **The firewall.** On Windows and macOS, turn listening on with a network interface.
   Expected: the system may ask to allow Cuebo on the network. After you allow it, another
   computer reaches the port.
+- [ ] **Volume, label, system, save and status.** Use an OSC tool already on the machine
+  that can both send and show what it receives. Turn **Listen for commands**, **Send OSC** and
+  **Send status** on, and add the tool's address and port as a destination. Send
+  `/cuebo/volume/set 128`, `/cuebo/volume/adjust 10`, `/cuebo/system/ping`,
+  `/cuebo/system/version`, `/cuebo/project/save`, `/cuebo/label/show` and
+  `/cuebo/label/hide`. Then press Play and Pause, drag **OUT**, and start and stop a chase.
+  Expected: **OUT** shows `-29.9 dB`, then `-27.5 dB`; the tool receives
+  `/cuebo/system/pong` and `/cuebo/system/version` with the version, at the port it sent
+  from, also with **Mute OSC** on, and *Last command* shows `ping`, then `version`; a saved
+  project is saved, and an unsaved one says *Not saved over OSC: the project has no file
+  yet*; the Notes Overlay turns on and off. Sending `/cuebo/system/version "0.1.0"` gets no
+  answer and counts as dropped. The tool receives `/cuebo/volume/state` (128, then 138),
+  `/cuebo/transport/state` 1 and 0, and `/cuebo/chase/state` 1 and 0, each when it changes,
+  with no steady repeat.
 
 ## Losing the device
 
@@ -450,6 +464,12 @@ Only on macOS.
   once per press while Cmd+L no longer does anything. Video Window shows V, and V opens and
   closes the window once per press; typing v in a cue's LABEL cell types the letter and opens
   nothing. With both keys taken away the items show none, and neither key does anything.
+- [ ] **Menu ticks.** Turn the Notes Overlay and Media Line-Up on and off from the menu bar,
+  from the Tools button, with Cmd+L and from Settings > Video; quit with the overlay on and
+  start again; then open Settings and choose both items in the menu bar.
+  Expected: **Tools › Enable Note Overlay** and **Tools › Media Line-Up** are ticked exactly
+  while each is on, whichever way it changed, and the overlay is ticked again after the
+  restart. With Settings open nothing changes, and neither tick moves.
 
 ## Notes
 

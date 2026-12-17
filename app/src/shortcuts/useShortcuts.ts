@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
-import type { MenuKey } from "../backend/port";
+import type { MenuCheck, MenuKey } from "../backend/port";
 import { useServices } from "../services";
 import { useSettings } from "../settings/store";
+import { useLineUp } from "../timeline/lineUp";
 import { runAction } from "./actions";
 import { effectiveKeymap } from "./bindings";
 import { type Action, allowsRepeat, matchAction } from "./keymap";
@@ -67,6 +68,22 @@ export function useShortcuts(): void {
       console.error("menu keys", reason);
     });
   }, [backend, bindings]);
+  const overlay = useSettings((state) => state.settings.video.notesOverlay.enabled);
+  const lineUp = useLineUp((state) => state.on);
+  const ticked = useRef<string | null>(null);
+  useEffect(() => {
+    const items: MenuCheck[] = [
+      { id: "toggleNoteOverlay", checked: overlay },
+      { id: "toggleLineUp", checked: lineUp },
+    ];
+    const text = JSON.stringify(items);
+    if (text === ticked.current) return;
+    ticked.current = text;
+    backend.setMenuChecked(items).catch((reason) => {
+      ticked.current = null;
+      console.error("menu ticks", reason);
+    });
+  }, [backend, overlay, lineUp]);
   useEffect(
     () =>
       backend.onMenuItem((id) => {

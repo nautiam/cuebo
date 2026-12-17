@@ -16,6 +16,28 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   2^20 frames at a time, and drawn only if they match the waveform already read; until then,
   or when they do not match, the waveform looks as before.
 
+**OSC volume, label, system, save and status** (2026-12-17)
+
+- New commands: `/cuebo/volume/set` and `/cuebo/volume/adjust` (0 to 255, even in dB: 0 is
+  off, 255 is 0 dB; the setting is written half a second after the last message),
+  `/cuebo/label/show` and `/cuebo/label/hide` (the Notes Overlay), `/cuebo/project/save`
+  (only a project that has a file and is not being written), and `/cuebo/system/ping` and
+  `/cuebo/system/version`, answered with `/cuebo/system/pong` and the version, straight to the
+  source address and port of the question, one answer for each packet; a `version` with an
+  argument gets none. Show Mode and a chase let them through.
+- A save that `/cuebo/project/save` cannot do says *Not saved over OSC: the project has no
+  file yet* or *Not saved over OSC: a save is under way*; a volume set by OSC can have a
+  decimal, shown on the bar as `-29.9 dB`.
+- **Send the A–B loop state** in Settings > OSC is now **Send status**. Ticked, it also sends
+  `/cuebo/transport/state`, `/cuebo/volume/state` (0 to 255) and `/cuebo/chase/state` when
+  they change, at most once in 100 ms for each. Whoever ticked the box for the A–B loop now
+  gets these three messages too.
+
+**Ticks in the macOS Tools menu** (2026-12-17)
+
+- **Tools › Enable Note Overlay** and **Tools › Media Line-Up** in the macOS menu bar have a
+  tick while each is on, as in the Tools button's menu, however it was turned on or off.
+
 **The A–B loop's state over OSC** (2026-12-17)
 
 - **Send the A–B loop state**, in Settings > OSC and off at first, sends

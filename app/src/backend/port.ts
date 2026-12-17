@@ -620,6 +620,11 @@ export interface OscCommand {
   /** For `abloopSet`, in seconds of the loaded track. */
   startSeconds?: number;
   endSeconds?: number;
+  /**
+   * On the 0–255 scale, already clamped by the shell: the level for `volumeSet`, the signed
+   * step for `volumeAdjust`.
+   */
+  value?: number;
 }
 
 /** A stretch of one track that plays over and over, in seconds of that track. */
@@ -627,6 +632,15 @@ export interface LoopRange {
   trackId: string;
   startSeconds: number;
   endSeconds: number;
+}
+
+/** What `/cuebo/volume/state`, `/cuebo/transport/state` and `/cuebo/chase/state` say. */
+export interface OscStatusState {
+  /** Playing, whether the user or the incoming timecode started it. */
+  playing: boolean;
+  /** OUT on the 0–255 scale. */
+  volume: number;
+  chasing: boolean;
 }
 
 /** What `/cuebo/abloop/state` says of the loaded track's loop, in seconds of that track. */
@@ -721,6 +735,8 @@ export interface AudioPort {
   setLoop(range: LoopRange | null): Promise<void>;
   /** Kept by the shell, which sends it only while Settings > OSC asks for it. */
   sendLoopState(state: OscLoopState): Promise<void>;
+  /** The same; the shell sends only the messages whose value changed. */
+  sendStatus(status: OscStatusState): Promise<void>;
   /** Levels come about 30 times a second while on; off, they stop. */
   watchMeters(on: boolean): Promise<void>;
   onMeters(listener: (slots: SlotLevels[]) => void): () => void;
@@ -737,6 +753,11 @@ export interface SlotLevels {
 export interface MenuKey {
   id: string;
   accelerator: string | null;
+}
+
+export interface MenuCheck {
+  id: string;
+  checked: boolean;
 }
 
 export interface Backend {
@@ -808,6 +829,8 @@ export interface Backend {
    * "invalid", and nothing set, for an id or a key the shell does not know.
    */
   setMenuAccelerators(items: readonly MenuKey[]): Promise<void>;
+  /** The ticks of the items that show a state; refused with "invalid" for an id without one. */
+  setMenuChecked(items: readonly MenuCheck[]): Promise<void>;
   /** The handler resolves to true to let the window close. */
   onCloseRequested(handler: () => Promise<boolean>): () => void;
   setWindowTitle(title: string): void;

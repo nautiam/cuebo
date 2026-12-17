@@ -20,6 +20,7 @@ import {
   type LtcHint,
   type LtcReport,
   type MediaAnalysis,
+  type MenuCheck,
   type MenuKey,
   type NetworkInterface,
   normalizeLtcSlots,
@@ -185,6 +186,7 @@ const engine: AudioPort = {
   setTracks: (tracks) => send("engine_set_tracks", { tracks }),
   setLoop: (range) => call<void>("engine_set_loop", { range }),
   sendLoopState: (state) => call<void>("osc_send_loop_state", { state }),
+  sendStatus: (status) => call<void>("osc_send_status", { status }),
   watchMeters: (on) => call<void>("meter_watch", { on }),
   onMeters: (handler) =>
     subscribe<{ slots: SlotLevels[] }>("meter://levels", ({ slots }) => handler(slots)),
@@ -396,6 +398,10 @@ export class TauriBackend implements Backend {
 
   async setMenuAccelerators(items: readonly MenuKey[]): Promise<void> {
     await call("menu_set_accelerators", { items });
+  }
+
+  async setMenuChecked(items: readonly MenuCheck[]): Promise<void> {
+    await call("menu_set_checked", { items });
   }
 
   onCloseRequested(handler: () => Promise<boolean>): () => void {

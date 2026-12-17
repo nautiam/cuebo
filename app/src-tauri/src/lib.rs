@@ -78,6 +78,7 @@ pub fn run() {
             audio::network_interfaces,
             audio::osc_set_events,
             audio::osc_send_loop_state,
+            audio::osc_send_status,
             audio::engine_status,
             audio::engine_levels,
             audio::transport_load,
@@ -102,6 +103,7 @@ pub fn run() {
             video::window::video_window_state,
             video::window::video_window_set_fullscreen,
             menu::menu_set_accelerators,
+            menu::menu_set_checked,
         ])
         .build(context)
         .expect("Cuebo could not start");
