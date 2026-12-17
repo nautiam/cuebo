@@ -65,6 +65,8 @@ const ROW_HEIGHTS = { small: 22, medium: 28, large: 36 } as const;
 const OVERSCAN = 10;
 
 function cellText(cue: Cue, cell: CueCell, tc: string): string {
+  // The time needs the track; the TIME cell gives its own text.
+  if (cell === "time") return "";
   if (cell === "number") return cue.number ?? "";
   if (cell === "fade") return formatFade(cue);
   if (cell === "trigger") return cue.trigger ? TRIGGER_NAMES[cue.trigger.kind] : tc;
@@ -180,7 +182,10 @@ export function CueList() {
   }, []);
 
   const move = useCallback((from: { cueId: string; cell: CueCell }, direction: CellMove) => {
-    const { cueIds: ids, cells: shown, transport: audio } = latest.current;
+    const { cueIds: ids, cells: typed, transport: audio } = latest.current;
+    // TIME is left out of Tab's round so the other cells keep theirs; from it, Tab goes on to
+    // the row's first cell, and Up and Down stay in TIME.
+    const shown: readonly CueCell[] = from.cell === "time" ? ["time", ...typed] : typed;
     let next = nextCell(ids, shown, from, direction);
     // A blank TRIGDELAY has nothing to type: go on to the cell after it.
     while (next && isSkipped(next.cueId, next.cell)) next = nextCell(ids, shown, next, direction);
@@ -380,16 +385,44 @@ const CueRow = memo(function CueRow(props: CueRowProps) {
     >
       {columns.map((column) => {
         if (column === "time") {
+          // A follow-on cue's time comes from the cue it follows, so it cannot be typed.
+          const follows = cue.trigger !== null;
           return (
-            <td key={column} data-cell="time" className="cue-list-cell">
-              <button
-                type="button"
-                tabIndex={-1}
-                className="cue-list-time tabular"
-                onClick={() => props.onSeek(cue)}
-              >
-                {timecodeOf(cue, track)}
-              </button>
+            // biome-ignore lint/a11y/useAriaPropsSupportedByRole: a td of the role="grid" table is a gridcell
+            <td
+              key={column}
+              data-cell="time"
+              tabIndex={-1}
+              className="cue-list-cell"
+              data-readonly={follows ? "true" : undefined}
+              aria-readonly={follows ? true : undefined}
+              title={follows ? t("cueList.timeFollows") : undefined}
+              onDoubleClick={() => edit("time")}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && event.target === event.currentTarget) {
+                  event.preventDefault();
+                  edit("time");
+                }
+              }}
+            >
+              {editingCell === "time" ? (
+                <CellEditor
+                  cue={cue}
+                  cell="time"
+                  label={t("cueList.columns.time")}
+                  opened={timecodeOf(cue, track)}
+                  onMove={props.onMove}
+                />
+              ) : (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  className="cue-list-time tabular"
+                  onClick={() => props.onSeek(cue)}
+                >
+                  {timecodeOf(cue, track)}
+                </button>
+              )}
             </td>
           );
         }
@@ -449,18 +482,20 @@ interface CellEditorProps {
   cue: Cue;
   cell: CueCell;
   label: string;
+  /** The text the cell opens with, for a cell whose text is not the cue's own field. */
+  opened?: string;
   onMove(from: { cueId: string; cell: CueCell }, direction: CellMove): void;
 }
 
-function CellEditor({ cue, cell, label, onMove }: CellEditorProps) {
+function CellEditor({ cue, cell, label, opened: shown, onMove }: CellEditorProps) {
   const { t } = useTranslation();
   const { transport } = useServices();
   const [problem, setProblem] = useState<CellProblem | null>(null);
   const input = useRef<HTMLInputElement & HTMLSelectElement>(null);
   const finished = useRef(false);
   // An untouched cell saves nothing: its text may be rounded, as TRIGDELAY is.
-  const [opened] = useState(() =>
-    cell === "trigger" ? (cue.trigger?.kind ?? "tc") : cellText(cue, cell, ""),
+  const [opened] = useState(
+    () => shown ?? (cell === "trigger" ? (cue.trigger?.kind ?? "tc") : cellText(cue, cell, "")),
   );
   // What is wrong with the message so far, said while it is typed.
   const [draft, setDraft] = useState(opened);

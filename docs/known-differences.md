@@ -64,7 +64,7 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | `10+1` in a CUE cell | numbers that cue and the cues of its type below, or the selected cues |
 | "Next cue" for a `+` fade | the next cue of the same type |
 | Number of a new cue | empty |
-| TIME in the cue list | not typed; cues move by dragging |
+| TIME in the cue list | typed as shown, with the track's offset; a follow-on cue's time cannot be typed |
 | Order of the cue list | always by time |
 | Key for each cue action | ↑ ↓ previous and next cue, `S` snap to playhead, `L` label, `F` fade, Delete and Backspace delete, Mod+A select all, Mod+G Go to Cue, Mod+T breakdown, Mod+Alt+L and Mod+Alt+P the two label settings, Alt + the playhead step keys move cues |
 | Holding a key down | repeats the playhead and cue steps and ↑ ↓; drops, deletes and toggles happen once |
@@ -209,7 +209,7 @@ chose.
 - Go to End has a button and no default key.
 - Cue types are shown or hidden for the whole project, not for each track.
 - No XML import, and no export to grandMA, Eos, Hog 4 or Avolites.
-- TIME in the cue list cannot be typed, and there is no box-select of cues.
+- There is no box-select of cues.
 - The macOS menu has no items for the new cue commands (import, export, templates); they are in the project menu and on their keys.
 - The window cannot be made narrower than 1024 × 640.
 - At the deepest zoom the waveform is drawn in steps of 256 samples.
