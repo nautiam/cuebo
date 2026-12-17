@@ -62,7 +62,7 @@ export function ShortcutSettings() {
       setNote({ kind: "status", text: t("shortcuts.noKeyNow", { slot: slotName(slot) }) });
       return;
     }
-    const key = keyLabel(captured);
+    const key = shown(captured);
     const check = checkAssign(current, slot, captured);
     if (!check.ok) {
       const text =
@@ -102,7 +102,7 @@ export function ShortcutSettings() {
         setWaiting(null);
         return;
       }
-      const captured = captureKey(event);
+      const captured = captureKey(event, waiting);
       if (captured === null) return;
       event.preventDefault();
       event.stopPropagation();
@@ -198,7 +198,7 @@ export function ShortcutSettings() {
               ? t("shortcuts.press")
               : key === null
                 ? t("shortcuts.none")
-                : keyLabel(key);
+                : shown(key);
           return (
             <li key={slot}>
               <span className="shortcut-name">{slotName(slot)}</span>

@@ -435,7 +435,8 @@
       "fadeCue": "Đặt fade cho cue",
       "dropCue": "Thả cue loại {{n}}",
       "toggleShowMode": "Bật hoặc tắt Show Mode",
-      "toggleVideoWindow": "Mở hoặc đóng cửa sổ video"
+      "toggleVideoWindow": "Mở hoặc đóng cửa sổ video",
+      "toggleLineUp": "Bật hoặc tắt Media Line-Up"
     },
     "fixed": {
       "undo": "Undo",

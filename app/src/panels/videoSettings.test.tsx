@@ -7,6 +7,7 @@ import vi_ from "../i18n/vi.json";
 import { useSettings } from "../settings/store";
 import { resetShowMode, setShowMode } from "../show/showMode";
 import { openApp, sampleProject } from "../test/app";
+import { useLineUp } from "../timeline/lineUp";
 import { useUi } from "./ui";
 
 class FakeResizeObserver {
@@ -129,6 +130,28 @@ test("Tools › Enable Note Overlay still works in Show Mode", async () => {
   await app.user.click(screen.getByRole("button", { name: "Tools" }));
   await app.user.click(screen.getByRole("menuitemcheckbox", { name: "Enable Note Overlay" }));
   expect(video().notesOverlay.enabled).toBe(true);
+});
+
+test("Tools › Media Line-Up shows the lanes and says so; Show Mode leaves it on, and Ctrl+L too", async () => {
+  const app = await openApp(sampleProject(["/m/a.wav"]));
+  useLineUp.setState({ on: false });
+  const open = () => app.user.click(screen.getByRole("button", { name: "Tools" }));
+  const item = () => screen.getByRole("menuitemcheckbox", { name: "Media Line-Up" });
+  await open();
+  expect(item().getAttribute("aria-checked")).toBe("false");
+  await app.user.click(item());
+  expect(useLineUp.getState().on).toBe(true);
+  await act(() => setShowMode(true));
+  await open();
+  expect(item().getAttribute("aria-checked")).toBe("true");
+  await app.user.click(item());
+  expect(useLineUp.getState().on).toBe(false);
+  await app.user.keyboard("{Control>}l{/Control}");
+  expect(useLineUp.getState().on).toBe(true);
+  act(() => {
+    useLineUp.setState({ on: false });
+    resetShowMode();
+  });
 });
 
 test("every new text exists in English and in Vietnamese", () => {

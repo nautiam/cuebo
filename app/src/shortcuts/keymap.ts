@@ -13,6 +13,7 @@ export type Action =
   | "toggleReturnToStart"
   | "toggleShowMode"
   | "toggleVideoWindow"
+  | "toggleLineUp"
   | "newTrack"
   | "openProject"
   | "save"
@@ -72,6 +73,7 @@ export const DEFAULT_KEYMAP: Record<Action, string[]> = {
   toggleReturnToStart: ["R"],
   toggleShowMode: [],
   toggleVideoWindow: [],
+  toggleLineUp: ["Mod+L"],
   newTrack: ["Mod+N"],
   openProject: ["Mod+O"],
   save: ["Mod+S"],

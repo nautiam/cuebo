@@ -435,7 +435,8 @@
       "fadeCue": "Set the fade of the cue",
       "dropCue": "Drop a cue of type {{n}}",
       "toggleShowMode": "Turn Show Mode on or off",
-      "toggleVideoWindow": "Open or close the video window"
+      "toggleVideoWindow": "Open or close the video window",
+      "toggleLineUp": "Media Line-Up"
     },
     "fixed": {
       "undo": "Undo",

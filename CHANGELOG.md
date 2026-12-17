@@ -8,6 +8,17 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Added
 
+**Media Line-Up** (2026-12-17)
+
+- **Tools > Media Line-Up**, or Ctrl+L (Cmd+L on a Mac), shows a lane under the waveform for
+  each video slot of the selected track, with a bar from where the video starts to where it
+  ends. Drag a bar to change the slot's offset: on a frame of the track, or by the millisecond
+  with Shift, from −3600 to 3600 seconds. The project changes once, on release, as one undo
+  step; Escape gives the drag up. A video whose length is not known has a faint bar to the end
+  of the track. Show Mode locks the drag but not the lanes.
+- The key can be changed in Settings > Shortcuts; it takes Ctrl or Cmd with a letter.
+- There is no balance of the sound between the slots yet.
+
 **Video** (2026-12-17)
 
 - **Settings > Video**: the **Notes Overlay** (on or off, text size 12 to 200 px, shrink to

@@ -812,6 +812,28 @@ lại đúng file đó bằng **Chọn file…** trong hộp track cũng đượ
 và việc khe có hiện hay không được lưu trong dự án (phiên bản 6 của
 [file dự án](../project-file-format.md), tiếng Anh).
 
+### Media Line-Up
+
+Media Line-Up căn video theo nhạc bằng cách kéo, thay vì gõ offset. Bật hay tắt bằng
+**Công cụ > Media Line-Up** (mục có dấu chọn khi đang bật) hoặc Ctrl+L (Cmd+L trên Mac), phím
+này đổi được trong Cài đặt > Phím tắt. Nó chỉ đổi cái được hiện, nên dùng được cả trong Show
+Mode, và mỗi lần mở Cuebo nó đều tắt.
+
+Khi bật, dưới dạng sóng có một làn cho mỗi khe video có file của track đang chọn: một thanh
+từ chỗ video bắt đầu tới chỗ video hết, ghi tên khe và tên file. Khe bị ẩn vẫn có làn, vẽ mờ.
+Video mà Cuebo chưa đọc được độ dài thì có thanh mờ chạy tới hết track; vẫn kéo được.
+
+- Kéo thanh sang ngang để dời video. Offset bám vào khung hình của track; giữ Shift thì đi
+  từng mili giây. Dời chưa tới 3 pixel thì không dời gì.
+- Offset luôn nằm trong −3600 tới 3600 giây, như trong hộp track.
+- Thanh đi theo con trỏ, và dự án chỉ đổi một lần, lúc thả chuột: một bước undo. Bấm Esc
+  trong lúc kéo thì thanh về chỗ cũ và không đổi gì.
+- Chọn track khác, tắt Media Line-Up hay bật Show Mode trong lúc kéo thì lần kéo dừng lại và
+  không đổi gì. Trong Show Mode không kéo được thanh.
+- Kéo trên thanh không dời kim phát và không đổi các cue đang chọn.
+
+Media Line-Up không cân âm lượng giữa các khe: video luôn tắt tiếng.
+
 ### File Cuebo phát được
 
 Cuebo nhận file `mp4`, `m4v`, `webm` và `mov`. File có phát được hay không tùy codec của
@@ -1368,6 +1390,7 @@ Cài đặt được lưu ngay khi bạn đổi và dùng chung cho mọi dự �
 | Mod+T | Bật hoặc tắt Timeline Breakdown |
 | | Bật hoặc tắt Show Mode (lúc đầu chưa có phím; [tự gán](#đổi-phím)) |
 | | Mở hoặc đóng cửa sổ video (lúc đầu chưa có phím; [tự gán](#đổi-phím)) |
+| Mod+L | Bật hoặc tắt [Media Line-Up](#media-line-up) |
 | Mod+Alt+L | Bật hoặc tắt đặt nhãn khi tạo cue |
 | Mod+Alt+P | Bật hoặc tắt tạm dừng khi gõ vào cue |
 
@@ -1387,9 +1410,10 @@ cạnh) gỡ phím và để hành động không có phím; **Escape**, hay b�
 không đổi gì.
 
 - **Đổi được gì:** Phát / Tạm dừng, hai phím di chuyển, cue trước và cue kế, về đầu, track
-  trước và track sau, quay về điểm bắt đầu khi dừng, bật hoặc tắt Show Mode và mở hoặc đóng cửa sổ video (cả hai lúc đầu chưa có phím), đưa cue về kim phát, nhãn, fade, và mười
+  trước và track sau, quay về điểm bắt đầu khi dừng, bật hoặc tắt Show Mode và mở hoặc đóng cửa sổ video (cả hai lúc đầu chưa có phím), bật hoặc tắt Media Line-Up, đưa cue về kim phát, nhãn, fade, và mười
   phím thả cue của mười loại đầu. Mỗi ô nhận một phím, kèm Shift cũng được, nhưng không nhận
-  tổ hợp với Ctrl, Cmd hay Alt.
+  tổ hợp với Ctrl, Cmd hay Alt. Riêng Media Line-Up thì ngược lại: nó nhận Ctrl (Cmd trên Mac)
+  kèm một chữ cái, và chỉ nhận như vậy.
 - **Hai phím di chuyển kéo theo các phím còn lại.** Phím bạn gán cho *Lùi kim phát* là bước
   nhỏ, thêm Shift là bước vừa, thêm Ctrl hoặc Cmd là bước lớn, và thêm Alt (cùng Shift, cùng
   Ctrl hoặc Cmd) là các bước đó nhưng dời luôn các cue đang chọn. Vì thế hai ô này chỉ nhận
@@ -1400,7 +1424,7 @@ không đổi gì.
 - **Phím đang có ở ô khác** được lấy khỏi ô đó, ô đó không còn phím, và một thông báo nói
   vậy. Phím mà thành một biến thể Shift, Ctrl, Cmd hay Alt của hai phím di chuyển thì bị từ
   chối, và thông báo nói của ô nào.
-- **Không đổi được:** mọi phím tắt có Ctrl hoặc Cmd (mới, mở, lưu, undo, cắt, sao chép, dán,
+- **Không đổi được:** mọi phím tắt khác có Ctrl hoặc Cmd (mới, mở, lưu, undo, cắt, sao chép, dán,
   chọn tất cả, Tới cue, Timeline Breakdown, nhập, xuất, hai cài đặt nhãn, Cài đặt và mở cài
   đặt Đầu ra âm thanh), Delete và Backspace. Khi gõ trong ô chữ, phím đã đổi vẫn không chạy.
 - **Cỡ bước** nằm trong cùng mục: số của mỗi bước, một số nguyên từ 1 đến 600, tính bằng
