@@ -846,8 +846,9 @@ trước kim phát. Cue không có ghi chú thì không hiện gì, kể cả kh
 (`12 Đèn khán phòng còn nửa`); cue không có số thì chỉ hiện ghi chú.
 
 Bật hay tắt bằng **Công cụ > Bật Notes Overlay**: nút hình cờ lê ở đầu danh sách track, cạnh
-menu dự án. Mục này có dấu chọn khi overlay đang bật. Nó dùng được cả trong Show Mode, vì chỉ
-đổi cái được hiện.
+menu dự án. Mục này có dấu chọn khi overlay đang bật. Trên macOS còn có **Tools › Enable Note
+Overlay** ở thanh menu; mục đó không có dấu chọn, và không làm gì khi đang mở một hộp thoại.
+Nó dùng được cả trong Show Mode, vì chỉ đổi cái được hiện.
 
 **Cài đặt > Video**, nhóm **Notes Overlay**:
 
@@ -899,8 +900,10 @@ và việc khe có hiện hay không được lưu trong dự án (phiên bản 
 
 Media Line-Up căn video theo nhạc bằng cách kéo, thay vì gõ offset. Bật hay tắt bằng
 **Công cụ > Media Line-Up** (mục có dấu chọn khi đang bật) hoặc Ctrl+L (Cmd+L trên Mac), phím
-này đổi được trong Cài đặt > Phím tắt. Nó chỉ đổi cái được hiện, nên dùng được cả trong Show
-Mode, và mỗi lần mở Cuebo nó đều tắt.
+này đổi được trong Cài đặt > Phím tắt. Trên macOS còn có **Tools › Media Line-Up** ở thanh
+menu; mục đó không có dấu chọn và không ghi phím, vì phím đổi được, và không làm gì khi đang
+mở một hộp thoại. Nó chỉ đổi cái được hiện, nên dùng được cả trong Show Mode, và mỗi lần mở
+Cuebo nó đều tắt.
 
 Khi bật, dưới dạng sóng có một làn cho mỗi khe video có file của track đang chọn: một thanh
 từ chỗ video bắt đầu tới chỗ video hết, ghi tên khe và tên file. Khe bị ẩn vẫn có làn, vẽ mờ.
@@ -957,8 +960,10 @@ tua cách nhau ít nhất 100 ms, để file nạp chậm không bị bảo tua 
 Video cũng có thể ra một cửa sổ riêng, để đưa sang màn hình khác. Mở hay đóng nó bằng
 **Cửa sổ > Cửa sổ video** (nút hình cửa sổ ở đầu danh sách track; mục này có dấu chọn khi cửa sổ
 đang mở), bằng nút trong vùng video, hoặc bằng một phím bạn đặt cho **Mở hoặc đóng cửa sổ video**
-trong Cài đặt > Phím tắt (lúc đầu không có phím). Chỉ có một cửa sổ video. Nó chỉ có trong ứng
-dụng desktop, không có khi chạy trong trình duyệt.
+trong Cài đặt > Phím tắt (lúc đầu không có phím). Trên macOS còn có **Window › Video Window**
+ở thanh menu; mục đó không có dấu chọn, lúc nào cũng bấm được, và không làm gì khi đang mở một
+hộp thoại. Chỉ có một cửa sổ video. Nó chỉ có trong ứng dụng desktop, không có khi chạy trong
+trình duyệt.
 
 - Nó mở ở màn hình và chỗ lần trước. Nếu chỗ đã lưu không còn vừa màn hình đó, nó mở giữa màn
   hình đó; nếu màn hình đó không còn cắm, nó mở giữa màn hình chính. Không bao giờ mở ra ngoài
@@ -1132,6 +1137,9 @@ khác.
 - **⋯ › Nạp template…** thêm các loại của template mà dự án chưa có (so tên, không phân
   biệt hoa thường), thành một bước undo. Một thông báo cho biết đã thêm mấy loại.
 - Ở màn hình khởi động, chọn template trong ô **Loại cue** trước khi bấm **Dự án mới**.
+- Trên macOS cả hai còn nằm trong menu **File**, với tên tiếng Anh **Save Template…** và
+  **Load Template…**. Hai mục lúc nào cũng bấm được, nhưng không làm gì khi đang mở một hộp
+  thoại, và **Load Template…** không làm gì trong Show Mode.
 
 Mỗi template là một file `.cuebo-template` trong thư mục `Cuebo/Templates` của thư mục
 Documents. Chép file sang thư mục đó trên máy khác để dùng ở đó.
@@ -1251,9 +1259,11 @@ lúc đó thì nhạc vẫn phát. Mỗi lần bật tắt, Cuebo báo trạng t
 ### Nhập cue
 
 **⋯ › Nhập cue…** trong menu dự án, hoặc Mod+Shift+I, đọc một file CSV hoặc TAB vào track
-đang chọn. Cuebo tự nhận dấu phân cách (phẩy, chấm phẩy hay tab: dấu có mặt trên nhiều dòng đầu nhất,
-nên một dòng tiêu đề không làm lẫn) và đọc được file UTF-8, có hoặc không có BOM, và file
-UTF-16 có BOM. Chữ ở bảng mã khác được đọc như Latin-1, và hộp thoại cảnh báo chữ có dấu
+đang chọn. Trên macOS còn có **File › Import Cues…** ở thanh menu; mục đó lúc nào cũng bấm
+được, nhưng không làm gì trong Show Mode hay khi đang mở một hộp thoại. Cuebo tự nhận dấu
+phân cách (phẩy, chấm phẩy hay tab: dấu có mặt trên nhiều dòng đầu nhất, nên một dòng tiêu
+đề không làm lẫn) và đọc được file UTF-8, có hoặc không có BOM, và file UTF-16 có BOM. Chữ
+ở bảng mã khác được đọc như Latin-1, và hộp thoại cảnh báo chữ có dấu
 có thể sai; hãy lưu lại file dạng "CSV UTF-8" trong bảng tính rồi nhập. File lớn hơn 8 MB hoặc quá 50.000 dòng, hay không phải chữ,
 bị từ chối và hộp thoại nói lý do; không có gì thay đổi.
 
@@ -1286,9 +1296,11 @@ mà không đếm. Cả lần nhập là một bước undo và các cue vừa n
 
 ### Xuất cue
 
-**⋯ › Xuất cue…** trong menu dự án, hoặc Mod+Shift+E, ghi cue ra file CSV hoặc TAB. Hộp
-thoại có ba phần: **loại cue** cần ghi, **track** (có **Chọn tất cả**) và **định dạng**. Lúc
-đầu mọi track đều được tích, và mọi loại hiện trên ít nhất một track trong số đó cũng vậy.
+**⋯ › Xuất cue…** trong menu dự án, hoặc Mod+Shift+E, ghi cue ra file CSV hoặc TAB. Trên
+macOS còn có **File › Export Cues…** ở thanh menu; mục đó lúc nào cũng bấm được, nhưng không
+làm gì khi đang mở một hộp thoại. Hộp thoại có ba phần: **loại cue** cần ghi, **track** (có
+**Chọn tất cả**) và **định dạng**. Lúc đầu mọi track đều được tích, và mọi loại hiện trên ít
+nhất một track trong số đó cũng vậy.
 Loại bị ẩn trên mọi track được tích, hoặc nằm ngoài solo, có trong danh sách nhưng chưa tích;
 tích nó để ghi cue của nó. Loại đã khóa được tích như các loại khác: xuất chỉ đọc. Nút
 **Xuất** tắt khi không còn gì để ghi, và hộp thoại cho biết sẽ ghi bao nhiêu cue vào bao
