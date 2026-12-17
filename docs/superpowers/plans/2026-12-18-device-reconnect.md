@@ -93,12 +93,12 @@ Ràng buộc chung:
 |---|---|---|---|---|
 | T1a Module dò `device_watch` | W1 | — | `feat/device-watch` | **xong**, 3beaf69 |
 | T1a2 Cờ `default_output` trong module dò (câu M8) | W1 | T1a | `feat/device-watch` | 2 |
-| T1b Nối module dò vào engine: khe 1, khe 2/3, System default, lúc khởi động | W0 hoặc W2 | KH17 và KH18 vào main; T1a2 | `feat/reconnect-engine` | 2 |
+| T1b Nối module dò vào engine: khe 1, khe 2/3, System default, lúc khởi động | W2 | KH17 và KH18 vào main; T1a2 | `feat/reconnect-engine` | 2 |
 | T1c LTC vào tự mở lại | W1 | T1b | `feat/reconnect-ltc-in` | 2 |
 | T2 Khe 1 mất thì chạy tiếp (B) | W0 | KH20 vào main; T1b | `feat/reconnect-run-on` | 2 |
 | T3a Vỏ: status khe 1, log | W1 | type của T1b (commit đầu) | `feat/reconnect-shell` | 2 |
 | T3b Trang: dòng khe 1, câu báo thanh dưới, i18n | W2 | DTO dưới đây | `feat/reconnect-ui` | 2 |
-| T4 Docs theo mã | Kiro | T2, T3b | `feat/reconnect-docs` (đã có 0360daf) | 1 |
+| T4 Docs theo mã, bước 1 theo A, bước 2 theo B | Kiro | bước 1: T1b, T1c, T3b; bước 2: T2 | `feat/reconnect-docs` (đã có 0360daf) | 1 mỗi bước |
 | Lượt cuối | điều phối chọn | tất cả | — | 1 |
 
 **Làm trước được ngay (từ main e431a57):**
@@ -211,7 +211,7 @@ Engine cũ không có trường này, nên trang coi thiếu là `running`.
 - [ ] **Step 2:** cài, test PASS; sáu lệnh kiểm tra.
 - [ ] **Step 3:** commit `feat(engine): luồng dò báo khi System default có thiết bị (kế hoạch 22 T1a2)`.
 
-### Task 1b: nối module dò vào engine (W0 hoặc W2)
+### Task 1b: nối module dò vào engine (W2)
 
 **Files:**
 - `crates/engine/src/engine.rs`: `Message::DeviceFound`, `Health`, `reopen`, `install`, `open_ltc`, `ltc_tick`, `tick`, `status`;
@@ -349,13 +349,18 @@ Engine cũ không có trường này, nên trang coi thiếu là `running`.
 
 ### Lượt cuối
 
-Rà toàn nhánh `feat/device-reconnect` một lượt, chú ý Review Focus 1–6. Ghi vào `cuebo-kiro/review-plan22-final.md`. Chạy sáu lệnh trên nhánh tích hợp, rồi gộp main bằng `git merge --no-ff --signoff`.
+Gộp main hai lần (câu 2 đã chốt):
+- **Lần 1, cách A:** T1a2, T1b, T1c, T3a, T3b và bước 1 của T4. Rà toàn nhánh `feat/device-reconnect` một lượt, chú ý Review Focus 1, 3, 4, 5. Ghi vào `cuebo-kiro/review-plan22-a.md`.
+- **Lần 2, cách B:** T2 và bước 2 của T4, trên nhánh mới cắt từ main. Rà một lượt, chú ý Review Focus 2 và 6, xem kỹ đường chạy tiếp khi mất thiết bị. Ghi vào `cuebo-kiro/review-plan22-final.md`.
+
+Mỗi lần: chạy sáu lệnh trên nhánh tích hợp, rồi gộp main bằng `git merge --no-ff --signoff`.
 
 ---
 
-## Câu cần điều phối chốt
+## Đã chốt
 
-1. **Dạng status khe 1:** `MusicSlotStatus` riêng như ở trên, hay mở rộng `problem`? Bản này chọn trường riêng, cho giống `ltcSlots` và để không đổi nghĩa của `problem`.
-2. **Gộp main trước T2?** KH20 có thể vào main muộn. Có thể gộp T1a2, T1b, T1c, T3a, T3b trước, tức là cách A có tự gắn lại. Khi đó docs phải viết theo A cho tới khi T2 vào, nên T4 tách thành hai bước.
-3. **Ai làm T1b:** W0 (đang có KH17) hay W2.
-4. **Số lượt rà T2:** bản này để 2 theo bảng của `CLAUDE.md` (code thường). Điều phối nâng lên 3 nếu coi đường âm thanh lúc đang phát là phần rủi ro nhất.
+Điều phối chốt ngày 18/12:
+1. **Status khe 1 là trường riêng `musicSlot`,** không mở rộng `problem`. Hai thứ khác nghĩa, và trang đọc trường riêng dễ hơn.
+2. **Gộp main trước T2.** Cách tạm A (dừng khi mất, cắm lại thì tự gắn) đã tốt hơn hôm nay, và chưa có bản phát hành nào trước T2. T4 tách hai bước: bước 1 viết docs theo A, bước 2 viết theo B sau khi có T2.
+3. **W2 làm T1b.** W0 còn KH18 T2, lõi KH20 và KH22 T2.
+4. **T2 rà 2 lượt,** theo bảng của `CLAUDE.md` (code thường). Lượt rà cuối của KH22 xem kỹ đường chạy tiếp khi mất thiết bị.
