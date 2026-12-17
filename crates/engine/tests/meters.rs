@@ -3,7 +3,7 @@
 use std::any::Any;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread::{sleep, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -204,12 +204,34 @@ impl Drop for Running {
 
 /// Devices by name with their channel count; none at all means the silent clock.
 struct Fake {
-    devices: Vec<(&'static str, usize)>,
+    devices: Mutex<Vec<(&'static str, usize)>>,
+    open: Mutex<Vec<(String, Arc<Health>)>>,
 }
 
 impl Fake {
+    fn new(devices: Vec<(&'static str, usize)>) -> Arc<Fake> {
+        Arc::new(Fake {
+            devices: Mutex::new(devices),
+            open: Mutex::default(),
+        })
+    }
+
+    fn unplug(&self, name: &str) {
+        self.devices
+            .lock()
+            .unwrap()
+            .retain(|(device, _)| *device != name);
+        for (device, health) in self.open.lock().unwrap().iter() {
+            if device == name {
+                health.lose("unplugged".into());
+            }
+        }
+    }
+
     fn channels(&self, name: &str) -> Result<usize, Problem> {
         self.devices
+            .lock()
+            .unwrap()
             .iter()
             .find(|(device, _)| *device == name)
             .map(|(_, channels)| *channels)
@@ -218,6 +240,10 @@ impl Fake {
 
     fn start(&self, name: &str, channels: usize, epoch: Instant, mut render: Render) -> Opened {
         let health = Arc::new(Health::default());
+        self.open
+            .lock()
+            .unwrap()
+            .push((name.to_string(), health.clone()));
         let stop = Arc::new(AtomicBool::new(false));
         let (stopping, beat) = (stop.clone(), health.clone());
         let thread = std::thread::spawn(move || {
@@ -253,6 +279,8 @@ impl Fake {
 impl Devices for Fake {
     fn list(&self) -> Vec<DeviceInfo> {
         self.devices
+            .lock()
+            .unwrap()
             .iter()
             .map(|(name, channels)| DeviceInfo {
                 name: name.to_string(),
@@ -360,9 +388,7 @@ fn ltc_slot(device: &str, channels: usize) -> Option<LtcSlot> {
 
 #[test]
 fn the_silent_clock_is_not_live_but_still_measures() {
-    let fake = Arc::new(Fake {
-        devices: Vec::new(),
-    });
+    let fake = Fake::new(Vec::new());
     let engine = Engine::start_with_devices(loader(), fake, |_| {});
     engine.load(1, Some(spec()));
     engine.play(2);
@@ -380,9 +406,7 @@ fn the_silent_clock_is_not_live_but_still_measures() {
 
 #[test]
 fn the_channels_follow_the_device_and_an_off_slot_is_not_listed() {
-    let fake = Arc::new(Fake {
-        devices: vec![("two", 2), ("eight", 8), ("eight b", 8)],
-    });
+    let fake = Fake::new(vec![("two", 2), ("eight", 8), ("eight b", 8)]);
     let engine = Engine::start_with_devices(loader(), fake, |_| {});
     engine.set_device(Some("two"));
     wait_for("two channels", &engine, |levels| {
@@ -416,9 +440,7 @@ fn the_channels_follow_the_device_and_an_off_slot_is_not_listed() {
 
 #[test]
 fn a_device_that_will_not_open_falls_back_to_the_silent_clock() {
-    let fake = Arc::new(Fake {
-        devices: vec![("two", 2)],
-    });
+    let fake = Fake::new(vec![("two", 2)]);
     let engine = Engine::start_with_devices(loader(), fake, |_| {});
     engine.set_device(Some("two"));
     wait_for("the device", &engine, |levels| {
@@ -428,4 +450,26 @@ fn a_device_that_will_not_open_falls_back_to_the_silent_clock() {
     wait_for("the silent clock", &engine, |levels| {
         shape(levels) == vec![(1, false, 2)]
     });
+}
+
+#[test]
+fn a_slot_on_the_music_device_reads_what_slot_1_reads() {
+    let fake = Fake::new(vec![("eight", 8)]);
+    let engine = Engine::start_with_devices(loader(), fake.clone(), |_| {});
+    engine.set_device(Some("eight"));
+    engine.set_ltc_slots(vec![None, ltc_slot("eight", 8)]);
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    let levels = wait_for("the music on both", &engine, |levels| {
+        shape(levels) == vec![(1, true, 8), (3, true, 8)] && levels[0].peaks[0] > 0.0
+    });
+    assert_eq!(levels[0].peaks[..2], [0.5, 0.25]);
+    assert_eq!(levels[1].peaks, levels[0].peaks);
+
+    // The device goes: the music falls back to the silent clock, and the slot has no device.
+    fake.unplug("eight");
+    let levels = wait_for("the silent clock", &engine, |levels| {
+        shape(levels) == vec![(1, false, 2), (3, false, 8)]
+    });
+    assert_eq!(levels[1].peaks, vec![0.0; 8]);
 }

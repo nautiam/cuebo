@@ -18,11 +18,12 @@ impl Meter {
         self.peaks.len()
     }
 
-    /// No lock, no allocation. `peak` is an absolute value; NaN and anything below zero are left out.
+    /// No lock, no allocation. `peak` is an absolute value; NaN and anything not above zero are
+    /// left out. Infinity is kept as `f32::MAX`: JSON cannot carry it, and it must still clip.
     pub fn note(&self, channel: usize, peak: f32) {
         if let Some(slot) = self.peaks.get(channel) {
             if peak > 0.0 {
-                slot.fetch_max(peak.to_bits(), Ordering::Relaxed);
+                slot.fetch_max(peak.min(f32::MAX).to_bits(), Ordering::Relaxed);
             }
         }
     }
@@ -76,6 +77,14 @@ mod tests {
         meter.note(0, -1.0);
         meter.note(3, 1.0);
         assert_eq!(meter.take(), vec![0.5]);
+    }
+
+    #[test]
+    fn infinity_reads_as_the_largest_finite_peak() {
+        let meter = Meter::new(3);
+        meter.note(0, f32::INFINITY);
+        meter.note_block(&[0.5, f32::NEG_INFINITY, f32::NAN, 0.25, 0.5, 0.75], 3);
+        assert_eq!(meter.take(), vec![f32::MAX, f32::MAX, 0.75]);
     }
 
     #[test]
