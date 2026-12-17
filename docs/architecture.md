@@ -39,6 +39,7 @@ The design this follows is the spec in
 | `cuebo-exchange` | `crates/exchange` | Reading and writing the CSV and TAB tables of import and export: text encodings, the separator, size limits. Knows nothing about cues. |
 | `cuebo-media` | `crates/media` | Decoding audio (Symphonia), reducing it to waveform peaks, finding LTC in a file, and choosing which channels are music. |
 | `timecode` | `crates/timecode` | SMPTE maths, LTC encode and decode, MIDI Timecode, Art-Net timecode. No I/O, no dependencies. |
+| `cuebo-osc` | `crates/osc` | OSC 1.0 messages: writing one, reading packets from the network with fixed limits, and reading the text of a cue's OSC cell. No I/O, no dependencies. |
 | `tc-probe` | `crates/probe` | The Phase 0 hardware probe. Throwaway code, kept apart from the app. |
 
 The Rust crates under `crates/` know nothing about Tauri, so they can be tested and
@@ -202,6 +203,33 @@ timecode frame      = frame at the playhead + the track's offsetFrames, wrapped 
 
 with the rate as an exact fraction (30000/1001 for 29.97), so nothing drifts.
 
+## OSC
+
+The `cuebo-osc` crate (`crates/osc`) is pure, like `timecode`: it writes and reads OSC 1.0
+messages (whole numbers, numbers with a decimal part, text, yes and no) and nothing else. It
+reads a packet with fixed limits: 1024 bytes, 16 arguments, 256 bytes for the address and for
+a text, bundles in bundles 4 deep. A length that a packet only claims is compared with what
+is left before anything is cut, and nothing is allocated for it.
+
+The text of a cell is read in two places, `crates/osc/src/syntax.rs` and
+`app/src/osc/syntax.ts`. So that they cannot drift apart, both are tested on the same
+`fixtures/osc-vectors.json`, as the timecode maths are on `timecode-vectors.json`. The same
+file holds the cases of the names in braces, which only the interface replaces
+(`app/src/osc/placeholders.ts`).
+
+The interface owns the cues, so it works out what each track sends (`app/src/osc/events.ts`):
+a list of a sample and a text for each cue that has a message. It sends the list of the loaded
+track and of the next one to the engine with `osc_set_events(trackId, events)` whenever the
+cues, the types or the loading change (`app/src/osc/sync.ts`). The engine does not know
+cues. It is to read each text with `parse_cell` and send the packet when the audio side has
+reached that sample, following the same time map as the timecode outputs. That part, and the
+command, are not built yet.
+
+OSC in is to be the shell's, and is not built yet: a UDP socket on the interface and port of the settings, read into a
+buffer of 1024 bytes. A command that passes the checks leaves the shell as the event
+`osc://command` (`app/src/osc/commands.ts` listens), and the interface runs it as it runs a
+key, with its own sequence numbers. The engine takes no transport command from the network.
+
 ## Settings
 
 `settings.json` in the system's configuration folder for `io.github.nautiam.cuebo`:
@@ -253,6 +281,17 @@ untrusted input.
 - **Imported files are bounded.** A table over 8 MB or 50,000 rows, or one that is not
   text, is refused before it reaches the page; a template is read up to 1 MB and 200
   types.
+- **OSC listens only when asked** (plan 11; the shell part is not built yet). Listening is off at first, and then it is on 127.0.0.1,
+  this computer only. Reaching it from another computer takes a network interface chosen in
+  Settings, and Allowed senders can narrow that to some addresses. Packets are read in a buffer
+  of 1024 bytes with the limits of the `cuebo-osc` crate, at most 50 commands a second from one
+  address are taken, and a packet that the checks refuse is dropped and counted. A destination
+  cannot be the address and port that Cuebo listens on, and a packet that comes from the
+  socket Cuebo sends from is dropped, so that it cannot hear itself. No command edits the
+  project, turns Show Mode on or off, or changes a setting.
+- **A project cannot choose where OSC goes.** A cue holds only the text of a message. The
+  destinations are in the settings of the computer, Send OSC is off at first, and opening a
+  project that holds messages says where they would go.
 - **The page cannot be reloaded from inside.** The webview's reload keys and its
   context menu (outside text fields) are disabled, since a reload would drop the open
   project.
@@ -263,6 +302,7 @@ untrusted input.
 |---|---|
 | Audio engine and timecode output | A Rust engine behind the `Transport` port, using the `timecode` crate. The hardware probe exists to prove the audio library first; see [tc-probe.md](tc-probe.md). |
 | Export to lighting consoles, XML import | Phase 2; new formats beside `cuebo-exchange`. |
-| OSC, receiving timecode | Phase 3. |
+| Receiving timecode | Phase 3, plan 10. |
+| OSC | Phase 3, plan 11: the crate and the interface are in; sending from the engine and listening in the shell are not yet. |
 
 The order is in the [roadmap](roadmap.md).

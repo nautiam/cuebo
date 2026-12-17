@@ -170,6 +170,54 @@ where they say so.
   In Show Mode the **Source** and **Mode** cannot be changed and **Stop chasing** still
   works.
 
+## OSC
+
+Plan 11 must be in the build. A QLab or another OSC receiver on the network is needed, and a
+second computer or a phone that can send OSC for the commands.
+
+- [ ] **QLab receives the messages.** In Settings > OSC, add a destination with QLab's address
+  and port 53000, and turn **Send OSC** on. Give two cues of a track the messages
+  `[QLab] /cue/1/start` and `[QLab] /cue/2/start`, where 1 and 2 are cues of QLab's workspace.
+  Play the track.
+  Expected: QLab starts each cue when the music reaches the cue, and the destination says
+  *Sending* with the right count.
+- [ ] **The delay against LTC.** Send the same track's LTC to a recorder or a second
+  computer, and put the message of a cue that makes a click in QLab on the same moment. Record
+  both.
+  Expected: the click comes within a few milliseconds of the LTC frame of the cue. If it is
+  early or late, **Offset (ms)** of the destination brings it back.
+- [ ] **Jumps.** Play past a cue, go back by more than half a second and play again; then
+  pause and play again on the very place of a cue.
+  Expected: after the jump back the cues that follow are sent again; the cue at the place of
+  the pause is not sent twice; a cue that you jumped over is not sent.
+- [ ] **Mute OSC and Show Mode.** Press **Mute OSC** during a song and press it again.
+  Expected: nothing is sent while it is on and nothing is sent late afterwards. It works in
+  Show Mode too.
+- [ ] **Commands from another machine.** In Settings > OSC, turn **Listen for commands** on,
+  choose the network interface, and send the commands of the user guide from Companion, a
+  phone or another computer: play, pause, stop, go to a cue by its number and by its label,
+  next and previous cue, select a track by its number and by its name.
+  Expected: each does what the table says, also with Show Mode on, and the group shows the
+  last command and the count.
+- [ ] **Allowed senders.** Put the address of one computer in **Allowed senders**, and send a
+  command from another.
+  Expected: nothing happens, the command is counted as dropped, and one from the allowed
+  computer works.
+- [ ] **A busy port.** Start another program that listens on port 8000, then turn **Listen for
+  commands** on.
+  Expected: the group says *Port 8000 is in use* and Cuebo does not listen on another port.
+  Turn the other program off and try again.
+- [ ] **A destination that is Cuebo itself.** Add a destination with the address and port that
+  Cuebo listens on.
+  Expected: Settings refuse it and say why.
+- [ ] **A project from someone else.** With **Send OSC** on, open a project that holds
+  messages.
+  Expected: a line says *This project sends OSC to* and the names of your destinations. Turn
+  **Send OSC** off and open it again: no line, and no message goes out.
+- [ ] **The firewall.** On Windows and macOS, turn listening on with a network interface.
+  Expected: the system may ask to allow Cuebo on the network. After you allow it, another
+  computer reaches the port.
+
 ## Losing the device
 
 - [ ] **Unplug while playing, then plug back in.** Use a USB audio device. While playing,
