@@ -351,7 +351,9 @@ Ctrl+Shift+, (Cmd+Shift+, on a Mac) opens Settings on this section.
 - **Output device:** **System default** follows the device the system uses; or pick one
   of the devices listed, shown as *name (N ch)*. A device you chose before that is not
   connected now stays in the list as *name (not connected)*. **Refresh** reads the list
-  again, for a device plugged in while Settings is open.
+  again, for a device plugged in while Settings is open. The device you chose is opened by
+  itself when it is plugged in, without **Refresh** (see
+  [When an audio device goes away](#when-an-audio-device-goes-away)). <!-- KH22 -->
 - The line under it says which device is in use: *In use: name, N channels, rate Hz*, or
   why there is none.
 - **Channels:** one row per channel of the device in use, **Channel 1**, **Channel 2** and
@@ -415,15 +417,8 @@ Cuebo a slot is *off*, *running*, *lost*, *failed* or *same as music*. The scree
 own line for *lost* (*Not connected…*) and for *failed* (*Could not open the device…*). In both, Cuebo tries again every second. The
 bottom bar says *LTC device disconnected* for both (below).
 
-**When a device goes away during a show**
-
-- Slot 2 or 3 lost: the music goes on. The bottom bar turns red with *LTC device
-  disconnected*, also in Show Mode. When the same device is plugged in again Cuebo opens it
-  by itself, and the LTC goes on at the right frame for where the music is, without pressing
-  Play. If it does not come back, look at the cable and the line under the slot.
-- Slot 1 lost: playback pauses, as with one device, and the LTC of slots 2 and 3 stops with
-  it.
-- Cuebo never switches to another device on its own.
+What happens when the device of a slot goes away during a show is in
+[When an audio device goes away](#when-an-audio-device-goes-away).
 
 **Show Mode.** Changing or switching off slot 2 or 3 is allowed in Show Mode. While the
 music plays, Cuebo asks *Change the LTC device while playing?* first and says that the
@@ -445,6 +440,47 @@ slot 1 pauses playback, as before.
    Repeat after half an hour of playing, since the clocks of two devices drift apart.
 
 **One device is enough for most shows.** A card with enough outputs needs only slot 1.
+
+### When an audio device goes away
+
+*Not tried on real hardware yet.*
+
+A USB interface whose cable is pulled, or that loses power, goes away from the system.
+Cuebo keeps the show running and takes the device back as soon as it returns.
+
+- **Slot 1 lost while playing:** the playhead does not stop. It runs on by the computer's
+  own clock, and so do the timecode (LTC on the slots that are still there, MTC, Art-Net),
+  the cues and their OSC messages. Only the music of slot 1 is silent. Slot 1 shows that its
+  device is not connected, and the bottom bar says so too, also in Show Mode.
+  <!-- KH22 -->
+- **Slot 1 back:** plug the same device in again and Cuebo opens it by itself, with no button
+  to press, whether playing or stopped. While playing, the music comes back at the place the
+  playhead has reached, with a fade-in of 5 ms so that it does not click. <!-- KH22 -->
+- **Slot 2 or 3 lost:** the music goes on. The bottom bar turns red with *LTC device
+  disconnected*, also in Show Mode. When the same device is plugged in again Cuebo opens it
+  by itself, and the LTC goes on at the right frame for where the music is, without pressing
+  Play. If it does not come back, look at the cable and the line under the slot.
+- **The device of timecode in lost:** the LTC input comes back by itself too when its device
+  is plugged in again (see
+  [Following timecode from another machine](#following-timecode-from-another-machine)).
+  <!-- KH22 -->
+- **When it is back,** the line that said the device was gone goes away by itself. There is
+  no message that it is connected again; Cuebo writes it in its log. <!-- KH22 -->
+- **Starting Cuebo without the device:** if the device saved in the settings is not plugged
+  in, slot 1 says it is not connected and Cuebo plays by its silent clock; plug it in and
+  Cuebo opens it. <!-- KH22 -->
+- **Cuebo never switches to another device on its own,** and never changes the settings
+  because a device went away: the chosen device and the channels set for it are kept.
+- **System default:** with **System default** chosen for slot 1, a change of the system's
+  default device (headphones plugged in, an HDMI screen switched on) makes Cuebo follow the
+  new default at once, on Windows, macOS and Linux. The show does not stop. <!-- KH22 -->
+
+**How Cuebo finds the device again.** While a slot has no device, Cuebo looks at the names of
+the devices once a second, on a thread of its own, and only reads their names; it looks only
+while some slot is missing its device. A device is found by its exact name first. Two devices
+with the same name are told apart by a suffix, which can change when they are plugged in
+again; then Cuebo takes the device with the same name without the suffix if there is just
+one such device, and with two it keeps saying the device is not connected. <!-- KH22 -->
 
 ### Another way: one device made by the system
 
@@ -567,11 +603,13 @@ say *No device* and do not move.
 - **Pause:** LTC goes silent; MTC and Art-Net send the position once more and then stop.
 - **Moving the playhead:** LTC starts again on the next frame edge; MTC sends a full-frame
   message with the new position.
-- **The audio device is unplugged while playing:** playback pauses and the bottom bar says
-  *Audio device disconnected: paused*. Cuebo does not switch to another device. Plug the
-  device back in and press Play to go on.
+- **The audio device is unplugged while playing:** the playhead and every output of
+  timecode run on, the music is silent, and the bottom bar says the device is not
+  connected. Plug it back in and the music comes back by itself (see
+  [When an audio device goes away](#when-an-audio-device-goes-away)). <!-- KH22 -->
 - **The audio device cannot be opened:** the bar says *Cannot open the audio device:
-  playing silently*, and the playhead and the timecode run in silence.
+  playing silently*, and the playhead and the timecode run in silence. Cuebo tries again
+  every second. <!-- KH22 -->
 - **A track's audio cannot be played:** the bar says *Cannot play this track's audio
   file*.
 - **While playing, the computer does not go to sleep.**
@@ -673,7 +711,9 @@ and the needle moves only when there is a signal.
   stops where it got to. The group says *Freewheeling*, then *No signal*.
 - A source that stops on purpose (MIDI Timecode's full-frame message, or timecode that
   stands still for 2 frames) stops Cuebo at once, with no freewheel.
-- Cuebo never switches to another source or device by itself.
+- Cuebo never switches to another source or device by itself. When the **Input device** of
+  LTC is unplugged and plugged in again, Cuebo opens it again by itself and listens on.
+  <!-- KH22 -->
 
 The freewheel lasts **10 frames**. **Freewheel (frames)** in the same group sets it
 from 0 to 250 frames.

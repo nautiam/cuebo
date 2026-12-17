@@ -8,6 +8,23 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Added
 
+**An audio device that goes away and comes back** (2026-12-18)
+
+- When the device of slot 1 goes away while playing, the playhead runs on by the computer's
+  clock, with the timecode (LTC on the other slots, MTC, Art-Net), the cues and OSC; only
+  the music of slot 1 is silent, and slot 1 says it is not connected. Plugged in again, the
+  device is opened by itself, and the music comes back at the right place with a fade-in of
+  5 ms. Before, playback paused and Play had to be pressed. <!-- KH22 -->
+- Every slot, and the LTC input of timecode in, is opened again by itself when its device is
+  back, playing or stopped, with no button to press. Cuebo looks once a second, on a thread
+  of its own, only while a device is missing, by name: the exact name first, then the name
+  without its suffix when only one device has it.
+- With **System default**, a change of the system's default device (headphones, an HDMI
+  screen) is followed at once on every system; Windows no longer stops the show.
+- Started with the saved device not plugged in, Cuebo says it is not connected, plays by its
+  silent clock, and opens the device when it is plugged in. A lost device never changes the
+  settings, and there is no message when it is back; it is written in the log.
+
 **OSC volume, label, system, save and status** (2026-12-17)
 
 - New commands: `/cuebo/volume/set` and `/cuebo/volume/adjust` (0 to 255, even in dB: 0 is

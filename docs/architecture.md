@@ -212,6 +212,34 @@ asks the same pure `render_ltc` function for the frame there. When the two clock
 sample or more apart it moves the LTC by whole samples; it never resamples and never changes
 the speed of the music. The callback takes no lock and allocates nothing.
 
+A device that goes away is seen two ways, for every slot: cpal's error callback
+(`DeviceNotAvailable`, `HostUnavailable`, `StreamInvalidated`) and a watchdog on the control
+thread that takes a callback silent for 2 s (`DEVICE_SILENCE`) for a lost device. With plan
+22 (not yet in the code) a lost device is looked for again by a thread of its own,
+`cuebo-devices`: <!-- KH22 -->
+
+- It runs only while the engine says a slot is missing its device (slot 1 not connected, or
+  slot 2 or 3 lost or failed), once a second, and only reads the names of the output devices
+  (and of the LTC input devices), never their configurations, which on ALSA would open each
+  PCM. It posts the names to the engine's mailbox.
+- The control thread opens a device only when a name it waits for is there, so the slow part
+  (reading the configuration, building the stream) runs only when there is a device to open.
+  A name matches exactly first; failing that, the same name without the suffix that
+  `unique_names` adds to equal names, when only one device has it. A device that is listed
+  but does not open is tried again at the next beat.
+- Slot 1 lost while playing does not stop the transport: the position is taken from the
+  time map at that moment, already carried on by the smoother over the system clock, and the
+  engine goes on at that position on the silent clock, playing. When the device is back, its
+  stream is opened first, the position of the silent clock is read just after, and the track
+  is installed there with Play and a fade-in of 5 ms, so that the time it took to open does
+  not shift it.
+- With **System default** chosen, a change of the system's default device is followed at
+  once; on Windows, where WASAPI then reports `StreamInvalidated`, the device is opened again
+  without waiting for the beat.
+- The settings are never written because of a lost device: the chosen name and its routing
+  stay, and the routing is sent again when the name matches. That a device came back is only
+  written to the log.
+
 An A–B loop belongs to one track and is held by the engine in that track's samples
 (`Engine::set_loop`). The core goes back from B to A on the sample, inside the callback and
 with no fade; each jump is a new generation, so the LTC starts again at the first frame edge
