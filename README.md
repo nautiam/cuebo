@@ -40,6 +40,7 @@ Early, and not ready for a show. The app has no release yet; test builds come fr
 | Video on two extra slots per track, a video window for another screen, the Notes Overlay, Media Line-Up to line the videos up by dragging | In the code; not yet tried on real hardware |
 | The macOS menu bar: File, Track, Tools and Window menus, with the keys set in Settings | In the code; not yet tried on a Mac |
 | The look: a dark palette with an orange-red accent, bundled fonts, the app icon, **Tools > About Cuebo** | Works; the icons not yet checked in real installers |
+| A log file, `cuebo.log`, with **Tools > Open Log Folder**, to attach to a problem report | In the code; not yet tried on real Windows and Mac hardware |
 | Sound from the two extra slots of a track | In the code; not yet tried on real hardware |
 | Music on device slots 2 and 3 | In progress |
 | A lost audio device opened again by itself when it is plugged back in: on slot 1, playback stops and the device opens again where it stopped, without playing on; the LTC slots and the LTC input open again too | In the code; not yet tried on real Windows and Mac hardware |
