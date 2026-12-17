@@ -130,6 +130,14 @@ const isSkip = (slot: Slot): slot is SkipSlot => slot === "skipBack" || slot ===
 // The slots whose key is Ctrl or Cmd with a letter, as CuePoints has Cmd+L for Media Line-Up.
 const MOD_SLOTS: ReadonlySet<Slot> = new Set<Slot>(["toggleLineUp"]);
 const MOD_LETTER = /^(?:Mod|Ctrl)\+([A-Za-z])$/;
+// The macOS system menu takes these with Cmd (quit, hide, minimize, close) before the page.
+const SYSTEM_LETTERS: ReadonlySet<string> = new Set(["Q", "H", "M", "W"]);
+
+/** The Mod+letter a Mod slot can take from `raw`, or null. */
+function modLetter(raw: unknown): string | null {
+  const letter = typeof raw === "string" ? MOD_LETTER.exec(raw)?.[1]?.toUpperCase() : undefined;
+  return letter && !SYSTEM_LETTERS.has(letter) ? `Mod+${letter}` : null;
+}
 
 /** Whether `slot` takes Ctrl or Cmd with a letter, not a key of its own. */
 export const takesModKey = (slot: Slot) => MOD_SLOTS.has(slot);
@@ -204,10 +212,7 @@ function canonical(raw: unknown): { shift: boolean; name: string; key: string } 
 }
 
 function usable(slot: Slot, raw: unknown): string | null {
-  if (takesModKey(slot)) {
-    const letter = typeof raw === "string" ? MOD_LETTER.exec(raw)?.[1] : undefined;
-    return letter ? `Mod+${letter.toUpperCase()}` : null;
-  }
+  if (takesModKey(slot)) return modLetter(raw);
   const parsed = canonical(raw);
   if (!parsed) return null;
   // Letters and named keys only: the keymap leaves Shift off a digit or a punctuation key, so the
@@ -294,7 +299,7 @@ export function captureKey(event: KeyboardEvent, slot?: Slot): string | "remove"
   if (slot && takesModKey(slot)) {
     if (event.altKey || event.shiftKey) return null;
     const combo = comboOf(event, isMac());
-    return combo !== null && MOD_LETTER.test(combo) ? combo : null;
+    return modLetter(combo);
   }
   if (mod || event.altKey) return null;
   if (IGNORED_KEYS.has(event.key) || NOT_KEYS.has(event.key)) return null;

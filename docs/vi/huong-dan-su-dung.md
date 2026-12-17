@@ -1547,7 +1547,8 @@ không đổi gì.
   Media Line-Up, đưa cue về kim phát, nhãn, fade, và mười
   phím thả cue của mười loại đầu. Mỗi ô nhận một phím, kèm Shift cũng được, nhưng không nhận
   tổ hợp với Ctrl, Cmd hay Alt. Riêng Media Line-Up thì ngược lại: nó nhận Ctrl (Cmd trên Mac)
-  kèm một chữ cái, và chỉ nhận như vậy.
+  kèm một chữ cái, và chỉ nhận như vậy, trừ Q, H, M và W, là các phím macOS dùng để thoát,
+  ẩn, thu nhỏ và đóng cửa sổ.
 - **Hai phím di chuyển kéo theo các phím còn lại.** Phím bạn gán cho *Lùi kim phát* là bước
   nhỏ, thêm Shift là bước vừa, thêm Ctrl hoặc Cmd là bước lớn, và thêm Alt (cùng Shift, cùng
   Ctrl hoặc Cmd) là các bước đó nhưng dời luôn các cue đang chọn. Vì thế hai ô này chỉ nhận

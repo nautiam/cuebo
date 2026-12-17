@@ -62,6 +62,17 @@ test("Media Line-Up shows Ctrl+L and takes another key pressed with Ctrl", async
   expect(bindings()).toEqual({ toggleLineUp: "Mod+K" });
 });
 
+test("Media Line-Up does not take Ctrl+Q: the wait goes on, and Ctrl+K is taken", async () => {
+  const { app, dialog } = await open();
+  await app.user.click(slotButton(dialog, "Media Line-Up: Ctrl+L"));
+  await app.user.keyboard("{Control>}q{/Control}");
+  expect(slotButton(dialog, "Media Line-Up: Press a key…")).toBeTruthy();
+  expect(bindings()).toEqual({});
+  await app.user.keyboard("{Control>}k{/Control}");
+  expect(slotButton(dialog, "Media Line-Up: Ctrl+K")).toBeTruthy();
+  expect(bindings()).toEqual({ toggleLineUp: "Mod+K" });
+});
+
 test("clicking a slot and pressing a key rebinds it at once", async () => {
   const { app, dialog, backend } = await open();
   await app.user.click(slotButton(dialog, "Label the cue: L"));
