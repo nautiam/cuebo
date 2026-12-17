@@ -1,8 +1,8 @@
-import "@fontsource-variable/inter";
 import { isTauri } from "@tauri-apps/api/core";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import "./assets/fonts/fonts.css";
 import { getBackend } from "./backend";
 import { installCueClipboard } from "./cues/clipboard";
 import { initI18n } from "./i18n";

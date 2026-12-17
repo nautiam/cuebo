@@ -1,3 +1,9 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/cuebo-mark_nen-toi.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/brand/cuebo-mark_nen-sang.svg">
+  <img alt="Cuebo" src="assets/brand/cuebo-mark_nen-sang.svg" width="64">
+</picture>
+
 # Cuebo
 
 Ứng dụng mã nguồn mở trên máy tính để đặt cue trên một bản nhạc và phát timecode (LTC,
@@ -102,7 +108,11 @@ kiểm tra trước khi commit và cách bố trí mã nguồn có trong
 
 ## Giấy phép
 
-GPL-3.0-or-later. Xem [LICENSE](LICENSE).
+- Cuebo, bản quyền 2026 của Hoang Anh Tuan, theo giấy phép GPL-3.0-or-later. Xem [LICENSE](LICENSE).
+- Font Be Vietnam Pro và JetBrains Mono theo SIL Open Font License 1.1; giấy phép của chúng
+  nằm trong `app/src/assets/fonts/`.
+
+Toàn văn thông báo nằm trong [NOTICE](NOTICE) (tiếng Anh).
 
 Cuebo theo bố cục và phím tắt mặc định của CuePoints để người đã quen dùng được ngay.
 Đây là một chương trình riêng, viết lại từ đầu, không liên quan tới CuePoints và không

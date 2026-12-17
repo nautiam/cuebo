@@ -182,6 +182,13 @@
     "menu": "Công cụ",
     "noteOverlay": "Bật Notes Overlay"
   },
+  "about": {
+    "menu": "Giới thiệu Cuebo",
+    "title": "Giới thiệu Cuebo",
+    "version": "Phiên bản {{version}}",
+    "license": "Phần mềm tự do theo Giấy phép Công cộng GNU, phiên bản 3 trở lên (GPL-3.0-or-later).",
+    "close": "Đóng"
+  },
   "project": {
     "untitled": "Chưa đặt tên",
     "new": "Dự án mới",

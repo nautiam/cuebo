@@ -1,4 +1,5 @@
 import { type RefObject, useEffect, useLayoutEffect, useState } from "react";
+import { readTheme } from "./paint";
 
 export interface Size {
   width: number;
@@ -32,6 +33,22 @@ export function usePixelRatio(): number {
     return () => query.removeEventListener("change", update);
   }, [ratio]);
   return ratio;
+}
+
+/** The font for canvas text, given again once loaded: canvas text does not wait for a web font. */
+export function useCanvasFont(): { font: string } {
+  const [font, setFont] = useState(() => ({ font: readTheme(document.documentElement).font }));
+  useEffect(() => {
+    let live = true;
+    document.fonts?.load(font.font).then(
+      () => live && setFont({ font: font.font }),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [font.font]);
+  return font;
 }
 
 /** Follows the pointer until its release; `onEnd` gets the pointerup or the pointercancel. */

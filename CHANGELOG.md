@@ -8,6 +8,16 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Added
 
+**The Cuebo mark** (2026-12-18)
+
+- A new look: a dark palette with one orange-red accent (#F04E23), Be Vietnam Pro for text
+  and JetBrains Mono for timecode, both bundled with the app, and a new app icon made from
+  the HM block, with sharper versions for 16, 24 and 32 px. **Tools > About Cuebo** shows the
+  mark, the version and the licence.
+- The mark of Cuebo, the HM block, at the top of the README, in a dark and a light version,
+  with the mark files and their rules of use in `assets/brand/`. A `NOTICE` file says that
+  the code is GPL-3.0-or-later and that the fonts are under the SIL Open Font License 1.1.
+
 **The samples themselves at a deep zoom** (2026-12-18)
 
 - Zoomed in far, the waveform shows the samples read from the file instead of steps of 256
