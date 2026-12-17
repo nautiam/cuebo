@@ -436,6 +436,14 @@ Only on macOS.
   track and the whole project, the second shows on each track only the types it has cues of,
   the third makes every track show what the selected track shows. In Show Mode none of them
   does anything.
+- [ ] **File, Tools and Window.** Choose **File › Import Cues…**, **Export Cues…**,
+  **Save Template…**, **Load Template…**, **Tools › Enable Note Overlay**, **Tools › Media
+  Line-Up** and **Window › Video Window** in the menu bar; press Cmd+Shift+I, Cmd+Shift+E and
+  Cmd+L; then turn Show Mode on and try them again, and once more with Settings open.
+  Expected: each does what the same item of the project, Tools or Window menu does, once per
+  choice or key press. In Show Mode Import Cues… and Load Template… do nothing and the others
+  still work; with Settings open none of them does anything. Change the Media Line-Up key in
+  Settings: the new key turns it on and off, and Cmd+L no longer does.
 
 ## Notes
 

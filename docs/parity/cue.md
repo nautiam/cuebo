@@ -117,7 +117,7 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Go to Cue, Timeline Breakdown | Cmd+G, Cmd+T | giống | giống |
 | Bật/tắt đặt nhãn khi tạo cue, tạm dừng khi đặt nhãn | Cmd+Option+L, Cmd+Option+P | giống, Option thành Alt | giống |
 | Audio Output | Cmd+Shift+, | Cmd/Ctrl+Shift+, mở Settings ở mục Audio Output; cố định, không gán lại được | giống |
-| Chế độ căn media | Cmd+L | Có: Media Line-Up, Ctrl+L (Cmd+L trên Mac), gán lại được; mục Tools › Media Line-Up | giống |
+| Chế độ căn media | Cmd+L | Có: Media Line-Up, Ctrl+L (Cmd+L trên Mac), gán lại được; mục Tools › Media Line-Up, và trong menu Tools trên macOS | giống |
 | Import bằng OCR | Cmd+Shift+O | Không làm | khác có chủ ý |
 
 ## Cài đặt
@@ -154,7 +154,7 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Hành vi | CuePoints | Cuebo | Trạng thái |
 |---|---|---|---|
 | Template là một bộ loại cue: tên, màu, thứ tự | Có [templates] | Có | giống |
-| Lưu bằng File > Save Template…, đặt tên | Có [templates] | Save Template… trong menu dự án | giống |
+| Lưu bằng File > Save Template…, đặt tên | Có [templates] | Save Template… trong menu dự án, và File › Save Template… trên macOS | giống |
 | Nơi lưu | Thư mục Templates trong Documents của ứng dụng [templates] | `Documents/Cuebo/Templates`, file `.cuebo-template` | giống |
 | Chọn template khi tạo dự án, ở màn hình khởi động | Có [templates] | Có | giống |
 | Nạp template vào dự án đang mở thì cộng thêm, không thay thế | Có; loại đã có vẫn được thêm lần nữa, người dùng tự xóa bớt [templates] | Cộng thêm; loại trùng tên với loại đã có thì bỏ qua | khác có chủ ý |

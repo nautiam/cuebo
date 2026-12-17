@@ -4,6 +4,7 @@ import { MemoryBackend } from "../backend/memory";
 import type { BackendError, MediaAnalysis, Table } from "../backend/port";
 import { useDocument } from "../document/store";
 import { useSession } from "../project/session";
+import { resetShowMode, setShowMode } from "../show/showMode";
 import { openApp, sampleProject, startApp } from "../test/app";
 import { useUi } from "./ui";
 
@@ -38,10 +39,15 @@ async function open(
   return app;
 }
 
-async function start(app: Awaited<ReturnType<typeof open>>, how: "keys" | "menu" = "keys") {
+async function start(
+  app: Awaited<ReturnType<typeof open>>,
+  how: "keys" | "menu" | "macOS" = "keys",
+) {
   app.backend.queuePick(FILE);
   if (how === "keys") {
     await app.user.keyboard("{Control>}{Shift>}i{/Shift}{/Control}");
+  } else if (how === "macOS") {
+    act(() => app.backend.chooseMenuItem("importCues"));
   } else {
     await app.user.click(screen.getByRole("button", { name: "Project menu" }));
     await app.user.click(screen.getByRole("menuitem", { name: "Import Cues…" }));
@@ -73,6 +79,18 @@ test("Mod+Shift+I and the menu item open the import", async () => {
   expect(screen.queryByRole("dialog")).toBeNull();
   await start(app, "menu");
   expect(useUi.getState().importOpen).toBe(true);
+});
+
+test("File › Import Cues… in the macOS menu opens the import, but not over a dialog or in Show Mode", async () => {
+  const app = await open(SAMPLE);
+  const dialog = await start(app, "macOS");
+  act(() => app.backend.chooseMenuItem("importCues"));
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  await app.user.click(dialog.getByRole("button", { name: "Cancel" }));
+  await act(() => setShowMode(true));
+  act(() => app.backend.chooseMenuItem("importCues"));
+  expect(useUi.getState().importOpen).toBe(false);
+  act(() => resetShowMode());
 });
 
 test("a cancelled file pick opens nothing", async () => {

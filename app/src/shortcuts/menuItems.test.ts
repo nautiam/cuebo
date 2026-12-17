@@ -2,16 +2,25 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test } from "vitest";
 import en from "../i18n/en.json";
+import { SLOTS } from "./bindings";
+import { DEFAULT_KEYMAP } from "./keymap";
 import { MENU_ACTIONS } from "./useShortcuts";
 
 const MENU_RS = readFileSync(resolve(process.cwd(), "src-tauri/src/menu.rs"), "utf8");
 
 // The shell's menu is written in English only: its words follow the page's.
 const LABELS: Record<string, string> = {
+  importCues: en.import.menu,
+  exportCues: en.export.menu,
+  saveTemplate: en.templates.save,
+  loadTemplate: en.templates.load,
   editAllTracks: en.tracks.editAll,
   togglePerTrackVisibility: en.cueTypes.perTrack,
   resetToUsedTypes: en.cueTypes.resetToUsed,
   copyTypeVisibilityToAllTracks: en.cueTypes.copyToAll,
+  toggleNoteOverlay: en.tools.noteOverlay,
+  toggleLineUp: en.lineUp.label,
+  toggleVideoWindow: en.window.video,
 };
 
 test("the shell sends the page exactly the menu items the page carries out", () => {
@@ -29,4 +38,17 @@ test("each menu item of the shell reads as the page's own words", () => {
     const item = new RegExp(`with_id\\(\\s*app,\\s*"${id}",\\s*"([^"]+)"`).exec(MENU_RS);
     expect(item?.[1], id).toBe(label);
   }
+});
+
+test("a menu item shows its action's key, unless Settings can change that key", () => {
+  const reassignable = new Set<string>(SLOTS);
+  for (const [id, action] of Object.entries(MENU_ACTIONS)) {
+    const item = new RegExp(
+      `with_id\\(\\s*app,\\s*"${id}",\\s*"[^"]+",\\s*true,\\s*(Some\\("([^"]+)"\\)|None::<&str>),?\\s*\\)`,
+    ).exec(MENU_RS);
+    expect(item, id).not.toBeNull();
+    const keys = reassignable.has(action) ? [] : DEFAULT_KEYMAP[action];
+    expect(item?.[2], id).toBe(keys[0]?.replace("Mod+", "CmdOrCtrl+"));
+  }
+  expect(reassignable.has("toggleLineUp")).toBe(true);
 });

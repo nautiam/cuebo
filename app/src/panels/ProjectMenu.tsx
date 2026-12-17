@@ -8,7 +8,6 @@ import { requestExport, requestImport, runAction } from "../shortcuts/actions";
 import { useShowMode } from "../show/showMode";
 import { useTrackTiming } from "../transport/hooks";
 import { AudioExportDialog } from "./AudioExportDialog";
-import { useUi } from "./ui";
 
 export function ProjectMenu() {
   const { t } = useTranslation();
@@ -46,8 +45,8 @@ export function ProjectMenu() {
           [t("tracks.editAll"), () => runAction("editAllTracks", services), locked || noTracks],
           [t("import.menu"), requestImport, locked],
           [t("export.menu"), requestExport],
-          [t("templates.save"), () => useUi.setState({ saveTemplateOpen: true })],
-          [t("templates.load"), () => useUi.setState({ loadTemplateOpen: true }), locked],
+          [t("templates.save"), () => runAction("saveTemplate", services)],
+          [t("templates.load"), () => runAction("loadTemplate", services), locked],
           exportItem("ltcOnly"),
           exportItem("ltcLeft"),
           exportItem("ltcRight"),

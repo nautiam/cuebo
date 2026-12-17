@@ -158,6 +158,12 @@ export function requestExport(): void {
   useUi.setState({ exportOpen: true });
 }
 
+/** Shows the cue notes over the video, or stops showing them. */
+export function toggleNoteOverlay(): void {
+  const current = useSettings.getState().settings.video.notesOverlay;
+  void updateSection("video", { notesOverlay: { ...current, enabled: !current.enabled } });
+}
+
 // Keys that open or start an edit. Show Mode turns them off before they do anything at all,
 // so not even the playhead moves with a cue that cannot move.
 const EDITING: ReadonlySet<Action> = new Set<Action>([
@@ -178,6 +184,7 @@ const EDITING: ReadonlySet<Action> = new Set<Action>([
   "resetToUsedTypes",
   "copyTypeVisibilityToAllTracks",
   "importCues",
+  "loadTemplate",
   "undo",
   "redo",
   "dropCue1",
@@ -311,6 +318,9 @@ export function runAction(action: Action, reach: Reach): void {
       // Only what is shown: Show Mode leaves it, and locks the drag of the bars instead.
       toggleLineUp();
       break;
+    case "toggleNoteOverlay":
+      toggleNoteOverlay();
+      break;
     case "toggleVideoWindow":
       void toggleVideoWindow(getVideoWindowControl());
       break;
@@ -354,6 +364,12 @@ export function runAction(action: Action, reach: Reach): void {
       break;
     case "exportCues":
       requestExport();
+      break;
+    case "saveTemplate":
+      useUi.setState({ saveTemplateOpen: true });
+      break;
+    case "loadTemplate":
+      useUi.setState({ loadTemplateOpen: true });
       break;
     case "undo":
       document.undo();

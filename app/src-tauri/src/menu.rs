@@ -6,10 +6,17 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 const QUIT_ID: &str = "quit";
 /// Items the page carries out: their id goes to it as the payload of `MENU_EVENT`.
 const PAGE_ITEMS: &[&str] = &[
+    "importCues",
+    "exportCues",
+    "saveTemplate",
+    "loadTemplate",
     "editAllTracks",
     "togglePerTrackVisibility",
     "resetToUsedTypes",
     "copyTypeVisibilityToAllTracks",
+    "toggleNoteOverlay",
+    "toggleLineUp",
+    "toggleVideoWindow",
 ];
 pub const MENU_EVENT: &str = "menu://item";
 pub const MAIN_LABEL: &str = "main";
@@ -46,6 +53,31 @@ pub fn macos_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                         true,
                         Some("CmdOrCtrl+Q"),
                     )?,
+                ],
+            )?,
+            // The page's own fixed keys: whichever of the two gets the key, the same command runs.
+            &Submenu::with_items(
+                app,
+                "File",
+                true,
+                &[
+                    &MenuItem::with_id(
+                        app,
+                        "importCues",
+                        "Import Cues…",
+                        true,
+                        Some("CmdOrCtrl+Shift+I"),
+                    )?,
+                    &MenuItem::with_id(
+                        app,
+                        "exportCues",
+                        "Export Cues…",
+                        true,
+                        Some("CmdOrCtrl+Shift+E"),
+                    )?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &MenuItem::with_id(app, "saveTemplate", "Save Template…", true, None::<&str>)?,
+                    &MenuItem::with_id(app, "loadTemplate", "Load Template…", true, None::<&str>)?,
                 ],
             )?,
             &Submenu::with_items(
@@ -106,6 +138,23 @@ pub fn macos_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                     )?,
                 ],
             )?,
+            // No ticks, as in Track. Line-Up's key can be changed in Settings, which this menu
+            // would not follow, so it shows none.
+            &Submenu::with_items(
+                app,
+                "Tools",
+                true,
+                &[
+                    &MenuItem::with_id(
+                        app,
+                        "toggleNoteOverlay",
+                        "Enable Note Overlay",
+                        true,
+                        None::<&str>,
+                    )?,
+                    &MenuItem::with_id(app, "toggleLineUp", "Media Line-Up", true, None::<&str>)?,
+                ],
+            )?,
             &Submenu::with_id_and_items(
                 app,
                 WINDOW_SUBMENU_ID,
@@ -116,6 +165,14 @@ pub fn macos_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                     &PredefinedMenuItem::maximize(app, None)?,
                     &PredefinedMenuItem::separator(app)?,
                     &PredefinedMenuItem::close_window(app, None)?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &MenuItem::with_id(
+                        app,
+                        "toggleVideoWindow",
+                        "Video Window",
+                        true,
+                        None::<&str>,
+                    )?,
                 ],
             )?,
         ],
@@ -135,5 +192,19 @@ pub fn on_menu_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
     // window closes when the main one is gone, so a quit the page cancels leaves it open.
     if let Some(main) = app.get_webview_window(MAIN_LABEL) {
         let _ = main.close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn page_items_are_distinct_and_never_quit() {
+        let mut ids = PAGE_ITEMS.to_vec();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), PAGE_ITEMS.len());
+        assert!(!PAGE_ITEMS.contains(&QUIT_ID));
     }
 }

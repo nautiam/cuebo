@@ -8,6 +8,16 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Added
 
+**More items in the macOS menu** (2026-12-17)
+
+- A **File** menu has **Import Cues…** (Cmd+Shift+I), **Export Cues…** (Cmd+Shift+E),
+  **Save Template…** and **Load Template…**; **Tools** has **Enable Note Overlay** and
+  **Media Line-Up**; **Window** has **Video Window**. Each does what the same item of the
+  page's menus does. None has a tick, and Media Line-Up shows no key, since its key can be
+  changed in Settings.
+- Like the Track menu, the items can always be chosen but do nothing while a dialog is open;
+  Import Cues… and Load Template… also do nothing in Show Mode.
+
 **Edit All Tracks and the Track menu on macOS** (2026-12-17)
 
 - **⋯ › Edit All Tracks…** in the project menu opens the track dialog on the first track, to

@@ -227,7 +227,7 @@ chose.
   which are silent.
 - No NDI: video goes to a screen of the computer, through the video window, and nowhere else.
 - No XML import, and no export to grandMA, Eos, Hog 4 or Avolites.
-- The macOS menu has no items for the new cue commands (import, export, templates), nor for **Tools > Enable Note Overlay**, **Tools > Media Line-Up** and **Window > Video Window**; they are in the project menu, in the buttons at the top of the track list, and on their keys.
+- In the macOS menu, **Tools > Enable Note Overlay** and **Tools > Media Line-Up** have no tick, and Media Line-Up shows no key there, since its key can be changed in Settings.
 - The window cannot be made narrower than 1024 × 640.
 - At the deepest zoom the waveform is drawn in steps of 256 samples.
 - The builds are not signed, so Windows and macOS warn before the first run.
