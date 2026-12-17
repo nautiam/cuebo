@@ -4,6 +4,7 @@
 //! handler for one. A loopback server works on all three systems.
 
 pub mod server;
+pub mod window;
 
 use std::collections::HashMap;
 use std::fs::{self, File};
@@ -155,6 +156,19 @@ impl VideoTable {
     /// Another project's ids may name other files.
     pub fn clear(&self) {
         self.lock().entries.clear();
+    }
+
+    /// An address `serve` gave, for a slot still served.
+    pub fn is_served_url(&self, url: &str) -> bool {
+        let inner = self.lock();
+        let Some((origin, prefix)) = &inner.origin else {
+            return false;
+        };
+        let path = url
+            .strip_prefix(origin.as_str())
+            .and_then(|rest| rest.split('?').next())
+            .and_then(|path| path.strip_prefix(prefix.as_str()));
+        path.is_some_and(|key| inner.entries.contains_key(key))
     }
 
     fn path_of(&self, url_path: &str) -> Option<PathBuf> {

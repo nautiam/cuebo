@@ -1,0 +1,46 @@
+.video-window {
+  position: fixed;
+  inset: 0;
+  background: #000;
+  color: #fff;
+  overflow: hidden;
+  user-select: none;
+}
+
+.video-window-picture {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.video-window-picture[data-black="true"] {
+  visibility: hidden;
+}
+
+.video-window-message {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 2em;
+  color: #bbb;
+  text-align: center;
+}
+
+.video-window-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 1em;
+  padding: 0.4em 0.8em;
+  background: rgb(0 0 0 / 60%);
+  font-size: 1.6rem;
+  pointer-events: none;
+}

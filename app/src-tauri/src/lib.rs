@@ -32,11 +32,16 @@ pub fn run() {
     let app = builder
         .plugin(tauri_plugin_dialog::init())
         .manage(videos)
+        .manage(video::window::VideoFeedState::default())
+        .on_window_event(video::window::on_window_event)
         .setup(|app| {
             let handle = app.handle();
             let settings = commands::config_dir(handle)
                 .map(|dir| settings::load(&dir))
                 .unwrap_or_default();
+            app.manage(video::window::VideoPlace::new(
+                settings.video.window.clone(),
+            ));
             audio::start(handle, settings);
             app.manage(export::AudioExports::default());
             Ok(())
@@ -70,6 +75,12 @@ pub fn run() {
             export::audio_export_cancel,
             video::video_serve,
             video::video_unserve,
+            video::window::video_monitors,
+            video::window::video_window_open,
+            video::window::video_window_close,
+            video::window::video_window_feed,
+            video::window::video_window_state,
+            video::window::video_window_set_fullscreen,
         ])
         .build(context)
         .expect("Cuebo could not start");
