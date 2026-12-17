@@ -33,6 +33,7 @@ import {
   formatVolumeDb,
   SILENT_DB,
   saveVolume,
+  stageVolume,
   useLiveVolume,
 } from "../transport/volume";
 import { defaultRouting, routingFor } from "./AudioSettings";
@@ -297,11 +298,12 @@ function Levels() {
     tell({ volumeDb: db, ltcLevelDb, ltcMuted });
   };
   const release = () => {
-    saveVolume();
-    const { settings } = useSettings.getState();
-    const ltc = settings.timecode.ltc;
+    const ltc = useSettings.getState().settings.timecode.ltc;
     if (dragging.ltcLevelDb !== undefined && dragging.ltcLevelDb !== ltc.levelDb) {
+      stageVolume();
       void updateSection("timecode", { ltc: { ...ltc, levelDb: dragging.ltcLevelDb } });
+    } else {
+      saveVolume();
     }
     setDragging({});
   };
@@ -352,7 +354,7 @@ function Levels() {
         onClick={() => {
           const ltc = useSettings.getState().settings.timecode.ltc;
           const muted = !ltc.muted;
-          saveVolume();
+          stageVolume();
           void updateSection("timecode", { ltc: { ...ltc, muted } });
           tell({ volumeDb, ltcLevelDb, ltcMuted: muted });
         }}

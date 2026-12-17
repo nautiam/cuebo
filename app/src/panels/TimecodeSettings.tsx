@@ -10,7 +10,7 @@ import {
 import { useServices } from "../services";
 import { updateSection, updateSettings, useSettings } from "../settings/store";
 import { useEngineStatus } from "../transport/engineStatus";
-import { currentVolumeDb, saveVolume } from "../transport/volume";
+import { currentVolumeDb, stageVolume } from "../transport/volume";
 import { IntField } from "./IntField";
 import { samePort, TimecodeInGroup } from "./TimecodeInSettings";
 import "./settings.css";
@@ -93,7 +93,7 @@ export function TimecodeSettings() {
         className="button settings-restore"
         disabled={off}
         onClick={() => {
-          saveVolume();
+          stageVolume();
           void updateSettings({
             timecode: structuredClone(DEFAULT_SETTINGS.timecode),
             timecodeIn: structuredClone(DEFAULT_SETTINGS.timecodeIn),
@@ -121,7 +121,7 @@ function LtcGroup({ off }: { off: boolean }) {
   const release = () => {
     const saved = current().ltc;
     if (dragging !== null && dragging !== saved.levelDb) {
-      saveVolume();
+      stageVolume();
       save({ ltc: { ...saved, levelDb: dragging } });
     }
     setDragging(null);
@@ -158,7 +158,7 @@ function LtcGroup({ off }: { off: boolean }) {
           disabled={off}
           onChange={(event) => {
             const muted = event.target.checked;
-            saveVolume();
+            stageVolume();
             save({ ltc: { ...current().ltc, muted } });
             tell(levelDb, muted);
           }}

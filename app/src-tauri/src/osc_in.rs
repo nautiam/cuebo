@@ -61,13 +61,44 @@ fn local_addresses() -> Vec<Ipv4Addr> {
 }
 
 // A forged group or broadcast source would send the answer to the whole network.
-fn answerable(from: SocketAddrV4, broadcasts: fn() -> Vec<Ipv4Addr>) -> bool {
+fn answerable(from: SocketAddrV4, broadcasts: &mut Broadcasts, now: Instant) -> bool {
     let ip = from.ip();
     from.port() != 0
         && !ip.is_multicast()
         && !ip.is_broadcast()
         && !ip.is_unspecified()
-        && !broadcasts().contains(ip)
+        && !broadcasts.contains(ip, now)
+}
+
+const BROADCASTS_FOR: Duration = Duration::from_secs(1);
+
+/// Read again at most once a second: a system call on the listening thread for every answer
+/// would let a flood of pings hold up the commands.
+struct Broadcasts {
+    read: fn() -> Vec<Ipv4Addr>,
+    addresses: Vec<Ipv4Addr>,
+    read_at: Option<Instant>,
+}
+
+impl Broadcasts {
+    fn new(read: fn() -> Vec<Ipv4Addr>) -> Self {
+        Self {
+            read,
+            addresses: Vec::new(),
+            read_at: None,
+        }
+    }
+
+    fn contains(&mut self, ip: &Ipv4Addr, now: Instant) -> bool {
+        let stale = self
+            .read_at
+            .is_none_or(|at| now.saturating_duration_since(at) >= BROADCASTS_FOR);
+        if stale {
+            self.addresses = (self.read)();
+            self.read_at = Some(now);
+        }
+        self.addresses.contains(ip)
+    }
 }
 
 fn broadcast_addresses() -> Vec<Ipv4Addr> {
@@ -316,7 +347,7 @@ pub struct Inbox {
     pub last: Option<&'static str>,
     /// For the sender of the packet just handled.
     pub replies: Vec<Message>,
-    broadcasts: fn() -> Vec<Ipv4Addr>,
+    broadcasts: Broadcasts,
 }
 
 impl Inbox {
@@ -333,7 +364,7 @@ impl Inbox {
             dropped: 0,
             last: None,
             replies: Vec::new(),
-            broadcasts: broadcast_addresses,
+            broadcasts: Broadcasts::new(broadcast_addresses),
         }
     }
 
@@ -382,7 +413,7 @@ impl Inbox {
                 continue;
             }
             if let Some((name, reply)) = reply_of(&message) {
-                if answered || !answerable(from, self.broadcasts) {
+                if answered || !answerable(from, &mut self.broadcasts, now) {
                     self.dropped += 1;
                 } else {
                     answered = true;
@@ -1234,7 +1265,7 @@ mod tests {
     fn a_group_broadcast_or_port_0_sender_gets_no_answer() {
         let ping = packet("/cuebo/system/ping", vec![]);
         let mut inbox = Inbox::new(vec![], nobody());
-        inbox.broadcasts = || vec![Ipv4Addr::new(192, 168, 1, 255)];
+        inbox.broadcasts = Broadcasts::new(|| vec![Ipv4Addr::new(192, 168, 1, 255)]);
         for source in [
             from([224, 0, 0, 1]),
             from([239, 255, 0, 9]),
@@ -1249,6 +1280,44 @@ mod tests {
         assert_eq!((inbox.received, inbox.dropped), (6, 6));
         handle(&mut inbox, &ping, from([192, 168, 1, 20]));
         assert_eq!(inbox.replies.len(), 1);
+    }
+
+    static BROADCAST_READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    fn counted_broadcasts() -> Vec<Ipv4Addr> {
+        BROADCAST_READS.fetch_add(1, Ordering::Relaxed);
+        vec![Ipv4Addr::new(192, 168, 1, 255)]
+    }
+
+    #[test]
+    fn a_flood_of_pings_reads_the_broadcast_addresses_once_a_second() {
+        let ping = packet("/cuebo/system/ping", vec![]);
+        let mut inbox = Inbox::new(vec![], nobody());
+        inbox.broadcasts = Broadcasts::new(counted_broadcasts);
+        let now = Instant::now();
+        for source in 1..=40 {
+            inbox.handle(&ping, from([10, 0, 0, source]), now, &mut Vec::new());
+        }
+        assert_eq!(inbox.replies.len(), 40);
+        assert_eq!(BROADCAST_READS.load(Ordering::Relaxed), 1);
+        let later = now + Duration::from_millis(999);
+        inbox.handle(&ping, from([10, 0, 0, 1]), later, &mut Vec::new());
+        assert_eq!(BROADCAST_READS.load(Ordering::Relaxed), 1);
+        // An interface that came up meanwhile is seen within a second.
+        inbox.handle(
+            &ping,
+            from([10, 0, 0, 1]),
+            now + Duration::from_secs(1),
+            &mut Vec::new(),
+        );
+        assert_eq!(BROADCAST_READS.load(Ordering::Relaxed), 2);
+        inbox.handle(
+            &ping,
+            from([192, 168, 1, 255]),
+            now + Duration::from_secs(1),
+            &mut Vec::new(),
+        );
+        assert_eq!(inbox.replies.len(), 42);
     }
 
     #[test]
