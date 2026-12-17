@@ -14,6 +14,7 @@ const feed: VideoFeed = {
     name: "a.mp4",
     offsetSeconds: 0,
     missing: false,
+    refused: false,
   },
   trackSeconds: 60,
   frameRate: "25",
@@ -64,13 +65,16 @@ function fakeSource(first: Partial<VideoWindowState> = {}) {
 
 beforeEach(() => {
   initI18n("en");
+  // jsdom has no media playback.
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
 });
 
 test("the video window is built from the shell's state and the transport, not the project", async () => {
   const before = useDocument.getState().document;
   const shell = fakeSource();
   render(<VideoWindow source={shell.source} />);
-  const picture = await screen.findByTestId("video-window-picture");
+  const picture = await screen.findByTestId("video-view");
   expect(picture.getAttribute("src")).toBe(feed.video?.url);
   expect((picture as HTMLVideoElement).muted).toBe(true);
   // Two seconds in, an hour of offset: the timecode the main window shows.
@@ -89,7 +93,7 @@ test("the video window is built from the shell's state and the transport, not th
       url: "http://127.0.0.1:4100/tok/t2/aux1?v=2",
     },
   });
-  expect(screen.getByTestId("video-window-picture").getAttribute("src")).toContain("/t2/aux1?v=2");
+  expect(screen.getByTestId("video-view").getAttribute("src")).toContain("/t2/aux1?v=2");
   // The main window's document was never needed, nor touched.
   expect(useDocument.getState().document).toBe(before);
 });
@@ -103,7 +107,7 @@ test("each overlay can be turned off", async () => {
     },
   });
   render(<VideoWindow source={shell.source} />);
-  await screen.findByTestId("video-window-picture");
+  await screen.findByTestId("video-view");
   expect(screen.queryByTestId("video-window-timecode")).toBeNull();
   expect(screen.queryByTestId("video-window-countdown")).toBeNull();
   expect(screen.queryByText("1 House out")).toBeNull();
@@ -111,11 +115,19 @@ test("each overlay can be turned off", async () => {
 
 test("a missing video says so, and a track without one says that", async () => {
   const shell = fakeSource({
-    feed: { ...feed, video: { url: "", name: "a.mp4", offsetSeconds: 0, missing: true } },
+    feed: {
+      ...feed,
+      video: { url: "", name: "a.mp4", offsetSeconds: 0, missing: true, refused: false },
+    },
   });
   render(<VideoWindow source={shell.source} />);
-  expect((await screen.findByRole("alert")).textContent).toBe("a.mp4 is missing");
-  expect(screen.queryByTestId("video-window-picture")).toBeNull();
+  expect((await screen.findByRole("alert")).textContent).toBe("Video file not found: a.mp4");
+  expect(screen.queryByTestId("video-view")).toBeNull();
+  shell.feed({
+    ...feed,
+    video: { url: "", name: "b.mov", offsetSeconds: 0, missing: false, refused: true },
+  });
+  expect(screen.getByRole("alert").textContent).toBe("Cannot play this video: b.mov");
   shell.feed({ ...feed, video: null, language: "vi" });
   await waitFor(() => expect(screen.getByText("Track này không có video")).toBeTruthy());
 });
@@ -123,7 +135,7 @@ test("a missing video says so, and a track without one says that", async () => {
 test("F and a double click toggle full screen, Esc leaves it", async () => {
   const shell = fakeSource();
   render(<VideoWindow source={shell.source} />);
-  await screen.findByTestId("video-window-picture");
+  await screen.findByTestId("video-view");
   await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "f" })));
   expect(shell.source.setFullscreen).toHaveBeenLastCalledWith(true);
   await act(async () => window.dispatchEvent(new MouseEvent("dblclick")));

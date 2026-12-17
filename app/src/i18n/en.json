@@ -747,12 +747,12 @@
   },
   "window": {
     "menu": "Window",
-    "video": "Video Window"
+    "video": "Video Window",
+    "openVideo": "Open the video window",
+    "closeVideo": "Close the video window"
   },
   "videoWindow": {
     "none": "No video for this track",
-    "missing": "{{name}} is missing",
-    "cannotPlay": "Cannot play this video: {{name}}",
     "next": "{{label}} in {{time}}"
   }
 }

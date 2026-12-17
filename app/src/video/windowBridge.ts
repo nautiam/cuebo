@@ -10,7 +10,13 @@ import type {
 /** What the video window shows. Only the fields its picture and overlays need, never the project. */
 export interface VideoFeed {
   trackId: string | null;
-  video: { url: string; name: string; offsetSeconds: number; missing: boolean } | null;
+  video: {
+    url: string;
+    name: string;
+    offsetSeconds: number;
+    missing: boolean;
+    refused: boolean;
+  } | null;
   /** 0 while the music's length is not known. */
   trackSeconds: number;
   frameRate: FrameRate;

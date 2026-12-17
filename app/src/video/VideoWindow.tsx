@@ -7,9 +7,8 @@ import { initI18n } from "../i18n";
 import { formatTimecode, frameAtSample, timecodeFromFrameNumber } from "../timecode/timecode";
 import type { VideoClockInput } from "./clock";
 import { NotesOverlay } from "./NotesOverlay";
-import { WindowPicture } from "./WindowPicture";
+import { VideoPicture } from "./VideoView";
 import type { FeedCue, VideoFeed, VideoWindowSource } from "./windowBridge";
-import "./video.css";
 import "./videoWindow.css";
 
 interface Heard {
@@ -87,7 +86,6 @@ export function VideoWindow({ source }: { source: VideoWindowSource | null }) {
   const [feed, setFeed] = useState<VideoFeed | null>(null);
   const [heard, setHeard] = useState<Heard | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
-  const [failed, setFailed] = useState<string | null>(null);
 
   useEffect(() => {
     if (!source) return;
@@ -153,15 +151,6 @@ export function VideoWindow({ source }: { source: VideoWindowSource | null }) {
   const getClock = useCallback(() => windowClock(heard, trackId), [heard, trackId]);
 
   const video = feed?.video ?? null;
-  const url = video && !video.missing ? video.url : null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new address may play
-  useEffect(() => setFailed(null), [url]);
-  const problem = video?.missing
-    ? t("videoWindow.missing", { name: video.name })
-    : url !== null && failed === url
-      ? t("videoWindow.cannotPlay", { name: video?.name ?? "" })
-      : null;
-
   const rate = feed?.frameRate ?? "25";
   const showTimecode = feed !== null && trackId !== null && feed.windowOverlay.timecode;
   const times =
@@ -175,31 +164,29 @@ export function VideoWindow({ source }: { source: VideoWindowSource | null }) {
       data-testid="video-window"
       data-fullscreen={fullscreen ? "true" : undefined}
     >
-      {url && !problem ? (
-        <WindowPicture
-          url={url}
-          offsetSeconds={video?.offsetSeconds ?? 0}
-          trackSeconds={feed?.trackSeconds ?? 0}
+      {video ? (
+        <VideoPicture
+          url={video.missing || video.refused ? null : video.url}
+          name={video.name}
+          offsetSeconds={video.offsetSeconds}
+          trackSeconds={feed && feed.trackSeconds > 0 ? feed.trackSeconds : null}
           clock={getClock}
-          onError={() => setFailed(url)}
-        />
-      ) : null}
-      {problem ? (
-        <p className="video-window-message" role="alert">
-          {problem}
-        </p>
-      ) : video === null ? (
+          missing={video.missing}
+          refused={video.refused}
+        >
+          {feed?.notesOverlay.enabled ? (
+            <NotesOverlay
+              cues={cues}
+              seconds={position / clock.sampleRate}
+              frameRate={rate}
+              cueTypes={cueTypes}
+              settings={feed.notesOverlay}
+            />
+          ) : null}
+        </VideoPicture>
+      ) : (
         <p className="video-window-message">{t("videoWindow.none")}</p>
-      ) : null}
-      {feed && trackId && feed.notesOverlay.enabled && !problem ? (
-        <NotesOverlay
-          cues={cues}
-          seconds={position / clock.sampleRate}
-          frameRate={rate}
-          cueTypes={cueTypes}
-          settings={feed.notesOverlay}
-        />
-      ) : null}
+      )}
       {showTimecode || times ? (
         <div className="video-window-bar tabular">
           {showTimecode ? (

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { create } from "zustand";
 import type { Backend, Cue, CueType, Track, VideoSettings, VideoSlot } from "../backend/port";
 import { trackCues } from "../document/cueQueries";
@@ -7,6 +7,8 @@ import { trackLength } from "../project/mediaCache";
 import { useSession } from "../project/session";
 import { useSettings } from "../settings/store";
 import type { Transport } from "../transport/port";
+import { useVideoSource, type VideoSource } from "./sources";
+import { shownSlot } from "./VideoView";
 import type { VideoFeed, VideoWindowControl } from "./windowBridge";
 
 /** Whether the video window is open, as the shell last said. */
@@ -18,20 +20,12 @@ export function toggleVideoWindow(control: VideoWindowControl | null): Promise<v
   return useVideoWindow.getState().open ? control.close() : control.open();
 }
 
-/** The slot shown for a track: Video 1, or Video 2 when Video 1 is hidden or empty. */
-export function windowSlot(track: Track | undefined): VideoSlot | null {
-  for (const slot of ["aux1", "aux2"] as const) {
-    const media = track?.media[slot];
-    if (media && !media.hidden) return slot;
-  }
-  return null;
-}
-
 export interface FeedInput {
   track: Track | undefined;
+  slot: VideoSlot | null;
   cues: readonly Cue[];
   cueTypes: readonly CueType[];
-  url: string | null;
+  source: VideoSource | null;
   name: string;
   missing: boolean;
   trackSeconds: number | null;
@@ -41,18 +35,22 @@ export interface FeedInput {
 
 /** Only what the overlays need: a cue's OSC text, a file's path and the rest stay here. */
 export function buildFeed(input: FeedInput): VideoFeed {
-  const { track } = input;
-  const slot = windowSlot(track);
+  const { track, slot, source } = input;
   const media = slot ? track?.media[slot] : null;
+  const refused = source?.status === "refused";
+  const url = source?.status === "ready" ? source.url : null;
+  // Nothing to say until the shell has answered, unless the file is not there at all.
+  const known = input.missing || refused || url !== null;
   return {
     trackId: track?.id ?? null,
     video:
-      media && input.url !== null
+      media && known
         ? {
-            url: input.url,
+            url: input.missing || refused ? "" : (url ?? ""),
             name: input.name,
             offsetSeconds: media.offsetSeconds,
             missing: input.missing,
+            refused: refused && !input.missing,
           }
         : null,
     trackSeconds: input.trackSeconds ?? 0,
@@ -78,8 +76,8 @@ const SEND_AFTER_MS = 100;
 const RECHECK_MS = 1000;
 
 /**
- * Keeps the video window told what the loaded track shows, while it is open. The track is the
- * one the transport has, or the selected one.
+ * Keeps the video window told what the loaded track shows, while it is open: the track the
+ * transport has, or the selected one, with the address the main window already plays it from.
  */
 export function useVideoWindowFeed(
   control: VideoWindowControl | null,
@@ -87,6 +85,17 @@ export function useVideoWindowFeed(
   transport: Transport,
   language: string,
 ): void {
+  const loaded = useSyncExternalStore(transport.subscribe, () => transport.getState().trackId);
+  const selected = useDocument((state) => state.selectedTrackId);
+  const track = useDocument((state) =>
+    state.document.tracks.find((one) => one.id === (loaded ?? selected)),
+  );
+  const slot = shownSlot(track);
+  const source = useVideoSource(track?.id ?? null, slot);
+  const shown = useRef({ track, slot, source });
+  shown.current = { track, slot, source };
+  const kick = useRef<(() => void) | null>(null);
+
   useEffect(() => {
     if (!control) return;
     const stop = control.onWindow((open) => useVideoWindow.setState({ open }));
@@ -100,49 +109,36 @@ export function useVideoWindowFeed(
     if (!control) return;
     let sent = "";
     let timer: ReturnType<typeof setTimeout> | null = null;
-    let served: { key: string; url: Promise<string | null> } | null = null;
     let stopped = false;
-    let trackId = transport.getState().trackId;
 
-    const urlOf = (track: Track, slot: VideoSlot): Promise<string | null> => {
-      const path = track.media[slot]?.absolutePath ?? "";
-      const key = `${track.id}\n${slot}\n${path}`;
-      if (served?.key !== key) {
-        served = { key, url: backend.serveVideo(track.id, slot, path).catch(() => null) };
-      }
-      return served.url;
-    };
-
-    const send = async () => {
+    const send = () => {
       timer = null;
-      if (!useVideoWindow.getState().open) return;
-      const { document, selectedTrackId } = useDocument.getState();
-      const shown = transport.getState().trackId ?? selectedTrackId;
-      const track = document.tracks.find((one) => one.id === shown);
-      const slot = windowSlot(track);
+      if (stopped || !useVideoWindow.getState().open) return;
+      const { track, slot, source } = shown.current;
+      const { document } = useDocument.getState();
       const path = slot ? (track?.media[slot]?.absolutePath ?? null) : null;
-      const missing = path !== null && useSession.getState().unverifiedPaths.includes(path);
-      const url = track && slot && path && !missing ? await urlOf(track, slot) : null;
       const length = track ? trackLength(track.id) : null;
       const feed = buildFeed({
         track,
+        slot,
         cues: track ? trackCues(document, track.id, null) : [],
         cueTypes: document.cueTypes,
-        url: url ?? (missing ? "" : null),
+        source,
         name: path ? backend.fileName(path) : "",
-        missing,
+        missing: path !== null && useSession.getState().unverifiedPaths.includes(path),
         trackSeconds: length ? length.frames / length.sampleRate : null,
         video: useSettings.getState().settings.video,
         language,
       });
       const text = JSON.stringify(feed);
-      if (stopped || text === sent) return;
+      if (text === sent) return;
       sent = text;
-      await control.sendFeed(feed).catch((reason) => console.error("video feed", reason));
+      void control.sendFeed(feed).catch((reason) => console.error("video feed", reason));
     };
     const schedule = () => {
-      timer ??= setTimeout(() => void send(), SEND_AFTER_MS);
+      timer ??= setTimeout(send, SEND_AFTER_MS);
     };
+    kick.current = schedule;
     const stops = [
       useVideoWindow.subscribe((state, before) => {
         // A window that opens again starts from nothing.
@@ -152,19 +148,18 @@ export function useVideoWindowFeed(
       useDocument.subscribe(schedule),
       useSession.subscribe(schedule),
       useSettings.subscribe(schedule),
-      transport.subscribe((state) => {
-        if (state.trackId === trackId) return;
-        trackId = state.trackId;
-        schedule();
-      }),
     ];
     const recheck = setInterval(schedule, RECHECK_MS);
     schedule();
     return () => {
       stopped = true;
+      kick.current = null;
       for (const stop of stops) stop();
       clearInterval(recheck);
       if (timer) clearTimeout(timer);
     };
-  }, [control, backend, transport, language]);
+  }, [control, backend, language]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new track, slot or address is sent
+  useEffect(() => kick.current?.(), [track, slot, source]);
 }

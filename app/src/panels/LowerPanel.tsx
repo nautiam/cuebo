@@ -4,6 +4,7 @@ import { useDocument } from "../document/store";
 import { updateSection, useSettings } from "../settings/store";
 import { trackPointer } from "../timeline/hooks";
 import { shownSlot, VideoView } from "../video/VideoView";
+import { VideoWindowButton } from "../video/VideoWindowButton";
 import { Breakdown } from "./Breakdown";
 import { NextCue } from "./NextCue";
 import { TrackDetails } from "./TrackDetails";
@@ -19,6 +20,7 @@ export function LowerPanel() {
     return (
       <div className="lower-panel video-area" data-testid="video-area">
         <VideoView trackId={track.id} slot={slot} />
+        <VideoWindowButton />
         {countdown ? <NextCue strip /> : null}
       </div>
     );

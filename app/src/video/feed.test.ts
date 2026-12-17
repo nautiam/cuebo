@@ -1,18 +1,15 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { MemoryBackend } from "../backend/memory";
-import { DEFAULT_VIDEO_SETTINGS, type ProjectDocument, type Track } from "../backend/port";
+import { DEFAULT_VIDEO_SETTINGS, type ProjectDocument } from "../backend/port";
 import { useDocument } from "../document/store";
 import { useSession } from "../project/session";
+import { boot, ServicesProvider } from "../services";
 import { cueOf, songProject } from "../test/cues";
 import { createMockTransport } from "../transport/mock";
-import {
-  buildFeed,
-  toggleVideoWindow,
-  useVideoWindow,
-  useVideoWindowFeed,
-  windowSlot,
-} from "./feed";
+import { buildFeed, toggleVideoWindow, useVideoWindow, useVideoWindowFeed } from "./feed";
+import { clearVideoSources, useVideoServing } from "./sources";
 import type { VideoFeed, VideoWindowControl } from "./windowBridge";
 
 function withVideo(doc: ProjectDocument, slot: "aux1" | "aux2", path: string): ProjectDocument {
@@ -44,17 +41,7 @@ function fakeControl() {
 
 afterEach(() => {
   useVideoWindow.setState({ open: false });
-});
-
-test("a hidden Video 1 shows Video 2", () => {
-  const doc = withVideo(withVideo(songProject(), "aux1", "/v/a.mp4"), "aux2", "/v/b.mp4");
-  const track = doc.tracks[0] as Track;
-  expect(windowSlot(track)).toBe("aux1");
-  const aux1 = track.media.aux1;
-  if (!aux1) throw new Error("no Video 1");
-  const hidden = { ...track, media: { ...track.media, aux1: { ...aux1, hidden: true } } };
-  expect(windowSlot(hidden)).toBe("aux2");
-  expect(windowSlot(undefined)).toBeNull();
+  clearVideoSources();
 });
 
 test("the feed carries only what the overlays need", () => {
@@ -67,23 +54,39 @@ test("the feed carries only what the overlays need", () => {
     command: "SECRET-COMMAND",
   });
   doc = { ...doc, cues: [cue] };
-  const feed = buildFeed({
+  const input = {
     track: doc.tracks[0],
+    slot: "aux1" as const,
     cues: doc.cues,
     cueTypes: doc.cueTypes,
-    url: "http://127.0.0.1:4100/t/x/aux1?v=1",
+    source: {
+      path: "/secret/show/a.mp4",
+      status: "ready" as const,
+      url: "http://127.0.0.1:4100/t/x/aux1?v=1",
+    },
     name: "a.mp4",
     missing: false,
     trackSeconds: 60,
     video: DEFAULT_VIDEO_SETTINGS,
     language: "en",
-  });
+  };
+  const feed = buildFeed(input);
   expect(feed.video).toEqual({
     url: "http://127.0.0.1:4100/t/x/aux1?v=1",
     name: "a.mp4",
     offsetSeconds: 2.5,
     missing: false,
+    refused: false,
   });
+  // Refused by the shell, or not yet answered.
+  const refused = buildFeed({
+    ...input,
+    source: { path: "/secret/show/a.mp4", status: "refused" },
+  });
+  expect(refused.video).toMatchObject({ url: "", refused: true, missing: false });
+  expect(
+    buildFeed({ ...input, source: { path: "/secret/show/a.mp4", status: "serving" } }).video,
+  ).toBeNull();
   expect(Object.keys(feed.cues[0] ?? {}).sort()).toEqual(
     ["frame", "id", "label", "note", "number", "typeId"].sort(),
   );
@@ -97,6 +100,7 @@ test("the feed carries only what the overlays need", () => {
 test("the open video window is told what the loaded track shows", async () => {
   const backend = new MemoryBackend();
   const transport = createMockTransport(() => 0);
+  const services = await boot(backend, "en", transport);
   const doc = withVideo(songProject(2), "aux1", "/v/a.mp4");
   act(() => {
     useDocument.getState().reset(doc, true);
@@ -104,7 +108,15 @@ test("the open video window is told what the loaded track shows", async () => {
     useSession.setState({ unverifiedPaths: [] });
   });
   const { control, sent } = fakeControl();
-  const hook = renderHook(() => useVideoWindowFeed(control, backend, transport, "vi"));
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(ServicesProvider, { value: services }, children);
+  const hook = renderHook(
+    () => {
+      useVideoServing();
+      useVideoWindowFeed(control, backend, transport, "vi");
+    },
+    { wrapper },
+  );
   // Closed: nothing is sent.
   await new Promise((done) => setTimeout(done, 150));
   expect(sent).toHaveLength(0);
@@ -117,7 +129,8 @@ test("the open video window is told what the loaded track shows", async () => {
   expect(first.video?.url).toMatch(/^memory-media:\/\/localhost\/.+\/aux1\?v=1$/);
   expect(first.language).toBe("vi");
 
-  // A new cue is sent; the video is not served again for it.
+  // The address is the one the main window plays from; a new cue does not serve it again.
+  expect(backend.servedVideo(doc.tracks[0]?.id ?? "", "aux1")).toBe("/v/a.mp4");
   const { id: trackId = "" } = doc.tracks[0] ?? {};
   const typeId = doc.cueTypes[0]?.id ?? "";
   act(() => void useDocument.getState().addCues([{ trackId, typeId, frame: 10, note: "Now" }]));

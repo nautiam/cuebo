@@ -59,14 +59,19 @@ fn inside(place: &Place, screen: &Monitor) -> bool {
 /// Where the window opens: its saved place when that monitor is still there and the window fits
 /// on it; otherwise the middle of that monitor, or of the main one when it is gone.
 pub fn placement(saved: &VideoWindow, monitors: &[Monitor]) -> Option<Place> {
-    let primary = monitors
-        .iter()
+    // A monitor of no size (some drivers report one while it wakes) cannot hold the window.
+    let usable = || {
+        monitors
+            .iter()
+            .filter(|monitor| monitor.width > 0 && monitor.height > 0)
+    };
+    let primary = usable()
         .find(|monitor| monitor.primary)
-        .or(monitors.first())?;
+        .or(usable().next())?;
     let named = saved
         .monitor
         .as_deref()
-        .and_then(|name| monitors.iter().find(|monitor| monitor.name == name));
+        .and_then(|name| usable().find(|monitor| monitor.name == name));
     let screen = named.unwrap_or(primary);
     let placed = named.is_some() && saved.x.is_some() && saved.y.is_some();
     // A saved size is in physical pixels; the default is meant at the screen's own scale.
@@ -92,28 +97,44 @@ pub fn placement(saved: &VideoWindow, monitors: &[Monitor]) -> Option<Place> {
     })
 }
 
-fn monitor_of(monitor: &tauri::Monitor, primary: Option<&tauri::Monitor>) -> Monitor {
+fn monitor_of(monitor: &tauri::Monitor) -> Monitor {
     let position = monitor.position();
     let size = monitor.size();
-    let name = monitor.name().cloned().unwrap_or_default();
     Monitor {
-        primary: primary.is_some_and(|main| main.name() == monitor.name()),
-        name,
+        name: monitor.name().cloned().unwrap_or_default(),
         x: position.x,
         y: position.y,
         width: size.width,
         height: size.height,
+        primary: false,
         scale: monitor.scale_factor(),
     }
 }
 
+// Monitors without a name all have the same empty one: those are told apart by where they are.
+fn same_monitor(a: &Monitor, b: &Monitor) -> bool {
+    if a.name.is_empty() || b.name.is_empty() {
+        (a.x, a.y, a.width, a.height) == (b.x, b.y, b.width, b.height)
+    } else {
+        a.name == b.name
+    }
+}
+
+fn mark_primary(mut monitors: Vec<Monitor>, main: Option<&Monitor>) -> Vec<Monitor> {
+    for monitor in &mut monitors {
+        monitor.primary = main.is_some_and(|main| same_monitor(main, monitor));
+    }
+    monitors
+}
+
 fn monitors(app: &AppHandle) -> Vec<Monitor> {
-    let primary = app.primary_monitor().ok().flatten();
-    app.available_monitors()
-        .unwrap_or_default()
-        .iter()
-        .map(|monitor| monitor_of(monitor, primary.as_ref()))
-        .collect()
+    let main = app
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .map(|main| monitor_of(&main));
+    let all = app.available_monitors().unwrap_or_default();
+    mark_primary(all.iter().map(monitor_of).collect(), main.as_ref())
 }
 
 /// The window's place as last seen, kept here so a save from the page cannot put back an old one.
@@ -156,6 +177,8 @@ pub struct FeedVideo {
     pub offset_seconds: f64,
     /// The file is gone or unverified: the window says so instead of playing.
     pub missing: bool,
+    /// The shell would not serve the file.
+    pub refused: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -200,9 +223,9 @@ fn check_feed(feed: &VideoFeed, table: &VideoTable) -> Result<(), CommandError> 
     {
         return Err(invalid("a time is not a number"));
     }
-    // The window plays only what this shell serves; a missing file has no address.
+    // The window plays only what this shell serves; a file it cannot play has no address.
     if let Some(video) = &feed.video {
-        let playable = if video.missing {
+        let playable = if video.missing || video.refused {
             video.url.is_empty()
         } else {
             table.is_served_url(&video.url)
@@ -279,9 +302,7 @@ pub fn save_place(app: &AppHandle) {
     };
     let place = app.state::<VideoPlace>();
     let saved = place.lock();
-    let mut settings = settings::load(&dir);
-    settings.video.window = saved.clone();
-    if let Err(error) = settings::save(&dir, &settings) {
+    if let Err(error) = settings::save_video_window(&dir, &saved) {
         eprintln!("Cuebo could not save the video window's place: {error}");
     }
 }
@@ -426,6 +447,47 @@ mod tests {
     }
 
     #[test]
+    fn a_monitor_of_no_size_is_never_used() {
+        let asleep = |name: &str, width, height, primary| Monitor {
+            height,
+            ..monitor(name, 0, width, primary)
+        };
+        let gone = saved(Some("gone"), 0, 0, 960, 540);
+        assert_eq!(placement(&gone, &[asleep("eDP-1", 0, 1080, true)]), None);
+        assert_eq!(placement(&gone, &[asleep("eDP-1", 1920, 0, true)]), None);
+        let screens = [
+            asleep("eDP-1", 0, 0, true),
+            monitor("DP-2", 1920, 1920, false),
+        ];
+        let there = saved(Some("eDP-1"), 0, 0, 960, 540);
+        assert_eq!(
+            placement(&there, &screens),
+            Some(Place {
+                x: 1920 + 480,
+                y: 270,
+                width: 960,
+                height: 540
+            })
+        );
+    }
+
+    #[test]
+    fn only_the_real_main_monitor_is_primary() {
+        let unnamed = |x| monitor("", x, 1920, false);
+        let marked = mark_primary(vec![unnamed(0), unnamed(1920)], Some(&unnamed(1920)));
+        assert_eq!(
+            marked.iter().map(|m| m.primary).collect::<Vec<_>>(),
+            [false, true]
+        );
+        let named = mark_primary(desk(), Some(&monitor("eDP-1", 0, 1920, false)));
+        assert_eq!(
+            named.iter().map(|m| m.primary).collect::<Vec<_>>(),
+            [false, true]
+        );
+        assert!(mark_primary(desk(), None).iter().all(|m| !m.primary));
+    }
+
+    #[test]
     fn a_saved_monitor_that_is_gone_opens_on_the_primary() {
         let gone = saved(Some("HDMI-1"), 4000, 200, 1280, 720);
         assert_eq!(
@@ -508,6 +570,7 @@ mod tests {
                 name: "a.mp4".into(),
                 offset_seconds: 0.0,
                 missing: false,
+                refused: false,
             }),
             track_seconds: 60.0,
             frame_rate: "25".into(),
@@ -544,8 +607,13 @@ mod tests {
         let mut missing = feed("");
         missing.video.as_mut().unwrap().missing = true;
         assert!(check_feed(&missing, &show.table).is_ok());
-        missing.video.as_mut().unwrap().url = url;
+        missing.video.as_mut().unwrap().url = url.clone();
         assert!(check_feed(&missing, &show.table).is_err());
+        let mut refused = feed("");
+        refused.video.as_mut().unwrap().refused = true;
+        assert!(check_feed(&refused, &show.table).is_ok());
+        refused.video.as_mut().unwrap().url = url;
+        assert!(check_feed(&refused, &show.table).is_err());
     }
 
     #[test]
@@ -555,7 +623,7 @@ mod tests {
                        "note": "", "osc": "/go" }"#;
         assert!(serde_json::from_str::<FeedCue>(cue).is_err());
         let video = r#"{ "url": "u", "name": "a", "offsetSeconds": 0, "missing": false,
-                         "absolutePath": "/home/a.mp4" }"#;
+                         "refused": false, "absolutePath": "/home/a.mp4" }"#;
         assert!(serde_json::from_str::<FeedVideo>(video).is_err());
     }
 
