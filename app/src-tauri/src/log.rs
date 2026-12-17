@@ -157,7 +157,11 @@ impl Log {
                 if *size > 0 && *size + length > self.cap {
                     rotate(dir);
                     match create(dir) {
-                        Ok(new) => (*file, *size) = (new, 0),
+                        // A rename that failed leaves the file full: the next line tries again.
+                        Ok(new) => {
+                            *size = new.metadata().map_or(0, |meta| meta.len());
+                            *file = new;
+                        }
                         Err(_) => {
                             *sink = Sink::Closed;
                             return;
@@ -196,7 +200,6 @@ fn append(dir: &Path, cap: u64) -> std::io::Result<File> {
     create(dir)
 }
 
-// Windows will not rename onto a file, so the oldest goes first and each moves into a gap.
 fn rotate(dir: &Path) {
     let _ = fs::remove_file(path(dir, KEPT));
     for index in (0..KEPT).rev() {
@@ -299,6 +302,29 @@ mod tests {
         assert!(read(dir.path(), 0).ends_with(" header\n"));
         assert_eq!(read(dir.path(), 1), "x".repeat(200));
         assert_eq!(read(dir.path(), 2), "older");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_rename_that_failed_is_tried_again_at_the_next_line() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let mode = |mode| fs::set_permissions(dir.path(), fs::Permissions::from_mode(mode));
+        let log = Log::new(100);
+        log.open(dir.path(), "header");
+        log.line("one", false);
+        log.line("two", false);
+        mode(0o555).unwrap();
+        if fs::rename(path(dir.path(), 0), path(dir.path(), 1)).is_ok() {
+            mode(0o755).unwrap();
+            eprintln!("skipped: run as root, the folder could not be locked");
+            return;
+        }
+        log.line("three, written where it was", false);
+        mode(0o755).unwrap();
+        log.line("four", false);
+        assert!(read(dir.path(), 1).contains("three"));
+        assert!(read(dir.path(), 0).contains("four"));
     }
 
     #[test]
