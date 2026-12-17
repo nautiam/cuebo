@@ -1,0 +1,12 @@
+Cuebo
+Copyright (C) 2026 Hoang Anh Tuan
+
+Cuebo is free software: you can redistribute it and/or modify it under the terms of the
+GNU General Public License as published by the Free Software Foundation, either version 3
+of the License, or (at your option) any later version (GPL-3.0-or-later). See LICENSE.
+
+Fonts
+
+Cuebo includes the Be Vietnam Pro and JetBrains Mono fonts, licensed under the SIL Open
+Font License, Version 1.1. Their licences are in app/src/assets/fonts/
+(OFL-BeVietnamPro.txt, OFL-JetBrainsMono.txt).
