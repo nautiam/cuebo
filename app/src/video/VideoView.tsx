@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Track, VideoSlot } from "../backend/port";
 import { trackCues } from "../document/cueQueries";
 import { useDocument } from "../document/store";
-import { trackLength } from "../project/mediaCache";
+import { useTrackMedia } from "../project/mediaCache";
 import { useSession } from "../project/session";
 import { useServices } from "../services";
 import { useSettings } from "../settings/store";
@@ -23,8 +23,15 @@ export function shownSlot(track: Track | undefined): VideoSlot | null {
   return null;
 }
 
-/** The engine's moment of hearing, once the transport carries it; until then the page's clock. */
-function clockInput(state: TransportState, trackId: string, nowMs: number): VideoClockInput {
+/**
+ * What the clock needs from a transport state, for the video of `trackId`. The engine's moment
+ * of hearing once the state carries it; until then the moment of reading, `nowMs`.
+ */
+export function transportClock(
+  state: TransportState,
+  trackId: string,
+  nowMs: number,
+): VideoClockInput {
   const heard = (state as TransportState & { heardAtMs?: number | null }).heardAtMs;
   const ours = state.trackId === trackId;
   return {
@@ -55,68 +62,68 @@ export function stepVideo(
   return { streak: step.streak, black: target.kind === "black" };
 }
 
+export interface VideoPictureProps {
+  /** The address `serveVideo` gave back; null while there is none. */
+  url: string | null;
+  /** The file's name, for the messages. */
+  name: string;
+  offsetSeconds: number;
+  /** The length of the music; null while it is not known. */
+  trackSeconds: number | null;
+  /** Read on every animation frame. */
+  clock: () => VideoClockInput;
+  /** The file was not found when the project opened. */
+  missing?: boolean;
+  /** The shell would not serve the file. */
+  refused?: boolean;
+  /** Drawn over the picture, such as the Notes Overlay; left out while a problem is shown. */
+  children?: ReactNode;
+}
+
 /**
- * The video of one slot of a track, muted, following the transport. `overlay` is "notes" in the
- * main window; the video window adds its own overlays around it.
+ * A muted video that follows `clock`. It reads no store and calls no backend, so the video
+ * window, which has neither, draws it from what it is sent.
  */
-export function VideoView(props: {
-  trackId: string;
-  slot: VideoSlot;
-  overlay: "notes" | "window";
-}) {
-  const { trackId, slot } = props;
+export function VideoPicture(props: VideoPictureProps) {
+  const { url, name, offsetSeconds, trackSeconds, missing = false, refused = false } = props;
   const { t } = useTranslation();
-  const { backend, transport } = useServices();
-  const track = useDocument((state) => state.document.tracks.find((one) => one.id === trackId));
-  const media = track?.media[slot] ?? null;
-  const missing = useSession(
-    (state) => media !== null && state.unverifiedPaths.includes(media.absolutePath),
-  );
-  const source = useVideoSource(trackId, slot);
   const [failed, setFailed] = useState<string | null>(null);
   const [black, setBlack] = useState(true);
   const element = useRef<HTMLVideoElement>(null);
-  const offset = media?.offsetSeconds ?? 0;
-  const url = source?.status === "ready" ? source.url : null;
+  // Read through a ref: a new function on each render must not restart the loop.
+  const clock = useRef(props.clock);
+  clock.current = props.clock;
+  const playable = url !== null && !missing;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new address may play
   useEffect(() => setFailed(null), [url]);
 
   useEffect(() => {
     const video = element.current;
-    if (!video || !url) return;
+    if (!video || !playable) return;
+    const length = trackSeconds ?? Number.POSITIVE_INFINITY;
     let streak = 0;
     let frame = 0;
     const tick = () => {
       const now = Date.now();
-      const length = trackLength(trackId);
-      const seconds = length ? length.frames / length.sampleRate : Number.POSITIVE_INFINITY;
-      const step = stepVideo(
-        video,
-        clockInput(transport.getState(), trackId, now),
-        now,
-        offset,
-        seconds,
-        streak,
-      );
+      const step = stepVideo(video, clock.current(), now, offsetSeconds, length, streak);
       streak = step.streak;
       setBlack(step.black);
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [url, trackId, offset, transport]);
+  }, [playable, offsetSeconds, trackSeconds]);
 
-  const name = media ? backend.fileName(media.absolutePath) : "";
   const problem = missing
     ? t("video.missing", { name })
-    : source?.status === "refused" || failed === url
+    : refused || (url !== null && failed === url)
       ? t("video.cannotPlay", { name })
       : null;
 
   return (
-    <div className="video-view" data-black={black || problem ? "true" : undefined}>
-      {url && !missing ? (
+    <div className="video-view" data-black={black || problem || !playable ? "true" : undefined}>
+      {playable ? (
         <video
           ref={element}
           data-testid="video-view"
@@ -133,9 +140,36 @@ export function VideoView(props: {
           {problem}
         </p>
       ) : (
-        <VideoNotes trackId={trackId} />
+        props.children
       )}
     </div>
+  );
+}
+
+/** The video of one slot of a track in the main window, with the Notes Overlay over it. */
+export function VideoView({ trackId, slot }: { trackId: string; slot: VideoSlot }) {
+  const { backend, transport } = useServices();
+  const track = useDocument((state) => state.document.tracks.find((one) => one.id === trackId));
+  const media = track?.media[slot] ?? null;
+  const missing = useSession(
+    (state) => media !== null && state.unverifiedPaths.includes(media.absolutePath),
+  );
+  const source = useVideoSource(trackId, slot);
+  const music = useTrackMedia(trackId);
+  const trackSeconds =
+    music.status === "ready" ? music.analysis.frames / music.analysis.sampleRate : null;
+  return (
+    <VideoPicture
+      url={source?.status === "ready" ? source.url : null}
+      name={media ? backend.fileName(media.absolutePath) : ""}
+      offsetSeconds={media?.offsetSeconds ?? 0}
+      trackSeconds={trackSeconds}
+      clock={() => transportClock(transport.getState(), trackId, Date.now())}
+      missing={missing}
+      refused={source?.status === "refused"}
+    >
+      <VideoNotes trackId={trackId} />
+    </VideoPicture>
   );
 }
 

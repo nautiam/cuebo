@@ -18,7 +18,7 @@ export function LowerPanel() {
   if (track && slot) {
     return (
       <div className="lower-panel video-area" data-testid="video-area">
-        <VideoView trackId={track.id} slot={slot} overlay="notes" />
+        <VideoView trackId={track.id} slot={slot} />
         {countdown ? <NextCue strip /> : null}
       </div>
     );
