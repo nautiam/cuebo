@@ -396,6 +396,7 @@ impl Core {
         // The fade-in starts from silence, so the volume can jump to its target unheard.
         self.music_gain = self.music_target;
         self.faded_in = 0;
+        self.fading_out = 0;
         self.ltc_from = self.next_frame_edge();
     }
 
@@ -1226,6 +1227,35 @@ mod tests {
             }
             self.media.read(first, out, scratch)
         }
+    }
+
+    #[test]
+    fn a_seek_into_a_gap_while_fading_out_of_another_is_silent() {
+        let (frames, hole) = (4_096, 1_024..2_048);
+        let media = Media {
+            sample_rate: SR,
+            left: vec![0.5; frames].into_boxed_slice(),
+            right: vec![0.5; frames].into_boxed_slice(),
+        };
+        let source = Arc::new(Holed {
+            media,
+            hole: hole.start as u64..hole.end as u64,
+        });
+        let stream = BlockStream::start(source, whole(frames), Arc::default()).unwrap();
+        let read = |at: i64| stream.read(at, &mut [0.0], &mut [0.0]);
+        wait("the blocks around the hole", || {
+            [0, 1_023, 2_048, 4_095].into_iter().all(read)
+        });
+        let mut core = core();
+        let stream = Music::Stream(Arc::new(stream));
+        load(&mut core, &track("a", Some(stream), frames as i64, 0));
+        core.apply(Command::Play { seq: 2 });
+        left(&mut core, hole.start + 64, 64);
+        core.apply(Command::Seek {
+            seq: 3,
+            position: 1_500,
+        });
+        assert!(left(&mut core, 256, 64).iter().all(|&v| v == 0.0));
     }
 
     #[test]

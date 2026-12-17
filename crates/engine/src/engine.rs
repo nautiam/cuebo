@@ -752,8 +752,9 @@ struct Caches {
     held: Vec<Weak<PcmCache>>,
     /// A loading thread is opening or making these.
     pending: Vec<PathBuf>,
-    /// The next track's, which may not be open yet.
-    wanted: Vec<PathBuf>,
+    /// The next track's, which may not be open yet: its source, as finding the key reads the
+    /// disk, which the control thread must not.
+    wanted: Vec<(Source, u32)>,
 }
 
 enum Claim<'a> {
@@ -1115,20 +1116,25 @@ impl Public {
         cache
     }
 
-    fn want(self: &Arc<Self>, path: PathBuf) -> Wanted {
-        lock(&self.caches).wanted.push(path.clone());
+    fn want(self: &Arc<Self>, source: Source, rate: u32) -> Wanted {
+        lock(&self.caches).wanted.push((source.clone(), rate));
         Wanted {
             public: self.clone(),
-            path,
+            source,
+            rate,
         }
     }
 
     fn evict(&self, dir: &Path, cap_bytes: u64) -> std::io::Result<Evicted> {
-        let (held, kept): (Vec<Arc<PcmCache>>, Vec<PathBuf>) = {
+        let (held, mut kept, wanted) = {
             let caches = lock(&self.caches);
-            let held = caches.held.iter().filter_map(Weak::upgrade).collect();
-            (held, [&caches.pending[..], &caches.wanted[..]].concat())
+            let held: Vec<Arc<PcmCache>> = caches.held.iter().filter_map(Weak::upgrade).collect();
+            (held, caches.pending.clone(), caches.wanted.clone())
         };
+        kept.extend(wanted.iter().filter_map(|(source, rate)| {
+            let key = CacheKey::of(&source.path, &source.ltc, *rate).ok()?;
+            Some(dir.join(key.file_name()))
+        }));
         let keep: Vec<&Path> = held
             .iter()
             .map(|cache| cache.path())
@@ -1176,12 +1182,19 @@ impl Drop for Pending<'_> {
 
 struct Wanted {
     public: Arc<Public>,
-    path: PathBuf,
+    source: Source,
+    rate: u32,
 }
 
 impl Drop for Wanted {
     fn drop(&mut self) {
-        forget(&mut lock(&self.public.caches).wanted, &self.path);
+        let wanted = &mut lock(&self.public.caches).wanted;
+        if let Some(at) = wanted
+            .iter()
+            .position(|(source, rate)| *source == self.source && *rate == self.rate)
+        {
+            wanted.swap_remove(at);
+        }
     }
 }
 
@@ -1314,7 +1327,7 @@ fn with_head(stream: BlockStream, cancel: &AtomicBool) -> Result<BlockStream, Me
         if cancel.load(Ordering::Relaxed) {
             return Err(MediaError::Cancelled);
         }
-        if let Some((_, error)) = stream.fault() {
+        if let Some((_, error)) = stream.fault().filter(|(tries, _)| *tries >= FAULT_TRIES) {
             return Err(MediaError::Io(unreadable(&error)));
         }
         thread::sleep(Duration::from_millis(1));
@@ -1563,6 +1576,8 @@ struct Control {
     /// Sent and missed, as last published.
     osc_counted: u64,
     troubled: u64,
+    /// The problem a fault of the current stream set, taken back once the cache reads again.
+    fault_told: Option<Problem>,
     status: EngineStatus,
     chase: Option<Chase>,
     timecode_in: Option<TimecodeInStatus>,
@@ -1644,6 +1659,7 @@ impl Control {
             no_osc_events: Arc::new([]),
             osc_counted: 0,
             troubled: 0,
+            fault_told: None,
             status: parts.status,
             chase: None,
             timecode_in: None,
@@ -2754,14 +2770,8 @@ impl Control {
     }
 
     fn want_cache(&self, spec: &TrackSpec) -> Option<Wanted> {
-        let config = &self.caching.config;
-        let source = spec.source().filter(|_| config.has_cache())?;
-        let key = CacheKey::of(&source.path, &source.ltc, self.engine_rate).ok()?;
-        Some(
-            self.caching
-                .public
-                .want(config.cache_dir.join(key.file_name())),
-        )
+        let source = spec.source().filter(|_| self.caching.config.has_cache())?;
+        Some(self.public.want(source, self.engine_rate))
     }
 
     fn drop_next(&mut self) {
@@ -3238,12 +3248,22 @@ impl Control {
             self.troubled = troubled;
             self.publish_status();
         }
-        if self.media_problem.is_none() {
-            let fault = self.current_stream().and_then(|stream| stream.fault());
-            if let Some((_, error)) = fault.filter(|(tries, _)| *tries >= FAULT_TRIES) {
-                self.media_problem = Some(Problem::Media(unreadable(&error)));
+        let fault = self.current_stream().and_then(|stream| stream.fault());
+        match fault.filter(|(tries, _)| *tries >= FAULT_TRIES) {
+            Some((_, error)) if self.media_problem.is_none() => {
+                let problem = Problem::Media(unreadable(&error));
+                self.media_problem = Some(problem.clone());
+                self.fault_told = Some(problem);
                 self.publish_status();
             }
+            None if self.fault_told.is_some() => {
+                if self.media_problem == self.fault_told {
+                    self.media_problem = None;
+                }
+                self.fault_told = None;
+                self.publish_status();
+            }
+            _ => {}
         }
         if let Some(why) = self.device_gone() {
             self.reopen(None);
@@ -3720,13 +3740,24 @@ mod tests {
     #[test]
     fn the_cache_the_next_track_wants_is_not_removed() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("00000000000000bb.pcm");
-        std::fs::write(&path, [0u8; 100]).unwrap();
-        let public = Arc::new(Public::new(u64::MAX));
-        let wanted = public.want(path.clone());
-        assert_eq!(public.trim(dir.path(), 0).unwrap(), 0);
+        let (caching, source) = (caching(dir.path()), one_second(dir.path()));
+        drop(streamed(&source, &caching));
+        let public = caching.public.clone();
+        let until = Instant::now() + Duration::from_secs(10);
+        while lock(&public.caches)
+            .held
+            .iter()
+            .any(|cache| cache.strong_count() > 0)
+        {
+            assert!(Instant::now() < until, "the loader kept the cache");
+            thread::sleep(Duration::from_millis(1));
+        }
+        let cache_dir = &caching.config.cache_dir;
+        // Told on the control thread, which must not read the disk: the source, not the key.
+        let wanted = public.want(source, 48_000);
+        assert_eq!(public.trim(cache_dir, 0).unwrap(), 0);
         drop(wanted);
-        assert_eq!(public.trim(dir.path(), 0).unwrap(), 100);
+        assert!(public.trim(cache_dir, 0).unwrap() > 0);
     }
 
     #[test]
@@ -3750,18 +3781,53 @@ mod tests {
     }
 
     #[test]
-    fn a_head_that_will_not_read_fails_the_load_at_once() {
+    fn a_head_that_will_not_read_fails_the_load_before_the_wait_is_over() {
         let window = Window::new(&StreamConfig::new("/cache".into()), 48_000);
         let stream = BlockStream::start(Arc::new(Unreadable), window, Arc::default()).unwrap();
         let started = Instant::now();
         let Err(MediaError::Io(error)) = with_head(stream, &AtomicBool::new(false)) else {
             panic!("the load went on");
         };
-        assert!(started.elapsed() < HEAD_WAIT / 2);
+        assert!(started.elapsed() < HEAD_WAIT);
         assert_eq!(
             error,
             "the cache could not be read: a disk that never answers"
         );
+    }
+
+    /// Its first read fails.
+    struct Hiccup(Media, AtomicBool);
+
+    impl BlockSource for Hiccup {
+        fn frames(&self) -> u64 {
+            self.0.frames()
+        }
+
+        fn read(
+            &self,
+            first: u64,
+            out: &mut [f32],
+            scratch: &mut Vec<u8>,
+        ) -> std::io::Result<usize> {
+            if !self.1.swap(true, Ordering::Relaxed) {
+                return Err(std::io::Error::other("a hiccup"));
+            }
+            self.0.read(first, out, scratch)
+        }
+    }
+
+    #[test]
+    fn one_failed_read_of_the_head_is_tried_again() {
+        let media = Media {
+            sample_rate: 48_000,
+            left: vec![0.0; 1_000].into_boxed_slice(),
+            right: vec![0.0; 1_000].into_boxed_slice(),
+        };
+        let window = Window::new(&StreamConfig::new("/cache".into()), 48_000);
+        let source = Arc::new(Hiccup(media, AtomicBool::new(false)));
+        let stream = BlockStream::start(source, window, Arc::default()).unwrap();
+        let stream = with_head(stream, &AtomicBool::new(false)).expect("the head read again");
+        assert!(stream.ready(0));
     }
 
     struct Unreadable;
@@ -3786,6 +3852,11 @@ mod tests {
         std::fs::write(cache.join("00000000000000cc.pcm"), [0u8; 100]).unwrap();
         let mode = |mode| std::fs::set_permissions(&cache, std::fs::Permissions::from_mode(mode));
         mode(0o555).unwrap();
+        if std::fs::write(cache.join("x"), b"").is_ok() {
+            mode(0o755).unwrap();
+            eprintln!("skipped: run as root, the folder could not be locked");
+            return;
+        }
         let public = Public::new(u64::MAX);
         let stuck = public.trim(&cache, 0);
         mode(0o755).unwrap();
