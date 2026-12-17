@@ -46,6 +46,13 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Scrolling or zooming by hand while playing | the view stops following the playhead until it comes back into view or Play is pressed |
 | Return to the start point | also applies when a track runs to its end and stops; it does not apply when the track hands over to the next one; moving the playhead while playing moves the start point |
 | Play at the end of a track | starts over from the start of the pre-roll |
+| Keys of the A–B loop | `[` sets A, `]` sets B, `\` turns it on or off; `.` goes to the end of the track |
+| Where `[` and `]` put a point | the start of the frame at the playhead; the start of the music in the pre-roll; setting a point does not turn the loop on |
+| A loop with A or B not set | A is the start of the music, B the end of the track |
+| Shortest loop | one frame of the track; a B before A swaps the two |
+| Playing from after B with the loop on | plays on to the end of the track, without looping |
+| The A–B loop is kept | per track, for the session only: not in the project file, not in undo |
+| A–B loop in Show Mode and while chasing | turned off, and locked; it stays off after a chase |
 | Several audio files dropped at once | one track each, in file-name order |
 | Changing the frame rate of a track | the offset keeps its timecode, and cues keep their place in time |
 | Audio files accepted | wav, mp3, flac, m4a, aac, ogg |
@@ -56,7 +63,8 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Dropping a cue in the pre-roll | the cue goes on the first frame of the music |
 | How a cue looks on the waveform | a pin and a line in the type's colour; a shaded triangle for the fade |
 | Double-click on a cue | opens its label for editing |
-| Click on the empty waveform | moves the playhead and clears the cue selection |
+| Click on the empty waveform | moves the playhead and clears the cue selection; with Shift it only moves the playhead |
+| Drag on the empty waveform | selects the cues inside a box; Shift adds; dragging the ruler scrubs |
 | Playhead during a cue drag | follows the cue; Ctrl swaps this for one drag |
 | Columns shown in the cue list | CUE, FADE and NOTE all shown, in that order |
 | Auto-scroll of the cue list while playing | on |
@@ -64,7 +72,7 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | `10+1` in a CUE cell | numbers that cue and the cues of its type below, or the selected cues |
 | "Next cue" for a `+` fade | the next cue of the same type |
 | Number of a new cue | empty |
-| TIME in the cue list | not typed; cues move by dragging |
+| TIME in the cue list | typed as shown, with the track's offset; a follow-on cue's time cannot be typed |
 | Order of the cue list | always by time |
 | Key for each cue action | ↑ ↓ previous and next cue, `S` snap to playhead, `L` label, `F` fade, Delete and Backspace delete, Mod+A select all, Mod+G Go to Cue, Mod+T breakdown, Mod+Alt+L and Mod+Alt+P the two label settings, Alt + the playhead step keys move cues |
 | Holding a key down | repeats the playhead and cue steps and ↑ ↓; drops, deletes and toggles happen once |
@@ -172,10 +180,12 @@ chose.
 
 - **Only UDP.** There is no TCP and no SLIP.
 - **Nothing is sent back.** Cuebo does not report its position or its state to the sender of a
-  command.
+  command, nor whether the A–B loop is on.
 - **The commands start with `/cuebo/`**, where CuePoints' start with `/cuepoints/`. The groups
-  transport, cue and track are there, with `/cuebo/chase/stop`. CuePoints' volume, loop,
+  transport, cue and track are there, with `/cuebo/chase/stop`, and the A–B loop as
+  `/cuebo/abloop` (on or off) and `/cuebo/abloop/set` (A and B in seconds). CuePoints' volume,
   recording, label and system groups are not.
+- **Show Mode and a chase ignore the loop's commands.** The other commands work in Show Mode.
 - **Cuebo does not run COMMAND.** As in CuePoints, it is a text for the receiving console. It
   goes into the CSV file, and `{Command}` puts it into a message.
 - **Send OSC and Listen for commands are off at first.** A project from someone else sends
@@ -208,10 +218,8 @@ chose.
   only the main slot, and audio in the extra slots is left to a later plan.
 - No NDI: video goes to a screen of the computer, through the video window, and nowhere else.
 - No Edit All Tracks: the track dialog changes one track at a time, with Previous Track and Next Track to go through them.
-- Go to End has a button and no default key.
 - Cue types are shown or hidden for the whole project, not for each track.
 - No XML import, and no export to grandMA, Eos, Hog 4 or Avolites.
-- TIME in the cue list cannot be typed, and there is no box-select of cues.
 - The macOS menu has no items for the new cue commands (import, export, templates), nor for **Tools > Enable Note Overlay** and **Window > Video Window**; they are in the project menu, in the buttons at the top of the track list, and on their keys.
 - The window cannot be made narrower than 1024 × 640.
 - At the deepest zoom the waveform is drawn in steps of 256 samples.
@@ -225,7 +233,7 @@ chose.
 - When the music stops, the LTC on slot 2 or 3 can run on past the stopping point by up to
   half a frame. Slot 1 stops the LTC with the music at the same sample, as now.
 - No level meters.
-- No A–B loop.
+- No OSC message reports the A–B loop's state.
 - LTC that runs backwards in a file is not recognised. 23.976 and 29.97 without drop-frame are reported but not set, because Cuebo has no such frame rate.
 - A track longer than 90 minutes cannot be played: the whole track is held in memory while it plays. While a track plays the next one is held too, so two long tracks in a row take twice the memory.
 - No timecode that runs on through all the tracks without jumping: at each change it goes to the next track's offset.

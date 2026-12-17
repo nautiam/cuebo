@@ -1,7 +1,7 @@
 import { fitsCell } from "../osc/syntax";
 import { numberSeries } from "./cueText";
 import { checkCueTypeName, findCueTypeByName } from "./cueTypes";
-import { followerGaps, MAX_TRIGGER_DELAY_SECONDS } from "./followers";
+import { followerGaps, MAX_TRIGGER_DELAY_SECONDS, resolveFollowers } from "./followers";
 import type { Cue, CueType, FrameRate, ProjectDocument, Trigger, TriggerKind } from "./model";
 import { frameAtRate } from "./tracks";
 
@@ -117,23 +117,55 @@ export function groupDelta(cues: readonly Cue[], delta: number, maxFrame: number
   return Math.max(-first, Math.min(Math.trunc(delta), forward));
 }
 
+const shifted = (doc: ProjectDocument, moving: ReadonlySet<string>, delta: number) => ({
+  ...doc,
+  cues: doc.cues.map((cue) => (moving.has(cue.id) ? { ...cue, frame: cue.frame + delta } : cue)),
+});
+
+/**
+ * The delta `moveCues` takes: the group's, cut short too where a follow-on cue it pushes later
+ * would land past `maxFrame`.
+ */
+export function moveDelta(
+  doc: ProjectDocument,
+  ids: readonly string[],
+  deltaFrames: number,
+  maxFrame: number | null,
+): number {
+  const moving = new Set(editableCueIds(doc, ids));
+  let delta = groupDelta(
+    doc.cues.filter((cue) => moving.has(cue.id)),
+    deltaFrames,
+    maxFrame,
+  );
+  if (maxFrame === null || delta <= 0 || !doc.cues.some((cue) => cue.trigger !== null)) {
+    return delta;
+  }
+  const before = new Map(doc.cues.map((cue) => [cue.id, cue.frame]));
+  // A follower moves with its anchor, so one cut is enough; a few more cover a changed order.
+  for (let round = 0; round < 4 && delta > 0; round += 1) {
+    const placed = resolveFollowers(doc, shifted(doc, moving, delta));
+    let over = 0;
+    for (const cue of placed.cues) {
+      const old = before.get(cue.id) ?? cue.frame;
+      if (moving.has(cue.id) || cue.frame <= maxFrame || cue.frame <= old) continue;
+      over = Math.max(over, Math.min(cue.frame - maxFrame, cue.frame - old));
+    }
+    if (over === 0) break;
+    delta = Math.max(0, delta - over);
+  }
+  return delta;
+}
+
 export function moveCues(
   doc: ProjectDocument,
   ids: readonly string[],
   deltaFrames: number,
   maxFrame: number | null,
 ): ProjectDocument {
-  const moving = new Set(editableCueIds(doc, ids));
-  const delta = groupDelta(
-    doc.cues.filter((cue) => moving.has(cue.id)),
-    deltaFrames,
-    maxFrame,
-  );
+  const delta = moveDelta(doc, ids, deltaFrames, maxFrame);
   if (delta === 0) return doc;
-  return {
-    ...doc,
-    cues: doc.cues.map((cue) => (moving.has(cue.id) ? { ...cue, frame: cue.frame + delta } : cue)),
-  };
+  return shifted(doc, new Set(editableCueIds(doc, ids)), delta);
 }
 
 export function copyCues(

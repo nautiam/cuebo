@@ -93,9 +93,9 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Play/Pause | Có [playback] | Có | giống |
 | Thanh vị trí kéo được | Có [playback] | Có | giống |
 | Về đầu track | Có [playback] | Có | giống |
-| Tới cuối track | Có [playback] | Nút, không có phím | giống |
+| Tới cuối track | Có [playback] | Nút, và phím `.` (đối xứng với `,`; gán lại được) | giống |
 | "Loopback to Start Point on Pause": khi tạm dừng, kim về chỗ bắt đầu phát | Có, phím R; mặc định không nêu [playback] [cues] | Có, phím R; mặc định tắt | giả định |
-| Vòng lặp A–B | Có [playback] | Chưa có; roadmap chưa xếp giai đoạn | về sau |
+| Vòng lặp A–B | Có [playback] | Có (kế hoạch 14): `[` đặt A, `]` đặt B ở đầu khung hình tại kim phát, `\` hay nút ở thanh dưới bật tắt; dải trên thước, kéo mép để dời. Nhảy B về A đúng mẫu, LTC, MTC, Art-Net nhảy theo. Mỗi track một vòng, chỉ trong phiên, không lưu vào file. Show Mode và Chase tắt và khóa vòng lặp | giả định |
 | Âm lượng (chỉ nhạc, không đụng timecode) | Có [playback] | Có, thanh trượt OUT từ -60 dB (tắt) đến 0 dB; không đổi mức LTC | giống |
 | Mức LTC và tắt tiếng LTC trên thanh dưới | Không nêu | Thanh trượt LTC từ -40 đến 0 dB (mặc định -18) và nút Mute LTC | giả định |
 | Hết track thì làm gì | Không nêu | Ba lựa chọn: dừng, phát track kế không hụt, hoặc chuyển sang track kế rồi chờ; đặt chung hoặc riêng từng track; mặc định dừng | giả định |
@@ -126,7 +126,8 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Số đích OSC ra | Năm kết nối [osc] | Tối đa 5 đích có tên (tên, địa chỉ IPv4, cổng, giao diện mạng, offset ms); `[tên]` đầu thông điệp chọn đích | giống |
 | Cue gửi thông điệp khi nhạc tới | Có [osc] | Có, đúng lúc nghe thấy; tua vượt qua thì không gửi, tua lùi từ nửa giây trở lên thì gửi lại | giả định |
 | Gửi OSC | Không nêu | Tắt sẵn, nằm trong cài đặt của máy; mở dự án có OSC lúc bật thì báo đích | giả định |
-| Lệnh OSC vào | Có, tiền tố `/cuepoints/`, các nhóm transport, cue, track, volume, loop, recording, label, system [osc] | Tiền tố `/cuebo/`, các nhóm transport, cue, track và chase; không có volume, loop, recording, label, system | khác có chủ ý |
+| Lệnh OSC vào | Có, tiền tố `/cuepoints/`, các nhóm transport, cue, track, volume, loop, recording, label, system [osc] | Tiền tố `/cuebo/`, các nhóm transport, cue, track và chase, và vòng lặp A–B: `/cuebo/abloop` (không tham số là bật tắt, `0`/`1` là đặt) và `/cuebo/abloop/set a b` (giây, đặt rồi bật), bị bỏ qua trong Show Mode và lúc Chase; không có volume, recording, label, system | khác có chủ ý |
+| Phản hồi trạng thái vòng lặp qua OSC | Không nêu | Không có: Cuebo không gửi gì trả lại | khác có chủ ý |
 | Nghe lệnh | Không nêu | Tắt sẵn; lúc đầu chỉ 127.0.0.1, cổng 8000, danh sách máy được phép, tối đa 50 lệnh mỗi giây mỗi địa chỉ | giả định |
 | Giao thức và phản hồi | Không nêu | Chỉ UDP; không gửi gì trả lại | giả định |
 | Trạng thái trong bản dựng | | Có trong code (kế hoạch 11): giao diện, lõi gửi theo lúc nghe thấy, vỏ nghe lệnh; chưa thử với bàn thật | giống |

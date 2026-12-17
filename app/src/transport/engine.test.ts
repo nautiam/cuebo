@@ -40,6 +40,7 @@ function fakeAudio() {
     setOscEvents: async () => ({ refused: 0 }),
     onOscCommand: () => () => {},
     setTracks: () => {},
+    setLoop: async () => {},
   };
   const lastSeq = () => {
     const last = sent
@@ -57,6 +58,7 @@ function fakeAudio() {
       positionSamples: 0,
       driver: "app",
       sampleRate: 48000,
+      loop: null,
       heardAtMs: null,
       ...state,
     };

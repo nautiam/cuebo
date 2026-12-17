@@ -12,6 +12,7 @@ import { useSession } from "./project/session";
 import { initSettings } from "./settings/store";
 import { initShowMode } from "./show/wiring";
 import { initEngineStatus } from "./transport/engineStatus";
+import { initLoops } from "./transport/loop";
 import { createMockTransport } from "./transport/mock";
 import type { Transport } from "./transport/port";
 
@@ -65,11 +66,13 @@ export async function boot(
   const stopBackups = backups.start();
   const stopEngineStatus = initEngineStatus(backend.audio);
   const stopShowMode = initShowMode(transport);
+  const stopLoops = initLoops(transport, backend.audio);
   stopPrevious = () => {
     stopLifecycle();
     stopBackups();
     stopEngineStatus();
     stopShowMode();
+    stopLoops();
   };
   return { backend, lifecycle, backups, transport };
 }

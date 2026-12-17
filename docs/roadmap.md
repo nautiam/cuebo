@@ -48,6 +48,8 @@ the LTC decodes back without a wrong frame.
 | Reassigning the playback and cue keys | Done |
 | CSV and TAB import and export | Done |
 | Backup, templates | Done |
+| Quicker cue editing (plan 14): typing TIME in the cue list, selecting cues with a box, a key for Go to End | Done |
+| The A–B loop for rehearsing a part of a track, with its keys, the ruler, and OSC `/cuebo/abloop` (plan 14) | Done in the code; the jump of the timecode at each loop not yet tried on a real receiver |
 
 ### 1B. Running a show
 

@@ -606,6 +606,18 @@ export interface OscCommand {
   seconds?: number;
   cue?: string;
   track?: string | number;
+  /** For `abloop`: on or off; absent toggles. */
+  on?: boolean;
+  /** For `abloopSet`, in seconds of the loaded track. */
+  startSeconds?: number;
+  endSeconds?: number;
+}
+
+/** A stretch of one track that plays over and over, in seconds of that track. */
+export interface LoopRange {
+  trackId: string;
+  startSeconds: number;
+  endSeconds: number;
 }
 
 /** Who moves the playhead: the interface's commands, or the incoming timecode. */
@@ -631,6 +643,8 @@ export interface EngineTransportState {
   positionSamples: number;
   sampleRate: number;
   driver: TransportDriver;
+  /** The loop the engine is playing in the loaded track; null when it plays straight on. */
+  loop: { startSeconds: number; endSeconds: number } | null;
   /** While playing, when `positionSamples` reaches the ear, in ms since the Unix epoch. */
   heardAtMs: number | null;
 }
@@ -687,6 +701,8 @@ export interface AudioPort {
   onOscCommand(handler: (command: OscCommand) => void): () => void;
   /** Every track of the show, so the engine can name the one incoming timecode belongs to. */
   setTracks(tracks: EngineTrack[]): void;
+  /** Refused with `invalid` for a track the engine was not given or a time that is not one. */
+  setLoop(range: LoopRange | null): Promise<void>;
 }
 
 export interface Backend {

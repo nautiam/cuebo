@@ -57,6 +57,7 @@ class EngineBackend extends MemoryBackend {
     setOscEvents: async () => ({ refused: 0 }),
     onOscCommand: () => () => {},
     setTracks: () => {},
+    setLoop: async () => {},
   };
 
   override async saveSettings(settings: Settings): Promise<void> {

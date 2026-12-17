@@ -68,6 +68,10 @@ function ensure(path: string, channels: string): void {
   );
 }
 
+export function onMediaChange(listener: () => void): () => void {
+  return useCache.subscribe(listener);
+}
+
 /** Known only once the track's main media has been read; outside React, for edits. */
 export function trackLength(trackId: string): { sampleRate: number; frames: number } | null {
   const track = useDocument.getState().document.tracks.find((other) => other.id === trackId);

@@ -29,6 +29,31 @@ impl<const N: usize> SeqCell<N> {
         self.seq.store(seq.wrapping_add(2), Ordering::Release);
     }
 
+    /// One writer only; `write` changes only the values it stores to.
+    pub(crate) fn write_with(&self, write: impl FnOnce(&[AtomicU64; N])) {
+        let seq = self.seq.load(Ordering::Relaxed);
+        self.seq.store(seq.wrapping_add(1), Ordering::Relaxed);
+        fence(Ordering::Release);
+        write(&self.values);
+        self.seq.store(seq.wrapping_add(2), Ordering::Release);
+    }
+
+    /// `read` may see a torn state; what it returns then is thrown away and it runs again.
+    pub(crate) fn read_with<R>(&self, read: impl Fn(&[AtomicU64; N]) -> R) -> R {
+        loop {
+            let before = self.seq.load(Ordering::Acquire);
+            if before & 1 == 1 {
+                spin_loop();
+                continue;
+            }
+            let value = read(&self.values);
+            fence(Ordering::Acquire);
+            if self.seq.load(Ordering::Relaxed) == before {
+                return value;
+            }
+        }
+    }
+
     pub(crate) fn read(&self) -> [u64; N] {
         loop {
             let before = self.seq.load(Ordering::Acquire);
@@ -57,8 +82,31 @@ pub struct Anchor {
     pub loads: u64,
 }
 
+/// What holds at a moment: the anchor in effect, B of the loop it plays, and the next break.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InEffect {
+    pub anchor: Anchor,
+    /// The playhead goes no further than this until a later anchor jumps back.
+    pub loop_end: Option<i64>,
+    /// When the next anchor that is not a step on this one's line is heard, if one is kept.
+    pub next_break: Option<u64>,
+}
+
+/// Anchors are kept by time: one less than `GAP` after the kept one before it takes the place
+/// of the last, unless that one is a break. With jumps a frame (33 ms) or more apart, the kept
+/// anchors reach at least 2.4 s back: past that output delay, a jump is seen early.
+const KEPT: usize = 400;
+const GAP: u64 = 10_000_000;
+/// Position, time, playing, generation, track number, B or `NO_END`, and `BREAK` or when the
+/// anchors kept in this slot began.
+const SLOT: usize = 7;
+const BREAK: u64 = u64::MAX;
+const NO_END: u64 = u64::MAX;
+
 pub struct TimeMap {
     cell: SeqCell<5>,
+    /// How many anchors were ever kept, then the last `KEPT` of them.
+    kept: SeqCell<{ 1 + KEPT * SLOT }>,
     /// The first anchor of the latest generation: a sender may only see later ones.
     began: SeqCell<2>,
     began_generation: AtomicU64,
@@ -68,15 +116,25 @@ impl Default for TimeMap {
     fn default() -> Self {
         TimeMap {
             cell: SeqCell::new([0; 5]),
+            kept: SeqCell::new([0; 1 + KEPT * SLOT]),
             began: SeqCell::new([u64::MAX, 0]),
             began_generation: AtomicU64::new(u64::MAX),
         }
     }
 }
 
+fn field(kept: &[AtomicU64], index: usize, field: usize) -> u64 {
+    kept[1 + (index % KEPT) * SLOT + field].load(Ordering::Relaxed)
+}
+
 impl TimeMap {
     /// From the audio thread; never blocks.
     pub fn publish(&self, anchor: Anchor) {
+        self.publish_in_loop(anchor, None);
+    }
+
+    /// `loop_end` is B of the loop that plays from this anchor on, when it is still ahead.
+    pub fn publish_in_loop(&self, anchor: Anchor, loop_end: Option<i64>) {
         // Before the anchor, so a reader that sees the anchor sees where its generation began.
         if self.began_generation.load(Ordering::Relaxed) != anchor.generation {
             self.began_generation
@@ -84,13 +142,104 @@ impl TimeMap {
             self.began
                 .write([anchor.generation, anchor.position as u64]);
         }
-        self.cell.write([
+        let values = [
             anchor.position as u64,
             anchor.at_nanos,
             u64::from(anchor.playing),
             anchor.generation,
             anchor.loads,
-        ]);
+            loop_end.map_or(NO_END, |end| end as u64),
+        ];
+        self.kept.write_with(|kept| {
+            // One writer: what it reads back is what it last wrote.
+            let count = kept[0].load(Ordering::Relaxed) as usize;
+            let same = |index| (2..6).all(|f| field(kept, index, f) == values[f]);
+            let first = count == 0 || !same(count - 1);
+            let began = if first {
+                BREAK
+            } else {
+                field(kept, count - 1, 6)
+            };
+            let replace = began != BREAK && anchor.at_nanos < began.saturating_add(GAP);
+            let index = if replace { count - 1 } else { count };
+            let slot = 1 + (index % KEPT) * SLOT;
+            for (f, value) in values.into_iter().enumerate() {
+                kept[slot + f].store(value, Ordering::Relaxed);
+            }
+            let began = match (first, replace) {
+                (true, _) => BREAK,
+                (false, true) => began,
+                (false, false) => anchor.at_nanos,
+            };
+            kept[slot + 6].store(began, Ordering::Relaxed);
+            if !replace {
+                kept[0].store(count as u64 + 1, Ordering::Relaxed);
+            }
+        });
+        let [position, at, playing, generation, loads, _] = values;
+        self.cell.write([position, at, playing, generation, loads]);
+    }
+
+    pub fn read_at(&self, nanos: u64) -> Anchor {
+        self.in_effect(nanos).anchor
+    }
+
+    /// The last anchor kept at or before `nanos`, or the oldest kept, with what goes with it.
+    pub fn in_effect(&self, nanos: u64) -> InEffect {
+        self.find(nanos).0
+    }
+
+    /// Also how many kept anchors it looked at.
+    fn find(&self, nanos: u64) -> (InEffect, usize) {
+        let found = self.kept.read_with(|kept| {
+            let count = kept[0].load(Ordering::Relaxed) as usize;
+            let oldest = count.saturating_sub(KEPT);
+            if count == 0 {
+                return None;
+            }
+            // From the newest back: readers ask about now, and only the output delay is ahead.
+            let mut found = oldest;
+            let mut looked = 0;
+            for index in (oldest..count).rev() {
+                looked += 1;
+                if field(kept, index, 1) <= nanos {
+                    found = index;
+                    break;
+                }
+            }
+            let key = |index| std::array::from_fn::<u64, 4, _>(|f| field(kept, index, 2 + f));
+            let next_break = (found + 1..count)
+                .find(|&index| key(index) != key(found))
+                .map(|index| field(kept, index, 1));
+            let values: [u64; 6] = std::array::from_fn(|f| field(kept, found, f));
+            Some((values, next_break, looked))
+        });
+        let Some((values, next_break, looked)) = found else {
+            let anchor = self.read();
+            let none = InEffect {
+                anchor,
+                loop_end: None,
+                next_break: None,
+            };
+            return (none, 0);
+        };
+        let [position, at_nanos, playing, generation, loads, end] = values;
+        let anchor = Anchor {
+            position: position as i64,
+            at_nanos,
+            playing: playing != 0,
+            generation,
+            loads,
+        };
+        let loop_end = (end != NO_END).then_some(end as i64);
+        (
+            InEffect {
+                anchor,
+                loop_end,
+                next_break,
+            },
+            looked,
+        )
     }
 
     /// Where generation `generation` began, while it is the latest.
@@ -333,6 +482,104 @@ mod tests {
         paused.playing = false;
         smoother.update(paused);
         assert_eq!(smoother.position_at(9_000_000_000), 5_000);
+    }
+
+    #[test]
+    fn the_anchor_in_effect_at_a_time_is_read_from_the_last_ones() {
+        let map = TimeMap::default();
+        // One callback: its first anchor, then two jumps inside its buffer.
+        map.publish(anchor(1_000, 10 * TICK, 1));
+        map.publish(anchor(200, 11 * TICK, 2));
+        map.publish(anchor(200, 12 * TICK, 3));
+        assert_eq!(map.read().generation, 3);
+        assert_eq!(map.read_at(10 * TICK + 5).generation, 1);
+        assert_eq!(map.read_at(11 * TICK).generation, 2);
+        assert_eq!(map.read_at(12 * TICK - 1).generation, 2);
+        assert_eq!(map.read_at(20 * TICK).generation, 3);
+        // Before all it keeps, the oldest.
+        assert_eq!(map.read_at(0).generation, 1);
+        assert_eq!(map.in_effect(10 * TICK).next_break, Some(11 * TICK));
+        assert_eq!(map.in_effect(12 * TICK).next_break, None);
+        for k in 0..400 {
+            map.publish(anchor(5_000 + k, (30 + k as u64) * TICK, 4));
+        }
+        assert_eq!(map.read_at(0).generation, 4);
+    }
+
+    #[test]
+    fn the_loop_end_is_the_one_of_the_anchor_in_effect() {
+        let map = TimeMap::default();
+        map.publish_in_loop(anchor(0, 10 * TICK, 1), Some(96_000));
+        // The loop is cleared in a later buffer, not yet heard.
+        map.publish_in_loop(anchor(9_600, 30 * TICK, 1), None);
+        assert_eq!(map.in_effect(20 * TICK).loop_end, Some(96_000));
+        assert_eq!(map.in_effect(20 * TICK).next_break, Some(30 * TICK));
+        assert_eq!(map.in_effect(30 * TICK).loop_end, None);
+        // Cleared just after a step: the clear still starts where it is heard.
+        let map = TimeMap::default();
+        map.publish_in_loop(anchor(0, 0, 1), Some(96_000));
+        map.publish_in_loop(anchor(960, 20_000_000, 1), Some(96_000));
+        map.publish_in_loop(anchor(1_056, 22_000_000, 1), None);
+        map.publish_in_loop(anchor(1_152, 24_000_000, 1), None);
+        assert_eq!(map.in_effect(23_000_000).loop_end, None);
+        assert_eq!(map.in_effect(21_000_000).loop_end, Some(96_000));
+    }
+
+    /// 128-frame callbacks, a jump back every frame of 30 fps, for 20 s.
+    fn small_buffers_and_short_jumps(map: &TimeMap) -> impl Fn(u64) -> u64 {
+        let callback = 128 * 1_000_000_000 / 48_000;
+        let jump = 1_000_000_000 / 30;
+        let generation_at = move |nanos: u64| 1 + nanos / jump;
+        let mut at = 0;
+        while at < 20_000_000_000 {
+            let generation = generation_at(at);
+            map.publish(anchor(at as i64, at, generation));
+            let next = generation * jump;
+            if next < at + callback {
+                map.publish(anchor(next as i64, next, generation + 1));
+            }
+            at += callback;
+        }
+        generation_at
+    }
+
+    #[test]
+    fn the_anchors_kept_reach_back_2_4_seconds_whatever_the_buffer() {
+        let map = TimeMap::default();
+        let generation_at = small_buffers_and_short_jumps(&map);
+        let newest = map.read().at_nanos;
+        for back_ms in 0..2_400 {
+            let at = newest - back_ms * 1_000_000;
+            let effect = map.in_effect(at);
+            assert_eq!(
+                effect.anchor.generation,
+                generation_at(at),
+                "{back_ms} ms back"
+            );
+            assert!(effect.anchor.at_nanos <= at, "{back_ms} ms back");
+        }
+    }
+
+    #[test]
+    fn a_reader_looks_at_no_more_anchors_than_the_delay_holds() {
+        let map = TimeMap::default();
+        let _ = small_buffers_and_short_jumps(&map);
+        let newest = map.read().at_nanos;
+        // 500 ms of output delay: about 50 steps and 15 jumps.
+        let (effect, looked) = map.find(newest - 500_000_000);
+        assert!(looked <= 70, "{looked}");
+        assert!(effect.next_break.is_some());
+        let (_, looked) = map.find(0);
+        assert!(looked <= KEPT, "{looked}");
+    }
+
+    #[test]
+    fn the_newest_anchor_is_kept_for_the_line() {
+        let map = TimeMap::default();
+        for k in 0..1000u64 {
+            map.publish(anchor(128 * k as i64, k * 2_666_667, 1));
+        }
+        assert_eq!(map.in_effect(u64::MAX).anchor, map.read());
     }
 
     #[test]

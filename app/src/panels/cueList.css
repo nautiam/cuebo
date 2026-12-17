@@ -115,7 +115,8 @@
 }
 
 .cue-list-row[data-locked] .cue-list-label,
-.cue-list-row[data-locked] .cue-list-note {
+.cue-list-row[data-locked] .cue-list-note,
+.cue-list-cell[data-readonly] .cue-list-time {
   color: var(--text-dim);
 }
 

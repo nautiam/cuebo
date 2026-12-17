@@ -34,7 +34,7 @@ The design this follows is the spec in
 | Part | Where | What it owns |
 |---|---|---|
 | Interface | `app/src` | Everything on screen, the project while it is open, undo. React 19, TypeScript, Zustand, i18next. |
-| Shell | `app/src-tauri` (crate `cuebo`) | The windows, the 41 commands, the settings file, the macOS menu, the video server. Tauri 2. |
+| Shell | `app/src-tauri` (crate `cuebo`) | The windows, the 42 commands, the settings file, the macOS menu, the video server. Tauri 2. |
 | `cuebo-project` | `crates/project` | The `.cuebo` file: model, rules, reading, writing, finding media. Cue type templates. Backup files and how many are kept. |
 | `cuebo-exchange` | `crates/exchange` | Reading and writing the CSV and TAB tables of import and export: text encodings, the separator, size limits. Knows nothing about cues. |
 | `cuebo-media` | `crates/media` | Decoding audio (Symphonia), reducing it to waveform peaks, finding LTC in a file, and choosing which channels are music. |
@@ -204,6 +204,29 @@ clock. It turns "this sample reaches the ear at this moment" into a position in 
 asks the same pure `render_ltc` function for the frame there. When the two clocks are a
 sample or more apart it moves the LTC by whole samples; it never resamples and never changes
 the speed of the music. The callback takes no lock and allocates nothing.
+
+An A–B loop belongs to one track and is held by the engine in that track's samples
+(`Engine::set_loop`). The core goes back from B to A on the sample, inside the callback and
+with no fade; each jump is a new generation, so the LTC starts again at the first frame edge
+after A and MTC, Art-Net and the other LTC slots relocate at once. The callback publishes an
+anchor for each jump in its buffer, and the `TimeMap` keeps the recent anchors in a fixed
+array of 400, by time: an anchor less than 10 ms after the one kept before it takes its place,
+unless that one is a break. The senders read the anchor in effect a few milliseconds ahead
+(`in_effect`), and an LTC slot follows each jump that falls inside its own buffer, so a loop
+shorter than a buffer is followed jump by jump. A reader looks back from the newest anchor only
+as far as the time it asks about, so its cost grows with the output delay, not with the array.
+The kept anchors reach at least 2.4 s back, even with a jump every frame and buffers of 128
+samples; with a longer output delay the oldest anchor kept is taken, so a jump can be told
+early by what the delay is past that. Each anchor carries B of the loop when B is still ahead
+of it: an output that runs ahead of what the music has rendered holds at B until the jump is
+published, so nothing past B goes out. A loop set behind the playhead holds nothing back, and a
+loop cleared lets the outputs go on when the music after the clear is heard. One render keeps
+at most 15 jumps; with a loop so short that a buffer holds more,
+the outputs skip the earlier rounds of that buffer (they hold at B) and never play past B. A
+load or the switch to the next track ends the loop on the audio side; the engine sends it again
+when its track is loaded again, but not to the next track, even one with the same id. B is held
+before the end of the track, a span shorter than a frame is refused and forgotten, and chasing
+timecode turns the loop off.
 
 A track's timecode is always derived, never stored as text:
 
@@ -380,7 +403,7 @@ untrusted input.
   start-up, so the shell adds exactly `http://127.0.0.1:<port>` to the policy then; the file
   itself has `media-src 'self'`.
 - **Few permissions.** Each command is declared in `src-tauri/build.rs`, so a window may call
-  only those its capability lists. Besides 39 of Cuebo's 41 commands, the main window may
+  only those its capability lists. Besides 40 of Cuebo's 42 commands, the main window may
   listen to events, set its title, close itself, and show the open and save dialogs
   (`src-tauri/capabilities/default.json`). It has no file-system, shell or network
   permission: every file access goes through a command with a fixed purpose.
