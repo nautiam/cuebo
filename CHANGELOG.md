@@ -8,7 +8,7 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Added
 
-**Video** (2026-12-17, in progress)
+**Video** (2026-12-17)
 
 - **Settings > Video**: the **Notes Overlay** (on or off, text size 12 to 200 px, shrink to
   fit, top, middle or bottom, the colour of the cue type, black or white, the cue number
@@ -22,7 +22,17 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - The area below the waveform shows the selected track's video, muted, following the music,
   with the next cue as a strip under it and the Notes Overlay over it. A file that cannot be
   played says *Cannot play this video* with its name; the music goes on.
-- Not in the app yet (plan 13): the video window.
+- The **video window**, for another screen: **Window > Video Window** (a new button at the top
+  of the track list), a button in the video area, or a key set for **Open or close the video
+  window** (none at first). It opens where it was last, or in the middle of a screen that is
+  still there; F or a double-click fills the screen, Esc leaves it. Under the picture, the
+  timecode and the countdown to the next cue; over it, the Notes Overlay. It cannot change the
+  project, and Show Mode leaves opening, closing and full screen alone.
+- The video plays from a small server of the app on 127.0.0.1, with a token made at each
+  start; only the files of the open project are served.
+- Done in the code; not tried on real hardware. Still being built: the engine telling the
+  page when a position is heard (`heardAtMs`); until then the video follows the position as
+  the page receives it.
 
 **Three audio device slots** (2026-12-17)
 

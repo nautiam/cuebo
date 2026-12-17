@@ -290,9 +290,7 @@ Use two real interfaces; a third one that records two channels is best for the m
 
 ## Video
 
-The video area is in the app; the checks with two screens wait for the video window (plan
-13). Make a test track whose music has a
-click and whose video has a flash at the same time (user guide, *Measuring how far the video
+Make a test track whose music has a click and whose video has a flash at the same time (user guide, *Measuring how far the video
 is from the music*). Use an H.264 `mp4` and a VP9 `webm`.
 
 - [ ] **Each system.** Play both files on Windows (WebView2), on macOS and on Linux.
@@ -307,17 +305,31 @@ is from the music*). Use an H.264 `mp4` and a VP9 `webm`.
   Expected: the right picture within half a second each time; black before the video's start,
   also in the pre-roll when the offset is 0.
 - [ ] **Offset.** Give Video 1 an offset of +2 s and then −2 s.
-  Expected: the flash moves by 2 s against the click, later and then earlier.
+  Expected: the flash moves by 2 s against the click, later and then earlier. With −2 s the
+  video already runs in the pre-roll; with +2 s the first 2 s are black.
+- [ ] **The video window in step.** Open the video window and record it with the sound for 30
+  minutes, as above.
+  Expected: no more than one frame between the flash and the click, as in the video area.
 - [ ] **Two screens.** Open the video window on the second screen, make it fill the screen
   (F or a double-click) and leave with Esc. Quit Cuebo and start it again.
   Expected: the window opens on the second screen where it was.
 - [ ] **The saved screen is gone.** Close the window, unplug the second screen and open the
   window again.
   Expected: it opens in the middle of the main screen, never outside a screen.
+- [ ] **A saved place that no longer fits.** Change the resolution of the second screen to a
+  smaller one, then open the window.
+  Expected: it opens in the middle of that screen.
+- [ ] **Closing the main window on Windows.** With the video window open, close the main window
+  (and answer the unsaved question with Don't Save).
+  Expected: the video window closes too and Cuebo ends; no window is left behind.
+- [ ] **Quit on macOS, then cancel.** With the video window open and unsaved changes, press
+  Cmd+Q and answer **Cancel**.
+  Expected: Cuebo keeps running and the video window stays open. Press Cmd+Q again and answer
+  **Don't Save**: both windows close.
 - [ ] **Show Mode with two windows.** Turn Show Mode on, play, and try to quit and to close the
-  main window.
-  Expected: Cuebo asks first, as with one window; the video window offers no way to change the
-  project.
+  main window. Open and close the video window and make it fill the screen.
+  Expected: Cuebo asks first, as with one window; opening, closing and full screen still work;
+  the video window offers no way to change the project.
 
 ## ChamSys MagicQ
 

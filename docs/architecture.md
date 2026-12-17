@@ -268,10 +268,14 @@ and is moved to follow the position the engine reports. In the code today:
   to the start screen and starting a new project clear it too, and first ask the shell to
   forget its own (`clearVideos`, `video_clear`), since only the page knows of those. The page
   only plays the address `serveVideo` gives back.
-- `app/src/video/VideoView.tsx`: one `<video muted playsInline>` per shown slot. On every
-  animation frame it reads the transport, asks `videoTarget` and `correction`, and seeks,
-  plays or pauses the element. Until the transport carries `heardAtMs` it passes `null`, and
-  the clock counts from the moment of reading.
+- `app/src/video/VideoView.tsx`: `VideoPicture`, one `<video muted playsInline>` that reads no
+  store, so the video window draws it too, and `VideoView`, which feeds it in the main window.
+  On every animation frame it reads the transport and, through `videoTarget` and
+  `correction`, seeks, plays or pauses the element. While the music stands still and the
+  picture is right, it looks at the element only every 250 ms, but a seek or a Play is met at
+  the next frame. After a playback error it stops until the address changes. Until the
+  transport carries `heardAtMs` it passes `null`, and the clock counts from the moment of
+  reading.
 
 The files come from a small HTTP server of the shell on 127.0.0.1 (`app/src-tauri/src/video.rs`
 and `video/server.rs`), the same on the three systems. WebKitGTK hands a media URL to
@@ -408,6 +412,6 @@ untrusted input.
 | Part | Where it will go |
 |---|---|
 | Export to grandMA3, grandMA2, Eos, Hog 4 and Avolites; XML import from grandMA2, grandMA3 and Hog 4 | Phase 2. The exports that exist, ChamSys MagicQ and Reaper markers, are in `app/src/exchange`. |
-| `heardAtMs`, the video window | Phase 4, plan 13; see [Video](#video). |
+| `heardAtMs` | Phase 4, plan 13; see [Video](#video). |
 
 The order is in the [roadmap](roadmap.md).
