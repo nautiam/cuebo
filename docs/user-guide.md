@@ -381,13 +381,14 @@ slot has a device and a switch, **Use slot 2** and **Use slot 3**.
 - **Slot 1** is the device in the section above. It plays the music and keeps the clock:
   everything else follows it.
 - **Slot 2 and slot 3** play LTC, and the music too when you ask. Each has **Slot 2 device**
-  (or **Slot 3 device**), a switch **Play music** <!-- KH20 nhãn -->, off at first, one row
-  per channel (**Channel 1**, **Channel 2** and so on) and **Slot 2 Delay (ms)**
-  <!-- KH20 nhãn -->. Pick the device, switch the slot on, and set its channels. The channels
-  of a device are remembered by its name, as for slot 1.
+  (or **Slot 3 device**), a switch **Play music**, off at first, one row per channel
+  (**Channel 1**, **Channel 2** and so on) and **Slot 2 delay (ms)** (or **Slot 3 delay
+  (ms)**). Pick the device, switch the slot on, and set its channels. The channels of a device
+  are remembered by its name, as for slot 1.
   - With **Play music** off, a channel is **Mute** or **LTC**, as before.
   - With **Play music** on, a channel takes any of the five sources of slot 1: **Mute**,
-    **Track Audio Left**, **Track Audio Right**, **Track Audio Mono** or **LTC**.
+    **Track Audio Left**, **Track Audio Right**, **Track Audio Mono** or **LTC**. The rows
+    show again what was saved for that device; a channel with nothing saved is **Mute**.
 - The music on slot 2 or 3 is what slot 1 plays: the **OUT** volume, the fades, the A–B loop,
   and the sound of Media 2 and Media 3. To stay with slot 1, whose device has a clock of its
   own, Cuebo plays it a few hundred parts per million faster or slower, too little to hear
@@ -402,36 +403,40 @@ slot has a device and a switch, **Use slot 2** and **Use slot 3**.
 - The slots are saved in the settings of this computer, not in the project.
 - MTC, Art-Net and chasing follow slot 1, as before.
 
-**Delay (ms)** <!-- KH20 nhãn --> goes from −250 to 250 and starts at 0. It was called
-**LTC delay** before, and it now moves both the music and the LTC of that slot. The system
+**Slot 2 delay (ms)** and **Slot 3 delay (ms)** go from −250 to 250 and start at 0. They
+were called **Slot 2 LTC delay (ms)** and **Slot 3 LTC delay (ms)** before, and each now
+moves both the music and the LTC of its slot. The system
 reports how long a device takes to play a sound, and some devices report it wrongly. A
 positive value plays that slot later, a negative one earlier. Set it from a measurement
 (below), not by guessing.
 
 **When a slot with music is slower than slot 1.** A device that takes longer than slot 1 to
-play a sound (with its **Delay** counted) would play the music late. Then every output of
-Cuebo waits a little longer, the same amount for all of them, so that this slot can keep up.
-Cuebo works the amount out itself, at most 500 ms, and Settings > Audio Output shows it when
-it is above 0. Slot 1, the LTC of every slot, MTC, Art-Net, the OSC messages and the video all
+play a sound (with its delay counted) would play the music late. Then every output of Cuebo
+waits a little longer, the same amount for all of them, so that this slot can keep up. Cuebo
+works the amount out itself, at most 500 ms, and Settings > Audio Output says *Every output
+plays N ms later so that slots 2 and 3 keep up.* when it is above 0. Slot 1, the LTC of
+every slot, MTC, Art-Net, the OSC messages and the video all
 move by it together, so they stay in step with one another; only the time from pressing Play
 to hearing the music grows by that much.
 
 **When a slot cannot keep up.** If slot 2 or 3 loses too many buffers, or its clock runs more
 than 1000 parts per million away from slot 1, the music of that slot fades out and stops, its
-LTC goes on, and the line under the slot says that it cannot keep up. Cuebo tries to follow
+LTC goes on, and the line under the slot, which has **Play music** on, says *The music is
+silent: this device cannot keep up with slot 1 · the LTC still plays*. Cuebo tries to follow
 slot 1 again after a second. Slot 1 is not touched.
 
 **An example: headphones.** The music plays on the main speakers through slot 1. A small
 USB interface for the operator's headphones is slot 2, with **Play music** on and its two
 channels on **Track Audio Left** and **Track Audio Right**. If the headphones are a little
-ahead of or behind the speakers, set **Slot 2 Delay (ms)** from a measurement.
+ahead of or behind the speakers, set **Slot 2 delay (ms)** from a measurement.
 
 The line under each slot says what the slot is doing:
 
 | Line | Meaning | What to do |
 |---|---|---|
 | *No device* | No device is chosen for the slot. | Choose one in **Slot n device**. |
-| *Connected · N output channels* | The device is open and plays LTC on its **LTC** channels, and the music on its **Track Audio** channels when **Play music** <!-- KH20 nhãn --> is on. | Nothing. |
+| *Connected · N output channels* | The device is open and plays LTC on its **LTC** channels, and the music on its **Track Audio** channels when **Play music** is on. | Nothing. |
+| *The music is silent: this device cannot keep up with slot 1 · the LTC still plays* | **Play music** is on, but the device lost too many buffers or its clock is too far from slot 1. Cuebo tries again after a second. | Nothing: Cuebo tries again by itself. |
 | *Not connected · last seen with N channels* | The device was working and has gone. Cuebo tries to open it again every second. The channels you set are kept. | Plug it in again, or pick another device yourself. Cuebo never picks another device for you. |
 | *Not connected* | As above, with no channel count to show. | The same. |
 | *Could not open the device · Cuebo tries again every second* | The device is chosen but Cuebo cannot open it, for example because another program holds it or it does not take the settings. Cuebo tries to open it again every second. The channels you set are kept. | Close the other program, or pick another device yourself. Cuebo never picks another device for you. |
@@ -455,20 +460,21 @@ bottom bar says *LTC device disconnected* for both (below).
 **Show Mode.** Changing or switching off slot 2 or 3 is allowed in Show Mode. While the
 music plays, Cuebo asks *Change the LTC device while playing?* first and says that the
 timecode on that device may stop for a moment; the music of slot 1 is not touched either
-way. Turning **Play music** <!-- KH20 nhãn --> on or off while the music plays asks first in
-the same way. Changing slot 1 pauses playback, as before.
+way. Turning **Play music** on or off while the music plays asks *Change the music on this
+device while playing?* first, with **Change** and **Cancel**; the music on that device starts
+or stops at once. Changing slot 1 pauses playback, as before.
 
 **Measuring the delay**
 
-1. Set **Slot 2 Delay (ms)** <!-- KH20 nhãn --> to 0, and put a track with a click at a
-   frame start on slot 1, or the **LTC only** export.
+1. Set **Slot 2 delay (ms)** to 0, and put a track with a click at a frame start on slot 1,
+   or the **LTC only** export.
 2. Record the music output and the LTC output together, on a third device or on a device
    with two inputs, at 48 kHz or more. Or feed the LTC to a receiver that shows the
    difference between its input and a reference.
 3. Look at the recording in an audio editor: the distance between a frame edge of the LTC
    and the matching beat of the music, in milliseconds. A positive distance means the LTC is
    late.
-4. Put the opposite of that number in **Delay** <!-- KH20 nhãn --> and record again. Cuebo
+4. Put the opposite of that number in **Slot 2 delay (ms)** and record again. Cuebo
    aims at 1 ms or less between the LTC edge and the music, and your measurement should be
    close to that.
    Repeat after half an hour of playing, since the clocks of two devices drift apart.
@@ -480,7 +486,7 @@ the same way. Changing slot 1 pauses playback, as before.
 A device with many channels is enough to put the music on one interface and the LTC on
 another. The system joins the two interfaces into one device, and Cuebo sees it as a single
 device with the channels of both. This way plays the music on both interfaces without
-**Play music** <!-- KH20 nhãn --> on slot 2 or 3: Cuebo sees one device and one clock, and
+**Play music** on slot 2 or 3: Cuebo sees one device and one clock, and
 how the two interfaces stay together is up to the system.
 
 *Not tried on real hardware yet.*
@@ -611,7 +617,7 @@ say *No device* and do not move.
 - A track longer than 90 minutes cannot be played yet: Cuebo keeps the whole track in
   memory while it plays.
 - The music is read on slot 1. Slots 2 and 3 carry LTC, and a copy of the music of slot 1
-  when **Play music** <!-- KH20 nhãn --> is on (see *Three device slots*). There is no ASIO on
+  when **Play music** is on (see *Three device slots*). There is no ASIO on
   Windows.
 
 ## Following timecode from another machine

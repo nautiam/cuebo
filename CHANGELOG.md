@@ -10,13 +10,14 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 **Music on slots 2 and 3** (2026-12-18)
 
-- Slots 2 and 3 in Settings > Audio Output have a **Play music** <!-- KH20 nhãn --> switch, off
-  at first. Off, a channel is Mute or LTC, as before; on, it takes any of the five sources,
-  and the slot plays a copy of what slot 1 plays (OUT volume, fades, the A–B loop, Media 2
+- Slots 2 and 3 in Settings > Audio Output have a **Play music** switch, off at first. Off, a
+  channel is Mute or LTC, as before; on, it takes any of the five sources and shows again
+  what was saved for the device (Mute where nothing was), and the slot plays a copy of what
+  slot 1 plays (OUT volume, fades, the A–B loop, Media 2
   and 3), resampled by a few hundred ppm to follow slot 1's clock. Slot 1 is not changed, bit
   for bit, and the LTC of slots 2 and 3 still moves by whole samples.
-- **LTC delay** is now **Delay** <!-- KH20 nhãn -->, still −250 to 250 ms, and moves both the
-  music and the LTC of its slot.
+- **Slot N LTC delay (ms)** is now **Slot N delay (ms)**, still −250 to 250 ms, and moves
+  both the music and the LTC of its slot.
 - When a slot with music is slower than slot 1, every output waits a little longer (at most
   500 ms, shown in Audio Output), so that LTC, MTC, Art-Net, OSC and the video stay together.
 - A slot that cannot keep up fades its music out, keeps its LTC, says so, and tries again

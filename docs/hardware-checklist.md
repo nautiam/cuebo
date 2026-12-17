@@ -269,9 +269,9 @@ Use two real interfaces; a third one that records two channels is best for the m
   tests this holds while the times the devices report wobble by up to 3 ms; at 5 ms the 99th
   percentile is past 1 ms. When it misses, write down the system and how far it is off.
 - [ ] **The latency cpal reports.** Compare the delay between a click in the music and its
-  LTC edge with what the setting *Delay* <!-- KH20 nhãn --> needs to cancel it.
+  LTC edge with what the setting *Slot 2 delay (ms)* needs to cancel it.
   Expected: write down, for each system, how far the reported latency is from the real one.
-  Decide the default of *Delay* from it.
+  Decide the default of *Slot 2 delay (ms)* and *Slot 3 delay (ms)* from it.
 - [ ] **Unplug the LTC device while playing, then plug it back in.**
   Expected: the music keeps playing; the bottom bar says *LTC device disconnected*, also in
   Show Mode; after the plug-back the LTC goes on at the right frame without pressing Play.
@@ -297,9 +297,9 @@ Use two real interfaces; a third one that records two channels is best for the m
 - [ ] **The same device twice.** Choose the device of slot 1 in slot 2.
   Expected: slot 2 says *Same device as slot 1: set LTC on its channels* and no second
   stream is opened.
-- [ ] **Delay.** Measure the offset between the LTC and the music (user guide, *Measuring
-  the delay*), put the opposite number in **Delay** <!-- KH20 nhãn --> (called *LTC delay*
-  before plan 20), and record again. Try -250, 0 and 250 as well.
+- [ ] **Slot delay.** Measure the offset between the LTC and the music (user guide,
+  *Measuring the delay*), put the opposite number in **Slot 2 delay (ms)** (called *Slot 2
+  LTC delay (ms)* before plan 20), and record again. Try -250, 0 and 250 as well.
   Expected: the edge moves by the number set, within 1 ms, and after the correction it is
   within 1 ms of the music.
 - [ ] **Show Mode.** Turn Show Mode on, play, and change the device of slot 2.
@@ -317,7 +317,7 @@ one with two inputs, to record. Make a track of a steady 1 kHz tone, at least 10
 long, with a click every second.
 
 - [ ] **A long tone on slot 2.** Put slot 1 on the first interface and slot 2 on the second,
-  with **Play music** <!-- KH20 nhãn --> on and its channels on **Track Audio Left** and
+  with **Play music** on and its channels on **Track Audio Left** and
   **Track Audio Right**. Play the tone track for 10 minutes and listen to slot 2 on
   headphones.
   Expected: a steady tone on slot 2, with no wobble of pitch, no click and no gap, from start
@@ -328,18 +328,24 @@ long, with a click every second.
   sample on the simulated clock, about 3 samples when the device's times wobble by ±1 ms.
   Write down the largest distance and when it was.
 - [ ] **The extra delay D.** Look at Settings > Audio Output with slot 2 playing music, and
-  set **Slot 2 Delay (ms)** <!-- KH20 nhãn --> to 0, then to -50.
-  Expected: when slot 2 is slower than slot 1, a line shows how much every output waits,
-  more with -50 than with 0, never more than 500 ms. Record the music of slot 1 and its LTC
+  set **Slot 2 delay (ms)** to 0, then to -50.
+  Expected: when slot 2 is slower than slot 1, the line *Every output plays N ms later so
+  that slots 2 and 3 keep up.* shows, with N larger at -50 than at 0, never more than 500.
+  Record the music of slot 1 and its LTC
   together: they stay within 1 ms of each other with D in place. Write down D for each
   system and pair of interfaces.
-- [ ] **Play music off.** Turn **Play music** <!-- KH20 nhãn --> off on slot 2.
-  Expected: slot 2 is silent but for its **LTC** channels, as before plan 20, and the line
-  about D goes.
+- [ ] **Play music off and on.** Turn **Play music** off on slot 2, then on again.
+  Expected: off, slot 2 is silent but for its **LTC** channels, as before plan 20, its rows
+  offer only **Mute** and **LTC**, and the line about the extra delay goes. On again, the rows
+  offer the five sources and show the channels saved before; a channel never set is **Mute**.
+- [ ] **Show Mode.** In Show Mode, while playing, turn **Play music** on or off on slot 2.
+  Expected: Cuebo asks *Change the music on this device while playing?*; **Change** starts or
+  stops the music on that device at once, **Cancel** changes nothing; slot 1 plays on.
 - [ ] **A slot that cannot keep up.** While the tone plays, load the computer heavily or
   unplug and plug back the cable of slot 2.
   Expected: the music of slot 2 fades out instead of crackling, its LTC goes on, the line
-  under slot 2 says it cannot keep up, and the music comes back by itself a second or so
+  under slot 2 says *The music is silent: this device cannot keep up with slot 1 · the LTC
+  still plays*, and the music comes back by itself a second or so
   after the slot is steady again. Slot 1 plays on untouched.
 
 ## Video

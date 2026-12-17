@@ -257,10 +257,10 @@ chose.
 - The builds are not signed, so Windows and macOS warn before the first run.
 - No ASIO on Windows.
 - CuePoints has up to three device slots, and the music can play on any of them. In Cuebo
-  slots 2 and 3 play music only with **Play music** <!-- KH20 nhãn --> on, off at first, and
+  slots 2 and 3 play music only with **Play music** on, off at first, and
   then they play a copy of slot 1, resampled by a few hundred ppm to follow its clock; slot 1
   is never resampled. CuePoints' page says nothing about drift between devices and shows no
-  delay for each slot, so the resampling, the one **Delay** <!-- KH20 nhãn --> for each slot
+  delay for each slot, so the resampling, the one **Slot N delay (ms)** for each slot
   (music and LTC together) and the extra delay D of every output (at most 500 ms) when a
   slot with music is slower than slot 1 are Cuebo's own choices.
 - A slot with music stays within about a sample of slot 1 when the device's timestamps jitter
