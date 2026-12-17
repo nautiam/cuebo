@@ -502,6 +502,7 @@ fn stopped_status() -> &'static EngineStatus {
         mtc: OutputState::Off,
         artnet: OutputState::Off,
         virtual_midi: false,
+        timecode_in: None,
     })
 }
 
@@ -703,6 +704,7 @@ mod tests {
                 mtc: OutputState::Off,
                 artnet: OutputState::Off,
                 virtual_midi: true,
+                timecode_in: None,
             })
         }
         fn set_device(&self, _: Option<&str>) {
@@ -757,6 +759,7 @@ mod tests {
                 track_id: None,
                 position_samples: 0,
                 sample_rate: 48_000,
+                driver: cuebo_engine::Driver::App,
             })
         };
         let began = std::time::Instant::now();
@@ -781,6 +784,7 @@ mod tests {
             track_id: Some("t1".into()),
             position_samples: 4800,
             sample_rate: 48_000,
+            driver: cuebo_engine::Driver::App,
         };
         assert_eq!(
             serde_json::to_value(transport_payload(&state)).unwrap(),
@@ -796,6 +800,7 @@ mod tests {
             mtc: OutputState::Off,
             artnet: OutputState::Failed("no route".into()),
             virtual_midi: true,
+            timecode_in: None,
         };
         let value = serde_json::to_value(status_payload(&status)).unwrap();
         assert_eq!(value["device"], json!(null));
@@ -837,6 +842,7 @@ mod tests {
                 mtc: OutputState::Off,
                 artnet: OutputState::Off,
                 virtual_midi: false,
+                timecode_in: None,
             };
             let problem = status_payload(&status).problem.unwrap();
             (problem.code, problem.message)
