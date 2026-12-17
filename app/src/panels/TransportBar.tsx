@@ -352,6 +352,7 @@ function Levels() {
         onClick={() => {
           const ltc = useSettings.getState().settings.timecode.ltc;
           const muted = !ltc.muted;
+          saveVolume();
           void updateSection("timecode", { ltc: { ...ltc, muted } });
           tell({ volumeDb, ltcLevelDb, ltcMuted: muted });
         }}

@@ -57,6 +57,8 @@ export function resetLiveVolume(): void {
   useLiveVolume.setState({ db: null });
 }
 
+// Also before any other save that changes the levels: the shell then sends the file's to the
+// engine, and they must have the live level.
 export function saveVolume(): void {
   if (saveTimer !== null) clearTimeout(saveTimer);
   saveTimer = null;
