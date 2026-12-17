@@ -706,6 +706,8 @@ export interface Backend {
   pickProjectToOpen(): Promise<string | null>;
   pickProjectSavePath(suggestedName: string): Promise<string | null>;
   pickMediaFiles(): Promise<string[]>;
+  /** One file for a video slot, filtered by `VIDEO_EXTENSIONS`. */
+  pickVideoFile(): Promise<string | null>;
   pickTableToImport(): Promise<string | null>;
   pickTableSavePath(suggestedName: string, format: "csv" | "tab"): Promise<string | null>;
   pickFolder(): Promise<string | null>;

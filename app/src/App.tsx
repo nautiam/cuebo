@@ -31,6 +31,7 @@ import { useSettings } from "./settings/store";
 import { useShortcuts } from "./shortcuts/useShortcuts";
 import { Timeline } from "./timeline/Timeline";
 import { useTransportState, useTransportSync } from "./transport/hooks";
+import { useVideoServing } from "./video/sources";
 
 // Only this part re-renders as the playhead moves.
 function PlayingTimeline() {
@@ -51,6 +52,7 @@ function Shell() {
   useTransportSync();
   useOscSync();
   useOscCommands();
+  useVideoServing();
   const share = useSettings((state) => state.settings.layout.timelineShare);
   return (
     <div className="shell" style={shareStyle(share)}>

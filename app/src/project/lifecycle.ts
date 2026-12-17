@@ -6,6 +6,7 @@ import { useDocument } from "../document/store";
 import { oscDestinationsOf } from "../osc/warning";
 import { updateSettings, useSettings } from "../settings/store";
 import { askBeforeQuit, editsLocked } from "../show/showMode";
+import { clearVideoSources } from "../video/sources";
 import { addTracksFromFiles } from "./addFiles";
 import { clearMediaCache } from "./mediaCache";
 import { type Notice, type UnsavedAnswer, useSession } from "./session";
@@ -139,6 +140,7 @@ export function createLifecycle(backend: Backend) {
       }
     }
     clearMediaCache();
+    clearVideoSources();
     useDocument.getState().reset(document, true);
     useSession.setState({
       screen: "project",
@@ -162,6 +164,7 @@ export function createLifecycle(backend: Backend) {
       return fail("open", target, reason);
     }
     clearMediaCache();
+    clearVideoSources();
     // A backup is not the project: it opens as a copy that was never saved, to be saved elsewhere.
     const isBackup = opened.backupOf !== null;
     useDocument.getState().reset(opened.project, !isBackup);
@@ -180,6 +183,7 @@ export function createLifecycle(backend: Backend) {
   async function closeToStart(): Promise<boolean> {
     if (!(await confirmDiscard())) return false;
     clearMediaCache();
+    clearVideoSources();
     useDocument.getState().reset(
       newProject(() => crypto.randomUUID()),
       true,

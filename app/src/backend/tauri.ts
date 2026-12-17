@@ -30,6 +30,7 @@ import {
   type Table,
   type TableWriteOptions,
   type TemplateType,
+  VIDEO_EXTENSIONS,
   type VideoSlot,
 } from "./port";
 
@@ -285,6 +286,13 @@ export class TauriBackend implements Backend {
       filters: [{ name: i18n.t("dialogs.audioFilter"), extensions: [...AUDIO_EXTENSIONS] }],
     });
     return picked ?? [];
+  }
+
+  pickVideoFile(): Promise<string | null> {
+    return open({
+      multiple: false,
+      filters: [{ name: i18n.t("dialogs.videoFilter"), extensions: [...VIDEO_EXTENSIONS] }],
+    });
   }
 
   pickTableToImport(): Promise<string | null> {

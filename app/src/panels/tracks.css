@@ -134,6 +134,19 @@
   outline-offset: 4px;
 }
 
+.video-slot {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--space-2);
+}
+
+.relink-video {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
 .file-row {
   display: flex;
   align-items: center;
