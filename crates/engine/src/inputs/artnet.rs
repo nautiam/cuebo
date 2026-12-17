@@ -344,6 +344,54 @@ mod tests {
         assert!(!frames.contains(&frame("01:00:00:00")));
     }
 
+    /// Returns the interfaces it could run on: one whose broadcast comes back to this machine.
+    fn own_broadcast_on_each_interface_is_not_heard() -> usize {
+        let mut ran = 0;
+        for interface in crate::outputs::net::interfaces() {
+            let port = free_port();
+            let mut source = open_on(port, None, None, None).unwrap();
+            let config = ArtnetConfig {
+                enabled: true,
+                interface: Some(interface.name.clone()),
+                target: ArtnetTarget::Broadcast,
+                offset_frames: 0,
+            };
+            let Ok(mut ours) = udp(&config, std::slice::from_ref(&interface), port) else {
+                continue;
+            };
+            let Ok(other) = UdpSocket::bind((interface.address, 0)) else {
+                continue;
+            };
+            let to = (interface.broadcast, port);
+            let sent = other.set_broadcast(true).is_ok()
+                && ours.send(&packet("01:00:00:00", 0)).is_ok()
+                && other.send_to(&packet("02:00:00:00", 0), to).is_ok();
+            if !sent {
+                continue;
+            }
+            let frames = settle(&mut source, &sender(), port);
+            if !frames.contains(&frame("02:00:00:00")) {
+                continue;
+            }
+            assert!(
+                !frames.contains(&frame("01:00:00:00")),
+                "heard our own broadcast on {}",
+                interface.name
+            );
+            ran += 1;
+        }
+        ran
+    }
+
+    #[test]
+    fn cuebos_own_broadcast_on_an_interface_is_not_heard() {
+        // Machines without a network that loops broadcast back have nothing to check.
+        let ran = own_broadcast_on_each_interface_is_not_heard();
+        if std::env::var_os("CUEBO_REQUIRE_BROADCAST").is_some() {
+            assert!(ran > 0, "no interface delivered its broadcast back");
+        }
+    }
+
     #[test]
     fn a_closed_output_is_no_longer_ours() {
         let ours = our_output(ArtnetTarget::Unicast(Ipv4Addr::LOCALHOST), free_port()).unwrap();
