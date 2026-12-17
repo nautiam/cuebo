@@ -1,9 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { AudioDevice, ChannelSource, Settings } from "../backend/port";
+import {
+  type AudioDevice,
+  type ChannelSource,
+  DEFAULT_LTC_SLOT,
+  LTC_SLOT_COUNT,
+  type LtcSlotSetting,
+  MAX_LTC_DELAY_MS,
+  type Settings,
+} from "../backend/port";
 import { useServices } from "../services";
 import { updateSection, useSettings } from "../settings/store";
+import { askBeforeLtcChange } from "../show/showMode";
 import { useEngineStatus } from "../transport/engineStatus";
+import { IntField } from "./IntField";
 import "./settings.css";
 
 type Routes = Settings["audioOutput"]["routes"];
@@ -41,6 +51,16 @@ export function routingFor(
   if (!saved) return defaultRouting(channels);
   return Array.from({ length: channels }, (_, index) => saved[index] ?? "mute");
 }
+
+/** What a slot 2 or 3 channel plays: LTC where it is saved, Mute everywhere else. */
+export function ltcRoutingFor(routes: Routes, name: string, channels: number): ChannelSource[] {
+  const saved = routes[name];
+  return Array.from({ length: channels }, (_, index) =>
+    saved?.[index] === "ltc" ? "ltc" : "mute",
+  );
+}
+
+const LTC_SOURCES: ChannelSource[] = ["mute", "ltc"];
 
 export function AudioSettings() {
   const { t } = useTranslation();
@@ -96,75 +116,214 @@ export function AudioSettings() {
     <>
       {audio ? null : <p className="settings-hint">{t("transport.noEngine")}</p>}
       <div className="settings-list">
-        <div className="settings-device">
-          <label className="field">
-            {t("settings.audio.device")}
-            <select
-              value={output.device ?? ""}
+        <fieldset className="settings-choices">
+          <legend>{t("settings.audio.slot", { n: 1 })}</legend>
+          <div className="settings-device">
+            <label className="field">
+              {t("settings.audio.device")}
+              <select
+                value={output.device ?? ""}
+                disabled={!audio}
+                onChange={(event) =>
+                  void updateSection("audioOutput", { device: event.target.value || null })
+                }
+              >
+                <option value="">{t("settings.audio.systemDefault")}</option>
+                {devices.map((device) => (
+                  <option key={device.name} value={device.name}>
+                    {t("settings.audio.deviceOption", {
+                      name: device.name,
+                      channels: device.channels,
+                    })}
+                  </option>
+                ))}
+                {gone && output.device ? (
+                  <option value={output.device}>
+                    {t("settings.audio.notConnected", { name: output.device })}
+                  </option>
+                ) : null}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="button"
               disabled={!audio}
-              onChange={(event) =>
-                void updateSection("audioOutput", { device: event.target.value || null })
-              }
+              onClick={() => void refresh()}
             >
-              <option value="">{t("settings.audio.systemDefault")}</option>
-              {devices.map((device) => (
-                <option key={device.name} value={device.name}>
-                  {t("settings.audio.deviceOption", {
-                    name: device.name,
-                    channels: device.channels,
-                  })}
-                </option>
-              ))}
-              {gone && output.device ? (
-                <option value={output.device}>
-                  {t("settings.audio.notConnected", { name: output.device })}
-                </option>
+              {t("settings.audio.refresh")}
+            </button>
+          </div>
+          {line ? (
+            <p className="settings-status" title={line.title}>
+              {line.text}
+            </p>
+          ) : null}
+          {open ? (
+            <fieldset className="settings-choices settings-routing">
+              <legend>{t("settings.audio.routing")}</legend>
+              {routing.map((source, channel) => {
+                const name = t("settings.audio.channel", { n: channel + 1 });
+                return (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: a row is the channel number
+                  <label key={channel} className="settings-route">
+                    <span>{name}</span>
+                    <select
+                      aria-label={name}
+                      value={source}
+                      onChange={(event) => route(channel, event.target.value as ChannelSource)}
+                    >
+                      {SOURCES.map((option) => (
+                        <option key={option} value={option}>
+                          {t(`settings.audio.sources.${option}`)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                );
+              })}
+              {open.channels > MAX_CHANNELS ? (
+                <p className="settings-hint">
+                  {t("settings.audio.tooManyChannels", { max: MAX_CHANNELS })}
+                </p>
               ) : null}
-            </select>
-          </label>
-          <button type="button" className="button" disabled={!audio} onClick={() => void refresh()}>
-            {t("settings.audio.refresh")}
-          </button>
-        </div>
-        {line ? (
-          <p className="settings-status" title={line.title}>
-            {line.text}
-          </p>
-        ) : null}
-        {open ? (
-          <fieldset className="settings-choices settings-routing">
-            <legend>{t("settings.audio.routing")}</legend>
-            {routing.map((source, channel) => {
-              const name = t("settings.audio.channel", { n: channel + 1 });
-              return (
-                // biome-ignore lint/suspicious/noArrayIndexKey: a row is the channel number
-                <label key={channel} className="settings-route">
-                  <span>{name}</span>
-                  <select
-                    aria-label={name}
-                    value={source}
-                    onChange={(event) => route(channel, event.target.value as ChannelSource)}
-                  >
-                    {SOURCES.map((option) => (
-                      <option key={option} value={option}>
-                        {t(`settings.audio.sources.${option}`)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              );
-            })}
-            {open.channels > MAX_CHANNELS ? (
-              <p className="settings-hint">
-                {t("settings.audio.tooManyChannels", { max: MAX_CHANNELS })}
-              </p>
-            ) : null}
-          </fieldset>
-        ) : null}
+            </fieldset>
+          ) : null}
+        </fieldset>
+        {Array.from({ length: LTC_SLOT_COUNT }, (_, index) => (
+          <LtcSlot
+            // biome-ignore lint/suspicious/noArrayIndexKey: a slot is its place
+            key={index}
+            index={index}
+            devices={devices}
+            disabled={!audio}
+          />
+        ))}
       </div>
       <button type="button" className="button settings-restore" disabled={!audio} onClick={restore}>
         {t("settings.restore")}
       </button>
     </>
+  );
+}
+
+/** Slot 2 or 3 (`index` 0 or 1): a device that plays LTC and nothing else. */
+function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boolean }) {
+  const { index, devices, disabled } = props;
+  const { t } = useTranslation();
+  const n = index + 2;
+  const output = useSettings((state) => state.settings.audioOutput);
+  const info = useEngineStatus((state) => state.status?.ltcSlots?.[index] ?? null);
+  const slot = output.ltcSlots[index] ?? DEFAULT_LTC_SLOT;
+  const listed = devices.find((device) => device.name === slot.device);
+  const same = info?.state === "sameAsMusic";
+  // A lost device keeps its table: the channels it had are what is shown.
+  const channels = Math.min(
+    info?.device?.channels ?? info?.lastChannels ?? listed?.channels ?? 0,
+    MAX_CHANNELS,
+  );
+  const gone = slot.device !== null && !listed;
+
+  // In Show Mode while playing the person confirms first; the music is not touched either way.
+  const commit = async (
+    change: (current: Settings["audioOutput"]) => Partial<Settings["audioOutput"]>,
+  ) => {
+    if (!(await askBeforeLtcChange())) return;
+    await updateSection("audioOutput", change(useSettings.getState().settings.audioOutput));
+  };
+  const setSlot = (patch: Partial<LtcSlotSetting>) =>
+    commit((current) => ({
+      ltcSlots: current.ltcSlots.map((one, at) => (at === index ? { ...one, ...patch } : one)),
+    }));
+  const route = (channel: number, source: ChannelSource) => {
+    const name = slot.device;
+    if (!name) return;
+    void commit((current) => {
+      const next = ltcRoutingFor(current.routes, name, channels);
+      next[channel] = source;
+      return { routes: { ...current.routes, [name]: next } };
+    });
+  };
+
+  let text: string | null = null;
+  if (same) text = t("settings.audio.slotStatus.same");
+  else if (info?.state === "running" && info.device) {
+    text = t("settings.audio.slotStatus.connected", { channels: info.device.channels });
+  } else if (info?.state === "lost" || info?.state === "failed") {
+    text =
+      info.lastChannels === null
+        ? t("settings.audio.slotStatus.lostUnknown")
+        : t("settings.audio.slotStatus.lost", { channels: info.lastChannels });
+  } else if (slot.device === null) text = t("settings.audio.slotStatus.none");
+
+  const routing = slot.device && !same ? ltcRoutingFor(output.routes, slot.device, channels) : [];
+
+  return (
+    <fieldset className="settings-choices">
+      <legend>{t("settings.audio.slot", { n })}</legend>
+      <label className="settings-check">
+        <input
+          type="checkbox"
+          aria-label={t("settings.audio.slotUse", { n })}
+          checked={slot.enabled}
+          disabled={disabled}
+          onChange={(event) => void setSlot({ enabled: event.target.checked })}
+        />
+        {t("settings.audio.slotUse", { n })}
+      </label>
+      <label className="field">
+        {t("settings.audio.slotDevice", { n })}
+        <select
+          value={slot.device ?? ""}
+          disabled={disabled}
+          onChange={(event) => void setSlot({ device: event.target.value || null })}
+        >
+          <option value="">{t("settings.audio.slotNone")}</option>
+          {devices.map((device) => (
+            <option key={device.name} value={device.name}>
+              {t("settings.audio.deviceOption", { name: device.name, channels: device.channels })}
+            </option>
+          ))}
+          {gone && slot.device ? (
+            <option value={slot.device}>
+              {t("settings.audio.notConnected", { name: slot.device })}
+            </option>
+          ) : null}
+        </select>
+      </label>
+      {text ? (
+        <p className="settings-status" data-testid={`slot-${n}-status`}>
+          {text}
+        </p>
+      ) : null}
+      {routing.map((source, channel) => {
+        const name = t("settings.audio.slotChannel", { n, channel: channel + 1 });
+        return (
+          // biome-ignore lint/suspicious/noArrayIndexKey: a row is the channel number
+          <label key={channel} className="settings-route">
+            <span>{t("settings.audio.channel", { n: channel + 1 })}</span>
+            <select
+              aria-label={name}
+              value={source}
+              disabled={disabled}
+              onChange={(event) => route(channel, event.target.value as ChannelSource)}
+            >
+              {LTC_SOURCES.map((option) => (
+                <option key={option} value={option}>
+                  {t(`settings.audio.sources.${option}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+        );
+      })}
+      <IntField
+        label={t("settings.audio.slotDelay", { n })}
+        value={slot.delayMs}
+        min={-MAX_LTC_DELAY_MS}
+        max={MAX_LTC_DELAY_MS}
+        disabled={disabled}
+        onSave={(delayMs) => void setSlot({ delayMs })}
+      />
+    </fieldset>
   );
 }

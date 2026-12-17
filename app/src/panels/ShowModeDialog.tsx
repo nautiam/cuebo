@@ -6,10 +6,15 @@ export function ShowModeDialog() {
   const { t } = useTranslation();
   const asking = useShowMode((state) => state.asking);
   if (!asking) return null;
-  const quit = asking.kind === "quit";
+  const texts = {
+    turnOff: ["showMode.turnOffTitle", "showMode.turnOffBody", "showMode.turnOff"],
+    quit: ["showMode.quitTitle", "showMode.quitBody", "showMode.quit"],
+    ltc: ["showMode.ltcTitle", "showMode.ltcBody", "showMode.ltcChange"],
+  }[asking.kind] as [string, string, string];
+  const [title, body, confirm] = texts;
   return (
     <Modal
-      title={t(quit ? "showMode.quitTitle" : "showMode.turnOffTitle")}
+      title={t(title)}
       onCancel={() => asking.answer(false)}
       actions={
         <>
@@ -23,12 +28,12 @@ export function ShowModeDialog() {
             {t("showMode.cancel")}
           </button>
           <button type="button" className="button" onClick={() => asking.answer(true)}>
-            {t(quit ? "showMode.quit" : "showMode.turnOff")}
+            {t(confirm)}
           </button>
         </>
       }
     >
-      {t(quit ? "showMode.quitBody" : "showMode.turnOffBody")}
+      {t(body)}
     </Modal>
   );
 }

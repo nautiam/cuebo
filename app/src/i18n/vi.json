@@ -85,6 +85,7 @@
     "noDevice": "Không có thiết bị âm thanh: đang phát im lặng",
     "deviceOpen": "Không mở được thiết bị âm thanh: đang phát im lặng",
     "deviceLost": "Thiết bị âm thanh đã ngắt: đã tạm dừng",
+    "ltcLost": "Thiết bị LTC đã ngắt",
     "media": "Không phát được file nhạc của track này",
     "volume": "Âm lượng nhạc",
     "volumeOff": "Tắt",
@@ -258,6 +259,19 @@
       "routing": "Các kênh",
       "channel": "Kênh {{n}}",
       "tooManyChannels": "Các kênh sau kênh {{max}} không dùng được.",
+      "slot": "Khe {{n}}",
+      "slotUse": "Dùng khe {{n}}",
+      "slotDevice": "Thiết bị khe {{n}}",
+      "slotNone": "Chọn một thiết bị",
+      "slotDelay": "Độ trễ LTC khe {{n}} (ms)",
+      "slotChannel": "Khe {{n}} kênh {{channel}}",
+      "slotStatus": {
+        "connected": "Đã kết nối · {{channels}} kênh ra",
+        "lost": "Chưa kết nối · lần cuối thấy với {{channels}} kênh",
+        "lostUnknown": "Chưa kết nối",
+        "none": "Không có thiết bị",
+        "same": "Cùng thiết bị với khe 1: đặt LTC trên các kênh của nó"
+      },
       "sources": {
         "mute": "Tắt",
         "left": "Nhạc Track kênh trái",
@@ -527,6 +541,9 @@
     "quitTitle": "Thoát khi đang phát?",
     "quitBody": "Nhạc đang phát và Show Mode đang bật.",
     "quit": "Thoát",
+    "ltcTitle": "Đổi thiết bị LTC khi đang phát?",
+    "ltcBody": "Nhạc đang phát và Show Mode đang bật. Timecode trên thiết bị này có thể ngắt trong chốc lát.",
+    "ltcChange": "Đổi",
     "cancel": "Hủy",
     "locked": "Bị khóa bởi Show Mode"
   },
