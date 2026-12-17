@@ -104,13 +104,14 @@ test("columns from the window fall on the grid of the peaks", () => {
     Math.min(samples[10_000] ?? 0, samples[10_001] ?? 0),
     Math.max(samples[10_000] ?? 0, samples[10_001] ?? 0),
   ]);
+  // A column that starts before the window takes only the samples the window has.
   const before = windowColumns(
-    { startFrame: 10_000, samples: samples.slice(10_000) },
+    { startFrame: 10_001, samples: samples.slice(10_001) },
     deep,
     1,
     96_000,
   );
-  expect(before[0]).toBe(samples[10_000]);
+  expect([before[0], before[1]]).toEqual([samples[10_001], samples[10_001]]);
   const preRoll = windowColumns(window, { ...deep, startSample: -100 }, 1, samples.length);
   const [first = 0, second = 0] = samples;
   expect([...preRoll.subarray(0, 2), ...preRoll.subarray(98, 102)]).toEqual([
@@ -250,6 +251,8 @@ test("a read cancelled by a moving view does not stop the next one", async () =>
   );
   await rest();
   rerender({ view: { ...deep, startSample: 50_000 } });
+  // The cancelled read settles before the next one is due.
+  await act(async () => {});
   await rest();
   expect(result.current?.startFrame).toBe(49_200);
 });
