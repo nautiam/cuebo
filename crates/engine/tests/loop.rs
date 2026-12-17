@@ -42,6 +42,8 @@ fn track(id: &str, frames: i64) -> Arc<LoadedTrack> {
         pre_roll: 0,
         rate: FrameRate::F25,
         offset_frames: 0,
+        aux: [None, None],
+        mix: [cuebo_engine::SlotMix::default(); 3],
     })
 }
 
@@ -455,6 +457,8 @@ fn spec(id: &str) -> TrackSpec {
         rate: FrameRate::F25,
         offset_frames: 0,
         ltc_channels: vec![],
+        main_gain_db: 0.0,
+        aux: [None, None],
     }
 }
 

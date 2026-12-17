@@ -82,6 +82,8 @@ fn a_pause_never_sends_a_frame_behind_the_last() {
             rate: FrameRate::F30,
             offset_frames: 0,
             ltc_channels: vec![],
+            main_gain_db: 0.0,
+            aux: [None, None],
         }),
     );
     let mut seq = 1;

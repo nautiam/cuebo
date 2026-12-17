@@ -67,5 +67,7 @@ export async function openTrack(
     frameRate: picked.frameRate,
     offsetFrames: picked.offsetFrames,
     ltcChannels: [],
+    mainGainDb: 0,
+    aux: [null, null],
   });
 }

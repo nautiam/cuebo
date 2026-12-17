@@ -124,6 +124,8 @@ fn track(files: &Files, id: &str, seconds: f64, pre_roll: f64, at: &str) -> Trac
         rate: FrameRate::F30,
         offset_frames: offset(at),
         ltc_channels: vec![],
+        main_gain_db: 0.0,
+        aux: [None, None],
     }
 }
 

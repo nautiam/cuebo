@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import type { EndOfTrack, Track } from "../backend/port";
+import type { EndOfTrack, EngineAux, Track, VideoSlot } from "../backend/port";
 import { endOfTrackFor, nextTrackOf } from "../document/nextTrack";
 import { useDocument } from "../document/store";
 import { useTrackMedia } from "../project/mediaCache";
+import { useSession } from "../project/session";
 import { useServices } from "../services";
 import { useSettings } from "../settings/store";
 import { nearestFrameSample } from "../timecode/timecode";
+import { playablePath } from "../video/sources";
 import { type LoadedTrack, MAX_PROMISED_TRACKS, type Transport, type TransportState } from "./port";
 
 // What a track without readable audio is timed in.
@@ -32,8 +34,23 @@ function useSelectedTrack() {
 export function useNextTrackTiming(): LoadedTrack | null {
   const next = useDocument((state) => nextTrackOf(state.document, state.selectedTrackId));
   const { timing } = useTrackTiming(next ?? undefined);
+  // Promising it again with a new mix loads nothing, and the engine starts it at the right level.
+  const mix = JSON.stringify([next?.media.main?.gainDb, next?.media.aux1, next?.media.aux2]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `mix` is what `next` says of it
+  const mixed = useMemo(
+    () =>
+      timing && {
+        ...timing,
+        mainGainDb: next?.media.main?.gainDb ?? 0,
+        aux: [
+          engineAux(next ?? undefined, "aux1", timing.aux[0]?.path ?? null),
+          engineAux(next ?? undefined, "aux2", timing.aux[1]?.path ?? null),
+        ] as LoadedTrack["aux"],
+      },
+    [timing, mix],
+  );
   // A next track with nothing to play is no next track.
-  return timing && timing.mediaPath !== null && timing.frames > 0 ? timing : null;
+  return mixed && mixed.mediaPath !== null && mixed.frames > 0 ? mixed : null;
 }
 
 export function useTrackTiming(track: Track | undefined) {
@@ -48,6 +65,12 @@ export function useTrackTiming(track: Track | undefined) {
   const offsetFrames = track?.offsetFrames ?? 0;
   // A string, so the same channels make the same timing and the engine is not told twice.
   const ltcKey = (track?.ltcChannels ?? []).join(",");
+  const unverified = useSession((state) => state.unverifiedPaths);
+  const aux1 = playablePath(track, "aux1", unverified);
+  const aux2 = playablePath(track, "aux2", unverified);
+  // The mix is read here but is no dependency: a new timing reloads the track, and a mix change
+  // must not move the playhead. `useSlotMix` sends it instead.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: see above
   const timing = useMemo<LoadedTrack | null>(
     () =>
       id
@@ -60,11 +83,34 @@ export function useTrackTiming(track: Track | undefined) {
             frameRate,
             offsetFrames,
             ltcChannels: ltcKey === "" ? [] : ltcKey.split(",").map(Number),
+            mainGainDb: track?.media.main?.gainDb ?? 0,
+            aux: [engineAux(track, "aux1", aux1), engineAux(track, "aux2", aux2)],
           }
         : null,
-    [id, sampleRate, frames, preRollSamples, mediaPath, frameRate, offsetFrames, ltcKey],
+    [
+      id,
+      sampleRate,
+      frames,
+      preRollSamples,
+      mediaPath,
+      frameRate,
+      offsetFrames,
+      ltcKey,
+      aux1,
+      aux2,
+    ],
   );
   return { timing, settled: media.status !== "loading" };
+}
+
+export function engineAux(
+  track: Track | undefined,
+  slot: VideoSlot,
+  path: string | null,
+): EngineAux | null {
+  const ref = track?.media[slot];
+  if (!ref || !path) return null;
+  return { path, offsetSeconds: ref.offsetSeconds, gainDb: ref.gainDb, muted: ref.muted };
 }
 
 interface NextPromise {

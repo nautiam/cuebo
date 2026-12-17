@@ -10,7 +10,7 @@ import { VIDEO_SLOTS } from "../video/sources";
 import "./tracks.css";
 import { useUi } from "./ui";
 
-/** The video slots of a track whose file was not found when the project opened. */
+/** Media 2 and 3 of a track whose file was not found when the project opened. */
 export function useMissingVideos(track: Track | undefined): VideoSlot[] {
   const unverified = useSession((state) => state.unverifiedPaths);
   return VIDEO_SLOTS.filter((slot) => {
@@ -47,7 +47,7 @@ function RelinkBody({ track }: { track: Track }) {
     close();
   };
   const locateVideo = async (slot: VideoSlot) => {
-    const picked = await backend.pickVideoFile();
+    const picked = await backend.pickSlotFile();
     if (!picked) return;
     if (editsLocked()) return close();
     useSession.getState().trustPath(picked);
@@ -86,7 +86,7 @@ function RelinkBody({ track }: { track: Track }) {
       {t("relink.body")}
       {showMusic ? <span className="path">{track.media.main?.absolutePath}</span> : null}
       {videos.map((slot) => {
-        const n = slot === "aux1" ? 1 : 2;
+        const n = slot === "aux1" ? 2 : 3;
         return (
           <div key={slot} className="relink-video">
             <span>{t("video.slot", { n })}</span>

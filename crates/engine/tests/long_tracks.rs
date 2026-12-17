@@ -59,6 +59,8 @@ fn spec(id: &str, media: &Path, seconds: f64) -> TrackSpec {
         rate: FrameRate::F30,
         offset_frames: 0,
         ltc_channels: vec![],
+        main_gain_db: 0.0,
+        aux: [None, None],
     }
 }
 

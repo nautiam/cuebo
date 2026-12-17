@@ -18,7 +18,14 @@ const doc: ProjectDocument = {
       name: "Mở màn",
       color: "#4C8DFF",
       media: {
-        main: { relativePath: null, absolutePath: "/show/a.wav", offsetSeconds: 0, hidden: false },
+        main: {
+          relativePath: null,
+          absolutePath: "/show/a.wav",
+          offsetSeconds: 0,
+          hidden: false,
+          gainDb: 0,
+          muted: false,
+        },
         aux1: null,
         aux2: null,
       },
@@ -178,6 +185,8 @@ const exportRequest: AudioExportRequest = {
     frameRate: "30",
     offsetFrames: 0,
     ltcChannels: [],
+    mainGainDb: 0,
+    aux: [null, null],
   },
   layout: "ltcOnly",
   ltcLevelDbfs: -18,
@@ -357,6 +366,8 @@ const engineTrack = (id: string, patch: Partial<EngineTrack> = {}): EngineTrack 
   frameRate: "30",
   offsetFrames: 0,
   ltcChannels: [],
+  mainGainDb: 0,
+  aux: [null, null],
   ...patch,
 });
 
@@ -501,7 +512,7 @@ test("opening a project forgets the videos served before", async () => {
   expect(backend.servedVideo("t1", "aux1")).toBeNull();
 });
 
-test("a media reference from before version 6 opens with offset 0 and shown", async () => {
+test("a media reference from before version 6 opens with offset 0, shown and muted", async () => {
   const backend = new MemoryBackend();
   const old = structuredClone(doc);
   old.tracks[0]!.media.aux1 = { relativePath: null, absolutePath: "/show/a.mp4" } as never;
@@ -512,6 +523,8 @@ test("a media reference from before version 6 opens with offset 0 and shown", as
     absolutePath: "/show/a.mp4",
     offsetSeconds: 0,
     hidden: false,
+    gainDb: 0,
+    muted: true,
   });
 });
 
@@ -580,4 +593,48 @@ test("hidden lists come back tidied as the shell tidies them, from a seed or a s
   await backend.saveProject("/show/messy.cuebo", messy);
   const saved = (await backend.openProject("/show/messy.cuebo")).project;
   expect(saved.tracks[1]?.hiddenCueTypes).toEqual(["type-sound", "type-notes"]);
+});
+
+/** A project file as the shell hands it over. */
+function fixtureProject(name: string): ProjectDocument {
+  const { format: _, schemaVersion: __, ...project } = JSON.parse(readFixture(name));
+  return project;
+}
+
+const mixOf = (project: ProjectDocument) =>
+  project.tracks.map((track) =>
+    (["main", "aux1", "aux2"] as const).map((slot) => {
+      const media = track.media[slot];
+      return media ? [media.gainDb, media.muted] : null;
+    }),
+  );
+
+test("a v8 project keeps each slot's volume and mute through open and save", async () => {
+  const backend = new MemoryBackend();
+  const seeded = fixtureProject("project-v8.cuebo");
+  backend.seedProject("/show/v8.cuebo", seeded);
+  const opened = (await backend.openProject("/show/v8.cuebo")).project;
+  expect(opened.tracks.map((track) => track.media)).toEqual(
+    seeded.tracks.map((track) => track.media),
+  );
+  expect(mixOf(opened)).toEqual([
+    [[-6, false], [-12.5, false], null],
+    [[0, false], null, [0, true]],
+    [[0, false], [-3, false], null],
+  ]);
+  await backend.saveProject("/show/v8.cuebo", opened);
+  expect((await backend.openProject("/show/v8.cuebo")).project).toEqual(opened);
+});
+
+test("a v7 project opens with its aux slots muted and its main slot not", async () => {
+  const backend = new MemoryBackend();
+  backend.seedProject("/show/v7.cuebo", fixtureProject("project-v7.cuebo"));
+  const opened = (await backend.openProject("/show/v7.cuebo")).project;
+  expect(mixOf(opened)).toEqual([
+    [[0, false], [0, true], null],
+    [[0, false], null, [0, true]],
+    [[0, false], null, null],
+  ]);
+  await backend.saveProject("/show/v7.cuebo", opened);
+  expect((await backend.openProject("/show/v7.cuebo")).project).toEqual(opened);
 });

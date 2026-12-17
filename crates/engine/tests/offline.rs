@@ -59,6 +59,8 @@ fn track(
             .unwrap()
             .to_frame_number(rate)
             .unwrap(),
+        aux: [None, None],
+        mix: [cuebo_engine::SlotMix::default(); 3],
     })
 }
 
@@ -814,6 +816,8 @@ fn a_retime_moves_ltc_to_the_new_offset_on_the_next_frame_edge_and_keeps_the_mus
             pre_roll: 0,
             rate,
             offset_frames: offset(rate, tc),
+            aux: [None, None],
+            mix: [cuebo_engine::SlotMix::default(); 3],
         })
     };
     let first = timed("01:00:00:00");
@@ -868,6 +872,8 @@ fn a_retime_for_another_track_is_handed_back() {
         pre_roll: 0,
         rate,
         offset_frames: 0,
+        aux: [None, None],
+        mix: [cuebo_engine::SlotMix::default(); 3],
     });
     let [back, none] = core.apply(Command::Retime {
         track: other.clone(),

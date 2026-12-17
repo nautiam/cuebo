@@ -22,7 +22,14 @@ import type { VideoFeed, VideoWindowControl } from "./windowBridge";
 function withVideo(doc: ProjectDocument, slot: "aux1" | "aux2", path: string): ProjectDocument {
   const [first, ...rest] = doc.tracks;
   if (!first) return doc;
-  const media = { relativePath: null, absolutePath: path, offsetSeconds: 2.5, hidden: false };
+  const media = {
+    relativePath: null,
+    absolutePath: path,
+    offsetSeconds: 2.5,
+    hidden: false,
+    gainDb: 0,
+    muted: false,
+  };
   return { ...doc, tracks: [{ ...first, media: { ...first.media, [slot]: media } }, ...rest] };
 }
 
