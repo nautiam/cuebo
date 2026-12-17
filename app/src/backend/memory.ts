@@ -504,6 +504,16 @@ export class MemoryBackend implements Backend {
     return () => this.dropHandlers.delete(handler);
   }
 
+  private menuHandlers = new Set<(id: string) => void>();
+  onMenuItem(handler: (id: string) => void): () => void {
+    this.menuHandlers.add(handler);
+    return () => this.menuHandlers.delete(handler);
+  }
+  /** An item of the macOS menu is chosen, as the shell would tell it. */
+  chooseMenuItem(id: string): void {
+    for (const handler of [...this.menuHandlers]) handler(id);
+  }
+
   onCloseRequested(handler: () => Promise<boolean>): () => void {
     this.closeHandlers.add(handler);
     return () => this.closeHandlers.delete(handler);

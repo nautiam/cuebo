@@ -4,6 +4,7 @@
     "empty": "Drop audio files here to add tracks",
     "new": "New Track",
     "edit": "Edit",
+    "editAll": "Edit All Tracks…",
     "nameLabel": "Track name",
     "locate": "Locate the audio file for {{name}}",
     "skipped_one": "{{count}} file was skipped because it is not audio.",
