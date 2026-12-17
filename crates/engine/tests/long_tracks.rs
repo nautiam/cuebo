@@ -341,6 +341,11 @@ fn a_cache_file_that_will_not_go_is_told_but_play_goes_on() {
     let short = wav(dir.path(), "short.wav", 0.8);
     let (engine, _) = start(config(&cache));
     mode(0o555).unwrap();
+    if std::fs::write(cache.join("x"), b"").is_ok() {
+        mode(0o755).unwrap();
+        eprintln!("skipped: run as root, the folder could not be locked");
+        return;
+    }
     let cleared = engine.clear_cache();
     mode(0o755).unwrap();
     assert!(cleared.is_err());
@@ -386,4 +391,37 @@ fn a_cache_that_stops_reading_is_told_and_counted() {
         )
     });
     assert!(engine.status().underruns > 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cache_that_reads_again_plays_again() {
+    use cuebo_engine::Problem;
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let long = wav(dir.path(), "long.wav", 6.0);
+    let (engine, _) = start(StreamConfig {
+        block_frames: 4_096,
+        ahead_seconds: 0.5,
+        ahead_seconds_while_caching: 0.5,
+        behind_seconds: 0.2,
+        ..config(&cache)
+    });
+    engine.load(1, Some(spec("a", &long, 6.0)));
+    engine.play(2);
+    playing_past(&engine, 2, 0);
+    let file = cache.join(&caches(&cache)[0]);
+    let whole = std::fs::read(&file).unwrap();
+    let open = || std::fs::File::options().write(true).open(&file).unwrap();
+    open().set_len(4_096 + 48_000 * 8).unwrap();
+    let unreadable = || matches!(engine.status().problem, Some(Problem::Media(_)));
+    wait_for("the problem told", unreadable);
+    // The disk is back.
+    std::fs::write(&file, &whole).unwrap();
+    wait_for("the problem gone", || engine.status().problem.is_none());
+    engine.load(3, Some(spec("a again", &long, 6.0)));
+    engine.play(4);
+    playing_past(&engine, 4, 4_800);
+    sleep(Duration::from_millis(1_500));
+    assert_eq!(engine.status().problem, None);
 }

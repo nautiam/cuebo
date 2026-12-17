@@ -117,7 +117,7 @@ struct Inner {
     playhead: AtomicI64,
     stop: AtomicBool,
     streams: Arc<Streams>,
-    /// The most times one block failed in a row, and the last error.
+    /// The most times a block failed in a row, and the last error; none once all read again.
     fault: Mutex<Option<(u32, String)>>,
 }
 
@@ -355,6 +355,7 @@ impl Inner {
             let now = Instant::now();
             failed.retain(|&(_, until)| until > now);
             tries.retain(|&(_, _, at)| now < at + FORGET);
+            self.clear_fault(&tries);
             let head = self.playhead.load(Ordering::Relaxed);
             let job = self.span(head).and_then(|(first, last)| {
                 let block = self.wanted(head, (first, last), &failed)?;
@@ -374,6 +375,7 @@ impl Inner {
                 }
             };
             tries.retain(|&(failed, _, _)| failed != block);
+            self.clear_fault(&tries);
             samples[read * CHANNELS..].fill(0.0);
             if let Some(old) = held[slot].take() {
                 self.table[old].store(0, Ordering::Relaxed);
@@ -403,6 +405,15 @@ impl Inner {
         let mut fault = self.fault.lock().unwrap_or_else(PoisonError::into_inner);
         let most = fault.as_ref().map_or(0, |(most, _)| *most).max(count);
         *fault = Some((most, error.to_string()));
+    }
+
+    fn clear_fault(&self, tries: &[(usize, u32, Instant)]) {
+        if tries.is_empty() {
+            let mut fault = self.fault.lock().unwrap_or_else(PoisonError::into_inner);
+            if fault.is_some() {
+                *fault = None;
+            }
+        }
     }
 
     fn write(&self, index: usize, block: usize, samples: &[f32]) {
@@ -734,6 +745,35 @@ mod tests {
         source.open.store(true, Ordering::Release);
         assert!(dropped, "the drop waited for the disk");
         wait("the loader gone", || Arc::strong_count(&source) == 1);
+    }
+
+    /// Block 1 fails `bad` times, then reads.
+    struct Flaky(Arc<Counting>, AtomicU32);
+
+    impl BlockSource for Flaky {
+        fn frames(&self) -> u64 {
+            self.0.frames
+        }
+
+        fn read(&self, first: u64, out: &mut [f32], scratch: &mut Vec<u8>) -> io::Result<usize> {
+            let left = self.1.load(Ordering::Relaxed);
+            if (100..200).contains(&first) && left > 0 {
+                self.1.store(left - 1, Ordering::Relaxed);
+                return Err(io::Error::other("a hiccup"));
+            }
+            self.0.read(first, out, scratch)
+        }
+    }
+
+    #[test]
+    fn a_fault_goes_once_the_block_reads_again() {
+        let source = Arc::new(Flaky(Counting::new(1_000), AtomicU32::new(3)));
+        let stream = BlockStream::start(source, WINDOW, Arc::default()).unwrap();
+        wait("the third failure", || {
+            stream.fault().is_some_and(|(tries, _)| tries >= 3)
+        });
+        wait("the block read", || stream.ready(0));
+        assert_eq!(stream.fault(), None);
     }
 
     #[test]
