@@ -12,6 +12,7 @@ const NOT_TYPES: Record<string, readonly string[]> = {
   "exchange/importMap.ts": ["target", "skipped"],
   "panels/TrackDialog.tsx": ["draft", "old"],
   "panels/VideoSlotRow.tsx": ["media", "draft"],
+  "timeline/LineUpLanes.tsx": ["media"],
   "video/VideoView.tsx": ["media"],
 };
 
