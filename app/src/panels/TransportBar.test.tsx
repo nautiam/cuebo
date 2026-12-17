@@ -382,6 +382,10 @@ test("explains a missing device, a lost device and an unplayable file", async ()
   act(() => useEngineStatus.setState({ status: problem("media", true) }));
   expect(notice().textContent).toBe("Cannot play this track's audio file");
   expect(notice().getAttribute("title")).toBe("detail of media");
+  act(() => useEngineStatus.setState({ status: problem("cache", true) }));
+  expect(notice().textContent).toBe(
+    "Some old music caches could not be removed: the cache may be over its limit",
+  );
   act(() => useEngineStatus.setState({ status: ENGINE_OK }));
   expect(bar().queryByTestId("transport-notice")).toBeNull();
 });

@@ -100,6 +100,7 @@
     "preparing": "Preparing music… {{percent}}%",
     "underrun": "Music dropped out: the disk could not keep up",
     "media": "Cannot play this track's audio file",
+    "cache": "Some old music caches could not be removed: the cache may be over its limit",
     "volume": "Music volume",
     "volumeOff": "Off",
     "ltcLevel": "LTC level",

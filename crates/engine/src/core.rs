@@ -195,6 +195,9 @@ pub struct Core {
     meter: Option<Arc<Meter>>,
     /// A block of a stream was missing in this render; one underrun a render at most.
     missed: bool,
+    /// The last music sample heard, and what is left of its fade into a gap of a stream.
+    heard: (f32, f32),
+    fading_out: usize,
 }
 
 impl Core {
@@ -235,6 +238,8 @@ impl Core {
             ltc: vec![0.0; BLOCK_FRAMES],
             meter: None,
             missed: false,
+            heard: (0.0, 0.0),
+            fading_out: 0,
         }
     }
 
@@ -529,13 +534,29 @@ impl Core {
                         &mut self.left[from..to],
                         &mut self.right[from..to],
                     );
+                    if !fresh && self.faded_in > 0 {
+                        self.fading_out = self.ramp;
+                    }
                     for i in from..to {
                         let level = self.next_gain() * self.fade_in_level(self.faded_in);
                         self.faded_in = (self.faded_in + 1).min(self.ramp);
                         self.left[i] *= level;
                         self.right[i] *= level;
                     }
-                    if !fresh {
+                    if fresh {
+                        self.fading_out = 0;
+                        self.heard = (self.left[to - 1], self.right[to - 1]);
+                    } else {
+                        // No music to fade out: the last sample heard goes down instead of a cut.
+                        for i in from..to {
+                            if self.fading_out == 0 {
+                                break;
+                            }
+                            self.fading_out -= 1;
+                            let level = self.fading_out as f32 / self.ramp as f32;
+                            (self.left[i], self.right[i]) =
+                                (self.heard.0 * level, self.heard.1 * level);
+                        }
                         // What comes after the gap fades in, as after a seek.
                         self.faded_in = 0;
                         self.note_miss(music);
@@ -723,10 +744,6 @@ mod tests {
         })
     }
 
-    fn music(id: &str, from: f32, len: usize, pre_roll: i64) -> Arc<LoadedTrack> {
-        played(Kind::Memory, id, from, len, pre_roll)
-    }
-
     fn played(kind: Kind, id: &str, from: f32, len: usize, pre_roll: i64) -> Arc<LoadedTrack> {
         track(
             id,
@@ -815,6 +832,12 @@ mod tests {
 
     #[test]
     fn ltc_after_the_switch_is_the_next_tracks_timecode() {
+        for kind in KINDS {
+            ltc_after_the_switch(kind);
+        }
+    }
+
+    fn ltc_after_the_switch(kind: Kind) {
         let rate = FrameRate::F30;
         let at = |tc: &str| {
             Timecode::parse(tc, rate)
@@ -824,7 +847,7 @@ mod tests {
         };
         let a = Arc::new(LoadedTrack {
             id: "a".into(),
-            media: Some(counting(0.0, 24_000).into()),
+            media: Some(source(kind, counting(0.0, 24_000))),
             frames: 24_000,
             pre_roll: 0,
             rate,
@@ -832,7 +855,7 @@ mod tests {
         });
         let b = Arc::new(LoadedTrack {
             id: "b".into(),
-            media: Some(counting(0.0, 24_000).into()),
+            media: Some(source(kind, counting(0.0, 24_000))),
             frames: 24_000,
             pre_roll: 9_600,
             rate,
@@ -894,73 +917,87 @@ mod tests {
 
     #[test]
     fn advance_stops_at_the_start_of_the_next_track() {
-        let mut core = core();
-        load(&mut core, &music("a", 1.0, 1000, 0));
-        next(&mut core, &music("b", 2001.0, 500, 480), EndAction::Advance);
-        core.apply(Command::Play { seq: 2 });
-        let heard = left(&mut core, 2000, 256);
-        assert!(heard[1000..].iter().all(|&v| v == 0.0));
-        let snapshot = core.snapshot();
-        assert_eq!(snapshot.status, Status::Stopped);
-        assert_eq!(snapshot.position, -480);
-        assert_eq!(snapshot.advances, 1);
+        for kind in KINDS {
+            let mut core = core();
+            load(&mut core, &played(kind, "a", 1.0, 1000, 0));
+            let b = played(kind, "b", 2001.0, 500, 480);
+            next(&mut core, &b, EndAction::Advance);
+            core.apply(Command::Play { seq: 2 });
+            let heard = left(&mut core, 2000, 256);
+            assert!(heard[1000..].iter().all(|&v| v == 0.0), "{kind:?}");
+            let snapshot = core.snapshot();
+            assert_eq!(snapshot.status, Status::Stopped, "{kind:?}");
+            assert_eq!(snapshot.position, -480, "{kind:?}");
+            assert_eq!(snapshot.advances, 1, "{kind:?}");
+        }
     }
 
     #[test]
     fn advance_ignores_return_to_start() {
-        let mut core = core();
-        load(&mut core, &music("a", 1.0, 1000, 0));
-        core.apply(Command::ReturnToStart {
-            seq: 2,
-            enabled: true,
-        });
-        core.apply(Command::Seek {
-            seq: 3,
-            position: 300,
-        });
-        next(&mut core, &music("b", 2001.0, 500, 480), EndAction::Advance);
-        core.apply(Command::Play { seq: 4 });
-        left(&mut core, 1000, 256);
-        let snapshot = core.snapshot();
-        assert_eq!(snapshot.status, Status::Stopped);
-        assert_eq!(snapshot.position, -480);
+        for kind in KINDS {
+            let mut core = core();
+            load(&mut core, &played(kind, "a", 1.0, 1000, 0));
+            core.apply(Command::ReturnToStart {
+                seq: 2,
+                enabled: true,
+            });
+            core.apply(Command::Seek {
+                seq: 3,
+                position: 300,
+            });
+            let b = played(kind, "b", 2001.0, 500, 480);
+            next(&mut core, &b, EndAction::Advance);
+            core.apply(Command::Play { seq: 4 });
+            left(&mut core, 1000, 256);
+            let snapshot = core.snapshot();
+            assert_eq!(snapshot.status, Status::Stopped, "{kind:?}");
+            assert_eq!(snapshot.position, -480, "{kind:?}");
+        }
     }
 
     #[test]
     fn stop_keeps_todays_end() {
-        let mut core = core();
-        load(&mut core, &music("a", 1.0, 1000, 0));
-        next(&mut core, &music("b", 2001.0, 500, 0), EndAction::Stop);
-        core.apply(Command::Play { seq: 2 });
-        let heard = left(&mut core, 1500, 256);
-        assert!(heard[1000..].iter().all(|&v| v == 0.0));
-        let snapshot = core.snapshot();
-        assert_eq!(snapshot.status, Status::Stopped);
-        assert_eq!(snapshot.position, 1000);
-        assert_eq!(snapshot.advances, 0);
+        for kind in KINDS {
+            let mut core = core();
+            load(&mut core, &played(kind, "a", 1.0, 1000, 0));
+            next(
+                &mut core,
+                &played(kind, "b", 2001.0, 500, 0),
+                EndAction::Stop,
+            );
+            core.apply(Command::Play { seq: 2 });
+            let heard = left(&mut core, 1500, 256);
+            assert!(heard[1000..].iter().all(|&v| v == 0.0), "{kind:?}");
+            let snapshot = core.snapshot();
+            assert_eq!(snapshot.status, Status::Stopped, "{kind:?}");
+            assert_eq!(snapshot.position, 1000, "{kind:?}");
+            assert_eq!(snapshot.advances, 0, "{kind:?}");
+        }
     }
 
     #[test]
     fn a_load_clears_the_next_track() {
-        let mut core = core();
-        load(&mut core, &music("a", 1.0, 1000, 0));
-        let b = music("b", 2001.0, 500, 0);
-        next(&mut core, &b, EndAction::PlayNext);
-        let returned = core.apply(Command::Load {
-            seq: 2,
-            track: Some(music("c", 3001.0, 400, 0)),
-        });
-        assert!(returned
-            .iter()
-            .flatten()
-            .any(|track| Arc::ptr_eq(track, &b)));
-        core.apply(Command::Play { seq: 3 });
-        let heard = left(&mut core, 1000, 256);
-        assert!(heard[400..].iter().all(|&v| v == 0.0));
-        let snapshot = core.snapshot();
-        assert_eq!(snapshot.status, Status::Stopped);
-        assert_eq!(snapshot.position, 400);
-        assert_eq!(snapshot.advances, 0);
+        for kind in KINDS {
+            let mut core = core();
+            load(&mut core, &played(kind, "a", 1.0, 1000, 0));
+            let b = played(kind, "b", 2001.0, 500, 0);
+            next(&mut core, &b, EndAction::PlayNext);
+            let returned = core.apply(Command::Load {
+                seq: 2,
+                track: Some(played(kind, "c", 3001.0, 400, 0)),
+            });
+            assert!(returned
+                .iter()
+                .flatten()
+                .any(|track| Arc::ptr_eq(track, &b)));
+            core.apply(Command::Play { seq: 3 });
+            let heard = left(&mut core, 1000, 256);
+            assert!(heard[400..].iter().all(|&v| v == 0.0), "{kind:?}");
+            let snapshot = core.snapshot();
+            assert_eq!(snapshot.status, Status::Stopped, "{kind:?}");
+            assert_eq!(snapshot.position, 400, "{kind:?}");
+            assert_eq!(snapshot.advances, 0, "{kind:?}");
+        }
     }
 
     #[test]
@@ -1098,30 +1135,128 @@ mod tests {
 
     #[test]
     fn play_next_without_music_waits_stopped() {
-        let mut core = core();
-        load(&mut core, &music("a", 1.0, 1000, 0));
-        next(&mut core, &track("b", None, 500, 480), EndAction::PlayNext);
-        core.apply(Command::Play { seq: 2 });
-        let heard = left(&mut core, 2000, 256);
-        assert!(heard[1000..].iter().all(|&v| v == 0.0));
-        let snapshot = core.snapshot();
-        assert_eq!(snapshot.status, Status::Stopped);
-        assert_eq!(snapshot.position, -480);
-        assert_eq!(snapshot.advances, 1);
+        for kind in KINDS {
+            let mut core = core();
+            load(&mut core, &played(kind, "a", 1.0, 1000, 0));
+            next(&mut core, &track("b", None, 500, 480), EndAction::PlayNext);
+            core.apply(Command::Play { seq: 2 });
+            let heard = left(&mut core, 2000, 256);
+            assert!(heard[1000..].iter().all(|&v| v == 0.0), "{kind:?}");
+            let snapshot = core.snapshot();
+            assert_eq!(snapshot.status, Status::Stopped, "{kind:?}");
+            assert_eq!(snapshot.position, -480, "{kind:?}");
+            assert_eq!(snapshot.advances, 1, "{kind:?}");
+        }
     }
 
     #[test]
     fn the_switch_hands_the_old_track_back() {
+        for kind in KINDS {
+            let mut core = core();
+            let a = played(kind, "a", 1.0, 1000, 0);
+            load(&mut core, &a);
+            next(
+                &mut core,
+                &played(kind, "b", 2001.0, 500, 0),
+                EndAction::PlayNext,
+            );
+            core.apply(Command::Play { seq: 2 });
+            left(&mut core, 768, 256);
+            assert!(core.take_released().is_none(), "{kind:?}");
+            left(&mut core, 256, 256);
+            let released = core.take_released().expect("A handed back");
+            assert!(Arc::ptr_eq(&released, &a), "{kind:?}");
+            assert!(core.take_released().is_none(), "{kind:?}");
+        }
+    }
+
+    // A seek, a loop's wrap, then a pause whose fade-out crosses B.
+    fn seek_wrap_and_pause(kind: Kind) -> Vec<f32> {
         let mut core = core();
-        let a = music("a", 1.0, 1000, 0);
-        load(&mut core, &a);
-        next(&mut core, &music("b", 2001.0, 500, 0), EndAction::PlayNext);
+        load(&mut core, &played(kind, "a", 1.0, 4_000, 0));
         core.apply(Command::Play { seq: 2 });
-        left(&mut core, 768, 256);
-        assert!(core.take_released().is_none());
-        left(&mut core, 256, 256);
-        let released = core.take_released().expect("A handed back");
-        assert!(Arc::ptr_eq(&released, &a));
-        assert!(core.take_released().is_none());
+        let mut heard = left(&mut core, 768, 256);
+        core.apply(Command::Seek {
+            seq: 3,
+            position: 3_000,
+        });
+        heard.extend(left(&mut core, 512, 256));
+        core.apply(Command::Loop {
+            loads: 0,
+            span: Some((1_000, 3_600)),
+        });
+        heard.extend(left(&mut core, 512, 256));
+        core.apply(Command::Seek {
+            seq: 4,
+            position: 3_500,
+        });
+        heard.extend(left(&mut core, 64, 64));
+        core.apply(Command::Pause { seq: 5 });
+        heard.extend(left(&mut core, 512, 256));
+        heard
+    }
+
+    #[test]
+    fn a_streamed_track_seeks_wraps_and_pauses_as_one_in_memory() {
+        let memory = seek_wrap_and_pause(Kind::Memory);
+        let ramp = Core::new(SR, 2).ramp;
+        assert!(memory[768 + ramp] > 3_000.0);
+        assert!(memory[1_280..1_792].contains(&1_001.0));
+        // The fade-out runs from 3_564; 36 samples on it meets B and goes on from A.
+        let tail = 1_856;
+        assert!(memory[tail + 36] < memory[tail + 35] / 2.0);
+        assert!(memory[tail + ramp..].iter().all(|&v| v == 0.0));
+        assert_eq!(seek_wrap_and_pause(Kind::Stream), memory);
+    }
+
+    /// The frames in `hole` never read.
+    struct Holed {
+        media: Media,
+        hole: std::ops::Range<u64>,
+    }
+
+    impl BlockSource for Holed {
+        fn frames(&self) -> u64 {
+            self.media.frames()
+        }
+
+        fn read(&self, first: u64, out: &mut [f32], scratch: &mut Vec<u8>) -> io::Result<usize> {
+            if self.hole.contains(&first) {
+                return Err(io::Error::other("not there"));
+            }
+            self.media.read(first, out, scratch)
+        }
+    }
+
+    #[test]
+    fn music_fades_out_into_a_block_late_from_disk() {
+        let (frames, hole) = (4_096, 1_024..2_048);
+        let level = 0.5;
+        let media = Media {
+            sample_rate: SR,
+            left: vec![level; frames].into_boxed_slice(),
+            right: vec![level; frames].into_boxed_slice(),
+        };
+        let source = Arc::new(Holed {
+            media,
+            hole: hole.start as u64..hole.end as u64,
+        });
+        let stream = BlockStream::start(source, whole(frames), Arc::default()).unwrap();
+        let read = |at: i64| stream.read(at, &mut [0.0], &mut [0.0]);
+        wait("the blocks around the hole", || {
+            [0, 1_023, 2_048, 4_095].into_iter().all(read)
+        });
+        let stream = Music::Stream(Arc::new(stream));
+        let mut core = core();
+        load(&mut core, &track("a", Some(stream), frames as i64, 0));
+        core.apply(Command::Play { seq: 2 });
+        let heard = left(&mut core, 2_048, 256);
+        let ramp = core.ramp;
+        assert!(heard[ramp..hole.start].iter().all(|&v| v == level));
+        let fading: Vec<f32> = (1..=ramp)
+            .map(|done| level * ((ramp - done) as f32 / ramp as f32))
+            .collect();
+        assert_eq!(heard[hole.start..hole.start + ramp], fading[..]);
+        assert!(heard[hole.start + ramp..].iter().all(|&v| v == 0.0));
     }
 }

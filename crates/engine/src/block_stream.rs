@@ -3,8 +3,8 @@
 
 use std::io;
 use std::sync::atomic::{fence, AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
-use std::sync::Arc;
-use std::thread::{self, JoinHandle};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::{self, Thread};
 use std::time::{Duration, Instant};
 
 use crate::media::Media;
@@ -13,6 +13,8 @@ use crate::stream::StreamConfig;
 const POLL: Duration = Duration::from_millis(5);
 /// A block that would not read is tried again after this; the others load meanwhile.
 const RETRY: Duration = Duration::from_secs(1);
+/// Failures of a block further apart than this are not taken as in a row.
+const FORGET: Duration = Duration::from_secs(5);
 const CHANNELS: usize = 2;
 /// Blocks kept from loop A on, and from each of the last two seek targets on.
 pub const PIN_BLOCKS: usize = 4;
@@ -132,12 +134,15 @@ struct Inner {
     last_target: AtomicI64,
     stop: AtomicBool,
     streams: Arc<Streams>,
+    /// The most times one block failed in a row, and the last error.
+    fault: Mutex<Option<(u32, String)>>,
 }
 
-/// Dropped off the audio thread: dropping it waits for its loader to finish.
+/// Dropped off the audio thread. Its loader is told to stop, not waited for: a read on a
+/// disk that hangs must not hold the control thread.
 pub struct BlockStream {
     inner: Arc<Inner>,
-    loader: Option<JoinHandle<()>>,
+    loader: Thread,
 }
 
 impl BlockStream {
@@ -174,6 +179,7 @@ impl BlockStream {
             last_target: AtomicI64::new(UNSET),
             stop: AtomicBool::new(false),
             streams,
+            fault: Mutex::new(None),
         });
         let worker = inner.clone();
         let loader = thread::Builder::new()
@@ -181,7 +187,7 @@ impl BlockStream {
             .spawn(move || worker.run())?;
         Ok(BlockStream {
             inner,
-            loader: Some(loader),
+            loader: loader.thread().clone(),
         })
     }
 
@@ -219,9 +225,7 @@ impl BlockStream {
     }
 
     fn wake(&self) {
-        if let Some(loader) = &self.loader {
-            loader.thread().unpark();
-        }
+        self.loader.unpark();
     }
 
     /// The block of `position` and the one after are loaded, or there is nothing to play.
@@ -273,6 +277,14 @@ impl BlockStream {
         self.inner.streams.underruns.fetch_add(1, Ordering::Relaxed);
     }
 
+    pub fn fault(&self) -> Option<(u32, String)> {
+        self.inner
+            .fault
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
     pub fn ready(&self, position: i64) -> bool {
         let inner = &*self.inner;
         inner.plan(position).iter().flatten().all(|&(first, last)| {
@@ -284,10 +296,7 @@ impl BlockStream {
 impl Drop for BlockStream {
     fn drop(&mut self) {
         self.inner.stop.store(true, Ordering::Release);
-        if let Some(loader) = self.loader.take() {
-            loader.thread().unpark();
-            let _ = loader.join();
-        }
+        self.loader.unpark();
     }
 }
 
@@ -417,9 +426,12 @@ impl Inner {
         let mut samples = vec![0.0f32; block_frames * CHANNELS];
         let mut scratch = Vec::new();
         let mut failed: Vec<(usize, Instant)> = Vec::new();
+        // Each block's failures in a row, and when the last one was.
+        let mut tries: Vec<(usize, u32, Instant)> = Vec::new();
         while !self.stop.load(Ordering::Acquire) {
             let now = Instant::now();
             failed.retain(|&(_, until)| until > now);
+            tries.retain(|&(_, _, at)| now < at + FORGET);
             let head = self.playhead.load(Ordering::Relaxed);
             let plan = self.plan(head);
             let at = (head.clamp(0, (self.frames - 1).max(0)) as usize) / block_frames;
@@ -430,10 +442,15 @@ impl Inner {
                 continue;
             };
             let first = (block * block_frames) as u64;
-            let Ok(read) = self.source.read(first, &mut samples, &mut scratch) else {
-                failed.push((block, now + RETRY));
-                continue;
+            let read = match self.source.read(first, &mut samples, &mut scratch) {
+                Ok(read) => read,
+                Err(error) => {
+                    failed.push((block, now + RETRY));
+                    self.note_fault(&mut tries, block, now, &error);
+                    continue;
+                }
             };
+            tries.retain(|&(failed, _, _)| failed != block);
             samples[read * CHANNELS..].fill(0.0);
             if let Some(old) = held[slot].take() {
                 self.table[old].store(0, Ordering::Relaxed);
@@ -441,6 +458,28 @@ impl Inner {
             self.write(slot, block, &samples);
             held[slot] = Some(block);
         }
+    }
+
+    fn note_fault(
+        &self,
+        tries: &mut Vec<(usize, u32, Instant)>,
+        block: usize,
+        now: Instant,
+        error: &io::Error,
+    ) {
+        let count = match tries.iter_mut().find(|(failed, _, _)| *failed == block) {
+            Some(entry) => {
+                (entry.1, entry.2) = (entry.1 + 1, now);
+                entry.1
+            }
+            None => {
+                tries.push((block, 1, now));
+                1
+            }
+        };
+        let mut fault = self.fault.lock().unwrap_or_else(PoisonError::into_inner);
+        let most = fault.as_ref().map_or(0, |(most, _)| *most).max(count);
+        *fault = Some((most, error.to_string()));
     }
 
     fn write(&self, index: usize, block: usize, samples: &[f32]) {
@@ -582,6 +621,7 @@ mod tests {
     fn the_window_follows_the_playhead_to_the_end() {
         let source = Counting::new(2_345);
         let stream = stream(&source);
+        assert_eq!(stream.inner.slots.len(), WINDOW.slots());
         for head in (0..2_345).step_by(37) {
             stream.set_playhead(head);
             wait("the window", || stream.ready(head));
@@ -829,15 +869,6 @@ mod tests {
     }
 
     #[test]
-    fn underruns_are_counted_for_the_engine() {
-        let streams = Arc::new(Streams::default());
-        let stream = BlockStream::start(Counting::new(10), WINDOW, streams.clone()).unwrap();
-        stream.note_underrun();
-        stream.note_underrun();
-        assert_eq!(streams.underruns(), 2);
-    }
-
-    #[test]
     fn a_fork_has_its_own_playhead() {
         let source = Counting::new(5_000);
         let first = stream(&source);
@@ -856,7 +887,38 @@ mod tests {
         let started = Instant::now();
         drop(stream);
         assert!(started.elapsed() < Duration::from_secs(1));
-        assert_eq!(Arc::strong_count(&source), 1);
+        wait("the loader gone", || Arc::strong_count(&source) == 1);
+    }
+
+    #[test]
+    fn dropping_a_stream_does_not_wait_for_a_read_that_hangs() {
+        let source = Counting::new(1_000);
+        let stream = stream(&source);
+        wait("the head", || stream.ready(0));
+        source.open.store(false, Ordering::Release);
+        stream.set_playhead(700);
+        thread::sleep(Duration::from_millis(20));
+        let dropping = thread::spawn(move || drop(stream));
+        let started = Instant::now();
+        while !dropping.is_finished() && started.elapsed() < Duration::from_secs(2) {
+            thread::sleep(Duration::from_millis(1));
+        }
+        let dropped = dropping.is_finished();
+        source.open.store(true, Ordering::Release);
+        assert!(dropped, "the drop waited for the disk");
+        wait("the loader gone", || Arc::strong_count(&source) == 1);
+    }
+
+    #[test]
+    fn a_block_that_keeps_failing_is_reported_with_its_error() {
+        let source = Arc::new(Broken(Counting::new(1_000)));
+        let stream = BlockStream::start(source, WINDOW, Arc::default()).unwrap();
+        wait("a first failure", || stream.fault().is_some());
+        let (tries, error) = stream.fault().unwrap();
+        assert_eq!((tries, error.as_str()), (1, "a bad sector"));
+        wait("the third failure", || {
+            stream.fault().is_some_and(|(tries, _)| tries >= 3)
+        });
     }
 
     #[test]

@@ -566,7 +566,10 @@ export interface TimecodeInStatus {
 export interface EngineStatus {
   /** null: the silent clock runs, there is no device. */
   device: { name: string; channels: number; sampleRate: number } | null;
-  problem: { code: "noDevice" | "deviceOpen" | "deviceLost" | "media"; message: string } | null;
+  problem: {
+    code: "noDevice" | "deviceOpen" | "deviceLost" | "media" | "cache";
+    message: string;
+  } | null;
   mtc: OutputStatus;
   artnet: OutputStatus;
   /** false on Windows. */

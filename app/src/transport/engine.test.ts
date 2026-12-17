@@ -208,6 +208,22 @@ test("a file the engine cannot play ends the wait", () => {
   expect(fake.transport.getState().status).toBe("stopped");
 });
 
+test("a cache over its cap does not end the wait", () => {
+  const fake = setup();
+  useEngineStatus.setState({ status: WITH_DEVICE });
+  fake.transport.play();
+  useEngineStatus.setState({
+    status: {
+      ...WITH_DEVICE,
+      problem: {
+        code: "cache",
+        message: "some cache files could not be removed (1); the cache may be over its cap",
+      },
+    },
+  });
+  expect(fake.transport.getState().status).toBe("starting");
+});
+
 test("moves the playhead between engine events", () => {
   const fake = setup();
   fake.transport.seek(0);
