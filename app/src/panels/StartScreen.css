@@ -121,7 +121,7 @@
   max-width: 220px;
   height: 34px;
   padding: 0 var(--space-2);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control);
   border-radius: var(--radius);
   background: var(--raised);
   color: var(--text);
