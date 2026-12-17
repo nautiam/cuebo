@@ -16,12 +16,12 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   one undo step and opens the **Timecode in the file** dialog on exactly those tracks. Files
   dropped while the question is open join it, sorted by name.
 - The dialog reads each file whole and has a row for each track, with the channel that holds
-  LTC, its first timecode, the frame rate measured and the offset Cuebo suggests. A row is
+  LTC, the timecode at the start of the file (the offset Cuebo suggests) and the frame rate measured. A row is
   ticked at first only when one channel has LTC, at a frame rate Cuebo offers, in one steady
   run. **Take the LTC channel out of the music and the waveform** is ticked at first: the
   channel is then neither played, drawn, nor written into an exported audio file. **Apply**
-  sets the frame rate, the offset and the channel of every ticked row as one undo step, with
-  the cues where they were.
+  sets the frame rate, the offset and the channel of every ticked row as one undo step. Cues
+  keep their place in the music; their timecodes follow the new offset. Undo puts it all back.
 - The dialog warns when the timecode jumps, when the LTC drops out and comes back in place,
   when its frames are more than half a millisecond off Cuebo's frame edges, when the frame
   rate is not one Cuebo offers (23.976, or 29.97 without drop-frame; then only the channel

@@ -181,21 +181,20 @@ hay Escape là chọn nó, và các track được thêm như thường. **Có L
 bước, rồi mở hộp timecode đúng cho những track đó. Hộp **Track mới** cũng hỏi như vậy, với **Không có LTC** và **Có LTC** ở mục *LTC trong file*, sau khi đã chọn file.
 
 Nếu bạn đã chọn **Không có LTC** mà 30 giây đầu của file vẫn có LTC, chi tiết track ghi *Kênh n
-có LTC: HH:MM:SS:FF, nn fps*, kèm nút **Dùng timecode này…**. (Kênh đánh số từ 1.) Dòng này
+có LTC: HH:MM:SS:FF, nn fps*, là timecode ở đầu file, kèm nút **Dùng timecode này…**. (Kênh đánh số từ 1.) Dòng này
 không hiện khi bật Show Mode, hay khi kênh đã được tách khỏi nhạc. Hộp đó cũng mở từ nút
 **Đọc LTC…** của track.
 
 Hộp **Timecode trong file** đọc cả mỗi file và có một dòng cho mỗi track:
 
-- tên track, kênh, timecode đầu tiên, frame rate đo được, và **Offset** mà Cuebo gợi ý. Offset
-  là timecode ở mẫu đầu tiên của file: nếu LTC bắt đầu sau một đoạn im, Cuebo đếm lùi về đầu
-  file. Dòng được tích sẵn chỉ khi có đúng một kênh LTC, ở frame rate Cuebo có, chạy liền một
+- tên track, kênh, timecode ở mẫu đầu tiên của file, là **Offset** mà Cuebo gợi ý, và frame
+  rate đo được. Nếu LTC bắt đầu sau một đoạn im, Cuebo đếm lùi về đầu file. Dòng được tích sẵn chỉ khi có đúng một kênh LTC, ở frame rate Cuebo có, chạy liền một
   mạch. File không có LTC ghi *Không thấy LTC* và không tích được.
 - **Tắt kênh LTC khỏi nhạc và dạng sóng** được tích sẵn, chung cho mọi dòng. Kênh đó khi ấy
   không còn được phát, vẽ, hay ghi vào file âm thanh xuất. File mà mọi kênh đều là LTC thì
   không còn nhạc, và track phát im lặng với cùng độ dài.
-- **Áp dụng** đặt frame rate, offset và kênh của mọi dòng đã tích cùng lúc, là một bước mà
-  **Undo** trả lại trọn vẹn, các cue vẫn ở chỗ cũ. Đóng hộp thì không đặt gì; file đang đọc dở
+- **Áp dụng** đặt frame rate, offset và kênh của mọi dòng đã tích cùng lúc, trong một bước. Cue
+  giữ nguyên chỗ trong bản nhạc; timecode của cue đi theo offset mới. **Undo** trả lại tất cả. Đóng hộp thì không đặt gì; file đang đọc dở
   hay track bị xóa trong lúc đó thì bị bỏ qua.
 
 Hộp thoại cảnh báo khi:

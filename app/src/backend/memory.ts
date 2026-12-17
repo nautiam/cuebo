@@ -358,7 +358,8 @@ export class MemoryBackend implements Backend {
     return { ...analysis, ltcHint };
   }
 
-  async scanLtc(path: string): Promise<LtcReport> {
+  async scanLtc(path: string, signal?: AbortSignal): Promise<LtcReport> {
+    if (signal?.aborted) throw { code: "cancelled", message: "cancelled" } satisfies BackendError;
     const seeded = this.ltcReports.get(path);
     if (seeded) return structuredClone(seeded);
     const seededMedia = this.media.get(path);

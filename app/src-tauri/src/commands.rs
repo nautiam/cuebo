@@ -1,5 +1,7 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use cuebo_exchange::{ExchangeError, Table};
 use cuebo_media::{LtcHint, LtcReport, MediaError, MediaInfo, Peaks};
@@ -138,7 +140,7 @@ const HINT_TAIL_BYTES: usize = 15;
 
 /// Little-endian: u32 sample rate, u32 channels, u64 frames, u32 frames per bucket,
 /// u32 bucket count, then that many f32 minima, then that many f32 maxima. Then the LTC hint:
-/// u16 channel (0xFFFF for none), u64 frame of its first timecode (0 at a rate Cuebo lacks),
+/// u16 channel (0xFFFF for none), u64 frame of the timecode at sample 0 (0 at a rate Cuebo lacks),
 /// u8 rate (0 other, 1 = 24, 2 = 25, 3 = 29.97 DF, 4 = 30), u32 measured fps × 1000.
 fn analysis_bytes(info: &MediaInfo, peaks: &Peaks, hint: Option<&LtcHint>) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(24 + peaks.min.len() * 8 + HINT_TAIL_BYTES);
@@ -153,10 +155,7 @@ fn analysis_bytes(info: &MediaInfo, peaks: &Peaks, hint: Option<&LtcHint>) -> Ve
     let (channel, frame, rate, fps_milli) = match hint {
         None => (NO_HINT, 0, 0, 0),
         Some(hint) => {
-            let frame = match hint.rate {
-                MeasuredRate::Known(rate) => hint.first.to_frame_number(rate).unwrap_or(0),
-                MeasuredRate::Other { .. } => 0,
-            };
+            let frame = hint.at_sample_zero.unwrap_or(0);
             (hint.channel, frame, rate_code(hint.rate), hint.fps_milli)
         }
     };
@@ -365,15 +364,65 @@ pub async fn media_analyze(
     Ok(Response::new(analysis_bytes(&info, &peaks, hint.as_ref())))
 }
 
+/// Past this many flags, those of cancelled scans are dropped.
+const MAX_LTC_SCAN_FLAGS: usize = 64;
+
+/// Cancel flags of LTC scans, by the id the interface gave each.
+#[derive(Default)]
+pub struct LtcScans(Mutex<HashMap<u32, Arc<AtomicBool>>>);
+
+impl LtcScans {
+    fn map(&self) -> std::sync::MutexGuard<'_, HashMap<u32, Arc<AtomicBool>>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    // A cancel may come before its scan has begun, so either side makes the flag.
+    fn flag(&self, id: u32) -> Arc<AtomicBool> {
+        let mut map = self.map();
+        if map.len() >= MAX_LTC_SCAN_FLAGS {
+            map.retain(|_, flag| !flag.load(Ordering::Relaxed));
+        }
+        map.entry(id).or_default().clone()
+    }
+
+    fn cancel(&self, id: u32) {
+        self.flag(id).store(true, Ordering::Relaxed);
+    }
+
+    fn done(&self, id: u32) {
+        self.map().remove(&id);
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.map().len()
+    }
+
+    #[cfg(test)]
+    fn is_empty(&self) -> bool {
+        self.map().is_empty()
+    }
+}
+
 #[tauri::command]
-pub async fn media_scan_ltc(path: String) -> Result<LtcReportDto, CommandError> {
+pub async fn media_scan_ltc(
+    path: String,
+    scan_id: u32,
+    scans: State<'_, LtcScans>,
+) -> Result<LtcReportDto, CommandError> {
+    let cancel = scans.flag(scan_id);
     let report = tauri::async_runtime::spawn_blocking(move || {
-        let cancel = AtomicBool::new(false);
         cuebo_media::scan_ltc(Path::new(&path), &cancel)
     })
     .await
-    .map_err(|error| CommandError::new("decode", error))?;
-    Ok(report_dto(&report?))
+    .map_err(|error| CommandError::new("decode", error));
+    scans.done(scan_id);
+    Ok(report_dto(&report??))
+}
+
+#[tauri::command]
+pub fn media_scan_ltc_cancel(scan_id: u32, scans: State<'_, LtcScans>) {
+    scans.cancel(scan_id);
 }
 
 #[tauri::command(async)]
@@ -441,9 +490,34 @@ pub fn settings_save(
 mod tests {
     use super::*;
     use std::path::PathBuf;
-    use std::sync::atomic::AtomicBool;
     use timecode::ltc::scan::{ChannelLtc, LtcRun};
     use timecode::Timecode;
+
+    #[test]
+    fn an_ltc_scan_sees_its_cancel_even_one_sent_before_it_began() {
+        let scans = LtcScans::default();
+        let flag = scans.flag(1);
+        assert!(!flag.load(Ordering::Relaxed));
+        scans.cancel(1);
+        assert!(flag.load(Ordering::Relaxed));
+        assert!(!scans.flag(2).load(Ordering::Relaxed));
+
+        scans.cancel(3);
+        assert!(scans.flag(3).load(Ordering::Relaxed));
+        scans.done(3);
+        scans.done(1);
+        scans.done(2);
+        assert!(scans.is_empty());
+    }
+
+    #[test]
+    fn cancels_of_scans_that_ended_do_not_pile_up() {
+        let scans = LtcScans::default();
+        for id in 0..10 * MAX_LTC_SCAN_FLAGS as u32 {
+            scans.cancel(id);
+        }
+        assert!(scans.len() <= MAX_LTC_SCAN_FLAGS);
+    }
 
     fn fixture(name: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -497,10 +571,9 @@ mod tests {
             min: vec![-0.5, -0.25],
             max: vec![0.5, 0.25],
         };
-        let one_hour = Timecode::parse("01:00:00:00", FrameRate::F25).unwrap();
         let known = LtcHint {
             channel: 1,
-            first: one_hour,
+            at_sample_zero: Some(90_000),
             drop_frame: false,
             rate: MeasuredRate::Known(FrameRate::F25),
             fps_milli: 25_000,
@@ -514,6 +587,7 @@ mod tests {
                 fps_milli: 23_976,
                 drop_frame: false,
             },
+            at_sample_zero: None,
             fps_milli: 23_976,
             ..known
         };
