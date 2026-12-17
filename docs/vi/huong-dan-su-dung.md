@@ -835,7 +835,8 @@ dự án nào, ở màn khởi động, thì chúng không làm gì, kể cả �
   đang nghe, dù **Gửi OSC** và **Tắt OSC** đang thế nào. Chỉ câu hỏi đã qua mọi bộ lọc mới
   được trả lời: **Máy được phép gửi**, giới hạn dưới đây, và không phải do chính Cuebo gửi.
   Một bundle chỉ được một câu trả lời, cho câu hỏi đầu; các câu hỏi sau bị bỏ và được đếm.
-  Ngoài hai câu đó, không có gì được gửi trả lại máy gửi lệnh.
+  Câu hỏi từ một địa chỉ multicast hay broadcast không được trả lời. Ngoài hai câu đó, không
+  có gì được gửi trả lại máy gửi lệnh.
 - *Lệnh cuối* trong Cài đặt > OSC hiện `ping` hay `version` cho một câu hỏi.
 - Mỗi địa chỉ được nhận tối đa 50 lệnh mỗi giây.
 
@@ -868,7 +869,7 @@ Các thông điệp đi ra từ cùng cổng với thông điệp của các cue
 | Địa chỉ | Tham số |
 |---|---|
 | `/cuebo/transport/state` | `1` khi đang phát, kể cả khi lúc chạy theo làm nó phát; `0` khi không |
-| `/cuebo/volume/state` | âm lượng **OUT** trên thang 0–255 ở trên, một số nguyên: `round((dB + 60) × 255 / 60)`, nên giá trị do OSC đặt đi ra đúng như lúc vào |
+| `/cuebo/volume/state` | âm lượng **OUT** trên thang 0–255 ở trên, một số nguyên: `round((dB + 60) × 255 / 60)`, nên giá trị nguyên do OSC đặt đi ra đúng như lúc vào; giá trị có phần lẻ thì đi ra đã làm tròn (`12.5` ra `13`) |
 | `/cuebo/chase/state` | `1` khi đang chạy theo timecode từ máy khác, `0` khi không |
 | `/cuebo/abloop/state` | trạng thái của vòng lặp A–B (dưới đây) |
 

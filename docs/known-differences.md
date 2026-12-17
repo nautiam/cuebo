@@ -195,8 +195,9 @@ chose.
 - **Only `ping` and `version` are answered.** The answer goes straight from the listening
   port to the source address and port of the question, whatever Send OSC and Mute OSC say. A
   bundle gets one answer, for its first question. A `version` that carries an argument is
-  taken for an answer and dropped, so that two Cuebos do not answer each other for ever.
-  Nothing else goes back to the sender of a command, and no command asks for the status.
+  taken for an answer and dropped, so that two Cuebos do not answer each other for ever. A
+  question from a multicast or broadcast address gets no answer. Nothing else goes back to the
+  sender of a command, and no command asks for the status.
 - **Status needs Send OSC on and Mute OSC off.** It goes to every destination from the port
   the cues send from. The whole set (the loop's state and the three others) goes again when
   Send status is ticked, Send OSC is turned on, a destination is added or its address, port

@@ -878,7 +878,8 @@ open dialog.
   port Cuebo listens on, whatever **Send OSC** and **Mute OSC** say. Only a question that
   passed every filter is answered: **Allowed senders**, the limit below, and not sent by Cuebo
   itself. A bundle gets one answer, for its first question; the questions after it are
-  dropped and counted. Nothing else is sent back to the sender of a command.
+  dropped and counted. A question from a multicast or broadcast address gets no answer.
+  Nothing else is sent back to the sender of a command.
 - *Last command* in Settings > OSC shows `ping` or `version` for a question.
 - At most 50 commands a second from one address are taken.
 
@@ -911,7 +912,7 @@ messages leave from the same port as the messages of the cues.
 | Address | Argument |
 |---|---|
 | `/cuebo/transport/state` | `1` while playing, also when a chase started it; `0` when not |
-| `/cuebo/volume/state` | the **OUT** volume on the 0–255 scale above, a whole number: `round((dB + 60) × 255 / 60)`, so a value set by OSC comes back as it went in |
+| `/cuebo/volume/state` | the **OUT** volume on the 0–255 scale above, a whole number: `round((dB + 60) × 255 / 60)`, so a whole value set by OSC comes back as it went in; one with a decimal comes back rounded (`12.5` comes back as `13`) |
 | `/cuebo/chase/state` | `1` while chasing timecode from another machine, `0` when not |
 | `/cuebo/abloop/state` | the state of the A–B loop (below) |
 
