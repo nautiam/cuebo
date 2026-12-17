@@ -97,6 +97,8 @@
     "noDevice": "Không có thiết bị âm thanh: đang phát im lặng",
     "deviceOpen": "Không mở được thiết bị âm thanh: đang phát im lặng",
     "deviceLost": "Thiết bị âm thanh đã ngắt: đã tạm dừng",
+    "deviceGonePlaying": "Thiết bị âm thanh đã ngắt: nhạc đang im lặng, timecode vẫn chạy",
+    "deviceGoneStopped": "Thiết bị âm thanh đã ngắt: phát lại khi thiết bị trở lại",
     "ltcLost": "Thiết bị LTC đã ngắt",
     "preparing": "Đang chuẩn bị nhạc… {{percent}}%",
     "preparingNext": "Track kế: đang chuẩn bị nhạc… {{percent}}%",
@@ -328,6 +330,12 @@
       "device": "Thiết bị ra",
       "systemDefault": "Mặc định của hệ điều hành",
       "deviceOption": "{{name}} ({{channels}} kênh)",
+      "waiting": {
+        "notConnected": "Chưa kết nối · đang chờ {{name}}",
+        "systemDefault": "Chưa kết nối · đang chờ một thiết bị ra",
+        "failed": "Không mở được thiết bị · Cuebo thử lại mỗi giây",
+        "noDevice": "Không có thiết bị âm thanh · Cuebo mở thiết bị khi được cắm vào"
+      },
       "notConnected": "{{name}} (chưa kết nối)",
       "refresh": "Làm mới",
       "inUse": "Đang dùng: {{name}}, {{channels}} kênh, {{rate}} Hz",

@@ -586,6 +586,18 @@ export interface EngineStatus {
   underruns?: number;
   /** The track whose cache is being made; it cannot play until it is done. */
   preparing?: { trackId: string; progress: number } | null;
+  /** Absent from an engine that does not wait for slot 1's device: read as running. */
+  musicSlot?: MusicSlotStatus;
+}
+
+export type MusicSlotState = "running" | "notConnected" | "failed" | "noDevice";
+
+/** Slot 1: whether its device is open, or what Cuebo waits for. */
+export interface MusicSlotStatus {
+  state: MusicSlotState;
+  /** The device Cuebo waits for; null is System default. */
+  wanted: string | null;
+  lastChannels: number | null;
 }
 
 export type LtcSlotState = "off" | "running" | "lost" | "failed" | "sameAsMusic";
