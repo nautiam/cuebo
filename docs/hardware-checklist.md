@@ -233,6 +233,61 @@ second computer or a phone that can send OSC for the commands.
   Expected: the bottom bar says *No audio device: playing silently*; Play still moves the
   playhead and the clock.
 
+## Several audio devices
+
+Use two real interfaces; a third one that records two channels is best for the measurements.
+
+- [ ] **The Aggregate Device on macOS.** Follow "Two audio interfaces today" in the user
+  guide: music on the first interface, LTC on a channel of the second.
+  Expected: the music is heard on the first; the receiver locks on the LTC of the second and
+  keeps lock for 30 minutes.
+- [ ] **Two real USB devices, or one USB and the computer's own.** Measure how far the LTC
+  frame edge is from the music by recording both on a third device, or on a device with two
+  inputs, for 30 minutes and for three hours.
+  Expected: the LTC edge stays within 1 ms of the music, at the 99th percentile. In the
+  tests this holds while the times the devices report wobble by up to 3 ms; at 5 ms the 99th
+  percentile is past 1 ms. When it misses, write down the system and how far it is off.
+- [ ] **The latency cpal reports.** Compare the delay between a click in the music and its
+  LTC edge with what the setting *LTC delay* needs to cancel it.
+  Expected: write down, for each system, how far the reported latency is from the real one.
+  Decide the default of *LTC delay* from it.
+- [ ] **Unplug the LTC device while playing, then plug it back in.**
+  Expected: the music keeps playing; the bottom bar says *LTC device disconnected*, also in
+  Show Mode; after the plug-back the LTC goes on at the right frame without pressing Play.
+- [ ] **Unplug the music device while playing, then plug it back in.**
+  Expected: playback pauses and the LTC stops with it; Cuebo does not switch to another
+  device.
+- [ ] **Two devices of the same model.** Use two identical USB interfaces.
+  Expected: they have distinct names in the list and each keeps its own channels.
+- [ ] **Each system.** Repeat the checks above on Windows (WASAPI), on macOS, and on Linux with
+  PipeWire and with plain ALSA.
+  Expected: write down which of them open two devices at once, and which do not.
+- [ ] **A real console.** Feed the LTC of the second device to a lighting console.
+  Expected: it locks and stays locked while the music plays, pauses, and moves to another
+  track.
+- [ ] **Three devices.** Set slot 1 for the music and slots 2 and 3 for LTC, each on its own
+  device, and record all three outputs together.
+  Expected: each LTC edge is within 1 ms of the music, at the 99th percentile over 30
+  minutes; the lines under the slots say *Connected · N output channels*.
+- [ ] **Unplug slot 3 but not slot 2.** Unplug the device of slot 3 while playing.
+  Expected: the music and the LTC of slot 2 go on; the bottom bar says *LTC device
+  disconnected*; slot 3 says *Not connected · last seen with N channels* and keeps its
+  channels; the LTC of slot 3 comes back at the right frame after the plug-back.
+- [ ] **The same device twice.** Choose the device of slot 1 in slot 2.
+  Expected: slot 2 says *Same device as slot 1: set LTC on its channels* and no second
+  stream is opened.
+- [ ] **LTC delay.** Measure the offset between the LTC and the music (user guide, *Measuring
+  the delay*), put the opposite number in **LTC delay**, and record again. Try -250, 0 and
+  250 as well.
+  Expected: the edge moves by the number set, within 1 ms, and after the correction it is
+  within 1 ms of the music.
+- [ ] **Show Mode.** Turn Show Mode on, play, and change the device of slot 2.
+  Expected: Cuebo asks first; the music does not stop, with either answer.
+- [ ] **Pause and seek.** Pause, seek and change track many times while the LTC of the
+  second device is recorded.
+  Expected: no LTC with a wrong frame, and none that runs on past the stopping point by more
+  than half a frame.
+
 ## ChamSys MagicQ
 
 - [ ] **Cues run at the timecode Cuebo plays.** Export a track as **ChamSys MagicQ (CSV)**,

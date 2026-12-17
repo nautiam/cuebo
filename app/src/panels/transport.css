@@ -125,6 +125,10 @@
   font-size: var(--text-xs);
 }
 
+.transport-notice-alert {
+  color: var(--danger);
+}
+
 .show-mode-label {
   flex: none;
   padding: 2px var(--space-2);

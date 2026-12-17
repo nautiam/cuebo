@@ -33,7 +33,8 @@ beforeEach(async () => {
 });
 
 test("the TypeScript defaults match the shared fixture", () => {
-  expect(DEFAULT_SETTINGS).toEqual(JSON.parse(readFixture("settings-default.json")));
+  const fixture = JSON.parse(readFixture("settings-default.json"));
+  expect(DEFAULT_SETTINGS).toEqual(fixture);
 });
 
 test("updating a section keeps the other sections", async () => {

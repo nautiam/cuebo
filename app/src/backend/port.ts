@@ -172,6 +172,53 @@ export const MAX_FREEWHEEL_FRAMES = 250;
 
 export const MAX_OSC_DESTINATIONS = 5;
 
+export const LTC_SLOT_COUNT = 2;
+export const MAX_LTC_DELAY_MS = 250;
+
+/** A device that plays LTC and nothing else; its channels are saved in `routes` by name. */
+export interface LtcSlotSetting {
+  enabled: boolean;
+  /** null: none chosen yet. */
+  device: string | null;
+  /** Shifts the LTC to make up for a latency the system reports wrongly. */
+  delayMs: number;
+}
+
+export const DEFAULT_LTC_SLOT: LtcSlotSetting = { enabled: false, device: null, delayMs: 0 };
+
+/** Two slots whatever was read: a missing or damaged one goes back to its own default. */
+export function normalizeLtcSlots(raw: unknown): LtcSlotSetting[] {
+  const list = Array.isArray(raw) ? raw : [];
+  const slots = readLtcSlots(list);
+  // Two slots on one device would open it twice; the later one waits, off, as the shell reads it.
+  return slots.map((slot, index) =>
+    slot.enabled &&
+    slot.device !== null &&
+    slots.slice(0, index).some((one) => one.enabled && one.device === slot.device)
+      ? { ...slot, enabled: false }
+      : slot,
+  );
+}
+
+function readLtcSlots(list: readonly unknown[]): LtcSlotSetting[] {
+  return Array.from({ length: LTC_SLOT_COUNT }, (_, index) => {
+    const slot: unknown = list[index];
+    const found =
+      typeof slot === "object" && slot !== null ? (slot as Record<string, unknown>) : {};
+    const { enabled, device, delayMs } = found;
+    return {
+      enabled: enabled === true,
+      device: typeof device === "string" && device.trim() !== "" ? device : null,
+      delayMs:
+        typeof delayMs === "number" &&
+        Number.isInteger(delayMs) &&
+        Math.abs(delayMs) <= MAX_LTC_DELAY_MS
+          ? delayMs
+          : 0,
+    };
+  });
+}
+
 export interface OscDestination {
   name: string;
   host: string;
@@ -226,6 +273,8 @@ export interface Settings {
     /** By device name; a device not listed gets the default routing. */
     routes: Record<string, ChannelSource[]>;
     volumeDb: number;
+    /** Slots 2 and 3: LTC on devices of their own. Always two, in order. */
+    ltcSlots: LtcSlotSetting[];
   };
   timecode: {
     ltc: { levelDb: number; muted: boolean };
@@ -278,7 +327,12 @@ export const DEFAULT_SETTINGS: Settings = {
     },
     bindings: {},
   },
-  audioOutput: { device: null, routes: {}, volumeDb: 0 },
+  audioOutput: {
+    device: null,
+    routes: {},
+    volumeDb: 0,
+    ltcSlots: [{ ...DEFAULT_LTC_SLOT }, { ...DEFAULT_LTC_SLOT }],
+  },
   timecode: {
     ltc: { levelDb: -18, muted: false },
     mtc: { enabled: false, port: null, offsetFrames: 0 },
@@ -390,8 +444,20 @@ export interface EngineStatus {
   /** false on Windows. */
   virtualMidi: boolean;
   timecodeIn: TimecodeInStatus;
+  /** Absent from an engine that does not play LTC on devices of its own. */
+  ltcSlots?: LtcSlotStatus[];
   /** Absent from an engine that does not send or listen for OSC. */
   osc?: OscStatus;
+}
+
+export type LtcSlotState = "off" | "running" | "lost" | "failed" | "sameAsMusic";
+
+/** Slot 2 or 3, by place in `ltcSlots`. */
+export interface LtcSlotStatus {
+  state: LtcSlotState;
+  device: { name: string; channels: number; sampleRate: number } | null;
+  /** How many channels the device had when it was last open; null if it never was. */
+  lastChannels: number | null;
 }
 
 export interface OscOutStatus {

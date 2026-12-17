@@ -15,8 +15,10 @@ import {
   type EngineTransportState,
   fileNameOf,
   joinPath,
+  LTC_SLOT_COUNT,
   type LtcHint,
   type LtcReport,
+  type LtcSlotStatus,
   type MediaAnalysis,
   type MediaSlot,
   type MediaStatus,
@@ -492,6 +494,8 @@ export class MemoryBackend implements Backend {
   }
 }
 
+const OFF_SLOT: LtcSlotStatus = { state: "off", device: null, lastChannels: null };
+
 /** The status of an engine that has a device and no timecode in. */
 export const MEMORY_STATUS: EngineStatus = {
   device: { name: "Speakers", channels: 2, sampleRate: 48000 },
@@ -531,6 +535,21 @@ export class MemoryAudio implements AudioPort {
   setStatus(patch: Partial<EngineStatus>): void {
     this.current = { ...this.current, ...patch };
     for (const handler of [...this.statusHandlers]) handler(this.current);
+  }
+
+  /** What the engine says about slot 2 or 3 (`index` 0 or 1); the other slot stays as it was. */
+  setLtcSlotState(index: number, patch: Partial<LtcSlotStatus>): void {
+    const slots: LtcSlotStatus[] = Array.from({ length: LTC_SLOT_COUNT }, (_, at) => ({
+      ...OFF_SLOT,
+      ...this.current.ltcSlots?.[at],
+    }));
+    const before = slots[index] ?? OFF_SLOT;
+    slots[index] = {
+      state: patch.state ?? before.state,
+      device: patch.device === undefined ? before.device : patch.device,
+      lastChannels: patch.lastChannels === undefined ? before.lastChannels : patch.lastChannels,
+    };
+    this.setStatus({ ltcSlots: slots });
   }
 
   /** What the engine says about the incoming timecode. */

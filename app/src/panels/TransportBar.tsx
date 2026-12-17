@@ -173,6 +173,7 @@ export function TransportBar() {
       ) : null}
       <Levels />
       <EngineNotice engine={engine} />
+      <LtcSlotNotice />
       <TimecodeInNotice />
     </>
   );
@@ -202,6 +203,26 @@ function EngineNotice({ engine }: { engine: TransportState["engine"] }) {
       title={engine === "mock" ? undefined : (problem?.message ?? undefined)}
     >
       {t(key)}
+    </span>
+  );
+}
+
+// A device that carries LTC is gone while the music plays on: told in Show Mode too.
+function LtcSlotNotice() {
+  const { t } = useTranslation();
+  const slots = useEngineStatus((state) => state.status?.ltcSlots);
+  const gone = (slots ?? []).flatMap((slot, index) =>
+    slot.state === "lost" || slot.state === "failed" ? [index + 2] : [],
+  );
+  if (gone.length === 0) return null;
+  return (
+    <span
+      className="transport-notice transport-notice-alert"
+      data-testid="ltc-slot-notice"
+      role="alert"
+      title={gone.map((n) => t("settings.audio.slot", { n })).join(", ")}
+    >
+      {t("transport.ltcLost")}
     </span>
   );
 }

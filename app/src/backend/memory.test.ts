@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { MemoryBackend } from "./memory";
+import { MemoryAudio, MemoryBackend } from "./memory";
 import { type AudioExportRequest, DEFAULT_SETTINGS, type ProjectDocument } from "./port";
 
 const doc: ProjectDocument = {
@@ -269,4 +269,22 @@ test("a project without ltcChannels opens with none, and what is saved comes bac
   expect((await backend.openProject("/show/new.cuebo")).project.tracks[0]?.ltcChannels).toEqual([
     1,
   ]);
+});
+
+test("MemoryAudio moves one LTC slot and tells the interface, leaving the other as it was", async () => {
+  const audio = new MemoryAudio();
+  const heard: unknown[] = [];
+  audio.onStatus((status) => heard.push(status.ltcSlots));
+  // An engine without LTC slots says none.
+  expect((await audio.status()).ltcSlots).toBeUndefined();
+  audio.setLtcSlotState(1, { state: "lost", lastChannels: 4 });
+  const device = { name: "Scarlett", channels: 4, sampleRate: 48000 };
+  audio.setLtcSlotState(0, { state: "running", device });
+  expect((await audio.status()).ltcSlots).toEqual([
+    { state: "running", device, lastChannels: null },
+    { state: "lost", device: null, lastChannels: 4 },
+  ]);
+  expect(heard).toHaveLength(2);
+  audio.setLtcSlotState(0, { state: "off", device: null });
+  expect((await audio.status()).ltcSlots?.[1]?.state).toBe("lost");
 });

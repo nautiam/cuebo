@@ -118,6 +118,7 @@ const RATE_GAIN: f64 = GAIN * GAIN / (2.0 - GAIN);
 const MAX_RATE_ERROR: f64 = 0.01;
 
 /// A steady line through the anchors: the device's sample clock against the system clock.
+#[derive(Clone, Copy, Debug)]
 pub struct Smoother {
     nominal: f64,
     nanos_per_sample: f64,
@@ -175,11 +176,20 @@ impl Smoother {
 
     /// Stands still while the transport does.
     pub fn position_at(&self, nanos: u64) -> i64 {
+        self.exact_position_at(nanos).floor() as i64
+    }
+
+    /// With the fraction of a sample: what a device at another rate needs.
+    pub fn exact_position_at(&self, nanos: u64) -> f64 {
         if !self.playing {
-            return self.base_position;
+            return self.base_position as f64;
         }
         let since = nanos as f64 - self.base_nanos;
-        self.base_position + (since / self.nanos_per_sample).floor() as i64
+        self.base_position as f64 + since / self.nanos_per_sample
+    }
+
+    pub fn nanos_per_sample(&self) -> f64 {
+        self.nanos_per_sample
     }
 }
 
@@ -291,6 +301,23 @@ mod tests {
                 assert!(error.abs() < 25_000, "{error} ns at {k}");
             }
         }
+    }
+
+    #[test]
+    fn the_exact_position_falls_between_samples() {
+        let mut smoother = Smoother::new(48_000);
+        for k in 0..100 {
+            smoother.update(anchor(480 * k, TICK * k as u64, 1));
+        }
+        // A quarter of a sample (5208.3 ns) after sample 48_000.
+        let at = TICK * 100 + 5_208;
+        let exact = smoother.exact_position_at(at);
+        assert!((exact - 48_000.25).abs() < 0.01, "{exact}");
+        assert_eq!(exact.floor() as i64, smoother.position_at(at));
+        let mut paused = anchor(5_000, 3_000_000_000, 2);
+        paused.playing = false;
+        smoother.update(paused);
+        assert_eq!(smoother.exact_position_at(9_000_000_000), 5_000.0);
     }
 
     #[test]

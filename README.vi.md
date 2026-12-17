@@ -16,7 +16,7 @@ Còn sớm, chưa dùng cho show được. Ứng dụng chưa có bản phát h�
 | Track: thêm, đổi tên, sắp xếp, màu, frame rate, offset, pre-roll, chỉ lại file nhạc đã chuyển chỗ | Dùng được |
 | Dạng sóng, thước timecode, zoom, dải tổng quan, kim phát, đồng hồ timecode | Dùng được |
 | Phím tắt (gán lại được phím của nhóm phát và cue), undo và redo, cài đặt, tiếng Anh và tiếng Việt | Dùng được |
-| Âm thanh trên một thiết bị, mỗi kênh gán cho nhạc hoặc LTC | Đã có trong mã; chưa thử trên máy Windows và Mac thật |
+| Âm thanh: nhạc trên một thiết bị, mỗi kênh gán cho nhạc hoặc LTC, và LTC trên tối đa hai thiết bị nữa | Đã có trong mã; chưa thử trên máy Windows và Mac thật |
 | Phát timecode (LTC, MIDI Timecode, Art-Net) | Đã có trong mã; chưa thử trên máy Windows và Mac thật |
 | Loại cue và cue: thả, kéo, đặt nhãn, đánh số, fade, solo, khóa, ẩn, cắt và dán, Tới cue, Timeline Breakdown | Dùng được |
 | Template loại cue, nhập và xuất CSV và TAB, tự sao lưu | Dùng được |

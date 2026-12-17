@@ -32,7 +32,15 @@
     },
     "bindings": {}
   },
-  "audioOutput": { "device": null, "routes": {}, "volumeDb": 0.0 },
+  "audioOutput": {
+    "device": null,
+    "routes": {},
+    "volumeDb": 0.0,
+    "ltcSlots": [
+      { "enabled": false, "device": null, "delayMs": 0 },
+      { "enabled": false, "device": null, "delayMs": 0 }
+    ]
+  },
   "timecode": {
     "ltc": { "levelDb": -18.0, "muted": false },
     "mtc": { "enabled": false, "port": null, "offsetFrames": 0 },

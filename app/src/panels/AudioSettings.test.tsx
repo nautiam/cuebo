@@ -224,7 +224,12 @@ test("restores the defaults", async () => {
     routes: { "Scarlett 4i4": ["ltc", "ltc", "ltc", "ltc"], Other: ["mono"] },
   });
   await user.click(dialog.getByRole("button", { name: "Restore Defaults" }));
-  expect(saved()).toEqual({ device: null, volumeDb: 0, routes: { Other: ["mono"] } });
+  expect(saved()).toEqual({
+    device: null,
+    volumeDb: 0,
+    routes: { Other: ["mono"] },
+    ltcSlots: DEFAULT_SETTINGS.audioOutput.ltcSlots,
+  });
   expect((await backend.loadSettings()).audioOutput.volumeDb).toBe(0);
   expect(deviceSelect(dialog).value).toBe("");
   expect((dialog.getByRole("combobox", { name: "Channel 1" }) as HTMLSelectElement).value).toBe(

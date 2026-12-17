@@ -37,6 +37,8 @@ pub const DEFAULT_OSC_LISTEN_PORT: u16 = 8000;
 const DEFAULT_FREEWHEEL_FRAMES: u32 = 10;
 const MAX_FREEWHEEL_FRAMES: u32 = 250;
 const MAX_IN_CHANNEL: u16 = 63;
+const LTC_SLOT_COUNT: usize = 2;
+const MAX_LTC_DELAY_MS: i32 = 250;
 const FILE: &str = "settings.json";
 const BAD_FILE: &str = "settings.bad.json";
 
@@ -274,6 +276,9 @@ pub struct AudioOutput {
     /// By device name; a device not listed gets the default routing.
     pub routes: BTreeMap<String, Vec<ChannelSource>>,
     pub volume_db: f64,
+    /// LTC on devices other than the music's; each plays the channels routed to LTC there.
+    #[serde(deserialize_with = "ltc_slots")]
+    pub ltc_slots: Vec<LtcSlotSetting>,
 }
 
 impl Default for AudioOutput {
@@ -282,8 +287,46 @@ impl Default for AudioOutput {
             device: None,
             routes: BTreeMap::new(),
             volume_db: 0.0,
+            ltc_slots: vec![LtcSlotSetting::default(); LTC_SLOT_COUNT],
         }
     }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LtcSlotSetting {
+    pub enabled: bool,
+    pub device: Option<String>,
+    pub delay_ms: i32,
+}
+
+/// Never fails, as the window's own reading: a bad field costs only that field of that slot.
+fn ltc_slots<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<LtcSlotSetting>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    let list = value.as_array().map(Vec::as_slice).unwrap_or_default();
+    Ok((0..LTC_SLOT_COUNT)
+        .map(|index| {
+            let Some(slot) = list.get(index).and_then(serde_json::Value::as_object) else {
+                return LtcSlotSetting::default();
+            };
+            let delay_ms = slot
+                .get("delayMs")
+                .and_then(serde_json::Value::as_f64)
+                .filter(|d| d.fract() == 0.0 && d.abs() <= f64::from(MAX_LTC_DELAY_MS))
+                .map_or(0, |d| d as i32);
+            LtcSlotSetting {
+                enabled: slot.get("enabled") == Some(&serde_json::Value::Bool(true)),
+                device: slot
+                    .get("device")
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|name| !name.trim().is_empty())
+                    .map(str::to_string),
+                delay_ms,
+            }
+        })
+        .collect())
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -686,6 +729,29 @@ impl Settings {
         for sources in audio.routes.values_mut() {
             sources.truncate(MAX_ROUTED_CHANNELS);
         }
+        audio
+            .ltc_slots
+            .resize_with(LTC_SLOT_COUNT, LtcSlotSetting::default);
+        for slot in &mut audio.ltc_slots {
+            short_name(&mut slot.device);
+            if !(-MAX_LTC_DELAY_MS..=MAX_LTC_DELAY_MS).contains(&slot.delay_ms) {
+                slot.delay_ms = 0;
+            }
+        }
+        // Two slots on one device would open it twice; the later one waits, off, as the
+        // window's own reading does.
+        for later in 1..audio.ltc_slots.len() {
+            let (earlier, rest) = audio.ltc_slots.split_at_mut(later);
+            let slot = &mut rest[0];
+            if slot.enabled
+                && slot.device.is_some()
+                && earlier
+                    .iter()
+                    .any(|one| one.enabled && one.device == slot.device)
+            {
+                slot.enabled = false;
+            }
+        }
 
         let timecode = &mut self.timecode;
         if !(-40.0..=0.0).contains(&timecode.ltc.level_db) {
@@ -880,6 +946,16 @@ mod tests {
             );
         }
         assert!(settings.as_object_mut().unwrap().remove("osc").is_some());
+        if let Some(audio) = settings
+            .get_mut("audioOutput")
+            .and_then(|a| a.as_object_mut())
+        {
+            let off = serde_json::json!({ "enabled": false, "device": null, "delayMs": 0 });
+            assert_eq!(
+                audio.remove("ltcSlots"),
+                Some(serde_json::json!([off, off]))
+            );
+        }
     }
 
     fn load_text(text: &str) -> (Settings, tempfile::TempDir) {
@@ -1315,6 +1391,7 @@ mod tests {
                     ],
                 )]),
                 volume_db: -6.5,
+                ..AudioOutput::default()
             },
             timecode: TimecodeSettings {
                 ltc: Ltc {
@@ -1349,7 +1426,11 @@ mod tests {
             serde_json::json!({
                 "device": "Scarlett 4i4",
                 "routes": { "Scarlett 4i4": ["left", "right", "mute", "ltc"] },
-                "volumeDb": -6.5
+                "volumeDb": -6.5,
+                "ltcSlots": [
+                    { "enabled": false, "device": null, "delayMs": 0 },
+                    { "enabled": false, "device": null, "delayMs": 0 }
+                ]
             })
         );
         assert_eq!(
@@ -1442,6 +1523,146 @@ mod tests {
         assert_eq!(routes.len(), 32);
         assert_eq!(routes["Wide"], vec![ChannelSource::Ltc; 64]);
         assert_eq!(routes["Device 1"], vec![ChannelSource::Mono]);
+    }
+
+    fn slot(enabled: bool, device: Option<&str>, delay_ms: i32) -> LtcSlotSetting {
+        LtcSlotSetting {
+            enabled,
+            device: device.map(str::to_string),
+            delay_ms,
+        }
+    }
+
+    fn slots_of(slots: serde_json::Value) -> Vec<LtcSlotSetting> {
+        let text = serde_json::json!({ "audioOutput": { "volumeDb": -3, "ltcSlots": slots } });
+        let (settings, _dir) = load_text(&text.to_string());
+        assert_eq!(settings.audio_output.volume_db, -3.0, "{slots}");
+        settings.audio_output.ltc_slots
+    }
+
+    #[test]
+    fn ltc_slots_round_trip_under_the_interface_names() {
+        let mut settings = audio_custom();
+        settings.audio_output.ltc_slots =
+            vec![slot(true, Some("Focusrite 2i2"), -12), slot(false, None, 0)];
+        let dir = tempfile::tempdir().unwrap();
+        save(dir.path(), &settings).unwrap();
+        assert_eq!(load(dir.path()), settings);
+        assert_eq!(
+            serde_json::to_value(&settings).unwrap()["audioOutput"]["ltcSlots"],
+            serde_json::json!([
+                { "enabled": true, "device": "Focusrite 2i2", "delayMs": -12 },
+                { "enabled": false, "device": null, "delayMs": 0 }
+            ])
+        );
+    }
+
+    #[test]
+    fn a_file_from_before_the_slots_gets_two_that_are_off() {
+        let (settings, _dir) = load_text(r#"{ "audioOutput": { "device": "Speakers" } }"#);
+        assert_eq!(settings.audio_output.device.as_deref(), Some("Speakers"));
+        assert_eq!(
+            settings.audio_output.ltc_slots,
+            vec![LtcSlotSetting::default(); 2]
+        );
+    }
+
+    #[test]
+    fn a_bad_slot_field_costs_only_that_field_of_that_slot() {
+        let other = serde_json::json!({ "enabled": true, "device": "B", "delayMs": -3 });
+        let kept = slot(true, Some("B"), -3);
+        for (field, value, expected) in [
+            (
+                "enabled",
+                serde_json::json!("yes"),
+                slot(false, Some("A"), 5),
+            ),
+            ("enabled", serde_json::json!(1), slot(false, Some("A"), 5)),
+            ("device", serde_json::json!(7), slot(true, None, 5)),
+            ("device", serde_json::json!("  "), slot(true, None, 5)),
+            ("device", serde_json::json!(null), slot(true, None, 5)),
+            (
+                "device",
+                serde_json::json!("x".repeat(257)),
+                slot(true, None, 5),
+            ),
+            ("delayMs", serde_json::json!(300), slot(true, Some("A"), 0)),
+            ("delayMs", serde_json::json!(-251), slot(true, Some("A"), 0)),
+            ("delayMs", serde_json::json!(1.5), slot(true, Some("A"), 0)),
+            ("delayMs", serde_json::json!("5"), slot(true, Some("A"), 0)),
+            (
+                "delayMs",
+                serde_json::json!(250),
+                slot(true, Some("A"), 250),
+            ),
+            (
+                "delayMs",
+                serde_json::json!(-250),
+                slot(true, Some("A"), -250),
+            ),
+        ] {
+            let mut bad = serde_json::json!({ "enabled": true, "device": "A", "delayMs": 5 });
+            bad[field] = value.clone();
+            assert_eq!(
+                slots_of(serde_json::json!([bad, other])),
+                vec![expected, kept.clone()],
+                "{field}: {value}"
+            );
+        }
+    }
+
+    #[test]
+    fn there_are_always_two_slots() {
+        let first = serde_json::json!({ "enabled": true, "device": "A", "delayMs": 5 });
+        let off = LtcSlotSetting::default();
+        let a = slot(true, Some("A"), 5);
+        assert_eq!(
+            slots_of(serde_json::json!([first])),
+            vec![a.clone(), off.clone()]
+        );
+        // Two slots on one device: the later is off (two_slots_on_one_device_turn_the_later_one_off).
+        assert_eq!(
+            slots_of(serde_json::json!([first, first, { "enabled": true, "device": "C" }])),
+            vec![a.clone(), slot(false, Some("A"), 5)]
+        );
+        assert_eq!(
+            slots_of(serde_json::json!([5, first])),
+            vec![off.clone(), a]
+        );
+        assert_eq!(
+            slots_of(serde_json::json!("slots")),
+            vec![off.clone(), off.clone()]
+        );
+        assert_eq!(slots_of(serde_json::json!(null)), vec![off.clone(), off]);
+    }
+
+    #[test]
+    fn two_slots_on_one_device_turn_the_later_one_off() {
+        let a = serde_json::json!({ "enabled": true, "device": "A", "delayMs": 5 });
+        let a_late = serde_json::json!({ "enabled": true, "device": "A", "delayMs": -7 });
+        // The later slot is off; its device and delay are kept for when the other moves.
+        assert_eq!(
+            slots_of(serde_json::json!([a, a_late])),
+            vec![slot(true, Some("A"), 5), slot(false, Some("A"), -7)]
+        );
+        // Only two slots that are both on clash.
+        let a_off = serde_json::json!({ "enabled": false, "device": "A", "delayMs": 5 });
+        assert_eq!(
+            slots_of(serde_json::json!([a_off, a_late])),
+            vec![slot(false, Some("A"), 5), slot(true, Some("A"), -7)]
+        );
+        let b = serde_json::json!({ "enabled": true, "device": "B", "delayMs": 0 });
+        assert_eq!(
+            slots_of(serde_json::json!([a, b])),
+            vec![slot(true, Some("A"), 5), slot(true, Some("B"), 0)]
+        );
+        // The same holds when the settings come from the window.
+        let mut settings = Settings::default();
+        settings.audio_output.ltc_slots = vec![slot(true, Some("A"), 5), slot(true, Some("A"), 9)];
+        assert_eq!(
+            settings.repaired().audio_output.ltc_slots,
+            vec![slot(true, Some("A"), 5), slot(false, Some("A"), 9)]
+        );
     }
 
     #[test]

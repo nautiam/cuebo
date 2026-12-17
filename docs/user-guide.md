@@ -284,11 +284,12 @@ Cuebo remembers the share.
 
 ## Sound and timecode out
 
-Cuebo plays the music of the selected track through one audio device and sends timecode
+Cuebo plays the music of the selected track through one audio device (slot 1) and sends timecode
 three ways, which can all run at once:
 
 - **LTC** is an audio signal on a channel of the same device as the music, so it stays
-  locked to the music sample by sample.
+  locked to the music sample by sample. It can also go to a second or third device (see
+  *Three device slots*).
 - **MTC** (MIDI Timecode) goes to a MIDI port. It is off at first.
 - **Art-Net** timecode goes over the network. It is off at first, and while it is off
   Cuebo sends no network packet at all.
@@ -320,6 +321,115 @@ Two common set-ups:
 |---|---|---|
 | A laptop or a stereo card (2 channels) | Channel 1 **Track Audio Mono**, Channel 2 **LTC** | The music, folded to mono, on the left output; LTC on the right, for the console's timecode input. |
 | A card with more outputs (for example 4) | Channel 1 **Track Audio Left**, Channel 2 **Track Audio Right**, Channel 3 **LTC**, Channel 4 **Mute** | Stereo music on outputs 1 and 2; LTC alone on output 3. |
+
+### Three device slots
+
+*Not tried on real hardware yet.*
+
+**Settings > Audio Output** has three slots, **Slot 1**, **Slot 2** and **Slot 3**. Each
+slot has a device and a switch, **Use slot 2** and **Use slot 3**.
+
+- **Slot 1** is the device in the section above. It plays the music and keeps the clock:
+  everything else follows it.
+- **Slot 2 and slot 3** play LTC and nothing else. Each has **Slot 2 device** (or **Slot 3
+  device**), one row per channel (**Channel 1**, **Channel 2** and so on, each set to
+  **Mute** or **LTC**) and **Slot 2 LTC delay (ms)**. Pick the device, switch the slot on,
+  and set the channel that goes to the console to **LTC**. The channels of a device are
+  remembered by its name, as for slot 1.
+- Slots 2 and 3 cannot share a device: the device of the other slot is in the list as
+  *name (used by slot n)* and cannot be chosen. A settings file that has both on the same
+  device turns slot 3 off and keeps its device and delay.
+- LTC on slots 2 and 3 stays in step with the music even though the devices have clocks of
+  their own. Cuebo does not change the speed of the music; it moves the LTC by one whole
+  sample when the two clocks have drifted that far.
+- The slots are saved in the settings of this computer, not in the project.
+- MTC, Art-Net and chasing follow slot 1, as before.
+
+**LTC delay (ms)** goes from −250 to 250 and starts at 0. The system reports how long a
+device takes to play a sound, and some devices report it wrongly. A positive value plays the
+LTC of that slot later, a negative one earlier. Set it from a measurement (below), not by
+guessing.
+
+The line under each slot says what the slot is doing:
+
+| Line | Meaning | What to do |
+|---|---|---|
+| *No device* | No device is chosen for the slot. | Choose one in **Slot n device**. |
+| *Connected · N output channels* | The device is open and plays LTC on its **LTC** channels. | Nothing. |
+| *Not connected · last seen with N channels* | The device was working and has gone. Cuebo tries to open it again every second. The channels you set are kept. | Plug it in again, or pick another device yourself. Cuebo never picks another device for you. |
+| *Not connected* | As above, with no channel count to show. | The same. |
+| *Could not open the device · Cuebo tries again every second* | The device is chosen but Cuebo cannot open it, for example because another program holds it or it does not take the settings. Cuebo tries to open it again every second. The channels you set are kept. | Close the other program, or pick another device yourself. Cuebo never picks another device for you. |
+| *Same device as slot 1: set LTC on its channels* | You chose the device of slot 1. Cuebo opens it once and does not open it a second time. | Set **LTC** on a channel in slot 1, or choose another device. |
+
+A slot that is switched off shows no line apart from *No device* when it has none. Inside
+Cuebo a slot is *off*, *running*, *lost*, *failed* or *same as music*. The screen has its
+own line for *lost* (*Not connected…*) and for *failed* (*Could not open the device…*). In both, Cuebo tries again every second. The
+bottom bar says *LTC device disconnected* for both (below).
+
+**When a device goes away during a show**
+
+- Slot 2 or 3 lost: the music goes on. The bottom bar turns red with *LTC device
+  disconnected*, also in Show Mode. When the same device is plugged in again Cuebo opens it
+  by itself, and the LTC goes on at the right frame for where the music is, without pressing
+  Play. If it does not come back, look at the cable and the line under the slot.
+- Slot 1 lost: playback pauses, as with one device, and the LTC of slots 2 and 3 stops with
+  it.
+- Cuebo never switches to another device on its own.
+
+**Show Mode.** Changing or switching off slot 2 or 3 is allowed in Show Mode. While the
+music plays, Cuebo asks *Change the LTC device while playing?* first and says that the
+timecode on that device may stop for a moment; the music is not touched either way. Changing
+slot 1 pauses playback, as before.
+
+**Measuring the delay**
+
+1. Set **Slot 2 LTC delay (ms)** to 0, and put a track with a click at a frame start on slot
+   1, or the **LTC only** export.
+2. Record the music output and the LTC output together, on a third device or on a device
+   with two inputs, at 48 kHz or more. Or feed the LTC to a receiver that shows the
+   difference between its input and a reference.
+3. Look at the recording in an audio editor: the distance between a frame edge of the LTC
+   and the matching beat of the music, in milliseconds. A positive distance means the LTC is
+   late.
+4. Put the opposite of that number in **LTC delay** and record again. Cuebo aims at 1 ms or
+   less between the LTC edge and the music, and your measurement should be close to that.
+   Repeat after half an hour of playing, since the clocks of two devices drift apart.
+
+**One device is enough for most shows.** A card with enough outputs needs only slot 1.
+
+### Another way: one device made by the system
+
+A device with many channels is enough to put the music on one interface and the LTC on
+another. The system joins the two interfaces into one device, and Cuebo sees it as a single
+device with the channels of both. Unlike the slots above, this way also plays music on both
+interfaces.
+
+*Not tried on real hardware yet.*
+
+**macOS: an Aggregate Device**
+
+1. Open **Audio MIDI Setup** (Applications › Utilities).
+2. Click **+** at the bottom left and choose **Create Aggregate Device**.
+3. In the list, tick **Use** for each interface. The order in which the outputs are ticked
+   decides their channel numbers, so tick the interface for the music first and the one
+   for the LTC second.
+4. Set **Clock Source** to the interface for the music, and tick **Drift Correction** for
+   every other interface. The system then follows the drift between the two clocks.
+5. In Cuebo, open **Settings > Audio Output** and choose the Aggregate Device as the
+   **Output device**.
+6. Set the channels of the first interface to **Track Audio Left** and **Track Audio
+   Right**, and a channel of the second interface to **LTC**. Leave the rest on **Mute**.
+
+**Linux: PipeWire**
+
+PipeWire can join several outputs into one combined sink. If your system has this, make one
+combined sink of the two interfaces, choose it in Cuebo, and set the channels as above. The
+way to make it depends on the distribution, and Cuebo does not set it up for you.
+
+**Windows**
+
+The system has no joined device that Cuebo can use. Use one interface that has enough
+outputs, or the slots above for LTC on a second or third interface.
 
 ### Levels on the bottom bar
 
@@ -384,7 +494,7 @@ says *No audio engine in this build* and the three controls are off.
 
 - A track longer than 90 minutes cannot be played yet: Cuebo keeps the whole track in
   memory while it plays.
-- One audio device at a time, and no ASIO on Windows.
+- The music plays on one audio device, slot 1. Slots 2 and 3 carry LTC only. There is no ASIO on Windows.
 
 ## Following timecode from another machine
 

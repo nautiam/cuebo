@@ -1,6 +1,12 @@
 import { expect, test } from "vitest";
 import { MemoryBackend } from "./memory";
-import { type BackendErrorCode, DEFAULT_SETTINGS, errorDetail, joinPath } from "./port";
+import {
+  type BackendErrorCode,
+  DEFAULT_SETTINGS,
+  errorDetail,
+  joinPath,
+  normalizeLtcSlots,
+} from "./port";
 
 test("joinPath follows the folder's separator", () => {
   expect(joinPath("C:\\out", "a.csv")).toBe("C:\\out\\a.csv");
@@ -32,7 +38,12 @@ test("errorDetail trims the message and gives nothing for a blank one", () => {
 });
 
 test("has defaults for the audio output and timecode sections", () => {
-  expect(DEFAULT_SETTINGS.audioOutput).toEqual({ device: null, routes: {}, volumeDb: 0 });
+  expect(DEFAULT_SETTINGS.audioOutput).toEqual({
+    device: null,
+    routes: {},
+    volumeDb: 0,
+    ltcSlots: [OFF, OFF],
+  });
   expect(DEFAULT_SETTINGS.timecode).toEqual({
     ltc: { levelDb: -18, muted: false },
     mtc: { enabled: false, port: null, offsetFrames: 0 },
@@ -44,4 +55,66 @@ test("the memory backend starts with the audio output and timecode defaults", as
   const settings = await new MemoryBackend().loadSettings();
   expect(settings.audioOutput).toEqual(DEFAULT_SETTINGS.audioOutput);
   expect(settings.timecode).toEqual(DEFAULT_SETTINGS.timecode);
+});
+
+const OFF = { enabled: false, device: null, delayMs: 0 };
+
+test("the LTC slots are two slots that are off at first", () => {
+  expect(DEFAULT_SETTINGS.audioOutput.ltcSlots).toEqual([OFF, OFF]);
+  // Two separate objects: changing one must not change the other.
+  expect(DEFAULT_SETTINGS.audioOutput.ltcSlots[0]).not.toBe(
+    DEFAULT_SETTINGS.audioOutput.ltcSlots[1],
+  );
+});
+
+test("settings from before the LTC slots get two slots that are off", () => {
+  expect(normalizeLtcSlots(undefined)).toEqual([OFF, OFF]);
+  expect(normalizeLtcSlots(null)).toEqual([OFF, OFF]);
+  expect(normalizeLtcSlots("slots")).toEqual([OFF, OFF]);
+  expect(normalizeLtcSlots([])).toEqual([OFF, OFF]);
+});
+
+test("there are always two slots: one is filled in, a third is cut", () => {
+  const first = { enabled: true, device: "Scarlett", delayMs: 12 };
+  expect(normalizeLtcSlots([first])).toEqual([first, OFF]);
+  expect(normalizeLtcSlots([first, { ...first, device: "Second" }, first])).toEqual([
+    first,
+    { ...first, device: "Second" },
+  ]);
+});
+
+test("two slots on one device: the later is turned off, keeping its device and delay", () => {
+  const first = { enabled: true, device: "X", delayMs: 12 };
+  const later = { enabled: true, device: "X", delayMs: -4 };
+  expect(normalizeLtcSlots([first, later])).toEqual([first, { ...later, enabled: false }]);
+  // Only two that are both on clash, as the shell reads them.
+  const off = { ...first, enabled: false };
+  expect(normalizeLtcSlots([off, later])).toEqual([off, later]);
+  const other = { enabled: true, device: "Y", delayMs: 0 };
+  expect(normalizeLtcSlots([first, other])).toEqual([first, other]);
+});
+
+test.each([
+  ["enabled", "yes", { ...OFF, device: "A", delayMs: 5 }],
+  ["enabled", 1, { ...OFF, device: "A", delayMs: 5 }],
+  ["device", 7, { enabled: true, device: null, delayMs: 5 }],
+  ["device", "  ", { enabled: true, device: null, delayMs: 5 }],
+  ["device", null, { enabled: true, device: null, delayMs: 5 }],
+  ["delayMs", 251, { enabled: true, device: "A", delayMs: 0 }],
+  ["delayMs", -251, { enabled: true, device: "A", delayMs: 0 }],
+  ["delayMs", 1.5, { enabled: true, device: "A", delayMs: 0 }],
+  ["delayMs", "5", { enabled: true, device: "A", delayMs: 0 }],
+  ["delayMs", Number.NaN, { enabled: true, device: "A", delayMs: 0 }],
+  ["delayMs", 250, { enabled: true, device: "A", delayMs: 250 }],
+  ["delayMs", -250, { enabled: true, device: "A", delayMs: -250 }],
+])("a bad %s (%j) costs only that field of that slot", (field, value, expected) => {
+  const slot = { enabled: true, device: "A", delayMs: 5, [field]: value };
+  const other = { enabled: true, device: "B", delayMs: -3 };
+  expect(normalizeLtcSlots([slot, other])).toEqual([expected, other]);
+});
+
+test("a slot that is not an object goes back to its own default only", () => {
+  const second = { enabled: true, device: "B", delayMs: 9 };
+  expect(normalizeLtcSlots([5, second])).toEqual([OFF, second]);
+  expect(normalizeLtcSlots([null, second])).toEqual([OFF, second]);
 });

@@ -240,6 +240,11 @@
   display: grid;
 }
 
+/* Likewise for the fields of a slot. */
+.settings-choices .field {
+  display: grid;
+}
+
 .settings-group {
   display: grid;
   gap: var(--space-2);
