@@ -17,11 +17,11 @@ The design this follows is the spec in
 │        └──────────┬─────────┘                          │                         │
 │              Backend port                         Transport port                 │
 └───────────────────│────────────────────────────────────│─────────────────────────┘
-                    │ Tauri commands, dialogs,           │ today: a clock in the page
-                    │ window events                      │ later: the audio engine
+                    │ Tauri commands, dialogs,           │ the audio engine, or a clock
+                    │ window events                      │ in the page without one
 ┌───────────────────▼──────────────────────────┐   ┌─────▼───────────────────────────┐
-│ shell crate `cuebo` (app/src-tauri)          │   │ audio engine (not built)        │
-│   commands, macOS menu, settings file        │   │   playback + LTC / MTC / Art-Net│
+│ shell crate `cuebo` (app/src-tauri)          │   │ audio engine `cuebo-engine`     │
+│   commands, macOS menu, settings file        │   │   playback, timecode out and in │
 │        │                  │                  │   │        │                        │
 │ `cuebo-project`     `cuebo-media`            │   │   `timecode` crate              │
 │ .cuebo read/write   decode, waveform peaks   │   └─────────────────────────────────┘
@@ -38,12 +38,13 @@ The design this follows is the spec in
 | `cuebo-project` | `crates/project` | The `.cuebo` file: model, rules, reading, writing, finding media. Cue type templates. Backup files and how many are kept. |
 | `cuebo-exchange` | `crates/exchange` | Reading and writing the CSV and TAB tables of import and export: text encodings, the separator, size limits. Knows nothing about cues. |
 | `cuebo-media` | `crates/media` | Decoding audio (Symphonia), reducing it to waveform peaks, finding LTC in a file, and choosing which channels are music. |
+| `cuebo-engine` | `crates/engine` | Playback to the audio device, LTC locked to the music, MTC and Art-Net out. Timecode in: LTC, MTC and Art-Net readers (`inputs/`) and the chase logic (`chase.rs`) that locks onto the incoming timecode, rides out dropouts and moves the playhead in Chase. |
 | `timecode` | `crates/timecode` | SMPTE maths, LTC encode and decode, MIDI Timecode, Art-Net timecode. No I/O, no dependencies. |
 | `tc-probe` | `crates/probe` | The Phase 0 hardware probe. Throwaway code, kept apart from the app. |
 
 The Rust crates under `crates/` know nothing about Tauri, so they can be tested and
 reused without a window. `cuebo-project` already depends on `timecode`, for the frame
-rates and the 24-hour limit; the sending side of `timecode` waits for the audio engine.
+rates and the 24-hour limit; `cuebo-engine` uses it to send and to read timecode.
 
 ## Two ports
 
@@ -82,10 +83,10 @@ The playhead: load a track, play, pause, seek, and a state the interface subscri
 (status, position in samples, sample rate, which engine). Position is relative to the
 first sample of the audio and is negative during the pre-roll.
 
-Today the only implementation is `createMockTransport`: a playhead advanced by the
-page's clock, in silence. The audio engine will be a second implementation of the same
-interface, with the position coming from the audio device's own clock. The interface
-above the port should not have to change.
+There are two implementations. `createEngineTransport` drives the audio engine, and the
+position comes from the audio device's own clock; while the engine chases incoming
+timecode its state says `driver: "chase"`. `createMockTransport`, used when there is no
+engine (a plain browser), is a playhead advanced by the page's clock, in silence.
 
 ## The project in memory
 
@@ -261,8 +262,7 @@ untrusted input.
 
 | Part | Where it will go |
 |---|---|
-| Audio engine and timecode output | A Rust engine behind the `Transport` port, using the `timecode` crate. The hardware probe exists to prove the audio library first; see [tc-probe.md](tc-probe.md). |
 | Export to lighting consoles, XML import | Phase 2; new formats beside `cuebo-exchange`. |
-| OSC, receiving timecode | Phase 3. |
+| OSC | Phase 3. |
 
 The order is in the [roadmap](roadmap.md).

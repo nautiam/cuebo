@@ -119,8 +119,8 @@ the timecode the file carries (look at it on a receiver or in the editor that ma
 
 ## Timecode in
 
-Nothing here can be done until plan 10 is in the app. For a source you can use another
-copy of Cuebo (sending LTC, MTC or Art-Net), or the real equipment below. Set the track to
+Timecode in is in the app, but none of this has been tried on real equipment yet. For a
+source you can use another copy of Cuebo (sending LTC, MTC or Art-Net), or the real equipment below. Set the track to
 the frame rate of the sender. Start with **Follow**, then repeat the checks in **Chase**
 where they say so.
 

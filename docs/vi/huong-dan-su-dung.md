@@ -375,8 +375,8 @@ dựng không có lõi phát âm thanh, như khi giao diện chạy trong trình
 
 ## Chạy theo timecode từ máy khác
 
-> **Dự kiến, chưa có trong ứng dụng.** Mục này mô tả những gì kế hoạch 10 thêm vào. Nó giữ
-> nhãn này cho tới khi cả kế hoạch xong và được thử trên máy thật.
+*Chưa thử với thiết bị thật* (đầu vào LTC, cổng MIDI, bàn gửi Art-Net); các bước còn phải
+thử nằm trong [danh sách thử phần cứng](../hardware-checklist.md#timecode-in).
 
 Cuebo nghe được timecode từ máy khác (bàn âm thanh, máy phát nhạc, bàn ánh sáng) và hoặc
 hiện máy đó đang ở đâu, hoặc phát nhạc theo máy đó. Mỗi lần Cuebo nghe một nguồn.

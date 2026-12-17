@@ -37,7 +37,9 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - The LTC, MIDI Timecode and Art-Net that Cuebo sends are still made from its own position, so
   Cuebo can bridge one kind of timecode to another. Art-Net that Cuebo sent itself is ignored
   when it comes back in.
-- This part is not finished: the settings and the connection to the app come with the shell.
+- **Settings > Timecode** has the **Timecode in** group (source, mode, offset, freewheel and
+  what the engine hears), and the bottom bar says **Chasing** while Cuebo chases. Not yet
+  tried with real equipment.
 
 **LTC in an audio file** (2026-12-17)
 
