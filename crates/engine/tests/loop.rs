@@ -659,13 +659,23 @@ fn the_loop_of_a_track_comes_back_with_it() {
     });
 }
 
-/// A device that renders big buffers, each as it starts to be heard, or when `late`, once it
-/// has been heard: the outputs are then ahead of what the music has rendered.
-struct BigBuffers {
-    late: bool,
+/// A device that renders each buffer `late` samples after it starts to be heard, or `early`
+/// samples before: when late the outputs are ahead of what the music has rendered.
+struct Buffers {
+    frames: usize,
+    late: u64,
+    early: u64,
 }
 
 const BIG: usize = 8_192;
+
+fn big_buffers(late: bool) -> Buffers {
+    Buffers {
+        frames: BIG,
+        late: if late { BIG as u64 } else { 0 },
+        early: 0,
+    }
+}
 
 struct Rendering {
     stop: Arc<AtomicBool>,
@@ -681,7 +691,7 @@ impl Drop for Rendering {
     }
 }
 
-impl Devices for BigBuffers {
+impl Devices for Buffers {
     fn list(&self) -> Vec<DeviceInfo> {
         vec![DeviceInfo {
             name: "big".into(),
@@ -697,22 +707,22 @@ impl Devices for BigBuffers {
         make: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem> {
         let mut renderer = make(RATE, 2);
-        let late = if self.late { BIG as u64 } else { 0 };
+        let (frames, late, early) = (self.frames, self.late, self.early);
         let health = Arc::new(Health::default());
         let stop = Arc::new(AtomicBool::new(false));
         let (stopping, beat) = (stop.clone(), health.clone());
         let thread = std::thread::spawn(move || {
             let began = Instant::now();
             let mut clock = 0u64;
-            let mut out = vec![0.0; BIG * 2];
+            let mut out = vec![0.0; frames * 2];
             while !stopping.load(Ordering::SeqCst) {
                 let due = began.elapsed().as_nanos() as u64 * u64::from(RATE) / 1_000_000_000;
-                while clock + late <= due {
+                while clock + late <= due + early {
                     let at = began.duration_since(epoch).as_nanos() as u64
                         + clock * 1_000_000_000 / u64::from(RATE);
                     renderer.render(&mut out, at);
                     beat.callback();
-                    clock += BIG as u64;
+                    clock += frames as u64;
                 }
                 sleep(Duration::from_millis(2));
             }
@@ -748,10 +758,10 @@ impl PacketSink for Recorder {
 
 /// Plays a loop on a device of big buffers for `seconds`, giving the Art-Net frames sent.
 fn artnet_of_a_loop(a: u64, b: u64, seconds: f64) -> Vec<(Instant, u32)> {
-    artnet_on(BigBuffers { late: false }, a, b, seconds)
+    artnet_on(big_buffers(false), a, b, seconds)
 }
 
-fn artnet_on(device: BigBuffers, a: u64, b: u64, seconds: f64) -> Vec<(Instant, u32)> {
+fn artnet_on(device: Buffers, a: u64, b: u64, seconds: f64) -> Vec<(Instant, u32)> {
     let engine = Engine::start_with_devices(silence(), Arc::new(device), |_| {});
     engine.set_device(Some("big"));
     let sent: Sent = Arc::default();
@@ -830,7 +840,7 @@ fn a_loop_shorter_than_a_buffer_jumps_every_time() {
 
 #[test]
 fn outputs_ahead_of_the_music_wait_at_b_for_the_jump() {
-    let sent = artnet_on(BigBuffers { late: true }, 24_000, 72_000, 3.2);
+    let sent = artnet_on(big_buffers(true), 24_000, 72_000, 3.2);
     let frames: Vec<u32> = sent.iter().map(|&(_, frame)| frame).collect();
     assert!(jumps(&sent).len() >= 2, "{frames:?}");
     assert!(frames.iter().all(|&frame| frame <= 37), "{frames:?}");
@@ -839,8 +849,7 @@ fn outputs_ahead_of_the_music_wait_at_b_for_the_jump() {
 #[test]
 fn after_a_jump_the_window_is_told_when_a_is_heard() {
     let (a, b): (i64, i64) = (24_000, 72_000);
-    let engine =
-        Engine::start_with_devices(silence(), Arc::new(BigBuffers { late: false }), |_| {});
+    let engine = Engine::start_with_devices(silence(), Arc::new(big_buffers(false)), |_| {});
     engine.set_device(Some("big"));
     engine.load(1, Some(spec("a")));
     engine.set_loop(range("a", a as u64, b as u64));
@@ -881,4 +890,145 @@ fn after_a_jump_the_window_is_told_when_a_is_heard() {
         .filter(|&&(position, at)| at > first_wrap && position < a + BIG as i64)
         .count();
     assert!(just_after >= 5, "{just_after} reports just after a jump");
+}
+
+fn artnet_engine(device: Buffers) -> (Engine, Sent) {
+    let engine = Engine::start_with_devices(silence(), Arc::new(device), |_| {});
+    engine.set_device(Some("big"));
+    let sent: Sent = Arc::default();
+    engine.set_artnet_with(
+        ArtnetConfig {
+            enabled: true,
+            interface: None,
+            target: ArtnetTarget::Unicast(Ipv4Addr::LOCALHOST),
+            offset_frames: 0,
+        },
+        Box::new(Recorder(sent.clone())),
+    );
+    engine.load(1, Some(spec("a")));
+    (engine, sent)
+}
+
+#[test]
+fn a_loop_set_behind_the_playhead_lets_the_timecode_go_on() {
+    let (engine, sent) = artnet_engine(big_buffers(false));
+    engine.play(2);
+    sleep(Duration::from_secs(1));
+    // Marking the bar just heard: A and B are both behind.
+    engine.set_loop(range("a", 4_800, 9_600));
+    wait_for(&engine, "the loop", |state| state.loop_range.is_some());
+    let set = Instant::now();
+    sleep(Duration::from_secs(1));
+    let sent = sent.lock().unwrap().clone();
+    let after: Vec<u32> = sent
+        .iter()
+        .filter(|&&(at, _)| at > set)
+        .map(|&(_, frame)| frame)
+        .collect();
+    assert!(after.len() >= 20, "{after:?}");
+    assert!(
+        after.windows(2).all(|pair| pair[1] == pair[0] + 1),
+        "{after:?}"
+    );
+}
+
+#[test]
+fn clearing_the_loop_lets_the_timecode_waiting_at_b_go_on() {
+    // The outputs run ahead of the music, so they wait at B before the music gets there.
+    let (engine, sent) = artnet_engine(big_buffers(true));
+    engine.set_loop(range("a", 24_000, 72_000));
+    wait_for(&engine, "the loop", |state| state.loop_range.is_some());
+    engine.play(2);
+    let until = Instant::now() + Duration::from_secs(3);
+    while sent
+        .lock()
+        .unwrap()
+        .last()
+        .is_none_or(|&(_, frame)| frame < 37)
+    {
+        assert!(Instant::now() < until, "frame 37 never went");
+        sleep(Duration::from_millis(1));
+    }
+    engine.set_loop(None);
+    sleep(Duration::from_millis(800));
+    let sent = sent.lock().unwrap().clone();
+    let frames: Vec<u32> = sent.iter().map(|&(_, frame)| frame).collect();
+    assert!(jumps(&sent).is_empty(), "{frames:?}");
+    let start = sent
+        .iter()
+        .find(|&&(_, frame)| frame == 0)
+        .expect("frame 0")
+        .0;
+    let at_38 = sent
+        .iter()
+        .find(|&&(_, frame)| frame == 38)
+        .expect("frame 38")
+        .0;
+    // Frame 38 is 1.52 s in; the music device tells of its buffers up to one late.
+    let late = at_38 - start - Duration::from_millis(1_520);
+    assert!(
+        late < Duration::from_millis(200),
+        "{late:?} late: {frames:?}"
+    );
+    assert!(frames.last().is_some_and(|&frame| frame > 50), "{frames:?}");
+}
+
+#[test]
+fn small_buffers_far_ahead_of_the_ear_keep_every_jump_in_time() {
+    // 128-frame buffers rendered half a second before they are heard.
+    let device = Buffers {
+        frames: 128,
+        late: 0,
+        early: 24_000,
+    };
+    let (engine, sent) = artnet_engine(device);
+    engine.set_loop(range("a", 24_000, 72_000));
+    wait_for(&engine, "the loop", |state| state.loop_range.is_some());
+    engine.play(2);
+    sleep(Duration::from_millis(700));
+    let state = engine.state();
+    let (unix, instant) = (std::time::SystemTime::now(), Instant::now());
+    let heard_ms = state.heard_at_unix_ms.expect("playing");
+    sleep(Duration::from_millis(2_500));
+    let sent = sent.lock().unwrap().clone();
+    let frames: Vec<u32> = sent.iter().map(|&(_, frame)| frame).collect();
+    let unix_ms = |at: Instant| {
+        let since = unix.duration_since(std::time::UNIX_EPOCH).unwrap();
+        let after = at.saturating_duration_since(instant).as_secs_f64();
+        let before = instant.saturating_duration_since(at).as_secs_f64();
+        (since.as_secs_f64() + after - before) * 1000.0
+    };
+    // In the first pass each frame goes when its first sample is heard.
+    let ms = |samples: i64| samples as f64 * 1000.0 / f64::from(RATE);
+    let first_pass = sent.iter().take_while(|&&(_, frame)| frame < 37);
+    for &(at, frame) in first_pass.filter(|&&(_, frame)| frame > 0) {
+        let due = heard_ms + ms(i64::from(frame) * FRAME - state.position_samples);
+        let off = unix_ms(at) - due;
+        assert!(off.abs() < 15.0, "frame {frame} {off} ms off: {frames:?}");
+    }
+    assert!(frames.iter().all(|&frame| frame <= 37), "{frames:?}");
+    let jumps = jumps(&sent);
+    assert!(jumps.len() >= 2, "{frames:?}");
+    for &(at, frame) in &jumps {
+        assert_eq!(frame, 12, "{frames:?}");
+        // A is heard 1.5 s, 2.5 s, ... after the first sample.
+        let since_start = unix_ms(at) - (heard_ms - ms(state.position_samples));
+        let rounds = (since_start - 1_500.0) / 1_000.0;
+        let off = (rounds - rounds.round()) * 1_000.0;
+        assert!(off.abs() < 15.0, "a jump {off} ms off: {frames:?}");
+    }
+}
+
+#[test]
+fn past_the_most_jumps_in_a_buffer_the_timecode_holds_at_b() {
+    // 683 ms buffers and a loop of one frame: 17 jumps a buffer, more than are kept.
+    let device = Buffers {
+        frames: 32_768,
+        late: 0,
+        early: 0,
+    };
+    let sent = artnet_on(device, 24_000, 25_920, 3.0);
+    let frames: Vec<u32> = sent.iter().map(|&(_, frame)| frame).collect();
+    assert!(frames.iter().all(|&frame| frame <= 13), "{frames:?}");
+    assert!(jumps(&sent).len() >= 10, "{frames:?}");
 }

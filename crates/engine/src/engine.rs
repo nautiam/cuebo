@@ -432,15 +432,21 @@ impl Renderer {
             }
         }
         let before = self.core.snapshot();
-        let map = &self.shared.map;
-        map.set_loop_end(self.loads, before.loop_span.map(|(_, b)| b));
-        self.shared.map.publish(Anchor {
-            position: before.position,
-            at_nanos: heard_at,
-            playing: before.status == Status::Playing,
-            generation: before.generation,
-            loads: self.loads,
-        });
+        // A loop set behind the playhead does not stop it.
+        let loop_end = before
+            .loop_span
+            .map(|(_, b)| b)
+            .filter(|&b| before.position < b);
+        self.shared.map.publish_in_loop(
+            Anchor {
+                position: before.position,
+                at_nanos: heard_at,
+                playing: before.status == Status::Playing,
+                generation: before.generation,
+                loads: self.loads,
+            },
+            loop_end,
+        );
         self.core.render(out);
         if let Some(old) = self.core.take_released() {
             let _ = self.returns.try_push(old);
@@ -448,18 +454,21 @@ impl Renderer {
         let after = self.core.snapshot();
         if after.advances != before.advances {
             self.loads = self.pending.take().unwrap_or(self.loads);
-            self.shared.map.set_loop_end(self.loads, None);
         }
         // Each jump inside the buffer has its anchor, read by its time (`TimeMap::read_at`).
         let rate = u64::from(self.core.engine_rate().max(1));
+        let loop_end = after.loop_span.map(|(_, b)| b);
         for wrap in self.core.wraps() {
-            self.shared.map.publish(Anchor {
-                position: wrap.position,
-                at_nanos: heard_at + wrap.frames as u64 * 1_000_000_000 / rate,
-                playing: true,
-                generation: wrap.generation,
-                loads: self.loads,
-            });
+            self.shared.map.publish_in_loop(
+                Anchor {
+                    position: wrap.position,
+                    at_nanos: heard_at + wrap.frames as u64 * 1_000_000_000 / rate,
+                    playing: true,
+                    generation: wrap.generation,
+                    loads: self.loads,
+                },
+                loop_end,
+            );
         }
         if after.status != before.status || after.advances != before.advances {
             self.record();
@@ -3071,6 +3080,44 @@ mod tests {
         push(&mut link, Command::Loop { loads: 2, span });
         renderer.render(&mut out, 0);
         assert_eq!(renderer.core.snapshot().loop_span, span);
+    }
+
+    #[test]
+    fn b_goes_with_the_anchors_only_while_it_is_ahead() {
+        let (mut link, mut renderer) = Link::new(48_000, 2);
+        let mut out = vec![0.0; 2 * 4_800];
+        let push = |link: &mut Link, command| assert!(link.commands.try_push(command).is_ok());
+        push(
+            &mut link,
+            Command::Load {
+                seq: 1,
+                track: Some(music("x", 480_000)),
+            },
+        );
+        push(&mut link, Command::Play { seq: 2 });
+        renderer.render(&mut out, 1_000);
+        let ahead = Some((96_000, 192_000));
+        push(
+            &mut link,
+            Command::Loop {
+                loads: 1,
+                span: ahead,
+            },
+        );
+        renderer.render(&mut out, 2_000);
+        assert_eq!(renderer.shared.map.in_effect(2_000).loop_end, Some(192_000));
+        // Behind the playhead, at 9 600: it plays on, and B holds nothing back.
+        let behind = Some((0, 4_800));
+        push(
+            &mut link,
+            Command::Loop {
+                loads: 1,
+                span: behind,
+            },
+        );
+        renderer.render(&mut out, 3_000);
+        assert_eq!(renderer.core.snapshot().loop_span, behind);
+        assert_eq!(renderer.shared.map.in_effect(3_000).loop_end, None);
     }
 
     #[test]

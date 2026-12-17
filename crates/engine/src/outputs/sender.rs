@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use thread_priority::{set_current_thread_priority, ThreadPriority};
 use timecode::FrameRate;
 
-use crate::timemap::{Anchor, Smoother, TimeMap};
+use crate::timemap::{Anchor, InEffect, Smoother, TimeMap};
 
 /// Which packet goes out at which engine sample, for one track.
 pub(crate) trait Schedule: Send + 'static {
@@ -204,8 +204,8 @@ impl<S: Schedule> Run<S> {
         let mut pending: Option<(u64, S::Packet, bool)> = None;
         // A packet at or past B of a loop, kept until the jump back is published or the loop ends.
         let mut parked: Option<(i64, S::Packet)> = None;
-        // Where the transport was when this generation began.
-        let mut first = 0;
+        // B of the loop the anchors last read played, which the generation never went past.
+        let mut stopped_at: Option<i64> = None;
         let mut watch = SwitchWatch::default();
         let mut switched: Option<(i64, u64)> = None;
         let mut failures = 0;
@@ -237,7 +237,9 @@ impl<S: Schedule> Run<S> {
             };
             // Read ahead by no more than the wait, so the jumps of a loop come one by one.
             let ahead = self.epoch.elapsed() + LOOK;
-            let anchor = feed.map.read_at(ahead.as_nanos() as u64);
+            let InEffect {
+                anchor, loop_end, ..
+            } = feed.map.in_effect(ahead.as_nanos() as u64);
             // Nothing rendered yet, or still the track before this feed's.
             if anchor.at_nanos == 0 || anchor.loads < feed.loads {
                 thread::sleep(IDLE);
@@ -270,18 +272,17 @@ impl<S: Schedule> Run<S> {
                 thread::sleep(IDLE);
                 continue;
             };
-            let loop_end = feed.map.loop_end(anchor.loads).filter(|&b| first < b);
             // Where the transport was heard until this anchor, if it is a break of the same track.
             let before = generation.map(|_| {
                 let heard = smoother.position_at(anchor.at_nanos);
-                loop_end.map_or(heard, |b| heard.min(b))
+                stopped_at.map_or(heard, |b| heard.min(b))
             });
+            stopped_at = loop_end;
             smoother.update(anchor);
             if generation != Some(anchor.generation) {
                 generation = Some(anchor.generation);
                 playing = anchor.playing;
                 let (position, at) = restart(&anchor, &smoother, switched.take());
-                first = position;
                 parked = None;
                 let began = match feed.map.began(anchor.generation) {
                     Some(began) if position == anchor.position => {

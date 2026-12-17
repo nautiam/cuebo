@@ -126,21 +126,20 @@ fn many_jumps_in_a_buffer_and_their_anchors_do_not_allocate() {
     core.apply(Command::Play { seq: 2 });
     for round in 0..3u64 {
         core.render(&mut out);
+        let end = core.snapshot().loop_span.map(|(_, b)| b);
         for wrap in core.wraps() {
-            map.publish(Anchor {
-                position: wrap.position,
-                at_nanos: round * 1_000_000_000 + wrap.frames as u64 * 20_833,
-                playing: true,
-                generation: wrap.generation,
-                loads: 1,
-            });
+            map.publish_in_loop(
+                Anchor {
+                    position: wrap.position,
+                    at_nanos: round * 1_000_000_000 + wrap.frames as u64 * 20_833,
+                    playing: true,
+                    generation: wrap.generation,
+                    loads: 1,
+                },
+                end,
+            );
         }
-        map.set_loop_end(1, core.snapshot().loop_span.map(|(_, b)| b));
-        let _ = (
-            map.read_at(round * 1_000_000_000),
-            map.next_after(0),
-            map.loop_end(1),
-        );
+        let _ = (map.read_at(round * 1_000_000_000), map.in_effect(0));
     }
     assert_eq!(heap_calls() - before, 0);
     assert_eq!(core.wraps().count(), MAX_WRAPS);
@@ -236,16 +235,18 @@ fn the_ltc_of_another_device_follows_jumps_without_allocating() {
             _ => {}
         }
         let at = n * 100_000_000;
-        map.set_loop_end(1, Some(b));
         for k in 0..3 {
             generation += 1;
-            map.publish(Anchor {
-                position: a,
-                at_nanos: at + k * 40_000_000,
-                playing: true,
-                generation,
-                loads: 1,
-            });
+            map.publish_in_loop(
+                Anchor {
+                    position: a,
+                    at_nanos: at + k * 40_000_000,
+                    playing: true,
+                    generation,
+                    loads: 1,
+                },
+                Some(b),
+            );
         }
         renderer.render(&mut out, at + 20_000_000);
     }
