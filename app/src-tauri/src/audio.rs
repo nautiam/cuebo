@@ -50,6 +50,7 @@ pub trait EngineControl: Send + Sync {
     fn set_loop(&self, range: Option<LoopRange>);
     fn take_levels(&self) -> Vec<SlotLevels>;
     fn clear_cache(&self) -> std::io::Result<u64>;
+    fn set_cache_cap(&self, bytes: u64) -> std::io::Result<u64>;
 }
 
 impl EngineControl for Engine {
@@ -127,6 +128,9 @@ impl EngineControl for Engine {
     }
     fn clear_cache(&self) -> std::io::Result<u64> {
         Engine::clear_cache(self)
+    }
+    fn set_cache_cap(&self, bytes: u64) -> std::io::Result<u64> {
+        Engine::set_cache_cap(self, bytes)
     }
 }
 
@@ -1119,6 +1123,13 @@ pub fn apply(host: &AudioHost, before: Option<&Settings>, after: &Settings) {
     if device_changed || own_routes_changed {
         host.route(open.as_ref(), true);
     }
+    // The engine started with the saved cap; a smaller one clears old caches at once.
+    let cap = cache_cap_bytes(after);
+    if before.is_some_and(|before| cache_cap_bytes(before) != cap) {
+        if let Err(error) = engine.set_cache_cap(cap) {
+            eprintln!("Cuebo could not apply the cache cap: {error}");
+        }
+    }
     let levels = levels_of(after);
     if before.map(levels_of) != Some(levels) {
         engine.set_levels(levels);
@@ -1180,11 +1191,15 @@ pub fn stream_config(data_dir: Option<PathBuf>, settings: &Settings) -> StreamCo
     let Some(dir) = data_dir else {
         return StreamConfig::in_memory_only();
     };
-    let gib = settings.audio_output.cache_cap_gb.clamp(1.0, 1024.0);
     StreamConfig {
-        cache_cap_bytes: (gib * f64::from(1u32 << 30)) as u64,
+        cache_cap_bytes: cache_cap_bytes(settings),
         ..StreamConfig::new(dir.join("pcm-cache"))
     }
+}
+
+fn cache_cap_bytes(settings: &Settings) -> u64 {
+    let gib = settings.audio_output.cache_cap_gb.clamp(1.0, 1024.0);
+    (gib * f64::from(1u32 << 30)) as u64
 }
 
 /// Starts the engine, its events going to the window, and applies the saved settings.
@@ -1419,6 +1434,8 @@ mod tests {
         tracks: Mutex<Vec<Vec<TrackSpec>>>,
         ltc_slots: Mutex<Vec<Vec<Option<LtcSlot>>>>,
         loops: Mutex<Vec<Option<LoopRange>>>,
+        cache_caps: Mutex<Vec<u64>>,
+        cap_refused: Mutex<bool>,
     }
 
     impl Fake {
@@ -1535,6 +1552,14 @@ mod tests {
         fn clear_cache(&self) -> std::io::Result<u64> {
             self.call("clear_cache");
             Ok(4096)
+        }
+        fn set_cache_cap(&self, bytes: u64) -> std::io::Result<u64> {
+            self.call("set_cache_cap");
+            lock(&self.cache_caps).push(bytes);
+            if *lock(&self.cap_refused) {
+                return Err(std::io::Error::other("disk gone"));
+            }
+            Ok(0)
         }
     }
 
@@ -2304,6 +2329,31 @@ mod tests {
         louder.audio_output.volume_db = -6.0;
         apply(&host, Some(&settings), &louder);
         assert_eq!(fake.calls()[start..], ["set_levels"]);
+    }
+
+    #[test]
+    fn a_new_cache_cap_goes_to_the_engine_at_once_and_a_refusal_stops_nothing_else() {
+        let (host, fake) = host();
+        fake.open("Desk", 2);
+        let settings = Settings::default();
+        // The engine started with the saved cap.
+        apply(&host, None, &settings);
+        assert!(lock(&fake.cache_caps).is_empty());
+        let mut smaller = settings.clone();
+        smaller.audio_output.cache_cap_gb = 2.5;
+        let start = fake.calls().len();
+        apply(&host, Some(&settings), &smaller);
+        assert_eq!(fake.calls()[start..], ["set_cache_cap"]);
+        assert_eq!(*lock(&fake.cache_caps), [5 << 29]);
+        apply(&host, Some(&smaller), &smaller);
+        assert_eq!(lock(&fake.cache_caps).len(), 1);
+        *lock(&fake.cap_refused) = true;
+        let mut both = smaller.clone();
+        both.audio_output.cache_cap_gb = 64.0;
+        both.audio_output.volume_db = -6.0;
+        let start = fake.calls().len();
+        apply(&host, Some(&smaller), &both);
+        assert_eq!(fake.calls()[start..], ["set_cache_cap", "set_levels"]);
     }
 
     #[test]
