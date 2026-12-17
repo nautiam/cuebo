@@ -271,6 +271,7 @@ class EngineBackend extends MemoryBackend {
     setTracks: () => {},
     setLoop: async () => {},
     sendLoopState: async () => {},
+    sendStatus: async () => {},
     watchMeters: async () => {},
     onMeters: () => () => {},
   };

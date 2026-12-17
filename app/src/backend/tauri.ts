@@ -186,6 +186,7 @@ const engine: AudioPort = {
   setTracks: (tracks) => send("engine_set_tracks", { tracks }),
   setLoop: (range) => call<void>("engine_set_loop", { range }),
   sendLoopState: (state) => call<void>("osc_send_loop_state", { state }),
+  sendStatus: (status) => call<void>("osc_send_status", { status }),
   watchMeters: (on) => call<void>("meter_watch", { on }),
   onMeters: (handler) =>
     subscribe<{ slots: SlotLevels[] }>("meter://levels", ({ slots }) => handler(slots)),

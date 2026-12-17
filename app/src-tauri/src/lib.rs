@@ -75,6 +75,7 @@ pub fn run() {
             audio::network_interfaces,
             audio::osc_set_events,
             audio::osc_send_loop_state,
+            audio::osc_send_status,
             audio::engine_status,
             audio::engine_levels,
             audio::transport_load,

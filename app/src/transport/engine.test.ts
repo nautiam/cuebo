@@ -42,6 +42,7 @@ function fakeAudio() {
     setTracks: () => {},
     setLoop: async () => {},
     sendLoopState: async () => {},
+    sendStatus: async () => {},
     watchMeters: async () => {},
     onMeters: () => () => {},
   };

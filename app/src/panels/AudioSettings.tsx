@@ -95,9 +95,9 @@ export function AudioSettings() {
   const restore = () => {
     const routes = { ...output.routes };
     if (open) delete routes[open.name];
+    void updateSection("audioOutput", { device: null, routes, volumeDb: 0 });
     // A level OSC set and the file does not have yet would win over the restored 0.
     resetLiveVolume();
-    void updateSection("audioOutput", { device: null, routes, volumeDb: 0 });
   };
 
   let line: { text: string; title?: string } | null = null;

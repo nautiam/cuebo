@@ -634,6 +634,15 @@ export interface LoopRange {
   endSeconds: number;
 }
 
+/** What `/cuebo/volume/state`, `/cuebo/transport/state` and `/cuebo/chase/state` say. */
+export interface OscStatusState {
+  /** Playing, whether the user or the incoming timecode started it. */
+  playing: boolean;
+  /** OUT on the 0–255 scale. */
+  volume: number;
+  chasing: boolean;
+}
+
 /** What `/cuebo/abloop/state` says of the loaded track's loop, in seconds of that track. */
 export interface OscLoopState {
   on: boolean;
@@ -726,6 +735,8 @@ export interface AudioPort {
   setLoop(range: LoopRange | null): Promise<void>;
   /** Kept by the shell, which sends it only while Settings > OSC asks for it. */
   sendLoopState(state: OscLoopState): Promise<void>;
+  /** The same; the shell sends only the messages whose value changed. */
+  sendStatus(status: OscStatusState): Promise<void>;
   /** Levels come about 30 times a second while on; off, they stop. */
   watchMeters(on: boolean): Promise<void>;
   onMeters(listener: (slots: SlotLevels[]) => void): () => void;

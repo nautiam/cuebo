@@ -5,6 +5,7 @@ import { newProject } from "./document/defaults";
 import { useDocument } from "./document/store";
 import { initI18n, resolveLanguage } from "./i18n";
 import { initLoopState } from "./osc/loopState";
+import { initStatus } from "./osc/status";
 import { closeDialogs } from "./panels/ui";
 import { createBackups } from "./project/backup";
 import { createLifecycle, type Lifecycle } from "./project/lifecycle";
@@ -71,6 +72,7 @@ export async function boot(
   const stopShowMode = initShowMode(transport);
   const stopLoops = initLoops(transport, backend.audio);
   const stopLoopState = initLoopState(transport, backend.audio);
+  const stopStatus = initStatus(transport, backend.audio);
   stopPrevious = () => {
     stopLifecycle();
     stopBackups();
@@ -78,6 +80,7 @@ export async function boot(
     stopShowMode();
     stopLoops();
     stopLoopState();
+    stopStatus();
   };
   return { backend, lifecycle, backups, transport };
 }
