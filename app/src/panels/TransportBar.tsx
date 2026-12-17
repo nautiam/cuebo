@@ -37,6 +37,7 @@ import {
   useLiveVolume,
 } from "../transport/volume";
 import { defaultRouting, routingFor } from "./AudioSettings";
+import { mediaProblemText } from "./mediaProblemText";
 import { useTimecodeInProblem } from "./timecodeInText";
 import "./transport.css";
 import { useUi } from "./ui";
@@ -296,13 +297,15 @@ function EngineNotice({ engine }: { engine: TransportState["engine"] }) {
   // device and saying so): only a reported problem is told.
   else if (engine === "none" && problem) key = NOTICES[problem.code];
   if (!key) return null;
+  // Said on the bar, not only in the tooltip: the operator needs the remedy at once.
+  const text = key === NOTICES.media && problem ? mediaProblemText(problem.message, t) : t(key);
   return (
     <span
       className="transport-notice"
       data-testid="transport-notice"
       title={engine === "mock" ? undefined : (problem?.message ?? undefined)}
     >
-      {t(key)}
+      {text}
     </span>
   );
 }

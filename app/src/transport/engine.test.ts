@@ -45,7 +45,7 @@ function fakeAudio() {
     sendStatus: async () => {},
     watchMeters: async () => {},
     onMeters: () => () => {},
-    clearCache: async () => 0,
+    clearCache: async () => ({ removedBytes: 0, keptBytes: 0, failed: null }),
   };
   const lastSeq = () => {
     const last = sent
