@@ -201,6 +201,11 @@ pub enum EndAction {
 /// Tracks one command can hand back: a `Load` replaces the current track and the next.
 pub type Replaced = [Option<Arc<LoadedTrack>>; 2];
 
+/// The longest delay slot 1 takes on so that slots 2 and 3 can play its music in time.
+pub const MAX_OUTPUT_DELAY_MS: u32 = 500;
+/// One tap for each LTC slot.
+pub const MAX_TAPS: usize = 2;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
     Stopped,

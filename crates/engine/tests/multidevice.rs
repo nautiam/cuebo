@@ -1443,7 +1443,7 @@ fn follow_timed(setup: FollowSetup, seconds: f64, mut timed: impl FnMut(Duration
             holed |= hole;
             if !hole {
                 let heard = source.heard_ns(first as f64) + source_jitter.next() * source.jitter_ns;
-                tap.write(&block, &block, first as i64, heard as u64);
+                tap.write(&block, &block, first as i64, heard as u64, 0);
             }
             s += 1;
         } else {

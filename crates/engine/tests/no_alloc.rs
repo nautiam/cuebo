@@ -494,6 +494,7 @@ fn follow_without_the_heap(own_rate: u32, mode: FollowMode) -> usize {
                     &source,
                     (s * 512) as i64,
                     (source_at + 30e6) as u64,
+                    0,
                 );
             }
             s += 1;

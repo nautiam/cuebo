@@ -3,6 +3,8 @@
 //! its own clock. Not yet called by the engine.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 use ringbuf::traits::{Consumer, Observer, Producer, Split};
 use ringbuf::{HeapCons, HeapProd, HeapRb};
@@ -12,10 +14,11 @@ use rubato::{
     Slip, WindowFunction,
 };
 
+use crate::core::MAX_TAPS;
 use crate::timemap::{Anchor, Smoother};
 
-/// Blocks of slot 1 the ring keeps marks for.
-const MARKS: usize = 1024;
+/// Slot 1's short callbacks are merged into marks this long, so the marks cannot run out.
+const MERGED_FRAMES: usize = 32;
 /// A timestamp this far off its line is a jump (an xrun), not jitter. Smaller than an LTC
 /// slot's: the smoother would take seconds to walk off a step, and the pitch with it.
 const CLOCK_JUMP_NANOS: f64 = 5e6;
@@ -64,30 +67,65 @@ struct Mark {
     first: i64,
     frames: usize,
     heard_at: u64,
+    line: u64,
 }
 
 /// Slot 1's half.
 pub struct FollowTap {
     frames: HeapProd<[f32; 2]>,
     marks: HeapProd<Mark>,
+    /// Short writes gather here until they make a mark of `MERGED_FRAMES`.
+    pending: Option<Mark>,
+    nanos_per_frame: f64,
+    dropped: Arc<AtomicU64>,
 }
 
 impl FollowTap {
+    /// Frames skipped because the ring was full: the follower is too far ahead, not behind.
+    pub fn dropped_frames(&self) -> Arc<AtomicU64> {
+        self.dropped.clone()
+    }
+
     /// One block as slot 1 plays it. Never allocates; a block that does not fit is skipped
     /// whole, and the follower sees a hole.
-    pub fn write(&mut self, left: &[f32], right: &[f32], first: i64, heard_at: u64) {
+    /// `line` changes when slot 1's heard time steps on purpose (a new delay): the follower
+    /// starts again on it without counting a restart.
+    pub fn write(&mut self, left: &[f32], right: &[f32], first: i64, heard_at: u64, line: u64) {
         let frames = left.len().min(right.len());
-        if frames == 0 || self.frames.vacant_len() < frames || self.marks.is_full() {
+        if frames == 0 {
             return;
+        }
+        let joins = self.pending.is_some_and(|mark| {
+            let due = mark.heard_at as f64 + mark.frames as f64 * self.nanos_per_frame;
+            mark.line == line
+                && mark.first + mark.frames as i64 == first
+                && mark.frames < MERGED_FRAMES
+                && (heard_at as f64 - due).abs() <= CLOCK_JUMP_NANOS
+        });
+        let marks_full = !joins && self.pending.is_some() && self.marks.is_full();
+        if marks_full || self.frames.vacant_len() < frames {
+            self.dropped.fetch_add(frames as u64, Ordering::Relaxed);
+            return;
+        }
+        if !joins {
+            if let Some(mark) = self.pending.take() {
+                let _ = self.marks.try_push(mark);
+            }
         }
         for (l, r) in left.iter().zip(right) {
             let _ = self.frames.try_push([*l, *r]);
         }
-        let _ = self.marks.try_push(Mark {
+        let mark = self.pending.get_or_insert(Mark {
             first,
-            frames,
+            frames: 0,
             heard_at,
+            line,
         });
+        mark.frames += frames;
+        if mark.frames >= MERGED_FRAMES && !self.marks.is_full() {
+            let _ = self.marks.try_push(*mark);
+            self.pending = None;
+        }
     }
 }
 
@@ -147,6 +185,16 @@ struct Lock {
 pub struct Follower {
     frames: HeapCons<[f32; 2]>,
     marks: HeapCons<Mark>,
+    mark_room: usize,
+    line: u64,
+    /// Slot 1's sample after the newest in the ring.
+    newest: Option<i64>,
+    lead: Option<f64>,
+    restarts: u64,
+    /// Set by `set_delay`: the jump it makes is no restart.
+    deliberate: bool,
+    music_on: bool,
+    music_gain: f32,
     /// Runs of consecutive frames in the ring, oldest first; a gap between two is a hole.
     runs: VecDeque<Mark>,
     /// Frames of the oldest run already taken.
@@ -204,12 +252,21 @@ pub fn follow(config: FollowConfig) -> (FollowTap, Follower) {
     };
     let input_max = resampler.input_frames_max();
     let (frames, frames_out) = HeapRb::new(config.ring_frames.max(1)).split();
-    let (marks, marks_out) = HeapRb::new(MARKS).split();
+    let mark_room = config.ring_frames / MERGED_FRAMES + 64;
+    let (marks, marks_out) = HeapRb::new(mark_room).split();
     let fade = (FADE_SECONDS * f64::from(own_rate)).max(1.0);
     let follower = Follower {
         frames: frames_out,
         marks: marks_out,
-        runs: VecDeque::with_capacity(MARKS),
+        mark_room,
+        line: 0,
+        newest: None,
+        lead: None,
+        restarts: 0,
+        deliberate: false,
+        music_on: true,
+        music_gain: 1.0,
+        runs: VecDeque::with_capacity(mark_room),
         taken: 0,
         next_input: 0,
         source: Clock::new(source_rate),
@@ -230,10 +287,18 @@ pub fn follow(config: FollowConfig) -> (FollowTap, Follower) {
         output: vec![vec![0.0; max_block]; 2],
         last_error: 0.0,
     };
-    (FollowTap { frames, marks }, follower)
+    let tap = FollowTap {
+        frames,
+        marks,
+        pending: None,
+        nanos_per_frame: 1e9 / f64::from(source_rate),
+        dropped: Arc::default(),
+    };
+    (tap, follower)
 }
 
 const SINC_LEN: usize = 128;
+const ASYNC_LAG_FRAMES: f64 = (SINC_LEN / 2 - 1) as f64;
 
 fn sinc_parameters() -> SincInterpolationParameters {
     SincInterpolationParameters {
@@ -252,8 +317,9 @@ impl Follower {
         let frames = left.len().min(right.len());
         left.fill(0.0);
         right.fill(0.0);
-        let source_broke = self.take_marks();
+        let (source_broke, new_line) = self.take_marks();
         let own_broke = self.own.update(first, heard_at);
+        let deliberate = std::mem::take(&mut self.deliberate) || new_line;
         if !self.source.known() || frames == 0 {
             return;
         }
@@ -263,7 +329,12 @@ impl Follower {
         match &mut self.lock {
             Some(lock) => {
                 self.last_error = wanted - lock.position;
-                if broke || self.last_error.abs() > self.jump_frames {
+                let jumped = self.last_error.abs() > self.jump_frames;
+                if (broke || jumped || deliberate) && !lock.fading_out {
+                    let own = own_broke || (jumped && !source_broke && !deliberate);
+                    self.restarts += u64::from(own);
+                }
+                if broke || jumped || deliberate {
                     lock.fading_out = true;
                     lock.jumped = true;
                 }
@@ -298,6 +369,20 @@ impl Follower {
         if let Some(coast) = &mut self.coast {
             *coast += (frames - done) as f64 * rate;
         }
+        let target = if self.music_on { 1.0 } else { 0.0 };
+        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+            self.music_gain = if (target - self.music_gain).abs() <= self.fade_step {
+                target
+            } else {
+                self.music_gain + self.fade_step.copysign(target - self.music_gain)
+            };
+            *l *= self.music_gain;
+            *r *= self.music_gain;
+        }
+        let end = self.own.smoother.nanos_at(first + frames as i64) as f64 - self.delay_nanos;
+        let needed =
+            self.source.smoother.exact_position_at(end.max(0.0) as u64) + self.lag_frames();
+        self.lead = self.newest.map(|newest| newest as f64 - needed);
     }
 
     /// After a jump the loop opens wide again to pull in on the new line; the ratio stays.
@@ -306,6 +391,28 @@ impl Follower {
         if let Some((_, played)) = &mut self.learned {
             *played = 0;
         }
+    }
+
+    /// Slot 1's frames in the ring past the last one this callback needed. Negative when the
+    /// ring does not have them yet; None before slot 1's clock is known.
+    pub fn lead_frames(&self) -> Option<f64> {
+        self.lead
+    }
+
+    /// Starts after a hole, a jump or a break of its own clock or ring; not slot 1's, not a line.
+    pub fn restarts(&self) -> u64 {
+        self.restarts
+    }
+
+    /// Off fades the music out; the follower keeps tracking slot 1.
+    pub fn set_gain(&mut self, on: bool) {
+        self.music_on = on;
+    }
+
+    /// Heard this much later than slot 1 from now on: a jump, not a restart.
+    pub fn set_delay(&mut self, delay_nanos: i64) {
+        self.delay_nanos = delay_nanos as f64;
+        self.deliberate = true;
     }
 
     pub fn mode(&self) -> FollowMode {
@@ -322,10 +429,19 @@ impl Follower {
         self.lock.map(|lock| 1.0 / lock.rate)
     }
 
-    fn take_marks(&mut self) -> bool {
-        let mut broke = false;
+    /// Whether slot 1's clock broke, and whether a new line began.
+    fn take_marks(&mut self) -> (bool, bool) {
+        let (mut broke, mut new_line) = (false, false);
         while let Some(mark) = self.marks.try_pop() {
+            if mark.line != self.line {
+                self.line = mark.line;
+                // A new generation of the smoother: the line starts again from this mark.
+                self.source.breaks += 1;
+                new_line = true;
+            }
             broke |= self.source.update(mark.first, mark.heard_at);
+            let end = mark.first + mark.frames as i64;
+            self.newest = Some(self.newest.map_or(end, |newest| newest.max(end)));
             match self.runs.back_mut() {
                 Some(run) if run.first + run.frames as i64 == mark.first => {
                     run.frames += mark.frames
@@ -333,7 +449,7 @@ impl Follower {
                 _ => {
                     // Room for as many runs as marks: past that the oldest goes, so the deque
                     // never grows.
-                    if self.runs.len() == MARKS {
+                    if self.runs.len() == self.mark_room {
                         let left = self.front().map_or(0, |(_, left)| left);
                         self.frames.skip(left);
                         self.take(left);
@@ -342,7 +458,7 @@ impl Follower {
                 }
             }
         }
-        broke
+        (broke && !new_line, new_line)
     }
 
     /// Slot 1's sample at the front of the ring, and how many follow it before a hole.
@@ -412,7 +528,7 @@ impl Follower {
     /// tone test: `output_delay()` is a frame more, and rounded to output frames.
     fn lag_frames(&self) -> f64 {
         match self.mode {
-            FollowMode::Async => (SINC_LEN / 2 - 1) as f64,
+            FollowMode::Async => ASYNC_LAG_FRAMES,
             FollowMode::Slip => 0.0,
         }
     }
@@ -473,6 +589,9 @@ impl Follower {
         // The ring ran dry or reached a hole: the output made of what it had fades out, and
         // the follower starts again where it should be once there is more.
         let valid = if short {
+            if !lock.fading_out {
+                self.restarts += 1;
+            }
             lock.fading_out = true;
             let missing = ((needed - read) as f64 / lock.rate).ceil() as usize;
             frames.saturating_sub(missing)
@@ -538,12 +657,360 @@ fn steer(lock: &mut Lock, error: f64, frames: usize, own_rate: f64, nominal: f64
         (lock.learned + 2.0 * DAMPING * omega / own_rate * lock.smoothed_error).clamp(low, high);
 }
 
+/// What a music slot asks of slot 1's output delay.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Need {
+    Off,
+    /// Not measured yet: the delay is not lowered on its account.
+    Unknown,
+    /// The delay it needs, in slot 1's frames, before the margin.
+    Frames(f64),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DelayPlan {
+    pub frames: usize,
+    pub behind: [bool; MAX_TAPS],
+}
+
+/// The delay for the slots that fit under `max`; the others are behind. Stopped, it moves
+/// either way past `hysteresis`; in a drained pause it only rises.
+pub(crate) fn plan_output_delay(
+    current: usize,
+    needs: &[Need; MAX_TAPS],
+    margin: usize,
+    max: usize,
+    hysteresis: usize,
+    stopped: bool,
+) -> DelayPlan {
+    if needs.iter().all(|need| *need == Need::Off) {
+        return DelayPlan {
+            frames: 0,
+            behind: [false; MAX_TAPS],
+        };
+    }
+    let mut behind = [false; MAX_TAPS];
+    let mut wanted = 0;
+    for (need, behind) in needs.iter().zip(&mut behind) {
+        if let Need::Frames(frames) = *need {
+            let frames = frames.max(0.0).ceil() as usize + margin;
+            if frames > max {
+                *behind = true;
+            } else {
+                wanted = wanted.max(frames);
+            }
+        }
+    }
+    if needs.contains(&Need::Unknown) {
+        wanted = wanted.max(current);
+    }
+    let moves = if stopped {
+        wanted.abs_diff(current) > hysteresis
+    } else {
+        wanted > current
+    };
+    DelayPlan {
+        frames: if moves { wanted } else { current },
+        behind,
+    }
+}
+
+/// A slot's need from the latencies its devices report, in slot 1's frames at `rate`.
+pub(crate) fn first_need(
+    latency_1: u64,
+    latency_k: u64,
+    block_k: usize,
+    own_rate: u32,
+    delay_nanos: i64,
+    rate: u32,
+) -> f64 {
+    let block = block_k as f64 * 1e9 / f64::from(own_rate.max(1));
+    let nanos = latency_k as f64 + block - latency_1 as f64 - delay_nanos as f64;
+    nanos * f64::from(rate) / 1e9 + ASYNC_LAG_FRAMES
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::Ordering;
 
     const RATE: u32 = 48_000;
     const BLOCK: usize = 256;
+
+    const MARGIN: usize = 1_000;
+    const MAX: usize = 24_000;
+    const HYSTERESIS: usize = 240;
+
+    fn plan(current: usize, needs: [Need; MAX_TAPS], stopped: bool) -> DelayPlan {
+        plan_output_delay(current, &needs, MARGIN, MAX, HYSTERESIS, stopped)
+    }
+
+    /// Calls `write` for each of slot 1's callbacks and `render` for each of the other
+    /// device's, in the order of their times: `(first sample, callback time in ns)`.
+    fn drive(
+        seconds: f64,
+        source: (u32, usize, f64),
+        own: (u32, usize),
+        mut write: impl FnMut(i64, f64),
+        mut render: impl FnMut(i64, f64),
+    ) {
+        let (source_rate, source_block, ppm) = source;
+        let (own_rate, own_block) = own;
+        let (mut s, mut o) = (0u64, 0u64);
+        loop {
+            let source_at = (s * source_block as u64) as f64 * 1e9
+                / (f64::from(source_rate) * (1.0 + ppm * 1e-6));
+            let own_at = (o * own_block as u64) as f64 * 1e9 / f64::from(own_rate) + 0.37e6;
+            if source_at.min(own_at) > seconds * 1e9 {
+                return;
+            }
+            if source_at <= own_at {
+                write((s * source_block as u64) as i64, source_at);
+                s += 1;
+            } else {
+                render((o * own_block as u64) as i64, own_at);
+                o += 1;
+            }
+        }
+    }
+
+    fn config(source_rate: u32, ring_frames: usize) -> FollowConfig {
+        FollowConfig {
+            source_rate,
+            own_rate: RATE,
+            max_block: 512,
+            ring_frames,
+            delay_nanos: 0,
+            mode: FollowMode::Async,
+        }
+    }
+
+    /// Slot 1 heard `latency` after its callback (and `shift(t)` more); the other device 12 ms.
+    fn followed(
+        source: (u32, usize, f64),
+        seconds: f64,
+        latency: f64,
+        shift: impl Fn(f64) -> (f64, u64),
+        mut each: impl FnMut(&Follower, f64),
+    ) -> Follower {
+        let (mut tap, mut follower) = follow(config(source.0, 1 << 16));
+        let block = vec![0.25f32; source.1];
+        let (mut left, mut right) = (vec![0.0; 256], vec![0.0; 256]);
+        drive(
+            seconds,
+            source,
+            (RATE, 256),
+            |first, at| {
+                let (by, line) = shift(at);
+                tap.write(&block, &block, first, (at + latency + by) as u64, line);
+            },
+            |first, at| {
+                follower.render(&mut left, &mut right, first, (at + 12e6) as u64);
+                each(&follower, at);
+            },
+        );
+        follower
+    }
+
+    #[test]
+    fn a_full_ring_counts_what_it_drops() {
+        let (mut tap, _follower) = follow(config(RATE, 1_024));
+        let block = vec![0.0; 512];
+        for n in 0..4 {
+            tap.write(&block, &block, n * 512, n as u64 * 10_666_667, 0);
+        }
+        assert_eq!(tap.dropped_frames().load(Ordering::Relaxed), 1_024);
+    }
+
+    #[test]
+    fn small_slot_1_blocks_do_not_run_out_of_marks() {
+        for (rate, block) in [(48_000u32, 64usize), (192_000, 16)] {
+            let ring = 2 * rate as usize;
+            let (mut tap, mut follower) = follow(config(rate, ring));
+            let frames = vec![0.0; block];
+            let mut jitter = 1u64;
+            for n in 0..ring / block {
+                jitter = jitter
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1);
+                let wobble = (jitter >> 33) as f64 / f64::from(u32::MAX >> 1) * 2e6 - 1e6;
+                let heard = (n * block) as f64 * 1e9 / f64::from(rate) + 20e6 + wobble;
+                tap.write(&frames, &frames, (n * block) as i64, heard as u64, 0);
+            }
+            assert_eq!(tap.dropped_frames().load(Ordering::Relaxed), 0, "{rate}");
+            let mut seen = 0;
+            while let Some(mark) = follower.marks.try_pop() {
+                assert!(
+                    mark.frames <= MERGED_FRAMES + block,
+                    "{rate}: {}",
+                    mark.frames
+                );
+                assert_eq!(mark.first as usize, seen);
+                seen += mark.frames;
+            }
+            assert!(ring - seen < MERGED_FRAMES, "{rate}: {seen}");
+        }
+    }
+
+    #[test]
+    fn the_clock_sees_slot_1_drift_through_merged_marks() {
+        let follower = followed((RATE, 16, 50.0), 40.0, 30e6, |_| (0.0, 0), |_, _| {});
+        let ratio = follower.ratio().expect("locked");
+        assert!((ratio * (1.0 + 50e-6) - 1.0).abs() < 5e-6, "{ratio}");
+    }
+
+    #[test]
+    fn a_new_line_starts_the_follower_without_a_restart() {
+        // D rises by 3 ms at 10 s: under the jump threshold, so only the line tells.
+        let mut error_after = 0.0f64;
+        let follower = followed(
+            (RATE, 256, 0.0),
+            14.0,
+            30e6,
+            |at| if at >= 10e9 { (3e6, 1) } else { (0.0, 0) },
+            |follower, at| {
+                if at > 11e9 {
+                    error_after = error_after.max(follower.phase_error().abs());
+                }
+            },
+        );
+        assert!(error_after < 2.0, "{error_after}");
+        assert_eq!(follower.restarts(), 0);
+    }
+
+    #[test]
+    fn a_slot_1_break_is_not_a_restart_of_the_follower() {
+        let xruns = |at: f64| {
+            let jumps = [10e9, 10.3e9, 10.6e9].iter().filter(|&&t| at >= t).count();
+            (jumps as f64 * 10e6, 0)
+        };
+        assert_eq!(
+            followed((RATE, 256, 0.0), 14.0, 30e6, xruns, |_, _| {}).restarts(),
+            0
+        );
+    }
+
+    #[test]
+    fn the_lead_grows_by_what_slot_1_renders_early() {
+        let lead = |latency: f64| {
+            let mut least = f64::MAX;
+            followed(
+                (RATE, 256, 0.0),
+                6.0,
+                latency,
+                |_| (0.0, 0),
+                |follower, at| {
+                    if at > 3e9 {
+                        least = least.min(follower.lead_frames().expect("known"));
+                    }
+                },
+            );
+            least
+        };
+        let (now, early) = (lead(30e6), lead(40e6));
+        assert!((early - now - 480.0).abs() <= 256.0, "{now} {early}");
+    }
+
+    #[test]
+    fn a_muted_follower_is_silent_and_keeps_its_lead() {
+        let (mut tap, mut follower) = follow(config(RATE, 1 << 16));
+        let block = vec![0.25f32; 256];
+        let (mut left, mut right) = (vec![0.0; 256], vec![0.0; 256]);
+        let mut loud_after = 0.0f32;
+        drive(
+            6.0,
+            (RATE, 256, 0.0),
+            (RATE, 256),
+            |first, at| {
+                tap.write(&block, &block, first, (at + 30e6) as u64, 0);
+            },
+            |first, at| {
+                if at > 3e9 {
+                    follower.set_gain(false);
+                }
+                follower.render(&mut left, &mut right, first, (at + 12e6) as u64);
+                if at > 3.1e9 {
+                    loud_after = loud_after.max(left.iter().fold(0.0, |m, v| m.max(v.abs())));
+                    assert!(follower.lead_frames().is_some());
+                }
+            },
+        );
+        assert_eq!(loud_after, 0.0);
+        assert!(follower.ratio().is_some());
+    }
+
+    #[test]
+    fn plan_output_delay_raises_a_short_slot_to_the_margin() {
+        let raised = plan(0, [Need::Frames(2_000.0), Need::Off], true);
+        assert_eq!(
+            raised,
+            DelayPlan {
+                frames: 3_000,
+                behind: [false; 2]
+            }
+        );
+    }
+
+    #[test]
+    fn plan_output_delay_lowers_past_the_hysteresis_only_when_stopped() {
+        let needs = [Need::Frames(2_000.0), Need::Off];
+        assert_eq!(plan(3_200, needs, true).frames, 3_200);
+        assert_eq!(plan(3_300, needs, true).frames, 3_000);
+        assert_eq!(plan(3_300, needs, false).frames, 3_300);
+        assert_eq!(plan(2_990, needs, false).frames, 3_000);
+    }
+
+    #[test]
+    fn plan_output_delay_is_zero_with_no_music_slot() {
+        assert_eq!(plan(5_000, [Need::Off, Need::Off], true).frames, 0);
+    }
+
+    #[test]
+    fn plan_output_delay_keeps_the_delay_for_a_slot_not_measured_yet() {
+        assert_eq!(plan(5_000, [Need::Unknown, Need::Off], true).frames, 5_000);
+        let needs = [Need::Unknown, Need::Frames(8_000.0)];
+        assert_eq!(plan(5_000, needs, true).frames, 9_000);
+    }
+
+    #[test]
+    fn plan_output_delay_puts_behind_a_slot_past_the_most_and_fits_the_other() {
+        let needs = [Need::Frames(28_800.0), Need::Frames(960.0)];
+        assert_eq!(
+            plan(0, needs, true),
+            DelayPlan {
+                frames: 1_960,
+                behind: [true, false]
+            }
+        );
+    }
+
+    #[test]
+    fn plan_output_delay_has_no_negative_delay() {
+        assert_eq!(
+            plan(0, [Need::Frames(-3_000.0), Need::Off], true).frames,
+            MARGIN
+        );
+    }
+
+    #[test]
+    fn a_measured_need_settles_at_a_lead_of_the_margin() {
+        // A slot measured with `least_lead` to spare at delay D needs D − least_lead.
+        let (d, least_lead) = (5_000.0, 1_500.0);
+        let next = plan(5_000, [Need::Frames(d - least_lead), Need::Off], true).frames;
+        assert_eq!(next as f64 - (d - least_lead), MARGIN as f64);
+    }
+
+    #[test]
+    fn first_need_follows_the_reported_latencies() {
+        // Slot 2 at 44.1 kHz, 40 ms late with a 441-frame block; slot 1 10 ms late, at 48 kHz.
+        let need = first_need(10_000_000, 40_000_000, 441, 44_100, 0, 48_000);
+        let expected = (0.040 + 0.010 - 0.010) * 48_000.0 + 63.0;
+        assert!((need - expected).abs() < 0.5, "{need} {expected}");
+        let later = first_need(10_000_000, 40_000_000, 441, 44_100, 5_000_000, 48_000);
+        assert!((need - later - 240.0).abs() < 0.5, "{later}");
+        let earlier = first_need(10_000_000, 40_000_000, 441, 44_100, -5_000_000, 48_000);
+        assert!((earlier - need - 240.0).abs() < 0.5, "{earlier}");
+    }
 
     fn heard(sample: usize) -> u64 {
         (sample as f64 * 1e9 / f64::from(RATE) + 10e6).round() as u64
@@ -566,7 +1033,7 @@ mod tests {
             while written < (callback + 4) * BLOCK {
                 let block: Vec<f32> = (written..written + BLOCK).map(|n| n as f32).collect();
                 if written != 100 * BLOCK {
-                    tap.write(&block, &block, written as i64, heard(written));
+                    tap.write(&block, &block, written as i64, heard(written), 0);
                 }
                 written += BLOCK;
             }
