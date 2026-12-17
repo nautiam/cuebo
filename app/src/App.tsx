@@ -9,6 +9,8 @@ import { ExportDialog } from "./panels/ExportDialog";
 import { GoToCueDialog } from "./panels/GoToCueDialog";
 import { ImportDialog } from "./panels/ImportDialog";
 import { LowerPanel, PanelDivider, shareStyle } from "./panels/LowerPanel";
+import { LtcAskDialog } from "./panels/LtcAskDialog";
+import { LtcDialog } from "./panels/LtcDialog";
 import { ProjectMenu } from "./panels/ProjectMenu";
 import { RelinkDialog } from "./panels/RelinkDialog";
 import { SettingsDialog } from "./panels/SettingsDialog";
@@ -112,6 +114,8 @@ export function App({ services }: { services: Services }) {
       <SaveTemplateDialog />
       <LoadTemplateDialog />
       <SettingsDialog />
+      <LtcAskDialog />
+      <LtcDialog />
       <UnsavedDialog />
       <ShowModeDialog />
     </ServicesProvider>

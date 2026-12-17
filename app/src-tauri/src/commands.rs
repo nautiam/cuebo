@@ -1,12 +1,16 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use cuebo_exchange::{ExchangeError, Table};
-use cuebo_media::{MediaError, MediaInfo, Peaks};
+use cuebo_media::{LtcHint, LtcReport, MediaError, MediaInfo, Peaks};
 use cuebo_project::{MediaStatus, Project, ProjectError, TemplateType};
 use serde::Serialize;
 use tauri::ipc::Response;
 use tauri::{AppHandle, Manager, State};
+use timecode::ltc::scan::{suggest_offset, MeasuredRate};
+use timecode::FrameRate;
 
 use crate::audio::AudioHost;
 use crate::settings::{self, Settings};
@@ -131,10 +135,15 @@ fn open(path: &str, backup_dir: Option<&Path>) -> Result<OpenedProject, CommandE
     })
 }
 
+const NO_HINT: u16 = u16::MAX;
+const HINT_TAIL_BYTES: usize = 15;
+
 /// Little-endian: u32 sample rate, u32 channels, u64 frames, u32 frames per bucket,
-/// u32 bucket count, then that many f32 minima, then that many f32 maxima.
-fn analysis_bytes(info: &MediaInfo, peaks: &Peaks) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(24 + peaks.min.len() * 8);
+/// u32 bucket count, then that many f32 minima, then that many f32 maxima. Then the LTC hint:
+/// u16 channel (0xFFFF for none), u64 frame of the timecode at sample 0 (0 at a rate Cuebo lacks),
+/// u8 rate (0 other, 1 = 24, 2 = 25, 3 = 29.97 DF, 4 = 30), u32 measured fps × 1000.
+fn analysis_bytes(info: &MediaInfo, peaks: &Peaks, hint: Option<&LtcHint>) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(24 + peaks.min.len() * 8 + HINT_TAIL_BYTES);
     bytes.extend_from_slice(&info.sample_rate.to_le_bytes());
     bytes.extend_from_slice(&u32::from(info.channels).to_le_bytes());
     bytes.extend_from_slice(&info.frames.to_le_bytes());
@@ -143,7 +152,135 @@ fn analysis_bytes(info: &MediaInfo, peaks: &Peaks) -> Vec<u8> {
     for value in peaks.min.iter().chain(&peaks.max) {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
+    let (channel, frame, rate, fps_milli) = match hint {
+        None => (NO_HINT, 0, 0, 0),
+        Some(hint) => {
+            let frame = hint.at_sample_zero.unwrap_or(0);
+            (hint.channel, frame, rate_code(hint.rate), hint.fps_milli)
+        }
+    };
+    bytes.extend_from_slice(&channel.to_le_bytes());
+    bytes.extend_from_slice(&frame.to_le_bytes());
+    bytes.push(rate);
+    bytes.extend_from_slice(&fps_milli.to_le_bytes());
     bytes
+}
+
+fn rate_code(rate: MeasuredRate) -> u8 {
+    match rate {
+        MeasuredRate::Known(FrameRate::F24) => 1,
+        MeasuredRate::Known(FrameRate::F25) => 2,
+        MeasuredRate::Known(FrameRate::F2997Df) => 3,
+        MeasuredRate::Known(FrameRate::F30) => 4,
+        MeasuredRate::Other { .. } => 0,
+    }
+}
+
+/// The labels of the project file.
+fn rate_label(rate: FrameRate) -> &'static str {
+    match rate {
+        FrameRate::F24 => "24",
+        FrameRate::F25 => "25",
+        FrameRate::F2997Df => "29.97",
+        FrameRate::F30 => "30",
+    }
+}
+
+const MAX_SENT_RUNS: usize = 64;
+
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LtcReportDto {
+    sample_rate: u32,
+    channels: u16,
+    complete: bool,
+    found: Vec<FoundLtcDto>,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FoundLtcDto {
+    channel: u16,
+    /// None at a rate Cuebo does not have.
+    rate: Option<&'static str>,
+    measured_fps: f64,
+    drop_frame: bool,
+    frames: u64,
+    /// Also set when only the first `MAX_SENT_RUNS` runs are sent.
+    truncated: bool,
+    runs: Vec<LtcRunDto>,
+    suggestion: Option<SuggestionDto>,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LtcRunDto {
+    start_sample: u64,
+    timecode: String,
+    frames: u64,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SuggestionDto {
+    offset_frames: u64,
+    phase_samples: i32,
+    consistent: bool,
+    jumps: Vec<u64>,
+}
+
+fn report_dto(report: &LtcReport) -> LtcReportDto {
+    let sample_rate = report.info.sample_rate;
+    let found = report
+        .channels
+        .iter()
+        .map(|found| {
+            let (rate, drop_frame) = match found.rate {
+                MeasuredRate::Known(rate) => (Some(rate), rate.is_drop_frame()),
+                MeasuredRate::Other { drop_frame, .. } => (None, drop_frame),
+            };
+            FoundLtcDto {
+                channel: found.channel,
+                rate: rate.map(rate_label),
+                measured_fps: f64::from(found.fps_milli) / 1000.0,
+                drop_frame,
+                frames: found.frames,
+                truncated: found.truncated || found.runs.len() > MAX_SENT_RUNS,
+                runs: found
+                    .runs
+                    .iter()
+                    .take(MAX_SENT_RUNS)
+                    .map(|run| {
+                        let tc = run.first;
+                        let mark = if run.drop_frame { ';' } else { ':' };
+                        LtcRunDto {
+                            start_sample: run.start_sample,
+                            timecode: format!(
+                                "{:02}:{:02}:{:02}{mark}{:02}",
+                                tc.hours, tc.minutes, tc.seconds, tc.frames
+                            ),
+                            frames: run.frames,
+                        }
+                    })
+                    .collect(),
+                suggestion: rate.map(|rate| {
+                    let offset = suggest_offset(found, sample_rate, rate);
+                    SuggestionDto {
+                        offset_frames: offset.offset_frames,
+                        phase_samples: offset.phase_samples,
+                        consistent: offset.consistent,
+                        jumps: offset.jumps,
+                    }
+                }),
+            }
+        })
+        .collect();
+    LtcReportDto {
+        sample_rate,
+        channels: report.info.channels,
+        complete: report.complete,
+        found,
+    }
 }
 
 pub(crate) fn config_dir(app: &AppHandle) -> Result<std::path::PathBuf, CommandError> {
@@ -212,15 +349,80 @@ pub fn project_save(path: String, project: Project, create_new: bool) -> Result<
 }
 
 #[tauri::command]
-pub async fn media_analyze(path: String) -> Result<Response, CommandError> {
+pub async fn media_analyze(
+    path: String,
+    exclude_channels: Option<Vec<u16>>,
+) -> Result<Response, CommandError> {
     let analysis = tauri::async_runtime::spawn_blocking(move || {
         let cancel = AtomicBool::new(false);
-        cuebo_media::analyze(Path::new(&path), &cancel)
+        let exclude = exclude_channels.unwrap_or_default();
+        cuebo_media::analyze(Path::new(&path), &exclude, &cancel)
     })
     .await
     .map_err(|error| CommandError::new("decode", error))?;
-    let (info, peaks) = analysis?;
-    Ok(Response::new(analysis_bytes(&info, &peaks)))
+    let (info, peaks, hint) = analysis?;
+    Ok(Response::new(analysis_bytes(&info, &peaks, hint.as_ref())))
+}
+
+/// Past this many flags, those of cancelled scans are dropped.
+const MAX_LTC_SCAN_FLAGS: usize = 64;
+
+/// Cancel flags of LTC scans, by the id the interface gave each.
+#[derive(Default)]
+pub struct LtcScans(Mutex<HashMap<u32, Arc<AtomicBool>>>);
+
+impl LtcScans {
+    fn map(&self) -> std::sync::MutexGuard<'_, HashMap<u32, Arc<AtomicBool>>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    // A cancel may come before its scan has begun, so either side makes the flag.
+    fn flag(&self, id: u32) -> Arc<AtomicBool> {
+        let mut map = self.map();
+        if map.len() >= MAX_LTC_SCAN_FLAGS {
+            map.retain(|_, flag| !flag.load(Ordering::Relaxed));
+        }
+        map.entry(id).or_default().clone()
+    }
+
+    fn cancel(&self, id: u32) {
+        self.flag(id).store(true, Ordering::Relaxed);
+    }
+
+    fn done(&self, id: u32) {
+        self.map().remove(&id);
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.map().len()
+    }
+
+    #[cfg(test)]
+    fn is_empty(&self) -> bool {
+        self.map().is_empty()
+    }
+}
+
+#[tauri::command]
+pub async fn media_scan_ltc(
+    path: String,
+    scan_id: u32,
+    scans: State<'_, LtcScans>,
+) -> Result<LtcReportDto, CommandError> {
+    let cancel = scans.flag(scan_id);
+    let report = tauri::async_runtime::spawn_blocking(move || {
+        cuebo_media::scan_ltc(Path::new(&path), &cancel)
+    })
+    .await
+    .map_err(|error| CommandError::new("decode", error));
+    scans.done(scan_id);
+    Ok(report_dto(&report??))
+}
+
+#[tauri::command]
+pub fn media_scan_ltc_cancel(scan_id: u32, scans: State<'_, LtcScans>) {
+    scans.cancel(scan_id);
 }
 
 #[tauri::command(async)]
@@ -288,7 +490,34 @@ pub fn settings_save(
 mod tests {
     use super::*;
     use std::path::PathBuf;
-    use std::sync::atomic::AtomicBool;
+    use timecode::ltc::scan::{ChannelLtc, LtcRun};
+    use timecode::Timecode;
+
+    #[test]
+    fn an_ltc_scan_sees_its_cancel_even_one_sent_before_it_began() {
+        let scans = LtcScans::default();
+        let flag = scans.flag(1);
+        assert!(!flag.load(Ordering::Relaxed));
+        scans.cancel(1);
+        assert!(flag.load(Ordering::Relaxed));
+        assert!(!scans.flag(2).load(Ordering::Relaxed));
+
+        scans.cancel(3);
+        assert!(scans.flag(3).load(Ordering::Relaxed));
+        scans.done(3);
+        scans.done(1);
+        scans.done(2);
+        assert!(scans.is_empty());
+    }
+
+    #[test]
+    fn cancels_of_scans_that_ended_do_not_pile_up() {
+        let scans = LtcScans::default();
+        for id in 0..10 * MAX_LTC_SCAN_FLAGS as u32 {
+            scans.cancel(id);
+        }
+        assert!(scans.len() <= MAX_LTC_SCAN_FLAGS);
+    }
 
     fn fixture(name: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -303,19 +532,169 @@ mod tests {
     #[test]
     fn analysis_bytes_have_the_documented_layout() {
         let cancel = AtomicBool::new(false);
-        let (info, peaks) = cuebo_media::analyze(&fixture("audio/tone.wav"), &cancel).unwrap();
-        let bytes = analysis_bytes(&info, &peaks);
+        let (info, peaks, hint) =
+            cuebo_media::analyze(&fixture("audio/tone.wav"), &[], &cancel).unwrap();
+        assert_eq!(hint, None);
+        let bytes = analysis_bytes(&info, &peaks, None);
         assert_eq!(u32_at(&bytes, 0), 48000);
         assert_eq!(u32_at(&bytes, 4), 2);
         assert_eq!(u64::from_le_bytes(bytes[8..16].try_into().unwrap()), 48000);
         assert_eq!(u32_at(&bytes, 16), 256);
         assert_eq!(u32_at(&bytes, 20), 188);
-        assert_eq!(bytes.len(), 24 + 188 * 8);
+        assert_eq!(bytes.len(), 24 + 188 * 8 + HINT_TAIL_BYTES);
         let first_min = f32::from_le_bytes(bytes[24..28].try_into().unwrap());
         let first_max = f32::from_le_bytes(bytes[24 + 188 * 4..28 + 188 * 4].try_into().unwrap());
         assert_eq!(first_min, peaks.min[0]);
         assert_eq!(first_max, peaks.max[0]);
         assert!(first_min < 0.0 && first_max > 0.0);
+    }
+
+    fn tail(bytes: &[u8]) -> (u16, u64, u8, u32) {
+        let at = bytes.len() - HINT_TAIL_BYTES;
+        (
+            u16::from_le_bytes(bytes[at..at + 2].try_into().unwrap()),
+            u64::from_le_bytes(bytes[at + 2..at + 10].try_into().unwrap()),
+            bytes[at + 10],
+            u32::from_le_bytes(bytes[at + 11..at + 15].try_into().unwrap()),
+        )
+    }
+
+    #[test]
+    fn analysis_bytes_carry_the_ltc_hint_tail() {
+        let info = MediaInfo {
+            sample_rate: 48_000,
+            channels: 2,
+            frames: 512,
+        };
+        let peaks = Peaks {
+            frames_per_bucket: 256,
+            min: vec![-0.5, -0.25],
+            max: vec![0.5, 0.25],
+        };
+        let known = LtcHint {
+            channel: 1,
+            at_sample_zero: Some(90_000),
+            drop_frame: false,
+            rate: MeasuredRate::Known(FrameRate::F25),
+            fps_milli: 25_000,
+        };
+        let bytes = analysis_bytes(&info, &peaks, Some(&known));
+        assert_eq!(bytes.len(), 24 + 2 * 8 + HINT_TAIL_BYTES);
+        assert_eq!(tail(&bytes), (1, 90_000, 2, 25_000));
+
+        let other = LtcHint {
+            rate: MeasuredRate::Other {
+                fps_milli: 23_976,
+                drop_frame: false,
+            },
+            at_sample_zero: None,
+            fps_milli: 23_976,
+            ..known
+        };
+        assert_eq!(
+            tail(&analysis_bytes(&info, &peaks, Some(&other))),
+            (1, 0, 0, 23_976)
+        );
+        assert_eq!(
+            tail(&analysis_bytes(&info, &peaks, None)),
+            (u16::MAX, 0, 0, 0)
+        );
+        for (rate, code) in [
+            (FrameRate::F24, 1),
+            (FrameRate::F25, 2),
+            (FrameRate::F2997Df, 3),
+            (FrameRate::F30, 4),
+        ] {
+            assert_eq!(rate_code(MeasuredRate::Known(rate)), code);
+        }
+    }
+
+    fn found(channel: u16, rate: MeasuredRate, fps_milli: u32, runs: Vec<LtcRun>) -> ChannelLtc {
+        ChannelLtc {
+            channel,
+            frames: runs.iter().map(|run| run.frames).sum(),
+            runs,
+            truncated: false,
+            rate,
+            fps_milli,
+        }
+    }
+
+    #[test]
+    fn the_scan_report_names_its_fields_as_the_interface_does() {
+        let run = |first: &str, rate: FrameRate, start_sample: u64, frames: u64| LtcRun {
+            start_sample,
+            end_sample: start_sample + frames * 1920,
+            first: Timecode::parse(first, rate).unwrap(),
+            drop_frame: rate.is_drop_frame(),
+            frames,
+        };
+        let report = LtcReport {
+            info: MediaInfo {
+                sample_rate: 48_000,
+                channels: 2,
+                frames: 480_000,
+            },
+            channels: vec![
+                found(
+                    1,
+                    MeasuredRate::Known(FrameRate::F25),
+                    25_000,
+                    vec![run("01:00:00:00", FrameRate::F25, 0, 250)],
+                ),
+                found(
+                    0,
+                    MeasuredRate::Known(FrameRate::F2997Df),
+                    29_970,
+                    vec![run("00:00:59;20", FrameRate::F2997Df, 0, 30)],
+                ),
+                found(
+                    0,
+                    MeasuredRate::Other {
+                        fps_milli: 23_976,
+                        drop_frame: false,
+                    },
+                    23_976,
+                    (0..70)
+                        .map(|i| run("02:00:00:00", FrameRate::F24, i * 100_000, 30))
+                        .collect(),
+                ),
+            ],
+            complete: true,
+        };
+        let json = serde_json::to_value(report_dto(&report)).unwrap();
+        assert_eq!(json["sampleRate"], 48_000);
+        assert_eq!(json["channels"], 2);
+        assert_eq!(json["complete"], true);
+
+        let first = &json["found"][0];
+        assert_eq!(first["channel"], 1);
+        assert_eq!(first["rate"], "25");
+        assert_eq!(first["measuredFps"], 25.0);
+        assert_eq!(first["dropFrame"], false);
+        assert_eq!(first["frames"], 250);
+        assert_eq!(first["truncated"], false);
+        assert_eq!(
+            first["runs"],
+            serde_json::json!([{ "startSample": 0, "timecode": "01:00:00:00", "frames": 250 }])
+        );
+        let suggestion = &first["suggestion"];
+        assert_eq!(suggestion["offsetFrames"], 90_000);
+        assert_eq!(suggestion["phaseSamples"], 0);
+        assert_eq!(suggestion["consistent"], true);
+        assert_eq!(suggestion["jumps"], serde_json::json!([]));
+
+        let drop = &json["found"][1];
+        assert_eq!(drop["rate"], "29.97");
+        assert_eq!(drop["dropFrame"], true);
+        assert_eq!(drop["runs"][0]["timecode"], "00:00:59;20");
+
+        let other = &json["found"][2];
+        assert_eq!(other["rate"], serde_json::Value::Null);
+        assert_eq!(other["measuredFps"], 23.976);
+        assert_eq!(other["suggestion"], serde_json::Value::Null);
+        assert_eq!(other["runs"].as_array().unwrap().len(), MAX_SENT_RUNS);
+        assert_eq!(other["truncated"], true);
     }
 
     #[test]

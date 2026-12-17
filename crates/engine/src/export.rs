@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use cuebo_media::{MediaError, MediaInfo};
+
+use crate::media::{music_channels, MusicLayout};
 use timecode::ltc::{dbfs_to_amplitude, render_ltc};
 use timecode::FrameRate;
 
@@ -24,6 +26,8 @@ pub struct ExportJob {
     pub pre_roll_samples: u64,
     pub frame_rate: FrameRate,
     pub offset_frames: u64,
+    /// Channels of the file that carry LTC, left out of the music.
+    pub ltc_channels: Vec<u16>,
     pub layout: ExportLayout,
     pub ltc_level_dbfs: f32,
     pub out_path: PathBuf,
@@ -211,6 +215,7 @@ struct Output<W: Write + Seek> {
     layout: ExportLayout,
     frame_rate: FrameRate,
     offset_frames: u64,
+    ltc_channels: Vec<u16>,
     amplitude: f32,
     rate: u32,
     /// Engine position of the next sample: the pre-roll counts up from below zero.
@@ -277,15 +282,19 @@ impl<W: Write + Seek> Output<W> {
         Ok(())
     }
 
-    fn music(&mut self, block: &[f32], channels: usize) -> Result<(), ExportError> {
+    fn music(&mut self, block: &[f32], channels: u16) -> Result<(), ExportError> {
+        // The engine's music, mixed to mono as a Track Audio Mono channel plays it.
+        let layout = music_channels(channels, &self.ltc_channels);
+        let channels = usize::from(channels.max(1));
         for piece in block.chunks(CHUNK * channels) {
             self.write(piece.len() / channels, |i| {
                 let frame = &piece[i * channels..];
-                // The engine's mono rule: the first two channels averaged, a mono file as it is.
-                if channels > 1 {
-                    (frame[0] + frame[1]) / 2.0
-                } else {
-                    frame[0]
+                match layout {
+                    MusicLayout::Stereo(l, r) => {
+                        (frame[usize::from(l)] + frame[usize::from(r)]) / 2.0
+                    }
+                    MusicLayout::Mono(c) => frame[usize::from(c)],
+                    MusicLayout::Silent => 0.0,
                 }
             })?;
         }
@@ -314,6 +323,7 @@ fn write_export<W: Write + Seek>(
         layout: job.layout,
         frame_rate: job.frame_rate,
         offset_frames: job.offset_frames,
+        ltc_channels: job.ltc_channels.clone(),
         amplitude: if job.ltc_level_dbfs.is_finite() {
             dbfs_to_amplitude(job.ltc_level_dbfs.min(0.0))
         } else {
@@ -338,7 +348,7 @@ fn write_export<W: Write + Seek>(
         }
         let written = output
             .start(rate)
-            .and_then(|_| output.music(block, usize::from(channels.max(1))));
+            .and_then(|_| output.music(block, channels));
         if let Err(error) = written {
             failure = Some(error);
             stop.store(true, Ordering::Relaxed);
@@ -424,6 +434,7 @@ mod tests {
             pre_roll_samples: 2 * 48_000,
             frame_rate: FrameRate::F30,
             offset_frames: 3600 * 30,
+            ltc_channels: Vec::new(),
             layout,
             ltc_level_dbfs: -18.0,
             out_path: out,
@@ -707,6 +718,39 @@ mod tests {
     }
 
     #[test]
+    fn export_leaves_the_ltc_channel_out_of_the_music() {
+        let dir = tempfile::tempdir().unwrap();
+        let media = stereo_wav(dir.path(), 48_000, 24_000);
+        let (samples, channels, _) = decoded(&media);
+        let left: Vec<f32> = samples
+            .chunks_exact(channels)
+            .map(|frame| frame[0])
+            .collect();
+        let out = dir.path().join("left.wav");
+        let mut job = job(media, out.clone(), ExportLayout::LtcLeft);
+        job.ltc_channels = vec![1];
+        run(&job);
+
+        let music = &read(&out).channels[1];
+        let pre_roll = 2 * 48_000;
+        assert_eq!(music.len() - pre_roll, left.len());
+        for (i, (&got, &want)) in music[pre_roll..].iter().zip(&left).enumerate() {
+            assert!(
+                (got - to_i24(want)).abs() <= 1,
+                "sample {i}: {got} vs {}",
+                to_i24(want)
+            );
+        }
+
+        job.ltc_channels = vec![0, 1];
+        run(&job);
+        assert!(
+            read(&out).channels[1].iter().all(|&s| s == 0),
+            "all LTC: silent"
+        );
+    }
+
+    #[test]
     fn pre_roll_wraps_past_midnight() {
         let dir = tempfile::tempdir().unwrap();
         let out = dir.path().join("ltc.wav");
@@ -837,6 +881,7 @@ mod tests {
             layout: ExportLayout::LtcLeft,
             frame_rate: FrameRate::F30,
             offset_frames: 0,
+            ltc_channels: Vec::new(),
             amplitude: 0.5,
             rate: 0,
             position: 0,

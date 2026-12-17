@@ -59,5 +59,6 @@ export async function openTrack(doc: ProjectDocument, transport: Transport, trac
     mediaPath: picked.media.main?.absolutePath ?? null,
     frameRate: picked.frameRate,
     offsetFrames: picked.offsetFrames,
+    ltcChannels: [],
   });
 }

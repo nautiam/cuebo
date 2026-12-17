@@ -15,6 +15,7 @@ Tên nút và tên trường dưới đây viết đúng như trên giao diện 
 - [Dự án](#dự-án)
 - [Track](#track)
 - [Frame rate, offset và pre-roll](#frame-rate-offset-và-pre-roll)
+- [File có LTC ghi sẵn](#file-có-ltc-ghi-sẵn)
 - [Dạng sóng](#dạng-sóng)
 - [Phát và đồng hồ timecode](#phát-và-đồng-hồ-timecode)
 - [Âm thanh và timecode ra](#âm-thanh-và-timecode-ra)
@@ -139,6 +140,7 @@ thoại track:
 | **Frame rate** | 24, 25, 29.97 drop-frame hoặc 30. |
 | **Offset** | Timecode của mẫu âm thanh đầu tiên, viết theo dạng `HH:MM:SS:FF`. |
 | **Pre-roll (giây)** | Từ 0 đến 3600. |
+| **LTC trong file** | *Không có*, hoặc *Kênh n* khi file có LTC. **Đọc LTC…** mở [hộp LTC](#file-có-ltc-ghi-sẵn); **Dùng lại kênh này làm nhạc** đưa kênh trở lại vào nhạc. |
 | **Khi hết track** | *Theo Cài đặt* (kèm lựa chọn nó đang chỉ tới), *Dừng*, *Phát track kế* hoặc *Chuyển sang track kế rồi chờ*. Xem [Khi hết track](#khi-hết-track). |
 
 **Xóa track** nằm ở cuối hộp thoại này và hỏi lại trước khi xóa. Xóa rồi vẫn undo được.
@@ -166,6 +168,49 @@ khung gần nhất có thật.
 
 Timecode chạy từ `00:00:00:00` tới khung cuối của `23:59:59` rồi quay về không. Vì thế
 pre-roll đứng trước offset `00:00:00:00` sẽ hiện các giá trị ngay dưới 24 giờ.
+
+## File có LTC ghi sẵn
+
+Có file âm thanh mang timecode dưới dạng LTC trên một kênh, còn nhạc ở kênh kia (file làm cho
+một show, hoặc stem từ hệ thống khác). Cuebo tìm được LTC đó và lấy frame rate và offset của
+track từ nó.
+
+Khi bạn thêm file âm thanh (thả vào cửa sổ), Cuebo hỏi một câu cho cả lượt. File thả thêm lúc câu hỏi còn mở được gộp vào, xếp theo tên:
+**Media này có LTC ghi sẵn không?** **Không có LTC** là mặc định: nút này có focus, nhấn Enter
+hay Escape là chọn nó, và các track được thêm như thường. **Có LTC** thêm các track trong một
+bước, rồi mở hộp timecode đúng cho những track đó. Hộp **Track mới** cũng hỏi như vậy, với **Không có LTC** và **Có LTC** ở mục *LTC trong file*, sau khi đã chọn file.
+
+Nếu bạn đã chọn **Không có LTC** mà 30 giây đầu của file vẫn có LTC, chi tiết track ghi *Kênh n
+có LTC: HH:MM:SS:FF, nn fps*, là timecode ở đầu file, kèm nút **Dùng timecode này…**. (Kênh đánh số từ 1.) Dòng này
+không hiện khi bật Show Mode, hay khi kênh đã được tách khỏi nhạc. Hộp đó cũng mở từ nút
+**Đọc LTC…** của track.
+
+Hộp **Timecode trong file** đọc cả mỗi file và có một dòng cho mỗi track:
+
+- tên track, kênh, timecode ở mẫu đầu tiên của file, là **Offset** mà Cuebo gợi ý, và frame
+  rate đo được. Nếu LTC bắt đầu sau một đoạn im, Cuebo đếm lùi về đầu file. Dòng được tích sẵn chỉ khi có đúng một kênh LTC, ở frame rate Cuebo có, chạy liền một
+  mạch. File không có LTC ghi *Không thấy LTC* và không tích được.
+- **Tắt kênh LTC khỏi nhạc và dạng sóng** được tích sẵn, chung cho mọi dòng. Kênh đó khi ấy
+  không còn được phát, vẽ, hay ghi vào file âm thanh xuất. File mà mọi kênh đều là LTC thì
+  không còn nhạc, và track phát im lặng với cùng độ dài.
+- **Áp dụng** đặt frame rate, offset và kênh của mọi dòng đã tích cùng lúc, trong một bước. Cue
+  giữ nguyên chỗ trong bản nhạc; timecode của cue đi theo offset mới. **Undo** trả lại tất cả. Đóng hộp thì không đặt gì; file đang đọc dở
+  hay track bị xóa trong lúc đó thì bị bỏ qua.
+
+Hộp thoại cảnh báo khi:
+
+- timecode **nhảy**: *Timecode nhảy ở m:ss*. LTC không chạy liền một mạch, và offset chỉ đúng
+  cho đoạn trước chỗ nhảy.
+- LTC **rớt rồi trở lại đúng chỗ**. Đây chỉ là ghi chú: offset vẫn đúng.
+- biên khung của LTC không trùng biên khung của Cuebo (lệch hơn nửa mili giây). LTC Cuebo tự
+  phát cho track sẽ sớm hoặc muộn một phần khung so với LTC trong file.
+- frame rate **không được hỗ trợ** (23.976, hoặc 29.97 không drop-frame). Khi đó Cuebo không
+  đổi frame rate hay offset, chỉ cho tách kênh khỏi nhạc.
+- **mọi kênh đều là LTC**: nhạc sẽ im.
+
+Cuebo không phát lại LTC có trong file. LTC, MIDI Timecode và Art-Net mà nó gửi được tạo từ
+offset của track, như với mọi track. Muốn dò lại, mở track và bấm **Đọc LTC…**; muốn đưa kênh
+trở lại làm nhạc, bấm **Dùng lại kênh này làm nhạc**.
 
 ## Dạng sóng
 

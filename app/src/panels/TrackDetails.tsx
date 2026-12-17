@@ -78,6 +78,35 @@ export function TrackDetails() {
         </>
       ) : null}
 
+      {analysis?.ltcHint && track.ltcChannels.length === 0 && !locked ? (
+        <>
+          <dt />
+          <dd className="details-status">
+            <span>
+              {analysis.ltcHint.rate
+                ? t("details.ltcHint", {
+                    channel: analysis.ltcHint.channel + 1,
+                    timecode: formatTimecode(
+                      timecodeFromFrameNumber(analysis.ltcHint.frame, analysis.ltcHint.rate),
+                    ),
+                    fps: Number(analysis.ltcHint.measuredFps.toFixed(3)),
+                  })
+                : t("details.ltcHintOther", {
+                    channel: analysis.ltcHint.channel + 1,
+                    fps: Number(analysis.ltcHint.measuredFps.toFixed(3)),
+                  })}
+            </span>
+            <button
+              type="button"
+              className="button"
+              onClick={() => useUi.setState({ ltcDialog: { trackIds: [track.id] } })}
+            >
+              {t("details.ltcUse")}
+            </button>
+          </dd>
+        </>
+      ) : null}
+
       <dt>{t("trackDialog.frameRate")}</dt>
       <dd>{rateLabel(track.frameRate)}</dd>
       <dt>{t("trackDialog.offset")}</dt>

@@ -10,6 +10,7 @@ function analysis(max: number[]): MediaAnalysis {
     framesPerBucket: 256,
     min: Float32Array.from(max, (value) => -value / 2),
     max: Float32Array.from(max),
+    ltcHint: null,
   };
 }
 

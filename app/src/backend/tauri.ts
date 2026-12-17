@@ -15,6 +15,8 @@ import {
   type BackendErrorCode,
   type EngineStatus,
   fileNameOf,
+  type LtcHint,
+  type LtcReport,
   type MediaAnalysis,
   type NetworkInterface,
   type OpenedProject,
@@ -51,6 +53,8 @@ function toBackendError(reason: unknown): BackendError {
   return { code: "io", message: String(reason) };
 }
 
+const cancelled: BackendError = { code: "cancelled", message: "cancelled" };
+
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   try {
     return await invoke<T>(command, args);
@@ -70,7 +74,9 @@ export function decodeAnalysis(buffer: ArrayBuffer): MediaAnalysis {
   if (buffer.byteLength < HEADER_BYTES) throw malformed;
   const view = new DataView(buffer);
   const buckets = view.getUint32(20, true);
-  if (buffer.byteLength !== HEADER_BYTES + buckets * 8) throw malformed;
+  const wave = HEADER_BYTES + buckets * 8;
+  // An older shell stops after the waveform; a newer one adds the LTC hint.
+  if (buffer.byteLength !== wave && buffer.byteLength !== wave + HINT_BYTES) throw malformed;
   return {
     sampleRate: view.getUint32(0, true),
     channels: view.getUint32(4, true),
@@ -79,6 +85,41 @@ export function decodeAnalysis(buffer: ArrayBuffer): MediaAnalysis {
     // Read in place: every platform Cuebo runs on is little-endian.
     min: new Float32Array(buffer, HEADER_BYTES, buckets),
     max: new Float32Array(buffer, HEADER_BYTES + buckets * 4, buckets),
+    ltcHint: buffer.byteLength === wave ? null : decodeHint(view, wave),
+  };
+}
+
+const HINT_BYTES = 15;
+const NO_CHANNEL = 0xffff;
+const HINT_RATES = [null, "24", "25", "29.97", "30"] as const;
+
+/** u16 channel (0xFFFF for none), u64 frame, u8 rate, u32 speed in 1/1000 frame per second. */
+function decodeHint(view: DataView, at: number): LtcHint | null {
+  const channel = view.getUint16(at, true);
+  if (channel === NO_CHANNEL) return null;
+  return {
+    channel,
+    frame: Number(view.getBigUint64(at + 2, true)),
+    rate: HINT_RATES[view.getUint8(at + 10)] ?? null,
+    measuredFps: view.getUint32(at + 11, true) / 1000,
+  };
+}
+
+/** The shell's scan result; a reply of another shape is an error, not a crash later. */
+export function decodeLtcReport(raw: unknown): LtcReport {
+  const bad: BackendError = { code: "decode", message: "malformed LTC report" };
+  if (typeof raw !== "object" || raw === null) throw bad;
+  const report = raw as Partial<LtcReport>;
+  if (typeof report.sampleRate !== "number" || !Array.isArray(report.found)) throw bad;
+  return {
+    sampleRate: report.sampleRate,
+    channels: report.channels ?? 0,
+    complete: report.complete ?? false,
+    found: report.found.map((one) => ({
+      ...one,
+      rate: one.rate ?? null,
+      suggestion: one.suggestion ?? null,
+    })),
   };
 }
 
@@ -133,6 +174,8 @@ const projectFilter = () => [{ name: i18n.t("dialogs.projectFilter"), extensions
 
 /** Talks to the desktop shell: files, dialogs and the window. */
 export class TauriBackend implements Backend {
+  private lastScan = 0;
+
   readonly audio: AudioPort = engine;
 
   openProject(path: string): Promise<OpenedProject> {
@@ -186,8 +229,23 @@ export class TauriBackend implements Backend {
     await call("template_save", { name, types, createNew: mode === "create" });
   }
 
-  async analyzeMedia(path: string): Promise<MediaAnalysis> {
-    return decodeAnalysis(asBuffer(await call("media_analyze", { path })));
+  async analyzeMedia(path: string, excludeChannels: number[] = []): Promise<MediaAnalysis> {
+    return decodeAnalysis(asBuffer(await call("media_analyze", { path, excludeChannels })));
+  }
+
+  async scanLtc(path: string, signal?: AbortSignal): Promise<LtcReport> {
+    this.lastScan += 1;
+    const scanId = this.lastScan;
+    const stop = () => {
+      call("media_scan_ltc_cancel", { scanId }).catch(() => {});
+    };
+    if (signal?.aborted) throw cancelled;
+    signal?.addEventListener("abort", stop, { once: true });
+    try {
+      return decodeLtcReport(await call("media_scan_ltc", { path, scanId }));
+    } finally {
+      signal?.removeEventListener("abort", stop);
+    }
   }
 
   loadSettings(): Promise<Settings> {

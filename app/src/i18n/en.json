@@ -57,7 +57,10 @@
     "seconds_other": "{{count}} seconds",
     "mono": "mono",
     "stereo": "stereo",
-    "channels": "{{count}} channels"
+    "channels": "{{count}} channels",
+    "ltcHint": "Channel {{channel}} has LTC: {{timecode}}, {{fps}} fps",
+    "ltcHintOther": "Channel {{channel}} has LTC at {{fps}} fps, which is not a frame rate Cuebo offers",
+    "ltcUse": "Use this timecode…"
   },
   "endOfTrack": {
     "label": "When a track ends",
@@ -163,7 +166,12 @@
     "delete": "Delete",
     "deleteConfirm_one": "Delete {{name}} and its {{count}} cue?",
     "deleteConfirm_other": "Delete {{name}} and its {{count}} cues?",
-    "deleteConfirmNoCues": "Delete {{name}}?"
+    "deleteConfirmNoCues": "Delete {{name}}?",
+    "ltcInFile": "LTC in the file",
+    "ltcNone": "None",
+    "ltcChannel": "Channel {{channel}}",
+    "readLtc": "Read LTC…",
+    "useAsMusic": "Use this channel as music again"
   },
   "relink": {
     "title": "Locate the audio file for {{name}}",
@@ -534,5 +542,29 @@
     "done": "Wrote {{name}}.",
     "exists": "A file named {{name}} is already there. Choose another name.",
     "tooLarge": "The file would pass 4 GB, more than a WAV file can hold."
+  },
+  "ltcAsk": {
+    "title": "Does this media have LTC recorded in it?",
+    "yes": "Has LTC",
+    "no": "No LTC",
+    "body": "LTC is timecode recorded as sound on one channel of a file. Cuebo can read it and take the frame rate and offset from it. The answer covers every file just added."
+  },
+  "ltc": {
+    "title": "Timecode in the file",
+    "reading": "Reading the file…",
+    "error": "This file could not be read.",
+    "none": "No LTC found",
+    "found": "Channel {{channel}}: {{offset}} at the start of the file, {{fps}} fps",
+    "foundOther": "Channel {{channel}}: {{fps}} fps",
+    "use": "Use for {{name}}",
+    "takeOut": "Take the LTC channel out of the music and the waveform",
+    "apply": "Apply",
+    "cancel": "Cancel",
+    "jump": "The timecode jumps at {{at}}: the offset is right for the part before it.",
+    "dropout": "The LTC drops out and comes back in place: the offset still holds.",
+    "phase": "The LTC's frames are {{ms}} ms off Cuebo's frame edges.",
+    "unsupported": "{{fps}} fps is not a frame rate Cuebo offers: the frame rate and offset are left as they are.",
+    "nothingToApply": "With the LTC channel kept, Apply changes nothing for this file.",
+    "allLtc": "Every channel is LTC: the music will be silent."
   }
 }

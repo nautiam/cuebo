@@ -145,6 +145,9 @@ pub struct EngineTrack {
     pub pre_roll_samples: u64,
     pub frame_rate: String,
     pub offset_frames: u64,
+    /// An absent list keeps all the channels.
+    #[serde(default)]
+    pub ltc_channels: Vec<u16>,
 }
 
 /// What happens at the end of the loaded track: `"stop" | "playNext" | "advance"`.
@@ -250,6 +253,7 @@ pub fn track_spec(track: EngineTrack) -> Option<TrackSpec> {
         frames: track.frames,
         pre_roll_samples: track.pre_roll_samples,
         offset_frames: track.offset_frames,
+        ltc_channels: track.ltc_channels,
     })
 }
 
@@ -858,6 +862,7 @@ mod tests {
             pre_roll_samples: 88_200,
             frame_rate: frame_rate.into(),
             offset_frames: 108_000,
+            ltc_channels: vec![],
         }
     }
 
@@ -874,6 +879,7 @@ mod tests {
                 pre_roll_samples: 88_200,
                 rate: FrameRate::F2997Df,
                 offset_frames: 108_000,
+                ltc_channels: vec![],
             }
         );
         for (text, rate) in [

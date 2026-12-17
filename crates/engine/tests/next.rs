@@ -56,49 +56,51 @@ impl Files {
 
 fn loader(files: &Arc<Files>) -> Loader {
     let files = files.clone();
-    Arc::new(move |path: &Path, rate: u32, cancel: &AtomicBool| {
-        let name = path.to_string_lossy().into_owned();
-        files
-            .calls
-            .lock()
-            .unwrap()
-            .push((name.clone(), Instant::now()));
-        while files.held.lock().unwrap().contains(&name) && !cancel.load(Ordering::SeqCst) {
-            sleep(Duration::from_millis(1));
-        }
-        if cancel.load(Ordering::SeqCst) {
-            files.cancelled.lock().unwrap().push(name);
-            return Err(MediaError::Cancelled);
-        }
-        if files.broken.lock().unwrap().contains(&name) {
-            return Err(MediaError::Decode("broken".into()));
-        }
-        let seconds = files
-            .seconds
-            .lock()
-            .unwrap()
-            .get(&name)
-            .copied()
-            .unwrap_or(1.0);
-        let len = (seconds * f64::from(rate)) as usize;
-        let level = if files.loud.lock().unwrap().contains(&name) {
-            0.5
-        } else {
-            0.0
-        };
-        let media = Media {
-            sample_rate: rate,
-            left: vec![level; len].into_boxed_slice(),
-            right: vec![level; len].into_boxed_slice(),
-        };
-        let info = MediaInfo {
-            sample_rate: SR,
-            channels: 2,
-            frames: (seconds * f64::from(SR)) as u64,
-        };
-        files.decoded.lock().unwrap().push(name);
-        Ok((media, info))
-    })
+    Arc::new(
+        move |path: &Path, _: &[u16], rate: u32, cancel: &AtomicBool| {
+            let name = path.to_string_lossy().into_owned();
+            files
+                .calls
+                .lock()
+                .unwrap()
+                .push((name.clone(), Instant::now()));
+            while files.held.lock().unwrap().contains(&name) && !cancel.load(Ordering::SeqCst) {
+                sleep(Duration::from_millis(1));
+            }
+            if cancel.load(Ordering::SeqCst) {
+                files.cancelled.lock().unwrap().push(name);
+                return Err(MediaError::Cancelled);
+            }
+            if files.broken.lock().unwrap().contains(&name) {
+                return Err(MediaError::Decode("broken".into()));
+            }
+            let seconds = files
+                .seconds
+                .lock()
+                .unwrap()
+                .get(&name)
+                .copied()
+                .unwrap_or(1.0);
+            let len = (seconds * f64::from(rate)) as usize;
+            let level = if files.loud.lock().unwrap().contains(&name) {
+                0.5
+            } else {
+                0.0
+            };
+            let media = Media {
+                sample_rate: rate,
+                left: vec![level; len].into_boxed_slice(),
+                right: vec![level; len].into_boxed_slice(),
+            };
+            let info = MediaInfo {
+                sample_rate: SR,
+                channels: 2,
+                frames: (seconds * f64::from(SR)) as u64,
+            };
+            files.decoded.lock().unwrap().push(name);
+            Ok((media, info))
+        },
+    )
 }
 
 fn offset(tc: &str) -> u64 {
@@ -120,6 +122,7 @@ fn track(files: &Files, id: &str, seconds: f64, pre_roll: f64, at: &str) -> Trac
         pre_roll_samples: (pre_roll * f64::from(SR)) as u64,
         rate: FrameRate::F30,
         offset_frames: offset(at),
+        ltc_channels: vec![],
     }
 }
 

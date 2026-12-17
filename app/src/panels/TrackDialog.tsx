@@ -64,6 +64,7 @@ function TrackForm({ track }: { track: Track | undefined }) {
   const [endOfTrack, setEndOfTrack] = useState<EndOfTrack | null>(track?.endOfTrack ?? null);
   const settingsEnd = useSettings((state) => state.settings.tracks.endOfTrack ?? "stop");
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [hasLtc, setHasLtc] = useState(false);
 
   const close = () => useUi.setState({ trackDialog: null });
   const offset = offsetFrames(offsetText, frameRate);
@@ -133,7 +134,11 @@ function TrackForm({ track }: { track: Track | undefined }) {
   };
 
   const submit = () => {
-    if (apply()) close();
+    const id = apply();
+    if (!id) return;
+    close();
+    // Asked only for a new track with a file; the dialog opens after the one undo step.
+    if (!track && mediaPath && hasLtc) useUi.setState({ ltcDialog: { trackIds: [id] } });
   };
 
   const editNext = (target: string | undefined) => {
@@ -336,6 +341,64 @@ function TrackForm({ track }: { track: Track | undefined }) {
           ))}
         </select>
       </label>
+
+      {!track && mediaPath ? (
+        <fieldset className="field">
+          <legend>{t("trackDialog.ltcInFile")}</legend>
+          <label>
+            <input
+              type="radio"
+              name="new-track-ltc"
+              checked={!hasLtc}
+              onChange={() => setHasLtc(false)}
+            />{" "}
+            {t("ltcAsk.no")}
+          </label>
+          <label>
+            <input
+              type="radio"
+              name="new-track-ltc"
+              checked={hasLtc}
+              onChange={() => setHasLtc(true)}
+            />{" "}
+            {t("ltcAsk.yes")}
+          </label>
+        </fieldset>
+      ) : null}
+
+      {track ? (
+        <div className="field">
+          {t("trackDialog.ltcInFile")}
+          <span>
+            {track.ltcChannels.length === 0
+              ? t("trackDialog.ltcNone")
+              : track.ltcChannels
+                  .map((channel) => t("trackDialog.ltcChannel", { channel: channel + 1 }))
+                  .join(", ")}
+          </span>
+          <div>
+            <button
+              type="button"
+              className="button"
+              // The track's fields are read again after the LTC dialog, so this one closes first.
+              onClick={() =>
+                useUi.setState({ trackDialog: null, ltcDialog: { trackIds: [track.id] } })
+              }
+            >
+              {t("trackDialog.readLtc")}
+            </button>
+            {track.ltcChannels.length > 0 ? (
+              <button
+                type="button"
+                className="button"
+                onClick={() => useDocument.getState().setTrackLtcChannels(track.id, [])}
+              >
+                {t("trackDialog.useAsMusic")}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
     </Modal>
   );
 }

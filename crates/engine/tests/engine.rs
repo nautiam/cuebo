@@ -77,6 +77,7 @@ fn spec(id: &str, media: Option<PathBuf>, rate: u32, seconds: f64) -> TrackSpec 
         pre_roll_samples: 0,
         rate: FrameRate::F30,
         offset_frames: 0,
+        ltc_channels: vec![],
     }
 }
 
@@ -97,7 +98,7 @@ fn fake(engine_rate: u32, file_rate: u32, seconds: f64) -> (Media, MediaInfo) {
 }
 
 fn slow_loader(delay: Duration) -> Loader {
-    Arc::new(move |_: &Path, rate: u32, _: &AtomicBool| {
+    Arc::new(move |_: &Path, _: &[u16], rate: u32, _: &AtomicBool| {
         sleep(delay);
         Ok(fake(rate, 48_000, 1.0))
     })
@@ -160,9 +161,9 @@ fn events_report_every_transport_change() {
 
 #[test]
 fn playing_reports_position_about_every_50_ms() {
-    let (engine, events) = start(Some(Arc::new(|_: &Path, rate, _: &AtomicBool| {
-        Ok(fake(rate, 48_000, 5.0))
-    })));
+    let (engine, events) = start(Some(Arc::new(
+        |_: &Path, _: &[u16], rate, _: &AtomicBool| Ok(fake(rate, 48_000, 5.0)),
+    )));
     engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 5.0)));
     engine.play(2);
     wait_for(&engine, |state| state.status == Status::Playing);
@@ -251,7 +252,7 @@ fn a_new_load_cancels_the_old_one() {
     let finished = Arc::new(AtomicBool::new(false));
     let (counted, seen, done) = (calls.clone(), cancelled.clone(), finished.clone());
     // The first load ignores its cancel flag for a long while: the second must not wait for it.
-    let loader: Loader = Arc::new(move |path: &Path, rate, cancel: &AtomicBool| {
+    let loader: Loader = Arc::new(move |path: &Path, _: &[u16], rate, cancel: &AtomicBool| {
         counted.fetch_add(1, Ordering::SeqCst);
         if path == Path::new("slow.wav") {
             sleep(Duration::from_millis(1500));
@@ -293,7 +294,7 @@ fn a_new_load_cancels_the_old_one() {
 fn the_same_file_is_decoded_once() {
     let calls = Arc::new(AtomicUsize::new(0));
     let counted = calls.clone();
-    let loader: Loader = Arc::new(move |_: &Path, rate, _: &AtomicBool| {
+    let loader: Loader = Arc::new(move |_: &Path, _: &[u16], rate, _: &AtomicBool| {
         counted.fetch_add(1, Ordering::SeqCst);
         Ok(fake(rate, 48_000, 1.0))
     });
@@ -314,9 +315,38 @@ fn the_same_file_is_decoded_once() {
 }
 
 #[test]
+fn other_ltc_channels_of_the_same_file_are_other_music() {
+    let calls: Arc<Mutex<Vec<Vec<u16>>>> = Arc::default();
+    let seen = calls.clone();
+    let loader: Loader = Arc::new(move |_: &Path, ltc: &[u16], rate, _: &AtomicBool| {
+        seen.lock().unwrap().push(ltc.to_vec());
+        Ok(fake(rate, 48_000, 1.0))
+    });
+    let (engine, _) = start(Some(loader));
+    let with = |id: &str, ltc: Vec<u16>| TrackSpec {
+        ltc_channels: ltc,
+        ..spec(id, Some("same.wav".into()), 48_000, 1.0)
+    };
+    let mut seq = 0;
+    let mut play = |spec: TrackSpec| {
+        seq += 2;
+        engine.load(seq - 1, Some(spec));
+        engine.play(seq);
+        let state = wait_for(&engine, |state| {
+            state.seq == seq && state.status == Status::Playing
+        });
+        assert_eq!(state.status, Status::Playing);
+    };
+    play(with("a", vec![]));
+    play(with("a", vec![1]));
+    play(with("b", vec![1, 1]));
+    assert_eq!(*calls.lock().unwrap(), [vec![], vec![1]]);
+}
+
+#[test]
 fn a_broken_file_is_reported_and_cannot_play() {
     let loader: Loader =
-        Arc::new(|_: &Path, _, _: &AtomicBool| Err(MediaError::Decode("broken".into())));
+        Arc::new(|_: &Path, _: &[u16], _, _: &AtomicBool| Err(MediaError::Decode("broken".into())));
     let (engine, _) = start(Some(loader));
     engine.load(1, Some(spec("a", Some("broken.wav".into()), 48_000, 1.0)));
     let until = Instant::now() + Duration::from_secs(2);
@@ -329,7 +359,8 @@ fn a_broken_file_is_reported_and_cannot_play() {
     assert_eq!((state.status, state.seq), (Status::Stopped, 2));
 
     // A file whose rate is not what the project says is refused the same way.
-    let loader: Loader = Arc::new(|_: &Path, rate, _: &AtomicBool| Ok(fake(rate, 44_100, 1.0)));
+    let loader: Loader =
+        Arc::new(|_: &Path, _: &[u16], rate, _: &AtomicBool| Ok(fake(rate, 44_100, 1.0)));
     let (engine, _) = start(Some(loader));
     engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 1.0)));
     engine.play(2);
@@ -375,7 +406,7 @@ fn dropping_the_engine_stops_its_threads() {
 fn starting_another_decode_lets_the_old_music_go() {
     let calls = Arc::new(AtomicUsize::new(0));
     let counted = calls.clone();
-    let loader: Loader = Arc::new(move |path: &Path, rate, _: &AtomicBool| {
+    let loader: Loader = Arc::new(move |path: &Path, _: &[u16], rate, _: &AtomicBool| {
         counted.fetch_add(1, Ordering::SeqCst);
         if path == Path::new("b.wav") {
             sleep(Duration::from_millis(300));

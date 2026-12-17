@@ -50,8 +50,9 @@ async function editSelected(app: App) {
 }
 
 test("dropping two audio files adds two tracks named after them, in file-name order", async () => {
-  const { backend } = await newProject();
+  const { backend, user } = await newProject();
   act(() => backend.dropFiles(["/music/b closing.WAV", "/music/A opening.mp3"]));
+  await user.click(await screen.findByRole("button", { name: "No LTC" }));
   expect(rows().map((row) => row.textContent)).toEqual(["1A opening", "2b closing"]);
   expect(useDocument.getState().document.tracks[0]?.media.main?.absolutePath).toBe(
     "/music/A opening.mp3",
@@ -64,6 +65,7 @@ test("dropping two audio files adds two tracks named after them, in file-name or
 test("dropped files with other extensions are skipped and counted in a notice", async () => {
   const { backend, user } = await newProject();
   act(() => backend.dropFiles(["/m/a.wav", "/m/cover.jpg", "/m/notes.txt", "/m/noext"]));
+  await user.click(await screen.findByRole("button", { name: "No LTC" }));
   expect(names()).toEqual(["a"]);
   expect(screen.getByRole("status").textContent).toContain(
     "3 files were skipped because they are not audio.",
@@ -281,7 +283,7 @@ test("undoing a relink shows the track as missing again and never reads the unve
   await app.user.click(
     within(await screen.findByRole("dialog")).getByRole("button", { name: "Locate File…" }),
   );
-  await waitFor(() => expect(analyze).toHaveBeenCalledWith("/library/old.wav"));
+  await waitFor(() => expect(analyze).toHaveBeenCalledWith("/library/old.wav", []));
 
   act(() => useDocument.getState().undo());
   expect(screen.getByRole("button", { name: "Locate the audio file for old" })).toBeTruthy();

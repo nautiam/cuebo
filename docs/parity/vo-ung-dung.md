@@ -38,7 +38,9 @@ Chưa đọc: templates, audio-output, osc, recording, collaboration, licences, 
 | Tên track lấy từ tên file | Có [tracks] | Có, bỏ phần mở rộng | giống |
 | Kéo để đổi thứ tự, số tự đánh lại | Có [tracks] | Có | giống |
 | Ba khe media mỗi track (chính, phụ 1, phụ 2), nhận âm thanh hoặc video | Có [tracks] | File dự án có đủ ba khe; giao diện chỉ dùng khe chính, chỉ âm thanh; video và hai khe phụ ở giai đoạn 4 | về sau |
-| Hỏi media có sẵn LTC không khi tạo track | Có [tracks] [timecode] | Không hỏi; Cuebo chưa nhận timecode vào và chưa đọc LTC có sẵn trong file (giai đoạn 3) | về sau |
+| Media có LTC ghi sẵn (striped media): hỏi khi thêm file | Có [tracks] [timecode] | Có: khi thêm file âm thanh, hỏi một câu cho cả lượt "Media này có LTC ghi sẵn không?", mặc định "Không có LTC". "Có LTC" mở hộp nhiều dòng đặt frame rate, offset và tách kênh LTC khỏi nhạc, dạng sóng và file xuất, trong một bước undo; nếu đã chọn "Không có" mà bộ dò vẫn thấy LTC thì chi tiết track hiện một dòng báo | giống |
+| Cuebo có phát lại LTC có sẵn trong file | Không nêu | Không: LTC, MTC và Art-Net luôn được tạo từ offset của track | giả định |
+| Rate của LTC trong file | Không nêu | Nhận 24, 25, 29.97 DF, 30; 23.976 và 29.97 không drop chỉ được báo, không tự đổi | giả định |
 | Đặt màu track | Bấm phải hoặc menu Track [tracks] | Trong hộp thoại track | khác có chủ ý |
 | Nhân đôi track | Bấm phải [tracks] | Nút trong hộp thoại track; chép cả cue | khác có chủ ý |
 | Thay file media của track | Bấm phải [tracks] | Trong hộp thoại track và hộp thoại chỉ lại file | giống |
@@ -100,7 +102,7 @@ Chưa đọc: templates, audio-output, osc, recording, collaboration, licences, 
 | Đồng hồ lớn hiện timecode hiện tại | Có trong hình minh họa [home] | Có | giống |
 | Nhãn frame rate | Không nêu | `30 FPS`, `29.97 DF` | giả định |
 | Đếm ngược tới cue kế và từ cue trước | Có, là tùy chọn [cues] | Có, Settings > Cues; mặc định bật | giả định |
-| Kim thứ hai theo timecode vào | Có [home] | Chưa có; Cuebo chưa nhận timecode vào (giai đoạn 3) | về sau |
+| Kim thứ hai theo timecode vào | Có [home] | Chưa có; Cuebo chưa nhận timecode đang chạy vào (giai đoạn 3); mới đọc được LTC ghi trong file | về sau |
 
 ## Phím tắt trong phạm vi
 

@@ -197,6 +197,9 @@ test("refuses every edit while show mode is on", async () => {
         .getState()
         .setTrackTiming(a, { frameRate: "25", offsetFrames: 0, preRollSeconds: 2 }),
     setTrackEndOfTrack: () => useDocument.getState().setTrackEndOfTrack(a, "playNext"),
+    setTrackLtcChannels: () => useDocument.getState().setTrackLtcChannels(a, [1]),
+    applyLtcFromFiles: () =>
+      useDocument.getState().applyLtcFromFiles([{ trackId: a, rate: "25", ltcChannels: [1] }]),
     change: () => useDocument.getState().change((doc) => ({ ...doc, cues: [] })),
     addCueType: () => useDocument.getState().addCueType("Lasers"),
     renameCueType: () => useDocument.getState().renameCueType(typeId, "Light"),

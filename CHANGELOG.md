@@ -8,6 +8,35 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Added
 
+**LTC in an audio file** (2026-12-17)
+
+- Adding audio files, by dropping them on the window or with **New Track**, now asks one
+  question for the whole set: *Does this media have LTC recorded in it?* **No LTC** is the
+  default; it has the focus, and Enter and Escape choose it. **Has LTC** adds the tracks as
+  one undo step and opens the **Timecode in the file** dialog on exactly those tracks. Files
+  dropped while the question is open join it, sorted by name.
+- The dialog reads each file whole and has a row for each track, with the channel that holds
+  LTC, the timecode at the start of the file (the offset Cuebo suggests) and the frame rate measured. A row is
+  ticked at first only when one channel has LTC, at a frame rate Cuebo offers, in one steady
+  run. **Take the LTC channel out of the music and the waveform** is ticked at first: the
+  channel is then neither played, drawn, nor written into an exported audio file. **Apply**
+  sets the frame rate, the offset and the channel of every ticked row as one undo step. Cues
+  keep their place in the music; their timecodes follow the new offset. Undo puts it all back.
+- The dialog warns when the timecode jumps, when the LTC drops out and comes back in place,
+  when its frames are more than half a millisecond off Cuebo's frame edges, when the frame
+  rate is not one Cuebo offers (23.976, or 29.97 without drop-frame; then only the channel
+  is set aside) and when every channel is LTC, so that the music will be silent.
+- When you answered **No LTC** and Cuebo still hears LTC in the first 30 seconds, the track's
+  details say *Channel n has LTC: …* with a **Use this timecode…** button. The line is not
+  shown in Show Mode.
+- The track dialog has an *LTC in the file* row (*None*, or *Channel n*), a **Read LTC…**
+  button that opens the same dialog, and **Use this channel as music again**.
+- Cuebo does not play the LTC that is in a file. The LTC, MIDI Timecode and Art-Net it sends
+  are made from the track's offset, as before.
+- Project file format 4: each track has `ltcChannels`, the channels that hold LTC, counted
+  from 0 (empty at first). Version 1, 2 and 3 files still open and are saved as version 4;
+  an older Cuebo refuses a version 4 file.
+
 **ChamSys MagicQ** (2026-12-17)
 
 - ChamSys MagicQ (CSV): a format in the Export Cues dialog that writes each cue as a line of

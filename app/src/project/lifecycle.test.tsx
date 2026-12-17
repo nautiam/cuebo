@@ -435,9 +435,11 @@ test("dropped files are ignored in show mode", async () => {
   const { user, backend } = await startApp();
   await user.click(screen.getByRole("button", { name: "New Project" }));
   act(() => backend.dropFiles(["/music/a.wav"]));
+  await user.click(await screen.findByRole("button", { name: "No LTC" }));
   expect(useDocument.getState().document.tracks).toHaveLength(1);
   await act(() => setShowMode(true));
   act(() => backend.dropFiles(["/music/b.wav", "/music/c.wav"]));
+  expect(screen.queryByRole("button", { name: "No LTC" })).toBeNull();
   expect(useDocument.getState().document.tracks).toHaveLength(1);
   expect(useSession.getState().notice).toBeNull();
 });
