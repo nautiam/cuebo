@@ -12,7 +12,7 @@ use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
 use cuebo_engine::StreamConfig;
 use cuebo_engine::{
     ArtnetConfig, ArtnetTarget, ChannelSource, Command, Core, DeviceInfo, EndAction, Engine,
-    EngineEvent, LoadedTrack, Loader, LoopRange, Media, MediaError, MediaInfo, OpenDevice,
+    EngineEvent, LoadedTrack, Loader, LoopRange, Media, MediaError, MediaInfo, Music, OpenDevice,
     PacketSink, Problem, Status, TrackSpec, TransportState, Wrap, MAX_CHANNELS, MAX_WRAPS,
 };
 use timecode::ltc::LtcDecoder;
@@ -37,7 +37,7 @@ fn counting(len: usize) -> Arc<Media> {
 fn track(id: &str, frames: i64) -> Arc<LoadedTrack> {
     Arc::new(LoadedTrack {
         id: id.into(),
-        media: Some(counting(frames as usize)),
+        media: Some(Music::Memory(counting(frames as usize))),
         frames,
         pre_roll: 0,
         rate: FrameRate::F25,

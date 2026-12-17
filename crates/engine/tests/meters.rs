@@ -11,8 +11,8 @@ use cuebo_engine::outputs::{Devices, Health, Meter, Opened, Renderer};
 use cuebo_engine::StreamConfig;
 use cuebo_engine::{
     ltc_out, Anchor, ChannelSource, Command, Core, DeviceInfo, Engine, LoadedTrack, Loader,
-    LtcCommand, LtcFeed, LtcRenderer, LtcSlot, LtcTrack, Media, MediaInfo, OpenDevice, Problem,
-    SlotLevels, Status, TimeMap, TrackSpec, MAX_CHANNELS,
+    LtcCommand, LtcFeed, LtcRenderer, LtcSlot, LtcTrack, Media, MediaInfo, Music, OpenDevice,
+    Problem, SlotLevels, Status, TimeMap, TrackSpec, MAX_CHANNELS,
 };
 use timecode::ltc::{dbfs_to_amplitude, DEFAULT_LTC_LEVEL_DBFS};
 use timecode::FrameRate;
@@ -28,11 +28,11 @@ fn media(left: Vec<f32>, right: Vec<f32>) -> Arc<LoadedTrack> {
     let frames = left.len() as i64;
     Arc::new(LoadedTrack {
         id: "a".into(),
-        media: Some(Arc::new(Media {
+        media: Some(Music::Memory(Arc::new(Media {
             sample_rate: RATE,
             left: left.into_boxed_slice(),
             right: right.into_boxed_slice(),
-        })),
+        }))),
         frames,
         pre_roll: 0,
         rate: FrameRate::F25,

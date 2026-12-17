@@ -1,0 +1,638 @@
+//! Music read from disk a block at a time around the playhead, for a track too long to hold
+//! in memory. The audio side never waits for the loader: a block not there yet is silence.
+
+use std::io;
+use std::sync::atomic::{fence, AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
+use std::sync::Arc;
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+use crate::media::Media;
+use crate::stream::StreamConfig;
+
+const POLL: Duration = Duration::from_millis(5);
+const CHANNELS: usize = 2;
+
+/// Where a stream's frames come from, at the engine's rate.
+pub trait BlockSource: Send + Sync {
+    fn frames(&self) -> u64;
+    /// Fills `out` from frame `first` on, two samples a frame; fewer frames at the end.
+    fn read(&self, first: u64, out: &mut [f32], scratch: &mut Vec<u8>) -> io::Result<usize>;
+}
+
+impl BlockSource for Media {
+    fn frames(&self) -> u64 {
+        self.left.len().min(self.right.len()) as u64
+    }
+
+    fn read(&self, first: u64, out: &mut [f32], _: &mut Vec<u8>) -> io::Result<usize> {
+        let first = usize::try_from(first).unwrap_or(usize::MAX);
+        let (left, right) = (
+            self.left.get(first..).unwrap_or_default(),
+            self.right.get(first..).unwrap_or_default(),
+        );
+        let mut frames = 0;
+        for ((frame, l), r) in out
+            .as_chunks_mut::<CHANNELS>()
+            .0
+            .iter_mut()
+            .zip(left)
+            .zip(right)
+        {
+            (frame[0], frame[1]) = (*l, *r);
+            frames += 1;
+        }
+        Ok(frames)
+    }
+}
+
+/// What every stream of one engine shares.
+#[derive(Debug, Default)]
+pub struct Streams {
+    underruns: AtomicU64,
+    building: AtomicU32,
+}
+
+impl Streams {
+    /// Renders that met a block not loaded yet.
+    pub fn underruns(&self) -> u64 {
+        self.underruns.load(Ordering::Relaxed)
+    }
+
+    /// While the guard lives, streams read further ahead: a cache being made shares the disk.
+    pub fn building(self: &Arc<Self>) -> Building {
+        self.building.fetch_add(1, Ordering::Relaxed);
+        Building(self.clone())
+    }
+}
+
+pub struct Building(Arc<Streams>);
+
+impl Drop for Building {
+    fn drop(&mut self) {
+        self.0.building.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// The frames a stream keeps loaded around its playhead, at the engine's rate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Window {
+    pub block_frames: usize,
+    pub ahead: usize,
+    pub ahead_while_building: usize,
+    pub behind: usize,
+}
+
+impl Window {
+    pub fn new(config: &StreamConfig, rate: u32) -> Window {
+        let frames = |seconds: f64| (seconds.max(0.0) * f64::from(rate)).ceil() as usize;
+        Window {
+            block_frames: config.block_frames.max(1),
+            ahead: frames(config.ahead_seconds),
+            ahead_while_building: frames(config.ahead_seconds_while_caching),
+            behind: frames(config.behind_seconds),
+        }
+    }
+
+    /// Every block the widest window can touch.
+    fn slots(&self) -> usize {
+        (self.ahead.max(self.ahead_while_building) + self.behind) / self.block_frames + 2
+    }
+}
+
+struct Slot {
+    /// Odd while the loader writes the slot: a read that saw it change is thrown away.
+    version: AtomicU32,
+    block: AtomicU32,
+    /// f32 bits, two a frame.
+    data: Box<[AtomicU32]>,
+}
+
+struct Inner {
+    source: Arc<dyn BlockSource>,
+    frames: i64,
+    window: Window,
+    /// For each block, the slot holding it plus one; 0 when none does.
+    table: Box<[AtomicU32]>,
+    slots: Box<[Slot]>,
+    playhead: AtomicI64,
+    stop: AtomicBool,
+    streams: Arc<Streams>,
+}
+
+/// Dropped off the audio thread: dropping it waits for its loader to finish.
+pub struct BlockStream {
+    inner: Arc<Inner>,
+    loader: Option<JoinHandle<()>>,
+}
+
+impl BlockStream {
+    pub fn start(
+        source: Arc<dyn BlockSource>,
+        window: Window,
+        streams: Arc<Streams>,
+    ) -> io::Result<BlockStream> {
+        let frames = i64::try_from(source.frames()).unwrap_or(i64::MAX);
+        let blocks = (frames as u64).div_ceil(window.block_frames as u64);
+        if blocks > u64::from(u32::MAX) {
+            return Err(io::Error::other("the track has too many blocks to stream"));
+        }
+        let blocks = blocks as usize;
+        let slots = (0..window.slots().min(blocks.max(1)))
+            .map(|_| Slot {
+                version: AtomicU32::new(0),
+                block: AtomicU32::new(u32::MAX),
+                data: (0..window.block_frames * CHANNELS)
+                    .map(|_| AtomicU32::new(0))
+                    .collect(),
+            })
+            .collect();
+        let inner = Arc::new(Inner {
+            source,
+            frames,
+            window,
+            table: (0..blocks).map(|_| AtomicU32::new(0)).collect(),
+            slots,
+            playhead: AtomicI64::new(0),
+            stop: AtomicBool::new(false),
+            streams,
+        });
+        let worker = inner.clone();
+        let loader = thread::Builder::new()
+            .name("cuebo-stream".into())
+            .spawn(move || worker.run())?;
+        Ok(BlockStream {
+            inner,
+            loader: Some(loader),
+        })
+    }
+
+    /// The same music with a playhead of its own.
+    pub fn fork(&self) -> io::Result<BlockStream> {
+        let inner = &self.inner;
+        BlockStream::start(inner.source.clone(), inner.window, inner.streams.clone())
+    }
+
+    pub fn frames(&self) -> i64 {
+        self.inner.frames
+    }
+
+    pub fn source(&self) -> &Arc<dyn BlockSource> {
+        &self.inner.source
+    }
+
+    pub fn set_playhead(&self, position: i64) {
+        self.inner.playhead.store(position, Ordering::Relaxed);
+    }
+
+    /// How many of `len` frames from `position` one `read` serves.
+    pub fn run(&self, position: i64, len: usize) -> usize {
+        let block = self.inner.window.block_frames as i64;
+        let run = if position < 0 {
+            -position
+        } else if position >= self.inner.frames {
+            len as i64
+        } else {
+            (block - position % block).min(self.inner.frames - position)
+        };
+        run.clamp(1, len.max(1) as i64) as usize
+    }
+
+    /// Fills both channels from `position`, at most `run` frames; false when the block is not
+    /// loaded, which leaves silence. Outside the track is silence too, and not a miss.
+    pub fn read(&self, position: i64, left: &mut [f32], right: &mut [f32]) -> bool {
+        let inner = &*self.inner;
+        if position < 0 || position >= inner.frames {
+            left.fill(0.0);
+            right.fill(0.0);
+            return true;
+        }
+        let block_frames = inner.window.block_frames;
+        let (block, within) = (
+            position as usize / block_frames,
+            position as usize % block_frames,
+        );
+        let fresh = inner.copy(block, within, left, right);
+        if !fresh {
+            left.fill(0.0);
+            right.fill(0.0);
+        }
+        fresh
+    }
+
+    pub fn note_underrun(&self) {
+        self.inner.streams.underruns.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Every block of the window around `position` is loaded.
+    pub fn ready(&self, position: i64) -> bool {
+        let inner = &*self.inner;
+        inner.span(position).is_none_or(|(first, last)| {
+            (first..=last).all(|block| inner.table[block].load(Ordering::Acquire) != 0)
+        })
+    }
+}
+
+impl Drop for BlockStream {
+    fn drop(&mut self) {
+        self.inner.stop.store(true, Ordering::Release);
+        if let Some(loader) = self.loader.take() {
+            loader.thread().unpark();
+            let _ = loader.join();
+        }
+    }
+}
+
+impl Inner {
+    fn copy(&self, block: usize, within: usize, left: &mut [f32], right: &mut [f32]) -> bool {
+        let Some(entry) = self.table.get(block) else {
+            return false;
+        };
+        let held = entry.load(Ordering::Acquire);
+        let Some(slot) = (held as usize)
+            .checked_sub(1)
+            .and_then(|i| self.slots.get(i))
+        else {
+            return false;
+        };
+        let before = slot.version.load(Ordering::Acquire);
+        if before % 2 == 1 || slot.block.load(Ordering::Relaxed) != block as u32 {
+            return false;
+        }
+        let frames = left.len().min(right.len());
+        let Some(data) = slot
+            .data
+            .get(within * CHANNELS..(within + frames) * CHANNELS)
+        else {
+            return false;
+        };
+        for ((l, r), frame) in left
+            .iter_mut()
+            .zip(right.iter_mut())
+            .zip(data.as_chunks::<2>().0)
+        {
+            *l = f32::from_bits(frame[0].load(Ordering::Relaxed));
+            *r = f32::from_bits(frame[1].load(Ordering::Relaxed));
+        }
+        fence(Ordering::Acquire);
+        slot.version.load(Ordering::Relaxed) == before
+    }
+
+    /// The first and last block wanted around `head`.
+    fn span(&self, head: i64) -> Option<(usize, usize)> {
+        if self.frames <= 0 {
+            return None;
+        }
+        let window = &self.window;
+        let ahead = if self.streams.building.load(Ordering::Relaxed) > 0 {
+            window.ahead_while_building
+        } else {
+            window.ahead
+        };
+        let last_frame = self.frames - 1;
+        let from = head
+            .saturating_sub(window.behind as i64)
+            .clamp(0, last_frame);
+        let to = head.saturating_add(ahead as i64).clamp(0, last_frame);
+        let block = window.block_frames as i64;
+        Some(((from / block) as usize, (to / block) as usize))
+    }
+
+    /// The nearest block of the window not loaded yet, ahead before behind.
+    fn wanted(&self, head: i64, first: usize, last: usize) -> Option<usize> {
+        let block = self.window.block_frames as i64;
+        let at = (head.clamp(0, self.frames - 1) / block) as usize;
+        let missing = |block: usize| self.table[block].load(Ordering::Relaxed) == 0;
+        (0..=(last - at).max(at - first)).find_map(|step| {
+            let ahead = (at + step <= last).then_some(at + step);
+            let behind = (step > 0 && at >= first + step).then(|| at - step);
+            ahead
+                .filter(|&b| missing(b))
+                .or(behind.filter(|&b| missing(b)))
+        })
+    }
+
+    /// A free slot, or the one holding the block farthest outside the window.
+    fn victim(held: &[Option<usize>], first: usize, last: usize) -> Option<usize> {
+        if let Some(free) = held.iter().position(Option::is_none) {
+            return Some(free);
+        }
+        held.iter()
+            .enumerate()
+            .filter_map(|(slot, block)| {
+                let block = (*block)?;
+                let away = if block < first {
+                    first - block
+                } else {
+                    block.checked_sub(last)?
+                };
+                (away > 0).then_some((away, slot))
+            })
+            .max()
+            .map(|(_, slot)| slot)
+    }
+
+    fn run(&self) {
+        let block_frames = self.window.block_frames;
+        let mut held: Vec<Option<usize>> = vec![None; self.slots.len()];
+        let mut samples = vec![0.0f32; block_frames * CHANNELS];
+        let mut scratch = Vec::new();
+        while !self.stop.load(Ordering::Acquire) {
+            let head = self.playhead.load(Ordering::Relaxed);
+            let job = self.span(head).and_then(|(first, last)| {
+                let block = self.wanted(head, first, last)?;
+                Some((block, Inner::victim(&held, first, last)?))
+            });
+            let Some((block, slot)) = job else {
+                thread::park_timeout(POLL);
+                continue;
+            };
+            let first = (block * block_frames) as u64;
+            let Ok(read) = self.source.read(first, &mut samples, &mut scratch) else {
+                thread::park_timeout(POLL);
+                continue;
+            };
+            samples[read * CHANNELS..].fill(0.0);
+            if let Some(old) = held[slot].take() {
+                self.table[old].store(0, Ordering::Relaxed);
+            }
+            self.write(slot, block, &samples);
+            held[slot] = Some(block);
+        }
+    }
+
+    fn write(&self, index: usize, block: usize, samples: &[f32]) {
+        let slot = &self.slots[index];
+        let version = slot.version.load(Ordering::Relaxed);
+        slot.version
+            .store(version.wrapping_add(1), Ordering::Relaxed);
+        fence(Ordering::Release);
+        slot.block.store(block as u32, Ordering::Relaxed);
+        for (cell, sample) in slot.data.iter().zip(samples) {
+            cell.store(sample.to_bits(), Ordering::Relaxed);
+        }
+        slot.version
+            .store(version.wrapping_add(2), Ordering::Release);
+        self.table[block].store(index as u32 + 1, Ordering::Release);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+    use std::time::Instant;
+
+    /// Frame `f` holds `f` on the left and `-f` on the right.
+    struct Counting {
+        frames: u64,
+        open: AtomicBool,
+        reads: Mutex<Vec<u64>>,
+    }
+
+    impl Counting {
+        fn new(frames: u64) -> Arc<Counting> {
+            Arc::new(Counting {
+                frames,
+                open: AtomicBool::new(true),
+                reads: Mutex::default(),
+            })
+        }
+    }
+
+    impl BlockSource for Counting {
+        fn frames(&self) -> u64 {
+            self.frames
+        }
+
+        fn read(&self, first: u64, out: &mut [f32], _: &mut Vec<u8>) -> io::Result<usize> {
+            while !self.open.load(Ordering::Acquire) {
+                thread::sleep(Duration::from_millis(1));
+            }
+            self.reads.lock().unwrap().push(first);
+            let frames = ((out.len() / CHANNELS) as u64).min(self.frames.saturating_sub(first));
+            for (i, frame) in out
+                .as_chunks_mut::<CHANNELS>()
+                .0
+                .iter_mut()
+                .take(frames as usize)
+                .enumerate()
+            {
+                let value = (first + i as u64) as f32;
+                frame[0] = value;
+                frame[1] = -value;
+            }
+            Ok(frames as usize)
+        }
+    }
+
+    const WINDOW: Window = Window {
+        block_frames: 100,
+        ahead: 250,
+        ahead_while_building: 450,
+        behind: 120,
+    };
+
+    fn stream(source: &Arc<Counting>) -> BlockStream {
+        BlockStream::start(source.clone(), WINDOW, Arc::default()).unwrap()
+    }
+
+    fn wait(what: &str, done: impl Fn() -> bool) {
+        let start = Instant::now();
+        while !done() {
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "waited too long: {what}"
+            );
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    // Reads `len` frames from `from` the way the core does, a run at a time.
+    fn read(stream: &BlockStream, from: i64, len: usize) -> (Vec<f32>, Vec<f32>, bool) {
+        let (mut left, mut right) = (vec![9.0; len], vec![9.0; len]);
+        let mut all = true;
+        let mut done = 0;
+        while done < len {
+            let at = from + done as i64;
+            let run = stream.run(at, len - done);
+            all &= stream.read(
+                at,
+                &mut left[done..done + run],
+                &mut right[done..done + run],
+            );
+            done += run;
+        }
+        (left, right, all)
+    }
+
+    fn expected(from: i64, len: usize, frames: i64) -> Vec<f32> {
+        (from..from + len as i64)
+            .map(|f| {
+                if (0..frames).contains(&f) {
+                    f as f32
+                } else {
+                    0.0
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_stream_reads_the_frames_its_source_holds() {
+        let source = Counting::new(1_000);
+        let stream = stream(&source);
+        wait("the head", || stream.ready(0));
+        // Blocks 0 to 2: the window reaches frame 250.
+        let (left, right, all) = read(&stream, 0, 300);
+        assert!(all);
+        assert_eq!(left, expected(0, 300, 1_000));
+        assert_eq!(
+            right,
+            expected(0, 300, 1_000)
+                .iter()
+                .map(|v| -v)
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn the_window_follows_the_playhead_to_the_end() {
+        let source = Counting::new(2_345);
+        let stream = stream(&source);
+        for head in (0..2_345).step_by(37) {
+            stream.set_playhead(head);
+            wait("the window", || stream.ready(head));
+            let (left, _, all) = read(&stream, head, 200);
+            assert!(all, "at {head}");
+            assert_eq!(left, expected(head, 200, 2_345), "at {head}");
+        }
+        // Never more slots than the widest window needs.
+        assert_eq!(stream.inner.slots.len(), WINDOW.slots());
+    }
+
+    #[test]
+    fn nearest_blocks_load_first_ahead_before_behind() {
+        let source = Counting::new(2_000);
+        source.open.store(false, Ordering::Release);
+        let stream = stream(&source);
+        stream.set_playhead(1_050);
+        thread::sleep(Duration::from_millis(20));
+        source.reads.lock().unwrap().clear();
+        source.open.store(true, Ordering::Release);
+        wait("the window", || stream.ready(1_050));
+        let reads = source.reads.lock().unwrap().clone();
+        // The first read may be for the head of the track, asked for before the playhead moved.
+        let reads: Vec<u64> = reads.into_iter().filter(|&f| f != 0).collect();
+        assert_eq!(reads, vec![1_000, 1_100, 900, 1_200, 1_300]);
+    }
+
+    #[test]
+    fn a_block_not_loaded_yet_is_silence_and_a_miss() {
+        let source = Counting::new(1_000);
+        source.open.store(false, Ordering::Release);
+        let stream = stream(&source);
+        let started = Instant::now();
+        let (left, right, all) = read(&stream, 0, 50);
+        assert!(
+            started.elapsed() < Duration::from_millis(50),
+            "the read waited"
+        );
+        assert!(!all);
+        assert_eq!((left, right), (vec![0.0; 50], vec![0.0; 50]));
+        source.open.store(true, Ordering::Release);
+        wait("the head", || stream.ready(0));
+        assert!(read(&stream, 0, 50).2);
+    }
+
+    #[test]
+    fn outside_the_track_is_silence_and_no_miss() {
+        let source = Counting::new(1_000);
+        source.open.store(false, Ordering::Release);
+        let stream = stream(&source);
+        assert_eq!(read(&stream, -30, 30), (vec![0.0; 30], vec![0.0; 30], true));
+        assert_eq!(
+            read(&stream, 1_000, 30),
+            (vec![0.0; 30], vec![0.0; 30], true)
+        );
+        source.open.store(true, Ordering::Release);
+    }
+
+    #[test]
+    fn a_read_that_meets_the_loader_writing_is_thrown_away() {
+        let source = Counting::new(1_000);
+        let stream = stream(&source);
+        wait("the head", || stream.ready(0));
+        let held = stream.inner.table[0].load(Ordering::Acquire) as usize - 1;
+        let slot = &stream.inner.slots[held];
+        slot.version.fetch_add(1, Ordering::AcqRel);
+        assert!(!read(&stream, 0, 10).2);
+        slot.version.fetch_add(1, Ordering::AcqRel);
+        assert!(read(&stream, 0, 10).2);
+        // A slot that holds another block by now.
+        slot.block.store(7, Ordering::Release);
+        assert!(!read(&stream, 0, 10).2);
+    }
+
+    #[test]
+    fn a_cache_being_made_widens_the_window() {
+        let source = Counting::new(5_000);
+        let streams = Arc::new(Streams::default());
+        let stream = BlockStream::start(source.clone(), WINDOW, streams.clone()).unwrap();
+        wait("the head", || stream.ready(0));
+        let loaded = |block: usize| stream.inner.table[block].load(Ordering::Acquire) != 0;
+        assert!(!loaded(4));
+        let building = streams.building();
+        wait("the wider window", || stream.ready(0));
+        assert!(loaded(4));
+        drop(building);
+        assert_eq!(streams.building.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn underruns_are_counted_for_the_engine() {
+        let streams = Arc::new(Streams::default());
+        let stream = BlockStream::start(Counting::new(10), WINDOW, streams.clone()).unwrap();
+        stream.note_underrun();
+        stream.note_underrun();
+        assert_eq!(streams.underruns(), 2);
+    }
+
+    #[test]
+    fn a_fork_has_its_own_playhead() {
+        let source = Counting::new(5_000);
+        let first = stream(&source);
+        first.set_playhead(4_000);
+        let second = first.fork().unwrap();
+        wait("both windows", || first.ready(4_000) && second.ready(0));
+        assert_eq!(read(&second, 0, 100).0, expected(0, 100, 5_000));
+        assert_eq!(read(&first, 4_000, 100).0, expected(4_000, 100, 5_000));
+    }
+
+    #[test]
+    fn dropping_a_stream_ends_its_loader() {
+        let source = Counting::new(1_000);
+        let stream = stream(&source);
+        wait("the head", || stream.ready(0));
+        let started = Instant::now();
+        drop(stream);
+        assert!(started.elapsed() < Duration::from_secs(1));
+        assert_eq!(Arc::strong_count(&source), 1);
+    }
+
+    #[test]
+    fn the_window_comes_from_the_config_in_frames() {
+        let config = StreamConfig::new("/cache".into());
+        assert_eq!(
+            Window::new(&config, 48_000),
+            Window {
+                block_frames: 32_768,
+                ahead: 288_000,
+                ahead_while_building: 480_000,
+                behind: 96_000,
+            }
+        );
+        // 576_000 frames at the widest, over blocks of 32_768, can touch 19 blocks.
+        assert_eq!(Window::new(&config, 48_000).slots(), 19);
+    }
+}

@@ -18,7 +18,7 @@ use timecode::ltc::dbfs_to_amplitude;
 use timecode::FrameRate;
 
 use crate::chase::{ChaseConfig, ChaseState, Chaser, InputProblem, TimecodeSample, TimecodeSource};
-use crate::core::{fit_loop, Command, Core, EndAction, LoadedTrack, Snapshot, Status};
+use crate::core::{fit_loop, Command, Core, EndAction, LoadedTrack, Music, Snapshot, Status};
 use crate::ltc_out::{ltc_out, LtcCommand, LtcControl, LtcFeed, LtcNext, LtcRenderer, LtcTrack};
 use crate::media::{load_media, Media, MediaError, MediaInfo};
 use crate::meter::Meter;
@@ -1096,7 +1096,7 @@ struct Cached {
     source: Source,
     engine_rate: u32,
     file_rate: u32,
-    media: Arc<Media>,
+    media: Music,
 }
 
 /// The track the app set to follow the current one.
@@ -2181,7 +2181,7 @@ impl Control {
         })
     }
 
-    fn send_load(&mut self, view: Option<Arc<View>>, media: Option<Arc<Media>>) {
+    fn send_load(&mut self, view: Option<Arc<View>>, media: Option<Music>) {
         let track = match (&self.spec, &view) {
             (Some(spec), Some(view)) => Some(Arc::new(LoadedTrack {
                 id: spec.id.clone(),
@@ -2286,7 +2286,7 @@ impl Control {
                 return;
             }
         };
-        let media = Arc::new(media);
+        let media = Music::from(media);
         self.cache = Some(Cached {
             source: loading.source,
             engine_rate: loading.engine_rate,
@@ -2461,7 +2461,7 @@ impl Control {
                     source: loading.source,
                     engine_rate: loading.engine_rate,
                     file_rate: info.sample_rate,
-                    media: Arc::new(media),
+                    media: media.into(),
                 });
                 self.send_next();
             }
@@ -2470,7 +2470,7 @@ impl Control {
         }
     }
 
-    fn next_media(&self, next: &NextTrack) -> Option<Arc<Media>> {
+    fn next_media(&self, next: &NextTrack) -> Option<Music> {
         next.cached
             .as_ref()
             .filter(|cached| next.problem.is_none() && cached.engine_rate == self.engine_rate)
@@ -3168,11 +3168,14 @@ mod tests {
     fn music(id: &str, frames: usize) -> Arc<LoadedTrack> {
         Arc::new(LoadedTrack {
             id: id.into(),
-            media: Some(Arc::new(Media {
-                sample_rate: 48_000,
-                left: vec![0.1; frames].into_boxed_slice(),
-                right: vec![0.1; frames].into_boxed_slice(),
-            })),
+            media: Some(
+                Media {
+                    sample_rate: 48_000,
+                    left: vec![0.1; frames].into_boxed_slice(),
+                    right: vec![0.1; frames].into_boxed_slice(),
+                }
+                .into(),
+            ),
             frames: frames as i64,
             pre_roll: 0,
             rate: FrameRate::F25,

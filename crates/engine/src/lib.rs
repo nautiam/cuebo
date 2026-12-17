@@ -1,6 +1,8 @@
 //! Cuebo's playback core: the music of a track in memory, played to a device with LTC locked
 //! to it sample by sample, and the position that MIDI timecode and Art-Net follow.
 
+#[doc(hidden)]
+pub mod block_stream;
 pub mod chase;
 mod core;
 #[cfg(feature = "audio")]
@@ -22,7 +24,7 @@ mod timemap;
 mod units;
 
 pub use core::{
-    Command, Core, EndAction, LoadedTrack, Replaced, Snapshot, Status, Wrap, MAX_WRAPS,
+    Command, Core, EndAction, LoadedTrack, Music, Replaced, Snapshot, Status, Wrap, MAX_WRAPS,
 };
 pub use engine::system_devices;
 pub use engine::{

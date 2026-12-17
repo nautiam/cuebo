@@ -6,6 +6,7 @@ use std::sync::Arc;
 use timecode::ltc::{dbfs_to_amplitude, render_ltc, DEFAULT_LTC_LEVEL_DBFS};
 use timecode::{frame_at_sample, sample_at_frame, FrameRate};
 
+use crate::block_stream::BlockStream;
 use crate::media::Media;
 use crate::meter::Meter;
 use crate::route::{default_routing, mix, ChannelSource, MAX_CHANNELS};
@@ -13,10 +14,45 @@ use crate::route::{default_routing, mix, ChannelSource, MAX_CHANNELS};
 /// A device buffer is rendered in blocks of at most this many frames.
 const BLOCK_FRAMES: usize = 8192;
 
+/// The music of a track: in memory, or read from disk around the playhead.
+#[derive(Clone)]
+pub enum Music {
+    Memory(Arc<Media>),
+    Stream(Arc<BlockStream>),
+}
+
+impl From<Media> for Music {
+    fn from(media: Media) -> Music {
+        Music::Memory(Arc::new(media))
+    }
+}
+
+impl Music {
+    fn run(&self, position: i64, len: usize) -> usize {
+        match self {
+            Music::Memory(_) => len,
+            Music::Stream(stream) => stream.run(position, len),
+        }
+    }
+
+    // False when a block is not loaded yet, which leaves silence.
+    fn read(&self, position: i64, left: &mut [f32], right: &mut [f32]) -> bool {
+        match self {
+            Music::Memory(media) => {
+                for (i, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
+                    (*l, *r) = sample(media, position + i as i64);
+                }
+                true
+            }
+            Music::Stream(stream) => stream.read(position, left, right),
+        }
+    }
+}
+
 /// A track ready to play; every position is in engine samples, 0 being the first of the music.
 pub struct LoadedTrack {
     pub id: String,
-    pub media: Option<Arc<Media>>,
+    pub media: Option<Music>,
     pub frames: i64,
     pub pre_roll: i64,
     pub rate: FrameRate,
@@ -157,6 +193,8 @@ pub struct Core {
     right: Vec<f32>,
     ltc: Vec<f32>,
     meter: Option<Arc<Meter>>,
+    /// A block of a stream was missing in this render; one underrun a render at most.
+    missed: bool,
 }
 
 impl Core {
@@ -196,6 +234,7 @@ impl Core {
             right: vec![0.0; BLOCK_FRAMES],
             ltc: vec![0.0; BLOCK_FRAMES],
             meter: None,
+            missed: false,
         }
     }
 
@@ -423,6 +462,14 @@ impl Core {
         let (out, partial) = out.split_at_mut(whole);
         partial.fill(0.0);
         self.wrap_count = 0;
+        self.missed = false;
+        if let Some(Music::Stream(stream)) = self.track.as_ref().and_then(|t| t.media.as_ref()) {
+            stream.set_playhead(
+                self.tail
+                    .as_ref()
+                    .map_or(self.position, |tail| tail.position),
+            );
+        }
         let mut base = 0;
         for chunk in out.chunks_mut(BLOCK_FRAMES * channels) {
             let n = chunk.len() / channels;
@@ -470,15 +517,34 @@ impl Core {
         let looping = self.loop_span.filter(|&(_, b)| self.position < b);
         let end = looping.map_or(track.frames, |(_, b)| b);
         let active = (end - self.position).clamp(0, n as i64) as usize;
-        if let Some(media) = &track.media {
-            for i in 0..active {
-                let (l, r) = sample(media, self.position + i as i64);
-                let level = self.next_gain() * self.fade_in_level(self.faded_in + i);
-                self.left[at + i] = l * level;
-                self.right[at + i] = r * level;
+        match &track.media {
+            Some(music) => {
+                let mut done = 0;
+                while done < active {
+                    let position = self.position + done as i64;
+                    let run = music.run(position, active - done);
+                    let (from, to) = (at + done, at + done + run);
+                    let fresh = music.read(
+                        position,
+                        &mut self.left[from..to],
+                        &mut self.right[from..to],
+                    );
+                    for i in from..to {
+                        let level = self.next_gain() * self.fade_in_level(self.faded_in);
+                        self.faded_in = (self.faded_in + 1).min(self.ramp);
+                        self.left[i] *= level;
+                        self.right[i] *= level;
+                    }
+                    if !fresh {
+                        // What comes after the gap fades in, as after a seek.
+                        self.faded_in = 0;
+                        self.note_miss(music);
+                    }
+                    done += run;
+                }
             }
+            None => self.faded_in = (self.faded_in + active).min(self.ramp),
         }
-        self.faded_in = (self.faded_in + active).min(self.ramp);
         let skip = (self.ltc_from - self.position).clamp(0, active as i64) as usize;
         if skip < active && self.ltc_gain != 0.0 {
             render_ltc(
@@ -508,6 +574,14 @@ impl Core {
         active
     }
 
+    fn note_miss(&mut self, music: &Music) {
+        if let Music::Stream(stream) = music {
+            if !std::mem::replace(&mut self.missed, true) {
+                stream.note_underrun();
+            }
+        }
+    }
+
     fn render_tail(&mut self, n: usize) {
         if self.tail.is_none() {
             return;
@@ -527,7 +601,15 @@ impl Core {
                 break;
             };
             let level = tail.level * (ramp - tail.done) as f32 / ramp as f32;
-            let (l, r) = sample(media, tail.position);
+            let (mut l, mut r) = ([0.0], [0.0]);
+            if !media.read(tail.position, &mut l, &mut r) {
+                if let Music::Stream(stream) = media {
+                    if !std::mem::replace(&mut self.missed, true) {
+                        stream.note_underrun();
+                    }
+                }
+            }
+            let (l, r) = (l[0], r[0]);
             tail.position += 1;
             // As the music would have: past B comes A.
             if let Some((a, _)) = span.filter(|&(_, b)| tail.position == b) {
@@ -571,10 +653,55 @@ fn sample(media: &Media, position: i64) -> (f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::block_stream::{BlockSource, Streams, Window};
+    use std::io;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
     use timecode::ltc::LtcDecoder;
     use timecode::Timecode;
 
     const SR: u32 = 48_000;
+
+    #[derive(Clone, Copy, Debug)]
+    enum Kind {
+        Memory,
+        Stream,
+    }
+
+    const KINDS: [Kind; 2] = [Kind::Memory, Kind::Stream];
+
+    fn wait(what: &str, done: impl Fn() -> bool) {
+        let start = Instant::now();
+        while !done() {
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "waited too long: {what}"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    // Blocks that split the tracks below unevenly, all of them loaded before the test reads.
+    fn whole(frames: usize) -> Window {
+        Window {
+            block_frames: 64,
+            ahead: frames,
+            ahead_while_building: frames,
+            behind: 0,
+        }
+    }
+
+    fn source(kind: Kind, media: Media) -> Music {
+        match kind {
+            Kind::Memory => media.into(),
+            Kind::Stream => {
+                let window = whole(media.left.len());
+                let stream = BlockStream::start(Arc::new(media), window, Arc::default()).unwrap();
+                wait("the whole track", || stream.ready(0));
+                Music::Stream(Arc::new(stream))
+            }
+        }
+    }
 
     fn counting(from: f32, len: usize) -> Media {
         let values: Vec<f32> = (0..len).map(|i| from + i as f32).collect();
@@ -585,10 +712,10 @@ mod tests {
         }
     }
 
-    fn track(id: &str, media: Option<Media>, frames: i64, pre_roll: i64) -> Arc<LoadedTrack> {
+    fn track(id: &str, media: Option<Music>, frames: i64, pre_roll: i64) -> Arc<LoadedTrack> {
         Arc::new(LoadedTrack {
             id: id.into(),
-            media: media.map(Arc::new),
+            media,
             frames,
             pre_roll,
             rate: FrameRate::F30,
@@ -597,7 +724,16 @@ mod tests {
     }
 
     fn music(id: &str, from: f32, len: usize, pre_roll: i64) -> Arc<LoadedTrack> {
-        track(id, Some(counting(from, len)), len as i64, pre_roll)
+        played(Kind::Memory, id, from, len, pre_roll)
+    }
+
+    fn played(kind: Kind, id: &str, from: f32, len: usize, pre_roll: i64) -> Arc<LoadedTrack> {
+        track(
+            id,
+            Some(source(kind, counting(from, len))),
+            len as i64,
+            pre_roll,
+        )
     }
 
     fn core() -> Core {
@@ -645,34 +781,36 @@ mod tests {
 
     #[test]
     fn play_next_continues_on_the_next_sample() {
-        let mut core = core();
-        load(&mut core, &music("a", 1.0, 1000, 0));
-        next(&mut core, &music("b", 2001.0, 500, 0), EndAction::PlayNext);
-        core.apply(Command::Play { seq: 2 });
-        let heard = left(&mut core, 1500, 256);
-        let mut expected = counted(1..=1000);
-        expected.extend(counted(2001..=2500));
-        // The fade-in of the first play shapes A's opening samples only.
-        let ramp = core.ramp;
-        assert_eq!(heard[ramp..], expected[ramp..]);
-        assert_eq!(core.snapshot().advances, 1);
+        for kind in KINDS {
+            let mut core = core();
+            load(&mut core, &played(kind, "a", 1.0, 1000, 0));
+            let b = played(kind, "b", 2001.0, 500, 0);
+            next(&mut core, &b, EndAction::PlayNext);
+            core.apply(Command::Play { seq: 2 });
+            let heard = left(&mut core, 1500, 256);
+            let mut expected = counted(1..=1000);
+            expected.extend(counted(2001..=2500));
+            // The fade-in of the first play shapes A's opening samples only.
+            let ramp = core.ramp;
+            assert_eq!(heard[ramp..], expected[ramp..], "{kind:?}");
+            assert_eq!(core.snapshot().advances, 1, "{kind:?}");
+        }
     }
 
     #[test]
     fn the_next_pre_roll_is_silent_then_the_music_starts() {
-        let mut core = core();
-        load(&mut core, &music("a", 1.0, 1000, 0));
-        next(
-            &mut core,
-            &music("b", 2001.0, 500, 480),
-            EndAction::PlayNext,
-        );
-        core.apply(Command::Play { seq: 2 });
-        let heard = left(&mut core, 1980, 256);
-        let ramp = core.ramp;
-        assert_eq!(heard[ramp..1000], counted(1..=1000)[ramp..]);
-        assert!(heard[1000..1480].iter().all(|&v| v == 0.0));
-        assert_eq!(heard[1480..], counted(2001..=2500)[..]);
+        for kind in KINDS {
+            let mut core = core();
+            load(&mut core, &played(kind, "a", 1.0, 1000, 0));
+            let b = played(kind, "b", 2001.0, 500, 480);
+            next(&mut core, &b, EndAction::PlayNext);
+            core.apply(Command::Play { seq: 2 });
+            let heard = left(&mut core, 1980, 256);
+            let ramp = core.ramp;
+            assert_eq!(heard[ramp..1000], counted(1..=1000)[ramp..], "{kind:?}");
+            assert!(heard[1000..1480].iter().all(|&v| v == 0.0), "{kind:?}");
+            assert_eq!(heard[1480..], counted(2001..=2500)[..], "{kind:?}");
+        }
     }
 
     #[test]
@@ -686,7 +824,7 @@ mod tests {
         };
         let a = Arc::new(LoadedTrack {
             id: "a".into(),
-            media: Some(Arc::new(counting(0.0, 24_000))),
+            media: Some(counting(0.0, 24_000).into()),
             frames: 24_000,
             pre_roll: 0,
             rate,
@@ -694,7 +832,7 @@ mod tests {
         });
         let b = Arc::new(LoadedTrack {
             id: "b".into(),
-            media: Some(Arc::new(counting(0.0, 24_000))),
+            media: Some(counting(0.0, 24_000).into()),
             frames: 24_000,
             pre_roll: 9_600,
             rate,
@@ -827,20 +965,135 @@ mod tests {
 
     #[test]
     fn a_new_next_replaces_and_hands_back_the_old() {
-        let mut core = core();
-        load(&mut core, &music("a", 1.0, 1000, 0));
-        let b = music("b", 2001.0, 500, 0);
-        assert!(next(&mut core, &b, EndAction::PlayNext)
-            .iter()
-            .all(Option::is_none));
-        let returned = next(&mut core, &music("c", 3001.0, 500, 0), EndAction::PlayNext);
-        assert!(returned
-            .iter()
-            .flatten()
-            .any(|track| Arc::ptr_eq(track, &b)));
+        for kind in KINDS {
+            let mut core = core();
+            load(&mut core, &played(kind, "a", 1.0, 1000, 0));
+            let b = played(kind, "b", 2001.0, 500, 0);
+            assert!(next(&mut core, &b, EndAction::PlayNext)
+                .iter()
+                .all(Option::is_none));
+            let c = played(kind, "c", 3001.0, 500, 0);
+            let returned = next(&mut core, &c, EndAction::PlayNext);
+            assert!(returned
+                .iter()
+                .flatten()
+                .any(|track| Arc::ptr_eq(track, &b)));
+            core.apply(Command::Play { seq: 2 });
+            let heard = left(&mut core, 1500, 256);
+            assert_eq!(heard[1000..], counted(3001..=3500)[..], "{kind:?}");
+        }
+    }
+
+    /// Frames come from `media` once `open` is set; before that the disk has not answered.
+    struct Late {
+        media: Media,
+        open: AtomicBool,
+    }
+
+    impl BlockSource for Late {
+        fn frames(&self) -> u64 {
+            self.media.frames()
+        }
+
+        fn read(&self, first: u64, out: &mut [f32], scratch: &mut Vec<u8>) -> io::Result<usize> {
+            if !self.open.load(Ordering::Acquire) {
+                return Err(io::Error::other("not yet"));
+            }
+            self.media.read(first, out, scratch)
+        }
+    }
+
+    // Channel 0 the music's left, channel 1 the LTC; played for `frames` in blocks of 256.
+    fn music_and_ltc(core: &mut Core, frames: usize) -> (Vec<f32>, Vec<f32>) {
+        let (mut music, mut ltc) = (Vec::new(), Vec::new());
+        let mut out = vec![0.0; 256 * 2];
+        while music.len() < frames {
+            core.render(&mut out);
+            music.extend(out.iter().step_by(2));
+            ltc.extend(out.iter().skip(1).step_by(2));
+        }
+        (music, ltc)
+    }
+
+    fn with_ltc(track: &Arc<LoadedTrack>) -> Core {
+        let mut core = Core::new(SR, 2);
+        let mut routes = [ChannelSource::Mute; MAX_CHANNELS];
+        (routes[0], routes[1]) = (ChannelSource::Left, ChannelSource::Ltc);
+        core.apply(Command::Routing(routes));
+        core.apply(Command::Gains {
+            music: 1.0,
+            ltc: 0.5,
+        });
+        load(&mut core, track);
         core.apply(Command::Play { seq: 2 });
-        let heard = left(&mut core, 1500, 256);
-        assert_eq!(heard[1000..], counted(3001..=3500)[..]);
+        core
+    }
+
+    #[test]
+    fn a_block_late_from_disk_is_silence_then_the_music_fades_back_in() {
+        let (frames, late) = (4_096, 1_024);
+        let memory = track("a", Some(counting(1.0, frames).into()), frames as i64, 0);
+        let (_, ltc_heard) = music_and_ltc(&mut with_ltc(&memory), 2 * late);
+
+        let source = Arc::new(Late {
+            media: counting(1.0, frames),
+            open: AtomicBool::new(false),
+        });
+        let streams = Arc::new(Streams::default());
+        let stream = BlockStream::start(source.clone(), whole(frames), streams.clone()).unwrap();
+        let stream = Arc::new(stream);
+        let streamed = track("a", Some(Music::Stream(stream.clone())), frames as i64, 0);
+        let mut core = with_ltc(&streamed);
+        let (music, ltc) = music_and_ltc(&mut core, late);
+        assert!(music.iter().all(|&v| v == 0.0));
+        assert_eq!(
+            core.snapshot().position,
+            late as i64,
+            "the transport kept going"
+        );
+        // One for each render that met a missing block.
+        assert_eq!(streams.underruns(), (late / 256) as u64);
+
+        source.open.store(true, Ordering::Release);
+        wait("the blocks at the playhead", || stream.ready(late as i64));
+        let (after, ltc_after) = music_and_ltc(&mut core, late);
+        let ramp = core.ramp;
+        let faded: Vec<f32> = (0..late)
+            .map(|i| {
+                let value = (late + 1 + i) as f32;
+                if i < ramp {
+                    value * (i as f32 / ramp as f32)
+                } else {
+                    value
+                }
+            })
+            .collect();
+        assert_eq!(after, faded);
+        assert_eq!(streams.underruns(), (late / 256) as u64);
+        // The LTC never noticed.
+        assert_eq!([ltc, ltc_after].concat(), ltc_heard);
+    }
+
+    #[test]
+    fn the_playhead_reaches_the_stream_while_stopped_too() {
+        let frames = 4_096;
+        let window = Window {
+            block_frames: 64,
+            ahead: 64,
+            ahead_while_building: 64,
+            behind: 0,
+        };
+        let stream = BlockStream::start(Arc::new(counting(1.0, frames)), window, Arc::default());
+        let stream = Arc::new(stream.unwrap());
+        let mut core = core();
+        let a = track("a", Some(Music::Stream(stream.clone())), frames as i64, 0);
+        load(&mut core, &a);
+        core.apply(Command::Seek {
+            seq: 2,
+            position: 3_000,
+        });
+        core.render(&mut [0.0; 64]);
+        wait("the blocks at the seek", || stream.ready(3_000));
     }
 
     #[test]
