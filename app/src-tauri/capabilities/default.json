@@ -36,6 +36,7 @@
     "allow-transport-set-next",
     "allow-engine-stop-chasing",
     "allow-engine-set-tracks",
+    "allow-meter-watch",
     "allow-audio-export",
     "allow-audio-export-cancel",
     "allow-video-serve",

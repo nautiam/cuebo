@@ -10,7 +10,7 @@ use cuebo_engine::{
     ArtnetConfig, ArtnetTarget, ChaseMode, ChaseSetup, DeviceInfo, Driver, EndAction, Engine,
     EngineEvent, EngineStatus, InProblem, InterfaceInfo, Levels, LtcSlot, LtcSlotState,
     LtcSlotStatus, MtcConfig, OpenDevice, OscDestination, OscEvent, OscOutState, OscOutStatus,
-    OutputState, Problem, Status, TimecodeInStatus, TrackSpec, TransportState,
+    OutputState, Problem, SlotLevels, Status, TimecodeInStatus, TrackSpec, TransportState,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -45,6 +45,7 @@ pub trait EngineControl: Send + Sync {
     fn stop_chasing(&self);
     fn set_tracks(&self, tracks: Vec<TrackSpec>);
     fn set_ltc_slots(&self, slots: Vec<Option<LtcSlot>>);
+    fn take_levels(&self) -> Vec<SlotLevels>;
 }
 
 impl EngineControl for Engine {
@@ -113,6 +114,9 @@ impl EngineControl for Engine {
     }
     fn set_ltc_slots(&self, slots: Vec<Option<LtcSlot>>) {
         Engine::set_ltc_slots(self, slots);
+    }
+    fn take_levels(&self) -> Vec<SlotLevels> {
+        Engine::take_levels(self)
     }
 }
 
@@ -803,6 +807,13 @@ impl AudioHost {
         self.engine()
     }
 
+    /// The peaks since the last read; none while the engine is not there.
+    pub fn take_levels(&self) -> Vec<SlotLevels> {
+        self.engine()
+            .map(|engine| engine.take_levels())
+            .unwrap_or_default()
+    }
+
     pub fn status(&self) -> StatusPayload {
         let status = self.engine().map(|engine| engine.status());
         status.map_or_else(
@@ -1301,6 +1312,13 @@ mod tests {
             self.call("set_ltc_slots");
             lock(&self.ltc_slots).push(slots);
         }
+        fn take_levels(&self) -> Vec<SlotLevels> {
+            vec![SlotLevels {
+                slot: 2,
+                live: false,
+                peaks: vec![0.5],
+            }]
+        }
     }
 
     fn osc_settings(destinations: serde_json::Value) -> Settings {
@@ -1473,6 +1491,17 @@ mod tests {
         });
         let out = host.status().osc.unwrap().out;
         assert!(out.iter().all(|one| one.state == "off"), "{out:?}");
+    }
+
+    #[test]
+    fn levels_come_from_the_engine_and_none_once_it_stopped() {
+        let (host, _) = host();
+        let levels = host.take_levels();
+        assert_eq!(levels.len(), 1);
+        assert_eq!((levels[0].slot, levels[0].live), (2, false));
+        assert_eq!(levels[0].peaks, [0.5]);
+        host.shutdown();
+        assert!(host.take_levels().is_empty());
     }
 
     fn host() -> (AudioHost, Arc<Fake>) {

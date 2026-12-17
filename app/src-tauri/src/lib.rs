@@ -3,6 +3,7 @@ mod awake;
 mod commands;
 mod export;
 mod menu;
+mod meter;
 mod osc_in;
 mod settings;
 mod video;
@@ -33,7 +34,11 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(videos)
         .manage(video::window::VideoFeedState::default())
-        .on_window_event(video::window::on_window_event)
+        .manage(meter::MeterWatch::default())
+        .on_window_event(|window, event| {
+            video::window::on_window_event(window, event);
+            meter::on_window_event(window, event);
+        })
         .setup(|app| {
             let handle = app.handle();
             let settings = commands::config_dir(handle)
@@ -78,6 +83,7 @@ pub fn run() {
             audio::transport_set_next,
             audio::engine_stop_chasing,
             audio::engine_set_tracks,
+            meter::meter_watch,
             export::audio_export,
             export::audio_export_cancel,
             video::video_serve,

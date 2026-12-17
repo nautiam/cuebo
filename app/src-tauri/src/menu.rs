@@ -4,7 +4,7 @@ use tauri::menu::{
 use tauri::{AppHandle, Manager, Runtime};
 
 const QUIT_ID: &str = "quit";
-const MAIN_LABEL: &str = "main";
+pub const MAIN_LABEL: &str = "main";
 
 // macOS's own Quit item ends the process without a close request to the window, so the
 // unsaved-changes prompt would never run. This menu is the system default with a Quit item
