@@ -1630,7 +1630,8 @@ elsewhere, stops waiting and changes nothing.
   window open or close (neither has a key at first), Media Line-Up on or off, and the ten
   keys that drop a cue of the first ten types. A slot takes one key, with Shift if you like,
   but not Ctrl, Cmd or Alt combinations. Media Line-Up is the one exception: it takes Ctrl
-  (Cmd on a Mac) with a letter, and nothing else.
+  (Cmd on a Mac) with a letter, and nothing else, except Q, H, M and W, which macOS uses to
+  quit, hide, minimize and close the window.
 - **The move keys carry the rest.** The key you give *Move the playhead back* is the small
   step, with Shift the medium step, with Ctrl or Cmd the large step, and with Alt (and Shift,
   and Ctrl or Cmd) the same steps that move the selected cues too. So these two take only a
