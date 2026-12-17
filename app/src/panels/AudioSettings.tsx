@@ -248,7 +248,9 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
   if (same) text = t("settings.audio.slotStatus.same");
   else if (info?.state === "running" && info.device) {
     text = t("settings.audio.slotStatus.connected", { channels: info.device.channels });
-  } else if (info?.state === "lost" || info?.state === "failed") {
+  } else if (info?.state === "failed") {
+    text = t("settings.audio.slotStatus.failed");
+  } else if (info?.state === "lost") {
     text =
       info.lastChannels === null
         ? t("settings.audio.slotStatus.lostUnknown")

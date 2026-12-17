@@ -269,6 +269,7 @@
         "connected": "Connected · {{channels}} output channels",
         "lost": "Not connected · last seen with {{channels}} channels",
         "lostUnknown": "Not connected",
+        "failed": "Could not open the device",
         "none": "No device",
         "same": "Same device as slot 1: set LTC on its channels"
       },

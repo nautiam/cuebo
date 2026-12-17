@@ -269,6 +269,7 @@
         "connected": "Đã kết nối · {{channels}} kênh ra",
         "lost": "Chưa kết nối · lần cuối thấy với {{channels}} kênh",
         "lostUnknown": "Chưa kết nối",
+        "failed": "Không mở được thiết bị",
         "none": "Không có thiết bị",
         "same": "Cùng thiết bị với khe 1: đặt LTC trên các kênh của nó"
       },

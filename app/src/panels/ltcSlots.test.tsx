@@ -200,14 +200,32 @@ test("each slot says in the words of CuePoints whether its device is there", asy
   expect(slotLine(dialog, 3)?.textContent).toBe("Not connected · last seen with 2 channels");
 });
 
-test("a slot with no device says so, and a failed one that was never open does not guess", async () => {
+test("a slot that could not be opened says so, not that it was last seen", async () => {
+  const { dialog } = await openAudio([{}, { enabled: true, device: "Focusrite 2i2" }]);
+  for (const lastChannels of [null, 2]) {
+    act(() => {
+      heard.setState({
+        status: { ...RUNNING, ltcSlots: [OFF, { state: "failed", device: null, lastChannels }] },
+      });
+    });
+    expect(slotLine(dialog, 3)?.textContent).toBe("Could not open the device");
+  }
+  act(() => {
+    heard.setState({
+      status: { ...RUNNING, ltcSlots: [OFF, { state: "lost", device: null, lastChannels: 2 }] },
+    });
+  });
+  expect(slotLine(dialog, 3)?.textContent).toBe("Not connected · last seen with 2 channels");
+});
+
+test("a slot with no device says so, and a lost one that was never open does not guess", async () => {
   const { dialog } = await openAudio([{}, { enabled: true, device: "Focusrite 2i2" }]);
   expect(slotLine(dialog, 2)?.textContent).toBe("No device");
   act(() => {
     heard.setState({
       status: {
         ...RUNNING,
-        ltcSlots: [OFF, { state: "failed", device: null, lastChannels: null }],
+        ltcSlots: [OFF, { state: "lost", device: null, lastChannels: null }],
       },
     });
   });
@@ -396,6 +414,7 @@ test("every new text exists in English and in Vietnamese", () => {
     ["settings", "audio", "slotStatus", "connected"],
     ["settings", "audio", "slotStatus", "lost"],
     ["settings", "audio", "slotStatus", "lostUnknown"],
+    ["settings", "audio", "slotStatus", "failed"],
     ["settings", "audio", "slotStatus", "none"],
     ["settings", "audio", "slotStatus", "same"],
     ["transport", "ltcLost"],
