@@ -2,8 +2,6 @@
 
 use std::path::PathBuf;
 
-use crate::media::MAX_TRACK_SECONDS;
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct StreamConfig {
     /// Longer tracks play from a cache file on disk.
@@ -36,13 +34,18 @@ impl StreamConfig {
         }
     }
 
+    /// False for `in_memory_only`, which never touches a cache.
+    pub fn has_cache(&self) -> bool {
+        !self.cache_dir.as_os_str().is_empty()
+    }
+
     /// Every track in memory, as before there was a cache: for an engine without a cache folder.
     pub fn in_memory_only() -> StreamConfig {
-        let seconds = MAX_TRACK_SECONDS as f64;
+        // Not `MAX_TRACK_SECONDS`, which grows to four hours once long tracks play from a cache.
         StreamConfig {
-            in_memory_max_seconds: seconds,
-            max_track_seconds: seconds,
-            ..StreamConfig::new(std::env::temp_dir().join("cuebo-pcm-cache"))
+            in_memory_max_seconds: 5400.0,
+            max_track_seconds: 5400.0,
+            ..StreamConfig::new(PathBuf::new())
         }
     }
 }
@@ -81,7 +84,7 @@ mod tests {
     #[test]
     fn in_memory_only_keeps_every_track_in_memory_up_to_todays_limit() {
         let config = StreamConfig::in_memory_only();
-        assert_eq!(config.in_memory_max_seconds, MAX_TRACK_SECONDS as f64);
-        assert_eq!(config.max_track_seconds, config.in_memory_max_seconds);
+        assert_eq!(config.in_memory_max_seconds, 5400.0);
+        assert_eq!(config.max_track_seconds, 5400.0);
     }
 }
