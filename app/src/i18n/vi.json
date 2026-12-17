@@ -15,6 +15,8 @@
     "menu": "Menu loại cue",
     "newType": "Loại mới",
     "edit": "Sửa loại cue…",
+    "perTrack": "Ẩn/hiện loại cue theo từng track",
+    "resetToUsed": "Chỉ hiện các loại cue đang dùng",
     "leaveSolo": "Thoát solo",
     "leaveSoloHint": "Thoát solo. Alt-bấm: bỏ hết lựa chọn mà vẫn ở solo.",
     "locked": "Khóa",

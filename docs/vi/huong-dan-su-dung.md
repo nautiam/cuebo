@@ -665,7 +665,8 @@ riêng đang trống thì gửi thông điệp của loại. Ô hiện nó mờ.
   - Sau khi nhảy lùi từ nửa giây trở lên, phát sẽ gửi lại các cue sau chỗ mới.
   - Nhảy lùi chưa tới nửa giây, như lần bắt kịp nhỏ của chế độ Chase, không gửi lại gì.
   - Tạm dừng rồi phát tiếp đúng chỗ của một cue thì không gửi cue đó hai lần.
-- Cue thuộc loại bị ẩn không được gửi, như nó không có trong bảng và trong file xuất.
+- Cue thuộc loại bị ẩn trên track của nó không được gửi, như nó không có trong bảng và trong
+  file xuất.
 - Cue không có thông điệp, hay có thông điệp không đọc được, không gửi gì.
 - Khi **Tắt OSC** đang bật, không gì được gửi nhưng các cue vẫn trôi qua: tắt nó giữa bài
   không gửi bù những cue đã lỡ.
@@ -732,8 +733,8 @@ trong Show Mode. Khi chưa mở dự án nào thì chúng không làm gì.
 | `/cuebo/track/next`, `/cuebo/track/prev` | không | Track kế hoặc track trước |
 | `/cuebo/chase/stop` | không | Thôi chạy theo |
 
-- Cue được tìm theo số trước (5.0 là cue 5), rồi theo nhãn. Cue của loại bị ẩn không được tìm
-  thấy. Không có thì một dòng báo cho bạn.
+- Cue được tìm theo số trước (5.0 là cue 5), rồi theo nhãn. Cue của loại bị ẩn trên track đang
+  chọn không được tìm thấy. Không có thì một dòng báo cho bạn.
 - Mọi thứ khác bị bỏ và được đếm. Không lệnh nào bật hay tắt Show Mode, đổi cài đặt hay sửa
   dự án. Cuebo không gửi gì trả lại.
 - Mỗi địa chỉ được nhận tối đa 50 lệnh mỗi giây.
@@ -963,8 +964,8 @@ Show Mode lúc đầu không có phím. Để gán, mở **Cài đặt > Phím t
 Loại cue là một bộ phận hay một kiểu cue: Lighting, Sound, Video… Dự án mới có sẵn bảy
 loại: Lighting, Sound, Video, Pyro, Choreo, Notes và Standby.
 
-Thanh trên dạng sóng có mỗi loại đang hiện một phím. Mười loại đầu mang phím số để thả
-cue của loại đó (1 đến 9, rồi 0).
+Thanh trên dạng sóng có mỗi loại đang hiện trên track đang chọn một phím. Mười loại đầu mang
+phím số để thả cue của loại đó (1 đến 9, rồi 0), nên các phím số đi theo track đang chọn.
 
 - **Thả cue:** bấm vào một loại. Cue nằm ở khung dưới kim phát trên track đang chọn và
   được chọn. Khi kim phát ở trong pre-roll, cue nằm ở khung đầu của nhạc. Nếu ở khung đó
@@ -982,6 +983,28 @@ cue, phím số của các loại sau dồn lên), đánh dấu **Khóa** để 
 loại mới. Tên loại không được trùng (không phân biệt hoa thường) và dài tối đa 40 ký tự.
 Xóa một loại đang có cue thì Cuebo hỏi trước, và xóa luôn các cue đó. Loại đang khóa thì
 không xóa được: mở khóa trước đã. Mỗi thay đổi là một bước undo.
+
+### Ẩn hay hiện theo từng track
+
+Loại cue có thể ẩn hay hiện theo từng track, hoặc chung cho cả dự án.
+
+- **Theo track** là cách một dự án mới bắt đầu. Khi đó ô **Hiện** trong trình sửa loại cue chỉ
+  ẩn hay hiện loại đó trên track đang chọn; chưa chọn track nào thì không đổi được. Track mới
+  ẩn những gì track đang chọn ẩn (không có track nào được chọn thì mọi loại đều hiện), và loại
+  cue mới hiện trên mọi track.
+- **Chung cho cả dự án** là cách một dự án lưu trước khi có tính năng này được mở ra, nên nó
+  trông như cũ. Khi đó ô **Hiện** ẩn hay hiện loại đó trên mọi track.
+- **⋯ › Ẩn/hiện loại cue theo từng track** trong menu loại cue có dấu chọn khi đang theo track,
+  và chuyển qua lại giữa hai cách. Cái gì đang hiện trên một track thì vẫn hiện ở đó: chuyển
+  sang theo track thì mọi track nhận những gì dự án đang ẩn, còn chuyển sang chung cho cả dự án
+  thì một loại chỉ bị ẩn khi nó đang ẩn trên mọi track.
+- **⋯ › Chỉ hiện các loại cue đang dùng** ẩn các loại không có cue: theo track thì mỗi track
+  chỉ giữ các loại nó có cue; chung cho cả dự án thì ẩn các loại không track nào có cue.
+- Mỗi lệnh này là một bước undo, và Show Mode khóa chúng.
+- Cue của loại bị ẩn trên track của nó thì không chọn được và không gửi OSC; khi xuất, một loại
+  được chọn sẵn khi nó hiện trên ít nhất một track đang chọn; nhập vào một track thì bỏ các
+  dòng của loại bị ẩn trên track đó.
+- Chưa có lệnh chép cách ẩn/hiện từ một track sang các track khác.
 
 ### Template
 

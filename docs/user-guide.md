@@ -697,7 +697,7 @@ type that does not read is red there too.
   - A jump back of less than half a second, such as the small catch-up of a chase, sends
     nothing again.
   - Pausing and playing again at the very place of a cue does not send that cue twice.
-- A cue of a hidden type is not sent, as it is not in the list or in the export.
+- A cue of a type hidden on its track is not sent, as it is not in the list or in the export.
 - A cue with no message, or one that does not read, sends nothing.
 - With **Mute OSC** on, nothing is sent but the cues go by: turning it off in the middle of a
   song does not send the ones you missed.
@@ -769,8 +769,8 @@ Mode too. They do nothing while no project is open.
 | `/cuebo/track/next`, `/cuebo/track/prev` | none | The next or the previous track |
 | `/cuebo/chase/stop` | none | Stop chasing |
 
-- A cue is found by its number first (5.0 is cue 5), then by its label. A cue of a hidden type
-  is not found. If there is none, a line says so.
+- A cue is found by its number first (5.0 is cue 5), then by its label. A cue of a type hidden
+  on the selected track is not found. If there is none, a line says so.
 - Anything else is dropped and counted. No command turns Show Mode on or off, changes a
   setting or edits the project. Cuebo sends nothing back.
 - At most 50 commands a second from one address are taken.
@@ -1010,8 +1010,9 @@ Show Mode has no key at first. To give it one, open **Settings > Shortcuts** and
 A cue type is a department or a kind of cue: Lighting, Sound, Video and so on. A new
 project starts with seven: Lighting, Sound, Video, Pyro, Choreo, Notes and Standby.
 
-The bar above the waveform has one key per shown type. The first ten carry the number
-key that drops a cue of that type (1 to 9, then 0).
+The bar above the waveform has one key per type shown on the selected track. The first ten
+carry the number key that drops a cue of that type (1 to 9, then 0), so the number keys
+follow the selected track.
 
 - **Drop a cue:** click a type. The cue lands on the frame under the playhead on the
   selected track, and is selected. In the pre-roll it lands on the first frame of the
@@ -1031,6 +1032,28 @@ and delete it. **⋯ › New Type** opens the same dialog with the cursor in the
 name. Names are unique, ignoring capitals, and up to 40 characters. Deleting a type that
 has cues asks first, and deletes its cues with it. A locked type cannot be deleted: unlock
 it first. Each change is one undo step.
+
+### Shown or hidden on each track
+
+Cue types can be shown or hidden for each track, or for the whole project.
+
+- **Per track** is how a new project starts. **Shown** in the cue type editor then shows or
+  hides the type on the selected track only; with no track selected it cannot be changed. A
+  new track hides what the selected track hides (with none selected, every type shows), and
+  a new cue type shows on every track.
+- **For the whole project** is how a project saved before this way existed opens, so it looks
+  as it did. **Shown** then shows or hides the type on every track.
+- **⋯ › Cue Type Visibility Per Track** in the cue type menu has a tick while it is per track,
+  and switches between the two. What shows on a track keeps showing there: switching to per
+  track gives every track what the project hid, and switching to the whole project hides a
+  type only where it was hidden on every track.
+- **⋯ › Reset Type Visibility to Used Types** hides the types with no cue: per track, each
+  track keeps only the types it has cues of; for the whole project, the types that no track
+  has a cue of.
+- Each of these is one undo step, and Show Mode locks them.
+- A cue of a type hidden on its track cannot be selected and is not sent over OSC; when
+  exporting, a type is ticked at first when it shows on at least one of the ticked tracks; importing into a track leaves out the rows of a type hidden there.
+- No command copies which types are shown from one track to the others yet.
 
 ### Templates
 

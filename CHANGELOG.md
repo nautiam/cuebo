@@ -8,6 +8,21 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Added
 
+**Cue types shown or hidden per track** (2026-12-17)
+
+- Each track can show or hide cue types of its own. A new project works per track; a project
+  saved before opens as it was, with one choice for the whole project. **Cue Type Visibility
+  Per Track** in the cue type menu switches between the two, keeping what shows on each track.
+- **Reset Type Visibility to Used Types** hides, on each track, the types it has no cue of (for
+  the whole project: the types no track uses), as one undo step.
+- The number keys 1 to 0, the cue list, OSC, import and export follow the types shown on the
+  selected track: a cue of a type hidden on its track is not sent, and an export ticks a type
+  that shows on at least one of the ticked tracks.
+- Project file version 7: `cueTypeVisibility` and each track's `hiddenCueTypes`. Older files
+  still open; an older Cuebo refuses a version 7 file.
+- Show Mode locks both menu items. There is no command yet to copy what is shown from one
+  track to another.
+
 **Video** (2026-12-17)
 
 - **Settings > Video**: the **Notes Overlay** (on or off, text size 12 to 200 px, shrink to
