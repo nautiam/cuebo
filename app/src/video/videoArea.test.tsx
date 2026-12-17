@@ -302,3 +302,47 @@ test("Done in Show Mode changes nothing and trusts no path", async () => {
   expect(useSession.getState().unverifiedPaths).toEqual(["/m/gone.wav", "/v/one.mp4"]);
   expect(useShowMode.getState().on).toBe(true);
 });
+
+test("closing to the start screen makes the shell forget the served videos, once", async () => {
+  const { backend, services } = await open(project([{ aux1: video("/v/one.mp4") }]));
+  await waitFor(() => expect(backend.servedVideo(trackId(0), "aux1")).toBe("/v/one.mp4"));
+  const clear = vi.spyOn(backend, "clearVideos");
+  await act(() => services.lifecycle.closeToStart());
+  expect(clear).toHaveBeenCalledTimes(1);
+  expect(backend.servedVideo(trackId(0), "aux1")).toBeNull();
+  expect(useSession.getState().screen).toBe("start");
+});
+
+test("a new project makes the shell forget the served videos", async () => {
+  const { backend, services } = await open(project([{ aux1: video("/v/one.mp4") }]));
+  const clear = vi.spyOn(backend, "clearVideos");
+  await act(() => services.lifecycle.newProject());
+  expect(clear).toHaveBeenCalledTimes(1);
+  expect(useSession.getState()).toMatchObject({ screen: "project", path: null });
+});
+
+test("a failing clear does not stop closing or starting a project", async () => {
+  const { backend, services } = await open(project([{ aux1: video("/v/one.mp4") }]));
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(backend, "clearVideos").mockRejectedValue({ code: "io", message: "shell gone" });
+  expect(await act(() => services.lifecycle.closeToStart())).toBe(true);
+  expect(useSession.getState().screen).toBe("start");
+  expect(await act(() => services.lifecycle.newProject())).toBe(true);
+  expect(useSession.getState().screen).toBe("project");
+  expect(logged).toHaveBeenCalled();
+});
+
+test("opening the project again after closing serves its video again, at a new address", async () => {
+  const { backend, services } = await open(project([{ aux1: video("/v/one.mp4") }]));
+  act(() => useDocument.getState().selectTrack(trackId(0)));
+  await waitFor(() => expect(shownVideo()).not.toBeNull());
+  const first = shownVideo()?.getAttribute("src");
+  const serve = vi.spyOn(backend, "serveVideo");
+  await act(() => services.lifecycle.closeToStart());
+  await act(() => services.lifecycle.openProject("/shows/a.cuebo"));
+  act(() => useDocument.getState().selectTrack(trackId(0)));
+  await waitFor(() => expect(shownVideo()?.getAttribute("src")).toBeTruthy());
+  expect(serve).toHaveBeenCalledWith(trackId(0), "aux1", "/v/one.mp4");
+  expect(shownVideo()?.getAttribute("src")).not.toBe(first);
+  expect(backend.servedVideo(trackId(0), "aux1")).toBe("/v/one.mp4");
+});
