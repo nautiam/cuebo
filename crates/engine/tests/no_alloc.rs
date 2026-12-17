@@ -9,8 +9,9 @@ use std::time::{Duration, Instant};
 use cuebo_engine::block_stream::{BlockSource, BlockStream, Streams, Window};
 use cuebo_engine::outputs::Meter;
 use cuebo_engine::{
-    ltc_out, Anchor, ChannelSource, Command, Core, EndAction, LoadedTrack, LtcCommand, LtcFeed,
-    LtcNext, LtcTrack, Media, Music, SlotMix, TimeMap, MAX_CHANNELS, MAX_WRAPS,
+    follow, ltc_out, Anchor, ChannelSource, Command, Core, EndAction, FollowConfig, FollowMode,
+    LoadedTrack, LtcCommand, LtcFeed, LtcNext, LtcTrack, Media, Music, SlotMix, TimeMap,
+    MAX_CHANNELS, MAX_WRAPS,
 };
 use timecode::FrameRate;
 
@@ -456,5 +457,71 @@ fn three_sources_and_their_mix_do_not_allocate() {
         assert_eq!(heap_calls() - before, 0, "{end:?}");
         assert_eq!(core.snapshot().advances, 1, "{end:?}");
         drop((attached, replaced, released));
+    }
+}
+
+/// Both halves of the follower in virtual time, with callbacks of changing length, one longer
+/// than its largest block, a hole in the ring and a jump of the second device's clock.
+fn follow_without_the_heap(own_rate: u32, mode: FollowMode) -> usize {
+    let (mut tap, mut follower) = follow(FollowConfig {
+        source_rate: 48_000,
+        own_rate,
+        max_block: 512,
+        ring_frames: 1 << 15,
+        delay_nanos: 0,
+        mode,
+    });
+    let source = vec![0.25f32; 512];
+    let (mut left, mut right) = (vec![0.0f32; 700], vec![0.0f32; 700]);
+    // 515 leaves a part of 3, too short for a Slip crossfade.
+    let sizes = [64, 100, 512, 700, 333, 2, 515];
+    let (mut s, mut o, mut own_first) = (0u64, 0usize, 0u64);
+    let mut before = 0;
+    let mut jump = 0.0;
+    loop {
+        let source_at = s as f64 * 512.0 / 48_000.0 * 1e9;
+        let own_at = own_first as f64 / f64::from(own_rate) * 1e9;
+        if source_at.min(own_at) > 20e9 {
+            break;
+        }
+        if source_at <= own_at {
+            if s != 1_200 {
+                tap.write(
+                    &source,
+                    &source,
+                    (s * 512) as i64,
+                    (source_at + 30e6) as u64,
+                );
+            }
+            s += 1;
+        } else {
+            if o == 1_000 {
+                // Settled: from here on nothing may touch the heap.
+                before = heap_calls();
+            }
+            if o == 1_500 {
+                // Later than slot 1's latency leaves it no samples to play: only 10 ms.
+                jump = 10e6;
+            }
+            let len = sizes[o % sizes.len()];
+            let heard = (own_at + 5e6 + jump) as u64;
+            follower.render(&mut left[..len], &mut right[..len], own_first as i64, heard);
+            own_first += len as u64;
+            o += 1;
+        }
+    }
+    assert!(o > 1_500, "{o}");
+    assert!(follower.ratio().is_some());
+    heap_calls() - before
+}
+
+#[test]
+fn the_follower_does_not_allocate() {
+    for (rate, mode) in [
+        (48_000, FollowMode::Slip),
+        (48_000, FollowMode::Async),
+        (44_100, FollowMode::Async),
+    ] {
+        assert_eq!(follow_without_the_heap(rate, mode), 0, "{rate} {mode:?}");
     }
 }
