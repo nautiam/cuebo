@@ -183,12 +183,12 @@ Engine cũ không có trường này, nên trang coi thiếu là `running`.
 
 **Câu báo (T3b, en; bản vi theo cùng khoá):**
 - Audio Settings, dòng dưới ô chọn thiết bị khe 1:
-  - `notConnected`: "Not connected · waiting for {{name}}" (System default: "Not connected · waiting for an output device");
+  - `notConnected`: "Not connected · waiting for {{name}}" (System default không chờ theo tên: không có thiết bị thì là `noDevice`);
   - `failed`: "Could not open the device · Cuebo tries again every second";
   - `noDevice`: "No audio device · Cuebo opens one when it is plugged in".
 - Thanh dưới, cả trong Show Mode, chọn theo transport:
   - đang phát: "Audio device disconnected: music is silent, timecode runs on";
-  - đang dừng: "Audio device disconnected: plays again when it is back".
+  - đang dừng: "Audio device disconnected: press Play once it is back" (cách A gắn lại thiết bị nhưng không tự phát; đến T2 thì xem lại câu này).
   Trước T2 thì mất thiết bị là dừng, nên chỉ thấy câu thứ hai. Trang không cần biết T2 đã vào hay chưa.
 
 ---

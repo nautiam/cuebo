@@ -115,12 +115,11 @@ export function AudioSettings() {
   const slot = status?.musicSlot;
   let line: { text: string; title?: string } | null = null;
   if (slot && slot.state !== "running") {
+    // System default never waits by name: with no device it is noDevice.
     const text =
-      slot.state !== "notConnected"
-        ? t(`settings.audio.waiting.${slot.state}`)
-        : slot.wanted === null
-          ? t("settings.audio.waiting.systemDefault")
-          : t("settings.audio.waiting.notConnected", { name: slot.wanted });
+      slot.state === "notConnected" && slot.wanted !== null
+        ? t("settings.audio.waiting.notConnected", { name: slot.wanted })
+        : t(`settings.audio.waiting.${slot.state === "notConnected" ? "noDevice" : slot.state}`);
     line = { text, title: status?.problem?.message };
   } else if (open) {
     line = {

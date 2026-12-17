@@ -516,20 +516,20 @@ const lostSlot1 = (problem = true): EngineStatus => ({
   musicSlot: { state: "notConnected", wanted: "Speakers", lastChannels: 2 },
 });
 
-test("a lost slot 1 device: silent music while playing, plays again when back while stopped", async () => {
+test("a lost slot 1 device: silent music while playing, press Play once back while stopped", async () => {
   const { transport } = await withEngine(lostSlot1());
   const notice = () => bar().getByTestId("transport-notice");
-  expect(notice().textContent).toBe("Audio device disconnected: plays again when it is back");
+  expect(notice().textContent).toBe("Audio device disconnected: press Play once it is back");
   expect(notice().getAttribute("role")).toBe("alert");
   expect(notice().getAttribute("title")).toBe("the device went away");
   act(() => transport.play());
   expect(transport.getState().status).not.toBe("stopped");
   expect(notice().textContent).toBe("Audio device disconnected: music is silent, timecode runs on");
   act(() => transport.pause());
-  expect(notice().textContent).toBe("Audio device disconnected: plays again when it is back");
+  expect(notice().textContent).toBe("Audio device disconnected: press Play once it is back");
   // Waiting is enough to tell it, before the engine names a problem.
   act(() => useEngineStatus.setState({ status: lostSlot1(false) }));
-  expect(notice().textContent).toBe("Audio device disconnected: plays again when it is back");
+  expect(notice().textContent).toBe("Audio device disconnected: press Play once it is back");
   act(() =>
     useEngineStatus.setState({
       status: {
@@ -545,7 +545,7 @@ test("Show Mode does not hide the lost slot 1 notice", async () => {
   const { transport } = await withEngine(lostSlot1());
   await act(() => setShowMode(true));
   const notice = () => bar().getByTestId("transport-notice");
-  expect(notice().textContent).toBe("Audio device disconnected: plays again when it is back");
+  expect(notice().textContent).toBe("Audio device disconnected: press Play once it is back");
   act(() => transport.play());
   expect(notice().textContent).toBe("Audio device disconnected: music is silent, timecode runs on");
   act(() => transport.pause());

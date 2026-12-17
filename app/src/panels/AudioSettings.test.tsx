@@ -258,7 +258,7 @@ test("slot 1 says what Cuebo waits for while its device is away, and the saved n
 
   const show = (status: EngineStatus) => act(() => useEngineStatus.setState({ status }));
   show(away({ state: "notConnected", wanted: null, lastChannels: 2 }));
-  expect(dialog.getByText("Not connected · waiting for an output device")).toBeTruthy();
+  expect(dialog.getByText("No audio device · Cuebo opens one when it is plugged in")).toBeTruthy();
   show(away({ state: "failed", wanted: "Old DAC", lastChannels: 2 }));
   expect(
     dialog.getByText("Could not open the device · Cuebo tries again every second"),
