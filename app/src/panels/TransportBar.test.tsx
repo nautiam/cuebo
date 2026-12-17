@@ -219,6 +219,12 @@ test("the engine notice is shown while the engine is not audio", async () => {
   expect(bar().getByText("No audio engine in this build")).toBeTruthy();
 });
 
+test("a notice keeps its whole text in its title, for when the bar cuts it short", async () => {
+  await openTrack();
+  const notice = bar().getByTestId("transport-notice");
+  expect(notice.title).toBe("No audio engine in this build");
+});
+
 test("the engine notice goes away with an audio engine", async () => {
   const mock = createMockTransport(() => 0);
   let seen: TransportState | null = null;

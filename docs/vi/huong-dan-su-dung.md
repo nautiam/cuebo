@@ -79,7 +79,8 @@ Tiêu đề cửa sổ là tên dự án. Dấu chấm đứng trước (`• Ch
 thay đổi chưa lưu.
 
 Menu Công cụ (nút cờ lê) có **Bật Notes Overlay** (xem [Notes Overlay](#notes-overlay)),
-**Media Line-Up** (xem [Media Line-Up](#media-line-up)) và **Giới thiệu Cuebo**. **Giới
+**Media Line-Up** (xem [Media Line-Up](#media-line-up)), **Mở thư mục log** (xem
+[Gửi log khi báo lỗi](#gửi-log-khi-báo-lỗi)) và **Giới thiệu Cuebo**. **Giới
 thiệu Cuebo** cho biết phiên bản và giấy phép: *Phần mềm tự do theo Giấy phép Công cộng GNU,
 phiên bản 3 trở lên (GPL-3.0-or-later).* **Đóng** để tắt hộp. Trên macOS, thanh menu còn có
 mục **About Cuebo** của hệ điều hành, trong menu Cuebo, ghi tên và phiên bản.
@@ -217,10 +218,12 @@ Hộp thoại cảnh báo khi:
 - timecode **nhảy**: *Timecode nhảy ở m:ss*. LTC không chạy liền một mạch, và offset chỉ đúng
   cho đoạn trước chỗ nhảy.
 - LTC **rớt rồi trở lại đúng chỗ**. Đây chỉ là ghi chú: offset vẫn đúng.
-- biên khung của LTC không trùng biên khung của Cuebo (lệch hơn nửa mili giây). LTC Cuebo tự
-  phát cho track sẽ sớm hoặc muộn một phần khung so với LTC trong file.
-- frame rate **không được hỗ trợ** (23.976, hoặc 29.97 không drop-frame). Khi đó Cuebo không
-  đổi frame rate hay offset, chỉ cho tách kênh khỏi nhạc.
+- biên khung của LTC không trùng biên khung của Cuebo, lệch hơn nửa mili giây (*Biên khung của
+  LTC lệch … ms*). LTC Cuebo tự phát cho track sẽ sớm hoặc muộn một phần khung so với LTC trong
+  file.
+- frame rate **không được hỗ trợ** (23.976, hoặc 29.97 không drop-frame): *… fps không phải
+  frame rate Cuebo có*. Khi đó Cuebo không đổi frame rate hay offset, chỉ cho tách kênh khỏi
+  nhạc.
 - **mọi kênh đều là LTC**: nhạc sẽ im.
 
 Cuebo không phát lại LTC có trong file. LTC, MIDI Timecode và Art-Net mà nó gửi được tạo từ
@@ -477,9 +480,9 @@ khi thiết bị của khe 1 mất, và tự nhận lại thiết bị ngay khi 
   | `Cuebo: audio device X (LTC slot 2) is not connected` | Ba dòng như trên cho khe 2 hay 3, kèm số khe. |
 
   Chỉ ghi khi trạng thái đổi: thiết bị vẫn không mở được, thử lại mỗi giây, thì không ghi lại.
-  Bật một khe mà thiết bị của nó đang thiếu thì ghi dòng *not connected* của nó một lần. Log là
-  những gì Cuebo in ra standard error: mở Cuebo từ terminal trên Linux hay macOS để xem. Bản
-  dựng cho Windows không có cửa sổ console, nên ở đó không thấy các dòng này.
+  Bật một khe mà thiết bị của nó đang thiếu thì ghi dòng *not connected* của nó một lần. Các dòng
+  này vào `cuebo.log`, cả trên Windows (**Công cụ > Mở thư mục log**, xem
+  [Gửi log khi báo lỗi](#gửi-log-khi-báo-lỗi)), và ra standard error khi mở Cuebo từ terminal.
 - **Mở Cuebo khi chưa cắm thiết bị:** nếu thiết bị lưu trong cài đặt chưa được cắm, khe 1 ghi
   *Chưa kết nối · đang chờ tên*, và Phát vẫn chạy kim phát và timecode, trong im lặng; khi đó
   thanh dưới ghi *Thiết bị âm thanh đã ngắt: nhạc đang im lặng, timecode vẫn chạy* lúc đang
@@ -971,6 +974,8 @@ riêng đang trống thì gửi thông điệp của loại. Ô hiện nó mờ.
   không gửi bù những cue đã lỡ.
 - Khi một thông điệp không gửi được, các thông điệp khác vẫn đi. Đích đếm số thông điệp chưa
   gửi được.
+- Đổi offset của một đích giữa bài có thể gửi lại một lần một cue đã đi. Bật Gửi OSC, hay đổi
+  địa chỉ của một đích, giữa bài thì chỉ gửi các cue còn ở phía trước.
 
 ### Cài đặt > OSC
 
@@ -1281,7 +1286,6 @@ trên), khi có chuyện đó.
 - Chọn track khác, tắt Media Line-Up hay bật Show Mode trong lúc kéo thì lần kéo dừng lại và
   không đổi gì. Trong Show Mode không kéo được thanh.
 - Kéo trên thanh không dời kim phát và không đổi các cue đang chọn.
-
 - Kéo âm lượng rồi thả là một bước undo, bấm **M** cũng vậy. Cả hai đổi tiếng ngay, kể
   cả khi đang phát, không lách tách, không ngắt. Show Mode khóa chúng, như khóa các thanh.
 
@@ -2002,6 +2006,19 @@ bị bỏ, file bị bỏ qua) tự tắt sau 8 giây; thông báo lỗi ở l�
 - **Các bản dựng này chưa được ai dùng thử bằng tay trên Windows hay macOS.** Nếu một
   phím tắt hay hộp thoại chạy sai ở đó, hãy mở một issue.
 
+### Gửi log khi báo lỗi
+
+Cuebo ghi những gì trục trặc, và chỗ nó dừng nếu nó tự tắt, vào `cuebo.log` trong thư mục
+log của nó (bảng dưới). **Công cụ > Mở thư mục log**, cũng có trong menu Tools của thanh
+menu macOS, mở thư mục đó. Đính kèm các file `cuebo*.log` trong đó vào issue.
+
+Dòng mới nhất nằm trong `cuebo.log`. Quá 1 MB, nó thành `cuebo.1.log` và một file mới bắt
+đầu; Cuebo giữ ba file cũ, nên thư mục không bao giờ quá khoảng 5 MB. Nếu một chương trình
+khác giữ `cuebo.log` không cho dời, các file cũ được để nguyên, Cuebo thử lại sau một lúc, và
+quá 2 MB thì ghi lại `cuebo.log` từ đầu. Log có thể ghi tên
+các file và thư mục bạn đã dùng, nên có cả tên tài khoản của bạn trong đường dẫn: hãy đọc
+trước khi gửi. Cuebo không bao giờ tự gửi nó đi đâu.
+
 Danh sách đầy đủ hơn về các điểm khác CuePoints và những gì chưa có nằm ở
 [known-differences.md](../known-differences.md) (tiếng Anh).
 
@@ -2014,12 +2031,13 @@ Danh sách đầy đủ hơn về các điểm khác CuePoints và những gì c
 | Bản sao lưu | Thư mục `Backups` trong thư mục dữ liệu của Cuebo, hoặc thư mục chọn trong Cài đặt > Sao lưu; xem [Sao lưu](#sao-lưu). |
 | Cache của track dài | Thư mục `pcm-cache` trong thư mục dữ liệu của Cuebo; xem [Track dài](#track-dài). |
 | Cài đặt và danh sách gần đây | File `settings.json` trong thư mục cấu hình của Cuebo (bảng dưới). |
+| Log | `cuebo.log` và tối đa ba file cũ `cuebo.N.log` trong thư mục log của Cuebo (bảng dưới); xem [Gửi log khi báo lỗi](#gửi-log-khi-báo-lỗi). |
 
-| Hệ điều hành | Thư mục cấu hình |
-|---|---|
-| Windows | `%APPDATA%\io.github.nautiam.cuebo\` |
-| macOS | `~/Library/Application Support/io.github.nautiam.cuebo/` |
-| Linux | `~/.config/io.github.nautiam.cuebo/` |
+| Hệ điều hành | Thư mục cấu hình | Thư mục log |
+|---|---|---|
+| Windows | `%APPDATA%\io.github.nautiam.cuebo\` | `%LOCALAPPDATA%\io.github.nautiam.cuebo\logs\` |
+| macOS | `~/Library/Application Support/io.github.nautiam.cuebo/` | `~/Library/Logs/io.github.nautiam.cuebo/` |
+| Linux | `~/.config/io.github.nautiam.cuebo/` | `~/.local/share/io.github.nautiam.cuebo/logs/` |
 
 Cuebo không có tài khoản và không gửi gì đi đâu. Nó chỉ đưa lên mạng Art-Net timecode, khi
 **Gửi Art-Net timecode** đang bật, và các thông điệp OSC của cue, khi **Gửi OSC** đang bật,

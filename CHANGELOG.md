@@ -8,6 +8,24 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Added
 
+**A log file** (2026-12-18)
+
+- Cuebo writes what goes wrong, and where it stopped if it closed by itself (a panic, with
+  its backtrace), to `cuebo.log` in its log folder:
+  `%LOCALAPPDATA%\io.github.nautiam.cuebo\logs\` on Windows,
+  `~/Library/Logs/io.github.nautiam.cuebo/` on macOS and
+  `~/.local/share/io.github.nautiam.cuebo/logs/` on Linux. Each line starts with the time in
+  UTC, to the millisecond.
+- Past 1 MB the file becomes `cuebo.1.log` and a new one starts; three old files are kept, so
+  the folder holds about 5 MB at most. A file another program keeps from moving starts again
+  from the top past 2 MB.
+- **Tools > Open Log Folder**, also in the Tools menu of the macOS menu bar, shows the folder.
+- Each session starts with one line, `Cuebo <version> on <system> <architecture>`: no account
+  and no machine name. The device lines of an audio device that goes or comes back are written
+  there too, on Windows as well.
+- Cuebo never sends the log anywhere itself. It can name the files and folders you used, so
+  read it before you attach it to a report.
+
 **An audio device that goes away and comes back** (2026-12-18)
 
 - When the device of slot 1 goes away while playing, playback still pauses, and the bottom

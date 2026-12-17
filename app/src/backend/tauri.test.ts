@@ -382,10 +382,10 @@ const filledByTauri = /^(?:AppHandle|State<|Window|WebviewWindow)/;
 function commands(): Map<string, string[]> {
   const handler = /generate_handler!\[([^\]]*)\]/.exec(source("../../src-tauri/src/lib.rs"));
   const registered = [
-    ...(handler?.[1] ?? "").matchAll(/\b(commands|audio|export|video|meter|menu)::(\w+)/g),
+    ...(handler?.[1] ?? "").matchAll(/\b(commands|audio|export|video|meter|menu|log)::(\w+)/g),
   ].map(([, module, name]) => `${module}::${name}`);
   const found = new Map<string, string[]>();
-  for (const module of ["commands", "audio", "export", "video", "meter", "menu"]) {
+  for (const module of ["commands", "audio", "export", "video", "meter", "menu", "log"]) {
     const rust = source(`../../src-tauri/src/${module}.rs`);
     for (const [, name, params] of rust.matchAll(/pub (?:async )?fn (\w+)\(([^)]*)\)/g)) {
       if (!registered.includes(`${module}::${name}`)) continue;

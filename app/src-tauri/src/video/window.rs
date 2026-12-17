@@ -368,7 +368,9 @@ pub fn save_place(app: &AppHandle) {
     let place = app.state::<VideoPlace>();
     let saved = place.lock();
     if let Err(error) = settings::save_video_window(&dir, &saved) {
-        eprintln!("Cuebo could not save the video window's place: {error}");
+        crate::log::line(format_args!(
+            "Cuebo could not save the video window's place: {error}"
+        ));
     }
 }
 
@@ -898,7 +900,7 @@ mod tests {
             to_main += usize::from(main.contains(&permission));
         }
         // A count, so a command added or dropped by a merge is seen.
-        assert_eq!((declared.len(), to_main), (52, 50));
+        assert_eq!((declared.len(), to_main), (53, 51));
     }
 
     #[test]

@@ -20,6 +20,7 @@ const PAGE_ITEMS: &[&str] = &[
     "copyTypeVisibilityToAllTracks",
     "toggleNoteOverlay",
     "toggleLineUp",
+    "openLogFolder",
     "toggleVideoWindow",
 ];
 /// Of those, the items with a tick, which shows what the page last reported.
@@ -164,6 +165,14 @@ pub fn macos_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                         "Media Line-Up",
                         true,
                         false,
+                        None::<&str>,
+                    )?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &MenuItem::with_id(
+                        app,
+                        "openLogFolder",
+                        "Open Log Folder",
+                        true,
                         None::<&str>,
                     )?,
                 ],

@@ -429,6 +429,10 @@ export class TauriBackend implements Backend {
     await call("menu_set_checked", { items });
   }
 
+  async openLogFolder(): Promise<void> {
+    await call("open_log_folder", {});
+  }
+
   onCloseRequested(handler: () => Promise<boolean>): () => void {
     const listening = getCurrentWindow().onCloseRequested(async (event) => {
       if (!(await handler())) event.preventDefault();

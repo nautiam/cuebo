@@ -183,7 +183,9 @@
   },
   "tools": {
     "menu": "Tools",
-    "noteOverlay": "Enable Note Overlay"
+    "noteOverlay": "Enable Note Overlay",
+    "openLogFolder": "Open Log Folder",
+    "logFolderFailed": "The log folder could not be opened: {{why}}"
   },
   "about": {
     "menu": "About Cuebo",

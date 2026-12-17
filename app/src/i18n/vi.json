@@ -183,7 +183,9 @@
   },
   "tools": {
     "menu": "Công cụ",
-    "noteOverlay": "Bật Notes Overlay"
+    "noteOverlay": "Bật Notes Overlay",
+    "openLogFolder": "Mở thư mục log",
+    "logFolderFailed": "Không mở được thư mục log: {{why}}"
   },
   "about": {
     "menu": "Giới thiệu Cuebo",

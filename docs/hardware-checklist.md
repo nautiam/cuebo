@@ -662,6 +662,56 @@ Only on macOS.
   while each is on, whichever way it changed, and the overlay is ticked again after the
   restart. With Settings open nothing changes, and neither tick moves.
 
+## Log file
+
+- [ ] **Open Log Folder.** On each system, choose **Tools > Open Log Folder** (the wrench above
+  the track list), and on macOS also **Tools › Open Log Folder** in the menu bar.
+  Expected: the file manager opens the log folder named in the user guide
+  (`%LOCALAPPDATA%\io.github.nautiam.cuebo\logs\` on Windows,
+  `~/Library/Logs/io.github.nautiam.cuebo/` on macOS,
+  `~/.local/share/io.github.nautiam.cuebo/logs/` on Linux), and `cuebo.log` is in it.
+- [ ] **Session header.** Quit Cuebo, start it again, and open `cuebo.log`.
+  Expected: the session starts with a line such as `2026-12-18T10:23:45.123Z Cuebo 0.1.0 on
+  windows x86_64`: the time in UTC, the version, the system and the architecture, and no
+  account name and no machine name.
+- [ ] **Device lines.** Unplug the audio device of slot 1, wait a few seconds, and plug it
+  back in. Then open `cuebo.log`.
+  Expected: a line `Cuebo: audio device X is not connected` when it went and `Cuebo: audio
+  device X is back` when it opened again, each after a time in UTC; on Windows too, where
+  Cuebo has no console.
+
+## Look and icons
+
+The icons come from the SVGs in `app/src-tauri/icons/`: `icon.svg` for the large sizes,
+`icon-small-16.svg`, `icon-small-24.svg` and `icon-small-32.svg` drawn on whole pixels for
+32 px and below, and `icon-macos.svg`, with the margin of the macOS grid, for `icon.icns`.
+
+- [ ] **Installer and app icon.** Install a real build: the `.msi` or the `.exe` on Windows,
+  the `.dmg` on macOS, the `.deb`, `.rpm` or `.AppImage` on Linux. Look at the icon in the
+  Start menu and the taskbar (Windows), in the Dock and the Finder (macOS), and in the
+  applications menu and the task bar (Linux).
+  Expected: the HM block, black with its short stroke off-white, on an orange-red square with
+  rounded corners; sharp, with nothing cut off at the edges.
+- [ ] **Small sizes.** Look at the icon where it is small: an Explorer window in the list
+  view, the title bar of the window, Alt+Tab (Windows); the title bar and the task switcher
+  (Linux).
+  Expected: the strokes of the block stay apart, each one clear, not blurred into one patch;
+  the gap in the H is still open at 16 px.
+- [ ] **macOS icon shape.** On macOS, put Cuebo in the Dock beside other apps.
+  Expected: the icon has the same size and margin as the other apps' icons: not larger, not
+  smaller, and with no white border.
+- [ ] **Fonts without the internet.** Turn the network off, then start Cuebo. Switch the
+  language to Vietnamese in Settings.
+  Expected: the text of the interface is in Be Vietnam Pro and the timecode figures in
+  JetBrains Mono, as before the network went off; every Vietnamese accent shows, with no
+  box or fallback letter.
+- [ ] **About Cuebo.** Open **Tools > About Cuebo** (the wrench above the track list). On
+  macOS also open **About Cuebo** in the Cuebo menu of the menu bar.
+  Expected: Tools > About Cuebo shows the mark, the name, *Version* and the number of this
+  build, and *Free software under the GNU General Public License, version 3 or later
+  (GPL-3.0-or-later).*, as in `NOTICE`; **Close** shuts it. The macOS item shows the name
+  and the same version. Write down the version shown, and whether it matches the installer.
+
 ## Notes
 
 Anything that did not match, with the time it happened and what was on screen:

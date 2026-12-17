@@ -203,12 +203,16 @@ export function TransportBar() {
       <MusicMeter />
       <EngineNotice engine={engine} playing={playing} />
       {preparing ? (
-        <span className="transport-notice" data-testid="preparing-notice">
+        <span className="transport-notice" data-testid="preparing-notice" title={preparing}>
           {preparing}
         </span>
       ) : null}
       {preparingNext ? (
-        <span className="transport-notice" data-testid="next-preparing-notice">
+        <span
+          className="transport-notice"
+          data-testid="next-preparing-notice"
+          title={preparingNext}
+        >
           {preparingNext}
         </span>
       ) : null}
@@ -273,7 +277,11 @@ function UnderrunNotice() {
   }, []);
   if (!shown) return null;
   return (
-    <span className="transport-notice" data-testid="underrun-notice">
+    <span
+      className="transport-notice"
+      data-testid="underrun-notice"
+      title={t("transport.underrun")}
+    >
       {t("transport.underrun")}
     </span>
   );
@@ -308,7 +316,7 @@ function EngineNotice({ engine, playing }: { engine: TransportState["engine"]; p
       className={alert ? "transport-notice transport-notice-alert" : "transport-notice"}
       data-testid="transport-notice"
       role={alert ? "alert" : undefined}
-      title={engine === "mock" ? undefined : (problem?.message ?? undefined)}
+      title={engine === "mock" ? text : (problem?.message ?? text)}
     >
       {text}
     </span>
@@ -340,7 +348,7 @@ function TimecodeInNotice() {
   const text = useTimecodeInProblem();
   if (!text) return null;
   return (
-    <span className="transport-notice" data-testid="timecode-in-notice">
+    <span className="transport-notice" data-testid="timecode-in-notice" title={text}>
       {text}
     </span>
   );
