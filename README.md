@@ -37,11 +37,10 @@ Early, and not ready for a show. The app has no release yet; test builds come fr
 | Read LTC already recorded in an audio file: the frame rate and offset from it, and the channel left out of the music | In the code; not yet tried on real files from a show |
 | Receive timecode (LTC from an audio input, MIDI Timecode, Art-Net) and follow it, or chase it with the music | In the code; not yet tried with real equipment |
 | Send an OSC message from each cue (OSC column, a default per cue type, up to five destinations), take transport, A–B loop, volume, Notes Overlay and save commands over OSC, answer ping and version, and send the state back | In the code; not yet tried with QLab or a console |
-| Video on two extra slots per track, a video window for another screen, the Notes Overlay, Media Line-Up to line the videos up by dragging | In the code; not yet tried on real hardware |
+| Two extra slots per track, **Media 2** and **Media 3**, that take a video or an audio file and play its sound with the music; a video window for another screen, the Notes Overlay; Media Line-Up to line the videos and their sound up by dragging and set the volume of each slot | In the code; not yet tried on real hardware |
 | The macOS menu bar: File, Track, Tools and Window menus, with the keys set in Settings | In the code; not yet tried on a Mac |
 | The look: a dark palette with an orange-red accent, bundled fonts, the app icon, **Tools > About Cuebo** | Works; the icons not yet checked in real installers |
 | A log file, `cuebo.log`, with **Tools > Open Log Folder**, to attach to a problem report | In the code; not yet tried on real Windows and Mac hardware |
-| Sound from the two extra slots of a track | In the code; not yet tried on real hardware |
 | Music on device slots 2 and 3 | In progress |
 | A lost audio device opened again by itself when it is plugged back in: on slot 1, playback stops and the device opens again where it stopped, without playing on; the LTC slots and the LTC input open again too | In the code; not yet tried on real Windows and Mac hardware |
 | The playhead, timecode and cues running on while the device of slot 1 is lost, and the music coming back at the right place | In progress |
