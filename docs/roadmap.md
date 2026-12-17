@@ -16,7 +16,7 @@ The full design, with the reasons, is the spec in
 | 1B. Running a show | Done in the code: what a track does at its end, the next track read ahead, Show Mode. Not yet measured on real Windows and Mac hardware. The first public release comes next. |
 | 2. Console export | In progress: follow-on cues and the audio file with LTC are done in the code. Reaper markers and the ChamSys MagicQ export are done in the code. The other consoles and XML import are not started. |
 | 3. Two-way sync | In progress: reading LTC that is already in an audio file is done in the code. OSC in and out is partly built: the interface is in, the engine and the shell are not. The rest is not started. |
-| 4. Video | Not started. |
+| 4. Video | In progress (plan 13): Settings > Video and the Notes Overlay settings are done in the code; the video slots, the video area and the video window are being built. |
 
 ## Phase 0: hardware probe
 
@@ -84,10 +84,17 @@ with the [hardware checklist](hardware-checklist.md).
 
 ## Phase 4: video
 
-- Video playback.
-- The two extra media slots per track.
-- A countdown window that can go on another screen.
-- Overlays.
+Plan 13, in progress:
+
+- The two extra media slots per track, **Video 1** and **Video 2**, with an offset and a switch
+  to hide them (project file version 6): being built.
+- Video playback in the area below the waveform, muted and following the music within a
+  frame: being built.
+- A video window that can go on another screen, with the timecode and the countdown over the
+  picture: being built.
+- The Notes Overlay (Tools > Enable Note Overlay, Settings > Video): the settings are done in
+  the code; drawing it over the video comes with the video area.
+- Audio in the extra slots is for a later plan.
 
 ## Not planned
 

@@ -99,6 +99,35 @@
     "showModeOff": "Turn on Show Mode: lock everything that changes the project",
     "muteOsc": "Mute OSC"
   },
+  "video": {
+    "notesOverlay": "Notes Overlay",
+    "enabled": "Show the Notes Overlay",
+    "fontSize": "Text size (px)",
+    "fit": "Shrink the text to fit",
+    "align": "Position",
+    "aligns": {
+      "top": "Top",
+      "middle": "Middle",
+      "bottom": "Bottom"
+    },
+    "color": "Text colour",
+    "colors": {
+      "cueType": "Cue type colour",
+      "black": "Black",
+      "white": "White"
+    },
+    "showCueId": "Show the cue ID before the note",
+    "background": "Background colour",
+    "opacity": "Background opacity (%)",
+    "window": "Video window",
+    "windowHint": "Shown over the picture in the video window.",
+    "windowTimecode": "Show the timecode",
+    "windowCountdown": "Show the countdown"
+  },
+  "tools": {
+    "menu": "Tools",
+    "noteOverlay": "Enable Note Overlay"
+  },
   "project": {
     "untitled": "Untitled",
     "new": "New Project",
@@ -306,7 +335,8 @@
         "failed": "Failed"
       }
     },
-    "osc": "OSC"
+    "osc": "OSC",
+    "video": "Video"
   },
   "dialogs": {
     "projectFilter": "Cuebo project",

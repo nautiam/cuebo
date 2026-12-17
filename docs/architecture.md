@@ -239,6 +239,38 @@ buffer of 1024 bytes. A command that passes the checks leaves the shell as the e
 `osc://command` (`app/src/osc/commands.ts` listens), and the interface runs it as it runs a
 key, with its own sequence numbers. The engine takes no transport command from the network.
 
+## Video
+
+The engine does not decode video. A `<video>` element of the web view plays the file, muted,
+and is moved to follow the position the engine reports. In the code today:
+
+- `app/src/video/clock.ts`, pure functions: `videoTarget` says what the video should show at a
+  given moment (black, or a time in the file, playing or held), from the last transport state,
+  the slot's offset, the length of the video and of the music. Black before the video starts
+  (in the pre-roll too, unless the offset is negative), the last frame of a video shorter than the music, the frame where the
+  music ends for a longer one. `correction` says whether to seek or to start or stop the
+  element: at once when it is more than 80 ms off, after five calls in a row between 40 and
+  80 ms, and never under 40 ms.
+- `app/src/video/NotesOverlay.tsx`, the note of the cue just passed, and Settings > Video
+  (`video` in the settings file).
+
+> **Planned (plan 13), not built yet:**
+>
+> - **`heardAtMs`.** The transport state gains the time, on the system clock, at which its
+>   `positionSamples` is heard at the output of the music device, taken from the `Anchor` of
+>   the `TimeMap` through the engine's epoch and smoothed. The page then knows the delay of the
+>   output and of the message itself, and `videoTarget` counts from that moment instead of from
+>   when the message arrived.
+> - **The `cuebo-media` URI scheme** (not the crate of the same name), in
+>   `app/src-tauri/src/video.rs`: `video_serve(trackId, slot, path)` registers the file of a
+>   slot and returns a URL with no path in it, `cuebo-media://localhost/<trackId>/<slot>?v=<n>`
+>   (on Windows `http://cuebo-media.localhost/…`). `v` goes up on each registration so that the
+>   web view does not keep an old copy. The shell answers `Range` requests from the file, in
+>   pieces.
+> - **The video window**, a second web view of the same app (`?view=video`), with its own
+>   capability, `capabilities/video.json`. It hears the same transport events and gets the
+>   notes of the cues through `video://cues`, only the fields the overlay needs.
+
 ## Settings
 
 `settings.json` in the system's configuration folder for `io.github.nautiam.cuebo`:
@@ -301,6 +333,15 @@ untrusted input.
 - **A project cannot choose where OSC goes.** A cue holds only the text of a message. The
   destinations are in the settings of the computer, Send OSC is off at first, and opening a
   project that holds messages says where they would go.
+- **The video scheme serves only registered files** (plan 13; not built yet). A request
+  names a track and a slot, never a path: a track or a slot that is not registered, `..`, an
+  encoded character or a file that is not a video gets a 404 and no file is read. Only `mp4`,
+  `m4v`, `webm` and `mov` regular files can be registered, at most 512, and opening another
+  project empties the table. The Content-Security-Policy gains `media-src` for this scheme and
+  nothing else; Tauri's `asset:` scheme stays off.
+- **The video window can change nothing** (plan 13; not built yet). Its capability allows
+  listening to events and setting its title, and none of the project commands; it has no
+  context menu and cannot be reloaded. Quitting closes it with the main window.
 - **The page cannot be reloaded from inside.** The webview's reload keys and its
   context menu (outside text fields) are disabled, since a reload would drop the open
   project.
@@ -313,5 +354,6 @@ untrusted input.
 | Export to lighting consoles, XML import | Phase 2; new formats beside `cuebo-exchange`. |
 | Receiving timecode | Phase 3, plan 10. |
 | OSC | Phase 3, plan 11: the crate and the interface are in; sending from the engine and listening in the shell are not yet. |
+| Video slots, the video area, the `cuebo-media` scheme, `heardAtMs`, the video window | Phase 4, plan 13; see [Video](#video). |
 
 The order is in the [roadmap](roadmap.md).

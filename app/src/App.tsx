@@ -20,6 +20,7 @@ import { ShowModeDialog } from "./panels/ShowModeDialog";
 import { StartScreen } from "./panels/StartScreen";
 import { LoadTemplateDialog, SaveTemplateDialog } from "./panels/TemplateDialogs";
 import { TimecodeClock } from "./panels/TimecodeClock";
+import { ToolsMenu } from "./panels/ToolsMenu";
 import { TrackDialog } from "./panels/TrackDialog";
 import { TrackList } from "./panels/TrackList";
 import { TransportBar } from "./panels/TransportBar";
@@ -56,7 +57,10 @@ function Shell() {
       <aside className="region region-tracks" data-testid="track-panel">
         <header className="panel-header">
           <h2 className="panel-title">{t("tracks.title")}</h2>
-          <ProjectMenu />
+          <div className="panel-menus">
+            <ProjectMenu />
+            <ToolsMenu />
+          </div>
         </header>
         <TrackList />
       </aside>

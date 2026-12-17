@@ -20,6 +20,7 @@ hardware. What comes next is in the [roadmap](roadmap.md).
 - [Sound and timecode out](#sound-and-timecode-out)
 - [Following timecode from another machine](#following-timecode-from-another-machine)
 - [OSC: messages from the cues, and commands from other machines](#osc-messages-from-the-cues-and-commands-from-other-machines)
+- [Video](#video)
 - [Running a show](#running-a-show)
 - [Cue types](#cue-types)
 - [Backups](#backups)
@@ -66,7 +67,7 @@ Cuebo opens on a start screen with two buttons, a choice and a list:
 
 | Area | What it is for |
 |---|---|
-| **Tracks** (left) | The tracks of the project, in show order. The **⋯** button at the top is the project menu; **New Track** and **Edit** are at the bottom. |
+| **Tracks** (left) | The tracks of the project, in show order. The **⋯** button at the top is the project menu, and the wrench beside it the Tools menu; **New Track** and **Edit** are at the bottom. |
 | **Cue types** (above the waveform) | One key per cue type. Click one to drop a cue at the playhead. The **⋯** button opens the cue type menu. |
 | **Waveform** (centre) | The selected track, with a timecode ruler above it and an overview of the whole track below. |
 | **Next cue and track details** (below the waveform) | The next cue with a countdown, and the selected track's audio file, length, format, frame rate, offset and pre-roll. If the file is missing, it says so here and offers **Locate File…**. Mod+T swaps the track details for the Timeline Breakdown. |
@@ -773,6 +774,124 @@ If **Send OSC** is on and the project has an OSC message in a cue or a cue type,
 *This project sends OSC to* and the names of your destinations. Nothing is sent before you
 play, and the destinations are always yours, never the project's.
 
+## Video
+
+A track can have up to two videos besides its music. The music always comes from the audio
+device; the videos play in silence and follow it.
+
+### Notes Overlay
+
+The Notes Overlay shows the note of the cue just passed, large, over the video: the last cue
+at or before the playhead. A cue without a note shows nothing, even when an earlier cue has
+one, and nothing shows before the first cue. With **Show the cue ID before the note**, the cue
+number comes first (`12 House to half`); a cue without a number shows its note alone.
+
+Turn it on or off with **Tools > Enable Note Overlay**: the wrench button at the top of the
+track list, next to the project menu. The item has a tick while the overlay is on. It works in
+Show Mode too, since it only changes what is shown.
+
+> **Planned (plan 13).** The settings and the menu item are in the app. The video area the
+> overlay is drawn on is not yet (see below).
+
+**Settings > Video**, group **Notes Overlay**:
+
+| Setting | At first | What it does |
+|---|---|---|
+| **Show the Notes Overlay** | off | The same switch as Tools > Enable Note Overlay. |
+| **Text size (px)** | 48 | From 12 to 200. A number outside is held at the nearest end when you press Enter or leave the field. |
+| **Shrink the text to fit** | on | A note too long for the picture is drawn smaller until it fits, never below 12 px. |
+| **Position** | Bottom | **Top**, **Middle** or **Bottom** of the picture. |
+| **Text colour** | Cue type colour | **Cue type colour** (the colour of the cue's type), **Black** or **White**. |
+| **Show the cue ID before the note** | on | The cue number, then the note. |
+| **Background colour** and **Background opacity (%)** | black, 70 % | The box behind the text. 0 % shows no box, 100 % hides the picture behind it. |
+
+The group **Video window** has **Show the timecode** and **Show the countdown**, both on at
+first; they apply to the video window (below). **Restore Defaults** puts the section back and
+keeps where the video window was. Show Mode locks the section.
+
+### Video slots on a track
+
+> **Planned (plan 13), not in the app yet.** This part follows the plan and may change.
+
+The track dialog has two more rows, **Video 1** and **Video 2**. Each has:
+
+- **Choose File…**, for a video file;
+- an **offset** in seconds, from −3600 to 3600: a positive offset starts the video later than
+  the music, a negative one starts it earlier, inside the file;
+- a button to hide or show the slot, and one to remove the file.
+
+Against the music:
+
+- the picture is black until the video starts: with no offset that is the first sample of
+  the music, so the pre-roll is black; with a negative offset the video already runs during
+  the pre-roll;
+- a video shorter than the music holds its last frame;
+- a video longer than the music stops at the frame where the music ends.
+
+A video that is not found when the project opens goes into the same list as missing music,
+and **Locate File…** finds it again. The video, its offset and whether it is hidden are saved
+in the project (version 6 of the [project file](project-file-format.md)).
+
+### Files Cuebo plays
+
+> **Planned (plan 13), not in the app yet.**
+
+Cuebo takes `mp4`, `m4v`, `webm` and `mov` files. Whether a file plays depends on the codecs
+of the system's web view, not on Cuebo: Windows uses WebView2, macOS WebKit, Linux WebKitGTK.
+The sound of a video is always off: what you hear comes only from the music of the track.
+
+When a file cannot be played, the video area says *Cannot play this video* with the name of
+the file. The music, LTC, MIDI Timecode, Art-Net and OSC go on as before.
+
+**Linux** plays video through GStreamer. On Ubuntu 24.04 install two more packages:
+
+```
+sudo apt install gstreamer1.0-plugins-bad gstreamer1.0-libav
+```
+
+H.264 needs `gstreamer1.0-libav`. On a test machine without these two packages no video
+played at all, not even VP9 in WebM, which GStreamer on its own could read; that the two
+packages are enough is an assumption until it has been tried.
+
+### The video area
+
+> **Planned (plan 13), not in the app yet.**
+
+When the selected track has a video that is shown, the area below the waveform shows it:
+**Video 1**, or **Video 2** when Video 1 is hidden or empty. The next cue and its countdown
+become a strip under the picture. A track without a video keeps the area as it is today.
+
+The video follows the playhead within one frame (40 ms at 25 fps) while playing. After a seek,
+a change of track or a jump while chasing, it reaches the right picture within half a second.
+
+### The video window
+
+> **Planned (plan 13), not in the app yet.**
+
+The video can also go to a window of its own, for another screen: **Window > Video Window**,
+the button in the video area, or a key you set for **Toggle Video Window** in Settings >
+Shortcuts (it has none at first). There is one video window.
+
+- It opens on the screen and at the place where it was last. If that screen is no longer
+  connected, it opens in the middle of the main screen.
+- Double-click it or press F to fill the screen; Esc leaves full screen.
+- Over the picture: the timecode and the countdown to the next cue (Settings > Video, group
+  **Video window**) and the Notes Overlay.
+- Nothing in the video window changes the project. It has no right-click menu and cannot be
+  reloaded. Show Mode locks its controls.
+- Quitting Cuebo closes it. Closing the main window while playing asks first, as before.
+
+### Measuring how far the video is from the music
+
+> **Planned (plan 13), not in the app yet.**
+
+Make a test track whose music has a short click and whose video has a flash at the same time,
+and put a cue there. Play it, and record the screen together with the sound (a screen recorder
+that takes the system's sound, or a phone filming the screen and the speakers). Step through
+the recording frame by frame in a video editor and count the frames between the flash and the
+click. One frame or less is what Cuebo aims for; if the video is always late or early by the
+same amount, set that amount as the slot's offset.
+
 ## Running a show
 
 ### When a track ends
@@ -1240,6 +1359,8 @@ The gear button at the left of the bottom bar (or Ctrl/Cmd+,) opens Settings.
 - **Audio Output:** the device and what each of its channels plays; see
   [Audio Output](#audio-output).
 - **Timecode:** LTC, MTC and Art-Net; see [Timecode](#timecode).
+- **Video:** the Notes Overlay and what the video window shows; see
+  [Notes Overlay](#notes-overlay).
 - **Language:** **Same as the system**, **English** or **Tiếng Việt**. The change
   applies at once. **Restore Defaults** here goes back to **Same as the system**.
 

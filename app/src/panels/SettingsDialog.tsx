@@ -29,9 +29,18 @@ import { OscSettings } from "./OscSettings";
 import { ShortcutSettings } from "./ShortcutSettings";
 import { TimecodeSettings } from "./TimecodeSettings";
 import { useUi } from "./ui";
+import { VideoSettings } from "./VideoSettings";
 
 type Section =
-  "cues" | "tracks" | "shortcuts" | "backup" | "audioOutput" | "timecode" | "osc" | "language";
+  | "cues"
+  | "tracks"
+  | "shortcuts"
+  | "backup"
+  | "audioOutput"
+  | "timecode"
+  | "osc"
+  | "video"
+  | "language";
 const SECTIONS: Section[] = [
   "cues",
   "tracks",
@@ -40,6 +49,7 @@ const SECTIONS: Section[] = [
   "audioOutput",
   "timecode",
   "osc",
+  "video",
   "language",
 ];
 
@@ -104,6 +114,8 @@ function SettingsBody() {
             <TimecodeSettings />
           ) : section === "osc" ? (
             <OscSettings />
+          ) : section === "video" ? (
+            <VideoSettings />
           ) : (
             <LanguageChoice />
           )}
