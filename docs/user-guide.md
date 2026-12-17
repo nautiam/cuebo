@@ -850,7 +850,7 @@ no project is open.
 | `/cuebo/track/next`, `/cuebo/track/prev` | none | The next or the previous track |
 | `/cuebo/chase/stop` | none | Stop chasing |
 | `/cuebo/abloop` | none, or `0` / `1` (`false` / `true` too) | With none, turn the [A–B loop](#ab-loop) of the loaded track on or off; with `0` turn it off, with `1` on |
-| `/cuebo/abloop/set` | two numbers: A and B, in seconds from the start of the music, not negative | Set A and B of the loaded track's loop and turn it on; a B before A swaps them |
+| `/cuebo/abloop/set` | two numbers: A and B, in seconds from the start of the music, not negative | Set A and B of the loaded track's loop and turn it on; a B before A swaps them; both at or past the end of the track: ignored |
 
 - A cue is found by its number first (5.0 is cue 5), then by its label. A cue of a hidden type
   is not found. If there is none, a line says so.
@@ -1182,7 +1182,8 @@ plays the list scrolls to keep it in view.
   its pin would, orders the list again and keeps the cue selected; this is one undo step. A
   time before the start of the track, after its end, or a frame that drop-frame timecode
   skips is refused with the reason, and so is a time that would carry a follow-on cue of
-  this one past the end. A follow-on cue's time comes from the cue it follows, so its TIME
+  this one past the end. While Cuebo does not know the length of the music (it is missing
+  or cannot be read), it cannot tell the end: a later time is taken, as a dragged pin is. A follow-on cue's time comes from the cue it follows, so its TIME
   cannot be typed. The up and down arrows go from TIME to TIME in the new order of the list,
   passing over follow-on cues; Tab goes on to the first cell of the row.
 - **CUE** takes a number such as `12` or `12.5`. Type `10+1` to number this cue 10 and

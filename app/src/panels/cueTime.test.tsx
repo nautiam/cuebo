@@ -299,3 +299,24 @@ test("Up and Down after a new time go by the new order of the rows", async () =>
   expect(rowOrder(app.grid)).toEqual(["b", "a", "c", "d"]);
   expect(editing()).toEqual({ cueId: "c", cell: "time" });
 });
+
+// As dragging the pin: without the music's length there is no end to hold the cue to.
+test("while the track's length is not known, a time later on is taken; one before the start is not", async () => {
+  const transport = createMockTransport(() => 0);
+  const backend = new MemoryBackend();
+  backend.seedMedia("/music/song.wav", { code: "decode", message: "x" });
+  const doc = project([["a", 30]]);
+  const opened = {
+    ...(await openApp(doc, backend, transport)),
+    grid: screen.getByRole("grid", { name: "Cues" }),
+  };
+  const grid = opened.grid;
+  expect(trackLength(doc.tracks[0]?.id ?? "")).toBeNull();
+  await type(opened, "a", "02:00:00:00");
+  expect(cueOf("a")?.frame).toBe(108000);
+  await type(opened, "a", "00:59:00:00");
+  expect(within(cell(grid, "a")).getByRole("alert").textContent).toBe(
+    "This time is before the start of the track.",
+  );
+  expect(cueOf("a")?.frame).toBe(108000);
+});
