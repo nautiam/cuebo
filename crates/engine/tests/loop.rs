@@ -1032,3 +1032,50 @@ fn past_the_most_jumps_in_a_buffer_the_timecode_holds_at_b() {
     assert!(frames.iter().all(|&frame| frame <= 13), "{frames:?}");
     assert!(jumps(&sent).len() >= 10, "{frames:?}");
 }
+
+#[test]
+fn b_moved_before_a_jump_is_heard_holds_only_the_rounds_after_it() {
+    // Rendered half a second ahead: the jump at the old B is published before B is heard.
+    let device = Buffers {
+        frames: 128,
+        late: 0,
+        early: 24_000,
+    };
+    let (engine, sent) = artnet_engine(device);
+    engine.set_loop(range("a", 24_000, 72_000));
+    wait_for(&engine, "the loop", |state| state.loop_range.is_some());
+    engine.play(2);
+    let until = Instant::now() + Duration::from_secs(3);
+    while sent
+        .lock()
+        .unwrap()
+        .last()
+        .is_none_or(|&(_, frame)| frame < 30)
+    {
+        assert!(Instant::now() < until, "frame 30 never went");
+        sleep(Duration::from_millis(1));
+    }
+    // The music has already jumped back at 1.5 s; the ear is still in the first pass.
+    engine.set_loop(range("a", 24_000, 62_400));
+    sleep(Duration::from_millis(2_500));
+    let sent = sent.lock().unwrap().clone();
+    let frames: Vec<u32> = sent.iter().map(|&(_, frame)| frame).collect();
+    let jumps = jumps(&sent);
+    let first_jump = jumps.first().expect("a jump").0;
+    let first_pass: Vec<u32> = sent
+        .iter()
+        .filter(|&&(at, _)| at < first_jump)
+        .map(|&(_, frame)| frame)
+        .collect();
+    // Up to the old B, every frame as it was heard; never a frame at or past B.
+    assert_eq!(first_pass.last(), Some(&37), "{frames:?}");
+    assert!(
+        first_pass.windows(2).all(|pair| pair[1] <= pair[0] + 1),
+        "{frames:?}"
+    );
+    assert!(frames.iter().all(|&frame| frame <= 37), "{frames:?}");
+    // Later rounds stop at the new B, inside frame 32.
+    let later = sent.iter().filter(|&&(at, _)| at >= first_jump);
+    assert!(later.clone().all(|&(_, frame)| frame <= 32), "{frames:?}");
+    assert!(jumps.len() >= 3, "{frames:?}");
+}
