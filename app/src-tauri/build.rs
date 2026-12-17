@@ -6,6 +6,7 @@ const COMMANDS: &[&str] = &[
     "project_backup",
     "backup_folder",
     "media_analyze",
+    "media_analyze_cancel",
     "media_scan_ltc",
     "media_scan_ltc_cancel",
     "table_read",

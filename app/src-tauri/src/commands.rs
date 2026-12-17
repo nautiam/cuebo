@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -352,15 +353,18 @@ pub fn project_save(path: String, project: Project, create_new: bool) -> Result<
 pub async fn media_analyze(
     path: String,
     exclude_channels: Option<Vec<u16>>,
+    analysis_id: u32,
+    analyses: State<'_, Analyses>,
 ) -> Result<Response, CommandError> {
+    let cancel = analyses.flag(analysis_id);
     let analysis = tauri::async_runtime::spawn_blocking(move || {
-        let cancel = AtomicBool::new(false);
         let exclude = exclude_channels.unwrap_or_default();
         analyze_media(Path::new(&path), &exclude, &cancel)
     })
     .await
-    .map_err(|error| CommandError::new("decode", error))?;
-    let (info, peaks, hint) = analysis?;
+    .map_err(|error| CommandError::new("decode", error));
+    analyses.done(analysis_id);
+    let (info, peaks, hint) = analysis??;
     Ok(Response::new(analysis_bytes(&info, &peaks, hint.as_ref())))
 }
 
@@ -389,14 +393,29 @@ fn analyze_media(
     })
 }
 
-/// Past this many flags, those of cancelled scans are dropped.
-const MAX_LTC_SCAN_FLAGS: usize = 64;
+#[tauri::command]
+pub fn media_analyze_cancel(analysis_id: u32, analyses: State<'_, Analyses>) {
+    analyses.cancel(analysis_id);
+}
 
-/// Cancel flags of LTC scans, by the id the interface gave each.
-#[derive(Default)]
-pub struct LtcScans(Mutex<HashMap<u32, Arc<AtomicBool>>>);
+/// Past this many flags, those of cancelled reads are dropped.
+const MAX_CANCEL_FLAGS: usize = 64;
 
-impl LtcScans {
+/// Cancel flags of the reads of one kind, by the id the interface gave each.
+pub struct Cancels<Of>(Mutex<HashMap<u32, Arc<AtomicBool>>>, PhantomData<Of>);
+
+pub enum LtcScan {}
+pub enum Analysis {}
+pub type LtcScans = Cancels<LtcScan>;
+pub type Analyses = Cancels<Analysis>;
+
+impl<Of> Default for Cancels<Of> {
+    fn default() -> Self {
+        Self(Mutex::default(), PhantomData)
+    }
+}
+
+impl<Of> Cancels<Of> {
     fn map(&self) -> std::sync::MutexGuard<'_, HashMap<u32, Arc<AtomicBool>>> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -404,7 +423,7 @@ impl LtcScans {
     // A cancel may come before its scan has begun, so either side makes the flag.
     fn flag(&self, id: u32) -> Arc<AtomicBool> {
         let mut map = self.map();
-        if map.len() >= MAX_LTC_SCAN_FLAGS {
+        if map.len() >= MAX_CANCEL_FLAGS {
             map.retain(|_, flag| !flag.load(Ordering::Relaxed));
         }
         map.entry(id).or_default().clone()
@@ -560,10 +579,10 @@ mod tests {
     #[test]
     fn cancels_of_scans_that_ended_do_not_pile_up() {
         let scans = LtcScans::default();
-        for id in 0..10 * MAX_LTC_SCAN_FLAGS as u32 {
+        for id in 0..10 * MAX_CANCEL_FLAGS as u32 {
             scans.cancel(id);
         }
-        assert!(scans.len() <= MAX_LTC_SCAN_FLAGS);
+        assert!(scans.len() <= MAX_CANCEL_FLAGS);
     }
 
     fn fixture(name: &str) -> PathBuf {
@@ -598,6 +617,19 @@ mod tests {
                 .unwrap();
             assert_eq!(loudest, 48_000 / 256, "{extension}");
         }
+    }
+
+    #[test]
+    fn a_cancelled_analysis_gives_cancelled_and_no_result() {
+        let analyses = Analyses::default();
+        let flag = analyses.flag(7);
+        analyses.cancel(7);
+        for name in ["audio/tone.wav", "video/elst-1024.mp4"] {
+            let error = analyze_media(&fixture(name), &[], &flag).unwrap_err();
+            assert_eq!(error.code, "cancelled", "{name}");
+        }
+        analyses.done(7);
+        assert!(analyses.is_empty());
     }
 
     #[test]

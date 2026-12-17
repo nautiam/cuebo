@@ -777,8 +777,15 @@ export interface Backend {
   openProject(path: string): Promise<OpenedProject>;
   /** With "create", a file already at `path` is left alone and the call fails with `exists`. */
   saveProject(path: string, project: ProjectDocument, mode?: "replace" | "create"): Promise<void>;
-  /** `excludeChannels` are left out of the waveform; with none, the start is searched for LTC. */
-  analyzeMedia(path: string, excludeChannels?: number[]): Promise<MediaAnalysis>;
+  /**
+   * `excludeChannels` are left out of the waveform; with none, the start is searched for LTC.
+   * Aborting `signal` stops the read, which then rejects with "cancelled".
+   */
+  analyzeMedia(
+    path: string,
+    excludeChannels?: number[],
+    signal?: AbortSignal,
+  ): Promise<MediaAnalysis>;
   /**
    * Reads the whole file for LTC; none found is an empty `found`, not an error. Aborting `signal`
    * stops the read, which then rejects with "cancelled".
