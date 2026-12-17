@@ -250,6 +250,8 @@ pub const RESYNC_FRAMES: f64 = 2.0;
 const RESYNC_AFTER: Duration = Duration::from_millis(500);
 /// A seek the chase sent is not judged until it has had time to be heard.
 const CHASE_SETTLE: Duration = Duration::from_millis(150);
+/// A chase waiting for its music plays again every `CHASE_SETTLE`: the device is tried less often.
+const CHASE_DEVICE_RETRY: Duration = Duration::from_secs(1);
 /// First guess at how long after a seek is sent its sample is heard: the silent clock's lead.
 const CHASE_LEAD: f64 = 0.05;
 const MAX_CHASE_LEAD: f64 = 0.5;
@@ -1099,6 +1101,7 @@ struct Chase {
     learnt: bool,
     /// The track position the chase last paused the transport at.
     held: Option<i64>,
+    device_tried: Option<Instant>,
 }
 
 impl Chase {
@@ -1113,6 +1116,7 @@ impl Chase {
             lead: CHASE_LEAD,
             learnt: false,
             held: None,
+            device_tried: None,
         }
     }
 
@@ -2907,12 +2911,16 @@ impl Control {
                 if !self.playing() {
                     if chase.settled(now) {
                         let lead = Duration::from_secs_f64(chase.lead);
+                        let may_try = chase
+                            .device_tried
+                            .is_none_or(|at| now >= at + CHASE_DEVICE_RETRY);
                         let mut now = now;
-                        if self.reopen_chosen() {
+                        if may_try && self.reopen_chosen() {
                             // Opening the device took a while: where the timecode is by now.
                             now = Instant::now();
-                            let chaser = &self.chase.as_ref().unwrap().chaser;
-                            let Some(frame) = chaser.position_at(now + lead) else {
+                            let chase = self.chase.as_mut().unwrap();
+                            chase.device_tried = Some(now);
+                            let Some(frame) = chase.chaser.position_at(now + lead) else {
                                 return;
                             };
                             seek = (track_samples(frame, rate, &spec).round() as i64).clamp(0, end);
