@@ -199,7 +199,7 @@ chose.
 - **A jump of the playhead sends no cue that it jumps over.** A jump back of half a second or
   more sends the cues after the new place again, and a smaller one, as a chase makes, sends
   nothing again.
-- **A cue of a type hidden on its track sends nothing**, since its type is hidden on that track.
+- **A cue of a type hidden on its track sends nothing.**
 - **A destination has an offset in milliseconds**, from -250 to 250, for a receiver that is
   early or late.
 - **A destination's host is an IPv4 address or `localhost`.** No names are looked up.

@@ -1225,9 +1225,9 @@ is one undo step and the imported cues are selected.
 file. The dialog has three parts: the **cue types** to write, the **tracks** (with **Select
 All**), and the **format**. At first every track is ticked, and so is every type that shows
 on at least one of them. A type hidden on every ticked track, or one left out of solo, is
-listed and not ticked; tick it to write its cues. A locked
-type is ticked like any other: exporting only reads. **Export** is off while nothing is left
-to write, and the dialog says how many cues and files it will write.
+listed and not ticked; tick it to write its cues. A locked type is ticked like any other:
+exporting only reads. **Export** is off while nothing is left to write, and the dialog says
+how many cues and files it will write.
 
 - **Columns:** `Track`, `Time`, `Cue`, `Type`, `Label`, `Fade`, `Note`, with that header in
   English whatever the language. Time is the timecode with the track's offset added, as in

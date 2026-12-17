@@ -1163,9 +1163,9 @@ mà không đếm. Cả lần nhập là một bước undo và các cue vừa n
 thoại có ba phần: **loại cue** cần ghi, **track** (có **Chọn tất cả**) và **định dạng**. Lúc
 đầu mọi track đều được tích, và mọi loại hiện trên ít nhất một track trong số đó cũng vậy.
 Loại bị ẩn trên mọi track được tích, hoặc nằm ngoài solo, có trong danh sách nhưng chưa tích;
-tích nó để ghi cue của nó. Loại đã khóa được tích như các
-loại khác: xuất chỉ đọc. Nút **Xuất** tắt khi không còn gì để ghi, và hộp thoại cho biết sẽ
-ghi bao nhiêu cue vào bao nhiêu file.
+tích nó để ghi cue của nó. Loại đã khóa được tích như các loại khác: xuất chỉ đọc. Nút
+**Xuất** tắt khi không còn gì để ghi, và hộp thoại cho biết sẽ ghi bao nhiêu cue vào bao
+nhiêu file.
 
 - **Cột:** `Track`, `Time`, `Cue`, `Type`, `Label`, `Fade`, `Note`, dòng tiêu đề luôn bằng
   tiếng Anh dù giao diện dùng tiếng nào. Time là timecode đã cộng offset của track, như
