@@ -44,6 +44,11 @@ test("the TypeScript defaults match the shared fixture", () => {
       ([key]) => !NOT_IN_FIXTURE_YET.includes(key) || key in fixture,
     ),
   );
+  // The LTC slots come with the shell side of plan 12; empty this when they do.
+  if (!("ltcSlots" in fixture.audioOutput)) {
+    const { ltcSlots: _slots, ...rest } = wanted.audioOutput;
+    wanted.audioOutput = rest as typeof wanted.audioOutput;
+  }
   expect(wanted).toEqual(fixture);
 });
 

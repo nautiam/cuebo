@@ -85,6 +85,7 @@
     "noDevice": "No audio device: playing silently",
     "deviceOpen": "Cannot open the audio device: playing silently",
     "deviceLost": "Audio device disconnected: paused",
+    "ltcLost": "LTC device disconnected",
     "media": "Cannot play this track's audio file",
     "volume": "Music volume",
     "volumeOff": "Off",
@@ -258,6 +259,19 @@
       "routing": "Channels",
       "channel": "Channel {{n}}",
       "tooManyChannels": "Channels after {{max}} cannot be used.",
+      "slot": "Slot {{n}}",
+      "slotUse": "Use slot {{n}}",
+      "slotDevice": "Slot {{n}} device",
+      "slotNone": "Choose a device",
+      "slotDelay": "Slot {{n}} LTC delay (ms)",
+      "slotChannel": "Slot {{n}} channel {{channel}}",
+      "slotStatus": {
+        "connected": "Connected · {{channels}} output channels",
+        "lost": "Not connected · last seen with {{channels}} channels",
+        "lostUnknown": "Not connected",
+        "none": "No device",
+        "same": "Same device as slot 1: set LTC on its channels"
+      },
       "sources": {
         "mute": "Mute",
         "left": "Track Audio Left",
@@ -527,6 +541,9 @@
     "quitTitle": "Quit while playing?",
     "quitBody": "The music is playing, and Show Mode is on.",
     "quit": "Quit",
+    "ltcTitle": "Change the LTC device while playing?",
+    "ltcBody": "The music is playing, and Show Mode is on. The timecode on this device may stop for a moment.",
+    "ltcChange": "Change",
     "cancel": "Cancel",
     "locked": "Locked by Show Mode"
   },
