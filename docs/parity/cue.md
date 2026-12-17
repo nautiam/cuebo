@@ -17,7 +17,7 @@ Nguồn:
 - [tracks]: https://cuepoints.com/docs/tracks-media
 - [chamsys]: https://docs.cuepoints.com/chamsys (chỉ phần bố cục cửa sổ xuất, theo ghi chép trong `chamsys-research.md` mục 5; trang nhắc tới một trang "AVO & Reaper" riêng, chưa đọc)
 
-Chưa đọc: audio-output, recording, collaboration, licences. Đọc khi làm kế hoạch có tính năng tương ứng.
+Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch có tính năng tương ứng. Các trang audio-output (kế hoạch 12), notes-overlay và release-notes (kế hoạch 13) đã đọc, và tài liệu OSC (kế hoạch 11) cũng vậy; chúng nằm trong danh sách nguồn của `docs/parity/vo-ung-dung.md`, vì bảng này không có dòng nào dựa vào chúng.
 
 ## Loại cue
 

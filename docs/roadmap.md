@@ -126,4 +126,7 @@ Things that need the project owner or real hardware before they can be settled:
   carry on without a fault at the change, and that every way to edit is refused in Show
   Mode.
 - Code signing: there is no certificate, so the installers warn on first run.
+- Timecode in, OSC with a real console, the second and third audio device, and video on
+  each system are in the code and in the [hardware checklist](hardware-checklist.md); none of
+  that has been run on real hardware yet.
 - Which console to support first in Phase 2.
