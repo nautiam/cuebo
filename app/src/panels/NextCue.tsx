@@ -20,7 +20,8 @@ export function useCountdown(): Countdown | null {
 // Close enough to the cue that the count takes on the type's colour.
 const SOON_SECONDS = 5;
 
-export function NextCue() {
+/** `strip`: a thin line under the video, instead of the large count. */
+export function NextCue({ strip = false }: { strip?: boolean }) {
   const { t } = useTranslation();
   const times = useCountdown();
   const types = useDocument((state) => state.document.cueTypes);
@@ -30,7 +31,7 @@ export function NextCue() {
 
   return (
     <section
-      className="next-cue"
+      className={strip ? "next-cue next-cue-strip" : "next-cue"}
       aria-label={t("nextCue.label")}
       data-soon={next && next.seconds < SOON_SECONDS ? "true" : undefined}
       style={{ "--type": type?.color ?? "var(--border)" } as CSSProperties}

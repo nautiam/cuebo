@@ -124,7 +124,11 @@ test("no two actions share a key combination", () => {
   const all = Object.values(DEFAULT_KEYMAP).flat();
   expect(new Set(all.map((binding) => binding.replace("Ctrl+", "Mod+"))).size).toBe(all.length);
   const unbound = Object.entries(DEFAULT_KEYMAP).filter(([, bindings]) => bindings.length === 0);
-  expect(unbound.map(([action]) => action)).toEqual(["toTrackEnd", "toggleShowMode"]);
+  expect(unbound.map(([action]) => action)).toEqual([
+    "toTrackEnd",
+    "toggleShowMode",
+    "toggleVideoWindow",
+  ]);
 });
 
 function keydown(init: KeyboardEventInit, isMac: boolean, target: Element = document.body) {

@@ -17,6 +17,8 @@ use crate::audio::rate_label;
 use crate::audio::AudioHost;
 use crate::osc_in;
 use crate::settings::{self, Settings};
+use crate::video::window::VideoPlace;
+use crate::video::VideoTable;
 
 /// `code` is one of the interface's BackendErrorCode values.
 #[derive(Debug, PartialEq, Serialize)]
@@ -307,7 +309,9 @@ fn templates_dir(app: &AppHandle) -> Result<std::path::PathBuf, CommandError> {
 #[tauri::command(async)]
 pub fn project_open(app: AppHandle, path: String) -> Result<OpenedProject, CommandError> {
     let dir = known_backup_dir(&current_settings(&app), data_dir(&app).ok().as_deref());
-    open(&path, dir.as_deref())
+    let opened = open(&path, dir.as_deref())?;
+    app.state::<VideoTable>().clear();
+    Ok(opened)
 }
 
 #[tauri::command(async)]
@@ -464,9 +468,11 @@ pub fn template_save(
 
 #[tauri::command(async)]
 pub fn settings_load(app: AppHandle) -> Settings {
-    config_dir(&app)
+    let mut settings = config_dir(&app)
         .map(|dir| settings::load(&dir))
-        .unwrap_or_default()
+        .unwrap_or_default();
+    settings.video.window = app.state::<VideoPlace>().lock().clone();
+    settings
 }
 
 #[tauri::command(async)]
@@ -486,6 +492,17 @@ pub fn settings_save(
     }
     // The engine follows the settings even when the file cannot be written.
     host.apply_saved(&settings);
+    // The video window's place is the shell's: the page's copy may be older. Held while saving,
+    // so the window's own save cannot cross this one.
+    let place = app.state::<VideoPlace>();
+    let place = place.lock();
+    let settings = Settings {
+        video: settings::Video {
+            window: place.clone(),
+            ..settings.video
+        },
+        ..settings
+    };
     settings::save(&config_dir(&app)?, &settings).map_err(|error| CommandError::new("io", error))
 }
 

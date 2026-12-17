@@ -835,3 +835,50 @@ fn outputs_ahead_of_the_music_wait_at_b_for_the_jump() {
     assert!(jumps(&sent).len() >= 2, "{frames:?}");
     assert!(frames.iter().all(|&frame| frame <= 37), "{frames:?}");
 }
+
+#[test]
+fn after_a_jump_the_window_is_told_when_a_is_heard() {
+    let (a, b): (i64, i64) = (24_000, 72_000);
+    let engine =
+        Engine::start_with_devices(silence(), Arc::new(BigBuffers { late: false }), |_| {});
+    engine.set_device(Some("big"));
+    engine.load(1, Some(spec("a")));
+    engine.set_loop(range("a", a as u64, b as u64));
+    wait_for(&engine, "the loop", |state| state.loop_range.is_some());
+    engine.play(2);
+    let until = Instant::now() + Duration::from_secs_f64(3.2);
+    let (mut heard, mut untold) = (Vec::new(), 0);
+    while Instant::now() < until {
+        let state = engine.state();
+        if state.status == Status::Playing {
+            match state.heard_at_unix_ms {
+                Some(at) => heard.push((state.position_samples, at)),
+                None => untold += 1,
+            }
+        }
+        sleep(Duration::from_millis(3));
+    }
+    assert!(untold <= 1, "{untold} reports while playing without a time");
+    let ms = |samples: i64| samples as f64 * 1000.0 / f64::from(RATE);
+    let (p0, h0) = heard[0];
+    let start = h0 - ms(p0);
+    // The first pass plays 0 to B, each later one A to B: a second.
+    let first_wrap = start + ms(b);
+    let off = |&(position, at): &(i64, f64)| {
+        let mut best = (at - start - ms(position)).abs();
+        for pass in 0..4 {
+            let a_heard = first_wrap + 1000.0 * f64::from(pass);
+            best = best.min((at - a_heard - ms(position - a)).abs());
+        }
+        best
+    };
+    for report in &heard {
+        assert!(off(report) < 3.0, "{report:?} is {} ms off", off(report));
+    }
+    // Some reports come between the jump's buffer and the next one.
+    let just_after = heard
+        .iter()
+        .filter(|&&(position, at)| at > first_wrap && position < a + BIG as i64)
+        .count();
+    assert!(just_after >= 5, "{just_after} reports just after a jump");
+}

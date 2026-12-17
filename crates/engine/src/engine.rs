@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ringbuf::traits::{Consumer, Producer, Split};
 use ringbuf::{HeapCons, HeapProd, HeapRb};
@@ -65,7 +65,7 @@ struct Source {
     ltc: Vec<u16>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct TransportState {
     pub seq: u64,
     pub status: Status,
@@ -76,6 +76,9 @@ pub struct TransportState {
     pub driver: Driver,
     /// The loop the core applied, A and B in samples of the track, B not included.
     pub loop_range: Option<(u64, u64)>,
+    /// While playing, when `position_samples` reaches the ear from slot 1's device, in
+    /// milliseconds since the Unix epoch on the system clock.
+    pub heard_at_unix_ms: Option<f64>,
 }
 
 /// A–B on one track, in samples of the track; B is not played.
@@ -201,7 +204,7 @@ pub struct EngineStatus {
     pub ltc_slots: Vec<LtcSlotStatus>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum EngineEvent {
     Transport(TransportState),
     Status(EngineStatus),
@@ -732,6 +735,7 @@ impl Engine {
                 sample_rate: SILENT_RATE,
                 driver: Driver::App,
                 loop_range: None,
+                heard_at_unix_ms: None,
             }),
             status: Mutex::new(status.clone()),
         });
@@ -2930,7 +2934,27 @@ impl Control {
             sample_rate: view.map_or(self.engine_rate, |view| view.rate),
             driver: self.driver,
             loop_range: self.loop_range_of(view, applied.loads, applied.snapshot.loop_span),
+            heard_at_unix_ms: self.heard_at(applied.snapshot, position),
         }
+    }
+
+    /// From the smoothed line of slot 1's clock, so the window's clock does not shake; a break
+    /// the smoother has not seen yet is read from its first anchor.
+    fn heard_at(&self, snapshot: Snapshot, position: i64) -> Option<f64> {
+        if snapshot.status != Status::Playing {
+            return None;
+        }
+        let nanos = if self.smoother.generation() == Some(snapshot.generation) {
+            self.smoother.nanos_at(position) as f64
+        } else {
+            let anchor = self.link.shared.map.read();
+            if anchor.generation != snapshot.generation || !anchor.playing {
+                return None;
+            }
+            let per_sample = 1e9 / f64::from(self.engine_rate.max(1));
+            anchor.at_nanos as f64 + (position - anchor.position) as f64 * per_sample
+        };
+        unix_ms_at(nanos, self.epoch.elapsed(), SystemTime::now())
     }
 
     /// Sends `state` if it differs from the last one sent, or, when `periodic`, if it is time.
@@ -2990,6 +3014,13 @@ fn next_report(due: Instant, now: Instant) -> Instant {
     }
 }
 
+/// `nanos` after the epoch, on the system clock. Read again at each report: the monotonic clock
+/// stops while the machine sleeps and the system clock may be set, so their offset moves.
+fn unix_ms_at(nanos: f64, since_epoch: Duration, now: SystemTime) -> Option<f64> {
+    let now_ms = now.duration_since(UNIX_EPOCH).ok()?.as_secs_f64() * 1000.0;
+    Some(now_ms - since_epoch.as_secs_f64() * 1000.0 + nanos / 1e6)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3040,6 +3071,23 @@ mod tests {
         push(&mut link, Command::Loop { loads: 2, span });
         renderer.render(&mut out, 0);
         assert_eq!(renderer.core.snapshot().loop_span, span);
+    }
+
+    #[test]
+    fn the_system_clock_is_read_again_at_each_report() {
+        let start = UNIX_EPOCH + Duration::from_secs(1_000);
+        let elapsed = Duration::from_secs(5);
+        let before = unix_ms_at(5e9, elapsed, start + elapsed).unwrap();
+        assert_eq!(before, 1_005_000.0);
+        // Ten seconds of sleep: the system clock moved on, the monotonic one did not.
+        let after = unix_ms_at(5e9, elapsed, start + elapsed + Duration::from_secs(10)).unwrap();
+        assert_eq!(after, 1_015_000.0);
+    }
+
+    #[test]
+    fn a_system_clock_before_1970_gives_no_time() {
+        let before_1970 = UNIX_EPOCH - Duration::from_secs(1);
+        assert_eq!(unix_ms_at(0.0, Duration::ZERO, before_1970), None);
     }
 
     fn mtc(enabled: bool, port: Option<&str>, offset_frames: i32) -> MtcConfig {

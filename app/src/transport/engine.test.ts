@@ -7,6 +7,7 @@ import {
   type EngineTransportState,
 } from "../backend/port";
 import { useSettings } from "../settings/store";
+import { transportClock } from "../video/VideoView";
 import { createEngineTransport } from "./engine";
 import { useEngineStatus } from "./engineStatus";
 import type { LoadedTrack } from "./port";
@@ -58,6 +59,7 @@ function fakeAudio() {
       driver: "app",
       sampleRate: 48000,
       loop: null,
+      heardAtMs: null,
       ...state,
     };
     for (const handler of [...transportHandlers]) handler(full);
@@ -702,4 +704,63 @@ test("the transport does not touch a Follow setting", () => {
   fake.transport.pause();
   fake.transport.stopChasing();
   expect(useSettings.getState().settings).toBe(settings);
+});
+
+test("the video clock gets the moment the engine hears its position", () => {
+  const fake = setup();
+  fake.transport.seek(0);
+  fake.transport.play();
+  fake.emit({ status: "playing", positionSamples: 4800, heardAtMs: 1_000 });
+  const state = fake.transport.getState();
+  expect(state).toMatchObject({ positionSamples: 4800, heardAtMs: 1_000 });
+  expect(transportClock(state, "a", 1_050)).toMatchObject({
+    positionSamples: 4800,
+    heardAtMs: 1_000,
+  });
+  expect(transportClock(state, "b", 1_050).heardAtMs).toBeNull();
+});
+
+test("a guessed position is heard when the engine's line says", () => {
+  const fake = setup();
+  fake.transport.seek(0);
+  fake.transport.play();
+  fake.emit({ status: "playing", positionSamples: 4800, heardAtMs: 1_000 });
+  clock = 100;
+  fake.transport.tick();
+  const state = fake.transport.getState();
+  expect(state.positionSamples).toBe(9600);
+  const heardFor = (positionSamples: number) => 1_000 + ((positionSamples - 4800) * 1000) / 48000;
+  expect(Math.abs((state.heardAtMs ?? 0) - heardFor(state.positionSamples))).toBeLessThanOrEqual(2);
+  // A small correction is not shown, but its moment is: the pair still agrees.
+  fake.emit({ status: "playing", positionSamples: 9700, heardAtMs: 1_110 });
+  const corrected = fake.transport.getState();
+  expect(corrected.positionSamples).toBe(9600);
+  expect(Math.abs((corrected.heardAtMs ?? 0) - (1_110 - (100 * 1000) / 48000))).toBeLessThanOrEqual(
+    2,
+  );
+});
+
+test("a position held at a seek is heard after the engine's", () => {
+  const fake = setup();
+  fake.transport.seek(0);
+  fake.transport.play();
+  fake.emit({ status: "playing", positionSamples: 0, heardAtMs: 1_000 });
+  clock = 100;
+  fake.transport.seek(48000);
+  expect(fake.transport.getState().heardAtMs).toBeNull();
+  // 40 ms of output latency: 46080 is heard at 2000, so 48000 at 2040.
+  fake.emit({ status: "playing", positionSamples: 46080, heardAtMs: 2_000 });
+  expect(fake.transport.getState()).toMatchObject({ positionSamples: 48000, heardAtMs: 2_040 });
+});
+
+test("the heard moment is null unless playing", () => {
+  const fake = setup();
+  expect(fake.transport.getState().heardAtMs ?? null).toBeNull();
+  fake.transport.seek(0);
+  fake.transport.play();
+  fake.emit({ status: "playing", positionSamples: 4800, heardAtMs: 1_000 });
+  fake.emit({ status: "paused", positionSamples: 9600, heardAtMs: null });
+  expect(fake.transport.getState()).toMatchObject({ status: "paused", heardAtMs: null });
+  fake.transport.load(track);
+  expect(fake.transport.getState().heardAtMs).toBeNull();
 });

@@ -22,6 +22,7 @@ import {
   type MediaAnalysis,
   type NetworkInterface,
   normalizeLtcSlots,
+  normalizeVideoSettings,
   type OpenedProject,
   type ProjectDocument,
   SEMICOLON_REFUSED,
@@ -29,6 +30,8 @@ import {
   type Table,
   type TableWriteOptions,
   type TemplateType,
+  VIDEO_EXTENSIONS,
+  type VideoSlot,
 } from "./port";
 
 const CODES: readonly BackendErrorCode[] = [
@@ -265,11 +268,16 @@ export class TauriBackend implements Backend {
     // Nor does it know the columns OSC and COMMAND: they come after the others, hidden.
     const slots = normalizeLtcSlots(settings.audioOutput?.ltcSlots);
     const sameSlots = JSON.stringify(slots) === JSON.stringify(settings.audioOutput?.ltcSlots);
+    const video = normalizeVideoSettings(settings.video);
+    const sameVideo = JSON.stringify(video) === JSON.stringify(settings.video);
     const have = new Set(settings.cues.columns.map((column) => column.id));
     const missing = DEFAULT_SETTINGS.cues.columns.filter((column) => !have.has(column.id));
-    if (settings.timecodeIn && settings.osc && sameSlots && missing.length === 0) return settings;
+    if (settings.timecodeIn && settings.osc && sameSlots && sameVideo && missing.length === 0) {
+      return settings;
+    }
     return {
       ...settings,
+      video,
       audioOutput: { ...settings.audioOutput, ltcSlots: slots },
       timecodeIn: settings.timecodeIn ?? structuredClone(DEFAULT_SETTINGS.timecodeIn),
       osc: settings.osc ?? structuredClone(DEFAULT_SETTINGS.osc),
@@ -295,6 +303,13 @@ export class TauriBackend implements Backend {
       filters: [{ name: i18n.t("dialogs.audioFilter"), extensions: [...AUDIO_EXTENSIONS] }],
     });
     return picked ?? [];
+  }
+
+  pickVideoFile(): Promise<string | null> {
+    return open({
+      multiple: false,
+      filters: [{ name: i18n.t("dialogs.videoFilter"), extensions: [...VIDEO_EXTENSIONS] }],
+    });
   }
 
   pickTableToImport(): Promise<string | null> {
@@ -356,5 +371,17 @@ export class TauriBackend implements Backend {
 
   fileName(path: string): string {
     return fileNameOf(path);
+  }
+
+  serveVideo(trackId: string, slot: VideoSlot, path: string): Promise<string> {
+    return call<string>("video_serve", { trackId, slot, path });
+  }
+
+  unserveVideo(trackId: string, slot: VideoSlot): Promise<void> {
+    return call<void>("video_unserve", { trackId, slot });
+  }
+
+  clearVideos(): Promise<void> {
+    return call<void>("video_clear");
   }
 }

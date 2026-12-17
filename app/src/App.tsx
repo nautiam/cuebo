@@ -20,10 +20,12 @@ import { ShowModeDialog } from "./panels/ShowModeDialog";
 import { StartScreen } from "./panels/StartScreen";
 import { LoadTemplateDialog, SaveTemplateDialog } from "./panels/TemplateDialogs";
 import { TimecodeClock } from "./panels/TimecodeClock";
+import { ToolsMenu } from "./panels/ToolsMenu";
 import { TrackDialog } from "./panels/TrackDialog";
 import { TrackList } from "./panels/TrackList";
 import { TransportBar } from "./panels/TransportBar";
 import { UnsavedDialog } from "./panels/UnsavedDialog";
+import { WindowMenu } from "./panels/WindowMenu";
 import { useSession } from "./project/session";
 import { type Services, ServicesProvider, useServices } from "./services";
 import { useSettings } from "./settings/store";
@@ -31,6 +33,9 @@ import { useShortcuts } from "./shortcuts/useShortcuts";
 import { Timeline } from "./timeline/Timeline";
 import { useEngineTracks } from "./transport/engineTracks";
 import { useTransportState, useTransportSync } from "./transport/hooks";
+import { useVideoWindowFeed } from "./video/feed";
+import { useVideoServing } from "./video/sources";
+import { getVideoWindowControl } from "./video/windowBridge";
 
 // Only this part re-renders as the playhead moves.
 function PlayingTimeline() {
@@ -47,17 +52,24 @@ function PlayingTimeline() {
 }
 
 function Shell() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const { backend, transport } = useServices();
   useTransportSync();
+  useVideoWindowFeed(getVideoWindowControl(), backend, transport, i18n.language);
   useOscSync();
   useOscCommands();
+  useVideoServing();
   const share = useSettings((state) => state.settings.layout.timelineShare);
   return (
     <div className="shell" style={shareStyle(share)}>
       <aside className="region region-tracks" data-testid="track-panel">
         <header className="panel-header">
           <h2 className="panel-title">{t("tracks.title")}</h2>
-          <ProjectMenu />
+          <div className="panel-menus">
+            <ProjectMenu />
+            <ToolsMenu />
+            <WindowMenu />
+          </div>
         </header>
         <TrackList />
       </aside>
