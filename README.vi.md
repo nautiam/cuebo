@@ -40,7 +40,7 @@ Còn sớm, chưa dùng cho show được. Ứng dụng chưa có bản phát h�
 | Video trên hai khe phụ của mỗi track, cửa sổ video cho màn hình khác, Notes Overlay, Media Line-Up để kéo cho video khớp nhạc | Đã có trong mã; chưa thử trên máy thật |
 | Thanh menu macOS: các menu File, Track, Tools và Window, với phím đặt trong Cài đặt | Đã có trong mã; chưa thử trên máy Mac |
 | Giao diện: bảng màu tối với màu nhấn đỏ cam, font đi kèm app, icon app, **Công cụ > Giới thiệu Cuebo** | Dùng được; icon chưa kiểm trong bộ cài thật |
-| Tiếng của hai khe phụ của track | Đang làm |
+| Tiếng của hai khe phụ của track | Đã có trong mã; chưa thử trên máy thật |
 | Phát nhạc ra khe thiết bị 2 và 3 | Đang làm |
 | Tự mở lại thiết bị âm thanh bị mất khi được cắm lại | Đang làm |
 
