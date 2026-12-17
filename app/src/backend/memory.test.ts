@@ -1,6 +1,12 @@
 import { expect, test, vi } from "vitest";
 import { MemoryAudio, MemoryBackend } from "./memory";
-import { type AudioExportRequest, DEFAULT_SETTINGS, type ProjectDocument } from "./port";
+import {
+  type AudioExportRequest,
+  DEFAULT_SETTINGS,
+  type EngineTrack,
+  type EngineTransportState,
+  type ProjectDocument,
+} from "./port";
 
 const doc: ProjectDocument = {
   tracks: [
@@ -287,4 +293,46 @@ test("MemoryAudio moves one LTC slot and tells the interface, leaving the other 
   expect(heard).toHaveLength(2);
   audio.setLtcSlotState(0, { state: "off", device: null });
   expect((await audio.status()).ltcSlots?.[1]?.state).toBe("lost");
+});
+
+test("MemoryAudio loops a track it was given, as the engine does", async () => {
+  const audio = new MemoryAudio();
+  const heard: EngineTransportState[] = [];
+  audio.onTransport((state) => heard.push(state));
+  const range = { trackId: "a", startSeconds: 1, endSeconds: 2 };
+  // A track the engine was never given, or a time that is not one, is refused.
+  await expect(audio.setLoop(range)).rejects.toMatchObject({ code: "invalid" });
+  audio.setTracks([{ id: "a" } as EngineTrack]);
+  for (const bad of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    await expect(audio.setLoop({ ...range, startSeconds: bad })).rejects.toMatchObject({
+      code: "invalid",
+    });
+  }
+  await audio.setLoop(range);
+  expect(audio.sent.at(-1)).toEqual(["loop", range]);
+
+  const play = (positionSamples: number, trackId = "a") =>
+    audio.emitTransport({ status: "playing", trackId, positionSamples });
+  play(47000);
+  play(96500);
+  // Past B by 500 samples: back at A plus those 500.
+  expect(heard.at(-1)).toMatchObject({
+    positionSamples: 48500,
+    loop: { startSeconds: 1, endSeconds: 2 },
+  });
+  // A seek past B plays on; another track does not loop.
+  audio.seek(1, 200000);
+  play(200000);
+  play(210000);
+  expect(heard.at(-1)?.positionSamples).toBe(210000);
+  play(96500, "b");
+  expect(heard.at(-1)).toMatchObject({ positionSamples: 96500, loop: null });
+  // Chasing, the engine does not loop.
+  audio.emitTransport({ status: "playing", trackId: "a", positionSamples: 47000, driver: "chase" });
+  expect(heard.at(-1)?.loop).toBeNull();
+
+  await audio.setLoop(null);
+  play(47000);
+  play(96500);
+  expect(heard.at(-1)).toMatchObject({ positionSamples: 96500, loop: null });
 });

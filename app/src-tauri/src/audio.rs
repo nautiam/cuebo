@@ -8,7 +8,7 @@ use std::sync::{mpsc, Arc, Mutex, OnceLock, PoisonError, RwLock};
 use cuebo_engine::chase::{ChaseConfig, ChaseState, InputProblem, TimecodeSample, TimecodeSource};
 use cuebo_engine::{
     ArtnetConfig, ArtnetTarget, ChaseMode, ChaseSetup, DeviceInfo, Driver, EndAction, Engine,
-    EngineEvent, EngineStatus, InProblem, InterfaceInfo, Levels, LtcSlot, LtcSlotState,
+    EngineEvent, EngineStatus, InProblem, InterfaceInfo, Levels, LoopRange, LtcSlot, LtcSlotState,
     LtcSlotStatus, MtcConfig, OpenDevice, OscDestination, OscEvent, OscOutState, OscOutStatus,
     OutputState, Problem, Status, TimecodeInStatus, TrackSpec, TransportState,
 };
@@ -17,6 +17,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use timecode::{FrameRate, Timecode};
 
 use crate::awake::Awake;
+use crate::commands::CommandError;
 use crate::osc_in::{self, OscIn, OscPayload, OutStatus};
 use crate::settings::{self, ArtnetMode, InMode, InSource, Settings, TimecodeIn};
 
@@ -44,6 +45,7 @@ pub trait EngineControl: Send + Sync {
     fn stop_chasing(&self);
     fn set_tracks(&self, tracks: Vec<TrackSpec>);
     fn set_ltc_slots(&self, slots: Vec<Option<LtcSlot>>);
+    fn set_loop(&self, range: Option<LoopRange>);
 }
 
 impl EngineControl for Engine {
@@ -106,6 +108,9 @@ impl EngineControl for Engine {
     }
     fn stop_chasing(&self) {
         Engine::stop_chasing(self);
+    }
+    fn set_loop(&self, range: Option<LoopRange>) {
+        Engine::set_loop(self, range)
     }
     fn set_tracks(&self, tracks: Vec<TrackSpec>) {
         Engine::set_tracks(self, tracks);
@@ -241,6 +246,40 @@ pub struct TransportPayload {
     pub position_samples: i64,
     pub sample_rate: u32,
     pub driver: &'static str,
+    #[serde(rename = "loop")]
+    pub loop_seconds: Option<LoopSeconds>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoopSeconds {
+    pub start_seconds: f64,
+    pub end_seconds: f64,
+}
+
+/// A loop as the interface sends it, in seconds of the track.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoopRequest {
+    pub track_id: String,
+    pub start_seconds: f64,
+    pub end_seconds: f64,
+}
+
+/// In samples of the track, as a seek is; `rate` is the track's, None when the engine was never
+/// given it.
+pub fn loop_range(request: LoopRequest, rate: Option<u32>) -> Result<LoopRange, &'static str> {
+    let rate = rate.ok_or("the engine has no such track")?;
+    let sample = |seconds: f64| {
+        (seconds.is_finite() && seconds >= 0.0)
+            .then(|| (seconds * f64::from(rate)).round() as u64)
+            .ok_or("a loop time is not a time")
+    };
+    Ok(LoopRange {
+        start_sample: sample(request.start_seconds)?,
+        end_sample: sample(request.end_seconds)?,
+        track_id: request.track_id,
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -377,6 +416,13 @@ pub fn transport_payload(state: &TransportState) -> TransportPayload {
             Driver::App => "app",
             Driver::Chase => "chase",
         },
+        loop_seconds: state.loop_range.map(|(start, end)| {
+            let rate = f64::from(state.sample_rate.max(1));
+            LoopSeconds {
+                start_seconds: start as f64 / rate,
+                end_seconds: end as f64 / rate,
+            }
+        }),
     }
 }
 
@@ -712,6 +758,8 @@ pub struct AudioHost {
     open_input: Opener,
     osc_in: OscIn,
     osc_out: Mutex<HeldOsc>,
+    /// The sample rate of each track the engine was given, to turn a loop's seconds into samples.
+    rates: Mutex<HashMap<String, u32>>,
 }
 
 /// What OSC out was last given, and the text of each track's messages to read again when the
@@ -754,7 +802,31 @@ impl AudioHost {
             osc_in: OscIn::default(),
             osc_out: Mutex::default(),
             open_input: Box::new(open_input),
+            rates: Mutex::default(),
         }
+    }
+
+    /// `all` is the show's list, which replaces the last one; a loaded or next track adds to it.
+    fn remember_rates<'a>(&self, tracks: impl IntoIterator<Item = &'a EngineTrack>, all: bool) {
+        let mut rates = lock(&self.rates);
+        if all {
+            rates.clear();
+        }
+        for track in tracks {
+            rates.insert(track.id.clone(), track.sample_rate);
+        }
+    }
+
+    pub fn set_loop(&self, request: Option<LoopRequest>) -> Result<(), &'static str> {
+        let range = match request {
+            Some(request) => {
+                let rate = lock(&self.rates).get(&request.track_id).copied();
+                Some(loop_range(request, rate)?)
+            }
+            None => None,
+        };
+        with_engine(self, |engine| engine.set_loop(range));
+        Ok(())
     }
 
     /// Replaces the messages of one track; gives how many cells were refused.
@@ -1087,6 +1159,7 @@ pub fn engine_stop_chasing(host: State<'_, AudioHost>) {
 }
 
 pub fn set_tracks(host: &AudioHost, tracks: Vec<EngineTrack>) {
+    host.remember_rates(&tracks, true);
     let specs = tracks.into_iter().filter_map(track_spec).collect();
     with_engine(host, |engine| engine.set_tracks(specs));
 }
@@ -1095,6 +1168,15 @@ pub fn set_tracks(host: &AudioHost, tracks: Vec<EngineTrack>) {
 #[tauri::command]
 pub fn engine_set_tracks(host: State<'_, AudioHost>, tracks: Vec<EngineTrack>) {
     set_tracks(&host, tracks);
+}
+
+#[tauri::command]
+pub fn engine_set_loop(
+    host: State<'_, AudioHost>,
+    range: Option<LoopRequest>,
+) -> Result<(), CommandError> {
+    host.set_loop(range)
+        .map_err(|why| CommandError::new("invalid", why))
 }
 
 #[tauri::command]
@@ -1134,6 +1216,7 @@ pub fn engine_levels(host: State<'_, AudioHost>, levels: EngineLevels) {
 
 #[tauri::command]
 pub fn transport_load(host: State<'_, AudioHost>, seq: u64, track: Option<EngineTrack>) {
+    host.remember_rates(&track, false);
     with_engine(&host, |engine| engine.load(seq, track.and_then(track_spec)));
 }
 
@@ -1158,6 +1241,7 @@ pub fn transport_return_to_start(host: State<'_, AudioHost>, seq: u64, enabled: 
 }
 
 pub fn set_next(host: &AudioHost, next: Option<EngineTrack>, end_action: EndActionPayload) {
+    host.remember_rates(&next, false);
     with_engine(host, |engine| {
         engine.set_next(next.and_then(track_spec), end_action.into())
     });
@@ -1193,6 +1277,7 @@ mod tests {
         chases: Mutex<Vec<(ChaseConfig, ChaseMode)>>,
         tracks: Mutex<Vec<Vec<TrackSpec>>>,
         ltc_slots: Mutex<Vec<Vec<Option<LtcSlot>>>>,
+        loops: Mutex<Vec<Option<LoopRange>>>,
     }
 
     impl Fake {
@@ -1293,6 +1378,9 @@ mod tests {
         fn set_ltc_slots(&self, slots: Vec<Option<LtcSlot>>) {
             self.call("set_ltc_slots");
             lock(&self.ltc_slots).push(slots);
+        }
+        fn set_loop(&self, range: Option<LoopRange>) {
+            lock(&self.loops).push(range);
         }
     }
 
@@ -1524,7 +1612,15 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_value(transport_payload(&state)).unwrap(),
-            json!({"seq": 3, "status": "playing", "trackId": "t1", "positionSamples": 4800, "sampleRate": 48000, "driver": "app"})
+            json!({"seq": 3, "status": "playing", "trackId": "t1", "positionSamples": 4800, "sampleRate": 48000, "driver": "app", "loop": null})
+        );
+        let looping = TransportState {
+            loop_range: Some((72_000, 192_000)),
+            ..state.clone()
+        };
+        assert_eq!(
+            serde_json::to_value(transport_payload(&looping)).unwrap()["loop"],
+            json!({ "startSeconds": 1.5, "endSeconds": 4.0 })
         );
         let chasing = TransportState {
             driver: Driver::Chase,
@@ -2231,6 +2327,64 @@ mod tests {
             Some(Some(InputProblem::PortInUse))
         );
         assert!(lock(&opened).is_empty());
+    }
+
+    fn request(track_id: &str, start_seconds: f64, end_seconds: f64) -> LoopRequest {
+        LoopRequest {
+            track_id: track_id.into(),
+            start_seconds,
+            end_seconds,
+        }
+    }
+
+    #[test]
+    fn a_loop_is_turned_into_samples_of_its_own_track() {
+        let (host, fake) = host();
+        let at = |id: &str, sample_rate| EngineTrack {
+            id: id.into(),
+            sample_rate,
+            ..track("25", None)
+        };
+        set_tracks(&host, vec![at("a", 48_000), at("b", 44_100)]);
+        set_next(&host, Some(at("c", 96_000)), EndActionPayload::Stop);
+        host.set_loop(Some(request("a", 1.5, 4.0))).unwrap();
+        host.set_loop(Some(request("b", 1.5, 4.0))).unwrap();
+        host.set_loop(Some(request("c", 0.0, 0.5))).unwrap();
+        host.set_loop(None).unwrap();
+        let range = |id: &str, start_sample, end_sample| {
+            Some(LoopRange {
+                track_id: id.into(),
+                start_sample,
+                end_sample,
+            })
+        };
+        assert_eq!(
+            *lock(&fake.loops),
+            [
+                range("a", 72_000, 192_000),
+                range("b", 66_150, 176_400),
+                range("c", 0, 48_000),
+                None
+            ]
+        );
+    }
+
+    #[test]
+    fn a_loop_on_an_unknown_track_or_at_no_time_is_refused() {
+        let (host, fake) = host();
+        set_tracks(&host, vec![track("25", None)]);
+        for bad in [
+            request("gone", 1.0, 2.0),
+            request("t1", -1.0, 2.0),
+            request("t1", 1.0, f64::NAN),
+            request("t1", f64::INFINITY, 2.0),
+        ] {
+            assert!(host.set_loop(Some(bad)).is_err());
+        }
+        // The show's list replaces the last one.
+        set_tracks(&host, vec![]);
+        assert!(host.set_loop(Some(request("t1", 1.0, 2.0))).is_err());
+        assert!(lock(&fake.loops).is_empty());
     }
 
     #[test]

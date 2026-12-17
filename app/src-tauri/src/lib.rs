@@ -59,6 +59,7 @@ pub fn run() {
             audio::transport_set_next,
             audio::engine_stop_chasing,
             audio::engine_set_tracks,
+            audio::engine_set_loop,
             export::audio_export,
             export::audio_export_cancel,
         ])
