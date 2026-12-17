@@ -6,6 +6,7 @@ import type {
   EngineLevels,
   EngineStatus,
   MediaAnalysis,
+  MediaReason,
   Settings,
 } from "../backend/port";
 import { useDocument } from "../document/store";
@@ -429,51 +430,76 @@ test("explains a missing device, a lost device and an unplayable file", async ()
 });
 
 test("a track that cannot play says why on the bar, in a few words", async () => {
-  const media = (message: string) => ({
+  const media = (message: string, reason?: MediaReason, limitSeconds?: number) => ({
     ...ENGINE_OK,
-    problem: { code: "media" as const, message },
+    problem: { code: "media" as const, message, reason, limitSeconds },
   });
-  await withEngine(media("not enough disk space for the cache"));
+  await withEngine(media("not enough disk space for the cache", "diskFull"));
   const notice = () => bar().getByTestId("transport-notice");
-  // The engine's words, from crates/engine (pcm_cache.rs, engine.rs, media.rs).
-  const cases: [string, string][] = [
+  const cases: [ReturnType<typeof media>, string][] = [
     [
-      "not enough disk space for the cache",
+      media("not enough disk space for the cache", "diskFull"),
       "Not enough disk space for this track's cache: free some space or clear the cache",
     ],
-    ["longer than 4 hours", "This track is longer than 4 hours: Cuebo cannot play it"],
-    ["longer than 90 minutes", "This track is longer than 90 minutes: Cuebo cannot play it"],
-    ["longer than 1 hour", "This track is longer than 1 hour: Cuebo cannot play it"],
     [
-      "the file does not give its length and is longer than 90 minutes: save it again as FLAC",
+      media("longer than 4 hours", "tooLong", 14_400),
+      "This track is longer than 4 hours: Cuebo cannot play it",
+    ],
+    [
+      media("longer than 90 minutes", "tooLong", 5_400),
+      "This track is longer than 90 minutes: Cuebo cannot play it",
+    ],
+    [
+      media("longer than 1 hour", "tooLong", 3_600),
+      "This track is longer than 1 hour: Cuebo cannot play it",
+    ],
+    [
+      media("longer than 61 seconds", "tooLong", 61),
+      "This track is longer than 61 seconds: Cuebo cannot play it",
+    ],
+    [
+      media("longer than 1 minute", "tooLong", 60),
+      "This track is longer than 1 minute: Cuebo cannot play it",
+    ],
+    [
+      media(
+        "the file does not give its length and is longer than 1 second: save it again as FLAC",
+        "noLength",
+        1,
+      ),
+      "This file does not give its length and is longer than 1 second: save it again as FLAC",
+    ],
+    [
+      media(
+        "the file does not give its length and is longer than 90 minutes: save it again as FLAC",
+        "noLength",
+        5_400,
+      ),
       "This file does not give its length and is longer than 90 minutes: save it again as FLAC",
     ],
     [
-      "the cache could not be read: unexpected end of file",
+      media("the cache could not be read: unexpected end of file", "cacheRead"),
       "Cannot read this track's cache: clear the cache and load the track again",
     ],
     [
-      "the cache just made does not read back",
-      "Cannot read this track's cache: clear the cache and load the track again",
-    ],
-    [
-      "the cache file is too large for the disk it is on",
+      media("the cache file is too large for the disk it is on", "cacheTooLarge"),
       "The cache's disk cannot hold a file this large (FAT32)",
     ],
     [
-      "the cache could not be written: Permission denied (os error 13)",
+      media("no name is free for a temp file in the cache", "cacheWrite"),
       "Cannot write this track's cache: check that Cuebo may write to its data folder",
     ],
     [
-      "no name is free for a temp file in the cache",
-      "Cannot write this track's cache: check that Cuebo may write to its data folder",
+      media("the file is 44100 Hz but the track says 48000 Hz"),
+      "Cannot play this track's audio file",
     ],
-    ["the file is 44100 Hz but the track says 48000 Hz", "Cannot play this track's audio file"],
+    // The words alone no longer say why: an engine without the code gets the plain notice.
+    [media("longer than 4 hours"), "Cannot play this track's audio file"],
   ];
-  for (const [message, said] of cases) {
-    act(() => useEngineStatus.setState({ status: media(message) }));
+  for (const [status, said] of cases) {
+    act(() => useEngineStatus.setState({ status }));
     expect(notice().textContent).toBe(said);
-    expect(notice().getAttribute("title")).toBe(message);
+    expect(notice().getAttribute("title")).toBe(status.problem.message);
   }
 });
 

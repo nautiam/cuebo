@@ -25,7 +25,7 @@ use crate::core::{
 };
 use crate::device_watch::{self, DeviceNames, DeviceWatch, Found, Kind, WATCH_EVERY};
 use crate::ltc_out::{ltc_out, LtcCommand, LtcControl, LtcFeed, LtcNext, LtcRenderer, LtcTrack};
-use crate::media::{load_media, Media, MediaError, MediaInfo};
+use crate::media::{load_media, CacheFault, Media, MediaError, MediaInfo};
 use crate::meter::Meter;
 use crate::outputs::artnet::{self, ArtnetConfig, PacketSink};
 use crate::outputs::mtc::{self, MidiSink, MtcConfig};
@@ -69,15 +69,17 @@ pub enum AuxFailure {
     Unreadable,
     Damaged,
     DiskFull,
+    TooLong,
     NotStarted,
 }
 
 fn aux_failure(error: &MediaError) -> AuxFailure {
     match error {
         MediaError::Unsupported(_) => AuxFailure::NoAudio,
-        MediaError::Io(_) => AuxFailure::Unreadable,
+        MediaError::Io(_) | MediaError::Cache(..) => AuxFailure::Unreadable,
         MediaError::Decode(_) | MediaError::Cancelled => AuxFailure::Damaged,
         MediaError::CacheDiskFull => AuxFailure::DiskFull,
+        MediaError::TooLong { .. } | MediaError::NoLength { .. } => AuxFailure::TooLong,
     }
 }
 
@@ -208,9 +210,68 @@ pub enum Problem {
     NoDevice,
     DeviceOpen(String),
     DeviceLost(String),
-    Media(String),
+    Media(MediaProblem),
     /// Not the track's: the cache could not be kept under its cap. Play goes on.
     Cache(String),
+}
+
+/// The message stays for logs and the tooltip; the page words its notice by `reason`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MediaProblem {
+    pub message: String,
+    pub reason: Option<MediaReason>,
+    pub limit_seconds: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MediaReason {
+    DiskFull,
+    TooLong,
+    NoLength,
+    CacheRead,
+    CacheTooLarge,
+    CacheWrite,
+}
+
+impl MediaProblem {
+    pub fn plain(message: impl Into<String>) -> MediaProblem {
+        MediaProblem {
+            message: message.into(),
+            reason: None,
+            limit_seconds: None,
+        }
+    }
+}
+
+impl From<&MediaError> for MediaProblem {
+    fn from(error: &MediaError) -> MediaProblem {
+        let (reason, limit_seconds) = match error {
+            MediaError::CacheDiskFull => (Some(MediaReason::DiskFull), None),
+            MediaError::TooLong { limit_seconds } => {
+                (Some(MediaReason::TooLong), Some(*limit_seconds))
+            }
+            MediaError::NoLength { limit_seconds } => {
+                (Some(MediaReason::NoLength), Some(*limit_seconds))
+            }
+            MediaError::Cache(fault, _) => (
+                Some(match fault {
+                    CacheFault::Read => MediaReason::CacheRead,
+                    CacheFault::TooLarge => MediaReason::CacheTooLarge,
+                    CacheFault::Write => MediaReason::CacheWrite,
+                }),
+                None,
+            ),
+            MediaError::Io(_)
+            | MediaError::Unsupported(_)
+            | MediaError::Decode(_)
+            | MediaError::Cancelled => (None, None),
+        };
+        MediaProblem {
+            message: error.to_string(),
+            reason,
+            limit_seconds,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1393,19 +1454,12 @@ fn load_music(
         }
     }
     // Only a length known up front can go to a cache, so such a file stays within memory.
-    let unsized_refusal = || {
-        MediaError::Unsupported(format!(
-            "the file does not give its length and is longer than {}: save it again as FLAC",
-            pcm_cache::duration_text(config.in_memory_max_seconds)
-        ))
+    let unsized_refusal = || MediaError::NoLength {
+        limit_seconds: config.in_memory_max_seconds.round() as u64,
     };
     let (media, info) = at_low_priority(|| loader(&source.path, &source.ltc, rate, cancel))
         .map_err(|error| match error {
-            MediaError::Unsupported(reason)
-                if unsized_file && reason.starts_with("longer than") =>
-            {
-                unsized_refusal()
-            }
+            MediaError::TooLong { .. } if unsized_file => unsized_refusal(),
             error => error,
         })?;
     let seconds = media.left.len() as f64 / f64::from(rate.max(1));
@@ -1428,10 +1482,9 @@ fn stream_probed(
     // Before any room is made for it: that would remove other caches for nothing.
     let max = config.max_track_seconds * f64::from(probe.sample_rate);
     if frames as f64 > max {
-        return Err(MediaError::Unsupported(format!(
-            "longer than {}",
-            pcm_cache::duration_text(config.max_track_seconds)
-        )));
+        return Err(MediaError::TooLong {
+            limit_seconds: config.max_track_seconds.round() as u64,
+        });
     }
     let info = MediaInfo {
         sample_rate: probe.sample_rate,
@@ -1569,15 +1622,18 @@ fn with_head(stream: BlockStream, cancel: &AtomicBool) -> Result<BlockStream, Me
             return Err(MediaError::Cancelled);
         }
         if let Some((_, error)) = stream.fault().filter(|(tries, _)| *tries >= FAULT_TRIES) {
-            return Err(MediaError::Io(unreadable(&error)));
+            return Err(unreadable(&error));
         }
         thread::sleep(Duration::from_millis(1));
     }
     Ok(stream)
 }
 
-fn unreadable(error: &str) -> String {
-    format!("the cache could not be read: {error}")
+fn unreadable(error: &str) -> MediaError {
+    MediaError::Cache(
+        CacheFault::Read,
+        format!("the cache could not be read: {error}"),
+    )
 }
 
 impl Drop for Engine {
@@ -2948,8 +3004,9 @@ impl Control {
             }
             Some(mut spec) => {
                 if spec.sample_rate == 0 {
-                    self.media_problem =
-                        Some(Problem::Media("the track has no sample rate".into()));
+                    self.media_problem = Some(Problem::Media(MediaProblem::plain(
+                        "the track has no sample rate",
+                    )));
                     spec.sample_rate = self.engine_rate;
                     spec.media = None;
                 }
@@ -3131,7 +3188,7 @@ impl Control {
                 cancel,
             }),
             Err(error) => {
-                self.media_problem = Some(Problem::Media(error.to_string()));
+                self.media_problem = Some(Problem::Media(MediaProblem::plain(error.to_string())));
                 None
             }
         }
@@ -3402,7 +3459,7 @@ impl Control {
             Ok(loaded) => loaded,
             Err(MediaError::Cancelled) => return,
             Err(error) => {
-                self.media_problem = Some(Problem::Media(error.to_string()));
+                self.media_problem = Some(Problem::Media(MediaProblem::from(&error)));
                 self.publish_status();
                 return;
             }
@@ -3472,7 +3529,9 @@ impl Control {
         };
         let mut problem = None;
         if spec.sample_rate == 0 {
-            problem = Some(Problem::Media("the track has no sample rate".into()));
+            problem = Some(Problem::Media(MediaProblem::plain(
+                "the track has no sample rate",
+            )));
             spec.sample_rate = self.engine_rate;
             spec.media = None;
         }
@@ -3624,7 +3683,7 @@ impl Control {
                 self.send_next();
             }
             Err(MediaError::Cancelled) => {}
-            Err(error) => next.problem = Some(Problem::Media(error.to_string())),
+            Err(error) => next.problem = Some(Problem::Media(MediaProblem::from(&error))),
         }
     }
 
@@ -4031,7 +4090,7 @@ impl Control {
         let fault = self.current_stream().and_then(|stream| stream.fault());
         match fault.filter(|(tries, _)| *tries >= FAULT_TRIES) {
             Some((_, error)) if self.media_problem.is_none() => {
-                let problem = Problem::Media(unreadable(&error));
+                let problem = Problem::Media(MediaProblem::from(&unreadable(&error)));
                 self.media_problem = Some(problem.clone());
                 self.fault_told = Some(problem);
                 self.publish_status();
@@ -4555,9 +4614,9 @@ impl Control {
 }
 
 fn rate_problem(file_rate: u32, track_rate: u32) -> Problem {
-    Problem::Media(format!(
+    Problem::Media(MediaProblem::plain(format!(
         "the file is {file_rate} Hz but the track says {track_rate} Hz"
-    ))
+    )))
 }
 
 // On a grid, so a late tick does not push every later report back; after a stall, no burst.
@@ -4744,7 +4803,9 @@ mod tests {
         let window = Window::new(&StreamConfig::new("/cache".into()), 48_000);
         let stream = BlockStream::start(Arc::new(Unreadable), window, Arc::default()).unwrap();
         let started = Instant::now();
-        let Err(MediaError::Io(error)) = with_head(stream, &AtomicBool::new(false)) else {
+        let Err(MediaError::Cache(CacheFault::Read, error)) =
+            with_head(stream, &AtomicBool::new(false))
+        else {
             panic!("the load went on");
         };
         assert!(started.elapsed() < HEAD_WAIT);
@@ -4972,9 +5033,74 @@ mod tests {
             (MediaError::Io("gone".into()), AuxFailure::Unreadable),
             (MediaError::Decode("bad frame".into()), AuxFailure::Damaged),
             (MediaError::CacheDiskFull, AuxFailure::DiskFull),
+            (
+                MediaError::TooLong {
+                    limit_seconds: 14_400,
+                },
+                AuxFailure::TooLong,
+            ),
+            (
+                MediaError::NoLength {
+                    limit_seconds: 5_400,
+                },
+                AuxFailure::TooLong,
+            ),
+            (
+                MediaError::Cache(CacheFault::Write, "there is no cache folder".into()),
+                AuxFailure::Unreadable,
+            ),
         ] {
             assert_eq!(aux_failure(&error), reason, "{error:?}");
         }
+    }
+
+    #[test]
+    fn a_media_problem_names_its_reason_and_keeps_the_words() {
+        let problem = |error: MediaError| {
+            let made = MediaProblem::from(&error);
+            assert_eq!(made.message, error.to_string(), "{error:?}");
+            (made.reason, made.limit_seconds)
+        };
+        use MediaReason::*;
+        assert_eq!(problem(MediaError::CacheDiskFull), (Some(DiskFull), None));
+        assert_eq!(
+            problem(MediaError::TooLong {
+                limit_seconds: 14_400
+            }),
+            (Some(TooLong), Some(14_400))
+        );
+        assert_eq!(
+            problem(MediaError::NoLength {
+                limit_seconds: 5_400
+            }),
+            (Some(NoLength), Some(5_400))
+        );
+        for (fault, reason) in [
+            (CacheFault::Read, CacheRead),
+            (CacheFault::TooLarge, CacheTooLarge),
+            (CacheFault::Write, CacheWrite),
+        ] {
+            assert_eq!(
+                problem(MediaError::Cache(fault, "why".into())),
+                (Some(reason), None)
+            );
+        }
+        for other in [
+            MediaError::Io("gone".into()),
+            MediaError::Unsupported("no audio track".into()),
+            MediaError::Decode("bad frame".into()),
+            MediaError::Cancelled,
+        ] {
+            assert_eq!(problem(other), (None, None));
+        }
+        assert_eq!(
+            MediaProblem::plain("the track has no sample rate"),
+            MediaProblem {
+                message: "the track has no sample rate".into(),
+                reason: None,
+                limit_seconds: None,
+            }
+        );
     }
 
     #[test]

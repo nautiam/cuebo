@@ -309,7 +309,7 @@ function EngineNotice({ engine, playing }: { engine: TransportState["engine"]; p
   else if (engine === "none" && problem) key = NOTICES[problem.code];
   if (!key) return null;
   // Said on the bar, not only in the tooltip: the operator needs the remedy at once.
-  const text = key === NOTICES.media && problem ? mediaProblemText(problem.message, t) : t(key);
+  const text = key === NOTICES.media && problem ? mediaProblemText(problem, t) : t(key);
   const alert = engine !== "mock" && waiting;
   return (
     <span
