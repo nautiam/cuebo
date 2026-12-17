@@ -5,9 +5,9 @@ use crate::{FrameRate, Timecode};
 pub const ARTNET_PORT: u16 = 6454;
 pub const ARTNET_TIMECODE_LEN: usize = 19;
 
-const ARTNET_ID: &[u8; 8] = b"Art-Net\0";
-const OP_TIME_CODE: u16 = 0x9700;
-const PROTOCOL_VERSION: u16 = 14;
+pub(crate) const ARTNET_ID: &[u8; 8] = b"Art-Net\0";
+pub(crate) const OP_TIME_CODE: u16 = 0x9700;
+pub(crate) const PROTOCOL_VERSION: u16 = 14;
 
 pub fn artnet_rate_type(rate: FrameRate) -> u8 {
     match rate {
