@@ -52,8 +52,8 @@
   },
   "lineUp": {
     "label": "Media Line-Up",
-    "bar": "Video {{n}}: {{name}}, Offset {{seconds}} giây",
-    "noVideo": "Track này không có video"
+    "bar": "Media {{n}}: {{name}}, Offset {{seconds}} giây",
+    "noMedia": "Track này không có Media 2 hay 3"
   },
   "details": {
     "label": "Thông tin track",
@@ -151,19 +151,32 @@
     "windowHint": "Hiện đè lên hình trong cửa sổ video.",
     "windowTimecode": "Hiện timecode",
     "windowCountdown": "Hiện đếm ngược",
-    "slot": "Video {{n}}",
-    "noFile": "Không có video",
+    "slot": "Media {{n}}",
+    "noFile": "Không có file",
     "remove": "Bỏ",
     "offset": "Offset (giây)",
     "offsetError": "Nhập số giây từ -3600 đến 3600, ví dụ -2.5.",
     "shown": "Hiện",
     "cannotPlay": "Không phát được video này: {{name}}",
     "missing": "Không tìm thấy file video: {{name}}",
-    "choose": "Chọn file cho Video {{n}}",
-    "removeSlot": "Bỏ Video {{n}}",
+    "choose": "Chọn file cho Media {{n}}",
+    "removeSlot": "Bỏ Media {{n}}",
     "feedTrimmed": "Cửa sổ video hiện cue của track này đã rút gọn: tối đa {{count}} cue, chữ dài bị cắt bớt.",
     "feedFailed": "Không cập nhật được cửa sổ video: {{message}}",
-    "windowFailed": "Không mở hay đóng được cửa sổ video: {{message}}"
+    "windowFailed": "Không mở hay đóng được cửa sổ video: {{message}}",
+    "mute": "Tắt tiếng",
+    "muteOf": "Tắt tiếng Media {{n}}",
+    "volumeOf": "Âm lượng Media {{n}}",
+    "silent": "−∞",
+    "failed": {
+      "noAudio": "File này không có tiếng mà Cuebo phát được",
+      "unreadable": "Không mở được file này. Có thể file đã bị chuyển đi hoặc bị xoá.",
+      "damaged": "Tiếng trong file này bị hỏng.",
+      "diskFull": "Không đủ chỗ trống trên đĩa để chuẩn bị file này.",
+      "notStarted": "Không bắt đầu chuẩn bị file này được."
+    },
+    "preparing": "Đang chuẩn bị… {{percent}}%",
+    "muteShort": "M"
   },
   "tools": {
     "menu": "Công cụ",
@@ -252,14 +265,15 @@
     "ltcNone": "Không có",
     "ltcChannel": "Kênh {{channel}}",
     "readLtc": "Đọc LTC…",
-    "useAsMusic": "Dùng lại kênh này làm nhạc"
+    "useAsMusic": "Dùng lại kênh này làm nhạc",
+    "mainVolume": "Âm lượng file chính"
   },
   "relink": {
     "title": "Chỉ lại file nhạc của {{name}}",
     "body": "Cuebo không tìm thấy file này. Có thể nó đã bị chuyển chỗ hoặc đổi tên.",
     "locate": "Chỉ file…",
     "titleFiles": "Tìm lại các file bị thiếu của {{name}}",
-    "locateVideo": "Chỉ file Video {{n}}…"
+    "locateVideo": "Chỉ file Media {{n}}…"
   },
   "clock": {
     "label": "Timecode",
@@ -408,7 +422,7 @@
     "csvFilter": "CSV",
     "tabFilter": "TAB",
     "wavFilter": "Âm thanh WAV",
-    "videoFilter": "Video"
+    "slotFilter": "Âm thanh và video"
   },
   "cueList": {
     "label": "Danh sách cue",

@@ -31,11 +31,11 @@ import {
   type ProjectDocument,
   SEMICOLON_REFUSED,
   type Settings,
+  SLOT_EXTENSIONS,
   type SlotLevels,
   type Table,
   type TableWriteOptions,
   type TemplateType,
-  VIDEO_EXTENSIONS,
   type VideoSlot,
 } from "./port";
 
@@ -193,6 +193,7 @@ const engine: AudioPort = {
   onMeters: (handler) =>
     subscribe<{ slots: SlotLevels[] }>("meter://levels", ({ slots }) => handler(slots)),
   clearCache: () => call<CacheCleared>("engine_clear_cache", {}),
+  setSlotMix: (trackId, mix) => call<void>("engine_set_slot_mix", { trackId, mix }),
 };
 
 const projectFilter = () => [{ name: i18n.t("dialogs.projectFilter"), extensions: ["cuebo"] }];
@@ -200,6 +201,7 @@ const projectFilter = () => [{ name: i18n.t("dialogs.projectFilter"), extensions
 /** Talks to the desktop shell: files, dialogs and the window. */
 export class TauriBackend implements Backend {
   private lastScan = 0;
+  private lastAnalysis = 0;
   private lastWindow = 0;
 
   readonly audio: AudioPort = engine;
@@ -255,8 +257,24 @@ export class TauriBackend implements Backend {
     await call("template_save", { name, types, createNew: mode === "create" });
   }
 
-  async analyzeMedia(path: string, excludeChannels: number[] = []): Promise<MediaAnalysis> {
-    return decodeAnalysis(asBuffer(await call("media_analyze", { path, excludeChannels })));
+  async analyzeMedia(
+    path: string,
+    excludeChannels: number[] = [],
+    signal?: AbortSignal,
+  ): Promise<MediaAnalysis> {
+    this.lastAnalysis += 1;
+    const analysisId = this.lastAnalysis;
+    const stop = () => {
+      call("media_analyze_cancel", { analysisId }).catch(() => {});
+    };
+    if (signal?.aborted) throw cancelled;
+    signal?.addEventListener("abort", stop, { once: true });
+    try {
+      const bytes = await call("media_analyze", { path, excludeChannels, analysisId });
+      return decodeAnalysis(asBuffer(bytes));
+    } finally {
+      signal?.removeEventListener("abort", stop);
+    }
   }
 
   async scanLtc(path: string, signal?: AbortSignal): Promise<LtcReport> {
@@ -346,10 +364,10 @@ export class TauriBackend implements Backend {
     return picked ?? [];
   }
 
-  pickVideoFile(): Promise<string | null> {
+  pickSlotFile(): Promise<string | null> {
     return open({
       multiple: false,
-      filters: [{ name: i18n.t("dialogs.videoFilter"), extensions: [...VIDEO_EXTENSIONS] }],
+      filters: [{ name: i18n.t("dialogs.slotFilter"), extensions: [...SLOT_EXTENSIONS] }],
     });
   }
 

@@ -142,6 +142,8 @@ fn track(id: &str, offset_frames: u64) -> TrackSpec {
         rate: FrameRate::F25,
         offset_frames,
         ltc_channels: vec![],
+        main_gain_db: 0.0,
+        aux: [None, None],
     }
 }
 

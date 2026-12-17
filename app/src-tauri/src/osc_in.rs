@@ -1138,6 +1138,8 @@ mod tests {
                 rate: timecode::FrameRate::F30,
                 offset_frames: 0,
                 ltc_channels: vec![],
+                main_gain_db: 0.0,
+                aux: [None, None],
             }),
         );
         engine.play(2);

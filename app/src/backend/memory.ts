@@ -17,6 +17,7 @@ import {
   type EngineTrack,
   type EngineTransportState,
   fileNameOf,
+  isVideoFile,
   joinPath,
   type LoopRange,
   LTC_SLOT_COUNT,
@@ -39,20 +40,16 @@ import {
   SEMICOLON_REFUSED,
   type Settings,
   type SlotLevels,
+  type SlotMix,
   type Table,
   type TableWriteOptions,
   type TemplateType,
   type TimecodeInStatus,
-  VIDEO_EXTENSIONS,
   type VideoSlot,
 } from "./port";
 
 const SLOTS: MediaSlot[] = ["main", "aux1", "aux2"];
 
-const isVideo = (path: string) =>
-  (VIDEO_EXTENSIONS as readonly string[]).includes(
-    path.slice(path.lastIndexOf(".") + 1).toLowerCase(),
-  );
 const SYNTHETIC_RATE = 48000;
 const SYNTHETIC_SECONDS = 60;
 const BUCKET_FRAMES = 256;
@@ -156,6 +153,8 @@ export class MemoryBackend implements Backend {
   private exporting = false;
   private exportCancelled = false;
   private exportGate: Promise<void> | null = null;
+  private analysisGate: Promise<void> | null = null;
+  private readonly cancelLog: string[] = [];
   private exportEndGate: Promise<void> | null = null;
   private exportFailure: BackendError | null = null;
   private videos = new Map<string, string>();
@@ -260,6 +259,23 @@ export class MemoryBackend implements Backend {
     return structuredClone(this.analysisLog);
   }
 
+  /** The paths of the analyses the page cancelled, in order. */
+  cancelledAnalyses(): string[] {
+    return [...this.cancelLog];
+  }
+
+  /** Analyses wait until the returned call, so the page can drop one under way. */
+  holdAnalyses(): () => void {
+    let release: () => void = () => {};
+    this.analysisGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return () => {
+      this.analysisGate = null;
+      release();
+    };
+  }
+
   seedMedia(path: string, result: MediaAnalysis | BackendError): void {
     this.media.set(path, result);
   }
@@ -297,6 +313,9 @@ export class MemoryBackend implements Backend {
         if (!ref) continue;
         ref.offsetSeconds ??= 0;
         ref.hidden ??= false;
+        ref.gainDb ??= 0;
+        // Before version 8 an aux slot played no sound.
+        ref.muted ??= slot !== "main";
       }
     }
     for (const type of project.cueTypes) type.osc ??= "";
@@ -408,10 +427,21 @@ export class MemoryBackend implements Backend {
     );
   }
 
-  async analyzeMedia(path: string, excludeChannels: number[] = []): Promise<MediaAnalysis> {
+  async analyzeMedia(
+    path: string,
+    excludeChannels: number[] = [],
+    signal?: AbortSignal,
+  ): Promise<MediaAnalysis> {
     this.analysisLog.push([path, [...excludeChannels]]);
+    signal?.addEventListener("abort", () => this.cancelLog.push(path), { once: true });
+    if (this.analysisGate) await this.analysisGate;
+    if (signal?.aborted) throw { code: "cancelled", message: "cancelled" } satisfies BackendError;
     const seeded = this.media.get(path);
     if (isError(seeded)) throw seeded;
+    // A video is taken to have no sound unless the test seeds one.
+    if (!seeded && isVideoFile(path)) {
+      throw { code: "unsupportedMedia", message: `${path} has no audio` } satisfies BackendError;
+    }
     const analysis = seeded ?? syntheticAnalysis(path);
     // As the engine: with channels left out it does not look for LTC.
     const ltcHint = excludeChannels.length === 0 ? (this.ltcHints.get(path) ?? null) : null;
@@ -466,7 +496,7 @@ export class MemoryBackend implements Backend {
     return pick ? [pick] : [];
   }
 
-  async pickVideoFile(): Promise<string | null> {
+  async pickSlotFile(): Promise<string | null> {
     return this.nextPick();
   }
 
@@ -570,7 +600,7 @@ export class MemoryBackend implements Backend {
   }
 
   async serveVideo(trackId: string, slot: VideoSlot, path: string): Promise<string> {
-    if ((slot !== "aux1" && slot !== "aux2") || !isVideo(path) || this.missingMedia.has(path)) {
+    if ((slot !== "aux1" && slot !== "aux2") || !isVideoFile(path) || this.missingMedia.has(path)) {
       throw { code: "invalid", message: `${path} is not a video file` } satisfies BackendError;
     }
     this.videos.set(`${trackId}\n${slot}`, path);
@@ -799,6 +829,9 @@ export class MemoryAudio implements AudioPort {
   }
   setTracks(tracks: EngineTrack[]): void {
     this.sent.push(["tracks", tracks]);
+  }
+  async setSlotMix(trackId: string, mix: [SlotMix, SlotMix, SlotMix]): Promise<void> {
+    this.sent.push(["slotMix", structuredClone(mix), trackId]);
   }
 
   /** Every `watchMeters` call, in order. */

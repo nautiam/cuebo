@@ -24,6 +24,8 @@ const engineTrack = (track: LoadedTrack): EngineTrack => ({
   frameRate: track.frameRate,
   offsetFrames: track.offsetFrames,
   ltcChannels: track.ltcChannels,
+  mainGainDb: track.mainGainDb,
+  aux: track.aux,
 });
 
 // The engine stops chasing by itself; the setting follows, so a later save does not chase again.

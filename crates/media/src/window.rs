@@ -12,7 +12,8 @@ use symphonia::core::errors::{Error, SeekErrorKind};
 use symphonia::core::formats::{FormatReader, SeekMode, SeekTo, TrackType};
 use symphonia::core::units::{TimeBase, Timestamp};
 
-use crate::decode::{open_format, MediaError};
+use crate::decode::{edit_of, open_format, MediaError};
+use crate::elst::Edit;
 use crate::peaks::{Mix, Peaks};
 
 pub const MAX_WINDOW_FRAMES: u64 = 1 << 20;
@@ -53,19 +54,6 @@ impl From<MediaError> for WindowError {
     }
 }
 
-/// What an edit list does to the start of the sound: `skip_frames` decoded frames are dropped
-/// and `delay_frames` of silence come first.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Edit {
-    pub skip_frames: u64,
-    pub delay_frames: u64,
-}
-
-// The decode applies no edit list yet; once it does, the same edit goes here.
-fn edit_of(_path: &Path, _format: &dyn FormatReader) -> Edit {
-    Edit::default()
-}
-
 /// Kept open, so that a long file's seek index is built once.
 pub struct WindowReader {
     format: Box<dyn FormatReader>,
@@ -98,7 +86,7 @@ impl WindowReader {
             .filter(|rate| *rate > 0)
             .ok_or_else(|| MediaError::Unsupported("the file does not say its rate".into()))?;
         let rate = u64::from(rate);
-        let edit = edit_of(path, format.as_ref());
+        let edit = edit_of(path, format.as_ref(), Some(rate as u32));
         Ok(WindowReader {
             format,
             decoder,
