@@ -433,6 +433,10 @@ export class TauriBackend implements Backend {
     await call("open_log_folder", {});
   }
 
+  async logPageError(message: string, stack?: string): Promise<void> {
+    await call("log_page_error", { message, stack: stack ?? null });
+  }
+
   onCloseRequested(handler: () => Promise<boolean>): () => void {
     const listening = getCurrentWindow().onCloseRequested(async (event) => {
       if (!(await handler())) event.preventDefault();

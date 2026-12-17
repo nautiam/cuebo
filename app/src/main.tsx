@@ -8,6 +8,7 @@ import { installCueClipboard } from "./cues/clipboard";
 import { initI18n } from "./i18n";
 import { boot } from "./services";
 import { installPageGuards } from "./shell/guards";
+import { installPageErrorLog } from "./shell/pageErrors";
 import "./theme/tokens.css";
 import { createTransport } from "./transport";
 import { VideoWindow } from "./video/VideoWindow";
@@ -16,6 +17,7 @@ import { tauriSource } from "./video/windowBridge";
 
 async function start() {
   const backend = getBackend();
+  installPageErrorLog(backend);
   // Without an engine (a plain browser) the playhead runs on the clock, in silence.
   const transport = createTransport(backend, () => performance.now());
   const frame = () => {

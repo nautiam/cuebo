@@ -925,6 +925,8 @@ export interface Backend {
   setMenuChecked(items: readonly MenuCheck[]): Promise<void>;
   /** Shows Cuebo's log folder in the system's file manager, made first if it is not there. */
   openLogFolder(): Promise<void>;
+  /** Writes an error of the page to Cuebo's log, without the user's folder; never refused. */
+  logPageError(message: string, stack?: string): Promise<void>;
   /** The handler resolves to true to let the window close. */
   onCloseRequested(handler: () => Promise<boolean>): () => void;
   setWindowTitle(title: string): void;
