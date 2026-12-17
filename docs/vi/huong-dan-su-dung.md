@@ -773,7 +773,7 @@ dự án nào thì chúng không làm gì.
 | `/cuebo/track/next`, `/cuebo/track/prev` | không | Track kế hoặc track trước |
 | `/cuebo/chase/stop` | không | Thôi chạy theo |
 | `/cuebo/abloop` | không, hoặc `0` / `1` (cả `false` / `true`) | Không tham số thì bật hay tắt [vòng lặp A–B](#vòng-lặp-ab) của track đã nạp; `0` là tắt, `1` là bật |
-| `/cuebo/abloop/set` | hai số: A và B, tính bằng giây từ đầu nhạc, không âm | Đặt A và B cho vòng lặp của track đã nạp rồi bật nó; B trước A thì đổi chỗ |
+| `/cuebo/abloop/set` | hai số: A và B, tính bằng giây từ đầu nhạc, không âm | Đặt A và B cho vòng lặp của track đã nạp rồi bật nó; B trước A thì đổi chỗ; cả hai bằng hoặc sau cuối track thì bị bỏ qua |
 
 - Cue được tìm theo số trước (5.0 là cue 5), rồi theo nhãn. Cue của loại bị ẩn không được tìm
   thấy. Không có thì một dòng báo cho bạn.
@@ -1086,7 +1086,9 @@ cue tại hoặc ngay trước kim phát được đánh dấu, và khi đang ph
   `;` trước số khung cũng được. Cuebo trừ offset, dời cue tới đó như khi kéo ghim, sắp lại
   bảng và giữ cue đang chọn; mỗi lần là một bước undo. Giờ trước đầu track, sau cuối track,
   hay một số khung mà drop-frame bỏ qua thì bị từ chối kèm lý do; giờ làm một cue nối tiếp
-  của cue này rơi sau cuối track cũng bị từ chối. Giờ của cue nối tiếp lấy theo cue nó đi
+  của cue này rơi sau cuối track cũng bị từ chối. Khi Cuebo chưa biết độ dài của nhạc (file
+  mất hoặc không đọc được), nó không biết đâu là cuối: giờ muộn hơn vẫn được nhận, như khi kéo
+  ghim. Giờ của cue nối tiếp lấy theo cue nó đi
   sau, nên ô TIME của nó không sửa được. Mũi tên lên xuống đi từ ô TIME sang ô TIME theo thứ
   tự mới của bảng, bỏ qua các cue nối tiếp; Tab sang ô đầu của dòng.
 - **CUE** nhận số như `12` hoặc `12.5`. Gõ `10+1` để đánh số cue này là 10 và các cue cùng
