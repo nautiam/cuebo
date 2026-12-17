@@ -40,6 +40,7 @@ export function videoTarget(
   videoSeconds: number | null,
   trackSeconds: number,
 ): VideoTarget {
+  if (!(state.sampleRate > 0)) return { kind: "black" };
   const heard = state.positionSamples / state.sampleRate;
   const music = Math.min(
     state.status === "playing"
@@ -47,8 +48,12 @@ export function videoTarget(
       : heard,
     trackSeconds,
   );
-  // Stopped at the very start: nothing has played yet.
-  if (state.status === "stopped" && state.positionSamples === 0) return { kind: "black" };
+  if (!Number.isFinite(music)) return { kind: "black" };
+  // Stopped at the very start, nothing has played yet; a video that starts before the music
+  // shows the frame the music will start on.
+  if (state.status === "stopped" && state.positionSamples === 0 && offsetSeconds >= 0) {
+    return { kind: "black" };
+  }
   if (music < offsetSeconds) return { kind: "black" };
   const seconds = music - offsetSeconds;
   if (videoSeconds !== null && seconds >= videoSeconds) {

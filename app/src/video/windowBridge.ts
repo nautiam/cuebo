@@ -67,6 +67,8 @@ export interface VideoWindowSource {
   state(): Promise<VideoWindowState>;
   onFeed(handler: (feed: VideoFeed) => void): () => void;
   onTransport(handler: (state: EngineTransportState) => void): () => void;
+  /** The window left or took full screen on its own, as by the system's button. */
+  onFullscreen(handler: (fullscreen: boolean) => void): () => void;
   setFullscreen(fullscreen: boolean): Promise<boolean>;
 }
 
@@ -95,6 +97,7 @@ export const tauriSource: VideoWindowSource = {
   state: () => invoke<VideoWindowState>("video_window_state"),
   onFeed: (handler) => subscribe("video://cues", handler),
   onTransport: (handler) => subscribe("transport://state", handler),
+  onFullscreen: (handler) => subscribe("video://fullscreen", handler),
   setFullscreen: (fullscreen) => invoke<boolean>("video_window_set_fullscreen", { fullscreen }),
 };
 

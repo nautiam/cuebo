@@ -17,6 +17,8 @@ use crate::settings::{self, NotesOverlay, VideoWindow, WindowOverlay};
 pub const LABEL: &str = "video";
 /// To the video window: what it shows, sent by the main window.
 pub const FEED_EVENT: &str = "video://cues";
+/// To the video window: `true` or `false`, when it took or left full screen on its own.
+pub const FULLSCREEN_EVENT: &str = "video://fullscreen";
 /// To every window: `{ open }`, when the video window opens or closes.
 pub const WINDOW_EVENT: &str = "video://window";
 /// The same page as the main window, so the same Content-Security-Policy.
@@ -251,6 +253,14 @@ pub struct VideoFeedState {
 }
 
 impl VideoFeedState {
+    /// A feed of a closed window may name videos no longer served.
+    pub fn forget_feed(&self) {
+        *self
+            .feed
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+    }
+
     pub fn remember_transport(&self, payload: &TransportPayload) {
         *self
             .transport
@@ -267,12 +277,28 @@ pub struct VideoWindowState {
     pub fullscreen: bool,
 }
 
+/// Whether the saved full screen changed.
+fn note_fullscreen(place: &mut VideoWindow, fullscreen: bool) -> bool {
+    let changed = place.fullscreen != fullscreen;
+    place.fullscreen = fullscreen;
+    changed
+}
+
 /// Remembers where the window is as it moves; a full screen place is not its own.
 fn follow(window: &Window, event: &WindowEvent) {
     if !matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_)) {
         return;
     }
-    if window.is_fullscreen().unwrap_or(false) || window.is_minimized().unwrap_or(false) {
+    // The system's own button or shortcut changes full screen without the page.
+    let fullscreen = window.is_fullscreen().unwrap_or(false);
+    let changed = note_fullscreen(
+        &mut window.app_handle().state::<VideoPlace>().lock(),
+        fullscreen,
+    );
+    if changed {
+        let _ = window.emit_to(LABEL, FULLSCREEN_EVENT, fullscreen);
+    }
+    if fullscreen || window.is_minimized().unwrap_or(false) {
         return;
     }
     let (Ok(position), Ok(size)) = (window.outer_position(), window.inner_size()) else {
@@ -313,6 +339,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     if window.label() == LABEL {
         follow(window, event);
         if let WindowEvent::Destroyed = event {
+            app.state::<VideoFeedState>().forget_feed();
             save_place(app);
             let _ = app.emit(WINDOW_EVENT, serde_json::json!({ "open": false }));
         }
@@ -323,7 +350,13 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     }
 }
 
+// Two opens at once would both find no window and both build one.
+static OPENING: Mutex<()> = Mutex::new(());
+
 fn open(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    let _opening = OPENING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(window) = app.get_webview_window(LABEL) {
         window.unminimize()?;
         window.show()?;
@@ -614,6 +647,25 @@ mod tests {
         assert!(check_feed(&refused, &show.table).is_ok());
         refused.video.as_mut().unwrap().url = url;
         assert!(check_feed(&refused, &show.table).is_err());
+    }
+
+    #[test]
+    fn a_full_screen_the_system_changed_is_followed() {
+        let mut place = saved(None, 0, 0, 1280, 720);
+        assert!(!note_fullscreen(&mut place, false));
+        assert!(note_fullscreen(&mut place, true));
+        assert!(place.fullscreen);
+        assert!(!note_fullscreen(&mut place, true));
+        assert!(note_fullscreen(&mut place, false));
+        assert!(!place.fullscreen);
+    }
+
+    #[test]
+    fn a_closed_window_does_not_show_its_old_feed_again() {
+        let state = VideoFeedState::default();
+        *state.feed.lock().unwrap() = Some(feed(""));
+        state.forget_feed();
+        assert!(last(&state.feed).is_none());
     }
 
     #[test]

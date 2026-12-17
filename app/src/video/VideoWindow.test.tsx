@@ -42,6 +42,7 @@ const paused = (positionSamples: number, trackId = "t1"): EngineTransportState =
 function fakeSource(first: Partial<VideoWindowState> = {}) {
   let onFeed: ((feed: VideoFeed) => void) | null = null;
   let onTransport: ((state: EngineTransportState) => void) | null = null;
+  let onFullscreen: ((on: boolean) => void) | null = null;
   const source: VideoWindowSource = {
     state: vi.fn(async () => ({ feed, transport: paused(48000 * 2), fullscreen: false, ...first })),
     onFeed: (handler) => {
@@ -56,10 +57,17 @@ function fakeSource(first: Partial<VideoWindowState> = {}) {
         onTransport = null;
       };
     },
+    onFullscreen: (handler) => {
+      onFullscreen = handler;
+      return () => {
+        onFullscreen = null;
+      };
+    },
     setFullscreen: vi.fn(async (on: boolean) => on),
   };
   return {
     source,
+    fullscreen: (on: boolean) => act(() => onFullscreen?.(on)),
     feed: (next: VideoFeed) => act(() => onFeed?.(next)),
     transport: (next: EngineTransportState) => act(() => onTransport?.(next)),
   };
@@ -150,6 +158,35 @@ test("F and a double click toggle full screen, Esc leaves it", async () => {
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true })),
   );
   expect(shell.source.setFullscreen).toHaveBeenCalledTimes(4);
+});
+
+test("when the system leaves full screen, the window knows it", async () => {
+  const shell = fakeSource({ fullscreen: true });
+  render(<VideoWindow source={shell.source} />);
+  const box = await screen.findByTestId("video-window");
+  await waitFor(() => expect(box.dataset.fullscreen).toBe("true"));
+  shell.fullscreen(false);
+  expect(box.dataset.fullscreen).toBeUndefined();
+  await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "f" })));
+  expect(shell.source.setFullscreen).toHaveBeenLastCalledWith(true);
+});
+
+test("a state or a full screen the shell will not give is logged, and the feed still comes", async () => {
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const shell = fakeSource();
+  shell.source.state = vi.fn(async () => {
+    throw { code: "io", message: "gone" };
+  });
+  shell.source.setFullscreen = vi.fn(async () => {
+    throw { code: "io", message: "no" };
+  });
+  render(<VideoWindow source={shell.source} />);
+  await waitFor(() => expect(error).toHaveBeenCalledTimes(1));
+  shell.feed(feed);
+  expect(await screen.findByTestId("video-view")).toBeTruthy();
+  await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "f" })));
+  expect(error).toHaveBeenCalledTimes(2);
+  error.mockRestore();
 });
 
 test("another track in the transport keeps the video at its start", () => {

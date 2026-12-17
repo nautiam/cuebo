@@ -14,10 +14,65 @@ import type { VideoFeed, VideoWindowControl } from "./windowBridge";
 /** Whether the video window is open, as the shell last said. */
 export const useVideoWindow = create<{ open: boolean }>(() => ({ open: false }));
 
-/** Opens the video window, or closes it when it is open. */
+const errorText = (reason: unknown): string =>
+  typeof reason === "object" && reason !== null && "message" in reason
+    ? String(reason.message)
+    : String(reason);
+
+let toggling: Promise<void> | null = null;
+
+/** Opens the video window, or closes it when it is open. A failure is shown, never thrown. */
 export function toggleVideoWindow(control: VideoWindowControl | null): Promise<void> {
   if (!control) return Promise.resolve();
-  return useVideoWindow.getState().open ? control.close() : control.open();
+  // `open` changes only when the shell says so: a second press before then would build the
+  // window twice.
+  toggling ??= (useVideoWindow.getState().open ? control.close() : control.open())
+    .catch((reason) => {
+      console.error("video window", reason);
+      useSession.setState({
+        notice: { kind: "info", key: "video.windowFailed", values: { message: errorText(reason) } },
+      });
+    })
+    .finally(() => {
+      toggling = null;
+    });
+  return toggling;
+}
+
+/** What the shell takes in a feed; more is refused whole, so the page cuts it down first. */
+export const FEED_LIMITS = { cues: 20_000, cueTypes: 256, textBytes: 4096 } as const;
+
+const encoder = new TextEncoder();
+
+function cut(text: string): string {
+  // A UTF-8 character is at most 4 bytes: most texts need no count at all.
+  if (text.length * 4 <= FEED_LIMITS.textBytes) return text;
+  if (encoder.encode(text).length <= FEED_LIMITS.textBytes) return text;
+  let out = "";
+  let bytes = 0;
+  for (const char of text) {
+    bytes += encoder.encode(char).length;
+    if (bytes > FEED_LIMITS.textBytes) break;
+    out += char;
+  }
+  return out;
+}
+
+/** The feed within the shell's limits, and whether anything had to go. */
+export function fitFeed(feed: VideoFeed): { feed: VideoFeed; trimmed: boolean } {
+  let trimmed = feed.cues.length > FEED_LIMITS.cues || feed.cueTypes.length > FEED_LIMITS.cueTypes;
+  const fit = (text: string) => {
+    const short = cut(text);
+    if (short !== text) trimmed = true;
+    return short;
+  };
+  const cues = feed.cues
+    .slice(0, FEED_LIMITS.cues)
+    .map((cue) => ({ ...cue, label: fit(cue.label), note: fit(cue.note) }));
+  const video = feed.video ? { ...feed.video, name: fit(feed.video.name) } : null;
+  if (!trimmed) return { feed, trimmed };
+  const cueTypes = feed.cueTypes.slice(0, FEED_LIMITS.cueTypes);
+  return { feed: { ...feed, video, cues, cueTypes }, trimmed };
 }
 
 export interface FeedInput {
@@ -110,6 +165,9 @@ export function useVideoWindowFeed(
     let sent = "";
     let timer: ReturnType<typeof setTimeout> | null = null;
     let stopped = false;
+    // Told once each: until a send works again, and per track.
+    let failing = false;
+    let trimmedFor: string | null = null;
 
     const send = () => {
       timer = null;
@@ -118,22 +176,42 @@ export function useVideoWindowFeed(
       const { document } = useDocument.getState();
       const path = slot ? (track?.media[slot]?.absolutePath ?? null) : null;
       const length = track ? trackLength(track.id) : null;
-      const feed = buildFeed({
-        track,
-        slot,
-        cues: track ? trackCues(document, track.id, null) : [],
-        cueTypes: document.cueTypes,
-        source,
-        name: path ? backend.fileName(path) : "",
-        missing: path !== null && useSession.getState().unverifiedPaths.includes(path),
-        trackSeconds: length ? length.frames / length.sampleRate : null,
-        video: useSettings.getState().settings.video,
-        language,
-      });
+      const { feed, trimmed } = fitFeed(
+        buildFeed({
+          track,
+          slot,
+          cues: track ? trackCues(document, track.id, null) : [],
+          cueTypes: document.cueTypes,
+          source,
+          name: path ? backend.fileName(path) : "",
+          missing: path !== null && useSession.getState().unverifiedPaths.includes(path),
+          trackSeconds: length ? length.frames / length.sampleRate : null,
+          video: useSettings.getState().settings.video,
+          language,
+        }),
+      );
       const text = JSON.stringify(feed);
       if (text === sent) return;
       sent = text;
-      void control.sendFeed(feed).catch((reason) => console.error("video feed", reason));
+      if (trimmed && trimmedFor !== feed.trackId) {
+        trimmedFor = feed.trackId;
+        const values = { count: FEED_LIMITS.cues };
+        useSession.setState({ notice: { kind: "info", key: "video.feedTrimmed", values } });
+      }
+      control.sendFeed(feed).then(
+        () => {
+          failing = false;
+        },
+        (reason) => {
+          // Sent again at the next recheck.
+          if (sent === text) sent = "";
+          if (failing) return;
+          failing = true;
+          console.error("video feed", reason);
+          const values = { message: errorText(reason) };
+          useSession.setState({ notice: { kind: "info", key: "video.feedFailed", values } });
+        },
+      );
     };
     const schedule = () => {
       timer ??= setTimeout(send, SEND_AFTER_MS);

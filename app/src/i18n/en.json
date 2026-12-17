@@ -133,7 +133,10 @@
     "cannotPlay": "Cannot play this video: {{name}}",
     "missing": "Video file not found: {{name}}",
     "choose": "Choose a file for Video {{n}}",
-    "removeSlot": "Remove Video {{n}}"
+    "removeSlot": "Remove Video {{n}}",
+    "feedTrimmed": "The video window shows this track's cues cut short: at most {{count}} cues, and long texts shortened.",
+    "feedFailed": "The video window could not be updated: {{message}}",
+    "windowFailed": "Could not open or close the video window: {{message}}"
   },
   "tools": {
     "menu": "Tools",

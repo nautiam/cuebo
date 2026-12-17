@@ -8,7 +8,14 @@ import { useSession } from "../project/session";
 import { boot, ServicesProvider } from "../services";
 import { cueOf, songProject } from "../test/cues";
 import { createMockTransport } from "../transport/mock";
-import { buildFeed, toggleVideoWindow, useVideoWindow, useVideoWindowFeed } from "./feed";
+import {
+  buildFeed,
+  FEED_LIMITS,
+  fitFeed,
+  toggleVideoWindow,
+  useVideoWindow,
+  useVideoWindowFeed,
+} from "./feed";
 import { clearVideoSources, useVideoServing } from "./sources";
 import type { VideoFeed, VideoWindowControl } from "./windowBridge";
 
@@ -41,6 +48,7 @@ function fakeControl() {
 
 afterEach(() => {
   useVideoWindow.setState({ open: false });
+  useSession.setState({ notice: null });
   clearVideoSources();
 });
 
@@ -153,4 +161,127 @@ test("the open video window is told what the loaded track shows", async () => {
 
 test("without a shell there is no video window", async () => {
   await expect(toggleVideoWindow(null)).resolves.toBeUndefined();
+});
+
+function bigFeed(cues: number, text = "x"): VideoFeed {
+  const feed = buildFeed({
+    track: songProject().tracks[0],
+    slot: null,
+    cues: [],
+    cueTypes: [],
+    source: null,
+    name: "",
+    missing: false,
+    trackSeconds: 60,
+    video: DEFAULT_VIDEO_SETTINGS,
+    language: "en",
+  });
+  const cue = { id: "c", frame: 0, typeId: "t", label: text, number: null, note: text };
+  return { ...feed, cues: Array.from({ length: cues }, (_, i) => ({ ...cue, id: `c${i}` })) };
+}
+
+test("a feed over the shell's limits is cut down to them, and says so", () => {
+  const small = bigFeed(3);
+  expect(fitFeed(small)).toEqual({ feed: small, trimmed: false });
+  const many = fitFeed(bigFeed(FEED_LIMITS.cues + 5));
+  expect(many.trimmed).toBe(true);
+  expect(many.feed.cues).toHaveLength(FEED_LIMITS.cues);
+  // A text is cut on a whole character, within the bytes the shell takes.
+  const long = fitFeed(bigFeed(1, "é".repeat(FEED_LIMITS.textBytes)));
+  expect(long.trimmed).toBe(true);
+  const label = long.feed.cues[0]?.label ?? "";
+  expect(new TextEncoder().encode(label).length).toBeLessThanOrEqual(FEED_LIMITS.textBytes);
+  expect(label).toBe("é".repeat(FEED_LIMITS.textBytes / 2));
+});
+
+async function openFeed(control: VideoWindowControl, cues = 0) {
+  const backend = new MemoryBackend();
+  const transport = createMockTransport(() => 0);
+  const services = await boot(backend, "en", transport);
+  let doc = songProject();
+  const trackId = doc.tracks[0]?.id ?? "";
+  const typeId = doc.cueTypes[0]?.id ?? "";
+  doc = {
+    ...doc,
+    cues: Array.from({ length: cues }, (_, i) => ({
+      ...cueOf(doc, `c${i}`, i, 0),
+      trackId,
+      typeId,
+    })),
+  };
+  act(() => {
+    useDocument.getState().reset(doc, true);
+    useDocument.getState().selectTrack(trackId);
+    useSession.setState({ unverifiedPaths: [], notice: null });
+  });
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(ServicesProvider, { value: services }, children);
+  const hook = renderHook(() => useVideoWindowFeed(control, backend, transport, "en"), {
+    wrapper,
+  });
+  await act(() => toggleVideoWindow(control));
+  return hook;
+}
+
+test("a track with more cues than the window takes still reaches it, with a notice", async () => {
+  const { control, sent } = fakeControl();
+  const hook = await openFeed(control, FEED_LIMITS.cues + 1);
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]?.cues).toHaveLength(FEED_LIMITS.cues);
+  expect(useSession.getState().notice).toMatchObject({ kind: "info", key: "video.feedTrimmed" });
+  hook.unmount();
+});
+
+test("a feed the shell would not take is sent again, and the failure is told once", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const { control, sent } = fakeControl();
+  let fail = true;
+  control.sendFeed = vi.fn(async (feed: VideoFeed) => {
+    if (fail) throw { code: "invalid", message: "no" };
+    sent.push(feed);
+  });
+  const hook = await openFeed(control);
+  await act(() => vi.advanceTimersByTimeAsync(150));
+  expect(control.sendFeed).toHaveBeenCalledTimes(1);
+  expect(useSession.getState().notice).toMatchObject({ kind: "info", key: "video.feedFailed" });
+  await act(() => vi.advanceTimersByTimeAsync(2200));
+  expect(vi.mocked(control.sendFeed).mock.calls.length).toBeGreaterThanOrEqual(2);
+  expect(error).toHaveBeenCalledTimes(1);
+  fail = false;
+  await act(() => vi.advanceTimersByTimeAsync(1200));
+  expect(sent).toHaveLength(1);
+  hook.unmount();
+  vi.useRealTimers();
+});
+
+test("a second press while the window is still opening does not open it twice", async () => {
+  const { control } = fakeControl();
+  let finish = () => {};
+  control.open = vi.fn(
+    () =>
+      new Promise<void>((done) => {
+        finish = done;
+      }),
+  );
+  const first = toggleVideoWindow(control);
+  const second = toggleVideoWindow(control);
+  expect(control.open).toHaveBeenCalledTimes(1);
+  finish();
+  await Promise.all([first, second]);
+});
+
+test("a window that will not open is told, not swallowed", async () => {
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const { control } = fakeControl();
+  control.open = vi.fn(async () => {
+    throw { code: "io", message: "no display" };
+  });
+  await expect(toggleVideoWindow(control)).resolves.toBeUndefined();
+  expect(useSession.getState().notice).toEqual({
+    kind: "info",
+    key: "video.windowFailed",
+    values: { message: "no display" },
+  });
+  expect(error).toHaveBeenCalled();
 });

@@ -27,14 +27,17 @@ test("the bridge uses the shell's own commands and events", async () => {
   tauriControl.onWindow(() => {});
   tauriSource.onFeed(() => {});
   tauriSource.onTransport(() => {});
+  tauriSource.onFullscreen(() => {});
   expect(vi.mocked(listen).mock.calls.map(([name]) => name)).toEqual([
     "video://window",
     "video://cues",
     "transport://state",
+    "video://fullscreen",
   ]);
   const shell = source("../../src-tauri/src/video/window.rs");
   expect(shell).toContain('pub const WINDOW_EVENT: &str = "video://window";');
   expect(shell).toContain('pub const FEED_EVENT: &str = "video://cues";');
+  expect(shell).toContain('pub const FULLSCREEN_EVENT: &str = "video://fullscreen";');
   expect(shell).toMatch(/pub fn video_window_feed\([^)]*\bfeed: VideoFeed\b/s);
   expect(shell).toMatch(/pub fn video_window_set_fullscreen\([^)]*\bfullscreen: bool\b/s);
 });

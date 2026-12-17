@@ -25,6 +25,28 @@ export function clearVideoSources(): void {
   useSources.setState({ byKey: {} });
 }
 
+// The shell runs its commands side by side, so a serve sent before a clear could land after
+// it and leave a file of the last project served: the page sends them one at a time.
+let queue: Promise<unknown> = Promise.resolve();
+
+function inTurn<T>(task: () => Promise<T>): Promise<T> {
+  const run = queue.then(task);
+  queue = run.catch(() => {});
+  return run;
+}
+
+/**
+ * Runs `task`, which clears the shell's table (opening a project, or leaving one), after every
+ * serve asked for before it. A serve asked for while it runs is dropped once it worked.
+ */
+export function replacingVideos<T>(task: () => Promise<T>): Promise<T> {
+  return inTurn(async () => {
+    const result = await task();
+    clearVideoSources();
+    return result;
+  });
+}
+
 function put(id: string, source: VideoSource | null): void {
   const byKey = { ...useSources.getState().byKey };
   if (source) byKey[id] = source;
@@ -55,13 +77,17 @@ function sync(backend: Backend, tracks: readonly Track[], unverified: readonly s
     if (wanted.has(id)) continue;
     put(id, null);
     const [trackId = "", slot] = id.split("\n") as [string, VideoSlot];
-    void backend.unserveVideo(trackId, slot).catch(() => {});
+    void inTurn(() => backend.unserveVideo(trackId, slot)).catch(() => {});
   }
   for (const [id, { trackId, slot, path }] of wanted) {
     if (current[id]?.path === path) continue;
     const started = generation;
     put(id, { path, status: "serving" });
-    backend.serveVideo(trackId, slot, path).then(
+    inTurn(() =>
+      started === generation
+        ? backend.serveVideo(trackId, slot, path)
+        : Promise.reject(new Error("stale")),
+    ).then(
       (url) => {
         if (started === generation && useSources.getState().byKey[id]?.path === path) {
           put(id, { path, status: "ready", url });
