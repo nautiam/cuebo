@@ -17,7 +17,7 @@ use crate::stream::StreamConfig;
 
 const MAGIC: &[u8; 8] = b"CUEBOPCM";
 // Raise it whenever the decode or the resampling changes what a cache holds.
-const FORMAT_VERSION: u32 = 1;
+const FORMAT_VERSION: u32 = 2;
 const CHANNELS: u32 = 2;
 const FRAME_BYTES: u64 = 4 * CHANNELS as u64;
 const DATA_ALIGN: u64 = 4096;
