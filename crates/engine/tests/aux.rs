@@ -461,12 +461,21 @@ fn a_far_seek_waits_for_the_slots_when_the_music_is_in_memory() {
     wait_for("the seek heard", || {
         rig.engine.state().position_samples > 20 * i64::from(TRACK_RATE)
     });
-    sleep(Duration::from_millis(100));
+    let full = |s: &f32| *s >= MAIN + AUX - 1e-3;
+    let after_seek = || {
+        let heard = heard_since(&rig, from);
+        let dip = heard.iter().position(|s| !full(s))?;
+        let back = dip + heard[dip..].iter().position(full)?;
+        Some((heard, dip, back))
+    };
+    wait_for("100 ms heard past the seek", || {
+        after_seek().is_some_and(|(heard, _, back)| heard.len() - back > 4_410)
+    });
     assert_eq!(rig.engine.status().underruns, 0);
-    let heard = heard_since(&rig, from);
-    let back = heard.iter().rposition(|&s| s < MAIN + AUX - 1e-3).unwrap();
-    // The seek fades out and in again; past that, both sound with nothing missing.
-    assert!(heard.len() - back > 4_410, "{}", heard.len() - back);
+    let (heard, dip, back) = after_seek().unwrap();
+    // A fade out and a fade in of 5 ms each, and a callback or two between: not a slot late.
+    assert!(back - dip < 2 * 220 + 2 * 1024, "{}", back - dip);
+    assert!(heard[back..].iter().all(full));
 }
 
 #[test]
