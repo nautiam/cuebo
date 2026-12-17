@@ -30,9 +30,9 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   project, and Show Mode leaves opening, closing and full screen alone.
 - The video plays from a small server of the app on 127.0.0.1, with a token made at each
   start; only the files of the open project are served.
-- Done in the code; not tried on real hardware. Still being built: the engine telling the
-  page when a position is heard (`heardAtMs`); until then the video follows the position as
-  the page receives it.
+- The engine tells the page when a position is heard at the output (`heardAtMs`), so the
+  video makes up for the delay of the output and of the message.
+- Done in the code; not tried on real hardware.
 
 **Three audio device slots** (2026-12-17)
 
