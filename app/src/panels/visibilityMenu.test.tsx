@@ -39,8 +39,11 @@ test("Cue Type Visibility Per Track is ticked per track, switches the mode, and 
   expect(mode()).toBe("perTrack");
   await openMenu(app);
   expect(perTrack().getAttribute("aria-checked")).toBe("true");
+  const steps = useDocument.getState().history.past.length;
   await app.user.click(perTrack());
   expect(mode()).toBe("project");
+  // One step, so one undo takes it all back.
+  expect(useDocument.getState().history.past.length).toBe(steps + 1);
   await openMenu(app);
   expect(perTrack().getAttribute("aria-checked")).toBe("false");
   await app.user.keyboard("{Escape}");
@@ -69,9 +72,11 @@ test("Reset Type Visibility to Used Types keeps on each track only the types it 
     "Lighting",
   ]);
   expect(shownTypes(state, doc.tracks[1]?.id ?? null).map((type) => type.name)).toEqual(["Video"]);
-  // One undo step for every track.
+  // One undo step for every track: both come back at once.
   act(() => useDocument.getState().undo());
-  expect(shownTypes(useDocument.getState().document, doc.tracks[1]?.id ?? null)).toHaveLength(7);
+  const undone = useDocument.getState().document;
+  expect(shownTypes(undone, doc.tracks[0]?.id ?? null)).toHaveLength(7);
+  expect(shownTypes(undone, doc.tracks[1]?.id ?? null)).toHaveLength(7);
 });
 
 test("Show Mode locks both items", async () => {

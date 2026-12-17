@@ -13,15 +13,27 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - Each track can show or hide cue types of its own. A new project works per track; a project
   saved before opens as it was, with one choice for the whole project. **Cue Type Visibility
   Per Track** in the cue type menu switches between the two, keeping what shows on each track.
-- **Reset Type Visibility to Used Types** hides, on each track, the types it has no cue of (for
-  the whole project: the types no track uses), as one undo step.
-- The number keys 1 to 0, the cue list, OSC, import and export follow the types shown on the
-  selected track: a cue of a type hidden on its track is not sent, and an export ticks a type
-  that shows on at least one of the ticked tracks.
+- **Reset Type Visibility to Used Types** sets the list again: each track shows the types it
+  has cues of and hides the others (for the whole project: the types some track uses show,
+  the others are hidden), as one undo step.
+- The number keys 1 to 0, the cue list, paste and import follow the types shown on the
+  selected (or target) track, and a cue of a type hidden on its track sends no OSC. When the
+  export dialog opens, a type is ticked when it shows on at least one of the ticked tracks.
 - Project file version 7: `cueTypeVisibility` and each track's `hiddenCueTypes`. Older files
   still open; an older Cuebo refuses a version 7 file.
 - Show Mode locks both menu items. There is no command yet to copy what is shown from one
   track to another.
+
+**Media Line-Up** (2026-12-17)
+
+- **Tools > Media Line-Up**, or Ctrl+L (Cmd+L on a Mac), shows a lane under the waveform for
+  each video slot of the selected track, with a bar from where the video starts to where it
+  ends. Drag a bar to change the slot's offset: on a frame of the track, or by the millisecond
+  with Shift, from −3600 to 3600 seconds. The project changes once, on release, as one undo
+  step; Escape gives the drag up. A video whose length is not known has a faint bar to the end
+  of the track. Show Mode locks the drag but not the lanes.
+- The key can be changed in Settings > Shortcuts; it takes Ctrl or Cmd with a letter.
+- There is no balance of the sound between the slots yet.
 
 **Video** (2026-12-17)
 

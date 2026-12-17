@@ -117,7 +117,7 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Go to Cue, Timeline Breakdown | Cmd+G, Cmd+T | giống | giống |
 | Bật/tắt đặt nhãn khi tạo cue, tạm dừng khi đặt nhãn | Cmd+Option+L, Cmd+Option+P | giống, Option thành Alt | giống |
 | Audio Output | Cmd+Shift+, | Cmd/Ctrl+Shift+, mở Settings ở mục Audio Output; cố định, không gán lại được | giống |
-| Chế độ căn media | Cmd+L | Chưa có | về sau |
+| Chế độ căn media | Cmd+L | Có: Media Line-Up, Ctrl+L (Cmd+L trên Mac), gán lại được; mục Tools › Media Line-Up | giống |
 | Import bằng OCR | Cmd+Shift+O | Không làm | khác có chủ ý |
 
 ## Cài đặt
@@ -145,7 +145,7 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Hành vi | CuePoints | Cuebo | Trạng thái |
 |---|---|---|---|
 | Nhân đôi track | Bấm phải [tracks] | Nút trong hộp thoại track; chép cả cue | khác có chủ ý |
-| Edit All Tracks: đi lần lượt từng track | Có [tracks] | Có: lệnh **Edit All Tracks…** (menu dự án, và menu Track trên macOS) mở hộp thoại track ở track đầu, rồi nút track trước, track sau; không có phím. Mục ở menu dự án tắt khi chưa có track hay trong Show Mode; mục ở menu macOS luôn bấm được, khi đó không làm gì | giống |
+| Edit All Tracks: đi lần lượt từng track | Có [tracks] | Có: lệnh **Edit All Tracks…** (menu dự án, và menu Track trên macOS) mở hộp thoại track ở track đầu, rồi nút track trước, track sau; không có phím. Mục ở menu dự án tắt khi chưa có track hay trong Show Mode; mục ở menu macOS lúc nào cũng bấm được, nhưng không làm gì khi chưa có track, khi Show Mode bật, hoặc khi đang mở một hộp thoại | giống |
 | Tới cuối track | Nút; phím không nêu [playback] | Nút, không có phím | giống |
 | Thay file nhạc của track | Cue giữ nguyên timecode [tracks] | Cue giữ nguyên khung nên giữ nguyên timecode; cue nằm sau cuối file mới vẫn còn và chỉ dời lùi được | giống |
 

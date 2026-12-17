@@ -155,8 +155,8 @@ hộp thoại. Ba nút này chờ khi một trường đang có giá trị Cuebo
 **⋯ › Sửa mọi track…** trong menu dự án (trên macOS còn có **Track › Edit All Tracks…** ở
 thanh menu) mở hộp thoại ở track đầu tiên, dù đang chọn track nào, để đi qua hết bằng
 **Track sau**. Lệnh không có phím. Trong menu dự án, mục này bị tắt khi chưa có track hoặc khi
-Show Mode bật; mục ở menu macOS thì lúc nào cũng bấm được, nhưng khi đó bấm vào không có gì xảy
-ra.
+Show Mode bật. Mục ở menu macOS thì lúc nào cũng bấm được, nhưng không làm gì khi chưa có
+track, khi Show Mode bật, hoặc khi đang mở một hộp thoại.
 
 ## Frame rate, offset và pre-roll
 
@@ -670,8 +670,7 @@ riêng đang trống thì gửi thông điệp của loại. Ô hiện nó mờ.
   - Sau khi nhảy lùi từ nửa giây trở lên, phát sẽ gửi lại các cue sau chỗ mới.
   - Nhảy lùi chưa tới nửa giây, như lần bắt kịp nhỏ của chế độ Chase, không gửi lại gì.
   - Tạm dừng rồi phát tiếp đúng chỗ của một cue thì không gửi cue đó hai lần.
-- Cue thuộc loại bị ẩn trên track của nó không được gửi, như nó không có trong bảng và trong
-  file xuất.
+- Cue không được gửi khi loại của nó bị ẩn trên track của nó.
 - Cue không có thông điệp, hay có thông điệp không đọc được, không gửi gì.
 - Khi **Tắt OSC** đang bật, không gì được gửi nhưng các cue vẫn trôi qua: tắt nó giữa bài
   không gửi bù những cue đã lỡ.
@@ -817,6 +816,28 @@ lại đúng file đó bằng **Chọn file…** trong hộp track cũng đượ
 đó Cuebo không đọc đường dẫn cũ, và vùng video báo *Không tìm thấy file video*. Video, offset
 và việc khe có hiện hay không được lưu trong dự án (phiên bản 6 của
 [file dự án](../project-file-format.md), tiếng Anh).
+
+### Media Line-Up
+
+Media Line-Up căn video theo nhạc bằng cách kéo, thay vì gõ offset. Bật hay tắt bằng
+**Công cụ > Media Line-Up** (mục có dấu chọn khi đang bật) hoặc Ctrl+L (Cmd+L trên Mac), phím
+này đổi được trong Cài đặt > Phím tắt. Nó chỉ đổi cái được hiện, nên dùng được cả trong Show
+Mode, và mỗi lần mở Cuebo nó đều tắt.
+
+Khi bật, dưới dạng sóng có một làn cho mỗi khe video có file của track đang chọn: một thanh
+từ chỗ video bắt đầu tới chỗ video hết, ghi tên khe và tên file. Khe bị ẩn vẫn có làn, vẽ mờ.
+Video mà Cuebo chưa đọc được độ dài thì có thanh mờ chạy tới hết track; vẫn kéo được.
+
+- Kéo thanh sang ngang để dời video. Offset bám vào khung hình của track; giữ Shift thì đi
+  từng mili giây. Dời chưa tới 3 pixel thì không dời gì.
+- Offset luôn nằm trong −3600 tới 3600 giây, như trong hộp track.
+- Thanh đi theo con trỏ, và dự án chỉ đổi một lần, lúc thả chuột: một bước undo. Bấm Esc
+  trong lúc kéo thì thanh về chỗ cũ và không đổi gì.
+- Chọn track khác, tắt Media Line-Up hay bật Show Mode trong lúc kéo thì lần kéo dừng lại và
+  không đổi gì. Trong Show Mode không kéo được thanh.
+- Kéo trên thanh không dời kim phát và không đổi các cue đang chọn.
+
+Media Line-Up không cân âm lượng giữa các khe: video luôn tắt tiếng.
 
 ### File Cuebo phát được
 
@@ -1003,15 +1024,17 @@ Loại cue có thể ẩn hay hiện theo từng track, hoặc chung cho cả d�
   và chuyển qua lại giữa hai cách. Cái gì đang hiện trên một track thì vẫn hiện ở đó: chuyển
   sang theo track thì mọi track nhận những gì dự án đang ẩn, còn chuyển sang chung cho cả dự án
   thì một loại chỉ bị ẩn khi nó đang ẩn trên mọi track.
-- **⋯ › Chỉ hiện các loại cue đang dùng** ẩn các loại không có cue: theo track thì mỗi track
-  chỉ giữ các loại nó có cue; chung cho cả dự án thì ẩn các loại không track nào có cue.
+- **⋯ › Chỉ hiện các loại cue đang dùng** chỉ hiện các loại có cue và ẩn các loại còn lại:
+  theo track thì mỗi track hiện các loại nó có cue; chung cho cả dự án thì hiện các loại mà
+  có track nào đó có cue.
 - Mỗi lệnh này là một bước undo, và Show Mode khóa chúng.
 - Trên macOS, cả hai còn nằm trong menu **Track**, với tên tiếng Anh. Mục ở đó không có dấu
   chọn: menu loại cue mới cho biết chế độ đang dùng. Khi Show Mode bật, mục ở menu macOS vẫn
   bấm được nhưng không có gì xảy ra.
-- Cue của loại bị ẩn trên track của nó thì không chọn được và không gửi OSC; khi xuất, một loại
-  được chọn sẵn khi nó hiện trên ít nhất một track đang chọn; nhập vào một track thì bỏ các
-  dòng của loại bị ẩn trên track đó.
+- Cue của loại bị ẩn trên track của nó thì không chọn được và không gửi OSC. Loại bị ẩn trên
+  một track thì không thả được cue ở track đó, dán vào track đó thì bỏ các cue của loại ấy,
+  và nhập vào track đó thì bỏ các dòng của loại ấy. Khi hộp thoại xuất mở ra, một loại được
+  chọn sẵn khi nó hiện trên ít nhất một track đang được chọn.
 - Chưa có lệnh chép cách ẩn/hiện từ một track sang các track khác.
 
 ### Template
@@ -1115,9 +1138,9 @@ bảng cue:
 - **Mod+X, Mod+C và Mod+V** cắt, sao chép và dán các cue đang chọn; menu Edit cũng vậy. Cue
   dán vào track đang chọn, cue đầu tiên nằm ở kim phát, và được chọn sẵn. Cue bị bỏ, và
   Cuebo báo bao nhiêu cue bị bỏ, khi nó rơi ra sau cuối track, rơi trúng một cue cùng loại
-  ở cùng khung, hoặc thuộc loại đang khóa, đang ẩn hay nằm ngoài solo. Loại nào dự án chưa
-  có thì được thêm, trừ khi đang solo. Cắt chỉ lấy các cue nó xóa, nên cue khóa ở nguyên
-  chỗ và không bị chép. Cue sao chép cũng nằm trên clipboard dưới dạng chữ, mỗi
+  ở cùng khung, hoặc thuộc loại đang khóa, đang ẩn trên track đang chọn hay nằm ngoài solo.
+  Loại nào dự án chưa có thì được thêm, trừ khi đang solo. Cắt chỉ lấy các cue nó xóa, nên cue
+  khóa ở nguyên chỗ và không bị chép. Cue sao chép cũng nằm trên clipboard dưới dạng chữ, mỗi
   cue một dòng, các ô Track, Time, Cue, Type, Label, Fade, Note cách nhau bằng tab, dán
   thẳng vào bảng tính được.
 - **Mod+G** mở hộp *Tới cue*: gõ số cue rồi Enter để đưa kim phát tới cue đó trên track
@@ -1153,25 +1176,26 @@ Khoảng trắng hai đầu ô bị bỏ.
 - **Loại cue:** tên trong cột loại chọn loại, không phân biệt hoa thường. Tên dự án chưa
   có thì thành loại cue mới, tối đa 32 loại mỗi file, theo cùng luật như trong hộp loại
   cue. Ô trống, tên bị từ chối, hoặc file không có cột loại thì dùng **Loại cue khi file
-  không nêu loại**, chỉ có thể là loại đang hiện, không khóa, và nằm trong solo nếu đang
-  solo.
+  không nêu loại**, chỉ có thể là loại đang hiện trên track nhận cue, không khóa, và nằm trong
+  solo nếu đang solo.
 - **Cue** và **Fade** đọc như các ô của bảng cue; ô nào không đọc được thì trường đó để
   trống và cue vẫn được nhập.
 
 Hộp thoại cho biết sẽ nhập bao nhiêu cue. Một dòng bị bỏ, và thông báo sau khi nhập đếm
 chúng, khi thời gian không đọc được hoặc nằm ngoài track (trước offset, hoặc sau cuối
-nhạc), khi loại của nó đang khóa, đang ẩn hay nằm ngoài solo, hoặc khi đã có cue cùng loại
-ở khung đó, trên track hay ở dòng trước trong file. Dòng trống bị bỏ qua mà không đếm. Cả
-lần nhập là một bước undo và các cue vừa nhập được chọn sẵn.
+nhạc), khi loại của nó đang khóa, đang ẩn trên track nhận cue hay nằm ngoài solo, hoặc khi
+đã có cue cùng loại ở khung đó, trên track hay ở dòng trước trong file. Dòng trống bị bỏ qua
+mà không đếm. Cả lần nhập là một bước undo và các cue vừa nhập được chọn sẵn.
 
 ### Xuất cue
 
 **⋯ › Xuất cue…** trong menu dự án, hoặc Mod+Shift+E, ghi cue ra file CSV hoặc TAB. Hộp
 thoại có ba phần: **loại cue** cần ghi, **track** (có **Chọn tất cả**) và **định dạng**. Lúc
-đầu mọi loại đang hiện và mọi track đều được tích. Loại đang ẩn, hoặc nằm ngoài solo, có
-trong danh sách nhưng chưa tích; tích nó để ghi cue của nó. Loại đã khóa được tích như các
-loại khác: xuất chỉ đọc. Nút **Xuất** tắt khi không còn gì để ghi, và hộp thoại cho biết sẽ
-ghi bao nhiêu cue vào bao nhiêu file.
+đầu mọi track đều được tích, và mọi loại hiện trên ít nhất một track trong số đó cũng vậy.
+Loại bị ẩn trên mọi track được tích, hoặc nằm ngoài solo, có trong danh sách nhưng chưa tích;
+tích nó để ghi cue của nó. Loại đã khóa được tích như các loại khác: xuất chỉ đọc. Nút
+**Xuất** tắt khi không còn gì để ghi, và hộp thoại cho biết sẽ ghi bao nhiêu cue vào bao
+nhiêu file.
 
 - **Cột:** `Track`, `Time`, `Cue`, `Type`, `Label`, `Fade`, `Note`, dòng tiêu đề luôn bằng
   tiếng Anh dù giao diện dùng tiếng nào. Time là timecode đã cộng offset của track, như
@@ -1399,6 +1423,7 @@ Cài đặt được lưu ngay khi bạn đổi và dùng chung cho mọi dự �
 | Mod+T | Bật hoặc tắt Timeline Breakdown |
 | | Bật hoặc tắt Show Mode (lúc đầu chưa có phím; [tự gán](#đổi-phím)) |
 | | Mở hoặc đóng cửa sổ video (lúc đầu chưa có phím; [tự gán](#đổi-phím)) |
+| Mod+L | Bật hoặc tắt [Media Line-Up](#media-line-up) |
 | Mod+Alt+L | Bật hoặc tắt đặt nhãn khi tạo cue |
 | Mod+Alt+P | Bật hoặc tắt tạm dừng khi gõ vào cue |
 
@@ -1418,9 +1443,10 @@ cạnh) gỡ phím và để hành động không có phím; **Escape**, hay b�
 không đổi gì.
 
 - **Đổi được gì:** Phát / Tạm dừng, hai phím di chuyển, cue trước và cue kế, về đầu, track
-  trước và track sau, quay về điểm bắt đầu khi dừng, bật hoặc tắt Show Mode và mở hoặc đóng cửa sổ video (cả hai lúc đầu chưa có phím), đưa cue về kim phát, nhãn, fade, và mười
+  trước và track sau, quay về điểm bắt đầu khi dừng, bật hoặc tắt Show Mode và mở hoặc đóng cửa sổ video (cả hai lúc đầu chưa có phím), bật hoặc tắt Media Line-Up, đưa cue về kim phát, nhãn, fade, và mười
   phím thả cue của mười loại đầu. Mỗi ô nhận một phím, kèm Shift cũng được, nhưng không nhận
-  tổ hợp với Ctrl, Cmd hay Alt.
+  tổ hợp với Ctrl, Cmd hay Alt. Riêng Media Line-Up thì ngược lại: nó nhận Ctrl (Cmd trên Mac)
+  kèm một chữ cái, và chỉ nhận như vậy.
 - **Hai phím di chuyển kéo theo các phím còn lại.** Phím bạn gán cho *Lùi kim phát* là bước
   nhỏ, thêm Shift là bước vừa, thêm Ctrl hoặc Cmd là bước lớn, và thêm Alt (cùng Shift, cùng
   Ctrl hoặc Cmd) là các bước đó nhưng dời luôn các cue đang chọn. Vì thế hai ô này chỉ nhận
@@ -1431,7 +1457,7 @@ không đổi gì.
 - **Phím đang có ở ô khác** được lấy khỏi ô đó, ô đó không còn phím, và một thông báo nói
   vậy. Phím mà thành một biến thể Shift, Ctrl, Cmd hay Alt của hai phím di chuyển thì bị từ
   chối, và thông báo nói của ô nào.
-- **Không đổi được:** mọi phím tắt có Ctrl hoặc Cmd (mới, mở, lưu, undo, cắt, sao chép, dán,
+- **Không đổi được:** mọi phím tắt khác có Ctrl hoặc Cmd (mới, mở, lưu, undo, cắt, sao chép, dán,
   chọn tất cả, Tới cue, Timeline Breakdown, nhập, xuất, hai cài đặt nhãn, Cài đặt và mở cài
   đặt Đầu ra âm thanh), Delete và Backspace. Khi gõ trong ô chữ, phím đã đổi vẫn không chạy.
 - **Cỡ bước** nằm trong cùng mục: số của mỗi bước, một số nguyên từ 1 đến 600, tính bằng

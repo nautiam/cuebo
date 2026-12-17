@@ -110,6 +110,20 @@ test("undo sends the events as they were", async () => {
   await waitFor(() => expect(texts(audio, first)?.[0]).toBe("/a/changed"));
 });
 
+test("a change of the visibility mode, and its undo, send the events again", async () => {
+  const { audio, first } = await open();
+  const type = store().document.cueTypes[1]?.id ?? "";
+  act(() => store().setCueTypeShown(first, type, false));
+  await waitFor(() => expect(texts(audio, first)).toEqual(["/a/one"]));
+  // The other track shows the type, so in project mode it shows everywhere.
+  act(() => store().setCueTypeVisibility("project"));
+  await waitFor(() => expect(texts(audio, first)).toEqual(["/a/one", "/a/7"]));
+  act(() => store().undo());
+  await waitFor(() => expect(texts(audio, first)).toEqual(["/a/one"]));
+  act(() => store().redo());
+  await waitFor(() => expect(texts(audio, first)).toEqual(["/a/one", "/a/7"]));
+});
+
 test("nothing is sent when nothing that matters changed", async () => {
   const { audio, first } = await open();
   await new Promise((resolve) => setTimeout(resolve, 20));

@@ -155,7 +155,8 @@ the dialog. These three wait while a field holds a value Cuebo refuses.
 **⋯ › Edit All Tracks…** in the project menu (on macOS also **Track › Edit All Tracks…** in
 the menu bar) opens the dialog on the first track, whichever is selected, to go through
 them all with **Next Track**. It has no key. In the project menu it is off while there is no
-track and in Show Mode; the macOS menu item can always be chosen, and then does nothing.
+track and in Show Mode. The macOS menu item can always be chosen, but it does nothing while
+there is no track, while Show Mode is on, or while a dialog is open.
 Deleting can be undone.
 
 ## Frame rate, offset and pre-roll
@@ -701,7 +702,7 @@ type that does not read is red there too.
   - A jump back of less than half a second, such as the small catch-up of a chase, sends
     nothing again.
   - Pausing and playing again at the very place of a cue does not send that cue twice.
-- A cue of a type hidden on its track is not sent, as it is not in the list or in the export.
+- A cue is not sent when its type is hidden on its track.
 - A cue with no message, or one that does not read, sends nothing.
 - With **Mute OSC** on, nothing is sent but the cues go by: turning it off in the middle of a
   song does not send the ones you missed.
@@ -855,6 +856,29 @@ slot stay as they were. Choosing the same file again with **Choose File…** in 
 dialog finds it too. Until then Cuebo does not read the old path, and the video area says
 *Video file not found*. The video, its offset and whether it is shown are saved in the project
 (version 6 of the [project file](project-file-format.md)).
+
+### Media Line-Up
+
+Media Line-Up lines the videos up with the music by dragging, instead of typing the offset.
+Turn it on or off with **Tools > Media Line-Up** (the item has a tick while it is on) or with
+Ctrl+L (Cmd+L on a Mac), which you can change in Settings > Shortcuts. It only changes what is
+shown, so it works in Show Mode too, and it is off whenever Cuebo starts.
+
+While it is on, a lane under the waveform shows each video slot of the selected track that has
+a file: a bar from where the video starts to where it ends, with the slot and the file name. A
+hidden slot keeps its lane, drawn faint. A video whose length Cuebo could not read (yet) has a
+faint bar that runs to the end of the track; it can still be dragged.
+
+- Drag a bar sideways to move its video. The offset lands on a frame of the track; hold Shift
+  for steps of one millisecond. A move of less than 3 pixels moves nothing.
+- The offset stays from −3600 to 3600 seconds, as in the track dialog.
+- The bar follows the pointer, and the project changes once, when you let go: one undo step.
+  Escape during the drag puts the bar back and changes nothing.
+- Choosing another track, turning Media Line-Up off or turning Show Mode on during a drag ends
+  it, and nothing is changed. In Show Mode the bars cannot be dragged.
+- A drag on a bar neither moves the playhead nor changes the cue selection.
+
+Media Line-Up does not balance the sound of the slots: the videos are always silent.
 
 ### Files Cuebo plays
 
@@ -1050,15 +1074,17 @@ Cue types can be shown or hidden for each track, or for the whole project.
 - **⋯ › Cue Type Visibility Per Track** in the cue type menu has a tick while it is per track,
   and switches between the two. What shows on a track keeps showing there: switching to per
   track gives every track what the project hid, and switching to the whole project hides a
-  type only where it was hidden on every track.
-- **⋯ › Reset Type Visibility to Used Types** hides the types with no cue: per track, each
-  track keeps only the types it has cues of; for the whole project, the types that no track
-  has a cue of.
+  type only when it was hidden on every track.
+- **⋯ › Reset Type Visibility to Used Types** shows only the types that have cues and hides
+  the others: per track, each track shows the types it has cues of; for the whole project,
+  the types that some track has cues of.
 - Each of these is one undo step, and Show Mode locks them.
 - On macOS both are in the **Track** menu too. The items there have no tick: the cue type
   menu shows the mode. In Show Mode the macOS items can be chosen, and do nothing.
-- A cue of a type hidden on its track cannot be selected and is not sent over OSC; when
-  exporting, a type is ticked at first when it shows on at least one of the ticked tracks; importing into a track leaves out the rows of a type hidden there.
+- A cue of a type hidden on its track cannot be selected and is not sent over OSC. A type
+  hidden on a track drops no cue there, pasting onto that track leaves out its cues, and
+  importing into that track leaves out its rows. When the export dialog opens, a type is
+  ticked when it shows on at least one of the ticked tracks.
 - No command copies which types are shown from one track to the others yet.
 
 ### Templates
@@ -1170,8 +1196,9 @@ more columns in the cue list:
   same. Pasted cues go on the selected track with the first cue on the playhead, and are
   selected. A cue is left out, and Cuebo says how many were, when it would land past the
   end of the track, on a cue of its type at the same frame, or in a type that is locked,
-  hidden or left out of solo. A type the project does not have yet is added, except in
-  solo. Cut takes only the cues it removes, so locked cues stay put and are not copied.
+  hidden on the selected track, or left out of solo. A type the project does not have yet is
+  added, except in solo. Cut takes only the cues it removes, so locked cues stay put and are
+  not copied.
   Copied cues also go on the clipboard as text, one cue a line, with tabs between
   Track, Time, Cue, Type, Label, Fade and Note, ready for a spreadsheet.
 - **Mod+G** opens *Go to Cue*: type a cue number and press Enter to move the playhead to
@@ -1210,26 +1237,27 @@ that holds a time never does); untick it if the first row is a cue. Spaces aroun
 - **Cue type:** a name in the type column picks the type, ignoring capitals. A name the
   project does not have becomes a new cue type, up to 32 per file, under the same rules as
   in Cue Types. An empty cell, a name that is refused, or a file with no type column uses
-  **Cue type when the file gives none**, which can only be a type that is shown, not
-  locked, and in solo if you are in solo.
+  **Cue type when the file gives none**, which can only be a type that is shown on the
+  track the cues go to, not locked, and in solo if you are in solo.
 - **Cue** and **Fade** are read like the cells of the cue list; one that cannot be read
   leaves that field empty and the cue still comes in.
 
 The dialog says how many cues will come in. A row is left out, and the message after the
 import counts it, when its time cannot be read or lies outside the track (before the
-offset, or after the end of the audio), when its type is locked, hidden or left out of
-solo, or when a cue of that type is already on that frame, on the track or earlier in the
-file. Blank rows are skipped without being counted. The whole import is one undo step and
-the imported cues are selected.
+offset, or after the end of the audio), when its type is locked, hidden on the track the
+cues go to, or left out of solo, or when a cue of that type is already on that frame, on the
+track or earlier in the file. Blank rows are skipped without being counted. The whole import
+is one undo step and the imported cues are selected.
 
 ### Exporting cues
 
 **⋯ › Export Cues…** in the project menu, or Mod+Shift+E, writes the cues to a CSV or TAB
 file. The dialog has three parts: the **cue types** to write, the **tracks** (with **Select
-All**), and the **format**. At first every shown type and every track is ticked. A hidden
-type, or one left out of solo, is listed and not ticked; tick it to write its cues. A locked
-type is ticked like any other: exporting only reads. **Export** is off while nothing is left
-to write, and the dialog says how many cues and files it will write.
+All**), and the **format**. At first every track is ticked, and so is every type that shows
+on at least one of them. A type hidden on every ticked track, or one left out of solo, is
+listed and not ticked; tick it to write its cues. A locked type is ticked like any other:
+exporting only reads. **Export** is off while nothing is left to write, and the dialog says
+how many cues and files it will write.
 
 - **Columns:** `Track`, `Time`, `Cue`, `Type`, `Label`, `Fade`, `Note`, with that header in
   English whatever the language. Time is the timecode with the track's offset added, as in
@@ -1470,6 +1498,7 @@ These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which
 | Mod+T | Timeline Breakdown, on or off |
 | | Show Mode, on or off (no key at first; [give it one](#changing-keys)) |
 | | The video window, open or close (no key at first; [give it one](#changing-keys)) |
+| Mod+L | [Media Line-Up](#media-line-up), on or off |
 | Mod+Alt+L | Label cues when they are created, on or off |
 | Mod+Alt+P | Pause while typing in a cue, on or off |
 
@@ -1490,8 +1519,9 @@ elsewhere, stops waiting and changes nothing.
 
 - **What can be changed:** Play / Pause, the two move keys, previous and next cue, go to
   start, previous and next track, return to start on stop, bring the cues to the playhead,
-  label, fade, Show Mode on or off and the video window open or close (neither has a key at first), and the ten keys that drop a cue of the first ten types. A slot takes one key,
-  with Shift if you like, but not Ctrl, Cmd or Alt combinations.
+  label, fade, Show Mode on or off and the video window open or close (neither has a key at first), Media Line-Up on or off, and the ten keys that drop a cue of the first ten types. A slot takes one key,
+  with Shift if you like, but not Ctrl, Cmd or Alt combinations. Media Line-Up is the one
+  exception: it takes Ctrl (Cmd on a Mac) with a letter, and nothing else.
 - **The move keys carry the rest.** The key you give *Move the playhead back* is the small
   step, with Shift the medium step, with Ctrl or Cmd the large step, and with Alt (and Shift,
   and Ctrl or Cmd) the same steps that move the selected cues too. So these two take only a
@@ -1502,7 +1532,7 @@ elsewhere, stops waiting and changes nothing.
 - **A key someone else has** is taken from that slot, which is then left with no key, and a
   message says so. A key that would be one of the move keys' Shift, Ctrl, Cmd or Alt
   variants is refused instead, and the message says whose.
-- **What cannot be changed:** every shortcut with Ctrl or Cmd (new, open, save, undo, cut,
+- **What cannot be changed:** every other shortcut with Ctrl or Cmd (new, open, save, undo, cut,
   copy, paste, select all, Go to Cue, Timeline Breakdown, import, export, the two label
   settings, Settings and Audio Output settings), Delete and Backspace. Typing in a text field still never runs a changed key.
 - **Step sizes** are in the same section: the amount of each step, a whole number from 1
