@@ -31,7 +31,7 @@ import {
   xAtSample,
   zoomAt,
 } from "./geometry";
-import { trackPointer, useElementSize, usePixelRatio } from "./hooks";
+import { trackPointer, useCanvasFont, useElementSize, usePixelRatio } from "./hooks";
 import { LineUpLanes } from "./LineUpLanes";
 import { LoopBand } from "./LoopBand";
 import { cuesBetween, selectPicked, useMarquee } from "./marquee";
@@ -215,13 +215,15 @@ function Waveform(props: WaveformProps) {
     return peakColumns(levels, view, pixelRatio);
   }, [levels, view, pixelRatio, samples, analysis.frames]);
   const maxFrame = frameAtSample(Math.max(0, analysis.frames - 1), sampleRate, track.frameRate);
+  const canvasFont = useCanvasFont();
   const waveHeight = Math.max(size.height - RULER_HEIGHT, 0);
 
   useLayoutEffect(() => {
     if (!view || !ruler.current) return;
     const context = prepare(ruler.current, view.widthPx, RULER_HEIGHT, pixelRatio);
-    if (context) paintRuler(context, RULER_HEIGHT, ticks, readTheme(ruler.current));
-  }, [view, ticks, pixelRatio]);
+    const theme = { ...readTheme(ruler.current), font: canvasFont.font };
+    if (context) paintRuler(context, RULER_HEIGHT, ticks, theme);
+  }, [view, ticks, pixelRatio, canvasFont]);
 
   useLayoutEffect(() => {
     if (!view || !columns || !wave.current) return;

@@ -93,7 +93,7 @@
   border: 0;
   background: none;
   color: var(--text-dim);
-  font-size: inherit;
+  font-size: var(--text-xs);
   cursor: pointer;
 }
 
