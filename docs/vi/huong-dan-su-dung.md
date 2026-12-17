@@ -155,8 +155,8 @@ hộp thoại. Ba nút này chờ khi một trường đang có giá trị Cuebo
 **⋯ › Sửa mọi track…** trong menu dự án (trên macOS còn có **Track › Edit All Tracks…** ở
 thanh menu) mở hộp thoại ở track đầu tiên, dù đang chọn track nào, để đi qua hết bằng
 **Track sau**. Lệnh không có phím. Trong menu dự án, mục này bị tắt khi chưa có track hoặc khi
-Show Mode bật; mục ở menu macOS thì lúc nào cũng bấm được, nhưng khi đó bấm vào không có gì xảy
-ra.
+Show Mode bật. Mục ở menu macOS thì lúc nào cũng bấm được, nhưng không làm gì khi chưa có
+track, khi Show Mode bật, hoặc khi đang mở một hộp thoại.
 
 ## Frame rate, offset và pre-roll
 

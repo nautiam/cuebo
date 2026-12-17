@@ -155,7 +155,8 @@ the dialog. These three wait while a field holds a value Cuebo refuses.
 **⋯ › Edit All Tracks…** in the project menu (on macOS also **Track › Edit All Tracks…** in
 the menu bar) opens the dialog on the first track, whichever is selected, to go through
 them all with **Next Track**. It has no key. In the project menu it is off while there is no
-track and in Show Mode; the macOS menu item can always be chosen, and then does nothing.
+track and in Show Mode. The macOS menu item can always be chosen, but it does nothing while
+there is no track, while Show Mode is on, or while a dialog is open.
 Deleting can be undone.
 
 ## Frame rate, offset and pre-roll
