@@ -264,7 +264,9 @@ untrusted input.
 
 | Part | Where it will go |
 |---|---|
-| Export to lighting consoles, XML import | Phase 2; new formats beside `cuebo-exchange`. |
-| OSC | Phase 3. |
+| Export to grandMA3, grandMA2, Eos, Hog 4 and Avolites; XML import from grandMA2, grandMA3 and Hog 4 | Phase 2. The exports that exist, ChamSys MagicQ and Reaper markers, are in `app/src/exchange`. |
+| OSC in and out | Phase 3. |
+| Several audio devices at once | Phase 3. |
+| Video | Phase 4. |
 
 The order is in the [roadmap](roadmap.md).
