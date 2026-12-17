@@ -1350,12 +1350,7 @@ impl Control {
             }
             Message::Load(seq, spec) => self.load(seq, spec),
             Message::Play(seq) => {
-                let on_device = matches!(self.output, Some(Output::Device(_)));
-                if !on_device && !self.playing() {
-                    if let Some(chosen) = self.chosen.clone() {
-                        self.reopen(Some(chosen));
-                    }
-                }
+                self.reopen_chosen();
                 if self.loading.is_some() {
                     self.waiting_play = Some(seq);
                 } else {
@@ -2908,9 +2903,20 @@ impl Control {
                     self.hold_at(at_end);
                     return;
                 }
-                let seek = heard_by_seek.round() as i64;
+                let mut seek = heard_by_seek.round() as i64;
                 if !self.playing() {
                     if chase.settled(now) {
+                        let lead = Duration::from_secs_f64(chase.lead);
+                        let mut now = now;
+                        if self.reopen_chosen() {
+                            // Opening the device took a while: where the timecode is by now.
+                            now = Instant::now();
+                            let chaser = &self.chase.as_ref().unwrap().chaser;
+                            let Some(frame) = chaser.position_at(now + lead) else {
+                                return;
+                            };
+                            seek = (track_samples(frame, rate, &spec).round() as i64).clamp(0, end);
+                        }
                         self.chase_play(seek, now);
                     }
                     return;
@@ -2954,6 +2960,19 @@ impl Control {
             }
             ChaseState::Locking => self.waiting_play = None,
         }
+    }
+
+    /// Before a play on the silent clock: one try at the device chosen. True if it tried.
+    fn reopen_chosen(&mut self) -> bool {
+        let on_device = matches!(self.output, Some(Output::Device(_)));
+        if on_device || self.playing() {
+            return false;
+        }
+        let Some(chosen) = self.chosen.clone() else {
+            return false;
+        };
+        self.reopen(Some(chosen));
+        true
     }
 
     fn chase_play(&mut self, position: i64, now: Instant) {
