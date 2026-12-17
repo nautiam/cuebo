@@ -138,14 +138,14 @@ thoại track:
 | Trường | Ghi chú |
 |---|---|
 | **Tên** | |
-| **File nhạc** | **Chọn file…** trỏ track sang file khác. |
+| **File nhạc** | **Chọn file…** trỏ track sang file khác. Thanh trượt *Âm lượng file chính* đặt âm lượng của nhạc, từ −∞ tới 0 dB (xem [Khe Media 2 và Media 3 của track](#khe-media-2-và-media-3-của-track)). |
 | **Màu** | Màu của ô đánh dấu và dạng sóng của track. |
 | **Frame rate** | 24, 25, 29.97 drop-frame hoặc 30. |
 | **Offset** | Timecode của mẫu âm thanh đầu tiên, viết theo dạng `HH:MM:SS:FF`. |
 | **Pre-roll (giây)** | Từ 0 đến 3600. |
 | **LTC trong file** | *Không có*, hoặc *Kênh n* khi file có LTC. **Đọc LTC…** mở [hộp LTC](#file-có-ltc-ghi-sẵn); **Dùng lại kênh này làm nhạc** đưa kênh trở lại vào nhạc. |
 | **Khi hết track** | *Theo Cài đặt* (kèm lựa chọn nó đang chỉ tới), *Dừng*, *Phát track kế* hoặc *Chuyển sang track kế rồi chờ*. Xem [Khi hết track](#khi-hết-track). |
-| **Video 1**, **Video 2** | Một file video, **Offset (giây)** và **Hiện** của nó. Xem [Khe video của track](#khe-video-của-track). |
+| **Media 2**, **Media 3** | Một file audio hay video, **Offset (giây)**, thanh trượt âm lượng, **Tắt tiếng** và, với video, **Hiện** của nó. Xem [Khe Media 2 và Media 3 của track](#khe-media-2-và-media-3-của-track). |
 
 **Xóa track** nằm ở cuối hộp thoại này và hỏi lại trước khi xóa. Xóa rồi vẫn undo được.
 **Nhân đôi track** thêm một bản sao của track, cùng các cue của nó, ngay sau track gốc và
@@ -1044,20 +1044,57 @@ Nhóm **Cửa sổ video** có **Hiện timecode** và **Hiện đếm ngược*
 cho cửa sổ video (xem dưới). **Đặt lại mặc định** đưa mục này về như cũ và giữ chỗ của cửa sổ
 video. Show Mode khóa mục này.
 
-### Khe video của track
+### Khe Media 2 và Media 3 của track
 
-Hộp track có thêm hai nhóm, **Video 1** và **Video 2**. Mỗi nhóm có:
+Nhạc của track là khe chính, track nào cũng phải có. Hộp track có thêm hai nhóm, **Media 2**
+và **Media 3**, cho file thứ hai và thứ ba phát cùng nhạc. Mỗi khe nhận một file audio
+(`wav`, `mp3`, `flac`, `m4a`, `aac`, `ogg`) hoặc một file video (`mp4`, `m4v`, `mov`, `webm`).
+Mỗi nhóm có:
 
-- **Chọn file…** để chọn file video, và **Bỏ**;
-- **Offset (giây)**, từ −3600 tới 3600, ví dụ `-2.5`: offset dương cho video bắt đầu muộn hơn
-  nhạc, offset âm cho nó bắt đầu sớm hơn, từ giữa file. Số quá một giờ bị giữ ở 3600 hay
-  −3600; chữ không phải số làm ô chuyển đỏ và **Xong** chờ tới khi sửa đúng;
-- **Hiện**: tắt đi thì khe vẫn nằm trong dự án nhưng không được hiện.
+- **Chọn file…** để chọn file, và **Bỏ**;
+- **Offset (giây)**, từ −3600 tới 3600, ví dụ `-2.5`: offset dương cho khe bắt đầu muộn hơn
+  nhạc, offset âm cho nó bắt đầu sớm hơn, từ giữa file. Offset dời cả hình lẫn tiếng. Số quá
+  một giờ bị giữ ở 3600 hay −3600; chữ không phải số làm ô chuyển đỏ và **Xong** chờ tới khi
+  sửa đúng;
+- một thanh trượt âm lượng, *Âm lượng Media 2* (hay 3), từ −∞ (−60 dB, tắt) tới 0 dB, mỗi
+  bước 0,5 dB, lúc đầu là 0 dB; giá trị hiện ngay cạnh, như `−6 dB` hay `−∞`;
+- **Tắt tiếng**, tắt tiếng của khe mà vẫn giữ âm lượng của nó;
+- **Hiện**, chỉ với file video: tắt đi thì video của khe không được hiện. Tiếng không đổi.
+
+Nhạc cũng có thanh trượt âm lượng riêng, *Âm lượng file chính*, từ −∞ tới 0 dB, nhưng không
+có **Tắt tiếng**.
 
 Như các ô khác của hộp, chúng áp dụng khi bạn bấm **Xong**, gộp thành một bước undo. Show Mode
 khóa chúng.
 
-So với nhạc:
+**Tiếng.** Tiếng của Media 2 và Media 3 phát cùng nhạc, khớp từng mẫu, dời theo offset của
+khe; trước khi khe bắt đầu và sau khi file của nó hết, khe im. Ba nguồn được cộng lại thành
+*Track Audio* và đi tới đúng các kênh mà [định tuyến](#đầu-ra-âm-thanh) gửi Track Audio. Khe
+không có kênh riêng. Không có gì giữ tổng lại: ba file to cộng lại có thể vượt 0 dBFS và bị
+cắt. Hãy xem [đồng hồ mức](#đồng-hồ-mức) và hạ âm lượng khi đèn chuyển đỏ.
+
+- Tiếng của một khe được đọc sau khi nhạc của track đã vào, và không bao giờ giữ **Phát**
+  lại. Nó được đọc vào cache trên đĩa dù dài hay ngắn, như track dài hơn 90 phút (file không
+  ghi độ dài, hay máy không có thư mục dữ liệu, thì giữ trong bộ nhớ). Trong lúc một khe đang
+  được đọc, khe ghi *Đang chuẩn bị… 42%*, trong hộp track và ở Media Line-Up, và khe im; xong
+  thì nó vào đúng chỗ, kể cả giữa lúc đang phát. Như một track, một khe dài tối đa 4 giờ.
+- Đổi âm lượng, **Tắt tiếng** hay offset khi đang phát không nạp lại track. Âm lượng hay
+  **Tắt tiếng** mới đi dần trong 10 ms, nên không lách tách. Offset mới làm khe fade ra, dời
+  đi, rồi fade vào lại ở chỗ mới, chứ không nhảy thẳng.
+- Nếu đĩa không đưa kịp tiếng của một khe, chỉ khe đó im một lúc; kim phát và LTC không lệch,
+  và thanh dưới ghi *Nhạc bị ngắt: không đọc kịp từ đĩa*, như với nhạc của track.
+- [Đồng hồ mức](#đồng-hồ-mức) của khe 1 đo cả tổng, gồm Media 2 và Media 3.
+- Cuebo đọc tiếng của video `mp4`, `m4v` và `mov` khi tiếng là AAC-LC (mono hay stereo) hoặc
+  PCM. Các trường hợp khác, như file `webm` hay AAC hơn hai kênh, thì video vẫn phát nhưng
+  không có tiếng, track vẫn phát như thường, và khe ghi *Không đọc được tiếng của file này*.
+  Khe không đọc được tiếng vì lý do khác (file hỏng, dài hơn 4 giờ) cũng ghi như vậy.
+- Dự án lưu trước bản này có video ở Media 2 hay Media 3 thì mở ra với khe đó đang tắt tiếng,
+  để nghe như trước: bỏ **Tắt tiếng** để nghe tiếng. File đặt vào khe từ nay về sau thì không
+  bị tắt tiếng.
+
+**Hình.** Chỉ một video được hiện, ở vùng video và ở cửa sổ video: khe đầu tiên trong Media 2
+và Media 3 là video và đang hiện. File audio ở Media 2 nhường hình cho video ở Media 3. So với
+nhạc:
 
 - hình là màn đen cho tới khi video bắt đầu: không có offset thì đó là mẫu đầu tiên của nhạc,
   nên pre-roll là màn đen; offset dương giữ màn đen thêm chừng ấy giây nhạc. Với offset âm thì
@@ -1068,27 +1105,30 @@ So với nhạc:
 
 Video không tìm thấy khi mở dự án có cùng dấu cảnh báo như nhạc bị thiếu trong danh sách
 track, với nhãn *Tìm lại các file bị thiếu của …*. Hộp mở ra ghi từng video bị thiếu kèm nút
-**Chỉ file Video 1…** hay **Chỉ file Video 2…**; offset và ô **Hiện** của khe giữ nguyên. Chọn
-lại đúng file đó bằng **Chọn file…** trong hộp track cũng được tính là đã tìm thấy. Trước
-đó Cuebo không đọc đường dẫn cũ, và vùng video báo *Không tìm thấy file video*. Video, offset
-và việc khe có hiện hay không được lưu trong dự án (phiên bản 6 của
-[file dự án](../project-file-format.md), tiếng Anh).
+**Chỉ file Media 2…** hay **Chỉ file Media 3…**; offset, âm lượng, **Tắt tiếng** và ô
+**Hiện** của khe giữ nguyên. Chọn lại đúng file đó bằng **Chọn file…** trong hộp track cũng
+được tính là đã tìm thấy. Trước đó Cuebo không đọc đường dẫn cũ, và vùng video báo *Không tìm
+thấy file video*. File của mỗi khe, offset, âm lượng, tắt tiếng và việc khe có hiện hay không
+được lưu trong dự án (phiên bản 8 của [file dự án](../project-file-format.md), tiếng Anh).
 
 ### Media Line-Up
 
-Media Line-Up căn video theo nhạc bằng cách kéo, thay vì gõ offset. Bật hay tắt bằng
-**Công cụ > Media Line-Up** (mục có dấu chọn khi đang bật) hoặc Ctrl+L (Cmd+L trên Mac), phím
-này đổi được trong Cài đặt > Phím tắt. Trên macOS còn có **Tools › Media Line-Up** ở thanh
-menu; mục đó cũng có dấu chọn như vậy, ghi phím đang đặt trong Cài đặt và đổi theo khi bạn
-đổi phím, và không làm gì khi đang mở một hộp thoại. Nó chỉ đổi cái được hiện, nên dùng được
-cả trong Show Mode, và mỗi lần mở Cuebo nó đều tắt.
+Media Line-Up căn Media 2 và Media 3 theo nhạc bằng cách kéo, thay vì gõ offset, và chỉnh âm
+lượng của chúng. Bật hay tắt bằng **Công cụ > Media Line-Up** (mục có dấu chọn khi đang bật)
+hoặc Ctrl+L (Cmd+L trên Mac), phím này đổi được trong Cài đặt > Phím tắt. Trên macOS còn có
+**Tools › Media Line-Up** ở thanh menu; mục đó cũng có dấu chọn như vậy, ghi phím đang đặt
+trong Cài đặt và đổi theo khi bạn đổi phím, và không làm gì khi đang mở một hộp thoại. Nó chỉ
+đổi cái được hiện, nên dùng được cả trong Show Mode, và mỗi lần mở Cuebo nó đều tắt.
 
-Khi bật, dưới dạng sóng có một làn cho mỗi khe video có file của track đang chọn: một thanh
-từ chỗ video bắt đầu tới chỗ video hết, ghi tên khe và tên file. Khe bị ẩn vẫn có làn, vẽ mờ.
-Video mà Cuebo chưa đọc được độ dài thì có thanh mờ chạy tới hết track; vẫn kéo được.
+Khi bật, dưới dạng sóng có một làn cho mỗi khe Media 2 và Media 3 có file của track đang
+chọn: một thanh từ chỗ khe bắt đầu tới chỗ khe hết, ghi tên khe và tên file. Khe có tiếng mà
+Cuebo đọc được thì vẽ dạng sóng trong thanh; video không đọc được tiếng thì giữ thanh trơn.
+Khe bị ẩn vẫn có làn, vẽ mờ. File mà Cuebo chưa đọc được độ dài thì có thanh mờ chạy tới hết
+track; vẫn kéo được. Mỗi làn còn có thanh trượt âm lượng của khe và nút **M** (*Tắt tiếng
+Media 2*), và ghi *Đang chuẩn bị… n%* hay *Không đọc được tiếng của file này* khi có chuyện đó.
 
-- Kéo thanh sang ngang để dời video. Offset bám vào khung hình của track; giữ Shift thì đi
-  từng mili giây. Dời chưa tới 3 pixel thì không dời gì.
+- Kéo thanh sang ngang để dời khe, cả hình lẫn tiếng. Offset bám vào khung hình của track;
+  giữ Shift thì đi từng mili giây. Dời chưa tới 3 pixel thì không dời gì.
 - Offset luôn nằm trong −3600 tới 3600 giây, như trong hộp track.
 - Thanh đi theo con trỏ, và dự án chỉ đổi một lần, lúc thả chuột: một bước undo. Bấm Esc
   trong lúc kéo thì thanh về chỗ cũ và không đổi gì.
@@ -1096,13 +1136,15 @@ Video mà Cuebo chưa đọc được độ dài thì có thanh mờ chạy tớ
   không đổi gì. Trong Show Mode không kéo được thanh.
 - Kéo trên thanh không dời kim phát và không đổi các cue đang chọn.
 
-Media Line-Up không cân âm lượng giữa các khe: video luôn tắt tiếng.
+- Kéo âm lượng rồi thả là một bước undo, bấm **M** cũng vậy. Cả hai đổi tiếng ngay, kể
+  cả khi đang phát, không lách tách, không ngắt. Show Mode khóa chúng, như khóa các thanh.
 
 ### File Cuebo phát được
 
-Cuebo nhận file `mp4`, `m4v`, `webm` và `mov`. File có phát được hay không tùy codec của
-webview trong hệ điều hành, không tùy Cuebo: Windows dùng WebView2, macOS dùng WebKit, Linux
-dùng WebKitGTK. Tiếng của video luôn tắt: cái bạn nghe chỉ là nhạc của track.
+Cuebo nhận file video `mp4`, `m4v`, `webm` và `mov`. Hình có phát được hay không tùy codec
+của webview trong hệ điều hành, không tùy Cuebo: Windows dùng WebView2, macOS dùng WebKit,
+Linux dùng WebKitGTK. Webview chỉ phát hình. Tiếng của video do chính Cuebo đọc và phát cùng
+nhạc (xem [Media 2 và Media 3](#khe-media-2-và-media-3-của-track)).
 
 Khi một file không phát được, vùng video báo *Không phát được video này:* kèm tên file. Nhạc, LTC,
 MIDI Timecode, Art-Net và OSC vẫn chạy như cũ.
@@ -1120,11 +1162,11 @@ mất 17 tới 34 ms (lần tua đầu ngay sau khi bắt đầu phát mất kho
 
 ### Vùng video
 
-Khi track đang chọn có video đang hiện, vùng dưới dạng sóng hiện video đó: **Video 1**, hoặc
-**Video 2** khi Video 1 bị ẩn hay trống. Cue kế và đếm ngược thu lại thành một dải dưới khung
-hình, kèm nút **Mở cửa sổ video** (**Đóng cửa sổ video** khi nó đang mở), và Notes Overlay được
-vẽ đè lên hình. Track không có video thì vùng này giữ như cũ, với thông tin track hay Timeline
-Breakdown.
+Khi track đang chọn có video đang hiện, vùng dưới dạng sóng hiện video đó: khe đầu tiên trong
+**Media 2** và **Media 3** là video và đang hiện. Cue kế và đếm ngược thu lại thành một dải
+dưới khung hình, kèm nút **Mở cửa sổ video** (**Đóng cửa sổ video** khi nó đang mở), và Notes
+Overlay được vẽ đè lên hình. Track không có video thì vùng này giữ như cũ, với thông tin track
+hay Timeline Breakdown.
 
 Cuebo nhắm giữ video lệch nhạc không quá một khung (40 ms ở 25 fps) khi đang phát, và tới đúng
 hình trong nửa giây sau khi tua, đổi track hay nhảy trong lúc chạy theo timecode. Nó chỉ dời
@@ -1151,8 +1193,9 @@ trình duyệt.
 - Nhấp đúp vào nó hoặc bấm F để toàn màn hình; Esc để thoát toàn màn hình. Thoát toàn màn hình
   bằng nút hay phím của hệ điều hành cũng được nhận ra. Cửa sổ đóng khi đang toàn màn hình thì
   lần sau mở lại toàn màn hình.
-- Nó hiện video của track đã nạp để phát, thường là track đang chọn, và Video 2 khi Video 1
-  bị ẩn hay trống. Track không có video thì hiện *Track này không có video*.
+- Nó hiện video của track đã nạp để phát, thường là track đang chọn: cùng khe với vùng video,
+  khe đầu tiên trong Media 2 và Media 3 là video và đang hiện. Track không có video thì hiện
+  *Track này không có video*.
 - Nó nhận tối đa 20 000 cue của một track và 256 loại cue, và mỗi nhãn, ghi chú hay tên file
   tối đa 4096 byte. Track nhiều hơn thế thì cửa sổ hiện 20 000 cue đầu và các chữ dài bị cắt
   bớt, và cửa sổ chính báo một lần cho track đó. Khi không cập nhật được cửa sổ, một thông báo
@@ -1590,6 +1633,7 @@ mục bị tắt, kèm một dòng nói lý do, khi track đang chọn không c�
 
 - File là WAV 24 bit, tần số lấy mẫu của chính file nhạc của track. Không lấy mẫu lại. File
   nhạc mono giữ nguyên; file stereo được gộp mono theo (trái + phải) / 2.
+- File chỉ có nhạc của khe chính, không có Media 2 hay Media 3.
 - File bắt đầu ở đầu pre-roll của track, nên khung LTC đầu tiên là offset của track trừ
   pre-roll (quấn lại sau 24 giờ), và kết thúc ở mẫu cuối của nhạc. Trong pre-roll nhạc im
   trong khi LTC chạy.

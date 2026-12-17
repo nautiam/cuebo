@@ -26,6 +26,9 @@ If one of these gets in your way during a show, open an issue: an assumed defaul
 - A locked cue type is saved in the project and protects its cues from every change, for everyone who opens the file.
 - On Windows, media on a network share (`\\server\share\…`) is found automatically only when the project file is on the same share. Otherwise map the share to a drive letter, or point Cuebo at the file again. This stops a project file made by someone else from making your computer log in to a server of their choosing.
 - Cuebo does not play the LTC that is in a file. The LTC it sends is always made from the track's offset.
+- The sound of Media 2 and Media 3 is added to the music as Track Audio and goes where the channels send Track Audio. A slot cannot be sent to channels of its own.
+- No limiter: when the music and the two extra slots together pass 0 dBFS, the sound clips. Nothing lowers it on its own; the level meters show it, and each slot has its volume slider (*Volume of Media 2*, *Volume of Media 3*).
+- An exported audio file with LTC holds the music of the main slot only, not the sound of Media 2 or Media 3.
 
 ## Assumed defaults
 
@@ -246,10 +249,10 @@ chose.
 
 ## Not there yet
 
-- The two extra media slots of a track, **Video 1** and **Video 2**, take video only. CuePoints also takes audio there; in Cuebo the music is
-  only the main slot, and audio in the extra slots is left to a later plan.
-- Media Line-Up has no balance of the sound between the slots: it only moves the videos,
-  which are silent.
+- The sound of a video in Media 2 or Media 3 is read only when it is AAC-LC (mono or stereo) or PCM in `mp4`, `m4v` or `mov`. Not read: `webm` (Opus, Vorbis), AC-3, E-AC-3, HE-AAC, AAC with more than two channels, ALAC. The video still plays, without sound, and the slot says *Can't read the audio in this file*.
+- An `mp4` file that has no edit list (`elst`) plays its sound 20 to 45 ms late against the picture, as in every other player: the encoder's priming samples are not marked, so nothing knows to skip them.
+- A track with only Media 2 or Media 3 and no main slot does not play: the main slot is still required.
+- A large video on a slow disk takes longer to be read before its sound is ready: about 2.6 s for a 390 MB file on a spinning disk (an estimate, not measured), about 0.6 s when the file is already in the system's cache. The track plays meanwhile, the slot silent and marked *Preparing… n%*.
 - No NDI: video goes to a screen of the computer, through the video window, and nowhere else.
 - No XML import, and no export to grandMA, Eos, Hog 4 or Avolites.
 - In the macOS menu, an item shows no key the menu cannot name: a punctuation key (such as `,`), since the menu names a key by where it sits and the keymap by the character it types, Space, or a key past F12.
