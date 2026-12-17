@@ -70,6 +70,7 @@ pub fn run() {
             export::audio_export_cancel,
             video::video_serve,
             video::video_unserve,
+            video::video_clear,
         ])
         .build(context)
         .expect("Cuebo could not start");

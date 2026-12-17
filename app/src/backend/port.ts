@@ -628,6 +628,8 @@ export interface Backend {
    */
   serveVideo(trackId: string, slot: VideoSlot, path: string): Promise<string>;
   unserveVideo(trackId: string, slot: VideoSlot): Promise<void>;
+  /** Forgets every served video; for closing a project, or a new one. */
+  clearVideos(): Promise<void>;
 }
 
 /** What `analyzeMedia` can read, as file extensions in lower case. */

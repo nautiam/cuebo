@@ -3,13 +3,12 @@
 //! Every request needs the random token in its path and `Host: 127.0.0.1:<port>`, so another
 //! program cannot guess a URL and a web page cannot reach it through DNS rebinding.
 
-use std::hash::{BuildHasher, Hasher};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use super::{Reply, VideoTable};
 
@@ -34,27 +33,18 @@ impl Default for Limits {
     }
 }
 
-/// 128 bits from two SipHash outputs under std's keys, which come from the system's random
-/// source on every platform; no dependency is needed for it.
-fn new_token() -> String {
-    let now = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map_or(0, |since| since.as_nanos());
-    let mut token = String::new();
-    for salt in 0..2u64 {
-        let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-        hasher.write_u64(salt);
-        hasher.write_u128(now);
-        token.push_str(&format!("{:016x}", hasher.finish()));
-    }
-    token
+/// 128 bits from the system's random source.
+fn new_token() -> io::Result<String> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|error| io::Error::other(error.to_string()))?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 /// Listens on a free port of 127.0.0.1 and gives the origin, `http://127.0.0.1:<port>`.
 pub fn start(table: VideoTable, limits: Limits) -> io::Result<String> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     let port = listener.local_addr()?.port();
-    table.listen_at(port, &new_token());
+    table.listen_at(port, &new_token()?);
     let host = Arc::new(format!("127.0.0.1:{port}"));
     let open = Arc::new(AtomicUsize::new(0));
     thread::Builder::new()
@@ -391,6 +381,19 @@ mod tests {
         assert!(token.bytes().all(|byte| byte.is_ascii_hexdigit()));
         let other = Server::start(Limits::default());
         assert_ne!(other.serve("a.mp4", b"video"), path);
+    }
+
+    #[test]
+    fn a_token_is_16_bytes_from_the_system() {
+        let tokens: std::collections::HashSet<String> =
+            (0..1000).map(|_| new_token().unwrap()).collect();
+        assert_eq!(tokens.len(), 1000);
+        for token in &tokens {
+            assert_eq!(token.len(), 32);
+            assert!(token
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')));
+        }
     }
 
     #[test]
