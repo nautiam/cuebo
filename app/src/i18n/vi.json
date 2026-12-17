@@ -4,6 +4,7 @@
     "empty": "Thả file nhạc vào đây để thêm track",
     "new": "Track mới",
     "edit": "Sửa",
+    "editAll": "Sửa mọi track…",
     "nameLabel": "Tên track",
     "locate": "Chỉ lại file nhạc của {{name}}",
     "skipped_one": "Đã bỏ qua {{count}} file vì không phải file nhạc.",

@@ -128,6 +128,7 @@ test("no two actions share a key combination", () => {
     "toTrackEnd",
     "toggleShowMode",
     "toggleVideoWindow",
+    "editAllTracks",
   ]);
 });
 

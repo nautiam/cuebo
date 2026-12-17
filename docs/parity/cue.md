@@ -145,7 +145,7 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Hành vi | CuePoints | Cuebo | Trạng thái |
 |---|---|---|---|
 | Nhân đôi track | Bấm phải [tracks] | Nút trong hộp thoại track; chép cả cue | khác có chủ ý |
-| Edit All Tracks: đi lần lượt từng track | Có [tracks] | Nút track trước, track sau trong hộp thoại track | khác có chủ ý |
+| Edit All Tracks: đi lần lượt từng track | Có [tracks] | Có: lệnh **Edit All Tracks…** (menu dự án, và menu Track trên macOS) mở hộp thoại track ở track đầu, rồi nút track trước, track sau; không có phím. Mục ở menu dự án tắt khi chưa có track hay trong Show Mode; mục ở menu macOS lúc nào cũng bấm được, nhưng không làm gì khi chưa có track, khi Show Mode bật, hoặc khi đang mở một hộp thoại | giống |
 | Tới cuối track | Nút; phím không nêu [playback] | Nút, không có phím | giống |
 | Thay file nhạc của track | Cue giữ nguyên timecode [tracks] | Cue giữ nguyên khung nên giữ nguyên timecode; cue nằm sau cuối file mới vẫn còn và chỉ dời lùi được | giống |
 
