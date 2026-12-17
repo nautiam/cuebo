@@ -185,6 +185,8 @@ const exportRequest: AudioExportRequest = {
     frameRate: "30",
     offsetFrames: 0,
     ltcChannels: [],
+    mainGainDb: 0,
+    aux: [null, null],
   },
   layout: "ltcOnly",
   ltcLevelDbfs: -18,
@@ -364,6 +366,8 @@ const engineTrack = (id: string, patch: Partial<EngineTrack> = {}): EngineTrack 
   frameRate: "30",
   offsetFrames: 0,
   ltcChannels: [],
+  mainGainDb: 0,
+  aux: [null, null],
   ...patch,
 });
 

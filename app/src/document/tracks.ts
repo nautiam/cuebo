@@ -1,4 +1,4 @@
-import { type EndOfTrack, fileNameOf } from "../backend/port";
+import { type EndOfTrack, fileNameOf, type MediaSlot, MIN_SLOT_GAIN_DB } from "../backend/port";
 import {
   exactFps,
   floorDiv,
@@ -144,16 +144,23 @@ export function setVideoSlot(
   }));
 }
 
-function updateVideo(
+function updateSlot(
   doc: ProjectDocument,
   id: string,
-  slot: VideoSlot,
+  slot: MediaSlot,
   change: Partial<MediaRef>,
 ): ProjectDocument {
   const old = doc.tracks.find((track) => track.id === id)?.media[slot];
   if (!old) return doc;
   const next = { ...old, ...change };
-  if (next.offsetSeconds === old.offsetSeconds && next.hidden === old.hidden) return doc;
+  if (
+    next.offsetSeconds === old.offsetSeconds &&
+    next.hidden === old.hidden &&
+    next.gainDb === old.gainDb &&
+    next.muted === old.muted
+  ) {
+    return doc;
+  }
   return updateTrack(doc, id, (track) => ({ ...track, media: { ...track.media, [slot]: next } }));
 }
 
@@ -168,7 +175,7 @@ export function setVideoOffset(
     MAX_VIDEO_OFFSET_SECONDS,
     Math.max(-MAX_VIDEO_OFFSET_SECONDS, seconds),
   );
-  return updateVideo(doc, id, slot, { offsetSeconds });
+  return updateSlot(doc, id, slot, { offsetSeconds });
 }
 
 export function setVideoHidden(
@@ -177,7 +184,31 @@ export function setVideoHidden(
   slot: VideoSlot,
   hidden: boolean,
 ): ProjectDocument {
-  return updateVideo(doc, id, slot, { hidden });
+  return updateSlot(doc, id, slot, { hidden });
+}
+
+/** Clamped to MIN_SLOT_GAIN_DB..0 and put on the slider's half-decibel steps. */
+export function slotGain(db: number): number {
+  return Math.min(0, Math.max(MIN_SLOT_GAIN_DB, Math.round(db * 2) / 2));
+}
+
+export function setSlotGain(
+  doc: ProjectDocument,
+  id: string,
+  slot: MediaSlot,
+  db: number,
+): ProjectDocument {
+  if (!Number.isFinite(db)) return doc;
+  return updateSlot(doc, id, slot, { gainDb: slotGain(db) });
+}
+
+export function setSlotMuted(
+  doc: ProjectDocument,
+  id: string,
+  slot: VideoSlot,
+  muted: boolean,
+): ProjectDocument {
+  return updateSlot(doc, id, slot, { muted });
 }
 
 export function moveTrack(doc: ProjectDocument, id: string, toIndex: number): ProjectDocument {

@@ -28,11 +28,11 @@ import {
   type ProjectDocument,
   SEMICOLON_REFUSED,
   type Settings,
+  SLOT_EXTENSIONS,
   type SlotLevels,
   type Table,
   type TableWriteOptions,
   type TemplateType,
-  VIDEO_EXTENSIONS,
   type VideoSlot,
 } from "./port";
 
@@ -188,6 +188,8 @@ const engine: AudioPort = {
   onMeters: (handler) =>
     subscribe<{ slots: SlotLevels[] }>("meter://levels", ({ slots }) => handler(slots)),
   clearCache: () => call<number>("engine_clear_cache", {}),
+  // The shell command comes with plan 18 task 3.
+  setSlotMix: async () => {},
 };
 
 const projectFilter = () => [{ name: i18n.t("dialogs.projectFilter"), extensions: ["cuebo"] }];
@@ -315,10 +317,10 @@ export class TauriBackend implements Backend {
     return picked ?? [];
   }
 
-  pickVideoFile(): Promise<string | null> {
+  pickSlotFile(): Promise<string | null> {
     return open({
       multiple: false,
-      filters: [{ name: i18n.t("dialogs.videoFilter"), extensions: [...VIDEO_EXTENSIONS] }],
+      filters: [{ name: i18n.t("dialogs.slotFilter"), extensions: [...SLOT_EXTENSIONS] }],
     });
   }
 

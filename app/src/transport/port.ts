@@ -1,4 +1,4 @@
-import type { EndOfTrack, FrameRate, TransportDriver } from "../backend/port";
+import type { EndOfTrack, EngineAux, FrameRate, TransportDriver } from "../backend/port";
 
 /** How many next-track promises are kept: the engine may move on before it hears of a newer one. */
 export const MAX_PROMISED_TRACKS = 4;
@@ -30,6 +30,9 @@ export interface LoadedTrack {
   frameRate: FrameRate;
   offsetFrames: number;
   ltcChannels: number[];
+  /** The mix as it was when the track was read; later changes go by `setSlotMix`. */
+  mainGainDb: number;
+  aux: [EngineAux | null, EngineAux | null];
 }
 
 /** The playhead. The UI only talks to this; the audio engine will be one implementation. */

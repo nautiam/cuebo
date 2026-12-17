@@ -18,6 +18,8 @@ import {
   offsetAtRate,
   removeTrack,
   renameTrack,
+  setSlotGain,
+  setSlotMuted,
   setTrackColor,
   setTrackEndOfTrack,
   setTrackLtcChannels,
@@ -495,4 +497,20 @@ test("each video slot change is one undo step", () => {
   expect(useDocument.getState().dirty).toBe(false);
   act(() => useDocument.getState().redo());
   expect(aux1()?.absolutePath).toBe("/v.mp4");
+});
+
+test("a slot's volume sits on half decibels from −60 to 0, and an unchanged mix is no edit", () => {
+  const { doc } = projectWithTracks(2);
+  const id = doc.tracks[1]?.id ?? "";
+  const set = setVideoSlot(doc, id, "aux1", "/media/click.wav");
+  const gainOf = (next: ProjectDocument) => next.tracks[1]?.media.aux1?.gainDb;
+  expect(gainOf(setSlotGain(set, id, "aux1", -12.3))).toBe(-12.5);
+  expect(gainOf(setSlotGain(set, id, "aux1", -90))).toBe(-60);
+  expect(gainOf(setSlotGain(set, id, "aux1", 6))).toBe(0);
+  expect(setSlotGain(set, id, "aux1", Number.NaN)).toBe(set);
+  expect(setSlotGain(set, id, "aux1", 0)).toBe(set);
+  expect(setSlotGain(set, id, "aux2", -6)).toBe(set);
+  const muted = setSlotMuted(set, id, "aux1", true);
+  expect(muted.tracks[1]?.media.aux1?.muted).toBe(true);
+  expect(setSlotMuted(muted, id, "aux1", true)).toBe(muted);
 });

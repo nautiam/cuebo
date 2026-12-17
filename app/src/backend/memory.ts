@@ -16,6 +16,7 @@ import {
   type EngineTrack,
   type EngineTransportState,
   fileNameOf,
+  isVideoFile,
   joinPath,
   type LoopRange,
   LTC_SLOT_COUNT,
@@ -33,20 +34,16 @@ import {
   SEMICOLON_REFUSED,
   type Settings,
   type SlotLevels,
+  type SlotMix,
   type Table,
   type TableWriteOptions,
   type TemplateType,
   type TimecodeInStatus,
-  VIDEO_EXTENSIONS,
   type VideoSlot,
 } from "./port";
 
 const SLOTS: MediaSlot[] = ["main", "aux1", "aux2"];
 
-const isVideo = (path: string) =>
-  (VIDEO_EXTENSIONS as readonly string[]).includes(
-    path.slice(path.lastIndexOf(".") + 1).toLowerCase(),
-  );
 const SYNTHETIC_RATE = 48000;
 const SYNTHETIC_SECONDS = 60;
 const BUCKET_FRAMES = 256;
@@ -397,6 +394,10 @@ export class MemoryBackend implements Backend {
     this.analysisLog.push([path, [...excludeChannels]]);
     const seeded = this.media.get(path);
     if (isError(seeded)) throw seeded;
+    // A video is taken to have no sound unless the test seeds one.
+    if (!seeded && isVideoFile(path)) {
+      throw { code: "unsupportedMedia", message: `${path} has no audio` } satisfies BackendError;
+    }
     const analysis = seeded ?? syntheticAnalysis(path);
     // As the engine: with channels left out it does not look for LTC.
     const ltcHint = excludeChannels.length === 0 ? (this.ltcHints.get(path) ?? null) : null;
@@ -434,7 +435,7 @@ export class MemoryBackend implements Backend {
     return pick ? [pick] : [];
   }
 
-  async pickVideoFile(): Promise<string | null> {
+  async pickSlotFile(): Promise<string | null> {
     return this.nextPick();
   }
 
@@ -528,7 +529,7 @@ export class MemoryBackend implements Backend {
   }
 
   async serveVideo(trackId: string, slot: VideoSlot, path: string): Promise<string> {
-    if ((slot !== "aux1" && slot !== "aux2") || !isVideo(path) || this.missingMedia.has(path)) {
+    if ((slot !== "aux1" && slot !== "aux2") || !isVideoFile(path) || this.missingMedia.has(path)) {
       throw { code: "invalid", message: `${path} is not a video file` } satisfies BackendError;
     }
     this.videos.set(`${trackId}\n${slot}`, path);
@@ -755,6 +756,9 @@ export class MemoryAudio implements AudioPort {
   }
   setTracks(tracks: EngineTrack[]): void {
     this.sent.push(["tracks", tracks]);
+  }
+  async setSlotMix(mix: [SlotMix, SlotMix, SlotMix]): Promise<void> {
+    this.sent.push(["slotMix", structuredClone(mix)]);
   }
 
   /** Every `watchMeters` call, in order. */

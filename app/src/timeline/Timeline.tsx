@@ -320,6 +320,7 @@ function Waveform(props: WaveformProps) {
           track={track}
           sampleRate={sampleRate}
           lastSample={extent.lastSample}
+          pixelRatio={pixelRatio}
         />
       ) : null}
       {view ? (

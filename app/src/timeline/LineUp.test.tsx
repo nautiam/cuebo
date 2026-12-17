@@ -3,9 +3,10 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MemoryBackend } from "../backend/memory";
 import type { MediaRef, ProjectDocument, VideoSlot } from "../backend/port";
 import { useDocument } from "../document/store";
-import { boot } from "../services";
+import { boot, ServicesProvider } from "../services";
 import { useShowMode } from "../show/showMode";
 import { sampleProject } from "../test/app";
+import { useMixPreview } from "../transport/engineTracks";
 import { useLineUp } from "./lineUp";
 import { Timeline } from "./Timeline";
 
@@ -40,17 +41,24 @@ function video(path: string, offsetSeconds: number, hidden = false): MediaRef {
 }
 
 // One 60 s track at 48 kHz and 30 fps in an 800 px window: 3600 samples a pixel, 40 px for 3 s.
-async function showLanes(media: Partial<Record<VideoSlot, MediaRef>> = {}) {
+async function showLanes(
+  media: Partial<Record<VideoSlot, MediaRef>> = {},
+  backend = new MemoryBackend(),
+) {
   const doc: ProjectDocument = sampleProject(["/music/song.wav"]);
   const [track] = doc.tracks;
   if (track) track.media = { ...track.media, ...media };
-  await boot(new MemoryBackend(), "en");
+  const services = await boot(backend, "en");
   const onSeek = vi.fn();
   act(() => {
     useDocument.getState().reset(doc, true);
     useDocument.getState().selectTrack(doc.tracks[0]?.id ?? null);
   });
-  render(<Timeline positionSamples={0} onSeek={onSeek} />);
+  render(
+    <ServicesProvider value={services}>
+      <Timeline positionSamples={0} onSeek={onSeek} />
+    </ServicesProvider>,
+  );
   await screen.findByTestId("timeline-wave");
   return { onSeek, trackId: track?.id ?? "" };
 }
@@ -168,9 +176,9 @@ test("a drag on a bar neither seeks nor clears the cues chosen; the waveform sti
   expect(offset("aux1")).toBeCloseTo(4, 9);
 });
 
-test("a track with no video says so", async () => {
+test("a track with no Media 2 or 3 says so", async () => {
   await showLanes();
-  expect(screen.getByTestId("lineup-lanes").textContent).toBe("No video on this track");
+  expect(screen.getByTestId("lineup-lanes").textContent).toBe("No Media 2 or 3 on this track");
 });
 
 // Two tracks, each with a video on slot 1; the first is selected.
@@ -179,12 +187,16 @@ async function showTwo() {
   doc.tracks.forEach((track, index) => {
     track.media = { ...track.media, aux1: video(`/video/${index}.mp4`, 1) };
   });
-  await boot(new MemoryBackend(), "en");
+  const services = await boot(new MemoryBackend(), "en");
   act(() => {
     useDocument.getState().reset(doc, true);
     useDocument.getState().selectTrack(doc.tracks[0]?.id ?? null);
   });
-  const view = render(<Timeline positionSamples={0} onSeek={vi.fn()} />);
+  const view = render(
+    <ServicesProvider value={services}>
+      <Timeline positionSamples={0} onSeek={vi.fn()} />
+    </ServicesProvider>,
+  );
   await screen.findByTestId("timeline-wave");
   const offsets = () =>
     useDocument.getState().document.tracks.map((t) => t.media.aux1?.offsetSeconds);
@@ -265,4 +277,67 @@ test("a zoom during a drag keeps the scale the drag started with", async () => {
   fireEvent.pointerUp(window, { clientX: 140 });
   // 40 px at 3600 samples a pixel, as when the drag began: 3 s.
   expect(offset("aux1")).toBeCloseTo(4, 9);
+});
+
+const gain = (slot: VideoSlot) => useDocument.getState().document.tracks[0]?.media[slot]?.gainDb;
+const muted = (slot: VideoSlot) => useDocument.getState().document.tracks[0]?.media[slot]?.muted;
+
+test("dragging a slot's volume is heard as it goes and is one undo step on release", async () => {
+  await showLanes({ aux1: video("/media/click.wav", 0) });
+  const slider = screen.getByRole("slider", { name: "Volume of Media 2" });
+  fireEvent.pointerDown(slider);
+  fireEvent.change(slider, { target: { value: "-6" } });
+  fireEvent.change(slider, { target: { value: "-12" } });
+  expect(gain("aux1")).toBe(0);
+  expect(useMixPreview.getState().preview).toMatchObject({ slot: "aux1", gainDb: -12 });
+  expect(screen.getByText("−12 dB")).toBeTruthy();
+  fireEvent.pointerUp(slider);
+  expect(gain("aux1")).toBe(-12);
+  expect(useMixPreview.getState().preview).toBeNull();
+  act(() => useDocument.getState().undo());
+  expect(gain("aux1")).toBe(0);
+  expect(useDocument.getState().canUndo).toBe(false);
+});
+
+test("mute flips the slot's muted flag as one undo step", async () => {
+  await showLanes({ aux2: video("/media/click.wav", 0) });
+  const mute = screen.getByRole("button", { name: "Mute Media 3" });
+  expect(mute.getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(mute);
+  expect(muted("aux2")).toBe(true);
+  expect(mute.getAttribute("aria-pressed")).toBe("true");
+  act(() => useDocument.getState().undo());
+  expect(muted("aux2")).toBe(false);
+  expect(useDocument.getState().canUndo).toBe(false);
+});
+
+test("a slot with sound gets a waveform as long as its file; a video without sound keeps its bar", async () => {
+  await showLanes({ aux1: video("/media/click.wav", 3), aux2: video("/video/a.mp4", 0) });
+  expect(await screen.findByTestId("lineup-wave-aux1")).toBeTruthy();
+  expect(bar("aux1").dataset.audio).toBe("true");
+  // The memory backend makes a 60 s file of what it has not been told about.
+  expect(bar("aux1").dataset.unknown).toBeUndefined();
+  expect(px(bar("aux1"), "left")).toBeCloseTo(40, 3);
+  expect(screen.queryByTestId("lineup-wave-aux2")).toBeNull();
+  expect(bar("aux2").dataset.audio).toBeUndefined();
+});
+
+test("Show Mode locks the volume and mute, as it locks the offset", async () => {
+  await showLanes({ aux1: video("/media/click.wav", 0) });
+  act(() => useShowMode.setState({ on: true }));
+  const slider = screen.getByRole("slider", { name: "Volume of Media 2" }) as HTMLInputElement;
+  const mute = screen.getByRole("button", { name: "Mute Media 2" }) as HTMLButtonElement;
+  expect(slider.disabled).toBe(true);
+  expect(mute.disabled).toBe(true);
+});
+
+test("Show Mode turned on during a volume drag writes nothing", async () => {
+  await showLanes({ aux1: video("/media/click.wav", 0) });
+  const slider = screen.getByRole("slider", { name: "Volume of Media 2" });
+  fireEvent.change(slider, { target: { value: "-20" } });
+  act(() => useShowMode.setState({ on: true }));
+  expect(useMixPreview.getState().preview).toBeNull();
+  fireEvent.pointerUp(slider);
+  expect(gain("aux1")).toBe(0);
+  expect(useDocument.getState().canUndo).toBe(false);
 });

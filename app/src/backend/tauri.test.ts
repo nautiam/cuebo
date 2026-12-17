@@ -226,6 +226,18 @@ test("pickers filter by file type and turn a cancel into nothing chosen", async 
   });
   vi.mocked(open).mockResolvedValueOnce(null);
   expect(await backend.pickMediaFiles()).toEqual([]);
+
+  vi.mocked(open).mockResolvedValueOnce("/m/click.flac");
+  expect(await backend.pickSlotFile()).toBe("/m/click.flac");
+  expect(open).toHaveBeenLastCalledWith({
+    multiple: false,
+    filters: [
+      {
+        name: "Audio and video",
+        extensions: ["wav", "mp3", "flac", "m4a", "aac", "ogg", "mp4", "m4v", "webm", "mov"],
+      },
+    ],
+  });
 });
 
 test("dropped files reach the handler until it unsubscribes", async () => {
@@ -492,6 +504,8 @@ const engineTrack: EngineTrack = {
   frameRate: "29.97",
   offsetFrames: 107892,
   ltcChannels: [],
+  mainGainDb: 0,
+  aux: [null, null],
 };
 
 function audioPort(): AudioPort {

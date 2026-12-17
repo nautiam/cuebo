@@ -130,3 +130,13 @@ export function useTracksMedia(tracks: readonly Track[]): MediaState[] {
     return byPath[cacheKey(one.path, one.channels)] ?? LOADING;
   });
 }
+
+/** Media 2 and 3 are read whole: no LTC channel is left out of them. */
+export function useFileMedia(path: string | null): MediaState {
+  const state = useCache((cache) => (path ? cache.byPath[cacheKey(path, "")] : undefined));
+  useEffect(() => {
+    if (path) ensure(path, "");
+  }, [path]);
+  if (!path) return NONE;
+  return state ?? LOADING;
+}
