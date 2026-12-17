@@ -45,6 +45,10 @@ export function transportClock(
 }
 
 /** Moves the element one step towards where the music is; hands back the drift count. */
+/**
+ * Moves the element one step towards where the music is; hands back the drift count, and
+ * `idle` when the element was already where it should be and nothing was done.
+ */
 export function stepVideo(
   element: HTMLVideoElement,
   input: VideoClockInput,
@@ -52,15 +56,19 @@ export function stepVideo(
   offsetSeconds: number,
   trackSeconds: number,
   streak: number,
-): { streak: number; black: boolean } {
+): { streak: number; black: boolean; idle: boolean } {
   const duration = Number.isFinite(element.duration) ? element.duration : null;
   const target = videoTarget(input, nowMs, offsetSeconds, duration, trackSeconds);
   const step = correction(target, element.currentTime, element.paused, streak);
   if (step.seek !== undefined) element.currentTime = step.seek;
   if (step.play === true) void element.play().catch(() => {});
   if (step.play === false) element.pause();
-  return { streak: step.streak, black: target.kind === "black" };
+  const idle = step.seek === undefined && step.play === undefined;
+  return { streak: step.streak, black: target.kind === "black", idle };
 }
+
+/** While the music stands still and the picture is right, how often it is looked at again. */
+const STILL_CHECK_MS = 250;
 
 export interface VideoPictureProps {
   /** The address `serveVideo` gave back; null while there is none. */
@@ -94,26 +102,42 @@ export function VideoPicture(props: VideoPictureProps) {
   const clock = useRef(props.clock);
   clock.current = props.clock;
   const playable = url !== null && !missing;
+  // An element that failed is left alone until a new address comes.
+  const broken = url !== null && failed === url;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new address may play
   useEffect(() => setFailed(null), [url]);
 
   useEffect(() => {
     const video = element.current;
-    if (!video || !playable) return;
+    if (!video || !playable || broken) return;
     const length = trackSeconds ?? Number.POSITIVE_INFINITY;
     let streak = 0;
     let frame = 0;
+    // What the last full step saw: while the music stands still and the picture was right,
+    // a frame only compares the clock with it, so a seek or a Play is still met at once.
+    let seen: { status: string; position: number; at: number; idle: boolean } | null = null;
     const tick = () => {
       const now = Date.now();
-      const step = stepVideo(video, clock.current(), now, offsetSeconds, length, streak);
-      streak = step.streak;
-      setBlack(step.black);
+      const input = clock.current();
+      const still =
+        seen !== null &&
+        seen.idle &&
+        input.status !== "playing" &&
+        input.status === seen.status &&
+        input.positionSamples === seen.position &&
+        now - seen.at < STILL_CHECK_MS;
+      if (!still) {
+        const step = stepVideo(video, input, now, offsetSeconds, length, streak);
+        streak = step.streak;
+        seen = { status: input.status, position: input.positionSamples, at: now, idle: step.idle };
+        setBlack(step.black);
+      }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [playable, offsetSeconds, trackSeconds]);
+  }, [playable, broken, offsetSeconds, trackSeconds]);
 
   const problem = missing
     ? t("video.missing", { name })

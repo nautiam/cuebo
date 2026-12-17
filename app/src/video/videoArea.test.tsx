@@ -11,7 +11,7 @@ import {
 import { useDocument } from "../document/store";
 import { useUi } from "../panels/ui";
 import { useSession } from "../project/session";
-import { resetShowMode, setShowMode } from "../show/showMode";
+import { resetShowMode, setShowMode, useShowMode } from "../show/showMode";
 import { openApp, sampleProject } from "../test/app";
 
 class FakeResizeObserver {
@@ -275,8 +275,30 @@ test("each step moves the element to where the music is heard, and starts or sto
   const first = stepVideo(element, input, 1000, 2, 100, 0);
   expect(element.currentTime).toBe(8);
   expect(play).toHaveBeenCalled();
-  expect(first).toEqual({ streak: 0, black: false });
+  expect(first).toEqual({ streak: 0, black: false, idle: false });
   // Before the video's start: black, and it stops.
   const before = stepVideo(element, { ...input, positionSamples: 48000 }, 1000, 2, 100, 0);
   expect(before.black).toBe(true);
+});
+
+test("Done in Show Mode changes nothing and trusts no path", async () => {
+  const backend = new MemoryBackend();
+  backend.markMediaMissing("/m/gone.wav");
+  const app = await open(project([{ aux1: video("/v/one.mp4") }]), backend);
+  // The dialog can be open in Show Mode: turning it on closes dialogs, opening one after does not.
+  await act(() => setShowMode(true));
+  act(() => useUi.setState({ trackDialog: { kind: "edit", trackId: trackId(0) } }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Edit Track" }));
+  useSession.setState({ unverifiedPaths: ["/m/gone.wav", "/v/one.mp4"] });
+  backend.queuePick("/m/gone.wav");
+  // The music's file button is not locked; picking a path the project could not find, then Done.
+  const choose = dialog
+    .getAllByRole("button", { name: "Choose File…" })
+    .find((button) => !(button as HTMLButtonElement).disabled) as HTMLElement;
+  await app.user.click(choose);
+  const before = useDocument.getState().document;
+  await app.user.click(dialog.getByRole("button", { name: "Done" }));
+  expect(useDocument.getState().document).toBe(before);
+  expect(useSession.getState().unverifiedPaths).toEqual(["/m/gone.wav", "/v/one.mp4"]);
+  expect(useShowMode.getState().on).toBe(true);
 });
