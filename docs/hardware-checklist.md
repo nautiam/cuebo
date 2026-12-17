@@ -244,65 +244,84 @@ second computer or a phone that can send OSC for the commands.
 - [ ] **Unplug in the middle of a show, on each system.** Plan 22 must be in the build. On
   Linux (ALSA), Windows and macOS, use a USB audio device as slot 1, with LTC on a second
   device (slot 2) and MTC and Art-Net received. While playing, unplug the USB device, wait
-  10 seconds, and plug it back in. <!-- KH22 -->
+  10 seconds, and plug it back in.
+  Expected: playback stops where it was, with the LTC of slot 2, MTC and Art-Net; slot 1
+  says *Not connected · waiting for name* and the bottom bar *Audio device disconnected:
+  plays again when it is back*, in red, also in Show Mode; Cuebo does not switch to another
+  device. After the plug-back the device is opened by itself, without pressing anything,
+  and both lines go away; Play then plays on from where it stopped. Write down, for each
+  system, how long Cuebo took to see the device gone (at once, or after the 2 s watchdog),
+  what MTC and Art-Net did in that time, and whether the device has the same name after the
+  plug-back.
+- [ ] **Run on while unplugged** (plan 22 T2, not yet in the code). As above.
   Expected: the playhead does not stop; the LTC of slot 2, MTC and Art-Net run on without a
-  jump, and the cues send their OSC; slot 1 and the bottom bar say the device is not
-  connected; Cuebo does not switch to another device. After the plug-back the music comes
-  back by itself at the place the playhead has reached, with no click, without pressing
-  anything, and the line about the device goes away. Write down, for each system, how long
-  Cuebo took to see the device gone (at once, or after the 2 s watchdog), what MTC and
-  Art-Net did in that time, and whether the device has the same name after the plug-back.
+  jump, and the cues send their OSC; the bar says *Audio device disconnected: music is
+  silent, timecode runs on*. After the plug-back the music comes back by itself at the place
+  the playhead has reached, with no click. <!-- KH22 -->
 - [ ] **Unplug while stopped.** Unplug the USB device while stopped, plug it back in, then
   press Play.
   Expected: the device is opened by itself before Play; the music plays from where it was.
-  <!-- KH22 -->
+- [ ] **A device that will not open.** Choose a device for slot 1 and let another program
+  hold it on its own (a DAW in exclusive mode on Windows, or `aplay -D hw:…` on Linux).
+  Expected: slot 1 says *Could not open the device · Cuebo tries again every second* and the
+  bar *Cannot open the audio device: playing silently*; within about a second of closing
+  the other program, Cuebo opens the device and the lines go away.
 - [ ] **Two devices with the same name.** With two identical USB interfaces, unplug one and
   plug it into another port.
   Expected: after the plug-back, if the slot's own interface has a new suffix and is the only
   one of that name that no other slot uses, Cuebo takes it back; with two such, the slot
   stays not connected. Cuebo never takes an interface that another slot is using.
-  <!-- KH22 -->
 - [ ] **Twins on slot 1 and slot 2.** Put two identical USB interfaces on slot 1 and slot 2,
   play, and unplug the interface of slot 1; then plug it back in.
-  Expected: slot 1 stays not connected while it is out, and slot 2 is not touched: it keeps
-  its device, its channels and its LTC. After the plug-back slot 1 takes its own interface
-  back. <!-- KH22 -->
-- [ ] **Headphones with System default on Windows.** Choose **System default** for slot 1,
-  play, and plug headphones in (or switch an HDMI screen on) so that Windows changes its
-  default device. Do the same on macOS and Linux.
-  Expected: the show does not stop; the music moves to the new default device at once.
-  <!-- KH22 -->
+  Expected: playback stops; slot 1 stays not connected while it is out, and slot 2 is not
+  touched: it keeps its device and its channels. After the plug-back slot 1 takes its own
+  interface back.
+- [ ] **Windows: System default, then plug headphones in.** Choose **System default** for
+  slot 1, play, and plug headphones in (or switch an HDMI screen on) so that Windows changes
+  its default device. Do the same on macOS and Linux.
+  Expected: Cuebo opens the new default device at once; playback stops there, and Play
+  plays on from that place on the new device. Write down how long the change takes on each
+  system.
 - [ ] **Another sample rate while playing.** Change the device's sample rate in the Sound
-  control panel (Windows) or Audio MIDI Setup (macOS) while playing.
-  Expected: Cuebo opens the device again at the new rate and the show goes on; write down
-  what is heard. <!-- KH22 -->
+  control panel (Windows) or Audio MIDI Setup (macOS) while playing, on slot 1 and then on
+  the device of slot 2.
+  Expected: on slot 1, Cuebo opens the device again at once at the new rate; playback stops
+  there, and Play plays on at the right place. On slot 2 the music goes on and the LTC goes
+  on after a short gap. Write down what is heard.
 - [ ] **An Aggregate Device that loses a member (macOS).** Unplug one interface of an
   Aggregate Device used as slot 1.
-  Expected: write down what Cuebo shows and whether the music comes back after the
-  plug-back. <!-- KH22 -->
+  Expected: write down what Cuebo shows and whether the device is opened again after the
+  plug-back.
 - [ ] **Looking for devices does not disturb the sound.** With slot 3 on a device that is
   unplugged, play for 10 minutes on slots 1 and 2.
   Expected: no click or dropout on slots 1 and 2 while Cuebo looks for slot 3 every second.
-  <!-- KH22 -->
 - [ ] **Start without the device.** Quit Cuebo, unplug the device of slot 1, start Cuebo,
-  then plug it in.
-  Expected: slot 1 says it is not connected and Play runs by the silent clock; once plugged
-  in, the device is opened by itself. <!-- KH22 -->
-- [ ] **The LTC input.** With timecode in from an LTC input device, unplug it and plug it
-  back in.
+  press Play, then plug the device in, then press Pause.
+  Expected: slot 1 says *Not connected · waiting for name*; Play runs by the silent clock,
+  and the bar says *Audio device disconnected: music is silent, timecode runs on*. The
+  device is not opened while it plays; at Pause it is opened by itself and the lines go
+  away.
+- [ ] **The LTC input** (plan 22 T1c, not yet in the code). With timecode in from an LTC
+  input device, unplug it and plug it back in.
   Expected: Cuebo opens it again by itself and locks to the timecode again. <!-- KH22 -->
 - [ ] **Unplug in Chase.** In Chase with the sender running, unplug the device of slot 1 and
-  plug it back in.
-  Expected: Cuebo keeps following the sender; the music comes back by itself at the right
-  place. <!-- KH22 -->
-- [ ] **Plug back in at 44.1 kHz with a long track.** Set the USB device to 44.1 kHz and
-  load a track longer than 30 minutes. Unplug it while playing, plug it back in.
+  plug it back in; then stop the sender and start it again.
+  Expected: Cuebo keeps following the sender, in silence after the unplug; the device is not
+  opened while the chase plays, and is opened when the chase starts to play again. With
+  plan 22 T2 the music comes back by itself at the right place without stopping the sender
+  (not yet in the code). <!-- KH22 -->
+- [ ] **Plug back in at 44.1 kHz with a long track** (plan 22 T2, not yet in the code). Set
+  the USB device to 44.1 kHz and load a track longer than 30 minutes. Unplug it while
+  playing, plug it back in.
   Write down how long it takes before the music is heard again. Expected: the playhead runs
   on all the while, and the music comes back at the right place once the track is ready
   again. <!-- KH22 -->
-- [ ] **No device.** Disable or unplug every output device and start Cuebo.
-  Expected: the bottom bar says *No audio device: playing silently*; Play still moves the
-  playhead and the clock.
+- [ ] **No device.** Disable or unplug every output device, keep **System default** for slot
+  1, and start Cuebo; then plug a device in.
+  Expected: the bottom bar says *No audio device: playing silently*, and slot 1 *No audio
+  device · Cuebo opens one when it is plugged in*; Play still moves the playhead and the
+  clock. Once plugged in (on Linux, once the device is listed), the device is opened by
+  itself while stopped.
 
 ## Several audio devices
 
@@ -326,9 +345,9 @@ Use two real interfaces; a third one that records two channels is best for the m
   Expected: the music keeps playing; the bottom bar says *LTC device disconnected*, also in
   Show Mode; after the plug-back the LTC goes on at the right frame without pressing Play.
 - [ ] **Unplug the music device while playing, then plug it back in.**
-  Expected: the playhead runs on and the LTC of slots 2 and 3 goes on with it, by the
-  computer's clock; the music comes back by itself at the plug-back; Cuebo does not switch to
-  another device. <!-- KH22 -->
+  Expected: playback stops, and the LTC of slots 2 and 3 stops with it; Cuebo does not
+  switch to another device; at the plug-back the device is opened by itself, and Play plays
+  on with the LTC of slots 2 and 3 at the right frame.
 - [ ] **Two devices of the same model.** Use two identical USB interfaces.
   Expected: they have distinct names in the list and each keeps its own channels.
 - [ ] **Each system.** Repeat the checks above on Windows (WASAPI), on macOS, and on Linux with

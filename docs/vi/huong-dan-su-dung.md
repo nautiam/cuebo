@@ -340,9 +340,11 @@ Ctrl+Shift+, (Cmd+Shift+, trên Mac) mở Cài đặt ở đúng mục này.
   trước đó mà giờ không cắm vẫn nằm trong danh sách, ghi *tên (chưa kết nối)*. **Làm mới**
   đọc lại danh sách, khi bạn cắm thiết bị trong lúc Cài đặt đang mở. Cuebo tự mở thiết bị bạn
   đã chọn khi nó được cắm vào, không cần **Làm mới** (xem
-  [Khi thiết bị âm thanh mất](#khi-thiết-bị-âm-thanh-mất)). <!-- KH22 -->
+  [Khi thiết bị âm thanh mất](#khi-thiết-bị-âm-thanh-mất)).
 - Dòng bên dưới cho biết đang dùng thiết bị nào: *Đang dùng: tên, N kênh, tần số Hz*, hoặc
-  vì sao không có.
+  vì sao không có: *Chưa kết nối · đang chờ tên*, *Không mở được thiết bị · Cuebo thử lại mỗi
+  giây*, hay *Không có thiết bị âm thanh · Cuebo mở thiết bị khi được cắm vào*. Trỏ vào thì
+  hiện lý do.
 - **Các kênh:** mỗi kênh của thiết bị đang dùng một dòng, **Kênh 1**, **Kênh 2**…, mỗi dòng
   chọn một trong **Tắt**, **Nhạc Track kênh trái**, **Nhạc Track kênh phải**,
   **Nhạc Track mono** hoặc **LTC**. Các dòng này chỉ có khi đang dùng một thiết bị, và
@@ -389,16 +391,16 @@ Dòng dưới mỗi khe cho biết khe đang làm gì:
 |---|---|---|
 | *Không có thiết bị* | Khe chưa chọn thiết bị. | Chọn một thiết bị ở **Thiết bị khe n**. |
 | *Đã kết nối · N kênh ra* | Thiết bị đang mở và phát LTC ở các kênh **LTC**. | Không cần làm gì. |
-| *Chưa kết nối · lần cuối thấy với N kênh* | Thiết bị đã chạy rồi biến mất. Cuebo thử mở lại mỗi giây. Các kênh bạn đặt vẫn được giữ. | Cắm lại thiết bị, hoặc tự chọn thiết bị khác. Cuebo không bao giờ tự chọn thiết bị khác thay bạn. |
+| *Chưa kết nối · lần cuối thấy với N kênh* | Thiết bị đã chạy rồi biến mất. Cuebo tìm tên nó mỗi giây và mở nó khi nó trở lại. Các kênh bạn đặt vẫn được giữ. | Cắm lại thiết bị, hoặc tự chọn thiết bị khác. Cuebo không bao giờ tự chọn thiết bị khác thay bạn. |
 | *Chưa kết nối* | Như trên, nhưng không có số kênh để hiện. | Như trên. |
 | *Không mở được thiết bị · Cuebo thử lại mỗi giây* | Thiết bị đã được chọn nhưng Cuebo không mở được, ví dụ vì chương trình khác đang giữ nó hoặc nó không nhận cấu hình. Cuebo thử mở lại mỗi giây. Các kênh bạn đặt vẫn được giữ. | Đóng chương trình khác, hoặc tự chọn thiết bị khác. Cuebo không bao giờ tự chọn thiết bị khác thay bạn. |
 | *Cùng thiết bị với khe 1: đặt LTC trên các kênh của nó* | Bạn chọn đúng thiết bị của khe 1. Cuebo mở nó một lần và không mở lần thứ hai. | Đặt **LTC** ở một kênh của khe 1, hoặc chọn thiết bị khác. |
 
 Khe đang tắt không hiện dòng nào, trừ *Không có thiết bị* khi chưa chọn. Bên trong Cuebo,
 một khe ở một trong các trạng thái *off* (tắt), *running* (đang chạy), *lost* (mất),
-*failed* (lỗi) và *sameAsMusic* (trùng thiết bị nhạc). Màn hình có
-dòng riêng cho *lost* (*Chưa kết nối…*) và cho *failed* (*Không mở được thiết bị…*). Ở cả hai, Cuebo thử lại mỗi giây. Thanh dưới
-báo *Thiết bị LTC đã ngắt* cho cả hai (xem dưới).
+*failed* (lỗi) và *sameAsMusic* (trùng thiết bị nhạc). Màn hình có dòng riêng cho *lost*
+(*Chưa kết nối…*) và cho *failed* (*Không mở được thiết bị…*). Ở cả hai, Cuebo xem lại mỗi
+giây. Thanh dưới báo *Thiết bị LTC đã ngắt* cho cả hai (xem dưới).
 
 Cuebo làm gì khi thiết bị của một khe mất giữa buổi diễn: xem
 [Khi thiết bị âm thanh mất](#khi-thiết-bị-âm-thanh-mất).
@@ -427,30 +429,53 @@ phát, như trước.
 
 *Chưa thử trên máy thật.*
 
-Một interface USB bị rút dây hay mất nguồn thì biến mất khỏi hệ điều hành. Cuebo giữ show chạy
-tiếp và nhận lại thiết bị ngay khi nó trở lại.
+Một interface USB bị rút dây hay mất nguồn thì biến mất khỏi hệ điều hành. Cuebo dừng phát
+khi thiết bị của khe 1 mất, và tự nhận lại thiết bị ngay khi nó trở lại.
 
-- **Mất khe 1 khi đang phát:** kim phát không dừng. Nó chạy tiếp theo đồng hồ của máy tính,
-  và timecode (LTC ở các khe còn lại, MTC, Art-Net), các cue cùng thông điệp OSC của chúng
-  cũng vậy. Chỉ nhạc của khe 1 im. Khe 1 báo thiết bị chưa kết nối, và thanh dưới cùng cũng
-  báo, cả trong Show Mode. <!-- KH22 -->
+- **Mất khe 1 khi đang phát:** phát dừng ở chỗ đang tới, như khi bấm Tạm dừng, và timecode
+  (LTC, MTC, Art-Net) dừng theo. Dưới **Thiết bị ra**, khe 1 ghi *Chưa kết nối · đang chờ
+  tên*, và thanh dưới cùng chuyển đỏ với *Thiết bị âm thanh đã ngắt: phát lại khi thiết bị
+  trở lại*, cả trong Show Mode. Thiết bị ngừng chạy mà vẫn còn trong danh sách thì ghi
+  *Không mở được thiết bị · Cuebo thử lại mỗi giây*, và thanh dưới ghi *Thiết bị âm thanh đã
+  ngắt: đã tạm dừng*. Trỏ vào dòng nào cũng hiện lý do.
 - **Thiết bị khe 1 trở lại:** cắm lại đúng thiết bị đó và Cuebo tự mở nó, không cần bấm gì,
-  dù đang phát hay đang dừng. Khi đang phát, nhạc vào lại đúng chỗ kim phát đã tới, với một
-  fade-in 5 ms để không nghe tiếng bụp. <!-- KH22 -->
+  ở đúng chỗ kim phát đã dừng. Cuebo không tự phát tiếp: hãy bấm Phát. Chữ *phát lại khi
+  thiết bị trở lại* trên thanh dưới nghĩa là khi đó bấm Phát sẽ phát ra thiết bị.
+- **Về sau, mất khe 1 khi đang phát sẽ không dừng show** (chưa có trong code): kim phát sẽ
+  chạy tiếp theo đồng hồ của máy tính, và timecode (LTC ở các khe còn lại, MTC, Art-Net), các
+  cue cùng thông điệp OSC của chúng cũng vậy; chỉ nhạc của khe 1 im, và thanh dưới ghi *Thiết
+  bị âm thanh đã ngắt: nhạc đang im lặng, timecode vẫn chạy*. Cắm lại thì nhạc vào lại đúng
+  chỗ kim phát đã tới, với một fade-in 5 ms để không nghe tiếng bụp. <!-- KH22 -->
 - **Mất khe 2 hay 3:** nhạc vẫn phát. Thanh dưới chuyển đỏ với dòng *Thiết bị LTC đã ngắt*,
   cả trong Show Mode. Khi cắm lại đúng thiết bị đó, Cuebo tự mở lại, và LTC đi tiếp đúng
   khung của chỗ nhạc đang phát, không cần bấm Play. Nếu không trở lại, hãy kiểm tra dây và
   dòng dưới khe.
-- **Mất thiết bị của timecode vào:** Cuebo cũng tự mở lại đầu vào LTC khi thiết bị được cắm
-  lại (xem [Chạy theo timecode từ máy khác](#chạy-theo-timecode-từ-máy-khác)). <!-- KH22 -->
-- **Khi thiết bị trở lại,** dòng báo mất thiết bị tự tắt. Không có thông báo đã kết nối lại;
-  Cuebo ghi việc đó vào log. <!-- KH22 -->
-- **Mở Cuebo khi chưa cắm thiết bị:** nếu thiết bị lưu trong cài đặt chưa được cắm, khe 1
-  báo chưa kết nối, và Phát vẫn chạy kim phát và timecode, trong im lặng; cắm vào thì Cuebo
-  tự mở nó. <!-- KH22 -->
+- **Mất thiết bị của timecode vào** (chưa có trong code): Cuebo cũng sẽ tự mở lại đầu vào LTC
+  khi thiết bị được cắm lại (xem
+  [Chạy theo timecode từ máy khác](#chạy-theo-timecode-từ-máy-khác)). <!-- KH22 -->
+- **Khi thiết bị trở lại,** dòng báo mất thiết bị tự tắt. Không có thông báo đã kết nối lại.
+- **Mỗi lần đổi trạng thái một dòng log** (chưa có trong code): Cuebo sẽ ghi vào log khi một
+  thiết bị mất và khi nó trở lại. <!-- KH22 -->
+- **Mở Cuebo khi chưa cắm thiết bị:** nếu thiết bị lưu trong cài đặt chưa được cắm, khe 1 ghi
+  *Chưa kết nối · đang chờ tên*, và Phát vẫn chạy kim phát và timecode, trong im lặng; khi đó
+  thanh dưới ghi *Thiết bị âm thanh đã ngắt: nhạc đang im lặng, timecode vẫn chạy* lúc đang
+  phát, và *Thiết bị âm thanh đã ngắt: phát lại khi thiết bị trở lại* lúc đang dừng. Cắm
+  thiết bị vào thì Cuebo mở nó, ngay nếu đang dừng. Trong lúc đang phát im lặng, Cuebo giữ
+  thiết bị đã tìm thấy và mở nó khi bạn dừng.
+- **Mở Cuebo khi không có thiết bị nào, với Mặc định của hệ điều hành:** khe 1 ghi *Không có
+  thiết bị âm thanh · Cuebo mở thiết bị khi được cắm vào*, và thanh dưới ghi *Không có thiết
+  bị âm thanh: đang phát im lặng*. Cắm một thiết bị vào thì Cuebo mở thiết bị mặc định: trên
+  Windows và macOS khi hệ điều hành lại có thiết bị mặc định, trên Linux khi danh sách thiết
+  bị đổi. Có thiết bị trong danh sách mà thiết bị mặc định không mở được thì khe 1 ghi
+  *Không mở được thiết bị · Cuebo thử lại mỗi giây* và thanh dưới ghi *Không mở được thiết
+  bị âm thanh: đang phát im lặng*; Cuebo thử lại mỗi giây trên Windows và macOS, còn trên
+  Linux thì mỗi lần danh sách thiết bị đổi.
 - **Mặc định của hệ điều hành:** khi khe 1 chọn **Mặc định của hệ điều hành**, thiết bị mặc
-  định của hệ điều hành đổi (cắm tai nghe, bật màn HDMI) thì Cuebo theo thiết bị mặc định mới
-  ngay, trên Windows, macOS và Linux. Show không dừng. <!-- KH22 -->
+  định của hệ điều hành đổi (cắm tai nghe, bật màn HDMI) thì Cuebo mở thiết bị mặc định mới
+  ngay, không chờ lượt dò kế. Phát dừng ở lúc đó, như khi mất thiết bị: bấm Phát để chạy
+  tiếp. Thiết bị bị đổi tần số mẫu trong lúc đang dùng cũng được mở lại ngay như vậy, ở khe 1
+  hay ở khe 2, 3 (ở đó nhạc vẫn phát). Thiết bị bị đặt lại lần nữa trong vòng một giây thì
+  được coi là mất và được dò lại, nên Cuebo mở nó nhiều nhất khoảng mỗi giây một lần.
 - **Ngoài trường hợp đó, Cuebo không bao giờ tự đổi sang thiết bị khác,** và không bao giờ
   đổi cài đặt vì một thiết bị mất: thiết bị đã chọn và các kênh đặt cho nó vẫn được giữ.
 
@@ -459,8 +484,8 @@ thiết bị mỗi giây một lần, trên một luồng riêng, và chỉ đ�
 thiếu thiết bị. Thiết bị được tìm theo đúng tên trước. Hai thiết bị trùng tên được phân biệt
 bằng một hậu tố, và hậu tố có thể đổi khi cắm lại; khi đó Cuebo nhận thiết bị có cùng tên
 không kèm hậu tố nếu chỉ có đúng một thiết bị như vậy, trừ khi khe khác đang dùng thiết bị
-đó, còn có hai thì vẫn báo chưa kết nối.
-<!-- KH22 -->
+đó hay Cuebo đang giữ nó cho khe khác, còn có hai thì vẫn báo chưa kết nối. Thiết bị có
+trong danh sách mà không mở được thì được thử lại mỗi giây một lần.
 
 ### Cách khác: một thiết bị do hệ điều hành ghép
 
@@ -576,13 +601,15 @@ Cách đọc:
 - **Tạm dừng:** LTC im; MTC và Art-Net gửi vị trí thêm một lần rồi ngừng.
 - **Dời kim phát:** LTC bắt đầu lại ở biên khung kế tiếp; MTC gửi một gói full-frame mang vị
   trí mới.
-- **Rút thiết bị âm thanh khi đang phát:** kim phát chạy tiếp, MTC, Art-Net và LTC của khe 2,
-  3 cũng vậy; nhạc và LTC trên thiết bị bị rút thì im, thanh dưới cùng báo thiết bị chưa kết
-  nối. Cắm lại thì nhạc tự vào lại (xem
-  [Khi thiết bị âm thanh mất](#khi-thiết-bị-âm-thanh-mất)). <!-- KH22 -->
+- **Rút thiết bị âm thanh của khe 1 khi đang phát:** phát dừng, cùng với timecode, và thanh
+  dưới cùng ghi *Thiết bị âm thanh đã ngắt: phát lại khi thiết bị trở lại*. Cắm lại thì Cuebo
+  tự mở nó; bấm Phát để chạy tiếp (xem
+  [Khi thiết bị âm thanh mất](#khi-thiết-bị-âm-thanh-mất)).
 - **Không mở được thiết bị âm thanh:** thanh dưới ghi *Không mở được thiết bị âm thanh:
-  đang phát im lặng*, và kim phát cùng timecode chạy trong im lặng. Cuebo thử lại mỗi giây.
-  <!-- KH22 --> <!-- T4 -->
+  đang phát im lặng*, khe 1 ghi *Không mở được thiết bị · Cuebo thử lại mỗi giây*, và kim
+  phát cùng timecode chạy trong im lặng. Khi thiết bị còn trong danh sách, Cuebo thử mở nó
+  mỗi giây một lần, và mở được là mở ngay; khi đó dòng báo tắt. Thiết bị không còn trong
+  danh sách thì là *Chưa kết nối*, và được mở khi nó trở lại.
 - **Không phát được nhạc của một track:** thanh dưới ghi *Không phát được file nhạc của track
   này*.
 - **Khi đang phát, máy không tự ngủ.**
@@ -676,7 +703,7 @@ nguồn gửi, bớt offset của track. Kim chỉ di chuyển khi có tín hi�
 - Nguồn dừng có chủ ý (thông điệp full-frame của MIDI Timecode, hay timecode đứng yên 2
   khung) thì Cuebo dừng ngay, không chạy đà.
 - Cuebo không bao giờ tự chuyển sang nguồn hay thiết bị khác. Khi **Thiết bị vào** của LTC
-  bị rút rồi cắm lại, Cuebo tự mở lại nó và nghe tiếp. <!-- KH22 -->
+  bị rút rồi cắm lại, Cuebo sẽ tự mở lại nó và nghe tiếp (chưa có trong code). <!-- KH22 -->
 
 Chạy đà kéo dài **10 khung**. Ô **Chạy đà (khung)** trong cùng nhóm chỉnh từ 0 đến 250
 khung.

@@ -10,20 +10,30 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 **An audio device that goes away and comes back** (2026-12-18)
 
-- When the device of slot 1 goes away while playing, the playhead runs on by the computer's
-  clock, with the timecode (LTC on the other slots, MTC, Art-Net), the cues and OSC; only
-  the music of slot 1 is silent, and slot 1 says it is not connected. Plugged in again, the
-  device is opened by itself, and the music comes back at the right place with a fade-in of
-  5 ms. Before, playback paused and Play had to be pressed. <!-- KH22 -->
-- Every slot, and the LTC input of timecode in, is opened again by itself when its device is
-  back, playing or stopped, with no button to press. Cuebo looks once a second, on a thread
-  of its own, only while a device is missing, by name: the exact name first, then the name
-  without its suffix when only one device has it.
+- When the device of slot 1 goes away while playing, playback still pauses, and the bottom
+  bar says *Audio device disconnected: plays again when it is back*; under **Output
+  device**, slot 1 says *Not connected · waiting for name*. Plugged in again, the device is
+  opened by itself at the place where it stopped; press Play to go on. Before, Play had to be
+  pressed to open the device again.
+- Later (not yet in the code), the playhead will run on by the computer's clock while slot 1
+  is lost, with the timecode (LTC on the other slots, MTC, Art-Net), the cues and OSC; only
+  the music of slot 1 will be silent, and it will come back at the right place with a
+  fade-in of 5 ms. <!-- KH22 -->
+- Every slot is opened again by itself when its device is back, with no button to press.
+  Cuebo looks once a second, on a thread of its own, only while a device is missing, by
+  name: the exact name first, then the name without its suffix when only one device has it
+  and no other slot uses or waits for it. A device that is listed but will not open is
+  tried once a second (*Could not open the device · Cuebo tries again every second*).
+- The LTC input of timecode in will be opened again by itself too (not yet in the code).
+  <!-- KH22 -->
 - With **System default**, a change of the system's default device (headphones, an HDMI
-  screen) is followed at once on every system; Windows no longer stops the show.
-- Started with the saved device not plugged in, Cuebo says it is not connected, plays by its
-  silent clock, and opens the device when it is plugged in. A lost device never changes the
-  settings, and there is no message when it is back; it is written in the log.
+  screen), or a new sample rate on the device in use, opens the device again at once;
+  playback pauses there.
+- Started with the saved device not plugged in, slot 1 says it is not connected, Play runs
+  by the silent clock, and the device is opened when it is plugged in, once the transport
+  stops. Started with no device at all on **System default**, slot 1 says *No audio device ·
+  Cuebo opens one when it is plugged in*. A lost device never changes the settings, and
+  there is no message when it is back.
 
 **OSC volume, label, system, save and status** (2026-12-17)
 
