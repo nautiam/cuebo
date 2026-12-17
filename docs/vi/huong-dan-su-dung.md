@@ -757,9 +757,6 @@ Bật hay tắt bằng **Công cụ > Bật Notes Overlay**: nút hình cờ lê
 menu dự án. Mục này có dấu chọn khi overlay đang bật. Nó dùng được cả trong Show Mode, vì chỉ
 đổi cái được hiện.
 
-> **Có trong kế hoạch 13.** Phần cài đặt và mục menu đã có trong ứng dụng. Vùng video để vẽ
-> overlay lên thì chưa (xem dưới).
-
 **Cài đặt > Video**, nhóm **Notes Overlay**:
 
 | Cài đặt | Lúc đầu | Việc nó làm |
@@ -778,15 +775,16 @@ video. Show Mode khóa mục này.
 
 ### Khe video của track
 
-> **Dự kiến (kế hoạch 13), chưa có trong ứng dụng.** Phần này viết theo kế hoạch và có thể
-> đổi.
+Hộp track có thêm hai nhóm, **Video 1** và **Video 2**. Mỗi nhóm có:
 
-Hộp track có thêm hai dòng, **Video 1** và **Video 2**. Mỗi dòng có:
+- **Chọn file…** để chọn file video, và **Bỏ**;
+- **Offset (giây)**, từ −3600 tới 3600, ví dụ `-2.5`: offset dương cho video bắt đầu muộn hơn
+  nhạc, offset âm cho nó bắt đầu sớm hơn, từ giữa file. Số quá một giờ bị giữ ở 3600 hay
+  −3600; chữ không phải số làm ô chuyển đỏ và **Xong** chờ tới khi sửa đúng;
+- **Hiện**: tắt đi thì khe vẫn nằm trong dự án nhưng không được hiện.
 
-- **Chọn file…**, để chọn file video;
-- **offset** tính bằng giây, từ −3600 tới 3600: offset dương cho video bắt đầu muộn hơn nhạc,
-  offset âm cho nó bắt đầu sớm hơn, từ giữa file;
-- một nút ẩn hay hiện khe, và một nút bỏ file.
+Như các ô khác của hộp, chúng áp dụng khi bạn bấm **Xong**, gộp thành một bước undo. Show Mode
+khóa chúng.
 
 So với nhạc:
 
@@ -795,19 +793,20 @@ So với nhạc:
 - video ngắn hơn nhạc thì giữ khung cuối;
 - video dài hơn nhạc thì dừng ở khung lúc nhạc hết.
 
-Video không tìm thấy khi mở dự án vào cùng danh sách với nhạc bị thiếu, và **Chỉ file…** tìm
-lại nó. Video, offset và việc khe có ẩn hay không được lưu trong dự án (phiên bản 6 của
+Video không tìm thấy khi mở dự án có cùng dấu cảnh báo như nhạc bị thiếu trong danh sách
+track, với nhãn *Tìm lại các file bị thiếu của …*. Hộp mở ra ghi từng video bị thiếu kèm nút
+**Chỉ file Video 1…** hay **Chỉ file Video 2…**; offset và ô **Hiện** của khe giữ nguyên. Trước
+đó Cuebo không đọc đường dẫn cũ, và vùng video báo *Không tìm thấy file video*. Video, offset
+và việc khe có hiện hay không được lưu trong dự án (phiên bản 6 của
 [file dự án](../project-file-format.md), tiếng Anh).
 
 ### File Cuebo phát được
-
-> **Dự kiến (kế hoạch 13), chưa có trong ứng dụng.**
 
 Cuebo nhận file `mp4`, `m4v`, `webm` và `mov`. File có phát được hay không tùy codec của
 webview trong hệ điều hành, không tùy Cuebo: Windows dùng WebView2, macOS dùng WebKit, Linux
 dùng WebKitGTK. Tiếng của video luôn tắt: cái bạn nghe chỉ là nhạc của track.
 
-Khi một file không phát được, vùng video báo *Cannot play this video* kèm tên file. Nhạc, LTC,
+Khi một file không phát được, vùng video báo *Không phát được video này:* kèm tên file. Nhạc, LTC,
 MIDI Timecode, Art-Net và OSC vẫn chạy như cũ.
 
 **Linux** phát video qua GStreamer. Trên Ubuntu 24.04, cài thêm hai gói:
@@ -822,14 +821,15 @@ cho tới khi được thử.
 
 ### Vùng video
 
-> **Dự kiến (kế hoạch 13), chưa có trong ứng dụng.**
-
 Khi track đang chọn có video đang hiện, vùng dưới dạng sóng hiện video đó: **Video 1**, hoặc
 **Video 2** khi Video 1 bị ẩn hay trống. Cue kế và đếm ngược thu lại thành một dải dưới khung
-hình. Track không có video thì vùng này giữ như hôm nay.
+hình, và Notes Overlay được vẽ đè lên hình. Track không có video thì vùng này giữ như cũ, với
+thông tin track hay Timeline Breakdown.
 
-Khi đang phát, video chạy theo kim phát, lệch không quá một khung (40 ms ở 25 fps). Sau khi
-tua, đổi track hay nhảy trong lúc chạy theo timecode, video tới đúng hình trong nửa giây.
+Cuebo nhắm giữ video lệch nhạc không quá một khung (40 ms ở 25 fps) khi đang phát, và tới đúng
+hình trong nửa giây sau khi tua, đổi track hay nhảy trong lúc chạy theo timecode. Nó chỉ dời
+hình khi lệch quá 80 ms, hoặc lệch từ 40 tới 80 ms nhiều lần liền, để video đang chạy đều không
+bị dừng vô cớ. Việc này chưa được đo trên máy thật.
 
 ### Cửa sổ video
 
@@ -848,8 +848,6 @@ tắt (lúc đầu không có phím). Chỉ có một cửa sổ video.
 - Thoát Cuebo thì nó đóng theo. Đóng cửa sổ chính khi đang phát vẫn hỏi trước, như cũ.
 
 ### Đo độ lệch giữa video và nhạc
-
-> **Dự kiến (kế hoạch 13), chưa có trong ứng dụng.**
 
 Làm một track thử có tiếng click ngắn trong nhạc và một chớp sáng trong video ở cùng thời điểm,
 và đặt một cue ở đó. Phát nó, rồi quay màn hình cùng lúc với âm thanh (phần mềm quay màn hình có

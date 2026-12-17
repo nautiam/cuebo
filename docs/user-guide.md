@@ -790,9 +790,6 @@ Turn it on or off with **Tools > Enable Note Overlay**: the wrench button at the
 track list, next to the project menu. The item has a tick while the overlay is on. It works in
 Show Mode too, since it only changes what is shown.
 
-> **Planned (plan 13).** The settings and the menu item are in the app. The video area the
-> overlay is drawn on is not yet (see below).
-
 **Settings > Video**, group **Notes Overlay**:
 
 | Setting | At first | What it does |
@@ -811,14 +808,17 @@ keeps where the video window was. Show Mode locks the section.
 
 ### Video slots on a track
 
-> **Planned (plan 13), not in the app yet.** This part follows the plan and may change.
+The track dialog has two more groups, **Video 1** and **Video 2**. Each has:
 
-The track dialog has two more rows, **Video 1** and **Video 2**. Each has:
+- **Choose File…**, for a video file, and **Remove**;
+- **Offset (seconds)**, from −3600 to 3600, such as `-2.5`: a positive offset starts the video
+  later than the music, a negative one starts it earlier, inside the file. A number past an
+  hour is held at 3600 or −3600; a text that is not a number turns the field red and **Done**
+  waits for a good one;
+- **Show**: with it off, the slot is kept in the project but not shown.
 
-- **Choose File…**, for a video file;
-- an **offset** in seconds, from −3600 to 3600: a positive offset starts the video later than
-  the music, a negative one starts it earlier, inside the file;
-- a button to hide or show the slot, and one to remove the file.
+Like the other fields of the dialog, they apply when you press **Done**, as one undo step.
+Show Mode locks them.
 
 Against the music:
 
@@ -828,19 +828,20 @@ Against the music:
 - a video shorter than the music holds its last frame;
 - a video longer than the music stops at the frame where the music ends.
 
-A video that is not found when the project opens goes into the same list as missing music,
-and **Locate File…** finds it again. The video, its offset and whether it is hidden are saved
-in the project (version 6 of the [project file](project-file-format.md)).
+A video that is not found when the project opens gets the same warning as missing music in
+the track list, with the label *Locate the missing files for …*. The dialog it opens names each
+missing video with **Locate Video 1…** or **Locate Video 2…**; the offset and **Show** of the
+slot stay as they were. Until then Cuebo does not read the old path, and the video area says
+*Video file not found*. The video, its offset and whether it is shown are saved in the project
+(version 6 of the [project file](project-file-format.md)).
 
 ### Files Cuebo plays
-
-> **Planned (plan 13), not in the app yet.**
 
 Cuebo takes `mp4`, `m4v`, `webm` and `mov` files. Whether a file plays depends on the codecs
 of the system's web view, not on Cuebo: Windows uses WebView2, macOS WebKit, Linux WebKitGTK.
 The sound of a video is always off: what you hear comes only from the music of the track.
 
-When a file cannot be played, the video area says *Cannot play this video* with the name of
+When a file cannot be played, the video area says *Cannot play this video:* and the name of
 the file. The music, LTC, MIDI Timecode, Art-Net and OSC go on as before.
 
 **Linux** plays video through GStreamer. On Ubuntu 24.04 install two more packages:
@@ -855,14 +856,16 @@ packages are enough is an assumption until it has been tried.
 
 ### The video area
 
-> **Planned (plan 13), not in the app yet.**
-
 When the selected track has a video that is shown, the area below the waveform shows it:
 **Video 1**, or **Video 2** when Video 1 is hidden or empty. The next cue and its countdown
-become a strip under the picture. A track without a video keeps the area as it is today.
+become a strip under the picture, and the Notes Overlay is drawn over it. A track without a
+video keeps the area as it was, with the track details or the Timeline Breakdown.
 
-The video follows the playhead within one frame (40 ms at 25 fps) while playing. After a seek,
-a change of track or a jump while chasing, it reaches the right picture within half a second.
+Cuebo aims to keep the video within one frame of the music (40 ms at 25 fps) while playing,
+and to reach the right picture within half a second after a seek, a change of track or a jump
+while chasing. It moves the picture only when it is more than 80 ms off, or between 40 and
+80 ms off several times in a row, so that a steady video is not stopped for nothing. This has
+not yet been measured on real hardware.
 
 ### The video window
 
@@ -882,8 +885,6 @@ Shortcuts (it has none at first). There is one video window.
 - Quitting Cuebo closes it. Closing the main window while playing asks first, as before.
 
 ### Measuring how far the video is from the music
-
-> **Planned (plan 13), not in the app yet.**
 
 Make a test track whose music has a short click and whose video has a flash at the same time,
 and put a cue there. Play it, and record the screen together with the sound (a screen recorder

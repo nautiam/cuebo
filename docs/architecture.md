@@ -253,6 +253,15 @@ and is moved to follow the position the engine reports. In the code today:
   80 ms, and never under 40 ms.
 - `app/src/video/NotesOverlay.tsx`, the note of the cue just passed, and Settings > Video
   (`video` in the settings file).
+- `app/src/video/sources.ts`, `useVideoServing`: asks the backend to serve the file of every
+  video slot of the open project (`serveVideo`), and stops serving a slot whose file is
+  removed (`unserveVideo`). A path that was not found when the project opened is never
+  handed over. Opening a project clears the table, as the shell forgets its own then. The page
+  only plays the address `serveVideo` gives back.
+- `app/src/video/VideoView.tsx`: one `<video muted playsInline>` per shown slot. On every
+  animation frame it reads the transport, asks `videoTarget` and `correction`, and seeks,
+  plays or pauses the element. Until the transport carries `heardAtMs` it passes `null`, and
+  the clock counts from the moment of reading.
 
 > **Planned (plan 13), not built yet:**
 >
@@ -354,6 +363,6 @@ untrusted input.
 | Export to lighting consoles, XML import | Phase 2; new formats beside `cuebo-exchange`. |
 | Receiving timecode | Phase 3, plan 10. |
 | OSC | Phase 3, plan 11: the crate and the interface are in; sending from the engine and listening in the shell are not yet. |
-| Video slots, the video area, the `cuebo-media` scheme, `heardAtMs`, the video window | Phase 4, plan 13; see [Video](#video). |
+| The shell side that serves the video files, `heardAtMs`, the video window | Phase 4, plan 13; see [Video](#video). |
 
 The order is in the [roadmap](roadmap.md).

@@ -99,7 +99,7 @@ drop-frame, 2 592 000 at 30.
 | `relativePath` | string or `null` | The file as seen from the project file's folder, with `/` separators on every system. May start with `../`. `null` when the two share no root, such as different drives on Windows. |
 | `absolutePath` | string | The full path the file had when the project was last saved, in the spelling of the system that saved it. |
 | `offsetSeconds` | number | Where the video starts against the music, in seconds: positive starts it later, negative earlier. A finite number from −3600 to 3600; always `0` in `main`. Another value makes the file invalid. Added in version 6. |
-| `hidden` | boolean | The slot is hidden on the timeline. Always `false` in `main`. Added in version 6. |
+| `hidden` | boolean | The slot is not shown in the video area or the video window: with Video 1 (`aux1`) hidden, Video 2 (`aux2`) is shown. Always `false` in `main`; another value there makes the file invalid. Added in version 6. |
 
 How Cuebo finds the file on opening a project:
 

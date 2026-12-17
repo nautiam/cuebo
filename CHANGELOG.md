@@ -16,8 +16,13 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   (the timecode, the countdown). Show Mode locks the section.
 - **Tools > Enable Note Overlay**, the wrench button next to the project menu, turns the
   overlay on and off, also in Show Mode.
-- Not in the app yet (plan 13): the video slots of the track dialog, the video area, the video
-  window, and the overlay drawn over the video.
+- **Video 1** and **Video 2** in the track dialog: a video file (mp4, m4v, webm, mov), an offset
+  in seconds from −3600 to 3600, and **Show**. A missing video gets the warning of the track list
+  and **Locate Video 1…** or **Locate Video 2…**, which keeps the offset and **Show**.
+- The area below the waveform shows the selected track's video, muted, following the music,
+  with the next cue as a strip under it and the Notes Overlay over it. A file that cannot be
+  played says *Cannot play this video* with its name; the music goes on.
+- Not in the app yet (plan 13): the video window.
 
 **Three audio device slots** (2026-12-17)
 
