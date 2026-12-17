@@ -379,28 +379,17 @@ function commands(): Map<string, string[]> {
   return found;
 }
 
-// The shell side of these is on another branch: plan 10 task 5, plan 11 task 4. Empty this list
-// when they merge.
-const NOT_MERGED = [
-  "audio_input_devices",
-  "midi_input_ports",
-  "engine_stop_chasing",
-  "osc_set_events",
-];
-const notMerged = (name: string) => NOT_MERGED.includes(name) && !commands().has(name);
-
 test("every new command is called with the argument names the shell expects", () => {
   const sent = calls();
   const taken = commands();
   expect(sent.get("transport_set_next")).toEqual(["endAction", "next"]);
-  expect([...sent.keys()].filter((name) => !notMerged(name)).sort()).toEqual(
-    [...taken.keys()].sort(),
-  );
+  expect([...sent.keys()].sort()).toEqual([...taken.keys()].sort());
   for (const [name, keys] of sent) {
-    if (!notMerged(name)) expect({ name, keys }).toEqual({ name, keys: taken.get(name) });
+    expect({ name, keys }).toEqual({ name, keys: taken.get(name) });
   }
   expect(sent.get("media_analyze")).toEqual(["excludeChannels", "path"]);
-  expect(sent.get("media_scan_ltc")).toEqual(["path"]);
+  expect(sent.get("media_scan_ltc")).toEqual(["path", "scanId"]);
+  expect(sent.get("media_scan_ltc_cancel")).toEqual(["scanId"]);
   expect(sent.get("audio_export")).toEqual(["onProgress", "request"]);
   expect(sent.get("audio_export_cancel")).toEqual([]);
   expect(sent.get("table_write")).toEqual(["bom", "createNew", "path", "table"]);
@@ -518,6 +507,7 @@ test("asks for devices, MIDI ports, interfaces and status by their command names
     mtc: { state: "off", message: null },
     artnet: { state: "off", message: null },
     virtualMidi: true,
+    timecodeIn: { state: "off", rate: null, timecode: null, problem: null, otherTrackId: null },
   };
   vi.mocked(invoke).mockResolvedValueOnce(status);
   expect(await audio.status()).toBe(status);
@@ -541,6 +531,7 @@ test("passes transport and status events to the handlers", async () => {
     trackId: "t1",
     positionSamples: 2400,
     sampleRate: 48000,
+    driver: "app",
   };
   events.handlers.get("transport://state")?.({ payload: state });
   expect(onState).toHaveBeenCalledWith(state);
@@ -700,6 +691,30 @@ test("no hint is 0xFFFF, and bytes from an older shell have no tail", () => {
   expect(() => decodeAnalysis(short.buffer)).toThrow();
 });
 
+test("aborting scanLtc cancels that scan in the shell", async () => {
+  const backend = new TauriBackend();
+  let fail: (error: unknown) => void = () => {};
+  vi.mocked(invoke).mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+  );
+  const stop = new AbortController();
+  const scanning = backend.scanLtc("/music/a.wav", stop.signal);
+  const [, args] = vi.mocked(invoke).mock.lastCall ?? [];
+  const { scanId } = args as { scanId: number };
+  vi.mocked(invoke).mockResolvedValueOnce(undefined);
+  stop.abort();
+  expect(invoke).toHaveBeenLastCalledWith("media_scan_ltc_cancel", { scanId });
+  fail({ code: "cancelled", message: "cancelled" });
+  await expect(scanning).rejects.toMatchObject({ code: "cancelled" });
+
+  const other = await Promise.allSettled([backend.scanLtc("/music/b.wav", stop.signal)]);
+  expect(other[0]).toMatchObject({ status: "rejected", reason: { code: "cancelled" } });
+  expect(vi.mocked(invoke).mock.lastCall?.[0]).toBe("media_scan_ltc_cancel");
+});
+
 test("analyzeMedia sends the channels to leave out, and scanLtc asks media_scan_ltc", async () => {
   const backend = new TauriBackend();
   vi.mocked(invoke).mockResolvedValueOnce(analysisBytes([-1], [1]));
@@ -737,7 +752,10 @@ test("analyzeMedia sends the channels to leave out, and scanLtc asks media_scan_
     ],
   });
   const report = await backend.scanLtc("/music/a.wav");
-  expect(invoke).toHaveBeenLastCalledWith("media_scan_ltc", { path: "/music/a.wav" });
+  expect(invoke).toHaveBeenLastCalledWith("media_scan_ltc", {
+    path: "/music/a.wav",
+    scanId: expect.any(Number),
+  });
   expect(report.found[0]?.suggestion?.offsetFrames).toBe(90_000);
   expect(report.found[1]).toMatchObject({ rate: null, suggestion: null });
 

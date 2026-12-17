@@ -1,0 +1,549 @@
+//! The OSC of the cues: each message goes out as its own datagram when its cue is heard.
+
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
+
+use super::sender::{Schedule, TimecodeSender};
+use crate::units::to_engine;
+
+pub const MAX_OSC_DESTINATIONS: usize = 5;
+pub const MAX_OSC_PACKET: usize = 1024;
+pub const MAX_OSC_OFFSET_MS: i32 = 250;
+/// A seek back shorter than this is Chase finding its place again: what was sent stays sent.
+const RESEND_AFTER_MS: i64 = 500;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OscEvent {
+    /// In the track's own samples.
+    pub sample: i64,
+    pub dest: u8,
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OscDestination {
+    pub target: SocketAddrV4,
+    /// The address to send from; `None` lets the system choose.
+    pub interface: Option<Ipv4Addr>,
+    pub offset_ms: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OscOutState {
+    Off,
+    Sending,
+    Failed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OscOutStatus {
+    pub state: OscOutState,
+    pub sent: u64,
+    pub missed: u64,
+}
+
+pub trait OscSink: Send {
+    fn send(&mut self, dest: u8, packet: &[u8]) -> Result<(), String>;
+}
+
+/// A track as the OSC sender sees it. Equal when it is the same track: new events or offsets
+/// for it change the schedule in place.
+#[derive(Clone, Debug)]
+pub(crate) struct OscTrack {
+    pub id: String,
+    pub sample_rate: u32,
+    pub events: Arc<[OscEvent]>,
+    pub offsets_ms: Arc<[i32]>,
+}
+
+impl PartialEq for OscTrack {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id && self.sample_rate == other.sample_rate
+    }
+}
+
+pub(crate) struct OscPacket {
+    pub dest: u8,
+    pub bytes: Vec<u8>,
+}
+
+struct Due {
+    /// When it goes out, with its destination's offset.
+    at: i64,
+    sample: i64,
+    event: usize,
+}
+
+pub(crate) struct OscSchedule {
+    engine_rate: u32,
+    track: OscTrack,
+    due: Vec<Due>,
+    /// How far before its cue an event may go out.
+    lead: i64,
+    cursor: usize,
+    /// Cues before it were jumped over.
+    floor: i64,
+    taken: Option<usize>,
+    /// `due[..=handled]` are sent or behind the playhead.
+    handled: Option<usize>,
+}
+
+fn ms_to_samples(ms: i64, engine_rate: u32) -> i64 {
+    ms * i64::from(engine_rate) / 1000
+}
+
+impl OscSchedule {
+    fn new(track: &OscTrack, engine_rate: u32) -> Self {
+        let mut schedule = OscSchedule {
+            engine_rate,
+            track: track.clone(),
+            due: Vec::new(),
+            lead: 0,
+            cursor: 0,
+            floor: i64::MIN,
+            taken: None,
+            handled: None,
+        };
+        schedule.build();
+        schedule
+    }
+
+    fn build(&mut self) {
+        let rate = self.engine_rate;
+        let offsets = &self.track.offsets_ms;
+        let offset = |dest: u8| ms_to_samples(i64::from(offsets[usize::from(dest)]), rate);
+        self.due = (self.track.events.iter().enumerate())
+            .filter(|(_, event)| usize::from(event.dest) < offsets.len())
+            .map(|(index, event)| {
+                let sample = to_engine(event.sample, self.track.sample_rate, rate);
+                Due {
+                    at: sample + offset(event.dest),
+                    sample,
+                    event: index,
+                }
+            })
+            .collect();
+        // Stable: cues at the same moment go out in the order they were given.
+        self.due.sort_by_key(|due| due.at);
+        let earliest = offsets.iter().copied().min().unwrap_or(0).min(0);
+        self.lead = ms_to_samples(-i64::from(earliest), rate);
+    }
+
+    fn start(&self, position: i64) -> usize {
+        let first = self
+            .due
+            .partition_point(|due| due.at < position.saturating_sub(self.lead));
+        self.handled.map_or(first, |handled| first.max(handled + 1))
+    }
+
+    /// The new place of what was handled, matched by send time.
+    fn carried(&self, mark: Option<(i64, usize)>) -> Option<usize> {
+        let (at, ties) = mark?;
+        let before = self.due.partition_point(|due| due.at < at);
+        let same = self.due[before..]
+            .iter()
+            .take_while(|due| due.at == at)
+            .count();
+        (before + ties.min(same)).checked_sub(1)
+    }
+}
+
+impl Schedule for OscSchedule {
+    type Packet = OscPacket;
+    type Track = OscTrack;
+
+    fn for_track(track: &OscTrack, engine_rate: u32, _offset_frames: i32) -> Self {
+        OscSchedule::new(track, engine_rate)
+    }
+
+    fn refresh(&mut self, track: &OscTrack) -> bool {
+        let same = Arc::ptr_eq(&self.track.events, &track.events)
+            && Arc::ptr_eq(&self.track.offsets_ms, &track.offsets_ms);
+        if same {
+            return false;
+        }
+        let mark = self.handled.map(|handled| {
+            let at = self.due[handled].at;
+            let ties = handled + 1 - self.due.partition_point(|due| due.at < at);
+            (at, ties)
+        });
+        self.track = track.clone();
+        self.build();
+        self.handled = self.carried(mark);
+        self.taken = None;
+        self.cursor = self.start(self.floor);
+        true
+    }
+
+    fn locate_packet(
+        &mut self,
+        _position: i64,
+        began: i64,
+        from: Option<i64>,
+    ) -> Option<OscPacket> {
+        let resend = ms_to_samples(RESEND_AFTER_MS, self.engine_rate);
+        if from.is_none_or(|from| from.saturating_sub(began) >= resend) {
+            self.handled = None;
+        }
+        // Cues between `began` and what the sender saw first are late, not jumped over.
+        self.floor = began;
+        self.taken = None;
+        self.cursor = self.start(began);
+        None
+    }
+
+    fn next_packet(&mut self) -> Option<(i64, OscPacket)> {
+        while let Some(due) = self.due.get(self.cursor) {
+            let index = self.cursor;
+            self.cursor += 1;
+            if due.sample < self.floor {
+                continue;
+            }
+            self.taken = Some(index);
+            let event = &self.track.events[due.event];
+            let packet = OscPacket {
+                dest: event.dest,
+                bytes: event.bytes.clone(),
+            };
+            return Some((due.at, packet));
+        }
+        None
+    }
+
+    fn sent(&mut self) {
+        if self.taken.is_some() {
+            self.handled = self.taken;
+        }
+    }
+}
+
+/// Counts for one destination, shared by the sender and the engine.
+#[derive(Default)]
+pub(crate) struct Counts {
+    pub sent: AtomicU64,
+    pub missed: AtomicU64,
+}
+
+pub(crate) fn start_sender(
+    mut sink: Box<dyn OscSink>,
+    muted: Arc<AtomicBool>,
+    counts: Arc<[Counts]>,
+    epoch: Instant,
+) -> std::io::Result<TimecodeSender<OscTrack>> {
+    let send = Box::new(move |packet: &OscPacket| {
+        // Muted still walks the schedule, so unmuting sends nothing that was due before.
+        if muted.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        let Some(count) = counts.get(usize::from(packet.dest)) else {
+            return Ok(());
+        };
+        match sink.send(packet.dest, &packet.bytes) {
+            Ok(()) => count.sent.fetch_add(1, Ordering::Relaxed),
+            Err(_) => count.missed.fetch_add(1, Ordering::Relaxed),
+        };
+        // A failed send never stops the others.
+        Ok(())
+    });
+    TimecodeSender::start::<OscSchedule>("cuebo-osc", send, epoch)
+}
+
+static OWN: Mutex<Vec<SocketAddr>> = Mutex::new(Vec::new());
+
+fn own() -> MutexGuard<'static, Vec<SocketAddr>> {
+    OWN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The local addresses Cuebo sends OSC from, so that OSC in can drop what it sent itself.
+pub fn osc_send_addresses() -> Vec<SocketAddr> {
+    own().clone()
+}
+
+struct Socket {
+    socket: UdpSocket,
+    to: SocketAddrV4,
+    local: Option<SocketAddr>,
+}
+
+impl Drop for Socket {
+    fn drop(&mut self) {
+        let Some(local) = self.local else {
+            return;
+        };
+        let mut own = own();
+        if let Some(index) = own.iter().position(|address| *address == local) {
+            own.swap_remove(index);
+        }
+    }
+}
+
+pub(crate) struct Udp {
+    sockets: Vec<Option<Socket>>,
+}
+
+impl Udp {
+    pub(crate) fn opened(&self) -> Vec<bool> {
+        self.sockets.iter().map(Option::is_some).collect()
+    }
+}
+
+impl OscSink for Udp {
+    fn send(&mut self, dest: u8, packet: &[u8]) -> Result<(), String> {
+        let socket = self
+            .sockets
+            .get(usize::from(dest))
+            .and_then(Option::as_ref)
+            .ok_or("this destination could not be opened")?;
+        socket
+            .socket
+            .send_to(packet, socket.to)
+            .map(drop)
+            .map_err(|error| error.to_string())
+    }
+}
+
+fn open(destination: &OscDestination) -> std::io::Result<Socket> {
+    let bind = destination.interface.unwrap_or(Ipv4Addr::UNSPECIFIED);
+    let socket = UdpSocket::bind((bind, 0))?;
+    // Lets a broadcast address be a destination; it changes nothing for any other.
+    socket.set_broadcast(true)?;
+    let local = socket.local_addr().ok();
+    if let Some(local) = local {
+        own().push(local);
+    }
+    Ok(Socket {
+        socket,
+        to: destination.target,
+        local,
+    })
+}
+
+/// One socket for each destination; one that cannot be opened misses what is sent to it.
+pub(crate) fn connect(destinations: &[OscDestination]) -> Udp {
+    Udp {
+        sockets: destinations.iter().map(|to| open(to).ok()).collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::outputs::sender::Feed;
+    use crate::timemap::{Anchor, TimeMap};
+    use std::time::Duration;
+
+    const SR: u32 = 48_000;
+
+    fn event(sample: i64, dest: u8, mark: u8) -> OscEvent {
+        OscEvent {
+            sample,
+            dest,
+            bytes: vec![mark],
+        }
+    }
+
+    fn track(events: Vec<OscEvent>, offsets_ms: &[i32]) -> OscTrack {
+        OscTrack {
+            id: "a".into(),
+            sample_rate: SR,
+            events: events.into(),
+            offsets_ms: offsets_ms.into(),
+        }
+    }
+
+    /// Marks in the order they would go out, each counted as sent.
+    fn drain(schedule: &mut OscSchedule) -> Vec<(i64, u8)> {
+        let mut out = Vec::new();
+        while let Some((at, packet)) = schedule.next_packet() {
+            schedule.sent();
+            out.push((at, packet.bytes[0]));
+        }
+        out
+    }
+
+    fn marks(sent: &[(i64, u8)]) -> Vec<u8> {
+        sent.iter().map(|(_, mark)| *mark).collect()
+    }
+
+    #[test]
+    fn offsets_order_the_sends_and_ties_keep_their_order() {
+        let events = vec![event(4_800, 0, 1), event(4_800, 1, 2), event(4_800, 2, 3)];
+        let mut schedule = OscSchedule::new(&track(events, &[0, -50, 0]), SR);
+        schedule.locate_packet(0, 0, None);
+        assert_eq!(drain(&mut schedule), [(2_400, 2), (4_800, 1), (4_800, 3)]);
+    }
+
+    #[test]
+    fn a_track_at_another_rate_is_timed_in_engine_samples() {
+        let mut schedule = OscSchedule::new(
+            &OscTrack {
+                sample_rate: 44_100,
+                ..track(vec![event(44_100, 0, 1)], &[0])
+            },
+            SR,
+        );
+        schedule.locate_packet(0, 0, None);
+        assert_eq!(drain(&mut schedule), [(48_000, 1)]);
+    }
+
+    #[test]
+    fn an_event_for_no_destination_is_left_out() {
+        let mut schedule = OscSchedule::new(&track(vec![event(10, 3, 1)], &[0]), SR);
+        schedule.locate_packet(0, 0, None);
+        assert!(drain(&mut schedule).is_empty());
+    }
+
+    #[test]
+    fn a_cue_before_the_break_is_jumped_over_even_when_its_send_is_later() {
+        // Its destination waits 100 ms, so it would go out after 24 000.
+        let mut schedule = OscSchedule::new(
+            &track(vec![event(23_000, 0, 1), event(25_000, 0, 2)], &[100]),
+            SR,
+        );
+        schedule.locate_packet(24_000, 24_000, None);
+        assert_eq!(marks(&drain(&mut schedule)), [2]);
+    }
+
+    #[test]
+    fn an_early_destination_still_sends_a_cue_just_after_the_break() {
+        let mut schedule = OscSchedule::new(&track(vec![event(24_480, 0, 1)], &[-100]), SR);
+        schedule.locate_packet(24_000, 24_000, None);
+        // Due before the break: it goes out at once, still ahead of its cue.
+        assert_eq!(drain(&mut schedule), [(19_680, 1)]);
+    }
+
+    #[test]
+    fn only_a_long_seek_back_sends_again() {
+        let events = vec![event(4_800, 0, 1), event(9_600, 0, 2)];
+        let mut schedule = OscSchedule::new(&track(events, &[0]), SR);
+        schedule.locate_packet(0, 0, None);
+        assert_eq!(schedule.next_packet().map(|(at, _)| at), Some(4_800));
+        schedule.sent();
+        // 0.2 s back from 0.3 s: Chase finding its place.
+        schedule.locate_packet(4_800, 4_800, Some(14_400));
+        assert_eq!(marks(&drain(&mut schedule)), [2]);
+        // 0.5 s back.
+        schedule.locate_packet(0, 0, Some(24_000));
+        assert_eq!(marks(&drain(&mut schedule)), [1, 2]);
+    }
+
+    #[test]
+    fn what_was_taken_but_not_sent_goes_out_after_a_break() {
+        let mut schedule = OscSchedule::new(&track(vec![event(4_800, 0, 1)], &[0]), SR);
+        schedule.locate_packet(0, 0, None);
+        assert!(schedule.next_packet().is_some());
+        // Paused just before it went out, then played on from there.
+        schedule.locate_packet(4_700, 4_700, Some(4_700));
+        assert_eq!(marks(&drain(&mut schedule)), [1]);
+    }
+
+    #[test]
+    fn new_events_keep_what_was_sent_sent() {
+        let first = vec![event(4_800, 0, 1), event(4_800, 0, 2), event(9_600, 0, 3)];
+        let mut schedule = OscSchedule::new(&track(first, &[0]), SR);
+        schedule.locate_packet(0, 0, None);
+        assert!(schedule.next_packet().is_some());
+        schedule.sent();
+        let edited = vec![
+            event(2_400, 0, 4),
+            event(4_800, 0, 1),
+            event(4_800, 0, 2),
+            event(7_200, 0, 5),
+            event(9_600, 0, 3),
+        ];
+        assert!(schedule.refresh(&track(edited, &[0])));
+        // The new cue before the one sent is behind the playhead; the second at 4 800 still goes.
+        assert_eq!(marks(&drain(&mut schedule)), [2, 5, 3]);
+    }
+
+    #[test]
+    fn the_same_events_change_nothing() {
+        let same = track(vec![event(4_800, 0, 1)], &[0]);
+        let mut schedule = OscSchedule::new(&same, SR);
+        assert!(!schedule.refresh(&same.clone()));
+    }
+
+    type Times = Arc<Mutex<Vec<(u64, u8)>>>;
+
+    struct Clocked(Instant, Times);
+
+    impl OscSink for Clocked {
+        fn send(&mut self, _: u8, packet: &[u8]) -> Result<(), String> {
+            let now = self.0.elapsed().as_nanos() as u64;
+            self.1.lock().unwrap().push((now, packet[0]));
+            Ok(())
+        }
+    }
+
+    fn overslept_1_ms() -> Duration {
+        let asked = Instant::now();
+        spin_sleep::sleep(Duration::from_millis(1));
+        asked.elapsed().saturating_sub(Duration::from_millis(1))
+    }
+
+    #[test]
+    fn each_message_goes_out_when_its_sample_is_heard() {
+        // A machine that stalls threads during the run cannot show the sender's own timing.
+        let probing = Arc::new(AtomicBool::new(true));
+        let probe = {
+            let probing = probing.clone();
+            std::thread::spawn(move || {
+                let mut worst = Duration::ZERO;
+                while probing.load(Ordering::Relaxed) {
+                    worst = worst.max(overslept_1_ms());
+                }
+                worst
+            })
+        };
+        let epoch = Instant::now();
+        let times: Times = Arc::default();
+        let counts: Arc<[Counts]> = vec![Counts::default()].into();
+        let sink = Box::new(Clocked(epoch, times.clone()));
+        let sender = start_sender(sink, Arc::default(), counts.clone(), epoch).unwrap();
+        let map = Arc::new(TimeMap::default());
+        let events = (1..=9).map(|k| event(4_800 * k, 0, k as u8)).collect();
+        sender.feed(Feed {
+            map: map.clone(),
+            engine_rate: SR,
+            track: Some(track(events, &[0])),
+            offset_frames: 0,
+            loads: 0,
+            next: None,
+        });
+        let began = epoch.elapsed().as_nanos() as u64 + 20_000_000;
+        for k in 0..110u64 {
+            map.publish(Anchor {
+                position: 480 * k as i64,
+                at_nanos: began + k * 10_000_000,
+                playing: true,
+                generation: 1,
+                loads: 0,
+            });
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        drop(sender);
+        probing.store(false, Ordering::Relaxed);
+        let overslept = probe.join().unwrap();
+        let times = times.lock().unwrap();
+        let sent: Vec<u8> = times.iter().map(|(_, mark)| *mark).collect();
+        assert_eq!(sent, (1..=9).collect::<Vec<u8>>());
+        let late: Vec<f64> = times
+            .iter()
+            .map(|(at, mark)| {
+                let due = began + u64::from(*mark) * 100_000_000;
+                (*at as f64 - due as f64) / 1e6
+            })
+            .collect();
+        let worst = late.iter().fold(0.0f64, |worst, ms| worst.max(ms.abs()));
+        let mean = late.iter().sum::<f64>() / late.len() as f64;
+        eprintln!("osc send vs nanos_at: mean {mean:+.3} ms, worst {worst:.3} ms");
+        assert_eq!(counts[0].sent.load(Ordering::Relaxed), 9);
+        if overslept > Duration::from_millis(1) {
+            eprintln!("timing not checked: this machine overslept 1 ms by {overslept:?}");
+            return;
+        }
+        assert!(worst <= 2.0, "{late:?}");
+    }
+}

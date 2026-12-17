@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { Cue, CueType, FrameRate } from "../backend/port";
 import { newProject } from "../document/defaults";
+import { growth } from "../test/scaling";
 import { framesPerDay } from "../timecode/timecode";
 import {
   applyImport,
@@ -406,19 +407,30 @@ function newProjectTrack() {
   };
 }
 
-test("50 000 rows map in under two seconds", () => {
-  const rows = Array.from({ length: 50000 }, (_, i) => {
+function timeRows(count: number): string[][] {
+  return Array.from({ length: count }, (_, i) => {
     const f = i * 7;
     const tc = [Math.floor(f / 108000), Math.floor(f / 1800) % 60, Math.floor(f / 30) % 60, f % 30];
     return [tc.map((v) => String(v).padStart(2, "0")).join(":"), `cue ${i}`, String(i % 1000)];
   });
+}
+
+test("50 000 rows map, and the time grows in step with the rows, not with their square", () => {
   const map = mapping({ columns: { time: 0, label: 1, number: 2 } });
-  const started = performance.now();
+  const rows = timeRows(50000);
   const result = mapRows(rows, map, target({ offsetFrames: 0 }), types);
-  const elapsed = performance.now() - started;
   expect(result.cues.length + result.skipped.outside + result.skipped.unreadable).toBe(50000);
   expect(framesPerDay("30")).toBeGreaterThan(0);
-  expect(elapsed).toBeLessThan(2000);
+  // About 1 for linear work, about 10 for quadratic work.
+  const grew = growth(
+    (count) => {
+      const some = timeRows(count);
+      return () => void mapRows(some, map, target({ offsetFrames: 0 }), types);
+    },
+    5000,
+    50000,
+  );
+  expect(grew).toBeLessThan(5);
 });
 
 test("the OSC and COMMAND columns are matched by name, in any case", () => {

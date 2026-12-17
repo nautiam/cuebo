@@ -31,10 +31,12 @@ const MAX_NAME_CHARS: usize = 256;
 const MAX_ADDRESS_CHARS: usize = 64;
 pub const MAX_OSC_DESTINATIONS: usize = 5;
 const MAX_OSC_NAME_CHARS: usize = 64;
-const MAX_OSC_HOST_CHARS: usize = 253;
 const MAX_OSC_OFFSET_MS: i32 = 250;
 const MAX_OSC_ALLOWED: usize = 32;
 pub const DEFAULT_OSC_LISTEN_PORT: u16 = 8000;
+const DEFAULT_FREEWHEEL_FRAMES: u32 = 10;
+const MAX_FREEWHEEL_FRAMES: u32 = 250;
+const MAX_IN_CHANNEL: u16 = 63;
 const FILE: &str = "settings.json";
 const BAD_FILE: &str = "settings.bad.json";
 
@@ -336,6 +338,74 @@ pub struct TimecodeSettings {
     pub artnet: Artnet,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum InSource {
+    #[default]
+    Disabled,
+    Ltc,
+    Mtc,
+    Artnet,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum InMode {
+    #[default]
+    Follow,
+    Chase,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LtcIn {
+    /// None is the system's default input.
+    pub device: Option<String>,
+    pub channel: u16,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MtcIn {
+    /// None is the virtual input named Cuebo In.
+    pub port: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ArtnetIn {
+    /// An interface name; None takes every interface.
+    pub interface: Option<String>,
+    /// None takes every stream.
+    pub stream: Option<u8>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TimecodeIn {
+    pub source: InSource,
+    pub mode: InMode,
+    pub ltc: LtcIn,
+    pub mtc: MtcIn,
+    pub artnet: ArtnetIn,
+    pub offset_frames: i32,
+    pub freewheel_frames: u32,
+}
+
+impl Default for TimecodeIn {
+    fn default() -> Self {
+        Self {
+            source: InSource::Disabled,
+            mode: InMode::Follow,
+            ltc: LtcIn::default(),
+            mtc: MtcIn::default(),
+            artnet: ArtnetIn::default(),
+            offset_frames: 0,
+            freewheel_frames: DEFAULT_FREEWHEEL_FRAMES,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -352,6 +422,7 @@ pub struct Settings {
     pub shortcuts: Shortcuts,
     pub audio_output: AudioOutput,
     pub timecode: TimecodeSettings,
+    pub timecode_in: TimecodeIn,
     pub osc: Osc,
 }
 
@@ -446,9 +517,17 @@ fn valid_destination(destination: &OscDestination) -> bool {
     let host = destination.host.trim();
     !name.is_empty()
         && name.chars().count() <= MAX_OSC_NAME_CHARS
-        && !host.is_empty()
-        && host.chars().count() <= MAX_OSC_HOST_CHARS
+        && destination_address(host).is_some()
         && destination.port != 0
+}
+
+/// The address a destination's host names: an IPv4 address, or `localhost`.
+pub fn destination_address(host: &str) -> Option<Ipv4Addr> {
+    let host = host.trim();
+    if host.eq_ignore_ascii_case("localhost") {
+        return Some(Ipv4Addr::LOCALHOST);
+    }
+    host.parse().ok()
 }
 
 /// Whether a destination would send to the port Cuebo listens on, on this computer.
@@ -647,7 +726,70 @@ impl Settings {
             .allowed
             .retain(|one| one.trim().parse::<Ipv4Addr>().is_ok());
         listen.allowed.truncate(MAX_OSC_ALLOWED);
+        let input = &mut self.timecode_in;
+        short_name(&mut input.ltc.device);
+        if input.ltc.channel > MAX_IN_CHANNEL {
+            input.ltc.channel = 0;
+        }
+        short_name(&mut input.mtc.port);
+        short_name(&mut input.artnet.interface);
+        offset_in_range(&mut input.offset_frames);
+        if input.freewheel_frames > MAX_FREEWHEEL_FRAMES {
+            input.freewheel_frames = DEFAULT_FREEWHEEL_FRAMES;
+        }
         self
+    }
+
+    /// MTC in on the port MTC goes out on would hear itself.
+    pub fn mtc_loops_back(&self) -> bool {
+        let input = &self.timecode_in;
+        let output = &self.timecode.mtc;
+        if input.source != InSource::Mtc || !output.enabled {
+            return false;
+        }
+        match (input.mtc.port.as_deref(), output.port.as_deref()) {
+            (Some(input), Some(output)) => input.trim() == output.trim(),
+            // The virtual output is listed among the inputs under its own name.
+            (Some(input), None) => {
+                input.contains(cuebo_engine::VIRTUAL_PORT_NAME)
+                    && !input.contains(cuebo_engine::VIRTUAL_INPUT_NAME)
+            }
+            (None, _) => false,
+        }
+    }
+}
+
+/// Field by field, so one bad value falls back to its own default and keeps the rest.
+fn timecode_in(file: &serde_json::Map<String, serde_json::Value>) -> TimecodeIn {
+    let empty = serde_json::Map::new();
+    let object = |value: Option<&serde_json::Value>| match value {
+        Some(serde_json::Value::Object(map)) => map.clone(),
+        _ => empty.clone(),
+    };
+    let map = object(file.get("timecodeIn"));
+    let (ltc, mtc, artnet) = (
+        object(map.get("ltc")),
+        object(map.get("mtc")),
+        object(map.get("artnet")),
+    );
+    let stock = TimecodeIn::default();
+    TimecodeIn {
+        source: section(&map, "source"),
+        mode: section(&map, "mode"),
+        ltc: LtcIn {
+            device: section(&ltc, "device"),
+            channel: section(&ltc, "channel"),
+        },
+        mtc: MtcIn {
+            port: section(&mtc, "port"),
+        },
+        artnet: ArtnetIn {
+            interface: section(&artnet, "interface"),
+            stream: section(&artnet, "stream"),
+        },
+        offset_frames: section(&map, "offsetFrames"),
+        freewheel_frames: section::<Option<u32>>(&map, "freewheelFrames")
+            .unwrap_or(stock.freewheel_frames),
     }
 }
 
@@ -684,6 +826,7 @@ pub fn load(dir: &Path) -> Settings {
         shortcuts: section(&map, "shortcuts"),
         audio_output: section(&map, "audioOutput"),
         timecode: section(&map, "timecode"),
+        timecode_in: timecode_in(&map),
         osc: section(&map, "osc"),
     }
     .repaired()
@@ -1099,6 +1242,7 @@ mod tests {
         let object = written.as_object_mut().unwrap();
         assert!(object.remove("audioOutput").is_some());
         assert!(object.remove("timecode").is_some());
+        assert!(object.remove("timecodeIn").is_some());
         let tracks = object["tracks"].as_object_mut().unwrap();
         assert_eq!(tracks.remove("endOfTrack"), Some(serde_json::json!("stop")));
         without_new_parts(&mut written);
@@ -1116,6 +1260,11 @@ mod tests {
         assert!(!settings.tracks.skip_to_start_on_change);
         // Everything else the file held comes back as it was.
         let mut written = serde_json::to_value(&settings).unwrap();
+        let input = written.as_object_mut().unwrap().remove("timecodeIn");
+        assert_eq!(
+            input,
+            Some(serde_json::to_value(TimecodeIn::default()).unwrap())
+        );
         let tracks = written["tracks"].as_object_mut().unwrap();
         assert_eq!(tracks.remove("endOfTrack"), Some(serde_json::json!("stop")));
         without_new_parts(&mut written);
@@ -1426,6 +1575,21 @@ mod tests {
     }
 
     #[test]
+    fn a_destination_host_is_an_ipv4_address_or_localhost() {
+        let (settings, _dir) = load_text(
+            r#"{ "osc": { "destinations": [
+                { "name": "Here", "host": " localhost ", "port": 9000 },
+                { "name": "Name", "host": "qlab.local", "port": 9000 },
+                { "name": "Six", "host": "::1", "port": 9000 },
+                { "name": "Lan", "host": "192.168.1.20", "port": 9000 }] } }"#,
+        );
+        let names: Vec<_> = settings.osc.destinations.iter().map(|d| &d.name).collect();
+        assert_eq!(names, ["Here", "Lan"]);
+        assert_eq!(destination_address("LocalHost"), Some(Ipv4Addr::LOCALHOST));
+        assert_eq!(destination_address("300.1.1.1"), None);
+    }
+
+    #[test]
     fn destination_names_are_distinct_without_case_and_ports_are_in_range() {
         let (settings, _dir) = load_text(
             r#"{ "osc": { "destinations": [
@@ -1509,5 +1673,168 @@ mod tests {
         assert!(check_osc(&settings, &en0).is_ok());
         settings.osc.destinations = vec![destination("Loop", "localhost", 8000)];
         assert!(check_osc(&settings, &en0).is_err());
+    }
+
+    fn chasing() -> TimecodeIn {
+        TimecodeIn {
+            source: InSource::Artnet,
+            mode: InMode::Chase,
+            ltc: LtcIn {
+                device: Some("USB Audio".into()),
+                channel: 3,
+            },
+            mtc: MtcIn {
+                port: Some("Desk".into()),
+            },
+            artnet: ArtnetIn {
+                interface: Some("en0".into()),
+                stream: Some(2),
+            },
+            offset_frames: -12,
+            freewheel_frames: 250,
+        }
+    }
+
+    #[test]
+    fn timecode_in_round_trips_under_the_interface_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = Settings {
+            timecode_in: chasing(),
+            ..Settings::default()
+        };
+        save(dir.path(), &settings).unwrap();
+        assert_eq!(load(dir.path()), settings);
+        let saved: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(dir.path().join("settings.json")).unwrap())
+                .unwrap();
+        assert_eq!(
+            saved["timecodeIn"],
+            serde_json::json!({
+                "source": "artnet",
+                "mode": "chase",
+                "ltc": { "device": "USB Audio", "channel": 3 },
+                "mtc": { "port": "Desk" },
+                "artnet": { "interface": "en0", "stream": 2 },
+                "offsetFrames": -12,
+                "freewheelFrames": 250
+            })
+        );
+    }
+
+    #[test]
+    fn timecode_in_defaults_are_the_documented_ones() {
+        let input = TimecodeIn::default();
+        assert_eq!(input.source, InSource::Disabled);
+        assert_eq!(input.mode, InMode::Follow);
+        assert_eq!(
+            input.ltc,
+            LtcIn {
+                device: None,
+                channel: 0
+            }
+        );
+        assert_eq!(input.mtc.port, None);
+        assert_eq!(input.artnet, ArtnetIn::default());
+        assert_eq!(input.offset_frames, 0);
+        assert_eq!(input.freewheel_frames, 10);
+        let (old, _dir) = load_text(r#"{ "language": "vi" }"#);
+        assert_eq!(old.timecode_in, input);
+    }
+
+    #[test]
+    fn a_bad_timecode_in_field_falls_back_alone() {
+        let good = serde_json::to_value(chasing()).unwrap();
+        let fields: [(&[&str], serde_json::Value); 9] = [
+            (&["source"], "tape".into()),
+            (&["mode"], 3.into()),
+            (&["ltc", "device"], 7.into()),
+            (&["ltc", "channel"], (-1).into()),
+            (&["mtc", "port"], false.into()),
+            (&["artnet", "interface"], serde_json::json!([])),
+            (&["artnet", "stream"], 256.into()),
+            (&["offsetFrames"], "ten".into()),
+            (&["freewheelFrames"], (-5).into()),
+        ];
+        for (path, bad) in fields {
+            let mut file = good.clone();
+            let mut slot = &mut file;
+            for key in path {
+                slot = &mut slot[*key];
+            }
+            *slot = bad;
+            let text = serde_json::json!({ "timecodeIn": file }).to_string();
+            let (settings, _dir) = load_text(&text);
+            let mut expected = chasing();
+            let stock = TimecodeIn::default();
+            match path {
+                ["source"] => expected.source = stock.source,
+                ["mode"] => expected.mode = stock.mode,
+                ["ltc", "device"] => expected.ltc.device = None,
+                ["ltc", "channel"] => expected.ltc.channel = 0,
+                ["mtc", "port"] => expected.mtc.port = None,
+                ["artnet", "interface"] => expected.artnet.interface = None,
+                ["artnet", "stream"] => expected.artnet.stream = None,
+                ["offsetFrames"] => expected.offset_frames = 0,
+                _ => expected.freewheel_frames = stock.freewheel_frames,
+            }
+            assert_eq!(settings.timecode_in, expected, "{path:?}");
+        }
+        let (broken, _dir) = load_text(r#"{ "timecodeIn": "on", "language": "vi" }"#);
+        assert_eq!(broken.timecode_in, TimecodeIn::default());
+        assert_eq!(broken.language, Some(Language::Vi));
+    }
+
+    #[test]
+    fn out_of_range_timecode_in_values_fall_back() {
+        let mut input = chasing();
+        input.offset_frames = 31;
+        input.freewheel_frames = 251;
+        input.ltc.channel = 64;
+        input.mtc.port = Some("   ".into());
+        input.artnet.interface = Some("x".repeat(257));
+        let dir = tempfile::tempdir().unwrap();
+        let settings = Settings {
+            timecode_in: input,
+            ..Settings::default()
+        };
+        save(dir.path(), &settings).unwrap();
+        let loaded = load(dir.path()).timecode_in;
+        assert_eq!(loaded.offset_frames, 0);
+        assert_eq!(loaded.freewheel_frames, 10);
+        assert_eq!(loaded.ltc.channel, 0);
+        assert_eq!(loaded.mtc.port, None);
+        assert_eq!(loaded.artnet.interface, None);
+        let mut edge = chasing();
+        edge.offset_frames = -30;
+        edge.freewheel_frames = 0;
+        edge.ltc.channel = 63;
+        let settings = Settings {
+            timecode_in: edge.clone(),
+            ..Settings::default()
+        };
+        save(dir.path(), &settings).unwrap();
+        assert_eq!(load(dir.path()).timecode_in, edge);
+    }
+
+    #[test]
+    fn mtc_in_on_the_mtc_out_port_loops_back() {
+        let with = |input: Option<&str>, output: Option<&str>, enabled: bool| {
+            let mut settings = Settings::default();
+            settings.timecode_in.source = InSource::Mtc;
+            settings.timecode_in.mtc.port = input.map(str::to_string);
+            settings.timecode.mtc.enabled = enabled;
+            settings.timecode.mtc.port = output.map(str::to_string);
+            settings
+        };
+        assert!(with(Some("Desk"), Some("Desk"), true).mtc_loops_back());
+        assert!(with(Some("Desk "), Some("Desk"), true).mtc_loops_back());
+        assert!(with(Some("Cuebo:Cuebo 128:0"), None, true).mtc_loops_back());
+        assert!(!with(Some("Desk"), Some("Desk"), false).mtc_loops_back());
+        assert!(!with(Some("Desk"), Some("Other"), true).mtc_loops_back());
+        assert!(!with(None, None, true).mtc_loops_back());
+        assert!(!with(Some("Cuebo In"), None, true).mtc_loops_back());
+        let mut ltc = with(Some("Desk"), Some("Desk"), true);
+        ltc.timecode_in.source = InSource::Ltc;
+        assert!(!ltc.mtc_loops_back());
     }
 }

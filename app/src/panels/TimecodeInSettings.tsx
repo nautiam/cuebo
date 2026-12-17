@@ -27,7 +27,7 @@ const current = () => useSettings.getState().settings.timecodeIn;
 
 /** Two MIDI endpoints cannot be the same port: what is sent would come straight back in. */
 export function samePort(a: string | null, b: string | null): boolean {
-  return a !== null && a === b;
+  return a !== null && b !== null && a.trim() === b.trim();
 }
 
 /** A stream number from 0 to 255; null for an empty text, which takes every stream. */

@@ -281,16 +281,65 @@ fn measure(
     seconds: f64,
     slip: bool,
 ) -> Measured {
-    measure_with(music_rate, ltc_rate, rate, ppm, seconds, slip, 1e6)
+    let renderer = SpikeRenderer::new(ltc_rate, music_rate, rate, slip);
+    measure_on(
+        music_rate,
+        ltc_rate,
+        rate,
+        ppm,
+        seconds,
+        Second::Spike(renderer),
+        1e6,
+    )
 }
 
-fn measure_with(
+fn measure_real(
     music_rate: u32,
     ltc_rate: u32,
     rate: FrameRate,
     ppm: f64,
     seconds: f64,
-    slip: bool,
+) -> Measured {
+    let map = Arc::new(TimeMap::default());
+    let (mut control, renderer) = ltc_out(map.clone(), ltc_rate, 1);
+    let mut routes = [ChannelSource::Mute; MAX_CHANNELS];
+    routes[0] = ChannelSource::Ltc;
+    assert!(control.send(LtcCommand::Routing(routes)));
+    assert!(control.send(LtcCommand::Gain(AMPLITUDE)));
+    assert!(control.send(LtcCommand::Feed(LtcFeed {
+        engine_rate: music_rate,
+        track: Some(LtcTrack {
+            rate,
+            origin: OFFSET_FRAMES,
+            end: i64::MAX,
+        }),
+        loads: 1,
+        next: None,
+    })));
+    measure_on(
+        music_rate,
+        ltc_rate,
+        rate,
+        ppm,
+        seconds,
+        Second::Real(Box::new(renderer), map),
+        1e6,
+    )
+}
+
+/// What plays on the second device.
+enum Second {
+    Spike(SpikeRenderer),
+    Real(Box<LtcRenderer>, Arc<TimeMap>),
+}
+
+fn measure_on(
+    music_rate: u32,
+    ltc_rate: u32,
+    rate: FrameRate,
+    ppm: f64,
+    seconds: f64,
+    mut second: Second,
     jitter_ns: f64,
 ) -> Measured {
     let music = FakeClock {
@@ -309,8 +358,10 @@ fn measure_with(
         jitter_ns,
         start_ns: 3.7e6,
     };
-    let map = TimeMap::default();
-    let mut renderer = SpikeRenderer::new(ltc_rate, music_rate, rate, slip);
+    let map: Arc<TimeMap> = match &second {
+        Second::Real(_, map) => map.clone(),
+        Second::Spike(_) => Arc::default(),
+    };
     let mut device = NullDevice {
         clock,
         music,
@@ -343,13 +394,19 @@ fn measure_with(
         if n1 > 1 {
             let first = n2 * clock.block as u64;
             let heard = clock.heard_ns(first as f64) + noise.next() * clock.jitter_ns;
-            renderer.render(&mut out, first as i64, heard as u64, &map);
+            match &mut second {
+                Second::Spike(renderer) => {
+                    renderer.render(&mut out, first as i64, heard as u64, &map)
+                }
+                Second::Real(renderer, _) => renderer.render(&mut out, heard as u64),
+            }
         } else {
             out.fill(0.0);
         }
         device.play(&out);
         n2 += 1;
     }
+    assert!(!device.errors_ns.is_empty(), "nothing heard");
     let mut errors: Vec<f64> = device.errors_ns.iter().map(|e| e.abs()).collect();
     errors.sort_by(f64::total_cmp);
     let at = |q: f64| errors[((errors.len() - 1) as f64 * q).round() as usize] / 1e6;
@@ -402,13 +459,15 @@ fn ltc_on_a_drifting_second_device_for_half_an_hour() {
 fn ltc_error_against_callback_jitter() {
     for jitter_ms in [0.0, 0.5, 1.0, 2.0, 3.0, 5.0] {
         for ppm in [0.0, 200.0, -200.0] {
-            let m = measure_with(
+            let renderer = SpikeRenderer::new(44_100, 48_000, FrameRate::F25, true);
+            let second = Second::Spike(renderer);
+            let m = measure_on(
                 48_000,
                 44_100,
                 FrameRate::F25,
                 ppm,
                 300.0,
-                true,
+                second,
                 jitter_ms * 1e6,
             );
             println!(
@@ -424,4 +483,735 @@ fn without_slipping_the_drift_shows() {
     let m = measure(48_000, 48_000, FrameRate::F25, 200.0, 120.0, false);
     // 200 ppm for two minutes is 24 ms.
     assert!(m.max_ms > 10.0, "max {} ms", m.max_ms);
+}
+
+// The renderer itself, behind a music device that is a real `Core`.
+
+use std::collections::{HashMap, HashSet};
+
+use cuebo_engine::{
+    ltc_out, EndAction, LtcCommand, LtcControl, LtcFeed, LtcNext, LtcRenderer, LtcTrack, Status,
+};
+use timecode::Timecode;
+
+const MUSIC_RATE: u32 = 48_000;
+const LTC_RATE: u32 = 44_100;
+const LTC_CHANNELS: usize = 2;
+/// Frames that end before this have the clocks still settling.
+const SETTLED_NS: f64 = 5e9;
+const MATCH_MS: f64 = 1.0;
+
+fn key(timecode: Timecode) -> u32 {
+    let Timecode {
+        hours,
+        minutes,
+        seconds,
+        frames,
+    } = timecode;
+    u32::from(hours) * 1_000_000
+        + u32::from(minutes) * 10_000
+        + u32::from(seconds) * 100
+        + u32::from(frames)
+}
+
+/// The LTC frames a device played, each with when its end was heard.
+#[derive(Default)]
+struct Heard {
+    frames: Vec<(u32, f64)>,
+    last_sound_ns: f64,
+}
+
+impl Heard {
+    fn push(&mut self, decoder: &mut LtcDecoder, clock: &FakeClock, first: u64, mono: &[f32]) {
+        for frame in decoder.push(mono) {
+            self.frames
+                .push((key(frame.timecode), clock.heard_ns(frame.end_sample as f64)));
+        }
+        if let Some(last) = mono.iter().rposition(|&v| v != 0.0) {
+            self.last_sound_ns = clock.heard_ns((first + last as u64) as f64);
+        }
+    }
+}
+
+fn silent_track(
+    id: &str,
+    rate: FrameRate,
+    origin: u64,
+    seconds: u32,
+    pre_roll: i64,
+) -> Arc<LoadedTrack> {
+    let silence = vec![0.0; (seconds * MUSIC_RATE) as usize].into_boxed_slice();
+    Arc::new(LoadedTrack {
+        id: id.into(),
+        media: Some(Arc::new(Media {
+            sample_rate: MUSIC_RATE,
+            left: silence.clone(),
+            right: silence,
+        })),
+        frames: i64::from(seconds * MUSIC_RATE),
+        pre_roll,
+        rate,
+        offset_frames: origin,
+    })
+}
+
+fn to_ltc_track(track: &LoadedTrack) -> LtcTrack {
+    LtcTrack {
+        rate: track.rate,
+        origin: track.offset_frames,
+        end: track.frames,
+    }
+}
+
+/// The music device: a `Core` run as `Renderer` runs it, with LTC on its one channel.
+struct Music {
+    core: Core,
+    clock: FakeClock,
+    map: Arc<TimeMap>,
+    /// Commands with the load number a Load or Next gives its track.
+    queued: Vec<(Command, Option<u64>)>,
+    loads: u64,
+    pending: Option<u64>,
+    n: u64,
+    out: Vec<f32>,
+    decoder: LtcDecoder,
+    heard: Heard,
+}
+
+struct LtcDevice {
+    renderer: LtcRenderer,
+    control: LtcControl,
+    clock: FakeClock,
+    n: u64,
+    out: Vec<f32>,
+    decoder: LtcDecoder,
+    heard: Heard,
+    /// Sound on a channel not routed to LTC.
+    stray: bool,
+}
+
+/// What the app knows of the tracks: what it feeds the LTC device.
+struct App {
+    numbered: u64,
+    track: Option<(Arc<LoadedTrack>, u64)>,
+    next: Option<(Arc<LoadedTrack>, u64, EndAction)>,
+    refeed_at: Option<f64>,
+}
+
+struct World {
+    music: Music,
+    ltc: LtcDevice,
+    app: App,
+    noise: Lcg,
+    seq: u64,
+}
+
+fn music_clock() -> FakeClock {
+    FakeClock {
+        sample_rate: MUSIC_RATE,
+        ppm: 0.0,
+        latency_ns: 12e6,
+        block: 512,
+        jitter_ns: 1e6,
+        start_ns: 0.0,
+    }
+}
+
+fn ltc_clock(ppm: f64) -> FakeClock {
+    FakeClock {
+        sample_rate: LTC_RATE,
+        ppm,
+        latency_ns: 27e6,
+        block: 441,
+        jitter_ns: 1e6,
+        start_ns: 3.7e6,
+    }
+}
+
+impl World {
+    fn new(music: FakeClock, ltc: FakeClock) -> World {
+        let map = Arc::new(TimeMap::default());
+        let mut core = Core::new(MUSIC_RATE, 1);
+        let mut routes = [ChannelSource::Mute; MAX_CHANNELS];
+        routes[0] = ChannelSource::Ltc;
+        core.apply(Command::Routing(routes));
+        core.apply(Command::Gains {
+            music: 1.0,
+            ltc: AMPLITUDE,
+        });
+        let (mut control, renderer) = ltc_out(map.clone(), ltc.sample_rate, LTC_CHANNELS);
+        let mut ltc_routes = [ChannelSource::Mute; MAX_CHANNELS];
+        ltc_routes[1] = ChannelSource::Ltc;
+        assert!(control.send(LtcCommand::Routing(ltc_routes)));
+        assert!(control.send(LtcCommand::Gain(AMPLITUDE)));
+        World {
+            music: Music {
+                core,
+                clock: music,
+                map,
+                queued: Vec::new(),
+                loads: 0,
+                pending: None,
+                n: 0,
+                out: vec![0.0; music.block],
+                decoder: LtcDecoder::new(music.sample_rate),
+                heard: Heard::default(),
+            },
+            ltc: LtcDevice {
+                renderer,
+                control,
+                clock: ltc,
+                n: 0,
+                out: vec![0.0; ltc.block * LTC_CHANNELS],
+                decoder: LtcDecoder::new(ltc.sample_rate),
+                heard: Heard::default(),
+                stray: false,
+            },
+            app: App {
+                numbered: 0,
+                track: None,
+                next: None,
+                refeed_at: None,
+            },
+            noise: Lcg(11),
+            seq: 0,
+        }
+    }
+
+    fn command(&mut self, command: Command, number: Option<u64>) {
+        self.music.queued.push((command, number));
+    }
+
+    fn seq(&mut self) -> u64 {
+        self.seq += 1;
+        self.seq
+    }
+
+    fn load(&mut self, track: Arc<LoadedTrack>) {
+        self.app.numbered += 1;
+        let number = self.app.numbered;
+        self.app.track = Some((track.clone(), number));
+        self.app.next = None;
+        let seq = self.seq();
+        self.command(
+            Command::Load {
+                seq,
+                track: Some(track),
+            },
+            Some(number),
+        );
+        self.feed();
+    }
+
+    fn next(&mut self, track: Arc<LoadedTrack>, end: EndAction) {
+        self.app.numbered += 1;
+        let number = self.app.numbered;
+        self.app.next = Some((track.clone(), number, end));
+        self.command(
+            Command::Next {
+                track: Some(track),
+                end,
+            },
+            Some(number),
+        );
+        self.feed();
+    }
+
+    fn play(&mut self) {
+        let seq = self.seq();
+        self.command(Command::Play { seq }, None);
+    }
+
+    fn pause(&mut self) {
+        let seq = self.seq();
+        self.command(Command::Pause { seq }, None);
+    }
+
+    fn seek(&mut self, position: i64) {
+        let seq = self.seq();
+        self.command(Command::Seek { seq, position }, None);
+    }
+
+    fn feed(&mut self) {
+        let feed = LtcFeed {
+            engine_rate: MUSIC_RATE,
+            track: self
+                .app
+                .track
+                .as_ref()
+                .map(|(track, _)| to_ltc_track(track)),
+            loads: self.app.track.as_ref().map_or(0, |(_, number)| *number),
+            next: self.app.next.as_ref().map(|(track, number, end)| LtcNext {
+                track: to_ltc_track(track),
+                from: *number,
+                first: -track.pre_roll,
+                plays: *end == EndAction::PlayNext,
+            }),
+        };
+        assert!(self.ltc.control.send(LtcCommand::Feed(feed)));
+    }
+
+    fn send(&mut self, command: LtcCommand) {
+        assert!(self.ltc.control.send(command));
+    }
+
+    /// A new offset for the track playing, sent to both devices at once, as the engine does.
+    fn retime(&mut self, origin: u64) {
+        let (track, number) = self.app.track.clone().unwrap();
+        let track = Arc::new(LoadedTrack {
+            id: track.id.clone(),
+            media: track.media.clone(),
+            offset_frames: origin,
+            ..*track
+        });
+        self.command(
+            Command::Retime {
+                track: track.clone(),
+            },
+            None,
+        );
+        self.app.track = Some((track, number));
+        self.feed();
+    }
+
+    fn now_ns(&self) -> f64 {
+        self.music
+            .clock
+            .callback_ns(self.music.n)
+            .min(self.ltc.clock.callback_ns(self.ltc.n))
+    }
+
+    fn run(&mut self, seconds: f64) {
+        let end = self.now_ns() + seconds * 1e9;
+        loop {
+            let music_at = self.music.clock.callback_ns(self.music.n);
+            let ltc_at = self.ltc.clock.callback_ns(self.ltc.n);
+            if music_at.min(ltc_at) > end {
+                return;
+            }
+            if let Some(at) = self.app.refeed_at {
+                if at <= music_at.min(ltc_at) {
+                    self.app.refeed_at = None;
+                    self.feed();
+                }
+            }
+            if music_at <= ltc_at {
+                self.music_callback();
+            } else {
+                self.ltc_callback();
+            }
+        }
+    }
+
+    fn music_callback(&mut self) {
+        let music = &mut self.music;
+        for (command, number) in music.queued.drain(..) {
+            match &command {
+                Command::Load { .. } => {
+                    music.loads = number.unwrap();
+                    music.pending = None;
+                }
+                Command::Next { .. } => music.pending = number,
+                _ => {}
+            }
+            let _ = music.core.apply(command);
+        }
+        let before = music.core.snapshot();
+        let first = music.n * music.clock.block as u64;
+        let heard = music.clock.heard_ns(first as f64) + self.noise.next() * music.clock.jitter_ns;
+        music.map.publish(Anchor {
+            position: before.position,
+            at_nanos: heard as u64,
+            playing: before.status == Status::Playing,
+            generation: before.generation,
+            loads: music.loads,
+        });
+        music.core.render(&mut music.out);
+        let after = music.core.snapshot();
+        if after.advances != before.advances {
+            music.loads = music.pending.take().unwrap_or(music.loads);
+            // The app hears of it a little later, as the engine does.
+            if let Some((track, number, _)) = self.app.next.take() {
+                self.app.track = Some((track, number));
+                self.app.refeed_at = Some(music.clock.callback_ns(music.n) + 50e6);
+            }
+        }
+        music
+            .heard
+            .push(&mut music.decoder, &music.clock, first, &music.out);
+        music.n += 1;
+    }
+
+    fn ltc_callback(&mut self) {
+        let ltc = &mut self.ltc;
+        let first = ltc.n * ltc.clock.block as u64;
+        let heard = ltc.clock.heard_ns(first as f64) + self.noise.next() * ltc.clock.jitter_ns;
+        ltc.renderer.render(&mut ltc.out, heard as u64);
+        let mono: Vec<f32> = ltc
+            .out
+            .iter()
+            .skip(1)
+            .step_by(LTC_CHANNELS)
+            .copied()
+            .collect();
+        ltc.stray |= ltc.out.iter().step_by(LTC_CHANNELS).any(|&v| v != 0.0);
+        ltc.heard.push(&mut ltc.decoder, &ltc.clock, first, &mono);
+        ltc.n += 1;
+    }
+
+    /// Every LTC frame of the second device against the same frame of the music device.
+    fn compare(&self, delay_ms: f64) -> Compared {
+        self.compare_from(SETTLED_NS, delay_ms)
+    }
+
+    fn compare_from(&self, settled_ns: f64, delay_ms: f64) -> Compared {
+        let mut music: HashMap<u32, Vec<f64>> = HashMap::new();
+        for &(key, at) in &self.music.heard.frames {
+            music.entry(key).or_default().push(at);
+        }
+        // The music device has not played yet what the other may already have.
+        let music_until = self
+            .music
+            .clock
+            .heard_ns((self.music.n * self.music.clock.block as u64) as f64);
+        let mut compared = Compared::default();
+        for &(key, at) in &self.ltc.heard.frames {
+            if at < settled_ns || at > music_until + delay_ms * 1e6 - 50e6 {
+                continue;
+            }
+            let nearest = music.get(&key).and_then(|times| {
+                times
+                    .iter()
+                    .map(|t| (at - t) / 1e6 - delay_ms)
+                    .min_by(|a, b| a.abs().total_cmp(&b.abs()))
+            });
+            match nearest {
+                Some(off) if off.abs() <= 5.0 * MATCH_MS => {
+                    compared.matched += 1;
+                    compared.worst_ms = compared.worst_ms.max(off.abs());
+                }
+                _ => compared.strays.push(key),
+            }
+        }
+        let mut ltc: HashMap<u32, Vec<f64>> = HashMap::new();
+        for &(key, at) in &self.ltc.heard.frames {
+            let times = ltc.entry(key).or_default();
+            if times.last().is_some_and(|before| at - before < 2e9) {
+                compared.repeated.push(key);
+            }
+            times.push(at);
+        }
+        let ltc_until = self
+            .ltc
+            .clock
+            .heard_ns((self.ltc.n * self.ltc.clock.block as u64) as f64);
+        for &(key, at) in &self.music.heard.frames {
+            let heard_on_ltc = at + delay_ms * 1e6;
+            if at < settled_ns + 0.2e9 || heard_on_ltc > ltc_until.min(music_until) - 100e6 {
+                continue;
+            }
+            let found = ltc.get(&key).is_some_and(|times| {
+                times
+                    .iter()
+                    .any(|t| (t - heard_on_ltc).abs() <= 5.0 * MATCH_MS * 1e6)
+            });
+            if !found {
+                compared.missing.push(key);
+            }
+        }
+        compared
+    }
+}
+
+#[derive(Debug, Default)]
+struct Compared {
+    matched: usize,
+    worst_ms: f64,
+    /// Frames the second device played that the music device did not play then.
+    strays: Vec<u32>,
+    /// Frames of the music device the second one left out.
+    missing: Vec<u32>,
+    repeated: Vec<u32>,
+}
+
+impl Compared {
+    /// `breaks`: plays and seeks after the clocks settled, each of which may cost the first
+    /// frame after it.
+    fn assert_follows(&self, what: &str, breaks: usize) {
+        assert!(
+            self.repeated.is_empty(),
+            "{what}: repeated {:?}",
+            self.repeated
+        );
+        assert!(
+            self.missing.len() <= breaks,
+            "{what}: missing {:?}",
+            self.missing
+        );
+        assert!(self.matched > 0, "{what}: nothing heard");
+        assert!(
+            self.strays.is_empty(),
+            "{what}: stray frames {:?}",
+            self.strays
+        );
+        assert!(
+            self.worst_ms <= MATCH_MS,
+            "{what}: {:.3} ms off",
+            self.worst_ms
+        );
+    }
+}
+
+const ONE_HOUR: u64 = 90_000;
+
+fn playing_world(ppm: f64, rate: FrameRate) -> World {
+    let mut world = World::new(music_clock(), ltc_clock(ppm));
+    world.load(silent_track("a", rate, ONE_HOUR, 60, 0));
+    world.play();
+    world
+}
+
+/// The frame of `rate` that sample `position` of the music falls in, plus a fraction.
+fn mid_frame(rate: FrameRate, frame: i64) -> i64 {
+    let (num, den) = rate.exact();
+    ((frame as f64 + 0.4) * den as f64 * f64::from(MUSIC_RATE) / num as f64) as i64
+}
+
+#[test]
+fn the_second_device_plays_the_music_devices_frames_at_the_same_time() {
+    for rate in RATES {
+        let mut world = playing_world(150.0, rate);
+        world.run(20.0);
+        let compared = world.compare(0.0);
+        compared.assert_follows(&format!("{rate:?}"), 0);
+        // 15 settled seconds of frames, give or take the first.
+        let fps = rate.exact().0 as f64 / rate.exact().1 as f64;
+        assert!(compared.matched as f64 >= 14.0 * fps, "{compared:?}");
+        assert!(!world.ltc.stray, "sound on a channel not routed to LTC");
+    }
+}
+
+#[test]
+fn a_pause_inside_a_frame_ends_the_ltc_within_half_a_frame() {
+    // The worst case: the LTC device heard sooner than the music.
+    let mut music = music_clock();
+    music.latency_ns = 40e6;
+    let mut ltc = ltc_clock(-150.0);
+    ltc.latency_ns = 3e6;
+    for rate in RATES {
+        let mut world = World::new(music, ltc);
+        world.load(silent_track("a", rate, ONE_HOUR, 60, 0));
+        world.play();
+        world.run(8.3);
+        world.pause();
+        world.run(2.0);
+        let paused_ms = (world.ltc.heard.last_sound_ns - world.music.heard.last_sound_ns) / 1e6;
+        let half_frame_ms = 500.0 * rate.exact().1 as f64 / rate.exact().0 as f64;
+        assert!(
+            paused_ms <= half_frame_ms,
+            "{rate:?}: {paused_ms:.2} ms past the pause"
+        );
+        world.compare(0.0).assert_follows(&format!("{rate:?}"), 0);
+        // And it starts again with the music.
+        world.play();
+        world.run(4.0);
+        world
+            .compare(0.0)
+            .assert_follows(&format!("{rate:?} after playing again"), 1);
+        let music_end = world.music.heard.frames.last().unwrap().1;
+        let ltc_end = world.ltc.heard.frames.last().unwrap().1;
+        assert!(
+            (music_end - ltc_end).abs() < 0.1e9,
+            "{rate:?}: not playing again"
+        );
+    }
+}
+
+#[test]
+fn seeking_forward_and_back_starts_again_on_the_new_frames() {
+    for rate in RATES {
+        let mut world = playing_world(100.0, rate);
+        world.run(7.0);
+        world.seek(mid_frame(rate, 25 * 30));
+        world.run(3.0);
+        world.seek(mid_frame(rate, 25 * 2));
+        world.run(3.0);
+        let compared = world.compare(0.0);
+        compared.assert_follows(&format!("{rate:?}"), 2);
+        let fps = rate.exact().0 as f64 / rate.exact().1 as f64;
+        assert!(
+            compared.matched as f64 >= 7.0 * fps,
+            "{rate:?}: {compared:?}"
+        );
+    }
+}
+
+#[test]
+fn a_chase_jump_of_three_frames_is_followed_like_a_seek() {
+    let rate = FrameRate::F25;
+    let mut world = playing_world(-200.0, rate);
+    world.run(7.0);
+    let at = world.music.core.snapshot().position;
+    world.seek(at + 3 * i64::from(MUSIC_RATE) / 25);
+    world.run(3.0);
+    world.compare(0.0).assert_follows("jump", 1);
+}
+
+#[test]
+fn moving_on_to_a_track_at_another_rate_changes_at_the_switch() {
+    let mut world = World::new(music_clock(), ltc_clock(200.0));
+    // 01:00:00:00 at 25 fps for 8 s, then 02:00:00:00 at 30 fps after 0.2 s of pre-roll.
+    world.load(silent_track("a", FrameRate::F25, ONE_HOUR, 8, 0));
+    world.next(
+        silent_track("b", FrameRate::F30, 2 * 108_000, 20, 9_600),
+        EndAction::PlayNext,
+    );
+    world.play();
+    world.run(14.0);
+    world.compare(0.0).assert_follows("switch", 0);
+    let b = |heard: &Heard| {
+        heard
+            .frames
+            .iter()
+            .find(|(key, _)| *key >= 1_595_900)
+            .copied()
+            .unwrap()
+    };
+    let (music_key, music_at) = b(&world.music.heard);
+    let (ltc_key, ltc_at) = b(&world.ltc.heard);
+    assert_eq!(ltc_key, music_key, "the first frame of b");
+    assert!((ltc_at - music_at).abs() / 1e6 <= MATCH_MS);
+}
+
+#[test]
+fn the_ltc_starts_on_the_frame_the_music_starts_on() {
+    // The LTC device hears its sound sooner and sees the map late, a long callback after
+    // the music started.
+    let mut music = music_clock();
+    music.latency_ns = 40e6;
+    let mut ltc = ltc_clock(0.0);
+    ltc.latency_ns = 3e6;
+    ltc.block = 2048;
+    for rate in RATES {
+        for before in [1, 300, 900] {
+            let mut world = World::new(music, ltc);
+            world.load(silent_track("a", rate, ONE_HOUR, 60, 0));
+            let edge = sample_at_frame(250, MUSIC_RATE, rate) as i64;
+            world.seek(edge - before);
+            world.run(1.0);
+            world.play();
+            world.run(2.0);
+            let first = |heard: &Heard| heard.frames.first().map(|(key, _)| *key);
+            assert_eq!(
+                first(&world.ltc.heard),
+                first(&world.music.heard),
+                "{rate:?}, {before} samples before an edge"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_new_offset_while_playing_changes_the_ltc_on_a_frame_edge() {
+    for rate in RATES {
+        let mut world = playing_world(0.0, rate);
+        world.run(8.0);
+        world.retime(2 * ONE_HOUR);
+        let retimed = world.now_ns();
+        world.run(4.0);
+        let played: HashSet<u32> = world
+            .music
+            .heard
+            .frames
+            .iter()
+            .map(|(key, _)| *key)
+            .collect();
+        let music_until = world.music.heard.frames.last().unwrap().1;
+        let garbled: Vec<u32> = world
+            .ltc
+            .heard
+            .frames
+            .iter()
+            .filter(|(key, at)| *at < music_until && !played.contains(key))
+            .map(|(key, _)| *key)
+            .collect();
+        assert!(
+            garbled.is_empty(),
+            "{rate:?}: frames the music never played {garbled:?}"
+        );
+        world
+            .compare_from(retimed, 0.0)
+            .assert_follows(&format!("{rate:?}"), 1);
+    }
+}
+
+#[test]
+fn a_jump_in_the_ltc_devices_clock_starts_again_on_a_frame_edge() {
+    // As after an xrun: from now on its samples are heard 100 ms later.
+    for rate in RATES {
+        let mut world = playing_world(0.0, rate);
+        world.run(8.0);
+        world.ltc.clock.latency_ns += 100e6;
+        let jumped = world.now_ns();
+        world.run(6.0);
+        world
+            .compare_from(jumped, 0.0)
+            .assert_follows(&format!("{rate:?}"), 1);
+    }
+}
+
+#[test]
+fn a_positive_delay_plays_the_ltc_later() {
+    for delay_ms in [20, -20] {
+        let mut world = playing_world(50.0, FrameRate::F30);
+        world.send(LtcCommand::DelayMs(delay_ms));
+        world.run(12.0);
+        world
+            .compare(f64::from(delay_ms))
+            .assert_follows(&format!("{delay_ms} ms"), 0);
+    }
+}
+
+#[test]
+fn muting_the_ltc_silences_it_until_it_is_turned_up() {
+    let mut world = playing_world(0.0, FrameRate::F25);
+    world.run(6.0);
+    world.send(LtcCommand::Gain(0.0));
+    world.run(0.5);
+    let muted = world.ltc.heard.frames.len();
+    let quiet_since = world.now_ns();
+    world.run(2.0);
+    assert!(
+        world.ltc.heard.last_sound_ns < quiet_since,
+        "still sounding"
+    );
+    assert_eq!(world.ltc.heard.frames.len(), muted);
+    world.send(LtcCommand::Gain(AMPLITUDE));
+    let turned_up = world.now_ns();
+    world.run(3.0);
+    assert!(world.ltc.heard.frames.len() > muted + 50);
+    world
+        .compare_from(turned_up, 0.0)
+        .assert_follows("turned up", 1);
+}
+
+fn follows_for(seconds: f64, ppm: f64) {
+    let m = measure_real(48_000, 44_100, FrameRate::F25, ppm, seconds);
+    println!(
+        "{seconds} s at {ppm:+} ppm: p99 {:.3} ms, max {:.3} ms",
+        m.p99_ms, m.max_ms
+    );
+    assert!(m.max_ms <= MATCH_MS, "{ppm} ppm: max {} ms", m.max_ms);
+}
+
+#[test]
+fn the_renderer_follows_for_an_hour_at_200_ppm() {
+    follows_for(3600.0, 200.0);
+    follows_for(3600.0, -200.0);
+}
+
+#[test]
+fn the_renderer_follows_for_three_hours_at_200_ppm() {
+    follows_for(3.0 * 3600.0, 200.0);
+    follows_for(3.0 * 3600.0, -200.0);
 }

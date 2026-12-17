@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 use std::io;
-use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::JoinHandle;
@@ -35,9 +35,28 @@ pub fn interface_address(name: &str) -> Option<Ipv4Addr> {
         .map(|interface| interface.address)
 }
 
-/// Empty until the sending side exists (plan 11 task 4b), which gives it its socket's addresses.
 pub fn own_send_addresses() -> Vec<SocketAddr> {
-    Vec::new()
+    cuebo_engine::osc_send_addresses()
+}
+
+/// A socket bound to 0.0.0.0 is heard from loopback or from any address of this machine.
+fn sent_by(own: &[SocketAddr], from: SocketAddrV4, local: impl Fn() -> Vec<Ipv4Addr>) -> bool {
+    let mut addresses: Option<Vec<Ipv4Addr>> = None;
+    own.iter().any(|own| {
+        if *own == SocketAddr::V4(from) {
+            return true;
+        }
+        if own.port() != from.port() || !own.ip().is_unspecified() {
+            return false;
+        }
+        from.ip().is_loopback() || addresses.get_or_insert_with(&local).contains(from.ip())
+    })
+}
+
+fn local_addresses() -> Vec<Ipv4Addr> {
+    (cuebo_engine::interfaces().into_iter())
+        .map(|interface| interface.address)
+        .collect()
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -235,7 +254,7 @@ impl Inbox {
             return;
         };
         // Its own messages are not counted at all.
-        if (self.own)().contains(&SocketAddr::V4(from)) {
+        if sent_by(&(self.own)(), from, local_addresses) {
             return;
         }
         let refused = packet.len() > MAX_PACKET
@@ -309,8 +328,6 @@ impl Default for InStatus {
     }
 }
 
-// Nothing builds one until the sending side exists (plan 11 task 4b).
-#[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct OutStatus {
     pub name: String,
@@ -322,7 +339,6 @@ pub struct OutStatus {
 /// The `osc` part of `engine://status`.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct OscPayload {
-    /// Empty until the sending side exists.
     pub out: Vec<OutStatus>,
     #[serde(rename = "in")]
     pub input: InStatus,
@@ -794,6 +810,111 @@ mod tests {
         assert!(handle(&mut inbox, &play, from([192, 168, 1, 5])).is_empty());
         assert_eq!((inbox.received, inbox.dropped), (0, 0));
         assert_eq!(handle(&mut inbox, &play, from([192, 168, 1, 6])).len(), 1);
+    }
+
+    #[test]
+    fn the_own_socket_on_every_interface_is_known_by_its_port() {
+        let own = [SocketAddr::from(([0, 0, 0, 0], 41_000))];
+        let at = |ip: [u8; 4], port| SocketAddrV4::new(Ipv4Addr::from(ip), port);
+        let local = || vec![Ipv4Addr::new(192, 168, 1, 5)];
+        assert!(sent_by(&own, at([127, 0, 0, 1], 41_000), local));
+        assert!(sent_by(&own, at([192, 168, 1, 5], 41_000), local));
+        assert!(!sent_by(&own, at([192, 168, 1, 6], 41_000), local));
+        assert!(!sent_by(&own, at([127, 0, 0, 1], 41_001), local));
+    }
+
+    fn silence() -> cuebo_engine::Loader {
+        Arc::new(
+            |_: &std::path::Path, _: &[u16], rate: u32, _: &AtomicBool| {
+                let len = 10 * rate as usize;
+                let media = cuebo_engine::Media {
+                    sample_rate: rate,
+                    left: vec![0.0; len].into_boxed_slice(),
+                    right: vec![0.0; len].into_boxed_slice(),
+                };
+                let info = cuebo_engine::MediaInfo {
+                    sample_rate: 48_000,
+                    channels: 2,
+                    frames: 480_000,
+                };
+                Ok((media, info))
+            },
+        )
+    }
+
+    #[test]
+    fn what_cuebo_sends_to_the_port_it_listens_on_is_not_heard() {
+        let shared = Arc::new(Shared::default());
+        let listener = Listener::start(
+            Ipv4Addr::LOCALHOST,
+            0,
+            vec![],
+            Arc::new(own_send_addresses),
+            Arc::clone(&shared),
+        )
+        .unwrap();
+        let SocketAddr::V4(to) = listener.local else {
+            panic!("not IPv4");
+        };
+        // Not bound to an interface: the socket is 0.0.0.0 and its packets come from 127.0.0.1.
+        let engine = cuebo_engine::Engine::start_with(silence(), |_| {});
+        let destination = cuebo_engine::OscDestination {
+            target: to,
+            interface: None,
+            offset_ms: 0,
+        };
+        engine.set_osc(true, false, vec![destination]);
+        let mut bytes = Vec::new();
+        encode(
+            &Message {
+                address: "/cuebo/transport/play".into(),
+                args: vec![],
+            },
+            &mut bytes,
+        )
+        .unwrap();
+        let events = (1..=5)
+            .map(|k| cuebo_engine::OscEvent {
+                sample: 2_400 * k,
+                dest: 0,
+                bytes: bytes.clone(),
+            })
+            .collect();
+        engine.set_osc_events("a", events);
+        engine.load(
+            1,
+            Some(cuebo_engine::TrackSpec {
+                id: "a".into(),
+                media: Some("a.wav".into()),
+                sample_rate: 48_000,
+                frames: 480_000,
+                pre_roll_samples: 0,
+                rate: timecode::FrameRate::F30,
+                offset_frames: 0,
+                ltc_channels: vec![],
+            }),
+        );
+        engine.play(2);
+        let until = Instant::now() + WAIT;
+        while engine.status().osc.first().map_or(0, |out| out.sent) < 5 {
+            assert!(Instant::now() < until, "{:?}", engine.status().osc);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(own_send_addresses()
+            .iter()
+            .any(|own| own.ip().is_unspecified()));
+        let theirs = UdpSocket::bind("127.0.0.1:0").unwrap();
+        theirs.send_to(&bytes, to).unwrap();
+        let until = Instant::now() + WAIT;
+        while lock(&shared.status).received < 1 && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        // Only theirs: Cuebo's five were dropped without being counted.
+        let status = lock(&shared.status).clone();
+        assert_eq!((status.received, status.dropped), (1, 0), "{status:?}");
+        drop(engine);
+        listener.stop();
     }
 
     #[test]
