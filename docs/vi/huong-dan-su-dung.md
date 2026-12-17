@@ -237,6 +237,10 @@ khung để cuộn, kéo hai mép khung để zoom, hoặc bấm ra ngoài khung
 Khi track đang phát, vùng nhìn chạy theo kim phát. Nếu bạn tự cuộn hoặc zoom, vùng nhìn
 thôi chạy theo cho tới khi kim phát quay lại trong tầm nhìn hoặc bạn bấm Phát lần nữa.
 
+Khi zoom thật gần, dạng sóng vẽ chính các mẫu âm thanh, đọc từ file khi vùng nhìn đứng yên
+một lát; ở mức zoom sâu nhất nó là một đường nối từng mẫu. Trong lúc chờ, và với file không
+đọc được mẫu tại chỗ, nó vẫn vẽ hình thô như ở mức zoom xa hơn.
+
 ## Phát và đồng hồ timecode
 
 Bấm Phát thì track đang chọn được phát qua thiết bị âm thanh chọn trong

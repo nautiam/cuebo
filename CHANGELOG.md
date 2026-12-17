@@ -8,6 +8,14 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Added
 
+**The samples themselves at a deep zoom** (2026-12-18)
+
+- Zoomed in far, the waveform shows the samples read from the file instead of steps of 256
+  samples: a line through each sample at the deepest zoom, the lowest and highest sample of
+  each pixel just above it. They are read once the view stays still for 80 ms, at most
+  2^20 frames at a time, and drawn only if they match the waveform already read; until then,
+  or when they do not match, the waveform looks as before.
+
 **The A–B loop's state over OSC** (2026-12-17)
 
 - **Send the A–B loop state**, in Settings > OSC and off at first, sends

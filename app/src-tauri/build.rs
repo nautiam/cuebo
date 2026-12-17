@@ -8,6 +8,8 @@ const COMMANDS: &[&str] = &[
     "media_analyze",
     "media_scan_ltc",
     "media_scan_ltc_cancel",
+    "media_window",
+    "media_window_cancel",
     "table_read",
     "table_write",
     "templates_list",

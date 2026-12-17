@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use symphonia::core::codecs::audio::AudioDecoderOptions;
 use symphonia::core::errors::Error;
 use symphonia::core::formats::probe::Hint;
-use symphonia::core::formats::{FormatOptions, TrackType};
+use symphonia::core::formats::{FormatOptions, FormatReader, TrackType};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 
@@ -39,6 +39,23 @@ impl fmt::Display for MediaError {
 
 impl std::error::Error for MediaError {}
 
+pub(crate) fn open_format(path: &Path) -> Result<Box<dyn FormatReader>, MediaError> {
+    let file = File::open(path).map_err(|error| MediaError::Io(error.to_string()))?;
+    let stream = MediaSourceStream::new(Box::new(file), Default::default());
+    let mut hint = Hint::new();
+    if let Some(extension) = path.extension().and_then(|extension| extension.to_str()) {
+        hint.with_extension(extension);
+    }
+    symphonia::default::get_probe()
+        .probe(
+            &hint,
+            stream,
+            FormatOptions::default(),
+            MetadataOptions::default(),
+        )
+        .map_err(|error| MediaError::Unsupported(error.to_string()))
+}
+
 /// Decodes the whole file, handing each block of interleaved f32 samples to `sink` along with
 /// the channel count and the sample rate.
 pub fn decode(
@@ -46,22 +63,8 @@ pub fn decode(
     cancel: &AtomicBool,
     sink: &mut dyn FnMut(&[f32], u16, u32),
 ) -> Result<MediaInfo, MediaError> {
-    let file = File::open(path).map_err(|error| MediaError::Io(error.to_string()))?;
-    let stream = MediaSourceStream::new(Box::new(file), Default::default());
-    let mut hint = Hint::new();
-    if let Some(extension) = path.extension().and_then(|extension| extension.to_str()) {
-        hint.with_extension(extension);
-    }
     let unsupported = |error: Error| MediaError::Unsupported(error.to_string());
-
-    let mut format = symphonia::default::get_probe()
-        .probe(
-            &hint,
-            stream,
-            FormatOptions::default(),
-            MetadataOptions::default(),
-        )
-        .map_err(unsupported)?;
+    let mut format = open_format(path)?;
     let track = format
         .default_track(TrackType::Audio)
         .ok_or_else(|| MediaError::Unsupported("no audio track".into()))?;

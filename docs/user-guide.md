@@ -244,6 +244,10 @@ the view there.
 While a track plays, the view follows the playhead. If you scroll or zoom by hand, it
 stops following until the playhead comes back into view or you press Play again.
 
+Zoomed in far, the waveform shows the samples themselves, read from the file once the view
+stays still for a moment; at the deepest zoom it is a line through each sample. Until they
+arrive, and for a file whose samples cannot be read in place, it shows the coarser shape.
+
 ## Playback and the clock
 
 Play plays the selected track through the audio device chosen in

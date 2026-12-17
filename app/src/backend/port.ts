@@ -752,6 +752,17 @@ export interface Backend {
    * stops the read, which then rejects with "cancelled".
    */
   scanLtc(path: string, signal?: AbortSignal): Promise<LtcReport>;
+  /**
+   * Mono samples of `path` from `startFrame`, mixed as `analyzeMedia` mixes the waveform; fewer
+   * when the file ends first. At most MAX_WINDOW_FRAMES; aborting `signal` rejects with "cancelled".
+   */
+  readWindow(
+    path: string,
+    excludeChannels: number[],
+    startFrame: number,
+    frames: number,
+    signal?: AbortSignal,
+  ): Promise<Float32Array>;
   /** Writes `<name> <stamp>.cuebo` in the backup folder; resolves to the path written. */
   backupProject(name: string, stamp: string, project: ProjectDocument): Promise<string>;
   /** The folder backups go to now: the chosen one, or the default one. */
@@ -812,6 +823,8 @@ export interface Backend {
   /** Forgets every served video; for closing a project, or a new one. */
   clearVideos(): Promise<void>;
 }
+
+export const MAX_WINDOW_FRAMES = 2 ** 20;
 
 /** What `analyzeMedia` can read, as file extensions in lower case. */
 export const AUDIO_EXTENSIONS = ["wav", "mp3", "flac", "m4a", "aac", "ogg"] as const;
