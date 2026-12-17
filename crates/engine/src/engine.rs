@@ -21,6 +21,7 @@ use crate::chase::{ChaseConfig, ChaseState, Chaser, InputProblem, TimecodeSample
 use crate::core::{fit_loop, Command, Core, EndAction, LoadedTrack, Snapshot, Status};
 use crate::ltc_out::{ltc_out, LtcCommand, LtcControl, LtcFeed, LtcNext, LtcRenderer, LtcTrack};
 use crate::media::{load_media, Media, MediaError, MediaInfo};
+use crate::meter::Meter;
 use crate::outputs::artnet::{self, ArtnetConfig, PacketSink};
 use crate::outputs::mtc::{self, MidiSink, MtcConfig};
 use crate::outputs::net;
@@ -125,6 +126,17 @@ pub struct Levels {
     pub volume_db: f32,
     pub ltc_level_db: f32,
     pub ltc_muted: bool,
+}
+
+/// The peak of each output channel of one slot since the last reading.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SlotLevels {
+    /// 1 is the music device, 2 and 3 the LTC slots.
+    pub slot: u8,
+    /// False on the silent clock, and for a slot whose device is not open.
+    pub live: bool,
+    /// Linear, one per output channel; 0 where nothing sounded.
+    pub peaks: Vec<f32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -585,6 +597,7 @@ fn system_devices() -> Arc<dyn Devices> {
 /// The control thread's ends of the queues to one audio side.
 struct Link {
     shared: Arc<Shared>,
+    meter: Arc<Meter>,
     commands: HeapProd<Command>,
     returns: HeapCons<Arc<LoadedTrack>>,
     changes: HeapCons<Applied>,
@@ -596,8 +609,11 @@ impl Link {
         let (commands, audio_commands) = HeapRb::<Command>::new(COMMAND_QUEUE).split();
         let (audio_returns, returns) = HeapRb::<Arc<LoadedTrack>>::new(RETURN_QUEUE).split();
         let (audio_changes, changes) = HeapRb::<Applied>::new(COMMAND_QUEUE).split();
+        let meter = Arc::new(Meter::new(channels.max(1)));
+        let mut core = Core::new(rate, channels);
+        core.set_meter(meter.clone());
         let renderer = Renderer {
-            core: Core::new(rate, channels),
+            core,
             commands: audio_commands,
             returns: audio_returns,
             changes: audio_changes,
@@ -609,6 +625,7 @@ impl Link {
         };
         let link = Link {
             shared,
+            meter,
             commands,
             returns,
             changes,
@@ -626,6 +643,7 @@ enum Output {
 struct LtcOut {
     opened: Opened,
     control: LtcControl,
+    meter: Arc<Meter>,
     watch: Watchdog,
 }
 
@@ -695,6 +713,21 @@ pub type ChaseSetup = (Box<dyn TimecodeSource>, ChaseConfig, ChaseMode);
 struct Public {
     state: Mutex<TransportState>,
     status: Mutex<EngineStatus>,
+    meters: Mutex<Vec<SlotMeter>>,
+}
+
+enum Reading {
+    Own(Arc<Meter>),
+    /// The slot plays on the music device: it reads what slot 1 reads.
+    Music,
+    /// Not open: this many channels, all silent.
+    Closed(usize),
+}
+
+struct SlotMeter {
+    slot: u8,
+    live: bool,
+    reading: Reading,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -747,6 +780,7 @@ impl Engine {
                 heard_at_unix_ms: None,
             }),
             status: Mutex::new(status.clone()),
+            meters: Mutex::default(),
         });
         let parts = Parts {
             loader,
@@ -937,6 +971,29 @@ impl Engine {
 
     pub fn state(&self) -> TransportState {
         lock(&self.public.state).clone()
+    }
+
+    /// Allocates: call it from a control thread, never from audio.
+    pub fn take_levels(&self) -> Vec<SlotLevels> {
+        let meters = lock(&self.public.meters);
+        let mut music = Vec::new();
+        let mut levels = Vec::with_capacity(meters.len());
+        for meter in meters.iter() {
+            let peaks = match &meter.reading {
+                Reading::Own(own) => own.take(),
+                Reading::Music => music.clone(),
+                Reading::Closed(channels) => vec![0.0; *channels],
+            };
+            if meter.slot == 1 {
+                music.clone_from(&peaks);
+            }
+            levels.push(SlotLevels {
+                slot: meter.slot,
+                live: meter.live,
+                peaks,
+            });
+        }
+        levels
     }
 
     pub fn status(&self) -> EngineStatus {
@@ -1687,20 +1744,23 @@ impl Control {
         let map = self.link.shared.map.clone();
         let mut made = None;
         let make = &mut |rate: u32, channels: usize| {
-            let (control, renderer) = ltc_out(map.clone(), rate, channels);
-            made = Some(control);
+            let (control, mut renderer) = ltc_out(map.clone(), rate, channels);
+            let meter = Arc::new(Meter::new(channels.max(1)));
+            renderer.set_meter(meter.clone());
+            made = Some((control, meter));
             renderer
         };
         match (
             self.devices.open_ltc(&wanted.device, self.epoch, make),
             made,
         ) {
-            (Ok(opened), Some(control)) => {
+            (Ok(opened), Some((control, meter))) => {
                 slot.last_channels = Some(opened.info.channels);
                 slot.state = LtcSlotState::Running;
                 slot.out = Some(LtcOut {
                     opened,
                     control,
+                    meter,
                     watch: Watchdog::new(now),
                 });
                 self.configure_ltc(index);
@@ -2541,6 +2601,34 @@ impl Control {
         true
     }
 
+    fn publish_meters(&self) {
+        let music_live = matches!(self.output, Some(Output::Device(_)));
+        let mut meters = vec![SlotMeter {
+            slot: 1,
+            live: music_live,
+            reading: Reading::Own(self.link.meter.clone()),
+        }];
+        for (slot, number) in self.ltc_slots.iter().zip(2u8..) {
+            let Some(wanted) = &slot.wanted else {
+                continue;
+            };
+            let (live, reading) = match (&slot.state, &slot.out) {
+                (LtcSlotState::Running, Some(out)) => (true, Reading::Own(out.meter.clone())),
+                (LtcSlotState::SameAsMusic, _) => (music_live, Reading::Music),
+                _ => {
+                    let channels = slot.last_channels.map_or(wanted.routes.len(), usize::from);
+                    (false, Reading::Closed(channels))
+                }
+            };
+            meters.push(SlotMeter {
+                slot: number,
+                live,
+                reading,
+            });
+        }
+        *lock(&self.public.meters) = meters;
+    }
+
     // The timecode coming in moves the transport: a loop would fight it.
     fn end_loop(&mut self) {
         if self.loop_range.take().is_some() {
@@ -2610,6 +2698,8 @@ impl Control {
     }
 
     fn publish_status(&mut self) {
+        // Before the check below: a new device can leave the status as it was.
+        self.publish_meters();
         let mut status = self.status.clone();
         status.device = match &self.output {
             Some(Output::Device(opened)) => Some(opened.info.clone()),

@@ -8,6 +8,18 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Added
 
+**Level meters** (2026-12-17)
+
+- **Level meters** show the peak of every output channel of a device slot, as it goes out
+  after the routing, the volume, Mute, Mono and the LTC level: a thin one for slot 1 on the
+  bottom bar, and one with the channel names for each slot switched on in Settings > Audio
+  Output. The scale runs from -60 to 0 dBFS with marks at -18, -6 and 0; the peak mark holds
+  for 1.5 s, and the bar and the mark fall 20 dB a second.
+- A red light shows that a channel reached 0 dBFS, and stays on until it is clicked.
+- With no device open the meter is dimmed and says *No device*; slot 1 still moves on the
+  silent clock, so the routing can be checked before the device is plugged in.
+- The meters are read about 30 times a second, and only while one is on screen.
+
 **A–B loop and quicker cue editing** (2026-12-17)
 
 - **A–B loop**, to rehearse a part of a track: `[` sets A and `]` sets B at the playhead, on a
@@ -452,7 +464,7 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   by someone else could make the computer log in to a server of their choosing. Undoing
   a relink does not bring such a path back as readable.
 - The app window loads only its own bundled files (a strict Content-Security-Policy; the
-  video server's address is the one addition, for video). Beyond 40 of Cuebo's 42 commands
+  video server's address is the one addition, for video). Beyond 41 of Cuebo's 43 commands
   it may only listen to window events, set the window title, close the window, and show the
   open and save dialogs. The video window may only listen to events and call its own two
   commands (its state and full screen); it can change nothing in the project.

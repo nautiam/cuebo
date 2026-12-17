@@ -41,6 +41,12 @@ The tolerances are the ones in the design (section 6 of the
   press **Mute LTC**, then again.
   Expected: the receiver keeps lock at both levels; it loses LTC while muted and locks again
   after; the music does not change.
+- [ ] **The meter shows the LTC routing.** In Settings > Audio Output, with the device of
+  slot 1 open, set a channel to **LTC** and play. Do the same on slot 2 or 3 if you use one.
+  Expected: the meter of each slot moves on its **LTC** channels only, near the −18 dBFS mark
+  at the first LTC level, and on the channel that is connected to the receiver; a **Mute**
+  channel stays empty and no clip light turns red. With **Mute LTC** the LTC bars fall to
+  empty.
 - [ ] **Pause and move the playhead.** While playing, pause; then click elsewhere on the
   waveform and press Play.
   Expected: on pause the receiver stops at the last frame shown in Cuebo. After the jump it

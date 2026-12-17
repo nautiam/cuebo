@@ -73,7 +73,7 @@ Cuebo mở ra màn hình khởi động với hai nút, một ô chọn và mộ
 | **Dạng sóng** (ở giữa) | Track đang chọn, có thước timecode ở trên và dải tổng quan cả track ở dưới. |
 | **Cue kế và thông tin track** (dưới dạng sóng) | Cue kế kèm đếm ngược, rồi file nhạc, thời lượng, định dạng, frame rate, offset và pre-roll của track đang chọn. Nếu thiếu file thì báo ở đây, kèm nút **Chỉ file…**. Mod+T đổi phần thông tin track thành Timeline Breakdown. |
 | **Timecode và cue** (bên phải) | Timecode tại kim phát, frame rate của track, và bên dưới là bảng cue của track đang chọn. |
-| **Điều khiển phát** (dưới cùng) | Cài đặt, về đầu, về cuối, phát hoặc tạm dừng, quay về điểm bắt đầu khi dừng, vòng lặp A–B, Show Mode, thanh vị trí, âm lượng nhạc (**OUT**), mức LTC và nút tắt LTC. Ở đầu bên phải có dòng báo khi không có thiết bị âm thanh. |
+| **Điều khiển phát** (dưới cùng) | Cài đặt, về đầu, về cuối, phát hoặc tạm dừng, quay về điểm bắt đầu khi dừng, vòng lặp A–B, Show Mode, thanh vị trí, âm lượng nhạc (**OUT**), mức LTC, nút tắt LTC và đồng hồ mức của khe 1 (xem *Đồng hồ mức*). Ở đầu bên phải có dòng báo khi không có thiết bị âm thanh. |
 
 Tiêu đề cửa sổ là tên dự án. Dấu chấm đứng trước (`• Chưa đặt tên — Cuebo`) nghĩa là có
 thay đổi chưa lưu.
@@ -465,6 +465,40 @@ ra, hoặc các khe ở trên cho LTC ra card thứ hai hay thứ ba.
 Thanh trượt đổi tiếng ngay trong lúc bạn kéo, và giá trị được lưu khi bạn thả tay. Ở bản
 dựng không có lõi phát âm thanh, như khi giao diện chạy trong trình duyệt, thanh dưới ghi
 *Bản dựng này chưa có lõi phát âm thanh* và ba điều khiển này bị tắt.
+
+### Đồng hồ mức
+
+*Chưa thử trên máy thật.*
+
+Đồng hồ mức hiện mức đỉnh của từng kênh ra của một khe thiết bị, đúng như lúc nó ra dây: sau
+định tuyến, âm lượng **OUT**, mức LTC, **Tắt** và **Mono**. Dùng nó để thấy nhạc và timecode
+ra đúng kênh bạn định, và không kênh nào bị cắt.
+
+- **Thanh dưới cùng:** một đồng hồ mảnh cho khe 1, mỗi kênh một vạch, ở bên phải sau các nút
+  LTC. Đồng hồ này không ghi tên kênh.
+- **Cài đặt > Đầu ra âm thanh:** một đồng hồ cho khe 1 dưới các kênh của nó, có tên thứ mỗi
+  kênh phát (*Trái*, *Phải*, *Mono*, *LTC*, *Tắt*), và một đồng hồ cho **Khe 2** và **Khe 3**
+  dưới các kênh của khe khi khe đang bật.
+
+Cách đọc:
+
+- Mỗi vạch chạy từ −60 dBFS ở bên trái tới 0 dBFS ở bên phải, có vạch chia ở −18, −6 và
+  0 dBFS. Dưới −60 dBFS thì vạch trống. LTC ở mức ban đầu, −18 dBFS, chạm vạch chia đầu.
+- Vạch lên ngay và tụt 20 dB mỗi giây. Một dấu mảnh đứng ở đỉnh cao nhất trong 1,5 giây, rồi
+  tụt cùng tốc độ.
+- Đèn tròn ở bên phải vạch chuyển đỏ khi một đỉnh chạm 0 dBFS, đỉnh thang: tiếng ở kênh đó bị
+  cắt. Đèn đỏ tới khi bạn nhấp vào nó. Mỗi kênh có đèn riêng.
+- Kênh **Tắt** luôn trống. Kênh **Mono** hiện nhạc như lúc ra dây, trái và phải cộng lại rồi
+  chia đôi.
+- Khe chưa mở được thiết bị thì đồng hồ mờ đi và ghi *Không có thiết bị*. Khi ấy khe 1 vẫn
+  chạy, vì Cuebo phát im lặng theo đồng hồ riêng: có thể kiểm định tuyến trước khi cắm thiết
+  bị. Khe 2 hay 3 để các kênh trống tới khi thiết bị của nó mở.
+- Khe đặt cùng thiết bị với khe 1 hiện đồng hồ của khe 1.
+- Đồng hồ được đọc khoảng 30 lần mỗi giây, và chỉ khi có một đồng hồ trên màn hình. Cửa sổ bị
+  ẩn thì đồng hồ dừng.
+
+Ở bản dựng không có lõi phát âm thanh, như khi giao diện chạy trong trình duyệt, đồng hồ ghi
+*Không có thiết bị* và không chạy.
 
 ### Timecode
 

@@ -10,6 +10,7 @@ pub mod export;
 pub mod inputs;
 mod ltc_out;
 mod media;
+mod meter;
 #[doc(hidden)]
 pub mod outputs;
 #[doc(hidden)]
@@ -26,7 +27,7 @@ pub use core::{
 pub use engine::{
     ChaseMode, ChaseSetup, DeviceInfo, Driver, Engine, EngineEvent, EngineStatus, InProblem,
     Levels, Loader, LoopRange, LtcSlot, LtcSlotState, LtcSlotStatus, OpenDevice, OutputState,
-    Problem, TimecodeInStatus, TrackSpec, TransportState, MAX_LTC_SLOTS, RESYNC_FRAMES,
+    Problem, SlotLevels, TimecodeInStatus, TrackSpec, TransportState, MAX_LTC_SLOTS, RESYNC_FRAMES,
 };
 pub use inputs::{
     ltc_input_devices, mtc_input_ports, open_artnet, open_ltc, open_mtc, InputDeviceInfo,

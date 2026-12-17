@@ -37,6 +37,7 @@
     "allow-engine-stop-chasing",
     "allow-engine-set-tracks",
     "allow-engine-set-loop",
+    "allow-meter-watch",
     "allow-audio-export",
     "allow-audio-export-cancel",
     "allow-video-serve",
