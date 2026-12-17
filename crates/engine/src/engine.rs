@@ -2777,16 +2777,26 @@ impl Control {
         let drained = |control: &Self| control.link.shared.read().snapshot.drained;
         if playing || !drained(self) {
             let until = Instant::now() + HALT_WAIT + Duration::from_nanos(self.applied_delay_nanos);
-            let mut beat = (self.callbacks(), Instant::now());
-            while !drained(self) && Instant::now() < until {
+            let mut beat = (self.device_callbacks(), Instant::now());
+            // A lost device is not heard: the halt is enough, not the line.
+            let done =
+                |control: &Self| drained(control) || (control.output_lost() && !control.playing());
+            while !done(self) && Instant::now() < until {
                 thread::sleep(Duration::from_millis(2));
                 let now = Instant::now();
-                match self.callbacks() {
-                    // A device that stopped calling back will not drain it.
+                match &self.output {
+                    // Nothing renders, so nothing drains it.
                     None => break,
-                    Some(count) if Some(count) != beat.0 => beat = (Some(count), now),
-                    Some(_) if now >= beat.1 + self.stall_after() => break,
-                    Some(_) => {}
+                    Some(Output::Silent(_)) => {}
+                    Some(Output::Device(_)) => {
+                        let count = self.device_callbacks();
+                        if count != beat.0 {
+                            beat = (count, now);
+                        } else if now >= beat.1 + self.stall_after() {
+                            // A device that stopped calling back will not drain it.
+                            break;
+                        }
+                    }
                 }
             }
         }
@@ -2796,14 +2806,15 @@ impl Control {
         Some(self.to_track(Some(&view), applied.loads, applied.snapshot.position))
     }
 
-    /// None once the output is lost; the silent clock never stops.
-    fn callbacks(&self) -> Option<u64> {
+    fn device_callbacks(&self) -> u64 {
         match &self.output {
-            Some(Output::Device(device)) if device.health.lost().is_some() => None,
-            Some(Output::Device(device)) => Some(device.health.callbacks()),
-            Some(Output::Silent(_)) => Some(u64::MAX),
-            None => None,
+            Some(Output::Device(device)) => device.health.callbacks(),
+            _ => 0,
         }
+    }
+
+    fn output_lost(&self) -> bool {
+        matches!(&self.output, Some(Output::Device(device)) if device.health.lost().is_some())
     }
 
     /// Three of the device's callbacks, and at least `HALT_STALL`.
