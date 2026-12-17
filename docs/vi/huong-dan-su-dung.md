@@ -757,8 +757,10 @@ riêng đang trống thì gửi thông điệp của loại. Ô hiện nó mờ.
 
 - **Gửi OSC** lúc đầu tắt. Dự án do người khác làm không gửi được gì cho tới khi bạn bật nó ở
   đây: các đích thuộc về máy của bạn, không bao giờ nằm trong file dự án.
-- **Gửi trạng thái vòng lặp A–B** lúc đầu tắt. Khi đánh dấu, mọi đích nhận thêm
-  [trạng thái của vòng lặp A–B](#trạng-thái-của-vòng-lặp-ab).
+- **Gửi trạng thái** lúc đầu tắt. Khi **Gửi OSC** đang bật, nó gửi tới mọi đích, mỗi khi thay
+  đổi, `/cuebo/abloop/state` (vòng lặp A–B của track đang nạp), `/cuebo/volume/state` (OUT,
+  0–255), `/cuebo/transport/state` (1 khi đang phát) và `/cuebo/chase/state` (1 khi đang chạy
+  theo timecode vào). Xem [Thông điệp trạng thái](#thông-điệp-trạng-thái).
 - **Đích**, tối đa năm, mỗi đích có:
   - **Tên**: không trống, không trùng tên đích khác, và không có `[` hay `]`;
   - **Địa chỉ IP**: địa chỉ IPv4, như `192.168.1.50`;
@@ -790,7 +792,8 @@ Show Mode. **Đặt lại mặc định** đưa mục này về trống.
   của gói UDP, nên đây không phải mật khẩu hay cách xác thực nào.
 - Lúc đầu Cuebo chỉ nghe trên máy này. Khi nghe trên một giao diện mạng, chỉ dùng ở mạng của
   show mà bạn tin.
-- Các lệnh chỉ điều khiển việc phát và chọn cue, track; chúng không bao giờ sửa dự án.
+- Các lệnh điều khiển việc phát, chọn cue, track, đặt âm lượng **OUT**, bật hay tắt Notes
+  Overlay, và lưu dự án vào chính file của nó; chúng không bao giờ sửa dự án.
 - Dự án của người khác có thể chứa thông điệp OSC. Khi **Gửi OSC** đang bật, các thông điệp đó
   đi tới các đích đặt trên máy này ngay khi bạn bấm phát. Cuebo báo điều này khi mở dự án (xem
   dưới); nếu dự án không phải của bạn, hãy xem cột OSC trước.
@@ -799,7 +802,9 @@ Show Mode. **Đặt lại mặc định** đưa mục này về trống.
 
 Cuebo nhận các thông điệp OSC sau. Không cái nào làm đổi dự án, nên chúng dùng được cả trong
 Show Mode, trừ hai lệnh của vòng lặp A–B, mà Show Mode và lúc chạy theo bỏ qua. Khi chưa mở
-dự án nào thì chúng không làm gì.
+dự án nào, ở màn khởi động, thì chúng không làm gì, kể cả âm lượng, nhãn và lưu; chỉ hai lệnh
+`/cuebo/system/` là lúc nào cũng được trả lời. Như các lệnh khác, chúng không chờ hộp thoại
+đang mở.
 
 | Địa chỉ | Tham số | Việc |
 |---|---|---|
@@ -815,17 +820,71 @@ dự án nào thì chúng không làm gì.
 | `/cuebo/chase/stop` | không | Thôi chạy theo |
 | `/cuebo/abloop` | không, hoặc `0` / `1` (cả `false` / `true`) | Không tham số thì bật hay tắt [vòng lặp A–B](#vòng-lặp-ab) của track đã nạp; `0` là tắt, `1` là bật |
 | `/cuebo/abloop/set` | hai số: A và B, tính bằng giây từ đầu nhạc, không âm | Đặt A và B cho vòng lặp của track đã nạp rồi bật nó; B trước A thì đổi chỗ; cả hai bằng hoặc sau cuối track thì bị bỏ qua |
+| `/cuebo/volume/set` | một số từ 0 đến 255, nguyên hay không; ngoài khoảng thì lấy đầu gần nhất | Đặt âm lượng **OUT** (bảng dưới) |
+| `/cuebo/volume/adjust` | một số có dấu, nguyên hay không, như `10` hay `-2.5`; giữ trong −255 đến 255 | Cộng vào âm lượng trên cùng thang 0–255, giữ trong 0 đến 255 |
+| `/cuebo/label/show`, `/cuebo/label/hide` | không | Bật hay tắt [Notes Overlay](#notes-overlay), như **Công cụ > Bật Notes Overlay** |
+| `/cuebo/project/save` | không | Lưu dự án vào file của nó. Không lưu gì khi dự án chưa có file, như bản sao lưu vừa mở (một dòng báo *Không lưu qua OSC: dự án chưa có file*), hay khi đang lưu dở (*Không lưu qua OSC: đang lưu dở*) |
+| `/cuebo/system/ping` | không; có thì bị bỏ qua | Trả lời `/cuebo/system/pong`, không tham số |
+| `/cuebo/system/version` | không | Trả lời `/cuebo/system/version` kèm phiên bản Cuebo dạng chữ, như `"0.1.0"`. Một `version` có kèm tham số là câu trả lời, không phải câu hỏi: nó bị bỏ và được đếm, để hai Cuebo không trả lời nhau mãi |
 
 - Cue được tìm theo số trước (5.0 là cue 5), rồi theo nhãn. Cue của loại bị ẩn trên track đang
   chọn không được tìm thấy. Không có thì một dòng báo cho bạn.
-- Mọi thứ khác bị bỏ và được đếm. Không lệnh nào bật hay tắt Show Mode, đổi cài đặt hay sửa
-  dự án. Không có gì được gửi trả lại cho máy gửi lệnh.
+- Mọi thứ khác bị bỏ và được đếm. Không lệnh nào bật hay tắt Show Mode hay sửa dự án, và chỉ
+  âm lượng với Notes Overlay là đổi cài đặt.
+- Hai câu trả lời đi về đúng địa chỉ và cổng mà câu hỏi gửi từ đó, đi thẳng từ cổng Cuebo
+  đang nghe, dù **Gửi OSC** và **Tắt OSC** đang thế nào. Chỉ câu hỏi đã qua mọi bộ lọc mới
+  được trả lời: **Máy được phép gửi**, giới hạn dưới đây, và không phải do chính Cuebo gửi.
+  Một bundle chỉ được một câu trả lời, cho câu hỏi đầu; các câu hỏi sau bị bỏ và được đếm.
+  Ngoài hai câu đó, không có gì được gửi trả lại máy gửi lệnh.
+- *Lệnh cuối* trong Cài đặt > OSC hiện `ping` hay `version` cho một câu hỏi.
 - Mỗi địa chỉ được nhận tối đa 50 lệnh mỗi giây.
+
+Thang âm lượng đều theo dB: `dB = −60 + 60 × v / 255`, với 0 là tắt, như **OUT** ở mức thấp
+nhất, và 255 là 0 dB. Vài giá trị:
+
+| Giá trị | OUT |
+|---|---|
+| 255 | 0 dB |
+| 191 | −15.1 dB |
+| 128 | −29.9 dB |
+| 64 | −44.9 dB |
+| 0 | *Tắt* |
+
+- Tiếng đổi ngay. Cài đặt được ghi xuống đĩa nửa giây sau thông điệp âm lượng cuối, nên một
+  lần fade bằng OSC không ghi file ở mỗi bước.
+- Âm lượng do OSC đặt giữ phần lẻ, và thanh dưới cùng hiện nó với một chữ số thập phân, như
+  `-29.9 dB`, dấu chấm như trong bản tiếng Anh; số nguyên thì hiện như cũ, như `-6 dB`. Ở
+  một mức như −29,88 dB, núm của thanh trượt đứng ở bước gần nhất (−30) trong khi nhãn ghi
+  `-29.9 dB`; kéo thanh trượt thì lại đi từng bước 1 dB.
+- **Đặt lại mặc định** trong Cài đặt > Đầu ra âm thanh bỏ mức do OSC đặt mà chưa ghi vào
+  file, và đưa **OUT** về 0 dB.
+
+### Thông điệp trạng thái
+
+Khi đánh dấu **Gửi trạng thái** trong Cài đặt > OSC, trong lúc **Gửi OSC** đang bật và **Tắt
+OSC** không bật, Cuebo báo cho mọi đích biết nó đang làm gì, để một bàn điều khiển hiện được.
+Các thông điệp đi ra từ cùng cổng với thông điệp của các cue.
+
+| Địa chỉ | Tham số |
+|---|---|
+| `/cuebo/transport/state` | `1` khi đang phát, kể cả khi lúc chạy theo làm nó phát; `0` khi không |
+| `/cuebo/volume/state` | âm lượng **OUT** trên thang 0–255 ở trên, một số nguyên: `round((dB + 60) × 255 / 60)`, nên giá trị do OSC đặt đi ra đúng như lúc vào |
+| `/cuebo/chase/state` | `1` khi đang chạy theo timecode từ máy khác, `0` khi không |
+| `/cuebo/abloop/state` | trạng thái của vòng lặp A–B (dưới đây) |
+
+- Mỗi thông điệp đi khi nó đổi, do thanh trượt, OSC hay Cài đặt, mỗi địa chỉ tối đa một lần
+  trong mỗi một phần mười giây; giá trị cuối luôn được gửi.
+- Cả bộ, tức trạng thái vòng lặp và ba thông điệp trên, đi một lần khi đánh dấu **Gửi trạng
+  thái**, khi bật **Gửi OSC**, khi thêm một đích hay đổi địa chỉ, cổng hay giao diện của nó,
+  khi tắt **Tắt OSC**, và khi thử lại một đích bị lỗi (lưu lại đúng các cài đặt đó). Chỉ đổi
+  **Offset (ms)** của một đích thì không gửi gì. Không có gì gửi lặp theo giờ.
+- Thông điệp bị vỏ từ chối thì không được thử lại cho tới lần thay đổi kế tiếp, như trạng
+  thái vòng lặp.
+- Cuebo không gửi trạng thái ghi âm, lặp hay kết nối, và không gửi vị trí phát.
 
 ### Trạng thái của vòng lặp A–B
 
-Khi đánh dấu **Gửi trạng thái vòng lặp A–B** trong Cài đặt > OSC, Cuebo báo cho mọi đích biết
-[vòng lặp A–B](#vòng-lặp-ab) của track đã nạp đang thế nào, để một bàn điều khiển hiện được.
+Các thông điệp trạng thái có cả [vòng lặp A–B](#vòng-lặp-ab) của track đã nạp đang thế nào.
 
 | Địa chỉ | Tham số |
 |---|---|
@@ -837,9 +896,7 @@ Khi đánh dấu **Gửi trạng thái vòng lặp A–B** trong Cài đặt > O
 - Khi chưa mở dự án hay chưa nạp track nào, thông điệp là `0 0.0 0.0`.
 - Thông điệp đi khi bật/tắt, A hay B đổi, và khi nạp track khác. Khi đang kéo một mép vòng
   lặp, mỗi một phần mười giây đi tối đa một thông điệp, và giá trị cuối luôn được gửi.
-- Nó cũng đi một lần khi bật **Gửi OSC** hay **Gửi trạng thái vòng lặp A–B**, khi thêm một
-  đích hay đổi địa chỉ, cổng hay giao diện của nó, và khi tắt **Tắt OSC**. Nó không được gửi
-  lặp theo giờ.
+- Nó cũng đi một lần ở mỗi dịp cả bộ đi (ở trên). Nó không được gửi lặp theo giờ.
 - **Tắt OSC** chặn nó, như chặn thông điệp của các cue. Nó được đếm vào số đã gửi và số không
   gửi được của từng đích.
 - Nó chỉ đi tới các đích của máy này, không bao giờ trả về máy gửi lệnh, và không có lệnh nào
@@ -848,10 +905,9 @@ Khi đánh dấu **Gửi trạng thái vòng lặp A–B** trong Cài đặt > O
 ### Show Mode và OSC
 
 Trong Show Mode, ô OSC và COMMAND không sửa được, và các đích, giao diện, cổng và **Máy được
-phép gửi** của Cài đặt > OSC bị khóa, cùng với **Gửi OSC**, **Gửi trạng thái vòng lặp A–B** và
-**Nghe lệnh**. Thông điệp của
-các cue vẫn đi, **Tắt OSC** vẫn dùng được, và các lệnh gửi tới cũng vậy, trừ `/cuebo/abloop`
-và `/cuebo/abloop/set`, bị bỏ qua.
+phép gửi** của Cài đặt > OSC bị khóa, cùng với **Gửi OSC**, **Gửi trạng thái** và **Nghe
+lệnh**. Thông điệp của các cue vẫn đi, **Tắt OSC** vẫn dùng được, và các lệnh gửi tới cũng
+vậy, kể cả âm lượng, nhãn và lưu, trừ `/cuebo/abloop` và `/cuebo/abloop/set`, bị bỏ qua.
 
 ### Khi mở một dự án
 
@@ -1675,6 +1731,6 @@ Danh sách đầy đủ hơn về các điểm khác CuePoints và những gì c
 
 Cuebo không có tài khoản và không gửi gì đi đâu. Nó chỉ đưa lên mạng Art-Net timecode, khi
 **Gửi Art-Net timecode** đang bật, và các thông điệp OSC của cue, khi **Gửi OSC** đang bật,
-cùng trạng thái vòng lặp A–B khi **Gửi trạng thái vòng lặp A–B** cũng bật. Nó chỉ nghe OSC khi
-**Nghe lệnh** đang bật. Video đến từ một máy chủ nhỏ trên 127.0.0.1, chỉ chính máy này với tới
-được.
+cùng các thông điệp trạng thái khi **Gửi trạng thái** cũng bật. Nó chỉ nghe OSC khi **Nghe
+lệnh** đang bật, và chỉ trả lời `ping` và `version` cho máy hỏi. Video đến từ một máy chủ
+nhỏ trên 127.0.0.1, chỉ chính máy này với tới được.
