@@ -613,6 +613,8 @@ pub fn track_spec(track: EngineTrack) -> Option<TrackSpec> {
         pre_roll_samples: track.pre_roll_samples,
         offset_frames: track.offset_frames,
         ltc_channels: track.ltc_channels,
+        main_gain_db: 0.0,
+        aux: [None, None],
     })
 }
 
@@ -1096,6 +1098,7 @@ fn stopped_status() -> &'static EngineStatus {
         underruns: 0,
         preparing: None,
         osc: Vec::new(),
+        aux: Default::default(),
     })
 }
 
@@ -1477,6 +1480,7 @@ mod tests {
                 underruns: 0,
                 preparing: None,
                 osc: Vec::new(),
+                aux: Default::default(),
             })
         }
         fn set_device(&self, _: Option<&str>) {
@@ -1945,6 +1949,7 @@ mod tests {
             underruns: 0,
             preparing: None,
             osc: Vec::new(),
+            aux: Default::default(),
         };
         let value = serde_json::to_value(status_payload(&status)).unwrap();
         assert_eq!(value["device"], json!(null));
@@ -2008,6 +2013,7 @@ mod tests {
                 underruns: 0,
                 preparing: None,
                 osc: Vec::new(),
+                aux: Default::default(),
             };
             let problem = status_payload(&status).problem.unwrap();
             (problem.code, problem.message)
@@ -2051,6 +2057,8 @@ mod tests {
                 rate: FrameRate::F2997Df,
                 offset_frames: 108_000,
                 ltc_channels: vec![],
+                main_gain_db: 0.0,
+                aux: [None, None],
             }
         );
         for (text, rate) in [

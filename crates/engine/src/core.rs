@@ -49,6 +49,15 @@ impl Music {
     }
 }
 
+/// The volume of a slot, and for slots 2 and 3 where their music starts.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SlotMix {
+    /// At the track's `sample_rate`, positive starts later; the engine converts to its rate.
+    pub offset_samples: i64,
+    pub gain_db: f64,
+    pub muted: bool,
+}
+
 /// A track ready to play; every position is in engine samples, 0 being the first of the music.
 pub struct LoadedTrack {
     pub id: String,
@@ -57,6 +66,10 @@ pub struct LoadedTrack {
     pub pre_roll: i64,
     pub rate: FrameRate,
     pub offset_frames: u64,
+    /// The music of slots 2 and 3, mixed into the main music.
+    pub aux: [Option<Music>; 2],
+    /// The main slot first; its offset and mute are not used.
+    pub mix: [SlotMix; 3],
 }
 
 impl LoadedTrack {
@@ -119,6 +132,10 @@ pub enum Command {
     },
     /// A pause the engine decides on itself (the device went away); `seq` stays.
     Halt,
+    /// New volumes and offsets for the current track's slots, ramped in.
+    SlotMix {
+        mix: [SlotMix; 3],
+    },
     /// Engine samples A and B of the current track; at B it goes back to A. A load or the
     /// switch to the next track ends it. `loads`: the number of the track it is for, as the
     /// `Renderer` counts them; it drops a loop sent for another. A `Core` does not look at it.
@@ -338,6 +355,7 @@ impl Core {
             Command::Loop { span, .. } => {
                 self.loop_span = span.and_then(|(a, b)| self.fit_loop(a, b));
             }
+            Command::SlotMix { .. } => {}
         }
         [None, None]
     }
@@ -742,6 +760,8 @@ mod tests {
             pre_roll,
             rate: FrameRate::F30,
             offset_frames: 0,
+            aux: [None, None],
+            mix: [SlotMix::default(); 3],
         })
     }
 
@@ -853,6 +873,8 @@ mod tests {
             pre_roll: 0,
             rate,
             offset_frames: at("01:00:00:00"),
+            aux: [None, None],
+            mix: [SlotMix::default(); 3],
         });
         let b = Arc::new(LoadedTrack {
             id: "b".into(),
@@ -861,6 +883,8 @@ mod tests {
             pre_roll: 9_600,
             rate,
             offset_frames: at("02:00:00:00"),
+            aux: [None, None],
+            mix: [SlotMix::default(); 3],
         });
         let mut core = Core::new(SR, 1);
         let mut routes = [ChannelSource::Mute; MAX_CHANNELS];

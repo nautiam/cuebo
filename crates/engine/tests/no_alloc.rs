@@ -60,6 +60,8 @@ fn track(id: &str, len: usize, pre_roll: i64) -> Arc<LoadedTrack> {
         pre_roll,
         rate: FrameRate::F30,
         offset_frames: 0,
+        aux: [None, None],
+        mix: [cuebo_engine::SlotMix::default(); 3],
     })
 }
 
@@ -147,6 +149,8 @@ fn reading_a_stream_does_not_allocate_even_past_a_missing_block() {
             pre_roll: 0,
             rate: FrameRate::F30,
             offset_frames: 0,
+            aux: [None, None],
+            mix: [cuebo_engine::SlotMix::default(); 3],
         })),
     });
     core.apply(Command::Play { seq: 2 });

@@ -19,7 +19,9 @@ use timecode::FrameRate;
 
 use crate::block_stream::{BlockSource, BlockStream, Streams, Window};
 use crate::chase::{ChaseConfig, ChaseState, Chaser, InputProblem, TimecodeSample, TimecodeSource};
-use crate::core::{fit_loop, Command, Core, EndAction, LoadedTrack, Music, Snapshot, Status};
+use crate::core::{
+    fit_loop, Command, Core, EndAction, LoadedTrack, Music, SlotMix, Snapshot, Status,
+};
 use crate::ltc_out::{ltc_out, LtcCommand, LtcControl, LtcFeed, LtcNext, LtcRenderer, LtcTrack};
 use crate::media::{load_media, Media, MediaError, MediaInfo};
 use crate::meter::Meter;
@@ -38,8 +40,28 @@ use crate::stream::{Preparing, StreamConfig};
 use crate::timemap::{Anchor, SeqCell, Smoother, TimeMap};
 use crate::units::{to_engine, to_track};
 
+/// A file in slot 2 or 3: always played from a cache, so its length never matters.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AuxSpec {
+    pub path: PathBuf,
+    pub mix: SlotMix,
+}
+
+/// How the music of slot 2 or 3 is coming along.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum AuxState {
+    #[default]
+    Empty,
+    Preparing {
+        progress: f32,
+    },
+    Ready,
+    /// Nothing in the file it can play: the track plays without it.
+    NoAudio,
+}
+
 /// A track as the app describes it; positions in samples of the track's own rate.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct TrackSpec {
     pub id: String,
     pub media: Option<PathBuf>,
@@ -50,6 +72,8 @@ pub struct TrackSpec {
     pub offset_frames: u64,
     /// Channels of the file that carry LTC, left out of the music.
     pub ltc_channels: Vec<u16>,
+    pub main_gain_db: f64,
+    pub aux: [Option<AuxSpec>; 2],
 }
 
 impl TrackSpec {
@@ -222,6 +246,8 @@ pub struct EngineStatus {
     /// Renders played as silence because the music was not read in time, since the engine started.
     pub underruns: u64,
     pub preparing: Option<Preparing>,
+    /// Slots 2 and 3 of the current track.
+    pub aux: [AuxState; 2],
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -705,6 +731,7 @@ enum Message {
     CloseTimecodeIn(Sender<()>),
     StopChasing,
     Loop(Option<LoopRange>),
+    SlotMix([SlotMix; 3]),
     Tracks(Vec<TrackSpec>),
     LtcSlots(Vec<Option<LtcSlot>>),
     Preparing {
@@ -869,6 +896,12 @@ impl Engine {
     /// last one. Refused while chasing.
     pub fn set_loop(&self, range: Option<LoopRange>) {
         self.send(Message::Loop(range));
+    }
+
+    /// Volumes and offsets of the current track's three slots, the main one first; the
+    /// music goes on.
+    pub fn set_slot_mix(&self, mix: [SlotMix; 3]) {
+        self.send(Message::SlotMix(mix));
     }
 
     pub fn seek(&self, seq: u64, position_samples: i64) {
@@ -1069,6 +1102,7 @@ impl Public {
             ltc_slots: vec![LtcSlotStatus::default(); MAX_LTC_SLOTS],
             underruns: 0,
             preparing: None,
+            aux: Default::default(),
         };
         Public {
             state: Mutex::new(TransportState {
@@ -1840,6 +1874,7 @@ impl Control {
                     self.send_loop(true);
                 }
             }
+            Message::SlotMix(mix) => self.send(Command::SlotMix { mix }),
             Message::Tracks(tracks) => self.tracks = tracks,
             Message::LtcSlots(slots) => self.set_ltc_slots(slots),
             Message::Preparing { id, progress } => self.prepared(id, progress),
@@ -2593,6 +2628,8 @@ impl Control {
                 pre_roll: -view.pre_roll.0,
                 rate: spec.rate,
                 offset_frames: spec.offset_frames,
+                aux: [None, None],
+                mix: [SlotMix::default(); 3],
             })),
             _ => None,
         };
@@ -2940,6 +2977,8 @@ impl Control {
             pre_roll: -view.pre_roll.0,
             rate: spec.rate,
             offset_frames: spec.offset_frames,
+            aux: [None, None],
+            mix: [SlotMix::default(); 3],
         });
         self.tracks_sent += 1;
         let number = self.tracks_sent;
@@ -3083,6 +3122,8 @@ impl Control {
                     pre_roll: -view.pre_roll.0,
                     rate: spec.rate,
                     offset_frames: spec.offset_frames,
+                    aux: [None, None],
+                    mix: [SlotMix::default(); 3],
                 }),
             });
             self.send_loop(false);
@@ -3957,6 +3998,8 @@ mod tests {
             pre_roll: 0,
             rate: FrameRate::F25,
             offset_frames: 0,
+            aux: [None, None],
+            mix: [SlotMix::default(); 3],
         })
     }
 

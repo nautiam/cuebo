@@ -300,6 +300,8 @@ fn spec() -> TrackSpec {
         rate: FrameRate::F25,
         offset_frames: 25 * 3600,
         ltc_channels: vec![],
+        main_gain_db: 0.0,
+        aux: [None, None],
     }
 }
 
