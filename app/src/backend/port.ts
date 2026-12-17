@@ -722,6 +722,11 @@ export interface SlotLevels {
   peaks: number[];
 }
 
+export interface MenuKey {
+  id: string;
+  accelerator: string | null;
+}
+
 export interface Backend {
   /** null when there is no engine, as in the memory backend. */
   readonly audio: AudioPort | null;
@@ -775,6 +780,11 @@ export interface Backend {
   onFilesDropped(handler: (paths: string[]) => void): () => void;
   /** An item of the macOS menu that the page carries out, by its id. */
   onMenuItem(handler: (id: string) => void): () => void;
+  /**
+   * The keys those items show and take, in the shell's accelerator syntax. Refused with
+   * "invalid", and nothing set, for an id or a key the shell does not know.
+   */
+  setMenuAccelerators(items: readonly MenuKey[]): Promise<void>;
   /** The handler resolves to true to let the window close. */
   onCloseRequested(handler: () => Promise<boolean>): () => void;
   setWindowTitle(title: string): void;

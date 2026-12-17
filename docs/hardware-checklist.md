@@ -442,8 +442,14 @@ Only on macOS.
   Cmd+L; then turn Show Mode on and try them again, and once more with Settings open.
   Expected: each does what the same item of the project, Tools or Window menu does, once per
   choice or key press. In Show Mode Import Cues… and Load Template… do nothing and the others
-  still work; with Settings open none of them does anything. Change the Media Line-Up key in
-  Settings: the new key turns it on and off, and Cmd+L no longer does.
+  still work; with Settings open none of them does anything.
+- [ ] **Menu keys follow Settings.** Look at **Tools › Media Line-Up**, then change its key to
+  Cmd+K in Settings > Shortcuts and look again; give **Window › Video Window** the key V, then
+  take both keys away.
+  Expected: the item shows Cmd+L, then Cmd+K at once, and Cmd+K turns Line-Up on and off
+  once per press while Cmd+L no longer does anything. Video Window shows V, and V opens and
+  closes the window once per press; typing v in a cue's LABEL cell types the letter and opens
+  nothing. With both keys taken away the items show none, and neither key does anything.
 
 ## Notes
 

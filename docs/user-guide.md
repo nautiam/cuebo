@@ -948,8 +948,8 @@ dialog finds it too. Until then Cuebo does not read the old path, and the video 
 Media Line-Up lines the videos up with the music by dragging, instead of typing the offset.
 Turn it on or off with **Tools > Media Line-Up** (the item has a tick while it is on) or with
 Ctrl+L (Cmd+L on a Mac), which you can change in Settings > Shortcuts. On macOS it is also
-**Tools › Media Line-Up** in the menu bar; that item has no tick and shows no key, since the
-key can be changed, and it does nothing while a dialog is open. It only changes what is
+**Tools › Media Line-Up** in the menu bar; that item has no tick, shows the key it has in
+Settings and follows a change there, and does nothing while a dialog is open. It only changes what is
 shown, so it works in Show Mode too, and it is off whenever Cuebo starts.
 
 While it is on, a lane under the waveform shows each video slot of the selected track that has
@@ -1010,8 +1010,9 @@ The video can also go to a window of its own, for another screen. Open or close 
 **Window > Video Window** (the window button at the top of the track list; the item has a tick
 while the window is open), with the button in the video area, or with a key you set for
 **Open or close the video window** in Settings > Shortcuts (it has none at first). On macOS it
-is also **Window › Video Window** in the menu bar; that item has no tick, can always be
-chosen, and does nothing while a dialog is open. There is one video window. It is there only
+is also **Window › Video Window** in the menu bar; that item has no tick, shows the key you gave
+it (not a punctuation key such as `,`, nor Space or a key past F12), can always be chosen, and does nothing while a dialog
+is open. There is one video window. It is there only
 in the desktop app, not in a plain browser.
 
 - It opens on the screen and at the place where it was last. If its saved place no longer fits

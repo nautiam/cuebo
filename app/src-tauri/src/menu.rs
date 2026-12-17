@@ -1,7 +1,11 @@
+use serde::Deserialize;
 use tauri::menu::{
-    AboutMetadata, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu, WINDOW_SUBMENU_ID,
+    AboutMetadata, Menu, MenuEvent, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu,
+    WINDOW_SUBMENU_ID,
 };
 use tauri::{AppHandle, Emitter, Manager, Runtime};
+
+use crate::commands::CommandError;
 
 const QUIT_ID: &str = "quit";
 /// Items the page carries out: their id goes to it as the payload of `MENU_EVENT`.
@@ -138,8 +142,7 @@ pub fn macos_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                     )?,
                 ],
             )?,
-            // No ticks, as in Track. Line-Up's key can be changed in Settings, which this menu
-            // would not follow, so it shows none.
+            // No ticks, as in Track. Line-Up's key comes from the page (`menu_set_accelerators`).
             &Submenu::with_items(
                 app,
                 "Tools",
@@ -179,6 +182,101 @@ pub fn macos_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     )
 }
 
+/// The key an item shows, and takes from the window; none clears it.
+#[derive(Debug, Deserialize)]
+pub struct ItemKey {
+    id: String,
+    accelerator: Option<String>,
+}
+
+const NAMED_KEYS: &[&str] = &[
+    "ArrowUp",
+    "ArrowDown",
+    "ArrowLeft",
+    "ArrowRight",
+    "Home",
+    "End",
+    "PageUp",
+    "PageDown",
+];
+
+// Only what the page's keymap can turn into a physical key; Tauri would drop anything else
+// without a word and leave the item with no key.
+fn valid_accelerator(text: &str) -> bool {
+    let mut key = text;
+    for modifier in ["CmdOrCtrl+", "Alt+", "Shift+"] {
+        key = key.strip_prefix(modifier).unwrap_or(key);
+    }
+    let function = key
+        .strip_prefix('F')
+        .filter(|number| !number.starts_with('0') && number.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|number| number.parse::<u8>().ok())
+        .is_some_and(|number| (1..=12).contains(&number));
+    let single = key.len() == 1
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit());
+    // The system's own items: quit, hide, hide others, minimize, close.
+    let system = [
+        "CmdOrCtrl+Q",
+        "CmdOrCtrl+H",
+        "CmdOrCtrl+Alt+H",
+        "CmdOrCtrl+M",
+        "CmdOrCtrl+W",
+    ]
+    .contains(&text);
+    (single || function || NAMED_KEYS.contains(&key)) && !system
+}
+
+fn check_keys(items: &[ItemKey]) -> Result<(), CommandError> {
+    let invalid = |message: String| Err(CommandError::new("invalid", message));
+    for (index, item) in items.iter().enumerate() {
+        if !PAGE_ITEMS.contains(&item.id.as_str()) {
+            return invalid(format!("no menu item {:?}", item.id));
+        }
+        if items[..index].iter().any(|before| before.id == item.id) {
+            return invalid(format!("menu item {:?} given twice", item.id));
+        }
+        if let Some(accelerator) = &item.accelerator {
+            if !valid_accelerator(accelerator) {
+                return invalid(format!("no key {accelerator:?}"));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn find_item<R: Runtime>(menu: &Menu<R>, id: &str) -> Option<MenuItem<R>> {
+    menu.items().ok()?.into_iter().find_map(|kind| match kind {
+        MenuItemKind::Submenu(submenu) => match submenu.get(id) {
+            Some(MenuItemKind::MenuItem(item)) => Some(item),
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+/// Sets the keys the page's items show; one item or key it does not know refuses them all.
+#[tauri::command]
+pub fn menu_set_accelerators(app: AppHandle, items: Vec<ItemKey>) -> Result<(), CommandError> {
+    check_keys(&items)?;
+    // Windows and Linux have no menu.
+    if !cfg!(target_os = "macos") {
+        return Ok(());
+    }
+    let Some(menu) = app.menu() else {
+        return Ok(());
+    };
+    for item in &items {
+        if let Some(found) = find_item(&menu, &item.id) {
+            found
+                .set_accelerator(item.accelerator.as_deref())
+                .map_err(|error| CommandError::new("io", error))?;
+        }
+    }
+    Ok(())
+}
+
 pub fn on_menu_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
     let id: &str = event.id().as_ref();
     if PAGE_ITEMS.contains(&id) {
@@ -206,5 +304,75 @@ mod tests {
         ids.dedup();
         assert_eq!(ids.len(), PAGE_ITEMS.len());
         assert!(!PAGE_ITEMS.contains(&QUIT_ID));
+    }
+
+    fn key(id: &str, accelerator: Option<&str>) -> ItemKey {
+        ItemKey {
+            id: id.into(),
+            accelerator: accelerator.map(String::from),
+        }
+    }
+
+    #[test]
+    fn keys_the_keymap_can_give_are_taken() {
+        for accelerator in [
+            "CmdOrCtrl+L",
+            "CmdOrCtrl+Shift+I",
+            "CmdOrCtrl+Alt+P",
+            "V",
+            "Shift+V",
+            "7",
+            "F1",
+            "F12",
+            "ArrowLeft",
+            "PageDown",
+        ] {
+            assert!(valid_accelerator(accelerator), "{accelerator}");
+        }
+        let items = [
+            key("toggleLineUp", Some("CmdOrCtrl+K")),
+            key("toggleVideoWindow", None),
+            key("importCues", Some("CmdOrCtrl+Shift+I")),
+        ];
+        assert_eq!(check_keys(&items), Ok(()));
+        assert_eq!(check_keys(&[]), Ok(()));
+    }
+
+    #[test]
+    fn an_unknown_item_or_key_is_refused() {
+        for accelerator in [
+            "",
+            "l",
+            "Cmd+L",
+            "Ctrl+L",
+            "CmdOrCtrl+",
+            "Shift+CmdOrCtrl+L",
+            "CmdOrCtrl+CmdOrCtrl+L",
+            "CmdOrCtrl+LL",
+            ",",
+            "<",
+            "F0",
+            "F01",
+            "F13",
+            "Space",
+            "Escape",
+            "CmdOrCtrl+Q ",
+            "CmdOrCtrl+Q",
+            "CmdOrCtrl+W",
+            "CmdOrCtrl+Alt+H",
+            "F+5",
+            "Ä",
+        ] {
+            assert!(!valid_accelerator(accelerator), "{accelerator:?}");
+        }
+        let refused = |items: &[ItemKey]| check_keys(items).unwrap_err().code;
+        assert_eq!(refused(&[key("quit", None)]), "invalid");
+        assert_eq!(refused(&[key("undo", Some("CmdOrCtrl+Z"))]), "invalid");
+        assert_eq!(refused(&[key("toggleLineUp", Some("Meta+L"))]), "invalid");
+        let twice = [
+            key("toggleLineUp", None),
+            key("toggleLineUp", Some("CmdOrCtrl+L")),
+        ];
+        assert_eq!(refused(&twice), "invalid");
     }
 }

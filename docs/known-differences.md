@@ -227,7 +227,7 @@ chose.
   which are silent.
 - No NDI: video goes to a screen of the computer, through the video window, and nowhere else.
 - No XML import, and no export to grandMA, Eos, Hog 4 or Avolites.
-- In the macOS menu, **Tools > Enable Note Overlay** and **Tools > Media Line-Up** have no tick, and Media Line-Up shows no key there, since its key can be changed in Settings.
+- In the macOS menu, **Tools > Enable Note Overlay** and **Tools > Media Line-Up** have no tick, and a menu item shows no key the menu cannot name: a punctuation key (such as `,`), since the menu names a key by where it sits and the keymap by the character it types, Space, or a key past F12.
 - The window cannot be made narrower than 1024 × 640.
 - At the deepest zoom the waveform is drawn in steps of 256 samples.
 - The builds are not signed, so Windows and macOS warn before the first run.

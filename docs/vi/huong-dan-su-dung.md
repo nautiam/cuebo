@@ -901,8 +901,8 @@ và việc khe có hiện hay không được lưu trong dự án (phiên bản 
 Media Line-Up căn video theo nhạc bằng cách kéo, thay vì gõ offset. Bật hay tắt bằng
 **Công cụ > Media Line-Up** (mục có dấu chọn khi đang bật) hoặc Ctrl+L (Cmd+L trên Mac), phím
 này đổi được trong Cài đặt > Phím tắt. Trên macOS còn có **Tools › Media Line-Up** ở thanh
-menu; mục đó không có dấu chọn và không ghi phím, vì phím đổi được, và không làm gì khi đang
-mở một hộp thoại. Nó chỉ đổi cái được hiện, nên dùng được cả trong Show Mode, và mỗi lần mở
+menu; mục đó không có dấu chọn, ghi phím đang đặt trong Cài đặt và đổi theo khi bạn đổi phím,
+và không làm gì khi đang mở một hộp thoại. Nó chỉ đổi cái được hiện, nên dùng được cả trong Show Mode, và mỗi lần mở
 Cuebo nó đều tắt.
 
 Khi bật, dưới dạng sóng có một làn cho mỗi khe video có file của track đang chọn: một thanh
@@ -961,8 +961,8 @@ Video cũng có thể ra một cửa sổ riêng, để đưa sang màn hình kh
 **Cửa sổ > Cửa sổ video** (nút hình cửa sổ ở đầu danh sách track; mục này có dấu chọn khi cửa sổ
 đang mở), bằng nút trong vùng video, hoặc bằng một phím bạn đặt cho **Mở hoặc đóng cửa sổ video**
 trong Cài đặt > Phím tắt (lúc đầu không có phím). Trên macOS còn có **Window › Video Window**
-ở thanh menu; mục đó không có dấu chọn, lúc nào cũng bấm được, và không làm gì khi đang mở một
-hộp thoại. Chỉ có một cửa sổ video. Nó chỉ có trong ứng dụng desktop, không có khi chạy trong
+ở thanh menu; mục đó không có dấu chọn, ghi phím bạn đặt (trừ phím dấu câu như `,`, phím cách và phím sau F12), lúc nào
+cũng bấm được, và không làm gì khi đang mở một hộp thoại. Chỉ có một cửa sổ video. Nó chỉ có trong ứng dụng desktop, không có khi chạy trong
 trình duyệt.
 
 - Nó mở ở màn hình và chỗ lần trước. Nếu chỗ đã lưu không còn vừa màn hình đó, nó mở giữa màn
