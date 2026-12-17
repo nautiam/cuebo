@@ -12,6 +12,9 @@ use crate::stream::StreamConfig;
 
 const POLL: Duration = Duration::from_millis(5);
 const CHANNELS: usize = 2;
+/// Blocks kept from loop A on, and from a seek's target on.
+pub const PIN_BLOCKS: usize = 4;
+const UNSET: i64 = i64::MIN;
 
 /// Where a stream's frames come from, at the engine's rate.
 pub trait BlockSource: Send + Sync {
@@ -94,9 +97,10 @@ impl Window {
         }
     }
 
-    /// Every block the widest window can touch.
+    /// Every block the widest window and both pins can touch.
     fn slots(&self) -> usize {
-        (self.ahead.max(self.ahead_while_building) + self.behind) / self.block_frames + 2
+        let window = (self.ahead.max(self.ahead_while_building) + self.behind) / self.block_frames;
+        window + 2 + 2 * (PIN_BLOCKS + 1)
     }
 }
 
@@ -116,6 +120,9 @@ struct Inner {
     table: Box<[AtomicU32]>,
     slots: Box<[Slot]>,
     playhead: AtomicI64,
+    loop_a: AtomicI64,
+    loop_b: AtomicI64,
+    target: AtomicI64,
     stop: AtomicBool,
     streams: Arc<Streams>,
 }
@@ -154,6 +161,9 @@ impl BlockStream {
             table: (0..blocks).map(|_| AtomicU32::new(0)).collect(),
             slots,
             playhead: AtomicI64::new(0),
+            loop_a: AtomicI64::new(UNSET),
+            loop_b: AtomicI64::new(UNSET),
+            target: AtomicI64::new(UNSET),
             stop: AtomicBool::new(false),
             streams,
         });
@@ -183,6 +193,40 @@ impl BlockStream {
 
     pub fn set_playhead(&self, position: i64) {
         self.inner.playhead.store(position, Ordering::Relaxed);
+    }
+
+    /// While the playhead is before B, the blocks from A on are read right after those to B.
+    pub fn set_loop(&self, span: Option<(i64, i64)>) {
+        let (a, b) = span.unwrap_or((UNSET, UNSET));
+        self.inner.loop_a.store(a, Ordering::Relaxed);
+        self.inner.loop_b.store(b, Ordering::Relaxed);
+        self.wake();
+    }
+
+    /// Keeps the blocks from `target` on, for a seek about to be sent.
+    pub fn pin(&self, target: Option<i64>) {
+        self.inner
+            .target
+            .store(target.unwrap_or(UNSET), Ordering::Relaxed);
+        self.wake();
+    }
+
+    fn wake(&self) {
+        if let Some(loader) = &self.loader {
+            loader.thread().unpark();
+        }
+    }
+
+    /// The block of `position` and the one after are loaded, or there is nothing to play.
+    pub fn holds(&self, position: i64) -> bool {
+        let inner = &*self.inner;
+        if position >= inner.frames {
+            return true;
+        }
+        let block = (position.max(0) as usize) / inner.window.block_frames;
+        (block..=block + 1)
+            .filter_map(|block| inner.table.get(block))
+            .all(|entry| entry.load(Ordering::Acquire) != 0)
     }
 
     /// How many of `len` frames from `position` one `read` serves.
@@ -227,7 +271,7 @@ impl BlockStream {
     /// Every block of the window around `position` is loaded.
     pub fn ready(&self, position: i64) -> bool {
         let inner = &*self.inner;
-        inner.span(position).is_none_or(|(first, last)| {
+        inner.plan(position).iter().flatten().all(|&(first, last)| {
             (first..=last).all(|block| inner.table[block].load(Ordering::Acquire) != 0)
         })
     }
@@ -278,55 +322,86 @@ impl Inner {
         slot.version.load(Ordering::Relaxed) == before
     }
 
-    /// The first and last block wanted around `head`.
-    fn span(&self, head: i64) -> Option<(usize, usize)> {
+    /// The blocks wanted with the playhead at `head`, first and last of each run, in the order
+    /// the music will reach them: on to B, from A, the seek's target, then behind.
+    fn plan(&self, head: i64) -> [Option<(usize, usize)>; 4] {
+        let mut plan = [None; 4];
         if self.frames <= 0 {
-            return None;
+            return plan;
         }
         let window = &self.window;
+        let block = window.block_frames as i64;
+        let last = self.frames - 1;
         let ahead = if self.streams.building.load(Ordering::Relaxed) > 0 {
             window.ahead_while_building
         } else {
             window.ahead
         };
-        let last_frame = self.frames - 1;
-        let from = head
-            .saturating_sub(window.behind as i64)
-            .clamp(0, last_frame);
-        let to = head.saturating_add(ahead as i64).clamp(0, last_frame);
-        let block = window.block_frames as i64;
-        Some(((from / block) as usize, (to / block) as usize))
+        let at = head.clamp(0, last);
+        let (a, b) = (
+            self.loop_a.load(Ordering::Relaxed),
+            self.loop_b.load(Ordering::Relaxed),
+        );
+        let looping = a != UNSET && b != UNSET && a < b && head < b;
+        let mut to = head.saturating_add(ahead as i64).clamp(0, last);
+        if looping {
+            to = to.min(b - 1).max(at);
+        }
+        let blocks = |from: i64, to: i64| Some(((from / block) as usize, (to / block) as usize));
+        let pinned = |from: i64, end: i64| {
+            let from = from.clamp(0, last);
+            blocks(
+                from,
+                from.saturating_add(PIN_BLOCKS as i64 * block).min(end),
+            )
+        };
+        plan[0] = blocks(at, to);
+        if looping {
+            plan[1] = pinned(a, (b - 1).min(last));
+        }
+        let target = self.target.load(Ordering::Relaxed);
+        if target != UNSET {
+            plan[2] = pinned(target, last);
+        }
+        let behind = head.saturating_sub(window.behind as i64).clamp(0, last);
+        plan[3] = blocks(behind, at);
+        plan
     }
 
-    /// The nearest block of the window not loaded yet, ahead before behind.
-    fn wanted(&self, head: i64, first: usize, last: usize) -> Option<usize> {
-        let block = self.window.block_frames as i64;
-        let at = (head.clamp(0, self.frames - 1) / block) as usize;
-        let missing = |block: usize| self.table[block].load(Ordering::Relaxed) == 0;
-        (0..=(last - at).max(at - first)).find_map(|step| {
-            let ahead = (at + step <= last).then_some(at + step);
-            let behind = (step > 0 && at >= first + step).then(|| at - step);
-            ahead
-                .filter(|&b| missing(b))
-                .or(behind.filter(|&b| missing(b)))
-        })
+    /// The first block of the plan not loaded yet; behind the playhead, the nearest first.
+    fn wanted(plan: &[Option<(usize, usize)>; 4], table: &[AtomicU32]) -> Option<usize> {
+        let missing = |block: &usize| table[*block].load(Ordering::Relaxed) == 0;
+        let ahead = plan[..3].iter().flatten();
+        ahead
+            .flat_map(|&(first, last)| first..=last)
+            .chain(
+                plan[3]
+                    .into_iter()
+                    .flat_map(|(first, last)| (first..=last).rev()),
+            )
+            .find(missing)
     }
 
-    /// A free slot, or the one holding the block farthest outside the window.
-    fn victim(held: &[Option<usize>], first: usize, last: usize) -> Option<usize> {
+    /// A free slot, or the one holding the block farthest from `at` outside the plan.
+    fn victim(
+        held: &[Option<usize>],
+        plan: &[Option<(usize, usize)>; 4],
+        at: usize,
+    ) -> Option<usize> {
         if let Some(free) = held.iter().position(Option::is_none) {
             return Some(free);
         }
+        let planned = |block: usize| {
+            plan.iter()
+                .flatten()
+                .any(|&(first, last)| (first..=last).contains(&block))
+        };
         held.iter()
             .enumerate()
             .filter_map(|(slot, block)| {
-                let block = (*block)?;
-                let away = if block < first {
-                    first - block
-                } else {
-                    block.checked_sub(last)?
-                };
-                (away > 0).then_some((away, slot))
+                block
+                    .filter(|&block| !planned(block))
+                    .map(|b| (b.abs_diff(at), slot))
             })
             .max()
             .map(|(_, slot)| slot)
@@ -339,10 +414,10 @@ impl Inner {
         let mut scratch = Vec::new();
         while !self.stop.load(Ordering::Acquire) {
             let head = self.playhead.load(Ordering::Relaxed);
-            let job = self.span(head).and_then(|(first, last)| {
-                let block = self.wanted(head, first, last)?;
-                Some((block, Inner::victim(&held, first, last)?))
-            });
+            let plan = self.plan(head);
+            let at = (head.clamp(0, (self.frames - 1).max(0)) as usize) / block_frames;
+            let job = Inner::wanted(&plan, &self.table)
+                .and_then(|block| Some((block, Inner::victim(&held, &plan, at)?)));
             let Some((block, slot)) = job else {
                 thread::park_timeout(POLL);
                 continue;
@@ -509,10 +584,11 @@ mod tests {
         }
         // Never more slots than the widest window needs.
         assert_eq!(stream.inner.slots.len(), WINDOW.slots());
+        assert_eq!(WINDOW.slots(), 7 + 2 * (PIN_BLOCKS + 1));
     }
 
     #[test]
-    fn nearest_blocks_load_first_ahead_before_behind() {
+    fn blocks_ahead_load_first_nearest_first_then_those_behind() {
         let source = Counting::new(2_000);
         source.open.store(false, Ordering::Release);
         let stream = stream(&source);
@@ -524,7 +600,87 @@ mod tests {
         let reads = source.reads.lock().unwrap().clone();
         // The first read may be for the head of the track, asked for before the playhead moved.
         let reads: Vec<u64> = reads.into_iter().filter(|&f| f != 0).collect();
-        assert_eq!(reads, vec![1_000, 1_100, 900, 1_200, 1_300]);
+        assert_eq!(reads, vec![1_000, 1_100, 1_200, 1_300, 900]);
+    }
+
+    // The frames `reads` asked for once `source` opens, with the playhead at `head`.
+    fn read_order(source: &Arc<Counting>, stream: &BlockStream, head: i64) -> Vec<u64> {
+        stream.set_playhead(head);
+        thread::sleep(Duration::from_millis(20));
+        source.reads.lock().unwrap().clear();
+        source.open.store(true, Ordering::Release);
+        wait("the window", || stream.ready(head));
+        let reads = source.reads.lock().unwrap().clone();
+        reads.into_iter().filter(|&f| f != 0).collect()
+    }
+
+    #[test]
+    fn a_loop_reads_ahead_to_b_then_from_a() {
+        let source = Counting::new(2_000);
+        source.open.store(false, Ordering::Release);
+        let stream = stream(&source);
+        stream.set_loop(Some((300, 900)));
+        // Ahead stops before B; then four blocks from A; then behind.
+        let reads = read_order(&source, &stream, 700);
+        assert_eq!(reads, vec![700, 800, 300, 400, 500, 600]);
+    }
+
+    #[test]
+    fn a_loop_behind_the_playhead_does_not_shape_the_window() {
+        let source = Counting::new(2_000);
+        source.open.store(false, Ordering::Release);
+        let stream = stream(&source);
+        stream.set_loop(Some((300, 900)));
+        let reads = read_order(&source, &stream, 1_050);
+        assert_eq!(reads, vec![1_000, 1_100, 1_200, 1_300, 900]);
+    }
+
+    #[test]
+    fn a_pinned_target_loads_and_stays_while_the_playhead_moves() {
+        let source = Counting::new(20_000);
+        let stream = stream(&source);
+        stream.pin(Some(15_050));
+        wait("the target", || stream.holds(15_050));
+        for head in (0..3_000).step_by(50) {
+            stream.set_playhead(head);
+            wait("the window", || stream.ready(head));
+            assert!(stream.holds(15_050), "at {head}");
+        }
+        assert_eq!(read(&stream, 15_050, 400).0, expected(15_050, 400, 20_000));
+        stream.pin(None);
+        stream.set_playhead(10_000);
+        wait("the window", || stream.ready(10_000));
+    }
+
+    #[test]
+    fn loop_a_stays_loaded_lap_after_lap() {
+        let source = Counting::new(20_000);
+        let stream = stream(&source);
+        stream.set_loop(Some((5_000, 7_000)));
+        for _ in 0..3 {
+            for head in (5_000..7_000).step_by(50) {
+                stream.set_playhead(head);
+                wait("the window", || stream.ready(head));
+                assert!(stream.holds(5_000), "at {head}");
+            }
+        }
+    }
+
+    #[test]
+    fn holds_means_the_block_of_a_position_and_the_one_after() {
+        let source = Counting::new(1_000);
+        source.open.store(false, Ordering::Release);
+        let stream = stream(&source);
+        assert!(!stream.holds(0));
+        // Outside the track there is nothing to wait for.
+        assert!(stream.holds(1_000) && stream.holds(5_000));
+        source.open.store(true, Ordering::Release);
+        wait("the head", || stream.ready(0));
+        assert!(stream.holds(-500) && stream.holds(150));
+        assert!(
+            !stream.holds(290),
+            "blocks 2 and 3: only 2 is in the window"
+        );
     }
 
     #[test]
@@ -632,7 +788,7 @@ mod tests {
                 behind: 96_000,
             }
         );
-        // 576_000 frames at the widest, over blocks of 32_768, can touch 19 blocks.
-        assert_eq!(Window::new(&config, 48_000).slots(), 19);
+        // 576_000 frames at the widest, over blocks of 32_768, can touch 19 blocks; each pin 5.
+        assert_eq!(Window::new(&config, 48_000).slots(), 29);
     }
 }

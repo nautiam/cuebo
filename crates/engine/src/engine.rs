@@ -239,6 +239,8 @@ const SILENT_DB: f32 = -60.0;
 const CONTROL_TICK: Duration = Duration::from_millis(10);
 /// The longest a long track's load waits for the blocks at its start.
 const HEAD_WAIT: Duration = Duration::from_secs(5);
+/// The longest the control thread holds a seek or a loop for its blocks; an SSD takes a few ms.
+const SEEK_WAIT: Duration = Duration::from_millis(250);
 const PLAYING_REPORT: Duration = Duration::from_millis(50);
 const COMMAND_QUEUE: usize = 1024;
 /// Tracks the audio side may hand back at once; loads beyond it wait on the control thread.
@@ -1117,6 +1119,19 @@ fn load_music(
     }
     let (media, info) = loader(&source.path, &source.ltc, rate, cancel)?;
     Ok((media.into(), info))
+}
+
+/// Waits for the blocks at `position`, at most `SEEK_WAIT`; false when they did not come.
+fn wait_for_blocks(stream: &BlockStream, position: i64) -> bool {
+    stream.pin(Some(position));
+    let until = Instant::now() + SEEK_WAIT;
+    while !stream.holds(position) {
+        if Instant::now() >= until {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    true
 }
 
 fn stream_music(
@@ -2220,7 +2235,12 @@ impl Control {
         self.feed_senders();
     }
 
+    /// Held until its blocks are there, so that the core and every output jump together.
     fn seek_to(&mut self, position: i64) {
+        self.jump(position, true);
+    }
+
+    fn jump(&mut self, position: i64, wait: bool) {
         let position = match &self.view {
             Some(view) => {
                 let engine = to_engine(position, view.rate, self.engine_rate);
@@ -2229,8 +2249,28 @@ impl Control {
             }
             None => position,
         };
+        if let Some(stream) = self.current_stream() {
+            if wait {
+                wait_for_blocks(&stream, position);
+            } else {
+                stream.pin(Some(position));
+            }
+        }
         let seq = self.sent_seq;
         self.send(Command::Seek { seq, position });
+    }
+
+    /// The stream of the track playing, if it plays from a cache.
+    fn current_stream(&self) -> Option<Arc<BlockStream>> {
+        let source = self.spec.as_ref()?.source()?;
+        let cached = self
+            .cache
+            .as_ref()
+            .filter(|cached| cached.source == source && cached.engine_rate == self.engine_rate)?;
+        match &cached.media {
+            Music::Stream(stream) => Some(stream.clone()),
+            Music::Memory(_) => None,
+        }
     }
 
     fn load(&mut self, seq: u64, spec: Option<TrackSpec>) {
@@ -2290,6 +2330,10 @@ impl Control {
             {
                 Some((file_rate, cached)) => {
                     self.cancel_loading();
+                    if let Music::Stream(stream) = &cached {
+                        // Played before, maybe far from its start.
+                        wait_for_blocks(stream, 0);
+                    }
                     if file_rate == spec.sample_rate {
                         media = Some(cached);
                     } else {
@@ -2482,6 +2526,9 @@ impl Control {
         self.send_load(self.view.clone(), Some(media));
         if let Some((_, engine, track)) = last_seek {
             self.seek = Some((self.current, engine, track));
+            if let Some(stream) = self.current_stream() {
+                wait_for_blocks(&stream, engine);
+            }
             let seq = self.sent_seq;
             self.send(Command::Seek {
                 seq,
@@ -2850,6 +2897,9 @@ impl Control {
     // The timecode coming in moves the transport: a loop would fight it.
     fn end_loop(&mut self) {
         if self.loop_range.take().is_some() {
+            if let Some(stream) = self.current_stream() {
+                stream.set_loop(None);
+            }
             let loads = self.current;
             self.send(Command::Loop { loads, span: None });
         }
@@ -2869,6 +2919,12 @@ impl Control {
             self.loop_range = None;
         }
         if span.is_some() || clear || ours {
+            if let Some(stream) = self.current_stream() {
+                stream.set_loop(span);
+                if let Some((a, _)) = span {
+                    wait_for_blocks(&stream, a);
+                }
+            }
             let loads = self.current;
             self.send(Command::Loop { loads, span });
         }
@@ -3167,7 +3223,8 @@ impl Control {
             chase.off_since = None;
             chase.held = None;
         }
-        self.seek_to(position);
+        // Timecode coming in does not wait: a short silence beats falling behind it.
+        self.jump(position, false);
     }
 
     /// Paused at `position`, sent once.
@@ -3184,7 +3241,7 @@ impl Control {
         let seq = self.sent_seq;
         self.waiting_play = None;
         self.send(Command::Pause { seq });
-        self.seek_to(position);
+        self.jump(position, false);
     }
 
     fn device_gone(&mut self) -> Option<String> {

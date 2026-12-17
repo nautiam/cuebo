@@ -6,7 +6,8 @@ use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime};
 
 use cuebo_engine::{
-    EndAction, Engine, EngineEvent, Preparing, Status, StreamConfig, TrackSpec, TransportState,
+    EndAction, Engine, EngineEvent, LoopRange, Preparing, Status, StreamConfig, TrackSpec,
+    TransportState,
 };
 use timecode::FrameRate;
 
@@ -213,4 +214,74 @@ fn the_same_long_file_as_next_has_its_head_ready() {
     assert_eq!(engine.status().underruns, 0);
     // Made once, for both.
     assert!(preparing(&events).iter().all(|p| p.track_id == "a"));
+}
+
+/// Small blocks and slots for about nine seconds, so the blocks of a far place are not kept.
+fn small_blocks(cache: &Path) -> StreamConfig {
+    StreamConfig {
+        block_frames: 4_096,
+        ahead_seconds_while_caching: 6.0,
+        ..config(cache)
+    }
+}
+
+#[test]
+fn a_seek_waits_for_the_blocks_it_lands_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let long = wav(dir.path(), "long.wav", 30.0);
+    let (engine, _) = start(small_blocks(&cache));
+    engine.load(1, Some(spec("a", &long, 30.0)));
+    engine.play(2);
+    playing_past(&engine, 2, 4_800);
+    for (seq, seconds) in [(3, 25.0), (4, 12.0), (5, 18.5)] {
+        let target = (seconds * 48_000.0) as i64;
+        engine.seek(seq, target);
+        playing_past(&engine, seq, target);
+        sleep(Duration::from_millis(100));
+    }
+    assert_eq!(engine.status().underruns, 0);
+}
+
+#[test]
+fn a_loop_back_to_a_far_a_finds_its_blocks() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let long = wav(dir.path(), "long.wav", 30.0);
+    let (engine, _) = start(small_blocks(&cache));
+    engine.load(1, Some(spec("a", &long, 30.0)));
+    engine.play(2);
+    playing_past(&engine, 2, 4_800);
+    engine.seek(3, 25 * 48_000);
+    playing_past(&engine, 3, 25 * 48_000);
+    // A's blocks, read at the start, made room for those around the seek.
+    engine.set_loop(Some(LoopRange {
+        track_id: "a".into(),
+        start_sample: 48_000,
+        end_sample: 26 * 48_000,
+    }));
+    wait_for("the jump back to A", || {
+        let state = engine.state();
+        (48_000..2 * 48_000).contains(&state.position_samples)
+    });
+    sleep(Duration::from_millis(200));
+    assert_eq!(engine.status().underruns, 0);
+}
+
+#[test]
+fn the_same_long_file_loaded_again_starts_with_its_head() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let long = wav(dir.path(), "long.wav", 30.0);
+    let (engine, _) = start(small_blocks(&cache));
+    engine.load(1, Some(spec("a", &long, 30.0)));
+    engine.play(2);
+    playing_past(&engine, 2, 4_800);
+    engine.seek(3, 22 * 48_000);
+    playing_past(&engine, 3, 22 * 48_000);
+    sleep(Duration::from_millis(100));
+    engine.load(4, Some(spec("second cue", &long, 30.0)));
+    engine.play(5);
+    playing_past(&engine, 5, 4_800);
+    assert_eq!(engine.status().underruns, 0);
 }
