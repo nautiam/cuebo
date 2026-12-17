@@ -24,7 +24,7 @@ pub(crate) struct Candidate {
 }
 
 /// Higher is better; 0 is a format the engine cannot write.
-fn format_rank(format: SampleFormat) -> u8 {
+pub(crate) fn format_rank(format: SampleFormat) -> u8 {
     match format {
         SampleFormat::F32 => 8,
         SampleFormat::I32 => 7,
@@ -58,7 +58,7 @@ pub(crate) fn pick_config(candidates: &[Candidate], default_rate: u32) -> Option
         .map(|(index, _)| (index, default_rate))
 }
 
-fn device_name(device: &Device) -> String {
+pub(crate) fn device_name(device: &Device) -> String {
     match device.description() {
         Ok(description) => description.name().to_string(),
         Err(_) => device
@@ -103,7 +103,7 @@ pub(crate) fn unique_names(devices: &[(String, Option<String>)]) -> Vec<String> 
         .collect()
 }
 
-fn device_id(device: &Device) -> Option<String> {
+pub(crate) fn device_id(device: &Device) -> Option<String> {
     device.id().ok().map(|id| id.id().to_string())
 }
 
