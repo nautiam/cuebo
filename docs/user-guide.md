@@ -1666,6 +1666,20 @@ plays the list scrolls to keep it in view.
 - Drag the edge of a column heading to make it wider or narrower. Cuebo remembers the
   width for every track and project.
 
+**Using the cue list from the keyboard.** The list is one stop for Tab: Tab lands on one
+cell, the one you were last on, or else the TIME of the current cue. From there:
+
+| Key | What it does |
+|---|---|
+| ← / → | The cell to the left or right |
+| ↑ / ↓ | The same cell one row up or down; that cue is selected |
+| Home / End | The first or last cell of the row |
+| Enter or F2 | Edit the cell (not CUE TYPE); Escape puts the old value back and returns to the cell |
+
+In the list, ↑ and ↓ only select a cue: they do not move the playhead, and ← and → do not
+move it either. With Shift, Alt or Mod the arrows do what they do elsewhere (move the
+playhead or the cues), and Space and the number keys still work.
+
 ### Follow-on cues
 
 A cue can follow another one instead of sitting at a time of its own: it goes a set time
@@ -1705,7 +1719,8 @@ more columns in the cue list:
 
 - **1 to 9 and 0** drop a cue of the first ten shown types at the playhead. Holding a key
   down drops one cue.
-- **↑ and ↓** move the playhead to the previous or next cue and select it.
+- **↑ and ↓** move the playhead to the previous or next cue and select it. In the cue list
+  itself they only select (see [The cue list](#the-cue-list)).
 - **S** moves the selected cues so the first of them sits on the playhead; the others keep
   their distance from it.
 - **Alt+← and Alt+→** move the selected cues and the playhead together by one frame; add
@@ -1998,7 +2013,7 @@ These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which
 | Key | Action |
 |---|---|
 | Space | Play or pause |
-| ← / → | Move the playhead one frame |
+| ← / → | Move the playhead one frame (in the cue list: the next cell instead) |
 | Shift+← / Shift+→ | Move the playhead ten frames |
 | Mod+← / Mod+→ | Move the playhead five seconds |
 | `,` | Go to the start of the track |
@@ -2017,7 +2032,7 @@ These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which
 | Mod+Z | Undo |
 | Mod+Shift+Z | Redo (also Ctrl+Y on Windows and Linux) |
 | 1 … 9, 0 | Drop a cue of the first ten shown types at the playhead |
-| ↑ / ↓ | Go to the previous / next cue and select it |
+| ↑ / ↓ | Go to the previous / next cue and select it (in the cue list: select only, the playhead stays) |
 | `S` | Bring the selected cues to the playhead, keeping their spacing |
 | `L` / `F` | Type the label / fade of the selected cue, or of the cue at the playhead |
 | Delete or Backspace | Delete the selected cues |
@@ -2037,6 +2052,13 @@ These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which
 Things to know:
 
 - Shortcuts rest while a dialog is open.
+- In the cue list the plain arrows, Home, End, Enter and F2 move between cells and edit them
+  (see [Using the cue list from the keyboard](#the-cue-list)).
+- A menu (the **⋯** buttons, the wrench, the window button) opens with Enter, Space or ↓, and
+  ↑ opens it on the last item. Inside it, ↑ and ↓ go round the items, Home and End go to the
+  first and last, and Escape closes it and puts the keyboard back on its button.
+- In Settings, the list of sections is one stop for Tab: ↑, ↓, Home and End change section.
+- After a project opens, or a new one starts, the keyboard is on **New Track**.
 - While you type in a text field, plain keys, Delete and Alt+arrow type, and undo, redo,
   Mod+A, cut, copy, paste and Mod+arrow belong to the text.
 - F5 and Ctrl/Cmd+R do nothing, and right-click shows a menu only in text fields. Both
