@@ -77,6 +77,13 @@ Cuebo opens on a start screen with two buttons, a choice and a list:
 The window title shows the project's name. A dot in front of it (`• Untitled — Cuebo`)
 means there are changes that are not saved.
 
+The Tools menu (the wrench) has **Enable Note Overlay** (see
+[Notes Overlay](#notes-overlay)), **Media Line-Up** (see [Media Line-Up](#media-line-up))
+and **About Cuebo**. **About Cuebo** shows the version and the licence: *Free software under
+the GNU General Public License, version 3 or later (GPL-3.0-or-later).* **Close** shuts it.
+On macOS the menu bar also has the system's own **About Cuebo**, in the Cuebo menu, with the
+name and the version.
+
 ## Projects
 
 A project is one file with the `.cuebo` extension. It holds the tracks and their

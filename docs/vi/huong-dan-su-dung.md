@@ -78,6 +78,12 @@ Cuebo mở ra màn hình khởi động với hai nút, một ô chọn và mộ
 Tiêu đề cửa sổ là tên dự án. Dấu chấm đứng trước (`• Chưa đặt tên — Cuebo`) nghĩa là có
 thay đổi chưa lưu.
 
+Menu Công cụ (nút cờ lê) có **Bật Notes Overlay** (xem [Notes Overlay](#notes-overlay)),
+**Media Line-Up** (xem [Media Line-Up](#media-line-up)) và **Giới thiệu Cuebo**. **Giới
+thiệu Cuebo** cho biết phiên bản và giấy phép: *Phần mềm tự do theo Giấy phép Công cộng GNU,
+phiên bản 3 trở lên (GPL-3.0-or-later).* **Đóng** để tắt hộp. Trên macOS, thanh menu còn có
+mục **About Cuebo** của hệ điều hành, trong menu Cuebo, ghi tên và phiên bản.
+
 ## Dự án
 
 Một dự án là một file có đuôi `.cuebo`. File này chứa các track và thông số của chúng.

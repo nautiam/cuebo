@@ -58,7 +58,8 @@ app/                     the interface (React, TypeScript, Vite)
     settings/            settings store
     shell/               guards against the webview's own reload and context menu
     i18n/                en.json and vi.json
-    theme/               colour and size tokens
+    assets/              fonts/ (Be Vietnam Pro, JetBrains Mono, OFL licences); brand/ (the mark)
+    theme/               colour, font and size tokens
     test/                test helpers
   src-tauri/             the desktop shell (crate `cuebo`): commands, menu, settings file
 crates/
@@ -73,6 +74,11 @@ docs/                    this documentation
 
 The app icons in `app/src-tauri/icons/` are made from `icon.svg`, `icon-macos.svg` (with the margin of the macOS grid) and `icon-small-16.svg`, `icon-small-24.svg`, `icon-small-32.svg` (drawn on whole pixels for 32 px and below).
 After changing one, run `scripts/build-icons.sh` from the repository root: it rebuilds every icon file the bundle lists.
+
+The fonts ship with the app in `app/src/assets/fonts/`, with their SIL Open Font License
+files (`OFL-BeVietnamPro.txt`, `OFL-JetBrainsMono.txt`), so they work with no network. To
+change a font, edit `fonts.css` there and the tokens `--font` (text) and `--font-mono`
+(timecode and other figures) in `app/src/theme/tokens.css`.
 
 ## Checks
 
