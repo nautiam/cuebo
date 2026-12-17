@@ -34,7 +34,7 @@ The design this follows is the spec in
 | Part | Where | What it owns |
 |---|---|---|
 | Interface | `app/src` | Everything on screen, the project while it is open, undo. React 19, TypeScript, Zustand, i18next. |
-| Shell | `app/src-tauri` (crate `cuebo`) | The window, the fourteen commands, the settings file, the macOS menu. Tauri 2. |
+| Shell | `app/src-tauri` (crate `cuebo`) | The windows, the 42 commands, the settings file, the macOS menu, the video server. Tauri 2. |
 | `cuebo-project` | `crates/project` | The `.cuebo` file: model, rules, reading, writing, finding media. Cue type templates. Backup files and how many are kept. |
 | `cuebo-exchange` | `crates/exchange` | Reading and writing the CSV and TAB tables of import and export: text encodings, the separator, size limits. Knows nothing about cues. |
 | `cuebo-media` | `crates/media` | Decoding audio (Symphonia), reducing it to waveform peaks, finding LTC in a file, and choosing which channels are music. |
@@ -209,10 +209,17 @@ An A–B loop belongs to one track and is held by the engine in that track's sam
 (`Engine::set_loop`). The core goes back from B to A on the sample, inside the callback and
 with no fade; each jump is a new generation, so the LTC starts again at the first frame edge
 after A and MTC, Art-Net and the other LTC slots relocate at once. The callback publishes an
-extra anchor at the jump, so the senders do not wait for the next buffer. A load or the
-switch to the next track ends the loop on the audio side; the engine sends it again when its
-track is loaded again. B is held before the end of the track, a span shorter than a frame is
-refused, and chasing timecode turns the loop off.
+anchor for each jump in its buffer, and the `TimeMap` keeps the last 16 anchors in a fixed
+array: the senders read the anchor in effect a few milliseconds ahead (`read_at`), and an LTC
+slot follows each jump that falls inside its own buffer, so a loop shorter than a buffer is
+followed jump by jump. The `TimeMap` also carries B for the track playing: an output that runs
+ahead of what the music has rendered holds at B until the jump is published, so nothing past B
+goes out. One render keeps at most 15 jumps; with a loop so short that a buffer holds more,
+the outputs skip the earlier rounds of that buffer (they hold at B) and never play past B. A
+load or the switch to the next track ends the loop on the audio side; the engine sends it again
+when its track is loaded again, but not to the next track, even one with the same id. B is held
+before the end of the track, a span shorter than a frame is refused and forgotten, and chasing
+timecode turns the loop off.
 
 A track's timecode is always derived, never stored as text:
 
@@ -256,12 +263,109 @@ buffer of 1024 bytes. A command that passes the checks leaves the shell as the e
 `osc://command` (`app/src/osc/commands.ts` listens), and the interface runs it as it runs a
 key, with its own sequence numbers. The engine takes no transport command from the network.
 
+## Video
+
+The engine does not decode video. A `<video>` element of the web view plays the file, muted,
+and is moved to follow the position the engine reports. In the code today:
+
+- `app/src/video/clock.ts`, pure functions: `videoTarget` says what the video should show at a
+  given moment (black, or a time in the file, playing or held), from the last transport state,
+  the slot's offset, the length of the video and of the music. Black before the video starts
+  (in the pre-roll too, unless the offset is negative), the last frame of a video shorter than
+  the music, the frame where the music ends for a longer one. Stopped at position 0, it is black
+  unless the offset is negative; then it is the frame at −offset, where the music will start.
+  A sample rate of 0 or a time that is not a finite number gives black, never a seek. `correction` says whether to seek or to start or stop the
+  element: at once when it is more than 80 ms off, after five calls in a row between 40 and
+  80 ms, and never under 40 ms.
+- `app/src/video/NotesOverlay.tsx`, the note of the cue just passed, and Settings > Video
+  (`video` in the settings file).
+- `app/src/video/sources.ts`, `useVideoServing`: asks the backend to serve the file of every
+  video slot of the open project (`serveVideo`), and stops serving a slot whose file is
+  removed (`unserveVideo`). A path that was not found when the project opened is never
+  handed over. Opening a project clears the table, as the shell forgets its own then; closing
+  to the start screen and starting a new project clear it too, and first ask the shell to
+  forget its own (`clearVideos`, `video_clear`), since only the page knows of those. The shell
+  runs commands side by side, so the page sends serving, `video_clear` and opening a project
+  one at a time (`replacingVideos`): a serve asked for before a clear cannot land after it,
+  and one asked for while a project opens never reaches the shell. The page only plays the
+  address `serveVideo` gives back.
+- `app/src/video/VideoView.tsx`: `VideoPicture`, one `<video muted playsInline>` that reads no
+  store, so the video window draws it too, and `VideoView`, which feeds it in the main window.
+  On every animation frame it reads the transport and, through `videoTarget` and
+  `correction`, seeks, plays or pauses the element. While the music stands still and the
+  picture is right, it looks at the element only every 250 ms, but a seek or a Play is met at
+  the next frame. `stepVideo` does not seek while the element is still seeking or has no
+  current frame (`readyState` under `HAVE_CURRENT_DATA`), nor within 100 ms of its last seek
+  (`SEEK_INTERVAL_MS`): a slow decoder reports the new `currentTime` before the picture, and
+  measuring drift from it would seek again and again. An error inside a frame is logged once
+  and the loop goes on. After a playback error it stops until the address changes. The clock
+  counts from the transport's `heardAtMs`; without one, from the moment of reading.
+- `transport/engine.ts` keeps the engine's last word on when a position is heard, and pairs
+  every position it shows with the moment that line gives it: the engine's own, a guess
+  between events, or the start of a play or a seek it holds while the sound catches up. A seek
+  or a load forgets it until the engine answers, and outside playing it is `null`.
+- `heardAtMs` in the engine's transport state: while playing, the time on the system clock at
+  which `positionSamples` is heard at the output of the music device, `null` otherwise. The
+  engine takes it from the smoothed line of the music device's clock (the `Smoother` over the
+  anchors of the `TimeMap`), so it does not shake with the callbacks. The offset between that
+  clock and the system clock is read again at each report, because the monotonic clock stops
+  while the machine sleeps and the system clock can be set. Right after a seek or a play it
+  comes from the first anchor of the new sound. While chasing it is still the music device's.
+
+The files come from a small HTTP server of the shell on 127.0.0.1 (`app/src-tauri/src/video.rs`
+and `video/server.rs`), the same on the three systems. WebKitGTK hands a media URL to
+GStreamer, which cannot read a custom scheme, so a scheme of Cuebo's own would not play on
+Linux; the project owner chose this server for all three on 17 December.
+
+- `video_serve(trackId, slot, path)` registers the file of a slot and returns
+  `http://127.0.0.1:<port>/<token>/<trackId>/<slot>?v=<n>`: no path in it, the track id
+  encoded. `v` goes up on each registration, so that the web view does not keep an old copy.
+  The call is refused with `io` when the server could not start, and with `invalid` for a file
+  that is not a video. `video_unserve` forgets a slot, and `video_clear` every slot.
+- The port is chosen by the system at start-up, and the token, 128 bits from the system's
+  random source, is made fresh at each start.
+- Without a `Range` header the whole file is sent, in pieces of 64 KiB; with one, the part
+  asked for (206). Connections are kept alive.
+
+The video window is a second web view of the same app (`?view=video`), with its own
+capability, `capabilities/video.json`. It hears the same transport events, and gets from the
+shell, through `video://cues`, only what its overlays need: the cues' frames, numbers, labels
+and notes, the colours of the cue types, the address of the video and the overlay settings.
+The shell checks that feed: unknown fields are refused, the address must be one it serves,
+times must be finite, and it takes at most 20,000 cues, 256 cue types and 4096 bytes in each
+label, note or file name; a feed over a limit is refused whole. So the page
+(`app/src/video/feed.ts`, `fitFeed`) cuts the feed down to those limits first and says so once
+per track (`video.feedTrimmed`). The page sends a feed 100 ms after a change and checks every
+second; a send that fails is sent again at the next check, and its error is shown once until
+a send works again. The shell keeps the last feed and transport state for a window that opens
+later (`video_window_state`), and forgets the feed when the window closes, since it may name
+videos no longer served.
+
+The main window calls `video_window_open`, `video_window_close`, `video_window_feed` and
+`video_monitors` (the screens, with the main one marked; the page has it in
+`windowBridge.ts` but nothing calls it yet). The video window calls only `video_window_state`
+(the last feed, the last transport state and whether it is in full screen) and
+`video_window_set_fullscreen`. With `video_serve`, `video_unserve` and `video_clear` these
+are the shell's nine video commands.
+
+`video_window_open` builds the window once: two calls at once find the window the first one
+built, and in the page a second press while an open or close is still running does nothing
+(`toggleVideoWindow`); whether the window is open changes only when the shell says so
+(`video://window`). A failure to open or close it is shown as a message. When the system
+changes full screen on its own (its button or keys), the shell notices it as the window moves
+or resizes and tells the window through `video://fullscreen`. The window's place, in physical
+pixels, and whether it is in full screen follow the window as it moves and are written under
+`video.window` in the settings file when it closes; the next open uses them. A settings file
+that cannot be read is not written over.
+
 ## Settings
 
 `settings.json` in the system's configuration folder for `io.github.nautiam.cuebo`:
 language, the recent list, the defaults for new tracks, whether the playhead returns to
-the start on stop, the Cues, Tracks, Backup and Shortcuts sections, and the layout
-(Timeline Breakdown on or off, the waveform's share of the height). The shell reads and writes it
+the start on stop, the Cues, Tracks, Backup and Shortcuts sections, the layout
+(Timeline Breakdown on or off, the waveform's share of the height), Audio Output, the
+timecode out and in, OSC, and Video (the Notes Overlay, what the video window shows, and the
+video window's place). The shell reads and writes it
 (`src-tauri/src/settings.rs`); loading never fails. Values out of range are put back to
 their defaults, and a file that cannot be parsed is moved aside as `settings.bad.json`
 so that the next save does not destroy it.
@@ -287,11 +391,35 @@ untrusted input.
 
 - **The window loads only what is bundled.** The Content-Security-Policy is
   `default-src 'self'`, with inline styles, `data:` fonts and images, and the IPC
-  channel as the only additions. No remote scripts, no `eval`.
-- **Few permissions.** Besides Cuebo's own fourteen commands, the window may listen to
-  events, set its title, close itself, and show the open and save dialogs
+  channel as the only additions. No remote scripts, no `eval`. Videos are the one
+  exception: `media-src` also names the video server, with its port. The port is known only at
+  start-up, so the shell adds exactly `http://127.0.0.1:<port>` to the policy then; the file
+  itself has `media-src 'self'`.
+- **Few permissions.** Each command is declared in `src-tauri/build.rs`, so a window may call
+  only those its capability lists. Besides 40 of Cuebo's 42 commands, the main window may
+  listen to events, set its title, close itself, and show the open and save dialogs
   (`src-tauri/capabilities/default.json`). It has no file-system, shell or network
   permission: every file access goes through a command with a fixed purpose.
+- **Videos come from a server on this computer only.** The shell serves the videos the page
+  registered from a small HTTP server on 127.0.0.1, on a random port. Every URL holds a
+  128-bit token made fresh at each start, and no file path. A request is refused with an
+  empty 404 when:
+  - its `Host` is not exactly `127.0.0.1:<port>`, which stops DNS rebinding;
+  - its token is wrong;
+  - its track and slot are not registered.
+
+  Other limits:
+  - Only GET and HEAD are answered (others get 405); a request with a body gets 400.
+  - A request head is at most 8 KiB and 64 lines; a longer or malformed one gets 400.
+  - Only regular files with a video extension (`mp4`, `m4v`, `webm`, `mov`) are served, at
+    most 512. A link is resolved when the file is registered, the file is checked again when
+    it is read, and a FIFO is never opened.
+  - At most 16 connections are open at once. A silent one is closed after 15 seconds, and so is
+    one whose request head has not arrived whole 15 seconds after its first byte.
+  - Tauri's `asset:` scheme stays off, and there is no scheme of Cuebo's own.
+
+  Opening another project forgets every registered video, on its own; closing to the start
+  screen and starting a new project forget them through `video_clear`.
 - **No network path chosen by a file (Windows).** Opening a path such as
   `\\server\share\file` makes Windows log in to that server, which hands over the
   user's password hash. So a media path on a share is only tried when the project file
@@ -323,6 +451,11 @@ untrusted input.
   destinations are in the settings of the computer, Send OSC is off at first, and opening a
   project that holds messages says where they would go. With Send OSC on, the messages of a
   project from someone else do go to those destinations once Play is pressed.
+- **The video window can change nothing.** Its capability (`capabilities/video.json`) allows
+  listening to events and two commands of its own, `video_window_state` and
+  `video_window_set_fullscreen`, and none of the project commands; the main window cannot call
+  those two. It has no context menu and cannot be reloaded. Quitting closes it with the main
+  window.
 - **The page cannot be reloaded from inside.** The webview's reload keys and its
   context menu (outside text fields) are disabled, since a reload would drop the open
   project.
@@ -332,6 +465,5 @@ untrusted input.
 | Part | Where it will go |
 |---|---|
 | Export to grandMA3, grandMA2, Eos, Hog 4 and Avolites; XML import from grandMA2, grandMA3 and Hog 4 | Phase 2. The exports that exist, ChamSys MagicQ and Reaper markers, are in `app/src/exchange`. |
-| Video | Phase 4. |
 
 The order is in the [roadmap](roadmap.md).

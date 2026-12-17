@@ -86,6 +86,8 @@ struct Segment {
     ltc_from: i64,
     /// Unbroken LTC: moving on to the next track keeps it.
     line: u64,
+    /// Where the music was when this segment began.
+    first: i64,
     track: Option<LtcTrack>,
     next: Option<LtcNext>,
 }
@@ -224,7 +226,9 @@ impl LtcRenderer {
         let Some(feed) = self.feed else {
             return;
         };
-        self.follow(&feed);
+        self.follow(&feed, start);
+        // A loop may jump more than once in a buffer: each jump is followed when it is heard.
+        let mut next_break = self.map.next_after(start as u64);
         if self.previous.is_some_and(|(_, until)| start >= until) {
             self.previous = None;
         }
@@ -238,6 +242,10 @@ impl LtcRenderer {
         let mut i = 0;
         while i < frames {
             let at = |i: usize| start + i as f64 * step;
+            if next_break.is_some_and(|nanos| at(i) >= nanos as f64) {
+                self.follow(&feed, at(i));
+                next_break = self.map.next_after(at(i) as u64);
+            }
             let Some((line, (loads, position, track))) = self.locate(at(i), feed.engine_rate)
             else {
                 self.counter = None;
@@ -264,6 +272,7 @@ impl LtcRenderer {
             let mut n = 1;
             while i + n < frames
                 && n < SCRATCH
+                && next_break.is_none_or(|nanos| at(i + n) < nanos as f64)
                 && self
                     .locate(at(i + n), feed.engine_rate)
                     .is_some_and(|(l, (t, _, _))| l == line && t == loads)
@@ -321,13 +330,18 @@ impl LtcRenderer {
             Some((previous, until)) if nanos < *until => previous,
             _ => self.current.as_ref()?,
         };
-        segment
-            .locate(nanos, engine_rate)
-            .map(|located| (segment.line, located))
+        let located = segment.locate(nanos, engine_rate)?;
+        // Ahead of the music, the jump back from B may not be published yet: silence till then.
+        let (loads, position, _) = located;
+        let past_b = self
+            .map
+            .loop_end(loads)
+            .is_some_and(|b| segment.first < b && position >= b as f64);
+        (!past_b).then_some((segment.line, located))
     }
 
-    fn follow(&mut self, feed: &LtcFeed) {
-        let anchor = self.map.read();
+    fn follow(&mut self, feed: &LtcFeed, nanos: f64) {
+        let anchor = self.map.read_at(nanos.max(0.0) as u64);
         if anchor.at_nanos == 0 {
             return;
         }
@@ -361,7 +375,7 @@ impl LtcRenderer {
                 .filter(|next| next.plays && next.from == anchor.loads)?;
             (old.playing && anchor.playing).then_some((old, track, next))
         });
-        let (from_nanos, line, ltc_from) = match switch {
+        let (from_nanos, line, ltc_from, first) = match switch {
             Some((old, track, next)) => {
                 let at = old.music.nanos_at(track.end);
                 music.update(Anchor {
@@ -372,7 +386,7 @@ impl LtcRenderer {
                 });
                 music.update(anchor);
                 let edge = frame_edge(next.first, next.track.rate, feed.engine_rate);
-                (at as f64, old.line, edge)
+                (at as f64, old.line, edge, next.first)
             }
             None => {
                 music.update(anchor);
@@ -385,7 +399,7 @@ impl LtcRenderer {
                 let edge = feed.track_of(anchor.loads).map_or(began, |(track, _)| {
                     frame_edge(began, track.rate, feed.engine_rate)
                 });
-                (music.nanos_at(began) as f64, self.lines, edge)
+                (music.nanos_at(began) as f64, self.lines, edge, began)
             }
         };
         self.previous = old.filter(|old| old.playing).map(|old| (old, from_nanos));
@@ -397,6 +411,7 @@ impl LtcRenderer {
             from_nanos,
             ltc_from,
             line,
+            first,
             track: None,
             next: None,
         };

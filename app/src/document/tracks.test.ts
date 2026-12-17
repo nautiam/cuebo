@@ -23,6 +23,9 @@ import {
   setTrackLtcChannels,
   setTrackMedia,
   setTrackTiming,
+  setVideoHidden,
+  setVideoOffset,
+  setVideoSlot,
   trackNameFromPath,
 } from "./tracks";
 
@@ -93,6 +96,8 @@ test("a track made from a file is named after it", () => {
   expect(doc.tracks[0]?.media.main).toEqual({
     relativePath: null,
     absolutePath: "C:\\Shows\\Mở màn.wav",
+    offsetSeconds: 0,
+    hidden: false,
   });
 });
 
@@ -122,7 +127,12 @@ test("rename, colour and media change only their field", () => {
     name: "Finale",
     color: "#FFFFFF",
     media: {
-      main: { relativePath: null, absolutePath: "/music/finale.flac" },
+      main: {
+        relativePath: null,
+        absolutePath: "/music/finale.flac",
+        offsetSeconds: 0,
+        hidden: false,
+      },
       aux1: null,
       aux2: null,
     },
@@ -241,7 +251,7 @@ test("timing outside the valid range is refused", () => {
 });
 
 test("the TypeScript model has the same keys as the Rust fixture", () => {
-  const fixture = JSON.parse(readFixture("project-v5.cuebo"));
+  const fixture = JSON.parse(readFixture("project-v6.cuebo"));
   const newId = ids();
   const doc = addTrack(
     newProject(newId),
@@ -256,6 +266,7 @@ test("the TypeScript model has the same keys as the Rust fixture", () => {
   expect(keys(track)).toEqual(keys(fixture.tracks[0]));
   expect(keys(track.media)).toEqual(keys(fixture.tracks[0].media));
   expect(keys(track.media.main)).toEqual(keys(fixture.tracks[0].media.main));
+  expect(keys(track.media.main)).toEqual(keys(fixture.tracks[0].media.aux1));
   expect(keys(doc.cueTypes[0] ?? {})).toEqual(keys(fixture.cueTypes[0]));
   expect(keys(cue("c", "t", 0, "y"))).toEqual(keys(fixture.cues[0]));
 
@@ -361,4 +372,66 @@ test("applying LTC from files sets rate, offset and channels, and keeps the cues
   // With no rate or offset only the channels change.
   const only = applyLtcFromFiles(applied, [{ trackId: id, ltcChannels: [] }]);
   expect(only.tracks[0]).toMatchObject({ frameRate: "25", offsetFrames: 90_000, ltcChannels: [] });
+});
+
+test("a video slot takes a file and keeps its offset and visibility when the file changes", () => {
+  const { doc } = projectWithTracks(2);
+  const id = doc.tracks[1]?.id ?? "";
+  const set = setVideoSlot(doc, id, "aux1", "/video/intro.mp4");
+  expect(set.tracks[1]?.media).toEqual({
+    main: null,
+    aux1: { relativePath: null, absolutePath: "/video/intro.mp4", offsetSeconds: 0, hidden: false },
+    aux2: null,
+  });
+  expect(set.tracks[0]).toBe(doc.tracks[0]);
+  const moved = setVideoHidden(setVideoOffset(set, id, "aux1", -2.5), id, "aux1", true);
+  const relinked = setVideoSlot(moved, id, "aux1", "/elsewhere/intro.mp4");
+  expect(relinked.tracks[1]?.media.aux1).toEqual({
+    relativePath: null,
+    absolutePath: "/elsewhere/intro.mp4",
+    offsetSeconds: -2.5,
+    hidden: true,
+  });
+  expect(setVideoSlot(relinked, id, "aux1", null).tracks[1]?.media.aux1).toBeNull();
+  expect(setVideoSlot(set, id, "aux1", "/video/intro.mp4")).toBe(set);
+  expect(setVideoSlot(doc, "nope", "aux2", "/v.mp4")).toBe(doc);
+});
+
+test("a video offset is kept within an hour either way", () => {
+  const { doc } = projectWithTracks(1);
+  const id = doc.tracks[0]?.id ?? "";
+  const set = setVideoSlot(doc, id, "aux2", "/v.webm");
+  const offset = (seconds: number) =>
+    setVideoOffset(set, id, "aux2", seconds).tracks[0]?.media.aux2?.offsetSeconds;
+  expect(offset(12.5)).toBe(12.5);
+  expect(offset(-3600)).toBe(-3600);
+  expect(offset(3600.001)).toBe(3600);
+  expect(offset(-99999)).toBe(-3600);
+  expect(setVideoOffset(set, id, "aux2", Number.NaN)).toBe(set);
+  expect(setVideoOffset(set, id, "aux2", 0)).toBe(set);
+  // An empty slot has nothing to move or hide.
+  expect(setVideoOffset(set, id, "aux1", 5)).toBe(set);
+  expect(setVideoHidden(set, id, "aux1", true)).toBe(set);
+  expect(setVideoHidden(set, id, "aux2", false)).toBe(set);
+});
+
+test("each video slot change is one undo step", () => {
+  const { doc } = projectWithTracks(1);
+  const id = doc.tracks[0]?.id ?? "";
+  const aux1 = () => useDocument.getState().document.tracks[0]?.media.aux1;
+  act(() => useDocument.getState().reset(doc, true));
+  act(() => useDocument.getState().setVideoSlot(id, "aux1", "/v.mp4"));
+  act(() => useDocument.getState().setVideoOffset(id, "aux1", 4));
+  act(() => useDocument.getState().setVideoHidden(id, "aux1", true));
+  expect(aux1()).toMatchObject({ offsetSeconds: 4, hidden: true });
+  expect(useDocument.getState().dirty).toBe(true);
+  act(() => useDocument.getState().undo());
+  expect(aux1()).toMatchObject({ offsetSeconds: 4, hidden: false });
+  act(() => useDocument.getState().undo());
+  expect(aux1()).toMatchObject({ offsetSeconds: 0, hidden: false });
+  act(() => useDocument.getState().undo());
+  expect(aux1()).toBeNull();
+  expect(useDocument.getState().dirty).toBe(false);
+  act(() => useDocument.getState().redo());
+  expect(aux1()?.absolutePath).toBe("/v.mp4");
 });

@@ -51,6 +51,7 @@ export function createEngineTransport(
     sampleRate: IDLE_SAMPLE_RATE,
     engine: engineOf(useEngineStatus.getState().status),
     driver: "app",
+    heardAtMs: null,
   };
   let track: LoadedTrack | null = null;
   let seq = 0;
@@ -69,17 +70,32 @@ export function createEngineTransport(
   // the engine itself makes it forget the promise, so then the next one is always sent.
   let sent: { next: EngineTrack | null; endAction: EndOfTrack } | null = null;
   let anchor = { positionSamples: 0, at: 0 };
+  // The engine's last word on when a position is heard. Every position shown, guessed or held,
+  // is paired with the moment this line gives it, so the video reads one consistent clock.
+  let heard: { positionSamples: number; atMs: number } | null = null;
   const listeners = new Set<(state: TransportState) => void>();
+
+  const hear = (event: EngineTransportState) => {
+    heard =
+      event.status === "playing" && typeof event.heardAtMs === "number"
+        ? { positionSamples: event.positionSamples, atMs: event.heardAtMs }
+        : null;
+  };
 
   const set = (patch: Partial<TransportState>) => {
     const next = { ...state, ...patch };
+    next.heardAtMs =
+      next.status === "playing" && heard
+        ? heard.atMs + ((next.positionSamples - heard.positionSamples) * 1000) / next.sampleRate
+        : null;
     const same =
       next.status === state.status &&
       next.trackId === state.trackId &&
       next.positionSamples === state.positionSamples &&
       next.sampleRate === state.sampleRate &&
       next.engine === state.engine &&
-      next.driver === state.driver;
+      next.driver === state.driver &&
+      next.heardAtMs === state.heardAtMs;
     if (same) return;
     state = next;
     for (const listener of [...listeners]) listener(state);
@@ -114,6 +130,7 @@ export function createEngineTransport(
     pauseSeq = null;
     startedFrom = event.positionSamples;
     anchorAt(event.positionSamples);
+    hear(event);
     set({
       status: event.status,
       trackId: next.id,
@@ -136,6 +153,7 @@ export function createEngineTransport(
     holdAt = null;
     pauseSeq = null;
     anchorAt(event.positionSamples);
+    hear(event);
     set({ status: event.status, positionSamples: event.positionSamples, driver });
   };
 
@@ -153,6 +171,7 @@ export function createEngineTransport(
       if (moved) takeOver(event, moved);
       return;
     }
+    hear(event);
     const changed = event.status !== state.status;
     const confirmsPause = pauseSeq !== null && event.seq === pauseSeq;
     if (confirmsPause) pauseSeq = null;
@@ -173,6 +192,8 @@ export function createEngineTransport(
       if (changed || off > state.sampleRate / 100) {
         anchorAt(event.positionSamples);
         set({ status: "playing", positionSamples: event.positionSamples });
+      } else {
+        set({});
       }
       return;
     }
@@ -209,6 +230,7 @@ export function createEngineTransport(
     },
     load(next) {
       track = next;
+      heard = null;
       // The engine forgets the next track on load too.
       promised = [];
       sent = null;
@@ -274,6 +296,7 @@ export function createEngineTransport(
       if (state.driver === "chase") saveFollow();
       const position = Math.min(Math.max(Math.round(positionSamples), first()), last());
       startedFrom = position;
+      heard = null;
       holdAt = state.status === "playing" || state.status === "starting" ? position : null;
       anchorAt(position);
       set({ positionSamples: position });

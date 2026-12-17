@@ -35,9 +35,16 @@ import {
   type TableWriteOptions,
   type TemplateType,
   type TimecodeInStatus,
+  VIDEO_EXTENSIONS,
+  type VideoSlot,
 } from "./port";
 
 const SLOTS: MediaSlot[] = ["main", "aux1", "aux2"];
+
+const isVideo = (path: string) =>
+  (VIDEO_EXTENSIONS as readonly string[]).includes(
+    path.slice(path.lastIndexOf(".") + 1).toLowerCase(),
+  );
 const SYNTHETIC_RATE = 48000;
 const SYNTHETIC_SECONDS = 60;
 const BUCKET_FRAMES = 256;
@@ -141,6 +148,8 @@ export class MemoryBackend implements Backend {
   private exportGate: Promise<void> | null = null;
   private exportEndGate: Promise<void> | null = null;
   private exportFailure: BackendError | null = null;
+  private videos = new Map<string, string>();
+  private videoVersion = 0;
 
   /** `backupOf` makes the file open as an automatic backup of that project. */
   seedProject(path: string, project: ProjectDocument, backupOf: string | null = null): void {
@@ -259,8 +268,17 @@ export class MemoryBackend implements Backend {
     if (!stored) throw { code: "io", message: `No such file: ${path}` } satisfies BackendError;
     if ("code" in stored) throw stored;
     const project = structuredClone(stored);
+    this.videos.clear();
     // A file from before the field has none.
-    for (const track of project.tracks) track.ltcChannels ??= [];
+    for (const track of project.tracks) {
+      track.ltcChannels ??= [];
+      for (const slot of SLOTS) {
+        const ref = track.media[slot];
+        if (!ref) continue;
+        ref.offsetSeconds ??= 0;
+        ref.hidden ??= false;
+      }
+    }
     for (const type of project.cueTypes) type.osc ??= "";
     for (const cue of project.cues) {
       cue.osc ??= "";
@@ -410,6 +428,10 @@ export class MemoryBackend implements Backend {
     return pick ? [pick] : [];
   }
 
+  async pickVideoFile(): Promise<string | null> {
+    return this.nextPick();
+  }
+
   async pickTableToImport(): Promise<string | null> {
     return this.nextPick();
   }
@@ -487,6 +509,28 @@ export class MemoryBackend implements Backend {
 
   fileName(path: string): string {
     return fileNameOf(path);
+  }
+
+  async serveVideo(trackId: string, slot: VideoSlot, path: string): Promise<string> {
+    if ((slot !== "aux1" && slot !== "aux2") || !isVideo(path) || this.missingMedia.has(path)) {
+      throw { code: "invalid", message: `${path} is not a video file` } satisfies BackendError;
+    }
+    this.videos.set(`${trackId}\n${slot}`, path);
+    this.videoVersion += 1;
+    return `memory-media://localhost/${encodeURIComponent(trackId)}/${slot}?v=${this.videoVersion}`;
+  }
+
+  async unserveVideo(trackId: string, slot: VideoSlot): Promise<void> {
+    this.videos.delete(`${trackId}\n${slot}`);
+  }
+
+  async clearVideos(): Promise<void> {
+    this.videos.clear();
+  }
+
+  /** The file a slot serves, for tests. */
+  servedVideo(trackId: string, slot: VideoSlot): string | null {
+    return this.videos.get(`${trackId}\n${slot}`) ?? null;
   }
 
   private nextPick(): string | null {
@@ -582,9 +626,11 @@ export class MemoryAudio implements AudioPort {
       sampleRate: 48000,
       driver: "app",
       loop: null,
+      heardAtMs: null,
       ...state,
     };
     if (!("loop" in state)) this.playLoop(full);
+    if (!("heardAtMs" in state)) full.heardAtMs = full.status === "playing" ? Date.now() : null;
     this.heard = { trackId: full.trackId, positionSamples: full.positionSamples };
     this.seeked = false;
     for (const handler of [...this.transportHandlers]) handler(full);

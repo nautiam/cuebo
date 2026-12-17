@@ -817,6 +817,9 @@ impl World {
             let _ = music.core.apply(command);
         }
         let before = music.core.snapshot();
+        music
+            .map
+            .set_loop_end(music.loads, before.loop_span.map(|(_, b)| b));
         let first = music.n * music.clock.block as u64;
         let heard = music.clock.heard_ns(first as f64) + self.noise.next() * music.clock.jitter_ns;
         music.map.publish(Anchor {
@@ -827,9 +830,19 @@ impl World {
             loads: music.loads,
         });
         music.core.render(&mut music.out);
+        for wrap in music.core.wraps() {
+            music.map.publish(Anchor {
+                position: wrap.position,
+                at_nanos: heard as u64 + wrap.frames as u64 * 1_000_000_000 / u64::from(MUSIC_RATE),
+                playing: true,
+                generation: wrap.generation,
+                loads: music.loads,
+            });
+        }
         let after = music.core.snapshot();
         if after.advances != before.advances {
             music.loads = music.pending.take().unwrap_or(music.loads);
+            music.map.set_loop_end(music.loads, None);
             // The app hears of it a little later, as the engine does.
             if let Some((track, number, _)) = self.app.next.take() {
                 self.app.track = Some((track, number));
@@ -1214,4 +1227,42 @@ fn the_renderer_follows_for_an_hour_at_200_ppm() {
 fn the_renderer_follows_for_three_hours_at_200_ppm() {
     follows_for(3.0 * 3600.0, 200.0);
     follows_for(3.0 * 3600.0, -200.0);
+}
+
+#[test]
+fn the_second_device_follows_a_loop_that_jumps_twice_in_a_buffer() {
+    // Two chunks of the core in each callback, and a loop of four frames: two jumps a buffer.
+    let mut music = music_clock();
+    music.block = 16_384;
+    // A jump inside the second device's buffer too.
+    let mut ltc = ltc_clock(100.0);
+    ltc.block = 8_820;
+    let mut world = World::new(music, ltc);
+    let rate = FrameRate::F25;
+    world.load(silent_track("a", rate, ONE_HOUR, 60, 0));
+    world.command(
+        Command::Loop {
+            loads: 1,
+            span: Some((mid_frame(rate, 50), mid_frame(rate, 54))),
+        },
+        None,
+    );
+    world.play();
+    world.run(12.0);
+    // 01:00:02:01 to 01:00:02:03: the whole frames between A and B.
+    let looped = [1_000_201, 1_000_202, 1_000_203];
+    let settled: Vec<u32> = world
+        .ltc
+        .heard
+        .frames
+        .iter()
+        .filter(|&&(_, at)| at > SETTLED_NS)
+        .map(|&(key, _)| key)
+        .collect();
+    assert!(
+        settled.iter().all(|key| looped.contains(key)),
+        "{settled:?}"
+    );
+    // About 44 rounds of the loop after the clocks settled; most show a frame or more.
+    assert!(settled.len() >= 40, "{settled:?}");
 }

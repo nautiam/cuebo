@@ -7,7 +7,8 @@
     "nameLabel": "Tên track",
     "locate": "Chỉ lại file nhạc của {{name}}",
     "skipped_one": "Đã bỏ qua {{count}} file vì không phải file nhạc.",
-    "skipped_other": "Đã bỏ qua {{count}} file vì không phải file nhạc."
+    "skipped_other": "Đã bỏ qua {{count}} file vì không phải file nhạc.",
+    "locateFiles": "Tìm lại các file bị thiếu của {{name}}"
   },
   "cueTypes": {
     "label": "Loại cue",
@@ -101,6 +102,48 @@
     "loop": "Vòng lặp A–B",
     "loopChasing": "Vòng lặp A–B tắt khi đang chạy theo timecode"
   },
+  "video": {
+    "notesOverlay": "Notes Overlay",
+    "enabled": "Hiện Notes Overlay",
+    "fontSize": "Cỡ chữ (px)",
+    "fit": "Thu nhỏ chữ cho vừa khung",
+    "align": "Vị trí",
+    "aligns": {
+      "top": "Trên",
+      "middle": "Giữa",
+      "bottom": "Dưới"
+    },
+    "color": "Màu chữ",
+    "colors": {
+      "cueType": "Màu của loại cue",
+      "black": "Đen",
+      "white": "Trắng"
+    },
+    "showCueId": "Hiện số cue trước ghi chú",
+    "background": "Màu nền",
+    "opacity": "Độ đục của nền (%)",
+    "window": "Cửa sổ video",
+    "windowHint": "Hiện đè lên hình trong cửa sổ video.",
+    "windowTimecode": "Hiện timecode",
+    "windowCountdown": "Hiện đếm ngược",
+    "slot": "Video {{n}}",
+    "noFile": "Không có video",
+    "remove": "Bỏ",
+    "offset": "Offset (giây)",
+    "offsetError": "Nhập số giây từ -3600 đến 3600, ví dụ -2.5.",
+    "shown": "Hiện",
+    "cannotPlay": "Không phát được video này: {{name}}",
+    "missing": "Không tìm thấy file video: {{name}}",
+    "choose": "Chọn file cho Video {{n}}",
+    "removeSlot": "Bỏ Video {{n}}",
+    "feedTrimmed": "Cửa sổ video hiện cue của track này đã rút gọn: tối đa {{count}} cue, chữ dài bị cắt bớt.",
+    "feedFailed": "Không cập nhật được cửa sổ video: {{message}}",
+    "windowFailed": "Không mở hay đóng được cửa sổ video: {{message}}"
+  },
+  "tools": {
+    "menu": "Công cụ",
+    "noteOverlay": "Bật Notes Overlay"
+  },
   "project": {
     "untitled": "Chưa đặt tên",
     "new": "Dự án mới",
@@ -182,7 +225,9 @@
   "relink": {
     "title": "Chỉ lại file nhạc của {{name}}",
     "body": "Cuebo không tìm thấy file này. Có thể nó đã bị chuyển chỗ hoặc đổi tên.",
-    "locate": "Chỉ file…"
+    "locate": "Chỉ file…",
+    "titleFiles": "Tìm lại các file bị thiếu của {{name}}",
+    "locateVideo": "Chỉ file Video {{n}}…"
   },
   "clock": {
     "label": "Timecode",
@@ -309,7 +354,8 @@
         "failed": "Không gửi được"
       }
     },
-    "osc": "OSC"
+    "osc": "OSC",
+    "video": "Video"
   },
   "dialogs": {
     "projectFilter": "Dự án Cuebo",
@@ -317,7 +363,8 @@
     "tableFilter": "Bảng",
     "csvFilter": "CSV",
     "tabFilter": "TAB",
-    "wavFilter": "Âm thanh WAV"
+    "wavFilter": "Âm thanh WAV",
+    "videoFilter": "Video"
   },
   "cueList": {
     "label": "Danh sách cue",
@@ -395,7 +442,8 @@
       "toTrackEnd": "Về cuối",
       "setLoopStart": "Đặt đầu vòng lặp (A)",
       "setLoopEnd": "Đặt cuối vòng lặp (B)",
-      "toggleLoop": "Bật hoặc tắt vòng lặp A–B"
+      "toggleLoop": "Bật hoặc tắt vòng lặp A–B",
+      "toggleVideoWindow": "Mở hoặc đóng cửa sổ video"
     },
     "fixed": {
       "undo": "Undo",
@@ -718,5 +766,15 @@
   "loop": {
     "dragA": "Kéo để dời đầu vòng lặp (A)",
     "dragB": "Kéo để dời cuối vòng lặp (B)"
+  },
+  "window": {
+    "menu": "Cửa sổ",
+    "video": "Cửa sổ video",
+    "openVideo": "Mở cửa sổ video",
+    "closeVideo": "Đóng cửa sổ video"
+  },
+  "videoWindow": {
+    "none": "Track này không có video",
+    "next": "{{label}} sau {{time}}"
   }
 }

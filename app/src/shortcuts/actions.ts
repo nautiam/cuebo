@@ -12,6 +12,8 @@ import { updateSection, updateSettings, useSettings } from "../settings/store";
 import { editsLocked, setShowMode } from "../show/showMode";
 import { frameAtSample, nominalFps, sampleAtFrame } from "../timecode/timecode";
 import { loopFor, loopsLocked, setLoopOn, setLoopPoint } from "../transport/loop";
+import { toggleVideoWindow } from "../video/feed";
+import { getVideoWindowControl } from "../video/windowBridge";
 import type { Action, DropAction } from "./keymap";
 
 type Reach = Pick<Services, "transport" | "lifecycle">;
@@ -299,6 +301,9 @@ export function runAction(action: Action, reach: Reach): void {
       void updateSettings({ returnToStartOnStop: !on });
       break;
     }
+    case "toggleVideoWindow":
+      void toggleVideoWindow(getVideoWindowControl());
+      break;
     case "toggleShowMode":
       void setShowMode(!editsLocked());
       break;

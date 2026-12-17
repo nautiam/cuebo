@@ -7,7 +7,8 @@
     "nameLabel": "Track name",
     "locate": "Locate the audio file for {{name}}",
     "skipped_one": "{{count}} file was skipped because it is not audio.",
-    "skipped_other": "{{count}} files were skipped because they are not audio."
+    "skipped_other": "{{count}} files were skipped because they are not audio.",
+    "locateFiles": "Locate the missing files for {{name}}"
   },
   "cueTypes": {
     "label": "Cue types",
@@ -101,6 +102,48 @@
     "loop": "A–B loop",
     "loopChasing": "The A–B loop is off while chasing timecode"
   },
+  "video": {
+    "notesOverlay": "Notes Overlay",
+    "enabled": "Show the Notes Overlay",
+    "fontSize": "Text size (px)",
+    "fit": "Shrink the text to fit",
+    "align": "Position",
+    "aligns": {
+      "top": "Top",
+      "middle": "Middle",
+      "bottom": "Bottom"
+    },
+    "color": "Text colour",
+    "colors": {
+      "cueType": "Cue type colour",
+      "black": "Black",
+      "white": "White"
+    },
+    "showCueId": "Show the cue ID before the note",
+    "background": "Background colour",
+    "opacity": "Background opacity (%)",
+    "window": "Video window",
+    "windowHint": "Shown over the picture in the video window.",
+    "windowTimecode": "Show the timecode",
+    "windowCountdown": "Show the countdown",
+    "slot": "Video {{n}}",
+    "noFile": "No video",
+    "remove": "Remove",
+    "offset": "Offset (seconds)",
+    "offsetError": "Enter seconds from -3600 to 3600, such as -2.5.",
+    "shown": "Show",
+    "cannotPlay": "Cannot play this video: {{name}}",
+    "missing": "Video file not found: {{name}}",
+    "choose": "Choose a file for Video {{n}}",
+    "removeSlot": "Remove Video {{n}}",
+    "feedTrimmed": "The video window shows this track's cues cut short: at most {{count}} cues, and long texts shortened.",
+    "feedFailed": "The video window could not be updated: {{message}}",
+    "windowFailed": "Could not open or close the video window: {{message}}"
+  },
+  "tools": {
+    "menu": "Tools",
+    "noteOverlay": "Enable Note Overlay"
+  },
   "project": {
     "untitled": "Untitled",
     "new": "New Project",
@@ -182,7 +225,9 @@
   "relink": {
     "title": "Locate the audio file for {{name}}",
     "body": "Cuebo could not find this file. It may have been moved or renamed.",
-    "locate": "Locate File…"
+    "locate": "Locate File…",
+    "titleFiles": "Locate the missing files for {{name}}",
+    "locateVideo": "Locate Video {{n}}…"
   },
   "clock": {
     "label": "Timecode",
@@ -309,7 +354,8 @@
         "failed": "Failed"
       }
     },
-    "osc": "OSC"
+    "osc": "OSC",
+    "video": "Video"
   },
   "dialogs": {
     "projectFilter": "Cuebo project",
@@ -317,7 +363,8 @@
     "tableFilter": "Table",
     "csvFilter": "CSV",
     "tabFilter": "TAB",
-    "wavFilter": "WAV audio"
+    "wavFilter": "WAV audio",
+    "videoFilter": "Video"
   },
   "cueList": {
     "label": "Cues",
@@ -395,7 +442,8 @@
       "toTrackEnd": "Go to end",
       "setLoopStart": "Set the loop start (A)",
       "setLoopEnd": "Set the loop end (B)",
-      "toggleLoop": "Turn the A–B loop on or off"
+      "toggleLoop": "Turn the A–B loop on or off",
+      "toggleVideoWindow": "Open or close the video window"
     },
     "fixed": {
       "undo": "Undo",
@@ -718,5 +766,15 @@
   "loop": {
     "dragA": "Drag to move the loop start (A)",
     "dragB": "Drag to move the loop end (B)"
+  },
+  "window": {
+    "menu": "Window",
+    "video": "Video Window",
+    "openVideo": "Open the video window",
+    "closeVideo": "Close the video window"
+  },
+  "videoWindow": {
+    "none": "No video for this track",
+    "next": "{{label}} in {{time}}"
   }
 }

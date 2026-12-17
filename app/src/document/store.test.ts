@@ -159,6 +159,8 @@ function showProject() {
   const store = useDocument.getState();
   const a = store.addTrack(input);
   const b = store.addTrack({ ...input, mediaPath: "/music/b.wav" });
+  // A video for the offset and visibility edits to change.
+  useDocument.getState().setVideoSlot(b, "aux1", "/video/b.mp4");
   const typeId = useDocument.getState().document.cueTypes[0]?.id ?? "";
   const [c1, c2] = useDocument.getState().addCues([
     { trackId: a, typeId, frame: 30 },
@@ -190,6 +192,9 @@ test("refuses every edit while show mode is on", async () => {
     renameTrack: () => useDocument.getState().renameTrack(a, "New name"),
     setTrackColor: () => useDocument.getState().setTrackColor(a, "#123456"),
     setTrackMedia: () => useDocument.getState().setTrackMedia(a, "/music/new.wav"),
+    setVideoSlot: () => useDocument.getState().setVideoSlot(a, "aux2", "/video/a.mp4"),
+    setVideoOffset: () => useDocument.getState().setVideoOffset(b, "aux1", 3),
+    setVideoHidden: () => useDocument.getState().setVideoHidden(b, "aux1", true),
     moveTrack: () => useDocument.getState().moveTrack(a, 1),
     removeTrack: () => useDocument.getState().removeTrack(b),
     setTrackTiming: () =>

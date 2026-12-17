@@ -20,6 +20,7 @@ use crate::awake::Awake;
 use crate::commands::CommandError;
 use crate::osc_in::{self, OscIn, OscPayload, OutStatus};
 use crate::settings::{self, ArtnetMode, InMode, InSource, Settings, TimecodeIn};
+use crate::video::window::VideoFeedState;
 
 /// What the shell asks of the engine, so the settings logic can be tested on a fake one.
 pub trait EngineControl: Send + Sync {
@@ -248,6 +249,7 @@ pub struct TransportPayload {
     pub driver: &'static str,
     #[serde(rename = "loop")]
     pub loop_seconds: Option<LoopSeconds>,
+    pub heard_at_ms: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -438,6 +440,7 @@ pub fn transport_payload(state: &TransportState) -> TransportPayload {
                 end_seconds: end as f64 / rate,
             }
         }),
+        heard_at_ms: state.heard_at_unix_ms,
     }
 }
 
@@ -1138,7 +1141,11 @@ pub fn start(app: &AppHandle, settings: Settings) {
         }
         let _ = match &event {
             EngineEvent::Transport(state) => {
-                events.emit("transport://state", transport_payload(state))
+                let payload = transport_payload(state);
+                if let Some(video) = events.try_state::<VideoFeedState>() {
+                    video.remember_transport(&payload);
+                }
+                events.emit("transport://state", payload)
             }
             EngineEvent::Status(status) => {
                 let payload = match &host {
@@ -1640,6 +1647,7 @@ mod tests {
                 sample_rate: 48_000,
                 driver: cuebo_engine::Driver::App,
                 loop_range: None,
+                heard_at_unix_ms: None,
             })
         };
         let began = std::time::Instant::now();
@@ -1666,10 +1674,11 @@ mod tests {
             sample_rate: 48_000,
             driver: cuebo_engine::Driver::App,
             loop_range: None,
+            heard_at_unix_ms: Some(1_765_000_000_123.5),
         };
         assert_eq!(
             serde_json::to_value(transport_payload(&state)).unwrap(),
-            json!({"seq": 3, "status": "playing", "trackId": "t1", "positionSamples": 4800, "sampleRate": 48000, "driver": "app", "loop": null})
+            json!({"seq": 3, "status": "playing", "trackId": "t1", "positionSamples": 4800, "sampleRate": 48000, "driver": "app", "loop": null, "heardAtMs": 1_765_000_000_123.5})
         );
         let looping = TransportState {
             loop_range: Some((72_000, 192_000)),
@@ -1678,6 +1687,15 @@ mod tests {
         assert_eq!(
             serde_json::to_value(transport_payload(&looping)).unwrap()["loop"],
             json!({ "startSeconds": 1.5, "endSeconds": 4.0 })
+        );
+        let stopped = TransportState {
+            status: Status::Stopped,
+            heard_at_unix_ms: None,
+            ..state.clone()
+        };
+        assert_eq!(
+            serde_json::to_value(transport_payload(&stopped)).unwrap()["heardAtMs"],
+            json!(null)
         );
         let chasing = TransportState {
             driver: Driver::Chase,

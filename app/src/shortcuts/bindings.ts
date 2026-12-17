@@ -27,6 +27,7 @@ export type Slot =
   | "toggleLoop"
   | "toggleReturnToStart"
   | "toggleShowMode"
+  | "toggleVideoWindow"
   | "snapCuesToPlayhead"
   | "labelCue"
   | "fadeCue"
@@ -48,6 +49,7 @@ export const SLOTS: readonly Slot[] = [
   "toggleLoop",
   "toggleReturnToStart",
   "toggleShowMode",
+  "toggleVideoWindow",
   "snapCuesToPlayhead",
   "labelCue",
   "fadeCue",
@@ -79,6 +81,7 @@ export const DEFAULT_SLOT_KEYS: Record<Slot, string | null> = {
   toggleLoop: "\\",
   toggleReturnToStart: "R",
   toggleShowMode: null,
+  toggleVideoWindow: null,
   snapCuesToPlayhead: "S",
   labelCue: "L",
   fadeCue: "F",

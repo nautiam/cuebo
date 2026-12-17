@@ -74,12 +74,18 @@ pub enum MediaSlot {
     Aux2,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaRef {
     /// Relative to the project file's folder, with `/` separators. Rewritten on every save.
     pub relative_path: Option<String>,
     pub absolute_path: String,
+    /// Positive starts the video later than the music. Always 0 in the main slot.
+    #[serde(default)]
+    pub offset_seconds: f64,
+    /// Always false in the main slot.
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -188,6 +194,7 @@ mod rate_label {
 }
 
 const MAX_PRE_ROLL_SECONDS: f64 = 3_600.0;
+const MAX_MEDIA_OFFSET_SECONDS: f64 = 3_600.0;
 const MAX_TRIGGER_DELAY_SECONDS: f64 = 3_600.0;
 /// The interface refuses longer OSC and COMMAND cells; a file is held to the same.
 pub const MAX_CELL_CHARS: usize = 512;
@@ -260,6 +267,27 @@ fn check_trigger(cue: &Cue) -> Result<(), ProjectError> {
     }
 }
 
+fn check_media(track: &Track) -> Result<(), ProjectError> {
+    if let Some(main) = &track.media.main {
+        if main.offset_seconds != 0.0 || main.hidden {
+            return invalid(format!(
+                "main media of track \"{}\" cannot have an offset or be hidden",
+                track.name
+            ));
+        }
+    }
+    for (_, media) in track.media.iter() {
+        let offset = media.as_ref().map_or(0.0, |media| media.offset_seconds);
+        if !offset.is_finite() || offset.abs() > MAX_MEDIA_OFFSET_SECONDS {
+            return invalid(format!(
+                "media offset of track \"{}\" must be between -3600 and 3600 seconds",
+                track.name
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub fn validate(project: &Project) -> Result<(), ProjectError> {
     let tracks = unique_ids("track", project.tracks.iter().map(|t| &t.id))?;
     let types = unique_ids("cue type", project.cue_types.iter().map(|t| &t.id))?;
@@ -280,6 +308,7 @@ pub fn validate(project: &Project) -> Result<(), ProjectError> {
                 track.name
             ));
         }
+        check_media(track)?;
     }
     for cue_type in &project.cue_types {
         check_color(&cue_type.color)?;

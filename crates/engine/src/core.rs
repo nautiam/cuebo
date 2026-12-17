@@ -83,8 +83,12 @@ pub enum Command {
     /// A pause the engine decides on itself (the device went away); `seq` stays.
     Halt,
     /// Engine samples A and B of the current track; at B it goes back to A. A load or the
-    /// switch to the next track ends it.
-    Loop(Option<(i64, i64)>),
+    /// switch to the next track ends it. `loads`: the number of the track it is for, as the
+    /// `Renderer` counts them; it drops a loop sent for another. A `Core` does not look at it.
+    Loop {
+        loads: u64,
+        span: Option<(i64, i64)>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -98,6 +102,17 @@ pub struct Snapshot {
     pub advances: u64,
     /// The loop of the current track, B not included.
     pub loop_span: Option<(i64, i64)>,
+}
+
+/// The jumps one `render` remembers; the time map keeps one more anchor, the callback's own.
+pub const MAX_WRAPS: usize = 15;
+
+/// A jump from B to A: how many frames into the out of `render`, and the transport after it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Wrap {
+    pub frames: usize,
+    pub position: i64,
+    pub generation: u64,
 }
 
 /// The music still sounding after a pause, read on from where it stopped.
@@ -134,7 +149,9 @@ pub struct Core {
     /// Engine samples, B not included; always at least a frame, within the track.
     loop_span: Option<(i64, i64)>,
     wrapped: bool,
-    last_wrap: Option<(usize, i64)>,
+    /// The jumps from B to A in the last `render`, the last `MAX_WRAPS` of them.
+    wraps: [Wrap; MAX_WRAPS],
+    wrap_count: usize,
     left: Vec<f32>,
     right: Vec<f32>,
     ltc: Vec<f32>,
@@ -171,7 +188,8 @@ impl Core {
             ltc_from: 0,
             loop_span: None,
             wrapped: false,
-            last_wrap: None,
+            wraps: [Wrap::default(); MAX_WRAPS],
+            wrap_count: 0,
             left: vec![0.0; BLOCK_FRAMES],
             right: vec![0.0; BLOCK_FRAMES],
             ltc: vec![0.0; BLOCK_FRAMES],
@@ -193,9 +211,11 @@ impl Core {
         self.rate
     }
 
-    /// The last jump from B to A in the last `render`: how many frames into its out, and A.
-    pub fn last_wrap(&self) -> Option<(usize, i64)> {
-        self.last_wrap
+    /// The jumps from B to A in the last `render`, in order; with a loop so short that there
+    /// were more than `MAX_WRAPS`, the last ones.
+    pub fn wraps(&self) -> impl Iterator<Item = Wrap> + '_ {
+        let count = self.wrap_count;
+        (count.saturating_sub(MAX_WRAPS)..count).map(|index| self.wraps[index % MAX_WRAPS])
     }
 
     /// The track the last switch left, to be dropped away from the audio thread.
@@ -263,21 +283,16 @@ impl Core {
                 self.music_target = music;
                 self.ltc_gain = ltc;
             }
-            Command::Loop(span) => {
+            Command::Loop { span, .. } => {
                 self.loop_span = span.and_then(|(a, b)| self.fit_loop(a, b));
             }
         }
         [None, None]
     }
 
-    // A refused span is no loop: shorter than a frame, the LTC could not show it.
     fn fit_loop(&self, a: i64, b: i64) -> Option<(i64, i64)> {
         let track = self.track.as_ref()?;
-        let (a, b) = (a.min(b).max(0), a.max(b).min(track.frames));
-        let (num, den) = track.rate.exact();
-        let long_enough =
-            i128::from(b - a) * i128::from(num) >= i128::from(self.rate) * i128::from(den);
-        (b > a && long_enough).then_some((a, b))
+        fit_loop(a, b, track.frames, self.rate, track.rate)
     }
 
     fn first(&self) -> i64 {
@@ -399,7 +414,7 @@ impl Core {
         let whole = out.len() / channels * channels;
         let (out, partial) = out.split_at_mut(whole);
         partial.fill(0.0);
-        self.last_wrap = None;
+        self.wrap_count = 0;
         let mut base = 0;
         for chunk in out.chunks_mut(BLOCK_FRAMES * channels) {
             let n = chunk.len() / channels;
@@ -411,7 +426,12 @@ impl Core {
                 while done < n && self.status == Status::Playing {
                     done += self.render_playing(done, n - done);
                     if std::mem::take(&mut self.wrapped) {
-                        self.last_wrap = self.loop_span.map(|(a, _)| (base + done, a));
+                        self.wraps[self.wrap_count % MAX_WRAPS] = Wrap {
+                            frames: base + done,
+                            position: self.position,
+                            generation: self.generation,
+                        };
+                        self.wrap_count += 1;
                     }
                 }
             } else {
@@ -490,6 +510,7 @@ impl Core {
             return;
         };
         let ramp = self.ramp;
+        let span = self.loop_span;
         for i in 0..n {
             let Some(tail) = self.tail.as_mut() else {
                 break;
@@ -497,6 +518,10 @@ impl Core {
             let level = tail.level * (ramp - tail.done) as f32 / ramp as f32;
             let (l, r) = sample(media, tail.position);
             tail.position += 1;
+            // As the music would have: past B comes A.
+            if let Some((a, _)) = span.filter(|&(_, b)| tail.position == b) {
+                tail.position = a;
+            }
             tail.done += 1;
             if tail.done >= ramp {
                 self.tail = None;
@@ -507,6 +532,22 @@ impl Core {
         }
         self.track = Some(track);
     }
+}
+
+/// A and B in order, within the track; `None` when shorter than a frame, which the LTC could
+/// not show. `frames` and the span are in engine samples.
+pub(crate) fn fit_loop(
+    a: i64,
+    b: i64,
+    frames: i64,
+    engine_rate: u32,
+    rate: FrameRate,
+) -> Option<(i64, i64)> {
+    let (a, b) = (a.min(b).max(0), a.max(b).min(frames));
+    let (num, den) = rate.exact();
+    let long_enough =
+        i128::from(b - a) * i128::from(num) >= i128::from(engine_rate) * i128::from(den);
+    (b > a && long_enough).then_some((a, b))
 }
 
 fn sample(media: &Media, position: i64) -> (f32, f32) {

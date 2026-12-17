@@ -202,6 +202,10 @@ impl<S: Schedule> Run<S> {
         let mut playing = false;
         // When, what, and whether it came from `next_packet`.
         let mut pending: Option<(u64, S::Packet, bool)> = None;
+        // A packet at or past B of a loop, kept until the jump back is published or the loop ends.
+        let mut parked: Option<(i64, S::Packet)> = None;
+        // Where the transport was when this generation began.
+        let mut first = 0;
         let mut watch = SwitchWatch::default();
         let mut switched: Option<(i64, u64)> = None;
         let mut failures = 0;
@@ -218,6 +222,7 @@ impl<S: Schedule> Run<S> {
                     following = None;
                     generation = None;
                     pending = None;
+                    parked = None;
                     watch = SwitchWatch::default();
                     switched = None;
                 } else if let Some(old) = &feed {
@@ -230,7 +235,9 @@ impl<S: Schedule> Run<S> {
                 thread::sleep(IDLE);
                 continue;
             };
-            let anchor = feed.map.read();
+            // Read ahead by no more than the wait, so the jumps of a loop come one by one.
+            let ahead = self.epoch.elapsed() + LOOK;
+            let anchor = feed.map.read_at(ahead.as_nanos() as u64);
             // Nothing rendered yet, or still the track before this feed's.
             if anchor.at_nanos == 0 || anchor.loads < feed.loads {
                 thread::sleep(IDLE);
@@ -263,13 +270,19 @@ impl<S: Schedule> Run<S> {
                 thread::sleep(IDLE);
                 continue;
             };
+            let loop_end = feed.map.loop_end(anchor.loads).filter(|&b| first < b);
             // Where the transport was heard until this anchor, if it is a break of the same track.
-            let before = generation.map(|_| smoother.position_at(anchor.at_nanos));
+            let before = generation.map(|_| {
+                let heard = smoother.position_at(anchor.at_nanos);
+                loop_end.map_or(heard, |b| heard.min(b))
+            });
             smoother.update(anchor);
             if generation != Some(anchor.generation) {
                 generation = Some(anchor.generation);
                 playing = anchor.playing;
                 let (position, at) = restart(&anchor, &smoother, switched.take());
+                first = position;
+                parked = None;
                 let began = match feed.map.began(anchor.generation) {
                     Some(began) if position == anchor.position => {
                         // A sender that saw no break before this one started in the middle of
@@ -287,9 +300,16 @@ impl<S: Schedule> Run<S> {
                     .map(|packet| (at, packet, false));
             }
             if pending.is_none() && playing && smoother.generation() == generation {
-                pending = schedule
-                    .next_packet()
-                    .map(|(position, packet)| (smoother.nanos_at(position), packet, true));
+                let next = parked.take().or_else(|| schedule.next_packet());
+                match next {
+                    Some((position, packet)) if loop_end.is_some_and(|b| position >= b) => {
+                        parked = Some((position, packet));
+                    }
+                    next => {
+                        pending = next
+                            .map(|(position, packet)| (smoother.nanos_at(position), packet, true));
+                    }
+                }
             }
             let Some((at, packet, scheduled)) = &pending else {
                 thread::sleep(IDLE);

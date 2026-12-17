@@ -28,6 +28,7 @@ Còn sớm, chưa dùng cho show được. Ứng dụng chưa có bản phát h�
 | Đọc LTC ghi sẵn trong file âm thanh: lấy frame rate và offset từ đó, và bỏ kênh LTC ra khỏi nhạc | Đã có trong mã; chưa thử với file thật của một show |
 | Nhận timecode (LTC từ đầu vào âm thanh, MIDI Timecode, Art-Net) rồi theo dõi, hoặc chạy theo với nhạc | Đã có trong mã; chưa thử với thiết bị thật |
 | Gửi thông điệp OSC từ mỗi cue (cột OSC, OSC mặc định cho từng loại cue, tối đa năm đích) và nhận lệnh điều khiển phát qua OSC | Đã có trong mã; chưa thử với QLab hay bàn điều khiển |
+| Video trên hai khe phụ của mỗi track, cửa sổ video cho màn hình khác, Notes Overlay | Đã có trong mã; chưa thử trên máy thật |
 
 Việc sắp làm nằm ở [lộ trình](docs/roadmap.md).
 

@@ -18,6 +18,7 @@ The tolerances are the ones in the design (section 6 of the
 | MIDI receiver (software or hardware) | |
 | Art-Net receiver (console or onPC software) | |
 | LTC receiver | |
+| Screens (how many, resolution); on Linux, X11 or Wayland | |
 | Cuebo build (CI run or commit) | |
 | Date | |
 
@@ -287,6 +288,82 @@ Use two real interfaces; a third one that records two channels is best for the m
   second device is recorded.
   Expected: no LTC with a wrong frame, and none that runs on past the stopping point by more
   than half a frame.
+
+## Video
+
+Make a test track whose music has a click and whose video has a flash at the same time (user guide, *Measuring how far the video
+is from the music*). Use an H.264 `mp4` and a VP9 `webm`.
+
+- [ ] **Each system.** Play both files on Windows (WebView2), on macOS and on Linux.
+  Expected: both play, or the video area says *Cannot play this video* with the file name and
+  the music, LTC and MTC go on. Write down which codec plays where.
+- [ ] **Linux packages.** On Ubuntu 24.04, first without `gstreamer1.0-plugins-bad` and
+  `gstreamer1.0-libav`, then with both.
+  Expected: without them no video plays and the music goes on; with them both files play.
+- [ ] **In step while playing.** Record the screen with the sound for 30 minutes.
+  Expected: the flash and the click are no more than one frame apart, from start to end.
+- [ ] **Seek, change track, chase.** Seek, change track and let a chase jump 10 seconds.
+  Expected: the right picture within half a second each time; black before the video's start,
+  also in the pre-roll when the offset is 0.
+- [ ] **Offset.** Give Video 1 an offset of +2 s and then −2 s.
+  Expected: the flash moves by 2 s against the click, later and then earlier. With −2 s the
+  video already runs in the pre-roll, and stopped at the start it shows the frame 2 s into the
+  file; with +2 s the first 2 s are black.
+- [ ] **A file slow to load.** Play a large video from a slow disk or a USB stick, and seek
+  several times while it is still loading.
+  Expected: the picture catches up within a second or two of the file being read, without
+  stuttering back and forth; the music does not wait for it.
+- [ ] **The video window in step.** Open the video window and record it with the sound for 30
+  minutes, as above.
+  Expected: no more than one frame between the flash and the click, as in the video area.
+- [ ] **Two screens.** Open the video window on the second screen, make it fill the screen
+  (F or a double-click) and leave with Esc. Quit Cuebo and start it again.
+  Expected: the window opens on the second screen where it was.
+- [ ] **The saved screen is gone.** Close the window, unplug the second screen and open the
+  window again.
+  Expected: it opens in the middle of the main screen, never outside a screen.
+- [ ] **A saved place that no longer fits.** Change the resolution of the second screen to a
+  smaller one, then open the window.
+  Expected: it opens in the middle of that screen.
+- [ ] **Full screen is kept, on each system.** Make the video window fill the screen, close it
+  and open it again; then quit Cuebo in full screen and start it again. Do it on Windows, macOS
+  and Linux.
+  Expected: the window opens in full screen again each time. Write down any system where it
+  does not.
+- [ ] **Full screen left by the system.** Leave full screen with the system's own way (the
+  green button or Ctrl+Cmd+F on macOS, F11 or the window manager's key on Linux, Windows' own
+  key if it has one), then press F.
+  Expected: F fills the screen again at once: the window knew it had left full screen.
+- [ ] **Wayland (Linux).** On a Wayland session with two screens, open the video window for
+  the first time (no saved place), then move it to the second screen, close it and open it
+  again.
+  Expected: Wayland names no screen as the main one, so the first open goes to the first
+  screen in the system's list, not always the one with the main window. Wayland does not let
+  an app place its own windows, so the saved place may not be kept; write down where the
+  window opens. An X11 session should keep the place.
+- [ ] **The video window cannot reach other commands.** In a debug build, open the web
+  inspector of the video window and call, from its console,
+  `window.__TAURI_INTERNALS__.invoke("settings_load")`, then `"project_save"`, `"video_serve"`
+  and `"video_window_feed"` (any arguments).
+  Expected: each is refused as not allowed, while `invoke("video_window_state")` answers. In
+  the main window, `invoke("video_window_state")` and
+  `invoke("video_window_set_fullscreen", { fullscreen: true })` are refused.
+- [ ] **`pnpm tauri dev` on Linux.** Start Cuebo several times with `pnpm --dir app tauri dev`,
+  and several times by running the binary it builds (`target/debug/cuebo`) straight.
+  Seen during development: the dev command sometimes ends at once with `ELIFECYCLE` while the binary run
+  straight keeps going. Write down how often each happens; a test of the video window that
+  needs the web inspector can use the binary run straight, which is a debug build too.
+- [ ] **Closing the main window on Windows.** With the video window open, close the main window
+  (and answer the unsaved question with Don't Save).
+  Expected: the video window closes too and Cuebo ends; no window is left behind.
+- [ ] **Quit on macOS, then cancel.** With the video window open and unsaved changes, press
+  Cmd+Q and answer **Cancel**.
+  Expected: Cuebo keeps running and the video window stays open. Press Cmd+Q again and answer
+  **Don't Save**: both windows close.
+- [ ] **Show Mode with two windows.** Turn Show Mode on, play, and try to quit and to close the
+  main window. Open and close the video window and make it fill the screen.
+  Expected: Cuebo asks first, as with one window; opening, closing and full screen still work;
+  the video window offers no way to change the project.
 
 ## ChamSys MagicQ
 
