@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use cuebo_engine::SlotLevels;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State, Window, WindowEvent};
+use tauri::webview::{PageLoadEvent, PageLoadPayload};
+use tauri::{AppHandle, Emitter, Manager, State, Webview, Window, WindowEvent};
 
 use crate::audio::AudioHost;
 use crate::commands::CommandError;
@@ -143,6 +144,21 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     if window.label() == MAIN_LABEL && matches!(event, WindowEvent::Destroyed) {
         if let Some(watch) = window.try_state::<MeterWatch>() {
             watch.release();
+        }
+    }
+}
+
+// A reloaded page has not asked for levels, so the old page's thread must not run on.
+pub fn page_loading(watch: &MeterWatch, label: &str) {
+    if label == MAIN_LABEL {
+        watch.release();
+    }
+}
+
+pub fn on_page_load(webview: &Webview, payload: &PageLoadPayload<'_>) {
+    if payload.event() == PageLoadEvent::Started {
+        if let Some(watch) = webview.try_state::<MeterWatch>() {
+            page_loading(&watch, webview.label());
         }
     }
 }
@@ -403,6 +419,28 @@ mod tests {
         assert!(watch.start(source, emit).unwrap());
         told.recv_timeout(Duration::from_secs(2)).unwrap();
         watch.stop();
+        watch.stop();
+    }
+
+    #[test]
+    fn the_main_page_loading_again_ends_the_thread_and_another_page_does_not() {
+        let watch = MeterWatch::default();
+        let source = Arc::new(Fake::default());
+        let (emit, told) = heard();
+        assert!(watch.start(source.clone(), emit).unwrap());
+        page_loading(&watch, "video");
+        let (again, _) = heard();
+        assert!(!watch.start(source.clone(), again).unwrap());
+        told.recv_timeout(Duration::from_secs(2)).unwrap();
+        page_loading(&watch, MAIN_LABEL);
+        // The reloaded page has not asked for levels, and its next ask starts a thread.
+        let until = Instant::now() + Duration::from_secs(2);
+        while told.recv_timeout(Duration::from_millis(100)).is_ok() {
+            assert!(Instant::now() < until, "the thread kept sending");
+        }
+        let (emit, heard_again) = heard();
+        assert!(watch.start(source, emit).unwrap());
+        heard_again.recv_timeout(Duration::from_secs(2)).unwrap();
         watch.stop();
     }
 }

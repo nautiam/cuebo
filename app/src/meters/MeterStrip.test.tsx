@@ -142,19 +142,25 @@ test("LTC turned off falls to the floor after the hold and the fall, and holds n
 
 test("levels are asked for while a strip is shown, and not while none is or the window is hidden", async () => {
   const { engine, show } = await setup();
+  // Each call waits for the shell to answer the one before it.
+  const answered = () => act(async () => {});
   const one = show();
   const two = show(["ltc"], 2);
   expect(engine.meterWatches).toEqual([true]);
   one.unmount();
+  await answered();
   expect(engine.meterWatches).toEqual([true]);
   let hidden = true;
   Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
   act(() => document.dispatchEvent(new Event("visibilitychange")));
+  await answered();
   expect(engine.meterWatches).toEqual([true, false]);
   hidden = false;
   act(() => document.dispatchEvent(new Event("visibilitychange")));
+  await answered();
   expect(engine.meterWatches).toEqual([true, false, true]);
   two.unmount();
+  await answered();
   expect(engine.meterWatches).toEqual([true, false, true, false]);
 });
 
@@ -223,6 +229,37 @@ test("the reading is never above 0 dB, however high the peak", async () => {
   send([{ slot: 1, live: true, peaks: [1.5, Number.POSITIVE_INFINITY] }]);
   frame(0);
   expect(columns().map((column) => column.getAttribute("aria-valuenow"))).toEqual(["0", "0"]);
+});
+
+test("a request for levels waits for the one before it, so the shell hears them in order", async () => {
+  const { engine, show } = await setup();
+  const answers: (() => void)[] = [];
+  const watch = vi
+    .spyOn(engine, "watchMeters")
+    .mockImplementation(() => new Promise<void>((resolve) => answers.push(resolve)));
+  const strip = show();
+  expect(watch.mock.calls).toEqual([[true]]);
+  let hidden = true;
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+  act(() => document.dispatchEvent(new Event("visibilitychange")));
+  hidden = false;
+  act(() => document.dispatchEvent(new Event("visibilitychange")));
+  hidden = true;
+  act(() => document.dispatchEvent(new Event("visibilitychange")));
+  // Nothing more until the shell has answered the first.
+  expect(watch.mock.calls).toEqual([[true]]);
+  await act(async () => answers.shift()?.());
+  // Then only where the page stands now: hidden, so off.
+  expect(watch.mock.calls).toEqual([[true], [false]]);
+  hidden = false;
+  act(() => document.dispatchEvent(new Event("visibilitychange")));
+  expect(watch.mock.calls).toEqual([[true], [false]]);
+  await act(async () => answers.shift()?.());
+  expect(watch.mock.calls).toEqual([[true], [false], [true]]);
+  await act(async () => answers.shift()?.());
+  strip.unmount();
+  expect(watch.mock.calls).toEqual([[true], [false], [true], [false]]);
+  await act(async () => answers.shift()?.());
 });
 
 test("a refused request for levels is asked again on the next change", async () => {

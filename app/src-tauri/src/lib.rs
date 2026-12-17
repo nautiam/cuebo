@@ -39,6 +39,7 @@ pub fn run() {
             video::window::on_window_event(window, event);
             meter::on_window_event(window, event);
         })
+        .on_page_load(meter::on_page_load)
         .setup(|app| {
             let handle = app.handle();
             let settings = commands::config_dir(handle)

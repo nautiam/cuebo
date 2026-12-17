@@ -278,6 +278,30 @@ test("the same device as slot 1 is explained, and its table is not shown twice",
   expect(dialog.queryByRole("combobox", { name: "Slot 2 channel 1" })).toBeNull();
 });
 
+test("a slot on the device of slot 1 names its meter's channels as slot 1 routes them", async () => {
+  const { dialog, engine } = await openAudio(
+    [{ enabled: true, device: "Scarlett 4i4" }],
+    {
+      ...RUNNING,
+      ltcSlots: [{ state: "sameAsMusic", device: null, lastChannels: null }, OFF],
+    },
+    { device: "Scarlett 4i4", routes: { "Scarlett 4i4": ["left", "right", "ltc", "mute"] } },
+  );
+  act(() =>
+    engine.emitMeters([
+      { slot: 1, live: true, peaks: [0, 0, 0, 0] },
+      { slot: 2, live: true, peaks: [0, 0, 0, 0] },
+    ]),
+  );
+  const strip = within(dialog.getByTestId("meter-slot-2"));
+  expect(strip.getAllByRole("meter").map((meter) => meter.getAttribute("aria-label"))).toEqual([
+    "Channel 1, Left",
+    "Channel 2, Right",
+    "Channel 3, LTC",
+    "Channel 4, Mute",
+  ]);
+});
+
 test("the bottom bar says in red when a slot's device is lost or failed", async () => {
   const backend = new SlotBackend();
   current = backend.engine;

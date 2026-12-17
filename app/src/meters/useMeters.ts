@@ -18,22 +18,31 @@ let engine: AudioPort | null = null;
 let stopListening: (() => void) | null = null;
 let failures = 0;
 let retry: ReturnType<typeof setTimeout> | null = null;
+// The call the shell has not answered yet: the next waits for it, so on and off keep their order.
+let asking: Promise<void> | null = null;
 
 // One stream for every strip shown: on while one is, off when none is or the window is hidden.
 function sync(): void {
   const want = engine !== null && viewers > 0 && !document.hidden;
-  if (want === watching || !engine) return;
+  if (want === watching || !engine || asking) return;
   watching = want;
   const asked = engine;
-  asked.watchMeters(want).then(
+  const call = asked.watchMeters(want).then(
     () => {
       failures = 0;
+      if (asking !== call) return;
+      asking = null;
+      // What the page wants may have changed while the shell answered.
+      sync();
     },
     (reason) => {
       console.error("meter_watch", reason);
-      if (engine !== asked || watching !== want) return;
+      if (asking !== call) return;
+      asking = null;
       // Refused: the shell is still as it was, so the next sync asks again.
       watching = !want;
+      const now = viewers > 0 && !document.hidden;
+      if (now === watching) return;
       if (failures < MAX_RETRIES && retry === null) {
         retry = setTimeout(
           () => {
@@ -46,6 +55,7 @@ function sync(): void {
       failures += 1;
     },
   );
+  asking = call;
 }
 
 function attach(audio: AudioPort): void {
@@ -62,6 +72,7 @@ function detach(): void {
   document.removeEventListener("visibilitychange", sync);
   engine = null;
   watching = false;
+  asking = null;
   failures = 0;
   if (retry !== null) clearTimeout(retry);
   retry = null;

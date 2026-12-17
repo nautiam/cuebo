@@ -263,6 +263,9 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
   } else if (slot.device === null) text = t("settings.audio.slotStatus.none");
 
   const routing = slot.device && !same ? ltcRoutingFor(output.routes, slot.device, channels) : [];
+  const music = useEngineStatus((state) => state.status?.device ?? null);
+  // On the device of slot 1 the slot plays what slot 1 routes there, and its meter says so.
+  const metered = same ? (music ? routingFor(output.routes, music) : []) : routing;
 
   return (
     <fieldset className="settings-choices">
@@ -332,7 +335,7 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
           </label>
         );
       })}
-      {slot.enabled ? <MeterStrip slot={n as 2 | 3} routing={routing} /> : null}
+      {slot.enabled ? <MeterStrip slot={n as 2 | 3} routing={metered} /> : null}
       <IntField
         label={t("settings.audio.slotDelay", { n })}
         value={slot.delayMs}
