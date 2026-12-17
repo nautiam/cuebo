@@ -291,7 +291,8 @@ test("a refused stop is sent again, so the shell does not go on sending", async 
 });
 
 test("a request refused every time is tried again a few times, spaced out, then left", async () => {
-  vi.useFakeTimers();
+  // Frames stay the test's own: faked, ten minutes of them took seconds under load.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const { engine, show } = await setup();
   vi.spyOn(console, "error").mockImplementation(() => {});
   const watch = vi.spyOn(engine, "watchMeters").mockRejectedValue(new Error("busy"));
