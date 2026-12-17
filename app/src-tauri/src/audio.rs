@@ -1399,7 +1399,7 @@ impl AudioHost {
             }
             EngineEvent::Status(status) => {
                 if let Some(lines) = self.log_devices(status) {
-                    eprintln!("{lines}");
+                    crate::log::line(format_args!("{lines}"));
                 }
                 self.route(
                     status.device.as_ref(),

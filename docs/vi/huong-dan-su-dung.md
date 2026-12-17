@@ -478,9 +478,9 @@ khi thiết bị của khe 1 mất, và tự nhận lại thiết bị ngay khi 
   | `Cuebo: audio device X (LTC slot 2) is not connected` | Ba dòng như trên cho khe 2 hay 3, kèm số khe. |
 
   Chỉ ghi khi trạng thái đổi: thiết bị vẫn không mở được, thử lại mỗi giây, thì không ghi lại.
-  Bật một khe mà thiết bị của nó đang thiếu thì ghi dòng *not connected* của nó một lần. Log là
-  những gì Cuebo in ra standard error: mở Cuebo từ terminal trên Linux hay macOS để xem. Bản
-  dựng cho Windows không có cửa sổ console, nên ở đó không thấy các dòng này.
+  Bật một khe mà thiết bị của nó đang thiếu thì ghi dòng *not connected* của nó một lần. Các dòng
+  này vào `cuebo.log`, cả trên Windows (**Công cụ > Mở thư mục log**, xem
+  [Gửi log khi báo lỗi](#gửi-log-khi-báo-lỗi)), và ra standard error khi mở Cuebo từ terminal.
 - **Mở Cuebo khi chưa cắm thiết bị:** nếu thiết bị lưu trong cài đặt chưa được cắm, khe 1 ghi
   *Chưa kết nối · đang chờ tên*, và Phát vẫn chạy kim phát và timecode, trong im lặng; khi đó
   thanh dưới ghi *Thiết bị âm thanh đã ngắt: nhạc đang im lặng, timecode vẫn chạy* lúc đang

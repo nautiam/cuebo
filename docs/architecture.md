@@ -361,7 +361,7 @@ thread that takes a callback silent for 2 s (`DEVICE_SILENCE`) for a lost device
   of 5 ms, so that the time it took to open does not shift it. <!-- KH22 -->
 - The settings are never written because of a lost device: the chosen name and its routing
   stay, and the routing is sent again when the name matches. The shell writes one line to
-  standard error for each change of state of slot 1 or of an LTC slot, from the pure
+  its log (`log::line`: standard error and `cuebo.log`) for each change of state of slot 1 or of an LTC slot, from the pure
   function `device_log(before, after, ltc_devices)` in `app/src-tauri/src/audio.rs`; the same
   state again (a `Failed` device tried every second) writes nothing, and a slot switched on
   with its device missing writes its *not connected* line.

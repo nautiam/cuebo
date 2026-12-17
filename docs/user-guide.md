@@ -503,9 +503,9 @@ soon as it returns.
 
   A line is written only when the state changes: a device that still does not open, tried
   again every second, is not written again. Switching on a slot whose device is missing
-  writes its *not connected* line once. The log is what Cuebo prints on its standard error:
-  start Cuebo from a terminal on Linux or macOS to see it. A Windows build has no console,
-  so the lines are not shown there.
+  writes its *not connected* line once. The lines go to `cuebo.log`, on Windows too
+  (**Tools > Open Log Folder**, see [Sending the log with a report](#sending-the-log-with-a-report)),
+  and to standard error when Cuebo is started from a terminal.
 - **Starting Cuebo without the device:** if the device saved in the settings is not plugged
   in, slot 1 says *Not connected · waiting for name*, and Play still moves the playhead and
   the timecode, in silence; the bar then says *Audio device disconnected: music is silent,
