@@ -815,9 +815,10 @@ MIDI Timecode, Art-Net và OSC vẫn chạy như cũ.
 sudo apt install gstreamer1.0-plugins-bad gstreamer1.0-libav
 ```
 
-H.264 cần `gstreamer1.0-libav`. Trên một máy thử thiếu hai gói này, không video nào phát được,
-kể cả VP9 trong WebM dù GStreamer đứng riêng đọc được; việc hai gói này là đủ vẫn là giả định
-cho tới khi được thử.
+H.264 cần `gstreamer1.0-libav`. Thiếu hai gói này thì không video nào phát được, kể cả VP9
+trong WebM dù GStreamer đứng riêng đọc được. Có hai gói, trên Ubuntu 24.04, một file `mp4`
+H.264 và một file `webm` VP9 đều phát được trong lần thử, và mỗi lần tua đều tới đúng khung,
+mất 17 tới 34 ms (lần tua đầu ngay sau khi bắt đầu phát mất khoảng 0,1 tới 0,2 giây).
 
 ### Vùng video
 

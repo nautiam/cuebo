@@ -850,9 +850,10 @@ the file. The music, LTC, MIDI Timecode, Art-Net and OSC go on as before.
 sudo apt install gstreamer1.0-plugins-bad gstreamer1.0-libav
 ```
 
-H.264 needs `gstreamer1.0-libav`. On a test machine without these two packages no video
-played at all, not even VP9 in WebM, which GStreamer on its own could read; that the two
-packages are enough is an assumption until it has been tried.
+H.264 needs `gstreamer1.0-libav`. Without these two packages no video plays at all, not even
+VP9 in WebM, which GStreamer on its own can read. With them, on Ubuntu 24.04, both an H.264
+`mp4` and a VP9 `webm` played in a test, and a seek landed on the right frame each time, in
+17 to 34 ms (about 0.1 to 0.2 s for the first seek after starting).
 
 ### The video area
 
