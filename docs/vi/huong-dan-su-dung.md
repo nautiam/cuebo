@@ -521,11 +521,11 @@ Track dài hơn được đọc một lần vào cache trên đĩa, rồi phát 
   ngày sửa mới), khi các kênh LTC được tách khỏi nhạc thay đổi (xem
   [File có LTC ghi sẵn](#file-có-ltc-ghi-sẵn)), hay khi thiết bị âm thanh chạy ở tần số mẫu
   khác.
-- **Track kế.** Track kế dài được đọc vào cache trong lúc track này phát, chậm hơn khi không
-  có gì phát, và thanh dưới không hiện tiến độ của nó. Nếu nó chưa xong khi track này hết,
-  Cuebo chuyển sang nó rồi chờ, với *Đang chuẩn bị nhạc… n%*, rồi mới phát. Chọn track khác,
-  hay đổi track kế, làm việc đọc đó bắt đầu lại. Trước show, hãy chọn lần lượt từng track dài
-  và chờ tới khi xong.
+- **Track kế.** Track kế dài được đọc vào cache ngay khi track này nạp xong, chậm hơn khi
+  track này đang phát, và thanh dưới không hiện tiến độ của nó. Nếu nó chưa xong khi track
+  này hết, Cuebo chuyển sang nó rồi chờ, với *Đang chuẩn bị nhạc… n%*, rồi mới phát. Chọn
+  track khác, hay đổi track kế, làm việc đọc đó bắt đầu lại. Trước show, hãy chọn lần lượt
+  từng track dài và chờ tới khi xong.
 - **Ở đâu.** Cache là thư mục `pcm-cache` trong thư mục dữ liệu của Cuebo
   (`%APPDATA%\io.github.nautiam.cuebo\` trên Windows,
   `~/Library/Application Support/io.github.nautiam.cuebo/` trên macOS,
@@ -560,7 +560,8 @@ Khi có chuyện:
   (câu này chỉ có tiếng Anh). Hãy dọn chỗ trên đĩa chứa thư mục dữ liệu của Cuebo (không phải
   đĩa chứa file nhạc), rồi chọn lại track.
 - **Cache cũ không xoá được.** Thanh dưới, và Cài đặt > Đầu ra âm thanh, ghi *Không xoá được
-  một số cache nhạc cũ: cache có thể vượt giới hạn*; trỏ vào thì thấy số file. Thường là do
+  một số cache nhạc cũ: cache có thể vượt giới hạn*; trỏ vào thì thấy số file, hay lý do không
+  đọc được thư mục (câu này chỉ có tiếng Anh). Thường là do
   một chương trình khác đang giữ file (trình diệt virus trên Windows), hay quyền của thư mục
   không cho. Nhạc vẫn phát. Đóng chương trình đó rồi bấm **Xoá cache**: dòng này hết khi
   không còn file nào kẹt.
@@ -574,9 +575,10 @@ Khi có chuyện:
   (câu này chỉ có tiếng Anh). Hãy lưu lại file thành FLAC rồi trỏ track sang file mới.
 
 **Dời kim phát trong track dài.** Tua, **Tới cue**, chọn một cue trong bảng hay một lệnh
-OSC tới chỗ mà nhạc chưa được đọc thì chờ nhạc, tối đa 250 ms: kim phát và timecode (LTC,
-MTC, Art-Net) cũng chờ, rồi cùng nhảy tới đó với nhạc. Nhiều lần tua liền nhau, như khi kéo
-trên thước, chỉ chờ một lần, và lần tua mới nhất thắng. Nếu sau 250 ms nhạc vẫn chưa có thì
+OSC tới chỗ mà nhạc chưa được đọc thì chờ nhạc, tối đa 250 ms: nhạc, kim phát, timecode
+(LTC, MTC, Art-Net) và các cue OSC vẫn chạy tiếp từ chỗ cũ, rồi cùng nhảy tới đó. Một lần tua
+thôi chờ ngay khi có lần tua mới hơn, nên khi kéo trên thước, kim phát không bao giờ bị giữ
+lại, và nó dừng đúng chỗ bạn thả. Nếu sau 250 ms nhạc vẫn chưa có thì
 vẫn nhảy: nhạc im tới khi đọc xong, và thanh dưới ghi *Nhạc bị ngắt: không đọc kịp từ đĩa*.
 [Vòng lặp A–B](#vòng-lặp-ab) giữ sẵn phần nhạc từ A trở đi, nên mỗi vòng quay về A không bị
 hụt.

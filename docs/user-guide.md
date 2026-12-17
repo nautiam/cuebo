@@ -548,11 +548,11 @@ little memory.
   place, or a new size or date), when the LTC channels taken out of the music change (see
   [Files with LTC already in them](#files-with-ltc-already-in-them)), or when the audio
   device runs at another sample rate.
-- **The next track.** A long next track is read into the cache while this one plays, more
-  slowly than when nothing plays, and the bar shows no progress for it. If it is not ready
-  when this track ends, Cuebo changes to it and waits, with *Preparing music… n%*, before it
-  plays. Selecting another track, or changing which track is next, starts that reading again.
-  Before a show, select each long track in turn and wait until it is ready.
+- **The next track.** A long next track is read into the cache as soon as this one is
+  loaded, more slowly once this one plays, and the bar shows no progress for it. If it is not
+  ready when this track ends, Cuebo changes to it and waits, with *Preparing music… n%*,
+  before it plays. Selecting another track, or changing which track is next, starts that
+  reading again. Before a show, select each long track in turn and wait until it is ready.
 - **Where.** The cache is the `pcm-cache` folder in Cuebo's data folder
   (`%APPDATA%\io.github.nautiam.cuebo\` on Windows,
   `~/Library/Application Support/io.github.nautiam.cuebo/` on macOS,
@@ -589,9 +589,9 @@ When things go wrong:
   Cuebo's data folder (not the disk of the music file), then select the track again.
 - **Old caches that cannot be removed.** The bar, and Settings > Audio Output, say *Some old
   music caches could not be removed: the cache may be over its limit*; pointing at it gives
-  how many. Another program most often holds the files (an antivirus on Windows), or the
-  folder's permissions forbid it. The music still plays. Close that program and click
-  **Clear cache**: the line goes once nothing is left stuck.
+  how many, or why the folder could not be read. Another program most often holds the files
+  (an antivirus on Windows), or the folder's permissions forbid it. The music still plays.
+  Close that program and click **Clear cache**: the line goes once nothing is left stuck.
 - **Longer than 4 hours.** Such a track is refused: the bar says *Cannot play this track's
   audio file*, and pointing at it gives the reason, *longer than 4 hours*.
 - **A file that does not give its length.** Some files do not say how long they are: some
@@ -603,10 +603,11 @@ When things go wrong:
   Save it again as FLAC and point the track at the new file.
 
 **Moving the playhead in a long track.** A seek, **Go to Cue**, a cue picked in the list or
-an OSC command to a place whose music is not read yet waits for it, up to 250 ms: the
-playhead and the timecode (LTC, MTC, Art-Net) wait too, then jump there with the music,
-together. Seeks one right after another, such as a drag on the ruler, wait once, and the last
-one wins. If the music is not there after 250 ms, the jump goes ahead anyway: the music is
+an OSC command to a place whose music is not read yet waits for it, up to 250 ms: the music,
+the playhead, the timecode (LTC, MTC, Art-Net) and the OSC cues go on from where they were,
+then jump there together. A seek stops waiting as soon as a newer one comes, so a drag on the
+ruler is never held back, and it ends where you let go. If the music is not there after
+250 ms, the jump goes ahead anyway: the music is
 silent until it is read, and the bar says *Music dropped out: the disk could not keep up*.
 An [A–B loop](#ab-loop) keeps the music from A on at hand, so each lap comes back at A with
 no gap.

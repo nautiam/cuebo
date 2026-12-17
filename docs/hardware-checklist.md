@@ -135,10 +135,11 @@ second long track after it. Clear the cache first (**Settings > Audio Output > C
 - [ ] **Seek far and Go to cue.** While playing, click far ahead on the ruler, then go to a
   cue near the end, then one near the start.
   Expected: the music comes in at the new place within about 250 ms each time, at the right
-  place; the playhead and the timecode on the receivers wait with it and jump there together.
-  Drag the playhead along the ruler too: the music comes in once, where the drag ends. If the
-  disk is too slow for 250 ms, the music is silent a little longer and the bar says *Music
-  dropped out: the disk could not keep up*.
+  place; the playhead and the timecode on the receivers jump there with the music, together.
+  Drag the playhead along the ruler too: the music follows the drag, as with a short track,
+  and stops right where you let go. On a slow disk there can be short silences during the
+  drag. If the disk is too slow for 250 ms, the music is silent a little longer and the bar
+  says *Music dropped out: the disk could not keep up*.
 - [ ] **A–B loop.** Set a loop of about 10 seconds near the end of the long track and let it
   go round several times.
   Expected: each time round the music comes back at A with no gap and no stray sound, and
@@ -148,15 +149,18 @@ second long track after it. Clear the cache first (**Settings > Audio Output > C
   Expected: Cuebo follows the jump at once; the music may be silent for a moment and the bar
   may say *Music dropped out: the disk could not keep up*. Write down how long the silence
   lasts on an SSD and on a spinning disk.
-- [ ] **The next track, already in the cache.** Select the second long track and wait until
-  it is ready, then select the first again. Set it to play the next one at its end, and play
-  across the change.
+- [ ] **The next track, already in the cache.** Select the first long track and wait until
+  the second, next to it, is ready (select it once to see). Set the first to play the next
+  one at its end, and play across the change.
   Expected: the next track starts with no gap, as with short tracks.
-- [ ] **The next track, not in the cache yet.** Clear the cache with only the first long track
-  loaded, set it to play the next one at its end, and play it from about a minute before its
-  end.
+- [ ] **The next track, not in the cache yet.** Select a track that is not next to either
+  long track and click **Clear cache**. The second long track must be long (3 to 4 hours,
+  about 4 to 5.5 GB at 48 kHz). Set the first long track to play the next one at its end,
+  select it, and at once seek to about a minute before its end and press Play.
   Expected: if the second track is not ready at the change, Cuebo changes to it and waits,
   the bar says *Preparing music… n%*, and it plays once ready. Write down how long it waited.
+  If the second track was ready before the change, write that down and try again with a
+  longer next track.
 - [ ] **Clear cache.** With the long track loaded and other long tracks played before, click
   **Clear cache**.
   Expected: *Removed … from the cache.* Clicking again says *The cache was already empty.*,

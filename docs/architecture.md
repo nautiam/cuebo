@@ -201,8 +201,9 @@ the engine keeps every track in memory.
   size, and to the cap after it; on a full disk everything not kept goes and the build is
   tried once more. Eviction is by modification time, oldest first, and never removes the
   caches held, being made or wanted (the loaded track and the next one). A file that cannot
-  be removed leaves `Problem::Cache`, which does not stop playback and clears at the next
-  trim that leaves nothing stuck.
+  be removed, or a cache folder that cannot be read, leaves `Problem::Cache` (the count of
+  stuck files, or the error of the folder), which does not stop playback and clears at the
+  next trim that leaves nothing stuck.
 - **The block stream** (`block_stream.rs`): a loader thread reads blocks of 32,768 frames into
   slots allocated up front, around the playhead (6 s ahead, 10 s while a cache is being made,
   2 s behind). A table of atomics maps each block to its slot, and a slot's version is odd
@@ -217,13 +218,17 @@ the engine keeps every track in memory.
   progress in `EngineStatus.preparing`.
 - **Seeking**: before a `Seek` goes to the core, the control thread pins the target in the
   stream and waits for its blocks, at most 250 ms (`SEEK_WAIT`), so the core and every output
-  jump together. A newer seek ends the wait at once, so seeks in a row wait once and the last
-  one wins; so does a block that keeps failing. Past 250 ms the seek is sent anyway and the
-  missing blocks play as an underrun. The loader reads the next two blocks to play first,
-  then the first two of the seek target, then the rest in order (behind the playhead, the
-  nearest first); the last two targets and the blocks from loop A on stay loaded, and a loop
-  waits for A the same way before it goes to the core. While chase drives, nothing waits
-  (`chase_seek`): a short silence beats falling behind the incoming timecode.
+  jump together. A newer seek ends the wait at once, so a drag on the ruler is never held
+  back and the last seek wins; so does a block that keeps failing. Every seek is counted,
+  also one dropped while chasing (it turns the chase off and does not move the playhead), so
+  the waits after it do not give up at once. Past 250 ms the seek is sent anyway and the
+  missing blocks play as an underrun. The same pin and wait come before a loop goes to the
+  core (at A), when a track whose stream is still held is selected again (at 0), and for the
+  last seek once a load is done. The loader reads the next two blocks to play first, then
+  the first two of the seek target, then the rest in order (behind the playhead, the nearest
+  first). Four blocks (`PIN_BLOCKS`, about 2.7 s at 48 kHz) stay loaded from each of the last
+  two targets, and from loop A while the playhead is before B. While chase drives, nothing
+  waits (`chase_seek`): a short silence beats falling behind the incoming timecode.
 - **A file that does not give its length** (`probe` has no frame count) cannot be cached,
   since the cache is sized up front: it is decoded into memory and refused past 90 minutes.
 

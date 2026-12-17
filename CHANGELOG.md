@@ -25,8 +25,8 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   three times in a row, or a full disk, gives *Cannot play this track's audio file*, with
   the reason when you point at it; the first goes by itself once the cache reads again.
 - *Some old music caches could not be removed: the cache may be over its limit* says that
-  files of the cache are held by another program or forbidden; the music still plays, and
-  **Clear cache** tries again.
+  files of the cache are held by another program or forbidden, or that the cache folder could
+  not be read; the music still plays, and **Clear cache** tries again.
 - A WAV file larger than 4 GB (RF64) cannot be read yet: use FLAC.
 - A file that does not give its length (some MP3, FLAC, Ogg or AAC files) plays from memory
   only, up to 90 minutes; a longer one is refused with *the file does not give its length
