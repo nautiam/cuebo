@@ -253,8 +253,9 @@ pub struct Follower {
     newest: Option<i64>,
     lead: Option<f64>,
     restarts: u64,
-    /// Set by `set_delay`: the jump it makes is no restart.
+    /// Set by `set_delay` or a new line: the jump it makes is no restart.
     deliberate: bool,
+    source_broke: bool,
     music_on: bool,
     music_gain: f32,
     /// Runs of consecutive frames in the ring, oldest first; a gap between two is a hole.
@@ -326,6 +327,7 @@ pub fn follow(config: FollowConfig) -> (FollowTap, Follower) {
         lead: None,
         restarts: 0,
         deliberate: false,
+        source_broke: false,
         music_on: true,
         music_gain: 1.0,
         runs: VecDeque::with_capacity(mark_room),
@@ -381,10 +383,14 @@ impl Follower {
         right.fill(0.0);
         let (source_broke, new_line) = self.take_marks();
         let own_broke = self.own.update(first, heard_at);
-        let deliberate = std::mem::take(&mut self.deliberate) || new_line;
+        // Kept over a callback that plays nothing, so the next jump is not counted as its own.
+        self.deliberate |= new_line;
+        self.source_broke |= source_broke;
         if !self.source.known() || frames == 0 {
             return;
         }
+        let deliberate = std::mem::take(&mut self.deliberate);
+        let source_broke = std::mem::take(&mut self.source_broke);
         let at = self.own.smoother.nanos_at(first) as f64 - self.delay_nanos;
         let wanted = self.source.smoother.exact_position_at(at.max(0.0) as u64);
         let broke = source_broke || own_broke;
@@ -973,6 +979,29 @@ mod tests {
             },
         );
         assert!(error_after < 2.0, "{error_after}");
+        assert_eq!(follower.restarts(), 0);
+    }
+
+    #[test]
+    fn a_delay_set_before_an_empty_callback_is_still_no_restart() {
+        let (mut tap, mut follower) = follow(config(RATE, 1 << 16));
+        let block = vec![0.25f32; 256];
+        let (mut left, mut right) = (vec![0.0; 256], vec![0.0; 256]);
+        let mut moved = false;
+        drive(
+            6.0,
+            (RATE, 256, 0.0),
+            (RATE, 256),
+            |first, at| tap.write(&block, &block, first, (at + 30e6) as u64, 0),
+            |first, at| {
+                if at > 3e9 && !moved {
+                    moved = true;
+                    follower.set_delay(20_000_000);
+                    follower.render(&mut [], &mut [], first, (at + 12e6) as u64);
+                }
+                follower.render(&mut left, &mut right, first, (at + 12e6) as u64);
+            },
+        );
         assert_eq!(follower.restarts(), 0);
     }
 
