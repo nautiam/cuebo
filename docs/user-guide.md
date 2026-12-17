@@ -78,7 +78,8 @@ The window title shows the project's name. A dot in front of it (`â€¢ Untitled â
 means there are changes that are not saved.
 
 The Tools menu (the wrench) has **Enable Note Overlay** (see
-[Notes Overlay](#notes-overlay)), **Media Line-Up** (see [Media Line-Up](#media-line-up))
+[Notes Overlay](#notes-overlay)), **Media Line-Up** (see [Media Line-Up](#media-line-up)),
+**Open Log Folder** (see [Sending the log with a report](#sending-the-log-with-a-report))
 and **About Cuebo**. **About Cuebo** shows the version and the licence: *Free software under
 the GNU General Public License, version 3 or later (GPL-3.0-or-later).* **Close** shuts it.
 On macOS the menu bar also has the system's own **About Cuebo**, in the Cuebo menu, with the
@@ -2015,6 +2016,17 @@ you click **Dismiss**.
 - **These builds have not yet been tried by hand on Windows or macOS.** If a shortcut
   or a dialog misbehaves there, please open an issue.
 
+### Sending the log with a report
+
+Cuebo writes what goes wrong, and where it stopped if it closed by itself, to `cuebo.log`
+in its log folder (below). **Tools > Open Log Folder**, also in the Tools menu of the macOS
+menu bar, shows that folder. Attach the `cuebo*.log` files there to the issue.
+
+The newest lines are in `cuebo.log`. Past 1 MB it becomes `cuebo.1.log` and a new file
+starts; Cuebo keeps three old files, so the folder never holds more than about 4 MB.
+The log can name the files and folders you used, and so the name of your account in
+their paths: read it before you send it. Cuebo never sends it anywhere itself.
+
 A longer list of what differs from CuePoints, and what is not there yet, is in
 [known-differences.md](known-differences.md).
 
@@ -2027,12 +2039,13 @@ A longer list of what differs from CuePoints, and what is not there yet, is in
 | Backups | The `Backups` folder in Cuebo's data folder, or the folder chosen in Settings > Backup; see [Backups](#backups). |
 | The cache of long tracks | The `pcm-cache` folder in Cuebo's data folder; see [Long tracks](#long-tracks). |
 | Settings and the recent list | `settings.json` in Cuebo's configuration folder (below). |
+| The log | `cuebo.log` and up to three older `cuebo.N.log` in Cuebo's log folder (below); see [Sending the log with a report](#sending-the-log-with-a-report). |
 
-| System | Configuration folder |
-|---|---|
-| Windows | `%APPDATA%\io.github.nautiam.cuebo\` |
-| macOS | `~/Library/Application Support/io.github.nautiam.cuebo/` |
-| Linux | `~/.config/io.github.nautiam.cuebo/` |
+| System | Configuration folder | Log folder |
+|---|---|---|
+| Windows | `%APPDATA%\io.github.nautiam.cuebo\` | `%LOCALAPPDATA%\io.github.nautiam.cuebo\logs\` |
+| macOS | `~/Library/Application Support/io.github.nautiam.cuebo/` | `~/Library/Logs/io.github.nautiam.cuebo/` |
+| Linux | `~/.config/io.github.nautiam.cuebo/` | `~/.local/share/io.github.nautiam.cuebo/logs/` |
 
 Cuebo has no account and sends nothing anywhere. All it puts on the network is Art-Net
 timecode, only while **Send Art-Net timecode** is on, and the OSC messages of the cues, only

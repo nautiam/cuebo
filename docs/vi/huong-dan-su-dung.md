@@ -79,7 +79,8 @@ Tiêu đề cửa sổ là tên dự án. Dấu chấm đứng trước (`• Ch
 thay đổi chưa lưu.
 
 Menu Công cụ (nút cờ lê) có **Bật Notes Overlay** (xem [Notes Overlay](#notes-overlay)),
-**Media Line-Up** (xem [Media Line-Up](#media-line-up)) và **Giới thiệu Cuebo**. **Giới
+**Media Line-Up** (xem [Media Line-Up](#media-line-up)), **Mở thư mục log** (xem
+[Gửi log khi báo lỗi](#gửi-log-khi-báo-lỗi)) và **Giới thiệu Cuebo**. **Giới
 thiệu Cuebo** cho biết phiên bản và giấy phép: *Phần mềm tự do theo Giấy phép Công cộng GNU,
 phiên bản 3 trở lên (GPL-3.0-or-later).* **Đóng** để tắt hộp. Trên macOS, thanh menu còn có
 mục **About Cuebo** của hệ điều hành, trong menu Cuebo, ghi tên và phiên bản.
@@ -1907,6 +1908,17 @@ bị bỏ, file bị bỏ qua) tự tắt sau 8 giây; thông báo lỗi ở l�
 - **Các bản dựng này chưa được ai dùng thử bằng tay trên Windows hay macOS.** Nếu một
   phím tắt hay hộp thoại chạy sai ở đó, hãy mở một issue.
 
+### Gửi log khi báo lỗi
+
+Cuebo ghi những gì trục trặc, và chỗ nó dừng nếu nó tự tắt, vào `cuebo.log` trong thư mục
+log của nó (bảng dưới). **Công cụ > Mở thư mục log**, cũng có trong menu Tools của thanh
+menu macOS, mở thư mục đó. Đính kèm các file `cuebo*.log` trong đó vào issue.
+
+Dòng mới nhất nằm trong `cuebo.log`. Quá 1 MB, nó thành `cuebo.1.log` và một file mới bắt
+đầu; Cuebo giữ ba file cũ, nên thư mục không bao giờ quá khoảng 4 MB. Log có thể ghi tên
+các file và thư mục bạn đã dùng, nên có cả tên tài khoản của bạn trong đường dẫn: hãy đọc
+trước khi gửi. Cuebo không bao giờ tự gửi nó đi đâu.
+
 Danh sách đầy đủ hơn về các điểm khác CuePoints và những gì chưa có nằm ở
 [known-differences.md](../known-differences.md) (tiếng Anh).
 
@@ -1919,12 +1931,13 @@ Danh sách đầy đủ hơn về các điểm khác CuePoints và những gì c
 | Bản sao lưu | Thư mục `Backups` trong thư mục dữ liệu của Cuebo, hoặc thư mục chọn trong Cài đặt > Sao lưu; xem [Sao lưu](#sao-lưu). |
 | Cache của track dài | Thư mục `pcm-cache` trong thư mục dữ liệu của Cuebo; xem [Track dài](#track-dài). |
 | Cài đặt và danh sách gần đây | File `settings.json` trong thư mục cấu hình của Cuebo (bảng dưới). |
+| Log | `cuebo.log` và tối đa ba file cũ `cuebo.N.log` trong thư mục log của Cuebo (bảng dưới); xem [Gửi log khi báo lỗi](#gửi-log-khi-báo-lỗi). |
 
-| Hệ điều hành | Thư mục cấu hình |
-|---|---|
-| Windows | `%APPDATA%\io.github.nautiam.cuebo\` |
-| macOS | `~/Library/Application Support/io.github.nautiam.cuebo/` |
-| Linux | `~/.config/io.github.nautiam.cuebo/` |
+| Hệ điều hành | Thư mục cấu hình | Thư mục log |
+|---|---|---|
+| Windows | `%APPDATA%\io.github.nautiam.cuebo\` | `%LOCALAPPDATA%\io.github.nautiam.cuebo\logs\` |
+| macOS | `~/Library/Application Support/io.github.nautiam.cuebo/` | `~/Library/Logs/io.github.nautiam.cuebo/` |
+| Linux | `~/.config/io.github.nautiam.cuebo/` | `~/.local/share/io.github.nautiam.cuebo/logs/` |
 
 Cuebo không có tài khoản và không gửi gì đi đâu. Nó chỉ đưa lên mạng Art-Net timecode, khi
 **Gửi Art-Net timecode** đang bật, và các thông điệp OSC của cue, khi **Gửi OSC** đang bật,
