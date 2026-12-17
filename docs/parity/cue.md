@@ -146,7 +146,7 @@ Chưa đọc: audio-output, recording, collaboration, licences. Đọc khi làm 
 |---|---|---|---|
 | Nhân đôi track | Bấm phải [tracks] | Nút trong hộp thoại track; chép cả cue | khác có chủ ý |
 | Edit All Tracks: đi lần lượt từng track | Có [tracks] | Nút track trước, track sau trong hộp thoại track | khác có chủ ý |
-| Tới cuối track | Nút; phím không nêu [playback] | Nút, không có phím | giống |
+| Tới cuối track | Nút; phím không nêu [playback] | Nút, và phím `.` (kế hoạch 14) | giả định |
 | Thay file nhạc của track | Cue giữ nguyên timecode [tracks] | Cue giữ nguyên khung nên giữ nguyên timecode; cue nằm sau cuối file mới vẫn còn và chỉ dời lùi được | giống |
 
 ## Template
