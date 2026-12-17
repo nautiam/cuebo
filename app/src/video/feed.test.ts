@@ -194,6 +194,21 @@ test("a feed over the shell's limits is cut down to them, and says so", () => {
   expect(label).toBe("é".repeat(FEED_LIMITS.textBytes / 2));
 });
 
+test("a feed with nothing to cut comes back as it is, and only a cut cue is made again", () => {
+  const small = bigFeed(3);
+  expect(fitFeed(small).feed).toBe(small);
+  const cues = small.cues.map((cue, i) =>
+    i === 1 ? { ...cue, note: "x".repeat(FEED_LIMITS.textBytes + 1) } : cue,
+  );
+  const one = fitFeed({ ...small, cues });
+  expect(one.trimmed).toBe(true);
+  expect(one.feed.cues[0]).toBe(cues[0]);
+  expect(one.feed.cues[1]).not.toBe(cues[1]);
+  expect(one.feed.cues[1]?.note).toHaveLength(FEED_LIMITS.textBytes);
+  expect(one.feed.cues[2]).toBe(cues[2]);
+  expect(one.feed.cueTypes).toBe(small.cueTypes);
+});
+
 async function openFeed(control: VideoWindowControl, cues = 0) {
   const backend = new MemoryBackend();
   const transport = createMockTransport(() => 0);

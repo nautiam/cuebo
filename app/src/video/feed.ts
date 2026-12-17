@@ -9,7 +9,7 @@ import { useSettings } from "../settings/store";
 import type { Transport } from "../transport/port";
 import { useVideoSource, type VideoSource } from "./sources";
 import { shownSlot } from "./VideoView";
-import type { VideoFeed, VideoWindowControl } from "./windowBridge";
+import type { FeedCue, VideoFeed, VideoWindowControl } from "./windowBridge";
 
 /** Whether the video window is open, as the shell last said. */
 export const useVideoWindow = create<{ open: boolean }>(() => ({ open: false }));
@@ -60,18 +60,30 @@ function cut(text: string): string {
 
 /** The feed within the shell's limits, and whether anything had to go. */
 export function fitFeed(feed: VideoFeed): { feed: VideoFeed; trimmed: boolean } {
-  let trimmed = feed.cues.length > FEED_LIMITS.cues || feed.cueTypes.length > FEED_LIMITS.cueTypes;
-  const fit = (text: string) => {
-    const short = cut(text);
-    if (short !== text) trimmed = true;
-    return short;
-  };
-  const cues = feed.cues
-    .slice(0, FEED_LIMITS.cues)
-    .map((cue) => ({ ...cue, label: fit(cue.label), note: fit(cue.note) }));
-  const video = feed.video ? { ...feed.video, name: fit(feed.video.name) } : null;
+  const manyCues = feed.cues.length > FEED_LIMITS.cues;
+  const manyTypes = feed.cueTypes.length > FEED_LIMITS.cueTypes;
+  let trimmed = manyCues || manyTypes;
+  // Sent on every change, so a cue is made again only when one of its texts is cut.
+  let cues = manyCues ? feed.cues.slice(0, FEED_LIMITS.cues) : feed.cues;
+  for (let i = 0; i < cues.length; i += 1) {
+    const cue = cues[i] as FeedCue;
+    const label = cut(cue.label);
+    const note = cut(cue.note);
+    if (label === cue.label && note === cue.note) continue;
+    if (cues === feed.cues) cues = [...cues];
+    cues[i] = { ...cue, label, note };
+    trimmed = true;
+  }
+  let video = feed.video;
+  if (video) {
+    const name = cut(video.name);
+    if (name !== video.name) {
+      video = { ...video, name };
+      trimmed = true;
+    }
+  }
   if (!trimmed) return { feed, trimmed };
-  const cueTypes = feed.cueTypes.slice(0, FEED_LIMITS.cueTypes);
+  const cueTypes = manyTypes ? feed.cueTypes.slice(0, FEED_LIMITS.cueTypes) : feed.cueTypes;
   return { feed: { ...feed, video, cues, cueTypes }, trimmed };
 }
 
