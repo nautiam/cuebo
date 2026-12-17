@@ -40,13 +40,11 @@ const asCueType = ({ id, color }: { id: string; color: string }): CueType => ({
 export function windowClock(heard: Heard | null, trackId: string | null): VideoClockInput {
   const state = heard?.state;
   const ours = state !== undefined && trackId !== null && state.trackId === trackId;
-  const heardAt = (state as (EngineTransportState & { heardAtMs?: number | null }) | undefined)
-    ?.heardAtMs;
   return {
     status: ours ? state.status : "stopped",
     positionSamples: ours ? state.positionSamples : 0,
     sampleRate: state?.sampleRate ?? 48000,
-    heardAtMs: ours ? (heardAt ?? null) : null,
+    heardAtMs: ours ? state.heardAtMs : null,
     receivedAtMs: heard?.receivedAtMs ?? 0,
   };
 }
@@ -93,17 +91,22 @@ export function VideoWindow({ source }: { source: VideoWindowSource | null }) {
     const stops = [
       source.onFeed((next) => setFeed(next)),
       source.onTransport((state) => setHeard({ state, receivedAtMs: Date.now() })),
+      source.onFullscreen(setFullscreen),
     ];
-    void source.state().then((first) => {
-      if (stopped) return;
-      // An event that came first is newer than this.
-      setFeed((current) => current ?? first.feed);
-      if (first.transport) {
-        const state = first.transport;
-        setHeard((current) => current ?? { state, receivedAtMs: Date.now() });
-      }
-      setFullscreen(first.fullscreen);
-    });
+    source.state().then(
+      (first) => {
+        if (stopped) return;
+        // An event that came first is newer than this.
+        setFeed((current) => current ?? first.feed);
+        if (first.transport) {
+          const state = first.transport;
+          setHeard((current) => current ?? { state, receivedAtMs: Date.now() });
+        }
+        setFullscreen(first.fullscreen);
+      },
+      // The next feed and transport events still come.
+      (reason) => console.error("video_window_state", reason),
+    );
     return () => {
       stopped = true;
       for (const stop of stops) stop();
@@ -119,7 +122,9 @@ export function VideoWindow({ source }: { source: VideoWindowSource | null }) {
     (on?: boolean) => {
       if (!source) return;
       const next = on ?? !fullscreen;
-      void source.setFullscreen(next).then(setFullscreen, () => {});
+      source
+        .setFullscreen(next)
+        .then(setFullscreen, (reason) => console.error("video_window_set_fullscreen", reason));
     },
     [source, fullscreen],
   );

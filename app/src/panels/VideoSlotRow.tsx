@@ -18,6 +18,8 @@ export interface VideoDraft {
   path: string | null;
   offsetText: string;
   hidden: boolean;
+  /** Picked in the file dialog: trusted on Done even when the project already named it. */
+  picked: boolean;
 }
 
 export function videoDraft(media: MediaRef | null): VideoDraft {
@@ -25,6 +27,7 @@ export function videoDraft(media: MediaRef | null): VideoDraft {
     path: media?.absolutePath ?? null,
     offsetText: String(media?.offsetSeconds ?? 0),
     hidden: media?.hidden ?? false,
+    picked: false,
   };
 }
 
@@ -41,7 +44,7 @@ export function VideoSlotRow(props: {
   const offsetOk = parseVideoOffset(draft.offsetText) !== null;
   const choose = async () => {
     const picked = await backend.pickVideoFile();
-    if (picked) onChange({ ...draft, path: picked });
+    if (picked) onChange({ ...draft, path: picked, picked: true });
   };
   return (
     <fieldset className="field video-slot">
@@ -55,7 +58,7 @@ export function VideoSlotRow(props: {
           className="button"
           aria-label={t("video.choose", { n })}
           disabled={disabled}
-          onClick={() => void choose()}
+          onClick={() => void choose().catch((reason) => console.error("pick video", reason))}
         >
           {t("trackDialog.chooseFile")}
         </button>

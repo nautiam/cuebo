@@ -194,6 +194,25 @@ test("the track dialog sets, offsets, hides and removes a video, all in one undo
   expect(media("aux1")).toBeNull();
 });
 
+test("picking again the very file that was not found trusts it, as relinking does", async () => {
+  const backend = new MemoryBackend();
+  backend.markMediaMissing("/v/one.mp4");
+  const { user, dialog, slot } = await editTrack(project([{ aux1: video("/v/one.mp4") }]), backend);
+  expect(useSession.getState().unverifiedPaths).toContain("/v/one.mp4");
+  backend.queuePick("/v/one.mp4");
+  await user.click(slot(1).getByRole("button", { name: "Choose a file for Video 1" }));
+  await user.click(dialog.getByRole("button", { name: "Done" }));
+  expect(useSession.getState().unverifiedPaths).not.toContain("/v/one.mp4");
+});
+
+test("Done on a video that was not found and not picked again leaves it not found", async () => {
+  const backend = new MemoryBackend();
+  backend.markMediaMissing("/v/one.mp4");
+  const { user, dialog } = await editTrack(project([{ aux1: video("/v/one.mp4") }]), backend);
+  await user.click(dialog.getByRole("button", { name: "Done" }));
+  expect(useSession.getState().unverifiedPaths).toContain("/v/one.mp4");
+});
+
 test("an offset past an hour is held at 3600 either way, and a broken one is refused", async () => {
   const { user, dialog, slot } = await editTrack(project([{ aux1: video("/v/one.mp4") }]));
   const offset = slot(1).getByRole("textbox", { name: "Offset (seconds)" });
@@ -261,7 +280,7 @@ test("a missing video is offered for relinking, and relinking keeps its offset a
 });
 
 test("each step moves the element to where the music is heard, and starts or stops it", async () => {
-  const { stepVideo } = await import("./VideoView");
+  const { FIRST_STEP, stepVideo } = await import("./VideoView");
   const element = document.createElement("video");
   const play = vi.mocked(HTMLMediaElement.prototype.play);
   const input = {
@@ -272,12 +291,12 @@ test("each step moves the element to where the music is heard, and starts or sto
     receivedAtMs: 1000,
   };
   // Paused at 0, the music at 10 s: seek and play.
-  const first = stepVideo(element, input, 1000, 2, 100, 0);
+  const first = stepVideo(element, input, 1000, 2, 100, FIRST_STEP);
   expect(element.currentTime).toBe(8);
   expect(play).toHaveBeenCalled();
-  expect(first).toEqual({ streak: 0, black: false, idle: false });
+  expect(first).toEqual({ memo: { streak: 0, seekAtMs: 1000 }, black: false, idle: false });
   // Before the video's start: black, and it stops.
-  const before = stepVideo(element, { ...input, positionSamples: 48000 }, 1000, 2, 100, 0);
+  const before = stepVideo(element, { ...input, positionSamples: 48000 }, 1000, 2, 100, first.memo);
   expect(before.black).toBe(true);
 });
 

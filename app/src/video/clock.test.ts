@@ -104,6 +104,25 @@ test("stopped at 0 with offset 0 is black", () => {
   expect(target(input(0, { status: "stopped" }), 1_000_000, 0)).toEqual({ kind: "black" });
 });
 
+test("stopped at 0 with a negative offset shows the frame the music starts on", () => {
+  expect(target(input(0, { status: "stopped" }), 1_000_000, -4)).toEqual({
+    kind: "frame",
+    seconds: 4,
+    playing: false,
+  });
+  expect(target(input(0, { status: "stopped" }), 1_000_000, 3)).toEqual({ kind: "black" });
+});
+
+test("no sample rate or a position that is not a number is black, never a bad seek", () => {
+  expect(target(input(5, { sampleRate: 0 }), 1_000_000, 0)).toEqual({ kind: "black" });
+  expect(target(input(5, { positionSamples: Number.NaN }), 1_000_000, 0)).toEqual({
+    kind: "black",
+  });
+  expect(target(input(5, { heardAtMs: Number.POSITIVE_INFINITY }), 1_000_000, 0)).toEqual({
+    kind: "black",
+  });
+});
+
 test("a position exactly at the offset is the first frame", () => {
   expect(target(input(5, { status: "paused" }), 1_000_000, 5)).toEqual({
     kind: "frame",

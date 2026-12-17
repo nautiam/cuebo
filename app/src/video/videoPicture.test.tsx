@@ -43,6 +43,8 @@ beforeEach(() => {
   });
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  // jsdom loads nothing; the element is taken to have its frames.
+  vi.spyOn(HTMLMediaElement.prototype, "readyState", "get").mockReturnValue(4);
 });
 
 afterEach(() => {
@@ -196,4 +198,114 @@ test("while the music stands still the element is checked only now and then", ()
   at.input = { ...still, positionSamples: 1_440_000 };
   runFrames(1, clockAt);
   expect(element()?.currentTime).toBeCloseTo(30, 2);
+});
+
+test("while the element is still seeking it is not moved again", () => {
+  const clockAt = { ms: 1_000_000 };
+  vi.spyOn(Date, "now").mockImplementation(() => clockAt.ms);
+  const seeking = vi.spyOn(HTMLMediaElement.prototype, "seeking", "get").mockReturnValue(false);
+  render(
+    <VideoPicture
+      url="http://127.0.0.1:4000/t/x/aux1?v=1"
+      name="a.mp4"
+      offsetSeconds={0}
+      trackSeconds={60}
+      clock={() => ({ ...playing, receivedAtMs: 1_000_000 })}
+    />,
+  );
+  const video = element() as HTMLVideoElement;
+  let time = 0;
+  let seeks = 0;
+  Object.defineProperty(video, "currentTime", {
+    configurable: true,
+    get: () => time,
+    set: (value: number) => {
+      seeks += 1;
+      time = value;
+      seeking.mockReturnValue(true);
+    },
+  });
+  // Each frame the music runs 100 ms on, past any drift tolerated.
+  runFrames(8, clockAt, 100);
+  expect(seeks).toBe(1);
+  seeking.mockReturnValue(false);
+  runFrames(1, clockAt, 100);
+  expect(seeks).toBe(2);
+});
+
+test("seeks are spaced out even when each one ends at once", () => {
+  const clockAt = { ms: 1_000_000 };
+  vi.spyOn(Date, "now").mockImplementation(() => clockAt.ms);
+  render(
+    <VideoPicture
+      url="http://127.0.0.1:4000/t/x/aux1?v=1"
+      name="a.mp4"
+      offsetSeconds={0}
+      trackSeconds={60}
+      clock={() => ({ ...playing, receivedAtMs: 1_000_000 })}
+    />,
+  );
+  const video = element() as HTMLVideoElement;
+  let seeks = 0;
+  let time = 0;
+  Object.defineProperty(video, "currentTime", {
+    configurable: true,
+    get: () => time,
+    set: (value: number) => {
+      seeks += 1;
+      time = value;
+    },
+  });
+  // 60 frames of a second, the music 200 ms on at each: far more than ten seeks are asked for.
+  for (let i = 0; i < 60; i += 1) {
+    clockAt.ms += 1000 / 60;
+    time -= 0.2;
+    const next = frames.shift();
+    act(() => next?.(clockAt.ms));
+  }
+  expect(seeks).toBeGreaterThan(1);
+  expect(seeks).toBeLessThanOrEqual(10);
+});
+
+test("a step that throws is logged once and the loop goes on", () => {
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const clockAt = { ms: 1_000_000 };
+  vi.spyOn(Date, "now").mockImplementation(() => clockAt.ms);
+  const at = { fail: true };
+  render(
+    <VideoPicture
+      url="http://127.0.0.1:4000/t/x/aux1?v=1"
+      name="a.mp4"
+      offsetSeconds={0}
+      trackSeconds={60}
+      clock={() => {
+        if (at.fail) throw new Error("no clock");
+        return { ...playing, receivedAtMs: clockAt.ms };
+      }}
+    />,
+  );
+  runFrames(3, clockAt);
+  expect(frames).toHaveLength(1);
+  expect(error).toHaveBeenCalledTimes(1);
+  at.fail = false;
+  runFrames(1, clockAt);
+  expect(element()?.currentTime).toBeCloseTo(10, 2);
+});
+
+test("a clock with no sample rate leaves the element where it is", () => {
+  const clockAt = { ms: 1_000_000 };
+  vi.spyOn(Date, "now").mockImplementation(() => clockAt.ms);
+  const { container } = render(
+    <VideoPicture
+      url="http://127.0.0.1:4000/t/x/aux1?v=1"
+      name="a.mp4"
+      offsetSeconds={0}
+      trackSeconds={60}
+      clock={() => ({ ...playing, sampleRate: 0, receivedAtMs: clockAt.ms })}
+    />,
+  );
+  runFrames(3, clockAt);
+  expect(element()?.currentTime).toBe(0);
+  expect(box(container).dataset.black).toBe("true");
+  expect(frames).toHaveLength(1);
 });

@@ -96,7 +96,9 @@ function RelinkBody({ track }: { track: Track }) {
               className="button"
               data-autofocus={showMusic ? undefined : true}
               disabled={locked}
-              onClick={() => void locateVideo(slot)}
+              onClick={() =>
+                void locateVideo(slot).catch((reason) => console.error("pick video", reason))
+              }
             >
               {t("relink.locateVideo", { n })}
             </button>

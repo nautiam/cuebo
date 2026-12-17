@@ -6,7 +6,7 @@ import { useDocument } from "../document/store";
 import { oscDestinationsOf } from "../osc/warning";
 import { updateSettings, useSettings } from "../settings/store";
 import { askBeforeQuit, editsLocked } from "../show/showMode";
-import { clearVideoSources } from "../video/sources";
+import { clearVideoSources, replacingVideos } from "../video/sources";
 import { addTracksFromFiles } from "./addFiles";
 import { clearMediaCache } from "./mediaCache";
 import { type Notice, type UnsavedAnswer, useSession } from "./session";
@@ -127,7 +127,7 @@ export function createLifecycle(backend: Backend) {
   // forget a video of the next project served meanwhile; a failure stops nothing.
   async function forgetVideos(): Promise<void> {
     try {
-      await backend.clearVideos();
+      await replacingVideos(() => backend.clearVideos());
     } catch (reason) {
       console.error("video_clear", reason);
     }
@@ -170,7 +170,8 @@ export function createLifecycle(backend: Backend) {
     if (!target) return false;
     let opened: OpenedProject;
     try {
-      opened = await backend.openProject(target);
+      // Opening clears the shell's table too.
+      opened = await replacingVideos(() => backend.openProject(target));
     } catch (reason) {
       return fail("open", target, reason);
     }

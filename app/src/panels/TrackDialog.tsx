@@ -116,10 +116,8 @@ function TrackForm({ track }: { track: Track | undefined }) {
   };
   const trustVideos = () => {
     for (const slot of VIDEO_SLOTS) {
-      const path = videos[slot].path;
-      if (path && path !== (track?.media[slot]?.absolutePath ?? null)) {
-        useSession.getState().trustPath(path);
-      }
+      const { path, picked } = videos[slot];
+      if (path && picked) useSession.getState().trustPath(path);
     }
   };
 

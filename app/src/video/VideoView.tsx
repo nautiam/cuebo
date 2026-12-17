@@ -43,10 +43,24 @@ export function transportClock(
   };
 }
 
-/** Moves the element one step towards where the music is; hands back the drift count. */
+/** What `stepVideo` keeps from one step to the next. */
+export interface StepMemo {
+  /** Drift calls in a row between tolerated and seeking. */
+  streak: number;
+  /** When the element was last told to seek. */
+  seekAtMs: number | null;
+}
+
+export const FIRST_STEP: StepMemo = { streak: 0, seekAtMs: null };
+
+/** Seeks are this far apart at least, so a slow decoder is not asked again and again. */
+export const SEEK_INTERVAL_MS = 100;
+
+const HAVE_CURRENT_DATA = 2;
+
 /**
- * Moves the element one step towards where the music is; hands back the drift count, and
- * `idle` when the element was already where it should be and nothing was done.
+ * Moves the element one step towards where the music is. `idle` when the element was already
+ * where it should be and nothing was done.
  */
 export function stepVideo(
   element: HTMLVideoElement,
@@ -54,16 +68,28 @@ export function stepVideo(
   nowMs: number,
   offsetSeconds: number,
   trackSeconds: number,
-  streak: number,
-): { streak: number; black: boolean; idle: boolean } {
+  memo: StepMemo,
+): { memo: StepMemo; black: boolean; idle: boolean } {
   const duration = Number.isFinite(element.duration) ? element.duration : null;
   const target = videoTarget(input, nowMs, offsetSeconds, duration, trackSeconds);
-  const step = correction(target, element.currentTime, element.paused, streak);
-  if (step.seek !== undefined) element.currentTime = step.seek;
+  // While a seek is under way currentTime is where it is going, not where the picture is:
+  // measuring drift then would seek again and again.
+  const waiting =
+    memo.seekAtMs !== null &&
+    (element.seeking ||
+      element.readyState < HAVE_CURRENT_DATA ||
+      nowMs - memo.seekAtMs < SEEK_INTERVAL_MS);
+  const step = correction(target, element.currentTime, element.paused, memo.streak);
+  const seek = step.seek !== undefined && Number.isFinite(step.seek) && !waiting;
+  if (seek) element.currentTime = step.seek as number;
   if (step.play === true) void element.play().catch(() => {});
   if (step.play === false) element.pause();
   const idle = step.seek === undefined && step.play === undefined;
-  return { streak: step.streak, black: target.kind === "black", idle };
+  return {
+    memo: { streak: waiting ? memo.streak : step.streak, seekAtMs: seek ? nowMs : memo.seekAtMs },
+    black: target.kind === "black",
+    idle,
+  };
 }
 
 /** While the music stands still and the picture is right, how often it is looked at again. */
@@ -111,28 +137,40 @@ export function VideoPicture(props: VideoPictureProps) {
     const video = element.current;
     if (!video || !playable || broken) return;
     const length = trackSeconds ?? Number.POSITIVE_INFINITY;
-    let streak = 0;
+    let memo = FIRST_STEP;
     let frame = 0;
+    let logged = false;
     // What the last full step saw: while the music stands still and the picture was right,
     // a frame only compares the clock with it, so a seek or a Play is still met at once.
     let seen: { status: string; position: number; at: number; idle: boolean } | null = null;
     const tick = () => {
-      const now = Date.now();
-      const input = clock.current();
-      const still =
-        seen !== null &&
-        seen.idle &&
-        input.status !== "playing" &&
-        input.status === seen.status &&
-        input.positionSamples === seen.position &&
-        now - seen.at < STILL_CHECK_MS;
-      if (!still) {
-        const step = stepVideo(video, input, now, offsetSeconds, length, streak);
-        streak = step.streak;
-        seen = { status: input.status, position: input.positionSamples, at: now, idle: step.idle };
-        setBlack(step.black);
-      }
       frame = requestAnimationFrame(tick);
+      try {
+        const now = Date.now();
+        const input = clock.current();
+        const still =
+          seen !== null &&
+          seen.idle &&
+          input.status !== "playing" &&
+          input.status === seen.status &&
+          input.positionSamples === seen.position &&
+          now - seen.at < STILL_CHECK_MS;
+        if (!still) {
+          const step = stepVideo(video, input, now, offsetSeconds, length, memo);
+          memo = step.memo;
+          seen = {
+            status: input.status,
+            position: input.positionSamples,
+            at: now,
+            idle: step.idle,
+          };
+          setBlack(step.black);
+        }
+      } catch (error) {
+        // Once: the next frames would only repeat it.
+        if (!logged) console.error(error);
+        logged = true;
+      }
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);

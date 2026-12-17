@@ -133,7 +133,10 @@
     "cannotPlay": "Không phát được video này: {{name}}",
     "missing": "Không tìm thấy file video: {{name}}",
     "choose": "Chọn file cho Video {{n}}",
-    "removeSlot": "Bỏ Video {{n}}"
+    "removeSlot": "Bỏ Video {{n}}",
+    "feedTrimmed": "Cửa sổ video hiện cue của track này đã rút gọn: tối đa {{count}} cue, chữ dài bị cắt bớt.",
+    "feedFailed": "Không cập nhật được cửa sổ video: {{message}}",
+    "windowFailed": "Không mở hay đóng được cửa sổ video: {{message}}"
   },
   "tools": {
     "menu": "Công cụ",
