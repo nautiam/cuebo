@@ -8,6 +8,7 @@ import { useTrackMedia } from "../project/mediaCache";
 import { useSettings } from "../settings/store";
 import { useShowMode } from "../show/showMode";
 import "./tracks.css";
+import { useMissingVideos } from "./RelinkDialog";
 import { useUi } from "./ui";
 
 // Must match `.track-row` in tracks.css: drag distance is turned into rows with it.
@@ -28,6 +29,7 @@ interface RowProps {
 function TrackRow({ track, index, selected, dropTarget, onDragStart }: RowProps) {
   const { t } = useTranslation();
   const media = useTrackMedia(track.id);
+  const missingVideos = useMissingVideos(track).length > 0;
   const numbering = useSettings((state) => state.settings.tracks.numbering);
   const locked = useShowMode((state) => state.on);
   const [renaming, setRenaming] = useState(false);
@@ -88,11 +90,15 @@ function TrackRow({ track, index, selected, dropTarget, onDragStart }: RowProps)
           {track.name}
         </span>
       )}
-      {media.status === "missing" ? (
+      {media.status === "missing" || missingVideos ? (
         <button
           type="button"
           className="icon-button track-warning"
-          aria-label={t("tracks.locate", { name: track.name })}
+          aria-label={
+            missingVideos
+              ? t("tracks.locateFiles", { name: track.name })
+              : t("tracks.locate", { name: track.name })
+          }
           disabled={locked}
           onPointerDown={(event) => event.stopPropagation()}
           onClick={() => useUi.setState({ relinkTrackId: track.id })}

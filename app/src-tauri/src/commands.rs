@@ -13,6 +13,7 @@ use timecode::FrameRate;
 use crate::audio::AudioHost;
 use crate::osc_in;
 use crate::settings::{self, Settings};
+use crate::video::VideoTable;
 
 /// `code` is one of the interface's BackendErrorCode values.
 #[derive(Debug, PartialEq, Serialize)]
@@ -315,7 +316,9 @@ fn templates_dir(app: &AppHandle) -> Result<std::path::PathBuf, CommandError> {
 #[tauri::command(async)]
 pub fn project_open(app: AppHandle, path: String) -> Result<OpenedProject, CommandError> {
     let dir = known_backup_dir(&current_settings(&app), data_dir(&app).ok().as_deref());
-    open(&path, dir.as_deref())
+    let opened = open(&path, dir.as_deref())?;
+    app.state::<VideoTable>().clear();
+    Ok(opened)
 }
 
 #[tauri::command(async)]

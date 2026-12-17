@@ -5,6 +5,7 @@ mod export;
 mod menu;
 mod osc_in;
 mod settings;
+mod video;
 
 use tauri::Manager;
 
@@ -18,6 +19,14 @@ pub fn run() {
     }
     let app = builder
         .plugin(tauri_plugin_dialog::init())
+        .manage(video::VideoTable::default())
+        .register_asynchronous_uri_scheme_protocol(video::SCHEME, |context, request, responder| {
+            let app = context.app_handle().clone();
+            // Off the webview's thread: a part of a video is a disk read.
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(app.state::<video::VideoTable>().respond(&request));
+            });
+        })
         .setup(|app| {
             let handle = app.handle();
             let settings = commands::config_dir(handle)
@@ -54,6 +63,8 @@ pub fn run() {
             audio::transport_set_next,
             export::audio_export,
             export::audio_export_cancel,
+            video::video_serve,
+            video::video_unserve,
         ])
         .build(tauri::generate_context!())
         .expect("Cuebo could not start");

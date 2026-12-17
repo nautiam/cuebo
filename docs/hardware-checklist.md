@@ -290,7 +290,8 @@ records two channels is best for the measurements.
 
 ## Video
 
-Nothing here can be done until plan 13 is in the app. Make a test track whose music has a
+The video area is in the app; the checks with two screens wait for the video window (plan
+13). Make a test track whose music has a
 click and whose video has a flash at the same time (user guide, *Measuring how far the video
 is from the music*). Use an H.264 `mp4` and a VP9 `webm`.
 

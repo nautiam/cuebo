@@ -292,3 +292,54 @@ test("MemoryAudio moves one LTC slot and tells the interface, leaving the other 
   audio.setLtcSlotState(0, { state: "off", device: null });
   expect((await audio.status()).ltcSlots?.[1]?.state).toBe("lost");
 });
+
+test("a served video gets a stable address whose v goes up", async () => {
+  const backend = new MemoryBackend();
+  const one = await backend.serveVideo("t1", "aux1", "/show/intro.mp4");
+  const two = await backend.serveVideo("t1", "aux1", "/show/other.MOV");
+  const three = await backend.serveVideo("t 2", "aux2", "/show/intro.webm");
+  expect([one, two, three]).toEqual([
+    "memory-media://localhost/t1/aux1?v=1",
+    "memory-media://localhost/t1/aux1?v=2",
+    "memory-media://localhost/t%202/aux2?v=3",
+  ]);
+  expect(backend.servedVideo("t1", "aux1")).toBe("/show/other.MOV");
+  await backend.unserveVideo("t1", "aux1");
+  expect(backend.servedVideo("t1", "aux1")).toBeNull();
+});
+
+test("a video that is not a video file, or missing, is refused", async () => {
+  const backend = new MemoryBackend();
+  backend.markMediaMissing("/show/gone.mp4");
+  for (const path of ["/show/notes.txt", "/show/a.wav", "/show/gone.mp4"]) {
+    await expect(backend.serveVideo("t1", "aux1", path), path).rejects.toMatchObject({
+      code: "invalid",
+    });
+  }
+  // Only the two video slots serve.
+  await expect(backend.serveVideo("t1", "main" as "aux1", "/show/a.mp4")).rejects.toMatchObject({
+    code: "invalid",
+  });
+});
+
+test("opening a project forgets the videos served before", async () => {
+  const backend = new MemoryBackend();
+  await backend.saveProject("/show/a.cuebo", doc);
+  await backend.serveVideo("t1", "aux1", "/show/intro.mp4");
+  await backend.openProject("/show/a.cuebo");
+  expect(backend.servedVideo("t1", "aux1")).toBeNull();
+});
+
+test("a media reference from before version 6 opens with offset 0 and shown", async () => {
+  const backend = new MemoryBackend();
+  const old = structuredClone(doc);
+  old.tracks[0]!.media.aux1 = { relativePath: null, absolutePath: "/show/a.mp4" } as never;
+  backend.seedProject("/show/old.cuebo", old);
+  const opened = await backend.openProject("/show/old.cuebo");
+  expect(opened.project.tracks[0]?.media.aux1).toEqual({
+    relativePath: null,
+    absolutePath: "/show/a.mp4",
+    offsetSeconds: 0,
+    hidden: false,
+  });
+});

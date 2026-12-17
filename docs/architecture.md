@@ -34,7 +34,7 @@ The design this follows is the spec in
 | Part | Where | What it owns |
 |---|---|---|
 | Interface | `app/src` | Everything on screen, the project while it is open, undo. React 19, TypeScript, Zustand, i18next. |
-| Shell | `app/src-tauri` (crate `cuebo`) | The window, the thirteen commands, the settings file, the macOS menu. Tauri 2. |
+| Shell | `app/src-tauri` (crate `cuebo`) | The window, its 28 commands, the settings file, the macOS menu, the video server. Tauri 2. |
 | `cuebo-project` | `crates/project` | The `.cuebo` file: model, rules, reading, writing, finding media. Cue type templates. Backup files and how many are kept. |
 | `cuebo-exchange` | `crates/exchange` | Reading and writing the CSV and TAB tables of import and export: text encodings, the separator, size limits. Knows nothing about cues. |
 | `cuebo-media` | `crates/media` | Decoding audio (Symphonia), reducing it to waveform peaks, finding LTC in a file, and choosing which channels are music. |
@@ -55,7 +55,7 @@ The interface reaches the outside world through two interfaces and nothing else.
 Files, dialogs and the window: open, save and back up a project, analyse a media file,
 read and write a CSV or TAB table, list, load and save templates, load and save settings,
 the file and folder pickers, files dropped on the window, the window's close request, and
-its title. The shell has thirteen commands for this: `project_open`, `project_save`,
+its title. Thirteen of the shell's commands are for this: `project_open`, `project_save`,
 `project_backup`, `backup_folder`, `media_analyze`, `media_scan_ltc`, `table_read`,
 `table_write`, `templates_list`, `template_load`, `template_save`, `settings_load`,
 `settings_save`.
@@ -253,6 +253,30 @@ and is moved to follow the position the engine reports. In the code today:
   80 ms, and never under 40 ms.
 - `app/src/video/NotesOverlay.tsx`, the note of the cue just passed, and Settings > Video
   (`video` in the settings file).
+- `app/src/video/sources.ts`, `useVideoServing`: asks the backend to serve the file of every
+  video slot of the open project (`serveVideo`), and stops serving a slot whose file is
+  removed (`unserveVideo`). A path that was not found when the project opened is never
+  handed over. Opening a project clears the table, as the shell forgets its own then. The page
+  only plays the address `serveVideo` gives back.
+- `app/src/video/VideoView.tsx`: one `<video muted playsInline>` per shown slot. On every
+  animation frame it reads the transport, asks `videoTarget` and `correction`, and seeks,
+  plays or pauses the element. Until the transport carries `heardAtMs` it passes `null`, and
+  the clock counts from the moment of reading.
+
+The files come from a small HTTP server of the shell on 127.0.0.1 (`app/src-tauri/src/video.rs`
+and `video/server.rs`), the same on the three systems. WebKitGTK hands a media URL to
+GStreamer, which cannot read a custom scheme, so a scheme of Cuebo's own would not play on
+Linux; the project owner chose this server for all three on 17 December.
+
+- `video_serve(trackId, slot, path)` registers the file of a slot and returns
+  `http://127.0.0.1:<port>/<token>/<trackId>/<slot>?v=<n>`: no path in it, the track id
+  encoded. `v` goes up on each registration, so that the web view does not keep an old copy.
+  The call is refused with `io` when the server could not start, and with `invalid` for a file
+  that is not a video. `video_unserve` forgets a slot.
+- The port is chosen by the system at start-up, and the token, 128 bits from the system's
+  random source, is made fresh at each start.
+- Without a `Range` header the whole file is sent, in pieces of 64 KiB; with one, the part
+  asked for (206). Connections are kept alive.
 
 > **Planned (plan 13), not built yet:**
 >
@@ -261,12 +285,6 @@ and is moved to follow the position the engine reports. In the code today:
 >   the `TimeMap` through the engine's epoch and smoothed. The page then knows the delay of the
 >   output and of the message itself, and `videoTarget` counts from that moment instead of from
 >   when the message arrived.
-> - **The `cuebo-media` URI scheme** (not the crate of the same name), in
->   `app/src-tauri/src/video.rs`: `video_serve(trackId, slot, path)` registers the file of a
->   slot and returns a URL with no path in it, `cuebo-media://localhost/<trackId>/<slot>?v=<n>`
->   (on Windows `http://cuebo-media.localhost/…`). `v` goes up on each registration so that the
->   web view does not keep an old copy. The shell answers `Range` requests from the file, in
->   pieces.
 > - **The video window**, a second web view of the same app (`?view=video`), with its own
 >   capability, `capabilities/video.json`. It hears the same transport events and gets the
 >   notes of the cues through `video://cues`, only the fields the overlay needs.
@@ -302,11 +320,31 @@ untrusted input.
 
 - **The window loads only what is bundled.** The Content-Security-Policy is
   `default-src 'self'`, with inline styles, `data:` fonts and images, and the IPC
-  channel as the only additions. No remote scripts, no `eval`.
-- **Few permissions.** Besides Cuebo's own thirteen commands, the window may listen to
+  channel as the only additions. No remote scripts, no `eval`. Videos are the one
+  exception: `media-src` also names the video server, with its port. The port is known only at
+  start-up, so the shell adds exactly `http://127.0.0.1:<port>` to the policy then; the file
+  itself has `media-src 'self'`.
+- **Few permissions.** Besides Cuebo's own 28 commands, the window may listen to
   events, set its title, close itself, and show the open and save dialogs
   (`src-tauri/capabilities/default.json`). It has no file-system, shell or network
   permission: every file access goes through a command with a fixed purpose.
+- **Videos come from a server on this computer only.** The shell serves the videos the page
+  registered from a small HTTP server on 127.0.0.1, on a random port. Every URL holds a
+  128-bit token made fresh at each start, and no file path. A request is refused with an
+  empty 404 when:
+  - its `Host` is not exactly `127.0.0.1:<port>`, which stops DNS rebinding;
+  - its token is wrong;
+  - its track and slot are not registered.
+
+  Other limits:
+  - Only GET and HEAD are answered; a request with a body is refused.
+  - Only regular files with a video extension (`mp4`, `m4v`, `webm`, `mov`) are served, at
+    most 512. A link is resolved when the file is registered, the file is checked again when
+    it is read, and a FIFO is never opened.
+  - At most 16 connections are open at once, and a silent one is closed after 15 seconds.
+  - Tauri's `asset:` scheme stays off, and there is no scheme of Cuebo's own.
+
+  Opening another project forgets every registered video.
 - **No network path chosen by a file (Windows).** Opening a path such as
   `\\server\share\file` makes Windows log in to that server, which hands over the
   user's password hash. So a media path on a share is only tried when the project file
@@ -333,12 +371,6 @@ untrusted input.
 - **A project cannot choose where OSC goes.** A cue holds only the text of a message. The
   destinations are in the settings of the computer, Send OSC is off at first, and opening a
   project that holds messages says where they would go.
-- **The video scheme serves only registered files** (plan 13; not built yet). A request
-  names a track and a slot, never a path: a track or a slot that is not registered, `..`, an
-  encoded character or a file that is not a video gets a 404 and no file is read. Only `mp4`,
-  `m4v`, `webm` and `mov` regular files can be registered, at most 512, and opening another
-  project empties the table. The Content-Security-Policy gains `media-src` for this scheme and
-  nothing else; Tauri's `asset:` scheme stays off.
 - **The video window can change nothing** (plan 13; not built yet). Its capability allows
   listening to events and setting its title, and none of the project commands; it has no
   context menu and cannot be reloaded. Quitting closes it with the main window.
@@ -354,6 +386,6 @@ untrusted input.
 | Export to lighting consoles, XML import | Phase 2; new formats beside `cuebo-exchange`. |
 | Receiving timecode | Phase 3, plan 10. |
 | OSC | Phase 3, plan 11: the crate and the interface are in; sending from the engine and listening in the shell are not yet. |
-| Video slots, the video area, the `cuebo-media` scheme, `heardAtMs`, the video window | Phase 4, plan 13; see [Video](#video). |
+| `heardAtMs`, the video window | Phase 4, plan 13; see [Video](#video). |
 
 The order is in the [roadmap](roadmap.md).

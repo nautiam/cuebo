@@ -7,7 +7,8 @@
     "nameLabel": "Track name",
     "locate": "Locate the audio file for {{name}}",
     "skipped_one": "{{count}} file was skipped because it is not audio.",
-    "skipped_other": "{{count}} files were skipped because they are not audio."
+    "skipped_other": "{{count}} files were skipped because they are not audio.",
+    "locateFiles": "Locate the missing files for {{name}}"
   },
   "cueTypes": {
     "label": "Cue types",
@@ -122,7 +123,17 @@
     "window": "Video window",
     "windowHint": "Shown over the picture in the video window.",
     "windowTimecode": "Show the timecode",
-    "windowCountdown": "Show the countdown"
+    "windowCountdown": "Show the countdown",
+    "slot": "Video {{n}}",
+    "noFile": "No video",
+    "remove": "Remove",
+    "offset": "Offset (seconds)",
+    "offsetError": "Enter seconds from -3600 to 3600, such as -2.5.",
+    "shown": "Show",
+    "cannotPlay": "Cannot play this video: {{name}}",
+    "missing": "Video file not found: {{name}}",
+    "choose": "Choose a file for Video {{n}}",
+    "removeSlot": "Remove Video {{n}}"
   },
   "tools": {
     "menu": "Tools",
@@ -209,7 +220,9 @@
   "relink": {
     "title": "Locate the audio file for {{name}}",
     "body": "Cuebo could not find this file. It may have been moved or renamed.",
-    "locate": "Locate File…"
+    "locate": "Locate File…",
+    "titleFiles": "Locate the missing files for {{name}}",
+    "locateVideo": "Locate Video {{n}}…"
   },
   "clock": {
     "label": "Timecode",
@@ -344,7 +357,8 @@
     "tableFilter": "Table",
     "csvFilter": "CSV",
     "tabFilter": "TAB",
-    "wavFilter": "WAV audio"
+    "wavFilter": "WAV audio",
+    "videoFilter": "Video"
   },
   "cueList": {
     "label": "Cues",

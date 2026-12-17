@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   type Cue,
   type CueType,
@@ -51,10 +51,21 @@ export function NotesOverlay(props: {
   const box = useRef<HTMLDivElement>(null);
   const shown = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState(settings.fontSize);
+  // Bumped when the box changes size, so the text is fitted again.
+  const [resized, setResized] = useState(0);
+  const visible = settings.enabled && text !== null;
+  useEffect(() => {
+    const outer = box.current;
+    if (!visible || !outer || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => setResized((n) => n + 1));
+    observer.observe(outer);
+    return () => observer.disconnect();
+  }, [visible]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `resized` only asks for a new fit
   useLayoutEffect(() => {
     const outer = box.current;
     const inner = shown.current;
-    if (!settings.fit || !outer || !inner || text === null) {
+    if (!settings.fit || !outer || !inner || !visible) {
       setSize(settings.fontSize);
       return;
     }
@@ -64,7 +75,7 @@ export function NotesOverlay(props: {
         return inner.scrollWidth <= outer.clientWidth && inner.scrollHeight <= outer.clientHeight;
       }),
     );
-  }, [settings.fit, settings.fontSize, text]);
+  }, [settings.fit, settings.fontSize, text, visible, resized]);
 
   if (!settings.enabled || text === null || !passed) return null;
   const color =

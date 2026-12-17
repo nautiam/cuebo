@@ -706,6 +706,8 @@ export interface Backend {
   pickProjectToOpen(): Promise<string | null>;
   pickProjectSavePath(suggestedName: string): Promise<string | null>;
   pickMediaFiles(): Promise<string[]>;
+  /** One file for a video slot, filtered by `VIDEO_EXTENSIONS`. */
+  pickVideoFile(): Promise<string | null>;
   pickTableToImport(): Promise<string | null>;
   pickTableSavePath(suggestedName: string, format: "csv" | "tab"): Promise<string | null>;
   pickFolder(): Promise<string | null>;
@@ -725,10 +727,20 @@ export interface Backend {
   onCloseRequested(handler: () => Promise<boolean>): () => void;
   setWindowTitle(title: string): void;
   fileName(path: string): string;
+  /**
+   * The address the window's `<video>` plays the file from. Refused with "invalid" for a file
+   * that is not a video in `VIDEO_EXTENSIONS` or cannot be opened. A new call for the same slot
+   * gives a new address, so the webview does not play what it cached. Opening a project forgets
+   * every served video.
+   */
+  serveVideo(trackId: string, slot: VideoSlot, path: string): Promise<string>;
+  unserveVideo(trackId: string, slot: VideoSlot): Promise<void>;
 }
 
 /** What `analyzeMedia` can read, as file extensions in lower case. */
 export const AUDIO_EXTENSIONS = ["wav", "mp3", "flac", "m4a", "aac", "ogg"] as const;
+/** What the video slots take, in lower case; the shell keeps the same list. */
+export const VIDEO_EXTENSIONS = ["mp4", "m4v", "webm", "mov"] as const;
 
 export function joinPath(folder: string, fileName: string): string {
   const separator = folder.includes("\\") ? "\\" : "/";

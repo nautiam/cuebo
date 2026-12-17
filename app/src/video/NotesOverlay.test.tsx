@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { act, render, screen } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
 import {
   type Cue,
   type CueType,
@@ -129,4 +129,66 @@ test("fitting steps the size down until the text fits, and not below 12", () => 
   expect(fitFontSize(48, () => true)).toBe(48);
   expect(fitFontSize(48, (size) => size <= 30)).toBe(30);
   expect(fitFontSize(48, () => false)).toBe(12);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+// jsdom lays nothing out: the box is `width` wide and the text 4 px wide per pixel of its size.
+function fakeLayout(width: { value: number }) {
+  const box = vi.spyOn(HTMLElement.prototype, "clientWidth", "get");
+  box.mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains("notes-overlay") ? width.value : 0;
+  });
+  const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get");
+  height.mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains("notes-overlay") ? 1000 : 0;
+  });
+  const text = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get");
+  text.mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains("notes-overlay-text")
+      ? Number.parseFloat(this.style.fontSize) * 4
+      : 0;
+  });
+}
+
+test("turning the overlay on after it was drawn off fits the text again", () => {
+  fakeLayout({ value: 100 });
+  const props = {
+    cues,
+    seconds: 1.5,
+    frameRate: "25" as const,
+    cueTypes: types,
+    settings: { ...DEFAULT_VIDEO_SETTINGS.notesOverlay, enabled: false },
+  };
+  const { rerender } = render(<NotesOverlay {...props} />);
+  expect(note()).toBeNull();
+  rerender(<NotesOverlay {...props} settings={{ ...props.settings, enabled: true }} />);
+  // 48, 43, 38, 34, 30, 27, then 24: the first that is 100 px wide or less.
+  expect(note()?.style.fontSize).toBe("24px");
+});
+
+test("a box that changes size fits the text again", () => {
+  const width = { value: 400 };
+  fakeLayout(width);
+  const seen: ResizeObserverCallback[] = [];
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: ResizeObserverCallback) {
+        seen.push(callback);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  show(1.5);
+  expect(note()?.style.fontSize).toBe("48px");
+  width.value = 100;
+  act(() => {
+    for (const callback of seen) callback([], {} as ResizeObserver);
+  });
+  expect(note()?.style.fontSize).toBe("24px");
 });

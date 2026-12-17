@@ -30,6 +30,8 @@ import {
   type Table,
   type TableWriteOptions,
   type TemplateType,
+  VIDEO_EXTENSIONS,
+  type VideoSlot,
 } from "./port";
 
 const CODES: readonly BackendErrorCode[] = [
@@ -286,6 +288,13 @@ export class TauriBackend implements Backend {
     return picked ?? [];
   }
 
+  pickVideoFile(): Promise<string | null> {
+    return open({
+      multiple: false,
+      filters: [{ name: i18n.t("dialogs.videoFilter"), extensions: [...VIDEO_EXTENSIONS] }],
+    });
+  }
+
   pickTableToImport(): Promise<string | null> {
     return open({
       multiple: false,
@@ -345,5 +354,13 @@ export class TauriBackend implements Backend {
 
   fileName(path: string): string {
     return fileNameOf(path);
+  }
+
+  serveVideo(trackId: string, slot: VideoSlot, path: string): Promise<string> {
+    return call<string>("video_serve", { trackId, slot, path });
+  }
+
+  unserveVideo(trackId: string, slot: VideoSlot): Promise<void> {
+    return call<void>("video_unserve", { trackId, slot });
   }
 }

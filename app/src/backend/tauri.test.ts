@@ -362,11 +362,11 @@ const filledByTauri = /^(?:AppHandle|State<|Window|WebviewWindow)/;
 // What the shell takes: each registered command's parameters, minus the ones Tauri fills in.
 function commands(): Map<string, string[]> {
   const handler = /generate_handler!\[([^\]]*)\]/.exec(source("../../src-tauri/src/lib.rs"));
-  const registered = [...(handler?.[1] ?? "").matchAll(/\b(commands|audio|export)::(\w+)/g)].map(
-    ([, module, name]) => `${module}::${name}`,
-  );
+  const registered = [
+    ...(handler?.[1] ?? "").matchAll(/\b(commands|audio|export|video)::(\w+)/g),
+  ].map(([, module, name]) => `${module}::${name}`);
   const found = new Map<string, string[]>();
-  for (const module of ["commands", "audio", "export"]) {
+  for (const module of ["commands", "audio", "export", "video"]) {
     const rust = source(`../../src-tauri/src/${module}.rs`);
     for (const [, name, params] of rust.matchAll(/pub (?:async )?fn (\w+)\(([^)]*)\)/g)) {
       if (!registered.includes(`${module}::${name}`)) continue;
@@ -432,6 +432,32 @@ test("listing devices and MIDI ports runs off the main thread", () => {
   for (const name of ["audio_devices", "midi_ports"]) {
     expect(rust, name).toMatch(new RegExp(`#\\[tauri::command\\(async\\)\\]\\s*pub fn ${name}\\(`));
   }
+});
+
+test("a video is served and given back by track and slot", async () => {
+  const backend = new TauriBackend();
+  vi.mocked(invoke).mockResolvedValueOnce("cuebo-media://localhost/t1/aux1?v=1");
+  expect(await backend.serveVideo("t1", "aux1", "/v/a.mp4")).toBe(
+    "cuebo-media://localhost/t1/aux1?v=1",
+  );
+  expect(invoke).toHaveBeenLastCalledWith("video_serve", {
+    trackId: "t1",
+    slot: "aux1",
+    path: "/v/a.mp4",
+  });
+  vi.mocked(invoke).mockResolvedValueOnce(undefined);
+  await backend.unserveVideo("t1", "aux2");
+  expect(invoke).toHaveBeenLastCalledWith("video_unserve", { trackId: "t1", slot: "aux2" });
+  expect(calls().get("video_serve")).toEqual(["path", "slot", "trackId"]);
+});
+
+test("the window may play only its own files and the registered videos", () => {
+  const config = JSON.parse(source("../../src-tauri/tauri.conf.json"));
+  const csp: string = config.app.security.csp;
+  const media = csp.split(";").find((part) => part.trim().startsWith("media-src"));
+  expect(media?.trim()).toBe("media-src 'self' cuebo-media: http://cuebo-media.localhost");
+  expect(csp).not.toMatch(/asset:|blob:|file:/);
+  expect(source("../../src-tauri/Cargo.toml")).not.toMatch(/protocol-asset/);
 });
 
 test("an opened project carries backupOf", async () => {
