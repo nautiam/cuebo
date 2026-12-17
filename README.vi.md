@@ -37,16 +37,15 @@ Còn sớm, chưa dùng cho show được. Ứng dụng chưa có bản phát h�
 | Đọc LTC ghi sẵn trong file âm thanh: lấy frame rate và offset từ đó, và bỏ kênh LTC ra khỏi nhạc | Đã có trong mã; chưa thử với file thật của một show |
 | Nhận timecode (LTC từ đầu vào âm thanh, MIDI Timecode, Art-Net) rồi theo dõi, hoặc chạy theo với nhạc | Đã có trong mã; chưa thử với thiết bị thật |
 | Gửi thông điệp OSC từ mỗi cue (cột OSC, OSC mặc định cho từng loại cue, tối đa năm đích), nhận lệnh phát, vòng lặp A–B, âm lượng, Notes Overlay và lưu qua OSC, trả lời ping và phiên bản, và gửi trạng thái đi | Đã có trong mã; chưa thử với QLab hay bàn điều khiển |
-| Video trên hai khe phụ của mỗi track, cửa sổ video cho màn hình khác, Notes Overlay, Media Line-Up để kéo cho video khớp nhạc | Đã có trong mã; chưa thử trên máy thật |
+| Hai khe phụ của mỗi track, **Media 2** và **Media 3**, nhận file video hoặc file âm thanh và phát tiếng của nó cùng nhạc; cửa sổ video cho màn hình khác, Notes Overlay; Media Line-Up để kéo cho video và tiếng khớp nhạc, và chỉnh âm lượng của từng khe | Đã có trong mã; chưa thử trên máy thật |
 | Thanh menu macOS: các menu File, Track, Tools và Window, với phím đặt trong Cài đặt | Đã có trong mã; chưa thử trên máy Mac |
 | Giao diện: bảng màu tối với màu nhấn đỏ cam, font đi kèm app, icon app, **Công cụ > Giới thiệu Cuebo** | Dùng được; icon chưa kiểm trong bộ cài thật |
 | File log, `cuebo.log`, với **Công cụ > Mở thư mục log**, để gửi kèm khi báo lỗi | Đã có trong mã; chưa thử trên máy Windows và Mac thật |
-| Tiếng của hai khe phụ của track | Đã có trong mã; chưa thử trên máy thật |
 | Phát nhạc ra khe thiết bị 2 và 3 | Đang làm |
 | Tự mở lại thiết bị âm thanh bị mất khi được cắm lại: với khe 1, phát dừng và thiết bị được mở lại ở chỗ đã dừng, không tự phát tiếp; các khe LTC và đầu vào LTC cũng tự mở lại | Đã có trong mã; chưa thử trên máy Windows và Mac thật |
 | Kim phát, timecode và cue chạy tiếp khi mất thiết bị của khe 1, và nhạc vào lại đúng chỗ | Đang làm |
 
-Việc sắp làm nằm ở [lộ trình](docs/roadmap.md).
+Việc sắp làm nằm ở [lộ trình](docs/roadmap.md) (tiếng Anh).
 
 ## Dùng thử
 

@@ -13,7 +13,8 @@
   height: 48px;
 }
 
-.about-version {
+.about-version,
+.about-copyright {
   margin: 0 0 var(--space-3);
   color: var(--text-dim);
 }
