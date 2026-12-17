@@ -1077,6 +1077,8 @@ fn stopped_status() -> &'static EngineStatus {
         virtual_midi: false,
         timecode_in: None,
         ltc_slots: Vec::new(),
+        underruns: 0,
+        preparing: None,
         osc: Vec::new(),
     })
 }
@@ -1417,6 +1419,8 @@ mod tests {
                 virtual_midi: true,
                 timecode_in: None,
                 ltc_slots: Vec::new(),
+                underruns: 0,
+                preparing: None,
                 osc: Vec::new(),
             })
         }
@@ -1852,6 +1856,8 @@ mod tests {
             virtual_midi: true,
             timecode_in: None,
             ltc_slots: Vec::new(),
+            underruns: 0,
+            preparing: None,
             osc: Vec::new(),
         };
         let value = serde_json::to_value(status_payload(&status)).unwrap();
@@ -1897,6 +1903,8 @@ mod tests {
                 virtual_midi: false,
                 timecode_in: None,
                 ltc_slots: Vec::new(),
+                underruns: 0,
+                preparing: None,
                 osc: Vec::new(),
             };
             let problem = status_payload(&status).problem.unwrap();

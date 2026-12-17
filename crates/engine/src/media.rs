@@ -11,7 +11,7 @@ pub use cuebo_media::{music_channels, MediaError, MediaInfo, MusicLayout};
 /// Longer tracks are refused: the whole track lives in memory.
 pub const MAX_TRACK_SECONDS: u64 = 5400;
 // The length limit counts in the file's own rate, so a file may not claim more than this.
-const MAX_FILE_RATE: u32 = 384_000;
+pub(crate) const MAX_FILE_RATE: u32 = 384_000;
 
 /// Two channels of the same length at the engine's rate; a mono file is on both.
 pub struct Media {

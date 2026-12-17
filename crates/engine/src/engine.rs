@@ -30,8 +30,10 @@ use crate::outputs::osc::{
     MAX_OSC_DESTINATIONS, MAX_OSC_OFFSET_MS, MAX_OSC_PACKET,
 };
 use crate::outputs::sender::{Feed, TimecodeSender};
+use crate::pcm_cache;
 use crate::route::{ChannelSource, MAX_CHANNELS};
 use crate::silent::{Silent, SILENT_CHANNELS, SILENT_RATE};
+use crate::stream::{Preparing, StreamConfig};
 use crate::timemap::{Anchor, SeqCell, Smoother, TimeMap};
 use crate::units::{to_engine, to_track};
 
@@ -201,7 +203,7 @@ pub struct LtcSlotStatus {
     pub last_channels: Option<u16>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct EngineStatus {
     /// None: the silent clock.
     pub device: Option<OpenDevice>,
@@ -214,6 +216,9 @@ pub struct EngineStatus {
     pub osc: Vec<OscOutStatus>,
     /// `MAX_LTC_SLOTS` of them.
     pub ltc_slots: Vec<LtcSlotStatus>,
+    /// Buffers played as silence because the music was not read in time, since the device opened.
+    pub underruns: u64,
+    pub preparing: Option<Preparing>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -587,7 +592,8 @@ impl Devices for NoDevices {
     }
 }
 
-fn system_devices() -> Arc<dyn Devices> {
+/// The machine's own devices, or none without the `audio` feature.
+pub fn system_devices() -> Arc<dyn Devices> {
     #[cfg(feature = "audio")]
     return Arc::new(crate::device::Cpal);
     #[cfg(not(feature = "audio"))]
@@ -714,6 +720,8 @@ struct Public {
     state: Mutex<TransportState>,
     status: Mutex<EngineStatus>,
     meters: Mutex<Vec<SlotMeter>>,
+    /// Caches of the tracks the engine holds, which clearing the cache leaves.
+    held_caches: Mutex<Vec<PathBuf>>,
 }
 
 enum Reading {
@@ -738,6 +746,7 @@ pub struct Engine {
     messages: Sender<Message>,
     public: Arc<Public>,
     devices: Arc<dyn Devices>,
+    stream: StreamConfig,
     control: Option<JoinHandle<()>>,
 }
 
@@ -748,13 +757,18 @@ impl Engine {
     }
 
     pub fn start_with(loader: Loader, events: impl Fn(EngineEvent) + Send + 'static) -> Engine {
-        Engine::start_with_devices(loader, system_devices(), events)
+        Engine::start_with_devices(
+            loader,
+            system_devices(),
+            StreamConfig::in_memory_only(),
+            events,
+        )
     }
 
-    #[doc(hidden)]
     pub fn start_with_devices(
         loader: Loader,
         devices: Arc<dyn Devices>,
+        stream: StreamConfig,
         events: impl Fn(EngineEvent) + Send + 'static,
     ) -> Engine {
         let (messages, inbox) = mpsc::channel();
@@ -767,6 +781,8 @@ impl Engine {
             timecode_in: None,
             osc: Vec::new(),
             ltc_slots: vec![LtcSlotStatus::default(); MAX_LTC_SLOTS],
+            underruns: 0,
+            preparing: None,
         };
         let public = Arc::new(Public {
             state: Mutex::new(TransportState {
@@ -781,6 +797,7 @@ impl Engine {
             }),
             status: Mutex::new(status.clone()),
             meters: Mutex::default(),
+            held_caches: Mutex::default(),
         });
         let parts = Parts {
             loader,
@@ -808,6 +825,7 @@ impl Engine {
             messages,
             public,
             devices,
+            stream,
             control,
         }
     }
@@ -998,6 +1016,13 @@ impl Engine {
 
     pub fn status(&self) -> EngineStatus {
         lock(&self.public.status).clone()
+    }
+
+    /// Removes every cache but those of the tracks held. Gives the bytes removed.
+    pub fn clear_cache(&self) -> std::io::Result<u64> {
+        let held = lock(&self.public.held_caches).clone();
+        let keep: Vec<&Path> = held.iter().map(PathBuf::as_path).collect();
+        pcm_cache::clear(&self.stream.cache_dir, &keep)
     }
 }
 

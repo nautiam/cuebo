@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use cuebo_engine::{
     ArtnetConfig, ArtnetTarget, Engine, EngineEvent, Loader, Media, MediaError, MediaInfo,
-    MtcConfig, OutputState, Problem, Status, TrackSpec, TransportState,
+    MtcConfig, OutputState, Problem, Status, StreamConfig, TrackSpec, TransportState,
 };
 use timecode::FrameRate;
 
@@ -614,4 +614,31 @@ fn the_heard_at_of_a_seek_is_the_new_anchor() {
             "the seek sounded at {started}, asked at {asked}, seen at {confirmed}: {state:?}"
         );
     }
+}
+
+#[test]
+fn a_new_engine_counts_no_underruns_and_prepares_nothing() {
+    let (engine, _) = start(None);
+    let status = engine.status();
+    assert_eq!((status.underruns, status.preparing), (0, None));
+}
+
+#[test]
+fn clear_cache_empties_the_folder_the_engine_was_given() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(cache.join("a.pcm"), [0u8; 700]).unwrap();
+    std::fs::write(cache.join("b.pcm"), [0u8; 300]).unwrap();
+    let engine = Engine::start_with_devices(
+        Arc::new(cuebo_engine::load_media),
+        cuebo_engine::system_devices(),
+        StreamConfig::new(cache.clone()),
+        |_| {},
+    );
+    assert_eq!(engine.clear_cache().unwrap(), 1000);
+    assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 0);
+    assert_eq!(engine.clear_cache().unwrap(), 0);
+    std::fs::remove_dir(&cache).unwrap();
+    assert_eq!(engine.clear_cache().unwrap(), 0);
 }

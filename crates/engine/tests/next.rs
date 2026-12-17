@@ -11,6 +11,7 @@ use std::thread::{sleep, JoinHandle};
 use std::time::{Duration, Instant};
 
 use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
+use cuebo_engine::StreamConfig;
 use cuebo_engine::{
     ArtnetConfig, ArtnetTarget, DeviceInfo, EndAction, Engine, EngineEvent, Loader, Media,
     MediaError, MediaInfo, MidiSink, MtcConfig, OpenDevice, PacketSink, Problem, Status, TrackSpec,
@@ -143,7 +144,12 @@ fn start_on(files: &Arc<Files>, device: Option<Arc<Gated>>) -> (Engine, Events) 
         return (Engine::start_with(loader(files), record), events);
     };
     let devices: Arc<dyn Devices> = device;
-    let engine = Engine::start_with_devices(loader(files), devices, record);
+    let engine = Engine::start_with_devices(
+        loader(files),
+        devices,
+        StreamConfig::in_memory_only(),
+        record,
+    );
     engine.set_device(Some("gated"));
     assert!(engine.status().device.is_some(), "{:?}", engine.status());
     (engine, events)
