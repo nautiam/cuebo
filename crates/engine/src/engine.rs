@@ -588,6 +588,8 @@ struct Slot {
     state: LtcSlotState,
     last_channels: Option<u16>,
     retry: bool,
+    /// A full command queue dropped something: configure again on the next tick.
+    unsent: bool,
 }
 
 fn ltc_routes(routes: &[ChannelSource]) -> [ChannelSource; MAX_CHANNELS] {
@@ -1258,12 +1260,10 @@ impl Control {
                 let (music, ltc) = gains(levels);
                 self.gains = Some((music, ltc));
                 self.send(Command::Gains { music, ltc });
-                for out in self
-                    .ltc_slots
-                    .iter_mut()
-                    .filter_map(|slot| slot.out.as_mut())
-                {
-                    out.control.send(LtcCommand::Gain(ltc));
+                for slot in &mut self.ltc_slots {
+                    if let Some(out) = &mut slot.out {
+                        slot.unsent |= !out.control.send(LtcCommand::Gain(ltc));
+                    }
                 }
             }
             Message::SetDevice(name, done) => {
@@ -1525,12 +1525,10 @@ impl Control {
 
     fn feed_ltc(&mut self) {
         let feed = self.ltc_feed();
-        for out in self
-            .ltc_slots
-            .iter_mut()
-            .filter_map(|slot| slot.out.as_mut())
-        {
-            out.control.send(LtcCommand::Feed(feed));
+        for slot in &mut self.ltc_slots {
+            if let Some(out) = &mut slot.out {
+                slot.unsent |= !out.control.send(LtcCommand::Feed(feed));
+            }
         }
     }
 
@@ -1647,19 +1645,18 @@ impl Control {
         let (Some(wanted), Some(out)) = (&slot.wanted, &mut slot.out) else {
             return;
         };
-        out.control
-            .send(LtcCommand::Routing(ltc_routes(&wanted.routes)));
         let delay = wanted.delay_ms;
         let delay = if (MIN_LTC_DELAY_MS..=MAX_LTC_DELAY_MS).contains(&delay) {
             delay
         } else {
             0
         };
-        out.control.send(LtcCommand::DelayMs(delay));
-        if let Some(gain) = gain {
-            out.control.send(LtcCommand::Gain(gain));
-        }
-        out.control.send(LtcCommand::Feed(feed));
+        let control = &mut out.control;
+        let sent = control.send(LtcCommand::Routing(ltc_routes(&wanted.routes)))
+            & control.send(LtcCommand::DelayMs(delay))
+            & gain.is_none_or(|gain| control.send(LtcCommand::Gain(gain)))
+            & control.send(LtcCommand::Feed(feed));
+        slot.unsent = !sent;
     }
 
     fn ltc_tick(&mut self) {
@@ -1676,6 +1673,9 @@ impl Control {
                     self.ltc_retry_at.get_or_insert(now + LTC_RETRY);
                     changed = true;
                 }
+            }
+            if self.ltc_slots[index].unsent {
+                self.configure_ltc(index);
             }
         }
         if self.ltc_retry_at.is_some_and(|at| at <= now) {

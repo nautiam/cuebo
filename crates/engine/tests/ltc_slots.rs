@@ -133,6 +133,11 @@ impl Fake {
         plug.plugged.store(true, Ordering::SeqCst);
     }
 
+    /// Callbacks stop for a moment, too short for the watchdog.
+    fn hold(&self, name: &str, held: bool) {
+        self.plugs[name].quiet.store(held, Ordering::SeqCst);
+    }
+
     fn opens_of(&self, name: &str) -> usize {
         self.opens
             .lock()
@@ -641,6 +646,30 @@ fn lost_slots_list_the_devices_at_most_once_a_second() {
     sleep(Duration::from_secs(3));
     let lists = fake.lists.load(Ordering::SeqCst);
     assert!((2..=3).contains(&lists), "{lists} listings in 3 s");
+}
+
+#[test]
+fn commands_a_full_queue_dropped_are_sent_again() {
+    let fake = Fake::new();
+    let started = Instant::now();
+    let engine = playing(&fake);
+    engine.set_ltc_slots(vec![slot("ltc b"), None]);
+    wait_until("slot 2", || slot_state(&engine, 0) == LtcSlotState::Running);
+    fake.hold("ltc b", true);
+    for delay_ms in (100..=130).chain([20]) {
+        engine.set_ltc_slots(vec![
+            Some(LtcSlot {
+                delay_ms,
+                ..slot("ltc b").unwrap()
+            }),
+            None,
+        ]);
+    }
+    sleep(Duration::from_millis(300));
+    fake.hold("ltc b", false);
+    let from = now_ns(started) + 1e9;
+    sleep(Duration::from_secs(4));
+    assert_frames_later(&fake, "music", "ltc b", from, 20e6, "the last delay");
 }
 
 #[test]
