@@ -299,9 +299,13 @@ untrusted input.
   sockets Cuebo sends from is dropped, so that it cannot hear itself. A socket bound to no
   interface is known by its port and an address of this computer. No command edits the
   project, turns Show Mode on or off, or changes a setting.
+- **Allowed senders is not authentication.** It compares the source IP address of a UDP
+  packet, which another computer on the network can fake. Listening on a network interface
+  is meant for a show network the user trusts.
 - **A project cannot choose where OSC goes.** A cue holds only the text of a message. The
   destinations are in the settings of the computer, Send OSC is off at first, and opening a
-  project that holds messages says where they would go.
+  project that holds messages says where they would go. With Send OSC on, the messages of a
+  project from someone else do go to those destinations once Play is pressed.
 - **The page cannot be reloaded from inside.** The webview's reload keys and its
   context menu (outside text fields) are disabled, since a reload would drop the open
   project.

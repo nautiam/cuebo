@@ -628,6 +628,17 @@ type that does not read is red there too.
 **Mute OSC** on the bottom bar, next to Mute LTC, stops the messages of the cues at once. It
 works in Show Mode. **Restore Defaults** empties the section.
 
+**Safety**
+
+- **Allowed senders** only compares IP addresses. A computer on the same network can fake the
+  source address of a UDP packet, so this is not a password or any kind of sign-in.
+- At first Cuebo listens on this computer only. When it listens on a network interface, use
+  it only on a show network you trust.
+- The commands only drive playback and choose a cue or a track; they never edit the project.
+- A project from someone else can hold OSC messages. While **Send OSC** is on, they go to the
+  destinations set on this computer as soon as you press Play. Cuebo says so when the project
+  opens (see below); if the project is not yours, read its OSC column first.
+
 ### Commands from other machines
 
 Cuebo takes these OSC messages. None of them changes the project, so all of them work in Show
