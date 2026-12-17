@@ -158,9 +158,17 @@ second long track after it. Clear the cache first (**Settings > Audio Output > C
   about 4 to 5.5 GB at 48 kHz). Set the first long track to play the next one at its end,
   select it, and at once seek to about a minute before its end and press Play.
   Expected: if the second track is not ready at the change, Cuebo changes to it and waits,
-  the bar says *Preparing music… n%*, and it plays once ready. Write down how long it waited.
+  the bar says *Preparing music… n%*, and it plays by itself once ready. Write down how long
+  it waited.
   If the second track was ready before the change, write that down and try again with a
   longer next track.
+- [ ] **Next track preparing.** Set up as in the item above.
+  Expected: before the change the transport bar says *Next track: preparing music… n%*.
+  After the change the button shows **Pause** while Cuebo waits; pressing **Pause** cancels
+  the wait, and the track does not start by itself once its cache is ready.
+- [ ] **Load the next track while it is prepared.** While the second long track is being
+  prepared as the next one, select it (or load another track), then load it again.
+  Expected: its *Preparing music… n%* goes on from where it was, not from 0 %.
 - [ ] **Clear cache.** With the long track loaded and other long tracks played before, click
   **Clear cache**.
   Expected: *Removed … from the cache.* Clicking again says *The cache was already empty.*,

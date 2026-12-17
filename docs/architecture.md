@@ -240,8 +240,22 @@ the engine keeps every track in memory.
   `Problem::Media` (*the cache could not be read*), which clears once every block reads again.
   A load waits at most 5 s for the head of the track before it plays silence.
 - **The next track**: its cache is made while the current one plays, at the write limit; if
-  it is not ready at the end, the engine changes to it and waits before it plays, with the
-  progress in `EngineStatus.preparing`.
+  it is not ready at the end, the engine changes to it and holds a play until the cache is
+  done. `TransportState.play_pending` (`playPending` in the shell) says so, the page shows
+  it as *starting*, so Pause stays on and cancels it; a Play or Go sent while a track is
+  prepared is held the same way. The progress of the next track is reported too, and the bar
+  shows it before the change.
+- **Background builds**: when the next track's build is left (that track or another is
+  loaded), it is kept as the one background build (`keep_background`; a new one cancels the
+  old). A load, or a next track, with the same file at the same rate takes it back
+  (`adopt`) and goes on from its progress; a next track with another file or none, a new rate
+  or the shutdown cancels it. A build that ends with nobody wanting it is kept as the spare.
+- **Priority**: the `cuebo-load` thread, which decodes and builds caches, lowers itself to the
+  lowest priority (`ThreadPriority::Min`; a refusal is ignored), so that it leaves the CPU to
+  the music.
+- **Temp files**: a build writes to a temp file it alone made; an error or a cancel removes
+  it. A temp file of another run is removed by a trim after `STALE_TEMP` (10 minutes), and at
+  any age by a trim to 0: **Clear cache**, and the retry after a full disk.
 - **Seeking**: before a `Seek` goes to the core, the control thread pins the target in the
   stream and waits for its blocks, at most 250 ms (`SEEK_WAIT`), so the core and every output
   jump together. A newer seek ends the wait at once, so a drag on the ruler is never held
