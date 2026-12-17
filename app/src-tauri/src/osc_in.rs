@@ -353,6 +353,8 @@ impl Inbox {
             self.refuse();
             return;
         };
+        // One answer a packet: a bundle of questions must not turn into a burst of answers.
+        let mut answered = false;
         for message in messages {
             self.received += 1;
             if !self.limits.allow(*from.ip(), now) {
@@ -360,8 +362,13 @@ impl Inbox {
                 continue;
             }
             if let Some((name, reply)) = reply_of(&message) {
-                self.last = Some(name);
-                self.replies.push(reply);
+                if answered {
+                    self.dropped += 1;
+                } else {
+                    answered = true;
+                    self.last = Some(name);
+                    self.replies.push(reply);
+                }
                 continue;
             }
             match command_of(&message) {
@@ -516,7 +523,7 @@ fn run(socket: &UdpSocket, stop: &AtomicBool, mut inbox: Inbox, shared: &Shared)
                 commands.clear();
                 for message in inbox.replies.drain(..) {
                     reply.clear();
-                    // Sent from the socket the question came to, as OSC over UDP expects.
+                    // From the socket asked: senders match the answer by the port they sent to.
                     if encode(&message, &mut reply).is_ok() {
                         let _ = socket.send_to(&reply, from);
                     }
@@ -1201,6 +1208,28 @@ mod tests {
         let mut inbox = Inbox::new(vec![], own);
         inbox.handle(&ping, from([10, 0, 0, 1]), now, &mut Vec::new());
         assert!(inbox.replies.is_empty());
+    }
+
+    #[test]
+    fn a_bundle_of_questions_gets_one_answer_and_its_commands_still_pass() {
+        let ping = packet("/cuebo/system/ping", vec![]);
+        let version = packet("/cuebo/system/version", vec![]);
+        let play = packet("/cuebo/transport/play", vec![]);
+        let mut bundle = b"#bundle\0".to_vec();
+        bundle.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 1]);
+        for element in [&ping, &play, &ping, &version] {
+            bundle.extend_from_slice(&(element.len() as u32).to_be_bytes());
+            bundle.extend_from_slice(element);
+        }
+        let mut inbox = Inbox::new(vec![], nobody());
+        let commands = handle(&mut inbox, &bundle, from([10, 0, 0, 1]));
+        assert_eq!(commands.len(), 1);
+        assert_eq!(inbox.replies.len(), 1);
+        assert_eq!(inbox.replies[0].address, "/cuebo/system/pong");
+        assert_eq!((inbox.received, inbox.dropped), (4, 2));
+        // The next packet is asked anew.
+        handle(&mut inbox, &version, from([10, 0, 0, 1]));
+        assert_eq!(inbox.replies.len(), 2);
     }
 
     #[test]
