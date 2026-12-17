@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use symphonia::core::codecs::audio::AudioDecoderOptions;
 use symphonia::core::errors::Error;
 use symphonia::core::formats::probe::Hint;
-use symphonia::core::formats::{FormatOptions, TrackType};
+use symphonia::core::formats::{FormatOptions, FormatReader, TrackType};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 
@@ -24,6 +24,7 @@ pub enum MediaError {
     Unsupported(String),
     Decode(String),
     Cancelled,
+    CacheDiskFull,
 }
 
 impl fmt::Display for MediaError {
@@ -33,6 +34,7 @@ impl fmt::Display for MediaError {
             | MediaError::Unsupported(reason)
             | MediaError::Decode(reason) => f.write_str(reason),
             MediaError::Cancelled => f.write_str("cancelled"),
+            MediaError::CacheDiskFull => f.write_str("not enough disk space for the cache"),
         }
     }
 }
@@ -46,22 +48,66 @@ pub fn decode(
     cancel: &AtomicBool,
     sink: &mut dyn FnMut(&[f32], u16, u32),
 ) -> Result<MediaInfo, MediaError> {
+    decode_frames(path, cancel, &mut |block, channels, rate, _| {
+        sink(block, channels, rate)
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Probe {
+    pub sample_rate: u32,
+    pub channels: u16,
+    pub frames: Option<u64>,
+}
+
+/// What the header says, without decoding.
+pub fn probe(path: &Path) -> Result<Probe, MediaError> {
+    let format = open_format(path)?;
+    let track = format
+        .default_track(TrackType::Audio)
+        .ok_or_else(|| MediaError::Unsupported("no audio track".into()))?;
+    let params = track
+        .codec_params
+        .as_ref()
+        .and_then(|params| params.audio())
+        .ok_or_else(|| MediaError::Unsupported("no audio track".into()))?;
+    let unknown = || MediaError::Unsupported("the file does not say its rate or channels".into());
+    Ok(Probe {
+        sample_rate: params.sample_rate.ok_or_else(unknown)?,
+        channels: params.channels.as_ref().ok_or_else(unknown)?.count() as u16,
+        frames: track.num_frames,
+    })
+}
+
+fn open_format(path: &Path) -> Result<Box<dyn FormatReader>, MediaError> {
     let file = File::open(path).map_err(|error| MediaError::Io(error.to_string()))?;
     let stream = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();
     if let Some(extension) = path.extension().and_then(|extension| extension.to_str()) {
         hint.with_extension(extension);
     }
-    let unsupported = |error: Error| MediaError::Unsupported(error.to_string());
-
-    let mut format = symphonia::default::get_probe()
+    symphonia::default::get_probe()
         .probe(
             &hint,
             stream,
             FormatOptions::default(),
             MetadataOptions::default(),
         )
-        .map_err(unsupported)?;
+        .map_err(|error| MediaError::Unsupported(error.to_string()))
+}
+
+/// A block as `decode` gives it, then the length the file's header gives, if any: a guess for a
+/// damaged file.
+pub type FramesSink<'a> = dyn FnMut(&[f32], u16, u32, Option<u64>) + 'a;
+
+/// As `decode`, with the length the header gives.
+pub fn decode_frames(
+    path: &Path,
+    cancel: &AtomicBool,
+    sink: &mut FramesSink<'_>,
+) -> Result<MediaInfo, MediaError> {
+    let unsupported = |error: Error| MediaError::Unsupported(error.to_string());
+    let mut format = open_format(path)?;
     let track = format
         .default_track(TrackType::Audio)
         .ok_or_else(|| MediaError::Unsupported("no audio track".into()))?;
@@ -74,6 +120,7 @@ pub fn decode(
         .make_audio_decoder(params, &AudioDecoderOptions::default())
         .map_err(unsupported)?;
     let track_id = track.id;
+    let expected = track.num_frames;
 
     let mut layout: Option<(u32, u16)> = None;
     let mut frames = 0u64;
@@ -111,7 +158,7 @@ pub fn decode(
         }
         samples.resize(buffer.samples_interleaved(), 0.0);
         buffer.copy_to_slice_interleaved(&mut samples);
-        sink(&samples, block_layout.1, block_layout.0);
+        sink(&samples, block_layout.1, block_layout.0, expected);
         frames += buffer.frames() as u64;
     }
 

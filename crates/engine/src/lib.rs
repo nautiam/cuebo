@@ -13,8 +13,11 @@ mod media;
 mod meter;
 #[doc(hidden)]
 pub mod outputs;
+#[doc(hidden)]
+pub mod pcm_cache;
 mod route;
 mod silent;
+mod stream;
 mod timemap;
 mod units;
 
@@ -42,5 +45,6 @@ pub use outputs::osc::{
     MAX_OSC_DESTINATIONS, MAX_OSC_OFFSET_MS, MAX_OSC_PACKET,
 };
 pub use route::{default_routing, ChannelSource, MAX_CHANNELS};
+pub use stream::{Preparing, StreamConfig};
 pub use timemap::{Anchor, InEffect, Smoother, TimeMap};
 pub use units::{to_engine, to_track};
