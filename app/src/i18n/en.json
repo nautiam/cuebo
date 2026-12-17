@@ -97,6 +97,8 @@
     "noDevice": "No audio device: playing silently",
     "deviceOpen": "Cannot open the audio device: playing silently",
     "deviceLost": "Audio device disconnected: paused",
+    "deviceGonePlaying": "Audio device disconnected: music is silent, timecode runs on",
+    "deviceGoneStopped": "Audio device disconnected: press Play once it is back",
     "ltcLost": "LTC device disconnected",
     "preparing": "Preparing music… {{percent}}%",
     "preparingNext": "Next track: preparing music… {{percent}}%",
@@ -180,7 +182,9 @@
   },
   "tools": {
     "menu": "Tools",
-    "noteOverlay": "Enable Note Overlay"
+    "noteOverlay": "Enable Note Overlay",
+    "openLogFolder": "Open Log Folder",
+    "logFolderFailed": "The log folder could not be opened: {{why}}"
   },
   "about": {
     "menu": "About Cuebo",
@@ -349,6 +353,11 @@
       "device": "Output device",
       "systemDefault": "System default",
       "deviceOption": "{{name}} ({{channels}} ch)",
+      "waiting": {
+        "notConnected": "Not connected · waiting for {{name}}",
+        "failed": "Could not open the device · Cuebo tries again every second",
+        "noDevice": "No audio device · Cuebo opens one when it is plugged in"
+      },
       "notConnected": "{{name}} (not connected)",
       "refresh": "Refresh",
       "inUse": "In use: {{name}}, {{channels}} channels, {{rate}} Hz",

@@ -169,6 +169,7 @@ test("no two actions share a key combination", () => {
     "toggleShowMode",
     "toggleVideoWindow",
     "toggleNoteOverlay",
+    "openLogFolder",
     "saveTemplate",
     "loadTemplate",
     "editAllTracks",

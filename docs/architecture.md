@@ -34,7 +34,7 @@ The design this follows is the spec in
 | Part | Where | What it owns |
 |---|---|---|
 | Interface | `app/src` | Everything on screen, the project while it is open, undo. React 19, TypeScript, Zustand, i18next. |
-| Shell | `app/src-tauri` (crate `cuebo`) | The windows, the 52 commands, the settings file, the macOS menu, the video server. Tauri 2. |
+| Shell | `app/src-tauri` (crate `cuebo`) | The windows, the 53 commands, the settings file, the log, the macOS menu, the video server. Tauri 2. |
 | `cuebo-project` | `crates/project` | The `.cuebo` file: model, rules, reading, writing, finding media. Cue type templates. Backup files and how many are kept. |
 | `cuebo-exchange` | `crates/exchange` | Reading and writing the CSV and TAB tables of import and export: text encodings, the separator, size limits. Knows nothing about cues. |
 | `cuebo-media` | `crates/media` | Decoding audio (Symphonia), reducing it to waveform peaks, reading the samples of one stretch for a deep zoom, finding LTC in a file, and choosing which channels are music. |
@@ -308,6 +308,71 @@ asks the same pure `render_ltc` function for the frame there. When the two clock
 sample or more apart it moves the LTC by whole samples; it never resamples and never changes
 the speed of the music. The callback takes no lock and allocates nothing.
 
+A device that goes away is seen two ways, for every slot: cpal's error callback
+(`DeviceNotAvailable`, `HostUnavailable`, `StreamInvalidated`) and a watchdog on the control
+thread that takes a callback silent for 2 s (`DEVICE_SILENCE`) for a lost device.
+`StreamInvalidated` has its own path (`Health::invalidate`, read with
+`Health::invalidated`). A lost device is looked for again by a thread of its own,
+`cuebo-devices` (`device_watch`):
+
+- It runs only while the engine says a slot is missing its device (slot 1 not connected,
+  failed or with no device, or slot 2 or 3 lost or failed), once a second (`WATCH_EVERY`),
+  or while the LTC input of timecode in has lost its device, and only reads the names of
+  the output devices (and of the input devices), never their configurations, which on ALSA
+  would open each PCM. When there is nothing to look for it sleeps on a condvar. It posts
+  what it finds (`Found`) to the engine's mailbox as `Message::DeviceFound`; dropping the
+  engine stops it.
+- The engine tells it what to look for (`Wanted`) after each change of a slot's state: the
+  name slot 1 waits for while it is `NotConnected` or `Failed`, the names of slots 2 and 3
+  while they are `Lost` or `Failed`, the names open on the other slots (`outputs_in_use`),
+  and `default_output` while slot 1 is on System default with no device. A name is told
+  once; a name that still fails is asked for again, so a device that is listed but does not
+  open is tried once a second.
+- The control thread opens a device only when a name it waits for is there, so the slow part
+  (reading the configuration, building the stream) runs only when there is a device to open.
+  A name matches exactly first; failing that, the same name without the suffix that
+  `unique_names` adds to equal names, when only one device has it and no other slot uses it.
+  A device found for slot 1 but kept until the transport stops counts as in use too, so a
+  twin waiting on slot 2 cannot take it.
+- For System default with no device, the thread reports `Kind::DefaultOutput`: on Windows
+  and macOS when `default_output_device()` gives a device (which opens nothing), on Linux,
+  where ALSA always has a `default`, when the list of output names changes.
+- Slot 1 has a state of its own, `MusicSlotStatus` in `EngineStatus.music_slot`: `Running`,
+  `NotConnected` (the chosen name is not listed), `Failed` (listed, but it will not open) or
+  `NoDevice` (System default and no output device listed). Which of the first three is
+  decided with `DeviceNames::outputs()`, not `list()`. The control thread no longer lists
+  the devices on a beat: `list()` is for Settings and for an open the user asked for.
+- Slot 1 lost (`device_gone`) still goes the old way: `reopen(None)` halts the transport where
+  it was and moves to the silent clock. When the device is found while stopped, it is opened
+  at that position, paused. Found while playing on the silent clock, or while Chase drives,
+  it is held (`held_found`) until the transport stops; a chase about to play opens it
+  first, through `reopen_chosen`.
+- `StreamInvalidated` on slot 1 (a new system default on Windows, a new sample rate) opens
+  the chosen device again at once, without waiting for the watch, also on System default; it
+  halts the transport as `reopen` does. Invalidated again within `WATCH_EVERY`, it is taken
+  as lost instead, so it is opened at most about once a second. Slots 2 and 3 do the same in
+  `ltc_tick`, and `open_ltc` opens by name without listing the devices: "no output device is
+  named" makes the slot `Lost`, any other error `Failed`.
+- With plan 22 T2 (not yet in the code), slot 1 lost while playing will not stop the
+  transport: the position is taken from the time map at that moment, already carried on by
+  the smoother over the system clock, and the engine goes on at that position on the silent
+  clock, playing. When the device is back, its stream is opened first, the position of the
+  silent clock is read just after, and the track is installed there with Play and a fade-in
+  of 5 ms, so that the time it took to open does not shift it. <!-- KH22 -->
+- The settings are never written because of a lost device: the chosen name and its routing
+  stay, and the routing is sent again when the name matches. The shell writes one line to
+  its log (`log::line`: standard error and `cuebo.log`) for each change of state of slot 1 or of an LTC slot, from the pure
+  function `device_log(before, after, ltc_devices)` in `app/src-tauri/src/audio.rs`; the same
+  state again (a `Failed` device tried every second) writes nothing, and a slot switched on
+  with its device missing writes its *not connected* line.
+- The LTC input of timecode in is looked for in the same way (T1c). A source that reports
+  `InputProblem::InputDevice` and has an `input_device()` name puts that name in
+  `Wanted.inputs`; `Found { kind: Input }` makes the control thread call
+  `source.reopen(device)` with the name found, which may be another label for the same
+  device. The LTC source closes its dead stream first, opens the device on its channel
+  again, and keeps the new label. One that still fails is asked for again, so it is tried
+  once a second. A source on the default input has no name and is not looked for.
+
 An A–B loop belongs to one track and is held by the engine in that track's samples
 (`Engine::set_loop`). The core goes back from B to A on the sample, inside the callback and
 with no fade; each jump is a new generation, so the LTC starts again at the first frame edge
@@ -548,7 +613,7 @@ untrusted input.
   start-up, so the shell adds exactly `http://127.0.0.1:<port>` to the policy then; the file
   itself has `media-src 'self'`.
 - **Few permissions.** Each command is declared in `src-tauri/build.rs`, so a window may call
-  only those its capability lists. Besides 50 of Cuebo's 52 commands, the main window may
+  only those its capability lists. Besides 51 of Cuebo's 53 commands, the main window may
   listen to events, set its title, close itself, and show the open and save dialogs
   (`src-tauri/capabilities/default.json`). It has no file-system, shell or network
   permission: every file access goes through a command with a fixed purpose.

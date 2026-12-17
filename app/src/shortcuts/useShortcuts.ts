@@ -20,6 +20,7 @@ export const MENU_ACTIONS: Readonly<Record<string, Action>> = {
   copyTypeVisibilityToAllTracks: "copyTypeVisibilityToAllTracks",
   toggleNoteOverlay: "toggleNoteOverlay",
   toggleLineUp: "toggleLineUp",
+  openLogFolder: "openLogFolder",
   toggleVideoWindow: "toggleVideoWindow",
 };
 
@@ -90,7 +91,7 @@ export function useShortcuts(): void {
         const action = MENU_ACTIONS[id];
         // As a key would: a dialog keeps the window to itself.
         if (action && !document.querySelector('[aria-modal="true"]')) {
-          runAction(action, { transport, lifecycle });
+          runAction(action, { transport, lifecycle, backend });
         }
       }),
     [backend, transport, lifecycle],
@@ -107,7 +108,7 @@ export function useShortcuts(): void {
       event.preventDefault();
       spaceTaken = event.key === " ";
       if (event.repeat && !allowsRepeat(action)) return;
-      runAction(action, { transport, lifecycle });
+      runAction(action, { transport, lifecycle, backend });
     };
     // Some engines press a focused button on the release of Space, not on the press.
     const onKeyUp = (event: KeyboardEvent) => {
@@ -120,5 +121,5 @@ export function useShortcuts(): void {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
     };
-  }, [transport, lifecycle]);
+  }, [transport, lifecycle, backend]);
 }

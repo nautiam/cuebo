@@ -42,7 +42,8 @@ Còn sớm, chưa dùng cho show được. Ứng dụng chưa có bản phát h�
 | Giao diện: bảng màu tối với màu nhấn đỏ cam, font đi kèm app, icon app, **Công cụ > Giới thiệu Cuebo** | Dùng được; icon chưa kiểm trong bộ cài thật |
 | Tiếng của hai khe phụ của track | Đã có trong mã; chưa thử trên máy thật |
 | Phát nhạc ra khe thiết bị 2 và 3 | Đang làm |
-| Tự mở lại thiết bị âm thanh bị mất khi được cắm lại | Đang làm |
+| Tự mở lại thiết bị âm thanh bị mất khi được cắm lại: với khe 1, phát dừng và thiết bị được mở lại ở chỗ đã dừng, không tự phát tiếp; các khe LTC và đầu vào LTC cũng tự mở lại | Đã có trong mã; chưa thử trên máy Windows và Mac thật |
+| Kim phát, timecode và cue chạy tiếp khi mất thiết bị của khe 1, và nhạc vào lại đúng chỗ | Đang làm |
 
 Việc sắp làm nằm ở [lộ trình](docs/roadmap.md).
 

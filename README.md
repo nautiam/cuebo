@@ -42,7 +42,8 @@ Early, and not ready for a show. The app has no release yet; test builds come fr
 | The look: a dark palette with an orange-red accent, bundled fonts, the app icon, **Tools > About Cuebo** | Works; the icons not yet checked in real installers |
 | Sound from the two extra slots of a track | In the code; not yet tried on real hardware |
 | Music on device slots 2 and 3 | In progress |
-| A lost audio device opened again by itself when it is plugged back in | In progress |
+| A lost audio device opened again by itself when it is plugged back in: on slot 1, playback stops and the device opens again where it stopped, without playing on; the LTC slots and the LTC input open again too | In the code; not yet tried on real Windows and Mac hardware |
+| The playhead, timecode and cues running on while the device of slot 1 is lost, and the music coming back at the right place | In progress |
 
 What comes next is in the [roadmap](docs/roadmap.md).
 

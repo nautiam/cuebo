@@ -30,6 +30,7 @@ import {
   type MediaStatus,
   type MenuCheck,
   type MenuKey,
+  type MusicSlotStatus,
   type NetworkInterface,
   type OpenedProject,
   type OscCommand,
@@ -585,6 +586,12 @@ export class MemoryBackend implements Backend {
     for (const handler of [...this.menuHandlers]) handler(id);
   }
 
+  /** How many times the log folder was asked for. */
+  logFolderOpens = 0;
+  async openLogFolder(): Promise<void> {
+    this.logFolderOpens += 1;
+  }
+
   onCloseRequested(handler: () => Promise<boolean>): () => void {
     this.closeHandlers.add(handler);
     return () => this.closeHandlers.delete(handler);
@@ -696,6 +703,12 @@ export class MemoryAudio implements AudioPort {
       lastChannels: patch.lastChannels === undefined ? before.lastChannels : patch.lastChannels,
     };
     this.setStatus({ ltcSlots: slots });
+  }
+
+  /** What the engine says about slot 1's device; running until told otherwise. */
+  setMusicSlot(patch: Partial<MusicSlotStatus>): void {
+    const before = this.current.musicSlot ?? { state: "running", wanted: null, lastChannels: null };
+    this.setStatus({ musicSlot: { ...before, ...patch } });
   }
 
   /** What the engine says about the incoming timecode. */
