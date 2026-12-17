@@ -1751,9 +1751,20 @@ impl Control {
         let kept = self.hold();
         let on_device = matches!(self.output, Some(Output::Device(_)));
         let mut opened = None;
+        let mut freed = Vec::new();
         if let Some(name) = &target {
             if on_device {
                 self.close_output();
+            }
+            // A device holds one stream: an LTC slot on it must let go before the music opens it.
+            if let Some(name) = name {
+                for (index, slot) in self.ltc_slots.iter_mut().enumerate() {
+                    if slot.out.is_some() && slot.wanted.as_ref().is_some_and(|w| &w.device == name)
+                    {
+                        slot.out = None;
+                        freed.push(index);
+                    }
+                }
             }
             let mut made = None;
             let make = &mut |rate: u32, channels: usize| {
@@ -1782,6 +1793,10 @@ impl Control {
                 self.start_silent(kept);
             }
             None => {}
+        }
+        // Already reopened by install when the music moved; otherwise back on their device.
+        for index in freed {
+            self.open_ltc(index);
         }
         self.publish_status();
     }
