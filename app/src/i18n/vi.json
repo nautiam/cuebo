@@ -773,6 +773,8 @@
     "sendsTo": "Dự án này gửi OSC tới {{names}}",
     "cueNotFound": "Không có cue {{cue}} trên track này",
     "trackNotFound": "Không có track {{track}}",
+    "saveNoFile": "Không lưu qua OSC: dự án chưa có file",
+    "saveBusy": "Không lưu qua OSC: đang lưu dở",
     "removeButton": "Xóa"
   },
   "loop": {

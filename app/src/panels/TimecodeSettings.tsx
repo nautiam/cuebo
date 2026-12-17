@@ -10,6 +10,7 @@ import {
 import { useServices } from "../services";
 import { updateSection, updateSettings, useSettings } from "../settings/store";
 import { useEngineStatus } from "../transport/engineStatus";
+import { currentVolumeDb } from "../transport/volume";
 import { IntField } from "./IntField";
 import { samePort, TimecodeInGroup } from "./TimecodeInSettings";
 import "./settings.css";
@@ -112,7 +113,7 @@ function LtcGroup({ off }: { off: boolean }) {
   const levelDb = dragging ?? ltc.levelDb;
   const tell = (ltcLevelDb: number, ltcMuted: boolean) =>
     audio?.setLevels({
-      volumeDb: useSettings.getState().settings.audioOutput.volumeDb,
+      volumeDb: currentVolumeDb(),
       ltcLevelDb,
       ltcMuted,
     });

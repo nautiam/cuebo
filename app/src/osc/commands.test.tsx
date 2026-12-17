@@ -1,13 +1,15 @@
-import { act, waitFor } from "@testing-library/react";
-import { beforeEach, expect, test, vi } from "vitest";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MemoryAudio, MemoryBackend } from "../backend/memory";
 import type { ProjectDocument } from "../backend/port";
 import { useDocument } from "../document/store";
 import { useSession } from "../project/session";
+import { useSettings } from "../settings/store";
 import { resetShowMode, setShowMode } from "../show/showMode";
 import { openApp, sampleProject } from "../test/app";
 import { cueOf } from "../test/cues";
 import { createMockTransport } from "../transport/mock";
+import { SAVE_VOLUME_AFTER_MS, useLiveVolume } from "../transport/volume";
 
 class OscBackend extends MemoryBackend {
   override readonly audio: MemoryAudio = new MemoryAudio();
@@ -22,6 +24,10 @@ class FakeResizeObserver {
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", FakeResizeObserver);
   resetShowMode();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 function project(): ProjectDocument {
@@ -234,4 +240,106 @@ test("with no project open the commands wait", async () => {
   act(() => useSession.setState({ screen: "start" }));
   send({ command: "play" });
   expect(transport.getState().status).not.toBe("playing");
+});
+
+const savedVolume = () => useSettings.getState().settings.audioOutput.volumeDb;
+const overlay = () => useSettings.getState().settings.video.notesOverlay.enabled;
+const engineVolume = (backend: OscBackend) => {
+  const [, levels] = backend.audio.sent.filter(([name]) => name === "levels").at(-1) ?? [];
+  return (levels as { volumeDb: number } | undefined)?.volumeDb;
+};
+
+test("volumeSet and volumeAdjust move OUT, which shows a fraction, in Show Mode too", async () => {
+  const { backend, send } = await open();
+  await act(() => setShowMode(true));
+  vi.useFakeTimers();
+  send({ command: "volumeSet", value: 128 });
+  expect(engineVolume(backend)).toBeCloseTo(-29.88, 2);
+  expect(screen.getByText("-29.9 dB")).toBeTruthy();
+  send({ command: "volumeAdjust", value: 127 });
+  expect(engineVolume(backend)).toBe(0);
+  expect(screen.getByText("0 dB")).toBeTruthy();
+  send({ command: "volumeSet", value: 0 });
+  expect(screen.getByText("Off")).toBeTruthy();
+  expect(savedVolume()).toBe(0);
+  act(() => vi.advanceTimersByTime(SAVE_VOLUME_AFTER_MS));
+  expect(savedVolume()).toBe(-60);
+  send({ command: "volumeSet" });
+  send({ command: "volumeAdjust", value: Number.NaN });
+  expect(engineVolume(backend)).toBe(-60);
+});
+
+test("the slider and OSC share OUT: the last one wins and the file gets what the engine has", async () => {
+  const { backend, send } = await open();
+  vi.useFakeTimers();
+  const slider = screen.getByLabelText("Music volume");
+  fireEvent.change(slider, { target: { value: "-10" } });
+  send({ command: "volumeSet", value: 128 });
+  fireEvent.pointerUp(slider);
+  expect(savedVolume()).toBe(engineVolume(backend));
+  expect(savedVolume()).toBeCloseTo(-29.88, 2);
+  send({ command: "volumeSet", value: 255 });
+  fireEvent.change(slider, { target: { value: "-20" } });
+  expect(engineVolume(backend)).toBe(-20);
+  act(() => vi.advanceTimersByTime(SAVE_VOLUME_AFTER_MS));
+  fireEvent.pointerUp(slider);
+  expect(savedVolume()).toBe(-20);
+  expect(useLiveVolume.getState().db).toBeNull();
+});
+
+test("labelShow and labelHide switch the Notes Overlay", async () => {
+  const { send } = await open();
+  expect(overlay()).toBe(false);
+  send({ command: "labelShow" });
+  expect(overlay()).toBe(true);
+  send({ command: "labelShow" });
+  expect(overlay()).toBe(true);
+  send({ command: "labelHide" });
+  expect(overlay()).toBe(false);
+});
+
+test("projectSave saves to the project's file, in Show Mode too, without asking", async () => {
+  const { backend, send } = await open();
+  await act(() => setShowMode(true));
+  const save = vi.spyOn(backend, "saveProject");
+  const ask = vi.spyOn(backend, "pickProjectSavePath");
+  await act(async () => send({ command: "projectSave" }));
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(save.mock.calls[0]?.[0]).toBe("/shows/a.cuebo");
+  expect(ask).not.toHaveBeenCalled();
+});
+
+test("projectSave with no file, as for a backup just opened, writes nothing and says so", async () => {
+  const { backend, send } = await open();
+  act(() => useSession.setState({ path: null, backupOf: "a 2026-12-17" }));
+  const save = vi.spyOn(backend, "saveProject");
+  const ask = vi.spyOn(backend, "pickProjectSavePath");
+  send({ command: "projectSave" });
+  expect(save).not.toHaveBeenCalled();
+  expect(ask).not.toHaveBeenCalled();
+  expect(notice()).toMatchObject({ key: "osc.saveNoFile" });
+});
+
+test("projectSave while a save is being written writes nothing more and says so", async () => {
+  const { backend, services, send } = await open();
+  let finish = () => {};
+  const save = vi.spyOn(backend, "saveProject").mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  let first: Promise<boolean> | undefined;
+  act(() => {
+    first = services.lifecycle.save();
+  });
+  send({ command: "projectSave" });
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(notice()).toMatchObject({ key: "osc.saveBusy" });
+  await act(async () => {
+    finish();
+    await first;
+  });
+  await act(async () => send({ command: "projectSave" }));
+  expect(save).toHaveBeenCalledTimes(2);
 });

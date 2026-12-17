@@ -773,6 +773,8 @@
     "sendsTo": "This project sends OSC to {{names}}",
     "cueNotFound": "No cue {{cue}} on this track",
     "trackNotFound": "No track {{track}}",
+    "saveNoFile": "Not saved over OSC: the project has no file yet",
+    "saveBusy": "Not saved over OSC: a save is under way",
     "removeButton": "Remove"
   },
   "loop": {
