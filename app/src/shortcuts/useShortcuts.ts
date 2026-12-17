@@ -11,6 +11,7 @@ export const MENU_ACTIONS: Readonly<Record<string, Action>> = {
   editAllTracks: "editAllTracks",
   togglePerTrackVisibility: "togglePerTrackVisibility",
   resetToUsedTypes: "resetToUsedTypes",
+  copyTypeVisibilityToAllTracks: "copyTypeVisibilityToAllTracks",
 };
 
 export function useShortcuts(): void {

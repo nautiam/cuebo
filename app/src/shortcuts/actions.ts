@@ -176,6 +176,7 @@ const EDITING: ReadonlySet<Action> = new Set<Action>([
   "editAllTracks",
   "togglePerTrackVisibility",
   "resetToUsedTypes",
+  "copyTypeVisibilityToAllTracks",
   "importCues",
   "undo",
   "redo",
@@ -337,6 +338,10 @@ export function runAction(action: Action, reach: Reach): void {
       break;
     case "resetToUsedTypes":
       document.resetToUsedTypes();
+      break;
+    case "copyTypeVisibilityToAllTracks":
+      if (document.selectedTrackId)
+        document.copyTypeVisibilityToAllTracks(document.selectedTrackId);
       break;
     case "save":
       void lifecycle.save();

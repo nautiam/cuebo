@@ -18,6 +18,7 @@
     "edit": "Sửa loại cue…",
     "perTrack": "Ẩn/hiện loại cue theo từng track",
     "resetToUsed": "Chỉ hiện các loại cue đang dùng",
+    "copyToAll": "Chép ẩn/hiện loại cue sang mọi track",
     "leaveSolo": "Thoát solo",
     "leaveSoloHint": "Thoát solo. Alt-bấm: bỏ hết lựa chọn mà vẫn ở solo.",
     "locked": "Khóa",

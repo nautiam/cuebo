@@ -130,6 +130,7 @@ test("no two actions share a key combination", () => {
     "editAllTracks",
     "togglePerTrackVisibility",
     "resetToUsedTypes",
+    "copyTypeVisibilityToAllTracks",
   ]);
 });
 

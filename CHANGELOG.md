@@ -13,9 +13,10 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - **⋯ › Edit All Tracks…** in the project menu opens the track dialog on the first track, to
   go through them all with **Next Track**. It has no key, and is off with no track and in
   Show Mode.
-- On macOS a **Track** menu has **Edit All Tracks…**, **Cue Type Visibility Per Track** and
-  **Reset Type Visibility to Used Types**. Its items have no tick; they do nothing while there
-  is no track, while Show Mode is on, or while a dialog is open.
+- On macOS a **Track** menu has **Edit All Tracks…**, **Cue Type Visibility Per Track**,
+  **Reset Type Visibility to Used Types** and **Copy Type Visibility to All Tracks**. Its items
+  have no tick; they do nothing while there is no track, while Show Mode is on, or while a
+  dialog is open.
 
 **Cue types shown or hidden per track** (2026-12-17)
 
@@ -25,13 +26,15 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - **Reset Type Visibility to Used Types** sets the list again: each track shows the types it
   has cues of and hides the others (for the whole project: the types some track uses show,
   the others are hidden), as one undo step.
+- **Copy Type Visibility to All Tracks**, under it in the same menu, makes every track hide
+  and show what the selected track does, as one undo step. It is off for the whole project
+  and with no track selected, has no key, and is in the macOS **Track** menu too.
 - The number keys 1 to 0, the cue list, paste and import follow the types shown on the
   selected (or target) track, and a cue of a type hidden on its track sends no OSC. When the
   export dialog opens, a type is ticked when it shows on at least one of the ticked tracks.
 - Project file version 7: `cueTypeVisibility` and each track's `hiddenCueTypes`. Older files
   still open; an older Cuebo refuses a version 7 file.
-- Show Mode locks both menu items. There is no command yet to copy what is shown from one
-  track to another.
+- Show Mode locks the three menu items.
 
 **Media Line-Up** (2026-12-17)
 

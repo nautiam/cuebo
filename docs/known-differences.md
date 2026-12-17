@@ -63,6 +63,7 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Switching to the whole project | a type is hidden when it was hidden on every track |
 | A new track (per track) | hides what the selected track hides; with no track selected, every type shows. A new cue type shows on every track |
 | Reset Type Visibility to Used Types | sets the whole list again: per track, each track shows the types it has cues of and hides the others; for the whole project, the types some track has cues of show and the others are hidden; one undo step |
+| Copy Type Visibility to All Tracks | per track only, from the selected track: every track hides and shows what it does; one undo step, no key |
 | Deleting a cue type | deletes its cues too, after asking with their count; a locked type must be unlocked first |
 | A second cue of the same type on the same frame | selects the cue already there instead |
 | Dropping a cue in the pre-roll | the cue goes on the first frame of the music |
@@ -225,7 +226,6 @@ chose.
 - Media Line-Up has no balance of the sound between the slots: it only moves the videos,
   which are silent.
 - No NDI: video goes to a screen of the computer, through the video window, and nowhere else.
-- No command copies which cue types are shown from one track to the others.
 - No XML import, and no export to grandMA, Eos, Hog 4 or Avolites.
 - The macOS menu has no items for the new cue commands (import, export, templates), nor for **Tools > Enable Note Overlay**, **Tools > Media Line-Up** and **Window > Video Window**; they are in the project menu, in the buttons at the top of the track list, and on their keys.
 - The window cannot be made narrower than 1024 × 640.
