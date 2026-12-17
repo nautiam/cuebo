@@ -16,6 +16,30 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   2^20 frames at a time, and drawn only if they match the waveform already read; until then,
   or when they do not match, the waveform looks as before.
 
+**Long tracks** (2026-12-17)
+
+- A track can be up to 4 hours long; a longer one is refused. A track longer than 90 minutes
+  is read once into a cache on disk (*Preparing music… 42%*, **Play** greyed out until it is
+  ready), and plays from there with little memory. It is read again only when its file, its
+  LTC channels or the device's sample rate changes, or when a reading was cut short. A long
+  next track is read while this one plays; if it is not ready at the change, Cuebo waits
+  there before it plays.
+- **Settings > Audio Output > Long tracks**: **Cache limit (GB)**, 20 at first, from 1 to
+  1024, applied at once; the files used least recently go first, never those of the loaded
+  track and the next one. **Clear cache** empties the rest.
+- When the disk cannot keep up, or a part of the cache cannot be read, the music is silent
+  for a moment while the timecode runs on, and the bottom bar says *Music dropped out: the
+  disk could not keep up* until 5 seconds after the last dropout. A cache that cannot be read
+  three times in a row, or a full disk, gives *Cannot play this track's audio file*, with
+  the reason when you point at it; the first goes by itself once the cache reads again.
+- *Some old music caches could not be removed: the cache may be over its limit* says that
+  files of the cache are held by another program or forbidden, or that the cache folder could
+  not be read; the music still plays, and **Clear cache** tries again.
+- A WAV file larger than 4 GB (RF64) cannot be read yet: use FLAC.
+- A file that does not give its length (some MP3, FLAC, Ogg or AAC files) plays from memory
+  only, up to 90 minutes; a longer one is refused with *the file does not give its length
+  and is longer than 90 minutes: save it again as FLAC*.
+
 **OSC volume, label, system, save and status** (2026-12-17)
 
 - New commands: `/cuebo/volume/set` and `/cuebo/volume/adjust` (0 to 255, even in dB: 0 is
