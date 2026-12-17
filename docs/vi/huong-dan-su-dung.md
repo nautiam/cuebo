@@ -526,10 +526,15 @@ Track dài hơn được đọc một lần vào cache trên đĩa, rồi phát 
   [File có LTC ghi sẵn](#file-có-ltc-ghi-sẵn)), hay khi thiết bị âm thanh chạy ở tần số mẫu
   khác.
 - **Track kế.** Track kế dài được đọc vào cache ngay khi track này nạp xong, chậm hơn khi
-  track này đang phát, và thanh dưới không hiện tiến độ của nó. Nếu nó chưa xong khi track
-  này hết, Cuebo chuyển sang nó rồi chờ, với *Đang chuẩn bị nhạc… n%*, rồi mới phát. Chọn
-  track khác, hay đổi track kế, làm việc đọc đó bắt đầu lại. Trước show, hãy chọn lần lượt
-  từng track dài và chờ tới khi xong.
+  track này đang phát. Tới lúc chuyển, thanh transport ghi *Track kế: đang chuẩn bị nhạc…
+  42%*. Nếu nó chưa xong khi track này hết, Cuebo chuyển sang nó và chờ tới khi cache xong rồi
+  mới phát. Trong lúc chờ, nút hiện **Tạm dừng**: bấm Tạm dừng (hay Dừng) thì huỷ việc chờ, và
+  track không tự phát nữa. Một lần Phát hay Go bấm lúc track còn đang chuẩn bị cũng vậy.
+- **Track kế đọc dở.** Nếu bạn nạp ngay track kế đó, hay nạp một track khác, việc đọc của nó
+  vẫn chạy tiếp trong nền; mỗi lúc chỉ có một việc đọc như vậy. Nạp lại track đó, hay đặt nó
+  làm track kế lại, thì tiến độ đi tiếp chứ không về 0 %. Đặt track kế là một file khác, không
+  còn track kế, đổi tần số mẫu hay thoát Cuebo thì việc đọc nền bị huỷ. Trước show, hãy chọn lần
+  lượt từng track dài và chờ tới khi xong.
 - **Ở đâu.** Cache là thư mục `pcm-cache` trong thư mục dữ liệu của Cuebo
   (`%APPDATA%\io.github.nautiam.cuebo\` trên Windows,
   `~/Library/Application Support/io.github.nautiam.cuebo/` trên macOS,
@@ -543,7 +548,8 @@ Track dài hơn được đọc một lần vào cache trên đĩa, rồi phát 
   mút gần nhất. Đổi là có tác dụng ngay. Khi cache vượt giới hạn, file lâu chưa dùng nhất bị
   xoá trước; track đang nạp và track kế luôn được giữ lại. Một track lớn hơn giới hạn vẫn
   được đọc vào cache và phát được, và khi đó cache vượt giới hạn.
-- **Xoá cache** xoá mọi file trong cache, trừ file của track đang nạp và track kế. Rồi nó
+- **Xoá cache** xoá mọi file trong cache, trừ file của track đang nạp và track kế, và cả các
+  file ghi dở mà một lần chạy Cuebo bị thoát giữa lúc đọc để lại, dù cũ hay mới. Rồi nó
   ghi *Đã xoá 5,2 GB khỏi cache.*, *Cache đã trống sẵn.*, hoặc *Không xoá được cache.*, kèm
   số file không xoá được.
 
@@ -1211,8 +1217,9 @@ offset hoặc vị trí trong danh sách), thay đổi có hiệu lực ngay.
 
 Bộ nhớ chỉ giữ hai track: track đang phát và track sau nó. Track dài hơn 90 phút thì phát từ
 cache trên đĩa (xem [Track dài](#track-dài)). Track kế dài chưa có trong cache được đọc trong
-lúc track này phát; nếu nó chưa xong lúc chuyển, Cuebo chuyển sang nó rồi chờ (*Đang chuẩn bị
-nhạc…*) mới phát.
+lúc track này phát, và thanh dưới ghi *Track kế: đang chuẩn bị nhạc… n%*; nếu nó chưa xong
+lúc chuyển, Cuebo chuyển sang nó và chờ tới khi xong rồi mới phát, và **Tạm dừng** huỷ việc
+chờ đó (xem [Track dài](#track-dài)).
 
 ### Show Mode
 

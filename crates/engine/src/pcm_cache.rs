@@ -225,7 +225,7 @@ pub struct Build<'a> {
     pub cancel: &'a AtomicBool,
     /// Something plays: keep to `write_bytes_per_second`.
     pub throttled: &'a AtomicBool,
-    pub progress: &'a mut dyn FnMut(f32),
+    pub progress: &'a mut (dyn FnMut(f32) + Send),
 }
 
 /// Decodes the source of `key` into its cache, and opens it.
