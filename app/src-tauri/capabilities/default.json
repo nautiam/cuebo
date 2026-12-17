@@ -43,6 +43,7 @@
     "allow-engine-set-tracks",
     "allow-engine-set-loop",
     "allow-engine-clear-cache",
+    "allow-engine-set-slot-mix",
     "allow-meter-watch",
     "allow-audio-export",
     "allow-audio-export-cancel",

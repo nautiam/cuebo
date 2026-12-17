@@ -229,6 +229,8 @@ mod tests {
                 frame_rate: "25".into(),
                 offset_frames: 90_000,
                 ltc_channels: vec![],
+                main_gain_db: 0.0,
+                aux: [None, None],
             },
             layout: AudioExportLayout::Left,
             ltc_level_dbfs: -18.0,

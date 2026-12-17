@@ -192,8 +192,7 @@ const engine: AudioPort = {
   onMeters: (handler) =>
     subscribe<{ slots: SlotLevels[] }>("meter://levels", ({ slots }) => handler(slots)),
   clearCache: () => call<number>("engine_clear_cache", {}),
-  // The shell command comes with plan 18 task 3.
-  setSlotMix: async () => {},
+  setSlotMix: (mix) => call<void>("engine_set_slot_mix", { mix }),
 };
 
 const projectFilter = () => [{ name: i18n.t("dialogs.projectFilter"), extensions: ["cuebo"] }];
