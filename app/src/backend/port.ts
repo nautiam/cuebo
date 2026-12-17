@@ -11,7 +11,13 @@ export interface MediaRef {
   offsetSeconds: number;
   /** Always false in `main`. */
   hidden: boolean;
+  /** From MIN_SLOT_GAIN_DB (silent) to 0. */
+  gainDb: number;
+  /** Always false in `main`. */
+  muted: boolean;
 }
+
+export const MIN_SLOT_GAIN_DB = -60;
 
 export interface Track {
   id: string;
