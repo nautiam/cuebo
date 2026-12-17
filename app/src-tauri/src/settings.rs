@@ -31,7 +31,6 @@ const MAX_NAME_CHARS: usize = 256;
 const MAX_ADDRESS_CHARS: usize = 64;
 pub const MAX_OSC_DESTINATIONS: usize = 5;
 const MAX_OSC_NAME_CHARS: usize = 64;
-const MAX_OSC_HOST_CHARS: usize = 253;
 const MAX_OSC_OFFSET_MS: i32 = 250;
 const MAX_OSC_ALLOWED: usize = 32;
 pub const DEFAULT_OSC_LISTEN_PORT: u16 = 8000;
@@ -446,9 +445,17 @@ fn valid_destination(destination: &OscDestination) -> bool {
     let host = destination.host.trim();
     !name.is_empty()
         && name.chars().count() <= MAX_OSC_NAME_CHARS
-        && !host.is_empty()
-        && host.chars().count() <= MAX_OSC_HOST_CHARS
+        && destination_address(host).is_some()
         && destination.port != 0
+}
+
+/// The address a destination's host names: an IPv4 address, or `localhost`.
+pub fn destination_address(host: &str) -> Option<Ipv4Addr> {
+    let host = host.trim();
+    if host.eq_ignore_ascii_case("localhost") {
+        return Some(Ipv4Addr::LOCALHOST);
+    }
+    host.parse().ok()
 }
 
 /// Whether a destination would send to the port Cuebo listens on, on this computer.
@@ -1423,6 +1430,21 @@ mod tests {
         let (loaded, _dir) = load_text(&serde_json::to_string(&settings).unwrap());
         let names: Vec<_> = loaded.osc.destinations.iter().map(|d| &d.name).collect();
         assert_eq!(names, ["d0", "d1", "d2", "d3", "d4"]);
+    }
+
+    #[test]
+    fn a_destination_host_is_an_ipv4_address_or_localhost() {
+        let (settings, _dir) = load_text(
+            r#"{ "osc": { "destinations": [
+                { "name": "Here", "host": " localhost ", "port": 9000 },
+                { "name": "Name", "host": "qlab.local", "port": 9000 },
+                { "name": "Six", "host": "::1", "port": 9000 },
+                { "name": "Lan", "host": "192.168.1.20", "port": 9000 }] } }"#,
+        );
+        let names: Vec<_> = settings.osc.destinations.iter().map(|d| &d.name).collect();
+        assert_eq!(names, ["Here", "Lan"]);
+        assert_eq!(destination_address("LocalHost"), Some(Ipv4Addr::LOCALHOST));
+        assert_eq!(destination_address("300.1.1.1"), None);
     }
 
     #[test]

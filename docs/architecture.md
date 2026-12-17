@@ -220,12 +220,18 @@ file holds the cases of the names in braces, which only the interface replaces
 The interface owns the cues, so it works out what each track sends (`app/src/osc/events.ts`):
 a list of a sample and a text for each cue that has a message. It sends the list of the loaded
 track and of the next one to the engine with `osc_set_events(trackId, events)` whenever the
-cues, the types or the loading change (`app/src/osc/sync.ts`). The engine does not know
-cues. It is to read each text with `parse_cell` and send the packet when the audio side has
-reached that sample, following the same time map as the timecode outputs. That part, and the
-command, are not built yet.
+cues, the types or the loading change (`app/src/osc/sync.ts`). The shell
+(`src-tauri/src/audio.rs`) reads each text with `parse_cell`, picks its destination (a
+`[name]` wins over the place the interface gave), encodes it, and counts the cells it refuses.
+It keeps the texts, so that new destinations in the settings send them again with their new
+places. The engine does not know cues: it gets a sample, a destination and the bytes of each
+message (`crates/engine/src/outputs/osc.rs`). Its sender follows the same time map as the
+timecode outputs and sends each message as one datagram when the audio side reaches its
+sample, moved by its destination's offset. A jump over a cue does not send it, and a jump back
+under half a second sends nothing again. The time map keeps where each break began, so a cue
+just after a Play or a seek is not taken for one that was jumped over.
 
-OSC in is to be the shell's, and is not built yet: a UDP socket on the interface and port of the settings, read into a
+OSC in is the shell's (`src-tauri/src/osc_in.rs`): a UDP socket on the interface and port of the settings, read into a
 buffer of 1024 bytes. A command that passes the checks leaves the shell as the event
 `osc://command` (`app/src/osc/commands.ts` listens), and the interface runs it as it runs a
 key, with its own sequence numbers. The engine takes no transport command from the network.
@@ -281,13 +287,14 @@ untrusted input.
 - **Imported files are bounded.** A table over 8 MB or 50,000 rows, or one that is not
   text, is refused before it reaches the page; a template is read up to 1 MB and 200
   types.
-- **OSC listens only when asked** (plan 11; the shell part is not built yet). Listening is off at first, and then it is on 127.0.0.1,
+- **OSC listens only when asked.** Listening is off at first, and then it is on 127.0.0.1,
   this computer only. Reaching it from another computer takes a network interface chosen in
   Settings, and Allowed senders can narrow that to some addresses. Packets are read in a buffer
   of 1024 bytes with the limits of the `cuebo-osc` crate, at most 50 commands a second from one
   address are taken, and a packet that the checks refuse is dropped and counted. A destination
-  cannot be the address and port that Cuebo listens on, and a packet that comes from the
-  socket Cuebo sends from is dropped, so that it cannot hear itself. No command edits the
+  cannot be the address and port that Cuebo listens on, and a packet from one of the
+  sockets Cuebo sends from is dropped, so that it cannot hear itself. A socket bound to no
+  interface is known by its port and an address of this computer. No command edits the
   project, turns Show Mode on or off, or changes a setting.
 - **A project cannot choose where OSC goes.** A cue holds only the text of a message. The
   destinations are in the settings of the computer, Send OSC is off at first, and opening a
@@ -303,6 +310,5 @@ untrusted input.
 | Audio engine and timecode output | A Rust engine behind the `Transport` port, using the `timecode` crate. The hardware probe exists to prove the audio library first; see [tc-probe.md](tc-probe.md). |
 | Export to lighting consoles, XML import | Phase 2; new formats beside `cuebo-exchange`. |
 | Receiving timecode | Phase 3, plan 10. |
-| OSC | Phase 3, plan 11: the crate and the interface are in; sending from the engine and listening in the shell are not yet. |
 
 The order is in the [roadmap](roadmap.md).

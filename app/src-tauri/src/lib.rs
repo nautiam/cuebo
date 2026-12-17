@@ -44,6 +44,7 @@ pub fn run() {
             audio::audio_devices,
             audio::midi_ports,
             audio::network_interfaces,
+            audio::osc_set_events,
             audio::engine_status,
             audio::engine_levels,
             audio::transport_load,

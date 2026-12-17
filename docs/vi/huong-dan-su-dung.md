@@ -474,11 +474,6 @@ khi đang phát nhạc. Mất tín hiệu thì Cuebo chạy đà rồi dừng, v
 
 ## OSC: thông điệp từ cue và lệnh từ máy khác
 
-> **Chưa đủ trong ứng dụng.** Giao diện cho OSC đã có: hai cột, thông điệp của loại cue, mục
-> Cài đặt > OSC, nút Tắt OSC và các lệnh. Việc gửi thông điệp và nghe lệnh cần phần lõi và
-> phần vỏ của kế hoạch 11, chưa có trong các bản dựng thử. Cho tới lúc đó, chưa có gì đi
-> ra và chưa nghe được gì.
-
 OSC là một thông điệp ngắn gửi qua mạng tới một chương trình hay một bàn: QLab, bàn ánh
 sáng, máy chiếu. Một cue có thể gửi một thông điệp khi nhạc tới đó. Máy khác cũng có thể gửi
 lệnh cho Cuebo, như Phát hay Tới cue 12.

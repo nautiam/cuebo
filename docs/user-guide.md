@@ -494,11 +494,6 @@ stops; it does not look for another source.
 
 ## OSC: messages from the cues, and commands from other machines
 
-> **Not complete in the app yet.** The interface for OSC is in: the two columns, the
-> messages of the cue types, Settings > OSC, Mute OSC and the commands. Sending the messages
-> and listening for commands need the engine and the shell part of plan 11, which is not
-> in the test builds yet. Until then nothing goes out and nothing is heard.
-
 OSC is a short message sent over the network to a program or a console: QLab, a lighting
 desk, a projector. A cue can send one when the music reaches it. Another machine can also
 send commands to Cuebo, such as Play or Go to cue 12.
@@ -593,6 +588,9 @@ type that does not read is red there too.
   song does not send the ones you missed.
 - When a message cannot be sent, the others still go. The destination counts what was not
   sent.
+- Changing a destination's offset in the middle of a song can send a cue that already went
+  once more. Turning Send OSC on, or changing a destination's address, in the middle of a song
+  sends only the cues still ahead.
 
 ### Settings > OSC
 

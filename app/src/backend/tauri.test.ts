@@ -379,14 +379,9 @@ function commands(): Map<string, string[]> {
   return found;
 }
 
-// The shell side of these is on another branch: plan 10 task 5, plan 11 task 4. Empty this list
+// The shell side of these is on another branch: plan 10 task 5. Empty this list
 // when they merge.
-const NOT_MERGED = [
-  "audio_input_devices",
-  "midi_input_ports",
-  "engine_stop_chasing",
-  "osc_set_events",
-];
+const NOT_MERGED = ["audio_input_devices", "midi_input_ports", "engine_stop_chasing"];
 const notMerged = (name: string) => NOT_MERGED.includes(name) && !commands().has(name);
 
 test("every new command is called with the argument names the shell expects", () => {
