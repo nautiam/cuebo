@@ -7,7 +7,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -17,8 +17,9 @@ use timecode::artnet::ARTNET_PORT;
 use timecode::ltc::dbfs_to_amplitude;
 use timecode::FrameRate;
 
+use crate::block_stream::{BlockSource, BlockStream, Streams, Window};
 use crate::chase::{ChaseConfig, ChaseState, Chaser, InputProblem, TimecodeSample, TimecodeSource};
-use crate::core::{fit_loop, Command, Core, EndAction, LoadedTrack, Snapshot, Status};
+use crate::core::{fit_loop, Command, Core, EndAction, LoadedTrack, Music, Snapshot, Status};
 use crate::ltc_out::{ltc_out, LtcCommand, LtcControl, LtcFeed, LtcNext, LtcRenderer, LtcTrack};
 use crate::media::{load_media, Media, MediaError, MediaInfo};
 use crate::meter::Meter;
@@ -30,7 +31,7 @@ use crate::outputs::osc::{
     MAX_OSC_DESTINATIONS, MAX_OSC_OFFSET_MS, MAX_OSC_PACKET,
 };
 use crate::outputs::sender::{Feed, TimecodeSender};
-use crate::pcm_cache;
+use crate::pcm_cache::{self, Build, CacheKey, Evicted, PcmCache};
 use crate::route::{ChannelSource, MAX_CHANNELS};
 use crate::silent::{Silent, SILENT_CHANNELS, SILENT_RATE};
 use crate::stream::{Preparing, StreamConfig};
@@ -161,6 +162,8 @@ pub enum Problem {
     DeviceOpen(String),
     DeviceLost(String),
     Media(String),
+    /// Not the track's: the cache could not be kept under its cap. Play goes on.
+    Cache(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -216,7 +219,7 @@ pub struct EngineStatus {
     pub osc: Vec<OscOutStatus>,
     /// `MAX_LTC_SLOTS` of them.
     pub ltc_slots: Vec<LtcSlotStatus>,
-    /// Buffers played as silence because the music was not read in time, since the device opened.
+    /// Renders played as silence because the music was not read in time, since the engine started.
     pub underruns: u64,
     pub preparing: Option<Preparing>,
 }
@@ -236,6 +239,14 @@ pub type Loader = Arc<
 /// Below this the music is off.
 const SILENT_DB: f32 = -60.0;
 const CONTROL_TICK: Duration = Duration::from_millis(10);
+/// The longest a long track's load waits for the blocks at its start.
+const HEAD_WAIT: Duration = Duration::from_secs(5);
+/// The longest the control thread holds a seek or a loop for its blocks; an SSD takes a few ms.
+const SEEK_WAIT: Duration = Duration::from_millis(250);
+/// The control thread's wait for a next track's head, read from a cache already open.
+const SHARE_WAIT: Duration = Duration::from_millis(250);
+/// A block of the current track that failed this many times in a row is told to the user.
+const FAULT_TRIES: u32 = 3;
 const PLAYING_REPORT: Duration = Duration::from_millis(50);
 const COMMAND_QUEUE: usize = 1024;
 /// Tracks the audio side may hand back at once; loads beyond it wait on the control thread.
@@ -678,7 +689,8 @@ enum Message {
     Load(u64, Option<TrackSpec>),
     Play(u64),
     Pause(u64),
-    Seek(u64, i64),
+    /// With the seek's number, to tell whether a newer one is queued.
+    Seek(u64, i64, u64),
     ReturnToStart(u64, bool),
     Routing([ChannelSource; MAX_CHANNELS]),
     Levels(Levels),
@@ -695,9 +707,13 @@ enum Message {
     Loop(Option<LoopRange>),
     Tracks(Vec<TrackSpec>),
     LtcSlots(Vec<Option<LtcSlot>>),
+    Preparing {
+        id: u64,
+        progress: f32,
+    },
     Loaded {
         id: u64,
-        result: Result<(Media, MediaInfo), MediaError>,
+        result: Result<(Music, MediaInfo), MediaError>,
     },
     Shutdown,
 }
@@ -720,10 +736,34 @@ struct Public {
     state: Mutex<TransportState>,
     status: Mutex<EngineStatus>,
     meters: Mutex<Vec<SlotMeter>>,
-    /// Caches of the tracks the engine holds, which clearing the cache leaves.
-    held_caches: Mutex<Vec<PathBuf>>,
+    caches: Mutex<Caches>,
+    streams: Arc<Streams>,
     /// May change while the engine runs.
     cache_cap: AtomicU64,
+    /// Why the cache is over its cap, from the last eviction; gone after one that works.
+    trouble: Mutex<Option<String>>,
+    /// Counts changes of `trouble`, for the control thread to see at a glance.
+    troubled: AtomicU64,
+    /// Seeks sent: one that waits gives up once a newer one is queued.
+    seeks: AtomicU64,
+}
+
+/// The caches eviction leaves.
+#[derive(Default)]
+struct Caches {
+    /// Open for a track. One is never made again while open, which Windows would refuse anyway.
+    held: Vec<Weak<PcmCache>>,
+    /// A loading thread is opening or making these.
+    pending: Vec<PathBuf>,
+    /// The next track's, which may not be open yet: its source, as finding the key reads the
+    /// disk, which the control thread must not.
+    wanted: Vec<(Source, u32)>,
+}
+
+enum Claim<'a> {
+    Held(Arc<PcmCache>),
+    /// This thread opens or makes it.
+    Free(Pending<'a>),
 }
 
 enum Reading {
@@ -774,34 +814,8 @@ impl Engine {
         events: impl Fn(EngineEvent) + Send + 'static,
     ) -> Engine {
         let (messages, inbox) = mpsc::channel();
-        let status = EngineStatus {
-            device: None,
-            problem: None,
-            mtc: OutputState::Off,
-            artnet: OutputState::Off,
-            virtual_midi: cfg!(all(unix, feature = "audio")),
-            timecode_in: None,
-            osc: Vec::new(),
-            ltc_slots: vec![LtcSlotStatus::default(); MAX_LTC_SLOTS],
-            underruns: 0,
-            preparing: None,
-        };
-        let public = Arc::new(Public {
-            state: Mutex::new(TransportState {
-                seq: 0,
-                status: Status::Stopped,
-                track_id: None,
-                position_samples: 0,
-                sample_rate: SILENT_RATE,
-                driver: Driver::App,
-                loop_range: None,
-                heard_at_unix_ms: None,
-            }),
-            status: Mutex::new(status.clone()),
-            meters: Mutex::default(),
-            held_caches: Mutex::default(),
-            cache_cap: AtomicU64::new(stream.cache_cap_bytes),
-        });
+        let public = Arc::new(Public::new(stream.cache_cap_bytes));
+        let status = lock(&public.status).clone();
         let parts = Parts {
             loader,
             events: Box::new(events),
@@ -810,6 +824,7 @@ impl Engine {
             public: public.clone(),
             devices: devices.clone(),
             status,
+            stream: stream.clone(),
         };
         // Built on its own thread: a device stream may not move between threads.
         let control = thread::Builder::new()
@@ -857,7 +872,8 @@ impl Engine {
     }
 
     pub fn seek(&self, seq: u64, position_samples: i64) {
-        self.send(Message::Seek(seq, position_samples));
+        let number = self.public.seeks.fetch_add(1, Ordering::Relaxed) + 1;
+        self.send(Message::Seek(seq, position_samples, number));
     }
 
     /// The track to go on to at the end of the current one; a `load` clears it.
@@ -1036,10 +1052,309 @@ impl Engine {
         if !self.stream.has_cache() {
             return Ok(0);
         }
-        let held = lock(&self.public.held_caches).clone();
-        let keep: Vec<&Path> = held.iter().map(PathBuf::as_path).collect();
-        pcm_cache::evict(&self.stream.cache_dir, cap_bytes, &keep)
+        self.public.trim(&self.stream.cache_dir, cap_bytes)
     }
+}
+
+impl Public {
+    fn new(cache_cap: u64) -> Public {
+        let status = EngineStatus {
+            device: None,
+            problem: None,
+            mtc: OutputState::Off,
+            artnet: OutputState::Off,
+            virtual_midi: cfg!(all(unix, feature = "audio")),
+            timecode_in: None,
+            osc: Vec::new(),
+            ltc_slots: vec![LtcSlotStatus::default(); MAX_LTC_SLOTS],
+            underruns: 0,
+            preparing: None,
+        };
+        Public {
+            state: Mutex::new(TransportState {
+                seq: 0,
+                status: Status::Stopped,
+                track_id: None,
+                position_samples: 0,
+                sample_rate: SILENT_RATE,
+                driver: Driver::App,
+                loop_range: None,
+                heard_at_unix_ms: None,
+            }),
+            status: Mutex::new(status),
+            meters: Mutex::default(),
+            caches: Mutex::default(),
+            streams: Arc::default(),
+            cache_cap: AtomicU64::new(cache_cap),
+            trouble: Mutex::default(),
+            troubled: AtomicU64::new(0),
+            seeks: AtomicU64::new(0),
+        }
+    }
+
+    /// Waits while another thread opens or makes the same cache, so that it is made once.
+    fn claim(&self, path: &Path, cancel: &AtomicBool) -> Result<Claim<'_>, MediaError> {
+        loop {
+            {
+                let mut caches = lock(&self.caches);
+                caches.held.retain(|cache| cache.strong_count() > 0);
+                let mut held = caches.held.iter().filter_map(Weak::upgrade);
+                if let Some(cache) = held.find(|cache| cache.path() == path) {
+                    return Ok(Claim::Held(cache));
+                }
+                if !caches.pending.iter().any(|pending| pending == path) {
+                    caches.pending.push(path.to_path_buf());
+                    let path = path.to_path_buf();
+                    return Ok(Claim::Free(Pending { public: self, path }));
+                }
+            }
+            if cancel.load(Ordering::Relaxed) {
+                return Err(MediaError::Cancelled);
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn hold(&self, cache: PcmCache) -> Arc<PcmCache> {
+        let cache = Arc::new(cache);
+        lock(&self.caches).held.push(Arc::downgrade(&cache));
+        cache
+    }
+
+    fn want(self: &Arc<Self>, source: Source, rate: u32) -> Wanted {
+        lock(&self.caches).wanted.push((source.clone(), rate));
+        Wanted {
+            public: self.clone(),
+            source,
+            rate,
+        }
+    }
+
+    fn evict(&self, dir: &Path, cap_bytes: u64) -> std::io::Result<Evicted> {
+        let (held, mut kept, wanted) = {
+            let caches = lock(&self.caches);
+            let held: Vec<Arc<PcmCache>> = caches.held.iter().filter_map(Weak::upgrade).collect();
+            (held, caches.pending.clone(), caches.wanted.clone())
+        };
+        kept.extend(wanted.iter().filter_map(|(source, rate)| {
+            let key = CacheKey::of(&source.path, &source.ltc, *rate).ok()?;
+            Some(dir.join(key.file_name()))
+        }));
+        let keep: Vec<&Path> = held
+            .iter()
+            .map(|cache| cache.path())
+            .chain(kept.iter().map(PathBuf::as_path))
+            .collect();
+        pcm_cache::evict(dir, cap_bytes, &keep)
+    }
+
+    fn trim(&self, dir: &Path, cap_bytes: u64) -> std::io::Result<u64> {
+        let evicted = self.evict(dir, cap_bytes);
+        let trouble = match &evicted {
+            Ok(Evicted { stuck: 0, .. }) => None,
+            Ok(Evicted { stuck, .. }) => Some(format!(
+                "some cache files could not be removed ({stuck}); the cache may be over its cap"
+            )),
+            Err(error) => Some(format!(
+                "the cache folder could not be read ({error}); the cache may be over its cap"
+            )),
+        };
+        let mut kept = lock(&self.trouble);
+        if *kept != trouble {
+            *kept = trouble;
+            self.troubled.fetch_add(1, Ordering::Relaxed);
+        }
+        evicted.and_then(Evicted::into_result)
+    }
+}
+
+fn forget(paths: &mut Vec<PathBuf>, path: &Path) {
+    if let Some(at) = paths.iter().position(|kept| kept == path) {
+        paths.swap_remove(at);
+    }
+}
+
+struct Pending<'a> {
+    public: &'a Public,
+    path: PathBuf,
+}
+
+impl Drop for Pending<'_> {
+    fn drop(&mut self) {
+        forget(&mut lock(&self.public.caches).pending, &self.path);
+    }
+}
+
+struct Wanted {
+    public: Arc<Public>,
+    source: Source,
+    rate: u32,
+}
+
+impl Drop for Wanted {
+    fn drop(&mut self) {
+        let wanted = &mut lock(&self.public.caches).wanted;
+        if let Some(at) = wanted
+            .iter()
+            .position(|(source, rate)| *source == self.source && *rate == self.rate)
+        {
+            wanted.swap_remove(at);
+        }
+    }
+}
+
+#[derive(Clone)]
+struct Caching {
+    config: StreamConfig,
+    public: Arc<Public>,
+    /// Something plays: a cache is written slower, so that the disk still serves the music.
+    playing: Arc<AtomicBool>,
+}
+
+/// The music of `source`: in memory, or for a long track from a cache made the first time.
+fn load_music(
+    loader: &Loader,
+    source: &Source,
+    rate: u32,
+    cancel: &AtomicBool,
+    caching: &Caching,
+    progress: &mut dyn FnMut(f32),
+) -> Result<(Music, MediaInfo), MediaError> {
+    let config = &caching.config;
+    let mut unsized_file = false;
+    if config.has_cache() {
+        if let Ok(probe) = cuebo_media::probe(&source.path) {
+            unsized_file = probe.frames.is_none();
+            let limit = config.in_memory_max_seconds * f64::from(probe.sample_rate);
+            if let Some(frames) = probe.frames.filter(|&frames| frames as f64 > limit) {
+                // Before any room is made for it: that would remove other caches for nothing.
+                let max = config.max_track_seconds * f64::from(probe.sample_rate);
+                if frames as f64 > max {
+                    return Err(MediaError::Unsupported(format!(
+                        "longer than {}",
+                        pcm_cache::duration_text(config.max_track_seconds)
+                    )));
+                }
+                let info = MediaInfo {
+                    sample_rate: probe.sample_rate,
+                    channels: probe.channels,
+                    frames,
+                };
+                let at_rate = frames as f64 * f64::from(rate) / f64::from(probe.sample_rate.max(1));
+                let stream = stream_music(source, rate, at_rate as u64, cancel, caching, progress)?;
+                return Ok((Music::Stream(Arc::new(stream)), info));
+            }
+        }
+    }
+    // Only a length known up front can go to a cache, so such a file stays within memory.
+    let unsized_refusal = || {
+        MediaError::Unsupported(format!(
+            "the file does not give its length and is longer than {}: save it again as FLAC",
+            pcm_cache::duration_text(config.in_memory_max_seconds)
+        ))
+    };
+    let (media, info) =
+        loader(&source.path, &source.ltc, rate, cancel).map_err(|error| match error {
+            MediaError::Unsupported(reason)
+                if unsized_file && reason.starts_with("longer than") =>
+            {
+                unsized_refusal()
+            }
+            error => error,
+        })?;
+    let seconds = media.left.len() as f64 / f64::from(rate.max(1));
+    if unsized_file && seconds > config.in_memory_max_seconds {
+        return Err(unsized_refusal());
+    }
+    Ok((media.into(), info))
+}
+
+/// Waits for the blocks at `position`, at most `SEEK_WAIT`; false when they did not come.
+/// Gives up early on a newer seek, or on a block that keeps failing.
+fn wait_for_blocks(stream: &BlockStream, position: i64, newer: impl Fn() -> bool) -> bool {
+    let until = Instant::now() + SEEK_WAIT;
+    let failing = || {
+        stream
+            .fault()
+            .is_some_and(|(tries, _)| tries >= FAULT_TRIES)
+    };
+    while !stream.holds(position) {
+        if Instant::now() >= until || newer() || failing() {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    true
+}
+
+/// `frames` at the engine's rate, for the room the cache needs.
+fn stream_music(
+    source: &Source,
+    rate: u32,
+    frames: u64,
+    cancel: &AtomicBool,
+    caching: &Caching,
+    progress: &mut dyn FnMut(f32),
+) -> Result<BlockStream, MediaError> {
+    let (config, public) = (&caching.config, &caching.public);
+    let key = CacheKey::of(&source.path, &source.ltc, rate)?;
+    let path = config.cache_dir.join(key.file_name());
+    let cache = match public.claim(&path, cancel)? {
+        Claim::Held(cache) => cache,
+        Claim::Free(_pending) => match pcm_cache::open(&config.cache_dir, &key) {
+            Some(cache) => public.hold(cache),
+            None => {
+                let (dir, cap) = (&config.cache_dir, public.cache_cap.load(Ordering::Relaxed));
+                // Errors are kept for the status by `trim`, here and below.
+                let _ = public.trim(dir, cap.saturating_sub(pcm_cache::bytes_for(frames)));
+                let building = public.streams.building();
+                let build = |progress: &mut dyn FnMut(f32)| {
+                    let run = Build {
+                        cancel,
+                        throttled: &caching.playing,
+                        progress,
+                    };
+                    pcm_cache::build(config, &key, run)
+                };
+                let made = match build(progress) {
+                    // Room the least used caches can give, under the cap or not.
+                    Err(MediaError::CacheDiskFull) => {
+                        let _ = public.trim(dir, 0);
+                        build(progress)
+                    }
+                    made => made,
+                };
+                let cache = public.hold(made?);
+                drop(building);
+                let _ = public.trim(dir, cap);
+                cache
+            }
+        },
+    };
+    let window = Window::new(config, rate);
+    let source: Arc<dyn BlockSource> = cache;
+    let stream = BlockStream::start(source, window, public.streams.clone())
+        .map_err(|error| MediaError::Io(error.to_string()))?;
+    with_head(stream, cancel)
+}
+
+/// The first render must find the head; a disk slower than this plays silence until it comes.
+fn with_head(stream: BlockStream, cancel: &AtomicBool) -> Result<BlockStream, MediaError> {
+    let until = Instant::now() + HEAD_WAIT;
+    while !stream.ready(0) && Instant::now() < until {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(MediaError::Cancelled);
+        }
+        if let Some((_, error)) = stream.fault().filter(|(tries, _)| *tries >= FAULT_TRIES) {
+            return Err(MediaError::Io(unreadable(&error)));
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    Ok(stream)
+}
+
+fn unreadable(error: &str) -> String {
+    format!("the cache could not be read: {error}")
 }
 
 impl Drop for Engine {
@@ -1096,13 +1411,37 @@ struct Cached {
     source: Source,
     engine_rate: u32,
     file_rate: u32,
-    media: Arc<Media>,
+    media: Music,
+}
+
+impl Cached {
+    /// The same music for another track: a stream gets a playhead of its own.
+    fn share(&self) -> Option<Cached> {
+        let media = match &self.media {
+            Music::Memory(media) => Music::Memory(media.clone()),
+            Music::Stream(stream) => {
+                let fork = stream.fork().ok()?;
+                // The switch may come at once; its blocks are read in a few ms.
+                let until = Instant::now() + SHARE_WAIT;
+                while !fork.ready(0) && Instant::now() < until {
+                    thread::sleep(Duration::from_millis(1));
+                }
+                Music::Stream(Arc::new(fork))
+            }
+        };
+        Some(Cached {
+            media,
+            ..self.clone()
+        })
+    }
 }
 
 /// The track the app set to follow the current one.
 struct NextTrack {
     spec: TrackSpec,
     end: EndAction,
+    /// Its cache, kept while another is made.
+    kept: Option<Wanted>,
     cached: Option<Cached>,
     loading: Option<Loading>,
     problem: Option<Problem>,
@@ -1178,6 +1517,7 @@ fn in_track(samples: f64, spec: &TrackSpec) -> bool {
 
 struct Parts {
     loader: Loader,
+    stream: StreamConfig,
     events: Box<dyn Fn(EngineEvent) + Send>,
     messages: Sender<Message>,
     inbox: Receiver<Message>,
@@ -1188,6 +1528,9 @@ struct Parts {
 
 struct Control {
     loader: Loader,
+    caching: Caching,
+    /// The load whose cache is being made, and how far it is.
+    preparing: Option<(u64, Preparing)>,
     events: Box<dyn Fn(EngineEvent) + Send>,
     messages: Sender<Message>,
     inbox: Receiver<Message>,
@@ -1250,6 +1593,11 @@ struct Control {
     no_osc_events: Arc<[OscEvent]>,
     /// Sent and missed, as last published.
     osc_counted: u64,
+    troubled: u64,
+    /// The problem a fault of the current stream set, taken back once the cache reads again.
+    fault_told: Option<Problem>,
+    /// The number of the last seek handled.
+    seek_number: u64,
     status: EngineStatus,
     chase: Option<Chase>,
     timecode_in: Option<TimecodeInStatus>,
@@ -1271,8 +1619,15 @@ impl Control {
         let epoch = Instant::now();
         let reported = Some(lock(&parts.public.state).clone());
         let (link, _) = Link::new(SILENT_RATE, SILENT_CHANNELS);
+        let caching = Caching {
+            config: parts.stream,
+            public: parts.public.clone(),
+            playing: Arc::default(),
+        };
         let mut control = Control {
             loader: parts.loader,
+            caching,
+            preparing: None,
             events: parts.events,
             messages: parts.messages,
             inbox: parts.inbox,
@@ -1323,6 +1678,9 @@ impl Control {
             osc_events: HashMap::new(),
             no_osc_events: Arc::new([]),
             osc_counted: 0,
+            troubled: 0,
+            fault_told: None,
+            seek_number: 0,
             status: parts.status,
             chase: None,
             timecode_in: None,
@@ -1370,8 +1728,12 @@ impl Control {
     }
 
     fn handle(&mut self, message: Message) {
+        // Even one dropped while chasing: a wait gives up while a newer seek is queued.
+        if let Message::Seek(_, _, number) = message {
+            self.seek_number = self.seek_number.max(number);
+        }
         match message {
-            Message::Play(seq) | Message::Pause(seq) | Message::Seek(seq, _)
+            Message::Play(seq) | Message::Pause(seq) | Message::Seek(seq, _, _)
                 if self.driver == Driver::Chase =>
             {
                 self.stop_chasing();
@@ -1400,7 +1762,7 @@ impl Control {
                 self.sent_seq = seq;
                 self.send(Command::Pause { seq });
             }
-            Message::Seek(seq, position) => {
+            Message::Seek(seq, position, _) => {
                 self.sent_seq = seq;
                 self.seek_to(position);
             }
@@ -1480,6 +1842,7 @@ impl Control {
             }
             Message::Tracks(tracks) => self.tracks = tracks,
             Message::LtcSlots(slots) => self.set_ltc_slots(slots),
+            Message::Preparing { id, progress } => self.prepared(id, progress),
             Message::Loaded { id, result } => self.loaded(id, result),
             Message::Shutdown => {}
         }
@@ -2073,7 +2436,12 @@ impl Control {
         self.feed_senders();
     }
 
+    /// Held until its blocks are there, so that the core and every output jump together.
     fn seek_to(&mut self, position: i64) {
+        self.jump(position, true);
+    }
+
+    fn jump(&mut self, position: i64, wait: bool) {
         let position = match &self.view {
             Some(view) => {
                 let engine = to_engine(position, view.rate, self.engine_rate);
@@ -2082,14 +2450,44 @@ impl Control {
             }
             None => position,
         };
+        if let Some(stream) = self.current_stream() {
+            stream.pin(Some(position));
+            if wait {
+                self.wait_for(&stream, position);
+            }
+        }
         let seq = self.sent_seq;
         self.send(Command::Seek { seq, position });
+    }
+
+    /// Not while the timecode coming in drives: a short silence beats falling behind it.
+    fn wait_for(&self, stream: &BlockStream, position: i64) -> bool {
+        if self.driver == Driver::Chase {
+            return false;
+        }
+        let (public, number) = (self.public.clone(), self.seek_number);
+        wait_for_blocks(stream, position, move || {
+            public.seeks.load(Ordering::Relaxed) > number
+        })
+    }
+
+    fn current_stream(&self) -> Option<Arc<BlockStream>> {
+        let source = self.spec.as_ref()?.source()?;
+        let cached = self
+            .cache
+            .as_ref()
+            .filter(|cached| cached.source == source && cached.engine_rate == self.engine_rate)?;
+        match &cached.media {
+            Music::Stream(stream) => Some(stream.clone()),
+            Music::Memory(_) => None,
+        }
     }
 
     fn load(&mut self, seq: u64, spec: Option<TrackSpec>) {
         self.sent_seq = seq;
         self.waiting_play = None;
         self.media_problem = None;
+        self.fault_told = None;
         let wanted = spec.as_ref().and_then(TrackSpec::source);
         // The app sets the next track again after a load.
         self.drop_next();
@@ -2143,6 +2541,11 @@ impl Control {
             {
                 Some((file_rate, cached)) => {
                     self.cancel_loading();
+                    if let Music::Stream(stream) = &cached {
+                        // Played before, maybe far from its start.
+                        stream.pin(Some(0));
+                        self.wait_for(stream, 0);
+                    }
                     if file_rate == spec.sample_rate {
                         media = Some(cached);
                     } else {
@@ -2181,7 +2584,7 @@ impl Control {
         })
     }
 
-    fn send_load(&mut self, view: Option<Arc<View>>, media: Option<Arc<Media>>) {
+    fn send_load(&mut self, view: Option<Arc<View>>, media: Option<Music>) {
         let track = match (&self.spec, &view) {
             (Some(spec), Some(view)) => Some(Arc::new(LoadedTrack {
                 id: spec.id.clone(),
@@ -2227,12 +2630,15 @@ impl Control {
         let cancel = Arc::new(AtomicBool::new(false));
         let (loader, messages, rate) =
             (self.loader.clone(), self.messages.clone(), self.engine_rate);
-        let (wanted, flag) = (source.clone(), cancel.clone());
+        let (wanted, flag, caching) = (source.clone(), cancel.clone(), self.caching.clone());
         let started = thread::Builder::new()
             .name("cuebo-load".into())
             .spawn(move || {
+                let mut progress = |progress| {
+                    let _ = messages.send(Message::Preparing { id, progress });
+                };
                 let result = catch_unwind(AssertUnwindSafe(|| {
-                    loader(&wanted.path, &wanted.ltc, rate, &flag)
+                    load_music(&loader, &wanted, rate, &flag, &caching, &mut progress)
                 }))
                 .unwrap_or_else(|_| Err(MediaError::Decode("the decoder failed".into())));
                 let _ = messages.send(Message::Loaded { id, result });
@@ -2251,7 +2657,35 @@ impl Control {
         }
     }
 
-    fn loaded(&mut self, id: u64, result: Result<(Media, MediaInfo), MediaError>) {
+    fn prepared(&mut self, id: u64, progress: f32) {
+        let track_id = if self
+            .loading
+            .as_ref()
+            .is_some_and(|loading| loading.id == id)
+        {
+            self.spec.as_ref().map(|spec| spec.id.clone())
+        } else {
+            self.next
+                .as_ref()
+                .filter(|next| {
+                    next.loading
+                        .as_ref()
+                        .is_some_and(|loading| loading.id == id)
+                })
+                .map(|next| next.spec.id.clone())
+        };
+        let Some(track_id) = track_id else {
+            return;
+        };
+        self.preparing = Some((id, Preparing { track_id, progress }));
+        self.publish_status();
+    }
+
+    fn loaded(&mut self, id: u64, result: Result<(Music, MediaInfo), MediaError>) {
+        if self.preparing.as_ref().is_some_and(|(of, _)| *of == id) {
+            self.preparing = None;
+            self.publish_status();
+        }
         let of_next = self
             .next
             .as_ref()
@@ -2265,7 +2699,7 @@ impl Control {
         self.prepare_next();
     }
 
-    fn current_loaded(&mut self, id: u64, result: Result<(Media, MediaInfo), MediaError>) {
+    fn current_loaded(&mut self, id: u64, result: Result<(Music, MediaInfo), MediaError>) {
         let current = self
             .loading
             .as_ref()
@@ -2286,7 +2720,6 @@ impl Control {
                 return;
             }
         };
-        let media = Arc::new(media);
         self.cache = Some(Cached {
             source: loading.source,
             engine_rate: loading.engine_rate,
@@ -2305,6 +2738,10 @@ impl Control {
         self.send_load(self.view.clone(), Some(media));
         if let Some((_, engine, track)) = last_seek {
             self.seek = Some((self.current, engine, track));
+            if let Some(stream) = self.current_stream() {
+                stream.pin(Some(engine));
+                self.wait_for(&stream, engine);
+            }
             let seq = self.sent_seq;
             self.send(Command::Seek {
                 seq,
@@ -2357,6 +2794,7 @@ impl Control {
             spec.media = None;
         }
         self.next = Some(NextTrack {
+            kept: self.want_cache(&spec),
             spec,
             end,
             cached: None,
@@ -2366,6 +2804,11 @@ impl Control {
         });
         self.prepare_next();
         self.send_next();
+    }
+
+    fn want_cache(&self, spec: &TrackSpec) -> Option<Wanted> {
+        let source = spec.source().filter(|_| self.caching.config.has_cache())?;
+        Some(self.public.want(source, self.engine_rate))
     }
 
     fn drop_next(&mut self) {
@@ -2384,9 +2827,14 @@ impl Control {
     fn refresh_next(&mut self) {
         let rate = self.engine_rate;
         self.spare.take_if(|spare| spare.engine_rate != rate);
+        let kept = self
+            .next
+            .as_ref()
+            .and_then(|next| self.want_cache(&next.spec));
         let Some(next) = self.next.as_mut() else {
             return;
         };
+        next.kept = kept;
         next.from = None;
         if next
             .cached
@@ -2428,7 +2876,7 @@ impl Control {
             self.cache
                 .as_ref()
                 .filter(|cached| cached.source == source && cached.engine_rate == rate)
-                .cloned()
+                .and_then(Cached::share)
         });
         if let Some(cached) = shared {
             let file_rate = cached.file_rate;
@@ -2445,7 +2893,7 @@ impl Control {
         }
     }
 
-    fn next_loaded(&mut self, result: Result<(Media, MediaInfo), MediaError>) {
+    fn next_loaded(&mut self, result: Result<(Music, MediaInfo), MediaError>) {
         let Some(next) = self.next.as_mut() else {
             return;
         };
@@ -2461,7 +2909,7 @@ impl Control {
                     source: loading.source,
                     engine_rate: loading.engine_rate,
                     file_rate: info.sample_rate,
-                    media: Arc::new(media),
+                    media,
                 });
                 self.send_next();
             }
@@ -2470,7 +2918,7 @@ impl Control {
         }
     }
 
-    fn next_media(&self, next: &NextTrack) -> Option<Arc<Media>> {
+    fn next_media(&self, next: &NextTrack) -> Option<Music> {
         next.cached
             .as_ref()
             .filter(|cached| next.problem.is_none() && cached.engine_rate == self.engine_rate)
@@ -2557,6 +3005,7 @@ impl Control {
         self.cancel_loading();
         self.waiting_play = None;
         self.media_problem = None;
+        self.fault_told = None;
         self.seek = None;
         self.view = self
             .views
@@ -2673,6 +3122,9 @@ impl Control {
     // The timecode coming in moves the transport: a loop would fight it.
     fn end_loop(&mut self) {
         if self.loop_range.take().is_some() {
+            if let Some(stream) = self.current_stream() {
+                stream.set_loop(None);
+            }
             let loads = self.current;
             self.send(Command::Loop { loads, span: None });
         }
@@ -2690,6 +3142,13 @@ impl Control {
             .is_some_and(|(range, view)| range.track_id == view.id);
         if ours && span.is_none() {
             self.loop_range = None;
+        }
+        // Always: a stream used again may still hold the loop of the cue it played before.
+        if let Some(stream) = self.current_stream() {
+            stream.set_loop(span);
+            if let Some((a, _)) = span {
+                self.wait_for(&stream, a);
+            }
         }
         if span.is_some() || clear || ours {
             let loads = self.current;
@@ -2746,12 +3205,21 @@ impl Control {
             Some(Output::Device(opened)) => Some(opened.info.clone()),
             _ => None,
         };
-        status.problem = self.device_problem.clone().or(self.media_problem.clone());
+        status.problem = self
+            .device_problem
+            .clone()
+            .or(self.media_problem.clone())
+            .or_else(|| lock(&self.public.trouble).clone().map(Problem::Cache));
         status.mtc = self.mtc_state.clone();
         status.artnet = self.artnet_state.clone();
         status.timecode_in = self.timecode_in.clone();
         status.osc = self.osc_status();
         status.ltc_slots = self.ltc_status();
+        status.underruns = self.public.streams.underruns();
+        status.preparing = self
+            .preparing
+            .as_ref()
+            .map(|(_, preparing)| preparing.clone());
         if status == self.status {
             return;
         }
@@ -2810,6 +3278,31 @@ impl Control {
         if counted != self.osc_counted {
             self.osc_counted = counted;
             self.publish_status();
+        }
+        if self.public.streams.underruns() != self.status.underruns {
+            self.publish_status();
+        }
+        let troubled = self.public.troubled.load(Ordering::Relaxed);
+        if troubled != self.troubled {
+            self.troubled = troubled;
+            self.publish_status();
+        }
+        let fault = self.current_stream().and_then(|stream| stream.fault());
+        match fault.filter(|(tries, _)| *tries >= FAULT_TRIES) {
+            Some((_, error)) if self.media_problem.is_none() => {
+                let problem = Problem::Media(unreadable(&error));
+                self.media_problem = Some(problem.clone());
+                self.fault_told = Some(problem);
+                self.publish_status();
+            }
+            None if self.fault_told.is_some() => {
+                if self.media_problem == self.fault_told {
+                    self.media_problem = None;
+                }
+                self.fault_told = None;
+                self.publish_status();
+            }
+            _ => {}
         }
         if let Some(why) = self.device_gone() {
             self.reopen(None);
@@ -2982,7 +3475,8 @@ impl Control {
             chase.off_since = None;
             chase.held = None;
         }
-        self.seek_to(position);
+        // Timecode coming in does not wait: a short silence beats falling behind it.
+        self.jump(position, false);
     }
 
     /// Paused at `position`, sent once.
@@ -2999,7 +3493,7 @@ impl Control {
         let seq = self.sent_seq;
         self.waiting_play = None;
         self.send(Command::Pause { seq });
-        self.seek_to(position);
+        self.jump(position, false);
     }
 
     fn device_gone(&mut self) -> Option<String> {
@@ -3109,6 +3603,8 @@ impl Control {
         let now = Instant::now();
         let due = periodic && state.status == Status::Playing && now >= self.next_report;
         if changed || due {
+            let playing = state.status == Status::Playing;
+            self.caching.playing.store(playing, Ordering::Relaxed);
             self.reported = Some(state.clone());
             self.next_report = if changed {
                 now + PLAYING_REPORT
@@ -3165,14 +3661,298 @@ fn unix_ms_at(nanos: f64, since_epoch: Duration, now: SystemTime) -> Option<f64>
 mod tests {
     use super::*;
 
+    fn caching(dir: &Path) -> Caching {
+        Caching {
+            config: StreamConfig::new(dir.join("cache")),
+            public: Arc::new(Public::new(u64::MAX)),
+            playing: Arc::default(),
+        }
+    }
+
+    fn one_second(dir: &Path) -> Source {
+        let path = dir.join("long.wav");
+        let spec = hound::WavSpec {
+            channels: 2,
+            sample_rate: 48_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut writer = hound::WavWriter::create(&path, spec).unwrap();
+        for i in 0..96_000 {
+            writer.write_sample((i % 20_000) as i16).unwrap();
+        }
+        writer.finalize().unwrap();
+        Source { path, ltc: vec![] }
+    }
+
+    // The stream of `source`, and how many times its cache reported making progress.
+    fn streamed(source: &Source, caching: &Caching) -> (BlockStream, usize) {
+        let mut reports = 0;
+        let cancel = AtomicBool::new(false);
+        let stream = stream_music(source, 48_000, 48_000, &cancel, caching, &mut |_| {
+            reports += 1
+        });
+        (stream.unwrap(), reports)
+    }
+
+    fn first_frames(stream: &BlockStream) -> Vec<f32> {
+        let until = Instant::now() + Duration::from_secs(10);
+        while !stream.ready(0) {
+            assert!(Instant::now() < until);
+            thread::sleep(Duration::from_millis(1));
+        }
+        let (mut left, mut right) = (vec![0.0; 1_000], vec![0.0; 1_000]);
+        assert!(stream.read(0, &mut left, &mut right));
+        left
+    }
+
+    fn damage(caching: &Caching, source: &Source) -> PathBuf {
+        let key = CacheKey::of(&source.path, &source.ltc, 48_000).unwrap();
+        let path = caching.config.cache_dir.join(key.file_name());
+        let mut bytes = std::fs::read(&path).unwrap();
+        bytes[..8].copy_from_slice(b"DAMAGED!");
+        std::fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    #[test]
+    fn a_cache_a_track_holds_is_played_again_and_never_made_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let (caching, source) = (caching(dir.path()), one_second(dir.path()));
+        let (first, reports) = streamed(&source, &caching);
+        assert!(reports > 0);
+        let heard = first_frames(&first);
+        // Damaged on disk while the track holds it: on Windows it could not be replaced.
+        let path = damage(&caching, &source);
+        let (again, reports) = streamed(&source, &caching);
+        assert_eq!(reports, 0);
+        assert_eq!(&std::fs::read(&path).unwrap()[..8], b"DAMAGED!");
+        assert_eq!(first_frames(&again), heard);
+    }
+
+    #[test]
+    fn a_stream_is_handed_over_with_its_head_loaded() {
+        let dir = tempfile::tempdir().unwrap();
+        let (caching, source) = (caching(dir.path()), one_second(dir.path()));
+        for _ in 0..3 {
+            let (stream, _) = streamed(&source, &caching);
+            assert!(stream.ready(0));
+        }
+    }
+
+    #[test]
+    fn music_shared_with_the_next_track_is_handed_over_with_its_head_loaded() {
+        let dir = tempfile::tempdir().unwrap();
+        let (caching, source) = (caching(dir.path()), one_second(dir.path()));
+        let (stream, _) = streamed(&source, &caching);
+        let cached = Cached {
+            source,
+            engine_rate: 48_000,
+            file_rate: 48_000,
+            media: Music::Stream(Arc::new(stream)),
+        };
+        for _ in 0..3 {
+            let Some(Cached {
+                media: Music::Stream(fork),
+                ..
+            }) = cached.share()
+            else {
+                panic!("no stream shared");
+            };
+            assert!(fork.ready(0));
+        }
+    }
+
+    #[test]
+    fn a_cache_being_opened_or_made_is_not_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("00000000000000aa.pcm");
+        std::fs::write(&path, [0u8; 100]).unwrap();
+        let public = Public::new(u64::MAX);
+        let pending = public.claim(&path, &AtomicBool::new(false)).unwrap();
+        assert_eq!(public.trim(dir.path(), 0).unwrap(), 0);
+        assert!(path.exists());
+        drop(pending);
+        assert_eq!(public.trim(dir.path(), 0).unwrap(), 100);
+    }
+
+    #[test]
+    fn the_cache_the_next_track_wants_is_not_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (caching, source) = (caching(dir.path()), one_second(dir.path()));
+        drop(streamed(&source, &caching));
+        let public = caching.public.clone();
+        let until = Instant::now() + Duration::from_secs(10);
+        while lock(&public.caches)
+            .held
+            .iter()
+            .any(|cache| cache.strong_count() > 0)
+        {
+            assert!(Instant::now() < until, "the loader kept the cache");
+            thread::sleep(Duration::from_millis(1));
+        }
+        let cache_dir = &caching.config.cache_dir;
+        // Told on the control thread, which must not read the disk: the source, not the key.
+        let wanted = public.want(source, 48_000);
+        assert_eq!(public.trim(cache_dir, 0).unwrap(), 0);
+        drop(wanted);
+        assert!(public.trim(cache_dir, 0).unwrap() > 0);
+    }
+
+    #[test]
+    fn a_cache_another_thread_is_making_is_waited_for_not_made_twice() {
+        let dir = tempfile::tempdir().unwrap();
+        let (caching, source) = (caching(dir.path()), one_second(dir.path()));
+        let key = CacheKey::of(&source.path, &source.ltc, 48_000).unwrap();
+        let path = caching.config.cache_dir.join(key.file_name());
+        let public = caching.public.clone();
+        let Ok(Claim::Free(first)) = public.claim(&path, &AtomicBool::new(false)) else {
+            panic!("the first claim waited");
+        };
+        let other = {
+            let caching = caching.clone();
+            thread::spawn(move || streamed(&source, &caching).1)
+        };
+        thread::sleep(Duration::from_millis(50));
+        assert!(!other.is_finished(), "the second load went on");
+        drop(first);
+        assert!(other.join().unwrap() > 0);
+    }
+
+    #[test]
+    fn a_head_that_will_not_read_fails_the_load_before_the_wait_is_over() {
+        let window = Window::new(&StreamConfig::new("/cache".into()), 48_000);
+        let stream = BlockStream::start(Arc::new(Unreadable), window, Arc::default()).unwrap();
+        let started = Instant::now();
+        let Err(MediaError::Io(error)) = with_head(stream, &AtomicBool::new(false)) else {
+            panic!("the load went on");
+        };
+        assert!(started.elapsed() < HEAD_WAIT);
+        assert_eq!(
+            error,
+            "the cache could not be read: a disk that never answers"
+        );
+    }
+
+    /// Its first read fails.
+    struct Hiccup(Media, AtomicBool);
+
+    impl BlockSource for Hiccup {
+        fn frames(&self) -> u64 {
+            self.0.frames()
+        }
+
+        fn read(
+            &self,
+            first: u64,
+            out: &mut [f32],
+            scratch: &mut Vec<u8>,
+        ) -> std::io::Result<usize> {
+            if !self.1.swap(true, Ordering::Relaxed) {
+                return Err(std::io::Error::other("a hiccup"));
+            }
+            self.0.read(first, out, scratch)
+        }
+    }
+
+    #[test]
+    fn one_failed_read_of_the_head_is_tried_again() {
+        let media = Media {
+            sample_rate: 48_000,
+            left: vec![0.0; 1_000].into_boxed_slice(),
+            right: vec![0.0; 1_000].into_boxed_slice(),
+        };
+        let window = Window::new(&StreamConfig::new("/cache".into()), 48_000);
+        let source = Arc::new(Hiccup(media, AtomicBool::new(false)));
+        let stream = BlockStream::start(source, window, Arc::default()).unwrap();
+        let stream = with_head(stream, &AtomicBool::new(false)).expect("the head read again");
+        assert!(stream.ready(0));
+    }
+
+    struct Unreadable;
+
+    impl BlockSource for Unreadable {
+        fn frames(&self) -> u64 {
+            1_000_000
+        }
+
+        fn read(&self, _: u64, _: &mut [f32], _: &mut Vec<u8>) -> std::io::Result<usize> {
+            Err(std::io::Error::other("a disk that never answers"))
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn files_eviction_could_not_remove_are_told_until_one_goes_through() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("cache");
+        std::fs::create_dir(&cache).unwrap();
+        std::fs::write(cache.join("00000000000000cc.pcm"), [0u8; 100]).unwrap();
+        let mode = |mode| std::fs::set_permissions(&cache, std::fs::Permissions::from_mode(mode));
+        mode(0o555).unwrap();
+        if std::fs::write(cache.join("x"), b"").is_ok() {
+            mode(0o755).unwrap();
+            eprintln!("skipped: run as root, the folder could not be locked");
+            return;
+        }
+        let public = Public::new(u64::MAX);
+        let stuck = public.trim(&cache, 0);
+        mode(0o755).unwrap();
+        assert!(stuck.is_err());
+        assert_eq!(
+            lock(&public.trouble).as_deref(),
+            Some("some cache files could not be removed (1); the cache may be over its cap")
+        );
+        assert_eq!(public.trim(&cache, 0).unwrap(), 100);
+        assert_eq!(*lock(&public.trouble), None);
+        assert_eq!(public.troubled.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn a_seek_waits_a_quarter_second_at_most() {
+        let window = Window::new(&StreamConfig::new("/cache".into()), 48_000);
+        let stream = BlockStream::start(Arc::new(Unreadable), window, Arc::default()).unwrap();
+        let started = Instant::now();
+        assert!(!wait_for_blocks(&stream, 500_000, || false));
+        let waited = started.elapsed();
+        assert!(waited >= SEEK_WAIT && waited < SEEK_WAIT * 4, "{waited:?}");
+    }
+
+    #[test]
+    fn a_seek_wait_ends_at_once_when_a_newer_seek_is_queued() {
+        let window = Window::new(&StreamConfig::new("/cache".into()), 48_000);
+        let stream = BlockStream::start(Arc::new(Unreadable), window, Arc::default()).unwrap();
+        let started = Instant::now();
+        assert!(!wait_for_blocks(&stream, 500_000, || true));
+        assert!(started.elapsed() < SEEK_WAIT / 4, "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn a_damaged_cache_no_track_holds_is_made_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let (caching, source) = (caching(dir.path()), one_second(dir.path()));
+        let (first, _) = streamed(&source, &caching);
+        let heard = first_frames(&first);
+        drop(first);
+        let path = damage(&caching, &source);
+        let (again, reports) = streamed(&source, &caching);
+        assert!(reports > 0);
+        assert_eq!(&std::fs::read(&path).unwrap()[..8], b"CUEBOPCM");
+        assert_eq!(first_frames(&again), heard);
+    }
+
     fn music(id: &str, frames: usize) -> Arc<LoadedTrack> {
         Arc::new(LoadedTrack {
             id: id.into(),
-            media: Some(Arc::new(Media {
-                sample_rate: 48_000,
-                left: vec![0.1; frames].into_boxed_slice(),
-                right: vec![0.1; frames].into_boxed_slice(),
-            })),
+            media: Some(
+                Media {
+                    sample_rate: 48_000,
+                    left: vec![0.1; frames].into_boxed_slice(),
+                    right: vec![0.1; frames].into_boxed_slice(),
+                }
+                .into(),
+            ),
             frames: frames as i64,
             pre_roll: 0,
             rate: FrameRate::F25,

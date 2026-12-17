@@ -569,6 +569,7 @@ pub fn status_payload(status: &EngineStatus) -> StatusPayload {
                 Problem::DeviceOpen(why) => ("deviceOpen", why.clone()),
                 Problem::DeviceLost(why) => ("deviceLost", why.clone()),
                 Problem::Media(why) => ("media", why.clone()),
+                Problem::Cache(why) => ("cache", why.clone()),
             };
             ProblemPayload { code, message }
         }),

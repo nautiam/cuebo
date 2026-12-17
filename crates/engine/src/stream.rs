@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use crate::media::{MAX_TRACK_SECONDS, MEMORY_TRACK_SECONDS};
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct StreamConfig {
     /// Longer tracks play from a cache file on disk.
@@ -22,8 +24,8 @@ pub struct StreamConfig {
 impl StreamConfig {
     pub fn new(cache_dir: PathBuf) -> StreamConfig {
         StreamConfig {
-            in_memory_max_seconds: 5400.0,
-            max_track_seconds: 14_400.0,
+            in_memory_max_seconds: MEMORY_TRACK_SECONDS as f64,
+            max_track_seconds: MAX_TRACK_SECONDS as f64,
             block_frames: 32_768,
             ahead_seconds: 6.0,
             ahead_seconds_while_caching: 10.0,
@@ -41,10 +43,9 @@ impl StreamConfig {
 
     /// Every track in memory, as before there was a cache: for an engine without a cache folder.
     pub fn in_memory_only() -> StreamConfig {
-        // Not `MAX_TRACK_SECONDS`, which grows to four hours once long tracks play from a cache.
         StreamConfig {
-            in_memory_max_seconds: 5400.0,
-            max_track_seconds: 5400.0,
+            in_memory_max_seconds: MEMORY_TRACK_SECONDS as f64,
+            max_track_seconds: MEMORY_TRACK_SECONDS as f64,
             ..StreamConfig::new(PathBuf::new())
         }
     }

@@ -12,6 +12,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use rubato::audioadapter_buffers::direct::SequentialSliceOfVecs;
 use rubato::{Fft, FixedSync, Indexing, Resampler};
 
+use crate::block_stream::BlockSource;
 use crate::media::{music_channels, MediaError, MusicLayout, MAX_FILE_RATE};
 use crate::stream::StreamConfig;
 
@@ -126,10 +127,6 @@ impl PcmCache {
         &self.path
     }
 
-    pub fn frames(&self) -> u64 {
-        self.frames
-    }
-
     /// Fills `out` from frame `first` on, two samples a frame; fewer frames at the end.
     /// `scratch` is kept between calls, so that a reader that reuses it does not allocate.
     pub fn read_frames(
@@ -149,6 +146,16 @@ impl PcmCache {
             *sample = f32::from_le_bytes(*le);
         }
         Ok(frames)
+    }
+}
+
+impl BlockSource for PcmCache {
+    fn frames(&self) -> u64 {
+        self.frames
+    }
+
+    fn read(&self, first: u64, out: &mut [f32], scratch: &mut Vec<u8>) -> io::Result<usize> {
+        self.read_frames(first, out, scratch)
     }
 }
 
@@ -174,8 +181,18 @@ fn read_at(file: &File, mut buf: &mut [u8], mut offset: u64) -> io::Result<()> {
     Ok(())
 }
 
+/// About the size of the cache of `frames` frames.
+pub fn bytes_for(frames: u64) -> u64 {
+    frames
+        .saturating_mul(FRAME_BYTES)
+        .saturating_add(DATA_ALIGN)
+}
+
 /// The cache of `key`, if one was made whole; opening it marks it used.
 pub fn open(dir: &Path, key: &CacheKey) -> Option<PcmCache> {
+    if dir.as_os_str().is_empty() {
+        return None;
+    }
     let path = dir.join(key.file_name());
     let file = File::open(&path).ok()?;
     let expected = Header::new(key, 0);
@@ -402,7 +419,7 @@ fn write_temp(
     Ok(())
 }
 
-fn duration_text(seconds: f64) -> String {
+pub(crate) fn duration_text(seconds: f64) -> String {
     let seconds = seconds.round() as u64;
     let (count, unit) = if seconds.is_multiple_of(3600) {
         (seconds / 3600, "hour")
@@ -554,9 +571,28 @@ impl Resampling {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Evicted {
+    pub removed: u64,
+    /// Files that should have gone and did not, held by another program.
+    pub stuck: usize,
+}
+
+impl Evicted {
+    pub fn into_result(self) -> io::Result<u64> {
+        match self.stuck {
+            0 => Ok(self.removed),
+            1 => Err(io::Error::other("1 file in the cache could not be removed")),
+            n => Err(io::Error::other(format!(
+                "{n} files in the cache could not be removed"
+            ))),
+        }
+    }
+}
+
 /// Removes the least used caches until the rest fit in `cap_bytes`, never one in `keep`, and
-/// what a build that died left. Gives the bytes removed.
-pub fn evict(dir: &Path, cap_bytes: u64, keep: &[&Path]) -> io::Result<u64> {
+/// what a build that died left.
+pub fn evict(dir: &Path, cap_bytes: u64, keep: &[&Path]) -> io::Result<Evicted> {
     evict_with(dir, cap_bytes, keep, &mut |path| fs::remove_file(path))
 }
 
@@ -565,18 +601,23 @@ fn evict_with(
     cap_bytes: u64,
     keep: &[&Path],
     remove: &mut dyn FnMut(&Path) -> io::Result<()>,
-) -> io::Result<u64> {
+) -> io::Result<Evicted> {
+    // A bare path would be the working folder.
+    if dir.as_os_str().is_empty() {
+        return Ok(Evicted::default());
+    }
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Evicted::default()),
         Err(error) => return Err(error),
     };
     let keep: Vec<_> = keep.iter().filter_map(|path| path.file_name()).collect();
     let now = SystemTime::now();
-    let mut removed = 0;
+    let (mut removed, mut stuck) = (0, 0);
     let mut caches = Vec::new();
     // One file that is gone or held by another program does not stop the rest.
-    for entry in entries.flatten() {
+    // `map_while`: a listing that keeps failing must not keep the loop going.
+    for entry in entries.map_while(Result::ok) {
         let name = entry.file_name();
         let Some(text) = name.to_str() else { continue };
         let Ok(meta) = entry.metadata() else { continue };
@@ -605,11 +646,14 @@ fn evict_with(
         match remove(&path) {
             Ok(()) => removed += size,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(_) => continue,
+            Err(_) => {
+                stuck += 1;
+                continue;
+            }
         }
         total -= size;
     }
-    Ok(removed)
+    Ok(Evicted { removed, stuck })
 }
 
 fn is_hash(text: &str) -> bool {
@@ -638,17 +682,16 @@ fn temp_pid(name: &str) -> Option<u32> {
     (is_cache_name(cache) && digits(n) && digits(pid)).then(|| pid.parse().ok())?
 }
 
-/// Every cache but those in `keep`.
-pub fn clear(dir: &Path, keep: &[&Path]) -> io::Result<u64> {
-    evict(dir, 0, keep)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::{Duration, Instant, SystemTime};
 
     use crate::media::load_media;
+
+    fn clear(dir: &Path, keep: &[&Path]) -> io::Result<Evicted> {
+        evict(dir, 0, keep)
+    }
 
     fn wav(
         dir: &Path,
@@ -1079,7 +1122,10 @@ mod tests {
     }
 
     fn temp_name(n: u8, pid: u32) -> String {
-        format!("{}.{pid}-7.{TEMP_EXTENSION}", cache_name(n))
+        let name = format!("{}.{pid}-7.{TEMP_EXTENSION}", cache_name(n));
+        assert_eq!(name, super::temp_name(&cache_name(n), pid, 7));
+        assert_eq!(temp_pid(&name), Some(pid));
+        name
     }
 
     #[test]
@@ -1094,18 +1140,21 @@ mod tests {
         let (dead, live) = (temp_name(5, 1), temp_name(6, 1));
         blob(&dirs.cache, &dead, 500, hour);
         blob(&dirs.cache, &live, 300, Duration::ZERO);
-        assert_eq!(evict(&dirs.cache, 2000, &[&held]).unwrap(), 2500);
+        assert_eq!(evict(&dirs.cache, 2000, &[&held]).unwrap().removed, 2500);
         let mut left = vec![a.clone(), d.clone(), live.clone()];
         left.sort();
         assert_eq!(files(&dirs.cache), left);
-        assert_eq!(evict(&dirs.cache, 2000, &[]).unwrap(), 0);
+        assert_eq!(evict(&dirs.cache, 2000, &[]).unwrap().removed, 0);
         // Held by name, however the folder is written.
         let other_spelling = dirs.cache.join("..").join("cache").join(&d);
-        assert_eq!(clear(&dirs.cache, &[&other_spelling]).unwrap(), 1000);
+        assert_eq!(
+            clear(&dirs.cache, &[&other_spelling]).unwrap().removed,
+            1000
+        );
         let mut left = vec![d.clone(), live.clone()];
         left.sort();
         assert_eq!(files(&dirs.cache), left);
-        assert_eq!(evict(&dirs.music.join("none"), 0, &[]).unwrap(), 0);
+        assert_eq!(evict(&dirs.music.join("none"), 0, &[]).unwrap().removed, 0);
     }
 
     #[test]
@@ -1122,7 +1171,7 @@ mod tests {
         ] {
             blob(&dirs.cache, name, 100, old);
         }
-        assert_eq!(clear(&dirs.cache, &[]).unwrap(), 0);
+        assert_eq!(clear(&dirs.cache, &[]).unwrap().removed, 0);
         assert_eq!(files(&dirs.cache).len(), 6);
     }
 
@@ -1134,7 +1183,7 @@ mod tests {
         let theirs = temp_name(2, std::process::id().wrapping_add(1));
         blob(&dirs.cache, &ours, 100, old);
         blob(&dirs.cache, &theirs, 100, old);
-        assert_eq!(clear(&dirs.cache, &[]).unwrap(), 100);
+        assert_eq!(clear(&dirs.cache, &[]).unwrap().removed, 100);
         assert_eq!(files(&dirs.cache), [ours]);
     }
 
@@ -1157,8 +1206,26 @@ mod tests {
             std::fs::remove_file(path)
         })
         .unwrap();
-        assert_eq!(removed, 1000);
+        assert_eq!(
+            removed,
+            Evicted {
+                removed: 1000,
+                stuck: 1
+            }
+        );
         assert_eq!(files(&dirs.cache), [a]);
+        // Said, so that clearing does not look done when it was not.
+        let said = removed.into_result().unwrap_err().to_string();
+        assert!(said.contains("1 file"), "{said}");
+        assert_eq!(
+            Evicted {
+                removed: 7,
+                stuck: 0
+            }
+            .into_result()
+            .unwrap(),
+            7
+        );
     }
 
     #[test]
@@ -1239,11 +1306,23 @@ mod tests {
     fn an_engine_without_a_cache_folder_makes_no_cache() {
         let dirs = dirs();
         let source = wav(&dirs.music, "song.wav", 48_000, 2, 4800, value);
-        let config = StreamConfig::in_memory_only();
-        assert!(!config.has_cache());
+        let memory_only = StreamConfig::in_memory_only();
+        assert!(!memory_only.has_cache());
         assert!(StreamConfig::new(dirs.cache.clone()).has_cache());
-        let made = make(&config, &CacheKey::of(&source, &[], 48_000).unwrap());
+        let key = CacheKey::of(&source, &[], 48_000).unwrap();
+        let made = make(&memory_only, &key);
         assert!(matches!(made, Err(MediaError::Io(_))), "{made:?}");
+        // A bare path is never taken for the working folder.
+        let here = std::env::current_dir().unwrap();
+        let real = make(&config(&dirs.cache), &key).unwrap();
+        std::fs::copy(real.path(), here.join(key.file_name())).unwrap();
+        let opened = open(Path::new(""), &key).is_some();
+        let cleared = clear(Path::new(""), &[]);
+        let left = here.join(key.file_name()).exists();
+        std::fs::remove_file(here.join(key.file_name())).unwrap();
+        assert!(!opened);
+        assert_eq!(cleared.unwrap(), Evicted::default());
+        assert!(left, "the working folder was cleared");
     }
 
     #[test]
