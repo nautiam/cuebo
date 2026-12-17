@@ -224,6 +224,18 @@ second computer or a phone that can send OSC for the commands.
 - [ ] **The firewall.** On Windows and macOS, turn listening on with a network interface.
   Expected: the system may ask to allow Cuebo on the network. After you allow it, another
   computer reaches the port.
+- [ ] **Volume, label, system, save and status.** Use an OSC tool already on the machine
+  that can both send and show what it receives. Turn **Listen for commands**, **Send OSC** and
+  **Send status** on, and add the tool's address and port as a destination. Send
+  `/cuebo/volume/set 128`, `/cuebo/volume/adjust 10`, `/cuebo/system/ping`,
+  `/cuebo/system/version`, `/cuebo/project/save`, `/cuebo/label/show` and
+  `/cuebo/label/hide`. Then press Play and Pause, drag **OUT**, and start and stop a chase.
+  Expected: **OUT** goes to −29.9 dB, then up by about 2.4 dB; the tool receives
+  `/cuebo/system/pong` and `/cuebo/system/version` with the version, at the port it sent
+  from; a saved project is saved, and an unsaved one says so in a line; the Notes Overlay
+  turns on and off. The tool receives `/cuebo/volume/state` (128, then 138),
+  `/cuebo/transport/state` 1 and 0, and `/cuebo/chase/state` 1 and 0, each when it changes,
+  with no steady repeat.
 
 ## Losing the device
 

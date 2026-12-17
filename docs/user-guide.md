@@ -798,8 +798,8 @@ type that does not read is red there too.
 
 - **Send OSC** is off at first. A project that someone else made cannot send a thing until you
   turn it on here: destinations belong to your computer, never to the project file.
-- **Send the A–B loop state** is off at first. Ticked, every destination also gets
-  [the state of the A–B loop](#the-state-of-the-ab-loop).
+- **Send status** is off at first. Ticked, every destination also gets the
+  [status messages](#status-messages): playback, volume, chase and the A–B loop.
 - **Destinations**, up to five, each with:
   - **Name**: not empty, not the name of another, and without `[` or `]`;
   - **IP address**: an IPv4 address, such as `192.168.1.50`;
@@ -833,7 +833,8 @@ works in Show Mode. **Restore Defaults** empties the section.
   source address of a UDP packet, so this is not a password or any kind of sign-in.
 - At first Cuebo listens on this computer only. When it listens on a network interface, use
   it only on a show network you trust.
-- The commands only drive playback and choose a cue or a track; they never edit the project.
+- The commands drive playback, choose a cue or a track, set the OUT volume, turn the Notes
+  Overlay on or off, and save the project to its own file; they never edit the project.
 - A project from someone else can hold OSC messages. While **Send OSC** is on, they go to the
   destinations set on this computer as soon as you press Play. Cuebo says so when the project
   opens (see below); if the project is not yours, read its OSC column first.
@@ -842,7 +843,8 @@ works in Show Mode. **Restore Defaults** empties the section.
 
 Cuebo takes these OSC messages. None of them changes the project, so they work in Show Mode
 too, except the two of the A–B loop, which Show Mode and a chase ignore. They do nothing while
-no project is open.
+no project is open, but for the two of `/cuebo/system/`, which are answered at any time. Like
+the other commands, they do not wait for an open dialog.
 
 | Address | Argument | Does |
 |---|---|---|
@@ -858,17 +860,61 @@ no project is open.
 | `/cuebo/chase/stop` | none | Stop chasing |
 | `/cuebo/abloop` | none, or `0` / `1` (`false` / `true` too) | With none, turn the [A–B loop](#ab-loop) of the loaded track on or off; with `0` turn it off, with `1` on |
 | `/cuebo/abloop/set` | two numbers: A and B, in seconds from the start of the music, not negative | Set A and B of the loaded track's loop and turn it on; a B before A swaps them; both at or past the end of the track: ignored |
+| `/cuebo/volume/set` | a number from 0 to 255, whole or not; outside, the nearest end | Set the **OUT** volume (table below) |
+| `/cuebo/volume/adjust` | a number with a sign, such as `10` or `-10` | Add it to the volume on the same 0–255 scale, held from 0 to 255 |
+| `/cuebo/label/show`, `/cuebo/label/hide` | none | Turn the [Notes Overlay](#notes-overlay) on or off, as **Tools > Enable Note Overlay** does |
+| `/cuebo/project/save` | none | Save the project to its file. A project with no file yet, such as a backup just opened, or one still being written: nothing is saved, and a line says so |
+| `/cuebo/system/ping` | none | Answer `/cuebo/system/pong`, with no argument |
+| `/cuebo/system/version` | none | Answer `/cuebo/system/version` with the version of Cuebo as text, such as `"0.1.0"` |
 
 - A cue is found by its number first (5.0 is cue 5), then by its label. A cue of a type hidden
   on the selected track is not found. If there is none, a line says so.
-- Anything else is dropped and counted. No command turns Show Mode on or off, changes a
-  setting or edits the project. Nothing is sent back to the sender of a command.
+- Anything else is dropped and counted. No command turns Show Mode on or off or edits the
+  project, and only the volume and the Notes Overlay change a setting.
+- The two answers go back to the address and port the question came from, from the port
+  Cuebo listens on. Only a question that passed every filter is answered: **Allowed
+  senders**, the limit below, and not sent by Cuebo itself. Nothing else is sent back to the
+  sender of a command.
 - At most 50 commands a second from one address are taken.
+
+The volume scale is even in dB: `dB = −60 + 60 × v / 255`, where 0 is off, as **OUT** at its
+lowest, and 255 is 0 dB. Some values:
+
+| Value | OUT |
+|---|---|
+| 255 | 0 dB |
+| 191 | −15.1 dB |
+| 128 | −29.9 dB |
+| 64 | −44.9 dB |
+| 0 | *Off* |
+
+- The sound changes at once. The setting is written to disk half a second after the last
+  volume message, so a fade by OSC does not write the file at every step.
+- A volume set by OSC keeps its decimals, and the bottom bar shows it with one decimal, such
+  as `−29.9 dB`. Dragging the slider still moves in steps of 1 dB.
+
+### Status messages
+
+With **Send status** ticked in Settings > OSC, and while **Send OSC** is on, Cuebo tells every
+destination what it is doing, so that a controller can show it.
+
+| Address | Argument |
+|---|---|
+| `/cuebo/transport/state` | `1` while playing, also when a chase started it; `0` when not |
+| `/cuebo/volume/state` | the **OUT** volume on the 0–255 scale above, a whole number: `round((dB + 60) × 255 / 60)`, so a value set by OSC comes back as it went in |
+| `/cuebo/chase/state` | `1` while chasing timecode from another machine, `0` when not |
+| `/cuebo/abloop/state` | the state of the A–B loop (below) |
+
+- Each goes when it changes, from the slider, from OSC or from Settings, at most once in each
+  tenth of a second for each address; the last value always goes.
+- The whole set goes once when **Send OSC** or **Send status** is turned on, when a
+  destination is added or its address, port or interface changes, and when **Mute OSC** is
+  turned off. Nothing is sent on a timer.
+- Cuebo sends no recording, loop or connection status, and not the play position.
 
 ### The state of the A–B loop
 
-With **Send the A–B loop state** ticked in Settings > OSC, Cuebo tells every destination what
-the [A–B loop](#ab-loop) of the loaded track does, so that a controller can show it.
+The status messages include what the [A–B loop](#ab-loop) of the loaded track does.
 
 | Address | Arguments |
 |---|---|
@@ -881,7 +927,7 @@ the [A–B loop](#ab-loop) of the loaded track does, so that a controller can sh
 - It goes when on, A or B changes, and when another track is loaded. While an edge of the loop
   is dragged, at most one message goes in each tenth of a second, and the last value always
   goes.
-- It also goes once when **Send OSC** or **Send the A–B loop state** is turned on, when a
+- It also goes once when **Send OSC** or **Send status** is turned on, when a
   destination is added or its address, port or interface changes, and when **Mute OSC** is
   turned off. It is not sent again on a timer.
 - **Mute OSC** stops it, as it stops the messages of the cues. It counts in what each
@@ -893,9 +939,9 @@ the [A–B loop](#ab-loop) of the loaded track does, so that a controller can sh
 
 In Show Mode the cells OSC and COMMAND cannot be edited, and the destinations, the interface,
 the port and the **Allowed senders** of Settings > OSC are locked, with **Send OSC**, **Send
-the A–B loop state** and **Listen for commands**. The messages of the cues still go, **Mute
-OSC** still works, and so do the commands that come in, all but `/cuebo/abloop` and
-`/cuebo/abloop/set`, which are ignored.
+status** and **Listen for commands**. The messages of the cues still go, **Mute OSC** still
+works, and so do the commands that come in, volume, label and save included, all but
+`/cuebo/abloop` and `/cuebo/abloop/set`, which are ignored.
 
 ### When you open a project
 
@@ -1762,6 +1808,7 @@ A longer list of what differs from CuePoints, and what is not there yet, is in
 
 Cuebo has no account and sends nothing anywhere. All it puts on the network is Art-Net
 timecode, only while **Send Art-Net timecode** is on, and the OSC messages of the cues, only
-while **Send OSC** is on, with the state of the A–B loop when **Send the A–B loop state** is
-on too. It listens for OSC only while **Listen for commands** is on. The
+while **Send OSC** is on, with the status messages when **Send status** is on too. It
+listens for OSC only while **Listen for commands** is on, and answers only `ping` and
+`version`, to the machine that asked. The
 videos come from a small server on 127.0.0.1, which only this computer can reach.
