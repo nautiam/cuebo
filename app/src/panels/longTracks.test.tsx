@@ -128,6 +128,17 @@ test("Clear cache says how much it removed, or why it could not", async () => {
   audio.cacheBytes = 512 * 1024;
   await clear();
   expect(dialog.getByRole("status").textContent).toBe("Removed 512 KB from the cache.");
+  // What the engine holds for the loaded and next tracks stays, and is told.
+  audio.cacheKept = 11 * 1024 ** 3;
+  await clear();
+  expect(dialog.getByRole("status").textContent).toBe(
+    "Nothing to remove: 11 GB is kept for the loaded and next tracks.",
+  );
+  audio.cacheBytes = 2 * 1024 ** 3;
+  await clear();
+  expect(dialog.getByRole("status").textContent).toBe(
+    "Removed 2 GB from the cache; 11 GB is kept for the loaded and next tracks.",
+  );
   vi.spyOn(audio, "clearCache").mockRejectedValueOnce({ code: "io", message: "Permission denied" });
   await clear();
   expect(dialog.getByRole("status").textContent).toBe(
@@ -150,6 +161,35 @@ test("sizes are told in units of 1024, rounded before the unit is picked", () =>
   expect(formatBytes(3.29 * 1024 ** 3, "en")).toBe("3.3 GB");
   expect(formatBytes(1024 ** 5, "en")).toBe("1,024 TB");
   expect(formatBytes(1.5 * 1024 ** 2, "vi")).toBe("1,5 MB");
+});
+
+test("a clear that removes only some files says what went and what is left", async () => {
+  const { dialog, user, audio } = await openAudioSettings();
+  const clear = () => user.click(dialog.getByRole("button", { name: "Clear cache" }));
+  const status = () => dialog.getByRole("status");
+  audio.cacheBytes = 1024 ** 3;
+  audio.cacheKept = 4 * 1024 ** 3;
+  audio.cacheFailure = "2 files in the cache could not be removed";
+  await clear();
+  expect(status().textContent).toBe(
+    "Removed 1 GB, but some files could not be removed: 4 GB is still in the cache.",
+  );
+  expect(status().classList.contains("settings-status-failed")).toBe(true);
+  expect(status().getAttribute("title")).toBe("2 files in the cache could not be removed");
+  await clear();
+  expect(status().textContent).toBe("No file could be removed: 4 GB is still in the cache.");
+  expect(status().classList.contains("settings-status-failed")).toBe(true);
+  // A folder that cannot be read cannot be measured either: no size is made up.
+  audio.cacheKept = 0;
+  audio.cacheFailure = "Permission denied (os error 13)";
+  await clear();
+  expect(status().textContent).toBe(
+    "The cache could not be cleared. Permission denied (os error 13)",
+  );
+  audio.cacheBytes = 1024 ** 3;
+  await clear();
+  expect(status().textContent).toBe("Removed 1 GB, but some files could not be removed.");
+  expect(status().classList.contains("settings-status-failed")).toBe(true);
 });
 
 test("a failed clear is told apart from a good one", async () => {
