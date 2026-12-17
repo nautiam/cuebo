@@ -37,6 +37,7 @@ use crate::outputs::sender::{Feed, TimecodeSender};
 use crate::pcm_cache::{self, Build, CacheKey, Evicted, PcmCache};
 use crate::route::{ChannelSource, MAX_CHANNELS};
 use crate::silent::{Silent, SILENT_CHANNELS, SILENT_RATE};
+use crate::slot_follow::FollowTap;
 use crate::stream::{Preparing, StreamConfig};
 use crate::timemap::{Anchor, SeqCell, Smoother, TimeMap};
 use crate::units::{to_engine, to_track};
@@ -301,6 +302,8 @@ const PLAYING_REPORT: Duration = Duration::from_millis(50);
 const COMMAND_QUEUE: usize = 1024;
 /// Tracks the audio side may hand back at once; loads beyond it wait on the control thread.
 const RETURN_QUEUE: usize = 64;
+/// Taps going back from slot 1: at most one in flight for each slot, and room to spare.
+const TAP_RETURNS: usize = 8;
 /// How long a pause before closing an output may take to be heard.
 const HALT_WAIT: Duration = Duration::from_millis(100);
 /// A device that has not asked for audio for this long is taken as gone.
@@ -475,6 +478,7 @@ pub struct Renderer {
     returns: HeapProd<Arc<LoadedTrack>>,
     /// Every state a command or the end leads to, so none is missed between two reports.
     changes: HeapProd<Applied>,
+    tap_returns: HeapProd<Box<FollowTap>>,
     shared: Arc<Shared>,
     /// The number of the track playing: every Load and Next numbers the track it carries.
     loads: u64,
@@ -521,11 +525,19 @@ impl Renderer {
             for old in self.core.apply(command).into_iter().flatten() {
                 let _ = self.returns.try_push(old);
             }
+            for tap in self.core.take_released_taps() {
+                let _ = self.tap_returns.try_push(tap);
+            }
             if transport {
                 self.record();
             }
         }
+        self.core.settle_delay();
         let before = self.core.snapshot();
+        let rate = u64::from(self.core.engine_rate().max(1));
+        let wire = heard_at;
+        // What is rendered now is heard the output delay later.
+        let heard_at = wire + before.output_delay as u64 * 1_000_000_000 / rate;
         // A loop set behind the playhead does not stop it.
         let loop_end = before
             .loop_span
@@ -541,7 +553,7 @@ impl Renderer {
             },
             loop_end,
         );
-        self.core.render(out);
+        self.core.render_heard(out, wire);
         if let Some(old) = self.core.take_released() {
             let _ = self.returns.try_push(old);
         }
@@ -550,7 +562,6 @@ impl Renderer {
             self.loads = self.pending.take().unwrap_or(self.loads);
         }
         // Each jump inside the buffer has its anchor, read by its time (`TimeMap::read_at`).
-        let rate = u64::from(self.core.engine_rate().max(1));
         let loop_end = after.loop_span.map(|(_, b)| b);
         for wrap in self.core.wraps() {
             self.shared.map.publish_in_loop(
@@ -684,22 +695,32 @@ struct Link {
     commands: HeapProd<Command>,
     returns: HeapCons<Arc<LoadedTrack>>,
     changes: HeapCons<Applied>,
+    tap_returns: HeapCons<Box<FollowTap>>,
 }
 
 impl Link {
-    fn new(rate: u32, channels: usize) -> (Link, Renderer) {
+    /// The core starts with `delay_nanos` of output delay, and the snapshot says so before
+    /// its first callback: a new link is no change of the delay.
+    fn new(rate: u32, channels: usize, delay_nanos: u64) -> (Link, Renderer) {
         let shared = Arc::new(Shared::new());
         let (commands, audio_commands) = HeapRb::<Command>::new(COMMAND_QUEUE).split();
         let (audio_returns, returns) = HeapRb::<Arc<LoadedTrack>>::new(RETURN_QUEUE).split();
         let (audio_changes, changes) = HeapRb::<Applied>::new(COMMAND_QUEUE).split();
+        let (audio_taps, tap_returns) = HeapRb::<Box<FollowTap>>::new(TAP_RETURNS).split();
         let meter = Arc::new(Meter::new(channels.max(1)));
-        let mut core = Core::new(rate, channels);
+        let mut core = Core::new(rate, channels).with_output_delay(delay_frames(delay_nanos, rate));
         core.set_meter(meter.clone());
+        shared.publish(Applied {
+            snapshot: core.snapshot(),
+            loads: 0,
+            commands: 0,
+        });
         let renderer = Renderer {
             core,
             commands: audio_commands,
             returns: audio_returns,
             changes: audio_changes,
+            tap_returns: audio_taps,
             shared: shared.clone(),
             loads: 0,
             numbered: 0,
@@ -712,9 +733,14 @@ impl Link {
             commands,
             returns,
             changes,
+            tap_returns,
         };
         (link, renderer)
     }
+}
+
+fn delay_frames(nanos: u64, rate: u32) -> usize {
+    (u128::from(nanos) * u128::from(rate) / 1_000_000_000) as usize
 }
 
 enum Output {
@@ -1772,6 +1798,10 @@ struct Control {
     epoch: Instant,
     link: Link,
     output: Option<Output>,
+    /// Slot 1's output delay wanted, kept in time so a core at another rate gets the same.
+    output_delay_nanos: u64,
+    /// The delay the core last said it applied: the chase moves with it.
+    applied_delay_nanos: u64,
     backlog: VecDeque<Command>,
     /// Tracks sent that the audio side may still hand back.
     outstanding: usize,
@@ -1859,7 +1889,7 @@ impl Control {
     fn new(parts: Parts) -> Control {
         let epoch = Instant::now();
         let reported = Some(lock(&parts.public.state).clone());
-        let (link, _) = Link::new(SILENT_RATE, SILENT_CHANNELS);
+        let (link, _) = Link::new(SILENT_RATE, SILENT_CHANNELS, 0);
         let caching = Caching {
             config: parts.stream,
             public: parts.public.clone(),
@@ -1881,6 +1911,8 @@ impl Control {
             outstanding: 0,
             commands_sent: 0,
             settled_at: 0,
+            output_delay_nanos: 0,
+            applied_delay_nanos: 0,
             engine_rate: SILENT_RATE,
             smoother: Smoother::new(SILENT_RATE),
             generation_start: 0,
@@ -2587,8 +2619,9 @@ impl Control {
                 }
             }
             let mut made = None;
+            let delay = self.output_delay_nanos;
             let make = &mut |rate: u32, channels: usize| {
-                let (link, renderer) = Link::new(rate, channels);
+                let (link, renderer) = Link::new(rate, channels, delay);
                 made = Some((link, rate));
                 renderer
             };
@@ -2623,7 +2656,7 @@ impl Control {
     }
 
     fn start_silent(&mut self, kept: Option<i64>) {
-        let (link, renderer) = Link::new(SILENT_RATE, SILENT_CHANNELS);
+        let (link, renderer) = Link::new(SILENT_RATE, SILENT_CHANNELS, self.output_delay_nanos);
         let output = match Silent::start(renderer, self.epoch) {
             Ok(silent) => Some(Output::Silent(silent)),
             Err(error) => {
@@ -3859,6 +3892,9 @@ impl Control {
             self.outstanding = self.outstanding.saturating_sub(1);
             drop(old);
         }
+        while let Some(tap) = self.link.tap_returns.try_pop() {
+            drop(tap);
+        }
         self.flush();
         if let Some(why) = self.mtc.as_ref().and_then(TimecodeSender::failed) {
             self.mtc = None;
@@ -4286,6 +4322,7 @@ fn unix_ms_at(nanos: f64, since_epoch: Duration, now: SystemTime) -> Option<f64>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::slot_follow::{follow, FollowConfig, FollowMode};
 
     fn caching(dir: &Path) -> Caching {
         Caching {
@@ -4561,6 +4598,16 @@ mod tests {
         let (first, _) = streamed(&source, &caching);
         let heard = first_frames(&first);
         drop(first);
+        // The stream's reader lets go of the cache a moment after the stream goes.
+        let until = Instant::now() + Duration::from_secs(10);
+        while lock(&caching.public.caches)
+            .held
+            .iter()
+            .any(|cache| cache.strong_count() > 0)
+        {
+            assert!(Instant::now() < until);
+            thread::sleep(Duration::from_millis(1));
+        }
         let path = damage(&caching, &source);
         let (again, reports) = streamed(&source, &caching);
         assert!(reports > 0);
@@ -4588,9 +4635,197 @@ mod tests {
         })
     }
 
+    fn counted(id: &str, frames: usize) -> Arc<LoadedTrack> {
+        let values: Box<[f32]> = (0..frames).map(|n| n as f32).collect();
+        Arc::new(LoadedTrack {
+            id: id.into(),
+            media: Some(
+                Media {
+                    sample_rate: 48_000,
+                    left: values.clone(),
+                    right: values,
+                }
+                .into(),
+            ),
+            frames: frames as i64,
+            pre_roll: 0,
+            rate: FrameRate::F25,
+            offset_frames: 0,
+            aux: [None, None],
+            mix: [SlotMix::default(); 3],
+        })
+    }
+
+    const BLOCK: usize = 512;
+
+    fn block_heard(block: u64) -> u64 {
+        1_000_000_000 + block * BLOCK as u64 * 1_000_000_000 / 48_000
+    }
+
+    /// Every frame on the wire that plays a sample of a counted track, with the position the
+    /// time map gives for the moment it is heard.
+    fn wire_and_map(
+        renderer: &mut Renderer,
+        shared: &Shared,
+        blocks: std::ops::Range<u64>,
+    ) -> Vec<(f32, Option<i64>)> {
+        let mut out = vec![0.0; 2 * BLOCK];
+        let mut seen = Vec::new();
+        for block in blocks {
+            let heard = block_heard(block);
+            renderer.render(&mut out, heard);
+            for (k, frame) in out.chunks(2).enumerate() {
+                let at = heard + k as u64 * 1_000_000_000 / 48_000;
+                let anchor = shared.map.read_at(at);
+                let position = anchor.playing.then(|| {
+                    anchor.position
+                        + ((at - anchor.at_nanos) as f64 * 48_000.0 / 1e9).round() as i64
+                });
+                seen.push((frame[0], position));
+            }
+        }
+        seen
+    }
+
+    fn assert_on_the_wire(seen: &[(f32, Option<i64>)]) {
+        let mut checked = 0;
+        // Past the fades, a frame plays its own number: the map must say that number. A pause's
+        // fade starts at full level, so one frame on each side must follow on too.
+        for window in seen.windows(3) {
+            let [(before, _), (value, position), (after, _)] = window else {
+                continue;
+            };
+            if *value > 0.0 && *value == before + 1.0 && *after == value + 1.0 {
+                let Some(position) = *position else {
+                    panic!("{value} after {before}: not playing on the map");
+                };
+                assert!((position - *value as i64).abs() <= 1, "{value}: {position}");
+                checked += 1;
+            }
+        }
+        assert!(checked > 10_000, "{checked}");
+    }
+
+    #[test]
+    fn every_anchor_moves_with_the_output_delay() {
+        let (mut link, mut renderer) = Link::new(48_000, 2, 0);
+        let push = |link: &mut Link, command| assert!(link.commands.try_push(command).is_ok());
+        push(&mut link, Command::OutputDelay { frames: 4_800 });
+        push(
+            &mut link,
+            Command::Load {
+                seq: 1,
+                track: Some(counted("t", 200_000)),
+            },
+        );
+        push(&mut link, Command::Play { seq: 2 });
+        let seen = wire_and_map(&mut renderer, &link.shared, 0..200);
+        assert!(seen[..4_800].iter().all(|(value, _)| *value == 0.0));
+        assert_on_the_wire(&seen);
+    }
+
+    #[test]
+    fn heard_times_hold_across_a_delay_changed_while_stopped() {
+        let (mut link, mut renderer) = Link::new(48_000, 2, 0);
+        let push = |link: &mut Link, command| assert!(link.commands.try_push(command).is_ok());
+        push(
+            &mut link,
+            Command::Load {
+                seq: 1,
+                track: Some(counted("t", 400_000)),
+            },
+        );
+        let mut seen = Vec::new();
+        let mut block = 0;
+        for (seq, delay) in [(2, 0), (4, 2_880), (6, 960)] {
+            push(&mut link, Command::OutputDelay { frames: delay });
+            push(&mut link, Command::Play { seq });
+            seen.extend(wire_and_map(&mut renderer, &link.shared, block..block + 60));
+            push(&mut link, Command::Pause { seq: seq + 1 });
+            seen.extend(wire_and_map(
+                &mut renderer,
+                &link.shared,
+                block + 60..block + 80,
+            ));
+            assert!(renderer.core.snapshot().drained);
+            block += 80;
+        }
+        assert_eq!(renderer.core.snapshot().output_delay, 960);
+        assert_on_the_wire(&seen);
+    }
+
+    #[test]
+    fn slot_1_is_bit_identical_with_or_without_a_slot_falling_behind() {
+        let run = |with_taps: bool| {
+            let (mut link, mut renderer) = Link::new(48_000, 2, 0);
+            let push = |link: &mut Link, command| assert!(link.commands.try_push(command).is_ok());
+            push(&mut link, Command::OutputDelay { frames: 4_800 });
+            push(
+                &mut link,
+                Command::Load {
+                    seq: 1,
+                    track: Some(counted("t", 400_000)),
+                },
+            );
+            push(&mut link, Command::Play { seq: 2 });
+            // Never read: their rings fill and drop.
+            let mut followers = Vec::new();
+            let mut out = vec![0.0; 2 * BLOCK];
+            let mut heard = Vec::new();
+            for block in 0..400u64 {
+                if with_taps && [10, 50, 51, 200].contains(&block) {
+                    let (tap, follower) = follow(FollowConfig {
+                        source_rate: 48_000,
+                        own_rate: 44_100,
+                        max_block: 512,
+                        ring_frames: 4_096,
+                        delay_nanos: 0,
+                        mode: FollowMode::Async,
+                    });
+                    followers.push(follower);
+                    let slot = usize::from(block == 51);
+                    push(
+                        &mut link,
+                        Command::Tap {
+                            slot,
+                            tap: Some(Box::new(tap)),
+                        },
+                    );
+                }
+                if with_taps && block == 300 {
+                    push(&mut link, Command::Tap { slot: 0, tap: None });
+                }
+                if block == 150 {
+                    push(
+                        &mut link,
+                        Command::Seek {
+                            seq: 3,
+                            position: 100_000,
+                        },
+                    );
+                }
+                renderer.render(&mut out, block_heard(block));
+                let anchor = link.shared.map.read();
+                heard.push((out.clone(), anchor));
+                while link.tap_returns.try_pop().is_some() {}
+            }
+            heard
+        };
+        let (plain, tapped) = (run(false), run(true));
+        assert!(plain == tapped, "a tap nobody reads changed slot 1");
+    }
+
+    #[test]
+    fn a_new_link_starts_with_its_delay_and_drained() {
+        let (link, _renderer) = Link::new(44_100, 2, 300_000_000);
+        let applied = link.shared.read().snapshot;
+        assert_eq!(applied.output_delay, 13_230);
+        assert!(applied.drained);
+    }
+
     #[test]
     fn a_loop_sent_for_the_track_before_a_switch_is_dropped() {
-        let (mut link, mut renderer) = Link::new(48_000, 2);
+        let (mut link, mut renderer) = Link::new(48_000, 2, 0);
         let mut out = vec![0.0; 2 * 512];
         let push = |link: &mut Link, command| assert!(link.commands.try_push(command).is_ok());
         push(
@@ -4638,7 +4873,7 @@ mod tests {
 
     #[test]
     fn a_slot_mix_sent_for_the_track_before_a_switch_is_dropped() {
-        let (mut link, mut renderer) = Link::new(48_000, 2);
+        let (mut link, mut renderer) = Link::new(48_000, 2, 0);
         let mut out = vec![0.0; 2 * 512];
         let push = |link: &mut Link, command| assert!(link.commands.try_push(command).is_ok());
         push(
@@ -4690,7 +4925,7 @@ mod tests {
 
     #[test]
     fn b_goes_with_the_anchors_only_while_it_is_ahead() {
-        let (mut link, mut renderer) = Link::new(48_000, 2);
+        let (mut link, mut renderer) = Link::new(48_000, 2, 0);
         let mut out = vec![0.0; 2 * 4_800];
         let push = |link: &mut Link, command| assert!(link.commands.try_push(command).is_ok());
         push(

@@ -447,7 +447,8 @@ impl Core {
         self.status != Status::Playing && self.tail.is_none() && self.silent >= self.delay
     }
 
-    fn settle_delay(&mut self) {
+    /// The `Renderer` calls it before it publishes what it renders.
+    pub fn settle_delay(&mut self) {
         let Some(frames) = self.pending_delay.filter(|_| self.drained()) else {
             return;
         };
