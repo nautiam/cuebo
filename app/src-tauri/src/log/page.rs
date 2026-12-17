@@ -169,14 +169,12 @@ fn without_folders(text: &str) -> String {
 }
 
 fn starts_path(text: &str, at: usize) -> bool {
-    let after_gap = text[..at]
-        .chars()
-        .next_back()
-        .is_none_or(|c| !c.is_alphanumeric() && !"._-+/\\".contains(c));
-    if !after_gap {
+    let before = text[..at].chars().next_back();
+    let after_gap = before.is_none_or(|c| !c.is_alphanumeric() && !"._-/\\".contains(c));
+    let rest = &text[at..];
+    if !after_gap || (before == Some('+') && rest.starts_with("/-")) {
         return false;
     }
-    let rest = &text[at..];
     let separator = |byte: &u8| *byte == b'/' || *byte == b'\\';
     match rest.as_bytes() {
         [b'~', next, ..] => separator(next),
@@ -449,6 +447,7 @@ mod tests {
                 "\"…/x.wav\" is gone, retry",
             ),
             ("gain +/- 3 dB later", "gain +/- 3 dB later"),
+            ("x+/Volumes/Ana/a.wav", "x+…/a.wav"),
             (
                 "could not open /home/ana/x.cuebo: try a/b",
                 "could not open …/x.cuebo: try a/b",
