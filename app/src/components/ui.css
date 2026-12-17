@@ -122,6 +122,18 @@
   cursor: pointer;
 }
 
+.menu button[role="menuitemcheckbox"] {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.menu-check {
+  display: inline-flex;
+  width: 14px;
+  height: 14px;
+}
+
 .menu button:hover,
 .menu button:focus-visible {
   background: var(--accent);

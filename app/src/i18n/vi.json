@@ -99,6 +99,35 @@
     "showModeOff": "Bật Show Mode: khóa mọi thứ làm đổi dự án",
     "muteOsc": "Tắt OSC"
   },
+  "video": {
+    "notesOverlay": "Notes Overlay",
+    "enabled": "Hiện Notes Overlay",
+    "fontSize": "Cỡ chữ (px)",
+    "fit": "Thu nhỏ chữ cho vừa khung",
+    "align": "Vị trí",
+    "aligns": {
+      "top": "Trên",
+      "middle": "Giữa",
+      "bottom": "Dưới"
+    },
+    "color": "Màu chữ",
+    "colors": {
+      "cueType": "Màu của loại cue",
+      "black": "Đen",
+      "white": "Trắng"
+    },
+    "showCueId": "Hiện số cue trước ghi chú",
+    "background": "Màu nền",
+    "opacity": "Độ đục của nền (%)",
+    "window": "Cửa sổ video",
+    "windowHint": "Hiện đè lên hình trong cửa sổ video.",
+    "windowTimecode": "Hiện timecode",
+    "windowCountdown": "Hiện đếm ngược"
+  },
+  "tools": {
+    "menu": "Công cụ",
+    "noteOverlay": "Bật Notes Overlay"
+  },
   "project": {
     "untitled": "Chưa đặt tên",
     "new": "Dự án mới",
@@ -306,7 +335,8 @@
         "failed": "Không gửi được"
       }
     },
-    "osc": "OSC"
+    "osc": "OSC",
+    "video": "Video"
   },
   "dialogs": {
     "projectFilter": "Dự án Cuebo",

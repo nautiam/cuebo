@@ -40,7 +40,8 @@ type Section =
   | "audioOutput"
   | "timecode"
   | "timecodeIn"
-  | "osc";
+  | "osc"
+  | "video";
 
 let writing: Promise<void> | null = null;
 let queued: { settings: Settings; done: Promise<void> } | null = null;

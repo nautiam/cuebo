@@ -207,6 +207,7 @@ test("the Cues section comes first and shows every option with its saved value",
     "Audio Output",
     "Timecode",
     "OSC",
+    "Video",
     "Language",
   ]);
   expect(dialog.getByRole("tab", { name: "Cues" }).getAttribute("aria-selected")).toBe("true");
