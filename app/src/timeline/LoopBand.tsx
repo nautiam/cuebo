@@ -1,9 +1,16 @@
-import type { PointerEvent as ReactPointerEvent } from "react";
+import { type PointerEvent as ReactPointerEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Track } from "../backend/port";
 import { useShowMode } from "../show/showMode";
 import { nearestFrameSample } from "../timecode/timecode";
-import { fitLoop, loopFor, loopsLocked, setLoopPoint, useLoops } from "../transport/loop";
+import {
+  fitLoop,
+  loopFor,
+  loopPlays,
+  loopsLocked,
+  setLoopPoint,
+  useLoops,
+} from "../transport/loop";
 import { type Extent, sampleAtX, type View, xAtSample } from "./geometry";
 import { trackPointer } from "./hooks";
 import "./loop.css";
@@ -16,14 +23,17 @@ export function LoopBand(props: { view: View; track: Track; sampleRate: number; 
   const heard = useLoops((state) => (state.heard?.trackId === track.id ? state.heard : null));
   const showMode = useShowMode((state) => state.on);
   const chasing = useLoops((state) => state.chasing);
-  if (!loop || (loop.a === null && loop.b === null)) return null;
-  // What the engine plays once it is on; until then what it would be asked to play.
+  const plays = useLoops((state) => loopPlays(state, track.id));
+  const [dragging, setDragging] = useState(false);
+  if (!loop || (loop.a === null && loop.b === null && !loop.on)) return null;
   const fitted = fitLoop(loop, {
     sampleRate,
     frames: extent.lastSample,
     frameRate: track.frameRate,
   });
-  const span = loop.on && heard ? { start: heard.startSeconds, end: heard.endSeconds } : fitted;
+  // What the engine plays, once it does; what it would be asked while not, or while dragged.
+  const span =
+    plays && heard && !dragging ? { start: heard.startSeconds, end: heard.endSeconds } : fitted;
   if (!span) return null;
   const left = xAtSample(view, span.start * sampleRate);
   const right = xAtSample(view, span.end * sampleRate);
@@ -46,15 +56,19 @@ export function LoopBand(props: { view: View; track: Track; sampleRate: number; 
       else if (which === "b" && now.a !== null && at < now.a) which = "a";
       setLoopPoint(track.id, which, at);
     };
+    setDragging(true);
     moveTo(event.clientX);
-    trackPointer((moved) => moveTo(moved.clientX));
+    trackPointer(
+      (moved) => moveTo(moved.clientX),
+      () => setDragging(false),
+    );
   };
 
   return (
     <div
       className="timeline-loop"
       data-testid="timeline-loop"
-      data-on={loop.on ? "true" : undefined}
+      data-on={plays ? "true" : undefined}
       style={{ left: `${left}px`, width: `${Math.max(right - left, 1)}px` }}
     >
       {locked ? null : (

@@ -1,10 +1,10 @@
-import { act } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { MemoryAudio, MemoryBackend } from "../backend/memory";
 import type { TransportDriver } from "../backend/port";
 import { useDocument } from "../document/store";
 import { runOscCommand } from "../osc/commands";
-import { trackLength } from "../project/mediaCache";
+import { forgetMedia, trackLength, useTrackMedia } from "../project/mediaCache";
 import type { Services } from "../services";
 import { runAction } from "../shortcuts/actions";
 import { effectiveKeymap } from "../shortcuts/bindings";
@@ -233,4 +233,48 @@ test(". goes to the end, and the loop keys are [ ] and \\ by default", async () 
   expect(key("[")).toBe("setLoopStart");
   expect(key("]")).toBe("setLoopEnd");
   expect(key("\\")).toBe("toggleLoop");
+});
+
+test("a loop the engine refuses is sent again a moment later, and a new one at once", async () => {
+  await open();
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.useFakeTimers();
+  try {
+    vi.mocked(backend.audio.setLoop).mockRejectedValueOnce({ code: "invalid", message: "no" });
+    run("toggleLoop");
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    const range = lastLoop();
+    expect(loops()).toHaveLength(1);
+    expect(error).toHaveBeenCalled();
+    // Not again on every change of the transport, but once the moment has passed.
+    at(10);
+    expect(loops()).toHaveLength(1);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(loops()).toEqual([range, range]);
+    // Refused again, then turned off: the off goes out without waiting.
+    vi.mocked(backend.audio.setLoop).mockRejectedValueOnce({ code: "invalid", message: "no" });
+    at(20);
+    run("toggleLoop");
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    run("toggleLoop");
+    expect(lastLoop()).toBeNull();
+  } finally {
+    vi.useRealTimers();
+    error.mockRestore();
+  }
+});
+
+test("a loop waits for the track's length and is sent once the media is read again", async () => {
+  const doc = await open();
+  const path = doc.tracks[0]?.media.main?.absolutePath ?? "";
+  run("toggleLoop");
+  const range = lastLoop();
+  expect(range).not.toBeNull();
+  act(() => forgetMedia(path));
+  expect(lastLoop()).toBeNull();
+  at(10);
+  const media = renderHook(() => useTrackMedia(loaded()));
+  await waitFor(() => expect(media.result.current.status).toBe("ready"));
+  media.unmount();
+  expect(lastLoop()).toEqual(range);
 });

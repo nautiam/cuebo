@@ -25,7 +25,7 @@ import { formatDuration } from "../timecode/labels";
 import { nearestFrameSample } from "../timecode/timecode";
 import { useEngineStatus } from "../transport/engineStatus";
 import { useSelectedTrackTiming, useTransportState } from "../transport/hooks";
-import { useLoops } from "../transport/loop";
+import { loopPlays, useLoops } from "../transport/loop";
 import type { TransportState } from "../transport/port";
 import { useTimecodeInProblem } from "./timecodeInText";
 import "./transport.css";
@@ -40,7 +40,7 @@ export function TransportBar() {
   const track = useDocument((state) => state.document.tracks.find((t) => t.id === timing?.id));
   const returnToStart = useSettings((state) => state.settings.returnToStartOnStop);
   const showMode = useShowMode((state) => state.on);
-  const looping = useLoops((state) => (trackId ? (state.byTrack[trackId]?.on ?? false) : false));
+  const looping = useLoops((state) => (trackId ? loopPlays(state, trackId) : false));
 
   const first = timing ? -timing.preRollSamples : 0;
   const last = timing?.frames ?? 0;

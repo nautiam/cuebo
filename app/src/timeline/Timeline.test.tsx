@@ -302,3 +302,36 @@ test("the loop is drawn over the ruler, and its edges move A and B", async () =>
   expect(screen.queryByTestId("loop-edge-a")).toBeNull();
   await act(() => setShowMode(false));
 });
+
+test("an engine's loop is drawn on only once it plays it, and the edge being dragged leads", async () => {
+  const { setLoopPoint, setLoopOn, useLoops } = await import("../transport/loop");
+  await showTimeline();
+  const id = useDocument.getState().selectedTrackId ?? "";
+  act(() => {
+    useLoops.setState({ engine: true });
+    setLoopPoint(id, "a", 10);
+    setLoopPoint(id, "b", 20);
+    setLoopOn(id, true);
+  });
+  const band = () => screen.getByTestId("timeline-loop");
+  // Asked for, but the engine plays no loop: not drawn as playing.
+  expect(band().dataset.on).toBeUndefined();
+  act(() => useLoops.setState({ heard: { trackId: id, startSeconds: 10, endSeconds: 20.5 } }));
+  expect(band().dataset.on).toBe("true");
+  expect(Number.parseFloat(band().style.width)).toBeCloseTo(140, 1);
+  // While B is dragged the band follows the pointer, not the engine's last word.
+  fireEvent.pointerDown(screen.getByTestId("loop-edge-b"), { button: 0, clientX: 400 });
+  expect(Number.parseFloat(band().style.width)).toBeCloseTo(266.67, 1);
+  fireEvent.pointerUp(window, { clientX: 400 });
+  expect(Number.parseFloat(band().style.width)).toBeCloseTo(140, 1);
+  act(() => useLoops.setState({ engine: false, heard: null }));
+});
+
+test("a loop on over the whole track, with no A or B, is drawn and has its edges", async () => {
+  const { setLoopOn } = await import("../transport/loop");
+  await showTimeline();
+  const id = useDocument.getState().selectedTrackId ?? "";
+  act(() => setLoopOn(id, true));
+  expect(Number.parseFloat(screen.getByTestId("timeline-loop").style.left)).toBeCloseTo(0, 1);
+  expect(screen.getByTestId("loop-edge-b")).not.toBeNull();
+});

@@ -18,7 +18,7 @@ import { cueOf } from "../test/cues";
 import { sampleAtFrame } from "../timecode/timecode";
 import { createEngineTransport } from "../transport/engine";
 import { useEngineStatus } from "../transport/engineStatus";
-import { loopFor } from "../transport/loop";
+import { loopFor, useLoops } from "../transport/loop";
 import { createMockTransport } from "../transport/mock";
 import type { Transport, TransportState } from "../transport/port";
 import { useUi } from "./ui";
@@ -506,6 +506,21 @@ test("the loop button, [ ] \\ and . reach the loop and the end of the track", as
   expect(button.getAttribute("aria-pressed")).toBe("false");
   expect((button as HTMLButtonElement).disabled).toBe(true);
   await act(() => setShowMode(false));
+});
+
+test("with an engine, the loop button is pressed only once the engine plays the loop", async () => {
+  const { user, transport } = await openTrack();
+  const id = transport.getState().trackId ?? "";
+  const button = bar().getByRole("button", { name: "A–B loop" });
+  act(() => useLoops.setState({ engine: true }));
+  await user.keyboard("\\");
+  expect(loopFor(id).on).toBe(true);
+  expect(button.getAttribute("aria-pressed")).toBe("false");
+  act(() => useLoops.setState({ heard: { trackId: id, startSeconds: 0, endSeconds: 60 } }));
+  expect(button.getAttribute("aria-pressed")).toBe("true");
+  act(() => useLoops.setState({ heard: null }));
+  expect(button.getAttribute("aria-pressed")).toBe("false");
+  act(() => useLoops.setState({ engine: false }));
 });
 
 async function twoTracks(skipToStart: boolean) {

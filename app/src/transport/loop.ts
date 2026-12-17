@@ -1,7 +1,8 @@
 import { create } from "zustand";
 import type { AudioPort, FrameRate, LoopRange } from "../backend/port";
 import { useDocument } from "../document/store";
-import { trackLength } from "../project/mediaCache";
+import { onMediaChange, trackLength } from "../project/mediaCache";
+import { useSession } from "../project/session";
 import { editsLocked, useShowMode } from "../show/showMode";
 import { exactFps } from "../timecode/timecode";
 import type { Transport } from "./port";
@@ -20,11 +21,28 @@ interface LoopState {
   heard: LoopRange | null;
   /** The engine follows incoming timecode: no loop then. */
   chasing: boolean;
+  /** An engine says what it plays; without one the page's own loop is all there is. */
+  engine: boolean;
 }
 
 const NO_LOOP: TrackLoop = { a: null, b: null, on: false };
 
-export const useLoops = create<LoopState>(() => ({ byTrack: {}, heard: null, chasing: false }));
+export const useLoops = create<LoopState>(() => ({
+  byTrack: {},
+  heard: null,
+  chasing: false,
+  engine: false,
+}));
+
+/** Whether the track's loop plays: asked for, and heard from the engine when there is one. */
+export function loopPlays(state: LoopState, trackId: string): boolean {
+  return (
+    (state.byTrack[trackId]?.on ?? false) && (!state.engine || state.heard?.trackId === trackId)
+  );
+}
+
+// A refused loop is asked again after this, not on every tick of the transport.
+const RETRY_MS = 1000;
 
 export function loopFor(trackId: string | null): TrackLoop {
   return (trackId && useLoops.getState().byTrack[trackId]) || NO_LOOP;
@@ -106,9 +124,12 @@ function wanted(trackId: string): LoopRange | null {
 
 /** Keeps the engine playing the loop of the loaded track, or none, and hears what it plays. */
 export function initLoops(transport: Transport, audio: AudioPort | null): () => void {
-  useLoops.setState({ byTrack: {}, heard: null, chasing: false });
+  useLoops.setState({ byTrack: {}, heard: null, chasing: false, engine: audio !== null });
   // The engine starts with no loop.
   let sent = "null";
+  let taken = "null";
+  let refused: string | null = null;
+  let retry: ReturnType<typeof setTimeout> | undefined;
   const sync = () => {
     const { trackId, driver } = transport.getState();
     const chasing = driver === "chase";
@@ -117,14 +138,32 @@ export function initLoops(transport: Transport, audio: AudioPort | null): () => 
     if (chasing) stopAllLoops();
     const range = trackId && !loopsLocked() ? wanted(trackId) : null;
     const text = JSON.stringify(range);
-    if (text === sent) return;
+    if (text === sent || (retry !== undefined && text === refused)) return;
     sent = text;
-    audio?.setLoop(range).catch((reason) => console.error("engine_set_loop", reason));
+    audio?.setLoop(range).then(
+      () => {
+        taken = text;
+      },
+      (reason) => {
+        console.error("engine_set_loop", reason);
+        if (sent !== text) return;
+        sent = taken;
+        refused = text;
+        clearTimeout(retry);
+        retry = setTimeout(() => {
+          retry = undefined;
+          sync();
+        }, RETRY_MS);
+      },
+    );
   };
   const stops = [
     transport.subscribe(sync),
     useLoops.subscribe(sync),
     useDocument.subscribe(sync),
+    // The length comes with the media: a relink or new LTC channels read it again.
+    onMediaChange(sync),
+    useSession.subscribe(sync),
     useShowMode.subscribe((state, before) => {
       if (state.on && !before.on) stopAllLoops();
       sync();
@@ -137,6 +176,7 @@ export function initLoops(transport: Transport, audio: AudioPort | null): () => 
     }) ?? (() => {}),
   ];
   return () => {
+    clearTimeout(retry);
     for (const stop of stops) stop();
   };
 }
