@@ -34,7 +34,7 @@ function withCues(base: ProjectDocument, cues: [id: string, frame: number, type?
   return { ...base, cues: list };
 }
 
-async function showLayer(cues: [string, number, number?][]) {
+async function showLayer(cues: [string, number, number?][], shown: View = view) {
   await boot(new MemoryBackend(), "en");
   const doc = withCues(sampleProject(["/music/song.wav"]), cues);
   const track = doc.tracks[0];
@@ -47,7 +47,7 @@ async function showLayer(cues: [string, number, number?][]) {
   const transport = createMockTransport(() => 0);
   render(
     <CueLayer
-      view={view}
+      view={shown}
       track={track}
       sampleRate={48000}
       maxFrame={1799}
@@ -239,6 +239,22 @@ test("a click that does not move is not an undo step", async () => {
   drag("a", 100, 101);
   expect(steps()).toBe(before);
   expect(frames()).toEqual({ a: 30 });
+});
+
+test("a drag stops where a follow-on cue of the held one reaches the end of the track", async () => {
+  // b follows a 2 s (60 frames) later; the track ends at frame 1799.
+  // The view starts at frame 1600, so a is 333 px in.
+  await showLayer(
+    [
+      ["a", 1700],
+      ["b", 1760],
+    ],
+    { ...view, startSample: 1600 * 1600 },
+  );
+  act(() => useDocument.getState().setCueTrigger(["b"], "withPrevious"));
+  // 300 px is 90 frames: a alone could go to 1790, but b stops at 1799.
+  drag("a", 333, 633);
+  expect(frames()).toEqual({ a: 1739, b: 1799 });
 });
 
 test("in show mode a marker can be selected but not dragged, copied or edited", async () => {

@@ -84,6 +84,16 @@ test("Alt+arrow moves the playhead and the selected cues by the same step", asyn
   expect([frameOf("a"), playheadFrame()]).toEqual([39, 69]);
 });
 
+test("Alt+arrow stops where a follow-on cue reaches the end of the track", async () => {
+  // 60 s at 30 fps ends at frame 1799; b follows a 3 s (90 frames) later.
+  await open((doc) => [cueOf(doc, "a", 1700), cueOf(doc, "b", 1790)]);
+  act(() => store().setCueTrigger(["b"], "withPrevious"));
+  act(() => store().selectCues(["a"]));
+  seekFrame(1700);
+  run("nudgeCuesForwardMedium");
+  expect([frameOf("a"), frameOf("b"), playheadFrame()]).toEqual([1709, 1799, 1709]);
+});
+
 test("the step sizes come from the settings", async () => {
   const base = songProject();
   const doc = {
