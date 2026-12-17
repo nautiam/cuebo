@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { MemoryBackend } from "../backend/memory";
 import { useDocument } from "../document/store";
+import { trackLength } from "../project/mediaCache";
 import { useSession } from "../project/session";
 import { resetShowMode, setShowMode } from "../show/showMode";
 import { openApp, sampleProject } from "../test/app";
@@ -24,13 +25,13 @@ async function openMenu(user: Awaited<ReturnType<typeof openTrack>>["user"]) {
 
 const item = (name: string) => screen.getByRole("menuitem", { name }) as HTMLButtonElement;
 
+// The items turn on once the track's audio is read; wait for that, then open the menu once,
+// instead of opening and closing it again on every retry.
 async function ready(user: Awaited<ReturnType<typeof openTrack>>["user"]) {
-  await waitFor(async () => {
-    await openMenu(user);
-    const enabled = !item("Export Audio File: LTC only…").disabled;
-    if (!enabled) await user.keyboard("{Escape}");
-    expect(enabled).toBe(true);
-  });
+  const id = useDocument.getState().document.tracks[0]?.id ?? "";
+  await waitFor(() => expect(trackLength(id)).not.toBeNull());
+  await openMenu(user);
+  expect(item("Export Audio File: LTC only…").disabled).toBe(false);
 }
 
 test("the menu has Export Audio File with three choices", async () => {
