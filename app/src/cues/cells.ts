@@ -1,13 +1,27 @@
-import type { Settings, TriggerKind } from "../backend/port";
+import type { Settings, Track, TriggerKind } from "../backend/port";
 import { trackCues } from "../document/cueQueries";
+import { moveCues } from "../document/cues";
 import { parseCueNumber, parseFade, parseRenumber } from "../document/cueText";
-import { MAX_TRIGGER_DELAY_SECONDS } from "../document/followers";
+import { MAX_TRIGGER_DELAY_SECONDS, resolveFollowers } from "../document/followers";
 import { useDocument } from "../document/store";
 import { fitsCell } from "../osc/syntax";
+import { frameNumberFromTimecode, framesPerDay, parseTimecode } from "../timecode/timecode";
+import { selectedTrackBounds } from "./bounds";
 import { type CueCell, useCueSession } from "./session";
 
 export type CellProblem =
-  "number" | "fadeFormat" | "fadeRange" | "trigDelay" | "locked" | "tooLong";
+  | "number"
+  | "fadeFormat"
+  | "fadeRange"
+  | "trigDelay"
+  | "locked"
+  | "tooLong"
+  | "timeFormat"
+  | "timeDropped"
+  | "timeBefore"
+  | "timeAfter"
+  | "followerAfter"
+  | "follower";
 export type CellMove = "next" | "previous" | "up" | "down";
 
 /** The cells a person can type in, left to right. */
@@ -49,9 +63,22 @@ export function nextCell(
 
 /** A cell with nothing in it to type: Tab goes past it. */
 export function isSkipped(cueId: string, cell: CueCell): boolean {
-  if (cell !== "trigDelay") return false;
+  if (cell !== "trigDelay" && cell !== "time") return false;
   const cue = useDocument.getState().document.cues.find((one) => one.id === cueId);
-  return cue?.trigger === null;
+  if (!cue) return false;
+  // A TC cue has no delay to type; a follow-on cue's time cannot be typed.
+  return cell === "trigDelay" ? cue.trigger === null : cue.trigger !== null;
+}
+
+/** Whether moving `cueId` by `delta` would carry one of its followers past `maxFrame`. */
+function pushesFollowerPastEnd(cueId: string, delta: number, maxFrame: number): boolean {
+  const before = useDocument.getState().document;
+  const after = resolveFollowers(before, moveCues(before, [cueId], delta, maxFrame));
+  const old = new Map(before.cues.map((cue) => [cue.id, cue.frame]));
+  // Only a cue pushed later counts, so a follower already past the end can still be pulled back.
+  return after.cues.some(
+    (cue) => cue.id !== cueId && cue.frame > maxFrame && cue.frame > (old.get(cue.id) ?? 0),
+  );
 }
 
 const DELAY = /^\d+(?:[.,]\d+)?$/;
@@ -71,6 +98,33 @@ function renumberTargets(cueId: string): string[] {
     .map((cue) => cue.id);
 }
 
+/**
+ * The frame of the track that a typed time names: the time is read as the list shows it, with
+ * the track's offset, so the offset is taken off. A time that comes out before the start is
+ * tried one day later, since the list wraps times at 24 hours for a track that crosses midnight.
+ */
+export function cueFrameOfTime(
+  text: string,
+  track: Track,
+  maxFrame: number | null,
+): { ok: true; frame: number } | { ok: false; problem: CellProblem } {
+  const parsed = parseTimecode(text, track.frameRate);
+  if (!parsed.ok) {
+    return { ok: false, problem: parsed.error === "droppedFrame" ? "timeDropped" : "timeFormat" };
+  }
+  const number = frameNumberFromTimecode(parsed.value, track.frameRate);
+  if (!number.ok) return { ok: false, problem: "timeFormat" };
+  let frame = number.value - track.offsetFrames;
+  if (frame < 0) {
+    const wrapped = frame + framesPerDay(track.frameRate);
+    // Only a known length tells a time past midnight from one before the start.
+    if (maxFrame === null || wrapped > maxFrame) return { ok: false, problem: "timeBefore" };
+    frame = wrapped;
+  }
+  if (maxFrame !== null && frame > maxFrame) return { ok: false, problem: "timeAfter" };
+  return { ok: true, frame };
+}
+
 /** Applies what was typed in a cell as one undo step; returns why it was refused, if it was. */
 export function commitCell(cueId: string, cell: CueCell, text: string): CellProblem | null {
   const store = useDocument.getState();
@@ -79,6 +133,24 @@ export function commitCell(cueId: string, cell: CueCell, text: string): CellProb
   if (store.document.cueTypes.find((type) => type.id === cue.typeId)?.locked) return "locked";
 
   switch (cell) {
+    case "time": {
+      if (cue.trigger !== null) return "follower";
+      const bounds = selectedTrackBounds();
+      const track = store.document.tracks.find((one) => one.id === cue.trackId);
+      if (!track) return null;
+      const maxFrame = bounds?.track.id === track.id ? bounds.maxFrame : null;
+      const found = cueFrameOfTime(text, track, maxFrame);
+      if (!found.ok) return found.problem;
+      if (maxFrame !== null && pushesFollowerPastEnd(cueId, found.frame - cue.frame, maxFrame)) {
+        return "followerAfter";
+      }
+      // The same move as dragging the pin: its followers come along.
+      store.moveCues([cueId], found.frame - cue.frame, maxFrame);
+      if (!useDocument.getState().selectedCueIds.includes(cueId)) {
+        useDocument.getState().selectCues([cueId], cueId);
+      }
+      return null;
+    }
     case "label":
       store.updateCue(cueId, { label: text.trim() });
       return null;

@@ -340,14 +340,21 @@
       "fadeRange": "A fade can last up to 3600 seconds.",
       "locked": "This cue's type is locked.",
       "trigDelay": "Write a delay in seconds, from 0 to 3600.",
-      "tooLong": "512 characters at most"
+      "tooLong": "512 characters at most",
+      "timeFormat": "Write a time as HH:MM:SS:FF.",
+      "timeDropped": "Drop-frame timecode skips this frame number.",
+      "timeBefore": "This time is before the start of the track.",
+      "timeAfter": "This time is after the end of the track.",
+      "followerAfter": "A cue that follows this one would land after the end of the track.",
+      "follower": "A follow-on cue's time comes from the cue it follows."
     },
     "trigger": {
       "tc": "TC",
       "withPrevious": "F/O With",
       "afterPrevious": "F/O After"
     },
-    "fromType": "From its cue type"
+    "fromType": "From its cue type",
+    "timeFollows": "A follow-on cue's time comes from the cue it follows."
   },
   "goToCue": {
     "title": "Go to Cue",

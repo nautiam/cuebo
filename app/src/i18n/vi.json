@@ -340,14 +340,21 @@
       "fadeRange": "Fade dài tối đa 3600 giây.",
       "locked": "Loại của cue này đã khóa.",
       "trigDelay": "Ghi độ trễ bằng giây, từ 0 đến 3600.",
-      "tooLong": "Tối đa 512 ký tự"
+      "tooLong": "Tối đa 512 ký tự",
+      "timeFormat": "Ghi giờ dạng HH:MM:SS:FF.",
+      "timeDropped": "Timecode drop-frame bỏ qua số khung này.",
+      "timeBefore": "Giờ này ở trước đầu track.",
+      "timeAfter": "Giờ này ở sau cuối track.",
+      "followerAfter": "Một cue đi theo cue này sẽ rơi sau cuối track.",
+      "follower": "Giờ của cue nối tiếp lấy theo cue nó đi sau."
     },
     "trigger": {
       "tc": "TC",
       "withPrevious": "F/O With",
       "afterPrevious": "F/O After"
     },
-    "fromType": "Từ loại cue của nó"
+    "fromType": "Từ loại cue của nó",
+    "timeFollows": "Giờ của cue nối tiếp lấy theo cue nó đi sau."
   },
   "goToCue": {
     "title": "Tới cue",

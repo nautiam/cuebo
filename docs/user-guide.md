@@ -938,8 +938,16 @@ plays the list scrolls to keep it in view.
   puts the old value back. Tab and Shift+Tab apply and move to the next or previous cell;
   the up and down arrows apply and move to the same cell one row up or down. If Cuebo
   cannot use what you typed, the cell stays open and says why. Clicking outside the cell
-  keeps a value Cuebo can use and drops one it cannot. TIME and CUE TYPE are not
-  edited here. Cues of a locked type cannot be edited.
+  keeps a value Cuebo can use and drops one it cannot. CUE TYPE is not edited here. Cues of
+  a locked type cannot be edited.
+- **TIME** takes a timecode as the list shows it, with the track's offset: `HH:MM:SS:FF`, and
+  `;` before the frames works too. Cuebo takes the offset off, moves the cue there as dragging
+  its pin would, orders the list again and keeps the cue selected; this is one undo step. A
+  time before the start of the track, after its end, or a frame that drop-frame timecode
+  skips is refused with the reason, and so is a time that would carry a follow-on cue of
+  this one past the end. A follow-on cue's time comes from the cue it follows, so its TIME
+  cannot be typed. The up and down arrows go from TIME to TIME in the new order of the list,
+  passing over follow-on cues; Tab goes on to the first cell of the row.
 - **CUE** takes a number such as `12` or `12.5`. Type `10+1` to number this cue 10 and
   the cues of the same type below it 11, 12, and so on; with several rows selected, the
   selected cues are numbered instead, in time order.
