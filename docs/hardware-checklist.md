@@ -288,6 +288,36 @@ records two channels is best for the measurements.
   Expected: no LTC with a wrong frame, and none that runs on past the stopping point by more
   than half a frame.
 
+## Video
+
+Nothing here can be done until plan 13 is in the app. Make a test track whose music has a
+click and whose video has a flash at the same time (user guide, *Measuring how far the video
+is from the music*). Use an H.264 `mp4` and a VP9 `webm`.
+
+- [ ] **Each system.** Play both files on Windows (WebView2), on macOS and on Linux.
+  Expected: both play, or the video area says *Cannot play this video* with the file name and
+  the music, LTC and MTC go on. Write down which codec plays where.
+- [ ] **Linux packages.** On Ubuntu 24.04, first without `gstreamer1.0-plugins-bad` and
+  `gstreamer1.0-libav`, then with both.
+  Expected: without them no video plays and the music goes on; with them both files play.
+- [ ] **In step while playing.** Record the screen with the sound for 30 minutes.
+  Expected: the flash and the click are no more than one frame apart, from start to end.
+- [ ] **Seek, change track, chase.** Seek, change track and let a chase jump 10 seconds.
+  Expected: the right picture within half a second each time; black before the video's start,
+  also in the pre-roll when the offset is 0.
+- [ ] **Offset.** Give Video 1 an offset of +2 s and then −2 s.
+  Expected: the flash moves by 2 s against the click, later and then earlier.
+- [ ] **Two screens.** Open the video window on the second screen, make it fill the screen
+  (F or a double-click) and leave with Esc. Quit Cuebo and start it again.
+  Expected: the window opens on the second screen where it was.
+- [ ] **The saved screen is gone.** Close the window, unplug the second screen and open the
+  window again.
+  Expected: it opens in the middle of the main screen, never outside a screen.
+- [ ] **Show Mode with two windows.** Turn Show Mode on, play, and try to quit and to close the
+  main window.
+  Expected: Cuebo asks first, as with one window; the video window offers no way to change the
+  project.
+
 ## ChamSys MagicQ
 
 - [ ] **Cues run at the timecode Cuebo plays.** Export a track as **ChamSys MagicQ (CSV)**,

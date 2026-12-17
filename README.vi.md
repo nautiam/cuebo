@@ -25,6 +25,7 @@ Còn sớm, chưa dùng cho show được. Ứng dụng chưa có bản phát h�
 | Xuất marker cho Reaper (CSV) | Đã có trong mã; chưa thử trên chính REAPER |
 | Xuất cue cho ChamSys MagicQ (CSV, nhập bằng Import TC Timings) | Đã có trong mã; bố cục file đã đo trên MagicQ 1.9.8.3, nhưng chưa thử với timecode từ nguồn đang chạy |
 | Việc track làm khi hết (dừng, phát track kế, chuyển sang track kế rồi chờ), đọc trước track kế, Show Mode | Đã có trong mã; chưa thử trên máy Windows và Mac thật |
+| Video trên hai khe phụ của mỗi track, cửa sổ video cho màn hình khác, Notes Overlay | Đang làm: phần cài đặt Notes Overlay đã có trong mã; phần video đang được làm |
 
 Việc sắp làm nằm ở [lộ trình](docs/roadmap.md).
 

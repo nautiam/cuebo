@@ -25,6 +25,7 @@ Early, and not ready for a show. The app has no release yet; test builds come fr
 | Export markers for Reaper (CSV) | In the code; not yet tried on REAPER itself |
 | Export cues for ChamSys MagicQ (CSV, imported with Import TC Timings) | In the code; the file layout was measured on MagicQ 1.9.8.3, but timecode from a live source has not been tried |
 | What a track does at its end (stop, play the next, go to the next and wait), the next track read ahead, Show Mode | In the code; not yet tried on real Windows and Mac hardware |
+| Video on two extra slots per track, a video window for another screen, the Notes Overlay | In progress: the Notes Overlay settings are in the code; the video itself is being built |
 
 What comes next is in the [roadmap](docs/roadmap.md).
 
