@@ -282,7 +282,8 @@
         "right": "Track Audio Right",
         "mono": "Track Audio Mono",
         "ltc": "LTC"
-      }
+      },
+      "slotTaken": "{{name}} (used by slot {{n}})"
     },
     "timecode": "Timecode",
     "timecodeOptions": {

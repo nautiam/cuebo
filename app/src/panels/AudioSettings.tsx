@@ -222,6 +222,9 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
     MAX_CHANNELS,
   );
   const gone = slot.device !== null && !listed;
+  // One device cannot serve two LTC slots: the other slot's device is offered but not taken.
+  const otherIndex = index === 0 ? 1 : 0;
+  const taken = output.ltcSlots[otherIndex]?.device ?? null;
 
   // In Show Mode while playing the person confirms first; the music is not touched either way.
   const commit = async (
@@ -280,11 +283,20 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
           onChange={(event) => void setSlot({ device: event.target.value || null })}
         >
           <option value="">{t("settings.audio.slotNone")}</option>
-          {devices.map((device) => (
-            <option key={device.name} value={device.name}>
-              {t("settings.audio.deviceOption", { name: device.name, channels: device.channels })}
-            </option>
-          ))}
+          {devices.map((device) =>
+            device.name === taken ? (
+              <option key={device.name} value={device.name} disabled>
+                {t("settings.audio.slotTaken", { name: device.name, n: otherIndex + 2 })}
+              </option>
+            ) : (
+              <option key={device.name} value={device.name}>
+                {t("settings.audio.deviceOption", {
+                  name: device.name,
+                  channels: device.channels,
+                })}
+              </option>
+            ),
+          )}
           {gone && slot.device ? (
             <option value={slot.device}>
               {t("settings.audio.notConnected", { name: slot.device })}
