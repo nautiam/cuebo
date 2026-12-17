@@ -4,7 +4,7 @@ import { formatTimecode, timecodeFromFrameNumber, wrapFrame } from "../timecode/
 import { chamsysRows } from "./chamsys";
 import { reaperRows } from "./reaper";
 
-/** Track, Time (offset added), Cue, Type, Label, Fade, Note. */
+/** Track, Time (offset added), Cue, Type, Label, Fade, Note: what is copied as text too. */
 export function cueRow(doc: ProjectDocument, cue: Cue): string[] {
   const track = doc.tracks.find((candidate) => candidate.id === cue.trackId);
   const type = doc.cueTypes.find((candidate) => candidate.id === cue.typeId);
@@ -27,7 +27,24 @@ export function cueRow(doc: ProjectDocument, cue: Cue): string[] {
   ];
 }
 
-export const EXPORT_HEADER = ["Track", "Time", "Cue", "Type", "Label", "Fade", "Note"] as const;
+export const EXPORT_HEADER = [
+  "Track",
+  "Time",
+  "Cue",
+  "Type",
+  "Label",
+  "Fade",
+  "Note",
+  "OSC",
+  "COMMAND",
+] as const;
+
+/** What a file of cues holds for one cue: `cueRow`, then its OSC message and its command. */
+const fileRow = (doc: ProjectDocument, cue: Cue): string[] => [
+  ...cueRow(doc, cue),
+  cue.osc,
+  cue.command,
+];
 
 /** The header, then the cues of the chosen tracks and types: track order, then time. */
 export function exportRows(
@@ -48,7 +65,7 @@ export function exportRows(
           a.frame - b.frame || (typeOrder.get(a.typeId) ?? 0) - (typeOrder.get(b.typeId) ?? 0),
       )
       .forEach((cue) => {
-        rows.push(cueRow(doc, cue));
+        rows.push(fileRow(doc, cue));
       });
   }
   return rows;

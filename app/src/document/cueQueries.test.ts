@@ -12,7 +12,7 @@ import {
 import type { Cue, CueType, ProjectDocument } from "./model";
 
 function type(id: string, flags: Partial<CueType> = {}): CueType {
-  return { id, name: id, color: "#F2B33D", hidden: false, locked: false, ...flags };
+  return { id, name: id, color: "#F2B33D", hidden: false, locked: false, osc: "", ...flags };
 }
 
 function cue(id: string, frame: number, typeId = "a", more: Partial<Cue> = {}): Cue {
@@ -28,6 +28,8 @@ function cue(id: string, frame: number, typeId = "a", more: Partial<Cue> = {}): 
     fadeToNext: false,
     note: "",
     trigger: null,
+    osc: "",
+    command: "",
     ...more,
   };
 }

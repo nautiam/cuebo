@@ -1,3 +1,4 @@
+import { fitsCell } from "../osc/syntax";
 import { CUE_TYPE_COLORS } from "./defaults";
 import type { CueType, ProjectDocument } from "./model";
 
@@ -38,7 +39,7 @@ export function nextCueTypeColor(doc: ProjectDocument): string {
 }
 
 function withType(doc: ProjectDocument, name: string, color: string, id: string): ProjectDocument {
-  const type: CueType = { id, name: name.trim(), color, hidden: false, locked: false };
+  const type: CueType = { id, name: name.trim(), color, hidden: false, locked: false, osc: "" };
   return { ...doc, cueTypes: [...doc.cueTypes, type] };
 }
 
@@ -88,6 +89,12 @@ export function setCueTypeLocked(
   locked: boolean,
 ): ProjectDocument {
   return updateType(doc, id, (type) => (type.locked === locked ? type : { ...type, locked }));
+}
+
+/** The message cues of the type send when their own is empty. Too long a text is refused. */
+export function setCueTypeOsc(doc: ProjectDocument, id: string, text: string): ProjectDocument {
+  if (!fitsCell(text)) return doc;
+  return updateType(doc, id, (type) => (type.osc === text ? type : { ...type, osc: text }));
 }
 
 export function moveCueType(doc: ProjectDocument, id: string, toIndex: number): ProjectDocument {

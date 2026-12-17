@@ -28,6 +28,8 @@ function withCues(base: ProjectDocument, cues: [id: string, frame: number, type?
     fadeToNext: false,
     note: "",
     trigger: null,
+    osc: "",
+    command: "",
   }));
   return { ...base, cues: list };
 }

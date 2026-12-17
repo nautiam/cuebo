@@ -29,6 +29,26 @@ export const CUE_TYPE_COLORS: readonly string[] = [
   ...TRACK_COLORS.filter((color) => !DEFAULT_TYPE_COLORS.includes(color)),
 ];
 
+/**
+ * `doc` with the OSC fields every cue and type has now; a file written before them lacks them.
+ * It is `doc` itself when nothing was missing.
+ */
+export function withOscFields(doc: ProjectDocument): ProjectDocument {
+  const whole = (value: unknown) => typeof value === "string";
+  const typesOk = doc.cueTypes.every((type) => whole(type.osc));
+  const cuesOk = doc.cues.every((cue) => whole(cue.osc) && whole(cue.command));
+  if (typesOk && cuesOk) return doc;
+  return {
+    ...doc,
+    cueTypes: typesOk
+      ? doc.cueTypes
+      : doc.cueTypes.map((type) => ({ ...type, osc: type.osc ?? "" })),
+    cues: cuesOk
+      ? doc.cues
+      : doc.cues.map((cue) => ({ ...cue, osc: cue.osc ?? "", command: cue.command ?? "" })),
+  };
+}
+
 export function newProject(newId: () => string): ProjectDocument {
   return {
     tracks: [],
@@ -38,6 +58,7 @@ export function newProject(newId: () => string): ProjectDocument {
       color: type.color,
       hidden: false,
       locked: false,
+      osc: "",
     })),
     cues: [],
   };

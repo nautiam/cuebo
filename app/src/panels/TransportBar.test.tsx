@@ -264,6 +264,8 @@ class EngineBackend extends MemoryBackend {
     inputDevices: async () => [],
     midiInputPorts: async () => [],
     stopChasing: () => {},
+    setOscEvents: async () => ({ refused: 0 }),
+    onOscCommand: () => () => {},
   };
 
   override async saveSettings(settings: Settings): Promise<void> {

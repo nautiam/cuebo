@@ -36,6 +36,8 @@ function project(rows: Row[]): ProjectDocument {
     fadeToNext: false,
     note: "",
     trigger: null,
+    osc: "",
+    command: "",
     ...extra,
   }));
   return { ...base, cues };

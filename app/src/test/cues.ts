@@ -30,6 +30,8 @@ export function cueOf(
     fadeToNext: false,
     note: "",
     trigger: null,
+    osc: "",
+    command: "",
     ...more,
   };
 }

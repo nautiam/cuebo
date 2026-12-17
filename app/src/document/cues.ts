@@ -1,3 +1,4 @@
+import { fitsCell } from "../osc/syntax";
 import { numberSeries } from "./cueText";
 import { checkCueTypeName, findCueTypeByName } from "./cueTypes";
 import { followerGaps, MAX_TRIGGER_DELAY_SECONDS } from "./followers";
@@ -15,6 +16,8 @@ export interface NewCue {
   fadeToNext?: boolean;
   note?: string;
   trigger?: Trigger | null;
+  osc?: string;
+  command?: string;
 }
 
 export type CuePatch = Partial<
@@ -31,6 +34,8 @@ export interface ClipCue {
   fadeToNext: boolean;
   note: string;
   trigger: Trigger | null;
+  osc: string;
+  command: string;
 }
 
 export interface CueClip {
@@ -51,6 +56,8 @@ function cueFrom(input: NewCue, id: string): Cue {
     fadeToNext: input.fadeToNext ?? false,
     note: input.note ?? "",
     trigger: input.trigger ?? null,
+    osc: input.osc ?? "",
+    command: input.command ?? "",
   };
 }
 
@@ -159,6 +166,28 @@ export function updateCue(doc: ProjectDocument, id: string, patch: CuePatch): Pr
   return { ...doc, cues: doc.cues.map((cue) => (cue.id === id ? { ...cue, ...patch } : cue)) };
 }
 
+function setCueText(
+  doc: ProjectDocument,
+  id: string,
+  field: "osc" | "command",
+  text: string,
+): ProjectDocument {
+  // Refused, not cut: half a message is not what the person wrote.
+  if (!fitsCell(text) || editableCueIds(doc, [id]).length === 0) return doc;
+  const current = doc.cues.find((cue) => cue.id === id);
+  if (!current || current[field] === text) return doc;
+  return { ...doc, cues: doc.cues.map((cue) => (cue.id === id ? { ...cue, [field]: text } : cue)) };
+}
+
+/** The OSC message of a cue; "" leaves the message of its type to be sent. */
+export function setCueOsc(doc: ProjectDocument, id: string, text: string): ProjectDocument {
+  return setCueText(doc, id, "osc", text);
+}
+
+export function setCueCommand(doc: ProjectDocument, id: string, text: string): ProjectDocument {
+  return setCueText(doc, id, "command", text);
+}
+
 /** Makes the cues followers of `kind`, kept where they are, or TC cues with `null`. */
 export function setCueTrigger(
   doc: ProjectDocument,
@@ -248,6 +277,8 @@ export function clipFromCues(doc: ProjectDocument, ids: readonly string[]): CueC
         fadeToNext: cue.fadeToNext,
         note: cue.note,
         trigger: cue.trigger,
+        osc: cue.osc,
+        command: cue.command,
       };
     }),
   };
@@ -292,6 +323,7 @@ export function pasteClip(
         color: item.type.color,
         hidden: false,
         locked: false,
+        osc: "",
       };
       cueTypes = [...cueTypes, type];
     }
@@ -309,6 +341,8 @@ export function pasteClip(
           fadeToNext: item.fadeToNext,
           note: item.note,
           trigger: item.trigger,
+          osc: item.osc,
+          command: item.command,
         },
         newId(),
       ),

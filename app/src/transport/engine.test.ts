@@ -29,6 +29,8 @@ function fakeAudio() {
     inputDevices: async () => [],
     midiInputPorts: async () => [],
     stopChasing: () => sent.push(["stopChasing"]),
+    setOscEvents: async () => ({ refused: 0 }),
+    onOscCommand: () => () => {},
   };
   const lastSeq = () => {
     const last = sent

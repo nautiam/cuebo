@@ -171,6 +171,9 @@ const engine: AudioPort = {
   setLevels: (levels) => send("engine_levels", { levels }),
   setNext: (next, endAction) => send("transport_set_next", { next, endAction }),
   stopChasing: () => send("engine_stop_chasing", {}),
+  setOscEvents: (trackId, events) =>
+    call<{ refused: number }>("osc_set_events", { trackId, events }),
+  onOscCommand: (handler) => subscribe("osc://command", handler),
 };
 
 const projectFilter = () => [{ name: i18n.t("dialogs.projectFilter"), extensions: ["cuebo"] }];
@@ -240,10 +243,13 @@ export class TauriBackend implements Backend {
 
   async loadSettings(): Promise<Settings> {
     const settings = await call<Settings>("settings_load");
-    // A shell that does not know timecode in yet sends no section for it.
-    return settings.timecodeIn
-      ? settings
-      : { ...settings, timecodeIn: structuredClone(DEFAULT_SETTINGS.timecodeIn) };
+    // A shell that does not know timecode in or OSC yet sends no section for them.
+    if (settings.timecodeIn && settings.osc) return settings;
+    return {
+      ...settings,
+      timecodeIn: settings.timecodeIn ?? structuredClone(DEFAULT_SETTINGS.timecodeIn),
+      osc: settings.osc ?? structuredClone(DEFAULT_SETTINGS.osc),
+    };
   }
 
   async saveSettings(settings: Settings): Promise<void> {

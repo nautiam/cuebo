@@ -18,6 +18,8 @@ function cue(doc: ProjectDocument, id: string, typeIndex: number): Cue {
     fadeToNext: false,
     note: "",
     trigger: null,
+    osc: "",
+    command: "",
   };
 }
 

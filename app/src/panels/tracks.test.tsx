@@ -37,6 +37,8 @@ function withCues(doc: ProjectDocument, frames: number[]): ProjectDocument {
     fadeToNext: false,
     note: "",
     trigger: null,
+    osc: "",
+    command: "",
   }));
   return { ...doc, cues };
 }

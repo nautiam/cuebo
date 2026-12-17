@@ -20,6 +20,8 @@ function cue(doc: ProjectDocument, id: string, frame: number, typeIndex: number)
     fadeToNext: false,
     note: "",
     trigger: null,
+    osc: "",
+    command: "",
   };
 }
 
