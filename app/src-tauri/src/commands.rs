@@ -356,12 +356,37 @@ pub async fn media_analyze(
     let analysis = tauri::async_runtime::spawn_blocking(move || {
         let cancel = AtomicBool::new(false);
         let exclude = exclude_channels.unwrap_or_default();
-        cuebo_media::analyze(Path::new(&path), &exclude, &cancel)
+        analyze_media(Path::new(&path), &exclude, &cancel)
     })
     .await
     .map_err(|error| CommandError::new("decode", error))?;
     let (info, peaks, hint) = analysis?;
     Ok(Response::new(analysis_bytes(&info, &peaks, hint.as_ref())))
+}
+
+/// A video whose sound cannot be read is reported as an unreadable file, not as an audio format.
+fn analyze_media(
+    path: &Path,
+    exclude: &[u16],
+    cancel: &AtomicBool,
+) -> Result<(MediaInfo, Peaks, Option<LtcHint>), CommandError> {
+    let unreadable = |reason: String| CommandError::new("decode", reason);
+    if !crate::video::is_video(path) {
+        return Ok(cuebo_media::analyze(path, exclude, cancel)?);
+    }
+    // symphonia has no webm reader, and its probe could take an mp3 sync word inside one.
+    let webm = path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("webm"));
+    if webm {
+        return Err(unreadable(
+            "Cuebo does not read the sound of a webm file".into(),
+        ));
+    }
+    cuebo_media::analyze(path, exclude, cancel).map_err(|error| match error {
+        MediaError::Unsupported(reason) => unreadable(reason),
+        error => error.into(),
+    })
 }
 
 /// Past this many flags, those of cancelled scans are dropped.
@@ -549,6 +574,52 @@ mod tests {
 
     fn u32_at(bytes: &[u8], at: usize) -> u32 {
         u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
+    }
+
+    fn analyzed(path: &Path) -> Result<(MediaInfo, Peaks, Option<LtcHint>), CommandError> {
+        analyze_media(path, &[], &AtomicBool::new(false))
+    }
+
+    #[test]
+    fn the_sound_of_a_video_is_analyzed() {
+        let dir = tempfile::TempDir::new().unwrap();
+        for extension in ["mp4", "m4v", "mov", "MP4"] {
+            let path = dir.path().join(format!("clip.{extension}"));
+            std::fs::copy(fixture("video/elst-1024.mp4"), &path).unwrap();
+            let (info, peaks, _) = analyzed(&path).unwrap();
+            assert_eq!(
+                (info.sample_rate, info.channels),
+                (48_000, 2),
+                "{extension}"
+            );
+            // The burst at 1 s, in the bucket of frame 48000.
+            let loudest = (0..peaks.max.len())
+                .max_by(|a, b| peaks.max[*a].total_cmp(&peaks.max[*b]))
+                .unwrap();
+            assert_eq!(loudest, 48_000 / 256, "{extension}");
+        }
+    }
+
+    #[test]
+    fn a_video_without_readable_sound_is_unreadable() {
+        let error = analyzed(&fixture("video/no-audio.mp4")).unwrap_err();
+        assert_eq!(error.code, "decode");
+        // An mp3 under a webm name: symphonia would read it, Cuebo does not read webm sound.
+        let dir = tempfile::TempDir::new().unwrap();
+        for name in ["clip.webm", "CLIP.WEBM"] {
+            let path = dir.path().join(name);
+            std::fs::copy(fixture("audio/tone.mp3"), &path).unwrap();
+            assert_eq!(analyzed(&path).unwrap_err().code, "decode", "{name}");
+        }
+    }
+
+    #[test]
+    fn an_audio_file_keeps_its_errors() {
+        assert_eq!(
+            analyzed(&fixture("audio/fake.wav")).unwrap_err().code,
+            "unsupportedMedia"
+        );
+        assert_eq!(analyzed(&fixture("audio/nope.wav")).unwrap_err().code, "io");
     }
 
     #[test]
