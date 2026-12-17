@@ -1,3 +1,9 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/cuebo-mark_nen-toi.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/brand/cuebo-mark_nen-sang.svg">
+  <img alt="Cuebo" src="assets/brand/cuebo-mark_nen-sang.svg" width="64">
+</picture>
+
 # Cuebo
 
 Ứng dụng mã nguồn mở trên máy tính để đặt cue trên một bản nhạc và phát timecode (LTC,
@@ -14,11 +20,14 @@ Còn sớm, chưa dùng cho show được. Ứng dụng chưa có bản phát h�
 |---|---|
 | Dự án: tạo mới, mở, lưu, danh sách gần đây, hỏi trước khi mất thay đổi | Dùng được |
 | Track: thêm, đổi tên, sắp xếp, màu, frame rate, offset, pre-roll, chỉ lại file nhạc đã chuyển chỗ | Dùng được |
-| Dạng sóng, thước timecode, zoom, dải tổng quan, kim phát, đồng hồ timecode | Dùng được |
+| Dạng sóng, thước timecode, zoom (tới từng mẫu âm thanh), dải tổng quan, kim phát, đồng hồ timecode | Dùng được |
 | Phím tắt (gán lại được phím của nhóm phát và cue), undo và redo, cài đặt, tiếng Anh và tiếng Việt | Dùng được |
-| Âm thanh: nhạc trên một thiết bị, mỗi kênh gán cho nhạc hoặc LTC, và LTC trên tối đa hai thiết bị nữa | Đã có trong mã; chưa thử trên máy Windows và Mac thật |
+| Âm thanh: nhạc trên một thiết bị, mỗi kênh gán cho nhạc hoặc LTC, LTC trên tối đa hai thiết bị nữa, và đồng hồ mức cho mọi kênh ra | Đã có trong mã; chưa thử trên máy Windows và Mac thật |
+| Track dài tới 4 giờ: track dài hơn 90 phút được đọc một lần vào cache trên đĩa rồi phát từ đó, có giới hạn cache và **Xoá cache** | Đã có trong mã; chưa thử trên máy thật |
 | Phát timecode (LTC, MIDI Timecode, Art-Net) | Đã có trong mã; chưa thử trên máy Windows và Mac thật |
 | Loại cue và cue: thả, kéo, đặt nhãn, đánh số, fade, solo, khóa, ẩn, cắt và dán, Tới cue, Timeline Breakdown | Dùng được |
+| Gõ TIME của cue trong bảng cue, chọn cue bằng khung kéo, ẩn hiện loại cue theo từng track, **Sửa mọi track…** | Dùng được |
+| Vòng lặp A–B để tập một đoạn của track | Đã có trong mã; chưa thử bước nhảy timecode ở mỗi vòng trên máy thu thật |
 | Template loại cue, nhập và xuất CSV và TAB, tự sao lưu | Dùng được |
 | Cue nối tiếp: một cue chạy sau một cue khác một khoảng đặt trước, hoặc sau fade của nó, dù cue đó nằm ở đâu (cột TRIGGER và TRIGDELAY; file dự án phiên bản 3) | Dùng được |
 | Xuất file âm thanh có LTC (chỉ LTC, LTC bên trái, LTC bên phải; WAV 24 bit) | Đã có trong mã; chưa đo trên máy Windows và Mac thật |
@@ -27,8 +36,13 @@ Còn sớm, chưa dùng cho show được. Ứng dụng chưa có bản phát h�
 | Việc track làm khi hết (dừng, phát track kế, chuyển sang track kế rồi chờ), đọc trước track kế, Show Mode | Đã có trong mã; chưa thử trên máy Windows và Mac thật |
 | Đọc LTC ghi sẵn trong file âm thanh: lấy frame rate và offset từ đó, và bỏ kênh LTC ra khỏi nhạc | Đã có trong mã; chưa thử với file thật của một show |
 | Nhận timecode (LTC từ đầu vào âm thanh, MIDI Timecode, Art-Net) rồi theo dõi, hoặc chạy theo với nhạc | Đã có trong mã; chưa thử với thiết bị thật |
-| Gửi thông điệp OSC từ mỗi cue (cột OSC, OSC mặc định cho từng loại cue, tối đa năm đích) và nhận lệnh điều khiển phát qua OSC | Đã có trong mã; chưa thử với QLab hay bàn điều khiển |
-| Video trên hai khe phụ của mỗi track, cửa sổ video cho màn hình khác, Notes Overlay | Đã có trong mã; chưa thử trên máy thật |
+| Gửi thông điệp OSC từ mỗi cue (cột OSC, OSC mặc định cho từng loại cue, tối đa năm đích), nhận lệnh phát, vòng lặp A–B, âm lượng, Notes Overlay và lưu qua OSC, trả lời ping và phiên bản, và gửi trạng thái đi | Đã có trong mã; chưa thử với QLab hay bàn điều khiển |
+| Video trên hai khe phụ của mỗi track, cửa sổ video cho màn hình khác, Notes Overlay, Media Line-Up để kéo cho video khớp nhạc | Đã có trong mã; chưa thử trên máy thật |
+| Thanh menu macOS: các menu File, Track, Tools và Window, với phím đặt trong Cài đặt | Đã có trong mã; chưa thử trên máy Mac |
+| Giao diện: bảng màu tối với màu nhấn đỏ cam, font đi kèm app, icon app, **Công cụ > Giới thiệu Cuebo** | Dùng được; icon chưa kiểm trong bộ cài thật |
+| Tiếng của hai khe phụ của track | Đang làm |
+| Phát nhạc ra khe thiết bị 2 và 3 | Đang làm |
+| Tự mở lại thiết bị âm thanh bị mất khi được cắm lại | Đang làm |
 
 Việc sắp làm nằm ở [lộ trình](docs/roadmap.md).
 
@@ -102,7 +116,11 @@ kiểm tra trước khi commit và cách bố trí mã nguồn có trong
 
 ## Giấy phép
 
-GPL-3.0-or-later. Xem [LICENSE](LICENSE).
+- Cuebo, bản quyền 2026 của Hoang Anh Tuan, theo giấy phép GPL-3.0-or-later. Xem [LICENSE](LICENSE).
+- Font Be Vietnam Pro và JetBrains Mono theo SIL Open Font License 1.1; giấy phép của chúng
+  nằm trong `app/src/assets/fonts/`.
+
+Toàn văn thông báo nằm trong [NOTICE](NOTICE) (tiếng Anh).
 
 Cuebo theo bố cục và phím tắt mặc định của CuePoints để người đã quen dùng được ngay.
 Đây là một chương trình riêng, viết lại từ đầu, không liên quan tới CuePoints và không

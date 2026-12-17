@@ -13,7 +13,14 @@ import { clearVideoSources, replacingVideos, useVideoServing, useVideoSource } f
 function withVideo(doc: ProjectDocument, path: string): ProjectDocument {
   const [first, ...rest] = doc.tracks;
   if (!first) return doc;
-  const media = { relativePath: null, absolutePath: path, offsetSeconds: 0, hidden: false };
+  const media = {
+    relativePath: null,
+    absolutePath: path,
+    offsetSeconds: 0,
+    hidden: false,
+    gainDb: 0,
+    muted: false,
+  };
   return { ...doc, tracks: [{ ...first, media: { ...first.media, aux1: media } }, ...rest] };
 }
 

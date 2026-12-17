@@ -103,6 +103,8 @@ test("loading another track sends its loop, and unloading sends 0 and 0", async 
         frameRate: "30",
         offsetFrames: 0,
         ltcChannels: [],
+        mainGainDb: 0,
+        aux: [null, null],
       }),
     );
   loadTrack(second);

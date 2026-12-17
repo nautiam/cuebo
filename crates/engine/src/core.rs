@@ -49,6 +49,128 @@ impl Music {
     }
 }
 
+/// The volume of a slot, and for slots 2 and 3 where their music starts.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SlotMix {
+    /// At the track's `sample_rate`, positive starts later; the engine converts to its rate.
+    pub offset_samples: i64,
+    pub gain_db: f64,
+    pub muted: bool,
+}
+
+impl SlotMix {
+    /// Silent at the bottom of the slider, as the volume is. The main slot is never muted.
+    fn amplitude(&self, main: bool) -> f32 {
+        if (self.muted && !main) || self.gain_db.is_nan() || self.gain_db <= SILENT_SLOT_DB {
+            0.0
+        } else {
+            10f64.powf(self.gain_db.min(0.0) / 20.0) as f32
+        }
+    }
+}
+
+const SILENT_SLOT_DB: f64 = -60.0;
+
+/// A slot's gain on its way to its target, a straight line over a ramp; and for slots 2 and
+/// 3 where their music starts, changed in silence so that the jump is not heard.
+#[derive(Clone, Copy, Debug)]
+struct Level {
+    gain: f32,
+    target: f32,
+    step: f32,
+    offset: i64,
+    /// A new offset waits for the gain to reach 0, then the gain comes back up.
+    moving_to: Option<(i64, f32)>,
+}
+
+impl Level {
+    fn at(mix: &SlotMix, main: bool) -> Level {
+        let gain = mix.amplitude(main);
+        Level {
+            gain,
+            target: gain,
+            step: 0.0,
+            offset: mix.offset_samples,
+            moving_to: None,
+        }
+    }
+
+    fn aim(&mut self, target: f32, ramp: usize) {
+        self.target = target;
+        self.step = (target - self.gain).abs() / ramp as f32;
+    }
+
+    fn set(&mut self, mix: &SlotMix, main: bool, ramp: usize, sounding: bool) {
+        let target = mix.amplitude(main);
+        if main || mix.offset_samples == self.offset {
+            self.moving_to = None;
+            self.aim(target, ramp);
+        } else if !sounding || self.gain == 0.0 {
+            self.moving_to = None;
+            self.offset = mix.offset_samples;
+            if sounding {
+                self.aim(target, ramp);
+            } else {
+                (self.gain, self.target) = (target, target);
+            }
+        } else {
+            self.moving_to = Some((mix.offset_samples, target));
+            self.aim(0.0, ramp);
+        }
+    }
+
+    fn silent(&self) -> bool {
+        self.gain == 0.0 && self.target == 0.0 && self.moving_to.is_none()
+    }
+
+    /// The next sample is the first at a new offset.
+    fn moves(&self) -> bool {
+        self.gain == self.target && self.moving_to.is_some()
+    }
+
+    fn take_move(&mut self, ramp: usize) {
+        if self.moves() {
+            if let Some((offset, target)) = self.moving_to.take() {
+                self.offset = offset;
+                self.aim(target, ramp);
+            }
+        }
+    }
+
+    fn next(&mut self, ramp: usize) -> f32 {
+        self.take_move(ramp);
+        let gap = self.target - self.gain;
+        self.gain = if gap.abs() <= self.step {
+            self.target
+        } else {
+            self.gain + self.step.copysign(gap)
+        };
+        self.gain
+    }
+}
+
+/// Slot 2 or 3 across a gap in its stream, as the main music has its own.
+#[derive(Clone, Copy, Debug)]
+struct AuxFade {
+    faded_in: usize,
+    fading_out: usize,
+    heard: (f32, f32),
+    /// Attached while playing: silent and untold until its first block is read, for this many
+    /// samples at most, so a cache that never fills is still told.
+    waiting: usize,
+}
+
+impl AuxFade {
+    fn sounding(ramp: usize) -> AuxFade {
+        AuxFade {
+            faded_in: ramp,
+            fading_out: 0,
+            heard: (0.0, 0.0),
+            waiting: 0,
+        }
+    }
+}
+
 /// A track ready to play; every position is in engine samples, 0 being the first of the music.
 pub struct LoadedTrack {
     pub id: String,
@@ -57,6 +179,10 @@ pub struct LoadedTrack {
     pub pre_roll: i64,
     pub rate: FrameRate,
     pub offset_frames: u64,
+    /// The music of slots 2 and 3, mixed into the main music.
+    pub aux: [Option<Music>; 2],
+    /// The main slot first; its offset and mute are not used. Offsets in engine samples.
+    pub mix: [SlotMix; 3],
 }
 
 impl LoadedTrack {
@@ -119,6 +245,18 @@ pub enum Command {
     },
     /// A pause the engine decides on itself (the device went away); `seq` stays.
     Halt,
+    /// New volumes and offsets, in engine samples, for the current track's slots, ramped in.
+    /// `loads` as for `Loop`: a mix meant for the track before a switch is dropped.
+    SlotMix {
+        loads: u64,
+        mix: [SlotMix; 3],
+    },
+    /// The current track again with more of its music, as it comes ready; nothing else
+    /// changes. `loads` as for `Loop`: the `Renderer` hands it back if meant for another.
+    Attach {
+        loads: u64,
+        track: Arc<LoadedTrack>,
+    },
     /// Engine samples A and B of the current track; at B it goes back to A. A load or the
     /// switch to the next track ends it. `loads`: the number of the track it is for, as the
     /// `Renderer` counts them; it drops a loop sent for another. A `Core` does not look at it.
@@ -180,6 +318,8 @@ pub struct Core {
     ltc_gain: f32,
     ramp: usize,
     faded_in: usize,
+    /// The main music's own fade in after a gap of its stream; the slots do not follow it.
+    gap_in: usize,
     tail: Option<Tail>,
     /// LTC stays silent before this sample: the first frame edge after a break.
     ltc_from: i64,
@@ -198,6 +338,13 @@ pub struct Core {
     /// The last music sample heard, and what is left of its fade into a gap of a stream.
     heard: (f32, f32),
     fading_out: usize,
+    slots: [Level; 3],
+    aux_fades: [AuxFade; 2],
+    slot_ramp: usize,
+    /// The music's level at each frame of the block, which slots 2 and 3 follow too.
+    level: Vec<f32>,
+    aux_left: Vec<f32>,
+    aux_right: Vec<f32>,
 }
 
 impl Core {
@@ -227,6 +374,7 @@ impl Core {
             ltc_gain: dbfs_to_amplitude(DEFAULT_LTC_LEVEL_DBFS),
             ramp,
             faded_in: ramp,
+            gap_in: ramp,
             tail: None,
             ltc_from: 0,
             loop_span: None,
@@ -240,6 +388,12 @@ impl Core {
             missed: false,
             heard: (0.0, 0.0),
             fading_out: 0,
+            slots: [Level::at(&SlotMix::default(), true); 3],
+            aux_fades: [AuxFade::sounding(ramp); 2],
+            slot_ramp: (engine_rate / 100).max(1) as usize,
+            level: vec![0.0; BLOCK_FRAMES],
+            aux_left: vec![0.0; BLOCK_FRAMES],
+            aux_right: vec![0.0; BLOCK_FRAMES],
         }
     }
 
@@ -281,6 +435,7 @@ impl Core {
             Command::Load { seq, track } => {
                 self.seq = seq;
                 let old = std::mem::replace(&mut self.track, track);
+                self.take_mix();
                 self.tail = None;
                 self.status = Status::Stopped;
                 self.position = self.first();
@@ -338,8 +493,48 @@ impl Core {
             Command::Loop { span, .. } => {
                 self.loop_span = span.and_then(|(a, b)| self.fit_loop(a, b));
             }
+            Command::SlotMix { mix, .. } => {
+                let sounding = self.status == Status::Playing || self.tail.is_some();
+                for (index, (level, mix)) in self.slots.iter_mut().zip(&mix).enumerate() {
+                    level.set(mix, index == 0, self.slot_ramp, sounding);
+                }
+            }
+            Command::Attach { track, .. } => {
+                if !self
+                    .track
+                    .as_ref()
+                    .is_some_and(|current| current.id == track.id)
+                {
+                    return [Some(track), None];
+                }
+                if self.status == Status::Playing {
+                    let had = self
+                        .track
+                        .as_ref()
+                        .map(|old| old.aux.each_ref().map(Option::is_some));
+                    for (index, fade) in self.aux_fades.iter_mut().enumerate() {
+                        if track.aux[index].is_some() && had.is_some_and(|had| !had[index]) {
+                            *fade = AuxFade {
+                                faded_in: 0,
+                                waiting: self.rate as usize,
+                                ..AuxFade::sounding(self.ramp)
+                            };
+                        }
+                    }
+                }
+                return [self.track.replace(track), None];
+            }
         }
         [None, None]
+    }
+
+    fn take_mix(&mut self) {
+        self.aux_fades = [AuxFade::sounding(self.ramp); 2];
+        if let Some(track) = &self.track {
+            for (index, (level, mix)) in self.slots.iter_mut().zip(&track.mix).enumerate() {
+                *level = Level::at(mix, index == 0);
+            }
+        }
     }
 
     fn fit_loop(&self, a: i64, b: i64) -> Option<(i64, i64)> {
@@ -396,6 +591,7 @@ impl Core {
         // The fade-in starts from silence, so the volume can jump to its target unheard.
         self.music_gain = self.music_target;
         self.faded_in = 0;
+        self.gap_in = self.ramp;
         self.fading_out = 0;
         self.ltc_from = self.next_frame_edge();
     }
@@ -424,6 +620,7 @@ impl Core {
         // Freed here, a track left in the slot would be dropped on the audio thread.
         debug_assert!(self.released.is_none());
         self.released = std::mem::replace(&mut self.track, next);
+        self.take_mix();
         self.loop_span = None;
         self.advances += 1;
         self.generation += 1;
@@ -469,12 +666,19 @@ impl Core {
         partial.fill(0.0);
         self.wrap_count = 0;
         self.missed = false;
-        if let Some(Music::Stream(stream)) = self.track.as_ref().and_then(|t| t.media.as_ref()) {
-            stream.set_playhead(
-                self.tail
-                    .as_ref()
-                    .map_or(self.position, |tail| tail.position),
-            );
+        let head = self
+            .tail
+            .as_ref()
+            .map_or(self.position, |tail| tail.position);
+        if let Some(track) = &self.track {
+            if let Some(Music::Stream(stream)) = &track.media {
+                stream.set_playhead(head);
+            }
+            for (music, level) in track.aux.iter().zip(&self.slots[1..]) {
+                if let Some(Music::Stream(stream)) = music {
+                    stream.set_playhead(head - level.offset);
+                }
+            }
         }
         let mut base = 0;
         for chunk in out.chunks_mut(BLOCK_FRAMES * channels) {
@@ -535,12 +739,17 @@ impl Core {
                         &mut self.left[from..to],
                         &mut self.right[from..to],
                     );
-                    if !fresh && self.faded_in > 0 {
+                    if !fresh && self.faded_in > 0 && self.gap_in > 0 {
                         self.fading_out = self.ramp;
                     }
                     for i in from..to {
                         let level = self.next_gain() * self.fade_in_level(self.faded_in);
                         self.faded_in = (self.faded_in + 1).min(self.ramp);
+                        self.level[i] = level;
+                        let level = level
+                            * self.fade_in_level(self.gap_in)
+                            * self.slots[0].next(self.slot_ramp);
+                        self.gap_in = (self.gap_in + 1).min(self.ramp);
                         self.left[i] *= level;
                         self.right[i] *= level;
                     }
@@ -558,15 +767,19 @@ impl Core {
                             (self.left[i], self.right[i]) =
                                 (self.heard.0 * level, self.heard.1 * level);
                         }
-                        // What comes after the gap fades in, as after a seek.
-                        self.faded_in = 0;
+                        // What comes after the gap fades in; the slots go on as they were.
+                        self.gap_in = 0;
                         self.note_miss(music);
                     }
                     done += run;
                 }
             }
-            None => self.faded_in = (self.faded_in + active).min(self.ramp),
+            None => {
+                self.faded_in = (self.faded_in + active).min(self.ramp);
+                self.level[at..at + active].fill(0.0);
+            }
         }
+        self.mix_aux(&track, at, active);
         let skip = (self.ltc_from - self.position).clamp(0, active as i64) as usize;
         if skip < active && self.ltc_gain != 0.0 {
             render_ltc(
@@ -596,6 +809,71 @@ impl Core {
         active
     }
 
+    // Slots 2 and 3, read at the position less their offset, added to the music.
+    fn mix_aux(&mut self, track: &LoadedTrack, at: usize, active: usize) {
+        for (index, music) in track.aux.iter().enumerate() {
+            let Some(music) = music else {
+                continue;
+            };
+            let slot = index + 1;
+            if self.slots[slot].silent() {
+                continue;
+            }
+            let mut done = 0;
+            while done < active {
+                self.slots[slot].take_move(self.slot_ramp);
+                let position = self.position + done as i64 - self.slots[slot].offset;
+                let run = music.run(position, active - done);
+                let fresh = music.read(
+                    position,
+                    &mut self.aux_left[..run],
+                    &mut self.aux_right[..run],
+                );
+                let mut fade = self.aux_fades[index];
+                if fresh {
+                    fade.waiting = 0;
+                    fade.fading_out = 0;
+                } else {
+                    if fade.faded_in > 0 {
+                        fade.fading_out = self.ramp;
+                    }
+                    fade.faded_in = 0;
+                    if fade.waiting == 0 {
+                        self.note_miss(music);
+                    }
+                    fade.waiting = fade.waiting.saturating_sub(run);
+                }
+                let mut used = 0;
+                while used < run {
+                    // From here on the music is read at the new offset.
+                    if used > 0 && self.slots[slot].moves() {
+                        break;
+                    }
+                    let (l, r) = if fresh {
+                        let level = self.fade_in_level(fade.faded_in);
+                        fade.faded_in = (fade.faded_in + 1).min(self.ramp);
+                        fade.heard = (self.aux_left[used] * level, self.aux_right[used] * level);
+                        fade.heard
+                    } else if fade.fading_out > 0 {
+                        fade.fading_out -= 1;
+                        let level = fade.fading_out as f32 / self.ramp as f32;
+                        (fade.heard.0 * level, fade.heard.1 * level)
+                    } else {
+                        (0.0, 0.0)
+                    };
+                    let gain = self.slots[slot].next(self.slot_ramp);
+                    let i = at + done + used;
+                    let gain = gain * self.level[i];
+                    self.left[i] += l * gain;
+                    self.right[i] += r * gain;
+                    used += 1;
+                }
+                self.aux_fades[index] = fade;
+                done += used;
+            }
+        }
+    }
+
     fn note_miss(&mut self, music: &Music) {
         if let Music::Stream(stream) = music {
             if !std::mem::replace(&mut self.missed, true) {
@@ -617,6 +895,7 @@ impl Core {
             return;
         };
         let ramp = self.ramp;
+        let ramp_of_slots = self.slot_ramp;
         let span = self.loop_span;
         for i in 0..n {
             let Some(tail) = self.tail.as_mut() else {
@@ -631,7 +910,27 @@ impl Core {
                     }
                 }
             }
-            let (l, r) = (l[0], r[0]);
+            let (mut l, mut r) = (l[0] * self.slots[0].next(self.slot_ramp), r[0]);
+            r *= self.slots[0].gain;
+            let at = tail.position;
+            for (music, slot) in track.aux.iter().zip(&mut self.slots[1..]) {
+                let Some(music) = music.as_ref().filter(|_| !slot.silent()) else {
+                    continue;
+                };
+                let gain = slot.next(ramp_of_slots);
+                let (mut al, mut ar) = ([0.0], [0.0]);
+                if !music.read(at - slot.offset, &mut al, &mut ar) {
+                    if let Music::Stream(stream) = music {
+                        if !std::mem::replace(&mut self.missed, true) {
+                            stream.note_underrun();
+                        }
+                    }
+                }
+                (l, r) = (l + al[0] * gain, r + ar[0] * gain);
+            }
+            let Some(tail) = self.tail.as_mut() else {
+                break;
+            };
             tail.position += 1;
             // As the music would have: past B comes A.
             if let Some((a, _)) = span.filter(|&(_, b)| tail.position == b) {
@@ -742,6 +1041,8 @@ mod tests {
             pre_roll,
             rate: FrameRate::F30,
             offset_frames: 0,
+            aux: [None, None],
+            mix: [SlotMix::default(); 3],
         })
     }
 
@@ -853,6 +1154,8 @@ mod tests {
             pre_roll: 0,
             rate,
             offset_frames: at("01:00:00:00"),
+            aux: [None, None],
+            mix: [SlotMix::default(); 3],
         });
         let b = Arc::new(LoadedTrack {
             id: "b".into(),
@@ -861,6 +1164,8 @@ mod tests {
             pre_roll: 9_600,
             rate,
             offset_frames: at("02:00:00:00"),
+            aux: [None, None],
+            mix: [SlotMix::default(); 3],
         });
         let mut core = Core::new(SR, 1);
         let mut routes = [ChannelSource::Mute; MAX_CHANNELS];
@@ -1288,5 +1593,373 @@ mod tests {
             .collect();
         assert_eq!(heard[hole.start..hole.start + ramp], fading[..]);
         assert!(heard[hole.start + ramp..].iter().all(|&v| v == 0.0));
+    }
+
+    fn constant(value: f32, len: usize) -> Media {
+        Media {
+            sample_rate: SR,
+            left: vec![value; len].into_boxed_slice(),
+            right: vec![value; len].into_boxed_slice(),
+        }
+    }
+
+    fn slot(offset_samples: i64, gain_db: f64, muted: bool) -> SlotMix {
+        SlotMix {
+            offset_samples,
+            gain_db,
+            muted,
+        }
+    }
+
+    /// Main music in memory with music in slot 2.
+    fn with_aux(
+        main: Media,
+        aux: Option<Music>,
+        main_gain_db: f64,
+        mix: SlotMix,
+    ) -> Arc<LoadedTrack> {
+        let frames = main.left.len() as i64;
+        Arc::new(LoadedTrack {
+            id: "a".into(),
+            media: Some(main.into()),
+            frames,
+            pre_roll: 0,
+            rate: FrameRate::F30,
+            offset_frames: 0,
+            aux: [aux, None],
+            mix: [slot(0, main_gain_db, false), mix, SlotMix::default()],
+        })
+    }
+
+    fn playing(track: &Arc<LoadedTrack>) -> Core {
+        let mut core = core();
+        load(&mut core, track);
+        core.apply(Command::Play { seq: 2 });
+        core
+    }
+
+    #[test]
+    fn aux_plays_at_position_minus_offset() {
+        for kind in KINDS {
+            for (offset, at, want) in [
+                (1_000, 999, 0.0),
+                (1_000, 1_000, 1.0),
+                (1_000, 1_500, 501.0),
+                (-1_000, 300, 1_301.0),
+            ] {
+                let aux = source(kind, counting(1.0, 3_000));
+                let track = with_aux(
+                    constant(0.0, 4_000),
+                    Some(aux),
+                    0.0,
+                    slot(offset, 0.0, false),
+                );
+                let heard = left(&mut playing(&track), 2_000, 256);
+                assert_eq!(heard[at], want, "{kind:?}, offset {offset}, at {at}");
+            }
+        }
+    }
+
+    #[test]
+    fn aux_outside_its_range_is_silent() {
+        for kind in KINDS {
+            let aux = source(kind, counting(10_000.0, 1_000));
+            let track = with_aux(counting(1.0, 4_000), Some(aux), 0.0, SlotMix::default());
+            let heard = left(&mut playing(&track), 2_000, 256);
+            assert_eq!(heard[500], 501.0 + 10_500.0, "{kind:?}");
+            assert_eq!(heard[999], 1_000.0 + 10_999.0, "{kind:?}");
+            assert_eq!(heard[1_000], 1_001.0, "{kind:?}");
+            assert_eq!(heard[1_500], 1_501.0, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn slot_gain_and_mute() {
+        let half = 10f32.powf(-6.0 / 20.0);
+        for (mix, want) in [
+            (slot(0, -6.0, false), half),
+            (slot(0, -60.0, false), 0.0),
+            (slot(0, -70.0, false), 0.0),
+            (slot(0, 0.0, true), 0.0),
+        ] {
+            let aux = Some(constant(1.0, 4_000).into());
+            let track = with_aux(constant(0.0, 4_000), aux, 0.0, mix);
+            let heard = left(&mut playing(&track), 2_000, 256);
+            assert!(
+                (heard[1_000] - want).abs() < 1e-5,
+                "{mix:?}: {}",
+                heard[1_000]
+            );
+        }
+        let track = with_aux(constant(1.0, 4_000), None, -6.0, SlotMix::default());
+        let heard = left(&mut playing(&track), 2_000, 256);
+        assert!((heard[1_000] - half).abs() < 1e-5, "main: {}", heard[1_000]);
+    }
+
+    #[test]
+    fn gain_change_ramps() {
+        let aux = Some(constant(1.0, 48_000).into());
+        let track = with_aux(constant(0.0, 48_000), aux, 0.0, SlotMix::default());
+        let mut core = playing(&track);
+        left(&mut core, 1_024, 256);
+        core.apply(Command::SlotMix {
+            loads: 1,
+            mix: [
+                SlotMix::default(),
+                slot(0, -60.0, false),
+                SlotMix::default(),
+            ],
+        });
+        let heard = left(&mut core, 1_024, 256);
+        // 10 ms at 48 kHz.
+        let ramp = 480;
+        assert!(heard[0] > 0.99, "{}", heard[0]);
+        assert!(
+            heard[ramp / 2] > 0.4 && heard[ramp / 2] < 0.6,
+            "{}",
+            heard[ramp / 2]
+        );
+        assert!(heard[ramp..].iter().all(|&v| v == 0.0));
+        for pair in heard[..=ramp].windows(2) {
+            assert!(
+                pair[1] <= pair[0] && pair[0] - pair[1] <= 1.0 / ramp as f32 + 1e-6,
+                "{pair:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn loop_wraps_aux() {
+        for kind in KINDS {
+            let aux = source(kind, counting(1.0, 4_000));
+            let track = with_aux(
+                constant(0.0, 8_000),
+                Some(aux),
+                0.0,
+                slot(2_000, 0.0, false),
+            );
+            let mut core = playing(&track);
+            core.apply(Command::Loop {
+                loads: 0,
+                span: Some((1_000, 5_000)),
+            });
+            let heard = left(&mut core, 13_000, 256);
+            let positions = (0..5_000).chain(1_000..5_000).chain(1_000..5_000);
+            let expected: Vec<f32> = positions
+                .map(|p| {
+                    if (2_000..6_000).contains(&p) {
+                        (p - 2_000 + 1) as f32
+                    } else {
+                        0.0
+                    }
+                })
+                .collect();
+            assert_eq!(heard, expected, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn play_next_carries_aux() {
+        for kind in KINDS {
+            // The first track's slot 2 is muted; the next one's is not.
+            let a = with_aux(constant(0.0, 2_000), None, 0.0, slot(0, 0.0, true));
+            let aux = source(kind, counting(1.0, 1_000));
+            let b = with_aux(constant(0.0, 4_000), Some(aux), 0.0, slot(500, 0.0, false));
+            let mut core = core();
+            load(&mut core, &a);
+            next(&mut core, &b, EndAction::PlayNext);
+            core.apply(Command::Play { seq: 2 });
+            let heard = left(&mut core, 4_000, 256);
+            assert_eq!(heard[2_499], 0.0, "{kind:?}");
+            assert_eq!(heard[2_500], 1.0, "{kind:?}");
+            assert_eq!(heard[2_600], 101.0, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn one_source_underrun() {
+        let frames = 4_096;
+        let main = || counting(1.0, frames);
+        let alone = with_aux(main(), None, 0.0, SlotMix::default());
+        let (music_alone, ltc_alone) = music_and_ltc(&mut with_ltc(&alone), 2_048);
+        let late = Arc::new(Late {
+            media: constant(1.0, frames),
+            open: AtomicBool::new(false),
+        });
+        let streams = Arc::new(Streams::default());
+        let stream = BlockStream::start(late, whole(frames), streams.clone()).unwrap();
+        let track = with_aux(
+            main(),
+            Some(Music::Stream(Arc::new(stream))),
+            0.0,
+            SlotMix::default(),
+        );
+        let mut core = with_ltc(&track);
+        let (music, ltc) = music_and_ltc(&mut core, 2_048);
+        assert_eq!(music, music_alone);
+        assert_eq!(ltc, ltc_alone);
+        assert_eq!(core.snapshot().position, 2_048);
+        assert_eq!(streams.underruns(), 2_048 / 256);
+    }
+
+    fn holed(value: f32, frames: usize, hole: std::ops::Range<usize>) -> Music {
+        let source = Arc::new(Holed {
+            media: constant(value, frames),
+            hole: hole.start as u64..hole.end as u64,
+        });
+        let stream = BlockStream::start(source, whole(frames), Arc::default()).unwrap();
+        let read = |at: usize| stream.read(at as i64, &mut [0.0], &mut [0.0]);
+        wait("the blocks around the hole", || {
+            [0, hole.start - 1, hole.end, frames - 1]
+                .into_iter()
+                .all(read)
+        });
+        Music::Stream(Arc::new(stream))
+    }
+
+    #[test]
+    fn aux_fades_into_a_block_late_from_disk_and_out_of_it() {
+        let aux = holed(0.5, 4_096, 1_024..2_048);
+        let track = with_aux(constant(0.0, 4_096), Some(aux), 0.0, SlotMix::default());
+        let heard = left(&mut playing(&track), 3_072, 256);
+        let step = 0.5 / 240.0 + 1e-6;
+        for (at, pair) in heard.windows(2).enumerate() {
+            assert!((pair[1] - pair[0]).abs() <= step, "at {at}: {pair:?}");
+        }
+        assert_eq!(heard[1_500], 0.0);
+        assert_eq!(heard[3_000], 0.5);
+    }
+
+    #[test]
+    fn a_gap_in_the_main_music_leaves_the_aux_as_it_was() {
+        let main = holed(0.25, 4_096, 1_024..2_048);
+        let track = Arc::new(LoadedTrack {
+            id: "a".into(),
+            media: Some(main),
+            frames: 4_096,
+            pre_roll: 0,
+            rate: FrameRate::F30,
+            offset_frames: 0,
+            aux: [Some(constant(0.5, 4_096).into()), None],
+            mix: [SlotMix::default(); 3],
+        });
+        let heard = left(&mut playing(&track), 2_048, 256);
+        let ramp = 240;
+        assert!(
+            heard[1_024 + ramp..2_048].iter().all(|&v| v == 0.5),
+            "{:?}",
+            &heard[1_024 + ramp..1_024 + ramp + 300]
+        );
+    }
+
+    #[test]
+    fn a_slot_attached_while_playing_waits_for_its_block_untold_and_fades_in() {
+        let streams = Arc::new(Streams::default());
+        let source = Arc::new(Holed {
+            media: constant(0.5, 4_096),
+            hole: 0..1_024,
+        });
+        let stream = BlockStream::start(source, whole(4_096), streams.clone()).unwrap();
+        wait("the blocks after the hole", || {
+            stream.read(1_024, &mut [0.0], &mut [0.0])
+        });
+        let track = with_aux(constant(0.0, 4_096), None, 0.0, SlotMix::default());
+        let mut core = playing(&track);
+        left(&mut core, 512, 256);
+        let attached = with_aux(
+            constant(0.0, 4_096),
+            Some(Music::Stream(Arc::new(stream))),
+            0.0,
+            SlotMix::default(),
+        );
+        core.apply(Command::Attach {
+            loads: 1,
+            track: attached,
+        });
+        let heard = left(&mut core, 1_024, 256);
+        assert_eq!(streams.underruns(), 0);
+        assert!(heard[..512].iter().all(|&v| v == 0.0));
+        let ramp = 240;
+        let rising: Vec<f32> = (0..ramp)
+            .map(|done| 0.5 * done as f32 / ramp as f32)
+            .collect();
+        assert_eq!(heard[512..512 + ramp], rising[..]);
+        assert!(heard[512 + ramp..].iter().all(|&v| v == 0.5));
+    }
+
+    #[test]
+    fn a_slot_attached_while_playing_that_never_reads_is_told_after_a_second() {
+        let streams = Arc::new(Streams::default());
+        let never = Arc::new(Late {
+            media: constant(0.5, 96_000),
+            open: AtomicBool::new(false),
+        });
+        let stream = BlockStream::start(never, whole(96_000), streams.clone()).unwrap();
+        let track = with_aux(constant(0.0, 96_000), None, 0.0, SlotMix::default());
+        let mut core = playing(&track);
+        left(&mut core, 512, 256);
+        let attached = with_aux(
+            constant(0.0, 96_000),
+            Some(Music::Stream(Arc::new(stream))),
+            0.0,
+            SlotMix::default(),
+        );
+        core.apply(Command::Attach {
+            loads: 1,
+            track: attached,
+        });
+        left(&mut core, 47_872, 256);
+        assert_eq!(streams.underruns(), 0);
+        left(&mut core, 512, 256);
+        assert!(streams.underruns() > 0);
+    }
+
+    #[test]
+    fn an_offset_moved_while_playing_fades_through_silence() {
+        let aux = Some(constant(1.0, 48_000).into());
+        let track = with_aux(constant(0.0, 48_000), aux, 0.0, SlotMix::default());
+        let mut core = playing(&track);
+        left(&mut core, 1_024, 256);
+        core.apply(Command::SlotMix {
+            loads: 1,
+            mix: [
+                SlotMix::default(),
+                slot(-2_000, 0.0, false),
+                SlotMix::default(),
+            ],
+        });
+        let heard = left(&mut core, 1_024, 256);
+        let ramp = 480;
+        for pair in heard.windows(2) {
+            assert!(
+                (pair[1] - pair[0]).abs() <= 1.0 / ramp as f32 + 1e-6,
+                "{pair:?}"
+            );
+        }
+        assert_eq!(heard[ramp - 1], 0.0);
+        assert_eq!(heard[ramp], 1.0 / ramp as f32);
+        assert_eq!(heard[2 * ramp - 1], 1.0);
+        assert_eq!(core.slots[1].offset, -2_000);
+    }
+
+    #[test]
+    fn the_first_sample_after_an_offset_move_reads_at_the_new_offset() {
+        let aux = Some(counting(0.0, 48_000).into());
+        let track = with_aux(constant(0.0, 48_000), aux, 0.0, SlotMix::default());
+        let mut core = playing(&track);
+        left(&mut core, 1_024, 256);
+        core.apply(Command::SlotMix {
+            loads: 1,
+            mix: [
+                SlotMix::default(),
+                slot(-2_000, 0.0, false),
+                SlotMix::default(),
+            ],
+        });
+        let heard = left(&mut core, 1_024, 256);
+        let ramp = 480;
+        let at = |i: usize| (1_024 + i + 2_000) as f32;
+        assert_eq!(heard[ramp], at(ramp) / ramp as f32);
+        assert_eq!(heard[2 * ramp - 1], at(2 * ramp - 1));
     }
 }

@@ -1,0 +1,49 @@
+/* Shipped with the app: it must work with no network. */
+@font-face {
+  font-family: "Be Vietnam Pro";
+  font-weight: 300;
+  font-display: block;
+  src: url("./BeVietnamPro-Light.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "Be Vietnam Pro";
+  font-weight: 400;
+  font-display: block;
+  src: url("./BeVietnamPro-Regular.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "Be Vietnam Pro";
+  font-weight: 500;
+  font-display: block;
+  src: url("./BeVietnamPro-Medium.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "Be Vietnam Pro";
+  font-weight: 600;
+  font-display: block;
+  src: url("./BeVietnamPro-SemiBold.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "Be Vietnam Pro";
+  font-weight: 700;
+  font-display: block;
+  src: url("./BeVietnamPro-Bold.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-weight: 400;
+  font-display: block;
+  src: url("./JetBrainsMono-Regular.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-weight: 700;
+  font-display: block;
+  src: url("./JetBrainsMono-Bold.ttf") format("truetype");
+}

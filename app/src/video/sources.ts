@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { create } from "zustand";
-import type { Backend, Track, VideoSlot } from "../backend/port";
+import { type Backend, isVideoFile, type Track, type VideoSlot } from "../backend/port";
 import { useDocument } from "../document/store";
 import { useSession } from "../project/session";
 import { useServices } from "../services";
@@ -69,7 +69,8 @@ function sync(backend: Backend, tracks: readonly Track[], unverified: readonly s
   for (const track of tracks) {
     for (const slot of VIDEO_SLOTS) {
       const path = playablePath(track, slot, unverified);
-      if (path) wanted.set(key(track.id, slot), { trackId: track.id, slot, path });
+      if (path && isVideoFile(path))
+        wanted.set(key(track.id, slot), { trackId: track.id, slot, path });
     }
   }
   const current = useSources.getState().byKey;
@@ -102,7 +103,7 @@ function sync(backend: Backend, tracks: readonly Track[], unverified: readonly s
   }
 }
 
-/** Keeps the shell serving the file of every video slot of the open project, and no other. */
+/** Keeps the shell serving every video file of Media 2 and 3 of the open project, and no other. */
 export function useVideoServing(): void {
   const { backend } = useServices();
   const tracks = useDocument((state) => state.document.tracks);

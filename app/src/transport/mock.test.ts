@@ -21,6 +21,8 @@ const plain: LoadedTrack = {
   frameRate: "30",
   offsetFrames: 0,
   ltcChannels: [],
+  mainGainDb: 0,
+  aux: [null, null],
 };
 const withPreRoll: LoadedTrack = { ...plain, id: "b", preRollSamples: 48000 };
 

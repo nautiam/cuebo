@@ -4,7 +4,7 @@ import { MAX_VIDEO_OFFSET_SECONDS } from "../document/model";
 import { exactFps } from "../timecode/timecode";
 import { type View, xAtSample } from "./geometry";
 
-/** Media Line-Up: lanes under the waveform to line the video slots up with the music. Not saved. */
+/** Media Line-Up: lanes under the waveform to line Media 2 and 3 up with the music. Not saved. */
 export const useLineUp = create<{ on: boolean }>(() => ({ on: false }));
 
 export function toggleLineUp(): void {
@@ -55,4 +55,18 @@ export function barSpan(
       ? xAtSample(view, lastSample)
       : xAtSample(view, (offsetSeconds + durationSeconds) * sampleRate);
   return { left, width: Math.max(end - left, MIN_BAR_PX) };
+}
+
+export function slotView(
+  view: View,
+  sampleRate: number,
+  offsetSeconds: number,
+  slotRate: number,
+): View {
+  const scale = slotRate / sampleRate;
+  return {
+    ...view,
+    startSample: (view.startSample / sampleRate - offsetSeconds) * slotRate,
+    samplesPerPixel: view.samplesPerPixel * scale,
+  };
 }

@@ -399,7 +399,8 @@ Use two real interfaces; a third one that records two channels is best for the m
 ## Video
 
 Make a test track whose music has a click and whose video has a flash at the same time (user guide, *Measuring how far the video
-is from the music*). Use an H.264 `mp4` and a VP9 `webm`.
+is from the music*). Use an H.264 `mp4` and a VP9 `webm`, in Media 2. If the video has sound
+of its own, turn **Mute** on in its slot for this section, so that only the music clicks.
 
 - [ ] **Each system.** Play both files on Windows (WebView2), on macOS and on Linux.
   Expected: both play, or the video area says *Cannot play this video* with the file name and
@@ -412,7 +413,7 @@ is from the music*). Use an H.264 `mp4` and a VP9 `webm`.
 - [ ] **Seek, change track, chase.** Seek, change track and let a chase jump 10 seconds.
   Expected: the right picture within half a second each time; black before the video's start,
   also in the pre-roll when the offset is 0.
-- [ ] **Offset.** Give Video 1 an offset of +2 s and then −2 s.
+- [ ] **Offset.** Give Media 2 an offset of +2 s and then −2 s.
   Expected: the flash moves by 2 s against the click, later and then earlier. With −2 s the
   video already runs in the pre-roll, and stopped at the start it shows the frame 2 s into the
   file; with +2 s the first 2 s are black.
@@ -476,19 +477,19 @@ is from the music*). Use an H.264 `mp4` and a VP9 `webm`.
 ## Media Line-Up
 
 Use the test track of the Video section (the click and the flash), with a video in both
-Video 1 and Video 2.
+Media 2 and Media 3, both muted.
 
 - [ ] **Turning it on.** Choose **Tools > Media Line-Up**, then turn it off and on again with
   Ctrl+L on Windows and Linux, and Cmd+L on macOS.
-  Expected: a lane under the waveform for each video slot, with a bar from where the video
-  starts to where it ends and the slot and file name on it; the menu item has a tick while
-  it is on, and the key turns it on and off as the menu does.
-- [ ] **Drag on a frame.** Drag the bar of Video 1 to the right by about one second, let go,
+  Expected: a lane under the waveform for each of Media 2 and Media 3, with a bar from where
+  the video starts to where it ends and the slot and file name on it; the menu item has a
+  tick while it is on, and the key turns it on and off as the menu does.
+- [ ] **Drag on a frame.** Drag the bar of Media 2 to the right by about one second, let go,
   and play across the flash.
   Expected: the offset in the track dialog is a whole number of frames of the track (at
   30 fps, a multiple of 1/30 s); the flash moves by the same amount against the click, and
   the video and the music stay in step from there on.
-- [ ] **Drag by the millisecond.** Drag the bar of Video 2 while holding Shift, let go, and
+- [ ] **Drag by the millisecond.** Drag the bar of Media 3 while holding Shift, let go, and
   play across the flash.
   Expected: the offset moves in steps of one millisecond, not of a frame; the video follows
   it, as above.
@@ -497,12 +498,42 @@ Video 1 and Video 2.
 - [ ] **One undo step.** Drag a bar, let go, and undo once (Mod+Z).
   Expected: the offset is back to what it was before the drag, in one step.
 - [ ] **A video of unknown length.** Put a file that is not a real video, such as a text file
-  renamed `broken.mp4`, in a video slot.
+  renamed `broken.mp4`, in Media 2.
   Expected: its bar is faint and runs to the end of the track; it can still be dragged.
 - [ ] **Show Mode.** Turn Show Mode on and try to drag a bar; then turn Media Line-Up off and
   on.
   Expected: the bar does not move and the offset does not change; the lanes still turn on and
   off.
+
+## Media 2 and 3 audio
+
+Make a track whose music has a click every second, and a Media 2 file with a click at the
+same times (the same click track with a flash, for a video). Turn **Mute** off in Media 2.
+
+- [ ] **mp4 from QuickTime, HandBrake and ffmpeg.** Put in Media 2 an `mp4` made by each of
+  QuickTime (macOS), HandBrake and ffmpeg, all with AAC sound, and play each one on Linux,
+  macOS and Windows.
+  Expected: the click of Media 2 lands on the click of the music, within 1 ms, and on the
+  flash of the picture, within one frame. Write down any file whose sound is late (an `mp4`
+  without an edit list can be 20 to 45 ms late).
+- [ ] **Changing it while playing.** Open Media Line-Up and, while the track plays, drag the
+  bar of Media 2, drag its slider (*Volume of Media 2*) from 0 dB to −∞ and back, and click
+  **M** (*Mute Media 2*) on and off.
+  Expected: no click, crackle or gap in the music or in Media 2; the playhead and the LTC do
+  not jump; each drag and each click is one undo step.
+- [ ] **Three long files on a spinning disk.** Put the project and three files of an hour or
+  more (music, Media 2, Media 3) on a spinning disk, and play for 30 minutes, with a few
+  seeks.
+  Expected: no *Music dropped out: the disk could not keep up*, and no gap in any of the
+  three.
+- [ ] **A 4-hour Media 2.** Put a 4-hour audio file in Media 2 of a long track, and play
+  near its end.
+  Expected: the track plays while Media 2 is still being prepared, Media 2 silent; once it is
+  ready, its sound comes in at the right place, also near the end.
+- [ ] **An old show.** Open a project saved by a Cuebo before this version, with a video in
+  Media 2 (shown as Video 1 there).
+  Expected: Media 2 is muted, so the show sounds as before; saved and opened again, it still
+  is.
 
 ## ChamSys MagicQ
 

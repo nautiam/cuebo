@@ -78,6 +78,8 @@ fn spec(id: &str, media: Option<PathBuf>, rate: u32, seconds: f64) -> TrackSpec 
         rate: FrameRate::F30,
         offset_frames: 0,
         ltc_channels: vec![],
+        main_gain_db: 0.0,
+        aux: [None, None],
     }
 }
 

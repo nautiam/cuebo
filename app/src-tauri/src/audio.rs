@@ -7,11 +7,11 @@ use std::sync::{mpsc, Arc, Mutex, OnceLock, PoisonError, RwLock};
 
 use cuebo_engine::chase::{ChaseConfig, ChaseState, InputProblem, TimecodeSample, TimecodeSource};
 use cuebo_engine::{
-    ArtnetConfig, ArtnetTarget, ChaseMode, ChaseSetup, DeviceInfo, Driver, EndAction, Engine,
-    EngineEvent, EngineStatus, InProblem, InterfaceInfo, Levels, LoopRange, LtcSlot, LtcSlotState,
-    LtcSlotStatus, MtcConfig, MusicSlotState, MusicSlotStatus, OpenDevice, OscDestination,
-    OscEvent, OscOutState, OscOutStatus, OutputState, Problem, SlotLevels, Status, StreamConfig,
-    TimecodeInStatus, TrackSpec, TransportState,
+    ArtnetConfig, ArtnetTarget, AuxFailure, AuxSpec, AuxState, ChaseMode, ChaseSetup, DeviceInfo,
+    Driver, EndAction, Engine, EngineEvent, EngineStatus, InProblem, InterfaceInfo, Levels,
+    LoopRange, LtcSlot, LtcSlotState, LtcSlotStatus, MtcConfig, MusicSlotState, MusicSlotStatus,
+    OpenDevice, OscDestination, OscEvent, OscOutState, OscOutStatus, OutputState, Problem,
+    SlotLevels, SlotMix, Status, StreamConfig, TimecodeInStatus, TrackSpec, TransportState,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -52,6 +52,8 @@ pub trait EngineControl: Send + Sync {
     fn take_levels(&self) -> Vec<SlotLevels>;
     fn clear_cache(&self) -> std::io::Result<u64>;
     fn set_cache_cap(&self, bytes: u64) -> std::io::Result<u64>;
+    fn set_slot_mix(&self, track_id: &str, mix: [SlotMix; 3]);
+    fn track_rate(&self) -> Option<u32>;
 }
 
 impl EngineControl for Engine {
@@ -135,6 +137,13 @@ impl EngineControl for Engine {
     }
     fn set_cache_cap(&self, bytes: u64) -> std::io::Result<u64> {
         Engine::set_cache_cap(self, bytes)
+    }
+    fn set_slot_mix(&self, track_id: &str, mix: [SlotMix; 3]) {
+        Engine::set_slot_mix(self, track_id, mix)
+    }
+    fn track_rate(&self) -> Option<u32> {
+        let state = Engine::state(self);
+        state.track_id.map(|_| state.sample_rate)
     }
 }
 
@@ -417,6 +426,47 @@ pub struct StatusPayload {
     pub underruns: u64,
     pub preparing: Option<PreparingPayload>,
     pub music_slot: MusicSlotPayload,
+    pub aux: [AuxPayload; 2],
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum AuxPayload {
+    Empty,
+    Preparing { progress: f32 },
+    Ready,
+    Failed { reason: AuxFailurePayload },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AuxFailurePayload {
+    NoAudio,
+    Unreadable,
+    Damaged,
+    DiskFull,
+    NotStarted,
+}
+
+impl From<&AuxState> for AuxPayload {
+    fn from(state: &AuxState) -> AuxPayload {
+        match state {
+            AuxState::Empty => AuxPayload::Empty,
+            AuxState::Preparing { progress } => AuxPayload::Preparing {
+                progress: *progress,
+            },
+            AuxState::Ready => AuxPayload::Ready,
+            AuxState::Failed(reason) => AuxPayload::Failed {
+                reason: match reason {
+                    AuxFailure::NoAudio => AuxFailurePayload::NoAudio,
+                    AuxFailure::Unreadable => AuxFailurePayload::Unreadable,
+                    AuxFailure::Damaged => AuxFailurePayload::Damaged,
+                    AuxFailure::DiskFull => AuxFailurePayload::DiskFull,
+                    AuxFailure::NotStarted => AuxFailurePayload::NotStarted,
+                },
+            },
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -489,6 +539,27 @@ pub struct EngineTrack {
     /// An absent list keeps all the channels.
     #[serde(default)]
     pub ltc_channels: Vec<u16>,
+    #[serde(default)]
+    pub main_gain_db: f64,
+    #[serde(default)]
+    pub aux: [Option<EngineAux>; 2],
+}
+
+/// How one slot sounds, as the window says it: `offsetSeconds` is later than the music.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlotMixPayload {
+    pub offset_seconds: f64,
+    pub gain_db: f64,
+    pub muted: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineAux {
+    pub path: String,
+    #[serde(flatten)]
+    pub mix: SlotMixPayload,
 }
 
 /// What happens at the end of the loaded track: `"stop" | "playNext" | "advance"`.
@@ -736,6 +807,10 @@ pub fn status_payload(status: &EngineStatus) -> StatusPayload {
             progress: preparing.progress,
         }),
         music_slot: music_slot_payload(&status.music_slot),
+        aux: [
+            AuxPayload::from(&status.aux[0]),
+            AuxPayload::from(&status.aux[1]),
+        ],
     }
 }
 
@@ -763,7 +838,40 @@ pub fn track_spec(track: EngineTrack) -> Option<TrackSpec> {
         pre_roll_samples: track.pre_roll_samples,
         offset_frames: track.offset_frames,
         ltc_channels: track.ltc_channels,
+        main_gain_db: slot_gain(track.main_gain_db),
+        aux: track.aux.map(|aux| {
+            let aux = aux.filter(|aux| !aux.path.is_empty())?;
+            Some(AuxSpec {
+                path: PathBuf::from(aux.path),
+                mix: slot_mix(aux.mix, track.sample_rate),
+            })
+        }),
     })
+}
+
+fn slot_gain(db: f64) -> f64 {
+    if db.is_finite() {
+        db.clamp(
+            cuebo_project::MIN_SLOT_GAIN_DB,
+            cuebo_project::MAX_SLOT_GAIN_DB,
+        )
+    } else {
+        0.0
+    }
+}
+
+/// The offset in samples of the track at `rate`, as every position of a `TrackSpec` is.
+pub fn slot_mix(mix: SlotMixPayload, rate: u32) -> SlotMix {
+    let samples = mix.offset_seconds * f64::from(rate);
+    SlotMix {
+        offset_samples: if samples.is_finite() {
+            samples.round() as i64
+        } else {
+            0
+        },
+        gain_db: slot_gain(mix.gain_db),
+        muted: mix.muted,
+    }
 }
 
 fn engine_source(source: settings::ChannelSource) -> cuebo_engine::ChannelSource {
@@ -1390,6 +1498,7 @@ fn stopped_status() -> &'static EngineStatus {
         preparing: None,
         music_slot: Default::default(),
         osc: Vec::new(),
+        aux: Default::default(),
     })
 }
 
@@ -1628,6 +1737,20 @@ pub fn engine_set_loop(
         .map_err(|why| CommandError::new("invalid", why))
 }
 
+#[tauri::command]
+pub fn engine_set_slot_mix(host: State<'_, AudioHost>, track_id: String, mix: [SlotMixPayload; 3]) {
+    set_slot_mix(&host, &track_id, mix);
+}
+
+/// The engine leaves it alone unless `track_id` is the track it has now.
+pub fn set_slot_mix(host: &AudioHost, track_id: &str, mix: [SlotMixPayload; 3]) {
+    with_engine(host, |engine| {
+        if let Some(rate) = engine.track_rate() {
+            engine.set_slot_mix(track_id, mix.map(|slot| slot_mix(slot, rate)));
+        }
+    });
+}
+
 // Async: removing many GB of files takes a while.
 #[tauri::command(async)]
 pub fn engine_clear_cache(host: State<'_, AudioHost>) -> Result<CacheCleared, CommandError> {
@@ -1757,6 +1880,8 @@ mod tests {
         loops: Mutex<Vec<Option<LoopRange>>>,
         cache_caps: Mutex<Vec<u64>>,
         cap_refused: Mutex<bool>,
+        mixes: Mutex<Vec<(String, [SlotMix; 3])>>,
+        track_rate: Mutex<Option<u32>>,
         /// A folder whose files named 0… `clear_cache` removes; one named f… makes it fail.
         clearing: Mutex<Option<PathBuf>>,
     }
@@ -1801,6 +1926,7 @@ mod tests {
                 preparing: None,
                 music_slot: Default::default(),
                 osc: Vec::new(),
+                aux: Default::default(),
             })
         }
         fn set_device(&self, _: Option<&str>) {
@@ -1902,6 +2028,12 @@ mod tests {
                 ));
             }
             Ok(removed)
+        }
+        fn set_slot_mix(&self, track_id: &str, mix: [SlotMix; 3]) {
+            lock(&self.mixes).push((track_id.into(), mix));
+        }
+        fn track_rate(&self) -> Option<u32> {
+            *lock(&self.track_rate)
         }
         fn set_cache_cap(&self, bytes: u64) -> std::io::Result<u64> {
             self.call("set_cache_cap");
@@ -2578,6 +2710,7 @@ mod tests {
             preparing: None,
             music_slot: Default::default(),
             osc: Vec::new(),
+            aux: Default::default(),
         };
         let value = serde_json::to_value(status_payload(&status)).unwrap();
         assert_eq!(value["device"], json!(null));
@@ -2642,6 +2775,7 @@ mod tests {
                 preparing: None,
                 osc: Vec::new(),
                 music_slot: Default::default(),
+                aux: Default::default(),
             };
             let problem = status_payload(&status).problem.unwrap();
             (problem.code, problem.message)
@@ -2668,6 +2802,8 @@ mod tests {
             frame_rate: frame_rate.into(),
             offset_frames: 108_000,
             ltc_channels: vec![],
+            main_gain_db: 0.0,
+            aux: [None, None],
         }
     }
 
@@ -2685,6 +2821,8 @@ mod tests {
                 rate: FrameRate::F2997Df,
                 offset_frames: 108_000,
                 ltc_channels: vec![],
+                main_gain_db: 0.0,
+                aux: [None, None],
             }
         );
         for (text, rate) in [
@@ -2703,6 +2841,150 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(parsed.media_path, None);
+    }
+
+    fn aux(path: &str, offset_seconds: f64, gain_db: f64, muted: bool) -> EngineAux {
+        EngineAux {
+            path: path.into(),
+            mix: SlotMixPayload {
+                offset_seconds,
+                gain_db,
+                muted,
+            },
+        }
+    }
+
+    #[test]
+    fn engine_track_converts_aux() {
+        let mut track = track("25", Some("/music/a.wav"));
+        track.sample_rate = 48_000;
+        track.main_gain_db = -6.0;
+        track.aux = [
+            Some(aux("/video/a.mp4", 0.5, -3.0, false)),
+            Some(aux("/music/b.wav", -0.25, -60.0, true)),
+        ];
+        let spec = track_spec(track.clone()).unwrap();
+        assert_eq!(spec.main_gain_db, -6.0);
+        assert_eq!(
+            spec.aux,
+            [
+                Some(AuxSpec {
+                    path: PathBuf::from("/video/a.mp4"),
+                    mix: SlotMix {
+                        offset_samples: 24_000,
+                        gain_db: -3.0,
+                        muted: false,
+                    },
+                }),
+                Some(AuxSpec {
+                    path: PathBuf::from("/music/b.wav"),
+                    mix: SlotMix {
+                        offset_samples: -12_000,
+                        gain_db: -60.0,
+                        muted: true,
+                    },
+                }),
+            ]
+        );
+        // Samples of the track, not of the device it plays on.
+        track.sample_rate = 44_100;
+        let at_44 = track_spec(track.clone()).unwrap();
+        assert_eq!(at_44.aux[0].as_ref().unwrap().mix.offset_samples, 22_050);
+        track.aux = [Some(aux("", 1.0, 0.0, false)), None];
+        assert_eq!(track_spec(track.clone()).unwrap().aux, [None, None]);
+        track.aux = [Some(aux("/a.mp4", f64::NAN, f64::INFINITY, false)), None];
+        track.main_gain_db = -90.0;
+        let odd = track_spec(track).unwrap();
+        assert_eq!(odd.main_gain_db, -60.0);
+        let mix = odd.aux[0].as_ref().unwrap().mix;
+        assert_eq!((mix.offset_samples, mix.gain_db), (0, 0.0));
+        let parsed: EngineTrack = serde_json::from_value(json!({
+            "id": "t1", "mediaPath": "/a.wav", "sampleRate": 48000, "frames": 0,
+            "preRollSamples": 0, "frameRate": "25", "offsetFrames": 0, "mainGainDb": -1.5,
+            "aux": [null, { "path": "/v.mov", "offsetSeconds": 2, "gainDb": -3, "muted": true }]
+        }))
+        .unwrap();
+        assert_eq!(parsed.main_gain_db, -1.5);
+        assert_eq!(parsed.aux, [None, Some(aux("/v.mov", 2.0, -3.0, true))]);
+    }
+
+    #[test]
+    fn set_slot_mix_reaches_engine() {
+        let (host, fake) = host();
+        let mix = [
+            SlotMixPayload {
+                offset_seconds: 3.0,
+                gain_db: -2.0,
+                muted: true,
+            },
+            SlotMixPayload {
+                offset_seconds: 0.5,
+                gain_db: 0.0,
+                muted: false,
+            },
+            SlotMixPayload {
+                offset_seconds: -0.25,
+                gain_db: -12.5,
+                muted: true,
+            },
+        ];
+        // Nothing loaded: nothing to mix.
+        set_slot_mix(&host, "t", mix);
+        assert!(lock(&fake.mixes).is_empty());
+        *lock(&fake.track_rate) = Some(48_000);
+        set_slot_mix(&host, "t", mix);
+        let slot = |offset_samples, gain_db, muted| SlotMix {
+            offset_samples,
+            gain_db,
+            muted,
+        };
+        assert_eq!(
+            *lock(&fake.mixes),
+            [(
+                "t".to_string(),
+                [
+                    slot(144_000, -2.0, true),
+                    slot(24_000, 0.0, false),
+                    slot(-12_000, -12.5, true)
+                ]
+            )]
+        );
+    }
+
+    #[test]
+    fn status_carries_aux_state() {
+        let mut status = Fake::default().status();
+        status.aux = [
+            AuxState::Preparing { progress: 0.5 },
+            AuxState::Failed(AuxFailure::NoAudio),
+        ];
+        let value = serde_json::to_value(status_payload(&status)).unwrap();
+        assert_eq!(
+            value["aux"],
+            json!([
+                { "state": "preparing", "progress": 0.5 },
+                { "state": "failed", "reason": "noAudio" }
+            ])
+        );
+        for (reason, name) in [
+            (AuxFailure::Unreadable, "unreadable"),
+            (AuxFailure::Damaged, "damaged"),
+            (AuxFailure::DiskFull, "diskFull"),
+            (AuxFailure::NotStarted, "notStarted"),
+        ] {
+            status.aux[0] = AuxState::Failed(reason);
+            let value = serde_json::to_value(status_payload(&status)).unwrap();
+            assert_eq!(
+                value["aux"][0],
+                json!({ "state": "failed", "reason": name })
+            );
+        }
+        status.aux = [AuxState::Empty, AuxState::Ready];
+        let value = serde_json::to_value(status_payload(&status)).unwrap();
+        assert_eq!(
+            value["aux"],
+            json!([{ "state": "empty" }, { "state": "ready" }])
+        );
     }
 
     #[test]
@@ -3725,6 +4007,8 @@ mod tests {
             frame_rate: rate.into(),
             offset_frames: 90_000,
             ltc_channels: vec![],
+            main_gain_db: 0.0,
+            aux: [None, None],
         };
         set_tracks(
             &host,

@@ -129,6 +129,8 @@ fn main() -> Result<(), String> {
             rate: args.rate,
             offset_frames,
             ltc_channels: vec![],
+            main_gain_db: 0.0,
+            aux: [None, None],
         }),
     );
     engine.play(2);

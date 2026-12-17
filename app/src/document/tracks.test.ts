@@ -1,6 +1,6 @@
 import { act } from "@testing-library/react";
 import { expect, test } from "vitest";
-import type { Cue, ProjectDocument } from "../backend/port";
+import type { Cue, MediaSlot, ProjectDocument } from "../backend/port";
 import { readFixture } from "../test/fixtures";
 import {
   formatTimecode,
@@ -18,6 +18,8 @@ import {
   offsetAtRate,
   removeTrack,
   renameTrack,
+  setSlotGain,
+  setSlotMuted,
   setTrackColor,
   setTrackEndOfTrack,
   setTrackLtcChannels,
@@ -98,6 +100,8 @@ test("a track made from a file is named after it", () => {
     absolutePath: "C:\\Shows\\Mở màn.wav",
     offsetSeconds: 0,
     hidden: false,
+    gainDb: 0,
+    muted: false,
   });
 });
 
@@ -132,6 +136,8 @@ test("rename, colour and media change only their field", () => {
         absolutePath: "/music/finale.flac",
         offsetSeconds: 0,
         hidden: false,
+        gainDb: 0,
+        muted: false,
       },
       aux1: null,
       aux2: null,
@@ -251,7 +257,7 @@ test("timing outside the valid range is refused", () => {
 });
 
 test("the TypeScript model has the same keys as the Rust fixture", () => {
-  const fixture = JSON.parse(readFixture("project-v7.cuebo"));
+  const fixture = JSON.parse(readFixture("project-v8.cuebo"));
   const newId = ids();
   const doc = addTrack(
     newProject(newId),
@@ -374,27 +380,84 @@ test("applying LTC from files sets rate, offset and channels, and keeps the cues
   expect(only.tracks[0]).toMatchObject({ frameRate: "25", offsetFrames: 90_000, ltcChannels: [] });
 });
 
-test("a video slot takes a file and keeps its offset and visibility when the file changes", () => {
+test("a video slot takes a file and keeps its offset, visibility and mix when the file changes", () => {
   const { doc } = projectWithTracks(2);
   const id = doc.tracks[1]?.id ?? "";
   const set = setVideoSlot(doc, id, "aux1", "/video/intro.mp4");
   expect(set.tracks[1]?.media).toEqual({
     main: null,
-    aux1: { relativePath: null, absolutePath: "/video/intro.mp4", offsetSeconds: 0, hidden: false },
+    aux1: {
+      relativePath: null,
+      absolutePath: "/video/intro.mp4",
+      offsetSeconds: 0,
+      hidden: false,
+      gainDb: 0,
+      muted: false,
+    },
     aux2: null,
   });
   expect(set.tracks[0]).toBe(doc.tracks[0]);
-  const moved = setVideoHidden(setVideoOffset(set, id, "aux1", -2.5), id, "aux1", true);
+  const moved = withMix(
+    setVideoHidden(setVideoOffset(set, id, "aux1", -2.5), id, "aux1", true),
+    "aux1",
+    -12.5,
+    true,
+  );
   const relinked = setVideoSlot(moved, id, "aux1", "/elsewhere/intro.mp4");
   expect(relinked.tracks[1]?.media.aux1).toEqual({
     relativePath: null,
     absolutePath: "/elsewhere/intro.mp4",
     offsetSeconds: -2.5,
     hidden: true,
+    gainDb: -12.5,
+    muted: true,
   });
   expect(setVideoSlot(relinked, id, "aux1", null).tracks[1]?.media.aux1).toBeNull();
   expect(setVideoSlot(set, id, "aux1", "/video/intro.mp4")).toBe(set);
   expect(setVideoSlot(doc, "nope", "aux2", "/v.mp4")).toBe(doc);
+});
+
+/** The second track with `slot` at this volume and mute, as the track dialog will set them. */
+function withMix(
+  doc: ProjectDocument,
+  slot: MediaSlot,
+  gainDb: number,
+  muted: boolean,
+): ProjectDocument {
+  return {
+    ...doc,
+    tracks: doc.tracks.map((track, index) => {
+      const media = track.media[slot];
+      if (index !== 1 || !media) return track;
+      return { ...track, media: { ...track.media, [slot]: { ...media, gainDb, muted } } };
+    }),
+  };
+}
+
+test("a new file in any slot plays at full volume, not muted", () => {
+  const newId = ids();
+  const added = addTrack(
+    newProject(newId),
+    { mediaPath: "/a/b.wav", frameRate: "30", preRollSeconds: 0 },
+    newId,
+  );
+  const id = added.tracks[0]?.id ?? "";
+  const full = setVideoSlot(setVideoSlot(added, id, "aux1", "/v/1.mp4"), id, "aux2", "/a/2.wav");
+  const media = full.tracks[0]?.media;
+  for (const slot of ["main", "aux1", "aux2"] as const) {
+    expect(media?.[slot], slot).toMatchObject({ gainDb: 0, muted: false });
+  }
+});
+
+test("a new main file keeps the main volume", () => {
+  const { doc } = projectWithTracks(2);
+  const id = doc.tracks[1]?.id ?? "";
+  const quiet = withMix(setTrackMedia(doc, id, "/music/a.wav"), "main", -6, false);
+  expect(setTrackMedia(quiet, id, "/music/b.wav").tracks[1]?.media.main).toMatchObject({
+    absolutePath: "/music/b.wav",
+    gainDb: -6,
+    muted: false,
+  });
 });
 
 test("a video offset is kept within an hour either way", () => {
@@ -434,4 +497,20 @@ test("each video slot change is one undo step", () => {
   expect(useDocument.getState().dirty).toBe(false);
   act(() => useDocument.getState().redo());
   expect(aux1()?.absolutePath).toBe("/v.mp4");
+});
+
+test("a slot's volume sits on half decibels from −60 to 0, and an unchanged mix is no edit", () => {
+  const { doc } = projectWithTracks(2);
+  const id = doc.tracks[1]?.id ?? "";
+  const set = setVideoSlot(doc, id, "aux1", "/media/click.wav");
+  const gainOf = (next: ProjectDocument) => next.tracks[1]?.media.aux1?.gainDb;
+  expect(gainOf(setSlotGain(set, id, "aux1", -12.3))).toBe(-12.5);
+  expect(gainOf(setSlotGain(set, id, "aux1", -90))).toBe(-60);
+  expect(gainOf(setSlotGain(set, id, "aux1", 6))).toBe(0);
+  expect(setSlotGain(set, id, "aux1", Number.NaN)).toBe(set);
+  expect(setSlotGain(set, id, "aux1", 0)).toBe(set);
+  expect(setSlotGain(set, id, "aux2", -6)).toBe(set);
+  const muted = setSlotMuted(set, id, "aux1", true);
+  expect(muted.tracks[1]?.media.aux1?.muted).toBe(true);
+  expect(setSlotMuted(muted, id, "aux1", true)).toBe(muted);
 });

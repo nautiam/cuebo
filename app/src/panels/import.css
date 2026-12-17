@@ -80,5 +80,5 @@
 
 .import-warning {
   margin: var(--space-2) 0 0;
-  color: var(--warning, #f2b33d);
+  color: var(--danger);
 }

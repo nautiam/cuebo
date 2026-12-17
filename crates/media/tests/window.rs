@@ -201,9 +201,7 @@ fn a_window_near_the_end_of_a_long_file_is_not_decoded_from_the_start() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-// fixtures/video/elst-1024.mp4 and the elst trim of the decode are on feat/aux-audio.
 #[test]
-#[ignore = "the elst trim is not on main yet: once it is, window::edit_of calls decode's"]
 fn a_window_of_an_m4a_with_an_edit_list_is_trimmed_as_the_decode_is() {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/video/elst-1024.mp4");
     let all = whole(&path);

@@ -11,6 +11,7 @@ import {
   type EngineStatus,
   type EngineTrack,
   type EngineTransportState,
+  type SlotMix,
 } from "./port";
 import { decodeAnalysis, TauriBackend } from "./tauri";
 
@@ -99,6 +100,7 @@ test("analysis bytes decode into MediaAnalysis", async () => {
   expect(invoke).toHaveBeenLastCalledWith("media_analyze", {
     path: "/music/a.wav",
     excludeChannels: [],
+    analysisId: expect.any(Number),
   });
   expect([...viaCommand.max]).toEqual([1]);
   // Some transports hand the bytes over as a typed array.
@@ -226,6 +228,18 @@ test("pickers filter by file type and turn a cancel into nothing chosen", async 
   });
   vi.mocked(open).mockResolvedValueOnce(null);
   expect(await backend.pickMediaFiles()).toEqual([]);
+
+  vi.mocked(open).mockResolvedValueOnce("/m/click.flac");
+  expect(await backend.pickSlotFile()).toBe("/m/click.flac");
+  expect(open).toHaveBeenLastCalledWith({
+    multiple: false,
+    filters: [
+      {
+        name: "Audio and video",
+        extensions: ["wav", "mp3", "flac", "m4a", "aac", "ogg", "mp4", "m4v", "webm", "mov"],
+      },
+    ],
+  });
 });
 
 test("dropped files reach the handler until it unsubscribes", async () => {
@@ -392,7 +406,8 @@ test("every new command is called with the argument names the shell expects", ()
   for (const [name, keys] of sent) {
     expect({ name, keys }).toEqual({ name, keys: taken.get(name) });
   }
-  expect(sent.get("media_analyze")).toEqual(["excludeChannels", "path"]);
+  expect(sent.get("media_analyze")).toEqual(["analysisId", "excludeChannels", "path"]);
+  expect(sent.get("media_analyze_cancel")).toEqual(["analysisId"]);
   expect(sent.get("media_scan_ltc")).toEqual(["path", "scanId"]);
   expect(sent.get("media_scan_ltc_cancel")).toEqual(["scanId"]);
   expect(sent.get("media_window")).toEqual([
@@ -419,6 +434,7 @@ test("every new command is called with the argument names the shell expects", ()
   expect(sent.get("engine_clear_cache")).toEqual([]);
   expect(sent.get("menu_set_accelerators")).toEqual(["items"]);
   expect(sent.get("menu_set_checked")).toEqual(["items"]);
+  expect(sent.get("engine_set_slot_mix")).toEqual(["mix", "trackId"]);
   for (const name of [
     "audio_devices",
     "midi_ports",
@@ -504,6 +520,8 @@ const engineTrack: EngineTrack = {
   frameRate: "29.97",
   offsetFrames: 107892,
   ltcChannels: [],
+  mainGainDb: 0,
+  aux: [null, null],
 };
 
 function audioPort(): AudioPort {
@@ -532,6 +550,23 @@ test("sends each transport command with its seq", () => {
   audio.load(6, null);
   expect(invoke).toHaveBeenLastCalledWith("transport_load", { seq: 6, track: null });
   expect(invoke).toHaveBeenCalledTimes(6);
+});
+
+test("the slot mix goes to the shell, and a refusal reaches the caller", async () => {
+  const audio = audioPort();
+  const mix: [SlotMix, SlotMix, SlotMix] = [
+    { offsetSeconds: 0, gainDb: -3, muted: false },
+    { offsetSeconds: 0.5, gainDb: 0, muted: true },
+    { offsetSeconds: -0.25, gainDb: -60, muted: false },
+  ];
+  vi.mocked(invoke).mockClear().mockResolvedValueOnce(null);
+  await audio.setSlotMix("t", mix);
+  expect(invoke).toHaveBeenCalledExactlyOnceWith("engine_set_slot_mix", { trackId: "t", mix });
+  vi.mocked(invoke).mockRejectedValueOnce("command engine_set_slot_mix not found");
+  await expect(audio.setSlotMix("t", mix)).rejects.toEqual({
+    code: "io",
+    message: "command engine_set_slot_mix not found",
+  });
 });
 
 test("a transport command that fails is logged, not thrown", async () => {
@@ -785,6 +820,35 @@ test("no hint is 0xFFFF, and bytes from an older shell have no tail", () => {
   expect(() => decodeAnalysis(short.buffer)).toThrow();
 });
 
+test("aborting analyzeMedia cancels that analysis in the shell, and each has its own id", async () => {
+  const backend = new TauriBackend();
+  let fail: (error: unknown) => void = () => {};
+  vi.mocked(invoke).mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+  );
+  const stop = new AbortController();
+  const reading = backend.analyzeMedia("/music/a.wav", [], stop.signal);
+  const { analysisId } = (vi.mocked(invoke).mock.lastCall?.[1] ?? {}) as { analysisId: number };
+  vi.mocked(invoke).mockResolvedValueOnce(undefined);
+  stop.abort();
+  expect(invoke).toHaveBeenLastCalledWith("media_analyze_cancel", { analysisId });
+  fail({ code: "cancelled", message: "cancelled" });
+  await expect(reading).rejects.toMatchObject({ code: "cancelled" });
+
+  vi.mocked(invoke).mockResolvedValueOnce(analysisBytes([-1], [1]));
+  await backend.analyzeMedia("/music/b.wav");
+  const next = (vi.mocked(invoke).mock.lastCall?.[1] ?? {}) as { analysisId: number };
+  expect(next.analysisId).not.toBe(analysisId);
+  const calls = vi.mocked(invoke).mock.calls.length;
+  await expect(backend.analyzeMedia("/music/c.wav", [], stop.signal)).rejects.toMatchObject({
+    code: "cancelled",
+  });
+  expect(vi.mocked(invoke).mock.calls.length).toBe(calls);
+});
+
 test("aborting scanLtc cancels that scan in the shell", async () => {
   const backend = new TauriBackend();
   let fail: (error: unknown) => void = () => {};
@@ -816,6 +880,7 @@ test("analyzeMedia sends the channels to leave out, and scanLtc asks media_scan_
   expect(invoke).toHaveBeenLastCalledWith("media_analyze", {
     path: "/music/a.wav",
     excludeChannels: [2, 1],
+    analysisId: expect.any(Number),
   });
 
   vi.mocked(invoke).mockResolvedValueOnce({

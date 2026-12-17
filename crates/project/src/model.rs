@@ -61,6 +61,7 @@ pub enum EndOfTrack {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(from = "MediaSlotsInFile")]
 pub struct MediaSlots {
     pub main: Option<MediaRef>,
     pub aux1: Option<MediaRef>,
@@ -93,18 +94,73 @@ pub enum MediaSlot {
     Aux2,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub const MIN_SLOT_GAIN_DB: f64 = -60.0;
+pub const MAX_SLOT_GAIN_DB: f64 = 0.0;
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaRef {
     /// Relative to the project file's folder, with `/` separators. Rewritten on every save.
     pub relative_path: Option<String>,
     pub absolute_path: String,
     /// Positive starts the video later than the music. Always 0 in the main slot.
-    #[serde(default)]
     pub offset_seconds: f64,
     /// Always false in the main slot.
-    #[serde(default)]
     pub hidden: bool,
+    pub gain_db: f64,
+    /// Always false in the main slot.
+    pub muted: bool,
+}
+
+// `muted` left out depends on the slot, which serde cannot see from inside a `MediaRef`.
+#[derive(Deserialize)]
+struct MediaSlotsInFile {
+    main: Option<MediaRefInFile>,
+    aux1: Option<MediaRefInFile>,
+    aux2: Option<MediaRefInFile>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MediaRefInFile {
+    relative_path: Option<String>,
+    absolute_path: String,
+    #[serde(default)]
+    offset_seconds: f64,
+    #[serde(default)]
+    hidden: bool,
+    #[serde(default)]
+    gain_db: f64,
+    #[serde(default, deserialize_with = "present_bool")]
+    muted: Option<bool>,
+}
+
+fn present_bool<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Option<bool>, D::Error> {
+    bool::deserialize(value).map(Some)
+}
+
+impl MediaRefInFile {
+    // Before version 8 an aux slot played no sound, so one without `muted` opens muted.
+    fn into_slot(self, slot: MediaSlot) -> MediaRef {
+        MediaRef {
+            relative_path: self.relative_path,
+            absolute_path: self.absolute_path,
+            offset_seconds: self.offset_seconds,
+            hidden: self.hidden,
+            gain_db: self.gain_db,
+            muted: self.muted.unwrap_or(slot != MediaSlot::Main),
+        }
+    }
+}
+
+impl From<MediaSlotsInFile> for MediaSlots {
+    fn from(file: MediaSlotsInFile) -> Self {
+        MediaSlots {
+            main: file.main.map(|media| media.into_slot(MediaSlot::Main)),
+            aux1: file.aux1.map(|media| media.into_slot(MediaSlot::Aux1)),
+            aux2: file.aux2.map(|media| media.into_slot(MediaSlot::Aux2)),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -288,18 +344,29 @@ fn check_trigger(cue: &Cue) -> Result<(), ProjectError> {
 
 fn check_media(track: &Track) -> Result<(), ProjectError> {
     if let Some(main) = &track.media.main {
-        if main.offset_seconds != 0.0 || main.hidden {
+        if main.offset_seconds != 0.0 || main.hidden || main.muted {
             return invalid(format!(
-                "main media of track \"{}\" cannot have an offset or be hidden",
+                "main media of track \"{}\" cannot have an offset, be hidden or be muted",
                 track.name
             ));
         }
     }
-    for (_, media) in track.media.iter() {
-        let offset = media.as_ref().map_or(0.0, |media| media.offset_seconds);
+    for media in track
+        .media
+        .iter()
+        .into_iter()
+        .filter_map(|(_, media)| media.as_ref())
+    {
+        let offset = media.offset_seconds;
         if !offset.is_finite() || offset.abs() > MAX_MEDIA_OFFSET_SECONDS {
             return invalid(format!(
                 "media offset of track \"{}\" must be between -3600 and 3600 seconds",
+                track.name
+            ));
+        }
+        if !(MIN_SLOT_GAIN_DB..=MAX_SLOT_GAIN_DB).contains(&media.gain_db) {
+            return invalid(format!(
+                "media volume of track \"{}\" must be between -60 and 0 dB",
                 track.name
             ));
         }

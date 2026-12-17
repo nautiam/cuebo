@@ -1,8 +1,8 @@
 .video-window {
   position: fixed;
   inset: 0;
-  background: #000;
-  color: #fff;
+  background: var(--picture);
+  color: var(--text);
   overflow: hidden;
   user-select: none;
 }
@@ -20,7 +20,7 @@
   justify-content: center;
   margin: 0;
   padding: 2em;
-  color: #bbb;
+  color: var(--text-dim);
   text-align: center;
 }
 
@@ -33,7 +33,7 @@
   justify-content: space-between;
   gap: 1em;
   padding: 0.4em 0.8em;
-  background: rgb(0 0 0 / 60%);
+  background: color-mix(in srgb, var(--picture) 60%, transparent);
   font-size: 1.6rem;
   pointer-events: none;
 }
@@ -48,6 +48,6 @@
   top: 6px;
   right: 6px;
   z-index: 1;
-  background: rgb(0 0 0 / 55%);
-  color: #fff;
+  background: color-mix(in srgb, var(--picture) 55%, transparent);
+  color: var(--text);
 }
