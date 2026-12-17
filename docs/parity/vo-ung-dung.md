@@ -67,7 +67,7 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Pre-roll mặc định | Không nêu | 0 giây | giả định |
 | Các frame rate có trong danh sách | Không nêu | 24, 25, 29.97 DF, 30 | giả định |
 | Đổi offset, frame rate, pre-roll có hiệu lực ngay | Có [tracks] [timecode] | Có; cue giữ nguyên vị trí theo thời gian thật | giống |
-| Edit All Tracks (đi lần lượt từng track) | Có [tracks] | Có: lệnh **Edit All Tracks…** (menu dự án, và menu Track trên macOS) mở hộp thoại track ở track đầu, rồi nút track trước, track sau; không có phím. Mục ở menu dự án tắt khi chưa có track hay trong Show Mode; mục ở menu macOS luôn bấm được, khi đó không làm gì | giống |
+| Edit All Tracks (đi lần lượt từng track) | Có [tracks] | Có: lệnh **Edit All Tracks…** (menu dự án, và menu Track trên macOS) mở hộp thoại track ở track đầu, rồi nút track trước, track sau; không có phím. Mục ở menu dự án tắt khi chưa có track hay trong Show Mode; mục ở menu macOS lúc nào cũng bấm được, nhưng không làm gì khi chưa có track, khi Show Mode bật, hoặc khi đang mở một hộp thoại | giống |
 | Bật bộ phát LTC theo track | Có [timecode] | Không bật theo từng track: LTC đi cùng nhạc của track đang phát, trên kênh gán LTC ở Settings > Audio Output; tắt chung bằng Mute LTC (thanh dưới hoặc Settings > Timecode) | khác có chủ ý |
 
 ## Waveform và thước
