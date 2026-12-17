@@ -346,8 +346,7 @@ export interface EngineStatus {
   artnet: OutputStatus;
   /** false on Windows. */
   virtualMidi: boolean;
-  /** Absent from an engine that does not listen for timecode. */
-  timecodeIn?: TimecodeInStatus;
+  timecodeIn: TimecodeInStatus;
 }
 
 /** Who moves the playhead: the interface's commands, or the incoming timecode. */
@@ -372,8 +371,7 @@ export interface EngineTransportState {
   trackId: string | null;
   positionSamples: number;
   sampleRate: number;
-  /** Absent means "app". */
-  driver?: TransportDriver;
+  driver: TransportDriver;
 }
 
 export interface EngineLevels {
@@ -420,6 +418,8 @@ export interface AudioPort {
   setNext(next: EngineTrack | null, endAction: EndOfTrack): void;
   /** Back to Follow: the engine stops moving the playhead by the incoming timecode. */
   stopChasing(): void;
+  /** Every track of the show, so the engine can name the one incoming timecode belongs to. */
+  setTracks(tracks: EngineTrack[]): void;
 }
 
 export interface Backend {
