@@ -34,7 +34,7 @@ The design this follows is the spec in
 | Part | Where | What it owns |
 |---|---|---|
 | Interface | `app/src` | Everything on screen, the project while it is open, undo. React 19, TypeScript, Zustand, i18next. |
-| Shell | `app/src-tauri` (crate `cuebo`) | The windows, the 44 commands, the settings file, the macOS menu, the video server. Tauri 2. |
+| Shell | `app/src-tauri` (crate `cuebo`) | The windows, the 45 commands, the settings file, the macOS menu, the video server. Tauri 2. |
 | `cuebo-project` | `crates/project` | The `.cuebo` file: model, rules, reading, writing, finding media. Cue type templates. Backup files and how many are kept. |
 | `cuebo-exchange` | `crates/exchange` | Reading and writing the CSV and TAB tables of import and export: text encodings, the separator, size limits. Knows nothing about cues. |
 | `cuebo-media` | `crates/media` | Decoding audio (Symphonia), reducing it to waveform peaks, finding LTC in a file, and choosing which channels are music. |
@@ -146,6 +146,9 @@ sets the window title.
   window go. On macOS, *Quit* in the menu is replaced with an item that sends the same
   close request (`src-tauri/src/menu.rs`), because the stock item quits the process
   without asking the page.
+- **Menu keys.** The macOS menu's items for page commands go to the page as `menu://item`.
+  Their keys follow the key map: at start and after each change in Settings the page sends
+  them with `menu_set_accelerators`, which refuses an item or a key it does not know.
 - **Save As** with a typed name that lacks `.cuebo`: the save dialog only confirmed
   the name as typed, so the shell is asked to create the file and to refuse if one is
   there (`exists`); the dialog then opens again on the full name, where the system asks
@@ -437,7 +440,7 @@ untrusted input.
   start-up, so the shell adds exactly `http://127.0.0.1:<port>` to the policy then; the file
   itself has `media-src 'self'`.
 - **Few permissions.** Each command is declared in `src-tauri/build.rs`, so a window may call
-  only those its capability lists. Besides 42 of Cuebo's 44 commands, the main window may
+  only those its capability lists. Besides 43 of Cuebo's 45 commands, the main window may
   listen to events, set its title, close itself, and show the open and save dialogs
   (`src-tauri/capabilities/default.json`). It has no file-system, shell or network
   permission: every file access goes through a command with a fixed purpose.

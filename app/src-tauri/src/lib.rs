@@ -98,6 +98,7 @@ pub fn run() {
             video::window::video_window_feed,
             video::window::video_window_state,
             video::window::video_window_set_fullscreen,
+            menu::menu_set_accelerators,
         ])
         .build(context)
         .expect("Cuebo could not start");

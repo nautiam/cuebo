@@ -20,6 +20,7 @@ import {
   type LtcHint,
   type LtcReport,
   type MediaAnalysis,
+  type MenuKey,
   type NetworkInterface,
   normalizeLtcSlots,
   normalizeVideoSettings,
@@ -365,6 +366,10 @@ export class TauriBackend implements Backend {
 
   onMenuItem(handler: (id: string) => void): () => void {
     return subscribe<string>("menu://item", handler);
+  }
+
+  async setMenuAccelerators(items: readonly MenuKey[]): Promise<void> {
+    await call("menu_set_accelerators", { items });
   }
 
   onCloseRequested(handler: () => Promise<boolean>): () => void {

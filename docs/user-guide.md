@@ -916,8 +916,10 @@ one, and nothing shows before the first cue. With **Show the cue ID before the n
 number comes first (`12 House to half`); a cue without a number shows its note alone.
 
 Turn it on or off with **Tools > Enable Note Overlay**: the wrench button at the top of the
-track list, next to the project menu. The item has a tick while the overlay is on. It works in
-Show Mode too, since it only changes what is shown.
+track list, next to the project menu. The item has a tick while the overlay is on. On macOS
+it is also **Tools › Enable Note Overlay** in the menu bar; that item has no tick, and does
+nothing while a dialog is open. It works in Show Mode too, since it only changes what is
+shown.
 
 **Settings > Video**, group **Notes Overlay**:
 
@@ -971,7 +973,9 @@ dialog finds it too. Until then Cuebo does not read the old path, and the video 
 
 Media Line-Up lines the videos up with the music by dragging, instead of typing the offset.
 Turn it on or off with **Tools > Media Line-Up** (the item has a tick while it is on) or with
-Ctrl+L (Cmd+L on a Mac), which you can change in Settings > Shortcuts. It only changes what is
+Ctrl+L (Cmd+L on a Mac), which you can change in Settings > Shortcuts. On macOS it is also
+**Tools › Media Line-Up** in the menu bar; that item has no tick, shows the key it has in
+Settings and follows a change there, and does nothing while a dialog is open. It only changes what is
 shown, so it works in Show Mode too, and it is off whenever Cuebo starts.
 
 While it is on, a lane under the waveform shows each video slot of the selected track that has
@@ -1031,8 +1035,11 @@ yet been measured on real hardware.
 The video can also go to a window of its own, for another screen. Open or close it with
 **Window > Video Window** (the window button at the top of the track list; the item has a tick
 while the window is open), with the button in the video area, or with a key you set for
-**Open or close the video window** in Settings > Shortcuts (it has none at first). There is one
-video window. It is there only in the desktop app, not in a plain browser.
+**Open or close the video window** in Settings > Shortcuts (it has none at first). On macOS it
+is also **Window › Video Window** in the menu bar; that item has no tick, shows the key you gave
+it (not a punctuation key such as `,`, nor Space or a key past F12), can always be chosen, and does nothing while a dialog
+is open. There is one video window. It is there only
+in the desktop app, not in a plain browser.
 
 - It opens on the screen and at the place where it was last. If its saved place no longer fits
   on that screen, it opens in the middle of that screen; if that screen is no longer
@@ -1215,6 +1222,9 @@ other projects with.
   matching names and ignoring capitals, as one undo step. A notice says how many were
   added.
 - On the start screen, pick a template in **Cue types** before **New Project**.
+- On macOS both are also in the **File** menu, as **Save Template…** and **Load Template…**.
+  They can always be chosen, but do nothing while a dialog is open, and **Load Template…**
+  does nothing in Show Mode.
 
 Templates are files in the `Cuebo/Templates` folder of your Documents folder, one
 `.cuebo-template` file each. Copy one to another computer's folder to use it there.
@@ -1344,9 +1354,11 @@ says which way each one is now.
 ### Importing cues
 
 **⋯ › Import Cues…** in the project menu, or Mod+Shift+I, reads a CSV or TAB file into
-the selected track. Cuebo recognises the separator itself (comma, semicolon or tab: the one most of the first
-lines have, so a title line does not matter) and reads UTF-8 files, with or without a byte
-order mark, and UTF-16 files with one. Text in any other encoding is read as Latin-1, and the
+the selected track. On macOS it is also **File › Import Cues…** in the menu bar, which can
+always be chosen but does nothing in Show Mode or while a dialog is open. Cuebo recognises
+the separator itself (comma, semicolon or tab: the one most of the first lines have, so a
+title line does not matter) and reads UTF-8 files, with or without a byte order mark, and
+UTF-16 files with one. Text in any other encoding is read as Latin-1, and the
 dialog warns that accented letters may be wrong; save the file again as "CSV UTF-8" in
 your spreadsheet and import it. A file larger than 8 MB
 or with more than 50,000 rows, or one that is not text, is refused and the dialog says
@@ -1383,9 +1395,11 @@ is one undo step and the imported cues are selected.
 ### Exporting cues
 
 **⋯ › Export Cues…** in the project menu, or Mod+Shift+E, writes the cues to a CSV or TAB
-file. The dialog has three parts: the **cue types** to write, the **tracks** (with **Select
-All**), and the **format**. At first every track is ticked, and so is every type that shows
-on at least one of them. A type hidden on every ticked track, or one left out of solo, is
+file. On macOS it is also **File › Export Cues…** in the menu bar, which can always be
+chosen but does nothing while a dialog is open. The dialog has three parts: the **cue
+types** to write, the **tracks** (with **Select All**), and the **format**. At first every
+track is ticked, and so is every type that shows on at least one of them. A type hidden on
+every ticked track, or one left out of solo, is
 listed and not ticked; tick it to write its cues. A locked type is ticked like any other:
 exporting only reads. **Export** is off while nothing is left to write, and the dialog says
 how many cues and files it will write.

@@ -25,6 +25,7 @@ import {
   type MediaAnalysis,
   type MediaSlot,
   type MediaStatus,
+  type MenuKey,
   type NetworkInterface,
   type OpenedProject,
   type OscCommand,
@@ -505,6 +506,11 @@ export class MemoryBackend implements Backend {
   onMenuItem(handler: (id: string) => void): () => void {
     this.menuHandlers.add(handler);
     return () => this.menuHandlers.delete(handler);
+  }
+  /** Every list of keys the page gave the macOS menu, the last one last. */
+  readonly menuKeys: MenuKey[][] = [];
+  async setMenuAccelerators(items: readonly MenuKey[]): Promise<void> {
+    this.menuKeys.push([...items]);
   }
   /** An item of the macOS menu is chosen, as the shell would tell it. */
   chooseMenuItem(id: string): void {

@@ -18,13 +18,19 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   on, when a destination is added or moved, and when Mute OSC is turned off. Mute OSC stops it;
   it counts in each destination's sent and missed.
 
+**macOS menu keys follow Settings** (2026-12-17)
+
+- **Tools › Media Line-Up** and **Window › Video Window** in the macOS menu show the key they
+  have in Settings > Shortcuts, and change with it at once. A key taken away leaves the item
+  with none, and the menu no longer takes that key. A punctuation key (such as `,`), Space or
+  a key past F12 is not shown on the item.
+
 **More items in the macOS menu** (2026-12-17)
 
 - A **File** menu has **Import Cues…** (Cmd+Shift+I), **Export Cues…** (Cmd+Shift+E),
   **Save Template…** and **Load Template…**; **Tools** has **Enable Note Overlay** and
   **Media Line-Up**; **Window** has **Video Window**. Each does what the same item of the
-  page's menus does. None has a tick, and Media Line-Up shows no key, since its key can be
-  changed in Settings.
+  page's menus does. None has a tick.
 - Like the Track menu, the items can always be chosen but do nothing while a dialog is open;
   Import Cues… and Load Template… also do nothing in Show Mode.
 
