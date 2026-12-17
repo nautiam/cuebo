@@ -181,6 +181,13 @@ fn read_at(file: &File, mut buf: &mut [u8], mut offset: u64) -> io::Result<()> {
     Ok(())
 }
 
+/// About the size of the cache of `frames` frames.
+pub fn bytes_for(frames: u64) -> u64 {
+    frames
+        .saturating_mul(FRAME_BYTES)
+        .saturating_add(DATA_ALIGN)
+}
+
 /// The cache of `key`, if one was made whole; opening it marks it used.
 pub fn open(dir: &Path, key: &CacheKey) -> Option<PcmCache> {
     if dir.as_os_str().is_empty() {
@@ -564,8 +571,6 @@ impl Resampling {
     }
 }
 
-/// Removes the least used caches until the rest fit in `cap_bytes`, never one in `keep`, and
-/// what a build that died left. Gives the bytes removed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Evicted {
     pub removed: u64,
@@ -585,6 +590,8 @@ impl Evicted {
     }
 }
 
+/// Removes the least used caches until the rest fit in `cap_bytes`, never one in `keep`, and
+/// what a build that died left.
 pub fn evict(dir: &Path, cap_bytes: u64, keep: &[&Path]) -> io::Result<Evicted> {
     evict_with(dir, cap_bytes, keep, &mut |path| fs::remove_file(path))
 }
@@ -678,13 +685,13 @@ fn temp_pid(name: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{Duration, Instant, SystemTime};
+
+    use crate::media::load_media;
 
     fn clear(dir: &Path, keep: &[&Path]) -> io::Result<Evicted> {
         evict(dir, 0, keep)
     }
-    use std::time::{Duration, Instant, SystemTime};
-
-    use crate::media::load_media;
 
     fn wav(
         dir: &Path,

@@ -265,6 +265,7 @@ const NOTICES = {
   deviceOpen: "transport.deviceOpen",
   deviceLost: "transport.deviceLost",
   media: "transport.media",
+  cache: "transport.cache",
 } as const;
 
 function EngineNotice({ engine }: { engine: TransportState["engine"] }) {
@@ -272,7 +273,8 @@ function EngineNotice({ engine }: { engine: TransportState["engine"] }) {
   const problem = useEngineStatus((state) => state.status?.problem ?? null);
   let key: string | null = null;
   if (engine === "mock") key = "transport.noEngine";
-  else if (problem?.code === "media") key = NOTICES.media;
+  // Neither is about the device: told even while one is open.
+  else if (problem?.code === "media" || problem?.code === "cache") key = NOTICES[problem.code];
   // No device and no problem is the engine still opening one (at start-up, or between losing a
   // device and saying so): only a reported problem is told.
   else if (engine === "none" && problem) key = NOTICES[problem.code];

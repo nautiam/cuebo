@@ -30,6 +30,7 @@ const PROBLEMS = {
   deviceOpen: "transport.deviceOpen",
   deviceLost: "transport.deviceLost",
   media: "transport.media",
+  cache: "transport.cache",
 } as const;
 
 /** What a device plays when nothing is saved for it. */

@@ -100,6 +100,7 @@
     "preparing": "Đang chuẩn bị nhạc… {{percent}}%",
     "underrun": "Nhạc bị ngắt: không đọc kịp từ đĩa",
     "media": "Không phát được file nhạc của track này",
+    "cache": "Không xoá được một số cache nhạc cũ: cache có thể vượt giới hạn",
     "volume": "Âm lượng nhạc",
     "volumeOff": "Tắt",
     "ltcLevel": "Mức LTC",
