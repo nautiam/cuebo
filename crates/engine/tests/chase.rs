@@ -1,0 +1,420 @@
+//! Following timecode coming in, on the silent clock: real threads, real time, a fake sender.
+
+use std::net::Ipv4Addr;
+use std::path::Path;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use cuebo_engine::chase::TimecodeSource;
+use cuebo_engine::chase::{ChaseConfig, ChaseState, InputProblem, SampleKind, TimecodeSample};
+use cuebo_engine::{
+    ArtnetConfig, ArtnetTarget, ChaseMode, Driver, Engine, EngineEvent, InProblem, Loader, Media,
+    MediaError, MediaInfo, PacketSink, Status, TrackSpec, TransportState,
+};
+use timecode::FrameRate;
+
+const SR: u32 = 48_000;
+const SECONDS: u64 = 60;
+/// 01:00:00:00 at 25 fps.
+const START: u64 = 90_000;
+const FPS: f64 = 25.0;
+
+struct Script {
+    origin: Instant,
+    from: u64,
+    rate: FrameRate,
+    speed: f64,
+    emitted: u64,
+    quiet: bool,
+    problem: Option<InputProblem>,
+}
+
+/// A sender whose frames come as real time passes, at `speed` times its rate.
+#[derive(Clone)]
+struct Sender(Arc<Mutex<Script>>);
+
+impl Sender {
+    fn new(from: u64, rate: FrameRate, speed: f64) -> Sender {
+        Sender(Arc::new(Mutex::new(Script {
+            origin: Instant::now(),
+            from,
+            rate,
+            speed,
+            emitted: 0,
+            quiet: false,
+            problem: None,
+        })))
+    }
+
+    fn fps(script: &Script) -> f64 {
+        let (num, den) = script.rate.exact();
+        num as f64 / den as f64 * script.speed
+    }
+
+    fn frame_at(&self, at: Instant) -> f64 {
+        let s = self.0.lock().unwrap();
+        s.from as f64 + at.saturating_duration_since(s.origin).as_secs_f64() * Sender::fps(&s)
+    }
+
+    fn jump(&self, to: u64) {
+        let mut s = self.0.lock().unwrap();
+        s.origin = Instant::now();
+        s.from = to;
+        s.emitted = 0;
+    }
+
+    fn go_quiet(&self, problem: Option<InputProblem>) {
+        let mut s = self.0.lock().unwrap();
+        s.quiet = true;
+        s.problem = problem;
+    }
+
+    fn source(&self) -> Box<dyn TimecodeSource> {
+        Box::new(Source(self.clone()))
+    }
+}
+
+struct Source(Sender);
+
+impl TimecodeSource for Source {
+    fn poll(&mut self, out: &mut Vec<TimecodeSample>) {
+        let mut s = self.0 .0.lock().unwrap();
+        if s.quiet {
+            return;
+        }
+        let fps = Sender::fps(&s);
+        let due = (s.origin.elapsed().as_secs_f64() * fps) as u64;
+        while s.emitted <= due {
+            out.push(TimecodeSample {
+                at: s.origin + Duration::from_secs_f64(s.emitted as f64 / fps),
+                frame: (s.from + s.emitted) % s.rate.frames_per_day(),
+                rate: s.rate,
+                kind: SampleKind::Running,
+            });
+            s.emitted += 1;
+        }
+    }
+
+    fn problem(&self) -> Option<InputProblem> {
+        self.0 .0.lock().unwrap().problem
+    }
+}
+
+type Events = Arc<Mutex<Vec<(Instant, EngineEvent)>>>;
+
+fn silence() -> Loader {
+    Arc::new(|_: &Path, rate: u32, _: &AtomicBool| {
+        let len = SECONDS as usize * rate as usize;
+        let media = Media {
+            sample_rate: rate,
+            left: vec![0.0; len].into_boxed_slice(),
+            right: vec![0.0; len].into_boxed_slice(),
+        };
+        let info = MediaInfo {
+            sample_rate: SR,
+            channels: 2,
+            frames: SECONDS * u64::from(SR),
+        };
+        Ok::<_, MediaError>((media, info))
+    })
+}
+
+fn track(id: &str, offset_frames: u64) -> TrackSpec {
+    TrackSpec {
+        id: id.into(),
+        media: Some(format!("{id}.wav").into()),
+        sample_rate: SR,
+        frames: SECONDS * u64::from(SR),
+        pre_roll_samples: 0,
+        rate: FrameRate::F25,
+        offset_frames,
+    }
+}
+
+fn start() -> (Engine, Events) {
+    let events: Events = Arc::default();
+    let sink = events.clone();
+    let engine = Engine::start_with(silence(), move |event| {
+        sink.lock().unwrap().push((Instant::now(), event))
+    });
+    engine.load(1, Some(track("a", START)));
+    (engine, events)
+}
+
+fn chase(engine: &Engine, sender: &Sender, mode: ChaseMode) {
+    engine.set_timecode_in(Some((sender.source(), ChaseConfig::default(), mode)));
+}
+
+/// The frame of the track's timecode the transport stands at.
+fn engine_frame(state: &TransportState) -> f64 {
+    START as f64 + state.position_samples as f64 / f64::from(SR) * FPS
+}
+
+fn wait_until(what: &str, seconds: f64, done: impl Fn() -> bool) {
+    let until = Instant::now() + Duration::from_secs_f64(seconds);
+    while !done() {
+        assert!(Instant::now() < until, "never {what}");
+        sleep(Duration::from_millis(2));
+    }
+}
+
+fn wait_status(engine: &Engine, status: Status) {
+    wait_until(&format!("{status:?}"), 3.0, || {
+        engine.state().status == status
+    });
+}
+
+/// How far the transport is from the sender, in frames, read together.
+fn lag(engine: &Engine, sender: &Sender) -> f64 {
+    let state = engine.state();
+    engine_frame(&state) - sender.frame_at(Instant::now())
+}
+
+/// Seeks the engine made while playing: steps in position that time does not explain.
+fn seeks(events: &Events, after: Instant) -> usize {
+    let playing: Vec<(Instant, i64)> = events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|(at, event)| match event {
+            EngineEvent::Transport(state) if *at > after && state.status == Status::Playing => {
+                Some((*at, state.position_samples))
+            }
+            _ => None,
+        })
+        .collect();
+    playing
+        .windows(2)
+        .filter(|pair| {
+            let elapsed = (pair[1].0 - pair[0].0).as_secs_f64() * f64::from(SR);
+            (pair[1].1 - pair[0].1) as f64 - elapsed > f64::from(SR) * 0.05
+        })
+        .count()
+}
+
+#[test]
+fn chase_plays_soon_after_lock_and_keeps_within_a_frame() {
+    let (engine, _) = start();
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    let asked = Instant::now();
+    chase(&engine, &sender, ChaseMode::Chase);
+    wait_status(&engine, Status::Playing);
+    // Four frames to lock, then under 200 ms to play.
+    assert!(
+        asked.elapsed() < Duration::from_millis(160 + 200),
+        "{:?}",
+        asked.elapsed()
+    );
+    assert_eq!(engine.state().driver, Driver::Chase);
+
+    sleep(Duration::from_secs(2));
+    let lag = lag(&engine, &sender);
+    assert!(lag.abs() < 1.0, "{lag} frames off");
+    let status = engine.status().timecode_in.expect("timecode in");
+    assert_eq!(
+        status.state,
+        ChaseState::Locked {
+            rate: FrameRate::F25
+        }
+    );
+    assert_eq!(status.problem, None);
+}
+
+#[test]
+fn a_jump_is_followed_at_once() {
+    let (engine, _) = start();
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    wait_status(&engine, Status::Playing);
+    sleep(Duration::from_millis(500));
+
+    sender.jump(START + 25 * 30);
+    wait_until("at the new place", 0.5, || {
+        lag(&engine, &sender).abs() < 1.0
+    });
+    sleep(Duration::from_millis(500));
+    let lag = lag(&engine, &sender);
+    assert!(lag.abs() < 1.0, "{lag} frames off");
+    assert_eq!(engine.state().status, Status::Playing);
+}
+
+#[test]
+fn drift_is_resynced_only_past_two_frames() {
+    // 4 % fast: a frame more every second, so past two frames for half a second about every
+    // 2.5 s.
+    let (engine, events) = start();
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.04);
+    chase(&engine, &sender, ChaseMode::Chase);
+    wait_status(&engine, Status::Playing);
+    let from = Instant::now();
+    sleep(Duration::from_millis(6_250));
+    assert_eq!(seeks(&events, from), 2);
+    assert!(lag(&engine, &sender).abs() < 3.0);
+
+    let (engine, events) = start();
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0001);
+    chase(&engine, &sender, ChaseMode::Chase);
+    wait_status(&engine, Status::Playing);
+    let from = Instant::now();
+    sleep(Duration::from_secs(4));
+    assert_eq!(seeks(&events, from), 0);
+}
+
+#[test]
+fn follow_leaves_the_transport_alone() {
+    let (engine, _) = start();
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Follow);
+    wait_until("locked", 2.0, || {
+        engine
+            .status()
+            .timecode_in
+            .is_some_and(|status| matches!(status.state, ChaseState::Locked { .. }))
+    });
+    sleep(Duration::from_millis(500));
+    let state = engine.state();
+    assert_eq!(state.status, Status::Stopped);
+    assert_eq!(state.position_samples, 0);
+    assert_eq!(state.driver, Driver::App);
+    let timecode = engine.status().timecode_in.unwrap().timecode.unwrap() as f64;
+    let truth = sender.frame_at(Instant::now());
+    assert!((timecode - truth).abs() <= 2.0, "{timecode} for {truth}");
+}
+
+type Sent = Arc<Mutex<Vec<(Instant, [u8; 19])>>>;
+
+struct Recorder(Sent);
+
+impl PacketSink for Recorder {
+    fn send(&mut self, packet: &[u8; 19]) -> Result<(), String> {
+        self.0.lock().unwrap().push((Instant::now(), *packet));
+        Ok(())
+    }
+}
+
+#[test]
+fn artnet_out_follows_the_input() {
+    let (engine, _) = start();
+    let sent: Sent = Arc::default();
+    engine.set_artnet_with(
+        ArtnetConfig {
+            enabled: true,
+            interface: None,
+            target: ArtnetTarget::Unicast(Ipv4Addr::LOCALHOST),
+            offset_frames: 0,
+        },
+        Box::new(Recorder(sent.clone())),
+    );
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    wait_status(&engine, Status::Playing);
+    sleep(Duration::from_millis(500));
+    let from = Instant::now();
+    sleep(Duration::from_millis(1_500));
+    drop(engine);
+
+    let sent = sent.lock().unwrap();
+    let late: Vec<_> = sent.iter().filter(|(at, _)| *at > from).collect();
+    assert!(late.len() > 25, "{} packets", late.len());
+    for (at, packet) in late {
+        let [f, s, m, h] = [packet[14], packet[15], packet[16], packet[17]].map(u64::from);
+        let frame = (((h * 60 + m) * 60 + s) * 25 + f) as f64;
+        let truth = sender.frame_at(*at);
+        // A packet names the frame that has just begun.
+        assert!((frame - truth).abs() <= 1.0, "sent {frame} at {truth}");
+    }
+}
+
+#[test]
+fn a_lost_input_freewheels_then_pauses() {
+    let (engine, _) = start();
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    wait_status(&engine, Status::Playing);
+    sleep(Duration::from_millis(500));
+
+    sender.go_quiet(Some(InputProblem::InputDevice));
+    wait_until("the problem", 0.5, || {
+        engine
+            .status()
+            .timecode_in
+            .is_some_and(|status| status.problem == Some(InProblem::InputDevice))
+    });
+    // Ten frames of freewheel are 400 ms.
+    sleep(Duration::from_millis(200));
+    assert_eq!(
+        engine.state().status,
+        Status::Playing,
+        "freewheel keeps playing"
+    );
+    wait_status(&engine, Status::Paused);
+    let status = engine.status().timecode_in.unwrap();
+    assert_eq!(status.state, ChaseState::NoSignal);
+    assert_eq!(status.problem, Some(InProblem::InputDevice));
+}
+
+#[test]
+fn timecode_outside_the_track_waits_paused_at_an_end() {
+    let (engine, _) = start();
+    // Track "b" runs from 00:58:00:00 for a minute.
+    engine.set_tracks(vec![track("a", START), track("b", START - 25 * 120)]);
+    let sender = Sender::new(START - 25 * 90, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    wait_until("told it is track b", 2.0, || {
+        engine.status().timecode_in.is_some_and(|status| {
+            status.problem
+                == Some(InProblem::OtherTrack {
+                    track_id: "b".into(),
+                })
+        })
+    });
+    sleep(Duration::from_millis(300));
+    let state = engine.state();
+    assert_ne!(state.status, Status::Playing);
+    assert_eq!(state.position_samples, 0);
+
+    sender.jump(START + 25 * (SECONDS + 30));
+    wait_until("at the end", 2.0, || {
+        engine.state().position_samples == (SECONDS * u64::from(SR)) as i64
+    });
+    sleep(Duration::from_millis(300));
+    assert_ne!(engine.state().status, Status::Playing);
+}
+
+#[test]
+fn transport_commands_while_chasing_stop_it_and_are_answered() {
+    let (engine, _) = start();
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    engine.play(2);
+    chase(&engine, &sender, ChaseMode::Chase);
+    wait_until("seq 2 answered", 2.0, || engine.state().seq >= 2);
+    wait_status(&engine, Status::Playing);
+    assert_eq!(engine.state().driver, Driver::Chase);
+
+    engine.pause(3);
+    wait_until("seq 3 answered", 1.0, || engine.state().seq == 3);
+    let state = engine.state();
+    assert_eq!(state.driver, Driver::App);
+    // Stopping chasing leaves the transport where it was; the next press works as usual.
+    assert_eq!(state.status, Status::Playing);
+    engine.pause(4);
+    wait_status(&engine, Status::Paused);
+    sleep(Duration::from_millis(500));
+    assert_eq!(engine.state().status, Status::Paused, "no longer chasing");
+    assert!(engine.status().timecode_in.is_some(), "still followed");
+}
+
+#[test]
+fn a_rate_other_than_the_tracks_is_followed_and_reported() {
+    let (engine, _) = start();
+    // 01:00:05:00 at 30 fps.
+    let sender = Sender::new(108_150, FrameRate::F30, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    wait_status(&engine, Status::Playing);
+    let status = engine.status().timecode_in.unwrap();
+    assert_eq!(status.problem, Some(InProblem::RateMismatch));
+    let seconds = engine.state().position_samples as f64 / f64::from(SR);
+    assert!((seconds - 5.2).abs() < 0.3, "{seconds} s into the track");
+}

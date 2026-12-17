@@ -17,8 +17,9 @@ mod units;
 
 pub use core::{Command, Core, EndAction, LoadedTrack, Replaced, Snapshot, Status};
 pub use engine::{
-    DeviceInfo, Engine, EngineEvent, EngineStatus, Levels, Loader, OpenDevice, OutputState,
-    Problem, TrackSpec, TransportState,
+    ChaseMode, ChaseSetup, DeviceInfo, Driver, Engine, EngineEvent, EngineStatus, InProblem,
+    Levels, Loader, OpenDevice, OutputState, Problem, TimecodeInStatus, TrackSpec, TransportState,
+    RESYNC_FRAMES,
 };
 pub use media::{load_media, Media, MediaError, MediaInfo, MAX_TRACK_SECONDS};
 pub use outputs::artnet::{ArtnetConfig, ArtnetSchedule, ArtnetTarget, PacketSink};
