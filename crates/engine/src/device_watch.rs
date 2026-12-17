@@ -1,5 +1,5 @@
-//! Looks for missing devices by name, once a second, on a thread of its own. It lists names
-//! only and opens nothing: whoever is told a device is back opens it.
+//! Looks for missing devices by name, or for any default output, once a second, on a thread
+//! of its own. It lists names only and opens nothing: whoever is told a device is back opens it.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -12,12 +12,16 @@ pub const WATCH_EVERY: Duration = Duration::from_secs(1);
 pub trait DeviceNames: Send + Sync {
     fn outputs(&self) -> Vec<(String, Option<String>)>;
     fn inputs(&self) -> Vec<(String, Option<String>)>;
+    /// None also where the system cannot tell: ALSA always has a "default".
+    fn default_output(&self) -> Option<String>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Output,
     Input,
+    /// The system has a default output again; `wanted` and `device` are empty.
+    DefaultOutput,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -27,11 +31,13 @@ pub struct Wanted {
     /// Open on other slots: never given to a wanted name, so a twin is not taken for it.
     pub outputs_in_use: Vec<String>,
     pub inputs_in_use: Vec<String>,
+    /// Slot 1 is on System default and has no device.
+    pub default_output: bool,
 }
 
 impl Wanted {
     fn is_empty(&self) -> bool {
-        self.outputs.is_empty() && self.inputs.is_empty()
+        self.outputs.is_empty() && self.inputs.is_empty() && !self.default_output
     }
 }
 
@@ -42,8 +48,15 @@ pub struct Found {
     pub device: String,
 }
 
+type Listed = Vec<(String, Option<String>)>;
+
 struct State {
     wanted: Wanted,
+    /// The outputs at the last look for System default; None until the first look.
+    default_seen: Option<Listed>,
+    /// Counts the times System default was wanted afresh, so a look begun before one of
+    /// them does not put back its list.
+    default_epoch: u64,
     stop: bool,
 }
 
@@ -75,6 +88,8 @@ impl DeviceWatch {
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 wanted: Wanted::default(),
+                default_seen: None,
+                default_epoch: 0,
                 stop: false,
             }),
             wake: Condvar::new(),
@@ -93,7 +108,14 @@ impl DeviceWatch {
 
     /// A look already due keeps its time.
     pub fn want(&self, wanted: Wanted) {
-        self.shared.lock().wanted = wanted;
+        let mut state = self.shared.lock();
+        // Wanted afresh, a list seen before it was missing is no news.
+        if wanted.default_output && !state.wanted.default_output {
+            state.default_seen = None;
+            state.default_epoch += 1;
+        }
+        state.wanted = wanted;
+        drop(state);
         self.shared.wake.notify_all();
     }
 }
@@ -133,30 +155,45 @@ fn run(shared: &Shared, host: &dyn DeviceNames, every: Duration, mut found: impl
         if wanted.is_empty() {
             continue;
         }
+        let (default_seen, epoch) = (state.default_seen.clone(), state.default_epoch);
         drop(state);
         let mut back = Vec::new();
-        for (kind, names, in_use) in [
-            (Kind::Output, &wanted.outputs, &wanted.outputs_in_use),
-            (Kind::Input, &wanted.inputs, &wanted.inputs_in_use),
-        ] {
-            if names.is_empty() {
-                continue;
+        let mut seen = None;
+        if !wanted.outputs.is_empty() || wanted.default_output {
+            let listed = host.outputs();
+            back.extend(found_names(
+                Kind::Output,
+                &wanted.outputs,
+                &wanted.outputs_in_use,
+                &listed,
+            ));
+            if wanted.default_output {
+                let mut sorted = listed;
+                sorted.sort();
+                let plugged = default_seen.is_some_and(|before| before != sorted);
+                if host.default_output().is_some() || plugged {
+                    back.push(Found {
+                        kind: Kind::DefaultOutput,
+                        wanted: String::new(),
+                        device: String::new(),
+                    });
+                }
+                seen = Some(sorted);
             }
-            let listed = match kind {
-                Kind::Output => host.outputs(),
-                Kind::Input => host.inputs(),
-            };
-            back.extend(
-                matches(names, in_use, &listed)
-                    .into_iter()
-                    .map(|(wanted, device)| Found {
-                        kind,
-                        wanted,
-                        device,
-                    }),
-            );
+        }
+        if !wanted.inputs.is_empty() {
+            let listed = host.inputs();
+            back.extend(found_names(
+                Kind::Input,
+                &wanted.inputs,
+                &wanted.inputs_in_use,
+                &listed,
+            ));
         }
         state = shared.lock();
+        if seen.is_some() && state.default_epoch == epoch {
+            state.default_seen = seen;
+        }
         // Told devices count as in use until the next `want`, or a later look could give one
         // to its twin's name before it is opened.
         for item in &back {
@@ -164,6 +201,10 @@ fn run(shared: &Shared, host: &dyn DeviceNames, every: Duration, mut found: impl
             let (names, in_use) = match item.kind {
                 Kind::Output => (&mut wanted.outputs, &mut wanted.outputs_in_use),
                 Kind::Input => (&mut wanted.inputs, &mut wanted.inputs_in_use),
+                Kind::DefaultOutput => {
+                    wanted.default_output = false;
+                    continue;
+                }
             };
             names.retain(|name| *name != item.wanted);
             in_use.push(item.wanted.clone());
@@ -172,6 +213,17 @@ fn run(shared: &Shared, host: &dyn DeviceNames, every: Duration, mut found: impl
         back.into_iter().for_each(&mut found);
         state = shared.lock();
     }
+}
+
+fn found_names(kind: Kind, wanted: &[String], in_use: &[String], listed: &Listed) -> Vec<Found> {
+    matches(wanted, in_use, listed)
+        .into_iter()
+        .map(|(wanted, device)| Found {
+            kind,
+            wanted,
+            device,
+        })
+        .collect()
 }
 
 /// The base name and id a listed name was made from: "name (id)", "name #n", or both.
@@ -320,6 +372,20 @@ impl DeviceNames for CpalNames {
         host.input_devices()
             .map(|devices| devices.map(|d| named(&d)).collect())
             .unwrap_or_default()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn default_output(&self) -> Option<String> {
+        None
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn default_output(&self) -> Option<String> {
+        use cpal::traits::HostTrait;
+        // Asks which endpoint is the default; opens nothing.
+        cpal::default_host()
+            .default_output_device()
+            .map(|device| named(&device).0)
     }
 }
 
