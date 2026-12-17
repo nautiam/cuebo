@@ -466,13 +466,13 @@ soon as it returns.
 - **Slot 1 lost while playing:** playback stops where it was, as with Pause, and the
   timecode (LTC, MTC, Art-Net) stops with it. Under **Output device**, slot 1 says *Not
   connected · waiting for name*, and the bottom bar turns red with *Audio device
-  disconnected: plays again when it is back*, also in Show Mode. A device that stops
+  disconnected: press Play once it is back*, also in Show Mode. A device that stops
   answering but is still listed says *Could not open the device · Cuebo tries again every
-  second* instead, and the bar says *Audio device disconnected: paused*. Pointing at either
-  line gives the reason.
+  second* instead, and the bar says *Audio device disconnected: paused*; so does the bar
+  when slot 1 is on **System default**. Pointing at either line gives the reason.
 - **Slot 1 back:** plug the same device in again and Cuebo opens it by itself, with no button
   to press, at the place where the playhead stopped. It does not play on by itself: press
-  Play. The bar's *plays again when it is back* means that Play plays on the device again.
+  Play, as the bar says.
 - **Later, slot 1 lost while playing will not stop the show** (not yet in the code): the
   playhead will run on by the computer's own clock, and so will the timecode (LTC on the
   slots that are still there, MTC, Art-Net), the cues and their OSC messages; only the music
@@ -508,7 +508,7 @@ soon as it returns.
 - **Starting Cuebo without the device:** if the device saved in the settings is not plugged
   in, slot 1 says *Not connected · waiting for name*, and Play still moves the playhead and
   the timecode, in silence; the bar then says *Audio device disconnected: music is silent,
-  timecode runs on* while playing, and *Audio device disconnected: plays again when it is
+  timecode runs on* while playing, and *Audio device disconnected: press Play once it is
   back* while stopped. Plug the device in and Cuebo opens it, at once when stopped. While
   it plays in silence Cuebo keeps the device it found and opens it when you stop.
 - **Starting Cuebo with no device at all, on System default:** slot 1 says *No audio device ·
@@ -781,7 +781,8 @@ no gap.
 - **Moving the playhead:** LTC starts again on the next frame edge; MTC sends a full-frame
   message with the new position.
 - **The audio device of slot 1 is unplugged while playing:** playback stops, with the
-  timecode, and the bottom bar says *Audio device disconnected: plays again when it is back*.
+  timecode, and the bottom bar says *Audio device disconnected: press Play once it is back*
+  (*Audio device disconnected: paused* on **System default**).
   Plug it back in and Cuebo opens it by itself; press Play to go on (see
   [When an audio device goes away](#when-an-audio-device-goes-away)).
 - **The audio device cannot be opened:** the bar says *Cannot open the audio device:

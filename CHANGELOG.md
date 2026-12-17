@@ -11,7 +11,7 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 **An audio device that goes away and comes back** (2026-12-18)
 
 - When the device of slot 1 goes away while playing, playback still pauses, and the bottom
-  bar says *Audio device disconnected: plays again when it is back*; under **Output
+  bar says *Audio device disconnected: press Play once it is back*; under **Output
   device**, slot 1 says *Not connected · waiting for name*. Plugged in again, the device is
   opened by itself at the place where it stopped; press Play to go on. Before, Play had to be
   pressed to open the device again.

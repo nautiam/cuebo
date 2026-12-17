@@ -334,12 +334,13 @@ second computer or a phone that can send OSC for the commands.
   10 seconds, and plug it back in.
   Expected: playback stops where it was, with the LTC of slot 2, MTC and Art-Net; slot 1
   says *Not connected · waiting for name* and the bottom bar *Audio device disconnected:
-  plays again when it is back*, in red, also in Show Mode; Cuebo does not switch to another
-  device. After the plug-back the device is opened by itself, without pressing anything,
-  and both lines go away; Play then plays on from where it stopped. Write down, for each
-  system, how long Cuebo took to see the device gone (at once, or after the 2 s watchdog),
-  what MTC and Art-Net did in that time, and whether the device has the same name after the
-  plug-back.
+  press Play once it is back*, in red, also in Show Mode; Cuebo does not switch to another
+  device. With **System default** on slot 1 instead, the bar says *Audio device
+  disconnected: paused*. After the plug-back the device is opened by itself, without
+  pressing anything, and both lines go away; Play then plays on from where it stopped. Write
+  down, for each system, how long Cuebo took to see the device gone (at once, or after the
+  2 s watchdog), what MTC and Art-Net did in that time, and whether the device has the same
+  name after the plug-back.
 - [ ] **Run on while unplugged** (plan 22 T2, not yet in the code). As above.
   Expected: the playhead does not stop; the LTC of slot 2, MTC and Art-Net run on without a
   jump, and the cues send their OSC; the bar says *Audio device disconnected: music is

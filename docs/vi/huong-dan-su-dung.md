@@ -444,13 +444,13 @@ khi thiết bị của khe 1 mất, và tự nhận lại thiết bị ngay khi 
 
 - **Mất khe 1 khi đang phát:** phát dừng ở chỗ đang tới, như khi bấm Tạm dừng, và timecode
   (LTC, MTC, Art-Net) dừng theo. Dưới **Thiết bị ra**, khe 1 ghi *Chưa kết nối · đang chờ
-  tên*, và thanh dưới cùng chuyển đỏ với *Thiết bị âm thanh đã ngắt: phát lại khi thiết bị
-  trở lại*, cả trong Show Mode. Thiết bị ngừng chạy mà vẫn còn trong danh sách thì ghi
-  *Không mở được thiết bị · Cuebo thử lại mỗi giây*, và thanh dưới ghi *Thiết bị âm thanh đã
-  ngắt: đã tạm dừng*. Trỏ vào dòng nào cũng hiện lý do.
+  tên*, và thanh dưới cùng chuyển đỏ với *Thiết bị âm thanh đã ngắt: cắm lại rồi bấm Phát*,
+  cả trong Show Mode. Thiết bị ngừng chạy mà vẫn còn trong danh sách thì ghi *Không mở được
+  thiết bị · Cuebo thử lại mỗi giây*, và thanh dưới ghi *Thiết bị âm thanh đã ngắt: đã tạm
+  dừng*; thanh dưới cũng ghi câu đó khi khe 1 chọn **Mặc định của hệ điều hành**. Trỏ vào
+  dòng nào cũng hiện lý do.
 - **Thiết bị khe 1 trở lại:** cắm lại đúng thiết bị đó và Cuebo tự mở nó, không cần bấm gì,
-  ở đúng chỗ kim phát đã dừng. Cuebo không tự phát tiếp: hãy bấm Phát. Chữ *phát lại khi
-  thiết bị trở lại* trên thanh dưới nghĩa là khi đó bấm Phát sẽ phát ra thiết bị.
+  ở đúng chỗ kim phát đã dừng. Cuebo không tự phát tiếp: hãy bấm Phát, như thanh dưới ghi.
 - **Về sau, mất khe 1 khi đang phát sẽ không dừng show** (chưa có trong code): kim phát sẽ
   chạy tiếp theo đồng hồ của máy tính, và timecode (LTC ở các khe còn lại, MTC, Art-Net), các
   cue cùng thông điệp OSC của chúng cũng vậy; chỉ nhạc của khe 1 im, và thanh dưới ghi *Thiết
@@ -483,7 +483,7 @@ khi thiết bị của khe 1 mất, và tự nhận lại thiết bị ngay khi 
 - **Mở Cuebo khi chưa cắm thiết bị:** nếu thiết bị lưu trong cài đặt chưa được cắm, khe 1 ghi
   *Chưa kết nối · đang chờ tên*, và Phát vẫn chạy kim phát và timecode, trong im lặng; khi đó
   thanh dưới ghi *Thiết bị âm thanh đã ngắt: nhạc đang im lặng, timecode vẫn chạy* lúc đang
-  phát, và *Thiết bị âm thanh đã ngắt: phát lại khi thiết bị trở lại* lúc đang dừng. Cắm
+  phát, và *Thiết bị âm thanh đã ngắt: cắm lại rồi bấm Phát* lúc đang dừng. Cắm
   thiết bị vào thì Cuebo mở nó, ngay nếu đang dừng. Trong lúc đang phát im lặng, Cuebo giữ
   thiết bị đã tìm thấy và mở nó khi bạn dừng.
 - **Mở Cuebo khi không có thiết bị nào, với Mặc định của hệ điều hành:** khe 1 ghi *Không có
@@ -737,8 +737,9 @@ hụt.
 - **Dời kim phát:** LTC bắt đầu lại ở biên khung kế tiếp; MTC gửi một gói full-frame mang vị
   trí mới.
 - **Rút thiết bị âm thanh của khe 1 khi đang phát:** phát dừng, cùng với timecode, và thanh
-  dưới cùng ghi *Thiết bị âm thanh đã ngắt: phát lại khi thiết bị trở lại*. Cắm lại thì Cuebo
-  tự mở nó; bấm Phát để chạy tiếp (xem
+  dưới cùng ghi *Thiết bị âm thanh đã ngắt: cắm lại rồi bấm Phát* (*Thiết bị âm thanh đã
+  ngắt: đã tạm dừng* với **Mặc định của hệ điều hành**). Cắm lại thì Cuebo tự mở nó; bấm Phát
+  để chạy tiếp (xem
   [Khi thiết bị âm thanh mất](#khi-thiết-bị-âm-thanh-mất)).
 - **Không mở được thiết bị âm thanh:** thanh dưới ghi *Không mở được thiết bị âm thanh:
   đang phát im lặng*, khe 1 ghi *Không mở được thiết bị · Cuebo thử lại mỗi giây*, và kim
