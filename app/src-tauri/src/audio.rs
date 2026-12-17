@@ -1494,6 +1494,7 @@ mod tests {
                 position_samples: 0,
                 sample_rate: 48_000,
                 driver: cuebo_engine::Driver::App,
+                loop_range: None,
             })
         };
         let began = std::time::Instant::now();
@@ -1519,6 +1520,7 @@ mod tests {
             position_samples: 4800,
             sample_rate: 48_000,
             driver: cuebo_engine::Driver::App,
+            loop_range: None,
         };
         assert_eq!(
             serde_json::to_value(transport_payload(&state)).unwrap(),
