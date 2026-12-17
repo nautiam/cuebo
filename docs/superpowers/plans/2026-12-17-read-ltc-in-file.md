@@ -309,6 +309,7 @@ Hai bên theo đúng định dạng byte và DTO dưới đây. Điều phối c
   - `scan_ltc` file ra;
   - kỳ vọng: kênh 1, `Known(F25)`, offset = 01:00:00:00 − 50 khung, `|phase| <= 1`, `consistent`.
   
-  Lặp lại cho F2997Df và F30 ở 48000.
+  Lặp lại cho F30 (offset − 60 khung, `|phase| <= 1`) và F2997Df ở 48000. Với 29.97 DF, 2 giây là 59,94 khung, nên biên gần nhất nằm 96 mẫu trước file: kỳ vọng offset = 01:00:00;00 − 60 khung, phase = −96 ± 1, và cặp (offset, phase) đặt 01:00:00;00 đúng mẫu 96000 ± 1 (ruling của điều phối, 17/12).
+  - `runs[0].first` được trễ 0–1 khung so với khung nguyên đầu tiên của file.
 - [ ] **Step 2:** Một lượt rà toàn nhánh `feat/ltc-in-file`, ghi vào `cuebo-kiro/review-plan9.md`. Đặc biệt xem năm mục Review Focus.
 - [ ] **Step 3:** Sáu kiểm tra trên nhánh tích hợp. Expected: exit 0. Commit `test(media): khứ hồi xuất âm thanh rồi quét lại LTC`.
