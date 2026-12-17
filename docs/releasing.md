@@ -60,7 +60,15 @@ Use `0.1.0` and today's date below; change them for later releases.
    checklists with the release.
 
 7. **Publish.** On the *Releases* page, edit the draft, read the text once more, and
-   publish it.
+   publish it. While the installers are not signed, paste this at the top of the text:
+
+   ```markdown
+   > **These installers are not signed.** Windows shows a SmartScreen warning and macOS
+   > a Gatekeeper warning the first time Cuebo is opened. The steps to get past them are
+   > in the README, under [Try it](https://github.com/nautiam/cuebo#try-it), step *Get
+   > past the warning for unsigned software*. Check each download against
+   > `SHA256SUMS.txt` before installing it.
+   ```
 
 ## Before the first public release
 
@@ -73,3 +81,7 @@ These are done once, before `0.1.0` is published:
 - **Run `tc-probe` on real Windows and macOS machines** (design, section 9, phase 0),
   as described in `docs/tc-probe.md`. It confirms that the audio output opens the
   channels asked for and stays glitch-free, which the app relies on.
+- **Signing.** The project owner decided on 2026-12-17 that the first release goes out
+  unsigned, with the note of step 7. Signing it later needs a code-signing certificate for
+  Windows, and an Apple Developer ID with notarization for macOS. Both are for the project
+  owner to get.
