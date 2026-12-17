@@ -1,5 +1,6 @@
 import { act } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
+import { MemoryBackend } from "../backend/memory";
 import type { Cue, ProjectDocument } from "../backend/port";
 import { endEdit, useCueSession } from "../cues/session";
 import { useDocument } from "../document/store";
@@ -14,7 +15,8 @@ import { runAction } from "./actions";
 import type { Action } from "./keymap";
 
 const transport = createMockTransport(() => 0);
-const reach = { transport, lifecycle: {} as Services["lifecycle"] };
+const backend = new MemoryBackend();
+const reach = { transport, lifecycle: {} as Services["lifecycle"], backend };
 const SAMPLES_PER_FRAME = 1600; // 48 kHz at 30 fps
 
 const run = (action: Action) => act(() => runAction(action, reach));
@@ -347,4 +349,20 @@ test("toggleShowMode turns show mode on and off", async () => {
   run("toggleShowMode");
   await act(async () => {});
   expect(useShowMode.getState().on).toBe(false);
+});
+
+test("openLogFolder asks the shell for the folder, and says why when it cannot", async () => {
+  await open(() => []);
+  run("openLogFolder");
+  await act(async () => {});
+  expect(backend.logFolderOpens).toBe(1);
+  const failing = new MemoryBackend();
+  failing.openLogFolder = () => Promise.reject({ code: "io", message: "xdg-open: not found" });
+  await act(() => runAction("openLogFolder", { ...reach, backend: failing }));
+  await act(async () => {});
+  expect(useSession.getState().notice).toEqual({
+    kind: "info",
+    key: "tools.logFolderFailed",
+    values: { why: "xdg-open: not found" },
+  });
 });

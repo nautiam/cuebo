@@ -585,6 +585,12 @@ export class MemoryBackend implements Backend {
     for (const handler of [...this.menuHandlers]) handler(id);
   }
 
+  /** How many times the log folder was asked for. */
+  logFolderOpens = 0;
+  async openLogFolder(): Promise<void> {
+    this.logFolderOpens += 1;
+  }
+
   onCloseRequested(handler: () => Promise<boolean>): () => void {
     this.closeHandlers.add(handler);
     return () => this.closeHandlers.delete(handler);

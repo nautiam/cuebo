@@ -1424,7 +1424,7 @@ pub fn apply(host: &AudioHost, before: Option<&Settings>, after: &Settings) {
     let cap = cache_cap_bytes(after);
     if before.is_some_and(|before| cache_cap_bytes(before) != cap) {
         if let Err(error) = engine.set_cache_cap(cap) {
-            eprintln!("Cuebo could not apply the cache cap: {error}");
+            crate::log::line(format_args!("Cuebo could not apply the cache cap: {error}"));
         }
     }
     let levels = levels_of(after);
@@ -1505,7 +1505,9 @@ pub fn start(app: &AppHandle, settings: Settings) {
         .path()
         .app_data_dir()
         .inspect_err(|error| {
-            eprintln!("Cuebo has no data folder for the music cache: {error}");
+            crate::log::line(format_args!(
+                "Cuebo has no data folder for the music cache: {error}"
+            ));
         })
         .ok();
     let stream = stream_config(data_dir, &settings);

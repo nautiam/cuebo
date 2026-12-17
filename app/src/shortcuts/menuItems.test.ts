@@ -20,6 +20,7 @@ const LABELS: Record<string, string> = {
   copyTypeVisibilityToAllTracks: en.cueTypes.copyToAll,
   toggleNoteOverlay: en.tools.noteOverlay,
   toggleLineUp: en.lineUp.label,
+  openLogFolder: en.tools.openLogFolder,
   toggleVideoWindow: en.window.video,
 };
 

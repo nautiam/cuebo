@@ -56,6 +56,7 @@
     "allow-video-window-feed",
     "allow-menu-set-accelerators",
     "allow-menu-set-checked",
+    "allow-open-log-folder",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:window:allow-set-title",
