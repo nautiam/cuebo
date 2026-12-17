@@ -7,10 +7,11 @@ use std::sync::{Arc, Mutex};
 use std::thread::{sleep, JoinHandle};
 use std::time::{Duration, Instant};
 
+use cuebo_engine::chase::{ChaseConfig, InputProblem, SampleKind, TimecodeSample, TimecodeSource};
 use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
 use cuebo_engine::{
-    DeviceInfo, EndAction, Engine, Loader, Media, MediaInfo, OpenDevice, Problem, Status,
-    TrackSpec, TransportState,
+    ChaseMode, DeviceInfo, EndAction, Engine, Loader, Media, MediaInfo, OpenDevice, Problem,
+    Status, TrackSpec, TransportState,
 };
 use timecode::FrameRate;
 
@@ -306,4 +307,78 @@ fn a_new_device_decodes_the_next_track_again_at_its_rate() {
     assert_eq!(rates[0], 48_000, "{rates:?}");
     assert!(rates[1..].iter().all(|&rate| rate == RATE), "{rates:?}");
     assert!(rates.len() >= 2, "{rates:?}");
+}
+
+/// Timecode at 30 fps from frame 6 of the track on, as real time passes.
+struct Running30 {
+    origin: Instant,
+    emitted: u64,
+}
+
+impl TimecodeSource for Running30 {
+    fn poll(&mut self, out: &mut Vec<TimecodeSample>) {
+        let due = (self.origin.elapsed().as_secs_f64() * 30.0) as u64;
+        while self.emitted <= due {
+            out.push(TimecodeSample {
+                at: self.origin + Duration::from_secs_f64(self.emitted as f64 / 30.0),
+                frame: 6 + self.emitted,
+                rate: FrameRate::F30,
+                kind: SampleKind::Running,
+            });
+            self.emitted += 1;
+        }
+    }
+
+    fn problem(&self) -> Option<InputProblem> {
+        None
+    }
+}
+
+fn chase(engine: &Engine) {
+    let source = Box::new(Running30 {
+        origin: Instant::now(),
+        emitted: 0,
+    });
+    engine.set_timecode_in(Some((source, ChaseConfig::default(), ChaseMode::Chase)));
+}
+
+/// Unplugs the open device and waits for the engine to fall back to silence.
+fn lose(engine: &Engine, fake: &Fake) {
+    fake.unplugged.store(true, Ordering::SeqCst);
+    let health = fake.health.lock().unwrap().clone().unwrap();
+    health.lose("unplugged".into());
+    let until = Instant::now() + Duration::from_secs(1);
+    while engine.status().device.is_some() && Instant::now() < until {
+        sleep(Duration::from_millis(5));
+    }
+    assert!(engine.status().device.is_none());
+}
+
+#[test]
+fn a_chase_that_plays_in_silence_tries_the_chosen_device_like_play() {
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
+    let engine = start(&fake, &rates);
+    engine.set_device(Some("fake"));
+    engine.load(1, Some(spec()));
+    lose(&engine, &fake);
+    fake.unplugged.store(false, Ordering::SeqCst);
+    chase(&engine);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    let status = engine.status();
+    assert_eq!(status.device.map(|device| device.name), Some("fake".into()));
+    assert_eq!(status.problem, None);
+    assert_eq!(fake.opens.load(Ordering::SeqCst), 2);
+
+    // Still unplugged: one try, then the chase plays in silence anyway.
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
+    let engine = start(&fake, &rates);
+    engine.set_device(Some("fake"));
+    engine.load(1, Some(spec()));
+    lose(&engine, &fake);
+    chase(&engine);
+    let playing = wait_for(&engine, |state| state.status == Status::Playing);
+    assert_eq!(playing.status, Status::Playing);
+    sleep(Duration::from_millis(300));
+    assert_eq!(fake.opens.load(Ordering::SeqCst), 2);
+    assert!(engine.status().device.is_none());
 }
