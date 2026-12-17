@@ -2128,7 +2128,9 @@ in its log folder (below). **Tools > Open Log Folder**, also in the Tools menu o
 menu bar, shows that folder. Attach the `cuebo*.log` files there to the issue.
 
 The newest lines are in `cuebo.log`. Past 1 MB it becomes `cuebo.1.log` and a new file
-starts; Cuebo keeps three old files, so the folder never holds more than about 4 MB.
+starts; Cuebo keeps three old files, so the folder never holds more than about 5 MB.
+If another program keeps `cuebo.log` from moving, the old files are left as they are,
+Cuebo tries again a little later, and past 2 MB it starts `cuebo.log` again from the top.
 The log can name the files and folders you used, and so the name of your account in
 their paths: read it before you send it. Cuebo never sends it anywhere itself.
 

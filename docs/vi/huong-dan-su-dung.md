@@ -2010,7 +2010,9 @@ log của nó (bảng dưới). **Công cụ > Mở thư mục log**, cũng có 
 menu macOS, mở thư mục đó. Đính kèm các file `cuebo*.log` trong đó vào issue.
 
 Dòng mới nhất nằm trong `cuebo.log`. Quá 1 MB, nó thành `cuebo.1.log` và một file mới bắt
-đầu; Cuebo giữ ba file cũ, nên thư mục không bao giờ quá khoảng 4 MB. Log có thể ghi tên
+đầu; Cuebo giữ ba file cũ, nên thư mục không bao giờ quá khoảng 5 MB. Nếu một chương trình
+khác giữ `cuebo.log` không cho dời, các file cũ được để nguyên, Cuebo thử lại sau một lúc, và
+quá 2 MB thì ghi lại `cuebo.log` từ đầu. Log có thể ghi tên
 các file và thư mục bạn đã dùng, nên có cả tên tài khoản của bạn trong đường dẫn: hãy đọc
 trước khi gửi. Cuebo không bao giờ tự gửi nó đi đâu.
 
