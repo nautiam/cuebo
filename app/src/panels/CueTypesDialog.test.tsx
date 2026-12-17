@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Cue, ProjectDocument } from "../backend/port";
+import { isShown } from "../document/cueQueries";
 import { useDocument } from "../document/store";
 import { openApp, sampleProject } from "../test/app";
 import { useUi } from "./ui";
@@ -94,7 +95,8 @@ test("renames, recolours, hides, locks and reorders, each as one undo step", asy
   expect(steps()).toBe(before + 2);
 
   await user.click(within(lights).getByRole("checkbox", { name: "Shown" }));
-  expect(types()[0]?.hidden).toBe(true);
+  const { document, selectedTrackId } = useDocument.getState();
+  expect(isShown(document, selectedTrackId, types()[0]?.id ?? "")).toBe(false);
   expect(steps()).toBe(before + 3);
   await user.click(within(lights).getByRole("checkbox", { name: "Locked" }));
   expect(types()[0]?.locked).toBe(true);
@@ -230,4 +232,18 @@ test("a default OSC message of more than 512 characters is refused with the reas
   expect(within(row(dialog, "Sound")).getByRole("alert").textContent).toBe(
     "512 characters at most",
   );
+});
+
+test("per track the Shown box is the selected track's, and with no track it cannot be changed", async () => {
+  const doc = sampleProject(["/music/a.wav", "/music/b.wav"]);
+  const [first, second] = doc.tracks.map((track) => track.id);
+  const { user, dialog } = await openDialog(doc);
+  act(() => useDocument.getState().selectTrack(first ?? ""));
+  const shown = () => within(row(dialog, "Sound")).getByRole("checkbox", { name: "Shown" });
+  await user.click(shown());
+  expect((shown() as HTMLInputElement).checked).toBe(false);
+  act(() => useDocument.getState().selectTrack(second ?? ""));
+  expect((shown() as HTMLInputElement).checked).toBe(true);
+  act(() => useDocument.getState().selectTrack(null));
+  expect((shown() as HTMLInputElement).disabled).toBe(true);
 });

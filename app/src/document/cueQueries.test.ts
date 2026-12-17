@@ -35,7 +35,7 @@ function cue(id: string, frame: number, typeId = "a", more: Partial<Cue> = {}): 
 }
 
 function doc(cues: Cue[], cueTypes = [type("a"), type("b"), type("c")]): ProjectDocument {
-  return { tracks: [], cueTypes, cues };
+  return { tracks: [], cueTypes, cues, cueTypeVisibility: "project" };
 }
 
 const idsOf = (cues: Cue[]) => cues.map((c) => c.id);
@@ -89,8 +89,8 @@ test("the next cue is the first one after the frame", () => {
 test("the first ten shown types are the drop slots", () => {
   const types = Array.from({ length: 12 }, (_, i) => type(`t${i + 1}`, { hidden: i === 1 }));
   const base = doc([], types);
-  expect(shownTypes(base)).toHaveLength(11);
-  const slots = dropSlots(base).map((t) => t.id);
+  expect(shownTypes(base, null)).toHaveLength(11);
+  const slots = dropSlots(base, null).map((t) => t.id);
   expect(slots).toHaveLength(10);
   expect(slots.slice(0, 2)).toEqual(["t1", "t3"]);
   expect(slots.at(-1)).toBe("t11");

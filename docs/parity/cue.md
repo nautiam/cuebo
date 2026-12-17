@@ -37,7 +37,7 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Xóa một loại | Không nêu | Xóa cả cue của nó, có hỏi kèm số cue; loại đang khóa thì không xóa được, phải mở khóa trước | giả định |
 | Tên loại trùng nhau | Có thể trùng: nạp template có loại đã có thì dự án có cả hai bộ, người dùng tự xóa bớt [templates] | Không cho trùng (không phân biệt hoa thường): nhập, xuất và dán cue nhận loại theo tên | khác có chủ ý |
 | Thuộc tính thứ ba của loại, ngoài tên và màu | Có nhắc tới, không giải thích [cues] | Không có | về sau |
-| Ẩn/hiện loại theo từng track | Có, là cài đặt, được khuyên dùng; kèm lệnh đặt lại mỗi track về các loại nó đang dùng và chép cách ẩn/hiện giữa các track [tracks] [cues] | Chỉ theo dự án | về sau |
+| Ẩn/hiện loại theo từng track | Có, là cài đặt, được khuyên dùng; kèm lệnh đặt lại mỗi track về các loại nó đang dùng và chép cách ẩn/hiện giữa các track [tracks] [cues] | Có (kế hoạch 16): dự án mới ẩn/hiện theo track, file trước phiên bản 7 mở ở chế độ cả dự án; mục **Cue Type Visibility Per Track** trong menu loại cue chuyển chế độ, **Reset Type Visibility to Used Types** cho mỗi track chỉ hiện các loại nó có cue; phím 1–0 theo track đang chọn. Chưa có lệnh chép ẩn/hiện giữa các track | khác một phần |
 | Quyền theo người dùng trên dự án chia sẻ | Có [cues] | Không có tài khoản | khác có chủ ý |
 
 ## Cue trên waveform
@@ -117,7 +117,7 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Go to Cue, Timeline Breakdown | Cmd+G, Cmd+T | giống | giống |
 | Bật/tắt đặt nhãn khi tạo cue, tạm dừng khi đặt nhãn | Cmd+Option+L, Cmd+Option+P | giống, Option thành Alt | giống |
 | Audio Output | Cmd+Shift+, | Cmd/Ctrl+Shift+, mở Settings ở mục Audio Output; cố định, không gán lại được | giống |
-| Chế độ căn media | Cmd+L | Chưa có | về sau |
+| Chế độ căn media | Cmd+L | Có: Media Line-Up, Ctrl+L (Cmd+L trên Mac), gán lại được; mục Tools › Media Line-Up | giống |
 | Import bằng OCR | Cmd+Shift+O | Không làm | khác có chủ ý |
 
 ## Cài đặt
@@ -145,7 +145,7 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Hành vi | CuePoints | Cuebo | Trạng thái |
 |---|---|---|---|
 | Nhân đôi track | Bấm phải [tracks] | Nút trong hộp thoại track; chép cả cue | khác có chủ ý |
-| Edit All Tracks: đi lần lượt từng track | Có [tracks] | Nút track trước, track sau trong hộp thoại track | khác có chủ ý |
+| Edit All Tracks: đi lần lượt từng track | Có [tracks] | Có: lệnh **Edit All Tracks…** (menu dự án, và menu Track trên macOS) mở hộp thoại track ở track đầu, rồi nút track trước, track sau; không có phím. Mục ở menu dự án tắt khi chưa có track hay trong Show Mode; mục ở menu macOS lúc nào cũng bấm được, nhưng không làm gì khi chưa có track, khi Show Mode bật, hoặc khi đang mở một hộp thoại | giống |
 | Tới cuối track | Nút; phím không nêu [playback] | Nút, và phím `.` (kế hoạch 14) | giả định |
 | Thay file nhạc của track | Cue giữ nguyên timecode [tracks] | Cue giữ nguyên khung nên giữ nguyên timecode; cue nằm sau cuối file mới vẫn còn và chỉ dời lùi được | giống |
 

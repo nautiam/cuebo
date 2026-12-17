@@ -23,8 +23,10 @@ function project() {
     cueOf(doc, "c", 30, 0, { label: "three" }, 1),
     cueOf(doc, "d", 90, 0, { label: "four" }, 2),
   ];
-  const cueTypes = doc.cueTypes.map((type, i) => (i === 2 ? { ...type, hidden: true } : type));
-  return { ...doc, cueTypes, cues };
+  // Video is hidden on every track.
+  const video = doc.cueTypes[2]?.id ?? "";
+  const hidden = doc.tracks.map((track) => ({ ...track, hiddenCueTypes: [video] }));
+  return { ...doc, tracks: hidden, cues };
 }
 
 async function open(backend = new MemoryBackend(), doc = project()) {
@@ -536,4 +538,20 @@ test("ChamSys MagicQ cues go to a CSV file in MagicQ's layout, with its hint and
   ]);
   expect(backend.writtenBom("/out/show.csv")).toBe(false);
   expect(write).toHaveBeenCalledWith("/out/show.csv", expect.anything(), "create", { bom: false });
+});
+
+test("a type hidden on some tracks is ticked while a chosen track shows it", async () => {
+  const base = project();
+  const sound = base.cueTypes[1]?.id ?? "";
+  const doc = {
+    ...base,
+    tracks: base.tracks.map((track, i) =>
+      i === 0 ? { ...track, hiddenCueTypes: [...track.hiddenCueTypes, sound] } : track,
+    ),
+  };
+  const app = await open(new MemoryBackend(), doc);
+  const dialog = await start(app);
+  expect(box(dialog, "Sound").checked).toBe(true);
+  for (const name of ["T2", "T3", "T4"]) await app.user.click(box(dialog, name));
+  expect(box(dialog, "Sound (hidden)")).toBeTruthy();
 });

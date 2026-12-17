@@ -1,3 +1,4 @@
+import { tidyVisibility, withVisibilityFields } from "../document/visibility";
 import { parseCell } from "../osc/syntax";
 import { exactFps } from "../timecode/timecode";
 import {
@@ -281,6 +282,7 @@ export class MemoryBackend implements Backend {
       }
     }
     for (const type of project.cueTypes) type.osc ??= "";
+    Object.assign(project, tidyVisibility(withVisibilityFields(project)));
     for (const cue of project.cues) {
       cue.osc ??= "";
       cue.command ??= "";
@@ -496,6 +498,16 @@ export class MemoryBackend implements Backend {
   onFilesDropped(handler: (paths: string[]) => void): () => void {
     this.dropHandlers.add(handler);
     return () => this.dropHandlers.delete(handler);
+  }
+
+  private menuHandlers = new Set<(id: string) => void>();
+  onMenuItem(handler: (id: string) => void): () => void {
+    this.menuHandlers.add(handler);
+    return () => this.menuHandlers.delete(handler);
+  }
+  /** An item of the macOS menu is chosen, as the shell would tell it. */
+  chooseMenuItem(id: string): void {
+    for (const handler of [...this.menuHandlers]) handler(id);
   }
 
   onCloseRequested(handler: () => Promise<boolean>): () => void {

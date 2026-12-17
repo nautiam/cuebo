@@ -3,6 +3,7 @@ import type { OscCommand } from "../backend/port";
 import { selectedTrackBounds } from "../cues/bounds";
 import { trackCues } from "../document/cueQueries";
 import { useDocument } from "../document/store";
+import { trackLength } from "../project/mediaCache";
 import { useSession } from "../project/session";
 import { type Services, useServices } from "../services";
 import { runAction, switchLoop } from "../shortcuts/actions";
@@ -111,6 +112,9 @@ export function runOscCommand(command: OscCommand, reach: Reach): void {
       const { trackId } = transport.getState();
       const { startSeconds: a, endSeconds: b } = command;
       if (!trackId || loopsLocked() || !Number.isFinite(a) || !Number.isFinite(b)) break;
+      const length = trackLength(trackId);
+      // Both points past the end would loop the last frame, which nobody asks for.
+      if (length && Math.min(a as number, b as number) * length.sampleRate >= length.frames) break;
       setLoopRange(trackId, a as number, b as number);
       break;
     }

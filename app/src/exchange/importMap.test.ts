@@ -323,14 +323,13 @@ test("rows of a locked type are left out and counted", () => {
   expect(byDefault.skipped.locked).toBe(1);
 });
 
-test("rows of a hidden type, or of a type outside solo, are left out and counted", () => {
-  const hidden = types.map((type) => (type.id === sound.id ? { ...type, hidden: true } : type));
+test("rows of a type hidden on the track, or outside solo, are left out and counted", () => {
   const map = mapping({ columns: { time: 0, type: 1 } });
   const rows = [
     ["00:00:01:00", "Sound"],
     ["00:00:02:00", "Lighting"],
   ];
-  const result = mapRows(rows, map, target(), hidden);
+  const result = mapRows(rows, map, target({ hidden: [sound.id] }), types);
   expect(result.skipped.hidden).toBe(1);
   expect(result.cues).toHaveLength(1);
   const solo = mapRows(rows, map, target({ solo: [sound.id] }), types);
@@ -404,6 +403,7 @@ function newProjectTrack() {
     preRollSeconds: 0,
     endOfTrack: null,
     ltcChannels: [] as number[],
+    hiddenCueTypes: [] as string[],
   };
 }
 

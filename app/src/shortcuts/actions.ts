@@ -11,6 +11,7 @@ import type { Services } from "../services";
 import { updateSection, updateSettings, useSettings } from "../settings/store";
 import { editsLocked, setShowMode } from "../show/showMode";
 import { frameAtSample, nominalFps, sampleAtFrame } from "../timecode/timecode";
+import { toggleLineUp } from "../timeline/lineUp";
 import { loopFor, loopsLocked, setLoopOn, setLoopPoint } from "../transport/loop";
 import { toggleVideoWindow } from "../video/feed";
 import { getVideoWindowControl } from "../video/windowBridge";
@@ -133,7 +134,8 @@ export function switchLoop({ transport }: Reach, on?: boolean): void {
 
 function dropOnSlot(action: DropAction, reach: Reach): void {
   const slot = Number(action.slice("dropCue".length)) - 1;
-  const type = dropSlots(useDocument.getState().document)[slot];
+  const { document, selectedTrackId } = useDocument.getState();
+  const type = dropSlots(document, selectedTrackId)[slot];
   if (type) dropCue(type.id, reach);
 }
 
@@ -171,6 +173,9 @@ const EDITING: ReadonlySet<Action> = new Set<Action>([
   "deleteCues",
   "newTrack",
   "editTrack",
+  "editAllTracks",
+  "togglePerTrackVisibility",
+  "resetToUsedTypes",
   "importCues",
   "undo",
   "redo",
@@ -301,6 +306,10 @@ export function runAction(action: Action, reach: Reach): void {
       void updateSettings({ returnToStartOnStop: !on });
       break;
     }
+    case "toggleLineUp":
+      // Only what is shown: Show Mode leaves it, and locks the drag of the bars instead.
+      toggleLineUp();
+      break;
     case "toggleVideoWindow":
       void toggleVideoWindow(getVideoWindowControl());
       break;
@@ -314,6 +323,20 @@ export function runAction(action: Action, reach: Reach): void {
       if (document.selectedTrackId) {
         useUi.setState({ trackDialog: { kind: "edit", trackId: document.selectedTrackId } });
       }
+      break;
+    case "editAllTracks": {
+      // The track dialog from the first track; its Previous and Next go through the rest.
+      const first = document.document.tracks[0];
+      if (first) useUi.setState({ trackDialog: { kind: "edit", trackId: first.id } });
+      break;
+    }
+    case "togglePerTrackVisibility":
+      document.setCueTypeVisibility(
+        document.document.cueTypeVisibility === "perTrack" ? "project" : "perTrack",
+      );
+      break;
+    case "resetToUsedTypes":
+      document.resetToUsedTypes();
       break;
     case "save":
       void lifecycle.save();

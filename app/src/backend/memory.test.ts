@@ -1,4 +1,6 @@
 import { expect, test, vi } from "vitest";
+import { shownTypes } from "../document/cueQueries";
+import { readFixture } from "../test/fixtures";
 import { MemoryAudio, MemoryBackend } from "./memory";
 import {
   type AudioExportRequest,
@@ -25,10 +27,12 @@ const doc: ProjectDocument = {
       ltcChannels: [],
       preRollSeconds: 0,
       endOfTrack: null,
+      hiddenCueTypes: [],
     },
   ],
   cueTypes: [],
   cues: [],
+  cueTypeVisibility: "perTrack",
 };
 
 test("a saved project opens with the same document", async () => {
@@ -531,4 +535,43 @@ test("MemoryAudio's cache is cleared once, and the second clear removes nothing"
   expect(await audio.clearCache()).toBe(5_000_000);
   expect(await audio.clearCache()).toBe(0);
   expect(audio.sent.filter(([name]) => name === "clearCache")).toHaveLength(2);
+});
+
+/** project-v6.cuebo as the shell hands it over, with its second type hidden. */
+function v6Project(): ProjectDocument {
+  const { format: _, schemaVersion: __, ...project } = JSON.parse(readFixture("project-v6.cuebo"));
+  project.cueTypes[1].hidden = true;
+  return project;
+}
+
+test("a v6 project opens project wide with nothing hidden per track, and looks as it did", async () => {
+  const backend = new MemoryBackend();
+  backend.seedProject("/show/v6.cuebo", v6Project());
+  const opened = (await backend.openProject("/show/v6.cuebo")).project;
+  expect(opened.cueTypeVisibility).toBe("project");
+  expect(opened.tracks.map((track) => track.hiddenCueTypes)).toEqual([[], [], []]);
+  const shown = opened.cueTypes.filter((type) => type.id !== "type-sound").map((type) => type.id);
+  for (const track of opened.tracks) {
+    expect(shownTypes(opened, track.id).map((type) => type.id)).toEqual(shown);
+  }
+
+  await backend.saveProject("/show/v6.cuebo", opened);
+  expect((await backend.openProject("/show/v6.cuebo")).project).toEqual(opened);
+});
+
+test("hidden lists come back tidied as the shell tidies them, from a seed or a save", async () => {
+  const backend = new MemoryBackend();
+  const messy = v6Project();
+  messy.cueTypeVisibility = "perTrack";
+  const [first, second] = messy.tracks;
+  if (!first || !second) throw new Error("no tracks");
+  first.hiddenCueTypes = ["type-video", "gone", "type-lighting", "type-video"];
+  backend.seedProject("/show/messy.cuebo", messy);
+  const opened = (await backend.openProject("/show/messy.cuebo")).project;
+  expect(opened.tracks[0]?.hiddenCueTypes).toEqual(["type-lighting", "type-video"]);
+
+  second.hiddenCueTypes = ["type-notes", "type-sound", "type-notes"];
+  await backend.saveProject("/show/messy.cuebo", messy);
+  const saved = (await backend.openProject("/show/messy.cuebo")).project;
+  expect(saved.tracks[1]?.hiddenCueTypes).toEqual(["type-sound", "type-notes"]);
 });

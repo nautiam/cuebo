@@ -4,8 +4,8 @@ A Cuebo project is one UTF-8 JSON file with the `.cuebo` extension. It holds tra
 cue types and cues. It does not hold audio: tracks point at audio files by path.
 
 The code that reads and writes it is the `cuebo-project` crate (`crates/project`). A
-complete example of the current version is `fixtures/project-v6.cuebo`; the version 1 to 5
-files ([`fixtures/project-v5.cuebo`](../fixtures/project-v5.cuebo) among them) are kept to test
+complete example of the current version is `fixtures/project-v7.cuebo`; the version 1 to 6
+files ([`fixtures/project-v6.cuebo`](../fixtures/project-v6.cuebo) among them) are kept to test
 that old files still open.
 
 ## Shape
@@ -13,24 +13,28 @@ that old files still open.
 ```json
 {
   "format": "cuebo-project",
-  "schemaVersion": 6,
+  "schemaVersion": 7,
   "tracks": [ … ],
   "cueTypes": [ … ],
-  "cues": [ … ]
+  "cues": [ … ],
+  "cueTypeVisibility": "perTrack"
 }
 ```
 
 | Field | Type | Notes |
 |---|---|---|
 | `format` | string | Always `"cuebo-project"`. A file without it is not a Cuebo project. |
-| `schemaVersion` | whole number ≥ 1 | `6` today. See [Versions](#versions). |
+| `schemaVersion` | whole number ≥ 1 | `7` today. See [Versions](#versions). |
 | `tracks` | list of [track](#track) | In show order. |
 | `cueTypes` | list of [cue type](#cue-type) | In display order. |
 | `cues` | list of [cue](#cue) | |
+| `cueTypeVisibility` | string | Where cue types are shown or hidden. `"perTrack"`: each track hides the types in its own `hiddenCueTypes`, and the `hidden` of a cue type is not read. `"project"`: a type is hidden on every track when its `hidden` is true, and `hiddenCueTypes` is not read. A new project is `"perTrack"`. Any other value makes the file invalid. Added in version 7. |
 
 Every field is required, except the ones that may be `null` (`relativePath`, the three
 `media` slots, `number`, `fadeUp`, `fadeDown`, `endOfTrack`): leaving one of those out means `null`.
 `offsetSeconds` and `hidden` of a media reference may be left out too, and read as `0` and `false`.
+`cueTypeVisibility` may be left out and reads as `"project"`, and `hiddenCueTypes` of a track
+reads as empty.
 A missing required field makes the file invalid. Cuebo always writes every field.
 Fields Cuebo does not know are ignored when the file is read and are not written back.
 
@@ -60,7 +64,8 @@ Fields Cuebo does not know are ignored when the file is read and are not written
   "offsetFrames": 108000,
   "preRollSeconds": 0.0,
   "endOfTrack": "playNext",
-  "ltcChannels": []
+  "ltcChannels": [],
+  "hiddenCueTypes": ["type-sound", "type-standby"]
 }
 ```
 
@@ -75,6 +80,7 @@ Fields Cuebo does not know are ignored when the file is read and are not written
 | `preRollSeconds` | number | 0 to 3600. |
 | `endOfTrack` | string or `null` | What the track does when it ends: `"stop"`, `"playNext"` (play the next track, which is the one after it in `tracks`) or `"advance"` (go to the next track and wait at the start of its pre-roll). `null` follows the app's setting, which is `"stop"` at first. Any other value makes the file invalid. Added in version 2. |
 | `ltcChannels` | list of whole numbers | The channels of the audio file that carry LTC, counted from 0, in any order. Cuebo leaves them out of the music, the waveform and an exported audio file. Empty (`[]`) when the file has no LTC, or the track uses every channel as music. A number for a channel the file does not have is ignored. Added in version 4. |
+| `hiddenCueTypes` | list of strings | The ids of the cue types hidden on this track, read only when `cueTypeVisibility` is `"perTrack"`. An id that is not a cue type, or one given twice, is dropped when the file is read, and the list is written in the order of `cueTypes`. Added in version 7. |
 
 `offsetFrames` counts real frames, not the digits of the timecode. At 30 fps,
 `01:00:00:00` is 108000. At 29.97 drop-frame it is 107892, because drop-frame skips
@@ -129,7 +135,7 @@ server of their choosing.
 | `id` | string | Not empty, unique among cue types. |
 | `name` | string | |
 | `color` | string | `#RRGGBB`. |
-| `hidden` | boolean | |
+| `hidden` | boolean | Hidden on every track. Read only when `cueTypeVisibility` is `"project"`. |
 | `locked` | boolean | |
 | `osc` | string | The OSC message a new cue of this type starts with; empty for none. At most 512 characters. Added in version 5. |
 
@@ -222,12 +228,19 @@ one. An old build refuses a newer file outright, without trying to make sense of
 - **Version 6** adds `offsetSeconds` and `hidden` to every media reference, for the video in
   `aux1` and `aux2`. A build that only knows version 5 would drop them when it saved, and the
   video would no longer line up with the music; so a version 6 file is refused by such a build.
+- **Version 7** adds `cueTypeVisibility` to the project and `hiddenCueTypes` to every track, to
+  show or hide cue types for each track. A build that only knows version 6 would drop them when
+  it saved, and every track would show what the cue types' own `hidden` says; so a version 7
+  file is refused by such a build.
 
-A version 1 to 5 file opens as it is: a track without `endOfTrack`, or a cue without
+A version 1 to 6 file opens as it is: a track without `endOfTrack`, or a cue without
 `trigger`, reads as `null`, a track without `ltcChannels` reads as empty, and a cue type or cue
 without `osc` or `command` reads as empty text, and a media reference without `offsetSeconds` or
-`hidden` reads as `0` and `false`. Cuebo always saves the file as version 6, so an
-older project is upgraded the first time it is saved, with nothing else changed. There is no downgrade: open a version 6 file in an older Cuebo and it says *This project was made by a newer version of Cuebo.*
+`hidden` reads as `0` and `false`. Such a file has no `cueTypeVisibility`, so it opens with cue
+types shown or hidden for the whole project, as before, and its tracks have empty
+`hiddenCueTypes`. Cuebo always saves the file as version 7, so an older project is upgraded
+the first time it is saved, with nothing else changed. There is no downgrade: open a version 7
+file in an older Cuebo and it says *This project was made by a newer version of Cuebo.*
 
 ## Templates
 
