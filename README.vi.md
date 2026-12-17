@@ -20,6 +20,10 @@ Còn sớm, chưa dùng cho show được. Ứng dụng chưa có bản phát h�
 | Phát timecode (LTC, MIDI Timecode, Art-Net) | Đã có trong mã; chưa thử trên máy Windows và Mac thật |
 | Loại cue và cue: thả, kéo, đặt nhãn, đánh số, fade, solo, khóa, ẩn, cắt và dán, Tới cue, Timeline Breakdown | Dùng được |
 | Template loại cue, nhập và xuất CSV và TAB, tự sao lưu | Dùng được |
+| Cue nối tiếp: một cue chạy sau một cue khác một khoảng đặt trước, hoặc sau fade của nó, dù cue đó nằm ở đâu (cột TRIGGER và TRIGDELAY; file dự án phiên bản 3) | Dùng được |
+| Xuất file âm thanh có LTC (chỉ LTC, LTC bên trái, LTC bên phải; WAV 24 bit) | Đã có trong mã; chưa đo trên máy Windows và Mac thật |
+| Xuất marker cho Reaper (CSV) | Đã có trong mã; chưa thử trên chính REAPER |
+| Xuất cue cho ChamSys MagicQ (CSV, nhập bằng Import TC Timings) | Đã có trong mã; bố cục file đã đo trên MagicQ 1.9.8.3, nhưng chưa thử với timecode từ nguồn đang chạy |
 | Việc track làm khi hết (dừng, phát track kế, chuyển sang track kế rồi chờ), đọc trước track kế, Show Mode | Đã có trong mã; chưa thử trên máy Windows và Mac thật |
 
 Việc sắp làm nằm ở [lộ trình](docs/roadmap.md).
@@ -68,6 +72,7 @@ Việc sắp làm nằm ở [lộ trình](docs/roadmap.md).
 | Bạn cần | Đọc |
 |---|---|
 | Dùng ứng dụng | [Hướng dẫn sử dụng](docs/vi/huong-dan-su-dung.md) |
+| Cue nối tiếp và các phần xuất | [Cue nối tiếp](docs/vi/huong-dan-su-dung.md#cue-nối-tiếp), [Xuất cue](docs/vi/huong-dan-su-dung.md#xuất-cue), [Reaper](docs/vi/huong-dan-su-dung.md#xuất-marker-cho-reaper), [ChamSys MagicQ](docs/vi/huong-dan-su-dung.md#xuất-cue-cho-chamsys-magicq), [File âm thanh có LTC](docs/vi/huong-dan-su-dung.md#xuất-file-âm-thanh-có-ltc) |
 | Đang quen CuePoints | [Các điểm khác biệt](docs/known-differences.md) (tiếng Anh) |
 | Thử phần cứng âm thanh | [Công cụ thử phần cứng](docs/tc-probe.md), [Danh sách kiểm trên máy thật](docs/hardware-checklist.md) (tiếng Anh) |
 | Dựng và sửa mã nguồn | [Development](docs/development.md), [Architecture](docs/architecture.md) (tiếng Anh) |

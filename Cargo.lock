@@ -917,6 +917,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "cuebo-osc"
+version = "0.1.0"
+
+[[package]]
 name = "cuebo-project"
 version = "0.1.0"
 dependencies = [
