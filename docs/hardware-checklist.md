@@ -258,8 +258,15 @@ second computer or a phone that can send OSC for the commands.
   <!-- KH22 -->
 - [ ] **Two devices with the same name.** With two identical USB interfaces, unplug one and
   plug it into another port.
-  Expected: if only one of them is left with that name, Cuebo takes it back; with both
-  plugged in under new names, the slot keeps saying it is not connected. <!-- KH22 -->
+  Expected: after the plug-back, if the slot's own interface has a new suffix and is the only
+  one of that name that no other slot uses, Cuebo takes it back; with two such, the slot
+  stays not connected. Cuebo never takes an interface that another slot is using.
+  <!-- KH22 -->
+- [ ] **Twins on slot 1 and slot 2.** Put two identical USB interfaces on slot 1 and slot 2,
+  play, and unplug the interface of slot 1; then plug it back in.
+  Expected: slot 1 stays not connected while it is out, and slot 2 is not touched: it keeps
+  its device, its channels and its LTC. After the plug-back slot 1 takes its own interface
+  back. <!-- KH22 -->
 - [ ] **Headphones with System default on Windows.** Choose **System default** for slot 1,
   play, and plug headphones in (or switch an HDMI screen on) so that Windows changes its
   default device. Do the same on macOS and Linux.
@@ -284,6 +291,10 @@ second computer or a phone that can send OSC for the commands.
 - [ ] **The LTC input.** With timecode in from an LTC input device, unplug it and plug it
   back in.
   Expected: Cuebo opens it again by itself and locks to the timecode again. <!-- KH22 -->
+- [ ] **Unplug in Chase.** In Chase with the sender running, unplug the device of slot 1 and
+  plug it back in.
+  Expected: Cuebo keeps following the sender; the music comes back by itself at the right
+  place. <!-- KH22 -->
 - [ ] **Plug back in at 44.1 kHz with a long track.** Set the USB device to 44.1 kHz and
   load a track longer than 30 minutes. Unplug it while playing, plug it back in.
   Write down how long it takes before the music is heard again. Expected: the playhead runs
