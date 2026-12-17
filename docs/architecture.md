@@ -205,6 +205,15 @@ asks the same pure `render_ltc` function for the frame there. When the two clock
 sample or more apart it moves the LTC by whole samples; it never resamples and never changes
 the speed of the music. The callback takes no lock and allocates nothing.
 
+An A–B loop belongs to one track and is held by the engine in that track's samples
+(`Engine::set_loop`). The core goes back from B to A on the sample, inside the callback and
+with no fade; each jump is a new generation, so the LTC starts again at the first frame edge
+after A and MTC, Art-Net and the other LTC slots relocate at once. The callback publishes an
+extra anchor at the jump, so the senders do not wait for the next buffer. A load or the
+switch to the next track ends the loop on the audio side; the engine sends it again when its
+track is loaded again. B is held before the end of the track, a span shorter than a frame is
+refused, and chasing timecode turns the loop off.
+
 A track's timecode is always derived, never stored as text:
 
 ```

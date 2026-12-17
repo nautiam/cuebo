@@ -74,6 +74,16 @@ pub struct TransportState {
     pub position_samples: i64,
     pub sample_rate: u32,
     pub driver: Driver,
+    /// The loop the core applied, A and B in samples of the track, B not included.
+    pub loop_range: Option<(u64, u64)>,
+}
+
+/// A–B on one track, in samples of the track; B is not played.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LoopRange {
+    pub track_id: String,
+    pub start_sample: u64,
+    pub end_sample: u64,
 }
 
 /// Who moves the transport: the app's commands, or timecode coming in.
@@ -301,7 +311,7 @@ impl Watchdog {
 /// What the audio side publishes after every render, read without locks.
 pub(crate) struct Shared {
     pub(crate) map: Arc<TimeMap>,
-    snapshot: SeqCell<7>,
+    snapshot: SeqCell<10>,
 }
 
 /// The transport as the audio side left it, with how many loads and commands it has applied.
@@ -316,7 +326,7 @@ impl Shared {
     fn new() -> Shared {
         Shared {
             map: Arc::default(),
-            snapshot: SeqCell::new([0; 7]),
+            snapshot: SeqCell::new([0; 10]),
         }
     }
 
@@ -331,6 +341,9 @@ impl Shared {
             Status::Playing => 1,
             Status::Paused => 2,
         };
+        let (looping, a, b) = snapshot
+            .loop_span
+            .map_or((0, 0, 0), |(a, b)| (1, a as u64, b as u64));
         self.snapshot.write([
             snapshot.seq,
             status,
@@ -339,11 +352,15 @@ impl Shared {
             snapshot.advances,
             loads,
             commands,
+            looping,
+            a,
+            b,
         ]);
     }
 
     fn read(&self) -> Applied {
-        let [seq, status, position, generation, advances, loads, commands] = self.snapshot.read();
+        let [seq, status, position, generation, advances, loads, commands, looping, a, b] =
+            self.snapshot.read();
         let status = match status {
             1 => Status::Playing,
             2 => Status::Paused,
@@ -356,6 +373,7 @@ impl Shared {
                 position: position as i64,
                 generation,
                 advances,
+                loop_span: (looping == 1).then_some((a as i64, b as i64)),
             },
             loads,
             commands,
@@ -421,6 +439,17 @@ impl Renderer {
         let after = self.core.snapshot();
         if after.advances != before.advances {
             self.loads = self.pending.take().unwrap_or(self.loads);
+        }
+        // A jump inside the buffer: its anchor now, not one callback late.
+        if let Some((frames, a)) = self.core.last_wrap() {
+            let rate = u64::from(self.core.engine_rate().max(1));
+            self.shared.map.publish(Anchor {
+                position: a,
+                at_nanos: heard_at + frames as u64 * 1_000_000_000 / rate,
+                playing: true,
+                generation: after.generation,
+                loads: self.loads,
+            });
         }
         if after.status != before.status || after.advances != before.advances {
             self.record();
@@ -620,6 +649,7 @@ enum Message {
     ChaseSettings(ChaseConfig, ChaseMode),
     CloseTimecodeIn(Sender<()>),
     StopChasing,
+    Loop(Option<LoopRange>),
     Tracks(Vec<TrackSpec>),
     LtcSlots(Vec<Option<LtcSlot>>),
     Loaded {
@@ -694,6 +724,7 @@ impl Engine {
                 position_samples: 0,
                 sample_rate: SILENT_RATE,
                 driver: Driver::App,
+                loop_range: None,
             }),
             status: Mutex::new(status.clone()),
         });
@@ -742,6 +773,12 @@ impl Engine {
 
     pub fn pause(&self, seq: u64) {
         self.send(Message::Pause(seq));
+    }
+
+    /// Loops the track it names whenever that track is current; `None` or a new range ends the
+    /// last one. Refused while chasing.
+    pub fn set_loop(&self, range: Option<LoopRange>) {
+        self.send(Message::Loop(range));
     }
 
     pub fn seek(&self, seq: u64, position_samples: i64) {
@@ -1099,6 +1136,7 @@ struct Control {
     chase: Option<Chase>,
     timecode_in: Option<TimecodeInStatus>,
     driver: Driver,
+    loop_range: Option<LoopRange>,
     /// The show's tracks, from `set_tracks`.
     tracks: Vec<TrackSpec>,
     watch: Watchdog,
@@ -1171,6 +1209,7 @@ impl Control {
             chase: None,
             timecode_in: None,
             driver: Driver::App,
+            loop_range: None,
             tracks: Vec::new(),
             watch: Watchdog::new(epoch),
             ltc_slots: Default::default(),
@@ -1283,6 +1322,9 @@ impl Control {
                     Some(ChaseMode::Chase) => Driver::Chase,
                     _ => Driver::App,
                 };
+                if self.driver == Driver::Chase {
+                    self.end_loop();
+                }
                 self.timecode_in = self.chase.as_ref().map(|_| TimecodeInStatus {
                     state: ChaseState::NoSignal,
                     timecode: None,
@@ -1300,6 +1342,7 @@ impl Control {
                     ChaseMode::Chase => {
                         chase.mode = mode;
                         self.driver = Driver::Chase;
+                        self.end_loop();
                     }
                 }
             }
@@ -1311,6 +1354,12 @@ impl Control {
                 let _ = done.send(());
             }
             Message::StopChasing => self.stop_chasing(),
+            Message::Loop(range) => {
+                if self.driver != Driver::Chase {
+                    self.loop_range = range;
+                    self.send_loop(true);
+                }
+            }
             Message::Tracks(tracks) => self.tracks = tracks,
             Message::LtcSlots(slots) => self.set_ltc_slots(slots),
             Message::Loaded { id, result } => self.loaded(id, result),
@@ -2028,6 +2077,7 @@ impl Control {
         self.views.push_back((self.current, view));
         let seq = self.sent_seq;
         self.send(Command::Load { seq, track });
+        self.send_loop(false);
         // A load clears the next track on the audio side.
         self.nexts.clear();
         if let Some(next) = self.next.as_mut() {
@@ -2463,9 +2513,51 @@ impl Control {
                     offset_frames: spec.offset_frames,
                 }),
             });
+            self.send_loop(false);
         }
         self.feed_senders();
         true
+    }
+
+    // The timecode coming in moves the transport: a loop would fight it.
+    fn end_loop(&mut self) {
+        if self.loop_range.take().is_some() {
+            self.send(Command::Loop(None));
+        }
+    }
+
+    /// The loop for the current track, in engine samples. `clear`: send no loop too, to end one.
+    fn send_loop(&mut self, clear: bool) {
+        let span = self.loop_span(self.view.as_deref());
+        if span.is_some() || clear {
+            self.send(Command::Loop(span));
+        }
+    }
+
+    fn loop_span(&self, view: Option<&View>) -> Option<(i64, i64)> {
+        let (range, view) = (self.loop_range.as_ref()?, view?);
+        let engine = |samples: u64| to_engine(samples as i64, view.rate, self.engine_rate);
+        (range.track_id == view.id).then(|| (engine(range.start_sample), engine(range.end_sample)))
+    }
+
+    /// The span the core applied, in samples of the track: the ends asked for when it applied
+    /// them as they were, so a round trip between rates does not move them.
+    fn loop_range_of(
+        &self,
+        view: Option<&View>,
+        loads: u64,
+        span: Option<(i64, i64)>,
+    ) -> Option<(u64, u64)> {
+        let (a, b) = span?;
+        let ordered = |(x, y): (i64, i64)| (x.min(y), x.max(y));
+        if let Some(range) = &self.loop_range {
+            if self.loop_span(view).map(ordered) == Some((a, b)) {
+                let (start, end) = (range.start_sample, range.end_sample);
+                return Some((start.min(end), start.max(end)));
+            }
+        }
+        let track = |engine: i64| self.to_track(view, loads, engine).max(0) as u64;
+        Some((track(a), track(b)))
     }
 
     fn publish_status(&mut self) {
@@ -2801,6 +2893,7 @@ impl Control {
             position_samples: self.to_track(view, applied.loads, position),
             sample_rate: view.map_or(self.engine_rate, |view| view.rate),
             driver: self.driver,
+            loop_range: self.loop_range_of(view, applied.loads, applied.snapshot.loop_span),
         }
     }
 
@@ -2811,6 +2904,7 @@ impl Control {
                 || last.status != state.status
                 || last.track_id != state.track_id
                 || last.driver != state.driver
+                || last.loop_range != state.loop_range
         });
         let now = Instant::now();
         let due = periodic && state.status == Status::Playing && now >= self.next_report;
