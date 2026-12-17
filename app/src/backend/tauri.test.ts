@@ -368,10 +368,10 @@ const filledByTauri = /^(?:AppHandle|State<|Window|WebviewWindow)/;
 function commands(): Map<string, string[]> {
   const handler = /generate_handler!\[([^\]]*)\]/.exec(source("../../src-tauri/src/lib.rs"));
   const registered = [
-    ...(handler?.[1] ?? "").matchAll(/\b(commands|audio|export|video|meter)::(\w+)/g),
+    ...(handler?.[1] ?? "").matchAll(/\b(commands|audio|export|video|meter|menu)::(\w+)/g),
   ].map(([, module, name]) => `${module}::${name}`);
   const found = new Map<string, string[]>();
-  for (const module of ["commands", "audio", "export", "video", "meter"]) {
+  for (const module of ["commands", "audio", "export", "video", "meter", "menu"]) {
     const rust = source(`../../src-tauri/src/${module}.rs`);
     for (const [, name, params] of rust.matchAll(/pub (?:async )?fn (\w+)\(([^)]*)\)/g)) {
       if (!registered.includes(`${module}::${name}`)) continue;
@@ -406,6 +406,7 @@ test("every new command is called with the argument names the shell expects", ()
   expect(sent.get("osc_set_events")).toEqual(["events", "trackId"]);
   expect(sent.get("engine_set_loop")).toEqual(["range"]);
   expect(sent.get("meter_watch")).toEqual(["on"]);
+  expect(sent.get("menu_set_accelerators")).toEqual(["items"]);
   for (const name of [
     "audio_devices",
     "midi_ports",

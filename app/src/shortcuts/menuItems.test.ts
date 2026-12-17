@@ -4,7 +4,7 @@ import { expect, test } from "vitest";
 import en from "../i18n/en.json";
 import { SLOTS } from "./bindings";
 import { DEFAULT_KEYMAP } from "./keymap";
-import { MENU_ACTIONS } from "./useShortcuts";
+import { MENU_ACTIONS, menuAccelerator, menuKeys } from "./useShortcuts";
 
 const MENU_RS = readFileSync(resolve(process.cwd(), "src-tauri/src/menu.rs"), "utf8");
 
@@ -51,4 +51,31 @@ test("a menu item shows its action's key, unless Settings can change that key", 
     expect(item?.[2], id).toBe(keys[0]?.replace("Mod+", "CmdOrCtrl+"));
   }
   expect(reassignable.has("toggleLineUp")).toBe(true);
+});
+
+test("a keymap combination becomes the shell's menu key, or none", () => {
+  expect(menuAccelerator("Mod+L")).toBe("CmdOrCtrl+L");
+  expect(menuAccelerator("Mod+Shift+I")).toBe("CmdOrCtrl+Shift+I");
+  expect(menuAccelerator("Mod+Alt+P")).toBe("CmdOrCtrl+Alt+P");
+  expect(menuAccelerator("Shift+V")).toBe("Shift+V");
+  expect(menuAccelerator("7")).toBe("7");
+  expect(menuAccelerator("F12")).toBe("F12");
+  expect(menuAccelerator("ArrowLeft")).toBe("ArrowLeft");
+  for (const none of [undefined, "", ",", "<", "Mod+<", "Space", "Ctrl+Y", "F13", "Escape", "é"]) {
+    expect(menuAccelerator(none), String(none)).toBeNull();
+  }
+});
+
+test("every menu key the stock keymap gives is one the shell's menu shows", () => {
+  const keys = Object.fromEntries(
+    menuKeys(DEFAULT_KEYMAP).map((item) => [item.id, item.accelerator]),
+  );
+  expect(keys).toMatchObject({
+    importCues: "CmdOrCtrl+Shift+I",
+    exportCues: "CmdOrCtrl+Shift+E",
+    toggleLineUp: "CmdOrCtrl+L",
+    toggleVideoWindow: null,
+    editAllTracks: null,
+  });
+  expect(Object.keys(keys).sort()).toEqual(Object.keys(MENU_ACTIONS).sort());
 });
