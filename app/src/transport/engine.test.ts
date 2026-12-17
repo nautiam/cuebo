@@ -1,5 +1,12 @@
 import { beforeEach, expect, test } from "vitest";
-import type { AudioPort, EngineStatus, EngineTrack, EngineTransportState } from "../backend/port";
+import {
+  type AudioPort,
+  DEFAULT_SETTINGS,
+  type EngineStatus,
+  type EngineTrack,
+  type EngineTransportState,
+} from "../backend/port";
+import { useSettings } from "../settings/store";
 import { createEngineTransport } from "./engine";
 import { useEngineStatus } from "./engineStatus";
 import type { LoadedTrack } from "./port";
@@ -102,6 +109,7 @@ function playing(fake: ReturnType<typeof setup>, positionSamples?: number) {
 
 beforeEach(() => {
   useEngineStatus.setState({ status: null });
+  useSettings.setState({ settings: structuredClone(DEFAULT_SETTINGS) });
 });
 
 test("the channels the file keeps LTC on go to the engine with the track", () => {
@@ -660,4 +668,34 @@ test("a chase event of an unknown track leaves the shown track but applies the d
   fake.emit({ status: "playing", positionSamples: 90000, driver: "chase" });
   fake.emit({ trackId: "zzz", status: "stopped", positionSamples: 0, driver: "app" });
   expect(fake.transport.getState()).toMatchObject({ trackId: "a", driver: "app" });
+});
+
+const savedMode = () => useSettings.getState().settings.timecodeIn.mode;
+
+const chasing = () => {
+  const settings = structuredClone(DEFAULT_SETTINGS);
+  settings.timecodeIn = { ...settings.timecodeIn, source: "artnet", mode: "chase" };
+  useSettings.setState({ settings });
+  const fake = setup();
+  fake.emit({ status: "playing", positionSamples: 100, driver: "chase" });
+  return fake;
+};
+
+test.each([
+  ["play", (fake: ReturnType<typeof setup>) => fake.transport.play()],
+  ["pause", (fake: ReturnType<typeof setup>) => fake.transport.pause()],
+  ["seek", (fake: ReturnType<typeof setup>) => fake.transport.seek(5000)],
+  ["stop chasing", (fake: ReturnType<typeof setup>) => fake.transport.stopChasing()],
+])("%s while chasing saves Follow, so a later save does not chase again", (_, press) => {
+  const fake = chasing();
+  press(fake);
+  expect(savedMode()).toBe("follow");
+});
+
+test("the transport does not touch a Follow setting", () => {
+  const fake = setup();
+  const settings = useSettings.getState().settings;
+  fake.transport.pause();
+  fake.transport.stopChasing();
+  expect(useSettings.getState().settings).toBe(settings);
 });

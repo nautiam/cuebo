@@ -407,7 +407,8 @@ chính Cuebo gửi mà quay lại thì bị bỏ qua.
 
 Art-Net dùng cổng UDP 6454 và Cuebo không dùng chung cổng. Nếu chương trình khác trên
 cùng máy đã giữ cổng (ví dụ phần mềm onPC của một bàn), nhóm này báo *Cổng 6454 đang bận*.
-Hãy đóng chương trình kia, hoặc nghe từ máy khác.
+Hãy đóng chương trình kia, hoặc nghe từ máy khác. Muốn thử mở lại cổng, hãy đổi một cài
+đặt bất kỳ của nhóm, ví dụ **Nguồn** sang **Tắt** rồi chọn lại.
 
 ### Follow và Chase
 
@@ -432,7 +433,8 @@ Cuebo chỉ chạy theo trên track đang chọn và không tự đổi track. K
 track khác, nhóm này ghi *Timecode vào thuộc track …* và Cuebo đứng chờ.
 
 Khi đang Chase, nút **Phát** và phím Space đổi thành **Thôi chạy theo**. Bấm vào thì
-Cuebo về **Follow**, nhạc dừng, và sau đó Phát lại dùng như thường. Thanh dưới cùng ghi
+Cuebo về **Follow**, và **Chế độ** trong Cài đặt cũng chuyển sang **Follow**; nhạc dừng, và
+sau đó Phát lại dùng như thường. Muốn chạy theo lại thì chọn **Chase**. Thanh dưới cùng ghi
 **Đang chạy theo** trong lúc chạy theo.
 
 Timecode Cuebo gửi ra (LTC, MTC, Art-Net) vẫn được tạo từ vị trí của chính Cuebo, nên bàn ở

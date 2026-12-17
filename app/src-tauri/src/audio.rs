@@ -35,6 +35,8 @@ pub trait EngineControl: Send + Sync {
     fn set_return_to_start(&self, seq: u64, enabled: bool);
     fn set_next(&self, next: Option<TrackSpec>, end: EndAction);
     fn set_timecode_in(&self, setup: Option<ChaseSetup>);
+    fn set_chase(&self, config: ChaseConfig, mode: ChaseMode);
+    fn close_timecode_in(&self);
     fn stop_chasing(&self);
     fn set_tracks(&self, tracks: Vec<TrackSpec>);
 }
@@ -84,6 +86,12 @@ impl EngineControl for Engine {
     }
     fn set_timecode_in(&self, setup: Option<ChaseSetup>) {
         Engine::set_timecode_in(self, setup);
+    }
+    fn set_chase(&self, config: ChaseConfig, mode: ChaseMode) {
+        Engine::set_chase(self, config, mode);
+    }
+    fn close_timecode_in(&self) {
+        Engine::close_timecode_in(self);
     }
     fn stop_chasing(&self) {
         Engine::stop_chasing(self);
@@ -476,6 +484,11 @@ fn chase_setup(host: &AudioHost, input: &TimecodeIn, loops_back: bool) -> Option
         (host.open_input)(input)
     };
     let source = source.unwrap_or_else(|problem| Box::new(Unopened(problem)));
+    let (config, mode) = chase_of(input);
+    Some((source, config, mode))
+}
+
+fn chase_of(input: &TimecodeIn) -> (ChaseConfig, ChaseMode) {
     let config = ChaseConfig {
         freewheel_frames: input.freewheel_frames,
         offset_frames: input.offset_frames,
@@ -484,7 +497,12 @@ fn chase_setup(host: &AudioHost, input: &TimecodeIn, loops_back: bool) -> Option
         InMode::Follow => ChaseMode::Follow,
         InMode::Chase => ChaseMode::Chase,
     };
-    Some((source, config, mode))
+    (config, mode)
+}
+
+/// What opens the source; the rest is changed on the open one.
+fn same_source((a, a_loops): &(TimecodeIn, bool), (b, b_loops): &(TimecodeIn, bool)) -> bool {
+    (a.source, &a.ltc, &a.mtc, &a.artnet, a_loops) == (b.source, &b.ltc, &b.mtc, &b.artnet, b_loops)
 }
 
 /// The engine, the settings applied to it, and what the shell adds to its status.
@@ -692,15 +710,30 @@ pub fn apply(host: &AudioHost, before: Option<&Settings>, after: &Settings) {
         engine.set_artnet(artnet);
         host.set_artnet_problem(problem);
     }
+    // Only a change of this section touches the input: a retry of an unopened one would chase
+    // again from a saved Chase the user has since stopped.
     let input = timecode_in_of(after);
+    let was = before.map(timecode_in_of);
+    if was.as_ref() == Some(&input) {
+        return;
+    }
     let unopened = status.timecode_in.as_ref().is_some_and(|input| {
         matches!(
             input.problem,
             Some(InProblem::InputDevice | InProblem::PortInUse)
         )
     });
-    if before.map(timecode_in_of) != Some(input.clone()) || unopened {
-        engine.set_timecode_in(chase_setup(host, &input.0, input.1));
+    match was {
+        Some(was) if !unopened && same_source(&was, &input) => {
+            let (config, mode) = chase_of(&input.0);
+            engine.set_chase(config, mode);
+        }
+        Some(_) => {
+            // The old source holds the port the new one may need.
+            engine.close_timecode_in();
+            engine.set_timecode_in(chase_setup(host, &input.0, input.1));
+        }
+        None => engine.set_timecode_in(chase_setup(host, &input.0, input.1)),
     }
 }
 
@@ -864,6 +897,9 @@ mod tests {
         artnet: Mutex<Vec<ArtnetConfig>>,
         nexts: Mutex<Vec<(Option<TrackSpec>, EndAction)>>,
         inputs: Mutex<Inputs>,
+        /// The open source, kept as the engine keeps it.
+        held: Mutex<Option<Box<dyn TimecodeSource>>>,
+        chases: Mutex<Vec<(ChaseConfig, ChaseMode)>>,
         tracks: Mutex<Vec<Vec<TrackSpec>>>,
     }
 
@@ -931,8 +967,22 @@ mod tests {
         }
         fn set_timecode_in(&self, setup: Option<ChaseSetup>) {
             self.call("set_timecode_in");
-            lock(&self.inputs)
-                .push(setup.map(|(source, config, mode)| (source.problem(), config, mode)));
+            let (record, source) = match setup {
+                Some((source, config, mode)) => {
+                    (Some((source.problem(), config, mode)), Some(source))
+                }
+                None => (None, None),
+            };
+            lock(&self.inputs).push(record);
+            *lock(&self.held) = source;
+        }
+        fn set_chase(&self, config: ChaseConfig, mode: ChaseMode) {
+            self.call("set_chase");
+            lock(&self.chases).push((config, mode));
+        }
+        fn close_timecode_in(&self) {
+            self.call("close_timecode_in");
+            *lock(&self.held) = None;
         }
         fn stop_chasing(&self) {
             self.call("stop_chasing");
@@ -1436,12 +1486,7 @@ mod tests {
         assert_eq!(*lock(&opened), [InSource::Artnet]);
     }
 
-    #[test]
-    fn an_input_that_cannot_open_reports_why_and_opens_again_on_save() {
-        let (mut host, fake) = host();
-        let opened = opening(&mut host, Err(InputProblem::PortInUse));
-        let follow = with_input(|input| input.source = InSource::Artnet);
-        host.apply_initial(follow.clone());
+    fn port_in_use(fake: &Fake) {
         *lock(&fake.status) = Some(EngineStatus {
             timecode_in: Some(TimecodeInStatus {
                 state: ChaseState::NoSignal,
@@ -1450,7 +1495,23 @@ mod tests {
             }),
             ..fake.status()
         });
+    }
+
+    #[test]
+    fn an_input_that_cannot_open_is_tried_again_when_its_settings_change() {
+        let (mut host, fake) = host();
+        let opened = opening(&mut host, Err(InputProblem::PortInUse));
+        let follow = with_input(|input| input.source = InSource::Artnet);
+        host.apply_initial(follow.clone());
+        port_in_use(&fake);
         host.apply_saved(&follow);
+        assert_eq!(lock(&opened).len(), 1, "the same settings open nothing");
+
+        let chase = with_input(|input| {
+            input.source = InSource::Artnet;
+            input.mode = InMode::Chase;
+        });
+        host.apply_saved(&chase);
         let inputs: Inputs = lock(&fake.inputs).clone();
         let config = ChaseConfig {
             freewheel_frames: 10,
@@ -1460,10 +1521,103 @@ mod tests {
             inputs,
             [
                 Some((Some(InputProblem::PortInUse), config, ChaseMode::Follow)),
-                Some((Some(InputProblem::PortInUse), config, ChaseMode::Follow)),
+                Some((Some(InputProblem::PortInUse), config, ChaseMode::Chase)),
             ]
         );
         assert_eq!(lock(&opened).len(), 2);
+    }
+
+    #[test]
+    fn a_lost_input_is_not_set_chasing_again_by_another_save() {
+        let (mut host, fake) = host();
+        opening(&mut host, Err(InputProblem::PortInUse));
+        let chase = with_input(|input| {
+            input.source = InSource::Artnet;
+            input.mode = InMode::Chase;
+        });
+        host.apply_initial(chase.clone());
+        port_in_use(&fake);
+        // Play while chasing stops it in the engine.
+        fake.stop_chasing();
+        let mut louder = chase;
+        louder.audio_output.volume_db = -3.0;
+        let before = fake.calls().len();
+        host.apply_saved(&louder);
+        let after = fake.calls()[before..].to_vec();
+        assert!(
+            after
+                .iter()
+                .all(|call| !call.contains("timecode_in") && call != "set_chase"),
+            "{after:?}"
+        );
+    }
+
+    struct Port(Arc<std::sync::atomic::AtomicBool>);
+
+    impl TimecodeSource for Port {
+        fn poll(&mut self, _: &mut Vec<TimecodeSample>) {}
+        fn problem(&self) -> Option<InputProblem> {
+            None
+        }
+    }
+
+    impl Drop for Port {
+        fn drop(&mut self) {
+            self.0.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    /// Opens like an Art-Net socket: one at a time on the port.
+    fn exclusive(host: &mut AudioHost) -> Arc<Mutex<Vec<InSource>>> {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let bound = Arc::new(AtomicBool::new(false));
+        let opened = Arc::new(Mutex::new(Vec::new()));
+        let record = opened.clone();
+        host.open_input = Box::new(move |input: &TimecodeIn| {
+            lock(&record).push(input.source);
+            bound
+                .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                .map(|_| Box::new(Port(bound.clone())) as Box<dyn TimecodeSource>)
+                .map_err(|_| InputProblem::PortInUse)
+        });
+        opened
+    }
+
+    #[test]
+    fn a_new_source_opens_after_the_old_one_is_closed() {
+        let (mut host, fake) = host();
+        let opened = exclusive(&mut host);
+        host.apply_initial(with_input(|input| input.source = InSource::Artnet));
+        host.apply_saved(&with_input(|input| {
+            input.source = InSource::Artnet;
+            input.artnet.interface = Some("eth1".into());
+        }));
+        let inputs: Inputs = lock(&fake.inputs).clone();
+        let problems: Vec<_> = inputs
+            .iter()
+            .map(|input| input.as_ref().unwrap().0)
+            .collect();
+        assert_eq!(problems, [None, None]);
+        assert_eq!(lock(&opened).len(), 2);
+    }
+
+    #[test]
+    fn a_new_mode_or_config_keeps_the_input_open() {
+        let (mut host, fake) = host();
+        let opened = exclusive(&mut host);
+        host.apply_initial(with_input(|input| input.source = InSource::Artnet));
+        host.apply_saved(&with_input(|input| {
+            input.source = InSource::Artnet;
+            input.mode = InMode::Chase;
+            input.offset_frames = 5;
+        }));
+        assert_eq!(lock(&opened).len(), 1);
+        let config = ChaseConfig {
+            freewheel_frames: 10,
+            offset_frames: 5,
+        };
+        assert_eq!(*lock(&fake.chases), [(config, ChaseMode::Chase)]);
+        assert_eq!(lock(&fake.inputs).len(), 1);
     }
 
     #[test]

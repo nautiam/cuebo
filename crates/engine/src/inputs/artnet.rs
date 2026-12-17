@@ -18,6 +18,7 @@ use crate::outputs::artnet::own_senders;
 const BUFFER: usize = 1024;
 /// How long a read waits, so dropping the source stops the thread soon.
 const WAIT: Duration = Duration::from_millis(50);
+const ERROR_PAUSE: Duration = Duration::from_millis(1);
 
 /// Which packets count.
 #[derive(Clone, Debug)]
@@ -75,9 +76,15 @@ fn read(socket: UdpSocket, filter: Filter, samples: SyncSender<TimecodeSample>, 
     while !stop.load(Ordering::Relaxed) {
         let (length, from) = match socket.recv_from(&mut buffer) {
             Ok(received) => received,
-            // Timeouts, and on Windows a packet larger than the buffer; elsewhere it is cut
-            // short and fails the checks below.
-            Err(_) => continue,
+            Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                continue
+            }
+            // On Windows a packet larger than the buffer (elsewhere it is cut short and fails
+            // the checks below), or an error that repeats at once: a pause keeps it off a core.
+            Err(_) => {
+                std::thread::sleep(ERROR_PAUSE);
+                continue;
+            }
         };
         let now = Instant::now();
         if !filter.accepts_source(from) {

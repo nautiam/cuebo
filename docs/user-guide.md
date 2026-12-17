@@ -422,6 +422,8 @@ Art-Net that Cuebo itself sends is ignored when it comes back in.
 Art-Net uses UDP port 6454, and Cuebo does not share it. If another program on the
 same computer already holds the port (a console's onPC software, for example), the group
 says *Port 6454 is in use*. Close the other program, or listen from another computer.
+To try the port again, change any setting of the group, for example **Source** to **Off**
+and back.
 
 ### Follow and Chase
 
@@ -450,8 +452,8 @@ the incoming timecode belongs to another track, the group says *Incoming timecod
 to track …* and Cuebo waits.
 
 While Chase is on, the **Play** button and Space read **Stop chasing**. Pressing
-them takes Cuebo back to **Follow**; the music stops, and Play works as usual again after
-that. The bottom bar says **Chasing** while it follows.
+them takes Cuebo back to **Follow**, and **Mode** in the settings turns to **Follow** too;
+the music stops, and Play works as usual again after that. Choose **Chase** to chase again. The bottom bar says **Chasing** while it follows.
 
 The timecode Cuebo sends out (LTC, MTC, Art-Net) goes on being made from Cuebo's own
 position, so a console downstream sees a steady clock even when the source wobbles. This

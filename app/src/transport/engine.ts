@@ -6,6 +6,7 @@ import type {
   EngineTransportState,
   TransportDriver,
 } from "../backend/port";
+import { updateSection, useSettings } from "../settings/store";
 import { useEngineStatus } from "./engineStatus";
 import { type LoadedTrack, MAX_PROMISED_TRACKS, type Transport, type TransportState } from "./port";
 
@@ -24,6 +25,13 @@ const engineTrack = (track: LoadedTrack): EngineTrack => ({
   offsetFrames: track.offsetFrames,
   ltcChannels: track.ltcChannels,
 });
+
+// The engine stops chasing by itself; the setting follows, so a later save does not chase again.
+const saveFollow = () => {
+  if (useSettings.getState().settings.timecodeIn.mode === "chase") {
+    void updateSection("timecodeIn", { mode: "follow" });
+  }
+};
 
 const sameTrack = (a: EngineTrack | null, b: EngineTrack | null) =>
   a === b || (a !== null && b !== null && JSON.stringify(a) === JSON.stringify(b));
@@ -186,6 +194,11 @@ export function createEngineTransport(
     set({ positionSamples: guess() });
   };
 
+  const stopChasing = () => {
+    audio.stopChasing();
+    saveFollow();
+  };
+
   return {
     getState: () => state,
     subscribe(listener) {
@@ -223,7 +236,7 @@ export function createEngineTransport(
     },
     play() {
       if (state.driver === "chase") {
-        audio.stopChasing();
+        stopChasing();
         return;
       }
       if (!track || track.frames === 0) return;
@@ -236,7 +249,7 @@ export function createEngineTransport(
     },
     pause() {
       if (state.driver === "chase") {
-        audio.stopChasing();
+        stopChasing();
         return;
       }
       if (state.status === "starting") {
@@ -258,6 +271,7 @@ export function createEngineTransport(
     },
     seek(positionSamples) {
       if (Number.isNaN(positionSamples)) return;
+      if (state.driver === "chase") saveFollow();
       const position = Math.min(Math.max(Math.round(positionSamples), first()), last());
       startedFrom = position;
       holdAt = state.status === "playing" || state.status === "starting" ? position : null;
@@ -269,9 +283,7 @@ export function createEngineTransport(
       returnToStart = enabled;
       audio.setReturnToStart(nextSeq(), enabled);
     },
-    stopChasing() {
-      audio.stopChasing();
-    },
+    stopChasing,
     tick,
     dispose() {
       stopTransport();
