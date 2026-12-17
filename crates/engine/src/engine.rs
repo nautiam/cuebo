@@ -18,7 +18,7 @@ use timecode::ltc::dbfs_to_amplitude;
 use timecode::FrameRate;
 
 use crate::chase::{ChaseConfig, ChaseState, Chaser, InputProblem, TimecodeSample, TimecodeSource};
-use crate::core::{Command, Core, EndAction, LoadedTrack, Snapshot, Status};
+use crate::core::{fit_loop, Command, Core, EndAction, LoadedTrack, Snapshot, Status};
 use crate::ltc_out::{ltc_out, LtcCommand, LtcControl, LtcFeed, LtcNext, LtcRenderer, LtcTrack};
 use crate::media::{load_media, Media, MediaError, MediaInfo};
 use crate::outputs::artnet::{self, ArtnetConfig, PacketSink};
@@ -415,6 +415,10 @@ impl Renderer {
                 }
                 _ => {}
             }
+            // Meant for the track before a switch the control side has not seen yet.
+            if matches!(command, Command::Loop { loads, .. } if loads != self.loads) {
+                continue;
+            }
             let transport = !matches!(command, Command::Routing(_) | Command::Gains { .. });
             // Room is kept for every track sent, so no track is freed here.
             for old in self.core.apply(command).into_iter().flatten() {
@@ -425,6 +429,8 @@ impl Renderer {
             }
         }
         let before = self.core.snapshot();
+        let map = &self.shared.map;
+        map.set_loop_end(self.loads, before.loop_span.map(|(_, b)| b));
         self.shared.map.publish(Anchor {
             position: before.position,
             at_nanos: heard_at,
@@ -439,15 +445,16 @@ impl Renderer {
         let after = self.core.snapshot();
         if after.advances != before.advances {
             self.loads = self.pending.take().unwrap_or(self.loads);
+            self.shared.map.set_loop_end(self.loads, None);
         }
-        // A jump inside the buffer: its anchor now, not one callback late.
-        if let Some((frames, a)) = self.core.last_wrap() {
-            let rate = u64::from(self.core.engine_rate().max(1));
+        // Each jump inside the buffer has its anchor, read by its time (`TimeMap::read_at`).
+        let rate = u64::from(self.core.engine_rate().max(1));
+        for wrap in self.core.wraps() {
             self.shared.map.publish(Anchor {
-                position: a,
-                at_nanos: heard_at + frames as u64 * 1_000_000_000 / rate,
+                position: wrap.position,
+                at_nanos: heard_at + wrap.frames as u64 * 1_000_000_000 / rate,
                 playing: true,
-                generation: after.generation,
+                generation: wrap.generation,
                 loads: self.loads,
             });
         }
@@ -2410,6 +2417,8 @@ impl Control {
         let stale = self.nexts.iter().any(|later| later.number > number);
         self.nexts.clear();
         self.current = number;
+        // The next track does not loop, even one with the same id.
+        self.loop_range = None;
         let next = self.next.take();
         // A newer timing for the same music came too late for the audio side; it applies now.
         let mut retimed = None;
@@ -2522,22 +2531,50 @@ impl Control {
     // The timecode coming in moves the transport: a loop would fight it.
     fn end_loop(&mut self) {
         if self.loop_range.take().is_some() {
-            self.send(Command::Loop(None));
+            let loads = self.current;
+            self.send(Command::Loop { loads, span: None });
         }
     }
 
     /// The loop for the current track, in engine samples. `clear`: send no loop too, to end one.
+    /// A range the track cannot loop is forgotten, so a new timing never turns it on again.
     fn send_loop(&mut self, clear: bool) {
-        let span = self.loop_span(self.view.as_deref());
-        if span.is_some() || clear {
-            self.send(Command::Loop(span));
+        let view = self.view.clone();
+        let span = self.loop_span(view.as_deref());
+        let ours = self
+            .loop_range
+            .as_ref()
+            .zip(view.as_deref())
+            .is_some_and(|(range, view)| range.track_id == view.id);
+        if ours && span.is_none() {
+            self.loop_range = None;
+        }
+        if span.is_some() || clear || ours {
+            let loads = self.current;
+            self.send(Command::Loop { loads, span });
         }
     }
 
-    fn loop_span(&self, view: Option<&View>) -> Option<(i64, i64)> {
+    /// The ends asked for, in engine samples and in order, if they are for `view`'s track.
+    fn asked_span(&self, view: Option<&View>) -> Option<(i64, i64)> {
         let (range, view) = (self.loop_range.as_ref()?, view?);
-        let engine = |samples: u64| to_engine(samples as i64, view.rate, self.engine_rate);
-        (range.track_id == view.id).then(|| (engine(range.start_sample), engine(range.end_sample)))
+        if range.track_id != view.id {
+            return None;
+        }
+        let engine = |samples: u64| {
+            i64::try_from(samples)
+                .ok()
+                .map(|samples| to_engine(samples, view.rate, self.engine_rate))
+        };
+        let (a, b) = (engine(range.start_sample)?, engine(range.end_sample)?);
+        Some((a.min(b), a.max(b)))
+    }
+
+    /// What the core will apply: the same fitting, done here to know a refusal.
+    fn loop_span(&self, view: Option<&View>) -> Option<(i64, i64)> {
+        let (a, b) = self.asked_span(view)?;
+        let rate = self.spec.as_ref()?.rate;
+        fit_loop(a, b, view?.frames.0, self.engine_rate, rate)
     }
 
     /// The span the core applied, in samples of the track: the ends asked for when it applied
@@ -2549,9 +2586,8 @@ impl Control {
         span: Option<(i64, i64)>,
     ) -> Option<(u64, u64)> {
         let (a, b) = span?;
-        let ordered = |(x, y): (i64, i64)| (x.min(y), x.max(y));
         if let Some(range) = &self.loop_range {
-            if self.loop_span(view).map(ordered) == Some((a, b)) {
+            if self.asked_span(view) == Some((a, b)) {
                 let (start, end) = (range.start_sample, range.end_sample);
                 return Some((start.min(end), start.max(end)));
             }
@@ -2957,6 +2993,54 @@ fn next_report(due: Instant, now: Instant) -> Instant {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn music(id: &str, frames: usize) -> Arc<LoadedTrack> {
+        Arc::new(LoadedTrack {
+            id: id.into(),
+            media: Some(Arc::new(Media {
+                sample_rate: 48_000,
+                left: vec![0.1; frames].into_boxed_slice(),
+                right: vec![0.1; frames].into_boxed_slice(),
+            })),
+            frames: frames as i64,
+            pre_roll: 0,
+            rate: FrameRate::F25,
+            offset_frames: 0,
+        })
+    }
+
+    #[test]
+    fn a_loop_sent_for_the_track_before_a_switch_is_dropped() {
+        let (mut link, mut renderer) = Link::new(48_000, 2);
+        let mut out = vec![0.0; 2 * 512];
+        let push = |link: &mut Link, command| assert!(link.commands.try_push(command).is_ok());
+        push(
+            &mut link,
+            Command::Load {
+                seq: 1,
+                track: Some(music("x", 4_800)),
+            },
+        );
+        push(
+            &mut link,
+            Command::Next {
+                track: Some(music("y", 48_000)),
+                end: EndAction::PlayNext,
+            },
+        );
+        push(&mut link, Command::Play { seq: 2 });
+        while renderer.core.snapshot().advances == 0 {
+            renderer.render(&mut out, 0);
+        }
+        // Track x was number 1, y is number 2.
+        let span = Some((9_600, 19_200));
+        push(&mut link, Command::Loop { loads: 1, span });
+        renderer.render(&mut out, 0);
+        assert_eq!(renderer.core.snapshot().loop_span, None);
+        push(&mut link, Command::Loop { loads: 2, span });
+        renderer.render(&mut out, 0);
+        assert_eq!(renderer.core.snapshot().loop_span, span);
+    }
 
     fn mtc(enabled: bool, port: Option<&str>, offset_frames: i32) -> MtcConfig {
         MtcConfig {
