@@ -1,7 +1,10 @@
 import type { CSSProperties, KeyboardEvent, PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { useDocument } from "../document/store";
 import { updateSection, useSettings } from "../settings/store";
 import { trackPointer } from "../timeline/hooks";
+import { shownSlot, VideoView } from "../video/VideoView";
+import { VideoWindowButton } from "../video/VideoWindowButton";
 import { Breakdown } from "./Breakdown";
 import { NextCue } from "./NextCue";
 import { TrackDetails } from "./TrackDetails";
@@ -9,6 +12,19 @@ import { TrackDetails } from "./TrackDetails";
 export function LowerPanel() {
   const countdown = useSettings((state) => state.settings.cues.countdown);
   const breakdown = useSettings((state) => state.settings.layout.breakdown);
+  const track = useDocument((state) =>
+    state.document.tracks.find((one) => one.id === state.selectedTrackId),
+  );
+  const slot = shownSlot(track);
+  if (track && slot) {
+    return (
+      <div className="lower-panel video-area" data-testid="video-area">
+        <VideoView trackId={track.id} slot={slot} />
+        <VideoWindowButton />
+        {countdown ? <NextCue strip /> : null}
+      </div>
+    );
+  }
   return (
     <div className="lower-panel">
       {countdown ? <NextCue /> : null}

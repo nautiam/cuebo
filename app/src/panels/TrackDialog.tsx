@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { EndOfTrack, FrameRate, Track } from "../backend/port";
+import type { EndOfTrack, FrameRate, ProjectDocument, Track, VideoSlot } from "../backend/port";
 import { Modal } from "../components/Modal";
 import { TRACK_COLORS } from "../document/defaults";
 import { parsePreRoll } from "../document/model";
@@ -11,6 +11,7 @@ import { forgetMedia } from "../project/mediaCache";
 import { useSession } from "../project/session";
 import { useServices } from "../services";
 import { useSettings } from "../settings/store";
+import { editsLocked, useShowMode } from "../show/showMode";
 import { rateOptionLabel } from "../timecode/labels";
 import {
   FRAME_RATES,
@@ -22,6 +23,9 @@ import {
 } from "../timecode/timecode";
 import "./tracks.css";
 import { useUi } from "./ui";
+import { parseVideoOffset, type VideoDraft, VideoSlotRow, videoDraft } from "./VideoSlotRow";
+
+const VIDEO_SLOTS: readonly VideoSlot[] = ["aux1", "aux2"];
 
 function offsetFrames(text: string, rate: FrameRate): Result<number> {
   const parsed = parseTimecode(text, rate);
@@ -63,6 +67,11 @@ function TrackForm({ track }: { track: Track | undefined }) {
   );
   const [endOfTrack, setEndOfTrack] = useState<EndOfTrack | null>(track?.endOfTrack ?? null);
   const settingsEnd = useSettings((state) => state.settings.tracks.endOfTrack ?? "stop");
+  const [videos, setVideos] = useState<Record<VideoSlot, VideoDraft>>({
+    aux1: videoDraft(track?.media.aux1 ?? null),
+    aux2: videoDraft(track?.media.aux2 ?? null),
+  });
+  const locked = useShowMode((state) => state.on);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [hasLtc, setHasLtc] = useState(false);
 
@@ -84,11 +93,39 @@ function TrackForm({ track }: { track: Track | undefined }) {
     if (picked) setMediaPath(picked);
   };
 
-  const valid = offset.ok && preRoll !== null;
+  const videosValid = VIDEO_SLOTS.every(
+    (slot) => parseVideoOffset(videos[slot].offsetText) !== null,
+  );
+  const valid = offset.ok && preRoll !== null && videosValid;
+
+  // Each video slot as the dialog holds it; a slot left as it was is not touched.
+  const applyVideos = (document: ProjectDocument, id: string): ProjectDocument => {
+    let next = document;
+    for (const slot of VIDEO_SLOTS) {
+      const draft = videos[slot];
+      const old = next.tracks.find((one) => one.id === id)?.media[slot] ?? null;
+      next = ops.setVideoSlot(next, id, slot, draft.path);
+      if (draft.path === null) continue;
+      const seconds = parseVideoOffset(draft.offsetText) ?? 0;
+      if (seconds !== (old?.offsetSeconds ?? 0)) next = ops.setVideoOffset(next, id, slot, seconds);
+      if (draft.hidden !== (old?.hidden ?? false)) {
+        next = ops.setVideoHidden(next, id, slot, draft.hidden);
+      }
+    }
+    return next;
+  };
+  const trustVideos = () => {
+    for (const slot of VIDEO_SLOTS) {
+      const { path, picked } = videos[slot];
+      if (path && picked) useSession.getState().trustPath(path);
+    }
+  };
 
   // Hands back the edited track's id, or null when a field holds a refused value.
   const apply = (): string | null => {
-    if (!offset.ok || preRoll === null) return null;
+    if (!offset.ok || preRoll === null || !videosValid) return null;
+    // The store refuses the edit in Show Mode; then no picked path may be trusted either.
+    if (editsLocked()) return null;
     const timing = { frameRate, offsetFrames: offset.value, preRollSeconds: preRoll };
     const store = useDocument.getState();
     if (!track) {
@@ -100,8 +137,9 @@ function TrackForm({ track }: { track: Track | undefined }) {
         );
         const id = added.tracks.at(-1)?.id ?? "";
         const timed = ops.setTrackTiming(ops.setTrackColor(added, id, color), id, timing);
-        return ops.setTrackEndOfTrack(timed, id, endOfTrack);
+        return applyVideos(ops.setTrackEndOfTrack(timed, id, endOfTrack), id);
       });
+      trustVideos();
       const added = useDocument.getState().document.tracks.at(-1);
       if (added) useDocument.getState().selectTrack(added.id);
       return added?.id ?? null;
@@ -124,8 +162,9 @@ function TrackForm({ track }: { track: Track | undefined }) {
       if (endOfTrack !== (track.endOfTrack ?? null)) {
         next = ops.setTrackEndOfTrack(next, id, endOfTrack);
       }
-      return next;
+      return applyVideos(next, id);
     });
+    trustVideos();
     if (mediaChanged && mediaPath) {
       forgetMedia(mediaPath);
       useSession.getState().trustPath(mediaPath);
@@ -268,6 +307,16 @@ function TrackForm({ track }: { track: Track | undefined }) {
           </button>
         </div>
       </div>
+
+      {VIDEO_SLOTS.map((slot, index) => (
+        <VideoSlotRow
+          key={slot}
+          n={index === 0 ? 1 : 2}
+          draft={videos[slot]}
+          disabled={locked}
+          onChange={(next) => setVideos((all) => ({ ...all, [slot]: next }))}
+        />
+      ))}
 
       <fieldset className="swatches">
         <legend>{t("trackDialog.colour")}</legend>

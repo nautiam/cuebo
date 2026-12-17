@@ -362,11 +362,11 @@ const filledByTauri = /^(?:AppHandle|State<|Window|WebviewWindow)/;
 // What the shell takes: each registered command's parameters, minus the ones Tauri fills in.
 function commands(): Map<string, string[]> {
   const handler = /generate_handler!\[([^\]]*)\]/.exec(source("../../src-tauri/src/lib.rs"));
-  const registered = [...(handler?.[1] ?? "").matchAll(/\b(commands|audio|export)::(\w+)/g)].map(
-    ([, module, name]) => `${module}::${name}`,
-  );
+  const registered = [
+    ...(handler?.[1] ?? "").matchAll(/\b(commands|audio|export|video)::(\w+)/g),
+  ].map(([, module, name]) => `${module}::${name}`);
   const found = new Map<string, string[]>();
-  for (const module of ["commands", "audio", "export"]) {
+  for (const module of ["commands", "audio", "export", "video"]) {
     const rust = source(`../../src-tauri/src/${module}.rs`);
     for (const [, name, params] of rust.matchAll(/pub (?:async )?fn (\w+)\(([^)]*)\)/g)) {
       if (!registered.includes(`${module}::${name}`)) continue;
@@ -421,6 +421,41 @@ test("listing devices and MIDI ports runs off the main thread", () => {
   for (const name of ["audio_devices", "midi_ports"]) {
     expect(rust, name).toMatch(new RegExp(`#\\[tauri::command\\(async\\)\\]\\s*pub fn ${name}\\(`));
   }
+});
+
+test("a video is served and given back by track and slot", async () => {
+  const backend = new TauriBackend();
+  vi.mocked(invoke).mockResolvedValueOnce(
+    "http://127.0.0.1:4100/0123456789abcdef0123456789abcdef/t1/aux1?v=1",
+  );
+  expect(await backend.serveVideo("t1", "aux1", "/v/a.mp4")).toBe(
+    "http://127.0.0.1:4100/0123456789abcdef0123456789abcdef/t1/aux1?v=1",
+  );
+  expect(invoke).toHaveBeenLastCalledWith("video_serve", {
+    trackId: "t1",
+    slot: "aux1",
+    path: "/v/a.mp4",
+  });
+  vi.mocked(invoke).mockResolvedValueOnce(undefined);
+  await backend.unserveVideo("t1", "aux2");
+  expect(invoke).toHaveBeenLastCalledWith("video_unserve", { trackId: "t1", slot: "aux2" });
+  vi.mocked(invoke).mockResolvedValueOnce(undefined);
+  await backend.clearVideos();
+  expect(invoke).toHaveBeenLastCalledWith("video_clear", undefined);
+  expect(calls().get("video_serve")).toEqual(["path", "slot", "trackId"]);
+});
+
+test("the window may play only its own files and the registered videos", () => {
+  const config = JSON.parse(source("../../src-tauri/tauri.conf.json"));
+  const csp: string = config.app.security.csp;
+  const media = csp.split(";").find((part) => part.trim().startsWith("media-src"));
+  // The video server's origin is added when the app starts, with the one port it listens on.
+  expect(media?.trim()).toBe("media-src 'self'");
+  expect(csp).not.toMatch(/asset:|blob:|file:|127\.0\.0\.1|\*/);
+  expect(source("../../src-tauri/Cargo.toml")).not.toMatch(/protocol-asset/);
+  const shell = source("../../src-tauri/src/lib.rs");
+  expect(shell).toMatch(/allow_media_from\(&csp\.to_string\(\), &origin\)/);
+  expect(shell).not.toMatch(/register_\w*uri_scheme_protocol/);
 });
 
 test("an opened project carries backupOf", async () => {
@@ -532,6 +567,7 @@ test("passes transport and status events to the handlers", async () => {
     positionSamples: 2400,
     sampleRate: 48000,
     driver: "app",
+    heardAtMs: 1765000000123.5,
   };
   events.handlers.get("transport://state")?.({ payload: state });
   expect(onState).toHaveBeenCalledWith(state);
@@ -790,6 +826,7 @@ test("the timecode-in status and the driver pass through to the handlers", () =>
     positionSamples: 2400,
     sampleRate: 48000,
     driver: "chase",
+    heardAtMs: null,
   };
   events.handlers.get("transport://state")?.({ payload: state });
   expect(onState).toHaveBeenCalledWith(state);

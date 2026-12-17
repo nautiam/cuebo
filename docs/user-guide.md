@@ -20,6 +20,7 @@ hardware. What comes next is in the [roadmap](roadmap.md).
 - [Sound and timecode out](#sound-and-timecode-out)
 - [Following timecode from another machine](#following-timecode-from-another-machine)
 - [OSC: messages from the cues, and commands from other machines](#osc-messages-from-the-cues-and-commands-from-other-machines)
+- [Video](#video)
 - [Running a show](#running-a-show)
 - [Cue types](#cue-types)
 - [Backups](#backups)
@@ -66,7 +67,7 @@ Cuebo opens on a start screen with two buttons, a choice and a list:
 
 | Area | What it is for |
 |---|---|
-| **Tracks** (left) | The tracks of the project, in show order. The **⋯** button at the top is the project menu; **New Track** and **Edit** are at the bottom. |
+| **Tracks** (left) | The tracks of the project, in show order. The **⋯** button at the top is the project menu, the wrench beside it the Tools menu, and the window button after it the Window menu; **New Track** and **Edit** are at the bottom. |
 | **Cue types** (above the waveform) | One key per cue type. Click one to drop a cue at the playhead. The **⋯** button opens the cue type menu. |
 | **Waveform** (centre) | The selected track, with a timecode ruler above it and an overview of the whole track below. |
 | **Next cue and track details** (below the waveform) | The next cue with a countdown, and the selected track's audio file, length, format, frame rate, offset and pre-roll. If the file is missing, it says so here and offers **Locate File…**. Mod+T swaps the track details for the Timeline Breakdown. |
@@ -144,6 +145,7 @@ track dialog:
 | **Pre-roll (seconds)** | 0 to 3600. |
 | **LTC in the file** | *None*, or *Channel n* when the file carries LTC. **Read LTC…** opens [the LTC dialog](#files-with-ltc-already-in-them); **Use this channel as music again** puts the channel back into the music. |
 | **When a track ends** | *As in Settings* (and the choice it stands for), *Stop*, *Play the next track* or *Go to the next track and wait*. See [When a track ends](#when-a-track-ends). |
+| **Video 1**, **Video 2** | A video file, its **Offset (seconds)** and **Show**. See [Video slots on a track](#video-slots-on-a-track). |
 
 **Delete Track** is at the bottom of the same dialog and asks before it deletes.
 **Duplicate Track** adds a copy of the track, with its cues, right after it and opens the
@@ -786,6 +788,147 @@ If **Send OSC** is on and the project has an OSC message in a cue or a cue type,
 *This project sends OSC to* and the names of your destinations. Nothing is sent before you
 play, and the destinations are always yours, never the project's.
 
+## Video
+
+A track can have up to two videos besides its music. The music always comes from the audio
+device; the videos play in silence and follow it.
+
+### Notes Overlay
+
+The Notes Overlay shows the note of the cue just passed, large, over the video: the last cue
+at or before the playhead. A cue without a note shows nothing, even when an earlier cue has
+one, and nothing shows before the first cue. With **Show the cue ID before the note**, the cue
+number comes first (`12 House to half`); a cue without a number shows its note alone.
+
+Turn it on or off with **Tools > Enable Note Overlay**: the wrench button at the top of the
+track list, next to the project menu. The item has a tick while the overlay is on. It works in
+Show Mode too, since it only changes what is shown.
+
+**Settings > Video**, group **Notes Overlay**:
+
+| Setting | At first | What it does |
+|---|---|---|
+| **Show the Notes Overlay** | off | The same switch as Tools > Enable Note Overlay. |
+| **Text size (px)** | 48 | From 12 to 200. A number outside is held at the nearest end when you press Enter or leave the field. |
+| **Shrink the text to fit** | on | A note too long for the picture is drawn smaller until it fits, never below 12 px. |
+| **Position** | Bottom | **Top**, **Middle** or **Bottom** of the picture. |
+| **Text colour** | Cue type colour | **Cue type colour** (the colour of the cue's type), **Black** or **White**. |
+| **Show the cue ID before the note** | on | The cue number, then the note. |
+| **Background colour** and **Background opacity (%)** | black, 70 % | The box behind the text. 0 % shows no box, 100 % hides the picture behind it. |
+
+The group **Video window** has **Show the timecode** and **Show the countdown**, both on at
+first; they apply to the video window (below). **Restore Defaults** puts the section back and
+keeps where the video window was. Show Mode locks the section.
+
+### Video slots on a track
+
+The track dialog has two more groups, **Video 1** and **Video 2**. Each has:
+
+- **Choose File…**, for a video file, and **Remove**;
+- **Offset (seconds)**, from −3600 to 3600, such as `-2.5`: a positive offset starts the video
+  later than the music, a negative one starts it earlier, inside the file. A number past an
+  hour is held at 3600 or −3600; a text that is not a number turns the field red and **Done**
+  waits for a good one;
+- **Show**: with it off, the slot is kept in the project but not shown.
+
+Like the other fields of the dialog, they apply when you press **Done**, as one undo step.
+Show Mode locks them.
+
+Against the music:
+
+- the picture is black until the video starts: with no offset that is the first sample of
+  the music, so the pre-roll is black; a positive offset keeps it black for that many seconds
+  of music. With a negative offset the video already runs during the pre-roll, and stopped at
+  the start the picture shows the frame the music will start on (that many seconds into the
+  file);
+- a video shorter than the music holds its last frame;
+- a video longer than the music stops at the frame where the music ends.
+
+A video that is not found when the project opens gets the same warning as missing music in
+the track list, with the label *Locate the missing files for …*. The dialog it opens names each
+missing video with **Locate Video 1…** or **Locate Video 2…**; the offset and **Show** of the
+slot stay as they were. Choosing the same file again with **Choose File…** in the track
+dialog finds it too. Until then Cuebo does not read the old path, and the video area says
+*Video file not found*. The video, its offset and whether it is shown are saved in the project
+(version 6 of the [project file](project-file-format.md)).
+
+### Files Cuebo plays
+
+Cuebo takes `mp4`, `m4v`, `webm` and `mov` files. Whether a file plays depends on the codecs
+of the system's web view, not on Cuebo: Windows uses WebView2, macOS WebKit, Linux WebKitGTK.
+The sound of a video is always off: what you hear comes only from the music of the track.
+
+When a file cannot be played, the video area says *Cannot play this video:* and the name of
+the file. The music, LTC, MIDI Timecode, Art-Net and OSC go on as before.
+
+**Linux** plays video through GStreamer. On Ubuntu 24.04 install two more packages:
+
+```
+sudo apt install gstreamer1.0-plugins-bad gstreamer1.0-libav
+```
+
+H.264 needs `gstreamer1.0-libav`. Without these two packages no video plays at all, not even
+VP9 in WebM, which GStreamer on its own can read. With them, on Ubuntu 24.04, both an H.264
+`mp4` and a VP9 `webm` played in a test, and a seek landed on the right frame each time, in
+17 to 34 ms (about 0.1 to 0.2 s for the first seek after starting).
+
+### The video area
+
+When the selected track has a video that is shown, the area below the waveform shows it:
+**Video 1**, or **Video 2** when Video 1 is hidden or empty. The next cue and its countdown
+become a strip under the picture, with the button **Open the video window** (**Close the
+video window** while it is open), and the Notes Overlay is drawn over the picture. A track
+without a video keeps the area as it was, with the track details or the Timeline Breakdown.
+
+Cuebo aims to keep the video within one frame of the music (40 ms at 25 fps) while playing,
+and to reach the right picture within half a second after a seek, a change of track or a jump
+while chasing. It moves the picture only when it is more than 80 ms off, or between 40 and
+80 ms off several times in a row, so that a steady video is not stopped for nothing. While the
+video is still seeking or has no picture yet, it is not asked to seek again, and two seeks are
+at least 100 ms apart, so that a file slow to load is not asked over and over. This has not
+yet been measured on real hardware.
+
+### The video window
+
+The video can also go to a window of its own, for another screen. Open or close it with
+**Window > Video Window** (the window button at the top of the track list; the item has a tick
+while the window is open), with the button in the video area, or with a key you set for
+**Open or close the video window** in Settings > Shortcuts (it has none at first). There is one
+video window. It is there only in the desktop app, not in a plain browser.
+
+- It opens on the screen and at the place where it was last. If its saved place no longer fits
+  on that screen, it opens in the middle of that screen; if that screen is no longer
+  connected, in the middle of the main screen. Never outside a screen. Wayland on Linux names
+  no main screen, so there it is the first screen the system lists; Wayland may also not let
+  Cuebo put the window where it was.
+- Double-click it or press F to fill the screen; Esc leaves full screen. Full screen left with
+  the system's own button or keys is noticed too. A window closed in full screen opens in full
+  screen next time.
+- It shows the video of the track loaded to play, which is normally the selected one, with
+  Video 2 when Video 1 is hidden or empty. A track without a video shows *No video for this
+  track*.
+- It takes at most 20,000 cues of a track and 256 cue types, and a label, note or file name
+  of at most 4096 bytes. A track with more shows its first 20,000 cues and the long texts cut
+  short, and a message in the main window says so, once for that track. When the window
+  cannot be updated, a message says why and Cuebo tries again within a second. When the window
+  cannot be opened or closed, a message says why too.
+- Under the picture: the timecode and the next cue's label (or number) with its countdown,
+  each switched in Settings > Video, group **Video window**. Over it: the Notes Overlay, when
+  it is on.
+- Nothing in the video window changes the project. It has no right-click menu and cannot be
+  reloaded. Its only control is full screen, which Show Mode leaves alone, as it does the
+  button and the menu that open and close the window.
+- Quitting Cuebo closes it. Closing the main window while playing asks first, as before.
+
+### Measuring how far the video is from the music
+
+Make a test track whose music has a short click and whose video has a flash at the same time,
+and put a cue there. Play it, and record the screen together with the sound (a screen recorder
+that takes the system's sound, or a phone filming the screen and the speakers). Step through
+the recording frame by frame in a video editor and count the frames between the flash and the
+click. One frame or less is what Cuebo aims for; if the video is always late or early by the
+same amount, set that amount as the slot's offset.
+
 ## Running a show
 
 ### When a track ends
@@ -1253,6 +1396,8 @@ The gear button at the left of the bottom bar (or Ctrl/Cmd+,) opens Settings.
 - **Audio Output:** the device and what each of its channels plays; see
   [Audio Output](#audio-output).
 - **Timecode:** LTC, MTC and Art-Net; see [Timecode](#timecode).
+- **Video:** the Notes Overlay and what the video window shows; see
+  [Notes Overlay](#notes-overlay).
 - **Language:** **Same as the system**, **English** or **Tiếng Việt**. The change
   applies at once. **Restore Defaults** here goes back to **Same as the system**.
 
@@ -1295,6 +1440,7 @@ These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which
 | Mod+Shift+E | Export cues to a CSV or TAB file |
 | Mod+T | Timeline Breakdown, on or off |
 | | Show Mode, on or off (no key at first; [give it one](#changing-keys)) |
+| | The video window, open or close (no key at first; [give it one](#changing-keys)) |
 | Mod+Alt+L | Label cues when they are created, on or off |
 | Mod+Alt+P | Pause while typing in a cue, on or off |
 
@@ -1315,7 +1461,7 @@ elsewhere, stops waiting and changes nothing.
 
 - **What can be changed:** Play / Pause, the two move keys, previous and next cue, go to
   start, previous and next track, return to start on stop, bring the cues to the playhead,
-  label, fade, Show Mode on or off (which has no key at first), and the ten keys that drop a cue of the first ten types. A slot takes one key,
+  label, fade, Show Mode on or off and the video window open or close (neither has a key at first), and the ten keys that drop a cue of the first ten types. A slot takes one key,
   with Shift if you like, but not Ctrl, Cmd or Alt combinations.
 - **The move keys carry the rest.** The key you give *Move the playhead back* is the small
   step, with Shift the medium step, with Ctrl or Cmd the large step, and with Alt (and Shift,
@@ -1401,5 +1547,7 @@ A longer list of what differs from CuePoints, and what is not there yet, is in
 | macOS | `~/Library/Application Support/io.github.nautiam.cuebo/` |
 | Linux | `~/.config/io.github.nautiam.cuebo/` |
 
-Cuebo has no account and sends nothing anywhere. The only thing it puts on the network is
-Art-Net timecode, and only while **Send Art-Net timecode** is on.
+Cuebo has no account and sends nothing anywhere. All it puts on the network is Art-Net
+timecode, only while **Send Art-Net timecode** is on, and the OSC messages of the cues, only
+while **Send OSC** is on. It listens for OSC only while **Listen for commands** is on. The
+videos come from a small server on 127.0.0.1, which only this computer can reach.

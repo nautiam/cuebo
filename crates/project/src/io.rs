@@ -9,7 +9,7 @@ use tempfile::NamedTempFile;
 use crate::model::{validate, MediaSlot, Project, ProjectError};
 use crate::paths::{existing, relative_to, resolve_media};
 
-pub const SCHEMA_VERSION: u32 = 5;
+pub const SCHEMA_VERSION: u32 = 6;
 const FORMAT: &str = "cuebo-project";
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -262,21 +262,10 @@ mod tests {
         let path = dir.path().join("show.cuebo");
         save(&path, &project).unwrap();
         let json = raw(&path);
-        assert_eq!(json["schemaVersion"], 5);
+        assert_eq!(json["schemaVersion"], SCHEMA_VERSION);
         for cue in json["cues"].as_array().unwrap() {
             assert_eq!(cue.get("trigger"), Some(&Value::Null));
         }
-    }
-
-    fn without_absolute_paths(mut json: Value) -> Value {
-        for track in json["tracks"].as_array_mut().unwrap() {
-            for slot in track["media"].as_object_mut().unwrap().values_mut() {
-                if let Some(media) = slot.as_object_mut() {
-                    media.remove("absolutePath");
-                }
-            }
-        }
-        json
     }
 
     #[test]
@@ -323,7 +312,7 @@ mod tests {
             ]
         );
         save(&path, &loaded).unwrap();
-        assert_eq!(raw(&path)["schemaVersion"], 5);
+        assert_eq!(raw(&path)["schemaVersion"], SCHEMA_VERSION);
         assert_eq!(load(&path).unwrap().project, loaded);
     }
 
@@ -374,11 +363,11 @@ mod tests {
             ]
         );
         save(&path, &loaded).unwrap();
-        assert_eq!(raw(&path)["schemaVersion"], 5);
-        assert_eq!(
-            without_absolute_paths(raw(&path)),
-            without_absolute_paths(raw(&fixture("project-v5.cuebo")))
-        );
+        assert_eq!(raw(&path)["schemaVersion"], SCHEMA_VERSION);
+        let v5 = raw(&fixture("project-v5.cuebo"));
+        for list in ["cueTypes", "cues"] {
+            assert_eq!(raw(&path)[list], v5[list], "{list}");
+        }
         assert_eq!(load(&path).unwrap().project, loaded);
     }
 
@@ -413,12 +402,12 @@ mod tests {
 
     #[test]
     fn a_newer_schema_is_still_refused() {
-        let mut json = raw(&fixture("project-v5.cuebo"));
-        json["schemaVersion"] = 6.into();
+        let mut json = raw(&fixture("project-v6.cuebo"));
+        json["schemaVersion"] = 7.into();
         let (_dir, path) = written(&json.to_string());
         assert!(matches!(
             load(&path),
-            Err(ProjectError::NewerVersion { found: 6 })
+            Err(ProjectError::NewerVersion { found: 7 })
         ));
     }
 

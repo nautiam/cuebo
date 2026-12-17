@@ -5,7 +5,9 @@ mod export;
 mod menu;
 mod osc_in;
 mod settings;
+mod video;
 
+use tauri::utils::config::Csp;
 use tauri::Manager;
 
 pub fn run() {
@@ -16,13 +18,30 @@ pub fn run() {
             .menu(menu::macos_menu)
             .on_menu_event(menu::on_menu_event);
     }
+    let videos = video::VideoTable::default();
+    let mut context = tauri::generate_context!();
+    match video::server::start(videos.clone(), Default::default()) {
+        // The policy is read when the window opens, so it can name the one port in use.
+        Ok(origin) => {
+            if let Some(csp) = context.config_mut().app.security.csp.as_mut() {
+                *csp = Csp::Policy(video::allow_media_from(&csp.to_string(), &origin));
+            }
+        }
+        Err(error) => eprintln!("Cuebo could not start the video server: {error}"),
+    }
     let app = builder
         .plugin(tauri_plugin_dialog::init())
+        .manage(videos)
+        .manage(video::window::VideoFeedState::default())
+        .on_window_event(video::window::on_window_event)
         .setup(|app| {
             let handle = app.handle();
             let settings = commands::config_dir(handle)
                 .map(|dir| settings::load(&dir))
                 .unwrap_or_default();
+            app.manage(video::window::VideoPlace::new(
+                settings.video.window.clone(),
+            ));
             audio::start(handle, settings);
             app.manage(export::AudioExports::default());
             app.manage(commands::LtcScans::default());
@@ -61,8 +80,17 @@ pub fn run() {
             audio::engine_set_tracks,
             export::audio_export,
             export::audio_export_cancel,
+            video::video_serve,
+            video::video_unserve,
+            video::video_clear,
+            video::window::video_monitors,
+            video::window::video_window_open,
+            video::window::video_window_close,
+            video::window::video_window_feed,
+            video::window::video_window_state,
+            video::window::video_window_set_fullscreen,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Cuebo could not start");
     app.run(|app, event| {
         if let tauri::RunEvent::Exit = event {

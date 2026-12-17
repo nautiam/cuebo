@@ -530,3 +530,88 @@ fn art_net_follows_its_settings_and_reports_a_missing_interface() {
         OutputState::Off
     );
 }
+
+fn unix_ms() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs_f64()
+        * 1000.0
+}
+
+fn playing_five_seconds() -> (Engine, Events) {
+    let (engine, events) = start(Some(Arc::new(
+        |_: &Path, _: &[u16], rate, _: &AtomicBool| Ok(fake(rate, 48_000, 5.0)),
+    )));
+    engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 5.0)));
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    (engine, events)
+}
+
+#[test]
+fn heard_at_moves_with_the_position_while_playing() {
+    let (engine, _) = playing_five_seconds();
+    sleep(Duration::from_millis(100));
+    let first = engine.state();
+    let asked = unix_ms();
+    sleep(Duration::from_millis(400));
+    let second = engine.state();
+    let (Some(one), Some(two)) = (first.heard_at_unix_ms, second.heard_at_unix_ms) else {
+        panic!("no heard_at while playing: {first:?} {second:?}");
+    };
+    let moved_ms = (second.position_samples - first.position_samples) as f64 * 1000.0 / 48_000.0;
+    assert!(
+        ((two - one) - moved_ms).abs() <= 2.0,
+        "heard_at moved {} ms, the position {moved_ms} ms",
+        two - one
+    );
+    // The silent clock has no output delay: heard about when it is reported.
+    assert!((one - asked).abs() < 200.0, "{one} against {asked}");
+}
+
+#[test]
+fn heard_at_is_none_when_stopped() {
+    let (engine, events) = start(Some(slow_loader(Duration::ZERO)));
+    engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 1.0)));
+    let stopped = wait_for(&engine, |state| state.track_id.is_some());
+    assert_eq!(stopped.heard_at_unix_ms, None);
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    engine.pause(3);
+    let paused = wait_for(&engine, |state| state.status == Status::Paused);
+    assert_eq!(paused.heard_at_unix_ms, None);
+    for (_, state) in transports(&events) {
+        assert_eq!(
+            state.heard_at_unix_ms.is_some(),
+            state.status == Status::Playing,
+            "{state:?}"
+        );
+    }
+}
+
+#[test]
+fn the_heard_at_of_a_seek_is_the_new_anchor() {
+    let (engine, events) = playing_five_seconds();
+    sleep(Duration::from_millis(200));
+    let to = 3 * 48_000;
+    let asked = unix_ms();
+    engine.seek(3, to);
+    let after = wait_for(&engine, |state| {
+        state.seq == 3 && state.position_samples > to
+    });
+    let confirmed = unix_ms();
+    let first = transports(&events)
+        .into_iter()
+        .map(|(_, state)| state)
+        .find(|state| state.seq == 3 && state.status == Status::Playing)
+        .expect("a report of the seek");
+    for state in [first, after] {
+        let heard = state.heard_at_unix_ms.expect("playing");
+        let started = heard - (state.position_samples - to) as f64 * 1000.0 / 48_000.0;
+        assert!(
+            (asked - 50.0..=confirmed + 50.0).contains(&started),
+            "the seek sounded at {started}, asked at {asked}, seen at {confirmed}: {state:?}"
+        );
+    }
+}

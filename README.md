@@ -28,6 +28,7 @@ Early, and not ready for a show. The app has no release yet; test builds come fr
 | Read LTC already recorded in an audio file: the frame rate and offset from it, and the channel left out of the music | In the code; not yet tried on real files from a show |
 | Receive timecode (LTC from an audio input, MIDI Timecode, Art-Net) and follow it, or chase it with the music | In the code; not yet tried with real equipment |
 | Send an OSC message from each cue (OSC column, a default per cue type, up to five destinations) and take transport commands over OSC | In the code; not yet tried with QLab or a console |
+| Video on two extra slots per track, a video window for another screen, the Notes Overlay | In the code; not yet tried on real hardware |
 
 What comes next is in the [roadmap](docs/roadmap.md).
 

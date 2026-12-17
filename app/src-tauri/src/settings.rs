@@ -39,6 +39,12 @@ const MAX_FREEWHEEL_FRAMES: u32 = 250;
 const MAX_IN_CHANNEL: u16 = 63;
 const LTC_SLOT_COUNT: usize = 2;
 const MAX_LTC_DELAY_MS: i32 = 250;
+const MIN_OVERLAY_FONT_SIZE: i64 = 12;
+const MAX_OVERLAY_FONT_SIZE: i64 = 200;
+const DEFAULT_OVERLAY_FONT_SIZE: i64 = 48;
+const DEFAULT_OVERLAY_BACKGROUND: &str = "#000000B3";
+const DEFAULT_VIDEO_WINDOW_WIDTH: u32 = 960;
+const DEFAULT_VIDEO_WINDOW_HEIGHT: u32 = 540;
 const FILE: &str = "settings.json";
 const BAD_FILE: &str = "settings.bad.json";
 
@@ -467,6 +473,172 @@ pub struct Settings {
     pub timecode: TimecodeSettings,
     pub timecode_in: TimecodeIn,
     pub osc: Osc,
+    pub video: Video,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OverlayAlign {
+    Top,
+    Middle,
+    #[default]
+    Bottom,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OverlayColor {
+    #[default]
+    CueType,
+    Black,
+    White,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", from = "serde_json::Value")]
+pub struct NotesOverlay {
+    pub enabled: bool,
+    pub font_size: i64,
+    /// Shrinks the text until it fits the picture.
+    pub fit: bool,
+    pub align: OverlayAlign,
+    pub color: OverlayColor,
+    pub show_cue_id: bool,
+    /// `#RRGGBB` or `#RRGGBBAA`.
+    pub background: String,
+}
+
+impl Default for NotesOverlay {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            font_size: DEFAULT_OVERLAY_FONT_SIZE,
+            fit: true,
+            align: OverlayAlign::default(),
+            color: OverlayColor::default(),
+            show_cue_id: true,
+            background: DEFAULT_OVERLAY_BACKGROUND.into(),
+        }
+    }
+}
+
+/// Each field is read alone, so one bad value costs only itself.
+fn field_or<T: DeserializeOwned>(
+    map: &serde_json::Map<String, serde_json::Value>,
+    key: &str,
+    fallback: T,
+) -> T {
+    map.get(key)
+        .and_then(|value| T::deserialize(value).ok())
+        .unwrap_or(fallback)
+}
+
+impl From<serde_json::Value> for NotesOverlay {
+    fn from(value: serde_json::Value) -> Self {
+        let map = object_of(value);
+        let fallback = Self::default();
+        Self {
+            enabled: field_or(&map, "enabled", fallback.enabled),
+            font_size: field_or(&map, "fontSize", fallback.font_size),
+            fit: field_or(&map, "fit", fallback.fit),
+            align: field_or(&map, "align", fallback.align),
+            color: field_or(&map, "color", fallback.color),
+            show_cue_id: field_or(&map, "showCueId", fallback.show_cue_id),
+            background: field_or(&map, "background", fallback.background),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", from = "serde_json::Value")]
+pub struct WindowOverlay {
+    pub timecode: bool,
+    pub countdown: bool,
+}
+
+impl Default for WindowOverlay {
+    fn default() -> Self {
+        Self {
+            timecode: true,
+            countdown: true,
+        }
+    }
+}
+
+impl From<serde_json::Value> for WindowOverlay {
+    fn from(value: serde_json::Value) -> Self {
+        let map = object_of(value);
+        Self {
+            timecode: field_or(&map, "timecode", true),
+            countdown: field_or(&map, "countdown", true),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", from = "serde_json::Value")]
+pub struct VideoWindow {
+    /// A monitor by name; None is the main one.
+    pub monitor: Option<String>,
+    pub x: Option<i32>,
+    pub y: Option<i32>,
+    pub width: u32,
+    pub height: u32,
+    pub fullscreen: bool,
+}
+
+impl Default for VideoWindow {
+    fn default() -> Self {
+        Self {
+            monitor: None,
+            x: None,
+            y: None,
+            width: DEFAULT_VIDEO_WINDOW_WIDTH,
+            height: DEFAULT_VIDEO_WINDOW_HEIGHT,
+            fullscreen: false,
+        }
+    }
+}
+
+impl From<serde_json::Value> for VideoWindow {
+    fn from(value: serde_json::Value) -> Self {
+        let map = object_of(value);
+        let fallback = Self::default();
+        Self {
+            monitor: field_or(&map, "monitor", None),
+            x: field_or(&map, "x", None),
+            y: field_or(&map, "y", None),
+            width: field_or(&map, "width", fallback.width),
+            height: field_or(&map, "height", fallback.height),
+            fullscreen: field_or(&map, "fullscreen", false),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", from = "serde_json::Value")]
+pub struct Video {
+    pub notes_overlay: NotesOverlay,
+    pub window_overlay: WindowOverlay,
+    pub window: VideoWindow,
+}
+
+impl From<serde_json::Value> for Video {
+    fn from(value: serde_json::Value) -> Self {
+        let map = object_of(value);
+        Self {
+            notes_overlay: section(&map, "notesOverlay"),
+            window_overlay: section(&map, "windowOverlay"),
+            window: section(&map, "window"),
+        }
+    }
+}
+
+fn is_overlay_colour(text: &str) -> bool {
+    let Some(hex) = text.strip_prefix('#') else {
+        return false;
+    };
+    (hex.len() == 6 || hex.len() == 8) && hex.chars().all(|c| c.is_ascii_hexdigit())
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -803,6 +975,23 @@ impl Settings {
         if input.freewheel_frames > MAX_FREEWHEEL_FRAMES {
             input.freewheel_frames = DEFAULT_FREEWHEEL_FRAMES;
         }
+
+        let video = &mut self.video;
+        let notes = &mut video.notes_overlay;
+        notes.font_size = notes
+            .font_size
+            .clamp(MIN_OVERLAY_FONT_SIZE, MAX_OVERLAY_FONT_SIZE);
+        if !is_overlay_colour(&notes.background) {
+            notes.background = DEFAULT_OVERLAY_BACKGROUND.into();
+        }
+        let window = &mut video.window;
+        short_name(&mut window.monitor);
+        if window.width == 0 {
+            window.width = DEFAULT_VIDEO_WINDOW_WIDTH;
+        }
+        if window.height == 0 {
+            window.height = DEFAULT_VIDEO_WINDOW_HEIGHT;
+        }
         self
     }
 
@@ -894,13 +1083,48 @@ pub fn load(dir: &Path) -> Settings {
         timecode: section(&map, "timecode"),
         timecode_in: timecode_in(&map),
         osc: section(&map, "osc"),
+        video: section(&map, "video"),
     }
     .repaired()
 }
 
 pub fn save(dir: &Path, settings: &Settings) -> io::Result<()> {
+    write_file(
+        dir,
+        serde_json::to_string_pretty(&settings.clone().repaired())?,
+    )
+}
+
+/// Puts the video window's place into the file and leaves every other part as it is. A file that
+/// cannot be read is not written: closing the window must not replace the user's settings.
+pub fn save_video_window(dir: &Path, window: &VideoWindow) -> io::Result<()> {
+    let bytes = match fs::read(dir.join(FILE)) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let mut settings = Settings::default();
+            settings.video.window = window.clone();
+            return save(dir, &settings);
+        }
+        Err(error) => return Err(error),
+    };
+    let Ok(serde_json::Value::Object(mut map)) = serde_json::from_slice(&bytes) else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "the settings file is not a JSON object",
+        ));
+    };
+    let video = map
+        .entry("video")
+        .or_insert_with(|| serde_json::Value::Object(Default::default()));
+    if !video.is_object() {
+        *video = serde_json::Value::Object(Default::default());
+    }
+    video["window"] = serde_json::to_value(window)?;
+    write_file(dir, serde_json::to_string_pretty(&map)?)
+}
+
+fn write_file(dir: &Path, mut text: String) -> io::Result<()> {
     fs::create_dir_all(dir)?;
-    let mut text = serde_json::to_string_pretty(&settings.clone().repaired())?;
     text.push('\n');
     // Written beside the target and renamed, so a crash cannot leave half a file.
     let mut temp = tempfile::NamedTempFile::new_in(dir)?;
@@ -936,7 +1160,7 @@ mod tests {
     }
 
     // Files from before the TRIGGER, OSC and COMMAND columns come back with them added, off,
-    // at the end; and without the osc section.
+    // at the end; and without the osc and video sections.
     fn without_new_parts(settings: &mut serde_json::Value) {
         let columns = settings["cues"]["columns"].as_array_mut().unwrap();
         for id in ["command", "osc", "trigger"] {
@@ -946,6 +1170,7 @@ mod tests {
             );
         }
         assert!(settings.as_object_mut().unwrap().remove("osc").is_some());
+        assert!(settings.as_object_mut().unwrap().remove("video").is_some());
         if let Some(audio) = settings
             .get_mut("audioOutput")
             .and_then(|a| a.as_object_mut())
@@ -1226,6 +1451,46 @@ mod tests {
         assert_eq!(settings.track_defaults.frame_rate, "30");
         assert_eq!(settings.track_defaults.pre_roll_seconds, 0.0);
         assert!(!settings.return_to_start_on_stop);
+    }
+
+    #[test]
+    fn the_video_window_place_is_saved_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let place = VideoWindow {
+            monitor: Some("DP-2".into()),
+            x: Some(1920),
+            y: Some(0),
+            ..VideoWindow::default()
+        };
+        // No file yet: the defaults, with the place.
+        save_video_window(dir.path(), &place).unwrap();
+        assert_eq!(load(dir.path()).video.window, place);
+
+        // Every other part stays as written, even one this version cannot read.
+        let file = dir.path().join(FILE);
+        fs::write(
+            &file,
+            r#"{ "language": "vi", "timecode": "broken", "fromLater": [1],
+                 "video": { "notesOverlay": { "enabled": true }, "window": 3 } }"#,
+        )
+        .unwrap();
+        save_video_window(dir.path(), &place).unwrap();
+        let raw: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        assert_eq!(raw["language"], "vi");
+        assert_eq!(raw["timecode"], "broken");
+        assert_eq!(raw["fromLater"], serde_json::json!([1]));
+        assert_eq!(
+            raw["video"]["notesOverlay"],
+            serde_json::json!({ "enabled": true })
+        );
+        assert_eq!(load(dir.path()).video.window, place);
+
+        // A file that is not settings is left alone.
+        for text in ["{ not json", "[1, 2]"] {
+            fs::write(&file, text).unwrap();
+            assert!(save_video_window(dir.path(), &place).is_err());
+            assert_eq!(fs::read_to_string(&file).unwrap(), text);
+        }
     }
 
     #[test]
@@ -1894,6 +2159,118 @@ mod tests {
         assert!(check_osc(&settings, &en0).is_ok());
         settings.osc.destinations = vec![destination("Loop", "localhost", 8000)];
         assert!(check_osc(&settings, &en0).is_err());
+    }
+
+    #[test]
+    fn a_file_without_the_video_section_gets_the_defaults() {
+        let (settings, _dir) = load_text(r#"{ "language": "vi" }"#);
+        assert_eq!(settings.video, Video::default());
+        let notes = &settings.video.notes_overlay;
+        assert!(!notes.enabled);
+        assert_eq!(notes.font_size, 48);
+        assert!(notes.fit);
+        assert_eq!(notes.align, OverlayAlign::Bottom);
+        assert_eq!(notes.color, OverlayColor::CueType);
+        assert!(notes.show_cue_id);
+        assert_eq!(notes.background, "#000000B3");
+        assert!(settings.video.window_overlay.timecode);
+        assert!(settings.video.window_overlay.countdown);
+        assert_eq!(settings.video.window, VideoWindow::default());
+        assert_eq!(
+            (settings.video.window.width, settings.video.window.height),
+            (960, 540)
+        );
+    }
+
+    #[test]
+    fn the_video_section_round_trips() {
+        let dir = tempfile::tempdir().unwrap();
+        let video = Video {
+            notes_overlay: NotesOverlay {
+                enabled: true,
+                font_size: 120,
+                fit: false,
+                align: OverlayAlign::Top,
+                color: OverlayColor::White,
+                show_cue_id: false,
+                background: "#112233".into(),
+            },
+            window_overlay: WindowOverlay {
+                timecode: false,
+                countdown: true,
+            },
+            window: VideoWindow {
+                monitor: Some("DELL U2720Q".into()),
+                x: Some(-1920),
+                y: Some(0),
+                width: 1920,
+                height: 1080,
+                fullscreen: true,
+            },
+        };
+        let settings = Settings {
+            video: video.clone(),
+            ..Settings::default()
+        };
+        save(dir.path(), &settings).unwrap();
+        assert_eq!(load(dir.path()).video, video);
+        let json = serde_json::to_value(&settings.video).unwrap();
+        assert_eq!(json["notesOverlay"]["fontSize"], 120);
+        assert_eq!(json["notesOverlay"]["showCueId"], false);
+        assert_eq!(json["windowOverlay"]["timecode"], false);
+        assert_eq!(json["window"]["x"], -1920);
+    }
+
+    #[test]
+    fn one_bad_video_value_loses_only_itself() {
+        let (settings, _dir) = load_text(
+            r##"{ "video": {
+                "notesOverlay": { "enabled": true, "fontSize": "big", "fit": false,
+                                  "align": "left", "color": "white", "showCueId": 1,
+                                  "background": "red" },
+                "windowOverlay": { "timecode": "no", "countdown": false },
+                "window": { "monitor": 3, "x": 40, "y": "top", "width": 0,
+                            "height": -5, "fullscreen": true } } }"##,
+        );
+        let notes = &settings.video.notes_overlay;
+        assert!(notes.enabled);
+        assert_eq!(notes.font_size, 48);
+        assert!(!notes.fit);
+        assert_eq!(notes.align, OverlayAlign::Bottom);
+        assert_eq!(notes.color, OverlayColor::White);
+        assert!(notes.show_cue_id);
+        assert_eq!(notes.background, "#000000B3");
+        assert!(settings.video.window_overlay.timecode);
+        assert!(!settings.video.window_overlay.countdown);
+        let window = &settings.video.window;
+        assert_eq!(window.monitor, None);
+        assert_eq!(window.x, Some(40));
+        assert_eq!(window.y, None);
+        assert_eq!((window.width, window.height), (960, 540));
+        assert!(window.fullscreen);
+    }
+
+    #[test]
+    fn the_overlay_font_size_is_held_in_12_to_200() {
+        for (written, read) in [(4, 12), (12, 12), (200, 200), (900, 200)] {
+            let (settings, _dir) = load_text(&format!(
+                r#"{{ "video": {{ "notesOverlay": {{ "fontSize": {written} }} }} }}"#
+            ));
+            assert_eq!(settings.video.notes_overlay.font_size, read);
+        }
+    }
+
+    #[test]
+    fn a_bad_video_section_keeps_the_other_sections() {
+        let (settings, _dir) = load_text(r#"{ "video": [1, 2], "language": "vi" }"#);
+        assert_eq!(settings.video, Video::default());
+        assert_eq!(settings.language, Some(Language::Vi));
+        for background in ["#AABBCC", "#aabbcc80"] {
+            let (settings, _dir) = load_text(&format!(
+                r#"{{ "video": {{ "notesOverlay": {{ "background": "{background}" }} }} }}"#
+            ));
+            assert_eq!(settings.video.notes_overlay.background, background);
+        }
     }
 
     fn chasing() -> TimecodeIn {

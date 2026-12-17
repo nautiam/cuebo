@@ -1,0 +1,53 @@
+.video-window {
+  position: fixed;
+  inset: 0;
+  background: #000;
+  color: #fff;
+  overflow: hidden;
+  user-select: none;
+}
+
+.video-window .video-view {
+  position: absolute;
+  inset: 0;
+}
+
+.video-window-message {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 2em;
+  color: #bbb;
+  text-align: center;
+}
+
+.video-window-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 1em;
+  padding: 0.4em 0.8em;
+  background: rgb(0 0 0 / 60%);
+  font-size: 1.6rem;
+  pointer-events: none;
+}
+
+/* Over the corner of the video area in the main window. */
+.video-area {
+  position: relative;
+}
+
+.video-window-button {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 1;
+  background: rgb(0 0 0 / 55%);
+  color: #fff;
+}

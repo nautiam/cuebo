@@ -6,6 +6,7 @@ import { useDocument } from "../document/store";
 import { oscDestinationsOf } from "../osc/warning";
 import { updateSettings, useSettings } from "../settings/store";
 import { askBeforeQuit, editsLocked } from "../show/showMode";
+import { clearVideoSources, replacingVideos } from "../video/sources";
 import { addTracksFromFiles } from "./addFiles";
 import { clearMediaCache } from "./mediaCache";
 import { type Notice, type UnsavedAnswer, useSession } from "./session";
@@ -122,6 +123,16 @@ export function createLifecycle(backend: Backend) {
     return pendingAnswer;
   }
 
+  // The shell forgets on its own only when a project opens. Waited for, so that it cannot
+  // forget a video of the next project served meanwhile; a failure stops nothing.
+  async function forgetVideos(): Promise<void> {
+    try {
+      await replacingVideos(() => backend.clearVideos());
+    } catch (reason) {
+      console.error("video_clear", reason);
+    }
+  }
+
   /** Without a template, the project starts with the default cue types. */
   async function startNew(template?: string): Promise<boolean> {
     if (!(await confirmDiscard())) return false;
@@ -138,7 +149,9 @@ export function createLifecycle(backend: Backend) {
         return false;
       }
     }
+    await forgetVideos();
     clearMediaCache();
+    clearVideoSources();
     useDocument.getState().reset(document, true);
     useSession.setState({
       screen: "project",
@@ -157,11 +170,13 @@ export function createLifecycle(backend: Backend) {
     if (!target) return false;
     let opened: OpenedProject;
     try {
-      opened = await backend.openProject(target);
+      // Opening clears the shell's table too.
+      opened = await replacingVideos(() => backend.openProject(target));
     } catch (reason) {
       return fail("open", target, reason);
     }
     clearMediaCache();
+    clearVideoSources();
     // A backup is not the project: it opens as a copy that was never saved, to be saved elsewhere.
     const isBackup = opened.backupOf !== null;
     useDocument.getState().reset(opened.project, !isBackup);
@@ -179,7 +194,9 @@ export function createLifecycle(backend: Backend) {
 
   async function closeToStart(): Promise<boolean> {
     if (!(await confirmDiscard())) return false;
+    await forgetVideos();
     clearMediaCache();
+    clearVideoSources();
     useDocument.getState().reset(
       newProject(() => crypto.randomUUID()),
       true,

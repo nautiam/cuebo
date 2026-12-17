@@ -66,5 +66,25 @@
     "muted": false,
     "destinations": [],
     "listen": { "enabled": false, "interface": null, "port": 8000, "allowed": [] }
+  },
+  "video": {
+    "notesOverlay": {
+      "enabled": false,
+      "fontSize": 48,
+      "fit": true,
+      "align": "bottom",
+      "color": "cueType",
+      "showCueId": true,
+      "background": "#000000B3"
+    },
+    "windowOverlay": { "timecode": true, "countdown": true },
+    "window": {
+      "monitor": null,
+      "x": null,
+      "y": null,
+      "width": 960,
+      "height": 540,
+      "fullscreen": false
+    }
   }
 }

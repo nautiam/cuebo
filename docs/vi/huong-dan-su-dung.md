@@ -21,6 +21,7 @@ Tên nút và tên trường dưới đây viết đúng như trên giao diện 
 - [Âm thanh và timecode ra](#âm-thanh-và-timecode-ra)
 - [Chạy theo timecode từ máy khác](#chạy-theo-timecode-từ-máy-khác)
 - [OSC: thông điệp từ cue và lệnh từ máy khác](#osc-thông-điệp-từ-cue-và-lệnh-từ-máy-khác)
+- [Video](#video)
 - [Chạy show](#chạy-show)
 - [Loại cue](#loại-cue)
 - [Sao lưu](#sao-lưu)
@@ -67,7 +68,7 @@ Cuebo mở ra màn hình khởi động với hai nút, một ô chọn và mộ
 
 | Vùng | Để làm gì |
 |---|---|
-| **Track** (bên trái) | Các track của dự án, theo thứ tự show. Nút **⋯** ở trên cùng là menu dự án; **Track mới** và **Sửa** nằm ở dưới cùng. |
+| **Track** (bên trái) | Các track của dự án, theo thứ tự show. Nút **⋯** ở trên cùng là menu dự án, nút cờ lê cạnh nó là menu Công cụ, và nút cửa sổ sau đó là menu Cửa sổ; **Track mới** và **Sửa** nằm ở dưới cùng. |
 | **Loại cue** (trên dạng sóng) | Mỗi loại cue một phím. Bấm vào một loại để thả cue tại kim phát. Nút **⋯** mở menu loại cue. |
 | **Dạng sóng** (ở giữa) | Track đang chọn, có thước timecode ở trên và dải tổng quan cả track ở dưới. |
 | **Cue kế và thông tin track** (dưới dạng sóng) | Cue kế kèm đếm ngược, rồi file nhạc, thời lượng, định dạng, frame rate, offset và pre-roll của track đang chọn. Nếu thiếu file thì báo ở đây, kèm nút **Chỉ file…**. Mod+T đổi phần thông tin track thành Timeline Breakdown. |
@@ -144,6 +145,7 @@ thoại track:
 | **Pre-roll (giây)** | Từ 0 đến 3600. |
 | **LTC trong file** | *Không có*, hoặc *Kênh n* khi file có LTC. **Đọc LTC…** mở [hộp LTC](#file-có-ltc-ghi-sẵn); **Dùng lại kênh này làm nhạc** đưa kênh trở lại vào nhạc. |
 | **Khi hết track** | *Theo Cài đặt* (kèm lựa chọn nó đang chỉ tới), *Dừng*, *Phát track kế* hoặc *Chuyển sang track kế rồi chờ*. Xem [Khi hết track](#khi-hết-track). |
+| **Video 1**, **Video 2** | Một file video, **Offset (giây)** và **Hiện** của nó. Xem [Khe video của track](#khe-video-của-track). |
 
 **Xóa track** nằm ở cuối hộp thoại này và hỏi lại trước khi xóa. Xóa rồi vẫn undo được.
 **Nhân đôi track** thêm một bản sao của track, cùng các cue của nó, ngay sau track gốc và
@@ -748,6 +750,140 @@ Nếu **Gửi OSC** đang bật và dự án có thông điệp OSC trong một 
 báo *Dự án này gửi OSC tới* cùng tên các đích của bạn. Chưa có gì được gửi trước khi bạn
 phát, và các đích luôn là của bạn, không bao giờ của dự án.
 
+## Video
+
+Mỗi track có thể có tối đa hai video ngoài nhạc. Nhạc luôn đi ra thiết bị âm thanh; video
+phát không tiếng và chạy theo nhạc.
+
+### Notes Overlay
+
+Notes Overlay hiện ghi chú của cue vừa qua, cỡ lớn, đè lên video: cue cuối cùng ở tại hoặc
+trước kim phát. Cue không có ghi chú thì không hiện gì, kể cả khi cue trước đó có, và trước cue
+đầu tiên cũng không hiện gì. Khi bật **Hiện số cue trước ghi chú**, số cue đứng trước
+(`12 Đèn khán phòng còn nửa`); cue không có số thì chỉ hiện ghi chú.
+
+Bật hay tắt bằng **Công cụ > Bật Notes Overlay**: nút hình cờ lê ở đầu danh sách track, cạnh
+menu dự án. Mục này có dấu chọn khi overlay đang bật. Nó dùng được cả trong Show Mode, vì chỉ
+đổi cái được hiện.
+
+**Cài đặt > Video**, nhóm **Notes Overlay**:
+
+| Cài đặt | Lúc đầu | Việc nó làm |
+|---|---|---|
+| **Hiện Notes Overlay** | tắt | Cùng công tắc với Công cụ > Bật Notes Overlay. |
+| **Cỡ chữ (px)** | 48 | Từ 12 tới 200. Số ngoài khoảng bị giữ ở đầu gần nhất khi bạn bấm Enter hay rời ô. |
+| **Thu nhỏ chữ cho vừa khung** | bật | Ghi chú dài quá khung hình được vẽ nhỏ lại cho tới khi vừa, không nhỏ hơn 12 px. |
+| **Vị trí** | Dưới | **Trên**, **Giữa** hoặc **Dưới** khung hình. |
+| **Màu chữ** | Màu của loại cue | **Màu của loại cue**, **Đen** hoặc **Trắng**. |
+| **Hiện số cue trước ghi chú** | bật | Số cue, rồi tới ghi chú. |
+| **Màu nền** và **Độ đục của nền (%)** | đen, 70 % | Ô nền sau chữ. 0 % là không có ô, 100 % che hẳn hình phía sau. |
+
+Nhóm **Cửa sổ video** có **Hiện timecode** và **Hiện đếm ngược**, lúc đầu đều bật; chúng dùng
+cho cửa sổ video (xem dưới). **Đặt lại mặc định** đưa mục này về như cũ và giữ chỗ của cửa sổ
+video. Show Mode khóa mục này.
+
+### Khe video của track
+
+Hộp track có thêm hai nhóm, **Video 1** và **Video 2**. Mỗi nhóm có:
+
+- **Chọn file…** để chọn file video, và **Bỏ**;
+- **Offset (giây)**, từ −3600 tới 3600, ví dụ `-2.5`: offset dương cho video bắt đầu muộn hơn
+  nhạc, offset âm cho nó bắt đầu sớm hơn, từ giữa file. Số quá một giờ bị giữ ở 3600 hay
+  −3600; chữ không phải số làm ô chuyển đỏ và **Xong** chờ tới khi sửa đúng;
+- **Hiện**: tắt đi thì khe vẫn nằm trong dự án nhưng không được hiện.
+
+Như các ô khác của hộp, chúng áp dụng khi bạn bấm **Xong**, gộp thành một bước undo. Show Mode
+khóa chúng.
+
+So với nhạc:
+
+- hình là màn đen cho tới khi video bắt đầu: không có offset thì đó là mẫu đầu tiên của nhạc,
+  nên pre-roll là màn đen; offset dương giữ màn đen thêm chừng ấy giây nhạc. Với offset âm thì
+  video đã chạy trong pre-roll, và khi dừng ở đầu, hình hiện khung mà nhạc sẽ bắt đầu ở đó
+  (chừng ấy giây tính từ đầu file);
+- video ngắn hơn nhạc thì giữ khung cuối;
+- video dài hơn nhạc thì dừng ở khung lúc nhạc hết.
+
+Video không tìm thấy khi mở dự án có cùng dấu cảnh báo như nhạc bị thiếu trong danh sách
+track, với nhãn *Tìm lại các file bị thiếu của …*. Hộp mở ra ghi từng video bị thiếu kèm nút
+**Chỉ file Video 1…** hay **Chỉ file Video 2…**; offset và ô **Hiện** của khe giữ nguyên. Chọn
+lại đúng file đó bằng **Chọn file…** trong hộp track cũng được tính là đã tìm thấy. Trước
+đó Cuebo không đọc đường dẫn cũ, và vùng video báo *Không tìm thấy file video*. Video, offset
+và việc khe có hiện hay không được lưu trong dự án (phiên bản 6 của
+[file dự án](../project-file-format.md), tiếng Anh).
+
+### File Cuebo phát được
+
+Cuebo nhận file `mp4`, `m4v`, `webm` và `mov`. File có phát được hay không tùy codec của
+webview trong hệ điều hành, không tùy Cuebo: Windows dùng WebView2, macOS dùng WebKit, Linux
+dùng WebKitGTK. Tiếng của video luôn tắt: cái bạn nghe chỉ là nhạc của track.
+
+Khi một file không phát được, vùng video báo *Không phát được video này:* kèm tên file. Nhạc, LTC,
+MIDI Timecode, Art-Net và OSC vẫn chạy như cũ.
+
+**Linux** phát video qua GStreamer. Trên Ubuntu 24.04, cài thêm hai gói:
+
+```
+sudo apt install gstreamer1.0-plugins-bad gstreamer1.0-libav
+```
+
+H.264 cần `gstreamer1.0-libav`. Thiếu hai gói này thì không video nào phát được, kể cả VP9
+trong WebM dù GStreamer đứng riêng đọc được. Có hai gói, trên Ubuntu 24.04, một file `mp4`
+H.264 và một file `webm` VP9 đều phát được trong lần thử, và mỗi lần tua đều tới đúng khung,
+mất 17 tới 34 ms (lần tua đầu ngay sau khi bắt đầu phát mất khoảng 0,1 tới 0,2 giây).
+
+### Vùng video
+
+Khi track đang chọn có video đang hiện, vùng dưới dạng sóng hiện video đó: **Video 1**, hoặc
+**Video 2** khi Video 1 bị ẩn hay trống. Cue kế và đếm ngược thu lại thành một dải dưới khung
+hình, kèm nút **Mở cửa sổ video** (**Đóng cửa sổ video** khi nó đang mở), và Notes Overlay được
+vẽ đè lên hình. Track không có video thì vùng này giữ như cũ, với thông tin track hay Timeline
+Breakdown.
+
+Cuebo nhắm giữ video lệch nhạc không quá một khung (40 ms ở 25 fps) khi đang phát, và tới đúng
+hình trong nửa giây sau khi tua, đổi track hay nhảy trong lúc chạy theo timecode. Nó chỉ dời
+hình khi lệch quá 80 ms, hoặc lệch từ 40 tới 80 ms nhiều lần liền, để video đang chạy đều không
+bị dừng vô cớ. Khi video còn đang tua hay chưa có hình, Cuebo không bảo nó tua nữa, và hai lần
+tua cách nhau ít nhất 100 ms, để file nạp chậm không bị bảo tua đi tua lại. Việc này chưa được
+đo trên máy thật.
+
+### Cửa sổ video
+
+Video cũng có thể ra một cửa sổ riêng, để đưa sang màn hình khác. Mở hay đóng nó bằng
+**Cửa sổ > Cửa sổ video** (nút hình cửa sổ ở đầu danh sách track; mục này có dấu chọn khi cửa sổ
+đang mở), bằng nút trong vùng video, hoặc bằng một phím bạn đặt cho **Mở hoặc đóng cửa sổ video**
+trong Cài đặt > Phím tắt (lúc đầu không có phím). Chỉ có một cửa sổ video. Nó chỉ có trong ứng
+dụng desktop, không có khi chạy trong trình duyệt.
+
+- Nó mở ở màn hình và chỗ lần trước. Nếu chỗ đã lưu không còn vừa màn hình đó, nó mở giữa màn
+  hình đó; nếu màn hình đó không còn cắm, nó mở giữa màn hình chính. Không bao giờ mở ra ngoài
+  màn hình. Wayland trên Linux không chỉ màn nào là màn chính, nên ở đó là màn hình đầu tiên
+  trong danh sách của hệ thống; Wayland cũng có thể không cho Cuebo đặt cửa sổ về chỗ cũ.
+- Nhấp đúp vào nó hoặc bấm F để toàn màn hình; Esc để thoát toàn màn hình. Thoát toàn màn hình
+  bằng nút hay phím của hệ điều hành cũng được nhận ra. Cửa sổ đóng khi đang toàn màn hình thì
+  lần sau mở lại toàn màn hình.
+- Nó hiện video của track đã nạp để phát, thường là track đang chọn, và Video 2 khi Video 1
+  bị ẩn hay trống. Track không có video thì hiện *Track này không có video*.
+- Nó nhận tối đa 20 000 cue của một track và 256 loại cue, và mỗi nhãn, ghi chú hay tên file
+  tối đa 4096 byte. Track nhiều hơn thế thì cửa sổ hiện 20 000 cue đầu và các chữ dài bị cắt
+  bớt, và cửa sổ chính báo một lần cho track đó. Khi không cập nhật được cửa sổ, một thông báo
+  nói lý do và Cuebo thử lại trong vòng một giây. Khi không mở hay đóng được cửa sổ, thông
+  báo cũng nói lý do.
+- Dưới hình: timecode, và nhãn (hoặc số) của cue kế kèm đếm ngược, mỗi thứ bật tắt ở Cài đặt >
+  Video, nhóm **Cửa sổ video**. Đè lên hình: Notes Overlay, khi đang bật.
+- Không có gì trong cửa sổ video làm đổi dự án. Nó không có menu chuột phải và không nạp lại
+  được. Nó chỉ có một việc chỉnh là toàn màn hình; Show Mode không khóa việc đó, cũng không khóa
+  nút và menu mở hay đóng cửa sổ.
+- Thoát Cuebo thì nó đóng theo. Đóng cửa sổ chính khi đang phát vẫn hỏi trước, như cũ.
+
+### Đo độ lệch giữa video và nhạc
+
+Làm một track thử có tiếng click ngắn trong nhạc và một chớp sáng trong video ở cùng thời điểm,
+và đặt một cue ở đó. Phát nó, rồi quay màn hình cùng lúc với âm thanh (phần mềm quay màn hình có
+thu tiếng hệ thống, hoặc điện thoại quay màn hình và loa). Mở bản quay trong phần mềm dựng
+video, đi từng khung và đếm số khung giữa chớp sáng và tiếng click. Cuebo nhắm tới không quá một
+khung; nếu video lúc nào cũng trễ hay sớm cùng một khoảng, đặt khoảng đó làm offset của khe.
+
 ## Chạy show
 
 ### Khi hết track
@@ -1187,6 +1323,7 @@ Nút bánh răng ở đầu bên trái thanh dưới cùng (hoặc Ctrl/Cmd+,) m
 - **Đầu ra âm thanh:** thiết bị và việc mỗi kênh của nó phát gì; xem
   [Đầu ra âm thanh](#đầu-ra-âm-thanh).
 - **Timecode:** LTC, MTC và Art-Net; xem [Timecode](#timecode).
+- **Video:** Notes Overlay và những gì cửa sổ video hiện; xem [Notes Overlay](#notes-overlay).
 - **Ngôn ngữ:** **Theo hệ điều hành**, **English** hoặc **Tiếng Việt**. Đổi là có tác
   dụng ngay. **Đặt lại mặc định** ở mục này trả về **Theo hệ điều hành**.
 
@@ -1229,6 +1366,7 @@ Cài đặt được lưu ngay khi bạn đổi và dùng chung cho mọi dự �
 | Mod+Shift+E | Xuất cue ra file CSV hoặc TAB |
 | Mod+T | Bật hoặc tắt Timeline Breakdown |
 | | Bật hoặc tắt Show Mode (lúc đầu chưa có phím; [tự gán](#đổi-phím)) |
+| | Mở hoặc đóng cửa sổ video (lúc đầu chưa có phím; [tự gán](#đổi-phím)) |
 | Mod+Alt+L | Bật hoặc tắt đặt nhãn khi tạo cue |
 | Mod+Alt+P | Bật hoặc tắt tạm dừng khi gõ vào cue |
 
@@ -1248,7 +1386,7 @@ cạnh) gỡ phím và để hành động không có phím; **Escape**, hay b�
 không đổi gì.
 
 - **Đổi được gì:** Phát / Tạm dừng, hai phím di chuyển, cue trước và cue kế, về đầu, track
-  trước và track sau, quay về điểm bắt đầu khi dừng, bật hoặc tắt Show Mode (lúc đầu chưa có phím), đưa cue về kim phát, nhãn, fade, và mười
+  trước và track sau, quay về điểm bắt đầu khi dừng, bật hoặc tắt Show Mode và mở hoặc đóng cửa sổ video (cả hai lúc đầu chưa có phím), đưa cue về kim phát, nhãn, fade, và mười
   phím thả cue của mười loại đầu. Mỗi ô nhận một phím, kèm Shift cũng được, nhưng không nhận
   tổ hợp với Ctrl, Cmd hay Alt.
 - **Hai phím di chuyển kéo theo các phím còn lại.** Phím bạn gán cho *Lùi kim phát* là bước
@@ -1334,5 +1472,7 @@ Danh sách đầy đủ hơn về các điểm khác CuePoints và những gì c
 | macOS | `~/Library/Application Support/io.github.nautiam.cuebo/` |
 | Linux | `~/.config/io.github.nautiam.cuebo/` |
 
-Cuebo không có tài khoản và không gửi gì đi đâu. Thứ duy nhất nó đưa lên mạng là Art-Net
-timecode, và chỉ khi **Gửi Art-Net timecode** đang bật.
+Cuebo không có tài khoản và không gửi gì đi đâu. Nó chỉ đưa lên mạng Art-Net timecode, khi
+**Gửi Art-Net timecode** đang bật, và các thông điệp OSC của cue, khi **Gửi OSC** đang bật. Nó
+chỉ nghe OSC khi **Nghe lệnh** đang bật. Video đến từ một máy chủ nhỏ trên 127.0.0.1, chỉ
+chính máy này với tới được.
