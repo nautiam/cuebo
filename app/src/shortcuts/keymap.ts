@@ -20,6 +20,7 @@ export type Action =
   | "importCues"
   | "exportCues"
   | "editTrack"
+  | "editAllTracks"
   | "openSettings"
   | "openAudioSettings"
   | "undo"
@@ -79,6 +80,8 @@ export const DEFAULT_KEYMAP: Record<Action, string[]> = {
   importCues: ["Mod+Shift+I"],
   exportCues: ["Mod+Shift+E"],
   editTrack: ["Mod+E"],
+  // As in CuePoints, which names the command but gives it no key.
+  editAllTracks: [],
   openSettings: ["Mod+,"],
   // Mod+Shift+, as typed: Shift turns the comma into "<".
   openAudioSettings: ["Mod+<"],

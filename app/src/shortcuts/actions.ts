@@ -154,6 +154,7 @@ const EDITING: ReadonlySet<Action> = new Set<Action>([
   "deleteCues",
   "newTrack",
   "editTrack",
+  "editAllTracks",
   "importCues",
   "undo",
   "redo",
@@ -289,6 +290,12 @@ export function runAction(action: Action, reach: Reach): void {
         useUi.setState({ trackDialog: { kind: "edit", trackId: document.selectedTrackId } });
       }
       break;
+    case "editAllTracks": {
+      // The track dialog from the first track; its Previous and Next go through the rest.
+      const first = document.document.tracks[0];
+      if (first) useUi.setState({ trackDialog: { kind: "edit", trackId: first.id } });
+      break;
+    }
     case "save":
       void lifecycle.save();
       break;

@@ -740,6 +740,8 @@ export interface Backend {
   ): Promise<AudioExportDone>;
   cancelAudioExport(): Promise<void>;
   onFilesDropped(handler: (paths: string[]) => void): () => void;
+  /** An item of the macOS menu that the page carries out, by its id. */
+  onMenuItem(handler: (id: string) => void): () => void;
   /** The handler resolves to true to let the window close. */
   onCloseRequested(handler: () => Promise<boolean>): () => void;
   setWindowTitle(title: string): void;

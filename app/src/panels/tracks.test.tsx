@@ -5,7 +5,11 @@ import { type Cue, DEFAULT_SETTINGS, type ProjectDocument } from "../backend/por
 import { useDocument } from "../document/store";
 import { useSession } from "../project/session";
 import { updateSection } from "../settings/store";
+import { runAction } from "../shortcuts/actions";
+import { DEFAULT_KEYMAP } from "../shortcuts/keymap";
+import { resetShowMode, setShowMode } from "../show/showMode";
 import { sampleProject, startApp } from "../test/app";
+import { useUi } from "./ui";
 
 type App = Awaited<ReturnType<typeof startApp>>;
 
@@ -457,4 +461,49 @@ test("the track dialog offers the settings choice first and names it", async () 
   expect((fresh.getByLabelText("When a track ends") as HTMLSelectElement).value).toBe("");
   await app.user.click(fresh.getByRole("button", { name: "Add Track" }));
   expect(useDocument.getState().document.tracks.at(-1)?.endOfTrack).toBeNull();
+});
+
+async function chooseEditAll(app: App) {
+  await app.user.click(screen.getByRole("button", { name: "Project menu" }));
+  return screen.getByRole("menuitem", { name: "Edit All Tracks…" }) as HTMLButtonElement;
+}
+
+test("Edit All Tracks… opens the first track, whichever is selected, and Next Track goes on", async () => {
+  const app = await openProject(sampleProject(["/music/a.wav", "/music/b.wav", "/music/c.wav"]));
+  act(() =>
+    useDocument.getState().selectTrack(useDocument.getState().document.tracks[2]?.id ?? null),
+  );
+  await app.user.click(await chooseEditAll(app));
+  const dialog = within(await screen.findByRole("dialog"));
+  const name = () => screen.getByLabelText("Name") as HTMLInputElement;
+  expect(name().value).toBe("a");
+  await app.user.click(dialog.getByRole("button", { name: "Next Track" }));
+  expect(name().value).toBe("b");
+});
+
+test("Edit All Tracks… is off with no track and in Show Mode, and has no key", async () => {
+  const app = await openProject(sampleProject([]));
+  expect((await chooseEditAll(app)).disabled).toBe(true);
+  act(() => runAction("editAllTracks", app.services));
+  expect(useUi.getState().trackDialog).toBeNull();
+  expect(DEFAULT_KEYMAP.editAllTracks).toEqual([]);
+  await app.user.keyboard("{Escape}");
+
+  const other = await openProject(sampleProject(["/music/a.wav"]));
+  await act(() => setShowMode(true));
+  act(() => runAction("editAllTracks", other.services));
+  expect(useUi.getState().trackDialog).toBeNull();
+  act(() => resetShowMode());
+});
+
+test("the macOS menu's Edit All Tracks… opens the first track", async () => {
+  const backend = new MemoryBackend();
+  const app = await openProject(sampleProject(["/music/a.wav", "/music/b.wav"]), backend);
+  act(() =>
+    useDocument.getState().selectTrack(useDocument.getState().document.tracks[1]?.id ?? null),
+  );
+  act(() => backend.chooseMenuItem("editAllTracks"));
+  await screen.findByRole("dialog");
+  expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("a");
+  expect(app.services).toBeTruthy();
 });

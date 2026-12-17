@@ -152,6 +152,9 @@ thoại track:
 mở bản sao, tên là "*tên* (bản sao)". **Track trước** và **Track sau** giữ những gì bạn
 đã sửa rồi mở track ở trên hoặc ở dưới, nên có thể đi qua mọi track mà không phải đóng
 hộp thoại. Ba nút này chờ khi một trường đang có giá trị Cuebo không nhận.
+**⋯ › Sửa mọi track…** trong menu dự án (trên macOS còn có **Track › Edit All Tracks…** ở
+thanh menu) mở hộp thoại ở track đầu tiên, dù đang chọn track nào, để đi qua hết bằng
+**Track sau**. Lệnh không có phím, và bị tắt khi chưa có track hoặc khi Show Mode bật.
 
 ## Frame rate, offset và pre-roll
 

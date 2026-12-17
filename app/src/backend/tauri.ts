@@ -357,6 +357,10 @@ export class TauriBackend implements Backend {
     return () => void listening.then((unlisten) => unlisten());
   }
 
+  onMenuItem(handler: (id: string) => void): () => void {
+    return subscribe<string>("menu://item", handler);
+  }
+
   onCloseRequested(handler: () => Promise<boolean>): () => void {
     const listening = getCurrentWindow().onCloseRequested(async (event) => {
       if (!(await handler())) event.preventDefault();

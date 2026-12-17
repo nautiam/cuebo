@@ -1,9 +1,12 @@
 use tauri::menu::{
     AboutMetadata, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu, WINDOW_SUBMENU_ID,
 };
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 const QUIT_ID: &str = "quit";
+/// Items the page carries out: their id goes to it as the payload of `MENU_EVENT`.
+const PAGE_ITEMS: &[&str] = &["editAllTracks"];
+pub const MENU_EVENT: &str = "menu://item";
 pub const MAIN_LABEL: &str = "main";
 
 // macOS's own Quit item ends the process without a close request to the window, so the
@@ -60,6 +63,19 @@ pub fn macos_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                 true,
                 &[&PredefinedMenuItem::fullscreen(app, None)?],
             )?,
+            // No key, as in CuePoints. With no track the page does nothing.
+            &Submenu::with_items(
+                app,
+                "Track",
+                true,
+                &[&MenuItem::with_id(
+                    app,
+                    "editAllTracks",
+                    "Edit All Tracks…",
+                    true,
+                    None::<&str>,
+                )?],
+            )?,
             &Submenu::with_id_and_items(
                 app,
                 WINDOW_SUBMENU_ID,
@@ -77,7 +93,12 @@ pub fn macos_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 }
 
 pub fn on_menu_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
-    if event.id() != QUIT_ID {
+    let id: &str = event.id().as_ref();
+    if PAGE_ITEMS.contains(&id) {
+        let _ = app.emit_to(MAIN_LABEL, MENU_EVENT, id);
+        return;
+    }
+    if id != QUIT_ID {
         return;
     }
     // `close` raises the close request the page answers; `destroy` would skip it. The video
