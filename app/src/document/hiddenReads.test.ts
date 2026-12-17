@@ -4,21 +4,43 @@ import { expect, test } from "vitest";
 
 const SRC = resolve(process.cwd(), "src");
 
-// Other things with a `hidden`: a video slot's `MediaRef`, an import's target and its counts.
-const NOT_TYPES = new Set(["ref", "media", "draft", "old", "next", "keep", "target", "skipped"]);
+// The other things with a `hidden` (a video slot's `MediaRef`, an import's target and counts),
+// by file, so that a new read has to be looked at.
+const NOT_TYPES: Record<string, readonly string[]> = {
+  "backend/memory.ts": ["ref"],
+  "document/tracks.ts": ["keep", "next", "old"],
+  "exchange/importMap.ts": ["target", "skipped"],
+  "panels/TrackDialog.tsx": ["draft", "old"],
+  "panels/VideoSlotRow.tsx": ["media", "draft"],
+  "video/VideoView.tsx": ["media"],
+};
 
-/** Reads of `.hidden` that may be a cue type's, as `file:line: text`. */
+const ACCESS = /([\w$\])]+)\??\.hidden\b|\[["']hidden["']\]/g;
+// `{ hidden } = type`, `({ hidden }) =>` and `({ hidden }: CueType)`, over lines too.
+const DESTRUCTURE =
+  /(?:\b(?:const|let|var)\s+|[(,]\s*)\{[^{}]*\bhidden\b[^{}]*\}\s*(?:=(?![=>])|\)\s*=>|:\s*[\w$])/g;
+
+function withoutComments(source: string): string {
+  const blank = (text: string) => text.replace(/[^\n]/g, " ");
+  return source.replace(/\/\*[\s\S]*?\*\//g, blank).replace(/(?<![:"'`])\/\/[^\n]*/g, blank);
+}
+
+/** Reads of `hidden` that may be a cue type's, as `file:line: text`. */
 function typeReads(file: string, source: string): string[] {
   if (file === "document/cueQueries.ts") return [];
+  const allowed = new Set(NOT_TYPES[file] ?? []);
+  const code = withoutComments(source);
+  const lines = source.split("\n");
+  const at = (index: number) => {
+    const line = code.slice(0, index).split("\n").length;
+    return `${file}:${line}: ${lines[line - 1]?.trim()}`;
+  };
   const found: string[] = [];
-  source.split("\n").forEach((line, index) => {
-    const code = line.replace(/\/\/.*$/, "");
-    if (/^\s*(\*|\/\*)/.test(code)) return;
-    for (const match of code.matchAll(/([\w$\])]+)\??\.hidden\b|\[["']hidden["']\]/g)) {
-      if (match[1] !== undefined && NOT_TYPES.has(match[1])) continue;
-      found.push(`${file}:${index + 1}: ${line.trim()}`);
-    }
-  });
+  for (const match of code.matchAll(ACCESS)) {
+    if (match[1] !== undefined && allowed.has(match[1])) continue;
+    found.push(at(match.index));
+  }
+  for (const match of code.matchAll(DESTRUCTURE)) found.push(at(match.index));
   return found;
 }
 
@@ -31,13 +53,26 @@ function sources(dir: string): string[] {
   });
 }
 
-test("the check finds a cue type's hidden read, and passes a video slot's", () => {
+test("the check finds a cue type's hidden read, however it is written", () => {
   expect(typeReads("a.ts", "if (type.hidden) return;")).toHaveLength(1);
   expect(typeReads("a.ts", "cueTypes[0]?.hidden")).toHaveLength(1);
   expect(typeReads("a.ts", 'type["hidden"]')).toHaveLength(1);
-  expect(typeReads("a.ts", "media?.hidden && ref.hidden")).toEqual([]);
+  expect(typeReads("a.ts", "const { hidden } = type;")).toHaveLength(1);
+  expect(typeReads("a.ts", "const {\n  id,\n  hidden,\n} = type;")).toEqual(["a.ts:1: const {"]);
+  expect(typeReads("a.ts", "types.filter(({ hidden }) => !hidden)")).toHaveLength(1);
+  expect(typeReads("a.ts", "types.map(({ id, hidden: off }: CueType) => off)")).toHaveLength(1);
+  // A name passed for a video slot in one file is still caught in another.
+  expect(typeReads("a.ts", "next.hidden")).toHaveLength(1);
+});
+
+test("the check passes writes, comments and a video slot's hidden", () => {
+  expect(typeReads("video/VideoView.tsx", "if (media && !media.hidden) return slot;")).toEqual([]);
   expect(typeReads("a.ts", "list = [...hidden]; // type.hidden")).toEqual([]);
-  expect(typeReads("a.ts", " * `CueType.hidden` in a comment")).toEqual([]);
+  expect(typeReads("a.ts", "/**\n * `CueType.hidden` in a comment\n */")).toEqual([]);
+  expect(typeReads("a.ts", "const type = { ...old, hidden: true };")).toEqual([]);
+  expect(typeReads("a.ts", "update(doc, { hidden });")).toEqual([]);
+  expect(typeReads("a.ts", "a === { hidden } == b")).toEqual([]);
+  expect(typeReads("a.ts", "const target = ok\n  ? { id, hidden: ids }\n  : null;")).toEqual([]);
   expect(typeReads("document/cueQueries.ts", "type.hidden")).toEqual([]);
 });
 
