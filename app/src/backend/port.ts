@@ -231,6 +231,109 @@ export interface OscSettings {
   };
 }
 
+export const MIN_OVERLAY_FONT_SIZE = 12;
+export const MAX_OVERLAY_FONT_SIZE = 200;
+
+export type OverlayAlign = "top" | "middle" | "bottom";
+export type OverlayColor = "cueType" | "black" | "white";
+
+export interface NotesOverlaySettings {
+  enabled: boolean;
+  fontSize: number;
+  /** Shrinks the text until it fits the picture. */
+  fit: boolean;
+  align: OverlayAlign;
+  color: OverlayColor;
+  showCueId: boolean;
+  /** `#RRGGBB` or `#RRGGBBAA`. */
+  background: string;
+}
+
+export interface VideoSettings {
+  notesOverlay: NotesOverlaySettings;
+  windowOverlay: { timecode: boolean; countdown: boolean };
+  window: {
+    /** A monitor by name; null is the main one. */
+    monitor: string | null;
+    x: number | null;
+    y: number | null;
+    width: number;
+    height: number;
+    fullscreen: boolean;
+  };
+}
+
+export const DEFAULT_VIDEO_SETTINGS: VideoSettings = {
+  notesOverlay: {
+    enabled: false,
+    fontSize: 48,
+    fit: true,
+    align: "bottom",
+    color: "cueType",
+    showCueId: true,
+    background: "#000000B3",
+  },
+  windowOverlay: { timecode: true, countdown: true },
+  window: { monitor: null, x: null, y: null, width: 960, height: 540, fullscreen: false },
+};
+
+const OVERLAY_COLOUR = /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+
+function recordOf(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+const flag = (value: unknown, fallback: boolean) => (typeof value === "boolean" ? value : fallback);
+const oneOf = <T extends string>(value: unknown, options: readonly T[], fallback: T): T =>
+  options.includes(value as T) ? (value as T) : fallback;
+const wholeOrNull = (value: unknown) =>
+  typeof value === "number" && Number.isInteger(value) ? value : null;
+const positive = (value: unknown, fallback: number) =>
+  typeof value === "number" && Number.isInteger(value) && value > 0 ? value : fallback;
+
+/** The video section whatever was read: each missing or damaged field gets its own default. */
+export function normalizeVideoSettings(raw: unknown): VideoSettings {
+  const found = recordOf(raw);
+  const notes = recordOf(found.notesOverlay);
+  const overlay = recordOf(found.windowOverlay);
+  const window = recordOf(found.window);
+  const fallback = DEFAULT_VIDEO_SETTINGS;
+  const size = notes.fontSize;
+  return {
+    notesOverlay: {
+      enabled: flag(notes.enabled, fallback.notesOverlay.enabled),
+      fontSize:
+        // Whole numbers only, as the shell reads them.
+        typeof size === "number" && Number.isInteger(size)
+          ? Math.min(MAX_OVERLAY_FONT_SIZE, Math.max(MIN_OVERLAY_FONT_SIZE, size))
+          : fallback.notesOverlay.fontSize,
+      fit: flag(notes.fit, fallback.notesOverlay.fit),
+      align: oneOf(notes.align, ["top", "middle", "bottom"], fallback.notesOverlay.align),
+      color: oneOf(notes.color, ["cueType", "black", "white"], fallback.notesOverlay.color),
+      showCueId: flag(notes.showCueId, fallback.notesOverlay.showCueId),
+      background:
+        typeof notes.background === "string" && OVERLAY_COLOUR.test(notes.background)
+          ? notes.background
+          : fallback.notesOverlay.background,
+    },
+    windowOverlay: {
+      timecode: flag(overlay.timecode, fallback.windowOverlay.timecode),
+      countdown: flag(overlay.countdown, fallback.windowOverlay.countdown),
+    },
+    window: {
+      monitor:
+        typeof window.monitor === "string" && window.monitor.trim() !== "" ? window.monitor : null,
+      x: wholeOrNull(window.x),
+      y: wholeOrNull(window.y),
+      width: positive(window.width, fallback.window.width),
+      height: positive(window.height, fallback.window.height),
+      fullscreen: flag(window.fullscreen, fallback.window.fullscreen),
+    },
+  };
+}
+
 export interface Settings {
   language: Language | null;
   recentProjects: string[];
@@ -279,6 +382,7 @@ export interface Settings {
   };
   timecodeIn: TimecodeInSettings;
   osc: OscSettings;
+  video: VideoSettings;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -341,6 +445,7 @@ export const DEFAULT_SETTINGS: Settings = {
     destinations: [],
     listen: { enabled: false, interface: null, port: 8000, allowed: [] },
   },
+  video: structuredClone(DEFAULT_VIDEO_SETTINGS),
 };
 
 export type BackendErrorCode =
