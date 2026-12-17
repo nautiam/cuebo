@@ -537,6 +537,8 @@ enum Message {
     Osc(OscSetup, Option<Box<dyn OscSink>>),
     OscEvents(String, Vec<OscEvent>),
     TimecodeIn(Option<ChaseSetup>),
+    ChaseSettings(ChaseConfig, ChaseMode),
+    CloseTimecodeIn(Sender<()>),
     StopChasing,
     Tracks(Vec<TrackSpec>),
     Loaded {
@@ -760,6 +762,18 @@ impl Engine {
     /// `None` turns timecode in off.
     pub fn set_timecode_in(&self, setup: Option<ChaseSetup>) {
         self.send(Message::TimecodeIn(setup));
+    }
+
+    /// A new mode or config for the open source, which stays open.
+    pub fn set_chase(&self, config: ChaseConfig, mode: ChaseMode) {
+        self.send(Message::ChaseSettings(config, mode));
+    }
+
+    /// Turns timecode in off and returns once its source is closed, so its port can be opened again.
+    pub fn close_timecode_in(&self) {
+        let (done, wait) = mpsc::channel();
+        self.send(Message::CloseTimecodeIn(done));
+        let _ = wait.recv();
     }
 
     /// Back to Follow: what Play, Pause and Seek do while chasing.
@@ -1163,6 +1177,7 @@ impl Control {
             Message::Osc(setup, sink) => self.set_osc(setup, sink),
             Message::OscEvents(track_id, events) => self.set_osc_events(track_id, events),
             Message::TimecodeIn(setup) => {
+                self.stop_chasing();
                 self.chase = setup.map(|(source, config, mode)| Chase::new(source, config, mode));
                 self.driver = match self.chase.as_ref().map(|chase| chase.mode) {
                     Some(ChaseMode::Chase) => Driver::Chase,
@@ -1174,6 +1189,26 @@ impl Control {
                     problem: None,
                 });
                 self.publish_status();
+            }
+            Message::ChaseSettings(config, mode) => {
+                let Some(chase) = &mut self.chase else {
+                    return;
+                };
+                chase.chaser.set_config(config);
+                match mode {
+                    ChaseMode::Follow => self.stop_chasing(),
+                    ChaseMode::Chase => {
+                        chase.mode = mode;
+                        self.driver = Driver::Chase;
+                    }
+                }
+            }
+            Message::CloseTimecodeIn(done) => {
+                self.stop_chasing();
+                self.chase = None;
+                self.timecode_in = None;
+                self.publish_status();
+                let _ = done.send(());
             }
             Message::StopChasing => self.stop_chasing(),
             Message::Tracks(tracks) => self.tracks = tracks,
@@ -2204,6 +2239,10 @@ impl Control {
         if let Some(chase) = &mut self.chase {
             chase.mode = ChaseMode::Follow;
         }
+        if self.driver == Driver::Chase {
+            // Only the chase plays while it drives; its play must not come after it.
+            self.waiting_play = None;
+        }
         self.driver = Driver::App;
     }
 
@@ -2331,12 +2370,13 @@ impl Control {
                 self.hold_at(samples);
             }
             ChaseState::NoSignal => {
+                self.waiting_play = None;
                 if self.playing() {
                     let seq = self.sent_seq;
                     self.send(Command::Pause { seq });
                 }
             }
-            ChaseState::Locking => {}
+            ChaseState::Locking => self.waiting_play = None,
         }
     }
 

@@ -15,7 +15,8 @@ export async function startApp(
   transport?: Transport,
 ) {
   const services = await boot(backend, language, transport);
-  const user = userEvent.setup();
+  // No pause between keys: a test that timed out cannot then type into the next test's field.
+  const user = userEvent.setup({ delay: null });
   const view = render(<App services={services} />);
   return { backend, services, user, view };
 }

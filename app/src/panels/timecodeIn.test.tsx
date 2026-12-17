@@ -296,6 +296,8 @@ test("while the engine chases, the play button says Stop chasing and stops the c
   expect(screen.getByTestId("chasing-label").textContent).toBe("Chasing");
   await user.click(stop);
   expect(backend.audio.stopChasingCount()).toBe(1);
+  // The saved mode is Follow now, so choosing Chase again turns it back on.
+  expect(timecodeIn().mode).toBe("follow");
   // Space does the same, and neither sends a pause.
   await user.keyboard(" ");
   expect(backend.audio.stopChasingCount()).toBe(2);
@@ -433,4 +435,11 @@ test("every key of the timecode in exists in English and in Vietnamese", () => {
     expect(typeof find(en, key), `en ${key}`).toBe("string");
     expect(typeof find(vi, key), `vi ${key}`).toBe("string");
   }
+});
+
+test("samePort ignores spaces around the name, like the Rust side", async () => {
+  const { samePort } = await import("./TimecodeInSettings");
+  expect(samePort(" Port A ", "Port A")).toBe(true);
+  expect(samePort("Port A", "Port B")).toBe(false);
+  expect(samePort(null, null)).toBe(false);
 });
