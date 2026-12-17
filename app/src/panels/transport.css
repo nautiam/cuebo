@@ -12,7 +12,7 @@
 }
 
 .icon-button[aria-pressed="true"] {
-  background: rgb(76 141 255 / 18%);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
   color: var(--accent);
 }
 
@@ -134,6 +134,8 @@
   padding: 2px var(--space-2);
   border: 1px solid var(--accent);
   border-radius: var(--radius);
+  /* The accent is under AA on --raised. */
+  background: var(--bg);
   color: var(--accent);
   font-size: var(--text-xs);
   font-weight: 600;
