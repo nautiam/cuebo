@@ -8,6 +8,14 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Added
 
+**The keyboard and screen readers** (2026-12-18)
+
+- The cue list, the menus and the sections of Settings can be used from the keyboard alone:
+  the cue list is one Tab stop whose cells the arrows, Home and End walk, with Enter or F2 to
+  edit; a menu goes round with ↑ and ↓ and gives the keyboard back to its button on Escape.
+  A screen reader names the track the arrows reach in the track list, and the page's
+  language follows the language of the interface.
+
 **A log file** (2026-12-18)
 
 - Cuebo writes what goes wrong, and where it stopped if it closed by itself (a panic, with
@@ -636,6 +644,8 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   longer than Cuebo can play*. The notices for a file that is too long, a file that does not
   give its length and the cache are now chosen by what went wrong, not by the words of the
   engine, so the bottom bar and the slots tell them the same way.
+- The borders of text fields, lists and colour boxes are lighter, so they are easier to see,
+  and the cue type chips dimmed by solo are easier to read.
 
 ### Fixed
 
