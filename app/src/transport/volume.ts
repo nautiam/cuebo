@@ -2,14 +2,13 @@ import { create } from "zustand";
 import type { Backend } from "../backend/port";
 import { updateSection, useSettings } from "../settings/store";
 
-/** The OUT slider's bottom, which is off. */
 export const SILENT_DB = -60;
 const OSC_TOP = 255;
 export const SAVE_VOLUME_AFTER_MS = 500;
 
 const clampOsc = (value: number) => Math.min(OSC_TOP, Math.max(0, value));
 
-/** OSC's 0–255 in even steps of dB: 0 is off, 255 is 0 dB. */
+// Even steps of dB, so a fader fades evenly to the ear over its whole travel.
 export function volumeFromOsc(value: number): number {
   return SILENT_DB + (-SILENT_DB * clampOsc(value)) / OSC_TOP;
 }
@@ -24,14 +23,13 @@ export function oscFromVolume(db: number): number {
   return Math.round(exactOsc(db));
 }
 
-/** dB as the OUT label shows it: whole as before, one decimal when OSC set a fraction. */
 export function formatVolumeDb(db: number): string {
   const shown = Math.round(db * 10) / 10 || 0;
   return Number.isInteger(shown) ? String(shown) : shown.toFixed(1);
 }
 
 interface LiveVolume {
-  /** What the engine plays at, while the settings file is still behind it. */
+  /** Ahead of the settings file, which is written later. */
   db: number | null;
 }
 
@@ -43,8 +41,7 @@ export function currentVolumeDb(): number {
   return useLiveVolume.getState().db ?? useSettings.getState().settings.audioOutput.volumeDb;
 }
 
-/** The engine hears it at once; the settings file waits for `saveVolume`. */
-export function playVolume(db: number, backend: Pick<Backend, "audio">): void {
+function playVolume(db: number, backend: Pick<Backend, "audio">): void {
   useLiveVolume.setState({ db });
   const { timecode } = useSettings.getState().settings;
   backend.audio?.setLevels({
@@ -60,7 +57,6 @@ export function resetLiveVolume(): void {
   useLiveVolume.setState({ db: null });
 }
 
-/** Writes the level the engine has, if the file does not have it yet. */
 export function saveVolume(): void {
   if (saveTimer !== null) clearTimeout(saveTimer);
   saveTimer = null;

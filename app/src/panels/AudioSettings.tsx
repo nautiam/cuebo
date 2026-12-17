@@ -14,6 +14,7 @@ import { useServices } from "../services";
 import { updateSection, useSettings } from "../settings/store";
 import { askBeforeLtcChange } from "../show/showMode";
 import { useEngineStatus } from "../transport/engineStatus";
+import { resetLiveVolume } from "../transport/volume";
 import { IntField } from "./IntField";
 import "./settings.css";
 
@@ -94,6 +95,8 @@ export function AudioSettings() {
   const restore = () => {
     const routes = { ...output.routes };
     if (open) delete routes[open.name];
+    // A level OSC set and the file does not have yet would win over the restored 0.
+    resetLiveVolume();
     void updateSection("audioOutput", { device: null, routes, volumeDb: 0 });
   };
 

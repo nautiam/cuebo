@@ -68,7 +68,7 @@ function saveProject({ lifecycle }: Reach): void {
 }
 
 /**
- * Runs a command that came in over OSC as the key for it would run. None of them changes the
+ * Runs a command that came in over OSC as the key for it would run. None of them edits the
  * project, so Show Mode lets them through, all but the loop.
  */
 export function runOscCommand(command: OscCommand, reach: Reach): void {
