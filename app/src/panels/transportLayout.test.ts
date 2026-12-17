@@ -1,0 +1,43 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { expect, test } from "vitest";
+
+const read = (path: string) => readFileSync(resolve(process.cwd(), path), "utf8");
+const CSS = read("src/panels/transport.css");
+const MIN_WIDTH: number = JSON.parse(read("src-tauri/tauri.conf.json")).app.windows[0].minWidth;
+
+const rule = (selector: string) => {
+  const start = CSS.indexOf(`\n${selector} {`);
+  expect(start, selector).toBeGreaterThanOrEqual(0);
+  return CSS.slice(start, CSS.indexOf("}", start));
+};
+
+// jsdom lays nothing out: these pin what keeps the bar from overlapping at the smallest window.
+test("the progress keeps room for its two times and a bar", () => {
+  const width = Number(rule(".transport-progress").match(/min-width: (\d+)px;/)?.[1]);
+  expect(width).toBeGreaterThanOrEqual(200);
+});
+
+test("the buttons keep their size", () => {
+  expect(rule(".region-transport > .icon-button,\n.transport-buttons")).toContain("flex: none;");
+});
+
+test("the dB numbers go at the smallest window", () => {
+  const query = CSS.match(
+    /@media \(max-width: (\d+)px\) \{\s*\.transport-level-db \{\s*display: none;/,
+  );
+  expect(Number(query?.[1])).toBeGreaterThan(MIN_WIDTH);
+});
+
+test("a notice shrinks to an ellipsis instead of pushing the bar over", () => {
+  const notice = rule(".transport-notice");
+  for (const declaration of [
+    "flex: 0 1 auto;",
+    "min-width: 0;",
+    "overflow: hidden;",
+    "text-overflow: ellipsis;",
+    "white-space: nowrap;",
+  ]) {
+    expect(notice).toContain(declaration);
+  }
+});
