@@ -28,6 +28,9 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   files of the cache are held by another program or forbidden; the music still plays, and
   **Clear cache** tries again.
 - A WAV file larger than 4 GB (RF64) cannot be read yet: use FLAC.
+- A file that does not give its length (some MP3, FLAC, Ogg or AAC files) plays from memory
+  only, up to 90 minutes; a longer one is refused with *the file does not give its length
+  and is longer than 90 minutes: save it again as FLAC*.
 
 **Edit All Tracks and the Track menu on macOS** (2026-12-17)
 

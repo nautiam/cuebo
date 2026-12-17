@@ -594,6 +594,22 @@ When things go wrong:
   **Clear cache**: the line goes once nothing is left stuck.
 - **Longer than 4 hours.** Such a track is refused: the bar says *Cannot play this track's
   audio file*, and pointing at it gives the reason, *longer than 4 hours*.
+- **A file that does not give its length.** Some files do not say how long they are: some
+  MP3 files, a FLAC file that does not record its count of samples, some Ogg and AAC files.
+  Such a file cannot go to the cache, so it plays only from memory, up to 90 minutes. A
+  longer one is refused, after Cuebo has read it up to that point, which takes a while: the
+  bar says *Cannot play this track's audio file*, and pointing at it gives *the file does not
+  give its length and is longer than 90 minutes: save it again as FLAC* (in English only).
+  Save it again as FLAC and point the track at the new file.
+
+**Moving the playhead in a long track.** A seek, **Go to Cue**, a cue picked in the list or
+an OSC command to a place whose music is not read yet waits for it, up to 250 ms: the
+playhead and the timecode (LTC, MTC, Art-Net) wait too, then jump there with the music,
+together. Seeks one right after another, such as a drag on the ruler, wait once, and the last
+one wins. If the music is not there after 250 ms, the jump goes ahead anyway: the music is
+silent until it is read, and the bar says *Music dropped out: the disk could not keep up*.
+An [A–B loop](#ab-loop) keeps the music from A on at hand, so each lap comes back at A with
+no gap.
 
 ### Timecode
 
@@ -709,6 +725,11 @@ clocks drift apart by a few milliseconds a minute, so when Cuebo is more than 2 
 away from the incoming position for half a second, it jumps to it. You may hear a small
 click at that moment. When the incoming timecode jumps by more than a frame and stays
 there, Cuebo jumps to it at once.
+
+With a [long track](#long-tracks) played from the cache, Cuebo does not wait for the music
+while the incoming timecode drives, so that it never falls behind the other machine. After a
+large jump the music can be silent for a moment, how long depending on the disk, and the bar
+says *Music dropped out: the disk could not keep up*.
 
 Cuebo follows on the selected track only and never changes track by itself. When
 the incoming timecode belongs to another track, the group says *Incoming timecode belongs

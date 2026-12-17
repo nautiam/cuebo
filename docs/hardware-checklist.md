@@ -135,11 +135,19 @@ second long track after it. Clear the cache first (**Settings > Audio Output > C
 - [ ] **Seek far and Go to cue.** While playing, click far ahead on the ruler, then go to a
   cue near the end, then one near the start.
   Expected: the music comes in at the new place within about 250 ms each time, at the right
-  place, and the timecode on the receivers jumps there with the music. <!-- T3 -->
+  place; the playhead and the timecode on the receivers wait with it and jump there together.
+  Drag the playhead along the ruler too: the music comes in once, where the drag ends. If the
+  disk is too slow for 250 ms, the music is silent a little longer and the bar says *Music
+  dropped out: the disk could not keep up*.
 - [ ] **A–B loop.** Set a loop of about 10 seconds near the end of the long track and let it
   go round several times.
   Expected: each time round the music comes back at A with no gap and no stray sound, and
-  the LTC jumps back with it. <!-- T3 -->
+  the LTC jumps back with it.
+- [ ] **Chase on a long track.** Chase timecode from another machine on the long track, and
+  make the sender jump far ahead.
+  Expected: Cuebo follows the jump at once; the music may be silent for a moment and the bar
+  may say *Music dropped out: the disk could not keep up*. Write down how long the silence
+  lasts on an SSD and on a spinning disk.
 - [ ] **The next track, already in the cache.** Select the second long track and wait until
   it is ready, then select the first again. Set it to play the next one at its end, and play
   across the change.
@@ -161,6 +169,9 @@ second long track after it. Clear the cache first (**Settings > Audio Output > C
 - [ ] **The 95-minute test.** Before a release, on a build machine, run
   `CUEBO_CACHE_MINUTES=95 cargo test --release -p cuebo-engine --lib -- --ignored --nocapture --exact pcm_cache::tests::measure_a_long_build`.
   Expected: it passes. Write down the time and the memory (VmHWM, on Linux) it prints.
+- [ ] **Seek and loop near the end of 95 minutes.** Before a release, on a build machine, run
+  `cargo test --release -p cuebo-engine --test long_tracks -- --ignored --nocapture --exact ninety_five_minutes_seek_and_loop_near_the_end`.
+  Expected: it passes.
 - [ ] **Apple Silicon.** On a Mac with Apple Silicon, run
   `cargo test --release -p cuebo-engine`, then the ignored tests of `long_tracks` too
   (`cargo test --release -p cuebo-engine --test long_tracks -- --ignored`). The tests of

@@ -215,6 +215,17 @@ the engine keeps every track in memory.
 - **The next track**: its cache is made while the current one plays, at the write limit; if
   it is not ready at the end, the engine changes to it and waits before it plays, with the
   progress in `EngineStatus.preparing`.
+- **Seeking**: before a `Seek` goes to the core, the control thread pins the target in the
+  stream and waits for its blocks, at most 250 ms (`SEEK_WAIT`), so the core and every output
+  jump together. A newer seek ends the wait at once, so seeks in a row wait once and the last
+  one wins; so does a block that keeps failing. Past 250 ms the seek is sent anyway and the
+  missing blocks play as an underrun. The loader reads the next two blocks to play first,
+  then the first two of the seek target, then the rest in order (behind the playhead, the
+  nearest first); the last two targets and the blocks from loop A on stay loaded, and a loop
+  waits for A the same way before it goes to the core. While chase drives, nothing waits
+  (`chase_seek`): a short silence beats falling behind the incoming timecode.
+- **A file that does not give its length** (`probe` has no frame count) cannot be cached,
+  since the cache is sized up front: it is decoded into memory and refused past 90 minutes.
 
 ## Timecode
 

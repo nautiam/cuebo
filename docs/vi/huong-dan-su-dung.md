@@ -566,6 +566,20 @@ Khi có chuyện:
   không còn file nào kẹt.
 - **Dài hơn 4 giờ.** Track như vậy bị từ chối: thanh dưới ghi *Không phát được file nhạc của
   track này*, trỏ vào thì hiện lý do, *longer than 4 hours* (câu này chỉ có tiếng Anh).
+- **File không ghi độ dài.** Có file không cho biết nó dài bao nhiêu: vài file MP3, file
+  FLAC không ghi số mẫu, vài file Ogg và AAC. File như vậy không vào được cache, nên chỉ phát
+  từ bộ nhớ, tới 90 phút. File dài hơn bị từ chối, sau khi Cuebo đã đọc nó tới mốc đó, nên
+  mất một lúc: thanh dưới ghi *Không phát được file nhạc của track này*, trỏ vào thì hiện
+  *the file does not give its length and is longer than 90 minutes: save it again as FLAC*
+  (câu này chỉ có tiếng Anh). Hãy lưu lại file thành FLAC rồi trỏ track sang file mới.
+
+**Dời kim phát trong track dài.** Tua, **Tới cue**, chọn một cue trong bảng hay một lệnh
+OSC tới chỗ mà nhạc chưa được đọc thì chờ nhạc, tối đa 250 ms: kim phát và timecode (LTC,
+MTC, Art-Net) cũng chờ, rồi cùng nhảy tới đó với nhạc. Nhiều lần tua liền nhau, như khi kéo
+trên thước, chỉ chờ một lần, và lần tua mới nhất thắng. Nếu sau 250 ms nhạc vẫn chưa có thì
+vẫn nhảy: nhạc im tới khi đọc xong, và thanh dưới ghi *Nhạc bị ngắt: không đọc kịp từ đĩa*.
+[Vòng lặp A–B](#vòng-lặp-ab) giữ sẵn phần nhạc từ A trở đi, nên mỗi vòng quay về A không bị
+hụt.
 
 ### Timecode
 
@@ -673,6 +687,10 @@ Cuebo không đổi tốc độ nhạc cho khớp máy kia. Hai đồng hồ l�
 phút, nên khi Cuebo lệch vị trí vào hơn 2 khung trong nửa giây thì nó nhảy lại cho khớp. Lúc
 đó có thể nghe một tiếng click nhỏ. Khi timecode vào nhảy quá một khung và ở yên chỗ mới,
 Cuebo nhảy theo ngay.
+
+Với một [track dài](#track-dài) phát từ cache, Cuebo không chờ nhạc khi timecode vào đang điều
+khiển, để không bao giờ chậm hơn máy kia. Sau một cú nhảy lớn, nhạc có thể im một lúc, lâu
+bao nhiêu tuỳ đĩa, và thanh dưới ghi *Nhạc bị ngắt: không đọc kịp từ đĩa*.
 
 Cuebo chỉ chạy theo trên track đang chọn và không tự đổi track. Khi timecode vào thuộc
 track khác, nhóm này ghi *Timecode vào thuộc track …* và Cuebo đứng chờ.
