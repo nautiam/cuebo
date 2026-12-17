@@ -105,7 +105,7 @@ impl TimecodeSource for Source {
 type Events = Arc<Mutex<Vec<(Instant, EngineEvent)>>>;
 
 fn silence() -> Loader {
-    Arc::new(|_: &Path, rate: u32, _: &AtomicBool| {
+    Arc::new(|_: &Path, _: &[u16], rate: u32, _: &AtomicBool| {
         let len = SECONDS as usize * rate as usize;
         let media = Media {
             sample_rate: rate,
@@ -130,6 +130,7 @@ fn track(id: &str, offset_frames: u64) -> TrackSpec {
         pre_roll_samples: 0,
         rate: FrameRate::F25,
         offset_frames,
+        ltc_channels: vec![],
     }
 }
 
