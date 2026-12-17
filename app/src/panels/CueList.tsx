@@ -218,6 +218,8 @@ export function CueList() {
       beginEdit(cueId, column, { transport: audio });
       return;
     }
+    // Shift, Alt and Mod arrows are the nudge shortcuts: leave them to the window.
+    if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
     const row = ids.indexOf(cueId);
     const col = shown.indexOf(column);
     const last = shown.length - 1;

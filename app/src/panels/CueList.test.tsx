@@ -614,6 +614,19 @@ test("in the grid the arrows move between cells and never nudge the playhead", a
   expect(transport.getState().positionSamples).toBe(48000);
 });
 
+test("from a cell, Shift or Alt with an arrow still nudges the playhead or the cue", async () => {
+  const { grid, user, transport } = await showList([["a", 30]]);
+  act(() => transport.seek(48000));
+  cell(grid, "a", "label").focus();
+  await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+  expect(transport.getState().positionSamples).toBeGreaterThan(48000);
+  act(() => useDocument.getState().selectCues(["a"], "a"));
+  const frame = cueOf("a")?.frame ?? 0;
+  cell(grid, "a", "label").focus();
+  await user.keyboard("{Alt>}{ArrowRight}{/Alt}");
+  expect(cueOf("a")?.frame).toBeGreaterThan(frame);
+});
+
 test("from a cell, Space still plays and a number key still drops a cue", async () => {
   const { grid, user, transport } = await showList([["a", 0]]);
   cell(grid, "a", "label").focus();
