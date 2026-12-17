@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use symphonia::core::codecs::audio::AudioDecoderOptions;
 use symphonia::core::errors::Error;
 use symphonia::core::formats::probe::Hint;
-use symphonia::core::formats::{FormatOptions, TrackType};
+use symphonia::core::formats::{FormatOptions, FormatReader, TrackType};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 
@@ -53,6 +53,49 @@ pub fn decode(
     })
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Probe {
+    pub sample_rate: u32,
+    pub channels: u16,
+    pub frames: Option<u64>,
+}
+
+/// What the header says, without decoding.
+pub fn probe(path: &Path) -> Result<Probe, MediaError> {
+    let format = open_format(path)?;
+    let track = format
+        .default_track(TrackType::Audio)
+        .ok_or_else(|| MediaError::Unsupported("no audio track".into()))?;
+    let params = track
+        .codec_params
+        .as_ref()
+        .and_then(|params| params.audio())
+        .ok_or_else(|| MediaError::Unsupported("no audio track".into()))?;
+    let unknown = || MediaError::Unsupported("the file does not say its rate or channels".into());
+    Ok(Probe {
+        sample_rate: params.sample_rate.ok_or_else(unknown)?,
+        channels: params.channels.as_ref().ok_or_else(unknown)?.count() as u16,
+        frames: track.num_frames,
+    })
+}
+
+fn open_format(path: &Path) -> Result<Box<dyn FormatReader>, MediaError> {
+    let file = File::open(path).map_err(|error| MediaError::Io(error.to_string()))?;
+    let stream = MediaSourceStream::new(Box::new(file), Default::default());
+    let mut hint = Hint::new();
+    if let Some(extension) = path.extension().and_then(|extension| extension.to_str()) {
+        hint.with_extension(extension);
+    }
+    symphonia::default::get_probe()
+        .probe(
+            &hint,
+            stream,
+            FormatOptions::default(),
+            MetadataOptions::default(),
+        )
+        .map_err(|error| MediaError::Unsupported(error.to_string()))
+}
+
 /// A block as `decode` gives it, then the length the file's header gives, if any: a guess for a
 /// damaged file.
 pub type FramesSink<'a> = dyn FnMut(&[f32], u16, u32, Option<u64>) + 'a;
@@ -63,22 +106,8 @@ pub fn decode_frames(
     cancel: &AtomicBool,
     sink: &mut FramesSink<'_>,
 ) -> Result<MediaInfo, MediaError> {
-    let file = File::open(path).map_err(|error| MediaError::Io(error.to_string()))?;
-    let stream = MediaSourceStream::new(Box::new(file), Default::default());
-    let mut hint = Hint::new();
-    if let Some(extension) = path.extension().and_then(|extension| extension.to_str()) {
-        hint.with_extension(extension);
-    }
     let unsupported = |error: Error| MediaError::Unsupported(error.to_string());
-
-    let mut format = symphonia::default::get_probe()
-        .probe(
-            &hint,
-            stream,
-            FormatOptions::default(),
-            MetadataOptions::default(),
-        )
-        .map_err(unsupported)?;
+    let mut format = open_format(path)?;
     let track = format
         .default_track(TrackType::Audio)
         .ok_or_else(|| MediaError::Unsupported("no audio track".into()))?;

@@ -16,6 +16,7 @@ use crate::media::{music_channels, MediaError, MusicLayout, MAX_FILE_RATE};
 use crate::stream::StreamConfig;
 
 const MAGIC: &[u8; 8] = b"CUEBOPCM";
+// Raise it whenever the decode or the resampling changes what a cache holds.
 const FORMAT_VERSION: u32 = 1;
 const CHANNELS: u32 = 2;
 const FRAME_BYTES: u64 = 4 * CHANNELS as u64;
@@ -130,19 +131,21 @@ impl PcmCache {
     }
 
     /// Fills `out` from frame `first` on, two samples a frame; fewer frames at the end.
-    pub fn read_frames(&self, first: u64, out: &mut [f32]) -> io::Result<usize> {
+    /// `scratch` is kept between calls, so that a reader that reuses it does not allocate.
+    pub fn read_frames(
+        &self,
+        first: u64,
+        out: &mut [f32],
+        scratch: &mut Vec<u8>,
+    ) -> io::Result<usize> {
         let wanted = (out.len() / CHANNELS as usize) as u64;
         let frames = wanted.min(self.frames.saturating_sub(first)) as usize;
         if frames == 0 {
             return Ok(0);
         }
-        let mut bytes = vec![0u8; frames * FRAME_BYTES as usize];
-        read_at(
-            &self.file,
-            &mut bytes,
-            self.data_offset + first * FRAME_BYTES,
-        )?;
-        for (sample, le) in out.iter_mut().zip(bytes.as_chunks::<4>().0) {
+        scratch.resize(frames * FRAME_BYTES as usize, 0);
+        read_at(&self.file, scratch, self.data_offset + first * FRAME_BYTES)?;
+        for (sample, le) in out.iter_mut().zip(scratch.as_chunks::<4>().0) {
             *sample = f32::from_le_bytes(*le);
         }
         Ok(frames)
@@ -226,6 +229,10 @@ impl<T: Write + Seek> CacheWriter for T {}
 fn write_error(error: io::Error) -> MediaError {
     match error.kind() {
         io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => MediaError::CacheDiskFull,
+        // FAT32 holds no file over 4 GiB, however much room it has.
+        io::ErrorKind::FileTooLarge => {
+            MediaError::Io("the cache file is too large for the disk it is on".into())
+        }
         _ => MediaError::Io(format!("the cache could not be written: {error}")),
     }
 }
@@ -236,17 +243,23 @@ fn build_with(
     run: Build<'_>,
     create: &mut dyn FnMut(&Path) -> io::Result<Box<dyn CacheWriter>>,
 ) -> Result<PcmCache, MediaError> {
-    static TEMPS: AtomicU64 = AtomicU64::new(0);
+    if !config.has_cache() {
+        return Err(MediaError::Io("there is no cache folder".into()));
+    }
+    if run.cancel.load(Ordering::Relaxed) {
+        return Err(MediaError::Cancelled);
+    }
     let dir = &config.cache_dir;
     fs::create_dir_all(dir).map_err(write_error)?;
     let name = key.file_name();
-    let temp = dir.join(format!(
-        "{name}.{}-{}.{TEMP_EXTENSION}",
-        std::process::id(),
-        TEMPS.fetch_add(1, Ordering::Relaxed)
-    ));
-    let written = write_temp(config, key, run, create, &temp)
-        .and_then(|()| fs::rename(&temp, dir.join(&name)).map_err(write_error));
+    let (temp, writer) = create_temp(dir, &name, create)?;
+    let cancel = run.cancel;
+    let written = write_temp(config, key, run, writer, &temp).and_then(|()| {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(MediaError::Cancelled);
+        }
+        fs::rename(&temp, dir.join(&name)).map_err(write_error)
+    });
     if let Err(error) = written {
         let _ = fs::remove_file(&temp);
         return Err(error);
@@ -254,16 +267,38 @@ fn build_with(
     open(dir, key).ok_or_else(|| MediaError::Io("the cache just made does not read back".into()))
 }
 
+/// A temp file only this build made, so that a failure removes nothing else.
+fn create_temp(
+    dir: &Path,
+    name: &str,
+    create: &mut dyn FnMut(&Path) -> io::Result<Box<dyn CacheWriter>>,
+) -> Result<(PathBuf, Box<dyn CacheWriter>), MediaError> {
+    static TEMPS: AtomicU64 = AtomicU64::new(0);
+    // A pid used again after a restart may meet a temp file left before it.
+    for _ in 0..1000 {
+        let n = TEMPS.fetch_add(1, Ordering::Relaxed);
+        let temp = dir.join(temp_name(name, std::process::id(), n));
+        match create(&temp) {
+            Ok(writer) => return Ok((temp, writer)),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(write_error(error)),
+        }
+    }
+    Err(MediaError::Io(
+        "no name is free for a temp file in the cache".into(),
+    ))
+}
+
 fn write_temp(
     config: &StreamConfig,
     key: &CacheKey,
     run: Build<'_>,
-    create: &mut dyn FnMut(&Path) -> io::Result<Box<dyn CacheWriter>>,
+    writer: Box<dyn CacheWriter>,
     temp: &Path,
 ) -> Result<(), MediaError> {
     let header = Header::new(key, 0);
     let mut out = Output {
-        writer: create(temp).map_err(write_error)?,
+        writer,
         frames: 0,
         bytes: Vec::new(),
         pacer: Pacer::new(config.write_bytes_per_second),
@@ -290,7 +325,8 @@ fn write_temp(
             }
             let limit = (config.max_track_seconds * f64::from(rate)) as u64;
             let frames = (block.len() / channels) as u64;
-            if input_frames + frames > limit {
+            // The header's length refuses a long file before gigabytes are written for nothing.
+            if input_frames + frames > limit || expected.is_some_and(|total| total > limit) {
                 refused = Some(format!(
                     "longer than {}",
                     duration_text(config.max_track_seconds)
@@ -395,8 +431,10 @@ impl Output<'_> {
             self.bytes.extend_from_slice(&r.to_le_bytes());
         }
         self.writer.write_all(&self.bytes).map_err(write_error)?;
+        let before = self.frames * FRAME_BYTES;
         self.frames += left.len() as u64;
         self.pacer.wrote(
+            before,
             self.frames * FRAME_BYTES,
             self.throttled.load(Ordering::Relaxed),
         );
@@ -417,12 +455,12 @@ impl Pacer {
         }
     }
 
-    fn wrote(&mut self, total: u64, throttled: bool) {
+    fn wrote(&mut self, before: u64, total: u64, throttled: bool) {
         if !throttled || self.bytes_per_second == 0 {
             self.since = None;
             return;
         }
-        let (start, base) = *self.since.get_or_insert((Instant::now(), total));
+        let (start, base) = *self.since.get_or_insert((Instant::now(), before));
         let due = Duration::from_secs_f64((total - base) as f64 / self.bytes_per_second as f64);
         if let Some(early) = due.checked_sub(start.elapsed()) {
             std::thread::sleep(early);
@@ -519,56 +557,85 @@ impl Resampling {
 /// Removes the least used caches until the rest fit in `cap_bytes`, never one in `keep`, and
 /// what a build that died left. Gives the bytes removed.
 pub fn evict(dir: &Path, cap_bytes: u64, keep: &[&Path]) -> io::Result<u64> {
+    evict_with(dir, cap_bytes, keep, &mut |path| fs::remove_file(path))
+}
+
+fn evict_with(
+    dir: &Path,
+    cap_bytes: u64,
+    keep: &[&Path],
+    remove: &mut dyn FnMut(&Path) -> io::Result<()>,
+) -> io::Result<u64> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
         Err(error) => return Err(error),
     };
+    let keep: Vec<_> = keep.iter().filter_map(|path| path.file_name()).collect();
     let now = SystemTime::now();
     let mut removed = 0;
     let mut caches = Vec::new();
-    for entry in entries {
-        let entry = entry?;
-        let path = entry.path();
-        let meta = entry.metadata()?;
+    // One file that is gone or held by another program does not stop the rest.
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(text) = name.to_str() else { continue };
+        let Ok(meta) = entry.metadata() else { continue };
+        let Ok(used) = meta.modified() else { continue };
         if !meta.is_file() {
             continue;
         }
-        let used = meta.modified()?;
-        match path.extension().and_then(|extension| extension.to_str()) {
-            Some(CACHE_EXTENSION) => caches.push((used, meta.len(), path)),
-            Some(TEMP_EXTENSION) => {
-                let stale = now.duration_since(used).is_ok_and(|age| age >= STALE_TEMP);
-                if stale && remove(&path)? {
-                    removed += meta.len();
-                }
+        if is_cache_name(text) {
+            caches.push((used, meta.len(), entry.path(), name));
+        } else if let Some(pid) = temp_pid(text) {
+            let stale = now.duration_since(used).is_ok_and(|age| age >= STALE_TEMP);
+            if stale && pid != std::process::id() && remove(&entry.path()).is_ok() {
+                removed += meta.len();
             }
-            _ => {}
         }
     }
     caches.sort();
-    let mut total: u64 = caches.iter().map(|(_, size, _)| size).sum();
-    for (_, size, path) in caches {
+    let mut total: u64 = caches.iter().map(|(_, size, _, _)| size).sum();
+    for (_, size, path, name) in caches {
         if total <= cap_bytes {
             break;
         }
-        if keep.contains(&path.as_path()) {
+        if keep.contains(&name.as_os_str()) {
             continue;
         }
-        if remove(&path)? {
-            removed += size;
+        match remove(&path) {
+            Ok(()) => removed += size,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(_) => continue,
         }
         total -= size;
     }
     Ok(removed)
 }
 
-fn remove(path: &Path) -> io::Result<bool> {
-    match fs::remove_file(path) {
-        Ok(()) => Ok(true),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(error),
-    }
+fn is_hash(text: &str) -> bool {
+    text.len() == 16
+        && text
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn is_cache_name(name: &str) -> bool {
+    name.strip_suffix(CACHE_EXTENSION)
+        .and_then(|stem| stem.strip_suffix('.'))
+        .is_some_and(is_hash)
+}
+
+fn temp_name(cache: &str, pid: u32, n: u64) -> String {
+    format!("{cache}.{pid}-{n}.{TEMP_EXTENSION}")
+}
+
+/// The process that made a temp file of ours.
+fn temp_pid(name: &str) -> Option<u32> {
+    let rest = name.strip_suffix(TEMP_EXTENSION)?.strip_suffix('.')?;
+    let (cache, rest) = rest.split_at_checked(16 + 1 + CACHE_EXTENSION.len())?;
+    let (pid, n) = rest.strip_prefix('.')?.split_once('-')?;
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    (is_cache_name(cache) && digits(n) && digits(pid)).then(|| pid.parse().ok())?
 }
 
 /// Every cache but those in `keep`.
@@ -657,7 +724,7 @@ mod tests {
     fn read_all(cache: &PcmCache) -> (Vec<f32>, Vec<f32>) {
         let mut out = vec![0.0; cache.frames() as usize * 2];
         assert_eq!(
-            cache.read_frames(0, &mut out).unwrap() as u64,
+            cache.read_frames(0, &mut out, &mut Vec::new()).unwrap() as u64,
             cache.frames()
         );
         let left = out.iter().step_by(2).copied().collect();
@@ -716,6 +783,18 @@ mod tests {
     }
 
     #[test]
+    fn a_cache_resampled_down_holds_what_load_media_gives() {
+        let dirs = dirs();
+        let source = wav(&dirs.music, "down.wav", 48_000, 2, 480_000, value);
+        let key = CacheKey::of(&source, &[], 44_100).unwrap();
+        let (left, right) = read_all(&make(&config(&dirs.cache), &key).unwrap());
+        let (media, _) = load_media(&source, &[], 44_100, &AtomicBool::new(false)).unwrap();
+        assert_eq!(left.len(), 441_000);
+        assert!(left == *media.left, "the left differs");
+        assert!(right == *media.right, "the right differs");
+    }
+
+    #[test]
     fn read_frames_stops_at_the_end() {
         let dirs = dirs();
         let source = wav(&dirs.music, "short.wav", 48_000, 1, 1000, value);
@@ -725,11 +804,17 @@ mod tests {
         )
         .unwrap();
         let mut out = vec![9.0; 200];
-        assert_eq!(cache.read_frames(950, &mut out).unwrap(), 50);
+        assert_eq!(
+            cache.read_frames(950, &mut out, &mut Vec::new()).unwrap(),
+            50
+        );
         assert_eq!(out[0], f(value(950, 0)));
         assert_eq!(out[1], out[0]);
         assert_eq!(out[100], 9.0);
-        assert_eq!(cache.read_frames(1000, &mut out).unwrap(), 0);
+        assert_eq!(
+            cache.read_frames(1000, &mut out, &mut Vec::new()).unwrap(),
+            0
+        );
     }
 
     #[test]
@@ -793,6 +878,12 @@ mod tests {
             "too long"
         );
         assert!(!damage(&|bytes| bytes.truncate(10)), "no header");
+        let frames_at = Header::new(&key, 0).frames_at;
+        assert!(
+            !damage(&|bytes| bytes[frames_at..frames_at + 8]
+                .copy_from_slice(&(u64::MAX / 4).to_le_bytes())),
+            "a huge length"
+        );
     }
 
     struct FailAfter {
@@ -885,7 +976,7 @@ mod tests {
             },
         );
         assert_eq!(result.err(), Some(MediaError::Cancelled));
-        assert!(seen.iter().all(|&p| p < 1.0), "{seen:?}");
+        assert!(seen.iter().all(|&p| p < 0.5), "{seen:?}");
         assert_eq!(files(&dirs.cache), Vec::<String>::new());
     }
 
@@ -983,27 +1074,194 @@ mod tests {
         path
     }
 
+    fn cache_name(n: u8) -> String {
+        format!("{:016x}.{CACHE_EXTENSION}", u64::from(n) * 0x1111)
+    }
+
+    fn temp_name(n: u8, pid: u32) -> String {
+        format!("{}.{pid}-7.{TEMP_EXTENSION}", cache_name(n))
+    }
+
     #[test]
     fn eviction_removes_the_least_used_first_and_never_a_track_held() {
         let dirs = dirs();
         let hour = Duration::from_secs(3600);
-        let a = blob(&dirs.cache, "a.pcm", 1000, 4 * hour);
-        blob(&dirs.cache, "b.pcm", 1000, 3 * hour);
-        blob(&dirs.cache, "c.pcm", 1000, 2 * hour);
-        blob(&dirs.cache, "d.pcm", 1000, hour);
-        blob(&dirs.cache, "e.pcm.1-0.tmp", 500, hour);
-        blob(&dirs.cache, "f.pcm.1-1.tmp", 300, Duration::ZERO);
-        blob(&dirs.cache, "notes.txt", 50, 5 * hour);
-        assert_eq!(evict(&dirs.cache, 2000, &[&a]).unwrap(), 2500);
-        assert_eq!(
-            files(&dirs.cache),
-            ["a.pcm", "d.pcm", "f.pcm.1-1.tmp", "notes.txt"]
-        );
+        let [a, b, c, d] = [1, 2, 3, 4].map(cache_name);
+        let held = blob(&dirs.cache, &a, 1000, 4 * hour);
+        blob(&dirs.cache, &b, 1000, 3 * hour);
+        blob(&dirs.cache, &c, 1000, 2 * hour);
+        blob(&dirs.cache, &d, 1000, hour);
+        let (dead, live) = (temp_name(5, 1), temp_name(6, 1));
+        blob(&dirs.cache, &dead, 500, hour);
+        blob(&dirs.cache, &live, 300, Duration::ZERO);
+        assert_eq!(evict(&dirs.cache, 2000, &[&held]).unwrap(), 2500);
+        let mut left = vec![a.clone(), d.clone(), live.clone()];
+        left.sort();
+        assert_eq!(files(&dirs.cache), left);
         assert_eq!(evict(&dirs.cache, 2000, &[]).unwrap(), 0);
-        let d = dirs.cache.join("d.pcm");
-        assert_eq!(clear(&dirs.cache, &[&d]).unwrap(), 1000);
-        assert_eq!(files(&dirs.cache), ["d.pcm", "f.pcm.1-1.tmp", "notes.txt"]);
+        // Held by name, however the folder is written.
+        let other_spelling = dirs.cache.join("..").join("cache").join(&d);
+        assert_eq!(clear(&dirs.cache, &[&other_spelling]).unwrap(), 1000);
+        let mut left = vec![d.clone(), live.clone()];
+        left.sort();
+        assert_eq!(files(&dirs.cache), left);
         assert_eq!(evict(&dirs.music.join("none"), 0, &[]).unwrap(), 0);
+    }
+
+    #[test]
+    fn eviction_leaves_files_that_are_not_cuebos() {
+        let dirs = dirs();
+        let old = Duration::from_secs(7200);
+        for name in [
+            "song.pcm",
+            "0123456789ABCDEF.pcm",
+            "0123456789abcdef.pcm.bak",
+            "notes.tmp",
+            "x.pcm.1-0.tmp",
+            "0123456789abcdef.pcm.one-0.tmp",
+        ] {
+            blob(&dirs.cache, name, 100, old);
+        }
+        assert_eq!(clear(&dirs.cache, &[]).unwrap(), 0);
+        assert_eq!(files(&dirs.cache).len(), 6);
+    }
+
+    #[test]
+    fn eviction_never_removes_a_temp_file_of_this_process() {
+        let dirs = dirs();
+        let old = Duration::from_secs(7200);
+        let ours = temp_name(1, std::process::id());
+        let theirs = temp_name(2, std::process::id().wrapping_add(1));
+        blob(&dirs.cache, &ours, 100, old);
+        blob(&dirs.cache, &theirs, 100, old);
+        assert_eq!(clear(&dirs.cache, &[]).unwrap(), 100);
+        assert_eq!(files(&dirs.cache), [ours]);
+    }
+
+    #[test]
+    fn a_file_that_will_not_go_does_not_stop_the_rest() {
+        let dirs = dirs();
+        let hour = Duration::from_secs(3600);
+        let [a, b, c] = [1, 2, 3].map(cache_name);
+        let stuck = blob(&dirs.cache, &a, 1000, 3 * hour);
+        let gone = blob(&dirs.cache, &b, 1000, 2 * hour);
+        blob(&dirs.cache, &c, 1000, hour);
+        let removed = evict_with(&dirs.cache, 0, &[], &mut |path| {
+            if path == stuck {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            if path == gone {
+                std::fs::remove_file(path)?;
+                return Err(io::ErrorKind::NotFound.into());
+            }
+            std::fs::remove_file(path)
+        })
+        .unwrap();
+        assert_eq!(removed, 1000);
+        assert_eq!(files(&dirs.cache), [a]);
+    }
+
+    #[test]
+    fn the_pacer_counts_the_first_write() {
+        let mut pacer = Pacer::new(128_000);
+        let start = Instant::now();
+        pacer.wrote(0, 64_000, true);
+        let took = start.elapsed();
+        assert!(took >= Duration::from_millis(495), "{took:?}");
+        // Not throttled: no wait.
+        let start = Instant::now();
+        pacer.wrote(64_000, 128_000, false);
+        assert!(start.elapsed() < Duration::from_millis(100));
+    }
+
+    struct Counted {
+        file: File,
+        count: std::rc::Rc<std::cell::Cell<u64>>,
+    }
+
+    impl Write for Counted {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            let written = self.file.write(buf)?;
+            self.count.set(self.count.get() + written as u64);
+            Ok(written)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.file.flush()
+        }
+    }
+
+    impl Seek for Counted {
+        fn seek(&mut self, to: io::SeekFrom) -> io::Result<u64> {
+            self.file.seek(to)
+        }
+    }
+
+    #[test]
+    fn a_track_whose_header_is_too_long_is_refused_before_a_sample_is_written() {
+        let dirs = dirs();
+        let config = StreamConfig {
+            max_track_seconds: 20.0,
+            ..config(&dirs.cache)
+        };
+        let long = wav(&dirs.music, "long.wav", 1000, 1, 60_000, |_, _| 0);
+        let key = CacheKey::of(&long, &[], 1000).unwrap();
+        let count = std::rc::Rc::new(std::cell::Cell::new(0));
+        let counted = count.clone();
+        let refused = build_with(
+            &config,
+            &key,
+            Build {
+                cancel: &AtomicBool::new(false),
+                throttled: &AtomicBool::new(false),
+                progress: &mut |_| {},
+            },
+            &mut |path| {
+                Ok(Box::new(Counted {
+                    file: File::create_new(path)?,
+                    count: counted.clone(),
+                }))
+            },
+        );
+        assert!(
+            matches!(refused, Err(MediaError::Unsupported(_))),
+            "{refused:?}"
+        );
+        assert!(
+            count.get() <= Header::new(&key, 0).data_offset,
+            "{} bytes",
+            count.get()
+        );
+        assert_eq!(files(&dirs.cache), Vec::<String>::new());
+    }
+
+    #[test]
+    fn an_engine_without_a_cache_folder_makes_no_cache() {
+        let dirs = dirs();
+        let source = wav(&dirs.music, "song.wav", 48_000, 2, 4800, value);
+        let config = StreamConfig::in_memory_only();
+        assert!(!config.has_cache());
+        assert!(StreamConfig::new(dirs.cache.clone()).has_cache());
+        let made = make(&config, &CacheKey::of(&source, &[], 48_000).unwrap());
+        assert!(matches!(made, Err(MediaError::Io(_))), "{made:?}");
+    }
+
+    #[test]
+    fn write_errors_name_what_happened() {
+        let error = |kind: io::ErrorKind| write_error(io::Error::from(kind));
+        assert_eq!(error(io::ErrorKind::StorageFull), MediaError::CacheDiskFull);
+        assert_eq!(
+            error(io::ErrorKind::QuotaExceeded),
+            MediaError::CacheDiskFull
+        );
+        let MediaError::Io(too_large) = error(io::ErrorKind::FileTooLarge) else {
+            panic!("FileTooLarge");
+        };
+        assert!(too_large.contains("too large for the disk"), "{too_large}");
+        assert!(matches!(
+            error(io::ErrorKind::PermissionDenied),
+            MediaError::Io(_)
+        ));
     }
 
     fn high_water_kb() -> Option<u64> {

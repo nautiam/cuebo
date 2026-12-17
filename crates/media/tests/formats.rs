@@ -215,3 +215,22 @@ fn decode_frames_tells_the_length_the_header_gives_with_each_block() {
         assert!(told.iter().all(|&e| e == Some(48_000)), "{name}: {told:?}");
     }
 }
+
+#[test]
+fn probe_reads_the_length_without_decoding() {
+    for name in ["tone.wav", "tone.flac"] {
+        assert_eq!(
+            cuebo_media::probe(&fixture(name)).unwrap(),
+            cuebo_media::Probe {
+                sample_rate: 48_000,
+                channels: 2,
+                frames: Some(48_000)
+            },
+            "{name}"
+        );
+    }
+    assert!(matches!(
+        cuebo_media::probe(&fixture("no-such-file.wav")),
+        Err(MediaError::Io(_))
+    ));
+}
