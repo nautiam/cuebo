@@ -244,6 +244,8 @@ export interface OscSettings {
   /** Off at first: a project from someone else must not send anything by itself. */
   send: boolean;
   muted: boolean;
+  /** Off at first: sends `/cuebo/abloop/state` to every destination. */
+  sendState: boolean;
   destinations: OscDestination[];
   listen: {
     enabled: boolean;
@@ -466,6 +468,7 @@ export const DEFAULT_SETTINGS: Settings = {
   osc: {
     send: false,
     muted: false,
+    sendState: false,
     destinations: [],
     listen: { enabled: false, interface: null, port: 8000, allowed: [] },
   },
@@ -626,6 +629,13 @@ export interface LoopRange {
   endSeconds: number;
 }
 
+/** What `/cuebo/abloop/state` says of the loaded track's loop, in seconds of that track. */
+export interface OscLoopState {
+  on: boolean;
+  startSeconds: number;
+  endSeconds: number;
+}
+
 /** Who moves the playhead: the interface's commands, or the incoming timecode. */
 export type TransportDriver = "app" | "chase";
 
@@ -709,6 +719,8 @@ export interface AudioPort {
   setTracks(tracks: EngineTrack[]): void;
   /** Refused with `invalid` for a track the engine was not given or a time that is not one. */
   setLoop(range: LoopRange | null): Promise<void>;
+  /** Kept by the shell, which sends it only while Settings > OSC asks for it. */
+  sendLoopState(state: OscLoopState): Promise<void>;
   /** Levels come about 30 times a second while on; off, they stop. */
   watchMeters(on: boolean): Promise<void>;
   onMeters(listener: (slots: SlotLevels[]) => void): () => void;

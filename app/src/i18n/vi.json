@@ -729,6 +729,8 @@
     "in": "OSC vào",
     "send": "Gửi OSC",
     "sendHint": "Lúc đầu tắt. Khi tắt thì không gửi gì, dù cue có gì.",
+    "sendState": "Gửi trạng thái vòng lặp A–B",
+    "sendStateHint": "Lúc đầu tắt. Khi Gửi OSC đang bật, gửi /cuebo/abloop/state tới mọi đích khi vòng lặp A–B của track đang nạp thay đổi.",
     "noDestinations": "Chưa có đích nào. Thêm một đích để gửi thông điệp của cue.",
     "destinationOf": "Đích {{n}}",
     "name": "Tên",

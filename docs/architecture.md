@@ -34,7 +34,7 @@ The design this follows is the spec in
 | Part | Where | What it owns |
 |---|---|---|
 | Interface | `app/src` | Everything on screen, the project while it is open, undo. React 19, TypeScript, Zustand, i18next. |
-| Shell | `app/src-tauri` (crate `cuebo`) | The windows, the 43 commands, the settings file, the macOS menu, the video server. Tauri 2. |
+| Shell | `app/src-tauri` (crate `cuebo`) | The windows, the 44 commands, the settings file, the macOS menu, the video server. Tauri 2. |
 | `cuebo-project` | `crates/project` | The `.cuebo` file: model, rules, reading, writing, finding media. Cue type templates. Backup files and how many are kept. |
 | `cuebo-exchange` | `crates/exchange` | Reading and writing the CSV and TAB tables of import and export: text encodings, the separator, size limits. Knows nothing about cues. |
 | `cuebo-media` | `crates/media` | Decoding audio (Symphonia), reducing it to waveform peaks, finding LTC in a file, and choosing which channels are music. |
@@ -293,6 +293,12 @@ sample, moved by its destination's offset. A jump over a cue does not send it, a
 under half a second sends nothing again. The time map keeps where each break began, so a cue
 just after a Play or a seek is not taken for one that was jumped over.
 
+The state of the A–B loop is not timed (`app/src/osc/loopState.ts`): the interface sends it
+with `osc_send_loop_state` on each change, at most once in 100 ms. The shell encodes
+`/cuebo/abloop/state` and keeps the last one, and gives it to the engine only while its box is
+ticked. The engine sends it at once through the same sockets as the cues, with their counts and
+Mute, and again when the sockets open anew or Mute is turned off.
+
 OSC in is the shell's (`src-tauri/src/osc_in.rs`): a UDP socket on the interface and port of the settings, read into a
 buffer of 1024 bytes. A command that passes the checks leaves the shell as the event
 `osc://command` (`app/src/osc/commands.ts` listens), and the interface runs it as it runs a
@@ -431,7 +437,7 @@ untrusted input.
   start-up, so the shell adds exactly `http://127.0.0.1:<port>` to the policy then; the file
   itself has `media-src 'self'`.
 - **Few permissions.** Each command is declared in `src-tauri/build.rs`, so a window may call
-  only those its capability lists. Besides 41 of Cuebo's 43 commands, the main window may
+  only those its capability lists. Besides 42 of Cuebo's 44 commands, the main window may
   listen to events, set its title, close itself, and show the open and save dialogs
   (`src-tauri/capabilities/default.json`). It has no file-system, shell or network
   permission: every file access goes through a command with a fixed purpose.

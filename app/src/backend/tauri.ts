@@ -183,6 +183,7 @@ const engine: AudioPort = {
   onOscCommand: (handler) => subscribe("osc://command", handler),
   setTracks: (tracks) => send("engine_set_tracks", { tracks }),
   setLoop: (range) => call<void>("engine_set_loop", { range }),
+  sendLoopState: (state) => call<void>("osc_send_loop_state", { state }),
   watchMeters: (on) => call<void>("meter_watch", { on }),
   onMeters: (handler) =>
     subscribe<{ slots: SlotLevels[] }>("meter://levels", ({ slots }) => handler(slots)),

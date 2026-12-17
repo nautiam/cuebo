@@ -40,6 +40,7 @@ pub trait EngineControl: Send + Sync {
     fn set_next(&self, next: Option<TrackSpec>, end: EndAction);
     fn set_osc(&self, enabled: bool, muted: bool, destinations: Vec<OscDestination>);
     fn set_osc_events(&self, track_id: &str, events: Vec<OscEvent>);
+    fn set_osc_state(&self, packet: Option<Vec<u8>>);
     fn set_timecode_in(&self, setup: Option<ChaseSetup>);
     fn set_chase(&self, config: ChaseConfig, mode: ChaseMode);
     fn close_timecode_in(&self);
@@ -99,6 +100,9 @@ impl EngineControl for Engine {
     fn set_osc_events(&self, track_id: &str, events: Vec<OscEvent>) {
         Engine::set_osc_events(self, track_id, events)
     }
+    fn set_osc_state(&self, packet: Option<Vec<u8>>) {
+        Engine::set_osc_state(self, packet)
+    }
     fn set_timecode_in(&self, setup: Option<ChaseSetup>) {
         Engine::set_timecode_in(self, setup);
     }
@@ -123,6 +127,34 @@ impl EngineControl for Engine {
     fn take_levels(&self) -> Vec<SlotLevels> {
         Engine::take_levels(self)
     }
+}
+
+/// The A–B loop of the loaded track as the window reports it, in seconds of the track.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoopState {
+    pub on: bool,
+    pub start_seconds: f64,
+    pub end_seconds: f64,
+}
+
+pub const LOOP_STATE_ADDRESS: &str = "/cuebo/abloop/state";
+
+fn loop_state_packet(state: LoopState) -> Result<Vec<u8>, &'static str> {
+    let time = |seconds: f64| {
+        (seconds.is_finite() && seconds >= 0.0 && seconds <= f64::from(f32::MAX))
+            .then_some(cuebo_osc::Arg::Float(seconds as f32))
+    };
+    let (Some(start), Some(end)) = (time(state.start_seconds), time(state.end_seconds)) else {
+        return Err("a loop time is not a time");
+    };
+    let message = cuebo_osc::Message {
+        address: LOOP_STATE_ADDRESS.into(),
+        args: vec![cuebo_osc::Arg::Int(i32::from(state.on)), start, end],
+    };
+    let mut bytes = Vec::new();
+    cuebo_osc::encode(&message, &mut bytes).map_err(|_| "the loop state cannot be written")?;
+    Ok(bytes)
 }
 
 /// One OSC message of a track, as the window writes it.
@@ -150,6 +182,7 @@ struct OscPlaces(Vec<(String, Option<u8>)>);
 struct OscOut {
     enabled: bool,
     muted: bool,
+    send_state: bool,
     destinations: Vec<OscDestination>,
     places: OscPlaces,
 }
@@ -180,6 +213,7 @@ fn osc_out_of(settings: &Settings, address_of: &dyn Fn(&str) -> Option<Ipv4Addr>
     OscOut {
         enabled: osc.send,
         muted: osc.muted,
+        send_state: osc.send_state,
         destinations,
         places: OscPlaces(places),
     }
@@ -829,6 +863,8 @@ fn known_track(track: &EngineTrack) -> Option<(String, KnownTrack)> {
 struct HeldOsc {
     given: Option<OscOut>,
     texts: HashMap<String, Vec<OscEventText>>,
+    /// The last `/cuebo/abloop/state`, kept while its box is off to send when it is ticked.
+    loop_state: Option<Vec<u8>>,
 }
 
 #[derive(Default)]
@@ -908,13 +944,36 @@ impl AudioHost {
     fn set_osc_out(&self, engine: &dyn EngineControl, osc: OscOut) {
         let mut out = lock(&self.osc_out);
         let moved = out.given.as_ref().map(|old| &old.places) != Some(&osc.places);
+        let was_sending_state = out.given.as_ref().is_some_and(|old| old.send_state);
+        // Off before new sockets open, which send the state the engine holds; on after.
+        if was_sending_state && !osc.send_state {
+            engine.set_osc_state(None);
+        }
         engine.set_osc(osc.enabled, osc.muted, osc.destinations.clone());
         if moved {
             for (track_id, texts) in &out.texts {
                 engine.set_osc_events(track_id, osc_events_of(texts, &osc.places).0);
             }
         }
+        if osc.send_state && !was_sending_state {
+            engine.set_osc_state(out.loop_state.clone());
+        }
         out.given = Some(osc);
+    }
+
+    pub fn set_loop_state(&self, state: LoopState) -> Result<(), &'static str> {
+        let packet = loop_state_packet(state)?;
+        let mut out = lock(&self.osc_out);
+        if out.loop_state.as_ref() == Some(&packet) {
+            return Ok(());
+        }
+        out.loop_state = Some(packet.clone());
+        if out.given.as_ref().is_some_and(|osc| osc.send_state) {
+            if let Some(engine) = self.engine() {
+                engine.set_osc_state(Some(packet));
+            }
+        }
+        Ok(())
     }
 
     pub fn osc_in(&self) -> &OscIn {
@@ -1270,6 +1329,15 @@ pub fn osc_set_events(
 }
 
 #[tauri::command]
+pub fn osc_send_loop_state(
+    host: State<'_, AudioHost>,
+    state: LoopState,
+) -> Result<(), CommandError> {
+    host.set_loop_state(state)
+        .map_err(|why| CommandError::new("invalid", why))
+}
+
+#[tauri::command]
 pub fn engine_status(host: State<'_, AudioHost>) -> StatusPayload {
     host.status()
 }
@@ -1346,6 +1414,8 @@ mod tests {
         nexts: Mutex<Vec<(Option<TrackSpec>, EndAction)>>,
         osc: Mutex<Vec<(bool, bool, Vec<OscDestination>)>>,
         osc_events: Mutex<Vec<(String, Vec<OscEvent>)>>,
+        /// Each with how many `set_osc` came before it.
+        osc_states: Mutex<Vec<(usize, Option<Vec<u8>>)>>,
         inputs: Mutex<Inputs>,
         /// The open source, kept as the engine keeps it.
         held: Mutex<Option<Box<dyn TimecodeSource>>>,
@@ -1424,6 +1494,10 @@ mod tests {
         }
         fn set_osc_events(&self, track_id: &str, events: Vec<OscEvent>) {
             lock(&self.osc_events).push((track_id.into(), events));
+        }
+        fn set_osc_state(&self, packet: Option<Vec<u8>>) {
+            let before = lock(&self.osc).len();
+            lock(&self.osc_states).push((before, packet));
         }
         fn set_timecode_in(&self, setup: Option<ChaseSetup>) {
             self.call("set_timecode_in");
@@ -1524,6 +1598,79 @@ mod tests {
         // Saving the same settings again leaves what is being sent alone.
         host.apply_saved(&qlab_and_lights());
         assert_eq!(lock(&fake.osc).len(), 1);
+    }
+
+    fn loop_state(on: bool, start_seconds: f64, end_seconds: f64) -> LoopState {
+        LoopState {
+            on,
+            start_seconds,
+            end_seconds,
+        }
+    }
+
+    #[test]
+    fn the_loop_state_is_one_int_and_two_floats() {
+        let packet = loop_state_packet(loop_state(true, 12.5, 30.0)).unwrap();
+        let messages = cuebo_osc::decode(&packet).unwrap();
+        let [message] = messages.as_slice() else {
+            panic!("not one message");
+        };
+        assert_eq!(message.address, "/cuebo/abloop/state");
+        assert_eq!(
+            message.args,
+            [
+                cuebo_osc::Arg::Int(1),
+                cuebo_osc::Arg::Float(12.5),
+                cuebo_osc::Arg::Float(30.0)
+            ]
+        );
+        let sent: LoopState =
+            serde_json::from_value(json!({ "on": true, "startSeconds": 12.5, "endSeconds": 30 }))
+                .unwrap();
+        assert_eq!(sent, loop_state(true, 12.5, 30.0));
+        for (start, end) in [(-1.0, 2.0), (0.0, f64::NAN), (f64::INFINITY, 1.0)] {
+            assert!(loop_state_packet(loop_state(true, start, end)).is_err());
+        }
+    }
+
+    #[test]
+    fn the_loop_state_goes_to_the_engine_only_while_its_box_is_ticked() {
+        let (host, fake) = host();
+        host.apply_initial(qlab_and_lights());
+        host.set_loop_state(loop_state(true, 1.0, 2.0)).unwrap();
+        assert!(lock(&fake.osc_states).is_empty());
+        let mut ticked = qlab_and_lights();
+        ticked.osc.send_state = true;
+        host.apply_saved(&ticked);
+        let held = loop_state_packet(loop_state(true, 1.0, 2.0)).unwrap();
+        let states = |fake: &Fake| -> Vec<Option<Vec<u8>>> {
+            lock(&fake.osc_states)
+                .iter()
+                .map(|(_, packet)| packet.clone())
+                .collect()
+        };
+        assert_eq!(states(&fake), [Some(held)]);
+        host.set_loop_state(loop_state(false, 1.0, 2.0)).unwrap();
+        // The same state again is not sent again.
+        host.set_loop_state(loop_state(false, 1.0, 2.0)).unwrap();
+        assert_eq!(states(&fake).len(), 2);
+        host.apply_saved(&qlab_and_lights());
+        assert_eq!(states(&fake).last(), Some(&None));
+        host.set_loop_state(loop_state(true, 3.0, 4.0)).unwrap();
+        assert_eq!(states(&fake).len(), 3);
+    }
+
+    #[test]
+    fn unticking_the_loop_state_stops_it_before_new_destinations_open() {
+        let (host, fake) = host();
+        let mut ticked = qlab_and_lights();
+        ticked.osc.send_state = true;
+        host.apply_initial(ticked);
+        host.set_loop_state(loop_state(true, 1.0, 2.0)).unwrap();
+        let moved = osc_settings(json!([{ "name": "QLab", "host": "10.0.0.3", "port": 53000 }]));
+        host.apply_saved(&moved);
+        assert_eq!(lock(&fake.osc).len(), 2);
+        assert_eq!(lock(&fake.osc_states).last(), Some(&(1, None)));
     }
 
     #[test]

@@ -1000,6 +1000,46 @@ mod tests {
     }
 
     #[test]
+    fn the_loop_state_cuebo_sends_to_its_own_port_is_not_heard() {
+        let shared = Arc::new(Shared::default());
+        let listener = Listener::start(
+            Ipv4Addr::LOCALHOST,
+            0,
+            vec![],
+            Arc::new(own_send_addresses),
+            Arc::clone(&shared),
+        )
+        .unwrap();
+        let SocketAddr::V4(to) = listener.local else {
+            panic!("not IPv4");
+        };
+        let engine = cuebo_engine::Engine::start_with(silence(), |_| {});
+        let destination = cuebo_engine::OscDestination {
+            target: to,
+            interface: None,
+            offset_ms: 0,
+        };
+        engine.set_osc(true, false, vec![destination]);
+        let mut bytes = Vec::new();
+        let state = Message {
+            address: "/cuebo/abloop/state".into(),
+            args: vec![Arg::Int(1), Arg::Float(1.0), Arg::Float(2.0)],
+        };
+        encode(&state, &mut bytes).unwrap();
+        engine.set_osc_state(Some(bytes));
+        let until = Instant::now() + WAIT;
+        while engine.status().osc.first().map_or(0, |out| out.sent) < 1 {
+            assert!(Instant::now() < until, "{:?}", engine.status().osc);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        let status = lock(&shared.status).clone();
+        assert_eq!((status.received, status.dropped), (0, 0), "{status:?}");
+        drop(engine);
+        listener.stop();
+    }
+
+    #[test]
     fn a_bundle_gives_each_of_its_commands() {
         // "#bundle", a time tag, then two elements each led by its size.
         let first = packet("/cuebo/transport/play", vec![]);

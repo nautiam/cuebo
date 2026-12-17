@@ -29,6 +29,7 @@ import {
   type OpenedProject,
   type OscCommand,
   type OscEvent,
+  type OscLoopState,
   type ProjectDocument,
   SEMICOLON_REFUSED,
   type Settings,
@@ -583,6 +584,7 @@ export class MemoryAudio implements AudioPort {
   /** The messages last set for each track, and how many times they were set. */
   oscEvents = new Map<string, OscEvent[]>();
   oscSets = 0;
+  loopStates: OscLoopState[] = [];
   private commandHandlers = new Set<(command: OscCommand) => void>();
   private current: EngineStatus = structuredClone(MEMORY_STATUS);
   private statusHandlers = new Set<(status: EngineStatus) => void>();
@@ -804,6 +806,10 @@ export class MemoryAudio implements AudioPort {
   onMeters(listener: (slots: SlotLevels[]) => void): () => void {
     this.meterHandlers.add(listener);
     return () => this.meterHandlers.delete(listener);
+  }
+
+  async sendLoopState(state: OscLoopState): Promise<void> {
+    this.loopStates.push(structuredClone(state));
   }
 
   async setLoop(range: LoopRange | null): Promise<void> {

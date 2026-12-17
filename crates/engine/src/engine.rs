@@ -27,7 +27,7 @@ use crate::outputs::mtc::{self, MidiSink, MtcConfig};
 use crate::outputs::net;
 use crate::outputs::osc::{
     self, Counts, OscDestination, OscEvent, OscOutState, OscOutStatus, OscSink, OscTrack,
-    MAX_OSC_DESTINATIONS, MAX_OSC_OFFSET_MS, MAX_OSC_PACKET,
+    SharedSink, MAX_OSC_DESTINATIONS, MAX_OSC_OFFSET_MS, MAX_OSC_PACKET,
 };
 use crate::outputs::sender::{Feed, TimecodeSender};
 use crate::route::{ChannelSource, MAX_CHANNELS};
@@ -682,6 +682,7 @@ enum Message {
     Artnet(ArtnetConfig, Option<Box<dyn PacketSink>>),
     Osc(OscSetup, Option<Box<dyn OscSink>>),
     OscEvents(String, Vec<OscEvent>),
+    OscState(Option<Vec<u8>>),
     TimecodeIn(Option<ChaseSetup>),
     ChaseSettings(ChaseConfig, ChaseMode),
     CloseTimecodeIn(Sender<()>),
@@ -704,6 +705,7 @@ struct OscSetup {
 
 struct OscOut {
     sender: TimecodeSender<OscTrack>,
+    sink: SharedSink,
     counts: Arc<[Counts]>,
     opened: Vec<bool>,
 }
@@ -898,6 +900,11 @@ impl Engine {
     #[doc(hidden)]
     pub fn set_artnet_with(&self, config: ArtnetConfig, sink: Box<dyn PacketSink>) {
         self.send(Message::Artnet(config, Some(sink)));
+    }
+
+    /// Sent at once to every destination, and again when they open anew or OSC is unmuted.
+    pub fn set_osc_state(&self, packet: Option<Vec<u8>>) {
+        self.send(Message::OscState(packet));
     }
 
     /// The OSC of one track's cues, in the track's own samples; replaces what it had.
@@ -1207,6 +1214,7 @@ struct Control {
     osc_offsets: Arc<[i32]>,
     osc_events: HashMap<String, Arc<[OscEvent]>>,
     no_osc_events: Arc<[OscEvent]>,
+    osc_state: Option<Vec<u8>>,
     /// Sent and missed, as last published.
     osc_counted: u64,
     status: EngineStatus,
@@ -1281,6 +1289,7 @@ impl Control {
             osc_offsets: Arc::new([]),
             osc_events: HashMap::new(),
             no_osc_events: Arc::new([]),
+            osc_state: None,
             osc_counted: 0,
             status: parts.status,
             chase: None,
@@ -1392,6 +1401,10 @@ impl Control {
             Message::Artnet(config, sink) => self.set_artnet(config, sink),
             Message::Osc(setup, sink) => self.set_osc(setup, sink),
             Message::OscEvents(track_id, events) => self.set_osc_events(track_id, events),
+            Message::OscState(packet) => {
+                self.osc_state = packet.filter(|packet| packet.len() <= MAX_OSC_PACKET);
+                self.send_osc_state();
+            }
             Message::TimecodeIn(setup) => {
                 self.stop_chasing();
                 self.chase = setup.map(|(source, config, mode)| Chase::new(source, config, mode));
@@ -1526,7 +1539,7 @@ impl Control {
                 .offset_ms
                 .clamp(-MAX_OSC_OFFSET_MS, MAX_OSC_OFFSET_MS);
         }
-        self.osc_muted.store(setup.muted, Ordering::Relaxed);
+        let unmuted = self.osc_muted.swap(setup.muted, Ordering::Relaxed) && !setup.muted;
         let place = |destinations: &[OscDestination]| -> Vec<_> {
             (destinations.iter())
                 .map(|to| (to.target, to.interface))
@@ -1548,6 +1561,9 @@ impl Control {
             if moved {
                 self.feed_osc();
             }
+            if unmuted {
+                self.send_osc_state();
+            }
             return;
         }
         self.osc = None;
@@ -1562,17 +1578,32 @@ impl Control {
             };
             let counts: Arc<[Counts]> = opened.iter().map(|_| Counts::default()).collect();
             let muted = self.osc_muted.clone();
-            if let Ok(sender) = osc::start_sender(sink, muted, counts.clone(), self.epoch) {
+            let sink: SharedSink = Arc::new(Mutex::new(sink));
+            if let Ok(sender) = osc::start_sender(sink.clone(), muted, counts.clone(), self.epoch) {
                 self.osc = Some(OscOut {
                     sender,
+                    sink,
                     counts,
                     opened,
                 });
                 self.feed_osc();
+                self.send_osc_state();
             }
         }
         self.osc_counted = 0;
         self.publish_status();
+    }
+
+    fn send_osc_state(&self) {
+        let (Some(out), Some(packet)) = (&self.osc, &self.osc_state) else {
+            return;
+        };
+        if self.osc_muted.load(Ordering::Relaxed) {
+            return;
+        }
+        for dest in 0..out.counts.len() {
+            osc::send_counted(&out.sink, &out.counts, dest as u8, packet);
+        }
     }
 
     fn osc_status(&self) -> Vec<OscOutStatus> {

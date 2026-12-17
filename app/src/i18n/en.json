@@ -729,6 +729,8 @@
     "in": "OSC in",
     "send": "Send OSC",
     "sendHint": "Off at first. While it is off nothing is sent, whatever the cues hold.",
+    "sendState": "Send the A–B loop state",
+    "sendStateHint": "Off at first. While Send OSC is on, sends /cuebo/abloop/state to every destination when the A–B loop of the loaded track changes.",
     "noDestinations": "No destination yet. Add one to send the messages of the cues.",
     "destinationOf": "Destination {{n}}",
     "name": "Name",

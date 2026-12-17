@@ -68,6 +68,7 @@ const group = (scope: ReturnType<typeof within>, name: string) =>
 test("the section starts with nothing sent, nothing listened to, and port 8000", async () => {
   const { dialog } = await openSettings();
   expect(box(dialog, "Send OSC").checked).toBe(false);
+  expect(box(dialog, "Send the A–B loop state").checked).toBe(false);
   expect(dialog.getByText(/No destination yet/)).toBeTruthy();
   expect(box(dialog, "Listen for commands").checked).toBe(false);
   expect(field(dialog, "Listening port").value).toBe("8000");
@@ -85,10 +86,12 @@ test("the section starts with nothing sent, nothing listened to, and port 8000",
   ).toBeTruthy();
 });
 
-test("Send OSC and Listen are saved", async () => {
+test("Send OSC, the loop state and Listen are saved", async () => {
   const { dialog, user } = await openSettings();
   await user.click(box(dialog, "Send OSC"));
   expect(osc().send).toBe(true);
+  await user.click(box(dialog, "Send the A–B loop state"));
+  expect(osc().sendState).toBe(true);
   await user.click(box(dialog, "Listen for commands"));
   expect(osc().listen.enabled).toBe(true);
 });
@@ -376,6 +379,7 @@ test("Show Mode shuts the destinations, the interface, the port and the switches
     (again.getByRole("button", { name: "Add destination" }) as HTMLButtonElement).disabled,
   ).toBe(true);
   expect(box(again, "Send OSC").disabled).toBe(true);
+  expect(box(again, "Send the A–B loop state").disabled).toBe(true);
   expect(box(again, "Listen for commands").disabled).toBe(true);
   expect((again.getByRole("combobox", { name: "Listen on" }) as HTMLSelectElement).disabled).toBe(
     true,

@@ -128,9 +128,9 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Cue gửi thông điệp khi nhạc tới | Có [osc] | Có, đúng lúc nghe thấy; tua vượt qua thì không gửi, tua lùi từ nửa giây trở lên thì gửi lại | giả định |
 | Gửi OSC | Không nêu | Tắt sẵn, nằm trong cài đặt của máy; mở dự án có OSC lúc bật thì báo đích | giả định |
 | Lệnh OSC vào | Có, tiền tố `/cuepoints/`, các nhóm transport, cue, track, volume, loop, recording, label, system [osc] | Tiền tố `/cuebo/`, các nhóm transport, cue, track và chase, và vòng lặp A–B: `/cuebo/abloop` (không tham số là bật tắt, `0`/`1` là đặt) và `/cuebo/abloop/set a b` (giây, đặt rồi bật), bị bỏ qua trong Show Mode và lúc Chase; không có volume, recording, label, system | khác có chủ ý |
-| Phản hồi trạng thái vòng lặp qua OSC | Không nêu | Không có: Cuebo không gửi gì trả lại | khác có chủ ý |
+| Phản hồi trạng thái vòng lặp qua OSC | Không nêu | `/cuebo/abloop/state` (int bật/tắt, float A, float B, giây) tới mọi đích khi đánh dấu **Gửi trạng thái vòng lặp A–B** (tắt sẵn); gửi khi vòng lặp đổi, tối đa một tin mỗi 100 ms, và một lần khi mở đích mới hay bỏ Tắt OSC; không bao giờ về máy gửi lệnh | giả định |
 | Nghe lệnh | Không nêu | Tắt sẵn; lúc đầu chỉ 127.0.0.1, cổng 8000, danh sách máy được phép, tối đa 50 lệnh mỗi giây mỗi địa chỉ | giả định |
-| Giao thức và phản hồi | Không nêu | Chỉ UDP; không gửi gì trả lại | giả định |
+| Giao thức và phản hồi | Không nêu | Chỉ UDP; không gửi gì về máy gửi lệnh | giả định |
 | Trạng thái trong bản dựng | | Có trong code (kế hoạch 11): giao diện, lõi gửi theo lúc nghe thấy, vỏ nghe lệnh; chưa thử với bàn thật | giống |
 
 ## Phím tắt trong phạm vi
