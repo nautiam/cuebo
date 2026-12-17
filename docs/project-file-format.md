@@ -4,8 +4,8 @@ A Cuebo project is one UTF-8 JSON file with the `.cuebo` extension. It holds tra
 cue types and cues. It does not hold audio: tracks point at audio files by path.
 
 The code that reads and writes it is the `cuebo-project` crate (`crates/project`). A
-complete example of the current version is `fixtures/project-v4.cuebo`; the version 1, 2 and 3
-files ([`fixtures/project-v3.cuebo`](../fixtures/project-v3.cuebo) among them) are kept to test
+complete example of the current version is `fixtures/project-v5.cuebo`; the version 1 to 4
+files ([`fixtures/project-v4.cuebo`](../fixtures/project-v4.cuebo) among them) are kept to test
 that old files still open.
 
 ## Shape
@@ -13,7 +13,7 @@ that old files still open.
 ```json
 {
   "format": "cuebo-project",
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "tracks": [ … ],
   "cueTypes": [ … ],
   "cues": [ … ]
@@ -23,7 +23,7 @@ that old files still open.
 | Field | Type | Notes |
 |---|---|---|
 | `format` | string | Always `"cuebo-project"`. A file without it is not a Cuebo project. |
-| `schemaVersion` | whole number ≥ 1 | `4` today. See [Versions](#versions). |
+| `schemaVersion` | whole number ≥ 1 | `5` today. See [Versions](#versions). |
 | `tracks` | list of [track](#track) | In show order. |
 | `cueTypes` | list of [cue type](#cue-type) | In display order. |
 | `cues` | list of [cue](#cue) | |
@@ -103,7 +103,7 @@ server of their choosing.
 ### Cue type
 
 ```json
-{ "id": "type-lighting", "name": "Lighting", "color": "#F2B33D", "hidden": false, "locked": false }
+{ "id": "type-lighting", "name": "Lighting", "color": "#F2B33D", "hidden": false, "locked": false, "osc": "/eos/cue/{number}/fire" }
 ```
 
 | Field | Type | Notes |
@@ -113,6 +113,7 @@ server of their choosing.
 | `color` | string | `#RRGGBB`. |
 | `hidden` | boolean | |
 | `locked` | boolean | |
+| `osc` | string | The OSC message a new cue of this type starts with; empty for none. At most 512 characters. Added in version 5. |
 
 A new project has seven: Lighting, Sound, Video, Pyro, Choreo, Notes, Standby.
 
@@ -130,7 +131,9 @@ A new project has seven: Lighting, Sound, Video, Pyro, Choreo, Notes, Standby.
   "fadeDown": 2.0,
   "fadeToNext": false,
   "note": "check level",
-  "trigger": null
+  "trigger": null,
+  "osc": "",
+  "command": "GO 10.5"
 }
 ```
 
@@ -147,6 +150,8 @@ A new project has seven: Lighting, Sound, Video, Pyro, Choreo, Notes, Standby.
 | `fadeToNext` | boolean | |
 | `note` | string | |
 | `trigger` | `null` or object | `null` is a TC cue, with a time of its own. Otherwise `{ "kind": "withPrevious" \| "afterPrevious", "delaySeconds": n }`: a [follow-on cue](user-guide.md#follow-on-cues). `delaySeconds` is a finite number from 0 to 3600; another value, or another `kind`, makes the file invalid. Added in version 3. |
+| `osc` | string | The OSC message the cue sends; empty for none. At most 512 characters; a longer one makes the file invalid. Added in version 5. |
+| `command` | string | The COMMAND text of the cue; empty for none. At most 512 characters, as `osc`. Added in version 5. |
 
 `frame` is always the cue's position, also for a follow-on cue: Cuebo works it out from the
 cue it follows when the cue or that cue changes, and writes the result. Only the app places a
@@ -186,6 +191,9 @@ one. An old build refuses a newer file outright, without trying to make sense of
 - **Version 4** adds `ltcChannels` to every track, for audio files that carry LTC. Version 4
   exists because a build that only knows version 3 would drop the field when it saved, and
   the LTC channel would play as music again; a version 4 file is refused by such a build.
+- **Version 5** adds `osc` to every cue type, and `osc` and `command` to every cue. A build
+  that only knows version 4 would drop them when it saved, and with them every OSC message of
+  the show; so a version 5 file is refused by such a build.
 - **Version 3** adds `trigger` to every cue, for follow-on cues. Version 3 exists because a
   build that only knows version 2 would drop the field when it saved, and with it which
   cues follow which, so that moving a cue would no longer move its followers; a version 3
@@ -194,10 +202,10 @@ one. An old build refuses a newer file outright, without trying to make sense of
   build would drop the field when it saved, and with it the track's choice of what to do
   at its end; so a version 2 file is refused by a build that only knows version 1.
 
-A version 1, 2 or 3 file opens as it is: a track without `endOfTrack`, or a cue without
-`trigger`, reads as `null`, and a track without `ltcChannels` reads as empty. Cuebo always
-saves the file as version 4, so an older project is upgraded the first time it is saved, with
-nothing else changed. There is no downgrade: open a version 4 file in an older Cuebo and it says *This project was made by a newer version of Cuebo.*
+A version 1 to 4 file opens as it is: a track without `endOfTrack`, or a cue without
+`trigger`, reads as `null`, a track without `ltcChannels` reads as empty, and a cue type or cue
+without `osc` or `command` reads as empty text. Cuebo always saves the file as version 5, so an
+older project is upgraded the first time it is saved, with nothing else changed. There is no downgrade: open a version 5 file in an older Cuebo and it says *This project was made by a newer version of Cuebo.*
 
 ## Templates
 
@@ -208,14 +216,18 @@ written the same way as a project file (temporary file, then rename):
 ```json
 {
   "format": "cuebo-template",
-  "schemaVersion": 1,
-  "cueTypes": [{ "name": "Lighting", "color": "#F2B33D" }]
+  "schemaVersion": 2,
+  "cueTypes": [{ "name": "Lighting", "color": "#F2B33D", "osc": "/eos/cue/{number}/fire" }]
 }
 ```
 
-A template is refused as a whole when `format` or `schemaVersion` differs, when it has
-more than 200 types, when a name is empty or longer than 40 characters after trimming,
-when a colour is not `#RRGGBB`, or when the file is over 1 MiB. The file name is the
+Version 2 adds `osc` to each type ([`fixtures/template-v2.cuebo-template`](../fixtures/template-v2.cuebo-template)).
+A version 1 template opens with every `osc` empty; Cuebo always writes version 2.
+
+A template is refused as a whole when `format` differs, when `schemaVersion` is not 1 or 2,
+when it has more than 200 types, when a name is empty or longer than 40 characters after
+trimming, when a colour is not `#RRGGBB`, when an `osc` is longer than 512 characters, or
+when the file is over 1 MiB. The file name is the
 template's name; it may not contain `/ \ : * ? " < > |` or control characters, start or
 end with a space or a dot, be a Windows device name (`CON`, `COM1`…), or be longer than
 80 characters.

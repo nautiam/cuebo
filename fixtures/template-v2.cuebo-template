@@ -1,0 +1,21 @@
+{
+  "format": "cuebo-template",
+  "schemaVersion": 2,
+  "cueTypes": [
+    {
+      "name": "Lighting",
+      "color": "#F2B33D",
+      "osc": "/eos/cue/{number}/fire"
+    },
+    {
+      "name": "Video",
+      "color": "#2CC6A0",
+      "osc": ""
+    },
+    {
+      "name": "Sound",
+      "color": "#4C8DFF",
+      "osc": "/qlab/go"
+    }
+  ]
+}

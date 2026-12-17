@@ -334,6 +334,8 @@ export interface Table {
 export interface TemplateType {
   name: string;
   color: string;
+  /** The type's OSC message; a version 1 template has none. */
+  osc?: string;
 }
 
 export interface BackendError {

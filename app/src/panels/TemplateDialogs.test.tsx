@@ -55,9 +55,47 @@ test("Save Template asks for a name and saves every type's name and colour in or
   expect(screen.queryByRole("dialog")).toBeNull();
   const saved = await backend.loadTemplate("Tour 2027");
   expect(saved).toEqual(
-    useDocument.getState().document.cueTypes.map(({ name, color }) => ({ name, color })),
+    useDocument.getState().document.cueTypes.map(({ name, color, osc }) => ({ name, color, osc })),
   );
   expect(screen.getByRole("status").textContent).toContain("Saved the template Tour 2027.");
+});
+
+test("a saved template keeps each type's OSC message when a project starts from it", async () => {
+  const backend = new MemoryBackend();
+  const app = await openApp(sampleProject(), backend);
+  const [lighting] = useDocument.getState().document.cueTypes;
+  act(() => useDocument.getState().setCueTypeOsc(lighting?.id ?? "", "/eos/cue/{number}/fire"));
+  const dialog = await fromMenu(app, "Save Template…");
+  await app.user.type(dialog.getByRole("textbox", { name: "Template name" }), "Tour");
+  await app.user.click(dialog.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect((await backend.loadTemplate("Tour"))[0]?.osc).toBe("/eos/cue/{number}/fire");
+
+  act(() => useDocument.getState().removeCueType(lighting?.id ?? ""));
+  const load = await fromMenu(app, "Load Template…");
+  await app.user.click(load.getByRole("radio", { name: "Tour" }));
+  await app.user.click(load.getByRole("button", { name: "Load" }));
+  await waitFor(() =>
+    expect(
+      useDocument.getState().document.cueTypes.find((type) => type.name === lighting?.name)?.osc,
+    ).toBe("/eos/cue/{number}/fire"),
+  );
+});
+
+test("a template type without OSC, or with one too long, adds a type with none", async () => {
+  const backend = new MemoryBackend();
+  backend.seedTemplate("Old", [
+    { name: "Smoke", color: "#112233" },
+    { name: "Haze", color: "#223344", osc: `/${"x".repeat(512)}` },
+  ]);
+  const app = await openApp(sampleProject(), backend);
+  const load = await fromMenu(app, "Load Template…");
+  await app.user.click(load.getByRole("radio", { name: "Old" }));
+  await app.user.click(load.getByRole("button", { name: "Load" }));
+  const osc = (name: string) =>
+    useDocument.getState().document.cueTypes.find((type) => type.name === name)?.osc;
+  await waitFor(() => expect(osc("Haze")).toBe(""));
+  expect(osc("Smoke")).toBe("");
 });
 
 test("saving over a template asks first", async () => {
