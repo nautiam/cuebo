@@ -521,6 +521,10 @@ export class MemoryBackend implements Backend {
     this.videos.delete(`${trackId}\n${slot}`);
   }
 
+  async clearVideos(): Promise<void> {
+    this.videos.clear();
+  }
+
   /** The file a slot serves, for tests. */
   servedVideo(trackId: string, slot: VideoSlot): string | null {
     return this.videos.get(`${trackId}\n${slot}`) ?? null;

@@ -1,33 +1,35 @@
-//! The `cuebo-media` protocol: the webview's `<video>` reads registered files through it.
+//! The videos the window's `<video>` may play, served by `server` on 127.0.0.1 only.
+//!
+//! A custom URI scheme cannot carry video: WebKitGTK hands media URLs to GStreamer, which has no
+//! handler for one. A loopback server works on all three systems.
+
+pub mod server;
 
 use std::collections::HashMap;
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
-use tauri::http::{header, Method, Request, Response, StatusCode};
 use tauri::State;
 
 use crate::commands::CommandError;
 
-pub const SCHEME: &str = "cuebo-media";
 /// Lower case; the same list as `VIDEO_EXTENSIONS` in `port.ts`.
 pub const VIDEO_EXTENSIONS: [&str; 4] = ["mp4", "m4v", "webm", "mov"];
 const MAX_ENTRIES: usize = 512;
 const MAX_TRACK_ID_BYTES: usize = 256;
-/// The most one response carries; the webview asks again for the rest.
-const MAX_CHUNK: u64 = 4 * 1024 * 1024;
 
 #[derive(Default)]
 struct Inner {
-    /// Keyed by the URL path, `/<encoded track id>/<slot>`, so a request is matched as sent.
+    /// Keyed by `/<encoded track id>/<slot>`, so a request is matched as sent, never decoded.
     entries: HashMap<String, PathBuf>,
     version: u64,
+    /// `http://127.0.0.1:<port>` and `/<token>`, once the server listens.
+    origin: Option<(String, String)>,
 }
 
-#[derive(Default)]
-pub struct VideoTable(Mutex<Inner>);
+#[derive(Clone, Default)]
+pub struct VideoTable(Arc<Mutex<Inner>>);
 
 fn invalid(message: impl ToString) -> CommandError {
     CommandError::new("invalid", message)
@@ -94,11 +96,26 @@ fn checked_file(path: &str) -> Result<PathBuf, CommandError> {
     Ok(target)
 }
 
-fn url_of(key: &str, version: u64) -> String {
-    if cfg!(windows) {
-        format!("http://{SCHEME}.localhost{key}?v={version}")
-    } else {
-        format!("{SCHEME}://localhost{key}?v={version}")
+/// What to answer: the status, the headers and, for a body, the part of the file to send.
+pub(crate) struct Reply {
+    pub status: u16,
+    pub headers: Vec<(&'static str, String)>,
+    pub body: Option<Part>,
+}
+
+pub(crate) struct Part {
+    pub file: File,
+    pub first: u64,
+    pub length: u64,
+}
+
+impl Reply {
+    fn empty(status: u16) -> Self {
+        Self {
+            status,
+            headers: Vec::new(),
+            body: None,
+        }
     }
 }
 
@@ -109,17 +126,24 @@ impl VideoTable {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    pub(crate) fn listen_at(&self, port: u16, token: &str) {
+        self.lock().origin = Some((format!("http://127.0.0.1:{port}"), format!("/{token}")));
+    }
+
     pub fn serve(&self, track_id: &str, slot: &str, path: &str) -> Result<String, CommandError> {
         let key = key_of(track_id, slot)?;
         let path = checked_file(path)?;
         let mut inner = self.lock();
+        let Some((origin, prefix)) = inner.origin.clone() else {
+            return Err(CommandError::new("io", "the video server is not running"));
+        };
         if !inner.entries.contains_key(&key) && inner.entries.len() >= MAX_ENTRIES {
             return Err(invalid(format!("at most {MAX_ENTRIES} videos can be open")));
         }
         inner.version += 1;
         let version = inner.version;
         inner.entries.insert(key.clone(), path);
-        Ok(url_of(&key, version))
+        Ok(format!("{origin}{prefix}{key}?v={version}"))
     }
 
     pub fn unserve(&self, track_id: &str, slot: &str) -> Result<(), CommandError> {
@@ -134,29 +158,19 @@ impl VideoTable {
     }
 
     fn path_of(&self, url_path: &str) -> Option<PathBuf> {
-        self.lock().entries.get(url_path).cloned()
+        let inner = self.lock();
+        let (_, prefix) = inner.origin.as_ref()?;
+        let key = url_path.strip_prefix(prefix.as_str())?;
+        inner.entries.get(key).cloned()
     }
 
-    pub fn respond(&self, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
-        let head = request.method() == Method::HEAD;
-        if request.method() != Method::GET && !head {
-            return status(StatusCode::METHOD_NOT_ALLOWED);
-        }
-        let Some(path) = self.path_of(request.uri().path()) else {
-            return status(StatusCode::NOT_FOUND);
+    /// `url_path` is the request target without its query, as it came.
+    pub(crate) fn reply(&self, head: bool, url_path: &str, range: Option<&str>) -> Reply {
+        let Some(path) = self.path_of(url_path) else {
+            return Reply::empty(404);
         };
-        let range = request
-            .headers()
-            .get(header::RANGE)
-            .and_then(|value| value.to_str().ok());
-        serve_file(&path, range, head).unwrap_or_else(|| status(StatusCode::NOT_FOUND))
+        file_reply(&path, range, head).unwrap_or_else(|| Reply::empty(404))
     }
-}
-
-fn status(code: StatusCode) -> Response<Vec<u8>> {
-    let mut response = Response::new(Vec::new());
-    *response.status_mut() = code;
-    response
 }
 
 enum Wanted {
@@ -206,47 +220,89 @@ fn wanted(range: Option<&str>, length: u64) -> Wanted {
     }
 }
 
-fn serve_file(path: &Path, range: Option<&str>, head: bool) -> Option<Response<Vec<u8>>> {
-    // The file may have been swapped since it was registered.
-    let meta = fs::metadata(path).ok().filter(|meta| meta.is_file())?;
-    let length = meta.len();
-    let builder = Response::builder()
-        .header(header::CONTENT_TYPE, content_type(path))
-        .header(header::ACCEPT_RANGES, "bytes")
-        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
-    let (code, first, last) = match wanted(range, length) {
+/// The registered file, still itself: a path that now leads elsewhere, through a link put in
+/// its place or in a folder above it, is refused.
+fn open_registered(path: &Path) -> Option<File> {
+    if fs::canonicalize(path).ok()? != path || !is_video(path) {
+        return None;
+    }
+    // Checked before opening: a FIFO would block the open.
+    let before = fs::symlink_metadata(path)
+        .ok()
+        .filter(|meta| meta.is_file())?;
+    let file = File::open(path).ok()?;
+    let after = file.metadata().ok().filter(|meta| meta.is_file())?;
+    same_file(&before, &after).then_some(file)
+}
+
+/// A link swapped in between the check and the open would give another file.
+#[cfg(unix)]
+fn same_file(before: &fs::Metadata, after: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    before.dev() == after.dev() && before.ino() == after.ino()
+}
+
+#[cfg(not(unix))]
+fn same_file(_: &fs::Metadata, _: &fs::Metadata) -> bool {
+    true
+}
+
+fn file_reply(path: &Path, range: Option<&str>, head: bool) -> Option<Reply> {
+    let file = open_registered(path)?;
+    let length = file.metadata().ok()?.len();
+    let mut headers = vec![
+        ("Content-Type", content_type(path).to_string()),
+        ("Accept-Ranges", "bytes".to_string()),
+        ("X-Content-Type-Options", "nosniff".to_string()),
+    ];
+    let (status, first, size) = match wanted(range, length) {
         Wanted::Unsatisfiable => {
-            return builder
-                .status(StatusCode::RANGE_NOT_SATISFIABLE)
-                .header(header::CONTENT_RANGE, format!("bytes */{length}"))
-                .body(Vec::new())
-                .ok();
+            headers.push(("Content-Range", format!("bytes */{length}")));
+            return Some(Reply {
+                status: 416,
+                headers,
+                body: None,
+            });
         }
-        Wanted::Whole if length <= MAX_CHUNK => (StatusCode::OK, 0, length.checked_sub(1)),
-        // Too big for one answer: the first part, which a media element takes as a range.
-        Wanted::Whole => (StatusCode::PARTIAL_CONTENT, 0, Some(MAX_CHUNK - 1)),
-        Wanted::Part(first, last) => (
-            StatusCode::PARTIAL_CONTENT,
-            first,
-            Some(last.min(first + MAX_CHUNK - 1)),
-        ),
+        Wanted::Whole => (200, 0, length),
+        Wanted::Part(first, last) => {
+            headers.push(("Content-Range", format!("bytes {first}-{last}/{length}")));
+            (206, first, last - first + 1)
+        }
     };
-    let size = last.map_or(0, |last| last - first + 1);
-    let mut builder = builder.status(code).header(header::CONTENT_LENGTH, size);
-    if code == StatusCode::PARTIAL_CONTENT {
-        let last = last.unwrap_or(first);
-        builder = builder.header(
-            header::CONTENT_RANGE,
-            format!("bytes {first}-{last}/{length}"),
-        );
+    headers.push(("Content-Length", size.to_string()));
+    let body = (!head && size > 0).then_some(Part {
+        file,
+        first,
+        length: size,
+    });
+    Some(Reply {
+        status,
+        headers,
+        body,
+    })
+}
+
+/// The policy with the video server added to `media-src`, so it names the one port in use.
+pub fn allow_media_from(policy: &str, origin: &str) -> String {
+    let mut found = false;
+    let mut parts: Vec<String> = policy
+        .split(';')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            if part.split_whitespace().next() == Some("media-src") {
+                found = true;
+                format!("{part} {origin}")
+            } else {
+                part.to_string()
+            }
+        })
+        .collect();
+    if !found {
+        parts.push(format!("media-src 'self' {origin}"));
     }
-    let mut body = Vec::new();
-    if !head && size > 0 {
-        let mut file = File::open(path).ok()?;
-        file.seek(SeekFrom::Start(first)).ok()?;
-        file.take(size).read_to_end(&mut body).ok()?;
-    }
-    builder.body(body).ok()
+    parts.join("; ")
 }
 
 #[tauri::command(async)]
@@ -259,6 +315,12 @@ pub fn video_serve(
     table.serve(&track_id, &slot, &path)
 }
 
+/// When the page leaves a project without opening another: closing it, or a new one.
+#[tauri::command]
+pub fn video_clear(table: State<'_, VideoTable>) {
+    table.clear();
+}
+
 #[tauri::command]
 pub fn video_unserve(
     table: State<'_, VideoTable>,
@@ -269,42 +331,70 @@ pub fn video_unserve(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    use std::io::{Read, Seek, SeekFrom};
+
     use super::*;
 
-    struct Show {
-        dir: tempfile::TempDir,
-        table: VideoTable,
+    pub(crate) const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+
+    pub(crate) struct Show {
+        pub dir: tempfile::TempDir,
+        pub table: VideoTable,
+    }
+
+    pub(crate) struct Got {
+        pub status: u16,
+        pub headers: Vec<(&'static str, String)>,
+        pub body: Vec<u8>,
+    }
+
+    impl Got {
+        pub fn header(&self, name: &str) -> &str {
+            self.headers
+                .iter()
+                .find(|(own, _)| own.eq_ignore_ascii_case(name))
+                .map_or("", |(_, value)| value.as_str())
+        }
     }
 
     impl Show {
-        fn new() -> Self {
+        pub fn new() -> Self {
+            let table = VideoTable::default();
+            table.listen_at(8123, TOKEN);
             Self {
                 dir: tempfile::tempdir().unwrap(),
-                table: VideoTable::default(),
+                table,
             }
         }
 
-        fn file(&self, name: &str, bytes: &[u8]) -> String {
+        pub fn file(&self, name: &str, bytes: &[u8]) -> String {
             let path = self.dir.path().join(name);
             fs::write(&path, bytes).unwrap();
             path.to_string_lossy().into_owned()
         }
 
-        fn get(&self, url_path: &str, range: Option<&str>) -> Response<Vec<u8>> {
-            let mut request = Request::builder().uri(format!("{SCHEME}://localhost{url_path}"));
-            if let Some(range) = range {
-                request = request.header(header::RANGE, range);
+        /// `key` is the part after the token, such as `/t/aux1`.
+        fn get(&self, key: &str, range: Option<&str>) -> Got {
+            self.get_raw(&format!("/{TOKEN}{key}"), range)
+        }
+
+        fn get_raw(&self, url_path: &str, range: Option<&str>) -> Got {
+            let reply = self.table.reply(false, url_path, range);
+            let mut body = Vec::new();
+            if let Some(mut part) = reply.body {
+                part.file.seek(SeekFrom::Start(part.first)).unwrap();
+                part.file.take(part.length).read_to_end(&mut body).unwrap();
             }
-            self.table.respond(&request.body(Vec::new()).unwrap())
+            Got {
+                status: reply.status,
+                headers: reply.headers,
+                body,
+            }
         }
     }
 
-    fn header_of(response: &Response<Vec<u8>>, name: header::HeaderName) -> &str {
-        response.headers()[name].to_str().unwrap()
-    }
-
-    fn bytes(count: usize) -> Vec<u8> {
+    pub(crate) fn bytes(count: usize) -> Vec<u8> {
         (0..count).map(|n| (n % 251) as u8).collect()
     }
 
@@ -313,19 +403,31 @@ mod tests {
         let show = Show::new();
         let path = show.file("a.mp4", b"video");
         show.table.serve("track-1", "aux1", &path).unwrap();
-        for url_path in ["/track-2/aux1", "/track-1/aux2", "/track-1/main", "/", ""] {
-            assert_eq!(
-                show.get(url_path, None).status(),
-                StatusCode::NOT_FOUND,
-                "{url_path}"
-            );
+        for key in ["/track-2/aux1", "/track-1/aux2", "/track-1/main", "/", ""] {
+            assert_eq!(show.get(key, None).status, 404, "{key}");
         }
-        assert_eq!(show.get("/track-1/aux1", None).status(), StatusCode::OK);
+        assert_eq!(show.get("/track-1/aux1", None).status, 200);
         show.table.unserve("track-1", "aux1").unwrap();
-        assert_eq!(
-            show.get("/track-1/aux1", None).status(),
-            StatusCode::NOT_FOUND
-        );
+        assert_eq!(show.get("/track-1/aux1", None).status, 404);
+    }
+
+    #[test]
+    fn a_wrong_token_is_not_found() {
+        let show = Show::new();
+        let path = show.file("a.mp4", b"video");
+        show.table.serve("t", "aux1", &path).unwrap();
+        for url_path in [
+            "/t/aux1".to_string(),
+            format!("/{}/t/aux1", &TOKEN[1..]),
+            format!("/{TOKEN}0/t/aux1"),
+            format!("/{}/t/aux1", TOKEN.to_uppercase()),
+            format!("//{TOKEN}/t/aux1"),
+            format!("/x/{TOKEN}/t/aux1"),
+        ] {
+            let got = show.get_raw(&url_path, None);
+            assert_eq!(got.status, 404, "{url_path}");
+            assert!(got.body.is_empty(), "{url_path}");
+        }
     }
 
     #[test]
@@ -335,7 +437,7 @@ mod tests {
         let secret = show.file("secret.mp4", b"secret");
         show.table.serve("t", "aux1", &video).unwrap();
         let dir = show.dir.path().to_string_lossy().into_owned();
-        for url_path in [
+        for key in [
             "/t/aux1/..%2Fsecret.mp4".to_string(),
             "/t/..%2F..%2Fsecret.mp4".to_string(),
             "/%2e%2e/%2e%2e/secret.mp4".to_string(),
@@ -345,23 +447,17 @@ mod tests {
             "/t%2Faux1".to_string(),
             "/T/aux1".to_string(),
         ] {
-            let response = show.get(&url_path, None);
-            assert_eq!(response.status(), StatusCode::NOT_FOUND, "{url_path}");
-            assert!(response.body().is_empty(), "{url_path}");
+            let got = show.get(&key, None);
+            assert_eq!(got.status, 404, "{key}");
+            assert!(got.body.is_empty(), "{key}");
         }
         // Ids are escaped in the URL, so one cannot climb out of its own segment.
         for track_id in ["a/b", "../t", "%2e%2e", "t.1", "Mở màn"] {
             let url = show.table.serve(track_id, "aux1", &video).unwrap();
-            let path = url
-                .split("localhost")
-                .nth(1)
-                .unwrap()
-                .split('?')
-                .next()
-                .unwrap();
-            assert_eq!(path.matches('/').count(), 2, "{url}");
-            assert!(!path.contains("/.") && !path.contains("%2e"), "{url}");
-            assert_eq!(show.get(path, None).body(), b"video", "{track_id}");
+            let rest = url.split(TOKEN).nth(1).unwrap().split('?').next().unwrap();
+            assert_eq!(rest.matches('/').count(), 2, "{url}");
+            assert!(!rest.contains("/.") && !rest.contains("%2e"), "{url}");
+            assert_eq!(show.get(rest, None).body, b"video", "{track_id}");
         }
         for track_id in ["..", ".", "...", ""] {
             let error = show.table.serve(track_id, "aux1", &video).unwrap_err();
@@ -383,62 +479,50 @@ mod tests {
             ("bytes=-5000", 0, 1999),
         ];
         for (range, first, last) in cases {
-            let response = show.get("/t/aux2", Some(range));
-            assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT, "{range}");
+            let got = show.get("/t/aux2", Some(range));
+            assert_eq!(got.status, 206, "{range}");
             assert_eq!(
-                header_of(&response, header::CONTENT_RANGE),
+                got.header("Content-Range"),
                 format!("bytes {first}-{last}/2000"),
                 "{range}"
             );
             assert_eq!(
-                response.body(),
+                got.body,
                 &content[first as usize..=last as usize],
                 "{range}"
             );
-            assert_eq!(
-                header_of(&response, header::CONTENT_LENGTH),
-                (last - first + 1).to_string()
-            );
-            assert_eq!(header_of(&response, header::CONTENT_TYPE), "video/webm");
+            assert_eq!(got.header("Content-Length"), (last - first + 1).to_string());
+            assert_eq!(got.header("Content-Type"), "video/webm");
         }
         for range in ["bytes=2000-", "bytes=5000-6000", "bytes=-0"] {
-            let response = show.get("/t/aux2", Some(range));
-            assert_eq!(
-                response.status(),
-                StatusCode::RANGE_NOT_SATISFIABLE,
-                "{range}"
-            );
-            assert_eq!(header_of(&response, header::CONTENT_RANGE), "bytes */2000");
-            assert!(response.body().is_empty());
+            let got = show.get("/t/aux2", Some(range));
+            assert_eq!(got.status, 416, "{range}");
+            assert_eq!(got.header("Content-Range"), "bytes */2000");
+            assert!(got.body.is_empty());
         }
         // A header that does not read is ignored: the whole file.
         for range in ["bytes=9-3", "items=0-1", "bytes=0-1,5-9", "bytes=x-"] {
-            let response = show.get("/t/aux2", Some(range));
-            assert_eq!(response.status(), StatusCode::OK, "{range}");
-            assert_eq!(response.body(), &content, "{range}");
+            let got = show.get("/t/aux2", Some(range));
+            assert_eq!(got.status, 200, "{range}");
+            assert_eq!(got.body, content, "{range}");
         }
-        let response = show.get("/t/aux2", None);
-        assert_eq!(header_of(&response, header::ACCEPT_RANGES), "bytes");
+        assert_eq!(show.get("/t/aux2", None).header("Accept-Ranges"), "bytes");
     }
 
     #[test]
-    fn a_big_file_is_sent_a_part_at_a_time() {
+    fn without_a_range_the_whole_file_comes_at_once() {
+        // A webview asks for the whole file first and stops if it gets less.
         let show = Show::new();
-        let length = MAX_CHUNK as usize + 1000;
-        let content = bytes(length);
+        let content = bytes(5 * 1024 * 1024 + 1000);
         let path = show.file("big.mp4", &content);
         show.table.serve("t", "aux1", &path).unwrap();
-        for range in [None, Some("bytes=0-")] {
-            let response = show.get("/t/aux1", range);
-            assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
-            assert_eq!(response.body().len(), MAX_CHUNK as usize);
-            assert_eq!(
-                header_of(&response, header::CONTENT_RANGE),
-                format!("bytes 0-{}/{length}", MAX_CHUNK - 1)
-            );
-        }
-        let rest = show.get("/t/aux1", Some(&format!("bytes={MAX_CHUNK}-")));
-        assert_eq!(rest.body(), &content[MAX_CHUNK as usize..]);
+        let got = show.get("/t/aux1", None);
+        assert_eq!(got.status, 200);
+        assert_eq!(got.header("Content-Length"), content.len().to_string());
+        assert_eq!(got.body, content);
+        let rest = show.get("/t/aux1", Some("bytes=4194304-"));
+        assert_eq!(rest.status, 206);
+        assert_eq!(rest.body, &content[4_194_304..]);
     }
 
     #[test]
@@ -488,11 +572,11 @@ mod tests {
         show.table
             .serve("t", "aux1", &good.to_string_lossy())
             .unwrap();
-        assert_eq!(show.get("/t/aux1", None).body(), b"video");
+        assert_eq!(show.get("/t/aux1", None).body, b"video");
         // A link swapped for a file of another kind after it was served is still the video.
         fs::remove_file(&good).unwrap();
         std::os::unix::fs::symlink(&secret, &good).unwrap();
-        assert_eq!(show.get("/t/aux1", None).body(), b"video");
+        assert_eq!(show.get("/t/aux1", None).body, b"video");
         // A FIFO is not a regular file and is never opened.
         let fifo = show.dir.path().join("pipe.mp4");
         assert!(std::process::Command::new("mkfifo")
@@ -507,6 +591,38 @@ mod tests {
         assert_eq!(error.code, "invalid");
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_file_swapped_for_a_link_after_it_was_served_is_not_found() {
+        let show = Show::new();
+        let secret = show.file("secret.txt", b"secret");
+        let other = show.file("other.mp4", b"other");
+        let video = show.file("a.mp4", b"video");
+        show.table.serve("t", "aux1", &video).unwrap();
+        assert_eq!(show.get("/t/aux1", None).body, b"video");
+        for target in [&secret, &other] {
+            fs::remove_file(&video).unwrap();
+            std::os::unix::fs::symlink(target, &video).unwrap();
+            let got = show.get("/t/aux1", None);
+            assert_eq!(got.status, 404, "{target}");
+            assert!(got.body.is_empty(), "{target}");
+        }
+        // The same through a folder above it.
+        let folder = show.dir.path().join("show");
+        fs::create_dir(&folder).unwrap();
+        let inside = folder.join("b.webm");
+        fs::write(&inside, b"inside").unwrap();
+        show.table
+            .serve("t", "aux2", &inside.to_string_lossy())
+            .unwrap();
+        let elsewhere = show.dir.path().join("elsewhere");
+        fs::create_dir(&elsewhere).unwrap();
+        fs::write(elsewhere.join("b.webm"), b"elsewhere").unwrap();
+        fs::rename(&folder, show.dir.path().join("moved")).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &folder).unwrap();
+        assert_eq!(show.get("/t/aux2", None).status, 404);
+    }
+
     #[test]
     fn serving_again_bumps_v() {
         let show = Show::new();
@@ -515,27 +631,26 @@ mod tests {
         let one = show.table.serve("track-1", "aux1", &first).unwrap();
         let two = show.table.serve("track-1", "aux1", &second).unwrap();
         let other = show.table.serve("track-2", "aux2", &first).unwrap();
-        let prefix = if cfg!(windows) {
-            "http://cuebo-media.localhost"
-        } else {
-            "cuebo-media://localhost"
-        };
+        let prefix = format!("http://127.0.0.1:8123/{TOKEN}");
         assert_eq!(one, format!("{prefix}/track-1/aux1?v=1"));
         assert_eq!(two, format!("{prefix}/track-1/aux1?v=2"));
         assert_eq!(other, format!("{prefix}/track-2/aux2?v=3"));
-        let response = show.get("/track-1/aux1", None);
-        assert_eq!(response.body(), b"second");
-        assert_eq!(
-            header_of(&response, header::CONTENT_TYPE),
-            "video/quicktime"
-        );
+        let got = show.get("/track-1/aux1", None);
+        assert_eq!(got.body, b"second");
+        assert_eq!(got.header("Content-Type"), "video/quicktime");
         show.table.clear();
-        assert_eq!(
-            show.get("/track-1/aux1", None).status(),
-            StatusCode::NOT_FOUND
-        );
+        assert_eq!(show.get("/track-1/aux1", None).status, 404);
         let again = show.table.serve("track-1", "aux1", &first).unwrap();
         assert_eq!(again, format!("{prefix}/track-1/aux1?v=4"));
+    }
+
+    #[test]
+    fn nothing_is_served_before_the_server_listens() {
+        let show = Show::new();
+        let path = show.file("a.mp4", b"video");
+        let table = VideoTable::default();
+        assert_eq!(table.serve("t", "aux1", &path).unwrap_err().code, "io");
+        assert_eq!(table.reply(false, "/t/aux1", None).status, 404);
     }
 
     #[test]
@@ -556,23 +671,27 @@ mod tests {
     }
 
     #[test]
-    fn only_reading_methods_are_answered() {
+    fn a_head_request_has_no_body() {
         let show = Show::new();
         let path = show.file("a.mp4", b"video");
         show.table.serve("t", "aux1", &path).unwrap();
-        let request = |method: Method| {
-            Request::builder()
-                .method(method)
-                .uri(format!("{SCHEME}://localhost/t/aux1"))
-                .body(Vec::new())
-                .unwrap()
-        };
-        let head = show.table.respond(&request(Method::HEAD));
-        assert_eq!(head.status(), StatusCode::OK);
-        assert_eq!(header_of(&head, header::CONTENT_LENGTH), "5");
-        assert!(head.body().is_empty());
-        let post = show.table.respond(&request(Method::POST));
-        assert_eq!(post.status(), StatusCode::METHOD_NOT_ALLOWED);
+        let reply = show.table.reply(true, &format!("/{TOKEN}/t/aux1"), None);
+        assert_eq!(reply.status, 200);
+        assert!(reply.body.is_none());
+        assert!(reply.headers.contains(&("Content-Length", "5".to_string())));
+    }
+
+    #[test]
+    fn the_server_is_added_to_media_src_alone() {
+        let policy = "default-src 'self'; media-src 'self'; img-src 'self' data:";
+        assert_eq!(
+            allow_media_from(policy, "http://127.0.0.1:4100"),
+            "default-src 'self'; media-src 'self' http://127.0.0.1:4100; img-src 'self' data:"
+        );
+        assert_eq!(
+            allow_media_from("default-src 'self';", "http://127.0.0.1:4100"),
+            "default-src 'self'; media-src 'self' http://127.0.0.1:4100"
+        );
     }
 
     #[test]

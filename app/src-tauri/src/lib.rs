@@ -7,6 +7,7 @@ mod osc_in;
 mod settings;
 mod video;
 
+use tauri::utils::config::Csp;
 use tauri::Manager;
 
 pub fn run() {
@@ -17,16 +18,20 @@ pub fn run() {
             .menu(menu::macos_menu)
             .on_menu_event(menu::on_menu_event);
     }
+    let videos = video::VideoTable::default();
+    let mut context = tauri::generate_context!();
+    match video::server::start(videos.clone(), Default::default()) {
+        // The policy is read when the window opens, so it can name the one port in use.
+        Ok(origin) => {
+            if let Some(csp) = context.config_mut().app.security.csp.as_mut() {
+                *csp = Csp::Policy(video::allow_media_from(&csp.to_string(), &origin));
+            }
+        }
+        Err(error) => eprintln!("Cuebo could not start the video server: {error}"),
+    }
     let app = builder
         .plugin(tauri_plugin_dialog::init())
-        .manage(video::VideoTable::default())
-        .register_asynchronous_uri_scheme_protocol(video::SCHEME, |context, request, responder| {
-            let app = context.app_handle().clone();
-            // Off the webview's thread: a part of a video is a disk read.
-            tauri::async_runtime::spawn_blocking(move || {
-                responder.respond(app.state::<video::VideoTable>().respond(&request));
-            });
-        })
+        .manage(videos)
         .setup(|app| {
             let handle = app.handle();
             let settings = commands::config_dir(handle)
@@ -65,8 +70,9 @@ pub fn run() {
             export::audio_export_cancel,
             video::video_serve,
             video::video_unserve,
+            video::video_clear,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Cuebo could not start");
     app.run(|app, event| {
         if let tauri::RunEvent::Exit = event {
