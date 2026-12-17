@@ -1,6 +1,11 @@
 import { expect, test, vi } from "vitest";
 import { MemoryAudio, MemoryBackend } from "./memory";
-import { type AudioExportRequest, DEFAULT_SETTINGS, type ProjectDocument } from "./port";
+import {
+  type AudioExportRequest,
+  DEFAULT_SETTINGS,
+  type ProjectDocument,
+  type SlotLevels,
+} from "./port";
 
 const doc: ProjectDocument = {
   tracks: [
@@ -291,6 +296,49 @@ test("MemoryAudio moves one LTC slot and tells the interface, leaving the other 
   expect(heard).toHaveLength(2);
   audio.setLtcSlotState(0, { state: "off", device: null });
   expect((await audio.status()).ltcSlots?.[1]?.state).toBe("lost");
+});
+
+test("MemoryAudio sends made-up levels 30 times a second while watched, and stops when told", async () => {
+  vi.useFakeTimers();
+  try {
+    const audio = new MemoryAudio();
+    const heard: SlotLevels[][] = [];
+    audio.onMeters((slots) => heard.push(slots));
+    await audio.watchMeters(true);
+    // Watched twice is still one stream.
+    await audio.watchMeters(true);
+    vi.advanceTimersByTime(1000);
+    expect(heard.length).toBeGreaterThanOrEqual(29);
+    expect(heard.length).toBeLessThanOrEqual(31);
+    // Stopped: nothing plays, and there is no device behind it.
+    expect(heard.at(-1)).toEqual([{ slot: 1, live: false, peaks: [0, 0] }]);
+    audio.play(1);
+    vi.advanceTimersByTime(40);
+    expect(heard.at(-1)).toEqual([{ slot: 1, live: false, peaks: [0.5, 0.5] }]);
+    // An LTC slot that runs is there too, with LTC on it.
+    const device = { name: "Scarlett", channels: 4, sampleRate: 48000 };
+    audio.setLtcSlotState(0, { state: "running", device });
+    vi.advanceTimersByTime(40);
+    expect(heard.at(-1)?.[1]).toEqual({ slot: 2, live: false, peaks: [0.25, 0.25, 0.25, 0.25] });
+    audio.pause(2);
+    vi.advanceTimersByTime(40);
+    expect(heard.at(-1)?.[0]?.peaks).toEqual([0, 0]);
+    // The test sets them by hand, until it gives them back.
+    const set: SlotLevels[] = [{ slot: 1, live: true, peaks: [1, 0.1, 0] }];
+    audio.setMeterLevels(set);
+    vi.advanceTimersByTime(40);
+    expect(heard.at(-1)).toEqual(set);
+    audio.setMeterLevels(null);
+    vi.advanceTimersByTime(40);
+    expect(heard.at(-1)?.[0]?.live).toBe(false);
+    await audio.watchMeters(false);
+    const count = heard.length;
+    vi.advanceTimersByTime(1000);
+    expect(heard).toHaveLength(count);
+    expect(audio.meterWatches).toEqual([true, true, false]);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("a served video gets a stable address whose v goes up", async () => {
