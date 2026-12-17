@@ -21,6 +21,7 @@ import {
   type LtcReport,
   type MediaAnalysis,
   type NetworkInterface,
+  normalizeLtcSlots,
   type OpenedProject,
   type ProjectDocument,
   SEMICOLON_REFUSED,
@@ -243,10 +244,13 @@ export class TauriBackend implements Backend {
 
   async loadSettings(): Promise<Settings> {
     const settings = await call<Settings>("settings_load");
-    // A shell that does not know timecode in or OSC yet sends no section for them.
-    if (settings.timecodeIn && settings.osc) return settings;
+    // A shell that does not know timecode in, OSC or the LTC slots yet sends no part for them.
+    const slots = normalizeLtcSlots(settings.audioOutput?.ltcSlots);
+    const sameSlots = JSON.stringify(slots) === JSON.stringify(settings.audioOutput?.ltcSlots);
+    if (settings.timecodeIn && settings.osc && sameSlots) return settings;
     return {
       ...settings,
+      audioOutput: { ...settings.audioOutput, ltcSlots: slots },
       timecodeIn: settings.timecodeIn ?? structuredClone(DEFAULT_SETTINGS.timecodeIn),
       osc: settings.osc ?? structuredClone(DEFAULT_SETTINGS.osc),
     };

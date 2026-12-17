@@ -807,6 +807,31 @@ test("settings travel with the timecodeIn section and old files get its defaults
   expect((await backend.loadSettings()).timecodeIn).toEqual(DEFAULT_SETTINGS.timecodeIn);
 });
 
+test("the settings of a shell that knows no LTC slots get two that are off", async () => {
+  const backend = new TauriBackend();
+  const { ltcSlots: _slots, ...output } = structuredClone(DEFAULT_SETTINGS.audioOutput);
+  const old = { ...structuredClone(DEFAULT_SETTINGS), audioOutput: { ...output, volumeDb: -6 } };
+  vi.mocked(invoke).mockClear().mockResolvedValueOnce(old);
+  const loaded = await backend.loadSettings();
+  expect(loaded.audioOutput.ltcSlots).toEqual(DEFAULT_SETTINGS.audioOutput.ltcSlots);
+  expect(loaded.audioOutput.volumeDb).toBe(-6);
+});
+
+test("a damaged LTC slot is read as its default, and the other slot is kept", async () => {
+  const backend = new TauriBackend();
+  const settings = structuredClone(DEFAULT_SETTINGS);
+  settings.audioOutput.ltcSlots = [
+    { enabled: true, device: "A", delayMs: 900 },
+    { enabled: true, device: "B", delayMs: 4 },
+    { enabled: true, device: "C", delayMs: 4 },
+  ];
+  vi.mocked(invoke).mockClear().mockResolvedValueOnce(settings);
+  expect((await backend.loadSettings()).audioOutput.ltcSlots).toEqual([
+    { enabled: true, device: "A", delayMs: 0 },
+    { enabled: true, device: "B", delayMs: 4 },
+  ]);
+});
+
 test("sends the messages of a track and hears the commands that come in over OSC", async () => {
   const audio = audioPort();
   const messages = [{ sample: 48000, dest: 0, text: "/cue/1/start" }];
