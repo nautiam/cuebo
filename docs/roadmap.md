@@ -48,6 +48,8 @@ the LTC decodes back without a wrong frame.
 | Reassigning the playback and cue keys | Done |
 | CSV and TAB import and export | Done |
 | Backup, templates | Done |
+| Quicker cue editing (plan 14): typing TIME in the cue list, selecting cues with a box, a key for Go to End | Done |
+| The A–B loop for rehearsing a part of a track, with its keys, the ruler, and OSC `/cuebo/abloop` (plan 14) | Done in the code; the jump of the timecode at each loop not yet tried on a real receiver |
 
 ### 1B. Running a show
 
@@ -126,4 +128,7 @@ Things that need the project owner or real hardware before they can be settled:
   carry on without a fault at the change, and that every way to edit is refused in Show
   Mode.
 - Code signing: there is no certificate, so the installers warn on first run.
+- Timecode in, OSC with a real console, the second and third audio device, and video on
+  each system are in the code and in the [hardware checklist](hardware-checklist.md); none of
+  that has been run on real hardware yet.
 - Which console to support first in Phase 2.

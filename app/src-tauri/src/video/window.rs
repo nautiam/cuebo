@@ -12,6 +12,7 @@ use tauri::{
 use super::VideoTable;
 use crate::audio::TransportPayload;
 use crate::commands::{config_dir, CommandError};
+use crate::menu::MAIN_LABEL;
 use crate::settings::{self, NotesOverlay, VideoWindow, WindowOverlay};
 
 pub const LABEL: &str = "video";
@@ -59,16 +60,29 @@ fn inside(place: &Place, screen: &Monitor) -> bool {
 }
 
 /// Where the window opens: its saved place when that monitor is still there and the window fits
-/// on it; otherwise the middle of that monitor, or of the main one when it is gone.
-pub fn placement(saved: &VideoWindow, monitors: &[Monitor]) -> Option<Place> {
+/// on it; otherwise the middle of that monitor, or of the main one when it is gone. With no main
+/// monitor (Wayland names none), the one holding `main_at`, the middle of the main window.
+pub fn placement(
+    saved: &VideoWindow,
+    main_at: Option<(i32, i32)>,
+    monitors: &[Monitor],
+) -> Option<Place> {
     // A monitor of no size (some drivers report one while it wakes) cannot hold the window.
     let usable = || {
         monitors
             .iter()
             .filter(|monitor| monitor.width > 0 && monitor.height > 0)
     };
+    let holds = |(x, y): (i32, i32), monitor: &Monitor| {
+        let (x, y) = (i64::from(x), i64::from(y));
+        x >= i64::from(monitor.x)
+            && y >= i64::from(monitor.y)
+            && x < i64::from(monitor.x) + i64::from(monitor.width)
+            && y < i64::from(monitor.y) + i64::from(monitor.height)
+    };
     let primary = usable()
         .find(|monitor| monitor.primary)
+        .or_else(|| main_at.and_then(|at| usable().find(|monitor| holds(at, monitor))))
         .or(usable().next())?;
     let named = saved
         .monitor
@@ -277,11 +291,32 @@ pub struct VideoWindowState {
     pub fullscreen: bool,
 }
 
-/// Whether the saved full screen changed.
-fn note_fullscreen(place: &mut VideoWindow, fullscreen: bool) -> bool {
+// The full screen `open` asked for and the window has not shown yet: placing it moves it first,
+// and the system may take a while to make it full screen.
+static AWAITED: Mutex<Option<bool>> = Mutex::new(None);
+
+fn awaited() -> std::sync::MutexGuard<'static, Option<bool>> {
+    AWAITED
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// What a move or resize says of full screen: None while the one awaited has not shown, when
+/// nothing is to be recorded; otherwise whether the saved flag changed.
+fn note_fullscreen(
+    place: &mut VideoWindow,
+    awaited: &mut Option<bool>,
+    fullscreen: bool,
+) -> Option<bool> {
+    if let Some(wanted) = *awaited {
+        if fullscreen != wanted {
+            return None;
+        }
+        *awaited = None;
+    }
     let changed = place.fullscreen != fullscreen;
     place.fullscreen = fullscreen;
-    changed
+    Some(changed)
 }
 
 /// Remembers where the window is as it moves; a full screen place is not its own.
@@ -291,10 +326,14 @@ fn follow(window: &Window, event: &WindowEvent) {
     }
     // The system's own button or shortcut changes full screen without the page.
     let fullscreen = window.is_fullscreen().unwrap_or(false);
-    let changed = note_fullscreen(
+    let noted = note_fullscreen(
         &mut window.app_handle().state::<VideoPlace>().lock(),
+        &mut awaited(),
         fullscreen,
     );
+    let Some(changed) = noted else {
+        return;
+    };
     if changed {
         let _ = window.emit_to(LABEL, FULLSCREEN_EVENT, fullscreen);
     }
@@ -339,6 +378,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     if window.label() == LABEL {
         follow(window, event);
         if let WindowEvent::Destroyed = event {
+            *awaited() = None;
             app.state::<VideoFeedState>().forget_feed();
             save_place(app);
             let _ = app.emit(WINDOW_EVENT, serde_json::json!({ "open": false }));
@@ -353,6 +393,17 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
 // Two opens at once would both find no window and both build one.
 static OPENING: Mutex<()> = Mutex::new(());
 
+/// The middle of the main window, in physical pixels of the desktop.
+fn main_window_at(app: &AppHandle) -> Option<(i32, i32)> {
+    let main = app.get_webview_window(MAIN_LABEL)?;
+    let (position, size) = (main.outer_position().ok()?, main.outer_size().ok()?);
+    let half = |length: u32| i32::try_from(length / 2).unwrap_or(i32::MAX);
+    Some((
+        position.x.saturating_add(half(size.width)),
+        position.y.saturating_add(half(size.height)),
+    ))
+}
+
 fn open(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let _opening = OPENING
         .lock()
@@ -364,15 +415,20 @@ fn open(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         return Ok(window);
     }
     let saved = app.state::<VideoPlace>().lock().clone();
-    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(PAGE.into()))
-        .title("Cuebo Video")
-        .visible(false)
-        .build()?;
-    if let Some(place) = placement(&saved, &monitors(app)) {
-        window.set_size(PhysicalSize::new(place.width, place.height))?;
-        window.set_position(PhysicalPosition::new(place.x, place.y))?;
-    }
-    window.set_fullscreen(saved.fullscreen)?;
+    *awaited() = Some(saved.fullscreen);
+    let build = || {
+        let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(PAGE.into()))
+            .title("Cuebo Video")
+            .visible(false)
+            .build()?;
+        if let Some(place) = placement(&saved, main_window_at(app), &monitors(app)) {
+            window.set_size(PhysicalSize::new(place.width, place.height))?;
+            window.set_position(PhysicalPosition::new(place.x, place.y))?;
+        }
+        window.set_fullscreen(saved.fullscreen)?;
+        tauri::Result::Ok(window)
+    };
+    let window = build().inspect_err(|_| *awaited() = None)?;
     window.show()?;
     window.set_focus()?;
     let _ = app.emit(WINDOW_EVENT, serde_json::json!({ "open": true }));
@@ -441,6 +497,7 @@ pub fn video_window_set_fullscreen(window: Window, fullscreen: bool) -> Result<b
         return Err(invalid("only the video window"));
     }
     window.set_fullscreen(fullscreen).map_err(io)?;
+    *awaited() = None;
     window.app_handle().state::<VideoPlace>().lock().fullscreen = fullscreen;
     Ok(fullscreen)
 }
@@ -486,15 +543,21 @@ mod tests {
             ..monitor(name, 0, width, primary)
         };
         let gone = saved(Some("gone"), 0, 0, 960, 540);
-        assert_eq!(placement(&gone, &[asleep("eDP-1", 0, 1080, true)]), None);
-        assert_eq!(placement(&gone, &[asleep("eDP-1", 1920, 0, true)]), None);
+        assert_eq!(
+            placement(&gone, None, &[asleep("eDP-1", 0, 1080, true)]),
+            None
+        );
+        assert_eq!(
+            placement(&gone, None, &[asleep("eDP-1", 1920, 0, true)]),
+            None
+        );
         let screens = [
             asleep("eDP-1", 0, 0, true),
             monitor("DP-2", 1920, 1920, false),
         ];
         let there = saved(Some("eDP-1"), 0, 0, 960, 540);
         assert_eq!(
-            placement(&there, &screens),
+            placement(&there, None, &screens),
             Some(Place {
                 x: 1920 + 480,
                 y: 270,
@@ -524,7 +587,7 @@ mod tests {
     fn a_saved_monitor_that_is_gone_opens_on_the_primary() {
         let gone = saved(Some("HDMI-1"), 4000, 200, 1280, 720);
         assert_eq!(
-            placement(&gone, &desk()),
+            placement(&gone, None, &desk()),
             Some(Place {
                 x: 320,
                 y: 180,
@@ -535,7 +598,7 @@ mod tests {
         // Larger than the main screen: it is made to fit.
         let big = saved(Some("HDMI-1"), 4000, 0, 2560, 1440);
         assert_eq!(
-            placement(&big, &desk()),
+            placement(&big, None, &desk()),
             Some(Place {
                 x: 0,
                 y: 0,
@@ -548,15 +611,15 @@ mod tests {
             monitor("A", -1920, 1920, false),
             monitor("B", 0, 1920, false),
         ];
-        assert_eq!(placement(&gone, &unmarked).unwrap().x, -1920 + 320);
-        assert_eq!(placement(&gone, &[]), None);
+        assert_eq!(placement(&gone, None, &unmarked).unwrap().x, -1920 + 320);
+        assert_eq!(placement(&gone, None, &[]), None);
     }
 
     #[test]
     fn a_saved_place_opens_where_it_was() {
         let there = saved(Some("DP-2"), 2000, 100, 1280, 720);
         assert_eq!(
-            placement(&there, &desk()),
+            placement(&there, None, &desk()),
             Some(Place {
                 x: 2000,
                 y: 100,
@@ -571,7 +634,7 @@ mod tests {
         // On DP-2 but hanging off its right edge: the middle of DP-2, never off the screen.
         let off = saved(Some("DP-2"), 3500, 900, 1280, 720);
         assert_eq!(
-            placement(&off, &desk()),
+            placement(&off, None, &desk()),
             Some(Place {
                 x: 1920 + 320,
                 y: 180,
@@ -580,7 +643,7 @@ mod tests {
             })
         );
         let above = saved(Some("DP-2"), 2000, -50, 1280, 720);
-        assert_eq!(placement(&above, &desk()).unwrap().y, 180);
+        assert_eq!(placement(&above, None, &desk()).unwrap().y, 180);
     }
 
     #[test]
@@ -590,7 +653,7 @@ mod tests {
         screens[1].width = 3840;
         screens[1].height = 2160;
         let first = VideoWindow::default();
-        let place = placement(&first, &screens).unwrap();
+        let place = placement(&first, None, &screens).unwrap();
         assert_eq!((place.width, place.height), (1920, 1080));
         assert_eq!((place.x, place.y), (960, 540));
     }
@@ -652,12 +715,58 @@ mod tests {
     #[test]
     fn a_full_screen_the_system_changed_is_followed() {
         let mut place = saved(None, 0, 0, 1280, 720);
-        assert!(!note_fullscreen(&mut place, false));
-        assert!(note_fullscreen(&mut place, true));
+        let mut none = None;
+        assert_eq!(note_fullscreen(&mut place, &mut none, false), Some(false));
+        assert_eq!(note_fullscreen(&mut place, &mut none, true), Some(true));
         assert!(place.fullscreen);
-        assert!(!note_fullscreen(&mut place, true));
-        assert!(note_fullscreen(&mut place, false));
+        assert_eq!(note_fullscreen(&mut place, &mut none, true), Some(false));
+        assert_eq!(note_fullscreen(&mut place, &mut none, false), Some(true));
         assert!(!place.fullscreen);
+    }
+
+    #[test]
+    fn opening_in_full_screen_keeps_the_saved_flag_while_it_is_placed() {
+        let mut place = saved(None, 0, 0, 1280, 720);
+        place.fullscreen = true;
+        let mut awaited = Some(true);
+        // Sized and moved before full screen shows: those say nothing of it.
+        assert_eq!(note_fullscreen(&mut place, &mut awaited, false), None);
+        assert_eq!(note_fullscreen(&mut place, &mut awaited, false), None);
+        assert!(place.fullscreen);
+        assert_eq!(note_fullscreen(&mut place, &mut awaited, true), Some(false));
+        assert_eq!(awaited, None);
+        // From then on the system's own changes are followed again.
+        assert_eq!(note_fullscreen(&mut place, &mut awaited, false), Some(true));
+        assert!(!place.fullscreen);
+    }
+
+    #[test]
+    fn with_no_main_monitor_it_opens_where_the_main_window_is() {
+        let gone = saved(None, 0, 0, 1280, 720);
+        let unmarked = vec![
+            monitor("A", -1920, 1920, false),
+            monitor("B", 0, 1920, false),
+        ];
+        // The main window's middle is on B.
+        assert_eq!(
+            placement(&gone, Some((900, 500)), &unmarked).unwrap().x,
+            320
+        );
+        // Off every screen, or not known: the first one.
+        assert_eq!(
+            placement(&gone, Some((9000, 500)), &unmarked).unwrap().x,
+            -1920 + 320
+        );
+        assert_eq!(placement(&gone, None, &unmarked).unwrap().x, -1920 + 320);
+        // A main monitor still wins.
+        let marked = vec![
+            monitor("A", -1920, 1920, true),
+            monitor("B", 0, 1920, false),
+        ];
+        assert_eq!(
+            placement(&gone, Some((900, 500)), &marked).unwrap().x,
+            -1920 + 320
+        );
     }
 
     #[test]

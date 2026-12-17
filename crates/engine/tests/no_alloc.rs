@@ -7,7 +7,7 @@ use std::sync::Arc;
 use cuebo_engine::outputs::Meter;
 use cuebo_engine::{
     ltc_out, Anchor, ChannelSource, Command, Core, EndAction, LoadedTrack, LtcCommand, LtcFeed,
-    LtcNext, LtcTrack, Media, TimeMap, MAX_CHANNELS,
+    LtcNext, LtcTrack, Media, TimeMap, MAX_CHANNELS, MAX_WRAPS,
 };
 use timecode::FrameRate;
 
@@ -92,6 +92,64 @@ fn the_switch_does_not_allocate() {
 }
 
 #[test]
+fn the_loop_does_not_allocate() {
+    let mut core = Core::new(48_000, 3);
+    core.apply(Command::Load {
+        seq: 1,
+        track: Some(track("a", 48_000, 0)),
+    });
+    let mut out = vec![0.0; 512 * 3];
+    let before = heap_calls();
+    core.apply(Command::Loop {
+        loads: 1,
+        span: Some((1_600, 4_800)),
+    });
+    core.apply(Command::Play { seq: 2 });
+    for _ in 0..40 {
+        core.render(&mut out);
+    }
+    assert_eq!(heap_calls() - before, 0);
+    assert!(core.snapshot().generation >= 2 + 5, "{:?}", core.snapshot());
+}
+
+#[test]
+fn many_jumps_in_a_buffer_and_their_anchors_do_not_allocate() {
+    let mut core = Core::new(48_000, 3);
+    core.apply(Command::Load {
+        seq: 1,
+        track: Some(track("a", 480_000, 0)),
+    });
+    // A frame at 30 fps, and a buffer of forty: more jumps than a render keeps.
+    let mut out = vec![0.0; 40 * 1_600 * 3];
+    let map = TimeMap::default();
+    let before = heap_calls();
+    core.apply(Command::Loop {
+        loads: 1,
+        span: Some((0, 1_600)),
+    });
+    core.apply(Command::Play { seq: 2 });
+    for round in 0..3u64 {
+        core.render(&mut out);
+        let end = core.snapshot().loop_span.map(|(_, b)| b);
+        for wrap in core.wraps() {
+            map.publish_in_loop(
+                Anchor {
+                    position: wrap.position,
+                    at_nanos: round * 1_000_000_000 + wrap.frames as u64 * 20_833,
+                    playing: true,
+                    generation: wrap.generation,
+                    loads: 1,
+                },
+                end,
+            );
+        }
+        let _ = (map.read_at(round * 1_000_000_000), map.in_effect(0));
+    }
+    assert_eq!(heap_calls() - before, 0);
+    assert_eq!(core.wraps().count(), MAX_WRAPS);
+}
+
+#[test]
 fn the_ltc_of_another_device_does_not_allocate() {
     let map = Arc::new(TimeMap::default());
     let (mut control, mut renderer) = ltc_out(map.clone(), 44_100, 2);
@@ -154,4 +212,50 @@ fn the_ltc_of_another_device_does_not_allocate() {
     assert_eq!(heap_calls() - before, 0);
     assert!(sounded > 0);
     assert!(meter.take()[1] > 0.0);
+}
+
+#[test]
+fn the_ltc_of_another_device_follows_jumps_without_allocating() {
+    let map = Arc::new(TimeMap::default());
+    let (mut control, mut renderer) = ltc_out(map.clone(), 44_100, 2);
+    let mut routes = [ChannelSource::Mute; MAX_CHANNELS];
+    routes[1] = ChannelSource::Ltc;
+    let feed = LtcFeed {
+        engine_rate: 48_000,
+        track: Some(LtcTrack {
+            rate: FrameRate::F25,
+            origin: 90_000,
+            end: 48_000 * 20,
+        }),
+        loads: 1,
+        next: None,
+    };
+    // 100 ms buffers on the LTC device: several jumps of a 40 ms loop in each.
+    let mut out = vec![0.0; 4_410 * 2];
+    let (a, b) = (48_000, 48_000 + 1_920);
+    let mut generation = 1;
+    let before = heap_calls();
+    for n in 0..300u64 {
+        match n {
+            0 => assert!(control.send(LtcCommand::Routing(routes))),
+            1 => assert!(control.send(LtcCommand::Feed(feed))),
+            _ => {}
+        }
+        let at = n * 100_000_000;
+        for k in 0..3 {
+            generation += 1;
+            map.publish_in_loop(
+                Anchor {
+                    position: a,
+                    at_nanos: at + k * 40_000_000,
+                    playing: true,
+                    generation,
+                    loads: 1,
+                },
+                Some(b),
+            );
+        }
+        renderer.render(&mut out, at + 20_000_000);
+    }
+    assert_eq!(heap_calls() - before, 0);
 }

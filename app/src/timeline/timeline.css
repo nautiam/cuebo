@@ -38,6 +38,11 @@
   height: 100%;
 }
 
+/* A drag on the waveform draws a box; the browser should not take it for a pan or a zoom. */
+.timeline-wave canvas {
+  touch-action: none;
+}
+
 .timeline-playhead,
 .overview-playhead {
   position: absolute;

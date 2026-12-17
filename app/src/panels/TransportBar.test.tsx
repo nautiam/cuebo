@@ -18,6 +18,7 @@ import { cueOf } from "../test/cues";
 import { sampleAtFrame } from "../timecode/timecode";
 import { createEngineTransport } from "../transport/engine";
 import { useEngineStatus } from "../transport/engineStatus";
+import { loopFor, useLoops } from "../transport/loop";
 import { createMockTransport } from "../transport/mock";
 import type { Transport, TransportState } from "../transport/port";
 import { useUi } from "./ui";
@@ -268,6 +269,7 @@ class EngineBackend extends MemoryBackend {
     setOscEvents: async () => ({ refused: 0 }),
     onOscCommand: () => () => {},
     setTracks: () => {},
+    setLoop: async () => {},
     watchMeters: async () => {},
     onMeters: () => () => {},
   };
@@ -482,6 +484,45 @@ test("Go to End puts the playhead on the end of the track", async () => {
   await user.click(bar().getByRole("button", { name: "Go to end" }));
   // Where playback stops, so Play from there starts the track again.
   expect(position()).toBe(2880000);
+});
+
+test("the loop button, [ ] \\ and . reach the loop and the end of the track", async () => {
+  const { user, transport, position } = await openTrack();
+  const id = transport.getState().trackId ?? "";
+  const button = bar().getByRole("button", { name: "A–B loop" });
+  expect(button.getAttribute("aria-pressed")).toBe("false");
+  act(() => transport.seek(48000));
+  // "[" is user-event's own bracket: doubled, it is the key.
+  await user.keyboard("[[");
+  act(() => transport.seek(96000));
+  await user.keyboard("]");
+  expect(loopFor(id)).toEqual({ a: 1, b: 2, on: false });
+  await user.keyboard("\\");
+  expect(button.getAttribute("aria-pressed")).toBe("true");
+  await user.click(button);
+  expect(button.getAttribute("aria-pressed")).toBe("false");
+  await user.keyboard(".");
+  expect(position()).toBe(2880000);
+  await user.click(button);
+  await act(() => setShowMode(true));
+  expect(button.getAttribute("aria-pressed")).toBe("false");
+  expect((button as HTMLButtonElement).disabled).toBe(true);
+  await act(() => setShowMode(false));
+});
+
+test("with an engine, the loop button is pressed only once the engine plays the loop", async () => {
+  const { user, transport } = await openTrack();
+  const id = transport.getState().trackId ?? "";
+  const button = bar().getByRole("button", { name: "A–B loop" });
+  act(() => useLoops.setState({ engine: true }));
+  await user.keyboard("\\");
+  expect(loopFor(id).on).toBe(true);
+  expect(button.getAttribute("aria-pressed")).toBe("false");
+  act(() => useLoops.setState({ heard: { trackId: id, startSeconds: 0, endSeconds: 60 } }));
+  expect(button.getAttribute("aria-pressed")).toBe("true");
+  act(() => useLoops.setState({ heard: null }));
+  expect(button.getAttribute("aria-pressed")).toBe("false");
+  act(() => useLoops.setState({ engine: false }));
 });
 
 async function twoTracks(skipToStart: boolean) {

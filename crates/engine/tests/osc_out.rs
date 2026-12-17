@@ -1,5 +1,6 @@
 //! OSC of the cues on the silent clock: each cue once, when it is heard.
 
+use std::any::Any;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -7,9 +8,10 @@ use std::sync::{Arc, Mutex};
 use std::thread::{sleep, JoinHandle};
 use std::time::{Duration, Instant};
 
+use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
 use cuebo_engine::{
-    EndAction, Engine, Loader, Media, MediaError, MediaInfo, OscDestination, OscEvent, OscOutState,
-    OscSink, Status, TrackSpec,
+    DeviceInfo, EndAction, Engine, Loader, Media, MediaError, MediaInfo, OpenDevice,
+    OscDestination, OscEvent, OscOutState, OscSink, Problem, Status, TrackSpec,
 };
 use timecode::FrameRate;
 
@@ -486,4 +488,118 @@ fn a_new_address_while_playing_sends_nothing_again() {
     all.extend(&after);
     // Each cue once, over both destinations together.
     assert_eq!(all, [1, 2, 3, 4, 5, 6], "{before:?} then {after:?}");
+}
+
+const BUFFER: usize = 8_192;
+
+/// Renders each buffer only once its first sample is due, so the anchor heard is up to a buffer
+/// behind the playhead.
+struct BigBuffers;
+
+struct Rendering {
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Drop for Rendering {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(thread) = self.thread.take() {
+            thread.join().unwrap();
+        }
+    }
+}
+
+impl Devices for BigBuffers {
+    fn list(&self) -> Vec<DeviceInfo> {
+        vec![DeviceInfo {
+            name: "big".into(),
+            channels: 2,
+            is_default: true,
+        }]
+    }
+
+    fn open(
+        &self,
+        _: Option<&str>,
+        epoch: Instant,
+        make: &mut dyn FnMut(u32, usize) -> Renderer,
+    ) -> Result<Opened, Problem> {
+        let mut renderer = make(SR, 2);
+        let health = Arc::new(Health::default());
+        let stop = Arc::new(AtomicBool::new(false));
+        let (stopping, beat) = (stop.clone(), health.clone());
+        let thread = std::thread::spawn(move || {
+            let began = Instant::now();
+            let mut clock = 0u64;
+            let mut out = vec![0.0; BUFFER * 2];
+            while !stopping.load(Ordering::SeqCst) {
+                let due = began.elapsed().as_nanos() as u64 * u64::from(SR) / 1_000_000_000;
+                while clock <= due {
+                    let at = began.duration_since(epoch).as_nanos() as u64
+                        + clock * 1_000_000_000 / u64::from(SR);
+                    renderer.render(&mut out, at);
+                    beat.callback();
+                    clock += BUFFER as u64;
+                }
+                sleep(Duration::from_millis(2));
+            }
+        });
+        Ok(Opened {
+            info: OpenDevice {
+                name: "big".into(),
+                channels: 2,
+                sample_rate: SR,
+            },
+            health,
+            stream: Box::new(Rendering {
+                stop,
+                thread: Some(thread),
+            }) as Box<dyn Any>,
+        })
+    }
+}
+
+#[test]
+fn a_new_address_sends_nothing_heard_since_the_anchor_in_effect() {
+    let engine = Engine::start_with_devices(silence(), Arc::new(BigBuffers), |_| {});
+    engine.set_device(Some("big"));
+    let before: Sent = Arc::default();
+    let recorder = Recorder {
+        sent: before.clone(),
+        broken: vec![],
+    };
+    engine.set_osc_with(true, false, vec![destination(0)], Box::new(recorder));
+    // 50 ms into the third buffer, well before the fourth.
+    let third = 2 * BUFFER as i64;
+    let mark = |k: i64, mark: u8| OscEvent {
+        sample: k,
+        dest: 0,
+        bytes: vec![mark],
+    };
+    let cues = vec![
+        mark(third + at(0.05), 1),
+        mark(4 * BUFFER as i64 + at(0.05), 2),
+    ];
+    engine.set_osc_events("a", cues);
+    engine.load(1, Some(track("a", "a.wav", 30.0)));
+    engine.play(2);
+    let until = Instant::now() + WAIT;
+    while before.lock().unwrap().is_empty() {
+        assert!(Instant::now() < until, "the first cue never went out");
+        sleep(Duration::from_millis(1));
+    }
+    let after: Sent = Arc::default();
+    let recorder = Recorder {
+        sent: after.clone(),
+        broken: vec![],
+    };
+    engine.set_osc_with(true, false, vec![destination(0)], Box::new(recorder));
+    let until = Instant::now() + WAIT;
+    while engine.state().position_samples < 5 * BUFFER as i64 {
+        assert!(Instant::now() < until, "{:?}", engine.state());
+        sleep(Duration::from_millis(2));
+    }
+    let marks = |sent: &Sent| -> Vec<u8> { sent.lock().unwrap().iter().map(|s| s.2[0]).collect() };
+    assert_eq!((marks(&before), marks(&after)), (vec![1], vec![2]));
 }

@@ -98,7 +98,9 @@
     "showMode": "Show Mode",
     "showModeOn": "Show Mode đang bật. Tắt nó để sửa.",
     "showModeOff": "Bật Show Mode: khóa mọi thứ làm đổi dự án",
-    "muteOsc": "Tắt OSC"
+    "muteOsc": "Tắt OSC",
+    "loop": "Vòng lặp A–B",
+    "loopChasing": "Vòng lặp A–B tắt khi đang chạy theo timecode"
   },
   "video": {
     "notesOverlay": "Notes Overlay",
@@ -387,14 +389,21 @@
       "fadeRange": "Fade dài tối đa 3600 giây.",
       "locked": "Loại của cue này đã khóa.",
       "trigDelay": "Ghi độ trễ bằng giây, từ 0 đến 3600.",
-      "tooLong": "Tối đa 512 ký tự"
+      "tooLong": "Tối đa 512 ký tự",
+      "timeFormat": "Ghi giờ dạng HH:MM:SS:FF.",
+      "timeDropped": "Timecode drop-frame bỏ qua số khung này.",
+      "timeBefore": "Giờ này ở trước đầu track.",
+      "timeAfter": "Giờ này ở sau cuối track.",
+      "followerAfter": "Một cue đi theo cue này sẽ rơi sau cuối track.",
+      "follower": "Giờ của cue nối tiếp lấy theo cue nó đi sau."
     },
     "trigger": {
       "tc": "TC",
       "withPrevious": "F/O With",
       "afterPrevious": "F/O After"
     },
-    "fromType": "Từ loại cue của nó"
+    "fromType": "Từ loại cue của nó",
+    "timeFollows": "Giờ của cue nối tiếp lấy theo cue nó đi sau."
   },
   "goToCue": {
     "title": "Tới cue",
@@ -430,6 +439,10 @@
       "fadeCue": "Đặt fade cho cue",
       "dropCue": "Thả cue loại {{n}}",
       "toggleShowMode": "Bật hoặc tắt Show Mode",
+      "toTrackEnd": "Về cuối",
+      "setLoopStart": "Đặt đầu vòng lặp (A)",
+      "setLoopEnd": "Đặt cuối vòng lặp (B)",
+      "toggleLoop": "Bật hoặc tắt vòng lặp A–B",
       "toggleVideoWindow": "Mở hoặc đóng cửa sổ video"
     },
     "fixed": {
@@ -450,7 +463,6 @@
       "togglePauseWhileLabelling": "Tạm dừng khi đặt nhãn",
       "importCues": "Nhập cue",
       "exportCues": "Xuất cue",
-      "toTrackEnd": "Về cuối",
       "copy": "Sao chép",
       "cut": "Cắt",
       "paste": "Dán"
@@ -750,6 +762,10 @@
     "cueNotFound": "Không có cue {{cue}} trên track này",
     "trackNotFound": "Không có track {{track}}",
     "removeButton": "Xóa"
+  },
+  "loop": {
+    "dragA": "Kéo để dời đầu vòng lặp (A)",
+    "dragB": "Kéo để dời cuối vòng lặp (B)"
   },
   "window": {
     "menu": "Cửa sổ",

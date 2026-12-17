@@ -1,6 +1,6 @@
 # Đối chiếu với CuePoints V2: vỏ ứng dụng
 
-Phạm vi: các màn hình của kế hoạch 3 (`docs/superpowers/plans/2026-12-15-app-shell-and-project.md`), làm mới ngày 2026-12-17 cho các kế hoạch 5 đến 7 (phát âm thanh, timecode ra, chạy show). Nguồn là tài liệu công khai của CuePoints, đọc ngày 2026-12-15, mô tả lại bằng lời của dự án. "Không nêu" nghĩa là các trang đã đọc không nói tới.
+Phạm vi: các màn hình của kế hoạch 3 (`docs/superpowers/plans/2026-12-15-app-shell-and-project.md`), làm mới ngày 2026-12-17 cho các kế hoạch 5 đến 7 (phát âm thanh, timecode ra, chạy show), rồi cho các kế hoạch 9 đến 13 (timecode vào, OSC, nhiều thiết bị âm thanh, video). Nguồn là tài liệu công khai của CuePoints, đọc ngày 2026-12-15, mô tả lại bằng lời của dự án. "Không nêu" nghĩa là các trang đã đọc không nói tới.
 
 Trạng thái: `giống`, `khác có chủ ý`, `giả định` (họ không nêu, Cuebo tự chọn; ghi ở `docs/known-differences.md`), `về sau` (giai đoạn ở `docs/roadmap.md`; nếu roadmap chưa xếp thì ghi là chưa xếp). Các dòng từng ghi `kế hoạch 4` đã cập nhật theo bản đã xây ngày 2026-12-16; chi tiết ở `docs/parity/cue.md`.
 
@@ -13,9 +13,15 @@ Nguồn:
 - [cues]: https://cuepoints.com/docs/cues
 - [timecode]: https://cuepoints.com/docs/timecode
 - [home]: https://cuepoints.com
-- [osc]: tài liệu OSC của CuePoints, đọc cho kế hoạch 11 (địa chỉ trang chưa được ghi lại ở đây)
+- [osc]: https://cuepoints.com/docs/osc, đọc cho kế hoạch 11
+- [audio-output]: https://cuepoints.com/docs/audio-output, đọc cho kế hoạch 12 (nhiều thiết bị âm thanh)
+- [notes-overlay]: https://cuepoints.com/docs/overlays, đọc cho kế hoạch 13 (Notes Overlay)
+- [release-notes]: https://cuepoints.com/docs/release-notes, đọc cho kế hoạch 13 (video, cửa sổ video)
+- Trang [tracks] (tracks-media) được đọc lại cho kế hoạch 13 (hai khe media phụ)
 
-Chưa đọc: templates, audio-output, recording, collaboration, licences, importing. Đọc khi làm kế hoạch có tính năng tương ứng.
+Các trang templates và importing đã đọc ở kế hoạch 4; chúng nằm trong danh sách nguồn của `docs/parity/cue.md`.
+
+Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch có tính năng tương ứng.
 
 ## Màn hình khởi động và dự án
 
@@ -87,9 +93,9 @@ Chưa đọc: templates, audio-output, recording, collaboration, licences, impor
 | Play/Pause | Có [playback] | Có | giống |
 | Thanh vị trí kéo được | Có [playback] | Có | giống |
 | Về đầu track | Có [playback] | Có | giống |
-| Tới cuối track | Có [playback] | Nút, không có phím | giống |
+| Tới cuối track | Có [playback] | Nút, và phím `.` (đối xứng với `,`; gán lại được) | giống |
 | "Loopback to Start Point on Pause": khi tạm dừng, kim về chỗ bắt đầu phát | Có, phím R; mặc định không nêu [playback] [cues] | Có, phím R; mặc định tắt | giả định |
-| Vòng lặp A–B | Có [playback] | Chưa có; roadmap chưa xếp giai đoạn | về sau |
+| Vòng lặp A–B | Có [playback] | Có (kế hoạch 14): `[` đặt A, `]` đặt B ở đầu khung hình tại kim phát, `\` hay nút ở thanh dưới bật tắt; dải trên thước, kéo mép để dời. Nhảy B về A đúng mẫu, LTC, MTC, Art-Net nhảy theo. Mỗi track một vòng, chỉ trong phiên, không lưu vào file. Show Mode và Chase tắt và khóa vòng lặp | giả định |
 | Âm lượng (chỉ nhạc, không đụng timecode) | Có [playback] | Có, thanh trượt OUT từ -60 dB (tắt) đến 0 dB; không đổi mức LTC | giống |
 | Mức LTC và tắt tiếng LTC trên thanh dưới | Không nêu | Thanh trượt LTC từ -40 đến 0 dB (mặc định -18) và nút Mute LTC | giả định |
 | Hết track thì làm gì | Không nêu | Ba lựa chọn: dừng, phát track kế không hụt, hoặc chuyển sang track kế rồi chờ; đặt chung hoặc riêng từng track; mặc định dừng | giả định |
@@ -120,10 +126,11 @@ Chưa đọc: templates, audio-output, recording, collaboration, licences, impor
 | Số đích OSC ra | Năm kết nối [osc] | Tối đa 5 đích có tên (tên, địa chỉ IPv4, cổng, giao diện mạng, offset ms); `[tên]` đầu thông điệp chọn đích | giống |
 | Cue gửi thông điệp khi nhạc tới | Có [osc] | Có, đúng lúc nghe thấy; tua vượt qua thì không gửi, tua lùi từ nửa giây trở lên thì gửi lại | giả định |
 | Gửi OSC | Không nêu | Tắt sẵn, nằm trong cài đặt của máy; mở dự án có OSC lúc bật thì báo đích | giả định |
-| Lệnh OSC vào | Có, tiền tố `/cuepoints/`, các nhóm transport, cue, track, volume, loop, recording, label, system [osc] | Tiền tố `/cuebo/`, các nhóm transport, cue, track và chase; không có volume, loop, recording, label, system | khác có chủ ý |
+| Lệnh OSC vào | Có, tiền tố `/cuepoints/`, các nhóm transport, cue, track, volume, loop, recording, label, system [osc] | Tiền tố `/cuebo/`, các nhóm transport, cue, track và chase, và vòng lặp A–B: `/cuebo/abloop` (không tham số là bật tắt, `0`/`1` là đặt) và `/cuebo/abloop/set a b` (giây, đặt rồi bật), bị bỏ qua trong Show Mode và lúc Chase; không có volume, recording, label, system | khác có chủ ý |
+| Phản hồi trạng thái vòng lặp qua OSC | Không nêu | Không có: Cuebo không gửi gì trả lại | khác có chủ ý |
 | Nghe lệnh | Không nêu | Tắt sẵn; lúc đầu chỉ 127.0.0.1, cổng 8000, danh sách máy được phép, tối đa 50 lệnh mỗi giây mỗi địa chỉ | giả định |
 | Giao thức và phản hồi | Không nêu | Chỉ UDP; không gửi gì trả lại | giả định |
-| Trạng thái trong bản dựng | | Giao diện đã có; lõi gửi và vỏ nghe chưa có | về sau |
+| Trạng thái trong bản dựng | | Có trong code (kế hoạch 11): giao diện, lõi gửi theo lúc nghe thấy, vỏ nghe lệnh; chưa thử với bàn thật | giống |
 
 ## Phím tắt trong phạm vi
 
