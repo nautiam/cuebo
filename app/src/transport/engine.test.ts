@@ -633,3 +633,31 @@ test("the transport stays usable after a chase ends with an older seq", () => {
   fake.transport.play();
   expect(fake.sent.at(-1)?.[0]).toBe("play");
 });
+
+test.each(["playNext", "advance"] as const)(
+  "the driver returns to the app when the engine moves to the %s track out of a chase",
+  (endAction) => {
+    const fake = setup();
+    fake.transport.setNext(nextOne, endAction);
+    fake.emit({ status: "playing", positionSamples: 90000, driver: "chase" });
+    expect(fake.transport.getState().driver).toBe("chase");
+    fake.emit({ trackId: "b", status: "playing", positionSamples: -22000, driver: "app" });
+    expect(fake.transport.getState()).toMatchObject({
+      trackId: "b",
+      driver: "app",
+      status: "playing",
+      positionSamples: -22000,
+    });
+    // The button works as usual again.
+    fake.transport.pause();
+    expect(fake.sent.at(-1)?.[0]).toBe("pause");
+  },
+);
+
+test("a chase event of an unknown track leaves the shown track but applies the driver", () => {
+  const fake = setup();
+  fake.transport.setNext(nextOne, "playNext");
+  fake.emit({ status: "playing", positionSamples: 90000, driver: "chase" });
+  fake.emit({ trackId: "zzz", status: "stopped", positionSamples: 0, driver: "app" });
+  expect(fake.transport.getState()).toMatchObject({ trackId: "a", driver: "app" });
+});

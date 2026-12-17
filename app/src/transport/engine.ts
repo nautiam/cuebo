@@ -94,7 +94,11 @@ export function createEngineTransport(
     );
 
   // The engine moved on to the promised next track by itself: same seq, the next track's id.
-  const takeOver = (event: EngineTransportState, next: LoadedTrack) => {
+  const takeOver = (
+    event: EngineTransportState,
+    next: LoadedTrack,
+    driver: TransportDriver = state.driver,
+  ) => {
     track = next;
     promised = [];
     sent = null;
@@ -107,13 +111,20 @@ export function createEngineTransport(
       trackId: next.id,
       positionSamples: event.positionSamples,
       sampleRate: next.sampleRate,
+      driver,
     });
   };
 
   // The engine moves the playhead by the incoming timecode: what it says is the truth, and it
   // may not have applied the commands sent meanwhile, so its seq is not compared.
   const onChaseEvent = (event: EngineTransportState, driver: TransportDriver) => {
-    if (event.trackId !== state.trackId) return;
+    if (event.trackId !== state.trackId) {
+      // The driver is always applied, or the button stays on "Stop chasing" for good.
+      const moved = promised.find((one) => one.id === event.trackId);
+      if (moved) takeOver(event, moved, driver);
+      else set({ driver });
+      return;
+    }
     holdAt = null;
     pauseSeq = null;
     anchorAt(event.positionSamples);
