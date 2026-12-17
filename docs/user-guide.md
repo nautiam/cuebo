@@ -1302,7 +1302,8 @@ says why, in the track dialog and in Media Line-Up:
 
 | Why | The slot says | What to do |
 | --- | --- | --- |
-| No sound Cuebo can play: a video without sound, a sound format it does not read, or a file longer than 4 hours | *This file has no audio Cuebo can play* | Save the sound again as AAC-LC or PCM (or as a separate audio file), or shorten the file. |
+| No sound Cuebo can play: a video without sound, or a sound format it does not read | *This file has no audio Cuebo can play* | Save the sound again as AAC-LC or PCM (or as a separate audio file). |
+| A file longer than 4 hours | *This file is longer than Cuebo can play* | Shorten the file, or split it into two tracks. |
 | The file cannot be opened | *Can't open this file. It may have been moved or deleted.* | Check that the file is where it was, then choose it again. |
 | The sound in the file is damaged | *The audio in this file is damaged.* | Export the file again from its source. |
 | The disk of the cache is full | *Not enough disk space to prepare this file.* | Free some space on the disk of Cuebo's data folder, or click **Clear cache**, then select the track again. |

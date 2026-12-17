@@ -632,6 +632,10 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - **Tools > About Cuebo** now shows the copyright line, *Copyright (C) 2026 Hoang Anh
   Tuan*, and *Comes with absolutely no warranty.*, as the GPL asks of a program you use on
   screen; the About item of the macOS menu shows the copyright line too.
+- Media 2 and Media 3 now say so plainly when a file is longer than 4 hours: *This file is
+  longer than Cuebo can play*. The notices for a file that is too long, a file that does not
+  give its length and the cache are now chosen by what went wrong, not by the words of the
+  engine, so the bottom bar and the slots tell them the same way.
 
 ### Fixed
 
