@@ -9,9 +9,10 @@ use cuebo_engine::chase::{ChaseConfig, ChaseState, InputProblem, TimecodeSample,
 use cuebo_engine::{
     ArtnetConfig, ArtnetTarget, AuxFailure, AuxSpec, AuxState, ChaseMode, ChaseSetup, DeviceInfo,
     Driver, EndAction, Engine, EngineEvent, EngineStatus, InProblem, InterfaceInfo, Levels,
-    LoopRange, LtcSlot, LtcSlotState, LtcSlotStatus, MtcConfig, MusicSlotState, MusicSlotStatus,
-    OpenDevice, OscDestination, OscEvent, OscOutState, OscOutStatus, OutputState, Problem,
-    SlotLevels, SlotMix, Status, StreamConfig, TimecodeInStatus, TrackSpec, TransportState,
+    LoopRange, LtcSlot, LtcSlotState, LtcSlotStatus, MediaReason, MtcConfig, MusicSlotState,
+    MusicSlotStatus, OpenDevice, OscDestination, OscEvent, OscOutState, OscOutStatus, OutputState,
+    Problem, SlotLevels, SlotMix, Status, StreamConfig, TimecodeInStatus, TrackSpec,
+    TransportState,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -399,9 +400,38 @@ pub struct DevicePayload {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProblemPayload {
     pub code: &'static str,
     pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<MediaReasonPayload>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit_seconds: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MediaReasonPayload {
+    DiskFull,
+    TooLong,
+    NoLength,
+    CacheRead,
+    CacheTooLarge,
+    CacheWrite,
+}
+
+impl From<MediaReason> for MediaReasonPayload {
+    fn from(reason: MediaReason) -> MediaReasonPayload {
+        match reason {
+            MediaReason::DiskFull => MediaReasonPayload::DiskFull,
+            MediaReason::TooLong => MediaReasonPayload::TooLong,
+            MediaReason::NoLength => MediaReasonPayload::NoLength,
+            MediaReason::CacheRead => MediaReasonPayload::CacheRead,
+            MediaReason::CacheTooLarge => MediaReasonPayload::CacheTooLarge,
+            MediaReason::CacheWrite => MediaReasonPayload::CacheWrite,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -445,6 +475,7 @@ pub enum AuxFailurePayload {
     Unreadable,
     Damaged,
     DiskFull,
+    TooLong,
     NotStarted,
 }
 
@@ -462,6 +493,7 @@ impl From<&AuxState> for AuxPayload {
                     AuxFailure::Unreadable => AuxFailurePayload::Unreadable,
                     AuxFailure::Damaged => AuxFailurePayload::Damaged,
                     AuxFailure::DiskFull => AuxFailurePayload::DiskFull,
+                    AuxFailure::TooLong => AuxFailurePayload::TooLong,
                     AuxFailure::NotStarted => AuxFailurePayload::NotStarted,
                 },
             },
@@ -779,20 +811,32 @@ pub fn device_log(
     (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
+fn problem_payload(problem: &Problem) -> ProblemPayload {
+    let plain = |code, message: &str| ProblemPayload {
+        code,
+        message: message.to_string(),
+        reason: None,
+        limit_seconds: None,
+    };
+    match problem {
+        Problem::NoDevice => plain("noDevice", "there is no audio output device"),
+        Problem::DeviceOpen(why) => plain("deviceOpen", why),
+        Problem::DeviceLost(why) => plain("deviceLost", why),
+        Problem::Cache(why) => plain("cache", why),
+        Problem::Media(media) => ProblemPayload {
+            code: "media",
+            message: media.message.clone(),
+            reason: media.reason.map(MediaReasonPayload::from),
+            limit_seconds: media.limit_seconds,
+        },
+    }
+}
+
 pub fn status_payload(status: &EngineStatus) -> StatusPayload {
     let off = LtcSlotStatus::default();
     StatusPayload {
         device: status.device.as_ref().map(device_payload),
-        problem: status.problem.as_ref().map(|problem| {
-            let (code, message) = match problem {
-                Problem::NoDevice => ("noDevice", "there is no audio output device".to_string()),
-                Problem::DeviceOpen(why) => ("deviceOpen", why.clone()),
-                Problem::DeviceLost(why) => ("deviceLost", why.clone()),
-                Problem::Media(why) => ("media", why.clone()),
-                Problem::Cache(why) => ("cache", why.clone()),
-            };
-            ProblemPayload { code, message }
-        }),
+        problem: status.problem.as_ref().map(problem_payload),
         mtc: output_payload(&status.mtc),
         artnet: output_payload(&status.artnet),
         virtual_midi: status.virtual_midi,
@@ -1858,7 +1902,7 @@ pub fn transport_set_next(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cuebo_engine::Preparing;
+    use cuebo_engine::{MediaProblem, Preparing};
     use serde_json::{json, Value};
     use settings::ChannelSource as Route;
 
@@ -2791,7 +2835,103 @@ mod tests {
             code(Problem::DeviceLost("unplugged".into())),
             ("deviceLost", "unplugged".into())
         );
-        assert_eq!(code(Problem::Media("bad".into())), ("media", "bad".into()));
+        assert_eq!(
+            code(Problem::Media(MediaProblem::plain("bad"))),
+            ("media", "bad".into())
+        );
+    }
+
+    #[test]
+    fn a_media_problem_carries_its_reason_and_limit() {
+        let mut status = Fake::default().status();
+        let problem = |status: &EngineStatus| {
+            serde_json::to_value(status_payload(status)).unwrap()["problem"].clone()
+        };
+        status.problem = Some(Problem::Media(MediaProblem {
+            message: "longer than 4 hours".into(),
+            reason: Some(MediaReason::TooLong),
+            limit_seconds: Some(14_400),
+        }));
+        assert_eq!(
+            problem(&status),
+            json!({
+                "code": "media",
+                "message": "longer than 4 hours",
+                "reason": "tooLong",
+                "limitSeconds": 14_400
+            })
+        );
+        status.problem = Some(Problem::Media(MediaProblem {
+            message: "not enough disk space for the cache".into(),
+            reason: Some(MediaReason::DiskFull),
+            limit_seconds: None,
+        }));
+        assert_eq!(
+            problem(&status),
+            json!({
+                "code": "media",
+                "message": "not enough disk space for the cache",
+                "reason": "diskFull"
+            })
+        );
+        status.problem = Some(Problem::Media(MediaProblem::plain("bad")));
+        assert_eq!(
+            problem(&status),
+            json!({ "code": "media", "message": "bad" })
+        );
+        status.problem = Some(Problem::DeviceLost("unplugged".into()));
+        assert_eq!(
+            problem(&status),
+            json!({ "code": "deviceLost", "message": "unplugged" })
+        );
+    }
+
+    fn union_in_port(name: &str) -> Vec<String> {
+        let port = include_str!("../../src/backend/port.ts");
+        let head = format!("export type {name} =");
+        let start = port.find(&head).unwrap_or_else(|| panic!("{head}")) + head.len();
+        let end = start + port[start..].find(';').unwrap();
+        port[start..end]
+            .split('|')
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(String::from)
+            .collect()
+    }
+
+    #[test]
+    fn media_reasons_and_aux_failures_are_those_of_the_interface() {
+        let reasons: Vec<String> = [
+            MediaReason::DiskFull,
+            MediaReason::TooLong,
+            MediaReason::NoLength,
+            MediaReason::CacheRead,
+            MediaReason::CacheTooLarge,
+            MediaReason::CacheWrite,
+        ]
+        .into_iter()
+        .map(|reason| {
+            serde_json::to_value(MediaReasonPayload::from(reason))
+                .unwrap()
+                .to_string()
+        })
+        .collect();
+        assert_eq!(union_in_port("MediaReason"), reasons);
+        let failures: Vec<String> = [
+            AuxFailure::NoAudio,
+            AuxFailure::Unreadable,
+            AuxFailure::Damaged,
+            AuxFailure::DiskFull,
+            AuxFailure::TooLong,
+            AuxFailure::NotStarted,
+        ]
+        .into_iter()
+        .map(|failure| {
+            serde_json::to_value(AuxPayload::from(&AuxState::Failed(failure))).unwrap()["reason"]
+                .to_string()
+        })
+        .collect();
+        assert_eq!(union_in_port("AuxFailure"), failures);
     }
 
     fn track(frame_rate: &str, media_path: Option<&str>) -> EngineTrack {
@@ -2972,6 +3112,7 @@ mod tests {
             (AuxFailure::Unreadable, "unreadable"),
             (AuxFailure::Damaged, "damaged"),
             (AuxFailure::DiskFull, "diskFull"),
+            (AuxFailure::TooLong, "tooLong"),
             (AuxFailure::NotStarted, "notStarted"),
         ] {
             status.aux[0] = AuxState::Failed(reason);
