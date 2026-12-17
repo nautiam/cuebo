@@ -363,4 +363,8 @@ export class TauriBackend implements Backend {
   unserveVideo(trackId: string, slot: VideoSlot): Promise<void> {
     return call<void>("video_unserve", { trackId, slot });
   }
+
+  clearVideos(): Promise<void> {
+    return call<void>("video_clear");
+  }
 }
