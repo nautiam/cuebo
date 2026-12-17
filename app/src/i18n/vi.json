@@ -191,6 +191,7 @@
     "title": "Giới thiệu Cuebo",
     "version": "Phiên bản {{version}}",
     "license": "Phần mềm tự do theo Giấy phép Công cộng GNU, phiên bản 3 trở lên (GPL-3.0-or-later).",
+    "warranty": "Không có bất kỳ bảo hành nào.",
     "close": "Đóng"
   },
   "project": {

@@ -191,6 +191,7 @@
     "title": "About Cuebo",
     "version": "Version {{version}}",
     "license": "Free software under the GNU General Public License, version 3 or later (GPL-3.0-or-later).",
+    "warranty": "Comes with absolutely no warranty.",
     "close": "Close"
   },
   "project": {

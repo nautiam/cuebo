@@ -690,9 +690,10 @@ The icons come from the SVGs in `app/src-tauri/icons/`: `icon.svg` for the large
 - [ ] **About Cuebo.** Open **Tools > About Cuebo** (the wrench above the track list). On
   macOS also open **About Cuebo** in the Cuebo menu of the menu bar.
   Expected: Tools > About Cuebo shows the mark, the name, *Version* and the number of this
-  build, and *Free software under the GNU General Public License, version 3 or later
-  (GPL-3.0-or-later).*, as in `NOTICE`; **Close** shuts it. The macOS item shows the name
-  and the same version. Write down the version shown, and whether it matches the installer.
+  build, *Copyright (C) 2026 Hoang Anh Tuan*, *Free software under the GNU General Public
+  License, version 3 or later (GPL-3.0-or-later).* and *Comes with absolutely no warranty.*,
+  as in `NOTICE`; **Close** shuts it. The macOS item shows the name, the same version and
+  the same copyright line. Write down the version shown, and whether it matches the installer.
 
 ## Notes
 

@@ -80,10 +80,11 @@ means there are changes that are not saved.
 The Tools menu (the wrench) has **Enable Note Overlay** (see
 [Notes Overlay](#notes-overlay)), **Media Line-Up** (see [Media Line-Up](#media-line-up)),
 **Open Log Folder** (see [Sending the log with a report](#sending-the-log-with-a-report))
-and **About Cuebo**. **About Cuebo** shows the version and the licence: *Free software under
-the GNU General Public License, version 3 or later (GPL-3.0-or-later).* **Close** shuts it.
+and **About Cuebo**. **About Cuebo** shows the version, *Copyright (C) 2026 Hoang Anh Tuan*
+as in `NOTICE`, the licence (*Free software under the GNU General Public License, version 3
+or later (GPL-3.0-or-later).*) and *Comes with absolutely no warranty.* **Close** shuts it.
 On macOS the menu bar also has the system's own **About Cuebo**, in the Cuebo menu, with the
-name and the version.
+name, the version and the same copyright line.
 
 ## Projects
 

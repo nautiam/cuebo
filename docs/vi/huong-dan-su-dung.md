@@ -81,9 +81,11 @@ thay đổi chưa lưu.
 Menu Công cụ (nút cờ lê) có **Bật Notes Overlay** (xem [Notes Overlay](#notes-overlay)),
 **Media Line-Up** (xem [Media Line-Up](#media-line-up)), **Mở thư mục log** (xem
 [Gửi log khi báo lỗi](#gửi-log-khi-báo-lỗi)) và **Giới thiệu Cuebo**. **Giới
-thiệu Cuebo** cho biết phiên bản và giấy phép: *Phần mềm tự do theo Giấy phép Công cộng GNU,
-phiên bản 3 trở lên (GPL-3.0-or-later).* **Đóng** để tắt hộp. Trên macOS, thanh menu còn có
-mục **About Cuebo** của hệ điều hành, trong menu Cuebo, ghi tên và phiên bản.
+thiệu Cuebo** cho biết phiên bản, dòng *Copyright (C) 2026 Hoang Anh Tuan* như trong `NOTICE`,
+giấy phép (*Phần mềm tự do theo Giấy phép Công cộng GNU, phiên bản 3 trở lên
+(GPL-3.0-or-later).*) và *Không có bất kỳ bảo hành nào.* **Đóng** để tắt hộp. Trên macOS, thanh
+menu còn có mục **About Cuebo** của hệ điều hành, trong menu Cuebo, ghi tên, phiên bản và cùng
+dòng bản quyền đó.
 
 ## Dự án
 
