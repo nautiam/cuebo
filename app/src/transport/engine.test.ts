@@ -29,6 +29,7 @@ function fakeAudio() {
     inputDevices: async () => [],
     midiInputPorts: async () => [],
     stopChasing: () => sent.push(["stopChasing"]),
+    setTracks: () => {},
   };
   const lastSeq = () => {
     const last = sent
@@ -44,6 +45,7 @@ function fakeAudio() {
       status: "stopped",
       trackId: "a",
       positionSamples: 0,
+      driver: "app",
       sampleRate: 48000,
       ...state,
     };
@@ -58,6 +60,7 @@ const NO_DEVICE: EngineStatus = {
   mtc: { state: "off", message: null },
   artnet: { state: "off", message: null },
   virtualMidi: true,
+  timecodeIn: { state: "off", rate: null, timecode: null, problem: null, otherTrackId: null },
 };
 const WITH_DEVICE: EngineStatus = {
   ...NO_DEVICE,

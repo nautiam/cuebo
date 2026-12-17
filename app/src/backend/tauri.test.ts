@@ -379,19 +379,13 @@ function commands(): Map<string, string[]> {
   return found;
 }
 
-// Plan 10, task 5: the shell side of these is on another branch. Empty this list when it merges.
-const NOT_MERGED = ["audio_input_devices", "midi_input_ports", "engine_stop_chasing"];
-const notMerged = (name: string) => NOT_MERGED.includes(name) && !commands().has(name);
-
 test("every new command is called with the argument names the shell expects", () => {
   const sent = calls();
   const taken = commands();
   expect(sent.get("transport_set_next")).toEqual(["endAction", "next"]);
-  expect([...sent.keys()].filter((name) => !notMerged(name)).sort()).toEqual(
-    [...taken.keys()].sort(),
-  );
+  expect([...sent.keys()].sort()).toEqual([...taken.keys()].sort());
   for (const [name, keys] of sent) {
-    if (!notMerged(name)) expect({ name, keys }).toEqual({ name, keys: taken.get(name) });
+    expect({ name, keys }).toEqual({ name, keys: taken.get(name) });
   }
   expect(sent.get("media_analyze")).toEqual(["excludeChannels", "path"]);
   expect(sent.get("media_scan_ltc")).toEqual(["path"]);
@@ -511,6 +505,7 @@ test("asks for devices, MIDI ports, interfaces and status by their command names
     mtc: { state: "off", message: null },
     artnet: { state: "off", message: null },
     virtualMidi: true,
+    timecodeIn: { state: "off", rate: null, timecode: null, problem: null, otherTrackId: null },
   };
   vi.mocked(invoke).mockResolvedValueOnce(status);
   expect(await audio.status()).toBe(status);
@@ -534,6 +529,7 @@ test("passes transport and status events to the handlers", async () => {
     trackId: "t1",
     positionSamples: 2400,
     sampleRate: 48000,
+    driver: "app",
   };
   events.handlers.get("transport://state")?.({ payload: state });
   expect(onState).toHaveBeenCalledWith(state);

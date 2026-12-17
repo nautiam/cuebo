@@ -171,6 +171,7 @@ const engine: AudioPort = {
   setLevels: (levels) => send("engine_levels", { levels }),
   setNext: (next, endAction) => send("transport_set_next", { next, endAction }),
   stopChasing: () => send("engine_stop_chasing", {}),
+  setTracks: (tracks) => send("engine_set_tracks", { tracks }),
 };
 
 const projectFilter = () => [{ name: i18n.t("dialogs.projectFilter"), extensions: ["cuebo"] }];
