@@ -8,6 +8,7 @@ mod device;
 mod engine;
 pub mod export;
 pub mod inputs;
+mod ltc_out;
 mod media;
 #[doc(hidden)]
 pub mod outputs;
@@ -19,19 +20,24 @@ mod units;
 pub use core::{Command, Core, EndAction, LoadedTrack, Replaced, Snapshot, Status};
 pub use engine::{
     ChaseMode, ChaseSetup, DeviceInfo, Driver, Engine, EngineEvent, EngineStatus, InProblem,
-    Levels, Loader, OpenDevice, OutputState, Problem, TimecodeInStatus, TrackSpec, TransportState,
-    RESYNC_FRAMES,
+    Levels, Loader, LtcSlot, LtcSlotState, LtcSlotStatus, OpenDevice, OutputState, Problem,
+    TimecodeInStatus, TrackSpec, TransportState, MAX_LTC_SLOTS, RESYNC_FRAMES,
 };
 pub use inputs::{
     ltc_input_devices, mtc_input_ports, open_artnet, open_ltc, open_mtc, InputDeviceInfo,
     VIRTUAL_INPUT_NAME,
 };
+pub use ltc_out::{ltc_out, LtcCommand, LtcControl, LtcFeed, LtcNext, LtcRenderer, LtcTrack};
 pub use media::{
     load_media, music_channels, Media, MediaError, MediaInfo, MusicLayout, MAX_TRACK_SECONDS,
 };
 pub use outputs::artnet::{ArtnetConfig, ArtnetSchedule, ArtnetTarget, PacketSink};
 pub use outputs::mtc::{MidiSink, MtcConfig, MtcSchedule, VIRTUAL_PORT_NAME};
 pub use outputs::net::{interfaces, InterfaceInfo};
+pub use outputs::osc::{
+    osc_send_addresses, OscDestination, OscEvent, OscOutState, OscOutStatus, OscSink,
+    MAX_OSC_DESTINATIONS, MAX_OSC_OFFSET_MS, MAX_OSC_PACKET,
+};
 pub use route::{default_routing, ChannelSource, MAX_CHANNELS};
 pub use timemap::{Anchor, Smoother, TimeMap};
 pub use units::{to_engine, to_track};

@@ -35,6 +35,7 @@ const paused = (positionSamples: number, trackId = "t1"): EngineTransportState =
   trackId,
   positionSamples,
   sampleRate: 48000,
+  driver: "app",
 });
 
 function fakeSource(first: Partial<VideoWindowState> = {}) {

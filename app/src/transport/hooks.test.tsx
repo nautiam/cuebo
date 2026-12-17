@@ -252,6 +252,7 @@ const STATUS: EngineStatus = {
   mtc: { state: "off", message: null },
   artnet: { state: "off", message: null },
   virtualMidi: true,
+  timecodeIn: { state: "off", rate: null, timecode: null, problem: null, otherTrackId: null },
 };
 
 function statusAudio() {

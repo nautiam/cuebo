@@ -26,10 +26,10 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 **Three audio device slots** (2026-12-17)
 
-- Planned as plan 12. **Settings > Audio Output** has the screens and the settings; the
-  engine that opens the second and third device is not built yet. Slot 1 plays the music and
-  keeps the clock. Slots 2 and 3 play LTC only, each with its own channels (**Mute** or
-  **LTC**) and an **LTC delay** from -250 to 250 ms, and stay within 1 ms of the music.
+- **Settings > Audio Output** has three device slots. Slot 1 plays the music and keeps the
+  clock. Slots 2 and 3 play LTC only, each with its own channels (**Mute** or **LTC**) and an
+  **LTC delay** from -250 to 250 ms, and stay within 1 ms of the music. Not tried on real
+  hardware yet.
 - A slot says *Connected*, *Not connected · last seen with N channels* or *Same device as
   slot 1*. When the device of slot 2 or 3 is lost, the music goes on, the bottom bar says
   *LTC device disconnected*, and the slot opens again when the device returns. In Show Mode,
@@ -61,8 +61,39 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - Opening a project that holds OSC messages, with **Send OSC** on, says where they would go.
   The destinations are in the settings of the computer, never in the project file.
 - The CSV file of the cues has two more columns, OSC and COMMAND, and the import takes them.
-- This part is not finished: the interface is in, and the engine that sends the messages and
-  the shell that listens for the commands are still to come.
+
+**Timecode in and Chase** (2026-12-17)
+
+- Cuebo can listen to timecode from another machine, one source at a time: LTC from an audio
+  input (a device and a channel; it need not be the output device), MIDI Timecode from a MIDI
+  port (on macOS and Linux also a virtual port, *Cuebo In*), or Art-Net timecode from a network
+  interface and an optional stream. It never switches to another source by itself.
+- **Follow** is the mode at first. Cuebo's own transport does not change: the timeline draws a
+  second needle at the incoming position and the clock shows the incoming timecode on a line
+  of its own. Nothing plays and nothing is sent because of it.
+- **Chase** plays, jumps and pauses to match the incoming timecode, on the selected track,
+  with the track's offset taken off. Cuebo does not change the speed of the music: when it is
+  more than 2 frames from the incoming position for half a second it jumps to it, and when the
+  incoming timecode jumps and stays there it follows at once. Choosing a source never starts
+  Chase by itself.
+- **Freewheel:** when the signal stops without warning, Cuebo goes on at the last speed for a
+  few frames (10 at first, 0 to 250 in the settings) and then stops where it got to. A source
+  that stops on purpose (a MIDI Timecode full-frame message, or timecode that stands still for
+  2 frames) stops Cuebo at once.
+- Play, Pause or a seek while Chase is on takes Cuebo back to Follow, in the settings too, and
+  stops the music; Play then works as usual. Show Mode locks the source and the mode, but **Stop chasing** still
+  works.
+- The group in the settings says what is wrong: *Incoming rate (25) differs from this track
+  (30)* when the frame rates differ (Cuebo does not change the track's rate), *Incoming
+  timecode belongs to track …* when it comes from another track, and *Port 6454 is in use*
+  when another program holds the Art-Net port. A device or MIDI port that cannot be opened is
+  reported the same way.
+- The LTC, MIDI Timecode and Art-Net that Cuebo sends are still made from its own position, so
+  Cuebo can bridge one kind of timecode to another. Art-Net that Cuebo sent itself is ignored
+  when it comes back in.
+- **Settings > Timecode** has the **Timecode in** group (source, mode, offset, freewheel and
+  what the engine hears), and the bottom bar says **Chasing** while Cuebo chases. Not yet
+  tried with real equipment.
 
 **LTC in an audio file** (2026-12-17)
 
@@ -72,12 +103,12 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   one undo step and opens the **Timecode in the file** dialog on exactly those tracks. Files
   dropped while the question is open join it, sorted by name.
 - The dialog reads each file whole and has a row for each track, with the channel that holds
-  LTC, its first timecode, the frame rate measured and the offset Cuebo suggests. A row is
+  LTC, the timecode at the start of the file (the offset Cuebo suggests) and the frame rate measured. A row is
   ticked at first only when one channel has LTC, at a frame rate Cuebo offers, in one steady
   run. **Take the LTC channel out of the music and the waveform** is ticked at first: the
   channel is then neither played, drawn, nor written into an exported audio file. **Apply**
-  sets the frame rate, the offset and the channel of every ticked row as one undo step, with
-  the cues where they were.
+  sets the frame rate, the offset and the channel of every ticked row as one undo step. Cues
+  keep their place in the music; their timecodes follow the new offset. Undo puts it all back.
 - The dialog warns when the timecode jumps, when the LTC drops out and comes back in place,
   when its frames are more than half a millisecond off Cuebo's frame edges, when the frame
   rate is not one Cuebo offers (23.976, or 29.97 without drop-frame; then only the channel
