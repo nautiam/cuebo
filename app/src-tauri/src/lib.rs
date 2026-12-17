@@ -32,6 +32,7 @@ pub fn run() {
             commands::project_backup,
             commands::backup_folder,
             commands::media_analyze,
+            commands::media_scan_ltc,
             commands::table_read,
             commands::table_write,
             commands::templates_list,

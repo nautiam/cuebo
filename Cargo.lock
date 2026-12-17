@@ -914,6 +914,7 @@ name = "cuebo-media"
 version = "0.1.0"
 dependencies = [
  "symphonia",
+ "timecode",
 ]
 
 [[package]]

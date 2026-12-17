@@ -9,7 +9,7 @@ use tempfile::NamedTempFile;
 use crate::model::{validate, MediaSlot, Project, ProjectError};
 use crate::paths::{existing, relative_to, resolve_media};
 
-pub const SCHEMA_VERSION: u32 = 3;
+pub const SCHEMA_VERSION: u32 = 4;
 const FORMAT: &str = "cuebo-project";
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -204,7 +204,7 @@ mod tests {
         let path = dir.path().join("show.cuebo");
         save(&path, &project).unwrap();
         let json = raw(&path);
-        assert_eq!(json["schemaVersion"], 3);
+        assert_eq!(json["schemaVersion"], 4);
         for track in json["tracks"].as_array().unwrap() {
             assert_eq!(track.get("endOfTrack"), Some(&Value::Null));
         }
@@ -256,13 +256,13 @@ mod tests {
     }
 
     #[test]
-    fn save_writes_version_3_and_null_triggers() {
+    fn save_writes_version_4_and_null_triggers() {
         let project = load(&fixture("project-v2.cuebo")).unwrap().project;
         let dir = tempfile::TempDir::new().unwrap();
         let path = dir.path().join("show.cuebo");
         save(&path, &project).unwrap();
         let json = raw(&path);
-        assert_eq!(json["schemaVersion"], 3);
+        assert_eq!(json["schemaVersion"], 4);
         for cue in json["cues"].as_array().unwrap() {
             assert_eq!(cue.get("trigger"), Some(&Value::Null));
         }
@@ -280,8 +280,19 @@ mod tests {
     }
 
     #[test]
-    fn the_version_3_fixture_round_trips() {
-        let source = fixture("project-v3.cuebo");
+    fn a_v3_file_opens_with_no_ltc_channels() {
+        let path = fixture("project-v3.cuebo");
+        assert_eq!(raw(&path)["schemaVersion"], 3);
+        let loaded = load(&path).unwrap().project;
+        assert!(loaded
+            .tracks
+            .iter()
+            .all(|track| track.ltc_channels.is_empty()));
+    }
+
+    #[test]
+    fn ltc_channels_survive_a_save_and_load() {
+        let source = fixture("project-v4.cuebo");
         let dir = tempfile::TempDir::new().unwrap();
         fs::create_dir(dir.path().join("audio")).unwrap();
         for name in ["Mở màn.wav", "tone.wav", "mono-44100.wav"] {
@@ -291,6 +302,12 @@ mod tests {
         fs::copy(&source, &path).unwrap();
 
         let loaded = load(&path).unwrap().project;
+        let channels: Vec<_> = loaded
+            .tracks
+            .iter()
+            .map(|t| t.ltc_channels.clone())
+            .collect();
+        assert_eq!(channels, [vec![], vec![1], vec![]]);
         let triggers: Vec<_> = loaded.cues.iter().filter_map(|cue| cue.trigger).collect();
         assert_eq!(
             triggers,
@@ -306,20 +323,22 @@ mod tests {
             ]
         );
         save(&path, &loaded).unwrap();
+        assert_eq!(raw(&path)["schemaVersion"], 4);
         assert_eq!(
             without_absolute_paths(raw(&path)),
             without_absolute_paths(raw(&source))
         );
+        assert_eq!(load(&path).unwrap().project, loaded);
     }
 
     #[test]
-    fn version_4_is_newer() {
-        let mut json = raw(&fixture("project-v2.cuebo"));
-        json["schemaVersion"] = 4.into();
+    fn a_newer_schema_is_still_refused() {
+        let mut json = raw(&fixture("project-v4.cuebo"));
+        json["schemaVersion"] = 5.into();
         let (_dir, path) = written(&json.to_string());
         assert!(matches!(
             load(&path),
-            Err(ProjectError::NewerVersion { found: 4 })
+            Err(ProjectError::NewerVersion { found: 5 })
         ));
     }
 

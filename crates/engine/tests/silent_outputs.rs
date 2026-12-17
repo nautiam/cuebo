@@ -27,7 +27,7 @@ impl PacketSink for Recorder {
 }
 
 fn silence() -> Loader {
-    Arc::new(|_: &Path, rate: u32, _: &AtomicBool| {
+    Arc::new(|_: &Path, _: &[u16], rate: u32, _: &AtomicBool| {
         let len = 30 * rate as usize;
         let media = Media {
             sample_rate: rate,
@@ -81,6 +81,7 @@ fn a_pause_never_sends_a_frame_behind_the_last() {
             pre_roll_samples: 0,
             rate: FrameRate::F30,
             offset_frames: 0,
+            ltc_channels: vec![],
         }),
     );
     let mut seq = 1;

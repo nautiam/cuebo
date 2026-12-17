@@ -20,7 +20,9 @@ pub use engine::{
     DeviceInfo, Engine, EngineEvent, EngineStatus, Levels, Loader, OpenDevice, OutputState,
     Problem, TrackSpec, TransportState,
 };
-pub use media::{load_media, Media, MediaError, MediaInfo, MAX_TRACK_SECONDS};
+pub use media::{
+    load_media, music_channels, Media, MediaError, MediaInfo, MusicLayout, MAX_TRACK_SECONDS,
+};
 pub use outputs::artnet::{ArtnetConfig, ArtnetSchedule, ArtnetTarget, PacketSink};
 pub use outputs::mtc::{MidiSink, MtcConfig, MtcSchedule, VIRTUAL_PORT_NAME};
 pub use outputs::net::{interfaces, InterfaceInfo};
