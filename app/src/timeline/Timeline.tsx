@@ -32,6 +32,7 @@ import {
   zoomAt,
 } from "./geometry";
 import { trackPointer, useElementSize, usePixelRatio } from "./hooks";
+import { LoopBand } from "./LoopBand";
 import { cuesBetween, selectPicked, useMarquee } from "./marquee";
 import { Overview } from "./Overview";
 import { paintRuler, paintWaveform, prepare, readTheme } from "./paint";
@@ -282,6 +283,9 @@ function Waveform(props: WaveformProps) {
             onPointerDown={scrub}
             onDoubleClick={() => setZoom(null)}
           />
+          {view ? (
+            <LoopBand view={view} track={track} sampleRate={sampleRate} extent={extent} />
+          ) : null}
         </div>
         <div className="timeline-wave" ref={waveArea}>
           <canvas ref={wave} data-testid="timeline-wave" onPointerDown={marquee.press} />

@@ -299,6 +299,19 @@ test("MemoryAudio moves one LTC slot and tells the interface, leaving the other 
   expect((await audio.status()).ltcSlots?.[1]?.state).toBe("lost");
 });
 
+// Ten seconds at 48 kHz and 30 fps.
+const engineTrack = (id: string, patch: Partial<EngineTrack> = {}): EngineTrack => ({
+  id,
+  mediaPath: null,
+  sampleRate: 48000,
+  frames: 480000,
+  preRollSamples: 0,
+  frameRate: "30",
+  offsetFrames: 0,
+  ltcChannels: [],
+  ...patch,
+});
+
 test("MemoryAudio loops a track it was given, as the engine does", async () => {
   const audio = new MemoryAudio();
   const heard: EngineTransportState[] = [];
@@ -306,7 +319,7 @@ test("MemoryAudio loops a track it was given, as the engine does", async () => {
   const range = { trackId: "a", startSeconds: 1, endSeconds: 2 };
   // A track the engine was never given, or a time that is not one, is refused.
   await expect(audio.setLoop(range)).rejects.toMatchObject({ code: "invalid" });
-  audio.setTracks([{ id: "a" } as EngineTrack]);
+  audio.setTracks([engineTrack("a")]);
   for (const bad of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
     await expect(audio.setLoop({ ...range, startSeconds: bad })).rejects.toMatchObject({
       code: "invalid",
@@ -339,6 +352,66 @@ test("MemoryAudio loops a track it was given, as the engine does", async () => {
   play(47000);
   play(96500);
   expect(heard.at(-1)).toMatchObject({ positionSamples: 96500, loop: null });
+});
+
+test("MemoryAudio knows only the tracks the engine holds now", async () => {
+  const audio = new MemoryAudio();
+  const range = (trackId: string) => ({ trackId, startSeconds: 1, endSeconds: 2 });
+  audio.setTracks([engineTrack("old")]);
+  audio.setTracks([engineTrack("new")]);
+  await expect(audio.setLoop(range("old"))).rejects.toMatchObject({ code: "invalid" });
+  await audio.setLoop(range("new"));
+  // A loaded or next track outlives a new show list; a frame rate the engine refuses does not count.
+  audio.load(1, engineTrack("playing"));
+  audio.setNext(engineTrack("odd", { frameRate: "23.976" as EngineTrack["frameRate"] }), "stop");
+  audio.setTracks([]);
+  await audio.setLoop(range("playing"));
+  await expect(audio.setLoop(range("odd"))).rejects.toMatchObject({ code: "invalid" });
+  // A time past the track, however large, is refused rather than wrapped.
+  for (const end of [10.001, 1e30]) {
+    await expect(audio.setLoop({ ...range("playing"), endSeconds: end })).rejects.toMatchObject({
+      code: "invalid",
+    });
+  }
+});
+
+test("MemoryAudio plays the loop as the core fits it", async () => {
+  const audio = new MemoryAudio();
+  const heard: EngineTransportState[] = [];
+  audio.onTransport((state) => heard.push(state));
+  audio.setTracks([engineTrack("a")]);
+  const report = async (startSeconds: number, endSeconds: number) => {
+    await audio.setLoop({ trackId: "a", startSeconds, endSeconds });
+    audio.emitTransport({ status: "paused", trackId: "a", positionSamples: 0 });
+    return heard.at(-1)?.loop;
+  };
+  // B before A is turned round; the ends are whole samples.
+  expect(await report(3, 1)).toEqual({ startSeconds: 1, endSeconds: 3 });
+  expect(await report(1.00001, 2)).toEqual({ startSeconds: 48000 / 48000, endSeconds: 2 });
+  // Less than a frame (1600 samples) is no loop, though the command was taken.
+  expect(await report(1, 1 + 1599 / 48000)).toBeNull();
+  expect(await report(1, 1 + 1600 / 48000)).toEqual({
+    startSeconds: 1,
+    endSeconds: 1 + 1600 / 48000,
+  });
+});
+
+test("MemoryAudio drops a loop while chasing, and the chase ends the one it had", async () => {
+  const audio = new MemoryAudio();
+  const heard: EngineTransportState[] = [];
+  audio.onTransport((state) => heard.push(state));
+  audio.setTracks([engineTrack("a")]);
+  await audio.setLoop({ trackId: "a", startSeconds: 1, endSeconds: 2 });
+  audio.emitTransport({ trackId: "a", driver: "chase" });
+  expect(audio.loop).toBeNull();
+  await audio.setLoop({ trackId: "a", startSeconds: 1, endSeconds: 2 });
+  expect(audio.loop).toBeNull();
+  // Back to following the app, the loop stays off until it is set again.
+  audio.emitTransport({ trackId: "a", driver: "app" });
+  expect(heard.at(-1)?.loop).toBeNull();
+  await audio.setLoop({ trackId: "a", startSeconds: 1, endSeconds: 2 });
+  audio.emitTransport({ trackId: "a", driver: "app" });
+  expect(heard.at(-1)?.loop).toEqual({ startSeconds: 1, endSeconds: 2 });
 });
 
 test("a served video gets a stable address whose v goes up", async () => {

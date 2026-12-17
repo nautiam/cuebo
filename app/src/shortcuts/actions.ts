@@ -11,6 +11,7 @@ import type { Services } from "../services";
 import { updateSection, updateSettings, useSettings } from "../settings/store";
 import { editsLocked, setShowMode } from "../show/showMode";
 import { frameAtSample, nominalFps, sampleAtFrame } from "../timecode/timecode";
+import { loopFor, loopsLocked, setLoopOn, setLoopPoint } from "../transport/loop";
 import { toggleVideoWindow } from "../video/feed";
 import { getVideoWindowControl } from "../video/windowBridge";
 import type { Action, DropAction } from "./keymap";
@@ -112,6 +113,22 @@ function selectNeighbour(step: 1 | -1): void {
   const index = document.tracks.findIndex((track) => track.id === selectedTrackId);
   const neighbour = document.tracks[index + step];
   if (index >= 0 && neighbour) selectTrack(neighbour.id);
+}
+
+// On the loaded track, at the start of the playhead's frame; never in the pre-roll.
+function markLoop({ transport }: Reach, which: "a" | "b"): void {
+  const { trackId, positionSamples, sampleRate } = transport.getState();
+  const track = useDocument.getState().document.tracks.find((one) => one.id === trackId);
+  if (!trackId || !track || loopsLocked()) return;
+  const frame = Math.max(0, frameAtSample(positionSamples, sampleRate, track.frameRate));
+  setLoopPoint(trackId, which, sampleAtFrame(frame, sampleRate, track.frameRate) / sampleRate);
+}
+
+/** Turns the loaded track's loop on or off; `on` absent toggles it. */
+export function switchLoop({ transport }: Reach, on?: boolean): void {
+  const { trackId } = transport.getState();
+  if (!trackId || loopsLocked()) return;
+  setLoopOn(trackId, on ?? !loopFor(trackId).on);
 }
 
 function dropOnSlot(action: DropAction, reach: Reach): void {
@@ -263,6 +280,15 @@ export function runAction(action: Action, reach: Reach): void {
       break;
     case "toTrackEnd":
       transport.seek(Number.POSITIVE_INFINITY);
+      break;
+    case "setLoopStart":
+      markLoop(reach, "a");
+      break;
+    case "setLoopEnd":
+      markLoop(reach, "b");
+      break;
+    case "toggleLoop":
+      switchLoop(reach);
       break;
     case "previousTrack":
       selectNeighbour(-1);

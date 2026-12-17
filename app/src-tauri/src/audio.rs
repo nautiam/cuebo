@@ -1,6 +1,6 @@
 //! The playback engine seen from the window: commands, events, and the settings it follows.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::path::PathBuf;
 use std::sync::{mpsc, Arc, Mutex, OnceLock, PoisonError, RwLock};
@@ -268,14 +268,29 @@ pub struct LoopRequest {
     pub end_seconds: f64,
 }
 
-/// In samples of the track, as a seek is; `rate` is the track's, None when the engine was never
-/// given it.
-pub fn loop_range(request: LoopRequest, rate: Option<u32>) -> Result<LoopRange, &'static str> {
-    let rate = rate.ok_or("the engine has no such track")?;
+/// What the shell knows of a track the engine took, to read a loop's seconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct KnownTrack {
+    pub sample_rate: u32,
+    pub frames: u64,
+}
+
+/// In samples of the track, as a seek is; `known` is None when the engine never took it.
+pub fn loop_range(
+    request: LoopRequest,
+    known: Option<KnownTrack>,
+) -> Result<LoopRange, &'static str> {
+    let known = known.ok_or("the engine has no such track")?;
     let sample = |seconds: f64| {
-        (seconds.is_finite() && seconds >= 0.0)
-            .then(|| (seconds * f64::from(rate)).round() as u64)
-            .ok_or("a loop time is not a time")
+        if !seconds.is_finite() || seconds < 0.0 {
+            return Err("a loop time is not a time");
+        }
+        let sample = (seconds * f64::from(known.sample_rate)).round();
+        // Checked before the cast, which would saturate a huge time into a wrong sample.
+        if sample > known.frames as f64 {
+            return Err("a loop time is past the end of the track");
+        }
+        Ok(sample as u64)
     };
     Ok(LoopRange {
         start_sample: sample(request.start_seconds)?,
@@ -761,8 +776,47 @@ pub struct AudioHost {
     open_input: Opener,
     osc_in: OscIn,
     osc_out: Mutex<HeldOsc>,
-    /// The sample rate of each track the engine was given, to turn a loop's seconds into samples.
-    rates: Mutex<HashMap<String, u32>>,
+    /// The tracks the engine took, to turn a loop's seconds into samples.
+    known: Mutex<KnownTracks>,
+}
+
+/// Loaded and next tracks outlive a new show list: the engine may still be playing one.
+const RECENT_TRACKS: usize = 8;
+
+#[derive(Default)]
+struct KnownTracks {
+    show: HashMap<String, KnownTrack>,
+    /// Loaded or promised next, newest last.
+    recent: VecDeque<(String, KnownTrack)>,
+}
+
+impl KnownTracks {
+    fn get(&self, id: &str) -> Option<KnownTrack> {
+        self.recent
+            .iter()
+            .rev()
+            .find(|(other, _)| other == id)
+            .map(|(_, known)| *known)
+            .or_else(|| self.show.get(id).copied())
+    }
+
+    fn add(&mut self, id: String, known: KnownTrack) {
+        self.recent.retain(|(other, _)| *other != id);
+        self.recent.push_back((id, known));
+        if self.recent.len() > RECENT_TRACKS {
+            self.recent.pop_front();
+        }
+    }
+}
+
+/// Only a track the engine will take: `track_spec` refuses an unknown frame rate.
+fn known_track(track: &EngineTrack) -> Option<(String, KnownTrack)> {
+    frame_rate(&track.frame_rate)?;
+    let known = KnownTrack {
+        sample_rate: track.sample_rate,
+        frames: track.frames,
+    };
+    Some((track.id.clone(), known))
 }
 
 /// What OSC out was last given, and the text of each track's messages to read again when the
@@ -805,26 +859,25 @@ impl AudioHost {
             osc_in: OscIn::default(),
             osc_out: Mutex::default(),
             open_input: Box::new(open_input),
-            rates: Mutex::default(),
+            known: Mutex::default(),
         }
     }
 
-    /// `all` is the show's list, which replaces the last one; a loaded or next track adds to it.
-    fn remember_rates<'a>(&self, tracks: impl IntoIterator<Item = &'a EngineTrack>, all: bool) {
-        let mut rates = lock(&self.rates);
-        if all {
-            rates.clear();
-        }
-        for track in tracks {
-            rates.insert(track.id.clone(), track.sample_rate);
+    fn remember_show(&self, tracks: &[EngineTrack]) {
+        lock(&self.known).show = tracks.iter().filter_map(known_track).collect();
+    }
+
+    fn remember_playing(&self, track: Option<&EngineTrack>) {
+        if let Some((id, known)) = track.and_then(known_track) {
+            lock(&self.known).add(id, known);
         }
     }
 
     pub fn set_loop(&self, request: Option<LoopRequest>) -> Result<(), &'static str> {
         let range = match request {
             Some(request) => {
-                let rate = lock(&self.rates).get(&request.track_id).copied();
-                Some(loop_range(request, rate)?)
+                let known = lock(&self.known).get(&request.track_id);
+                Some(loop_range(request, known)?)
             }
             None => None,
         };
@@ -1166,7 +1219,7 @@ pub fn engine_stop_chasing(host: State<'_, AudioHost>) {
 }
 
 pub fn set_tracks(host: &AudioHost, tracks: Vec<EngineTrack>) {
-    host.remember_rates(&tracks, true);
+    host.remember_show(&tracks);
     let specs = tracks.into_iter().filter_map(track_spec).collect();
     with_engine(host, |engine| engine.set_tracks(specs));
 }
@@ -1223,8 +1276,12 @@ pub fn engine_levels(host: State<'_, AudioHost>, levels: EngineLevels) {
 
 #[tauri::command]
 pub fn transport_load(host: State<'_, AudioHost>, seq: u64, track: Option<EngineTrack>) {
-    host.remember_rates(&track, false);
-    with_engine(&host, |engine| engine.load(seq, track.and_then(track_spec)));
+    load(&host, seq, track);
+}
+
+pub fn load(host: &AudioHost, seq: u64, track: Option<EngineTrack>) {
+    host.remember_playing(track.as_ref());
+    with_engine(host, |engine| engine.load(seq, track.and_then(track_spec)));
 }
 
 #[tauri::command]
@@ -1248,7 +1305,7 @@ pub fn transport_return_to_start(host: State<'_, AudioHost>, seq: u64, enabled: 
 }
 
 pub fn set_next(host: &AudioHost, next: Option<EngineTrack>, end_action: EndActionPayload) {
-    host.remember_rates(&next, false);
+    host.remember_playing(next.as_ref());
     with_engine(host, |engine| {
         engine.set_next(next.and_then(track_spec), end_action.into())
     });
@@ -2403,6 +2460,85 @@ mod tests {
         set_tracks(&host, vec![]);
         assert!(host.set_loop(Some(request("t1", 1.0, 2.0))).is_err());
         assert!(lock(&fake.loops).is_empty());
+    }
+
+    #[test]
+    fn a_loop_time_past_the_track_is_refused_not_wrapped() {
+        let (host, fake) = host();
+        // 441 000 samples at 44.1 kHz: ten seconds.
+        set_tracks(&host, vec![track("25", None)]);
+        for bad in [
+            request("t1", 1.0, 1e30),
+            request("t1", 1.0, 3e38),
+            request("t1", 1e30, 2.0),
+            request("t1", 1.0, 10.001),
+        ] {
+            assert!(host.set_loop(Some(bad)).is_err());
+        }
+        assert!(lock(&fake.loops).is_empty());
+        host.set_loop(Some(request("t1", 1.000_01, 10.0))).unwrap();
+        assert_eq!(
+            *lock(&fake.loops),
+            [Some(LoopRange {
+                track_id: "t1".into(),
+                start_sample: 44_100,
+                end_sample: 441_000,
+            })]
+        );
+    }
+
+    #[test]
+    fn a_new_show_list_keeps_the_loaded_and_next_tracks() {
+        let (host, fake) = host();
+        let at = |id: &str| EngineTrack {
+            id: id.into(),
+            ..track("25", None)
+        };
+        load(&host, 1, Some(at("playing")));
+        set_next(&host, Some(at("next")), EndActionPayload::PlayNext);
+        set_tracks(&host, vec![at("other")]);
+        host.set_loop(Some(request("playing", 1.0, 2.0))).unwrap();
+        host.set_loop(Some(request("next", 1.0, 2.0))).unwrap();
+        host.set_loop(Some(request("other", 1.0, 2.0))).unwrap();
+        assert_eq!(lock(&fake.loops).len(), 3);
+    }
+
+    #[test]
+    fn a_track_the_engine_refuses_takes_no_loop() {
+        let (host, fake) = host();
+        let odd = EngineTrack {
+            id: "odd".into(),
+            ..track("23.976", None)
+        };
+        set_tracks(&host, vec![odd.clone()]);
+        load(&host, 1, Some(odd.clone()));
+        set_next(&host, Some(odd), EndActionPayload::Stop);
+        assert!(host.set_loop(Some(request("odd", 1.0, 2.0))).is_err());
+        assert!(lock(&fake.loops).is_empty());
+    }
+
+    #[test]
+    fn a_relinked_track_is_read_at_its_new_rate() {
+        let (host, fake) = host();
+        load(&host, 1, Some(track("25", None)));
+        load(
+            &host,
+            2,
+            Some(EngineTrack {
+                sample_rate: 48_000,
+                frames: 480_000,
+                ..track("25", None)
+            }),
+        );
+        host.set_loop(Some(request("t1", 1.0, 2.0))).unwrap();
+        assert_eq!(
+            *lock(&fake.loops),
+            [Some(LoopRange {
+                track_id: "t1".into(),
+                start_sample: 48_000,
+                end_sample: 96_000,
+            })]
+        );
     }
 
     #[test]
