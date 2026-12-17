@@ -8,6 +8,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State, Window, WindowEvent};
 
 use crate::audio::AudioHost;
+use crate::commands::CommandError;
 use crate::menu::MAIN_LABEL;
 
 pub const EVENT: &str = "meter://levels";
@@ -63,7 +64,8 @@ pub fn levels_payload(levels: Vec<SlotLevels>) -> LevelsPayload {
     }
 }
 
-/// Gives false once nobody is left to hear, which ends the thread.
+/// Gives false once the main window is gone, which ends the thread; a send that failed once
+/// is not a reason.
 pub type Emit = Box<dyn Fn(LevelsPayload) -> bool + Send>;
 
 struct Running {
@@ -79,73 +81,97 @@ pub struct MeterWatch {
 }
 
 impl MeterWatch {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Running>> {
+        self.running.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Gives whether a thread was started: never a second one while the first runs.
-    pub fn start(&self, source: Arc<dyn LevelSource>, emit: Emit) -> bool {
-        let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+    pub fn start(&self, source: Arc<dyn LevelSource>, emit: Emit) -> std::io::Result<bool> {
+        let mut running = self.lock();
         if running
             .as_ref()
             .is_some_and(|running| !running.thread.is_finished())
         {
-            return false;
+            return Ok(false);
         }
         let (stop, stopped) = mpsc::channel::<()>();
         let thread = std::thread::Builder::new()
             .name("cuebo-meters".into())
-            .spawn(move || loop {
-                match stopped.recv_timeout(TICK) {
-                    Err(RecvTimeoutError::Timeout) => {}
-                    _ => return,
+            .spawn(move || {
+                let mut quiet = false;
+                loop {
+                    match stopped.recv_timeout(TICK) {
+                        Err(RecvTimeoutError::Timeout) => {}
+                        _ => return,
+                    }
+                    let payload = levels_payload(source.take_levels());
+                    // No slot to show: said once, not thirty times a second.
+                    let empty = payload.slots.is_empty();
+                    if empty && quiet {
+                        continue;
+                    }
+                    quiet = empty;
+                    if !emit(payload) {
+                        return;
+                    }
                 }
-                if !emit(levels_payload(source.take_levels())) {
-                    return;
-                }
-            });
-        match thread {
-            Ok(thread) => {
-                *running = Some(Running { stop, thread });
-                true
-            }
-            Err(_) => false,
+            })?;
+        *running = Some(Running { stop, thread });
+        Ok(true)
+    }
+
+    /// Returns once the thread has ended, so no level is sent after it. The lock is held
+    /// throughout, so a start meanwhile waits rather than finds the old thread still there.
+    pub fn stop(&self) {
+        let mut running = self.lock();
+        if let Some(Running { stop, thread }) = running.take() {
+            drop(stop);
+            let _ = thread.join();
         }
     }
 
-    /// Returns once the thread has ended, so no level is sent after it.
-    pub fn stop(&self) {
-        let running = self
-            .running
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
-        if let Some(Running { stop, thread }) = running {
+    /// Tells the thread to end without waiting for it.
+    pub fn release(&self) {
+        if let Some(Running { stop, .. }) = self.lock().take() {
             drop(stop);
-            let _ = thread.join();
         }
     }
 }
 
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
+    // On the main thread, which the meter thread's send may be waiting for: no join here.
     if window.label() == MAIN_LABEL && matches!(event, WindowEvent::Destroyed) {
         if let Some(watch) = window.try_state::<MeterWatch>() {
-            watch.stop();
+            watch.release();
         }
     }
 }
 
 // Async: stopping waits for the thread, which must not hold up the main thread.
 #[tauri::command(async)]
-pub fn meter_watch(app: AppHandle, watch: State<'_, MeterWatch>, on: bool) {
+pub fn meter_watch(
+    app: AppHandle,
+    watch: State<'_, MeterWatch>,
+    on: bool,
+) -> Result<(), CommandError> {
     if !on {
         watch.stop();
-        return;
+        return Ok(());
     }
     let emitter = app.clone();
-    watch.start(
-        Arc::new(app),
-        Box::new(move |payload| {
-            emitter.get_webview_window(MAIN_LABEL).is_some()
-                && emitter.emit_to(MAIN_LABEL, EVENT, payload).is_ok()
-        }),
-    );
+    let emit: Emit = Box::new(move |payload| {
+        if emitter.get_webview_window(MAIN_LABEL).is_none() {
+            return false;
+        }
+        if let Err(error) = emitter.emit_to(MAIN_LABEL, EVENT, payload) {
+            eprintln!("Cuebo could not send the levels: {error}");
+        }
+        true
+    });
+    watch
+        .start(Arc::new(app), emit)
+        .map(|_| ())
+        .map_err(|error| CommandError::new("io", error))
 }
 
 #[cfg(test)]
@@ -217,9 +243,9 @@ mod tests {
         let watch = MeterWatch::default();
         let source = Arc::new(Fake::default());
         let (emit, told) = heard();
-        assert!(watch.start(source.clone(), emit));
+        assert!(watch.start(source.clone(), emit).unwrap());
         let (again, other) = heard();
-        assert!(!watch.start(source.clone(), again));
+        assert!(!watch.start(source.clone(), again).unwrap());
         let first = told.recv_timeout(Duration::from_secs(2)).unwrap();
         assert_eq!(first.slots[0].peaks, [0.5, 0.25]);
         told.recv_timeout(Duration::from_secs(2)).unwrap();
@@ -234,7 +260,7 @@ mod tests {
         let source = Arc::new(Fake::default());
         let (emit, told) = heard();
         let since = Instant::now();
-        watch.start(source.clone(), emit);
+        watch.start(source.clone(), emit).unwrap();
         for _ in 0..3 {
             told.recv_timeout(Duration::from_secs(2)).unwrap();
         }
@@ -247,16 +273,126 @@ mod tests {
         assert_eq!(source.reads.load(Ordering::SeqCst), reads);
         // Stopped, it may watch again.
         let (emit, told) = heard();
-        assert!(watch.start(source, emit));
+        assert!(watch.start(source, emit).unwrap());
         told.recv_timeout(Duration::from_secs(2)).unwrap();
         watch.stop();
+    }
+
+    #[test]
+    fn a_start_while_a_stop_waits_for_the_thread_runs_after_it() {
+        let watch = Arc::new(MeterWatch::default());
+        let source = Arc::new(Fake::default());
+        let (entered, inside) = mpsc::channel::<()>();
+        let (open, gate) = mpsc::channel::<()>();
+        let gate = Mutex::new(gate);
+        // The first thread is held inside its send, as on a busy main thread.
+        watch
+            .start(
+                source.clone(),
+                Box::new(move |_| {
+                    let _ = entered.send(());
+                    let _ = gate.lock().unwrap().recv();
+                    true
+                }),
+            )
+            .unwrap();
+        inside.recv_timeout(Duration::from_secs(2)).unwrap();
+        let stopping = {
+            let watch = watch.clone();
+            std::thread::spawn(move || watch.stop())
+        };
+        std::thread::sleep(Duration::from_millis(50));
+        let (emit, told) = heard();
+        let (done, started) = mpsc::channel();
+        let starting = {
+            let watch = watch.clone();
+            std::thread::spawn(move || {
+                let _ = done.send(watch.start(source, emit).unwrap());
+            })
+        };
+        // Neither found the old thread gone nor running on: it waits for the stop.
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(started.try_recv().is_err());
+        drop(open);
+        stopping.join().unwrap();
+        starting.join().unwrap();
+        assert!(started.recv().unwrap());
+        // The meters live on after the start that came last.
+        told.recv_timeout(Duration::from_secs(2)).unwrap();
+        watch.stop();
+    }
+
+    #[test]
+    fn a_closing_window_ends_the_thread_without_waiting_for_it() {
+        let watch = MeterWatch::default();
+        let source = Arc::new(Fake::default());
+        let (entered, inside) = mpsc::channel::<()>();
+        let (open, gate) = mpsc::channel::<()>();
+        let gate = Mutex::new(gate);
+        let (ended, gone) = mpsc::channel::<()>();
+        watch
+            .start(
+                source.clone(),
+                Box::new(move |_| {
+                    let _ = entered.send(());
+                    let _ = gate.lock().unwrap().recv();
+                    let _ = ended.send(());
+                    true
+                }),
+            )
+            .unwrap();
+        inside.recv_timeout(Duration::from_secs(2)).unwrap();
+        let since = Instant::now();
+        watch.release();
+        assert!(since.elapsed() < Duration::from_millis(500));
+        drop(open);
+        gone.recv_timeout(Duration::from_secs(2)).unwrap();
+        // Told to stop, it sends nothing more, and a new watch starts its own thread.
+        let (emit, told) = heard();
+        assert!(watch.start(source, emit).unwrap());
+        told.recv_timeout(Duration::from_secs(2)).unwrap();
+        watch.stop();
+    }
+
+    struct Quiet {
+        levels: Mutex<Vec<Vec<f32>>>,
+    }
+
+    impl LevelSource for Quiet {
+        fn take_levels(&self) -> Vec<SlotLevels> {
+            let mut levels = self.levels.lock().unwrap();
+            let peaks = if levels.len() > 1 {
+                levels.remove(0)
+            } else {
+                levels[0].clone()
+            };
+            if peaks.is_empty() {
+                Vec::new()
+            } else {
+                vec![slot(1, true, &peaks)]
+            }
+        }
+    }
+
+    #[test]
+    fn no_levels_are_sent_once_until_there_are_some_again() {
+        let watch = MeterWatch::default();
+        let source = Arc::new(Quiet {
+            levels: Mutex::new(vec![vec![], vec![], vec![0.5], vec![0.25], vec![]]),
+        });
+        let (emit, told) = heard();
+        watch.start(source, emit).unwrap();
+        std::thread::sleep(TICK * 12);
+        watch.stop();
+        let sent: Vec<usize> = told.try_iter().map(|payload| payload.slots.len()).collect();
+        assert_eq!(sent, [0, 1, 1, 0]);
     }
 
     #[test]
     fn a_thread_with_nobody_to_hear_ends_and_a_new_watch_starts_one() {
         let watch = MeterWatch::default();
         let source = Arc::new(Fake::default());
-        assert!(watch.start(source.clone(), Box::new(|_| false)));
+        assert!(watch.start(source.clone(), Box::new(|_| false)).unwrap());
         let until = Instant::now() + Duration::from_secs(2);
         while source.reads.load(Ordering::SeqCst) == 0 && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(5));
@@ -264,7 +400,7 @@ mod tests {
         std::thread::sleep(TICK);
         assert_eq!(source.reads.load(Ordering::SeqCst), 1);
         let (emit, told) = heard();
-        assert!(watch.start(source, emit));
+        assert!(watch.start(source, emit).unwrap());
         told.recv_timeout(Duration::from_secs(2)).unwrap();
         watch.stop();
         watch.stop();
