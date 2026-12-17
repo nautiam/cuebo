@@ -141,6 +141,8 @@ fn loud() -> Loader {
 struct Late {
     latency: Duration,
     streams: Mutex<Vec<Arc<Mutex<Vec<f32>>>>>,
+    /// Its callbacks stop, as a device that hangs.
+    stalled: Arc<AtomicBool>,
 }
 
 struct Running {
@@ -181,11 +183,16 @@ impl Devices for Late {
         let recorded = Arc::new(Mutex::new(Vec::new()));
         self.streams.lock().unwrap().push(recorded.clone());
         let latency = self.latency.as_nanos() as u64;
+        let stalled = self.stalled.clone();
         let thread = std::thread::spawn(move || {
             let began = Instant::now();
             let mut clock = 0u64;
             let mut out = vec![0.0; LATE_BLOCK * 2];
             while !stopping.load(Ordering::SeqCst) {
+                if stalled.load(Ordering::SeqCst) {
+                    sleep(Duration::from_millis(2));
+                    continue;
+                }
                 let due = began.elapsed().as_nanos() as u64 * u64::from(SR) / 1_000_000_000;
                 while clock + LATE_BLOCK as u64 <= due {
                     let at = began.duration_since(epoch).as_nanos() as u64
@@ -221,6 +228,7 @@ fn start_late(latency: Duration, loader: Loader) -> (Engine, Events, Arc<Late>) 
     let late = Arc::new(Late {
         latency,
         streams: Mutex::default(),
+        stalled: Arc::default(),
     });
     let devices: Arc<dyn Devices> = late.clone();
     let engine = Engine::start_with_devices(
@@ -293,6 +301,29 @@ fn a_delay_applied_by_a_device_change_keeps_the_chase_locked() {
     sleep(Duration::from_millis(50));
     engine.set_device(Some("late"));
     stays_locked(&engine, &sender, &events);
+}
+
+#[test]
+fn a_device_change_does_not_wait_on_a_device_that_stopped() {
+    let (engine, _events, late) = start_late(Duration::from_millis(10), loud());
+    engine.set_output_delay(Duration::from_millis(300));
+    sleep(Duration::from_millis(100));
+    engine.play(2);
+    wait_status(&engine, Status::Playing);
+    sleep(Duration::from_millis(300));
+    let old = late.streams.lock().unwrap().len();
+    late.stalled.store(true, Ordering::SeqCst);
+    let asked = Instant::now();
+    let stall = late.stalled.clone();
+    let releaser = std::thread::spawn(move || {
+        sleep(Duration::from_millis(1_000));
+        stall.store(false, Ordering::SeqCst);
+    });
+    engine.set_device(Some("late"));
+    let took = asked.elapsed();
+    releaser.join().unwrap();
+    assert_eq!(late.streams.lock().unwrap().len(), old + 1);
+    assert!(took < Duration::from_millis(250), "waited {took:?}");
 }
 
 #[test]

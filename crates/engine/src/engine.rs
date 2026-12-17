@@ -307,6 +307,7 @@ const RETURN_QUEUE: usize = 64;
 const TAP_RETURNS: usize = 8;
 /// How long a pause before closing an output may take to be heard.
 const HALT_WAIT: Duration = Duration::from_millis(100);
+const HALT_STALL: Duration = Duration::from_millis(50);
 /// A device that has not asked for audio for this long is taken as gone.
 const DEVICE_SILENCE: Duration = Duration::from_secs(2);
 /// A lost LTC device is looked for again this often, by its name only.
@@ -2776,14 +2777,43 @@ impl Control {
         let drained = |control: &Self| control.link.shared.read().snapshot.drained;
         if playing || !drained(self) {
             let until = Instant::now() + HALT_WAIT + Duration::from_nanos(self.applied_delay_nanos);
+            let mut beat = (self.callbacks(), Instant::now());
             while !drained(self) && Instant::now() < until {
                 thread::sleep(Duration::from_millis(2));
+                let now = Instant::now();
+                match self.callbacks() {
+                    // A device that stopped calling back will not drain it.
+                    None => break,
+                    Some(count) if Some(count) != beat.0 => beat = (Some(count), now),
+                    Some(_) if now >= beat.1 + self.stall_after() => break,
+                    Some(_) => {}
+                }
             }
         }
         self.report();
         let applied = self.link.shared.read();
         let view = self.view_of(applied.loads)?;
         Some(self.to_track(Some(&view), applied.loads, applied.snapshot.position))
+    }
+
+    /// None once the output is lost; the silent clock never stops.
+    fn callbacks(&self) -> Option<u64> {
+        match &self.output {
+            Some(Output::Device(device)) if device.health.lost().is_some() => None,
+            Some(Output::Device(device)) => Some(device.health.callbacks()),
+            Some(Output::Silent(_)) => Some(u64::MAX),
+            None => None,
+        }
+    }
+
+    /// Three of the device's callbacks, and at least `HALT_STALL`.
+    fn stall_after(&self) -> Duration {
+        let block = match &self.output {
+            Some(Output::Device(device)) => device.health.latency().map_or(0, |(_, frames)| frames),
+            _ => 0,
+        };
+        let rate = u64::from(self.engine_rate.max(1));
+        (3 * Duration::from_nanos(block as u64 * 1_000_000_000 / rate)).max(HALT_STALL)
     }
 
     fn close_output(&mut self) {
