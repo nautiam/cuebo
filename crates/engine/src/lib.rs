@@ -38,6 +38,7 @@ pub use inputs::{
 pub use ltc_out::{ltc_out, LtcCommand, LtcControl, LtcFeed, LtcNext, LtcRenderer, LtcTrack};
 pub use media::{
     load_media, music_channels, Media, MediaError, MediaInfo, MusicLayout, MAX_TRACK_SECONDS,
+    MEMORY_TRACK_SECONDS,
 };
 pub use outputs::artnet::{ArtnetConfig, ArtnetSchedule, ArtnetTarget, PacketSink};
 pub use outputs::mtc::{MidiSink, MtcConfig, MtcSchedule, VIRTUAL_PORT_NAME};

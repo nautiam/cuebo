@@ -285,3 +285,149 @@ fn the_same_long_file_loaded_again_starts_with_its_head() {
     playing_past(&engine, 5, 4_800);
     assert_eq!(engine.status().underruns, 0);
 }
+
+/// A mono 8 kHz WAV whose header claims `seconds`, with one second of data behind it.
+fn claimed(dir: &Path, seconds: u32) -> PathBuf {
+    let path = dir.join("claimed.wav");
+    let data = seconds * 8_000 * 2;
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&(36 + data).to_le_bytes());
+    bytes.extend_from_slice(b"WAVEfmt ");
+    bytes.extend_from_slice(&16u32.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&8_000u32.to_le_bytes());
+    bytes.extend_from_slice(&16_000u32.to_le_bytes());
+    bytes.extend_from_slice(&2u16.to_le_bytes());
+    bytes.extend_from_slice(&16u16.to_le_bytes());
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&data.to_le_bytes());
+    bytes.extend(std::iter::repeat_n(0u8, 16_000));
+    std::fs::write(&path, bytes).unwrap();
+    path
+}
+
+#[test]
+fn a_track_over_four_hours_is_refused_with_the_limit() {
+    assert_eq!(cuebo_engine::MAX_TRACK_SECONDS, 14_400);
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let path = claimed(dir.path(), 4 * 3600 + 60);
+    let (engine, _) = start(StreamConfig::new(cache.clone()));
+    let mut too_long = spec("a", &path, 4.0 * 3600.0 + 60.0);
+    too_long.sample_rate = 8_000;
+    too_long.frames = (4 * 3600 + 60) * 8_000;
+    engine.load(1, Some(too_long));
+    wait_for("the refusal", || engine.status().problem.is_some());
+    let problem = format!("{:?}", engine.status().problem);
+    assert!(problem.contains("longer than 4 hours"), "{problem}");
+    assert!(caches(&cache).is_empty());
+}
+
+#[test]
+fn a_cache_made_while_music_plays_is_written_slower() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let playing = wav(dir.path(), "playing.wav", 4.0);
+    let next = wav(dir.path(), "next.wav", 2.0);
+    let (engine, events) = start(StreamConfig {
+        write_bytes_per_second: 1_000_000,
+        ..config(&cache)
+    });
+    engine.load(1, Some(spec("a", &playing, 4.0)));
+    engine.play(2);
+    playing_past(&engine, 2, 4_800);
+    let made_first = preparing(&events).len();
+    let started = Instant::now();
+    engine.set_next(Some(spec("b", &next, 2.0)), EndAction::PlayNext);
+    wait_for("b's cache", || {
+        preparing(&events).len() > made_first
+            && engine.status().preparing.is_none()
+            && caches(&cache).len() == 2
+    });
+    // Two seconds at 48 kHz are 768_000 bytes: most of a second at 1 MB/s.
+    assert!(
+        started.elapsed() >= Duration::from_millis(600),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn seeks_one_after_another_end_where_the_last_one_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let long = wav(dir.path(), "long.wav", 30.0);
+    let (engine, _) = start(small_blocks(&cache));
+    engine.load(1, Some(spec("a", &long, 30.0)));
+    engine.play(2);
+    playing_past(&engine, 2, 4_800);
+    let started = Instant::now();
+    let mut seq = 2;
+    for i in 0..60u64 {
+        seq += 1;
+        engine.seek(seq, ((i * 7_919) % 28 * 48_000 + i * 1_000) as i64);
+    }
+    seq += 1;
+    engine.seek(seq, 27 * 48_000);
+    let state = playing_past(&engine, seq, 27 * 48_000);
+    // Each seek waits for its own blocks, a few ms from a disk that has them.
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(state.position_samples < 28 * 48_000);
+    sleep(Duration::from_millis(100));
+    assert_eq!(engine.status().underruns, 0);
+}
+
+/// Before a release: 95 minutes at 8 kHz mono, its cache made at the engine's rate.
+#[test]
+#[ignore]
+fn ninety_five_minutes_seek_and_loop_near_the_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let path = dir.path().join("long.wav");
+    let spec_wav = hound::WavSpec {
+        channels: 1,
+        sample_rate: 8_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let minutes = 95;
+    let frames = minutes * 60 * 8_000;
+    let mut writer = hound::WavWriter::create(&path, spec_wav).unwrap();
+    for i in 0..frames {
+        writer.write_sample((i % 20_000) as i16).unwrap();
+    }
+    writer.finalize().unwrap();
+    let (engine, _) = start(StreamConfig::new(cache.clone()));
+    let mut track = spec("long", &path, 0.0);
+    track.sample_rate = 8_000;
+    track.frames = frames as u64;
+    engine.load(1, Some(track));
+    engine.play(2);
+    let minute = |m: f64| (m * 60.0 * 8_000.0) as i64;
+    let until = Instant::now() + Duration::from_secs(600);
+    while engine.state().status != Status::Playing {
+        assert!(Instant::now() < until, "the cache took too long");
+        sleep(Duration::from_millis(50));
+    }
+    engine.seek(3, minute(94.0));
+    playing_past(&engine, 3, minute(94.0));
+    engine.set_loop(Some(LoopRange {
+        track_id: "long".into(),
+        start_sample: minute(93.0) as u64,
+        end_sample: minute(93.5) as u64,
+    }));
+    engine.seek(4, minute(93.45));
+    playing_past(&engine, 4, minute(93.45));
+    wait_for("the jump back to A", || {
+        (minute(93.0)..minute(93.1)).contains(&engine.state().position_samples)
+    });
+    sleep(Duration::from_millis(200));
+    assert_eq!(engine.status().underruns, 0);
+    assert_eq!(caches(&cache).len(), 1);
+}

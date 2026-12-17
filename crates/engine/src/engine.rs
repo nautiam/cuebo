@@ -3561,6 +3561,28 @@ mod tests {
         assert_eq!(public.evict(dir.path(), 0).unwrap(), 100);
     }
 
+    struct Unreadable;
+
+    impl BlockSource for Unreadable {
+        fn frames(&self) -> u64 {
+            1_000_000
+        }
+
+        fn read(&self, _: u64, _: &mut [f32], _: &mut Vec<u8>) -> std::io::Result<usize> {
+            Err(std::io::Error::other("a disk that never answers"))
+        }
+    }
+
+    #[test]
+    fn a_seek_waits_a_quarter_second_at_most() {
+        let window = Window::new(&StreamConfig::new("/cache".into()), 48_000);
+        let stream = BlockStream::start(Arc::new(Unreadable), window, Arc::default()).unwrap();
+        let started = Instant::now();
+        assert!(!wait_for_blocks(&stream, 500_000));
+        let waited = started.elapsed();
+        assert!(waited >= SEEK_WAIT && waited < SEEK_WAIT * 4, "{waited:?}");
+    }
+
     #[test]
     fn a_damaged_cache_no_track_holds_is_made_again() {
         let dir = tempfile::tempdir().unwrap();

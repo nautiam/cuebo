@@ -14,9 +14,11 @@ const POLL: Duration = Duration::from_millis(5);
 /// A block that would not read is tried again after this; the others load meanwhile.
 const RETRY: Duration = Duration::from_secs(1);
 const CHANNELS: usize = 2;
-/// Blocks kept from loop A on, and from a seek's target on.
+/// Blocks kept from loop A on, and from each of the last two seek targets on.
 pub const PIN_BLOCKS: usize = 4;
 const UNSET: i64 = i64::MIN;
+/// Loop A and two seek targets.
+const PINS: usize = 3;
 
 pub trait BlockSource: Send + Sync {
     fn frames(&self) -> u64;
@@ -99,9 +101,14 @@ impl Window {
     /// Every block the widest window and both pins can touch.
     fn slots(&self) -> usize {
         let window = (self.ahead.max(self.ahead_while_building) + self.behind) / self.block_frames;
-        window + 2 + 2 * (PIN_BLOCKS + 1)
+        window + 2 + PINS * (PIN_BLOCKS + 1)
     }
 }
+
+/// First and last block of each run: on to B, from A, the two seek targets, behind.
+type Plan = [Option<(usize, usize)>; PLAN];
+const PLAN: usize = 5;
+const BEHIND: usize = 4;
 
 struct Slot {
     /// Odd while the loader writes the slot: a read that saw it change is thrown away.
@@ -121,6 +128,8 @@ struct Inner {
     loop_a: AtomicI64,
     loop_b: AtomicI64,
     target: AtomicI64,
+    /// A seek sent just before the last one may not have been played yet.
+    last_target: AtomicI64,
     stop: AtomicBool,
     streams: Arc<Streams>,
 }
@@ -162,6 +171,7 @@ impl BlockStream {
             loop_a: AtomicI64::new(UNSET),
             loop_b: AtomicI64::new(UNSET),
             target: AtomicI64::new(UNSET),
+            last_target: AtomicI64::new(UNSET),
             stop: AtomicBool::new(false),
             streams,
         });
@@ -202,9 +212,9 @@ impl BlockStream {
 
     /// Keeps the blocks from `target` on, for a seek about to be sent.
     pub fn pin(&self, target: Option<i64>) {
-        self.inner
-            .target
-            .store(target.unwrap_or(UNSET), Ordering::Relaxed);
+        let target = target.unwrap_or(UNSET);
+        let last = self.inner.target.swap(target, Ordering::Relaxed);
+        self.inner.last_target.store(last, Ordering::Relaxed);
         self.wake();
     }
 
@@ -316,10 +326,9 @@ impl Inner {
         slot.version.load(Ordering::Relaxed) == before
     }
 
-    /// The blocks wanted with the playhead at `head`, first and last of each run, in the order
-    /// the music will reach them: on to B, from A, the seek's target, then behind.
-    fn plan(&self, head: i64) -> [Option<(usize, usize)>; 4] {
-        let mut plan = [None; 4];
+    /// In the order the music will reach them.
+    fn plan(&self, head: i64) -> Plan {
+        let mut plan = [None; PLAN];
         if self.frames <= 0 {
             return plan;
         }
@@ -353,30 +362,28 @@ impl Inner {
         if looping {
             plan[1] = pinned(a, (b - 1).min(last));
         }
-        let target = self.target.load(Ordering::Relaxed);
-        if target != UNSET {
-            plan[2] = pinned(target, last);
+        for (run, target) in [(2, &self.target), (3, &self.last_target)] {
+            let target = target.load(Ordering::Relaxed);
+            if target != UNSET {
+                plan[run] = pinned(target, last);
+            }
         }
         let behind = head.saturating_sub(window.behind as i64).clamp(0, last);
-        plan[3] = blocks(behind, at);
+        plan[BEHIND] = blocks(behind, at);
         plan
     }
 
     /// The first block of the plan not loaded yet; behind the playhead, the nearest first.
-    fn wanted(
-        plan: &[Option<(usize, usize)>; 4],
-        table: &[AtomicU32],
-        failed: &[(usize, Instant)],
-    ) -> Option<usize> {
+    fn wanted(plan: &Plan, table: &[AtomicU32], failed: &[(usize, Instant)]) -> Option<usize> {
         let missing = |block: &usize| {
             table[*block].load(Ordering::Relaxed) == 0
                 && !failed.iter().any(|&(failed, _)| failed == *block)
         };
-        let ahead = plan[..3].iter().flatten();
+        let ahead = plan[..BEHIND].iter().flatten();
         ahead
             .flat_map(|&(first, last)| first..=last)
             .chain(
-                plan[3]
+                plan[BEHIND]
                     .into_iter()
                     .flat_map(|(first, last)| (first..=last).rev()),
             )
@@ -384,11 +391,7 @@ impl Inner {
     }
 
     /// A free slot, or the one holding the block farthest from `at` outside the plan.
-    fn victim(
-        held: &[Option<usize>],
-        plan: &[Option<(usize, usize)>; 4],
-        at: usize,
-    ) -> Option<usize> {
+    fn victim(held: &[Option<usize>], plan: &Plan, at: usize) -> Option<usize> {
         if let Some(free) = held.iter().position(Option::is_none) {
             return Some(free);
         }
@@ -586,7 +589,7 @@ mod tests {
             assert!(all, "at {head}");
             assert_eq!(left, expected(head, 200, 2_345), "at {head}");
         }
-        assert_eq!(WINDOW.slots(), 7 + 2 * (PIN_BLOCKS + 1));
+        assert_eq!(WINDOW.slots(), 7 + 3 * (PIN_BLOCKS + 1));
     }
 
     #[test]
@@ -652,6 +655,21 @@ mod tests {
         stream.pin(None);
         stream.set_playhead(10_000);
         wait("the window", || stream.ready(10_000));
+    }
+
+    #[test]
+    fn the_target_before_the_last_stays_for_a_seek_sent_but_not_played_yet() {
+        let source = Counting::new(20_000);
+        let stream = stream(&source);
+        stream.pin(Some(15_050));
+        wait("the first target", || stream.holds(15_050));
+        stream.pin(Some(9_050));
+        wait("the second target", || stream.holds(9_050));
+        for head in (0..5_000).step_by(100) {
+            stream.set_playhead(head);
+            wait("the window", || stream.ready(head));
+            assert!(stream.holds(15_050), "at {head}");
+        }
     }
 
     #[test]
@@ -854,6 +872,6 @@ mod tests {
             }
         );
         // 576_000 frames at the widest, over blocks of 32_768, can touch 19 blocks; each pin 5.
-        assert_eq!(Window::new(&config, 48_000).slots(), 29);
+        assert_eq!(Window::new(&config, 48_000).slots(), 34);
     }
 }
