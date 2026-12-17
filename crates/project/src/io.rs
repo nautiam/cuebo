@@ -6,10 +6,10 @@ use serde::Serialize;
 use serde_json::Value;
 use tempfile::NamedTempFile;
 
-use crate::model::{validate, MediaSlot, Project, ProjectError};
+use crate::model::{tidy_hidden_cue_types, validate, MediaSlot, Project, ProjectError};
 use crate::paths::{existing, relative_to, resolve_media};
 
-pub const SCHEMA_VERSION: u32 = 6;
+pub const SCHEMA_VERSION: u32 = 7;
 const FORMAT: &str = "cuebo-project";
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -73,6 +73,7 @@ pub fn load(path: &Path) -> Result<Loaded, ProjectError> {
     let mut project: Project =
         serde_json::from_value(value).map_err(|error| ProjectError::Invalid(error.to_string()))?;
     validate(&project)?;
+    tidy_hidden_cue_types(&mut project);
 
     let dir = project_dir(path)?;
     let mut media = Vec::new();
@@ -99,6 +100,7 @@ pub fn save(path: &Path, project: &Project) -> Result<(), ProjectError> {
     let dir = project_dir(path)?;
 
     let mut project = project.clone();
+    tidy_hidden_cue_types(&mut project);
     for track in &mut project.tracks {
         for (_, entry) in track.media.iter_mut() {
             let Some(media_ref) = entry else { continue };
@@ -167,7 +169,7 @@ fn keep_mode(_temp: &Path, _target: &Path) -> Result<(), ProjectError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{EndOfTrack, Track, Trigger, TriggerKind};
+    use crate::model::{CueTypeVisibility, EndOfTrack, Track, Trigger, TriggerKind};
 
     fn fixture(name: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -402,13 +404,15 @@ mod tests {
 
     #[test]
     fn a_newer_schema_is_still_refused() {
-        let mut json = raw(&fixture("project-v6.cuebo"));
-        json["schemaVersion"] = 7.into();
+        let mut json = raw(&fixture("project-v7.cuebo"));
+        json["schemaVersion"] = (SCHEMA_VERSION + 1).into();
         let (_dir, path) = written(&json.to_string());
-        assert!(matches!(
-            load(&path),
-            Err(ProjectError::NewerVersion { found: 7 })
-        ));
+        assert_eq!(
+            load(&path).unwrap_err(),
+            ProjectError::NewerVersion {
+                found: SCHEMA_VERSION + 1
+            }
+        );
     }
 
     #[test]
@@ -450,5 +454,105 @@ mod tests {
             .media
             .iter()
             .all(|status| status.resolved_path.is_some()));
+    }
+
+    fn hidden(project: &Project) -> Vec<Vec<&str>> {
+        project
+            .tracks
+            .iter()
+            .map(|track| track.hidden_cue_types.iter().map(String::as_str).collect())
+            .collect()
+    }
+
+    #[test]
+    fn a_v6_file_shows_cue_types_project_wide_with_none_hidden() {
+        let project = load(&fixture("project-v6.cuebo")).unwrap().project;
+        assert_eq!(project.cue_type_visibility, CueTypeVisibility::Project);
+        assert!(hidden(&project).iter().all(Vec::is_empty));
+    }
+
+    #[test]
+    fn a_v6_file_saved_is_v7_and_opens_the_same() {
+        let (_dir, path) = written(&fs::read_to_string(fixture("project-v6.cuebo")).unwrap());
+        let loaded = load(&path).unwrap().project;
+        save(&path, &loaded).unwrap();
+        let json = raw(&path);
+        assert_eq!(json["schemaVersion"], 7);
+        assert_eq!(json["cueTypeVisibility"], "project");
+        for track in json["tracks"].as_array().unwrap() {
+            assert_eq!(track["hiddenCueTypes"], serde_json::json!([]));
+        }
+        assert_eq!(load(&path).unwrap().project, loaded);
+    }
+
+    #[test]
+    fn every_older_version_still_opens_project_wide() {
+        for version in 1..=6 {
+            let path = fixture(&format!("project-v{version}.cuebo"));
+            assert_eq!(raw(&path)["schemaVersion"], version);
+            let project = load(&path).unwrap().project;
+            assert_eq!(
+                project.cue_type_visibility,
+                CueTypeVisibility::Project,
+                "v{version}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_new_project_shows_cue_types_per_track() {
+        assert_eq!(
+            Project::default().cue_type_visibility,
+            CueTypeVisibility::PerTrack
+        );
+    }
+
+    #[test]
+    fn the_v7_fixture_keeps_its_hidden_types() {
+        let path = fixture("project-v7.cuebo");
+        let project = load(&path).unwrap().project;
+        assert_eq!(project.cue_type_visibility, CueTypeVisibility::PerTrack);
+        assert_eq!(
+            hidden(&project),
+            [
+                vec!["type-sound", "type-standby"],
+                vec![],
+                vec!["type-video"]
+            ]
+        );
+    }
+
+    #[test]
+    fn hidden_types_keep_known_ids_once_in_cue_type_order() {
+        let mut json = raw(&fixture("project-v7.cuebo"));
+        json["tracks"][0]["hiddenCueTypes"] =
+            serde_json::json!(["type-video", "nope", "type-lighting", "type-video", ""]);
+        let (_dir, path) = written(&json.to_string());
+        let mut project = load(&path).unwrap().project;
+        assert_eq!(hidden(&project)[0], ["type-lighting", "type-video"]);
+
+        project.tracks[1].hidden_cue_types = ["type-notes", "gone", "type-sound", "type-notes"]
+            .map(String::from)
+            .to_vec();
+        save(&path, &project).unwrap();
+        assert_eq!(
+            raw(&path)["tracks"][1]["hiddenCueTypes"],
+            serde_json::json!(["type-sound", "type-notes"])
+        );
+    }
+
+    #[test]
+    fn visibility_is_written_as_per_track_or_project() {
+        let names = [CueTypeVisibility::PerTrack, CueTypeVisibility::Project]
+            .map(|mode| serde_json::to_value(mode).unwrap());
+        assert_eq!(names, ["perTrack", "project"]);
+    }
+
+    #[test]
+    fn an_unknown_visibility_is_invalid() {
+        let mut json = raw(&fixture("project-v7.cuebo"));
+        json["cueTypeVisibility"] = "everywhere".into();
+        let (_dir, path) = written(&json.to_string());
+        assert!(matches!(load(&path), Err(ProjectError::Invalid(_))));
     }
 }

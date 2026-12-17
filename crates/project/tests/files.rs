@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use cuebo_project::{
     load, relative_to, resolve_media, save, validate, MediaRef, MediaSlot, Project, ProjectError,
+    SCHEMA_VERSION,
 };
 use tempfile::TempDir;
 use unicode_normalization::UnicodeNormalization;
@@ -41,11 +42,11 @@ fn invalid_reason(project: &Project) -> String {
     }
 }
 
-/// The version 1 fixture as a save writes it: version 6, every media with `offsetSeconds` and
-/// `hidden`, every track with `endOfTrack` and `ltcChannels`, every cue type with `osc`, every
-/// cue with `trigger`, `osc` and `command`.
+/// The version 1 fixture as a save writes it: version 7, every media with `offsetSeconds` and
+/// `hidden`, every track with `endOfTrack`, `ltcChannels` and `hiddenCueTypes`, every cue type
+/// with `osc`, every cue with `trigger`, `osc` and `command`, and project-wide visibility.
 fn fixture_as_saved() -> String {
-    let text = fixture_text().replace("\"schemaVersion\": 1", "\"schemaVersion\": 6");
+    let text = fixture_text().replace("\"schemaVersion\": 1", "\"schemaVersion\": 7");
     let mut out = String::new();
     for line in text.lines() {
         out.push_str(line);
@@ -53,7 +54,7 @@ fn fixture_as_saved() -> String {
             out.push_str(",\n          \"offsetSeconds\": 0.0,\n          \"hidden\": false");
         }
         if line.trim_start().starts_with("\"preRollSeconds\"") {
-            out.push_str(",\n      \"endOfTrack\": null,\n      \"ltcChannels\": []");
+            out.push_str(",\n      \"endOfTrack\": null,\n      \"ltcChannels\": [],\n      \"hiddenCueTypes\": []");
         }
         if line.trim_start().starts_with("\"locked\"") {
             out.push_str(",\n      \"osc\": \"\"");
@@ -65,6 +66,11 @@ fn fixture_as_saved() -> String {
         }
         out.push('\n');
     }
+    let cues_end = out.rfind("  ]\n}").unwrap();
+    out.replace_range(
+        cues_end..,
+        "  ],\n  \"cueTypeVisibility\": \"project\"\n}\n",
+    );
     out
 }
 
@@ -290,11 +296,15 @@ fn other_json_is_not_a_project() {
 #[test]
 fn newer_schema_is_refused_with_its_number() {
     let (_dir, path) = show_dir();
-    let newer = fixture_text().replace("\"schemaVersion\": 1", "\"schemaVersion\": 7");
-    fs::write(&path, newer).unwrap();
+    let newer = SCHEMA_VERSION + 1;
+    let text = fixture_text().replace(
+        "\"schemaVersion\": 1",
+        &format!("\"schemaVersion\": {newer}"),
+    );
+    fs::write(&path, text).unwrap();
     assert_eq!(
         load(&path).unwrap_err(),
-        ProjectError::NewerVersion { found: 7 }
+        ProjectError::NewerVersion { found: newer }
     );
 }
 
@@ -475,6 +485,37 @@ fn json_of(path: &Path) -> serde_json::Value {
     serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
 }
 
+/// Media that cannot be found keeps its paths; only the absolute ones depend on the folder.
+fn without_absolute_paths(mut json: serde_json::Value) -> serde_json::Value {
+    for track in json["tracks"].as_array_mut().unwrap() {
+        for media in track["media"].as_object_mut().unwrap().values_mut() {
+            if let Some(media) = media.as_object_mut() {
+                media.remove("absolutePath");
+            }
+        }
+    }
+    json
+}
+
+fn saved_paths_aside(path: &Path) -> serde_json::Value {
+    without_absolute_paths(json_of(path))
+}
+
+#[test]
+fn the_v7_fixture_saves_back_the_same() {
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/project-v7.cuebo");
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("show.cuebo");
+    fs::copy(&fixture, &path).unwrap();
+    let loaded = load(&path).unwrap().project;
+    save(&path, &loaded).unwrap();
+    assert_eq!(
+        saved_paths_aside(&path),
+        without_absolute_paths(json_of(&fixture))
+    );
+    assert_eq!(load(&path).unwrap().project, loaded);
+}
+
 #[test]
 fn a_v5_file_opens_with_offset_zero_and_shown() {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/project-v5.cuebo");
@@ -518,19 +559,13 @@ fn video_slots_survive_a_save_and_load() {
     );
 
     save(&path, &loaded.project).unwrap();
-    let mut saved = json_of(&path);
     let mut fixture = json_of(&v6_fixture());
-    // Media that cannot be found keeps its paths; only the absolute ones depend on the folder.
-    for json in [&mut saved, &mut fixture] {
-        for track in json["tracks"].as_array_mut().unwrap() {
-            for media in track["media"].as_object_mut().unwrap().values_mut() {
-                if let Some(media) = media.as_object_mut() {
-                    media.remove("absolutePath");
-                }
-            }
-        }
+    fixture["schemaVersion"] = 7.into();
+    for track in fixture["tracks"].as_array_mut().unwrap() {
+        track["hiddenCueTypes"] = serde_json::json!([]);
     }
-    assert_eq!(saved, fixture);
+    fixture["cueTypeVisibility"] = "project".into();
+    assert_eq!(saved_paths_aside(&path), without_absolute_paths(fixture));
     assert_eq!(load(&path).unwrap().project, loaded.project);
 }
 
