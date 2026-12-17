@@ -1,5 +1,5 @@
 import { Plus, TriangleAlert } from "lucide-react";
-import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type PointerEvent, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Track } from "../backend/port";
 import "../components/ui.css";
@@ -19,6 +19,7 @@ function clamp(value: number, low: number, high: number): number {
 }
 
 interface RowProps {
+  id: string;
   track: Track;
   index: number;
   selected: boolean;
@@ -26,7 +27,7 @@ interface RowProps {
   onDragStart: (index: number, event: PointerEvent) => void;
 }
 
-function TrackRow({ track, index, selected, dropTarget, onDragStart }: RowProps) {
+function TrackRow({ id, track, index, selected, dropTarget, onDragStart }: RowProps) {
   const { t } = useTranslation();
   const media = useTrackMedia(track.id);
   const missingVideos = useMissingVideos(track).length > 0;
@@ -51,6 +52,7 @@ function TrackRow({ track, index, selected, dropTarget, onDragStart }: RowProps)
   return (
     <div
       ref={row}
+      id={id}
       role="option"
       aria-selected={selected}
       aria-label={numbering === "numberOnly" ? track.name : undefined}
@@ -116,6 +118,7 @@ export function TrackList() {
   const selectedId = useDocument((state) => state.selectedTrackId);
   const locked = useShowMode((state) => state.on);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
+  const optionId = `${useId()}-track`;
 
   const startDrag = (from: number, event: PointerEvent) => {
     const track = tracks[from];
@@ -170,12 +173,15 @@ export function TrackList() {
           className="track-list"
           role="listbox"
           aria-label={t("tracks.title")}
+          // Focus stays on the list: this is how a screen reader hears the track the arrows reach.
+          aria-activedescendant={selectedId ? `${optionId}-${selectedId}` : undefined}
           tabIndex={0}
           onKeyDown={onKeyDown}
         >
           {tracks.map((track, index) => (
             <TrackRow
               key={track.id}
+              id={`${optionId}-${track.id}`}
               track={track}
               index={index}
               selected={track.id === selectedId}
