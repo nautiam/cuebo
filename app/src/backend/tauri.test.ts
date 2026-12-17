@@ -436,9 +436,11 @@ test("listing devices and MIDI ports runs off the main thread", () => {
 
 test("a video is served and given back by track and slot", async () => {
   const backend = new TauriBackend();
-  vi.mocked(invoke).mockResolvedValueOnce("cuebo-media://localhost/t1/aux1?v=1");
+  vi.mocked(invoke).mockResolvedValueOnce(
+    "http://127.0.0.1:4100/0123456789abcdef0123456789abcdef/t1/aux1?v=1",
+  );
   expect(await backend.serveVideo("t1", "aux1", "/v/a.mp4")).toBe(
-    "cuebo-media://localhost/t1/aux1?v=1",
+    "http://127.0.0.1:4100/0123456789abcdef0123456789abcdef/t1/aux1?v=1",
   );
   expect(invoke).toHaveBeenLastCalledWith("video_serve", {
     trackId: "t1",
@@ -455,9 +457,13 @@ test("the window may play only its own files and the registered videos", () => {
   const config = JSON.parse(source("../../src-tauri/tauri.conf.json"));
   const csp: string = config.app.security.csp;
   const media = csp.split(";").find((part) => part.trim().startsWith("media-src"));
-  expect(media?.trim()).toBe("media-src 'self' cuebo-media: http://cuebo-media.localhost");
-  expect(csp).not.toMatch(/asset:|blob:|file:/);
+  // The video server's origin is added when the app starts, with the one port it listens on.
+  expect(media?.trim()).toBe("media-src 'self'");
+  expect(csp).not.toMatch(/asset:|blob:|file:|127\.0\.0\.1|\*/);
   expect(source("../../src-tauri/Cargo.toml")).not.toMatch(/protocol-asset/);
+  const shell = source("../../src-tauri/src/lib.rs");
+  expect(shell).toMatch(/allow_media_from\(&csp\.to_string\(\), &origin\)/);
+  expect(shell).not.toMatch(/register_\w*uri_scheme_protocol/);
 });
 
 test("an opened project carries backupOf", async () => {
