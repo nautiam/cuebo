@@ -355,8 +355,8 @@ Cuebo phát nhạc của track đang chọn qua một thiết bị âm thanh (kh
 - **LTC** là một tín hiệu âm thanh trên một kênh của cùng thiết bị với nhạc, nên luôn khớp
   với nhạc tới từng mẫu. Nó cũng đi ra được thiết bị thứ hai hay thứ ba (xem *Ba khe thiết
   bị*).
-- **MTC** (MIDI Timecode) đi ra một cổng MIDI. Lúc đầu nó tắt.
-- **Art-Net** timecode đi qua mạng. Lúc đầu nó tắt, và khi nó tắt Cuebo không gửi gói mạng
+- **MIDI Timecode** (MTC) đi ra một cổng MIDI. Lúc đầu nó tắt.
+- **Art-Net timecode** đi qua mạng. Lúc đầu nó tắt, và khi nó tắt Cuebo không gửi gói mạng
   nào.
 
 ### Đầu ra âm thanh
@@ -410,7 +410,7 @@ thiết bị và một công tắc, **Dùng khe 2** và **Dùng khe 3**.
 - Các khe được lưu trong cài đặt của máy này, không lưu trong dự án.
 - MTC, Art-Net và chạy theo timecode vẫn bám khe 1, như trước.
 
-**Độ trễ LTC (ms)** từ −250 tới 250, ban đầu là 0. Hệ điều hành báo một thiết bị mất bao lâu
+**Độ trễ LTC khe 2 (ms)** và **Độ trễ LTC khe 3 (ms)** từ −250 tới 250, ban đầu là 0. Hệ điều hành báo một thiết bị mất bao lâu
 để phát âm thanh, và có thiết bị báo sai. Số dương phát LTC của khe đó muộn hơn, số âm sớm
 hơn. Hãy đặt theo số đo (xem dưới), đừng đoán.
 
@@ -442,13 +442,13 @@ phát, như trước.
 **Đo độ lệch**
 
 1. Đặt **Độ trễ LTC khe 2 (ms)** là 0, và dùng một track có tiếng click đúng đầu khung ở
-   khe 1, hoặc bản xuất **chỉ LTC**.
+   khe 1, hoặc file của **Xuất file âm thanh: chỉ LTC…**.
 2. Ghi âm đồng thời đầu ra nhạc và đầu ra LTC, trên một thiết bị thứ ba hoặc thiết bị có
    hai đầu vào, ở 48 kHz trở lên. Hoặc đưa LTC vào một máy thu có hiện độ lệch giữa đầu vào
    của nó và tín hiệu chuẩn.
 3. Mở bản ghi trong phần mềm âm thanh: đo khoảng cách, tính bằng mili giây, giữa một cạnh
    khung của LTC và nhịp tương ứng của nhạc. Khoảng cách dương nghĩa là LTC trễ.
-4. Điền số đối của nó vào **Độ trễ LTC** rồi ghi lại. Mục tiêu của Cuebo là cạnh LTC lệch
+4. Điền số đối của nó vào **Độ trễ LTC khe 2 (ms)** rồi ghi lại. Mục tiêu của Cuebo là cạnh LTC lệch
    nhạc không quá 1 ms, và số đo của bạn nên gần mức đó. Đo lại sau nửa giờ phát, vì đồng
    hồ của hai thiết bị trôi dần.
 
@@ -1004,7 +1004,7 @@ riêng đang trống thì gửi thông điệp của loại. Ô hiện nó mờ.
   đổi, `/cuebo/abloop/state` (vòng lặp A–B của track đang nạp), `/cuebo/volume/state` (OUT,
   0–255), `/cuebo/transport/state` (1 khi đang phát) và `/cuebo/chase/state` (1 khi đang chạy
   theo timecode vào). Xem [Thông điệp trạng thái](#thông-điệp-trạng-thái).
-- **Đích**, tối đa năm, mỗi đích có:
+- Tối đa năm đích, thêm bằng **Thêm đích**, mỗi đích có:
   - **Tên**: không trống, không trùng tên đích khác, và không có `[` hay `]`;
   - **Địa chỉ IP**: địa chỉ IPv4, như `192.168.1.50`;
   - **Cổng**: từ 1 đến 65535;
@@ -1661,7 +1661,7 @@ bảng cue:
 
 Muốn gõ nhãn ngay khi thả cue, bật **Đặt nhãn khi tạo cue** bằng Mod+Alt+L. Enter giữ nhãn;
 Esc giữ cue mà không có nhãn. Muốn nhạc dừng khi bạn gõ vào bất kỳ ô nào của bảng, bật
-**Khi đặt nhãn: Tạm dừng** bằng Mod+Alt+P; nhạc phát tiếp khi ô đóng lại, và bấm nút Phát
+**Tạm dừng khi đặt nhãn** bằng Mod+Alt+P; nhạc phát tiếp khi ô đóng lại, và bấm nút Phát
 lúc đó thì nhạc vẫn phát. Mỗi lần bật tắt, Cuebo báo trạng thái mới.
 
 ### Nhập cue
@@ -1685,7 +1685,7 @@ dòng tiêu đề** được tích khi dòng đầu trông như tiêu đề (dò
 bỏ tích nếu dòng đầu là một cue.
 Khoảng trắng hai đầu ô bị bỏ.
 
-- **Thời gian** là timecode (`01:00:02:00`), đã gồm offset của track, hoặc số giây tính từ
+- **TIME** là timecode (`01:00:02:00`), đã gồm offset của track, hoặc số giây tính từ
   đầu track (`2.5` hay `2,5`); chọn ở **Thời gian được viết dạng**. Timecode quay qua nửa
   đêm cùng offset được đọc theo cách đó.
 - **Loại cue:** tên trong cột loại chọn loại, không phân biệt hoa thường. Tên dự án chưa

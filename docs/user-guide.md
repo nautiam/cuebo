@@ -366,8 +366,8 @@ three ways, which can all run at once:
 - **LTC** is an audio signal on a channel of the same device as the music, so it stays
   locked to the music sample by sample. It can also go to a second or third device (see
   *Three device slots*).
-- **MTC** (MIDI Timecode) goes to a MIDI port. It is off at first.
-- **Art-Net** timecode goes over the network. It is off at first, and while it is off
+- **MIDI Timecode** (MTC) goes to a MIDI port. It is off at first.
+- **Art-Net timecode** goes over the network. It is off at first, and while it is off
   Cuebo sends no network packet at all.
 
 ### Audio Output
@@ -425,7 +425,7 @@ slot has a device and a switch, **Use slot 2** and **Use slot 3**.
 - The slots are saved in the settings of this computer, not in the project.
 - MTC, Art-Net and chasing follow slot 1, as before.
 
-**LTC delay (ms)** goes from −250 to 250 and starts at 0. The system reports how long a
+**Slot 2 LTC delay (ms)** and **Slot 3 LTC delay (ms)** go from −250 to 250 and start at 0. The system reports how long a
 device takes to play a sound, and some devices report it wrongly. A positive value plays the
 LTC of that slot later, a negative one earlier. Set it from a measurement (below), not by
 guessing.
@@ -458,14 +458,14 @@ slot 1 pauses playback, as before.
 **Measuring the delay**
 
 1. Set **Slot 2 LTC delay (ms)** to 0, and put a track with a click at a frame start on slot
-   1, or the **LTC only** export.
+   1, or the file of **Export Audio File: LTC only…**.
 2. Record the music output and the LTC output together, on a third device or on a device
    with two inputs, at 48 kHz or more. Or feed the LTC to a receiver that shows the
    difference between its input and a reference.
 3. Look at the recording in an audio editor: the distance between a frame edge of the LTC
    and the matching beat of the music, in milliseconds. A positive distance means the LTC is
    late.
-4. Put the opposite of that number in **LTC delay** and record again. Cuebo aims at 1 ms or
+4. Put the opposite of that number in **Slot 2 LTC delay (ms)** and record again. Cuebo aims at 1 ms or
    less between the LTC edge and the music, and your measurement should be close to that.
    Repeat after half an hour of playing, since the clocks of two devices drift apart.
 
@@ -1060,7 +1060,7 @@ type that does not read is red there too.
   when they change, `/cuebo/abloop/state` (the A–B loop of the loaded track),
   `/cuebo/volume/state` (OUT, 0–255), `/cuebo/transport/state` (1 while playing) and
   `/cuebo/chase/state` (1 while chasing). See [Status messages](#status-messages).
-- **Destinations**, up to five, each with:
+- Up to five destinations, added with **Add destination**, each with:
   - **Name**: not empty, not the name of another, and without `[` or `]`;
   - **IP address**: an IPv4 address, such as `192.168.1.50`;
   - **Port**: 1 to 65535;
