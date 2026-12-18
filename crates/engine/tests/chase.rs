@@ -11,9 +11,9 @@ use cuebo_engine::chase::TimecodeSource;
 use cuebo_engine::chase::{ChaseConfig, ChaseState, InputProblem, SampleKind, TimecodeSample};
 use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
 use cuebo_engine::{
-    ArtnetConfig, ArtnetTarget, ChaseMode, DeviceInfo, Driver, Engine, EngineEvent, InProblem,
-    Loader, LoopRange, Media, MediaError, MediaInfo, OpenDevice, PacketSink, Problem, Status,
-    StreamConfig, TrackSpec, TransportState,
+    ArtnetConfig, ArtnetTarget, ChaseMode, DeviceInfo, Driver, EndAction, Engine, EngineEvent,
+    InProblem, Loader, LoopRange, Media, MediaError, MediaInfo, OpenDevice, PacketSink, Problem,
+    Status, StreamConfig, TrackSpec, TransportState,
 };
 use timecode::FrameRate;
 
@@ -884,6 +884,133 @@ fn a_play_waiting_for_its_track_is_answered_when_a_chase_takes_over() {
     wait_until("seq 2 answered", 3.0, || engine.state().seq >= 2);
     wait_status(&engine, Status::Playing);
     assert_eq!(engine.state().driver, Driver::Chase);
+}
+
+fn broken_on(name: &'static str) -> Loader {
+    let silent = silence();
+    Arc::new(
+        move |path: &Path, channels: &[u16], rate, cancel: &AtomicBool| {
+            if path.ends_with(name) {
+                return Err(MediaError::Decode("broken".into()));
+            }
+            silent(path, channels, rate, cancel)
+        },
+    )
+}
+
+fn locked(engine: &Engine) -> bool {
+    engine
+        .status()
+        .timecode_in
+        .is_some_and(|status| matches!(status.state, ChaseState::Locked { .. }))
+}
+
+/// Placed where the timecode is at each seek, and moving on with it.
+fn follows_without_playing(engine: &Engine, sender: &Sender, starts_at: u64) {
+    wait_until("locked", 3.0, || locked(engine));
+    sleep(Duration::from_millis(500));
+    let frame_of = |samples: i64| starts_at as f64 + samples as f64 / f64::from(SR) * FPS;
+    // A seek lands between the read that missed it and the read that saw it: a stalled runner
+    // only widens that window.
+    let mut missed_at = Instant::now();
+    let mut last = engine.state().position_samples;
+    let mut placed = Vec::new();
+    let from = Instant::now();
+    while from.elapsed() < Duration::from_millis(1_500) {
+        let before = Instant::now();
+        let position = engine.state().position_samples;
+        if position != last {
+            let frame = frame_of(position);
+            let (low, high) = (sender.frame_at(missed_at), sender.frame_at(Instant::now()));
+            assert!(
+                frame > low - 3.0 && frame < high + 4.0,
+                "placed at {frame} while the timecode went from {low} to {high}"
+            );
+            placed.push(frame);
+            last = position;
+        }
+        missed_at = before;
+        sleep(Duration::from_millis(20));
+    }
+    assert!(
+        placed.len() >= 3 && placed.last() > placed.first(),
+        "placed at {placed:?}"
+    );
+}
+
+#[test]
+fn a_chase_on_a_track_whose_music_failed_follows_without_playing() {
+    let (engine, _) = start_loading(broken_on("a.wav"));
+    wait_until("the media problem", 2.0, || {
+        matches!(engine.status().problem, Some(Problem::Media(_)))
+    });
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    follows_without_playing(&engine, &sender, START);
+}
+
+#[test]
+fn a_chase_on_a_next_track_whose_music_failed_follows_without_playing() {
+    let (engine, _) = start_loading(broken_on("b.wav"));
+    let b_at = START + SECONDS * 25;
+    engine.set_next(Some(track("b", b_at)), EndAction::Advance);
+    engine.seek(2, (SECONDS * u64::from(SR)) as i64 - i64::from(SR) / 2);
+    engine.play(3);
+    wait_until("on b", 5.0, || {
+        engine.state().track_id.as_deref() == Some("b")
+    });
+    let sender = Sender::new(b_at + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    follows_without_playing(&engine, &sender, b_at);
+}
+
+#[test]
+fn artnet_out_follows_the_input_on_a_track_whose_music_failed() {
+    let (engine, _) = start_loading(broken_on("a.wav"));
+    let sent: Sent = Arc::default();
+    engine.set_artnet_with(
+        ArtnetConfig {
+            enabled: true,
+            interface: None,
+            target: ArtnetTarget::Unicast(Ipv4Addr::LOCALHOST),
+            offset_frames: 0,
+        },
+        Box::new(Recorder(sent.clone())),
+    );
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    wait_until("locked", 3.0, || locked(&engine));
+    sleep(Duration::from_millis(500));
+    let from = Instant::now();
+    sleep(Duration::from_millis(1_500));
+    drop(engine);
+
+    let sent = sent.lock().unwrap();
+    let late: Vec<_> = sent.iter().filter(|(at, _)| *at > from).collect();
+    assert!(late.len() > 5, "{} packets", late.len());
+    let frames: Vec<f64> = late
+        .iter()
+        .map(|(at, packet)| {
+            let [f, s, m, h] = [packet[14], packet[15], packet[16], packet[17]].map(u64::from);
+            let frame = (((h * 60 + m) * 60 + s) * 25 + f) as f64;
+            let truth = sender.frame_at(*at);
+            assert!((frame - truth).abs() < 6.0, "sent {frame} at {truth}");
+            frame
+        })
+        .collect();
+    assert!(frames.last() > frames.first(), "stood at {frames:?}");
+}
+
+#[test]
+fn a_chase_held_on_a_broken_track_plays_once_a_good_one_loads() {
+    let (engine, _) = start_loading(broken_on("a.wav"));
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    wait_until("locked", 3.0, || locked(&engine));
+    sleep(Duration::from_millis(500));
+    engine.load(2, Some(track("c", START)));
+    wait_until("playing", 1.5, || engine.state().status == Status::Playing);
+    wait_until("at the timecode", 1.0, || lag(&engine, &sender).abs() < 1.0);
 }
 
 #[test]
