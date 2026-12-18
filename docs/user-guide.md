@@ -2165,9 +2165,10 @@ Settings are saved as you change them and apply to every project.
 *Mod* is Cmd on a Mac and Ctrl on Windows and Linux. Windows and Linux have the same keys; the
 table gives each key there and on a Mac.
 
-On a keyboard of another script, such as Russian, Greek or Hebrew, most letter and digit keys
-work as the Latin letter or digit in the same place on a US keyboard: Ctrl+ы saves on a Russian
-keyboard, and a key pressed in **Settings > Shortcuts** is kept as that Latin letter. A Latin
+On a keyboard of another script, such as Russian, Greek or Hebrew, most keys that type a letter
+or digit of that script, punctuation keys included, work as the character in the same place on
+a US keyboard: on a Russian keyboard Ctrl+ы saves and Ctrl+б opens Settings (Ctrl+, on a US
+keyboard), and a key pressed in **Settings > Shortcuts** is kept as that US character. A Latin
 layout such as French AZERTY or Dvorak keeps the letter printed on the key.
 
 These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which can be changed.

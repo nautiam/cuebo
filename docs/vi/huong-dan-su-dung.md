@@ -2045,10 +2045,11 @@ Cài đặt được lưu ngay khi bạn đổi và dùng chung cho mọi dự �
 *Mod* là Cmd trên Mac, là Ctrl trên Windows và Linux. Windows và Linux có cùng một bộ phím;
 bảng ghi mỗi phím trên hai hệ đó và trên Mac.
 
-Trên bàn phím của hệ chữ khác, như tiếng Nga, tiếng Hy Lạp hay tiếng Do Thái, hầu hết phím chữ
-và số chạy như chữ Latin hay số ở cùng chỗ trên bàn phím Mỹ: Ctrl+ы trên bàn phím tiếng Nga là
-lưu, và phím bấm trong **Cài đặt > Phím tắt** được giữ là chữ Latin đó. Bố cục Latin như AZERTY
-của Pháp hay Dvorak thì theo chữ in trên phím.
+Trên bàn phím của hệ chữ khác, như tiếng Nga, tiếng Hy Lạp hay tiếng Do Thái, hầu hết phím gõ
+ra chữ hay số của hệ chữ đó, kể cả phím dấu câu, chạy như ký tự ở cùng chỗ trên bàn phím Mỹ:
+trên bàn phím tiếng Nga, Ctrl+ы là lưu, Ctrl+б mở Cài đặt (Ctrl+, trên bàn phím Mỹ), và phím
+bấm trong **Cài đặt > Phím tắt** được giữ là ký tự Mỹ đó. Bố cục Latin như AZERTY của Pháp hay
+Dvorak thì theo chữ in trên phím.
 
 Đây là các phím Cuebo có lúc đầu; [Đổi phím](#đổi-phím) nói phím nào đổi được.
 
