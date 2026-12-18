@@ -371,10 +371,18 @@ fn the_meter_of_slot_1_sees_the_slots() {
 }
 
 fn made_caches(dir: &Path) -> usize {
+    caches_ending(dir, "pcm")
+}
+
+fn caches_begun(dir: &Path) -> usize {
+    caches_ending(dir, "tmp")
+}
+
+fn caches_ending(dir: &Path, extension: &str) -> usize {
     std::fs::read_dir(dir).map_or(0, |entries| {
         entries
             .flatten()
-            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "pcm"))
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == extension))
             .count()
     })
 }
@@ -394,7 +402,8 @@ fn a_slot_made_after_its_next_track_was_dropped_is_ready_when_that_track_loads()
     playing(&rig, 2);
     let b = named("b", Some(&aux), slot(0, 0.0, false));
     rig.engine.set_next(Some(b.clone()), EndAction::PlayNext);
-    sleep(Duration::from_millis(200));
+    // Under load b's decode can outlast a fixed sleep; a Stop before the build begins cancels it.
+    wait_for("the slot's cache begun", || caches_begun(&caches) > 0);
     assert_eq!(made_caches(&caches), 0);
     rig.engine.set_next(Some(b.clone()), EndAction::Stop);
     wait_for("the slot's cache made", || made_caches(&caches) > 0);
