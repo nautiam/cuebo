@@ -64,8 +64,9 @@ jobs:
       - name: Clippy without audio devices (Linux)
         if: runner.os == 'Linux'
         run: cargo clippy --workspace --exclude cuebo --all-targets --no-default-features -- -D warnings
+      # Every test binary runs: one failing would otherwise hide the rest on that system.
       - name: Test
-        run: cargo test --workspace --release
+        run: cargo test --workspace --release --no-fail-fast
       - name: Selftest
         run: cargo run -p tc-probe --release -- selftest
 

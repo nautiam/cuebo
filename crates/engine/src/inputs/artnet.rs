@@ -266,7 +266,8 @@ mod tests {
             }
             from.send_to(&bytes, (Ipv4Addr::LOCALHOST, port)).unwrap();
         }
-        let big = vec![0x41u8; 65_000];
+        // Far past the buffer, yet under the 9216 bytes macOS lets a UDP socket send.
+        let big = vec![0x41u8; 9_000];
         from.send_to(&big, (Ipv4Addr::LOCALHOST, port)).unwrap();
         let frames = settle(&mut source, &from, port);
         // Random headers can still spell a real timecode; none may be anything else.

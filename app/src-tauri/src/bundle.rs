@@ -1,5 +1,6 @@
 //! The installers' settings: which installers are built, what macOS tells the user before it
-//! asks, what the Linux packages need, and where the Linux packages are built.
+//! asks, what the Linux packages need, and where the Linux packages are built. Also that every
+//! file of the repository can be checked out where they are built.
 
 use std::collections::HashMap;
 
@@ -143,4 +144,74 @@ fn every_version_agrees_with_tauri_conf() {
         "{}",
         String::from_utf8_lossy(&run.stderr)
     );
+}
+
+/// Windows cannot make a file or folder by such a name, whatever follows the first dot.
+fn windows_refuses(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).to_ascii_uppercase();
+    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ["COM", "LPT"].iter().any(|prefix| {
+            stem.strip_prefix(prefix).is_some_and(|digit| {
+                matches!(
+                    digit,
+                    "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+                )
+            })
+        });
+    device
+        || name.ends_with(['.', ' '])
+        || name
+            .chars()
+            .any(|c| c.is_control() || "<>:\"|?*\\".contains(c))
+}
+
+#[test]
+fn windows_refuses_its_device_names_and_marks() {
+    for name in [
+        "aux.rs",
+        "AUX",
+        "con.txt",
+        "nul.tar.gz",
+        "COM1.log",
+        "lpt9",
+        "com²",
+        "a:b",
+        "x.",
+    ] {
+        assert!(windows_refuses(name), "{name}");
+    }
+    for name in [
+        "aux_slots.rs",
+        "auxiliary",
+        "console.rs",
+        "COM10",
+        "com0",
+        "lpt",
+        "a.b",
+    ] {
+        assert!(!windows_refuses(name), "{name}");
+    }
+}
+
+#[test]
+fn every_file_checks_out_on_windows() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let Ok(listed) = std::process::Command::new("git")
+        .args(["ls-files", "-z"])
+        .current_dir(root)
+        .output()
+    else {
+        eprintln!("skipped: no git");
+        return;
+    };
+    if !listed.status.success() {
+        eprintln!("skipped: not a git checkout");
+        return;
+    }
+    let refused: Vec<String> = String::from_utf8_lossy(&listed.stdout)
+        .split('\0')
+        .filter(|path| path.split('/').any(windows_refuses))
+        .map(String::from)
+        .collect();
+    assert!(refused.is_empty(), "{refused:?}");
 }

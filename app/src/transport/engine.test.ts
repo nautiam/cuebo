@@ -229,6 +229,20 @@ test("a file the engine cannot play ends the wait while a device problem comes f
   expect(fake.transport.getState().status).toBe("stopped");
 });
 
+test("the last track's problem, told again before the engine took the new track, does not end the wait", () => {
+  for (const field of ["problem", "mediaProblem"] as const) {
+    const fake = setup();
+    const told = { code: "media" as const, message: "cannot decode" };
+    useEngineStatus.setState({ status: { ...WITH_DEVICE, [field]: told } });
+    fake.transport.play();
+    useEngineStatus.setState({ status: { ...WITH_DEVICE, [field]: { ...told }, underruns: 1 } });
+    expect(fake.transport.getState().status, field).toBe("starting");
+    useEngineStatus.setState({ status: WITH_DEVICE });
+    useEngineStatus.setState({ status: { ...WITH_DEVICE, [field]: told } });
+    expect(fake.transport.getState().status, field).toBe("stopped");
+  }
+});
+
 test("a cache over its cap does not end the wait", () => {
   const fake = setup();
   useEngineStatus.setState({ status: WITH_DEVICE });
