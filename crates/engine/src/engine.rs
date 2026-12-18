@@ -5697,8 +5697,15 @@ impl Control {
         let nanos = if self.smoother.generation() == Some(snapshot.generation) {
             self.smoother.nanos_at(position) as f64
         } else {
-            let anchor = self.link.shared.map.read();
-            if anchor.generation != snapshot.generation || !anchor.playing {
+            let map = &self.link.shared.map;
+            let latest = map.read();
+            // A change told late: the audio side may have rendered past its generation since.
+            let anchor = if latest.generation == snapshot.generation {
+                latest
+            } else {
+                map.latest_of(snapshot.generation)?
+            };
+            if !anchor.playing {
                 return None;
             }
             let per_sample = 1e9 / f64::from(self.engine_rate.max(1));

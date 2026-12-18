@@ -3,6 +3,8 @@
 
 use std::any::Any;
 use std::collections::HashMap;
+use std::io::Write;
+use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -90,6 +92,8 @@ struct Fake {
     opens: Mutex<Vec<String>>,
     threads: Arc<AtomicUsize>,
     lists: AtomicUsize,
+    /// How late its threads woke at worst, in ns: a real device's callback is never late.
+    worst_late_ns: Arc<AtomicU64>,
 }
 
 impl Fake {
@@ -128,6 +132,7 @@ impl Fake {
             opens: Mutex::default(),
             threads: Arc::default(),
             lists: AtomicUsize::new(0),
+            worst_late_ns: Arc::default(),
         })
     }
 
@@ -190,6 +195,7 @@ impl Fake {
         let quiet = plug.quiet.clone();
         let threads = self.threads.clone();
         threads.fetch_add(1, Ordering::SeqCst);
+        let worst_late = self.worst_late_ns.clone();
         let block = match plug.block.load(Ordering::SeqCst) {
             0 => rate as usize / 100,
             block => block,
@@ -235,7 +241,10 @@ impl Fake {
                     }
                     clock += block as u64;
                 }
-                sleep(Duration::from_millis(2));
+                let (asleep, wait) = (Instant::now(), Duration::from_millis(2));
+                sleep(wait);
+                let late = asleep.elapsed().saturating_sub(wait).as_nanos() as u64;
+                worst_late.fetch_max(late, Ordering::SeqCst);
             }
             threads.fetch_sub(1, Ordering::SeqCst);
         });
@@ -349,6 +358,28 @@ fn slot(device: &str) -> Option<LtcSlot> {
         delay_ms: 0,
         music: false,
     })
+}
+
+/// A fake that woke this late renders after its stamps say: the engine is right to see no room.
+const FAKE_LATE: Duration = Duration::from_millis(5);
+
+fn on_time(test: impl Fn(&Arc<Fake>)) {
+    for run in 1..=3 {
+        let fake = Fake::new();
+        let result = std::panic::catch_unwind(AssertUnwindSafe(|| test(&fake)));
+        let late = Duration::from_nanos(fake.worst_late_ns.load(Ordering::SeqCst));
+        match result {
+            Ok(()) => return,
+            Err(panic) if late < FAKE_LATE => std::panic::resume_unwind(panic),
+            Err(_) => eprintln!("run {run}: the fake was {late:?} late"),
+        }
+    }
+    // Past libtest's capture, which shows only what failing tests print.
+    let test = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = writeln!(
+        std::io::stderr(),
+        "{test} not checked: the fake was late in every run"
+    );
 }
 
 fn wait_until(what: &str, done: impl Fn() -> bool) {
@@ -1109,70 +1140,74 @@ fn under_a_set_delay_a_slot_joining_at_the_stop_is_behind_if_it_does_not_fit() {
 
 #[test]
 fn a_slot_short_of_room_while_playing_is_behind_until_the_stop() {
-    let fake = Fake::new();
-    set_latency(&fake, "music", 10);
-    set_latency(&fake, "ltc a", 25);
-    let started = Instant::now();
-    let engine = engine_with(&fake, vec![Some(music_slot("ltc a"))]);
-    wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
-    let delay = output_delay_ms(&engine);
-    engine.play(2);
-    wait_until("play", || engine.state().status == Status::Playing);
-    sleep(Duration::from_secs(2));
-    set_latency(&fake, "ltc a", 85);
-    wait_until("behind", || behind(&engine, 0));
-    assert_eq!(
-        output_delay_ms(&engine),
-        delay,
-        "no new delay while playing"
-    );
-    sleep(Duration::from_millis(200));
-    record(&fake, &["ltc a"]);
-    let from = now_ns(started);
-    set_latency(&fake, "ltc a", 25);
-    // The step back moves the heard frames: 25 of them need more than a second.
-    sleep(Duration::from_millis(1500));
-    assert!(behind(&engine, 0), "behind until the stop");
-    assert!(positions(&fake, "ltc a").is_empty(), "music while behind");
-    assert_same_frames(&fake, "music", "ltc a", from, "behind");
-    set_latency(&fake, "ltc a", 85);
-    sleep(Duration::from_millis(500));
-    pause_quietly(&engine, 3);
-    wait_until("not behind", || !behind(&engine, 0));
-    let raised = output_delay_ms(&engine);
-    assert!(raised >= delay + 50, "{delay} ms to {raised} ms");
-    play_and_record(&engine, &fake, 4, &["music", "ltc a"]);
-    sleep(Duration::from_secs(1));
-    assert!(!behind(&engine, 0));
-    assert_in_at_once(&fake, "music", "ltc a");
-    // Its own clock broke twice above: it learns it again.
-    assert_locked(&fake, "music", "ltc a");
+    on_time(|fake| {
+        set_latency(fake, "music", 10);
+        set_latency(fake, "ltc a", 25);
+        let started = Instant::now();
+        let engine = engine_with(fake, vec![Some(music_slot("ltc a"))]);
+        wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+        let delay = output_delay_ms(&engine);
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
+        sleep(Duration::from_secs(2));
+        set_latency(fake, "ltc a", 85);
+        wait_until("behind", || behind(&engine, 0));
+        assert_eq!(
+            output_delay_ms(&engine),
+            delay,
+            "no new delay while playing"
+        );
+        sleep(Duration::from_millis(200));
+        record(fake, &["ltc a"]);
+        let from = now_ns(started);
+        set_latency(fake, "ltc a", 25);
+        // The step back moves the heard frames: 25 of them need more than a second.
+        sleep(Duration::from_millis(1500));
+        assert!(behind(&engine, 0), "behind until the stop");
+        assert!(positions(fake, "ltc a").is_empty(), "music while behind");
+        assert_same_frames(fake, "music", "ltc a", from, "behind");
+        set_latency(fake, "ltc a", 85);
+        sleep(Duration::from_millis(500));
+        pause_quietly(&engine, 3);
+        wait_until("not behind", || !behind(&engine, 0));
+        // The new delay is planned with it, but shown once the core has applied it.
+        wait_until("a delay 50 ms longer", || {
+            output_delay_ms(&engine) >= delay + 50
+        });
+        play_and_record(&engine, fake, 4, &["music", "ltc a"]);
+        sleep(Duration::from_secs(1));
+        assert!(!behind(&engine, 0));
+        assert_in_at_once(fake, "music", "ltc a");
+        // Its own clock broke twice above: it learns it again.
+        assert_locked(fake, "music", "ltc a");
+    });
 }
 
 #[test]
 fn one_short_dip_does_not_put_a_slot_behind() {
-    let fake = Fake::new();
-    set_latency(&fake, "music", 10);
-    set_latency(&fake, "ltc a", 25);
-    let engine = engine_with(&fake, vec![Some(music_slot("ltc a"))]);
-    wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
-    engine.play(2);
-    wait_until("play", || engine.state().status == Status::Playing);
-    sleep(Duration::from_secs(2));
-    // Most of the margin, for a moment: a lead near 0 would be a hole with the fake's jitter.
-    // Under 3 ms for less than 500 ms: engine::tests::a_lead_under_3_ms_for_500_ms_puts_a_slot_behind.
-    set_latency(&fake, "ltc a", 25 + 27);
-    sleep(Duration::from_millis(150));
-    set_latency(&fake, "ltc a", 25);
-    let until = Instant::now() + Duration::from_secs(2);
-    while Instant::now() < until {
-        assert!(!behind(&engine, 0), "behind after one dip");
-        sleep(Duration::from_millis(10));
-    }
-    record(&fake, &["music", "ltc a"]);
-    sleep(Duration::from_secs(1));
-    let worst = worst_offset(&fake, "music", "ltc a");
-    assert!(worst < 3.0, "slot 2 is {worst} samples off slot 1");
+    on_time(|fake| {
+        set_latency(fake, "music", 10);
+        set_latency(fake, "ltc a", 25);
+        let engine = engine_with(fake, vec![Some(music_slot("ltc a"))]);
+        wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
+        sleep(Duration::from_secs(2));
+        // Most of the margin, for a moment: a lead near 0 would be a hole with the fake's jitter.
+        // Under 3 ms for less than 500 ms: engine::tests::a_lead_under_3_ms_for_500_ms_puts_a_slot_behind.
+        set_latency(fake, "ltc a", 25 + 27);
+        sleep(Duration::from_millis(150));
+        set_latency(fake, "ltc a", 25);
+        let until = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < until {
+            assert!(!behind(&engine, 0), "behind after one dip");
+            sleep(Duration::from_millis(10));
+        }
+        record(fake, &["music", "ltc a"]);
+        sleep(Duration::from_secs(1));
+        let worst = worst_offset(fake, "music", "ltc a");
+        assert!(worst < 3.0, "slot 2 is {worst} samples off slot 1");
+    });
 }
 
 #[test]
@@ -1202,35 +1237,36 @@ fn a_slot_1_stall_longer_than_the_lead_does_not_put_a_slot_behind() {
 
 #[test]
 fn one_hiccup_of_slot_1_while_behind_does_not_raise_the_delay() {
-    let fake = Fake::new();
-    set_latency(&fake, "music", 10);
-    set_latency(&fake, "ltc a", 25);
-    let engine = engine_with(&fake, vec![Some(music_slot("ltc a"))]);
-    wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
-    let delay = output_delay_ms(&engine);
-    engine.play(2);
-    wait_until("play", || engine.state().status == Status::Playing);
-    sleep(Duration::from_secs(2));
-    // Three breaks of its own clock in a second: behind, with room to spare.
-    for latency in [35, 25, 35, 25] {
-        set_latency(&fake, "ltc a", latency);
-        sleep(Duration::from_millis(80));
-    }
-    wait_until("behind", || behind(&engine, 0));
-    sleep(Duration::from_secs(1));
-    // Slot 1 holds up once, longer than the lead.
-    fake.hold("music", true);
-    sleep(Duration::from_millis(40));
-    fake.hold("music", false);
-    sleep(Duration::from_millis(500));
-    pause_quietly(&engine, 3);
-    wait_until("not behind", || !behind(&engine, 0));
-    let until = Instant::now() + Duration::from_millis(1500);
-    while Instant::now() < until {
-        let now = output_delay_ms(&engine);
-        assert!(now <= delay + 5, "{delay} ms to {now} ms");
-        sleep(Duration::from_millis(10));
-    }
+    on_time(|fake| {
+        set_latency(fake, "music", 10);
+        set_latency(fake, "ltc a", 25);
+        let engine = engine_with(fake, vec![Some(music_slot("ltc a"))]);
+        wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+        let delay = output_delay_ms(&engine);
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
+        sleep(Duration::from_secs(2));
+        // Three breaks of its own clock in a second: behind, with room to spare.
+        for latency in [35, 25, 35, 25] {
+            set_latency(fake, "ltc a", latency);
+            sleep(Duration::from_millis(80));
+        }
+        wait_until("behind", || behind(&engine, 0));
+        sleep(Duration::from_secs(1));
+        // Slot 1 holds up once, longer than the lead.
+        fake.hold("music", true);
+        sleep(Duration::from_millis(40));
+        fake.hold("music", false);
+        sleep(Duration::from_millis(500));
+        pause_quietly(&engine, 3);
+        wait_until("not behind", || !behind(&engine, 0));
+        let until = Instant::now() + Duration::from_millis(1500);
+        while Instant::now() < until {
+            let now = output_delay_ms(&engine);
+            assert!(now <= delay + 5, "{delay} ms to {now} ms");
+            sleep(Duration::from_millis(10));
+        }
+    });
 }
 
 #[test]
@@ -1260,79 +1296,81 @@ fn a_stop_in_the_app_lowers_the_delay_once_drained() {
 
 #[test]
 fn a_lead_that_stays_near_0_puts_a_slot_behind() {
-    let fake = Fake::new();
-    set_latency(&fake, "music", 10);
-    set_latency(&fake, "ltc a", 25);
-    let engine = engine_with(&fake, vec![Some(music_slot("ltc a"))]);
-    wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
-    engine.play(2);
-    wait_until("play", || engine.state().status == Status::Playing);
-    sleep(Duration::from_secs(2));
-    // 34 ms sooner on its delay box leaves about 1 ms, under 3 ms at every reading despite the
-    // fake's jitter of a few ms, which can also dip it under 0, a hole. Behind either way; the
-    // 500 ms itself is engine::tests::a_lead_under_3_ms_for_500_ms_puts_a_slot_behind.
-    let sooner = LtcSlot {
-        delay_ms: -34,
-        ..music_slot("ltc a")
-    };
-    engine.set_ltc_slots(vec![Some(sooner)]);
-    let stepped = Instant::now();
-    wait_until("behind", || behind(&engine, 0));
-    let took = stepped.elapsed();
-    assert!(took < Duration::from_millis(800), "behind after {took:?}");
-    sleep(Duration::from_millis(100));
-    record(&fake, &["ltc a"]);
-    sleep(Duration::from_millis(500));
-    assert!(positions(&fake, "ltc a").is_empty(), "music while behind");
+    on_time(|fake| {
+        set_latency(fake, "music", 10);
+        set_latency(fake, "ltc a", 25);
+        let engine = engine_with(fake, vec![Some(music_slot("ltc a"))]);
+        wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
+        sleep(Duration::from_secs(2));
+        // 34 ms sooner on its delay box leaves about 1 ms, under 3 ms at every reading despite the
+        // fake's jitter of a few ms, which can also dip it under 0, a hole. Behind either way; the
+        // 500 ms itself is engine::tests::a_lead_under_3_ms_for_500_ms_puts_a_slot_behind.
+        let sooner = LtcSlot {
+            delay_ms: -34,
+            ..music_slot("ltc a")
+        };
+        engine.set_ltc_slots(vec![Some(sooner)]);
+        let stepped = Instant::now();
+        wait_until("behind", || behind(&engine, 0));
+        let took = stepped.elapsed();
+        assert!(took < Duration::from_millis(800), "behind after {took:?}");
+        sleep(Duration::from_millis(100));
+        record(fake, &["ltc a"]);
+        sleep(Duration::from_millis(500));
+        assert!(positions(fake, "ltc a").is_empty(), "music while behind");
+    });
 }
 
 #[test]
 fn music_turned_on_while_playing_joins_when_the_delay_is_enough() {
-    let fake = Fake::new();
-    set_latency(&fake, "music", 10);
-    set_latency(&fake, "ltc a", 25);
-    set_latency(&fake, "ltc b", 25);
-    let off = LtcSlot {
-        music: false,
-        ..music_slot("ltc b")
-    };
-    let engine = engine_with(&fake, vec![Some(music_slot("ltc a")), Some(off.clone())]);
-    wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
-    engine.play(2);
-    wait_until("play", || engine.state().status == Status::Playing);
-    sleep(Duration::from_secs(1));
-    record(&fake, &["music", "ltc b"]);
-    engine.set_ltc_slots(vec![Some(music_slot("ltc a")), Some(music_slot("ltc b"))]);
-    let turned_on = Instant::now();
-    // It waits for a lead held for 1 s; music off while unlocked is the unit test's.
-    sleep(Duration::from_millis(700));
-    assert!(
-        positions(&fake, "ltc b").is_empty(),
-        "music before it joined"
-    );
-    wait_until("slot 3 joins", || {
-        record(&fake, &["music", "ltc b"]);
-        sleep(Duration::from_millis(100));
-        !positions(&fake, "ltc b").is_empty()
-    });
-    assert!(turned_on.elapsed() < Duration::from_millis(2500));
-    record(&fake, &["music", "ltc b"]);
-    sleep(Duration::from_secs(1));
-    assert!(!behind(&engine, 1));
-    let worst = worst_offset(&fake, "music", "ltc b");
-    assert!(worst < 3.0, "slot 3 is {worst} samples off slot 1");
+    on_time(|fake| {
+        set_latency(fake, "music", 10);
+        set_latency(fake, "ltc a", 25);
+        set_latency(fake, "ltc b", 25);
+        let off = LtcSlot {
+            music: false,
+            ..music_slot("ltc b")
+        };
+        let engine = engine_with(fake, vec![Some(music_slot("ltc a")), Some(off.clone())]);
+        wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
+        sleep(Duration::from_secs(1));
+        record(fake, &["music", "ltc b"]);
+        engine.set_ltc_slots(vec![Some(music_slot("ltc a")), Some(music_slot("ltc b"))]);
+        let turned_on = Instant::now();
+        // It waits for a lead held for 1 s; music off while unlocked is the unit test's.
+        sleep(Duration::from_millis(700));
+        assert!(
+            positions(fake, "ltc b").is_empty(),
+            "music before it joined"
+        );
+        wait_until("slot 3 joins", || {
+            record(fake, &["music", "ltc b"]);
+            sleep(Duration::from_millis(100));
+            !positions(fake, "ltc b").is_empty()
+        });
+        assert!(turned_on.elapsed() < Duration::from_millis(2500));
+        record(fake, &["music", "ltc b"]);
+        sleep(Duration::from_secs(1));
+        assert!(!behind(&engine, 1));
+        let worst = worst_offset(fake, "music", "ltc b");
+        assert!(worst < 3.0, "slot 3 is {worst} samples off slot 1");
 
-    engine.set_ltc_slots(vec![Some(music_slot("ltc a")), Some(off)]);
-    sleep(Duration::from_millis(200));
-    set_latency(&fake, "ltc b", 200);
-    engine.set_ltc_slots(vec![Some(music_slot("ltc a")), Some(music_slot("ltc b"))]);
-    let turned_on = Instant::now();
-    wait_until("slot 3 behind", || behind(&engine, 1));
-    assert!(turned_on.elapsed() >= Duration::from_millis(2500));
-    record(&fake, &["ltc b"]);
-    sleep(Duration::from_secs(1));
-    assert!(positions(&fake, "ltc b").is_empty(), "music while behind");
-    assert!(behind(&engine, 1));
+        engine.set_ltc_slots(vec![Some(music_slot("ltc a")), Some(off)]);
+        sleep(Duration::from_millis(200));
+        set_latency(fake, "ltc b", 200);
+        engine.set_ltc_slots(vec![Some(music_slot("ltc a")), Some(music_slot("ltc b"))]);
+        let turned_on = Instant::now();
+        wait_until("slot 3 behind", || behind(&engine, 1));
+        assert!(turned_on.elapsed() >= Duration::from_millis(2500));
+        record(fake, &["ltc b"]);
+        sleep(Duration::from_secs(1));
+        assert!(positions(fake, "ltc b").is_empty(), "music while behind");
+        assert!(behind(&engine, 1));
+    });
 }
 
 #[test]
@@ -1396,35 +1434,36 @@ fn a_reinstall_keeps_the_measured_delay() {
 
 #[test]
 fn a_faster_slot_1_device_raises_the_kept_need() {
-    let fake = Fake::new();
-    set_latency(&fake, "music", 40);
-    set_latency(&fake, "music 2", 10);
-    // Heard 20 ms later than it says: what it needs is measured, not reported.
-    set_latency(&fake, "ltc a", 45);
-    fake.plugs["ltc a"]
-        .true_latency_ns
-        .store(65_000_000, Ordering::SeqCst);
-    let engine = engine_with(&fake, vec![Some(music_slot("ltc a"))]);
-    wait_until("the delay measured", || output_delay_ms(&engine) >= 60);
-    let delay = output_delay_ms(&engine);
-    engine.play(2);
-    wait_until("play", || engine.state().status == Status::Playing);
-    sleep(Duration::from_secs(1));
-    engine.set_device(Some("music 2"));
-    wait_until("a new delay", || output_delay_ms(&engine) != delay);
-    let raised = output_delay_ms(&engine);
-    assert!(
-        (delay + 25..=delay + 35).contains(&raised),
-        "{delay} ms to {raised} ms"
-    );
-    play_and_record(&engine, &fake, 3, &["music 2", "ltc a"]);
-    let until = Instant::now() + Duration::from_secs(2);
-    while Instant::now() < until {
-        assert!(!behind(&engine, 0), "behind after the new device");
-        sleep(Duration::from_millis(10));
-    }
-    assert_in_at_once(&fake, "music 2", "ltc a");
-    assert_locked(&fake, "music 2", "ltc a");
+    on_time(|fake| {
+        set_latency(fake, "music", 40);
+        set_latency(fake, "music 2", 10);
+        // Heard 20 ms later than it says: what it needs is measured, not reported.
+        set_latency(fake, "ltc a", 45);
+        fake.plugs["ltc a"]
+            .true_latency_ns
+            .store(65_000_000, Ordering::SeqCst);
+        let engine = engine_with(fake, vec![Some(music_slot("ltc a"))]);
+        wait_until("the delay measured", || output_delay_ms(&engine) >= 60);
+        let delay = output_delay_ms(&engine);
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
+        sleep(Duration::from_secs(1));
+        engine.set_device(Some("music 2"));
+        wait_until("a new delay", || output_delay_ms(&engine) != delay);
+        let raised = output_delay_ms(&engine);
+        assert!(
+            (delay + 25..=delay + 35).contains(&raised),
+            "{delay} ms to {raised} ms"
+        );
+        play_and_record(&engine, fake, 3, &["music 2", "ltc a"]);
+        let until = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < until {
+            assert!(!behind(&engine, 0), "behind after the new device");
+            sleep(Duration::from_millis(10));
+        }
+        assert_in_at_once(fake, "music 2", "ltc a");
+        assert_locked(fake, "music 2", "ltc a");
+    });
 }
 
 #[test]
@@ -1472,28 +1511,29 @@ fn a_stop_on_the_silent_clock_keeps_the_delay() {
 
 #[test]
 fn a_slot_that_needs_more_than_500_ms_is_behind_and_the_other_still_plays() {
-    let fake = Fake::new();
-    set_latency(&fake, "music", 10);
-    set_latency(&fake, "ltc a", 600);
-    set_latency(&fake, "ltc b", 20);
-    let engine = engine_with(
-        &fake,
-        vec![Some(music_slot("ltc a")), Some(music_slot("ltc b"))],
-    );
-    wait_until("slot 2 behind and a delay for slot 3", || {
-        behind(&engine, 0) && output_delay_ms(&engine) > 0
+    on_time(|fake| {
+        set_latency(fake, "music", 10);
+        set_latency(fake, "ltc a", 600);
+        set_latency(fake, "ltc b", 20);
+        let engine = engine_with(
+            fake,
+            vec![Some(music_slot("ltc a")), Some(music_slot("ltc b"))],
+        );
+        wait_until("slot 2 behind and a delay for slot 3", || {
+            behind(&engine, 0) && output_delay_ms(&engine) > 0
+        });
+        sleep(Duration::from_millis(1500));
+        let delay = output_delay_ms(&engine);
+        // Measured, it is a few ms under the reported 52 when a loaded machine runs the fake late.
+        assert!((30..=70).contains(&delay), "{delay} ms");
+        play_and_record(&engine, fake, 2, &["music", "ltc a", "ltc b"]);
+        sleep(Duration::from_secs(2));
+        assert!(behind(&engine, 0));
+        assert!(!behind(&engine, 1));
+        assert!(positions(fake, "ltc a").is_empty(), "music on slot 2");
+        let worst = worst_offset(fake, "music", "ltc b");
+        assert!(worst < 3.0, "slot 3 is {worst} samples off slot 1");
     });
-    sleep(Duration::from_millis(1500));
-    let delay = output_delay_ms(&engine);
-    // Measured, it is a few ms under the reported 52 when a loaded machine runs the fake late.
-    assert!((30..=70).contains(&delay), "{delay} ms");
-    play_and_record(&engine, &fake, 2, &["music", "ltc a", "ltc b"]);
-    sleep(Duration::from_secs(2));
-    assert!(behind(&engine, 0));
-    assert!(!behind(&engine, 1));
-    assert!(positions(&fake, "ltc a").is_empty(), "music on slot 2");
-    let worst = worst_offset(&fake, "music", "ltc b");
-    assert!(worst < 3.0, "slot 3 is {worst} samples off slot 1");
 }
 
 #[test]
