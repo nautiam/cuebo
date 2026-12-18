@@ -2857,6 +2857,7 @@ impl Control {
                     self.waiting_play = Some(seq);
                 } else {
                     self.sent_seq = seq;
+                    self.open_unheard();
                     self.turn_unheard(None, Some(true));
                     self.send(Command::Play { seq });
                 }
@@ -2864,11 +2865,13 @@ impl Control {
             Message::Pause(seq) => {
                 self.waiting_play = None;
                 self.sent_seq = seq;
+                self.open_unheard();
                 self.turn_unheard(None, Some(false));
                 self.send(Command::Pause { seq });
             }
             Message::Seek(seq, position, _) => {
                 self.sent_seq = seq;
+                self.open_unheard();
                 self.turn_unheard(Some(position), None);
                 self.seek_to(position);
                 let sent = self.commands_sent + self.backlog.len() as u64;
@@ -3795,6 +3798,10 @@ impl Control {
     /// Playing, with no pause the operator sent since: a pause the stall kept from the core is
     /// kept by stopping as before. A play waiting for its music counts.
     fn runs_on(&self) -> bool {
+        if self.stood_on_line(&self.link.shared.read()) {
+            let moving = self.unheard.is_some_and(|line| line.moving);
+            return moving || self.waiting_play.is_some();
+        }
         self.playing() && (self.plays_on || self.waiting_play.is_some())
     }
 
@@ -3989,6 +3996,37 @@ impl Control {
             }
         }
         Some(position.min(view.frames.1 - 1))
+    }
+
+    /// A core heard, then standing, never applies what is sent next: it is told on a line from
+    /// where it is heard. A line its core took everything on is out of date, once its run on is.
+    fn open_unheard(&mut self) {
+        let applied = self.link.shared.read();
+        let sent = self.commands_sent + self.backlog.len() as u64;
+        let now = Instant::now();
+        let line = self.unheard.filter(|line| line.loads == self.current);
+        if line.is_some_and(|line| applied.commands < sent || now < line.first)
+            || applied.loads != self.current
+        {
+            return;
+        }
+        let Some(Output::Device(device)) = &self.output else {
+            return;
+        };
+        let latency = device.health.latency().map_or(0, |(nanos, _)| nanos);
+        let lead = Duration::from_nanos(self.applied_delay_nanos + latency);
+        let Some(position) = self.heard_position(now) else {
+            return;
+        };
+        self.unheard = Some(Unheard {
+            loads: self.current,
+            at: now,
+            position,
+            moving: applied.snapshot.status == Status::Playing,
+            lead,
+            ran: None,
+            first: now,
+        });
     }
 
     /// A Pause, Play or Seek that a new core which stands never applies turns the line it
@@ -6379,6 +6417,17 @@ impl Control {
             self.reported_heard = Some(self.epoch + heard_at);
         }
         let mut state = self.state(view.as_deref(), applied, position);
+        // Standing on what was sent since, it is told where that would be heard.
+        if let Some(position) = self
+            .stood_on_line(&applied)
+            .then(|| self.unheard_at(Instant::now()))
+            .flatten()
+        {
+            state.position_samples = position;
+            let since = self.epoch.elapsed();
+            state.heard_at_unix_ms = unix_ms_at(since.as_nanos() as f64, since, SystemTime::now());
+            self.reported_heard = Some(Instant::now());
+        }
         self.hold_attach_floor(&mut state);
         self.send_state(state.clone(), true);
         *lock(&self.public.state) = state;

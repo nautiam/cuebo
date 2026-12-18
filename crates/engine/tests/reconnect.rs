@@ -1797,3 +1797,84 @@ fn an_ltc_slot_stays_open_when_a_standing_device_is_let_go() {
     sleep(Duration::from_millis(500));
     assert_eq!(fake.opens_of("B"), opened, "slot 2 was opened again");
 }
+
+/// Playing on "A", heard there for a while.
+fn playing_on_a(fake: &Arc<Fake>) -> Engine {
+    fake.plug("A", None)
+        .latency_ns
+        .store(20_000_000, Ordering::SeqCst);
+    let engine = start(fake);
+    engine.set_device(Some("A"));
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_until("play on A", || {
+        engine.state().status == Status::Playing && device(&engine).as_deref() == Some("A")
+    });
+    sleep(Duration::from_millis(500));
+    engine
+}
+
+#[test]
+fn a_play_sent_after_a_pause_to_a_device_that_stands_plays_on_once_it_is_lost() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let engine = playing_on_a(&fake);
+    engine.pause(3);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    sleep(Duration::from_millis(200));
+    fake.plug("A", None).mute.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(50));
+    engine.play(4);
+    wait_until("lost", || device(&engine).is_none());
+    let lost = engine.state().position_samples;
+    wait_until("plays on", || {
+        let state = engine.state();
+        state.status == Status::Playing && state.position_samples > lost + i64::from(RATE) / 2
+    });
+}
+
+#[test]
+fn a_pause_sent_to_a_device_that_stands_stops_the_playhead_where_it_was_sent() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let engine = playing_on_a(&fake);
+    paused_while_it_stands(&fake, &engine);
+}
+
+/// Its clock runs fast: a line from the Pause and Play it took, seconds before, is behind it.
+#[test]
+fn a_pause_and_play_the_device_took_long_before_it_stands_are_not_played_again() {
+    let fake = Fake::new(&[("A", None, true)]);
+    fake.plug("A", None).fast_permille.store(50, Ordering::SeqCst);
+    let engine = playing_on_a(&fake);
+    engine.pause(3);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    engine.play(4);
+    wait_until("played", || engine.state().status == Status::Playing);
+    sleep(Duration::from_secs(3));
+    paused_while_it_stands(&fake, &engine);
+}
+
+/// "A" stands, then a Pause is sent: the playhead stops there, and is held there once lost.
+fn paused_while_it_stands(fake: &Arc<Fake>, engine: &Engine) {
+    fake.plug("A", None).mute.store(true, Ordering::SeqCst);
+    let seq = engine.state().seq + 1;
+    let sent = engine.state().position_samples;
+    engine.pause(seq);
+    let (mut last, mut lost, began) = (sent, None::<Instant>, Instant::now());
+    while lost.is_none_or(|lost| lost.elapsed() < Duration::from_millis(500)) {
+        assert!(began.elapsed() < PATIENCE, "never lost");
+        let at = engine.state().position_samples;
+        assert!(
+            at <= sent + i64::from(RATE) / 10,
+            "ran {} ms past the Pause",
+            (at - sent) * 1_000 / i64::from(RATE)
+        );
+        assert!(at >= last - i64::from(RATE) / 20, "went back: {at} after {last}");
+        last = at;
+        if lost.is_none() && device(engine).is_none() {
+            lost = Some(Instant::now());
+        }
+        sleep(Duration::from_millis(5));
+    }
+    // Lost while it does not run on, it is held there.
+    assert_ne!(engine.state().status, Status::Playing);
+}
