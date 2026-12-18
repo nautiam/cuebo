@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { Cue, CueType } from "../backend/port";
 import { fadeFrames } from "../document/cueQueries";
 import { sampleAtFrame } from "../timecode/timecode";
-import { frameDelta, markers, rangeBetween } from "./cueGeometry";
+import { frameDelta, type Marker, markers, pinAt, rangeBetween } from "./cueGeometry";
 import { type View, xAtSample } from "./geometry";
 
 const types: CueType[] = [
@@ -118,4 +118,33 @@ test("markers does not search the cues once for every fade-to-next cue", () => {
     Array.prototype.find = original;
   }
   expect(searches).toBeLessThan(10);
+});
+
+function pin(id: string, x: number, selected = false): Marker {
+  return { cue: cue(id, 0), x, fadeWidthPx: 0, color: "#F2B33D", selected, locked: false };
+}
+
+test("a pin is hit across its 11 px strip, from 5 px before its line to 6 px after", () => {
+  const pins = [pin("a", 100)];
+  expect(pinAt(pins, 95)?.cue.id).toBe("a");
+  expect(pinAt(pins, 100)?.cue.id).toBe("a");
+  expect(pinAt(pins, 105.9)?.cue.id).toBe("a");
+  expect(pinAt(pins, 94.9)).toBeNull();
+  expect(pinAt(pins, 106)).toBeNull();
+  expect(pinAt([], 100)).toBeNull();
+});
+
+test("of pins on the same spot, the one drawn on top is hit: the selected, else the later", () => {
+  expect(pinAt([pin("a", 100), pin("b", 103)], 101)?.cue.id).toBe("b");
+  expect(pinAt([pin("a", 100, true), pin("b", 103)], 101)?.cue.id).toBe("a");
+  expect(pinAt([pin("a", 100), pin("b", 103), pin("c", 104)], 99)?.cue.id).toBe("c");
+  expect(pinAt([pin("a", 100), pin("b", 103, true), pin("c", 104, true)], 99)?.cue.id).toBe("c");
+});
+
+test("a pin among thousands is found where it is drawn", () => {
+  const pins = Array.from({ length: 3000 }, (_, i) => pin(`p${i}`, i * 20));
+  expect(pinAt(pins, 20 * 1234 + 3)?.cue.id).toBe("p1234");
+  expect(pinAt(pins, 20 * 1234 + 10)).toBeNull();
+  expect(pinAt(pins, 20 * 2999 - 5)?.cue.id).toBe("p2999");
+  expect(pinAt(pins, -5)?.cue.id).toBe("p0");
 });

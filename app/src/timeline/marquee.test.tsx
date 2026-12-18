@@ -165,9 +165,9 @@ test("a drag shorter than the threshold is a click: it seeks and draws no box", 
 });
 
 test("a drag that starts on a pin moves the cue and draws no box", async () => {
-  await showThree();
-  const pin = document.querySelector<HTMLElement>('[data-cue-id="b"]') as HTMLElement;
-  fireEvent.pointerDown(pin, { button: 0, clientX: 400, clientY: 100 });
+  const { wave } = await showThree();
+  // b's pin is at 400 px.
+  fireEvent.pointerDown(wave, { button: 0, clientX: 400, clientY: 100 });
   fireEvent.pointerMove(window, { clientX: 490, clientY: 150 });
   expect(box()).toBeNull();
   fireEvent.pointerUp(window, { clientX: 490, clientY: 150 });
