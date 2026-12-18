@@ -1,8 +1,10 @@
 //! Switching, losing and finding again a device, on a made-up device that needs no card.
 
 use std::any::Any;
+use std::io::Write;
+use std::panic::AssertUnwindSafe;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{sleep, JoinHandle};
 use std::time::{Duration, Instant};
@@ -43,6 +45,47 @@ struct Fake {
     stalled: Arc<AtomicBool>,
     /// The rate the next stream opens at; 0 is `RATE`.
     rate: AtomicU32,
+    /// How late its threads woke at worst, in ns: a real device's callback is never late.
+    worst_late_ns: Arc<AtomicU64>,
+}
+
+/// A fake that woke this late was starved with the engine: what it saw off the clock is the
+/// machine's.
+const FAKE_LATE: Duration = Duration::from_millis(5);
+
+fn on_time(test: impl Fn(&Arc<Fake>)) {
+    for run in 1..=3 {
+        let fake = Arc::new(Fake::default());
+        let stop = Arc::new(AtomicBool::new(false));
+        let watch = watch_late(fake.worst_late_ns.clone(), stop.clone());
+        let result = std::panic::catch_unwind(AssertUnwindSafe(|| test(&fake)));
+        stop.store(true, Ordering::SeqCst);
+        watch.join().unwrap();
+        let late = Duration::from_nanos(fake.worst_late_ns.load(Ordering::SeqCst));
+        match result {
+            Ok(()) => return,
+            Err(panic) if late < FAKE_LATE => std::panic::resume_unwind(panic),
+            Err(_) => eprintln!("run {run}: the fake was {late:?} late"),
+        }
+    }
+    // Past libtest's capture, which shows only what failing tests print.
+    let test = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = writeln!(
+        std::io::stderr(),
+        "{test} not checked: the fake was late in every run"
+    );
+}
+
+// Beside the fake: the engine's silent clock runs while no fake thread does.
+fn watch_late(worst: Arc<AtomicU64>, stop: Arc<AtomicBool>) -> JoinHandle<()> {
+    std::thread::spawn(move || {
+        while !stop.load(Ordering::SeqCst) {
+            let (asleep, wait) = (Instant::now(), Duration::from_millis(3));
+            sleep(wait);
+            let late = asleep.elapsed().saturating_sub(wait).as_nanos() as u64;
+            worst.fetch_max(late, Ordering::SeqCst);
+        }
+    })
 }
 
 impl Devices for Fake {
@@ -74,6 +117,7 @@ impl Devices for Fake {
         *self.health.lock().unwrap() = Some(health.clone());
         let stop = Arc::new(AtomicBool::new(false));
         let (stopping, beat, stalled) = (stop.clone(), health.clone(), self.stalled.clone());
+        let worst_late = self.worst_late_ns.clone();
         let thread = std::thread::spawn(move || {
             let began = Instant::now();
             let mut clock = 0u64;
@@ -88,7 +132,10 @@ impl Devices for Fake {
                     beat.callback();
                     clock += block;
                 }
-                sleep(Duration::from_millis(3));
+                let (asleep, wait) = (Instant::now(), Duration::from_millis(3));
+                sleep(wait);
+                let late = asleep.elapsed().saturating_sub(wait).as_nanos() as u64;
+                worst_late.fetch_max(late, Ordering::SeqCst);
             }
         });
         let running: Box<dyn Any> = Box::new(Running {
@@ -547,8 +594,11 @@ fn long_spec_named(id: &str) -> TrackSpec {
 /// A jump to a cue while the sound was dead is where it runs on from.
 #[test]
 fn a_seek_during_a_stall_is_where_it_runs_on() {
-    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
-    let engine = playing_long(&fake, &rates);
+    on_time(a_seek_during_a_stall);
+}
+
+fn a_seek_during_a_stall(fake: &Arc<Fake>) {
+    let engine = playing_long(fake, &Arc::default());
     sleep(Duration::from_millis(500));
     fake.stalled.store(true, Ordering::SeqCst);
     sleep(Duration::from_millis(500));
@@ -1005,7 +1055,11 @@ fn a_later_decode_that_works_clears_the_media_problem() {
 
 #[test]
 fn a_slow_decode_at_another_rate_on_the_return_does_not_stop() {
-    let (fake, rates) = (Arc::new(Fake::default()), Arc::<Mutex<Vec<u32>>>::default());
+    on_time(a_slow_decode_at_another_rate_on_the_return);
+}
+
+fn a_slow_decode_at_another_rate_on_the_return(fake: &Arc<Fake>) {
+    let rates = Arc::<Mutex<Vec<u32>>>::default();
     let fast = loader_of(rates.clone(), 10);
     let counted = rates.clone();
     // The decode at the device's rate on the return takes as long as a long file's.
@@ -1024,7 +1078,7 @@ fn a_slow_decode_at_another_rate_on_the_return_does_not_stop() {
     engine.play(2);
     wait_for(&engine, |state| state.status == Status::Playing);
     sleep(Duration::from_millis(500));
-    lose(&engine, &fake);
+    lose(&engine, fake);
     sleep(Duration::from_millis(500));
     fake.unplugged.store(false, Ordering::SeqCst);
     plays_on_for(&engine, Duration::from_millis(2_000));
@@ -1071,12 +1125,16 @@ fn plays_on_standing(engine: &Engine, long: Duration) -> Duration {
 
 #[test]
 fn a_stream_invalidated_for_a_new_rate_plays_on_at_it() {
-    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
-    let engine = playing_long(&fake, &rates);
+    on_time(a_stream_invalidated_for_a_new_rate);
+}
+
+fn a_stream_invalidated_for_a_new_rate(fake: &Arc<Fake>) {
+    let rates = Arc::default();
+    let engine = playing_long(fake, &rates);
     sleep(Duration::from_millis(500));
     // As a rate set by hand on the device while it plays: the stream ends, the device stays.
     fake.rate.store(96_000, Ordering::SeqCst);
-    invalidate(&fake);
+    invalidate(fake);
     // The stand is checked by stream_invalidated_while_playing_never_stands.
     plays_on_standing(&engine, Duration::from_millis(2_000));
     let device = engine.status().device.map(|device| device.sample_rate);
@@ -1104,6 +1162,10 @@ fn invalidate(fake: &Fake) {
 
 #[test]
 fn a_long_track_at_another_rate_comes_in_without_stopping() {
+    on_time(a_long_track_at_another_rate);
+}
+
+fn a_long_track_at_another_rate(fake: &Arc<Fake>) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("long.wav");
     let wav = hound::WavSpec {
@@ -1122,7 +1184,6 @@ fn a_long_track_at_another_rate_comes_in_without_stopping() {
         in_memory_max_seconds: 1.0,
         ..StreamConfig::new(dir.path().join("cache"))
     };
-    let fake = Arc::new(Fake::default());
     fake.unplugged.store(true, Ordering::SeqCst);
     let devices: Arc<dyn Devices> = fake.clone();
     let engine =

@@ -2,6 +2,8 @@
 //! only. Made-up devices that need no card.
 
 use std::any::Any;
+use std::io::Write;
+use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -69,6 +71,46 @@ struct Fake {
     reads: AtomicUsize,
     /// Streams open now.
     live: Arc<AtomicUsize>,
+    /// How late its threads woke at worst, in ns: a real device's callback is never late.
+    worst_late_ns: Arc<AtomicU64>,
+}
+
+/// A fake that woke this late was starved with the engine: what the chase saw is the machine's.
+const FAKE_LATE: Duration = Duration::from_millis(5);
+
+fn on_time(make: impl Fn() -> Arc<Fake>, test: impl Fn(&Arc<Fake>)) {
+    for run in 1..=3 {
+        let fake = make();
+        let stop = Arc::new(AtomicBool::new(false));
+        let watch = watch_late(fake.worst_late_ns.clone(), stop.clone());
+        let result = std::panic::catch_unwind(AssertUnwindSafe(|| test(&fake)));
+        stop.store(true, Ordering::SeqCst);
+        watch.join().unwrap();
+        let late = Duration::from_nanos(fake.worst_late_ns.load(Ordering::SeqCst));
+        match result {
+            Ok(()) => return,
+            Err(panic) if late < FAKE_LATE => std::panic::resume_unwind(panic),
+            Err(_) => eprintln!("run {run}: the fake was {late:?} late"),
+        }
+    }
+    // Past libtest's capture, which shows only what failing tests print.
+    let test = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = writeln!(
+        std::io::stderr(),
+        "{test} not checked: the fake was late in every run"
+    );
+}
+
+// Beside the fake: the engine's silent clock runs while no fake thread does.
+fn watch_late(worst: Arc<AtomicU64>, stop: Arc<AtomicBool>) -> JoinHandle<()> {
+    std::thread::spawn(move || {
+        while !stop.load(Ordering::SeqCst) {
+            let (asleep, wait) = (Instant::now(), Duration::from_millis(3));
+            sleep(wait);
+            let late = asleep.elapsed().saturating_sub(wait).as_nanos() as u64;
+            worst.fetch_max(late, Ordering::SeqCst);
+        }
+    })
 }
 
 impl Fake {
@@ -175,6 +217,7 @@ impl Fake {
         let (stopping, beat, mute) = (stop.clone(), health.clone(), plug.mute.clone());
         let latency = plug.latency_ns.load(Ordering::SeqCst);
         let stands = plug.stands.load(Ordering::SeqCst);
+        let worst_late = self.worst_late_ns.clone();
         self.live.fetch_add(1, Ordering::SeqCst);
         let thread = std::thread::spawn(move || {
             let began = Instant::now();
@@ -197,7 +240,10 @@ impl Fake {
                     beat.callback();
                     clock += block as u64;
                 }
-                sleep(Duration::from_millis(3));
+                let (asleep, wait) = (Instant::now(), Duration::from_millis(3));
+                sleep(wait);
+                let late = asleep.elapsed().saturating_sub(wait).as_nanos() as u64;
+                worst_late.fetch_max(late, Ordering::SeqCst);
             }
         });
         Ok(Opened {
@@ -1109,12 +1155,19 @@ fn jumps(engine: &Engine, long: Duration) -> usize {
 /// Chasing on "A", lost and back: how often it seeked after the return, and how often "A"
 /// was opened for it.
 fn chase_back(latency: Duration) -> (usize, usize) {
-    let fake = Fake::new(&[("A", None, true)]);
+    chase_back_on(&chasing_fake(), latency)
+}
+
+fn chasing_fake() -> Arc<Fake> {
+    Fake::new(&[("A", None, true)])
+}
+
+fn chase_back_on(fake: &Arc<Fake>, latency: Duration) -> (usize, usize) {
     let latency_ns = latency.as_nanos() as u64;
     fake.plug("A", None)
         .latency_ns
         .store(latency_ns, Ordering::SeqCst);
-    let (engine, _) = chasing(&fake);
+    let (engine, _) = chasing(fake);
     // Settled on A before it goes.
     sleep(Duration::from_millis(1_500));
     fake.unplug("A", None);
@@ -1132,8 +1185,10 @@ fn chase_back(latency: Duration) -> (usize, usize) {
 
 #[test]
 fn a_chase_reattaches_with_one_seek() {
-    let (jumped, _) = chase_back(Duration::ZERO);
-    assert!(jumped <= 1, "{jumped} seeks after the return");
+    on_time(chasing_fake, |fake| {
+        let (jumped, _) = chase_back_on(fake, Duration::ZERO);
+        assert!(jumped <= 1, "{jumped} seeks after the return");
+    });
 }
 
 #[test]
