@@ -123,7 +123,9 @@ Menu dự án (nút **⋯** phía trên danh sách track) có:
 | **Xuất file âm thanh: chỉ LTC…**, **Xuất file âm thanh: LTC bên trái…**, **Xuất file âm thanh: LTC bên phải…** | | Xem [Xuất file âm thanh có LTC](#xuất-file-âm-thanh-có-ltc). |
 | **Đóng dự án** | | Quay về màn hình khởi động. |
 
-Trong Show Mode, **Sửa mọi track…**, **Nhập cue…** và **Nạp template…** bị tắt.
+Trong Show Mode, **Sửa mọi track…**, **Nhập cue…** và **Nạp template…** bị tắt. Khi track
+đang chọn không có nhạc để phát, ba mục **Xuất file âm thanh** bị tắt, kèm dòng
+*Xuất file âm thanh cần một track có nhạc để phát.* bên dưới.
 
 Nếu còn thay đổi chưa lưu khi bạn tạo, mở hay đóng dự án, hoặc đóng cửa sổ, Cuebo hỏi
 **Lưu thay đổi của …?** với ba nút **Lưu**, **Không lưu** và **Hủy**.
@@ -251,7 +253,8 @@ Hộp thoại cảnh báo khi:
   file.
 - frame rate **không được hỗ trợ** (23.976, hoặc 29.97 không drop-frame): *… fps không phải
   frame rate Cuebo có*. Khi đó Cuebo không đổi frame rate hay offset, chỉ cho tách kênh khỏi
-  nhạc.
+  nhạc. Nếu bỏ tích **Tắt kênh LTC khỏi nhạc và dạng sóng**, hộp ghi thêm
+  *Khi giữ kênh LTC, Áp dụng không đổi gì ở file này.*
 - **mọi kênh đều là LTC**: nhạc sẽ im.
 
 Cuebo không phát lại LTC có trong file. LTC, MIDI Timecode và Art-Net mà nó gửi được tạo từ
@@ -264,7 +267,7 @@ trở lại làm nhạc, bấm **Dùng lại kênh này làm nhạc**.
 |---|---|
 | Dời kim phát | Bấm vào dạng sóng. Kim phát rơi vào khung gần nhất. Kéo dọc thước timecode để tua. |
 | Cuộn ngang | Lăn con lăn chuột, hoặc vuốt ngang trên bàn di. |
-| Zoom | Giữ Alt (Option trên Mac) rồi lăn con lăn, hoặc chụm hai ngón. Điểm dưới con trỏ đứng yên. |
+| Zoom | Giữ Alt (Option trên Mac) hoặc Ctrl (Control trên Mac, không phải Cmd) rồi lăn con lăn, hoặc chụm hai ngón. Điểm dưới con trỏ đứng yên. |
 | Xem trọn track | Bấm đúp vào thước timecode. |
 
 Dải nằm dưới dạng sóng là cả track. Cái khung trên dải là phần bạn đang thấy ở trên: kéo
@@ -284,7 +287,9 @@ Bấm Phát thì track đang chọn được phát qua thiết bị âm thanh ch
 [Cài đặt > Đầu ra âm thanh](#đầu-ra-âm-thanh), và timecode được gửi ra các đường ra đang
 bật; xem [Âm thanh và timecode ra](#âm-thanh-và-timecode-ra). Không có thiết bị âm thanh
 thì kim phát và timecode vẫn chạy, trong im lặng, và thanh dưới cùng ghi
-*Không có thiết bị âm thanh: đang phát im lặng*.
+*Không có thiết bị âm thanh: đang phát im lặng*. Cũng ở chỗ đó, thanh dưới báo khi thiết bị
+đã ngắt hay không mở được (xem [Khi thiết bị âm thanh mất](#khi-thiết-bị-âm-thanh-mất)),
+khi nhạc đang được chuẩn bị, và khi file, cache hay timecode vào có trục trặc.
 
 | Nút | Phím tắt | Tác dụng |
 |---|---|---|
@@ -394,7 +399,9 @@ Ctrl+Shift+, (Cmd+Shift+, trên Mac) mở Cài đặt ở đúng mục này.
   **Nhạc Track mono** hoặc **LTC**. Các dòng này chỉ có khi đang dùng một thiết bị, và
   Cuebo nhớ chúng cho từng thiết bị. Thiết bị một kênh bắt đầu với **Nhạc Track mono**;
   thiết bị từ hai kênh trở lên bắt đầu với **Nhạc Track kênh trái** ở kênh 1,
-  **Nhạc Track kênh phải** ở kênh 2 và **Tắt** ở các kênh còn lại.
+  **Nhạc Track kênh phải** ở kênh 2 và **Tắt** ở các kênh còn lại. Cuebo dùng tối đa 64
+  kênh: với thiết bị có nhiều hơn, trang ghi *Các kênh sau kênh 64 không dùng được.* Kênh
+  nào định tuyến đã lưu không có thì hiện **Tắt**.
 - **Đặt lại mặc định** trả về **Mặc định của hệ điều hành**, trả các kênh của thiết bị đang
   dùng về mặc định (các kênh của thiết bị khác giữ nguyên) và đặt âm lượng nhạc về 0 dB.
 
@@ -713,7 +720,8 @@ ra, hoặc các khe ở trên cho LTC ra card thứ hai hay thứ ba.
 
 Thanh trượt đổi tiếng ngay trong lúc bạn kéo, và giá trị được lưu khi bạn thả tay. Ở bản
 dựng không có lõi phát âm thanh, như khi giao diện chạy trong trình duyệt, thanh dưới ghi
-*Bản dựng này chưa có lõi phát âm thanh* và bốn điều khiển này bị tắt.
+*Bản dựng này chưa có lõi phát âm thanh* và bốn điều khiển này bị tắt. Khi cửa sổ hẹp hơn
+1200 px, số dB của **OUT** và **LTC** (và chữ *Tắt*) bị ẩn.
 
 ### Đồng hồ mức
 
@@ -876,10 +884,13 @@ hụt.
     một cổng MIDI tên `Cuebo` để các phần mềm khác trên cùng máy nghe. Windows không có cổng
     MIDI ảo: hãy cài loopMIDI, tạo một cổng trong đó, rồi chọn cổng đó ở đây. Với một
     MIDI interface hay cổng MIDI vào của bàn điều khiển, chọn thẳng cổng của nó. **Làm mới**
-    đọc lại danh sách cổng.
+    đọc lại danh sách cổng. Cổng đã lưu mà không còn trong danh sách vẫn nằm đó, ghi
+    *tên (chưa kết nối)*.
 - **Art-Net:**
   - **Gửi Art-Net timecode** để bật.
-  - **Giao diện mạng:** **Tự chọn**, hoặc giao diện để gửi đi, ghi dạng *tên (địa chỉ)*.
+  - **Giao diện mạng:** **Tự chọn**, hoặc giao diện để gửi đi, ghi dạng *tên (địa chỉ)*. Ô
+    này có nút **Làm mới** riêng để đọc lại danh sách, và giao diện đã lưu mà không còn trong
+    danh sách vẫn nằm đó, ghi *tên (chưa kết nối)*.
   - **Broadcast** gửi cho mọi máy trong mạng; **Một địa chỉ** gửi cho một máy, có địa chỉ
     IPv4 ghi vào ô **Địa chỉ IP** (ví dụ `192.168.1.50`). Địa chỉ không phải IPv4 thì ô
     báo lỗi và không được lưu.
@@ -994,6 +1005,10 @@ Lần bấm Phát hay Tạm dừng kế tiếp dùng như thường, nên bấm 
 chạy theo lại thì chọn **Chase**. Thanh dưới cùng ghi
 **Đang chạy theo** trong lúc chạy theo. Chase tắt [vòng lặp A–B](#vòng-lặp-ab), và sau đó
 vòng lặp vẫn tắt.
+
+Nếu thiết bị của khe 1 mất trong lúc chạy theo, chạy theo vẫn tiếp tục như khi đang phát (xem
+[Khi thiết bị âm thanh mất](#khi-thiết-bị-âm-thanh-mất)): kim phát, timecode ra, các cue và
+OSC chạy tiếp, chỉ nhạc im. Khi thiết bị trở lại, nhạc vào tại kim phát với fade-in 5 ms.
 
 Timecode Cuebo gửi ra (LTC, MTC, Art-Net) vẫn được tạo từ vị trí của chính Cuebo, nên bàn ở
 phía sau thấy đồng hồ đều ngay cả khi nguồn rung. Nhờ vậy Cuebo làm cầu nối: LTC vào từ bàn
@@ -1169,7 +1184,7 @@ riêng đang trống thì gửi thông điệp của loại. Ô hiện nó mờ.
 - **Nghe trên**: lúc đầu là **Chỉ máy này**, hoặc một giao diện mạng. Chọn giao diện mạng để
   máy khác gửi tới được.
 - **Cổng nghe**: lúc đầu 8000. Nếu chương trình khác đang giữ, nhóm này báo *Cổng 8000 đang
-  bận*.
+  bận*. Nếu giao diện chọn ở **Nghe trên** không còn, nhóm báo *Không có giao diện mạng này*.
 - **Máy được phép gửi**: các địa chỉ IPv4, cách nhau bằng dấu phẩy. Để trống là mọi máy tới
   được giao diện đã chọn ở trên.
 - Nhóm này hiện *Tắt*, *Đang nghe* hay *Lỗi*, số lệnh đã nhận và đã bỏ, và lệnh cuối.
@@ -1298,10 +1313,11 @@ Các thông điệp trạng thái có cả [vòng lặp A–B](#vòng-lặp-ab) 
 
 ### Show Mode và OSC
 
-Trong Show Mode, ô OSC và COMMAND không sửa được, và các đích, giao diện, cổng và **Máy được
-phép gửi** của Cài đặt > OSC bị khóa, cùng với **Gửi OSC**, **Gửi trạng thái** và **Nghe
-lệnh**. Thông điệp của các cue vẫn đi, **Tắt OSC** vẫn dùng được, và các lệnh gửi tới cũng
-vậy, kể cả âm lượng, nhãn và lưu, trừ `/cuebo/abloop` và `/cuebo/abloop/set`, bị bỏ qua.
+Trong Show Mode, ô OSC và COMMAND không sửa được, và các đích, giao diện, cổng và
+**Máy được phép gửi** của Cài đặt > OSC bị khóa, cùng với **Gửi OSC**, **Gửi trạng thái** và
+**Nghe lệnh**; thật ra cả mục bị khóa, kể cả **Thêm đích**, **Xóa** và **Đặt lại mặc định**.
+Thông điệp của các cue vẫn đi, **Tắt OSC** vẫn dùng được, và các lệnh gửi tới cũng vậy, kể
+cả âm lượng, nhãn và lưu, trừ `/cuebo/abloop` và `/cuebo/abloop/set`, bị bỏ qua.
 
 ### Khi mở một dự án
 

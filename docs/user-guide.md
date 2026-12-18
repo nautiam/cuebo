@@ -121,7 +121,9 @@ The project menu (**⋯** at the top of the track list) has:
 | **Export Audio File: LTC only…**, **Export Audio File: LTC left…**, **Export Audio File: LTC right…** | | See [Exporting an audio file with LTC](#exporting-an-audio-file-with-ltc). |
 | **Close Project** | | Goes back to the start screen. |
 
-In Show Mode, **Edit All Tracks…**, **Import Cues…** and **Load Template…** are off.
+In Show Mode, **Edit All Tracks…**, **Import Cues…** and **Load Template…** are off. When the
+selected track has no music to play, the three **Export Audio File** items are off, with the
+line *Export Audio File needs a track with music to play.* under them.
 
 If there are unsaved changes when you start, open or close a project, or close the
 window, Cuebo asks **Save changes to …?** with **Save**, **Don't Save** and **Cancel**.
@@ -253,7 +255,9 @@ The dialog warns when:
   against the file's.
 - the frame rate is **not supported** (23.976, or 29.97 without drop-frame): *… fps is not a
   frame rate Cuebo offers*. Cuebo then changes neither the frame rate nor the offset, and
-  only sets the channel aside.
+  only sets the channel aside. With **Take the LTC channel out of the music and the
+  waveform** unticked, the dialog adds *With the LTC channel kept, Apply changes nothing for
+  this file.*
 - **every channel is LTC**: the music will be silent.
 
 Cuebo does not play the LTC that is in the file. The LTC, MIDI Timecode and Art-Net it
@@ -267,7 +271,7 @@ again**.
 |---|---|
 | Move the playhead | Click the waveform. The playhead lands on the nearest frame. Drag along the ruler to scrub. |
 | Scroll sideways | Turn the mouse wheel, or swipe sideways on a trackpad. |
-| Zoom | Hold Alt (Option on a Mac) and turn the wheel, or pinch. The point under the pointer stays put. |
+| Zoom | Hold Alt (Option on a Mac) or Ctrl (Control on a Mac, not Cmd) and turn the wheel, or pinch. The point under the pointer stays put. |
 | Fit the whole track | Double-click the ruler. |
 
 The strip under the waveform is the whole track. The box on it is the part you see
@@ -287,7 +291,10 @@ Play plays the selected track through the audio device chosen in
 [Settings > Audio Output](#audio-output), and sends timecode on the outputs that are on;
 see [Sound and timecode out](#sound-and-timecode-out). Without an audio device the
 playhead and the timecode still run, in silence, and the bottom bar says
-*No audio device: playing silently*.
+*No audio device: playing silently*. The same place on the bar also says when a device is
+disconnected or cannot be opened (see
+[When an audio device goes away](#when-an-audio-device-goes-away)), when the music is being
+prepared, and when a file, the cache or timecode in has a problem.
 
 | Control | Shortcut | What it does |
 |---|---|---|
@@ -403,7 +410,9 @@ Ctrl+Shift+, (Cmd+Shift+, on a Mac) opens Settings on this section.
   **Track Audio Mono** or **LTC**. The rows are there only while a device is in use, and
   Cuebo remembers them for each device. A device with one channel starts with
   **Track Audio Mono**; a device with two or more starts with **Track Audio Left** on
-  channel 1, **Track Audio Right** on channel 2 and the rest on **Mute**.
+  channel 1, **Track Audio Right** on channel 2 and the rest on **Mute**. At most 64
+  channels are offered: on a device with more, the page says *Channels after 64 cannot be
+  used.* A channel the saved routing does not cover shows **Mute**.
 - **Restore Defaults** goes back to **System default**, puts back the default channels of
   the device in use (the channels of other devices are kept) and sets the music volume to
   0 dB.
@@ -750,7 +759,8 @@ At the right of the bottom bar:
 
 The sliders change the sound as you drag them, and the value is saved when you let go.
 In a build without the audio engine, such as the interface running in a browser, the bar
-says *No audio engine in this build* and the four controls are off.
+says *No audio engine in this build* and the four controls are off. In a window narrower
+than 1200 px, the dB values of **OUT** and **LTC** (and *Off*) are hidden.
 
 ### Level meters
 
@@ -925,11 +935,13 @@ no gap.
     makes a MIDI port named `Cuebo` that other programs on the same computer can listen to.
     Windows has no virtual MIDI ports: install loopMIDI, make a port in it, and choose that
     port here. For a MIDI interface or a console's MIDI input, choose its port directly.
-    **Refresh** reads the list of ports again.
+    **Refresh** reads the list of ports again. A saved port that is no longer listed stays
+    in the list as *name (not connected)*.
 - **Art-Net:**
   - **Send Art-Net timecode** turns it on.
   - **Network interface:** **Automatic**, or the interface to send from, shown as
-    *name (address)*.
+    *name (address)*. Its own **Refresh** reads the list again, and a saved interface that
+    is no longer listed stays in the list as *name (not connected)*.
   - **Broadcast** sends to every machine on the network; **One address** sends to one
     machine, whose IPv4 address goes in **IP address** (for example `192.168.1.50`). An
     address that is not IPv4 is marked and not saved.
@@ -1055,6 +1067,11 @@ was: if the music was playing it plays on, from Cuebo's own clock. The next pres
 or Pause works as usual, so press it once more to stop the music. Choose **Chase** to chase
 again. The bottom bar says **Chasing** while it follows. A chase
 turns the [A–B loop](#ab-loop) off, and it stays off afterwards.
+
+If the device of slot 1 goes away while chasing, the chase goes on as playing does (see
+[When an audio device goes away](#when-an-audio-device-goes-away)): the playhead, the
+timecode out, the cues and OSC run on, and only the music is silent. When the device is
+back, the music comes in at the playhead with a fade-in of 5 ms.
 
 The timecode Cuebo sends out (LTC, MTC, Art-Net) goes on being made from Cuebo's own
 position, so a console downstream sees a steady clock even when the source wobbles. This
@@ -1237,7 +1254,8 @@ type that does not read is red there too.
 - **Listen on**: **This computer only** at first, or a network interface. Choose a network
   interface to be heard from other computers.
 - **Listening port**: 8000 at first. If another program has it, the group says *Port 8000 is
-  in use*.
+  in use*. If the interface chosen in **Listen on** is gone, it says *The network interface
+  is not there*.
 - **Allowed senders**: IPv4 addresses, separated by commas. Empty means every computer that
   can reach the interface chosen above.
 - The group shows *Off*, *Listening* or *Failed*, how many commands came in and were dropped,
@@ -1370,11 +1388,12 @@ The status messages include what the [A–B loop](#ab-loop) of the loaded track 
 
 ### Show Mode and OSC
 
-In Show Mode the cells OSC and COMMAND cannot be edited, and the destinations, the interface,
-the port and the **Allowed senders** of Settings > OSC are locked, with **Send OSC**, **Send
-status** and **Listen for commands**. The messages of the cues still go, **Mute OSC** still
-works, and so do the commands that come in, volume, label and save included, all but
-`/cuebo/abloop` and `/cuebo/abloop/set`, which are ignored.
+In Show Mode the cells OSC and COMMAND cannot be edited, and the destinations, the
+interface, the port and the **Allowed senders** of Settings > OSC are locked, with
+**Send OSC**, **Send status** and **Listen for commands**; in fact the whole section is
+locked, **Add destination**, **Remove** and **Restore Defaults** included. The messages of
+the cues still go, **Mute OSC** still works, and so do the commands that come in, volume,
+label and save included, all but `/cuebo/abloop` and `/cuebo/abloop/set`, which are ignored.
 
 ### When you open a project
 
