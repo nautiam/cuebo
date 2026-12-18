@@ -147,6 +147,10 @@ pnpm --dir app exec biome check --write .
   tests and by the interface tests. `fixtures/audio/` has short files in each format.
 - **Both languages.** A test fails when `en.json` and `vi.json` do not have exactly the
   same keys.
+- **The guides' words.** A name in **bold** in a user guide or README must be a label of
+  the interface, as `en.json` or `vi.json` writes it (`guideLabels.test.ts`); the few bold
+  words that are not are listed in that test. Vietnamese text keeps to the spellings of
+  [the glossary](vi/thuat-ngu.md) (`viTerms.test.ts`).
 
 Nothing yet tests the built app through a real window. Before a release, the app has
 to be operated by hand on each system.
