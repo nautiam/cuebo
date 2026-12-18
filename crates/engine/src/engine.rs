@@ -3467,7 +3467,7 @@ impl Control {
             Err(error) => {
                 self.media_problem = Some(Problem::Media(MediaProblem::from(&error)));
                 self.publish_status();
-                self.refuse_waiting_play();
+                self.answer_failed_load();
                 return;
             }
         };
@@ -3478,13 +3478,13 @@ impl Control {
             media: media.clone(),
         });
         let Some(spec_rate) = self.spec.as_ref().map(|spec| spec.sample_rate) else {
-            self.refuse_waiting_play();
+            self.answer_failed_load();
             return;
         };
         if info.sample_rate != spec_rate {
             self.media_problem = Some(rate_problem(info.sample_rate, spec_rate));
             self.publish_status();
-            self.refuse_waiting_play();
+            self.answer_failed_load();
             return;
         }
         let waiting = self.waiting_play.take();
@@ -3501,9 +3501,8 @@ impl Control {
         }
     }
 
-    /// The music will not come: the app hears its play answered, stopped where it stands.
-    /// Also when the chase took the play over, which left only `sent_seq` to answer.
-    fn refuse_waiting_play(&mut self) {
+    /// The chase may have taken the play over, which leaves only `sent_seq` to answer it.
+    fn answer_failed_load(&mut self) {
         if let Some(seq) = self.waiting_play.take() {
             self.sent_seq = self.sent_seq.max(seq);
         }
