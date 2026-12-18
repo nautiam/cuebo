@@ -742,7 +742,8 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   slot 1 has lost it; before, the music of slot 1 did not come back until the LTC slot was
   changed. This does not yet hold when slot 1 is on **System default**.
 - When the device of slot 1 is lost and comes back at once while playing, the LTC of slots 2
-  and 3 goes on without a gap; before, it could drop up to three frames.
+  and 3 goes on, losing at most one frame just where slot 1 comes back; before, it could drop
+  up to three frames.
 - A Pause pressed just as slot 1 takes a device that plays one block and then stands still
   now shows as paused at once, a Play after it is shown too, and when the device is then
   counted as lost the playhead stays where it was; before, it went back about half a second.
