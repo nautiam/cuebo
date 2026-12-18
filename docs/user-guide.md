@@ -35,6 +35,20 @@ hardware. What comes next is in the [roadmap](roadmap.md).
 Getting a build, and getting past the unsigned-software warning on Windows and macOS,
 is in the [README](../README.md#try-it).
 
+### What the system asks the first time
+
+The first time Cuebo uses some parts of the computer, the system asks you. Say yes to
+what you use; each can be changed later.
+
+| When | Who asks | If you said no |
+|---|---|---|
+| You choose **LTC audio input** as the source in **Settings > Timecode** | macOS asks for the **microphone**: Cuebo listens to that input for timecode and records nothing. | No timecode comes in. Turn Cuebo on in *System Settings > Privacy & Security > Microphone*. On Windows, check *Settings > Privacy & security > Microphone > Let desktop apps access your microphone*. |
+| Cuebo lists or saves [templates](#templates) | macOS asks for the **Documents** folder, where they are kept. | The template list stays empty. Turn on *Documents Folder* for Cuebo in *System Settings > Privacy & Security > Files and Folders*. |
+| Cuebo sends or receives Art-Net or OSC on the network | macOS 15 and later ask for the **local network**. | Nothing reaches the network or comes from it. Turn Cuebo on in *System Settings > Privacy & Security > Local Network*. |
+| Cuebo receives **Art-Net timecode**, or OSC commands with **Listen on** set to a network interface ([Settings > OSC](#settings--osc)) | The **firewall**: Windows always, macOS when its firewall is on. **This computer only** needs no question. | Nothing comes in from other computers. On Windows, allow Cuebo in *Windows Security > Firewall & network protection > Allow an app through firewall*, at least for private networks. On macOS, allow it in *System Settings > Network > Firewall > Options*. |
+
+While Cuebo is not signed, macOS may ask about the firewall again after each update.
+
 ## The start screen
 
 Cuebo opens on a start screen with two buttons, a choice and a list:

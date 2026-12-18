@@ -49,20 +49,34 @@ What comes next is in the [roadmap](docs/roadmap.md).
 
 ## Try it
 
-1. **Download a build.** Open the repository's *Actions* tab, pick the latest green *CI*
-   run on `main`, and download the artifact for your machine:
+1. **Download Cuebo.** Open the [Releases](https://github.com/nautiam/cuebo/releases) page
+   and, under the newest release, download the file for your machine (`<version>` is the
+   release's number, for example `0.1.0`):
 
-   | Artifact | For | Contains |
-   |---|---|---|
-   | `cuebo-app-windows-x64` | Windows, 64-bit | an installer `.exe` and an `.msi` |
-   | `cuebo-app-macos-arm64` | macOS, Apple silicon | a `.dmg` |
-   | `cuebo-app-macos-x64` | macOS, Intel | a `.dmg` |
-   | `cuebo-app-linux-x64` | Linux, 64-bit | a `.deb`, an `.rpm` and an AppImage |
+   | For | File |
+   |---|---|
+   | Windows, 64-bit | `Cuebo_<version>_x64-setup.exe` or `Cuebo_<version>_x64_en-US.msi` |
+   | macOS, Apple silicon | `Cuebo_<version>_aarch64.dmg` |
+   | macOS, Intel | `Cuebo_<version>_x64.dmg` |
+   | Linux, 64-bit | `Cuebo_<version>_amd64.deb` or `Cuebo-<version>-1.x86_64.rpm` |
 
-   GitHub asks you to sign in before it lets you download an artifact. Unzip it.
+   Check the file against `SHA256SUMS.txt` from the same release (`sha256sum`, or
+   `shasum -a 256` on macOS, or `Get-FileHash` in PowerShell).
 
-   The builds are meant for Windows 10 and macOS 11 or later. They have not been tried
-   on real Windows or Mac machines yet.
+   - **Windows: `.exe` or `.msi`.** The `.exe` installs Cuebo for you alone and needs no
+     administrator rights. The `.msi` installs it for every account on the computer and asks
+     for an administrator; it suits computers that IT departments manage.
+   - **Windows: WebView2.** Cuebo draws its window with Microsoft Edge WebView2, which
+     Windows 11 and an up-to-date Windows 10 already have. Where it is missing, the installer
+     downloads it, so that computer needs the internet once. For a computer that stays offline,
+     download Microsoft's WebView2 *Evergreen Standalone Installer* on another one, and run
+     it on the offline computer before Cuebo's installer.
+   - Cuebo needs Windows 10, macOS 11, or a Linux as recent as Ubuntu 22.04 or Debian 12.
+     It has not been tried on real Windows or Mac machines yet.
+
+   Test builds of `main` are in the repository's *Actions* tab: pick the latest green *CI*
+   run and download the `cuebo-app-…` artifact for your machine. GitHub asks you to sign in
+   first, and the artifact is a zip.
 
 2. **Get past the warning for unsigned software.** These builds are not signed yet.
 
@@ -81,8 +95,7 @@ What comes next is in the [roadmap](docs/roadmap.md).
      xattr -d com.apple.quarantine /Applications/Cuebo.app
      ```
 
-   - Linux: install the `.deb` (`sudo apt install ./<file>.deb`) or the `.rpm`, or `chmod +x`
-     the AppImage and run it.
+   - Linux: install the `.deb` (`sudo apt install ./<file>.deb`) or the `.rpm`.
 
 3. **Make a project.** Choose *New Project*, drop a few audio files on the window (wav,
    mp3, flac, m4a, aac, ogg), and save. The [user guide](docs/user-guide.md) covers the

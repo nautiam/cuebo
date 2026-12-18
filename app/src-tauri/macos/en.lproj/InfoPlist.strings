@@ -1,0 +1,3 @@
+"NSMicrophoneUsageDescription" = "Cuebo listens to the audio input you choose to read LTC timecode from it. It records nothing.";
+"NSLocalNetworkUsageDescription" = "Cuebo sends timecode and cue messages (Art-Net, OSC) to lighting and show control on your network, and receives timecode and commands from it.";
+"NSDocumentsFolderUsageDescription" = "Cuebo keeps your cue type templates in Documents/Cuebo/Templates.";

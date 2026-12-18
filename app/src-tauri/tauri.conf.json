@@ -26,10 +26,30 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["deb", "rpm", "nsis", "msi", "app", "dmg"],
     "category": "Music",
     "shortDescription": "Place cues on music and send timecode.",
     "license": "GPL-3.0-or-later",
+    "resources": {
+      "../../LICENSE": "LICENSE",
+      "../../NOTICE": "NOTICE",
+      "../../THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt",
+      "../src/assets/fonts/OFL-BeVietnamPro.txt": "OFL-BeVietnamPro.txt",
+      "../src/assets/fonts/OFL-JetBrainsMono.txt": "OFL-JetBrainsMono.txt"
+    },
+    "macOS": {
+      "minimumSystemVersion": "11.0",
+      "signingIdentity": "-",
+      "entitlements": "Cuebo.entitlements",
+      "files": {
+        "Resources/en.lproj/InfoPlist.strings": "macos/en.lproj/InfoPlist.strings",
+        "Resources/vi.lproj/InfoPlist.strings": "macos/vi.lproj/InfoPlist.strings"
+      }
+    },
+    "linux": {
+      "deb": { "depends": ["libasound2"] },
+      "rpm": { "depends": ["alsa-lib"] }
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
