@@ -568,6 +568,15 @@ long, with a click every second.
   device, at the next stop at the earliest · the LTC still plays*, and the music stays silent until the stop, even once the slot is steady.
   After the stop the line about the extra delay may show a larger N, and at Play the music
   of slot 2 comes back. Slot 1 plays on untouched.
+- [ ] **Slot 2 unplugged and plugged in again.** While the tone plays with **Play music** on
+  slot 2, pull out its cable, wait a few seconds and plug it in again. Do it once more with a
+  device that has another buffer size, or change the buffer size of the same device while it
+  is out.
+  Expected: at once the bottom bar says *Slot 2 device disconnected: its music and LTC
+  stopped* and slot 1 plays on untouched. Plugged in again, the LTC of slot 2 goes on at once
+  at the right frame and its music comes in within a few seconds, or at the next stop. The N
+  of *Every output plays N ms later so that slots 2 and 3 keep up.* stays while the slot is
+  out, also over a stop.
 - [ ] **D does not change while playing.** With slot 2 playing music, play a track that goes
   on to the next one by itself, through three tracks, and watch the line *Every output plays
   N ms later so that slots 2 and 3 keep up.*.
