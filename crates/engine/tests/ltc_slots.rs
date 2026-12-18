@@ -2927,3 +2927,75 @@ fn slot_1_opened_again_through_a_change_of_ltc_slots_comes_back() {
     assert_eq!(engine.state().status, Status::Playing);
     assert_eq!(engine.status().music_slot.state, MusicSlotState::Running);
 }
+
+/// Slot 1 came back on its device, or may yet: a slot set to that device is never opened on it.
+fn slot_1_back_on_music(engine: &Engine) {
+    wait_until("slot 1 on music", || {
+        engine.status().device.map(|open| open.name).as_deref() == Some("music")
+    });
+    let slot = &engine.status().ltc_slots[0];
+    assert_eq!(slot.state, LtcSlotState::SameAsMusic);
+    assert_eq!(slot.device, None);
+}
+
+#[test]
+fn a_slot_on_the_music_device_leaves_it_to_slot_1_through_a_loss() {
+    let fake = Fake::new();
+    let engine = playing(&fake);
+    engine.set_ltc_slots(vec![slot("music"), None]);
+    wait_until("same", || {
+        slot_state(&engine, 0) == LtcSlotState::SameAsMusic
+    });
+    fake.hold("music", true);
+    wait_until("lost", || engine.status().device.is_none());
+    fake.hold("music", false);
+    slot_1_back_on_music(&engine);
+}
+
+#[test]
+fn a_slot_on_the_music_device_leaves_it_to_slot_1_through_two_invalidations_in_a_row() {
+    let fake = Fake::new();
+    let engine = playing(&fake);
+    engine.set_ltc_slots(vec![slot("music"), None]);
+    wait_until("same", || {
+        slot_state(&engine, 0) == LtcSlotState::SameAsMusic
+    });
+    let health = |fake: &Fake| fake.plugs["music"].health.lock().unwrap().clone().unwrap();
+    let first = health(&fake);
+    first.invalidate("the sample rate changed".into());
+    wait_until("opened again", || !Arc::ptr_eq(&health(&fake), &first));
+    // Within a second of the first: taken as lost, onto the silent clock.
+    health(&fake).invalidate("the sample rate changed".into());
+    wait_until("the silent clock", || engine.status().device.is_none());
+    slot_1_back_on_music(&engine);
+}
+
+#[test]
+fn a_slot_on_the_music_device_takes_it_once_slot_1_moves_away_and_gives_it_back() {
+    let fake = Fake::new();
+    let engine = playing(&fake);
+    engine.set_ltc_slots(vec![slot("music"), None]);
+    wait_until("same", || {
+        slot_state(&engine, 0) == LtcSlotState::SameAsMusic
+    });
+    engine.set_device(Some("music 2"));
+    wait_until("the slot on music", || {
+        slot_state(&engine, 0) == LtcSlotState::Running
+    });
+    assert_eq!(
+        engine.status().ltc_slots[0]
+            .device
+            .as_ref()
+            .map(|open| open.name.as_str()),
+        Some("music")
+    );
+    // A move stops the transport: the LTC runs once it plays again.
+    engine.play(engine.state().seq + 1);
+    let heard = fake.heard("music");
+    let from = heard.lock().unwrap().last_sound_ns;
+    wait_until("LTC on music", || {
+        heard.lock().unwrap().last_sound_ns > from + 0.5e9
+    });
+    engine.set_device(Some("music"));
+    slot_1_back_on_music(&engine);
+}

@@ -3315,7 +3315,11 @@ impl Control {
             self.ltc_slots[index].state = LtcSlotState::Failed;
             return;
         }
-        if music.as_ref() == Some(&wanted.device) {
+        // Slot 1 lost the device it was set to and waits for it: held by a slot, it never comes
+        // back. One that would not open for slot 1 is the slot's.
+        let waited = self.chosen.as_ref().and_then(Option::as_ref) == Some(&wanted.device)
+            && !matches!(self.device_problem, Some(Problem::DeviceOpen(_)));
+        if music.as_ref() == Some(&wanted.device) || waited {
             self.close_ltc(index);
             let slot = &mut self.ltc_slots[index];
             slot.state = LtcSlotState::SameAsMusic;
