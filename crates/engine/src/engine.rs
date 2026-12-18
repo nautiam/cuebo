@@ -2327,6 +2327,11 @@ struct Unheard {
     moving: bool,
     /// From sent to heard on the core it runs on.
     lead: Duration,
+    /// Where the line heard so far runs up to: until the core is first heard, the playhead is
+    /// told on it back from there. None past a seek or a chase, which nothing heard ran into.
+    ran: Option<(Instant, i64)>,
+    /// When the core it runs on is first heard.
+    first: Instant,
 }
 
 struct Loading {
@@ -3855,19 +3860,22 @@ impl Control {
     fn run_on_silent(&mut self) {
         let lead = Duration::from_nanos(self.applied_delay_nanos) + HEARD_AFTER;
         let heard_at = Instant::now() + lead;
-        let kept = self.run_on_from(heard_at);
+        let run = self.run_on_from(heard_at);
+        let kept = run.map(|(position, _)| position);
         if let Some(seq) = self.waiting_play.take() {
             self.sent_seq = self.sent_seq.max(seq);
         }
         self.close_output();
         let (output, link) = self.silent_clock();
         self.install(output, link, SILENT_RATE, kept, true);
-        self.unheard = kept.map(|position| Unheard {
+        self.unheard = run.map(|(position, ran)| Unheard {
             loads: self.current,
             at: heard_at,
             position,
             moving: true,
             lead,
+            ran: ran.then_some((heard_at, position)),
+            first: heard_at,
         });
         if let Some(chosen) = self.chosen.clone() {
             self.music_slot.state = self.slot_1_state(chosen.as_deref(), None);
@@ -3875,17 +3883,52 @@ impl Control {
         self.publish_status();
     }
 
-    /// Where the running line is at `heard_at`, for a new core whose first sound is heard then.
-    fn run_on_from(&mut self, heard_at: Instant) -> Option<i64> {
+    /// Where the running line is at `heard_at`, for a new core whose first sound is heard then,
+    /// and whether what is heard until then runs into it.
+    fn run_on_from(&mut self, heard_at: Instant) -> Option<(i64, bool)> {
         let applied = self.link.shared.read();
         // What the operator sent while nothing was heard happens now, from where it asked.
         match self.asked_seek {
             Some((sent, loads, position)) if applied.commands < sent && loads == self.current => {
-                Some(position)
+                Some((position, false))
             }
-            _ if applied.loads == self.current => self.heard_position(heard_at),
-            _ => self.unheard_at(heard_at),
+            _ if applied.loads == self.current => Some((self.heard_position(heard_at)?, true)),
+            _ => {
+                let runs = self.unheard.is_some_and(|line| {
+                    line.loads == self.current
+                        && line.moving
+                        && line.ran == Some((line.at, line.position))
+                });
+                Some((self.unheard_at(heard_at)?, runs))
+            }
         }
+    }
+
+    /// Where the playhead is heard now, back on the line its run on is heard running into,
+    /// while the core it runs on is not heard yet.
+    fn run_on_heard(&self, now: Instant) -> Option<i64> {
+        let line = self.unheard.filter(|line| line.loads == self.current)?;
+        let (at, position) = line.ran?;
+        let view = self.view.as_deref()?;
+        if now >= line.first {
+            return None;
+        }
+        if now >= at {
+            return Some(position);
+        }
+        let back = (at.duration_since(now).as_secs_f64() * f64::from(view.rate)) as i64;
+        let told = position - back;
+        let track = |engine| to_track(engine, view.rate, self.engine_rate);
+        // Heard round the loop: back past A is the way it came, up to B.
+        if let Some((a, b)) = self
+            .loop_span(Some(view))
+            .map(|(a, b)| (track(a), track(b)))
+        {
+            if b > a && (a..b).contains(&position) {
+                return Some(a + (told - a).rem_euclid(b - a));
+            }
+        }
+        Some(told.max(0))
     }
 
     /// Where a running install's line is at `at`, while the new core has not applied it.
@@ -3920,11 +3963,20 @@ impl Control {
         };
         // Heard a lead after it is sent, as a core that ran would play it.
         let at = Instant::now() + line.lead;
+        let sought = position.is_some();
         if let Some(position) = position.or_else(|| self.unheard_at(at)) {
+            let runs = line.moving && line.ran == Some((line.at, line.position));
+            let ran = match moving {
+                _ if sought => None,
+                // Heard running up to where the Pause stops it.
+                Some(false) if runs => Some((at, position)),
+                _ => line.ran,
+            };
             self.unheard = Some(Unheard {
                 at,
                 position,
                 moving: moving.unwrap_or(line.moving),
+                ran,
                 ..line
             });
         }
@@ -4030,19 +4082,22 @@ impl Control {
         let ahead = heard_at.saturating_duration_since(now);
         let runs = self.runs_on();
         let chased = self.chased_from(now, ahead).filter(|_| runs);
-        let kept = match chased {
-            Some(position) => Some(position),
+        let run = match chased {
+            Some(position) => Some((position, false)),
             None if runs => self.run_on_from(heard_at),
-            None => self.hold(),
+            None => self.hold().map(|position| (position, false)),
         };
+        let kept = run.map(|(position, _)| position);
         self.take_device(device, link, rate, kept, runs);
         if runs {
-            self.unheard = kept.map(|position| Unheard {
+            self.unheard = run.map(|(position, ran)| Unheard {
                 loads: self.current,
                 at: heard_at,
                 position,
                 moving: true,
                 lead: ahead,
+                ran: ran.then_some((heard_at, position)),
+                first: heard_at,
             });
         }
         if let (Some(_), Some(chase)) = (chased, &mut self.chase) {
@@ -6182,6 +6237,11 @@ impl Control {
             let state = self.state(view.as_deref(), change, change.snapshot.position);
             self.send_state(state, false);
         }
+        if let Some(position) = self.run_on_heard(Instant::now()) {
+            if self.tell_run_on(position) {
+                return;
+            }
+        }
         let applied = self.link.shared.read();
         if applied.commands < self.settled_at {
             return;
@@ -6243,6 +6303,29 @@ impl Control {
         self.send_state(state.clone(), true);
         *lock(&self.public.state) = state;
         self.state_commands = applied.commands;
+    }
+
+    /// The playhead told on the line heard, never back from what was told; false when what
+    /// was told is not this line playing.
+    fn tell_run_on(&mut self, position: i64) -> bool {
+        let mut state = lock(&self.public.state).clone();
+        let id = self.view.as_ref().map(|view| view.id.clone());
+        if state.status != Status::Playing || state.track_id != id {
+            return false;
+        }
+        // A line a little behind what the old core told stands; far behind, it went round.
+        let back = state.position_samples - position;
+        let round = state
+            .loop_range
+            .is_some_and(|(a, b)| back > (b - a) as i64 / 2);
+        if back <= 0 || round {
+            state.position_samples = position;
+        }
+        let now = self.epoch.elapsed();
+        state.heard_at_unix_ms = unix_ms_at(now.as_nanos() as f64, now, SystemTime::now());
+        self.send_state(state.clone(), true);
+        *lock(&self.public.state) = state;
+        true
     }
 
     fn hold_attach_floor(&mut self, state: &mut TransportState) {
