@@ -547,6 +547,41 @@ fn a_play_waiting_for_the_music_is_dropped_when_chasing_stops() {
 }
 
 #[test]
+fn a_play_waiting_when_chasing_stops_before_it_drives_is_answered() {
+    let open = Arc::new(AtomicBool::new(false));
+    let (engine, _) = start_loading(gated(open.clone()));
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    engine.play(2);
+    wait_until("the play waiting", 2.0, || engine.state().play_pending);
+    // Stopped before a tick of the chase could take the play over.
+    chase(&engine, &sender, ChaseMode::Chase);
+    engine.stop_chasing();
+    open.store(true, Ordering::SeqCst);
+    wait_until("seq 2 answered", 2.0, || engine.state().seq >= 2);
+    let state = engine.state();
+    assert!(!state.play_pending);
+    assert_ne!(state.status, Status::Playing, "the chase's play came late");
+}
+
+#[test]
+fn a_play_the_chase_took_over_before_it_stops_is_answered_by_the_track() {
+    let open = Arc::new(AtomicBool::new(false));
+    let (engine, _) = start_loading(gated(open.clone()));
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    sender.go_quiet(None);
+    engine.play(2);
+    wait_until("the play waiting", 2.0, || engine.state().play_pending);
+    chase(&engine, &sender, ChaseMode::Chase);
+    wait_until("the chase took the play over", 2.0, || {
+        !engine.state().play_pending
+    });
+    engine.stop_chasing();
+    open.store(true, Ordering::SeqCst);
+    wait_until("seq 2 answered", 2.0, || engine.state().seq >= 2);
+    assert_ne!(engine.state().status, Status::Playing);
+}
+
+#[test]
 fn a_play_waiting_for_the_music_is_dropped_when_the_signal_goes() {
     let (engine, events, sender, open) = locked_while_loading();
     sender.go_quiet(None);
