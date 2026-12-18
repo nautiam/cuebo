@@ -732,6 +732,10 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Fixed
 
+- When the device of slot 1 goes away while playing, Art-Net and MIDI Timecode go on without
+  a break, and MIDI Timecode sends no extra full-frame message. Before, they stopped for the
+  output delay and 50-70 ms more (about 170 ms with a delay of 100 ms). The OSC messages of
+  cues that fall in that moment still go, each once; before, one could be lost.
 - When the device of slot 1 comes back while playing, the LTC of slots 2 and 3 goes on frame
   by frame. Before, it could fall silent for one frame at that moment, so a receiver lost two
   frames and saw the LTC jump by 3.
