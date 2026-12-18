@@ -191,7 +191,7 @@ done within a set time.
 
 | Job | Runs on | What it does |
 |---|---|---|
-| `test` | Ubuntu, Windows, macOS | The six checks, a second clippy pass without audio devices (Linux), and the probe's self-test. |
+| `test` | Ubuntu 22.04, Windows, macOS | The six checks (`cargo test` with `--no-fail-fast`, so one failing test binary does not hide the others), the third-party notices check and its tests (Linux), a second clippy pass without audio devices and without the shell crate (Linux), and the probe's self-test. |
 | `build` | after `test` | Builds `tc-probe` for Windows x64, macOS arm64, macOS x64 and Linux x64 and uploads each as an artifact. |
 | `app` | after `test`, on `main` only | Builds the installers for the same four targets and uploads them as `cuebo-app-…` artifacts. |
 
