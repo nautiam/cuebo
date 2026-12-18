@@ -598,15 +598,18 @@ fn a_next_tracks_cache_stays_while_a_cache_for_its_aux_slot_is_made() {
 fn a_track_left_while_its_cache_is_made_leaves_nothing_behind() {
     let dir = tempfile::tempdir().unwrap();
     let cache = dir.path().join("cache");
-    let short = wav(dir.path(), "short.wav", 0.5);
+    let short = wav(dir.path(), "short.wav", 1.0);
     let long = wav(dir.path(), "long.wav", 4.0);
     let (engine, events) = start(StreamConfig {
         write_bytes_per_second: 200_000,
         ..config(&cache)
     });
-    engine.load(1, Some(spec("s", &short, 0.5)));
-    engine.set_next(Some(spec("long", &long, 4.0)), EndAction::PlayNext);
+    engine.load(1, Some(spec("s", &short, 1.0)));
     engine.play(2);
+    // Writes keep to their rate only while something plays: before, the whole cache can be
+    // made within milliseconds, and a cache made is kept.
+    playing_past(&engine, 2, 0);
+    engine.set_next(Some(spec("long", &long, 4.0)), EndAction::PlayNext);
     wait_for("the cache being made", || {
         preparing(&events).iter().any(|p| p.track_id == "long")
     });
@@ -633,7 +636,7 @@ fn a_track_left_while_its_cache_is_made_leaves_nothing_behind() {
     };
     wait_for("the temp file gone", || temps() == 0);
     wait_for("nothing preparing", || engine.status().preparing.is_none());
-    assert!(caches(&cache).is_empty());
+    assert_eq!(caches(&cache), Vec::<String>::new());
 }
 
 fn transports(events: &Events) -> Vec<TransportState> {
