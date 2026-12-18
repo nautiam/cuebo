@@ -707,6 +707,10 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - A bad value in `settings.json` resets only its own part of the settings (cues, backup,
   shortcuts and so on), so the language and the recent list survive. Settings changed
   quickly one after another are written in that order.
+- Seeking many times in a row (holding a key, or dragging the position slider fast) no longer
+  makes a short silence at a place you did not mean to go to, and no longer shows *Music
+  dropped out: the disk could not keep up*: a seek that a newer one has replaced is not
+  played, and the music goes on where it was until the new place is ready.
 
 ### Security
 
