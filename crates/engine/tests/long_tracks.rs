@@ -463,6 +463,42 @@ fn seeks_one_after_another_end_where_the_last_one_asked() {
     assert_eq!(engine.status().underruns, 0);
 }
 
+#[test]
+fn a_seek_a_newer_one_replaced_is_never_played() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let long = wav(dir.path(), "long.wav", 6.0);
+    let (engine, _) = start(StreamConfig {
+        block_frames: 4_096,
+        ahead_seconds: 0.5,
+        ahead_seconds_while_caching: 0.5,
+        behind_seconds: 0.2,
+        ..config(&cache)
+    });
+    engine.load(1, Some(spec("a", &long, 6.0)));
+    engine.play(2);
+    playing_past(&engine, 2, 0);
+    // Blocks 0 to 23 still read.
+    let file = cache.join(&caches(&cache)[0]);
+    std::fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_len(4_096 + 24 * 4_096 * 8)
+        .unwrap();
+    engine.seek(3, 4 * 48_000);
+    // Block 24 never reads, so this one waits its full quarter second: long enough for the
+    // audio side to play the unreadable seek before, had it been sent.
+    engine.seek(4, 23 * 4_096);
+    engine.pause(5);
+    wait_for("paused", || {
+        let state = engine.state();
+        state.seq == 5 && state.status == Status::Paused
+    });
+    sleep(Duration::from_millis(100));
+    assert_eq!(engine.status().underruns, 0);
+}
+
 /// Before a release: 95 minutes at 8 kHz mono, its cache made at the engine's rate.
 #[test]
 #[ignore]
