@@ -3392,3 +3392,88 @@ fn a_slot_on_the_music_device_leaves_it_to_slot_1_while_it_will_not_open_for_mus
     fake.plugs["music"].no_music.store(false, Ordering::SeqCst);
     slot_1_back_on_music(&engine);
 }
+
+/// Slot 2, a music slot, across slot 1's stream invalidated and opened again with blocks of
+/// `block` frames.
+struct Across {
+    /// From a second before the loss, each LTC frame of slot 2 less the one before.
+    steps: Vec<i64>,
+    /// Those frames, with when they were heard, in s.
+    frames: Vec<(i64, f64)>,
+    /// How far slot 2's LTC moved against slot 1's music as slot 1 came back, in ms.
+    moved: Option<f64>,
+}
+
+fn slot_2_across_an_invalidated_stream(fake: &Arc<Fake>, block: usize) -> Across {
+    let started = Instant::now();
+    let engine =
+        Engine::start_with_devices(ramp(), fake.clone(), StreamConfig::in_memory_only(), |_| {});
+    engine.set_device(Some("music 44"));
+    engine.set_routing(&[ChannelSource::Left, ChannelSource::Ltc]);
+    engine.set_ltc_slots(vec![Some(music_slot("ltc a"))]);
+    engine.load(1, Some(spec()));
+    play_and_record(&engine, fake, 2, &["music 44"]);
+    wait_until("slot 2", || slot_state(&engine, 0) == LtcSlotState::Running);
+    sleep(Duration::from_millis(1_500));
+    let gone = now_ns(started);
+    let music_before = music_phase_ms(fake, "music 44", 300e6);
+    let ltc_before = ltc_phase_ms(fake, "ltc a", gone - 800e6, gone);
+    fake.plugs["music 44"].block.store(block, Ordering::SeqCst);
+    record(fake, &["music 44"]);
+    let health = fake.plugs["music 44"]
+        .health
+        .lock()
+        .unwrap()
+        .clone()
+        .unwrap();
+    health.invalidate("the sample rate changed".into());
+    wait_until("slot 1 back", || {
+        engine.status().device.is_some() && fake.opens_of("music 44") > 1
+    });
+    let back = now_ns(started);
+    sleep(Duration::from_millis(2_000));
+    assert_eq!(engine.state().status, Status::Playing);
+    let now = now_ns(started);
+    // Past 500 ms the senders follow the new core.
+    assert_same_frames(fake, "music 44", "ltc a", back + 500e6, "slot 2 back");
+    let music_after = music_phase_ms(fake, "music 44", 400e6);
+    let ltc_after = ltc_phase_ms(fake, "ltc a", back + 500e6, now);
+    let heard = since(&fake.heard("ltc a"), gone - 1e9);
+    let moved = |before: Option<f64>, after: Option<f64>| Some(after? - before?);
+    Across {
+        steps: (heard.windows(2))
+            .map(|pair| ltc_frame(pair[1].0) - ltc_frame(pair[0].0))
+            .collect(),
+        frames: (heard.iter())
+            .map(|&(key, at)| (ltc_frame(key), at / 1e9))
+            .collect(),
+        moved: moved(ltc_before, ltc_after)
+            .zip(moved(music_before, music_after).map(wrapped_ms))
+            .map(|(ltc, music)| ltc - music),
+    }
+}
+
+#[test]
+fn slot_2_goes_on_with_slot_1_as_its_stream_is_invalidated() {
+    for block in [0, 4_800] {
+        on_time(|fake| {
+            let Across {
+                steps,
+                frames,
+                moved,
+            } = slot_2_across_an_invalidated_stream(fake, block);
+            // Slot 2 goes on frame by frame at the join: 3-5 were lost before the line still
+            // heard went on, one more while slot 1 came in a block late. Only block 0 shows the
+            // first: at 4800 none is lost either way, kept for lining up and the phase.
+            assert!(
+                steps.iter().all(|&step| step == 1),
+                "block {block}: slot 2's LTC went {steps:?}: {frames:?}"
+            );
+            let moved = moved.expect("no LTC or music heard");
+            assert!(
+                moved.abs() <= 1.5,
+                "block {block}: slot 2's LTC moved {moved:+.1} ms against the music"
+            );
+        });
+    }
+}
