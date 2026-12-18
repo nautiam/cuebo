@@ -123,7 +123,8 @@ jobs:
           cd upload
           sha256sum -- * > ../SHA256SUMS.txt
           cat ../SHA256SUMS.txt
-      # A draft: the maintainer checks the installers and publishes it by hand.
+      # A draft: the maintainer checks the installers and publishes it by hand. A pre-release
+      # until Cuebo has been tried on real Windows, Mac and Linux machines.
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -131,6 +132,7 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" \
             --draft \
+            --prerelease \
             --verify-tag \
             --title "Cuebo ${GITHUB_REF_NAME#v}" \
             --notes-file release-notes.md \
