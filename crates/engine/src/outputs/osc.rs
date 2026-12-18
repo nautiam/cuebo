@@ -490,6 +490,77 @@ mod tests {
         }
     }
 
+    /// The marks sent, a cue every 2 ms, when a clock run on into is `off_ms` from the line before.
+    fn marks_across_a_run_on(off_ms: i64) -> Vec<u8> {
+        let epoch = Instant::now();
+        let nanos = || epoch.elapsed().as_nanos() as u64;
+        let times: Times = Arc::default();
+        let counts: Arc<[Counts]> = vec![Counts::default()].into();
+        let sink: SharedSink = Arc::new(Mutex::new(Box::new(Clocked(epoch, times.clone()))));
+        let sender = start_sender(sink, Arc::default(), counts, epoch).unwrap();
+        let events = (1..=200).map(|k| event(96 * k, 0, k as u8)).collect();
+        let track = track(events, &[0]);
+        let feed = |map: &Arc<TimeMap>, runs_on| Feed {
+            map: map.clone(),
+            engine_rate: SR,
+            track: Some(track.clone()),
+            offset_frames: 0,
+            loads: 0,
+            next: None,
+            runs_on,
+        };
+        let began = nanos();
+        let on_line = |off_ms: i64| {
+            let at_nanos = nanos();
+            Anchor {
+                position: ((at_nanos - began) * 48 / 1_000_000) as i64 + off_ms * 48,
+                at_nanos,
+                playing: true,
+                generation: 1,
+                loads: 0,
+            }
+        };
+        let old = Arc::new(TimeMap::default());
+        sender.feed(feed(&old, false));
+        for _ in 0..15 {
+            old.publish(on_line(0));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let new = Arc::new(TimeMap::default());
+        new.publish(on_line(off_ms));
+        sender.feed(feed(&new, true));
+        for _ in 0..15 {
+            new.publish(on_line(off_ms));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        drop(sender);
+        let times = times.lock().unwrap();
+        times.iter().map(|(_, mark, _)| *mark).collect()
+    }
+
+    fn each_once(marks: &[u8]) -> bool {
+        marks.windows(2).all(|two| two[1] == two[0] + 1)
+    }
+
+    #[test]
+    fn a_clock_run_on_into_ahead_sends_what_waited_once() {
+        let marks = marks_across_a_run_on(5);
+        assert!(marks.len() > 100 && each_once(&marks), "{marks:?}");
+    }
+
+    #[test]
+    fn a_clock_run_on_into_behind_sends_nothing_twice() {
+        let marks = marks_across_a_run_on(-5);
+        assert!(marks.len() > 100 && each_once(&marks), "{marks:?}");
+    }
+
+    #[test]
+    fn a_clock_run_on_into_elsewhere_starts_over() {
+        let marks = marks_across_a_run_on(100);
+        let jumped = marks.windows(2).filter(|two| two[1] > two[0] + 40).count();
+        assert_eq!(jumped, 1, "{marks:?}");
+    }
+
     enum Run {
         Held,
         Off(String),
@@ -541,6 +612,7 @@ mod tests {
             offset_frames: 0,
             loads: 0,
             next: None,
+            runs_on: false,
         });
         let began = epoch.elapsed().as_nanos() as u64 + 20_000_000;
         for k in 0..110u64 {

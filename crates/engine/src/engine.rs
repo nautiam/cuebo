@@ -2657,6 +2657,8 @@ struct Control {
     incoming: Option<Incoming>,
     /// Running on, the outputs keep the old core's clock until the new one plays.
     clock_after: Option<Arc<TimeMap>>,
+    /// The senders are fed a clock that runs on where the one before is.
+    feeding_run_on: bool,
     invalidated_at: Option<Instant>,
     /// Run on after a loss: the new core counts as playing until it has applied these commands.
     run_until: Option<u64>,
@@ -2768,6 +2770,7 @@ impl Control {
             music_slot: MusicSlotStatus::default(),
             incoming: None,
             clock_after: None,
+            feeding_run_on: false,
             invalidated_at: None,
             run_until: None,
             plays_on: false,
@@ -3748,6 +3751,7 @@ impl Control {
                 );
                 Some((track(spec), from, -pre_roll))
             }),
+            runs_on: self.feeding_run_on,
         }
     }
 
@@ -4309,18 +4313,21 @@ impl Control {
             self.attach_floor = (shown.status == Status::Playing)
                 .then(|| (shown.track_id.clone(), shown.position_samples));
         } else if let Some(old) = self.clock_after.take() {
-            self.follow_new_clock(&old);
+            self.follow_new_clock(&old, false);
         }
     }
 
-    /// Clock before feed: a slot fed for the new core must already read its map.
-    fn follow_new_clock(&mut self, old: &Arc<TimeMap>) {
+    /// Clock before feed: a slot fed for the new core must already read its map. `runs_on`:
+    /// the new core took over running, from where the old one was.
+    fn follow_new_clock(&mut self, old: &Arc<TimeMap>, runs_on: bool) {
         let following = self.follow_clock(old);
         for index in (0..MAX_LTC_SLOTS).filter(|&index| !following[index]) {
             self.close_ltc(index);
             self.open_ltc(index);
         }
+        self.feeding_run_on = runs_on;
         self.feed_senders();
+        self.feeding_run_on = false;
     }
 
     /// The LTC devices follow the music device's clock: this one's, from now on. A slot still
@@ -5774,7 +5781,7 @@ impl Control {
         let applied = self.link.shared.read();
         if self.clock_after.is_some() && !self.attaching(&applied) {
             if let Some(old) = self.clock_after.take() {
-                self.follow_new_clock(&old);
+                self.follow_new_clock(&old, true);
                 self.publish_status();
             }
         }

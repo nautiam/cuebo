@@ -51,6 +51,21 @@ pub(crate) struct Feed<T = Timecoded> {
     /// The track set to follow at the end, the number from which the audio side plays it, and
     /// its first engine sample.
     pub next: Option<(T, u64, i64)>,
+    /// A clock that runs on where the one before is: until it is heard, the line before is
+    /// sent on, rather than nothing for the output delay and more; then what waits goes out by it.
+    pub runs_on: bool,
+}
+
+fn one_clock<T>(old: &Feed<T>, new: &Feed<T>) -> bool {
+    Arc::ptr_eq(&old.map, &new.map)
+        && old.engine_rate == new.engine_rate
+        && old.offset_frames == new.offset_frames
+}
+
+/// The clock a sender runs on into has an anchor heard by `soon`.
+fn heard_by<T>(feed: &Feed<T>, soon: Duration) -> bool {
+    let anchor = feed.map.in_effect(soon.as_nanos() as u64).anchor;
+    anchor.at_nanos != 0 && anchor.at_nanos <= soon.as_nanos() as u64 && anchor.loads >= feed.loads
 }
 
 const IDLE: Duration = Duration::from_millis(2);
@@ -64,6 +79,8 @@ const FAILURES: u32 = 3;
 const SWITCH_WINDOW_NANOS: u64 = 100_000_000;
 /// How far behind a break a sender that ran late still sends what it missed.
 const LATE_MAX_MS: i64 = 150;
+/// How far a clock run on into may be from the line before and still go on from it.
+const RUN_ON_SLACK_MS: i64 = 40;
 
 type SendPacket<P> = Box<dyn FnMut(&P) -> Result<(), String> + Send>;
 type Wait = Box<dyn FnMut(Duration) + Send>;
@@ -252,15 +269,47 @@ impl<S: Schedule> Run<S> {
         let mut rendered = u64::MAX;
         let mut leads = Leads::default();
         let mut upcoming = None;
+        // The clock run on into, while the line before is still sent.
+        let mut incoming: Option<Feed<S::Track>> = None;
+        // The line before a clock run on into, until that clock's first anchor shows it goes on.
+        let mut line_before: Option<Smoother> = None;
         while !self.stop.load(Ordering::Acquire) {
-            while let Ok(next) = self.inbox.try_recv() {
+            let soon = self.epoch.elapsed() + LOOK;
+            let heard = incoming.take_if(|waiting| heard_by(waiting, soon));
+            let inbox = std::iter::from_fn(|| self.inbox.try_recv().ok());
+            for next in heard.into_iter().chain(inbox) {
+                if let Some(waiting) = &incoming {
+                    if one_clock(waiting, &next) {
+                        incoming = Some(next);
+                        continue;
+                    }
+                    incoming = None;
+                }
                 // Only a new next track: what is being sent goes on undisturbed.
-                let same_clock = feed.as_ref().is_some_and(|old| {
-                    Arc::ptr_eq(&old.map, &next.map)
-                        && old.engine_rate == next.engine_rate
-                        && old.offset_frames == next.offset_frames
-                });
-                if !same_clock {
+                let same_clock = feed.as_ref().is_some_and(|old| one_clock(old, &next));
+                if !same_clock && next.runs_on && playing && !heard_by(&next, soon) {
+                    incoming = Some(next);
+                    continue;
+                }
+                let goes_on = !same_clock
+                    && next.runs_on
+                    && feed.as_ref().is_some_and(|old| {
+                        old.track == next.track
+                            && old.engine_rate == next.engine_rate
+                            && old.offset_frames == next.offset_frames
+                    });
+                if goes_on {
+                    line_before = Some(smoother);
+                    smoother = Smoother::new(next.engine_rate);
+                    generation = None;
+                    rendered = u64::MAX;
+                    leads = Leads::default();
+                    upcoming = None;
+                    if let Some(old) = &feed {
+                        watch.feed_changed(old, &next);
+                    }
+                } else if !same_clock {
+                    line_before = None;
                     smoother = Smoother::new(next.engine_rate);
                     following = None;
                     generation = None;
@@ -281,7 +330,11 @@ impl<S: Schedule> Run<S> {
                 thread::sleep(IDLE);
                 continue;
             };
-            let until = feed.map.heard_rendered_until();
+            // The clock before renders no more: what it would hold back is sent on time.
+            let until = match incoming {
+                Some(_) => u64::MAX,
+                None => feed.map.heard_rendered_until(),
+            };
             if until != rendered {
                 if rendered != u64::MAX && until != u64::MAX {
                     // How far ahead of now the device had rendered, just before it rendered again.
@@ -302,6 +355,20 @@ impl<S: Schedule> Run<S> {
             if anchor.at_nanos == 0 || anchor.loads < feed.loads {
                 thread::sleep(IDLE);
                 continue;
+            }
+            if let Some(line) = line_before.take() {
+                let off = line.position_at(anchor.at_nanos) - anchor.position;
+                let slack = i64::from(feed.engine_rate) * RUN_ON_SLACK_MS / 1000;
+                if anchor.playing && playing && off.abs() <= slack {
+                    // What was waiting goes out by the new line: nothing sent twice or jumped over.
+                    generation = Some(anchor.generation);
+                } else {
+                    following = None;
+                    pending = None;
+                    parked = None;
+                    watch = SwitchWatch::default();
+                    switched = None;
+                }
             }
             if let Some(seen) = watch.see(feed, anchor) {
                 switched = Some(seen);
@@ -460,6 +527,7 @@ mod tests {
             offset_frames: 0,
             loads,
             next: next.map(|(from, first)| ((FrameRate::F30, 0), from, first)),
+            runs_on: false,
         }
     }
 
@@ -587,5 +655,72 @@ mod tests {
             restart(&anchor, &smoother, Some((2_400, 900_000_000))),
             (2_400, 1_000_000_000, true)
         );
+    }
+
+    /// The longest gap between Art-Net packets across a loss: the old clock renders no more and
+    /// the one run on into is first heard 155 ms on, as the silent clock with 100 ms of delay.
+    fn longest_gap_across_a_loss(runs_on: bool) -> Duration {
+        use crate::outputs::artnet::ArtnetSchedule;
+        let epoch = Instant::now();
+        let nanos = || epoch.elapsed().as_nanos() as u64;
+        let sent: Arc<Mutex<Vec<Instant>>> = Arc::default();
+        let record = sent.clone();
+        let send = Box::new(move |_: &[u8; 19]| {
+            record.lock().unwrap().push(Instant::now());
+            Ok(())
+        });
+        let sender = TimecodeSender::start_waiting::<ArtnetSchedule>(
+            "test",
+            send,
+            epoch,
+            Box::new(spin_sleep::sleep),
+        )
+        .unwrap();
+        let began = nanos();
+        let on_line = |at_nanos: u64| Anchor {
+            position: ((at_nanos - began) * 48 / 1_000_000) as i64,
+            at_nanos,
+            playing: true,
+            generation: 1,
+            loads: 0,
+        };
+        let old = Arc::new(TimeMap::default());
+        sender.feed(feed(&old, 0, None));
+        for _ in 0..30 {
+            old.publish(on_line(nanos()));
+            old.rendered_until(nanos() + 20_000_000);
+            thread::sleep(Duration::from_millis(10));
+        }
+        let lost = Instant::now();
+        let new = Arc::new(TimeMap::default());
+        let heard = nanos() + 155_000_000;
+        new.publish(on_line(heard));
+        sender.feed(Feed {
+            runs_on,
+            ..feed(&new, 0, None)
+        });
+        while lost.elapsed() < Duration::from_millis(400) {
+            new.publish(on_line(nanos().max(heard)));
+            thread::sleep(Duration::from_millis(10));
+        }
+        drop(sender);
+        let sent = sent.lock().unwrap();
+        let from = sent.iter().rposition(|at| *at < lost).unwrap();
+        (sent[from..].windows(2))
+            .map(|two| two[1] - two[0])
+            .max()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_clock_run_on_into_is_sent_on_while_it_is_not_heard() {
+        let gap = longest_gap_across_a_loss(true);
+        assert!(gap < Duration::from_millis(60), "{gap:?}");
+    }
+
+    #[test]
+    fn another_clock_is_still_waited_for() {
+        let gap = longest_gap_across_a_loss(false);
+        assert!(gap > Duration::from_millis(120), "{gap:?}");
     }
 }
