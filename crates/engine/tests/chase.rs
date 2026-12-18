@@ -841,13 +841,24 @@ fn artnet_run() -> Result<(), String> {
     sleep(Duration::from_millis(1_500));
     drop(engine);
 
+    let frames = packets_since(&sent, from, &sender, 1.0)?;
+    assert!(frames.len() > 25, "{} packets", frames.len());
+    Ok(())
+}
+
+/// The frames sent after `from`, each within `off` of the input when it went out.
+fn packets_since(
+    sent: &Sent,
+    from: Instant,
+    sender: &Sender,
+    off: f64,
+) -> Result<Vec<f64>, String> {
     let sent = sent.lock().unwrap();
-    let late: Vec<_> = sent.windows(2).filter(|pair| pair[1].0 > from).collect();
-    assert!(late.len() > 25, "{} packets", late.len());
+    let mut frames = Vec::new();
     // A packet names the frame that has just begun, late by what its thread waited to run;
     // the frames held back then go out one by one, each a frame less late.
     let mut allowed = 0.0_f64;
-    for pair in late {
+    for pair in sent.windows(2).filter(|pair| pair[1].0 > from) {
         let (at, packet, waited) = pair[1];
         let [f, s, m, h] = [packet[14], packet[15], packet[16], packet[17]].map(u64::from);
         let frame = (((h * 60 + m) * 60 + s) * 25 + f) as f64;
@@ -857,11 +868,12 @@ fn artnet_run() -> Result<(), String> {
             _ => 0.0,
         };
         allowed = (allowed - 1.0).max(0.0) + stalled;
-        if frame > truth + 1.0 || frame < truth - 1.0 - allowed {
+        if frame > truth + off || frame < truth - off - allowed {
             return Err(format!("sent {frame} at {truth}"));
         }
+        frames.push(frame);
     }
-    Ok(())
+    Ok(frames)
 }
 
 #[test]
@@ -1057,19 +1069,8 @@ fn artnet_out_follows_the_input_on_a_track_whose_music_failed() {
     sleep(Duration::from_millis(1_500));
     drop(engine);
 
-    let sent = sent.lock().unwrap();
-    let late: Vec<_> = sent.iter().filter(|(at, _, _)| *at > from).collect();
-    assert!(late.len() > 5, "{} packets", late.len());
-    let frames: Vec<f64> = late
-        .iter()
-        .map(|(at, packet, _)| {
-            let [f, s, m, h] = [packet[14], packet[15], packet[16], packet[17]].map(u64::from);
-            let frame = (((h * 60 + m) * 60 + s) * 25 + f) as f64;
-            let truth = sender.frame_at(*at);
-            assert!((frame - truth).abs() < 6.0, "sent {frame} at {truth}");
-            frame
-        })
-        .collect();
+    let frames = packets_since(&sent, from, &sender, 6.0).unwrap();
+    assert!(frames.len() > 5, "{} packets", frames.len());
     assert!(frames.last() > frames.first(), "stood at {frames:?}");
 }
 
