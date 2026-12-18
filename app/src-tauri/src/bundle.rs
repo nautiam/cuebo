@@ -14,6 +14,7 @@ const STRINGS_VI: &str = include_str!("../macos/vi.lproj/InfoPlist.strings");
 const RELEASE: &str = include_str!("../../../.github/workflows/release.yml");
 const CI: &str = include_str!("../../../.github/workflows/ci.yml");
 const README: &str = include_str!("../../../README.md");
+const NOTICE: &str = include_str!("../../../NOTICE");
 
 const PROMPTS: [&str; 3] = [
     "NSMicrophoneUsageDescription",
@@ -124,6 +125,22 @@ fn the_packages_describe_cuebo_as_the_readme_does() {
         .to_string();
     let readme = README.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(!long.is_empty() && readme.contains(&long), "{long:?}");
+}
+
+#[test]
+fn the_installers_name_the_copyright_holder_of_the_notice() {
+    // Unset, the publisher is the identifier's second word: "github" in Windows' list of apps.
+    let conf = conf();
+    let copyright = conf["bundle"]["copyright"].as_str().unwrap_or_default();
+    let publisher = conf["bundle"]["publisher"].as_str().unwrap_or_default();
+    assert!(
+        NOTICE.lines().any(|line| line == copyright),
+        "{copyright:?}"
+    );
+    assert_eq!(
+        copyright.strip_prefix("Copyright (C) 2026 "),
+        Some(publisher)
+    );
 }
 
 #[test]

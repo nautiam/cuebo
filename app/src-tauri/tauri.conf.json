@@ -28,6 +28,8 @@
     "active": true,
     "targets": ["deb", "rpm", "nsis", "msi", "app", "dmg"],
     "category": "Music",
+    "publisher": "Hoang Anh Tuan",
+    "copyright": "Copyright (C) 2026 Hoang Anh Tuan",
     "shortDescription": "Place cues on music and send timecode.",
     "longDescription": "An open-source desktop app for placing cues on a music track and sending timecode (LTC, MIDI Timecode, Art-Net) locked to that music, so lighting, video and pyro systems can run automatically. Windows, macOS and Linux. English and Vietnamese.",
     "license": "GPL-3.0-or-later",
