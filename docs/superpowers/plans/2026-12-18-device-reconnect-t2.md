@@ -23,8 +23,9 @@
    - Nhu cầu đo chỉnh theo Δlat_1 ở lần im kế.
 2. **Vị trí chạy tiếp tính cả D và độ trễ của thiết bị mới.**
    - Seek tới vị trí đường cũ sẽ có lúc khối đầu của lõi mới được nghe: `t1 = lúc gửi Seek+Play + D + lat_mới + một khối`.
-   - Vị trí đó lấy từ `Smoother` của link cũ tại `t1`, kẹp trong A–B nếu có vòng lặp, đổi ra mẫu file bằng `to_track` theo tần số cũ.
+   - Khi app lái transport, vị trí đó lấy từ `Smoother` của link cũ tại `t1`, kẹp trong A–B nếu có vòng lặp, đổi ra mẫu file bằng `to_track` theo tần số cũ.
    - Rồi `jump(vị_trí, false)` theo tần số mới.
+   - Đang `Driver::Chase` thì vị trí lấy từ timecode vào (mục 9). Lúc chase không có vòng lặp, vì chase tắt nó (`end_loop`), nên không cần kẹp.
    - "Một khối" chỉ là ước lượng, nên anchor đầu của lõi mới có thể lệch vài ms (xem test MTC ở mục 3).
 3. **Gắn hai pha, đồng hồ cũ đóng sau cùng.**
    - `devices.open` vẫn chặn luồng điều khiển trong lúc mở, như hôm nay. Transport và timecode không phụ thuộc vào thời gian đó.
@@ -40,6 +41,7 @@
      - snapshot của lõi mới nói `Stopped`, nhưng `playing()` trả trạng thái định trước (đang phát nếu link cũ đang phát), và `quiet()` trả false;
      - `music_tick` không gọi `plan_delay`, `sync_music` chọn `Joining`;
      - `drive` của chase không vào nhánh `!playing()`, nên không có `chase_play` thứ hai và không `reopen_chosen`.
+     - Mọi lệnh Pause, Halt hay Stop đều gửi qua một hàm chung, và hàm đó tắt cờ, để không đường nào bị sót.
      - Trạng thái định trước là trường `Attaching.playing`. Mọi lệnh Pause, Halt, Stop, hay lệnh giữ của chase (`hold_at`, Pause của `NoSignal`) gửi trong cửa sổ thì đặt nó thành false. Hết cửa sổ thì không đọc nó nữa.
      - `report()` đã được `settled_at` che, nên không cần thêm chốt chặn thứ hai.
    - Hết cửa sổ thì `feed_senders()` với map mới, rồi đóng output cũ.
@@ -82,7 +84,7 @@
     - `slot_1_found` và nhánh `held_found` trong `tick`;
     - `update_watch` (bỏ ngoại lệ "kept for slot 1"; tên đang gắn trong `attaching` thay vào `outputs_in_use`);
     - `reopen_chosen` thử `chosen` như trước T1b, vì không còn tên nào được giữ: `Found` đã gắn ngay khi tới, lúc đang phát, đang chase hay đang dừng;
-    - lần gắn ở pha 1 hỏng thì tên đổi hậu tố chỉ còn trong watch, nên `update_watch` phải vẫn chờ tên của khe 1. `reopen_chosen` với một `chosen` không còn trong danh sách không được đổi trạng thái khe 1 từ `NotConnected` sang `Failed`;
+    - lần gắn ở pha 1 hỏng thì tên đổi hậu tố chỉ còn trong watch, nên `update_watch` phải vẫn chờ tên của khe 1. `reopen_chosen` trả false, không gọi `reopen`, khi tên `chosen` không có trong `DeviceNames::outputs()`. Như vậy khe 1 giữ `NotConnected` (nhánh `Some(_)` của `slot_1_state`);
     - các chỗ đặt lại `held_found = None`.
 
 ## 2. Giao diện T2 dùng
@@ -128,7 +130,7 @@ Thêm mới (tên gợi ý, người làm có thể đổi):
 - `a_chase_does_not_play_twice_on_attach`: chỉ một Play, không `reopen_chosen`.
 - `a_loss_during_phase_1_keeps_the_old_clock`, `set_device_during_an_attach_cancels_it`.
 - `the_timecode_stopping_in_the_attach_window_pauses_once`: đúng một Pause, trạng thái cuối `Paused`.
-- `a_renamed_twin_found_again_after_a_failed_attach`: biến thể của `reconnect::a_chase_waiting_for_its_music_opens_a_renamed_twin_…`. Lần gắn đầu hỏng, watch tìm lại thiết bị; khe 1 vẫn `NotConnected` trong lúc chờ.
+- `a_renamed_twin_found_again_after_a_failed_attach`: biến thể của `reconnect::a_chase_waiting_for_its_music_opens_a_renamed_twin_…`. Lần gắn đầu hỏng, watch tìm lại thiết bị; khe 1 vẫn `NotConnected` trong lúc chờ, và `Wanted.outputs` vẫn có tên của khe 1.
 - `a_delay_set_while_playing_waits_through_a_loss`: đổi D lúc đang phát, mất rồi về: `output_delay_ms` không đổi tới lần dừng.
 
 **Khe 2/3:**
