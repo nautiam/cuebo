@@ -33,7 +33,9 @@
     "resources": {
       "../../LICENSE": "LICENSE",
       "../../NOTICE": "NOTICE",
-      "../../THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt"
+      "../../THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt",
+      "../src/assets/fonts/OFL-BeVietnamPro.txt": "OFL-BeVietnamPro.txt",
+      "../src/assets/fonts/OFL-JetBrainsMono.txt": "OFL-JetBrainsMono.txt"
     },
     "icon": [
       "icons/32x32.png",

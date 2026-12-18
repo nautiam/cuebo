@@ -8,8 +8,9 @@ of the License, or (at your option) any later version (GPL-3.0-or-later). See LI
 Fonts
 
 Cuebo includes the Be Vietnam Pro and JetBrains Mono fonts, licensed under the SIL Open
-Font License, Version 1.1. Their licences are in app/src/assets/fonts/
-(OFL-BeVietnamPro.txt, OFL-JetBrainsMono.txt).
+Font License, Version 1.1. Their licences, OFL-BeVietnamPro.txt and OFL-JetBrainsMono.txt,
+are in app/src/assets/fonts/ in the source, and next to THIRD-PARTY-NOTICES.txt in the
+installed app.
 
 Other software
 
