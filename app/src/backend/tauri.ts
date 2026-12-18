@@ -1,4 +1,4 @@
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { Channel, type InvokeArgs, type InvokeOptions, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -66,12 +66,25 @@ function toBackendError(reason: unknown): BackendError {
 
 const cancelled: BackendError = { code: "cancelled", message: "cancelled" };
 
-async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+async function call<T>(command: string, args?: InvokeArgs, options?: InvokeOptions): Promise<T> {
   try {
-    return await invoke<T>(command, args);
+    return await (options ? invoke<T>(command, args, options) : invoke<T>(command, args));
   } catch (reason) {
     throw toBackendError(reason);
   }
+}
+
+// As bytes, a project skips Tauri's JSON replacer, which runs on every key on this thread, and
+// the shell's parse into a Value on its main thread. Header values must be ASCII on every OS.
+function sendProject<T>(
+  command: string,
+  project: ProjectDocument,
+  headers: Record<string, string>,
+): Promise<T> {
+  const encoded = Object.fromEntries(
+    Object.entries(headers).map(([name, value]) => [name, encodeURIComponent(value)]),
+  );
+  return call<T>(command, new TextEncoder().encode(JSON.stringify(project)), { headers: encoded });
 }
 
 const HEADER_BYTES = 24;
@@ -215,11 +228,14 @@ export class TauriBackend implements Backend {
     project: ProjectDocument,
     mode: "replace" | "create" = "replace",
   ): Promise<void> {
-    await call("project_save", { path, project, createNew: mode === "create" });
+    await sendProject("project_save", project, {
+      "Cuebo-Path": path,
+      "Cuebo-Create-New": String(mode === "create"),
+    });
   }
 
   backupProject(name: string, stamp: string, project: ProjectDocument): Promise<string> {
-    return call("project_backup", { name, stamp, project });
+    return sendProject("project_backup", project, { "Cuebo-Name": name, "Cuebo-Stamp": stamp });
   }
 
   backupFolder(): Promise<string> {
