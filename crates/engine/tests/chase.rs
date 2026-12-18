@@ -803,7 +803,11 @@ fn seek_jumps(events: &Events, after: Instant, seconds: f64) -> Vec<(Instant, f6
 
 #[test]
 fn chase_plays_soon_after_lock_and_keeps_within_a_frame() {
-    let (engine, _) = start();
+    on_time(plays_soon_after_lock);
+}
+
+fn plays_soon_after_lock() {
+    let (engine, _, _late) = start_late(Duration::from_millis(40), silence());
     let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
     let asked = Instant::now();
     chase(&engine, &sender, ChaseMode::Chase);
@@ -927,20 +931,14 @@ fn waited_to_run() -> Option<Duration> {
 
 #[test]
 fn artnet_out_follows_the_input() {
-    // Where the system does not report what the sender waited to run, a stall of the sender
-    // alone still does not come back three runs in a row; a fault in what it sends does.
-    let mut off = Vec::new();
-    for _ in 0..3 {
-        match artnet_run() {
-            Ok(()) => return,
-            Err(why) => off.push(why),
-        }
-    }
-    panic!("{off:?}");
+    // Frames wait on what the device has rendered: a late device holds them back, so only that
+    // excuses a late frame.
+    on_time(artnet_run);
 }
 
-fn artnet_run() -> Result<(), String> {
-    let (engine, _) = start();
+fn artnet_run() {
+    // Heard 40 ms after it is rendered: the packets go out when the sound is heard.
+    let (engine, _, late) = start_late(Duration::from_millis(40), silence());
     let sent: Sent = Arc::default();
     engine.set_artnet_with(
         ArtnetConfig {
@@ -954,14 +952,15 @@ fn artnet_run() -> Result<(), String> {
     let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
     chase(&engine, &sender, ChaseMode::Chase);
     wait_status(&engine, Status::Playing);
+    // Late while the chase locked is not what excuses the packets measured.
+    late.worst_late_ns.store(0, Ordering::SeqCst);
     sleep(Duration::from_millis(500));
     let from = Instant::now();
     sleep(Duration::from_millis(1_500));
     drop(engine);
 
-    let frames = packets_since(&sent, from, &sender, 1.0)?;
+    let frames = packets_since(&sent, from, &sender, 1.0).unwrap_or_else(|why| panic!("{why}"));
     assert!(frames.len() > 25, "{} packets", frames.len());
-    Ok(())
 }
 
 /// The frames sent after `from`, each within `off` of the input when it went out.

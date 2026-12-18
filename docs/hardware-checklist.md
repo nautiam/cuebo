@@ -282,6 +282,11 @@ where they say so.
   hour with music playing.
   Expected: the music plays within a frame of the sender; the jumps Cuebo makes to catch up
   with the sender are counted, and there is none while the two are within 2 frames.
+- [ ] **Chase on a Mac's own audio.** On a Mac, play to its built-in output in Chase, start
+  the sender, and take Art-Net out to a console. The automated tests of this run on a
+  simulated device, not on the audio of the macOS build machines.
+  Expected: the music starts within about a quarter of a second of *Locked* and stays within
+  a frame of the sender; the console shows the sender's timecode within a frame.
 - [ ] **Chase on a track whose file is gone.** With LTC in and **Chase** on, select a track
   whose audio file has been renamed or deleted, and start the sender. Then point the track
   at the right file again (**Locate File…**).
