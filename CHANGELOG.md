@@ -668,6 +668,14 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   moment, opening it is quicker, and saving takes less memory. Backups are written more
   compactly, about a third smaller; the project file is written as before, easy to read.
   Cuebo opens both, so older backups still open as usual.
+- Getting ready for a release. On macOS, Cuebo asks, in English or Vietnamese, for the
+  microphone (to read LTC in), the local network (Art-Net, OSC) and the Documents folder
+  (templates); it is signed ad hoc, so a Mac with an Apple chip no longer says it is
+  damaged; it needs macOS 11 or later. On Linux, the `.deb` and `.rpm` ask for the ALSA sound
+  library, and the builds run on Ubuntu 22.04, Debian 12 and later. The README downloads
+  from the Releases page and says which Windows installer needs administrator rights (the
+  `.msi`) and which does not (the `.exe`). The user guide explains the permission questions
+  of the first run.
 
 ### Fixed
 
