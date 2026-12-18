@@ -714,6 +714,10 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   music and LTC at once; one for a slot that starts says the music comes in on the new
   device after about a second at the earliest. Otherwise **Play music** asks nothing, and
   any other change asks the LTC question.
+- While the device of a slot that plays music is lost, the shared delay of every output
+  stays as it was, also over a stop, so that the slot's music comes in at once when the
+  device is back. To drop the extra delay, switch the slot off or turn **Play music** off:
+  the delay goes down at the next stop.
 
 ### Fixed
 
@@ -833,6 +837,9 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - On a busy computer, when the sound is held up, pressing Pause at that moment no longer
   makes LTC, MTC or Art-Net send a frame behind one already sent: the timecode out never
   runs ahead of the sound already played.
+- When the device of slot 2 or 3 is lost while the slot plays music, the bottom bar says
+  *Slot n device disconnected: its music and LTC stopped*; before, it said only *LTC device
+  disconnected*. A slot with LTC only still says *LTC device disconnected*.
 
 ### Security
 
