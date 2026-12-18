@@ -729,6 +729,10 @@ impl Devices for Buffers {
                         + clock * 1_000_000_000 / u64::from(RATE);
                     renderer.render(&mut out, at);
                     beat.callback();
+                    // As device.rs guesses it: with no block known the engine takes the device
+                    // as stood after 50 ms, not after three of its buffers.
+                    let block_ns = frames as u64 * 1_000_000_000 / u64::from(RATE);
+                    beat.note_guessed_latency(block_ns, frames);
                     clock += frames as u64;
                 }
                 sleep(Duration::from_millis(2));
