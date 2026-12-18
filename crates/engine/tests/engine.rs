@@ -8,8 +8,8 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use cuebo_engine::{
-    ArtnetConfig, ArtnetTarget, Engine, EngineEvent, Loader, Media, MediaError, MediaInfo,
-    MtcConfig, OutputState, Problem, Status, StreamConfig, TrackSpec, TransportState,
+    ArtnetConfig, ArtnetTarget, EndAction, Engine, EngineEvent, Loader, Media, MediaError,
+    MediaInfo, MtcConfig, OutputState, Problem, Status, StreamConfig, TrackSpec, TransportState,
 };
 use timecode::FrameRate;
 
@@ -372,6 +372,30 @@ fn a_broken_file_is_reported_and_cannot_play() {
     }
     assert!(matches!(engine.status().problem, Some(Problem::Media(_))));
     assert_eq!(engine.state().status, Status::Stopped);
+}
+
+#[test]
+fn new_timing_for_a_file_of_another_rate_still_does_not_play() {
+    let loader: Loader =
+        Arc::new(|_: &Path, _: &[u16], rate, _: &AtomicBool| Ok(fake(rate, 44_100, 1.0)));
+    let (engine, _) = start(Some(loader));
+    let track = spec("a", Some("a.wav".into()), 48_000, 1.0);
+    engine.load(1, Some(track.clone()));
+    let until = Instant::now() + Duration::from_secs(2);
+    while engine.status().problem.is_none() && Instant::now() < until {
+        sleep(Duration::from_millis(5));
+    }
+    assert!(matches!(engine.status().problem, Some(Problem::Media(_))));
+    // The app sends the track again with a new start time.
+    let retimed = TrackSpec {
+        offset_frames: 30,
+        ..track
+    };
+    engine.set_next(Some(retimed), EndAction::Stop);
+    engine.play(2);
+    let state = wait_for(&engine, |state| state.seq == 2);
+    sleep(Duration::from_millis(200));
+    assert_eq!((state.seq, engine.state().status), (2, Status::Stopped));
 }
 
 #[test]

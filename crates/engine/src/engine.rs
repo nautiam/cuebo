@@ -3888,14 +3888,7 @@ impl Control {
         let old_mix = engine_mix(current, rate);
         self.spec = Some(spec.clone());
         // Music still decoding is loaded later from `self.spec`, so with this timing.
-        let media = self
-            .cache
-            .as_ref()
-            .filter(|cached| {
-                cached.engine_rate == rate && spec.source().as_ref() == Some(&cached.source)
-            })
-            .map(|cached| cached.media.clone());
-        if let (Some(media), Some(view)) = (media, self.view.clone()) {
+        if let (Some(media), Some(view)) = (self.main_media(spec), self.view.clone()) {
             let track = self.loaded_track(spec, &view, Some(media), aux_music(&self.aux));
             let mix = track.mix;
             self.send(Command::Retime {
