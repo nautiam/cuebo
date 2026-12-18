@@ -732,6 +732,9 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Fixed
 
+- When the device of slot 1 comes back while playing, the LTC of slots 2 and 3 goes on frame
+  by frame. Before, it could fall silent for one frame at that moment, so a receiver lost two
+  frames and saw the LTC jump by 3.
 - When the audio device goes away while playing, or the system opens it again (after a change
   of its sample rate, say), the playhead runs on without a break; before, it stood still for
   about 40-55 ms first, then went on. A Pause pressed at that moment still holds: the playhead
