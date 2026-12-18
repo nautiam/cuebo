@@ -18,7 +18,7 @@ import { useShowMode } from "../show/showMode";
 import { incomingSample } from "../timecode/incoming";
 import { frameAtSample, nearestFrameSample } from "../timecode/timecode";
 import { useEngineStatus } from "../transport/engineStatus";
-import { CueLayer } from "./CueLayer";
+import { CueLayer, type CuePins, pinEvents } from "./CueLayer";
 import {
   clampView,
   type Extent,
@@ -263,7 +263,9 @@ function Waveform(props: WaveformProps) {
     trackPointer((moved) => seekAt(moved.clientX, left));
   };
 
-  // The waveform draws a box to select cues; a press that hardly moves is a click.
+  // The waveform draws a box to select cues; a press that hardly moves is a click. A press on a
+  // pin is the pin's: the pins are drawn over the waveform but take no events of their own.
+  const pins = useRef<CuePins>(null);
   const waveArea = useRef<HTMLDivElement>(null);
   const marquee = useMarquee({
     area: waveArea,
@@ -308,13 +310,16 @@ function Waveform(props: WaveformProps) {
           ) : null}
         </div>
         <div className="timeline-wave" ref={waveArea}>
-          <canvas ref={wave} data-testid="timeline-wave" onPointerDown={marquee.press} />
+          <canvas ref={wave} data-testid="timeline-wave" {...pinEvents(pins, marquee.press)} />
           {view ? (
             <CueLayer
               view={view}
               track={track}
               sampleRate={sampleRate}
               maxFrame={maxFrame}
+              height={waveHeight}
+              pixelRatio={pixelRatio}
+              pins={pins}
               playhead={playhead}
               onSeek={seekFromLayer}
               onEdit={editFromLayer}

@@ -30,6 +30,19 @@ The tolerances are the ones in the design (section 6 of the
   drop-frame).
 - Note the receivers' frame rate settings: they must match the track.
 
+## First install
+
+- [ ] **macOS on Apple silicon.** Install the `.dmg` on a Mac with an Apple chip and open
+  Cuebo for the first time.
+  Expected: macOS does not say *“Cuebo” is damaged*; only Gatekeeper's warning for an
+  unsigned app shows, and right-click (or Control-click) > **Open** opens it.
+- [ ] **Linux, Ubuntu 22.04 and Debian 12.** Install the `.deb` with
+  `sudo apt install ./<file>.deb` on each, and start Cuebo.
+  Expected: it installs, pulling in the ALSA library if it is missing, and starts.
+- [ ] **Windows, the `.exe`.** Run the `.exe` installer as a user without administrator
+  rights.
+  Expected: it installs without asking for administrator rights, and Cuebo starts.
+
 ## LTC
 
 - [ ] **LTC into a receiver.** In Settings > Audio Output, set one channel to **LTC** and
@@ -225,6 +238,14 @@ where they say so.
   Expected: the group goes from *Locking* to *Locked* within a second at 25 or 30 fps, a
   little longer at 29.97; the **IN** line of the clock shows the generator's timecode, and
   the second needle sits at the same place in the track.
+- [ ] **The microphone permission on macOS.** On a Mac that has never run Cuebo, choose an
+  LTC input device for the first time. Do it once with macOS in English and once in
+  Vietnamese.
+  Expected: macOS asks for the microphone with *Cuebo listens to the audio input you choose
+  to read LTC timecode from it. It records nothing.* in English, and *Cuebo nghe đầu vào âm
+  thanh bạn chọn để đọc timecode LTC. Cuebo không ghi âm gì cả.* in Vietnamese. After
+  **Allow**, LTC in works. After **Don't Allow**, turning Cuebo on again in System Settings >
+  Privacy & Security > Microphone makes it work again.
 - [ ] **MTC from a console or a DAW.** Send MIDI Timecode from a lighting console or a DAW
   to a MIDI port of the computer (or to `Cuebo In` on macOS and Linux, from a program on
   the same computer). Choose it as **MIDI Timecode** and play, then locate to another time.
@@ -328,18 +349,90 @@ second computer or a phone that can send OSC for the commands.
 
 ## Losing the device
 
-- [ ] **Unplug while playing, then plug back in.** Use a USB audio device. While playing,
-  unplug it.
-  Expected: playback pauses, the bottom bar says *Audio device disconnected: paused*, and
-  Cuebo does not switch to another device. Plug the device back in and press Play: the
-  music plays again from where it paused.
-- [ ] **Plug back in at 44.1 kHz with a long track.** Set the USB device to 44.1 kHz and
-  load a track longer than 30 minutes. Unplug it while playing, plug it back in, press Play.
-  Write down how long it takes before the music starts. Expected: the Play button shows
-  Pause while it waits, and pressing it again cancels the play.
-- [ ] **No device.** Disable or unplug every output device and start Cuebo.
-  Expected: the bottom bar says *No audio device: playing silently*; Play still moves the
-  playhead and the clock.
+- [ ] **Unplug in the middle of a show, on each system.** Plan 22 must be in the build. On
+  Linux (ALSA), Windows and macOS, use a USB audio device as slot 1, with LTC on a second
+  device (slot 2) and MTC and Art-Net received. While playing, unplug the USB device, wait
+  10 seconds, and plug it back in.
+  Expected: playback stops where it was, with the LTC of slot 2, MTC and Art-Net; slot 1
+  says *Not connected · waiting for name* and the bottom bar *Audio device disconnected:
+  press Play once it is back*, in red, also in Show Mode; Cuebo does not switch to another
+  device. With **System default** on slot 1 instead, the bar says *Audio device
+  disconnected: paused*. After the plug-back the device is opened by itself, without
+  pressing anything, and both lines go away; Play then plays on from where it stopped. Write
+  down, for each system, how long Cuebo took to see the device gone (at once, or after the
+  2 s watchdog), what MTC and Art-Net did in that time, and whether the device has the same
+  name after the plug-back.
+- [ ] **Run on while unplugged** (plan 22 T2, not yet in the code). As above.
+  Expected: the playhead does not stop; the LTC of slot 2, MTC and Art-Net run on without a
+  jump, and the cues send their OSC; the bar says *Audio device disconnected: music is
+  silent, timecode runs on*. After the plug-back the music comes back by itself at the place
+  the playhead has reached, with no click. <!-- KH22 -->
+- [ ] **Unplug while stopped.** Unplug the USB device while stopped, plug it back in, then
+  press Play.
+  Expected: the device is opened by itself before Play; the music plays from where it was.
+- [ ] **A device that will not open.** Choose a device for slot 1 and let another program
+  hold it on its own (a DAW in exclusive mode on Windows, or `aplay -D hw:…` on Linux).
+  Expected: slot 1 says *Could not open the device · Cuebo tries again every second* and the
+  bar *Cannot open the audio device: playing silently*; within about a second of closing
+  the other program, Cuebo opens the device and the lines go away.
+- [ ] **Two devices with the same name.** With two identical USB interfaces, unplug one and
+  plug it into another port.
+  Expected: after the plug-back, if the slot's own interface has a new suffix and is the only
+  one of that name that no other slot uses, Cuebo takes it back; with two such, the slot
+  stays not connected. Cuebo never takes an interface that another slot is using.
+- [ ] **Twins on slot 1 and slot 2.** Put two identical USB interfaces on slot 1 and slot 2,
+  play, and unplug the interface of slot 1; then plug it back in.
+  Expected: playback stops; slot 1 stays not connected while it is out, and slot 2 is not
+  touched: it keeps its device and its channels. After the plug-back slot 1 takes its own
+  interface back.
+- [ ] **Windows: System default, then plug headphones in.** Choose **System default** for
+  slot 1, play, and plug headphones in (or switch an HDMI screen on) so that Windows changes
+  its default device. Do the same on macOS and Linux.
+  Expected: Cuebo opens the new default device at once; playback stops there, and Play
+  plays on from that place on the new device. Write down how long the change takes on each
+  system.
+- [ ] **Another sample rate while playing.** Change the device's sample rate in the Sound
+  control panel (Windows) or Audio MIDI Setup (macOS) while playing, on slot 1 and then on
+  the device of slot 2.
+  Expected: on slot 1, Cuebo opens the device again at once at the new rate; playback stops
+  there, and Play plays on at the right place. On slot 2 the music goes on and the LTC goes
+  on after a short gap. Write down what is heard.
+- [ ] **An Aggregate Device that loses a member (macOS).** Unplug one interface of an
+  Aggregate Device used as slot 1.
+  Expected: write down what Cuebo shows and whether the device is opened again after the
+  plug-back.
+- [ ] **Looking for devices does not disturb the sound.** With slot 3 on a device that is
+  unplugged, play for 10 minutes on slots 1 and 2.
+  Expected: no click or dropout on slots 1 and 2 while Cuebo looks for slot 3 every second.
+- [ ] **Start without the device.** Quit Cuebo, unplug the device of slot 1, start Cuebo,
+  press Play, then plug the device in, then press Pause.
+  Expected: slot 1 says *Not connected · waiting for name*; Play runs by the silent clock,
+  and the bar says *Audio device disconnected: music is silent, timecode runs on*. The
+  device is not opened while it plays; at Pause it is opened by itself and the lines go
+  away.
+- [ ] **Unplug the LTC input.** With timecode in from a named LTC input device (not
+  **System default**), unplug it and plug it back in.
+  Expected: the group says *Cannot open the timecode input* while it is out; within about
+  1 s of the plug-back Cuebo opens it again by itself, on the same channel, and locks to the
+  timecode again. Write down whether the device comes back under the same name.
+- [ ] **Unplug in Chase.** In Chase with the sender running, unplug the device of slot 1 and
+  plug it back in; then stop the sender and start it again.
+  Expected: Cuebo keeps following the sender, in silence after the unplug; the device is not
+  opened while the chase plays, and is opened when the chase starts to play again. With
+  plan 22 T2 the music comes back by itself at the right place without stopping the sender
+  (not yet in the code). <!-- KH22 -->
+- [ ] **Plug back in at 44.1 kHz with a long track** (plan 22 T2, not yet in the code). Set
+  the USB device to 44.1 kHz and load a track longer than 30 minutes. Unplug it while
+  playing, plug it back in.
+  Write down how long it takes before the music is heard again. Expected: the playhead runs
+  on all the while, and the music comes back at the right place once the track is ready
+  again. <!-- KH22 -->
+- [ ] **No device.** Disable or unplug every output device, keep **System default** for slot
+  1, and start Cuebo; then plug a device in.
+  Expected: the bottom bar says *No audio device: playing silently*, and slot 1 *No audio
+  device · Cuebo opens one when it is plugged in*; Play still moves the playhead and the
+  clock. Once plugged in (on Linux, once the device is listed), the device is opened by
+  itself while stopped.
 
 ## Several audio devices
 
@@ -363,8 +456,9 @@ Use two real interfaces; a third one that records two channels is best for the m
   Expected: the music keeps playing; the bottom bar says *LTC device disconnected*, also in
   Show Mode; after the plug-back the LTC goes on at the right frame without pressing Play.
 - [ ] **Unplug the music device while playing, then plug it back in.**
-  Expected: playback pauses and the LTC stops with it; Cuebo does not switch to another
-  device.
+  Expected: playback stops, and the LTC of slots 2 and 3 stops with it; Cuebo does not
+  switch to another device; at the plug-back the device is opened by itself, and Play plays
+  on with the LTC of slots 2 and 3 at the right frame.
 - [ ] **Two devices of the same model.** Use two identical USB interfaces.
   Expected: they have distinct names in the list and each keeps its own channels.
 - [ ] **Each system.** Repeat the checks above on Windows (WASAPI), on macOS, and on Linux with
@@ -588,6 +682,79 @@ Only on macOS.
   Expected: **Tools › Enable Note Overlay** and **Tools › Media Line-Up** are ticked exactly
   while each is on, whichever way it changed, and the overlay is ticked again after the
   restart. With Settings open nothing changes, and neither tick moves.
+
+## Keyboard only
+
+- [ ] **A show without the mouse.** Unplug the mouse, or leave it alone. Open a project with
+  Mod+O, add a track with Mod+N, drop cues with the number keys, edit a TIME and a LABEL in
+  the cue list (Tab to the list, Enter or F2 to edit), play and pause with Space, and open
+  and close Settings with Mod+, and Escape.
+  Expected: everything can be done, and the keyboard focus can always be seen.
+- [ ] **Cue list keys in the real window.** In the cue list, try ←, →, ↑, ↓, Home, End,
+  Enter, F2 and Escape, on each system.
+  Expected: they do what the user guide says (*Using the cue list from the keyboard*): ↑ and
+  ↓ select a cue without moving the playhead, and Escape puts the old value back. Neither
+  the system nor the web view takes any of these keys. On macOS, try Fn+← and Fn+→ too, the
+  Home and End of a laptop keyboard.
+- [ ] **Menus from the keyboard.** Tab to the **⋯** button of the project menu and to the
+  wrench of the Tools menu, open each with Enter, move with ↑ and ↓, and close with Escape.
+  Expected: ↑ and ↓ go round the items, and after Escape the focus is back on the button that
+  opened the menu.
+- [ ] **Screen reader.** Turn on Narrator (Windows), VoiceOver (macOS) or Orca (Linux), and
+  go through the track list with ↑ and ↓.
+  Expected: the name of each track the arrows reach is read out. With the interface in
+  Vietnamese, the voice reads Vietnamese when the system has a Vietnamese voice.
+
+## Log file
+
+- [ ] **Open Log Folder.** On each system, choose **Tools > Open Log Folder** (the wrench above
+  the track list), and on macOS also **Tools › Open Log Folder** in the menu bar.
+  Expected: the file manager opens the log folder named in the user guide
+  (`%LOCALAPPDATA%\io.github.nautiam.cuebo\logs\` on Windows,
+  `~/Library/Logs/io.github.nautiam.cuebo/` on macOS,
+  `~/.local/share/io.github.nautiam.cuebo/logs/` on Linux), and `cuebo.log` is in it.
+- [ ] **Session header.** Quit Cuebo, start it again, and open `cuebo.log`.
+  Expected: the session starts with a line such as `2026-12-18T10:23:45.123Z Cuebo 0.1.0 on
+  windows x86_64`: the time in UTC, the version, the system and the architecture, and no
+  account name and no machine name.
+- [ ] **Device lines.** Unplug the audio device of slot 1, wait a few seconds, and plug it
+  back in. Then open `cuebo.log`.
+  Expected: a line `Cuebo: audio device X is not connected` when it went and `Cuebo: audio
+  device X is back` when it opened again, each after a time in UTC; on Windows too, where
+  Cuebo has no console.
+
+## Look and icons
+
+The icons come from the SVGs in `app/src-tauri/icons/`: `icon.svg` for the large sizes,
+`icon-small-16.svg`, `icon-small-24.svg` and `icon-small-32.svg` drawn on whole pixels for
+32 px and below, and `icon-macos.svg`, with the margin of the macOS grid, for `icon.icns`.
+
+- [ ] **Installer and app icon.** Install a real build: the `.msi` or the `.exe` on Windows,
+  the `.dmg` on macOS, the `.deb` or the `.rpm` on Linux. Look at the icon in the
+  Start menu and the taskbar (Windows), in the Dock and the Finder (macOS), and in the
+  applications menu and the task bar (Linux).
+  Expected: the HM block, black with its short stroke off-white, on an orange-red square with
+  rounded corners; sharp, with nothing cut off at the edges.
+- [ ] **Small sizes.** Look at the icon where it is small: an Explorer window in the list
+  view, the title bar of the window, Alt+Tab (Windows); the title bar and the task switcher
+  (Linux).
+  Expected: the strokes of the block stay apart, each one clear, not blurred into one patch;
+  the gap in the H is still open at 16 px.
+- [ ] **macOS icon shape.** On macOS, put Cuebo in the Dock beside other apps.
+  Expected: the icon has the same size and margin as the other apps' icons: not larger, not
+  smaller, and with no white border.
+- [ ] **Fonts without the internet.** Turn the network off, then start Cuebo. Switch the
+  language to Vietnamese in Settings.
+  Expected: the text of the interface is in Be Vietnam Pro and the timecode figures in
+  JetBrains Mono, as before the network went off; every Vietnamese accent shows, with no
+  box or fallback letter.
+- [ ] **About Cuebo.** Open **Tools > About Cuebo** (the wrench above the track list). On
+  macOS also open **About Cuebo** in the Cuebo menu of the menu bar.
+  Expected: Tools > About Cuebo shows the mark, the name, *Version* and the number of this
+  build, *Copyright (C) 2026 Hoang Anh Tuan*, *Free software under the GNU General Public
+  License, version 3 or later (GPL-3.0-or-later).* and *Comes with absolutely no warranty.*,
+  as in `NOTICE`; **Close** shuts it. The macOS item shows the name, the same version and
+  the same copyright line. Write down the version shown, and whether it matches the installer.
 
 ## Notes
 

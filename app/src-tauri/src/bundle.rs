@@ -1,0 +1,146 @@
+//! The installers' settings: which installers are built, what macOS tells the user before it
+//! asks, what the Linux packages need, and where the Linux packages are built.
+
+use std::collections::HashMap;
+
+use serde_json::Value;
+
+const CONF: &str = include_str!("../tauri.conf.json");
+const INFO_PLIST: &str = include_str!("../Info.plist");
+const ENTITLEMENTS: &str = include_str!("../Cuebo.entitlements");
+const STRINGS_EN: &str = include_str!("../macos/en.lproj/InfoPlist.strings");
+const STRINGS_VI: &str = include_str!("../macos/vi.lproj/InfoPlist.strings");
+const RELEASE: &str = include_str!("../../../.github/workflows/release.yml");
+const CI: &str = include_str!("../../../.github/workflows/ci.yml");
+
+const PROMPTS: [&str; 3] = [
+    "NSMicrophoneUsageDescription",
+    "NSLocalNetworkUsageDescription",
+    "NSDocumentsFolderUsageDescription",
+];
+
+fn conf() -> Value {
+    serde_json::from_str(CONF).unwrap()
+}
+
+/// The `<string>` right after `<key>{key}</key>`.
+fn plist_string<'a>(plist: &'a str, key: &str) -> Option<&'a str> {
+    let after = &plist[plist.find(&format!("<key>{key}</key>"))? + key.len() + 11..];
+    let value = after.trim_start().strip_prefix("<string>")?;
+    Some(&value[..value.find("</string>")?])
+}
+
+fn strings_file(text: &str) -> HashMap<&str, &str> {
+    text.lines()
+        .filter_map(|line| {
+            let (key, value) = line.trim().strip_suffix(';')?.split_once(" = ")?;
+            Some((
+                key.strip_prefix('"')?.strip_suffix('"')?,
+                value.strip_prefix('"')?.strip_suffix('"')?,
+            ))
+        })
+        .collect()
+}
+
+#[test]
+fn macos_says_why_cuebo_asks_in_both_languages() {
+    let en = strings_file(STRINGS_EN);
+    let vi = strings_file(STRINGS_VI);
+    for key in PROMPTS {
+        let plist = plist_string(INFO_PLIST, key).unwrap_or_else(|| panic!("{key}"));
+        assert!(!plist.trim().is_empty(), "{key}");
+        assert_eq!(en.get(key), Some(&plist), "{key}");
+        let translated = vi.get(key).unwrap_or_else(|| panic!("{key} in vi"));
+        assert!(
+            !translated.trim().is_empty() && translated != &plist,
+            "{key} in vi"
+        );
+    }
+    assert_eq!(en.len(), PROMPTS.len());
+    assert_eq!(vi.len(), PROMPTS.len());
+}
+
+#[test]
+fn the_macos_bundle_is_ad_hoc_signed_for_macos_11_with_the_audio_input() {
+    let conf = conf();
+    let macos = &conf["bundle"]["macOS"];
+    assert_eq!(macos["minimumSystemVersion"], "11.0");
+    // "-" is an ad-hoc signature: with none, Apple silicon calls a downloaded app damaged.
+    assert_eq!(macos["signingIdentity"], "-");
+    assert_eq!(macos["entitlements"], "Cuebo.entitlements");
+    let audio_input = "<key>com.apple.security.device.audio-input</key>";
+    let after = &ENTITLEMENTS[ENTITLEMENTS.find(audio_input).unwrap() + audio_input.len()..];
+    assert!(after.trim_start().starts_with("<true/>"));
+    for language in ["en", "vi"] {
+        assert_eq!(
+            macos["files"][format!("Resources/{language}.lproj/InfoPlist.strings")],
+            format!("macos/{language}.lproj/InfoPlist.strings")
+        );
+    }
+}
+
+#[test]
+fn no_appimage_is_built_or_uploaded() {
+    // An AppImage bundles LGPL libraries whose source would have to ship with it. A --bundles
+    // flag in a workflow would override this list.
+    let conf = conf();
+    let targets: Vec<&str> = conf["bundle"]["targets"]
+        .as_array()
+        .expect("bundle.targets is a list, not \"all\"")
+        .iter()
+        .map(|target| target.as_str().unwrap())
+        .collect();
+    assert_eq!(targets, ["deb", "rpm", "nsis", "msi", "app", "dmg"]);
+    for (name, workflow) in [("release.yml", RELEASE), ("ci.yml", CI)] {
+        assert!(!workflow.to_lowercase().contains("appimage"), "{name}");
+        assert!(!workflow.contains("--bundles"), "{name}");
+    }
+}
+
+#[test]
+fn the_linux_packages_need_alsa() {
+    let conf = conf();
+    let linux = &conf["bundle"]["linux"];
+    let depends = |format: &str| -> Vec<String> {
+        linux[format]["depends"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|one| one.as_str().unwrap().to_string())
+            .collect()
+    };
+    assert!(depends("deb").contains(&"libasound2".to_string()));
+    assert!(depends("rpm").contains(&"alsa-lib".to_string()));
+}
+
+#[test]
+fn the_linux_builds_run_on_the_oldest_ubuntu_they_support() {
+    // A binary needs at least the glibc of the machine that built it.
+    for (name, workflow, builds) in [("release.yml", RELEASE, 1), ("ci.yml", CI, 2)] {
+        let lines: Vec<&str> = workflow.lines().map(str::trim).collect();
+        let runners: Vec<&str> = lines
+            .windows(2)
+            .filter(|pair| pair[1] == "target: x86_64-unknown-linux-gnu")
+            .map(|pair| pair[0])
+            .collect();
+        assert_eq!(runners, vec!["- os: ubuntu-22.04"; builds], "{name}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn every_version_agrees_with_tauri_conf() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let version = conf()["version"].as_str().unwrap().to_string();
+    let run = std::process::Command::new("bash")
+        .arg("scripts/check-version.sh")
+        .arg(format!("v{version}"))
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+}

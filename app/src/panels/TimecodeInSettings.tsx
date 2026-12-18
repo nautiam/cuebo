@@ -314,7 +314,9 @@ function ArtnetFields(props: { off: boolean; interfaces: NetworkInterface[]; onR
             onChange={(event) => setText(event.target.value)}
             onBlur={commit}
             onKeyDown={(event) => {
-              if (event.key === "Enter") commit();
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              commit();
             }}
           />
         </label>

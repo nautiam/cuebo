@@ -321,6 +321,16 @@ test("two hundred tracks render and the last one is reachable from the keyboard"
   expect(rows()[1]?.getAttribute("aria-selected")).toBe("true");
 });
 
+test("the list tells a screen reader which track the arrows have reached", async () => {
+  const app = await openProject(sampleProject([null, null, null]));
+  const list = screen.getByRole("listbox");
+  list.focus();
+  await app.user.keyboard("{ArrowDown}{ArrowDown}");
+  const active = document.getElementById(list.getAttribute("aria-activedescendant") ?? "");
+  expect(active).toBe(rows()[2]);
+  expect(active?.getAttribute("aria-selected")).toBe("true");
+});
+
 test("the details panel describes the selected track", async () => {
   const backend = new MemoryBackend();
   backend.seedMedia("/music/bad.wav", { code: "unsupportedMedia", message: "x" });
@@ -342,6 +352,14 @@ test("the details panel describes the selected track", async () => {
   expect(details.getByText("The audio file was not found.")).toBeTruthy();
   await app.user.click(rows()[3] as HTMLElement);
   expect(details.getByText("No audio file")).toBeTruthy();
+});
+
+test("the details panel says when a track's file has no audio", async () => {
+  const backend = new MemoryBackend();
+  backend.seedMedia("/music/silent.wav", { code: "noAudio", message: "x" });
+  await openProject(sampleProject(["/music/silent.wav"]), backend);
+  const details = within(screen.getByTestId("lower-panel"));
+  expect(await details.findByText("This file has no audio.")).toBeTruthy();
 });
 
 test("the track panel is in Vietnamese when the language is", async () => {
@@ -535,4 +553,30 @@ test("the macOS menu does nothing for an unknown item, over an open dialog, or i
   act(() => backend.chooseMenuItem("editAllTracks"));
   expect(useUi.getState().trackDialog).toBeNull();
   act(() => resetShowMode());
+});
+
+test("Enter in the New Track dialog adds the track", async () => {
+  const { user } = await newProject();
+  await user.click(screen.getByRole("button", { name: "New Track" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  await user.type(dialog.getByLabelText("Name"), "Intro{Enter}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(names()).toEqual(["Intro"]);
+});
+
+test("Enter in an edited track presses Done, never Delete Track, and nothing while Done is off", async () => {
+  const app = await openProject(sampleProject([null]));
+  let dialog = within(await editSelected(app));
+  await app.user.selectOptions(dialog.getByLabelText("Frame rate"), "29.97");
+  const offset = dialog.getByLabelText("Offset");
+  await app.user.clear(offset);
+  await app.user.type(offset, "00:01:00:00{Enter}");
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  await app.user.keyboard("{Escape}");
+  dialog = within(await editSelected(app));
+  const name = dialog.getByLabelText("Name");
+  await app.user.clear(name);
+  await app.user.type(name, "Renamed{Enter}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(names()).toEqual(["Renamed"]);
 });

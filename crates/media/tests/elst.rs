@@ -99,11 +99,11 @@ fn no_audio_track_is_reported() {
     let path = fixture("no-audio.mp4");
     assert_eq!(edit_of(&path), None);
     let cancel = AtomicBool::new(false);
-    assert!(matches!(
-        decode(&path, &cancel, &mut |_, _, _| {}),
-        Err(MediaError::Unsupported(_))
-    ));
-    assert!(matches!(probe(&path), Err(MediaError::Unsupported(_))));
+    assert_eq!(
+        decode(&path, &cancel, &mut |_, _, _| {}).err(),
+        Some(MediaError::NoAudio)
+    );
+    assert_eq!(probe(&path).err(), Some(MediaError::NoAudio));
 }
 
 #[test]

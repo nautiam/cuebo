@@ -9,9 +9,10 @@ use cuebo_engine::chase::{ChaseConfig, ChaseState, InputProblem, TimecodeSample,
 use cuebo_engine::{
     ArtnetConfig, ArtnetTarget, AuxFailure, AuxSpec, AuxState, ChaseMode, ChaseSetup, DeviceInfo,
     Driver, EndAction, Engine, EngineEvent, EngineStatus, InProblem, InterfaceInfo, Levels,
-    LoopRange, LtcSlot, LtcSlotState, LtcSlotStatus, MtcConfig, OpenDevice, OscDestination,
-    OscEvent, OscOutState, OscOutStatus, OutputState, Problem, SlotLevels, SlotMix, Status,
-    StreamConfig, TimecodeInStatus, TrackSpec, TransportState,
+    LoopRange, LtcSlot, LtcSlotState, LtcSlotStatus, MediaReason, MtcConfig, MusicSlotState,
+    MusicSlotStatus, OpenDevice, OscDestination, OscEvent, OscOutState, OscOutStatus, OutputState,
+    Problem, SlotLevels, SlotMix, Status, StreamConfig, TimecodeInStatus, TrackSpec,
+    TransportState,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -399,9 +400,40 @@ pub struct DevicePayload {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProblemPayload {
     pub code: &'static str,
     pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<MediaReasonPayload>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit_seconds: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MediaReasonPayload {
+    NoAudio,
+    DiskFull,
+    TooLong,
+    NoLength,
+    CacheRead,
+    CacheTooLarge,
+    CacheWrite,
+}
+
+impl From<MediaReason> for MediaReasonPayload {
+    fn from(reason: MediaReason) -> MediaReasonPayload {
+        match reason {
+            MediaReason::NoAudio => MediaReasonPayload::NoAudio,
+            MediaReason::DiskFull => MediaReasonPayload::DiskFull,
+            MediaReason::TooLong => MediaReasonPayload::TooLong,
+            MediaReason::NoLength => MediaReasonPayload::NoLength,
+            MediaReason::CacheRead => MediaReasonPayload::CacheRead,
+            MediaReason::CacheTooLarge => MediaReasonPayload::CacheTooLarge,
+            MediaReason::CacheWrite => MediaReasonPayload::CacheWrite,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -425,6 +457,7 @@ pub struct StatusPayload {
     pub ltc_slots: Vec<LtcSlotPayload>,
     pub underruns: u64,
     pub preparing: Option<PreparingPayload>,
+    pub music_slot: MusicSlotPayload,
     pub aux: [AuxPayload; 2],
     pub output_delay_ms: u32,
 }
@@ -445,6 +478,7 @@ pub enum AuxFailurePayload {
     Unreadable,
     Damaged,
     DiskFull,
+    TooLong,
     NotStarted,
 }
 
@@ -462,11 +496,20 @@ impl From<&AuxState> for AuxPayload {
                     AuxFailure::Unreadable => AuxFailurePayload::Unreadable,
                     AuxFailure::Damaged => AuxFailurePayload::Damaged,
                     AuxFailure::DiskFull => AuxFailurePayload::DiskFull,
+                    AuxFailure::TooLong => AuxFailurePayload::TooLong,
                     AuxFailure::NotStarted => AuxFailurePayload::NotStarted,
                 },
             },
         }
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MusicSlotPayload {
+    pub state: &'static str,
+    pub wanted: Option<String>,
+    pub last_channels: Option<u16>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -705,20 +748,102 @@ fn ltc_slot_payload(slot: &LtcSlotStatus) -> LtcSlotPayload {
     }
 }
 
+fn music_slot_payload(slot: &MusicSlotStatus) -> MusicSlotPayload {
+    MusicSlotPayload {
+        state: match slot.state {
+            MusicSlotState::Running => "running",
+            MusicSlotState::NotConnected => "notConnected",
+            MusicSlotState::Failed => "failed",
+            MusicSlotState::NoDevice => "noDevice",
+        },
+        wanted: slot.wanted.clone(),
+        last_channels: slot.last_channels,
+    }
+}
+
+fn device_line(name: Option<&str>, slot: Option<usize>, what: &str) -> String {
+    let device = match (name, slot) {
+        (Some(name), None) => format!("audio device {name}"),
+        (Some(name), Some(slot)) => format!("audio device {name} (LTC slot {slot})"),
+        (None, None) => "the system default audio device".to_string(),
+        (None, Some(slot)) => format!("the audio device of LTC slot {slot}"),
+    };
+    format!("Cuebo: {device} {what}")
+}
+
+/// The lines to log for devices that went or came back; `ltc_devices` are the slots' chosen names.
+pub fn device_log(
+    before: &EngineStatus,
+    after: &EngineStatus,
+    ltc_devices: &[Option<String>],
+) -> Option<String> {
+    let open_name = |status: &EngineStatus| status.device.as_ref().map(|d| d.name.clone());
+    let mut lines = Vec::new();
+    let (was, now) = (&before.music_slot, &after.music_slot);
+    if was.state != now.state {
+        let name = now
+            .wanted
+            .clone()
+            .or_else(|| open_name(after))
+            .or_else(|| open_name(before));
+        lines.push(match now.state {
+            MusicSlotState::Running => device_line(name.as_deref(), None, "is back"),
+            MusicSlotState::NotConnected => device_line(name.as_deref(), None, "is not connected"),
+            MusicSlotState::Failed => device_line(name.as_deref(), None, "would not open"),
+            MusicSlotState::NoDevice => "Cuebo: there is no audio output device".to_string(),
+        });
+    }
+    use LtcSlotState::{Failed, Lost, Running};
+    let off = LtcSlotStatus::default();
+    for index in 0..before.ltc_slots.len().max(after.ltc_slots.len()) {
+        let was = before.ltc_slots.get(index).unwrap_or(&off);
+        let now = after.ltc_slots.get(index).unwrap_or(&off);
+        // Turning a slot on or off is a setting, not a device coming or going.
+        let what = match (&was.state, &now.state) {
+            (a, b) if a == b => continue,
+            (_, Lost) => "is not connected",
+            (_, Failed) => "would not open",
+            (Lost | Failed, Running) => "is back",
+            _ => continue,
+        };
+        let name = ltc_devices.get(index).cloned().flatten().or_else(|| {
+            [&now.device, &was.device]
+                .into_iter()
+                .flatten()
+                .map(|d| d.name.clone())
+                .next()
+        });
+        lines.push(device_line(name.as_deref(), Some(index + 2), what));
+    }
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+fn problem_payload(problem: &Problem) -> ProblemPayload {
+    let plain = |code, message: &str| ProblemPayload {
+        code,
+        message: message.to_string(),
+        reason: None,
+        limit_seconds: None,
+    };
+    match problem {
+        Problem::NoDevice => plain("noDevice", "there is no audio output device"),
+        Problem::DeviceOpen(why) => plain("deviceOpen", why),
+        Problem::DeviceLost(why) => plain("deviceLost", why),
+        Problem::Cache(why) => plain("cache", why),
+        Problem::Media(media) => ProblemPayload {
+            code: "media",
+            message: media.message.clone(),
+            reason: media.reason.map(MediaReasonPayload::from),
+            limit_seconds: media.limit_seconds,
+        },
+    }
+}
+
 pub fn status_payload(status: &EngineStatus) -> StatusPayload {
     let off = LtcSlotStatus::default();
     StatusPayload {
         device: status.device.as_ref().map(device_payload),
-        problem: status.problem.as_ref().map(|problem| {
-            let (code, message) = match problem {
-                Problem::NoDevice => ("noDevice", "there is no audio output device".to_string()),
-                Problem::DeviceOpen(why) => ("deviceOpen", why.clone()),
-                Problem::DeviceLost(why) => ("deviceLost", why.clone()),
-                Problem::Media(why) => ("media", why.clone()),
-                Problem::Cache(why) => ("cache", why.clone()),
-            };
-            ProblemPayload { code, message }
-        }),
+        problem: status.problem.as_ref().map(problem_payload),
         mtc: output_payload(&status.mtc),
         artnet: output_payload(&status.artnet),
         virtual_midi: status.virtual_midi,
@@ -732,6 +857,7 @@ pub fn status_payload(status: &EngineStatus) -> StatusPayload {
             track_id: preparing.track_id.clone(),
             progress: preparing.progress,
         }),
+        music_slot: music_slot_payload(&status.music_slot),
         aux: [
             AuxPayload::from(&status.aux[0]),
             AuxPayload::from(&status.aux[1]),
@@ -812,11 +938,13 @@ fn engine_source(source: settings::ChannelSource) -> cuebo_engine::ChannelSource
     }
 }
 
+/// Saved under the chosen name, which the device may have opened under another.
 fn routing_for(
     routes: &BTreeMap<String, Vec<settings::ChannelSource>>,
     device: &OpenDevice,
+    wanted: Option<&str>,
 ) -> Vec<cuebo_engine::ChannelSource> {
-    match routes.get(&device.name) {
+    match routes.get(wanted.unwrap_or(&device.name)) {
         Some(saved) => saved.iter().copied().map(engine_source).collect(),
         None => cuebo_engine::default_routing(usize::from(device.channels)),
     }
@@ -993,6 +1121,9 @@ pub struct AudioHost {
     /// The tracks the engine took, to turn a loop's seconds into samples.
     known: Mutex<KnownTracks>,
     cache_dir: OnceLock<PathBuf>,
+    /// The last status, to log only devices that changed.
+    seen: Mutex<EngineStatus>,
+    ltc_devices: Mutex<Vec<Option<String>>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -1074,7 +1205,7 @@ impl HeldOsc {
 #[derive(Default)]
 struct Routes {
     map: BTreeMap<String, Vec<settings::ChannelSource>>,
-    /// The open device the routing was last set for.
+    /// The chosen name the routing was last set for.
     routed_for: Option<String>,
 }
 
@@ -1105,6 +1236,8 @@ impl AudioHost {
             open_input: Box::new(open_input),
             known: Mutex::default(),
             cache_dir: OnceLock::new(),
+            seen: Mutex::new(stopped_status().clone()),
+            ltc_devices: Mutex::default(),
         }
     }
 
@@ -1318,12 +1451,29 @@ impl AudioHost {
                     let _ = awake.1.send(playing);
                 }
             }
-            EngineEvent::Status(status) => self.route(status.device.as_ref(), false),
+            EngineEvent::Status(status) => {
+                if let Some(lines) = self.log_devices(status) {
+                    crate::log::line(format_args!("{lines}"));
+                }
+                self.route(
+                    status.device.as_ref(),
+                    status.music_slot.wanted.as_deref(),
+                    false,
+                );
+            }
         }
     }
 
+    fn log_devices(&self, status: &EngineStatus) -> Option<String> {
+        let names = lock(&self.ltc_devices).clone();
+        let mut seen = lock(&self.seen);
+        let lines = device_log(&seen, status, &names);
+        *seen = status.clone();
+        lines
+    }
+
     /// Sets the routing saved for the open device, when it changed or `again` asks.
-    fn route(&self, device: Option<&OpenDevice>, again: bool) {
+    fn route(&self, device: Option<&OpenDevice>, wanted: Option<&str>, again: bool) {
         let Some(engine) = self.engine() else {
             return;
         };
@@ -1332,12 +1482,13 @@ impl AudioHost {
             routes.routed_for = None;
             return;
         };
-        if !again && routes.routed_for.as_deref() == Some(device.name.as_str()) {
+        let name = wanted.unwrap_or(&device.name);
+        if !again && routes.routed_for.as_deref() == Some(name) {
             return;
         }
-        routes.routed_for = Some(device.name.clone());
+        routes.routed_for = Some(name.to_string());
         // Sent under the lock, so an older map never lands after a newer one.
-        engine.set_routing(&routing_for(&routes.map, device));
+        engine.set_routing(&routing_for(&routes.map, device, wanted));
     }
 
     fn set_artnet_problem(&self, why: Option<String>) {
@@ -1399,6 +1550,7 @@ fn stopped_status() -> &'static EngineStatus {
         ltc_slots: Vec::new(),
         underruns: 0,
         preparing: None,
+        music_slot: Default::default(),
         osc: Vec::new(),
         aux: Default::default(),
         output_delay_ms: 0,
@@ -1421,19 +1573,22 @@ pub fn apply(host: &AudioHost, before: Option<&Settings>, after: &Settings) {
     if device_changed {
         engine.set_device(output.device.as_deref());
     }
-    let open = engine.status().device;
+    let music = engine.status();
+    let open = music.device.as_ref();
+    let wanted = music.music_slot.wanted.as_deref();
     // Routes saved for an LTC slot's device are not the music device's business.
-    let own_routes_changed = open.as_ref().is_some_and(|open| {
-        before.map(|b| b.audio_output.routes.get(&open.name)) != Some(output.routes.get(&open.name))
+    let own_routes_changed = open.is_some_and(|open| {
+        let name = wanted.unwrap_or(&open.name);
+        before.map(|b| b.audio_output.routes.get(name)) != Some(output.routes.get(name))
     });
     if device_changed || own_routes_changed {
-        host.route(open.as_ref(), true);
+        host.route(open, wanted, true);
     }
     // The engine started with the saved cap; a smaller one clears old caches at once.
     let cap = cache_cap_bytes(after);
     if before.is_some_and(|before| cache_cap_bytes(before) != cap) {
         if let Err(error) = engine.set_cache_cap(cap) {
-            eprintln!("Cuebo could not apply the cache cap: {error}");
+            crate::log::line(format_args!("Cuebo could not apply the cache cap: {error}"));
         }
     }
     let levels = levels_of(after);
@@ -1441,6 +1596,10 @@ pub fn apply(host: &AudioHost, before: Option<&Settings>, after: &Settings) {
         engine.set_levels(levels);
     }
     let slots = ltc_slots_of(after);
+    *lock(&host.ltc_devices) = slots
+        .iter()
+        .map(|slot| slot.as_ref().map(|slot| slot.device.clone()))
+        .collect();
     if before.map(ltc_slots_of) != Some(slots.clone()) {
         engine.set_ltc_slots(slots);
     }
@@ -1514,7 +1673,9 @@ pub fn start(app: &AppHandle, settings: Settings) {
         .path()
         .app_data_dir()
         .inspect_err(|error| {
-            eprintln!("Cuebo has no data folder for the music cache: {error}");
+            crate::log::line(format_args!(
+                "Cuebo has no data folder for the music cache: {error}"
+            ));
         })
         .ok();
     let stream = stream_config(data_dir, &settings);
@@ -1752,7 +1913,7 @@ pub fn transport_set_next(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cuebo_engine::Preparing;
+    use cuebo_engine::{MediaProblem, Preparing};
     use serde_json::{json, Value};
     use settings::ChannelSource as Route;
 
@@ -1820,6 +1981,7 @@ mod tests {
                 ltc_slots: Vec::new(),
                 underruns: 0,
                 preparing: None,
+                music_slot: Default::default(),
                 osc: Vec::new(),
                 aux: Default::default(),
                 output_delay_ms: 0,
@@ -2604,6 +2766,7 @@ mod tests {
             ltc_slots: Vec::new(),
             underruns: 0,
             preparing: None,
+            music_slot: Default::default(),
             osc: Vec::new(),
             aux: Default::default(),
             output_delay_ms: 0,
@@ -2670,6 +2833,7 @@ mod tests {
                 underruns: 0,
                 preparing: None,
                 osc: Vec::new(),
+                music_slot: Default::default(),
                 aux: Default::default(),
                 output_delay_ms: 0,
             };
@@ -2685,7 +2849,104 @@ mod tests {
             code(Problem::DeviceLost("unplugged".into())),
             ("deviceLost", "unplugged".into())
         );
-        assert_eq!(code(Problem::Media("bad".into())), ("media", "bad".into()));
+        assert_eq!(
+            code(Problem::Media(MediaProblem::plain("bad"))),
+            ("media", "bad".into())
+        );
+    }
+
+    #[test]
+    fn a_media_problem_carries_its_reason_and_limit() {
+        let mut status = Fake::default().status();
+        let problem = |status: &EngineStatus| {
+            serde_json::to_value(status_payload(status)).unwrap()["problem"].clone()
+        };
+        status.problem = Some(Problem::Media(MediaProblem {
+            message: "longer than 4 hours".into(),
+            reason: Some(MediaReason::TooLong),
+            limit_seconds: Some(14_400),
+        }));
+        assert_eq!(
+            problem(&status),
+            json!({
+                "code": "media",
+                "message": "longer than 4 hours",
+                "reason": "tooLong",
+                "limitSeconds": 14_400
+            })
+        );
+        status.problem = Some(Problem::Media(MediaProblem {
+            message: "not enough disk space for the cache".into(),
+            reason: Some(MediaReason::DiskFull),
+            limit_seconds: None,
+        }));
+        assert_eq!(
+            problem(&status),
+            json!({
+                "code": "media",
+                "message": "not enough disk space for the cache",
+                "reason": "diskFull"
+            })
+        );
+        status.problem = Some(Problem::Media(MediaProblem::plain("bad")));
+        assert_eq!(
+            problem(&status),
+            json!({ "code": "media", "message": "bad" })
+        );
+        status.problem = Some(Problem::DeviceLost("unplugged".into()));
+        assert_eq!(
+            problem(&status),
+            json!({ "code": "deviceLost", "message": "unplugged" })
+        );
+    }
+
+    fn union_in_port(name: &str) -> Vec<String> {
+        let port = include_str!("../../src/backend/port.ts");
+        let head = format!("export type {name} =");
+        let start = port.find(&head).unwrap_or_else(|| panic!("{head}")) + head.len();
+        let end = start + port[start..].find(';').unwrap();
+        port[start..end]
+            .split('|')
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(String::from)
+            .collect()
+    }
+
+    #[test]
+    fn media_reasons_and_aux_failures_are_those_of_the_interface() {
+        let reasons: Vec<String> = [
+            MediaReason::NoAudio,
+            MediaReason::DiskFull,
+            MediaReason::TooLong,
+            MediaReason::NoLength,
+            MediaReason::CacheRead,
+            MediaReason::CacheTooLarge,
+            MediaReason::CacheWrite,
+        ]
+        .into_iter()
+        .map(|reason| {
+            serde_json::to_value(MediaReasonPayload::from(reason))
+                .unwrap()
+                .to_string()
+        })
+        .collect();
+        assert_eq!(union_in_port("MediaReason"), reasons);
+        let failures: Vec<String> = [
+            AuxFailure::NoAudio,
+            AuxFailure::Unreadable,
+            AuxFailure::Damaged,
+            AuxFailure::DiskFull,
+            AuxFailure::TooLong,
+            AuxFailure::NotStarted,
+        ]
+        .into_iter()
+        .map(|failure| {
+            serde_json::to_value(AuxPayload::from(&AuxState::Failed(failure))).unwrap()["reason"]
+                .to_string()
+        })
+        .collect();
+        assert_eq!(union_in_port("AuxFailure"), failures);
     }
 
     fn track(frame_rate: &str, media_path: Option<&str>) -> EngineTrack {
@@ -2866,6 +3127,7 @@ mod tests {
             (AuxFailure::Unreadable, "unreadable"),
             (AuxFailure::Damaged, "damaged"),
             (AuxFailure::DiskFull, "diskFull"),
+            (AuxFailure::TooLong, "tooLong"),
             (AuxFailure::NotStarted, "notStarted"),
         ] {
             status.aux[0] = AuxState::Failed(reason);
@@ -2941,12 +3203,16 @@ mod tests {
             vec![Route::Mono, Route::Mute, Route::Ltc],
         );
         assert_eq!(
-            routing_for(&routes, &device("Desk", 4)),
+            routing_for(&routes, &device("Desk", 4), None),
             [Engine::Mono, Engine::Mute, Engine::Ltc]
         );
         assert_eq!(
-            routing_for(&routes, &device("Speakers", 4)),
+            routing_for(&routes, &device("Speakers", 4), None),
             cuebo_engine::default_routing(4)
+        );
+        assert_eq!(
+            routing_for(&routes, &device("Desk (2)", 4), Some("Desk")),
+            [Engine::Mono, Engine::Mute, Engine::Ltc]
         );
     }
 
@@ -3206,6 +3472,314 @@ mod tests {
             let value = serde_json::to_value(status_payload(&status)).unwrap();
             assert_eq!(value["ltcSlots"][0]["state"], json!(name));
         }
+    }
+
+    fn music_slot(state: MusicSlotState, wanted: Option<&str>) -> MusicSlotStatus {
+        MusicSlotStatus {
+            state,
+            wanted: wanted.map(Into::into),
+            last_channels: Some(2),
+        }
+    }
+
+    #[test]
+    fn status_carries_the_music_slot() {
+        for (state, name) in [
+            (MusicSlotState::Running, "running"),
+            (MusicSlotState::NotConnected, "notConnected"),
+            (MusicSlotState::Failed, "failed"),
+            (MusicSlotState::NoDevice, "noDevice"),
+        ] {
+            let status = EngineStatus {
+                music_slot: music_slot(state, Some("Desk")),
+                ..stopped_status().clone()
+            };
+            let value = serde_json::to_value(status_payload(&status)).unwrap();
+            assert_eq!(
+                value["musicSlot"],
+                json!({ "state": name, "wanted": "Desk", "lastChannels": 2 })
+            );
+        }
+        let value = serde_json::to_value(status_payload(stopped_status())).unwrap();
+        assert_eq!(
+            value["musicSlot"],
+            json!({ "state": "running", "wanted": null, "lastChannels": null })
+        );
+    }
+
+    /// The page reads what the shell sends: every state and field, under the same names.
+    #[test]
+    fn the_music_slot_is_sent_as_the_page_reads_it() {
+        let port = include_str!("../../src/backend/port.ts");
+        let union = port
+            .lines()
+            .find(|line| line.starts_with("export type MusicSlotState ="))
+            .unwrap();
+        let mut read: Vec<&str> = union.split('"').skip(1).step_by(2).collect();
+        let mut sent: Vec<&str> = [
+            MusicSlotState::Running,
+            MusicSlotState::NotConnected,
+            MusicSlotState::Failed,
+            MusicSlotState::NoDevice,
+        ]
+        .map(|state| music_slot_payload(&music_slot(state, None)).state)
+        .to_vec();
+        read.sort();
+        sent.sort();
+        assert_eq!(read, sent);
+
+        let body = port
+            .split("export interface MusicSlotStatus {")
+            .nth(1)
+            .unwrap();
+        let mut fields: Vec<&str> = body[..body.find('}').unwrap()]
+            .lines()
+            .filter_map(|line| line.trim().split_once(':').map(|(name, _)| name))
+            .filter(|name| !name.starts_with('/') && !name.starts_with('*'))
+            .collect();
+        let value = serde_json::to_value(music_slot_payload(&music_slot(
+            MusicSlotState::Running,
+            None,
+        )))
+        .unwrap();
+        let mut keys: Vec<&str> = value
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        fields.sort();
+        keys.sort();
+        assert_eq!(fields, keys);
+    }
+
+    fn with_slots(
+        music: MusicSlotStatus,
+        device: Option<OpenDevice>,
+        ltc: Vec<LtcSlotStatus>,
+    ) -> EngineStatus {
+        EngineStatus {
+            device,
+            music_slot: music,
+            ltc_slots: ltc,
+            ..stopped_status().clone()
+        }
+    }
+
+    fn ltc_status(state: LtcSlotState, device: Option<OpenDevice>) -> LtcSlotStatus {
+        LtcSlotStatus {
+            state,
+            device,
+            last_channels: None,
+            behind: false,
+            joining: false,
+        }
+    }
+
+    #[test]
+    fn the_log_says_when_the_music_device_goes_and_comes_back() {
+        use MusicSlotState::*;
+        let on = with_slots(
+            music_slot(Running, Some("Desk")),
+            Some(device("Desk", 2)),
+            vec![],
+        );
+        let gone = with_slots(music_slot(NotConnected, Some("Desk")), None, vec![]);
+        let refused = with_slots(music_slot(Failed, Some("Desk")), None, vec![]);
+        let none = with_slots(music_slot(NoDevice, None), None, vec![]);
+        let default = with_slots(
+            music_slot(Running, None),
+            Some(device("Speakers", 2)),
+            vec![],
+        );
+        let log = |before, after| device_log(before, after, &[]);
+        assert_eq!(
+            log(&on, &gone).as_deref(),
+            Some("Cuebo: audio device Desk is not connected")
+        );
+        assert_eq!(
+            log(&gone, &refused).as_deref(),
+            Some("Cuebo: audio device Desk would not open")
+        );
+        assert_eq!(
+            log(&refused, &on).as_deref(),
+            Some("Cuebo: audio device Desk is back")
+        );
+        assert_eq!(
+            log(&default, &none).as_deref(),
+            Some("Cuebo: there is no audio output device")
+        );
+        assert_eq!(
+            log(&none, &default).as_deref(),
+            Some("Cuebo: audio device Speakers is back")
+        );
+        assert_eq!(log(&on, &on), None);
+        assert_eq!(log(&gone, &gone), None);
+        // A first status: the device may already be missing at start.
+        assert_eq!(
+            log(stopped_status(), &gone).as_deref(),
+            Some("Cuebo: audio device Desk is not connected")
+        );
+        assert_eq!(log(stopped_status(), &on), None);
+    }
+
+    #[test]
+    fn the_log_says_when_a_slot_device_goes_and_comes_back() {
+        use LtcSlotState::*;
+        let music = music_slot(MusicSlotState::Running, None);
+        let slots = |a: LtcSlotStatus, b: LtcSlotStatus| {
+            with_slots(music.clone(), Some(device("Speakers", 2)), vec![a, b])
+        };
+        let names = [Some("Desk".to_string()), Some("Spare".to_string())];
+        let on = slots(
+            ltc_status(Running, Some(device("Desk", 4))),
+            ltc_status(Off, None),
+        );
+        let gone = slots(ltc_status(Lost, None), ltc_status(Off, None));
+        let both = slots(ltc_status(Lost, None), ltc_status(Failed, None));
+        assert_eq!(
+            device_log(&on, &gone, &names).as_deref(),
+            Some("Cuebo: audio device Desk (LTC slot 2) is not connected")
+        );
+        assert_eq!(
+            device_log(&gone, &both, &names).as_deref(),
+            Some("Cuebo: audio device Spare (LTC slot 3) would not open")
+        );
+        assert_eq!(
+            device_log(&both, &on, &names).as_deref(),
+            Some("Cuebo: audio device Desk (LTC slot 2) is back")
+        );
+        assert_eq!(device_log(&gone, &gone, &names), None);
+        // Turning a slot on or off is a setting, not a device coming or going.
+        let off = slots(ltc_status(Off, None), ltc_status(Off, None));
+        let same = slots(ltc_status(SameAsMusic, None), ltc_status(Off, None));
+        assert_eq!(device_log(&off, &on, &names), None);
+        assert_eq!(device_log(&on, &off, &names), None);
+        assert_eq!(device_log(&off, &same, &names), None);
+        // Both slots and the music at once: one line each.
+        let all_gone = with_slots(
+            music_slot(MusicSlotState::NotConnected, Some("Speakers")),
+            None,
+            vec![ltc_status(Lost, None), ltc_status(Lost, None)],
+        );
+        let before = slots(
+            ltc_status(Running, Some(device("Desk", 4))),
+            ltc_status(Running, Some(device("Spare", 2))),
+        );
+        assert_eq!(
+            device_log(&before, &all_gone, &[]).as_deref(),
+            Some(
+                "Cuebo: audio device Speakers is not connected\n\
+                 Cuebo: audio device Desk (LTC slot 2) is not connected\n\
+                 Cuebo: audio device Spare (LTC slot 3) is not connected"
+            )
+        );
+    }
+
+    #[test]
+    fn losing_the_device_never_picks_another() {
+        let (host, fake) = host();
+        fake.open("Desk", 2);
+        let mut settings = Settings::default();
+        settings.audio_output.device = Some("Desk".into());
+        apply(&host, None, &settings);
+        let start = fake.calls().len();
+        let lost = EngineStatus {
+            device: None,
+            problem: Some(Problem::DeviceLost("unplugged".into())),
+            music_slot: music_slot(MusicSlotState::NotConnected, Some("Desk")),
+            ..fake.status()
+        };
+        *lock(&fake.status) = Some(lost.clone());
+        host.on_event(&EngineEvent::Status(lost));
+        apply(&host, Some(&settings), &settings);
+        assert!(!fake.calls()[start..].contains(&"set_device".to_string()));
+        assert!(!fake.calls()[start..].contains(&"set_routing".to_string()));
+        let back = EngineStatus {
+            music_slot: music_slot(MusicSlotState::Running, Some("Desk")),
+            ..fake.status()
+        };
+        host.on_event(&EngineEvent::Status(EngineStatus {
+            device: Some(device("Desk", 2)),
+            problem: None,
+            ..back
+        }));
+        let calls = fake.calls()[start..].to_vec();
+        assert_eq!(calls, ["set_routing"]);
+    }
+
+    #[test]
+    fn the_host_logs_a_change_once() {
+        let (host, _fake) = host();
+        let lost = with_slots(
+            music_slot(MusicSlotState::NotConnected, Some("Desk")),
+            None,
+            vec![],
+        );
+        let back = with_slots(
+            music_slot(MusicSlotState::Running, Some("Desk")),
+            Some(device("Desk", 2)),
+            vec![],
+        );
+        assert_eq!(
+            host.log_devices(&lost).as_deref(),
+            Some("Cuebo: audio device Desk is not connected")
+        );
+        assert_eq!(host.log_devices(&lost), None);
+        assert_eq!(
+            host.log_devices(&back).as_deref(),
+            Some("Cuebo: audio device Desk is back")
+        );
+        assert_eq!(host.log_devices(&back), None);
+    }
+
+    #[test]
+    fn routing_follows_the_wanted_name_when_the_device_opens_under_another() {
+        use cuebo_engine::ChannelSource as Engine;
+        let (host, fake) = host();
+        let mut settings = Settings::default();
+        settings.audio_output.device = Some("USB (id1)".into());
+        settings
+            .audio_output
+            .routes
+            .insert("USB (id1)".into(), vec![Route::Ltc, Route::Left]);
+        settings
+            .audio_output
+            .routes
+            .insert("USB".into(), vec![Route::Mute, Route::Mute]);
+        let opened = EngineStatus {
+            device: Some(device("USB", 2)),
+            music_slot: music_slot(MusicSlotState::Running, Some("USB (id1)")),
+            ..fake.status()
+        };
+        *lock(&fake.status) = Some(opened.clone());
+        apply(&host, None, &settings);
+        assert_eq!(
+            lock(&fake.routings).last().cloned(),
+            Some(vec![Engine::Ltc, Engine::Left])
+        );
+        let before = lock(&fake.routings).len();
+        host.on_event(&EngineEvent::Status(opened.clone()));
+        assert_eq!(lock(&fake.routings).len(), before);
+        let mut changed = settings.clone();
+        changed
+            .audio_output
+            .routes
+            .insert("USB (id1)".into(), vec![Route::Right, Route::Ltc]);
+        apply(&host, Some(&settings), &changed);
+        assert_eq!(
+            lock(&fake.routings).last().cloned(),
+            Some(vec![Engine::Right, Engine::Ltc])
+        );
+        // The routes of the name it opened under are someone else's.
+        let before = lock(&fake.routings).len();
+        let mut other = changed.clone();
+        other
+            .audio_output
+            .routes
+            .insert("USB".into(), vec![Route::Left, Route::Left]);
+        apply(&host, Some(&changed), &other);
+        assert_eq!(lock(&fake.routings).len(), before);
     }
 
     #[test]

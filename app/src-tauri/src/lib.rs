@@ -1,7 +1,10 @@
 mod audio;
 mod awake;
+#[cfg(test)]
+mod bundle;
 mod commands;
 mod export;
+mod log;
 mod menu;
 mod meter;
 mod osc_in;
@@ -12,6 +15,7 @@ use tauri::utils::config::Csp;
 use tauri::Manager;
 
 pub fn run() {
+    log::on_panic();
     let mut builder = tauri::Builder::default();
     // Windows and Linux keep their bare window: a menu there would add a menu bar.
     if cfg!(target_os = "macos") {
@@ -28,7 +32,9 @@ pub fn run() {
                 *csp = Csp::Policy(video::allow_media_from(&csp.to_string(), &origin));
             }
         }
-        Err(error) => eprintln!("Cuebo could not start the video server: {error}"),
+        Err(error) => log::line(format_args!(
+            "Cuebo could not start the video server: {error}"
+        )),
     }
     let app = builder
         .plugin(tauri_plugin_dialog::init())
@@ -42,6 +48,7 @@ pub fn run() {
         .on_page_load(meter::on_page_load)
         .setup(|app| {
             let handle = app.handle();
+            log::open(handle);
             let settings = commands::config_dir(handle)
                 .map(|dir| settings::load(&dir))
                 .unwrap_or_default();
@@ -108,6 +115,8 @@ pub fn run() {
             video::window::video_window_set_fullscreen,
             menu::menu_set_accelerators,
             menu::menu_set_checked,
+            log::open_log_folder,
+            log::log_page_error,
         ])
         .build(context)
         .expect("Cuebo could not start");

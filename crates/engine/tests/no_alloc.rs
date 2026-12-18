@@ -395,6 +395,16 @@ fn three_sources_and_their_mix_do_not_allocate() {
             ],
         );
         let b = with_slots("b", 10_000, 4_800, [Some(memory(0.2, 20_000)), None]);
+        let bare = with_slots("c", 10_000, 0, [None, None]);
+        let filled = with_slots(
+            "c",
+            10_000,
+            0,
+            [
+                Some(Music::Stream(stream.clone())),
+                Some(memory(0.4, 20_000)),
+            ],
+        );
         let again = with_slots(
             "a",
             10_000,
@@ -456,10 +466,25 @@ fn three_sources_and_their_mix_do_not_allocate() {
         for _ in 0..40 {
             core.render(&mut out);
         }
+        let advances = core.snapshot().advances;
+        // Slots attached to a track that had none wait for their first block.
+        let unloaded = core.apply(Command::Load {
+            seq: 5,
+            track: Some(bare),
+        });
+        core.apply(Command::Play { seq: 6 });
+        core.render(&mut out);
+        let emptied = core.apply(Command::Attach {
+            loads: 3,
+            track: filled,
+        });
+        for _ in 0..10 {
+            core.render(&mut out);
+        }
         let released = core.take_released();
         assert_eq!(heap_calls() - before, 0, "{end:?}");
-        assert_eq!(core.snapshot().advances, 1, "{end:?}");
-        drop((attached, replaced, released));
+        assert_eq!(advances, 1, "{end:?}");
+        drop((attached, replaced, unloaded, emptied, released));
     }
 }
 

@@ -1,5 +1,14 @@
 import { Plus, TriangleAlert } from "lucide-react";
-import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  memo,
+  type PointerEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import type { Track } from "../backend/port";
 import "../components/ui.css";
@@ -19,6 +28,7 @@ function clamp(value: number, low: number, high: number): number {
 }
 
 interface RowProps {
+  id: string;
   track: Track;
   index: number;
   selected: boolean;
@@ -26,7 +36,9 @@ interface RowProps {
   onDragStart: (index: number, event: PointerEvent) => void;
 }
 
-function TrackRow({ track, index, selected, dropTarget, onDragStart }: RowProps) {
+// A project can hold dozens of tracks: picking one draws again only the two rows it changes.
+const TrackRow = memo(function TrackRow(props: RowProps) {
+  const { id, track, index, selected, dropTarget, onDragStart } = props;
   const { t } = useTranslation();
   const media = useTrackMedia(track.id);
   const missingVideos = useMissingVideos(track).length > 0;
@@ -51,6 +63,7 @@ function TrackRow({ track, index, selected, dropTarget, onDragStart }: RowProps)
   return (
     <div
       ref={row}
+      id={id}
       role="option"
       aria-selected={selected}
       aria-label={numbering === "numberOnly" ? track.name : undefined}
@@ -108,7 +121,7 @@ function TrackRow({ track, index, selected, dropTarget, onDragStart }: RowProps)
       ) : null}
     </div>
   );
-}
+});
 
 export function TrackList() {
   const { t } = useTranslation();
@@ -116,8 +129,13 @@ export function TrackList() {
   const selectedId = useDocument((state) => state.selectedTrackId);
   const locked = useShowMode((state) => state.on);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
+  const optionId = `${useId()}-track`;
 
-  const startDrag = (from: number, event: PointerEvent) => {
+  const latest = useRef({ tracks, locked });
+  latest.current = { tracks, locked };
+
+  const startDrag = useCallback((from: number, event: PointerEvent) => {
+    const { tracks, locked } = latest.current;
     const track = tracks[from];
     if (!track) return;
     useDocument.getState().selectTrack(track.id);
@@ -140,7 +158,7 @@ export function TrackList() {
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", finish);
     window.addEventListener("pointercancel", finish);
-  };
+  }, []);
 
   const onKeyDown = (event: KeyboardEvent) => {
     const current = tracks.findIndex((track) => track.id === selectedId);
@@ -170,12 +188,15 @@ export function TrackList() {
           className="track-list"
           role="listbox"
           aria-label={t("tracks.title")}
+          // Focus stays on the list: this is how a screen reader hears the track the arrows reach.
+          aria-activedescendant={selectedId ? `${optionId}-${selectedId}` : undefined}
           tabIndex={0}
           onKeyDown={onKeyDown}
         >
           {tracks.map((track, index) => (
             <TrackRow
               key={track.id}
+              id={`${optionId}-${track.id}`}
               track={track}
               index={index}
               selected={track.id === selectedId}
@@ -189,6 +210,7 @@ export function TrackList() {
         <button
           type="button"
           className="button"
+          data-first-focus
           disabled={locked}
           onClick={() => useUi.setState({ trackDialog: { kind: "new" } })}
         >

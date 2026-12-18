@@ -1,8 +1,11 @@
 import {
-  type CSSProperties,
   memo,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
+  type RefObject,
   useCallback,
+  useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -16,15 +19,11 @@ import { useDocument } from "../document/store";
 import { useSettings } from "../settings/store";
 import { modKey } from "../shortcuts/platform";
 import { editsLocked } from "../show/showMode";
-import {
-  formatTimecode,
-  sampleAtFrame,
-  timecodeFromFrameNumber,
-  wrapFrame,
-} from "../timecode/timecode";
-import { frameDelta, markers, rangeBetween } from "./cueGeometry";
+import { sampleAtFrame } from "../timecode/timecode";
+import { frameDelta, type Marker, markers, pinAt, rangeBetween } from "./cueGeometry";
 import { type View, xAtSample } from "./geometry";
 import { trackPointer } from "./hooks";
+import { type PinLink, paintPins, prepare, readTheme } from "./paint";
 
 interface Drag {
   ids: ReadonlySet<string>;
@@ -32,11 +31,38 @@ interface Drag {
   copy: boolean;
 }
 
+/** What the waveform under the pins asks of them, since the pins themselves take no events. */
+export interface CuePins {
+  /** Takes a press that lands on a pin; false leaves it to the waveform. */
+  press(event: ReactPointerEvent): boolean;
+  edit(event: ReactMouseEvent): void;
+  hover(event: ReactPointerEvent): void;
+  leave(event: ReactPointerEvent): void;
+}
+
+/** The handlers for the element under the pins; a press on no pin goes to `onMiss`. */
+export function pinEvents(
+  pins: RefObject<CuePins | null>,
+  onMiss: (event: ReactPointerEvent) => void,
+) {
+  return {
+    onPointerDown: (event: ReactPointerEvent) => {
+      if (!pins.current?.press(event)) onMiss(event);
+    },
+    onPointerMove: (event: ReactPointerEvent) => pins.current?.hover(event),
+    onPointerLeave: (event: ReactPointerEvent) => pins.current?.leave(event),
+    onDoubleClick: (event: ReactMouseEvent) => pins.current?.edit(event),
+  };
+}
+
 export interface CueLayerProps {
   view: View;
   track: Track;
   sampleRate: number;
   maxFrame: number;
+  height: number;
+  pixelRatio: number;
+  pins: RefObject<CuePins | null>;
   /** Read when a drag starts, so the playhead moving does not draw the layer again. */
   playhead(): number;
   onSeek(sample: number): void;
@@ -52,9 +78,9 @@ function shifted(cues: readonly Cue[], drag: Drag | null): Cue[] {
   return [...rest, ...moved].sort((a, b) => a.frame - b.frame);
 }
 
-/** The cues of the selected track as pins over the waveform; the gaps let clicks through. */
+/** The cues of the selected track, drawn as pins over the waveform. */
 export const CueLayer = memo(function CueLayer(props: CueLayerProps) {
-  const { view, track, sampleRate, onEdit } = props;
+  const { view, track, sampleRate, height, pixelRatio } = props;
   const doc = useDocument((state) => state.document);
   const selectedIds = useDocument((state) => state.selectedCueIds);
   const solo = useCueSession((state) => state.solo);
@@ -91,7 +117,7 @@ export const CueLayer = memo(function CueLayer(props: CueLayerProps) {
     }
     return found;
   }, [linked, linkDrag]);
-  const links = useMemo(() => {
+  const links = useMemo((): PinLink[] => {
     if (anchors.size === 0) return [];
     const xOf = (cue: Cue) =>
       xAtSample(view, sampleAtFrame(cue.frame, sampleRate, track.frameRate));
@@ -102,29 +128,41 @@ export const CueLayer = memo(function CueLayer(props: CueLayerProps) {
       const width = Math.abs(marker.x - from);
       // Unseen under a pixel; zoomed out, thousands of them slowed every edit of the track.
       if (width < 1) return [];
-      return [
-        {
-          key: `${marker.cue.id}:${marker.cue.frame}`,
-          followerId: marker.cue.id,
-          anchorId: anchor.id,
-          left: Math.min(from, marker.x),
-          width,
-          color: marker.color,
-        },
-      ];
+      return [{ left: Math.min(from, marker.x), width, color: marker.color }];
     });
   }, [anchors, shown, view, sampleRate, track.frameRate]);
-  const typeNames = useMemo(
-    () => new Map(doc.cueTypes.map((type) => [type.id, type.name])),
-    [doc.cueTypes],
-  );
 
-  // The pins get one handler that keeps its identity, so a pin draws again only when it changes.
+  const canvas = useRef<HTMLCanvasElement>(null);
+  // What is on the canvas now, to hit-test against just as it was drawn.
+  const drawn = useRef<{ pins: readonly Marker[]; pixelRatio: number }>({
+    pins: [],
+    pixelRatio: 1,
+  });
+  // Where the pointer last was over the waveform, so a pin that moves from under it or comes
+  // under it changes the cursor without the mouse moving.
+  const pointer = useRef<{ clientX: number; over: HTMLElement } | null>(null);
+  const showCursor = useCallback(() => {
+    const at = pointer.current;
+    if (!at) return;
+    const left = canvas.current?.getBoundingClientRect().left ?? 0;
+    const hit = pinAt(drawn.current.pins, at.clientX - left, drawn.current.pixelRatio);
+    const cursor = hit ? (hit.locked ? "default" : "ew-resize") : "";
+    if (at.over.style.cursor !== cursor) at.over.style.cursor = cursor;
+  }, []);
+  // A type's colour comes in `shown`, the theme's text colour is read again at each drawing.
+  useLayoutEffect(() => {
+    drawn.current = { pins: shown, pixelRatio };
+    if (!drag) showCursor();
+    const element = canvas.current;
+    if (!element) return;
+    const context = prepare(element, view.widthPx, height, pixelRatio);
+    if (context) paintPins(context, { height, pixelRatio, pins: shown, links }, readTheme(element));
+  }, [shown, links, view.widthPx, height, pixelRatio, drag, showCursor]);
+
   const latest = useRef({ props, cues, follows });
   latest.current = { props, cues, follows };
 
   const press = useCallback((event: ReactPointerEvent, cue: Cue, locked: boolean) => {
-    if (event.button !== 0) return;
     event.preventDefault();
     const { props: now, cues: listed, follows: following } = latest.current;
     const { view, track, sampleRate, maxFrame, onSeek } = now;
@@ -188,80 +226,36 @@ export const CueLayer = memo(function CueLayer(props: CueLayerProps) {
     );
   }, []);
 
+  useImperativeHandle(props.pins, (): CuePins => {
+    const pinUnder = (clientX: number) => {
+      const left = canvas.current?.getBoundingClientRect().left ?? 0;
+      return pinAt(drawn.current.pins, clientX - left, drawn.current.pixelRatio);
+    };
+    return {
+      press(event) {
+        const hit = event.button === 0 ? pinUnder(event.clientX) : null;
+        if (hit) press(event, hit.cue, hit.locked);
+        return hit !== null;
+      },
+      edit(event) {
+        const hit = pinUnder(event.clientX);
+        if (hit) latest.current.props.onEdit(hit.cue.id);
+      },
+      hover(event) {
+        pointer.current = { clientX: event.clientX, over: event.currentTarget as HTMLElement };
+        // Held down, the pointer keeps the cursor it pressed with.
+        if (event.buttons === 0) showCursor();
+      },
+      leave(event) {
+        pointer.current = null;
+        (event.currentTarget as HTMLElement).style.cursor = "";
+      },
+    };
+  }, [press, showCursor]);
+
   return (
-    <div className="cue-layer">
-      {links.map((link) => (
-        <span
-          key={link.key}
-          className="cue-link"
-          data-follower-id={link.followerId}
-          data-anchor-id={link.anchorId}
-          style={
-            {
-              transform: `translateX(${link.left}px)`,
-              width: link.width,
-              "--marker": link.color,
-            } as CSSProperties
-          }
-        />
-      ))}
-      {shown.map((marker) => (
-        <Pin
-          // While a copy is dragged the original and the copy share an id, never a frame.
-          key={`${marker.cue.id}:${marker.cue.frame}`}
-          cue={marker.cue}
-          track={track}
-          typeName={typeNames.get(marker.cue.typeId) ?? ""}
-          x={marker.x}
-          fadeWidthPx={marker.fadeWidthPx}
-          color={marker.color}
-          selected={marker.selected}
-          locked={marker.locked}
-          onPress={press}
-          onEdit={onEdit}
-        />
-      ))}
+    <div className="cue-layer" aria-hidden="true">
+      <canvas ref={canvas} className="cue-canvas" />
     </div>
-  );
-});
-
-interface PinProps {
-  cue: Cue;
-  track: Track;
-  typeName: string;
-  x: number;
-  fadeWidthPx: number;
-  color: string;
-  selected: boolean;
-  locked: boolean;
-  onPress(event: ReactPointerEvent, cue: Cue, locked: boolean): void;
-  onEdit(cueId: string): void;
-}
-
-const Pin = memo(function Pin(props: PinProps) {
-  const { cue, track, typeName, x, fadeWidthPx, color, selected, locked, onPress, onEdit } = props;
-  const timecode = formatTimecode(
-    timecodeFromFrameNumber(
-      wrapFrame(cue.frame + track.offsetFrames, track.frameRate),
-      track.frameRate,
-    ),
-  );
-  return (
-    <button
-      type="button"
-      tabIndex={-1}
-      className="cue-marker"
-      data-cue-id={cue.id}
-      data-locked={locked ? "true" : undefined}
-      aria-pressed={selected}
-      aria-label={[timecode, typeName, cue.label].filter(Boolean).join(" ")}
-      style={{ transform: `translateX(${x}px)`, "--marker": color } as CSSProperties}
-      onPointerDown={(event) => onPress(event, cue, locked)}
-      onDoubleClick={() => onEdit(cue.id)}
-    >
-      {fadeWidthPx > 0 ? <span className="cue-marker-fade" style={{ width: fadeWidthPx }} /> : null}
-      <span className="cue-marker-line" />
-      <span className="cue-marker-pin" />
-    </button>
   );
 });

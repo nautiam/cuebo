@@ -38,7 +38,7 @@ function doc(cues: Cue[], cueTypes = [type("a"), type("b"), type("c")]): Project
   return { tracks: [], cueTypes, cues, cueTypeVisibility: "project" };
 }
 
-const idsOf = (cues: Cue[]) => cues.map((c) => c.id);
+const idsOf = (cues: readonly Cue[]) => cues.map((c) => c.id);
 
 test("track cues come in time order, then type order", () => {
   const cues = [
@@ -65,6 +65,31 @@ test("hidden types and types outside the solo are left out", () => {
   expect(idsOf(trackCues(doc(cues, types), "t1", null))).toEqual(["x", "z"]);
   expect(idsOf(trackCues(doc(cues, types), "t1", ["c", "b"]))).toEqual(["z"]);
   expect(idsOf(trackCues(doc(cues, types), "t1", []))).toEqual([]);
+});
+
+test("the same document, track and solo give back the same list", () => {
+  const project = doc([cue("x", 1), cue("y", 2, "b")]);
+  const first = trackCues(project, "t1", null);
+  expect(trackCues(project, "t1", null)).toBe(first);
+  expect(trackCues({ ...project }, "t1", null)).toBe(first);
+  expect(trackCues(project, "t1", ["b"])).not.toBe(first);
+  expect(trackCues(project, "t1", ["b"])).toBe(trackCues(project, "t1", ["b"]));
+});
+
+test("an edit to the cues, the types or the tracks gives a new list", () => {
+  const project = doc([cue("x", 1), cue("y", 2, "b")]);
+  const first = trackCues(project, "t1", null);
+  const moved = { ...project, cues: [cue("x", 5), cue("y", 2, "b")] };
+  expect(idsOf(trackCues(moved, "t1", null))).toEqual(["y", "x"]);
+  const hidden = { ...project, cueTypes: [type("a"), type("b", { hidden: true }), type("c")] };
+  expect(idsOf(trackCues(hidden, "t1", null))).toEqual(["x"]);
+  const perTrack: ProjectDocument = {
+    ...project,
+    cueTypeVisibility: "perTrack",
+    tracks: [{ id: "t1", hiddenCueTypes: ["a"] } as ProjectDocument["tracks"][number]],
+  };
+  expect(idsOf(trackCues(perTrack, "t1", null))).toEqual(["y"]);
+  expect(trackCues(project, "t1", null)).toEqual(first);
 });
 
 test("the current cue is the last one at or before the frame", () => {

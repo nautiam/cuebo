@@ -1,16 +1,12 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MemoryBackend } from "../backend/memory";
 import type { MediaAnalysis, ProjectDocument } from "../backend/port";
 import { useDocument } from "../document/store";
 import { boot } from "../services";
 import { sampleProject, startApp } from "../test/app";
+import { type CanvasCall, pinLines, recordCanvas } from "../test/canvas";
 import { Timeline } from "./Timeline";
-
-vi.mock("../timecode/timecode", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../timecode/timecode")>();
-  return { ...actual, formatTimecode: vi.fn(actual.formatTimecode) };
-});
 
 class FakeResizeObserver {
   constructor(private readonly report: (entries: unknown[]) => void) {}
@@ -21,9 +17,12 @@ class FakeResizeObserver {
   disconnect() {}
 }
 
+let drawn: CanvasCall[] = [];
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+  drawn = recordCanvas(".cue-canvas");
 });
+afterEach(() => vi.restoreAllMocks());
 
 // One 60 s track at 48 kHz and 30 fps in an 800 px window: 3600 samples per pixel.
 async function showTimeline(doc: ProjectDocument = sampleProject(["/music/song.wav"])) {
@@ -199,10 +198,7 @@ function withCue(doc: ProjectDocument, frame: number): ProjectDocument {
   return { ...doc, cues: [cue] };
 }
 
-const markerX = () => {
-  const transform = document.querySelector<HTMLElement>('[data-cue-id="cue-1"]')?.style.transform;
-  return Number(/translateX\((-?[\d.e-]+)px\)/.exec(transform ?? "")?.[1]);
-};
+const markerX = () => pinLines(drawn).at(-1)?.x;
 
 test("clicking the empty waveform moves the playhead and clears the selection", async () => {
   const { onSeek, wave } = await showTimeline(withCue(sampleProject(["/music/song.wav"]), 900));
@@ -244,7 +240,6 @@ function manyCues(doc: ProjectDocument, count: number): ProjectDocument {
   return { ...doc, cues };
 }
 
-// formatTimecode runs once per pin drawn, so its calls count the pins drawn again.
 async function showMany() {
   const doc = manyCues(sampleProject(["/music/song.wav"]), 300);
   await boot(new MemoryBackend(), "en");
@@ -255,26 +250,25 @@ async function showMany() {
   const onSeek = vi.fn();
   const view = render(<Timeline positionSamples={0} onSeek={onSeek} onEditCue={() => {}} />);
   await screen.findByTestId("timeline-wave");
-  expect(document.querySelectorAll(".cue-marker")).toHaveLength(300);
-  const format = vi.mocked((await import("../timecode/timecode")).formatTimecode);
-  format.mockClear();
-  return { ...view, onSeek, format };
+  expect(pinLines(drawn)).toHaveLength(300);
+  return { ...view, onSeek };
 }
 
 test("a moving playhead draws no pin again while the view stands still", async () => {
-  const { rerender, onSeek, format } = await showMany();
+  const { rerender, onSeek } = await showMany();
+  const before = drawn.length;
   for (const position of [4800, 9600, 48000]) {
     rerender(<Timeline positionSamples={position} onSeek={onSeek} onEditCue={() => {}} />);
   }
   expect(document.querySelector(".timeline-playhead")).toBeTruthy();
-  expect(format).not.toHaveBeenCalled();
+  expect(drawn.length).toBe(before);
 });
 
-test("choosing one cue draws only a few pins again", async () => {
-  const { format } = await showMany();
+test("a chosen cue is drawn selected, over the pins around it", async () => {
+  await showMany();
   act(() => useDocument.getState().selectCues(["c10"], "c10"));
-  expect(document.querySelector('[data-cue-id="c10"]')?.getAttribute("aria-pressed")).toBe("true");
-  expect(format.mock.calls.length).toBeLessThan(10);
+  // Frame 50 is 22.2 px in.
+  expect(pinLines(drawn).at(-1)).toMatchObject({ x: 22, width: 2 });
 });
 
 test("the loop is drawn over the ruler, and its edges move A and B", async () => {

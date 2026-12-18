@@ -1,4 +1,4 @@
-import type { FrameRate } from "../backend/port";
+import type { BackendError, FrameRate } from "../backend/port";
 import { selectedTrackBounds } from "../cues/bounds";
 import { dropCue } from "../cues/drop";
 import { activeCue, beginEdit, type CueCell, useCueSession } from "../cues/session";
@@ -17,7 +17,7 @@ import { toggleVideoWindow } from "../video/feed";
 import { getVideoWindowControl } from "../video/windowBridge";
 import type { Action, DropAction } from "./keymap";
 
-type Reach = Pick<Services, "transport" | "lifecycle">;
+type Reach = Pick<Services, "transport" | "lifecycle" | "backend">;
 type Size = "small" | "medium" | "large";
 
 function listed() {
@@ -139,6 +139,17 @@ function dropOnSlot(action: DropAction, reach: Reach): void {
   if (type) dropCue(type.id, reach);
 }
 
+export async function openLogFolder(backend: Services["backend"]): Promise<void> {
+  try {
+    await backend.openLogFolder();
+  } catch (error) {
+    const why = (error as BackendError).message;
+    useSession.setState({
+      notice: { kind: "info", key: "tools.logFolderFailed", values: { why } },
+    });
+  }
+}
+
 /** Opens the cue import, or says a track is needed first. */
 export function requestImport(): void {
   if (editsLocked()) return;
@@ -208,6 +219,7 @@ export function runAction(action: Action, reach: Reach): void {
   if (editsLocked() && EDITING.has(action)) return;
   const { transport, lifecycle } = reach;
   if (action === "openProject") void lifecycle.openProject();
+  if (action === "openLogFolder") void openLogFolder(reach.backend);
   if (action === "openSettings") useUi.setState({ settingsOpen: true, settingsSection: null });
   if (action === "openAudioSettings") {
     useUi.setState({ settingsOpen: true, settingsSection: "audioOutput" });

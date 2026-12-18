@@ -97,11 +97,14 @@
     "noDevice": "No audio device: playing silently",
     "deviceOpen": "Cannot open the audio device: playing silently",
     "deviceLost": "Audio device disconnected: paused",
+    "deviceGonePlaying": "Audio device disconnected: music is silent, timecode runs on",
+    "deviceGoneStopped": "Audio device disconnected: press Play once it is back",
     "ltcLost": "LTC device disconnected",
     "preparing": "Preparing music… {{percent}}%",
     "preparingNext": "Next track: preparing music… {{percent}}%",
     "underrun": "Music dropped out: the disk could not keep up",
     "media": "Cannot play this track's audio file",
+    "mediaNoAudio": "This track's file has no audio",
     "mediaDiskFull": "Not enough disk space for this track's cache: free some space or clear the cache",
     "mediaTooLong": "This track is longer than {{limit}}: Cuebo cannot play it",
     "mediaNoLength": "This file does not give its length and is longer than {{limit}}: save it again as FLAC",
@@ -173,6 +176,7 @@
       "unreadable": "Can't open this file. It may have been moved or deleted.",
       "damaged": "The audio in this file is damaged.",
       "diskFull": "Not enough disk space to prepare this file.",
+      "tooLong": "This file is longer than Cuebo can play",
       "notStarted": "Couldn't start preparing this file."
     },
     "preparing": "Preparing… {{percent}}%",
@@ -180,13 +184,16 @@
   },
   "tools": {
     "menu": "Tools",
-    "noteOverlay": "Enable Note Overlay"
+    "noteOverlay": "Enable Note Overlay",
+    "openLogFolder": "Open Log Folder",
+    "logFolderFailed": "The log folder could not be opened: {{why}}"
   },
   "about": {
     "menu": "About Cuebo",
     "title": "About Cuebo",
     "version": "Version {{version}}",
     "license": "Free software under the GNU General Public License, version 3 or later (GPL-3.0-or-later).",
+    "warranty": "Comes with absolutely no warranty.",
     "close": "Close"
   },
   "project": {
@@ -220,6 +227,7 @@
     "invalid": "This project file is damaged.",
     "unsupportedMedia": "This audio format is not supported.",
     "decode": "This audio file could not be read.",
+    "noAudio": "This file has no audio.",
     "cancelled": "Cancelled.",
     "exists": "A file with this name already exists.",
     "dismiss": "Dismiss",
@@ -349,6 +357,11 @@
       "device": "Output device",
       "systemDefault": "System default",
       "deviceOption": "{{name}} ({{channels}} ch)",
+      "waiting": {
+        "notConnected": "Not connected · waiting for {{name}}",
+        "failed": "Could not open the device · Cuebo tries again every second",
+        "noDevice": "No audio device · Cuebo opens one when it is plugged in"
+      },
       "notConnected": "{{name}} (not connected)",
       "refresh": "Refresh",
       "inUse": "In use: {{name}}, {{channels}} channels, {{rate}} Hz",

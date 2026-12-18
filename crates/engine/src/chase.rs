@@ -78,6 +78,14 @@ pub enum InputProblem {
 pub trait TimecodeSource: Send {
     fn poll(&mut self, out: &mut Vec<TimecodeSample>);
     fn problem(&self) -> Option<InputProblem>;
+    /// The input device it reads, for a source that can lose one.
+    fn input_device(&self) -> Option<String> {
+        None
+    }
+    /// Opens its device again, under the name it is listed as now; false if it still will not open.
+    fn reopen(&mut self, _device: &str) -> bool {
+        false
+    }
 }
 
 pub struct Chaser {

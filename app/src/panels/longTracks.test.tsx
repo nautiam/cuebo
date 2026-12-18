@@ -102,6 +102,13 @@ async function openAudioSettings() {
   return { ...app, dialog };
 }
 
+// The status comes after the engine answers: a click while still busy would be lost.
+async function clearCache({ dialog, user }: Awaited<ReturnType<typeof openAudioSettings>>) {
+  const button = dialog.getByRole("button", { name: "Clear cache" }) as HTMLButtonElement;
+  await user.click(button);
+  await waitFor(() => expect(button.disabled).toBe(false));
+}
+
 test("the cache limit is a whole number of GB from 1 to 1024, saved with the settings", async () => {
   const { dialog, user } = await openAudioSettings();
   const field = dialog.getByRole("textbox", { name: "Cache limit (GB)" }) as HTMLInputElement;
@@ -118,8 +125,9 @@ test("the cache limit is a whole number of GB from 1 to 1024, saved with the set
 });
 
 test("Clear cache says how much it removed, or why it could not", async () => {
-  const { dialog, user, audio } = await openAudioSettings();
-  const clear = () => user.click(dialog.getByRole("button", { name: "Clear cache" }));
+  const settings = await openAudioSettings();
+  const { dialog, audio } = settings;
+  const clear = () => clearCache(settings);
   audio.cacheBytes = 3 * 1024 ** 3 + 300 * 1024 ** 2;
   await clear();
   expect(dialog.getByRole("status").textContent).toBe("Removed 3.3 GB from the cache.");
@@ -164,8 +172,9 @@ test("sizes are told in units of 1024, rounded before the unit is picked", () =>
 });
 
 test("a clear that removes only some files says what went and what is left", async () => {
-  const { dialog, user, audio } = await openAudioSettings();
-  const clear = () => user.click(dialog.getByRole("button", { name: "Clear cache" }));
+  const settings = await openAudioSettings();
+  const { dialog, audio } = settings;
+  const clear = () => clearCache(settings);
   const status = () => dialog.getByRole("status");
   audio.cacheBytes = 1024 ** 3;
   audio.cacheKept = 4 * 1024 ** 3;
@@ -193,11 +202,12 @@ test("a clear that removes only some files says what went and what is left", asy
 });
 
 test("a failed clear is told apart from a good one", async () => {
-  const { dialog, user, audio } = await openAudioSettings();
+  const settings = await openAudioSettings();
+  const { dialog, audio } = settings;
   vi.spyOn(audio, "clearCache").mockRejectedValueOnce({ code: "io", message: "busy" });
-  await user.click(dialog.getByRole("button", { name: "Clear cache" }));
+  await clearCache(settings);
   expect(dialog.getByRole("status").classList.contains("settings-status-failed")).toBe(true);
-  await user.click(dialog.getByRole("button", { name: "Clear cache" }));
+  await clearCache(settings);
   expect(dialog.getByRole("status").classList.contains("settings-status-failed")).toBe(false);
 });
 

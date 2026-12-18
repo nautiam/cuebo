@@ -37,37 +37,51 @@ Còn sớm, chưa dùng cho show được. Ứng dụng chưa có bản phát h�
 | Đọc LTC ghi sẵn trong file âm thanh: lấy frame rate và offset từ đó, và bỏ kênh LTC ra khỏi nhạc | Đã có trong mã; chưa thử với file thật của một show |
 | Nhận timecode (LTC từ đầu vào âm thanh, MIDI Timecode, Art-Net) rồi theo dõi, hoặc chạy theo với nhạc | Đã có trong mã; chưa thử với thiết bị thật |
 | Gửi thông điệp OSC từ mỗi cue (cột OSC, OSC mặc định cho từng loại cue, tối đa năm đích), nhận lệnh phát, vòng lặp A–B, âm lượng, Notes Overlay và lưu qua OSC, trả lời ping và phiên bản, và gửi trạng thái đi | Đã có trong mã; chưa thử với QLab hay bàn điều khiển |
-| Video trên hai khe phụ của mỗi track, cửa sổ video cho màn hình khác, Notes Overlay, Media Line-Up để kéo cho video khớp nhạc | Đã có trong mã; chưa thử trên máy thật |
+| Hai khe phụ của mỗi track, **Media 2** và **Media 3**, nhận file video hoặc file âm thanh và phát tiếng của nó cùng nhạc; cửa sổ video cho màn hình khác, Notes Overlay; Media Line-Up để kéo cho video và tiếng khớp nhạc, và chỉnh âm lượng của từng khe | Đã có trong mã; chưa thử trên máy thật |
 | Thanh menu macOS: các menu File, Track, Tools và Window, với phím đặt trong Cài đặt | Đã có trong mã; chưa thử trên máy Mac |
 | Giao diện: bảng màu tối với màu nhấn đỏ cam, font đi kèm app, icon app, **Công cụ > Giới thiệu Cuebo** | Dùng được; icon chưa kiểm trong bộ cài thật |
-| Tiếng của hai khe phụ của track | Đã có trong mã; chưa thử trên máy thật |
+| File log, `cuebo.log`, với **Công cụ > Mở thư mục log**, để gửi kèm khi báo lỗi | Đã có trong mã; chưa thử trên máy Windows và Mac thật |
 | Phát nhạc ra khe thiết bị 2 và 3 | Đang làm |
-| Tự mở lại thiết bị âm thanh bị mất khi được cắm lại | Đang làm |
+| Tự mở lại thiết bị âm thanh bị mất khi được cắm lại: với khe 1, phát dừng và thiết bị được mở lại ở chỗ đã dừng, không tự phát tiếp; các khe LTC và đầu vào LTC cũng tự mở lại | Đã có trong mã; chưa thử trên máy Windows và Mac thật |
+| Kim phát, timecode và cue chạy tiếp khi mất thiết bị của khe 1, và nhạc vào lại đúng chỗ | Đang làm |
 
-Việc sắp làm nằm ở [lộ trình](docs/roadmap.md).
+Việc sắp làm nằm ở [lộ trình](docs/roadmap.md) (tiếng Anh).
 
 ## Dùng thử
 
-1. **Tải bản dựng.** Mở thẻ *Actions* của kho mã, chọn lượt *CI* xanh mới nhất trên
-   `main`, rồi tải artifact hợp với máy:
+1. **Tải Cuebo.** Mở trang [Releases](https://github.com/nautiam/cuebo/releases), rồi ở bản
+   phát hành mới nhất, tải file hợp với máy (`<version>` là số phiên bản, ví dụ `0.1.0`):
 
-   | Artifact | Dành cho | Bên trong |
-   |---|---|---|
-   | `cuebo-app-windows-x64` | Windows, 64-bit | bộ cài `.exe` và `.msi` |
-   | `cuebo-app-macos-arm64` | macOS, chip Apple | file `.dmg` |
-   | `cuebo-app-macos-x64` | macOS, chip Intel | file `.dmg` |
-   | `cuebo-app-linux-x64` | Linux, 64-bit | `.deb`, `.rpm` và AppImage |
+   | Dành cho | File |
+   |---|---|
+   | Windows, 64-bit | `Cuebo_<version>_x64-setup.exe` hoặc `Cuebo_<version>_x64_en-US.msi` |
+   | macOS, chip Apple | `Cuebo_<version>_aarch64.dmg` |
+   | macOS, chip Intel | `Cuebo_<version>_x64.dmg` |
+   | Linux, 64-bit | `Cuebo_<version>_amd64.deb` hoặc `Cuebo-<version>-1.x86_64.rpm` |
 
-   GitHub yêu cầu đăng nhập mới cho tải artifact. Tải xong thì giải nén.
+   Kiểm file với `SHA256SUMS.txt` của cùng bản phát hành (`sha256sum`, trên macOS là
+   `shasum -a 256`, trong PowerShell là `Get-FileHash`).
 
-   Các bản dựng nhắm tới Windows 10 và macOS 11 trở lên. Chúng chưa được chạy thử trên
-   máy Windows hay Mac thật.
+   - **Windows: `.exe` hay `.msi`.** File `.exe` cài Cuebo cho riêng bạn, không cần quyền
+     quản trị. File `.msi` cài cho mọi tài khoản trên máy và hỏi quyền quản trị; hợp với
+     máy do bộ phận IT quản lý.
+   - **Windows: WebView2.** Cuebo vẽ cửa sổ bằng Microsoft Edge WebView2, có sẵn trên
+     Windows 11 và Windows 10 đã cập nhật. Máy nào chưa có thì bộ cài tải về, nên máy đó cần
+     mạng một lần. Với máy không bao giờ nối mạng, tải *Evergreen Standalone Installer* của
+     WebView2 từ trang của Microsoft trên một máy khác, rồi chạy nó trên máy không mạng
+     trước bộ cài của Cuebo.
+   - Cuebo cần Windows 10, macOS 11, hoặc Linux mới bằng Ubuntu 22.04 hay Debian 12 trở lên.
+     Cuebo chưa được chạy thử trên máy Windows hay Mac thật.
+
+   Bản dựng thử của `main` nằm ở thẻ *Actions* của kho mã: chọn lượt *CI* xanh mới nhất rồi
+   tải artifact `cuebo-app-…` hợp với máy. GitHub yêu cầu đăng nhập trước, và artifact là
+   file zip.
 
 2. **Vượt qua cảnh báo phần mềm chưa ký.** Các bản dựng này chưa được ký.
 
    - Windows: SmartScreen báo đã bảo vệ máy. Chọn *More info*, rồi *Run anyway*.
    - macOS: mở file `.dmg` và kéo Cuebo vào Applications. Gatekeeper không cho mở app chưa
-     ký bằng cách nhấp đúp.
+     ký bằng cách bấm đúp.
      - Trước macOS 15: nhấn Control và bấm vào Cuebo (hoặc bấm chuột phải), chọn *Open*, rồi
        chọn *Open* lần nữa trong câu hỏi.
      - macOS 15 trở lên: cách đó không còn đủ. Mở Cuebo một lần (sẽ bị từ chối), rồi vào
@@ -78,8 +92,7 @@ Việc sắp làm nằm ở [lộ trình](docs/roadmap.md).
      xattr -d com.apple.quarantine /Applications/Cuebo.app
      ```
 
-   - Linux: cài file `.deb` (`sudo apt install ./<file>.deb`) hoặc `.rpm`, hoặc `chmod +x`
-     file AppImage rồi chạy.
+   - Linux: cài file `.deb` (`sudo apt install ./<file>.deb`) hoặc `.rpm`.
 
 3. **Tạo một dự án.** Chọn *Dự án mới*, thả vài file nhạc vào cửa sổ (wav, mp3, flac,
    m4a, aac, ogg), rồi lưu. Phần còn lại có trong

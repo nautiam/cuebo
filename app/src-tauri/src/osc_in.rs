@@ -734,7 +734,8 @@ mod tests {
     use serde_json::json;
     use std::sync::mpsc;
 
-    const WAIT: Duration = Duration::from_secs(2);
+    // Only ever waited out by a failing test: a loaded machine took over 2 s for five sends.
+    const WAIT: Duration = Duration::from_secs(10);
 
     fn packet(address: &str, args: Vec<Arg>) -> Vec<u8> {
         let mut out = Vec::new();

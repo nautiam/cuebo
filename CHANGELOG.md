@@ -8,6 +8,68 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Added
 
+**The keyboard and screen readers** (2026-12-18)
+
+- The cue list, the menus and the sections of Settings can be used from the keyboard alone:
+  the cue list is one Tab stop whose cells the arrows, Home and End walk, with Enter or F2 to
+  edit; a menu goes round with ↑ and ↓ and gives the keyboard back to its button on Escape.
+  A screen reader names the track the arrows reach in the track list, and the page's
+  language follows the language of the interface.
+
+**A log file** (2026-12-18)
+
+- Cuebo writes what goes wrong, and where it stopped if it closed by itself (a panic, with
+  its backtrace), to `cuebo.log` in its log folder:
+  `%LOCALAPPDATA%\io.github.nautiam.cuebo\logs\` on Windows,
+  `~/Library/Logs/io.github.nautiam.cuebo/` on macOS and
+  `~/.local/share/io.github.nautiam.cuebo/logs/` on Linux. Each line starts with the time in
+  UTC, to the millisecond.
+- Past 1 MB the file becomes `cuebo.1.log` and a new one starts; three old files are kept, so
+  the folder holds about 5 MB at most. A file another program keeps from moving starts again
+  from the top past 2 MB.
+- **Tools > Open Log Folder**, also in the Tools menu of the macOS menu bar, shows the folder.
+- Each session starts with one line, `Cuebo <version> on <system> <architecture>`: no account
+  and no machine name. The device lines of an audio device that goes or comes back are written
+  there too, on Windows as well.
+- Errors of the interface go to the log too, one line each (`Cuebo page error: …`), from the
+  main window only. Folders are left out of them, and the home folder and the account name are
+  written `~`; at most 20 such lines are written a minute, and the ones left out are counted.
+- Cuebo never sends the log anywhere itself. It can name the files and folders you used, so
+  read it before you attach it to a report.
+
+**An audio device that goes away and comes back** (2026-12-18)
+
+- When the device of slot 1 goes away while playing, playback still pauses, and the bottom
+  bar says *Audio device disconnected: press Play once it is back*; under **Output
+  device**, slot 1 says *Not connected · waiting for name*. Plugged in again, the device is
+  opened by itself at the place where it stopped; press Play to go on. Before, Play had to be
+  pressed to open the device again.
+- Later (not yet in the code), the playhead will run on by the computer's clock while slot 1
+  is lost, with the timecode (LTC on the other slots, MTC, Art-Net), the cues and OSC; only
+  the music of slot 1 will be silent, and it will come back at the right place with a
+  fade-in of 5 ms. <!-- KH22 -->
+- Every slot is opened again by itself when its device is back, with no button to press.
+  Cuebo looks once a second, on a thread of its own, only while a device is missing, by
+  name: the exact name first, then the name without its suffix when only one device has it
+  and no other slot uses or waits for it. A device that is listed but will not open is
+  tried once a second (*Could not open the device · Cuebo tries again every second*).
+- The LTC input of timecode in is opened again by itself too, on the same channel, when its
+  named device is back, also under another label (*USB Audio #2* back as *USB Audio*); one
+  that will not open is tried once a second. **System default** as the input is not looked
+  for.
+- With **System default**, a change of the system's default device (headphones, an HDMI
+  screen), or a new sample rate on the device in use, opens the device again at once;
+  playback pauses there.
+- Started with the saved device not plugged in, slot 1 says it is not connected, Play runs
+  by the silent clock, and the device is opened when it is plugged in, once the transport
+  stops. Started with no device at all on **System default**, slot 1 says *No audio device ·
+  Cuebo opens one when it is plugged in*. A lost device never changes the settings, and
+  there is no message when it is back.
+- Each time a slot's device goes, will not open or is back, Cuebo writes one line to its
+  standard error, such as `Cuebo: audio device X is not connected`, `… would not open`,
+  `… is back` or `Cuebo: there is no audio output device`, with `(LTC slot N)` for slots 2
+  and 3; a state that does not change is not written again.
+
 **The Cuebo mark** (2026-12-18)
 
 - A new look: a dark palette with one orange-red accent (#F04E23), Be Vietnam Pro for text
@@ -437,7 +499,7 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - Settings: default frame rate and pre-roll for new tracks, and language (same as the
   system, English, Tiếng Việt).
 - Installers from CI for Windows (x64), macOS (Apple silicon and Intel) and Linux
-  (`.deb`, `.rpm`, AppImage). They are not signed.
+  (`.deb`, `.rpm`). They are not signed.
 
 **Cues** (2026-12-16)
 
@@ -576,8 +638,51 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - User guide in English and Vietnamese, development and architecture notes, the project
   file format, the roadmap and this changelog.
 
+**Licences in the installers** (2026-12-18)
+
+- The installers now carry Cuebo's licence and notice (`LICENSE`, `NOTICE`), the licences of
+  the libraries built into the app (`THIRD-PARTY-NOTICES.txt`) and the licences of its two
+  fonts.
+
+### Changed
+
+- **Tools > About Cuebo** now shows the copyright line, *Copyright (C) 2026 Hoang Anh
+  Tuan*, and *Comes with absolutely no warranty.*, as the GPL asks of a program you use on
+  screen; the About item of the macOS menu shows the copyright line too.
+- Media 2 and Media 3 now say so plainly when a file is longer than 4 hours: *This file is
+  longer than Cuebo can play*. The notices for a file that is too long, a file that does not
+  give its length and the cache are now chosen by what went wrong, not by the words of the
+  engine, so the bottom bar and the slots tell them the same way.
+- The borders of text fields, lists and colour boxes are lighter, so they are easier to see,
+  and the cue type chips dimmed by solo are easier to read.
+- The cues on the timeline are drawn in a new way, so on a track with thousands of cues,
+  selecting, dragging and zooming are about two to nine times quicker. Where two cues sit on
+  the same spot, the selected one is on top, and a click there takes it. A click, a double
+  click and a drag work as before. A screen reader now reads the cues in the cue list, not
+  on the timeline.
+- In a dialog, Enter presses the main button (**Add Track** or **Done** in the track dialog,
+  **Save**, **Export**, **Import**), never a button that deletes; in a field of Settings it
+  applies the field and leaves Settings open. The pointer over a cue on the timeline changes
+  at once when the cue goes from under it or comes under it, after a drop or a delete.
+- With a large project, saving and the automatic backup no longer make the window stall for a
+  moment, opening it is quicker, and saving takes less memory. Backups are written more
+  compactly, about a third smaller; the project file is written as before, easy to read.
+  Cuebo opens both, so older backups still open as usual.
+- Getting ready for a release. On macOS, Cuebo asks, in English or Vietnamese, for the
+  microphone (to read LTC in), the local network (Art-Net, OSC) and the Documents folder
+  (templates); it is signed ad hoc, so a Mac with an Apple chip no longer says it is
+  damaged; it needs macOS 11 or later. On Linux, the `.deb` and `.rpm` ask for the ALSA sound
+  library, and the builds run on Ubuntu 22.04, Debian 12 and later. The README downloads
+  from the Releases page and says which Windows installer needs administrator rights (the
+  `.msi`) and which does not (the `.exe`). The user guide explains the permission questions
+  of the first run.
+
 ### Fixed
 
+- In the smallest window the bottom bar no longer draws over itself: the times and the
+  position slider always keep room, a long notice is cut short with "…" and shows in full
+  when you point at it, and below 1200 px wide the dB values of the level sliders are
+  hidden.
 - After pressing Play or moving the playhead during playback, the playhead no longer steps
   back to the position the audio had reached a moment before.
 - The bottom bar no longer flashes *No audio device: playing silently* while the audio
@@ -624,6 +729,16 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - A bad value in `settings.json` resets only its own part of the settings (cues, backup,
   shortcuts and so on), so the language and the recent list survive. Settings changed
   quickly one after another are written in that order.
+- Seeking many times in a row (holding a key, or dragging the position slider fast) no longer
+  makes a short silence at a place you did not mean to go to, and no longer shows *Music
+  dropped out: the disk could not keep up*: a seek that a newer one has replaced is not
+  played, and the music goes on where it was until the new place is ready.
+- A file with no sound in it (a video without an audio track, an empty audio file) is no
+  longer reported as a format Cuebo does not read, nor as a damaged file: adding or relinking
+  it says *This file has no audio.*, and the bottom bar says *This track's file has no
+  audio*. A file that is really damaged is reported as before.
+- A click on a cue on the timeline lands where the cue is drawn, on high-resolution screens
+  too.
 
 ### Security
 

@@ -39,6 +39,20 @@ Then one of:
 | `pnpm --dir app tauri build` | Installers for the system you are on, under `target/release/bundle/`. |
 | `cargo run -p tc-probe --release -- selftest` | The hardware probe's self-test, which needs no audio device. See [tc-probe.md](tc-probe.md). |
 
+### Measuring speed
+
+- **Do not judge speed on `pnpm --dir app dev`.** On a large project (40 tracks, about
+  17,500 cues, 3,000 on one track) every action there is 3 to 5 times slower than in a
+  build: dragging a cue takes about 150 ms a step against about 44 ms. React 19's
+  development build records a debug stack for every JSX element, and StrictMode renders
+  twice.
+- **Measure a build** instead: `pnpm --dir app build`, then `pnpm --dir app exec vite preview`.
+- **Do not trust frames per second** when the browser pane is hidden: the browser throttles
+  `requestAnimationFrame` there. Measure the script and layout time of each action instead,
+  with `performance.now()` and long tasks.
+- **Numbers from Chromium are only a guide.** The app runs on WebKitGTK, WKWebView or
+  WebView2; try the real app before a release.
+
 ## Layout
 
 ```
@@ -133,9 +147,42 @@ pnpm --dir app exec biome check --write .
   tests and by the interface tests. `fixtures/audio/` has short files in each format.
 - **Both languages.** A test fails when `en.json` and `vi.json` do not have exactly the
   same keys.
+- **The guides' words.** A name in **bold** in a user guide or README must be a label of
+  the interface, as `en.json` or `vi.json` writes it (`guideLabels.test.ts`); the few bold
+  words that are not are listed in that test. Vietnamese text keeps to the spellings of
+  [the glossary](vi/thuat-ngu.md) (`viTerms.test.ts`).
 
 Nothing yet tests the built app through a real window. Before a release, the app has
 to be operated by hand on each system.
+
+### Tests that hold under load
+
+CI runners and a dev machine can be very busy. A test must not count on something being
+done within a set time.
+
+- **Wait for a condition, with a wide limit,** instead of sleeping a fixed time:
+  `waitFor` in the interface, a loop with a deadline in Rust.
+
+  ```rust
+  let until = Instant::now() + Duration::from_secs(10);
+  while still_held() {
+      assert!(Instant::now() < until);
+      thread::sleep(Duration::from_millis(1));
+  }
+  ```
+
+- **After a click that starts work in the background, wait until the screen is ready
+  again** before the next click. A button clicked while it is still disabled does nothing:
+  `await waitFor(() => expect(button.disabled).toBe(false))`.
+- **Fake only the timers the test needs.** `vi.useFakeTimers()` fakes
+  `requestAnimationFrame` too, so advancing the clock runs every frame of a drawing loop:
+  ten minutes of them took seconds under load. Use
+  `vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })`.
+- **Before changing a file or another resource that a thread may still hold, wait for the
+  thread to let go of it**, as in the loop above, which waits for the reader of a stream to
+  release its cache before the test damages the file.
+- **Run the checks one after another**, as listed in [Checks](#checks); on a small
+  machine, do not run Vitest and `cargo test` at the same time.
 
 ## CI
 
@@ -149,10 +196,21 @@ to be operated by hand on each system.
 
 The installers are not signed: there is no certificate yet.
 
+**Adding or updating a dependency.** `THIRD-PARTY-NOTICES.txt`, at the root, lists every Rust
+crate and npm package that goes into the installers, with its licence; the installers carry
+it. After adding or updating one, run `node scripts/third-party-notices.mjs` and commit the
+file. The `test` job on Linux runs `node scripts/third-party-notices.mjs --check`, which fails
+when the file is out of date or when a licence does not fit GPL-3.0-or-later.
+
 ## Conventions
 
 - **Commits:** see [CONTRIBUTING.md](../CONTRIBUTING.md#commits).
 - **Comments:** few, short, only for a reason the code does not show. English.
+- **Messages for the log:** the shell writes them with `log::line(format_args!(…))`
+  (`app/src-tauri/src/log.rs`), which goes to stderr and to `cuebo.log`, never
+  `eprintln!`. A release build on Windows has no console, so the file is what users send.
+  An uncaught error of the page reaches the log through `log_page_error`
+  (`app/src/shell/pageErrors.ts`); `console.error` writes nothing to the log.
 - **Strings a person sees:** through i18next, in both `en.json` and `vi.json`. The Rust
   side returns an error *code*; the interface turns the code into a sentence.
 - **Tests first:** a new behaviour or a fix starts with a test that fails.

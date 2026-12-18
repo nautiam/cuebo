@@ -18,6 +18,7 @@ export type Action =
   | "toggleVideoWindow"
   | "toggleLineUp"
   | "toggleNoteOverlay"
+  | "openLogFolder"
   | "newTrack"
   | "openProject"
   | "save"
@@ -88,6 +89,7 @@ export const DEFAULT_KEYMAP: Record<Action, string[]> = {
   toggleVideoWindow: [],
   toggleLineUp: ["Mod+L"],
   toggleNoteOverlay: [],
+  openLogFolder: [],
   newTrack: ["Mod+N"],
   openProject: ["Mod+O"],
   save: ["Mod+S"],

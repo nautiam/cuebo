@@ -4,6 +4,8 @@
   /* Between the panel and the border, for inputs and hover. */
   --raised: #252423;
   --border: #2e2d2b;
+  /* An input's edge: 3:1 on --panel and --bg, as WCAG 1.4.11 asks of a control. */
+  --border-control: #6a6762;
   --text: #f2f0ec;
   --text-body: #c9c6c0;
   --text-dim: #a8a49e;

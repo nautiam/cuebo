@@ -66,6 +66,9 @@ them is easier to accept.
 - Code and comments are in English.
 - Every string a person sees goes in both `app/src/i18n/en.json` and
   `app/src/i18n/vi.json`. A test fails when the two files do not have the same keys.
+  Vietnamese words follow the [glossary](docs/vi/thuat-ngu.md).
+- A button or menu item named in a guide is written in **bold**, exactly as the interface
+  writes it; a test checks that it is one.
 - A new dependency comes with its reason.
 - A change a person using Cuebo would notice gets a line under *Unreleased* in
   [CHANGELOG.md](CHANGELOG.md), and an update to the user guide in both languages

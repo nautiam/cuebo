@@ -8,6 +8,7 @@ import { installCueClipboard } from "./cues/clipboard";
 import { initI18n } from "./i18n";
 import { boot } from "./services";
 import { installPageGuards } from "./shell/guards";
+import { installPageErrorLog } from "./shell/pageErrors";
 import "./theme/tokens.css";
 import { createTransport } from "./transport";
 import { VideoWindow } from "./video/VideoWindow";
@@ -46,6 +47,8 @@ function startVideoWindow() {
   );
 }
 
+// Only the main window may write to the log.
+if (!isVideoWindow(window.location.search)) installPageErrorLog(getBackend());
 installPageGuards();
 if (isVideoWindow(window.location.search)) startVideoWindow();
 else void start();

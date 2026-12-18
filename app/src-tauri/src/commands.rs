@@ -7,8 +7,9 @@ use std::sync::{Arc, Mutex};
 use cuebo_exchange::{ExchangeError, Table};
 use cuebo_media::{LtcHint, LtcReport, MediaError, MediaInfo, Peaks, WindowError, WindowReader};
 use cuebo_project::{MediaStatus, Project, ProjectError, TemplateType};
-use serde::Serialize;
-use tauri::ipc::Response;
+use serde::{Deserialize, Serialize};
+use tauri::http::HeaderMap;
+use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Manager, State};
 use timecode::ltc::scan::{suggest_offset, MeasuredRate};
 use timecode::FrameRate;
@@ -77,9 +78,12 @@ impl From<WindowError> for CommandError {
 impl From<MediaError> for CommandError {
     fn from(error: MediaError) -> Self {
         let code = match error {
-            MediaError::Io(_) => "io",
-            MediaError::Unsupported(_) => "unsupportedMedia",
+            MediaError::Io(_) | MediaError::Cache(..) => "io",
+            MediaError::Unsupported(_)
+            | MediaError::TooLong { .. }
+            | MediaError::NoLength { .. } => "unsupportedMedia",
             MediaError::Decode(_) => "decode",
+            MediaError::NoAudio => "noAudio",
             MediaError::Cancelled => "cancelled",
             // The page shows the message; a code of its own would need one there too.
             MediaError::CacheDiskFull => "io",
@@ -327,13 +331,92 @@ pub fn project_open(app: AppHandle, path: String) -> Result<OpenedProject, Comma
     Ok(opened)
 }
 
+// A project comes as raw JSON bytes, its names in percent-encoded headers. As named arguments
+// it was stringified key by key on the page and parsed into a Value on the main thread here.
+const PATH_HEADER: &str = "cuebo-path";
+const CREATE_NEW_HEADER: &str = "cuebo-create-new";
+const NAME_HEADER: &str = "cuebo-name";
+const STAMP_HEADER: &str = "cuebo-stamp";
+
+/// The bytes of `encodeURIComponent`'s output, or None when it is not that.
+fn percent_decode(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        if bytes[at] == b'%' {
+            let hex = bytes.get(at + 1..at + 3)?;
+            if !hex.iter().all(u8::is_ascii_hexdigit) {
+                return None;
+            }
+            out.push(u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()?);
+            at += 3;
+        } else {
+            out.push(bytes[at]);
+            at += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+// The page sees these as before, when Tauri refused the named arguments: code "io".
+fn bad_argument(command: &str, argument: &str, problem: impl std::fmt::Display) -> CommandError {
+    CommandError::new(
+        "io",
+        format!("invalid args `{argument}` for command `{command}`: {problem}"),
+    )
+}
+
+fn header(command: &str, headers: &HeaderMap, name: &str) -> Result<String, CommandError> {
+    let value = headers
+        .get(name)
+        .ok_or_else(|| bad_argument(command, name, "missing header"))?;
+    value
+        .to_str()
+        .ok()
+        .and_then(percent_decode)
+        .ok_or_else(|| bad_argument(command, name, "not percent-encoded UTF-8"))
+}
+
+fn project_from(command: &str, body: &InvokeBody) -> Result<Project, CommandError> {
+    let invalid = |error: serde_json::Error| bad_argument(command, "project", error);
+    match body {
+        InvokeBody::Raw(bytes) => serde_json::from_slice(bytes).map_err(invalid),
+        // Tauri's postMessage fallback sends a Uint8Array as an array of numbers.
+        InvokeBody::Json(value) => {
+            let bytes = Vec::<u8>::deserialize(value).map_err(invalid)?;
+            serde_json::from_slice(&bytes).map_err(invalid)
+        }
+    }
+}
+
+fn save_request(
+    headers: &HeaderMap,
+    body: &InvokeBody,
+) -> Result<(String, bool, Project), CommandError> {
+    const COMMAND: &str = "project_save";
+    let path = header(COMMAND, headers, PATH_HEADER)?;
+    let create_new = match header(COMMAND, headers, CREATE_NEW_HEADER)?.as_str() {
+        "true" => true,
+        "false" => false,
+        other => return Err(bad_argument(COMMAND, CREATE_NEW_HEADER, other)),
+    };
+    Ok((path, create_new, project_from(COMMAND, body)?))
+}
+
+fn backup_request(
+    headers: &HeaderMap,
+    body: &InvokeBody,
+) -> Result<(String, String, Project), CommandError> {
+    const COMMAND: &str = "project_backup";
+    let name = header(COMMAND, headers, NAME_HEADER)?;
+    let stamp = header(COMMAND, headers, STAMP_HEADER)?;
+    Ok((name, stamp, project_from(COMMAND, body)?))
+}
+
 #[tauri::command(async)]
-pub fn project_backup(
-    app: AppHandle,
-    name: String,
-    stamp: String,
-    project: Project,
-) -> Result<String, CommandError> {
+pub fn project_backup(app: AppHandle, request: Request<'_>) -> Result<String, CommandError> {
+    let (name, stamp, project) = backup_request(request.headers(), request.body())?;
     run_backup(
         &current_settings(&app),
         &data_dir(&app)?,
@@ -350,13 +433,18 @@ pub fn backup_folder(app: AppHandle) -> Result<String, CommandError> {
 }
 
 #[tauri::command(async)]
-pub fn project_save(path: String, project: Project, create_new: bool) -> Result<(), CommandError> {
-    let path = Path::new(&path);
+pub fn project_save(request: Request<'_>) -> Result<(), CommandError> {
+    let (path, create_new, project) = save_request(request.headers(), request.body())?;
+    save_project(&path, &project, create_new)
+}
+
+fn save_project(path: &str, project: &Project, create_new: bool) -> Result<(), CommandError> {
+    let path = Path::new(path);
     // The save dialog only confirmed the name as typed; the app added the extension afterwards.
     if create_new && path.symlink_metadata().is_ok() {
         return Err(CommandError::new("exists", "a file with this name exists"));
     }
-    Ok(cuebo_project::save(path, &project)?)
+    Ok(cuebo_project::save(path, project)?)
 }
 
 #[tauri::command]
@@ -778,8 +866,6 @@ mod tests {
 
     #[test]
     fn a_video_without_readable_sound_is_unreadable() {
-        let error = analyzed(&fixture("video/no-audio.mp4")).unwrap_err();
-        assert_eq!(error.code, "decode");
         // An mp3 under a webm name: symphonia would read it, Cuebo does not read webm sound.
         let dir = tempfile::TempDir::new().unwrap();
         for name in ["clip.webm", "CLIP.WEBM"] {
@@ -787,6 +873,21 @@ mod tests {
             std::fs::copy(fixture("audio/tone.mp3"), &path).unwrap();
             assert_eq!(analyzed(&path).unwrap_err().code, "decode", "{name}");
         }
+    }
+
+    #[test]
+    fn a_file_without_sound_says_so() {
+        for name in ["video/no-audio.mp4", "audio/no-frames.wav"] {
+            assert_eq!(
+                analyzed(&fixture(name)).unwrap_err().code,
+                "noAudio",
+                "{name}"
+            );
+        }
+        assert_eq!(
+            analyzed(&fixture("audio/damaged.m4a")).unwrap_err().code,
+            "decode"
+        );
     }
 
     #[test]
@@ -975,15 +1076,157 @@ mod tests {
             .project;
         std::fs::write(&path, b"someone else's show").unwrap();
 
-        let refused = project_save(path.to_string_lossy().into(), project.clone(), true);
+        let refused = save_project(&path.to_string_lossy(), &project, true);
         assert_eq!(refused.unwrap_err().code, "exists");
         assert_eq!(std::fs::read(&path).unwrap(), b"someone else's show");
 
         let fresh = dir.path().join("new.cuebo");
-        project_save(fresh.to_string_lossy().into(), project.clone(), true).unwrap();
+        save_project(&fresh.to_string_lossy(), &project, true).unwrap();
         assert!(fresh.exists());
-        project_save(path.to_string_lossy().into(), project, false).unwrap();
+        save_project(&path.to_string_lossy(), &project, false).unwrap();
         assert_ne!(std::fs::read(&path).unwrap(), b"someone else's show");
+    }
+
+    fn headers(pairs: &[(&str, &str)]) -> tauri::http::HeaderMap {
+        let mut map = tauri::http::HeaderMap::new();
+        for (name, value) in pairs {
+            map.insert(
+                tauri::http::HeaderName::from_bytes(name.as_bytes()).unwrap(),
+                tauri::http::HeaderValue::from_str(value).unwrap(),
+            );
+        }
+        map
+    }
+
+    fn bytes(project: &Project) -> InvokeBody {
+        InvokeBody::Raw(serde_json::to_vec(project).unwrap())
+    }
+
+    #[test]
+    fn header_values_are_decoded_as_the_page_encodes_them() {
+        // encodeURIComponent of each name, as the page sends it.
+        for (sent, name) in [
+            (
+                "%2FNh%E1%BA%A1c%2F%C4%90%C3%AAm%20di%E1%BB%85n%201.cuebo",
+                "/Nhạc/Đêm diễn 1.cuebo",
+            ),
+            (
+                "C%3A%5CUsers%5CT%C3%BA%5CShow%202026.cuebo",
+                "C:\\Users\\Tú\\Show 2026.cuebo",
+            ),
+            ("2026-12-15%2021.30.05", "2026-12-15 21.30.05"),
+            ("plain", "plain"),
+        ] {
+            assert_eq!(percent_decode(sent).as_deref(), Some(name), "{sent}");
+        }
+        for broken in ["%", "%E", "%zz", "%+1", "%FF", "%C4"] {
+            assert_eq!(percent_decode(broken), None, "{broken}");
+        }
+    }
+
+    #[test]
+    fn a_project_sent_as_bytes_is_saved_under_a_unicode_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("Nhạc Đêm diễn");
+        std::fs::create_dir(&folder).unwrap();
+        let path = folder.join("Show số 1.cuebo");
+        let project = project();
+        let sent = headers(&[
+            ("cuebo-path", &encode(&path.to_string_lossy())),
+            ("cuebo-create-new", "true"),
+        ]);
+
+        let (name, create_new, got) = save_request(&sent, &bytes(&project)).unwrap();
+        assert_eq!(Path::new(&name), path);
+        assert!(create_new);
+        assert_eq!(got, project);
+        save_project(&name, &got, create_new).unwrap();
+        // Media paths are rebuilt from the new folder; the rest comes back as sent.
+        let saved = cuebo_project::load(&path).unwrap().project;
+        assert_eq!(
+            (saved.cues, saved.cue_types),
+            (project.cues.clone(), project.cue_types.clone())
+        );
+
+        let replace = headers(&[
+            ("cuebo-path", &encode(&path.to_string_lossy())),
+            ("cuebo-create-new", "false"),
+        ]);
+        assert!(!save_request(&replace, &bytes(&project)).unwrap().1);
+    }
+
+    #[test]
+    fn bytes_sent_as_a_json_array_are_read_too() {
+        // Tauri's postMessage fallback turns the page's Uint8Array into an array of numbers.
+        let project = Project::default();
+        let numbers: Vec<serde_json::Value> = serde_json::to_vec(&project)
+            .unwrap()
+            .into_iter()
+            .map(serde_json::Value::from)
+            .collect();
+        let sent = headers(&[("cuebo-path", "%2Fa.cuebo"), ("cuebo-create-new", "false")]);
+        let body = InvokeBody::Json(serde_json::Value::Array(numbers));
+        assert_eq!(save_request(&sent, &body).unwrap().2, project);
+    }
+
+    #[test]
+    fn a_save_without_its_path_or_with_a_broken_project_is_an_io_error_as_before() {
+        let project = Project::default();
+        let path = ("cuebo-path", "%2Fa.cuebo");
+        let create = ("cuebo-create-new", "false");
+        for (sent, body) in [
+            (headers(&[create]), bytes(&project)),
+            (headers(&[path]), bytes(&project)),
+            (headers(&[("cuebo-path", "%FF"), create]), bytes(&project)),
+            (
+                headers(&[path, ("cuebo-create-new", "maybe")]),
+                bytes(&project),
+            ),
+            (
+                headers(&[path, create]),
+                InvokeBody::Raw(b"{\"tracks\":".to_vec()),
+            ),
+            (headers(&[path, create]), InvokeBody::Raw(b"[]".to_vec())),
+            (
+                headers(&[path, create]),
+                InvokeBody::Json(serde_json::json!({})),
+            ),
+        ] {
+            let error = save_request(&sent, &body).unwrap_err();
+            assert_eq!(error.code, "io", "{}", error.message);
+            assert!(error.message.contains("project_save"), "{}", error.message);
+        }
+    }
+
+    #[test]
+    fn a_backup_takes_its_name_and_time_from_headers() {
+        let project = project();
+        let sent = headers(&[
+            ("cuebo-name", &encode("Đêm diễn")),
+            ("cuebo-stamp", &encode("2026-12-15 21.30.05")),
+        ]);
+        let (name, stamp, got) = backup_request(&sent, &bytes(&project)).unwrap();
+        assert_eq!(
+            (name.as_str(), stamp.as_str()),
+            ("Đêm diễn", "2026-12-15 21.30.05")
+        );
+        assert_eq!(got, project);
+        let error = backup_request(&headers(&[("cuebo-name", "a")]), &bytes(&project)).unwrap_err();
+        assert_eq!(error.code, "io");
+        assert!(error.message.contains("stamp"), "{}", error.message);
+    }
+
+    /// encodeURIComponent: every byte but A-Z a-z 0-9 - _ . ! ~ * ' ( ) as %XX.
+    fn encode(text: &str) -> String {
+        text.bytes()
+            .map(|byte| {
+                if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
+                    char::from(byte).to_string()
+                } else {
+                    format!("%{byte:02X}")
+                }
+            })
+            .collect()
     }
 
     #[test]
@@ -1022,8 +1265,24 @@ mod tests {
             code(MediaError::Unsupported("midi".into())),
             "unsupportedMedia"
         );
-        assert_eq!(code(MediaError::Decode("no audio".into())), "decode");
+        assert_eq!(code(MediaError::Decode("bad packet".into())), "decode");
+        assert_eq!(code(MediaError::NoAudio), "noAudio");
         assert_eq!(code(MediaError::Cancelled), "cancelled");
+        assert_eq!(
+            code(MediaError::TooLong { limit_seconds: 60 }),
+            "unsupportedMedia"
+        );
+        assert_eq!(
+            code(MediaError::NoLength { limit_seconds: 60 }),
+            "unsupportedMedia"
+        );
+        assert_eq!(
+            code(MediaError::Cache(
+                cuebo_media::CacheFault::Write,
+                "x".into()
+            )),
+            "io"
+        );
         let full = CommandError::from(MediaError::CacheDiskFull);
         assert_eq!(
             (full.code.as_str(), full.message.as_str()),

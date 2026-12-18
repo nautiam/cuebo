@@ -3,6 +3,9 @@ import mark from "../assets/brand/cuebo-mark_nen-toi.svg";
 import { Modal } from "../components/Modal";
 import "./about.css";
 
+// As in NOTICE, and not translated: it is a legal notice.
+const COPYRIGHT = "Copyright (C) 2026 Hoang Anh Tuan";
+
 export function AboutDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   return (
@@ -23,7 +26,9 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
         <span>Cuebo</span>
       </div>
       <p className="about-version">{t("about.version", { version: __APP_VERSION__ })}</p>
+      <p className="about-copyright">{COPYRIGHT}</p>
       <p>{t("about.license")}</p>
+      <p>{t("about.warranty")}</p>
     </Modal>
   );
 }

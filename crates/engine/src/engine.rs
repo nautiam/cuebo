@@ -24,10 +24,11 @@ use crate::core::{
     fit_loop, Command, Core, EndAction, LoadedTrack, Music, SlotMix, Snapshot, Status,
     MAX_OUTPUT_DELAY_MS, MAX_TAPS,
 };
+use crate::device_watch::{self, DeviceNames, DeviceWatch, Found, Kind, WATCH_EVERY};
 use crate::ltc_out::{
     ltc_out, LtcCommand, LtcControl, LtcFeed, LtcNext, LtcRenderer, LtcTrack, MUSIC_PART,
 };
-use crate::media::{load_media, Media, MediaError, MediaInfo};
+use crate::media::{load_media, CacheFault, Media, MediaError, MediaInfo};
 use crate::meter::Meter;
 use crate::outputs::artnet::{self, ArtnetConfig, PacketSink};
 use crate::outputs::mtc::{self, MidiSink, MtcConfig};
@@ -75,15 +76,17 @@ pub enum AuxFailure {
     Unreadable,
     Damaged,
     DiskFull,
+    TooLong,
     NotStarted,
 }
 
 fn aux_failure(error: &MediaError) -> AuxFailure {
     match error {
-        MediaError::Unsupported(_) => AuxFailure::NoAudio,
-        MediaError::Io(_) => AuxFailure::Unreadable,
+        MediaError::Unsupported(_) | MediaError::NoAudio => AuxFailure::NoAudio,
+        MediaError::Io(_) | MediaError::Cache(..) => AuxFailure::Unreadable,
         MediaError::Decode(_) | MediaError::Cancelled => AuxFailure::Damaged,
         MediaError::CacheDiskFull => AuxFailure::DiskFull,
+        MediaError::TooLong { .. } | MediaError::NoLength { .. } => AuxFailure::TooLong,
     }
 }
 
@@ -214,9 +217,70 @@ pub enum Problem {
     NoDevice,
     DeviceOpen(String),
     DeviceLost(String),
-    Media(String),
+    Media(MediaProblem),
     /// Not the track's: the cache could not be kept under its cap. Play goes on.
     Cache(String),
+}
+
+/// The message stays for logs and the tooltip; the page words its notice by `reason`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MediaProblem {
+    pub message: String,
+    pub reason: Option<MediaReason>,
+    pub limit_seconds: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MediaReason {
+    NoAudio,
+    DiskFull,
+    TooLong,
+    NoLength,
+    CacheRead,
+    CacheTooLarge,
+    CacheWrite,
+}
+
+impl MediaProblem {
+    pub fn plain(message: impl Into<String>) -> MediaProblem {
+        MediaProblem {
+            message: message.into(),
+            reason: None,
+            limit_seconds: None,
+        }
+    }
+}
+
+impl From<&MediaError> for MediaProblem {
+    fn from(error: &MediaError) -> MediaProblem {
+        let (reason, limit_seconds) = match error {
+            MediaError::NoAudio => (Some(MediaReason::NoAudio), None),
+            MediaError::CacheDiskFull => (Some(MediaReason::DiskFull), None),
+            MediaError::TooLong { limit_seconds } => {
+                (Some(MediaReason::TooLong), Some(*limit_seconds))
+            }
+            MediaError::NoLength { limit_seconds } => {
+                (Some(MediaReason::NoLength), Some(*limit_seconds))
+            }
+            MediaError::Cache(fault, _) => (
+                Some(match fault {
+                    CacheFault::Read => MediaReason::CacheRead,
+                    CacheFault::TooLarge => MediaReason::CacheTooLarge,
+                    CacheFault::Write => MediaReason::CacheWrite,
+                }),
+                None,
+            ),
+            MediaError::Io(_)
+            | MediaError::Unsupported(_)
+            | MediaError::Decode(_)
+            | MediaError::Cancelled => (None, None),
+        };
+        MediaProblem {
+            message: error.to_string(),
+            reason,
+            limit_seconds,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -265,6 +329,28 @@ pub struct LtcSlotStatus {
     pub joining: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MusicSlotState {
+    /// On the chosen device, or on System default's.
+    #[default]
+    Running,
+    /// The chosen device is not listed; Cuebo waits for it.
+    NotConnected,
+    /// Listed but it would not open: tried again every second.
+    Failed,
+    /// System default, and the system has no output device.
+    NoDevice,
+}
+
+/// Slot 1, the music device.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MusicSlotStatus {
+    pub state: MusicSlotState,
+    /// The name Cuebo waits for; None is System default.
+    pub wanted: Option<String>,
+    pub last_channels: Option<u16>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct EngineStatus {
     /// None: the silent clock.
@@ -281,12 +367,15 @@ pub struct EngineStatus {
     /// Renders played as silence because the music was not read in time, since the engine started.
     pub underruns: u64,
     pub preparing: Option<Preparing>,
+    pub music_slot: MusicSlotStatus,
     /// Slots 2 and 3 of the current track.
     pub aux: [AuxState; 2],
     /// How much later slot 1 plays so that the music slots keep up with it.
     pub output_delay_ms: u32,
 }
 
+// A status goes out only when it changes, so its size costs little.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum EngineEvent {
     Transport(TransportState),
@@ -321,8 +410,6 @@ const HALT_WAIT: Duration = Duration::from_millis(100);
 const HALT_STALL: Duration = Duration::from_millis(50);
 /// A device that has not asked for audio for this long is taken as gone.
 const DEVICE_SILENCE: Duration = Duration::from_secs(2);
-/// A lost LTC device is looked for again this often, by its name only.
-const LTC_RETRY: Duration = Duration::from_secs(1);
 const MIN_LTC_DELAY_MS: i32 = -250;
 const MAX_LTC_DELAY_MS: i32 = 250;
 /// Over what a music slot needs, with one callback of slot 1 on top.
@@ -656,6 +743,7 @@ pub struct Health {
     latency_nanos: AtomicU64,
     block_frames: AtomicU64,
     latency_guessed: AtomicBool,
+    invalidated: Mutex<Option<String>>,
 }
 
 impl Health {
@@ -712,6 +800,15 @@ impl Health {
     fn lost(&self) -> Option<String> {
         lock(&self.lost).clone()
     }
+
+    /// The stream must be opened again: its config changed, or the system default moved.
+    pub fn invalidate(&self, why: String) {
+        lock(&self.invalidated).get_or_insert(why);
+    }
+
+    fn invalidated(&self) -> Option<String> {
+        lock(&self.invalidated).clone()
+    }
 }
 
 /// A device playing: dropping `stream` closes it.
@@ -739,9 +836,26 @@ pub trait Devices: Send + Sync {
         make: &mut dyn FnMut(u32, usize) -> LtcRenderer,
     ) -> Result<Opened, Problem> {
         let _ = (epoch, make);
-        Err(Problem::DeviceOpen(format!(
-            "no output device is named {name}"
-        )))
+        Err(no_device_named(name))
+    }
+
+    /// Names and ids only, for the device watch; it never opens or reads configs.
+    fn outputs(&self) -> Vec<(String, Option<String>)> {
+        self.list()
+            .into_iter()
+            .map(|device| (device.name, None))
+            .collect()
+    }
+
+    fn inputs(&self) -> Vec<(String, Option<String>)> {
+        Vec::new()
+    }
+
+    fn default_output(&self) -> Option<String> {
+        self.list()
+            .into_iter()
+            .find(|device| device.is_default)
+            .map(|device| device.name)
     }
 }
 
@@ -761,6 +875,38 @@ impl Devices for NoDevices {
         _: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem> {
         Err(Problem::NoDevice)
+    }
+}
+
+struct Names(Arc<dyn Devices>);
+
+impl DeviceNames for Names {
+    fn outputs(&self) -> Vec<(String, Option<String>)> {
+        self.0.outputs()
+    }
+
+    fn inputs(&self) -> Vec<(String, Option<String>)> {
+        self.0.inputs()
+    }
+
+    fn default_output(&self) -> Option<String> {
+        self.0.default_output()
+    }
+}
+
+const NOT_NAMED: &str = "no output device is named";
+
+/// The error a [`Devices`] returns for a name it does not list, so the engine waits for it.
+pub fn no_device_named(name: &str) -> Problem {
+    Problem::DeviceOpen(format!("{NOT_NAMED} {name}"))
+}
+
+/// An open that failed because the device is not there, so listing it again tells nothing.
+fn not_listed(problem: &Problem) -> bool {
+    match problem {
+        Problem::NoDevice => true,
+        Problem::DeviceOpen(why) => why.starts_with(NOT_NAMED),
+        _ => false,
     }
 }
 
@@ -1110,7 +1256,7 @@ struct Slot {
     out: Option<LtcOut>,
     state: LtcSlotState,
     last_channels: Option<u16>,
-    retry: bool,
+    invalidated_at: Option<Instant>,
     /// A full command queue dropped something: configure again on the next tick.
     unsent: bool,
     need: Option<KeptNeed>,
@@ -1216,6 +1362,7 @@ enum Message {
     OutputDelay(u64),
     Tracks(Vec<TrackSpec>),
     LtcSlots(Vec<Option<LtcSlot>>),
+    DeviceFound(Found),
     Preparing {
         id: u64,
         progress: f32,
@@ -1605,6 +1752,7 @@ impl Public {
             ltc_slots: vec![LtcSlotStatus::default(); MAX_LTC_SLOTS],
             underruns: 0,
             preparing: None,
+            music_slot: MusicSlotStatus::default(),
             aux: Default::default(),
             output_delay_ms: 0,
         };
@@ -1772,19 +1920,12 @@ fn load_music(
         }
     }
     // Only a length known up front can go to a cache, so such a file stays within memory.
-    let unsized_refusal = || {
-        MediaError::Unsupported(format!(
-            "the file does not give its length and is longer than {}: save it again as FLAC",
-            pcm_cache::duration_text(config.in_memory_max_seconds)
-        ))
+    let unsized_refusal = || MediaError::NoLength {
+        limit_seconds: config.in_memory_max_seconds.round() as u64,
     };
     let (media, info) = at_low_priority(|| loader(&source.path, &source.ltc, rate, cancel))
         .map_err(|error| match error {
-            MediaError::Unsupported(reason)
-                if unsized_file && reason.starts_with("longer than") =>
-            {
-                unsized_refusal()
-            }
+            MediaError::TooLong { .. } if unsized_file => unsized_refusal(),
             error => error,
         })?;
     let seconds = media.left.len() as f64 / f64::from(rate.max(1));
@@ -1807,10 +1948,9 @@ fn stream_probed(
     // Before any room is made for it: that would remove other caches for nothing.
     let max = config.max_track_seconds * f64::from(probe.sample_rate);
     if frames as f64 > max {
-        return Err(MediaError::Unsupported(format!(
-            "longer than {}",
-            pcm_cache::duration_text(config.max_track_seconds)
-        )));
+        return Err(MediaError::TooLong {
+            limit_seconds: config.max_track_seconds.round() as u64,
+        });
     }
     let info = MediaInfo {
         sample_rate: probe.sample_rate,
@@ -1948,15 +2088,18 @@ fn with_head(stream: BlockStream, cancel: &AtomicBool) -> Result<BlockStream, Me
             return Err(MediaError::Cancelled);
         }
         if let Some((_, error)) = stream.fault().filter(|(tries, _)| *tries >= FAULT_TRIES) {
-            return Err(MediaError::Io(unreadable(&error)));
+            return Err(unreadable(&error));
         }
         thread::sleep(Duration::from_millis(1));
     }
     Ok(stream)
 }
 
-fn unreadable(error: &str) -> String {
-    format!("the cache could not be read: {error}")
+fn unreadable(error: &str) -> MediaError {
+    MediaError::Cache(
+        CacheFault::Read,
+        format!("the cache could not be read: {error}"),
+    )
 }
 
 impl Drop for Engine {
@@ -2342,8 +2485,13 @@ struct Control {
     tracks: Vec<TrackSpec>,
     watch: Watchdog,
     ltc_slots: [Slot; MAX_LTC_SLOTS],
-    /// One time for every slot, so lost slots list the devices once a second between them.
-    ltc_retry_at: Option<Instant>,
+    device_watch: Option<DeviceWatch>,
+    /// What the watch was last asked for; None sends it again.
+    watch_sent: Option<device_watch::Wanted>,
+    music_slot: MusicSlotStatus,
+    /// Slot 1's device came back while the transport ran on the silent clock.
+    held_found: Option<Found>,
+    invalidated_at: Option<Instant>,
     /// Starts as the state the engine starts in, which is no change to report.
     reported: Option<TransportState>,
     next_report: Instant,
@@ -2435,10 +2583,20 @@ impl Control {
             tracks: Vec::new(),
             watch: Watchdog::new(epoch),
             ltc_slots: Default::default(),
-            ltc_retry_at: None,
+            device_watch: None,
+            watch_sent: None,
+            music_slot: MusicSlotStatus::default(),
+            held_found: None,
+            invalidated_at: None,
             reported,
             next_report: epoch,
         };
+        let messages = control.messages.clone();
+        let names = Arc::new(Names(control.devices.clone()));
+        control.device_watch = DeviceWatch::start(names, WATCH_EVERY, move |found| {
+            let _ = messages.send(Message::DeviceFound(found));
+        })
+        .ok();
         control.start_silent(None);
         control.publish_status();
         control
@@ -2530,6 +2688,8 @@ impl Control {
             }
             Message::SetDevice(name, done) => {
                 self.chosen = Some(name.clone());
+                self.held_found = None;
+                self.music_slot.wanted = name.clone();
                 self.reopen(Some(name));
                 let _ = done.send(());
             }
@@ -2597,6 +2757,7 @@ impl Control {
             }
             Message::Tracks(tracks) => self.tracks = tracks,
             Message::LtcSlots(slots) => self.set_ltc_slots(slots),
+            Message::DeviceFound(found) => self.device_found(found),
             Message::Preparing { id, progress } => self.prepared(id, progress),
             Message::Loaded { id, result } => self.loaded(id, result),
             Message::Shutdown => {}
@@ -2868,7 +3029,6 @@ impl Control {
     fn set_ltc_slots(&mut self, slots: Vec<Option<LtcSlot>>) {
         self.manual_delay = false;
         let mut slots = slots.into_iter();
-        let mut listed = None;
         for index in 0..MAX_LTC_SLOTS {
             let wanted = slots.next().flatten();
             let slot = &mut self.ltc_slots[index];
@@ -2886,15 +3046,19 @@ impl Control {
                     self.close_ltc(index);
                     self.ltc_slots[index].last_channels = None;
                 }
-                self.open_ltc(index, &mut listed);
+                self.open_ltc(index);
             }
         }
         self.publish_status();
     }
 
-    fn open_ltc(&mut self, index: usize, listed: &mut Option<Vec<DeviceInfo>>) {
+    fn open_ltc(&mut self, index: usize) {
+        self.open_ltc_as(index, None);
+    }
+
+    /// `listed` is the name the watch found the device under, when not the saved one.
+    fn open_ltc_as(&mut self, index: usize, listed: Option<&str>) {
         let music = self.output_name();
-        self.ltc_slots[index].retry = false;
         let Some(wanted) = self.ltc_slots[index].wanted.clone() else {
             self.close_ltc(index);
             self.ltc_slots[index].state = LtcSlotState::Off;
@@ -2917,14 +3081,7 @@ impl Control {
             return;
         }
         let now = Instant::now();
-        let listed = listed.get_or_insert_with(|| self.devices.list());
         let slot = &mut self.ltc_slots[index];
-        if !listed.iter().any(|d| d.name == wanted.device) {
-            slot.state = LtcSlotState::Lost;
-            slot.retry = true;
-            self.ltc_retry_at.get_or_insert(now + LTC_RETRY);
-            return;
-        }
         let map = self.link.shared.map.clone();
         let mut made = None;
         let make = &mut |rate: u32, channels: usize| {
@@ -2934,10 +3091,8 @@ impl Control {
             made = Some((control, meter));
             renderer
         };
-        match (
-            self.devices.open_ltc(&wanted.device, self.epoch, make),
-            made,
-        ) {
+        let name = listed.unwrap_or(&wanted.device);
+        let problem = match (self.devices.open_ltc(name, self.epoch, make), made) {
             (Ok(opened), Some((control, meter))) => {
                 slot.last_channels = Some(opened.info.channels);
                 slot.state = LtcSlotState::Running;
@@ -2950,13 +3105,55 @@ impl Control {
                 });
                 self.sync_music(index, now);
                 self.configure_ltc(index);
+                return;
             }
-            _ => {
-                slot.state = LtcSlotState::Failed;
-                slot.retry = true;
-                self.ltc_retry_at.get_or_insert(now + LTC_RETRY);
+            (Ok(_), None) => None,
+            (Err(problem), _) => Some(problem),
+        };
+        self.ltc_slots[index].state = if self.listed(&wanted.device, problem.as_ref()) {
+            LtcSlotState::Failed
+        } else {
+            LtcSlotState::Lost
+        };
+    }
+
+    /// Whether `name` is listed as the watch would find it, beside the other names waiting;
+    /// `problem` is why it did not open.
+    fn listed(&self, name: &str, problem: Option<&Problem>) -> bool {
+        if problem.is_some_and(not_listed) {
+            return false;
+        }
+        let mut names = vec![name.to_string()];
+        names.extend(
+            self.waiting_outputs()
+                .into_iter()
+                .filter(|other| other != name),
+        );
+        let outputs = self.devices.outputs();
+        device_watch::matches(&names, &self.names_in_use(), &outputs)
+            .iter()
+            .any(|(wanted, _)| wanted == name)
+    }
+
+    fn waiting_outputs(&self) -> Vec<String> {
+        let mut names = Vec::new();
+        if let (Some(Some(name)), true) = (&self.chosen, self.slot_1_waits()) {
+            names.push(name.clone());
+        }
+        for slot in &self.ltc_slots {
+            if matches!(slot.state, LtcSlotState::Lost | LtcSlotState::Failed) {
+                names.extend(slot.wanted.as_ref().map(|w| w.device.clone()));
             }
         }
+        names
+    }
+
+    fn names_in_use(&self) -> Vec<String> {
+        let ltc = self
+            .ltc_slots
+            .iter()
+            .filter_map(|slot| slot.out.as_ref().map(|out| out.opened.info.name.clone()));
+        self.output_name().into_iter().chain(ltc).collect()
     }
 
     fn configure_ltc(&mut self, index: usize) {
@@ -2990,12 +3187,20 @@ impl Control {
             if let Some(out) = &mut slot.out {
                 while out.control.take_returned().is_some() {}
                 let health = &out.opened.health;
-                if health.lost().is_some() || out.watch.check(health.callbacks(), now) {
+                let again = slot.invalidated_at.is_some_and(|at| now < at + WATCH_EVERY);
+                if health.invalidated().is_some() && !again {
+                    slot.invalidated_at = Some(now);
+                    let name = out.opened.info.name.clone();
+                    self.close_ltc(index);
+                    self.open_ltc_as(index, Some(&name));
+                    changed = true;
+                } else if health.invalidated().is_some()
+                    || health.lost().is_some()
+                    || out.watch.check(health.callbacks(), now)
+                {
                     self.close_ltc(index);
                     let slot = &mut self.ltc_slots[index];
                     slot.state = LtcSlotState::Lost;
-                    slot.retry = true;
-                    self.ltc_retry_at.get_or_insert(now + LTC_RETRY);
                     changed = true;
                 }
             }
@@ -3006,17 +3211,6 @@ impl Control {
         }
         self.music_tick(now);
         changed |= music_phase(&self.ltc_slots) != phase_before;
-        if self.ltc_retry_at.is_some_and(|at| at <= now) {
-            self.ltc_retry_at = None;
-            let mut listed = None;
-            for index in 0..MAX_LTC_SLOTS {
-                if self.ltc_slots[index].retry {
-                    let before = self.ltc_slots[index].state.clone();
-                    self.open_ltc(index, &mut listed);
-                    changed |= self.ltc_slots[index].state != before;
-                }
-            }
-        }
         if changed {
             self.publish_status();
         }
@@ -3391,10 +3585,14 @@ impl Control {
                 (Err(problem), _) => self.device_problem = Some(problem),
             }
         }
+        let failed = opened.is_none();
         match opened {
             Some((device, link, rate)) => {
                 self.close_output();
                 self.device_problem = None;
+                self.music_slot.state = MusicSlotState::Running;
+                self.music_slot.last_channels = Some(device.info.channels);
+                self.held_found = None;
                 self.install(Some(Output::Device(device)), link, rate, kept);
             }
             // A device that would not open leaves the silent clock running as it was.
@@ -3404,10 +3602,15 @@ impl Control {
             }
             None => {}
         }
+        if failed {
+            if let Some(chosen) = self.chosen.clone() {
+                let problem = self.device_problem.clone().filter(|_| target.is_some());
+                self.music_slot.state = self.slot_1_state(chosen.as_deref(), problem.as_ref());
+            }
+        }
         // Already reopened by install when the music moved; otherwise back on their device.
-        let mut listed = None;
         for index in freed {
-            self.open_ltc(index, &mut listed);
+            self.open_ltc(index);
         }
         self.publish_status();
     }
@@ -3538,10 +3741,9 @@ impl Control {
         }
         self.settled_at = self.commands_sent + self.backlog.len() as u64;
         // The LTC devices follow the music device's clock: this one's, from now on.
-        let mut listed = None;
         for index in 0..MAX_LTC_SLOTS {
             self.close_ltc(index);
-            self.open_ltc(index, &mut listed);
+            self.open_ltc(index);
         }
         self.feed_senders();
     }
@@ -3616,6 +3818,10 @@ impl Control {
         }
         if wait {
             self.wait_for_all(&targets);
+            // Sent on, the audio side would play blocks nobody waited for until the newer one.
+            if self.newer_seek_queued() {
+                return;
+            }
         }
         let seq = self.sent_seq;
         self.send(Command::Seek { seq, position });
@@ -3638,10 +3844,11 @@ impl Control {
         if self.driver == Driver::Chase {
             return false;
         }
-        let (public, number) = (self.public.clone(), self.seek_number);
-        wait_for_all_blocks(targets, move || {
-            public.seeks.load(Ordering::Relaxed) > number
-        })
+        wait_for_all_blocks(targets, || self.newer_seek_queued())
+    }
+
+    fn newer_seek_queued(&self) -> bool {
+        self.public.seeks.load(Ordering::Relaxed) > self.seek_number
     }
 
     fn current_stream(&self) -> Option<Arc<BlockStream>> {
@@ -3686,8 +3893,9 @@ impl Control {
             }
             Some(mut spec) => {
                 if spec.sample_rate == 0 {
-                    self.media_problem =
-                        Some(Problem::Media("the track has no sample rate".into()));
+                    self.media_problem = Some(Problem::Media(MediaProblem::plain(
+                        "the track has no sample rate",
+                    )));
                     spec.sample_rate = self.engine_rate;
                     spec.media = None;
                 }
@@ -3870,7 +4078,7 @@ impl Control {
                 cancel,
             }),
             Err(error) => {
-                self.media_problem = Some(Problem::Media(error.to_string()));
+                self.media_problem = Some(Problem::Media(MediaProblem::plain(error.to_string())));
                 None
             }
         }
@@ -4136,13 +4344,13 @@ impl Control {
         let Some(loading) = self.loading.take() else {
             return;
         };
-        let waiting = self.waiting_play.take();
         let (media, info) = match result {
             Ok(loaded) => loaded,
             Err(MediaError::Cancelled) => return,
             Err(error) => {
-                self.media_problem = Some(Problem::Media(error.to_string()));
+                self.media_problem = Some(Problem::Media(MediaProblem::from(&error)));
                 self.publish_status();
+                self.answer_failed_load();
                 return;
             }
         };
@@ -4153,13 +4361,16 @@ impl Control {
             media: media.clone(),
         });
         let Some(spec_rate) = self.spec.as_ref().map(|spec| spec.sample_rate) else {
+            self.answer_failed_load();
             return;
         };
         if info.sample_rate != spec_rate {
             self.media_problem = Some(rate_problem(info.sample_rate, spec_rate));
             self.publish_status();
+            self.answer_failed_load();
             return;
         }
+        let waiting = self.waiting_play.take();
         let last_seek = self.seek;
         self.send_load(self.view.clone(), Some(media));
         if let Some((_, engine, track)) = last_seek {
@@ -4171,6 +4382,15 @@ impl Control {
             let seq = self.sent_seq;
             self.send(Command::Play { seq });
         }
+    }
+
+    /// The chase may have taken the play over, which leaves only `sent_seq` to answer it.
+    fn answer_failed_load(&mut self) {
+        if let Some(seq) = self.waiting_play.take() {
+            self.sent_seq = self.sent_seq.max(seq);
+        }
+        let seq = self.sent_seq;
+        self.send(Command::Pause { seq });
     }
 
     fn set_next(&mut self, spec: Option<TrackSpec>, end: EndAction) {
@@ -4211,7 +4431,9 @@ impl Control {
         };
         let mut problem = None;
         if spec.sample_rate == 0 {
-            problem = Some(Problem::Media("the track has no sample rate".into()));
+            problem = Some(Problem::Media(MediaProblem::plain(
+                "the track has no sample rate",
+            )));
             spec.sample_rate = self.engine_rate;
             spec.media = None;
         }
@@ -4363,7 +4585,7 @@ impl Control {
                 self.send_next();
             }
             Err(MediaError::Cancelled) => {}
-            Err(error) => next.problem = Some(Problem::Media(error.to_string())),
+            Err(error) => next.problem = Some(Problem::Media(MediaProblem::from(&error))),
         }
     }
 
@@ -4671,6 +4893,7 @@ impl Control {
     }
 
     fn publish_status(&mut self) {
+        self.update_watch();
         // Before the check below: a new device can leave the status as it was.
         self.publish_meters();
         let mut status = self.status.clone();
@@ -4689,6 +4912,7 @@ impl Control {
         status.osc = self.osc_status();
         status.ltc_slots = self.ltc_status();
         status.output_delay_ms = self.applied_delay_nanos.div_ceil(1_000_000) as u32;
+        status.music_slot = self.music_slot.clone();
         status.underruns = self.public.streams.underruns();
         status.preparing = self
             .preparing
@@ -4774,7 +4998,7 @@ impl Control {
         let fault = self.current_stream().and_then(|stream| stream.fault());
         match fault.filter(|(tries, _)| *tries >= FAULT_TRIES) {
             Some((_, error)) if self.media_problem.is_none() => {
-                let problem = Problem::Media(unreadable(&error));
+                let problem = Problem::Media(MediaProblem::from(&unreadable(&error)));
                 self.media_problem = Some(problem.clone());
                 self.fault_told = Some(problem);
                 self.publish_status();
@@ -4788,9 +5012,27 @@ impl Control {
             }
             _ => {}
         }
-        if let Some(why) = self.device_gone() {
+        let invalidated = self.device_invalidated();
+        if let Some(why) = invalidated.clone().filter(|_| self.reopen_now()) {
+            // Opened again at once; System default may be another device now.
+            let target = match &self.chosen {
+                Some(None) => None,
+                _ => self.output_name(),
+            };
+            self.reopen(Some(target));
+            if !matches!(self.output, Some(Output::Device(_))) {
+                self.device_problem = Some(Problem::DeviceLost(why));
+                self.publish_status();
+            }
+        } else if let Some(why) = invalidated.or_else(|| self.device_gone()) {
             self.reopen(None);
             self.device_problem = Some(Problem::DeviceLost(why));
+            self.publish_status();
+        }
+        if self.held_found.is_some() && !self.busy() {
+            if let Some(found) = self.held_found.take().filter(|_| self.slot_1_waits()) {
+                self.slot_1_found(found);
+            }
             self.publish_status();
         }
         self.ltc_tick();
@@ -5006,7 +5248,7 @@ impl Control {
     }
 
     /// The chase drives now: an app's play still waiting for its track is answered by the
-    /// next command, not dropped; at the latest the load's own, once the track is decoded.
+    /// chase's next command, not dropped; at the latest when its load ends.
     fn drop_waiting_play(&mut self) {
         if let Some(seq) = self.waiting_play.take() {
             self.sent_seq = self.sent_seq.max(seq);
@@ -5022,7 +5264,16 @@ impl Control {
         let Some(chosen) = self.chosen.clone() else {
             return false;
         };
-        self.reopen(Some(chosen));
+        // The watch may have found it under another name.
+        let target = match &self.held_found {
+            Some(Found {
+                kind: Kind::Output,
+                device,
+                ..
+            }) => Some(device.clone()),
+            _ => chosen,
+        };
+        self.reopen(Some(target));
         true
     }
 
@@ -5067,6 +5318,128 @@ impl Control {
         let seq = self.sent_seq;
         self.send(Command::Pause { seq });
         self.jump(position, false);
+    }
+
+    /// Invalidated again within a second: lost instead, and found by the watch.
+    fn reopen_now(&mut self) -> bool {
+        let now = Instant::now();
+        let again = self.invalidated_at.is_some_and(|at| now < at + WATCH_EVERY);
+        self.invalidated_at = Some(now);
+        !again
+    }
+
+    fn device_invalidated(&self) -> Option<String> {
+        match &self.output {
+            Some(Output::Device(device)) => device.health.invalidated(),
+            _ => None,
+        }
+    }
+
+    /// Running on the silent clock where a new device would stop it: T2 lifts this.
+    fn busy(&self) -> bool {
+        self.playing() || self.driver == Driver::Chase
+    }
+
+    fn slot_1_waits(&self) -> bool {
+        self.music_slot.state != MusicSlotState::Running
+    }
+
+    fn slot_1_state(&self, name: Option<&str>, problem: Option<&Problem>) -> MusicSlotState {
+        match name {
+            Some(name) if self.listed(name, problem) => MusicSlotState::Failed,
+            Some(_) => MusicSlotState::NotConnected,
+            None if matches!(problem, Some(Problem::NoDevice)) => MusicSlotState::NoDevice,
+            None if self.devices.outputs().is_empty() => MusicSlotState::NoDevice,
+            None => MusicSlotState::Failed,
+        }
+    }
+
+    fn device_found(&mut self, found: Found) {
+        // A name is told once: what still fails is asked for again.
+        self.watch_sent = None;
+        match found.kind {
+            Kind::Output
+                if self.slot_1_waits()
+                    && matches!(&self.chosen, Some(Some(name)) if *name == found.wanted) =>
+            {
+                self.slot_1_found(found)
+            }
+            Kind::Output => {
+                for index in 0..MAX_LTC_SLOTS {
+                    let slot = &self.ltc_slots[index];
+                    let waits = matches!(slot.state, LtcSlotState::Lost | LtcSlotState::Failed);
+                    if waits
+                        && slot
+                            .wanted
+                            .as_ref()
+                            .is_some_and(|w| w.device == found.wanted)
+                    {
+                        self.open_ltc_as(index, Some(&found.device));
+                    }
+                }
+            }
+            Kind::DefaultOutput if self.slot_1_waits() && self.chosen == Some(None) => {
+                self.slot_1_found(found)
+            }
+            Kind::Input => {
+                if self.lost_input().as_deref() == Some(found.wanted.as_str()) {
+                    if let Some(chase) = &mut self.chase {
+                        chase.source.reopen(&found.device);
+                    }
+                }
+            }
+            Kind::DefaultOutput => {}
+        }
+        self.publish_status();
+    }
+
+    fn lost_input(&self) -> Option<String> {
+        let source = &self.chase.as_ref()?.source;
+        (source.problem() == Some(InputProblem::InputDevice))
+            .then(|| source.input_device())
+            .flatten()
+    }
+
+    fn slot_1_found(&mut self, found: Found) {
+        if self.busy() {
+            self.held_found = Some(found);
+            return;
+        }
+        let target = match found.kind {
+            Kind::DefaultOutput => None,
+            Kind::Output | Kind::Input => Some(found.device),
+        };
+        self.reopen(Some(target));
+    }
+
+    fn update_watch(&mut self) {
+        let mut wanted = device_watch::Wanted {
+            outputs_in_use: self.names_in_use(),
+            ..device_watch::Wanted::default()
+        };
+        wanted.outputs = self.waiting_outputs();
+        if let (Some(_), Some(Some(name))) = (&self.held_found, &self.chosen) {
+            wanted.outputs.retain(|other| other != name);
+        }
+        // Kept for slot 1, so no twin's name takes it meanwhile.
+        if let Some(Found {
+            kind: Kind::Output,
+            device,
+            ..
+        }) = &self.held_found
+        {
+            wanted.outputs_in_use.push(device.clone());
+        }
+        wanted.default_output =
+            self.held_found.is_none() && self.slot_1_waits() && self.chosen == Some(None);
+        wanted.inputs.extend(self.lost_input());
+        if self.watch_sent.as_ref() == Some(&wanted) {
+            return;
+        }
+        if let Some(watch) = &self.device_watch {
+            watch.want(wanted.clone());
+        }
+        self.watch_sent = Some(wanted);
     }
 
     fn device_gone(&mut self) -> Option<String> {
@@ -5210,9 +5583,9 @@ impl Control {
 }
 
 fn rate_problem(file_rate: u32, track_rate: u32) -> Problem {
-    Problem::Media(format!(
+    Problem::Media(MediaProblem::plain(format!(
         "the file is {file_rate} Hz but the track says {track_rate} Hz"
-    ))
+    )))
 }
 
 // On a grid, so a late tick does not push every later report back; after a stall, no burst.
@@ -5400,7 +5773,9 @@ mod tests {
         let window = Window::new(&StreamConfig::new("/cache".into()), 48_000);
         let stream = BlockStream::start(Arc::new(Unreadable), window, Arc::default()).unwrap();
         let started = Instant::now();
-        let Err(MediaError::Io(error)) = with_head(stream, &AtomicBool::new(false)) else {
+        let Err(MediaError::Cache(CacheFault::Read, error)) =
+            with_head(stream, &AtomicBool::new(false))
+        else {
             panic!("the load went on");
         };
         assert!(started.elapsed() < HEAD_WAIT);
@@ -5881,12 +6256,79 @@ mod tests {
                 MediaError::Unsupported("no audio track".into()),
                 AuxFailure::NoAudio,
             ),
+            (MediaError::NoAudio, AuxFailure::NoAudio),
             (MediaError::Io("gone".into()), AuxFailure::Unreadable),
             (MediaError::Decode("bad frame".into()), AuxFailure::Damaged),
             (MediaError::CacheDiskFull, AuxFailure::DiskFull),
+            (
+                MediaError::TooLong {
+                    limit_seconds: 14_400,
+                },
+                AuxFailure::TooLong,
+            ),
+            (
+                MediaError::NoLength {
+                    limit_seconds: 5_400,
+                },
+                AuxFailure::TooLong,
+            ),
+            (
+                MediaError::Cache(CacheFault::Write, "there is no cache folder".into()),
+                AuxFailure::Unreadable,
+            ),
         ] {
             assert_eq!(aux_failure(&error), reason, "{error:?}");
         }
+    }
+
+    #[test]
+    fn a_media_problem_names_its_reason_and_keeps_the_words() {
+        let problem = |error: MediaError| {
+            let made = MediaProblem::from(&error);
+            assert_eq!(made.message, error.to_string(), "{error:?}");
+            (made.reason, made.limit_seconds)
+        };
+        use MediaReason::*;
+        assert_eq!(problem(MediaError::CacheDiskFull), (Some(DiskFull), None));
+        assert_eq!(problem(MediaError::NoAudio), (Some(NoAudio), None));
+        assert_eq!(
+            problem(MediaError::TooLong {
+                limit_seconds: 14_400
+            }),
+            (Some(TooLong), Some(14_400))
+        );
+        assert_eq!(
+            problem(MediaError::NoLength {
+                limit_seconds: 5_400
+            }),
+            (Some(NoLength), Some(5_400))
+        );
+        for (fault, reason) in [
+            (CacheFault::Read, CacheRead),
+            (CacheFault::TooLarge, CacheTooLarge),
+            (CacheFault::Write, CacheWrite),
+        ] {
+            assert_eq!(
+                problem(MediaError::Cache(fault, "why".into())),
+                (Some(reason), None)
+            );
+        }
+        for other in [
+            MediaError::Io("gone".into()),
+            MediaError::Unsupported("no audio track".into()),
+            MediaError::Decode("bad frame".into()),
+            MediaError::Cancelled,
+        ] {
+            assert_eq!(problem(other), (None, None));
+        }
+        assert_eq!(
+            MediaProblem::plain("the track has no sample rate"),
+            MediaProblem {
+                message: "the track has no sample rate".into(),
+                reason: None,
+                limit_seconds: None,
+            }
+        );
     }
 
     #[test]

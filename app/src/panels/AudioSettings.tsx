@@ -12,6 +12,7 @@ import {
   LTC_SLOT_COUNT,
   type LtcSlotSetting,
   MAX_LTC_DELAY_MS,
+  type MusicSlotStatus,
   type Settings,
 } from "../backend/port";
 import { MeterStrip } from "../meters/MeterStrip";
@@ -54,11 +55,17 @@ export const MAX_CHANNELS = 64;
 export function routingFor(
   routes: Routes,
   device: { name: string; channels: number },
+  name = device.name,
 ): ChannelSource[] {
   const channels = Math.min(device.channels, MAX_CHANNELS);
-  const saved = routes[device.name];
+  const saved = routes[name];
   if (!saved) return defaultRouting(channels);
   return Array.from({ length: channels }, (_, index) => saved[index] ?? "mute");
+}
+
+/** A twin back under another label keeps the routing saved for the name chosen, as in the shell. */
+export function musicRouteName(open: { name: string }, slot: MusicSlotStatus | undefined): string {
+  return slot?.wanted ?? open.name;
 }
 
 /** What a slot 2 or 3 channel plays: LTC where it is saved, Mute everywhere else. */
@@ -98,21 +105,30 @@ export function AudioSettings() {
       setDevices([]);
     }
   }, [audio]);
-  useEffect(() => void refresh(), [refresh]);
+  const slotState = status?.musicSlot?.state;
+  // Read again when slot 1's device goes or comes back, so the list agrees with the line below.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: slotState is the trigger
+  useEffect(() => void refresh(), [refresh, slotState]);
 
   const open = status?.device ?? null;
-  const routing = open ? routingFor(output.routes, open) : [];
-  const gone = output.device !== null && !devices.some((device) => device.name === output.device);
+  const routeName = open ? musicRouteName(open, status?.musicSlot) : null;
+  const routing = open && routeName !== null ? routingFor(output.routes, open, routeName) : [];
+  const listed = devices.some((device) => device.name === output.device);
+  // A twin back under another label is the device chosen, open, and listed under that label.
+  const openAs =
+    open && status?.musicSlot?.state === "running" && status.musicSlot.wanted === output.device
+      ? open
+      : null;
 
   const route = (channel: number, source: ChannelSource) => {
-    if (!open) return;
-    const next = routingFor(output.routes, open);
+    if (!open || routeName === null) return;
+    const next = routingFor(output.routes, open, routeName);
     next[channel] = source;
-    void updateSection("audioOutput", { routes: { ...output.routes, [open.name]: next } });
+    void updateSection("audioOutput", { routes: { ...output.routes, [routeName]: next } });
   };
   const restore = () => {
     const routes = { ...output.routes };
-    if (open) delete routes[open.name];
+    if (routeName !== null) delete routes[routeName];
     void updateSection("audioOutput", { device: null, routes, volumeDb: 0 });
     // A level OSC set and the file does not have yet would win over the restored 0.
     resetLiveVolume();
@@ -121,8 +137,16 @@ export function AudioSettings() {
     audio?.setLevels({ volumeDb: 0, ltcLevelDb: ltc.levelDb, ltcMuted: ltc.muted });
   };
 
+  const slot = status?.musicSlot;
   let line: { text: string; title?: string } | null = null;
-  if (open) {
+  if (slot && slot.state !== "running") {
+    // System default never waits by name: with no device it is noDevice.
+    const text =
+      slot.state === "notConnected" && slot.wanted !== null
+        ? t("settings.audio.waiting.notConnected", { name: slot.wanted })
+        : t(`settings.audio.waiting.${slot.state === "notConnected" ? "noDevice" : slot.state}`);
+    line = { text, title: status?.problem?.message };
+  } else if (open) {
     line = {
       text: t("settings.audio.inUse", {
         name: open.name,
@@ -162,9 +186,14 @@ export function AudioSettings() {
                     })}
                   </option>
                 ))}
-                {gone && output.device ? (
+                {output.device && !listed ? (
                   <option value={output.device}>
-                    {t("settings.audio.notConnected", { name: output.device })}
+                    {openAs
+                      ? t("settings.audio.deviceOption", {
+                          name: output.device,
+                          channels: openAs.channels,
+                        })
+                      : t("settings.audio.notConnected", { name: output.device })}
                   </option>
                 ) : null}
               </select>
@@ -255,7 +284,6 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
     info?.device?.channels ?? info?.lastChannels ?? listed?.channels ?? 0,
     MAX_CHANNELS,
   );
-  const gone = slot.device !== null && !listed;
   // One device cannot serve two LTC slots: the other slot's device is offered but not taken.
   const otherIndex = index === 0 ? 1 : 0;
   const taken = output.ltcSlots[otherIndex]?.device ?? null;
@@ -305,8 +333,20 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
     slot.device && !same ? slotRoutingFor(output.routes, slot, slot.device, channels) : [];
   const sources = slot.music ? SOURCES : LTC_SOURCES;
   const music = useEngineStatus((state) => state.status?.device ?? null);
+  const musicSlot = useEngineStatus((state) => state.status?.musicSlot);
+  // Running, or on slot 1's open device: the device chosen is open, maybe under another label.
+  const openChannels =
+    info?.state === "running" && info.device
+      ? info.device.channels
+      : same && music
+        ? music.channels
+        : null;
   // On the device of slot 1 the slot plays what slot 1 routes there, and its meter says so.
-  const metered = same ? (music ? routingFor(output.routes, music) : []) : routing;
+  const metered = same
+    ? music
+      ? routingFor(output.routes, music, musicRouteName(music, musicSlot))
+      : []
+    : routing;
 
   return (
     <fieldset className="settings-choices">
@@ -359,9 +399,11 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
               </option>
             ),
           )}
-          {gone && slot.device ? (
+          {slot.device && !listed ? (
             <option value={slot.device}>
-              {t("settings.audio.notConnected", { name: slot.device })}
+              {openChannels !== null
+                ? t("settings.audio.deviceOption", { name: slot.device, channels: openChannels })
+                : t("settings.audio.notConnected", { name: slot.device })}
             </option>
           ) : null}
         </select>

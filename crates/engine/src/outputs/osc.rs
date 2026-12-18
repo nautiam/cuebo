@@ -475,16 +475,28 @@ mod tests {
         assert!(!schedule.refresh(&same.clone()));
     }
 
-    type Times = Arc<Mutex<Vec<(u64, u8)>>>;
+    /// When, which mark, and how long the sending thread had waited to run since it started.
+    type Times = Arc<Mutex<Vec<(u64, u8, Option<Duration>)>>>;
 
     struct Clocked(Instant, Times);
 
     impl OscSink for Clocked {
         fn send(&mut self, _: u8, packet: &[u8]) -> Result<(), String> {
             let now = self.0.elapsed().as_nanos() as u64;
-            self.1.lock().unwrap().push((now, packet[0]));
+            let waited = waited_to_run();
+            self.1.lock().unwrap().push((now, packet[0], waited));
             Ok(())
         }
+    }
+
+    /// Time this thread was ready but not running, which the scheduler alone decides.
+    fn waited_to_run() -> Option<Duration> {
+        if !cfg!(target_os = "linux") {
+            return None;
+        }
+        let stat = std::fs::read_to_string("/proc/thread-self/schedstat").ok()?;
+        let nanos = stat.split_whitespace().nth(1)?.parse().ok()?;
+        Some(Duration::from_nanos(nanos))
     }
 
     fn overslept_1_ms() -> Duration {
@@ -496,6 +508,8 @@ mod tests {
     #[test]
     fn each_message_goes_out_when_its_sample_is_heard() {
         // A machine that stalls threads during the run cannot show the sender's own timing.
+        // The probe sees the whole machine stall (a VM losing its CPU among them); a stall of
+        // the sender alone shows in its own wait to run, where Linux reports it.
         let probing = Arc::new(AtomicBool::new(true));
         let probe = {
             let probing = probing.clone();
@@ -537,11 +551,11 @@ mod tests {
         probing.store(false, Ordering::Relaxed);
         let overslept = probe.join().unwrap();
         let times = times.lock().unwrap();
-        let sent: Vec<u8> = times.iter().map(|(_, mark)| *mark).collect();
+        let sent: Vec<u8> = times.iter().map(|(_, mark, _)| *mark).collect();
         assert_eq!(sent, (1..=9).collect::<Vec<u8>>());
         let late: Vec<f64> = times
             .iter()
-            .map(|(at, mark)| {
+            .map(|(at, mark, _)| {
                 let due = began + u64::from(*mark) * 100_000_000;
                 (*at as f64 - due as f64) / 1e6
             })
@@ -554,6 +568,21 @@ mod tests {
             eprintln!("timing not checked: this machine overslept 1 ms by {overslept:?}");
             return;
         }
-        assert!(worst <= 2.0, "{late:?}");
+        // A send may be late by what its thread waited to run since the send before: the
+        // scheduler decided that, not the sender.
+        let mut before = Some(Duration::ZERO);
+        for (ms, (_, _, waited)) in late.iter().zip(times.iter()) {
+            let allowed = match (before, waited) {
+                (Some(before), Some(waited)) => {
+                    2.0 + waited.saturating_sub(before).as_secs_f64() * 1e3
+                }
+                _ => 2.0,
+            };
+            before = *waited;
+            assert!(
+                *ms >= -2.0 && *ms <= allowed,
+                "{late:?}: allowed {allowed:.3} ms"
+            );
+        }
     }
 }

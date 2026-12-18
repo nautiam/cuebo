@@ -1,5 +1,5 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
 import { MemoryBackend } from "../backend/memory";
 import type { Cue, ProjectDocument } from "../backend/port";
 import { beginEdit, useCueSession } from "../cues/session";
@@ -8,12 +8,15 @@ import { boot } from "../services";
 import { updateSection } from "../settings/store";
 import { resetShowMode, setShowMode } from "../show/showMode";
 import { sampleProject } from "../test/app";
+import { pinLines, recordCanvas } from "../test/canvas";
+import { Wave } from "../test/cueLayer";
 import { createMockTransport } from "../transport/mock";
-import { CueLayer } from "./CueLayer";
 import type { View } from "./geometry";
 
 // 48 kHz, 30 fps, 480 samples per pixel: one frame is 10/3 px, and 10 px is 3 frames.
 const view: View = { startSample: 0, samplesPerPixel: 480, widthPx: 800 };
+
+afterEach(() => vi.restoreAllMocks());
 
 function withCues(base: ProjectDocument, cues: [id: string, frame: number, type?: number][]) {
   const list: Cue[] = cues.map(([id, frame, type = 0]) => ({
@@ -21,7 +24,7 @@ function withCues(base: ProjectDocument, cues: [id: string, frame: number, type?
     trackId: base.tracks[0]?.id ?? "",
     frame,
     typeId: base.cueTypes[type]?.id ?? "",
-    label: id === "a" ? "Intro" : "",
+    label: "",
     number: null,
     fadeUp: null,
     fadeDown: null,
@@ -34,7 +37,8 @@ function withCues(base: ProjectDocument, cues: [id: string, frame: number, type?
   return { ...base, cues: list };
 }
 
-async function showLayer(cues: [string, number, number?][], shown: View = view) {
+async function showLayer(cues: [string, number, number?][], shown: View = view, pixelRatio = 1) {
+  shownView = shown;
   await boot(new MemoryBackend(), "en");
   const doc = withCues(sampleProject(["/music/song.wav"]), cues);
   const track = doc.tracks[0];
@@ -44,9 +48,13 @@ async function showLayer(cues: [string, number, number?][], shown: View = view) 
     useDocument.getState().selectTrack(track.id);
   });
   const onSeek = vi.fn();
+  const onMiss = vi.fn();
   const transport = createMockTransport(() => 0);
+  const drawn = recordCanvas(".cue-canvas");
   render(
-    <CueLayer
+    <Wave
+      onMiss={onMiss}
+      pixelRatio={pixelRatio}
       view={shown}
       track={track}
       sampleRate={48000}
@@ -56,34 +64,139 @@ async function showLayer(cues: [string, number, number?][], shown: View = view) 
       onEdit={(id) => beginEdit(id, "label", { transport })}
     />,
   );
-  return { doc, onSeek };
+  return { doc, onSeek, onMiss, drawn };
 }
 
-const marker = (id: string) =>
-  document.querySelector<HTMLElement>(`[data-cue-id="${id}"]`) as HTMLElement;
+const wave = () => screen.getByTestId("wave");
+let shownView = view;
+/** Where a cue's pin is drawn, in the view the layer shows. */
+function pinX(id: string) {
+  const cue = useDocument.getState().document.cues.find((one) => one.id === id);
+  if (!cue) throw new Error(`no cue ${id}`);
+  return (cue.frame * 1600 - shownView.startSample) / shownView.samplesPerPixel;
+}
 const frames = () =>
   Object.fromEntries(useDocument.getState().document.cues.map((cue) => [cue.id, cue.frame]));
 const selected = () => useDocument.getState().selectedCueIds;
 const steps = () => useDocument.getState().history.past.length;
 
+/** Presses `id`'s pin and moves the pointer as from `fromX` to `toX`. */
 function drag(
   id: string,
   fromX: number,
   toX: number,
-  init: { altKey?: boolean; ctrlKey?: boolean } = {},
+  init: { altKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean } = {},
 ) {
-  fireEvent.pointerDown(marker(id), { button: 0, clientX: fromX, ...init });
-  fireEvent.pointerMove(window, { clientX: toX, ...init });
-  fireEvent.pointerUp(window, { clientX: toX, ...init });
+  const at = pinX(id);
+  fireEvent.pointerDown(wave(), { button: 0, clientX: at, ...init });
+  fireEvent.pointerMove(window, { clientX: at + toX - fromX, ...init });
+  fireEvent.pointerUp(window, { clientX: at + toX - fromX, ...init });
 }
 
 const click = (id: string, init: { ctrlKey?: boolean; shiftKey?: boolean } = {}) =>
   drag(id, 50, 50, init);
 
-test("markers are named by timecode, type and label", async () => {
-  await showLayer([["a", 30]]);
-  expect(screen.getByRole("button", { name: "00:00:01:00 Lighting Intro" })).toBe(marker("a"));
-  expect(marker("a").style.transform).toBe("translateX(100px)");
+test("pins are drawn on a canvas that screen readers skip: the cue list names the cues", async () => {
+  const { drawn } = await showLayer([["a", 30]]);
+  expect(pinLines(drawn).map((line) => line.x)).toEqual([100]);
+  expect(document.querySelector(".cue-layer")?.getAttribute("aria-hidden")).toBe("true");
+  expect(screen.queryAllByRole("button")).toEqual([]);
+});
+
+test("a press between pins is left to the waveform", async () => {
+  const { onMiss } = await showLayer([
+    ["a", 30],
+    ["b", 60],
+  ]);
+  fireEvent.pointerDown(wave(), { button: 0, clientX: 150 });
+  expect(onMiss).toHaveBeenCalledTimes(1);
+  expect(selected()).toEqual([]);
+  fireEvent.pointerDown(wave(), { button: 0, clientX: 103 });
+  fireEvent.pointerUp(window, { clientX: 103 });
+  expect(onMiss).toHaveBeenCalledTimes(1);
+  expect(selected()).toEqual(["a"]);
+});
+
+test("where pins overlap a press takes the one on top: the selected, else the later", async () => {
+  // 100 px and 103.3 px: each is under the other's 11 px strip.
+  await showLayer([
+    ["a", 30],
+    ["b", 31],
+  ]);
+  drag("a", 0, 0);
+  expect(selected()).toEqual(["b"]);
+  act(() => useDocument.getState().selectCues(["a"], "a"));
+  fireEvent.pointerDown(wave(), { button: 0, clientX: 102, ctrlKey: true });
+  fireEvent.pointerUp(window, { clientX: 102, ctrlKey: true });
+  expect(selected()).toEqual([]);
+});
+
+test("the pointer shows a drag over a pin, an arrow over a locked one, and nothing between", async () => {
+  const { doc } = await showLayer([
+    ["a", 30],
+    ["b", 60, 1],
+  ]);
+  act(() => useDocument.getState().setCueTypeLocked(doc.cueTypes[1]?.id ?? "", true));
+  const cursorAt = (clientX: number) => {
+    fireEvent.pointerMove(wave(), { clientX, buttons: 0 });
+    return wave().style.cursor;
+  };
+  expect(cursorAt(100)).toBe("ew-resize");
+  expect(cursorAt(200)).toBe("default");
+  expect(cursorAt(150)).toBe("");
+});
+
+test("a pin is found where it is drawn, on the screen's device pixels", async () => {
+  const cursorAt = (clientX: number) => {
+    fireEvent.pointerMove(wave(), { clientX, buttons: 0 });
+    return wave().style.cursor;
+  };
+  // Frame 31 is at 103.33 px: drawn at 103, its strip runs from 98 to 109.
+  await showLayer([["a", 31]]);
+  expect(cursorAt(98.1)).toBe("ew-resize");
+  expect(cursorAt(109.1)).toBe("");
+  cleanup();
+  // Two device pixels a CSS pixel: drawn at 103.5, from 98.5 to 109.5.
+  await showLayer([["a", 31]], view, 2);
+  expect(cursorAt(98.1)).toBe("");
+  expect(cursorAt(109.1)).toBe("ew-resize");
+});
+
+test("the pointer follows a pin that goes from under it, without the mouse moving", async () => {
+  await showLayer([
+    ["a", 30],
+    ["b", 60],
+  ]);
+  fireEvent.pointerMove(wave(), { clientX: 100, buttons: 0 });
+  expect(wave().style.cursor).toBe("ew-resize");
+  act(() => useDocument.getState().removeCues(["a"]));
+  expect(wave().style.cursor).toBe("");
+  act(() => useDocument.getState().undo());
+  expect(wave().style.cursor).toBe("ew-resize");
+  // Off the waveform the pointer is forgotten: a pin coming back under that spot changes nothing.
+  fireEvent.pointerLeave(wave());
+  act(() => useDocument.getState().removeCues(["a"]));
+  act(() => useDocument.getState().undo());
+  expect(wave().style.cursor).toBe("");
+});
+
+test("after a drop the pointer shows what is under it, where the pin stopped short of it", async () => {
+  // Frame 1600 is at 0 px, the track's last frame 1799 at 663 px; b at 1790 is 633 px in.
+  await showLayer([["b", 1790]], { ...view, startSample: 1600 * 1600 });
+  fireEvent.pointerMove(wave(), { clientX: 634, buttons: 0 });
+  fireEvent.pointerDown(wave(), { button: 0, clientX: 634 });
+  fireEvent.pointerMove(wave(), { clientX: 750, buttons: 1 });
+  expect(wave().style.cursor).toBe("ew-resize");
+  fireEvent.pointerUp(window, { clientX: 750 });
+  expect(frames()).toEqual({ b: 1799 });
+  expect(wave().style.cursor).toBe("");
+});
+
+test("a type's new colour draws its pins again at once", async () => {
+  const { doc, drawn } = await showLayer([["a", 30]]);
+  const type = doc.cueTypes[0]?.id ?? "";
+  act(() => useDocument.getState().setCueTypeColor(type, "#123456"));
+  expect(pinLines(drawn)).toEqual([{ x: 100, width: 1, fill: "#123456" }]);
 });
 
 test("clicking a marker selects it; Mod-click toggles; Shift-click takes the range", async () => {
@@ -101,7 +214,6 @@ test("clicking a marker selects it; Mod-click toggles; Shift-click takes the ran
   expect(selected()).toEqual(["d"]);
   click("a", { shiftKey: true });
   expect(selected()).toEqual(["a", "b", "c", "d"]);
-  expect(marker("c").getAttribute("aria-pressed")).toBe("true");
   click("c");
   expect(selected()).toEqual(["c"]);
 });
@@ -124,11 +236,11 @@ test("dragging a marker moves every selected cue by the same frames, as one undo
 });
 
 test("while dragging only the layer moves; the document changes on release", async () => {
-  await showLayer([["a", 30]]);
-  fireEvent.pointerDown(marker("a"), { button: 0, clientX: 100 });
+  const { drawn } = await showLayer([["a", 30]]);
+  fireEvent.pointerDown(wave(), { button: 0, clientX: 100 });
   fireEvent.pointerMove(window, { clientX: 110 });
   expect(frames()).toEqual({ a: 30 });
-  expect(marker("a").style.transform).toBe("translateX(110px)");
+  expect(pinLines(drawn).map((line) => line.x)).toEqual([110]);
   fireEvent.pointerUp(window, { clientX: 110 });
   expect(frames()).toEqual({ a: 33 });
 });
@@ -169,7 +281,6 @@ test("a locked cue's marker cannot be dragged", async () => {
   drag("b", 200, 250);
   expect(frames()).toEqual({ a: 30, b: 60 });
   expect(steps()).toBe(before);
-  expect(marker("b").dataset.locked).toBe("true");
 });
 
 test("the playhead follows a drag only when the setting is on; Ctrl swaps it", async () => {
@@ -188,20 +299,20 @@ test("the playhead follows a drag only when the setting is on; Ctrl swaps it", a
 
 test("double-clicking a marker opens its label for editing", async () => {
   await showLayer([["a", 30]]);
-  fireEvent.doubleClick(marker("a"));
+  fireEvent.doubleClick(wave(), { clientX: pinX("a") });
   expect(useCueSession.getState().editing).toEqual({ cueId: "a", cell: "label" });
 });
 
 test("double-clicking a locked cue's marker opens nothing", async () => {
   const { doc } = await showLayer([["a", 30]]);
   act(() => useDocument.getState().setCueTypeLocked(doc.cueTypes[0]?.id ?? "", true));
-  fireEvent.doubleClick(marker("a"));
+  fireEvent.doubleClick(wave(), { clientX: pinX("a") });
   expect(useCueSession.getState().editing).toBeNull();
 });
 
 test("a drag the system cancels moves nothing", async () => {
   await showLayer([["a", 30]]);
-  fireEvent.pointerDown(marker("a"), { button: 0, clientX: 100 });
+  fireEvent.pointerDown(wave(), { button: 0, clientX: 100 });
   fireEvent.pointerMove(window, { clientX: 130 });
   fireEvent.pointerCancel(window, { clientX: 130 });
   expect(frames()).toEqual({ a: 30 });
@@ -209,7 +320,7 @@ test("a drag the system cancels moves nothing", async () => {
 
 test("a cancelled drag puts back the playhead it moved", async () => {
   const { onSeek } = await showLayer([["a", 30]]);
-  fireEvent.pointerDown(marker("a"), { button: 0, clientX: 100 });
+  fireEvent.pointerDown(wave(), { button: 0, clientX: 100 });
   fireEvent.pointerMove(window, { clientX: 130 });
   expect(onSeek).toHaveBeenLastCalledWith(39 * 1600);
   fireEvent.pointerCancel(window, { clientX: 130 });
@@ -219,7 +330,7 @@ test("a cancelled drag puts back the playhead it moved", async () => {
 test("a cancelled drag leaves alone a playhead it did not move", async () => {
   const { onSeek } = await showLayer([["a", 30]]);
   await updateSection("cues", { playheadFollowsDrag: false });
-  fireEvent.pointerDown(marker("a"), { button: 0, clientX: 100 });
+  fireEvent.pointerDown(wave(), { button: 0, clientX: 100 });
   fireEvent.pointerMove(window, { clientX: 130 });
   fireEvent.pointerCancel(window, { clientX: 130 });
   expect(onSeek).not.toHaveBeenCalled();
@@ -269,7 +380,7 @@ test("in show mode a marker can be selected but not dragged, copied or edited", 
   expect(frames()).toEqual({ a: 30, b: 60 });
   expect(steps()).toBe(before);
   expect(selected()).toEqual(["b"]);
-  fireEvent.doubleClick(marker("a"));
+  fireEvent.doubleClick(wave(), { clientX: pinX("a") });
   expect(useCueSession.getState().editing).toBeNull();
   act(() => resetShowMode());
 });

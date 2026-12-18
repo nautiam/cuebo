@@ -6,8 +6,8 @@ use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime};
 
 use cuebo_engine::{
-    EndAction, Engine, EngineEvent, LoopRange, Preparing, Status, StreamConfig, TrackSpec,
-    TransportState,
+    AuxSpec, EndAction, Engine, EngineEvent, LoopRange, MediaProblem, MediaReason, Preparing,
+    Problem, SlotMix, Status, StreamConfig, TrackSpec, TransportState,
 };
 use timecode::FrameRate;
 
@@ -369,8 +369,14 @@ fn a_track_over_four_hours_is_refused_with_the_limit() {
     too_long.frames = (4 * 3600 + 60) * 8_000;
     engine.load(1, Some(too_long));
     wait_for("the refusal", || engine.status().problem.is_some());
-    let problem = format!("{:?}", engine.status().problem);
-    assert!(problem.contains("longer than 4 hours"), "{problem}");
+    assert_eq!(
+        engine.status().problem,
+        Some(Problem::Media(MediaProblem {
+            message: "longer than 4 hours".into(),
+            reason: Some(MediaReason::TooLong),
+            limit_seconds: Some(14_400),
+        }))
+    );
     assert!(caches(&cache).is_empty());
 }
 
@@ -457,6 +463,42 @@ fn seeks_one_after_another_end_where_the_last_one_asked() {
     assert_eq!(engine.status().underruns, 0);
 }
 
+#[test]
+fn a_seek_a_newer_one_replaced_is_never_played() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let long = wav(dir.path(), "long.wav", 6.0);
+    let (engine, _) = start(StreamConfig {
+        block_frames: 4_096,
+        ahead_seconds: 0.5,
+        ahead_seconds_while_caching: 0.5,
+        behind_seconds: 0.2,
+        ..config(&cache)
+    });
+    engine.load(1, Some(spec("a", &long, 6.0)));
+    engine.play(2);
+    playing_past(&engine, 2, 0);
+    // Blocks 0 to 23 still read.
+    let file = cache.join(&caches(&cache)[0]);
+    std::fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_len(4_096 + 24 * 4_096 * 8)
+        .unwrap();
+    engine.seek(3, 4 * 48_000);
+    // Block 24 never reads, so this one waits its full quarter second: long enough for the
+    // audio side to play the unreadable seek before, had it been sent.
+    engine.seek(4, 23 * 4_096);
+    engine.pause(5);
+    wait_for("paused", || {
+        let state = engine.state();
+        state.seq == 5 && state.status == Status::Paused
+    });
+    sleep(Duration::from_millis(100));
+    assert_eq!(engine.status().underruns, 0);
+}
+
 /// Before a release: 95 minutes at 8 kHz mono, its cache made at the engine's rate.
 #[test]
 #[ignore]
@@ -512,11 +554,14 @@ fn age(path: &Path) {
         .unwrap();
 }
 
+// Not "load, then set next": the load's first trim runs on its own thread before the next
+// track is known, and a load clears the next track, so the next one cannot be set first.
 #[test]
-fn the_next_tracks_cache_stays_while_the_current_ones_is_made() {
+fn a_next_tracks_cache_stays_while_a_cache_for_its_aux_slot_is_made() {
     let dir = tempfile::tempdir().unwrap();
     let cache = dir.path().join("cache");
-    let (a, b) = (wav(dir.path(), "a.wav", 2.0), wav(dir.path(), "b.wav", 2.0));
+    let short = wav(dir.path(), "short.wav", 0.5);
+    let (b, c) = (wav(dir.path(), "b.wav", 2.0), wav(dir.path(), "c.wav", 2.0));
     {
         let (engine, _) = start(config(&cache));
         engine.load(1, Some(spec("b", &b, 2.0)));
@@ -528,18 +573,24 @@ fn the_next_tracks_cache_stays_while_the_current_ones_is_made() {
     let b_cache = cache.join(&made[0]);
     age(&b_cache);
     let one = std::fs::metadata(&b_cache).unwrap().len();
-    let (engine, events) = start(StreamConfig {
+    let (engine, _) = start(StreamConfig {
         cache_cap_bytes: one + one / 2,
         ..config(&cache)
     });
-    engine.load(1, Some(spec("a", &a, 2.0)));
-    engine.set_next(Some(spec("b", &b, 2.0)), EndAction::PlayNext);
-    engine.play(2);
-    wait_for("the switch to b", || {
-        engine.state().track_id.as_deref() == Some("b") && engine.state().position_samples > 4_800
+    engine.load(1, Some(spec("s", &short, 0.5)));
+    wait_for("the short track", || {
+        engine.state().track_id.as_deref() == Some("s")
     });
-    let prepared = preparing(&events);
-    assert!(prepared.iter().all(|p| p.track_id == "a"), "{prepared:?}");
+    let mut next = spec("b", &b, 2.0);
+    next.aux[0] = Some(AuxSpec {
+        path: c,
+        mix: SlotMix::default(),
+    });
+    engine.set_next(Some(next), EndAction::PlayNext);
+    wait_for("the aux cache", || {
+        caches(&cache).iter().any(|name| *name != made[0])
+    });
+    assert!(caches(&cache).contains(&made[0]), "{:?}", caches(&cache));
 }
 
 #[test]
@@ -784,7 +835,8 @@ fn a_cache_that_stops_reading_is_told_and_counted() {
     wait_for("the problem told", || {
         matches!(
             engine.status().problem,
-            Some(cuebo_engine::Problem::Media(why)) if why.starts_with("the cache could not be read: ")
+            Some(Problem::Media(MediaProblem { message, reason: Some(MediaReason::CacheRead), .. }))
+                if message.starts_with("the cache could not be read: ")
         )
     });
     assert!(engine.status().underruns > 0);
@@ -814,10 +866,15 @@ fn a_file_without_its_length_over_the_memory_limit_is_refused_clearly() {
     });
     engine.load(1, Some(spec("a", &path, 1.0)));
     wait_for("the refusal", || engine.status().problem.is_some());
-    let problem = format!("{:?}", engine.status().problem);
-    assert!(
-        problem.contains("does not give its length and is longer than 1 second"),
-        "{problem}"
+    assert_eq!(
+        engine.status().problem,
+        Some(Problem::Media(MediaProblem {
+            message: "the file does not give its length and is longer than 1 second: \
+                      save it again as FLAC"
+                .into(),
+            reason: Some(MediaReason::NoLength),
+            limit_seconds: Some(1),
+        }))
     );
     assert!(caches(&cache).is_empty());
 
@@ -827,6 +884,32 @@ fn a_file_without_its_length_over_the_memory_limit_is_refused_clearly() {
     engine.play(2);
     playing_past(&engine, 2, 0);
     assert_eq!(engine.status().problem, None);
+}
+
+#[test]
+fn a_file_without_its_length_the_memory_loader_refuses_names_the_remedy() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let path = without_length(dir.path());
+    let engine = Engine::start_with_devices(
+        Arc::new(|_: &Path, _: &[u16], _, _: &_| {
+            Err(cuebo_engine::MediaError::TooLong {
+                limit_seconds: 5_400,
+            })
+        }),
+        cuebo_engine::system_devices(),
+        config(&cache),
+        |_| {},
+    );
+    engine.load(1, Some(spec("a", &path, 1.0)));
+    wait_for("the refusal", || engine.status().problem.is_some());
+    let Some(Problem::Media(problem)) = engine.status().problem else {
+        panic!("{:?}", engine.status().problem);
+    };
+    assert_eq!(
+        (problem.reason, problem.limit_seconds),
+        (Some(MediaReason::NoLength), Some(1))
+    );
 }
 
 #[cfg(unix)]
@@ -900,7 +983,7 @@ fn a_burst_of_seeks_where_the_cache_will_not_read_waits_once() {
 
 #[test]
 fn a_next_tracks_problem_like_the_last_tracks_fault_stays_told() {
-    use cuebo_engine::{MediaError, Problem};
+    use cuebo_engine::{CacheFault, MediaError};
     let dir = tempfile::tempdir().unwrap();
     let cache = dir.path().join("cache");
     let long = wav(dir.path(), "long.wav", 20.0);
@@ -912,7 +995,8 @@ fn a_next_tracks_problem_like_the_last_tracks_fault_stays_told() {
         Engine::start_with_devices(
             Arc::new(move |path: &Path, ltc: &[u16], rate, cancel: &_| {
                 if path.ends_with("b.wav") {
-                    return Err(MediaError::Io(told.lock().unwrap().clone()));
+                    let words = told.lock().unwrap().clone();
+                    return Err(MediaError::Cache(CacheFault::Read, words));
                 }
                 cuebo_engine::load_media(path, ltc, rate, cancel)
             }),
@@ -946,7 +1030,7 @@ fn a_next_tracks_problem_like_the_last_tracks_fault_stays_told() {
     let Some(Problem::Media(fault)) = engine.status().problem else {
         unreachable!()
     };
-    *told.lock().unwrap() = fault.clone();
+    *told.lock().unwrap() = fault.message.clone();
     engine.set_next(Some(spec("b", &short, 0.5)), EndAction::PlayNext);
     sleep(Duration::from_millis(100));
     engine.seek(5, 19 * 48_000 + 36_000);

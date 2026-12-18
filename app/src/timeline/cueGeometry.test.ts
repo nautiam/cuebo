@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { Cue, CueType } from "../backend/port";
 import { fadeFrames } from "../document/cueQueries";
 import { sampleAtFrame } from "../timecode/timecode";
-import { frameDelta, markers, rangeBetween } from "./cueGeometry";
+import { frameDelta, type Marker, markers, pinAt, rangeBetween } from "./cueGeometry";
 import { type View, xAtSample } from "./geometry";
 
 const types: CueType[] = [
@@ -118,4 +118,46 @@ test("markers does not search the cues once for every fade-to-next cue", () => {
     Array.prototype.find = original;
   }
   expect(searches).toBeLessThan(10);
+});
+
+function pin(id: string, x: number, selected = false): Marker {
+  return { cue: cue(id, 0), x, fadeWidthPx: 0, color: "#F2B33D", selected, locked: false };
+}
+
+test("a pin is hit across its 11 px strip, from 5 px before its line to 6 px after", () => {
+  const pins = [pin("a", 100)];
+  expect(pinAt(pins, 95, 1)?.cue.id).toBe("a");
+  expect(pinAt(pins, 100, 1)?.cue.id).toBe("a");
+  expect(pinAt(pins, 105.9, 1)?.cue.id).toBe("a");
+  expect(pinAt(pins, 94.9, 1)).toBeNull();
+  expect(pinAt(pins, 106, 1)).toBeNull();
+  expect(pinAt([], 100, 1)).toBeNull();
+});
+
+test("a pin is hit where it is drawn: its x snapped to device pixels, as paintPins does", () => {
+  // Drawn at 100, so the strip is 95 to 106, not 95.4 to 106.4.
+  const near = [pin("a", 100.4)];
+  expect(pinAt(near, 95, 1)?.cue.id).toBe("a");
+  expect(pinAt(near, 106, 1)).toBeNull();
+  // At 2 device pixels a CSS pixel, 100.3 is drawn at 100.5.
+  const retina = [pin("a", 100.3)];
+  expect(pinAt(retina, 95.4, 2)).toBeNull();
+  expect(pinAt(retina, 95.5, 2)?.cue.id).toBe("a");
+  expect(pinAt(retina, 106.4, 2)?.cue.id).toBe("a");
+  expect(pinAt(retina, 106.5, 2)).toBeNull();
+});
+
+test("of pins on the same spot, the one drawn on top is hit: the selected, else the later", () => {
+  expect(pinAt([pin("a", 100), pin("b", 103)], 101, 1)?.cue.id).toBe("b");
+  expect(pinAt([pin("a", 100, true), pin("b", 103)], 101, 1)?.cue.id).toBe("a");
+  expect(pinAt([pin("a", 100), pin("b", 103), pin("c", 104)], 99, 1)?.cue.id).toBe("c");
+  expect(pinAt([pin("a", 100), pin("b", 103, true), pin("c", 104, true)], 99, 1)?.cue.id).toBe("c");
+});
+
+test("a pin among thousands is found where it is drawn", () => {
+  const pins = Array.from({ length: 3000 }, (_, i) => pin(`p${i}`, i * 20));
+  expect(pinAt(pins, 20 * 1234 + 3, 1)?.cue.id).toBe("p1234");
+  expect(pinAt(pins, 20 * 1234 + 10, 1)).toBeNull();
+  expect(pinAt(pins, 20 * 2999 - 5, 1)?.cue.id).toBe("p2999");
+  expect(pinAt(pins, -5, 1)?.cue.id).toBe("p0");
 });

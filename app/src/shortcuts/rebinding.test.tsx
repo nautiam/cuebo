@@ -32,6 +32,8 @@ test("a rebound key works without restarting, and the old key no longer does", a
   const app = await open();
   const { transport } = app.services;
   await act(() => updateSection("shortcuts", { bindings: { playPause: "P" } }));
+  // Focus starts on New Track, where an unbound Space would press the button.
+  act(() => (document.activeElement as HTMLElement | null)?.blur());
   await app.user.keyboard(" ");
   expect(transport.getState().status).not.toBe("playing");
   await app.user.keyboard("p");

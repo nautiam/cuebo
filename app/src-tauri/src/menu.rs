@@ -20,12 +20,15 @@ const PAGE_ITEMS: &[&str] = &[
     "copyTypeVisibilityToAllTracks",
     "toggleNoteOverlay",
     "toggleLineUp",
+    "openLogFolder",
     "toggleVideoWindow",
 ];
 /// Of those, the items with a tick, which shows what the page last reported.
 const CHECK_ITEMS: &[&str] = &["toggleNoteOverlay", "toggleLineUp"];
 pub const MENU_EVENT: &str = "menu://item";
 pub const MAIN_LABEL: &str = "main";
+/// The line of NOTICE that GPL-3 asks an interactive program to show.
+const COPYRIGHT: &str = "Copyright (C) 2026 Hoang Anh Tuan";
 
 // macOS's own Quit item ends the process without a close request to the window, so the
 // unsaved-changes prompt would never run. This menu is the system default with a Quit item
@@ -35,6 +38,7 @@ pub fn macos_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let about = AboutMetadata {
         name: Some(package.name.clone()),
         version: Some(package.version.to_string()),
+        copyright: Some(COPYRIGHT.into()),
         ..Default::default()
     };
     Menu::with_items(
@@ -164,6 +168,14 @@ pub fn macos_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                         "Media Line-Up",
                         true,
                         false,
+                        None::<&str>,
+                    )?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &MenuItem::with_id(
+                        app,
+                        "openLogFolder",
+                        "Open Log Folder",
+                        true,
                         None::<&str>,
                     )?,
                 ],
@@ -358,6 +370,12 @@ pub fn on_menu_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_about_item_has_the_copyright_of_notice() {
+        let notice = include_str!("../../../NOTICE");
+        assert_eq!(notice.lines().nth(1), Some(COPYRIGHT));
+    }
 
     #[test]
     fn page_items_are_distinct_and_never_quit() {

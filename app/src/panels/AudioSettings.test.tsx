@@ -237,6 +237,47 @@ test("has no routing table without a device", async () => {
   expect(dialog.getByText("No audio device: playing silently")).toBeTruthy();
 });
 
+test("slot 1 says what Cuebo waits for while its device is away, and the saved name stays", async () => {
+  const away = (musicSlot: NonNullable<EngineStatus["musicSlot"]>): EngineStatus => ({
+    ...RUNNING,
+    device: null,
+    problem: { code: "deviceLost", message: "the device went away" },
+    musicSlot,
+  });
+  const backend = new EngineBackend();
+  const { dialog } = await openAudio(
+    backend,
+    away({ state: "notConnected", wanted: "Old DAC", lastChannels: 2 }),
+    { device: "Old DAC" },
+  );
+  await waitFor(() => expect(deviceSelect(dialog).options).toHaveLength(4));
+  expect(deviceSelect(dialog).value).toBe("Old DAC");
+  expect(optionTexts(deviceSelect(dialog))).toContain("Old DAC (not connected)");
+  const line = dialog.getByText("Not connected · waiting for Old DAC");
+  expect(line.getAttribute("title")).toBe("the device went away");
+  expect(dialog.queryByText("Audio device disconnected: paused")).toBeNull();
+
+  const show = (status: EngineStatus) => act(() => useEngineStatus.setState({ status }));
+  show(away({ state: "notConnected", wanted: null, lastChannels: 2 }));
+  expect(dialog.getByText("No audio device · Cuebo opens one when it is plugged in")).toBeTruthy();
+  show(away({ state: "failed", wanted: "Old DAC", lastChannels: 2 }));
+  expect(
+    dialog.getByText("Could not open the device · Cuebo tries again every second"),
+  ).toBeTruthy();
+  show(away({ state: "noDevice", wanted: null, lastChannels: null }));
+  expect(dialog.getByText("No audio device · Cuebo opens one when it is plugged in")).toBeTruthy();
+  // Back: the line names the open device, and the list is read again, so it agrees.
+  const asked = backend.asked;
+  backend.deviceList = [...backend.deviceList, { name: "Old DAC", channels: 2, isDefault: false }];
+  const back = { ...RUNNING, device: { name: "Old DAC", channels: 2, sampleRate: 48000 } };
+  show({ ...back, musicSlot: { state: "running", wanted: "Old DAC", lastChannels: 2 } });
+  expect(dialog.getByText("In use: Old DAC, 2 channels, 48000 Hz")).toBeTruthy();
+  await waitFor(() => expect(optionTexts(deviceSelect(dialog))).toContain("Old DAC (2 ch)"));
+  expect(optionTexts(deviceSelect(dialog))).not.toContain("Old DAC (not connected)");
+  expect(backend.asked).toBe(asked + 1);
+  expect(saved().device).toBe("Old DAC");
+});
+
 // The file is at 0 dB already, so the shell sees no change and sends nothing.
 test("Restore Defaults puts the engine back at 0 dB after a level OSC set", async () => {
   const backend = new EngineBackend();
@@ -246,6 +287,72 @@ test("Restore Defaults puts the engine back at 0 dB after a level OSC set", asyn
   await user.click(dialog.getByRole("button", { name: "Restore Defaults" }));
   await waitFor(async () => expect((await backend.loadSettings()).audioOutput.device).toBeNull());
   expect(backend.levels.at(-1)?.volumeDb).toBe(0);
+});
+
+// The twin came back alone, so the system no longer numbers it; the shell routes it as chosen.
+test("a device back under another label shows and saves the routing of the name chosen", async () => {
+  const { dialog, user } = await openAudio(
+    new EngineBackend(),
+    {
+      ...RUNNING,
+      device: { name: "USB Audio", channels: 4, sampleRate: 48000 },
+      musicSlot: { state: "running", wanted: "USB Audio (id1)", lastChannels: 4 },
+    },
+    {
+      device: "USB Audio (id1)",
+      routes: { "USB Audio (id1)": ["ltc", "mono", "mute", "right"] },
+    },
+  );
+  const row = (n: number) =>
+    dialog.getByRole("combobox", { name: `Channel ${n}` }) as HTMLSelectElement;
+  expect([1, 2, 3, 4].map((n) => row(n).value)).toEqual(["ltc", "mono", "mute", "right"]);
+  await user.selectOptions(row(3), "left");
+  expect(saved().routes).toEqual({ "USB Audio (id1)": ["ltc", "mono", "left", "right"] });
+  await user.click(dialog.getByRole("button", { name: "Restore Defaults" }));
+  expect(saved().routes).toEqual({});
+});
+
+test("a device open under another label is shown as connected under the name chosen", async () => {
+  const backend = new EngineBackend();
+  backend.deviceList = [
+    ...backend.deviceList,
+    { name: "USB Audio", channels: 4, isDefault: false },
+  ];
+  const { dialog } = await openAudio(
+    backend,
+    {
+      ...RUNNING,
+      device: { name: "USB Audio", channels: 4, sampleRate: 48000 },
+      musicSlot: { state: "running", wanted: "USB Audio (id1)", lastChannels: 4 },
+    },
+    { device: "USB Audio (id1)" },
+  );
+  await waitFor(() => expect(optionTexts(deviceSelect(dialog))).toContain("USB Audio (4 ch)"));
+  const options = optionTexts(deviceSelect(dialog));
+  expect(options).toContain("USB Audio (id1) (4 ch)");
+  expect(options).not.toContain("USB Audio (id1) (not connected)");
+  expect(deviceSelect(dialog).value).toBe("USB Audio (id1)");
+});
+
+test("a device that went stays not connected while another one is open", async () => {
+  const { dialog } = await openAudio(
+    new EngineBackend(),
+    // The status has not caught up yet with the device just saved.
+    { ...RUNNING, musicSlot: { state: "running", wanted: "Scarlett 4i4", lastChannels: 4 } },
+    { device: "Old DAC" },
+  );
+  await waitFor(() =>
+    expect(optionTexts(deviceSelect(dialog))).toContain("Old DAC (not connected)"),
+  );
+});
+
+test("routing for a device can be read under another name", () => {
+  const device = { name: "USB Audio", channels: 2 };
+  expect(routingFor({ "USB Audio (id1)": ["ltc"] }, device, "USB Audio (id1)")).toEqual([
+    "ltc",
+    "mute",
+  ]);
+  expect(routingFor({ "USB Audio": ["ltc"] }, device)).toEqual(["ltc", "mute"]);
 });
 
 test("restores the defaults", async () => {

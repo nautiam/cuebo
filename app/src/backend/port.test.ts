@@ -29,6 +29,7 @@ test.each<[BackendErrorCode, boolean]>([
   ["invalidName", false],
   ["exists", false],
   ["cancelled", false],
+  ["noAudio", false],
 ])("errorDetail for %s keeps the backend message: %s", (code, kept) => {
   expect(errorDetail({ code, message: "raw text" })).toBe(kept ? "raw text" : "");
 });

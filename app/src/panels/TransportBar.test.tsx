@@ -6,6 +6,7 @@ import type {
   EngineLevels,
   EngineStatus,
   MediaAnalysis,
+  MediaReason,
   Settings,
 } from "../backend/port";
 import { useDocument } from "../document/store";
@@ -218,6 +219,12 @@ test("the engine notice is shown while the engine is not audio", async () => {
   expect(bar().getByText("No audio engine in this build")).toBeTruthy();
 });
 
+test("a notice keeps its whole text in its title, for when the bar cuts it short", async () => {
+  await openTrack();
+  const notice = bar().getByTestId("transport-notice");
+  expect(notice.title).toBe("No audio engine in this build");
+});
+
 test("the engine notice goes away with an audio engine", async () => {
   const mock = createMockTransport(() => 0);
   let seen: TransportState | null = null;
@@ -423,51 +430,77 @@ test("explains a missing device, a lost device and an unplayable file", async ()
 });
 
 test("a track that cannot play says why on the bar, in a few words", async () => {
-  const media = (message: string) => ({
+  const media = (message: string, reason?: MediaReason, limitSeconds?: number) => ({
     ...ENGINE_OK,
-    problem: { code: "media" as const, message },
+    problem: { code: "media" as const, message, reason, limitSeconds },
   });
-  await withEngine(media("not enough disk space for the cache"));
+  await withEngine(media("not enough disk space for the cache", "diskFull"));
   const notice = () => bar().getByTestId("transport-notice");
-  // The engine's words, from crates/engine (pcm_cache.rs, engine.rs, media.rs).
-  const cases: [string, string][] = [
+  const cases: [ReturnType<typeof media>, string][] = [
     [
-      "not enough disk space for the cache",
+      media("not enough disk space for the cache", "diskFull"),
       "Not enough disk space for this track's cache: free some space or clear the cache",
     ],
-    ["longer than 4 hours", "This track is longer than 4 hours: Cuebo cannot play it"],
-    ["longer than 90 minutes", "This track is longer than 90 minutes: Cuebo cannot play it"],
-    ["longer than 1 hour", "This track is longer than 1 hour: Cuebo cannot play it"],
     [
-      "the file does not give its length and is longer than 90 minutes: save it again as FLAC",
+      media("longer than 4 hours", "tooLong", 14_400),
+      "This track is longer than 4 hours: Cuebo cannot play it",
+    ],
+    [
+      media("longer than 90 minutes", "tooLong", 5_400),
+      "This track is longer than 90 minutes: Cuebo cannot play it",
+    ],
+    [
+      media("longer than 1 hour", "tooLong", 3_600),
+      "This track is longer than 1 hour: Cuebo cannot play it",
+    ],
+    [
+      media("longer than 61 seconds", "tooLong", 61),
+      "This track is longer than 61 seconds: Cuebo cannot play it",
+    ],
+    [
+      media("longer than 1 minute", "tooLong", 60),
+      "This track is longer than 1 minute: Cuebo cannot play it",
+    ],
+    [
+      media(
+        "the file does not give its length and is longer than 1 second: save it again as FLAC",
+        "noLength",
+        1,
+      ),
+      "This file does not give its length and is longer than 1 second: save it again as FLAC",
+    ],
+    [
+      media(
+        "the file does not give its length and is longer than 90 minutes: save it again as FLAC",
+        "noLength",
+        5_400,
+      ),
       "This file does not give its length and is longer than 90 minutes: save it again as FLAC",
     ],
     [
-      "the cache could not be read: unexpected end of file",
+      media("the cache could not be read: unexpected end of file", "cacheRead"),
       "Cannot read this track's cache: clear the cache and load the track again",
     ],
     [
-      "the cache just made does not read back",
-      "Cannot read this track's cache: clear the cache and load the track again",
-    ],
-    [
-      "the cache file is too large for the disk it is on",
+      media("the cache file is too large for the disk it is on", "cacheTooLarge"),
       "The cache's disk cannot hold a file this large (FAT32)",
     ],
     [
-      "the cache could not be written: Permission denied (os error 13)",
+      media("no name is free for a temp file in the cache", "cacheWrite"),
       "Cannot write this track's cache: check that Cuebo may write to its data folder",
     ],
+    [media("the file contains no audio", "noAudio"), "This track's file has no audio"],
     [
-      "no name is free for a temp file in the cache",
-      "Cannot write this track's cache: check that Cuebo may write to its data folder",
+      media("the file is 44100 Hz but the track says 48000 Hz"),
+      "Cannot play this track's audio file",
     ],
-    ["the file is 44100 Hz but the track says 48000 Hz", "Cannot play this track's audio file"],
+    // The words alone no longer say why: an engine without the code gets the plain notice.
+    [media("longer than 4 hours"), "Cannot play this track's audio file"],
   ];
-  for (const [message, said] of cases) {
-    act(() => useEngineStatus.setState({ status: media(message) }));
+  for (const [status, said] of cases) {
+    act(() => useEngineStatus.setState({ status }));
     expect(notice().textContent).toBe(said);
-    expect(notice().getAttribute("title")).toBe(message);
+    expect(notice().getAttribute("title")).toBe(status.problem.message);
   }
 });
 
@@ -508,6 +541,63 @@ test("says nothing about the device before the engine's first status", async () 
   expect(bar().getByTestId("transport-notice").textContent).toBe(
     "No audio device: playing silently",
   );
+});
+
+const lostSlot1 = (problem = true): EngineStatus => ({
+  ...ENGINE_OK,
+  device: null,
+  problem: problem ? { code: "deviceLost", message: "the device went away" } : null,
+  musicSlot: { state: "notConnected", wanted: "Speakers", lastChannels: 2 },
+});
+
+test("a lost slot 1 device: silent music while playing, press Play once back while stopped", async () => {
+  const { transport } = await withEngine(lostSlot1());
+  const notice = () => bar().getByTestId("transport-notice");
+  expect(notice().textContent).toBe("Audio device disconnected: press Play once it is back");
+  expect(notice().getAttribute("role")).toBe("alert");
+  expect(notice().getAttribute("title")).toBe("the device went away");
+  act(() => transport.play());
+  expect(transport.getState().status).not.toBe("stopped");
+  expect(notice().textContent).toBe("Audio device disconnected: music is silent, timecode runs on");
+  act(() => transport.pause());
+  expect(notice().textContent).toBe("Audio device disconnected: press Play once it is back");
+  // Waiting is enough to tell it, before the engine names a problem.
+  act(() => useEngineStatus.setState({ status: lostSlot1(false) }));
+  expect(notice().textContent).toBe("Audio device disconnected: press Play once it is back");
+  act(() =>
+    useEngineStatus.setState({
+      status: {
+        ...ENGINE_OK,
+        musicSlot: { state: "running", wanted: "Speakers", lastChannels: 2 },
+      },
+    }),
+  );
+  expect(bar().queryByTestId("transport-notice")).toBeNull();
+});
+
+test("Show Mode does not hide the lost slot 1 notice", async () => {
+  const { transport } = await withEngine(lostSlot1());
+  await act(() => setShowMode(true));
+  const notice = () => bar().getByTestId("transport-notice");
+  expect(notice().textContent).toBe("Audio device disconnected: press Play once it is back");
+  act(() => transport.play());
+  expect(notice().textContent).toBe("Audio device disconnected: music is silent, timecode runs on");
+  act(() => transport.pause());
+  await act(() => setShowMode(false));
+});
+
+test("slot 1 failing to open or having no device keeps the notices it has today", async () => {
+  const slot = (state: "failed" | "noDevice", code: "deviceOpen" | "noDevice"): EngineStatus => ({
+    ...ENGINE_OK,
+    device: null,
+    problem: { code, message: code },
+    musicSlot: { state, wanted: null, lastChannels: null },
+  });
+  await withEngine(slot("failed", "deviceOpen"));
+  const notice = () => bar().getByTestId("transport-notice");
+  expect(notice().textContent).toBe("Cannot open the audio device: playing silently");
+  act(() => useEngineStatus.setState({ status: slot("noDevice", "noDevice") }));
+  expect(notice().textContent).toBe("No audio device: playing silently");
 });
 
 test("keeps the no-engine notice for the mock transport", async () => {
@@ -741,4 +831,19 @@ test("the arrows on the position bar still step the playhead by a frame", async 
   act(() => bar().getByRole("slider", { name: "Position" }).focus());
   await user.keyboard("{ArrowRight}");
   expect(position()).toBe(48_000 + 1_600);
+});
+
+test("the bar's meter names slot 1's channels from the routing of the name chosen", async () => {
+  await withEngine({
+    ...ENGINE_OK,
+    device: { name: "USB Audio", channels: 3, sampleRate: 48000 },
+    musicSlot: { state: "running", wanted: "USB Audio (id1)", lastChannels: 3 },
+  });
+  await act(() => updateSection("audioOutput", { routes: { "USB Audio (id1)": ["ltc", "mono"] } }));
+  const strip = within(bar().getByTestId("meter-slot-1"));
+  expect(strip.getAllByRole("meter").map((meter) => meter.getAttribute("aria-label"))).toEqual([
+    "Channel 1, LTC",
+    "Channel 2, Mono",
+    "Channel 3, Mute",
+  ]);
 });

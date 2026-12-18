@@ -8,7 +8,9 @@ mod peaks;
 mod window;
 
 pub use channels::{music_channels, MusicLayout};
-pub use decode::{decode, decode_frames, probe, FramesSink, MediaError, MediaInfo, Probe};
+pub use decode::{
+    decode, decode_frames, probe, CacheFault, FramesSink, MediaError, MediaInfo, Probe,
+};
 pub use elst::{audio_edit, Edit};
 pub use ltc::{scan_ltc, LtcHint, LtcReport, GIVE_UP_SECONDS, HINT_SECONDS};
 pub use peaks::{analyze, Peaks, PEAK_BUCKET_FRAMES};

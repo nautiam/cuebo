@@ -28,21 +28,21 @@
     "colourOf": "Màu của {{name}}",
     "moveUp": "Đưa {{name}} lên",
     "moveDown": "Đưa {{name}} xuống",
-    "deleteType": "Xóa {{name}}",
+    "deleteType": "Xoá {{name}}",
     "newName": "Tên loại mới",
     "newPlaceholder": "Loại mới",
     "add": "Thêm loại",
     "done": "Xong",
     "cancel": "Hủy",
-    "delete": "Xóa",
-    "deleteConfirm_one": "Xóa {{name}} cùng {{count}} cue của nó?",
-    "deleteConfirm_other": "Xóa {{name}} cùng {{count}} cue của nó?",
+    "delete": "Xoá",
+    "deleteConfirm_one": "Xoá {{name}} cùng {{count}} cue của nó?",
+    "deleteConfirm_other": "Xoá {{name}} cùng {{count}} cue của nó?",
     "nameErrors": {
       "empty": "Hãy nhập tên.",
       "tooLong": "Tên dài tối đa 40 ký tự.",
       "duplicate": "Đã có một loại cue khác mang tên này."
     },
-    "unlockToDelete": "Mở khóa {{name}} để xóa",
+    "unlockToDelete": "Mở khóa {{name}} để xoá",
     "defaultOsc": "OSC mặc định",
     "oscOf": "OSC mặc định của {{name}}"
   },
@@ -97,11 +97,14 @@
     "noDevice": "Không có thiết bị âm thanh: đang phát im lặng",
     "deviceOpen": "Không mở được thiết bị âm thanh: đang phát im lặng",
     "deviceLost": "Thiết bị âm thanh đã ngắt: đã tạm dừng",
+    "deviceGonePlaying": "Thiết bị âm thanh đã ngắt: nhạc đang im lặng, timecode vẫn chạy",
+    "deviceGoneStopped": "Thiết bị âm thanh đã ngắt: cắm lại rồi bấm Phát",
     "ltcLost": "Thiết bị LTC đã ngắt",
     "preparing": "Đang chuẩn bị nhạc… {{percent}}%",
     "preparingNext": "Track kế: đang chuẩn bị nhạc… {{percent}}%",
     "underrun": "Nhạc bị ngắt: không đọc kịp từ đĩa",
     "media": "Không phát được file nhạc của track này",
+    "mediaNoAudio": "File của track này không có tiếng",
     "mediaDiskFull": "Không đủ chỗ trên đĩa cho cache của track này: dọn bớt đĩa hoặc xoá cache",
     "mediaTooLong": "Track này dài hơn {{limit}}: Cuebo không phát được",
     "mediaNoLength": "File này không ghi độ dài và dài hơn {{limit}}: hãy lưu lại thành FLAC",
@@ -173,6 +176,7 @@
       "unreadable": "Không mở được file này. Có thể file đã bị chuyển đi hoặc bị xoá.",
       "damaged": "Tiếng trong file này bị hỏng.",
       "diskFull": "Không đủ chỗ trống trên đĩa để chuẩn bị file này.",
+      "tooLong": "File này dài hơn mức Cuebo phát được",
       "notStarted": "Không bắt đầu chuẩn bị file này được."
     },
     "preparing": "Đang chuẩn bị… {{percent}}%",
@@ -180,13 +184,16 @@
   },
   "tools": {
     "menu": "Công cụ",
-    "noteOverlay": "Bật Notes Overlay"
+    "noteOverlay": "Bật Notes Overlay",
+    "openLogFolder": "Mở thư mục log",
+    "logFolderFailed": "Không mở được thư mục log: {{why}}"
   },
   "about": {
     "menu": "Giới thiệu Cuebo",
     "title": "Giới thiệu Cuebo",
     "version": "Phiên bản {{version}}",
     "license": "Phần mềm tự do theo Giấy phép Công cộng GNU, phiên bản 3 trở lên (GPL-3.0-or-later).",
+    "warranty": "Không có bất kỳ bảo hành nào.",
     "close": "Đóng"
   },
   "project": {
@@ -220,6 +227,7 @@
     "invalid": "File dự án này bị hỏng.",
     "unsupportedMedia": "Định dạng âm thanh này chưa được hỗ trợ.",
     "decode": "Không đọc được file âm thanh này.",
+    "noAudio": "File này không có tiếng.",
     "cancelled": "Đã hủy.",
     "exists": "Đã có file trùng tên.",
     "dismiss": "Đóng",
@@ -256,11 +264,11 @@
     "previous": "Track trước",
     "next": "Track sau",
     "copyName": "{{name}} (bản sao)",
-    "deleteTrack": "Xóa track",
-    "delete": "Xóa",
-    "deleteConfirm_one": "Xóa {{name}} cùng {{count}} cue của nó?",
-    "deleteConfirm_other": "Xóa {{name}} cùng {{count}} cue của nó?",
-    "deleteConfirmNoCues": "Xóa {{name}}?",
+    "deleteTrack": "Xoá track",
+    "delete": "Xoá",
+    "deleteConfirm_one": "Xoá {{name}} cùng {{count}} cue của nó?",
+    "deleteConfirm_other": "Xoá {{name}} cùng {{count}} cue của nó?",
+    "deleteConfirmNoCues": "Xoá {{name}}?",
     "ltcInFile": "LTC trong file",
     "ltcNone": "Không có",
     "ltcChannel": "Kênh {{channel}}",
@@ -349,6 +357,11 @@
       "device": "Thiết bị ra",
       "systemDefault": "Mặc định của hệ điều hành",
       "deviceOption": "{{name}} ({{channels}} kênh)",
+      "waiting": {
+        "notConnected": "Chưa kết nối · đang chờ {{name}}",
+        "failed": "Không mở được thiết bị · Cuebo thử lại mỗi giây",
+        "noDevice": "Không có thiết bị âm thanh · Cuebo mở thiết bị khi được cắm vào"
+      },
       "notConnected": "{{name}} (chưa kết nối)",
       "refresh": "Làm mới",
       "inUse": "Đang dùng: {{name}}, {{channels}} kênh, {{rate}} Hz",
@@ -519,7 +532,7 @@
       "editTrack": "Sửa track",
       "openSettings": "Cài đặt",
       "openAudioSettings": "Mở cài đặt Đầu ra âm thanh",
-      "deleteCues": "Xóa cue",
+      "deleteCues": "Xoá cue",
       "selectAllCues": "Chọn mọi cue",
       "goToCue": "Tới cue",
       "toggleBreakdown": "Timeline Breakdown",
@@ -668,7 +681,7 @@
   "showMode": {
     "title": "Show Mode",
     "turnOffTitle": "Tắt Show Mode khi đang phát?",
-    "turnOffBody": "Nhạc đang phát. Khi tắt Show Mode, một phím hay cú nhấp nhầm có thể làm đổi dự án.",
+    "turnOffBody": "Nhạc đang phát. Khi tắt Show Mode, một phím hay cú bấm nhầm có thể làm đổi dự án.",
     "turnOff": "Tắt",
     "quitTitle": "Thoát khi đang phát?",
     "quitBody": "Nhạc đang phát và Show Mode đang bật.",
@@ -795,7 +808,7 @@
     "interface": "Giao diện mạng",
     "offset": "Offset (ms)",
     "add": "Thêm đích",
-    "remove": "Xóa {{name}}",
+    "remove": "Xoá {{name}}",
     "limit": "Tối đa {{max}} đích.",
     "nameErrors": {
       "empty": "Hãy đặt tên cho đích",
@@ -831,7 +844,7 @@
     "trackNotFound": "Không có track {{track}}",
     "saveNoFile": "Không lưu qua OSC: dự án chưa có file",
     "saveBusy": "Không lưu qua OSC: đang lưu dở",
-    "removeButton": "Xóa"
+    "removeButton": "Xoá"
   },
   "loop": {
     "dragA": "Kéo để dời đầu vòng lặp (A)",
@@ -851,7 +864,7 @@
     "slot": "Mức của khe {{n}}",
     "channel": "Kênh {{n}}, {{name}}",
     "noDevice": "Không có thiết bị",
-    "clip": "Kênh {{n}} bị cắt: nhấp để xóa",
+    "clip": "Kênh {{n}} bị cắt: bấm để xoá",
     "sources": {
       "mute": "Tắt",
       "left": "Trái",

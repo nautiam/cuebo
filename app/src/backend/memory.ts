@@ -30,6 +30,7 @@ import {
   type MediaStatus,
   type MenuCheck,
   type MenuKey,
+  type MusicSlotStatus,
   type NetworkInterface,
   type OpenedProject,
   type OscCommand,
@@ -440,7 +441,7 @@ export class MemoryBackend implements Backend {
     if (isError(seeded)) throw seeded;
     // A video is taken to have no sound unless the test seeds one.
     if (!seeded && isVideoFile(path)) {
-      throw { code: "unsupportedMedia", message: `${path} has no audio` } satisfies BackendError;
+      throw { code: "noAudio", message: `${path} has no audio` } satisfies BackendError;
     }
     const analysis = seeded ?? syntheticAnalysis(path);
     // As the engine: with channels left out it does not look for LTC.
@@ -585,6 +586,18 @@ export class MemoryBackend implements Backend {
     for (const handler of [...this.menuHandlers]) handler(id);
   }
 
+  /** How many times the log folder was asked for. */
+  logFolderOpens = 0;
+  async openLogFolder(): Promise<void> {
+    this.logFolderOpens += 1;
+  }
+
+  /** What the page would have written to the log. */
+  pageErrors: { message: string; stack?: string }[] = [];
+  async logPageError(message: string, stack?: string): Promise<void> {
+    this.pageErrors.push({ message, stack });
+  }
+
   onCloseRequested(handler: () => Promise<boolean>): () => void {
     this.closeHandlers.add(handler);
     return () => this.closeHandlers.delete(handler);
@@ -696,6 +709,12 @@ export class MemoryAudio implements AudioPort {
       lastChannels: patch.lastChannels === undefined ? before.lastChannels : patch.lastChannels,
     };
     this.setStatus({ ltcSlots: slots });
+  }
+
+  /** What the engine says about slot 1's device; running until told otherwise. */
+  setMusicSlot(patch: Partial<MusicSlotStatus>): void {
+    const before = this.current.musicSlot ?? { state: "running", wanted: null, lastChannels: null };
+    this.setStatus({ musicSlot: { ...before, ...patch } });
   }
 
   /** What the engine says about the incoming timecode. */

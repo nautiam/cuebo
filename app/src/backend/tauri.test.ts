@@ -108,6 +108,17 @@ test("analysis bytes decode into MediaAnalysis", async () => {
   expect([...(await new TauriBackend().analyzeMedia("/music/a.wav")).max]).toEqual([0.5]);
 });
 
+test("a file without sound keeps the shell's code", async () => {
+  vi.mocked(invoke).mockRejectedValueOnce({
+    code: "noAudio",
+    message: "the file contains no audio",
+  });
+  await expect(new TauriBackend().analyzeMedia("/music/a.wav")).rejects.toEqual({
+    code: "noAudio",
+    message: "the file contains no audio",
+  });
+});
+
 test("analysis bytes of the wrong length are a decode error", async () => {
   expect(() => decodeAnalysis(new ArrayBuffer(10))).toThrow();
   vi.mocked(invoke).mockResolvedValueOnce(analysisBytes([-1, -1], [1, 1], 3));
@@ -142,6 +153,63 @@ test("a rejected command becomes a BackendError", async () => {
   await expect(backend.loadSettings()).rejects.toEqual({ code: "io", message: "?" });
 });
 
+/** The last call of `command`: its body as JSON bytes, read back, and its headers. */
+function sent(command: string) {
+  const [name, body, options] = vi.mocked(invoke).mock.lastCall ?? [];
+  expect(name).toBe(command);
+  // Tauri sends any ArrayBuffer view as raw bytes.
+  expect(ArrayBuffer.isView(body)).toBe(true);
+  return {
+    project: JSON.parse(new TextDecoder().decode(body as Uint8Array)),
+    headers: (options as { headers?: unknown } | undefined)?.headers,
+  };
+}
+
+test("a project goes over as bytes, with a Unicode path or name in ASCII headers", async () => {
+  const backend = new TauriBackend();
+  const project = {
+    tracks: [],
+    cueTypes: [{ id: "t", name: "Đèn", color: "#F2B33D", hidden: false, locked: false, osc: "" }],
+    cues: [],
+    cueTypeVisibility: "perTrack" as const,
+  };
+  vi.mocked(invoke).mockResolvedValueOnce(null);
+  await backend.saveProject("/Nhạc/Đêm diễn 1.cuebo", project, "create");
+  // The shell's test decodes these same strings.
+  expect(sent("project_save")).toEqual({
+    project,
+    headers: {
+      "Cuebo-Path": "%2FNh%E1%BA%A1c%2F%C4%90%C3%AAm%20di%E1%BB%85n%201.cuebo",
+      "Cuebo-Create-New": "true",
+    },
+  });
+  vi.mocked(invoke).mockResolvedValueOnce(null);
+  await backend.saveProject("C:\\Users\\Tú\\Show 2026.cuebo", project);
+  expect(sent("project_save").headers).toEqual({
+    "Cuebo-Path": "C%3A%5CUsers%5CT%C3%BA%5CShow%202026.cuebo",
+    "Cuebo-Create-New": "false",
+  });
+  vi.mocked(invoke).mockResolvedValueOnce("/b/Đêm diễn 2026-12-15 21.30.05.cuebo");
+  await backend.backupProject("Đêm diễn", "2026-12-15 21.30.05", project);
+  expect(sent("project_backup").headers).toEqual({
+    "Cuebo-Name": "%C4%90%C3%AAm%20di%E1%BB%85n",
+    "Cuebo-Stamp": "2026-12-15%2021.30.05",
+  });
+});
+
+test("a name that cannot be encoded is refused like any failed call, never thrown", async () => {
+  const backend = new TauriBackend();
+  const project = { tracks: [], cueTypes: [], cues: [], cueTypeVisibility: "perTrack" as const };
+  vi.mocked(invoke).mockClear();
+  // A lone surrogate, which a Windows file name can hold, has no UTF-8 form.
+  const backup = backend.backupProject("\uD800", "2026-12-15 21.30.05", project);
+  await expect(backup).rejects.toMatchObject({ code: "io" });
+  await expect(backend.saveProject("/a\uDC00.cuebo", project)).rejects.toMatchObject({
+    code: "io",
+  });
+  expect(invoke).not.toHaveBeenCalled();
+});
+
 test("commands carry their arguments", async () => {
   const backend = new TauriBackend();
   const project = { tracks: [], cueTypes: [], cues: [], cueTypeVisibility: "perTrack" as const };
@@ -155,10 +223,9 @@ test("commands carry their arguments", async () => {
     "/data/Backups/a 2026-12-15 21.30.05.cuebo",
   );
   // The folder is the shell's to choose: only the name, the time and the project go over.
-  expect(invoke).toHaveBeenLastCalledWith("project_backup", {
-    name: "a",
-    stamp: "2026-12-15 21.30.05",
+  expect(sent("project_backup")).toEqual({
     project,
+    headers: { "Cuebo-Name": "a", "Cuebo-Stamp": "2026-12-15%2021.30.05" },
   });
   vi.mocked(invoke).mockResolvedValueOnce("/data/Backups");
   expect(await backend.backupFolder()).toBe("/data/Backups");
@@ -166,16 +233,14 @@ test("commands carry their arguments", async () => {
 
   vi.mocked(invoke).mockResolvedValueOnce(null);
   await backend.saveProject("/a.cuebo", project);
-  expect(invoke).toHaveBeenLastCalledWith("project_save", {
-    path: "/a.cuebo",
+  expect(sent("project_save")).toEqual({
     project,
-    createNew: false,
+    headers: { "Cuebo-Path": "%2Fa.cuebo", "Cuebo-Create-New": "false" },
   });
   await backend.saveProject("/a.cuebo", project, "create");
-  expect(invoke).toHaveBeenLastCalledWith("project_save", {
-    path: "/a.cuebo",
+  expect(sent("project_save")).toEqual({
     project,
-    createNew: true,
+    headers: { "Cuebo-Path": "%2Fa.cuebo", "Cuebo-Create-New": "true" },
   });
 
   vi.mocked(invoke).mockResolvedValueOnce(["Tour"]);
@@ -348,7 +413,7 @@ const camel = (name: string) =>
 function calls(): Map<string, string[]> {
   const found = new Map<string, string[]>();
   for (const [, name, args] of source("./tauri.ts").matchAll(
-    /\b(?:call|send|ask)(?:<[^>]*>)?\("(\w+)"(?:, \{([^}]*)\})?/g,
+    /\b(?:call|send|ask|sendProject)(?:<[^>]*>)?\("(\w+)"(?:, \{([^}]*)\})?/g,
   )) {
     const keys = (args ?? "")
       .split(",")
@@ -376,16 +441,17 @@ function parameters(list: string): string[] {
   return found.filter(Boolean);
 }
 
-const filledByTauri = /^(?:AppHandle|State<|Window|WebviewWindow)/;
+// `Request` carries the body and headers: project_save and project_backup take bytes.
+const filledByTauri = /^(?:AppHandle|State<|Window|WebviewWindow|Request<)/;
 
 // What the shell takes: each registered command's parameters, minus the ones Tauri fills in.
 function commands(): Map<string, string[]> {
   const handler = /generate_handler!\[([^\]]*)\]/.exec(source("../../src-tauri/src/lib.rs"));
   const registered = [
-    ...(handler?.[1] ?? "").matchAll(/\b(commands|audio|export|video|meter|menu)::(\w+)/g),
+    ...(handler?.[1] ?? "").matchAll(/\b(commands|audio|export|video|meter|menu|log)::(\w+)/g),
   ].map(([, module, name]) => `${module}::${name}`);
   const found = new Map<string, string[]>();
-  for (const module of ["commands", "audio", "export", "video", "meter", "menu"]) {
+  for (const module of ["commands", "audio", "export", "video", "meter", "menu", "log"]) {
     const rust = source(`../../src-tauri/src/${module}.rs`);
     for (const [, name, params] of rust.matchAll(/pub (?:async )?fn (\w+)\(([^)]*)\)/g)) {
       if (!registered.includes(`${module}::${name}`)) continue;
@@ -397,6 +463,22 @@ function commands(): Map<string, string[]> {
   }
   return found;
 }
+
+test("the page sends the headers the shell reads", () => {
+  const page = [...source("./tauri.ts").matchAll(/"(Cuebo-[A-Za-z-]+)"/g)].map(([, name]) =>
+    name?.toLowerCase(),
+  );
+  const shell = [
+    ...source("../../src-tauri/src/commands.rs").matchAll(/_HEADER: &str = "([a-z-]+)";/g),
+  ].map(([, name]) => name);
+  expect([...new Set(page)].sort()).toEqual([
+    "cuebo-create-new",
+    "cuebo-name",
+    "cuebo-path",
+    "cuebo-stamp",
+  ]);
+  expect(shell.sort()).toEqual([...new Set(page)].sort());
+});
 
 test("every new command is called with the argument names the shell expects", () => {
   const sent = calls();
@@ -421,7 +503,8 @@ test("every new command is called with the argument names the shell expects", ()
   expect(sent.get("audio_export")).toEqual(["onProgress", "request"]);
   expect(sent.get("audio_export_cancel")).toEqual([]);
   expect(sent.get("table_write")).toEqual(["bom", "createNew", "path", "table"]);
-  expect(sent.get("project_backup")).toEqual(["name", "project", "stamp"]);
+  expect(sent.get("project_backup")).toEqual([]);
+  expect(sent.get("project_save")).toEqual([]);
   expect(sent.get("transport_seek")).toEqual(["positionSamples", "seq"]);
   expect(sent.get("audio_input_devices")).toEqual([]);
   expect(sent.get("midi_input_ports")).toEqual([]);
@@ -434,6 +517,7 @@ test("every new command is called with the argument names the shell expects", ()
   expect(sent.get("engine_clear_cache")).toEqual([]);
   expect(sent.get("menu_set_accelerators")).toEqual(["items"]);
   expect(sent.get("menu_set_checked")).toEqual(["items"]);
+  expect(sent.get("log_page_error")).toEqual(["message", "stack"]);
   expect(sent.get("engine_set_slot_mix")).toEqual(["mix", "trackId"]);
   for (const name of [
     "audio_devices",

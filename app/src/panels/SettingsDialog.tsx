@@ -79,7 +79,29 @@ function SettingsBody() {
       {loadFailed ? <p className="settings-problem">{t("settings.loadFailed")}</p> : null}
       {saveFailed ? <p className="settings-problem">{t("settings.saveFailed")}</p> : null}
       <div className="settings">
-        <div className="settings-sections" role="tablist" aria-orientation="vertical">
+        <div
+          className="settings-sections"
+          role="tablist"
+          aria-orientation="vertical"
+          onKeyDown={(event) => {
+            const at = SECTIONS.indexOf(section);
+            const to =
+              event.key === "ArrowDown"
+                ? (at + 1) % SECTIONS.length
+                : event.key === "ArrowUp"
+                  ? (at - 1 + SECTIONS.length) % SECTIONS.length
+                  : event.key === "Home"
+                    ? 0
+                    : event.key === "End"
+                      ? SECTIONS.length - 1
+                      : null;
+            const next = to === null ? undefined : SECTIONS[to];
+            if (!next) return;
+            event.preventDefault();
+            setSection(next);
+            document.getElementById(`settings-tab-${next}`)?.focus();
+          }}
+        >
           {SECTIONS.map((name) => (
             <button
               key={name}
@@ -88,6 +110,7 @@ function SettingsBody() {
               id={`settings-tab-${name}`}
               aria-selected={section === name}
               aria-controls="settings-panel"
+              tabIndex={section === name ? 0 : -1}
               onClick={() => setSection(name)}
             >
               {t(`settings.${name}`)}
@@ -219,7 +242,10 @@ function CueSettings() {
             onChange={(event) => setFadeText(event.target.value)}
             onBlur={saveFade}
             onKeyDown={(event) => {
-              if (event.key === "Enter") saveFade();
+              if (event.key !== "Enter") return;
+              // Enter keeps the field's own meaning: it does not press the dialog's button.
+              event.preventDefault();
+              saveFade();
             }}
           />
           {!fade.ok ? (
@@ -520,7 +546,9 @@ function BackupSettings() {
             onChange={(event) => setEveryText(event.target.value)}
             onBlur={saveEvery}
             onKeyDown={(event) => {
-              if (event.key === "Enter") saveEvery();
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              saveEvery();
             }}
           />
           {every === null ? (
@@ -539,7 +567,9 @@ function BackupSettings() {
             onChange={(event) => setKeepText(event.target.value)}
             onBlur={saveKeep}
             onKeyDown={(event) => {
-              if (event.key === "Enter") saveKeep();
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              saveKeep();
             }}
           />
           {keep === null ? (

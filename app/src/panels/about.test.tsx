@@ -1,13 +1,18 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import packageJson from "../../package.json";
 import { openApp, sampleProject, startApp } from "../test/app";
 
+// The same line as NOTICE: GPL-3 asks an interactive program to show it.
+const copyright = readFileSync(resolve(process.cwd(), "../NOTICE"), "utf8").split("\n")[1] ?? "";
+
 // Small enough that Vite inlines it, so the mark is told by its title.
 const isMark = (image: HTMLElement) =>
   /<title>Cuebo mark<\/title>/.test(decodeURIComponent(image.getAttribute("src") ?? ""));
 
-test("About shows the mark, the name, the version and the licence", async () => {
+test("About shows the mark, the name, the version, the copyright and the licence", async () => {
   const { user } = await openApp(sampleProject());
   await user.click(screen.getByRole("button", { name: "Tools" }));
   await user.click(screen.getByRole("menuitem", { name: "About Cuebo" }));
@@ -17,6 +22,9 @@ test("About shows the mark, the name, the version and the licence", async () => 
   within(dialog).getByText("Cuebo");
   within(dialog).getByText(`Version ${packageJson.version}`);
   within(dialog).getByText(/GPL-3\.0-or-later/);
+  expect(copyright).toMatch(/^Copyright \(C\) \d{4} /);
+  within(dialog).getByText(copyright);
+  within(dialog).getByText("Comes with absolutely no warranty.");
   await user.click(within(dialog).getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("dialog")).toBeNull();
 });
@@ -29,10 +37,23 @@ test("About is there in Vietnamese too", async () => {
   const dialog = screen.getByRole("dialog", { name: "Giới thiệu Cuebo" });
   within(dialog).getByText(`Phiên bản ${packageJson.version}`);
   within(dialog).getByText(/GPL-3\.0-or-later/);
+  within(dialog).getByText(copyright);
+  within(dialog).getByText("Không có bất kỳ bảo hành nào.");
 });
 
 test("the start screen carries the mark", async () => {
   const { view } = await startApp();
   const mark = view.container.querySelector(".start-mark");
   expect(mark instanceof HTMLElement && isMark(mark)).toBe(true);
+});
+
+test("closing About gives the keyboard back to the Tools button it was opened from", async () => {
+  const { user } = await openApp(sampleProject());
+  const tools = screen.getByRole("button", { name: "Tools" });
+  tools.focus();
+  await user.keyboard("{Enter}{End}{Enter}");
+  screen.getByRole("dialog", { name: "About Cuebo" });
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(tools);
 });

@@ -35,6 +35,20 @@ hardware. What comes next is in the [roadmap](roadmap.md).
 Getting a build, and getting past the unsigned-software warning on Windows and macOS,
 is in the [README](../README.md#try-it).
 
+### What the system asks the first time
+
+The first time Cuebo uses some parts of the computer, the system asks you. Say yes to
+what you use; each can be changed later.
+
+| When | Who asks | If you said no |
+|---|---|---|
+| You choose **LTC audio input** as the source in **Settings > Timecode** | macOS asks for the **microphone**: Cuebo listens to that input for timecode and records nothing. | No timecode comes in. Turn Cuebo on in *System Settings > Privacy & Security > Microphone*. On Windows, check *Settings > Privacy & security > Microphone > Let desktop apps access your microphone*. |
+| Cuebo lists or saves [templates](#templates) | macOS asks for the **Documents** folder, where they are kept. | The template list stays empty. Turn on *Documents Folder* for Cuebo in *System Settings > Privacy & Security > Files and Folders*. |
+| Cuebo sends or receives Art-Net or OSC on the network | macOS 15 and later ask for the **local network**. | Nothing reaches the network or comes from it. Turn Cuebo on in *System Settings > Privacy & Security > Local Network*. |
+| Cuebo receives **Art-Net timecode**, or OSC commands with **Listen on** set to a network interface ([Settings > OSC](#settings--osc)) | The **firewall**: Windows always, macOS when its firewall is on. **This computer only** needs no question. | Nothing comes in from other computers. On Windows, allow Cuebo in *Windows Security > Firewall & network protection > Allow an app through firewall*, at least for private networks. On macOS, allow it in *System Settings > Network > Firewall > Options*. |
+
+While Cuebo is not signed, macOS may ask about the firewall again after each update.
+
 ## The start screen
 
 Cuebo opens on a start screen with two buttons, a choice and a list:
@@ -78,11 +92,13 @@ The window title shows the project's name. A dot in front of it (`• Untitled �
 means there are changes that are not saved.
 
 The Tools menu (the wrench) has **Enable Note Overlay** (see
-[Notes Overlay](#notes-overlay)), **Media Line-Up** (see [Media Line-Up](#media-line-up))
-and **About Cuebo**. **About Cuebo** shows the version and the licence: *Free software under
-the GNU General Public License, version 3 or later (GPL-3.0-or-later).* **Close** shuts it.
+[Notes Overlay](#notes-overlay)), **Media Line-Up** (see [Media Line-Up](#media-line-up)),
+**Open Log Folder** (see [Sending the log with a report](#sending-the-log-with-a-report))
+and **About Cuebo**. **About Cuebo** shows the version, *Copyright (C) 2026 Hoang Anh Tuan*
+as in `NOTICE`, the licence (*Free software under the GNU General Public License, version 3
+or later (GPL-3.0-or-later).*) and *Comes with absolutely no warranty.* **Close** shuts it.
 On macOS the menu bar also has the system's own **About Cuebo**, in the Cuebo menu, with the
-name and the version.
+name, the version and the same copyright line.
 
 ## Projects
 
@@ -350,8 +366,8 @@ three ways, which can all run at once:
 - **LTC** is an audio signal on a channel of the same device as the music, so it stays
   locked to the music sample by sample. It can also go to a second or third device (see
   *Three device slots*).
-- **MTC** (MIDI Timecode) goes to a MIDI port. It is off at first.
-- **Art-Net** timecode goes over the network. It is off at first, and while it is off
+- **MIDI Timecode** (MTC) goes to a MIDI port. It is off at first.
+- **Art-Net timecode** goes over the network. It is off at first, and while it is off
   Cuebo sends no network packet at all.
 
 ### Audio Output
@@ -362,9 +378,13 @@ Ctrl+Shift+, (Cmd+Shift+, on a Mac) opens Settings on this section.
 - **Output device:** **System default** follows the device the system uses; or pick one
   of the devices listed, shown as *name (N ch)*. A device you chose before that is not
   connected now stays in the list as *name (not connected)*. **Refresh** reads the list
-  again, for a device plugged in while Settings is open.
+  again, for a device plugged in while Settings is open. The device you chose is opened by
+  itself when it is plugged in, without **Refresh** (see
+  [When an audio device goes away](#when-an-audio-device-goes-away)).
 - The line under it says which device is in use: *In use: name, N channels, rate Hz*, or
-  why there is none.
+  why there is none: *Not connected · waiting for name*, *Could not open the device · Cuebo
+  tries again every second*, or *No audio device · Cuebo opens one when it is plugged in*.
+  Pointing at it gives the reason.
 - **Channels:** one row per channel of the device in use, **Channel 1**, **Channel 2** and
   so on, each set to one of **Mute**, **Track Audio Left**, **Track Audio Right**,
   **Track Audio Mono** or **LTC**. The rows are there only while a device is in use, and
@@ -405,7 +425,7 @@ slot has a device and a switch, **Use slot 2** and **Use slot 3**.
 - The slots are saved in the settings of this computer, not in the project.
 - MTC, Art-Net and chasing follow slot 1, as before.
 
-**LTC delay (ms)** goes from −250 to 250 and starts at 0. The system reports how long a
+**Slot 2 LTC delay (ms)** and **Slot 3 LTC delay (ms)** go from −250 to 250 and start at 0. The system reports how long a
 device takes to play a sound, and some devices report it wrongly. A positive value plays the
 LTC of that slot later, a negative one earlier. Set it from a measurement (below), not by
 guessing.
@@ -416,25 +436,19 @@ The line under each slot says what the slot is doing:
 |---|---|---|
 | *No device* | No device is chosen for the slot. | Choose one in **Slot n device**. |
 | *Connected · N output channels* | The device is open and plays LTC on its **LTC** channels. | Nothing. |
-| *Not connected · last seen with N channels* | The device was working and has gone. Cuebo tries to open it again every second. The channels you set are kept. | Plug it in again, or pick another device yourself. Cuebo never picks another device for you. |
+| *Not connected · last seen with N channels* | The device was working and has gone. Cuebo looks for its name every second and opens it when it is back. The channels you set are kept. | Plug it in again, or pick another device yourself. Cuebo never picks another device for you. |
 | *Not connected* | As above, with no channel count to show. | The same. |
 | *Could not open the device · Cuebo tries again every second* | The device is chosen but Cuebo cannot open it, for example because another program holds it or it does not take the settings. Cuebo tries to open it again every second. The channels you set are kept. | Close the other program, or pick another device yourself. Cuebo never picks another device for you. |
 | *Same device as slot 1: set LTC on its channels* | You chose the device of slot 1. Cuebo opens it once and does not open it a second time. | Set **LTC** on a channel in slot 1, or choose another device. |
 
 A slot that is switched off shows no line apart from *No device* when it has none. Inside
 Cuebo a slot is *off*, *running*, *lost*, *failed* or *same as music*. The screen has its
-own line for *lost* (*Not connected…*) and for *failed* (*Could not open the device…*). In both, Cuebo tries again every second. The
-bottom bar says *LTC device disconnected* for both (below).
+own line for *lost* (*Not connected…*) and for *failed* (*Could not open the device…*). In
+both, Cuebo looks again every second. The bottom bar says *LTC device disconnected* for both
+(below).
 
-**When a device goes away during a show**
-
-- Slot 2 or 3 lost: the music goes on. The bottom bar turns red with *LTC device
-  disconnected*, also in Show Mode. When the same device is plugged in again Cuebo opens it
-  by itself, and the LTC goes on at the right frame for where the music is, without pressing
-  Play. If it does not come back, look at the cable and the line under the slot.
-- Slot 1 lost: playback pauses, as with one device, and the LTC of slots 2 and 3 stops with
-  it.
-- Cuebo never switches to another device on its own.
+What happens when the device of a slot goes away during a show is in
+[When an audio device goes away](#when-an-audio-device-goes-away).
 
 **Show Mode.** Changing or switching off slot 2 or 3 is allowed in Show Mode. While the
 music plays, Cuebo asks *Change the LTC device while playing?* first and says that the
@@ -444,18 +458,108 @@ slot 1 pauses playback, as before.
 **Measuring the delay**
 
 1. Set **Slot 2 LTC delay (ms)** to 0, and put a track with a click at a frame start on slot
-   1, or the **LTC only** export.
+   1, or the file of **Export Audio File: LTC only…**.
 2. Record the music output and the LTC output together, on a third device or on a device
    with two inputs, at 48 kHz or more. Or feed the LTC to a receiver that shows the
    difference between its input and a reference.
 3. Look at the recording in an audio editor: the distance between a frame edge of the LTC
    and the matching beat of the music, in milliseconds. A positive distance means the LTC is
    late.
-4. Put the opposite of that number in **LTC delay** and record again. Cuebo aims at 1 ms or
+4. Put the opposite of that number in **Slot 2 LTC delay (ms)** and record again. Cuebo aims at 1 ms or
    less between the LTC edge and the music, and your measurement should be close to that.
    Repeat after half an hour of playing, since the clocks of two devices drift apart.
 
 **One device is enough for most shows.** A card with enough outputs needs only slot 1.
+
+### When an audio device goes away
+
+*Not tried on real hardware yet.*
+
+A USB interface whose cable is pulled, or that loses power, goes away from the system.
+Cuebo stops playback when the device of slot 1 goes, and takes the device back by itself as
+soon as it returns.
+
+- **Slot 1 lost while playing:** playback stops where it was, as with Pause, and the
+  timecode (LTC, MTC, Art-Net) stops with it. Under **Output device**, slot 1 says *Not
+  connected · waiting for name*, and the bottom bar turns red with *Audio device
+  disconnected: press Play once it is back*, also in Show Mode. A device that stops
+  answering but is still listed says *Could not open the device · Cuebo tries again every
+  second* instead, and the bar says *Audio device disconnected: paused*; so does the bar
+  when slot 1 is on **System default**. Pointing at either line gives the reason.
+- **Slot 1 back:** plug the same device in again and Cuebo opens it by itself, with no button
+  to press, at the place where the playhead stopped. It does not play on by itself: press
+  Play, as the bar says.
+- **Later, slot 1 lost while playing will not stop the show** (not yet in the code): the
+  playhead will run on by the computer's own clock, and so will the timecode (LTC on the
+  slots that are still there, MTC, Art-Net), the cues and their OSC messages; only the music
+  of slot 1 will be silent, and the bar will say *Audio device disconnected: music is silent,
+  timecode runs on*. Plugged in again, the music will come back at the place the playhead
+  has reached, with a fade-in of 5 ms so that it does not click. <!-- KH22 -->
+- **Slot 2 or 3 lost:** the music goes on. The bottom bar turns red with *LTC device
+  disconnected*, also in Show Mode. When the same device is plugged in again Cuebo opens it
+  by itself, and the LTC goes on at the right frame for where the music is, without pressing
+  Play. If it does not come back, look at the cable and the line under the slot.
+- **The device of timecode in lost:** the LTC input comes back by itself too when its device
+  is plugged in again, on the same channel (see
+  [Following timecode from another machine](#following-timecode-from-another-machine)).
+- **When it is back,** the line that said the device was gone goes away by itself. There is
+  no message that it is connected again.
+- **The log.** Each time a slot's device goes, will not open or comes back, Cuebo writes one
+  line to its log, in English only:
+
+  | Line | When |
+  | --- | --- |
+  | `Cuebo: audio device X is not connected` | The device X of slot 1 is gone. |
+  | `Cuebo: audio device X would not open` | X is listed but does not open. |
+  | `Cuebo: audio device X is back` | X is open again. |
+  | `Cuebo: there is no audio output device` | Slot 1 is on **System default** and the system has no output device. |
+  | `Cuebo: the system default audio device would not open` | Slot 1 is on **System default**, a device is listed, and the default does not open. Once one opens, the line is `Cuebo: audio device X is back`, with X the device opened. |
+  | `Cuebo: audio device X (LTC slot 2) is not connected` | The same three lines for slot 2 or 3, with the slot. |
+
+  A line is written only when the state changes: a device that still does not open, tried
+  again every second, is not written again. Switching on a slot whose device is missing
+  writes its *not connected* line once. The lines go to `cuebo.log`, on Windows too
+  (**Tools > Open Log Folder**, see [Sending the log with a report](#sending-the-log-with-a-report)),
+  and to standard error when Cuebo is started from a terminal.
+- **Starting Cuebo without the device:** if the device saved in the settings is not plugged
+  in, slot 1 says *Not connected · waiting for name*, and Play still moves the playhead and
+  the timecode, in silence; the bar then says *Audio device disconnected: music is silent,
+  timecode runs on* while playing, and *Audio device disconnected: press Play once it is
+  back* while stopped. Plug the device in and Cuebo opens it, at once when stopped. While
+  it plays in silence Cuebo keeps the device it found and opens it when you stop.
+- **Starting Cuebo with no device at all, on System default:** slot 1 says *No audio device ·
+  Cuebo opens one when it is plugged in*, and the bar says *No audio device: playing
+  silently*. Plug a device in and Cuebo opens the system's default: on Windows and macOS
+  once the system has a default device again, on Linux once the list of devices changes.
+  When devices are listed but the default will not open, slot 1 says *Could not open the
+  device · Cuebo tries again every second* and the bar *Cannot open the audio device:
+  playing silently*; Cuebo tries again every second on Windows and macOS, and on Linux each
+  time the list of devices changes.
+- **Linux, System default, a device plugged back very fast:** if the default device goes and
+  is listed again within about a second, before Cuebo looks at the list, the list does not
+  change after that, so slot 1 can stay at *Could not open the device · Cuebo tries again
+  every second* (or at *No audio device · Cuebo opens one when it is plugged in*) without
+  opening it. Press Play, which tries the device once more, or choose
+  another **Output device** and then **System default** again.
+- **System default:** with **System default** chosen for slot 1, a change of the system's
+  default device (headphones plugged in, an HDMI screen switched on) makes Cuebo open the new
+  default at once, without waiting for the next look. Playback stops at that moment, as
+  when a device is lost: press Play to go on. A device whose sample rate is changed while
+  it is in use is opened again at once in the same way, on slot 1 or on slot 2 or 3 (there
+  the music goes on). A device that is reset again within the second is taken as lost and
+  looked for, so Cuebo opens it at most about once a second.
+- **Apart from that, Cuebo never switches to another device on its own,** and never changes
+  the settings because a device went away: the chosen device and the channels set for it are
+  kept.
+
+**How Cuebo finds the device again.** While a slot has no device, Cuebo looks at the names of
+the devices once a second, on a thread of its own, and only reads their names; it looks only
+while some slot is missing its device. A device is found by its exact name first. Two devices
+with the same name are told apart by a suffix, which can change when they are plugged in
+again; then Cuebo takes the device with the same name without the suffix if there is just
+one such device, unless another slot is using that device or Cuebo is keeping it for another
+slot, and with two it keeps saying the device is not connected. A device that is listed but
+will not open is tried again once a second.
 
 ### Another way: one device made by the system
 
@@ -643,6 +747,7 @@ track's audio file*.
 
 | Problem | The bottom bar says | What to do |
 | --- | --- | --- |
+| The file has no sound: a video without a sound track, or an audio file that holds none | *This track's file has no audio* | Point the track at a file with sound. |
 | The disk of the cache is full | *Not enough disk space for this track's cache: free some space or clear the cache* | Free space on the disk of Cuebo's data folder, or click **Clear cache**, then select the track again. |
 | The track is over 4 hours | *This track is longer than 4 hours: Cuebo cannot play it* | Cut the file into shorter tracks. |
 | The file gives no length and is over 90 minutes | *This file does not give its length and is longer than 90 minutes: save it again as FLAC* | Save it again as FLAC and point the track at the new file. |
@@ -698,11 +803,17 @@ no gap.
 - **Pause:** LTC goes silent; MTC and Art-Net send the position once more and then stop.
 - **Moving the playhead:** LTC starts again on the next frame edge; MTC sends a full-frame
   message with the new position.
-- **The audio device is unplugged while playing:** playback pauses and the bottom bar says
-  *Audio device disconnected: paused*. Cuebo does not switch to another device. Plug the
-  device back in and press Play to go on.
+- **The audio device of slot 1 is unplugged while playing:** playback stops, with the
+  timecode, and the bottom bar says *Audio device disconnected: press Play once it is back*
+  (*Audio device disconnected: paused* on **System default**).
+  Plug it back in and Cuebo opens it by itself; press Play to go on (see
+  [When an audio device goes away](#when-an-audio-device-goes-away)).
 - **The audio device cannot be opened:** the bar says *Cannot open the audio device:
-  playing silently*, and the playhead and the timecode run in silence.
+  playing silently*, slot 1 says *Could not open the device · Cuebo tries again every
+  second*, and the playhead and the timecode run in silence. While the device is listed,
+  Cuebo tries to open it once a second, and opens it as soon as it can; then the line goes
+  away. A device that is not listed any more is *Not connected* instead, and opened when it
+  comes back.
 - **A track's audio cannot be played:** the bar says *Cannot play this track's audio
   file*.
 - **While playing, the computer does not go to sleep.**
@@ -809,7 +920,18 @@ and the needle moves only when there is a signal.
   stops where it got to. The group says *Freewheeling*, then *No signal*.
 - A source that stops on purpose (MIDI Timecode's full-frame message, or timecode that
   stands still for 2 frames) stops Cuebo at once, with no freewheel.
-- Cuebo never switches to another source or device by itself.
+- Cuebo never switches to another source or device by itself. When the **Input device** of
+  LTC is unplugged, the group says *Cannot open the timecode input*, and Cuebo looks for the
+  device's name once a second. Plugged in again, it is opened by itself on the same
+  **Channel**, within about a second, and Cuebo listens on. If the system lists it under
+  another label when it comes back (*USB Audio #2* becomes *USB Audio* when its twin is
+  not plugged in), Cuebo opens it under that label and keeps it. A device that is listed but
+  will not open is tried again once a second.
+- Cuebo looks for the input device only when it was lost while it ran. It does not look in
+  two cases: the device was already missing when Cuebo started, or when the Timecode
+  settings were last changed; or the **Input device** is **System default**, which has no
+  name to look for. Then plug the device in and set **Source** to **Off** and back to **LTC
+  audio input** (or choose the device again in **Input device**): Cuebo opens it.
 
 The freewheel lasts **10 frames**. **Freewheel (frames)** in the same group sets it
 from 0 to 250 frames.
@@ -938,7 +1060,7 @@ type that does not read is red there too.
   when they change, `/cuebo/abloop/state` (the A–B loop of the loaded track),
   `/cuebo/volume/state` (OUT, 0–255), `/cuebo/transport/state` (1 while playing) and
   `/cuebo/chase/state` (1 while chasing). See [Status messages](#status-messages).
-- **Destinations**, up to five, each with:
+- Up to five destinations, added with **Add destination**, each with:
   - **Name**: not empty, not the name of another, and without `[` or `]`;
   - **IP address**: an IPv4 address, such as `192.168.1.50`;
   - **Port**: 1 to 65535;
@@ -1195,7 +1317,8 @@ says why, in the track dialog and in Media Line-Up:
 
 | Why | The slot says | What to do |
 | --- | --- | --- |
-| No sound Cuebo can play: a video without sound, a sound format it does not read, or a file longer than 4 hours | *This file has no audio Cuebo can play* | Save the sound again as AAC-LC or PCM (or as a separate audio file), or shorten the file. |
+| No sound Cuebo can play: a video without sound, or a sound format it does not read | *This file has no audio Cuebo can play* | Save the sound again as AAC-LC or PCM (or as a separate audio file). |
+| A file longer than 4 hours | *This file is longer than Cuebo can play* | Shorten the file, or split it into two tracks. |
 | The file cannot be opened | *Can't open this file. It may have been moved or deleted.* | Check that the file is where it was, then choose it again. |
 | The sound in the file is damaged | *The audio in this file is damaged.* | Export the file again from its source. |
 | The disk of the cache is full | *Not enough disk space to prepare this file.* | Free some space on the disk of Cuebo's data folder, or click **Clear cache**, then select the track again. |
@@ -1558,6 +1681,20 @@ plays the list scrolls to keep it in view.
 - Drag the edge of a column heading to make it wider or narrower. Cuebo remembers the
   width for every track and project.
 
+**Using the cue list from the keyboard.** The list is one stop for Tab: Tab lands on one
+cell, the one you were last on, or else the TIME of the current cue. From there:
+
+| Key | What it does |
+|---|---|
+| ← / → | The cell to the left or right |
+| ↑ / ↓ | The same cell one row up or down; that cue is selected |
+| Home / End | The first or last cell of the row |
+| Enter or F2 | Edit the cell (not CUE TYPE); Escape puts the old value back and returns to the cell |
+
+In the list, ↑ and ↓ only select a cue: they do not move the playhead, and ← and → do not
+move it either. With Shift, Alt or Mod the arrows do what they do elsewhere (move the
+playhead or the cues), and Space and the number keys still work.
+
 ### Follow-on cues
 
 A cue can follow another one instead of sitting at a time of its own: it goes a set time
@@ -1597,7 +1734,8 @@ more columns in the cue list:
 
 - **1 to 9 and 0** drop a cue of the first ten shown types at the playhead. Holding a key
   down drops one cue.
-- **↑ and ↓** move the playhead to the previous or next cue and select it.
+- **↑ and ↓** move the playhead to the previous or next cue and select it. In the cue list
+  itself they only select (see [The cue list](#the-cue-list)).
 - **S** moves the selected cues so the first of them sits on the playhead; the others keep
   their distance from it.
 - **Alt+← and Alt+→** move the selected cues and the playhead together by one frame; add
@@ -1815,7 +1953,8 @@ turn costs minutes and not the show.
   on Windows, `~/Library/Application Support/io.github.nautiam.cuebo/` on macOS,
   `~/.local/share/io.github.nautiam.cuebo/` on Linux), or the folder you choose in
   Settings; the folder in use is shown there. Each backup is a project file named
-  `<project> 2026-12-15 21.30.05.cuebo`, with the local date and time. An untitled project
+  `<project> 2026-12-15 21.30.05.cuebo`, with the local date and time, written more compactly
+  than a saved project but opened as any project is. An untitled project
   uses *Untitled* (*Chưa đặt tên* when Cuebo is in Vietnamese). A project name that a file name cannot hold is repaired in the backup's
   name: `/ \ : * ? " < > |` and control characters become `_`, spaces and dots at the ends
   go, it is cut to 80 characters, and a Windows device name such as `CON` gets a `_` in
@@ -1890,7 +2029,7 @@ These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which
 | Key | Action |
 |---|---|
 | Space | Play or pause |
-| ← / → | Move the playhead one frame |
+| ← / → | Move the playhead one frame (in the cue list: the next cell instead) |
 | Shift+← / Shift+→ | Move the playhead ten frames |
 | Mod+← / Mod+→ | Move the playhead five seconds |
 | `,` | Go to the start of the track |
@@ -1909,7 +2048,7 @@ These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which
 | Mod+Z | Undo |
 | Mod+Shift+Z | Redo (also Ctrl+Y on Windows and Linux) |
 | 1 … 9, 0 | Drop a cue of the first ten shown types at the playhead |
-| ↑ / ↓ | Go to the previous / next cue and select it |
+| ↑ / ↓ | Go to the previous / next cue and select it (in the cue list: select only, the playhead stays) |
 | `S` | Bring the selected cues to the playhead, keeping their spacing |
 | `L` / `F` | Type the label / fade of the selected cue, or of the cue at the playhead |
 | Delete or Backspace | Delete the selected cues |
@@ -1929,6 +2068,20 @@ These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which
 Things to know:
 
 - Shortcuts rest while a dialog is open.
+- In a dialog, Enter presses its main button: **Add Track** or **Done** in the track dialog,
+  **Save** when Cuebo asks to save changes, **Export**, **Import**, **Done** in Settings,
+  **Done** in Cue Types. It does not when the keyboard is on another button (Enter presses
+  that one, as before), in a field of several lines, while a list is open, or when the main
+  button is off. Enter never presses a button that deletes, such as **Delete Track**: a
+  question whose only button deletes stays as it was. In a field of Settings, Enter applies
+  that field and leaves Settings open.
+- In the cue list the plain arrows, Home, End, Enter and F2 move between cells and edit them
+  (see [Using the cue list from the keyboard](#the-cue-list)).
+- A menu (the **⋯** buttons, the wrench, the window button) opens with Enter, Space or ↓, and
+  ↑ opens it on the last item. Inside it, ↑ and ↓ go round the items, Home and End go to the
+  first and last, and Escape closes it and puts the keyboard back on its button.
+- In Settings, the list of sections is one stop for Tab: ↑, ↓, Home and End change section.
+- After a project opens, or a new one starts, the keyboard is on **New Track**.
 - While you type in a text field, plain keys, Delete and Alt+arrow type, and undo, redo,
   Mod+A, cut, copy, paste and Mod+arrow belong to the text.
 - F5 and Ctrl/Cmd+R do nothing, and right-click shows a menu only in text fields. Both
@@ -1996,6 +2149,7 @@ you click **Dismiss**.
 | *This project file is damaged.* | The file is a Cuebo project but its contents do not add up. The message under it says what. Nothing is changed on disk. |
 | *The file could not be read or written.* | The disk, the folder's permissions, or a file that is gone. |
 | *This audio format is not supported.* | Cuebo could not recognise the file as audio it can read. |
+| *This file has no audio.* | The file, often a video, has no sound, or its sound track holds none. |
 | *This audio file could not be read.* | The file was recognised but is damaged. |
 | *This is not a Cuebo template.* | The file in the templates folder is not a template, or is from a newer Cuebo, or holds a type Cuebo refuses. |
 
@@ -2015,6 +2169,22 @@ you click **Dismiss**.
 - **These builds have not yet been tried by hand on Windows or macOS.** If a shortcut
   or a dialog misbehaves there, please open an issue.
 
+### Sending the log with a report
+
+Cuebo writes what goes wrong, and where it stopped if it closed by itself, to `cuebo.log`
+in its log folder (below). **Tools > Open Log Folder**, also in the Tools menu of the macOS
+menu bar, shows that folder. Attach the `cuebo*.log` files there to the issue.
+
+The newest lines are in `cuebo.log`. Past 1 MB it becomes `cuebo.1.log` and a new file
+starts; Cuebo keeps three old files, so the folder never holds more than about 5 MB.
+If another program keeps `cuebo.log` from moving, the old files are left as they are,
+Cuebo tries again a little later, and past 2 MB it starts `cuebo.log` again from the top.
+The log has the errors of the interface too, one line each, at most 20 a minute. In those
+lines Cuebo leaves out the folders and writes `~` for your home folder and your account name.
+The other lines can still name the files and folders you used, and so the name of your
+account in their paths: read the log before you send it. Cuebo never sends it anywhere
+itself.
+
 A longer list of what differs from CuePoints, and what is not there yet, is in
 [known-differences.md](known-differences.md).
 
@@ -2027,12 +2197,13 @@ A longer list of what differs from CuePoints, and what is not there yet, is in
 | Backups | The `Backups` folder in Cuebo's data folder, or the folder chosen in Settings > Backup; see [Backups](#backups). |
 | The cache of long tracks | The `pcm-cache` folder in Cuebo's data folder; see [Long tracks](#long-tracks). |
 | Settings and the recent list | `settings.json` in Cuebo's configuration folder (below). |
+| The log | `cuebo.log` and up to three older `cuebo.N.log` in Cuebo's log folder (below); see [Sending the log with a report](#sending-the-log-with-a-report). |
 
-| System | Configuration folder |
-|---|---|
-| Windows | `%APPDATA%\io.github.nautiam.cuebo\` |
-| macOS | `~/Library/Application Support/io.github.nautiam.cuebo/` |
-| Linux | `~/.config/io.github.nautiam.cuebo/` |
+| System | Configuration folder | Log folder |
+|---|---|---|
+| Windows | `%APPDATA%\io.github.nautiam.cuebo\` | `%LOCALAPPDATA%\io.github.nautiam.cuebo\logs\` |
+| macOS | `~/Library/Application Support/io.github.nautiam.cuebo/` | `~/Library/Logs/io.github.nautiam.cuebo/` |
+| Linux | `~/.config/io.github.nautiam.cuebo/` | `~/.local/share/io.github.nautiam.cuebo/logs/` |
 
 Cuebo has no account and sends nothing anywhere. All it puts on the network is Art-Net
 timecode, only while **Send Art-Net timecode** is on, and the OSC messages of the cues, only

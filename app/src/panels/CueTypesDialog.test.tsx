@@ -76,6 +76,8 @@ test("adds a type; an empty, long or repeated name is refused with the reason", 
   expect(within(dialog).queryByRole("alert")).toBeNull();
   expect((field as HTMLInputElement).value).toBe("");
   expect(row(dialog, "Rigging")).toBeTruthy();
+  // Enter adds the type; it does not press Done.
+  expect(screen.getByRole("dialog", { name: "Cue Types" })).toBeTruthy();
 });
 
 test("renames, recolours, hides, locks and reorders, each as one undo step", async () => {
@@ -86,6 +88,7 @@ test("renames, recolours, hides, locks and reorders, each as one undo step", asy
   await user.type(name, "Lights{Enter}");
   expect(types()[0]?.name).toBe("Lights");
   expect(steps()).toBe(before + 1);
+  expect(screen.getByRole("dialog", { name: "Cue Types" })).toBeTruthy();
 
   const lights = row(dialog, "Lights");
   fireEvent.change(within(lights).getByLabelText("Colour of Lights"), {
