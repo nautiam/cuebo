@@ -2513,7 +2513,7 @@ fn stands_as_slot_1_comes_back_measured() {
 #[test]
 fn the_outputs_never_stand_as_slot_1_comes_back() {
     for back in [Back::Replugged, Back::Invalidated] {
-        // The old code stood about 190 ms here: room for a slow runner below it.
+        // Standing until the new core's first block is about 190 ms here.
         let [artnet, mtc] = stands_as_slot_1_comes_back(back, 0, 9_600);
         assert!(
             artnet.0 < 100.0 && mtc.0 < 100.0,
@@ -2616,12 +2616,12 @@ fn settings_changed_as_slot_1_comes_back(then: Then) {
     let (sent_at, packet) = *artnet.lock().unwrap().last().unwrap();
     let ahead = position * 25 / i64::from(MUSIC_RATE);
     let off = artnet_frame(&packet) - (25 * 3600 + ahead);
-    // A lost offset reads 0 off; the line moving a block, as before this branch, is not checked.
+    // A lost offset reads 0 off; a line moved by a block is not checked here.
     assert!(
         (off - 250).abs() <= 10,
         "{then:?}: Art-Net {off} frames off, playing {playing}"
     );
-    // Standing, Art-Net sends nothing more.
+    // Only a playing line must still be sending.
     assert!(
         !playing || sent_at.elapsed() < Duration::from_millis(100),
         "{then:?}"
@@ -2667,42 +2667,47 @@ fn settings_changed_as_slot_1_comes_back_are_kept_when_it_moves_on() {
 /// goes on while slot 1's new core takes a block to take over.
 #[test]
 fn the_ltc_of_a_music_slot_goes_on_as_slot_1_comes_back_at_another_rate() {
-    let fake = Fake::new();
-    let engine =
-        Engine::start_with_devices(ramp(), fake.clone(), StreamConfig::in_memory_only(), |_| {});
-    engine.set_device(Some("music 44"));
-    engine.set_routing(&[ChannelSource::Left, ChannelSource::Ltc]);
-    engine.set_ltc_slots(vec![Some(music_slot("ltc a"))]);
-    engine.load(1, Some(spec()));
-    // Past 55 s, a position at 48 kHz is past the track's end counted at 44.1 kHz.
-    engine.seek(2, i64::from(MUSIC_RATE) * 56);
-    engine.play(3);
-    wait_until("play", || engine.state().status == Status::Playing);
-    wait_until("slot 2", || slot_state(&engine, 0) == LtcSlotState::Running);
-    sleep(Duration::from_millis(500));
-    fake.plugs["music 44"].block.store(4_800, Ordering::SeqCst);
-    let health = fake.plugs["music 44"]
-        .health
-        .lock()
-        .unwrap()
-        .clone()
-        .unwrap();
-    health.invalidate("the sample rate changed".into());
-    wait_until("the silent clock", || engine.status().device.is_none());
-    wait_until("slot 1 back", || engine.status().device.is_some());
-    // Its new core takes over a block from now.
-    let from_ns = fake.heard("ltc a").lock().unwrap().last_sound_ns;
-    sleep(Duration::from_secs(1));
-    assert_eq!(engine.state().status, Status::Playing);
-    let heard = since(&fake.heard("ltc a"), from_ns);
-    assert!(heard.len() > 15, "{} LTC frames", heard.len());
-    let steps: Vec<i64> = (heard.windows(2))
-        .map(|pair| ltc_frame(pair[1].0) - ltc_frame(pair[0].0))
-        .collect();
-    // A frame lost at most, as the new core takes over.
-    let skips = steps.iter().filter(|&&step| step != 1).count();
-    assert!(
-        steps.iter().all(|step| (1..=2).contains(step)) && skips <= 1,
-        "the LTC of slot 2 went {steps:?}"
-    );
+    on_time(|fake| {
+        let engine = Engine::start_with_devices(
+            ramp(),
+            fake.clone(),
+            StreamConfig::in_memory_only(),
+            |_| {},
+        );
+        engine.set_device(Some("music 44"));
+        engine.set_routing(&[ChannelSource::Left, ChannelSource::Ltc]);
+        engine.set_ltc_slots(vec![Some(music_slot("ltc a"))]);
+        engine.load(1, Some(spec()));
+        // Past 55.125 s, a position at 48 kHz is past the track's end counted at 44.1 kHz.
+        engine.seek(2, i64::from(MUSIC_RATE) * 552 / 10);
+        engine.play(3);
+        wait_until("play", || engine.state().status == Status::Playing);
+        wait_until("slot 2", || slot_state(&engine, 0) == LtcSlotState::Running);
+        sleep(Duration::from_millis(500));
+        fake.plugs["music 44"].block.store(4_800, Ordering::SeqCst);
+        let health = fake.plugs["music 44"]
+            .health
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap();
+        health.invalidate("the sample rate changed".into());
+        wait_until("the silent clock", || engine.status().device.is_none());
+        wait_until("slot 1 back", || engine.status().device.is_some());
+        // Its new core takes over a block from now.
+        let from_ns = fake.heard("ltc a").lock().unwrap().last_sound_ns;
+        sleep(Duration::from_secs(1));
+        assert_eq!(engine.state().status, Status::Playing);
+        let heard = since(&fake.heard("ltc a"), from_ns);
+        assert!(heard.len() > 15, "{} LTC frames", heard.len());
+        let steps: Vec<i64> = (heard.windows(2))
+            .map(|pair| ltc_frame(pair[1].0) - ltc_frame(pair[0].0))
+            .collect();
+        // A frame lost at most, as the new core takes over.
+        let skips = steps.iter().filter(|&&step| step != 1).count();
+        assert!(
+            steps.iter().all(|step| (1..=2).contains(step)) && skips <= 1,
+            "the LTC of slot 2 went {steps:?}"
+        );
+    });
 }
