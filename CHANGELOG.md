@@ -732,6 +732,12 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Fixed
 
+- When the device of slot 1 comes back while playing, Art-Net and MIDI Timecode go on without
+  a break. Before, with a device that renders in large blocks and a small output delay, they
+  stood still for about 60-80 ms, and up to about 190 ms with blocks of 200 ms. A setting
+  changed at that moment, such as the Art-Net offset or the MIDI port, is still applied.
+- When the audio device takes a track or a seek and then stops answering, a Play or a Pause
+  pressed after it is no longer lost: the playhead stands or runs as you asked.
 - When the device of slot 1 goes away while playing, Art-Net and MIDI Timecode go on without
   a break, and MIDI Timecode sends no extra full-frame message. Before, they stopped for the
   output delay and 50-70 ms more (about 170 ms with a delay of 100 ms). The OSC messages of
