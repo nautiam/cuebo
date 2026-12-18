@@ -575,6 +575,38 @@ test("a lost slot 1 device: silent music while playing, press Play once back whi
   expect(bar().queryByTestId("transport-notice")).toBeNull();
 });
 
+test("slot 1 lost while playing on a listed device or on System default: timecode runs on", async () => {
+  const runsOn = (musicSlot: EngineStatus["musicSlot"]): EngineStatus => ({
+    ...ENGINE_OK,
+    device: null,
+    problem: { code: "deviceLost", message: "the device went away" },
+    musicSlot,
+  });
+  const { transport } = await withEngine(ENGINE_OK);
+  act(() => transport.play());
+  const notice = () => bar().getByTestId("transport-notice");
+  for (const musicSlot of [
+    { state: "failed", wanted: "Speakers", lastChannels: 2 },
+    { state: "failed", wanted: null, lastChannels: 2 },
+    { state: "noDevice", wanted: null, lastChannels: 2 },
+  ] as const) {
+    act(() => useEngineStatus.setState({ status: runsOn(musicSlot) }));
+    expect(notice().textContent).toBe(
+      "Audio device disconnected: music is silent, timecode runs on",
+    );
+    expect(notice().getAttribute("role")).toBe("alert");
+  }
+  act(() =>
+    useEngineStatus.setState({
+      status: {
+        ...ENGINE_OK,
+        musicSlot: { state: "running", wanted: null, lastChannels: 2 },
+      },
+    }),
+  );
+  expect(bar().queryByTestId("transport-notice")).toBeNull();
+});
+
 test("a track that cannot play is told beside a lost device", async () => {
   await withEngine({
     ...lostSlot1(),

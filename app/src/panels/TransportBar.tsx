@@ -308,9 +308,11 @@ function EngineNotice({ engine, playing }: { engine: TransportState["engine"]; p
   const { t } = useTranslation();
   const problem = useEngineStatus((state) => state.status?.problem ?? null);
   const waiting = useEngineStatus((state) => state.status?.musicSlot?.state === "notConnected");
+  // Playing, the engine runs on in every state of slot 1, System default included.
+  const gone = waiting || (playing && problem?.code === "deviceLost");
   let key: string | null = null;
   if (engine === "mock") key = "transport.noEngine";
-  else if (waiting) key = playing ? "transport.deviceGonePlaying" : "transport.deviceGoneStopped";
+  else if (gone) key = playing ? "transport.deviceGonePlaying" : "transport.deviceGoneStopped";
   // Neither is about the device: told even while one is open.
   else if (problem?.code === "media" || problem?.code === "cache") key = NOTICES[problem.code];
   // No device and no problem is the engine still opening one (at start-up, or between losing a
@@ -319,7 +321,7 @@ function EngineNotice({ engine, playing }: { engine: TransportState["engine"]; p
   if (!key) return null;
   // Said on the bar, not only in the tooltip: the operator needs the remedy at once.
   const text = key === NOTICES.media && problem ? mediaProblemText(problem, t) : t(key);
-  const alert = engine !== "mock" && waiting;
+  const alert = engine !== "mock" && gone;
   return (
     <span
       className={alert ? "transport-notice transport-notice-alert" : "transport-notice"}
