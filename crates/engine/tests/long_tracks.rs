@@ -1,13 +1,14 @@
 //! Tracks over the memory limit play from a cache the engine makes on disk.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime};
 
 use cuebo_engine::{
-    AuxSpec, EndAction, Engine, EngineEvent, LoopRange, MediaProblem, MediaReason, Preparing,
-    Problem, SlotMix, Status, StreamConfig, TrackSpec, TransportState,
+    AuxSpec, EndAction, Engine, EngineEvent, Loader, LoopRange, MediaError, MediaProblem,
+    MediaReason, Preparing, Problem, SlotMix, Status, StreamConfig, TrackSpec, TransportState,
 };
 use timecode::FrameRate;
 
@@ -720,22 +721,41 @@ fn a_play_next_waiting_for_the_cache_is_told_and_a_pause_ends_it() {
 }
 
 #[test]
-fn a_play_waiting_for_the_cache_is_told_until_it_plays() {
+fn a_play_waiting_for_its_music_is_told_until_it_plays() {
     let dir = tempfile::tempdir().unwrap();
     let cache = dir.path().join("cache");
-    let long = wav(dir.path(), "long.wav", 20.0);
-    let (engine, events) = start(config(&cache));
-    engine.load(1, Some(spec("a", &long, 20.0)));
-    // The load told first: then only the wait itself can tell of the Play.
-    wait_for("the load told", || {
-        transports(&events)
-            .iter()
-            .any(|state| state.track_id.as_deref() == Some("a"))
-    });
+    let short = wav(dir.path(), "short.wav", 0.5);
+    // Held back until the wait is seen: a fast machine could otherwise load before the Play.
+    let open = Arc::new(AtomicBool::new(false));
+    let loader: Loader = {
+        let open = open.clone();
+        Arc::new(
+            move |path: &Path, ltc: &[u16], rate: u32, cancel: &AtomicBool| {
+                while !open.load(Ordering::SeqCst) {
+                    if cancel.load(Ordering::SeqCst) {
+                        return Err(MediaError::Cancelled);
+                    }
+                    sleep(Duration::from_millis(2));
+                }
+                cuebo_engine::load_media(path, ltc, rate, cancel)
+            },
+        )
+    };
+    let events: Events = Arc::default();
+    let sink = events.clone();
+    let engine = Engine::start_with_devices(
+        loader,
+        cuebo_engine::system_devices(),
+        config(&cache),
+        move |event| sink.lock().unwrap().push(event),
+    );
+    engine.load(1, Some(spec("a", &short, 0.5)));
     engine.play(2);
+    wait_for("the wait told", || {
+        transports(&events).iter().any(|state| state.play_pending)
+    });
+    open.store(true, Ordering::SeqCst);
     playing_past(&engine, 2, 0);
-    let told = transports(&events);
-    assert!(told.iter().any(|state| state.play_pending), "{told:?}");
     assert!(!engine.state().play_pending);
 }
 

@@ -280,6 +280,8 @@ function crates() {
       cwd: ROOT,
       encoding: "utf8",
       maxBuffer: 256 * 1024 * 1024,
+      // CI sets CARGO_TERM_COLOR=always, which wraps the "(*)" of cargo tree in colour codes.
+      env: { ...process.env, CARGO_TERM_COLOR: "never" },
     });
   // cargo tree, unlike the metadata resolve, keeps build-time features (tauri-codegen's on
   // tauri-utils, say) apart, so crates only the build reaches stay out.
@@ -296,7 +298,11 @@ function crates() {
   const own = new Set(metadata.workspace_members);
   for (const pkg of metadata.packages) if (own.has(pkg.id)) shipped.delete(key(pkg));
   const found = metadata.packages.filter((pkg) => shipped.has(key(pkg)));
-  if (found.length !== shipped.size) throw new Error("cargo tree and cargo metadata disagree");
+  if (found.length !== shipped.size) {
+    const known = new Set(found.map(key));
+    const odd = [...shipped].filter((name) => !known.has(name)).slice(0, 5);
+    throw new Error(`cargo tree and cargo metadata disagree: ${odd.join(", ")}`);
+  }
   return found.map((pkg) => ({
     name: pkg.name,
     version: pkg.version,
