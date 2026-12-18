@@ -634,6 +634,38 @@ test("slot 1 lost while stopped on a listed device or on System default: press P
   expect(bar().queryByTestId("transport-notice")).toBeNull();
 });
 
+test("slot 1 connecting while playing: still silent until it runs, beside the track's problem", async () => {
+  const connecting = (problem: EngineStatus["problem"]): EngineStatus => ({
+    ...ENGINE_OK,
+    device: null,
+    problem,
+    musicSlot: { state: "connecting", wanted: "Speakers", lastChannels: 2 },
+  });
+  const { transport } = await withEngine(ENGINE_OK);
+  act(() => transport.play());
+  const notice = () => bar().getByTestId("transport-notice");
+  for (const problem of [{ code: "deviceLost", message: "the device went away" } as const, null]) {
+    act(() => useEngineStatus.setState({ status: connecting(problem) }));
+    expect(notice().textContent).toBe(
+      "Audio device disconnected: music is silent, timecode runs on",
+    );
+    expect(notice().getAttribute("role")).toBe("alert");
+  }
+  const media = { code: "media", message: "the drive went away" } as const;
+  act(() => useEngineStatus.setState({ status: { ...connecting(media), mediaProblem: media } }));
+  expect(notice().getAttribute("role")).toBe("alert");
+  expect(bar().getByTestId("media-notice").textContent).toBe("Cannot play this track's audio file");
+  act(() =>
+    useEngineStatus.setState({
+      status: {
+        ...ENGINE_OK,
+        musicSlot: { state: "running", wanted: "Speakers", lastChannels: 2 },
+      },
+    }),
+  );
+  expect(bar().queryByTestId("transport-notice")).toBeNull();
+});
+
 test("a track that cannot play is told beside a lost device", async () => {
   await withEngine({
     ...lostSlot1(),

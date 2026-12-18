@@ -617,7 +617,7 @@ export interface EngineStatus {
   musicSlot?: MusicSlotStatus;
 }
 
-export type MusicSlotState = "running" | "notConnected" | "failed" | "noDevice";
+export type MusicSlotState = "running" | "notConnected" | "connecting" | "failed" | "noDevice";
 
 /** Slot 1: whether its device is open, or what Cuebo waits for. */
 export interface MusicSlotStatus {
