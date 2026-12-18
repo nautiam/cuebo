@@ -3098,7 +3098,7 @@ fn a_pause_and_a_play_as_slot_1_comes_back_on_a_device_that_stands_are_both_told
     });
 }
 
-/// Slot 1 came back on its device, or may yet: a slot set to that device is never opened on it.
+/// A slot set to slot 1's device opens nothing there, before or after slot 1 is back.
 fn slot_1_back_on_music(engine: &Engine) {
     wait_until("slot 1 on music", || {
         engine.status().device.map(|open| open.name).as_deref() == Some("music")
@@ -3132,9 +3132,19 @@ fn a_slot_on_the_music_device_leaves_it_to_slot_1_through_two_invalidations_in_a
     });
     let health = |fake: &Fake| fake.plugs["music"].health.lock().unwrap().clone().unwrap();
     let first = health(&fake);
+    let at = Instant::now();
     first.invalidate("the sample rate changed".into());
-    wait_until("opened again", || !Arc::ptr_eq(&health(&fake), &first));
+    // Taken over, not only opened: the second is the output's, not the incoming stream's.
+    wait_until("on music again", || {
+        !Arc::ptr_eq(&health(&fake), &first)
+            && engine.status().device.map(|open| open.name).as_deref() == Some("music")
+            && engine.state().status == Status::Playing
+    });
     // Within a second of the first: taken as lost, onto the silent clock.
+    assert!(
+        at.elapsed() < Duration::from_millis(800),
+        "too late for the second"
+    );
     health(&fake).invalidate("the sample rate changed".into());
     wait_until("the silent clock", || engine.status().device.is_none());
     slot_1_back_on_music(&engine);
@@ -3167,5 +3177,25 @@ fn a_slot_on_the_music_device_takes_it_once_slot_1_moves_away_and_gives_it_back(
         heard.lock().unwrap().last_sound_ns > from + 0.5e9
     });
     engine.set_device(Some("music"));
+    slot_1_back_on_music(&engine);
+}
+
+#[test]
+fn a_slot_on_the_music_device_leaves_it_to_slot_1_while_it_will_not_open_for_music() {
+    let fake = Fake::new();
+    let engine = playing(&fake);
+    engine.set_ltc_slots(vec![slot("music"), None]);
+    wait_until("same", || {
+        slot_state(&engine, 0) == LtcSlotState::SameAsMusic
+    });
+    engine.pause(3);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    fake.plugs["music"].no_music.store(true, Ordering::SeqCst);
+    let health = fake.plugs["music"].health.lock().unwrap().clone().unwrap();
+    health.invalidate("the sample rate changed".into());
+    wait_until("the silent clock", || engine.status().device.is_none());
+    sleep(Duration::from_millis(500));
+    assert_eq!(slot_state(&engine, 0), LtcSlotState::SameAsMusic);
+    fake.plugs["music"].no_music.store(false, Ordering::SeqCst);
     slot_1_back_on_music(&engine);
 }
