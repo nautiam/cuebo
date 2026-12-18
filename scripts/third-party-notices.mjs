@@ -16,6 +16,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const OUTPUT = join(ROOT, "THIRD-PARTY-NOTICES.txt");
+const TEMPLATES = join(ROOT, "scripts", "licenses");
 const LICENCE_FILE = /^(licen[cs]e|copying|copyright|notice|unlicen[cs]e)([-._].*)?$/i;
 const RULE = "=".repeat(78);
 const THIN = "-".repeat(78);
@@ -125,6 +126,31 @@ export function normalizeText(text) {
     .trim();
 }
 
+function licenceIds(expression) {
+  const words = tokens(expression).filter((token) => !["(", ")", "AND", "OR"].includes(token));
+  return words.filter((word, at) => word !== "WITH" && words[at - 1] !== "WITH");
+}
+
+function copyrightHolder({ name, authors, url }) {
+  const names = (authors ?? []).map((author) => author.replace(/\s*<[^>]*>/g, "").trim());
+  if (names.some(Boolean)) return names.filter(Boolean).join(", ");
+  const owner = url?.match(/^(?:git\+)?https?:\/\/[^/]+\/([^/]+)\//)?.[1];
+  return owner ?? `the ${name} authors`;
+}
+
+/** `templates`: SPDX id to text with a {copyright} line, as in scripts/licenses/. */
+export function standardTexts(pkg, templates) {
+  const holder = copyrightHolder(pkg);
+  return [...new Set(licenceIds(normalizeExpression(pkg.licence) ?? ""))]
+    .filter((id) => templates.has(id))
+    .map(
+      (id) =>
+        `[Standard ${id} text; the package ships no licence file.]\n\n${templates
+          .get(id)
+          .replace("{copyright}", `Copyright (c) ${holder}`)}`,
+    );
+}
+
 const byName = (a, b) =>
   a.name.localeCompare(b.name, "en") || a.version.localeCompare(b.version, "en", { numeric: true });
 
@@ -144,6 +170,14 @@ export function render(packages) {
     "Cuebo ships the software below, written by others. Each package is under its own",
     "licence, given here with the licence texts the package carries.",
     "",
+    "The full source code of Cuebo is at https://github.com/nautiam/cuebo.",
+    "",
+    "The Linux packages also use system libraries (webkit2gtk, gtk, glib and others, mostly",
+    "LGPL) under their own licences. The AppImage bundles these libraries; their source is",
+    "available from the Linux distribution they come from. WebView2 on Windows and the macOS",
+    "frameworks are part of the operating system. Only Rust crates and npm packages are",
+    "listed below.",
+    "",
     "Made by scripts/third-party-notices.mjs. Do not edit it by hand.",
     "",
     "Licences:",
@@ -152,8 +186,15 @@ export function render(packages) {
   for (const key of keys) {
     const members = [...groups.get(key)].sort(byName);
     out.push("", RULE, `Licence: ${key}`, RULE, "", "Packages:");
+    // MPL-2.0 asks a binary to say where the source of the covered files is.
+    const mpl = licenceIds(key).includes("MPL-2.0");
     for (const pkg of members) {
       out.push(`  ${label(pkg)} (${pkg.kind === "crate" ? "Rust crate" : "npm"})`);
+      if (mpl) {
+        out.push(
+          `    Source code of the MPL-covered files: ${pkg.url ?? "no address given"} (version ${pkg.version})`,
+        );
+      }
     }
     const texts = new Map();
     const bare = [];
@@ -227,6 +268,7 @@ function crates() {
     kind: "crate",
     licence: pkg.license ?? null,
     url: pkg.repository ?? pkg.homepage ?? `https://crates.io/crates/${pkg.name}`,
+    authors: pkg.authors,
     texts: licenceTexts(dirname(pkg.manifest_path), pkg.license_file),
   }));
 }
@@ -262,6 +304,9 @@ function npmPackages() {
       kind: "npm",
       licence: npmLicence(manifest),
       url: (typeof repository === "string" ? repository : null) ?? manifest.homepage ?? null,
+      authors: [manifest.author, ...(manifest.contributors ?? [])]
+        .map((one) => (typeof one === "string" ? one : one?.name))
+        .filter(Boolean),
       texts: licenceTexts(dir),
     });
     for (const dep of Object.keys(manifest.dependencies ?? {})) visit(dir, dep);
@@ -274,19 +319,29 @@ function npmPackages() {
 function main() {
   const check = process.argv.includes("--check");
   const packages = [...crates(), ...npmPackages()];
-  const text = render(packages);
   const problems = [];
   for (const pkg of packages) {
     const why = incompatibility(normalizeExpression(pkg.licence));
     if (why) problems.push(`${label(pkg)} (${pkg.kind}): ${why}`);
   }
-  const bare = packages.filter((pkg) => pkg.texts.every((one) => !normalizeText(one)));
   const crateCount = packages.filter((pkg) => pkg.kind === "crate").length;
   console.error(`${crateCount} crates, ${packages.length - crateCount} npm packages`);
-  for (const pkg of bare) {
-    console.error(`no licence file: ${label(pkg)} (${pkg.kind}), ${pkg.licence}, ${pkg.url}`);
+  const templates = new Map(
+    readdirSync(TEMPLATES).map((name) => [
+      name.replace(/\.txt$/, ""),
+      readFileSync(join(TEMPLATES, name), "utf8"),
+    ]),
+  );
+  for (const pkg of packages) {
+    if (pkg.texts.some((one) => normalizeText(one))) continue;
+    pkg.texts = standardTexts(pkg, templates);
+    const how = pkg.texts.length > 0 ? "standard text used" : "no standard text either";
+    console.error(
+      `no licence file, ${how}: ${label(pkg)} (${pkg.kind}), ${pkg.licence}, ${pkg.url}`,
+    );
   }
   for (const problem of problems) console.error(`check the licence: ${problem}`);
+  const text = render(packages);
   if (check) {
     const now = existsSync(OUTPUT) ? readFileSync(OUTPUT, "utf8").replace(/\r\n/g, "\n") : "";
     if (now !== text) {

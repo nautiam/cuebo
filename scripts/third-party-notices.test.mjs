@@ -5,6 +5,7 @@ import {
   normalizeExpression,
   normalizeText,
   render,
+  standardTexts,
 } from "./third-party-notices.mjs";
 
 const pkg = (name, version, licence, texts, kind = "crate") => ({
@@ -91,4 +92,45 @@ test("the same input gives the same file whatever its order", () => {
     pkg("a", "0.9.0", "MIT", ["A"]),
   ];
   assert.equal(render(packages), render([...packages].reverse()));
+});
+
+test("a package with no licence file gets the standard text of each licence it names", () => {
+  const templates = new Map([
+    ["MIT", "MIT License\n\n{copyright}\n\nPermission"],
+    ["Zlib", "{copyright}\n\nZlib terms"],
+  ]);
+  const texts = standardTexts(
+    {
+      name: "x",
+      licence: "Zlib OR Apache-2.0 OR MIT",
+      authors: ["Ann Lee <ann@example.org>", "Bo"],
+      url: "https://github.com/someone/x",
+    },
+    templates,
+  );
+  assert.deepEqual(texts, [
+    "[Standard MIT text; the package ships no licence file.]\n\nMIT License\n\nCopyright (c) Ann Lee, Bo\n\nPermission",
+    "[Standard Zlib text; the package ships no licence file.]\n\nCopyright (c) Ann Lee, Bo\n\nZlib terms",
+  ]);
+  const owner = standardTexts(
+    { name: "y", licence: "MIT", authors: [], url: "https://github.com/someone/y.git" },
+    templates,
+  );
+  assert.match(owner[0], /Copyright \(c\) someone\n/);
+  const nobody = standardTexts({ name: "z", licence: "MIT", authors: [], url: null }, templates);
+  assert.match(nobody[0], /Copyright \(c\) the z authors\n/);
+  assert.deepEqual(standardTexts({ name: "w", licence: "ISC", authors: [] }, templates), []);
+});
+
+test("each MPL-2.0 package says where the source of its covered files is", () => {
+  const text = render([
+    pkg("css", "0.3.1", "MPL-2.0", ["MPL text"]),
+    pkg("m", "1.0.0", "MIT", ["M"]),
+  ]);
+  assert.match(
+    text,
+    /Packages:\n {2}css 0\.3\.1 \(Rust crate\)\n {4}Source code of the MPL-covered files: https:\/\/example\.org\/css \(version 0\.3\.1\)\n/,
+  );
+  assert.equal(text.split("Source code of the MPL-covered files").length - 1, 1);
+  assert.match(text, /source code of Cuebo is at https:\/\/github\.com\/nautiam\/cuebo/);
 });

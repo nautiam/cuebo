@@ -31,6 +31,8 @@
     "shortDescription": "Place cues on music and send timecode.",
     "license": "GPL-3.0-or-later",
     "resources": {
+      "../../LICENSE": "LICENSE",
+      "../../NOTICE": "NOTICE",
       "../../THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt"
     },
     "icon": [
