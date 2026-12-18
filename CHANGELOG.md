@@ -21,7 +21,7 @@ below before you rely on it.
   ogg), up to 4 hours each. Rename, reorder and colour them, set the frame rate (24, 25,
   29.97 drop-frame, 30), timecode offset and pre-roll of each, and relink a file that
   moved. A track longer than 90 minutes is read once into a cache on disk, with a size
-  limit and **Clear cache**.
+  limit that keeps the caches of the track loaded and the next one, and **Clear cache**.
 - **Waveform and transport.** A waveform with a timecode ruler, zoom down to the samples
   themselves, an overview strip, the playhead, a timecode clock and a countdown to the next
   cue. An A–B loop to rehearse a part of a track.
@@ -37,6 +37,9 @@ below before you rely on it.
   LTC and, with **Play music**, the music too, in step with slot 1. Each output channel
   plays the left, right or mono music, LTC, or nothing. Level meters for every output
   channel. A device that goes away is opened again by itself when it is plugged back in.
+  If the device of slot 1 goes away while playing, its music and any LTC on it are silent,
+  but the playhead, the cues and the timecode on the other outputs run on; when the device
+  is back, the music comes in again at the right place without stopping.
 - **Timecode out.** LTC on any channel of the three slots, MIDI Timecode and Art-Net, all
   locked to the music; MIDI Timecode and Art-Net each with an offset in frames.
 - **Timecode in.** Receive LTC from an audio input, MIDI Timecode or Art-Net, and follow it
@@ -52,9 +55,10 @@ below before you rely on it.
   video or an audio file played with the music; a video window for another screen; the
   Notes Overlay; *Media Line-Up* to line them up by dragging and set the volume of each.
 - **The app.** English and Vietnamese; keyboard shortcuts, with the playback and cue keys
-  changeable; undo and redo; the macOS menu bar; the cue list, the menus and Settings from
-  the keyboard alone; a log file (**Tools > Open Log Folder**) to attach to a problem
-  report.
+  changeable, the same on Windows and Linux (Ctrl+Shift where macOS has Cmd+Option), and
+  working on keyboards of other scripts such as Russian or Greek; undo and redo; the macOS
+  menu bar; the cue list, the menus and Settings from the keyboard alone; a log file
+  (**Tools > Open Log Folder**) to attach to a problem report.
 - **Installers** for Windows x64 (`.exe`, `.msi`), macOS on Apple silicon and Intel
   (`.dmg`) and Linux x64 (`.deb`, `.rpm`), with their checksums in `SHA256SUMS.txt`.
 
@@ -70,19 +74,18 @@ below before you rely on it.
 ### Not yet tried
 
 Cuebo has not yet been tried on real Windows, Mac or Linux machines, nor with real show
-equipment. The sound on several devices, the timecode out and in, Show Mode, the video and
-the cache of long tracks are done in the code and covered by automated tests, but not yet
-measured on real hardware. The ChamSys MagicQ export was measured on MagicQ 1.9.8.3;
-neither the Reaper export nor OSC has been tried with REAPER, QLab or a console. Try Cuebo
-on your own setup before a show. Report what you find, with `cuebo.log` attached, on the
-project's [Issues](https://github.com/nautiam/cuebo/issues) page.
+equipment. The sound on several devices, running on while slot 1 is lost, the timecode out
+and in, Show Mode, the video and the cache of long tracks are done in the code and covered
+by automated tests, but not yet measured on real hardware. The ChamSys MagicQ export was
+measured on MagicQ 1.9.8.3; neither the Reaper export nor OSC has been tried with REAPER,
+QLab or a console. Try Cuebo on your own setup before a show. Report what you find, with
+`cuebo.log` attached, on the project's [Issues](https://github.com/nautiam/cuebo/issues)
+page.
 
 ### Known limits
 
 - The installers are not signed: see the note at the top of the release page.
 - A WAV file larger than 4 GB (RF64) cannot be read yet: use FLAC instead.
-- When the device of slot 1 goes away while playing, playback pauses; press Play once the
-  device is back.
 
 Everything that changed while Cuebo was built, before this release, is listed at the end of
 the [changelog](https://github.com/nautiam/cuebo/blob/main/CHANGELOG.md), under *Before 0.1.0
