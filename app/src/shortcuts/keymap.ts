@@ -221,14 +221,21 @@ export function allowsRepeat(action: Action): boolean {
   return REPEATS.has(action);
 }
 
-// Alt changes the character a key types (Alt+L is "¬" on a Mac), so read where the key sits.
-function altName(event: KeyboardEvent): string {
+// Where the key sits, for when its character does not name it: Alt changes the character (Alt+L
+// is "¬" on a Mac), and so does a layout of another script.
+function placeName(event: KeyboardEvent): string {
   const letter = /^Key([A-Z])$/.exec(event.code);
   const digit = /^Digit([0-9])$/.exec(event.code);
   return (
     letter?.[1] ?? digit?.[1] ?? (event.key.length === 1 ? event.key.toUpperCase() : event.key)
   );
 }
+
+// Latin layouts keep the character printed on the key, and so do characters Latin shares with
+// other scripts: the Vietnamese tone marks, and ² or µ that AltGr types on Linux with no Ctrl.
+const NON_LATIN = /^(?![\p{scx=Latin}\p{scx=Common}\p{scx=Inherited}0-9])[\p{L}\p{N}\p{M}]$/u;
+const singleName = (event: KeyboardEvent) =>
+  NON_LATIN.test(event.key) ? placeName(event) : event.key.toUpperCase();
 
 /** The combination an event stands for, as the keymap writes it. */
 export function comboOf(event: KeyboardEvent, isMac: boolean): string | null {
@@ -238,7 +245,7 @@ export function comboOf(event: KeyboardEvent, isMac: boolean): string | null {
   const { key } = event;
   const single = key.length === 1 && key !== " ";
   const name =
-    key === " " ? "Space" : event.altKey ? altName(event) : single ? key.toUpperCase() : key;
+    key === " " ? "Space" : event.altKey ? placeName(event) : single ? singleName(event) : key;
   const punctuation = name.length === 1 && name.toUpperCase() === name.toLowerCase();
   const shift = event.shiftKey && !punctuation;
   return `${mod ? "Mod+" : ""}${event.altKey ? "Alt+" : ""}${shift ? "Shift+" : ""}${name}`;

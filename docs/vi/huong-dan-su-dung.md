@@ -2045,6 +2045,11 @@ Cài đặt được lưu ngay khi bạn đổi và dùng chung cho mọi dự �
 *Mod* là Cmd trên Mac, là Ctrl trên Windows và Linux. Windows và Linux có cùng một bộ phím;
 bảng ghi mỗi phím trên hai hệ đó và trên Mac.
 
+Trên bàn phím của hệ chữ khác, như tiếng Nga, tiếng Hy Lạp hay tiếng Do Thái, hầu hết phím chữ
+và số chạy như chữ Latin hay số ở cùng chỗ trên bàn phím Mỹ: Ctrl+ы trên bàn phím tiếng Nga là
+lưu, và phím bấm trong **Cài đặt > Phím tắt** được giữ là chữ Latin đó. Bố cục Latin như AZERTY
+của Pháp hay Dvorak thì theo chữ in trên phím.
+
 Đây là các phím Cuebo có lúc đầu; [Đổi phím](#đổi-phím) nói phím nào đổi được.
 
 | Windows và Linux | macOS | Tác dụng |
@@ -2132,7 +2137,8 @@ không đổi gì.
   hay dấu câu, và một phím mà làm một trong các phím đó thành phím tắt không đổi được thì bị
   từ chối: `S` sẽ thành Ctrl hoặc Cmd+S là lưu, `Z` thành Ctrl hoặc Cmd+Z là undo, và trên
   Windows và Linux `I` thành Ctrl+Shift+I là nhập cue. Thông báo nói nó sẽ thành phím tắt
-  nào.
+  nào. Trên Linux, nếu `U` là phím di chuyển thì bộ gõ IBus có thể lấy Ctrl+Shift+U cho mình,
+  để gõ một ký tự theo mã của nó.
 - **Phím đang có ở ô khác** được lấy khỏi ô đó, ô đó không còn phím, và một thông báo nói
   vậy. Phím mà thành một biến thể Shift, Ctrl, Cmd hay Alt của hai phím di chuyển thì bị từ
   chối, và thông báo nói của ô nào.

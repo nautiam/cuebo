@@ -447,3 +447,10 @@ test("the key a slot holds, as a person reads it", () => {
   expect(keyLabel("Space")).toBe("Space");
   expect(keyLabel("J")).toBe("J");
 });
+
+test("a key pressed on a non-Latin layout is kept as the Latin letter where it sits", () => {
+  expect(captureKey(keydown("д", { code: "KeyL" }))).toBe("L");
+  expect(captureKey(keydown("Д", { code: "KeyL", shift: true }))).toBe("Shift+L");
+  expect(captureKey(keydown("л", { code: "KeyK", ctrl: true }), "toggleLineUp")).toBe("Mod+K");
+  expect(captureKey(keydown("a", { code: "KeyQ" }))).toBe("A");
+});

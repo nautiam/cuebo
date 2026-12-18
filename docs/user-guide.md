@@ -2165,6 +2165,11 @@ Settings are saved as you change them and apply to every project.
 *Mod* is Cmd on a Mac and Ctrl on Windows and Linux. Windows and Linux have the same keys; the
 table gives each key there and on a Mac.
 
+On a keyboard of another script, such as Russian, Greek or Hebrew, most letter and digit keys
+work as the Latin letter or digit in the same place on a US keyboard: Ctrl+ы saves on a Russian
+keyboard, and a key pressed in **Settings > Shortcuts** is kept as that Latin letter. A Latin
+layout such as French AZERTY or Dvorak keeps the letter printed on the key.
+
 These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which can be changed.
 
 | Windows and Linux | macOS | Action |
@@ -2253,7 +2258,8 @@ elsewhere, stops waiting and changes nothing.
   punctuation, and a key that would turn one of those into a shortcut that cannot be changed
   is refused: `S` would make Ctrl or Cmd+S, which saves, `Z` Ctrl or Cmd+Z, which undoes,
   and on Windows and Linux `I` Ctrl+Shift+I, which imports cues. The message says which
-  shortcut it would be.
+  shortcut it would be. On Linux, if `U` is a move key, the IBus input method may take
+  Ctrl+Shift+U for itself, to type a character by its code.
 - **A key someone else has** is taken from that slot, which is then left with no key, and a
   message says so. A key that would be one of the move keys' Shift, Ctrl, Cmd or Alt
   variants is refused instead, and the message says whose.
