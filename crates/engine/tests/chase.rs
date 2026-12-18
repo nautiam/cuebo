@@ -195,12 +195,19 @@ impl Devices for Late {
             let began = Instant::now();
             let mut clock = 0u64;
             let mut out = vec![0.0; LATE_BLOCK * 2];
+            let mut missed = false;
             while !stopping.load(Ordering::SeqCst) {
                 if stalled.load(Ordering::SeqCst) {
+                    missed = true;
                     sleep(Duration::from_millis(2));
                     continue;
                 }
                 let due = began.elapsed().as_nanos() as u64 * u64::from(SR) / 1_000_000_000;
+                if std::mem::take(&mut missed) {
+                    // As a device does: what it missed is dropped, not rendered late in a burst.
+                    let block = LATE_BLOCK as u64;
+                    clock = clock.max(due.saturating_sub(block) / block * block);
+                }
                 while clock + LATE_BLOCK as u64 <= due {
                     let at = began.duration_since(epoch).as_nanos() as u64
                         + clock * 1_000_000_000 / u64::from(SR)
@@ -365,6 +372,11 @@ fn a_chase_that_starts_while_the_track_decodes_learns_from_its_own_seek() {
     // The chase locks and seeks while the music still decodes; the decode plays its last seek.
     sleep(Duration::from_millis(700));
     open.store(true, Ordering::SeqCst);
+    wait_until("playing", 5.0, || engine.state().status == Status::Playing);
+    // Learnt from the decode's own play, it would stay off until three resyncs.
+    wait_until("within half a frame", 1.0, || {
+        lag(&engine, &sender).abs() < 0.5
+    });
     stays_locked(&engine, &sender, &events);
 }
 
@@ -378,7 +390,7 @@ fn a_chase_turned_on_while_the_app_plays_learns_from_its_own_seek() {
     let sender = Sender::new(START + 125 + 250, FrameRate::F25, 1.0);
     chase(&engine, &sender, ChaseMode::Chase);
     wait_until("near", 5.0, || lag(&engine, &sender).abs() < 20.0);
-    // Learnt from the app's play, it stays off until three resyncs learn it again.
+    // Had it learnt from the app's play, it would stay off until three resyncs.
     wait_until("within half a frame", 1.0, || {
         lag(&engine, &sender).abs() < 0.5
     });

@@ -1171,6 +1171,14 @@ impl MusicLink {
         // Short of room, its ring runs dry at every tick: holes are what it measures, so only
         // the tap's own drops are left out.
         if let Some(lead) = lead.filter(|_| own_fault) {
+            // A span with no reading of its own in it is not one dip.
+            if self
+                .dips
+                .back()
+                .is_some_and(|(at, _)| now >= *at + BEHIND_AFTER)
+            {
+                self.dips.clear();
+            }
             self.dips.push_back((now, lead));
         }
         let lasting = self
@@ -2323,7 +2331,7 @@ struct Probe {
 }
 
 impl Chase {
-    /// The output is another: what it learnt was that output's lead.
+    /// What it learnt no longer holds: another output, or resyncs that keep coming.
     fn learn_again(&mut self) {
         self.learnt = false;
         self.probe = None;
@@ -2406,6 +2414,8 @@ struct Control {
     delay_sent: usize,
     /// The core's delay as this tick read it.
     delay_seen: usize,
+    /// Commands the core had applied in the state last reported.
+    state_commands: u64,
     /// Set from outside: the music slots no longer plan the delay.
     manual_delay: bool,
     backlog: VecDeque<Command>,
@@ -2528,6 +2538,7 @@ impl Control {
             applied_delay_nanos: 0,
             delay_sent: 0,
             delay_seen: 0,
+            state_commands: 0,
             manual_delay: false,
             engine_rate: SILENT_RATE,
             smoother: Smoother::new(SILENT_RATE),
@@ -3713,6 +3724,7 @@ impl Control {
         self.outstanding = 0;
         self.taps_outstanding = 0;
         self.commands_sent = 0;
+        self.state_commands = 0;
         self.backlog.clear();
         self.seek = None;
         self.watch = Watchdog::new(Instant::now());
@@ -5044,6 +5056,8 @@ impl Control {
     fn stop_chasing(&mut self) {
         if let Some(chase) = &mut self.chase {
             chase.mode = ChaseMode::Follow;
+            // The app may play on from its seek with no seek of its own.
+            chase.probe = None;
         }
         if self.driver == Driver::Chase {
             // Only the chase plays while it drives; its play must not come after it.
@@ -5182,7 +5196,8 @@ impl Control {
                 let heard = lock(&self.public.state).position_samples as f64;
                 let off = heard - now_target;
                 let off_frames = off / f64::from(spec.sample_rate) * fps(spec.rate);
-                let applied = self.link.shared.read().commands;
+                // What `heard` was read with: a render since may have applied the seek unheard.
+                let applied = self.state_commands;
                 let chase = self.chase.as_mut().unwrap();
                 if !chase.learnt {
                     // Only a seek of its own says how late what it sends is heard.
@@ -5225,7 +5240,10 @@ impl Control {
                     }
                     let lead = chase.lead;
                     if chase.resyncs.len() >= RELEARN_RESYNCS {
-                        eprintln!("chase: resynced {RELEARN_RESYNCS} times in 10 s, learning the lead again");
+                        eprintln!(
+                            "chase: resynced {RELEARN_RESYNCS} times in {} s, learning the lead again",
+                            RELEARN_WINDOW.as_secs()
+                        );
                         chase.learn_again();
                     }
                     self.chase_seek(seek, now, lead);
@@ -5492,6 +5510,7 @@ impl Control {
         let state = self.state(view.as_deref(), applied, position);
         self.send_state(state.clone(), true);
         *lock(&self.public.state) = state;
+        self.state_commands = applied.commands;
     }
 
     /// The view of the track the audio side has after `loads` loads.
@@ -6706,6 +6725,9 @@ mod tests {
             let need = link.behind_need(now, Some(ms(-15.0)), false, applied);
             assert_eq!(need, None, "at {} ms", 10 * n);
         }
+        // Nor two of its own fault with only the tap's drops between them.
+        let now = from + Duration::from_millis(1_010);
+        assert_eq!(link.behind_need(now, Some(ms(-15.0)), true, applied), None);
     }
 
     #[test]
