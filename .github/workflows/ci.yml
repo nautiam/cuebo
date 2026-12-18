@@ -43,6 +43,12 @@ jobs:
           sudo apt-get install -y libasound2-dev pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev libssl-dev
       - name: Install app dependencies
         run: pnpm --dir app install --frozen-lockfile
+      # One platform is enough: the file covers every target. Fails when the file is stale.
+      - name: Third-party notices (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          node --test scripts/third-party-notices.test.mjs
+          node scripts/third-party-notices.mjs --check
       - name: App lint and types
         run: pnpm --dir app check
       - name: App tests
