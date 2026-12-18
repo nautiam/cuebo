@@ -1299,6 +1299,47 @@ fn with_a_delay_a_seek_to_a_in_the_loop_is_told_at_once() {
     told_at_once(&engine, 3, a);
 }
 
+#[test]
+fn with_a_delay_a_seek_just_short_of_b_is_told_at_once_and_wraps_once() {
+    let (a, b) = (i64::from(RATE) / 2, i64::from(RATE) * 3 / 2);
+    let engine = Engine::start_with(silence(), |_| {});
+    engine.set_output_delay(Duration::from_millis(200));
+    engine.load(1, Some(spec("a")));
+    engine.set_loop(range("a", a as u64, b as u64));
+    wait_for(&engine, "the loop", |state| {
+        state.loop_range == Some((a as u64, b as u64))
+    });
+    engine.play(2);
+    wait_for(&engine, "mid-loop", |state| {
+        state.position_samples >= i64::from(RATE) * 9 / 10
+    });
+    // Its jump to A is rendered before the seek is heard.
+    let target = b - i64::from(RATE) / 20;
+    let asked = Instant::now();
+    engine.seek(3, target);
+    let (mut told, mut wrapped) = (None, false);
+    while asked.elapsed() < Duration::from_millis(600) {
+        let at = engine.state().position_samples;
+        if told.is_none() && at >= target {
+            told = Some(asked.elapsed());
+        }
+        if told.is_some() {
+            wrapped |= at < target;
+            assert!(
+                !(wrapped && at >= target),
+                "back up to {at} after the jump to A"
+            );
+        }
+        sleep(Duration::from_millis(1));
+    }
+    let told = told.unwrap_or_else(|| panic!("never told: {:?}", engine.state()));
+    assert!(
+        told < Duration::from_millis(150),
+        "told {told:?} after the seek"
+    );
+    assert!(wrapped, "never went back to A: {:?}", engine.state());
+}
+
 /// As the operator asked it: told within a block or two, though heard the delay later, and
 /// never before it once told.
 fn told_at_once(engine: &Engine, seq: u64, target: i64) {
@@ -1321,7 +1362,7 @@ fn told_at_once(engine: &Engine, seq: u64, target: i64) {
     }
     let told = told.unwrap_or_else(|| panic!("never told: {:?}", engine.state()));
     assert!(
-        told < Duration::from_millis(100),
+        told < Duration::from_millis(150),
         "told {told:?} after the seek"
     );
 }

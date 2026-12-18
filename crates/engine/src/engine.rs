@@ -46,7 +46,7 @@ use crate::slot_follow::{
     FollowTap, Need,
 };
 use crate::stream::{Preparing, StreamConfig};
-use crate::timemap::{Anchor, InEffect, SeqCell, Smoother, TimeMap};
+use crate::timemap::{Anchor, SeqCell, Smoother, TimeMap};
 use crate::units::{to_engine, to_track};
 
 /// A file in slot 2 or 3: always played from a cache, so its length never matters.
@@ -711,7 +711,7 @@ impl Renderer {
         // Each jump inside the buffer has its anchor, read by its time (`TimeMap::read_at`).
         let loop_end = after.loop_span.map(|(_, b)| b);
         for wrap in self.core.wraps() {
-            self.shared.map.publish_in_loop(
+            self.shared.map.publish_wrap(
                 Anchor {
                     position: wrap.position,
                     at_nanos: heard_at + wrap.frames as u64 * 1_000_000_000 / rate,
@@ -6194,12 +6194,17 @@ impl Control {
         // With an output delay, a loop's jump rendered is heard that much later; a seek or a play
         // is told at once, as asked, and another track on its own line.
         let effect = map.in_effect(now);
-        let heard_on = effect.anchor.loads == applied.loads
-            && (effect.anchor.generation == newest.generation
-                || self.wraps_ahead(map, &effect, newest, applied.snapshot.loop_span));
-        let (anchor, loop_end) = match heard_on {
-            true => (effect.anchor, effect.loop_end),
-            false => (newest, None),
+        let asked = map.asked().filter(|asked| {
+            asked.loads == applied.loads && asked.generation > effect.anchor.generation
+        });
+        let (anchor, loop_end) = match (effect.anchor.loads == applied.loads, asked) {
+            (false, _) => (newest, None),
+            // Its own jumps after it, rendered too, are heard later still.
+            (true, Some(asked)) => {
+                let b = applied.snapshot.loop_span.map(|(_, b)| b);
+                (asked, b.filter(|&b| asked.position < b))
+            }
+            (true, None) => (effect.anchor, effect.loop_end),
         };
         if self.heard.generation() != Some(anchor.generation) {
             self.generation_start = map
@@ -6246,27 +6251,6 @@ impl Control {
         self.send_state(state.clone(), true);
         *lock(&self.public.state) = state;
         self.state_commands = applied.commands;
-    }
-
-    /// The jump after the line heard is the loop's own: the line reaches B where the newest
-    /// generation begins at A. A seek to A elsewhere on the line is the operator's.
-    fn wraps_ahead(
-        &self,
-        map: &TimeMap,
-        effect: &InEffect,
-        newest: Anchor,
-        loop_span: Option<(i64, i64)>,
-    ) -> bool {
-        let (Some(b), Some(at), Some((a, _))) = (effect.loop_end, effect.next_break, loop_span)
-        else {
-            return false;
-        };
-        let since = at.saturating_sub(effect.anchor.at_nanos) as f64 / 1e9;
-        let reached = effect.anchor.position + (since * f64::from(self.engine_rate)) as i64;
-        let near = i64::from(self.engine_rate) / 100;
-        effect.anchor.playing
-            && map.began(newest.generation) == Some(a)
-            && (reached - b).abs() <= near
     }
 
     fn hold_attach_floor(&mut self, state: &mut TransportState) {
