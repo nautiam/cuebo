@@ -4,7 +4,7 @@
 use std::any::Any;
 use std::collections::HashMap;
 use std::io::Write;
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, SocketAddrV4};
 use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -16,8 +16,9 @@ use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
 use cuebo_engine::StreamConfig;
 use cuebo_engine::{
     ArtnetConfig, ArtnetTarget, ChannelSource, DeviceInfo, Engine, EngineStatus, Levels, Loader,
-    LtcRenderer, LtcSlot, LtcSlotState, LtcSlotStatus, Media, MediaInfo, OpenDevice, PacketSink,
-    Problem, Status, TrackSpec, TransportState, MAX_LTC_SLOTS,
+    LtcRenderer, LtcSlot, LtcSlotState, LtcSlotStatus, Media, MediaInfo, MidiSink, MtcConfig,
+    OpenDevice, OscDestination, OscEvent, OscSink, PacketSink, Problem, Status, TrackSpec,
+    TransportState, MAX_LTC_SLOTS,
 };
 use timecode::ltc::LtcDecoder;
 use timecode::{FrameRate, Timecode};
@@ -1998,13 +1999,17 @@ fn slot_1_back_while_playing_comes_in_where_the_playhead_is() {
             .fold(0.0, f64::max);
         let ms = worst / f64::from(MUSIC_RATE) * 1e3;
         assert!(ms < 20.0, "{ms:.1} ms off the line it runs on");
-        // Its first block comes in from nothing.
+        // Its first block comes in from nothing. Against the music under it, read past the fade:
+        // the line is a few ms off, and the ramp may wrap in between.
         let heard = samples(fake, "music");
-        let (at, first) = *heard.iter().find(|(_, value)| *value > 0.0).unwrap();
-        let wanted = (line + at * f64::from(MUSIC_RATE) / 1e9).rem_euclid(RAMP) / RAMP;
+        let start = (heard.iter().position(|(_, value)| *value > 0.0))
+            .expect("no music once slot 1 was back");
+        let past = MUSIC_RATE as usize / 100;
+        let under = (f64::from(heard[start + past].1) - past as f64 / RAMP).rem_euclid(1.0);
+        let first = heard[start].1;
         assert!(
-            f64::from(first) < 0.2 * wanted + 1e-3,
-            "came in at {first}, the ramp is at {wanted:.3}"
+            f64::from(first) < 0.2 * under + 1e-3,
+            "came in at {first}, the music under it is at {under:.3}"
         );
     });
 }
@@ -2073,6 +2078,30 @@ type Sent = Arc<Mutex<Vec<(Instant, [u8; 19])>>>;
 
 struct Recorder(Sent);
 
+type Stamped = Arc<Mutex<Vec<(Instant, Vec<u8>)>>>;
+
+struct Stamps(Stamped);
+
+impl MidiSink for Stamps {
+    fn send(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.0
+            .lock()
+            .unwrap()
+            .push((Instant::now(), bytes.to_vec()));
+        Ok(())
+    }
+}
+
+impl OscSink for Stamps {
+    fn send(&mut self, _dest: u8, packet: &[u8]) -> Result<(), String> {
+        self.0
+            .lock()
+            .unwrap()
+            .push((Instant::now(), packet.to_vec()));
+        Ok(())
+    }
+}
+
 impl PacketSink for Recorder {
     fn send(&mut self, packet: &[u8; 19]) -> Result<(), String> {
         self.0.lock().unwrap().push((Instant::now(), *packet));
@@ -2110,6 +2139,12 @@ fn the_outputs_never_see_the_new_core_standing() {
         engine.set_routing(&[ChannelSource::Mute, ChannelSource::Ltc]);
         // Until the new core's first block is heard, which is D and more away.
         engine.set_output_delay(Duration::from_millis(100));
+        let cues = (0..SECONDS as u16 * 10).map(|i| OscEvent {
+            sample: i64::from(i) * i64::from(MUSIC_RATE) / 10,
+            dest: 0,
+            bytes: i.to_be_bytes().to_vec(),
+        });
+        engine.set_osc_events("a", cues.collect());
         engine.load(1, Some(spec()));
         wait_until("the delay", || output_delay_ms(&engine) == 100);
         engine.play(2);
@@ -2125,10 +2160,33 @@ fn the_outputs_never_see_the_new_core_standing() {
             },
             Box::new(Recorder(sent.clone())),
         );
+        let mtc: Stamped = Arc::default();
+        engine.set_mtc_with(
+            MtcConfig {
+                enabled: true,
+                port: None,
+                offset_frames: 0,
+            },
+            Box::new(Stamps(mtc.clone())),
+        );
+        let osc: Stamped = Arc::default();
+        let destination = OscDestination {
+            target: SocketAddrV4::new(Ipv4Addr::LOCALHOST, 9),
+            interface: None,
+            offset_ms: 0,
+        };
+        engine.set_osc_with(
+            true,
+            false,
+            vec![destination],
+            Box::new(Stamps(osc.clone())),
+        );
         wait_until("slot 2", || slot_state(&engine, 0) == LtcSlotState::Running);
         sleep(Duration::from_secs(1));
         let from_ns = fake.heard("ltc a").lock().unwrap().last_sound_ns;
-        sent.lock().unwrap().clear();
+        // From the last packet before the loss: a stand that starts with it is still one.
+        let kept = sent.lock().unwrap().len() - 1;
+        let kept_mtc = mtc.lock().unwrap().len() - 1;
         fake.unplug("music");
         wait_until("the silent clock", || engine.status().device.is_none());
         sleep(Duration::from_millis(700));
@@ -2138,7 +2196,22 @@ fn the_outputs_never_see_the_new_core_standing() {
         wait_until("slot 1 back", || engine.status().device.is_some());
         sleep(Duration::from_secs(1));
         assert_eq!(engine.state().status, Status::Playing);
-        let packets = sent.lock().unwrap().clone();
+        let mtc = mtc.lock().unwrap()[kept_mtc..].to_vec();
+        let worst = mtc.windows(2).map(|pair| pair[1].0 - pair[0].0).max();
+        assert!(
+            worst.is_some_and(|gap| gap < Duration::from_millis(100)),
+            "MTC stood {worst:?}"
+        );
+        let sent_cues: Vec<u16> = osc
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, packet)| u16::from_be_bytes([packet[0], packet[1]]))
+            .collect();
+        let first = sent_cues[0];
+        let each_once: Vec<u16> = (first..first + sent_cues.len() as u16).collect();
+        assert_eq!(sent_cues, each_once, "OSC cues");
+        let packets = sent.lock().unwrap()[kept..].to_vec();
         assert!(packets.len() > 40, "{} Art-Net packets", packets.len());
         // A new feed may send the frame it is on once more: a repeat, not a stand.
         let mut repeats = 0;

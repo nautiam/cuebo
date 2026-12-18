@@ -392,6 +392,7 @@ mod tests {
             offset_frames: 0,
             loads: 0,
             next: None,
+            runs_on: false,
         }
     }
 
@@ -584,6 +585,7 @@ mod tests {
             track: Some((rate, frame("01:00:00:00", rate))),
             loads: 1,
             next: Some(((rate, frame("02:00:00:00", rate)), 2, 0)),
+            runs_on: false,
             ..feed(&map)
         });
         let began = nanos(epoch);

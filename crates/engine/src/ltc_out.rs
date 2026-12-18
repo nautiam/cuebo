@@ -502,7 +502,7 @@ impl LtcRenderer {
                 current.music.update(anchor);
                 current.loop_end = effect.loop_end;
             }
-            _ => self.begin(anchor, effect.loop_end, feed),
+            _ => self.begin(anchor, effect.loop_end, feed, nanos),
         }
         if let Some(current) = &mut self.current {
             let before = current.track;
@@ -518,7 +518,8 @@ impl LtcRenderer {
         effect.next_break
     }
 
-    fn begin(&mut self, anchor: Anchor, loop_end: Option<i64>, feed: &LtcFeed) {
+    /// `nanos`: when the first sample it can still render is heard.
+    fn begin(&mut self, anchor: Anchor, loop_end: Option<i64>, feed: &LtcFeed, nanos: f64) {
         let old = self.current;
         let elsewhere = self.new_clock.take().is_some();
         let mut music = match old.filter(|_| !elsewhere) {
@@ -554,9 +555,18 @@ impl LtcRenderer {
                     .map
                     .began(anchor.generation)
                     .map_or(anchor.position, |began| began.min(anchor.position));
-                let edge = feed.track_of(anchor.loads).map_or(began, |(track, _)| {
-                    frame_edge(began, track.rate, feed.engine_rate)
-                });
+                let edge_from = |position: i64| {
+                    feed.track_of(anchor.loads).map_or(position, |(track, _)| {
+                        frame_edge(position, track.rate, feed.engine_rate)
+                    })
+                };
+                let mut edge = edge_from(began);
+                // Told of a new clock past its first edge: the old line goes on to the next one,
+                // rather than a frame of silence.
+                if elsewhere && (music.nanos_at(edge) as f64) < nanos {
+                    let heard = music.exact_position_at(nanos.max(0.0) as u64).ceil() as i64;
+                    edge = edge_from(heard);
+                }
                 (music.nanos_at(began) as f64, self.lines, edge)
             }
         };
@@ -626,9 +636,9 @@ mod tests {
     }
 
     /// Frames heard on a 44.1 kHz LTC device that follows a 48 kHz core, then from 0.5 s a new
-    /// one at 44.1 kHz on the same line, whose generations count again: its first block is
-    /// heard 3 blocks after the old one's last.
-    fn across_a_new_clock() -> Vec<i64> {
+    /// one at 44.1 kHz on the same line, whose generations count again. `first`: the block its
+    /// first anchor is heard in; `told`: the block the LTC device is told of it in.
+    fn across_a_new_clock(first: u64, told: u64) -> Vec<i64> {
         let old = Arc::new(TimeMap::default());
         let new = Arc::new(TimeMap::default());
         let (mut control, mut renderer) = ltc_out(old.clone(), 44_100, 1);
@@ -651,21 +661,20 @@ mod tests {
         let mut frames = Vec::new();
         for n in 0..150u64 {
             let at = n * 10_000_000;
-            let (map, rate, generation) = match n {
-                ..50 => (&old, 48_000u32, 4),
-                50..53 => (&new, 44_100, 0),
-                _ => (&new, 44_100, 4),
+            let (map, rate) = match n {
+                ..50 => (&old, 48_000u32),
+                _ => (&new, 44_100),
             };
-            if n == 50 {
+            if n == told {
                 assert!(control.send(LtcCommand::Clock(new.clone())));
                 assert!(control.send(LtcCommand::Feed(feed(44_100))));
             }
-            if !(50..53).contains(&n) {
+            if n < 50 || n >= first {
                 map.publish(Anchor {
                     position: (at as u128 * u128::from(rate) / 1_000_000_000) as i64,
                     at_nanos: at,
                     playing: true,
-                    generation,
+                    generation: 4,
                     loads: 1,
                 });
             }
@@ -678,9 +687,7 @@ mod tests {
         frames
     }
 
-    #[test]
-    fn a_new_clock_goes_on_from_the_old_line_at_a_frame_edge() {
-        let frames = across_a_new_clock();
+    fn goes_on_unbroken(frames: &[i64]) {
         assert!(frames.len() > 30, "{frames:?}");
         let lost: i64 = frames.windows(2).map(|pair| pair[1] - pair[0] - 1).sum();
         assert!(
@@ -688,6 +695,17 @@ mod tests {
             "{frames:?}"
         );
         assert_eq!(lost, 0, "{frames:?}");
+    }
+
+    #[test]
+    fn a_new_clock_goes_on_from_the_old_line_at_a_frame_edge() {
+        goes_on_unbroken(&across_a_new_clock(53, 50));
+    }
+
+    #[test]
+    fn a_new_clock_told_after_its_first_frame_edge_goes_on_at_the_next_one() {
+        // Heard from 500 ms, its first edge at 520 ms, told of at 530 ms.
+        goes_on_unbroken(&across_a_new_clock(50, 53));
     }
 
     #[test]
