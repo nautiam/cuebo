@@ -31,6 +31,9 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - Each session starts with one line, `Cuebo <version> on <system> <architecture>`: no account
   and no machine name. The device lines of an audio device that goes or comes back are written
   there too, on Windows as well.
+- Errors of the interface go to the log too, one line each (`Cuebo page error: …`), from the
+  main window only. Folders are left out of them, and the home folder and the account name are
+  written `~`; at most 20 such lines are written a minute, and the ones left out are counted.
 - Cuebo never sends the log anywhere itself. It can name the files and folders you used, so
   read it before you attach it to a report.
 

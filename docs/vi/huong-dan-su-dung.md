@@ -2040,9 +2040,11 @@ menu macOS, mở thư mục đó. Đính kèm các file `cuebo*.log` trong đó 
 Dòng mới nhất nằm trong `cuebo.log`. Quá 1 MB, nó thành `cuebo.1.log` và một file mới bắt
 đầu; Cuebo giữ ba file cũ, nên thư mục không bao giờ quá khoảng 5 MB. Nếu một chương trình
 khác giữ `cuebo.log` không cho dời, các file cũ được để nguyên, Cuebo thử lại sau một lúc, và
-quá 2 MB thì ghi lại `cuebo.log` từ đầu. Log có thể ghi tên
-các file và thư mục bạn đã dùng, nên có cả tên tài khoản của bạn trong đường dẫn: hãy đọc
-trước khi gửi. Cuebo không bao giờ tự gửi nó đi đâu.
+quá 2 MB thì ghi lại `cuebo.log` từ đầu. Log có cả lỗi của giao diện, mỗi lỗi một dòng, tối
+đa 20 dòng mỗi phút. Ở các dòng đó Cuebo bỏ các thư mục, và ghi `~` thay cho thư mục home và
+tên tài khoản của bạn. Các dòng khác vẫn có thể ghi tên các file và thư mục bạn đã dùng, nên có
+cả tên tài khoản của bạn trong đường dẫn: hãy đọc trước khi gửi. Cuebo không bao giờ tự gửi nó
+đi đâu.
 
 Danh sách đầy đủ hơn về các điểm khác CuePoints và những gì chưa có nằm ở
 [known-differences.md](../known-differences.md) (tiếng Anh).

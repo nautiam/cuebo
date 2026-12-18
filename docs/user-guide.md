@@ -2155,8 +2155,11 @@ The newest lines are in `cuebo.log`. Past 1 MB it becomes `cuebo.1.log` and a ne
 starts; Cuebo keeps three old files, so the folder never holds more than about 5 MB.
 If another program keeps `cuebo.log` from moving, the old files are left as they are,
 Cuebo tries again a little later, and past 2 MB it starts `cuebo.log` again from the top.
-The log can name the files and folders you used, and so the name of your account in
-their paths: read it before you send it. Cuebo never sends it anywhere itself.
+The log has the errors of the interface too, one line each, at most 20 a minute. In those
+lines Cuebo leaves out the folders and writes `~` for your home folder and your account name.
+The other lines can still name the files and folders you used, and so the name of your
+account in their paths: read the log before you send it. Cuebo never sends it anywhere
+itself.
 
 A longer list of what differs from CuePoints, and what is not there yet, is in
 [known-differences.md](known-differences.md).

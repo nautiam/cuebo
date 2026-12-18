@@ -185,6 +185,8 @@ The installers are not signed: there is no certificate yet.
 - **Messages for the log:** the shell writes them with `log::line(format_args!(…))`
   (`app/src-tauri/src/log.rs`), which goes to stderr and to `cuebo.log`, never
   `eprintln!`. A release build on Windows has no console, so the file is what users send.
+  An uncaught error of the page reaches the log through `log_page_error`
+  (`app/src/shell/pageErrors.ts`); `console.error` writes nothing to the log.
 - **Strings a person sees:** through i18next, in both `en.json` and `vi.json`. The Rust
   side returns an error *code*; the interface turns the code into a sentence.
 - **Tests first:** a new behaviour or a fix starts with a test that fails.
