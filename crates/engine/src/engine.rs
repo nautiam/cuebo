@@ -1342,7 +1342,7 @@ fn valid_delay_ms(delay: i32) -> i32 {
     }
 }
 
-/// Rounded up, so that it gives the same frames back.
+/// Rounded up, so a new core built with it at the same rate applies the same frames.
 fn frames_nanos(frames: usize, rate: u32) -> u64 {
     (frames as u128 * 1_000_000_000).div_ceil(u128::from(rate.max(1))) as u64
 }
@@ -2565,6 +2565,8 @@ struct Control {
     run_until: Option<u64>,
     /// What the last transport command sent asks for: a core that stalled may not have it yet.
     plays_on: bool,
+    /// The operator's last seek: the commands sent with it, its load, and where.
+    asked_seek: Option<(u64, u64, i64)>,
     /// Maps an LTC slot followed before its new clock: freed here, never on its callback.
     retired_maps: Vec<Arc<TimeMap>>,
     /// Starts as the state the engine starts in, which is no change to report.
@@ -2667,6 +2669,7 @@ impl Control {
             invalidated_at: None,
             run_until: None,
             plays_on: false,
+            asked_seek: None,
             retired_maps: Vec::new(),
             reported,
             next_report: epoch,
@@ -2746,6 +2749,8 @@ impl Control {
             Message::Seek(seq, position, _) => {
                 self.sent_seq = seq;
                 self.seek_to(position);
+                let sent = self.commands_sent + self.backlog.len() as u64;
+                self.asked_seek = Some((sent, self.current, position));
             }
             Message::ReturnToStart(seq, enabled) => {
                 self.sent_seq = seq;
@@ -3626,11 +3631,10 @@ impl Control {
         self.attaching(&applied) || applied.snapshot.status == Status::Playing
     }
 
-    /// Playing, with no pause or load the operator sent since: those the stall kept from the
-    /// core are kept by stopping as before.
+    /// Playing, with no pause the operator sent since: a pause the stall kept from the core is
+    /// kept by stopping as before. A play waiting for its music counts.
     fn runs_on(&self) -> bool {
-        let applied = self.link.shared.read();
-        self.playing() && self.plays_on && applied.loads == self.current
+        self.playing() && (self.plays_on || self.waiting_play.is_some())
     }
 
     /// Before the new core has applied its seek and play, its snapshot says Stopped.
@@ -3737,7 +3741,18 @@ impl Control {
     fn run_on_silent(&mut self) {
         let heard_at =
             Instant::now() + Duration::from_nanos(self.applied_delay_nanos) + HEARD_AFTER;
-        let kept = self.heard_position(heard_at);
+        let applied = self.link.shared.read();
+        // What the operator sent while nothing was heard happens now, from where it asked.
+        let kept = match self.asked_seek {
+            Some((sent, loads, position)) if applied.commands < sent && loads == self.current => {
+                Some(position)
+            }
+            _ if applied.loads == self.current => self.heard_position(heard_at),
+            _ => None,
+        };
+        if let Some(seq) = self.waiting_play.take() {
+            self.sent_seq = self.sent_seq.max(seq);
+        }
         self.close_output();
         let (output, link) = self.silent_clock();
         self.install(output, link, SILENT_RATE, kept, true);
@@ -3875,6 +3890,8 @@ impl Control {
         self.state_commands = 0;
         self.backlog.clear();
         self.seek = None;
+        // Counted on the old core: on this one it would look unapplied.
+        self.asked_seek = None;
         self.watch = Watchdog::new(Instant::now());
         if let Some(chase) = &mut self.chase {
             chase.learn_again();
@@ -3960,7 +3977,7 @@ impl Control {
 
     /// In frames at `engine_rate`; a new core at another rate holding the same time moves nothing.
     fn delay_applied(&mut self, frames: usize) {
-        let nanos = (frames as u128 * 1_000_000_000 / u128::from(self.engine_rate)) as u64;
+        let nanos = frames_nanos(frames, self.engine_rate);
         if nanos != self.applied_delay_nanos {
             if let Some(chase) = &mut self.chase {
                 chase.lead = shifted_lead(chase.lead, self.applied_delay_nanos, nanos);
@@ -5285,6 +5302,8 @@ impl Control {
                 self.publish_status();
             }
         } else if let Some(why) = invalidated.or_else(|| self.device_gone()) {
+            // An advance to the next track in the same tick is followed first.
+            self.report();
             if self.runs_on() {
                 self.run_on_silent();
             } else {
@@ -6840,6 +6859,19 @@ mod tests {
             }
         }
         reports
+    }
+
+    #[test]
+    fn an_applied_delay_builds_the_same_delay_again() {
+        for rate in [44_100, 48_000, 96_000] {
+            for frames in 0..10_000 {
+                assert_eq!(
+                    delay_frames(frames_nanos(frames, rate), rate),
+                    frames,
+                    "{rate}"
+                );
+            }
+        }
     }
 
     #[test]

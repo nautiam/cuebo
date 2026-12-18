@@ -652,8 +652,13 @@ impl Core {
         self.start(plays);
     }
 
+    /// At its end the line it runs on is over: its end action plays, where a play would start
+    /// the track again.
     fn run_on(&mut self) {
         let runs = self.track.as_ref().is_some_and(|track| track.frames > 0);
+        if runs && self.position >= self.last() {
+            self.position = self.last() - 1;
+        }
         self.start(runs);
     }
 
@@ -2311,6 +2316,24 @@ mod tests {
             .collect();
         assert_eq!(heard[512..512 + ramp], rising[..]);
         assert!(heard[512 + ramp..].iter().all(|&v| v == 0.5));
+    }
+
+    #[test]
+    fn a_run_on_at_the_end_does_not_start_the_track_again() {
+        let mut core = core();
+        load(
+            &mut core,
+            &with_aux(constant(0.5, 48_000), None, 0.0, SlotMix::default()),
+        );
+        core.apply(Command::Seek {
+            seq: 2,
+            position: 48_000,
+        });
+        core.apply(Command::RunOn { seq: 3 });
+        left(&mut core, 1_024, 256);
+        let snapshot = core.snapshot();
+        assert_eq!(snapshot.position, 48_000, "started again");
+        assert_ne!(snapshot.status, Status::Playing);
     }
 
     #[test]

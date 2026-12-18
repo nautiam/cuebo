@@ -367,9 +367,30 @@ fn a_pause_during_a_stall_is_not_run_over() {
     assert_eq!(state.seq, 3);
 }
 
-/// A cue loaded and played while the sound was dead starts at its start once heard again.
+/// A cue loaded while the sound was dead waits at its start.
 #[test]
 fn a_load_during_a_stall_is_not_run_on() {
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
+    let engine = playing_long(&fake, &rates);
+    sleep(Duration::from_millis(1_000));
+    fake.stalled.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(500));
+    engine.load(3, Some(named("b")));
+    let until = Instant::now() + Duration::from_secs(4);
+    while engine.status().device.is_some() && Instant::now() < until {
+        sleep(Duration::from_millis(10));
+    }
+    assert!(engine.status().device.is_none(), "not lost");
+    sleep(Duration::from_millis(300));
+    let state = engine.state();
+    assert_eq!(state.track_id.as_deref(), Some("b"));
+    assert_ne!(state.status, Status::Playing);
+    assert_eq!(state.position_samples, 0);
+}
+
+/// A cue loaded and played while the sound was dead runs from its start once the loss is known.
+#[test]
+fn a_go_during_a_stall_runs_the_new_cue_from_its_start() {
     let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
     let engine = playing_long(&fake, &rates);
     sleep(Duration::from_millis(1_000));
@@ -381,12 +402,128 @@ fn a_load_during_a_stall_is_not_run_on() {
     while engine.status().device.is_some() && Instant::now() < until {
         sleep(Duration::from_millis(10));
     }
+    let lost = Instant::now();
     assert!(engine.status().device.is_none(), "not lost");
     sleep(Duration::from_millis(300));
     let state = engine.state();
     assert_eq!(state.track_id.as_deref(), Some("b"));
-    assert_ne!(state.status, Status::Playing);
-    assert_eq!(state.position_samples, 0);
+    assert_eq!(state.status, Status::Playing);
+    assert_eq!(state.seq, 4);
+    let at = state.position_samples as f64 / 48_000.0;
+    let since = lost.elapsed().as_secs_f64();
+    assert!(
+        (at - since).abs() < 0.1,
+        "at {at:.3} s, {since:.3} s after the loss"
+    );
+}
+
+/// The same with the cue's music still decoding at the loss: its play is waiting, and counts.
+#[test]
+fn a_go_waiting_for_its_music_during_a_stall_runs_on() {
+    let fake = Arc::new(Fake::default());
+    let devices: Arc<dyn Devices> = fake.clone();
+    let fast = loader_of(Arc::default(), 10);
+    let loader: Loader = Arc::new(
+        move |path: &Path, ltc: &[u16], rate: u32, cancel: &AtomicBool| {
+            let began = Instant::now();
+            while path.ends_with("b.wav") && began.elapsed() < Duration::from_secs(3) {
+                if cancel.load(Ordering::SeqCst) {
+                    return Err(MediaError::Cancelled);
+                }
+                sleep(Duration::from_millis(10));
+            }
+            fast(path, ltc, rate, cancel)
+        },
+    );
+    let engine =
+        Engine::start_with_devices(loader, devices, StreamConfig::in_memory_only(), |_| {});
+    engine.set_device(None);
+    engine.load(1, Some(long_spec()));
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    sleep(Duration::from_millis(1_000));
+    fake.stalled.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(500));
+    engine.load(3, Some(named("b")));
+    engine.play(4);
+    let until = Instant::now() + Duration::from_secs(4);
+    while engine.status().device.is_some() && Instant::now() < until {
+        sleep(Duration::from_millis(10));
+    }
+    let lost = Instant::now();
+    assert!(engine.status().device.is_none(), "not lost");
+    sleep(Duration::from_millis(300));
+    let state = engine.state();
+    assert_eq!(state.track_id.as_deref(), Some("b"));
+    assert_eq!(state.status, Status::Playing);
+    assert_eq!(state.seq, 4);
+    let at = state.position_samples as f64 / 48_000.0;
+    let since = lost.elapsed().as_secs_f64();
+    assert!(
+        (at - since).abs() < 0.1,
+        "at {at:.3} s, {since:.3} s after the loss"
+    );
+}
+
+/// A jump to a cue while the sound was dead is where it runs on from.
+#[test]
+fn a_seek_during_a_stall_is_where_it_runs_on() {
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
+    let engine = playing_long(&fake, &rates);
+    sleep(Duration::from_millis(500));
+    fake.stalled.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(500));
+    engine.seek(3, 300_000);
+    let until = Instant::now() + Duration::from_secs(4);
+    while engine.status().device.is_some() && Instant::now() < until {
+        sleep(Duration::from_millis(10));
+    }
+    let lost = Instant::now();
+    assert!(engine.status().device.is_none(), "not lost");
+    sleep(Duration::from_millis(300));
+    let state = engine.state();
+    assert_eq!(state.status, Status::Playing);
+    assert_eq!(state.seq, 3);
+    let moved = (state.position_samples - 300_000) as f64 / 48_000.0;
+    let since = lost.elapsed().as_secs_f64();
+    assert!(
+        (moved - since).abs() < 0.1,
+        "{moved:.3} s past the cue, {since:.3} s after the loss"
+    );
+}
+
+/// A seek long applied is not asked again by a later loss on another core.
+#[test]
+fn a_second_loss_does_not_go_back_to_an_old_seek() {
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
+    let engine = playing_long(&fake, &rates);
+    // A long run on the first core: its count of commands is far past the next one's.
+    for _ in 0..60 {
+        engine.set_return_to_start(3, false);
+    }
+    engine.seek(3, 100_000);
+    wait_for(&engine, |state| state.position_samples >= 110_000);
+    lose(&engine, &fake);
+    engine.pause(4);
+    wait_for(&engine, |state| state.status != Status::Playing);
+    fake.unplugged.store(false, Ordering::SeqCst);
+    engine.set_device(None);
+    let until = Instant::now() + Duration::from_secs(2);
+    while engine.status().device.is_none() && Instant::now() < until {
+        sleep(Duration::from_millis(5));
+    }
+    engine.play(5);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    sleep(Duration::from_millis(1_000));
+    let (before, at) = (seconds_in(&engine), Instant::now());
+    lose(&engine, &fake);
+    sleep(Duration::from_millis(300));
+    let moved = seconds_in(&engine) - before;
+    let elapsed = at.elapsed().as_secs_f64();
+    assert!(
+        (moved - elapsed).abs() < 0.1,
+        "moved {moved:.3} s in {elapsed:.3} s"
+    );
 }
 
 /// Stalled near the end: the line has passed it, and the track does not start again.
