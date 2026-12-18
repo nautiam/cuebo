@@ -715,8 +715,8 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   device after about a second at the earliest. Otherwise **Play music** asks nothing, and
   any other change asks the LTC question.
 - While the device of a slot that plays music is lost, the shared delay of every output
-  stays as it was, also over a stop, so that the slot's music comes in at once when the
-  device is back. To drop the extra delay, switch the slot off or turn **Play music** off:
+  stays as it was, also over a stop, so that when the device is back the slot's music
+  comes in after about a second, without waiting for a stop. To drop the extra delay, switch the slot off or turn **Play music** off:
   the delay goes down at the next stop.
 
 ### Fixed
