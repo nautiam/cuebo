@@ -149,7 +149,10 @@ impl Devices for Fake {
                     let latency = block * 1_000_000_000 / u64::from(rate);
                     let at = if like_a_device {
                         beat.note_guessed_latency(latency, block as usize);
-                        epoch.elapsed().as_nanos() as u64 + latency
+                        // On its own clock: the moment the thread wakes is no part of it.
+                        began.duration_since(epoch).as_nanos() as u64
+                            + (clock + block) * 1_000_000_000 / u64::from(rate)
+                            + latency
                     } else {
                         began.duration_since(epoch).as_nanos() as u64
                             + clock * 1_000_000_000 / u64::from(rate)
