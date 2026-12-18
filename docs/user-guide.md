@@ -1938,7 +1938,8 @@ turn costs minutes and not the show.
   on Windows, `~/Library/Application Support/io.github.nautiam.cuebo/` on macOS,
   `~/.local/share/io.github.nautiam.cuebo/` on Linux), or the folder you choose in
   Settings; the folder in use is shown there. Each backup is a project file named
-  `<project> 2026-12-15 21.30.05.cuebo`, with the local date and time. An untitled project
+  `<project> 2026-12-15 21.30.05.cuebo`, with the local date and time, written more compactly
+  than a saved project but opened as any project is. An untitled project
   uses *Untitled* (*Chưa đặt tên* when Cuebo is in Vietnamese). A project name that a file name cannot hold is repaired in the backup's
   name: `/ \ : * ? " < > |` and control characters become `_`, spaces and dots at the ends
   go, it is cut to 80 characters, and a Windows device name such as `CON` gets a `_` in
