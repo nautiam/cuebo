@@ -14,6 +14,8 @@ use tauri::{AppHandle, Manager};
 
 use crate::commands::CommandError;
 
+mod page;
+
 const NAME: &str = "cuebo";
 const CAP: u64 = 1 << 20;
 /// Old files kept beside `cuebo.log`: `cuebo.1.log` the newest.
@@ -58,6 +60,15 @@ fn header() -> String {
         std::env::consts::OS,
         std::env::consts::ARCH
     )
+}
+
+/// Fire and forget: a page in a loop of errors cannot fill the log, nor name the user in it.
+#[tauri::command]
+pub fn log_page_error(app: AppHandle, message: String, stack: Option<String>) {
+    let home = app.path().home_dir().ok();
+    if let Some(text) = page::told(&message, stack.as_deref(), home.as_deref()) {
+        line(format_args!("{text}"));
+    }
 }
 
 #[tauri::command]

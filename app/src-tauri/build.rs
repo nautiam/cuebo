@@ -54,6 +54,7 @@ const COMMANDS: &[&str] = &[
     "menu_set_accelerators",
     "menu_set_checked",
     "open_log_folder",
+    "log_page_error",
 ];
 
 fn main() {

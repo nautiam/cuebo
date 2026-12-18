@@ -114,6 +114,7 @@ pub fn run() {
             menu::menu_set_accelerators,
             menu::menu_set_checked,
             log::open_log_folder,
+            log::log_page_error,
         ])
         .build(context)
         .expect("Cuebo could not start");

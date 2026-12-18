@@ -434,6 +434,7 @@ test("every new command is called with the argument names the shell expects", ()
   expect(sent.get("engine_clear_cache")).toEqual([]);
   expect(sent.get("menu_set_accelerators")).toEqual(["items"]);
   expect(sent.get("menu_set_checked")).toEqual(["items"]);
+  expect(sent.get("log_page_error")).toEqual(["message", "stack"]);
   expect(sent.get("engine_set_slot_mix")).toEqual(["mix", "trackId"]);
   for (const name of [
     "audio_devices",

@@ -592,6 +592,12 @@ export class MemoryBackend implements Backend {
     this.logFolderOpens += 1;
   }
 
+  /** What the page would have written to the log. */
+  pageErrors: { message: string; stack?: string }[] = [];
+  async logPageError(message: string, stack?: string): Promise<void> {
+    this.pageErrors.push({ message, stack });
+  }
+
   onCloseRequested(handler: () => Promise<boolean>): () => void {
     this.closeHandlers.add(handler);
     return () => this.closeHandlers.delete(handler);
