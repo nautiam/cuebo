@@ -192,6 +192,12 @@ done within a set time.
 
 The installers are not signed: there is no certificate yet.
 
+**Adding or updating a dependency.** `THIRD-PARTY-NOTICES.txt`, at the root, lists every Rust
+crate and npm package that goes into the installers, with its licence; the installers carry
+it. After adding or updating one, run `node scripts/third-party-notices.mjs` and commit the
+file. The `test` job on Linux runs `node scripts/third-party-notices.mjs --check`, which fails
+when the file is out of date or when a licence does not fit GPL-3.0-or-later.
+
 ## Conventions
 
 - **Commits:** see [CONTRIBUTING.md](../CONTRIBUTING.md#commits).

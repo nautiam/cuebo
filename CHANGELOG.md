@@ -638,6 +638,12 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - User guide in English and Vietnamese, development and architecture notes, the project
   file format, the roadmap and this changelog.
 
+**Licences in the installers** (2026-12-18)
+
+- The installers now carry Cuebo's licence and notice (`LICENSE`, `NOTICE`), the licences of
+  the libraries built into the app (`THIRD-PARTY-NOTICES.txt`) and the licences of its two
+  fonts.
+
 ### Changed
 
 - **Tools > About Cuebo** now shows the copyright line, *Copyright (C) 2026 Hoang Anh
