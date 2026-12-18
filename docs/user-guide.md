@@ -824,7 +824,9 @@ When things go wrong:
 The bottom bar names the problem and what to do; pointing at it always gives the reason as
 the engine gave it, in English. A problem it does not know still says *Cannot play this
 track's audio file*. When the audio device has a problem too, the track's problem shows as a
-second notice beside the device's, and it goes once a later load reads the file.
+second notice beside the device's, and it goes once a later load reads the file. A problem
+with the cache shows the same way, beside a problem of the device or of the file; no
+problem is told twice.
 
 | Problem | The bottom bar says | What to do |
 | --- | --- | --- |
@@ -1003,13 +1005,17 @@ and the needle moves only when there is a signal.
   stops where it got to. The group says *Freewheeling*, then *No signal*.
 - A source that stops on purpose (MIDI Timecode's full-frame message, or timecode that
   stands still for 2 frames) stops Cuebo at once, with no freewheel.
-- Cuebo never switches to another source or device by itself. When the **Input device** of
-  LTC is unplugged, the group says *Cannot open the timecode input*, and Cuebo looks for the
-  device's name once a second. Plugged in again, it is opened by itself on the same
-  **Channel**, within about a second, and Cuebo listens on. If the system lists it under
+- Cuebo never switches to another source or device by itself. The line under **Input
+  device** names the device in use, *In use: name* (with **System default**, the name of the
+  system's default input), or says *name will not open*. When the **Input device** of LTC is
+  unplugged, that line says *name will not open*, and Cuebo looks for the device's name once
+  a second. Plugged in again, it is opened by itself on the same **Channel**, within about a
+  second, and Cuebo listens on. If the system lists it under
   another label when it comes back (*USB Audio #2* becomes *USB Audio* when its twin is
-  not plugged in), Cuebo opens it under that label and keeps it. A device that is listed but
-  will not open is tried again once a second.
+  not plugged in), Cuebo opens it under that label and keeps it, and the list shows it as
+  usual, not as *(not connected)*. A device that is listed but will not open is tried again
+  once a second. For MTC and Art-Net, the group still says *Cannot open the timecode input*
+  when the port cannot be opened.
 - Cuebo looks for the input device only when it was lost while it ran. It does not look in
   two cases: the device was already missing when Cuebo started, or when the Timecode
   settings were last changed; or the **Input device** is **System default**, which has no

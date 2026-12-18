@@ -782,7 +782,8 @@ Khi có chuyện:
 Thanh dưới nói rõ chuyện gì và nên làm gì; trỏ vào thì luôn hiện lý do gốc của engine, bằng
 tiếng Anh. Chuyện nào nó không nhận ra thì vẫn ghi *Không phát được file nhạc của track này*.
 Khi thiết bị âm thanh cũng có lỗi, lỗi của track hiện thành thông báo thứ hai bên cạnh thông
-báo của thiết bị, và mất đi khi một lần nạp sau đọc được file.
+báo của thiết bị, và mất đi khi một lần nạp sau đọc được file. Lỗi của cache cũng hiện như
+vậy, bên cạnh lỗi của thiết bị hay của file; không lỗi nào báo hai lần.
 
 | Chuyện | Thanh dưới ghi | Nên làm |
 | --- | --- | --- |
@@ -948,12 +949,16 @@ nguồn gửi, bớt offset của track. Kim chỉ di chuyển khi có tín hi�
   đà*, rồi *Không có tín hiệu*.
 - Nguồn dừng có chủ ý (thông điệp full-frame của MIDI Timecode, hay timecode đứng yên 2
   khung) thì Cuebo dừng ngay, không chạy đà.
-- Cuebo không bao giờ tự chuyển sang nguồn hay thiết bị khác. Khi **Thiết bị vào** của LTC
-  bị rút, nhóm ghi *Không mở được đầu vào timecode*, và Cuebo tìm tên thiết bị mỗi giây một
-  lần. Cắm lại thì nó được tự mở, đúng **Kênh** cũ, trong khoảng một giây, và Cuebo nghe
-  tiếp. Nếu lúc trở lại hệ điều hành ghi nó dưới một nhãn khác (*USB Audio #2* thành *USB
-  Audio* khi thiết bị cùng loại kia chưa cắm), Cuebo mở nó theo nhãn đó và giữ nhãn đó. Thiết
-  bị có trong danh sách mà không mở được thì được thử lại mỗi giây.
+- Cuebo không bao giờ tự chuyển sang nguồn hay thiết bị khác. Dòng dưới **Thiết bị vào** ghi
+  thiết bị đang dùng, *Đang dùng: tên* (với **Mặc định của hệ điều hành** là tên của đầu vào
+  mặc định), hoặc ghi *Không mở được tên*. Khi **Thiết bị vào** của LTC bị rút, dòng đó ghi
+  *Không mở được tên*, và Cuebo tìm tên thiết bị mỗi giây một lần. Cắm lại thì nó được tự
+  mở, đúng **Kênh** cũ, trong khoảng một giây, và Cuebo nghe tiếp. Nếu lúc trở lại hệ điều
+  hành ghi nó dưới một nhãn khác (*USB Audio #2* thành *USB Audio* khi thiết bị cùng loại kia
+  chưa cắm), Cuebo mở nó theo nhãn đó và giữ nhãn đó, và danh sách hiện nó như thường, không
+  ghi *(chưa kết nối)*. Thiết bị có trong danh sách mà không mở
+  được thì được thử lại mỗi giây. Với MTC và Art-Net, nhóm vẫn ghi *Không mở được đầu vào
+  timecode* khi không mở được cổng.
 - Cuebo chỉ tìm thiết bị vào khi nó mất trong lúc đang chạy. Có hai trường hợp Cuebo không
   tìm: thiết bị đã thiếu từ lúc mở Cuebo, hay từ lần đổi cài đặt Timecode gần nhất; hoặc
   **Thiết bị vào** là **Mặc định của hệ điều hành**, không có tên để tìm. Khi đó hãy cắm thiết
