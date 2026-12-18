@@ -1,6 +1,7 @@
 //! Switching, losing and finding again a device, on a made-up device that needs no card.
 
 use std::any::Any;
+use std::cell::Cell;
 use std::io::Write;
 use std::panic::AssertUnwindSafe;
 use std::path::Path;
@@ -53,15 +54,30 @@ struct Fake {
 /// the machine's.
 const FAKE_LATE: Duration = Duration::from_millis(5);
 
+thread_local! {
+    /// How late the test thread woke at worst in this run, in ns.
+    static LOOKED_LATE: Cell<u64> = const { Cell::new(0) };
+}
+
+/// A sleep of the test thread: woken late, what it looks at next is late too.
+fn nap(wait: Duration) {
+    let asleep = Instant::now();
+    sleep(wait);
+    let late = asleep.elapsed().saturating_sub(wait).as_nanos() as u64;
+    LOOKED_LATE.with(|worst| worst.set(worst.get().max(late)));
+}
+
 fn on_time(test: impl Fn(&Arc<Fake>)) {
     for run in 1..=3 {
+        LOOKED_LATE.with(|worst| worst.set(0));
         let fake = Arc::new(Fake::default());
         let stop = Arc::new(AtomicBool::new(false));
         let watch = watch_late(fake.worst_late_ns.clone(), stop.clone());
         let result = std::panic::catch_unwind(AssertUnwindSafe(|| test(&fake)));
         stop.store(true, Ordering::SeqCst);
         watch.join().unwrap();
-        let late = Duration::from_nanos(fake.worst_late_ns.load(Ordering::SeqCst));
+        let late = fake.worst_late_ns.load(Ordering::SeqCst);
+        let late = Duration::from_nanos(late.max(LOOKED_LATE.with(Cell::get)));
         match result {
             Ok(()) => return,
             Err(panic) if late < FAKE_LATE => std::panic::resume_unwind(panic),
@@ -911,7 +927,7 @@ fn lose(engine: &Engine, fake: &Fake) {
     health.lose("unplugged".into());
     let until = Instant::now() + Duration::from_secs(1);
     while engine.status().device.is_some() && Instant::now() < until {
-        sleep(Duration::from_millis(5));
+        nap(Duration::from_millis(5));
     }
     assert!(engine.status().device.is_none());
 }
@@ -1115,7 +1131,7 @@ fn plays_on_standing(engine: &Engine, long: Duration) -> Duration {
             longest = longest.max(changed.elapsed());
             (last, changed) = (state.position_samples, Instant::now());
         }
-        sleep(Duration::from_millis(2));
+        nap(Duration::from_millis(2));
     }
     let moved = seconds_in(engine) - before;
     let elapsed = at.elapsed().as_secs_f64();
@@ -1183,7 +1199,7 @@ fn told(engine: &Engine, long: Duration) -> Vec<(Instant, i64)> {
     let mut seen = Vec::new();
     while from.elapsed() < long {
         seen.push((Instant::now(), engine.state().position_samples));
-        sleep(Duration::from_millis(2));
+        nap(Duration::from_millis(2));
     }
     seen
 }
@@ -1247,11 +1263,8 @@ fn a_loop_round_just_after_a_loss(fake: &Arc<Fake>) {
     // Lost 50 ms before B: the run on is heard D and 50 ms later, round the loop.
     let to_go =
         Duration::from_secs_f64(((b - 2_400 - moving.position_samples) as f64 / 48_000.0).max(0.0));
-    let asleep = Instant::now();
-    sleep(to_go);
-    // Woken this late, it is lost past B, round the loop already.
-    let late = asleep.elapsed().saturating_sub(to_go).as_nanos() as u64;
-    fake.worst_late_ns.fetch_max(late, Ordering::SeqCst);
+    // Woken late, it is lost past B, round the loop already.
+    nap(to_go);
     lose(&engine, fake);
     let seen = told(&engine, Duration::from_millis(500));
     let outside = seen.iter().find(|&&(_, at)| !(a..b).contains(&at));
