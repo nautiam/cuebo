@@ -5673,7 +5673,8 @@ impl Control {
             };
             let (live, reading) = match (&slot.state, &slot.out) {
                 (LtcSlotState::Running, Some(out)) => (true, Reading::Own(out.meter.clone())),
-                (LtcSlotState::SameAsMusic, _) => (music_live, Reading::Music),
+                // Waiting with slot 1 for its device, it shows nothing of the silent clock.
+                (LtcSlotState::SameAsMusic, _) if music_live => (true, Reading::Music),
                 _ => {
                     let channels = slot.last_channels.map_or(wanted.routes.len(), usize::from);
                     (false, Reading::Closed(channels))
