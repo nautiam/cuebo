@@ -130,6 +130,12 @@ the timecode the file carries (look at it on a receiver or in the editor that ma
 - [ ] **Off means off.** Turn **Send Art-Net timecode** off and watch the network with a
   packet capture tool (for example Wireshark, filter `udp.port == 6454`) while playing.
   Expected: no packet on UDP port 6454 leaves the machine.
+- [ ] **A loop with small buffers on macOS.** On a Mac, set the interface to its smallest
+  buffer (128 frames or less), set a loop of a few seconds and let it go round ten times with
+  Art-Net received. The automated test of this is not checked on the macOS build machines,
+  whose timers wake late.
+  Expected: at each jump back to A, the console's timecode jumps when the music does, within
+  a frame.
 
 ## Long run
 
@@ -483,6 +489,11 @@ Use two real interfaces; a third one that records two channels is best for the m
   LTC edge with what the setting *Slot 2 delay (ms)* needs to cancel it.
   Expected: write down, for each system, how far the reported latency is from the real one.
   Decide the default of *Slot 2 delay (ms)* and *Slot 3 delay (ms)* from it.
+- [ ] **One dropout of the music device on macOS.** On a Mac, with the music on slot 1 and
+  LTC on slot 2, cause a single dropout on slot 1 while playing (open a heavy app), and keep
+  measuring as above. The automated test of this is not checked on the macOS build machines.
+  Expected: after the dropout the LTC edge is where it was against the music; Cuebo does not
+  delay the music further for one dropout.
 - [ ] **Unplug the LTC device while playing, then plug it back in.**
   Expected: the music keeps playing; the bottom bar says *LTC device disconnected*, also in
   Show Mode; after the plug-back the LTC goes on at the right frame without pressing Play.
