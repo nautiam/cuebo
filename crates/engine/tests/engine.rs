@@ -1,10 +1,11 @@
 //! The engine on its silent clock: real threads, real time, wide margins.
 
+use std::io::Write;
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread::sleep;
+use std::thread::{sleep, JoinHandle};
 use std::time::{Duration, Instant};
 
 use cuebo_engine::chase::{ChaseConfig, InputProblem, TimecodeSample, TimecodeSource};
@@ -165,15 +166,72 @@ fn events_report_every_transport_change() {
 
 #[test]
 fn playing_reports_position_about_every_50_ms() {
+    for run in 1..=3 {
+        match reports_run() {
+            Ok(()) => return,
+            Err(why) => eprintln!("run {run}: {why}"),
+        }
+    }
+    // Past libtest's capture, which shows only what failing tests print.
+    let test = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = writeln!(
+        std::io::stderr(),
+        "{test} not checked: the threads were held in every run"
+    );
+}
+
+/// A thread held this long missed a tick of its own: the machine, not the engine.
+const HELD: Duration = Duration::from_millis(20);
+
+/// Sleeps as the control thread does, at its priority, and keeps the worst wake-up.
+struct SleepProbe {
+    stop: Arc<AtomicBool>,
+    worst_ns: Arc<AtomicU64>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl SleepProbe {
+    fn start() -> SleepProbe {
+        let stop = Arc::new(AtomicBool::new(false));
+        let worst_ns = Arc::new(AtomicU64::new(0));
+        let (stopping, worst) = (stop.clone(), worst_ns.clone());
+        let thread = std::thread::spawn(move || {
+            let wait = Duration::from_millis(5);
+            while !stopping.load(Ordering::SeqCst) {
+                let at = Instant::now();
+                sleep(wait);
+                let late = at.elapsed().saturating_sub(wait).as_nanos() as u64;
+                worst.fetch_max(late, Ordering::SeqCst);
+            }
+        });
+        SleepProbe {
+            stop,
+            worst_ns,
+            thread: Some(thread),
+        }
+    }
+
+    fn worst(mut self) -> Duration {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(thread) = self.thread.take() {
+            thread.join().unwrap();
+        }
+        Duration::from_nanos(self.worst_ns.load(Ordering::SeqCst))
+    }
+}
+
+fn reports_run() -> Result<(), String> {
     let (engine, events) = start(Some(Arc::new(
         |_: &Path, _: &[u16], rate, _: &AtomicBool| Ok(fake(rate, 48_000, 5.0)),
     )));
     engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 5.0)));
     engine.play(2);
     wait_for(&engine, |state| state.status == Status::Playing);
+    let probe = SleepProbe::start();
     let from = Instant::now();
     sleep(Duration::from_millis(600));
     let to = Instant::now();
+    let held = probe.worst();
     let playing: Vec<_> = transports(&events)
         .into_iter()
         .filter(|(at, state)| (from..to).contains(at) && state.status == Status::Playing)
@@ -183,24 +241,30 @@ fn playing_reports_position_about_every_50_ms() {
     let expected = (to - from).as_secs_f64() / 0.05;
     let count = playing.len() as f64;
     assert!(
-        count <= expected + 2.0 && count >= expected / 2.0,
+        count <= expected + 2.0,
         "{} events in {:?}, expected about {expected:.1}",
         playing.len(),
         to - from
     );
+    for pair in playing.windows(2) {
+        assert!(pair[1].1.position_samples >= pair[0].1.position_samples);
+    }
     let mut gaps: Vec<Duration> = playing
         .windows(2)
         .map(|pair| pair[1].0 - pair[0].0)
         .collect();
     gaps.sort();
-    let median = gaps[gaps.len() / 2];
-    assert!(
-        median <= Duration::from_millis(110),
-        "median gap {median:?}"
-    );
-    for pair in playing.windows(2) {
-        assert!(pair[1].1.position_samples >= pair[0].1.position_samples);
+    let median = gaps.get(gaps.len() / 2).copied().unwrap_or(Duration::MAX);
+    if count >= expected / 2.0 && median <= Duration::from_millis(110) {
+        return Ok(());
     }
+    let why = format!(
+        "{} events in {:?}, median gap {median:?}",
+        playing.len(),
+        to - from
+    );
+    assert!(held >= HELD, "{why}");
+    Err(format!("{why} (a thread was held {held:?})"))
 }
 
 #[test]
