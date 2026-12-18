@@ -251,6 +251,11 @@ fn frame_edge(position: i64, rate: FrameRate, sample_rate: u32) -> i64 {
 }
 
 impl LtcRenderer {
+    #[cfg(test)]
+    pub(crate) fn fed_rate(&self) -> Option<u32> {
+        self.feed.map(|feed| feed.engine_rate)
+    }
+
     /// What reaches each output channel is noted here, after the LTC is written.
     pub fn set_meter(&mut self, meter: Arc<Meter>) {
         self.meter = Some(meter);
