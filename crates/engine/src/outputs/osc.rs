@@ -475,16 +475,28 @@ mod tests {
         assert!(!schedule.refresh(&same.clone()));
     }
 
-    type Times = Arc<Mutex<Vec<(u64, u8)>>>;
+    /// When, which mark, and how long the sending thread had waited to run since it started.
+    type Times = Arc<Mutex<Vec<(u64, u8, Option<Duration>)>>>;
 
     struct Clocked(Instant, Times);
 
     impl OscSink for Clocked {
         fn send(&mut self, _: u8, packet: &[u8]) -> Result<(), String> {
             let now = self.0.elapsed().as_nanos() as u64;
-            self.1.lock().unwrap().push((now, packet[0]));
+            let waited = waited_to_run();
+            self.1.lock().unwrap().push((now, packet[0], waited));
             Ok(())
         }
+    }
+
+    /// Time this thread was ready but not running, which the scheduler alone decides.
+    fn waited_to_run() -> Option<Duration> {
+        if !cfg!(target_os = "linux") {
+            return None;
+        }
+        let stat = std::fs::read_to_string("/proc/thread-self/schedstat").ok()?;
+        let nanos = stat.split_whitespace().nth(1)?.parse().ok()?;
+        Some(Duration::from_nanos(nanos))
     }
 
     fn overslept_1_ms() -> Duration {
@@ -495,9 +507,10 @@ mod tests {
 
     #[test]
     fn each_message_goes_out_when_its_sample_is_heard() {
-        // A machine that stalls threads during the run cannot show the sender's own timing.
+        // Without the sender's own wait to run, a probe thread tells whether the machine
+        // stalled threads during the run; it cannot see a stall of the sender alone.
         let probing = Arc::new(AtomicBool::new(true));
-        let probe = {
+        let probe = waited_to_run().is_none().then(|| {
             let probing = probing.clone();
             std::thread::spawn(move || {
                 let mut worst = Duration::ZERO;
@@ -506,7 +519,7 @@ mod tests {
                 }
                 worst
             })
-        };
+        });
         let epoch = Instant::now();
         let times: Times = Arc::default();
         let counts: Arc<[Counts]> = vec![Counts::default()].into();
@@ -535,13 +548,12 @@ mod tests {
         }
         drop(sender);
         probing.store(false, Ordering::Relaxed);
-        let overslept = probe.join().unwrap();
         let times = times.lock().unwrap();
-        let sent: Vec<u8> = times.iter().map(|(_, mark)| *mark).collect();
+        let sent: Vec<u8> = times.iter().map(|(_, mark, _)| *mark).collect();
         assert_eq!(sent, (1..=9).collect::<Vec<u8>>());
         let late: Vec<f64> = times
             .iter()
-            .map(|(at, mark)| {
+            .map(|(at, mark, _)| {
                 let due = began + u64::from(*mark) * 100_000_000;
                 (*at as f64 - due as f64) / 1e6
             })
@@ -550,6 +562,22 @@ mod tests {
         let mean = late.iter().sum::<f64>() / late.len() as f64;
         eprintln!("osc send vs nanos_at: mean {mean:+.3} ms, worst {worst:.3} ms");
         assert_eq!(counts[0].sent.load(Ordering::Relaxed), 9);
+        let Some(probe) = probe else {
+            // A send may be late by what its thread waited to run since the send before:
+            // the scheduler decided that, not the sender.
+            let mut before = Duration::ZERO;
+            for (ms, (_, _, waited)) in late.iter().zip(times.iter()) {
+                let waited = waited.unwrap();
+                let allowed = 2.0 + waited.saturating_sub(before).as_secs_f64() * 1e3;
+                before = waited;
+                assert!(
+                    *ms >= -2.0 && *ms <= allowed,
+                    "{late:?}: allowed {allowed:.3} ms"
+                );
+            }
+            return;
+        };
+        let overslept = probe.join().unwrap();
         if overslept > Duration::from_millis(1) {
             eprintln!("timing not checked: this machine overslept 1 ms by {overslept:?}");
             return;
