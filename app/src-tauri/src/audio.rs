@@ -413,6 +413,7 @@ pub struct ProblemPayload {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MediaReasonPayload {
+    NoAudio,
     DiskFull,
     TooLong,
     NoLength,
@@ -424,6 +425,7 @@ pub enum MediaReasonPayload {
 impl From<MediaReason> for MediaReasonPayload {
     fn from(reason: MediaReason) -> MediaReasonPayload {
         match reason {
+            MediaReason::NoAudio => MediaReasonPayload::NoAudio,
             MediaReason::DiskFull => MediaReasonPayload::DiskFull,
             MediaReason::TooLong => MediaReasonPayload::TooLong,
             MediaReason::NoLength => MediaReasonPayload::NoLength,
@@ -2902,6 +2904,7 @@ mod tests {
     #[test]
     fn media_reasons_and_aux_failures_are_those_of_the_interface() {
         let reasons: Vec<String> = [
+            MediaReason::NoAudio,
             MediaReason::DiskFull,
             MediaReason::TooLong,
             MediaReason::NoLength,

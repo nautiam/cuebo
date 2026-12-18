@@ -165,6 +165,27 @@ fn empty_file_is_an_error() {
 }
 
 #[test]
+fn a_video_without_sound_or_an_audio_track_without_frames_has_no_audio() {
+    let video = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/video/no-audio.mp4");
+    for path in [video, fixture("no-frames.wav")] {
+        let result = analyze(&path, &[], &AtomicBool::new(false));
+        assert_eq!(
+            result.err(),
+            Some(MediaError::NoAudio),
+            "{}",
+            path.display()
+        );
+    }
+}
+
+#[test]
+fn an_audio_track_whose_packets_do_not_decode_is_damaged() {
+    // tone.m4a with its AAC frames zeroed: every packet is there, none decodes.
+    let result = analyze(&fixture("damaged.m4a"), &[], &AtomicBool::new(false));
+    assert!(matches!(result, Err(MediaError::Decode(_))), "{result:?}");
+}
+
+#[test]
 fn missing_file_is_io() {
     let result = analyze(&fixture("nope.wav"), &[], &AtomicBool::new(false));
     assert!(matches!(result, Err(MediaError::Io(_))), "{result:?}");

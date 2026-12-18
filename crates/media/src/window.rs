@@ -72,12 +72,12 @@ impl WindowReader {
         let format = open_format(path)?;
         let track = format
             .default_track(TrackType::Audio)
-            .ok_or_else(|| MediaError::Unsupported("no audio track".into()))?;
+            .ok_or(MediaError::NoAudio)?;
         let params = track
             .codec_params
             .as_ref()
             .and_then(|params| params.audio())
-            .ok_or_else(|| MediaError::Unsupported("no audio track".into()))?
+            .ok_or(MediaError::NoAudio)?
             .clone();
         let decoder = new_decoder(&params)?;
         let (track_id, time_base) = (track.id, track.time_base);

@@ -108,6 +108,17 @@ test("analysis bytes decode into MediaAnalysis", async () => {
   expect([...(await new TauriBackend().analyzeMedia("/music/a.wav")).max]).toEqual([0.5]);
 });
 
+test("a file without sound keeps the shell's code", async () => {
+  vi.mocked(invoke).mockRejectedValueOnce({
+    code: "noAudio",
+    message: "the file contains no audio",
+  });
+  await expect(new TauriBackend().analyzeMedia("/music/a.wav")).rejects.toEqual({
+    code: "noAudio",
+    message: "the file contains no audio",
+  });
+});
+
 test("analysis bytes of the wrong length are a decode error", async () => {
   expect(() => decodeAnalysis(new ArrayBuffer(10))).toThrow();
   vi.mocked(invoke).mockResolvedValueOnce(analysisBytes([-1, -1], [1, 1], 3));

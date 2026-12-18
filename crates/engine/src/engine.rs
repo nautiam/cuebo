@@ -75,7 +75,7 @@ pub enum AuxFailure {
 
 fn aux_failure(error: &MediaError) -> AuxFailure {
     match error {
-        MediaError::Unsupported(_) => AuxFailure::NoAudio,
+        MediaError::Unsupported(_) | MediaError::NoAudio => AuxFailure::NoAudio,
         MediaError::Io(_) | MediaError::Cache(..) => AuxFailure::Unreadable,
         MediaError::Decode(_) | MediaError::Cancelled => AuxFailure::Damaged,
         MediaError::CacheDiskFull => AuxFailure::DiskFull,
@@ -225,6 +225,7 @@ pub struct MediaProblem {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MediaReason {
+    NoAudio,
     DiskFull,
     TooLong,
     NoLength,
@@ -246,6 +247,7 @@ impl MediaProblem {
 impl From<&MediaError> for MediaProblem {
     fn from(error: &MediaError) -> MediaProblem {
         let (reason, limit_seconds) = match error {
+            MediaError::NoAudio => (Some(MediaReason::NoAudio), None),
             MediaError::CacheDiskFull => (Some(MediaReason::DiskFull), None),
             MediaError::TooLong { limit_seconds } => {
                 (Some(MediaReason::TooLong), Some(*limit_seconds))
@@ -5044,6 +5046,7 @@ mod tests {
                 MediaError::Unsupported("no audio track".into()),
                 AuxFailure::NoAudio,
             ),
+            (MediaError::NoAudio, AuxFailure::NoAudio),
             (MediaError::Io("gone".into()), AuxFailure::Unreadable),
             (MediaError::Decode("bad frame".into()), AuxFailure::Damaged),
             (MediaError::CacheDiskFull, AuxFailure::DiskFull),
@@ -5077,6 +5080,7 @@ mod tests {
         };
         use MediaReason::*;
         assert_eq!(problem(MediaError::CacheDiskFull), (Some(DiskFull), None));
+        assert_eq!(problem(MediaError::NoAudio), (Some(NoAudio), None));
         assert_eq!(
             problem(MediaError::TooLong {
                 limit_seconds: 14_400

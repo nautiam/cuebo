@@ -1,4 +1,4 @@
-import type { Marker } from "./cueGeometry";
+import { drawnX, type Marker } from "./cueGeometry";
 import type { Tick } from "./ruler";
 import type { SampleLine } from "./sampleWindows";
 
@@ -172,7 +172,7 @@ function paintPin(
   { height, pixelRatio }: PinScene,
   edge: string,
 ): void {
-  const x = Math.round(pin.x * pixelRatio) / pixelRatio;
+  const x = drawnX(pin.x, pixelRatio);
   context.fillStyle = pin.color;
   if (pin.fadeWidthPx > 0) {
     context.globalAlpha = 0.25;

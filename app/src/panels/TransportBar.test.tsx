@@ -489,6 +489,7 @@ test("a track that cannot play says why on the bar, in a few words", async () =>
       media("no name is free for a temp file in the cache", "cacheWrite"),
       "Cannot write this track's cache: check that Cuebo may write to its data folder",
     ],
+    [media("the file contains no audio", "noAudio"), "This track's file has no audio"],
     [
       media("the file is 44100 Hz but the track says 48000 Hz"),
       "Cannot play this track's audio file",
