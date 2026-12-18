@@ -265,6 +265,8 @@ test("the default fade accepts 0 to 3600 or empty when the field is left", async
   await app.user.paste("0");
   await app.user.keyboard("{Enter}");
   expect((await saved(backend)).cues.defaultFadeSeconds).toBe(0);
+  // Enter saves the field; it does not press Close.
+  expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
   await app.user.clear(fade);
   await app.user.tab();
   expect((await saved(backend)).cues.defaultFadeSeconds).toBeNull();

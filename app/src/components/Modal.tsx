@@ -1,4 +1,10 @@
-import { type ReactNode, useEffect, useId, useRef } from "react";
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+} from "react";
 import "./ui.css";
 
 interface ModalProps {
@@ -30,6 +36,34 @@ function keepFocusInside(box: HTMLElement, event: KeyboardEvent) {
     event.preventDefault();
     first.focus();
   }
+}
+
+// Controls that use Enter for themselves; a form submits itself.
+const OWN_ENTER = [
+  "textarea",
+  "select",
+  "button",
+  "a[href]",
+  "[contenteditable]",
+  "form",
+  '[role="combobox"][aria-expanded="true"]',
+  ...["listbox", "option", "grid", "gridcell", "tab", "menu", "menuitem", "tree", "treeitem"].map(
+    (role) => `[role="${role}"]`,
+  ),
+].join(", ");
+
+/** Enter presses the dialog's primary button; a danger button is never primary. */
+function pressPrimary(box: HTMLElement, event: ReactKeyboardEvent) {
+  if (event.key !== "Enter" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+  if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+  const target = event.target as Element;
+  // A dialog opened inside this one answers for itself.
+  if (target.closest('[role="dialog"]') !== box) return;
+  if (target !== box && target.closest(OWN_ENTER)) return;
+  const primary = box.querySelector<HTMLButtonElement>(".modal-actions .button-primary");
+  if (!primary || primary.disabled) return;
+  event.preventDefault();
+  primary.click();
 }
 
 export function Modal({ title, onCancel, children, actions, wide }: ModalProps) {
@@ -68,6 +102,9 @@ export function Modal({ title, onCancel, children, actions, wide }: ModalProps) 
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
+        onKeyDown={(event) => {
+          if (box.current) pressPrimary(box.current, event);
+        }}
       >
         <h2 id={titleId} className="modal-title">
           {title}

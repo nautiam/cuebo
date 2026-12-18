@@ -175,7 +175,10 @@ function TypeRow({ type, index, first, last, autoFocus, onDelete }: TypeRowProps
         onChange={(event) => setText(event.target.value)}
         onBlur={commit}
         onKeyDown={(event) => {
-          if (event.key === "Enter") commit();
+          if (event.key !== "Enter") return;
+          // Enter keeps the field's own meaning: it does not press the dialog's button.
+          event.preventDefault();
+          commit();
         }}
       />
       <label className="cue-type-toggle">
@@ -263,7 +266,9 @@ function OscDefault({ type }: { type: CueType }) {
         onChange={(event) => setText(event.target.value)}
         onBlur={commit}
         onKeyDown={(event) => {
-          if (event.key === "Enter") commit();
+          if (event.key !== "Enter") return;
+          event.preventDefault();
+          commit();
         }}
       />
       {problem ? (

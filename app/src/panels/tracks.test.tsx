@@ -546,3 +546,29 @@ test("the macOS menu does nothing for an unknown item, over an open dialog, or i
   expect(useUi.getState().trackDialog).toBeNull();
   act(() => resetShowMode());
 });
+
+test("Enter in the New Track dialog adds the track", async () => {
+  const { user } = await newProject();
+  await user.click(screen.getByRole("button", { name: "New Track" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  await user.type(dialog.getByLabelText("Name"), "Intro{Enter}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(names()).toEqual(["Intro"]);
+});
+
+test("Enter in an edited track presses Done, never Delete Track, and nothing while Done is off", async () => {
+  const app = await openProject(sampleProject([null]));
+  let dialog = within(await editSelected(app));
+  await app.user.selectOptions(dialog.getByLabelText("Frame rate"), "29.97");
+  const offset = dialog.getByLabelText("Offset");
+  await app.user.clear(offset);
+  await app.user.type(offset, "00:01:00:00{Enter}");
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  await app.user.keyboard("{Escape}");
+  dialog = within(await editSelected(app));
+  const name = dialog.getByLabelText("Name");
+  await app.user.clear(name);
+  await app.user.type(name, "Renamed{Enter}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(names()).toEqual(["Renamed"]);
+});
