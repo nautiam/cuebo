@@ -3331,6 +3331,7 @@ impl Control {
 
     /// `mix` in samples of the track; kept in the spec, so a load of its music later has it.
     fn set_slot_mix(&mut self, track_id: &str, mix: [SlotMix; 3]) {
+        let before = self.aux_streams();
         let Some(spec) = self.spec.as_mut().filter(|spec| spec.id == track_id) else {
             return;
         };
@@ -3341,6 +3342,18 @@ impl Control {
             }
         }
         let mix = engine_mix(spec, self.engine_rate);
+        // A slot moved far plays where nothing was read ahead: its blocks there come first.
+        let position = self.link.shared.read().snapshot.position;
+        let moved: Vec<(Arc<BlockStream>, i64)> = before
+            .into_iter()
+            .zip(self.aux_streams())
+            .filter(|((_, old), (_, new))| old != new)
+            .map(|(_, (stream, offset))| (stream, position - offset))
+            .collect();
+        for (stream, at) in &moved {
+            stream.pin(Some(*at));
+        }
+        self.wait_for_all(&moved);
         let loads = self.current;
         self.send(Command::SlotMix { loads, mix });
         self.aux_loop();

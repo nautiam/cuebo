@@ -480,6 +480,45 @@ fn a_far_seek_waits_for_the_slots_when_the_music_is_in_memory() {
 }
 
 #[test]
+fn an_offset_moved_far_while_playing_plays_from_the_new_place_without_an_underrun() {
+    let rig = rig(StreamConfig::new);
+    let aux = wav(&rig.dir, "aux.wav", 30.0);
+    rig.engine
+        .load(1, Some(track(Some(&aux), slot(0, 0.0, false))));
+    wait_for("the slot ready", || {
+        rig.engine.status().aux[0] == AuxState::Ready
+    });
+    let from = heard_now(&rig);
+    rig.engine.play(2);
+    wait_for("both heard", || sounds(&rig, from, MAIN + AUX));
+    let from = heard_now(&rig);
+    // Fifteen seconds into its file: far past the blocks read ahead of where it plays.
+    rig.engine.set_slot_mix(
+        "t",
+        [
+            slot(0, 0.0, false),
+            slot(-15 * i64::from(TRACK_RATE), 0.0, false),
+            SlotMix::default(),
+        ],
+    );
+    let full = |s: &f32| *s >= MAIN + AUX - 1e-3;
+    let after_move = || {
+        let heard = heard_since(&rig, from);
+        let dip = heard.iter().position(|s| !full(s))?;
+        let back = dip + heard[dip..].iter().position(full)?;
+        Some((heard, dip, back))
+    };
+    wait_for("100 ms heard past the move", || {
+        after_move().is_some_and(|(heard, _, back)| heard.len() - back > 4_410)
+    });
+    assert_eq!(rig.engine.status().underruns, 0);
+    let (heard, dip, back) = after_move().unwrap();
+    // The slot fades out and in, 10 ms each, with a callback or two between.
+    assert!(back - dip < 2 * 441 + 2 * 512, "{}", back - dip);
+    assert!(heard[back..].iter().all(full));
+}
+
+#[test]
 fn a_next_track_whose_slot_starts_far_into_its_file_plays_it_from_the_first_sample() {
     let rig = rig(StreamConfig::new);
     let caches = rig.dir.join("cache");
