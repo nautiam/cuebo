@@ -416,7 +416,7 @@ test("explains a missing device, a lost device and an unplayable file", async ()
   act(() => useEngineStatus.setState({ status: problem("deviceOpen") }));
   expect(notice().textContent).toBe("Cannot open the audio device: playing silently");
   act(() => useEngineStatus.setState({ status: problem("deviceLost") }));
-  expect(notice().textContent).toBe("Audio device disconnected: paused");
+  expect(notice().textContent).toBe("Audio device disconnected: press Play once it is back");
   // An unplayable file is told even while a device is open.
   act(() => useEngineStatus.setState({ status: problem("media", true) }));
   expect(notice().textContent).toBe("Cannot play this track's audio file");
@@ -531,7 +531,7 @@ test("says nothing about the device before the engine's first status", async () 
     }),
   );
   expect(bar().getByTestId("transport-notice").textContent).toBe(
-    "Audio device disconnected: paused",
+    "Audio device disconnected: press Play once it is back",
   );
   act(() =>
     useEngineStatus.setState({
@@ -602,6 +602,33 @@ test("slot 1 lost while playing on a listed device or on System default: timecod
         ...ENGINE_OK,
         musicSlot: { state: "running", wanted: null, lastChannels: 2 },
       },
+    }),
+  );
+  expect(bar().queryByTestId("transport-notice")).toBeNull();
+});
+
+test("slot 1 lost while stopped on a listed device or on System default: press Play once back", async () => {
+  const stands = (musicSlot: EngineStatus["musicSlot"]): EngineStatus => ({
+    ...ENGINE_OK,
+    device: null,
+    problem: { code: "deviceLost", message: "the device went away" },
+    musicSlot,
+  });
+  const { transport } = await withEngine(ENGINE_OK);
+  expect(transport.getState().status).toBe("stopped");
+  const notice = () => bar().getByTestId("transport-notice");
+  for (const musicSlot of [
+    { state: "failed", wanted: "Speakers", lastChannels: 2 },
+    { state: "failed", wanted: null, lastChannels: 2 },
+    { state: "noDevice", wanted: null, lastChannels: 2 },
+  ] as const) {
+    act(() => useEngineStatus.setState({ status: stands(musicSlot) }));
+    expect(notice().textContent).toBe("Audio device disconnected: press Play once it is back");
+    expect(notice().getAttribute("role")).toBe("alert");
+  }
+  act(() =>
+    useEngineStatus.setState({
+      status: { ...ENGINE_OK, musicSlot: { state: "running", wanted: null, lastChannels: 2 } },
     }),
   );
   expect(bar().queryByTestId("transport-notice")).toBeNull();
