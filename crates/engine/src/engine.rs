@@ -4260,9 +4260,9 @@ impl Control {
                 }
                 let mut seek = heard_by_seek.round() as i64;
                 if !self.playing() {
-                    // Play does nothing there: held where the timecode is, as when it stops.
+                    // Play does nothing there, but the outputs still follow: a console reads them.
                     if !self.music_sent && self.loading.is_none() {
-                        let held = chase.held.is_some();
+                        let due = jumped || chase.settled(now);
                         let may_try = chase
                             .device_tried
                             .is_none_or(|at| now >= at + CHASE_DEVICE_RETRY);
@@ -4273,8 +4273,9 @@ impl Control {
                             }
                             return;
                         }
-                        if jumped || !held {
-                            self.hold_at(seek.clamp(0, end));
+                        if due {
+                            self.drop_waiting_play();
+                            self.chase_seek(seek.clamp(0, end), now);
                         }
                         return;
                     }

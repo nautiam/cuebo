@@ -440,46 +440,54 @@ fn a_play_waiting_for_its_track_is_answered_when_a_chase_takes_over() {
     assert_eq!(engine.state().driver, Driver::Chase);
 }
 
+fn broken_on(name: &'static str) -> Loader {
+    let silent = silence();
+    Arc::new(
+        move |path: &Path, channels: &[u16], rate, cancel: &AtomicBool| {
+            if path.ends_with(name) {
+                return Err(MediaError::Decode("broken".into()));
+            }
+            silent(path, channels, rate, cancel)
+        },
+    )
+}
+
+fn locked(engine: &Engine) -> bool {
+    engine
+        .status()
+        .timecode_in
+        .is_some_and(|status| matches!(status.state, ChaseState::Locked { .. }))
+}
+
+/// Never played, but placed where the timecode is, within the seeks' cadence.
+fn follows_without_playing(engine: &Engine, sender: &Sender, starts_at: u64) {
+    wait_until("locked", 3.0, || locked(engine));
+    sleep(Duration::from_millis(500));
+    let from = Instant::now();
+    while from.elapsed() < Duration::from_millis(1_500) {
+        let state = engine.state();
+        assert_ne!(state.status, Status::Playing);
+        let frame = starts_at as f64 + state.position_samples as f64 / f64::from(SR) * FPS;
+        let lag = frame - sender.frame_at(Instant::now());
+        assert!(lag.abs() < 6.0, "{lag} frames off");
+        sleep(Duration::from_millis(20));
+    }
+}
+
 #[test]
-fn a_chase_on_a_track_whose_music_failed_holds_still() {
-    let broken: Loader =
-        Arc::new(|_: &Path, _: &[u16], _, _: &AtomicBool| Err(MediaError::Decode("broken".into())));
-    let (engine, _) = start_loading(broken);
+fn a_chase_on_a_track_whose_music_failed_follows_without_playing() {
+    let (engine, _) = start_loading(broken_on("a.wav"));
     wait_until("the media problem", 2.0, || {
         matches!(engine.status().problem, Some(Problem::Media(_)))
     });
     let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
     chase(&engine, &sender, ChaseMode::Chase);
-    wait_until("locked", 3.0, || {
-        engine
-            .status()
-            .timecode_in
-            .is_some_and(|status| matches!(status.state, ChaseState::Locked { .. }))
-    });
-    sleep(Duration::from_millis(300));
-    // Held where the timecode is, 5 s into the track.
-    let held = engine.state().position_samples;
-    assert!(held > 4 * i64::from(SR), "held at {held}");
-    sleep(Duration::from_secs(1));
-    assert_eq!(
-        engine.state().position_samples,
-        held,
-        "moved a track it cannot play"
-    );
+    follows_without_playing(&engine, &sender, START);
 }
 
 #[test]
-fn a_chase_on_a_next_track_whose_music_failed_holds_still() {
-    let silent = silence();
-    let loader: Loader = Arc::new(
-        move |path: &Path, channels: &[u16], rate, cancel: &AtomicBool| {
-            if path.ends_with("b.wav") {
-                return Err(MediaError::Decode("broken".into()));
-            }
-            silent(path, channels, rate, cancel)
-        },
-    );
-    let (engine, _) = start_loading(loader);
+fn a_chase_on_a_next_track_whose_music_failed_follows_without_playing() {
+    let (engine, _) = start_loading(broken_on("b.wav"));
     let b_at = START + SECONDS * 25;
     engine.set_next(Some(track("b", b_at)), EndAction::Advance);
     engine.seek(2, (SECONDS * u64::from(SR)) as i64 - i64::from(SR) / 2);
@@ -489,22 +497,56 @@ fn a_chase_on_a_next_track_whose_music_failed_holds_still() {
     });
     let sender = Sender::new(b_at + 125, FrameRate::F25, 1.0);
     chase(&engine, &sender, ChaseMode::Chase);
-    wait_until("locked", 3.0, || {
-        engine
-            .status()
-            .timecode_in
-            .is_some_and(|status| matches!(status.state, ChaseState::Locked { .. }))
-    });
-    sleep(Duration::from_millis(300));
-    // Held where the timecode is, 5 s into the track.
-    let held = engine.state().position_samples;
-    assert!(held > 4 * i64::from(SR), "held at {held}");
-    sleep(Duration::from_secs(1));
-    assert_eq!(
-        engine.state().position_samples,
-        held,
-        "moved a track it cannot play"
+    follows_without_playing(&engine, &sender, b_at);
+}
+
+#[test]
+fn artnet_out_follows_the_input_on_a_track_whose_music_failed() {
+    let (engine, _) = start_loading(broken_on("a.wav"));
+    let sent: Sent = Arc::default();
+    engine.set_artnet_with(
+        ArtnetConfig {
+            enabled: true,
+            interface: None,
+            target: ArtnetTarget::Unicast(Ipv4Addr::LOCALHOST),
+            offset_frames: 0,
+        },
+        Box::new(Recorder(sent.clone())),
     );
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    wait_until("locked", 3.0, || locked(&engine));
+    sleep(Duration::from_millis(500));
+    let from = Instant::now();
+    sleep(Duration::from_millis(1_500));
+    drop(engine);
+
+    let sent = sent.lock().unwrap();
+    let late: Vec<_> = sent.iter().filter(|(at, _)| *at > from).collect();
+    assert!(late.len() > 5, "{} packets", late.len());
+    let frames: Vec<f64> = late
+        .iter()
+        .map(|(at, packet)| {
+            let [f, s, m, h] = [packet[14], packet[15], packet[16], packet[17]].map(u64::from);
+            let frame = (((h * 60 + m) * 60 + s) * 25 + f) as f64;
+            let truth = sender.frame_at(*at);
+            assert!((frame - truth).abs() < 6.0, "sent {frame} at {truth}");
+            frame
+        })
+        .collect();
+    assert!(frames.last() > frames.first(), "stood at {frames:?}");
+}
+
+#[test]
+fn a_chase_held_on_a_broken_track_plays_once_a_good_one_loads() {
+    let (engine, _) = start_loading(broken_on("a.wav"));
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    wait_until("locked", 3.0, || locked(&engine));
+    sleep(Duration::from_millis(500));
+    engine.load(2, Some(track("c", START)));
+    wait_until("playing", 1.5, || engine.state().status == Status::Playing);
+    wait_until("at the timecode", 1.0, || lag(&engine, &sender).abs() < 1.0);
 }
 
 #[test]
