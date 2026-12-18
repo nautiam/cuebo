@@ -3083,6 +3083,15 @@ fn a_pause_and_a_play_as_slot_1_comes_back_on_a_device_that_stands_are_both_told
             "played from {}, paused at {paused}",
             engine.state().position_samples
         );
+        // Told on as it plays, not only once.
+        let from = engine.state().position_samples;
+        sleep(Duration::from_millis(400));
+        let ran = engine.state().position_samples - from;
+        assert!(
+            ran >= i64::from(MUSIC_RATE) / 5,
+            "ran {} ms in 400 ms",
+            ran * 1000 / i64::from(MUSIC_RATE)
+        );
         wait_until("the silent clock", || engine.status().device.is_none());
         sleep(Duration::from_millis(300));
         assert_eq!(engine.state().status, Status::Playing);

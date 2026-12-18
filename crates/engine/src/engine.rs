@@ -2601,6 +2601,8 @@ struct Control {
     unheard: Option<Unheard>,
     /// Commands sent when `unheard` last took in what was sent: past them it says nothing.
     line_sent: u64,
+    /// `unheard` is told as it is, as turned by what was sent since the install.
+    line_told: bool,
     /// Commands sent up to the last that moves the transport.
     transport_sent: u64,
     /// When the position last reported reaches the ear, while playing.
@@ -2737,6 +2739,7 @@ impl Control {
             attach_floor: None,
             unheard: None,
             line_sent: 0,
+            line_told: false,
             transport_sent: 0,
             reported_heard: None,
             sent_seq: 0,
@@ -4392,6 +4395,7 @@ impl Control {
         let pending = self.clock_after.take();
         self.run_until = None;
         self.unheard = None;
+        self.line_told = false;
         self.output = output;
         let old = std::mem::replace(&mut self.link, link);
         self.clock_after = Some(pending.unwrap_or_else(|| old.shared.map.clone()));
@@ -6521,7 +6525,8 @@ impl Control {
         let mut state = lock(&self.public.state).clone();
         let id = self.view.as_ref().map(|view| view.id.clone());
         // Played again once told paused; a line still running is told as before.
-        if state.track_id != id || (line.moving && state.status != Status::Paused) {
+        let ours = self.line_told || state.status == Status::Paused;
+        if state.track_id != id || (line.moving && !ours) {
             return false;
         }
         let Some(position) = self.unheard_at(Instant::now()) else {
@@ -6531,13 +6536,16 @@ impl Control {
         state.position_samples = position;
         if line.moving {
             state.status = Status::Playing;
-            let since = self.epoch.elapsed();
-            state.heard_at_unix_ms = unix_ms_at(since.as_nanos() as f64, since, SystemTime::now());
-            self.reported_heard = Some(Instant::now());
+            // Up to where the Play turned it, the line stands: it is heard from then on.
+            let heard = Instant::now().max(line.at);
+            let nanos = heard.duration_since(self.epoch).as_nanos() as f64;
+            state.heard_at_unix_ms = unix_ms_at(nanos, self.epoch.elapsed(), SystemTime::now());
+            self.reported_heard = Some(heard);
         } else {
             state.status = Status::Paused;
             state.heard_at_unix_ms = None;
         }
+        self.line_told = true;
         self.send_state(state.clone(), true);
         *lock(&self.public.state) = state;
         true
