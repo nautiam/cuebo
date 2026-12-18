@@ -6282,14 +6282,13 @@ impl Control {
         }
     }
 
-    /// From the smoothed line of slot 1's clock, so the window's clock does not shake; a break
-    /// the smoother has not seen yet is read from its first anchor.
+    /// From the smoothed line the position was read on, so the window's clock does not shake; a
+    /// break the smoother has not seen yet is read from its first anchor.
     fn heard_at(&self, snapshot: Snapshot, position: i64) -> Option<f64> {
         if snapshot.status != Status::Playing {
             return None;
         }
         let nanos = if let Some(at) = self.reported_heard {
-            // The line the position was read on: the newest may already be past a jump.
             at.saturating_duration_since(self.epoch).as_nanos() as f64
         } else if self.smoother.generation() == Some(snapshot.generation) {
             self.smoother.nanos_at(position) as f64

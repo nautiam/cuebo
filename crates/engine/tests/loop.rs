@@ -1253,19 +1253,26 @@ fn with_a_delay_the_position_goes_back_to_a_when_the_jump_is_heard() {
     }
     let wraps = goes_back_when_heard(&told, b, "the position");
     assert!(wraps >= 1, "no wrap was read: {:?}", told.last());
-    goes_back_when_heard(&window, b, "the window");
+    let wraps = goes_back_when_heard(&window, b, "the window");
+    assert!(
+        wraps >= 1,
+        "no wrap of the window was read: {:?}",
+        window.last()
+    );
 }
 
 /// Each step back is from near B, and what it steps back to moves on at once. Gives how many it
 /// could check.
 fn goes_back_when_heard(seen: &[(Instant, i64)], b: i64, what: &str) -> usize {
     let near = i64::from(RATE) / 20;
+    // The window's two clocks are read apart: a preempted read moves it back a little.
+    let wrap = i64::from(RATE) / 4;
     // Reads further apart than this say nothing of when a step was told.
     let dense = Duration::from_millis(20);
     let mut checked = 0;
     for (index, pair) in seen.windows(2).enumerate() {
         let ((was_at, was), (back_at, back)) = (pair[0], pair[1]);
-        if back >= was || back_at - was_at > dense {
+        if back > was - wrap || back_at - was_at > dense {
             continue;
         }
         assert!(
