@@ -85,7 +85,7 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Bấm vào waveform để đưa kim tới | Không nêu | Có, bắt vào biên khung | giả định |
 | Bấm đúp thước để vừa khít cả track | Không nêu | Có | giả định |
 | Timeline Breakdown | Có, menu Tools, Cmd+T [playback] | Có, Mod+T; thay chỗ phần thông tin track | giống |
-| Chế độ căn media (Cmd+L) | Có [tracks] | Có (kế hoạch 16): Media Line-Up, Ctrl+L (Cmd+L trên Mac) hay Tools › Media Line-Up (cả trong menu Tools trên macOS, ở đó mục có dấu chọn khi đang bật và ghi phím đang đặt, đổi theo Cài đặt); mỗi khe video một làn dưới dạng sóng, kéo thanh để đổi offset, bắt vào khung (Shift: 1 ms), Esc huỷ, một bước undo, offset −3600..3600 s; Show Mode khoá việc kéo; từ kế hoạch 18 mỗi làn của Media 2, Media 3 vẽ dạng sóng của tiếng, có thanh âm lượng và nút **M** (tắt tiếng), mỗi thay đổi một bước undo | khác một phần |
+| Chế độ căn media (Cmd+L) | Có [tracks] | Có (kế hoạch 16): Media Line-Up, Ctrl+L (Cmd+L trên Mac) hay Tools › Media Line-Up (cả trong menu Tools trên macOS, ở đó mục có dấu chọn khi đang bật và ghi phím đang đặt, đổi theo Cài đặt); mỗi khe video một làn dưới dạng sóng, kéo thanh để đổi offset, bắt vào khung (Shift: 1 ms), Esc hủy, một bước undo, offset −3600..3600 s; Show Mode khóa việc kéo; từ kế hoạch 18 mỗi làn của Media 2, Media 3 vẽ dạng sóng của tiếng, có thanh âm lượng và nút **M** (tắt tiếng), mỗi thay đổi một bước undo | khác một phần |
 
 ## Thanh điều khiển phát
 
