@@ -881,6 +881,17 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - When the cache is near its **Cache limit (GB)**, choosing a track no longer deletes the
   cache of the track after it, so that track does not have to read its music into the cache
   again, which takes minutes for a long one.
+- When the device of slot 1 comes back while playing, Art-Net and MTC no longer step back a
+  frame: before, they could send the frame before the one just sent, then that one again.
+  Now at most the frame just sent goes out once more.
+- With the A–B loop on while every output plays later so that slots 2 and 3 keep up (the
+  shared delay that Settings > Audio Output shows), the playhead and the video window go
+  back to A when the jump back is heard. Before, both went back one delay early, and the
+  playhead then stood at A until the sound caught up.
+- When the device of slot 1 comes back while playing but then stops answering, a Pause or
+  Play pressed then is heard one shared delay later, as on a device that plays. Before, it
+  counted at once, so when Cuebo moved on from that device, the music and the timecode were
+  off by about that delay.
 
 ### Security
 
