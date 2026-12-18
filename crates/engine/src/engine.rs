@@ -356,6 +356,9 @@ const CHASE_LEAD: f64 = 0.05;
 const MAX_CHASE_LEAD: f64 = 0.5;
 /// Once the lead is learnt, the chase seeks again if it was this far off.
 const LEARNT_RESEEK_FRAMES: f64 = 0.5;
+/// This many resyncs within `RELEARN_WINDOW` say the learnt lead is wrong: it is learnt again.
+const RELEARN_RESYNCS: usize = 3;
+const RELEARN_WINDOW: Duration = Duration::from_secs(10);
 
 /// What new settings do to a timecode output that may be running.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1010,8 +1013,8 @@ impl MusicLink {
                 .is_some_and(|at| now >= at + MUSIC_DETACH + 2 * block)
     }
 
-    /// While behind and playing: the delay it needs, in nanoseconds, once a dip has lasted
-    /// `BEHIND_AFTER`, from the best lead over that time.
+    /// While behind and playing: the delay it needs, in nanoseconds, once readings of its own
+    /// fault span `BEHIND_AFTER`, from the best lead over that time.
     fn behind_need(
         &mut self,
         now: Instant,
@@ -1027,7 +1030,8 @@ impl MusicLink {
         let lasting = self
             .dips
             .front()
-            .is_some_and(|(at, _)| now >= *at + BEHIND_AFTER);
+            .zip(self.dips.back())
+            .is_some_and(|((first, _), (last, _))| *last >= *first + BEHIND_AFTER);
         while self
             .dips
             .get(1)
@@ -1150,7 +1154,6 @@ fn ltc_routes(routes: &[ChannelSource], music: bool) -> [ChannelSource; MAX_CHAN
     map
 }
 
-/// Sent again on a later tick when the queue is full.
 /// One callback of the device, once it reports one.
 fn block_period(opened: &Opened) -> Duration {
     let rate = u64::from(opened.info.sample_rate.max(1));
@@ -1161,6 +1164,7 @@ fn block_period(opened: &Opened) -> Duration {
     Duration::from_nanos(frames * 1_000_000_000 / rate)
 }
 
+/// Sent again on a later tick when the queue is full.
 fn tell_music(out: &mut LtcOut, now: Instant) {
     if let Some(music) = &mut out.music {
         let on = music.wants_on();
@@ -2157,15 +2161,32 @@ struct Chase {
     off_since: Option<Instant>,
     /// When the chase last moved the transport.
     moved: Option<Instant>,
-    /// Seconds from sending a seek to hearing its sample, learnt from the first one.
+    /// Seconds from sending a seek to hearing its sample, learnt from one of its own seeks.
     lead: f64,
     learnt: bool,
+    /// Its last seek, while nothing else has moved the transport since.
+    probe: Option<Probe>,
+    resyncs: VecDeque<Instant>,
     /// The track position the chase last paused the transport at.
     held: Option<i64>,
     device_tried: Option<Instant>,
 }
 
+#[derive(Clone, Copy)]
+struct Probe {
+    /// How many commands the core will have applied once it has this seek.
+    applied_at: u64,
+    lead: f64,
+}
+
 impl Chase {
+    /// The output is another: what it learnt was that output's lead.
+    fn learn_again(&mut self) {
+        self.learnt = false;
+        self.probe = None;
+        self.resyncs.clear();
+    }
+
     fn new(source: Box<dyn TimecodeSource>, config: ChaseConfig, mode: ChaseMode) -> Chase {
         Chase {
             source,
@@ -2176,6 +2197,8 @@ impl Chase {
             moved: None,
             lead: CHASE_LEAD,
             learnt: false,
+            probe: None,
+            resyncs: VecDeque::new(),
             held: None,
             device_tried: None,
         }
@@ -2238,6 +2261,8 @@ struct Control {
     /// The delay the core last said it applied: the chase moves with it.
     applied_delay_nanos: u64,
     delay_sent: usize,
+    /// The core's delay as this tick read it.
+    delay_seen: usize,
     /// Set from outside: the music slots no longer plan the delay.
     manual_delay: bool,
     backlog: VecDeque<Command>,
@@ -2354,6 +2379,7 @@ impl Control {
             output_delay_nanos: 0,
             applied_delay_nanos: 0,
             delay_sent: 0,
+            delay_seen: 0,
             manual_delay: false,
             engine_rate: SILENT_RATE,
             smoother: Smoother::new(SILENT_RATE),
@@ -3487,8 +3513,12 @@ impl Control {
         self.backlog.clear();
         self.seek = None;
         self.watch = Watchdog::new(Instant::now());
+        if let Some(chase) = &mut self.chase {
+            chase.learn_again();
+        }
         let applied = self.link.shared.read().snapshot.output_delay;
         self.delay_sent = applied;
+        self.delay_seen = applied;
         self.delay_applied(applied);
         if let Some((music, ltc)) = self.gains {
             self.send(Command::Gains { music, ltc });
@@ -3541,6 +3571,7 @@ impl Control {
     /// The core keeps a new delay until nothing sounds, so it is sent once.
     fn follow_delay(&mut self) {
         let applied = self.link.shared.read().snapshot.output_delay;
+        self.delay_seen = applied;
         let before = self.applied_delay_nanos;
         self.delay_applied(applied);
         if self.applied_delay_nanos != before {
@@ -4676,6 +4707,11 @@ impl Control {
     }
 
     fn send(&mut self, command: Command) {
+        if matches!(command, Command::Seek { .. } | Command::Load { .. }) {
+            if let Some(chase) = &mut self.chase {
+                chase.probe = None;
+            }
+        }
         self.backlog.push_back(command);
         self.flush();
     }
@@ -4873,10 +4909,9 @@ impl Control {
                 let mut seek = heard_by_seek.round() as i64;
                 if !self.playing() {
                     // The core takes a new delay at the play: the lead would be the old one's.
-                    let delay_pending =
-                        self.link.shared.read().snapshot.output_delay != self.delay_sent;
-                    if chase.settled(now, heard_in) && !delay_pending {
-                        let lead = Duration::from_secs_f64(chase.lead);
+                    if chase.settled(now, heard_in) && self.delay_seen == self.delay_sent {
+                        let lead_used = chase.lead;
+                        let lead = Duration::from_secs_f64(lead_used);
                         let may_try = chase
                             .device_tried
                             .is_none_or(|at| now >= at + CHASE_DEVICE_RETRY);
@@ -4891,12 +4926,12 @@ impl Control {
                             };
                             seek = (track_samples(frame, rate, &spec).round() as i64).clamp(0, end);
                         }
-                        self.chase_play(seek, now);
+                        self.chase_play(seek, now, lead_used);
                     }
                     return;
                 }
                 if jumped {
-                    self.chase_seek(seek, now);
+                    self.chase_seek(seek, now, chase.lead);
                     return;
                 }
                 if !chase.settled(now, heard_in) {
@@ -4905,19 +4940,32 @@ impl Control {
                 let heard = lock(&self.public.state).position_samples as f64;
                 let off = heard - now_target;
                 let off_frames = off / f64::from(spec.sample_rate) * fps(spec.rate);
+                let applied = self.link.shared.read().commands;
                 let chase = self.chase.as_mut().unwrap();
                 if !chase.learnt {
-                    chase.learnt = true;
-                    chase.lead = (chase.lead - off / f64::from(spec.sample_rate)).clamp(0.0, most);
+                    // Only a seek of its own says how late what it sends is heard.
+                    let Some(probe) = chase.probe else {
+                        let lead = chase.lead;
+                        self.chase_seek(seek, now, lead);
+                        return;
+                    };
+                    if applied < probe.applied_at {
+                        return;
+                    }
+                    let lead = (probe.lead - off / f64::from(spec.sample_rate)).clamp(0.0, most);
+                    chase.lead = lead;
                     // Under RESYNC_FRAMES it would stay this far off for the whole run.
                     if off_frames.abs() > LEARNT_RESEEK_FRAMES {
-                        let lead = Duration::from_secs_f64(chase.lead);
-                        if let Some(frame) = chase.chaser.position_ahead(now, lead) {
+                        // Without a position it is measured again on the next tick.
+                        let ahead = Duration::from_secs_f64(lead);
+                        if let Some(frame) = chase.chaser.position_ahead(now, ahead) {
+                            chase.learnt = true;
                             let seek = track_samples(frame, rate, &spec).round() as i64;
-                            self.chase_seek(seek.clamp(0, end), now);
+                            self.chase_seek(seek.clamp(0, end), now, lead);
                         }
                         return;
                     }
+                    chase.learnt = true;
                 }
                 if off_frames.abs() <= RESYNC_FRAMES {
                     chase.off_since = None;
@@ -4925,7 +4973,20 @@ impl Control {
                 }
                 let since = *chase.off_since.get_or_insert(now);
                 if now >= since + RESYNC_AFTER {
-                    self.chase_seek(seek, now);
+                    chase.resyncs.push_back(now);
+                    while chase
+                        .resyncs
+                        .front()
+                        .is_some_and(|at| now >= *at + RELEARN_WINDOW)
+                    {
+                        chase.resyncs.pop_front();
+                    }
+                    let lead = chase.lead;
+                    if chase.resyncs.len() >= RELEARN_RESYNCS {
+                        eprintln!("chase: resynced {RELEARN_RESYNCS} times in 10 s, learning the lead again");
+                        chase.learn_again();
+                    }
+                    self.chase_seek(seek, now, lead);
                 }
             }
             ChaseState::Stopped { rate, frame } => {
@@ -4965,9 +5026,9 @@ impl Control {
         true
     }
 
-    fn chase_play(&mut self, position: i64, now: Instant) {
+    fn chase_play(&mut self, position: i64, now: Instant, lead: f64) {
         self.drop_waiting_play();
-        self.chase_seek(position, now);
+        self.chase_seek(position, now, lead);
         let seq = self.sent_seq;
         if self.loading.is_some() {
             self.waiting_play = Some(seq);
@@ -4976,7 +5037,8 @@ impl Control {
         }
     }
 
-    fn chase_seek(&mut self, position: i64, now: Instant) {
+    /// `lead`: the one `position` was taken with.
+    fn chase_seek(&mut self, position: i64, now: Instant, lead: f64) {
         if let Some(chase) = &mut self.chase {
             chase.moved = Some(now);
             chase.off_since = None;
@@ -4984,6 +5046,10 @@ impl Control {
         }
         // Timecode coming in does not wait: a short silence beats falling behind it.
         self.jump(position, false);
+        let applied_at = self.commands_sent + self.backlog.len() as u64;
+        if let Some(chase) = &mut self.chase {
+            chase.probe = Some(Probe { applied_at, lead });
+        }
     }
 
     /// Paused at `position`, sent once.
@@ -6189,6 +6255,14 @@ mod tests {
         for (at, need) in needs(&|_| ms(-15.0)) {
             let want = (at >= 500).then_some(applied + ms(15.0));
             assert_eq!(need, want, "at {at} ms");
+        }
+        // One reading and then none of its own fault is not a dip that lasts.
+        let mut link = MusicLink::new(Arc::default(), Arc::default(), MusicPhase::Behind);
+        assert_eq!(link.behind_need(from, Some(ms(-15.0)), true, applied), None);
+        for n in 1..=100u64 {
+            let now = from + Duration::from_millis(10 * n);
+            let need = link.behind_need(now, Some(ms(-15.0)), false, applied);
+            assert_eq!(need, None, "at {} ms", 10 * n);
         }
     }
 
