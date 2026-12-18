@@ -576,7 +576,16 @@ impl LtcRenderer {
             true => music.nanos_at(ltc_from) as f64,
             false => from_nanos,
         };
-        self.previous = old.filter(|old| old.playing).map(|old| (old, until));
+        // Clocks told one after another before the first is heard: the line still heard goes on.
+        let previous = match self.previous {
+            Some((heard, heard_until))
+                if elsewhere && self.previous_elsewhere && nanos < heard_until =>
+            {
+                Some(heard)
+            }
+            _ => old.filter(|old| old.playing),
+        };
+        self.previous = previous.map(|segment| (segment, until));
         self.previous_elsewhere = elsewhere;
         let mut current = Segment {
             music,
@@ -706,6 +715,112 @@ mod tests {
     fn a_new_clock_told_after_its_first_frame_edge_goes_on_at_the_next_one() {
         // Heard from 500 ms, its first edge at 520 ms, told of at 530 ms.
         goes_on_unbroken(&across_a_new_clock(50, 53));
+    }
+
+    /// Told of in block `told`, heard from `lead` ns after that block.
+    #[derive(Clone, Copy)]
+    struct NewClock {
+        told: u64,
+        lead: u64,
+        rate: u32,
+        ltc: bool,
+    }
+
+    /// Frames heard on a 44.1 kHz LTC device that follows a 48 kHz core until the first new clock,
+    /// then each of `clocks` in turn on the same line; and the blocks written.
+    fn across_new_clocks(clocks: &[NewClock]) -> (Vec<i64>, Vec<Vec<f32>>) {
+        let old = Arc::new(TimeMap::default());
+        let maps: Vec<_> = clocks
+            .iter()
+            .map(|_| Arc::new(TimeMap::default()))
+            .collect();
+        let (mut control, mut renderer) = ltc_out(old.clone(), 44_100, 1);
+        let mut routes = [ChannelSource::Mute; MAX_CHANNELS];
+        routes[0] = ChannelSource::Ltc;
+        assert!(control.send(LtcCommand::Routing(routes)));
+        let feed = |engine_rate: u32, ltc: bool| LtcFeed {
+            engine_rate,
+            track: ltc.then_some(LtcTrack {
+                rate: FrameRate::F25,
+                origin: 0,
+                end: i64::MAX,
+            }),
+            loads: 1,
+            next: None,
+        };
+        assert!(control.send(LtcCommand::Feed(feed(48_000, true))));
+        let mut decoder = timecode::ltc::LtcDecoder::new(44_100);
+        let mut out = vec![0.0; 441];
+        let (mut frames, mut blocks) = (Vec::new(), Vec::new());
+        for n in 0..150u64 {
+            let at = n * 10_000_000;
+            let mut playing = (&old, 48_000u32, 0);
+            for (clock, map) in clocks.iter().zip(&maps) {
+                if n == clock.told {
+                    assert!(control.send(LtcCommand::Clock(map.clone())));
+                    assert!(control.send(LtcCommand::Feed(feed(clock.rate, clock.ltc))));
+                }
+                if n >= clock.told {
+                    playing = (map, clock.rate, clock.lead);
+                }
+            }
+            let (map, rate, lead) = playing;
+            let heard = at + lead;
+            map.publish(Anchor {
+                position: (heard as u128 * u128::from(rate) / 1_000_000_000) as i64,
+                at_nanos: heard,
+                playing: true,
+                generation: 4,
+                loads: 1,
+            });
+            renderer.render(&mut out, at);
+            frames.extend(decoder.push(&out).iter().map(|frame| {
+                let tc = frame.timecode;
+                i64::from(tc.seconds) * 25 + i64::from(tc.frames)
+            }));
+            blocks.push(out.clone());
+        }
+        (frames, blocks)
+    }
+
+    #[test]
+    fn new_clocks_told_before_the_first_is_heard_go_on_from_the_line_still_heard() {
+        // Lost, found again and lost again, each clock heard 50 ms after it is told.
+        let clock = |told: u64, rate: u32| NewClock {
+            told,
+            lead: 50_000_000,
+            rate,
+            ltc: true,
+        };
+        let two = [clock(50, 48_000), clock(52, 44_100)];
+        goes_on_unbroken(&across_new_clocks(&two).0);
+        let three = [clock(50, 48_000), clock(52, 44_100), clock(54, 48_000)];
+        goes_on_unbroken(&across_new_clocks(&three).0);
+    }
+
+    #[test]
+    fn a_line_no_longer_heard_is_not_heard_again_on_a_new_clock() {
+        // The old line is heard up to 535 ms, where the first new clock has no LTC.
+        let clocks = [
+            NewClock {
+                told: 50,
+                lead: 35_000_000,
+                rate: 48_000,
+                ltc: false,
+            },
+            NewClock {
+                told: 54,
+                lead: 50_000_000,
+                rate: 44_100,
+                ltc: true,
+            },
+        ];
+        let (frames, blocks) = across_new_clocks(&clocks);
+        // The second is heard from 590 ms, its first frame at 600 ms.
+        for (n, block) in blocks.iter().enumerate().take(60).skip(54) {
+            assert!(block.iter().all(|&sample| sample == 0.0), "block {n}");
+        }
+        assert!(frames.len() > 30, "{frames:?}");
     }
 
     #[test]
