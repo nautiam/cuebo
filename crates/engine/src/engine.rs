@@ -343,6 +343,8 @@ pub struct EngineStatus {
     /// None: the silent clock.
     pub device: Option<OpenDevice>,
     pub problem: Option<Problem>,
+    /// The track's own problem, also while a device problem is the one in `problem`.
+    pub media_problem: Option<Problem>,
     pub mtc: OutputState,
     pub artnet: OutputState,
     pub virtual_midi: bool,
@@ -1282,6 +1284,7 @@ impl Public {
         let status = EngineStatus {
             device: None,
             problem: None,
+            media_problem: None,
             mtc: OutputState::Off,
             artnet: OutputState::Off,
             virtual_midi: cfg!(all(unix, feature = "audio")),
@@ -3487,6 +3490,12 @@ impl Control {
             self.answer_failed_load();
             return;
         }
+        // A decode that failed before is told no more; a stream that still faults is told again
+        // by the tick.
+        if self.media_problem.is_some() {
+            self.media_problem = None;
+            self.publish_status();
+        }
         let waiting = self.waiting_play.take();
         let last_seek = self.seek;
         self.send_load(self.view.clone(), Some(media));
@@ -4023,6 +4032,7 @@ impl Control {
             .clone()
             .or(self.media_problem.clone())
             .or_else(|| lock(&self.public.trouble).clone().map(Problem::Cache));
+        status.media_problem = self.media_problem.clone();
         status.mtc = self.mtc_state.clone();
         status.artnet = self.artnet_state.clone();
         status.timecode_in = self.timecode_in.clone();
@@ -4155,9 +4165,12 @@ impl Control {
         if let Some(chase) = &mut self.chase {
             chase.mode = ChaseMode::Follow;
         }
-        if self.driver == Driver::Chase {
-            // Only the chase plays while it drives; its play must not come after it.
-            self.waiting_play = None;
+        if self.driver == Driver::Chase && self.waiting_play.is_some() {
+            // Only the chase plays while it drives: its play must not come after it, but the
+            // app's play it took over is still answered.
+            self.drop_waiting_play();
+            let (seq, enabled) = (self.sent_seq, self.return_to_start);
+            self.send(Command::ReturnToStart { seq, enabled });
         }
         self.driver = Driver::App;
     }

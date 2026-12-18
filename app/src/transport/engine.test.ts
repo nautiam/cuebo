@@ -213,6 +213,22 @@ test("a file the engine cannot play ends the wait", () => {
   expect(fake.transport.getState().status).toBe("stopped");
 });
 
+test("a file the engine cannot play ends the wait while a device problem comes first", () => {
+  const fake = setup();
+  const silent = {
+    ...WITH_DEVICE,
+    device: null,
+    problem: { code: "deviceOpen" as const, message: "not here" },
+  };
+  useEngineStatus.setState({ status: silent });
+  fake.transport.play();
+  expect(fake.transport.getState().status).toBe("starting");
+  useEngineStatus.setState({
+    status: { ...silent, mediaProblem: { code: "media", message: "cannot decode" } },
+  });
+  expect(fake.transport.getState().status).toBe("stopped");
+});
+
 test("a cache over its cap does not end the wait", () => {
   const fake = setup();
   useEngineStatus.setState({ status: WITH_DEVICE });
