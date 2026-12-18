@@ -54,13 +54,37 @@ test("body text and dim text are AA on the panel and on raised", () => {
   }
 });
 
-test("a cue type dimmed by solo can still be clicked, so its name stays AA", () => {
-  const body = /\.cue-chip\[data-dimmed\]\s*\{([^}]*)\}/.exec(css("panels/cues.css"))?.[1] ?? "";
-  const opacity = Number(/opacity:\s*([\d.]+)/.exec(body)?.[1] ?? 1);
-  const panel = token("--panel");
-  const name = over(token("--text"), panel, opacity);
-  const chip = over(token("--raised"), panel, opacity);
-  expect(ratio(name, chip)).toBeGreaterThanOrEqual(4.5);
+// Opacity a rule in cues.css gives `selector`, 1 if none does.
+const opacityIn = (selector: string) => {
+  for (const [, list = "", body = ""] of css("panels/cues.css")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!list.split(",").some((one) => one.trim() === selector)) continue;
+    const value = /opacity:\s*([\d.]+)/.exec(body)?.[1];
+    if (value) return Number(value);
+  }
+  return 1;
+};
+// Solo-dimmed and Show Mode chips still take an Alt-click, so both must stay AA.
+const FADED = [".cue-chip[data-dimmed]", ".cue-chip[data-show-locked]"];
+const faded = (chip: string, part: string) => opacityIn(chip) * opacityIn(`${chip} ${part}`);
+
+test("a solo-dimmed cue type keeps its name at 0.6", () => {
+  expect(faded(".cue-chip[data-dimmed]", ".cue-chip-name")).toBeCloseTo(0.6, 5);
+});
+
+test.each(FADED)("%s: the name stays AA", (chip) => {
+  const raised = token("--raised");
+  const name = over(token("--text"), raised, faded(chip, ".cue-chip-name"));
+  expect(ratio(name, raised)).toBeGreaterThanOrEqual(4.5);
+});
+
+test.each(FADED)("%s: the key badge stays AA", (chip) => {
+  const raised = token("--raised");
+  const opacity = faded(chip, ".cue-chip-key");
+  const text = over(token("--text-dim"), raised, opacity);
+  const badge = over(token("--bg"), raised, opacity);
+  expect(ratio(text, badge)).toBeGreaterThanOrEqual(4.5);
 });
 
 test("a form control's border stands out 3:1 from the panel and the page it sits on", () => {

@@ -47,10 +47,18 @@
   box-shadow: inset 0 0 0 1px var(--chip);
 }
 
-/* Still clickable (Alt-click solos it too): the name stays above AA. */
+/* Alt-click still solos it: the name fades only as far as AA allows, the key badge not at all. */
 .cue-chip[data-dimmed] {
-  opacity: 0.6;
+  --chip-dim: color-mix(in srgb, var(--chip) 60%, transparent);
   cursor: default;
+  border-color: color-mix(in srgb, var(--border) 60%, transparent);
+  background:
+    linear-gradient(var(--chip-dim), var(--chip-dim)) left / 3px 100% no-repeat,
+    color-mix(in srgb, var(--raised) 60%, transparent);
+}
+
+.cue-chip[data-dimmed]:hover {
+  border-color: var(--chip-dim);
 }
 
 .cue-chip-name {
@@ -74,6 +82,11 @@
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   text-align: center;
+}
+
+.cue-chip[data-dimmed] .cue-chip-name,
+.cue-chip[data-dimmed] .cue-chip-lock {
+  opacity: 0.6;
 }
 
 .solo-exit {
@@ -194,7 +207,20 @@
   color: var(--text-dim);
 }
 
-/* Show Mode: a click on a type drops no cue, so the chip looks like it. Alt-click still solos. */
+/* Show Mode: a click drops no cue, so the chip fades; Alt-click still solos, so the badge stays AA. */
 .cue-chip[data-show-locked] {
+  --chip-dim: color-mix(in srgb, var(--chip) 55%, transparent);
+  border-color: color-mix(in srgb, var(--border) 55%, transparent);
+  background:
+    linear-gradient(var(--chip-dim), var(--chip-dim)) left / 3px 100% no-repeat,
+    color-mix(in srgb, var(--raised) 55%, transparent);
+}
+
+.cue-chip[data-show-locked]:hover {
+  border-color: var(--chip-dim);
+}
+
+.cue-chip[data-show-locked] .cue-chip-name,
+.cue-chip[data-show-locked] .cue-chip-lock {
   opacity: 0.55;
 }
