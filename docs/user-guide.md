@@ -1692,8 +1692,7 @@ While it is on, **nothing in the project changes**:
 - Undo and redo do nothing.
 
 Turning Show Mode on also turns the [A–B loop](#ab-loop) off, and the loop stays locked
-while Show Mode is on. It also closes any open dialog and a cue cell that is open for
-editing.
+while Show Mode is on.
 
 These still work: Play, Pause, the position slider and moving the playhead, going to a
 cue (the cue keys, **Go to Cue**), choosing a track, **Return to start on stop**,
@@ -1911,7 +1910,7 @@ more columns in the cue list:
   Shift for ten frames. **Ctrl+Shift+← and →** (Cmd+Option on a Mac) move them five seconds.
 - **L** and **F** open the label or the fade of the cue: the selected one when exactly one
   is selected, otherwise the one at or before the playhead. F does nothing while the FADE
-  column is hidden in **Settings > Cues**; L always works, as LABEL cannot be hidden.
+  column is hidden in **Settings > Cues**; L works whatever columns are shown.
 - **Mod+X, Mod+C and Mod+V** cut, copy and paste the selected cues; on macOS, the Edit menu
   does the same. Pasted cues go on the selected track with the first cue on the playhead,
   and are selected. A cue is left out, and Cuebo says how many were, when it would land past
@@ -2143,7 +2142,7 @@ turn costs minutes and not the show.
   the folder are left alone. Backups of a project of another name are counted apart.
 - **Back Up Now** in Settings > Backup writes one at once, also with automatic backup off
   or nothing changed, and says where it went or why it could not. It is off on the start
-  screen, where no project is open. **Back up every (minutes)** and **Backups to keep for
+  screen, where no project is open, and while a backup is being written. **Back up every (minutes)** and **Backups to keep for
   each project** are off while **Back up automatically** is off.
 - **If a backup cannot be written** (the folder is full, read-only or gone), a message at the top says so once. It is shown again only
   after a backup has worked in between.
@@ -2282,8 +2281,8 @@ Things to know:
   that field and leaves Settings open.
 - In the cue list the plain arrows, Home, End, Enter and F2 move between cells and edit them
   (see [Using the cue list from the keyboard](#the-cue-list)).
-- On a slider or a number box (the **OUT** volume, the LTC level, a Media volume, a slot
-  gain), the plain arrows, Home, End, Page Up and Page Down move that control, not the
+- On a slider (the **OUT** volume, the LTC level, the volume of Media 2 or Media 3, *Volume
+  of the main file*), the plain arrows, Home, End, Page Up and Page Down move that control, not the
   playhead; with Shift, Mod or Alt they stay shortcuts. The position slider is the exception:
   its keys move the playhead.
 - A menu (the **⋯** buttons, the wrench, the window button) opens with Enter, Space or ↓, and
@@ -2312,7 +2311,8 @@ elsewhere, stops waiting and changes nothing.
   but not Ctrl, Cmd or Alt combinations. Media Line-Up is the one exception: it takes Ctrl
   (Cmd on a Mac) with a letter, and nothing else, except Q, H, M and W, which macOS uses to
   quit, hide, minimize and close the window, and a letter a fixed shortcut already has: N,
-  O, S, Z, A, G, T, E, C, X, V and Y (Ctrl+Y is redo). Cuebo says why, as in *Ctrl+S is
+  O, S, Z, A, G, T, E, C, X, V and Y (Y because Ctrl+Y is redo on Windows and Linux; it is
+  refused on a Mac too). Cuebo says why, as in *Ctrl+S is
   already Save, so … cannot be used for Media Line-Up.*
 - **The move keys carry the rest.** The key you give *Move the playhead back* is the small
   step, with Shift the medium step, with Ctrl or Cmd the large step, and with Alt, Alt+Shift
@@ -2354,7 +2354,8 @@ from making your computer log in to a server of their choosing.
 
 ### Messages
 
-Messages appear at the top of the window. One that only reports what happened (cues
+Messages appear at the top of the window, or in the dialog you are using when they concern
+it (importing cues, exporting a file, saving a template). One that only reports what happened (cues
 imported, cues left out, files skipped) goes away after 8 seconds; an error stays until
 you click **Dismiss**.
 
@@ -2368,15 +2369,15 @@ you click **Dismiss**.
 | *This file has no audio.* | The file, often a video, has no sound, or its sound track holds none. |
 | *This audio file could not be read.* | The file was recognised but is damaged. |
 | *This is not a Cuebo template.* | The file in the templates folder is not a template, or is from a newer Cuebo, or holds a type Cuebo refuses. |
-| *The audio file was not found.* | The track's audio file is not where the project says; see [above](#a-track-says-its-audio-file-was-not-found). |
+| *The audio file was not found.* | Exporting an audio file: the track's audio file is not where the project says; see [above](#a-track-says-its-audio-file-was-not-found). |
 | *The file is too large: up to 8 MB and 50,000 rows.* | A cue file to import is bigger than Cuebo reads. |
-| *This file is not text.* | A cue file to import is not a CSV or TAB text file. |
+| *This file is not text.* | A cue file to import holds bytes that text never has, so it is not a CSV or TAB file. |
 | *This name cannot be used as a file name.* | The name has characters, or a form, that a file name cannot hold. |
 | *A file with this name already exists.* | Cuebo does not write over that file here; choose another name. |
 | *Another audio export is still running.* | Wait for it to end, or cancel it, before starting the next. |
 
-When a project on the recent list cannot be opened, the message also offers **Remove from
-list**.
+When a project on the recent list cannot be read (it was moved or deleted, or its drive is
+gone), the message also offers **Remove from list**.
 
 ### Other things
 

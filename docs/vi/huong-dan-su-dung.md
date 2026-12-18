@@ -1599,7 +1599,7 @@ Khi nó bật, **không gì trong dự án đổi được**:
 - Undo và redo không làm gì.
 
 Bật Show Mode cũng tắt [vòng lặp A–B](#vòng-lặp-ab), và vòng lặp bị khóa trong lúc Show Mode
-bật. Bật Show Mode còn đóng mọi hộp thoại đang mở và ô cue đang mở để sửa.
+bật.
 
 Những việc này vẫn chạy: Phát, Tạm dừng, thanh vị trí và dời kim phát, đi tới cue (các phím
 cue, **Tới cue**), chọn track, **Quay về điểm bắt đầu khi dừng**, Timeline Breakdown, Lưu, mở
@@ -1708,7 +1708,7 @@ cue. Cue có fade kèm một tam giác mờ chạy từ cue tới hết fade.
   trong lúc kéo để làm ngược lại. Lần kéo bị hệ thống hủy (chẳng hạn cửa sổ khác giành con
   trỏ) thì cue và kim phát về chỗ cũ.
 - **Sao chép:** giữ Alt/Option khi bắt đầu kéo. Cue cũ ở yên, các bản sao được chọn.
-- **Sửa:** nhấp đúp vào ghim để mở ô NHÃN của cue đó trong bảng cue.
+- **Sửa:** bấm đúp vào ghim để mở ô NHÃN của cue đó trong bảng cue.
 - Cue của loại đã khóa không dời được. Cả một lần kéo là một bước undo.
 
 ### Bảng cue
@@ -1803,7 +1803,7 @@ bảng cue:
   khung. **Ctrl+Shift+← và →** (Cmd+Option trên Mac) dời chúng năm giây.
 - **L** và **F** mở ô nhãn hoặc ô fade của cue: cue đang chọn nếu chỉ chọn một, không thì
   cue tại hoặc ngay trước kim phát. F không làm gì khi cột FADE đang ẩn trong **Cài đặt >
-  Cue**; L thì luôn dùng được, vì cột NHÃN không ẩn được.
+  Cue**; L thì dùng được dù các cột nào đang hiện.
 - **Mod+X, Mod+C và Mod+V** cắt, sao chép và dán các cue đang chọn; trên macOS, menu Edit
   cũng vậy. Cue dán vào track đang chọn, cue đầu tiên nằm ở kim phát, và được chọn sẵn. Cue
   bị bỏ, và Cuebo báo bao nhiêu cue bị bỏ, khi nó rơi ra sau cuối track, rơi trúng một cue
@@ -1908,7 +1908,7 @@ với file CSV.
 - Mỗi cue thành một marker. Tên marker là số cue rồi nhãn (`12 Intro`), chỉ một trong hai nếu
   cái kia trống. Marker được đánh số `M1`, `M2`, … theo thời gian trong mỗi file. Một file
   cho nhiều track thì marker của các track nằm chung một danh sách, xếp theo thời gian tính
-  từ đầu track của chính nó, nên marker của các track xen lẫn nhau; với REAPER, hãy tích
+  từ đầu track của chính nó, nên marker của các track xen lẫn nhau; với Reaper, hãy tích
   **Mỗi track một file**.
 - Thời gian của marker tính từ mẫu đầu tiên của nhạc trên track. **Offset** và **Pre-roll**
   của track không được cộng vào. Vì vậy trong Reaper, hãy đặt file nhạc ở đầu project (vị trí
@@ -2021,7 +2021,7 @@ nhầm chỉ làm mất vài phút chứ không mất cả chương trình.
   nguyên. Bản sao lưu của dự án tên khác được đếm riêng.
 - **Sao lưu ngay** trong Cài đặt > Sao lưu ghi một bản ngay, kể cả khi tự sao lưu đang tắt
   hoặc chưa có gì đổi, và cho biết bản ghi ở đâu hoặc vì sao không ghi được. Nút này tắt ở
-  màn hình bắt đầu, khi chưa mở dự án nào. **Sao lưu mỗi (phút)** và **Số bản sao lưu giữ
+  màn hình bắt đầu, khi chưa mở dự án nào, và trong lúc đang ghi một bản sao lưu. **Sao lưu mỗi (phút)** và **Số bản sao lưu giữ
   cho mỗi dự án** tắt khi **Tự sao lưu** tắt.
 - **Nếu không ghi được bản sao lưu** (thư mục đầy, chỉ đọc hay không còn), một thông báo ở trên cùng nói một lần. Nó chỉ hiện
   lại sau khi đã có một lần sao lưu thành công.
@@ -2153,8 +2153,8 @@ Cần biết:
   Trong một ô của Cài đặt, Enter áp dụng ô đó và để Cài đặt mở.
 - Trong bảng cue, mũi tên trơn, Home, End, Enter và F2 dùng để đi giữa các ô và sửa ô (xem
   [Dùng bảng cue bằng bàn phím](#bảng-cue)).
-- Khi bàn phím đang ở một thanh trượt hay ô số (âm lượng **OUT**, mức LTC, âm lượng Media,
-  gain của một khe), mũi tên trơn, Home, End, Page Up và Page Down dời thanh đó chứ không dời
+- Khi bàn phím đang ở một thanh trượt (âm lượng **OUT**, mức LTC, âm lượng Media 2 hay Media
+  3, *Âm lượng file chính*), mũi tên trơn, Home, End, Page Up và Page Down dời thanh đó chứ không dời
   kim phát; kèm Shift, Mod hay Alt thì vẫn là phím tắt. Thanh vị trí là ngoại lệ: phím của
   nó dời kim phát.
 - Một menu (các nút **⋯**, nút cờ lê, nút cửa sổ) mở bằng Enter, Space hay ↓, còn ↑ mở nó ở mục
@@ -2183,7 +2183,8 @@ không đổi gì.
   tổ hợp với Ctrl, Cmd hay Alt. Riêng Media Line-Up thì ngược lại: nó nhận Ctrl (Cmd trên Mac)
   kèm một chữ cái, và chỉ nhận như vậy, trừ Q, H, M và W, là các phím macOS dùng để thoát,
   ẩn, thu nhỏ và đóng cửa sổ, và trừ chữ đã thuộc một phím tắt cố định: N, O, S, Z, A, G, T,
-  E, C, X, V và Y (Ctrl+Y là redo). Cuebo nói lý do, như *Ctrl+S đã là Lưu, nên không dùng …
+  E, C, X, V và Y (Y vì Ctrl+Y là redo trên Windows và Linux; trên Mac Y cũng bị từ chối).
+  Cuebo nói lý do, như *Ctrl+S đã là Lưu, nên không dùng …
   cho Bật hoặc tắt Media Line-Up được.*
 - **Hai phím di chuyển kéo theo các phím còn lại.** Phím bạn gán cho *Lùi kim phát* là bước
   nhỏ, thêm Shift là bước vừa, thêm Ctrl hoặc Cmd là bước lớn, còn Alt, Alt+Shift và
@@ -2225,7 +2226,8 @@ bạn đăng nhập vào máy chủ do họ chọn.
 
 ### Các thông báo
 
-Thông báo hiện ở trên cùng cửa sổ. Thông báo chỉ cho biết việc vừa xảy ra (đã nhập cue, cue
+Thông báo hiện ở trên cùng cửa sổ, hoặc trong hộp thoại đang dùng nếu nó nói về hộp thoại đó
+(nhập cue, xuất file, lưu template). Thông báo chỉ cho biết việc vừa xảy ra (đã nhập cue, cue
 bị bỏ, file bị bỏ qua) tự tắt sau 8 giây; thông báo lỗi ở lại tới khi bạn bấm **Đóng**.
 
 | Thông báo | Nghĩa là |
@@ -2238,15 +2240,15 @@ bị bỏ, file bị bỏ qua) tự tắt sau 8 giây; thông báo lỗi ở l�
 | *Định dạng âm thanh này chưa được hỗ trợ.* | Cuebo không nhận ra file là loại âm thanh nó đọc được. |
 | *File này không có tiếng.* | File, thường là video, không có tiếng, hoặc track âm thanh của nó không chứa gì. |
 | *Không đọc được file âm thanh này.* | Nhận ra định dạng nhưng file bị hỏng. |
-| *Không tìm thấy file nhạc.* | File nhạc của track không nằm ở chỗ dự án ghi; xem [ở trên](#track-báo-không-tìm-thấy-file-nhạc). |
+| *Không tìm thấy file nhạc.* | Khi xuất file âm thanh: file nhạc của track không nằm ở chỗ dự án ghi; xem [ở trên](#track-báo-không-tìm-thấy-file-nhạc). |
 | *File quá lớn: tối đa 8 MB và 50.000 dòng.* | File cue cần nhập lớn hơn mức Cuebo đọc. |
-| *File này không phải văn bản.* | File cue cần nhập không phải file chữ CSV hay TAB. |
+| *File này không phải văn bản.* | File cue cần nhập có những byte mà văn bản không bao giờ có, nên không phải file CSV hay TAB. |
 | *Tên này không dùng làm tên file được.* | Tên có ký tự, hoặc có dạng, mà tên file không chứa được. |
 | *Đã có file trùng tên.* | Ở đây Cuebo không ghi đè file đó; hãy chọn tên khác. |
 | *Một lần xuất file âm thanh khác vẫn đang chạy.* | Chờ nó xong, hoặc hủy nó, rồi mới bắt đầu lần kế. |
 
-Khi không mở được một dự án trong danh sách gần đây, thông báo còn có nút **Bỏ khỏi danh
-sách**.
+Khi không đọc được một dự án trong danh sách gần đây (đã bị chuyển, xóa, hay ổ đĩa không
+còn), thông báo còn có nút **Bỏ khỏi danh sách**.
 
 ### Điều khác
 
