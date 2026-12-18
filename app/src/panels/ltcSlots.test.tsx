@@ -872,7 +872,7 @@ test("a slot on slot 1's device asks the LTC question: slot 1 plays the music th
   expect(saved().ltcSlots[0]).toMatchObject({ enabled: true, device: "Scarlett 4i4", delayMs: 0 });
 });
 
-test("a device taken from a slot or given to one says only what happens to the music", async () => {
+test("a device taken from a slot or given to one says what happens to the music and the old LTC", async () => {
   const { dialog, user } = await openAudio(
     [
       { enabled: true, device: "Focusrite 2i2", music: true },
@@ -904,10 +904,26 @@ test("a device taken from a slot or given to one says only what happens to the m
   await answer(stops, "new one");
   await user.selectOptions(select(dialog, "Slot 3 device"), "Behringer 8");
   await answer(
-    "On the new device the music comes in after about a second at the earliest.",
-    "old device",
+    "Any LTC the slot played on its old device stops at once; on the new one the music comes " +
+      "in after about a second at the earliest.",
+    "stops its music",
   );
   expect(saved().ltcSlots.map((slot) => slot.device)).toEqual(["Focusrite 2i2", null]);
+});
+
+test("a slot moved from slot 1's device to a device it plays music on is told as music coming in", async () => {
+  const { dialog, user } = await openAudio(
+    [{ enabled: true, device: "Scarlett 4i4", music: true }],
+    RUNNING,
+    { routes: { "Behringer 8": ["left"] } },
+    playingInShowMode,
+  );
+  await user.selectOptions(select(dialog, "Slot 2 device"), "Behringer 8");
+  const question = await screen.findByRole("dialog", {
+    name: "Change the music on this device while playing?",
+  });
+  expect(question.textContent).toContain("Any LTC the slot played on its old device");
+  expect(question.textContent).not.toContain("stops its music");
 });
 
 test("Play music on a slot that is off or has no device changes without a question", async () => {

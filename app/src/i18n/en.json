@@ -697,7 +697,7 @@
     "slotEnabledBody": "The music is playing, and Show Mode is on. A slot turned off stops its music and LTC at once; a slot turned on plays its LTC at once and its music after about a second at the earliest.",
     "slotDeviceBody": "The music is playing, and Show Mode is on. The old device stops its music and LTC at once; on the new one the music comes in after about a second at the earliest.",
     "slotDeviceOffBody": "The music is playing, and Show Mode is on. The old device stops its music and LTC at once.",
-    "slotDeviceOnBody": "The music is playing, and Show Mode is on. On the new device the music comes in after about a second at the earliest.",
+    "slotDeviceOnBody": "The music is playing, and Show Mode is on. Any LTC the slot played on its old device stops at once; on the new one the music comes in after about a second at the earliest.",
     "slotChannelBody": "The music is playing, and Show Mode is on. Music taken off its last channel fades out at once; any other change of a channel is heard at once, and music on a device that had no music channel comes in after about a second at the earliest.",
     "slotDelayBody": "The music is playing, and Show Mode is on. The music and the LTC on this device jump to the new delay at once.",
     "cancel": "Cancel",
