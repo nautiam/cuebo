@@ -241,9 +241,9 @@ impl<S: Schedule> Run<S> {
             };
             let until = feed.map.heard_rendered_until();
             if until != rendered.0 {
-                let step = match rendered.0 {
-                    u64::MAX => 0,
-                    before => until.saturating_sub(before),
+                let step = match (rendered.0, until) {
+                    (u64::MAX, _) | (_, u64::MAX) => 0,
+                    (before, until) => until.saturating_sub(before),
                 };
                 rendered = (until, self.epoch.elapsed().as_nanos() as u64, step);
             }
@@ -336,9 +336,8 @@ impl<S: Schedule> Run<S> {
                 spin_sleep::sleep(wait);
                 continue;
             }
-            // Rendering stopped (a stall), past what was rendered: the transport may yet stop
-            // short of this frame, and a pause would then send one behind it. A device that tells
-            // of its buffers late still renders on time, and its frames go.
+            // Rendering stopped past this frame: a pause would land behind it. A device that
+            // tells of its buffers late still renders on time.
             let stalled = now.saturating_sub(rendered.1) > (2 * rendered.2).max(RENDER_STALL);
             if at > until && stalled {
                 thread::sleep(IDLE);
