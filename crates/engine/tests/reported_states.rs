@@ -1,0 +1,164 @@
+//! The transport states told while the audio side renders: never back to one told before.
+
+use std::any::Any;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::{sleep, JoinHandle};
+use std::time::{Duration, Instant};
+
+use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
+use cuebo_engine::{
+    DeviceInfo, Engine, EngineEvent, Loader, Media, MediaInfo, OpenDevice, Problem, Status,
+    StreamConfig, TrackSpec, TransportState,
+};
+use timecode::FrameRate;
+
+const RATE: u32 = 48_000;
+const SECONDS: usize = 60;
+/// A second a block: each render takes long enough for the control thread to read in it.
+const BLOCK: usize = 48_000;
+
+struct Running {
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(thread) = self.thread.take() {
+            thread.join().unwrap();
+        }
+    }
+}
+
+/// Renders its blocks one after another, far faster than they are heard.
+struct Racing;
+
+impl Devices for Racing {
+    fn list(&self) -> Vec<DeviceInfo> {
+        vec![DeviceInfo {
+            name: "racing".into(),
+            channels: 2,
+            is_default: true,
+        }]
+    }
+
+    fn open(
+        &self,
+        _: Option<&str>,
+        epoch: Instant,
+        make: &mut dyn FnMut(u32, usize) -> Renderer,
+    ) -> Result<Opened, Problem> {
+        let mut renderer = make(RATE, 2);
+        let health = Arc::new(Health::default());
+        let stop = Arc::new(AtomicBool::new(false));
+        let (stopping, beat) = (stop.clone(), health.clone());
+        let thread = std::thread::spawn(move || {
+            let mut out = vec![0.0; BLOCK * 2];
+            while !stopping.load(Ordering::SeqCst) {
+                renderer.render(&mut out, epoch.elapsed().as_nanos() as u64);
+                beat.callback();
+                sleep(Duration::from_millis(2));
+            }
+        });
+        Ok(Opened {
+            info: OpenDevice {
+                name: "racing".into(),
+                channels: 2,
+                sample_rate: RATE,
+            },
+            health,
+            stream: Box::new(Running {
+                stop,
+                thread: Some(thread),
+            }) as Box<dyn Any>,
+        })
+    }
+}
+
+fn loader() -> Loader {
+    Arc::new(|_: &Path, _: &[u16], rate: u32, _: &AtomicBool| {
+        let len = rate as usize * SECONDS;
+        let media = Media {
+            sample_rate: rate,
+            left: vec![0.0; len].into_boxed_slice(),
+            right: vec![0.0; len].into_boxed_slice(),
+        };
+        let info = MediaInfo {
+            sample_rate: RATE,
+            channels: 2,
+            frames: (RATE as usize * SECONDS) as u64,
+        };
+        Ok((media, info))
+    })
+}
+
+fn spec() -> TrackSpec {
+    TrackSpec {
+        id: "a".into(),
+        media: Some("a.wav".into()),
+        sample_rate: RATE,
+        frames: (RATE as usize * SECONDS) as u64,
+        pre_roll_samples: 0,
+        rate: FrameRate::F25,
+        offset_frames: 0,
+        ltc_channels: vec![],
+        main_gain_db: 0.0,
+        aux: [None, None],
+    }
+}
+
+fn wait_until(what: &str, done: impl Fn() -> bool) {
+    let until = Instant::now() + Duration::from_secs(5);
+    while !done() {
+        assert!(Instant::now() < until, "waited too long for {what}");
+        sleep(Duration::from_millis(2));
+    }
+}
+
+#[test]
+fn the_states_told_never_go_back() {
+    let told: Arc<Mutex<Vec<TransportState>>> = Arc::default();
+    let sink = told.clone();
+    let engine = Engine::start_with_devices(
+        loader(),
+        Arc::new(Racing),
+        StreamConfig::in_memory_only(),
+        move |event| {
+            if let EngineEvent::Transport(state) = event {
+                sink.lock().unwrap().push(state);
+            }
+        },
+    );
+    engine.set_device(Some("racing"));
+    engine.load(1, Some(spec()));
+    wait_until("the load", || engine.state().track_id.is_some());
+    let mut seq = 1;
+    for _ in 0..30 {
+        seq += 1;
+        engine.play(seq);
+        sleep(Duration::from_millis(8));
+        seq += 1;
+        engine.pause(seq);
+        sleep(Duration::from_millis(8));
+        seq += 1;
+        engine.seek(seq, 0);
+        sleep(Duration::from_millis(4));
+    }
+    wait_until("the last seek", || engine.state().seq == seq);
+    assert_ne!(engine.state().status, Status::Playing);
+    let told = told.lock().unwrap();
+    let first = told
+        .iter()
+        .position(|state| state.track_id.is_some())
+        .unwrap();
+    for (before, state) in told.iter().zip(&told[1..]) {
+        assert!(state.seq >= before.seq, "{before:?} then {state:?}");
+    }
+    assert!(
+        told[first..].iter().all(|state| state.track_id.is_some()),
+        "{told:?}"
+    );
+}
