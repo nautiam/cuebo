@@ -1238,7 +1238,7 @@ fn an_invalidated_stream_comes_back_on_the_line_it_ran_on() {
             let engine = playing_long_after(fake, &rates, Duration::from_millis(delay));
             let origin = Instant::now();
             sleep(Duration::from_millis(300));
-            let mut moved = Vec::new();
+            let (mut moved, mut ahead) = (Vec::new(), Vec::new());
             for _ in 0..6 {
                 let before = told_behind(&engine, origin, Duration::from_millis(150));
                 let first = fake.health.lock().unwrap().clone().unwrap();
@@ -1250,13 +1250,19 @@ fn an_invalidated_stream_comes_back_on_the_line_it_ran_on() {
                     assert!(began.elapsed() < Duration::from_secs(2), "not back");
                     nap(Duration::from_millis(2));
                 }
-                sleep(Duration::from_millis(100));
+                // Until the new core is heard the line is told; never ahead of it.
+                let early = told_behind(&engine, origin, Duration::from_millis(100));
                 let after = told_behind(&engine, origin, Duration::from_millis(150));
                 moved.push(((after - before) * 10.0).round() / 10.0);
+                ahead.push(((before - early) * 10.0).round() / 10.0);
             }
             assert!(
                 moved.iter().all(|moved| moved.abs() < 5.0),
                 "D {delay} ms: the music came back {moved:?} ms off its line"
+            );
+            assert!(
+                ahead.iter().all(|&ahead| ahead < 1.5),
+                "D {delay} ms: told {ahead:?} ms ahead of the line as it came back"
             );
         });
     }
