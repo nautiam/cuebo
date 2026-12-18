@@ -171,6 +171,8 @@ pub struct TimecodeInStatus {
     /// The frame coming in now, since midnight at its own rate.
     pub timecode: Option<u64>,
     pub problem: Option<InProblem>,
+    /// The input device open now, under its name in the list.
+    pub device: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -2258,10 +2260,11 @@ impl Control {
                 if self.driver == Driver::Chase {
                     self.end_loop();
                 }
-                self.timecode_in = self.chase.as_ref().map(|_| TimecodeInStatus {
+                self.timecode_in = self.chase.as_ref().map(|chase| TimecodeInStatus {
                     state: ChaseState::NoSignal,
                     timecode: None,
                     problem: None,
+                    device: chase.source.opened_device(),
                 });
                 self.publish_status();
             }
@@ -4242,6 +4245,7 @@ impl Control {
             ChaseState::Stopped { rate, frame } => (Some(frame as f64), Some(rate)),
             ChaseState::NoSignal | ChaseState::Locking => (None, None),
         };
+        let device = chase.source.opened_device();
         let source_problem = chase.source.problem().map(|problem| match problem {
             InputProblem::InputDevice => InProblem::InputDevice,
             InputProblem::PortInUse => InProblem::PortInUse,
@@ -4267,6 +4271,7 @@ impl Control {
             state,
             timecode: frame.map(|frame| frame.floor() as u64),
             problem,
+            device,
         });
         self.publish_status();
         if mode == ChaseMode::Chase {

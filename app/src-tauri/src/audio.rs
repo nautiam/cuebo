@@ -2692,6 +2692,7 @@ mod tests {
             state,
             timecode,
             problem,
+            device: None,
         };
         serde_json::to_value(timecode_in_payload(Some(&status))).unwrap()
     }
@@ -3874,6 +3875,7 @@ mod tests {
                 state: ChaseState::NoSignal,
                 timecode: None,
                 problem: Some(InProblem::PortInUse),
+                device: None,
             }),
             ..fake.status()
         });
