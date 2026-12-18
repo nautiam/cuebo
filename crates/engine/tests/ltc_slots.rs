@@ -2313,3 +2313,180 @@ fn ten_losses_and_returns_leak_nothing() {
         wait_until("the load", || engine.state().seq == seq);
     }
 }
+
+/// How slot 1 comes back while playing.
+#[derive(Clone, Copy, Debug)]
+enum Back {
+    /// Unplugged, on the silent clock a while, then plugged in again.
+    Replugged,
+    /// Its stream invalidated, and opened again at once.
+    Invalidated,
+}
+
+/// The longest stands of Art-Net and MTC from just before slot 1 comes back, with `delay_ms`
+/// of output delay and blocks of `block` frames once it is back; and where each began, in ms
+/// from the moment slot 1 went or was replugged.
+fn stands_as_slot_1_comes_back(back: Back, delay_ms: u32, block: usize) -> [(f64, f64); 2] {
+    let fake = Fake::new();
+    let engine = Engine::start_with_devices(
+        loader(),
+        fake.clone(),
+        StreamConfig::in_memory_only(),
+        |_| {},
+    );
+    engine.set_device(Some("music"));
+    engine.set_routing(&[ChannelSource::Mute, ChannelSource::Ltc]);
+    engine.set_output_delay(Duration::from_millis(u64::from(delay_ms)));
+    engine.load(1, Some(spec()));
+    wait_until("the delay", || output_delay_ms(&engine) == delay_ms);
+    let artnet: Sent = Arc::default();
+    engine.set_artnet_with(
+        ArtnetConfig {
+            enabled: true,
+            interface: None,
+            target: ArtnetTarget::Unicast(Ipv4Addr::LOCALHOST),
+            offset_frames: 0,
+        },
+        Box::new(Recorder(artnet.clone())),
+    );
+    let mtc: Stamped = Arc::default();
+    engine.set_mtc_with(
+        MtcConfig {
+            enabled: true,
+            port: None,
+            offset_frames: 0,
+        },
+        Box::new(Stamps(mtc.clone())),
+    );
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    sleep(Duration::from_secs(1));
+    let event = match back {
+        Back::Replugged => {
+            fake.unplug("music");
+            wait_until("the silent clock", || engine.status().device.is_none());
+            sleep(Duration::from_millis(700));
+            fake.plugs["music"].block.store(block, Ordering::SeqCst);
+            let at = Instant::now();
+            fake.plug_in("music");
+            at
+        }
+        Back::Invalidated => {
+            fake.plugs["music"].block.store(block, Ordering::SeqCst);
+            let health = fake.plugs["music"].health.lock().unwrap().clone().unwrap();
+            let at = Instant::now();
+            health.invalidate("the sample rate changed".into());
+            at
+        }
+    };
+    sleep(Duration::from_secs(1));
+    assert_eq!(engine.state().status, Status::Playing);
+    assert!(engine.status().device.is_some());
+    let from = event - Duration::from_millis(50);
+    let stand = |stamps: Vec<Instant>| {
+        let stamps: Vec<Instant> = stamps.into_iter().filter(|at| *at >= from).collect();
+        let (gap, at) = stamps
+            .windows(2)
+            .map(|two| (two[1] - two[0], two[0]))
+            .max()
+            .unwrap();
+        let since = if at >= event {
+            (at - event).as_secs_f64()
+        } else {
+            -(event - at).as_secs_f64()
+        };
+        (gap.as_secs_f64() * 1e3, since * 1e3)
+    };
+    let around = |stamps: &[(Instant, String)]| {
+        let kept: Vec<&(Instant, String)> = stamps.iter().filter(|(at, _)| *at >= from).collect();
+        let worst = (1..kept.len())
+            .max_by_key(|&i| kept[i].0 - kept[i - 1].0)
+            .unwrap();
+        (worst.saturating_sub(3)..(worst + 5).min(kept.len()))
+            .map(|i| {
+                let step = i
+                    .checked_sub(1)
+                    .map_or(0.0, |j| (kept[i].0 - kept[j].0).as_secs_f64() * 1e3);
+                format!("+{step:.0}:{}", kept[i].1)
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    // Where the timecode line is, in ms of frames ahead of the clock, before and after.
+    let line = |from_ms: f64, to_ms: f64| {
+        let phases: Vec<f64> = (artnet.lock().unwrap().iter())
+            .filter_map(|(at, packet)| {
+                let since = if *at >= event {
+                    (*at - event).as_secs_f64()
+                } else {
+                    -(event - *at).as_secs_f64()
+                } * 1e3;
+                (from_ms..to_ms)
+                    .contains(&since)
+                    .then(|| artnet_frame(packet) as f64 * 40.0 - since)
+            })
+            .collect();
+        phases.iter().sum::<f64>() / phases.len() as f64
+    };
+    println!(
+        "  the line moved {:+.1} ms",
+        line(500.0, 900.0) - line(-600.0, -100.0)
+    );
+    let artnet: Vec<(Instant, String)> = (artnet.lock().unwrap().iter())
+        .map(|(at, packet)| (*at, artnet_frame(packet).to_string()))
+        .collect();
+    let mtc: Vec<(Instant, String)> = (mtc.lock().unwrap().iter())
+        .map(|(at, bytes)| {
+            let what = match bytes[0] {
+                0xF1 => format!("q{}", bytes[1] >> 4),
+                0xF0 => format!("FULL{:?}", &bytes[5..9]),
+                other => format!("{other:x}"),
+            };
+            (*at, what)
+        })
+        .collect();
+    println!("  Art-Net around: {}", around(&artnet));
+    println!("  MTC around: {}", around(&mtc));
+    let artnet = artnet.iter().map(|(at, _)| *at).collect();
+    let mtc = mtc.iter().map(|(at, _)| *at).collect();
+    [stand(artnet), stand(mtc)]
+}
+
+#[test]
+#[ignore]
+fn stands_as_slot_1_comes_back_measured() {
+    let cases: Vec<(u32, usize)> = std::env::var("CASES")
+        .map(|cases| {
+            (cases.split(',').map(|case| {
+                let (delay, block) = case.split_once('/').unwrap();
+                (delay.parse().unwrap(), block.parse().unwrap())
+            }))
+            .collect()
+        })
+        .unwrap_or_else(|_| vec![(0, 480), (0, 4_800), (50, 4_800), (100, 4_800)]);
+    for back in [Back::Replugged, Back::Invalidated] {
+        for &(delay_ms, block) in &cases {
+            {
+                let [artnet, mtc] = stands_as_slot_1_comes_back(back, delay_ms, block);
+                println!(
+                    "{back:?} D={delay_ms} block={block}: Art-Net {:.0} ms at {:+.0}, MTC {:.0} ms at {:+.0}",
+                    artnet.0, artnet.1, mtc.0, mtc.1
+                );
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "red until slot 1 comes back without a stand: return-d0-gap.md"]
+fn the_outputs_never_stand_as_slot_1_comes_back() {
+    for back in [Back::Replugged, Back::Invalidated] {
+        let [artnet, mtc] = stands_as_slot_1_comes_back(back, 0, 4_800);
+        assert!(
+            artnet.0 < 60.0 && mtc.0 < 30.0,
+            "{back:?}: Art-Net stood {:.0} ms, MTC {:.0} ms",
+            artnet.0,
+            mtc.0
+        );
+    }
+}
