@@ -6778,6 +6778,22 @@ mod tests {
     }
 
     #[test]
+    fn restarts_on_ticks_the_tap_dropped_frames_do_not_put_a_slot_behind() {
+        let from = Instant::now();
+        let at = |ms: u64| from + Duration::from_millis(ms);
+        let ticks = |own_fault: bool| {
+            let mut link = MusicLink::new(Arc::default(), Arc::default(), MusicPhase::In);
+            for ms in (0..400).step_by(100) {
+                link.playing_tick(at(ms), Some(10e6), true, 1, own_fault, true);
+            }
+            link.phase
+        };
+        // A full ring is slot 1's doing: what runs dry after it is not the slot's own fault.
+        assert_eq!(ticks(false), MusicPhase::In);
+        assert_eq!(ticks(true), MusicPhase::Behind);
+    }
+
+    #[test]
     fn a_ready_slot_goes_in_only_with_its_delay_planned_and_applied() {
         let now = Instant::now();
         let tick = |planned, delay_ready| {
