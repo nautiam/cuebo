@@ -1898,11 +1898,12 @@ fn paused_while_it_stands(fake: &Arc<Fake>, engine: &Engine) {
 }
 
 /// "A", whose clock runs fast, took a Pause and a Play seconds ago, then stands: a line from
-/// them is well behind what it played. With where it played up to.
+/// them is well behind what it played. Returns where it was heard just before it stood.
 fn stood_long_after_a_play(fake: &Arc<Fake>) -> (Engine, i64) {
+    // A line some 800 ms behind: still well past the bound after a long stand on a slow runner.
     fake.plug("A", None)
         .fast_permille
-        .store(100, Ordering::SeqCst);
+        .store(200, Ordering::SeqCst);
     let engine = playing_on_a(fake);
     engine.pause(3);
     wait_until("paused", || engine.state().status == Status::Paused);
