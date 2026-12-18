@@ -543,7 +543,8 @@ to the music. After **Change**:
   *Turning the music on while playing*;
 - a slot switched off, or moved off its device, stops its music and LTC there at once; on
   the new device the music waits to come in;
-- any other change of a channel is heard at once;
+- any other change of a channel is heard at once; when the last music channel turns to
+  **LTC**, its LTC comes in about 50 ms later;
 - a new delay moves the music and the LTC of that device at once.
 
 Turning **Play music** on or off on a slot that is switched off or has no device asks
