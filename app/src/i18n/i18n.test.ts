@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import en from "./en.json";
-import { resolveLanguage } from "./index";
+import { initI18n, resolveLanguage } from "./index";
 import vi from "./vi.json";
 
 type Tree = { [key: string]: string | Tree };
@@ -43,4 +43,14 @@ test("language follows the setting, then the OS, then en", () => {
   expect(resolveLanguage(null, "vi")).toBe("vi");
   expect(resolveLanguage(null, "fr-FR")).toBe("en");
   expect(resolveLanguage(null, "")).toBe("en");
+});
+
+test("the page says which language it is in, so a screen reader reads it in that voice", async () => {
+  const i18n = initI18n("vi");
+  expect(document.documentElement.lang).toBe("vi");
+  await i18n.changeLanguage("en");
+  expect(document.documentElement.lang).toBe("en");
+  initI18n("vi");
+  expect(document.documentElement.lang).toBe("vi");
+  await i18n.changeLanguage("en");
 });

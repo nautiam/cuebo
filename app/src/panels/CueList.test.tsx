@@ -408,7 +408,8 @@ test("scrolling draws the rows that come into view and drops the old ones", asyn
   scrollTo(grid, 2500 * ROW);
   await waitFor(() => expect(rowOf(grid, "c2500")).toBeTruthy());
   expect(rowOf(grid, "c2500").getAttribute("aria-rowindex")).toBe("2502");
-  expect(rowOf(grid, "c0")).toBeNull();
+  // c0 stays: its TIME cell is the grid's Tab stop.
+  expect(rowOf(grid, "c1")).toBeNull();
   expect(drawn(grid)).toBeLessThan(60);
 });
 
@@ -444,6 +445,8 @@ test("while playing, a current row that is not drawn is scrolled into view", asy
   const { grid, transport } = await showList(manyRows(5000));
   const list = listOf(grid);
   expect(list.scrollTop).toBe(0);
+  // The Tab stop stays on c0, so the row coming up is not drawn.
+  cell(grid, "c0", "label").focus();
   act(() => transport.play());
   act(() => transport.seek(1500 * 1600));
   now = 10;
@@ -538,4 +541,99 @@ test("moving down into a row past the bottom edge scrolls the list with it", asy
   await waitFor(() => expect(rowOf(grid, "c9").querySelector("input")).toBeTruthy());
   // Row 9 ends at 28 + 10 x 28 = 308, 8 px past the bottom.
   expect(listOf(grid).scrollTop).toBe(HEAD + 10 * ROW - 300);
+});
+
+test("Tab reaches the grid once, at the TIME cell of the current cue", async () => {
+  const { grid, user, transport } = await showList([
+    ["a", 0],
+    ["b", 30],
+    ["c", 60],
+  ]);
+  act(() => transport.seek(35 * 1600));
+  await waitFor(() => expect(rowOf(grid, "b").getAttribute("aria-current")).toBe("true"));
+  const stops = [...grid.querySelectorAll<HTMLElement>("[tabindex]")].filter(
+    (each) => each.tabIndex === 0,
+  );
+  expect(stops).toEqual([cell(grid, "b", "time")]);
+  screen.getByRole("separator", { name: "Resize the waveform" }).focus();
+  await user.tab();
+  expect(document.activeElement).toBe(cell(grid, "b", "time"));
+});
+
+test("the arrows walk the cells, TIME and CUE TYPE too; Home and End go to the row's ends", async () => {
+  const { grid, user } = await showList([
+    ["a", 0],
+    ["b", 30],
+  ]);
+  cell(grid, "a", "time").focus();
+  await user.keyboard("{ArrowRight}");
+  expect(document.activeElement).toBe(cell(grid, "a", "number"));
+  await user.keyboard("{ArrowRight}");
+  expect(document.activeElement).toBe(cell(grid, "a", "type"));
+  await user.keyboard("{End}");
+  expect(document.activeElement).toBe(cell(grid, "a", "note"));
+  await user.keyboard("{ArrowDown}");
+  expect(document.activeElement).toBe(cell(grid, "b", "note"));
+  expect(selected()).toEqual(["b"]);
+  await user.keyboard("{Home}");
+  expect(document.activeElement).toBe(cell(grid, "b", "time"));
+  await user.keyboard("{ArrowLeft}{ArrowUp}");
+  expect(document.activeElement).toBe(cell(grid, "a", "time"));
+  expect(selected()).toEqual(["a"]);
+  // The cell walked to is the grid's one Tab stop.
+  expect(cell(grid, "a", "time").tabIndex).toBe(0);
+  expect(cell(grid, "b", "time").tabIndex).toBe(-1);
+});
+
+test("TIME is edited from the keyboard: Enter or F2 opens it, Enter applies, Escape goes back", async () => {
+  const { grid, user } = await showList([["a", 30]]);
+  cell(grid, "a", "time").focus();
+  await user.keyboard("{Enter}");
+  const input = within(grid).getByRole("textbox", { name: "TIME" });
+  expect(document.activeElement).toBe(input);
+  await user.clear(input);
+  await user.type(input, "00:00:02:00{Enter}");
+  expect(cueOf("a")?.frame).toBe(60);
+  expect(document.activeElement).toBe(cell(grid, "a", "time"));
+  await user.keyboard("{F2}");
+  expect(document.activeElement).toBe(within(grid).getByRole("textbox", { name: "TIME" }));
+  await user.keyboard("{Escape}");
+  expect(within(grid).queryByRole("textbox")).toBeNull();
+  expect(document.activeElement).toBe(cell(grid, "a", "time"));
+});
+
+test("in the grid the arrows move between cells and never nudge the playhead", async () => {
+  const { grid, user, transport } = await showList([["a", 0]]);
+  act(() => transport.seek(48000));
+  cell(grid, "a", "note").focus();
+  await user.keyboard("{ArrowRight}{ArrowRight}");
+  expect(transport.getState().positionSamples).toBe(48000);
+  expect(document.activeElement).toBe(cell(grid, "a", "note"));
+  cell(grid, "a", "time").focus();
+  await user.keyboard("{ArrowLeft}{ArrowUp}{ArrowDown}");
+  expect(transport.getState().positionSamples).toBe(48000);
+});
+
+test("from a cell, Shift or Alt with an arrow still nudges the playhead or the cue", async () => {
+  const { grid, user, transport } = await showList([["a", 30]]);
+  act(() => transport.seek(48000));
+  cell(grid, "a", "label").focus();
+  await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+  expect(transport.getState().positionSamples).toBeGreaterThan(48000);
+  act(() => useDocument.getState().selectCues(["a"], "a"));
+  const frame = cueOf("a")?.frame ?? 0;
+  cell(grid, "a", "label").focus();
+  await user.keyboard("{Alt>}{ArrowRight}{/Alt}");
+  expect(cueOf("a")?.frame).toBeGreaterThan(frame);
+});
+
+test("from a cell, Space still plays and a number key still drops a cue", async () => {
+  const { grid, user, transport } = await showList([["a", 0]]);
+  cell(grid, "a", "label").focus();
+  await user.keyboard(" ");
+  expect(transport.getState().status).toBe("playing");
+  await user.keyboard(" ");
+  const before = useDocument.getState().document.cues.length;
+  await user.keyboard("2");
+  expect(useDocument.getState().document.cues.length).toBe(before + 1);
 });

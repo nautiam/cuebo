@@ -46,3 +46,14 @@ test("the start screen carries the mark", async () => {
   const mark = view.container.querySelector(".start-mark");
   expect(mark instanceof HTMLElement && isMark(mark)).toBe(true);
 });
+
+test("closing About gives the keyboard back to the Tools button it was opened from", async () => {
+  const { user } = await openApp(sampleProject());
+  const tools = screen.getByRole("button", { name: "Tools" });
+  tools.focus();
+  await user.keyboard("{Enter}{End}{Enter}");
+  screen.getByRole("dialog", { name: "About Cuebo" });
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(tools);
+});

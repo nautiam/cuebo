@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import "./App.css";
 import { beginEdit } from "./cues/session";
@@ -60,8 +61,14 @@ function Shell() {
   useOscCommands();
   useVideoServing();
   const share = useSettings((state) => state.settings.layout.timelineShare);
+  const shell = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // The start screen took the focused button with it; a dialog opened at once keeps its own.
+    if (document.activeElement !== document.body) return;
+    shell.current?.querySelector<HTMLElement>("[data-first-focus]:not(:disabled)")?.focus();
+  }, []);
   return (
-    <div className="shell" style={shareStyle(share)}>
+    <div ref={shell} className="shell" style={shareStyle(share)}>
       <aside className="region region-tracks" data-testid="track-panel">
         <header className="panel-header">
           <h2 className="panel-title">{t("tracks.title")}</h2>

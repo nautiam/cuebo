@@ -1573,6 +1573,20 @@ cue tại hoặc ngay trước kim phát được đánh dấu, và khi đang ph
   `+` là fade tới cue kế cùng loại. Dấu phẩy thập phân cũng dùng được.
 - Kéo mép tiêu đề cột để đổi độ rộng. Cuebo nhớ độ rộng cho mọi track và mọi dự án.
 
+**Dùng bảng cue bằng bàn phím.** Với Tab, cả bảng là một điểm dừng: Tab tới một ô, là ô bạn
+đứng lần trước, không thì ô TIME của cue hiện tại. Từ đó:
+
+| Phím | Tác dụng |
+|---|---|
+| ← / → | Ô bên trái hoặc bên phải |
+| ↑ / ↓ | Cùng ô ở dòng trên hoặc dòng dưới; cue đó được chọn |
+| Home / End | Ô đầu hoặc ô cuối của dòng |
+| Enter hoặc F2 | Sửa ô (trừ LOẠI CUE); Esc trả lại giá trị cũ và về lại ô |
+
+Trong bảng, ↑ và ↓ chỉ chọn cue: không dời kim phát, ← và → cũng không dời kim. Có Shift, Alt
+hay Mod thì mũi tên làm như ở chỗ khác (dời kim phát hay dời cue), và Space với các phím số
+vẫn chạy.
+
 ### Cue nối tiếp
 
 Một cue có thể đi theo cue khác thay vì đứng ở một thời điểm riêng: nó nằm sau cue kia một
@@ -1611,7 +1625,8 @@ bảng cue:
 
 - **1 đến 9 và 0** thả cue của mười loại đang hiện đầu tiên tại kim phát. Giữ phím chỉ thả
   một cue.
-- **↑ và ↓** đưa kim phát tới cue trước hoặc cue sau và chọn nó.
+- **↑ và ↓** đưa kim phát tới cue trước hoặc cue sau và chọn nó. Trong chính bảng cue thì chúng
+  chỉ chọn (xem [Bảng cue](#bảng-cue)).
 - **S** dời các cue đang chọn để cue đầu tiên nằm đúng kim phát; các cue kia giữ khoảng
   cách với nó.
 - **Alt+← và Alt+→** dời các cue đang chọn cùng kim phát một khung; thêm Shift là mười
@@ -1885,7 +1900,7 @@ Cài đặt được lưu ngay khi bạn đổi và dùng chung cho mọi dự �
 | Phím | Tác dụng |
 |---|---|
 | Space | Phát hoặc tạm dừng |
-| ← / → | Dời kim phát một khung |
+| ← / → | Dời kim phát một khung (trong bảng cue: sang ô bên cạnh) |
 | Shift+← / Shift+→ | Dời kim phát mười khung |
 | Mod+← / Mod+→ | Dời kim phát năm giây |
 | `,` | Về đầu track |
@@ -1904,7 +1919,7 @@ Cài đặt được lưu ngay khi bạn đổi và dùng chung cho mọi dự �
 | Mod+Z | Undo |
 | Mod+Shift+Z | Redo (trên Windows và Linux có thêm Ctrl+Y) |
 | 1 … 9, 0 | Thả cue của mười loại đang hiện đầu tiên tại kim phát |
-| ↑ / ↓ | Tới cue trước / cue sau và chọn nó |
+| ↑ / ↓ | Tới cue trước / cue sau và chọn nó (trong bảng cue: chỉ chọn, kim phát đứng yên) |
 | `S` | Đưa các cue đang chọn về kim phát, giữ nguyên khoảng cách |
 | `L` / `F` | Gõ nhãn / fade của cue đang chọn, hoặc của cue tại kim phát |
 | Delete hoặc Backspace | Xóa các cue đang chọn |
@@ -1924,6 +1939,13 @@ Cài đặt được lưu ngay khi bạn đổi và dùng chung cho mọi dự �
 Cần biết:
 
 - Phím tắt nghỉ khi có hộp thoại đang mở.
+- Trong bảng cue, mũi tên trơn, Home, End, Enter và F2 dùng để đi giữa các ô và sửa ô (xem
+  [Dùng bảng cue bằng bàn phím](#bảng-cue)).
+- Một menu (các nút **⋯**, nút cờ lê, nút cửa sổ) mở bằng Enter, Space hay ↓, còn ↑ mở nó ở mục
+  cuối. Trong menu, ↑ và ↓ đi vòng qua các mục, Home và End tới mục đầu và mục cuối, Esc đóng
+  menu và đưa bàn phím về nút mở.
+- Trong Cài đặt, danh sách các mục là một điểm dừng Tab: ↑, ↓, Home và End đổi mục.
+- Mở xong một dự án, hay bắt đầu dự án mới, thì bàn phím nằm ở **Track mới**.
 - Khi bạn đang gõ trong một ô chữ, phím thường, Delete và Alt+mũi tên là để gõ, còn undo,
   redo, Mod+A, cắt, sao chép, dán và Mod+mũi tên thuộc về ô chữ.
 - F5 và Ctrl/Cmd+R không làm gì, và chuột phải chỉ hiện menu trong ô chữ. Nếu không

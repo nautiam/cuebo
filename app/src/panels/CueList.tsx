@@ -136,6 +136,12 @@ export function CueList() {
   }, [cells]);
   const current = useCurrentIndex(transport, cues, track);
   const currentId = cues[current]?.id ?? null;
+  // The grid's one Tab stop: the cell last walked to, else TIME of the current cue.
+  const [at, setAt] = useState<{ cueId: string; column: Column } | null>(null);
+  const kept = at && cueIds.includes(at.cueId) && columns.includes(at.column) ? at : null;
+  const stopId = kept?.cueId ?? currentId ?? cueIds[0] ?? null;
+  const stopColumn: Column = kept?.column ?? "time";
+  const focusStop = useRef(false);
 
   useLayoutEffect(() => {
     if (!list) {
@@ -150,8 +156,8 @@ export function CueList() {
     return () => observer.disconnect();
   }, [list]);
 
-  const latest = useRef({ cues, cueIds, cells, track, transport });
-  latest.current = { cues, cueIds, cells, track, transport };
+  const latest = useRef({ cues, cueIds, cells, columns, track, transport });
+  latest.current = { cues, cueIds, cells, columns, track, transport };
 
   const register = useCallback((cueId: string, element: HTMLElement | null) => {
     if (element) rows.current.set(cueId, element);
@@ -197,6 +203,61 @@ export function CueList() {
     endEdit({ transport: audio });
     rows.current.get(from.cueId)?.querySelector<HTMLElement>(`[data-cell="${from.cell}"]`)?.focus();
   }, []);
+
+  const reached = useCallback((cueId: string, column: Column) => {
+    setAt((was) => (was?.cueId === cueId && was.column === column ? was : { cueId, column }));
+  }, []);
+
+  // Stopped here: in the grid the arrows walk the cells instead of nudging the playhead.
+  const cellKey = useCallback((event: KeyboardEvent, cueId: string, column: Column) => {
+    if (event.target !== event.currentTarget) return;
+    const { cueIds: ids, columns: shown, transport: audio } = latest.current;
+    if (event.key === "Enter" || event.key === "F2") {
+      if (column === "type") return;
+      event.preventDefault();
+      beginEdit(cueId, column, { transport: audio });
+      return;
+    }
+    // Shift, Alt and Mod arrows are the nudge shortcuts: leave them to the window.
+    if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+    const row = ids.indexOf(cueId);
+    const col = shown.indexOf(column);
+    const last = shown.length - 1;
+    const to: [number, number] | null =
+      event.key === "ArrowLeft"
+        ? [row, Math.max(0, col - 1)]
+        : event.key === "ArrowRight"
+          ? [row, Math.min(last, col + 1)]
+          : event.key === "Home"
+            ? [row, 0]
+            : event.key === "End"
+              ? [row, last]
+              : event.key === "ArrowUp"
+                ? [Math.max(0, row - 1), col]
+                : event.key === "ArrowDown"
+                  ? [Math.min(ids.length - 1, row + 1), col]
+                  : null;
+    if (!to) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const id = ids[to[0]];
+    const next = shown[to[1]];
+    if (!id || !next) return;
+    if (id !== cueId) useDocument.getState().selectCues([id], id);
+    focusStop.current = true;
+    setAt({ cueId: id, column: next });
+  }, []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a cell walked to takes focus
+  useLayoutEffect(() => {
+    if (!focusStop.current || !kept) return;
+    focusStop.current = false;
+    if (list) showRow(list, latest.current.cueIds.indexOf(kept.cueId), rowHeight);
+    rows.current
+      .get(kept.cueId)
+      ?.querySelector<HTMLElement>(`[data-cell="${kept.column}"]`)
+      ?.focus();
+  }, [kept]);
 
   // The browser clamps the position of a list that got shorter, not always with a scroll event.
   // biome-ignore lint/correctness/useExhaustiveDependencies: these are what change the clamp
@@ -274,7 +335,9 @@ export function CueList() {
       ? { first: 0, last: 0 }
       : visibleRange(scrollTop, viewport, rowHeight, cues.length, OVERSCAN);
   const editingIndex = editing ? cueIds.indexOf(editing.cueId) : -1;
-  const plan = renderPlan(range, cues.length, editingIndex < 0 ? [] : [editingIndex]);
+  // The Tab stop's row stays drawn, or Tab would pass the grid by.
+  const stopIndex = stopId ? cueIds.indexOf(stopId) : -1;
+  const plan = renderPlan(range, cues.length, [editingIndex, stopIndex]);
   return (
     <div className="cue-list" ref={setList} onScroll={onScroll}>
       <table
@@ -283,6 +346,9 @@ export function CueList() {
         role="grid"
         aria-label={t("cueList.label")}
         aria-rowcount={cues.length + 1}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setAt(null);
+        }}
         style={
           {
             "--cue-columns": template,
@@ -336,7 +402,10 @@ export function CueList() {
                 current={cue.id === currentId}
                 selected={selectedSet.has(cue.id)}
                 editingCell={editing?.cueId === cue.id ? editing.cell : null}
+                stop={cue.id === stopId ? stopColumn : null}
                 register={register}
+                onCellKey={cellKey}
+                onCellFocus={reached}
                 onSelect={select}
                 onSeek={seekTo}
                 onMove={move}
@@ -359,14 +428,18 @@ interface CueRowProps {
   current: boolean;
   selected: boolean;
   editingCell: CueCell | null;
+  /** The column whose cell is the grid's Tab stop, in this row. */
+  stop: Column | null;
   register(cueId: string, element: HTMLElement | null): void;
+  onCellKey(event: KeyboardEvent, cueId: string, column: Column): void;
+  onCellFocus(cueId: string, column: Column): void;
   onSelect(event: MouseEvent, cue: Cue): void;
   onSeek(cue: Cue): void;
   onMove(from: { cueId: string; cell: CueCell }, direction: CellMove): void;
 }
 
 const CueRow = memo(function CueRow(props: CueRowProps) {
-  const { cue, type, track, columns, current, selected, editingCell, register } = props;
+  const { cue, type, track, columns, current, selected, editingCell, stop, register } = props;
   const { t } = useTranslation();
   const { transport } = useServices();
   const locked = type?.locked ?? false;
@@ -396,18 +469,14 @@ const CueRow = memo(function CueRow(props: CueRowProps) {
             <td
               key={column}
               data-cell="time"
-              tabIndex={-1}
+              tabIndex={stop === "time" ? 0 : -1}
               className="cue-list-cell"
               data-readonly={follows ? "true" : undefined}
               aria-readonly={follows ? true : undefined}
               title={follows ? t("cueList.timeFollows") : undefined}
               onDoubleClick={() => edit("time")}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && event.target === event.currentTarget) {
-                  event.preventDefault();
-                  edit("time");
-                }
-              }}
+              onFocus={() => props.onCellFocus(cue.id, "time")}
+              onKeyDown={(event) => props.onCellKey(event, cue.id, "time")}
             >
               {editingCell === "time" ? (
                 <CellEditor
@@ -435,7 +504,10 @@ const CueRow = memo(function CueRow(props: CueRowProps) {
             <td
               key={column}
               data-cell="type"
+              tabIndex={stop === "type" ? 0 : -1}
               className="cue-list-cell cue-list-type"
+              onFocus={() => props.onCellFocus(cue.id, "type")}
+              onKeyDown={(event) => props.onCellKey(event, cue.id, "type")}
               style={{ "--type": type?.color } as CSSProperties}
             >
               {type?.name}
@@ -449,17 +521,13 @@ const CueRow = memo(function CueRow(props: CueRowProps) {
           <td
             key={column}
             data-cell={column}
-            tabIndex={-1}
+            tabIndex={stop === column ? 0 : -1}
             data-invalid={problem ? "true" : undefined}
             title={problem ?? undefined}
             className={`cue-list-cell cue-list-${column}`}
             onDoubleClick={() => edit(column)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && event.target === event.currentTarget) {
-                event.preventDefault();
-                edit(column);
-              }
-            }}
+            onFocus={() => props.onCellFocus(cue.id, column)}
+            onKeyDown={(event) => props.onCellKey(event, cue.id, column)}
           >
             {editingCell === column ? (
               <CellEditor

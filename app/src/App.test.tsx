@@ -75,3 +75,15 @@ test("dragging the divider under the waveform changes its share and saves it", a
   expect(useSettings.getState().settings.layout.timelineShare).toBeCloseTo(0.75);
   vi.restoreAllMocks();
 });
+
+test("after New Project the keyboard is on New Track, not lost with the start screen", async () => {
+  const { user } = await startApp();
+  screen.getByRole("button", { name: "New Project" }).focus();
+  await user.keyboard("{Enter}");
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "New Track" }));
+});
+
+test("an opened project puts the keyboard on New Track too", async () => {
+  await openApp(songProject());
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "New Track" }));
+});

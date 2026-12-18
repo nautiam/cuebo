@@ -71,8 +71,8 @@
 .panel-divider:focus-visible {
   outline: none;
   background: linear-gradient(
-    transparent 3px,
-    var(--accent) 3px,
+    transparent 2px,
+    var(--accent) 2px,
     var(--accent) 4px,
     transparent 4px
   );
