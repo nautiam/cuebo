@@ -822,6 +822,10 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   request keeps its time limit.
 - On a busy computer, when a playing track runs on into the next one, what follows the moment
   the music is heard (the video, the playhead on screen) no longer hitches once.
+- Chasing timecode in on a track whose file is broken or still decoding, before any music
+  plays, the timecode out (LTC, Art-Net) follows in small steps, every 150 ms or about 4
+  frames at 25 fps. Before, each step also waited for the output delay: with 500 ms it
+  jumped about 16 frames at a time. Once music plays, nothing changes.
 
 ### Security
 
