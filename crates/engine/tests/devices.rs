@@ -1086,7 +1086,7 @@ fn a_stream_invalidated_for_a_new_rate_plays_on_at_it() {
 }
 
 #[test]
-#[ignore = "invalidated lúc đang phát đứng khoảng 50 ms trước khi lõi mới được nghe; chờ sửa"]
+#[ignore = "a stream invalidated while playing stands 39-52 ms before the new core is heard; waiting for the fix"]
 fn stream_invalidated_while_playing_never_stands() {
     let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
     let engine = playing_long(&fake, &rates);
