@@ -2052,6 +2052,13 @@ These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which
 Things to know:
 
 - Shortcuts rest while a dialog is open.
+- In a dialog, Enter presses its main button: **Add** or **Done** in the track dialog,
+  **Save** when Cuebo asks to save changes, **Export**, **Import**, **Close** in Settings,
+  **Done** in Cue Types. It does not when the keyboard is on another button (Enter presses
+  that one, as before), in a field of several lines, while a list is open, or when the main
+  button is off. Enter never presses a button that deletes, such as **Delete Track**: a
+  question whose only button deletes stays as it was. In a field of Settings, Enter applies
+  that field and leaves Settings open.
 - In the cue list the plain arrows, Home, End, Enter and F2 move between cells and edit them
   (see [Using the cue list from the keyboard](#the-cue-list)).
 - A menu (the **⋯** buttons, the wrench, the window button) opens with Enter, Space or ↓, and
