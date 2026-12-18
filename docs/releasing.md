@@ -19,12 +19,13 @@ Developer ID or notarization (see the design, section 11); say so in the release
 
 ## Steps
 
-Use `0.1.0` and today's date below; change them for later releases.
+Use `0.1.0` and the date you tag below; change them for later releases.
 
 1. **Changelog.** In `CHANGELOG.md`, rename `## [Unreleased]` to `## [0.1.0] - <date>`
-   (for example `2026-12-20`) and put a new, empty `## [Unreleased]` above it. At the
-   bottom, point `[Unreleased]` at `https://github.com/nautiam/cuebo/compare/v0.1.0...HEAD`
-   and add `[0.1.0]: https://github.com/nautiam/cuebo/releases/tag/v0.1.0`. Update the
+   (for example `2026-12-20`), where the date is the day of the tag in step 4, and put a
+   new, empty `## [Unreleased]` above it. At the bottom, point `[Unreleased]` at
+   `https://github.com/nautiam/cuebo/compare/v0.1.0...HEAD` and add
+   `[0.1.0]: https://github.com/nautiam/cuebo/releases/tag/v0.1.0`. Update the
    sentence at the top that says Cuebo has no release yet. Update the *Status* section of
    `README.md` and `README.vi.md` (the sentence that says there is no release yet) and the
    phase 1B line of `docs/roadmap.md`.
@@ -112,3 +113,11 @@ pre-release:
 - **Run `tc-probe` on real Windows and macOS machines** (design, section 9, phase 0),
   as described in `docs/tc-probe.md`. It confirms that the audio output opens the
   channels asked for and stays glitch-free, which the app relies on.
+
+Also left for after 0.1.0 (see the [roadmap](roadmap.md), *After the first release*):
+
+- **No AppImage in 0.1.0.** The Linux downloads are the `.deb` and the `.rpm`.
+- **Code signing**, as in *Signing* above.
+- **Only one Cuebo window open at a time**, so that a second start opens the file in the
+  window already open.
+- **Real-time priority for the timecode threads on macOS.**
