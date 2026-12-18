@@ -271,6 +271,8 @@ Engine cũ không có trường này, nên trang coi thiếu là `running`.
 
 ### Task 2: khe 1 mất thì chạy tiếp (W0)
 
+> Sau KH20, phần đổi của task này nằm ở `2026-12-18-device-reconnect-t2.md`, và thắng chỗ nào khác dưới đây.
+
 **Files:** `crates/engine/src/engine.rs` (`tick`, `reopen`, `install`, `hold`), phần khe 2/3 của KH20 (`FollowTap`, follower), `crates/engine/tests/devices.rs`, `crates/engine/tests/multidevice.rs`.
 
 **Quy tắc:**

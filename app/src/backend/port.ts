@@ -590,6 +590,8 @@ export interface EngineStatus {
     reason?: MediaReason;
     limitSeconds?: number;
   } | null;
+  /** The track's problem, also while a device problem is `problem`. Absent from older engines. */
+  mediaProblem?: EngineStatus["problem"];
   mtc: OutputStatus;
   artnet: OutputStatus;
   /** false on Windows. */

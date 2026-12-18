@@ -447,6 +447,8 @@ pub struct OutputPayload {
 pub struct StatusPayload {
     pub device: Option<DevicePayload>,
     pub problem: Option<ProblemPayload>,
+    /// The track's problem, also while a device problem is `problem`.
+    pub media_problem: Option<ProblemPayload>,
     pub mtc: OutputPayload,
     pub artnet: OutputPayload,
     pub virtual_midi: bool,
@@ -844,6 +846,7 @@ pub fn status_payload(status: &EngineStatus) -> StatusPayload {
     StatusPayload {
         device: status.device.as_ref().map(device_payload),
         problem: status.problem.as_ref().map(problem_payload),
+        media_problem: status.media_problem.as_ref().map(problem_payload),
         mtc: output_payload(&status.mtc),
         artnet: output_payload(&status.artnet),
         virtual_midi: status.virtual_midi,
@@ -1543,6 +1546,7 @@ fn stopped_status() -> &'static EngineStatus {
     STOPPED.get_or_init(|| EngineStatus {
         device: None,
         problem: None,
+        media_problem: None,
         mtc: OutputState::Off,
         artnet: OutputState::Off,
         virtual_midi: false,
@@ -1974,6 +1978,7 @@ mod tests {
             lock(&self.status).clone().unwrap_or(EngineStatus {
                 device: None,
                 problem: None,
+                media_problem: None,
                 mtc: OutputState::Off,
                 artnet: OutputState::Off,
                 virtual_midi: true,
@@ -2759,6 +2764,7 @@ mod tests {
         let status = EngineStatus {
             device: None,
             problem: Some(Problem::NoDevice),
+            media_problem: None,
             mtc: OutputState::Off,
             artnet: OutputState::Failed("no route".into()),
             virtual_midi: true,
@@ -2825,6 +2831,7 @@ mod tests {
             let status = EngineStatus {
                 device: None,
                 problem: Some(problem),
+                media_problem: None,
                 mtc: OutputState::Off,
                 artnet: OutputState::Off,
                 virtual_midi: false,
@@ -2853,6 +2860,20 @@ mod tests {
             code(Problem::Media(MediaProblem::plain("bad"))),
             ("media", "bad".into())
         );
+    }
+
+    #[test]
+    fn a_media_problem_is_sent_beside_a_device_problem() {
+        let mut status = Fake::default().status();
+        status.problem = Some(Problem::DeviceOpen("not here".into()));
+        status.media_problem = Some(Problem::Media(MediaProblem::plain("bad")));
+        let value = serde_json::to_value(status_payload(&status)).unwrap();
+        assert_eq!(value["problem"]["code"], json!("deviceOpen"));
+        assert_eq!(value["mediaProblem"]["code"], json!("media"));
+        assert_eq!(value["mediaProblem"]["message"], json!("bad"));
+        status.media_problem = None;
+        let value = serde_json::to_value(status_payload(&status)).unwrap();
+        assert_eq!(value["mediaProblem"], json!(null));
     }
 
     #[test]

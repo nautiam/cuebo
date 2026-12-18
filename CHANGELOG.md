@@ -676,6 +676,8 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   from the Releases page and says which Windows installer needs administrator rights (the
   `.msi`) and which does not (the `.exe`). The user guide explains the permission questions
   of the first run.
+- Vietnamese is written with the tone marks in the older place (*xóa*, *hủy*, *tùy*, not *xoá*,
+  *huỷ*, *tuỳ*), the same way in the interface and in the user guide.
 
 ### Fixed
 
@@ -739,6 +741,16 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   audio*. A file that is really damaged is reported as before.
 - A click on a cue on the timeline lands where the cue is drawn, on high-resolution screens
   too.
+- Pressing Play while a track is still loading, when that track then fails to load (a damaged
+  file, a file with no audio, a sample rate Cuebo cannot use), no longer leaves Play hanging:
+  it answers at once and Cuebo stays stopped. The same holds when timecode in has taken over
+  playing.
+- A problem with a track's file (damaged, no audio, a sample rate Cuebo cannot use) is no
+  longer hidden by a problem with the audio device: the bottom bar shows it as a second
+  notice beside the device's, with the same words as before. Once a later load reads the file
+  (the disk plugged back in, the file chosen again), the old notice goes.
+- Pressing Play while a track is loading and then having timecode in stop chasing before the
+  track is ready no longer leaves Play hanging: it is answered.
 
 ### Security
 

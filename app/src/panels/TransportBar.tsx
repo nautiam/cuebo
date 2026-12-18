@@ -202,6 +202,7 @@ export function TransportBar() {
       <Levels />
       <MusicMeter />
       <EngineNotice engine={engine} playing={playing} />
+      <MediaNotice engine={engine} />
       {preparing ? (
         <span className="transport-notice" data-testid="preparing-notice" title={preparing}>
           {preparing}
@@ -318,6 +319,22 @@ function EngineNotice({ engine, playing }: { engine: TransportState["engine"]; p
       role={alert ? "alert" : undefined}
       title={engine === "mock" ? text : (problem?.message ?? text)}
     >
+      {text}
+    </span>
+  );
+}
+
+// The track's problem while the bar's first notice is about the device.
+function MediaNotice({ engine }: { engine: TransportState["engine"] }) {
+  const { t } = useTranslation();
+  const problem = useEngineStatus((state) => state.status?.problem ?? null);
+  const media = useEngineStatus((state) => state.status?.mediaProblem ?? null);
+  const waiting = useEngineStatus((state) => state.status?.musicSlot?.state === "notConnected");
+  // EngineNotice tells a lost slot 1 before the media problem it holds.
+  if (engine === "mock" || !media || (problem?.code === "media" && !waiting)) return null;
+  const text = mediaProblemText(media, t);
+  return (
+    <span className="transport-notice" data-testid="media-notice" title={media.message}>
       {text}
     </span>
   );

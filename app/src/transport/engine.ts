@@ -215,7 +215,9 @@ export function createEngineTransport(
   const stopTransport = audio.onTransport(onEvent);
   const stopStatus = useEngineStatus.subscribe(({ status }) => {
     // The media problem comes before the engine's stopped answer to the play.
-    const failed = state.status === "starting" && status?.problem?.code === "media";
+    const failed =
+      state.status === "starting" &&
+      [status?.problem, status?.mediaProblem].some((problem) => problem?.code === "media");
     set({ engine: engineOf(status), ...(failed ? { status: beforeStart } : {}) });
   });
 
