@@ -1301,6 +1301,16 @@ fn with_a_delay_a_seek_to_a_in_the_loop_is_told_at_once() {
 
 #[test]
 fn with_a_delay_a_seek_just_short_of_b_is_told_at_once_and_wraps_once() {
+    seek_short_of_b(i64::from(RATE) / 20);
+}
+
+#[test]
+fn with_a_delay_a_seek_that_wraps_in_its_first_block_is_told_at_once() {
+    seek_short_of_b(i64::from(RATE) / 1000);
+}
+
+/// Its jump to A is rendered before the seek is heard.
+fn seek_short_of_b(short: i64) {
     let (a, b) = (i64::from(RATE) / 2, i64::from(RATE) * 3 / 2);
     let engine = Engine::start_with(silence(), |_| {});
     engine.set_output_delay(Duration::from_millis(200));
@@ -1313,8 +1323,7 @@ fn with_a_delay_a_seek_just_short_of_b_is_told_at_once_and_wraps_once() {
     wait_for(&engine, "mid-loop", |state| {
         state.position_samples >= i64::from(RATE) * 9 / 10
     });
-    // Its jump to A is rendered before the seek is heard.
-    let target = b - i64::from(RATE) / 20;
+    let target = b - short;
     let asked = Instant::now();
     engine.seek(3, target);
     let (mut told, mut wrapped) = (None, false);

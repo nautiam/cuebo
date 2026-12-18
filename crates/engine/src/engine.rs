@@ -6252,8 +6252,11 @@ impl Control {
         // With an output delay, a loop's jump rendered is heard that much later; a seek or a play
         // is told at once, as asked, and another track on its own line.
         let effect = map.in_effect(now);
+        // Newer than the snapshot read above, it is told on the next report.
         let asked = map.asked().filter(|asked| {
-            asked.loads == applied.loads && asked.generation > effect.anchor.generation
+            asked.loads == applied.loads
+                && asked.generation > effect.anchor.generation
+                && asked.generation <= applied.snapshot.generation
         });
         let (anchor, loop_end) = match (effect.anchor.loads == applied.loads, asked) {
             (false, _) => (newest, None),
@@ -6296,7 +6299,12 @@ impl Control {
                 Some((_, b)) if position < b => position.max(b - 1),
                 _ => position.max(end),
             };
-            position = heard.clamp(self.generation_start.min(position), most);
+            // Past its own jumps the snapshot is on a later line: this one starts where it began.
+            let least = match same && anchor.generation != snapshot.generation {
+                true => self.generation_start,
+                false => self.generation_start.min(position),
+            };
+            position = heard.clamp(least.min(most), most);
             if self.floor.0 == anchor.generation {
                 position = position.max(self.floor.1);
             }
