@@ -1333,11 +1333,11 @@ fn a_lead_that_stays_near_0_puts_a_slot_behind() {
         engine.play(2);
         wait_until("play", || engine.state().status == Status::Playing);
         sleep(Duration::from_secs(2));
-        // 34 ms sooner on its delay box leaves about 1 ms, under 3 ms at every reading despite the
-        // fake's jitter of a few ms, which can also dip it under 0, a hole. Behind either way; the
-        // 500 ms itself is engine::tests::a_lead_under_3_ms_for_500_ms_puts_a_slot_behind.
+        // The lead is 29 to 39 ms, by how the fakes' 10 ms callbacks fall: 37 ms sooner on its
+        // delay box leaves under 2 ms, or under 0, a hole. Behind either way; the 500 ms itself
+        // is engine::tests::a_lead_under_3_ms_for_500_ms_puts_a_slot_behind.
         let sooner = LtcSlot {
-            delay_ms: -34,
+            delay_ms: -37,
             ..music_slot("ltc a")
         };
         engine.set_ltc_slots(vec![Some(sooner)]);
@@ -1472,7 +1472,9 @@ fn a_faster_slot_1_device_raises_the_kept_need() {
             .true_latency_ns
             .store(65_000_000, Ordering::SeqCst);
         let engine = engine_with(fake, vec![Some(music_slot("ltc a"))]);
-        wait_until("the delay measured", || output_delay_ms(&engine) >= 60);
+        // 47 ms is what the devices report; measured, it is 59 to 68 ms, by how the fakes' 10 ms
+        // callbacks fall.
+        wait_until("the delay measured", || output_delay_ms(&engine) >= 55);
         let delay = output_delay_ms(&engine);
         engine.play(2);
         wait_until("play", || engine.state().status == Status::Playing);
