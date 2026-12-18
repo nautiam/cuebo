@@ -2927,3 +2927,63 @@ fn slot_1_opened_again_through_a_change_of_ltc_slots_comes_back() {
     assert_eq!(engine.state().status, Status::Playing);
     assert_eq!(engine.status().music_slot.state, MusicSlotState::Running);
 }
+
+/// Paused as slot 1 comes back on a device that stands after its first block: the playhead
+/// stops at the pause, neither running on until the device is taken as gone nor jumping back.
+#[test]
+fn a_pause_as_slot_1_comes_back_on_a_device_that_stands_stops_the_playhead() {
+    on_time(|fake| {
+        let engine = Engine::start_with_devices(
+            ramp(),
+            fake.clone(),
+            StreamConfig::in_memory_only(),
+            |_| {},
+        );
+        engine.set_device(Some("music"));
+        engine.load(1, Some(spec()));
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
+        sleep(Duration::from_millis(300));
+        fake.plugs["music"].block.store(9_600, Ordering::SeqCst);
+        let health = fake.plugs["music"].health.lock().unwrap().clone().unwrap();
+        health.invalidate("the sample rate changed".into());
+        wait_until("the silent clock", || engine.status().device.is_none());
+        wait_until("slot 1 back", || engine.status().device.is_some());
+        fake.hold("music", true);
+        let before = engine.state().position_samples;
+        let asked = Instant::now();
+        engine.pause(3);
+        // Through the watchdog taking the device as gone, its reopening, and the next loss.
+        let (mut told, mut left, mut furthest, mut least) = (None, None, before, before);
+        while asked.elapsed() < Duration::from_secs(6) {
+            let state = engine.state();
+            match (told, state.status == Status::Paused) {
+                (None, true) => told = Some(asked.elapsed()),
+                (Some(_), false) if left.is_none() => left = Some((asked.elapsed(), state.status)),
+                _ => {}
+            }
+            furthest = furthest.max(state.position_samples);
+            least = least.min(state.position_samples);
+            sleep(Duration::from_millis(10));
+        }
+        let ms = |samples: i64| samples * 1000 / i64::from(MUSIC_RATE);
+        // A block of 9600 frames is 200 ms; a quarter of a block more for late wakes.
+        let block = 9_600 + 2_400;
+        let told = told.expect("the pause never told");
+        assert!(
+            told < Duration::from_millis(500),
+            "the pause told after {told:?}"
+        );
+        assert_eq!(left, None, "no longer paused");
+        assert!(
+            furthest - before <= block,
+            "ran on {} ms",
+            ms(furthest - before)
+        );
+        assert!(
+            before - least <= block,
+            "went back {} ms",
+            ms(before - least)
+        );
+    });
+}
