@@ -2552,6 +2552,8 @@ struct Control {
     settled_at: u64,
     engine_rate: u32,
     smoother: Smoother,
+    /// On the anchor heard now, not the newest rendered: the position told is the one heard.
+    heard: Smoother,
     generation_start: i64,
     floor: (u64, i64),
     /// The track and position last reported before an attach: the new line can start up to a
@@ -2685,6 +2687,7 @@ impl Control {
             manual_delay: false,
             engine_rate: SILENT_RATE,
             smoother: Smoother::new(SILENT_RATE),
+            heard: Smoother::new(SILENT_RATE),
             generation_start: 0,
             floor: (u64::MAX, 0),
             attach_floor: None,
@@ -4185,6 +4188,7 @@ impl Control {
         self.clock_after = Some(pending.unwrap_or_else(|| old.shared.map.clone()));
         self.engine_rate = rate;
         self.smoother = Smoother::new(rate);
+        self.heard = Smoother::new(rate);
         self.generation_start = 0;
         self.floor = (u64::MAX, 0);
         self.views.clear();
@@ -6143,36 +6147,56 @@ impl Control {
             return;
         }
         self.follow(applied.loads);
-        let anchor = self.link.shared.map.read();
-        let restarted = self.smoother.generation() != Some(anchor.generation);
-        self.smoother.update(anchor);
-        if restarted {
-            self.generation_start = anchor.position;
+        let map = &self.link.shared.map;
+        let newest = map.read();
+        self.smoother.update(newest);
+        let now = self.epoch.elapsed().as_nanos() as u64;
+        // With an output delay, a jump rendered is heard that much later; another track is told
+        // on its own line.
+        let effect = map.in_effect(now);
+        let (anchor, loop_end) = match effect.anchor.loads == applied.loads {
+            true => (effect.anchor, effect.loop_end),
+            false => (newest, None),
+        };
+        if self.heard.generation() != Some(anchor.generation) {
+            self.generation_start = map
+                .began(anchor.generation)
+                .map_or(anchor.position, |began| began.min(anchor.position));
         }
+        self.heard.update(anchor);
+        let starts = map
+            .began(newest.generation)
+            .map_or(newest.position, |began| began.min(newest.position));
         let view = self.view_of(applied.loads);
         let snapshot = applied.snapshot;
         let mut position = snapshot.position;
         self.reported_heard = None;
-        if snapshot.status == Status::Playing
-            && self.smoother.generation() == Some(snapshot.generation)
+        let same = anchor.loads == applied.loads;
+        if snapshot.status == Status::Playing && same && !anchor.playing {
+            // A play not heard yet stands where it starts.
+            position = starts;
+        } else if snapshot.status == Status::Playing
+            && (same || self.heard.generation() == Some(snapshot.generation))
         {
-            let now = self.epoch.elapsed().as_nanos() as u64;
-            let heard = self.smoother.position_at(now);
+            let heard = self.heard.position_at(now);
             // A device gone quiet is not yet known lost: the line runs on past what it rendered,
             // but not round a loop it has not rendered.
+            let end = view.as_ref().map_or(i64::MAX, |view| view.frames.0);
             let most = match snapshot.loop_span {
+                // Rendered past a jump not heard yet: the line heard goes on up to it.
+                _ if same && anchor.generation != snapshot.generation => {
+                    loop_end.map_or(end, |b| b - 1)
+                }
                 _ if !self.device_still() => position,
                 Some((_, b)) if position < b => position.max(b - 1),
-                _ => view
-                    .as_ref()
-                    .map_or(i64::MAX, |view| position.max(view.frames.0)),
+                _ => position.max(end),
             };
             position = heard.clamp(self.generation_start.min(position), most);
-            if self.floor.0 == snapshot.generation {
+            if self.floor.0 == anchor.generation {
                 position = position.max(self.floor.1);
             }
-            self.floor = (snapshot.generation, position);
-            let heard_at = Duration::from_nanos(self.smoother.nanos_at(position));
+            self.floor = (anchor.generation, position);
+            let heard_at = Duration::from_nanos(self.heard.nanos_at(position));
             self.reported_heard = Some(self.epoch + heard_at);
         }
         let mut state = self.state(view.as_deref(), applied, position);

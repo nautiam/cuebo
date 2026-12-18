@@ -1221,3 +1221,42 @@ fn b_moved_run() -> Result<(), String> {
     assert!(jumps.len() >= 3, "{frames:?}");
     Ok(())
 }
+
+#[test]
+fn with_a_delay_the_position_goes_back_to_a_when_the_jump_is_heard() {
+    let (a, b) = (i64::from(RATE) / 2, i64::from(RATE) * 3 / 2);
+    let engine = Engine::start_with(silence(), |_| {});
+    engine.set_output_delay(Duration::from_millis(200));
+    engine.load(1, Some(spec("a")));
+    engine.set_loop(range("a", a as u64, b as u64));
+    wait_for(&engine, "the loop", |state| {
+        state.loop_range == Some((a as u64, b as u64))
+    });
+    engine.play(2);
+    let until = Instant::now() + Duration::from_secs(3);
+    let mut seen = Vec::new();
+    while Instant::now() < until {
+        seen.push((Instant::now(), engine.state().position_samples));
+        sleep(Duration::from_millis(2));
+    }
+    let near = i64::from(RATE) / 20;
+    let mut checked = 0;
+    for (index, pair) in seen.windows(2).enumerate() {
+        let ((was_at, was), (back_at, back)) = (pair[0], pair[1]);
+        // Read too far apart, a wrap says nothing of when it was told.
+        if back >= was || back_at - was_at > Duration::from_millis(20) {
+            continue;
+        }
+        assert!(was >= b - near, "back to {back} from {was}, B is {b}");
+        let moved = seen[index + 1..]
+            .iter()
+            .find(|&&(_, at)| at != back)
+            .map_or(Duration::MAX, |&(at, _)| at - back_at);
+        assert!(
+            moved < Duration::from_millis(60),
+            "stood at {back} {moved:?}"
+        );
+        checked += 1;
+    }
+    assert!(checked >= 1, "no wrap was read: {:?}", seen.last());
+}
