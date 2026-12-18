@@ -211,7 +211,7 @@ fn a_seek_waits_for_the_slots_blocks_where_it_lands() {
     let (mut control, gate) = gated_control();
     let sent = control.commands_sent;
     let started = Instant::now();
-    control.pin_and_seek(FAR, true);
+    control.pin_and_seek(FAR, true, None);
     assert!(started.elapsed() >= SEEK_WAIT, "{:?}", started.elapsed());
     assert_eq!(
         control.commands_sent,
@@ -227,7 +227,7 @@ fn a_seek_with_a_newer_one_queued_is_not_sent() {
     let newer = control.seek_number + 1;
     control.public.seeks.store(newer, Ordering::Relaxed);
     let sent = control.commands_sent;
-    control.pin_and_seek(FAR, true);
+    control.pin_and_seek(FAR, true, None);
     assert_eq!(control.commands_sent, sent);
     gate.open.store(true, Ordering::SeqCst);
 }

@@ -1194,7 +1194,7 @@ fn chasing(fake: &Arc<Fake>) -> (Engine, Sent) {
 /// at; None for one that does not run as the music does: silent, fading or cut by a seek.
 fn heard_on_a(fake: &Fake, from: Instant) -> Vec<(Instant, Option<f64>)> {
     let len = f64::from(RATE) * 30.0;
-    let block = f64::from(RATE) / 100.0;
+    let block = block_on_a(fake);
     let heard = fake.plug("A", None).heard.lock().unwrap().clone();
     heard
         .into_iter()
@@ -1215,15 +1215,26 @@ fn line_from(fake: &Fake, from: Instant, sent: &Sent) -> (Option<f64>, usize) {
     };
     let (at, position) = heard[begins];
     let off = (position.unwrap() - sent.at(at)) / f64::from(RATE) * 1e3;
-    let block = f64::from(RATE) / 100.0;
-    let breaks = heard[begins..]
+    (Some(off), breaks_in(fake, &heard[begins..]))
+}
+
+fn block_on_a(fake: &Fake) -> f64 {
+    let ms = match fake.plug("A", None).block_ms.load(Ordering::SeqCst) {
+        0 => 10,
+        ms => ms,
+    };
+    (u64::from(RATE) * ms / 1_000) as f64
+}
+
+fn breaks_in(fake: &Fake, heard: &[(Instant, Option<f64>)]) -> usize {
+    let block = block_on_a(fake);
+    heard
         .windows(2)
         .filter(|pair| match (pair[0].1, pair[1].1) {
             (Some(a), Some(b)) => (b - a - block).abs() > 1.0,
             _ => true,
         })
-        .count();
-    (Some(off), breaks)
+        .count()
 }
 
 /// Seeks over `long`: where the transport moved off the clock by more than 40 ms and stayed.
@@ -1317,23 +1328,15 @@ fn chase_back_on(fake: &Arc<Fake>, latency: Duration) -> Back {
 }
 
 /// It came back with at most one seek, where the timecode is, and its next seek is heard there
-/// too. `told`: "A" says when its blocks are heard.
-fn on_the_timecode(back: &Back, told: bool) {
+/// too. Blocks "A" rendered while the attach went on are made up for.
+fn on_the_timecode(back: &Back) {
     assert!(back.jumped <= 1, "{} seeks after the return", back.jumped);
     let (came_in, breaks) = back.came_in;
     let came_in = came_in.expect("nothing heard on A");
-    // Whole blocks late if "A" rendered some while slot 1 let the silent clock go, more than one
-    // if the control thread was held back too. Not told, the attach can only guess.
-    let block_ms = 1e3 / 100.0;
-    let blocks_late = -came_in / block_ms;
-    let came_in_on_time = match told {
-        true => {
-            (0.0..=3.0).contains(&blocks_late.round())
-                && (blocks_late - blocks_late.round()).abs() * block_ms <= 1.0
-        }
-        false => came_in.abs() <= 20.0,
-    };
-    assert!(came_in_on_time, "came in {came_in:.1} ms off the timecode");
+    assert!(
+        came_in.abs() <= 1.0,
+        "came in {came_in:.1} ms off the timecode"
+    );
     assert_eq!(breaks, 0, "the music broke after it came in");
     let (next_seek, breaks) = back.next_seek;
     let next_seek = next_seek.expect("no seek heard after the timecode jumped");
@@ -1347,15 +1350,61 @@ fn on_the_timecode(back: &Back, told: bool) {
 #[test]
 fn a_chase_reattaches_with_one_seek() {
     on_time(chasing_fake, |fake| {
-        on_the_timecode(&chase_back_on(fake, Duration::ZERO), false);
+        on_the_timecode(&chase_back_on(fake, Duration::ZERO));
     });
 }
 
 #[test]
 fn a_chase_reattaches_with_one_seek_on_a_device_that_reports_its_latency() {
     on_time(chasing_fake, |fake| {
-        // Not whole blocks: ignored, it could not pass for blocks rendered late.
-        on_the_timecode(&chase_back_on(fake, Duration::from_millis(25)), true);
+        on_the_timecode(&chase_back_on(fake, Duration::from_millis(25)));
+    });
+}
+
+/// Playing on "A" with blocks of 100 ms, its latency told: lost, on in silence, back. How far,
+/// in ms, the music came back off the line heard before the loss, and how often it broke after.
+fn run_on_back(fake: &Arc<Fake>) -> (f64, usize) {
+    let plug = fake.plug("A", None);
+    plug.block_ms.store(100, Ordering::SeqCst);
+    plug.latency_ns.store(25_000_000, Ordering::SeqCst);
+    let engine = start_loading(fake, ramp());
+    engine.set_device(Some("A"));
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    let began = Instant::now();
+    sleep(Duration::from_millis(1_500));
+    fake.unplug("A", None);
+    plays_on_until(&engine, "lost", || device(&engine).is_none());
+    let (at, position) = heard_on_a(fake, began)
+        .into_iter()
+        .rev()
+        .find_map(|(at, position)| Some((at, position?)))
+        .expect("nothing heard on A before the loss");
+    sleep(Duration::from_millis(1_000));
+    let plugged = Instant::now();
+    fake.plug_in("A", None);
+    plays_on_until(&engine, "A", || device(&engine).as_deref() == Some("A"));
+    sleep(Duration::from_millis(1_500));
+    assert_eq!(engine.state().status, Status::Playing);
+    let heard = heard_on_a(fake, plugged);
+    let begins = heard
+        .iter()
+        .position(|(_, position)| position.is_some())
+        .expect("nothing heard on A after the return");
+    let (back_at, back) = heard[begins];
+    let line = position + back_at.duration_since(at).as_secs_f64() * f64::from(RATE);
+    let off = (back.unwrap() - line) / f64::from(RATE) * 1e3;
+    (off, breaks_in(fake, &heard[begins..]))
+}
+
+#[test]
+fn a_run_on_reattaches_on_its_line_with_large_blocks() {
+    on_time(chasing_fake, |fake| {
+        let (off, breaks) = run_on_back(fake);
+        // Through the silent clock, which starts later than it guesses; a block is 100 ms.
+        assert!(off.abs() <= 1.0, "came back {off:.1} ms off the line");
+        assert_eq!(breaks, 0, "the music broke after it came back");
     });
 }
 
@@ -1898,26 +1947,28 @@ fn paused_while_it_stands(fake: &Arc<Fake>, engine: &Engine) {
 }
 
 /// "A", whose clock runs fast, took a Pause and a Play seconds ago, then stands: a line from
-/// them is well behind what it played.
-fn stood_long_after_a_play(fake: &Arc<Fake>) -> Engine {
+/// them is well behind what it played. Returns where it was heard just before it stood.
+fn stood_long_after_a_play(fake: &Arc<Fake>) -> (Engine, i64) {
+    // A line some 800 ms behind: still well past the bound after a long stand on a slow runner.
     fake.plug("A", None)
         .fast_permille
-        .store(100, Ordering::SeqCst);
+        .store(200, Ordering::SeqCst);
     let engine = playing_on_a(fake);
     engine.pause(3);
     wait_until("paused", || engine.state().status == Status::Paused);
     engine.play(4);
     wait_until("played", || engine.state().status == Status::Playing);
     sleep(Duration::from_secs(4));
+    let played = engine.state().position_samples;
     fake.plug("A", None).mute.store(true, Ordering::SeqCst);
     sleep(Duration::from_millis(80));
-    engine
+    (engine, played)
 }
 
 #[test]
 fn a_level_sent_while_the_device_stands_does_not_tell_an_old_line() {
     let fake = Fake::new(&[("A", None, true)]);
-    let engine = stood_long_after_a_play(&fake);
+    let (engine, _) = stood_long_after_a_play(&fake);
     engine.set_levels(Levels {
         volume_db: -1.0,
         ltc_level_db: -12.0,
@@ -1939,15 +1990,15 @@ fn a_level_sent_while_the_device_stands_does_not_tell_an_old_line() {
 #[test]
 fn a_device_chosen_while_the_one_playing_stands_holds_where_that_one_was_heard() {
     let fake = Fake::new(&[("A", None, true), ("B", None, true)]);
-    let engine = stood_long_after_a_play(&fake);
-    let told = engine.state().position_samples;
+    let (engine, played) = stood_long_after_a_play(&fake);
     engine.set_device(Some("B"));
     wait_until("held", || engine.state().status == Status::Stopped);
     let held = engine.state().position_samples;
+    // Not against what is told while it stands: that runs on for as long as the stand goes unseen.
     assert!(
-        held >= told - i64::from(RATE) / 10,
-        "held {} ms back",
-        (told - held) * 1_000 / i64::from(RATE)
+        held >= played - i64::from(RATE) / 10,
+        "held {} ms back of where it played",
+        (played - held) * 1_000 / i64::from(RATE)
     );
 }
 

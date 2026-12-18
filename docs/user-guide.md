@@ -1042,7 +1042,9 @@ and back.
 - **Chase:** Cuebo plays, jumps and pauses to match the incoming timecode, and the music
   comes out of the speakers. The incoming timecode minus the track's offset is the
   position in the track. Before the start of the track Cuebo waits at the start, silent;
-  after its end it waits at the end.
+  after its end it waits at the end. The first Play on an audio device that has just been
+  opened can come up to 200 ms late, while Cuebo waits for the device to tell its delay; the
+  position still follows the incoming timecode.
 
 **Follow** is the mode at first. Choosing a source never starts the music by
 itself; you switch to **Chase** yourself.
