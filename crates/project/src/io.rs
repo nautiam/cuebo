@@ -107,8 +107,17 @@ pub fn load(path: &Path) -> Result<Loaded, ProjectError> {
             found: u32::try_from(version).unwrap_or(u32::MAX),
         });
     }
-    let mut project: Project =
-        serde_json::from_slice(bytes).map_err(|error| ProjectError::Invalid(error.to_string()))?;
+    // A file that does not read straight goes the old way, through a Value, so that it opens
+    // or fails as it always did: a field given twice keeps its last value, for one.
+    let mut project: Project = match serde_json::from_slice(bytes) {
+        Ok(project) => project,
+        Err(_) => {
+            let value: Value =
+                serde_json::from_slice(bytes).map_err(|_| ProjectError::NotAProject)?;
+            serde_json::from_value(value)
+                .map_err(|error| ProjectError::Invalid(error.to_string()))?
+        }
+    };
     validate(&project)?;
     tidy_hidden_cue_types(&mut project);
 

@@ -374,6 +374,19 @@ fn the_last_format_and_version_in_the_file_count() {
 }
 
 #[test]
+fn a_field_given_twice_keeps_its_last_value_anywhere_in_the_file() {
+    let (_dir, path) = show_dir();
+    let text = fixture_text().replacen(
+        "\"name\": \"Mở màn\",",
+        "\"name\": \"first\",\n      \"name\": \"Mở màn\",",
+        1,
+    );
+    assert_ne!(text, fixture_text());
+    fs::write(&path, text).unwrap();
+    assert_eq!(load(&path).unwrap().project, fixture_project());
+}
+
+#[test]
 fn a_file_with_a_byte_order_mark_or_without_indentation_opens() {
     let (_dir, path) = show_dir();
     fs::write(&path, format!("\u{FEFF}{}", fixture_text())).unwrap();
