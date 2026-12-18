@@ -195,22 +195,39 @@ fn write_reply(stream: &mut TcpStream, reply: Reply, keep_alive: bool) -> io::Re
         return stream.flush();
     };
     part.file.seek(SeekFrom::Start(part.first))?;
-    let mut source = part.file.take(part.length);
-    let mut buffer = vec![0; COPY_CHUNK];
-    let mut sent = 0;
-    loop {
-        let read = source.read(&mut buffer)?;
-        if read == 0 {
-            break;
-        }
-        stream.write_all(&buffer[..read])?;
-        sent += read as u64;
-    }
+    let sent = copy_part(&mut part.file.take(part.length), stream)?;
     // A file cut short since its length was read: the length sent is wrong, so close.
     if sent != part.length {
         return Err(bad("the file changed while it was sent"));
     }
     stream.flush()
+}
+
+fn copy_part(source: &mut impl Read, stream: &mut impl Write) -> io::Result<u64> {
+    let mut buffer = vec![0; COPY_CHUNK];
+    let mut sent = 0;
+    loop {
+        let read = match source.read(&mut buffer) {
+            Ok(0) => return Ok(sent),
+            Ok(read) => read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        stream.write_all(&buffer[..read])?;
+        sent += read as u64;
+    }
+}
+
+/// False when the connection closed before another request. `fill_buf`, unlike `read_line`,
+/// hands a signal's interruption back instead of reading again.
+fn request_waiting(reader: &mut impl BufRead) -> io::Result<bool> {
+    loop {
+        match reader.fill_buf() {
+            Ok(bytes) => return Ok(!bytes.is_empty()),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 /// Reads with a wait of `idle`, or only until `deadline` when one is set: a head sent a byte
@@ -251,7 +268,7 @@ fn serve_connection(
     });
     loop {
         reader.get_mut().deadline = None;
-        if reader.fill_buf()?.is_empty() {
+        if !request_waiting(&mut reader)? {
             return Ok(());
         }
         reader.get_mut().deadline = Some(Instant::now() + idle);
@@ -296,6 +313,46 @@ fn serve_connection(
 mod tests {
     use super::super::tests::{bytes, Show};
     use super::*;
+
+    /// Its bytes, after `interrupts` reads cut short by a signal.
+    struct Interrupted {
+        bytes: io::Cursor<Vec<u8>>,
+        interrupts: usize,
+    }
+
+    impl Read for Interrupted {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if self.interrupts > 0 {
+                self.interrupts -= 1;
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            self.bytes.read(buf)
+        }
+    }
+
+    fn interrupted(bytes: &[u8]) -> Interrupted {
+        Interrupted {
+            bytes: io::Cursor::new(bytes.to_vec()),
+            interrupts: 2,
+        }
+    }
+
+    #[test]
+    fn a_signal_while_waiting_for_a_request_is_not_a_close() {
+        let mut waiting = BufReader::new(interrupted(b"GET / HTTP/1.1\r\n"));
+        assert!(request_waiting(&mut waiting).unwrap());
+        let mut closed = BufReader::new(interrupted(b""));
+        assert!(!request_waiting(&mut closed).unwrap());
+    }
+
+    #[test]
+    fn a_signal_while_a_file_is_read_does_not_cut_it_short() {
+        let mut sent = Vec::new();
+        let body = vec![7u8; COPY_CHUNK * 2 + 5];
+        let copied = copy_part(&mut interrupted(&body), &mut sent).unwrap();
+        assert_eq!(copied, body.len() as u64);
+        assert_eq!(sent, body);
+    }
 
     struct Server {
         show: Show,
