@@ -1261,6 +1261,121 @@ fn with_a_delay_the_position_goes_back_to_a_when_the_jump_is_heard() {
     );
 }
 
+#[test]
+fn with_a_delay_a_seek_right_after_play_is_told_at_once() {
+    let engine = Engine::start_with(silence(), |_| {});
+    engine.set_output_delay(Duration::from_millis(200));
+    engine.load(1, Some(spec("a")));
+    engine.play(2);
+    wait_for(&engine, "play", |state| state.status == Status::Playing);
+    told_at_once(&engine, 3, 3 * i64::from(RATE));
+}
+
+#[test]
+fn with_a_delay_a_seek_is_told_at_once() {
+    let engine = Engine::start_with(silence(), |_| {});
+    engine.set_output_delay(Duration::from_millis(200));
+    engine.load(1, Some(spec("a")));
+    engine.play(2);
+    wait_for(&engine, "play", |state| state.status == Status::Playing);
+    sleep(Duration::from_millis(400));
+    told_at_once(&engine, 3, 3 * i64::from(RATE));
+}
+
+#[test]
+fn with_a_delay_a_seek_to_a_in_the_loop_is_told_at_once() {
+    let (a, b) = (i64::from(RATE) / 2, i64::from(RATE) * 3 / 2);
+    let engine = Engine::start_with(silence(), |_| {});
+    engine.set_output_delay(Duration::from_millis(200));
+    engine.load(1, Some(spec("a")));
+    engine.set_loop(range("a", a as u64, b as u64));
+    wait_for(&engine, "the loop", |state| {
+        state.loop_range == Some((a as u64, b as u64))
+    });
+    engine.play(2);
+    wait_for(&engine, "mid-loop", |state| {
+        state.position_samples >= i64::from(RATE) * 9 / 10
+    });
+    told_at_once(&engine, 3, a);
+}
+
+#[test]
+fn with_a_delay_a_seek_just_short_of_b_is_told_at_once_and_wraps_once() {
+    seek_short_of_b(i64::from(RATE) / 20);
+}
+
+#[test]
+fn with_a_delay_a_seek_that_wraps_in_its_first_block_is_told_at_once() {
+    seek_short_of_b(i64::from(RATE) / 1000);
+}
+
+/// Its jump to A is rendered before the seek is heard.
+fn seek_short_of_b(short: i64) {
+    let (a, b) = (i64::from(RATE) / 2, i64::from(RATE) * 3 / 2);
+    let engine = Engine::start_with(silence(), |_| {});
+    engine.set_output_delay(Duration::from_millis(200));
+    engine.load(1, Some(spec("a")));
+    engine.set_loop(range("a", a as u64, b as u64));
+    wait_for(&engine, "the loop", |state| {
+        state.loop_range == Some((a as u64, b as u64))
+    });
+    engine.play(2);
+    wait_for(&engine, "mid-loop", |state| {
+        state.position_samples >= i64::from(RATE) * 9 / 10
+    });
+    let target = b - short;
+    let asked = Instant::now();
+    engine.seek(3, target);
+    let (mut told, mut wrapped) = (None, false);
+    while asked.elapsed() < Duration::from_millis(600) {
+        let at = engine.state().position_samples;
+        if told.is_none() && at >= target {
+            told = Some(asked.elapsed());
+        }
+        if told.is_some() {
+            wrapped |= at < target;
+            assert!(
+                !(wrapped && at >= target),
+                "back up to {at} after the jump to A"
+            );
+        }
+        sleep(Duration::from_millis(1));
+    }
+    let told = told.unwrap_or_else(|| panic!("never told: {:?}", engine.state()));
+    assert!(
+        told < Duration::from_millis(150),
+        "told {told:?} after the seek"
+    );
+    assert!(wrapped, "never went back to A: {:?}", engine.state());
+}
+
+/// As the operator asked it: told within a block or two, though heard the delay later, and
+/// never before it once told.
+fn told_at_once(engine: &Engine, seq: u64, target: i64) {
+    let asked = Instant::now();
+    engine.seek(seq, target);
+    let mut told = None;
+    while asked.elapsed() < Duration::from_millis(600) {
+        let state = engine.state();
+        let at = state.position_samples;
+        if state.status == Status::Playing {
+            if told.is_none() && (target..target + i64::from(RATE) / 10).contains(&at) {
+                told = Some(asked.elapsed());
+            }
+            assert!(
+                told.is_none() || at >= target,
+                "back to {at} after the seek to {target}"
+            );
+        }
+        sleep(Duration::from_millis(1));
+    }
+    let told = told.unwrap_or_else(|| panic!("never told: {:?}", engine.state()));
+    assert!(
+        told < Duration::from_millis(150),
+        "told {told:?} after the seek"
+    );
+}
+
 /// Each step back is from near B, and what it steps back to moves on at once. Gives how many it
 /// could check.
 fn goes_back_when_heard(seen: &[(Instant, i64)], b: i64, what: &str) -> usize {
@@ -1273,6 +1388,14 @@ fn goes_back_when_heard(seen: &[(Instant, i64)], b: i64, what: &str) -> usize {
     for (index, pair) in seen.windows(2).enumerate() {
         let ((was_at, was), (back_at, back)) = (pair[0], pair[1]);
         if back > was - wrap || back_at - was_at > dense {
+            continue;
+        }
+        // Told for long before the step, the report stalled: the step is late, not early.
+        let first = seen[..=index]
+            .iter()
+            .rposition(|&(_, position)| position != was);
+        let since = first.map_or(seen[0].0, |first| seen[first + 1].0);
+        if was_at - since > dense {
             continue;
         }
         assert!(

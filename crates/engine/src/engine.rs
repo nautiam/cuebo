@@ -711,7 +711,7 @@ impl Renderer {
         // Each jump inside the buffer has its anchor, read by its time (`TimeMap::read_at`).
         let loop_end = after.loop_span.map(|(_, b)| b);
         for wrap in self.core.wraps() {
-            self.shared.map.publish_in_loop(
+            self.shared.map.publish_wrap(
                 Anchor {
                     position: wrap.position,
                     at_nanos: heard_at + wrap.frames as u64 * 1_000_000_000 / rate,
@@ -6249,12 +6249,23 @@ impl Control {
         let newest = map.read();
         self.smoother.update(newest);
         let now = self.epoch.elapsed().as_nanos() as u64;
-        // With an output delay, a jump rendered is heard that much later; another track is told
-        // on its own line.
+        // With an output delay, a loop's jump rendered is heard that much later; a seek or a play
+        // is told at once, as asked, and another track on its own line.
         let effect = map.in_effect(now);
-        let (anchor, loop_end) = match effect.anchor.loads == applied.loads {
-            true => (effect.anchor, effect.loop_end),
-            false => (newest, None),
+        // Newer than the snapshot read above, it is told on the next report.
+        let asked = map.asked().filter(|asked| {
+            asked.loads == applied.loads
+                && asked.generation > effect.anchor.generation
+                && asked.generation <= applied.snapshot.generation
+        });
+        let (anchor, loop_end) = match (effect.anchor.loads == applied.loads, asked) {
+            (false, _) => (newest, None),
+            // Its own jumps after it, rendered too, are heard later still.
+            (true, Some(asked)) => {
+                let b = applied.snapshot.loop_span.map(|(_, b)| b);
+                (asked, b.filter(|&b| asked.position < b))
+            }
+            (true, None) => (effect.anchor, effect.loop_end),
         };
         if self.heard.generation() != Some(anchor.generation) {
             self.generation_start = map
@@ -6288,7 +6299,12 @@ impl Control {
                 Some((_, b)) if position < b => position.max(b - 1),
                 _ => position.max(end),
             };
-            position = heard.clamp(self.generation_start.min(position), most);
+            // Past its own jumps the snapshot is on a later line: this one starts where it began.
+            let least = match same && anchor.generation != snapshot.generation {
+                true => self.generation_start,
+                false => self.generation_start.min(position),
+            };
+            position = heard.clamp(least.min(most), most);
             if self.floor.0 == anchor.generation {
                 position = position.max(self.floor.1);
             }
