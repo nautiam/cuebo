@@ -491,7 +491,10 @@ leaves it room for a whole second, its music fades in, about a second later; if 
 come in after 3 seconds it stays silent until the next stop, as above. While it waits, the
 line under the slot says *Slot n's music comes in after about a second, or at the next stop
 if this device needs more delay · the LTC still plays*. Turning **Play music** off while
-playing fades the music of that slot out.
+playing fades the music of that slot out, and so does setting its last music channel to
+**Mute** or **LTC**. A slot with **Play music** on but no channel set to **Track Audio
+Left**, **Right** or **Mono** plays no music; the line under it says *Slot n plays no music:
+set one of its channels to Track Audio Left, Right or Mono*.
 
 **Timestamps that wobble.** Cuebo follows slot 1 from the times the
 devices give for each buffer. When they wobble by ±1 ms, as on WASAPI and with some USB

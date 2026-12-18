@@ -333,6 +333,11 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
   const routing =
     slot.device && !same ? slotRoutingFor(output.routes, slot, slot.device, channels) : [];
   const sources = slot.music ? SOURCES : LTC_SOURCES;
+  const noMusic =
+    slot.enabled &&
+    slot.music &&
+    routing.length > 0 &&
+    !routing.some((source) => source === "left" || source === "right" || source === "mono");
   const music = useEngineStatus((state) => state.status?.device ?? null);
   const musicSlot = useEngineStatus((state) => state.status?.musicSlot);
   // Running, or on slot 1's open device: the device chosen is open, maybe under another label.
@@ -425,6 +430,11 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
           {playing
             ? t("settings.audio.slotStatus.behindPlaying", { n, ms: delayMs })
             : t("settings.audio.slotStatus.behind")}
+        </p>
+      ) : null}
+      {noMusic ? (
+        <p className="settings-status" data-testid={`slot-${n}-no-music`}>
+          {t("settings.audio.slotStatus.noMusic", { n })}
         </p>
       ) : null}
       {slot.music && info?.joining ? (

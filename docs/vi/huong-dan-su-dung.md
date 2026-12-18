@@ -472,7 +472,10 @@ nhạc đang phát thì bắt đầu im và chờ. Nếu D đang có đủ chỗ
 fade vào, khoảng một giây sau; sau 3 giây mà chưa vào thì nó im tới lần dừng kế, như trên.
 Trong lúc chờ, dòng dưới khe ghi *Nhạc khe n vào sau khoảng một giây, hoặc ở lần dừng kế nếu
 thiết bị này cần độ trễ lớn hơn · LTC vẫn chạy*. Tắt **Phát nhạc** khi đang phát thì nhạc của
-khe đó fade ra.
+khe đó fade ra, và đặt kênh nhạc cuối cùng của khe là **Tắt** hay **LTC** cũng vậy. Khe bật
+**Phát nhạc** mà không có kênh nào là **Nhạc Track kênh trái**, **kênh phải** hay **mono** thì
+không phát nhạc; dòng dưới khe ghi *Khe n không phát nhạc: đặt một kênh của khe là Nhạc Track
+kênh trái, kênh phải hoặc mono*.
 
 **Timestamp bị rung.** Cuebo bám khe 1 theo thời điểm các thiết bị ghi cho
 mỗi bộ đệm. Khi các thời điểm đó rung ±1 ms, như trên WASAPI và với vài driver USB, nhạc của

@@ -221,6 +221,21 @@ test("a slot that plays music shows Mute where nothing is saved", async () => {
   expect(select(dialog, "Slot 2 channel 8").value).toBe("mute");
 });
 
+test("a slot with Play music on and no music channel says why it plays no music", async () => {
+  const { dialog, user } = await openAudio([
+    { enabled: true, device: "Focusrite 2i2", music: true },
+    { enabled: true, device: "Behringer 8" },
+  ]);
+  expect(dialog.getByTestId("slot-2-no-music").textContent).toBe(
+    "Slot 2 plays no music: set one of its channels to Track Audio Left, Right or Mono",
+  );
+  expect(dialog.queryByTestId("slot-3-no-music")).toBeNull();
+  await user.selectOptions(select(dialog, "Slot 2 channel 2"), "mono");
+  await waitFor(() => expect(dialog.queryByTestId("slot-2-no-music")).toBeNull());
+  await user.selectOptions(select(dialog, "Slot 2 channel 2"), "ltc");
+  expect(dialog.getByTestId("slot-2-no-music")).toBeTruthy();
+});
+
 test("in Show Mode while playing, Play music asks first and Cancel changes nothing", async () => {
   const { dialog, user } = await openAudio(
     [{ enabled: true, device: "Focusrite 2i2" }],
@@ -794,6 +809,7 @@ test("every new text exists in English and in Vietnamese", () => {
     ["showMode", "slotChannelBody"],
     ["showMode", "slotDelayBody"],
     ["settings", "audio", "slotStatus", "joining"],
+    ["settings", "audio", "slotStatus", "noMusic"],
     ["settings", "audio", "slotMusic"],
     ["settings", "audio", "slotMusicOn"],
     ["settings", "audio", "outputDelay"],
