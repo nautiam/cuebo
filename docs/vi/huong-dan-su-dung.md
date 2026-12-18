@@ -524,7 +524,10 @@ bị, các kênh, độ trễ) thì Cuebo hỏi *Đổi nhạc trên thiết b�
 - thay đổi kênh khác nghe thấy ngay;
 - độ trễ mới làm nhạc và LTC của thiết bị đó nhảy ngay sang độ trễ mới.
 
-Bật hay tắt **Phát nhạc** trên một khe đang tắt hay chưa có thiết bị thì không hỏi. Đổi khe 1 thì tạm dừng phát, như trước.
+Bật hay tắt **Phát nhạc** trên một khe đang tắt hay chưa có thiết bị thì không hỏi; thay đổi
+khác trên khe đó hỏi câu về LTC, vì khe không phát nhạc. Có hai ngoại lệ: bật một khe như thế
+khi nó đã có thiết bị, và chọn thiết bị cho một khe đang bật. Hai việc này đưa nhạc vào, nên
+hỏi câu về nhạc. Đổi khe 1 thì tạm dừng phát, như trước.
 
 **Đo độ lệch**
 
