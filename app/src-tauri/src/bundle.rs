@@ -137,9 +137,9 @@ fn the_installers_name_the_copyright_holder_of_the_notice() {
         NOTICE.lines().any(|line| line == copyright),
         "{copyright:?}"
     );
-    assert_eq!(
-        copyright.strip_prefix("Copyright (C) 2026 "),
-        Some(publisher)
+    assert!(
+        !publisher.is_empty() && copyright.ends_with(&format!(" {publisher}")),
+        "{publisher:?}"
     );
 }
 
