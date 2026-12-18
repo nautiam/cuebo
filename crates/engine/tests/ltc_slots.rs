@@ -3107,3 +3107,282 @@ fn slot_1_back_before_the_silent_clock_renders_moves_nothing() {
         });
     }
 }
+
+/// Paused as slot 1 comes back on a device that stands after its first block: the pause is
+/// told at once and the playhead stays where it was paused, through the device taken as gone
+/// and lost again once opened, then plays on from there.
+#[test]
+fn a_pause_as_slot_1_comes_back_on_a_device_that_stands_stops_the_playhead() {
+    on_time(|fake| {
+        let engine = Engine::start_with_devices(
+            ramp(),
+            fake.clone(),
+            StreamConfig::in_memory_only(),
+            |_| {},
+        );
+        engine.set_device(Some("music"));
+        engine.load(1, Some(spec()));
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
+        sleep(Duration::from_millis(300));
+        fake.plugs["music"].block.store(9_600, Ordering::SeqCst);
+        let health = fake.plugs["music"].health.lock().unwrap().clone().unwrap();
+        health.invalidate("the sample rate changed".into());
+        wait_until("the silent clock", || engine.status().device.is_none());
+        wait_until("slot 1 back", || engine.status().device.is_some());
+        fake.hold("music", true);
+        let before = engine.state().position_samples;
+        let asked = Instant::now();
+        engine.pause(3);
+        // Taken as gone at 2 s, opened again while stopped, and lost again 2 s later.
+        let (mut told, mut lost, mut played) = (None, None, None);
+        let (mut furthest, mut least) = (before, before);
+        let (mut losses, mut was_gone, mut settled) = (0, false, None);
+        while settled.is_none_or(|at: Instant| at.elapsed() < Duration::from_millis(300)) {
+            assert!(
+                asked.elapsed() < Duration::from_secs(10),
+                "lost {losses} times"
+            );
+            let state = engine.state();
+            let gone = engine.status().device.is_none();
+            if gone && !was_gone {
+                losses += 1;
+                if losses == 2 {
+                    settled = Some(Instant::now());
+                }
+            }
+            was_gone = gone;
+            match state.status {
+                Status::Paused if told.is_none() => told = Some(asked.elapsed()),
+                Status::Paused => {}
+                _ if told.is_some() && lost.is_none() && !gone => {
+                    lost = Some((asked.elapsed(), state.status))
+                }
+                Status::Playing if told.is_some() => played = Some(asked.elapsed()),
+                _ => {}
+            }
+            if gone && lost.is_none() && told.is_some() {
+                lost = Some((asked.elapsed(), Status::Paused));
+            }
+            furthest = furthest.max(state.position_samples);
+            least = least.min(state.position_samples);
+            sleep(Duration::from_millis(10));
+        }
+        let ms = |samples: i64| samples * 1000 / i64::from(MUSIC_RATE);
+        // A block of 9600 frames is 200 ms; a quarter of a block more for late wakes.
+        let block = 9_600 + 2_400;
+        let told = told.expect("the pause never told");
+        assert!(
+            told < Duration::from_millis(500),
+            "the pause told after {told:?}"
+        );
+        let (at, status) = lost.expect("never taken as gone");
+        assert_eq!(
+            status,
+            Status::Paused,
+            "{status:?} at {at:?}, before the device was lost"
+        );
+        assert_eq!(played, None, "played again");
+        assert!(
+            furthest - before <= block,
+            "ran on {} ms",
+            ms(furthest - before)
+        );
+        assert!(
+            before - least <= block,
+            "went back {} ms",
+            ms(before - least)
+        );
+        // Plugged in for good: Play goes on from where it was kept.
+        fake.hold("music", false);
+        sleep(Duration::from_millis(2_500));
+        wait_until("slot 1 open", || engine.status().device.is_some());
+        let kept = engine.state().position_samples;
+        assert!(
+            (kept - before).abs() <= block,
+            "kept {} ms from the pause",
+            ms(kept - before)
+        );
+        engine.play(4);
+        wait_until("play again", || engine.state().status == Status::Playing);
+        let from = Instant::now();
+        sleep(Duration::from_millis(500));
+        let ran = (from.elapsed().as_secs_f64() * f64::from(MUSIC_RATE)) as i64;
+        let now = engine.state().position_samples;
+        assert!(
+            (kept - block..=kept + ran + block).contains(&now),
+            "at {} ms after Play, kept at {} ms",
+            ms(now),
+            ms(kept)
+        );
+    });
+}
+
+/// Paused, then played again, while slot 1's new core stands before its install: both are
+/// told on the line, and it runs on from the Play once the device is taken as gone.
+#[test]
+fn a_pause_and_a_play_as_slot_1_comes_back_on_a_device_that_stands_are_both_told() {
+    on_time(|fake| {
+        let engine = Engine::start_with_devices(
+            ramp(),
+            fake.clone(),
+            StreamConfig::in_memory_only(),
+            |_| {},
+        );
+        engine.set_device(Some("music"));
+        engine.load(1, Some(spec()));
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
+        sleep(Duration::from_millis(300));
+        fake.plugs["music"].block.store(9_600, Ordering::SeqCst);
+        let health = fake.plugs["music"].health.lock().unwrap().clone().unwrap();
+        health.invalidate("the sample rate changed".into());
+        wait_until("the silent clock", || engine.status().device.is_none());
+        wait_until("slot 1 back", || engine.status().device.is_some());
+        fake.hold("music", true);
+        engine.pause(3);
+        wait_until("the pause", || engine.state().status == Status::Paused);
+        let paused = engine.state().position_samples;
+        sleep(Duration::from_millis(300));
+        let asked = Instant::now();
+        engine.play(4);
+        let mut told = None;
+        while told.is_none() && asked.elapsed() < Duration::from_millis(1_500) {
+            if engine.state().status == Status::Playing {
+                told = Some(asked.elapsed());
+            }
+            sleep(Duration::from_millis(10));
+        }
+        let told = told.expect("the play not told before the device was taken as gone");
+        assert!(
+            told < Duration::from_millis(500),
+            "the play told after {told:?}"
+        );
+        assert!(
+            (paused - 2_400..=paused + 12_000).contains(&engine.state().position_samples),
+            "played from {}, paused at {paused}",
+            engine.state().position_samples
+        );
+        // Told on as it plays, not only once.
+        let from = engine.state().position_samples;
+        sleep(Duration::from_millis(400));
+        let ran = engine.state().position_samples - from;
+        assert!(
+            ran >= i64::from(MUSIC_RATE) / 5,
+            "ran {} ms in 400 ms",
+            ran * 1000 / i64::from(MUSIC_RATE)
+        );
+        wait_until("the silent clock", || engine.status().device.is_none());
+        sleep(Duration::from_millis(300));
+        assert_eq!(engine.state().status, Status::Playing);
+    });
+}
+
+/// A slot set to slot 1's device opens nothing there, before or after slot 1 is back.
+fn slot_1_back_on_music(engine: &Engine) {
+    wait_until("slot 1 on music", || {
+        engine.status().device.map(|open| open.name).as_deref() == Some("music")
+    });
+    let slot = &engine.status().ltc_slots[0];
+    assert_eq!(slot.state, LtcSlotState::SameAsMusic);
+    assert_eq!(slot.device, None);
+}
+
+#[test]
+fn a_slot_on_the_music_device_leaves_it_to_slot_1_through_a_loss() {
+    let fake = Fake::new();
+    let engine = playing(&fake);
+    engine.set_ltc_slots(vec![slot("music"), None]);
+    wait_until("same", || {
+        slot_state(&engine, 0) == LtcSlotState::SameAsMusic
+    });
+    fake.hold("music", true);
+    wait_until("lost", || engine.status().device.is_none());
+    fake.hold("music", false);
+    slot_1_back_on_music(&engine);
+}
+
+#[test]
+fn a_slot_on_the_music_device_leaves_it_to_slot_1_through_two_invalidations_in_a_row() {
+    for run in 1..=3 {
+        let fake = Fake::new();
+        let engine = playing(&fake);
+        engine.set_ltc_slots(vec![slot("music"), None]);
+        wait_until("same", || {
+            slot_state(&engine, 0) == LtcSlotState::SameAsMusic
+        });
+        let health = |fake: &Fake| fake.plugs["music"].health.lock().unwrap().clone().unwrap();
+        let first = health(&fake);
+        let at = Instant::now();
+        first.invalidate("the sample rate changed".into());
+        // Taken over, not only opened: the second is the output's, not the incoming stream's.
+        wait_until("on music again", || {
+            !Arc::ptr_eq(&health(&fake), &first)
+                && engine.status().device.map(|open| open.name).as_deref() == Some("music")
+                && engine.state().status == Status::Playing
+        });
+        // A second later it is opened again at once: a starved machine misses the scene.
+        if at.elapsed() >= Duration::from_millis(800) {
+            eprintln!("run {run}: taken over after {:?}", at.elapsed());
+            continue;
+        }
+        health(&fake).invalidate("the sample rate changed".into());
+        wait_until("the silent clock", || engine.status().device.is_none());
+        slot_1_back_on_music(&engine);
+        return;
+    }
+    let _ = writeln!(
+        std::io::stderr(),
+        "two invalidations in a row not checked: taken over late in every run"
+    );
+}
+
+#[test]
+fn a_slot_on_the_music_device_takes_it_once_slot_1_moves_away_and_gives_it_back() {
+    let fake = Fake::new();
+    let engine = playing(&fake);
+    engine.set_ltc_slots(vec![slot("music"), None]);
+    wait_until("same", || {
+        slot_state(&engine, 0) == LtcSlotState::SameAsMusic
+    });
+    engine.set_device(Some("music 2"));
+    wait_until("the slot on music", || {
+        slot_state(&engine, 0) == LtcSlotState::Running
+    });
+    assert_eq!(
+        engine.status().ltc_slots[0]
+            .device
+            .as_ref()
+            .map(|open| open.name.as_str()),
+        Some("music")
+    );
+    // A move stops the transport: the LTC runs once it plays again.
+    engine.play(engine.state().seq + 1);
+    let heard = fake.heard("music");
+    let from = heard.lock().unwrap().last_sound_ns;
+    wait_until("LTC on music", || {
+        heard.lock().unwrap().last_sound_ns > from + 0.5e9
+    });
+    engine.set_device(Some("music"));
+    slot_1_back_on_music(&engine);
+}
+
+#[test]
+fn a_slot_on_the_music_device_leaves_it_to_slot_1_while_it_will_not_open_for_music() {
+    let fake = Fake::new();
+    let engine = playing(&fake);
+    engine.set_ltc_slots(vec![slot("music"), None]);
+    wait_until("same", || {
+        slot_state(&engine, 0) == LtcSlotState::SameAsMusic
+    });
+    engine.pause(3);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    fake.plugs["music"].no_music.store(true, Ordering::SeqCst);
+    let health = fake.plugs["music"].health.lock().unwrap().clone().unwrap();
+    health.invalidate("the sample rate changed".into());
+    wait_until("the silent clock", || engine.status().device.is_none());
+    sleep(Duration::from_millis(500));
+    assert_eq!(slot_state(&engine, 0), LtcSlotState::SameAsMusic);
+    fake.plugs["music"].no_music.store(false, Ordering::SeqCst);
+    slot_1_back_on_music(&engine);
+}

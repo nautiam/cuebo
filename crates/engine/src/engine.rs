@@ -2601,6 +2601,8 @@ struct Control {
     unheard: Option<Unheard>,
     /// Commands sent when `unheard` last took in what was sent: past them it says nothing.
     line_sent: u64,
+    /// `unheard` is told as it is, as turned by what was sent since the install.
+    line_told: bool,
     /// Commands sent up to the last that moves the transport.
     transport_sent: u64,
     /// When the position last reported reaches the ear, while playing.
@@ -2636,6 +2638,8 @@ struct Control {
     spare: Option<Cached>,
     /// What the user asked for with `set_device`; `Some(None)` is the default device.
     chosen: Option<Option<String>>,
+    /// Slot 1 has run on `chosen` since it was chosen.
+    chosen_ran: bool,
     /// Routing belongs to the device it was set for (`None`: the silent clock).
     routes: Option<(Option<String>, [ChannelSource; MAX_CHANNELS])>,
     gains: Option<(f32, f32)>,
@@ -2737,6 +2741,7 @@ impl Control {
             attach_floor: None,
             unheard: None,
             line_sent: 0,
+            line_told: false,
             transport_sent: 0,
             reported_heard: None,
             sent_seq: 0,
@@ -2759,6 +2764,7 @@ impl Control {
             spare_aux: Vec::new(),
             spare: None,
             chosen: None,
+            chosen_ran: false,
             routes: None,
             gains: None,
             return_to_start: false,
@@ -2912,6 +2918,7 @@ impl Control {
             }
             Message::SetDevice(name, done) => {
                 self.chosen = Some(name.clone());
+                self.chosen_ran = false;
                 self.music_slot.wanted = name.clone();
                 self.reopen(Some(name));
                 let _ = done.send(());
@@ -3315,7 +3322,11 @@ impl Control {
             self.ltc_slots[index].state = LtcSlotState::Failed;
             return;
         }
-        if music.as_ref() == Some(&wanted.device) {
+        // Slot 1 lost the device it was set to and waits for it: held by a slot, it never comes
+        // back. One that never opened for slot 1 is the slot's.
+        let waited = self.chosen_ran
+            && self.chosen.as_ref().and_then(Option::as_ref) == Some(&wanted.device);
+        if music.as_ref() == Some(&wanted.device) || waited {
             self.close_ltc(index);
             let slot = &mut self.ltc_slots[index];
             slot.state = LtcSlotState::SameAsMusic;
@@ -3403,7 +3414,8 @@ impl Control {
     }
 
     fn configure_ltc(&mut self, index: usize) {
-        let feed = self.ltc_feed();
+        // follow_new_clock feeds every slot once the new core takes over.
+        let feed = (!self.feeds_wait()).then(|| self.ltc_feed());
         let gain = self.gains.map(|(_, ltc)| ltc);
         let slot = &mut self.ltc_slots[index];
         let (Some(wanted), Some(out)) = (&slot.wanted, &mut slot.out) else {
@@ -3428,7 +3440,7 @@ impl Control {
         let sent = control.send(LtcCommand::Routing(routes))
             & control.send(LtcCommand::DelayMs(delay))
             & gain.is_none_or(|gain| control.send(LtcCommand::Gain(gain)))
-            & control.send(LtcCommand::Feed(feed));
+            & feed.is_none_or(|feed| control.send(LtcCommand::Feed(feed)));
         slot.unsent = !sent;
     }
 
@@ -4243,7 +4255,6 @@ impl Control {
             // Its seek is the one the lead is learnt from.
             chase.moved = Some(now);
             chase.off_since = None;
-            chase.held = None;
             let (applied_at, lead) = (self.settled_at, ahead.as_secs_f64());
             chase.probe = Some(Probe { applied_at, lead });
         }
@@ -4277,6 +4288,7 @@ impl Control {
     ) {
         self.close_output();
         self.device_problem = None;
+        self.chosen_ran = true;
         self.music_slot.state = MusicSlotState::Running;
         self.music_slot.last_channels = Some(device.info.channels);
         self.install(Some(Output::Device(device)), link, rate, kept, runs);
@@ -4347,7 +4359,11 @@ impl Control {
         let applied = self.link.shared.read();
         // A load the core never applied starts from its own place, not the old track's.
         if applied.loads != self.current || self.stood_on_line(&applied) {
-            return self.unheard_at(Instant::now());
+            // Opened while stopped there is no line: the core was sent to the last seek.
+            let sought = self.seek.filter(|(loads, ..)| *loads == self.current);
+            return self
+                .unheard_at(Instant::now())
+                .or(sought.map(|(_, _, track)| track));
         }
         let view = self.view_of(applied.loads)?;
         Some(self.to_track(Some(&view), applied.loads, applied.snapshot.position))
@@ -4415,6 +4431,7 @@ impl Control {
         let pending = self.clock_after.take();
         self.run_until = None;
         self.unheard = None;
+        self.line_told = false;
         self.output = output;
         let old = std::mem::replace(&mut self.link, link);
         self.clock_after = Some(pending.unwrap_or_else(|| old.shared.map.clone()));
@@ -4449,6 +4466,8 @@ impl Control {
         self.watch = Watchdog::new(Instant::now());
         if let Some(chase) = &mut self.chase {
             chase.learn_again();
+            // Sent to the old core, which may never have applied it: the new one is at kept.
+            chase.held = None;
         }
         let applied = self.link.shared.read().snapshot.output_delay;
         self.delay_sent = applied;
@@ -5682,7 +5701,8 @@ impl Control {
             };
             let (live, reading) = match (&slot.state, &slot.out) {
                 (LtcSlotState::Running, Some(out)) => (true, Reading::Own(out.meter.clone())),
-                (LtcSlotState::SameAsMusic, _) => (music_live, Reading::Music),
+                // Waiting with slot 1 for its device, it shows nothing of the silent clock.
+                (LtcSlotState::SameAsMusic, _) if music_live => (true, Reading::Music),
                 _ => {
                     let channels = slot.last_channels.map_or(wanted.routes.len(), usize::from);
                     (false, Reading::Closed(channels))
@@ -6420,6 +6440,9 @@ impl Control {
             self.send_state(state, false);
             self.told_records = change.records;
         }
+        if self.tell_turned_line() {
+            return;
+        }
         if let Some(position) = self.run_on_heard(Instant::now()) {
             if self.tell_run_on(position) {
                 return;
@@ -6527,6 +6550,44 @@ impl Control {
         self.send_state(state.clone(), true);
         *lock(&self.public.state) = state;
         self.state_commands = applied.commands;
+    }
+
+    /// A Pause or Play the new core has not taken its install for yet is told on the line it
+    /// turned: a core that stands from its start never says so itself.
+    fn tell_turned_line(&mut self) -> bool {
+        let applied = self.link.shared.read();
+        let turned = applied.commands < self.settled_at && self.transport_sent > self.settled_at;
+        let line = self.unheard.filter(|line| line.loads == self.current);
+        let (Some(line), true) = (line, turned) else {
+            return false;
+        };
+        let mut state = lock(&self.public.state).clone();
+        let id = self.view.as_ref().map(|view| view.id.clone());
+        // Played again once told paused; a line still running is told as before.
+        let ours = self.line_told || state.status == Status::Paused;
+        if state.track_id != id || (line.moving && !ours) {
+            return false;
+        }
+        let Some(position) = self.unheard_at(Instant::now()) else {
+            return false;
+        };
+        state.seq = state.seq.max(self.sent_seq);
+        state.position_samples = position;
+        if line.moving {
+            state.status = Status::Playing;
+            // Up to where the Play turned it, the line stands: it is heard from then on.
+            let heard = Instant::now().max(line.at);
+            let nanos = heard.duration_since(self.epoch).as_nanos() as f64;
+            state.heard_at_unix_ms = unix_ms_at(nanos, self.epoch.elapsed(), SystemTime::now());
+            self.reported_heard = Some(heard);
+        } else {
+            state.status = Status::Paused;
+            state.heard_at_unix_ms = None;
+        }
+        self.line_told = true;
+        self.send_state(state.clone(), true);
+        *lock(&self.public.state) = state;
+        true
     }
 
     /// The playhead told on the line heard, never back from what was told; false when what
@@ -6702,6 +6763,9 @@ mod slow_reads_tests;
 
 #[cfg(test)]
 mod report_tests;
+
+#[cfg(test)]
+mod ltc_feed_tests;
 
 #[cfg(test)]
 mod tests {
