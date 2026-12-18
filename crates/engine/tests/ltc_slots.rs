@@ -454,10 +454,12 @@ fn assert_frames_later(
     later_ns: f64,
     what: &str,
 ) {
-    let all_music = since(&fake.heard(music), f64::NEG_INFINITY);
+    let music_name = music;
     // The music's frames from as early as one of `ltc`'s can match.
     let music = since(&fake.heard(music), from_ns - later_ns - MATCH_NS);
     let ltc = since(&fake.heard(ltc), from_ns);
+    // Read last, it holds every music frame the two above do.
+    let all_music = since(&fake.heard(music_name), f64::NEG_INFINITY);
     let music_until = music.last().map_or(0.0, |(_, at)| *at);
     let heard: Vec<_> = ltc.iter().filter(|(_, at)| *at <= music_until).collect();
     assert!(heard.len() >= 25, "{what}: {} frames heard", heard.len());
@@ -476,15 +478,15 @@ fn assert_frames_later(
             let off: Vec<_> = all_music
                 .iter()
                 .filter(|(other, _)| other == key)
-                .map(|(_, heard)| ((heard + later_ns - at) / 1e6 * 1e3).round() / 1e3)
+                .map(|(_, heard)| ((heard + later_ns - at) / 1e3).round() / 1e3)
                 .collect();
-            (*key, ((at - from_ns) / 1e6 * 1e3).round() / 1e3, off)
+            (*key, ((at - from_ns) / 1e3).round() / 1e3, off)
         })
         .collect();
     assert!(
         strays.is_empty(),
         "{what}: frames not with the music {strays:?}; (frame, ms after from, music's same frame \
-         later by ms) {offs:?}"
+         later than expected by ms) {offs:?}"
     );
 }
 
