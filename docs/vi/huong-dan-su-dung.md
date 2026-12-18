@@ -310,7 +310,7 @@ kim phát giữ nguyên thời điểm, đặt vào khung gần nhất, hoặc v
 tính từ mẫu âm thanh đầu tiên, theo frame rate của track.
 
 Dưới đồng hồ, **Cue trước** là thời gian từ cue vừa qua (`-2.9s`) và **Cue kế** là thời gian
-tới cue kế tiếp (`1.1s`); dấu gạch nghĩa là không có. Phía trên thông tin track, cue kế được
+tới cue kế (`1.1s`); dấu gạch nghĩa là không có. Phía trên thông tin track, cue kế được
 ghi đủ loại, số và nhãn, kèm số đếm ngược đủ lớn để đọc từ xa. Trong năm giây cuối, số đếm
 mang màu của loại cue. Cả hai đếm theo các cue đang hiện trong bảng, nên khi solo chỉ các
 loại được solo được tính. Tắt chúng bằng **Đếm tới cue kế và từ cue trước** trong Cài đặt > Cue.
@@ -322,9 +322,9 @@ thường là track đang chọn.
 
 | Muốn | Làm thế này |
 |---|---|
-| Đặt đầu vòng lặp (A) | Bấm `[`. |
-| Đặt cuối vòng lặp (B) | Bấm `]`. |
-| Bật hay tắt vòng lặp | Bấm `\`, hoặc nút vòng lặp ở thanh dưới cùng, ngay sau **Quay về điểm bắt đầu khi dừng**. Nút sáng khi vòng lặp đang chạy. |
+| Đặt đầu vòng lặp (A) | Nhấn `[`. |
+| Đặt cuối vòng lặp (B) | Nhấn `]`. |
+| Bật hay tắt vòng lặp | Nhấn `\`, hoặc bấm nút vòng lặp ở thanh dưới cùng, ngay sau **Quay về điểm bắt đầu khi dừng**. Nút sáng khi vòng lặp đang chạy. |
 | Dời A hay B | Kéo mép trái hay mép phải của vòng lặp trên thước. |
 
 - `[` và `]` đặt điểm ở đầu khung hình chứa kim phát; trong pre-roll thì ở đầu nhạc. Đặt
@@ -344,7 +344,7 @@ thường là track đang chọn.
 - Mỗi track giữ A, B và trạng thái bật tắt của riêng nó trong lúc Cuebo chạy. Vòng lặp không
   được lưu vào dự án và không là một bước undo; khởi động lại Cuebo thì nó mất.
 - **Show Mode** tắt mọi vòng lặp ngay, nhạc vẫn phát tiếp. Trong lúc Show Mode bật, phím, nút,
-  mép và lệnh OSC của vòng lặp không làm gì. A và B vẫn được giữ: thôi Show Mode rồi bấm `\`
+  mép và lệnh OSC của vòng lặp không làm gì. A và B vẫn được giữ: thôi Show Mode rồi nhấn `\`
   là lặp lại được.
 - **Chase** tắt mọi vòng lặp khi bắt đầu. Trong lúc chạy theo, nút bị mờ và báo vòng lặp đang
   tắt, còn phím, mép và lệnh OSC không làm gì. Thôi chạy theo thì vòng lặp vẫn tắt; bạn tự
@@ -1355,7 +1355,7 @@ thoại. Nó dùng được cả trong Show Mode, vì chỉ đổi cái được
 | Cài đặt | Lúc đầu | Việc nó làm |
 |---|---|---|
 | **Hiện Notes Overlay** | tắt | Cùng công tắc với Công cụ > Bật Notes Overlay. |
-| **Cỡ chữ (px)** | 48 | Từ 12 tới 200. Số ngoài khoảng bị giữ ở đầu gần nhất khi bạn bấm Enter hay rời ô. |
+| **Cỡ chữ (px)** | 48 | Từ 12 tới 200. Số ngoài khoảng bị giữ ở đầu gần nhất khi bạn nhấn Enter hay rời ô. |
 | **Thu nhỏ chữ cho vừa khung** | bật | Ghi chú dài quá khung hình được vẽ nhỏ lại cho tới khi vừa, không nhỏ hơn 12 px. |
 | **Vị trí** | Dưới | **Trên**, **Giữa** hoặc **Dưới** khung hình. |
 | **Màu chữ** | Màu của loại cue | **Màu của loại cue**, **Đen** hoặc **Trắng**. |
@@ -1472,7 +1472,7 @@ trên), khi có chuyện đó.
 - Kéo thanh sang ngang để dời khe, cả hình lẫn tiếng. Offset bám vào khung hình của track;
   giữ Shift thì đi từng mili giây. Dời chưa tới 3 pixel thì không dời gì.
 - Offset luôn nằm trong −3600 tới 3600 giây, như trong hộp track.
-- Thanh đi theo con trỏ, và dự án chỉ đổi một lần, lúc thả chuột: một bước undo. Bấm Esc
+- Thanh đi theo con trỏ, và dự án chỉ đổi một lần, lúc thả chuột: một bước undo. Nhấn Esc
   trong lúc kéo thì thanh về chỗ cũ và không đổi gì.
 - Chọn track khác, tắt Media Line-Up hay bật Show Mode trong lúc kéo thì lần kéo dừng lại và
   không đổi gì. Trong Show Mode không kéo được thanh.
@@ -1531,7 +1531,7 @@ trình duyệt.
   màn hình. Wayland trên Linux không chỉ màn nào là màn chính, nên ở đó là màn hình đang có
   cửa sổ chính (hoặc màn hình đầu tiên trong danh sách của hệ thống khi không biết cửa sổ chính
   ở đâu); Wayland cũng có thể không cho Cuebo đặt cửa sổ về chỗ cũ.
-- Bấm đúp vào nó hoặc bấm F để toàn màn hình; Esc để thoát toàn màn hình. Thoát toàn màn hình
+- Bấm đúp vào nó hoặc nhấn F để toàn màn hình; Esc để thoát toàn màn hình. Thoát toàn màn hình
   bằng nút hay phím của hệ điều hành cũng được nhận ra. Cửa sổ đóng khi đang toàn màn hình thì
   lần sau mở lại toàn màn hình.
 - Nó hiện video của track đã nạp để phát, thường là track đang chọn: cùng khe với vùng video,
