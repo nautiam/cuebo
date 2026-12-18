@@ -1843,7 +1843,9 @@ fn a_pause_sent_to_a_device_that_stands_stops_the_playhead_where_it_was_sent() {
 #[test]
 fn a_pause_and_play_the_device_took_long_before_it_stands_are_not_played_again() {
     let fake = Fake::new(&[("A", None, true)]);
-    fake.plug("A", None).fast_permille.store(50, Ordering::SeqCst);
+    fake.plug("A", None)
+        .fast_permille
+        .store(50, Ordering::SeqCst);
     let engine = playing_on_a(&fake);
     engine.pause(3);
     wait_until("paused", || engine.state().status == Status::Paused);
@@ -1868,8 +1870,19 @@ fn paused_while_it_stands(fake: &Arc<Fake>, engine: &Engine) {
             "ran {} ms past the Pause",
             (at - sent) * 1_000 / i64::from(RATE)
         );
-        assert!(at >= last - i64::from(RATE) / 20, "went back: {at} after {last}");
+        assert!(
+            at >= last - i64::from(RATE) / 20,
+            "went back: {at} after {last}"
+        );
         last = at;
+        if lost.is_none() && began.elapsed() > Duration::from_millis(150) {
+            let state = engine.state();
+            assert_eq!(
+                (state.status, state.seq),
+                (Status::Paused, seq),
+                "told while it stands"
+            );
+        }
         if lost.is_none() && device(engine).is_none() {
             lost = Some(Instant::now());
         }
@@ -1877,4 +1890,58 @@ fn paused_while_it_stands(fake: &Arc<Fake>, engine: &Engine) {
     }
     // Lost while it does not run on, it is held there.
     assert_ne!(engine.state().status, Status::Playing);
+}
+
+/// "A", whose clock runs fast, took a Pause and a Play seconds ago, then stands: a line from
+/// them is well behind what it played.
+fn stood_long_after_a_play(fake: &Arc<Fake>) -> Engine {
+    fake.plug("A", None)
+        .fast_permille
+        .store(100, Ordering::SeqCst);
+    let engine = playing_on_a(fake);
+    engine.pause(3);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    engine.play(4);
+    wait_until("played", || engine.state().status == Status::Playing);
+    sleep(Duration::from_secs(4));
+    fake.plug("A", None).mute.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(80));
+    engine
+}
+
+#[test]
+fn a_level_sent_while_the_device_stands_does_not_tell_an_old_line() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let engine = stood_long_after_a_play(&fake);
+    engine.set_levels(Levels {
+        volume_db: -1.0,
+        ltc_level_db: -12.0,
+        ltc_muted: false,
+    });
+    let mut last = engine.state().position_samples;
+    let until = Instant::now() + Duration::from_millis(500);
+    while Instant::now() < until {
+        let at = engine.state().position_samples;
+        assert!(
+            at >= last - i64::from(RATE) / 20,
+            "went back: {at} after {last}"
+        );
+        last = at;
+        sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_device_chosen_while_the_one_playing_stands_holds_where_that_one_was_heard() {
+    let fake = Fake::new(&[("A", None, true), ("B", None, true)]);
+    let engine = stood_long_after_a_play(&fake);
+    let told = engine.state().position_samples;
+    engine.set_device(Some("B"));
+    wait_until("held", || engine.state().status == Status::Stopped);
+    let held = engine.state().position_samples;
+    assert!(
+        held >= told - i64::from(RATE) / 10,
+        "held {} ms back",
+        (told - held) * 1_000 / i64::from(RATE)
+    );
 }
