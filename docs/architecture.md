@@ -336,21 +336,21 @@ that reads music, and the other slots copy what it plays.
   500 ms: the core renders D early, the anchors it publishes say `heard_at + D`, and slot 1's
   own sound goes through a delay line of D before the device. Since LTC, MTC, Art-Net, OSC
   and the video all read their time from the `TimeMap`, they move by D together.
-- **When D changes** (not yet in the code). D changes only while nothing sounds: stopped, a
+- **When D changes.** D changes only while nothing sounds: stopped, a
   pause whose fade has played out and whose delay line is drained, or a chase holding the
   transport. The core publishes `drained` and the D in effect in its snapshot; the control
-  thread sends `OutputDelay` only once it sees `drained`, and the core keeps a new D waiting
-  until the line is empty, never cutting one (a Play right after Pause plays on the old D,
+  thread sends `OutputDelay` once, while quiet, and the core keeps a new D waiting until the
+  line is drained, never cutting one (a Play right after Pause plays on the old D,
   and the new one waits for the next silence). A new D is a new generation. While playing, D
   never changes. The first need of a slot comes from the reported latencies
-  (`Health::note_latency`, `first_need`); after that it is measured at each stop from the
+  (`Health::note_latency`, `first_need`); after that it is measured at each silence from the
   least lead seen over at least a second, and `plan_output_delay` gives
   `D = max(need) + margin` (20 ms and one callback of slot 1), sent when it moves by more
-  than 5 ms; after a pause it only rises. A slot not measured yet does not lower D, and D
+  than 5 ms. A slot not measured yet does not lower D, and D
   goes back to 0 only once no slot plays music. Every transport command is heard D later.
   The chase reads the D the core applied: its lead moves by ΔD, is clamped at
-  `MAX_CHASE_LEAD + D`, and it settles for `CHASE_SETTLE + D + lat_1`. <!-- KH20 -->
-- **Behind** (not yet in the code). While playing, a slot whose least lead stays under 3 ms
+  `MAX_CHASE_LEAD + D`, and it settles for `CHASE_SETTLE + D + lat_1`.
+- **Behind.** While playing, a slot whose least lead stays under 3 ms
   for 500 ms, that has a real hole, or that starts again three times in a second on its own
   clock, is `behind`: its music fades out, its follower keeps running muted so its lead is
   still measured, and its LTC goes on. It does not come back while playing; at the next
@@ -359,15 +359,15 @@ that reads music, and the other slots copy what it plays.
   whose music is turned on, while playing waits muted and fades in once its lead has been at
   least 5 ms for a second; after 3 s it is behind. Slot 1 does not notice any of it, bit for
   bit. Two cases leave a slot behind for a whole song: a show that never stops (the next
-  track, an A–B loop), and Play pressed before D could be worked out. <!-- KH20 -->
-- **Where the tap is** (not yet in the code). The tap takes slot 1's mix after the main and
+  track, an A–B loop), and Play pressed before D could be worked out.
+- **Where the tap is.** The tap takes slot 1's mix after the main and
   Media 2/3 sources, the volume, the fades and the loop, before slot 1's routing: slot 1 can
   carry LTC only while slot 2 plays the music. The **OUT** volume applies to slots 2 and 3
   too; there is no gain of their own. Only `FollowMode::Async` is used; `Slip` stays in the
   code and the tests, with no setting. On the silent clock (slot 1 lost) there is no tap and
   the music slots are silent; D is kept, and the silent clock and the next core of slot 1
   are built with it. With ±1 ms of timestamp jitter a slot stays within about 3 samples and
-  14 ppm of slot 1. <!-- KH20 -->
+  14 ppm of slot 1.
 
 On a simulated clock (`tests/multidevice.rs`, ±200 ppm, ±100 µs of jitter) the follower stays
 within half a sample of slot 1, and the rest after taking out a 1 kHz tone is −109 dB; with
