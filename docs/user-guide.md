@@ -1868,7 +1868,7 @@ more columns in the cue list:
 - **S** moves the selected cues so the first of them sits on the playhead; the others keep
   their distance from it.
 - **Alt+← and Alt+→** move the selected cues and the playhead together by one frame; add
-  Shift for ten frames, or Mod for five seconds.
+  Shift for ten frames. **Ctrl+Shift+← and →** (Cmd+Option on a Mac) move them five seconds.
 - **L** and **F** open the label or the fade of the cue: the selected one when exactly one
   is selected, otherwise the one at or before the playhead.
 - **Mod+X, Mod+C and Mod+V** cut, copy and paste the selected cues; the Edit menu does the
@@ -1884,10 +1884,10 @@ more columns in the cue list:
   that cue on the selected track.
 
 To type a cue's label as soon as you drop it, turn on **Label cues when they are created**
-with Mod+Alt+L. Enter keeps the label; Escape keeps the cue without one. To stop the music
-while you type in any cell of the list, turn on **Pause while labelling** with Mod+Alt+P;
-playback goes on when the cell closes, and a click on Play then leaves it playing. Cuebo
-says which way each one is now.
+with Ctrl+Shift+L (Cmd+Option+L on a Mac). Enter keeps the label; Escape keeps the cue
+without one. To stop the music while you type in any cell of the list, turn on **Pause while
+labelling** with Ctrl+Shift+P (Cmd+Option+P on a Mac); playback goes on when the cell closes,
+and a click on Play then leaves it playing. Cuebo says which way each one is now.
 
 ### Importing cues
 
@@ -2119,7 +2119,8 @@ The gear button at the left of the bottom bar (or Ctrl/Cmd+,) opens Settings.
 
 - **Cues:**
   - **Label cues when they are created** and **While labelling** (**Keep playing** or
-    **Pause**): the same two settings as Mod+Alt+L and Mod+Alt+P.
+    **Pause**): the same two settings as Ctrl+Shift+L and Ctrl+Shift+P
+    (Cmd+Option+L and Cmd+Option+P on a Mac).
   - **Default fade (seconds)**: the fade a new cue gets, from 0 to 3600 seconds; leave it
     empty for none. It is saved when you press Enter or leave the field; a value Cuebo
     refuses goes back to the saved one.
@@ -2160,48 +2161,51 @@ Settings are saved as you change them and apply to every project.
 
 ## Keyboard shortcuts
 
-*Mod* is Cmd on a Mac and Ctrl on Windows and Linux.
+*Mod* is Cmd on a Mac and Ctrl on Windows and Linux. Windows and Linux have the same keys; the
+table gives each key there and on a Mac.
 
 These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which can be changed.
 
-| Key | Action |
-|---|---|
-| Space | Play or pause |
-| ← / → | Move the playhead one frame (in the cue list: the next cell instead) |
-| Shift+← / Shift+→ | Move the playhead ten frames |
-| Mod+← / Mod+→ | Move the playhead five seconds |
-| `,` | Go to the start of the track |
-| `.` | Go to the end of the track |
-| `[` / `]` | Set the start (A) / the end (B) of the A–B loop at the playhead |
-| `\` | A–B loop, on or off |
-| `<` / `>` | Previous / next track |
-| `R` | Return to start on stop, on or off |
-| Mod+N | New track |
-| Mod+E | Edit the selected track |
-| Mod+O | Open a project |
-| Mod+S | Save |
-| Mod+Shift+S | Save as |
-| Mod+, | Settings |
-| Mod+Shift+, | Settings, on Audio Output |
-| Mod+Z | Undo |
-| Mod+Shift+Z | Redo (also Ctrl+Y on Windows and Linux) |
-| 1 … 9, 0 | Drop a cue of the first ten shown types at the playhead |
-| ↑ / ↓ | Go to the previous / next cue and select it (in the cue list: select only, the playhead stays) |
-| `S` | Bring the selected cues to the playhead, keeping their spacing |
-| `L` / `F` | Type the label / fade of the selected cue, or of the cue at the playhead |
-| Delete or Backspace | Delete the selected cues |
-| Mod+A | Select every cue in the list |
-| Alt+← / Alt+→ (with Shift or Mod for bigger steps) | Move the selected cues and the playhead together |
-| Mod+X / Mod+C / Mod+V | Cut / copy / paste cues |
-| Mod+G | Go to Cue |
-| Mod+Shift+I | Import cues from a CSV or TAB file |
-| Mod+Shift+E | Export cues (CSV, TAB, Reaper or MagicQ) |
-| Mod+T | Timeline Breakdown, on or off |
-| | Show Mode, on or off (no key at first; [give it one](#changing-keys)) |
-| | The video window, open or close (no key at first; [give it one](#changing-keys)) |
-| Mod+L | [Media Line-Up](#media-line-up), on or off |
-| Mod+Alt+L | Label cues when they are created, on or off |
-| Mod+Alt+P | Pause while typing in a cue, on or off |
+| Windows and Linux | macOS | Action |
+|---|---|---|
+| Space | Space | Play or pause |
+| ← / → | ← / → | Move the playhead one frame (in the cue list: the next cell instead) |
+| Shift+← / Shift+→ | Shift+← / Shift+→ | Move the playhead ten frames |
+| Ctrl+← / Ctrl+→ | Cmd+← / Cmd+→ | Move the playhead five seconds |
+| `,` | `,` | Go to the start of the track |
+| `.` | `.` | Go to the end of the track |
+| `[` / `]` | `[` / `]` | Set the start (A) / the end (B) of the A–B loop at the playhead |
+| `\` | `\` | A–B loop, on or off |
+| `<` / `>` | `<` / `>` | Previous / next track |
+| `R` | `R` | Return to start on stop, on or off |
+| Ctrl+N | Cmd+N | New track |
+| Ctrl+E | Cmd+E | Edit the selected track |
+| Ctrl+O | Cmd+O | Open a project |
+| Ctrl+S | Cmd+S | Save |
+| Ctrl+Shift+S | Cmd+Shift+S | Save as |
+| Ctrl+, | Cmd+, | Settings |
+| Ctrl+Shift+, | Cmd+Shift+, | Settings, on Audio Output |
+| Ctrl+Z | Cmd+Z | Undo |
+| Ctrl+Shift+Z or Ctrl+Y | Cmd+Shift+Z | Redo |
+| 1 … 9, 0 | 1 … 9, 0 | Drop a cue of the first ten shown types at the playhead |
+| ↑ / ↓ | ↑ / ↓ | Go to the previous / next cue and select it (in the cue list: select only, the playhead stays) |
+| `S` | `S` | Bring the selected cues to the playhead, keeping their spacing |
+| `L` / `F` | `L` / `F` | Type the label / fade of the selected cue, or of the cue at the playhead |
+| Delete or Backspace | Delete or Backspace | Delete the selected cues |
+| Ctrl+A | Cmd+A | Select every cue in the list |
+| Alt+← / Alt+→ | Option+← / Option+→ | Move the selected cues and the playhead together one frame |
+| Alt+Shift+← / Alt+Shift+→ | Option+Shift+← / Option+Shift+→ | Move the selected cues and the playhead together ten frames |
+| Ctrl+Shift+← / Ctrl+Shift+→ | Cmd+Option+← / Cmd+Option+→ | Move the selected cues and the playhead together five seconds |
+| Ctrl+X / Ctrl+C / Ctrl+V | Cmd+X / Cmd+C / Cmd+V | Cut / copy / paste cues |
+| Ctrl+G | Cmd+G | Go to Cue |
+| Ctrl+Shift+I | Cmd+Shift+I | Import cues from a CSV or TAB file |
+| Ctrl+Shift+E | Cmd+Shift+E | Export cues (CSV, TAB, Reaper or MagicQ) |
+| Ctrl+T | Cmd+T | Timeline Breakdown, on or off |
+| | | Show Mode, on or off (no key at first; [give it one](#changing-keys)) |
+| | | The video window, open or close (no key at first; [give it one](#changing-keys)) |
+| Ctrl+L | Cmd+L | [Media Line-Up](#media-line-up), on or off |
+| Ctrl+Shift+L | Cmd+Option+L | Label cues when they are created, on or off |
+| Ctrl+Shift+P | Cmd+Option+P | Pause while typing in a cue, on or off |
 
 Things to know:
 
@@ -2221,7 +2225,8 @@ Things to know:
 - In Settings, the list of sections is one stop for Tab: ↑, ↓, Home and End change section.
 - After a project opens, or a new one starts, the keyboard is on **New Track**.
 - While you type in a text field, plain keys, Delete and Alt+arrow type, and undo, redo,
-  Mod+A, cut, copy, paste and Mod+arrow belong to the text.
+  Mod+A, cut, copy, paste, Mod+arrow and Ctrl+Shift+arrow (Cmd+Option+arrow on a Mac)
+  belong to the text.
 - F5 and Ctrl/Cmd+R do nothing, and right-click shows a menu only in text fields. Both
   would otherwise reload the window and drop an unsaved project.
 
@@ -2241,12 +2246,13 @@ elsewhere, stops waiting and changes nothing.
   (Cmd on a Mac) with a letter, and nothing else, except Q, H, M and W, which macOS uses to
   quit, hide, minimize and close the window.
 - **The move keys carry the rest.** The key you give *Move the playhead back* is the small
-  step, with Shift the medium step, with Ctrl or Cmd the large step, and with Alt (and Shift,
-  and Ctrl or Cmd) the same steps that move the selected cues too. So these two take only a
-  letter or a named key such as Home, with no Shift, no digit and no punctuation, and a key
-  that would turn one of those into a shortcut that cannot be changed is refused: `S` would
-  make Ctrl or Cmd+S, which saves, and `Z` Ctrl or Cmd+Z, which undoes. The message says
-  which shortcut it would be.
+  step, with Shift the medium step, with Ctrl or Cmd the large step, and with Alt, Alt+Shift
+  and Ctrl+Shift (Cmd+Option on a Mac) the same three steps that move the selected cues too.
+  So these two take only a letter or a named key such as Home, with no Shift, no digit and no
+  punctuation, and a key that would turn one of those into a shortcut that cannot be changed
+  is refused: `S` would make Ctrl or Cmd+S, which saves, `Z` Ctrl or Cmd+Z, which undoes,
+  and on Windows and Linux `I` Ctrl+Shift+I, which imports cues. The message says which
+  shortcut it would be.
 - **A key someone else has** is taken from that slot, which is then left with no key, and a
   message says so. A key that would be one of the move keys' Shift, Ctrl, Cmd or Alt
   variants is refused instead, and the message says whose.

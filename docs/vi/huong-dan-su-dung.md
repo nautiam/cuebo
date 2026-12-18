@@ -1768,7 +1768,7 @@ bảng cue:
 - **S** dời các cue đang chọn để cue đầu tiên nằm đúng kim phát; các cue kia giữ khoảng
   cách với nó.
 - **Alt+← và Alt+→** dời các cue đang chọn cùng kim phát một khung; thêm Shift là mười
-  khung, thêm Mod là năm giây.
+  khung. **Ctrl+Shift+← và →** (Cmd+Option trên Mac) dời chúng năm giây.
 - **L** và **F** mở ô nhãn hoặc ô fade của cue: cue đang chọn nếu chỉ chọn một, không thì
   cue tại hoặc ngay trước kim phát.
 - **Mod+X, Mod+C và Mod+V** cắt, sao chép và dán các cue đang chọn; menu Edit cũng vậy. Cue
@@ -1782,10 +1782,11 @@ bảng cue:
 - **Mod+G** mở hộp *Tới cue*: gõ số cue rồi Enter để đưa kim phát tới cue đó trên track
   đang chọn.
 
-Muốn gõ nhãn ngay khi thả cue, bật **Đặt nhãn khi tạo cue** bằng Mod+Alt+L. Enter giữ nhãn;
-Esc giữ cue mà không có nhãn. Muốn nhạc dừng khi bạn gõ vào bất kỳ ô nào của bảng, bật
-**Tạm dừng khi đặt nhãn** bằng Mod+Alt+P; nhạc phát tiếp khi ô đóng lại, và bấm nút Phát
-lúc đó thì nhạc vẫn phát. Mỗi lần bật tắt, Cuebo báo trạng thái mới.
+Muốn gõ nhãn ngay khi thả cue, bật **Đặt nhãn khi tạo cue** bằng Ctrl+Shift+L
+(Cmd+Option+L trên Mac). Enter giữ nhãn; Esc giữ cue mà không có nhãn. Muốn nhạc dừng khi
+bạn gõ vào bất kỳ ô nào của bảng, bật **Tạm dừng khi đặt nhãn** bằng Ctrl+Shift+P
+(Cmd+Option+P trên Mac); nhạc phát tiếp khi ô đóng lại, và bấm nút Phát lúc đó thì nhạc vẫn
+phát. Mỗi lần bật tắt, Cuebo báo trạng thái mới.
 
 ### Nhập cue
 
@@ -2002,7 +2003,7 @@ Nút bánh răng ở đầu bên trái thanh dưới cùng (hoặc Ctrl/Cmd+,) m
 
 - **Cue:**
   - **Đặt nhãn khi tạo cue** và **Khi đặt nhãn** (**Phát tiếp** hoặc **Tạm dừng**): cũng là
-    hai cài đặt của Mod+Alt+L và Mod+Alt+P.
+    hai cài đặt của Ctrl+Shift+L và Ctrl+Shift+P (Cmd+Option+L và Cmd+Option+P trên Mac).
   - **Fade mặc định (giây)**: fade của cue mới, từ 0 tới 3600 giây; để trống là không có.
     Giá trị được lưu khi nhấn Enter hoặc rời ô; giá trị Cuebo không nhận thì ô trở về giá
     trị đã lưu.
@@ -2040,48 +2041,51 @@ Cài đặt được lưu ngay khi bạn đổi và dùng chung cho mọi dự �
 
 ## Phím tắt
 
-*Mod* là Cmd trên Mac, là Ctrl trên Windows và Linux.
+*Mod* là Cmd trên Mac, là Ctrl trên Windows và Linux. Windows và Linux có cùng một bộ phím;
+bảng ghi mỗi phím trên hai hệ đó và trên Mac.
 
 Đây là các phím Cuebo có lúc đầu; [Đổi phím](#đổi-phím) nói phím nào đổi được.
 
-| Phím | Tác dụng |
-|---|---|
-| Space | Phát hoặc tạm dừng |
-| ← / → | Dời kim phát một khung (trong bảng cue: sang ô bên cạnh) |
-| Shift+← / Shift+→ | Dời kim phát mười khung |
-| Mod+← / Mod+→ | Dời kim phát năm giây |
-| `,` | Về đầu track |
-| `.` | Về cuối track |
-| `[` / `]` | Đặt đầu (A) / cuối (B) của vòng lặp A–B tại kim phát |
-| `\` | Bật hoặc tắt vòng lặp A–B |
-| `<` / `>` | Track trước / track sau |
-| `R` | Bật hoặc tắt quay về điểm bắt đầu khi dừng |
-| Mod+N | Track mới |
-| Mod+E | Sửa track đang chọn |
-| Mod+O | Mở dự án |
-| Mod+S | Lưu |
-| Mod+Shift+S | Lưu thành |
-| Mod+, | Cài đặt |
-| Mod+Shift+, | Cài đặt, mở ở mục Đầu ra âm thanh |
-| Mod+Z | Undo |
-| Mod+Shift+Z | Redo (trên Windows và Linux có thêm Ctrl+Y) |
-| 1 … 9, 0 | Thả cue của mười loại đang hiện đầu tiên tại kim phát |
-| ↑ / ↓ | Tới cue trước / cue sau và chọn nó (trong bảng cue: chỉ chọn, kim phát đứng yên) |
-| `S` | Đưa các cue đang chọn về kim phát, giữ nguyên khoảng cách |
-| `L` / `F` | Gõ nhãn / fade của cue đang chọn, hoặc của cue tại kim phát |
-| Delete hoặc Backspace | Xóa các cue đang chọn |
-| Mod+A | Chọn mọi cue trong bảng |
-| Alt+← / Alt+→ (thêm Shift hoặc Mod để bước lớn hơn) | Dời các cue đang chọn cùng kim phát |
-| Mod+X / Mod+C / Mod+V | Cắt / sao chép / dán cue |
-| Mod+G | Tới cue |
-| Mod+Shift+I | Nhập cue từ file CSV hoặc TAB |
-| Mod+Shift+E | Xuất cue (CSV, TAB, Reaper hoặc MagicQ) |
-| Mod+T | Bật hoặc tắt Timeline Breakdown |
-| | Bật hoặc tắt Show Mode (lúc đầu chưa có phím; [tự gán](#đổi-phím)) |
-| | Mở hoặc đóng cửa sổ video (lúc đầu chưa có phím; [tự gán](#đổi-phím)) |
-| Mod+L | Bật hoặc tắt [Media Line-Up](#media-line-up) |
-| Mod+Alt+L | Bật hoặc tắt đặt nhãn khi tạo cue |
-| Mod+Alt+P | Bật hoặc tắt tạm dừng khi gõ vào cue |
+| Windows và Linux | macOS | Tác dụng |
+|---|---|---|
+| Space | Space | Phát hoặc tạm dừng |
+| ← / → | ← / → | Dời kim phát một khung (trong bảng cue: sang ô bên cạnh) |
+| Shift+← / Shift+→ | Shift+← / Shift+→ | Dời kim phát mười khung |
+| Ctrl+← / Ctrl+→ | Cmd+← / Cmd+→ | Dời kim phát năm giây |
+| `,` | `,` | Về đầu track |
+| `.` | `.` | Về cuối track |
+| `[` / `]` | `[` / `]` | Đặt đầu (A) / cuối (B) của vòng lặp A–B tại kim phát |
+| `\` | `\` | Bật hoặc tắt vòng lặp A–B |
+| `<` / `>` | `<` / `>` | Track trước / track sau |
+| `R` | `R` | Bật hoặc tắt quay về điểm bắt đầu khi dừng |
+| Ctrl+N | Cmd+N | Track mới |
+| Ctrl+E | Cmd+E | Sửa track đang chọn |
+| Ctrl+O | Cmd+O | Mở dự án |
+| Ctrl+S | Cmd+S | Lưu |
+| Ctrl+Shift+S | Cmd+Shift+S | Lưu thành |
+| Ctrl+, | Cmd+, | Cài đặt |
+| Ctrl+Shift+, | Cmd+Shift+, | Cài đặt, mở ở mục Đầu ra âm thanh |
+| Ctrl+Z | Cmd+Z | Undo |
+| Ctrl+Shift+Z hoặc Ctrl+Y | Cmd+Shift+Z | Redo |
+| 1 … 9, 0 | 1 … 9, 0 | Thả cue của mười loại đang hiện đầu tiên tại kim phát |
+| ↑ / ↓ | ↑ / ↓ | Tới cue trước / cue sau và chọn nó (trong bảng cue: chỉ chọn, kim phát đứng yên) |
+| `S` | `S` | Đưa các cue đang chọn về kim phát, giữ nguyên khoảng cách |
+| `L` / `F` | `L` / `F` | Gõ nhãn / fade của cue đang chọn, hoặc của cue tại kim phát |
+| Delete hoặc Backspace | Delete hoặc Backspace | Xóa các cue đang chọn |
+| Ctrl+A | Cmd+A | Chọn mọi cue trong bảng |
+| Alt+← / Alt+→ | Option+← / Option+→ | Dời các cue đang chọn cùng kim phát một khung |
+| Alt+Shift+← / Alt+Shift+→ | Option+Shift+← / Option+Shift+→ | Dời các cue đang chọn cùng kim phát mười khung |
+| Ctrl+Shift+← / Ctrl+Shift+→ | Cmd+Option+← / Cmd+Option+→ | Dời các cue đang chọn cùng kim phát năm giây |
+| Ctrl+X / Ctrl+C / Ctrl+V | Cmd+X / Cmd+C / Cmd+V | Cắt / sao chép / dán cue |
+| Ctrl+G | Cmd+G | Tới cue |
+| Ctrl+Shift+I | Cmd+Shift+I | Nhập cue từ file CSV hoặc TAB |
+| Ctrl+Shift+E | Cmd+Shift+E | Xuất cue (CSV, TAB, Reaper hoặc MagicQ) |
+| Ctrl+T | Cmd+T | Bật hoặc tắt Timeline Breakdown |
+| | | Bật hoặc tắt Show Mode (lúc đầu chưa có phím; [tự gán](#đổi-phím)) |
+| | | Mở hoặc đóng cửa sổ video (lúc đầu chưa có phím; [tự gán](#đổi-phím)) |
+| Ctrl+L | Cmd+L | Bật hoặc tắt [Media Line-Up](#media-line-up) |
+| Ctrl+Shift+L | Cmd+Option+L | Bật hoặc tắt đặt nhãn khi tạo cue |
+| Ctrl+Shift+P | Cmd+Option+P | Bật hoặc tắt tạm dừng khi gõ vào cue |
 
 Cần biết:
 
@@ -2100,7 +2104,8 @@ Cần biết:
 - Trong Cài đặt, danh sách các mục là một điểm dừng Tab: ↑, ↓, Home và End đổi mục.
 - Mở xong một dự án, hay bắt đầu dự án mới, thì bàn phím nằm ở **Track mới**.
 - Khi bạn đang gõ trong một ô chữ, phím thường, Delete và Alt+mũi tên là để gõ, còn undo,
-  redo, Mod+A, cắt, sao chép, dán và Mod+mũi tên thuộc về ô chữ.
+  redo, Mod+A, cắt, sao chép, dán, Mod+mũi tên và Ctrl+Shift+mũi tên (Cmd+Option+mũi tên
+  trên Mac) thuộc về ô chữ.
 - F5 và Ctrl/Cmd+R không làm gì, và chuột phải chỉ hiện menu trong ô chữ. Nếu không
   chặn, cả hai sẽ nạp lại cửa sổ và làm mất dự án chưa lưu.
 
@@ -2120,12 +2125,13 @@ không đổi gì.
   kèm một chữ cái, và chỉ nhận như vậy, trừ Q, H, M và W, là các phím macOS dùng để thoát,
   ẩn, thu nhỏ và đóng cửa sổ.
 - **Hai phím di chuyển kéo theo các phím còn lại.** Phím bạn gán cho *Lùi kim phát* là bước
-  nhỏ, thêm Shift là bước vừa, thêm Ctrl hoặc Cmd là bước lớn, và thêm Alt (cùng Shift, cùng
-  Ctrl hoặc Cmd) là các bước đó nhưng dời luôn các cue đang chọn. Vì thế hai ô này chỉ nhận
-  chữ cái hoặc phím có tên như Home, không kèm Shift, không phải chữ số hay dấu câu, và một phím mà
-  làm một trong các phím đó thành phím tắt không đổi được thì bị từ chối: `S` sẽ thành
-  Ctrl hoặc Cmd+S là lưu, `Z` thành Ctrl hoặc Cmd+Z là undo. Thông báo nói nó sẽ thành phím
-  tắt nào.
+  nhỏ, thêm Shift là bước vừa, thêm Ctrl hoặc Cmd là bước lớn, còn Alt, Alt+Shift và
+  Ctrl+Shift (Cmd+Option trên Mac) là ba bước đó nhưng dời luôn các cue đang chọn. Vì thế
+  hai ô này chỉ nhận chữ cái hoặc phím có tên như Home, không kèm Shift, không phải chữ số
+  hay dấu câu, và một phím mà làm một trong các phím đó thành phím tắt không đổi được thì bị
+  từ chối: `S` sẽ thành Ctrl hoặc Cmd+S là lưu, `Z` thành Ctrl hoặc Cmd+Z là undo, và trên
+  Windows và Linux `I` thành Ctrl+Shift+I là nhập cue. Thông báo nói nó sẽ thành phím tắt
+  nào.
 - **Phím đang có ở ô khác** được lấy khỏi ô đó, ô đó không còn phím, và một thông báo nói
   vậy. Phím mà thành một biến thể Shift, Ctrl, Cmd hay Alt của hai phím di chuyển thì bị từ
   chối, và thông báo nói của ô nào.
