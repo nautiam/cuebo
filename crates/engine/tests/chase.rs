@@ -803,7 +803,11 @@ fn seek_jumps(events: &Events, after: Instant, seconds: f64) -> Vec<(Instant, f6
 
 #[test]
 fn chase_plays_soon_after_lock_and_keeps_within_a_frame() {
-    let (engine, _) = start();
+    on_time(plays_soon_after_lock);
+}
+
+fn plays_soon_after_lock() {
+    let (engine, _, _late) = start_late(Duration::from_millis(40), silence());
     let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
     let asked = Instant::now();
     chase(&engine, &sender, ChaseMode::Chase);
