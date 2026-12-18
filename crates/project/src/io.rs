@@ -1,8 +1,10 @@
+use std::fmt;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
+use serde::de::{Deserializer, IgnoredAny, MapAccess, Visitor};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tempfile::NamedTempFile;
 
@@ -51,15 +53,50 @@ fn project_dir(path: &Path) -> Result<PathBuf, ProjectError> {
     }
 }
 
+/// The two fields read before the rest: the other values are only skipped, never built.
+#[derive(Default)]
+struct Header {
+    format: Option<Value>,
+    schema_version: Option<Value>,
+}
+
+impl<'de> Deserialize<'de> for Header {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Fields;
+        impl<'de> Visitor<'de> for Fields {
+            type Value = Header;
+            fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+                formatter.write_str("an object")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Header, A::Error> {
+                let mut header = Header::default();
+                // A key given twice keeps its last value, as a JSON object does.
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "format" => header.format = Some(map.next_value()?),
+                        "schemaVersion" => header.schema_version = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(header)
+            }
+        }
+        deserializer.deserialize_map(Fields)
+    }
+}
+
 pub fn load(path: &Path) -> Result<Loaded, ProjectError> {
     let bytes = fs::read(path).map_err(io_error)?;
     let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
-    let value: Value = serde_json::from_slice(bytes).map_err(|_| ProjectError::NotAProject)?;
-    if value.get("format").and_then(Value::as_str) != Some(FORMAT) {
+    let header: Header = serde_json::from_slice(bytes).map_err(|_| ProjectError::NotAProject)?;
+    if header.format.as_ref().and_then(Value::as_str) != Some(FORMAT) {
         return Err(ProjectError::NotAProject);
     }
-    let version = value
-        .get("schemaVersion")
+    let version = header
+        .schema_version
+        .as_ref()
         .and_then(Value::as_u64)
         .filter(|version| *version >= 1)
         .ok_or_else(|| {
@@ -70,8 +107,17 @@ pub fn load(path: &Path) -> Result<Loaded, ProjectError> {
             found: u32::try_from(version).unwrap_or(u32::MAX),
         });
     }
-    let mut project: Project =
-        serde_json::from_value(value).map_err(|error| ProjectError::Invalid(error.to_string()))?;
+    // A file that does not read straight goes the old way, through a Value, so that it opens
+    // or fails as it always did: a field given twice keeps its last value, for one.
+    let mut project: Project = match serde_json::from_slice(bytes) {
+        Ok(project) => project,
+        Err(_) => {
+            let value: Value =
+                serde_json::from_slice(bytes).map_err(|_| ProjectError::NotAProject)?;
+            serde_json::from_value(value)
+                .map_err(|error| ProjectError::Invalid(error.to_string()))?
+        }
+    };
     validate(&project)?;
     tidy_hidden_cue_types(&mut project);
 
@@ -96,6 +142,15 @@ pub fn load(path: &Path) -> Result<Loaded, ProjectError> {
 }
 
 pub fn save(path: &Path, project: &Project) -> Result<(), ProjectError> {
+    write_project(path, project, true)
+}
+
+/// `save` without indentation: a third smaller, for files that people do not read.
+pub(crate) fn save_compact(path: &Path, project: &Project) -> Result<(), ProjectError> {
+    write_project(path, project, false)
+}
+
+fn write_project(path: &Path, project: &Project, pretty: bool) -> Result<(), ProjectError> {
     validate(project)?;
     let dir = project_dir(path)?;
 
@@ -116,8 +171,12 @@ pub fn save(path: &Path, project: &Project) -> Result<(), ProjectError> {
         schema_version: SCHEMA_VERSION,
         project: &project,
     };
-    let mut text = serde_json::to_string_pretty(&file)
-        .map_err(|error| ProjectError::Invalid(error.to_string()))?;
+    let text = if pretty {
+        serde_json::to_string_pretty(&file)
+    } else {
+        serde_json::to_string(&file)
+    };
+    let mut text = text.map_err(|error| ProjectError::Invalid(error.to_string()))?;
     text.push('\n');
 
     write_atomic(path, text.as_bytes(), false)

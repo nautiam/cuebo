@@ -1,7 +1,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use cuebo_project::{backup_origin, is_backup, load, write_backup, CueType, Project, ProjectError};
+use cuebo_project::{
+    backup_origin, is_backup, load, save, write_backup, CueType, Project, ProjectError,
+};
 
 fn project(note: &str) -> Project {
     Project {
@@ -56,6 +58,21 @@ fn a_backup_is_a_project_file_named_after_the_project_and_the_time() {
     assert_eq!(again, written);
     assert_eq!(load(&written).unwrap().project, project("Changed"));
     assert_eq!(names(dir.path()).len(), 1);
+}
+
+#[test]
+fn a_backup_is_written_without_indentation_while_a_saved_project_keeps_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let written = write_backup(dir.path(), "Tour", &stamp(5), &project("Lighting"), 20).unwrap();
+    let text = fs::read_to_string(&written).unwrap();
+    assert_eq!(text.trim_end().lines().count(), 1, "{text}");
+    assert_eq!(load(&written).unwrap().project, project("Lighting"));
+
+    let saved = dir.path().join("Show.cuebo");
+    save(&saved, &project("Lighting")).unwrap();
+    assert!(fs::read_to_string(&saved)
+        .unwrap()
+        .contains("\n  \"schemaVersion\""));
 }
 
 #[test]
