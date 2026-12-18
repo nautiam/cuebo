@@ -1,36 +1,8 @@
 import { expect, test } from "vitest";
 import type { Cue } from "../backend/port";
+import { type CanvasCall, recordingContext } from "../test/canvas";
 import type { Marker } from "./cueGeometry";
 import { type PinScene, paintPins } from "./paint";
-
-interface Call {
-  name: string;
-  args: unknown[];
-  fill: unknown;
-  alpha: number;
-}
-
-function recorder() {
-  const calls: Call[] = [];
-  const state: Record<string, unknown> = { fillStyle: "", globalAlpha: 1 };
-  const context = new Proxy(state, {
-    get(target, key: string) {
-      if (key in target) return target[key];
-      return (...args: unknown[]) =>
-        calls.push({
-          name: key,
-          args,
-          fill: target.fillStyle,
-          alpha: target.globalAlpha as number,
-        });
-    },
-    set(target, key: string, value) {
-      target[key] = value;
-      return true;
-    },
-  }) as unknown as CanvasRenderingContext2D;
-  return { context, calls };
-}
 
 function pin(id: string, x: number, extra: Partial<Marker> = {}): Marker {
   return {
@@ -52,10 +24,10 @@ const scene = (extra: Partial<PinScene>): PinScene => ({
   links: [],
   ...extra,
 });
-const rects = (calls: Call[]) => calls.filter((call) => call.name === "fillRect");
+const rects = (calls: CanvasCall[]) => calls.filter((call) => call.name === "fillRect");
 
 test("links lie under the pins, 2 px high and 6 px down, at 0.6 opacity", () => {
-  const { context, calls } = recorder();
+  const { context, calls } = recordingContext();
   paintPins(
     context,
     scene({ pins: [pin("aaa", 40)], links: [{ left: 10, width: 30, color: "#bbb" }] }),
@@ -66,7 +38,7 @@ test("links lie under the pins, 2 px high and 6 px down, at 0.6 opacity", () => 
 });
 
 test("a pin is a line the whole height, 1 px at 0.85 or 2 px when selected, under a head", () => {
-  const { context, calls } = recorder();
+  const { context, calls } = recordingContext();
   paintPins(context, scene({ pins: [pin("aaa", 40), pin("ccc", 80, { selected: true })] }), theme);
   expect(rects(calls)).toEqual([
     { name: "fillRect", args: [40, 0, 1, 120], fill: "#aaa", alpha: 0.85 },
@@ -78,7 +50,7 @@ test("a pin is a line the whole height, 1 px at 0.85 or 2 px when selected, unde
 });
 
 test("a selected pin is drawn over the pins it overlaps", () => {
-  const { context, calls } = recorder();
+  const { context, calls } = recordingContext();
   paintPins(
     context,
     scene({ pins: [pin("aaa", 40, { selected: true }), pin("bbb", 43), pin("ccc", 46)] }),
@@ -88,16 +60,16 @@ test("a selected pin is drawn over the pins it overlaps", () => {
 });
 
 test("lines sit on device pixels", () => {
-  const sharp = recorder();
+  const sharp = recordingContext();
   paintPins(sharp.context, scene({ pins: [pin("aaa", 10.3)], pixelRatio: 2 }), theme);
   expect(rects(sharp.calls)[0]?.args[0]).toBe(10.5);
-  const plain = recorder();
+  const plain = recordingContext();
   paintPins(plain.context, scene({ pins: [pin("aaa", 10.3)] }), theme);
   expect(rects(plain.calls)[0]?.args[0]).toBe(10);
 });
 
 test("a fade is a wedge at 0.25 from under the head to the bottom at its end", () => {
-  const { context, calls } = recorder();
+  const { context, calls } = recordingContext();
   paintPins(context, scene({ pins: [pin("aaa", 40, { fadeWidthPx: 25 })] }), theme);
   const path = calls.slice(0, calls.findIndex((call) => call.name === "fill") + 1);
   expect(path.map((call) => [call.name, ...call.args])).toEqual([
