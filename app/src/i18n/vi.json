@@ -96,7 +96,6 @@
     "noEngine": "Bản dựng này chưa có lõi phát âm thanh",
     "noDevice": "Không có thiết bị âm thanh: đang phát im lặng",
     "deviceOpen": "Không mở được thiết bị âm thanh: đang phát im lặng",
-    "deviceLost": "Thiết bị âm thanh đã ngắt: đã tạm dừng",
     "deviceGonePlaying": "Thiết bị âm thanh đã ngắt: nhạc đang im lặng, timecode vẫn chạy",
     "deviceGoneStopped": "Thiết bị âm thanh đã ngắt: cắm lại rồi bấm Phát",
     "ltcLost": "Thiết bị LTC đã ngắt",
