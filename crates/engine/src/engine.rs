@@ -6077,7 +6077,7 @@ impl Control {
                     self.hold_at(at_end);
                     return;
                 }
-                let mut seek = heard_by_seek.round() as i64;
+                let seek = heard_by_seek.round() as i64;
                 if !self.playing() {
                     // Play does nothing there, but the outputs still follow: a console reads them.
                     if !self.music_sent && self.loading.is_none() {
@@ -6094,20 +6094,21 @@ impl Control {
                     // The core takes a new delay at the play: the lead would be the old one's.
                     if chase.settled(now, heard) && self.delay_seen == self.delay_sent {
                         let lead_used = chase.lead;
-                        let lead = Duration::from_secs_f64(lead_used);
                         let may_try = chase
                             .device_tried
                             .is_none_or(|at| now >= at + CHASE_DEVICE_RETRY);
-                        let mut now = now;
+                        // A device just opened tells its latency at its first callback: played
+                        // before, the lead is the silent clock's and is learnt into a second seek.
+                        let tried = chase.device_tried.is_some_and(|at| now < at + LATENCY_WAIT);
+                        let on_device = matches!(self.output, Some(Output::Device(_)));
+                        if tried && on_device && self.device_latency().is_none() {
+                            return;
+                        }
                         if may_try && self.reopen_chosen() {
-                            // Opening the device took a while: where the timecode is by now.
-                            now = Instant::now();
-                            let chase = self.chase.as_mut().unwrap();
-                            chase.device_tried = Some(now);
-                            let Some(frame) = chase.chaser.position_ahead(now, lead) else {
-                                return;
-                            };
-                            seek = (track_samples(frame, rate, &spec).round() as i64).clamp(0, end);
+                            if let Some(chase) = self.chase.as_mut() {
+                                chase.device_tried = Some(Instant::now());
+                            }
+                            return;
                         }
                         self.chase_play(seek, now, lead_used);
                     }
