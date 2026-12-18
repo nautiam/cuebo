@@ -856,9 +856,10 @@ fn drift_is_resynced_only_past_two_frames() {
     chase(&engine, &sender, ChaseMode::Chase);
     wait_status(&engine, Status::Playing);
     let from = Instant::now();
-    // What each resync corrects, not when: a held thread lets the drift grow, never shrink.
-    wait_until("two resyncs", 15.0, || seeks(&events, from) >= 2);
-    for (_, jump) in &seek_jumps(&events, from, 0.05)[..2] {
+    // What each resync corrects, not when: a held thread lets the drift grow, never shrink. The
+    // first seek may be the one that learns the lead.
+    wait_until("three seeks", 20.0, || seeks(&events, from) >= 3);
+    for (_, jump) in &seek_jumps(&events, from, 0.05)[1..3] {
         let frames = jump * 25.0;
         assert!(frames.abs() > 2.0, "resynced {frames} frames off");
     }

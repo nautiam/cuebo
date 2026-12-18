@@ -235,18 +235,20 @@ fn pause_while_held(jitter_ms: u64) -> Result<(), String> {
         rounds.push((sent.lock().unwrap().len(), underran.load(Ordering::SeqCst)));
     }
     drop(engine);
+    rounds.push((sent.lock().unwrap().len(), underran.load(Ordering::SeqCst)));
     let frames: Vec<u32> = sent.lock().unwrap().iter().map(frame).collect();
     assert!(frames.len() > 60, "{}", frames.len());
     let Some(back) = frames.windows(2).position(|pair| pair[1] < pair[0]) else {
         return Ok(());
     };
     let why = format!("{} after {}: {frames:?}", frames[back + 1], frames[back]);
-    // Only the round of the step back excuses it.
-    let round = rounds.iter().position(|&(sent, _)| sent > back + 1);
-    let before = round
-        .and_then(|round| round.checked_sub(1))
-        .map_or(0, |r| rounds[r].1);
-    let underran = round.map_or(0, |round| rounds[round].1) - before;
+    // Only the round of the step back, or the one before it ended in, excuses it.
+    let round = rounds
+        .iter()
+        .position(|&(sent, _)| sent > back + 1)
+        .unwrap();
+    let before = round.checked_sub(2).map_or(0, |r| rounds[r].1);
+    let underran = rounds[round].1 - before;
     assert!(underran > 0, "{why}");
     Err(format!(
         "{why} (the device fell behind {underran} times in that round)"
