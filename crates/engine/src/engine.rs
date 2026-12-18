@@ -2325,6 +2325,8 @@ struct Unheard {
     at: Instant,
     position: i64,
     moving: bool,
+    /// From sent to heard on the core it runs on.
+    lead: Duration,
 }
 
 struct Loading {
@@ -3848,8 +3850,8 @@ impl Control {
     /// Slot 1 lost while the transport runs: it goes on in silence from where it is heard,
     /// without waiting for a halt nobody hears.
     fn run_on_silent(&mut self) {
-        let heard_at =
-            Instant::now() + Duration::from_nanos(self.applied_delay_nanos) + HEARD_AFTER;
+        let lead = Duration::from_nanos(self.applied_delay_nanos) + HEARD_AFTER;
+        let heard_at = Instant::now() + lead;
         let kept = self.run_on_from(heard_at);
         if let Some(seq) = self.waiting_play.take() {
             self.sent_seq = self.sent_seq.max(seq);
@@ -3862,6 +3864,7 @@ impl Control {
             at: heard_at,
             position,
             moving: true,
+            lead,
         });
         if let Some(chosen) = self.chosen.clone() {
             self.music_slot.state = self.slot_1_state(chosen.as_deref(), None);
@@ -3909,13 +3912,14 @@ impl Control {
     /// A Pause, Play or Seek that a new core which stands never applies turns the line it
     /// runs on.
     fn turn_unheard(&mut self, position: Option<i64>, moving: Option<bool>) {
-        let now = Instant::now();
         let Some(line) = self.unheard.filter(|line| line.loads == self.current) else {
             return;
         };
-        if let Some(position) = position.or_else(|| self.unheard_at(now)) {
+        // Heard a lead after it is sent, as a core that ran would play it.
+        let at = Instant::now() + line.lead;
+        if let Some(position) = position.or_else(|| self.unheard_at(at)) {
             self.unheard = Some(Unheard {
-                at: now,
+                at,
                 position,
                 moving: moving.unwrap_or(line.moving),
                 ..line
@@ -4035,6 +4039,7 @@ impl Control {
                 at: heard_at,
                 position,
                 moving: true,
+                lead: ahead,
             });
         }
         if let (Some(_), Some(chase)) = (chased, &mut self.chase) {
