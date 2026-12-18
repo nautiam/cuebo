@@ -853,9 +853,14 @@ fn a_jump_is_followed_at_once() {
 
 #[test]
 fn drift_is_resynced_only_past_two_frames() {
+    on_time(drift_past_two_frames_is_resynced);
+    on_time(drift_within_two_frames_is_left_alone);
+}
+
+fn drift_past_two_frames_is_resynced() {
     // 4 % fast: a frame more every second, so past two frames for half a second about every
     // 2.5 s.
-    let (engine, events) = start();
+    let (engine, events, _late) = start_late(Duration::from_millis(40), silence());
     let sender = Sender::new(START + 125, FrameRate::F25, 1.04);
     chase(&engine, &sender, ChaseMode::Chase);
     wait_status(&engine, Status::Playing);
@@ -868,14 +873,21 @@ fn drift_is_resynced_only_past_two_frames() {
         assert!(frames.abs() > 2.0, "resynced {frames} frames off");
     }
     assert!(lag(&engine, &sender).abs() < 3.0);
+}
 
-    let (engine, events) = start();
+fn drift_within_two_frames_is_left_alone() {
+    let (engine, events, _late) = start_late(Duration::from_millis(40), silence());
     let sender = Sender::new(START + 125, FrameRate::F25, 1.0001);
     chase(&engine, &sender, ChaseMode::Chase);
     wait_status(&engine, Status::Playing);
     let from = Instant::now();
     sleep(Duration::from_secs(4));
-    assert_eq!(seeks(&events, from), 0);
+    // In frames: a lead learnt is a fraction of one, a resync more than two.
+    let frames: Vec<f64> = seek_jumps(&events, from, 0.05)
+        .iter()
+        .map(|(_, jump)| jump * 25.0)
+        .collect();
+    assert!(frames.is_empty(), "seeks of {frames:?} frames");
 }
 
 #[test]

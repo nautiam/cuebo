@@ -903,21 +903,29 @@ fn output_delay_ms(engine: &Engine) -> u32 {
 
 #[test]
 fn slot_2_with_music_plays_the_music_heard_on_slot_1_at_the_same_time() {
-    let fake = Fake::new();
-    set_latency(&fake, "music", 10);
-    set_latency(&fake, "ltc a", 25);
-    let started = Instant::now();
-    let engine = with_music(&fake);
-    wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
-    engine.play(2);
-    wait_until("play", || engine.state().status == Status::Playing);
-    sleep(Duration::from_secs(3));
-    record(&fake, &["music", "ltc a"]);
-    let from = now_ns(started);
-    sleep(Duration::from_secs(3));
-    let worst = worst_offset(&fake, "music", "ltc a");
-    assert!(worst < 3.0, "slot 2 is {worst} samples off slot 1");
-    assert_same_frames(&fake, "music", "ltc a", from, "slot 2 with music");
+    // A slot 1 fake stalled 100 ms shifts slot 2 by thousands of samples, 30 ms does not: the
+    // fake's fault, and only while recording.
+    on_time(|fake| {
+        set_latency(fake, "music", 10);
+        set_latency(fake, "ltc a", 25);
+        let started = Instant::now();
+        let engine = with_music(fake);
+        wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
+        sleep(Duration::from_secs(3));
+        record(fake, &["music", "ltc a"]);
+        fake.worst_late_ns.store(0, Ordering::SeqCst);
+        let from = now_ns(started);
+        sleep(Duration::from_secs(3));
+        let worst = worst_offset(fake, "music", "ltc a");
+        let late = Duration::from_nanos(fake.worst_late_ns.load(Ordering::SeqCst));
+        assert!(
+            worst < 3.0,
+            "slot 2 is {worst} samples off slot 1, the fake {late:?} late at worst"
+        );
+        assert_same_frames(fake, "music", "ltc a", from, "slot 2 with music");
+    });
 }
 
 #[test]
