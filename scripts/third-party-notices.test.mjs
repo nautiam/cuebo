@@ -24,6 +24,10 @@ test("the ways packages write one licence choice come to one expression", () => 
     normalizeExpression("(MIT OR Apache-2.0) AND Unicode-3.0"),
     "(MIT OR Apache-2.0) AND Unicode-3.0",
   );
+  assert.equal(
+    normalizeExpression("MIT/Apache-2.0 AND SSPL-1.0"),
+    "(MIT OR Apache-2.0) AND SSPL-1.0",
+  );
   assert.equal(normalizeExpression(null), null);
 });
 
@@ -34,7 +38,11 @@ test("one compatible choice is enough, and every part of an AND must be", () => 
   assert.equal(incompatibility("Apache-2.0 WITH LLVM-exception OR MIT"), null);
   assert.match(incompatibility("GPL-2.0-only"), /GPL-2\.0-only/);
   assert.match(incompatibility("MIT AND AGPL-3.0-only"), /AGPL-3\.0-only/);
-  assert.match(incompatibility("SSPL-1.0"), /SSPL-1\.0/);
+  assert.match(incompatibility("SSPL-1.0 AND MIT"), /SSPL-1\.0/);
+  assert.match(incompatibility("(GPL-2.0-only OR SSPL-1.0) AND MIT"), /SSPL-1\.0/);
+  assert.match(incompatibility(normalizeExpression("MIT/Apache-2.0 AND SSPL-1.0")), /SSPL-1\.0/);
+  assert.match(incompatibility("GPL-2.0-only WITH LLVM-exception"), /GPL-2\.0-only/);
+  assert.match(incompatibility("MIT SSPL-1.0"), /not understood/);
   assert.match(incompatibility("Apache-2.0 WITH Commons-Clause"), /Commons-Clause/);
   assert.match(incompatibility("LicenseRef-Proprietary"), /LicenseRef-Proprietary/);
   assert.equal(incompatibility(null), "no licence");
@@ -61,6 +69,8 @@ test("packages are grouped by licence and each text is written once per group", 
     either,
     /Packages:\n {2}delta 1\.2\.0 \(Rust crate\)\n {2}gamma 3\.0\.0 \(Rust crate\)\n/,
   );
+  assert.match(either, /Used by: gamma 3\.0\.0\n-+\n\nApache text\n/);
+  assert.match(either, /Used by: gamma 3\.0\.0\n-+\n\nMIT License\n\nCopyright \(c\) Someone\n/);
   assert.match(
     either,
     /No licence file in the package[^\n]*\n-+\n {2}delta 1\.2\.0: https:\/\/example\.org\/delta\n/,

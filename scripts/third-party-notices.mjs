@@ -1,15 +1,7 @@
 #!/usr/bin/env node
 // Usage: node scripts/third-party-notices.mjs [--check]
-//
-// Writes THIRD-PARTY-NOTICES.txt at the repository root: every Rust crate and npm package
-// the app ships, grouped by licence, with the licence texts the packages carry. With
-// --check, writes nothing and fails when the file is out of date or a licence needs a look.
-//
-// Crates: the normal dependencies of the cuebo crate, followed through normal dependencies
-// only, on the targets the installers are built for (TARGETS, as in release.yml). Build and
-// dev dependencies run on the build machine and are not shipped. Workspace crates are Cuebo's own. npm: the "dependencies" of app/package.json,
-// followed through "dependencies" only. Peer and optional packages are left out, so a
-// platform-specific package never makes the file differ from one machine to another.
+// Build, dev and proc-macro crates run on the build machine only, so they are left out.
+// npm peer and optional packages are left out so the file is the same on every machine.
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
@@ -27,6 +19,7 @@ const OUTPUT = join(ROOT, "THIRD-PARTY-NOTICES.txt");
 const LICENCE_FILE = /^(licen[cs]e|copying|copyright|notice|unlicen[cs]e)([-._].*)?$/i;
 const RULE = "=".repeat(78);
 const THIN = "-".repeat(78);
+// The targets release.yml builds installers for.
 const TARGETS = [
   "x86_64-unknown-linux-gnu",
   "x86_64-pc-windows-msvc",
@@ -58,14 +51,17 @@ const COMPATIBLE = new Set([
 ]);
 const EXCEPTIONS = new Set(["LLVM-exception"]);
 
-/** One SPDX expression for the many ways packages write one: "MIT/Apache-2.0", any order. */
 export function normalizeExpression(expression) {
   if (!expression) return null;
-  const text = expression
-    .replace(/\s*\/\s*/g, " OR ")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (/[()]|\bAND\b|\bWITH\b/.test(text)) return text;
+  const spaced = expression.replace(/\s+/g, " ").trim();
+  // "MIT/Apache-2.0 AND X" means (MIT OR Apache-2.0) AND X, not MIT OR (Apache-2.0 AND X).
+  if (/[()]|\bAND\b|\bWITH\b/.test(spaced)) {
+    return spaced.replace(
+      /[^\s()/]+(?:\s*\/\s*[^\s()/]+)+/g,
+      (run) => `(${run.split(/\s*\/\s*/).join(" OR ")})`,
+    );
+  }
+  const text = spaced.replace(/\s*\/\s*/g, " OR ");
   return [...new Set(text.split(" OR "))].sort((a, b) => a.localeCompare(b, "en")).join(" OR ");
 }
 
@@ -134,10 +130,6 @@ const byName = (a, b) =>
 
 const label = (pkg) => `${pkg.name} ${pkg.version}`;
 
-/**
- * `packages`: { name, version, kind: "crate" | "npm", licence, url, texts: string[] }.
- * Returns the file's text.
- */
 export function render(packages) {
   const groups = new Map();
   for (const pkg of packages) {
@@ -221,6 +213,8 @@ function crates() {
   const packages = new Map(metadata.packages.map((pkg) => [pkg.id, pkg]));
   const nodes = new Map(metadata.resolve.nodes.map((node) => [node.id, node]));
   const own = new Set(metadata.workspace_members);
+  const procMacro = (id) =>
+    packages.get(id).targets.some((target) => target.kind.includes("proc-macro"));
   const root = metadata.packages.find((pkg) => pkg.name === "cuebo" && own.has(pkg.id));
   if (!root) throw new Error("no cuebo crate in the workspace");
   const seen = new Set();
@@ -230,6 +224,7 @@ function crates() {
     if (seen.has(id)) continue;
     seen.add(id);
     for (const dep of nodes.get(id).deps) {
+      if (procMacro(dep.pkg)) continue;
       if (dep.dep_kinds.some((kind) => kind.kind === null)) stack.push(dep.pkg);
     }
   }
