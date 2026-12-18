@@ -4,7 +4,7 @@
 
 | Document | What is in it |
 |---|---|
-| [User guide](user-guide.md) | Projects, tracks, the waveform, playback, running a show (end of track, Show Mode), cues and cue types, templates, import and export, backups, settings, shortcuts, and what to do when something goes wrong. |
+| [User guide](user-guide.md) | Projects, tracks, the waveform, playback, sound and timecode out on up to three audio devices, following timecode from another machine, OSC, video, running a show (end of track, Show Mode), cues and cue types, templates, import and export, backups, settings, shortcuts, and what to do when something goes wrong. |
 | [Hướng dẫn sử dụng](vi/huong-dan-su-dung.md) | The user guide in Vietnamese. |
 | [Known differences from CuePoints](known-differences.md) | What is different on purpose, which defaults Cuebo had to assume, and what is not there yet. |
 | [Running the hardware probe](tc-probe.md) | `tc-probe`: testing an audio interface with music and LTC. |
