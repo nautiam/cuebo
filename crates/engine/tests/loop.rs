@@ -1376,9 +1376,8 @@ fn told_at_once(engine: &Engine, seq: u64, target: i64) {
     );
 }
 
-/// Each step back is from near B, and what it steps back to moves on at once. Gives how many it
-/// could check.
-/// The steps back to A that were read, and how many of them were read close enough to check.
+/// Each step back is from near B, and what it steps back to moves on at once. Gives the steps
+/// back to A that were read, and how many of them were read close enough to check.
 fn goes_back_when_heard(seen: &[(Instant, i64)], b: i64, what: &str) -> (usize, usize) {
     let near = i64::from(RATE) / 20;
     // The window's two clocks are read apart: a preempted read moves it back a little.

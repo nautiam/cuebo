@@ -6819,10 +6819,8 @@ mod tests {
             // source is slower still.
             let waited = began.elapsed();
             assert!(waited >= SEEK_WAIT, "the wait ended after {waited:?}");
-            let _ = writeln!(
-                std::io::stderr(),
-                "a_failing_slot_does_not_end_the_wait_for_the_music not checked: the reads woke late"
-            );
+            let test = thread::current().name().unwrap_or("?").to_string();
+            let _ = writeln!(std::io::stderr(), "{test} not checked: the reads woke late");
         }
     }
 
