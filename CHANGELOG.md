@@ -826,6 +826,13 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   plays, the timecode out (LTC, Art-Net) follows in small steps, every 150 ms or about 4
   frames at 25 fps. Before, each step also waited for the output delay: with 500 ms it
   jumped about 16 frames at a time. Once music plays, nothing changes.
+- Changing the offset of **Media 2** or **Media 3** while playing, in the track dialog or by
+  dragging in the Media Line-Up, plays that slot from the right place at once, even after a
+  long move; before, its sound could drop out, go quiet or crackle for a moment. Dragging
+  the offset on and on no longer slows down Pause or Seek.
+- On a busy computer, when the sound is held up, pressing Pause at that moment no longer
+  makes LTC, MTC or Art-Net send a frame behind one already sent: the timecode out never
+  runs ahead of the sound already played.
 
 ### Security
 
