@@ -39,6 +39,20 @@ Then one of:
 | `pnpm --dir app tauri build` | Installers for the system you are on, under `target/release/bundle/`. |
 | `cargo run -p tc-probe --release -- selftest` | The hardware probe's self-test, which needs no audio device. See [tc-probe.md](tc-probe.md). |
 
+### Measuring speed
+
+- **Do not judge speed on `pnpm --dir app dev`.** On a large project (40 tracks, about
+  17,500 cues, 3,000 on one track) every action there is 3 to 5 times slower than in a
+  build: dragging a cue takes about 150 ms a step against about 44 ms. React 19's
+  development build records a debug stack for every JSX element, and StrictMode renders
+  twice.
+- **Measure a build** instead: `pnpm --dir app build`, then `pnpm --dir app exec vite preview`.
+- **Do not trust frames per second** when the browser pane is hidden: the browser throttles
+  `requestAnimationFrame` there. Measure the script and layout time of each action instead,
+  with `performance.now()` and long tasks.
+- **Numbers from Chromium are only a guide.** The app runs on WebKitGTK, WKWebView or
+  WebView2; try the real app before a release.
+
 ## Layout
 
 ```
