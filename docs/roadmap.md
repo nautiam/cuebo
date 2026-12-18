@@ -133,6 +133,10 @@ Left for after 0.1.0:
   new crate (`tauri-plugin-single-instance`), so it waits for the project owner's go-ahead.
 - **AppImage or Flatpak for other Linux distributions**, with the source of the bundled LGPL
   libraries attached.
+- **Real-time priority for the timecode threads on macOS.** The threads that send MTC, OSC
+  and Art-Net, and the one that keeps the clock when there is no device, would ask macOS for
+  a fixed share of each few milliseconds, through the system call itself (no new crate).
+  It waits for a real Mac, since it cannot be checked on Linux.
 
 ## Not planned
 
