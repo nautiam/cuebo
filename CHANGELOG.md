@@ -860,6 +860,11 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   can be changed, and Paste while a track is selected. With text selected on the page, Copy
   copies the text, and in a text field all three work as before. Not yet tried on a real
   Mac. Windows and Linux are unchanged.
+- With the A–B loop on, the last frame before B is no longer dropped when the computer is
+  busy at that moment: before, LTC, MTC and Art-Net could jump from the frame before it
+  straight back to A. That frame is still sent while it is heard before the jump, an old
+  frame is never sent once the jump is heard, and the timecode still never runs ahead of
+  the sound already played.
 
 ### Security
 
