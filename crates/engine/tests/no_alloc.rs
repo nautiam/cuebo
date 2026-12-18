@@ -9,8 +9,9 @@ use std::time::{Duration, Instant};
 use cuebo_engine::block_stream::{BlockSource, BlockStream, Streams, Window};
 use cuebo_engine::outputs::Meter;
 use cuebo_engine::{
-    ltc_out, Anchor, ChannelSource, Command, Core, EndAction, LoadedTrack, LtcCommand, LtcFeed,
-    LtcNext, LtcTrack, Media, Music, SlotMix, TimeMap, MAX_CHANNELS, MAX_WRAPS,
+    follow, ltc_out, Anchor, ChannelSource, Command, Core, EndAction, FollowConfig, FollowMode,
+    LoadedTrack, LtcCommand, LtcFeed, LtcNext, LtcTrack, Media, Music, SlotMix, TimeMap,
+    MAX_CHANNELS, MAX_WRAPS,
 };
 use timecode::FrameRate;
 
@@ -484,5 +485,202 @@ fn three_sources_and_their_mix_do_not_allocate() {
         assert_eq!(heap_calls() - before, 0, "{end:?}");
         assert_eq!(advances, 1, "{end:?}");
         drop((attached, replaced, unloaded, emptied, released));
+    }
+}
+
+/// Both halves of the follower in virtual time, with callbacks of changing length, one longer
+/// than its largest block, a hole in the ring and a jump of the second device's clock.
+fn follow_without_the_heap(own_rate: u32, mode: FollowMode) -> usize {
+    let (mut tap, mut follower) = follow(FollowConfig {
+        source_rate: 48_000,
+        own_rate,
+        max_block: 512,
+        ring_frames: 1 << 15,
+        delay_nanos: 0,
+        mode,
+    });
+    let source = vec![0.25f32; 512];
+    let (mut left, mut right) = (vec![0.0f32; 700], vec![0.0f32; 700]);
+    // 515 leaves a part of 3, too short for a Slip crossfade.
+    let sizes = [64, 100, 512, 700, 333, 2, 515];
+    let (mut s, mut o, mut own_first) = (0u64, 0usize, 0u64);
+    let mut before = 0;
+    let mut jump = 0.0;
+    loop {
+        let source_at = s as f64 * 512.0 / 48_000.0 * 1e9;
+        let own_at = own_first as f64 / f64::from(own_rate) * 1e9;
+        if source_at.min(own_at) > 20e9 {
+            break;
+        }
+        if source_at <= own_at {
+            if s != 1_200 {
+                tap.write(
+                    &source,
+                    &source,
+                    (s * 512) as i64,
+                    (source_at + 30e6) as u64,
+                    0,
+                );
+            }
+            s += 1;
+        } else {
+            if o == 1_000 {
+                // Settled: from here on nothing may touch the heap.
+                before = heap_calls();
+            }
+            if o == 1_500 {
+                // Later than slot 1's latency leaves it no samples to play: only 10 ms.
+                jump = 10e6;
+            }
+            let len = sizes[o % sizes.len()];
+            let heard = (own_at + 5e6 + jump) as u64;
+            follower.render(&mut left[..len], &mut right[..len], own_first as i64, heard);
+            own_first += len as u64;
+            o += 1;
+        }
+    }
+    assert!(o > 1_500, "{o}");
+    assert!(follower.ratio().is_some());
+    heap_calls() - before
+}
+
+#[test]
+fn taps_and_the_output_delay_do_not_allocate() {
+    let mut core = Core::new(48_000, 2);
+    let mut taps = Vec::new();
+    let mut followers = Vec::new();
+    for _ in 0..4 {
+        let (tap, follower) = follow(FollowConfig {
+            source_rate: 48_000,
+            own_rate: 48_000,
+            max_block: 512,
+            ring_frames: 1 << 12,
+            delay_nanos: 0,
+            mode: FollowMode::Slip,
+        });
+        taps.push(Some(Box::new(tap)));
+        followers.push(follower);
+    }
+    let mut back = Vec::with_capacity(8);
+    let mut out = vec![0.0; 512 * 2];
+    let mut heard = 0u64;
+    core.apply(Command::Load {
+        seq: 1,
+        track: Some(track("a", 400_000, 0)),
+    });
+    let before = heap_calls();
+    // As the renderer does: what a command hands back is taken before the next one.
+    let mut apply = |core: &mut Core, command| {
+        core.apply(command);
+        back.extend(core.take_released_taps());
+    };
+    apply(
+        &mut core,
+        Command::Tap {
+            slot: 0,
+            tap: taps[0].take(),
+        },
+    );
+    apply(
+        &mut core,
+        Command::Tap {
+            slot: 1,
+            tap: taps[1].take(),
+        },
+    );
+    apply(&mut core, Command::OutputDelay { frames: 4_800 });
+    apply(&mut core, Command::Play { seq: 2 });
+    let mut render = |core: &mut Core, blocks: usize| {
+        for _ in 0..blocks {
+            core.render_heard(&mut out, heard);
+            heard += 512 * 1_000_000_000 / 48_000;
+        }
+    };
+    render(&mut core, 40);
+    // Waits while the music sounds.
+    apply(&mut core, Command::OutputDelay { frames: 960 });
+    render(&mut core, 10);
+    assert_eq!(core.snapshot().output_delay, 4_800);
+    // Two taps in one callback, the first replacing the slot's own.
+    apply(
+        &mut core,
+        Command::Tap {
+            slot: 0,
+            tap: taps[2].take(),
+        },
+    );
+    apply(
+        &mut core,
+        Command::Tap {
+            slot: 0,
+            tap: taps[3].take(),
+        },
+    );
+    render(&mut core, 10);
+    apply(&mut core, Command::Pause { seq: 3 });
+    render(&mut core, 30);
+    let applied = core.snapshot().output_delay;
+    let calls = heap_calls() - before;
+    assert_eq!(calls, 0);
+    assert_eq!(applied, 960);
+    assert_eq!(back.len(), 2);
+}
+
+#[test]
+fn the_ltc_device_with_a_follower_does_not_allocate() {
+    let map = Arc::new(TimeMap::default());
+    let (mut control, mut renderer) = ltc_out(map, 48_000, 2);
+    let pair = || {
+        follow(FollowConfig {
+            source_rate: 48_000,
+            own_rate: 44_100,
+            max_block: 512,
+            ring_frames: 1 << 16,
+            delay_nanos: 0,
+            mode: FollowMode::Async,
+        })
+    };
+    let (mut tap, follower) = pair();
+    let mut spares: Vec<_> = (0..4).map(|_| Some(Box::new(pair().1))).collect();
+    let mut routes = [ChannelSource::Mute; MAX_CHANNELS];
+    (routes[0], routes[1]) = (ChannelSource::Left, ChannelSource::Mono);
+    assert!(control.send(LtcCommand::Routing(routes)));
+    assert!(control.send(LtcCommand::Follower(Some(Box::new(follower)))));
+    let block = vec![0.25f32; 480];
+    let mut out = vec![0.0; 441 * 2];
+    let mut before = 0;
+    for n in 0..400u64 {
+        let at = n * 10_000_000;
+        tap.write(&block, &block, n as i64 * 480, at + 30_000_000, 0);
+        if n == 200 {
+            before = heap_calls();
+        }
+        match n {
+            250 => assert!(control.send(LtcCommand::Music(false))),
+            270 => assert!(control.send(LtcCommand::Music(true))),
+            300..=302 => {
+                assert!(control.send(LtcCommand::Follower(spares[n as usize - 300].take())))
+            }
+            _ => {}
+        }
+        renderer.render(&mut out, at + 12_000_000);
+    }
+    let calls = heap_calls() - before;
+    assert_eq!(calls, 0);
+    // Four out fill the queue they come back by: a fifth is not sent.
+    assert!(!control.send(LtcCommand::Follower(spares[3].take())));
+    let back: Vec<_> = std::iter::from_fn(|| control.take_returned()).collect();
+    assert_eq!(back.len(), 3);
+    assert!(control.send(LtcCommand::Follower(Some(Box::new(pair().1)))));
+}
+
+#[test]
+fn the_follower_does_not_allocate() {
+    for (rate, mode) in [
+        (48_000, FollowMode::Slip),
+        (48_000, FollowMode::Async),
+        (44_100, FollowMode::Async),
+    ] {
+        assert_eq!(follow_without_the_heap(rate, mode), 0, "{rate} {mode:?}");
     }
 }

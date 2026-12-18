@@ -110,6 +110,8 @@ pub struct TimeMap {
     /// The first anchor of the latest generation: a sender may only see later ones.
     began: SeqCell<2>,
     began_generation: AtomicU64,
+    /// When the last sample rendered is heard; `u64::MAX` until a render says.
+    rendered_until: AtomicU64,
 }
 
 impl Default for TimeMap {
@@ -119,6 +121,7 @@ impl Default for TimeMap {
             kept: SeqCell::new([0; 1 + KEPT * SLOT]),
             began: SeqCell::new([u64::MAX, 0]),
             began_generation: AtomicU64::new(u64::MAX),
+            rendered_until: AtomicU64::new(u64::MAX),
         }
     }
 }
@@ -242,10 +245,38 @@ impl TimeMap {
         )
     }
 
+    /// The latest kept anchor of `generation`, which later ones may have followed.
+    pub fn latest_of(&self, generation: u64) -> Option<Anchor> {
+        let values = self.kept.read_with(|kept| {
+            let count = kept[0].load(Ordering::Relaxed) as usize;
+            (count.saturating_sub(KEPT)..count)
+                .rev()
+                .find(|&index| field(kept, index, 3) == generation)
+                .map(|index| std::array::from_fn::<u64, 5, _>(|f| field(kept, index, f)))
+        })?;
+        let [position, at_nanos, playing, generation, loads] = values;
+        Some(Anchor {
+            position: position as i64,
+            at_nanos,
+            playing: playing != 0,
+            generation,
+            loads,
+        })
+    }
+
     /// Where generation `generation` began, while it is the latest.
     pub fn began(&self, generation: u64) -> Option<i64> {
         let [began, position] = self.began.read();
         (began == generation).then_some(position as i64)
+    }
+
+    /// From the audio thread, once a buffer is rendered.
+    pub fn rendered_until(&self, nanos: u64) {
+        self.rendered_until.store(nanos, Ordering::Release);
+    }
+
+    pub fn heard_rendered_until(&self) -> u64 {
+        self.rendered_until.load(Ordering::Acquire)
     }
 
     pub fn read(&self) -> Anchor {
@@ -265,6 +296,9 @@ const GAIN: f64 = 0.03;
 const RATE_GAIN: f64 = GAIN * GAIN / (2.0 - GAIN);
 /// Real devices are off by a few hundred ppm; anything past this is a glitch, not a clock.
 const MAX_RATE_ERROR: f64 = 0.01;
+/// Off the line by this, and by twice the gap since the last anchor (up to five times this, as
+/// callbacks come in bursts), sound was dropped and is heard from then on.
+const JUMP_NANOS: f64 = 20e6;
 
 /// A steady line through the anchors: the device's sample clock against the system clock.
 #[derive(Clone, Copy, Debug)]
@@ -307,6 +341,11 @@ impl Smoother {
         let predicted = self.base_nanos + moved as f64 * self.nanos_per_sample;
         let error = at - predicted;
         self.base_position = anchor.position;
+        let jump = (2.0 * moved as f64 * self.nanos_per_sample).clamp(JUMP_NANOS, 5.0 * JUMP_NANOS);
+        if error.abs() > jump {
+            self.base_nanos = at;
+            return;
+        }
         self.base_nanos = predicted + GAIN * error;
         let limit = self.nominal * MAX_RATE_ERROR;
         self.nanos_per_sample = (self.nanos_per_sample + RATE_GAIN * error / moved as f64)
@@ -398,6 +437,29 @@ mod tests {
     }
 
     #[test]
+    fn a_delay_lowered_while_stopped_finds_the_new_line() {
+        let map = TimeMap::default();
+        let ms = |ms: u64| ms * 1_000_000;
+        let stopped = |at| Anchor {
+            playing: false,
+            ..anchor(4_800, at, 1)
+        };
+        // Stopped at 4800 with 300 ms of delay: each block is heard 300 ms after it is made.
+        for block in 0..50 {
+            map.publish(stopped(ms(300 + 10 * block)));
+        }
+        // The delay drops to 0 at 500 ms: the new line is heard before the anchors kept.
+        let new_line = anchor(9_600, ms(500), 2);
+        map.publish(new_line);
+        for at in [500, 650, 790, 900] {
+            assert_eq!(map.read_at(ms(at)), new_line, "at {at} ms");
+        }
+        let before = map.in_effect(ms(499));
+        assert_eq!(before.anchor.generation, 1);
+        assert_eq!(before.next_break, Some(ms(500)));
+    }
+
+    #[test]
     fn smoother_follows_a_steady_clock() {
         let mut smoother = Smoother::new(48_000);
         for k in 0..1000 {
@@ -467,6 +529,34 @@ mod tests {
         paused.playing = false;
         smoother.update(paused);
         assert_eq!(smoother.exact_position_at(9_000_000_000), 5_000.0);
+    }
+
+    #[test]
+    fn smoother_jumps_with_sound_a_stall_dropped() {
+        let mut smoother = Smoother::new(48_000);
+        for k in 0..100 {
+            smoother.update(anchor(480 * k, TICK * k as u64, 1));
+        }
+        let dropped = 30_000_000;
+        smoother.update(anchor(480 * 100, TICK * 100 + dropped, 1));
+        let error = smoother.nanos_at(480 * 101) as i64 - (TICK * 101 + dropped) as i64;
+        assert!(error.abs() < 100_000, "{error} ns");
+    }
+
+    #[test]
+    fn smoother_rides_out_large_buffers_coming_in_bursts() {
+        let mut smoother = Smoother::new(48_000);
+        // 1024-frame buffers three at once, when the last is due: the line runs a buffer late, and
+        // each one is a buffer off it.
+        let period = 1024 * 1_000_000_000 / 48_000;
+        for k in 0..400u64 {
+            smoother.update(anchor(1024 * k as i64, period * (k - k % 3 + 2), 1));
+            let truth = period * (k + 2);
+            let error = smoother.nanos_at(1024 * (k as i64 + 1)) as i64 - truth as i64;
+            if k >= 200 {
+                assert!(error.abs() < 3_000_000, "{error} ns at {k}");
+            }
+        }
     }
 
     #[test]

@@ -70,6 +70,25 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   `… is back` or `Cuebo: there is no audio output device`, with `(LTC slot N)` for slots 2
   and 3; a state that does not change is not written again.
 
+**Music on slots 2 and 3** (2026-12-18)
+
+- Slots 2 and 3 in Settings > Audio Output have a **Play music** switch, off at first. Off, a
+  channel is Mute or LTC, as before; on, it takes any of the five sources and shows again
+  what was saved for the device (Mute where nothing was), and the slot plays a copy of what
+  slot 1 plays (OUT volume, fades, the A–B loop, Media 2
+  and 3), resampled by a few hundred ppm to follow slot 1's clock. Slot 1 is not changed, bit
+  for bit, and the LTC of slots 2 and 3 still moves by whole samples.
+- **Slot N LTC delay (ms)** is now **Slot N delay (ms)**, still −250 to 250 ms, and moves
+  both the music and the LTC of its slot.
+- When a slot with music is slower than slot 1, every output waits a little longer (at most
+  500 ms, shown in Audio Output), so that LTC, MTC, Art-Net, OSC and the video stay together.
+  That delay changes only while nothing sounds, never while playing, and every transport
+  command is heard that much later.
+- A slot that cannot keep up while playing fades its music out, keeps its LTC, says so, and
+  stays silent until the next stop; then the delay rises and its music comes back at the next
+  Play. Music turned on while playing comes in about a second later if there is room. Slot 1
+  goes on.
+
 **The Cuebo mark** (2026-12-18)
 
 - A new look: a dark palette with one orange-red accent (#F04E23), Be Vietnam Pro for text
@@ -678,6 +697,23 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   of the first run.
 - Vietnamese is written with the tone marks in the older place (*xóa*, *hủy*, *tùy*, not *xoá*,
   *huỷ*, *tuỳ*), the same way in the interface and in the user guide.
+- In Settings > Timecode, with **LTC audio input**, a line under **Input device** names the
+  device in use (*In use: name*, the real name of the default input with **System
+  default**), or says *name will not open*; for LTC, *Cannot open the timecode input* no
+  longer shows at the bottom of the group, while MTC and Art-Net keep it. A chosen device
+  back under another label no longer shows as *(not connected)*.
+- Slots 2 and 3 with **Play music** tell more: a line while a slot is joining the music
+  (*Slot n's music comes in after about a second, or at the next stop if this device needs
+  more delay*), and *Slot n plays no music: set one of its channels to Track Audio Left,
+  Right or Mono* when none of its channels carries music. A slot plays music when it is on,
+  has **Play music**, has a device other than slot 1's, and has a Track Audio Left, Right or
+  Mono channel the device has. In Show Mode, the question before a change of a slot asks
+  about the music only when the slot plays music before or after the change, and says what
+  the change does to it (**Play music**, **Use slot n**, the device, the channels, the
+  delay). A new device for a slot that stops playing music says the old device stops its
+  music and LTC at once; one for a slot that starts says the music comes in on the new
+  device after about a second at the earliest. Otherwise **Play music** asks nothing, and
+  any other change asks the LTC question.
 
 ### Fixed
 
@@ -759,6 +795,37 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - When the next track has sound in Media 2 or Media 3 and is changed at the very moment the
   current track hands over to it, the music goes on. Before, all sound, the main music too,
   could stop while the bottom bar still said it was playing.
+- Chasing timecode on a track whose music cannot be played (a damaged file, no audio, a
+  sample rate Cuebo cannot use) no longer makes Cuebo seek and try to play every moment, nor
+  open the audio device again and again. The playhead and the timecode out (MTC, Art-Net,
+  LTC) still follow the timecode in, so a lighting desk fed through Cuebo runs on through
+  that song. A device plugged back in is opened, at most once a second, and once a good file
+  is loaded the chase plays at the right place within about a second.
+- A problem with the cache (a full disk, a cache that cannot be read) is no longer hidden by a
+  problem of the audio device or of the file: it shows as a notice beside them on the bottom
+  bar, and no problem is told twice.
+- A slot with **Play music** on but no channel on Track Audio Left, Right or Mono no longer
+  delays every output: before, a Bluetooth headset with no music route added about 200 ms.
+  Taking the last music channel off a slot while playing fades its music out instead of
+  cutting it; turned to LTC, that channel's LTC comes in about 50 ms later. The line of a
+  slot that is behind now says its music comes in at the next stop at the earliest.
+- A slot whose music route is saved on a channel its device does not have (channel 3 on a
+  two-channel device, say) is no longer taken for a music slot: it no longer delays every
+  output, by about 57 ms before, while playing no music. It still says *Slot n plays no
+  music…*.
+- The installers name the publisher as Hoang Anh Tuan, on Windows (MSI and NSIS) and in the
+  `.deb`, instead of "github". The `.deb` and `.rpm` packages carry a long description, the
+  opening of the README, where the `.deb` said "(none)", and the 256 px icon of the Linux
+  packages goes into the right `hicolor/256x256` folder.
+- The video server inside Cuebo no longer drops a connection, or cuts a video short in the
+  middle of its file, when the system interrupts it while it reads; it reads again, and each
+  request keeps its time limit.
+- On a busy computer, when a playing track runs on into the next one, what follows the moment
+  the music is heard (the video, the playhead on screen) no longer hitches once.
+- Chasing timecode in on a track whose file is broken or still decoding, before any music
+  plays, the timecode out (LTC, Art-Net) follows in small steps, every 150 ms or about 4
+  frames at 25 fps. Before, each step also waited for the output delay: with 500 ms it
+  jumped about 16 frames at a time. Once music plays, nothing changes.
 
 ### Security
 

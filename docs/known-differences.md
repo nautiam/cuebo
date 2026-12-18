@@ -172,7 +172,8 @@ its own so that one can change without the others.
 - **Follow is the default mode.** With a source chosen, Cuebo draws a second needle and an
   **IN** line on the clock and plays nothing. **Chase**, which plays the music along with
   the source, is a choice the user makes.
-- **No varispeed.** Cuebo does not change the speed of the music to match the sender. It
+- **No varispeed.** Cuebo does not change the speed of the music on slot 1 to match the
+  sender (slots 2 and 3 with music only follow slot 1, by a few hundred ppm). It
   jumps to the incoming position when it is more than 2 frames away for half a second, and
   a small click can be heard at that moment.
 - **No change of track.** Chase works on the selected track. Timecode that belongs to
@@ -263,11 +264,29 @@ chose.
 - The window cannot be made narrower than 1024 × 640.
 - The builds are not signed, so Windows and macOS warn before the first run.
 - No ASIO on Windows.
-- CuePoints has up to three device slots, and the music can play on any of them. In Cuebo the
-  music plays on slot 1 only. Slots 2 and 3 carry LTC and nothing else: their channels are
-  **Mute** or **LTC**, because music moved by whole samples to follow another clock would be
-  heard. Music on slots 2 and 3 is left to a later plan. With the system's joined device the
-  music can already be played on two interfaces (see the user guide).
+- CuePoints has up to three device slots, and the music can play on any of them. In Cuebo
+  slots 2 and 3 play music only with **Play music** on, off at first, and
+  then they play a copy of slot 1, resampled by a few hundred ppm to follow its clock; slot 1
+  is never resampled. CuePoints' page says nothing about drift between devices and shows no
+  delay for each slot, so the resampling, the one **Slot N delay (ms)** for each slot
+  (music and LTC together) and the extra delay D of every output (at most 500 ms) when a
+  slot with music is slower than slot 1 are Cuebo's own choices.
+- A slot with music stays within about a sample of slot 1 when the device's timestamps jitter
+  by a few hundred microseconds; with ±1 ms of jitter (WASAPI, some USB drivers) it stays
+  within about 3 samples and 14 ppm. Measured on a simulated clock, not yet on real hardware.
+- The delay D of every output changes only while nothing sounds
+  (stopped, a pause that has played out, a chase holding), never while playing. Every
+  transport command, Pause too, is heard D later; Play pressed right after Pause keeps the old
+  D, and a new one waits for the next silence.
+- A slot that cannot keep up while playing stays silent until the
+  next stop, then D rises and its music comes back at the next Play. It can stay silent for a
+  whole song when the show never stops (track after track, or an A–B loop) or when Play is
+  pressed very soon after the slot opened, before D was worked out. Music turned on for a
+  slot while playing comes in about a second later if D has room, otherwise at the next Play.
+- The music of slots 2 and 3 is taken before slot 1's channels, so
+  slot 1 can carry LTC only. The **OUT** volume sets all three slots; slots 2 and 3 have no
+  volume of their own. There is no setting to follow slot 1 by whole samples (Slip) instead
+  of resampling. When slot 1 is lost, the music of slots 2 and 3 is silent too.
 - When the music stops, the LTC on slot 2 or 3 can run on past the stopping point by up to
   half a frame. Slot 1 stops the LTC with the music at the same sample, as now.
 - The level meters show the output only: no meter for the audio inputs, none while an audio file is exported, and no loudness (LUFS) or RMS.

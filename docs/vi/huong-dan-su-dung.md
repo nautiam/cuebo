@@ -398,28 +398,102 @@ Hai cách đấu thường gặp:
 thiết bị và một công tắc, **Dùng khe 2** và **Dùng khe 3**.
 
 - **Khe 1** là thiết bị ở mục trên. Nó phát nhạc và giữ đồng hồ: mọi thứ khác chạy theo nó.
-- **Khe 2 và khe 3** chỉ phát LTC. Mỗi khe có **Thiết bị khe 2** (hay **Thiết bị khe 3**),
-  mỗi kênh một dòng (**Kênh 1**, **Kênh 2**…, mỗi dòng là **Tắt** hoặc **LTC**) và **Độ trễ
-  LTC khe 2 (ms)**. Chọn thiết bị, bật khe, rồi đặt kênh nối tới bàn điều khiển là **LTC**.
-  Các kênh của một thiết bị được nhớ theo tên thiết bị, như khe 1.
+- **Khe 2 và khe 3** phát LTC, và cả nhạc khi bạn muốn. Mỗi khe có **Thiết bị khe 2** (hay
+  **Thiết bị khe 3**), công tắc **Phát nhạc**, lúc đầu tắt, mỗi kênh một dòng (**Kênh 1**,
+  **Kênh 2**…) và **Độ trễ khe 2 (ms)** (hay **Độ trễ khe 3 (ms)**). Chọn thiết bị, bật khe,
+  rồi đặt các kênh. Các kênh của một thiết bị được nhớ theo tên thiết bị, như khe 1.
+  - Khi **Phát nhạc** tắt, mỗi kênh là **Tắt** hoặc **LTC**, như trước. Đổi một kênh vẫn giữ
+    các kênh khác đã lưu cho thiết bị đó: các kênh được lưu theo tên thiết bị, và dùng chung
+    với khe 1.
+  - Khi **Phát nhạc** bật, mỗi kênh chọn được đủ năm nguồn của khe 1: **Tắt**, **Nhạc Track
+    kênh trái**, **Nhạc Track kênh phải**, **Nhạc Track mono** hoặc **LTC**. Các dòng hiện lại
+    những gì đã lưu cho thiết bị đó; kênh chưa lưu gì là **Tắt**.
+- Nhạc ở khe 2 hay 3 đúng là thứ khe 1 phát: âm lượng **OUT**, các fade, vòng lặp A–B, và
+  tiếng của Media 2 và Media 3. Để bám theo khe 1, vốn có đồng hồ riêng, Cuebo phát nó nhanh
+  hay chậm vài trăm phần triệu, quá nhỏ để nghe ra là đổi cao độ. Nhạc ở khe 1 không bị đổi
+  chút nào, y nguyên từng bit.
+- Nhạc được lấy từ khe 1 sau khi trộn, trước bảng kênh của khe 1: khe 1
+  có thể chỉ mang LTC trong khi khe 2 phát nhạc. Âm lượng **OUT** áp cho cả khe 2 và 3; khe
+  không có âm lượng riêng. Cuebo luôn bám khe 1 bằng cách resample nhạc: không có cài đặt nào
+  để dời nhạc theo từng mẫu thay vào đó.
 - Khe 2 và khe 3 không dùng chung một thiết bị: thiết bị của khe kia có trong danh sách, ghi
   *tên (khe n đang dùng)*, và không chọn được. File cài đặt có hai khe bật trên cùng một thiết
   bị thì khe 3 bị tắt, giữ nguyên thiết bị và độ trễ.
 - LTC ở khe 2 và 3 vẫn khớp với nhạc dù các thiết bị có đồng hồ riêng. Cuebo không đổi tốc
-  độ nhạc; nó dời LTC đúng một mẫu khi hai đồng hồ đã trôi lệch tới mức đó.
+  độ nhạc ở khe 1; nó dời LTC đúng một mẫu khi hai đồng hồ đã trôi lệch tới mức đó, như
+  trước, kể cả ở khe đang phát nhạc.
 - Các khe được lưu trong cài đặt của máy này, không lưu trong dự án.
 - MTC, Art-Net và chạy theo timecode vẫn bám khe 1, như trước.
 
-**Độ trễ LTC khe 2 (ms)** và **Độ trễ LTC khe 3 (ms)** từ −250 tới 250, ban đầu là 0. Hệ điều hành báo một thiết bị mất bao lâu
-để phát âm thanh, và có thiết bị báo sai. Số dương phát LTC của khe đó muộn hơn, số âm sớm
+**Độ trễ khe 2 (ms)** và **Độ trễ khe 3 (ms)** từ −250 tới 250, ban đầu là 0. Trước đây hai ô
+này tên là *Độ trễ LTC khe 2 (ms)* và *Độ trễ LTC khe 3 (ms)*, và nay mỗi ô dời cả nhạc
+lẫn LTC của khe mình. Hệ điều hành báo một thiết bị mất
+bao lâu để phát âm thanh, và có thiết bị báo sai. Số dương phát khe đó muộn hơn, số âm sớm
 hơn. Hãy đặt theo số đo (xem dưới), đừng đoán.
+
+**Khi một khe phát nhạc chậm hơn khe 1.** Một thiết bị mất lâu hơn khe 1 để phát âm thanh
+(tính cả độ trễ của nó) sẽ phát nhạc muộn. Khi đó mọi đầu ra của Cuebo chờ thêm một chút,
+cùng một khoảng cho tất cả, để khe này theo kịp. Cuebo tự tính khoảng đó (dưới đây gọi là D),
+tối đa 500 ms, và
+Cài đặt > Đầu ra âm thanh ghi *Mọi đầu ra trễ thêm N ms để khe 2 và 3 theo kịp.* khi nó lớn
+hơn 0. Khe 1, LTC của mọi khe, MTC,
+Art-Net, các thông điệp OSC và video đều dời cùng khoảng đó, nên vẫn khớp nhau; chỉ thời
+gian từ lúc bấm Phát tới lúc nghe nhạc dài thêm chừng ấy.
+
+**Khi nào D đổi.** D chỉ đổi lúc không có gì kêu: khi transport dừng,
+khi tạm dừng đã phát hết tiếng cuối, hay khi chạy theo timecode đang giữ transport chờ
+timecode. Khi nhạc đang phát, D không bao giờ đổi. D đầu tiên lấy từ độ trễ các thiết bị báo,
+ngay khi khe 1 và khe đó đều đã chạy. Sau đó, mỗi lần im (một lần dừng, hay
+một lần tạm dừng đã phát hết tiếng), Cuebo đo xem mỗi khe còn dư bao nhiêu rồi đặt lại D, tăng
+hay giảm. Khi không còn khe nào
+phát nhạc, D giữ nguyên tới lần im kế rồi về 0.
+
+**Mọi thứ nghe trễ đi D.** Khi D lớn hơn 0, mọi lệnh transport nghe trễ
+đi D: Phát, Tạm dừng, Dừng, tua, **Tới cue**, một lần nhảy của vòng lặp A–B. Tạm dừng hiện là
+đã dừng ngay, trong khi nhạc còn kêu thêm tới D. Bấm Phát lại trước khi phần đó kêu hết thì D
+mới chờ tới lần im sau.
+
+**Khi một khe không theo kịp.** Khi đang phát, nếu khe 2 hay 3 còn dư
+dưới 3 ms nhạc suốt nửa giây, bị hụt một đoạn, hay phải bắt đầu lại ba lần trong một giây,
+nhạc của khe đó fade ra và LTC của nó vẫn chạy; một lần hụt ngắn thì chưa đủ. Dưới khe, đang
+bật **Phát nhạc**, có một dòng ghi *Nhạc khe n tắt tiếng cho tới khi độ trễ chung (đang là
+N ms) đủ cho thiết bị này, sớm nhất là ở lần dừng kế · LTC vẫn chạy* khi nhạc đang phát, và *Nhạc bị tắt tiếng: thiết bị này không theo kịp khe 1 ·
+LTC vẫn chạy* khi nhạc không phát. Nhạc không tự vào lại khi đang phát: tới lần im kế Cuebo tăng D cho khe vừa, và nhạc vào
+lại ở lần Phát kế. Khe cần hơn 500 ms thì vẫn im, còn khe kia vẫn phát. Khe 1 không bị ảnh
+hưởng.
+
+Có hai trường hợp một khe im suốt cả bài: show không bao giờ dừng, đi
+liền từ track này sang track kế hay quanh vòng lặp A–B, nên không có lần im nào để tăng D; và
+bấm Phát rất sớm sau khi khe mở, trước khi kịp tính D, mà D đang có không đủ. Hãy dừng một
+lần rồi bấm Phát lại.
+
+**Bật nhạc khi đang phát.** Khe được bật **Phát nhạc**, hay được mở, khi
+nhạc đang phát thì bắt đầu im và chờ. Nếu D đang có đủ chỗ cho nó suốt một giây, nhạc của nó
+fade vào, khoảng một giây sau; sau 3 giây mà chưa vào thì nó im tới lần dừng kế, như trên.
+Trong lúc chờ, dòng dưới khe ghi *Nhạc khe n vào sau khoảng một giây, hoặc ở lần dừng kế nếu
+thiết bị này cần độ trễ lớn hơn · LTC vẫn chạy*. Tắt **Phát nhạc** khi đang phát thì nhạc của
+khe đó fade ra, và đặt kênh nhạc cuối cùng của khe là **Tắt** hay **LTC** cũng vậy. Khe bật
+**Phát nhạc** mà không có kênh nào là **Nhạc Track kênh trái**, **kênh phải** hay **mono** thì
+không phát nhạc; dòng dưới khe ghi *Khe n không phát nhạc: đặt một kênh của khe là Nhạc Track
+kênh trái, kênh phải hoặc mono*.
+
+**Timestamp bị rung.** Cuebo bám khe 1 theo thời điểm các thiết bị ghi cho
+mỗi bộ đệm. Khi các thời điểm đó rung ±1 ms, như trên WASAPI và với vài driver USB, nhạc của
+khe lệch khe 1 trong khoảng 3 mẫu, và tốc độ lệch trong khoảng 14 phần triệu, theo số đo trên một đồng hồ giả lập.
+
+**Ví dụ: tai nghe.** Nhạc phát ra loa chính qua khe 1. Một interface USB nhỏ cho tai nghe
+của người vận hành là khe 2, bật **Phát nhạc**, hai kênh đặt là **Nhạc Track kênh trái** và
+**Nhạc Track kênh phải**. Nếu tai nghe sớm hay muộn hơn loa một chút, hãy đặt **Độ trễ khe 2
+(ms)** theo số đo.
 
 Dòng dưới mỗi khe cho biết khe đang làm gì:
 
 | Dòng | Nghĩa | Việc cần làm |
 |---|---|---|
 | *Không có thiết bị* | Khe chưa chọn thiết bị. | Chọn một thiết bị ở **Thiết bị khe n**. |
-| *Đã kết nối · N kênh ra* | Thiết bị đang mở và phát LTC ở các kênh **LTC**. | Không cần làm gì. |
+| *Đã kết nối · N kênh ra* | Thiết bị đang mở và phát LTC ở các kênh **LTC**, và phát nhạc ở các kênh nhạc khi **Phát nhạc** bật. | Không cần làm gì. |
+| *Nhạc khe n tắt tiếng cho tới khi độ trễ chung (đang là N ms) đủ cho thiết bị này, sớm nhất là ở lần dừng kế · LTC vẫn chạy* | **Phát nhạc** đang bật, nhưng khe không còn đủ nhạc dư khi đang phát. Khe im tới khi transport dừng; lúc đó Cuebo tăng độ trễ chung của mọi đầu ra, và nhạc vào lại ở lần Phát kế. | Dừng khi bài cho phép, rồi bấm Phát lại. |
+| *Nhạc bị tắt tiếng: thiết bị này không theo kịp khe 1 · LTC vẫn chạy* | Như trên, khi nhạc không phát. Dòng này còn lại sau lần dừng khi khe cần hơn 500 ms. | Chọn thiết bị nhanh hơn cho khe, hoặc xem lại **Độ trễ khe n (ms)**. |
 | *Chưa kết nối · lần cuối thấy với N kênh* | Thiết bị đã chạy rồi biến mất. Cuebo tìm tên nó mỗi giây và mở nó khi nó trở lại. Các kênh bạn đặt vẫn được giữ. | Cắm lại thiết bị, hoặc tự chọn thiết bị khác. Cuebo không bao giờ tự chọn thiết bị khác thay bạn. |
 | *Chưa kết nối* | Như trên, nhưng không có số kênh để hiện. | Như trên. |
 | *Không mở được thiết bị · Cuebo thử lại mỗi giây* | Thiết bị đã được chọn nhưng Cuebo không mở được, ví dụ vì chương trình khác đang giữ nó hoặc nó không nhận cấu hình. Cuebo thử mở lại mỗi giây. Các kênh bạn đặt vẫn được giữ. | Đóng chương trình khác, hoặc tự chọn thiết bị khác. Cuebo không bao giờ tự chọn thiết bị khác thay bạn. |
@@ -433,22 +507,41 @@ giây. Thanh dưới báo *Thiết bị LTC đã ngắt* cho cả hai (xem dư�
 
 Cuebo làm gì khi thiết bị của một khe mất giữa buổi diễn: xem
 [Khi thiết bị âm thanh mất](#khi-thiết-bị-âm-thanh-mất).
+Trong lúc mất khe 1, nhạc của khe 2 và 3 cũng im tới khi khe 1 trở lại, và D giữ nguyên.
 
 **Show Mode.** Đổi hay tắt khe 2 và 3 vẫn được phép trong Show Mode. Khi nhạc đang phát,
 Cuebo hỏi *Đổi thiết bị LTC khi đang phát?* trước, và nói rằng timecode trên thiết bị đó có
-thể ngắt trong chốc lát; nhạc không bị động tới dù chọn thế nào. Đổi khe 1 thì tạm dừng
-phát, như trước.
+thể ngắt trong chốc lát; nhạc ở khe 1 không bị động tới dù chọn thế nào. Với khe đang bật
+**Phát nhạc**, mọi thay đổi khi nhạc đang phát (công tắc **Phát nhạc**, **Dùng khe n**, thiết
+bị, các kênh, độ trễ) thì Cuebo hỏi *Đổi nhạc trên thiết bị này khi đang phát?* trước, với
+**Đổi** và **Hủy**, và nói thay đổi đó làm gì với nhạc. Sau **Đổi**:
+
+- nhạc bị tắt, hay bị gỡ khỏi kênh cuối cùng có nhạc, thì fade ra ngay;
+- nhạc được bật, hay nhạc trên thiết bị chưa có kênh nhạc nào, thì chờ vào, như ở *Bật nhạc
+  khi đang phát*;
+- khe bị tắt, hay chuyển khỏi thiết bị, thì nhạc và LTC trên thiết bị đó dừng ngay; trên
+  thiết bị mới, nhạc chờ vào;
+- thay đổi kênh khác nghe thấy ngay; khi kênh nhạc cuối cùng chuyển sang **LTC**, LTC của nó
+  vào sau khoảng 50 ms;
+- độ trễ mới làm nhạc và LTC của thiết bị đó nhảy ngay sang độ trễ mới.
+
+Một khe phát nhạc khi khe đang bật, bật **Phát nhạc**, có thiết bị khác thiết bị của khe 1,
+và đưa nhạc ra ít nhất một kênh; trên thiết bị của khe 1 thì khe 1 phát nhạc. Một thay đổi hỏi
+câu về nhạc khi khe phát nhạc trước hay sau thay đổi đó. Còn lại thì bật hay tắt **Phát nhạc**
+không hỏi, và mọi thay đổi khác hỏi câu về LTC. Bỏ thiết bị, hay chọn một thiết bị mới mà khe
+không phát nhạc trên đó thì Cuebo chỉ nói nhạc dừng; chọn thiết bị cho một khe chưa phát nhạc
+thì Cuebo chỉ nói nhạc vào. Đổi khe 1 thì tạm dừng phát, như trước.
 
 **Đo độ lệch**
 
-1. Đặt **Độ trễ LTC khe 2 (ms)** là 0, và dùng một track có tiếng click đúng đầu khung ở
-   khe 1, hoặc file của **Xuất file âm thanh: chỉ LTC…**.
+1. Đặt **Độ trễ khe 2 (ms)** là 0, và dùng một track có tiếng click đúng đầu khung ở khe 1,
+   hoặc file của **Xuất file âm thanh: chỉ LTC…**.
 2. Ghi âm đồng thời đầu ra nhạc và đầu ra LTC, trên một thiết bị thứ ba hoặc thiết bị có
    hai đầu vào, ở 48 kHz trở lên. Hoặc đưa LTC vào một máy thu có hiện độ lệch giữa đầu vào
    của nó và tín hiệu chuẩn.
 3. Mở bản ghi trong phần mềm âm thanh: đo khoảng cách, tính bằng mili giây, giữa một cạnh
    khung của LTC và nhịp tương ứng của nhạc. Khoảng cách dương nghĩa là LTC trễ.
-4. Điền số đối của nó vào **Độ trễ LTC khe 2 (ms)** rồi ghi lại. Mục tiêu của Cuebo là cạnh LTC lệch
+4. Điền số đối của nó vào **Độ trễ khe 2 (ms)** rồi ghi lại. Mục tiêu của Cuebo là cạnh LTC lệch
    nhạc không quá 1 ms, và số đo của bạn nên gần mức đó. Đo lại sau nửa giờ phát, vì đồng
    hồ của hai thiết bị trôi dần.
 
@@ -540,7 +633,9 @@ trong danh sách mà không mở được thì được thử lại mỗi giây 
 
 Một thiết bị có nhiều kênh là đủ để đưa nhạc ra một card và LTC ra một card khác. Hệ điều
 hành ghép hai card thành một thiết bị, và Cuebo thấy nó là một thiết bị có kênh của cả hai.
-Khác với các khe ở trên, cách này còn phát được nhạc ra cả hai card.
+Cách này phát nhạc ra cả hai card mà không cần **Phát nhạc** ở khe 2 hay 3: Cuebo thấy một
+thiết bị và một đồng hồ, còn hai card giữ cùng nhịp ra sao là việc của hệ
+điều hành.
 
 *Chưa thử trên máy thật.*
 
@@ -706,7 +801,8 @@ Khi có chuyện:
 Thanh dưới nói rõ chuyện gì và nên làm gì; trỏ vào thì luôn hiện lý do gốc của engine, bằng
 tiếng Anh. Chuyện nào nó không nhận ra thì vẫn ghi *Không phát được file nhạc của track này*.
 Khi thiết bị âm thanh cũng có lỗi, lỗi của track hiện thành thông báo thứ hai bên cạnh thông
-báo của thiết bị, và mất đi khi một lần nạp sau đọc được file.
+báo của thiết bị, và mất đi khi một lần nạp sau đọc được file. Lỗi của cache cũng hiện như
+vậy, bên cạnh lỗi của thiết bị hay của file; không lỗi nào báo hai lần.
 
 | Chuyện | Thanh dưới ghi | Nên làm |
 | --- | --- | --- |
@@ -782,7 +878,8 @@ hụt.
 
 - Track có thể dài tới 4 giờ; track dài hơn 90 phút phát từ cache trên đĩa (xem
   [Track dài](#track-dài)).
-- Nhạc chỉ phát trên một thiết bị âm thanh, khe 1. Khe 2 và 3 chỉ mang LTC. Chưa có ASIO trên Windows.
+- Nhạc được đọc ở khe 1. Khe 2 và 3 mang LTC, và một bản nhạc của khe 1 khi **Phát nhạc**
+  bật (xem *Ba khe thiết bị*). Chưa có ASIO trên Windows.
 
 ## Chạy theo timecode từ máy khác
 
@@ -871,12 +968,16 @@ nguồn gửi, bớt offset của track. Kim chỉ di chuyển khi có tín hi�
   đà*, rồi *Không có tín hiệu*.
 - Nguồn dừng có chủ ý (thông điệp full-frame của MIDI Timecode, hay timecode đứng yên 2
   khung) thì Cuebo dừng ngay, không chạy đà.
-- Cuebo không bao giờ tự chuyển sang nguồn hay thiết bị khác. Khi **Thiết bị vào** của LTC
-  bị rút, nhóm ghi *Không mở được đầu vào timecode*, và Cuebo tìm tên thiết bị mỗi giây một
-  lần. Cắm lại thì nó được tự mở, đúng **Kênh** cũ, trong khoảng một giây, và Cuebo nghe
-  tiếp. Nếu lúc trở lại hệ điều hành ghi nó dưới một nhãn khác (*USB Audio #2* thành *USB
-  Audio* khi thiết bị cùng loại kia chưa cắm), Cuebo mở nó theo nhãn đó và giữ nhãn đó. Thiết
-  bị có trong danh sách mà không mở được thì được thử lại mỗi giây.
+- Cuebo không bao giờ tự chuyển sang nguồn hay thiết bị khác. Dòng dưới **Thiết bị vào** ghi
+  thiết bị đang dùng, *Đang dùng: tên* (với **Mặc định của hệ điều hành** là tên của đầu vào
+  mặc định), hoặc ghi *Không mở được tên*. Khi **Thiết bị vào** của LTC bị rút, dòng đó ghi
+  *Không mở được tên*, và Cuebo tìm tên thiết bị mỗi giây một lần. Cắm lại thì nó được tự
+  mở, đúng **Kênh** cũ, trong khoảng một giây, và Cuebo nghe tiếp. Nếu lúc trở lại hệ điều
+  hành ghi nó dưới một nhãn khác (*USB Audio #2* thành *USB Audio* khi thiết bị cùng loại kia
+  chưa cắm), Cuebo mở nó theo nhãn đó và giữ nhãn đó, và danh sách hiện nó như thường, không
+  ghi *(chưa kết nối)*. Thiết bị có trong danh sách mà không mở
+  được thì được thử lại mỗi giây. Với MTC và Art-Net, nhóm vẫn ghi *Không mở được đầu vào
+  timecode* khi không mở được cổng.
 - Cuebo chỉ tìm thiết bị vào khi nó mất trong lúc đang chạy. Có hai trường hợp Cuebo không
   tìm: thiết bị đã thiếu từ lúc mở Cuebo, hay từ lần đổi cài đặt Timecode gần nhất; hoặc
   **Thiết bị vào** là **Mặc định của hệ điều hành**, không có tên để tìm. Khi đó hãy cắm thiết

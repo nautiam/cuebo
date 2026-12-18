@@ -598,15 +598,18 @@ fn a_next_tracks_cache_stays_while_a_cache_for_its_aux_slot_is_made() {
 fn a_track_left_while_its_cache_is_made_leaves_nothing_behind() {
     let dir = tempfile::tempdir().unwrap();
     let cache = dir.path().join("cache");
-    let short = wav(dir.path(), "short.wav", 0.5);
+    let short = wav(dir.path(), "short.wav", 1.0);
     let long = wav(dir.path(), "long.wav", 4.0);
     let (engine, events) = start(StreamConfig {
         write_bytes_per_second: 200_000,
         ..config(&cache)
     });
-    engine.load(1, Some(spec("s", &short, 0.5)));
-    engine.set_next(Some(spec("long", &long, 4.0)), EndAction::PlayNext);
+    engine.load(1, Some(spec("s", &short, 1.0)));
     engine.play(2);
+    // Writes keep to their rate only while something plays: before, the whole cache can be
+    // made within milliseconds, and a cache made is kept.
+    playing_past(&engine, 2, 0);
+    engine.set_next(Some(spec("long", &long, 4.0)), EndAction::PlayNext);
     wait_for("the cache being made", || {
         preparing(&events).iter().any(|p| p.track_id == "long")
     });
@@ -633,7 +636,7 @@ fn a_track_left_while_its_cache_is_made_leaves_nothing_behind() {
     };
     wait_for("the temp file gone", || temps() == 0);
     wait_for("nothing preparing", || engine.status().preparing.is_none());
-    assert!(caches(&cache).is_empty());
+    assert_eq!(caches(&cache), Vec::<String>::new());
 }
 
 fn transports(events: &Events) -> Vec<TransportState> {
@@ -693,16 +696,19 @@ fn loading_the_next_track_while_its_cache_is_made_goes_on_from_where_it_was() {
 fn a_play_next_waiting_for_the_cache_is_told_and_a_pause_ends_it() {
     let dir = tempfile::tempdir().unwrap();
     let cache = dir.path().join("cache");
-    let short = wav(dir.path(), "short.wav", 0.5);
+    let short = wav(dir.path(), "short.wav", 1.0);
     // Long enough that its cache, made at full speed once nothing plays, takes a while.
     let long = wav(dir.path(), "long.wav", 60.0);
     let (engine, events) = start(StreamConfig {
         write_bytes_per_second: 100_000,
         ..config(&cache)
     });
-    engine.load(1, Some(spec("a", &short, 0.5)));
-    engine.set_next(Some(spec("b", &long, 60.0)), EndAction::PlayNext);
+    engine.load(1, Some(spec("a", &short, 1.0)));
     engine.play(2);
+    // Writes keep to their rate only while something plays: before, b's cache can be made
+    // within milliseconds, and the switch then has nothing to wait for.
+    playing_past(&engine, 2, 0);
+    engine.set_next(Some(spec("b", &long, 60.0)), EndAction::PlayNext);
     wait_for("the switch to b, waiting", || {
         transports(&events).iter().any(|state| {
             state.track_id.as_deref() == Some("b")
@@ -1272,4 +1278,41 @@ fn a_build_taken_back_by_a_load_keeps_showing_its_progress() {
     // Shown until the cache is made, never gone in between.
     let first_gone = told.iter().position(|&shown| !shown).unwrap();
     assert!(told[first_gone..].iter().all(|&shown| !shown), "{told:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cache_problem_is_told_beside_a_media_problem() {
+    use cuebo_engine::Problem;
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(cache.join("00000000000000aa.pcm"), [0u8; 100]).unwrap();
+    let mode = |mode| std::fs::set_permissions(&cache, std::fs::Permissions::from_mode(mode));
+    let (engine, _) = start(config(&cache));
+    mode(0o555).unwrap();
+    if std::fs::write(cache.join("x"), b"").is_ok() {
+        mode(0o755).unwrap();
+        eprintln!("skipped: run as root, the folder could not be locked");
+        return;
+    }
+    let cleared = engine.clear_cache();
+    mode(0o755).unwrap();
+    assert!(cleared.is_err());
+    wait_for("the cache problem told", || {
+        matches!(engine.status().problem, Some(Problem::Cache(_)))
+    });
+    engine.load(1, Some(spec("a", &dir.path().join("gone.wav"), 1.0)));
+    wait_for("the media problem first", || {
+        matches!(engine.status().problem, Some(Problem::Media(_)))
+    });
+    assert!(matches!(
+        engine.status().cache_problem,
+        Some(Problem::Cache(_))
+    ));
+    assert_eq!(engine.clear_cache().unwrap(), 100);
+    wait_for("the cache problem gone", || {
+        engine.status().cache_problem.is_none()
+    });
 }

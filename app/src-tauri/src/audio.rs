@@ -449,6 +449,8 @@ pub struct StatusPayload {
     pub problem: Option<ProblemPayload>,
     /// The track's problem, also while a device problem is `problem`.
     pub media_problem: Option<ProblemPayload>,
+    /// The cache's problem, also while another one is `problem`.
+    pub cache_problem: Option<ProblemPayload>,
     pub mtc: OutputPayload,
     pub artnet: OutputPayload,
     pub virtual_midi: bool,
@@ -461,6 +463,7 @@ pub struct StatusPayload {
     pub preparing: Option<PreparingPayload>,
     pub music_slot: MusicSlotPayload,
     pub aux: [AuxPayload; 2],
+    pub output_delay_ms: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -526,6 +529,8 @@ pub struct LtcSlotPayload {
     pub state: &'static str,
     pub device: Option<DevicePayload>,
     pub last_channels: Option<u16>,
+    pub behind: bool,
+    pub joining: bool,
 }
 
 const LTC_SLOTS: usize = 2;
@@ -538,6 +543,8 @@ pub struct TimecodeInPayload {
     pub timecode: Option<String>,
     pub problem: Option<&'static str>,
     pub other_track_id: Option<String>,
+    /// The LTC input device open now, under its name in the list.
+    pub device: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -679,6 +686,7 @@ pub fn timecode_in_payload(status: Option<&TimecodeInStatus>) -> TimecodeInPaylo
             timecode: None,
             problem: None,
             other_track_id: None,
+            device: None,
         };
     };
     let (state, rate) = match status.state {
@@ -703,6 +711,7 @@ pub fn timecode_in_payload(status: Option<&TimecodeInStatus>) -> TimecodeInPaylo
             .map(|(rate, frame)| timecode_label(frame, rate)),
         problem,
         other_track_id,
+        device: status.device.clone(),
     }
 }
 
@@ -742,6 +751,8 @@ fn ltc_slot_payload(slot: &LtcSlotStatus) -> LtcSlotPayload {
         },
         device: slot.device.as_ref().map(device_payload),
         last_channels: slot.last_channels,
+        behind: slot.behind,
+        joining: slot.joining,
     }
 }
 
@@ -842,6 +853,7 @@ pub fn status_payload(status: &EngineStatus) -> StatusPayload {
         device: status.device.as_ref().map(device_payload),
         problem: status.problem.as_ref().map(problem_payload),
         media_problem: status.media_problem.as_ref().map(problem_payload),
+        cache_problem: status.cache_problem.as_ref().map(problem_payload),
         mtc: output_payload(&status.mtc),
         artnet: output_payload(&status.artnet),
         virtual_midi: status.virtual_midi,
@@ -860,6 +872,7 @@ pub fn status_payload(status: &EngineStatus) -> StatusPayload {
             AuxPayload::from(&status.aux[0]),
             AuxPayload::from(&status.aux[1]),
         ],
+        output_delay_ms: status.output_delay_ms,
     }
 }
 
@@ -947,7 +960,7 @@ fn routing_for(
     }
 }
 
-/// A slot plays only what is routed to LTC on its device; the music there is not its to play.
+/// Without music a slot gets only its LTC routes.
 fn ltc_slots_of(settings: &Settings) -> Vec<Option<LtcSlot>> {
     let output = &settings.audio_output;
     output
@@ -959,6 +972,7 @@ fn ltc_slots_of(settings: &Settings) -> Vec<Option<LtcSlot>> {
                 saved
                     .iter()
                     .map(|route| match route {
+                        _ if slot.music => engine_source(*route),
                         settings::ChannelSource::Ltc => cuebo_engine::ChannelSource::Ltc,
                         _ => cuebo_engine::ChannelSource::Mute,
                     })
@@ -968,6 +982,7 @@ fn ltc_slots_of(settings: &Settings) -> Vec<Option<LtcSlot>> {
                 device,
                 routes,
                 delay_ms: slot.delay_ms,
+                music: slot.music,
             })
         })
         .collect()
@@ -1539,6 +1554,7 @@ fn stopped_status() -> &'static EngineStatus {
         device: None,
         problem: None,
         media_problem: None,
+        cache_problem: None,
         mtc: OutputState::Off,
         artnet: OutputState::Off,
         virtual_midi: false,
@@ -1549,6 +1565,7 @@ fn stopped_status() -> &'static EngineStatus {
         music_slot: Default::default(),
         osc: Vec::new(),
         aux: Default::default(),
+        output_delay_ms: 0,
     })
 }
 
@@ -1970,6 +1987,7 @@ mod tests {
                 device: None,
                 problem: None,
                 media_problem: None,
+                cache_problem: None,
                 mtc: OutputState::Off,
                 artnet: OutputState::Off,
                 virtual_midi: true,
@@ -1980,6 +1998,7 @@ mod tests {
                 music_slot: Default::default(),
                 osc: Vec::new(),
                 aux: Default::default(),
+                output_delay_ms: 0,
             })
         }
         fn set_device(&self, _: Option<&str>) {
@@ -2687,15 +2706,28 @@ mod tests {
             state,
             timecode,
             problem,
+            device: None,
         };
         serde_json::to_value(timecode_in_payload(Some(&status))).unwrap()
+    }
+
+    #[test]
+    fn the_open_ltc_input_is_named() {
+        let status = TimecodeInStatus {
+            state: ChaseState::NoSignal,
+            timecode: None,
+            problem: None,
+            device: Some("USB Audio".into()),
+        };
+        let value = serde_json::to_value(timecode_in_payload(Some(&status))).unwrap();
+        assert_eq!(value["device"], json!("USB Audio"));
     }
 
     #[test]
     fn the_timecode_in_status_has_the_contract_shape() {
         assert_eq!(
             serde_json::to_value(timecode_in_payload(None)).unwrap(),
-            json!({"state": "off", "rate": null, "timecode": null, "problem": null, "otherTrackId": null})
+            json!({"state": "off", "rate": null, "timecode": null, "problem": null, "otherTrackId": null, "device": null})
         );
         let hour = |rate| {
             Timecode::parse("01:00:00:00", rate)
@@ -2711,7 +2743,7 @@ mod tests {
                 Some(hour(FrameRate::F25) + 3),
                 None
             ),
-            json!({"state": "locked", "rate": "25", "timecode": "01:00:00:03", "problem": null, "otherTrackId": null})
+            json!({"state": "locked", "rate": "25", "timecode": "01:00:00:03", "problem": null, "otherTrackId": null, "device": null})
         );
         let df = FrameRate::F2997Df;
         assert_eq!(
@@ -2722,7 +2754,7 @@ mod tests {
                     track_id: "t2".into()
                 })
             ),
-            json!({"state": "freewheel", "rate": "29.97", "timecode": "01:00:00;05", "problem": "otherTrack", "otherTrackId": "t2"})
+            json!({"state": "freewheel", "rate": "29.97", "timecode": "01:00:00;05", "problem": "otherTrack", "otherTrackId": "t2", "device": null})
         );
         let stopped = input_status(
             ChaseState::Stopped {
@@ -2755,6 +2787,7 @@ mod tests {
             device: None,
             problem: Some(Problem::NoDevice),
             media_problem: None,
+            cache_problem: None,
             mtc: OutputState::Off,
             artnet: OutputState::Failed("no route".into()),
             virtual_midi: true,
@@ -2765,6 +2798,7 @@ mod tests {
             music_slot: Default::default(),
             osc: Vec::new(),
             aux: Default::default(),
+            output_delay_ms: 0,
         };
         let value = serde_json::to_value(status_payload(&status)).unwrap();
         assert_eq!(value["device"], json!(null));
@@ -2821,6 +2855,7 @@ mod tests {
                 device: None,
                 problem: Some(problem),
                 media_problem: None,
+                cache_problem: None,
                 mtc: OutputState::Off,
                 artnet: OutputState::Off,
                 virtual_midi: false,
@@ -2831,6 +2866,7 @@ mod tests {
                 osc: Vec::new(),
                 music_slot: Default::default(),
                 aux: Default::default(),
+                output_delay_ms: 0,
             };
             let problem = status_payload(&status).problem.unwrap();
             (problem.code, problem.message)
@@ -2862,6 +2898,20 @@ mod tests {
         status.media_problem = None;
         let value = serde_json::to_value(status_payload(&status)).unwrap();
         assert_eq!(value["mediaProblem"], json!(null));
+    }
+
+    #[test]
+    fn a_cache_problem_is_sent_beside_another_problem() {
+        let mut status = Fake::default().status();
+        status.problem = Some(Problem::Media(MediaProblem::plain("bad")));
+        status.cache_problem = Some(Problem::Cache("could not remove".into()));
+        let value = serde_json::to_value(status_payload(&status)).unwrap();
+        assert_eq!(value["problem"]["code"], json!("media"));
+        assert_eq!(value["cacheProblem"]["code"], json!("cache"));
+        assert_eq!(value["cacheProblem"]["message"], json!("could not remove"));
+        status.cache_problem = None;
+        let value = serde_json::to_value(status_payload(&status)).unwrap();
+        assert_eq!(value["cacheProblem"], json!(null));
     }
 
     #[test]
@@ -3297,6 +3347,7 @@ mod tests {
             enabled: true,
             device: Some(device.into()),
             delay_ms,
+            music: false,
         }
     }
 
@@ -3316,17 +3367,41 @@ mod tests {
                     device: "Desk".into(),
                     routes: vec![Mute, Ltc, Mute, Ltc],
                     delay_ms: -20,
+                    music: false,
                 }),
                 Some(LtcSlot {
                     device: "Spare".into(),
                     routes: Vec::new(),
                     delay_ms: 7,
+                    music: false,
                 }),
             ]
         );
         settings.audio_output.ltc_slots[0].enabled = false;
         settings.audio_output.ltc_slots[1].device = None;
         assert_eq!(ltc_slots_of(&settings), vec![None, None]);
+    }
+
+    #[test]
+    fn a_slot_that_plays_music_gets_its_routes_whole() {
+        use cuebo_engine::ChannelSource::{Left, Ltc, Mono};
+        let mut settings = Settings::default();
+        settings.audio_output.routes.insert(
+            "Desk".into(),
+            vec![Route::Left, Route::Ltc, Route::Mono, Route::Ltc],
+        );
+        settings.audio_output.ltc_slots = vec![
+            settings::LtcSlotSetting {
+                music: true,
+                ..ltc_slot("Desk", 0)
+            },
+            ltc_slot("Spare", 0),
+        ];
+        let slots = ltc_slots_of(&settings);
+        let desk = slots[0].as_ref().unwrap();
+        assert!(desk.music);
+        assert_eq!(desk.routes, vec![Left, Ltc, Mono, Ltc]);
+        assert!(!slots[1].as_ref().unwrap().music);
     }
 
     #[test]
@@ -3358,6 +3433,51 @@ mod tests {
     }
 
     #[test]
+    fn turning_a_slots_music_on_sends_the_slots_again() {
+        let (host, fake) = host();
+        fake.open("Speakers", 2);
+        let mut settings = Settings::default();
+        settings.audio_output.ltc_slots[0] = ltc_slot("Desk", 0);
+        apply(&host, None, &settings);
+        let start = fake.calls().len();
+        let mut with_music = settings.clone();
+        with_music.audio_output.ltc_slots[0].music = true;
+        apply(&host, Some(&settings), &with_music);
+        assert_eq!(fake.calls()[start..], ["set_ltc_slots"]);
+        assert!(lock(&fake.ltc_slots).last().unwrap()[0]
+            .as_ref()
+            .is_some_and(|slot| slot.music));
+    }
+
+    #[test]
+    fn the_status_says_how_late_every_output_plays_and_which_slot_is_behind() {
+        let status = EngineStatus {
+            output_delay_ms: 42,
+            ltc_slots: vec![LtcSlotStatus {
+                state: LtcSlotState::Running,
+                behind: true,
+                ..LtcSlotStatus::default()
+            }],
+            ..stopped_status().clone()
+        };
+        let value = serde_json::to_value(status_payload(&status)).unwrap();
+        assert_eq!(value["outputDelayMs"], json!(42));
+        assert_eq!(value["ltcSlots"][0]["state"], json!("running"));
+        assert_eq!(value["ltcSlots"][0]["behind"], json!(true));
+        assert_eq!(value["ltcSlots"][1]["behind"], json!(false));
+        let waiting = EngineStatus {
+            ltc_slots: vec![LtcSlotStatus {
+                joining: true,
+                ..LtcSlotStatus::default()
+            }],
+            ..stopped_status().clone()
+        };
+        let value = serde_json::to_value(status_payload(&waiting)).unwrap();
+        assert_eq!(value["ltcSlots"][0]["joining"], json!(true));
+        assert_eq!(value["ltcSlots"][1]["joining"], json!(false));
+    }
+
+    #[test]
     fn the_status_lists_two_slots_in_the_windows_names() {
         let device = OpenDevice {
             name: "Desk".into(),
@@ -3369,6 +3489,8 @@ mod tests {
                 state: LtcSlotState::Running,
                 device: Some(device),
                 last_channels: Some(4),
+                behind: false,
+                joining: false,
             }],
             ..stopped_status().clone()
         };
@@ -3379,9 +3501,17 @@ mod tests {
                 {
                     "state": "running",
                     "device": { "name": "Desk", "channels": 4, "sampleRate": 48_000 },
-                    "lastChannels": 4
+                    "lastChannels": 4,
+                    "behind": false,
+                    "joining": false
                 },
-                { "state": "off", "device": null, "lastChannels": null }
+                {
+                    "state": "off",
+                    "device": null,
+                    "lastChannels": null,
+                    "behind": false,
+                    "joining": false
+                }
             ])
         );
         for (state, name) in [
@@ -3500,6 +3630,8 @@ mod tests {
             state,
             device,
             last_channels: None,
+            behind: false,
+            joining: false,
         }
     }
 
@@ -3853,6 +3985,7 @@ mod tests {
                 state: ChaseState::NoSignal,
                 timecode: None,
                 problem: Some(InProblem::PortInUse),
+                device: None,
             }),
             ..fake.status()
         });

@@ -19,6 +19,7 @@ pub mod outputs;
 mod pcm_cache;
 mod route;
 mod silent;
+mod slot_follow;
 mod stream;
 mod timemap;
 mod units;
@@ -51,6 +52,9 @@ pub use outputs::osc::{
     MAX_OSC_DESTINATIONS, MAX_OSC_OFFSET_MS, MAX_OSC_PACKET,
 };
 pub use route::{default_routing, ChannelSource, MAX_CHANNELS};
+pub use slot_follow::{
+    follow, FollowConfig, FollowMode, FollowReading, FollowStats, FollowTap, Follower,
+};
 pub use stream::{Preparing, StreamConfig};
 pub use timemap::{Anchor, InEffect, Smoother, TimeMap};
 pub use units::{to_engine, to_track};

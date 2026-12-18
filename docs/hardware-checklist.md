@@ -262,6 +262,12 @@ where they say so.
   hour with music playing.
   Expected: the music plays within a frame of the sender; the jumps Cuebo makes to catch up
   with the sender are counted, and there is none while the two are within 2 frames.
+- [ ] **Chase on a track whose file is gone.** With LTC in and **Chase** on, select a track
+  whose audio file has been renamed or deleted, and start the sender. Then point the track
+  at the right file again (**Locate File…**).
+  Expected: Art-Net (or MTC) out still follows the LTC in, and the lights or the desk's
+  screen follow it; Cuebo reports the file problem and no stutter or click is heard. Once
+  the right file is chosen, the music plays at the right place within about a second.
 - [ ] **Unplug the cable while it runs.** In Chase, pull the LTC cable (or the network cable,
   or the MIDI cable) for about a second, and put it back. Then pull it for ten seconds.
   Expected: after the short break the music goes on with no stop and no jump; the group says
@@ -412,9 +418,19 @@ second computer or a phone that can send OSC for the commands.
   away.
 - [ ] **Unplug the LTC input.** With timecode in from a named LTC input device (not
   **System default**), unplug it and plug it back in.
-  Expected: the group says *Cannot open the timecode input* while it is out; within about
-  1 s of the plug-back Cuebo opens it again by itself, on the same channel, and locks to the
-  timecode again. Write down whether the device comes back under the same name.
+  Expected: the line under **Input device** says *name will not open* while it is out;
+  within about 1 s of the plug-back Cuebo opens it again by itself, on the same channel, the
+  line says *In use: name* again, and Cuebo locks to the timecode again. Write down whether
+  the device comes back under the same name.
+- [ ] **The input device line.** In Settings > Timecode, with **LTC audio input**, choose
+  **System default**; then choose a named device, unplug it, and plug it back in, first in the
+  same port, then in another port where the system gives it another label. Do it on a Mac and
+  on Windows.
+  Expected: with **System default**, the line under **Input device** says *In use:* and the
+  real name of the default input, a name that is in the list. Unplugged, the named device's
+  line says *name will not open*; plugged back in, within 1 to 2 seconds it says *In use:
+  name* again. Back under another label, the list shows the device as usual, with no
+  *(not connected)*.
 - [ ] **Unplug in Chase.** In Chase with the sender running, unplug the device of slot 1 and
   plug it back in; then stop the sender and start it again.
   Expected: Cuebo keeps following the sender, in silence after the unplug; the device is not
@@ -449,9 +465,9 @@ Use two real interfaces; a third one that records two channels is best for the m
   tests this holds while the times the devices report wobble by up to 3 ms; at 5 ms the 99th
   percentile is past 1 ms. When it misses, write down the system and how far it is off.
 - [ ] **The latency cpal reports.** Compare the delay between a click in the music and its
-  LTC edge with what the setting *LTC delay* needs to cancel it.
+  LTC edge with what the setting *Slot 2 delay (ms)* needs to cancel it.
   Expected: write down, for each system, how far the reported latency is from the real one.
-  Decide the default of *LTC delay* from it.
+  Decide the default of *Slot 2 delay (ms)* and *Slot 3 delay (ms)* from it.
 - [ ] **Unplug the LTC device while playing, then plug it back in.**
   Expected: the music keeps playing; the bottom bar says *LTC device disconnected*, also in
   Show Mode; after the plug-back the LTC goes on at the right frame without pressing Play.
@@ -478,9 +494,9 @@ Use two real interfaces; a third one that records two channels is best for the m
 - [ ] **The same device twice.** Choose the device of slot 1 in slot 2.
   Expected: slot 2 says *Same device as slot 1: set LTC on its channels* and no second
   stream is opened.
-- [ ] **LTC delay.** Measure the offset between the LTC and the music (user guide, *Measuring
-  the delay*), put the opposite number in **LTC delay**, and record again. Try -250, 0 and
-  250 as well.
+- [ ] **Slot delay.** Measure the offset between the LTC and the music (user guide,
+  *Measuring the delay*), put the opposite number in **Slot 2 delay (ms)** (called *Slot 2
+  LTC delay (ms)* before plan 20), and record again. Try -250, 0 and 250 as well.
   Expected: the edge moves by the number set, within 1 ms, and after the correction it is
   within 1 ms of the music.
 - [ ] **Show Mode.** Turn Show Mode on, play, and change the device of slot 2.
@@ -489,6 +505,62 @@ Use two real interfaces; a third one that records two channels is best for the m
   second device is recorded.
   Expected: no LTC with a wrong frame, and none that runs on past the stopping point by more
   than half a frame.
+
+## Music on slots 2 and 3
+
+Plan 20 must be in the build. Use two real interfaces with clocks of their own (two USB
+interfaces, or one USB interface and the computer's own output), and a third device, or
+one with two inputs, to record. Make a track of a steady 1 kHz tone, at least 10 minutes
+long, with a click every second.
+
+- [ ] **A long tone on slot 2.** Put slot 1 on the first interface and slot 2 on the second,
+  with **Play music** on and its channels on **Track Audio Left** and
+  **Track Audio Right**. Play the tone track for 10 minutes and listen to slot 2 on
+  headphones.
+  Expected: a steady tone on slot 2, with no wobble of pitch, no click and no gap, from start
+  to end. Write down the system, the two interfaces and their sample rates.
+- [ ] **Slot 2 against slot 1.** Record the outputs of slot 1 and slot 2 together while the
+  track plays, for 10 minutes.
+  Expected: the clicks of the two outputs stay together from start to end: within about a
+  sample on the simulated clock, about 3 samples when the device's times wobble by ±1 ms.
+  Write down the largest distance and when it was.
+- [ ] **The extra delay D.** Look at Settings > Audio Output with slot 2 playing music, and
+  set **Slot 2 delay (ms)** to 0, then to -50, stopping in between (D changes only while
+  nothing sounds).
+  Expected: when slot 2 is slower than slot 1, the line *Every output plays N ms later so
+  that slots 2 and 3 keep up.* shows, with N larger at -50 than at 0, never more than 500.
+  Record the music of slot 1 and its LTC
+  together: they stay within 1 ms of each other with D in place. Write down D for each
+  system and pair of interfaces.
+- [ ] **Play music off and on.** Turn **Play music** off on slot 2, then on again.
+  Expected: off, slot 2 is silent but for its **LTC** channels, as before plan 20, its rows
+  offer only **Mute** and **LTC**, and the line about the extra delay goes. On again, the rows
+  offer the five sources and show the channels saved before; a channel never set is **Mute**.
+- [ ] **Show Mode.** In Show Mode, while playing, turn **Play music** on or off on slot 2.
+  Expected: Cuebo asks *Change the music on this device while playing?*; **Cancel** changes
+  nothing; after **Change**, music turned off fades out at once, and music turned on comes in
+  about a second later, or at the next Play when the delay D has no room for it; slot 1
+  plays on. With **Play music** on, take off the last music channel of slot 2 while playing
+  (the only channel still on **Track Audio Left**, **Right** or **Mono**), setting it to
+  **Mute**: the question says the music fades out, and after **Change** it fades instead of
+  clicking. Set that channel to **LTC** instead: the LTC comes in about 50 ms later. Change
+  the delay of slot 2: the question says the music and the LTC jump to the new delay at once.
+- [ ] **A slot that cannot keep up.** While the tone plays, load the computer heavily until
+  slot 2 cannot keep up. Then stop and press Play again. (Unplugging the cable of slot 2 is
+  another test: once plugged back, the slot joins again about a second later.)
+  Expected: the music of slot 2 fades out instead of crackling, its LTC goes on, the line
+  under slot 2 says *Slot 2's music is silent until the shared delay (now N ms) covers this
+  device, at the next stop at the earliest · the LTC still plays*, and the music stays silent until the stop, even once the slot is steady.
+  After the stop the line about the extra delay may show a larger N, and at Play the music
+  of slot 2 comes back. Slot 1 plays on untouched.
+- [ ] **D does not change while playing.** With slot 2 playing music, play a track that goes
+  on to the next one by itself, through three tracks, and watch the line *Every output plays
+  N ms later so that slots 2 and 3 keep up.*.
+  Expected: N stays the same until the transport stops; Pause shows paused at once and the
+  music stops about N ms later.
+- [ ] **Slot 1 carries LTC only.** Set every channel of slot 1 to **LTC** or **Mute**, and
+  slot 2 to **Track Audio Left** and **Track Audio Right**, with **Play music** on.
+  Expected: the music plays on slot 2 at the level of **OUT**; slot 1 plays only LTC.
 
 ## Video
 

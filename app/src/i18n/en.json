@@ -372,7 +372,9 @@
       "slotUse": "Use slot {{n}}",
       "slotDevice": "Slot {{n}} device",
       "slotNone": "Choose a device",
-      "slotDelay": "Slot {{n}} LTC delay (ms)",
+      "slotMusic": "Play music",
+      "slotMusicOn": "Play music on slot {{n}}",
+      "slotDelay": "Slot {{n}} delay (ms)",
       "cache": "Long tracks",
       "cacheHint": "Music longer than 90 minutes is read once into a cache on disk, and plays from there. When the cache is full, the files played least recently go first; the loaded track and the next one are always kept.",
       "cacheCap": "Cache limit (GB)",
@@ -392,7 +394,11 @@
         "lostUnknown": "Not connected",
         "failed": "Could not open the device · Cuebo tries again every second",
         "none": "No device",
-        "same": "Same device as slot 1: set LTC on its channels"
+        "same": "Same device as slot 1: set LTC on its channels",
+        "behind": "The music is silent: this device cannot keep up with slot 1 · the LTC still plays",
+        "behindPlaying": "Slot {{n}}'s music is silent until the shared delay (now {{ms}} ms) covers this device, at the next stop at the earliest · the LTC still plays",
+        "joining": "Slot {{n}}'s music comes in after about a second, or at the next stop if this device needs more delay · the LTC still plays",
+        "noMusic": "Slot {{n}} plays no music: set one of its channels to Track Audio Left, Right or Mono"
       },
       "sources": {
         "mute": "Mute",
@@ -401,7 +407,8 @@
         "mono": "Track Audio Mono",
         "ltc": "LTC"
       },
-      "slotTaken": "{{name}} (used by slot {{n}})"
+      "slotTaken": "{{name}} (used by slot {{n}})",
+      "outputDelay": "Every output plays {{ms}} ms later so that slots 2 and 3 keep up."
     },
     "timecode": "Timecode",
     "timecodeOptions": {
@@ -684,6 +691,14 @@
     "ltcTitle": "Change the LTC device while playing?",
     "ltcBody": "The music is playing, and Show Mode is on. The timecode on this device may stop for a moment.",
     "ltcChange": "Change",
+    "slotMusicTitle": "Change the music on this device while playing?",
+    "slotMusicBody": "The music is playing, and Show Mode is on. Music turned off fades out at once; music turned on comes in after about a second at the earliest.",
+    "slotEnabledBody": "The music is playing, and Show Mode is on. A slot turned off stops its music and LTC at once; a slot turned on plays its LTC at once and its music after about a second at the earliest.",
+    "slotDeviceBody": "The music is playing, and Show Mode is on. The old device stops its music and LTC at once; on the new one the music comes in after about a second at the earliest.",
+    "slotDeviceOffBody": "The music is playing, and Show Mode is on. The old device stops its music and LTC at once.",
+    "slotDeviceOnBody": "The music is playing, and Show Mode is on. On the new device the music comes in after about a second at the earliest.",
+    "slotChannelBody": "The music is playing, and Show Mode is on. Music taken off its last channel fades out at once; any other change of a channel is heard at once, and music on a device that had no music channel comes in after about a second at the earliest.",
+    "slotDelayBody": "The music is playing, and Show Mode is on. The music and the LTC on this device jump to the new delay at once.",
     "cancel": "Cancel",
     "locked": "Locked by Show Mode"
   },
@@ -737,6 +752,8 @@
       "artnet": "Art-Net timecode"
     },
     "inputDevice": "Input device",
+    "inUse": "In use: {{name}}",
+    "notOpen": "{{name}} will not open",
     "channel": "Channel",
     "virtualPort": "Cuebo In (virtual port)",
     "stream": "Stream",
