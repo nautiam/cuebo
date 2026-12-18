@@ -19,10 +19,10 @@ impl Devices for NoOutputs {
     }
 }
 
-type Told = Arc<Mutex<Vec<TransportState>>>;
+pub(super) type Told = Arc<Mutex<Vec<TransportState>>>;
 
 /// A control thread's state, not running, on a link whose renderer the test drives.
-fn control_on_hand() -> (Control, Renderer, Told) {
+pub(super) fn control_on_hand() -> (Control, Renderer, Told) {
     let (messages, inbox) = mpsc::channel();
     let public = Arc::new(Public::new(u64::MAX));
     let status = lock(&public.status).clone();

@@ -3406,7 +3406,8 @@ impl Control {
     }
 
     fn configure_ltc(&mut self, index: usize) {
-        let feed = self.ltc_feed();
+        // follow_new_clock feeds every slot once the new core takes over.
+        let feed = (!self.feeds_wait()).then(|| self.ltc_feed());
         let gain = self.gains.map(|(_, ltc)| ltc);
         let slot = &mut self.ltc_slots[index];
         let (Some(wanted), Some(out)) = (&slot.wanted, &mut slot.out) else {
@@ -3431,7 +3432,7 @@ impl Control {
         let sent = control.send(LtcCommand::Routing(routes))
             & control.send(LtcCommand::DelayMs(delay))
             & gain.is_none_or(|gain| control.send(LtcCommand::Gain(gain)))
-            & control.send(LtcCommand::Feed(feed));
+            & feed.is_none_or(|feed| control.send(LtcCommand::Feed(feed)));
         slot.unsent = !sent;
     }
 
@@ -6725,6 +6726,9 @@ mod slow_reads_tests;
 
 #[cfg(test)]
 mod report_tests;
+
+#[cfg(test)]
+mod ltc_feed_tests;
 
 #[cfg(test)]
 mod tests {
