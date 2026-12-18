@@ -365,9 +365,10 @@ second computer or a phone that can send OSC for the commands.
   device, wait 10 seconds, and plug it back in. Do it again with **System default** on slot 1.
   Expected: the playhead does not stop, and the loop still goes round. The LTC of slot 2,
   MTC and Art-Net run on without a jump, and the cues send their OSC. Slot 1 says *Not
-  connected · waiting for name* and the bottom bar *Audio device disconnected: music is
-  silent, timecode runs on*, in red, also in Show Mode and on **System default**; Cuebo does
-  not switch to another device. After the plug-back the device is opened by itself, without
+  connected · waiting for name* (on **System default**, *No audio device · Cuebo opens one
+  when it is plugged in*, or *Could not open the device · Cuebo tries again every second*)
+  and the bottom bar *Audio device disconnected: music is silent, timecode runs on*, in red,
+  also in Show Mode and on **System default**; Cuebo does not switch to another device. After the plug-back the device is opened by itself, without
   pressing anything, the music comes back at the place the playhead has reached with no
   click, and both lines go away. Write down, for each system, how long Cuebo took to see the
   device gone (at once, or after the 2 s watchdog), whether the playhead, MTC or Art-Net
@@ -483,9 +484,10 @@ Use two real interfaces; a third one that records two channels is best for the m
   Expected: the music keeps playing; the bottom bar says *LTC device disconnected*, also in
   Show Mode; after the plug-back the LTC goes on at the right frame without pressing Play.
 - [ ] **Unplug the music device while playing, then plug it back in.**
-  Expected: playback stops, and the LTC of slots 2 and 3 stops with it; Cuebo does not
-  switch to another device; at the plug-back the device is opened by itself, and Play plays
-  on with the LTC of slots 2 and 3 at the right frame.
+  Expected: the playhead runs on, and so does the LTC of slots 2 and 3; Cuebo does not
+  switch to another device; at the plug-back the device is opened by itself, the music comes
+  in at the place the playhead has reached, and the LTC of slots 2 and 3 stays at the right
+  frame.
 - [ ] **Two devices of the same model.** Use two identical USB interfaces.
   Expected: they have distinct names in the list and each keeps its own channels.
 - [ ] **Each system.** Repeat the checks above on Windows (WASAPI), on macOS, and on Linux with

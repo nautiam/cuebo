@@ -90,8 +90,8 @@ with the [hardware checklist](hardware-checklist.md).
 - Reading LTC that is already in an audio file: done in the code (see [the user guide](user-guide.md#files-with-ltc-already-in-them)); not yet tried on real files from a show.
 - OSC in and out, with OSC and command columns (plan 11, done in the code: see [the user guide](user-guide.md#osc-messages-from-the-cues-and-commands-from-other-machines)). Volume, Notes Overlay, save, ping and version commands, and the status messages (transport, volume, chase, A–B loop), are done in the code too; not yet tried with QLab or a console.
 - Several audio devices at once (plan 12): three device slots, where slots 2 and 3 play LTC with their own delay. Done in the code; not yet tried on real hardware. Music on slots 2 and 3 (plan 20): a **Play music** switch for each, a copy of slot 1 resampled to follow its clock, one **Slot N delay (ms)** for music and LTC, and an extra delay of every output when a slot is slower than slot 1. Done in the code; not yet tried on real hardware.
-- A device that goes away during a show, opened again by itself when it is plugged back in (plan 22, part 1): done in the code; not yet tried on real Windows and Mac hardware. Slot 1 lost while playing stops playback; once the device is back it opens where it stopped, and Play goes on. The LTC slots and the LTC input of timecode in open again by themselves too.
-- The playhead, the timecode and the cues running on while the device of slot 1 is lost, and the music coming back at the right place with a fade-in (plan 22, part 2): being built.
+- A device that goes away during a show, opened again by itself when it is plugged back in (plan 22, part 1): done in the code; not yet tried on real Windows and Mac hardware. The LTC slots and the LTC input of timecode in open again by themselves too.
+- The playhead, the timecode and the cues running on while the device of slot 1 is lost, and the music coming back at the right place with a fade-in (plan 22, part 2): done in the code; not yet tried on real hardware.
 
 ## Phase 4: video
 

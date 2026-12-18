@@ -587,13 +587,17 @@ takes the device back by itself as soon as it returns.
   played on the lost device is silent: the music of slot 1 and any LTC on its channels. The
   music of slots 2 and 3 goes silent too, since it follows slot 1. Under **Output device**,
   slot 1 says *Not connected · waiting for name*, or *Could not open the device · Cuebo tries
-  again every second* when the device is still listed but has stopped answering. Pointing at
-  the line gives the reason. The bottom bar turns red with *Audio device disconnected: music
-  is silent, timecode runs on*, also in Show Mode and on **System default**.
+  again every second* when the device is still listed but has stopped answering. On
+  **System default** it says *No audio device · Cuebo opens one when it is plugged in* once
+  no output device is left. Pointing at the line gives the reason. The bottom bar turns red
+  with *Audio device disconnected: music is silent, timecode runs on*, also in Show Mode and
+  on **System default**.
 - **A device that stops answering:** it is taken as lost after 2 seconds, and the playhead
-  does not stand still meanwhile. A Play, a change of track or a move of the playhead made in those
-  seconds starts from the place you chose, as if the sound had been heard: a new track from
-  its start, a jump at the time you picked, without the time the device stood still.
+  does not stand still meanwhile. A move of the playhead (a seek, **Go to Cue**) or a track
+  played at once in those seconds starts from the place you chose, as if the sound had been
+  heard: the new track from its start, the jump at the time you picked, without the time the
+  device stood still. A track only loaded, not played, waits at its start, and a pause made
+  then stays where it was made.
 - **Slot 1 back while playing:** plug the same device in again and Cuebo opens it by itself,
   with no button to press. The music comes back at the place the playhead has reached, with
   a fade-in of 5 ms so that it does not click, and the line on the bar goes. The LTC on its

@@ -561,14 +561,16 @@ bị ngay khi nó trở lại.
   và 3 giữ nguyên. Chỉ những gì phát trên thiết bị bị mất là im: nhạc của khe 1 và LTC trên các
   kênh của nó. Nhạc của khe 2 và 3 cũng im theo, vì nó đi theo khe 1. Dưới **Thiết bị ra**, khe
   1 ghi *Chưa kết nối · đang chờ tên*, hoặc *Không mở được thiết bị · Cuebo thử lại mỗi giây*
-  khi thiết bị vẫn còn trong danh sách nhưng đã ngừng chạy. Trỏ vào dòng đó sẽ hiện lý do.
-  Thanh dưới cùng chuyển đỏ với *Thiết bị âm thanh đã ngắt: nhạc đang im lặng, timecode vẫn
-  chạy*, cả trong Show Mode và với **Mặc định của hệ điều hành**.
+  khi thiết bị vẫn còn trong danh sách nhưng đã ngừng chạy. Với **Mặc định của hệ điều hành**,
+  khi không còn thiết bị ra nào, khe ghi *Không có thiết bị âm thanh · Cuebo mở thiết bị khi
+  được cắm vào*. Trỏ vào dòng đó sẽ hiện lý do. Thanh dưới cùng chuyển đỏ với *Thiết bị âm
+  thanh đã ngắt: nhạc đang im lặng, timecode vẫn chạy*, cả trong Show Mode và với **Mặc định
+  của hệ điều hành**.
 - **Thiết bị ngừng chạy:** sau 2 giây nó được coi là mất, và trong lúc đó kim phát không đứng
-  yên. Một
-  lần Phát, đổi track hay dời kim phát trong mấy giây đó bắt đầu đúng chỗ bạn đã chọn, như thể
-  tiếng vẫn được nghe: track mới từ đầu, cú nhảy đúng thời điểm đã chọn, không cộng thêm thời
-  gian thiết bị đứng.
+  yên. Dời kim phát (tua, **Tới cue**) hay một track phát ngay trong mấy giây đó bắt đầu đúng
+  chỗ bạn đã chọn, như thể tiếng vẫn được nghe: track mới từ đầu, cú nhảy đúng thời điểm đã
+  chọn, không cộng thêm thời gian thiết bị đứng. Track chỉ được nạp mà chưa phát thì chờ ở
+  đầu track, còn lần tạm dừng trong lúc đó thì dừng đúng chỗ đã bấm.
 - **Khe 1 trở lại khi đang phát:** cắm lại đúng thiết bị đó và Cuebo tự mở nó, không cần bấm
   gì. Nhạc vào lại đúng chỗ kim phát đã tới, với một fade-in 5 ms để không nghe tiếng bụp, và
   dòng trên thanh dưới tự hết. LTC trên các kênh của nó đi tiếp đúng khung. Nhạc của khe 2 và 3

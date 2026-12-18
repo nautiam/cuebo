@@ -397,8 +397,6 @@ thread that takes a callback silent for 2 s (`DEVICE_SILENCE`) for a lost device
   (reading the configuration, building the stream) runs only when there is a device to open.
   A name matches exactly first; failing that, the same name without the suffix that
   `unique_names` adds to equal names, when only one device has it and no other slot uses it.
-  A device found for slot 1 but kept until the transport stops counts as in use too, so a
-  twin waiting on slot 2 cannot take it.
 - For System default with no device, the thread reports `Kind::DefaultOutput`: on Windows
   and macOS when `default_output_device()` gives a device (which opens nothing), on Linux,
   where ALSA always has a `default`, when the list of output names changes.
@@ -407,11 +405,10 @@ thread that takes a callback silent for 2 s (`DEVICE_SILENCE`) for a lost device
   `NoDevice` (System default and no output device listed). Which of the first three is
   decided with `DeviceNames::outputs()`, not `list()`. The control thread no longer lists
   the devices on a beat: `list()` is for Settings and for an open the user asked for.
-- Slot 1 lost (`device_gone`) still goes the old way: `reopen(None)` halts the transport where
-  it was and moves to the silent clock. When the device is found while stopped, it is opened
-  at that position, paused. Found while playing on the silent clock, or while Chase drives,
-  it is held (`held_found`) until the transport stops; a chase about to play opens it
-  first, through `reopen_chosen`.
+- Slot 1 lost (`device_gone`) while stopped goes the old way: `reopen(None)` halts the
+  transport where it was and moves to the silent clock. When the device is found while
+  stopped, it is opened at that position, paused. Lost while playing or chasing, it runs on,
+  as below.
 - `StreamInvalidated` on slot 1 (a new system default on Windows, a new sample rate) opens
   the chosen device again at once, without waiting for the watch, also on System default.
   Stopped, it halts the transport as `reopen` does; playing, it runs on as below. Invalidated
@@ -421,14 +418,17 @@ thread that takes a callback silent for 2 s (`DEVICE_SILENCE`) for a lost device
   named" makes the slot `Lost`, any other error `Failed`.
 - Slot 1 lost while playing or chasing does not stop the transport. `run_on_silent` builds
   the silent clock with the delay D already applied, seeks it to where the old path is heard
-  at that moment (its smoother, clamped in the A–B loop), and sends `RunOn`. A Play, Load or
-  Seek sent while the device stood still is run from where it asked, not from the old path.
-  The LTC slots on other devices are not opened again: each gets `LtcCommand::Clock` with the
-  new map, then a new feed; the music slots get a new follower and join again. When the
-  device is back, it is attached in two phases. Its stream is opened into `attaching` while
+  at that moment (its smoother, clamped in the A–B loop), and sends `RunOn`. A Load with
+  Play (a GO) or a Seek sent while the device stood still is run from where it asked, not
+  from the old path; a Load alone is not run on, and a Pause is kept. The LTC slots on other
+  devices are not opened again: each gets `LtcCommand::Clock` with the new map, then a new
+  feed; the music slots get a new follower and join again. When the device is back, it is
+  attached in two phases. Its stream is opened into `Control.incoming` (`attaching()`) while
   the old clock still drives every output; at the first tick it reports a latency, it is
   installed at the place the old clock reaches when its first block is heard (from the new
-  core's timestamps), with Play, and the music comes in by `Attach` with the 5 ms ramp.
+  core's timestamps), or, while Chase drives, at the place the incoming timecode gives for
+  that moment (`chased_from`), with Play, and the music comes in by `Attach` with the 5 ms
+  ramp.
   Until the new core has applied that Seek and Play, `playing()` and `quiet()` keep the
   state it is meant to have, so no D is planned and no second Play goes out. A device chosen
   by hand while playing still halts.
