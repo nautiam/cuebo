@@ -199,46 +199,36 @@ function licenceTexts(dir, extra) {
 }
 
 function crates() {
-  const platforms = TARGETS.flatMap((target) => ["--filter-platform", target]);
-  const json = execFileSync(
-    "cargo",
-    ["metadata", "--format-version", "1", "--locked", ...platforms],
-    {
+  const cargo = (args) =>
+    execFileSync("cargo", [...args, "--locked"], {
       cwd: ROOT,
       encoding: "utf8",
       maxBuffer: 256 * 1024 * 1024,
-    },
+    });
+  // cargo tree, unlike the metadata resolve, keeps build-time features (tauri-codegen's on
+  // tauri-utils, say) apart, so crates only the build reaches stay out.
+  const targets = TARGETS.flatMap((target) => ["--target", target]);
+  const shipped = new Set(
+    cargo(["tree", "-p", "cuebo", "-e", "normal,no-proc-macro", ...targets, "--prefix", "none"])
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => line.replace(/ \(.*\)$/, "")),
   );
-  const metadata = JSON.parse(json);
-  const packages = new Map(metadata.packages.map((pkg) => [pkg.id, pkg]));
-  const nodes = new Map(metadata.resolve.nodes.map((node) => [node.id, node]));
+  const platforms = TARGETS.flatMap((target) => ["--filter-platform", target]);
+  const metadata = JSON.parse(cargo(["metadata", "--format-version", "1", ...platforms]));
+  const key = (pkg) => `${pkg.name} v${pkg.version}`;
   const own = new Set(metadata.workspace_members);
-  const procMacro = (id) =>
-    packages.get(id).targets.some((target) => target.kind.includes("proc-macro"));
-  const root = metadata.packages.find((pkg) => pkg.name === "cuebo" && own.has(pkg.id));
-  if (!root) throw new Error("no cuebo crate in the workspace");
-  const seen = new Set();
-  const stack = [root.id];
-  while (stack.length > 0) {
-    const id = stack.pop();
-    if (seen.has(id)) continue;
-    seen.add(id);
-    for (const dep of nodes.get(id).deps) {
-      if (procMacro(dep.pkg)) continue;
-      if (dep.dep_kinds.some((kind) => kind.kind === null)) stack.push(dep.pkg);
-    }
-  }
-  return [...seen]
-    .filter((id) => !own.has(id))
-    .map((id) => packages.get(id))
-    .map((pkg) => ({
-      name: pkg.name,
-      version: pkg.version,
-      kind: "crate",
-      licence: pkg.license ?? null,
-      url: pkg.repository ?? pkg.homepage ?? `https://crates.io/crates/${pkg.name}`,
-      texts: licenceTexts(dirname(pkg.manifest_path), pkg.license_file),
-    }));
+  for (const pkg of metadata.packages) if (own.has(pkg.id)) shipped.delete(key(pkg));
+  const found = metadata.packages.filter((pkg) => shipped.has(key(pkg)));
+  if (found.length !== shipped.size) throw new Error("cargo tree and cargo metadata disagree");
+  return found.map((pkg) => ({
+    name: pkg.name,
+    version: pkg.version,
+    kind: "crate",
+    licence: pkg.license ?? null,
+    url: pkg.repository ?? pkg.homepage ?? `https://crates.io/crates/${pkg.name}`,
+    texts: licenceTexts(dirname(pkg.manifest_path), pkg.license_file),
+  }));
 }
 
 function packageDir(from, name) {
