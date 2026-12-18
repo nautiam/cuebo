@@ -733,6 +733,7 @@ track's audio file*.
 
 | Problem | The bottom bar says | What to do |
 | --- | --- | --- |
+| The file has no sound: a video without a sound track, or an audio file that holds none | *This track's file has no audio* | Point the track at a file with sound. |
 | The disk of the cache is full | *Not enough disk space for this track's cache: free some space or clear the cache* | Free space on the disk of Cuebo's data folder, or click **Clear cache**, then select the track again. |
 | The track is over 4 hours | *This track is longer than 4 hours: Cuebo cannot play it* | Cut the file into shorter tracks. |
 | The file gives no length and is over 90 minutes | *This file does not give its length and is longer than 90 minutes: save it again as FLAC* | Save it again as FLAC and point the track at the new file. |
@@ -2133,6 +2134,7 @@ you click **Dismiss**.
 | *This project file is damaged.* | The file is a Cuebo project but its contents do not add up. The message under it says what. Nothing is changed on disk. |
 | *The file could not be read or written.* | The disk, the folder's permissions, or a file that is gone. |
 | *This audio format is not supported.* | Cuebo could not recognise the file as audio it can read. |
+| *This file has no audio.* | The file, often a video, has no sound, or its sound track holds none. |
 | *This audio file could not be read.* | The file was recognised but is damaged. |
 | *This is not a Cuebo template.* | The file in the templates folder is not a template, or is from a newer Cuebo, or holds a type Cuebo refuses. |
 

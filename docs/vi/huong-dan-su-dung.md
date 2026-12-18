@@ -694,6 +694,7 @@ tiếng Anh. Chuyện nào nó không nhận ra thì vẫn ghi *Không phát đ�
 
 | Chuyện | Thanh dưới ghi | Nên làm |
 | --- | --- | --- |
+| File không có tiếng: video không có track âm thanh, hay file âm thanh không chứa gì | *File của track này không có tiếng* | Trỏ track sang một file có tiếng. |
 | Đĩa chứa cache đầy | *Không đủ chỗ trên đĩa cho cache của track này: dọn bớt đĩa hoặc xoá cache* | Dọn chỗ trên đĩa chứa thư mục dữ liệu của Cuebo, hoặc bấm **Xoá cache**, rồi chọn lại track. |
 | Track dài hơn 4 giờ | *Track này dài hơn 4 giờ: Cuebo không phát được* | Cắt file thành các track ngắn hơn. |
 | File không ghi độ dài và dài hơn 90 phút | *File này không ghi độ dài và dài hơn 90 phút: hãy lưu lại thành FLAC* | Lưu lại thành FLAC rồi trỏ track sang file mới. |
@@ -2013,6 +2014,7 @@ bị bỏ, file bị bỏ qua) tự tắt sau 8 giây; thông báo lỗi ở l�
 | *File dự án này bị hỏng.* | Đúng là dự án Cuebo nhưng nội dung không hợp lệ. Dòng bên dưới nói rõ sai chỗ nào. Không có gì trên đĩa bị thay đổi. |
 | *Không đọc hoặc ghi được file.* | Do ổ đĩa, quyền của thư mục, hoặc file không còn. |
 | *Định dạng âm thanh này chưa được hỗ trợ.* | Cuebo không nhận ra file là loại âm thanh nó đọc được. |
+| *File này không có tiếng.* | File, thường là video, không có tiếng, hoặc track âm thanh của nó không chứa gì. |
 | *Không đọc được file âm thanh này.* | Nhận ra định dạng nhưng file bị hỏng. |
 
 ### Điều khác
