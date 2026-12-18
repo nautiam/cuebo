@@ -499,7 +499,7 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - Settings: default frame rate and pre-roll for new tracks, and language (same as the
   system, English, Tiếng Việt).
 - Installers from CI for Windows (x64), macOS (Apple silicon and Intel) and Linux
-  (`.deb`, `.rpm`, AppImage). They are not signed.
+  (`.deb`, `.rpm`). They are not signed.
 
 **Cues** (2026-12-16)
 

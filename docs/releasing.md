@@ -6,7 +6,7 @@ A release starts when a tag such as `v0.1.0` is pushed. The *Release* workflow
 1. checks that the tag matches the version in every file that carries one, and that
    `CHANGELOG.md` has a section for that version;
 2. builds the installers on the same four machines as CI: Windows x64, macOS Apple
-   silicon, macOS Intel and Linux x64 (`.exe`, `.msi`, `.dmg`, `.deb`, `.rpm`, AppImage);
+   silicon, macOS Intel and Linux x64 (`.exe`, `.msi`, `.dmg`, `.deb`, `.rpm`);
 3. creates a **draft** release named `Cuebo <version>` with the installers, a
    `SHA256SUMS.txt` file, and the changelog section as its description.
 

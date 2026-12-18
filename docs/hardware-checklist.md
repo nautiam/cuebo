@@ -730,7 +730,7 @@ The icons come from the SVGs in `app/src-tauri/icons/`: `icon.svg` for the large
 32 px and below, and `icon-macos.svg`, with the margin of the macOS grid, for `icon.icns`.
 
 - [ ] **Installer and app icon.** Install a real build: the `.msi` or the `.exe` on Windows,
-  the `.dmg` on macOS, the `.deb`, `.rpm` or `.AppImage` on Linux. Look at the icon in the
+  the `.dmg` on macOS, the `.deb` or the `.rpm` on Linux. Look at the icon in the
   Start menu and the taskbar (Windows), in the Dock and the Finder (macOS), and in the
   applications menu and the task bar (Linux).
   Expected: the HM block, black with its short stroke off-white, on an orange-red square with
