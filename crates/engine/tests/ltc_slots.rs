@@ -1382,6 +1382,8 @@ fn music_turned_on_while_playing_joins_when_the_delay_is_enough() {
             !positions(fake, "ltc b").is_empty()
         });
         assert!(turned_on.elapsed() < Duration::from_millis(2500));
+        // Past the 20 ms fade in: it scales the ramp, which positions() reads as samples off.
+        sleep(Duration::from_millis(50));
         record(fake, &["music", "ltc b"]);
         sleep(Duration::from_secs(1));
         assert!(!behind(&engine, 1));
