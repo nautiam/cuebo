@@ -786,15 +786,15 @@ pub(crate) struct DelayPlan {
     pub behind: [bool; MAX_TAPS],
 }
 
-/// The delay for the slots that fit under `max`; the others are behind. Stopped, it moves
-/// either way past `hysteresis`; in a drained pause it only rises.
+/// The delay for the slots that fit under `max`; the others are behind. It rises at once;
+/// with `lower` it also comes down, once past `hysteresis`.
 pub(crate) fn plan_output_delay(
     current: usize,
     needs: &[Need; MAX_TAPS],
     margin: usize,
     max: usize,
     hysteresis: usize,
-    stopped: bool,
+    lower: bool,
 ) -> DelayPlan {
     if needs.iter().all(|need| *need == Need::Off) {
         return DelayPlan {
@@ -817,7 +817,7 @@ pub(crate) fn plan_output_delay(
     if needs.contains(&Need::Unknown) {
         wanted = wanted.max(current);
     }
-    let moves = if stopped {
+    let moves = if lower {
         wanted.abs_diff(current) > hysteresis
     } else {
         wanted > current
@@ -854,8 +854,8 @@ mod tests {
     const MAX: usize = 24_000;
     const HYSTERESIS: usize = 240;
 
-    fn plan(current: usize, needs: [Need; MAX_TAPS], stopped: bool) -> DelayPlan {
-        plan_output_delay(current, &needs, MARGIN, MAX, HYSTERESIS, stopped)
+    fn plan(current: usize, needs: [Need; MAX_TAPS], lower: bool) -> DelayPlan {
+        plan_output_delay(current, &needs, MARGIN, MAX, HYSTERESIS, lower)
     }
 
     /// Calls `write` for each of slot 1's callbacks and `render` for each of the other
@@ -1263,7 +1263,7 @@ mod tests {
     }
 
     #[test]
-    fn plan_output_delay_lowers_past_the_hysteresis_only_when_stopped() {
+    fn plan_output_delay_lowers_past_the_hysteresis_only_when_asked() {
         let needs = [Need::Frames(2_000.0), Need::Off];
         assert_eq!(plan(3_200, needs, true).frames, 3_200);
         assert_eq!(plan(3_300, needs, true).frames, 3_000);

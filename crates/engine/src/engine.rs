@@ -3311,7 +3311,6 @@ impl Control {
         }
     }
 
-    /// Some when the delay may change: true when it may also come down.
     /// Nothing sounds: the app's Stop is a pause and a seek, so a drained pause counts.
     fn quiet(&self) -> bool {
         let snapshot = self.link.shared.read().snapshot;
