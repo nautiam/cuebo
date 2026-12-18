@@ -2307,6 +2307,14 @@ struct View {
     frames: (i64, i64),
 }
 
+#[derive(Clone, Copy)]
+struct Unheard {
+    loads: u64,
+    at: Instant,
+    position: i64,
+    moving: bool,
+}
+
 struct Loading {
     id: u64,
     source: Source,
@@ -2551,7 +2559,7 @@ struct Control {
     attach_floor: Option<(Option<String>, i64)>,
     /// The load a running install sent, when its first block is heard, and from where: the line
     /// until the new core applies it.
-    unheard: Option<(u64, Instant, i64)>,
+    unheard: Option<Unheard>,
     /// When the position last reported reaches the ear, while playing.
     reported_heard: Option<Instant>,
     /// Seq of the last transport command sent to the audio side.
@@ -2810,16 +2818,19 @@ impl Control {
                     self.waiting_play = Some(seq);
                 } else {
                     self.sent_seq = seq;
+                    self.turn_unheard(None, Some(true));
                     self.send(Command::Play { seq });
                 }
             }
             Message::Pause(seq) => {
                 self.waiting_play = None;
                 self.sent_seq = seq;
+                self.turn_unheard(None, Some(false));
                 self.send(Command::Pause { seq });
             }
             Message::Seek(seq, position, _) => {
                 self.sent_seq = seq;
+                self.turn_unheard(Some(position), None);
                 self.seek_to(position);
                 let sent = self.commands_sent + self.backlog.len() as u64;
                 self.asked_seek = Some((sent, self.current, position));
@@ -3834,7 +3845,12 @@ impl Control {
         self.close_output();
         let (output, link) = self.silent_clock();
         self.install(output, link, SILENT_RATE, kept, true);
-        self.unheard = kept.map(|position| (self.current, heard_at, position));
+        self.unheard = kept.map(|position| Unheard {
+            loads: self.current,
+            at: heard_at,
+            position,
+            moving: true,
+        });
         if let Some(chosen) = self.chosen.clone() {
             self.music_slot.state = self.slot_1_state(chosen.as_deref(), None);
         }
@@ -3856,16 +3872,43 @@ impl Control {
 
     /// Where a running install's line is at `at`, while the new core has not applied it.
     fn unheard_at(&self, at: Instant) -> Option<i64> {
-        let (loads, heard_at, position) = self.unheard?;
-        if loads != self.current {
-            return None;
+        let line = self.unheard.filter(|line| line.loads == self.current)?;
+        let Some(view) = self.view.as_deref() else {
+            return Some(line.position);
+        };
+        let since = match line.moving {
+            true => at.saturating_duration_since(line.at).as_secs_f64(),
+            false => 0.0,
+        };
+        let mut position = line.position + (since * f64::from(view.rate)) as i64;
+        let track = |engine| to_track(engine, view.rate, self.engine_rate);
+        // As the core plays it: round a loop it plays into, and short of the end.
+        if let Some((a, b)) = self
+            .loop_span(Some(view))
+            .map(|(a, b)| (track(a), track(b)))
+        {
+            if b > a && line.position < b && position >= b {
+                position = a + (position - a) % (b - a);
+            }
         }
-        let rate = self
-            .view
-            .as_ref()
-            .map_or(self.engine_rate, |view| view.rate);
-        let since = at.saturating_duration_since(heard_at).as_secs_f64();
-        Some(position + (since * f64::from(rate)) as i64)
+        Some(position.min(view.frames.1 - 1))
+    }
+
+    /// A Pause, Play or Seek that a new core which stands never applies turns the line it
+    /// runs on.
+    fn turn_unheard(&mut self, position: Option<i64>, moving: Option<bool>) {
+        let now = Instant::now();
+        let Some(line) = self.unheard.filter(|line| line.loads == self.current) else {
+            return;
+        };
+        if let Some(position) = position.or_else(|| self.unheard_at(now)) {
+            self.unheard = Some(Unheard {
+                at: now,
+                position,
+                moving: moving.unwrap_or(line.moving),
+                ..line
+            });
+        }
     }
 
     /// Phase 1 of an attach while the transport runs: opened, and nothing moved to it yet.
@@ -3975,7 +4018,12 @@ impl Control {
         };
         self.take_device(device, link, rate, kept, runs);
         if runs {
-            self.unheard = kept.map(|position| (self.current, heard_at, position));
+            self.unheard = kept.map(|position| Unheard {
+                loads: self.current,
+                at: heard_at,
+                position,
+                moving: true,
+            });
         }
         if let (Some(_), Some(chase)) = (chased, &mut self.chase) {
             // Its seek is the one the lead is learnt from.
@@ -4128,14 +4176,13 @@ impl Control {
         kept: Option<i64>,
         runs: bool,
     ) {
-        if let Some(older) = self.clock_after.take() {
-            self.follow_new_clock(&older);
-        }
+        // A link that never took over is not followed: the outputs stay on the clock before it.
+        let pending = self.clock_after.take();
         self.run_until = None;
         self.unheard = None;
         self.output = output;
         let old = std::mem::replace(&mut self.link, link);
-        self.clock_after = Some(old.shared.map.clone());
+        self.clock_after = Some(pending.unwrap_or_else(|| old.shared.map.clone()));
         self.engine_rate = rate;
         self.smoother = Smoother::new(rate);
         self.generation_start = 0;

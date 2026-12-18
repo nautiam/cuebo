@@ -13,9 +13,9 @@ use cuebo_engine::chase::{
 };
 use cuebo_engine::outputs::{no_device_named, Devices, Health, Opened, Renderer};
 use cuebo_engine::{
-    ChannelSource, ChaseMode, DeviceInfo, EndAction, Engine, Loader, LtcRenderer, LtcSlot,
-    LtcSlotState, Media, MediaError, MediaInfo, MusicSlotState, OpenDevice, Problem, Status,
-    StreamConfig, TrackSpec,
+    ChannelSource, ChaseMode, DeviceInfo, EndAction, Engine, Loader, LoopRange, LtcRenderer,
+    LtcSlot, LtcSlotState, Media, MediaError, MediaInfo, MusicSlotState, OpenDevice, Problem,
+    Status, StreamConfig, TrackSpec,
 };
 use timecode::FrameRate;
 
@@ -1298,4 +1298,163 @@ fn a_device_that_stands_while_it_attaches_stops_where_it_was() {
     wait_until("the stop", || engine.state().status == Status::Stopped);
     let stood = engine.state().position_samples;
     assert!(stood >= at, "stopped at {stood}, it played at {at}");
+}
+
+/// Slot 1's device "A" comes back, calls back once, then hangs without saying so.
+fn standing(devices: &[(&str, Option<&str>, bool)]) -> Arc<Fake> {
+    let fake = Fake::new(devices);
+    let plug = fake.plug("A", None);
+    plug.latency_ns.store(20_000_000, Ordering::SeqCst);
+    plug.stands.store(true, Ordering::SeqCst);
+    fake
+}
+
+#[test]
+fn a_device_that_stands_while_it_attaches_keeps_the_loop() {
+    let fake = standing(&[("A", None, false)]);
+    let engine = playing_without(&fake, "A");
+    let (start, end) = (u64::from(RATE) / 4, u64::from(RATE) * 5 / 4);
+    engine.set_loop(Some(LoopRange {
+        track_id: "a".into(),
+        start_sample: start,
+        end_sample: end,
+    }));
+    sleep(Duration::from_millis(1_000));
+    fake.plug_in("A", None);
+    let seen_a = std::cell::Cell::new(false);
+    let inside = || {
+        let at = engine.state().position_samples;
+        assert!(
+            at <= end as i64 + i64::from(RATE) / 10,
+            "at {at}, the loop ends at {end}"
+        );
+    };
+    wait_until("A, then lost again", || {
+        inside();
+        seen_a.set(seen_a.get() || device(&engine).as_deref() == Some("A"));
+        seen_a.get() && device(&engine).is_none()
+    });
+    let until = Instant::now() + Duration::from_secs(1);
+    while Instant::now() < until {
+        inside();
+        sleep(Duration::from_millis(10));
+    }
+    assert_eq!(engine.state().status, Status::Playing);
+}
+
+#[test]
+fn a_device_that_stands_while_it_attaches_stays_where_it_was_paused() {
+    let fake = standing(&[("A", None, false)]);
+    let engine = playing_without(&fake, "A");
+    sleep(Duration::from_millis(1_000));
+    let (at, then) = (engine.state().position_samples, Instant::now());
+    fake.plug_in("A", None);
+    wait_until("A", || device(&engine).as_deref() == Some("A"));
+    engine.pause(3);
+    let paused = at + (then.elapsed().as_secs_f64() * f64::from(RATE)) as i64;
+    sleep(Duration::from_millis(1_000));
+    engine.set_device(None);
+    wait_until("the silent clock", || device(&engine).is_none());
+    sleep(Duration::from_millis(300));
+    let stood = engine.state().position_samples;
+    assert_ne!(engine.state().status, Status::Playing);
+    assert!(
+        (at..paused + i64::from(RATE) / 4).contains(&stood),
+        "stood at {stood}, paused near {paused}"
+    );
+}
+
+#[test]
+fn a_device_that_stands_while_it_attaches_stops_where_it_was_sent() {
+    let fake = standing(&[("A", None, false)]);
+    let engine = playing_without(&fake, "A");
+    sleep(Duration::from_millis(1_000));
+    fake.plug_in("A", None);
+    wait_until("A", || device(&engine).as_deref() == Some("A"));
+    let to = i64::from(RATE) * 10;
+    engine.seek(3, to);
+    let sent = Instant::now();
+    sleep(Duration::from_millis(500));
+    engine.set_device(None);
+    wait_until("the silent clock", || device(&engine).is_none());
+    let ran = (sent.elapsed().as_secs_f64() * f64::from(RATE)) as i64;
+    let stood = engine.state().position_samples;
+    assert!(
+        (to..to + ran).contains(&stood),
+        "stood at {stood}, sent to {to}"
+    );
+}
+
+#[test]
+fn a_device_that_stands_while_it_attaches_plays_on_after_a_pause() {
+    let fake = standing(&[("A", None, false)]);
+    let engine = playing_without(&fake, "A");
+    sleep(Duration::from_millis(1_000));
+    fake.plug_in("A", None);
+    wait_until("A", || device(&engine).as_deref() == Some("A"));
+    engine.pause(3);
+    sleep(Duration::from_millis(300));
+    let paused = engine.state().position_samples;
+    engine.play(4);
+    let played = Instant::now();
+    sleep(Duration::from_millis(700));
+    let ran = (played.elapsed().as_secs_f64() * f64::from(RATE)) as i64;
+    engine.set_device(None);
+    wait_until("the silent clock", || device(&engine).is_none());
+    let stood = engine.state().position_samples;
+    assert!(
+        stood >= paused + ran / 2,
+        "stood at {stood}, paused at {paused}, played {ran} since"
+    );
+}
+
+#[test]
+fn a_device_that_stands_at_the_end_of_the_track_does_not_start_it_again() {
+    let fake = standing(&[("A", None, false)]);
+    let engine = playing_without(&fake, "A");
+    let near_end = i64::from(RATE) * 29;
+    engine.seek(3, near_end);
+    wait_until("near the end", || {
+        engine.state().position_samples >= near_end
+    });
+    fake.plug_in("A", None);
+    let seen_a = std::cell::Cell::new(false);
+    // Its end action may stop it and go back to the top; playing there is starting it again.
+    let not_again = || {
+        let state = engine.state();
+        let at = state.position_samples;
+        assert!(
+            at >= near_end || state.status != Status::Playing,
+            "playing at {at}, after {near_end}"
+        );
+    };
+    wait_until("A, then lost again", || {
+        not_again();
+        seen_a.set(seen_a.get() || device(&engine).as_deref() == Some("A"));
+        seen_a.get() && device(&engine).is_none()
+    });
+    let until = Instant::now() + Duration::from_secs(1);
+    while Instant::now() < until {
+        not_again();
+        sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn an_ltc_slot_stays_open_when_a_standing_device_is_let_go() {
+    let fake = standing(&[("A", None, false), ("B", None, true)]);
+    let engine = playing_without(&fake, "A");
+    engine.set_ltc_slots(vec![ltc_slot("B"), None]);
+    wait_until("slot 2", || {
+        engine.status().ltc_slots[0].state == LtcSlotState::Running
+    });
+    let opened = fake.opens_of("B");
+    fake.plug_in("A", None);
+    let seen_a = std::cell::Cell::new(false);
+    plays_on_until(&engine, "A, then lost again", || {
+        seen_a.set(seen_a.get() || device(&engine).as_deref() == Some("A"));
+        seen_a.get() && device(&engine).is_none()
+    });
+    sleep(Duration::from_millis(500));
+    assert_eq!(fake.opens_of("B"), opened, "slot 2 was opened again");
 }
