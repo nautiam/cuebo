@@ -300,8 +300,6 @@ function UnderrunNotice() {
 const NOTICES = {
   noDevice: "transport.noDevice",
   deviceOpen: "transport.deviceOpen",
-  // Unused (deviceGoneKey words it); kept so NOTICES[code] covers every code.
-  deviceLost: "transport.deviceLost",
   media: "transport.media",
   cache: "transport.cache",
 } as const;
@@ -326,7 +324,9 @@ function EngineNotice({
   else if (problem?.code === "media" || problem?.code === "cache") key = NOTICES[problem.code];
   // No device and no problem is the engine still opening one (at start-up, or between losing a
   // device and saying so): only a reported problem is told.
-  else if (engine === "none" && problem) key = NOTICES[problem.code];
+  else if (engine === "none" && problem && problem.code !== "deviceLost") {
+    key = NOTICES[problem.code];
+  }
   if (!key) return null;
   // Said on the bar, not only in the tooltip: the operator needs the remedy at once.
   const text = key === NOTICES.media && problem ? mediaProblemText(problem, t) : t(key);
