@@ -1789,6 +1789,101 @@ fn follower_numbers_with_more_jitter() {
     }
 }
 
+fn micros_summary(mut times: Vec<f64>, period_us: f64) -> String {
+    let settled = times.split_off(times.len() / 4);
+    let mut sorted = settled.clone();
+    sorted.sort_by(f64::total_cmp);
+    let mean = settled.iter().sum::<f64>() / settled.len() as f64;
+    format!(
+        "mean {mean:.1} µs, p99 {:.1} µs, max {:.1} µs, {:.2} % of the callback",
+        sorted[sorted.len() * 99 / 100],
+        sorted[sorted.len() - 1],
+        mean / period_us * 100.0,
+    )
+}
+
+/// The heaviest case of plan 20: `cargo test --release -p cuebo-engine --test multidevice
+/// two_followers_of_192_khz -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn two_followers_of_192_khz_on_44_1_khz_devices_with_blocks_of_64() {
+    let source = FakeClock {
+        sample_rate: 192_000,
+        ppm: 0.0,
+        latency_ns: 40e6,
+        block: 512,
+        jitter_ns: 100e3,
+        start_ns: 0.0,
+    };
+    let owns = [3.7e6, 5.1e6].map(|start_ns| FakeClock {
+        sample_rate: 44_100,
+        ppm: 200.0,
+        latency_ns: 12e6,
+        block: 64,
+        jitter_ns: 100e3,
+        start_ns,
+    });
+    let mut pairs = owns.map(|_| {
+        follow(FollowConfig {
+            source_rate: source.sample_rate,
+            own_rate: 44_100,
+            max_block: 512,
+            ring_frames: 1 << 17,
+            delay_nanos: 0,
+            mode: FollowMode::Async,
+        })
+    });
+    let mut jitter = Lcg(21);
+    let mut block = vec![0.0f32; source.block];
+    let (mut left, mut right) = (vec![0.0f32; 64], vec![0.0f32; 64]);
+    let (mut writes, mut renders) = (Vec::new(), [Vec::new(), Vec::new()]);
+    let (mut s, mut o) = (0u64, [0u64; 2]);
+    let end = 20e9;
+    loop {
+        let at_source = source.callback_ns(s);
+        let (next, at_own) = (0..2)
+            .map(|k| (k, owns[k].callback_ns(o[k])))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .unwrap();
+        if at_source.min(at_own) > end {
+            break;
+        }
+        if at_source <= at_own {
+            let first = s * source.block as u64;
+            for (n, value) in block.iter_mut().enumerate() {
+                *value = tone((first + n as u64) as f64, source.sample_rate) as f32;
+            }
+            let heard = source.heard_ns(first as f64) + jitter.next() * source.jitter_ns;
+            let began = Instant::now();
+            for (tap, _) in &mut pairs {
+                tap.write(&block, &block, first as i64, heard as u64, 0);
+            }
+            writes.push(began.elapsed().as_secs_f64() * 1e6);
+            s += 1;
+        } else {
+            let own = &owns[next];
+            let first = o[next] * own.block as u64;
+            let reported = own.heard_ns(first as f64) + jitter.next() * own.jitter_ns;
+            let began = Instant::now();
+            pairs[next]
+                .1
+                .render(&mut left, &mut right, first as i64, reported as u64);
+            renders[next].push(began.elapsed().as_secs_f64() * 1e6);
+            o[next] += 1;
+        }
+    }
+    assert!(pairs.iter().all(|(_, follower)| follower.sounding()));
+    let source_period = source.block as f64 / f64::from(source.sample_rate) * 1e6;
+    println!(
+        "slot 1, both taps: {}",
+        micros_summary(writes, source_period)
+    );
+    for (k, times) in renders.into_iter().enumerate() {
+        let period = 64.0 / 44_100.0 * 1e6;
+        println!("follower {}: {}", k + 2, micros_summary(times, period));
+    }
+}
+
 #[test]
 #[ignore]
 fn follower_cpu_per_callback() {

@@ -616,7 +616,7 @@ fn the_ltc_device_with_a_follower_does_not_allocate() {
         })
     };
     let (mut tap, follower) = pair();
-    let mut spares: Vec<_> = (0..5).map(|_| Some(Box::new(pair().1))).collect();
+    let mut spares: Vec<_> = (0..4).map(|_| Some(Box::new(pair().1))).collect();
     let mut routes = [ChannelSource::Mute; MAX_CHANNELS];
     (routes[0], routes[1]) = (ChannelSource::Left, ChannelSource::Mono);
     assert!(control.send(LtcCommand::Routing(routes)));
@@ -633,8 +633,7 @@ fn the_ltc_device_with_a_follower_does_not_allocate() {
         match n {
             250 => assert!(control.send(LtcCommand::Music(false))),
             270 => assert!(control.send(LtcCommand::Music(true))),
-            // Five replaced into a queue of four: the last waits for room.
-            300..=304 => {
+            300..=302 => {
                 assert!(control.send(LtcCommand::Follower(spares[n as usize - 300].take())))
             }
             _ => {}
@@ -642,11 +641,12 @@ fn the_ltc_device_with_a_follower_does_not_allocate() {
         renderer.render(&mut out, at + 12_000_000);
     }
     let calls = heap_calls() - before;
-    let back: Vec<_> = std::iter::from_fn(|| control.take_returned()).collect();
     assert_eq!(calls, 0);
-    assert_eq!(back.len(), 4);
-    renderer.render(&mut out, 4_100_000_000);
-    assert!(control.take_returned().is_some(), "the one that waited");
+    // Four out fill the queue they come back by: a fifth is not sent.
+    assert!(!control.send(LtcCommand::Follower(spares[3].take())));
+    let back: Vec<_> = std::iter::from_fn(|| control.take_returned()).collect();
+    assert_eq!(back.len(), 3);
+    assert!(control.send(LtcCommand::Follower(Some(Box::new(pair().1)))));
 }
 
 #[test]

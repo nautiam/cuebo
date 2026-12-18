@@ -19,6 +19,7 @@ import { useServices } from "../services";
 import { updateSection, useSettings } from "../settings/store";
 import { askBeforeLtcChange, askBeforeSlotMusicChange } from "../show/showMode";
 import { useEngineStatus } from "../transport/engineStatus";
+import { useTransportState } from "../transport/hooks";
 import { resetLiveVolume } from "../transport/volume";
 import { IntField } from "./IntField";
 import "./settings.css";
@@ -244,6 +245,8 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
   const n = index + 2;
   const output = useSettings((state) => state.settings.audioOutput);
   const info = useEngineStatus((state) => state.status?.ltcSlots?.[index] ?? null);
+  const delayMs = useEngineStatus((state) => state.status?.outputDelayMs ?? 0);
+  const playing = useTransportState().status === "playing";
   const slot = output.ltcSlots[index] ?? DEFAULT_LTC_SLOT;
   const listed = devices.find((device) => device.name === slot.device);
   const same = info?.state === "sameAsMusic";
@@ -370,7 +373,9 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
       ) : null}
       {slot.music && info?.behind ? (
         <p className="settings-status" data-testid={`slot-${n}-behind`}>
-          {t("settings.audio.slotStatus.behind")}
+          {playing
+            ? t("settings.audio.slotStatus.behindPlaying", { n, ms: delayMs })
+            : t("settings.audio.slotStatus.behind")}
         </p>
       ) : null}
       {routing.map((source, channel) => {

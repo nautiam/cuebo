@@ -79,19 +79,30 @@ pub struct LtcControl {
     commands: HeapProd<LtcCommand>,
     returns: HeapCons<Box<Follower>>,
     stats: Arc<FollowStats>,
+    /// Sent and not handed back yet: never more than the return queue holds.
+    followers_out: usize,
 }
 
 impl LtcControl {
+    /// False when the queue is full, or a follower would have no room to come back.
     pub fn send(&mut self, command: LtcCommand) -> bool {
-        self.commands.try_push(command).is_ok()
+        let carries = matches!(command, LtcCommand::Follower(Some(_)));
+        if carries && self.followers_out >= FOLLOWER_RETURNS {
+            return false;
+        }
+        let sent = self.commands.try_push(command).is_ok();
+        self.followers_out += usize::from(sent && carries);
+        sent
     }
 
     pub fn take_returned(&mut self) -> Option<Box<Follower>> {
-        self.returns.try_pop()
+        let follower = self.returns.try_pop()?;
+        self.followers_out = self.followers_out.saturating_sub(1);
+        Some(follower)
     }
 
-    pub fn stats(&self) -> &FollowStats {
-        &self.stats
+    pub fn stats(&self) -> Arc<FollowStats> {
+        self.stats.clone()
     }
 }
 
@@ -212,6 +223,7 @@ pub fn ltc_out(map: Arc<TimeMap>, sample_rate: u32, channels: usize) -> (LtcCont
         commands,
         returns: returned,
         stats,
+        followers_out: 0,
     };
     (control, renderer)
 }
@@ -625,6 +637,23 @@ mod tests {
         assert!(control.send(LtcCommand::Follower(None)));
         renderer.render(&mut [0.0; 960], 0);
         assert_eq!(std::iter::from_fn(|| control.take_returned()).count(), 2);
+    }
+
+    #[test]
+    fn no_more_followers_go_out_than_can_come_back() {
+        let map = Arc::new(TimeMap::default());
+        let (mut control, mut renderer) = ltc_out(map, 48_000, 2);
+        for _ in 0..FOLLOWER_RETURNS {
+            assert!(control.send(LtcCommand::Follower(Some(pair().1))));
+        }
+        assert!(!control.send(LtcCommand::Follower(Some(pair().1))));
+        assert!(control.send(LtcCommand::Follower(None)));
+        renderer.render(&mut [0.0; 960], 0);
+        assert_eq!(
+            std::iter::from_fn(|| control.take_returned()).count(),
+            FOLLOWER_RETURNS
+        );
+        assert!(control.send(LtcCommand::Follower(Some(pair().1))));
     }
 
     #[test]

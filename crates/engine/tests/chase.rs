@@ -143,6 +143,8 @@ struct Late {
     streams: Mutex<Vec<Arc<Mutex<Vec<f32>>>>>,
     /// Its callbacks stop, as a device that hangs.
     stalled: Arc<AtomicBool>,
+    /// It will not open, as a device unplugged.
+    refused: AtomicBool,
 }
 
 struct Running {
@@ -176,6 +178,9 @@ impl Devices for Late {
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem> {
+        if self.refused.load(Ordering::SeqCst) {
+            return Err(Problem::DeviceOpen("unplugged".into()));
+        }
         let mut renderer = make(SR, 2);
         let health = Arc::new(Health::default());
         let stop = Arc::new(AtomicBool::new(false));
@@ -229,6 +234,7 @@ fn start_late(latency: Duration, loader: Loader) -> (Engine, Events, Arc<Late>) 
         latency,
         streams: Mutex::default(),
         stalled: Arc::default(),
+        refused: AtomicBool::new(false),
     });
     let devices: Arc<dyn Devices> = late.clone();
     let engine = Engine::start_with_devices(
@@ -300,6 +306,34 @@ fn a_delay_applied_by_a_device_change_keeps_the_chase_locked() {
     engine.set_output_delay(Duration::from_millis(300));
     sleep(Duration::from_millis(50));
     engine.set_device(Some("late"));
+    stays_locked(&engine, &sender, &events);
+}
+
+#[test]
+fn a_new_link_does_not_move_the_chase_lead() {
+    let (engine, events, late) = start_late(Duration::from_millis(40), silence());
+    engine.set_output_delay(Duration::from_millis(300));
+    wait_until("the delay applied", 3.0, || {
+        engine.status().output_delay_ms == 300
+    });
+    late.refused.store(true, Ordering::SeqCst);
+    engine.set_device(Some("late"));
+    wait_until("on the silent clock", 3.0, || {
+        engine.status().device.is_none()
+    });
+    late.refused.store(false, Ordering::SeqCst);
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    // The chase opens the device again before it plays: a new link, the same delay.
+    let until = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < until {
+        assert_eq!(engine.status().output_delay_ms, 300);
+        sleep(Duration::from_millis(1));
+    }
+    assert!(
+        engine.status().device.is_some(),
+        "the device never came back"
+    );
     stays_locked(&engine, &sender, &events);
 }
 

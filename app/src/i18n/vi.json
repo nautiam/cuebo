@@ -382,7 +382,8 @@
         "failed": "Không mở được thiết bị · Cuebo thử lại mỗi giây",
         "none": "Không có thiết bị",
         "same": "Cùng thiết bị với khe 1: đặt LTC trên các kênh của nó",
-        "behind": "Nhạc bị tắt tiếng: thiết bị này không theo kịp khe 1 · LTC vẫn chạy"
+        "behind": "Nhạc bị tắt tiếng: thiết bị này không theo kịp khe 1 · LTC vẫn chạy",
+        "behindPlaying": "Nhạc khe {{n}} chờ lần dừng kế (độ trễ chung đang là {{ms}} ms) · LTC vẫn chạy"
       },
       "sources": {
         "mute": "Tắt",

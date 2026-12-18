@@ -426,6 +426,7 @@ pub struct StatusPayload {
     pub underruns: u64,
     pub preparing: Option<PreparingPayload>,
     pub aux: [AuxPayload; 2],
+    pub output_delay_ms: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -481,6 +482,7 @@ pub struct LtcSlotPayload {
     pub state: &'static str,
     pub device: Option<DevicePayload>,
     pub last_channels: Option<u16>,
+    pub behind: bool,
 }
 
 const LTC_SLOTS: usize = 2;
@@ -697,6 +699,7 @@ fn ltc_slot_payload(slot: &LtcSlotStatus) -> LtcSlotPayload {
         },
         device: slot.device.as_ref().map(device_payload),
         last_channels: slot.last_channels,
+        behind: slot.behind,
     }
 }
 
@@ -731,6 +734,7 @@ pub fn status_payload(status: &EngineStatus) -> StatusPayload {
             AuxPayload::from(&status.aux[0]),
             AuxPayload::from(&status.aux[1]),
         ],
+        output_delay_ms: status.output_delay_ms,
     }
 }
 
@@ -816,7 +820,7 @@ fn routing_for(
     }
 }
 
-/// Without music a slot gets only its LTC routes; the engine mutes the rest either way for now.
+/// Without music a slot gets only its LTC routes.
 fn ltc_slots_of(settings: &Settings) -> Vec<Option<LtcSlot>> {
     let output = &settings.audio_output;
     output
@@ -1395,6 +1399,7 @@ fn stopped_status() -> &'static EngineStatus {
         preparing: None,
         osc: Vec::new(),
         aux: Default::default(),
+        output_delay_ms: 0,
     })
 }
 
@@ -1815,6 +1820,7 @@ mod tests {
                 preparing: None,
                 osc: Vec::new(),
                 aux: Default::default(),
+                output_delay_ms: 0,
             })
         }
         fn set_device(&self, _: Option<&str>) {
@@ -2598,6 +2604,7 @@ mod tests {
             preparing: None,
             osc: Vec::new(),
             aux: Default::default(),
+            output_delay_ms: 0,
         };
         let value = serde_json::to_value(status_payload(&status)).unwrap();
         assert_eq!(value["device"], json!(null));
@@ -2662,6 +2669,7 @@ mod tests {
                 preparing: None,
                 osc: Vec::new(),
                 aux: Default::default(),
+                output_delay_ms: 0,
             };
             let problem = status_payload(&status).problem.unwrap();
             (problem.code, problem.message)
@@ -3098,6 +3106,41 @@ mod tests {
     }
 
     #[test]
+    fn turning_a_slots_music_on_sends_the_slots_again() {
+        let (host, fake) = host();
+        fake.open("Speakers", 2);
+        let mut settings = Settings::default();
+        settings.audio_output.ltc_slots[0] = ltc_slot("Desk", 0);
+        apply(&host, None, &settings);
+        let start = fake.calls().len();
+        let mut with_music = settings.clone();
+        with_music.audio_output.ltc_slots[0].music = true;
+        apply(&host, Some(&settings), &with_music);
+        assert_eq!(fake.calls()[start..], ["set_ltc_slots"]);
+        assert!(lock(&fake.ltc_slots).last().unwrap()[0]
+            .as_ref()
+            .is_some_and(|slot| slot.music));
+    }
+
+    #[test]
+    fn the_status_says_how_late_every_output_plays_and_which_slot_is_behind() {
+        let status = EngineStatus {
+            output_delay_ms: 42,
+            ltc_slots: vec![LtcSlotStatus {
+                state: LtcSlotState::Running,
+                behind: true,
+                ..LtcSlotStatus::default()
+            }],
+            ..stopped_status().clone()
+        };
+        let value = serde_json::to_value(status_payload(&status)).unwrap();
+        assert_eq!(value["outputDelayMs"], json!(42));
+        assert_eq!(value["ltcSlots"][0]["state"], json!("running"));
+        assert_eq!(value["ltcSlots"][0]["behind"], json!(true));
+        assert_eq!(value["ltcSlots"][1]["behind"], json!(false));
+    }
+
+    #[test]
     fn the_status_lists_two_slots_in_the_windows_names() {
         let device = OpenDevice {
             name: "Desk".into(),
@@ -3109,6 +3152,7 @@ mod tests {
                 state: LtcSlotState::Running,
                 device: Some(device),
                 last_channels: Some(4),
+                behind: false,
             }],
             ..stopped_status().clone()
         };
@@ -3119,9 +3163,10 @@ mod tests {
                 {
                     "state": "running",
                     "device": { "name": "Desk", "channels": 4, "sampleRate": 48_000 },
-                    "lastChannels": 4
+                    "lastChannels": 4,
+                    "behind": false
                 },
-                { "state": "off", "device": null, "lastChannels": null }
+                { "state": "off", "device": null, "lastChannels": null, "behind": false }
             ])
         );
         for (state, name) in [

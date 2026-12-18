@@ -292,6 +292,40 @@ test("the added delay and a slot that cannot keep up show only when the engine s
   expect(dialog.queryByTestId("slot-3-behind")).toBeNull();
 });
 
+test("while playing, a slot that is behind waits for the next stop", async () => {
+  const music = { enabled: true, device: "Focusrite 2i2", music: true };
+  const { dialog, engine, services } = await openAudio([music]);
+  const behind: LtcSlotStatus = {
+    state: "running",
+    device: FOCUSRITE,
+    lastChannels: 2,
+    behind: true,
+  };
+  act(() => {
+    engine.setStatus({ ...RUNNING, outputDelayMs: 42, ltcSlots: [behind, OFF] });
+    services.transport.load({
+      id: "a",
+      sampleRate: 48000,
+      frames: 480000,
+      preRollSamples: 0,
+      mediaPath: null,
+      frameRate: "25",
+      offsetFrames: 0,
+      ltcChannels: [],
+      mainGainDb: 0,
+      aux: [null, null],
+    });
+    services.transport.play();
+  });
+  expect(dialog.getByTestId("slot-2-behind").textContent).toBe(
+    "Slot 2's music waits for the next stop (shared delay now 42 ms) · the LTC still plays",
+  );
+  act(() => services.transport.pause());
+  expect(dialog.getByTestId("slot-2-behind").textContent).toBe(
+    "The music is silent: this device cannot keep up with slot 1 · the LTC still plays",
+  );
+});
+
 test("the delay is held between -250 and 250 and saved on release", async () => {
   const { dialog, user } = await openAudio([{ enabled: true, device: "Focusrite 2i2" }]);
   const delay = dialog.getByRole("textbox", { name: "Slot 2 delay (ms)" });

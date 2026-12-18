@@ -1,6 +1,6 @@
 //! Slot 1's music played on another device. Slot 1's callback copies what it plays into a ring,
 //! with its sample count and when it is heard, and the other device's callback resamples it to
-//! its own clock. Not yet called by the engine.
+//! its own clock.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -746,10 +746,6 @@ fn steer(lock: &mut Lock, error: f64, frames: usize, own_rate: f64, nominal: f64
 pub(crate) type Drained = (Vec<(i64, usize, u64)>, Vec<[f32; 2]>);
 
 /// What a music slot asks of slot 1's output delay.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "planned from the slots' settings next")
-)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Need {
     Off,
@@ -759,10 +755,6 @@ pub(crate) enum Need {
     Frames(f64),
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "planned from the slots' settings next")
-)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct DelayPlan {
     pub frames: usize,
@@ -771,10 +763,6 @@ pub(crate) struct DelayPlan {
 
 /// The delay for the slots that fit under `max`; the others are behind. Stopped, it moves
 /// either way past `hysteresis`; in a drained pause it only rises.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "planned from the slots' settings next")
-)]
 pub(crate) fn plan_output_delay(
     current: usize,
     needs: &[Need; MAX_TAPS],
@@ -816,10 +804,6 @@ pub(crate) fn plan_output_delay(
 }
 
 /// A slot's need from the latencies its devices report, in slot 1's frames at `rate`.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "planned from the slots' settings next")
-)]
 pub(crate) fn first_need(
     latency_1: u64,
     latency_k: u64,

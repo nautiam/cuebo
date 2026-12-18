@@ -382,7 +382,8 @@
         "failed": "Could not open the device · Cuebo tries again every second",
         "none": "No device",
         "same": "Same device as slot 1: set LTC on its channels",
-        "behind": "The music is silent: this device cannot keep up with slot 1 · the LTC still plays"
+        "behind": "The music is silent: this device cannot keep up with slot 1 · the LTC still plays",
+        "behindPlaying": "Slot {{n}}'s music waits for the next stop (shared delay now {{ms}} ms) · the LTC still plays"
       },
       "sources": {
         "mute": "Mute",
