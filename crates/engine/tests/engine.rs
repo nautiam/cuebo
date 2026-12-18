@@ -399,6 +399,32 @@ fn new_timing_for_a_file_of_another_rate_still_does_not_play() {
 }
 
 #[test]
+fn a_next_track_of_another_rate_is_told_once_it_is_reached() {
+    let loader: Loader = Arc::new(|path: &Path, _: &[u16], rate, _: &AtomicBool| {
+        let file_rate = if path == Path::new("b.wav") {
+            44_100
+        } else {
+            48_000
+        };
+        Ok(fake(rate, file_rate, 1.0))
+    });
+    let (engine, _) = start(Some(loader));
+    engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 0.3)));
+    engine.set_next(
+        Some(spec("b", Some("b.wav".into()), 48_000, 1.0)),
+        EndAction::PlayNext,
+    );
+    engine.play(2);
+    let state = wait_for(&engine, |state| state.track_id.as_deref() == Some("b"));
+    assert_eq!(state.track_id.as_deref(), Some("b"));
+    let until = Instant::now() + Duration::from_secs(2);
+    while engine.status().problem.is_none() && Instant::now() < until {
+        sleep(Duration::from_millis(5));
+    }
+    assert!(matches!(engine.status().problem, Some(Problem::Media(_))));
+}
+
+#[test]
 fn a_play_waiting_for_music_that_fails_is_answered_stopped() {
     let broken = |_: u32| Err(MediaError::Decode("broken".into()));
     let other_rate = |rate: u32| Ok(fake(rate, 44_100, 1.0));
