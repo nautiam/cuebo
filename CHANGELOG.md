@@ -751,6 +751,14 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   (the disk plugged back in, the file chosen again), the old notice goes.
 - Pressing Play while a track is loading and then having timecode in stop chasing before the
   track is ready no longer leaves Play hanging: it is answered.
+- A track whose music has a sample rate Cuebo cannot use stays silent and keeps its notice
+  when its offset or frame rate is changed; before, Play then played the music at the wrong
+  rate, too high and too fast. And Play pressed just after changing track, while the new
+  track is loading, now waits for that track: a problem of the track before no longer ends
+  the wait early.
+- When the next track has sound in Media 2 or Media 3 and is changed at the very moment the
+  current track hands over to it, the music goes on. Before, all sound, the main music too,
+  could stop while the bottom bar still said it was playing.
 
 ### Security
 
