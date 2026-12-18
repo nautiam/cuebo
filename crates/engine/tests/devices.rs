@@ -965,3 +965,104 @@ fn a_later_decode_that_works_clears_the_media_problem() {
     assert_eq!(status.problem, None, "an old media problem stays");
     assert_eq!(status.media_problem, None);
 }
+
+#[test]
+fn a_slow_decode_at_another_rate_on_the_return_does_not_stop() {
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::<Mutex<Vec<u32>>>::default());
+    let fast = loader_of(rates.clone(), 10);
+    let counted = rates.clone();
+    // The decode at the device's rate on the return takes as long as a long file's.
+    let slow: Loader = Arc::new(
+        move |path: &Path, channels: &[u16], rate: u32, stop: &AtomicBool| {
+            if counted.lock().unwrap().len() >= 2 {
+                sleep(Duration::from_millis(400));
+            }
+            fast(path, channels, rate, stop)
+        },
+    );
+    let devices: Arc<dyn Devices> = fake.clone();
+    let engine = Engine::start_with_devices(slow, devices, StreamConfig::in_memory_only(), |_| {});
+    engine.set_device(None);
+    engine.load(1, Some(long_spec()));
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    sleep(Duration::from_millis(500));
+    lose(&engine, &fake);
+    sleep(Duration::from_millis(500));
+    fake.unplugged.store(false, Ordering::SeqCst);
+    plays_on_for(&engine, Duration::from_millis(2_000));
+    assert!(engine.status().device.is_some(), "not back");
+    assert_eq!(*rates.lock().unwrap(), [RATE, 48_000, RATE]);
+}
+
+/// The playhead plays on and follows the clock for `long`, never standing 50 ms.
+fn plays_on_for(engine: &Engine, long: Duration) {
+    let at = Instant::now();
+    let before = seconds_in(engine);
+    let (mut last, mut changed) = (engine.state().position_samples, at);
+    let mut longest = Duration::ZERO;
+    while at.elapsed() < long {
+        let state = engine.state();
+        assert_eq!(state.status, Status::Playing, "stopped");
+        assert!(state.position_samples >= last, "went back");
+        if state.position_samples != last {
+            longest = longest.max(changed.elapsed());
+            (last, changed) = (state.position_samples, Instant::now());
+        }
+        sleep(Duration::from_millis(2));
+    }
+    assert!(longest < Duration::from_millis(50), "stood {longest:?}");
+    let moved = seconds_in(engine) - before;
+    let elapsed = at.elapsed().as_secs_f64();
+    assert!(
+        (moved - elapsed).abs() < 0.1,
+        "moved {moved:.3} s in {elapsed:.3} s"
+    );
+}
+
+#[test]
+fn a_long_track_at_another_rate_comes_in_without_stopping() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("long.wav");
+    let wav = hound::WavSpec {
+        channels: 2,
+        sample_rate: 48_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut writer = hound::WavWriter::create(&path, wav).unwrap();
+    for i in 0..30 * 48_000 * 2 {
+        writer.write_sample((i % 20_000) as i16).unwrap();
+    }
+    writer.finalize().unwrap();
+    // Over a second plays from a cache, made again at the device's rate when it comes.
+    let config = StreamConfig {
+        in_memory_max_seconds: 1.0,
+        ..StreamConfig::new(dir.path().join("cache"))
+    };
+    let fake = Arc::new(Fake::default());
+    fake.unplugged.store(true, Ordering::SeqCst);
+    let devices: Arc<dyn Devices> = fake.clone();
+    let engine =
+        Engine::start_with_devices(Arc::new(cuebo_engine::load_media), devices, config, |_| {});
+    engine.set_device(None);
+    engine.load(
+        1,
+        Some(TrackSpec {
+            media: Some(path),
+            frames: 30 * 48_000,
+            ..spec()
+        }),
+    );
+    engine.play(2);
+    let until = Instant::now() + Duration::from_secs(20);
+    while seconds_in(&engine) < 1.0 {
+        assert!(Instant::now() < until, "never played in silence");
+        sleep(Duration::from_millis(5));
+    }
+    assert!(engine.status().device.is_none());
+    fake.unplugged.store(false, Ordering::SeqCst);
+    plays_on_for(&engine, Duration::from_millis(3_000));
+    let device = engine.status().device.map(|device| device.sample_rate);
+    assert_eq!(device, Some(RATE), "not on the device");
+}
