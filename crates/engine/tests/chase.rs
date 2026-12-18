@@ -768,6 +768,14 @@ fn seeks_over(events: &Events, after: Instant, seconds: f64) -> usize {
 }
 
 fn seek_times(events: &Events, after: Instant, seconds: f64) -> Vec<Instant> {
+    seek_jumps(events, after, seconds)
+        .into_iter()
+        .map(|(at, _)| at)
+        .collect()
+}
+
+/// When each seek was told, and how far it moved the transport past where it went on to.
+fn seek_jumps(events: &Events, after: Instant, seconds: f64) -> Vec<(Instant, f64)> {
     let playing: Vec<(Instant, i64, Option<f64>)> = events
         .lock()
         .unwrap()
@@ -781,15 +789,15 @@ fn seek_times(events: &Events, after: Instant, seconds: f64) -> Vec<Instant> {
         .collect();
     playing
         .windows(2)
-        .filter(|pair| {
+        .filter_map(|pair| {
             // By when each was heard: a report held back is told late, not seeked.
             let elapsed = match (pair[0].2, pair[1].2) {
                 (Some(before), Some(after)) => (after - before) / 1000.0,
                 _ => (pair[1].0 - pair[0].0).as_secs_f64(),
             } * f64::from(SR);
-            ((pair[1].1 - pair[0].1) as f64 - elapsed).abs() > f64::from(SR) * seconds
+            let jump = (pair[1].1 - pair[0].1) as f64 - elapsed;
+            (jump.abs() > f64::from(SR) * seconds).then_some((pair[1].0, jump / f64::from(SR)))
         })
-        .map(|pair| pair[1].0)
         .collect()
 }
 
@@ -848,11 +856,13 @@ fn drift_is_resynced_only_past_two_frames() {
     chase(&engine, &sender, ChaseMode::Chase);
     wait_status(&engine, Status::Playing);
     let from = Instant::now();
-    // Each resync waits on timers a loaded runner stretches: spaced, not counted in a window.
-    wait_until("two resyncs", 15.0, || seeks(&events, from) >= 2);
-    let at = seek_times(&events, from, 0.05);
-    let apart = (at[1] - at[0]).as_secs_f64();
-    assert!(apart > 2.2, "resynced {apart} s apart");
+    // What each resync corrects, not when: a held thread lets the drift grow, never shrink. The
+    // first seek may be the one that learns the lead.
+    wait_until("three seeks", 20.0, || seeks(&events, from) >= 3);
+    for (_, jump) in &seek_jumps(&events, from, 0.05)[1..3] {
+        let frames = jump * 25.0;
+        assert!(frames.abs() > 2.0, "resynced {frames} frames off");
+    }
     assert!(lag(&engine, &sender).abs() < 3.0);
 
     let (engine, events) = start();
