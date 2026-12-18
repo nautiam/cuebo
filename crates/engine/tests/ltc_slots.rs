@@ -708,3 +708,24 @@ fn a_slot_freed_while_on_the_silent_clock_opens_again() {
             && status.device.map(|open| open.name).as_deref() == Some("ltc a")
     });
 }
+
+#[test]
+fn a_slot_set_before_the_track_is_decoded_plays_its_ltc() {
+    let fake = Fake::new();
+    let started = Instant::now();
+    let engine = Engine::start_with_devices(
+        loader(),
+        fake.clone(),
+        StreamConfig::in_memory_only(),
+        |_| {},
+    );
+    engine.set_device(Some("music"));
+    engine.set_routing(&[ChannelSource::Mute, ChannelSource::Ltc]);
+    engine.set_ltc_slots(vec![slot("ltc a")]);
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    let from = now_ns(started) + 0.5e9;
+    sleep(Duration::from_secs(3));
+    assert_same_frames(&fake, "music", "ltc a", from, "set before the load");
+}
