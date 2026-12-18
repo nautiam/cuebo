@@ -456,8 +456,8 @@ mới chờ tới lần im sau.
 **Khi một khe không theo kịp.** Khi đang phát, nếu khe 2 hay 3 còn dư
 dưới 3 ms nhạc suốt nửa giây, bị hụt một đoạn, hay phải bắt đầu lại ba lần trong một giây,
 nhạc của khe đó fade ra và LTC của nó vẫn chạy; một lần hụt ngắn thì chưa đủ. Dưới khe, đang
-bật **Phát nhạc**, có một dòng ghi *Nhạc khe n chờ lần dừng kế (độ trễ chung đang là N ms) ·
-LTC vẫn chạy* khi nhạc đang phát, và *Nhạc bị tắt tiếng: thiết bị này không theo kịp khe 1 ·
+bật **Phát nhạc**, có một dòng ghi *Nhạc khe n tắt tiếng cho tới khi độ trễ chung (đang là
+N ms) đủ cho thiết bị này, sớm nhất là ở lần dừng kế · LTC vẫn chạy* khi nhạc đang phát, và *Nhạc bị tắt tiếng: thiết bị này không theo kịp khe 1 ·
 LTC vẫn chạy* khi nhạc không phát. Nhạc không tự vào lại khi đang phát: tới lần im kế Cuebo tăng D cho khe vừa, và nhạc vào
 lại ở lần Phát kế. Khe cần hơn 500 ms thì vẫn im, còn khe kia vẫn phát. Khe 1 không bị ảnh
 hưởng.
@@ -470,7 +470,9 @@ lần rồi bấm Phát lại.
 **Bật nhạc khi đang phát.** Khe được bật **Phát nhạc**, hay được mở, khi
 nhạc đang phát thì bắt đầu im và chờ. Nếu D đang có đủ chỗ cho nó suốt một giây, nhạc của nó
 fade vào, khoảng một giây sau; sau 3 giây mà chưa vào thì nó im tới lần dừng kế, như trên.
-Tắt **Phát nhạc** khi đang phát thì nhạc của khe đó fade ra.
+Trong lúc chờ, dòng dưới khe ghi *Nhạc khe n vào sau khoảng một giây, hoặc ở lần dừng kế nếu
+thiết bị này cần độ trễ lớn hơn · LTC vẫn chạy*. Tắt **Phát nhạc** khi đang phát thì nhạc của
+khe đó fade ra.
 
 **Timestamp bị rung.** Cuebo bám khe 1 theo thời điểm các thiết bị ghi cho
 mỗi bộ đệm. Khi các thời điểm đó rung ±1 ms, như trên WASAPI và với vài driver USB, nhạc của
@@ -487,7 +489,7 @@ Dòng dưới mỗi khe cho biết khe đang làm gì:
 |---|---|---|
 | *Không có thiết bị* | Khe chưa chọn thiết bị. | Chọn một thiết bị ở **Thiết bị khe n**. |
 | *Đã kết nối · N kênh ra* | Thiết bị đang mở và phát LTC ở các kênh **LTC**, và phát nhạc ở các kênh nhạc khi **Phát nhạc** bật. | Không cần làm gì. |
-| *Nhạc khe n chờ lần dừng kế (độ trễ chung đang là N ms) · LTC vẫn chạy* | **Phát nhạc** đang bật, nhưng khe không còn đủ nhạc dư khi đang phát. Khe im tới khi transport dừng; lúc đó Cuebo tăng độ trễ chung của mọi đầu ra, và nhạc vào lại ở lần Phát kế. | Dừng khi bài cho phép, rồi bấm Phát lại. |
+| *Nhạc khe n tắt tiếng cho tới khi độ trễ chung (đang là N ms) đủ cho thiết bị này, sớm nhất là ở lần dừng kế · LTC vẫn chạy* | **Phát nhạc** đang bật, nhưng khe không còn đủ nhạc dư khi đang phát. Khe im tới khi transport dừng; lúc đó Cuebo tăng độ trễ chung của mọi đầu ra, và nhạc vào lại ở lần Phát kế. | Dừng khi bài cho phép, rồi bấm Phát lại. |
 | *Nhạc bị tắt tiếng: thiết bị này không theo kịp khe 1 · LTC vẫn chạy* | Như trên, khi nhạc không phát. Dòng này còn lại sau lần dừng khi khe cần hơn 500 ms. | Chọn thiết bị nhanh hơn cho khe, hoặc xem lại **Độ trễ khe n (ms)**. |
 | *Chưa kết nối · lần cuối thấy với N kênh* | Thiết bị đã chạy rồi biến mất. Cuebo tìm tên nó mỗi giây và mở nó khi nó trở lại. Các kênh bạn đặt vẫn được giữ. | Cắm lại thiết bị, hoặc tự chọn thiết bị khác. Cuebo không bao giờ tự chọn thiết bị khác thay bạn. |
 | *Chưa kết nối* | Như trên, nhưng không có số kênh để hiện. | Như trên. |
