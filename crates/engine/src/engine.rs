@@ -1399,7 +1399,7 @@ enum Message {
     CloseTimecodeIn(Sender<()>),
     StopChasing,
     Loop(Option<LoopRange>),
-    SlotMix(String, [SlotMix; 3]),
+    SlotMix(String, [SlotMix; 3], u64),
     OutputDelay(u64),
     Tracks(Vec<TrackSpec>),
     LtcSlots(Vec<Option<LtcSlot>>),
@@ -1444,6 +1444,8 @@ struct Public {
     troubled: AtomicU64,
     /// Seeks sent: one that waits gives up once a newer one is queued.
     seeks: AtomicU64,
+    /// The same for slot mixes, which come one after another while an offset is dragged.
+    slot_mixes: AtomicU64,
     /// Slot 1's core's taps, as the control thread last saw them.
     live_taps: AtomicU64,
 }
@@ -1574,7 +1576,8 @@ impl Engine {
     /// Volumes and offsets of the three slots of the track `track_id`, the main one first,
     /// if it is the current one; the music goes on.
     pub fn set_slot_mix(&self, track_id: &str, mix: [SlotMix; 3]) {
-        self.send(Message::SlotMix(track_id.into(), mix));
+        let number = self.public.slot_mixes.fetch_add(1, Ordering::Relaxed) + 1;
+        self.send(Message::SlotMix(track_id.into(), mix, number));
     }
 
     /// Slot 1 played this much later; it takes effect once nothing is sounding. Kept until
@@ -1819,6 +1822,7 @@ impl Public {
             trouble: Mutex::default(),
             troubled: AtomicU64::new(0),
             seeks: AtomicU64::new(0),
+            slot_mixes: AtomicU64::new(0),
             live_taps: AtomicU64::new(0),
         }
     }
@@ -2859,7 +2863,7 @@ impl Control {
                     self.send_loop(true);
                 }
             }
-            Message::SlotMix(track_id, mix) => self.set_slot_mix(&track_id, mix),
+            Message::SlotMix(track_id, mix, number) => self.set_slot_mix(&track_id, mix, number),
             Message::OutputDelay(nanos) => {
                 self.output_delay_nanos = nanos.min(u64::from(MAX_OUTPUT_DELAY_MS) * 1_000_000);
                 self.manual_delay = true;
@@ -3969,10 +3973,14 @@ impl Control {
     }
 
     fn wait_for_refs(&self, targets: &[(&BlockStream, i64)]) -> bool {
+        self.wait_for_refs_or(targets, || false)
+    }
+
+    fn wait_for_refs_or(&self, targets: &[(&BlockStream, i64)], newer: impl Fn() -> bool) -> bool {
         if self.driver == Driver::Chase {
             return false;
         }
-        wait_for_all_blocks(targets, || self.newer_seek_queued())
+        wait_for_all_blocks(targets, || self.newer_seek_queued() || newer())
     }
 
     fn newer_seek_queued(&self) -> bool {
@@ -4298,7 +4306,8 @@ impl Control {
     }
 
     /// `mix` in samples of the track; kept in the spec, so a load of its music later has it.
-    fn set_slot_mix(&mut self, track_id: &str, mix: [SlotMix; 3]) {
+    fn set_slot_mix(&mut self, track_id: &str, mix: [SlotMix; 3], number: u64) {
+        let before = self.aux_streams();
         let Some(spec) = self.spec.as_mut().filter(|spec| spec.id == track_id) else {
             return;
         };
@@ -4309,6 +4318,25 @@ impl Control {
             }
         }
         let mix = engine_mix(spec, self.engine_rate);
+        // A slot moved far plays where nothing was read ahead: its blocks there come first.
+        let applied = self.link.shared.read();
+        let position = applied.snapshot.position;
+        let moved: Vec<(Arc<BlockStream>, i64)> = before
+            .into_iter()
+            .zip(self.aux_streams())
+            .filter(|((_, old), (_, new))| applied.loads == self.current && old != new)
+            .map(|(_, (stream, offset))| (stream, position - offset))
+            .collect();
+        for (stream, at) in &moved {
+            stream.pin(Some(*at));
+        }
+        let targets: Vec<(&BlockStream, i64)> = moved
+            .iter()
+            .map(|(stream, at)| (stream.as_ref(), *at))
+            .collect();
+        self.wait_for_refs_or(&targets, || {
+            self.public.slot_mixes.load(Ordering::Relaxed) > number
+        });
         let loads = self.current;
         self.send(Command::SlotMix { loads, mix });
         self.aux_loop();

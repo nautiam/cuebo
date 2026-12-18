@@ -64,6 +64,10 @@ The tolerances are the ones in the design (section 6 of the
   waveform and press Play.
   Expected: on pause the receiver stops at the last frame shown in Cuebo. After the jump it
   locks again at the new position without showing a wrong frame on the way.
+- [ ] **Pause while the sound breaks up.** On an interface set to its smallest buffer, with
+  LTC, MTC and Art-Net received, load the computer until the music breaks up, and pause
+  during a break.
+  Expected: no receiver steps back a frame on pause; each stops at the frame shown in Cuebo.
 
 ## LTC in a file
 
