@@ -836,7 +836,10 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   the offset on and on no longer slows down Pause or Seek.
 - On a busy computer, when the sound is held up, pressing Pause at that moment no longer
   makes LTC, MTC or Art-Net send a frame behind one already sent: the timecode out never
-  runs ahead of the sound already played.
+  runs ahead of the sound already played. This now holds also on a device that renders the
+  sound in uneven bursts, as some do on macOS, where the timecode could still step back a
+  frame while playing: Cuebo learns how far ahead that device renders and never sends
+  past it.
 - When the device of slot 2 or 3 is lost while the slot plays music, the bottom bar says
   *Slot n device disconnected: its music and LTC stopped*; before, it said only *LTC device
   disconnected*. A slot with LTC only still says *LTC device disconnected*.
