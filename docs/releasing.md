@@ -98,10 +98,17 @@ These are done once, before `0.1.0` is published:
   section 12). Search the trademark registers where Cuebo will be offered (for example
   WIPO Global Brand Database, USPTO, EUIPO) for music, lighting and show-control
   software, and look for software of the same name.
-- **Run `tc-probe` on real Windows and macOS machines** (design, section 9, phase 0),
-  as described in `docs/tc-probe.md`. It confirms that the audio output opens the
-  channels asked for and stays glitch-free, which the app relies on.
 - **Signing.** The project owner decided on 2026-12-17 that the first release goes out
   unsigned, with the note of step 7. Signing it later needs a code-signing certificate for
   Windows, and an Apple Developer ID with notarization for macOS. Both are for the project
   owner to get.
+
+## After 0.1.0
+
+`0.1.0` is a pre-release and does not wait for these; they are run with the
+[hardware checklist](hardware-checklist.md), before the release is marked as no longer a
+pre-release:
+
+- **Run `tc-probe` on real Windows and macOS machines** (design, section 9, phase 0),
+  as described in `docs/tc-probe.md`. It confirms that the audio output opens the
+  channels asked for and stays glitch-free, which the app relies on.
