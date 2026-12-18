@@ -812,6 +812,28 @@ Only on macOS.
   Expected: **Tools › Enable Note Overlay** and **Tools › Media Line-Up** are ticked exactly
   while each is on, whichever way it changed, and the overlay is ticked again after the
   restart. With Settings open nothing changes, and neither tick moves.
+- [ ] **Undo, redo and select all, away from a text field.** Move a cue, press Cmd+Z, then
+  Cmd+Shift+Z, then Cmd+A.
+  Expected: the cue goes back, then forward again, then every cue is selected; no beep. If
+  the text undo of **Edit › Undo** or **Edit › Select All** runs instead, the menu takes
+  these keys before the page, and those items have to be sent to the page.
+- [ ] **The same keys in a text field.** In a track name and in an OSC cell, type a few
+  words, then press Cmd+Z, Cmd+Shift+Z and Cmd+A.
+  Expected: the typing is undone and done again, and all the text of the field is selected;
+  the cues do not change.
+- [ ] **Copy, cut and paste cues.** With no text selected, select two cues and open the
+  **Edit** menu; then press Cmd+C, select another track and press Cmd+V; then Cmd+X on a cue.
+  Lock the cue's type and open **Edit** again. Do it again in a text field, with some of its
+  text selected.
+  Expected: **Copy** is on while cues are selected, **Cut** while one of them is not locked,
+  and **Paste** while a track is selected. The cues are copied, pasted at the playhead of the
+  other track, and cut. In the field the text is copied, cut and pasted, not the cues.
+- [ ] **Cmd+Option+L and Cmd+Option+P,** away from a text field and while typing in a cell.
+  Expected: **Label cues when they are created** and **Pause while labelling** turn on and off
+  once per press; the Finder does not open the Downloads folder.
+- [ ] **Cmd+Option+← and Cmd+Option+→** with cues selected, then in a text field.
+  Expected: away from a field the cues move by the large step; in a field the cues do not
+  move.
 
 ## Keyboard only
 
