@@ -1,9 +1,9 @@
 import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { expect, test } from "vitest";
-import { type Services, ServicesProvider } from "../services";
 import en from "../i18n/en.json";
 import vi from "../i18n/vi.json";
+import { type Services, ServicesProvider } from "../services";
 import { deviceGoneKey, useDeviceGoneKey } from "./deviceGone";
 import type { Transport, TransportState } from "./port";
 
@@ -63,6 +63,6 @@ test("the stopped wording waits for the device in both languages, it does not as
     "Audio device disconnected: press Play once it is back",
   );
   expect(vi.transport.deviceGoneStopped).toBe(
-    "Thiết bị âm thanh đã ngắt: bấm Phát khi thiết bị về lại",
+    "Thiết bị âm thanh đã ngắt: bấm Phát khi thiết bị trở lại",
   );
 });
