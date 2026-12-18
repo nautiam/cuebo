@@ -57,7 +57,7 @@ Việc sắp làm nằm ở [lộ trình](docs/roadmap.md) (tiếng Anh).
    | Windows, 64-bit | `Cuebo_<version>_x64-setup.exe` hoặc `Cuebo_<version>_x64_en-US.msi` |
    | macOS, chip Apple | `Cuebo_<version>_aarch64.dmg` |
    | macOS, chip Intel | `Cuebo_<version>_x64.dmg` |
-   | Linux, 64-bit | `Cuebo_<version>_amd64.deb`, `Cuebo-<version>-1.x86_64.rpm` hoặc `Cuebo_<version>_amd64.AppImage` |
+   | Linux, 64-bit | `Cuebo_<version>_amd64.deb` hoặc `Cuebo-<version>-1.x86_64.rpm` |
 
    Kiểm file với `SHA256SUMS.txt` của cùng bản phát hành (`sha256sum`, trên macOS là
    `shasum -a 256`, trong PowerShell là `Get-FileHash`).
@@ -92,8 +92,7 @@ Việc sắp làm nằm ở [lộ trình](docs/roadmap.md) (tiếng Anh).
      xattr -d com.apple.quarantine /Applications/Cuebo.app
      ```
 
-   - Linux: cài file `.deb` (`sudo apt install ./<file>.deb`) hoặc `.rpm`, hoặc `chmod +x`
-     file AppImage rồi chạy.
+   - Linux: cài file `.deb` (`sudo apt install ./<file>.deb`) hoặc `.rpm`.
 
 3. **Tạo một dự án.** Chọn *Dự án mới*, thả vài file nhạc vào cửa sổ (wav, mp3, flac,
    m4a, aac, ogg), rồi lưu. Phần còn lại có trong

@@ -127,6 +127,8 @@ Left for after 0.1.0:
   asking first about unsaved changes, as **Open…** does. A second double click while Cuebo
   runs should open the file in the window already open, not in a second Cuebo. That needs a
   new crate (`tauri-plugin-single-instance`), so it waits for the project owner's go-ahead.
+- **AppImage or Flatpak for other Linux distributions**, with the source of the bundled LGPL
+  libraries attached.
 
 ## Not planned
 

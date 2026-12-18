@@ -26,7 +26,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["deb", "rpm", "nsis", "msi", "app", "dmg"],
     "category": "Music",
     "shortDescription": "Place cues on music and send timecode.",
     "license": "GPL-3.0-or-later",

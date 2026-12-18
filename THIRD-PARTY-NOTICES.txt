@@ -5,9 +5,8 @@ licence, given here with the licence texts the package carries.
 
 The full source code of Cuebo is at https://github.com/nautiam/cuebo.
 
-The Linux packages also use system libraries (webkit2gtk, gtk, glib and others, mostly
-LGPL) under their own licences. The AppImage bundles these libraries; their source is
-available from the Linux distribution they come from. WebView2 on Windows and the macOS
+The Linux packages use the distribution's own libraries (webkit2gtk, gtk, glib and
+others, mostly LGPL) under their own licences. WebView2 on Windows and the macOS
 frameworks are part of the operating system. Only Rust crates and npm packages are
 listed below.
 

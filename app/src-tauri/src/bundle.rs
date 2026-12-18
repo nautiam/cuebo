@@ -1,5 +1,5 @@
-//! The installers' settings: what macOS tells the user before it asks, what the Linux
-//! packages need, and where the Linux packages are built.
+//! The installers' settings: which installers are built, what macOS tells the user before it
+//! asks, what the Linux packages need, and where the Linux packages are built.
 
 use std::collections::HashMap;
 
@@ -76,6 +76,24 @@ fn the_macos_bundle_is_ad_hoc_signed_for_macos_11_with_the_audio_input() {
             macos["files"][format!("Resources/{language}.lproj/InfoPlist.strings")],
             format!("macos/{language}.lproj/InfoPlist.strings")
         );
+    }
+}
+
+#[test]
+fn no_appimage_is_built_or_uploaded() {
+    // An AppImage bundles LGPL libraries whose source would have to ship with it. A --bundles
+    // flag in a workflow would override this list.
+    let conf = conf();
+    let targets: Vec<&str> = conf["bundle"]["targets"]
+        .as_array()
+        .expect("bundle.targets is a list, not \"all\"")
+        .iter()
+        .map(|target| target.as_str().unwrap())
+        .collect();
+    assert_eq!(targets, ["deb", "rpm", "nsis", "msi", "app", "dmg"]);
+    for (name, workflow) in [("release.yml", RELEASE), ("ci.yml", CI)] {
+        assert!(!workflow.to_lowercase().contains("appimage"), "{name}");
+        assert!(!workflow.contains("--bundles"), "{name}");
     }
 }
 

@@ -58,7 +58,7 @@ What comes next is in the [roadmap](docs/roadmap.md).
    | Windows, 64-bit | `Cuebo_<version>_x64-setup.exe` or `Cuebo_<version>_x64_en-US.msi` |
    | macOS, Apple silicon | `Cuebo_<version>_aarch64.dmg` |
    | macOS, Intel | `Cuebo_<version>_x64.dmg` |
-   | Linux, 64-bit | `Cuebo_<version>_amd64.deb`, `Cuebo-<version>-1.x86_64.rpm` or `Cuebo_<version>_amd64.AppImage` |
+   | Linux, 64-bit | `Cuebo_<version>_amd64.deb` or `Cuebo-<version>-1.x86_64.rpm` |
 
    Check the file against `SHA256SUMS.txt` from the same release (`sha256sum`, or
    `shasum -a 256` on macOS, or `Get-FileHash` in PowerShell).
@@ -95,8 +95,7 @@ What comes next is in the [roadmap](docs/roadmap.md).
      xattr -d com.apple.quarantine /Applications/Cuebo.app
      ```
 
-   - Linux: install the `.deb` (`sudo apt install ./<file>.deb`) or the `.rpm`, or `chmod +x`
-     the AppImage and run it.
+   - Linux: install the `.deb` (`sudo apt install ./<file>.deb`) or the `.rpm`.
 
 3. **Make a project.** Choose *New Project*, drop a few audio files on the window (wav,
    mp3, flac, m4a, aac, ogg), and save. The [user guide](docs/user-guide.md) covers the
