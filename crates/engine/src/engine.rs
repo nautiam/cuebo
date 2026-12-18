@@ -2669,6 +2669,8 @@ struct Control {
     seek_number: u64,
     status: EngineStatus,
     chase: Option<Chase>,
+    /// When slot 1 last took a device: its latency comes with its first callback.
+    device_taken: Option<Instant>,
     timecode_in: Option<TimecodeInStatus>,
     driver: Driver,
     loop_range: Option<LoopRange>,
@@ -2790,6 +2792,7 @@ impl Control {
             seek_number: 0,
             status: parts.status,
             chase: None,
+            device_taken: None,
             timecode_in: None,
             driver: Driver::App,
             loop_range: None,
@@ -4264,6 +4267,7 @@ impl Control {
         runs: bool,
     ) {
         self.close_output();
+        self.device_taken = Some(Instant::now());
         self.device_problem = None;
         self.chosen_ran = true;
         self.music_slot.state = MusicSlotState::Running;
@@ -6097,11 +6101,10 @@ impl Control {
                         let may_try = chase
                             .device_tried
                             .is_none_or(|at| now >= at + CHASE_DEVICE_RETRY);
-                        // A device just opened tells its latency at its first callback: played
+                        // A device just taken tells its latency at its first callback: played
                         // before, the lead is the silent clock's and is learnt into a second seek.
-                        let tried = chase.device_tried.is_some_and(|at| now < at + LATENCY_WAIT);
-                        let on_device = matches!(self.output, Some(Output::Device(_)));
-                        if tried && on_device && self.device_latency().is_none() {
+                        let fresh = self.device_taken.is_some_and(|at| now < at + LATENCY_WAIT);
+                        if fresh && self.device_latency().is_none() {
                             return;
                         }
                         if may_try && self.reopen_chosen() {

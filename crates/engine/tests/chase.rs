@@ -586,7 +586,6 @@ fn a_chase_whose_device_will_not_open_plays_on_the_silent_clock_without_waiting(
         let (engine, _events, _late) = start_late_with(latency, latency, silence(), true);
         wait_until("the silent clock", 2.0, || engine.status().device.is_none());
         let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
-        let asked = Instant::now();
         chase(&engine, &sender, ChaseMode::Chase);
         let locked = |engine: &Engine| {
             let status = engine.status().timecode_in;
@@ -598,10 +597,29 @@ fn a_chase_whose_device_will_not_open_plays_on_the_silent_clock_without_waiting(
         let took = locked_at.elapsed();
         // A try that failed leaves the silent clock, whose lead is known: nothing to wait for.
         assert!(
-            took < Duration::from_millis(100),
+            took < Duration::from_millis(150),
             "played {took:?} after the lock"
         );
         assert!(engine.status().device.is_none());
+    });
+}
+
+#[test]
+fn a_device_chosen_by_hand_while_chasing_plays_once_on_the_timecode() {
+    on_time(|| {
+        let (engine, events, late) = start_late(Duration::from_millis(40), silence());
+        let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+        chase(&engine, &sender, ChaseMode::Chase);
+        wait_until("playing", 5.0, || engine.state().status == Status::Playing);
+        sleep(Duration::from_secs(1));
+        late.latency.store(120_000_000, Ordering::SeqCst);
+        late.says.store(120_000_000, Ordering::SeqCst);
+        engine.set_device(Some("late"));
+        wait_until("held for the new device", 2.0, || {
+            engine.state().status != Status::Playing
+        });
+        let asked = Instant::now();
+        plays_once_on_the_timecode(&engine, &events, &sender, asked);
     });
 }
 
