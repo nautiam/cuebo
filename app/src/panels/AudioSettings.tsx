@@ -296,9 +296,14 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
     if (!(await ask())) return;
     await updateSection("audioOutput", change(useSettings.getState().settings.audioOutput));
   };
-  // With music on, a change of the slot starts, stops or moves music too.
+  // With music on, a change of the slot starts, stops or moves music too, but only on a slot
+  // that is on and has a device, or will once the change is made.
+  const movesMusic = (change: SlotChange) =>
+    slot.music &&
+    (change === "enabled" || slot.enabled) &&
+    (change === "device" || slot.device !== null);
   const askBeforeChange = (change: SlotChange) =>
-    slot.music ? () => askBeforeSlotMusicChange(change) : askBeforeLtcChange;
+    movesMusic(change) ? () => askBeforeSlotMusicChange(change) : askBeforeLtcChange;
   const setSlot = (patch: Partial<LtcSlotSetting>, ask: () => Promise<boolean>) =>
     commit(
       (current) => ({
