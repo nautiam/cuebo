@@ -3896,7 +3896,9 @@ impl Control {
             Some((sent, loads, position)) if applied.commands < sent && loads == self.current => {
                 Some((position, false))
             }
-            _ if applied.loads == self.current => Some((self.heard_position(heard_at)?, true)),
+            _ if applied.loads == self.current && !self.stood_on_line(&applied) => {
+                Some((self.heard_position(heard_at)?, true))
+            }
             _ => {
                 let runs = self.unheard.is_some_and(|line| {
                     line.loads == self.current
@@ -4202,11 +4204,20 @@ impl Control {
         self.report();
         let applied = self.link.shared.read();
         // A load the core never applied starts from its own place, not the old track's.
-        if applied.loads != self.current {
+        if applied.loads != self.current || self.stood_on_line(&applied) {
             return self.unheard_at(Instant::now());
         }
         let view = self.view_of(applied.loads)?;
         Some(self.to_track(Some(&view), applied.loads, applied.snapshot.position))
+    }
+
+    /// A core that took its install, then stood with what was sent since not applied: it runs
+    /// on the line, which what was sent turned.
+    fn stood_on_line(&self, applied: &Applied) -> bool {
+        let sent = self.commands_sent + self.backlog.len() as u64;
+        applied.commands < sent
+            && self.device_still()
+            && self.unheard.is_some_and(|line| line.loads == self.current)
     }
 
     fn device_still(&self) -> bool {
