@@ -1522,7 +1522,9 @@ fn pause_and_play_while_a_device_stands(first_late_ms: u64, lost: Lost) {
     wait_until("A", || device(&engine).as_deref() == Some("A"));
     let (heard, shown) = (engine.state().position_samples, Instant::now());
     // Sent after its one callback: the core took the install only.
-    sleep(Duration::from_millis(first_late_ms * 2));
+    wait_until("its one callback", || {
+        fake.health("A", None).callbacks() > 0
+    });
     let paused = Instant::now();
     engine.pause(3);
     sleep(DELAY * 2);
