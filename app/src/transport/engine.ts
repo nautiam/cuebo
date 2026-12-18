@@ -12,6 +12,13 @@ import { type LoadedTrack, MAX_PROMISED_TRACKS, type Transport, type TransportSt
 
 const IDLE_SAMPLE_RATE = 48000;
 
+const MEDIA_FIELDS = ["problem", "mediaProblem"] as const;
+
+const sameProblem = (
+  a: EngineStatus["problem"] | undefined,
+  b: EngineStatus["problem"] | undefined,
+) => a?.code === b?.code && a?.message === b?.message && a?.reason === b?.reason;
+
 const engineOf = (status: EngineStatus | null): TransportState["engine"] =>
   status?.device ? "audio" : "none";
 
@@ -213,11 +220,15 @@ export function createEngineTransport(
   };
 
   const stopTransport = audio.onTransport(onEvent);
-  const stopStatus = useEngineStatus.subscribe(({ status }) => {
-    // The media problem comes before the engine's stopped answer to the play.
+  const stopStatus = useEngineStatus.subscribe(({ status }, { status: before }) => {
+    // The media problem comes before the engine's stopped answer to the play. One told already
+    // may be the last track's, in a status sent before the engine took the new one.
     const failed =
       state.status === "starting" &&
-      [status?.problem, status?.mediaProblem].some((problem) => problem?.code === "media");
+      MEDIA_FIELDS.some(
+        (field) =>
+          status?.[field]?.code === "media" && !sameProblem(status[field], before?.[field]),
+      );
     set({ engine: engineOf(status), ...(failed ? { status: beforeStart } : {}) });
   });
 
