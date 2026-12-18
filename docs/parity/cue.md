@@ -104,10 +104,10 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Bắt cue đang chọn vào kim phát | S | S; chọn nhiều thì cue sớm nhất tới kim phát, các cue khác giữ khoảng cách | giả định |
 | Đặt nhãn cue đang chọn | L | L; thêm: khi không chọn đúng một cue thì lấy cue tại hoặc trước kim phát | giống |
 | Đặt fade cue đang chọn | F | F, cùng quy tắc | giống |
-| Giữ Option khi lùi/tiến để dời cả cue đang chọn | Có | Alt/Option + mũi tên, cùng ba cỡ bước | giống |
+| Giữ Option khi lùi/tiến để dời cả cue đang chọn | Có | Alt/Option + mũi tên, cùng ba cỡ bước; ngoài macOS bước lớn là Ctrl+Shift + mũi tên, vì Ctrl+Alt là AltGr trên nhiều bàn phím | khác có chủ ý |
 | Bước lùi/tiến: nhỏ, vừa, lớn; đơn vị khung hoặc giây, đặt trong Settings > Shortcuts | Có; gợi ý 1 khung, 10 khung, 5 giây | Có; mặc định đúng gợi ý | giống |
 | Gán lại phím nhóm phát và cue: bấm vào hành động rồi bấm phím; Delete để gỡ | Có | Có; Backspace và nút × cũng gỡ; Escape thôi chờ | giống |
-| Hai phím di chuyển kéo theo biến thể Shift, Mod, Alt | Không nêu | Có; hai ô này chỉ nhận chữ cái và phím có tên (không nhận chữ số, dấu câu, Shift), và từ chối phím làm thành phím tắt cố định | giả định |
+| Hai phím di chuyển kéo theo biến thể Shift, Mod, Alt, Alt+Shift, Mod+Alt (Ctrl+Shift ngoài macOS) | Không nêu | Có; hai ô này chỉ nhận chữ cái và phím có tên (không nhận chữ số, dấu câu, Shift), và từ chối phím làm thành phím tắt cố định | giả định |
 | Gán phím đang có ở ô khác | Không nêu | Lấy khỏi ô kia và báo; riêng biến thể của hai phím di chuyển thì từ chối | giả định |
 | Nhóm Cmd cố định | Có | Có | giống |
 | Tự gán phím số cho mười loại đang hiện đầu tiên (bật tắt được, khuyên để bật; tắt thì gán tay cho từng loại) | Có | Luôn theo vị trí: mười hành động "thả loại thứ N", gán lại phím được | khác có chủ ý |
@@ -115,7 +115,7 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Import từ file | Cmd+Shift+I | giống | giống |
 | Export | Cmd+Shift+E | giống | giống |
 | Go to Cue, Timeline Breakdown | Cmd+G, Cmd+T | giống | giống |
-| Bật/tắt đặt nhãn khi tạo cue, tạm dừng khi đặt nhãn | Cmd+Option+L, Cmd+Option+P | giống, Option thành Alt | giống |
+| Bật/tắt đặt nhãn khi tạo cue, tạm dừng khi đặt nhãn | Cmd+Option+L, Cmd+Option+P | giống trên macOS; ngoài macOS là Ctrl+Shift+L, Ctrl+Shift+P, vì Ctrl+Alt là AltGr trên nhiều bàn phím | khác có chủ ý |
 | Audio Output | Cmd+Shift+, | Cmd/Ctrl+Shift+, mở Settings ở mục Audio Output; cố định, không gán lại được | giống |
 | Chế độ căn media | Cmd+L | Có: Media Line-Up, Ctrl+L (Cmd+L trên Mac), gán lại được; mục Tools › Media Line-Up, và trong menu Tools trên macOS | giống |
 | Import bằng OCR | Cmd+Shift+O | Không làm | khác có chủ ý |

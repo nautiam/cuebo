@@ -46,6 +46,7 @@ the LTC decodes back without a wrong frame.
 | Channel routing on one audio device | Done in the code; not yet measured on real Windows and Mac machines (phase 0 and the [hardware checklist](hardware-checklist.md) are still to run) |
 | Cue types, cues on the waveform, the cue list, Timeline Breakdown | Done |
 | Reassigning the playback and cue keys | Done |
+| Ctrl+Shift on Windows and Linux where a Mac has Cmd+Option (the two label settings, the large cue moves): Ctrl+Alt is AltGr on many layouts, and Linux desktops take Ctrl+Alt+arrows | Done |
 | CSV and TAB import and export | Done |
 | Backup, templates | Done |
 | Quicker cue editing (plan 14): typing TIME in the cue list, selecting cues with a box, a key for Go to End | Done |
@@ -72,8 +73,8 @@ the LTC decodes back without a wrong frame.
 
 The first public release comes after this. What is left to do by hand before it is in
 [`releasing.md`](releasing.md), under *Before the first public release*: the trademark
-search for the name, the `tc-probe` runs, and trying every installer on a real machine
-with the [hardware checklist](hardware-checklist.md).
+search for the name, and downloading and opening every installer. The `tc-probe` runs and
+the [hardware checklist](hardware-checklist.md) come after 0.1.0, under *After 0.1.0*.
 
 ## Phase 2: export to lighting consoles
 
@@ -153,8 +154,6 @@ Things that need the project owner or real hardware before they can be settled:
   Cmd+Option+P and Cmd+C, V, A, Z, which the macOS menu may take before the page does.
 - Cues, import, export, templates and backups were tried by hand in a browser page; the
   desktop build still needs a pass with real dialogs and files on each system.
-- Whether Linux desktops take Ctrl+Alt+L, Ctrl+Alt+P or Ctrl+Alt+arrows for themselves
-  (locking the screen, changing workspace), and which keys to use instead if they do.
 - The change from one track to the next, and Show Mode, have been tested in code but not
   yet by hand on a built app: on the build, check that the music, LTC, MTC and Art-Net
   carry on without a fault at the change, and that every way to edit is refused in Show

@@ -12,10 +12,10 @@ If one of these gets in your way during a show, open an issue: an assumed defaul
 - A right-click outside a text field opens no browser menu, and the reload keys (F5, Ctrl/Cmd+R) do nothing, so a page reload cannot drop an unsaved project.
 - A track can be renamed in place by double-clicking its name.
 - Settings has a Language section (English, Tiếng Việt) and a default pre-roll for new tracks.
-- On Windows and Linux, Cmd shortcuts use Ctrl, Option uses Alt, and Ctrl+Y also redoes.
-- While you type in a text field, undo, redo, select all, cut, copy, paste and Cmd/Ctrl + arrow belong to the text, not to the project or the playhead.
+- On Windows and Linux, Cmd shortcuts use Ctrl, Option uses Alt, Cmd+Option uses Ctrl+Shift, and Ctrl+Y also redoes.
+- While you type in a text field, undo, redo, select all, cut, copy, paste, Cmd/Ctrl + arrow and Ctrl+Shift + arrow (Cmd+Option + arrow on a Mac) belong to the text, not to the project or the playhead.
 - Copied cues are also put on the clipboard as tab-separated text (Track, Time, Cue, Type, Label, Fade, Note), so they paste into a spreadsheet.
-- Mod+Alt+L and Mod+Alt+P say in a message which way they turned their setting.
+- Ctrl+Shift+L and Ctrl+Shift+P (Cmd+Option+L and Cmd+Option+P on a Mac) say in a message which way they turned their setting.
 - Shortcuts rest while a dialog is open.
 - Show Mode, a switch that locks everything that changes the project, is Cuebo's own addition: CuePoints' public documentation has no such mode. It is off at every start, so it does not get in the way of anyone who does not use it.
 - No import by OCR.
@@ -84,7 +84,7 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Number of a new cue | empty |
 | TIME in the cue list | typed as shown, with the track's offset; a follow-on cue's time cannot be typed |
 | Order of the cue list | always by time |
-| Key for each cue action | ↑ ↓ previous and next cue, `S` snap to playhead, `L` label, `F` fade, Delete and Backspace delete, Mod+A select all, Mod+G Go to Cue, Mod+T breakdown, Mod+Alt+L and Mod+Alt+P the two label settings, Alt + the playhead step keys move cues |
+| Key for each cue action | ↑ ↓ previous and next cue, `S` snap to playhead, `L` label, `F` fade, Delete and Backspace delete, Mod+A select all, Mod+G Go to Cue, Mod+T breakdown, Ctrl+Shift+L and Ctrl+Shift+P (Cmd+Option on a Mac) the two label settings, Alt + the playhead step keys move cues, Ctrl+Shift (Cmd+Option on a Mac) by the large step |
 | Holding a key down | repeats the playhead and cue steps and ↑ ↓; drops, deletes and toggles happen once |
 | Cue `L` and `F` work on | the one selected cue, otherwise the cue at or before the playhead |
 | `F` while the FADE column is hidden | does nothing |
@@ -116,7 +116,7 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Backup: a failure | one message at the top, shown again only after a backup worked in between |
 | Backup: opening one | an unsaved copy named after its project, not in the recent list; Save asks where to save; it is not backed up again until you change it |
 | Shortcuts: what can be reassigned | the playback and cue group (29 keys, some with no key at first); the shortcuts with Ctrl or Cmd, Delete and Backspace are fixed, except Media Line-Up, which takes Ctrl or Cmd with a letter |
-| Shortcuts: the two move keys | their Shift, Ctrl or Cmd, and Alt variants follow the key; they take a letter or a named key only (no digit, no punctuation, no Shift), and a key that would make a fixed shortcut (`S`, `Z`, `C`, `X`, `V`, `A`, …) is refused |
+| Shortcuts: the two move keys | their Shift, Ctrl or Cmd, Alt, Alt+Shift and Ctrl+Shift (Cmd+Option on a Mac) variants follow the key; they take a letter or a named key only (no digit, no punctuation, no Shift), and a key that would make a fixed shortcut (`S`, `Z`, `C`, `X`, `V`, `A`, …, and `I` on Windows and Linux, as Ctrl+Shift+I imports cues) is refused |
 | Shortcuts: a key another slot has | taken from that slot, which is left with no key; a key that is a variant of a move key is refused, both ways round |
 | Shortcuts: a settings file with a clash | a key written in the file beats a stock key; between two written keys the earlier slot in the list keeps it; an unusable value is ignored and the stock key stays |
 | Shortcuts: Restore Defaults | puts back every key and the three step sizes, without asking |

@@ -549,7 +549,7 @@
     },
     "steps": {
       "title": "Cỡ bước",
-      "hint": "Các phím di chuyển dời kim phát một bước nhỏ. Thêm Shift là bước vừa, thêm Ctrl hoặc Cmd là bước lớn, thêm Alt thì các cue đang chọn dời theo.",
+      "hint": "Các phím di chuyển dời kim phát một bước nhỏ. Thêm Shift là bước vừa, thêm Ctrl hoặc Cmd là bước lớn. Thêm Alt thì các cue đang chọn dời theo, Alt+Shift là bước vừa, Ctrl+Shift (Cmd+Option trên Mac) là bước lớn.",
       "small": "Bước nhỏ",
       "medium": "Bước vừa (với Shift)",
       "large": "Bước lớn (với Ctrl hoặc Cmd)",
@@ -569,7 +569,7 @@
     "noKeyNow": "{{slot}} giờ không có phím.",
     "fixedRefused": "{{combo}} đã là {{action}}, nên không dùng {{key}} cho {{slot}} được.",
     "variantRefused": "{{combo}} đã là của {{other}}, nên không dùng {{key}} cho {{slot}} được.",
-    "moveKeysOnly": "{{slot}} nhận một chữ cái hoặc một phím có tên như Home, không kèm Shift, không phải chữ số hay dấu câu: cùng phím đó với Shift, Ctrl hoặc Cmd, và Alt cho các bước lớn hơn."
+    "moveKeysOnly": "{{slot}} nhận một chữ cái hoặc một phím có tên như Home, không kèm Shift, không phải chữ số hay dấu câu: cùng phím đó với Shift, Ctrl hoặc Cmd, Alt, Alt+Shift và Ctrl+Shift (Cmd+Option trên Mac) cho các bước khác."
   },
   "nextCue": {
     "label": "Cue kế",
@@ -697,7 +697,7 @@
     "slotEnabledBody": "Nhạc đang phát và Show Mode đang bật. Tắt khe thì nhạc và LTC của khe dừng ngay; bật khe thì LTC chạy ngay, nhạc vào sau ít nhất khoảng một giây.",
     "slotDeviceBody": "Nhạc đang phát và Show Mode đang bật. Thiết bị cũ dừng nhạc và LTC ngay; trên thiết bị mới, nhạc vào sau ít nhất khoảng một giây.",
     "slotDeviceOffBody": "Nhạc đang phát và Show Mode đang bật. Thiết bị cũ dừng nhạc và LTC ngay.",
-    "slotDeviceOnBody": "Nhạc đang phát và Show Mode đang bật. Trên thiết bị mới, nhạc vào sau ít nhất khoảng một giây.",
+    "slotDeviceOnBody": "Nhạc đang phát và Show Mode đang bật. LTC khe đang phát trên thiết bị cũ, nếu có, dừng ngay; trên thiết bị mới, nhạc vào sau ít nhất khoảng một giây.",
     "slotChannelBody": "Nhạc đang phát và Show Mode đang bật. Gỡ nhạc khỏi kênh cuối cùng có nhạc thì nhạc nhỏ dần và tắt ngay; thay đổi kênh khác nghe thấy ngay, còn nhạc trên thiết bị chưa có kênh nhạc nào thì vào sau ít nhất khoảng một giây.",
     "slotDelayBody": "Nhạc đang phát và Show Mode đang bật. Nhạc và LTC trên thiết bị này nhảy ngay sang độ trễ mới.",
     "cancel": "Hủy",

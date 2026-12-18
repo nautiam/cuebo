@@ -230,26 +230,39 @@ fn request_waiting(reader: &mut impl BufRead) -> io::Result<bool> {
     }
 }
 
-/// Reads with a wait of `idle`, or only until `deadline` when one is set: a head sent a byte
-/// at a time would otherwise hold its connection for as long as it likes.
-struct Timed {
-    stream: TcpStream,
-    idle: Duration,
-    deadline: Option<Instant>,
+trait Waits: Read {
+    fn wait_at_most(&mut self, wait: Duration) -> io::Result<()>;
 }
 
-impl Read for Timed {
+impl Waits for TcpStream {
+    fn wait_at_most(&mut self, wait: Duration) -> io::Result<()> {
+        self.set_read_timeout(Some(wait))
+    }
+}
+
+/// Reads only until `deadline`: a head sent a byte at a time, or a wait cut short by signals
+/// and begun again, would otherwise hold its connection for as long as it likes.
+struct Timed<S> {
+    stream: S,
+    deadline: Instant,
+}
+
+impl<S: Waits> Read for Timed<S> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let wait = match self.deadline {
-            None => self.idle,
-            Some(deadline) => deadline
-                .checked_duration_since(Instant::now())
-                .filter(|left| !left.is_zero())
-                .ok_or_else(|| io::Error::from(io::ErrorKind::TimedOut))?,
-        };
-        self.stream.set_read_timeout(Some(wait))?;
+        let wait = self
+            .deadline
+            .checked_duration_since(Instant::now())
+            .filter(|left| !left.is_zero())
+            .ok_or_else(|| io::Error::from(io::ErrorKind::TimedOut))?;
+        self.stream.wait_at_most(wait)?;
         self.stream.read(buf)
     }
+}
+
+/// Waits at most `idle` in all for the next request.
+fn next_request<S: Waits>(reader: &mut BufReader<Timed<S>>, idle: Duration) -> io::Result<bool> {
+    reader.get_mut().deadline = Instant::now() + idle;
+    request_waiting(reader)
 }
 
 fn serve_connection(
@@ -263,15 +276,13 @@ fn serve_connection(
     let mut writer = stream.try_clone()?;
     let mut reader = BufReader::new(Timed {
         stream,
-        idle,
-        deadline: None,
+        deadline: Instant::now(),
     });
     loop {
-        reader.get_mut().deadline = None;
-        if !request_waiting(&mut reader)? {
+        if !next_request(&mut reader, idle)? {
             return Ok(());
         }
-        reader.get_mut().deadline = Some(Instant::now() + idle);
+        reader.get_mut().deadline = Instant::now() + idle;
         let head = match read_head(&mut reader) {
             Ok(Some(head)) => head,
             Ok(None) => return Ok(()),
@@ -352,6 +363,46 @@ mod tests {
         let copied = copy_part(&mut interrupted(&body), &mut sent).unwrap();
         assert_eq!(copied, body.len() as u64);
         assert_eq!(sent, body);
+    }
+
+    /// A socket no request comes on, whose every wait a signal cuts short.
+    #[derive(Default)]
+    struct Signalled {
+        waits: Vec<Duration>,
+    }
+
+    impl Read for Signalled {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            thread::sleep(Duration::from_millis(5));
+            Err(io::ErrorKind::Interrupted.into())
+        }
+    }
+
+    impl Waits for Signalled {
+        fn wait_at_most(&mut self, wait: Duration) -> io::Result<()> {
+            self.waits.push(wait);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn signals_while_waiting_for_a_request_do_not_stretch_the_wait() {
+        let idle = Duration::from_millis(300);
+        let (done, ended) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            let mut reader = BufReader::new(Timed {
+                stream: Signalled::default(),
+                deadline: Instant::now(),
+            });
+            let result = next_request(&mut reader, idle).map_err(|error| error.kind());
+            let _ = done.send((result, reader.into_inner().stream.waits));
+        });
+        let (result, waits) = ended
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the wait for a request never ended");
+        assert_eq!(result, Err(io::ErrorKind::TimedOut));
+        assert!(waits.len() > 1, "{waits:?}");
+        assert!(waits.windows(2).all(|pair| pair[1] < pair[0]), "{waits:?}");
     }
 
     struct Server {

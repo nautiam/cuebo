@@ -1154,7 +1154,21 @@ fn past_the_most_jumps_in_a_buffer_the_timecode_holds_at_b() {
 
 #[test]
 fn b_moved_before_a_jump_is_heard_holds_only_the_rounds_after_it() {
+    for run in 1..=3 {
+        match b_moved_run() {
+            Ok(()) => return,
+            Err(why) => eprintln!("run {run}: {why}"),
+        }
+    }
+    not_checked();
+}
+
+/// Frame 37 is heard for the last 20 ms before the old B: a sender that wakes later has lost it.
+const FRAME_37_HEARD: Duration = Duration::from_millis(20);
+
+fn b_moved_run() -> Result<(), String> {
     // Rendered half a second ahead: the jump at the old B is published before B is heard.
+    let probe = SleepProbe::start();
     let device = Buffers {
         frames: 128,
         late: 0,
@@ -1177,6 +1191,7 @@ fn b_moved_before_a_jump_is_heard_holds_only_the_rounds_after_it() {
     // The music has already jumped back at 1.5 s; the ear is still in the first pass.
     engine.set_loop(range("a", 24_000, 62_400));
     sleep(Duration::from_millis(2_500));
+    let slept_late = probe.worst();
     let sent = sent.lock().unwrap().clone();
     let frames: Vec<u32> = sent.iter().map(|&(_, frame)| frame).collect();
     let jumps = jumps(&sent);
@@ -1187,7 +1202,14 @@ fn b_moved_before_a_jump_is_heard_holds_only_the_rounds_after_it() {
         .map(|&(_, frame)| frame)
         .collect();
     // Up to the old B, every frame as it was heard; never a frame at or past B.
-    assert_eq!(first_pass.last(), Some(&37), "{frames:?}");
+    if first_pass.last() != Some(&37) {
+        let why = format!(
+            "the first pass ended at {:?}: {frames:?}",
+            first_pass.last()
+        );
+        assert!(slept_late >= FRAME_37_HEARD, "{why}");
+        return Err(format!("{why} (a sleep woke {slept_late:?} late)"));
+    }
     assert!(
         first_pass.windows(2).all(|pair| pair[1] <= pair[0] + 1),
         "{frames:?}"
@@ -1197,4 +1219,5 @@ fn b_moved_before_a_jump_is_heard_holds_only_the_rounds_after_it() {
     let later = sent.iter().filter(|&&(at, _)| at >= first_jump);
     assert!(later.clone().all(|&(_, frame)| frame <= 32), "{frames:?}");
     assert!(jumps.len() >= 3, "{frames:?}");
+    Ok(())
 }

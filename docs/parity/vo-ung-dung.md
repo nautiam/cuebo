@@ -148,7 +148,7 @@ Chưa đọc: recording, collaboration, licences. Đọc khi làm kế hoạch c
 | Sửa track | Cmd+E | Cmd/Ctrl+E | giống |
 | Settings | Cmd+, | Cmd/Ctrl+, | giống |
 | Undo, Redo | Cmd+Z, Cmd+Shift+Z | giống; thêm Ctrl+Y ngoài macOS | giống |
-| Giữ Option khi lùi/tiến để dời cả cue đang chọn | Có | Alt/Option + mũi tên, cùng ba cỡ bước | giống |
+| Giữ Option khi lùi/tiến để dời cả cue đang chọn | Có | Alt/Option + mũi tên, cùng ba cỡ bước; ngoài macOS bước lớn là Ctrl+Shift + mũi tên, vì Ctrl+Alt là AltGr trên nhiều bàn phím | khác có chủ ý |
 | Gán lại phím | Nhóm phát và cue gán lại được; nhóm Cmd cố định | Gán lại được trong Settings > Shortcuts; nhóm Mod, Delete và Backspace cố định | giống |
 | Import bằng OCR (Cmd+Shift+O) | Có | Không làm | khác có chủ ý |
 
