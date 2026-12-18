@@ -3461,13 +3461,13 @@ impl Control {
         let Some(loading) = self.loading.take() else {
             return;
         };
-        let waiting = self.waiting_play.take();
         let (media, info) = match result {
             Ok(loaded) => loaded,
             Err(MediaError::Cancelled) => return,
             Err(error) => {
                 self.media_problem = Some(Problem::Media(MediaProblem::from(&error)));
                 self.publish_status();
+                self.answer_failed_load();
                 return;
             }
         };
@@ -3478,13 +3478,16 @@ impl Control {
             media: media.clone(),
         });
         let Some(spec_rate) = self.spec.as_ref().map(|spec| spec.sample_rate) else {
+            self.answer_failed_load();
             return;
         };
         if info.sample_rate != spec_rate {
             self.media_problem = Some(rate_problem(info.sample_rate, spec_rate));
             self.publish_status();
+            self.answer_failed_load();
             return;
         }
+        let waiting = self.waiting_play.take();
         let last_seek = self.seek;
         self.send_load(self.view.clone(), Some(media));
         if let Some((_, engine, track)) = last_seek {
@@ -3496,6 +3499,15 @@ impl Control {
             let seq = self.sent_seq;
             self.send(Command::Play { seq });
         }
+    }
+
+    /// The chase may have taken the play over, which leaves only `sent_seq` to answer it.
+    fn answer_failed_load(&mut self) {
+        if let Some(seq) = self.waiting_play.take() {
+            self.sent_seq = self.sent_seq.max(seq);
+        }
+        let seq = self.sent_seq;
+        self.send(Command::Pause { seq });
     }
 
     fn set_next(&mut self, spec: Option<TrackSpec>, end: EndAction) {

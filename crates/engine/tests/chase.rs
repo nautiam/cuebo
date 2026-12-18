@@ -440,6 +440,30 @@ fn a_play_waiting_for_its_track_is_answered_when_a_chase_takes_over() {
 }
 
 #[test]
+fn a_play_waiting_for_music_that_fails_is_answered_while_the_chase_has_no_signal() {
+    let open = Arc::new(AtomicBool::new(false));
+    let gate = open.clone();
+    let broken: Loader = Arc::new(move |_: &Path, _: &[u16], _, _: &AtomicBool| {
+        while !gate.load(Ordering::SeqCst) {
+            sleep(Duration::from_millis(2));
+        }
+        Err(MediaError::Decode("broken".into()))
+    });
+    let (engine, _) = start_loading(broken);
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    sender.go_quiet(None);
+    engine.play(2);
+    wait_until("the play waiting", 2.0, || engine.state().play_pending);
+    chase(&engine, &sender, ChaseMode::Chase);
+    // With no signal the chase takes the waiting play over, still unanswered.
+    wait_until("the play taken over", 2.0, || !engine.state().play_pending);
+    assert!(engine.state().seq < 2);
+    open.store(true, Ordering::SeqCst);
+    wait_until("seq 2 answered", 2.0, || engine.state().seq >= 2);
+    assert_ne!(engine.state().status, Status::Playing);
+}
+
+#[test]
 fn no_loop_while_chasing() {
     let (engine, _) = start();
     let range = || {
