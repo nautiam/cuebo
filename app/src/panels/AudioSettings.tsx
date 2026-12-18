@@ -101,7 +101,12 @@ export function AudioSettings() {
   const open = status?.device ?? null;
   const routeName = open ? musicRouteName(open, status?.musicSlot) : null;
   const routing = open && routeName !== null ? routingFor(output.routes, open, routeName) : [];
-  const gone = output.device !== null && !devices.some((device) => device.name === output.device);
+  const listed = devices.some((device) => device.name === output.device);
+  // A twin back under another label is the device chosen, open, and listed under that label.
+  const openAs =
+    open && status?.musicSlot?.state === "running" && status.musicSlot.wanted === output.device
+      ? open
+      : null;
 
   const route = (channel: number, source: ChannelSource) => {
     if (!open || routeName === null) return;
@@ -169,9 +174,14 @@ export function AudioSettings() {
                     })}
                   </option>
                 ))}
-                {gone && output.device ? (
+                {output.device && !listed ? (
                   <option value={output.device}>
-                    {t("settings.audio.notConnected", { name: output.device })}
+                    {openAs
+                      ? t("settings.audio.deviceOption", {
+                          name: output.device,
+                          channels: openAs.channels,
+                        })
+                      : t("settings.audio.notConnected", { name: output.device })}
                   </option>
                 ) : null}
               </select>
@@ -255,7 +265,6 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
     info?.device?.channels ?? info?.lastChannels ?? listed?.channels ?? 0,
     MAX_CHANNELS,
   );
-  const gone = slot.device !== null && !listed;
   // One device cannot serve two LTC slots: the other slot's device is offered but not taken.
   const otherIndex = index === 0 ? 1 : 0;
   const taken = output.ltcSlots[otherIndex]?.device ?? null;
@@ -297,6 +306,13 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
   const routing = slot.device && !same ? ltcRoutingFor(output.routes, slot.device, channels) : [];
   const music = useEngineStatus((state) => state.status?.device ?? null);
   const musicSlot = useEngineStatus((state) => state.status?.musicSlot);
+  // Running, or on slot 1's open device: the device chosen is open, maybe under another label.
+  const openChannels =
+    info?.state === "running" && info.device
+      ? info.device.channels
+      : same && music
+        ? music.channels
+        : null;
   // On the device of slot 1 the slot plays what slot 1 routes there, and its meter says so.
   const metered = same
     ? music
@@ -339,9 +355,11 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
               </option>
             ),
           )}
-          {gone && slot.device ? (
+          {slot.device && !listed ? (
             <option value={slot.device}>
-              {t("settings.audio.notConnected", { name: slot.device })}
+              {openChannels !== null
+                ? t("settings.audio.deviceOption", { name: slot.device, channels: openChannels })
+                : t("settings.audio.notConnected", { name: slot.device })}
             </option>
           ) : null}
         </select>

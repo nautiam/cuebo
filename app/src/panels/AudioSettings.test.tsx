@@ -312,6 +312,40 @@ test("a device back under another label shows and saves the routing of the name 
   expect(saved().routes).toEqual({});
 });
 
+test("a device open under another label is shown as connected under the name chosen", async () => {
+  const backend = new EngineBackend();
+  backend.deviceList = [
+    ...backend.deviceList,
+    { name: "USB Audio", channels: 4, isDefault: false },
+  ];
+  const { dialog } = await openAudio(
+    backend,
+    {
+      ...RUNNING,
+      device: { name: "USB Audio", channels: 4, sampleRate: 48000 },
+      musicSlot: { state: "running", wanted: "USB Audio (id1)", lastChannels: 4 },
+    },
+    { device: "USB Audio (id1)" },
+  );
+  await waitFor(() => expect(optionTexts(deviceSelect(dialog))).toContain("USB Audio (4 ch)"));
+  const options = optionTexts(deviceSelect(dialog));
+  expect(options).toContain("USB Audio (id1) (4 ch)");
+  expect(options).not.toContain("USB Audio (id1) (not connected)");
+  expect(deviceSelect(dialog).value).toBe("USB Audio (id1)");
+});
+
+test("a device that went stays not connected while another one is open", async () => {
+  const { dialog } = await openAudio(
+    new EngineBackend(),
+    // The status has not caught up yet with the device just saved.
+    { ...RUNNING, musicSlot: { state: "running", wanted: "Scarlett 4i4", lastChannels: 4 } },
+    { device: "Old DAC" },
+  );
+  await waitFor(() =>
+    expect(optionTexts(deviceSelect(dialog))).toContain("Old DAC (not connected)"),
+  );
+});
+
 test("routing for a device can be read under another name", () => {
   const device = { name: "USB Audio", channels: 2 };
   expect(routingFor({ "USB Audio (id1)": ["ltc"] }, device, "USB Audio (id1)")).toEqual([

@@ -265,6 +265,56 @@ test("a lost slot keeps its channel table", async () => {
   expect(optionTexts(device)).toContain("Unplugged 6 (not connected)");
 });
 
+test("a slot's device open under another label is shown as connected under the name chosen", async () => {
+  const { dialog } = await openAudio([{ enabled: true, device: "Behringer 8 (id2)" }], {
+    ...RUNNING,
+    ltcSlots: [
+      {
+        state: "running",
+        device: { name: "Behringer 8", channels: 8, sampleRate: 48000 },
+        lastChannels: 8,
+      },
+      OFF,
+    ],
+  });
+  const device = select(dialog, "Slot 2 device");
+  expect(device.value).toBe("Behringer 8 (id2)");
+  expect(optionTexts(device)).toContain("Behringer 8 (id2) (8 ch)");
+  expect(optionTexts(device)).not.toContain("Behringer 8 (id2) (not connected)");
+});
+
+// Slot 1 opened it while the system still numbered it; the list no longer does.
+test("a slot on slot 1's device, open under a name no longer listed, is shown as connected", async () => {
+  const { dialog } = await openAudio(
+    [{ enabled: true, device: "USB Audio (id1)" }],
+    {
+      ...RUNNING,
+      device: { name: "USB Audio (id1)", channels: 4, sampleRate: 48000 },
+      musicSlot: { state: "running", wanted: "USB Audio (id1)", lastChannels: 4 },
+      ltcSlots: [{ state: "sameAsMusic", device: null, lastChannels: null }, OFF],
+    },
+    { device: "USB Audio (id1)" },
+  );
+  const device = select(dialog, "Slot 2 device");
+  expect(device.value).toBe("USB Audio (id1)");
+  expect(optionTexts(device)).toContain("USB Audio (id1) (4 ch)");
+  expect(optionTexts(device)).not.toContain("USB Audio (id1) (not connected)");
+});
+
+test("a slot on slot 1's device is not connected while slot 1 waits for it", async () => {
+  const { dialog } = await openAudio(
+    [{ enabled: true, device: "USB Audio (id1)" }],
+    {
+      ...RUNNING,
+      device: null,
+      musicSlot: { state: "notConnected", wanted: "USB Audio (id1)", lastChannels: 4 },
+      ltcSlots: [{ state: "lost", device: null, lastChannels: 4 }, OFF],
+    },
+    { device: "USB Audio (id1)" },
+  );
+  expect(optionTexts(select(dialog, "Slot 2 device"))).toContain("USB Audio (id1) (not connected)");
+});
+
 test("the same device as slot 1 is explained, and its table is not shown twice", async () => {
   const { dialog } = await openAudio(
     [{ enabled: true, device: "Scarlett 4i4" }],
