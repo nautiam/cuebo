@@ -687,9 +687,10 @@ impl Renderer {
             }
         }
         self.core.settle_delay();
+        let wire = heard_at;
+        self.core.land_seek(wire);
         let before = self.core.snapshot();
         let rate = u64::from(self.core.engine_rate().max(1));
-        let wire = heard_at;
         // What is rendered now is heard the output delay later.
         let heard_at = wire + before.output_delay as u64 * 1_000_000_000 / rate;
         // A loop set behind the playhead does not stop it.
@@ -3891,7 +3892,7 @@ impl Control {
         }
         let failed = opened.is_none();
         match opened {
-            Some((device, link, rate)) => self.take_device(device, link, rate, kept, false),
+            Some((device, link, rate)) => self.take_device(device, link, rate, kept, None),
             // A device that would not open leaves the silent clock running as it was.
             None if on_device || target.is_none() || self.output.is_none() => {
                 self.close_output();
@@ -3914,7 +3915,7 @@ impl Control {
 
     fn start_silent(&mut self, kept: Option<i64>) {
         let (output, link) = self.silent_clock();
-        self.install(output, link, SILENT_RATE, kept, false);
+        self.install(output, link, SILENT_RATE, kept, false, None);
     }
 
     /// Built with the delay applied: the one wanted may have changed while it played.
@@ -3944,7 +3945,7 @@ impl Control {
         }
         self.close_output();
         let (output, link) = self.silent_clock();
-        self.install(output, link, SILENT_RATE, kept, true);
+        self.install(output, link, SILENT_RATE, kept, true, Some(heard_at));
         self.line_took_all(true);
         self.unheard = run.map(|(position, ran)| Unheard {
             loads: self.current,
@@ -4229,7 +4230,9 @@ impl Control {
             0 => now + Duration::from_nanos(self.applied_delay_nanos + latency + block),
             at => self.epoch + Duration::from_nanos(at + block),
         };
-        let ahead = heard_at.saturating_duration_since(now);
+        // Not told its block, it takes the last block for the next: that one may be heard already.
+        let heard_at = heard_at.max(now);
+        let ahead = heard_at - now;
         let runs = self.runs_on();
         let chased = self.chased_from(now, ahead).filter(|_| runs);
         let run = match chased {
@@ -4238,7 +4241,8 @@ impl Control {
             None => self.hold().map(|position| (position, false)),
         };
         let kept = run.map(|(position, _)| position);
-        self.take_device(device, link, rate, kept, runs);
+        let heard = runs.then_some(heard_at);
+        self.take_device(device, link, rate, kept, heard);
         if runs {
             self.line_took_all(true);
             self.unheard = run.map(|(position, ran)| Unheard {
@@ -4278,20 +4282,22 @@ impl Control {
         Some((track_samples(frame, rate, spec).round() as i64).clamp(0, end))
     }
 
+    /// `runs`: on at once, the device's next block heard then.
     fn take_device(
         &mut self,
         device: Opened,
         link: Link,
         rate: u32,
         kept: Option<i64>,
-        runs: bool,
+        runs: Option<Instant>,
     ) {
         self.close_output();
         self.device_problem = None;
         self.chosen_ran = true;
         self.music_slot.state = MusicSlotState::Running;
         self.music_slot.last_channels = Some(device.info.channels);
-        self.install(Some(Output::Device(device)), link, rate, kept, runs);
+        let output = Some(Output::Device(device));
+        self.install(output, link, rate, kept, runs.is_some(), runs);
     }
 
     /// The track position the line of the current link reaches at `at`, round a loop the core takes.
@@ -4418,7 +4424,8 @@ impl Control {
         }
     }
 
-    /// `runs`: on from `kept` at once, with nothing waited for.
+    /// `runs`: on from `kept` at once, with nothing waited for; heard from `heard_at` if the
+    /// new core has a block heard then.
     fn install(
         &mut self,
         output: Option<Output>,
@@ -4426,6 +4433,7 @@ impl Control {
         rate: u32,
         kept: Option<i64>,
         runs: bool,
+        heard_at: Option<Instant>,
     ) {
         debug_assert!(
             !runs || self.output.is_none(),
@@ -4490,7 +4498,8 @@ impl Control {
         if self.spec.is_some() {
             self.install_track(!runs);
             if let Some(position) = kept {
-                self.jump(position, !runs);
+                let heard_at = heard_at.map(|at| at.duration_since(self.epoch).as_nanos() as u64);
+                self.jump(position, !runs, heard_at);
             }
         }
         if runs {
@@ -4594,10 +4603,10 @@ impl Control {
 
     /// Held until its blocks are there, so that the core and every output jump together.
     fn seek_to(&mut self, position: i64) {
-        self.jump(position, true);
+        self.jump(position, true, None);
     }
 
-    fn jump(&mut self, position: i64, wait: bool) {
+    fn jump(&mut self, position: i64, wait: bool, heard_at: Option<u64>) {
         let position = match &self.view {
             Some(view) => {
                 let engine = to_engine(position, view.rate, self.engine_rate);
@@ -4606,11 +4615,11 @@ impl Control {
             }
             None => position,
         };
-        self.pin_and_seek(position, wait);
+        self.pin_and_seek(position, wait, heard_at);
     }
 
     /// The slots are waited for as the music is: a slot late by a block comes in late.
-    fn pin_and_seek(&mut self, position: i64, wait: bool) {
+    fn pin_and_seek(&mut self, position: i64, wait: bool, heard_at: Option<u64>) {
         let mut targets: Vec<(Arc<BlockStream>, i64)> = self
             .aux_streams()
             .into_iter()
@@ -4630,7 +4639,14 @@ impl Control {
             }
         }
         let seq = self.sent_seq;
-        self.send(Command::Seek { seq, position });
+        self.send(match heard_at {
+            Some(heard_at) => Command::SeekHeard {
+                seq,
+                position,
+                heard_at,
+            },
+            None => Command::Seek { seq, position },
+        });
     }
 
     /// Not while the timecode coming in drives: a short silence beats falling behind it.
@@ -5263,7 +5279,7 @@ impl Control {
         self.send_load(self.view.clone(), Some(media));
         if let Some((_, engine, track)) = last_seek {
             self.seek = Some((self.current, engine, track));
-            self.pin_and_seek(engine, true);
+            self.pin_and_seek(engine, true, None);
         }
         // Asked of the load this one replaces: a loss before it is applied runs on from there.
         if let Some((_, _, position)) = self.asked_seek.filter(|(_, loads, _)| *loads == replaced) {
@@ -5850,7 +5866,10 @@ impl Control {
             Command::Play { .. } | Command::RunOn { .. } => self.plays_on = true,
             _ => {}
         }
-        if matches!(command, Command::Seek { .. } | Command::Load { .. }) {
+        if matches!(
+            command,
+            Command::Seek { .. } | Command::SeekHeard { .. } | Command::Load { .. }
+        ) {
             if let Some(chase) = &mut self.chase {
                 chase.probe = None;
             }
@@ -5862,6 +5881,7 @@ impl Control {
                 | Command::RunOn { .. }
                 | Command::Pause { .. }
                 | Command::Seek { .. }
+                | Command::SeekHeard { .. }
                 | Command::Halt
         );
         self.backlog.push_back(command);
@@ -6283,7 +6303,7 @@ impl Control {
             chase.held = None;
         }
         // Timecode coming in does not wait: a short silence beats falling behind it.
-        self.jump(position, false);
+        self.jump(position, false, None);
         let applied_at = self.commands_sent + self.backlog.len() as u64;
         if let Some(chase) = &mut self.chase {
             chase.probe = Some(Probe { applied_at, lead });
@@ -6304,7 +6324,7 @@ impl Control {
         self.drop_waiting_play();
         let seq = self.sent_seq;
         self.send(Command::Pause { seq });
-        self.jump(position, false);
+        self.jump(position, false, None);
     }
 
     /// Invalidated again within a second: lost instead, and found by the watch.
@@ -7229,6 +7249,207 @@ mod tests {
         let seen = wire_and_map(&mut renderer, &link.shared, 0..200);
         assert!(seen[..4_800].iter().all(|(value, _)| *value == 0.0));
         assert_on_the_wire(&seen);
+    }
+
+    fn push(link: &mut Link, command: Command) {
+        assert!(link.commands.try_push(command).is_ok());
+    }
+
+    /// A new core that renders silence up to block `lands`, then runs on, told in a
+    /// `SeekHeard` that `position` is heard at `meant`.
+    fn landing(
+        delay_nanos: u64,
+        position: i64,
+        meant: u64,
+        lands: u64,
+        set: impl FnOnce(&mut Link),
+    ) -> (Link, Renderer) {
+        let (mut link, mut renderer) = Link::new(48_000, 2, delay_nanos);
+        let track = Some(counted("t", 200_000));
+        push(&mut link, Command::Load { seq: 1, track });
+        set(&mut link);
+        wire_and_map(&mut renderer, &link.shared, 0..lands);
+        let heard_at = meant;
+        push(
+            &mut link,
+            Command::SeekHeard {
+                seq: 1,
+                position,
+                heard_at,
+            },
+        );
+        push(&mut link, Command::RunOn { seq: 1 });
+        (link, renderer)
+    }
+
+    /// Where the map says block `block` is heard from, once rendered.
+    fn landed_at(link: &Link, renderer: &mut Renderer, block: u64) -> i64 {
+        renderer.render(&mut [0.0; 2 * BLOCK], block_heard(block));
+        let anchor = link.shared.map.read();
+        assert!(anchor.playing);
+        anchor.position
+    }
+
+    #[test]
+    fn a_seek_heard_runs_on_by_as_long_as_it_lands_off() {
+        let block = BLOCK as i64;
+        let a_little = 3_000_000;
+        for (meant, lands, on) in [
+            (block_heard(10), 10, 0),
+            (block_heard(10), 11, block),
+            (block_heard(10), 13, 3 * block),
+            (block_heard(12), 11, -block),
+            (block_heard(10) + a_little, 10, -144),
+            (block_heard(10) - a_little, 10, 144),
+        ] {
+            let (link, mut renderer) = landing(0, 50_000, meant, lands, |_| {});
+            let seen = wire_and_map(&mut renderer, &link.shared, lands..lands + 40);
+            assert_eq!(
+                seen[0].1,
+                Some(50_000 + on),
+                "meant {meant}, landed on {lands}"
+            );
+            assert_on_the_wire(&seen);
+        }
+    }
+
+    #[test]
+    fn a_seek_heard_begins_its_ltc_at_a_frame_edge_where_it_lands() {
+        let ltc_on_the_right = |link: &mut Link| {
+            let mut routes = [crate::route::ChannelSource::Mute; crate::route::MAX_CHANNELS];
+            routes[1] = crate::route::ChannelSource::Ltc;
+            push(link, Command::Routing(routes));
+        };
+        // An edge between where it was sent and where it lands: 25 fps is 1920 samples.
+        let (sent, edge) = (51_600, 53_760);
+        let (link, mut renderer) = landing(0, sent, block_heard(10), 11, ltc_on_the_right);
+        let mut out = [0.0; 2 * BLOCK];
+        let mut ltc = Vec::new();
+        for block in 11..17 {
+            renderer.render(&mut out, block_heard(block));
+            ltc.extend(out.chunks(2).map(|frame| frame[1]));
+        }
+        let first = ltc.iter().position(|&sample| sample != 0.0);
+        assert_eq!(first, Some((edge - sent - BLOCK as i64) as usize));
+        drop(link);
+    }
+
+    #[test]
+    fn a_seek_heard_counts_the_output_delay_in_when_its_block_is_heard() {
+        let delay = 20_000_000;
+        let meant = block_heard(10) + delay;
+        let (link, mut renderer) = landing(delay, 50_000, meant, 11, |_| {});
+        assert_eq!(landed_at(&link, &mut renderer, 11), 50_000 + BLOCK as i64);
+    }
+
+    #[test]
+    fn a_plain_seek_on_a_run_on_lands_where_it_was_sent() {
+        let (mut link, mut renderer) = Link::new(48_000, 2, 0);
+        let track = Some(counted("t", 200_000));
+        push(&mut link, Command::Load { seq: 1, track });
+        wire_and_map(&mut renderer, &link.shared, 0..13);
+        let position = 50_000;
+        push(&mut link, Command::Seek { seq: 1, position });
+        push(&mut link, Command::RunOn { seq: 1 });
+        assert_eq!(landed_at(&link, &mut renderer, 13), 50_000);
+    }
+
+    #[test]
+    fn a_seek_heard_is_landed_by_the_run_on_it_waits_for() {
+        let block = BLOCK as i64;
+        // The run on comes a block later, in the next callback.
+        let (mut link, mut renderer) = Link::new(48_000, 2, 0);
+        let track = Some(counted("t", 200_000));
+        push(&mut link, Command::Load { seq: 1, track });
+        wire_and_map(&mut renderer, &link.shared, 0..11);
+        let (position, heard_at) = (50_000, block_heard(10));
+        let seek = |position| Command::SeekHeard {
+            seq: 1,
+            position,
+            heard_at,
+        };
+        push(&mut link, seek(position));
+        wire_and_map(&mut renderer, &link.shared, 11..12);
+        assert_eq!(renderer.core.snapshot().position, 50_000);
+        push(&mut link, Command::RunOn { seq: 1 });
+        assert_eq!(landed_at(&link, &mut renderer, 12), 50_000 + 2 * block);
+        // Held, it moves nothing; another command for the transport after it is no run on.
+        for (then, from) in [
+            (Command::Play { seq: 2 }, 50_000),
+            (Command::Pause { seq: 2 }, 50_000),
+            (
+                Command::Seek {
+                    seq: 2,
+                    position: 70_000,
+                },
+                70_000,
+            ),
+        ] {
+            let (mut link, mut renderer) = Link::new(48_000, 2, 0);
+            let track = Some(counted("t", 200_000));
+            push(&mut link, Command::Load { seq: 1, track });
+            push(&mut link, seek(position));
+            wire_and_map(&mut renderer, &link.shared, 0..13);
+            let snapshot = renderer.core.snapshot();
+            assert_eq!(
+                (snapshot.status, snapshot.position),
+                (Status::Stopped, 50_000)
+            );
+            push(&mut link, then);
+            push(&mut link, Command::RunOn { seq: 3 });
+            assert_eq!(landed_at(&link, &mut renderer, 13), from);
+        }
+    }
+
+    #[test]
+    fn a_seek_heard_runs_on_round_the_loop_as_playing_does() {
+        let (a, b) = (40_000, 50_200);
+        let looped = |link: &mut Link| {
+            let span = Some((a, b));
+            push(link, Command::Loop { loads: 1, span });
+        };
+        let block = BLOCK as i64;
+        for (position, meant, lands, from) in [
+            (b - 200, 10, 11, a + block - 200),
+            (a + 100, 12, 11, b - block + 100),
+            // Behind B the loop does not hold it.
+            (60_000, 10, 11, 60_000 + block),
+            (a - 100, 10, 11, a - 100 + block),
+        ] {
+            let (link, mut renderer) = landing(0, position, block_heard(meant), lands, looped);
+            let seen = wire_and_map(&mut renderer, &link.shared, lands..lands + 60);
+            assert_eq!(seen[0].1, Some(from), "from {position}");
+            assert_eq!(renderer.core.snapshot().loop_span, Some((a, b)));
+            assert_on_the_wire(&seen);
+        }
+    }
+
+    #[test]
+    fn a_seek_heard_past_the_end_ends_the_track_as_playing_does() {
+        let near = 200_000 - 100;
+        let (link, mut renderer) = landing(0, near, block_heard(10), 11, |_| {});
+        let mut out = [0.0; 2 * BLOCK];
+        renderer.render(&mut out, block_heard(11));
+        assert!(out.iter().all(|&sample| sample == 0.0), "the end was heard");
+        let snapshot = renderer.core.snapshot();
+        assert_eq!(
+            (snapshot.status, snapshot.position),
+            (Status::Stopped, 200_000)
+        );
+        drop(link);
+        let next = |link: &mut Link| {
+            let track = Some(counted("u", 200_000));
+            let end = EndAction::PlayNext;
+            push(link, Command::Next { track, end });
+        };
+        let (_link, mut renderer) = landing(0, near, block_heard(10), 11, next);
+        renderer.render(&mut [0.0; 2 * BLOCK], block_heard(11));
+        let snapshot = renderer.core.snapshot();
+        assert_eq!((snapshot.status, snapshot.advances), (Status::Playing, 1));
+        assert_eq!(
+            snapshot.position, BLOCK as i64,
+            "the last track was heard on"
+        );
     }
 
     #[test]
