@@ -70,8 +70,8 @@ the LTC decodes back without a wrong frame.
 | A *Release* workflow that builds the installers and makes a draft release when a tag is pushed | Done; not yet run on a real tag |
 | A log file (`cuebo.log`, with **Tools > Open Log Folder**) to attach to a problem report | Done in the code; not yet tried on real Windows and Mac machines |
 
-The first public release, 0.1.0, came after this, as a pre-release. Its installers were
-downloaded and opened before it was published; the
+The first public release, 0.1.0, comes after this, as a pre-release. Its installers are
+downloaded and opened before it is published; the
 [hardware checklist](hardware-checklist.md) is run on real machines after the release (see
 [`releasing.md`](releasing.md)).
 

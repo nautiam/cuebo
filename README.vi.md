@@ -72,7 +72,7 @@ Việc sắp làm nằm ở [lộ trình](docs/roadmap.md) (tiếng Anh).
      WebView2 từ trang của Microsoft trên một máy khác, rồi chạy nó trên máy không mạng
      trước bộ cài của Cuebo.
    - Cuebo cần Windows 10, macOS 11, hoặc Linux mới bằng Ubuntu 22.04 hay Debian 12 trở lên.
-     Cuebo chưa được chạy thử trên máy Windows hay Mac thật.
+     Cuebo chưa được chạy thử trên máy Windows, Mac hay Linux thật.
 
    Bản dựng thử của `main` nằm ở thẻ *Actions* của kho mã: chọn lượt *CI* xanh mới nhất rồi
    tải artifact `cuebo-app-…` hợp với máy. GitHub yêu cầu đăng nhập trước, và artifact là

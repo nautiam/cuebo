@@ -73,7 +73,7 @@ What comes next is in the [roadmap](docs/roadmap.md).
      download Microsoft's WebView2 *Evergreen Standalone Installer* on another one, and run
      it on the offline computer before Cuebo's installer.
    - Cuebo needs Windows 10, macOS 11, or a Linux as recent as Ubuntu 22.04 or Debian 12.
-     It has not been tried on real Windows or Mac machines yet.
+     It has not been tried on real Windows, Mac or Linux machines yet.
 
    Test builds of `main` are in the repository's *Actions* tab: pick the latest green *CI*
    run and download the `cuebo-app-…` artifact for your machine. GitHub asks you to sign in
