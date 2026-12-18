@@ -3979,7 +3979,7 @@ impl Control {
                         && line.moving
                         && line.ran == Some((line.at, line.position))
                 });
-                Some((self.unheard_at(heard_at)?, runs))
+                Some((self.heard_on_line(heard_at)?, runs))
             }
         }
     }
@@ -4031,6 +4031,29 @@ impl Control {
             }
         }
         Some(position.min(view.frames.1 - 1))
+    }
+
+    /// Where the line is heard at `at`: before its turn, back on the line heard running into it.
+    fn heard_on_line(&self, at: Instant) -> Option<i64> {
+        let line = self.unheard.filter(|line| line.loads == self.current)?;
+        if at >= line.at || line.ran != Some((line.at, line.position)) {
+            return self.unheard_at(at);
+        }
+        let view = self.view.as_deref()?;
+        let back = line.at.duration_since(at).as_secs_f64() * f64::from(view.rate);
+        let position = line.position - back as i64;
+        let track = |engine| to_track(engine, view.rate, self.engine_rate);
+        // Back past A is the way it came, up to B: as run_on_heard, wrong by up to a lead on
+        // the way into the loop.
+        if let Some((a, b)) = self
+            .loop_span(Some(view))
+            .map(|(a, b)| (track(a), track(b)))
+        {
+            if b > a && (a..b).contains(&line.position) && position < a {
+                return Some(a + (position - a).rem_euclid(b - a));
+            }
+        }
+        Some(position.max(view.pre_roll.1))
     }
 
     /// A core heard, then standing, never applies what is sent next: it is told on a line from
@@ -4277,6 +4300,10 @@ impl Control {
         let view = self.view_of(applied.loads)?;
         let snapshot = applied.snapshot;
         let mut position = snapshot.position;
+        // Just installed, not followed yet: its own map says when what it rendered is heard.
+        if self.smoother.generation() != Some(snapshot.generation) {
+            self.smoother.update(self.link.shared.map.read());
+        }
         if snapshot.status == Status::Playing
             && self.smoother.generation() == Some(snapshot.generation)
         {
