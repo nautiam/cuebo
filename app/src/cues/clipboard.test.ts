@@ -15,7 +15,11 @@ let uninstall: () => void = () => {};
 const store = () => useDocument.getState();
 const cues = () => store().document.cues;
 
-function fire(type: "copy" | "cut" | "paste", data = new Map<string, string>(), target?: Element) {
+function fire(
+  type: "copy" | "cut" | "paste" | "beforecopy" | "beforecut" | "beforepaste",
+  data = new Map<string, string>(),
+  target?: Element,
+) {
   const event = new Event(type, { bubbles: true, cancelable: true });
   Object.defineProperty(event, "clipboardData", {
     value: {
@@ -136,15 +140,8 @@ test("copy and paste in a text field are left to the text", async () => {
   expect(cues()).toHaveLength(1);
 });
 
-// WebKit turns the Edit menu's Copy, Cut and Paste on only when these are prevented, with no text
-// selected and no field being edited: which is when cues are chosen.
-function before(type: "beforecopy" | "beforecut" | "beforepaste", target?: Element) {
-  const event = new Event(type, { bubbles: true, cancelable: true });
-  act(() => {
-    (target ?? document.body).dispatchEvent(event);
-  });
-  return event.defaultPrevented;
-}
+const before = (type: "beforecopy" | "beforecut" | "beforepaste", target?: Element) =>
+  fire(type, new Map(), target).prevented;
 
 test("selected cues turn the menu's Copy, Cut and Paste on", async () => {
   await open((doc) => [cueOf(doc, "a", 30)]);
@@ -152,6 +149,8 @@ test("selected cues turn the menu's Copy, Cut and Paste on", async () => {
   expect(before("beforecopy")).toBe(true);
   expect(before("beforecut")).toBe(true);
   expect(before("beforepaste")).toBe(true);
+  uninstall();
+  expect(before("beforecopy")).toBe(false);
 });
 
 test("with no cue Copy and Cut stay off, with no track Paste does", async () => {
@@ -172,7 +171,7 @@ test("only locked cues turn Copy on, not Cut", async () => {
   expect(before("beforecut")).toBe(false);
 });
 
-test("a text field, selected text or a dialog keeps the menu's own Copy, Cut and Paste", async () => {
+test("a text field or a dialog keeps the menu's own Copy, Cut and Paste", async () => {
   await open((doc) => [cueOf(doc, "a", 30)]);
   act(() => store().selectCues(["a"]));
   const kinds = ["beforecopy", "beforecut", "beforepaste"] as const;
@@ -181,18 +180,26 @@ test("a text field, selected text or a dialog keeps the menu's own Copy, Cut and
   field.focus();
   for (const kind of kinds) expect(before(kind, field)).toBe(false);
   field.blur();
-  const text = document.createElement("p");
-  text.textContent = "some words";
-  document.body.append(text);
-  window.getSelection()?.selectAllChildren(text);
-  for (const kind of kinds) expect(before(kind, text)).toBe(false);
-  window.getSelection()?.removeAllRanges();
   const dialog = document.createElement("div");
   dialog.setAttribute("aria-modal", "true");
   document.body.append(dialog);
   for (const kind of kinds) expect(before(kind)).toBe(false);
   dialog.remove();
   for (const kind of kinds) expect(before(kind)).toBe(true);
+});
+
+test("with text selected outside a field the menu's Copy is its own, but a copy still takes the cues", async () => {
+  await open((doc) => [cueOf(doc, "a", 30)]);
+  act(() => store().selectCues(["a"]));
+  const text = document.createElement("p");
+  text.textContent = "some words";
+  document.body.append(text);
+  window.getSelection()?.selectAllChildren(text);
+  expect(before("beforecopy", text)).toBe(false);
+  expect(fire("copy", new Map(), text).data.has(CUE_MIME)).toBe(true);
+  // Text outside a field is never cut or pasted over, so Cut and Paste stay the cues'.
+  expect(before("beforecut", text)).toBe(true);
+  expect(before("beforepaste", text)).toBe(true);
 });
 
 test("pasting text that is not cues does nothing", async () => {

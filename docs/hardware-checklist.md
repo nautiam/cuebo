@@ -823,10 +823,11 @@ Only on macOS.
   the cues do not change.
 - [ ] **Copy, cut and paste cues.** With no text selected, select two cues and open the
   **Edit** menu; then press Cmd+C, select another track and press Cmd+V; then Cmd+X on a cue.
-  Do it again in a text field, with some of its text selected.
-  Expected: **Copy**, **Cut** and **Paste** are on while cues are selected, and the cues are
-  copied, pasted at the playhead and cut. In the field the text is copied, cut and pasted,
-  not the cues.
+  Lock the cue's type and open **Edit** again. Do it again in a text field, with some of its
+  text selected.
+  Expected: **Copy** is on while cues are selected, **Cut** while one of them is not locked,
+  and **Paste** while a track is selected. The cues are copied, pasted at the playhead of the
+  other track, and cut. In the field the text is copied, cut and pasted, not the cues.
 - [ ] **Cmd+Option+L and Cmd+Option+P,** away from a text field and while typing in a cell.
   Expected: **Label cues when they are created** and **Pause while labelling** turn on and off
   once per press; the Finder does not open the Downloads folder.

@@ -148,7 +148,9 @@ function paste(event: ClipboardEvent, reach: Pick<Services, "transport">): void 
 // WebKit's Edit menu has Copy and Cut off with no text selected, and Paste off outside a field,
 // unless the page prevents these: so on macOS the menu could never send cues their events.
 function canHandle(kind: "copy" | "cut" | "paste"): boolean {
-  if (!ours() || window.getSelection()?.isCollapsed === false) return false;
+  if (!ours()) return false;
+  // Selected text turns Copy on by itself; outside a field it cannot be cut or pasted over.
+  if (kind === "copy" && window.getSelection()?.isCollapsed === false) return false;
   const store = useDocument.getState();
   if (kind === "paste") return selectedTrackBounds() !== null;
   const ids =
@@ -167,7 +169,9 @@ export function installCueClipboard(
   const enable = (kind: "copy" | "cut" | "paste") => (event: Event) => {
     if (canHandle(kind)) event.preventDefault();
   };
-  const [beforeCopy, beforeCut, beforePaste] = [enable("copy"), enable("cut"), enable("paste")];
+  const beforeCopy = enable("copy");
+  const beforeCut = enable("cut");
+  const beforePaste = enable("paste");
   target.addEventListener("copy", onCopy);
   target.addEventListener("cut", onCut);
   target.addEventListener("paste", onPaste);
