@@ -310,8 +310,68 @@ that runs in the callback of its own device. It reads the `TimeMap` of slot 1, t
 device, which says where the music is at a given time, and keeps a smoother for its own
 clock. It turns "this sample reaches the ear at this moment" into a position in the music and
 asks the same pure `render_ltc` function for the frame there. When the two clocks are a
-sample or more apart it moves the LTC by whole samples; it never resamples and never changes
-the speed of the music. The callback takes no lock and allocates nothing.
+sample or more apart it moves the LTC by whole samples; it never resamples the LTC and never
+changes the speed of the music on slot 1. The callback takes no lock and allocates nothing.
+
+Music on slots 2 and 3 (plan 20) is not read again there: slot 1's core is the one place
+that reads music, and the other slots copy what it plays.
+
+- **The tap.** Just before `mix`, after the volume, the fades, the loop and the sound of
+  Media 2 and 3 are in `left` and `right`, the callback of slot 1 copies them into a ring
+  for each slot that plays music (`FollowTap`), with a mark for each block: the first output
+  frame of slot 1, the count and when it is heard. The ring holds output frames, not
+  positions in the music, so a seek, a chase or a change of track needs nothing on the other
+  side. A block that does not fit is left out whole, and the reader sees a hole.
+- **The follower** (`Follower`, in `slot_follow.rs`) runs in the callback of slot 2 or 3. It
+  keeps a smoother for slot 1's clock, from the marks, and one for its own device. For each
+  callback it wants the frame of slot 1 heard at the same moment as its own first frame,
+  less the slot's **Delay**, and a second-order loop on that phase error sets the ratio of a
+  `rubato::Async` sinc resampler (128 taps; its delay of 63 frames of slot 1 is counted in
+  the position). The loop is wide (0.5 Hz) while it locks and narrows to 0.01 Hz, so that the
+  jitter of timestamps does not reach the pitch. An error over 5 ms, or a clock that breaks,
+  fades out in 5 ms and starts again at the wanted frame; a hole fades out and goes on where
+  the lock would have been. Every buffer is allocated when the slot opens.
+- **The delay D.** A slot can only play frames slot 1 has already made. When a slot with
+  music is heard later than slot 1, its **Delay** counted, slot 1 runs ahead by D, up to
+  500 ms: the core renders D early, the anchors it publishes say `heard_at + D`, and slot 1's
+  own sound goes through a delay line of D before the device. Since LTC, MTC, Art-Net, OSC
+  and the video all read their time from the `TimeMap`, they move by D together.
+- **When D changes** (not yet in the code). D changes only while nothing sounds: stopped, a
+  pause whose fade has played out and whose delay line is drained, or a chase holding the
+  transport. The core publishes `drained` and the D in effect in its snapshot; the control
+  thread sends `OutputDelay` only once it sees `drained`, and the core keeps a new D waiting
+  until the line is empty, never cutting one (a Play right after Pause plays on the old D,
+  and the new one waits for the next silence). A new D is a new generation. While playing, D
+  never changes. The first need of a slot comes from the reported latencies
+  (`Health::note_latency`, `first_need`); after that it is measured at each stop from the
+  least lead seen over at least a second, and `plan_output_delay` gives
+  `D = max(need) + margin` (20 ms and one callback of slot 1), sent when it moves by more
+  than 5 ms; after a pause it only rises. A slot not measured yet does not lower D, and D
+  goes back to 0 only once no slot plays music. Every transport command is heard D later.
+  The chase reads the D the core applied: its lead moves by ΔD, is clamped at
+  `MAX_CHASE_LEAD + D`, and it settles for `CHASE_SETTLE + D + lat_1`. <!-- KH20 -->
+- **Behind** (not yet in the code). While playing, a slot whose least lead stays under 3 ms
+  for 500 ms, that has a real hole, or that starts again three times in a second on its own
+  clock, is `behind`: its music fades out, its follower keeps running muted so its lead is
+  still measured, and its LTC goes on. It does not come back while playing; at the next
+  silence D rises to fit it (up to 500 ms) and the music comes back at the next Play. A slot
+  that would need more than 500 ms stays behind and is left out of D. A slot that opens, or
+  whose music is turned on, while playing waits muted and fades in once its lead has been at
+  least 5 ms for a second; after 3 s it is behind. Slot 1 does not notice any of it, bit for
+  bit. Two cases leave a slot behind for a whole song: a show that never stops (the next
+  track, an A–B loop), and Play pressed before D could be worked out. <!-- KH20 -->
+- **Where the tap is** (not yet in the code). The tap takes slot 1's mix after the main and
+  Media 2/3 sources, the volume, the fades and the loop, before slot 1's routing: slot 1 can
+  carry LTC only while slot 2 plays the music. The **OUT** volume applies to slots 2 and 3
+  too; there is no gain of their own. Only `FollowMode::Async` is used; `Slip` stays in the
+  code and the tests, with no setting. On the silent clock (slot 1 lost) there is no tap and
+  the music slots are silent; D is kept, and the silent clock and the next core of slot 1
+  are built with it. With ±1 ms of timestamp jitter a slot stays within about 3 samples and
+  14 ppm of slot 1. <!-- KH20 -->
+
+On a simulated clock (`tests/multidevice.rs`, ±200 ppm, ±100 µs of jitter) the follower stays
+within half a sample of slot 1, and the rest after taking out a 1 kHz tone is −109 dB; with
+±1 ms of jitter it stays within about 3 samples.
 
 A device that goes away is seen two ways, for every slot: cpal's error callback
 (`DeviceNotAvailable`, `HostUnavailable`, `StreamInvalidated`) and a watchdog on the control

@@ -70,6 +70,25 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   `… is back` or `Cuebo: there is no audio output device`, with `(LTC slot N)` for slots 2
   and 3; a state that does not change is not written again.
 
+**Music on slots 2 and 3** (2026-12-18)
+
+- Slots 2 and 3 in Settings > Audio Output have a **Play music** switch, off at first. Off, a
+  channel is Mute or LTC, as before; on, it takes any of the five sources and shows again
+  what was saved for the device (Mute where nothing was), and the slot plays a copy of what
+  slot 1 plays (OUT volume, fades, the A–B loop, Media 2
+  and 3), resampled by a few hundred ppm to follow slot 1's clock. Slot 1 is not changed, bit
+  for bit, and the LTC of slots 2 and 3 still moves by whole samples.
+- **Slot N LTC delay (ms)** is now **Slot N delay (ms)**, still −250 to 250 ms, and moves
+  both the music and the LTC of its slot.
+- When a slot with music is slower than slot 1, every output waits a little longer (at most
+  500 ms, shown in Audio Output), so that LTC, MTC, Art-Net, OSC and the video stay together.
+  That delay changes only while nothing sounds, never while playing, and every transport
+  command is heard that much later. (Not yet in the code.) <!-- KH20 -->
+- A slot that cannot keep up while playing fades its music out, keeps its LTC, says so, and
+  stays silent until the next stop; then the delay rises and its music comes back at the next
+  Play. Music turned on while playing comes in about a second later if there is room. Slot 1
+  goes on. (Not yet in the code.) <!-- KH20 -->
+
 **The Cuebo mark** (2026-12-18)
 
 - A new look: a dark palette with one orange-red accent (#F04E23), Be Vietnam Pro for text
