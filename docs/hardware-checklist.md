@@ -526,7 +526,8 @@ second computer or a phone that can send OSC for the commands.
   before. Then stop the sender, so that its timecode stands still, unplug the device and plug
   it back in: the playhead goes to the frame of the timecode in, not to where the device
   stood. On a device that does not tell its delay, record the music against the sender's
-  timecode after the plug-back: it is within about a millisecond, not 5-20 ms off.
+  timecode before the unplug and after the plug-back: after, it sits where it sat before,
+  within about a millisecond, not 5-20 ms off.
 - [ ] **Plug back in at 44.1 kHz with a long track.** Set the USB device to 44.1 kHz and
   load a track longer than 30 minutes. Unplug it while playing, plug it back in.
   Write down how long it takes before the music is heard again. Expected: the playhead runs
@@ -574,8 +575,9 @@ Use two real interfaces; a third one that records two channels is best for the m
 - [ ] **Where the music comes back.** Play a track with a click every second, record the
   music of slot 1 and the LTC of slot 2 together, unplug the device of slot 1 and plug it back
   in. Do it with devices of small and of large buffers.
-  Expected: after the plug-back the clicks fall where the LTC says, within a tenth of a
-  millisecond: not one buffer late (a few to a few tens of milliseconds) nor up to 5 ms early.
+  Expected: after the plug-back the clicks fall against the LTC where they fell before the
+  unplug, in the same recording on the same computer, within about a millisecond. They are
+  not a whole buffer late (a few to a few tens of milliseconds), nor a few milliseconds early.
 - [ ] **Two devices of the same model.** Use two identical USB interfaces.
   Expected: they have distinct names in the list and each keeps its own channels.
 - [ ] **Each system.** Repeat the checks above on Windows (WASAPI), on macOS, and on Linux with
