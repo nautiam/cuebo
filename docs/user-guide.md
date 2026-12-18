@@ -548,7 +548,9 @@ to the music. After **Change**:
 - a new delay moves the music and the LTC of that device at once.
 
 Turning **Play music** on or off on a slot that is switched off or has no device asks
-nothing. Changing slot 1 pauses playback, as before.
+nothing; any other change there asks the LTC question, since no music plays on it. The
+exceptions are switching such a slot on when it has a device, and giving a device to a slot
+that is switched on: these bring its music in, so they ask the music question. Changing slot 1 pauses playback, as before.
 
 **Measuring the delay**
 

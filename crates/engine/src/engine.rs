@@ -1283,11 +1283,23 @@ struct Slot {
 
 impl Slot {
     fn plays_music(&self) -> bool {
-        // With no music route it plays nothing, so it must not delay everything else.
-        self.wanted
+        // With no music route it plays nothing, so it must not delay everything else; routes
+        // saved for a device with more channels than this one are not heard either.
+        let channels = self
+            .out
             .as_ref()
-            .is_some_and(|wanted| wanted.music && wanted.routes.iter().copied().any(carries_music))
-            && self.state != LtcSlotState::SameAsMusic
+            .map(|out| usize::from(out.opened.info.channels))
+            .or(self.last_channels.map(usize::from))
+            .unwrap_or(MAX_CHANNELS);
+        self.wanted.as_ref().is_some_and(|wanted| {
+            wanted.music
+                && wanted
+                    .routes
+                    .iter()
+                    .take(channels)
+                    .copied()
+                    .any(carries_music)
+        }) && self.state != LtcSlotState::SameAsMusic
     }
 
     fn behind(&self) -> bool {
@@ -5689,8 +5701,15 @@ impl Control {
         let nanos = if self.smoother.generation() == Some(snapshot.generation) {
             self.smoother.nanos_at(position) as f64
         } else {
-            let anchor = self.link.shared.map.read();
-            if anchor.generation != snapshot.generation || !anchor.playing {
+            let map = &self.link.shared.map;
+            let latest = map.read();
+            // A change told late: the audio side may have rendered past its generation since.
+            let anchor = if latest.generation == snapshot.generation {
+                latest
+            } else {
+                map.latest_of(snapshot.generation)?
+            };
+            if !anchor.playing {
                 return None;
             }
             let per_sample = 1e9 / f64::from(self.engine_rate.max(1));

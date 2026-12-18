@@ -13,6 +13,8 @@ const STRINGS_EN: &str = include_str!("../macos/en.lproj/InfoPlist.strings");
 const STRINGS_VI: &str = include_str!("../macos/vi.lproj/InfoPlist.strings");
 const RELEASE: &str = include_str!("../../../.github/workflows/release.yml");
 const CI: &str = include_str!("../../../.github/workflows/ci.yml");
+const README: &str = include_str!("../../../README.md");
+const NOTICE: &str = include_str!("../../../NOTICE");
 
 const PROMPTS: [&str; 3] = [
     "NSMicrophoneUsageDescription",
@@ -112,6 +114,52 @@ fn the_linux_packages_need_alsa() {
     };
     assert!(depends("deb").contains(&"libasound2".to_string()));
     assert!(depends("rpm").contains(&"alsa-lib".to_string()));
+}
+
+#[test]
+fn the_packages_describe_cuebo_as_the_readme_does() {
+    // Without one the deb says "(none)".
+    let long = conf()["bundle"]["longDescription"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    let readme = README.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(!long.is_empty() && readme.contains(&long), "{long:?}");
+}
+
+#[test]
+fn the_installers_name_the_copyright_holder_of_the_notice() {
+    // Unset, the publisher is the identifier's second word: "github" in Windows' list of apps.
+    let conf = conf();
+    let copyright = conf["bundle"]["copyright"].as_str().unwrap_or_default();
+    let publisher = conf["bundle"]["publisher"].as_str().unwrap_or_default();
+    assert!(
+        NOTICE.lines().any(|line| line == copyright),
+        "{copyright:?}"
+    );
+    assert!(
+        !publisher.is_empty() && copyright.ends_with(&format!(" {publisher}")),
+        "{publisher:?}"
+    );
+}
+
+#[test]
+fn every_png_icon_is_named_for_its_size() {
+    // The deb files a PNG under hicolor/<width>x<height>, and a "@2x" one under a folder no
+    // icon theme reads.
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    for icon in conf()["bundle"]["icon"].as_array().unwrap() {
+        let path = icon.as_str().unwrap();
+        let Some(name) = path
+            .strip_prefix("icons/")
+            .and_then(|n| n.strip_suffix(".png"))
+        else {
+            continue;
+        };
+        let png = std::fs::read(dir.join(path)).unwrap();
+        let side = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().unwrap());
+        assert_eq!(name, format!("{}x{}", side(16), side(20)), "{path}");
+    }
 }
 
 #[test]
