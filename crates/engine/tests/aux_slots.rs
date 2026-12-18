@@ -11,7 +11,7 @@ use cuebo_engine::chase::{ChaseConfig, InputProblem, TimecodeSample, TimecodeSou
 use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
 use cuebo_engine::{
     AuxFailure, AuxSpec, AuxState, ChaseMode, DeviceInfo, EndAction, Engine, EngineEvent, Loader,
-    Media, MediaInfo, OpenDevice, Problem, SlotMix, Status, StreamConfig, TrackSpec,
+    Media, MediaError, MediaInfo, OpenDevice, Problem, SlotMix, Status, StreamConfig, TrackSpec,
 };
 use timecode::FrameRate;
 
@@ -640,5 +640,264 @@ fn a_next_track_replaced_as_it_starts_keeps_its_music_when_its_slot_comes_in() {
         0,
         "of {} samples, b's music and slot not both heard",
         heard.len()
+    );
+}
+
+type Pairs = Arc<Mutex<Vec<[f32; 2]>>>;
+
+/// Plugged in until unplugged, and back at the track's rate; keeps both channels of what it
+/// renders.
+struct Socket {
+    listed: AtomicBool,
+    opens: AtomicUsize,
+    health: Mutex<Option<Arc<Health>>>,
+    heard: Pairs,
+}
+
+impl Socket {
+    fn unplug(&self) {
+        self.listed.store(false, Ordering::SeqCst);
+        if let Some(health) = self.health.lock().unwrap().as_ref() {
+            health.lose("unplugged".into());
+        }
+    }
+}
+
+impl Devices for Socket {
+    fn list(&self) -> Vec<DeviceInfo> {
+        if !self.listed.load(Ordering::SeqCst) {
+            return Vec::new();
+        }
+        vec![DeviceInfo {
+            name: "socket".into(),
+            channels: 2,
+            is_default: true,
+        }]
+    }
+
+    fn open(
+        &self,
+        _: Option<&str>,
+        epoch: Instant,
+        make: &mut dyn FnMut(u32, usize) -> Renderer,
+    ) -> Result<Opened, Problem> {
+        if !self.listed.load(Ordering::SeqCst) {
+            return Err(Problem::NoDevice);
+        }
+        let rate = match self.opens.fetch_add(1, Ordering::SeqCst) {
+            0 => RATE,
+            _ => TRACK_RATE,
+        };
+        let mut renderer = make(rate, 2);
+        let heard = self.heard.clone();
+        let health = Arc::new(Health::default());
+        *self.health.lock().unwrap() = Some(health.clone());
+        let stop = Arc::new(AtomicBool::new(false));
+        let (stopping, beat) = (stop.clone(), health.clone());
+        let thread = std::thread::spawn(move || {
+            const FRAMES: usize = 512;
+            let began = Instant::now();
+            let mut clock = 0u64;
+            let mut out = vec![0.0; FRAMES * 2];
+            while !stopping.load(Ordering::SeqCst) {
+                let due = began.elapsed().as_nanos() as u64 * u64::from(rate) / 1_000_000_000;
+                while clock <= due {
+                    let at = began.duration_since(epoch).as_nanos() as u64
+                        + clock * 1_000_000_000 / u64::from(rate);
+                    renderer.render(&mut out, at);
+                    beat.callback();
+                    let pairs = out.as_chunks::<2>().0;
+                    heard.lock().unwrap().extend_from_slice(pairs);
+                    clock += FRAMES as u64;
+                }
+                sleep(Duration::from_millis(2));
+            }
+        });
+        Ok(Opened {
+            info: OpenDevice {
+                name: "socket".into(),
+                channels: 2,
+                sample_rate: rate,
+            },
+            health,
+            stream: Box::new(Rendering {
+                stop,
+                thread: Some(thread),
+            }) as Box<dyn Any>,
+        })
+    }
+}
+
+/// Each source ramps from 0 to its level over this long, then again: what is heard says where.
+const RAMP_SECONDS: f64 = 10.0;
+
+/// The main slot on the left only, ramping to `MAIN`.
+fn ramp_loader() -> Loader {
+    Arc::new(|_: &Path, _: &[u16], rate: u32, _: &AtomicBool| {
+        let len = (SECONDS * f64::from(rate)) as usize;
+        let ramp = |i: usize| MAIN * ((i as f64 / f64::from(rate)) / RAMP_SECONDS).fract() as f32;
+        let media = Media {
+            sample_rate: rate,
+            left: (0..len).map(ramp).collect(),
+            right: vec![0.0; len].into_boxed_slice(),
+        };
+        let info = MediaInfo {
+            sample_rate: TRACK_RATE,
+            channels: 2,
+            frames: (SECONDS * f64::from(TRACK_RATE)) as u64,
+        };
+        Ok::<_, MediaError>((media, info))
+    })
+}
+
+/// On the right only, ramping to `AUX`, at 48 kHz.
+fn ramp_wav(dir: &Path) -> PathBuf {
+    let path = dir.join("ramp.wav");
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate: TRACK_RATE,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut writer = hound::WavWriter::create(&path, spec).unwrap();
+    for i in 0..(SECONDS * f64::from(TRACK_RATE)) as usize {
+        let at = ((i as f64 / f64::from(TRACK_RATE)) / RAMP_SECONDS).fract();
+        writer.write_sample(0i16).unwrap();
+        writer
+            .write_sample((at * f64::from(AUX) * 32_767.0) as i16)
+            .unwrap();
+    }
+    writer.finalize().unwrap();
+    path
+}
+
+/// How far the slot on the right is ahead of the music on the left, in seconds, at the median.
+fn slot_ahead(pairs: &[[f32; 2]]) -> f64 {
+    let mut ahead: Vec<f64> = pairs
+        .iter()
+        .map(|&[left, right]| {
+            let music = f64::from(left / MAIN) * RAMP_SECONDS;
+            let slot = f64::from(right / AUX) * RAMP_SECONDS;
+            (music, slot)
+        })
+        // Away from where a ramp starts again.
+        .filter(|&(music, slot)| {
+            [music, slot]
+                .iter()
+                .all(|&at| at > 0.1 && at < RAMP_SECONDS - 0.1)
+        })
+        .map(|(music, slot)| slot - music)
+        .collect();
+    assert!(
+        ahead.len() > pairs.len() / 2,
+        "{} of {}",
+        ahead.len(),
+        pairs.len()
+    );
+    ahead.sort_by(f64::total_cmp);
+    ahead[ahead.len() / 2]
+}
+
+/// Where the music on the left was, in seconds, at the median of the last few samples.
+fn music_at(pairs: &[[f32; 2]]) -> f64 {
+    let mut at: Vec<f64> = pairs[pairs.len() - 256..]
+        .iter()
+        .map(|&[left, _]| f64::from(left / MAIN) * RAMP_SECONDS)
+        .collect();
+    at.sort_by(f64::total_cmp);
+    at[at.len() / 2]
+}
+
+#[test]
+fn aux_sources_line_up_after_a_return() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = Arc::new(Socket {
+        listed: AtomicBool::new(true),
+        opens: AtomicUsize::new(0),
+        health: Mutex::default(),
+        heard: Pairs::default(),
+    });
+    let engine = Engine::start_with_devices(
+        ramp_loader(),
+        socket.clone(),
+        StreamConfig::new(dir.path().join("cache")),
+        |_| {},
+    );
+    engine.set_device(Some("socket"));
+    let ramp = ramp_wav(dir.path());
+    // Two and five seconds into the file: each slot ahead of the music by its own amount.
+    let second = i64::from(TRACK_RATE);
+    let mut spec = track(Some(&ramp), slot(-2 * second, 0.0, false));
+    spec.aux[1] = Some(AuxSpec {
+        path: ramp.clone(),
+        mix: slot(-5 * second, 0.0, true),
+    });
+    engine.load(1, Some(spec));
+    wait_for("the slots ready", || {
+        engine.status().aux == [AuxState::Ready, AuxState::Ready]
+    });
+    engine.play(2);
+    wait_for("playing", || engine.state().status == Status::Playing);
+    let (started, at_start) = (Instant::now(), engine.state().position_samples);
+    let heard = || socket.heard.lock().unwrap().clone();
+    let from = heard().len();
+    sleep(Duration::from_millis(800));
+    let before = slot_ahead(&heard()[from + RATE as usize / 5..]);
+    assert!(
+        (before - 2.0).abs() < 0.003,
+        "{before} s ahead before the loss"
+    );
+    socket.unplug();
+    sleep(Duration::from_millis(100));
+    let lost = heard().len();
+    sleep(Duration::from_millis(500));
+    assert_eq!(
+        heard().len(),
+        lost,
+        "still rendering on the unplugged device"
+    );
+    assert_eq!(engine.state().status, Status::Playing);
+    socket.listed.store(true, Ordering::SeqCst);
+    wait_for("back", || socket.opens.load(Ordering::SeqCst) == 2);
+    // Made again at the new rate, the slots come in where the music is.
+    wait_for("the slots ready again", || {
+        engine.status().aux == [AuxState::Ready, AuxState::Ready]
+    });
+    sleep(Duration::from_millis(300));
+    let from = heard().len();
+    sleep(Duration::from_millis(500));
+    let back = heard();
+    let playhead = engine.state().position_samples as f64 / f64::from(TRACK_RATE);
+    // Played on through the loss: as far on as the time gone by.
+    let ran = at_start as f64 / f64::from(TRACK_RATE) + started.elapsed().as_secs_f64();
+    assert!(
+        (playhead - ran).abs() < 0.1,
+        "playhead at {playhead} s, {ran} s gone by"
+    );
+    let music = music_at(&back);
+    assert!(
+        (music - playhead).abs() < 0.05,
+        "music at {music} s, playhead at {playhead} s"
+    );
+    let slot_2 = slot_ahead(&back[from..]);
+    assert!(
+        (slot_2 - 2.0).abs() < 0.003,
+        "slot 2 {slot_2} s ahead after the return"
+    );
+    engine.set_slot_mix(
+        "t",
+        [
+            slot(0, 0.0, false),
+            slot(-2 * second, 0.0, true),
+            slot(-5 * second, 0.0, false),
+        ],
+    );
+    sleep(Duration::from_millis(300));
+    let from = heard().len();
+    sleep(Duration::from_millis(500));
+    let slot_3 = slot_ahead(&heard()[from..]);
+    assert!(
+        (slot_3 - 5.0).abs() < 0.003,
+        "slot 3 {slot_3} s ahead after the return"
     );
 }
