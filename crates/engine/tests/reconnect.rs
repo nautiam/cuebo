@@ -518,9 +518,10 @@ fn stream_invalidated_opens_again_without_waiting() {
     let plug = fake.plug("A", None);
     plug.listed.store(false, Ordering::SeqCst);
     plug.opens_unlisted.store(true, Ordering::SeqCst);
+    let opens = fake.opens();
     let old = fake.health("A", None);
     old.invalidate("the sample rate changed".into());
-    wait_until("opened again", || fake.opens() == 2);
+    wait_until("opened again", || fake.opens() > opens);
     wait_until("a new stream", || {
         !Arc::ptr_eq(&fake.health("A", None), &old)
     });
@@ -541,9 +542,11 @@ fn stream_invalidated_on_an_ltc_slot_opens_it_again() {
     let plug = fake.plug("B", None);
     plug.listed.store(false, Ordering::SeqCst);
     plug.opens_unlisted.store(true, Ordering::SeqCst);
+    // Counted from here: an install of the music device opens every slot again too.
+    let opens = fake.opens_of("B");
     let old = fake.health("B", None);
     old.invalidate("the sample rate changed".into());
-    wait_until("slot 2 opened again", || fake.opens_of("B") == 2);
+    wait_until("slot 2 opened again", || fake.opens_of("B") > opens);
     wait_until("a new stream", || {
         !Arc::ptr_eq(&fake.health("B", None), &old)
     });
