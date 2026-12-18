@@ -568,10 +568,15 @@ khi thiết bị của khe 1 mất, và tự nhận lại thiết bị ngay khi 
   cue cùng thông điệp OSC của chúng cũng vậy; chỉ nhạc của khe 1 im, và thanh dưới ghi *Thiết
   bị âm thanh đã ngắt: nhạc đang im lặng, timecode vẫn chạy*. Cắm lại thì nhạc vào lại đúng
   chỗ kim phát đã tới, với một fade-in 5 ms để không nghe tiếng bụp. <!-- KH22 -->
-- **Mất khe 2 hay 3:** nhạc vẫn phát. Thanh dưới chuyển đỏ với dòng *Thiết bị LTC đã ngắt*,
-  cả trong Show Mode. Khi cắm lại đúng thiết bị đó, Cuebo tự mở lại, và LTC đi tiếp đúng
-  khung của chỗ nhạc đang phát, không cần bấm Play. Nếu không trở lại, hãy kiểm tra dây và
-  dòng dưới khe.
+- **Mất khe 2 hay 3:** nhạc của khe 1 vẫn phát, các đầu ra timecode khác vẫn chạy. Khe bị
+  mất dừng ngay: LTC của nó, và cả nhạc nếu **Phát nhạc** đang bật. Thanh dưới chuyển đỏ, cả
+  trong Show Mode, với dòng *Thiết bị LTC đã ngắt*, hoặc *Thiết bị khe 2 đã ngắt: nhạc và LTC
+  của khe đã dừng* khi khe đó phát nhạc. Dòng dưới khe ghi *Chưa kết nối*. Độ trễ chung giữ
+  nguyên, để khe vừa lại khi trở về. Khi cắm lại đúng thiết bị đó, Cuebo tự mở lại, và LTC đi
+  tiếp đúng khung của chỗ nhạc đang phát, không cần bấm Play. Nhạc của khe vào lại sau khoảng
+  một giây nếu đang phát, hoặc ở lần dừng kế nếu thiết bị giờ cần độ trễ lớn hơn. Nếu không
+  trở lại, hãy kiểm tra dây và dòng dưới khe. Tắt **Phát nhạc** của khe đó thì độ trễ chung
+  hạ xuống ở lần dừng kế.
 - **Mất thiết bị của timecode vào:** Cuebo cũng tự mở lại đầu vào LTC khi thiết bị được cắm
   lại, đúng kênh cũ (xem
   [Chạy theo timecode từ máy khác](#chạy-theo-timecode-từ-máy-khác)).

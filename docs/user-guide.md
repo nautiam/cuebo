@@ -596,10 +596,16 @@ soon as it returns.
   of slot 1 will be silent, and the bar will say *Audio device disconnected: music is silent,
   timecode runs on*. Plugged in again, the music will come back at the place the playhead
   has reached, with a fade-in of 5 ms so that it does not click. <!-- KH22 -->
-- **Slot 2 or 3 lost:** the music goes on. The bottom bar turns red with *LTC device
-  disconnected*, also in Show Mode. When the same device is plugged in again Cuebo opens it
-  by itself, and the LTC goes on at the right frame for where the music is, without pressing
-  Play. If it does not come back, look at the cable and the line under the slot.
+- **Slot 2 or 3 lost:** the music of slot 1 goes on, and so do the other timecode outputs.
+  The lost slot stops at once: its LTC, and its music if **Play music** is on. The bottom bar
+  turns red, also in Show Mode, with *LTC device disconnected*, or with *Slot 2 device
+  disconnected: its music and LTC stopped* when the slot plays music. The line under the
+  slot says *Not connected*. The shared delay stays as it was, so the slot fits again when
+  it is back. When the same device is plugged in again Cuebo opens it by itself, and the LTC
+  goes on at the right frame for where the music is, without pressing Play. Its music comes
+  in about a second later while playing, or at the next stop if the device now needs more
+  delay. If it does not come back, look at the cable and the line under the slot. Turning
+  **Play music** off for that slot lets the shared delay go down at the next stop.
 - **The device of timecode in lost:** the LTC input comes back by itself too when its device
   is plugged in again, on the same channel (see
   [Following timecode from another machine](#following-timecode-from-another-machine)).
