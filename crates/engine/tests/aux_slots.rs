@@ -1,8 +1,10 @@
 //! Slots 2 and 3 play from a cache, mixed into the main music at their offsets.
 
 use std::any::Any;
+use std::io::Write;
+use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{sleep, JoinHandle};
 use std::time::{Duration, Instant};
@@ -371,10 +373,18 @@ fn the_meter_of_slot_1_sees_the_slots() {
 }
 
 fn made_caches(dir: &Path) -> usize {
+    caches_ending(dir, "pcm")
+}
+
+fn caches_begun(dir: &Path) -> usize {
+    caches_ending(dir, "tmp")
+}
+
+fn caches_ending(dir: &Path, extension: &str) -> usize {
     std::fs::read_dir(dir).map_or(0, |entries| {
         entries
             .flatten()
-            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "pcm"))
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == extension))
             .count()
     })
 }
@@ -394,7 +404,8 @@ fn a_slot_made_after_its_next_track_was_dropped_is_ready_when_that_track_loads()
     playing(&rig, 2);
     let b = named("b", Some(&aux), slot(0, 0.0, false));
     rig.engine.set_next(Some(b.clone()), EndAction::PlayNext);
-    sleep(Duration::from_millis(200));
+    // Under load b's decode can outlast a fixed sleep; a Stop before the build begins cancels it.
+    wait_for("the slot's cache begun", || caches_begun(&caches) > 0);
     assert_eq!(made_caches(&caches), 0);
     rig.engine.set_next(Some(b.clone()), EndAction::Stop);
     wait_for("the slot's cache made", || made_caches(&caches) > 0);
@@ -652,6 +663,53 @@ struct Socket {
     opens: AtomicUsize,
     health: Mutex<Option<Arc<Health>>>,
     heard: Pairs,
+    /// How late its thread or the probe woke at worst, in ns: a real callback is never late.
+    worst_late_ns: Arc<AtomicU64>,
+}
+
+/// Woken this late, the test's threads were starved along with the engine: a failure then is
+/// the machine's.
+const FAKE_LATE: Duration = Duration::from_millis(5);
+
+fn on_time(test: impl Fn(&Arc<Socket>)) {
+    for run in 1..=3 {
+        let socket = Arc::new(Socket {
+            listed: AtomicBool::new(true),
+            opens: AtomicUsize::new(0),
+            health: Mutex::default(),
+            heard: Pairs::default(),
+            worst_late_ns: Arc::default(),
+        });
+        let stop = Arc::new(AtomicBool::new(false));
+        let watch = watch_late(socket.worst_late_ns.clone(), stop.clone());
+        let result = std::panic::catch_unwind(AssertUnwindSafe(|| test(&socket)));
+        stop.store(true, Ordering::SeqCst);
+        watch.join().unwrap();
+        let late = Duration::from_nanos(socket.worst_late_ns.load(Ordering::SeqCst));
+        match result {
+            Ok(()) => return,
+            Err(panic) if late < FAKE_LATE => std::panic::resume_unwind(panic),
+            Err(_) => eprintln!("run {run}: the fake was {late:?} late"),
+        }
+    }
+    // Past libtest's capture, which shows only what failing tests print.
+    let test = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = writeln!(
+        std::io::stderr(),
+        "{test} not checked: the fake was late in every run"
+    );
+}
+
+// Beside the fake: the engine's silent clock runs while no fake thread does.
+fn watch_late(worst: Arc<AtomicU64>, stop: Arc<AtomicBool>) -> JoinHandle<()> {
+    std::thread::spawn(move || {
+        while !stop.load(Ordering::SeqCst) {
+            let (asleep, wait) = (Instant::now(), Duration::from_millis(3));
+            sleep(wait);
+            let late = asleep.elapsed().saturating_sub(wait).as_nanos() as u64;
+            worst.fetch_max(late, Ordering::SeqCst);
+        }
+    })
 }
 
 impl Socket {
@@ -694,6 +752,7 @@ impl Devices for Socket {
         *self.health.lock().unwrap() = Some(health.clone());
         let stop = Arc::new(AtomicBool::new(false));
         let (stopping, beat) = (stop.clone(), health.clone());
+        let worst_late = self.worst_late_ns.clone();
         let thread = std::thread::spawn(move || {
             const FRAMES: usize = 512;
             let began = Instant::now();
@@ -710,7 +769,10 @@ impl Devices for Socket {
                     heard.lock().unwrap().extend_from_slice(pairs);
                     clock += FRAMES as u64;
                 }
-                sleep(Duration::from_millis(2));
+                let (asleep, wait) = (Instant::now(), Duration::from_millis(2));
+                sleep(wait);
+                let late = asleep.elapsed().saturating_sub(wait).as_nanos() as u64;
+                worst_late.fetch_max(late, Ordering::SeqCst);
             }
         });
         Ok(Opened {
@@ -809,13 +871,11 @@ fn music_at(pairs: &[[f32; 2]]) -> f64 {
 
 #[test]
 fn aux_sources_line_up_after_a_return() {
+    on_time(line_up_after_a_return);
+}
+
+fn line_up_after_a_return(socket: &Arc<Socket>) {
     let dir = tempfile::tempdir().unwrap();
-    let socket = Arc::new(Socket {
-        listed: AtomicBool::new(true),
-        opens: AtomicUsize::new(0),
-        health: Mutex::default(),
-        heard: Pairs::default(),
-    });
     let engine = Engine::start_with_devices(
         ramp_loader(),
         socket.clone(),

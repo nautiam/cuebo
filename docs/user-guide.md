@@ -404,7 +404,10 @@ Ctrl+Shift+, (Cmd+Shift+, on a Mac) opens Settings on this section.
 - The line under it says which device is in use: *In use: name, N channels, rate Hz*, or
   why there is none: *Not connected · waiting for name*, *Could not open the device · Cuebo
   tries again every second*, or *No audio device · Cuebo opens one when it is plugged in*.
-  Pointing at it gives the reason.
+  Pointing at it gives the reason. While a device that came back during playback is being
+  opened, it says *Connecting · name*: some devices, Bluetooth among others, take a few
+  hundred ms to start. Cuebo waits up to 2 seconds, then lets it go and tries again. Nothing
+  to do; if it keeps coming back, look at the device or its cable.
 - **Channels:** one row per channel of the device in use, **Channel 1**, **Channel 2** and
   so on, each set to one of **Mute**, **Track Audio Left**, **Track Audio Right**,
   **Track Audio Mono** or **LTC**. The rows are there only while a device is in use, and
@@ -626,7 +629,9 @@ takes the device back by itself as soon as it returns.
   with no button to press. The music comes back at the place the playhead has reached, with
   a fade-in of 5 ms so that it does not click, and the line on the bar goes. The LTC on its
   channels goes on at the right frame. The music of slots 2 and 3 comes in about a second
-  later, or at the next stop if a slot cannot keep up by then.
+  later, or at the next stop if a slot cannot keep up by then. Until the device starts, which
+  can take a few hundred ms, Bluetooth among others, slot 1 says *Connecting · name*; one that
+  has not started after 2 seconds is let go and tried again.
 - **Slot 1 lost or back while stopped:** nothing plays, so nothing runs on. Lost, the bar
   says *Audio device disconnected: press Play once it is back*; Play still moves the
   playhead and the timecode, in silence. Back, Cuebo opens the device where the playhead

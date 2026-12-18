@@ -393,7 +393,10 @@ Ctrl+Shift+, (Cmd+Shift+, trên Mac) mở Cài đặt ở đúng mục này.
 - Dòng bên dưới cho biết đang dùng thiết bị nào: *Đang dùng: tên, N kênh, tần số Hz*, hoặc
   vì sao không có: *Chưa kết nối · đang chờ tên*, *Không mở được thiết bị · Cuebo thử lại mỗi
   giây*, hay *Không có thiết bị âm thanh · Cuebo mở thiết bị khi được cắm vào*. Trỏ vào thì
-  hiện lý do.
+  hiện lý do. Trong lúc Cuebo đang mở một thiết bị vừa trở lại khi đang phát, dòng này ghi
+  *Đang kết nối · tên*: có thiết bị, như Bluetooth, cần vài trăm ms mới chạy. Cuebo chờ tối
+  đa 2 giây, quá thì thả ra rồi thử lại. Không cần làm gì; nếu dòng này cứ hiện lại, hãy xem
+  thiết bị hay dây cáp.
 - **Các kênh:** mỗi kênh của thiết bị đang dùng một dòng, **Kênh 1**, **Kênh 2**…, mỗi dòng
   chọn một trong **Tắt**, **Nhạc Track kênh trái**, **Nhạc Track kênh phải**,
   **Nhạc Track mono** hoặc **LTC**. Các dòng này chỉ có khi đang dùng một thiết bị, và
@@ -599,10 +602,13 @@ bị ngay khi nó trở lại.
 - **Khe 1 trở lại khi đang phát:** cắm lại đúng thiết bị đó và Cuebo tự mở nó, không cần bấm
   gì. Nhạc vào lại đúng chỗ kim phát đã tới, với một fade-in 5 ms để không nghe tiếng bụp, và
   dòng trên thanh dưới tự hết. LTC trên các kênh của nó đi tiếp đúng khung. Nhạc của khe 2 và 3
-  vào sau khoảng một giây, hoặc ở lần dừng kế nếu lúc đó khe chưa theo kịp.
+  vào sau khoảng một giây, hoặc ở lần dừng kế nếu lúc đó khe chưa theo kịp. Tới khi thiết bị
+  chạy, có thể mất vài trăm ms, nhất là với Bluetooth, khe 1 ghi *Đang kết nối · tên*; thiết bị
+  chưa chạy sau 2 giây thì bị bỏ và được thử lại.
 - **Khe 1 mất hay trở lại khi đang dừng:** không có gì đang phát nên không có gì chạy tiếp.
-  Mất thì thanh dưới ghi *Thiết bị âm thanh đã ngắt: cắm lại rồi bấm Phát*; Phát vẫn chạy kim
-  phát và timecode, trong im lặng. Trở lại thì Cuebo mở thiết bị ở chỗ kim phát đang đứng.
+  Mất thì thanh dưới ghi *Thiết bị âm thanh đã ngắt: bấm Phát khi thiết bị trở lại*; Phát
+  vẫn chạy kim phát và timecode, trong im lặng. Trở lại thì Cuebo mở thiết bị ở chỗ kim phát
+  đang đứng.
 - **Chọn một Thiết bị ra khác khi đang phát:** phát vẫn dừng như trước. Bấm Phát để chạy
   tiếp.
 - **Mất khe 2 hay 3:** nhạc của khe 1 vẫn phát, các đầu ra timecode khác vẫn chạy. Khe bị
@@ -640,7 +646,7 @@ bị ngay khi nó trở lại.
 - **Mở Cuebo khi chưa cắm thiết bị:** nếu thiết bị lưu trong cài đặt chưa được cắm, khe 1 ghi
   *Chưa kết nối · đang chờ tên*, và Phát vẫn chạy kim phát và timecode, trong im lặng; khi đó
   thanh dưới ghi *Thiết bị âm thanh đã ngắt: nhạc đang im lặng, timecode vẫn chạy* lúc đang
-  phát, và *Thiết bị âm thanh đã ngắt: cắm lại rồi bấm Phát* lúc đang dừng. Cắm
+  phát, và *Thiết bị âm thanh đã ngắt: bấm Phát khi thiết bị trở lại* lúc đang dừng. Cắm
   thiết bị vào thì Cuebo mở nó ngay, cả khi đang phát: nhạc vào đúng chỗ kim phát đã tới.
 - **Mở Cuebo khi không có thiết bị nào, với Mặc định của hệ điều hành:** khe 1 ghi *Không có
   thiết bị âm thanh · Cuebo mở thiết bị khi được cắm vào*, và thanh dưới ghi *Không có thiết

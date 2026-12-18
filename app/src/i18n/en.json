@@ -359,6 +359,7 @@
       "deviceOption": "{{name}} ({{channels}} ch)",
       "waiting": {
         "notConnected": "Not connected · waiting for {{name}}",
+        "connecting": "Connecting · {{name}}",
         "failed": "Could not open the device · Cuebo tries again every second",
         "noDevice": "No audio device · Cuebo opens one when it is plugged in"
       },

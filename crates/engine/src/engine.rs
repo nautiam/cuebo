@@ -338,6 +338,8 @@ pub enum MusicSlotState {
     Running,
     /// The chosen device is not listed; Cuebo waits for it.
     NotConnected,
+    /// Found while playing, opened, not called back yet: the music is still silent.
+    Connecting,
     /// Listed but it would not open: tried again every second.
     Failed,
     /// System default, and the system has no output device.
@@ -414,10 +416,13 @@ const TAP_RETURNS: usize = 8;
 /// How long a pause before closing an output may take to be heard.
 const HALT_WAIT: Duration = Duration::from_millis(100);
 const HALT_STALL: Duration = Duration::from_millis(50);
-/// A device found while playing that has not called back by then is let go.
-const ATTACH_WAIT: Duration = Duration::from_millis(200);
 /// A device that has not asked for audio for this long is taken as gone.
 const DEVICE_SILENCE: Duration = Duration::from_secs(2);
+/// A device found while playing that has not called back by then is let go. Some take a few
+/// hundred ms to start, Bluetooth among them; the silent clock runs meanwhile.
+const ATTACH_WAIT: Duration = DEVICE_SILENCE;
+/// Calling back with no latency told by then, it comes in without one.
+const LATENCY_WAIT: Duration = Duration::from_millis(200);
 const MIN_LTC_DELAY_MS: i32 = -250;
 const MAX_LTC_DELAY_MS: i32 = 250;
 /// Over what a music slot needs, with one callback of slot 1 on top.
@@ -527,7 +532,7 @@ impl Watchdog {
 /// What the audio side publishes after every render, read without locks.
 pub(crate) struct Shared {
     pub(crate) map: Arc<TimeMap>,
-    snapshot: SeqCell<12>,
+    snapshot: SeqCell<13>,
     /// Taps freed on the audio thread for want of room to send them back: a bug if not 0.
     tap_overflows: AtomicU64,
     /// Taps the core writes, after the last render.
@@ -540,13 +545,15 @@ struct Applied {
     snapshot: Snapshot,
     loads: u64,
     commands: u64,
+    /// Changes queued so far: the end of a track queues one without a command.
+    records: u64,
 }
 
 impl Shared {
     fn new() -> Shared {
         Shared {
             map: Arc::default(),
-            snapshot: SeqCell::new([0; 12]),
+            snapshot: SeqCell::new([0; 13]),
             tap_overflows: AtomicU64::new(0),
             live_taps: AtomicU64::new(0),
         }
@@ -557,6 +564,7 @@ impl Shared {
             snapshot,
             loads,
             commands,
+            records,
         } = applied;
         let status = match snapshot.status {
             Status::Stopped => 0,
@@ -579,11 +587,12 @@ impl Shared {
             b,
             snapshot.output_delay as u64,
             u64::from(snapshot.drained),
+            records,
         ]);
     }
 
     fn read(&self) -> Applied {
-        let [seq, status, position, generation, advances, loads, commands, looping, a, b, delay, drained] =
+        let [seq, status, position, generation, advances, loads, commands, looping, a, b, delay, drained, records] =
             self.snapshot.read();
         let status = match status {
             1 => Status::Playing,
@@ -603,6 +612,7 @@ impl Shared {
             },
             loads,
             commands,
+            records,
         }
     }
 }
@@ -622,6 +632,7 @@ pub struct Renderer {
     /// The number of the next track, if one is set.
     pending: Option<u64>,
     applied: u64,
+    records: u64,
 }
 
 impl Renderer {
@@ -736,10 +747,12 @@ impl Renderer {
             snapshot: self.core.snapshot(),
             loads: self.loads,
             commands: self.applied,
+            records: self.records,
         }
     }
 
     fn record(&mut self) {
+        self.records += 1;
         // When full the control thread is far behind and reports the latest state instead.
         let _ = self.changes.try_push(self.applied_now());
     }
@@ -956,6 +969,7 @@ impl Link {
             snapshot: core.snapshot(),
             loads: 0,
             commands: 0,
+            records: 0,
         });
         let renderer = Renderer {
             core,
@@ -968,6 +982,7 @@ impl Link {
             numbered: 0,
             pending: None,
             applied: 0,
+            records: 0,
         };
         let link = Link {
             shared,
@@ -2559,6 +2574,9 @@ struct Control {
     delay_seen: usize,
     /// Commands the core had applied in the state last reported.
     state_commands: u64,
+    /// Changes the core had queued by the newest one told: mid-render, the snapshot may still be
+    /// from before it.
+    told_records: u64,
     /// Set from outside: the music slots no longer plan the delay.
     manual_delay: bool,
     backlog: VecDeque<Command>,
@@ -2581,6 +2599,10 @@ struct Control {
     /// The load a running install sent, when its first block is heard, and from where: the line
     /// until the new core applies it.
     unheard: Option<Unheard>,
+    /// Commands sent when `unheard` last took in what was sent: past them it says nothing.
+    line_sent: u64,
+    /// Commands sent up to the last that moves the transport.
+    transport_sent: u64,
     /// When the position last reported reaches the ear, while playing.
     reported_heard: Option<Instant>,
     /// Seq of the last transport command sent to the audio side.
@@ -2705,6 +2727,7 @@ impl Control {
             delay_sent: 0,
             delay_seen: 0,
             state_commands: 0,
+            told_records: 0,
             manual_delay: false,
             engine_rate: SILENT_RATE,
             smoother: Smoother::new(SILENT_RATE),
@@ -2713,6 +2736,8 @@ impl Control {
             floor: (u64::MAX, 0),
             attach_floor: None,
             unheard: None,
+            line_sent: 0,
+            transport_sent: 0,
             reported_heard: None,
             sent_seq: 0,
             spec: None,
@@ -2843,20 +2868,26 @@ impl Control {
                     self.waiting_play = Some(seq);
                 } else {
                     self.sent_seq = seq;
+                    let follows = self.open_unheard();
                     self.turn_unheard(None, Some(true));
                     self.send(Command::Play { seq });
+                    self.line_took_all(follows);
                 }
             }
             Message::Pause(seq) => {
                 self.waiting_play = None;
                 self.sent_seq = seq;
+                let follows = self.open_unheard();
                 self.turn_unheard(None, Some(false));
                 self.send(Command::Pause { seq });
+                self.line_took_all(follows);
             }
             Message::Seek(seq, position, _) => {
                 self.sent_seq = seq;
+                let follows = self.open_unheard();
                 self.turn_unheard(Some(position), None);
                 self.seek_to(position);
+                self.line_took_all(follows);
                 let sent = self.commands_sent + self.backlog.len() as u64;
                 self.asked_seek = Some((sent, self.current, position));
             }
@@ -3166,10 +3197,19 @@ impl Control {
     }
 
     fn feed_osc(&self) {
+        if self.feeds_wait() {
+            return;
+        }
         if let Some(out) = &self.osc {
             out.sender
                 .feed(self.feed_of(0, |spec| self.osc_track(spec)));
         }
+    }
+
+    /// Until the new core takes over, the senders follow the old clock: fed the new map, they
+    /// would reset and wait for its first anchor. `follow_new_clock` feeds them all.
+    fn feeds_wait(&self) -> bool {
+        self.clock_after.is_some()
     }
 
     /// Tells the timecode and OSC senders which audio side and track to follow.
@@ -3181,6 +3221,9 @@ impl Control {
     }
 
     fn feed_ltc(&mut self) {
+        if self.feeds_wait() {
+            return;
+        }
         let feed = self.ltc_feed();
         for slot in &mut self.ltc_slots {
             if let Some(out) = &mut slot.out {
@@ -3220,6 +3263,11 @@ impl Control {
     }
 
     fn set_ltc_slots(&mut self, slots: Vec<Option<LtcSlot>>) {
+        // Let go while the slots open, then attached again: left alone it would wait for nothing.
+        let attaching = self.incoming.as_ref().map(|incoming| match &self.chosen {
+            Some(None) => None,
+            _ => Some(incoming.device.info.name.clone()),
+        });
         self.cancel_attach();
         self.manual_delay = false;
         let mut slots = slots.into_iter();
@@ -3242,6 +3290,9 @@ impl Control {
                 }
                 self.open_ltc(index);
             }
+        }
+        if let Some(target) = attaching {
+            self.attach(target);
         }
         self.publish_status();
     }
@@ -3711,6 +3762,9 @@ impl Control {
     }
 
     fn feed_artnet(&self) {
+        if self.feeds_wait() {
+            return;
+        }
         if let Some(sender) = &self.artnet {
             let offset = self
                 .artnet_config
@@ -3721,6 +3775,9 @@ impl Control {
     }
 
     fn feed_mtc(&self) {
+        if self.feeds_wait() {
+            return;
+        }
         if let Some(sender) = &self.mtc {
             let offset = self
                 .mtc_config
@@ -3763,6 +3820,10 @@ impl Control {
     /// Playing, with no pause the operator sent since: a pause the stall kept from the core is
     /// kept by stopping as before. A play waiting for its music counts.
     fn runs_on(&self) -> bool {
+        if self.stood_on_line(&self.link.shared.read()) {
+            let moving = self.unheard.is_some_and(|line| line.moving);
+            return moving || self.waiting_play.is_some();
+        }
         self.playing() && (self.plays_on || self.waiting_play.is_some())
     }
 
@@ -3872,6 +3933,7 @@ impl Control {
         self.close_output();
         let (output, link) = self.silent_clock();
         self.install(output, link, SILENT_RATE, kept, true);
+        self.line_took_all(true);
         self.unheard = run.map(|(position, ran)| Unheard {
             loads: self.current,
             at: heard_at,
@@ -3982,6 +4044,48 @@ impl Control {
         Some(position.max(view.pre_roll.1))
     }
 
+    /// A core heard, then standing, never applies what is sent next: it is told on a line from
+    /// where it is heard. A line its core took everything on is out of date, once its run on is.
+    /// Whether the line, as it is now, has taken in all that was sent to the core.
+    fn open_unheard(&mut self) -> bool {
+        let applied = self.link.shared.read();
+        let now = Instant::now();
+        let line = self.unheard.filter(|line| line.loads == self.current);
+        let follows = self.transport_sent <= self.line_sent;
+        if line.is_some_and(|line| applied.commands < self.line_sent || now < line.first) {
+            return follows;
+        }
+        if applied.loads != self.current {
+            return false;
+        }
+        let Some(Output::Device(device)) = &self.output else {
+            return false;
+        };
+        let latency = device.health.latency().map_or(0, |(nanos, _)| nanos);
+        let lead = Duration::from_nanos(self.applied_delay_nanos + latency);
+        let Some(position) = self.heard_position(now) else {
+            return false;
+        };
+        let moving = applied.snapshot.status == Status::Playing;
+        self.unheard = Some(Unheard {
+            loads: self.current,
+            at: now,
+            position,
+            moving,
+            lead,
+            ran: moving.then_some((now, position)),
+            first: now,
+        });
+        true
+    }
+
+    /// The line says what the core does once it applies all sent so far.
+    fn line_took_all(&mut self, follows: bool) {
+        if follows {
+            self.line_sent = self.commands_sent + self.backlog.len() as u64;
+        }
+    }
+
     /// A Pause, Play or Seek that a new core which stands never applies turns the line it
     /// runs on.
     fn turn_unheard(&mut self, position: Option<i64>, moving: Option<bool>) {
@@ -4031,6 +4135,10 @@ impl Control {
         };
         let problem = match (self.devices.open(target.as_deref(), self.epoch, make), made) {
             (Ok(device), Some((link, rate))) => {
+                // A device that failed stays failed through its tries, not told at each one.
+                if self.chosen.is_some() && self.music_slot.state != MusicSlotState::Failed {
+                    self.music_slot.state = MusicSlotState::Connecting;
+                }
                 let since = Instant::now();
                 self.incoming = Some(Incoming {
                     device,
@@ -4071,24 +4179,27 @@ impl Control {
             return;
         };
         let health = incoming.device.health.clone();
-        let waited = incoming.since.elapsed() >= ATTACH_WAIT;
+        let since = incoming.since.elapsed();
+        let started = health.callbacks() > 0;
         let failed = health.lost().or_else(|| health.invalidated()).or_else(|| {
-            (waited && health.callbacks() == 0).then(|| "the device did not start".to_string())
+            (!started && since >= ATTACH_WAIT).then(|| "the device did not start".to_string())
         });
         if let Some(why) = failed {
             self.cancel_attach();
-            // A stream opened again for an invalidated one had no loss told yet.
-            if self.device_problem.is_none() && !matches!(self.output, Some(Output::Device(_))) {
+            if !matches!(self.output, Some(Output::Device(_))) {
                 if let Some(chosen) = self.chosen.clone() {
                     self.music_slot.state = self.slot_1_state(chosen.as_deref(), None);
                 }
-                self.device_problem = Some(Problem::DeviceLost(why));
+                // A stream opened again for an invalidated one had no loss told yet.
+                if self.device_problem.is_none() {
+                    self.device_problem = Some(Problem::DeviceLost(why));
+                }
             }
             self.publish_status();
             return;
         }
         let latency = health.latency();
-        if latency.is_none() && !waited {
+        if latency.is_none() && !(started && since >= LATENCY_WAIT) {
             return;
         }
         let Some(Incoming {
@@ -4117,6 +4228,7 @@ impl Control {
         let kept = run.map(|(position, _)| position);
         self.take_device(device, link, rate, kept, runs);
         if runs {
+            self.line_took_all(true);
             self.unheard = run.map(|(position, ran)| Unheard {
                 loads: self.current,
                 at: heard_at,
@@ -4199,7 +4311,10 @@ impl Control {
     fn hold(&mut self) -> Option<i64> {
         let playing = self.playing();
         if playing {
+            let applied = self.link.shared.read().commands;
+            let follows = self.transport_sent <= self.line_sent && applied < self.line_sent;
             self.send(Command::Halt);
+            self.line_took_all(follows);
         }
         // The fade has to come out of the delay line before the stream may close.
         let drained = |control: &Self| control.link.shared.read().snapshot.drained;
@@ -4241,8 +4356,9 @@ impl Control {
     /// A core that took its install, then stood with what was sent since not applied: it runs
     /// on the line, which what was sent turned.
     fn stood_on_line(&self, applied: &Applied) -> bool {
-        let sent = self.commands_sent + self.backlog.len() as u64;
-        applied.commands < sent
+        // Sent past the line, or all of it applied: the core says more than the line.
+        applied.commands < self.line_sent
+            && self.transport_sent <= self.line_sent
             && self.device_still()
             && self.unheard.is_some_and(|line| line.loads == self.current)
     }
@@ -4291,6 +4407,10 @@ impl Control {
         kept: Option<i64>,
         runs: bool,
     ) {
+        debug_assert!(
+            !runs || self.output.is_none(),
+            "running on, the output is closed first"
+        );
         // A link that never took over is not followed: the outputs stay on the clock before it.
         let pending = self.clock_after.take();
         self.run_until = None;
@@ -4298,6 +4418,13 @@ impl Control {
         self.output = output;
         let old = std::mem::replace(&mut self.link, link);
         self.clock_after = Some(pending.unwrap_or_else(|| old.shared.map.clone()));
+        if runs {
+            // Its output is closed: until the new core takes over, the senders run on along
+            // this clock and hold nothing back for a render that never comes.
+            if let Some(old) = &self.clock_after {
+                old.renders_no_more();
+            }
+        }
         self.engine_rate = rate;
         self.smoother = Smoother::new(rate);
         self.heard = Smoother::new(rate);
@@ -4311,7 +4438,10 @@ impl Control {
         self.outstanding = 0;
         self.taps_outstanding = 0;
         self.commands_sent = 0;
+        self.line_sent = 0;
+        self.transport_sent = 0;
         self.state_commands = 0;
+        self.told_records = 0;
         self.backlog.clear();
         self.seek = None;
         // Counted on the old core: on this one it would look unapplied.
@@ -4669,10 +4799,7 @@ impl Control {
             self.send_next();
         }
         // The senders find the track by its load number: the decoded music is a new one.
-        // While they still follow the old clock, the new one feeds them when it takes over.
-        if self.clock_after.is_none() {
-            self.feed_senders();
-        }
+        self.feed_senders();
     }
 
     fn cancel_loading(&mut self) {
@@ -5704,7 +5831,19 @@ impl Control {
                 chase.probe = None;
             }
         }
+        let transport = matches!(
+            command,
+            Command::Load { .. }
+                | Command::Play { .. }
+                | Command::RunOn { .. }
+                | Command::Pause { .. }
+                | Command::Seek { .. }
+                | Command::Halt
+        );
         self.backlog.push_back(command);
+        if transport {
+            self.transport_sent = self.commands_sent + self.backlog.len() as u64;
+        }
         self.flush();
     }
 
@@ -6270,7 +6409,7 @@ impl Control {
     }
 
     fn report(&mut self) {
-        self.reported_heard = None;
+        let heard_before = self.reported_heard.take();
         while let Some(change) = self.link.changes.try_pop() {
             if change.commands < self.settled_at {
                 continue;
@@ -6279,6 +6418,7 @@ impl Control {
             let view = self.view_of(change.loads);
             let state = self.state(view.as_deref(), change, change.snapshot.position);
             self.send_state(state, false);
+            self.told_records = change.records;
         }
         if let Some(position) = self.run_on_heard(Instant::now()) {
             if self.tell_run_on(position) {
@@ -6287,6 +6427,12 @@ impl Control {
         }
         let applied = self.link.shared.read();
         if applied.commands < self.settled_at {
+            return;
+        }
+        // Told after the changes, it would turn the transport back; the render publishes soon.
+        // What was told stands, with when it is heard: the chase reads them together.
+        if applied.records < self.told_records {
+            self.reported_heard = heard_before;
             return;
         }
         self.follow(applied.loads);
@@ -6358,6 +6504,25 @@ impl Control {
             self.reported_heard = Some(self.epoch + heard_at);
         }
         let mut state = self.state(view.as_deref(), applied, position);
+        // Standing on what was sent since, it is told as that would be heard. A play waits
+        // for the core: before its first callback a device stands as if it were gone.
+        let line = self.unheard.filter(|line| {
+            self.stood_on_line(&applied) && (!line.moving || state.status == Status::Playing)
+        });
+        if let Some((line, position)) =
+            line.and_then(|line| Some((line, self.unheard_at(Instant::now())?)))
+        {
+            state.position_samples = position;
+            if line.moving {
+                let since = self.epoch.elapsed();
+                state.heard_at_unix_ms =
+                    unix_ms_at(since.as_nanos() as f64, since, SystemTime::now());
+                self.reported_heard = Some(Instant::now());
+            } else if state.status == Status::Playing {
+                state.status = Status::Paused;
+                state.seq = state.seq.max(self.sent_seq);
+            }
+        }
         self.hold_attach_floor(&mut state);
         self.send_state(state.clone(), true);
         *lock(&self.public.state) = state;
@@ -6534,6 +6699,9 @@ fn unix_ms_at(nanos: f64, since_epoch: Duration, now: SystemTime) -> Option<f64>
 
 #[cfg(test)]
 mod slow_reads_tests;
+
+#[cfg(test)]
+mod report_tests;
 
 #[cfg(test)]
 mod tests {

@@ -300,6 +300,10 @@ test("slot 1 says what Cuebo waits for while its device is away, and the saved n
   ).toBeTruthy();
   show(away({ state: "noDevice", wanted: null, lastChannels: null }));
   expect(dialog.getByText("No audio device · Cuebo opens one when it is plugged in")).toBeTruthy();
+  show(away({ state: "connecting", wanted: "Old DAC", lastChannels: 2 }));
+  expect(dialog.getByText("Connecting · Old DAC")).toBeTruthy();
+  show(away({ state: "connecting", wanted: null, lastChannels: 2 }));
+  expect(dialog.getByText("Connecting · System default")).toBeTruthy();
   // Back: the line names the open device, and the list is read again, so it agrees.
   const asked = backend.asked;
   backend.deviceList = [...backend.deviceList, { name: "Old DAC", channels: 2, isDefault: false }];
