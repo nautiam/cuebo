@@ -46,6 +46,7 @@ const CODES: readonly BackendErrorCode[] = [
   "invalid",
   "unsupportedMedia",
   "decode",
+  "noAudio",
   "cancelled",
   "exists",
   "invalidName",

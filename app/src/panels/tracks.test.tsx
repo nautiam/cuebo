@@ -354,6 +354,14 @@ test("the details panel describes the selected track", async () => {
   expect(details.getByText("No audio file")).toBeTruthy();
 });
 
+test("the details panel says when a track's file has no audio", async () => {
+  const backend = new MemoryBackend();
+  backend.seedMedia("/music/silent.wav", { code: "noAudio", message: "x" });
+  await openProject(sampleProject(["/music/silent.wav"]), backend);
+  const details = within(screen.getByTestId("lower-panel"));
+  expect(await details.findByText("This file has no audio.")).toBeTruthy();
+});
+
 test("the track panel is in Vietnamese when the language is", async () => {
   const { user } = await newProject(new MemoryBackend(), "vi");
   expect(screen.getByText("Thả file nhạc vào đây để thêm track")).toBeTruthy();

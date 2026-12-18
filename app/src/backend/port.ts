@@ -499,6 +499,7 @@ export type BackendErrorCode =
   | "invalid"
   | "unsupportedMedia"
   | "decode"
+  | "noAudio"
   | "cancelled"
   | "exists"
   | "invalidName"
@@ -622,7 +623,7 @@ export type AuxFailure =
   "noAudio" | "unreadable" | "damaged" | "diskFull" | "tooLong" | "notStarted";
 
 export type MediaReason =
-  "diskFull" | "tooLong" | "noLength" | "cacheRead" | "cacheTooLarge" | "cacheWrite";
+  "noAudio" | "diskFull" | "tooLong" | "noLength" | "cacheRead" | "cacheTooLarge" | "cacheWrite";
 
 export type LtcSlotState = "off" | "running" | "lost" | "failed" | "sameAsMusic";
 

@@ -83,6 +83,7 @@ impl From<MediaError> for CommandError {
             | MediaError::TooLong { .. }
             | MediaError::NoLength { .. } => "unsupportedMedia",
             MediaError::Decode(_) => "decode",
+            MediaError::NoAudio => "noAudio",
             MediaError::Cancelled => "cancelled",
             // The page shows the message; a code of its own would need one there too.
             MediaError::CacheDiskFull => "io",
@@ -865,8 +866,6 @@ mod tests {
 
     #[test]
     fn a_video_without_readable_sound_is_unreadable() {
-        let error = analyzed(&fixture("video/no-audio.mp4")).unwrap_err();
-        assert_eq!(error.code, "decode");
         // An mp3 under a webm name: symphonia would read it, Cuebo does not read webm sound.
         let dir = tempfile::TempDir::new().unwrap();
         for name in ["clip.webm", "CLIP.WEBM"] {
@@ -874,6 +873,17 @@ mod tests {
             std::fs::copy(fixture("audio/tone.mp3"), &path).unwrap();
             assert_eq!(analyzed(&path).unwrap_err().code, "decode", "{name}");
         }
+    }
+
+    #[test]
+    fn a_file_without_sound_says_so() {
+        for name in ["video/no-audio.mp4", "audio/no-frames.wav"] {
+            assert_eq!(analyzed(&fixture(name)).unwrap_err().code, "noAudio", "{name}");
+        }
+        assert_eq!(
+            analyzed(&fixture("audio/damaged.m4a")).unwrap_err().code,
+            "decode"
+        );
     }
 
     #[test]
@@ -1251,7 +1261,8 @@ mod tests {
             code(MediaError::Unsupported("midi".into())),
             "unsupportedMedia"
         );
-        assert_eq!(code(MediaError::Decode("no audio".into())), "decode");
+        assert_eq!(code(MediaError::Decode("bad packet".into())), "decode");
+        assert_eq!(code(MediaError::NoAudio), "noAudio");
         assert_eq!(code(MediaError::Cancelled), "cancelled");
         assert_eq!(
             code(MediaError::TooLong { limit_seconds: 60 }),

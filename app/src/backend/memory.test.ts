@@ -88,6 +88,12 @@ test("seeded media returns its analysis or its error", async () => {
   });
 });
 
+test("a video without sound has no audio, like in the shell", async () => {
+  await expect(new MemoryBackend().analyzeMedia("/show/intro.mp4")).rejects.toMatchObject({
+    code: "noAudio",
+  });
+});
+
 test("settings start at the defaults and keep what was saved", async () => {
   const backend = new MemoryBackend();
   expect(await backend.loadSettings()).toEqual(DEFAULT_SETTINGS);

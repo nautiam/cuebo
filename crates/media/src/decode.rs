@@ -28,6 +28,8 @@ pub enum MediaError {
     Io(String),
     Unsupported(String),
     Decode(String),
+    /// No audio track, or one that holds no audio.
+    NoAudio,
     Cancelled,
     CacheDiskFull,
     TooLong {
@@ -54,6 +56,7 @@ impl fmt::Display for MediaError {
             | MediaError::Unsupported(reason)
             | MediaError::Decode(reason)
             | MediaError::Cache(_, reason) => f.write_str(reason),
+            MediaError::NoAudio => f.write_str("the file contains no audio"),
             MediaError::Cancelled => f.write_str("cancelled"),
             MediaError::CacheDiskFull => f.write_str("not enough disk space for the cache"),
             MediaError::TooLong { limit_seconds } => {
@@ -106,12 +109,12 @@ pub fn probe(path: &Path) -> Result<Probe, MediaError> {
     let format = open_format(path)?;
     let track = format
         .default_track(TrackType::Audio)
-        .ok_or_else(|| MediaError::Unsupported("no audio track".into()))?;
+        .ok_or(MediaError::NoAudio)?;
     let params = track
         .codec_params
         .as_ref()
         .and_then(|params| params.audio())
-        .ok_or_else(|| MediaError::Unsupported("no audio track".into()))?;
+        .ok_or(MediaError::NoAudio)?;
     let unknown = || MediaError::Unsupported("the file does not say its rate or channels".into());
     let edit = edit_of(path, format.as_ref(), params.sample_rate);
     Ok(Probe {
@@ -169,12 +172,12 @@ pub fn decode_frames(
     let mut format = open_format(path)?;
     let track = format
         .default_track(TrackType::Audio)
-        .ok_or_else(|| MediaError::Unsupported("no audio track".into()))?;
+        .ok_or(MediaError::NoAudio)?;
     let params = track
         .codec_params
         .as_ref()
         .and_then(|params| params.audio())
-        .ok_or_else(|| MediaError::Unsupported("no audio track".into()))?;
+        .ok_or(MediaError::NoAudio)?;
     let mut decoder = symphonia::default::get_codecs()
         .make_audio_decoder(params, &AudioDecoderOptions::default())
         .map_err(unsupported)?;
@@ -185,6 +188,8 @@ pub fn decode_frames(
     let mut delay = edit.delay_frames;
 
     let mut layout: Option<(u32, u16)> = None;
+    // Packets that would not decode: with no audio at all, the file is damaged, not silent.
+    let mut undecoded = false;
     let mut frames = 0u64;
     let mut samples: Vec<f32> = Vec::new();
     loop {
@@ -200,7 +205,10 @@ pub fn decode_frames(
         }
         let buffer = match decoder.decode(&packet) {
             Ok(buffer) => buffer,
-            Err(Error::DecodeError(_)) => continue,
+            Err(Error::DecodeError(_)) => {
+                undecoded = true;
+                continue;
+            }
             Err(Error::IoError(_)) => break,
             Err(error) => return Err(MediaError::Decode(error.to_string())),
         };
@@ -254,6 +262,9 @@ pub fn decode_frames(
             channels,
             frames,
         }),
-        None => Err(MediaError::Decode("the file contains no audio".into())),
+        None if undecoded => Err(MediaError::Decode(
+            "no packet of the audio track could be decoded".into(),
+        )),
+        None => Err(MediaError::NoAudio),
     }
 }

@@ -2,6 +2,7 @@ import type { TFunction } from "i18next";
 import type { EngineStatus, MediaReason } from "../backend/port";
 
 const KEYS: Record<MediaReason, string> = {
+  noAudio: "mediaNoAudio",
   diskFull: "mediaDiskFull",
   tooLong: "mediaTooLong",
   noLength: "mediaNoLength",

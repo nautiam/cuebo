@@ -441,7 +441,7 @@ export class MemoryBackend implements Backend {
     if (isError(seeded)) throw seeded;
     // A video is taken to have no sound unless the test seeds one.
     if (!seeded && isVideoFile(path)) {
-      throw { code: "unsupportedMedia", message: `${path} has no audio` } satisfies BackendError;
+      throw { code: "noAudio", message: `${path} has no audio` } satisfies BackendError;
     }
     const analysis = seeded ?? syntheticAnalysis(path);
     // As the engine: with channels left out it does not look for LTC.
