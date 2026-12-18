@@ -75,8 +75,9 @@ export function createEngineTransport(
   // The next tracks the engine was told to move on to since the last load, newest last. The
   // engine can move on to an earlier one before it hears of a later one.
   let promised: LoadedTrack[] = [];
-  // The last promise sent, so one that has not changed is not sent again. A plain load or a move
-  // by the engine itself makes it forget the promise, so then the next one is always sent.
+  // The last promise sent, so one that has not changed is not sent again. Forgotten on a move by
+  // the engine itself and on a load with no next track: the engine keeps the old next track's
+  // music until a next command says there is none.
   let sent: { next: EngineTrack | null; endAction: EndOfTrack } | null = null;
   let anchor = { positionSamples: 0, at: 0 };
   // The engine's last word on when a position is heard. Every position shown, guessed or held,
@@ -260,7 +261,7 @@ export function createEngineTransport(
         next: carried.next && engineTrack(carried.next),
         endAction: carried.endAction,
       };
-      sent = wanted ?? null;
+      sent = wanted?.next ? wanted : null;
       pauseSeq = null;
       holdAt = null;
       set({

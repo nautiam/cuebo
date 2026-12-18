@@ -516,6 +516,17 @@ test("a load carries its next track, and the same promise after it sends nothing
   expect(fake.sent.at(-1)).toEqual(["next", { ...nextOne }, "advance"]);
 });
 
+test("a load that carries no next track still sends the next command after it", () => {
+  const fake = setup(null);
+  const nexts = () => fake.sent.filter(([command]) => command === "next");
+  fake.transport.load(track, { next: null, endAction: "playNext" });
+  // The engine takes a load with no next track as a plain load, which leaves the old one's
+  // music in place: only the next command clears it.
+  fake.transport.setNext(null, "playNext");
+  fake.transport.setNext(null, "playNext");
+  expect(nexts()).toEqual([["next", null, "playNext"]]);
+});
+
 test("the next track a load carries is followed when the engine moves on to it", () => {
   const fake = setup(null);
   fake.transport.load(track, { next: nextOne, endAction: "playNext" });

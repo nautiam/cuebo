@@ -541,6 +541,32 @@ test("a load carries the next track already read, with no next command after it"
   ]);
 });
 
+test("the last track's load is followed by a next command with no track", async () => {
+  const { services, sent, transportCommands, a, c } = await engineTracks();
+  // C's audio read first, so the load below is the only one.
+  const readC = ([name, , track]: [string, ...unknown[]]) =>
+    name === "load" &&
+    (track as { id: string; frames: number } | null)?.id === c.id &&
+    (track as { frames: number }).frames > 0;
+  act(() => useDocument.getState().selectTrack(c.id));
+  await waitFor(() => expect(sent.some(readC)).toBe(true));
+  act(() => useDocument.getState().selectTrack(a.id));
+  await waitFor(() => expect(services.transport.getState().trackId).toBe(a.id));
+  const from = sent.length;
+  act(() => useDocument.getState().selectTrack(c.id));
+  await waitFor(() => expect(services.transport.getState().trackId).toBe(c.id));
+  await waitFor(() => expect(transportCommands(from).length).toBeGreaterThan(1));
+  expect(transportCommands(from)).toEqual([
+    [
+      "load",
+      expect.any(Number),
+      expect.objectContaining({ id: c.id }),
+      { next: null, endAction: "playNext" },
+    ],
+    ["next", null, "playNext"],
+  ]);
+});
+
 test("at a switch to a deleted track, the load back carries the promise still standing", async () => {
   const { emit, calls, loads, carried, a, b, c } = await handTransport();
   await waitFor(() => expect(loads.at(-1)).toBe(a.id));
