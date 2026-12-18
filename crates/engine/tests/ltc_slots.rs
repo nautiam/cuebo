@@ -1815,6 +1815,68 @@ fn a_lost_music_slot_frees_its_tap() {
 }
 
 #[test]
+fn a_lost_music_slot_plugged_in_while_playing_joins_and_plays_in_step() {
+    on_time(|fake| {
+        set_latency(fake, "music", 10);
+        set_latency(fake, "ltc a", 25);
+        let engine = engine_with(fake, vec![Some(music_slot("ltc a"))]);
+        let joining = |engine: &Engine| engine.status().ltc_slots[0].joining;
+        wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
+        sleep(Duration::from_secs(1));
+        fake.unplug("ltc a");
+        wait_until("lost", || slot_state(&engine, 0) == LtcSlotState::Lost);
+        assert!(!joining(&engine) && !behind(&engine, 0));
+        sleep(Duration::from_millis(300));
+        record(fake, &["ltc a"]);
+        fake.plug_in("ltc a");
+        let back = Instant::now();
+        wait_until("found again", || {
+            slot_state(&engine, 0) == LtcSlotState::Running
+        });
+        wait_until("slot 2 waits", || joining(&engine));
+        // It waits for a lead held for 1 s.
+        sleep(Duration::from_millis(700).saturating_sub(back.elapsed()));
+        assert!(
+            positions(fake, "ltc a").is_empty(),
+            "music before it joined"
+        );
+        wait_until("slot 2 in", || !joining(&engine));
+        assert!(!behind(&engine, 0));
+        assert!(back.elapsed() < Duration::from_millis(2500));
+        assert_eq!(engine.state().status, Status::Playing);
+        assert_locked(fake, "music", "ltc a");
+    });
+}
+
+#[test]
+fn a_lost_music_slot_keeps_the_shared_delay_through_the_next_stop() {
+    let fake = Fake::new();
+    set_latency(&fake, "music", 10);
+    set_latency(&fake, "ltc a", 25);
+    let engine = engine_with(&fake, vec![Some(music_slot("ltc a"))]);
+    wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+    // Past the first window it measures in.
+    sleep(Duration::from_millis(1500));
+    let kept = output_delay_ms(&engine);
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    sleep(Duration::from_secs(1));
+    fake.unplug("ltc a");
+    wait_until("lost", || slot_state(&engine, 0) == LtcSlotState::Lost);
+    sleep(Duration::from_millis(500));
+    assert_eq!(output_delay_ms(&engine), kept, "while playing");
+    // The app's Stop: a pause and a seek to the start, then time to plan again.
+    engine.pause(3);
+    engine.seek(4, 0);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    sleep(Duration::from_millis(u64::from(kept) + 1500));
+    assert_eq!(slot_state(&engine, 0), LtcSlotState::Lost);
+    assert_eq!(output_delay_ms(&engine), kept, "at the stop");
+}
+
+#[test]
 fn moving_a_music_slot_to_another_device_frees_its_tap() {
     let fake = Fake::new();
     set_latency(&fake, "music", 10);
