@@ -655,11 +655,8 @@ impl Core {
         }
     }
 
-    /// Called before the block that starts at `wire` (as `render_heard` takes it) is published.
-    /// The control side reads when the next block is heard, then sends a `SeekHeard`: the
-    /// device may render blocks in between, the silent clock start later than it guessed. The
-    /// run goes on by as long as the block it lands on is heard off `heard_at`, round the loop
-    /// and up to the end as playing does.
+    /// Before the block from `wire` is published: on by as long as it is heard off `heard_at`,
+    /// round the loop and up to the end as playing goes.
     pub fn land_seek(&mut self, wire: u64) {
         let Some(meant) = self.seek_heard.filter(|_| self.status == Status::Playing) else {
             return;

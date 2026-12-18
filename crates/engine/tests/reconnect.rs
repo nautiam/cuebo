@@ -1378,8 +1378,8 @@ fn run_on_back(fake: &Arc<Fake>) -> (f64, usize) {
     plays_on_until(&engine, "lost", || device(&engine).is_none());
     let (at, position) = heard_on_a(fake, began)
         .into_iter()
-        .filter_map(|(at, position)| Some((at, position?)))
-        .last()
+        .rev()
+        .find_map(|(at, position)| Some((at, position?)))
         .expect("nothing heard on A before the loss");
     sleep(Duration::from_millis(1_000));
     let plugged = Instant::now();
