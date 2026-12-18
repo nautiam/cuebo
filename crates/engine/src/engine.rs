@@ -2495,6 +2495,8 @@ struct Control {
     smoother: Smoother,
     generation_start: i64,
     floor: (u64, i64),
+    /// When the position last reported reaches the ear, while playing.
+    reported_heard: Option<Instant>,
     /// Seq of the last transport command sent to the audio side.
     sent_seq: u64,
     spec: Option<TrackSpec>,
@@ -2611,6 +2613,7 @@ impl Control {
             smoother: Smoother::new(SILENT_RATE),
             generation_start: 0,
             floor: (u64::MAX, 0),
+            reported_heard: None,
             sent_seq: 0,
             spec: None,
             view: None,
@@ -5320,7 +5323,13 @@ impl Control {
                     return;
                 }
                 let heard = lock(&self.public.state).position_samples as f64;
-                let off = heard - now_target;
+                // Against where the timecode was when that is heard: a tick held back after the
+                // report would otherwise be learnt into the lead, and stay under RESYNC_FRAMES.
+                let target = self
+                    .reported_heard
+                    .and_then(|at| chase.chaser.position_at(at))
+                    .map_or(now_target, |frame| track_samples(frame, rate, &spec));
+                let off = heard - target;
                 let off_frames = off / f64::from(spec.sample_rate) * fps(spec.rate);
                 // What `heard` was read with: a render since may have applied the seek unheard.
                 let applied = self.state_commands;
@@ -5622,6 +5631,7 @@ impl Control {
         let view = self.view_of(applied.loads);
         let snapshot = applied.snapshot;
         let mut position = snapshot.position;
+        self.reported_heard = None;
         if snapshot.status == Status::Playing
             && self.smoother.generation() == Some(snapshot.generation)
         {
@@ -5632,6 +5642,8 @@ impl Control {
                 position = position.max(self.floor.1);
             }
             self.floor = (snapshot.generation, position);
+            let heard_at = Duration::from_nanos(self.smoother.nanos_at(position));
+            self.reported_heard = Some(self.epoch + heard_at);
         }
         let state = self.state(view.as_deref(), applied, position);
         self.send_state(state.clone(), true);

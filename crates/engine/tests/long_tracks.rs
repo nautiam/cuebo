@@ -696,16 +696,19 @@ fn loading_the_next_track_while_its_cache_is_made_goes_on_from_where_it_was() {
 fn a_play_next_waiting_for_the_cache_is_told_and_a_pause_ends_it() {
     let dir = tempfile::tempdir().unwrap();
     let cache = dir.path().join("cache");
-    let short = wav(dir.path(), "short.wav", 0.5);
+    let short = wav(dir.path(), "short.wav", 1.0);
     // Long enough that its cache, made at full speed once nothing plays, takes a while.
     let long = wav(dir.path(), "long.wav", 60.0);
     let (engine, events) = start(StreamConfig {
         write_bytes_per_second: 100_000,
         ..config(&cache)
     });
-    engine.load(1, Some(spec("a", &short, 0.5)));
-    engine.set_next(Some(spec("b", &long, 60.0)), EndAction::PlayNext);
+    engine.load(1, Some(spec("a", &short, 1.0)));
     engine.play(2);
+    // Writes keep to their rate only while something plays: before, b's cache can be made
+    // within milliseconds, and the switch then has nothing to wait for.
+    playing_past(&engine, 2, 0);
+    engine.set_next(Some(spec("b", &long, 60.0)), EndAction::PlayNext);
     wait_for("the switch to b, waiting", || {
         transports(&events).iter().any(|state| {
             state.track_id.as_deref() == Some("b")
