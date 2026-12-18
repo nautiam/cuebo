@@ -39,15 +39,16 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 **An audio device that goes away and comes back** (2026-12-18)
 
-- When the device of slot 1 goes away while playing, playback still pauses, and the bottom
-  bar says *Audio device disconnected: press Play once it is back*; under **Output
-  device**, slot 1 says *Not connected · waiting for name*. Plugged in again, the device is
-  opened by itself at the place where it stopped; press Play to go on. Before, Play had to be
-  pressed to open the device again.
-- Later (not yet in the code), the playhead will run on by the computer's clock while slot 1
-  is lost, with the timecode (LTC on the other slots, MTC, Art-Net), the cues and OSC; only
-  the music of slot 1 will be silent, and it will come back at the right place with a
-  fade-in of 5 ms. <!-- KH22 -->
+- When the device of slot 1 goes away while playing or chasing, the playhead runs on by the
+  computer's clock, with the timecode (LTC on the other slots, MTC, Art-Net), the cues and
+  OSC; only the music and any LTC on that device are silent, and the bottom bar says *Audio
+  device disconnected: music is silent, timecode runs on*. A device that stops answering
+  counts as gone after 2 seconds. Plugged in again, the device is opened by itself and the
+  music comes back at the place the playhead has reached, with a fade-in of 5 ms.
+- Gone while stopped, the bar says *Audio device disconnected: press Play once it is back*;
+  under **Output device**, slot 1 says *Not connected · waiting for name*. Plugged in again,
+  the device is opened where the playhead stands. Before, Play had to be pressed to open the
+  device again.
 - Every slot is opened again by itself when its device is back, with no button to press.
   Cuebo looks once a second, on a thread of its own, only while a device is missing, by
   name: the exact name first, then the name without its suffix when only one device has it

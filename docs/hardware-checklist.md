@@ -368,11 +368,12 @@ second computer or a phone that can send OSC for the commands.
   connected · waiting for name* (on **System default**, *No audio device · Cuebo opens one
   when it is plugged in*, or *Could not open the device · Cuebo tries again every second*)
   and the bottom bar *Audio device disconnected: music is silent, timecode runs on*, in red,
-  also in Show Mode and on **System default**; Cuebo does not switch to another device. After the plug-back the device is opened by itself, without
-  pressing anything, the music comes back at the place the playhead has reached with no
-  click, and both lines go away. Write down, for each system, how long Cuebo took to see the
-  device gone (at once, or after the 2 s watchdog), whether the playhead, MTC or Art-Net
-  stood still in that time, and whether the device has the same name after the plug-back.
+  also in Show Mode and on **System default**; Cuebo does not switch to another device.
+  After the plug-back the device is opened by itself, without pressing anything, the music
+  comes back at the place the playhead has reached with no click, and both lines go away.
+  Write down, for each system, how long Cuebo took to see the device gone (at once, or after
+  the 2 s watchdog), whether the playhead, MTC or Art-Net stood still in that time, and
+  whether the device has the same name after the plug-back.
 - [ ] **A cue chosen while the device stands.** On a system where Cuebo took the 2 s
   watchdog to see the device gone, unplug it again while playing and, before the bar
   changes, press **Go to Cue** for a cue further on.
