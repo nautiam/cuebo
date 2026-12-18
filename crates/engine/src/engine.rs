@@ -6397,7 +6397,7 @@ impl Control {
             self.send_state(state, false);
             self.told_records = change.records;
         }
-        if self.tell_paused_line() {
+        if self.tell_turned_line() {
             return;
         }
         if let Some(position) = self.run_on_heard(Instant::now()) {
@@ -6509,25 +6509,35 @@ impl Control {
         self.state_commands = applied.commands;
     }
 
-    /// A pause the new core has not taken its install for yet is told on the line it turned:
-    /// a core that stands from its start never says so itself.
-    fn tell_paused_line(&mut self) -> bool {
+    /// A Pause or Play the new core has not taken its install for yet is told on the line it
+    /// turned: a core that stands from its start never says so itself.
+    fn tell_turned_line(&mut self) -> bool {
         let applied = self.link.shared.read();
-        let line = self
-            .unheard
-            .filter(|line| line.loads == self.current && !line.moving);
-        let (Some(line), true) = (line, applied.commands < self.settled_at) else {
+        let turned = applied.commands < self.settled_at && self.transport_sent > self.settled_at;
+        let line = self.unheard.filter(|line| line.loads == self.current);
+        let (Some(line), true) = (line, turned) else {
             return false;
         };
         let mut state = lock(&self.public.state).clone();
         let id = self.view.as_ref().map(|view| view.id.clone());
-        if state.track_id != id {
+        // Played again once told paused; a line still running is told as before.
+        if state.track_id != id || (line.moving && state.status != Status::Paused) {
             return false;
         }
-        state.status = Status::Paused;
+        let Some(position) = self.unheard_at(Instant::now()) else {
+            return false;
+        };
         state.seq = state.seq.max(self.sent_seq);
-        state.position_samples = line.position;
-        state.heard_at_unix_ms = None;
+        state.position_samples = position;
+        if line.moving {
+            state.status = Status::Playing;
+            let since = self.epoch.elapsed();
+            state.heard_at_unix_ms = unix_ms_at(since.as_nanos() as f64, since, SystemTime::now());
+            self.reported_heard = Some(Instant::now());
+        } else {
+            state.status = Status::Paused;
+            state.heard_at_unix_ms = None;
+        }
         self.send_state(state.clone(), true);
         *lock(&self.public.state) = state;
         true

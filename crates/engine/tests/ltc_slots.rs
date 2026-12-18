@@ -2957,9 +2957,21 @@ fn a_pause_as_slot_1_comes_back_on_a_device_that_stands_stops_the_playhead() {
         // Taken as gone at 2 s, opened again while stopped, and lost again 2 s later.
         let (mut told, mut lost, mut played) = (None, None, None);
         let (mut furthest, mut least) = (before, before);
-        while asked.elapsed() < Duration::from_secs(6) {
+        let (mut losses, mut was_gone, mut settled) = (0, false, None);
+        while settled.is_none_or(|at: Instant| at.elapsed() < Duration::from_millis(300)) {
+            assert!(
+                asked.elapsed() < Duration::from_secs(10),
+                "lost {losses} times"
+            );
             let state = engine.state();
             let gone = engine.status().device.is_none();
+            if gone && !was_gone {
+                losses += 1;
+                if losses == 2 {
+                    settled = Some(Instant::now());
+                }
+            }
+            was_gone = gone;
             match state.status {
                 Status::Paused if told.is_none() => told = Some(asked.elapsed()),
                 Status::Paused => {}
@@ -3023,5 +3035,56 @@ fn a_pause_as_slot_1_comes_back_on_a_device_that_stands_stops_the_playhead() {
             ms(now),
             ms(kept)
         );
+    });
+}
+
+/// Paused, then played again, while slot 1's new core stands before its install: both are
+/// told on the line, and it runs on from the Play once the device is taken as gone.
+#[test]
+fn a_pause_and_a_play_as_slot_1_comes_back_on_a_device_that_stands_are_both_told() {
+    on_time(|fake| {
+        let engine = Engine::start_with_devices(
+            ramp(),
+            fake.clone(),
+            StreamConfig::in_memory_only(),
+            |_| {},
+        );
+        engine.set_device(Some("music"));
+        engine.load(1, Some(spec()));
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
+        sleep(Duration::from_millis(300));
+        fake.plugs["music"].block.store(9_600, Ordering::SeqCst);
+        let health = fake.plugs["music"].health.lock().unwrap().clone().unwrap();
+        health.invalidate("the sample rate changed".into());
+        wait_until("the silent clock", || engine.status().device.is_none());
+        wait_until("slot 1 back", || engine.status().device.is_some());
+        fake.hold("music", true);
+        engine.pause(3);
+        wait_until("the pause", || engine.state().status == Status::Paused);
+        let paused = engine.state().position_samples;
+        sleep(Duration::from_millis(300));
+        let asked = Instant::now();
+        engine.play(4);
+        let mut told = None;
+        while told.is_none() && asked.elapsed() < Duration::from_millis(1_500) {
+            if engine.state().status == Status::Playing {
+                told = Some(asked.elapsed());
+            }
+            sleep(Duration::from_millis(10));
+        }
+        let told = told.expect("the play not told before the device was taken as gone");
+        assert!(
+            told < Duration::from_millis(500),
+            "the play told after {told:?}"
+        );
+        assert!(
+            (paused - 2_400..=paused + 12_000).contains(&engine.state().position_samples),
+            "played from {}, paused at {paused}",
+            engine.state().position_samples
+        );
+        wait_until("the silent clock", || engine.status().device.is_none());
+        sleep(Duration::from_millis(300));
+        assert_eq!(engine.state().status, Status::Playing);
     });
 }
