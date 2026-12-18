@@ -321,6 +321,82 @@ fn a_project_without_a_usable_version_is_invalid() {
 }
 
 #[test]
+fn the_format_is_checked_before_the_version_and_the_version_before_the_rest() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("a.cuebo");
+    let newer = SCHEMA_VERSION + 1;
+    let cases = [
+        (
+            r#"{"format":"x","schemaVersion":99,"tracks":5}"#.to_string(),
+            "not",
+        ),
+        (
+            r#"{"format":"cuebo-project","tracks":5}"#.to_string(),
+            "invalid",
+        ),
+        (
+            format!(r#"{{"format":"cuebo-project","schemaVersion":{newer},"tracks":5}}"#),
+            "newer",
+        ),
+        (
+            r#"{"format":"cuebo-project","schemaVersion":1,"tracks":5}"#.to_string(),
+            "invalid",
+        ),
+        (
+            r#"{"format":"cuebo-project","schemaVersion":1,"tracks":[}"#.to_string(),
+            "not",
+        ),
+        (format!("{}x", fixture_text().trim_end()), "not"),
+    ];
+    for (content, expected) in cases {
+        fs::write(&path, &content).unwrap();
+        let error = load(&path).unwrap_err();
+        let kind = match error {
+            ProjectError::NotAProject => "not",
+            ProjectError::Invalid(_) => "invalid",
+            ProjectError::NewerVersion { found } if found == newer => "newer",
+            other => panic!("{content}: {other:?}"),
+        };
+        assert_eq!(kind, expected, "{content}");
+    }
+}
+
+#[test]
+fn the_last_format_and_version_in_the_file_count() {
+    let (_dir, path) = show_dir();
+    let text = fixture_text().replacen(
+        "\"format\": \"cuebo-project\",",
+        "\"format\": \"x\",\n  \"schemaVersion\": 99,\n  \"format\": \"cuebo-project\",",
+        1,
+    );
+    fs::write(&path, text).unwrap();
+    assert_eq!(load(&path).unwrap().project, fixture_project());
+}
+
+#[test]
+fn a_field_given_twice_keeps_its_last_value_anywhere_in_the_file() {
+    let (_dir, path) = show_dir();
+    let text = fixture_text().replacen(
+        "\"name\": \"Mở màn\",",
+        "\"name\": \"first\",\n      \"name\": \"Mở màn\",",
+        1,
+    );
+    assert_ne!(text, fixture_text());
+    fs::write(&path, text).unwrap();
+    assert_eq!(load(&path).unwrap().project, fixture_project());
+}
+
+#[test]
+fn a_file_with_a_byte_order_mark_or_without_indentation_opens() {
+    let (_dir, path) = show_dir();
+    fs::write(&path, format!("\u{FEFF}{}", fixture_text())).unwrap();
+    assert_eq!(load(&path).unwrap().project, fixture_project());
+    let compact: serde_json::Value = serde_json::from_str(&fixture_text()).unwrap();
+    fs::write(&path, compact.to_string()).unwrap();
+    assert_eq!(load(&path).unwrap().project, fixture_project());
+}
+
+#[test]
 fn unknown_fields_are_ignored() {
     let (_dir, path) = show_dir();
     let extra = fixture_text()

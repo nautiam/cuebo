@@ -1938,7 +1938,8 @@ turn costs minutes and not the show.
   on Windows, `~/Library/Application Support/io.github.nautiam.cuebo/` on macOS,
   `~/.local/share/io.github.nautiam.cuebo/` on Linux), or the folder you choose in
   Settings; the folder in use is shown there. Each backup is a project file named
-  `<project> 2026-12-15 21.30.05.cuebo`, with the local date and time. An untitled project
+  `<project> 2026-12-15 21.30.05.cuebo`, with the local date and time, written more compactly
+  than a saved project but opened as any project is. An untitled project
   uses *Untitled* (*Chưa đặt tên* when Cuebo is in Vietnamese). A project name that a file name cannot hold is repaired in the backup's
   name: `/ \ : * ? " < > |` and control characters become `_`, spaces and dots at the ends
   go, it is cut to 80 characters, and a Windows device name such as `CON` gets a `_` in
@@ -2052,8 +2053,8 @@ These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which
 Things to know:
 
 - Shortcuts rest while a dialog is open.
-- In a dialog, Enter presses its main button: **Add** or **Done** in the track dialog,
-  **Save** when Cuebo asks to save changes, **Export**, **Import**, **Close** in Settings,
+- In a dialog, Enter presses its main button: **Add Track** or **Done** in the track dialog,
+  **Save** when Cuebo asks to save changes, **Export**, **Import**, **Done** in Settings,
   **Done** in Cue Types. It does not when the keyboard is on another button (Enter presses
   that one, as before), in a field of several lines, while a list is open, or when the main
   button is off. Enter never presses a button that deletes, such as **Delete Track**: a

@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::io::save;
+use crate::io::save_compact;
 use crate::names::safe_file_stem;
 use crate::{Project, ProjectError};
 
@@ -77,7 +77,7 @@ pub fn write_backup(
     }
     fs::create_dir_all(dir).map_err(|error| ProjectError::Io(error.to_string()))?;
     let written = dir.join(format!("{name} {stamp}.{EXTENSION}"));
-    save(&written, project)?;
+    save_compact(&written, project)?;
 
     let mut older: Vec<(String, PathBuf)> = fs::read_dir(dir)
         .into_iter()

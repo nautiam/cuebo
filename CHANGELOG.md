@@ -654,10 +654,14 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   the same spot, the selected one is on top, and a click there takes it. A click, a double
   click and a drag work as before. A screen reader now reads the cues in the cue list, not
   on the timeline.
-- In a dialog, Enter presses the main button (**Add** or **Done** in the track dialog,
+- In a dialog, Enter presses the main button (**Add Track** or **Done** in the track dialog,
   **Save**, **Export**, **Import**), never a button that deletes; in a field of Settings it
   applies the field and leaves Settings open. The pointer over a cue on the timeline changes
   at once when the cue goes from under it or comes under it, after a drop or a delete.
+- With a large project, saving and the automatic backup no longer make the window stall for a
+  moment, opening it is quicker, and saving takes less memory. Backups are written more
+  compactly, about a third smaller; the project file is written as before, easy to read.
+  Cuebo opens both, so older backups still open as usual.
 
 ### Fixed
 
