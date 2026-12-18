@@ -540,7 +540,10 @@ long, with a click every second.
   Expected: Cuebo asks *Change the music on this device while playing?*; **Cancel** changes
   nothing; after **Change**, music turned off fades out at once, and music turned on comes in
   about a second later, or at the next Play when the delay D has no room for it; slot 1
-  plays on.
+  plays on. With **Play music** on, set channel 1 of slot 2 from **Track Audio Left** to
+  **Mute** while playing: the question says the music fades out, and after **Change** it
+  fades instead of clicking. Change the delay of slot 2: the question says the music and
+  the LTC jump to the new delay at once.
 - [ ] **A slot that cannot keep up.** While the tone plays, load the computer heavily until
   slot 2 cannot keep up. Then stop and press Play again. (Unplugging the cable of slot 2 is
   another test: once plugged back, the slot joins again about a second later.)

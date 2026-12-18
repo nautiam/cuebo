@@ -491,7 +491,10 @@ leaves it room for a whole second, its music fades in, about a second later; if 
 come in after 3 seconds it stays silent until the next stop, as above. While it waits, the
 line under the slot says *Slot n's music comes in after about a second, or at the next stop
 if this device needs more delay · the LTC still plays*. Turning **Play music** off while
-playing fades the music of that slot out.
+playing fades the music of that slot out, and so does setting its last music channel to
+**Mute** or **LTC**. A slot with **Play music** on but no channel set to **Track Audio
+Left**, **Right** or **Mono** plays no music; the line under it says *Slot n plays no music:
+set one of its channels to Track Audio Left, Right or Mono*.
 
 **Timestamps that wobble.** Cuebo follows slot 1 from the times the
 devices give for each buffer. When they wobble by ±1 ms, as on WASAPI and with some USB
@@ -531,10 +534,20 @@ stays as it was.
 music plays, Cuebo asks *Change the LTC device while playing?* first and says that the
 timecode on that device may stop for a moment; the music of slot 1 is not touched either
 way. On a slot with **Play music** on, any change while the music plays (the **Play music**
-switch, **Use slot n**, the device, the channels) asks *Change the music on this device while
-playing?* first, with **Change** and **Cancel**. After **Change**, music turned off fades out
-at once; music turned on waits to come in, as in *Turning the music on while playing*. Turning **Play music** on or off on a slot that is switched
-off or has no device asks nothing. Changing slot 1 pauses playback, as before.
+switch, **Use slot n**, the device, the channels, the delay) asks *Change the music on this
+device while playing?* first, with **Change** and **Cancel**, and says what the change does
+to the music. After **Change**:
+
+- music turned off, or taken off its last channel, fades out at once;
+- music turned on, or on a device that had no music channel, waits to come in, as in
+  *Turning the music on while playing*;
+- a slot switched off, or moved off its device, stops its music and LTC there at once; on
+  the new device the music waits to come in;
+- any other change of a channel is heard at once;
+- a new delay moves the music and the LTC of that device at once.
+
+Turning **Play music** on or off on a slot that is switched off or has no device asks
+nothing. Changing slot 1 pauses playback, as before.
 
 **Measuring the delay**
 

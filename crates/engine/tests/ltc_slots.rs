@@ -13,8 +13,8 @@ use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
 use cuebo_engine::StreamConfig;
 use cuebo_engine::{
     ChannelSource, DeviceInfo, Engine, EngineStatus, Levels, Loader, LtcRenderer, LtcSlot,
-    LtcSlotState, Media, MediaInfo, OpenDevice, Problem, Status, TrackSpec, TransportState,
-    MAX_LTC_SLOTS,
+    LtcSlotState, LtcSlotStatus, Media, MediaInfo, OpenDevice, Problem, Status, TrackSpec,
+    TransportState, MAX_LTC_SLOTS,
 };
 use timecode::ltc::LtcDecoder;
 use timecode::{FrameRate, Timecode};
@@ -1054,6 +1054,40 @@ fn new_slots_hand_a_set_delay_back_to_the_planner() {
     assert!((65..=80).contains(&delay), "{delay} ms");
 }
 
+/// Slot 2 turned on while playing under a delay set by hand, then a quiet pause.
+fn joining_then_stopped_under(set_ms: u64) -> (Engine, LtcSlotStatus) {
+    let fake = Fake::new();
+    set_latency(&fake, "music", 10);
+    set_latency(&fake, "ltc a", 25);
+    let engine = engine_with(&fake, vec![]);
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    engine.set_ltc_slots(vec![Some(music_slot("ltc a"))]);
+    engine.set_output_delay(Duration::from_millis(set_ms));
+    wait_until("joining", || engine.status().ltc_slots[0].joining);
+    pause_quietly(&engine, 3);
+    sleep(Duration::from_millis(500));
+    let status = engine.status().ltc_slots[0].clone();
+    assert_eq!(
+        output_delay_ms(&engine),
+        set_ms as u32,
+        "the set delay stays"
+    );
+    (engine, status)
+}
+
+#[test]
+fn under_a_set_delay_a_slot_joining_at_the_stop_is_ready_if_it_fits() {
+    let (_engine, status) = joining_then_stopped_under(300);
+    assert!(!status.joining && !status.behind, "{status:?}");
+}
+
+#[test]
+fn under_a_set_delay_a_slot_joining_at_the_stop_is_behind_if_it_does_not_fit() {
+    let (_engine, status) = joining_then_stopped_under(0);
+    assert!(!status.joining && status.behind, "{status:?}");
+}
+
 #[test]
 fn a_slot_short_of_room_while_playing_is_behind_until_the_stop() {
     let fake = Fake::new();
@@ -1648,6 +1682,35 @@ fn turning_music_off_while_playing_fades_and_frees_the_tap() {
     sleep(Duration::from_secs(1));
     let worst = worst_offset(&fake, "music", "ltc a");
     assert!(worst < 3.0, "slot 2 is {worst} samples off slot 1");
+}
+
+#[test]
+fn taking_away_the_last_music_route_while_playing_fades_it() {
+    let fake = Fake::new();
+    set_latency(&fake, "music", 10);
+    set_latency(&fake, "ltc a", 25);
+    let engine = engine_with(&fake, vec![Some(music_slot("ltc a"))]);
+    wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    sleep(Duration::from_secs(1));
+    record(&fake, &["ltc a"]);
+    sleep(Duration::from_millis(200));
+    engine.set_ltc_slots(vec![Some(LtcSlot {
+        routes: vec![ChannelSource::Mute, ChannelSource::Ltc],
+        ..music_slot("ltc a")
+    })]);
+    sleep(Duration::from_millis(300));
+    assert_taps(&engine, 0, "the tap freed");
+    let played = samples(&fake, "ltc a");
+    assert!(played.iter().any(|(_, value)| *value > 0.0));
+    assert!(played.last().is_some_and(|(_, value)| *value == 0.0));
+    let cut = played
+        .windows(2)
+        .filter(|pair| pair[1].1 == 0.0)
+        .map(|pair| pair[0].1.abs())
+        .fold(0.0f32, f32::max);
+    assert!(cut < 0.01, "cut from {cut}");
 }
 
 #[test]

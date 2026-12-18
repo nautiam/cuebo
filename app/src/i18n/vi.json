@@ -397,7 +397,8 @@
         "same": "Cùng thiết bị với khe 1: đặt LTC trên các kênh của nó",
         "behind": "Nhạc bị tắt tiếng: thiết bị này không theo kịp khe 1 · LTC vẫn chạy",
         "behindPlaying": "Nhạc khe {{n}} tắt tiếng cho tới khi độ trễ chung (đang là {{ms}} ms) đủ cho thiết bị này, sớm nhất là ở lần dừng kế · LTC vẫn chạy",
-        "joining": "Nhạc khe {{n}} vào sau khoảng một giây, hoặc ở lần dừng kế nếu thiết bị này cần độ trễ lớn hơn · LTC vẫn chạy"
+        "joining": "Nhạc khe {{n}} vào sau khoảng một giây, hoặc ở lần dừng kế nếu thiết bị này cần độ trễ lớn hơn · LTC vẫn chạy",
+        "noMusic": "Khe {{n}} không phát nhạc: đặt một kênh của khe là Nhạc Track kênh trái, kênh phải hoặc mono"
       },
       "sources": {
         "mute": "Tắt",
@@ -691,7 +692,11 @@
     "ltcBody": "Nhạc đang phát và Show Mode đang bật. Timecode trên thiết bị này có thể ngắt trong chốc lát.",
     "ltcChange": "Đổi",
     "slotMusicTitle": "Đổi nhạc trên thiết bị này khi đang phát?",
-    "slotMusicBody": "Nhạc đang phát và Show Mode đang bật. Nhạc tắt thì nhỏ dần và tắt ngay; nhạc bật hoặc chuyển thiết bị thì vào sau ít nhất khoảng một giây.",
+    "slotMusicBody": "Nhạc đang phát và Show Mode đang bật. Nhạc tắt thì nhỏ dần và tắt ngay; nhạc bật thì vào sau ít nhất khoảng một giây.",
+    "slotEnabledBody": "Nhạc đang phát và Show Mode đang bật. Tắt khe thì nhạc và LTC của khe dừng ngay; bật khe thì LTC chạy ngay, nhạc vào sau ít nhất khoảng một giây.",
+    "slotDeviceBody": "Nhạc đang phát và Show Mode đang bật. Thiết bị cũ dừng nhạc và LTC ngay; trên thiết bị mới, nhạc vào sau ít nhất khoảng một giây.",
+    "slotChannelBody": "Nhạc đang phát và Show Mode đang bật. Gỡ nhạc khỏi kênh cuối cùng có nhạc thì nhạc nhỏ dần và tắt ngay; thay đổi kênh khác nghe thấy ngay, còn nhạc trên thiết bị chưa có kênh nhạc nào thì vào sau ít nhất khoảng một giây.",
+    "slotDelayBody": "Nhạc đang phát và Show Mode đang bật. Nhạc và LTC trên thiết bị này nhảy ngay sang độ trễ mới.",
     "cancel": "Hủy",
     "locked": "Bị khóa bởi Show Mode"
   },

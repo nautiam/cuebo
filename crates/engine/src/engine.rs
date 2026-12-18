@@ -1020,6 +1020,7 @@ struct LtcOut {
     meter: Arc<Meter>,
     watch: Watchdog,
     music: Option<MusicLink>,
+    routes: [ChannelSource; MAX_CHANNELS],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1279,15 +1280,10 @@ struct Slot {
 impl Slot {
     fn plays_music(&self) -> bool {
         // With no music route it plays nothing, so it must not delay everything else.
-        self.wanted.as_ref().is_some_and(|wanted| {
-            wanted.music
-                && wanted.routes.iter().any(|route| {
-                    matches!(
-                        route,
-                        ChannelSource::Left | ChannelSource::Right | ChannelSource::Mono
-                    )
-                })
-        }) && self.state != LtcSlotState::SameAsMusic
+        self.wanted
+            .as_ref()
+            .is_some_and(|wanted| wanted.music && wanted.routes.iter().copied().any(carries_music))
+            && self.state != LtcSlotState::SameAsMusic
     }
 
     fn behind(&self) -> bool {
@@ -1305,6 +1301,13 @@ impl Slot {
                 matches!(music.phase, MusicPhase::Joining { .. }) && music.off_at.is_none()
             })
     }
+}
+
+fn carries_music(route: ChannelSource) -> bool {
+    matches!(
+        route,
+        ChannelSource::Left | ChannelSource::Right | ChannelSource::Mono
+    )
 }
 
 fn ltc_routes(routes: &[ChannelSource], music: bool) -> [ChannelSource; MAX_CHANNELS] {
@@ -3179,6 +3182,7 @@ impl Control {
                     meter,
                     watch: Watchdog::new(now),
                     music: None,
+                    routes: [ChannelSource::Mute; MAX_CHANNELS],
                 });
                 self.sync_music(index, now);
                 self.configure_ltc(index);
@@ -3241,7 +3245,20 @@ impl Control {
             return;
         };
         let delay = valid_delay_ms(wanted.delay_ms);
-        let routes = ltc_routes(&wanted.routes, out.music.is_some());
+        let mut routes = ltc_routes(&wanted.routes, out.music.is_some());
+        // Its fade-out is heard only on the channels it had: cut there, the music clicks.
+        if out
+            .music
+            .as_ref()
+            .is_some_and(|music| music.off_at.is_some())
+        {
+            for (route, sent) in routes.iter_mut().zip(out.routes) {
+                if carries_music(sent) && !carries_music(*route) {
+                    *route = sent;
+                }
+            }
+        }
+        out.routes = routes;
         let control = &mut out.control;
         let sent = control.send(LtcCommand::Routing(routes))
             & control.send(LtcCommand::DelayMs(delay))
@@ -3512,9 +3529,9 @@ impl Control {
             }
         }
         let on_device = matches!(self.output, Some(Output::Device(_)));
-        if quiet && on_device && !self.manual_delay {
+        if quiet && on_device {
             // A new slot 1 device has no block yet, so the margin would come out short.
-            self.plan_delay(slot_1.is_some());
+            self.plan_delay(slot_1.is_some(), self.manual_delay);
         }
         for slot in &mut self.ltc_slots {
             if let Some(out) = &mut slot.out {
@@ -3523,7 +3540,8 @@ impl Control {
         }
     }
 
-    fn plan_delay(&mut self, lower: bool) {
+    /// With `fixed` the delay set by hand stays: only which slots fit under it is told.
+    fn plan_delay(&mut self, lower: bool, fixed: bool) {
         let rate = self.engine_rate;
         let needs = self.ltc_slots.each_ref().map(|slot| {
             if !slot.plays_music() {
@@ -3535,12 +3553,16 @@ impl Control {
         });
         let block_1 = self.slot_1_latency().map_or(0, |(_, block)| block);
         let margin = delay_frames(MUSIC_MARGIN.as_nanos() as u64, rate) + block_1;
-        let max = delay_frames(u64::from(MAX_OUTPUT_DELAY_MS) * 1_000_000, rate);
         let hysteresis = delay_frames(DELAY_HYSTERESIS.as_nanos() as u64, rate);
         let current = delay_frames(self.output_delay_nanos, rate);
+        let max = if fixed {
+            current
+        } else {
+            delay_frames(u64::from(MAX_OUTPUT_DELAY_MS) * 1_000_000, rate)
+        };
         let DelayPlan { frames, behind } =
             plan_output_delay(current, &needs, margin, max, hysteresis, lower);
-        if frames != current {
+        if frames != current && !fixed {
             self.output_delay_nanos = frames_nanos(frames, rate);
         }
         for (slot, behind) in self.ltc_slots.iter_mut().zip(behind) {
