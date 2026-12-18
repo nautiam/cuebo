@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { expect, test } from "vitest";
-import { MemoryBackend } from "../backend/memory";
+import { MemoryAudio, MemoryBackend } from "../backend/memory";
 import {
   type AudioPort,
   DEFAULT_SETTINGS,
@@ -14,6 +14,7 @@ import { useSession } from "../project/session";
 import { boot, ServicesProvider } from "../services";
 import { updateSection } from "../settings/store";
 import { sampleProject } from "../test/app";
+import { createEngineTransport } from "./engine";
 import { initEngineStatus, useEngineStatus } from "./engineStatus";
 import { useSelectedTrackTiming, useTransportSync } from "./hooks";
 import { createTransport } from "./index";
@@ -174,9 +175,9 @@ async function threeTracks(endOfTrack: EndOfTrack = "playNext") {
     nexts.push([next?.id ?? null, action, next?.offsetFrames ?? null]);
     setNext(next, action);
   };
-  transport.load = (next) => {
+  transport.load = (next, promise) => {
     loads.push(next?.id ?? null);
-    load(next);
+    load(next, promise);
   };
   const wrapper = ({ children }: { children: ReactNode }) => (
     <ServicesProvider value={services}>{children}</ServicesProvider>
@@ -242,6 +243,18 @@ test("sends the end action again when the setting changes", async () => {
   // The playing track's own choice wins.
   act(() => useDocument.getState().setTrackEndOfTrack(a.id, "playNext"));
   expect(nexts.at(-1)).toEqual([b.id, "playNext", 0]);
+});
+
+test("a new end action or next track is promised without loading the track again", async () => {
+  const { nexts, loads, a, b, c } = await threeTracks("playNext");
+  await waitFor(() => expect(nexts.at(-1)).toEqual([b.id, "playNext", 0]));
+  const loadCount = loads.length;
+  await act(() => updateSection("tracks", { endOfTrack: "advance" }));
+  expect(nexts.at(-1)).toEqual([b.id, "advance", 0]);
+  act(() => useDocument.getState().moveTrack(c.id, 1));
+  await waitFor(() => expect(nexts.at(-1)?.[0]).toBe(c.id));
+  expect(loads).toHaveLength(loadCount);
+  expect(loads.at(-1)).toBe(a.id);
 });
 
 test("selects the track the transport moved on to without loading it again", async () => {
@@ -383,6 +396,7 @@ async function handTransport() {
   const loads: (string | null)[] = [];
   const seeks: number[] = [];
   const calls: string[] = [];
+  const carried: (string | null | undefined)[] = [];
   const emit = (patch: Partial<TransportState>) => {
     state = { ...state, ...patch };
     for (const listener of [...listeners]) listener(state);
@@ -393,8 +407,9 @@ async function handTransport() {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    load(next: LoadedTrack | null) {
+    load(next: LoadedTrack | null, promise?: { next: LoadedTrack | null }) {
       loads.push(next?.id ?? null);
+      carried.push(promise ? (promise.next?.id ?? null) : undefined);
       calls.push(`load:${next?.id ?? null}`);
       emit({ trackId: next?.id ?? null, status: "stopped", positionSamples: 0 });
     },
@@ -429,7 +444,7 @@ async function handTransport() {
     ),
   });
   await waitFor(() => expect(promises.at(-1)).toBe(b.id));
-  return { emit, calls, loads, seeks, a, b, c };
+  return { emit, calls, loads, carried, seeks, a, b, c };
 }
 
 test("the hook does not follow a track the user left", async () => {
@@ -468,4 +483,132 @@ test("after the next track is deleted at the switch, it is never promised again"
   });
   await waitFor(() => expect(calls.at(-1)).toBe(`next:${c.id}`));
   expect(calls.slice(calls.lastIndexOf(`load:${a.id}`))).not.toContain(`next:${b.id}`);
+});
+
+class AudioBackend extends MemoryBackend {
+  override readonly audio = new MemoryAudio();
+}
+
+async function engineTracks() {
+  const backend = new AudioBackend();
+  await backend.saveSettings({
+    ...DEFAULT_SETTINGS,
+    tracks: { ...DEFAULT_SETTINGS.tracks, endOfTrack: "playNext" },
+  });
+  const services = await boot(
+    backend,
+    "en",
+    createEngineTransport(backend.audio, () => 0),
+  );
+  const doc = sampleProject(["/music/a.wav", "/music/b.wav", "/music/c.wav"]);
+  const [a, b, c] = doc.tracks as [Track, Track, Track];
+  act(() => {
+    useDocument.getState().reset(doc, true);
+    useDocument.getState().selectTrack(a.id);
+  });
+  renderHook(() => useTransportSync(), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <ServicesProvider value={services}>{children}</ServicesProvider>
+    ),
+  });
+  const { sent } = backend.audio;
+  const transportCommands = (from: number) =>
+    sent.slice(from).filter(([name]) => name === "load" || name === "next");
+  // B's audio is read once A's next track is told, by a load or a next command.
+  const promisesB = ([name, ...args]: [string, ...unknown[]]) =>
+    name === "next"
+      ? (args[0] as Track | null)?.id === b.id
+      : (args[2] as { next: Track | null } | undefined)?.next?.id === b.id;
+  await waitFor(() => expect(sent.some(promisesB)).toBe(true));
+  return { services, sent, transportCommands, a, b, c };
+}
+
+test("a load carries the next track already read, with no next command after it", async () => {
+  const { services, sent, transportCommands, a, b, c } = await engineTracks();
+  act(() => useDocument.getState().selectTrack(c.id));
+  await waitFor(() => expect(services.transport.getState().trackId).toBe(c.id));
+  const from = sent.length;
+  act(() => useDocument.getState().selectTrack(a.id));
+  await waitFor(() => expect(services.transport.getState().trackId).toBe(a.id));
+  await waitFor(() => expect(transportCommands(from).length).toBeGreaterThan(0));
+  expect(transportCommands(from)).toEqual([
+    [
+      "load",
+      expect.any(Number),
+      expect.objectContaining({ id: a.id }),
+      { next: expect.objectContaining({ id: b.id }), endAction: "playNext" },
+    ],
+  ]);
+});
+
+test("the last track's load is followed by a next command with no track", async () => {
+  const { services, sent, transportCommands, a, c } = await engineTracks();
+  // C's audio read first, so the load below is the only one.
+  const readC = ([name, , track]: [string, ...unknown[]]) =>
+    name === "load" &&
+    (track as { id: string; frames: number } | null)?.id === c.id &&
+    (track as { frames: number }).frames > 0;
+  act(() => useDocument.getState().selectTrack(c.id));
+  await waitFor(() => expect(sent.some(readC)).toBe(true));
+  act(() => useDocument.getState().selectTrack(a.id));
+  await waitFor(() => expect(services.transport.getState().trackId).toBe(a.id));
+  const from = sent.length;
+  act(() => useDocument.getState().selectTrack(c.id));
+  await waitFor(() => expect(services.transport.getState().trackId).toBe(c.id));
+  await waitFor(() => expect(transportCommands(from).length).toBeGreaterThan(1));
+  expect(transportCommands(from)).toEqual([
+    [
+      "load",
+      expect.any(Number),
+      expect.objectContaining({ id: c.id }),
+      { next: null, endAction: "playNext" },
+    ],
+    ["next", null, "playNext"],
+  ]);
+});
+
+test("at a switch to a deleted track, the load back carries the promise still standing", async () => {
+  const { emit, calls, loads, carried, a, b, c } = await handTransport();
+  await waitFor(() => expect(loads.at(-1)).toBe(a.id));
+  // The next track becomes C, and the engine moves to B, deleted, before it hears about that.
+  act(() => useDocument.getState().moveTrack(c.id, 1));
+  await waitFor(() => expect(calls.at(-1)).toBe(`next:${c.id}`));
+  act(() => {
+    useDocument.getState().removeTrack(b.id);
+    emit({ trackId: b.id, status: "playing", positionSamples: 0 });
+  });
+  expect(loads.at(-1)).toBe(a.id);
+  expect(carried.at(-1)).toBe(c.id);
+});
+
+test("at a switch to a deleted next track, the load back carries no promise of it", async () => {
+  const { emit, loads, carried, a, b } = await handTransport();
+  await waitFor(() => expect(loads.at(-1)).toBe(a.id));
+  act(() => {
+    useDocument.getState().removeTrack(b.id);
+    emit({ trackId: b.id, status: "playing", positionSamples: 0 });
+  });
+  expect(loads.at(-1)).toBe(a.id);
+  expect(carried.at(-1)).toBeUndefined();
+});
+
+test("a reload for a new offset carries the next track, with no next command after it", async () => {
+  const { sent, transportCommands, a, b } = await engineTracks();
+  const from = sent.length;
+  act(() =>
+    useDocument.getState().setTrackTiming(a.id, {
+      frameRate: a.frameRate,
+      offsetFrames: 1800,
+      preRollSeconds: a.preRollSeconds,
+    }),
+  );
+  await waitFor(() => expect(transportCommands(from).length).toBeGreaterThan(0));
+  expect(transportCommands(from)).toEqual([
+    [
+      "load",
+      expect.any(Number),
+      expect.objectContaining({ id: a.id, offsetFrames: 1800 }),
+      { next: expect.objectContaining({ id: b.id }), endAction: "playNext" },
+    ],
+  ]);
 });

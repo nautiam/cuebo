@@ -827,8 +827,12 @@ export class MemoryAudio implements AudioPort {
     this.transportHandlers.add(handler);
     return () => this.transportHandlers.delete(handler);
   }
-  load(seq: number, track: EngineTrack | null): void {
-    this.sent.push(["load", seq, track]);
+  load(
+    seq: number,
+    track: EngineTrack | null,
+    next?: { next: EngineTrack | null; endAction: EndOfTrack },
+  ): void {
+    this.sent.push(next ? ["load", seq, track, next] : ["load", seq, track]);
     this.playing = false;
   }
   play(seq: number): void {
@@ -964,7 +968,10 @@ export class MemoryAudio implements AudioPort {
       const track = (
         name === "load" ? args[1] : name === "next" ? args[0] : null
       ) as EngineTrack | null;
+      const carried =
+        name === "load" ? (args[2] as { next: EngineTrack | null } | undefined) : null;
       if (track) recent.push(track);
+      if (carried?.next) recent.push(carried.next);
       if (name === "tracks") show = args[0] as EngineTrack[];
     }
     const takes = (track: EngineTrack) => KNOWN_FRAME_RATES.has(track.frameRate);

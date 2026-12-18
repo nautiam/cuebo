@@ -866,6 +866,20 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   straight back to A. That frame is still sent while it is heard before the jump, an old
   frame is never sent once the jump is heard, and the timecode still never runs ahead of
   the sound already played.
+- Shortcuts with a letter now work on keyboards for scripts other than Latin (Russian,
+  Greek, Hebrew, Arabic, Hindi, Thai and others): Ctrl+S, Ctrl+Shift+L, the number keys that
+  drop cues, `S`, `L`, `F` and the rest. A key that types a letter or a digit of that script
+  works as the Latin key in the same place on a US keyboard, so Ctrl+ы saves the project as
+  Ctrl+S does. A punctuation key that types a letter of the script does the same: on a
+  Russian keyboard б ю х ъ work as , . [ ], and Ctrl+б opens Settings as Ctrl+, does.
+  Settings > Shortcuts saves such a key as that Latin letter or US character. The `F` key
+  for full screen in the video window follows the same rule. Latin keyboards laid out
+  differently (AZERTY, QWERTZ, Dvorak) still follow the letter printed on the key, as
+  before. On a Thai or Arabic keyboard, a key that types a punctuation mark itself still
+  works as that mark.
+- When the cache is near its **Cache limit (GB)**, choosing a track no longer deletes the
+  cache of the track after it, so that track does not have to read its music into the cache
+  again, which takes minutes for a long one.
 
 ### Security
 

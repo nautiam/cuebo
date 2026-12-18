@@ -507,6 +507,92 @@ fn a_load_clears_the_next_track() {
 }
 
 #[test]
+fn a_load_with_its_next_track_plays_on_into_it() {
+    let files = Arc::new(Files::default());
+    let (engine, events) = start(&files);
+    engine.load_with_next(
+        1,
+        Some(track(&files, "a", 0.3, 0.0, "01:00:00:00")),
+        Some((
+            track(&files, "b", 1.0, 0.0, "02:00:00:00"),
+            EndAction::PlayNext,
+        )),
+    );
+    plays_into_b_decoded_once(&engine, &events, &files, 2);
+}
+
+#[test]
+fn a_load_with_a_stop_has_no_next_track() {
+    let files = Arc::new(Files::default());
+    let (engine, events) = start(&files);
+    engine.set_next(
+        Some(track(&files, "c", 1.0, 0.0, "03:00:00:00")),
+        EndAction::PlayNext,
+    );
+    let a = track(&files, "a", 0.3, 0.0, "01:00:00:00");
+    let a_frames = a.frames as i64;
+    engine.load_with_next(
+        1,
+        Some(a),
+        Some((track(&files, "b", 1.0, 0.0, "02:00:00:00"), EndAction::Stop)),
+    );
+    engine.play(2);
+    wait_for(&engine, |state| on(state, "a", Status::Playing));
+    let state = wait_for(&engine, |state| on(state, "a", Status::Stopped));
+    assert!(on(&state, "a", Status::Stopped), "{state:?}");
+    assert_eq!(state.position_samples, a_frames);
+    sleep(Duration::from_millis(100));
+    let events = events.lock().unwrap();
+    assert!(
+        events.iter().all(|s| s.track_id.as_deref() == Some("a")),
+        "{events:?}"
+    );
+    assert!(files.calls_for("b.wav").is_empty());
+}
+
+#[test]
+fn the_current_track_decodes_before_the_next_one_its_load_carries() {
+    let files = Arc::new(Files::default());
+    files.hold("a.wav");
+    let (engine, _) = start(&files);
+    engine.load_with_next(
+        1,
+        Some(track(&files, "a", 0.3, 0.0, "01:00:00:00")),
+        Some((
+            track(&files, "b", 1.0, 0.0, "02:00:00:00"),
+            EndAction::PlayNext,
+        )),
+    );
+    assert!(wait_until(|| !files.calls_for("a.wav").is_empty()));
+    sleep(Duration::from_millis(100));
+    assert!(files.calls_for("b.wav").is_empty());
+    files.release("a.wav");
+    assert!(wait_until(|| !files.calls_for("b.wav").is_empty()));
+}
+
+#[test]
+fn reloading_the_current_track_with_its_next_keeps_the_next_tracks_music() {
+    let files = Arc::new(Files::default());
+    let (engine, events) = start(&files);
+    let b = track(&files, "b", 1.0, 0.0, "02:00:00:00");
+    engine.load_with_next(
+        1,
+        Some(track(&files, "a", 0.3, 0.0, "01:00:00:00")),
+        Some((b.clone(), EndAction::PlayNext)),
+    );
+    decoded(&files, "b.wav");
+    files.hold("b.wav");
+    // A new offset for A: the app loads it again with the same next track.
+    engine.load_with_next(
+        2,
+        Some(track(&files, "a", 0.3, 0.0, "01:00:10:00")),
+        Some((b, EndAction::PlayNext)),
+    );
+    plays_into_b_decoded_once(&engine, &events, &files, 3);
+    assert_eq!(files.calls_for("a.wav").len(), 1);
+}
+
+#[test]
 fn stop_does_not_decode_the_next_track() {
     let files = Arc::new(Files::default());
     let (engine, _) = start(&files);

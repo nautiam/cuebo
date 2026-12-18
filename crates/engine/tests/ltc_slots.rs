@@ -903,21 +903,29 @@ fn output_delay_ms(engine: &Engine) -> u32 {
 
 #[test]
 fn slot_2_with_music_plays_the_music_heard_on_slot_1_at_the_same_time() {
-    let fake = Fake::new();
-    set_latency(&fake, "music", 10);
-    set_latency(&fake, "ltc a", 25);
-    let started = Instant::now();
-    let engine = with_music(&fake);
-    wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
-    engine.play(2);
-    wait_until("play", || engine.state().status == Status::Playing);
-    sleep(Duration::from_secs(3));
-    record(&fake, &["music", "ltc a"]);
-    let from = now_ns(started);
-    sleep(Duration::from_secs(3));
-    let worst = worst_offset(&fake, "music", "ltc a");
-    assert!(worst < 3.0, "slot 2 is {worst} samples off slot 1");
-    assert_same_frames(&fake, "music", "ltc a", from, "slot 2 with music");
+    // A slot 1 fake stalled 100 ms shifts slot 2 by thousands of samples, 30 ms does not: the
+    // fake's fault, and only while recording.
+    on_time(|fake| {
+        set_latency(fake, "music", 10);
+        set_latency(fake, "ltc a", 25);
+        let started = Instant::now();
+        let engine = with_music(fake);
+        wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
+        sleep(Duration::from_secs(3));
+        record(fake, &["music", "ltc a"]);
+        fake.worst_late_ns.store(0, Ordering::SeqCst);
+        let from = now_ns(started);
+        sleep(Duration::from_secs(3));
+        let worst = worst_offset(fake, "music", "ltc a");
+        let late = Duration::from_nanos(fake.worst_late_ns.load(Ordering::SeqCst));
+        assert!(
+            worst < 3.0,
+            "slot 2 is {worst} samples off slot 1, the fake {late:?} late at worst"
+        );
+        assert_same_frames(fake, "music", "ltc a", from, "slot 2 with music");
+    });
 }
 
 #[test]
@@ -1325,11 +1333,11 @@ fn a_lead_that_stays_near_0_puts_a_slot_behind() {
         engine.play(2);
         wait_until("play", || engine.state().status == Status::Playing);
         sleep(Duration::from_secs(2));
-        // 34 ms sooner on its delay box leaves about 1 ms, under 3 ms at every reading despite the
-        // fake's jitter of a few ms, which can also dip it under 0, a hole. Behind either way; the
-        // 500 ms itself is engine::tests::a_lead_under_3_ms_for_500_ms_puts_a_slot_behind.
+        // The lead is 29 to 39 ms, by how the fakes' 10 ms callbacks fall: 37 ms sooner on its
+        // delay box leaves under 2 ms, or under 0, a hole. Behind either way; the 500 ms itself
+        // is engine::tests::a_lead_under_3_ms_for_500_ms_puts_a_slot_behind.
         let sooner = LtcSlot {
-            delay_ms: -34,
+            delay_ms: -37,
             ..music_slot("ltc a")
         };
         engine.set_ltc_slots(vec![Some(sooner)]);
@@ -1374,6 +1382,8 @@ fn music_turned_on_while_playing_joins_when_the_delay_is_enough() {
             !positions(fake, "ltc b").is_empty()
         });
         assert!(turned_on.elapsed() < Duration::from_millis(2500));
+        // Past the 20 ms fade in: it scales the ramp, which positions() reads as samples off.
+        sleep(Duration::from_millis(50));
         record(fake, &["music", "ltc b"]);
         sleep(Duration::from_secs(1));
         assert!(!behind(&engine, 1));
@@ -1464,7 +1474,9 @@ fn a_faster_slot_1_device_raises_the_kept_need() {
             .true_latency_ns
             .store(65_000_000, Ordering::SeqCst);
         let engine = engine_with(fake, vec![Some(music_slot("ltc a"))]);
-        wait_until("the delay measured", || output_delay_ms(&engine) >= 60);
+        // 47 ms is what the devices report; measured, it is 59 to 68 ms, by how the fakes' 10 ms
+        // callbacks fall.
+        wait_until("the delay measured", || output_delay_ms(&engine) >= 55);
         let delay = output_delay_ms(&engine);
         engine.play(2);
         wait_until("play", || engine.state().status == Status::Playing);
