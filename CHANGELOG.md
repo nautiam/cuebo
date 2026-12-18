@@ -705,11 +705,15 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - Slots 2 and 3 with **Play music** tell more: a line while a slot is joining the music
   (*Slot n's music comes in after about a second, or at the next stop if this device needs
   more delay*), and *Slot n plays no music: set one of its channels to Track Audio Left,
-  Right or Mono* when none of its channels carries music. In Show Mode, the question before
-  a change of a slot asks about the music only when that change brings the slot's music in,
-  stops it or moves it, and says what the change does to it (**Play music**, **Use slot n**,
-  the device, the channels, the delay); choosing a device for a slot that plays music asks
-  it too, since the music moves to the new device. Any other change asks the LTC question.
+  Right or Mono* when none of its channels carries music. A slot plays music when it is on,
+  has **Play music**, has a device other than slot 1's, and has a Track Audio Left, Right or
+  Mono channel the device has. In Show Mode, the question before a change of a slot asks
+  about the music only when the slot plays music before or after the change, and says what
+  the change does to it (**Play music**, **Use slot n**, the device, the channels, the
+  delay). A new device for a slot that stops playing music says the old device stops its
+  music and LTC at once; one for a slot that starts says the music comes in on the new
+  device after about a second at the earliest. Otherwise **Play music** asks nothing, and
+  any other change asks the LTC question.
 
 ### Fixed
 
