@@ -40,7 +40,7 @@ use crate::outputs::osc::{
 use crate::outputs::sender::{Feed, TimecodeSender};
 use crate::pcm_cache::{self, Build, CacheKey, Evicted, PcmCache};
 use crate::route::{ChannelSource, MAX_CHANNELS};
-use crate::silent::{Silent, SILENT_CHANNELS, SILENT_RATE};
+use crate::silent::{Silent, HEARD_AFTER, SILENT_CHANNELS, SILENT_RATE};
 use crate::slot_follow::{
     first_need, follow, plan_output_delay, DelayPlan, FollowConfig, FollowMode, FollowStats,
     FollowTap, Need,
@@ -1415,6 +1415,7 @@ struct Public {
     seeks: AtomicU64,
     /// Slot 1's core's taps, as the control thread last saw them.
     live_taps: AtomicU64,
+    retired_maps: AtomicU64,
 }
 
 /// The caches eviction leaves.
@@ -1730,6 +1731,12 @@ impl Engine {
         self.public.live_taps.load(Ordering::Relaxed) as usize
     }
 
+    /// Old clocks held for the LTC slots that followed them: one never let go is a leak.
+    #[doc(hidden)]
+    pub fn retired_maps(&self) -> usize {
+        self.public.retired_maps.load(Ordering::Relaxed) as usize
+    }
+
     /// Removes every cache but those of the tracks held. Gives the bytes removed.
     pub fn clear_cache(&self) -> std::io::Result<u64> {
         self.evict(0)
@@ -1788,6 +1795,7 @@ impl Public {
             troubled: AtomicU64::new(0),
             seeks: AtomicU64::new(0),
             live_taps: AtomicU64::new(0),
+            retired_maps: AtomicU64::new(0),
         }
     }
 
@@ -2553,6 +2561,10 @@ struct Control {
     /// Slot 1's device came back while the transport ran on the silent clock.
     held_found: Option<Found>,
     invalidated_at: Option<Instant>,
+    /// Run on after a loss: the new core plays until it has applied these commands.
+    run_until: Option<u64>,
+    /// Maps an LTC slot followed before its new clock: freed here, never on its callback.
+    retired_maps: Vec<Arc<TimeMap>>,
     /// Starts as the state the engine starts in, which is no change to report.
     reported: Option<TransportState>,
     next_report: Instant,
@@ -2651,6 +2663,8 @@ impl Control {
             music_slot: MusicSlotStatus::default(),
             held_found: None,
             invalidated_at: None,
+            run_until: None,
+            retired_maps: Vec::new(),
             reported,
             next_report: epoch,
         };
@@ -3300,7 +3314,11 @@ impl Control {
     /// Some when the delay may change: true when it may also come down.
     /// Nothing sounds: the app's Stop is a pause and a seek, so a drained pause counts.
     fn quiet(&self) -> bool {
-        let snapshot = self.link.shared.read().snapshot;
+        let applied = self.link.shared.read();
+        if self.attaching(&applied) {
+            return false;
+        }
+        let snapshot = applied.snapshot;
         match snapshot.status {
             Status::Stopped => true,
             Status::Paused => snapshot.drained,
@@ -3601,7 +3619,13 @@ impl Control {
     }
 
     fn playing(&self) -> bool {
-        self.link.shared.read().snapshot.status == Status::Playing
+        let applied = self.link.shared.read();
+        self.attaching(&applied) || applied.snapshot.status == Status::Playing
+    }
+
+    /// Before the new core has applied its seek and play, its snapshot says Stopped.
+    fn attaching(&self, applied: &Applied) -> bool {
+        self.run_until.is_some_and(|until| applied.commands < until)
     }
 
     fn output_name(&self) -> Option<String> {
@@ -3633,7 +3657,7 @@ impl Control {
                 }
             }
             let mut made = None;
-            let delay = self.output_delay_nanos;
+            let delay = self.applied_delay_nanos;
             let make = &mut |rate: u32, channels: usize| {
                 let (link, renderer) = Link::new(rate, channels, delay);
                 made = Some((link, rate));
@@ -3656,7 +3680,7 @@ impl Control {
                 self.music_slot.state = MusicSlotState::Running;
                 self.music_slot.last_channels = Some(device.info.channels);
                 self.held_found = None;
-                self.install(Some(Output::Device(device)), link, rate, kept);
+                self.install(Some(Output::Device(device)), link, rate, kept, false);
             }
             // A device that would not open leaves the silent clock running as it was.
             None if on_device || target.is_none() || self.output.is_none() => {
@@ -3679,7 +3703,13 @@ impl Control {
     }
 
     fn start_silent(&mut self, kept: Option<i64>) {
-        let (link, renderer) = Link::new(SILENT_RATE, SILENT_CHANNELS, self.output_delay_nanos);
+        let (output, link) = self.silent_clock();
+        self.install(output, link, SILENT_RATE, kept, false);
+    }
+
+    /// Built with the delay applied: the one wanted may have changed while it played.
+    fn silent_clock(&mut self) -> (Option<Output>, Link) {
+        let (link, renderer) = Link::new(SILENT_RATE, SILENT_CHANNELS, self.applied_delay_nanos);
         let output = match Silent::start(renderer, self.epoch) {
             Ok(silent) => Some(Output::Silent(silent)),
             Err(error) => {
@@ -3689,7 +3719,42 @@ impl Control {
                 None
             }
         };
-        self.install(output, link, SILENT_RATE, kept);
+        (output, link)
+    }
+
+    /// Slot 1 lost while the transport runs: it goes on in silence from where it is heard,
+    /// without waiting for a halt nobody hears.
+    fn run_on_silent(&mut self) {
+        let heard_at =
+            Instant::now() + Duration::from_nanos(self.applied_delay_nanos) + HEARD_AFTER;
+        let kept = self.heard_position(heard_at);
+        self.close_output();
+        let (output, link) = self.silent_clock();
+        self.install(output, link, SILENT_RATE, kept, true);
+        if let Some(chosen) = self.chosen.clone() {
+            self.music_slot.state = self.slot_1_state(chosen.as_deref(), None);
+        }
+        self.publish_status();
+    }
+
+    /// The track position the line of the current link reaches at `at`, inside the loop.
+    fn heard_position(&mut self, at: Instant) -> Option<i64> {
+        let applied = self.link.shared.read();
+        let view = self.view_of(applied.loads)?;
+        let snapshot = applied.snapshot;
+        let mut position = snapshot.position;
+        if snapshot.status == Status::Playing
+            && self.smoother.generation() == Some(snapshot.generation)
+        {
+            let nanos = at.saturating_duration_since(self.epoch).as_nanos() as u64;
+            position = self.smoother.position_at(nanos);
+        }
+        if let Some((a, b)) = snapshot.loop_span.filter(|(a, b)| b > a) {
+            if position >= b {
+                position = a + (position - a) % (b - a);
+            }
+        }
+        Some(self.to_track(Some(&view), applied.loads, position))
     }
 
     /// Pauses if playing, and gives the track position the transport stands at.
@@ -3731,6 +3796,11 @@ impl Control {
         Some(self.to_track(Some(&view), applied.loads, applied.snapshot.position))
     }
 
+    fn device_still(&self) -> bool {
+        matches!(self.output, Some(Output::Device(_)))
+            && self.watch.moved_at.elapsed() >= self.stall_after()
+    }
+
     fn device_callbacks(&self) -> u64 {
         match &self.output {
             Some(Output::Device(device)) => device.health.callbacks(),
@@ -3761,9 +3831,18 @@ impl Control {
         }
     }
 
-    fn install(&mut self, output: Option<Output>, link: Link, rate: u32, kept: Option<i64>) {
+    /// `runs`: on from `kept` at once, with nothing waited for.
+    fn install(
+        &mut self,
+        output: Option<Output>,
+        link: Link,
+        rate: u32,
+        kept: Option<i64>,
+        runs: bool,
+    ) {
+        self.run_until = None;
         self.output = output;
-        self.link = link;
+        let old = std::mem::replace(&mut self.link, link);
         self.engine_rate = rate;
         self.smoother = Smoother::new(rate);
         self.generation_start = 0;
@@ -3798,18 +3877,56 @@ impl Control {
         let (seq, enabled) = (self.sent_seq, self.return_to_start);
         self.send(Command::ReturnToStart { seq, enabled });
         if self.spec.is_some() {
-            self.install_track();
+            self.install_track(!runs);
             if let Some(position) = kept {
-                self.seek_to(position);
+                self.jump(position, !runs);
             }
         }
-        self.settled_at = self.commands_sent + self.backlog.len() as u64;
-        // The LTC devices follow the music device's clock: this one's, from now on.
-        for index in 0..MAX_LTC_SLOTS {
-            self.close_ltc(index);
-            self.open_ltc(index);
+        if runs {
+            let seq = self.sent_seq;
+            self.send(Command::RunOn { seq });
         }
+        self.settled_at = self.commands_sent + self.backlog.len() as u64;
+        if runs {
+            self.run_until = Some(self.settled_at);
+        }
+        self.follow_clock(&old.shared.map);
         self.feed_senders();
+    }
+
+    /// The LTC devices follow the music device's clock: this one's, from now on. A slot still
+    /// open keeps its stream; its music came from the old core, so it follows again.
+    fn follow_clock(&mut self, old: &Arc<TimeMap>) {
+        let music = self.output_name();
+        let map = self.link.shared.map.clone();
+        let clocked = self.output.is_some();
+        let mut moved = false;
+        for index in 0..MAX_LTC_SLOTS {
+            let slot = &mut self.ltc_slots[index];
+            let elsewhere = slot
+                .wanted
+                .as_ref()
+                .is_some_and(|wanted| Some(&wanted.device) != music.as_ref());
+            let kept = clocked
+                && elsewhere
+                && slot.out.as_mut().is_some_and(|out| {
+                    out.control.send(LtcCommand::Clock(map.clone()))
+                        && (out.music.is_none() || out.control.send(LtcCommand::Follower(None)))
+                });
+            if kept {
+                if let Some(out) = &mut slot.out {
+                    out.music = None;
+                }
+                slot.unsent = true;
+                moved = true;
+            } else {
+                self.close_ltc(index);
+                self.open_ltc(index);
+            }
+        }
+        if moved {
+            self.retired_maps.push(old.clone());
+        }
     }
 
     fn heard_in(&self) -> Duration {
@@ -3964,14 +4081,15 @@ impl Control {
                     spec.media = None;
                 }
                 self.spec = Some(spec);
-                self.install_track();
+                self.install_track(true);
             }
         }
         self.publish_status();
     }
 
     /// Sends the current track to the audio side, with its music if it is decoded already.
-    fn install_track(&mut self) {
+    /// `wait`: for the blocks at its start, when cached as a stream.
+    fn install_track(&mut self, wait: bool) {
         let Some(spec) = self.spec.clone() else {
             return;
         };
@@ -3993,7 +4111,9 @@ impl Control {
                     if let Music::Stream(stream) = &cached {
                         // Played before, maybe far from its start.
                         stream.pin(Some(0));
-                        self.wait_for(stream, 0);
+                        if wait {
+                            self.wait_for(stream, 0);
+                        }
                     }
                     if file_rate == spec.sample_rate {
                         media = Some(cached);
@@ -4343,6 +4463,29 @@ impl Control {
         self.aux_loop();
     }
 
+    /// Music decoded while the transport runs: the core goes on, and it comes in where it is.
+    fn attach_main(&mut self, media: Music, applied: Applied) {
+        let (Some(spec), Some(view)) = (self.spec.clone(), self.view.clone()) else {
+            return;
+        };
+        let loads = self.current;
+        let at = match self.seek {
+            _ if applied.loads == loads => applied.snapshot.position,
+            Some((number, engine, _)) if number == loads => engine,
+            _ => 0,
+        };
+        if let Music::Stream(stream) = &media {
+            stream.pin(Some(at));
+            stream.set_playhead(at);
+        }
+        self.music_sent = plays(true, Some(&view));
+        let track = self.loaded_track(&spec, &view, Some(media), aux_music(&self.aux));
+        self.send(Command::Attach {
+            loads,
+            track: Arc::new(track),
+        });
+    }
+
     /// The current track's music as sent: none while it loads or for a file of another rate.
     fn main_media(&self, spec: &TrackSpec) -> Option<Music> {
         let source = spec.source()?;
@@ -4442,6 +4585,18 @@ impl Control {
             self.publish_status();
         }
         let waiting = self.waiting_play.take();
+        let applied = self.link.shared.read();
+        let running = self.attaching(&applied)
+            || (applied.loads == self.current && applied.snapshot.status == Status::Playing);
+        if running {
+            self.attach_main(media, applied);
+            if let Some(seq) = waiting {
+                self.sent_seq = self.sent_seq.max(seq);
+                let seq = self.sent_seq;
+                self.send(Command::Play { seq });
+            }
+            return;
+        }
         let last_seek = self.seek;
         self.send_load(self.view.clone(), Some(media));
         if let Some((_, engine, track)) = last_seek {
@@ -5008,6 +5163,9 @@ impl Control {
     }
 
     fn send(&mut self, command: Command) {
+        if matches!(command, Command::Pause { .. } | Command::Halt) {
+            self.run_until = None;
+        }
         if matches!(command, Command::Seek { .. } | Command::Load { .. }) {
             if let Some(chase) = &mut self.chase {
                 chase.probe = None;
@@ -5048,6 +5206,7 @@ impl Control {
             self.taps_outstanding = self.taps_outstanding.saturating_sub(1);
             drop(tap);
         }
+        self.retired_maps.retain(|map| Arc::strong_count(map) > 1);
         self.flush();
         if let Some(why) = self.mtc.as_ref().and_then(TimecodeSender::failed) {
             self.mtc = None;
@@ -5102,7 +5261,11 @@ impl Control {
                 self.publish_status();
             }
         } else if let Some(why) = invalidated.or_else(|| self.device_gone()) {
-            self.reopen(None);
+            if self.playing() {
+                self.run_on_silent();
+            } else {
+                self.reopen(None);
+            }
             self.device_problem = Some(Problem::DeviceLost(why));
             self.publish_status();
         }
@@ -5116,6 +5279,8 @@ impl Control {
         self.report();
         self.follow_delay();
         self.chase_tick();
+        let retired = self.retired_maps.len() as u64;
+        self.public.retired_maps.store(retired, Ordering::Relaxed);
     }
 
     fn stop_chasing(&mut self) {
@@ -5589,7 +5754,14 @@ impl Control {
         {
             let now = self.epoch.elapsed().as_nanos() as u64;
             let heard = self.smoother.position_at(now);
-            position = heard.clamp(self.generation_start.min(position), position);
+            // A device gone quiet is not yet known lost: the line runs on past what it rendered,
+            // but not round a loop it has not rendered.
+            let most = match snapshot.loop_span {
+                _ if !self.device_still() => position,
+                Some((_, b)) if position < b => position.max(b - 1),
+                _ => i64::MAX,
+            };
+            position = heard.clamp(self.generation_start.min(position), most);
             if self.floor.0 == snapshot.generation {
                 position = position.max(self.floor.1);
             }

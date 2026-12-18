@@ -505,23 +505,41 @@ fn a_slot_whose_callbacks_stop_is_lost_after_the_silence() {
 }
 
 #[test]
-fn losing_the_music_device_stops_the_ltc_of_slot_2() {
+fn losing_the_music_device_keeps_the_ltc_of_slot_2_without_opening_it_again() {
     let fake = Fake::new();
     let engine = playing(&fake);
     engine.set_ltc_slots(vec![slot("ltc a"), None]);
     wait_until("slot 2", || slot_state(&engine, 0) == LtcSlotState::Running);
     sleep(Duration::from_secs(1));
+    let opens = fake.opens_of("ltc a");
     fake.unplug("music");
-    wait_until("paused", || engine.state().status != Status::Playing);
+    wait_until("the silent clock", || engine.status().device.is_none());
     let heard = fake.heard("ltc a");
-    let stopped = heard.lock().unwrap().last_sound_ns;
+    let lost = heard.lock().unwrap().last_sound_ns;
     sleep(Duration::from_secs(1));
-    assert_eq!(
-        heard.lock().unwrap().last_sound_ns,
-        stopped,
-        "the LTC went on"
+    assert!(
+        heard.lock().unwrap().last_sound_ns > lost + 0.8e9,
+        "the LTC stopped"
     );
+    assert_eq!(engine.state().status, Status::Playing);
     assert_eq!(slot_state(&engine, 0), LtcSlotState::Running);
+    assert_eq!(fake.opens_of("ltc a"), opens, "opened again");
+}
+
+#[test]
+fn the_old_clock_of_slot_2_is_let_go_off_its_callback() {
+    let fake = Fake::new();
+    let engine = playing(&fake);
+    engine.set_ltc_slots(vec![slot("ltc a"), None]);
+    wait_until("slot 2", || slot_state(&engine, 0) == LtcSlotState::Running);
+    fake.unplug("music");
+    let (mut most, from) = (0, Instant::now());
+    while from.elapsed() < Duration::from_secs(1) {
+        most = most.max(engine.retired_maps());
+        sleep(Duration::from_millis(1));
+    }
+    assert_eq!(most, 1, "not held for the slot");
+    assert_eq!(engine.retired_maps(), 0, "never let go");
 }
 
 #[test]
@@ -1568,9 +1586,12 @@ fn losing_the_music_device_silences_the_music_slots() {
     wait_until("play", || engine.state().status == Status::Playing);
     sleep(Duration::from_millis(500));
     assert_taps(&engine, 1, "a tap on slot 1");
+    let delay = output_delay_ms(&engine);
     fake.unplug("music");
     wait_until("the silent clock", || engine.status().device.is_none());
     assert_taps(&engine, 0, "no tap on the silent clock");
+    assert_eq!(engine.state().status, Status::Playing);
+    assert_eq!(output_delay_ms(&engine), delay, "a new delay while playing");
     engine.play(3);
     wait_until("play", || engine.state().status == Status::Playing);
     record(&fake, &["ltc a"]);

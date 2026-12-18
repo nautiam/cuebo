@@ -10,13 +10,17 @@ use crate::engine::Renderer;
 
 pub(crate) const SILENT_RATE: u32 = 48_000;
 pub(crate) const SILENT_CHANNELS: usize = 2;
-const TICK: Duration = Duration::from_millis(5);
+const TICK_MS: u64 = 5;
+const TICK: Duration = Duration::from_millis(TICK_MS);
 const CHUNK: u64 = 1024;
 /// After a longer stall (a laptop asleep) the time lost is skipped, as a device would.
 const MAX_CATCH_UP: u64 = SILENT_RATE as u64;
 /// Rendered this far ahead of now, as a device is: a pause is then never behind the timecode
 /// the senders have already sent, and a switch is known before it is heard.
-const LEAD: u64 = SILENT_RATE as u64 / 20;
+const LEAD_MS: u64 = 50;
+const LEAD: u64 = SILENT_RATE as u64 * LEAD_MS / 1000;
+/// From a command sent to the first sound it changes, the output delay aside.
+pub(crate) const HEARD_AFTER: Duration = Duration::from_millis(LEAD_MS + TICK_MS);
 
 /// What the clock drives: the audio side, or a stand-in in tests.
 pub(crate) trait Render: Send + 'static {
