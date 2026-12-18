@@ -1423,14 +1423,13 @@ fn a_play_sent_while_a_device_stands_is_heard_after_the_delay() {
     sleep(Duration::from_millis(1_000));
     fake.plug_in("A", None);
     wait_until("A", || device(&engine).as_deref() == Some("A"));
-    // Heard now; the Pause is heard a delay later, so it stops a delay further on.
+    // The Pause is heard a delay after this, and the Play too: the two delays cancel.
     let heard = engine.state().position_samples;
     engine.pause(3);
     sleep(DELAY * 2);
     engine.play(4);
     let played = Instant::now();
     sleep(Duration::from_millis(1_000));
-    // And the Play a delay later too: what it ran up to the switch is the delay short.
     let ran = played.elapsed().as_secs_f64() * f64::from(RATE);
     engine.set_device(None);
     wait_until("the silent clock", || device(&engine).is_none());
