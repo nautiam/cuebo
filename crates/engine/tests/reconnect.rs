@@ -2022,3 +2022,68 @@ fn a_stopped_chase_stays_at_the_timecode_while_the_device_goes_and_comes_back() 
         back.elapsed() > Duration::from_millis(1_000)
     });
 }
+
+/// Played past a loop set behind the playhead, as the core plays on past B.
+fn past_a_loop_behind(fake: &Arc<Fake>) -> (Engine, i64) {
+    let engine = playing_on_a(fake);
+    sleep(Duration::from_millis(500));
+    engine.set_loop(Some(LoopRange {
+        track_id: "a".into(),
+        start_sample: u64::from(RATE) / 10,
+        end_sample: u64::from(RATE) / 5,
+    }));
+    wait_until("the loop", || engine.state().loop_range.is_some());
+    sleep(Duration::from_millis(1_000));
+    let at = engine.state().position_samples;
+    (engine, at)
+}
+
+/// For `long`, what is told never goes back into a loop it was past.
+fn never_back_into_the_loop(engine: &Engine, at: i64, long: Duration) {
+    let until = Instant::now() + long;
+    while Instant::now() < until {
+        let told = engine.state().position_samples;
+        assert!(
+            told >= at - i64::from(RATE) / 10,
+            "went back to {told}, past the loop at {at}"
+        );
+        sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_loop_behind_the_playhead_is_not_taken_when_the_device_is_lost() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let (engine, at) = past_a_loop_behind(&fake);
+    fake.unplug("A", None);
+    never_back_into_the_loop(&engine, at, Duration::from_millis(1_500));
+    plays_on_until(&engine, "a second on", || {
+        engine.state().position_samples > at + i64::from(RATE)
+    });
+}
+
+#[test]
+fn a_loop_behind_the_playhead_is_not_taken_when_the_device_is_opened_again() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let (engine, at) = past_a_loop_behind(&fake);
+    let first = fake.health("A", None);
+    first.invalidate("the sample rate changed".into());
+    // On "A" again: the run on of the silent clock, then that of the new core.
+    let back = || !Arc::ptr_eq(&fake.health("A", None), &first) && device(&engine).is_some();
+    let began = Instant::now();
+    while !back() {
+        assert!(began.elapsed() < PATIENCE, "never on A again");
+        never_back_into_the_loop(&engine, at, Duration::from_millis(10));
+    }
+    never_back_into_the_loop(&engine, at, Duration::from_millis(1_000));
+    plays_on_until(&engine, "a second on", || {
+        engine.state().position_samples > at + i64::from(RATE)
+    });
+}
+
+#[test]
+fn a_pause_sent_to_a_device_that_stands_past_a_loop_behind_stops_there() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let (engine, _) = past_a_loop_behind(&fake);
+    paused_while_it_stands(&fake, &engine);
+}
