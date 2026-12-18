@@ -556,6 +556,30 @@ fn a_load_with_a_stop_has_no_next_track() {
 }
 
 #[test]
+fn a_load_with_a_stop_cancels_the_decode_of_the_track_that_was_next() {
+    let files = Arc::new(Files::default());
+    files.hold("b.wav");
+    let (engine, _) = start(&files);
+    engine.load(1, Some(track(&files, "a", 0.3, 0.0, "01:00:00:00")));
+    engine.set_next(
+        Some(track(&files, "b", 1.0, 0.0, "02:00:00:00")),
+        EndAction::PlayNext,
+    );
+    assert!(wait_until(|| !files.calls_for("b.wav").is_empty()));
+    // With Stop there is no next track: nothing will play the music b was decoding.
+    engine.load_with_next(
+        2,
+        Some(track(&files, "a", 0.3, 0.0, "01:00:10:00")),
+        Some((track(&files, "b", 1.0, 0.0, "02:00:00:00"), EndAction::Stop)),
+    );
+    assert!(wait_until(|| files
+        .cancelled
+        .lock()
+        .unwrap()
+        .contains(&"b.wav".to_string())));
+}
+
+#[test]
 fn the_current_track_decodes_before_the_next_one_its_load_carries() {
     let files = Arc::new(Files::default());
     files.hold("a.wav");
