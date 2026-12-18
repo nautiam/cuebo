@@ -649,6 +649,11 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   engine, so the bottom bar and the slots tell them the same way.
 - The borders of text fields, lists and colour boxes are lighter, so they are easier to see,
   and the cue type chips dimmed by solo are easier to read.
+- The cues on the timeline are drawn in a new way, so on a track with thousands of cues,
+  selecting, dragging and zooming are about two to nine times quicker. Where two cues sit on
+  the same spot, the selected one is on top, and a click there takes it. A click, a double
+  click and a drag work as before. A screen reader now reads the cues in the cue list, not
+  on the timeline.
 
 ### Fixed
 
