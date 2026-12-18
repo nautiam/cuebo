@@ -502,6 +502,64 @@ fn a_device_opened_for_the_first_chase_play_is_chased_within_half_a_frame() {
     });
 }
 
+/// Chasing from the silent clock with the device back: the chase opens it for its first play.
+fn chase_opening_the_device(
+    latency: Duration,
+    says: Duration,
+) -> (Engine, Events, Sender, Instant) {
+    let (engine, events, late) = start_late_with(latency, says, silence(), true);
+    wait_until("the silent clock", 2.0, || engine.status().device.is_none());
+    late.refused.store(false, Ordering::SeqCst);
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    let asked = Instant::now();
+    chase(&engine, &sender, ChaseMode::Chase);
+    (engine, events, sender, asked)
+}
+
+/// From its first play on, on the timecode with no seek after it.
+fn plays_once_on_the_timecode(engine: &Engine, events: &Events, sender: &Sender, asked: Instant) {
+    wait_until("playing", 5.0, || engine.state().status == Status::Playing);
+    assert!(
+        engine.status().device.is_some(),
+        "played on the silent clock"
+    );
+    sleep(Duration::from_millis(200));
+    let mut worst: f64 = 0.0;
+    for _ in 0..40 {
+        let lag = lag(engine, sender);
+        worst = if lag.abs() > worst.abs() { lag } else { worst };
+        sleep(Duration::from_millis(25));
+    }
+    sleep(Duration::from_secs(2));
+    let seeks: Vec<(f64, f64)> = seek_jumps(events, asked, 0.02)
+        .iter()
+        .map(|(at, jump)| ((*at - asked).as_secs_f64(), jump * FPS))
+        .collect();
+    assert!(
+        seeks.is_empty(),
+        "seeked after the play, (s in, frames): {seeks:?}"
+    );
+    assert!(worst.abs() < 0.5, "{worst} frames off after the play");
+}
+
+#[test]
+fn a_device_opened_for_the_first_chase_play_plays_once_on_the_timecode() {
+    on_time(|| {
+        let latency = Duration::from_millis(120);
+        let (engine, events, sender, asked) = chase_opening_the_device(latency, latency);
+        plays_once_on_the_timecode(&engine, &events, &sender, asked);
+    });
+}
+
+#[test]
+fn a_quick_device_opened_for_the_first_chase_play_plays_once_on_the_timecode() {
+    on_time(|| {
+        let latency = Duration::from_millis(10);
+        let (engine, events, sender, asked) = chase_opening_the_device(latency, latency);
+        plays_once_on_the_timecode(&engine, &events, &sender, asked);
+    });
+}
+
 #[test]
 fn a_device_of_another_latency_is_learnt_again() {
     on_time(|| {
