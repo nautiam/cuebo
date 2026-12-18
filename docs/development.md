@@ -61,28 +61,39 @@ app/                     the interface (React, TypeScript, Vite)
     backend/             the Backend port: files, dialogs, window; two implementations
     document/            the project in memory, its edits and undo history
     cues/                cue session (solo, the cell being edited), drops, cut and paste, countdown
-    exchange/            rows for export, column guessing and mapping for import
+    exchange/            rows for export (also Reaper, MagicQ), column guessing and mapping for import
     project/             opening, saving, recents, media analysis cache, backups
-    transport/           the Transport port: the playhead; a clock-driven stand-in for now
+    transport/           the Transport port: the playhead, driven by the audio engine, or by
+                         the page's clock when there is none
     timecode/            timecode maths, mirrored from the Rust crate
     timeline/            waveform, ruler, overview: geometry and canvas painting
     panels/              the screens and dialogs
     components/          pieces the panels share, such as the dialog frame
+    meters/              the level meters and their levels
+    osc/                 OSC: the messages of the cues, the status sent out, commands that come in
+    show/                Show Mode
+    video/               the video area, the video window and the Notes Overlay
     shortcuts/           key map and what each action does
     settings/            settings store
-    shell/               guards against the webview's own reload and context menu
+    shell/               guards against the webview's reload and context menu; page errors to the log
     i18n/                en.json and vi.json
     assets/              fonts/ (Be Vietnam Pro, JetBrains Mono, OFL licences); brand/ (the mark)
     theme/               colour, font and size tokens
     test/                test helpers
-  src-tauri/             the desktop shell (crate `cuebo`): commands, menu, settings file
+  src-tauri/             the desktop shell (crate `cuebo`): commands, menu, settings file, the
+                         audio engine for the window, OSC in, the video server, the log
 crates/
   timecode/              SMPTE maths, LTC, MIDI Timecode, Art-Net timecode; no I/O
+  engine/                crate `cuebo-engine`: the playback core, LTC locked to the music, MTC and
+                         Art-Net out, timecode in, the three device slots
+  osc/                   crate `cuebo-osc`: writing and reading OSC 1.0 messages; no I/O
   project/               crate `cuebo-project`: the .cuebo file, templates, backups
   exchange/              crate `cuebo-exchange`: CSV and TAB tables
-  media/                 crate `cuebo-media`: audio decoding and waveform peaks
+  media/                 crate `cuebo-media`: audio decoding, waveform peaks, finding LTC in a file
   probe/                 crate `tc-probe`: the Phase 0 hardware probe
+assets/brand/            the Cuebo mark
 fixtures/                files shared by the Rust and TypeScript tests
+scripts/                 the icon build, the version check of a release, the third-party notices
 docs/                    this documentation
 ```
 
