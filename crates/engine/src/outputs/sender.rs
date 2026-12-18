@@ -341,8 +341,8 @@ impl<S: Schedule> Run<S> {
                     (self.wait)(Duration::from_nanos(at - now));
                 }
                 let now = self.epoch.elapsed().as_nanos() as u64;
-                let rendered = until == u64::MAX || at <= until.saturating_add(leads.slack());
-                if at < break_at && now < break_at && rendered {
+                let held = until != u64::MAX && at > until.saturating_add(leads.slack());
+                if at < break_at && now < break_at && !held {
                     if !self.deliver(&packet, &mut failures) {
                         return;
                     }
