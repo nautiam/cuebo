@@ -81,7 +81,7 @@ Việc sắp làm nằm ở [lộ trình](docs/roadmap.md) (tiếng Anh).
 
    - Windows: SmartScreen báo đã bảo vệ máy. Chọn *More info*, rồi *Run anyway*.
    - macOS: mở file `.dmg` và kéo Cuebo vào Applications. Gatekeeper không cho mở app chưa
-     ký bằng cách nhấp đúp.
+     ký bằng cách bấm đúp.
      - Trước macOS 15: nhấn Control và bấm vào Cuebo (hoặc bấm chuột phải), chọn *Open*, rồi
        chọn *Open* lần nữa trong câu hỏi.
      - macOS 15 trở lên: cách đó không còn đủ. Mở Cuebo một lần (sẽ bị từ chối), rồi vào
