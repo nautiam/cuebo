@@ -10,6 +10,7 @@ use crate::block_stream::BlockStream;
 use crate::media::Media;
 use crate::meter::Meter;
 use crate::route::{default_routing, mix, ChannelSource, MAX_CHANNELS};
+use crate::slot_follow::FollowTap;
 
 /// A device buffer is rendered in blocks of at most this many frames.
 const BLOCK_FRAMES: usize = 8192;
@@ -202,6 +203,11 @@ pub enum EndAction {
 /// Tracks one command can hand back: a `Load` replaces the current track and the next.
 pub type Replaced = [Option<Arc<LoadedTrack>>; 2];
 
+/// The longest delay slot 1 takes on so that slots 2 and 3 can play its music in time.
+pub const MAX_OUTPUT_DELAY_MS: u32 = 500;
+/// One tap for each LTC slot.
+pub const MAX_TAPS: usize = 2;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
     Stopped,
@@ -264,6 +270,15 @@ pub enum Command {
         loads: u64,
         span: Option<(i64, i64)>,
     },
+    /// Slot `slot` (0 = slot 2) gets a tap, or none; the one it had goes back.
+    Tap {
+        slot: usize,
+        tap: Option<Box<FollowTap>>,
+    },
+    /// Slot 1's own delay in frames; applied once the line is drained, never cutting one.
+    OutputDelay {
+        frames: usize,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -277,6 +292,10 @@ pub struct Snapshot {
     pub advances: u64,
     /// The loop of the current track, B not included.
     pub loop_span: Option<(i64, i64)>,
+    /// The delay in effect, in frames.
+    pub output_delay: usize,
+    /// Nothing sounds and nothing is left in the delay line.
+    pub drained: bool,
 }
 
 /// The jumps one `render` remembers; the time map keeps one more anchor, the callback's own.
@@ -345,6 +364,19 @@ pub struct Core {
     level: Vec<f32>,
     aux_left: Vec<f32>,
     aux_right: Vec<f32>,
+    taps: [Option<Box<FollowTap>>; MAX_TAPS],
+    released_taps: [Option<Box<FollowTap>>; MAX_TAPS],
+    /// Frames rendered so far: the taps' sample count, running when stopped too.
+    rendered: i64,
+    delay: usize,
+    pending_delay: Option<usize>,
+    /// Counts the delay changes: the followers start again on each.
+    delay_line: u64,
+    /// Left, right and LTC, `delay` frames late; `delay_at` is the oldest.
+    lines: [Vec<f32>; 3],
+    delay_at: usize,
+    /// Frames rendered with nothing sounding since the last that sounded.
+    silent: usize,
 }
 
 impl Core {
@@ -394,7 +426,41 @@ impl Core {
             level: vec![0.0; BLOCK_FRAMES],
             aux_left: vec![0.0; BLOCK_FRAMES],
             aux_right: vec![0.0; BLOCK_FRAMES],
+            taps: [None, None],
+            released_taps: [None, None],
+            rendered: 0,
+            delay: 0,
+            pending_delay: None,
+            delay_line: 0,
+            lines: std::array::from_fn(|_| vec![0.0; max_delay_frames(engine_rate).max(1)]),
+            delay_at: 0,
+            silent: usize::MAX,
         }
+    }
+
+    /// Built with an output delay already in effect, as a core replacing another.
+    pub fn with_output_delay(mut self, frames: usize) -> Core {
+        self.delay = frames.min(max_delay_frames(self.rate));
+        self
+    }
+
+    fn drained(&self) -> bool {
+        self.status != Status::Playing && self.tail.is_none() && self.silent >= self.delay
+    }
+
+    /// The `Renderer` calls it before it publishes what it renders.
+    pub fn settle_delay(&mut self) {
+        let Some(frames) = self.pending_delay.filter(|_| self.drained()) else {
+            return;
+        };
+        self.pending_delay = None;
+        self.delay = frames;
+        for line in &mut self.lines {
+            line.fill(0.0);
+        }
+        self.delay_at = 0;
+        self.delay_line += 1;
+        self.generation += 1;
     }
 
     /// What reaches each output channel is noted here, after the mix.
@@ -410,7 +476,18 @@ impl Core {
             generation: self.generation,
             advances: self.advances,
             loop_span: self.loop_span,
+            output_delay: self.delay,
+            drained: self.drained(),
         }
+    }
+
+    pub fn live_taps(&self) -> usize {
+        self.taps.iter().flatten().count()
+    }
+
+    /// The taps commands replaced, to be dropped away from the audio thread.
+    pub fn take_released_taps(&mut self) -> impl Iterator<Item = Box<FollowTap>> + '_ {
+        self.released_taps.iter_mut().filter_map(Option::take)
     }
 
     pub fn engine_rate(&self) -> u32 {
@@ -457,6 +534,18 @@ impl Core {
                 self.pause();
             }
             Command::Halt => self.pause(),
+            Command::Tap { slot, tap } => {
+                if let Some(held) = self.taps.get_mut(slot) {
+                    // Freeing a tap here would free it on the audio thread.
+                    debug_assert!(self.released_taps[slot].is_none(), "taps not taken back");
+                    self.released_taps[slot] = std::mem::replace(held, tap);
+                }
+            }
+            Command::OutputDelay { frames } => {
+                let frames = frames.min(max_delay_frames(self.rate));
+                self.pending_delay = (frames != self.delay).then_some(frames);
+                self.settle_delay();
+            }
             Command::Seek { seq, position } => {
                 self.seq = seq;
                 self.position = position.clamp(self.first(), self.last());
@@ -551,6 +640,7 @@ impl Core {
     }
 
     fn play(&mut self) {
+        self.settle_delay();
         let plays = self.track.as_ref().is_some_and(|track| track.plays());
         if !plays || self.status == Status::Playing {
             return;
@@ -657,8 +747,19 @@ impl Core {
         self.music_gain
     }
 
+    /// As `render`, and writes the taps with when each frame is heard: `heard_at` for the
+    /// first frame of `out`.
+    pub fn render_heard(&mut self, out: &mut [f32], heard_at: u64) {
+        self.render_at(out, Some(heard_at));
+    }
+
     /// `out` is interleaved, its length a multiple of the device's channel count.
     pub fn render(&mut self, out: &mut [f32]) {
+        self.render_at(out, None);
+    }
+
+    fn render_at(&mut self, out: &mut [f32], heard_at: Option<u64>) {
+        self.settle_delay();
         let channels = self.channels;
         // A partial frame at the end has no channel to belong to: silence.
         let whole = out.len() / channels * channels;
@@ -686,6 +787,7 @@ impl Core {
             self.left[..n].fill(0.0);
             self.right[..n].fill(0.0);
             self.ltc[..n].fill(0.0);
+            let sounding = self.status == Status::Playing || self.tail.is_some();
             if self.status == Status::Playing {
                 let mut done = 0;
                 while done < n && self.status == Status::Playing {
@@ -702,6 +804,17 @@ impl Core {
             } else {
                 self.render_tail(n);
             }
+            self.silent = if sounding {
+                0
+            } else {
+                self.silent.saturating_add(n)
+            };
+            if let Some(heard_at) = heard_at {
+                self.write_taps(n, base, heard_at);
+            }
+            if self.delay > 0 {
+                self.delay_lanes(n);
+            }
             mix(
                 chunk,
                 channels,
@@ -715,6 +828,37 @@ impl Core {
             }
             base += n;
         }
+        self.rendered += base as i64;
+    }
+
+    // What the taps get is the mix before the delay, heard when slot 1 will play it.
+    fn write_taps(&mut self, n: usize, base: usize, heard_at: u64) {
+        let late = (self.delay + base) as u64 * 1_000_000_000 / u64::from(self.rate.max(1));
+        let first = self.rendered + base as i64;
+        for tap in self.taps.iter_mut().flatten() {
+            tap.write(
+                &self.left[..n],
+                &self.right[..n],
+                first,
+                heard_at + late,
+                self.delay_line,
+            );
+        }
+    }
+
+    fn delay_lanes(&mut self, n: usize) {
+        let [left_line, right_line, ltc_line] = &mut self.lines;
+        let mut at = self.delay_at;
+        for i in 0..n {
+            std::mem::swap(&mut self.left[i], &mut left_line[at]);
+            std::mem::swap(&mut self.right[i], &mut right_line[at]);
+            std::mem::swap(&mut self.ltc[i], &mut ltc_line[at]);
+            at += 1;
+            if at == self.delay {
+                at = 0;
+            }
+        }
+        self.delay_at = at;
     }
 
     // The track is taken out and put back so that it can be read while `self` changes,
@@ -948,6 +1092,10 @@ impl Core {
     }
 }
 
+fn max_delay_frames(rate: u32) -> usize {
+    (u64::from(MAX_OUTPUT_DELAY_MS) * u64::from(rate) / 1000) as usize
+}
+
 /// A and B in order, within the track; `None` when shorter than a frame, which the LTC could
 /// not show. `frames` and the span are in engine samples.
 pub(crate) fn fit_loop(
@@ -975,6 +1123,7 @@ fn sample(media: &Media, position: i64) -> (f32, f32) {
 mod tests {
     use super::*;
     use crate::block_stream::{BlockSource, Streams, Window};
+    use crate::slot_follow::{follow, FollowConfig, FollowMode, Follower};
     use std::io;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, Instant};
@@ -1370,6 +1519,268 @@ mod tests {
         load(&mut core, track);
         core.apply(Command::Play { seq: 2 });
         core
+    }
+
+    /// Channel 0 the music's left, channel 1 the LTC, with `delay` set before Play.
+    fn delayed(track: &Arc<LoadedTrack>, delay: usize) -> Core {
+        let mut core = Core::new(SR, 2);
+        let mut routes = [ChannelSource::Mute; MAX_CHANNELS];
+        (routes[0], routes[1]) = (ChannelSource::Left, ChannelSource::Ltc);
+        core.apply(Command::Routing(routes));
+        core.apply(Command::Gains {
+            music: 1.0,
+            ltc: 0.5,
+        });
+        core.apply(Command::OutputDelay { frames: delay });
+        load(&mut core, track);
+        core
+    }
+
+    fn tap() -> (Box<FollowTap>, Follower) {
+        let (tap, follower) = follow(FollowConfig {
+            source_rate: SR,
+            own_rate: SR,
+            max_block: 512,
+            ring_frames: 1 << 17,
+            delay_nanos: 0,
+            mode: FollowMode::Slip,
+        });
+        (Box::new(tap), follower)
+    }
+
+    /// Renders `frames` in blocks of 256 with taps written, from heard time 1 s.
+    fn heard(core: &mut Core, frames: usize, from: &mut u64) -> Vec<f32> {
+        let mut all = Vec::new();
+        let mut out = vec![0.0; 256 * 2];
+        while all.len() < frames * 2 {
+            core.render_heard(
+                &mut out,
+                1_000_000_000 + *from * 1_000_000_000 / u64::from(SR),
+            );
+            *from += 256;
+            all.extend_from_slice(&out);
+        }
+        all
+    }
+
+    #[test]
+    fn a_delay_plays_the_same_samples_that_many_frames_later() {
+        let track = played(Kind::Memory, "t", 1.0, 30_000, 0);
+        let (mut plain, mut late) = (delayed(&track, 0), delayed(&track, 480));
+        plain.apply(Command::Play { seq: 2 });
+        late.apply(Command::Play { seq: 2 });
+        assert_eq!(late.snapshot().output_delay, 480);
+        let (music, ltc) = music_and_ltc(&mut plain, 8_192);
+        let (late_music, late_ltc) = music_and_ltc(&mut late, 8_192 + 480);
+        assert!(late_music[..480]
+            .iter()
+            .chain(&late_ltc[..480])
+            .all(|&v| v == 0.0));
+        assert_eq!(&late_music[480..480 + 8_192], &music[..8_192]);
+        assert_eq!(&late_ltc[480..480 + 8_192], &ltc[..8_192]);
+        assert!(ltc.iter().any(|&v| v != 0.0));
+    }
+
+    /// Play, a seek, a loop, a pause with its tail.
+    fn scripted(core: &mut Core) -> Vec<f32> {
+        let mut from = 0;
+        core.apply(Command::Play { seq: 2 });
+        let mut out = heard(core, 4_096, &mut from);
+        core.apply(Command::Seek {
+            seq: 3,
+            position: 12_000,
+        });
+        out.extend(heard(core, 4_096, &mut from));
+        core.apply(Command::Loop {
+            loads: 1,
+            span: Some((14_000, 15_600)),
+        });
+        out.extend(heard(core, 8_192, &mut from));
+        core.apply(Command::Pause { seq: 4 });
+        out.extend(heard(core, 2_048, &mut from));
+        out
+    }
+
+    #[test]
+    fn a_tap_with_no_delay_leaves_the_output_bit_for_bit() {
+        let track = played(Kind::Memory, "t", 1.0, 30_000, 0);
+        let mut plain = delayed(&track, 0);
+        let mut tapped = delayed(&track, 0);
+        let (mut followers, mut taps) = (Vec::new(), Vec::new());
+        for slot in 0..MAX_TAPS {
+            let (tap, follower) = tap();
+            taps.push(tap.dropped_frames());
+            followers.push(follower);
+            tapped.apply(Command::Tap {
+                slot,
+                tap: Some(tap),
+            });
+        }
+        let (a, b) = (scripted(&mut plain), scripted(&mut tapped));
+        assert!(a == b, "the taps changed the output");
+        assert!(a.iter().any(|&v| v != 0.0));
+    }
+
+    #[test]
+    fn a_new_delay_waits_until_the_line_is_silent() {
+        let track = played(Kind::Memory, "t", 1.0, 60_000, 0);
+        let mut from = 0;
+        // While playing: kept for later.
+        let mut core = delayed(&track, 0);
+        core.apply(Command::Play { seq: 2 });
+        heard(&mut core, 1_024, &mut from);
+        core.apply(Command::OutputDelay { frames: 480 });
+        heard(&mut core, 1_024, &mut from);
+        assert_eq!(core.snapshot().output_delay, 0);
+        // Paused at once: the last 480 frames and the fade still come out, then it applies.
+        let (mut reference, mut changed) = (delayed(&track, 480), delayed(&track, 480));
+        let (mut a, mut b) = (0, 0);
+        for core in [&mut reference, &mut changed] {
+            core.apply(Command::Play { seq: 2 });
+        }
+        heard(&mut reference, 2_048, &mut a);
+        heard(&mut changed, 2_048, &mut b);
+        reference.apply(Command::Pause { seq: 3 });
+        changed.apply(Command::Pause { seq: 3 });
+        changed.apply(Command::OutputDelay { frames: 0 });
+        let tail = heard(&mut reference, 1_024, &mut a);
+        assert_eq!(heard(&mut changed, 1_024, &mut b), tail);
+        // The line (480 frames) and the fade (240) still sound.
+        assert!(tail[2 * 720..].iter().all(|&v| v == 0.0) && tail.iter().any(|&v| v != 0.0));
+        assert!(changed.snapshot().drained);
+        // Applied at the next render, or at a Play that finds the line drained.
+        changed.apply(Command::Play { seq: 4 });
+        assert_eq!(changed.snapshot().output_delay, 0);
+        let restarted = heard(&mut changed, 256, &mut b);
+        assert!(restarted.iter().step_by(2).take(256).any(|&v| v != 0.0));
+    }
+
+    #[test]
+    fn a_play_before_the_line_drains_cuts_nothing_and_the_delay_waits() {
+        let track = played(Kind::Memory, "t", 1.0, 60_000, 0);
+        let (mut reference, mut changed) = (delayed(&track, 480), delayed(&track, 480));
+        let (mut a, mut b) = (0, 0);
+        let mut runs = [Vec::new(), Vec::new()];
+        for ((core, change), (from, run)) in [(&mut reference, false), (&mut changed, true)]
+            .into_iter()
+            .zip([&mut a, &mut b].into_iter().zip(&mut runs))
+        {
+            core.apply(Command::Play { seq: 2 });
+            run.extend(heard(core, 2_048, from));
+            core.apply(Command::Pause { seq: 3 });
+            if change {
+                core.apply(Command::OutputDelay { frames: 0 });
+            }
+            run.extend(heard(core, 256, from));
+            core.apply(Command::Play { seq: 4 });
+            run.extend(heard(core, 4_096, from));
+        }
+        assert!(runs[0] == runs[1], "the play cut the line");
+        assert_eq!(changed.snapshot().output_delay, 480);
+        changed.apply(Command::Pause { seq: 5 });
+        heard(&mut changed, 2_048, &mut b);
+        assert_eq!(changed.snapshot().output_delay, 0);
+    }
+
+    #[test]
+    fn a_play_right_after_the_line_drains_applies_the_delay_first() {
+        let track = played(Kind::Memory, "t", 1.0, 60_000, 0);
+        let mut from = 0;
+        let mut core = delayed(&track, 480);
+        core.apply(Command::Play { seq: 2 });
+        heard(&mut core, 2_048, &mut from);
+        core.apply(Command::Pause { seq: 3 });
+        core.apply(Command::OutputDelay { frames: 960 });
+        let mut out = vec![0.0; 16 * 2];
+        // Rendering stops in the callback where the line drains, before a new one settles it.
+        while !core.snapshot().drained {
+            core.render_heard(&mut out, from * 1_000_000_000 / u64::from(SR));
+            from += 16;
+        }
+        assert_eq!(core.snapshot().output_delay, 480);
+        core.apply(Command::Play { seq: 4 });
+        assert_eq!(core.snapshot().output_delay, 960);
+    }
+
+    #[test]
+    fn drained_is_published_once_the_line_is_empty() {
+        let track = played(Kind::Memory, "t", 1.0, 60_000, 0);
+        let mut from = 0;
+        let mut core = delayed(&track, 480);
+        assert!(core.snapshot().drained);
+        core.apply(Command::Play { seq: 2 });
+        assert!(!core.snapshot().drained);
+        heard(&mut core, 2_048, &mut from);
+        core.apply(Command::Pause { seq: 3 });
+        heard(&mut core, 512, &mut from);
+        assert!(
+            !core.snapshot().drained,
+            "the fade and the line are still sounding"
+        );
+        heard(&mut core, 512, &mut from);
+        assert!(core.snapshot().drained);
+    }
+
+    #[test]
+    fn the_taps_get_the_mix_before_the_delay() {
+        let track = played(Kind::Memory, "t", 1.0, 60_000, 0);
+        let mut core = delayed(&track, 480);
+        let (tap, mut follower) = tap();
+        core.apply(Command::Tap {
+            slot: 1,
+            tap: Some(tap),
+        });
+        let mut from = 0;
+        let mut out = heard(&mut core, 512, &mut from);
+        core.apply(Command::Play { seq: 2 });
+        out.extend(heard(&mut core, 4_096, &mut from));
+        core.apply(Command::Pause { seq: 3 });
+        out.extend(heard(&mut core, 1_024, &mut from));
+        let (marks, frames) = follower.drain_for_test();
+        let mut next = 0;
+        for (first, len, heard_at) in marks {
+            assert_eq!(first, next, "the tap's frames run on, stopped or not");
+            let due = 1e9 + (first + 480) as f64 * 1e9 / f64::from(SR);
+            assert!((heard_at as f64 - due).abs() < 1e3, "{first}: {heard_at}");
+            next += len as i64;
+        }
+        assert!(next as usize > out.len() / 2 - 32);
+        for (n, frame) in frames.iter().enumerate().take(out.len() / 2 - 480) {
+            assert_eq!(frame[0], out[(n + 480) * 2], "frame {n}");
+        }
+        assert!(frames.iter().any(|frame| frame[0] != 0.0));
+    }
+
+    #[test]
+    fn two_tap_commands_in_one_callback_both_come_back() {
+        let mut core = core();
+        let (a, _fa) = tap();
+        let (b, _fb) = tap();
+        let (c, _fc) = tap();
+        let ids = [a.dropped_frames(), b.dropped_frames()];
+        let mut back = Vec::new();
+        for command in [
+            Command::Tap {
+                slot: 0,
+                tap: Some(a),
+            },
+            Command::Tap {
+                slot: 0,
+                tap: Some(b),
+            },
+            Command::Tap {
+                slot: 1,
+                tap: Some(c),
+            },
+            Command::Tap { slot: 0, tap: None },
+        ] {
+            core.apply(command);
+            back.extend(core.take_released_taps());
+        }
+        assert_eq!(back.len(), 2);
+        for (tap, id) in back.iter().zip(&ids) {
+            assert!(Arc::ptr_eq(&tap.dropped_frames(), id));
+        }
     }
 
     #[test]

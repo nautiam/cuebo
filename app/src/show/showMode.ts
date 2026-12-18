@@ -4,7 +4,7 @@ import { create } from "zustand";
 // while it is on. It is off at every start and never saved. This module must
 // not import the document store: the store asks `editsLocked()` on every edit.
 
-export type ShowQuestion = "turnOff" | "quit" | "ltc";
+export type ShowQuestion = "turnOff" | "quit" | "ltc" | "slotMusic";
 
 interface Asking {
   kind: ShowQuestion;
@@ -67,6 +67,12 @@ export function askBeforeQuit(): Promise<boolean> {
 export function askBeforeLtcChange(): Promise<boolean> {
   if (!useShowMode.getState().on || !isPlaying()) return Promise.resolve(true);
   return ask("ltc");
+}
+
+/** Turning the music of slot 2 or 3 on or off while a show plays asks first. */
+export function askBeforeSlotMusicChange(): Promise<boolean> {
+  if (!useShowMode.getState().on || !isPlaying()) return Promise.resolve(true);
+  return ask("slotMusic");
 }
 
 /** Back to off with no question open (closing a project, tests). */

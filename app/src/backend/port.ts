@@ -193,16 +193,22 @@ export const MAX_OSC_DESTINATIONS = 5;
 export const LTC_SLOT_COUNT = 2;
 export const MAX_LTC_DELAY_MS = 250;
 
-/** A device that plays LTC and nothing else; its channels are saved in `routes` by name. */
+/** Slot 2 or 3: its LTC, and the music when `music` is on; its channels are in `routes` by name. */
 export interface LtcSlotSetting {
   enabled: boolean;
   /** null: none chosen yet. */
   device: string | null;
-  /** Shifts the LTC to make up for a latency the system reports wrongly. */
+  /** Shifts what the slot plays to make up for a latency the system reports wrongly. */
   delayMs: number;
+  music: boolean;
 }
 
-export const DEFAULT_LTC_SLOT: LtcSlotSetting = { enabled: false, device: null, delayMs: 0 };
+export const DEFAULT_LTC_SLOT: LtcSlotSetting = {
+  enabled: false,
+  device: null,
+  delayMs: 0,
+  music: false,
+};
 
 /** The cap of the long tracks' cache on disk, in GB of 1024³ bytes. */
 export const CACHE_CAP_GB = { min: 1, max: 1024, default: 20 } as const;
@@ -231,7 +237,7 @@ function readLtcSlots(list: readonly unknown[]): LtcSlotSetting[] {
     const slot: unknown = list[index];
     const found =
       typeof slot === "object" && slot !== null ? (slot as Record<string, unknown>) : {};
-    const { enabled, device, delayMs } = found;
+    const { enabled, device, delayMs, music } = found;
     return {
       enabled: enabled === true,
       device: typeof device === "string" && device.trim() !== "" ? device : null,
@@ -241,6 +247,7 @@ function readLtcSlots(list: readonly unknown[]): LtcSlotSetting[] {
         Math.abs(delayMs) <= MAX_LTC_DELAY_MS
           ? delayMs
           : 0,
+      music: music === true,
     };
   });
 }
@@ -600,6 +607,8 @@ export interface EngineStatus {
   preparing?: { trackId: string; progress: number } | null;
   /** Media 2 and Media 3 of the loaded track. Absent from an engine without them. */
   aux?: [AuxState, AuxState];
+  /** How much later every output plays so that the music on slots 2 and 3 keeps up. */
+  outputDelayMs?: number;
   /** Absent from an engine that does not wait for slot 1's device: read as running. */
   musicSlot?: MusicSlotStatus;
 }
@@ -635,6 +644,10 @@ export interface LtcSlotStatus {
   device: { name: string; channels: number; sampleRate: number } | null;
   /** How many channels the device had when it was last open; null if it never was. */
   lastChannels: number | null;
+  /** The device cannot keep up with slot 1's clock: its music is silent, its LTC plays on. */
+  behind?: boolean;
+  /** Its music was turned on while playing and waits for enough lead: silent for a moment. */
+  joining?: boolean;
 }
 
 export interface OscOutStatus {

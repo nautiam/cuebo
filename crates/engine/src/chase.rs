@@ -2,7 +2,7 @@
 //! rides out short dropouts and tells a real jump from a stray value. Pure: time is passed in.
 
 use std::collections::VecDeque;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use timecode::{wrap_frame, FrameRate};
 
@@ -377,6 +377,11 @@ impl Chaser {
     }
 
     pub fn position_at(&self, now: Instant) -> Option<f64> {
+        self.position_ahead(now, Duration::ZERO)
+    }
+
+    /// Where the timecode will be `ahead` of `now`, while it is still followed at `now`.
+    pub fn position_ahead(&self, now: Instant, ahead: Duration) -> Option<f64> {
         let Mode::Following(segment) = &self.mode else {
             return None;
         };
@@ -387,7 +392,7 @@ impl Chaser {
             return None;
         }
         let day = segment.rate.frames_per_day() as f64;
-        Some((segment.predict(now) + self.config.offset_frames as f64).rem_euclid(day))
+        Some((segment.predict(now + ahead) + self.config.offset_frames as f64).rem_euclid(day))
     }
 
     pub fn take_jump(&mut self) -> bool {
@@ -452,6 +457,19 @@ mod tests {
                 .wrapping_add(1_442_695_040_888_963_407);
             (self.0 >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0
         }
+    }
+
+    #[test]
+    fn a_locked_signal_is_predicted_past_the_freewheel() {
+        let t0 = Instant::now();
+        let rate = FrameRate::F25;
+        let mut c = chaser(10);
+        feed(&mut c, t0, 0.0, 1000, 8, rate);
+        let now = at(t0, 7.0 * frame_secs(rate));
+        let ahead = c.position_ahead(now, Duration::from_secs(1)).unwrap();
+        assert!((ahead - 1032.0).abs() < 0.01, "{ahead}");
+        let gone = at(t0, 7.0 * frame_secs(rate) + 2.0);
+        assert_eq!(c.position_ahead(gone, Duration::from_secs(1)), None);
     }
 
     #[test]

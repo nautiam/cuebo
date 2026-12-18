@@ -388,6 +388,7 @@ fn ltc_slot(device: &str, channels: usize) -> Option<LtcSlot> {
         device: device.into(),
         routes,
         delay_ms: 0,
+        music: false,
     })
 }
 

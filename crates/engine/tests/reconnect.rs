@@ -331,6 +331,7 @@ fn ltc_slot(device: &str) -> Option<LtcSlot> {
         device: device.into(),
         routes: vec![ChannelSource::Mute, ChannelSource::Ltc],
         delay_ms: 0,
+        music: false,
     })
 }
 
