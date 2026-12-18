@@ -11,6 +11,10 @@ export function ShowModeDialog() {
     quit: ["showMode.quitTitle", "showMode.quitBody", "showMode.quit"],
     ltc: ["showMode.ltcTitle", "showMode.ltcBody", "showMode.ltcChange"],
     slotMusic: ["showMode.slotMusicTitle", "showMode.slotMusicBody", "showMode.ltcChange"],
+    slotEnabled: ["showMode.slotMusicTitle", "showMode.slotEnabledBody", "showMode.ltcChange"],
+    slotDevice: ["showMode.slotMusicTitle", "showMode.slotDeviceBody", "showMode.ltcChange"],
+    slotChannel: ["showMode.slotMusicTitle", "showMode.slotChannelBody", "showMode.ltcChange"],
+    slotDelay: ["showMode.slotMusicTitle", "showMode.slotDelayBody", "showMode.ltcChange"],
   }[asking.kind] as [string, string, string];
   const [title, body, confirm] = texts;
   return (

@@ -691,7 +691,11 @@
     "ltcBody": "The music is playing, and Show Mode is on. The timecode on this device may stop for a moment.",
     "ltcChange": "Change",
     "slotMusicTitle": "Change the music on this device while playing?",
-    "slotMusicBody": "The music is playing, and Show Mode is on. Music turned off fades out at once; music turned on or moved comes in after about a second at the earliest.",
+    "slotMusicBody": "The music is playing, and Show Mode is on. Music turned off fades out at once; music turned on comes in after about a second at the earliest.",
+    "slotEnabledBody": "The music is playing, and Show Mode is on. A slot turned off stops its music and LTC at once; a slot turned on plays its LTC at once and its music after about a second at the earliest.",
+    "slotDeviceBody": "The music is playing, and Show Mode is on. The old device stops its music and LTC at once; on the new one the music comes in after about a second at the earliest.",
+    "slotChannelBody": "The music is playing, and Show Mode is on. Music taken off its last channel fades out at once; any other change of a channel is heard at once, and music on a device that had no music channel comes in after about a second at the earliest.",
+    "slotDelayBody": "The music is playing, and Show Mode is on. The music and the LTC on this device jump to the new delay at once.",
     "cancel": "Cancel",
     "locked": "Locked by Show Mode"
   },

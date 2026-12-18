@@ -531,10 +531,20 @@ stays as it was.
 music plays, Cuebo asks *Change the LTC device while playing?* first and says that the
 timecode on that device may stop for a moment; the music of slot 1 is not touched either
 way. On a slot with **Play music** on, any change while the music plays (the **Play music**
-switch, **Use slot n**, the device, the channels) asks *Change the music on this device while
-playing?* first, with **Change** and **Cancel**. After **Change**, music turned off fades out
-at once; music turned on waits to come in, as in *Turning the music on while playing*. Turning **Play music** on or off on a slot that is switched
-off or has no device asks nothing. Changing slot 1 pauses playback, as before.
+switch, **Use slot n**, the device, the channels, the delay) asks *Change the music on this
+device while playing?* first, with **Change** and **Cancel**, and says what the change does
+to the music. After **Change**:
+
+- music turned off, or taken off its last channel, fades out at once;
+- music turned on, or on a device that had no music channel, waits to come in, as in
+  *Turning the music on while playing*;
+- a slot switched off, or moved off its device, stops its music and LTC there at once; on
+  the new device the music waits to come in;
+- any other change of a channel is heard at once;
+- a new delay moves the music and the LTC of that device at once.
+
+Turning **Play music** on or off on a slot that is switched off or has no device asks
+nothing. Changing slot 1 pauses playback, as before.
 
 **Measuring the delay**
 

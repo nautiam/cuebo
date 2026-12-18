@@ -510,10 +510,18 @@ Trong lúc mất khe 1, nhạc của khe 2 và 3 cũng im tới khi khe 1 trở 
 Cuebo hỏi *Đổi thiết bị LTC khi đang phát?* trước, và nói rằng timecode trên thiết bị đó có
 thể ngắt trong chốc lát; nhạc ở khe 1 không bị động tới dù chọn thế nào. Với khe đang bật
 **Phát nhạc**, mọi thay đổi khi nhạc đang phát (công tắc **Phát nhạc**, **Dùng khe n**, thiết
-bị, các kênh) thì Cuebo hỏi *Đổi nhạc trên thiết bị này khi đang phát?* trước, với **Đổi** và
-**Hủy**. Sau **Đổi**, nhạc bị tắt thì fade ra ngay; nhạc được bật thì chờ vào, như ở *Bật nhạc
-khi đang phát*. Bật hay tắt **Phát nhạc** trên một khe đang
-tắt hay chưa có thiết bị thì không hỏi. Đổi khe 1 thì tạm dừng phát, như trước.
+bị, các kênh, độ trễ) thì Cuebo hỏi *Đổi nhạc trên thiết bị này khi đang phát?* trước, với
+**Đổi** và **Hủy**, và nói thay đổi đó làm gì với nhạc. Sau **Đổi**:
+
+- nhạc bị tắt, hay bị gỡ khỏi kênh cuối cùng có nhạc, thì fade ra ngay;
+- nhạc được bật, hay nhạc trên thiết bị chưa có kênh nhạc nào, thì chờ vào, như ở *Bật nhạc
+  khi đang phát*;
+- khe bị tắt, hay chuyển khỏi thiết bị, thì nhạc và LTC trên thiết bị đó dừng ngay; trên
+  thiết bị mới, nhạc chờ vào;
+- thay đổi kênh khác nghe thấy ngay;
+- độ trễ mới làm nhạc và LTC của thiết bị đó nhảy ngay sang độ trễ mới.
+
+Bật hay tắt **Phát nhạc** trên một khe đang tắt hay chưa có thiết bị thì không hỏi. Đổi khe 1 thì tạm dừng phát, như trước.
 
 **Đo độ lệch**
 
