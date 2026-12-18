@@ -1859,3 +1859,98 @@ fn moving_a_music_slot_to_another_device_frees_its_tap() {
     let worst = worst_offset(&fake, "music", "ltc a");
     assert!(worst < 3.0, "slot 2 is {worst} samples off slot 1");
 }
+
+/// Where the ramp heard on `name` stands against the clock, in music samples modulo the ramp:
+/// the same for every sample while the line runs on, a jump after a seek.
+fn ramp_phases(fake: &Fake, name: &str, skip_ns: f64) -> Vec<f64> {
+    let heard = positions(fake, name);
+    let Some(&(first, _)) = heard.first() else {
+        return Vec::new();
+    };
+    heard
+        .iter()
+        .filter(|(at, _)| *at >= first + skip_ns)
+        .map(|(at, position)| (position - at * f64::from(MUSIC_RATE) / 1e9).rem_euclid(RAMP))
+        .collect()
+}
+
+fn phase_apart(a: f64, b: f64) -> f64 {
+    let apart = (a - b).rem_euclid(RAMP);
+    apart.min(RAMP - apart)
+}
+
+#[test]
+fn slot_1_back_while_playing_comes_in_where_the_playhead_is() {
+    on_time(|fake| {
+        set_latency(fake, "music", 30);
+        let engine = Engine::start_with_devices(
+            ramp(),
+            fake.clone(),
+            StreamConfig::in_memory_only(),
+            |_| {},
+        );
+        engine.set_device(Some("music"));
+        engine.set_routing(&[ChannelSource::Left, ChannelSource::Ltc]);
+        engine.set_output_delay(Duration::from_millis(100));
+        engine.load(1, Some(spec()));
+        wait_until("the delay", || output_delay_ms(&engine) == 100);
+        play_and_record(&engine, fake, 2, &["music"]);
+        sleep(Duration::from_millis(400));
+        let line = ramp_phases(fake, "music", 20e6)[0];
+        fake.unplug("music");
+        wait_until("the silent clock", || engine.status().device.is_none());
+        sleep(Duration::from_millis(700));
+        record(fake, &["music"]);
+        fake.plug_in("music");
+        wait_until("slot 1 back", || engine.status().device.is_some());
+        sleep(Duration::from_millis(600));
+        assert_eq!(engine.state().status, Status::Playing);
+        assert_eq!(output_delay_ms(&engine), 100);
+        // Past its fade in: from there on it is where the old line would be.
+        let worst = ramp_phases(fake, "music", 10e6)
+            .into_iter()
+            .map(|phase| phase_apart(phase, line))
+            .fold(0.0, f64::max);
+        let ms = worst / f64::from(MUSIC_RATE) * 1e3;
+        assert!(ms < 10.0, "{ms:.1} ms off the line it runs on");
+        // Its first block comes in from nothing.
+        let heard = samples(fake, "music");
+        let (at, first) = *heard.iter().find(|(_, value)| *value > 0.0).unwrap();
+        let wanted = (line + at * f64::from(MUSIC_RATE) / 1e9).rem_euclid(RAMP) / RAMP;
+        assert!(
+            f64::from(first) < 0.2 * wanted + 1e-3,
+            "came in at {first}, the ramp is at {wanted:.3}"
+        );
+    });
+}
+
+#[test]
+fn a_delay_set_while_playing_waits_through_a_loss_and_a_return() {
+    let fake = Fake::new();
+    let engine =
+        Engine::start_with_devices(ramp(), fake.clone(), StreamConfig::in_memory_only(), |_| {});
+    engine.set_device(Some("music"));
+    engine.set_output_delay(Duration::from_millis(100));
+    engine.load(1, Some(spec()));
+    wait_until("the delay", || output_delay_ms(&engine) == 100);
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    engine.set_output_delay(Duration::from_millis(200));
+    fake.unplug("music");
+    wait_until("the silent clock", || engine.status().device.is_none());
+    sleep(Duration::from_millis(500));
+    fake.plug_in("music");
+    let until = Instant::now() + Duration::from_secs(8);
+    while engine.status().device.is_none() {
+        assert!(Instant::now() < until, "slot 1 did not come back");
+        assert_eq!(output_delay_ms(&engine), 100, "a new delay while playing");
+        sleep(Duration::from_millis(5));
+    }
+    for _ in 0..100 {
+        assert_eq!(output_delay_ms(&engine), 100, "a new delay while playing");
+        sleep(Duration::from_millis(5));
+    }
+    assert_eq!(engine.state().status, Status::Playing);
+    engine.pause(3);
+    wait_until("the delay set", || output_delay_ms(&engine) == 200);
+}
