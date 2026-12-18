@@ -711,9 +711,10 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   about the music only when the slot plays music before or after the change, and says what
   the change does to it (**Play music**, **Use slot n**, the device, the channels, the
   delay). A new device for a slot that stops playing music says the old device stops its
-  music and LTC at once; one for a slot that starts says the music comes in on the new
-  device after about a second at the earliest. Otherwise **Play music** asks nothing, and
-  any other change asks the LTC question.
+  music and LTC at once; one for a slot that starts says *Any LTC the slot played on its old
+  device stops at once; on the new one the music comes in after about a second at the
+  earliest.* Otherwise **Play music** asks nothing, and any other change asks the LTC
+  question.
 - While the device of a slot that plays music is lost, the shared delay of every output
   stays as it was, also over a stop, so that when the device is back the slot's music
   comes in after about a second, without waiting for a stop. To drop the extra delay, switch the slot off or turn **Play music** off:
@@ -823,7 +824,9 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   packages goes into the right `hicolor/256x256` folder.
 - The video server inside Cuebo no longer drops a connection, or cuts a video short in the
   middle of its file, when the system interrupts it while it reads; it reads again, and each
-  request keeps its time limit.
+  request keeps its time limit. Waiting for the next request of the video window has a fixed
+  time limit too, so interruptions that come again and again no longer keep a connection
+  open for ever.
 - On a busy computer, when a playing track runs on into the next one, what follows the moment
   the music is heard (the video, the playhead on screen) no longer hitches once.
 - Chasing timecode in on a track whose file is broken or still decoding, before any music
