@@ -3000,7 +3000,6 @@ impl Control {
                 self.view = None;
                 self.seek = None;
                 self.send_load(None, None);
-                self.feed_senders();
             }
             Some(mut spec) => {
                 if spec.sample_rate == 0 {
@@ -3064,7 +3063,6 @@ impl Control {
         self.view = Some(view.clone());
         self.seek = None;
         self.send_load(Some(view), media);
-        self.feed_senders();
         self.prepare_aux();
     }
 
@@ -3106,6 +3104,8 @@ impl Control {
             next.from = None;
             self.send_next();
         }
+        // The senders find the track by its load number: the decoded music is a new one.
+        self.feed_senders();
     }
 
     fn cancel_loading(&mut self) {
