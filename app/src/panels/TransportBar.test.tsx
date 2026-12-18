@@ -602,6 +602,20 @@ test("a track that cannot play is told beside a lost device", async () => {
     "Cannot play this track's audio file",
   );
   expect(bar().queryByTestId("media-notice")).toBeNull();
+  // Lost with no device problem: the bar's first notice is the device's, so the track's is told beside it.
+  act(() =>
+    useEngineStatus.setState({
+      status: {
+        ...lostSlot1(false),
+        problem: { code: "media", message: "the drive went away" },
+        mediaProblem: { code: "media", message: "the drive went away" },
+      },
+    }),
+  );
+  expect(bar().getByTestId("transport-notice").textContent).toBe(
+    "Audio device disconnected: press Play once it is back",
+  );
+  expect(bar().getByTestId("media-notice").textContent).toBe("Cannot play this track's audio file");
 });
 
 test("Show Mode does not hide the lost slot 1 notice", async () => {

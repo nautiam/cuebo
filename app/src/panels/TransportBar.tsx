@@ -329,7 +329,9 @@ function MediaNotice({ engine }: { engine: TransportState["engine"] }) {
   const { t } = useTranslation();
   const problem = useEngineStatus((state) => state.status?.problem ?? null);
   const media = useEngineStatus((state) => state.status?.mediaProblem ?? null);
-  if (engine === "mock" || !media || problem?.code === "media") return null;
+  const waiting = useEngineStatus((state) => state.status?.musicSlot?.state === "notConnected");
+  // EngineNotice tells a lost slot 1 before the media problem it holds.
+  if (engine === "mock" || !media || (problem?.code === "media" && !waiting)) return null;
   const text = mediaProblemText(media, t);
   return (
     <span className="transport-notice" data-testid="media-notice" title={media.message}>

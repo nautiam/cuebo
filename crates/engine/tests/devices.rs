@@ -442,12 +442,14 @@ fn a_chase_waiting_for_the_music_tries_the_device_once_a_second() {
 fn fails_once(rates: Arc<Mutex<Vec<u32>>>) -> Loader {
     let music = loader(rates);
     let tries = Arc::new(AtomicUsize::new(0));
-    Arc::new(move |path: &Path, skip: &[u16], rate: u32, cancel: &AtomicBool| {
-        if tries.fetch_add(1, Ordering::SeqCst) == 0 {
-            return Err(MediaError::Decode("the drive went away".into()));
-        }
-        music(path, skip, rate, cancel)
-    })
+    Arc::new(
+        move |path: &Path, skip: &[u16], rate: u32, cancel: &AtomicBool| {
+            if tries.fetch_add(1, Ordering::SeqCst) == 0 {
+                return Err(MediaError::Decode("the drive went away".into()));
+            }
+            music(path, skip, rate, cancel)
+        },
+    )
 }
 
 fn wait_status(engine: &Engine, done: impl Fn(&cuebo_engine::EngineStatus) -> bool) {
