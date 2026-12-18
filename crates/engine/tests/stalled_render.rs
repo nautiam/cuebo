@@ -87,7 +87,8 @@ impl Devices for Stalling {
                     continue;
                 }
                 let due = began.elapsed().as_nanos() as u64 * u64::from(SR) / 1_000_000_000;
-                if clock > 0 && due > clock && !std::mem::take(&mut held) {
+                let after_stall = std::mem::take(&mut held);
+                if clock > 0 && due > clock && !after_stall {
                     underran.fetch_add(1, Ordering::SeqCst);
                 }
                 // As a device does after a stall: what it missed is dropped, not made up.
@@ -216,6 +217,8 @@ fn pause_while_held(jitter_ms: u64) -> Result<(), String> {
         }),
     );
     let mut seq = 1;
+    // Frames sent and times the device fell behind, at the end of each round.
+    let mut rounds = Vec::new();
     for round in 0..10u64 {
         seq += 1;
         engine.play(seq);
@@ -229,15 +232,23 @@ fn pause_while_held(jitter_ms: u64) -> Result<(), String> {
         stalled.store(false, Ordering::SeqCst);
         wait_status(&engine, Status::Paused);
         sleep(Duration::from_millis(60));
+        rounds.push((sent.lock().unwrap().len(), underran.load(Ordering::SeqCst)));
     }
     drop(engine);
     let frames: Vec<u32> = sent.lock().unwrap().iter().map(frame).collect();
     assert!(frames.len() > 60, "{}", frames.len());
-    let Some(pair) = frames.windows(2).find(|pair| pair[1] < pair[0]) else {
+    let Some(back) = frames.windows(2).position(|pair| pair[1] < pair[0]) else {
         return Ok(());
     };
-    let why = format!("{} after {}: {frames:?}", pair[1], pair[0]);
-    let underran = underran.load(Ordering::SeqCst);
+    let why = format!("{} after {}: {frames:?}", frames[back + 1], frames[back]);
+    // Only the round of the step back excuses it.
+    let round = rounds.iter().position(|&(sent, _)| sent > back + 1);
+    let before = round
+        .and_then(|round| round.checked_sub(1))
+        .map_or(0, |r| rounds[r].1);
+    let underran = round.map_or(0, |round| rounds[round].1) - before;
     assert!(underran > 0, "{why}");
-    Err(format!("{why} (the device fell behind {underran} times)"))
+    Err(format!(
+        "{why} (the device fell behind {underran} times in that round)"
+    ))
 }
