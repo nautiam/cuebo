@@ -491,10 +491,45 @@ mod tests {
         }
     }
 
-    /// The marks sent, a cue every 2 ms for 400 ms, when a clock run on into is `off_ms` from the
-    /// line before and first heard `heard_in_ms` on; `fed_again`: with a feed after it on the same
-    /// clock. `None` when sleeps woke so late that the switch came with too few cues left.
-    fn marks_across_a_run_on(off_ms: i64, heard_in_ms: u64, fed_again: bool) -> Option<Vec<u8>> {
+    /// Mark k is the cue at k * 2 ms. `None` when no run in three switched in time.
+    fn marks_across_a_run_on(off_ms: i64, heard_in_ms: u64, fed_again: bool) -> Option<Marks> {
+        for run in 1..=3 {
+            let (sent, switched) = one_run_on(off_ms, heard_in_ms, fed_again);
+            if switched <= 250_000_000 {
+                let at_switch = (switched / 2_000_000) as u8;
+                return Some(Marks { sent, at_switch });
+            }
+            eprintln!(
+                "run {run}: switched at {:?}",
+                Duration::from_nanos(switched)
+            );
+        }
+        // Linux sleeps as asked: there, no run in three is a fault.
+        if cfg!(target_os = "linux") {
+            panic!("no run switched in time");
+        }
+        let test = std::thread::current().name().unwrap_or("?").to_string();
+        let _ = writeln!(
+            std::io::stderr(),
+            "{test} not checked: the sleeps woke late in every run"
+        );
+        None
+    }
+
+    struct Marks {
+        sent: Vec<u8>,
+        at_switch: u8,
+    }
+
+    impl Marks {
+        /// Each mark once, and the new clock sent at least 50 ms of them.
+        fn go_on(&self) -> bool {
+            let last = self.sent.last().copied().unwrap_or(0);
+            each_once(&self.sent) && last > self.at_switch.saturating_add(25)
+        }
+    }
+
+    fn one_run_on(off_ms: i64, heard_in_ms: u64, fed_again: bool) -> (Vec<u8>, u64) {
         let epoch = Instant::now();
         let nanos = || epoch.elapsed().as_nanos() as u64;
         let times: Times = Arc::default();
@@ -540,17 +575,8 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         drop(sender);
-        if switched > 250_000_000 {
-            let test = std::thread::current().name().unwrap_or("?").to_string();
-            let late = Duration::from_nanos(switched);
-            let _ = writeln!(
-                std::io::stderr(),
-                "{test} not checked: switched at {late:?}"
-            );
-            return None;
-        }
         let times = times.lock().unwrap();
-        Some(times.iter().map(|(_, mark, _)| *mark).collect())
+        (times.iter().map(|(_, mark, _)| *mark).collect(), switched)
     }
 
     fn each_once(marks: &[u8]) -> bool {
@@ -562,7 +588,7 @@ mod tests {
         let Some(marks) = marks_across_a_run_on(5, 0, false) else {
             return;
         };
-        assert!(marks.len() > 100 && each_once(&marks), "{marks:?}");
+        assert!(marks.go_on(), "{:?}", marks.sent);
     }
 
     #[test]
@@ -570,7 +596,7 @@ mod tests {
         let Some(marks) = marks_across_a_run_on(5, 50, true) else {
             return;
         };
-        assert!(marks.len() > 100 && each_once(&marks), "{marks:?}");
+        assert!(marks.go_on(), "{:?}", marks.sent);
     }
 
     #[test]
@@ -578,7 +604,7 @@ mod tests {
         let Some(marks) = marks_across_a_run_on(10, 0, false) else {
             return;
         };
-        assert!(marks.len() > 100 && each_once(&marks), "{marks:?}");
+        assert!(marks.go_on(), "{:?}", marks.sent);
     }
 
     #[test]
@@ -586,7 +612,7 @@ mod tests {
         let Some(marks) = marks_across_a_run_on(-5, 0, false) else {
             return;
         };
-        assert!(marks.len() > 100 && each_once(&marks), "{marks:?}");
+        assert!(marks.go_on(), "{:?}", marks.sent);
     }
 
     #[test]
@@ -594,8 +620,8 @@ mod tests {
         let Some(marks) = marks_across_a_run_on(20, 0, false) else {
             return;
         };
-        let jumped = marks.windows(2).filter(|two| two[1] > two[0] + 5).count();
-        assert_eq!(jumped, 1, "{marks:?}");
+        let jumped = marks.sent.windows(2).filter(|two| two[1] > two[0] + 5);
+        assert_eq!(jumped.count(), 1, "{:?}", marks.sent);
     }
 
     enum Run {
