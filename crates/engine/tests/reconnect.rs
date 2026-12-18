@@ -1408,6 +1408,40 @@ fn a_device_that_stands_while_it_attaches_plays_on_after_a_pause() {
     );
 }
 
+/// A Pause and a Play sent while the core stands are heard an output delay later, as on a core
+/// that runs.
+#[test]
+fn a_play_sent_while_a_device_stands_is_heard_after_the_delay() {
+    const DELAY: Duration = Duration::from_millis(500);
+    let fake = standing(&[("A", None, false)]);
+    let engine = start(&fake);
+    engine.set_output_delay(DELAY);
+    engine.set_device(Some("A"));
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    sleep(Duration::from_millis(1_000));
+    fake.plug_in("A", None);
+    wait_until("A", || device(&engine).as_deref() == Some("A"));
+    // Heard now; the Pause is heard a delay later, so it stops a delay further on.
+    let heard = engine.state().position_samples;
+    engine.pause(3);
+    sleep(DELAY * 2);
+    engine.play(4);
+    let played = Instant::now();
+    sleep(Duration::from_millis(1_000));
+    // And the Play a delay later too: what it ran up to the switch is the delay short.
+    let ran = played.elapsed().as_secs_f64() * f64::from(RATE);
+    engine.set_device(None);
+    wait_until("the silent clock", || device(&engine).is_none());
+    let off = (engine.state().position_samples - heard) as f64 - ran;
+    assert!(
+        off.abs() < f64::from(RATE) / 4.0,
+        "{:.0} ms off",
+        off * 1000.0 / f64::from(RATE)
+    );
+}
+
 #[test]
 fn a_device_that_stands_at_the_end_of_the_track_does_not_start_it_again() {
     let fake = standing(&[("A", None, false)]);
