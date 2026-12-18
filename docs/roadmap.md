@@ -15,7 +15,7 @@ The full design, with the reasons, is the spec in
 | 1A. Programming | Done in the code: projects, tracks, waveform (down to the samples at a deep zoom), cues and cue types, templates, CSV and TAB import and export, backups, settings, both languages, audio playback, timecode out, channel routing, level meters, the A–B loop, cue types per track, tracks up to 4 hours, the macOS menu bar and the new look. The audio has not yet been measured on real Windows and Mac hardware. |
 | 1B. Running a show | Done in the code: what a track does at its end, the next track read ahead, Show Mode. Not yet measured on real Windows and Mac hardware. Released in 0.1.0, a pre-release. |
 | 2. Console export | In progress: follow-on cues and the audio file with LTC are done in the code. Reaper markers and the ChamSys MagicQ export are done in the code. The other consoles and XML import are not started. |
-| 3. Two-way sync | In progress: receiving timecode and chasing it, OSC in and out, reading LTC that is already in an audio file and three device slots are done in the code. A device that goes away is opened again by itself when it is plugged back in, done in the code (plan 22, part 1). Music on slots 2 and 3 is done in the code (plan 20). Running on while slot 1 is lost is done in the code (plan 22, part 2). The rest is not started. |
+| 3. Two-way sync | In progress: receiving timecode and chasing it, OSC in and out, reading LTC that is already in an audio file and three device slots are done in the code. A device that goes away is opened again by itself when it is plugged back in, done in the code (plan 22, part 1). Music on slots 2 and 3 is done in the code (plan 20). Running on while slot 1 is lost is done in the code too (plan 22, part 2). The rest is not started. |
 | 4. Video | Done in the code (plan 13): the video slots, the video area, the video window, the Notes Overlay and the engine's moment of hearing (`heardAtMs`). Audio in the extra slots, now **Media 2** and **Media 3**, is done in the code too (plan 18). Not yet tried on real hardware. |
 
 ## Phase 0: hardware probe
@@ -81,7 +81,7 @@ it (see [`releasing.md`](releasing.md), *Before the first public release* and *A
 | Item | State |
 |---|---|
 | ChamSys MagicQ cue export (CSV, imported with Import TC Timings) | Done in the code; the file layout was measured on MagicQ 1.9.8.3, and timecode from a live source has not yet been tried |
-| grandMA3 first, then grandMA2, Eos, Hog 4 and Avolites. The order depends on which consoles are at hand to test with. | Not started |
+| grandMA3 first, then grandMA2, Eos, Hog 4 and Avolites. The order depends on which consoles are at hand to test with. | Not started; Eos and grandMA3 come after 0.1.0, with the tests on real hardware |
 | Reaper markers | Done in the code; the file layout has not yet been tried on REAPER itself |
 | XML import from grandMA2, grandMA3 and Hog 4 | Not started |
 | Follow-on cues (trigger and trigger delay columns), project file version 3 | Done |
@@ -162,7 +162,8 @@ Things that need the project owner or real hardware before they can be settled:
   yet by hand on a built app: on the build, check that the music, LTC, MTC and Art-Net
   carry on without a fault at the change, and that every way to edit is refused in Show
   Mode.
-- Code signing: there is no certificate, so the installers warn on first run.
+- Code signing: there is no certificate, so the installers warn on first run. It comes
+  after 0.1.0.
 - Timecode in, OSC with a real console, the second and third audio device, and video on
   each system are in the code and in the [hardware checklist](hardware-checklist.md); none of
   that has been run on real hardware yet.

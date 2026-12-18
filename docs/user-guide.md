@@ -476,10 +476,10 @@ positive value plays that slot later, a negative one earlier. Set it from a meas
 play a sound (with its delay counted) would play the music late. Then every output of Cuebo
 waits a little longer, the same amount for all of them, so that this slot can keep up. Cuebo
 works the amount out itself (below it is called D), at most 500 ms, and Settings > Audio
-Output says *Every output plays N ms later so that slots 2 and 3 keep up.* when it is above
-0. Slot 1, the LTC of every slot, MTC, Art-Net, the OSC messages and the video all move by it
-together, so they stay in step with one another; only the time from pressing Play to hearing
-the music grows by that much.
+Output says *Every output plays N ms later so that slots 2 and 3 keep up.* when it is
+above 0. Slot 1, the LTC of every slot, MTC, Art-Net, the OSC messages and the video all
+move by it together, so they stay in step with one another; only the time from pressing Play
+to hearing the music grows by that much.
 
 **When D changes.** D changes only while nothing sounds: while the
 transport is stopped, once a pause has played out its last sound, or while a chase holds
@@ -1042,7 +1042,9 @@ and back.
 - **Chase:** Cuebo plays, jumps and pauses to match the incoming timecode, and the music
   comes out of the speakers. The incoming timecode minus the track's offset is the
   position in the track. Before the start of the track Cuebo waits at the start, silent;
-  after its end it waits at the end.
+  after its end it waits at the end. The first Play on an audio device that has just been
+  opened can come up to 200 ms late, while Cuebo waits for the device to tell its delay; the
+  position still follows the incoming timecode.
 
 **Follow** is the mode at first. Choosing a source never starts the music by
 itself; you switch to **Chase** yourself.
@@ -1233,7 +1235,7 @@ type that does not read is red there too.
 
 ### Settings > OSC
 
-**Out**
+**OSC out**
 
 - **Send OSC** is off at first. A project that someone else made cannot send a thing until you
   turn it on here: destinations belong to your computer, never to the project file.
@@ -1253,7 +1255,7 @@ type that does not read is red there too.
 - A destination cannot be the address and port on which Cuebo listens: it would hear its own
   messages. Settings refuse it and say so.
 
-**In**
+**OSC in**
 
 - **Listen for commands** is off at first.
 - **Listen on**: **This computer only** at first, or a network interface. Choose a network

@@ -78,6 +78,8 @@ The tolerances are the ones in the design (section 6 of the
   LTC, MTC and Art-Net received, load the computer until the music breaks up, and pause
   during a break.
   Expected: no receiver steps back a frame on pause; each stops at the frame shown in Cuebo.
+  On a Mac, also play for a few minutes on a busy computer without pausing: no receiver ever
+  steps back a frame while playing.
 
 ## LTC in a file
 
@@ -136,6 +138,10 @@ the timecode the file carries (look at it on a receiver or in the editor that ma
   whose timers wake late.
   Expected: at each jump back to A, the console's timecode jumps when the music does, within
   a frame.
+- [ ] **The last frame before B on a busy computer.** Let a loop go round ten times with LTC,
+  MTC and Art-Net received while the computer is heavily loaded.
+  Expected: each receiver shows the last frame before B, then the frame of A; none jumps
+  back to A from the frame before the last one.
 
 ## Long run
 
@@ -143,6 +149,10 @@ the timecode the file carries (look at it on a receiver or in the editor that ma
   long track for 30 minutes without touching it.
   Expected: no dropout in the music; at the end the three receivers show the same timecode,
   within one frame, and the LTC receiver never lost lock. The computer did not go to sleep.
+- [ ] **The Play button on a busy computer.** With a device set to a large buffer, or a
+  Bluetooth one, load the computer heavily and press Play, Pause and Play again many times.
+  Expected: the Play button and the state shown never flick back a step for a moment
+  (playing, then stopped, then playing again).
 
 ## Long tracks
 
@@ -292,7 +302,19 @@ where they say so.
   at the right file again (**Locate File…**).
   Expected: Art-Net (or MTC) out still follows the LTC in, and the lights or the desk's
   screen follow it; Cuebo reports the file problem and no stutter or click is heard. Once
-  the right file is chosen, the music plays at the right place within about a second.
+  the right file is chosen, the music plays at the right place within about a second. With
+  an output delay of 500 ms (from a slow slot 2 or 3), the timecode out still moves in small
+  steps, every 150 ms or about 4 frames at 25 fps, not in jumps of about 16 frames.
+- [ ] **Chase on a device just opened.** In Chase with the sender running, choose another
+  **Output device** for slot 1 by hand, or unplug the device and plug it back in.
+  Expected: the music comes in at the incoming timecode in one go, up to 200 ms after the
+  device opens, while Cuebo waits for it to tell its delay; there is no second jump of one
+  or two frames just after.
+- [ ] **Play while a track loads.** In Chase, select a track whose file is damaged and press
+  Play while it is still loading; then do it with a good long track and stop the sender
+  before the track is ready.
+  Expected: Play never stays waiting. With the damaged file it is answered at once and Cuebo
+  stays stopped; with the sender stopped it is answered too.
 - [ ] **Unplug the cable while it runs.** In Chase, pull the LTC cable (or the network cable,
   or the MIDI cable) for about a second, and put it back. Then pull it for ten seconds.
   Expected: after the short break the music goes on with no stop and no jump; the group says
@@ -386,7 +408,10 @@ second computer or a phone that can send OSC for the commands.
   device, wait 10 seconds, and plug it back in. Do it again with **System default** on slot 1.
   Expected: the playhead does not stop, and the loop still goes round. The LTC of slot 2,
   MTC and Art-Net run on without a jump (the LTC may drop one frame at the unplug and one at
-  the plug-back, no more), and the cues send their OSC. Slot 1 says *Not
+  the plug-back, no more): they do not stand still at the unplug or at the plug-back, MTC
+  sends no extra full-frame message, and Art-Net and MTC never send a frame before one they
+  have sent (at the plug-back at most the frame just sent goes out once more). Each cue in
+  that moment sends its OSC once. Slot 1 says *Not
   connected · waiting for name* (on **System default**, *No audio device · Cuebo opens one
   when it is plugged in*, or *Could not open the device · Cuebo tries again every second*)
   and the bottom bar *Audio device disconnected: music is silent, timecode runs on*, in red,
@@ -394,15 +419,22 @@ second computer or a phone that can send OSC for the commands.
   After the plug-back the device is opened by itself, without pressing anything, the music
   comes back at the place the playhead has reached with no click, and both lines go away.
   With a slow device (Bluetooth), slot 1 may say *Connecting · name* for a moment first, then
-  *In use: name, N channels, rate Hz*.
+  *In use: name, N channels, rate Hz*; Cuebo waits up to 2 seconds for it, and a device that
+  has not started by then says *Could not open the device · Cuebo tries again every second*.
+  Do it once more with a Bluetooth device, or one set to a large buffer, as slot 1, and change
+  the Art-Net offset just as it comes back: Art-Net and MTC do not stand still at the
+  plug-back, and the new offset is used.
   Write down, for each system, how long Cuebo took to see the device gone (at once, or after
   the 2 s watchdog), whether the playhead, MTC or Art-Net stood still in that time, and
   whether the device has the same name after the plug-back.
 - [ ] **A cue chosen while the device stands.** On a system where Cuebo took the 2 s
   watchdog to see the device gone, unplug it again while playing and, before the bar
-  changes, press **Go to Cue** for a cue further on.
+  changes, press **Go to Cue** for a cue further on. Do it again with Pause, and once more with
+  Pause and then Play, before the bar changes.
   Expected: once the bar changes, the playhead and the timecode are at that cue plus the
-  time since you pressed, not later by the time the device stood still.
+  time since you pressed, not later by the time the device stood still. A Pause stops the
+  playhead where it was pressed, without running on past it and jumping back; after Pause
+  and Play, the playhead runs on by the silent clock once the bar changes.
 - [ ] **Music on slot 2 across a loss of slot 1.** With **Play music** on slot 2, unplug the
   device of slot 1 while playing and plug it back in.
   Expected: the music of slot 2 goes silent with slot 1, its LTC runs on; after the
@@ -439,8 +471,10 @@ second computer or a phone that can send OSC for the commands.
   control panel (Windows) or Audio MIDI Setup (macOS) while playing, on slot 1 and then on
   the device of slot 2.
   Expected: on slot 1, Cuebo opens the device again at once at the new rate; playback does
-  not stop, and the music comes back at the right place. On slot 2 the music goes on and the
-  LTC goes on after a short gap. Write down what is heard.
+  not stop, the playhead does not stand still, and the music and the timecode go on from
+  where they are heard, with no jump ahead (about 50-60 ms before this was fixed). The LTC
+  of slot 2 loses at most one frame there. On slot 2 the music goes on and the LTC goes on
+  after a short gap. Write down what is heard.
 - [ ] **An Aggregate Device that loses a member (macOS).** Unplug one interface of an
   Aggregate Device used as slot 1.
   Expected: write down what Cuebo shows and whether the device is opened again after the
@@ -469,12 +503,31 @@ second computer or a phone that can send OSC for the commands.
   line says *name will not open*; plugged back in, within 1 to 2 seconds it says *In use:
   name* again. Back under another label, the list shows the device as usual, with no
   *(not connected)*.
+- [ ] **A loop behind the playhead.** Set an A–B loop early in the track, play past B
+  (the loop stays on, but behind the playhead), then unplug the device of slot 1 and plug it
+  back in; do it again by changing its sample rate, and once more by pausing while the device
+  stands still.
+  Expected: the music and the playhead go on towards the end of the track; they never go
+  back to A to loop there.
+- [ ] **Same device as slot 1 on slot 2.** Choose the device of slot 1 for slot 2 too
+  (*Same device as slot 1: set LTC on its channels*), play, unplug the device and plug it
+  back in. Do it with a named device; **System default** on slot 1 is not covered yet.
+  Expected: after the plug-back the music of slot 1 comes back by itself; slot 2 does not
+  take the device for its LTC while slot 1 has lost it.
+- [ ] **Pause at the plug-back.** Unplug the device of slot 1 while playing, and press Pause
+  just as you plug it back in.
+  Expected: the bar shows paused at once, a Play pressed then shows as playing, and if the
+  device is lost again the playhead stays where it was, not about half a second back.
 - [ ] **Unplug in Chase.** In Chase with the sender running, unplug the device of slot 1 and
   plug it back in; then stop the sender and start it again.
   Expected: Cuebo keeps following the sender, in silence after the unplug. After the
   plug-back the music comes back by itself at the right place without stopping the sender,
   and Cuebo stays locked, with at most one jump. Stopping and starting the sender works as
-  before.
+  before. Then stop the sender, so that its timecode stands still, unplug the device and plug
+  it back in: the playhead goes to the frame of the timecode in, not to where the device
+  stood. On a device that does not tell its delay, record the music against the sender's
+  timecode before the unplug and after the plug-back: after, it sits where it sat before,
+  within about a millisecond, not 5-20 ms off.
 - [ ] **Plug back in at 44.1 kHz with a long track.** Set the USB device to 44.1 kHz and
   load a track longer than 30 minutes. Unplug it while playing, plug it back in.
   Write down how long it takes before the music is heard again. Expected: the playhead runs
@@ -519,6 +572,12 @@ Use two real interfaces; a third one that records two channels is best for the m
   switch to another device; at the plug-back the device is opened by itself, the music comes
   in at the place the playhead has reached, and the LTC of slots 2 and 3 stays at the right
   frame.
+- [ ] **Where the music comes back.** Play a track with a click every second, record the
+  music of slot 1 and the LTC of slot 2 together, unplug the device of slot 1 and plug it back
+  in. Do it with devices of small and of large buffers.
+  Expected: after the plug-back the clicks fall against the LTC where they fell before the
+  unplug, in the same recording on the same computer, within about a millisecond. They are
+  not a whole buffer late (a few to a few tens of milliseconds), nor a few milliseconds early.
 - [ ] **Two devices of the same model.** Use two identical USB interfaces.
   Expected: they have distinct names in the list and each keeps its own channels.
 - [ ] **Each system.** Repeat the checks above on Windows (WASAPI), on macOS, and on Linux with
@@ -611,6 +670,18 @@ long, with a click every second.
   N ms later so that slots 2 and 3 keep up.*.
   Expected: N stays the same until the transport stops; Pause shows paused at once and the
   music stops about N ms later.
+- [ ] **A slot that plays no music.** Turn **Play music** on for slot 2 on a Bluetooth
+  headset but leave every channel on **Mute** or **LTC**; then, on a two-channel device, set
+  only channel 3 to **Track Audio Left** (saved from a larger device).
+  Expected: both times slot 2 says *Slot 2 plays no music: set one of its channels to Track
+  Audio Left, Right or Mono*, and the line *Every output plays N ms later so that slots 2
+  and 3 keep up.* does not show: no output waits for it (before, about 200 ms and about
+  57 ms).
+- [ ] **A loop with the extra delay.** With slot 2 playing music and the line *Every output
+  plays N ms later so that slots 2 and 3 keep up.* showing, set a loop of a few seconds and
+  let it go round, with the video window open.
+  Expected: the playhead and the video go back to A when the jump back is heard, not N ms
+  early, and the playhead does not stand at A while the sound catches up.
 - [ ] **Slot 1 carries LTC only.** Set every channel of slot 1 to **LTC** or **Mute**, and
   slot 2 to **Track Audio Left** and **Track Audio Right**, with **Play music** on.
   Expected: the music plays on slot 2 at the level of **OUT**; slot 1 plays only LTC.

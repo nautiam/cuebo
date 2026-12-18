@@ -46,7 +46,7 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Plain mouse wheel over the waveform | scrolls sideways |
 | Click on the waveform | moves the playhead, snapped to a frame |
 | Closing with unsaved changes | asks: Save, Don't Save, Cancel |
-| Zoom | Option/Alt + wheel, or a pinch, around the pointer; double-click the ruler to fit the track |
+| Zoom | Option/Alt or Ctrl (Control on a Mac) + wheel, or a pinch, around the pointer; double-click the ruler to fit the track |
 | Scrolling or zooming by hand while playing | the view stops following the playhead until it comes back into view or Play is pressed |
 | Return to the start point | also applies when a track runs to its end and stops; it does not apply when the track hands over to the next one; moving the playhead while playing moves the start point |
 | Play at the end of a track | starts over from the start of the pre-roll |
@@ -114,7 +114,7 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Backup: how many | the newest 20 for each project name, by the time in the name; only files named `<name> <date> <time>.cuebo` in the folder are ever deleted |
 | Backup: the name of a project | its file name without `.cuebo`, or *Untitled* (*Chưa đặt tên* in Vietnamese), repaired so that every system takes it: forbidden and control characters become `_`, ends trimmed, cut to 80 characters, `_` in front of a Windows device name |
 | Backup: a failure | one message at the top, shown again only after a backup worked in between |
-| Backup: opening one | an unsaved copy named after its project, not in the recent list; Save asks where to save; it is not backed up again until you change it |
+| Backup: opening one | from the backup folder in use: an unsaved copy named after its project, not in the recent list; Save asks where to save; it is not backed up again until you change it. A backup copied or moved elsewhere, or left in the old folder after the folder changed, opens as an ordinary project |
 | Shortcuts: what can be reassigned | the playback and cue group (29 keys, some with no key at first); the shortcuts with Ctrl or Cmd, Delete and Backspace are fixed, except Media Line-Up, which takes Ctrl or Cmd with a letter |
 | Shortcuts: the two move keys | their Shift, Ctrl or Cmd, Alt, Alt+Shift and Ctrl+Shift (Cmd+Option on a Mac) variants follow the key; they take a letter or a named key only (no digit, no punctuation, no Shift), and a key that would make a fixed shortcut (`S`, `Z`, `C`, `X`, `V`, `A`, …, and `I` on Windows and Linux, as Ctrl+Shift+I imports cues) is refused |
 | Shortcuts: a key another slot has | taken from that slot, which is left with no key; a key that is a variant of a move key is refused, both ways round |
@@ -180,8 +180,9 @@ its own so that one can change without the others.
   another track is reported, and Cuebo does not switch to it.
 - **No shared Art-Net port.** Cuebo listens on UDP port 6454 and does not share it with
   another program on the computer. A busy port is reported as *Port 6454 is in use*.
-- **Play means stop chasing.** During Chase, Play and Space read **Stop chasing** and take
-  Cuebo back to Follow.
+- **Play, Pause or a seek mean stop chasing.** During Chase, Play and Space read **Stop
+  chasing** and take Cuebo back to Follow; Pause and any move of the playhead do the same.
+  The transport stays as it was: music that was playing plays on.
 - **Freewheel is 10 frames**, from 0 to 250 in Settings. After that, Cuebo stops where it is
   and never changes source or device by itself.
 - **A virtual MIDI input, `Cuebo In`, on macOS and Linux.** Windows needs loopMIDI, as for
@@ -200,7 +201,7 @@ chose.
   every destination of this computer gets `/cuebo/transport/state`, `/cuebo/volume/state`,
   `/cuebo/chase/state` and `/cuebo/abloop/state`, where CuePoints names its messages
   `/status/...`. They go when they change, at most once in 100 ms for each address, with no
-  1 Hz beat. There is no recording, loop or connection status, and the position is not
+  1 Hz beat. There is no recording or connection status, and the position is not
   reported.
 - **Only `ping` and `version` are answered.** The answer goes straight from the listening
   port to the source address and port of the question, whatever Send OSC and Mute OSC say. A

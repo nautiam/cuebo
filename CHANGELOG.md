@@ -831,6 +831,15 @@ that were never released. It is kept for reference; a new user does not need it.
 
 ### Fixed
 
+- When the device of slot 1 is lost and comes back while playing, or Chase takes a device
+  again, the music and the timecode come back in at the place being heard, within a tenth of
+  a millisecond. Before, the music could come in one block of sound late (a few to a few tens
+  of milliseconds, depending on the device) or up to 5 ms early, and with a device that does
+  not tell its delay, Chase could be 5-20 ms off.
+- When Chase starts playing on an audio device Cuebo has just opened or taken (reopened, or
+  chosen by hand while chasing), the music no longer jumps once more just after Play; before,
+  it landed one or two frames off and then jumped. The first Play now waits for the device
+  to tell its delay, up to 200 ms, and comes in at the incoming timecode in one go.
 - When the system opens the device of slot 1 again while playing (after a change of its
   sample rate, say), the music and the timecode go on from where they are heard; before,
   they jumped about 50-60 ms ahead.
