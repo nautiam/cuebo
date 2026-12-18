@@ -123,6 +123,8 @@ struct Segment {
     loop_end: Option<i64>,
     track: Option<LtcTrack>,
     next: Option<LtcNext>,
+    /// Of the core it follows: the one before a new clock may run at another rate.
+    engine_rate: u32,
 }
 
 impl Segment {
@@ -135,7 +137,8 @@ impl Segment {
         }
     }
 
-    fn locate(&self, nanos: f64, engine_rate: u32) -> Option<(u64, f64, LtcTrack)> {
+    fn locate(&self, nanos: f64) -> Option<(u64, f64, LtcTrack)> {
+        let engine_rate = self.engine_rate;
         if !self.playing || nanos < self.from_nanos {
             return None;
         }
@@ -181,6 +184,10 @@ pub struct LtcRenderer {
     current: Option<Segment>,
     /// Still heard up to the given time, when the current segment began on a break.
     previous: Option<(Segment, f64)>,
+    /// `previous` is a line of another core's clock, numbered as that core's feed was.
+    previous_elsewhere: bool,
+    /// A new clock: Some(false) until its feed comes, Some(true) till its line begins.
+    new_clock: Option<bool>,
     lines: u64,
     counter: Option<Counter>,
     scratch: Box<[f32]>,
@@ -211,6 +218,8 @@ pub fn ltc_out(map: Arc<TimeMap>, sample_rate: u32, channels: usize) -> (LtcCont
         written: 0,
         current: None,
         previous: None,
+        previous_elsewhere: false,
+        new_clock: None,
         lines: 0,
         counter: None,
         scratch: vec![0.0; SCRATCH].into_boxed_slice(),
@@ -272,7 +281,12 @@ impl LtcRenderer {
         }
         while let Some(command) = self.commands.try_pop() {
             match command {
-                LtcCommand::Feed(feed) => self.feed = Some(feed),
+                LtcCommand::Feed(feed) => {
+                    self.feed = Some(feed);
+                    if self.new_clock == Some(false) {
+                        self.new_clock = Some(true);
+                    }
+                }
                 LtcCommand::Gain(gain) => self.gain = gain,
                 LtcCommand::Routing(routes) => self.routes = routes,
                 LtcCommand::DelayMs(ms) => {
@@ -303,10 +317,9 @@ impl LtcRenderer {
                 LtcCommand::Clock(map) => {
                     // The control thread keeps the old map, so it is not freed here.
                     self.map = map;
-                    // A new core counts its generations again, maybe at another rate: nothing
-                    // is followed until its own feed comes.
-                    self.current = None;
-                    self.feed = None;
+                    // The old line goes on until the new core's own feed and first anchor:
+                    // its generations count again, maybe at another rate.
+                    self.new_clock = Some(false);
                 }
             }
         }
@@ -350,13 +363,12 @@ impl LtcRenderer {
             if next_break.is_some_and(|nanos| at(i) >= nanos as f64) {
                 next_break = self.follow(&feed, at(i));
             }
-            let Some((line, (loads, position, track))) = self.locate(at(i), feed.engine_rate)
-            else {
+            let Some((line, engine_rate, (loads, position, track))) = self.locate(at(i)) else {
                 self.counter = None;
                 i += 1;
                 continue;
             };
-            let target = position * f64::from(self.sample_rate) / f64::from(feed.engine_rate);
+            let target = position * f64::from(self.sample_rate) / f64::from(engine_rate);
             let counter = match self.counter {
                 Some(counter) if counter.line == line && counter.loads == loads => {
                     let mut counter = counter;
@@ -378,8 +390,8 @@ impl LtcRenderer {
                 && n < SCRATCH
                 && next_break.is_none_or(|nanos| at(i + n) < nanos as f64)
                 && self
-                    .locate(at(i + n), feed.engine_rate)
-                    .is_some_and(|(l, (t, _, _))| l == line && t == loads)
+                    .locate(at(i + n))
+                    .is_some_and(|(l, _, (t, _, _))| l == line && t == loads)
             {
                 n += 1;
             }
@@ -457,26 +469,31 @@ impl LtcRenderer {
         }
     }
 
-    fn locate(&self, nanos: f64, engine_rate: u32) -> Option<(u64, (u64, f64, LtcTrack))> {
+    fn locate(&self, nanos: f64) -> Option<(u64, u32, (u64, f64, LtcTrack))> {
         let segment = match &self.previous {
             Some((previous, until)) if nanos < *until => previous,
             _ => self.current.as_ref()?,
         };
-        let located = segment.locate(nanos, engine_rate)?;
+        let located = segment.locate(nanos)?;
         // Ahead of the music, the jump back from B may not be published yet: silence till then.
         let past_b = segment.loop_end.is_some_and(|b| located.1 >= b as f64);
-        (!past_b).then_some((segment.line, located))
+        (!past_b).then_some((segment.line, segment.engine_rate, located))
     }
 
     /// Gives when the next break is heard.
     fn follow(&mut self, feed: &LtcFeed, nanos: f64) -> Option<u64> {
+        if self.new_clock == Some(false) {
+            return None;
+        }
         let effect = self.map.in_effect(nanos.max(0.0) as u64);
         let anchor = effect.anchor;
         if anchor.at_nanos == 0 {
             return None;
         }
         match &mut self.current {
-            Some(current) if current.generation == anchor.generation => {
+            Some(current)
+                if self.new_clock.is_none() && current.generation == anchor.generation =>
+            {
                 current.music.update(anchor);
                 current.loop_end = effect.loop_end;
             }
@@ -490,7 +507,7 @@ impl LtcRenderer {
                 self.counter = None;
             }
         }
-        if let Some((previous, _)) = &mut self.previous {
+        if let Some((previous, _)) = self.previous.as_mut().filter(|_| !self.previous_elsewhere) {
             previous.refresh(feed);
         }
         effect.next_break
@@ -498,9 +515,13 @@ impl LtcRenderer {
 
     fn begin(&mut self, anchor: Anchor, loop_end: Option<i64>, feed: &LtcFeed) {
         let old = self.current;
-        let mut music = old.map_or(Smoother::new(feed.engine_rate), |old| old.music);
+        let elsewhere = self.new_clock.take().is_some();
+        let mut music = match old.filter(|_| !elsewhere) {
+            Some(old) => old.music,
+            None => Smoother::new(feed.engine_rate),
+        };
         // The music went on into the next track: that is where its line goes on.
-        let switch = old.and_then(|old| {
+        let switch = old.filter(|_| !elsewhere).and_then(|old| {
             let track = old.track?;
             let next = old
                 .next
@@ -534,7 +555,14 @@ impl LtcRenderer {
                 (music.nanos_at(began) as f64, self.lines, edge)
             }
         };
-        self.previous = old.filter(|old| old.playing).map(|old| (old, from_nanos));
+        // On another clock the old line is heard up to the new one's first frame, which goes on
+        // from it.
+        let until = match elsewhere {
+            true => music.nanos_at(ltc_from) as f64,
+            false => from_nanos,
+        };
+        self.previous = old.filter(|old| old.playing).map(|old| (old, until));
+        self.previous_elsewhere = elsewhere;
         let mut current = Segment {
             music,
             generation: anchor.generation,
@@ -546,6 +574,7 @@ impl LtcRenderer {
             loop_end,
             track: None,
             next: None,
+            engine_rate: feed.engine_rate,
         };
         current.refresh(feed);
         if let Some((_, _, next)) = switch {
@@ -589,6 +618,71 @@ mod tests {
             last.clone_from(&out);
         }
         last
+    }
+
+    /// Frames heard on a 44.1 kHz LTC device that follows a 48 kHz core, then from 0.5 s a new
+    /// one at 44.1 kHz on the same line, whose generations count again: its first block is
+    /// heard 3 blocks after the old one's last.
+    fn across_a_new_clock() -> Vec<i64> {
+        let old = Arc::new(TimeMap::default());
+        let new = Arc::new(TimeMap::default());
+        let (mut control, mut renderer) = ltc_out(old.clone(), 44_100, 1);
+        let mut routes = [ChannelSource::Mute; MAX_CHANNELS];
+        routes[0] = ChannelSource::Ltc;
+        assert!(control.send(LtcCommand::Routing(routes)));
+        let feed = |engine_rate: u32| LtcFeed {
+            engine_rate,
+            track: Some(LtcTrack {
+                rate: FrameRate::F25,
+                origin: 0,
+                end: i64::MAX,
+            }),
+            loads: 1,
+            next: None,
+        };
+        assert!(control.send(LtcCommand::Feed(feed(48_000))));
+        let mut decoder = timecode::ltc::LtcDecoder::new(44_100);
+        let mut out = vec![0.0; 441];
+        let mut frames = Vec::new();
+        for n in 0..150u64 {
+            let at = n * 10_000_000;
+            let (map, rate, generation) = match n {
+                ..50 => (&old, 48_000u32, 4),
+                50..53 => (&new, 44_100, 0),
+                _ => (&new, 44_100, 4),
+            };
+            if n == 50 {
+                assert!(control.send(LtcCommand::Clock(new.clone())));
+                assert!(control.send(LtcCommand::Feed(feed(44_100))));
+            }
+            if !(50..53).contains(&n) {
+                map.publish(Anchor {
+                    position: (at as u128 * u128::from(rate) / 1_000_000_000) as i64,
+                    at_nanos: at,
+                    playing: true,
+                    generation,
+                    loads: 1,
+                });
+            }
+            renderer.render(&mut out, at);
+            frames.extend(decoder.push(&out).iter().map(|frame| {
+                let tc = frame.timecode;
+                i64::from(tc.seconds) * 25 + i64::from(tc.frames)
+            }));
+        }
+        frames
+    }
+
+    #[test]
+    fn a_new_clock_goes_on_from_the_old_line_at_a_frame_edge() {
+        let frames = across_a_new_clock();
+        assert!(frames.len() > 30, "{frames:?}");
+        let lost: i64 = frames.windows(2).map(|pair| pair[1] - pair[0] - 1).sum();
+        assert!(
+            frames.windows(2).all(|pair| pair[1] > pair[0]),
+            "{frames:?}"
+        );
+        assert_eq!(lost, 0, "{frames:?}");
     }
 
     #[test]

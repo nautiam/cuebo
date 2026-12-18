@@ -2546,6 +2546,9 @@ struct Control {
     smoother: Smoother,
     generation_start: i64,
     floor: (u64, i64),
+    /// The track and position last reported before an attach: the new line can start up to a
+    /// block behind it.
+    attach_floor: Option<(Option<String>, i64)>,
     /// When the position last reported reaches the ear, while playing.
     reported_heard: Option<Instant>,
     /// Seq of the last transport command sent to the audio side.
@@ -2620,6 +2623,8 @@ struct Control {
     watch_sent: Option<device_watch::Wanted>,
     music_slot: MusicSlotStatus,
     incoming: Option<Incoming>,
+    /// Running on, the outputs keep the old core's clock until the new one plays.
+    clock_after: Option<Arc<TimeMap>>,
     invalidated_at: Option<Instant>,
     /// Run on after a loss: the new core counts as playing until it has applied these commands.
     run_until: Option<u64>,
@@ -2671,6 +2676,7 @@ impl Control {
             smoother: Smoother::new(SILENT_RATE),
             generation_start: 0,
             floor: (u64::MAX, 0),
+            attach_floor: None,
             reported_heard: None,
             sent_seq: 0,
             spec: None,
@@ -2727,6 +2733,7 @@ impl Control {
             watch_sent: None,
             music_slot: MusicSlotStatus::default(),
             incoming: None,
+            clock_after: None,
             invalidated_at: None,
             run_until: None,
             plays_on: false,
@@ -4091,11 +4098,12 @@ impl Control {
         kept: Option<i64>,
         runs: bool,
     ) {
+        if let Some(older) = self.clock_after.take() {
+            self.follow_new_clock(&older);
+        }
         self.run_until = None;
         self.output = output;
         let old = std::mem::replace(&mut self.link, link);
-        // Before the load's feed: a slot fed for the new core must already read its map.
-        let following = self.follow_clock(&old.shared.map);
         self.engine_rate = rate;
         self.smoother = Smoother::new(rate);
         self.generation_start = 0;
@@ -4144,7 +4152,18 @@ impl Control {
         self.settled_at = self.commands_sent + self.backlog.len() as u64;
         if runs {
             self.run_until = Some(self.settled_at);
+            self.clock_after = Some(old.shared.map.clone());
+            let shown = lock(&self.public.state);
+            self.attach_floor = (shown.status == Status::Playing)
+                .then(|| (shown.track_id.clone(), shown.position_samples));
+        } else {
+            self.follow_new_clock(&old.shared.map);
         }
+    }
+
+    /// Clock before feed: a slot fed for the new core must already read its map.
+    fn follow_new_clock(&mut self, old: &Arc<TimeMap>) {
+        let following = self.follow_clock(old);
         for index in (0..MAX_LTC_SLOTS).filter(|&index| !following[index]) {
             self.close_ltc(index);
             self.open_ltc(index);
@@ -5547,8 +5566,19 @@ impl Control {
                 Some(None) => None,
                 _ => self.output_name(),
             };
-            self.reopen(Some(target));
-            if !matches!(self.output, Some(Output::Device(_))) {
+            if self.runs_on() {
+                // As if lost, and found again at once. Closed first: a device takes one stream.
+                let state = self.music_slot.state;
+                self.report();
+                self.run_on_silent();
+                self.attach(target);
+                if self.incoming.is_some() {
+                    self.music_slot.state = state;
+                }
+            } else {
+                self.reopen(Some(target));
+            }
+            if !matches!(self.output, Some(Output::Device(_))) && self.incoming.is_none() {
                 self.device_problem = Some(Problem::DeviceLost(why));
                 self.publish_status();
             }
@@ -5564,6 +5594,13 @@ impl Control {
             self.publish_status();
         }
         self.incoming_tick();
+        let applied = self.link.shared.read();
+        if self.clock_after.is_some() && !self.attaching(&applied) {
+            if let Some(old) = self.clock_after.take() {
+                self.follow_new_clock(&old);
+                self.publish_status();
+            }
+        }
         self.ltc_tick();
         self.report();
         self.follow_delay();
@@ -6057,10 +6094,28 @@ impl Control {
             let heard_at = Duration::from_nanos(self.smoother.nanos_at(position));
             self.reported_heard = Some(self.epoch + heard_at);
         }
-        let state = self.state(view.as_deref(), applied, position);
+        let mut state = self.state(view.as_deref(), applied, position);
+        self.hold_attach_floor(&mut state);
         self.send_state(state.clone(), true);
         *lock(&self.public.state) = state;
         self.state_commands = applied.commands;
+    }
+
+    fn hold_attach_floor(&mut self, state: &mut TransportState) {
+        let Some((track, floor)) = &self.attach_floor else {
+            return;
+        };
+        // Further back than a block or two is a seek or a loop, not the attach.
+        let near = i64::from(state.sample_rate / 20);
+        let behind = floor - state.position_samples;
+        if state.status == Status::Playing
+            && state.track_id == *track
+            && (1..near).contains(&behind)
+        {
+            state.position_samples = *floor;
+        } else {
+            self.attach_floor = None;
+        }
     }
 
     /// The view of the track the audio side has after `loads` loads.

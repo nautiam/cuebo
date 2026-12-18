@@ -551,6 +551,58 @@ fn stream_invalidated_opens_again_without_waiting() {
 }
 
 #[test]
+fn stream_invalidated_while_playing_runs_on() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let engine = start(&fake);
+    engine.set_device(Some("A"));
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    let old = fake.health("A", None);
+    just_called_back(&old);
+    let plug = fake.plug("A", None);
+    plug.listed.store(false, Ordering::SeqCst);
+    plug.opens_unlisted.store(true, Ordering::SeqCst);
+    let opens = fake.opens();
+    old.invalidate("the sample rate changed".into());
+    plays_on_until(&engine, "a new stream", || {
+        device(&engine).is_some() && !Arc::ptr_eq(&fake.health("A", None), &old)
+    });
+    let at = engine.state().position_samples;
+    plays_on_until(&engine, "playing on it", || {
+        engine.state().position_samples > at + i64::from(RATE) / 2
+    });
+    assert_eq!(fake.opens() - opens, 1);
+    assert_eq!(fake.live.load(Ordering::SeqCst), 1);
+    assert_eq!(slot_1(&engine), MusicSlotState::Running);
+    assert_eq!(engine.status().problem, None);
+}
+
+#[test]
+fn system_default_moving_while_playing_runs_on_on_the_new_one() {
+    let fake = Fake::new(&[("A", None, true), ("B", None, true)]);
+    let engine = start(&fake);
+    engine.set_device(None);
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    assert_eq!(device(&engine).as_deref(), Some("A"));
+    let old = fake.health("A", None);
+    just_called_back(&old);
+    // B is the default now; A still plays until its stream is told.
+    let plug = fake.plug("A", None);
+    plug.listed.store(false, Ordering::SeqCst);
+    plug.opens_unlisted.store(true, Ordering::SeqCst);
+    old.invalidate("the default device changed".into());
+    plays_on_until(&engine, "B", || device(&engine).as_deref() == Some("B"));
+    let at = engine.state().position_samples;
+    plays_on_until(&engine, "playing on B", || {
+        engine.state().position_samples > at + i64::from(RATE) / 2
+    });
+    assert_eq!(fake.live.load(Ordering::SeqCst), 1);
+}
+
+#[test]
 fn stream_invalidated_on_an_ltc_slot_opens_it_again() {
     let fake = Fake::new(&[("A", None, true), ("B", None, true)]);
     let engine = start(&fake);
@@ -593,7 +645,11 @@ fn plays_on_until(engine: &Engine, what: &str, done: impl Fn() -> bool) {
     wait_until(what, || {
         let state = engine.state();
         assert_eq!(state.status, Status::Playing, "stopped while {what}");
-        assert!(state.position_samples >= last, "went back while {what}");
+        assert!(
+            state.position_samples >= last,
+            "went back while {what}: {} after {last}",
+            state.position_samples
+        );
         last = state.position_samples;
         done()
     });
@@ -1040,13 +1096,38 @@ fn a_chase_reattaches_with_one_seek() {
     assert!(locked(&engine));
 }
 
-#[test]
-fn the_timecode_stopping_while_the_device_attaches_holds_it_once() {
+/// What the screen and OSC show of a chase held after slot 1 came back.
+fn shown_held(engine: &Engine) -> impl PartialEq + std::fmt::Debug {
+    let (state, status) = (engine.state(), engine.status());
+    (
+        (state.status, state.track_id, state.driver, state.loop_range),
+        (
+            state.heard_at_unix_ms,
+            state.play_pending,
+            state.sample_rate,
+        ),
+        (
+            status.device,
+            status.problem,
+            status.media_problem,
+            status.music_slot,
+        ),
+        (status.output_delay_ms, status.ltc_slots),
+    )
+}
+
+/// The timecode stops after "A" is lost: before it comes back, or once it opens and has not
+/// called back yet.
+fn held_after_return(stop_while_it_attaches: bool) -> (Engine, i64) {
     let fake = Fake::new(&[("A", None, true)]);
     let (engine, stopped) = chasing(&fake);
     sleep(Duration::from_millis(1_000));
     fake.unplug("A", None);
     wait_until("lost", || device(&engine).is_none());
+    if !stop_while_it_attaches {
+        stopped.store(true, Ordering::SeqCst);
+        wait_until("held", || engine.state().status != Status::Playing);
+    }
     let opens = fake.opens_of("A");
     fake.plug_in("A", None);
     wait_until("opened", || fake.opens_of("A") > opens);
@@ -1059,4 +1140,26 @@ fn the_timecode_stopping_while_the_device_attaches_holds_it_once() {
     sleep(Duration::from_millis(1_500));
     assert_eq!(engine.state().status, Status::Stopped);
     assert_eq!(engine.state().position_samples, held);
+    (engine, held)
+}
+
+#[test]
+fn the_timecode_stopping_while_the_device_attaches_holds_it_as_a_reopen_does() {
+    let (attaching, _) = held_after_return(true);
+    let (stopped, _) = held_after_return(false);
+    assert_eq!(shown_held(&attaching), shown_held(&stopped));
+}
+
+#[test]
+fn a_device_chosen_by_hand_while_playing_still_stops() {
+    let fake = Fake::new(&[("A", None, true), ("B", None, true)]);
+    let engine = start(&fake);
+    engine.set_device(Some("A"));
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    engine.set_device(Some("B"));
+    wait_until("B", || device(&engine).as_deref() == Some("B"));
+    sleep(Duration::from_millis(300));
+    assert_eq!(engine.state().status, Status::Stopped);
 }
