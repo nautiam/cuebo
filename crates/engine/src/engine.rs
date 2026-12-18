@@ -6167,6 +6167,7 @@ impl Control {
     }
 
     fn report(&mut self) {
+        self.reported_heard = None;
         while let Some(change) = self.link.changes.try_pop() {
             if change.commands < self.settled_at {
                 continue;
@@ -6204,7 +6205,6 @@ impl Control {
         let view = self.view_of(applied.loads);
         let snapshot = applied.snapshot;
         let mut position = snapshot.position;
-        self.reported_heard = None;
         let same = anchor.loads == applied.loads;
         if snapshot.status == Status::Playing && same && !anchor.playing {
             // A play not heard yet stands where it starts.
@@ -6288,7 +6288,10 @@ impl Control {
         if snapshot.status != Status::Playing {
             return None;
         }
-        let nanos = if self.smoother.generation() == Some(snapshot.generation) {
+        let nanos = if let Some(at) = self.reported_heard {
+            // The line the position was read on: the newest may already be past a jump.
+            at.saturating_duration_since(self.epoch).as_nanos() as f64
+        } else if self.smoother.generation() == Some(snapshot.generation) {
             self.smoother.nanos_at(position) as f64
         } else {
             let map = &self.link.shared.map;
