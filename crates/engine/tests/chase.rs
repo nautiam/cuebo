@@ -321,6 +321,32 @@ fn a_delay_applied_by_a_device_change_keeps_the_chase_locked() {
     stays_locked(&engine, &sender, &events);
 }
 
+#[test]
+fn a_chase_waits_for_a_new_delay_before_it_plays() {
+    let (engine, events, late) = start_late(Duration::from_millis(40), silence());
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    wait_until("playing", 5.0, || engine.state().status == Status::Playing);
+    sleep(Duration::from_secs(2));
+    sender.go_quiet(None);
+    wait_until("paused", 5.0, || engine.state().status != Status::Playing);
+    sleep(Duration::from_millis(500));
+    // Nothing renders, so the core cannot take the new delay yet.
+    late.stalled.store(true, Ordering::SeqCst);
+    engine.set_output_delay(Duration::from_millis(300));
+    sender.resume();
+    sleep(Duration::from_millis(600));
+    late.stalled.store(false, Ordering::SeqCst);
+    let back = Instant::now();
+    wait_until("playing", 3.0, || engine.state().status == Status::Playing);
+    sleep(Duration::from_secs(3));
+    // After its catch-up burst of callbacks; one resync is the stall's own, not the delay's.
+    let seeks = seeks(&events, back + Duration::from_millis(300));
+    assert!(seeks <= 1, "seeked {seeks} times");
+    let lag = lag(&engine, &sender);
+    assert!(lag.abs() < 0.5, "{lag} frames off");
+}
+
 /// Worst lag over five seconds, from two seconds after it plays, with no seek in them.
 fn chased_within(engine: &Engine, sender: &Sender, events: &Events) -> f64 {
     chase(engine, sender, ChaseMode::Chase);
@@ -771,6 +797,21 @@ fn a_play_waiting_for_its_track_is_answered_when_a_chase_takes_over() {
     wait_until("seq 2 answered", 3.0, || engine.state().seq >= 2);
     wait_status(&engine, Status::Playing);
     assert_eq!(engine.state().driver, Driver::Chase);
+}
+
+#[test]
+fn a_play_waiting_for_its_track_is_answered_while_the_chase_has_no_signal() {
+    let open = Arc::new(AtomicBool::new(false));
+    let (engine, _) = start_loading(gated(open.clone()));
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    sender.go_quiet(None);
+    engine.play(2);
+    chase(&engine, &sender, ChaseMode::Chase);
+    sleep(Duration::from_millis(500));
+    open.store(true, Ordering::SeqCst);
+    wait_until("seq 2 answered", 1.0, || engine.state().seq >= 2);
+    sleep(Duration::from_millis(300));
+    assert_ne!(engine.state().status, Status::Playing);
 }
 
 #[test]

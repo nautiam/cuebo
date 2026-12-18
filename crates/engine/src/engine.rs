@@ -4839,7 +4839,10 @@ impl Control {
                 }
                 let mut seek = heard_by_seek.round() as i64;
                 if !self.playing() {
-                    if chase.settled(now, heard_in) {
+                    // The core takes a new delay at the play: the lead would be the old one's.
+                    let delay_pending =
+                        self.link.shared.read().snapshot.output_delay != self.delay_sent;
+                    if chase.settled(now, heard_in) && !delay_pending {
                         let lead = Duration::from_secs_f64(chase.lead);
                         let may_try = chase
                             .device_tried
@@ -4909,7 +4912,7 @@ impl Control {
     }
 
     /// The chase drives now: an app's play still waiting for its track is answered by the
-    /// chase's next command, not dropped.
+    /// next command, not dropped; at the latest the load's own, once the track is decoded.
     fn drop_waiting_play(&mut self) {
         if let Some(seq) = self.waiting_play.take() {
             self.sent_seq = self.sent_seq.max(seq);
