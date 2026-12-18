@@ -308,8 +308,9 @@ function EngineNotice({ engine, playing }: { engine: TransportState["engine"]; p
   const { t } = useTranslation();
   const problem = useEngineStatus((state) => state.status?.problem ?? null);
   const waiting = useEngineStatus((state) => state.status?.musicSlot?.state === "notConnected");
-  // Playing, the engine runs on in every state of slot 1, System default included.
-  const gone = waiting || (playing && problem?.code === "deviceLost");
+  // Slot 1's state may be Failed or NoDevice rather than waiting (a dead device still listed,
+  // System default): the device is gone all the same.
+  const gone = waiting || problem?.code === "deviceLost";
   let key: string | null = null;
   if (engine === "mock") key = "transport.noEngine";
   else if (gone) key = playing ? "transport.deviceGonePlaying" : "transport.deviceGoneStopped";
