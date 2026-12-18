@@ -706,8 +706,10 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   (*Slot n's music comes in after about a second, or at the next stop if this device needs
   more delay*), and *Slot n plays no music: set one of its channels to Track Audio Left,
   Right or Mono* when none of its channels carries music. In Show Mode, the question before
-  a change of a music slot (**Play music**, **Use slot n**, the device, the channels, the
-  delay) says what that change does to the music.
+  a change of a slot asks about the music only when that change brings the slot's music in,
+  stops it or moves it, and says what the change does to it (**Play music**, **Use slot n**,
+  the device, the channels, the delay); choosing a device for a slot that plays music asks
+  it too, since the music moves to the new device. Any other change asks the LTC question.
 
 ### Fixed
 
@@ -803,6 +805,14 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   Taking the last music channel off a slot while playing fades its music out instead of
   cutting it; turned to LTC, that channel's LTC comes in about 50 ms later. The line of a
   slot that is behind now says its music comes in at the next stop at the earliest.
+- A slot whose music route is saved on a channel its device does not have (channel 3 on a
+  two-channel device, say) is no longer taken for a music slot: it no longer delays every
+  output, by about 57 ms before, while playing no music. It still says *Slot n plays no
+  music…*.
+- The installers name the publisher as Hoang Anh Tuan, on Windows (MSI and NSIS) and in the
+  `.deb`, instead of "github". The `.deb` and `.rpm` packages carry a long description, the
+  opening of the README, where the `.deb` said "(none)", and the 256 px icon of the Linux
+  packages goes into the right `hicolor/256x256` folder.
 
 ### Security
 
