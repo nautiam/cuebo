@@ -534,4 +534,92 @@ mod tests {
             "sent after the pause"
         );
     }
+
+    /// Plays a loop to B at 1.5 s, frame 37 the last before it, with the sleep that ends as
+    /// frame 37 is due waking `late` late; what went out, and when the jump back is heard.
+    fn wake_late_before_a_jump(late: Duration) -> (Vec<(Instant, [u8; 19])>, Instant) {
+        let epoch = Instant::now();
+        let map = Arc::new(TimeMap::default());
+        let sent: Sent = Arc::default();
+        let mut sink = Recorder(sent.clone());
+        let send = Box::new(move |packet: &[u8; 19]| sink.send(packet));
+        let began = nanos(epoch) + 100_000_000;
+        let frame_37 = Duration::from_nanos(began + 1_480_000_000);
+        let mut armed = true;
+        let wait = Box::new(move |wait: Duration| {
+            let ends = epoch.elapsed() + wait;
+            let last = ends.abs_diff(frame_37) < Duration::from_micros(500);
+            let extra = if last && std::mem::take(&mut armed) {
+                late
+            } else {
+                Duration::ZERO
+            };
+            spin_sleep::sleep(wait + extra);
+        });
+        let sender =
+            TimecodeSender::start_waiting::<ArtnetSchedule>("test", send, epoch, wait).unwrap();
+        sender.feed(Feed {
+            track: Some((FrameRate::F25, 0)),
+            ..feed(&map)
+        });
+        let (a, b) = (24_000, 72_000);
+        let jump = began + 1_500_000_000;
+        // Rendered well ahead, as the jump is: published before either is heard.
+        for (position, at_nanos, generation) in [(0, began, 1), (a, jump, 2)] {
+            let anchor = Anchor {
+                position,
+                at_nanos,
+                playing: true,
+                generation,
+                loads: 0,
+            };
+            map.publish_in_loop(anchor, Some(b));
+        }
+        std::thread::sleep(Duration::from_nanos(jump + 200_000_000 - nanos(epoch)));
+        drop(sender);
+        let sent = sent.lock().unwrap().clone();
+        (sent, epoch + Duration::from_nanos(jump))
+    }
+
+    fn frames(sent: &[(Instant, [u8; 19])]) -> Vec<(u8, u8, u8, u8)> {
+        sent.iter().map(|(_, packet)| timecode_of(packet)).collect()
+    }
+
+    #[test]
+    fn a_late_wake_still_sends_the_frame_heard_before_a_jump() {
+        let (sent, jump) = wake_late_before_a_jump(Duration::from_millis(16));
+        let rate = FrameRate::F25;
+        let last = sent
+            .iter()
+            .position(|(_, sent)| *sent == packet(37, rate))
+            .unwrap_or_else(|| panic!("frame 37 never went: {:?}", frames(&sent)));
+        assert!(
+            sent[last].0 < jump,
+            "frame 37 went after the jump was heard"
+        );
+        assert_eq!(sent[last - 1].1, packet(36, rate));
+        assert_eq!(
+            sent.get(last + 1).map(|sent| sent.1),
+            Some(packet(12, rate))
+        );
+    }
+
+    #[test]
+    fn a_wake_past_the_jump_drops_the_frame_before_it() {
+        let (sent, _) = wake_late_before_a_jump(Duration::from_millis(30));
+        let rate = FrameRate::F25;
+        assert!(
+            sent.iter().all(|(_, sent)| *sent != packet(37, rate)),
+            "{:?}",
+            frames(&sent)
+        );
+        let at_36 = sent
+            .iter()
+            .position(|(_, sent)| *sent == packet(36, rate))
+            .expect("frame 36");
+        assert_eq!(
+            sent.get(at_36 + 1).map(|sent| sent.1),
+            Some(packet(12, rate))
+        );
+    }
 }
