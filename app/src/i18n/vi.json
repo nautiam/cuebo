@@ -359,6 +359,7 @@
       "deviceOption": "{{name}} ({{channels}} kênh)",
       "waiting": {
         "notConnected": "Chưa kết nối · đang chờ {{name}}",
+        "connecting": "Đang kết nối · {{name}}",
         "failed": "Không mở được thiết bị · Cuebo thử lại mỗi giây",
         "noDevice": "Không có thiết bị âm thanh · Cuebo mở thiết bị khi được cắm vào"
       },

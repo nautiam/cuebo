@@ -732,6 +732,15 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Fixed
 
+- A device of slot 1 that takes more than 200 ms to start, such as a Bluetooth device or one
+  with large buffers, is opened again when it comes back while playing; before, it was given
+  up and tried again for ever, and came back only at the next stop. Cuebo now waits up to
+  2 seconds for it, and meanwhile **Output device** says *Connecting · name*. A listed device
+  that does not start in that time says *Could not open the device · Cuebo tries again every
+  second*, and keeps saying so while it is tried again.
+- On a busy computer, or with a device that renders in large blocks, the Play button and the
+  transport state shown no longer flick back a step for a moment (playing, then stopped,
+  then playing again).
 - When the device of slot 1 comes back while playing, Art-Net and MIDI Timecode go on without
   a break. Before, with a device that renders in large blocks and a small output delay, they
   stood still for about 60-80 ms, and up to about 190 ms with blocks of 200 ms. A setting

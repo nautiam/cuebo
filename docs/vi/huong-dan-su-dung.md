@@ -599,7 +599,9 @@ bị ngay khi nó trở lại.
 - **Khe 1 trở lại khi đang phát:** cắm lại đúng thiết bị đó và Cuebo tự mở nó, không cần bấm
   gì. Nhạc vào lại đúng chỗ kim phát đã tới, với một fade-in 5 ms để không nghe tiếng bụp, và
   dòng trên thanh dưới tự hết. LTC trên các kênh của nó đi tiếp đúng khung. Nhạc của khe 2 và 3
-  vào sau khoảng một giây, hoặc ở lần dừng kế nếu lúc đó khe chưa theo kịp.
+  vào sau khoảng một giây, hoặc ở lần dừng kế nếu lúc đó khe chưa theo kịp. Tới khi thiết bị
+  chạy, có thể mất vài trăm ms, nhất là với Bluetooth, khe 1 ghi *Đang kết nối · tên*; thiết bị
+  chưa chạy sau 2 giây thì bị bỏ và được thử lại.
 - **Khe 1 mất hay trở lại khi đang dừng:** không có gì đang phát nên không có gì chạy tiếp.
   Mất thì thanh dưới ghi *Thiết bị âm thanh đã ngắt: cắm lại rồi bấm Phát*; Phát vẫn chạy kim
   phát và timecode, trong im lặng. Trở lại thì Cuebo mở thiết bị ở chỗ kim phát đang đứng.
