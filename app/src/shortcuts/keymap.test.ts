@@ -260,3 +260,60 @@ test("AltGr typing in a text field is not a shortcut", () => {
   expect(keydown(typed, false, field, keymap)).toBe(null);
   expect(keydown({ ...altGrL, key: "l" }, false, field, keymap)).toBe("toggleLabelOnCreate");
 });
+
+test.each<[string, KeyboardEventInit, Action]>([
+  ["Ctrl+ы on Russian", { key: "ы", code: "KeyS", ctrlKey: true }, "save"],
+  ["Ctrl+Shift+Ы on Russian", { key: "Ы", code: "KeyS", ctrlKey: true, shiftKey: true }, "saveAs"],
+  [
+    "Ctrl+Shift+Д on Russian",
+    { key: "Д", code: "KeyL", ctrlKey: true, shiftKey: true },
+    "toggleLabelOnCreate",
+  ],
+  ["ы on Russian", { key: "ы", code: "KeyS" }, "snapCuesToPlayhead"],
+  ["λ on Greek", { key: "λ", code: "KeyL" }, "labelCue"],
+  ["Ctrl+ש on Hebrew", { key: "ש", code: "KeyA", ctrlKey: true }, "selectAllCues"],
+  ["١ on Arabic", { key: "١", code: "Digit1" }, "dropCue1"],
+  ["Ctrl+े on Hindi", { key: "\u0947", code: "KeyS", ctrlKey: true }, "save"],
+  ["Ctrl+ื on Thai", { key: "\u0E37", code: "KeyN", ctrlKey: true }, "newTrack"],
+  [
+    "Ctrl+Shift+ٍ on Arabic",
+    { key: "\u064D", code: "KeyS", ctrlKey: true, shiftKey: true },
+    "saveAs",
+  ],
+])("a key of a non-Latin layout is the letter or digit where it sits: %s", (_, init, action) => {
+  expect(keydown(init, false)).toBe(action);
+});
+
+test("Cmd and a Cyrillic letter on a Mac is the letter where it sits", () => {
+  expect(keydown({ key: "ы", code: "KeyS", metaKey: true }, true)).toBe("save");
+});
+
+test("a Latin layout keeps the letter printed on the key", () => {
+  // AZERTY: A sits where QWERTY has Q, and the comma where it has M.
+  expect(keydown({ key: "a", code: "KeyQ", ctrlKey: true }, false)).toBe("selectAllCues");
+  expect(keydown({ key: "q", code: "KeyA", ctrlKey: true }, false)).toBeNull();
+  expect(keydown({ key: ",", code: "KeyM", ctrlKey: true }, false)).toBe("openSettings");
+  // Dvorak: S sits where QWERTY has semicolon, L where it has P.
+  expect(keydown({ key: "s", code: "Semicolon", ctrlKey: true }, false)).toBe("save");
+  expect(keydown({ key: "l", code: "KeyP" }, false)).toBe("labelCue");
+  // AZERTY's unshifted 2 is é: a Latin letter, so it is not the digit.
+  expect(keydown({ key: "é", code: "Digit2" }, false)).toBeNull();
+  // The Vietnamese layout types a combining tone mark on 5.
+  expect(keydown({ key: "\u0300", code: "Digit5" }, false)).toBeNull();
+  // AltGr on Linux types these with no Ctrl or Alt held.
+  expect(keydown({ key: "²", code: "Digit2" }, false)).toBeNull();
+  expect(
+    keydown({ key: "µ", code: "KeyM" }, false, document.body, {
+      ...defaultKeymap(false),
+      labelCue: ["M"],
+    }),
+  ).toBeNull();
+});
+
+test("in a text field a non-Latin letter types, and Ctrl with one follows the same rules as Latin", () => {
+  const field = document.createElement("input");
+  expect(keydown({ key: "ы", code: "KeyS" }, false, field)).toBeNull();
+  expect(keydown({ key: "١", code: "Digit1" }, false, field)).toBeNull();
+  expect(keydown({ key: "ы", code: "KeyS", ctrlKey: true }, false, field)).toBe("save");
+  expect(keydown({ key: "ф", code: "KeyA", ctrlKey: true }, false, field)).toBeNull();
+});
