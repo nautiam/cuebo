@@ -2831,3 +2831,97 @@ fn slot_1_found_while_playing_that_never_calls_back_fails_after_2_s() {
     );
     assert_eq!(engine.state().status, Status::Playing);
 }
+
+#[test]
+fn slot_1_listed_that_never_starts_stays_failed_while_tried_again() {
+    let fake = Fake::new();
+    let engine =
+        Engine::start_with_devices(ramp(), fake.clone(), StreamConfig::in_memory_only(), |_| {});
+    engine.set_device(Some("music 44"));
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    fake.unplug("music 44");
+    wait_until("not connected", || {
+        engine.status().music_slot.state == MusicSlotState::NotConnected
+    });
+    fake.hold("music 44", true);
+    fake.plugs["music 44"].plugged.store(true, Ordering::SeqCst);
+    wait_until("failed", || {
+        engine.status().music_slot.state == MusicSlotState::Failed
+    });
+    let opens = fake.opens_of("music 44");
+    let seen = slot_1_states(&engine, |_| false);
+    assert_eq!(
+        names(&seen),
+        [MusicSlotState::Failed],
+        "told again at each try"
+    );
+    assert!(fake.opens_of("music 44") > opens, "not tried again");
+}
+
+fn ltc_a_runs(engine: &Engine) -> bool {
+    engine
+        .status()
+        .ltc_slots
+        .first()
+        .is_some_and(|slot| slot.state == LtcSlotState::Running)
+}
+
+#[test]
+fn slot_1_connecting_through_a_change_of_ltc_slots_is_not_connected_once_unplugged() {
+    let fake = Fake::new();
+    let engine =
+        Engine::start_with_devices(ramp(), fake.clone(), StreamConfig::in_memory_only(), |_| {});
+    engine.set_device(Some("music 44"));
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    fake.unplug("music 44");
+    wait_until("not connected", || {
+        engine.status().music_slot.state == MusicSlotState::NotConnected
+    });
+    // Listed again, and slow to call back, so the change comes while it attaches.
+    fake.hold("music 44", true);
+    fake.plugs["music 44"].plugged.store(true, Ordering::SeqCst);
+    wait_until("connecting", || {
+        engine.status().music_slot.state == MusicSlotState::Connecting
+    });
+    engine.set_ltc_slots(vec![slot("ltc a"), None]);
+    wait_until("ltc a", || ltc_a_runs(&engine));
+    fake.unplug("music 44");
+    sleep(Duration::from_millis(1_500));
+    assert_eq!(
+        engine.status().music_slot.state,
+        MusicSlotState::NotConnected
+    );
+    assert_eq!(engine.state().status, Status::Playing);
+}
+
+#[test]
+fn slot_1_opened_again_through_a_change_of_ltc_slots_comes_back() {
+    let fake = Fake::new();
+    let engine =
+        Engine::start_with_devices(ramp(), fake.clone(), StreamConfig::in_memory_only(), |_| {});
+    engine.set_device(Some("music 44"));
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    sleep(Duration::from_millis(300));
+    // Slow to call back, so the change comes while it attaches.
+    fake.hold("music 44", true);
+    let health = fake.plugs["music 44"]
+        .health
+        .lock()
+        .unwrap()
+        .clone()
+        .unwrap();
+    health.invalidate("the sample rate changed".into());
+    wait_until("the silent clock", || engine.status().device.is_none());
+    engine.set_ltc_slots(vec![slot("ltc a"), None]);
+    wait_until("ltc a", || ltc_a_runs(&engine));
+    fake.hold("music 44", false);
+    wait_until("slot 1 back", || engine.status().device.is_some());
+    assert_eq!(engine.state().status, Status::Playing);
+    assert_eq!(engine.status().music_slot.state, MusicSlotState::Running);
+}

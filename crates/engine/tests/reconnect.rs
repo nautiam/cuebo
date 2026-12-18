@@ -823,8 +823,10 @@ fn a_device_that_never_calls_back_is_let_go_and_looked_for_again() {
     plays_on_until(&engine, "opened", || fake.opens_of("A") > 0);
     plays_on_until(&engine, "let go", || fake.live.load(Ordering::SeqCst) == 0);
     assert_eq!(device(&engine), None);
-    // Listed, and it did not start.
-    assert_eq!(slot_1(&engine), MusicSlotState::Failed);
+    // Listed, and it did not start. Told just after it is let go.
+    plays_on_until(&engine, "failed", || {
+        slot_1(&engine) == MusicSlotState::Failed
+    });
     plays_on_until(&engine, "tried again", || fake.opens_of("A") > 1);
     fake.plug("A", None).mute.store(false, Ordering::SeqCst);
     plays_on_until(&engine, "A", || device(&engine).as_deref() == Some("A"));
@@ -879,7 +881,9 @@ fn a_renamed_twin_found_again_after_a_failed_attach() {
     fake.plug_in("USB", Some("id3"));
     plays_on_until(&engine, "opened", || fake.opens_of("USB") > 0);
     plays_on_until(&engine, "let go", || fake.live.load(Ordering::SeqCst) == 0);
-    assert_eq!(slot_1(&engine), MusicSlotState::Failed);
+    plays_on_until(&engine, "failed", || {
+        slot_1(&engine) == MusicSlotState::Failed
+    });
     fake.plug("USB", Some("id3"))
         .mute
         .store(false, Ordering::SeqCst);

@@ -3614,6 +3614,7 @@ mod tests {
         for (state, name) in [
             (MusicSlotState::Running, "running"),
             (MusicSlotState::NotConnected, "notConnected"),
+            (MusicSlotState::Connecting, "connecting"),
             (MusicSlotState::Failed, "failed"),
             (MusicSlotState::NoDevice, "noDevice"),
         ] {
@@ -3646,6 +3647,7 @@ mod tests {
         let mut sent: Vec<&str> = [
             MusicSlotState::Running,
             MusicSlotState::NotConnected,
+            MusicSlotState::Connecting,
             MusicSlotState::Failed,
             MusicSlotState::NoDevice,
         ]

@@ -3237,6 +3237,11 @@ impl Control {
     }
 
     fn set_ltc_slots(&mut self, slots: Vec<Option<LtcSlot>>) {
+        // Let go while the slots open, then attached again: left alone it would wait for nothing.
+        let attaching = self.incoming.as_ref().map(|incoming| match &self.chosen {
+            Some(None) => None,
+            _ => Some(incoming.device.info.name.clone()),
+        });
         self.cancel_attach();
         self.manual_delay = false;
         let mut slots = slots.into_iter();
@@ -3259,6 +3264,9 @@ impl Control {
                 }
                 self.open_ltc(index);
             }
+        }
+        if let Some(target) = attaching {
+            self.attach(target);
         }
         self.publish_status();
     }
@@ -4031,7 +4039,8 @@ impl Control {
         };
         let problem = match (self.devices.open(target.as_deref(), self.epoch, make), made) {
             (Ok(device), Some((link, rate))) => {
-                if self.chosen.is_some() {
+                // A device that failed stays failed through its tries, not told at each one.
+                if self.chosen.is_some() && self.music_slot.state != MusicSlotState::Failed {
                     self.music_slot.state = MusicSlotState::Connecting;
                 }
                 let since = Instant::now();
