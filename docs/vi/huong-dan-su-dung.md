@@ -1167,7 +1167,7 @@ riêng đang trống thì gửi thông điệp của loại. Ô hiện nó mờ.
 
 ### Cài đặt > OSC
 
-**Ra**
+**OSC ra**
 
 - **Gửi OSC** lúc đầu tắt. Dự án do người khác làm không gửi được gì cho tới khi bạn bật nó ở
   đây: các đích thuộc về máy của bạn, không bao giờ nằm trong file dự án.
@@ -1186,7 +1186,7 @@ riêng đang trống thì gửi thông điệp của loại. Ô hiện nó mờ.
 - Đích không được là địa chỉ và cổng mà Cuebo đang nghe: nó sẽ nghe lại chính thông điệp của
   mình. Cài đặt từ chối và nói rõ.
 
-**Vào**
+**OSC vào**
 
 - **Nghe lệnh** lúc đầu tắt.
 - **Nghe trên**: lúc đầu là **Chỉ máy này**, hoặc một giao diện mạng. Chọn giao diện mạng để
