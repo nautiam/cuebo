@@ -754,7 +754,8 @@ mod tests {
                 generation: 1,
                 loads: 0,
             });
-            map.rendered_until(at_nanos + 20_000_000);
+            // Ahead by more than a late sleep: the told case must not stand on its own.
+            map.rendered_until(at_nanos + 50_000_000);
             thread::sleep(Duration::from_millis(10));
         }
         let stopped = Instant::now();

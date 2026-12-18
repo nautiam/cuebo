@@ -3175,8 +3175,8 @@ impl Control {
         }
     }
 
-    /// The new core has not taken over: fed its map now, a sender would wait for its first
-    /// anchor. Taking over feeds them all.
+    /// Until the new core takes over, the senders follow the old clock: fed the new map, they
+    /// would reset and wait for its first anchor. `follow_new_clock` feeds them all.
     fn feeds_wait(&self) -> bool {
         self.clock_after.is_some()
     }
@@ -4271,6 +4271,10 @@ impl Control {
         kept: Option<i64>,
         runs: bool,
     ) {
+        debug_assert!(
+            !runs || self.output.is_none(),
+            "running on, the output is closed first"
+        );
         // A link that never took over is not followed: the outputs stay on the clock before it.
         let pending = self.clock_after.take();
         self.run_until = None;
@@ -4279,8 +4283,8 @@ impl Control {
         let old = std::mem::replace(&mut self.link, link);
         self.clock_after = Some(pending.unwrap_or_else(|| old.shared.map.clone()));
         if runs {
-            // Each caller closed the output first: until the new core takes over, the senders
-            // run on along this clock, so they hold nothing back for a render that never comes.
+            // Its output is closed: until the new core takes over, the senders run on along
+            // this clock and hold nothing back for a render that never comes.
             if let Some(old) = &self.clock_after {
                 old.renders_no_more();
             }
@@ -4656,10 +4660,7 @@ impl Control {
             self.send_next();
         }
         // The senders find the track by its load number: the decoded music is a new one.
-        // While they still follow the old clock, the new one feeds them when it takes over.
-        if self.clock_after.is_none() {
-            self.feed_senders();
-        }
+        self.feed_senders();
     }
 
     fn cancel_loading(&mut self) {
