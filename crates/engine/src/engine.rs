@@ -1392,7 +1392,7 @@ fn frames_nanos(frames: usize, rate: u32) -> u64 {
 }
 
 enum Message {
-    Load(u64, Option<TrackSpec>),
+    Load(u64, Option<TrackSpec>, Option<Box<(TrackSpec, EndAction)>>),
     Play(u64),
     Pause(u64),
     /// With the seek's number, to tell whether a newer one is queued.
@@ -1569,8 +1569,20 @@ impl Engine {
         let _ = self.messages.send(message);
     }
 
+    /// Clears the next track, as `load_with_next` with none.
     pub fn load(&self, seq: u64, track: Option<TrackSpec>) {
-        self.send(Message::Load(seq, track));
+        self.load_with_next(seq, track, None);
+    }
+
+    /// Loads `track` with the track to go on to: its cache is kept from the start of the load,
+    /// where a `set_next` after it could come too late. A stop is no next track.
+    pub fn load_with_next(
+        &self,
+        seq: u64,
+        track: Option<TrackSpec>,
+        next: Option<(TrackSpec, EndAction)>,
+    ) {
+        self.send(Message::Load(seq, track, next.map(Box::new)));
     }
 
     pub fn play(&self, seq: u64) {
@@ -1606,7 +1618,7 @@ impl Engine {
         self.send(Message::Seek(seq, position_samples, number));
     }
 
-    /// The track to go on to at the end of the current one; a `load` clears it.
+    /// The track to go on to at the end of the current one; a plain `load` clears it.
     pub fn set_next(&self, next: Option<TrackSpec>, end: EndAction) {
         self.send(Message::Next(next, end));
     }
@@ -2811,7 +2823,7 @@ impl Control {
                 let enabled = self.return_to_start;
                 self.send(Command::ReturnToStart { seq, enabled });
             }
-            Message::Load(seq, spec) => self.load(seq, spec),
+            Message::Load(seq, spec, next) => self.load(seq, spec, next.map(|next| *next)),
             Message::Play(seq) => {
                 self.reopen_chosen();
                 if self.loading.is_some() {
@@ -4401,13 +4413,13 @@ impl Control {
         }
     }
 
-    fn load(&mut self, seq: u64, spec: Option<TrackSpec>) {
+    fn load(&mut self, seq: u64, spec: Option<TrackSpec>, next: Option<(TrackSpec, EndAction)>) {
         self.sent_seq = seq;
         self.waiting_play = None;
         self.media_problem = None;
         self.fault_told = None;
         let wanted = spec.as_ref().and_then(TrackSpec::source);
-        // The app sets the next track again after a load.
+        // A plain load is followed by the app's next track; one it carries comes with it.
         self.drop_next();
         // Loading the track that was next: its music is ready already.
         if let Some(spare) = self
@@ -4418,6 +4430,12 @@ impl Control {
         }
         if spec.is_none() {
             self.spare = None;
+        }
+        let next = next.filter(|_| spec.is_some());
+        // Wanted before the load reads anything: its first trim must keep the next track's cache.
+        // The aux of the track that was next are left to the current one, as before.
+        if let Some((next_spec, end)) = next.as_ref().filter(|(_, end)| *end != EndAction::Stop) {
+            self.next = Some(self.new_next(next_spec.clone(), *end, &mut Vec::new()));
         }
         match spec {
             None => {
@@ -4440,6 +4458,13 @@ impl Control {
                 self.spec = Some(spec);
                 self.install_track(true);
             }
+        }
+        // After the install: the current track takes the music under way first.
+        if let Some((next_spec, end)) = next {
+            let wanted = next_spec.source().filter(|_| end != EndAction::Stop);
+            self.keep_for_next(next_spec.source(), wanted);
+            self.prepare_next();
+            self.prepare_aux();
         }
         self.publish_status();
     }
@@ -5023,15 +5048,9 @@ impl Control {
             }
         }
         self.drop_next();
-        // Kept only for the same file, so that it never sits beside the music of another.
-        if self.spare.as_ref().map(|spare| &spare.source) != source.as_ref() {
-            self.spare = None;
-        }
         let wanted = spec.as_ref().and_then(TrackSpec::source);
-        if self.background.as_ref().map(|loading| &loading.source) != wanted.as_ref() {
-            self.cancel_background();
-        }
-        let Some(mut spec) = spec else {
+        self.keep_for_next(source, wanted);
+        let Some(spec) = spec else {
             self.tracks_sent += 1;
             self.send(Command::Next {
                 track: None,
@@ -5040,6 +5059,14 @@ impl Control {
             self.feed_senders();
             return;
         };
+        let mut pool = std::mem::take(&mut self.spare_aux);
+        self.next = Some(self.new_next(spec, end, &mut pool));
+        self.prepare_next();
+        self.prepare_aux();
+        self.send_next();
+    }
+
+    fn new_next(&self, mut spec: TrackSpec, end: EndAction, pool: &mut Vec<Aux>) -> NextTrack {
         let mut problem = None;
         if spec.sample_rate == 0 {
             problem = Some(Problem::Media(MediaProblem::plain(
@@ -5048,20 +5075,27 @@ impl Control {
             spec.sample_rate = self.engine_rate;
             spec.media = None;
         }
-        let mut pool = std::mem::take(&mut self.spare_aux);
-        self.next = Some(NextTrack {
+        NextTrack {
             kept: self.want_cache(&spec),
-            aux: aux_slots(&spec, self.engine_rate, &mut pool),
+            aux: aux_slots(&spec, self.engine_rate, pool),
             spec,
             end,
             cached: None,
             loading: None,
             problem,
             from: None,
-        });
-        self.prepare_next();
-        self.prepare_aux();
-        self.send_next();
+        }
+    }
+
+    /// The music of the track that was next, and its decode, stay only for the same file, so
+    /// that they never sit beside the music of another.
+    fn keep_for_next(&mut self, source: Option<Source>, wanted: Option<Source>) {
+        if self.spare.as_ref().map(|spare| &spare.source) != source.as_ref() {
+            self.spare = None;
+        }
+        if self.background.as_ref().map(|loading| &loading.source) != wanted.as_ref() {
+            self.cancel_background();
+        }
     }
 
     fn want_cache(&self, spec: &TrackSpec) -> Option<Wanted> {
