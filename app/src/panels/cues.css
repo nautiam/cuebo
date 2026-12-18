@@ -207,7 +207,20 @@
   color: var(--text-dim);
 }
 
-/* Show Mode: a click on a type drops no cue, so the chip looks like it. Alt-click still solos. */
+/* Show Mode: a click drops no cue, so the chip fades; Alt-click still solos, so the badge stays AA. */
 .cue-chip[data-show-locked] {
+  --chip-dim: color-mix(in srgb, var(--chip) 55%, transparent);
+  border-color: color-mix(in srgb, var(--border) 55%, transparent);
+  background:
+    linear-gradient(var(--chip-dim), var(--chip-dim)) left / 3px 100% no-repeat,
+    color-mix(in srgb, var(--raised) 55%, transparent);
+}
+
+.cue-chip[data-show-locked]:hover {
+  border-color: var(--chip-dim);
+}
+
+.cue-chip[data-show-locked] .cue-chip-name,
+.cue-chip[data-show-locked] .cue-chip-lock {
   opacity: 0.55;
 }

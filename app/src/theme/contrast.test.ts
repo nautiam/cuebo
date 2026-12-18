@@ -65,20 +65,23 @@ const opacityIn = (selector: string) => {
   }
   return 1;
 };
-const dimmed = (part: string) =>
-  opacityIn(".cue-chip[data-dimmed]") * opacityIn(`.cue-chip[data-dimmed] ${part}`);
+// Solo-dimmed and Show Mode chips still take an Alt-click, so both must stay AA.
+const FADED = [".cue-chip[data-dimmed]", ".cue-chip[data-show-locked]"];
+const faded = (chip: string, part: string) => opacityIn(chip) * opacityIn(`${chip} ${part}`);
 
-test("a cue type dimmed by solo can still be Alt-clicked, so its name stays AA", () => {
-  const raised = token("--raised");
-  expect(dimmed(".cue-chip-name")).toBeCloseTo(0.6, 5);
-  expect(
-    ratio(over(token("--text"), raised, dimmed(".cue-chip-name")), raised),
-  ).toBeGreaterThanOrEqual(4.5);
+test("a solo-dimmed cue type keeps its name at 0.6", () => {
+  expect(faded(".cue-chip[data-dimmed]", ".cue-chip-name")).toBeCloseTo(0.6, 5);
 });
 
-test("the key badge on a dimmed cue type stays AA", () => {
+test.each(FADED)("%s: the name stays AA", (chip) => {
   const raised = token("--raised");
-  const opacity = dimmed(".cue-chip-key");
+  const name = over(token("--text"), raised, faded(chip, ".cue-chip-name"));
+  expect(ratio(name, raised)).toBeGreaterThanOrEqual(4.5);
+});
+
+test.each(FADED)("%s: the key badge stays AA", (chip) => {
+  const raised = token("--raised");
+  const opacity = faded(chip, ".cue-chip-key");
   const text = over(token("--text-dim"), raised, opacity);
   const badge = over(token("--bg"), raised, opacity);
   expect(ratio(text, badge)).toBeGreaterThanOrEqual(4.5);
