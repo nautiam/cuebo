@@ -4220,7 +4220,6 @@ impl Control {
             // Its seek is the one the lead is learnt from.
             chase.moved = Some(now);
             chase.off_since = None;
-            chase.held = None;
             let (applied_at, lead) = (self.settled_at, ahead.as_secs_f64());
             chase.probe = Some(Probe { applied_at, lead });
         }
@@ -4422,6 +4421,8 @@ impl Control {
         self.watch = Watchdog::new(Instant::now());
         if let Some(chase) = &mut self.chase {
             chase.learn_again();
+            // Sent to the old core, which may never have applied it: the new one is at kept.
+            chase.held = None;
         }
         let applied = self.link.shared.read().snapshot.output_delay;
         self.delay_sent = applied;

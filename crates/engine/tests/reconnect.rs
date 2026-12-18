@@ -17,7 +17,7 @@ use cuebo_engine::outputs::{no_device_named, Devices, Health, Opened, Renderer};
 use cuebo_engine::{
     ChannelSource, ChaseMode, DeviceInfo, EndAction, Engine, Levels, Loader, LoopRange,
     LtcRenderer, LtcSlot, LtcSlotState, Media, MediaError, MediaInfo, MusicSlotState, OpenDevice,
-    Problem, Status, StreamConfig, TrackSpec,
+    Problem, Status, StreamConfig, TrackSpec, TransportState,
 };
 use timecode::FrameRate;
 
@@ -1949,4 +1949,76 @@ fn a_device_chosen_while_the_one_playing_stands_holds_where_that_one_was_heard()
         "held {} ms back",
         (told - held) * 1_000 / i64::from(RATE)
     );
+}
+
+/// The timecode stands still while "A" stands: once "A" is lost, the transport is held at
+/// the timecode, where the chase sent it, not where "A" stood.
+#[test]
+fn a_stopped_chase_holds_at_the_timecode_once_the_device_that_stood_is_lost() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let engine = playing_on_a(&fake);
+    fake.plug("A", None).mute.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(100));
+    let source = Box::new(Timecode25 {
+        origin: Instant::now(),
+        emitted: 0,
+        stopped: Arc::new(AtomicBool::new(true)),
+        skipped: Arc::new(AtomicU64::new(250)),
+        stood: None,
+    });
+    engine.set_timecode_in(Some((source, ChaseConfig::default(), ChaseMode::Chase)));
+    wait_until("lost", || device(&engine).is_none());
+    let timecode = i64::from(RATE) * 11;
+    let at_timecode = |state: &TransportState| {
+        state.status != Status::Playing
+            && (state.position_samples - timecode).abs() <= i64::from(RATE) / 100
+    };
+    wait_until("held at the timecode", || at_timecode(&engine.state()));
+    let held = Instant::now();
+    while held.elapsed() < Duration::from_millis(300) {
+        let state = engine.state();
+        assert!(at_timecode(&state), "moved off: {state:?}");
+        sleep(Duration::from_millis(5));
+    }
+}
+
+/// Held at a timecode that stands still, "A" is lost and comes back as it should: each new
+/// core is held there again, and what is told never moves off it.
+#[test]
+fn a_stopped_chase_stays_at_the_timecode_while_the_device_goes_and_comes_back() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let engine = playing_on_a(&fake);
+    let source = Box::new(Timecode25 {
+        origin: Instant::now(),
+        emitted: 0,
+        stopped: Arc::new(AtomicBool::new(true)),
+        skipped: Arc::new(AtomicU64::new(250)),
+        stood: None,
+    });
+    engine.set_timecode_in(Some((source, ChaseConfig::default(), ChaseMode::Chase)));
+    let timecode = i64::from(RATE) * 11;
+    let held = |state: &TransportState| {
+        state.status != Status::Playing
+            && (state.position_samples - timecode).abs() <= i64::from(RATE) / 100
+    };
+    wait_until("held at the timecode", || held(&engine.state()));
+    let watch = |what: &str, until: &dyn Fn() -> bool| {
+        let began = Instant::now();
+        while !until() {
+            assert!(began.elapsed() < PATIENCE, "never {what}");
+            let state = engine.state();
+            assert!(held(&state), "moved off: {state:?}");
+            sleep(Duration::from_millis(2));
+        }
+    };
+    fake.unplug("A", None);
+    watch("lost", &|| device(&engine).is_none());
+    let lost = Instant::now();
+    watch("a while", &|| lost.elapsed() > Duration::from_millis(500));
+    fake.plug_in("A", None);
+    watch("A again", &|| device(&engine).as_deref() == Some("A"));
+    let back = Instant::now();
+    watch("a while on A", &|| {
+        back.elapsed() > Duration::from_millis(1_000)
+    });
 }
