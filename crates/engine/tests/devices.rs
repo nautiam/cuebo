@@ -11,8 +11,8 @@ use cuebo_engine::chase::{ChaseConfig, InputProblem, SampleKind, TimecodeSample,
 use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
 use cuebo_engine::StreamConfig;
 use cuebo_engine::{
-    ChaseMode, DeviceInfo, EndAction, Engine, Loader, Media, MediaError, MediaInfo, OpenDevice,
-    Problem, Status, TrackSpec, TransportState,
+    ChaseMode, DeviceInfo, EndAction, Engine, EngineEvent, Loader, Media, MediaError, MediaInfo,
+    OpenDevice, Problem, Status, TrackSpec, TransportState,
 };
 use timecode::FrameRate;
 
@@ -163,17 +163,32 @@ fn start(fake: &Arc<Fake>, rates: &Arc<Mutex<Vec<u32>>>) -> Engine {
 
 #[test]
 fn a_new_device_reloads_the_track_at_its_rate_and_keeps_the_position() {
-    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
-    let engine = start(&fake, &rates);
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::<Mutex<Vec<u32>>>::default());
+    // When a position was told, not read: engine.state() is as old as the engine's last wake,
+    // which on Windows waits for a 15.6 ms timer tick.
+    let told: Arc<Mutex<Option<(Instant, i64)>>> = Arc::default();
+    let telling = told.clone();
+    let devices: Arc<dyn Devices> = fake.clone();
+    let engine = Engine::start_with_devices(
+        loader(rates.clone()),
+        devices,
+        StreamConfig::in_memory_only(),
+        move |event| {
+            if let EngineEvent::Transport(state) = event {
+                if state.status == Status::Playing {
+                    *telling.lock().unwrap() = Some((Instant::now(), state.position_samples));
+                }
+            }
+        },
+    );
     engine.load(1, Some(spec()));
     engine.play(2);
     wait_for(&engine, |state| state.status == Status::Playing);
     sleep(Duration::from_millis(200));
-    let before = engine.state().position_samples;
-    let asked = Instant::now();
+    let (told_at, before) = told.lock().unwrap().unwrap();
     engine.set_device(Some("fake"));
-    // Playback goes on until the switch pauses it; a slow machine stretches that time.
-    let most = before + (asked.elapsed().as_secs_f64() * 48_000.0) as i64 + 2_400;
+    // Playback goes on until the switch pauses it, rendered 50 ms ahead of what is heard.
+    let most = before + (told_at.elapsed().as_secs_f64() * 48_000.0) as i64 + 2_400;
     let status = engine.status();
     assert_eq!(status.device.map(|device| device.sample_rate), Some(RATE));
     assert_eq!(status.problem, None);

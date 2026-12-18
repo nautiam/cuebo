@@ -573,19 +573,27 @@ mod tests {
     fn each_request_of_a_kept_connection_has_its_own_deadline() {
         let server = Server::start(Limits {
             connections: 2,
-            idle: Duration::from_millis(300),
+            idle: Duration::from_millis(800),
         });
         let path = server.serve("a.mp4", b"video");
         let host = server.host().to_string();
         let stream = server.connect();
         let mut writer = stream.try_clone().unwrap();
         let mut reader = BufReader::new(stream);
-        for _ in 0..4 {
-            thread::sleep(Duration::from_millis(200));
+        // Each head comes in two parts, so its deadline is waited on; the gaps stay far inside
+        // it, as a loaded runner can stretch a short sleep tenfold. Two deadlines go by in all.
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_millis(1_700) {
             writer
-                .write_all(format!("GET {path} HTTP/1.1\r\nHost: {host}\r\n\r\n").as_bytes())
+                .write_all(format!("GET {path} HTTP/1.1\r\n").as_bytes())
                 .unwrap();
-            assert_eq!(answer(&mut reader, false).unwrap().body, b"video");
+            thread::sleep(Duration::from_millis(30));
+            writer
+                .write_all(format!("Host: {host}\r\n\r\n").as_bytes())
+                .unwrap();
+            let asked = started.elapsed();
+            let body = answer(&mut reader, false).map(|answer| answer.body);
+            assert_eq!(body.as_deref(), Some(&b"video"[..]), "asked at {asked:?}");
         }
     }
 
