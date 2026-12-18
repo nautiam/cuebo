@@ -541,7 +541,7 @@ và đưa nhạc ra ít nhất một kênh; trên thiết bị của khe 1 thì 
 câu về nhạc khi khe phát nhạc trước hay sau thay đổi đó. Còn lại thì bật hay tắt **Phát nhạc**
 không hỏi, và mọi thay đổi khác hỏi câu về LTC. Bỏ thiết bị, hay chọn một thiết bị mới mà khe
 không phát nhạc trên đó thì Cuebo chỉ nói nhạc dừng; chọn thiết bị cho một khe chưa phát nhạc
-thì Cuebo chỉ nói nhạc vào. Đổi khe 1 thì tạm dừng phát, như trước.
+thì Cuebo chỉ nói nhạc vào. Đổi khe 1 lúc đang phát thì phát dừng, như trước.
 
 **Đo độ lệch**
 

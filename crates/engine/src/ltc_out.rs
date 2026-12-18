@@ -490,6 +490,11 @@ impl LtcRenderer {
         if anchor.at_nanos == 0 {
             return None;
         }
+        // Looked up just before the new core's first playing block, the old line still plays.
+        let playing = self.current.is_some_and(|current| current.playing);
+        if self.new_clock == Some(true) && playing && !anchor.playing && self.map.read().playing {
+            return None;
+        }
         match &mut self.current {
             Some(current)
                 if self.new_clock.is_none() && current.generation == anchor.generation =>

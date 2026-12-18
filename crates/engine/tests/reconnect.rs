@@ -56,6 +56,8 @@ struct Plug {
     mute: Arc<AtomicBool>,
     /// Reported, and when each block is heard; 0 reports none.
     latency_ns: Arc<AtomicU64>,
+    /// Each stream calls back once, then hangs without saying so.
+    stands: AtomicBool,
     health: Mutex<Option<Arc<Health>>>,
 }
 
@@ -82,6 +84,7 @@ impl Fake {
                 flapping: AtomicBool::new(false),
                 mute: Arc::default(),
                 latency_ns: Arc::default(),
+                stands: AtomicBool::new(false),
                 health: Mutex::new(None),
             })
             .collect();
@@ -171,6 +174,7 @@ impl Fake {
         let stop = Arc::new(AtomicBool::new(false));
         let (stopping, beat, mute) = (stop.clone(), health.clone(), plug.mute.clone());
         let latency = plug.latency_ns.load(Ordering::SeqCst);
+        let stands = plug.stands.load(Ordering::SeqCst);
         self.live.fetch_add(1, Ordering::SeqCst);
         let thread = std::thread::spawn(move || {
             let began = Instant::now();
@@ -179,7 +183,10 @@ impl Fake {
             let mut out = vec![0.0; block * CHANNELS];
             while !stopping.load(Ordering::SeqCst) {
                 let due = began.elapsed().as_nanos() as u64 * u64::from(RATE) / 1_000_000_000;
-                while clock + block as u64 <= due && !mute.load(Ordering::SeqCst) {
+                while clock + block as u64 <= due
+                    && !mute.load(Ordering::SeqCst)
+                    && !(stands && clock > 0)
+                {
                     let at = began.duration_since(epoch).as_nanos() as u64
                         + clock * 1_000_000_000 / u64::from(RATE)
                         + latency;
@@ -1229,4 +1236,66 @@ fn a_device_chosen_by_hand_while_playing_still_stops() {
     wait_until("B", || device(&engine).as_deref() == Some("B"));
     sleep(Duration::from_millis(300));
     assert_eq!(engine.state().status, Status::Stopped);
+}
+
+#[test]
+fn a_stream_that_fails_again_while_it_attaches_is_looked_for_again() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let engine = start(&fake);
+    engine.set_device(Some("A"));
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    let old = fake.health("A", None);
+    just_called_back(&old);
+    // The rate changes twice: the stream opened again is invalidated at once too.
+    fake.plug("A", None).flapping.store(true, Ordering::SeqCst);
+    old.invalidate("the sample rate changed".into());
+    plays_on_until(&engine, "lost", || {
+        device(&engine).is_none() && engine.status().problem.is_some()
+    });
+    assert_ne!(slot_1(&engine), MusicSlotState::Running);
+    fake.plug("A", None).flapping.store(false, Ordering::SeqCst);
+    plays_on_until(&engine, "A again", || {
+        device(&engine).as_deref() == Some("A")
+    });
+    assert_eq!(slot_1(&engine), MusicSlotState::Running);
+}
+
+#[test]
+fn a_device_that_stands_while_it_attaches_runs_on_from_where_it_was() {
+    let fake = Fake::new(&[("A", None, false)]);
+    let plug = fake.plug("A", None);
+    plug.latency_ns.store(20_000_000, Ordering::SeqCst);
+    plug.stands.store(true, Ordering::SeqCst);
+    let engine = playing_without(&fake, "A");
+    sleep(Duration::from_millis(1_000));
+    let at = engine.state().position_samples;
+    // Installed after its one callback, it never applies the seek it was sent.
+    fake.plug_in("A", None);
+    let seen_a = std::cell::Cell::new(false);
+    plays_on_until(&engine, "A, then lost again", || {
+        seen_a.set(seen_a.get() || device(&engine).as_deref() == Some("A"));
+        seen_a.get()
+            && device(&engine).is_none()
+            && engine.state().position_samples > at + i64::from(RATE)
+    });
+}
+
+#[test]
+fn a_device_that_stands_while_it_attaches_stops_where_it_was() {
+    let fake = Fake::new(&[("A", None, false)]);
+    let plug = fake.plug("A", None);
+    plug.latency_ns.store(20_000_000, Ordering::SeqCst);
+    plug.stands.store(true, Ordering::SeqCst);
+    let engine = playing_without(&fake, "A");
+    sleep(Duration::from_millis(1_000));
+    let at = engine.state().position_samples;
+    fake.plug_in("A", None);
+    wait_until("A", || device(&engine).as_deref() == Some("A"));
+    // Moved by hand before its stall shows: it never applied the seek it was sent.
+    engine.set_device(None);
+    wait_until("the stop", || engine.state().status == Status::Stopped);
+    let stood = engine.state().position_samples;
+    assert!(stood >= at, "stopped at {stood}, it played at {at}");
 }

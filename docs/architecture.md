@@ -407,7 +407,7 @@ thread that takes a callback silent for 2 s (`DEVICE_SILENCE`) for a lost device
   the devices on a beat: `list()` is for Settings and for an open the user asked for.
 - Slot 1 lost (`device_gone`) while stopped goes the old way: `reopen(None)` halts the
   transport where it was and moves to the silent clock. When the device is found while
-  stopped, it is opened at that position, paused. Lost while playing or chasing, it runs on,
+  stopped, it is opened at that position, Stopped. Lost while playing or chasing, it runs on,
   as below.
 - `StreamInvalidated` on slot 1 (a new system default on Windows, a new sample rate) opens
   the chosen device again at once, without waiting for the watch, also on System default.
@@ -422,13 +422,17 @@ thread that takes a callback silent for 2 s (`DEVICE_SILENCE`) for a lost device
   Play (a GO) or a Seek sent while the device stood still is run from where it asked, not
   from the old path; a Load alone is not run on, and a Pause is kept. The LTC slots on other
   devices are not opened again: each gets `LtcCommand::Clock` with the new map, then a new
-  feed; the music slots get a new follower and join again. When the device is back, it is
+  feed, and MTC, Art-Net and OSC a new feed, once the new core has applied its place
+  (`clock_after`); an LTC slot keeps the old line while the time it renders for is still
+  before the new core's first playing block. The music slots get a new follower and join
+  again. When the device is back, it is
   attached in two phases. Its stream is opened into `Control.incoming` (`attaching()`) while
-  the old clock still drives every output; at the first tick it reports a latency, it is
-  installed at the place the old clock reaches when its first block is heard (from the new
-  core's timestamps), or, while Chase drives, at the place the incoming timecode gives for
-  that moment (`chased_from`), with Play, and the music comes in by `Attach` with the 5 ms
-  ramp.
+  the old clock still drives every output; at the first tick it reports a latency, or after
+  200 ms (`ATTACH_WAIT`) with none, it is installed at the place the old clock reaches when
+  its first block is heard (from the new core's timestamps), or, while Chase drives, at the
+  place the incoming timecode gives for that moment (`chased_from`), with Play, and the
+  music comes in by `Attach` with the 5 ms ramp. A stream lost, invalidated or with no
+  callback in those 200 ms is let go: slot 1 is lost again and looked for again.
   Until the new core has applied that Seek and Play, `playing()` and `quiet()` keep the
   state it is meant to have, so no D is planned and no second Play goes out. A device chosen
   by hand while playing still halts.

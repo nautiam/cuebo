@@ -2057,13 +2057,13 @@ fn a_stream_invalidated_on_slot_1_gives_the_music_slots_a_new_follower() {
     assert_locked(&fake, "music", "ltc a");
 }
 
-type Sent = Arc<Mutex<Vec<[u8; 19]>>>;
+type Sent = Arc<Mutex<Vec<(Instant, [u8; 19])>>>;
 
 struct Recorder(Sent);
 
 impl PacketSink for Recorder {
     fn send(&mut self, packet: &[u8; 19]) -> Result<(), String> {
-        self.0.lock().unwrap().push(*packet);
+        self.0.lock().unwrap().push((Instant::now(), *packet));
         Ok(())
     }
 }
@@ -2088,7 +2088,20 @@ fn ltc_frame(key: u32) -> i64 {
 #[test]
 fn the_outputs_never_see_the_new_core_standing() {
     on_time(|fake| {
-        let engine = playing(fake);
+        let engine = Engine::start_with_devices(
+            loader(),
+            fake.clone(),
+            StreamConfig::in_memory_only(),
+            |_| {},
+        );
+        engine.set_device(Some("music"));
+        engine.set_routing(&[ChannelSource::Mute, ChannelSource::Ltc]);
+        // Until the new core's first block is heard, which is D and more away.
+        engine.set_output_delay(Duration::from_millis(100));
+        engine.load(1, Some(spec()));
+        wait_until("the delay", || output_delay_ms(&engine) == 100);
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
         engine.set_ltc_slots(vec![slot("ltc a"), None]);
         let sent: Sent = Arc::default();
         engine.set_artnet_with(
@@ -2107,19 +2120,25 @@ fn the_outputs_never_see_the_new_core_standing() {
         fake.unplug("music");
         wait_until("the silent clock", || engine.status().device.is_none());
         sleep(Duration::from_millis(700));
+        // In long blocks: the new core stands a while before its first one.
+        fake.plugs["music"].block.store(4_800, Ordering::SeqCst);
         fake.plug_in("music");
         wait_until("slot 1 back", || engine.status().device.is_some());
         sleep(Duration::from_secs(1));
         assert_eq!(engine.state().status, Status::Playing);
-        let frames: Vec<i64> = sent.lock().unwrap().iter().map(artnet_frame).collect();
-        assert!(frames.len() > 50, "{} Art-Net frames", frames.len());
-        for pair in frames.windows(2) {
-            let step = pair[1] - pair[0];
+        let packets = sent.lock().unwrap().clone();
+        assert!(packets.len() > 40, "{} Art-Net packets", packets.len());
+        // A new feed may send the frame it is on once more: a repeat, not a stand.
+        let mut repeats = 0;
+        for pair in packets.windows(2) {
+            let ((at, a), (later, b)) = (pair[0], pair[1]);
+            let (step, gap) = (artnet_frame(&b) - artnet_frame(&a), later - at);
+            repeats += usize::from(step == 0);
             assert!(
-                (0..=2).contains(&step),
-                "Art-Net {} after {}",
-                pair[1],
-                pair[0]
+                (0..=2).contains(&step) && repeats <= 2 && gap < Duration::from_millis(100),
+                "Art-Net {} after {}, {gap:?} later",
+                artnet_frame(&b),
+                artnet_frame(&a)
             );
         }
         let heard = since(&fake.heard("ltc a"), from_ns);

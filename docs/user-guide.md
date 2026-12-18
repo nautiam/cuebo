@@ -562,7 +562,7 @@ music. A change asks the music question when the slot plays music before it or a
 Otherwise turning **Play music** on or off asks nothing, and any other change asks the LTC
 question. A new device the slot plays no music on, or no device, is told only as the music
 stopping; a device given to a slot that played no music is told only as the music coming in.
-Changing slot 1 pauses playback, as before.
+Changing slot 1 while playing stops playback, as before.
 
 **Measuring the delay**
 

@@ -380,7 +380,8 @@ second computer or a phone that can send OSC for the commands.
   Art-Net received, an A–B loop on, and cues that send OSC. While playing, unplug the USB
   device, wait 10 seconds, and plug it back in. Do it again with **System default** on slot 1.
   Expected: the playhead does not stop, and the loop still goes round. The LTC of slot 2,
-  MTC and Art-Net run on without a jump, and the cues send their OSC. Slot 1 says *Not
+  MTC and Art-Net run on without a jump (the LTC may drop one frame at the unplug and one at
+  the plug-back, no more), and the cues send their OSC. Slot 1 says *Not
   connected · waiting for name* (on **System default**, *No audio device · Cuebo opens one
   when it is plugged in*, or *Could not open the device · Cuebo tries again every second*)
   and the bottom bar *Audio device disconnected: music is silent, timecode runs on*, in red,

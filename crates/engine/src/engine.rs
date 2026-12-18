@@ -2549,6 +2549,9 @@ struct Control {
     /// The track and position last reported before an attach: the new line can start up to a
     /// block behind it.
     attach_floor: Option<(Option<String>, i64)>,
+    /// The load a running install sent, when its first block is heard, and from where: the line
+    /// until the new core applies it.
+    unheard: Option<(u64, Instant, i64)>,
     /// When the position last reported reaches the ear, while playing.
     reported_heard: Option<Instant>,
     /// Seq of the last transport command sent to the audio side.
@@ -2677,6 +2680,7 @@ impl Control {
             generation_start: 0,
             floor: (u64::MAX, 0),
             attach_floor: None,
+            unheard: None,
             reported_heard: None,
             sent_seq: 0,
             spec: None,
@@ -3830,6 +3834,7 @@ impl Control {
         self.close_output();
         let (output, link) = self.silent_clock();
         self.install(output, link, SILENT_RATE, kept, true);
+        self.unheard = kept.map(|position| (self.current, heard_at, position));
         if let Some(chosen) = self.chosen.clone() {
             self.music_slot.state = self.slot_1_state(chosen.as_deref(), None);
         }
@@ -3845,8 +3850,22 @@ impl Control {
                 Some(position)
             }
             _ if applied.loads == self.current => self.heard_position(heard_at),
-            _ => None,
+            _ => self.unheard_at(heard_at),
         }
+    }
+
+    /// Where a running install's line is at `at`, while the new core has not applied it.
+    fn unheard_at(&self, at: Instant) -> Option<i64> {
+        let (loads, heard_at, position) = self.unheard?;
+        if loads != self.current {
+            return None;
+        }
+        let rate = self
+            .view
+            .as_ref()
+            .map_or(self.engine_rate, |view| view.rate);
+        let since = at.saturating_duration_since(heard_at).as_secs_f64();
+        Some(position + (since * f64::from(rate)) as i64)
     }
 
     /// Phase 1 of an attach while the transport runs: opened, and nothing moved to it yet.
@@ -3912,11 +3931,18 @@ impl Control {
         };
         let health = incoming.device.health.clone();
         let waited = incoming.since.elapsed() >= ATTACH_WAIT;
-        if health.lost().is_some()
-            || health.invalidated().is_some()
-            || (waited && health.callbacks() == 0)
-        {
+        let failed = health.lost().or_else(|| health.invalidated()).or_else(|| {
+            (waited && health.callbacks() == 0).then(|| "the device did not start".to_string())
+        });
+        if let Some(why) = failed {
             self.cancel_attach();
+            // A stream opened again for an invalidated one had no loss told yet.
+            if self.device_problem.is_none() && !matches!(self.output, Some(Output::Device(_))) {
+                if let Some(chosen) = self.chosen.clone() {
+                    self.music_slot.state = self.slot_1_state(chosen.as_deref(), None);
+                }
+                self.device_problem = Some(Problem::DeviceLost(why));
+            }
             self.publish_status();
             return;
         }
@@ -3948,6 +3974,9 @@ impl Control {
             None => self.hold(),
         };
         self.take_device(device, link, rate, kept, runs);
+        if runs {
+            self.unheard = kept.map(|position| (self.current, heard_at, position));
+        }
         if let (Some(_), Some(chase)) = (chased, &mut self.chase) {
             // Its seek is the one the lead is learnt from.
             chase.moved = Some(now);
@@ -4049,7 +4078,7 @@ impl Control {
         let applied = self.link.shared.read();
         // A load the core never applied starts from its own place, not the old track's.
         if applied.loads != self.current {
-            return None;
+            return self.unheard_at(Instant::now());
         }
         let view = self.view_of(applied.loads)?;
         Some(self.to_track(Some(&view), applied.loads, applied.snapshot.position))
@@ -4103,8 +4132,10 @@ impl Control {
             self.follow_new_clock(&older);
         }
         self.run_until = None;
+        self.unheard = None;
         self.output = output;
         let old = std::mem::replace(&mut self.link, link);
+        self.clock_after = Some(old.shared.map.clone());
         self.engine_rate = rate;
         self.smoother = Smoother::new(rate);
         self.generation_start = 0;
@@ -4153,12 +4184,11 @@ impl Control {
         self.settled_at = self.commands_sent + self.backlog.len() as u64;
         if runs {
             self.run_until = Some(self.settled_at);
-            self.clock_after = Some(old.shared.map.clone());
             let shown = lock(&self.public.state);
             self.attach_floor = (shown.status == Status::Playing)
                 .then(|| (shown.track_id.clone(), shown.position_samples));
-        } else {
-            self.follow_new_clock(&old.shared.map);
+        } else if let Some(old) = self.clock_after.take() {
+            self.follow_new_clock(&old);
         }
     }
 
@@ -4460,7 +4490,10 @@ impl Control {
             self.send_next();
         }
         // The senders find the track by its load number: the decoded music is a new one.
-        self.feed_senders();
+        // While they still follow the old clock, the new one feeds them when it takes over.
+        if self.clock_after.is_none() {
+            self.feed_senders();
+        }
     }
 
     fn cancel_loading(&mut self) {

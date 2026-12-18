@@ -606,12 +606,11 @@ fn a_loop_runs_on_across_a_loss() {
     }));
     wait_for(&engine, |state| state.loop_range.is_some());
     engine.seek(3, 60_000);
-    wait_for(&engine, |state| {
-        (60_000..96_000).contains(&state.position_samples)
-    });
-    wait_for(&engine, |state| {
-        (91_000..93_000).contains(&state.position_samples)
-    });
+    let moving = wait_for(&engine, |state| state.position_samples > 60_000);
+    assert!(moving.position_samples > 60_000, "the seek did not play");
+    // Heard near 92 000, timed by the clock: the playhead shown stands at A for D before B.
+    let to_go = (92_000 - moving.position_samples) as f64 / 48_000.0;
+    sleep(Duration::from_secs_f64(to_go.max(0.0)));
     lose(&engine, &fake);
     let mut seen = Vec::new();
     let from = Instant::now();
@@ -1001,7 +1000,13 @@ fn plays_on_for(engine: &Engine, long: Duration) {
     let before = seconds_in(engine);
     let (mut last, mut changed) = (engine.state().position_samples, at);
     let mut longest = Duration::ZERO;
+    let mut looked = Instant::now();
     while at.elapsed() < long {
+        // A look this late is the test thread's own: what it missed is not a stand.
+        if looked.elapsed() > Duration::from_millis(20) {
+            changed = Instant::now();
+        }
+        looked = Instant::now();
         let state = engine.state();
         assert_eq!(state.status, Status::Playing, "stopped");
         assert!(state.position_samples >= last, "went back");
