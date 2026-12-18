@@ -13,7 +13,7 @@ use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
 use cuebo_engine::{
     ArtnetConfig, ArtnetTarget, ChaseMode, DeviceInfo, Driver, Engine, EngineEvent, InProblem,
     Loader, LoopRange, Media, MediaError, MediaInfo, OpenDevice, PacketSink, Problem, Status,
-    StreamConfig, TrackSpec, TransportState, RESYNC_FRAMES,
+    StreamConfig, TrackSpec, TransportState,
 };
 use timecode::FrameRate;
 
@@ -140,6 +140,8 @@ fn loud() -> Loader {
 /// it opens records its left channel.
 struct Late {
     latency: Duration,
+    /// What it tells the engine, as Bluetooth may say less than it is.
+    says: Duration,
     streams: Mutex<Vec<Arc<Mutex<Vec<f32>>>>>,
     /// Its callbacks stop, as a device that hangs.
     stalled: Arc<AtomicBool>,
@@ -188,6 +190,7 @@ impl Devices for Late {
         let recorded = Arc::new(Mutex::new(Vec::new()));
         self.streams.lock().unwrap().push(recorded.clone());
         let latency = self.latency.as_nanos() as u64;
+        let says = self.says.as_nanos() as u64;
         let stalled = self.stalled.clone();
         let thread = std::thread::spawn(move || {
             let began = Instant::now();
@@ -204,7 +207,7 @@ impl Devices for Late {
                         + clock * 1_000_000_000 / u64::from(SR)
                         + latency;
                     beat.callback();
-                    beat.note_latency(latency, LATE_BLOCK);
+                    beat.note_latency(says, LATE_BLOCK);
                     renderer.render(&mut out, at);
                     recorded.lock().unwrap().extend(out.iter().step_by(2));
                     clock += LATE_BLOCK as u64;
@@ -228,10 +231,19 @@ impl Devices for Late {
 }
 
 fn start_late(latency: Duration, loader: Loader) -> (Engine, Events, Arc<Late>) {
+    start_late_saying(latency, latency, loader)
+}
+
+fn start_late_saying(
+    latency: Duration,
+    says: Duration,
+    loader: Loader,
+) -> (Engine, Events, Arc<Late>) {
     let events: Events = Arc::default();
     let sink = events.clone();
     let late = Arc::new(Late {
         latency,
+        says,
         streams: Mutex::default(),
         stalled: Arc::default(),
         refused: AtomicBool::new(false),
@@ -256,7 +268,7 @@ fn stays_locked(engine: &Engine, sender: &Sender, events: &Events) {
     sleep(Duration::from_secs(10));
     assert_eq!(seeks(events, from), 0, "seeking on");
     let lag = lag(engine, sender);
-    assert!(lag.abs() < RESYNC_FRAMES, "{lag} frames off");
+    assert!(lag.abs() < 0.5, "{lag} frames off");
 }
 
 #[test]
@@ -307,6 +319,55 @@ fn a_delay_applied_by_a_device_change_keeps_the_chase_locked() {
     sleep(Duration::from_millis(50));
     engine.set_device(Some("late"));
     stays_locked(&engine, &sender, &events);
+}
+
+/// Worst lag over five seconds, from two seconds after it plays, with no seek in them.
+fn chased_within(engine: &Engine, sender: &Sender, events: &Events) -> f64 {
+    chase(engine, sender, ChaseMode::Chase);
+    wait_until("playing", 5.0, || engine.state().status == Status::Playing);
+    sleep(Duration::from_secs(2));
+    let from = Instant::now();
+    let mut worst: f64 = 0.0;
+    while from.elapsed() < Duration::from_secs(5) {
+        worst = worst.max(lag(engine, sender).abs());
+        sleep(Duration::from_millis(20));
+    }
+    assert_eq!(seeks(events, from), 0, "seeking on");
+    worst
+}
+
+#[test]
+fn a_slow_device_is_chased_within_half_a_frame() {
+    let (engine, events, _late) = start_late(Duration::from_millis(80), silence());
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    let worst = chased_within(&engine, &sender, &events);
+    assert!(worst < 0.5, "{worst} frames off");
+    // What the device says is enough: no second seek once the lead is learnt. The first
+    // 100 ms hold the start, before its sound is heard.
+    let played = events
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(_, event)| {
+            matches!(event, EngineEvent::Transport(state) if state.status == Status::Playing)
+        })
+        .map(|(at, _)| *at)
+        .unwrap();
+    let after = played + Duration::from_millis(150);
+    assert_eq!(seeks_over(&events, after, 0.015), 0, "seeked again");
+}
+
+#[test]
+fn a_device_heard_later_than_it_says_is_chased_within_half_a_frame() {
+    let (engine, events, _late) = start_late_saying(
+        Duration::from_millis(100),
+        Duration::from_millis(20),
+        silence(),
+    );
+    engine.set_output_delay(Duration::from_millis(300));
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    let worst = chased_within(&engine, &sender, &events);
+    assert!(worst < 0.5, "{worst} frames off");
 }
 
 #[test]
@@ -461,6 +522,10 @@ fn lag(engine: &Engine, sender: &Sender) -> f64 {
 
 /// Seeks the engine made while playing: steps in position that time does not explain.
 fn seeks(events: &Events, after: Instant) -> usize {
+    seeks_over(events, after, 0.05)
+}
+
+fn seeks_over(events: &Events, after: Instant, seconds: f64) -> usize {
     let playing: Vec<(Instant, i64)> = events
         .lock()
         .unwrap()
@@ -476,7 +541,7 @@ fn seeks(events: &Events, after: Instant) -> usize {
         .windows(2)
         .filter(|pair| {
             let elapsed = (pair[1].0 - pair[0].0).as_secs_f64() * f64::from(SR);
-            (pair[1].1 - pair[0].1) as f64 - elapsed > f64::from(SR) * 0.05
+            ((pair[1].1 - pair[0].1) as f64 - elapsed).abs() > f64::from(SR) * seconds
         })
         .count()
 }

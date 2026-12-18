@@ -352,6 +352,8 @@ const CHASE_DEVICE_RETRY: Duration = Duration::from_secs(1);
 /// First guess at how long after a seek is sent its sample is heard: the silent clock's lead.
 const CHASE_LEAD: f64 = 0.05;
 const MAX_CHASE_LEAD: f64 = 0.5;
+/// Once the lead is learnt, the chase seeks again if it was this far off.
+const LEARNT_RESEEK_FRAMES: f64 = 0.5;
 
 /// What new settings do to a timecode output that may be running.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3357,11 +3359,14 @@ impl Control {
     }
 
     fn heard_in(&self) -> Duration {
-        let latency = match &self.output {
-            Some(Output::Device(device)) => device.health.latency().map_or(0, |(nanos, _)| nanos),
-            _ => 0,
-        };
-        Duration::from_nanos(self.applied_delay_nanos + latency)
+        Duration::from_nanos(self.applied_delay_nanos + self.device_latency().unwrap_or(0))
+    }
+
+    fn device_latency(&self) -> Option<u64> {
+        match &self.output {
+            Some(Output::Device(device)) => device.health.latency().map(|(nanos, _)| nanos),
+            _ => None,
+        }
     }
 
     /// In frames at `engine_rate`; a new core at another rate holding the same time moves nothing.
@@ -4676,6 +4681,15 @@ impl Control {
             return;
         };
         let heard_in = self.heard_in();
+        let most = max_chase_lead(self.applied_delay_nanos);
+        // A device's own latency stands for the silent clock's lead, which it does not have.
+        let seed = match self.device_latency() {
+            Some(_) => heard_in.as_secs_f64(),
+            None => CHASE_LEAD + heard_in.as_secs_f64(),
+        };
+        if let Some(chase) = self.chase.as_mut().filter(|chase| !chase.learnt) {
+            chase.lead = seed.min(most);
+        }
         let Some(chase) = &self.chase else {
             return;
         };
@@ -4733,8 +4747,16 @@ impl Control {
                 let chase = self.chase.as_mut().unwrap();
                 if !chase.learnt {
                     chase.learnt = true;
-                    chase.lead = (chase.lead - off / f64::from(spec.sample_rate))
-                        .clamp(0.0, max_chase_lead(self.applied_delay_nanos));
+                    chase.lead = (chase.lead - off / f64::from(spec.sample_rate)).clamp(0.0, most);
+                    // Under RESYNC_FRAMES it would stay this far off for the whole run.
+                    if off_frames.abs() > LEARNT_RESEEK_FRAMES {
+                        let lead = Duration::from_secs_f64(chase.lead);
+                        if let Some(frame) = chase.chaser.position_ahead(now, lead) {
+                            let seek = track_samples(frame, rate, &spec).round() as i64;
+                            self.chase_seek(seek.clamp(0, end), now);
+                        }
+                        return;
+                    }
                 }
                 if off_frames.abs() <= RESYNC_FRAMES {
                     chase.off_since = None;
