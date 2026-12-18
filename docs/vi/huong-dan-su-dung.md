@@ -994,7 +994,7 @@ khung.
 rate của track. LTC và MIDI Timecode báo rate của chúng; Cuebo cần khoảng một giây LTC để
 phân biệt 29.97 với 30.
 
-### Show Mode
+### Show Mode và Timecode vào
 
 Show Mode khóa ô **Nguồn** và ô **Chế độ**, vì đổi chúng giữa show là nguy hiểm. **Thôi chạy
 theo** vẫn dùng được. Thoát ứng dụng khi đang chạy theo thì hỏi *Thoát khi đang phát?*, như

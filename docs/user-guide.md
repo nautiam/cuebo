@@ -1054,7 +1054,7 @@ follows, but the group says *Incoming rate (25) differs from this track (30)* an
 numbers will not agree. Cuebo does not change the track's frame rate for you. LTC and
 MIDI Timecode report their rate; Cuebo needs about a second of LTC to tell 29.97 from 30.
 
-### Show Mode
+### Show Mode and timecode in
 
 Show Mode locks the **Source** and the **Mode**, since changing them in the middle of a
 show is dangerous. **Stop chasing** still works. Quitting while Cuebo chases asks
