@@ -1471,12 +1471,12 @@ dưới khung hình, kèm nút **Mở cửa sổ video** (**Đóng cửa sổ vi
 Overlay được vẽ đè lên hình. Track không có video thì vùng này giữ như cũ, với thông tin track
 hay Timeline Breakdown.
 
-Cuebo nhắm giữ video lệch nhạc không quá một khung (40 ms ở 25 fps) khi đang phát, và tới đúng
-hình trong nửa giây sau khi tua, đổi track hay nhảy trong lúc chạy theo timecode. Nó chỉ dời
-hình khi lệch quá 80 ms, hoặc lệch từ 40 tới 80 ms nhiều lần liền, để video đang chạy đều không
-bị dừng vô cớ. Khi video còn đang tua hay chưa có hình, Cuebo không bảo nó tua nữa, và hai lần
-tua cách nhau ít nhất 100 ms, để file nạp chậm không bị bảo tua đi tua lại. Việc này chưa được
-đo trên máy thật.
+Cuebo nhắm giữ video lệch nhạc không quá 40 ms khi đang phát (một khung ở 25 fps; mọi frame
+rate đều là 40 ms đó), và tới đúng hình trong nửa giây sau khi tua, đổi track hay nhảy trong
+lúc chạy theo timecode. Nó chỉ dời hình khi lệch quá 80 ms, hoặc lệch từ 40 tới 80 ms nhiều
+lần liền, để video đang chạy đều không bị dừng vô cớ. Khi video còn đang tua hay chưa có hình,
+Cuebo không bảo nó tua nữa, và hai lần tua cách nhau ít nhất 100 ms, để file nạp chậm không bị
+bảo tua đi tua lại. Việc này chưa được đo trên máy thật.
 
 ### Cửa sổ video
 
@@ -2060,7 +2060,9 @@ Trên bàn phím của hệ chữ khác, như tiếng Nga, tiếng Hy Lạp hay 
 ra chữ hay số của hệ chữ đó, kể cả phím dấu câu, chạy như ký tự ở cùng chỗ trên bàn phím Mỹ:
 trên bàn phím tiếng Nga, Ctrl+ы là lưu, Ctrl+б mở Cài đặt (Ctrl+, trên bàn phím Mỹ), và phím
 bấm trong **Cài đặt > Phím tắt** được giữ là ký tự Mỹ đó. Bố cục Latin như AZERTY của Pháp hay
-Dvorak thì theo chữ in trên phím.
+Dvorak thì theo chữ in trên phím, trừ khi giữ Alt (Option trên Mac): Option đổi ký tự phím gõ
+ra, nên khi giữ Alt hay Option, phím chữ hay số được đọc theo chỗ của nó trên bàn phím Mỹ. Trên
+Dvorak, Cmd+Option+L trên Mac là phím ở chỗ chữ L của bàn phím Mỹ.
 
 Đây là các phím Cuebo có lúc đầu; [Đổi phím](#đổi-phím) nói phím nào đổi được.
 
