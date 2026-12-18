@@ -1523,26 +1523,28 @@ fn a_slot_opened_while_paused_has_room_at_play() {
 
 #[test]
 fn a_stop_on_the_silent_clock_keeps_the_delay() {
-    let fake = Fake::new();
-    set_latency(&fake, "music", 10);
-    set_latency(&fake, "ltc a", 25);
-    let engine = engine_with(&fake, vec![Some(music_slot("ltc a"))]);
-    wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
-    sleep(Duration::from_millis(1500));
-    let delay = output_delay_ms(&engine);
-    engine.play(2);
-    wait_until("play", || engine.state().status == Status::Playing);
-    sleep(Duration::from_millis(500));
-    fake.unplug("music");
-    wait_until("the silent clock", || engine.status().device.is_none());
-    assert_eq!(engine.state().status, Status::Playing, "ran on");
-    engine.load(3, Some(spec()));
-    wait_until("the stop", || engine.state().status == Status::Stopped);
-    let until = Instant::now() + Duration::from_millis(1500);
-    while Instant::now() < until {
-        assert_eq!(output_delay_ms(&engine), delay);
-        sleep(Duration::from_millis(10));
-    }
+    // A slot that falls behind while the fake is late raises the delay.
+    on_time(|fake| {
+        set_latency(fake, "music", 10);
+        set_latency(fake, "ltc a", 25);
+        let engine = engine_with(fake, vec![Some(music_slot("ltc a"))]);
+        wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+        sleep(Duration::from_millis(1500));
+        let delay = output_delay_ms(&engine);
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
+        sleep(Duration::from_millis(500));
+        fake.unplug("music");
+        wait_until("the silent clock", || engine.status().device.is_none());
+        assert_eq!(engine.state().status, Status::Playing, "ran on");
+        engine.load(3, Some(spec()));
+        wait_until("the stop", || engine.state().status == Status::Stopped);
+        let until = Instant::now() + Duration::from_millis(1500);
+        while Instant::now() < until {
+            assert_eq!(output_delay_ms(&engine), delay);
+            sleep(Duration::from_millis(10));
+        }
+    });
 }
 
 #[test]
@@ -1663,20 +1665,22 @@ fn the_delay_box_moves_the_music_and_the_ltc_of_its_slot() {
 
 #[test]
 fn the_delay_stays_when_the_last_music_slot_goes_while_playing() {
-    let fake = Fake::new();
-    set_latency(&fake, "music", 10);
-    set_latency(&fake, "ltc a", 25);
-    let engine = engine_with(&fake, vec![Some(music_slot("ltc a"))]);
-    wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
-    let delay = output_delay_ms(&engine);
-    engine.play(2);
-    wait_until("play", || engine.state().status == Status::Playing);
-    sleep(Duration::from_millis(500));
-    engine.set_ltc_slots(vec![slot("ltc a")]);
-    sleep(Duration::from_secs(1));
-    assert_eq!(output_delay_ms(&engine), delay);
-    pause_quietly(&engine, 3);
-    wait_until("no delay", || output_delay_ms(&engine) == 0);
+    // A slot that falls behind while the fake is late raises the delay.
+    on_time(|fake| {
+        set_latency(fake, "music", 10);
+        set_latency(fake, "ltc a", 25);
+        let engine = engine_with(fake, vec![Some(music_slot("ltc a"))]);
+        wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+        let delay = output_delay_ms(&engine);
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
+        sleep(Duration::from_millis(500));
+        engine.set_ltc_slots(vec![slot("ltc a")]);
+        sleep(Duration::from_secs(1));
+        assert_eq!(output_delay_ms(&engine), delay);
+        pause_quietly(&engine, 3);
+        wait_until("no delay", || output_delay_ms(&engine) == 0);
+    });
 }
 
 #[test]
@@ -1709,39 +1713,41 @@ fn a_new_music_device_keeps_the_output_delay() {
 
 #[test]
 fn losing_the_music_device_silences_the_music_slots() {
-    let fake = Fake::new();
-    set_latency(&fake, "music", 10);
-    set_latency(&fake, "ltc a", 25);
-    let engine = engine_with(&fake, vec![Some(music_slot("ltc a"))]);
-    wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
-    engine.play(2);
-    wait_until("play", || engine.state().status == Status::Playing);
-    sleep(Duration::from_millis(500));
-    assert_taps(&engine, 1, "a tap on slot 1");
-    let delay = output_delay_ms(&engine);
-    fake.unplug("music");
-    wait_until("the silent clock", || engine.status().device.is_none());
-    assert_taps(&engine, 0, "no tap on the silent clock");
-    assert_eq!(engine.state().status, Status::Playing);
-    assert_eq!(output_delay_ms(&engine), delay, "a new delay while playing");
-    record(&fake, &["ltc a"]);
-    sleep(Duration::from_secs(1));
-    assert!(positions(&fake, "ltc a").is_empty(), "music with no slot 1");
-    // Found by the watch, and joined while it plays on.
-    fake.plug_in("music");
-    wait_until("slot 1 back", || engine.status().device.is_some());
-    assert_eq!(engine.state().status, Status::Playing);
-    assert_taps(&engine, 1, "a tap again");
-    let back = Instant::now();
-    record(&fake, &["music", "ltc a"]);
-    wait_until("music on slot 2", || !positions(&fake, "ltc a").is_empty());
-    assert!(
-        back.elapsed() < Duration::from_secs(2),
-        "joined after {:?}",
-        back.elapsed()
-    );
-    sleep(Duration::from_millis(500));
-    assert_locked(&fake, "music", "ltc a");
+    // A slot that falls behind while the fake is late raises the delay.
+    on_time(|fake| {
+        set_latency(fake, "music", 10);
+        set_latency(fake, "ltc a", 25);
+        let engine = engine_with(fake, vec![Some(music_slot("ltc a"))]);
+        wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
+        sleep(Duration::from_millis(500));
+        assert_taps(&engine, 1, "a tap on slot 1");
+        let delay = output_delay_ms(&engine);
+        fake.unplug("music");
+        wait_until("the silent clock", || engine.status().device.is_none());
+        assert_taps(&engine, 0, "no tap on the silent clock");
+        assert_eq!(engine.state().status, Status::Playing);
+        assert_eq!(output_delay_ms(&engine), delay, "a new delay while playing");
+        record(fake, &["ltc a"]);
+        sleep(Duration::from_secs(1));
+        assert!(positions(fake, "ltc a").is_empty(), "music with no slot 1");
+        // Found by the watch, and joined while it plays on.
+        fake.plug_in("music");
+        wait_until("slot 1 back", || engine.status().device.is_some());
+        assert_eq!(engine.state().status, Status::Playing);
+        assert_taps(&engine, 1, "a tap again");
+        let back = Instant::now();
+        record(fake, &["music", "ltc a"]);
+        wait_until("music on slot 2", || !positions(fake, "ltc a").is_empty());
+        assert!(
+            back.elapsed() < Duration::from_secs(2),
+            "joined after {:?}",
+            back.elapsed()
+        );
+        sleep(Duration::from_millis(500));
+        assert_locked(fake, "music", "ltc a");
+    });
 }
 
 #[test]
