@@ -193,6 +193,23 @@ test("plays the next track at the end when told to", () => {
   expect(transport.getState()).toMatchObject({ status: "stopped", trackId: "next" });
 });
 
+test("plays the next track a load carries, and a load with none or a stop forgets it", () => {
+  const { transport, advance } = setup();
+  transport.load(plain, { next: following, endAction: "playNext" });
+  transport.seek(90000);
+  transport.play();
+  advance(200);
+  expect(transport.getState()).toMatchObject({ status: "playing", trackId: "next" });
+  for (const promise of [undefined, { next: following, endAction: "stop" } as const]) {
+    transport.load(plain, { next: following, endAction: "playNext" });
+    transport.load(plain, promise);
+    transport.seek(90000);
+    transport.play();
+    advance(200);
+    expect(transport.getState()).toMatchObject({ status: "stopped", trackId: plain.id });
+  }
+});
+
 test("goes to the next track and waits when told to", () => {
   const { transport, advance } = setup();
   transport.load(plain);

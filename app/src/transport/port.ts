@@ -35,12 +35,20 @@ export interface LoadedTrack {
   aux: [EngineAux | null, EngineAux | null];
 }
 
+export interface NextPromise {
+  next: LoadedTrack | null;
+  endAction: EndOfTrack;
+}
+
 /** The playhead. The UI only talks to this; the audio engine will be one implementation. */
 export interface Transport {
   getState(): TransportState;
   subscribe(listener: (state: TransportState) => void): () => void;
-  /** Puts the playhead at the start of the pre-roll, stopped. */
-  load(track: LoadedTrack | null): void;
+  /**
+   * Puts the playhead at the start of the pre-roll, stopped. `next` comes with it so the engine
+   * keeps the next track's cache from the start of the load.
+   */
+  load(track: LoadedTrack | null, next?: NextPromise): void;
   play(): void;
   pause(): void;
   /** Clamped to the pre-roll start and the end of the audio. */
@@ -48,8 +56,8 @@ export interface Transport {
   /** When on, a stop puts the playhead back where playback began. */
   setReturnToStart(enabled: boolean): void;
   /**
-   * What to do when the loaded track ends: stop, or move on to `next`. A load forgets it. When
-   * the transport moves on by itself, its state's trackId becomes `next.id`.
+   * What to do when the loaded track ends: stop, or move on to `next`. A load forgets it unless it
+   * carries one. When the transport moves on by itself, its state's trackId becomes `next.id`.
    */
   setNext(next: LoadedTrack | null, endAction: EndOfTrack): void;
   /** Back to Follow. Play and pause do the same while the driver is "chase". */

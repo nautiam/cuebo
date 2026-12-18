@@ -75,8 +75,8 @@ export function createEngineTransport(
   // The next tracks the engine was told to move on to since the last load, newest last. The
   // engine can move on to an earlier one before it hears of a later one.
   let promised: LoadedTrack[] = [];
-  // The last promise sent, so one that has not changed is not sent again. A load or a move by
-  // the engine itself makes it forget the promise, so then the next one is always sent.
+  // The last promise sent, so one that has not changed is not sent again. A plain load or a move
+  // by the engine itself makes it forget the promise, so then the next one is always sent.
   let sent: { next: EngineTrack | null; endAction: EndOfTrack } | null = null;
   let anchor = { positionSamples: 0, at: 0 };
   // The engine's last word on when a position is heard. Every position shown, guessed or held,
@@ -250,12 +250,17 @@ export function createEngineTransport(
         listeners.delete(listener);
       };
     },
-    load(next) {
+    load(next, promise) {
       track = next;
       heard = null;
-      // The engine forgets the next track on load too.
-      promised = [];
-      sent = null;
+      // The engine forgets the next track on load too, but takes the one the load carries.
+      const carried = next ? promise : undefined;
+      promised = carried?.next && carried.endAction !== "stop" ? [carried.next] : [];
+      const wanted = carried && {
+        next: carried.next && engineTrack(carried.next),
+        endAction: carried.endAction,
+      };
+      sent = wanted ?? null;
       pauseSeq = null;
       holdAt = null;
       set({
@@ -264,7 +269,7 @@ export function createEngineTransport(
         positionSamples: first(),
         sampleRate: next?.sampleRate ?? IDLE_SAMPLE_RATE,
       });
-      audio.load(nextSeq(), next && engineTrack(next));
+      audio.load(nextSeq(), next && engineTrack(next), wanted);
     },
     setNext(next, endAction) {
       // A stop promise keeps the others: the engine may have moved on before it arrived.
