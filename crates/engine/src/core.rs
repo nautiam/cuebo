@@ -223,6 +223,10 @@ pub enum Command {
     Play {
         seq: u64,
     },
+    /// A Play that also runs a track whose music has not come yet: Attach brings it in.
+    RunOn {
+        seq: u64,
+    },
     Pause {
         seq: u64,
     },
@@ -529,6 +533,10 @@ impl Core {
                 self.seq = seq;
                 self.play();
             }
+            Command::RunOn { seq } => {
+                self.seq = seq;
+                self.run_on();
+            }
             Command::Pause { seq } => {
                 self.seq = seq;
                 self.pause();
@@ -640,9 +648,27 @@ impl Core {
     }
 
     fn play(&mut self) {
-        self.settle_delay();
         let plays = self.track.as_ref().is_some_and(|track| track.plays());
-        if !plays || self.status == Status::Playing {
+        self.start(plays);
+    }
+
+    /// At its end the line it runs on is over: its end action plays, where a play would start
+    /// the track again.
+    fn run_on(&mut self) {
+        let runs = self.track.as_ref().is_some_and(|track| track.frames > 0);
+        let at_end = runs && self.position >= self.last();
+        if at_end {
+            self.position = self.last() - 1;
+        }
+        self.start(runs);
+        if at_end {
+            self.started_from = self.first();
+        }
+    }
+
+    fn start(&mut self, may: bool) {
+        self.settle_delay();
+        if !may || self.status == Status::Playing {
             return;
         }
         if self.position >= self.last() {
@@ -922,10 +948,8 @@ impl Core {
                     done += run;
                 }
             }
-            None => {
-                self.faded_in = (self.faded_in + active).min(self.ramp);
-                self.level[at..at + active].fill(0.0);
-            }
+            // Nothing heard yet: music attached later fades in.
+            None => self.level[at..at + active].fill(0.0),
         }
         self.mix_aux(&track, at, active);
         let skip = (self.ltc_from - self.position).clamp(0, active as i64) as usize;
@@ -2300,6 +2324,114 @@ mod tests {
             .collect();
         assert_eq!(heard[512..512 + ramp], rising[..]);
         assert!(heard[512 + ramp..].iter().all(|&v| v == 0.5));
+    }
+
+    #[test]
+    fn a_run_on_at_the_end_does_not_start_the_track_again() {
+        let mut core = core();
+        load(
+            &mut core,
+            &with_aux(constant(0.5, 48_000), None, 0.0, SlotMix::default()),
+        );
+        core.apply(Command::Seek {
+            seq: 2,
+            position: 48_000,
+        });
+        let before = core.snapshot().generation;
+        core.apply(Command::RunOn { seq: 3 });
+        left(&mut core, 1_024, 256);
+        let snapshot = core.snapshot();
+        assert_eq!(snapshot.position, 48_000, "started again");
+        assert_ne!(snapshot.status, Status::Playing);
+        assert!(snapshot.generation > before, "never ran on");
+    }
+
+    #[test]
+    fn a_run_on_at_the_end_returns_to_the_start_of_the_track() {
+        let mut core = core();
+        load(
+            &mut core,
+            &with_aux(constant(0.5, 48_000), None, 0.0, SlotMix::default()),
+        );
+        core.apply(Command::ReturnToStart {
+            seq: 2,
+            enabled: true,
+        });
+        core.apply(Command::Seek {
+            seq: 3,
+            position: 48_000,
+        });
+        core.apply(Command::RunOn { seq: 4 });
+        left(&mut core, 1_024, 256);
+        assert_eq!(core.snapshot().position, 0, "parked short of the end");
+    }
+
+    #[test]
+    fn attached_music_comes_in_with_the_ramp() {
+        let with_music = with_aux(constant(0.5, 48_000), None, 0.0, SlotMix::default());
+        let muted = Arc::new(LoadedTrack {
+            id: "a".into(),
+            media: None,
+            frames: 48_000,
+            pre_roll: 0,
+            rate: FrameRate::F30,
+            offset_frames: 0,
+            aux: [None, None],
+            mix: [SlotMix::default(); 3],
+        });
+        let mut core = core();
+        load(&mut core, &muted);
+        core.apply(Command::Play { seq: 2 });
+        assert_eq!(
+            core.snapshot().status,
+            Status::Stopped,
+            "a Play needs music"
+        );
+        core.apply(Command::RunOn { seq: 3 });
+        assert_eq!(core.snapshot().status, Status::Playing);
+        assert!(left(&mut core, 1_024, 256).iter().all(|&v| v == 0.0));
+        core.apply(Command::Attach {
+            loads: 1,
+            track: with_music.clone(),
+        });
+        let heard = left(&mut core, 512, 256);
+        let ramp = 240;
+        let rising: Vec<f32> = (0..ramp)
+            .map(|done| 0.5 * done as f32 / ramp as f32)
+            .collect();
+        assert_eq!(heard[..ramp], rising[..]);
+        assert!(heard[ramp..].iter().all(|&v| v == 0.5));
+        core.apply(Command::Attach {
+            loads: 1,
+            track: with_music,
+        });
+        assert!(left(&mut core, 256, 256).iter().all(|&v| v == 0.5));
+    }
+
+    #[test]
+    fn music_attached_with_a_pause_after_a_silent_run_stays_silent() {
+        let with_music = with_aux(constant(0.5, 48_000), None, 0.0, SlotMix::default());
+        let muted = Arc::new(LoadedTrack {
+            id: "a".into(),
+            media: None,
+            frames: 48_000,
+            pre_roll: 0,
+            rate: FrameRate::F30,
+            offset_frames: 0,
+            aux: [None, None],
+            mix: [SlotMix::default(); 3],
+        });
+        let mut core = core();
+        load(&mut core, &muted);
+        core.apply(Command::RunOn { seq: 2 });
+        left(&mut core, 1_024, 256);
+        core.apply(Command::Pause { seq: 3 });
+        core.apply(Command::Attach {
+            loads: 1,
+            track: with_music,
+        });
+        let heard = left(&mut core, 512, 256);
+        assert!(heard.iter().all(|&v| v == 0.0), "{:?}", &heard[..16]);
     }
 
     #[test]
