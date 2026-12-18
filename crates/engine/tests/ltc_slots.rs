@@ -882,7 +882,8 @@ fn output_delay_ms(engine: &Engine) -> u32 {
 
 #[test]
 fn slot_2_with_music_plays_the_music_heard_on_slot_1_at_the_same_time() {
-    // A slot 1 fake held back for 100 ms puts slot 2 thousands of samples off it.
+    // A slot 1 fake stalled 100 ms shifts slot 2 by thousands of samples, 30 ms does not: the
+    // fake's fault, and only while recording.
     on_time(|fake| {
         set_latency(fake, "music", 10);
         set_latency(fake, "ltc a", 25);
@@ -893,6 +894,7 @@ fn slot_2_with_music_plays_the_music_heard_on_slot_1_at_the_same_time() {
         wait_until("play", || engine.state().status == Status::Playing);
         sleep(Duration::from_secs(3));
         record(fake, &["music", "ltc a"]);
+        fake.worst_late_ns.store(0, Ordering::SeqCst);
         let from = now_ns(started);
         sleep(Duration::from_secs(3));
         let worst = worst_offset(fake, "music", "ltc a");
