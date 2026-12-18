@@ -130,6 +130,12 @@ the timecode the file carries (look at it on a receiver or in the editor that ma
 - [ ] **Off means off.** Turn **Send Art-Net timecode** off and watch the network with a
   packet capture tool (for example Wireshark, filter `udp.port == 6454`) while playing.
   Expected: no packet on UDP port 6454 leaves the machine.
+- [ ] **A loop with small buffers on macOS.** On a Mac, set the interface to its smallest
+  buffer (128 frames or less), set a loop of a few seconds and let it go round ten times with
+  Art-Net received. The automated test of this is not checked on the macOS build machines,
+  whose timers wake late.
+  Expected: at each jump back to A, the console's timecode jumps when the music does, within
+  a frame.
 
 ## Long run
 
@@ -276,6 +282,11 @@ where they say so.
   hour with music playing.
   Expected: the music plays within a frame of the sender; the jumps Cuebo makes to catch up
   with the sender are counted, and there is none while the two are within 2 frames.
+- [ ] **Chase on a Mac's own audio.** On a Mac, play to its built-in output in Chase, start
+  the sender, and take Art-Net out to a console. The automated tests of this run on a
+  simulated device, not on the audio of the macOS build machines.
+  Expected: the music starts within about a quarter of a second of *Locked* and stays within
+  a frame of the sender; the console shows the sender's timecode within a frame.
 - [ ] **Chase on a track whose file is gone.** With LTC in and **Chase** on, select a track
   whose audio file has been renamed or deleted, and start the sender. Then point the track
   at the right file again (**Locate File…**).
@@ -369,24 +380,35 @@ second computer or a phone that can send OSC for the commands.
 
 ## Losing the device
 
-- [ ] **Unplug in the middle of a show, on each system.** Plan 22 part 2 (running on
-  while slot 1 is lost) is not in 0.1.0. On Linux (ALSA), Windows and macOS, use a USB
-  audio device as slot 1, with LTC on a second device (slot 2) and MTC and Art-Net
-  received. While playing, unplug the USB device, wait 10 seconds, and plug it back in.
-  Expected: playback stops where it was, with the LTC of slot 2, MTC and Art-Net; slot 1
-  says *Not connected · waiting for name* and the bottom bar *Audio device disconnected:
-  press Play once it is back*, in red, also in Show Mode; Cuebo does not switch to another
-  device. With **System default** on slot 1 instead, the bar says *Audio device
-  disconnected: paused*. After the plug-back the device is opened by itself, without
-  pressing anything, and both lines go away; Play then plays on from where it stopped. Write
-  down, for each system, how long Cuebo took to see the device gone (at once, or after the
-  2 s watchdog), what MTC and Art-Net did in that time, and whether the device has the same
-  name after the plug-back.
-- [ ] **Run on while unplugged** (plan 22 T2, not yet in the code). As above.
-  Expected: the playhead does not stop; the LTC of slot 2, MTC and Art-Net run on without a
-  jump, and the cues send their OSC; the bar says *Audio device disconnected: music is
-  silent, timecode runs on*. After the plug-back the music comes back by itself at the place
-  the playhead has reached, with no click. <!-- KH22 -->
+- [ ] **Unplug in the middle of a show, on each system.** On Linux (ALSA), Windows and
+  macOS, use a USB audio device as slot 1, with LTC on a second device (slot 2), MTC and
+  Art-Net received, an A–B loop on, and cues that send OSC. While playing, unplug the USB
+  device, wait 10 seconds, and plug it back in. Do it again with **System default** on slot 1.
+  Expected: the playhead does not stop, and the loop still goes round. The LTC of slot 2,
+  MTC and Art-Net run on without a jump (the LTC may drop one frame at the unplug and one at
+  the plug-back, no more), and the cues send their OSC. Slot 1 says *Not
+  connected · waiting for name* (on **System default**, *No audio device · Cuebo opens one
+  when it is plugged in*, or *Could not open the device · Cuebo tries again every second*)
+  and the bottom bar *Audio device disconnected: music is silent, timecode runs on*, in red,
+  also in Show Mode and on **System default**; Cuebo does not switch to another device.
+  After the plug-back the device is opened by itself, without pressing anything, the music
+  comes back at the place the playhead has reached with no click, and both lines go away.
+  Write down, for each system, how long Cuebo took to see the device gone (at once, or after
+  the 2 s watchdog), whether the playhead, MTC or Art-Net stood still in that time, and
+  whether the device has the same name after the plug-back.
+- [ ] **A cue chosen while the device stands.** On a system where Cuebo took the 2 s
+  watchdog to see the device gone, unplug it again while playing and, before the bar
+  changes, press **Go to Cue** for a cue further on.
+  Expected: once the bar changes, the playhead and the timecode are at that cue plus the
+  time since you pressed, not later by the time the device stood still.
+- [ ] **Music on slot 2 across a loss of slot 1.** With **Play music** on slot 2, unplug the
+  device of slot 1 while playing and plug it back in.
+  Expected: the music of slot 2 goes silent with slot 1, its LTC runs on; after the
+  plug-back the music of slot 2 comes in about a second after that of slot 1, or at the next
+  stop.
+- [ ] **Choose another device while playing.** While playing, choose another **Output
+  device** for slot 1 in Settings.
+  Expected: playback stops, as before; Play goes on from there on the new device.
 - [ ] **Unplug while stopped.** Unplug the USB device while stopped, plug it back in, then
   press Play.
   Expected: the device is opened by itself before Play; the music plays from where it was.
@@ -402,21 +424,21 @@ second computer or a phone that can send OSC for the commands.
   stays not connected. Cuebo never takes an interface that another slot is using.
 - [ ] **Twins on slot 1 and slot 2.** Put two identical USB interfaces on slot 1 and slot 2,
   play, and unplug the interface of slot 1; then plug it back in.
-  Expected: playback stops; slot 1 stays not connected while it is out, and slot 2 is not
-  touched: it keeps its device and its channels. After the plug-back slot 1 takes its own
-  interface back.
+  Expected: playback runs on; slot 1 stays not connected while it is out, and slot 2 is not
+  touched: it keeps its device, its channels and its LTC. After the plug-back slot 1 takes
+  its own interface back, and the music comes back where the playhead is.
 - [ ] **Windows: System default, then plug headphones in.** Choose **System default** for
   slot 1, play, and plug headphones in (or switch an HDMI screen on) so that Windows changes
   its default device. Do the same on macOS and Linux.
-  Expected: Cuebo opens the new default device at once; playback stops there, and Play
-  plays on from that place on the new device. Write down how long the change takes on each
-  system.
+  Expected: Cuebo opens the new default device at once, and playback does not stop: the
+  music goes on from the place the playhead has reached, on the new device. Write down how
+  long the music is silent on each system.
 - [ ] **Another sample rate while playing.** Change the device's sample rate in the Sound
   control panel (Windows) or Audio MIDI Setup (macOS) while playing, on slot 1 and then on
   the device of slot 2.
-  Expected: on slot 1, Cuebo opens the device again at once at the new rate; playback stops
-  there, and Play plays on at the right place. On slot 2 the music goes on and the LTC goes
-  on after a short gap. Write down what is heard.
+  Expected: on slot 1, Cuebo opens the device again at once at the new rate; playback does
+  not stop, and the music comes back at the right place. On slot 2 the music goes on and the
+  LTC goes on after a short gap. Write down what is heard.
 - [ ] **An Aggregate Device that loses a member (macOS).** Unplug one interface of an
   Aggregate Device used as slot 1.
   Expected: write down what Cuebo shows and whether the device is opened again after the
@@ -427,9 +449,9 @@ second computer or a phone that can send OSC for the commands.
 - [ ] **Start without the device.** Quit Cuebo, unplug the device of slot 1, start Cuebo,
   press Play, then plug the device in, then press Pause.
   Expected: slot 1 says *Not connected · waiting for name*; Play runs by the silent clock,
-  and the bar says *Audio device disconnected: music is silent, timecode runs on*. The
-  device is not opened while it plays; at Pause it is opened by itself and the lines go
-  away.
+  and the bar says *Audio device disconnected: music is silent, timecode runs on*. Once
+  plugged in, the device is opened by itself while it plays, the music comes in at the place
+  the playhead has reached, and the lines go away.
 - [ ] **Unplug the LTC input.** With timecode in from a named LTC input device (not
   **System default**), unplug it and plug it back in.
   Expected: the line under **Input device** says *name will not open* while it is out;
@@ -447,16 +469,15 @@ second computer or a phone that can send OSC for the commands.
   *(not connected)*.
 - [ ] **Unplug in Chase.** In Chase with the sender running, unplug the device of slot 1 and
   plug it back in; then stop the sender and start it again.
-  Expected: Cuebo keeps following the sender, in silence after the unplug; the device is not
-  opened while the chase plays, and is opened when the chase starts to play again. With
-  plan 22 T2 the music comes back by itself at the right place without stopping the sender
-  (not yet in the code). <!-- KH22 -->
-- [ ] **Plug back in at 44.1 kHz with a long track** (plan 22 T2, not yet in the code). Set
-  the USB device to 44.1 kHz and load a track longer than 30 minutes. Unplug it while
-  playing, plug it back in.
+  Expected: Cuebo keeps following the sender, in silence after the unplug. After the
+  plug-back the music comes back by itself at the right place without stopping the sender,
+  and Cuebo stays locked, with at most one jump. Stopping and starting the sender works as
+  before.
+- [ ] **Plug back in at 44.1 kHz with a long track.** Set the USB device to 44.1 kHz and
+  load a track longer than 30 minutes. Unplug it while playing, plug it back in.
   Write down how long it takes before the music is heard again. Expected: the playhead runs
   on all the while, and the music comes back at the right place once the track is ready
-  again. <!-- KH22 -->
+  again.
 - [ ] **No device.** Disable or unplug every output device, keep **System default** for slot
   1, and start Cuebo; then plug a device in.
   Expected: the bottom bar says *No audio device: playing silently*, and slot 1 *No audio
@@ -483,13 +504,19 @@ Use two real interfaces; a third one that records two channels is best for the m
   LTC edge with what the setting *Slot 2 delay (ms)* needs to cancel it.
   Expected: write down, for each system, how far the reported latency is from the real one.
   Decide the default of *Slot 2 delay (ms)* and *Slot 3 delay (ms)* from it.
+- [ ] **One dropout of the music device on macOS.** On a Mac, with the music on slot 1 and
+  LTC on slot 2, cause a single dropout on slot 1 while playing (open a heavy app), and keep
+  measuring as above. The automated test of this is not checked on the macOS build machines.
+  Expected: after the dropout the LTC edge is where it was against the music; Cuebo does not
+  delay the music further for one dropout.
 - [ ] **Unplug the LTC device while playing, then plug it back in.**
   Expected: the music keeps playing; the bottom bar says *LTC device disconnected*, also in
   Show Mode; after the plug-back the LTC goes on at the right frame without pressing Play.
 - [ ] **Unplug the music device while playing, then plug it back in.**
-  Expected: playback stops, and the LTC of slots 2 and 3 stops with it; Cuebo does not
-  switch to another device; at the plug-back the device is opened by itself, and Play plays
-  on with the LTC of slots 2 and 3 at the right frame.
+  Expected: the playhead runs on, and so does the LTC of slots 2 and 3; Cuebo does not
+  switch to another device; at the plug-back the device is opened by itself, the music comes
+  in at the place the playhead has reached, and the LTC of slots 2 and 3 stays at the right
+  frame.
 - [ ] **Two devices of the same model.** Use two identical USB interfaces.
   Expected: they have distinct names in the list and each keeps its own channels.
 - [ ] **Each system.** Repeat the checks above on Windows (WASAPI), on macOS, and on Linux with
@@ -801,6 +828,28 @@ Only on macOS.
   Expected: **Tools › Enable Note Overlay** and **Tools › Media Line-Up** are ticked exactly
   while each is on, whichever way it changed, and the overlay is ticked again after the
   restart. With Settings open nothing changes, and neither tick moves.
+- [ ] **Undo, redo and select all, away from a text field.** Move a cue, press Cmd+Z, then
+  Cmd+Shift+Z, then Cmd+A.
+  Expected: the cue goes back, then forward again, then every cue is selected; no beep. If
+  the text undo of **Edit › Undo** or **Edit › Select All** runs instead, the menu takes
+  these keys before the page, and those items have to be sent to the page.
+- [ ] **The same keys in a text field.** In a track name and in an OSC cell, type a few
+  words, then press Cmd+Z, Cmd+Shift+Z and Cmd+A.
+  Expected: the typing is undone and done again, and all the text of the field is selected;
+  the cues do not change.
+- [ ] **Copy, cut and paste cues.** With no text selected, select two cues and open the
+  **Edit** menu; then press Cmd+C, select another track and press Cmd+V; then Cmd+X on a cue.
+  Lock the cue's type and open **Edit** again. Do it again in a text field, with some of its
+  text selected.
+  Expected: **Copy** is on while cues are selected, **Cut** while one of them is not locked,
+  and **Paste** while a track is selected. The cues are copied, pasted at the playhead of the
+  other track, and cut. In the field the text is copied, cut and pasted, not the cues.
+- [ ] **Cmd+Option+L and Cmd+Option+P,** away from a text field and while typing in a cell.
+  Expected: **Label cues when they are created** and **Pause while labelling** turn on and off
+  once per press; the Finder does not open the Downloads folder.
+- [ ] **Cmd+Option+← and Cmd+Option+→** with cues selected, then in a text field.
+  Expected: away from a field the cues move by the large step; in a field the cues do not
+  move.
 
 ## Keyboard only
 

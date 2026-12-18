@@ -484,6 +484,7 @@ test("every new command is called with the argument names the shell expects", ()
   const sent = calls();
   const taken = commands();
   expect(sent.get("transport_set_next")).toEqual(["endAction", "next"]);
+  expect(sent.get("transport_load")).toEqual(["endAction", "next", "seq", "track"]);
   expect([...sent.keys()].sort()).toEqual([...taken.keys()].sort());
   for (const [name, keys] of sent) {
     expect({ name, keys }).toEqual({ name, keys: taken.get(name) });
@@ -622,7 +623,12 @@ test("sends each transport command with its seq", () => {
   const audio = audioPort();
   vi.mocked(invoke).mockClear().mockResolvedValue(null);
   audio.load(1, engineTrack);
-  expect(invoke).toHaveBeenLastCalledWith("transport_load", { seq: 1, track: engineTrack });
+  expect(invoke).toHaveBeenLastCalledWith("transport_load", {
+    seq: 1,
+    track: engineTrack,
+    next: null,
+    endAction: null,
+  });
   audio.seek(2, 480);
   expect(invoke).toHaveBeenLastCalledWith("transport_seek", { seq: 2, positionSamples: 480 });
   audio.play(3);
@@ -632,8 +638,22 @@ test("sends each transport command with its seq", () => {
   audio.setReturnToStart(5, true);
   expect(invoke).toHaveBeenLastCalledWith("transport_return_to_start", { seq: 5, enabled: true });
   audio.load(6, null);
-  expect(invoke).toHaveBeenLastCalledWith("transport_load", { seq: 6, track: null });
-  expect(invoke).toHaveBeenCalledTimes(6);
+  expect(invoke).toHaveBeenLastCalledWith("transport_load", {
+    seq: 6,
+    track: null,
+    next: null,
+    endAction: null,
+  });
+  // The next track rides with the load, in the keys transport_set_next takes.
+  const next = { ...engineTrack, id: "b" };
+  audio.load(7, engineTrack, { next, endAction: "playNext" });
+  expect(invoke).toHaveBeenLastCalledWith("transport_load", {
+    seq: 7,
+    track: engineTrack,
+    next,
+    endAction: "playNext",
+  });
+  expect(invoke).toHaveBeenCalledTimes(7);
 });
 
 test("the slot mix goes to the shell, and a refusal reaches the caller", async () => {

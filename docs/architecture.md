@@ -100,6 +100,11 @@ position comes from the audio device's own clock; while the engine chases incomi
 timecode its state says `driver: "chase"`. `createMockTransport`, used when there is no
 engine (a plain browser), is a playhead advanced by the page's clock, in silence.
 
+The engine transport loads a track with the shell command `transport_load`, which carries
+the next track and the end action too, as the flat keys `next` and `endAction`. An end
+action of Stop, or either key missing, means no next track. `transport_set_next` is still
+sent when the next track or the end action changes without a new load.
+
 ## The project in memory
 
 `app/src/document/` holds the open project as one immutable value, `ProjectDocument`
@@ -263,7 +268,9 @@ the engine keeps every track in memory.
   done. `TransportState.play_pending` (`playPending` in the shell) says so, the page shows
   it as *starting*, so Pause stays on and cancels it; a Play or Go sent while a track is
   prepared is held the same way. The progress of the next track is reported too, and the bar
-  shows it before the change.
+  shows it before the change. A next track that comes with the load is wanted before the
+  loader thread starts, so the first trim of the loaded track already keeps its cache; the
+  current track is still decoded first.
 - **Background builds**: when the next track's build is left (that track or another is
   loaded), it is kept as the one background build (`keep_background`; a new one cancels the
   old). A load, or a next track, with the same file at the same rate takes it back
@@ -397,8 +404,6 @@ thread that takes a callback silent for 2 s (`DEVICE_SILENCE`) for a lost device
   (reading the configuration, building the stream) runs only when there is a device to open.
   A name matches exactly first; failing that, the same name without the suffix that
   `unique_names` adds to equal names, when only one device has it and no other slot uses it.
-  A device found for slot 1 but kept until the transport stops counts as in use too, so a
-  twin waiting on slot 2 cannot take it.
 - For System default with no device, the thread reports `Kind::DefaultOutput`: on Windows
   and macOS when `default_output_device()` gives a device (which opens nothing), on Linux,
   where ALSA always has a `default`, when the list of output names changes.
@@ -407,23 +412,37 @@ thread that takes a callback silent for 2 s (`DEVICE_SILENCE`) for a lost device
   `NoDevice` (System default and no output device listed). Which of the first three is
   decided with `DeviceNames::outputs()`, not `list()`. The control thread no longer lists
   the devices on a beat: `list()` is for Settings and for an open the user asked for.
-- Slot 1 lost (`device_gone`) still goes the old way: `reopen(None)` halts the transport where
-  it was and moves to the silent clock. When the device is found while stopped, it is opened
-  at that position, paused. Found while playing on the silent clock, or while Chase drives,
-  it is held (`held_found`) until the transport stops; a chase about to play opens it
-  first, through `reopen_chosen`.
+- Slot 1 lost (`device_gone`) while stopped goes the old way: `reopen(None)` halts the
+  transport where it was and moves to the silent clock. When the device is found while
+  stopped, it is opened at that position, Stopped. Lost while playing or chasing, it runs on,
+  as below.
 - `StreamInvalidated` on slot 1 (a new system default on Windows, a new sample rate) opens
-  the chosen device again at once, without waiting for the watch, also on System default; it
-  halts the transport as `reopen` does. Invalidated again within `WATCH_EVERY`, it is taken
+  the chosen device again at once, without waiting for the watch, also on System default.
+  Stopped, it halts the transport as `reopen` does; playing, it runs on as below. Invalidated
+  again within `WATCH_EVERY`, it is taken
   as lost instead, so it is opened at most about once a second. Slots 2 and 3 do the same in
   `ltc_tick`, and `open_ltc` opens by name without listing the devices: "no output device is
   named" makes the slot `Lost`, any other error `Failed`.
-- With plan 22 T2 (not yet in the code), slot 1 lost while playing will not stop the
-  transport: the position is taken from the time map at that moment, already carried on by
-  the smoother over the system clock, and the engine goes on at that position on the silent
-  clock, playing. When the device is back, its stream is opened first, the position of the
-  silent clock is read just after, and the track is installed there with Play and a fade-in
-  of 5 ms, so that the time it took to open does not shift it. <!-- KH22 -->
+- Slot 1 lost while playing or chasing does not stop the transport. `run_on_silent` builds
+  the silent clock with the delay D already applied, seeks it to where the old path is heard
+  at that moment (its smoother, clamped in the A–B loop), and sends `RunOn`. A Load with
+  Play (a GO) or a Seek sent while the device stood still is run from where it asked, not
+  from the old path; a Load alone is not run on, and a Pause is kept. The LTC slots on other
+  devices are not opened again: each gets `LtcCommand::Clock` with the new map, then a new
+  feed, and MTC, Art-Net and OSC a new feed, once the new core has applied its place
+  (`clock_after`); an LTC slot keeps the old line while the time it renders for is still
+  before the new core's first playing block. The music slots get a new follower and join
+  again. When the device is back, it is
+  attached in two phases. Its stream is opened into `Control.incoming` (`attaching()`) while
+  the old clock still drives every output; at the first tick it reports a latency, or after
+  200 ms (`ATTACH_WAIT`) with none, it is installed at the place the old clock reaches when
+  its first block is heard (from the new core's timestamps), or, while Chase drives, at the
+  place the incoming timecode gives for that moment (`chased_from`), with Play, and the
+  music comes in by `Attach` with the 5 ms ramp. A stream lost, invalidated or with no
+  callback in those 200 ms is let go: slot 1 is lost again and looked for again.
+  Until the new core has applied that Seek and Play, `playing()` and `quiet()` keep the
+  state it is meant to have, so no D is planned and no second Play goes out. A device chosen
+  by hand while playing still halts.
 - The settings are never written because of a lost device: the chosen name and its routing
   stay, and the routing is sent again when the name matches. The shell writes one line to
   its log (`log::line`: standard error and `cuebo.log`) for each change of state of slot 1 or of an LTC slot, from the pure

@@ -34,7 +34,7 @@ pub trait EngineControl: Send + Sync {
     fn set_levels(&self, levels: Levels);
     fn set_mtc(&self, config: MtcConfig);
     fn set_artnet(&self, config: ArtnetConfig);
-    fn load(&self, seq: u64, track: Option<TrackSpec>);
+    fn load(&self, seq: u64, track: Option<TrackSpec>, next: Option<(TrackSpec, EndAction)>);
     fn play(&self, seq: u64);
     fn pause(&self, seq: u64);
     fn seek(&self, seq: u64, position_samples: i64);
@@ -82,8 +82,8 @@ impl EngineControl for Engine {
     fn set_artnet(&self, config: ArtnetConfig) {
         Engine::set_artnet(self, config)
     }
-    fn load(&self, seq: u64, track: Option<TrackSpec>) {
-        Engine::load(self, seq, track)
+    fn load(&self, seq: u64, track: Option<TrackSpec>, next: Option<(TrackSpec, EndAction)>) {
+        Engine::load_with_next(self, seq, track, next)
     }
     fn play(&self, seq: u64) {
         Engine::play(self, seq)
@@ -1877,13 +1877,31 @@ pub fn engine_levels(host: State<'_, AudioHost>, levels: EngineLevels) {
 }
 
 #[tauri::command]
-pub fn transport_load(host: State<'_, AudioHost>, seq: u64, track: Option<EngineTrack>) {
-    load(&host, seq, track);
+pub fn transport_load(
+    host: State<'_, AudioHost>,
+    seq: u64,
+    track: Option<EngineTrack>,
+    next: Option<EngineTrack>,
+    end_action: Option<EndActionPayload>,
+) {
+    load(&host, seq, track, next, end_action);
 }
 
-pub fn load(host: &AudioHost, seq: u64, track: Option<EngineTrack>) {
+pub fn load(
+    host: &AudioHost,
+    seq: u64,
+    track: Option<EngineTrack>,
+    next: Option<EngineTrack>,
+    end_action: Option<EndActionPayload>,
+) {
     host.remember_playing(track.as_ref());
-    with_engine(host, |engine| engine.load(seq, track.and_then(track_spec)));
+    host.remember_playing(next.as_ref());
+    let next = next
+        .zip(end_action)
+        .and_then(|(next, end)| Some((track_spec(next)?, end.into())));
+    with_engine(host, |engine| {
+        engine.load(seq, track.and_then(track_spec), next)
+    });
 }
 
 #[tauri::command]
@@ -1929,6 +1947,8 @@ mod tests {
     use serde_json::{json, Value};
     use settings::ChannelSource as Route;
 
+    type Load = (u64, Option<TrackSpec>, Option<(TrackSpec, EndAction)>);
+
     #[derive(Default)]
     struct Fake {
         calls: Mutex<Vec<String>>,
@@ -1936,6 +1956,7 @@ mod tests {
         routings: Mutex<Vec<Vec<cuebo_engine::ChannelSource>>>,
         artnet: Mutex<Vec<ArtnetConfig>>,
         nexts: Mutex<Vec<(Option<TrackSpec>, EndAction)>>,
+        loads: Mutex<Vec<Load>>,
         osc: Mutex<Vec<(bool, bool, Vec<OscDestination>)>>,
         osc_events: Mutex<Vec<(String, Vec<OscEvent>)>>,
         /// Each with how many `set_osc` came before it.
@@ -2018,7 +2039,9 @@ mod tests {
             self.call("set_artnet");
             lock(&self.artnet).push(config);
         }
-        fn load(&self, _: u64, _: Option<TrackSpec>) {}
+        fn load(&self, seq: u64, track: Option<TrackSpec>, next: Option<(TrackSpec, EndAction)>) {
+            lock(&self.loads).push((seq, track, next));
+        }
         fn play(&self, _: u64) {}
         fn pause(&self, _: u64) {}
         fn seek(&self, _: u64, _: i64) {}
@@ -3245,6 +3268,49 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_load_carries_its_next_track_to_the_engine() {
+        let (host, fake) = host();
+        let next = EngineTrack {
+            id: "b".into(),
+            ..track("30", Some("/music/b.wav"))
+        };
+        load(
+            &host,
+            1,
+            Some(track("30", Some("/music/a.wav"))),
+            Some(next.clone()),
+            Some(EndActionPayload::Advance),
+        );
+        load(
+            &host,
+            2,
+            Some(track("30", Some("/music/a.wav"))),
+            None,
+            None,
+        );
+        // A next track with no end action is none.
+        load(
+            &host,
+            3,
+            Some(track("30", Some("/music/a.wav"))),
+            Some(next.clone()),
+            None,
+        );
+        assert_eq!(
+            lock(&fake.loads).clone(),
+            vec![
+                (
+                    1,
+                    track_spec(track("30", Some("/music/a.wav"))),
+                    Some((track_spec(next).unwrap(), EndAction::Advance)),
+                ),
+                (2, track_spec(track("30", Some("/music/a.wav"))), None),
+                (3, track_spec(track("30", Some("/music/a.wav"))), None),
+            ]
+        );
+    }
+
     fn device(name: &str, channels: u16) -> OpenDevice {
         OpenDevice {
             name: name.into(),
@@ -4248,13 +4314,30 @@ mod tests {
             id: id.into(),
             ..track("25", None)
         };
-        load(&host, 1, Some(at("playing")));
+        load(&host, 1, Some(at("playing")), None, None);
         set_next(&host, Some(at("next")), EndActionPayload::PlayNext);
         set_tracks(&host, vec![at("other")]);
         host.set_loop(Some(request("playing", 1.0, 2.0))).unwrap();
         host.set_loop(Some(request("next", 1.0, 2.0))).unwrap();
         host.set_loop(Some(request("other", 1.0, 2.0))).unwrap();
         assert_eq!(lock(&fake.loops).len(), 3);
+    }
+
+    #[test]
+    fn the_next_track_a_load_carries_takes_a_loop() {
+        let (host, _) = host();
+        let at = |id: &str| EngineTrack {
+            id: id.into(),
+            ..track("30", Some("/music/x.wav"))
+        };
+        load(
+            &host,
+            1,
+            Some(at("playing")),
+            Some(at("next")),
+            Some(EndActionPayload::PlayNext),
+        );
+        host.set_loop(Some(request("next", 1.0, 2.0))).unwrap();
     }
 
     #[test]
@@ -4265,7 +4348,7 @@ mod tests {
             ..track("23.976", None)
         };
         set_tracks(&host, vec![odd.clone()]);
-        load(&host, 1, Some(odd.clone()));
+        load(&host, 1, Some(odd.clone()), None, None);
         set_next(&host, Some(odd), EndActionPayload::Stop);
         assert!(host.set_loop(Some(request("odd", 1.0, 2.0))).is_err());
         assert!(lock(&fake.loops).is_empty());
@@ -4274,7 +4357,7 @@ mod tests {
     #[test]
     fn a_relinked_track_is_read_at_its_new_rate() {
         let (host, fake) = host();
-        load(&host, 1, Some(track("25", None)));
+        load(&host, 1, Some(track("25", None)), None, None);
         load(
             &host,
             2,
@@ -4283,6 +4366,8 @@ mod tests {
                 frames: 480_000,
                 ..track("25", None)
             }),
+            None,
+            None,
         );
         host.set_loop(Some(request("t1", 1.0, 2.0))).unwrap();
         assert_eq!(

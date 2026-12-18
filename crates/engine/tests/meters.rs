@@ -11,8 +11,8 @@ use cuebo_engine::outputs::{Devices, Health, Meter, Opened, Renderer};
 use cuebo_engine::StreamConfig;
 use cuebo_engine::{
     ltc_out, Anchor, ChannelSource, Command, Core, DeviceInfo, Engine, LoadedTrack, Loader,
-    LtcCommand, LtcFeed, LtcRenderer, LtcSlot, LtcTrack, Media, MediaInfo, Music, OpenDevice,
-    Problem, SlotLevels, Status, TimeMap, TrackSpec, MAX_CHANNELS,
+    LtcCommand, LtcFeed, LtcRenderer, LtcSlot, LtcSlotState, LtcTrack, Media, MediaInfo, Music,
+    OpenDevice, Problem, SlotLevels, Status, TimeMap, TrackSpec, MAX_CHANNELS,
 };
 use timecode::ltc::{dbfs_to_amplitude, DEFAULT_LTC_LEVEL_DBFS};
 use timecode::FrameRate;
@@ -229,6 +229,10 @@ impl Fake {
                 health.lose("unplugged".into());
             }
         }
+    }
+
+    fn plug_in(&self, name: &'static str, channels: usize) {
+        self.devices.lock().unwrap().push((name, channels));
     }
 
     fn channels(&self, name: &str) -> Result<usize, Problem> {
@@ -483,4 +487,34 @@ fn a_slot_on_the_music_device_reads_what_slot_1_reads() {
         shape(levels) == vec![(1, false, 2), (3, false, 8)]
     });
     assert_eq!(levels[1].peaks, vec![0.0; 8]);
+}
+
+#[test]
+fn a_slot_on_the_device_slot_1_comes_back_on() {
+    let fake = Fake::new(vec![("eight", 8)]);
+    let engine = Engine::start_with_devices(
+        loader(),
+        fake.clone(),
+        StreamConfig::in_memory_only(),
+        |_| {},
+    );
+    engine.set_device(Some("eight"));
+    engine.set_ltc_slots(vec![None, ltc_slot("eight", 8)]);
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_for("the music on both", &engine, |levels| {
+        shape(levels) == vec![(1, true, 8), (3, true, 8)] && levels[0].peaks[0] > 0.0
+    });
+    fake.unplug("eight");
+    wait_for("the silent clock", &engine, |levels| {
+        shape(levels) == vec![(1, false, 2), (3, false, 8)]
+    });
+    fake.plug_in("eight", 8);
+    let levels = wait_for("the music on both again", &engine, |levels| {
+        shape(levels) == vec![(1, true, 8), (3, true, 8)] && levels[0].peaks[0] > 0.0
+    });
+    assert_eq!(levels[1].peaks, levels[0].peaks);
+    assert_eq!(engine.state().status, Status::Playing);
+    let slot = &engine.status().ltc_slots[1];
+    assert_eq!(slot.state, LtcSlotState::SameAsMusic);
 }

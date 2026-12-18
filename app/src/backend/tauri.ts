@@ -195,7 +195,13 @@ const engine: AudioPort = {
   status: () => ask<EngineStatus>("engine_status"),
   onStatus: (handler) => subscribe("engine://status", handler),
   onTransport: (handler) => subscribe("transport://state", handler),
-  load: (seq, track) => send("transport_load", { seq, track }),
+  load: (seq, track, next) =>
+    send("transport_load", {
+      seq,
+      track,
+      next: next?.next ?? null,
+      endAction: next?.endAction ?? null,
+    }),
   play: (seq) => send("transport_play", { seq }),
   pause: (seq) => send("transport_pause", { seq }),
   seek: (seq, positionSamples) => send("transport_seek", { seq, positionSamples }),

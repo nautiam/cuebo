@@ -417,7 +417,7 @@ test("the engine's own problems are still told beside the timecode in ones", asy
   );
   act(() => backend.audio.setTimecodeIn({ problem: "portInUse" }));
   expect(screen.getByTestId("transport-notice").textContent).toBe(
-    "Audio device disconnected: paused",
+    "Audio device disconnected: press Play once it is back",
   );
   expect(screen.getByTestId("timecode-in-notice").textContent).toBe("Port 6454 is in use");
 });

@@ -24,6 +24,7 @@ import { runAction } from "../shortcuts/actions";
 import { setShowMode, useShowMode } from "../show/showMode";
 import { formatDuration } from "../timecode/labels";
 import { nearestFrameSample } from "../timecode/timecode";
+import { deviceGoneKey } from "../transport/deviceGone";
 import { useEngineStatus } from "../transport/engineStatus";
 import { useSelectedTrackTiming, useTransportState } from "../transport/hooks";
 import { loopPlays, useLoops } from "../transport/loop";
@@ -208,7 +209,7 @@ export function TransportBar() {
       ) : null}
       <Levels />
       <MusicMeter />
-      <EngineNotice engine={engine} playing={playing} />
+      <EngineNotice engine={engine} status={status} />
       <BesideNotice engine={engine} field="mediaProblem" />
       <BesideNotice engine={engine} field="cacheProblem" />
       {preparing ? (
@@ -299,18 +300,28 @@ function UnderrunNotice() {
 const NOTICES = {
   noDevice: "transport.noDevice",
   deviceOpen: "transport.deviceOpen",
+  // Unused (deviceGoneKey words it); kept so NOTICES[code] covers every code.
   deviceLost: "transport.deviceLost",
   media: "transport.media",
   cache: "transport.cache",
 } as const;
 
-function EngineNotice({ engine, playing }: { engine: TransportState["engine"]; playing: boolean }) {
+function EngineNotice({
+  engine,
+  status,
+}: {
+  engine: TransportState["engine"];
+  status: TransportState["status"];
+}) {
   const { t } = useTranslation();
   const problem = useEngineStatus((state) => state.status?.problem ?? null);
   const waiting = useEngineStatus((state) => state.status?.musicSlot?.state === "notConnected");
+  // Slot 1's state may be Failed or NoDevice rather than waiting (a dead device still listed,
+  // System default): the device is gone all the same.
+  const gone = waiting || problem?.code === "deviceLost";
   let key: string | null = null;
   if (engine === "mock") key = "transport.noEngine";
-  else if (waiting) key = playing ? "transport.deviceGonePlaying" : "transport.deviceGoneStopped";
+  else if (gone) key = deviceGoneKey(status);
   // Neither is about the device: told even while one is open.
   else if (problem?.code === "media" || problem?.code === "cache") key = NOTICES[problem.code];
   // No device and no problem is the engine still opening one (at start-up, or between losing a
@@ -319,7 +330,7 @@ function EngineNotice({ engine, playing }: { engine: TransportState["engine"]; p
   if (!key) return null;
   // Said on the bar, not only in the tooltip: the operator needs the remedy at once.
   const text = key === NOTICES.media && problem ? mediaProblemText(problem, t) : t(key);
-  const alert = engine !== "mock" && waiting;
+  const alert = engine !== "mock" && gone;
   return (
     <span
       className={alert ? "transport-notice transport-notice-alert" : "transport-notice"}

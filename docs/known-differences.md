@@ -12,10 +12,10 @@ If one of these gets in your way during a show, open an issue: an assumed defaul
 - A right-click outside a text field opens no browser menu, and the reload keys (F5, Ctrl/Cmd+R) do nothing, so a page reload cannot drop an unsaved project.
 - A track can be renamed in place by double-clicking its name.
 - Settings has a Language section (English, Tiếng Việt) and a default pre-roll for new tracks.
-- On Windows and Linux, Cmd shortcuts use Ctrl, Option uses Alt, and Ctrl+Y also redoes.
-- While you type in a text field, undo, redo, select all, cut, copy, paste and Cmd/Ctrl + arrow belong to the text, not to the project or the playhead.
+- On Windows and Linux, Cmd shortcuts use Ctrl, Option uses Alt, Cmd+Option uses Ctrl+Shift, and Ctrl+Y also redoes.
+- While you type in a text field, undo, redo, select all, cut, copy, paste, Cmd/Ctrl + arrow and Ctrl+Shift + arrow (Cmd+Option + arrow on a Mac) belong to the text, not to the project or the playhead.
 - Copied cues are also put on the clipboard as tab-separated text (Track, Time, Cue, Type, Label, Fade, Note), so they paste into a spreadsheet.
-- Mod+Alt+L and Mod+Alt+P say in a message which way they turned their setting.
+- Ctrl+Shift+L and Ctrl+Shift+P (Cmd+Option+L and Cmd+Option+P on a Mac) say in a message which way they turned their setting.
 - Shortcuts rest while a dialog is open.
 - Show Mode, a switch that locks everything that changes the project, is Cuebo's own addition: CuePoints' public documentation has no such mode. It is off at every start, so it does not get in the way of anyone who does not use it.
 - No import by OCR.
@@ -84,7 +84,7 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Number of a new cue | empty |
 | TIME in the cue list | typed as shown, with the track's offset; a follow-on cue's time cannot be typed |
 | Order of the cue list | always by time |
-| Key for each cue action | ↑ ↓ previous and next cue, `S` snap to playhead, `L` label, `F` fade, Delete and Backspace delete, Mod+A select all, Mod+G Go to Cue, Mod+T breakdown, Mod+Alt+L and Mod+Alt+P the two label settings, Alt + the playhead step keys move cues |
+| Key for each cue action | ↑ ↓ previous and next cue, `S` snap to playhead, `L` label, `F` fade, Delete and Backspace delete, Mod+A select all, Mod+G Go to Cue, Mod+T breakdown, Ctrl+Shift+L and Ctrl+Shift+P (Cmd+Option on a Mac) the two label settings, Alt + the playhead step keys move cues, Ctrl+Shift (Cmd+Option on a Mac) by the large step |
 | Holding a key down | repeats the playhead and cue steps and ↑ ↓; drops, deletes and toggles happen once |
 | Cue `L` and `F` work on | the one selected cue, otherwise the cue at or before the playhead |
 | `F` while the FADE column is hidden | does nothing |
@@ -116,16 +116,16 @@ CuePoints' documentation does not state these; Cuebo uses the values below.
 | Backup: a failure | one message at the top, shown again only after a backup worked in between |
 | Backup: opening one | an unsaved copy named after its project, not in the recent list; Save asks where to save; it is not backed up again until you change it |
 | Shortcuts: what can be reassigned | the playback and cue group (29 keys, some with no key at first); the shortcuts with Ctrl or Cmd, Delete and Backspace are fixed, except Media Line-Up, which takes Ctrl or Cmd with a letter |
-| Shortcuts: the two move keys | their Shift, Ctrl or Cmd, and Alt variants follow the key; they take a letter or a named key only (no digit, no punctuation, no Shift), and a key that would make a fixed shortcut (`S`, `Z`, `C`, `X`, `V`, `A`, …) is refused |
+| Shortcuts: the two move keys | their Shift, Ctrl or Cmd, Alt, Alt+Shift and Ctrl+Shift (Cmd+Option on a Mac) variants follow the key; they take a letter or a named key only (no digit, no punctuation, no Shift), and a key that would make a fixed shortcut (`S`, `Z`, `C`, `X`, `V`, `A`, …, and `I` on Windows and Linux, as Ctrl+Shift+I imports cues) is refused |
 | Shortcuts: a key another slot has | taken from that slot, which is left with no key; a key that is a variant of a move key is refused, both ways round |
 | Shortcuts: a settings file with a clash | a key written in the file beats a stock key; between two written keys the earlier slot in the list keeps it; an unusable value is ignored and the stock key stays |
 | Shortcuts: Restore Defaults | puts back every key and the three step sizes, without asking |
 | Waveform share of the height | 60 % at first, from 30 % to 80 %; ↑ and ↓ on the focused edge change it by 5 % |
 | Audio device | the system's default output, opened at the device's default sample rate with the most channels it offers there |
 | Channels of a device with no saved routing | one channel: Track Audio Mono; two or more: channel 1 Track Audio Left, channel 2 Track Audio Right, the rest Mute |
-| The device of slot 1 lost while playing | playback stops where it was, with the timecode, and the bottom bar says *Audio device disconnected: press Play once it is back* (*Audio device disconnected: paused* on System default); Cuebo opens the device by itself when it is plugged in again, at the place it stopped, and does not play on: press Play. CuePoints shows *Not connected*, keeps the routing and goes on when the device is back, but does not say what its transport does meanwhile. Later (not yet in the code) the playhead will run on by the computer's clock, with MTC, Art-Net and the LTC of the other slots, the cues and OSC, only the music and any LTC on the lost device silent, and the music will come back at the right place with a fade-in of 5 ms <!-- KH22 --> |
+| The device of slot 1 lost while playing | the playhead runs on by the computer's clock, with MTC, Art-Net, the LTC of the other slots, the cues and OSC; only the music and any LTC on the lost device are silent, and the bottom bar says *Audio device disconnected: music is silent, timecode runs on*. Cuebo opens the device by itself when it is plugged in again, and the music comes back at the place the playhead has reached, with a fade-in of 5 ms. CuePoints shows *Not connected*, keeps the routing and goes on when the device is back, but does not say what its transport does meanwhile |
 | Finding a lost device again | once a second, on a thread of its own, only while a slot is missing its device, reading names only; the exact name first, then the same name without the suffix that tells two equal devices apart when there is just one such device and no other slot uses it or is kept waiting for it; with two, the slot stays not connected. A device listed that will not open is tried once a second |
-| System default when the system's default changes | Cuebo opens the new default at once, on every system, without waiting for the next look; playback stops then, and Play goes on. A device reset again within a second is taken as lost, so it is opened at most about once a second. Later (not yet in the code) the show will not stop <!-- KH22 --> |
+| System default when the system's default changes | Cuebo opens the new default at once, on every system, without waiting for the next look; while playing the show does not stop: the music goes on, on the new device, at the place the playhead has reached. A device reset again within a second is taken as lost, so it is opened at most about once a second |
 | Music volume | 0 dB, from -60 dB to 0 dB; at -60 dB the music is off |
 | LTC level | -18 dBFS, from -40 to 0 |
 | Level meters | peak, from -60 to 0 dBFS with marks at -18, -6 and 0; the peak mark held 1.5 s; the bar and the mark fall 20 dB a second; the clip light at 0 dBFS stays until clicked |
@@ -302,6 +302,5 @@ chose.
 - With Cuebo's data folder on a FAT32 drive, a cache over 4 GiB (about 3.1 hours at 48 kHz) cannot be written, and the bottom bar says *The cache's disk cannot hold a file this large (FAT32)*; pointing at it gives *the cache file is too large for the disk it is on*.
 - No timecode that runs on through all the tracks without jumping: at each change it goes to the next track's offset.
 - The shortcut that opens Settings on Audio Output (Mod+Shift+,) cannot be reassigned, like the other shortcuts with Ctrl or Cmd.
-- A device of slot 1 found again while Cuebo plays in silence (Play pressed with the device missing) or while Chase drives the transport is used only after the transport stops: after Pause or Stop, or in Chase when the chase next starts to play. Meanwhile Cuebo keeps it for slot 1, so no other slot takes it.
 - The LTC input of timecode in is looked for again only when its device was lost while it ran. It is not looked for when the device was already missing when Cuebo started or when the Timecode settings were last changed, nor when the **Input device** is **System default**. Plug the device in, then set **Source** to **Off** and back to **LTC audio input**, or choose the device again.
 - On Linux, with slot 1 on **System default**: a default device that goes and is listed again within about a second, before Cuebo has looked at the list, can leave slot 1 at *Could not open the device · Cuebo tries again every second* (or at *No audio device · Cuebo opens one when it is plugged in*), since the list then never changes. Press Play, which tries the device once more, or choose another **Output device** and then **System default** again.

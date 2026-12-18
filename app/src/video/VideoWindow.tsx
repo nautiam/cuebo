@@ -4,6 +4,7 @@ import type { Cue, CueType, EngineTransportState, Language } from "../backend/po
 import { countdown } from "../cues/countdown";
 import { formatCountdown } from "../document/cueQueries";
 import { initI18n } from "../i18n";
+import { comboOf } from "../shortcuts/keymap";
 import { formatTimecode, frameAtSample, timecodeFromFrameNumber } from "../timecode/timecode";
 import type { VideoClockInput } from "./clock";
 import { NotesOverlay } from "./NotesOverlay";
@@ -132,7 +133,8 @@ export function VideoWindow({ source }: { source: VideoWindowSource | null }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
-      if (event.key === "f" || event.key === "F") toggle();
+      const combo = comboOf(event, false);
+      if (combo === "F" || combo === "Shift+F") toggle();
       else if (event.key === "Escape") toggle(false);
     };
     const onDoubleClick = () => toggle();

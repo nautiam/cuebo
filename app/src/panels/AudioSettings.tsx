@@ -19,6 +19,7 @@ import { MeterStrip } from "../meters/MeterStrip";
 import { useServices } from "../services";
 import { updateSection, useSettings } from "../settings/store";
 import { askBeforeLtcChange, askBeforeSlotMusicChange, type SlotChange } from "../show/showMode";
+import { useDeviceGoneKey } from "../transport/deviceGone";
 import { useEngineStatus } from "../transport/engineStatus";
 import { useTransportState } from "../transport/hooks";
 import { resetLiveVolume } from "../transport/volume";
@@ -32,6 +33,7 @@ const SOURCES: ChannelSource[] = ["mute", "left", "right", "mono", "ltc"];
 const PROBLEMS = {
   noDevice: "transport.noDevice",
   deviceOpen: "transport.deviceOpen",
+  // Unused (deviceGoneKey words it); kept so PROBLEMS[code] covers every code.
   deviceLost: "transport.deviceLost",
   media: "transport.media",
   cache: "transport.cache",
@@ -97,6 +99,7 @@ export function AudioSettings() {
   const { audio } = backend;
   const output = useSettings((state) => state.settings.audioOutput);
   const status = useEngineStatus((state) => state.status);
+  const goneKey = useDeviceGoneKey();
   const [devices, setDevices] = useState<AudioDevice[]>([]);
 
   const refresh = useCallback(async () => {
@@ -157,8 +160,9 @@ export function AudioSettings() {
       }),
     };
   } else if (status) {
+    const code = status.problem?.code ?? "noDevice";
     line = {
-      text: t(PROBLEMS[status.problem?.code ?? "noDevice"]),
+      text: t(code === "deviceLost" ? goneKey : PROBLEMS[code]),
       title: status.problem?.message,
     };
   }

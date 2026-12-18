@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   assignKey,
   captureKey,
@@ -41,6 +41,80 @@ const press = (
   Object.defineProperty(event, "target", { value: target });
   return matchAction(event, keymap, isMac);
 };
+
+/** The two modules as a page on `platform` loads them: the keys they hold are read at load. */
+async function loadedOn(platform: string) {
+  vi.resetModules();
+  const named = vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+  try {
+    return { ...(await import("./bindings")), ...(await import("./keymap")) };
+  } finally {
+    named.mockRestore();
+  }
+}
+
+const SKIP_KEYS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ", "Home", "End", "PageUp", "ArrowLeft"];
+
+test("Windows and Linux have the same keys, fixed ones and the variants of a skip key too", async () => {
+  const windows = await loadedOn("Win32");
+  const linux = await loadedOn("Linux x86_64");
+  expect(linux.effectiveKeymap({})).toEqual(windows.effectiveKeymap({}));
+  expect(linux.DEFAULT_SLOT_KEYS).toEqual(windows.DEFAULT_SLOT_KEYS);
+  for (const key of SKIP_KEYS) {
+    const bindings = { skipBack: key };
+    expect(linux.effectiveKeymap(bindings), key).toEqual(windows.effectiveKeymap(bindings));
+    expect(linux.checkAssign({}, "skipBack", key), key).toEqual(
+      windows.checkAssign({}, "skipBack", key),
+    );
+  }
+});
+
+test("a skip key's big cue move is Ctrl+Shift on Windows and Linux and Cmd+Option on macOS", async () => {
+  for (const [platform, combo] of [
+    ["Win32", "Mod+Shift+J"],
+    ["Linux x86_64", "Mod+Shift+J"],
+    ["MacIntel", "Mod+Alt+J"],
+  ] as const) {
+    const loaded = await loadedOn(platform);
+    const map = loaded.effectiveKeymap({ skipBack: "J" });
+    expect(map.nudgeCuesBackLarge, platform).toEqual([combo]);
+    expect(loaded.effectiveKeymap({}).nudgeCuesBackLarge, platform).toEqual([
+      combo.replace("J", "ArrowLeft"),
+    ]);
+    expect(loaded.effectiveKeymap({}).toggleLabelOnCreate, platform).toEqual([
+      combo.replace("J", "L"),
+    ]);
+  }
+});
+
+test("a skip key whose Ctrl+Shift variant is a fixed key is refused off macOS only", async () => {
+  // Ctrl+Shift+I imports cues; on macOS the variant is Cmd+Option+I, which is free.
+  const windows = await loadedOn("Win32");
+  expect(windows.checkAssign({}, "skipBack", "I")).toMatchObject({
+    ok: false,
+    reason: "fixed",
+    combo: "Mod+Shift+I",
+    action: "importCues",
+  });
+  expect(windows.effectiveKeymap({ skipBack: "I" }).nudgeBackSmall).toEqual(["ArrowLeft"]);
+  const mac = await loadedOn("MacIntel");
+  expect(mac.checkAssign({}, "skipBack", "I")).toMatchObject({ ok: true });
+});
+
+test.each([
+  ["Win32", "L", "Mod+Shift+L", "toggleLabelOnCreate"],
+  ["Win32", "P", "Mod+Shift+P", "togglePauseWhileLabelling"],
+  ["MacIntel", "L", "Mod+Alt+L", "toggleLabelOnCreate"],
+  ["MacIntel", "P", "Mod+Alt+P", "togglePauseWhileLabelling"],
+])("on %s a skip key %s is refused, as %s is %s", async (platform, key, combo, action) => {
+  const { checkAssign } = await loadedOn(platform);
+  expect(checkAssign({}, "skipForward", key)).toMatchObject({
+    ok: false,
+    reason: "fixed",
+    combo,
+    action,
+  });
+});
 
 test("with no bindings the keymap is the default one", () => {
   expect(effectiveKeymap({})).toEqual(DEFAULT_KEYMAP);
@@ -107,16 +181,16 @@ test("every slot's default key is the one the default keymap holds", () => {
   for (const slot of SLOTS) expect(slotKey({}, slot)).toBe(DEFAULT_SLOT_KEYS[slot]);
 });
 
-test("a rebound skip key carries its Shift, Mod and Alt variants", () => {
+test("a rebound skip key carries its Shift, Mod, Alt and Mod+Shift variants", () => {
   const map = effectiveKeymap({ skipBack: "J", skipForward: "K" });
   expect(map.nudgeBackSmall).toEqual(["J"]);
   expect(map.nudgeBackMedium).toEqual(["Shift+J"]);
   expect(map.nudgeBackLarge).toEqual(["Mod+J"]);
   expect(map.nudgeCuesBackSmall).toEqual(["Alt+J"]);
   expect(map.nudgeCuesBackMedium).toEqual(["Alt+Shift+J"]);
-  expect(map.nudgeCuesBackLarge).toEqual(["Mod+Alt+J"]);
+  expect(map.nudgeCuesBackLarge).toEqual(["Mod+Shift+J"]);
   expect(map.nudgeForwardMedium).toEqual(["Shift+K"]);
-  expect(map.nudgeCuesForwardLarge).toEqual(["Mod+Alt+K"]);
+  expect(map.nudgeCuesForwardLarge).toEqual(["Mod+Shift+K"]);
   // Nothing else changes.
   expect(map.save).toEqual(DEFAULT_KEYMAP.save);
   expect(map.undo).toEqual(DEFAULT_KEYMAP.undo);
@@ -251,7 +325,7 @@ test("a skip key that would make a fixed shortcut is refused: S, Z and the rest"
   ] as const) {
     expect(checkAssign({}, "skipBack", key)).toMatchObject({ ok: false, reason: "fixed", action });
   }
-  // Mod+Alt+L and Mod+Alt+P are the two label settings.
+  // Mod+Shift+L and Mod+Shift+P are the two label settings.
   expect(checkAssign({}, "skipBack", "L")).toMatchObject({ ok: false, reason: "fixed" });
   expect(checkAssign({}, "skipBack", "P")).toMatchObject({ ok: false, reason: "fixed" });
   // Home, End and J are free.
@@ -347,8 +421,9 @@ test("a Mod variant of a rebound skip key is left to the text in a field", () =>
   input.remove();
 });
 
-test("on a Mac the Option variant of a rebound key still matches when Option changes the character", () => {
-  const map = effectiveKeymap({ skipBack: "J", skipForward: "K" });
+test("on a Mac the Option variant of a rebound key still matches when Option changes the character", async () => {
+  const mac = await loadedOn("MacIntel");
+  const map = mac.effectiveKeymap({ skipBack: "J", skipForward: "K" });
   // Option+J types the delta sign; the key's place says it is J.
   const event = keydown("∆", { alt: true, code: "KeyJ" });
   expect(matchAction(event, map, true)).toBe("nudgeCuesBackSmall");
@@ -357,7 +432,7 @@ test("on a Mac the Option variant of a rebound key still matches when Option cha
   const shifted = keydown("Ï", { alt: true, shift: true, code: "KeyJ" });
   expect(matchAction(shifted, map, true)).toBe("nudgeCuesBackMedium");
   // A named key is read through Option as well.
-  const named = effectiveKeymap({ skipForward: "Home" });
+  const named = mac.effectiveKeymap({ skipForward: "Home" });
   expect(matchAction(keydown("Home", { alt: true, code: "Home" }), named, true)).toBe(
     "nudgeCuesForwardSmall",
   );
@@ -371,4 +446,13 @@ test("the key a slot holds, as a person reads it", () => {
   expect(keyLabel("Shift+J")).toBe("Shift+J");
   expect(keyLabel("Space")).toBe("Space");
   expect(keyLabel("J")).toBe("J");
+});
+
+test("a key pressed on a non-Latin layout is kept as the Latin letter where it sits", () => {
+  expect(captureKey(keydown("д", { code: "KeyL" }))).toBe("L");
+  expect(captureKey(keydown("Д", { code: "KeyL", shift: true }))).toBe("Shift+L");
+  expect(captureKey(keydown("л", { code: "KeyK", ctrl: true }), "toggleLineUp")).toBe("Mod+K");
+  expect(captureKey(keydown("a", { code: "KeyQ" }))).toBe("A");
+  expect(captureKey(keydown("б", { code: "Comma" }))).toBe(",");
+  expect(captureKey(keydown("Б", { code: "Comma", shift: true }))).toBe("<");
 });

@@ -549,7 +549,7 @@
     },
     "steps": {
       "title": "Step sizes",
-      "hint": "The move keys step the playhead by the small step. With Shift they take the medium step, with Ctrl or Cmd the large one, and with Alt the selected cues move too.",
+      "hint": "The move keys step the playhead by the small step. With Shift they take the medium step, with Ctrl or Cmd the large one. With Alt the selected cues move too, Alt+Shift taking the medium step and Ctrl+Shift (Cmd+Option on a Mac) the large one.",
       "small": "Small step",
       "medium": "Medium step (with Shift)",
       "large": "Large step (with Ctrl or Cmd)",
@@ -569,7 +569,7 @@
     "noKeyNow": "{{slot}} has no key now.",
     "fixedRefused": "{{combo}} is already {{action}}, so {{key}} cannot be used for {{slot}}.",
     "variantRefused": "{{combo}} is already used by {{other}}, so {{key}} cannot be used for {{slot}}.",
-    "moveKeysOnly": "{{slot}} takes a letter or a named key such as Home, with no Shift, digit or punctuation: the same key with Shift, Ctrl or Cmd, and Alt gives its bigger steps."
+    "moveKeysOnly": "{{slot}} takes a letter or a named key such as Home, with no Shift, digit or punctuation: the same key with Shift, Ctrl or Cmd, Alt, Alt+Shift and Ctrl+Shift (Cmd+Option on a Mac) gives its other steps."
   },
   "nextCue": {
     "label": "Next cue",
@@ -697,7 +697,7 @@
     "slotEnabledBody": "The music is playing, and Show Mode is on. A slot turned off stops its music and LTC at once; a slot turned on plays its LTC at once and its music after about a second at the earliest.",
     "slotDeviceBody": "The music is playing, and Show Mode is on. The old device stops its music and LTC at once; on the new one the music comes in after about a second at the earliest.",
     "slotDeviceOffBody": "The music is playing, and Show Mode is on. The old device stops its music and LTC at once.",
-    "slotDeviceOnBody": "The music is playing, and Show Mode is on. On the new device the music comes in after about a second at the earliest.",
+    "slotDeviceOnBody": "The music is playing, and Show Mode is on. Any LTC the slot played on its old device stops at once; on the new one the music comes in after about a second at the earliest.",
     "slotChannelBody": "The music is playing, and Show Mode is on. Music taken off its last channel fades out at once; any other change of a channel is heard at once, and music on a device that had no music channel comes in after about a second at the earliest.",
     "slotDelayBody": "The music is playing, and Show Mode is on. The music and the LTC on this device jump to the new delay at once.",
     "cancel": "Cancel",

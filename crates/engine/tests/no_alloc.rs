@@ -289,6 +289,68 @@ fn the_ltc_of_another_device_does_not_allocate() {
 }
 
 #[test]
+fn a_new_clock_on_the_ltc_device_frees_nothing_on_its_callback() {
+    let old = Arc::new(TimeMap::default());
+    let (mut control, mut renderer) = ltc_out(old.clone(), 44_100, 2);
+    let mut routes = [ChannelSource::Mute; MAX_CHANNELS];
+    routes[1] = ChannelSource::Ltc;
+    let feed = LtcFeed {
+        engine_rate: 48_000,
+        track: Some(LtcTrack {
+            rate: FrameRate::F25,
+            origin: 90_000,
+            end: 48_000 * 60,
+        }),
+        loads: 1,
+        next: None,
+    };
+    let new = Arc::new(TimeMap::default());
+    let mut out = vec![0.0; 441 * 2];
+    let mut sounded = 0;
+    // Made before counting: the engine builds them on its own thread.
+    let mut clock = Some(LtcCommand::Clock(new.clone()));
+    let before = heap_calls();
+    for n in 0..1_000i64 {
+        match n {
+            0 => assert!(control.send(LtcCommand::Routing(routes))),
+            1 => assert!(control.send(LtcCommand::Feed(feed))),
+            500 => {
+                assert!(control.send(clock.take().unwrap()));
+                assert!(control.send(LtcCommand::Feed(LtcFeed {
+                    engine_rate: 44_100,
+                    ..feed
+                })));
+            }
+            _ => {}
+        }
+        let at = n as u64 * 10_000_000;
+        let (map, position) = if n < 500 {
+            (&old, n * 480)
+        } else {
+            (&new, 44_100 * 5 + (n - 500) * 441)
+        };
+        map.publish(Anchor {
+            position,
+            at_nanos: at + 12_000_000,
+            playing: true,
+            generation: 1,
+            loads: 1,
+        });
+        renderer.render(&mut out, at + 27_000_000);
+        if n > 600 {
+            sounded += out.iter().filter(|&&v| v != 0.0).count();
+        }
+    }
+    assert_eq!(heap_calls() - before, 0);
+    assert!(sounded > 0, "silent on the new clock");
+    assert_eq!(
+        Arc::strong_count(&old),
+        1,
+        "the old map still held by the callback"
+    );
+}
+
+#[test]
 fn the_ltc_of_another_device_follows_jumps_without_allocating() {
     let map = Arc::new(TimeMap::default());
     let (mut control, mut renderer) = ltc_out(map.clone(), 44_100, 2);

@@ -561,8 +561,9 @@ slot 1's, and routes the music to at least one channel; on slot 1's device, slot
 music. A change asks the music question when the slot plays music before it or after it.
 Otherwise turning **Play music** on or off asks nothing, and any other change asks the LTC
 question. A new device the slot plays no music on, or no device, is told only as the music
-stopping; a device given to a slot that played no music is told only as the music coming in.
-Changing slot 1 pauses playback, as before.
+stopping; a device given to a slot that played no music is told as the music coming in, and
+as any LTC the slot played on its old device stopping.
+Changing slot 1 while playing stops playback, as before.
 
 **Measuring the delay**
 
@@ -586,25 +587,38 @@ Changing slot 1 pauses playback, as before.
 *Not tried on real hardware yet.*
 
 A USB interface whose cable is pulled, or that loses power, goes away from the system.
-Cuebo stops playback when the device of slot 1 goes, and takes the device back by itself as
-soon as it returns.
+When the device of slot 1 goes while playing, the show goes on without its sound, and Cuebo
+takes the device back by itself as soon as it returns.
 
-- **Slot 1 lost while playing:** playback stops where it was, as with Pause, and the
-  timecode (LTC, MTC, Art-Net) stops with it. Under **Output device**, slot 1 says *Not
-  connected · waiting for name*, and the bottom bar turns red with *Audio device
-  disconnected: press Play once it is back*, also in Show Mode. A device that stops
-  answering but is still listed says *Could not open the device · Cuebo tries again every
-  second* instead, and the bar says *Audio device disconnected: paused*; so does the bar
-  when slot 1 is on **System default**. Pointing at either line gives the reason.
-- **Slot 1 back:** plug the same device in again and Cuebo opens it by itself, with no button
-  to press, at the place where the playhead stopped. It does not play on by itself: press
-  Play, as the bar says.
-- **Later, slot 1 lost while playing will not stop the show** (not yet in the code): the
-  playhead will run on by the computer's own clock, and so will the timecode (LTC on the
-  slots that are still there, MTC, Art-Net), the cues and their OSC messages; only the music
-  of slot 1 will be silent, and the bar will say *Audio device disconnected: music is silent,
-  timecode runs on*. Plugged in again, the music will come back at the place the playhead
-  has reached, with a fade-in of 5 ms so that it does not click. <!-- KH22 -->
+- **Slot 1 lost while playing:** the show does not stop. The playhead runs on by the
+  computer's own clock, and so do the timecode (MTC, Art-Net, and the LTC of slots 2 and 3
+  on devices of their own, which are not opened again), the cues, their OSC messages and the
+  A–B loop. The delay that every output waits for slots 2 and 3 stays as it was. Only what
+  played on the lost device is silent: the music of slot 1 and any LTC on its channels. The
+  music of slots 2 and 3 goes silent too, since it follows slot 1. Under **Output device**,
+  slot 1 says *Not connected · waiting for name*, or *Could not open the device · Cuebo tries
+  again every second* when the device is still listed but has stopped answering. On
+  **System default** it says *No audio device · Cuebo opens one when it is plugged in* once
+  no output device is left. Pointing at the line gives the reason. The bottom bar turns red
+  with *Audio device disconnected: music is silent, timecode runs on*, also in Show Mode and
+  on **System default**.
+- **A device that stops answering:** it is taken as lost after 2 seconds, and the playhead
+  does not stand still meanwhile. A move of the playhead (a seek, **Go to Cue**) or a track
+  played at once in those seconds starts from the place you chose, as if the sound had been
+  heard: the new track from its start, the jump at the time you picked, without the time the
+  device stood still. A track only loaded, not played, waits at its start, and a pause made
+  then stays where it was made.
+- **Slot 1 back while playing:** plug the same device in again and Cuebo opens it by itself,
+  with no button to press. The music comes back at the place the playhead has reached, with
+  a fade-in of 5 ms so that it does not click, and the line on the bar goes. The LTC on its
+  channels goes on at the right frame. The music of slots 2 and 3 comes in about a second
+  later, or at the next stop if a slot cannot keep up by then.
+- **Slot 1 lost or back while stopped:** nothing plays, so nothing runs on. Lost, the bar
+  says *Audio device disconnected: press Play once it is back*; Play still moves the
+  playhead and the timecode, in silence. Back, Cuebo opens the device where the playhead
+  stands.
+- **Choosing another Output device while playing:** playback still stops, as before. Press
+  Play to go on.
 - **Slot 2 or 3 lost:** the music of slot 1 goes on, and so do the other timecode outputs.
   The lost slot stops at once: its LTC, and its music if **Play music** is on. The bottom bar
   turns red, also in Show Mode, with *LTC device disconnected*, or with *Slot 2 device
@@ -642,8 +656,8 @@ soon as it returns.
   in, slot 1 says *Not connected · waiting for name*, and Play still moves the playhead and
   the timecode, in silence; the bar then says *Audio device disconnected: music is silent,
   timecode runs on* while playing, and *Audio device disconnected: press Play once it is
-  back* while stopped. Plug the device in and Cuebo opens it, at once when stopped. While
-  it plays in silence Cuebo keeps the device it found and opens it when you stop.
+  back* while stopped. Plug the device in and Cuebo opens it at once, also while playing:
+  the music comes in at the place the playhead has reached.
 - **Starting Cuebo with no device at all, on System default:** slot 1 says *No audio device ·
   Cuebo opens one when it is plugged in*, and the bar says *No audio device: playing
   silently*. Plug a device in and Cuebo opens the system's default: on Windows and macOS
@@ -660,11 +674,12 @@ soon as it returns.
   another **Output device** and then **System default** again.
 - **System default:** with **System default** chosen for slot 1, a change of the system's
   default device (headphones plugged in, an HDMI screen switched on) makes Cuebo open the new
-  default at once, without waiting for the next look. Playback stops at that moment, as
-  when a device is lost: press Play to go on. A device whose sample rate is changed while
-  it is in use is opened again at once in the same way, on slot 1 or on slot 2 or 3 (there
-  the music goes on). A device that is reset again within the second is taken as lost and
-  looked for, so Cuebo opens it at most about once a second.
+  default at once, without waiting for the next look. While playing, the show does not
+  stop: the playhead and the timecode run on, and the music comes in on the new device at
+  the place the playhead has reached. A device whose sample rate is changed while it is in
+  use is opened again at once in the same way, on slot 1 or on slot 2 or 3 (there the music
+  goes on). A device that is reset again within the second is taken as lost and looked
+  for, so Cuebo opens it at most about once a second.
 - **Apart from that, Cuebo never switches to another device on its own,** and never changes
   the settings because a device went away: the chosen device and the channels set for it are
   kept.
@@ -927,10 +942,10 @@ no gap.
 - **Pause:** LTC goes silent; MTC and Art-Net send the position once more and then stop.
 - **Moving the playhead:** LTC starts again on the next frame edge; MTC sends a full-frame
   message with the new position.
-- **The audio device of slot 1 is unplugged while playing:** playback stops, with the
-  timecode, and the bottom bar says *Audio device disconnected: press Play once it is back*
-  (*Audio device disconnected: paused* on **System default**).
-  Plug it back in and Cuebo opens it by itself; press Play to go on (see
+- **The audio device of slot 1 is unplugged while playing:** the timecode runs on with the
+  playhead, by the computer's clock, and the bottom bar says *Audio device disconnected:
+  music is silent, timecode runs on*. Plug it back in and Cuebo opens it by itself; the
+  music comes back where the playhead is (see
   [When an audio device goes away](#when-an-audio-device-goes-away)).
 - **The audio device cannot be opened:** the bar says *Cannot open the audio device:
   playing silently*, slot 1 says *Could not open the device · Cuebo tries again every
@@ -1868,7 +1883,7 @@ more columns in the cue list:
 - **S** moves the selected cues so the first of them sits on the playhead; the others keep
   their distance from it.
 - **Alt+← and Alt+→** move the selected cues and the playhead together by one frame; add
-  Shift for ten frames, or Mod for five seconds.
+  Shift for ten frames. **Ctrl+Shift+← and →** (Cmd+Option on a Mac) move them five seconds.
 - **L** and **F** open the label or the fade of the cue: the selected one when exactly one
   is selected, otherwise the one at or before the playhead.
 - **Mod+X, Mod+C and Mod+V** cut, copy and paste the selected cues; the Edit menu does the
@@ -1884,10 +1899,10 @@ more columns in the cue list:
   that cue on the selected track.
 
 To type a cue's label as soon as you drop it, turn on **Label cues when they are created**
-with Mod+Alt+L. Enter keeps the label; Escape keeps the cue without one. To stop the music
-while you type in any cell of the list, turn on **Pause while labelling** with Mod+Alt+P;
-playback goes on when the cell closes, and a click on Play then leaves it playing. Cuebo
-says which way each one is now.
+with Ctrl+Shift+L (Cmd+Option+L on a Mac). Enter keeps the label; Escape keeps the cue
+without one. To stop the music while you type in any cell of the list, turn on **Pause while
+labelling** with Ctrl+Shift+P (Cmd+Option+P on a Mac); playback goes on when the cell closes,
+and a click on Play then leaves it playing. Cuebo says which way each one is now.
 
 ### Importing cues
 
@@ -2119,7 +2134,8 @@ The gear button at the left of the bottom bar (or Ctrl/Cmd+,) opens Settings.
 
 - **Cues:**
   - **Label cues when they are created** and **While labelling** (**Keep playing** or
-    **Pause**): the same two settings as Mod+Alt+L and Mod+Alt+P.
+    **Pause**): the same two settings as Ctrl+Shift+L and Ctrl+Shift+P
+    (Cmd+Option+L and Cmd+Option+P on a Mac).
   - **Default fade (seconds)**: the fade a new cue gets, from 0 to 3600 seconds; leave it
     empty for none. It is saved when you press Enter or leave the field; a value Cuebo
     refuses goes back to the saved one.
@@ -2160,48 +2176,57 @@ Settings are saved as you change them and apply to every project.
 
 ## Keyboard shortcuts
 
-*Mod* is Cmd on a Mac and Ctrl on Windows and Linux.
+*Mod* is Cmd on a Mac and Ctrl on Windows and Linux. Windows and Linux have the same keys; the
+table gives each key there and on a Mac.
+
+On a keyboard of another script, such as Russian, Greek or Hebrew, most keys that type a letter
+or digit of that script, punctuation keys included, work as the character in the same place on
+a US keyboard: on a Russian keyboard Ctrl+ы saves and Ctrl+б opens Settings (Ctrl+, on a US
+keyboard), and a key pressed in **Settings > Shortcuts** is kept as that US character. A Latin
+layout such as French AZERTY or Dvorak keeps the letter printed on the key.
 
 These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which can be changed.
 
-| Key | Action |
-|---|---|
-| Space | Play or pause |
-| ← / → | Move the playhead one frame (in the cue list: the next cell instead) |
-| Shift+← / Shift+→ | Move the playhead ten frames |
-| Mod+← / Mod+→ | Move the playhead five seconds |
-| `,` | Go to the start of the track |
-| `.` | Go to the end of the track |
-| `[` / `]` | Set the start (A) / the end (B) of the A–B loop at the playhead |
-| `\` | A–B loop, on or off |
-| `<` / `>` | Previous / next track |
-| `R` | Return to start on stop, on or off |
-| Mod+N | New track |
-| Mod+E | Edit the selected track |
-| Mod+O | Open a project |
-| Mod+S | Save |
-| Mod+Shift+S | Save as |
-| Mod+, | Settings |
-| Mod+Shift+, | Settings, on Audio Output |
-| Mod+Z | Undo |
-| Mod+Shift+Z | Redo (also Ctrl+Y on Windows and Linux) |
-| 1 … 9, 0 | Drop a cue of the first ten shown types at the playhead |
-| ↑ / ↓ | Go to the previous / next cue and select it (in the cue list: select only, the playhead stays) |
-| `S` | Bring the selected cues to the playhead, keeping their spacing |
-| `L` / `F` | Type the label / fade of the selected cue, or of the cue at the playhead |
-| Delete or Backspace | Delete the selected cues |
-| Mod+A | Select every cue in the list |
-| Alt+← / Alt+→ (with Shift or Mod for bigger steps) | Move the selected cues and the playhead together |
-| Mod+X / Mod+C / Mod+V | Cut / copy / paste cues |
-| Mod+G | Go to Cue |
-| Mod+Shift+I | Import cues from a CSV or TAB file |
-| Mod+Shift+E | Export cues (CSV, TAB, Reaper or MagicQ) |
-| Mod+T | Timeline Breakdown, on or off |
-| | Show Mode, on or off (no key at first; [give it one](#changing-keys)) |
-| | The video window, open or close (no key at first; [give it one](#changing-keys)) |
-| Mod+L | [Media Line-Up](#media-line-up), on or off |
-| Mod+Alt+L | Label cues when they are created, on or off |
-| Mod+Alt+P | Pause while typing in a cue, on or off |
+| Windows and Linux | macOS | Action |
+|---|---|---|
+| Space | Space | Play or pause |
+| ← / → | ← / → | Move the playhead one frame (in the cue list: the next cell instead) |
+| Shift+← / Shift+→ | Shift+← / Shift+→ | Move the playhead ten frames |
+| Ctrl+← / Ctrl+→ | Cmd+← / Cmd+→ | Move the playhead five seconds |
+| `,` | `,` | Go to the start of the track |
+| `.` | `.` | Go to the end of the track |
+| `[` / `]` | `[` / `]` | Set the start (A) / the end (B) of the A–B loop at the playhead |
+| `\` | `\` | A–B loop, on or off |
+| `<` / `>` | `<` / `>` | Previous / next track |
+| `R` | `R` | Return to start on stop, on or off |
+| Ctrl+N | Cmd+N | New track |
+| Ctrl+E | Cmd+E | Edit the selected track |
+| Ctrl+O | Cmd+O | Open a project |
+| Ctrl+S | Cmd+S | Save |
+| Ctrl+Shift+S | Cmd+Shift+S | Save as |
+| Ctrl+, | Cmd+, | Settings |
+| Ctrl+Shift+, | Cmd+Shift+, | Settings, on Audio Output |
+| Ctrl+Z | Cmd+Z | Undo |
+| Ctrl+Shift+Z or Ctrl+Y | Cmd+Shift+Z | Redo |
+| 1 … 9, 0 | 1 … 9, 0 | Drop a cue of the first ten shown types at the playhead |
+| ↑ / ↓ | ↑ / ↓ | Go to the previous / next cue and select it (in the cue list: select only, the playhead stays) |
+| `S` | `S` | Bring the selected cues to the playhead, keeping their spacing |
+| `L` / `F` | `L` / `F` | Type the label / fade of the selected cue, or of the cue at the playhead |
+| Delete or Backspace | Delete or Backspace | Delete the selected cues |
+| Ctrl+A | Cmd+A | Select every cue in the list |
+| Alt+← / Alt+→ | Option+← / Option+→ | Move the selected cues and the playhead together one frame |
+| Alt+Shift+← / Alt+Shift+→ | Option+Shift+← / Option+Shift+→ | Move the selected cues and the playhead together ten frames |
+| Ctrl+Shift+← / Ctrl+Shift+→ | Cmd+Option+← / Cmd+Option+→ | Move the selected cues and the playhead together five seconds |
+| Ctrl+X / Ctrl+C / Ctrl+V | Cmd+X / Cmd+C / Cmd+V | Cut / copy / paste cues |
+| Ctrl+G | Cmd+G | Go to Cue |
+| Ctrl+Shift+I | Cmd+Shift+I | Import cues from a CSV or TAB file |
+| Ctrl+Shift+E | Cmd+Shift+E | Export cues (CSV, TAB, Reaper or MagicQ) |
+| Ctrl+T | Cmd+T | Timeline Breakdown, on or off |
+| | | Show Mode, on or off (no key at first; [give it one](#changing-keys)) |
+| | | The video window, open or close (no key at first; [give it one](#changing-keys)) |
+| Ctrl+L | Cmd+L | [Media Line-Up](#media-line-up), on or off |
+| Ctrl+Shift+L | Cmd+Option+L | Label cues when they are created, on or off |
+| Ctrl+Shift+P | Cmd+Option+P | Pause while typing in a cue, on or off |
 
 Things to know:
 
@@ -2221,7 +2246,8 @@ Things to know:
 - In Settings, the list of sections is one stop for Tab: ↑, ↓, Home and End change section.
 - After a project opens, or a new one starts, the keyboard is on **New Track**.
 - While you type in a text field, plain keys, Delete and Alt+arrow type, and undo, redo,
-  Mod+A, cut, copy, paste and Mod+arrow belong to the text.
+  Mod+A, cut, copy, paste, Mod+arrow and Ctrl+Shift+arrow (Cmd+Option+arrow on a Mac)
+  belong to the text.
 - F5 and Ctrl/Cmd+R do nothing, and right-click shows a menu only in text fields. Both
   would otherwise reload the window and drop an unsaved project.
 
@@ -2241,12 +2267,14 @@ elsewhere, stops waiting and changes nothing.
   (Cmd on a Mac) with a letter, and nothing else, except Q, H, M and W, which macOS uses to
   quit, hide, minimize and close the window.
 - **The move keys carry the rest.** The key you give *Move the playhead back* is the small
-  step, with Shift the medium step, with Ctrl or Cmd the large step, and with Alt (and Shift,
-  and Ctrl or Cmd) the same steps that move the selected cues too. So these two take only a
-  letter or a named key such as Home, with no Shift, no digit and no punctuation, and a key
-  that would turn one of those into a shortcut that cannot be changed is refused: `S` would
-  make Ctrl or Cmd+S, which saves, and `Z` Ctrl or Cmd+Z, which undoes. The message says
-  which shortcut it would be.
+  step, with Shift the medium step, with Ctrl or Cmd the large step, and with Alt, Alt+Shift
+  and Ctrl+Shift (Cmd+Option on a Mac) the same three steps that move the selected cues too.
+  So these two take only a letter or a named key such as Home, with no Shift, no digit and no
+  punctuation, and a key that would turn one of those into a shortcut that cannot be changed
+  is refused: `S` would make Ctrl or Cmd+S, which saves, `Z` Ctrl or Cmd+Z, which undoes,
+  and on Windows and Linux `I` Ctrl+Shift+I, which imports cues. The message says which
+  shortcut it would be. On Linux, if `U` is a move key, the IBus input method may take
+  Ctrl+Shift+U for itself, to type a character by its code.
 - **A key someone else has** is taken from that slot, which is then left with no key, and a
   message says so. A key that would be one of the move keys' Shift, Ctrl, Cmd or Alt
   variants is refused instead, and the message says whose.

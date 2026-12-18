@@ -428,9 +428,12 @@ test("MemoryAudio knows only the tracks the engine holds now", async () => {
   await audio.setLoop(range("new"));
   // A loaded or next track outlives a new show list; a frame rate the engine refuses does not count.
   audio.load(1, engineTrack("playing"));
+  expect(audio.sent.at(-1)).toEqual(["load", 1, engineTrack("playing")]);
   audio.setNext(engineTrack("odd", { frameRate: "23.976" as EngineTrack["frameRate"] }), "stop");
+  audio.load(2, engineTrack("carrier"), { next: engineTrack("carried"), endAction: "playNext" });
   audio.setTracks([]);
   await audio.setLoop(range("playing"));
+  await audio.setLoop(range("carried"));
   await expect(audio.setLoop(range("odd"))).rejects.toMatchObject({ code: "invalid" });
   // A time past the track, however large, is refused rather than wrapped.
   for (const end of [10.001, 1e30]) {

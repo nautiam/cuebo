@@ -126,15 +126,16 @@ that were never released. It is kept for reference; a new user does not need it.
 
 **An audio device that goes away and comes back** (2026-12-18)
 
-- When the device of slot 1 goes away while playing, playback still pauses, and the bottom
-  bar says *Audio device disconnected: press Play once it is back*; under **Output
-  device**, slot 1 says *Not connected · waiting for name*. Plugged in again, the device is
-  opened by itself at the place where it stopped; press Play to go on. Before, Play had to be
-  pressed to open the device again.
-- Later (not yet in the code), the playhead will run on by the computer's clock while slot 1
-  is lost, with the timecode (LTC on the other slots, MTC, Art-Net), the cues and OSC; only
-  the music of slot 1 will be silent, and it will come back at the right place with a
-  fade-in of 5 ms. <!-- KH22 -->
+- When the device of slot 1 goes away while playing or chasing, the playhead runs on by the
+  computer's clock, with the timecode (LTC on the other slots, MTC, Art-Net), the cues and
+  OSC; only the music and any LTC on that device are silent, and the bottom bar says *Audio
+  device disconnected: music is silent, timecode runs on*. A device that stops answering
+  counts as gone after 2 seconds. Plugged in again, the device is opened by itself and the
+  music comes back at the place the playhead has reached, with a fade-in of 5 ms.
+- Gone while stopped, the bar says *Audio device disconnected: press Play once it is back*;
+  under **Output device**, slot 1 says *Not connected · waiting for name*. Plugged in again,
+  the device is opened where the playhead stands. Before, Play had to be pressed to open the
+  device again.
 - Every slot is opened again by itself when its device is back, with no button to press.
   Cuebo looks once a second, on a thread of its own, only while a device is missing, by
   name: the exact name first, then the name without its suffix when only one device has it
@@ -145,13 +146,13 @@ that were never released. It is kept for reference; a new user does not need it.
   that will not open is tried once a second. **System default** as the input is not looked
   for.
 - With **System default**, a change of the system's default device (headphones, an HDMI
-  screen), or a new sample rate on the device in use, opens the device again at once;
-  playback pauses there.
+  screen), or a new sample rate on the device in use, opens the device again at once; while
+  playing, the playhead runs on and the music comes back on the device opened.
 - Started with the saved device not plugged in, slot 1 says it is not connected, Play runs
-  by the silent clock, and the device is opened when it is plugged in, once the transport
-  stops. Started with no device at all on **System default**, slot 1 says *No audio device ·
-  Cuebo opens one when it is plugged in*. A lost device never changes the settings, and
-  there is no message when it is back.
+  by the silent clock, and the device is opened as soon as it is plugged in, also while
+  playing, with the music coming in where the playhead is. Started with no device at all on
+  **System default**, slot 1 says *No audio device · Cuebo opens one when it is plugged in*.
+  A lost device never changes the settings, and there is no message when it is back.
 - Each time a slot's device goes, will not open or is back, Cuebo writes one line to its
   standard error, such as `Cuebo: audio device X is not connected`, `… would not open`,
   `… is back` or `Cuebo: there is no audio output device`, with `(LTC slot N)` for slots 2
@@ -643,8 +644,9 @@ that were never released. It is kept for reference; a new user does not need it.
   with their first cue on the playhead of the selected track. Copied cues are also put on
   the clipboard as tab-separated text, so they can be pasted into a spreadsheet.
 - *Go to Cue* (Mod+G): type a cue number to move the playhead to that cue.
-- Label cues when they are created (Mod+Alt+L) and pause playback while you type in a
-  cue (Mod+Alt+P). Both are off at first.
+- Label cues when they are created (Ctrl+Shift+L on Windows and Linux, Cmd+Option+L on
+  macOS) and pause playback while you type in a cue (Ctrl+Shift+P, Cmd+Option+P). Both are
+  off at first.
 - Countdown: under the clock, the time to the next cue and since the previous one; above
   the track details, the next cue's type, number and label with a large countdown that
   takes the type's colour in the last five seconds.
@@ -798,13 +800,21 @@ that were never released. It is kept for reference; a new user does not need it.
   about the music only when the slot plays music before or after the change, and says what
   the change does to it (**Play music**, **Use slot n**, the device, the channels, the
   delay). A new device for a slot that stops playing music says the old device stops its
-  music and LTC at once; one for a slot that starts says the music comes in on the new
-  device after about a second at the earliest. Otherwise **Play music** asks nothing, and
-  any other change asks the LTC question.
+  music and LTC at once; one for a slot that starts says *Any LTC the slot played on its old
+  device stops at once; on the new one the music comes in after about a second at the
+  earliest.* Otherwise **Play music** asks nothing, and any other change asks the LTC
+  question.
 - While the device of a slot that plays music is lost, the shared delay of every output
   stays as it was, also over a stop, so that when the device is back the slot's music
   comes in after about a second, without waiting for a stop. To drop the extra delay, switch the slot off or turn **Play music** off:
   the delay goes down at the next stop.
+- On Windows and Linux, moving the selected cues by the large step is Ctrl+Shift+← / →
+  instead of Ctrl+Alt+← / →, and the two labelling switches are Ctrl+Shift+L and
+  Ctrl+Shift+P instead of Ctrl+Alt+L and Ctrl+Alt+P: many Linux desktops take Ctrl+Alt+arrows
+  to change workspace and Ctrl+Alt+L to lock the screen. Windows and Linux now have the same
+  keys; macOS keeps Cmd+Option. On Windows and Linux, Settings > Shortcuts no longer takes
+  `I` for **Move the playhead back** or **Move the playhead forward**, since Ctrl+Shift+I
+  imports cues; a saved `I` there goes back to the default key.
 
 ### Fixed
 
@@ -910,7 +920,9 @@ that were never released. It is kept for reference; a new user does not need it.
   packages goes into the right `hicolor/256x256` folder.
 - The video server inside Cuebo no longer drops a connection, or cuts a video short in the
   middle of its file, when the system interrupts it while it reads; it reads again, and each
-  request keeps its time limit.
+  request keeps its time limit. Waiting for the next request of the video window has a fixed
+  time limit too, so interruptions that come again and again no longer keep a connection
+  open for ever.
 - On a busy computer, when a playing track runs on into the next one, what follows the moment
   the music is heard (the video, the playhead on screen) no longer hitches once.
 - Chasing timecode in on a track whose file is broken or still decoding, before any music
@@ -923,10 +935,38 @@ that were never released. It is kept for reference; a new user does not need it.
   the offset on and on no longer slows down Pause or Seek.
 - On a busy computer, when the sound is held up, pressing Pause at that moment no longer
   makes LTC, MTC or Art-Net send a frame behind one already sent: the timecode out never
-  runs ahead of the sound already played.
+  runs ahead of the sound already played. This now holds also on a device that renders the
+  sound in uneven bursts, as some do on macOS, where the timecode could still step back a
+  frame while playing: Cuebo learns how far ahead that device renders and never sends
+  past it.
 - When the device of slot 2 or 3 is lost while the slot plays music, the bottom bar says
   *Slot n device disconnected: its music and LTC stopped*; before, it said only *LTC device
   disconnected*. A slot with LTC only still says *LTC device disconnected*.
+- On macOS, with cues selected and no text selected, **Copy**, **Cut** and **Paste** in the
+  **Edit** menu, and Cmd+C, Cmd+X and Cmd+V, work on the cues; before, the menu could
+  grey them out and the keys did nothing. Copy works while a cue is selected, Cut while one
+  can be changed, and Paste while a track is selected. With text selected on the page, Copy
+  copies the text, and in a text field all three work as before. Not yet tried on a real
+  Mac. Windows and Linux are unchanged.
+- With the A–B loop on, the last frame before B is no longer dropped when the computer is
+  busy at that moment: before, LTC, MTC and Art-Net could jump from the frame before it
+  straight back to A. That frame is still sent while it is heard before the jump, an old
+  frame is never sent once the jump is heard, and the timecode still never runs ahead of
+  the sound already played.
+- Shortcuts with a letter now work on keyboards for scripts other than Latin (Russian,
+  Greek, Hebrew, Arabic, Hindi, Thai and others): Ctrl+S, Ctrl+Shift+L, the number keys that
+  drop cues, `S`, `L`, `F` and the rest. A key that types a letter or a digit of that script
+  works as the Latin key in the same place on a US keyboard, so Ctrl+ы saves the project as
+  Ctrl+S does. A punctuation key that types a letter of the script does the same: on a
+  Russian keyboard б ю х ъ work as , . [ ], and Ctrl+б opens Settings as Ctrl+, does.
+  Settings > Shortcuts saves such a key as that Latin letter or US character. The `F` key
+  for full screen in the video window follows the same rule. Latin keyboards laid out
+  differently (AZERTY, QWERTZ, Dvorak) still follow the letter printed on the key, as
+  before. On a Thai or Arabic keyboard, a key that types a punctuation mark itself still
+  works as that mark.
+- When the cache is near its **Cache limit (GB)**, choosing a track no longer deletes the
+  cache of the track after it, so that track does not have to read its music into the cache
+  again, which takes minutes for a long one.
 
 ### Security
 

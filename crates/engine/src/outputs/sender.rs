@@ -56,8 +56,8 @@ pub(crate) struct Feed<T = Timecoded> {
 const IDLE: Duration = Duration::from_millis(2);
 /// The longest sleep while a packet waits, so that a break is seen soon.
 const LOOK: Duration = Duration::from_millis(4);
-/// Past this, and two of its buffers, the audio side has stopped rendering.
-const RENDER_STALL: u64 = 20_000_000;
+/// Renders a device's lead is learned from: their median, which one stall does not move.
+const LEADS: usize = 8;
 const FAILURES: u32 = 3;
 /// Four 1024-sample blocks at 48 kHz, about what a late silent clock renders at once; a seek
 /// made that close to the start of the next track is not one a person makes.
@@ -66,6 +66,7 @@ const SWITCH_WINDOW_NANOS: u64 = 100_000_000;
 const LATE_MAX_MS: i64 = 150;
 
 type SendPacket<P> = Box<dyn FnMut(&P) -> Result<(), String> + Send>;
+type Wait = Box<dyn FnMut(Duration) + Send>;
 
 pub(crate) struct TimecodeSender<T = Timecoded> {
     feeds: Sender<Feed<T>>,
@@ -80,11 +81,22 @@ impl<T: Send + 'static> TimecodeSender<T> {
         send: SendPacket<S::Packet>,
         epoch: Instant,
     ) -> std::io::Result<TimecodeSender<T>> {
+        Self::start_waiting::<S>(name, send, epoch, Box::new(spin_sleep::sleep))
+    }
+
+    /// `wait`: how a packet sleeps until its time, which a test makes wake late.
+    pub(crate) fn start_waiting<S: Schedule<Track = T>>(
+        name: &str,
+        send: SendPacket<S::Packet>,
+        epoch: Instant,
+        wait: Wait,
+    ) -> std::io::Result<TimecodeSender<T>> {
         let (feeds, inbox) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
         let failed = Arc::new(Mutex::new(None));
         let mut run = Run::<S> {
             send,
+            wait,
             inbox,
             epoch,
             stop: stop.clone(),
@@ -186,10 +198,36 @@ impl SwitchWatch {
 
 struct Run<S: Schedule> {
     send: SendPacket<S::Packet>,
+    wait: Wait,
     inbox: Receiver<Feed<S::Track>>,
     epoch: Instant,
     stop: Arc<AtomicBool>,
     failed: Arc<Mutex<Option<String>>>,
+}
+
+#[derive(Default)]
+struct Leads {
+    lows: [i64; LEADS],
+    len: usize,
+    next: usize,
+}
+
+impl Leads {
+    fn push(&mut self, low: i64) {
+        self.lows[self.next] = low;
+        self.next = (self.next + 1) % LEADS;
+        self.len = (self.len + 1).min(LEADS);
+    }
+
+    /// How far past what is rendered a frame may go; no limit while too little is known.
+    fn slack(&self) -> u64 {
+        if self.len < 3 {
+            return u64::MAX;
+        }
+        let mut lows = self.lows;
+        lows[..self.len].sort_unstable();
+        lows[self.len / 2].min(0).unsigned_abs()
+    }
 }
 
 impl<S: Schedule> Run<S> {
@@ -211,8 +249,9 @@ impl<S: Schedule> Run<S> {
         let mut watch = SwitchWatch::default();
         let mut switched: Option<(i64, u64)> = None;
         let mut failures = 0;
-        // What was rendered until, when this sender saw it change, and by how much it moved.
-        let mut rendered = (u64::MAX, 0u64, 0u64);
+        let mut rendered = u64::MAX;
+        let mut leads = Leads::default();
+        let mut upcoming = None;
         while !self.stop.load(Ordering::Acquire) {
             while let Ok(next) = self.inbox.try_recv() {
                 // Only a new next track: what is being sent goes on undisturbed.
@@ -229,6 +268,9 @@ impl<S: Schedule> Run<S> {
                     parked = None;
                     watch = SwitchWatch::default();
                     switched = None;
+                    rendered = u64::MAX;
+                    leads = Leads::default();
+                    upcoming = None;
                 } else if let Some(old) = &feed {
                     watch.feed_changed(old, &next);
                 }
@@ -240,18 +282,22 @@ impl<S: Schedule> Run<S> {
                 continue;
             };
             let until = feed.map.heard_rendered_until();
-            if until != rendered.0 {
-                let step = match (rendered.0, until) {
-                    (u64::MAX, _) | (_, u64::MAX) => 0,
-                    (before, until) => until.saturating_sub(before),
-                };
-                rendered = (until, self.epoch.elapsed().as_nanos() as u64, step);
+            if until != rendered {
+                if rendered != u64::MAX && until != u64::MAX {
+                    // How far ahead of now the device had rendered, just before it rendered again.
+                    leads.push(rendered as i64 - self.epoch.elapsed().as_nanos() as i64);
+                }
+                rendered = until;
             }
             // Read ahead by no more than the wait, so the jumps of a loop come one by one.
             let ahead = self.epoch.elapsed() + LOOK;
             let InEffect {
-                anchor, loop_end, ..
+                anchor,
+                loop_end,
+                next_break,
             } = feed.map.in_effect(ahead.as_nanos() as u64);
+            // When the break the line in effect before this read ends at is heard.
+            let break_at = std::mem::replace(&mut upcoming, next_break);
             // Nothing rendered yet, or still the track before this feed's.
             if anchor.at_nanos == 0 || anchor.loads < feed.loads {
                 thread::sleep(IDLE);
@@ -284,6 +330,25 @@ impl<S: Schedule> Run<S> {
                 thread::sleep(IDLE);
                 continue;
             };
+            // Read ahead, a break can be seen while the frame before it is still heard: one that
+            // woke late sends that frame first, never once the break is heard.
+            let broken = generation.is_some_and(|seen| seen != anchor.generation);
+            let waiting = if broken { pending.take() } else { None };
+            if let (Some((_, packet, Some(position))), Some(break_at)) = (waiting, break_at) {
+                let at = smoother.nanos_at(position);
+                let now = self.epoch.elapsed().as_nanos() as u64;
+                if at < break_at && at > now {
+                    (self.wait)(Duration::from_nanos(at - now));
+                }
+                let now = self.epoch.elapsed().as_nanos() as u64;
+                let held = until != u64::MAX && at > until.saturating_add(leads.slack());
+                if at < break_at && now < break_at && !held {
+                    if !self.deliver(&packet, &mut failures) {
+                        return;
+                    }
+                    schedule.sent();
+                }
+            }
             // Where the transport was heard until this anchor, if it is a break of the same track.
             let before = generation.map(|_| {
                 let heard = smoother.position_at(anchor.at_nanos);
@@ -332,33 +397,39 @@ impl<S: Schedule> Run<S> {
             let at = scheduled.map_or(*at, |position| smoother.nanos_at(position));
             let now = self.epoch.elapsed().as_nanos() as u64;
             if at > now {
-                let wait = Duration::from_nanos(at - now).min(LOOK);
-                spin_sleep::sleep(wait);
+                (self.wait)(Duration::from_nanos(at - now).min(LOOK));
                 continue;
             }
-            // Rendering stopped past this frame: a pause would land behind it. A device that
-            // tells of its buffers late still renders on time.
-            let stalled = now.saturating_sub(rendered.1) > (2 * rendered.2).max(RENDER_STALL);
-            if at > until && stalled {
+            // Not rendered yet, by more than this device's buffers are heard before they render: a
+            // pause would land behind it.
+            if until != u64::MAX && at > until.saturating_add(leads.slack()) {
                 thread::sleep(IDLE);
                 continue;
             }
-            let sent = (self.send)(packet);
+            let delivered = self.deliver(packet, &mut failures);
             if scheduled.is_some() {
                 schedule.sent();
             }
             pending = None;
-            match sent {
-                Ok(()) => failures = 0,
-                Err(why) => {
-                    failures += 1;
-                    if failures >= FAILURES {
-                        *self.failed.lock().unwrap_or_else(PoisonError::into_inner) = Some(why);
-                        return;
-                    }
+            if !delivered {
+                return;
+            }
+        }
+    }
+
+    /// False once sending has failed too often and the sender gives up.
+    fn deliver(&mut self, packet: &S::Packet, failures: &mut u32) -> bool {
+        match (self.send)(packet) {
+            Ok(()) => *failures = 0,
+            Err(why) => {
+                *failures += 1;
+                if *failures >= FAILURES {
+                    *self.failed.lock().unwrap_or_else(PoisonError::into_inner) = Some(why);
+                    return false;
                 }
             }
         }
+        true
     }
 }
 

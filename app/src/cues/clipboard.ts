@@ -145,6 +145,19 @@ function paste(event: ClipboardEvent, reach: Pick<Services, "transport">): void 
   }
 }
 
+// WebKit's Edit menu has Copy and Cut off with no text selected, and Paste off outside a field,
+// unless the page prevents these: so on macOS the menu could never send cues their events.
+function canHandle(kind: "copy" | "cut" | "paste"): boolean {
+  if (!ours()) return false;
+  // Selected text turns Copy on by itself; outside a field it cannot be cut or pasted over.
+  if (kind === "copy" && window.getSelection()?.isCollapsed === false) return false;
+  const store = useDocument.getState();
+  if (kind === "paste") return selectedTrackBounds() !== null;
+  const ids =
+    kind === "cut" ? editableCueIds(store.document, store.selectedCueIds) : store.selectedCueIds;
+  return ids.length > 0;
+}
+
 /** Cut, copy and paste of cues through the page's clipboard events, which the Edit menu sends too. */
 export function installCueClipboard(
   reach: Pick<Services, "transport">,
@@ -153,12 +166,24 @@ export function installCueClipboard(
   const onCopy = (event: ClipboardEvent) => copy(event, false);
   const onCut = (event: ClipboardEvent) => copy(event, true);
   const onPaste = (event: ClipboardEvent) => paste(event, reach);
+  const enable = (kind: "copy" | "cut" | "paste") => (event: Event) => {
+    if (canHandle(kind)) event.preventDefault();
+  };
+  const beforeCopy = enable("copy");
+  const beforeCut = enable("cut");
+  const beforePaste = enable("paste");
   target.addEventListener("copy", onCopy);
   target.addEventListener("cut", onCut);
   target.addEventListener("paste", onPaste);
+  target.addEventListener("beforecopy", beforeCopy);
+  target.addEventListener("beforecut", beforeCut);
+  target.addEventListener("beforepaste", beforePaste);
   return () => {
     target.removeEventListener("copy", onCopy);
     target.removeEventListener("cut", onCut);
     target.removeEventListener("paste", onPaste);
+    target.removeEventListener("beforecopy", beforeCopy);
+    target.removeEventListener("beforecut", beforeCut);
+    target.removeEventListener("beforepaste", beforePaste);
   };
 }

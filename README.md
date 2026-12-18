@@ -43,8 +43,8 @@ Early, and not ready for a show. The first release, 0.1.0, is a pre-release on t
 | The look: a dark palette with an orange-red accent, bundled fonts, the app icon, **Tools > About Cuebo** | Works; the icons not yet checked in real installers |
 | The cue list, the menus and Settings from the keyboard alone, and track names read by a screen reader | In the code; not yet tried with a screen reader on each system |
 | A log file, `cuebo.log`, with **Tools > Open Log Folder**, to attach to a problem report | In the code; not yet tried on real Windows and Mac hardware |
-| A lost audio device opened again by itself when it is plugged back in: on slot 1, playback stops and the device opens again where it stopped, without playing on; the LTC slots and the LTC input open again too | In the code; not yet tried on real Windows and Mac hardware |
-| The playhead, timecode and cues running on while the device of slot 1 is lost, and the music coming back at the right place | In progress |
+| A lost audio device opened again by itself when it is plugged back in, on slot 1, the LTC slots and the LTC input | In the code; not yet tried on real Windows and Mac hardware |
+| The playhead, timecode and cues running on while the device of slot 1 is lost, and the music coming back at the right place | In the code; not yet tried on real hardware |
 
 What comes next is in the [roadmap](docs/roadmap.md).
 

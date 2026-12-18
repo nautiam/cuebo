@@ -1,4 +1,4 @@
-import { type Action, comboOf, DEFAULT_KEYMAP } from "./keymap";
+import { type Action, comboOf, DEFAULT_KEYMAP, modPlus } from "./keymap";
 import { isMac } from "./platform";
 
 export type DropSlot =
@@ -123,7 +123,7 @@ const SKIP_ACTIONS: Record<SkipSlot, readonly Action[]> = {
     "nudgeCuesForwardLarge",
   ],
 };
-const SKIP_PREFIXES = ["", "Shift+", "Mod+", "Alt+", "Alt+Shift+", "Mod+Alt+"] as const;
+const SKIP_PREFIXES = ["", "Shift+", "Mod+", "Alt+", "Alt+Shift+", modPlus(isMac())] as const;
 
 const isSkip = (slot: Slot): slot is SkipSlot => slot === "skipBack" || slot === "skipForward";
 
@@ -315,7 +315,7 @@ export type AssignCheck =
 
 /**
  * What giving `key` to `slot` would do. A key another slot has as its own is taken from it; a key
- * that would be one of the other slot's Shift, Mod or Alt variants is refused, both ways round.
+ * that would be one of the other slot's variants (see SKIP_PREFIXES) is refused, both ways round.
  */
 export function checkAssign(bindings: Bindings, slot: Slot, key: string | null): AssignCheck {
   if (key === null) return { ok: true, takenFrom: [] };

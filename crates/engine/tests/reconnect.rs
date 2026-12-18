@@ -3,7 +3,7 @@
 
 use std::any::Any;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{sleep, JoinHandle};
 use std::time::{Duration, Instant};
@@ -13,9 +13,9 @@ use cuebo_engine::chase::{
 };
 use cuebo_engine::outputs::{no_device_named, Devices, Health, Opened, Renderer};
 use cuebo_engine::{
-    ChannelSource, ChaseMode, DeviceInfo, EndAction, Engine, Loader, LtcRenderer, LtcSlot,
-    LtcSlotState, Media, MediaError, MediaInfo, MusicSlotState, OpenDevice, Problem, Status,
-    StreamConfig, TrackSpec,
+    ChannelSource, ChaseMode, DeviceInfo, EndAction, Engine, Loader, LoopRange, LtcRenderer,
+    LtcSlot, LtcSlotState, Media, MediaError, MediaInfo, MusicSlotState, OpenDevice, Problem,
+    Status, StreamConfig, TrackSpec,
 };
 use timecode::FrameRate;
 
@@ -29,6 +29,7 @@ type Render = Box<dyn FnMut(&mut [f32], u64) + Send>;
 struct Running {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    live: Arc<AtomicUsize>,
 }
 
 impl Drop for Running {
@@ -37,6 +38,7 @@ impl Drop for Running {
         if let Some(thread) = self.thread.take() {
             thread.join().unwrap();
         }
+        self.live.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -50,6 +52,12 @@ struct Plug {
     opens_unlisted: AtomicBool,
     /// Every stream it opens is invalidated at once.
     flapping: AtomicBool,
+    /// It opens, but its callbacks do not come.
+    mute: Arc<AtomicBool>,
+    /// Reported, and when each block is heard; 0 reports none.
+    latency_ns: Arc<AtomicU64>,
+    /// Each stream calls back once, then hangs without saying so.
+    stands: AtomicBool,
     health: Mutex<Option<Arc<Health>>>,
 }
 
@@ -59,6 +67,8 @@ struct Fake {
     opens: Mutex<Vec<String>>,
     lists: AtomicUsize,
     reads: AtomicUsize,
+    /// Streams open now.
+    live: Arc<AtomicUsize>,
 }
 
 impl Fake {
@@ -72,6 +82,9 @@ impl Fake {
                 broken: AtomicBool::new(false),
                 opens_unlisted: AtomicBool::new(false),
                 flapping: AtomicBool::new(false),
+                mute: Arc::default(),
+                latency_ns: Arc::default(),
+                stands: AtomicBool::new(false),
                 health: Mutex::new(None),
             })
             .collect();
@@ -159,7 +172,10 @@ impl Fake {
         }
         *plug.health.lock().unwrap() = Some(health.clone());
         let stop = Arc::new(AtomicBool::new(false));
-        let (stopping, beat) = (stop.clone(), health.clone());
+        let (stopping, beat, mute) = (stop.clone(), health.clone(), plug.mute.clone());
+        let latency = plug.latency_ns.load(Ordering::SeqCst);
+        let stands = plug.stands.load(Ordering::SeqCst);
+        self.live.fetch_add(1, Ordering::SeqCst);
         let thread = std::thread::spawn(move || {
             let began = Instant::now();
             let mut clock = 0u64;
@@ -167,9 +183,16 @@ impl Fake {
             let mut out = vec![0.0; block * CHANNELS];
             while !stopping.load(Ordering::SeqCst) {
                 let due = began.elapsed().as_nanos() as u64 * u64::from(RATE) / 1_000_000_000;
-                while clock + block as u64 <= due {
+                while clock + block as u64 <= due
+                    && !mute.load(Ordering::SeqCst)
+                    && !(stands && clock > 0)
+                {
                     let at = began.duration_since(epoch).as_nanos() as u64
-                        + clock * 1_000_000_000 / u64::from(RATE);
+                        + clock * 1_000_000_000 / u64::from(RATE)
+                        + latency;
+                    if latency > 0 {
+                        beat.note_latency(latency, block);
+                    }
                     render(&mut out, at);
                     beat.callback();
                     clock += block as u64;
@@ -187,6 +210,7 @@ impl Fake {
             stream: Box::new(Running {
                 stop,
                 thread: Some(thread),
+                live: self.live.clone(),
             }) as Box<dyn Any>,
         })
     }
@@ -305,7 +329,7 @@ fn start(fake: &Arc<Fake>) -> Engine {
     Engine::start_with_devices(loader(), devices, StreamConfig::in_memory_only(), |_| {})
 }
 
-fn wait_until(what: &str, done: impl Fn() -> bool) {
+fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
     let until = Instant::now() + PATIENCE;
     while !done() {
         assert!(Instant::now() < until, "waited too long for {what}");
@@ -542,6 +566,58 @@ fn stream_invalidated_opens_again_without_waiting() {
 }
 
 #[test]
+fn stream_invalidated_while_playing_runs_on() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let engine = start(&fake);
+    engine.set_device(Some("A"));
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    let old = fake.health("A", None);
+    just_called_back(&old);
+    let plug = fake.plug("A", None);
+    plug.listed.store(false, Ordering::SeqCst);
+    plug.opens_unlisted.store(true, Ordering::SeqCst);
+    let opens = fake.opens();
+    old.invalidate("the sample rate changed".into());
+    plays_on_until(&engine, "a new stream", || {
+        device(&engine).is_some() && !Arc::ptr_eq(&fake.health("A", None), &old)
+    });
+    let at = engine.state().position_samples;
+    plays_on_until(&engine, "playing on it", || {
+        engine.state().position_samples > at + i64::from(RATE) / 2
+    });
+    assert_eq!(fake.opens() - opens, 1);
+    assert_eq!(fake.live.load(Ordering::SeqCst), 1);
+    assert_eq!(slot_1(&engine), MusicSlotState::Running);
+    assert_eq!(engine.status().problem, None);
+}
+
+#[test]
+fn system_default_moving_while_playing_runs_on_on_the_new_one() {
+    let fake = Fake::new(&[("A", None, true), ("B", None, true)]);
+    let engine = start(&fake);
+    engine.set_device(None);
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    assert_eq!(device(&engine).as_deref(), Some("A"));
+    let old = fake.health("A", None);
+    just_called_back(&old);
+    // B is the default now; A still plays until its stream is told.
+    let plug = fake.plug("A", None);
+    plug.listed.store(false, Ordering::SeqCst);
+    plug.opens_unlisted.store(true, Ordering::SeqCst);
+    old.invalidate("the default device changed".into());
+    plays_on_until(&engine, "B", || device(&engine).as_deref() == Some("B"));
+    let at = engine.state().position_samples;
+    plays_on_until(&engine, "playing on B", || {
+        engine.state().position_samples > at + i64::from(RATE) / 2
+    });
+    assert_eq!(fake.live.load(Ordering::SeqCst), 1);
+}
+
+#[test]
 fn stream_invalidated_on_an_ltc_slot_opens_it_again() {
     let fake = Fake::new(&[("A", None, true), ("B", None, true)]);
     let engine = start(&fake);
@@ -568,20 +644,161 @@ fn stream_invalidated_on_an_ltc_slot_opens_it_again() {
     });
 }
 
-#[test]
-fn found_while_playing_on_silence_waits_until_stopped() {
-    let fake = Fake::new(&[("A", None, false)]);
-    let engine = start(&fake);
-    engine.set_device(Some("A"));
+/// Playing on the silent clock, slot 1's device "A" unplugged.
+fn playing_without(fake: &Arc<Fake>, name: &str) -> Engine {
+    let engine = start(fake);
+    engine.set_device(Some(name));
     engine.load(1, Some(spec()));
     engine.play(2);
     wait_until("play", || engine.state().status == Status::Playing);
+    engine
+}
+
+/// Until `done`, the transport plays on and never goes back.
+fn plays_on_until(engine: &Engine, what: &str, done: impl Fn() -> bool) {
+    let mut last = engine.state().position_samples;
+    wait_until(what, || {
+        let state = engine.state();
+        assert_eq!(state.status, Status::Playing, "stopped while {what}");
+        assert!(
+            state.position_samples >= last,
+            "went back while {what}: {} after {last}",
+            state.position_samples
+        );
+        last = state.position_samples;
+        done()
+    });
+}
+
+#[test]
+fn found_while_playing_reattaches_at_once() {
+    let fake = Fake::new(&[("A", None, false)]);
+    let engine = playing_without(&fake, "A");
     fake.plug_in("A", None);
-    sleep(Duration::from_millis(2_500));
-    assert_eq!(device(&engine), None, "opened while playing");
-    assert_eq!(engine.state().status, Status::Playing);
-    engine.pause(3);
-    wait_until("A", || device(&engine).as_deref() == Some("A"));
+    plays_on_until(&engine, "A", || device(&engine).as_deref() == Some("A"));
+    assert_eq!(slot_1(&engine), MusicSlotState::Running);
+    let at = engine.state().position_samples;
+    plays_on_until(&engine, "playing on A", || {
+        engine.state().position_samples > at + i64::from(RATE) / 2
+    });
+    assert_eq!(
+        fake.live.load(Ordering::SeqCst),
+        1,
+        "the old clock or a stream left"
+    );
+}
+
+#[test]
+fn a_device_lost_while_it_attaches_keeps_the_old_clock() {
+    let fake = Fake::new(&[("A", None, false)]);
+    let engine = playing_without(&fake, "A");
+    fake.plug_in("A", None);
+    // Its latency is never told: it is attached 200 ms after it opens.
+    plays_on_until(&engine, "opened", || fake.opens_of("A") > 0);
+    fake.unplug("A", None);
+    let at = engine.state().position_samples;
+    plays_on_until(&engine, "on the old clock", || {
+        assert_eq!(device(&engine), None, "a lost device attached");
+        engine.state().position_samples > at + i64::from(RATE)
+    });
+    assert_eq!(slot_1(&engine), MusicSlotState::NotConnected);
+    assert_eq!(
+        fake.live.load(Ordering::SeqCst),
+        0,
+        "the stream lost is still open"
+    );
+    // Looked for again, and attached once it is back.
+    fake.plug_in("A", None);
+    plays_on_until(&engine, "A", || device(&engine).as_deref() == Some("A"));
+}
+
+#[test]
+fn a_play_on_the_silent_clock_does_not_open_a_device_not_listed() {
+    let fake = Fake::new(&[("A", None, false), ("B", None, true)]);
+    let engine = start(&fake);
+    engine.set_device(Some("A"));
+    let tried = fake.opens_of("A");
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    assert_eq!(
+        fake.opens_of("A"),
+        tried,
+        "tried a device that is not there"
+    );
+}
+
+#[test]
+fn a_device_that_never_calls_back_is_let_go_and_looked_for_again() {
+    let fake = Fake::new(&[("A", None, false)]);
+    let engine = playing_without(&fake, "A");
+    fake.plug("A", None).mute.store(true, Ordering::SeqCst);
+    fake.plug_in("A", None);
+    plays_on_until(&engine, "opened", || fake.opens_of("A") > 0);
+    plays_on_until(&engine, "let go", || fake.live.load(Ordering::SeqCst) == 0);
+    assert_eq!(device(&engine), None);
+    assert_eq!(slot_1(&engine), MusicSlotState::NotConnected);
+    plays_on_until(&engine, "tried again", || fake.opens_of("A") > 1);
+    fake.plug("A", None).mute.store(false, Ordering::SeqCst);
+    plays_on_until(&engine, "A", || device(&engine).as_deref() == Some("A"));
+}
+
+#[test]
+fn set_device_during_an_attach_cancels_it() {
+    let fake = Fake::new(&[("A", None, false), ("B", None, true)]);
+    let engine = playing_without(&fake, "A");
+    // Tried at the play, while it was not plugged in.
+    let tried = fake.opens_of("A");
+    fake.plug("A", None).mute.store(true, Ordering::SeqCst);
+    fake.plug_in("A", None);
+    plays_on_until(&engine, "opened", || fake.opens_of("A") > tried);
+    engine.set_device(Some("B"));
+    assert_eq!(device(&engine).as_deref(), Some("B"));
+    // Chosen by hand, it stops as it always did.
+    assert_ne!(engine.state().status, Status::Playing);
+    assert_eq!(
+        fake.live.load(Ordering::SeqCst),
+        1,
+        "A is still open beside B"
+    );
+    sleep(Duration::from_millis(1_500));
+    assert_eq!(
+        fake.opens_of("A"),
+        tried + 1,
+        "A tried again once B was chosen"
+    );
+    assert_eq!(device(&engine).as_deref(), Some("B"));
+}
+
+#[test]
+fn a_renamed_twin_found_again_after_a_failed_attach() {
+    let fake = Fake::new(&[
+        ("USB", Some("id1"), true),
+        ("USB", Some("id2"), true),
+        ("USB", Some("id3"), false),
+    ]);
+    let engine = start(&fake);
+    engine.set_device(Some("USB (id1)"));
+    fake.unplug("USB", Some("id2"));
+    fake.unplug("USB", Some("id1"));
+    wait_until("lost", || device(&engine).is_none());
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    // Back on another port, under the plain name, and its first stream never calls back.
+    fake.plug("USB", Some("id3"))
+        .mute
+        .store(true, Ordering::SeqCst);
+    fake.plug_in("USB", Some("id3"));
+    plays_on_until(&engine, "opened", || fake.opens_of("USB") > 0);
+    plays_on_until(&engine, "let go", || fake.live.load(Ordering::SeqCst) == 0);
+    assert_eq!(slot_1(&engine), MusicSlotState::NotConnected);
+    fake.plug("USB", Some("id3"))
+        .mute
+        .store(false, Ordering::SeqCst);
+    plays_on_until(&engine, "found again", || {
+        device(&engine).as_deref() == Some("USB")
+    });
     assert_eq!(slot_1(&engine), MusicSlotState::Running);
 }
 
@@ -631,7 +848,7 @@ fn an_ltc_slot_invalidated_again_and_again_is_opened_about_once_a_second() {
 }
 
 #[test]
-fn a_device_kept_for_slot_1_is_not_taken_by_a_twin_waiting_on_slot_2() {
+fn a_twin_waiting_on_slot_2_does_not_take_the_device_slot_1_attaches_to() {
     let fake = Fake::new(&[("X", Some("id1"), true), ("X", Some("id2"), true)]);
     let engine = start(&fake);
     engine.set_device(Some("X (id1)"));
@@ -649,12 +866,13 @@ fn a_device_kept_for_slot_1_is_not_taken_by_a_twin_waiting_on_slot_2() {
     });
     // Slot 1's device comes back alone, so it is listed as plain "X".
     fake.plug_in("X", Some("id1"));
-    sleep(Duration::from_millis(3_500));
-    assert_eq!(fake.opens_of("X"), 0, "taken while slot 1 waits for a stop");
+    plays_on_until(&engine, "slot 1", || {
+        device(&engine).as_deref() == Some("X")
+    });
+    sleep(Duration::from_millis(1_500));
+    assert_eq!(fake.opens_of("X"), 1, "slot 2 took it too");
     assert_eq!(engine.status().ltc_slots[0].state, LtcSlotState::Lost);
-    engine.pause(3);
-    wait_until("slot 1", || device(&engine).as_deref() == Some("X"));
-    assert_eq!(engine.status().ltc_slots[0].state, LtcSlotState::Lost);
+    assert_eq!(device(&engine).as_deref(), Some("X"));
 }
 
 /// Timecode running at 30 fps from the moment it is made.
@@ -803,4 +1021,440 @@ fn locked(engine: &Engine) -> bool {
         .status()
         .timecode_in
         .is_some_and(|status| matches!(status.state, ChaseState::Locked { .. }))
+}
+
+/// Timecode at 25 fps from the moment it is made, standing where it is once `stopped`.
+struct Timecode25 {
+    origin: Instant,
+    emitted: u64,
+    stopped: Arc<AtomicBool>,
+    stood: Option<u64>,
+}
+
+impl TimecodeSource for Timecode25 {
+    fn poll(&mut self, out: &mut Vec<TimecodeSample>) {
+        let due = (self.origin.elapsed().as_secs_f64() * 25.0) as u64;
+        while self.emitted <= due {
+            if self.stopped.load(Ordering::SeqCst) {
+                self.stood.get_or_insert(self.emitted);
+            }
+            out.push(TimecodeSample {
+                at: self.origin + Duration::from_secs_f64(self.emitted as f64 / 25.0),
+                frame: 25 + self.stood.unwrap_or(self.emitted),
+                rate: FrameRate::F25,
+                kind: match self.stood {
+                    Some(_) => SampleKind::Stopped,
+                    None => SampleKind::Running,
+                },
+            });
+            self.emitted += 1;
+        }
+    }
+
+    fn problem(&self) -> Option<InputProblem> {
+        None
+    }
+}
+
+/// Chasing timecode on "A", playing.
+fn chasing(fake: &Arc<Fake>) -> (Engine, Arc<AtomicBool>) {
+    let engine = start(fake);
+    engine.set_device(Some("A"));
+    engine.load(1, Some(spec()));
+    let stopped = Arc::new(AtomicBool::new(false));
+    let source = Box::new(Timecode25 {
+        origin: Instant::now(),
+        emitted: 0,
+        stopped: stopped.clone(),
+        stood: None,
+    });
+    engine.set_timecode_in(Some((source, ChaseConfig::default(), ChaseMode::Chase)));
+    wait_until("the chase plays", || {
+        engine.state().status == Status::Playing && locked(&engine)
+    });
+    (engine, stopped)
+}
+
+/// Seeks over `long`: where the transport moved off the clock by more than 40 ms and stayed.
+/// A read the control thread left stale, and the catch-up after it, are no seek.
+fn jumps(engine: &Engine, long: Duration) -> usize {
+    let begun = Instant::now();
+    let read = || {
+        let position = engine.state().position_samples;
+        let off = position as f64 / f64::from(RATE) - begun.elapsed().as_secs_f64();
+        (position, off)
+    };
+    let (mut last, mut settled) = read();
+    let (mut jumps, mut moved_to) = (0, None::<f64>);
+    while begun.elapsed() < long {
+        sleep(Duration::from_millis(10));
+        let (position, off) = read();
+        if position == last {
+            continue;
+        }
+        last = position;
+        if (off - settled).abs() <= 0.04 {
+            moved_to = None;
+        } else if moved_to.is_some_and(|to| (off - to).abs() <= 0.04) {
+            jumps += 1;
+            settled = off;
+            moved_to = None;
+        } else {
+            moved_to = Some(off);
+        }
+    }
+    jumps
+}
+
+/// Chasing on "A", lost and back: how often it seeked after the return, and how often "A"
+/// was opened for it.
+fn chase_back(latency: Duration) -> (usize, usize) {
+    let fake = Fake::new(&[("A", None, true)]);
+    let latency_ns = latency.as_nanos() as u64;
+    fake.plug("A", None)
+        .latency_ns
+        .store(latency_ns, Ordering::SeqCst);
+    let (engine, _) = chasing(&fake);
+    // Settled on A before it goes.
+    sleep(Duration::from_millis(1_500));
+    fake.unplug("A", None);
+    plays_on_until(&engine, "lost", || device(&engine).is_none());
+    sleep(Duration::from_millis(1_000));
+    let opens = fake.opens_of("A");
+    fake.plug_in("A", None);
+    plays_on_until(&engine, "A", || device(&engine).as_deref() == Some("A"));
+    let jumped = jumps(&engine, Duration::from_millis(2_500));
+    assert_eq!(engine.state().driver, cuebo_engine::Driver::Chase);
+    assert_eq!(engine.state().status, Status::Playing);
+    assert!(locked(&engine));
+    (jumped, fake.opens_of("A") - opens)
+}
+
+#[test]
+fn a_chase_reattaches_with_one_seek() {
+    let (jumped, _) = chase_back(Duration::ZERO);
+    assert!(jumped <= 1, "{jumped} seeks after the return");
+}
+
+#[test]
+fn a_chase_reattaches_with_one_seek_on_a_device_that_reports_its_latency() {
+    let (jumped, _) = chase_back(Duration::from_millis(20));
+    assert!(jumped <= 1, "{jumped} seeks after the return");
+}
+
+#[test]
+fn a_chase_does_not_play_twice_on_attach() {
+    let (_, opens) = chase_back(Duration::from_millis(20));
+    assert_eq!(opens, 1, "opened again after the attach");
+}
+
+/// What the screen and OSC show of a chase held after slot 1 came back.
+fn shown_held(engine: &Engine) -> impl PartialEq + std::fmt::Debug {
+    let (state, status) = (engine.state(), engine.status());
+    (
+        (state.status, state.track_id, state.driver, state.loop_range),
+        (
+            state.heard_at_unix_ms,
+            state.play_pending,
+            state.sample_rate,
+        ),
+        (
+            status.device,
+            status.problem,
+            status.media_problem,
+            status.music_slot,
+        ),
+        (status.output_delay_ms, status.ltc_slots),
+    )
+}
+
+/// The timecode stops after "A" is lost: before it comes back, or once it opens and has not
+/// called back yet. None when that stop was seen only after the attach.
+fn held_after_return(stop_while_it_attaches: bool) -> Option<(Engine, i64)> {
+    let fake = Fake::new(&[("A", None, true)]);
+    let (engine, stopped) = chasing(&fake);
+    sleep(Duration::from_millis(1_000));
+    fake.unplug("A", None);
+    wait_until("lost", || device(&engine).is_none());
+    if !stop_while_it_attaches {
+        stopped.store(true, Ordering::SeqCst);
+        wait_until("held", || engine.state().status != Status::Playing);
+    }
+    let opens = fake.opens_of("A");
+    fake.plug_in("A", None);
+    wait_until("opened", || fake.opens_of("A") > opens);
+    // Before it calls back: the old clock still runs.
+    stopped.store(true, Ordering::SeqCst);
+    let (mut held_first, mut held) = (!stop_while_it_attaches, false);
+    wait_until("A", || {
+        let on_a = device(&engine).as_deref() == Some("A");
+        if engine.state().status == Status::Playing {
+            assert!(!held, "played again once held");
+        } else {
+            held = true;
+            held_first |= !on_a;
+        }
+        on_a
+    });
+    if !held_first {
+        return None;
+    }
+    // A core that took over held stands Stopped there, as after any reopen.
+    wait_until("held", || engine.state().status == Status::Stopped);
+    let held = engine.state().position_samples;
+    let until = Instant::now() + Duration::from_millis(1_500);
+    while Instant::now() < until {
+        let state = engine.state();
+        assert_eq!(
+            (state.status, state.position_samples),
+            (Status::Stopped, held)
+        );
+        sleep(Duration::from_millis(10));
+    }
+    Some((engine, held))
+}
+
+#[test]
+fn the_timecode_stopping_while_the_device_attaches_holds_it_as_a_reopen_does() {
+    // A stall can let the attach finish before the stop is seen: that run tests nothing.
+    let (attaching, _) = (0..5)
+        .find_map(|_| held_after_return(true))
+        .expect("the stop was never seen before the attach");
+    let (stopped, _) = held_after_return(false).expect("held before the return");
+    assert_eq!(shown_held(&attaching), shown_held(&stopped));
+}
+
+#[test]
+fn a_device_chosen_by_hand_while_playing_still_stops() {
+    let fake = Fake::new(&[("A", None, true), ("B", None, true)]);
+    let engine = start(&fake);
+    engine.set_device(Some("A"));
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    engine.set_device(Some("B"));
+    wait_until("B", || device(&engine).as_deref() == Some("B"));
+    sleep(Duration::from_millis(300));
+    assert_eq!(engine.state().status, Status::Stopped);
+}
+
+#[test]
+fn a_stream_that_fails_again_while_it_attaches_is_looked_for_again() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let engine = start(&fake);
+    engine.set_device(Some("A"));
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    let old = fake.health("A", None);
+    just_called_back(&old);
+    // The rate changes twice: the stream opened again is invalidated at once too.
+    fake.plug("A", None).flapping.store(true, Ordering::SeqCst);
+    old.invalidate("the sample rate changed".into());
+    plays_on_until(&engine, "lost", || {
+        device(&engine).is_none() && engine.status().problem.is_some()
+    });
+    assert_ne!(slot_1(&engine), MusicSlotState::Running);
+    fake.plug("A", None).flapping.store(false, Ordering::SeqCst);
+    plays_on_until(&engine, "A again", || {
+        device(&engine).as_deref() == Some("A")
+    });
+    assert_eq!(slot_1(&engine), MusicSlotState::Running);
+}
+
+#[test]
+fn a_device_that_stands_while_it_attaches_runs_on_from_where_it_was() {
+    let fake = Fake::new(&[("A", None, false)]);
+    let plug = fake.plug("A", None);
+    plug.latency_ns.store(20_000_000, Ordering::SeqCst);
+    plug.stands.store(true, Ordering::SeqCst);
+    let engine = playing_without(&fake, "A");
+    sleep(Duration::from_millis(1_000));
+    let at = engine.state().position_samples;
+    // Installed after its one callback, it never applies the seek it was sent.
+    fake.plug_in("A", None);
+    let seen_a = std::cell::Cell::new(false);
+    plays_on_until(&engine, "A, then lost again", || {
+        seen_a.set(seen_a.get() || device(&engine).as_deref() == Some("A"));
+        seen_a.get()
+            && device(&engine).is_none()
+            && engine.state().position_samples > at + i64::from(RATE)
+    });
+}
+
+#[test]
+fn a_device_that_stands_while_it_attaches_stops_where_it_was() {
+    let fake = Fake::new(&[("A", None, false)]);
+    let plug = fake.plug("A", None);
+    plug.latency_ns.store(20_000_000, Ordering::SeqCst);
+    plug.stands.store(true, Ordering::SeqCst);
+    let engine = playing_without(&fake, "A");
+    sleep(Duration::from_millis(1_000));
+    let at = engine.state().position_samples;
+    fake.plug_in("A", None);
+    wait_until("A", || device(&engine).as_deref() == Some("A"));
+    // Moved by hand before its stall shows: it never applied the seek it was sent.
+    engine.set_device(None);
+    wait_until("the stop", || engine.state().status == Status::Stopped);
+    let stood = engine.state().position_samples;
+    assert!(stood >= at, "stopped at {stood}, it played at {at}");
+}
+
+/// Slot 1's device "A" comes back, calls back once, then hangs without saying so.
+fn standing(devices: &[(&str, Option<&str>, bool)]) -> Arc<Fake> {
+    let fake = Fake::new(devices);
+    let plug = fake.plug("A", None);
+    plug.latency_ns.store(20_000_000, Ordering::SeqCst);
+    plug.stands.store(true, Ordering::SeqCst);
+    fake
+}
+
+#[test]
+fn a_device_that_stands_while_it_attaches_keeps_the_loop() {
+    let fake = standing(&[("A", None, false)]);
+    let engine = playing_without(&fake, "A");
+    let (start, end) = (u64::from(RATE) / 4, u64::from(RATE) * 5 / 4);
+    engine.set_loop(Some(LoopRange {
+        track_id: "a".into(),
+        start_sample: start,
+        end_sample: end,
+    }));
+    sleep(Duration::from_millis(1_000));
+    fake.plug_in("A", None);
+    let seen_a = std::cell::Cell::new(false);
+    let inside = || {
+        let at = engine.state().position_samples;
+        assert!(
+            at <= end as i64 + i64::from(RATE) / 10,
+            "at {at}, the loop ends at {end}"
+        );
+    };
+    wait_until("A, then lost again", || {
+        inside();
+        seen_a.set(seen_a.get() || device(&engine).as_deref() == Some("A"));
+        seen_a.get() && device(&engine).is_none()
+    });
+    let until = Instant::now() + Duration::from_secs(1);
+    while Instant::now() < until {
+        inside();
+        sleep(Duration::from_millis(10));
+    }
+    assert_eq!(engine.state().status, Status::Playing);
+}
+
+#[test]
+fn a_device_that_stands_while_it_attaches_stays_where_it_was_paused() {
+    let fake = standing(&[("A", None, false)]);
+    let engine = playing_without(&fake, "A");
+    sleep(Duration::from_millis(1_000));
+    let (at, then) = (engine.state().position_samples, Instant::now());
+    fake.plug_in("A", None);
+    wait_until("A", || device(&engine).as_deref() == Some("A"));
+    engine.pause(3);
+    let paused = at + (then.elapsed().as_secs_f64() * f64::from(RATE)) as i64;
+    sleep(Duration::from_millis(1_000));
+    engine.set_device(None);
+    wait_until("the silent clock", || device(&engine).is_none());
+    sleep(Duration::from_millis(300));
+    let stood = engine.state().position_samples;
+    assert_ne!(engine.state().status, Status::Playing);
+    assert!(
+        (at..paused + i64::from(RATE) / 4).contains(&stood),
+        "stood at {stood}, paused near {paused}"
+    );
+}
+
+#[test]
+fn a_device_that_stands_while_it_attaches_stops_where_it_was_sent() {
+    let fake = standing(&[("A", None, false)]);
+    let engine = playing_without(&fake, "A");
+    sleep(Duration::from_millis(1_000));
+    fake.plug_in("A", None);
+    wait_until("A", || device(&engine).as_deref() == Some("A"));
+    let to = i64::from(RATE) * 10;
+    engine.seek(3, to);
+    let sent = Instant::now();
+    sleep(Duration::from_millis(500));
+    engine.set_device(None);
+    wait_until("the silent clock", || device(&engine).is_none());
+    let ran = (sent.elapsed().as_secs_f64() * f64::from(RATE)) as i64;
+    let stood = engine.state().position_samples;
+    assert!(
+        (to..to + ran).contains(&stood),
+        "stood at {stood}, sent to {to}"
+    );
+}
+
+#[test]
+fn a_device_that_stands_while_it_attaches_plays_on_after_a_pause() {
+    let fake = standing(&[("A", None, false)]);
+    let engine = playing_without(&fake, "A");
+    sleep(Duration::from_millis(1_000));
+    fake.plug_in("A", None);
+    wait_until("A", || device(&engine).as_deref() == Some("A"));
+    engine.pause(3);
+    sleep(Duration::from_millis(300));
+    let paused = engine.state().position_samples;
+    engine.play(4);
+    let played = Instant::now();
+    sleep(Duration::from_millis(700));
+    let ran = (played.elapsed().as_secs_f64() * f64::from(RATE)) as i64;
+    engine.set_device(None);
+    wait_until("the silent clock", || device(&engine).is_none());
+    let stood = engine.state().position_samples;
+    assert!(
+        stood >= paused + ran / 2,
+        "stood at {stood}, paused at {paused}, played {ran} since"
+    );
+}
+
+#[test]
+fn a_device_that_stands_at_the_end_of_the_track_does_not_start_it_again() {
+    let fake = standing(&[("A", None, false)]);
+    let engine = playing_without(&fake, "A");
+    let near_end = i64::from(RATE) * 29;
+    engine.seek(3, near_end);
+    wait_until("near the end", || {
+        engine.state().position_samples >= near_end
+    });
+    fake.plug_in("A", None);
+    let seen_a = std::cell::Cell::new(false);
+    // Its end action may stop it and go back to the top; playing there is starting it again.
+    let not_again = || {
+        let state = engine.state();
+        let at = state.position_samples;
+        assert!(
+            at >= near_end || state.status != Status::Playing,
+            "playing at {at}, after {near_end}"
+        );
+    };
+    wait_until("A, then lost again", || {
+        not_again();
+        seen_a.set(seen_a.get() || device(&engine).as_deref() == Some("A"));
+        seen_a.get() && device(&engine).is_none()
+    });
+    let until = Instant::now() + Duration::from_secs(1);
+    while Instant::now() < until {
+        not_again();
+        sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn an_ltc_slot_stays_open_when_a_standing_device_is_let_go() {
+    let fake = standing(&[("A", None, false), ("B", None, true)]);
+    let engine = playing_without(&fake, "A");
+    engine.set_ltc_slots(vec![ltc_slot("B"), None]);
+    wait_until("slot 2", || {
+        engine.status().ltc_slots[0].state == LtcSlotState::Running
+    });
+    let opened = fake.opens_of("B");
+    fake.plug_in("A", None);
+    let seen_a = std::cell::Cell::new(false);
+    plays_on_until(&engine, "A, then lost again", || {
+        seen_a.set(seen_a.get() || device(&engine).as_deref() == Some("A"));
+        seen_a.get() && device(&engine).is_none()
+    });
+    sleep(Duration::from_millis(500));
+    assert_eq!(fake.opens_of("B"), opened, "slot 2 was opened again");
 }

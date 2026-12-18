@@ -4,6 +4,7 @@
 use std::any::Any;
 use std::collections::HashMap;
 use std::io::Write;
+use std::net::Ipv4Addr;
 use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -14,9 +15,9 @@ use std::time::{Duration, Instant};
 use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
 use cuebo_engine::StreamConfig;
 use cuebo_engine::{
-    ChannelSource, DeviceInfo, Engine, EngineStatus, Levels, Loader, LtcRenderer, LtcSlot,
-    LtcSlotState, LtcSlotStatus, Media, MediaInfo, OpenDevice, Problem, Status, TrackSpec,
-    TransportState, MAX_LTC_SLOTS,
+    ArtnetConfig, ArtnetTarget, ChannelSource, DeviceInfo, Engine, EngineStatus, Levels, Loader,
+    LtcRenderer, LtcSlot, LtcSlotState, LtcSlotStatus, Media, MediaInfo, OpenDevice, PacketSink,
+    Problem, Status, TrackSpec, TransportState, MAX_LTC_SLOTS,
 };
 use timecode::ltc::LtcDecoder;
 use timecode::{FrameRate, Timecode};
@@ -536,23 +537,43 @@ fn a_slot_whose_callbacks_stop_is_lost_after_the_silence() {
 }
 
 #[test]
-fn losing_the_music_device_stops_the_ltc_of_slot_2() {
-    let fake = Fake::new();
-    let engine = playing(&fake);
-    engine.set_ltc_slots(vec![slot("ltc a"), None]);
-    wait_until("slot 2", || slot_state(&engine, 0) == LtcSlotState::Running);
-    sleep(Duration::from_secs(1));
-    fake.unplug("music");
-    wait_until("paused", || engine.state().status != Status::Playing);
-    let heard = fake.heard("ltc a");
-    let stopped = heard.lock().unwrap().last_sound_ns;
-    sleep(Duration::from_secs(1));
-    assert_eq!(
-        heard.lock().unwrap().last_sound_ns,
-        stopped,
-        "the LTC went on"
-    );
-    assert_eq!(slot_state(&engine, 0), LtcSlotState::Running);
+fn losing_the_music_device_keeps_the_ltc_of_slot_2_without_opening_it_again() {
+    on_time(|fake| {
+        let engine = playing(fake);
+        engine.set_ltc_slots(vec![slot("ltc a"), None]);
+        wait_until("slot 2", || slot_state(&engine, 0) == LtcSlotState::Running);
+        sleep(Duration::from_secs(1));
+        let opens = fake.opens_of("ltc a");
+        fake.unplug("music");
+        wait_until("the silent clock", || engine.status().device.is_none());
+        let heard = fake.heard("ltc a");
+        let lost = heard.lock().unwrap().last_sound_ns;
+        sleep(Duration::from_secs(1));
+        assert!(
+            heard.lock().unwrap().last_sound_ns > lost + 0.8e9,
+            "the LTC stopped"
+        );
+        assert_eq!(engine.state().status, Status::Playing);
+        assert_eq!(slot_state(&engine, 0), LtcSlotState::Running);
+        assert_eq!(fake.opens_of("ltc a"), opens, "opened again");
+    });
+}
+
+#[test]
+fn the_old_clock_of_slot_2_is_let_go_off_its_callback() {
+    on_time(|fake| {
+        let engine = playing(fake);
+        engine.set_ltc_slots(vec![slot("ltc a"), None]);
+        wait_until("slot 2", || slot_state(&engine, 0) == LtcSlotState::Running);
+        fake.unplug("music");
+        let (mut most, from) = (0, Instant::now());
+        while from.elapsed() < Duration::from_secs(1) {
+            most = most.max(engine.retired_maps());
+            sleep(Duration::from_millis(1));
+        }
+        assert_eq!(most, 1, "not held for the slot");
+        assert_eq!(engine.retired_maps(), 0, "never let go");
+    });
 }
 
 #[test]
@@ -882,21 +903,29 @@ fn output_delay_ms(engine: &Engine) -> u32 {
 
 #[test]
 fn slot_2_with_music_plays_the_music_heard_on_slot_1_at_the_same_time() {
-    let fake = Fake::new();
-    set_latency(&fake, "music", 10);
-    set_latency(&fake, "ltc a", 25);
-    let started = Instant::now();
-    let engine = with_music(&fake);
-    wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
-    engine.play(2);
-    wait_until("play", || engine.state().status == Status::Playing);
-    sleep(Duration::from_secs(3));
-    record(&fake, &["music", "ltc a"]);
-    let from = now_ns(started);
-    sleep(Duration::from_secs(3));
-    let worst = worst_offset(&fake, "music", "ltc a");
-    assert!(worst < 3.0, "slot 2 is {worst} samples off slot 1");
-    assert_same_frames(&fake, "music", "ltc a", from, "slot 2 with music");
+    // A slot 1 fake stalled 100 ms shifts slot 2 by thousands of samples, 30 ms does not: the
+    // fake's fault, and only while recording.
+    on_time(|fake| {
+        set_latency(fake, "music", 10);
+        set_latency(fake, "ltc a", 25);
+        let started = Instant::now();
+        let engine = with_music(fake);
+        wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
+        sleep(Duration::from_secs(3));
+        record(fake, &["music", "ltc a"]);
+        fake.worst_late_ns.store(0, Ordering::SeqCst);
+        let from = now_ns(started);
+        sleep(Duration::from_secs(3));
+        let worst = worst_offset(fake, "music", "ltc a");
+        let late = Duration::from_nanos(fake.worst_late_ns.load(Ordering::SeqCst));
+        assert!(
+            worst < 3.0,
+            "slot 2 is {worst} samples off slot 1, the fake {late:?} late at worst"
+        );
+        assert_same_frames(fake, "music", "ltc a", from, "slot 2 with music");
+    });
 }
 
 #[test]
@@ -1304,11 +1333,11 @@ fn a_lead_that_stays_near_0_puts_a_slot_behind() {
         engine.play(2);
         wait_until("play", || engine.state().status == Status::Playing);
         sleep(Duration::from_secs(2));
-        // 34 ms sooner on its delay box leaves about 1 ms, under 3 ms at every reading despite the
-        // fake's jitter of a few ms, which can also dip it under 0, a hole. Behind either way; the
-        // 500 ms itself is engine::tests::a_lead_under_3_ms_for_500_ms_puts_a_slot_behind.
+        // The lead is 29 to 39 ms, by how the fakes' 10 ms callbacks fall: 37 ms sooner on its
+        // delay box leaves under 2 ms, or under 0, a hole. Behind either way; the 500 ms itself
+        // is engine::tests::a_lead_under_3_ms_for_500_ms_puts_a_slot_behind.
         let sooner = LtcSlot {
-            delay_ms: -34,
+            delay_ms: -37,
             ..music_slot("ltc a")
         };
         engine.set_ltc_slots(vec![Some(sooner)]);
@@ -1443,7 +1472,9 @@ fn a_faster_slot_1_device_raises_the_kept_need() {
             .true_latency_ns
             .store(65_000_000, Ordering::SeqCst);
         let engine = engine_with(fake, vec![Some(music_slot("ltc a"))]);
-        wait_until("the delay measured", || output_delay_ms(&engine) >= 60);
+        // 47 ms is what the devices report; measured, it is 59 to 68 ms, by how the fakes' 10 ms
+        // callbacks fall.
+        wait_until("the delay measured", || output_delay_ms(&engine) >= 55);
         let delay = output_delay_ms(&engine);
         engine.play(2);
         wait_until("play", || engine.state().status == Status::Playing);
@@ -1501,7 +1532,9 @@ fn a_stop_on_the_silent_clock_keeps_the_delay() {
     sleep(Duration::from_millis(500));
     fake.unplug("music");
     wait_until("the silent clock", || engine.status().device.is_none());
+    assert_eq!(engine.state().status, Status::Playing, "ran on");
     engine.load(3, Some(spec()));
+    wait_until("the stop", || engine.state().status == Status::Stopped);
     let until = Instant::now() + Duration::from_millis(1500);
     while Instant::now() < until {
         assert_eq!(output_delay_ms(&engine), delay);
@@ -1680,21 +1713,29 @@ fn losing_the_music_device_silences_the_music_slots() {
     wait_until("play", || engine.state().status == Status::Playing);
     sleep(Duration::from_millis(500));
     assert_taps(&engine, 1, "a tap on slot 1");
+    let delay = output_delay_ms(&engine);
     fake.unplug("music");
     wait_until("the silent clock", || engine.status().device.is_none());
     assert_taps(&engine, 0, "no tap on the silent clock");
-    engine.play(3);
-    wait_until("play", || engine.state().status == Status::Playing);
+    assert_eq!(engine.state().status, Status::Playing);
+    assert_eq!(output_delay_ms(&engine), delay, "a new delay while playing");
     record(&fake, &["ltc a"]);
     sleep(Duration::from_secs(1));
     assert!(positions(&fake, "ltc a").is_empty(), "music with no slot 1");
+    // Found by the watch, and joined while it plays on.
     fake.plug_in("music");
-    engine.set_device(Some("music"));
     wait_until("slot 1 back", || engine.status().device.is_some());
+    assert_eq!(engine.state().status, Status::Playing);
     assert_taps(&engine, 1, "a tap again");
-    sleep(Duration::from_millis(400));
-    engine.play(4);
-    wait_until("play", || engine.state().status == Status::Playing);
+    let back = Instant::now();
+    record(&fake, &["music", "ltc a"]);
+    wait_until("music on slot 2", || !positions(&fake, "ltc a").is_empty());
+    assert!(
+        back.elapsed() < Duration::from_secs(2),
+        "joined after {:?}",
+        back.elapsed()
+    );
+    sleep(Duration::from_millis(500));
     assert_locked(&fake, "music", "ltc a");
 }
 
@@ -1898,4 +1939,306 @@ fn moving_a_music_slot_to_another_device_frees_its_tap() {
     sleep(Duration::from_secs(1));
     let worst = worst_offset(&fake, "music", "ltc a");
     assert!(worst < 3.0, "slot 2 is {worst} samples off slot 1");
+}
+
+/// Where the ramp heard on `name` stands against the clock, in music samples modulo the ramp:
+/// the same for every sample while the line runs on, a jump after a seek.
+fn ramp_phases(fake: &Fake, name: &str, skip_ns: f64) -> Vec<f64> {
+    let heard = positions(fake, name);
+    let Some(&(first, _)) = heard.first() else {
+        return Vec::new();
+    };
+    heard
+        .iter()
+        .filter(|(at, _)| *at >= first + skip_ns)
+        .map(|(at, position)| (position - at * f64::from(MUSIC_RATE) / 1e9).rem_euclid(RAMP))
+        .collect()
+}
+
+fn phase_apart(a: f64, b: f64) -> f64 {
+    let apart = (a - b).rem_euclid(RAMP);
+    apart.min(RAMP - apart)
+}
+
+#[test]
+fn slot_1_back_while_playing_comes_in_where_the_playhead_is() {
+    on_time(|fake| {
+        set_latency(fake, "music", 30);
+        let engine = Engine::start_with_devices(
+            ramp(),
+            fake.clone(),
+            StreamConfig::in_memory_only(),
+            |_| {},
+        );
+        engine.set_device(Some("music"));
+        engine.set_routing(&[ChannelSource::Left, ChannelSource::Ltc]);
+        engine.set_output_delay(Duration::from_millis(100));
+        engine.load(1, Some(spec()));
+        wait_until("the delay", || output_delay_ms(&engine) == 100);
+        play_and_record(&engine, fake, 2, &["music"]);
+        sleep(Duration::from_millis(400));
+        let line = ramp_phases(fake, "music", 20e6)[0];
+        fake.unplug("music");
+        wait_until("the silent clock", || engine.status().device.is_none());
+        sleep(Duration::from_millis(700));
+        record(fake, &["music"]);
+        // Back slower: a seek that kept the old latency would be 30 ms off.
+        set_latency(fake, "music", 60);
+        fake.plug_in("music");
+        wait_until("slot 1 back", || engine.status().device.is_some());
+        sleep(Duration::from_millis(600));
+        assert_eq!(engine.state().status, Status::Playing);
+        assert_eq!(output_delay_ms(&engine), 100);
+        // Past its fade in: from there on it is where the old line would be.
+        let worst = ramp_phases(fake, "music", 10e6)
+            .into_iter()
+            .map(|phase| phase_apart(phase, line))
+            .fold(0.0, f64::max);
+        let ms = worst / f64::from(MUSIC_RATE) * 1e3;
+        assert!(ms < 20.0, "{ms:.1} ms off the line it runs on");
+        // Its first block comes in from nothing.
+        let heard = samples(fake, "music");
+        let (at, first) = *heard.iter().find(|(_, value)| *value > 0.0).unwrap();
+        let wanted = (line + at * f64::from(MUSIC_RATE) / 1e9).rem_euclid(RAMP) / RAMP;
+        assert!(
+            f64::from(first) < 0.2 * wanted + 1e-3,
+            "came in at {first}, the ramp is at {wanted:.3}"
+        );
+    });
+}
+
+#[test]
+fn a_delay_set_while_playing_waits_through_a_loss_and_a_return() {
+    let fake = Fake::new();
+    let engine =
+        Engine::start_with_devices(ramp(), fake.clone(), StreamConfig::in_memory_only(), |_| {});
+    engine.set_device(Some("music"));
+    engine.set_output_delay(Duration::from_millis(100));
+    engine.load(1, Some(spec()));
+    wait_until("the delay", || output_delay_ms(&engine) == 100);
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    engine.set_output_delay(Duration::from_millis(200));
+    fake.unplug("music");
+    wait_until("the silent clock", || engine.status().device.is_none());
+    sleep(Duration::from_millis(500));
+    fake.plug_in("music");
+    let until = Instant::now() + Duration::from_secs(8);
+    while engine.status().device.is_none() {
+        assert!(Instant::now() < until, "slot 1 did not come back");
+        assert_eq!(output_delay_ms(&engine), 100, "a new delay while playing");
+        sleep(Duration::from_millis(5));
+    }
+    for _ in 0..100 {
+        assert_eq!(output_delay_ms(&engine), 100, "a new delay while playing");
+        sleep(Duration::from_millis(5));
+    }
+    assert_eq!(engine.state().status, Status::Playing);
+    engine.pause(3);
+    wait_until("the delay set", || output_delay_ms(&engine) == 200);
+}
+
+#[test]
+fn a_stream_invalidated_on_slot_1_gives_the_music_slots_a_new_follower() {
+    let fake = Fake::new();
+    set_latency(&fake, "music", 10);
+    set_latency(&fake, "ltc a", 25);
+    let engine = engine_with(&fake, vec![Some(music_slot("ltc a"))]);
+    wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+    play_and_record(&engine, &fake, 2, &["ltc a"]);
+    wait_until("music on slot 2", || !positions(&fake, "ltc a").is_empty());
+    let old = fake.plugs["music"].health.lock().unwrap().clone().unwrap();
+    let opens = fake.opens_of("music");
+    old.invalidate("the sample rate changed".into());
+    wait_until("slot 1 again", || fake.opens_of("music") > opens);
+    wait_until("on it", || engine.status().device.is_some());
+    assert_eq!(engine.state().status, Status::Playing);
+    let back = Instant::now();
+    record(&fake, &["music", "ltc a"]);
+    wait_until("music on slot 2 again", || {
+        !positions(&fake, "ltc a").is_empty()
+    });
+    assert!(
+        back.elapsed() < Duration::from_secs(2),
+        "joined after {:?}",
+        back.elapsed()
+    );
+    assert_taps(&engine, 1, "one tap");
+    assert_locked(&fake, "music", "ltc a");
+}
+
+type Sent = Arc<Mutex<Vec<(Instant, [u8; 19])>>>;
+
+struct Recorder(Sent);
+
+impl PacketSink for Recorder {
+    fn send(&mut self, packet: &[u8; 19]) -> Result<(), String> {
+        self.0.lock().unwrap().push((Instant::now(), *packet));
+        Ok(())
+    }
+}
+
+/// Frames since midnight at 25 fps.
+fn artnet_frame(packet: &[u8; 19]) -> i64 {
+    let [f, sec, min, h] = [packet[14], packet[15], packet[16], packet[17]].map(i64::from);
+    ((h * 60 + min) * 60 + sec) * 25 + f
+}
+
+fn ltc_frame(key: u32) -> i64 {
+    let key = i64::from(key);
+    let (h, min, sec, f) = (
+        key / 1_000_000,
+        key / 10_000 % 100,
+        key / 100 % 100,
+        key % 100,
+    );
+    ((h * 60 + min) * 60 + sec) * 25 + f
+}
+
+#[test]
+fn the_outputs_never_see_the_new_core_standing() {
+    on_time(|fake| {
+        let engine = Engine::start_with_devices(
+            loader(),
+            fake.clone(),
+            StreamConfig::in_memory_only(),
+            |_| {},
+        );
+        engine.set_device(Some("music"));
+        engine.set_routing(&[ChannelSource::Mute, ChannelSource::Ltc]);
+        // Until the new core's first block is heard, which is D and more away.
+        engine.set_output_delay(Duration::from_millis(100));
+        engine.load(1, Some(spec()));
+        wait_until("the delay", || output_delay_ms(&engine) == 100);
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
+        engine.set_ltc_slots(vec![slot("ltc a"), None]);
+        let sent: Sent = Arc::default();
+        engine.set_artnet_with(
+            ArtnetConfig {
+                enabled: true,
+                interface: None,
+                target: ArtnetTarget::Unicast(Ipv4Addr::LOCALHOST),
+                offset_frames: 0,
+            },
+            Box::new(Recorder(sent.clone())),
+        );
+        wait_until("slot 2", || slot_state(&engine, 0) == LtcSlotState::Running);
+        sleep(Duration::from_secs(1));
+        let from_ns = fake.heard("ltc a").lock().unwrap().last_sound_ns;
+        sent.lock().unwrap().clear();
+        fake.unplug("music");
+        wait_until("the silent clock", || engine.status().device.is_none());
+        sleep(Duration::from_millis(700));
+        // In long blocks: the new core stands a while before its first one.
+        fake.plugs["music"].block.store(4_800, Ordering::SeqCst);
+        fake.plug_in("music");
+        wait_until("slot 1 back", || engine.status().device.is_some());
+        sleep(Duration::from_secs(1));
+        assert_eq!(engine.state().status, Status::Playing);
+        let packets = sent.lock().unwrap().clone();
+        assert!(packets.len() > 40, "{} Art-Net packets", packets.len());
+        // A new feed may send the frame it is on once more: a repeat, not a stand.
+        let mut repeats = 0;
+        for pair in packets.windows(2) {
+            let ((at, a), (later, b)) = (pair[0], pair[1]);
+            let (step, gap) = (artnet_frame(&b) - artnet_frame(&a), later - at);
+            repeats += usize::from(step == 0);
+            assert!(
+                (0..=2).contains(&step) && repeats <= 2 && gap < Duration::from_millis(100),
+                "Art-Net {} after {}, {gap:?} later",
+                artnet_frame(&b),
+                artnet_frame(&a)
+            );
+        }
+        let heard = since(&fake.heard("ltc a"), from_ns);
+        assert!(heard.len() > 40, "{} LTC frames", heard.len());
+        let steps: Vec<i64> = heard
+            .windows(2)
+            .map(|pair| ltc_frame(pair[1].0) - ltc_frame(pair[0].0))
+            .collect();
+        // Once at the loss, once at the return: a frame lost at most each time.
+        let skips = steps.iter().filter(|&&step| step != 1).count();
+        assert!(
+            steps.iter().all(|step| (1..=2).contains(step)) && skips <= 2,
+            "the LTC of slot 2 went {steps:?}"
+        );
+    });
+}
+
+#[test]
+fn no_delay_is_planned_in_the_attach_window() {
+    let fake = Fake::new();
+    set_latency(&fake, "music", 10);
+    set_latency(&fake, "ltc a", 25);
+    let engine = engine_with(&fake, vec![Some(music_slot("ltc a"))]);
+    wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+    sleep(Duration::from_millis(1500));
+    let delay = output_delay_ms(&engine);
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    sleep(Duration::from_millis(500));
+    fake.unplug("music");
+    wait_until("the silent clock", || engine.status().device.is_none());
+    // Slower and in long blocks: planned before its first callback, the delay would drop.
+    set_latency(&fake, "music", 40);
+    fake.plugs["music"].block.store(4_800, Ordering::SeqCst);
+    fake.plug_in("music");
+    wait_until("slot 1 back", || engine.status().device.is_some());
+    for _ in 0..100 {
+        assert_eq!(
+            output_delay_ms(&engine),
+            delay,
+            "a delay planned while it attached"
+        );
+        sleep(Duration::from_millis(5));
+    }
+    assert_eq!(engine.state().status, Status::Playing);
+}
+
+#[test]
+fn an_ltc_slot_is_not_reopened_when_slot_1_changes_clock() {
+    on_time(|fake| {
+        let started = Instant::now();
+        let engine = playing(fake);
+        engine.set_ltc_slots(vec![slot("ltc a"), None]);
+        wait_until("slot 2", || slot_state(&engine, 0) == LtcSlotState::Running);
+        sleep(Duration::from_secs(1));
+        let opens = fake.opens_of("ltc a");
+        fake.unplug("music");
+        wait_until("the silent clock", || engine.status().device.is_none());
+        sleep(Duration::from_millis(500));
+        fake.plug_in("music");
+        wait_until("slot 1 back", || engine.status().device.is_some());
+        let from = now_ns(started) + 0.5e9;
+        sleep(Duration::from_secs(3));
+        assert_eq!(fake.opens_of("ltc a"), opens, "opened again");
+        assert_eq!(slot_state(&engine, 0), LtcSlotState::Running);
+        assert_same_frames(fake, "music", "ltc a", from, "after the return");
+    });
+}
+
+#[test]
+fn ten_losses_and_returns_leak_nothing() {
+    let fake = Fake::new();
+    let engine = with_music(&fake);
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    assert_taps(&engine, 1, "playing");
+    for _ in 0..10 {
+        fake.unplug("music");
+        wait_until("the silent clock", || engine.status().device.is_none());
+        fake.plug_in("music");
+        wait_until("slot 1 back", || engine.status().device.is_some());
+        wait_until("one tap", || engine.live_taps() == 1);
+        assert_eq!(engine.state().status, Status::Playing);
+    }
+    assert_taps(&engine, 1, "after ten returns");
+    wait_until("the old clocks let go", || engine.retired_maps() == 0);
+    // A queue of returns never drained would hold back every load.
+    // More than the 64 a core's queue of returns holds.
+    for seq in 3..3 + 80 {
+        engine.load(seq, Some(spec()));
+        wait_until("the load", || engine.state().seq == seq);
+    }
 }

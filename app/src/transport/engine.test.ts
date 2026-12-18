@@ -27,7 +27,7 @@ function fakeAudio() {
       transportHandlers.add(handler);
       return () => transportHandlers.delete(handler);
     },
-    load: (seq, track) => sent.push(["load", seq, track]),
+    load: (seq, track, next) => sent.push(next ? ["load", seq, track, next] : ["load", seq, track]),
     play: (seq) => sent.push(["play", seq]),
     pause: (seq) => sent.push(["pause", seq]),
     seek: (seq, position) => sent.push(["seek", seq, position]),
@@ -502,6 +502,53 @@ test("load clears the next track", () => {
   // The engine forgets it on load as well; a move to it is no longer expected.
   fake.emit({ trackId: "b", status: "stopped", positionSamples: -22050 });
   expect(fake.transport.getState().trackId).toBe("a");
+});
+
+test("a load carries its next track, and the same promise after it sends nothing", () => {
+  const fake = setup(null);
+  fake.transport.load(track, { next: nextOne, endAction: "playNext" });
+  expect(fake.sent).toEqual([
+    ["load", 1, { ...track }, { next: { ...nextOne }, endAction: "playNext" }],
+  ]);
+  fake.transport.setNext({ ...nextOne }, "playNext");
+  expect(fake.sent).toHaveLength(1);
+  fake.transport.setNext(nextOne, "advance");
+  expect(fake.sent.at(-1)).toEqual(["next", { ...nextOne }, "advance"]);
+});
+
+test("a load that carries no next track still sends the next command after it", () => {
+  const fake = setup(null);
+  const nexts = () => fake.sent.filter(([command]) => command === "next");
+  fake.transport.load(track, { next: null, endAction: "playNext" });
+  // The engine takes a load with no next track as a plain load, which leaves the old one's
+  // music in place: only the next command clears it.
+  fake.transport.setNext(null, "playNext");
+  fake.transport.setNext(null, "playNext");
+  expect(nexts()).toEqual([["next", null, "playNext"]]);
+});
+
+test("the next track a load carries is followed when the engine moves on to it", () => {
+  const fake = setup(null);
+  fake.transport.load(track, { next: nextOne, endAction: "playNext" });
+  playing(fake, 90000);
+  fake.emit({ trackId: "b", status: "playing", positionSamples: -22050 });
+  expect(fake.transport.getState()).toMatchObject({ trackId: "b", sampleRate: 44100 });
+});
+
+test("a load that carries a stop promises nothing, and no track carries nothing", () => {
+  const fake = setup(null);
+  fake.transport.load(track, { next: nextOne, endAction: "stop" });
+  expect(fake.sent.at(-1)).toEqual([
+    "load",
+    1,
+    { ...track },
+    { next: { ...nextOne }, endAction: "stop" },
+  ]);
+  playing(fake, 90000);
+  fake.emit({ trackId: "b", status: "playing", positionSamples: -22050 });
+  expect(fake.transport.getState().trackId).toBe("a");
+  fake.transport.load(null, { next: nextOne, endAction: "playNext" });
+  expect(fake.sent.at(-1)).toEqual(["load", 3, null]);
 });
 
 test("takes over the next track when the engine moves on", () => {

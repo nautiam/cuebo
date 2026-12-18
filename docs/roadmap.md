@@ -46,6 +46,7 @@ the LTC decodes back without a wrong frame.
 | Channel routing on one audio device | Done in the code; not yet measured on real Windows and Mac machines (phase 0 and the [hardware checklist](hardware-checklist.md) are still to run) |
 | Cue types, cues on the waveform, the cue list, Timeline Breakdown | Done |
 | Reassigning the playback and cue keys | Done |
+| Ctrl+Shift on Windows and Linux where a Mac has Cmd+Option (the two label settings, the large cue moves): Ctrl+Alt is AltGr on many layouts, and Linux desktops take Ctrl+Alt+arrows | Done |
 | CSV and TAB import and export | Done |
 | Backup, templates | Done |
 | Quicker cue editing (plan 14): typing TIME in the cue list, selecting cues with a box, a key for Go to End | Done |
@@ -70,10 +71,10 @@ the LTC decodes back without a wrong frame.
 | A *Release* workflow that builds the installers and makes a draft release when a tag is pushed | Done; not yet run on a real tag |
 | A log file (`cuebo.log`, with **Tools > Open Log Folder**) to attach to a problem report | Done in the code; not yet tried on real Windows and Mac machines |
 
-The first public release, 0.1.0, comes after this, as a pre-release. Its installers are
-downloaded and opened before it is published; the
-[hardware checklist](hardware-checklist.md) is run on real machines after the release (see
-[`releasing.md`](releasing.md)).
+The first public release, 0.1.0, comes after this, as a pre-release. Before it is published,
+the name is searched in the trademark registers and every installer is downloaded and
+opened; the `tc-probe` runs and the [hardware checklist](hardware-checklist.md) come after
+it (see [`releasing.md`](releasing.md), *Before the first public release* and *After 0.1.0*).
 
 ## Phase 2: export to lighting consoles
 
@@ -92,8 +93,8 @@ downloaded and opened before it is published; the
 - Reading LTC that is already in an audio file: done in the code (see [the user guide](user-guide.md#files-with-ltc-already-in-them)); not yet tried on real files from a show.
 - OSC in and out, with OSC and command columns (plan 11, done in the code: see [the user guide](user-guide.md#osc-messages-from-the-cues-and-commands-from-other-machines)). Volume, Notes Overlay, save, ping and version commands, and the status messages (transport, volume, chase, A–B loop), are done in the code too; not yet tried with QLab or a console.
 - Several audio devices at once (plan 12): three device slots, where slots 2 and 3 play LTC with their own delay. Done in the code; not yet tried on real hardware. Music on slots 2 and 3 (plan 20): a **Play music** switch for each, a copy of slot 1 resampled to follow its clock, one **Slot N delay (ms)** for music and LTC, and an extra delay of every output when a slot is slower than slot 1. Done in the code; not yet tried on real hardware.
-- A device that goes away during a show, opened again by itself when it is plugged back in (plan 22, part 1): done in the code; not yet tried on real Windows and Mac hardware. Slot 1 lost while playing stops playback; once the device is back it opens where it stopped, and Play goes on. The LTC slots and the LTC input of timecode in open again by themselves too.
-- The playhead, the timecode and the cues running on while the device of slot 1 is lost, and the music coming back at the right place with a fade-in (plan 22, part 2): being built.
+- A device that goes away during a show, opened again by itself when it is plugged back in (plan 22, part 1): done in the code; not yet tried on real Windows and Mac hardware. The LTC slots and the LTC input of timecode in open again by themselves too.
+- The playhead, the timecode and the cues running on while the device of slot 1 is lost, and the music coming back at the right place with a fade-in (plan 22, part 2): done in the code; not yet tried on real hardware.
 
 ## Phase 4: video
 
@@ -132,6 +133,10 @@ Left for after 0.1.0:
   new crate (`tauri-plugin-single-instance`), so it waits for the project owner's go-ahead.
 - **AppImage or Flatpak for other Linux distributions**, with the source of the bundled LGPL
   libraries attached.
+- **Real-time priority for the timecode threads on macOS.** The threads that send MTC, OSC
+  and Art-Net, and the one that keeps the clock when there is no device, would ask macOS for
+  a fixed share of each few milliseconds, through the system call itself (no new crate).
+  It waits for a real Mac, since it cannot be checked on Linux.
 
 ## Not planned
 
@@ -153,8 +158,6 @@ Things that need the project owner or real hardware before they can be settled:
   Cmd+Option+P and Cmd+C, V, A, Z, which the macOS menu may take before the page does.
 - Cues, import, export, templates and backups were tried by hand in a browser page; the
   desktop build still needs a pass with real dialogs and files on each system.
-- Whether Linux desktops take Ctrl+Alt+L, Ctrl+Alt+P or Ctrl+Alt+arrows for themselves
-  (locking the screen, changing workspace), and which keys to use instead if they do.
 - The change from one track to the next, and Show Mode, have been tested in code but not
   yet by hand on a built app: on the build, check that the music, LTC, MTC and Art-Net
   carry on without a fault at the change, and that every way to edit is refused in Show
