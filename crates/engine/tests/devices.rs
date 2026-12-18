@@ -388,6 +388,37 @@ fn a_load_during_a_stall_is_not_run_on() {
     assert_eq!(state.position_samples, 0);
 }
 
+/// The same with its next track: it still waits, and once the device is back it plays into it.
+#[test]
+fn a_load_with_its_next_during_a_stall_is_not_run_on_and_keeps_the_next() {
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
+    let engine = playing_long(&fake, &rates);
+    sleep(Duration::from_millis(1_000));
+    fake.stalled.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(500));
+    engine.load_with_next(3, Some(named("b")), Some((named("c"), EndAction::PlayNext)));
+    let until = Instant::now() + Duration::from_secs(4);
+    while engine.status().device.is_some() && Instant::now() < until {
+        sleep(Duration::from_millis(10));
+    }
+    assert!(engine.status().device.is_none(), "not lost");
+    sleep(Duration::from_millis(300));
+    let state = engine.state();
+    assert_eq!(state.track_id.as_deref(), Some("b"));
+    assert_ne!(state.status, Status::Playing);
+    assert_eq!(state.position_samples, 0);
+    // The device is back: Play opens it again.
+    fake.stalled.store(false, Ordering::SeqCst);
+    engine.play(4);
+    let until = Instant::now() + Duration::from_secs(5);
+    while engine.state().track_id.as_deref() != Some("c") && Instant::now() < until {
+        sleep(Duration::from_millis(10));
+    }
+    let state = engine.state();
+    assert_eq!(state.track_id.as_deref(), Some("c"), "{state:?}");
+    assert_eq!(state.status, Status::Playing);
+}
+
 /// A cue loaded and played while the sound was dead runs from its start once the loss is known.
 #[test]
 fn a_go_during_a_stall_runs_the_new_cue_from_its_start() {

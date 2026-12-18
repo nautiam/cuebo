@@ -595,6 +595,39 @@ fn a_next_tracks_cache_stays_while_a_cache_for_its_aux_slot_is_made() {
 }
 
 #[test]
+fn a_next_track_given_with_the_load_keeps_its_cache_through_the_loads_first_trim() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let (a, b) = (wav(dir.path(), "a.wav", 2.0), wav(dir.path(), "b.wav", 2.0));
+    {
+        let (engine, _) = start(config(&cache));
+        engine.load(1, Some(spec("b", &b, 2.0)));
+        engine.play(2);
+        playing_past(&engine, 2, 0);
+    }
+    let made = caches(&cache);
+    assert_eq!(made.len(), 1);
+    let b_cache = cache.join(&made[0]);
+    age(&b_cache);
+    let one = std::fs::metadata(&b_cache).unwrap().len();
+    let (engine, _) = start(StreamConfig {
+        cache_cap_bytes: one + one / 2,
+        ..config(&cache)
+    });
+    // A has no cache, so its load makes room at once; B, the oldest, is wanted next.
+    // Not caught here: B wanted only just after A's loader starts, a race of microseconds.
+    engine.load_with_next(
+        1,
+        Some(spec("a", &a, 2.0)),
+        Some((spec("b", &b, 2.0), EndAction::PlayNext)),
+    );
+    wait_for("the cache of a", || {
+        caches(&cache).iter().any(|name| *name != made[0])
+    });
+    assert!(caches(&cache).contains(&made[0]), "{:?}", caches(&cache));
+}
+
+#[test]
 fn a_track_left_while_its_cache_is_made_leaves_nothing_behind() {
     let dir = tempfile::tempdir().unwrap();
     let cache = dir.path().join("cache");
@@ -682,6 +715,45 @@ fn loading_the_next_track_while_its_cache_is_made_goes_on_from_where_it_was() {
         .into_iter()
         .fold(0.0, f32::max);
     engine.load(3, Some(spec("x", &next, 4.0)));
+    wait_for("x's cache", || {
+        engine.status().preparing.is_none() && caches(&cache).len() == 2
+    });
+    let after = progress_of(&preparing(&events)[before..], "x");
+    assert!(
+        after.iter().all(|&p| p >= reached - 0.011),
+        "{reached} then {after:?}"
+    );
+}
+
+#[test]
+fn loading_the_next_track_with_its_own_next_goes_on_with_its_cache_from_where_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let playing = wav(dir.path(), "playing.wav", 10.0);
+    let next = wav(dir.path(), "next.wav", 4.0);
+    let after_next = wav(dir.path(), "after.wav", 0.5);
+    let (engine, events) = start(StreamConfig {
+        write_bytes_per_second: 200_000,
+        ..config(&cache)
+    });
+    engine.load(1, Some(spec("a", &playing, 10.0)));
+    engine.play(2);
+    playing_past(&engine, 2, 0);
+    engine.set_next(Some(spec("x", &next, 4.0)), EndAction::PlayNext);
+    wait_for("x a fifth made", || {
+        progress_of(&preparing(&events), "x")
+            .iter()
+            .any(|&p| p >= 0.2)
+    });
+    let before = preparing(&events).len();
+    let reached = progress_of(&preparing(&events), "x")
+        .into_iter()
+        .fold(0.0, f32::max);
+    engine.load_with_next(
+        3,
+        Some(spec("x", &next, 4.0)),
+        Some((spec("y", &after_next, 0.5), EndAction::PlayNext)),
+    );
     wait_for("x's cache", || {
         engine.status().preparing.is_none() && caches(&cache).len() == 2
     });

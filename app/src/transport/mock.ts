@@ -72,10 +72,10 @@ export function createMockTransport(now: () => number): Transport & { tick(): vo
         listeners.delete(listener);
       };
     },
-    load(next) {
+    load(next, promise) {
       track = next;
-      promised = null;
-      endAction = "stop";
+      endAction = (next && promise?.endAction) || "stop";
+      promised = endAction === "stop" ? null : (promise?.next ?? null);
       set({
         status: "stopped",
         trackId: next?.id ?? null,

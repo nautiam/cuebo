@@ -804,7 +804,11 @@ export interface AudioPort {
   status(): Promise<EngineStatus>;
   onStatus(handler: (status: EngineStatus) => void): () => void;
   onTransport(handler: (state: EngineTransportState) => void): () => void;
-  load(seq: number, track: EngineTrack | null): void;
+  load(
+    seq: number,
+    track: EngineTrack | null,
+    next?: { next: EngineTrack | null; endAction: EndOfTrack },
+  ): void;
   play(seq: number): void;
   pause(seq: number): void;
   seek(seq: number, positionSamples: number): void;
