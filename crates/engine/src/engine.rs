@@ -1278,8 +1278,16 @@ struct Slot {
 
 impl Slot {
     fn plays_music(&self) -> bool {
-        self.wanted.as_ref().is_some_and(|wanted| wanted.music)
-            && self.state != LtcSlotState::SameAsMusic
+        // With no music route it plays nothing, so it must not delay everything else.
+        self.wanted.as_ref().is_some_and(|wanted| {
+            wanted.music
+                && wanted.routes.iter().any(|route| {
+                    matches!(
+                        route,
+                        ChannelSource::Left | ChannelSource::Right | ChannelSource::Mono
+                    )
+                })
+        }) && self.state != LtcSlotState::SameAsMusic
     }
 
     fn behind(&self) -> bool {
