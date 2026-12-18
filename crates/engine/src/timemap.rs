@@ -242,6 +242,25 @@ impl TimeMap {
         )
     }
 
+    /// The latest kept anchor of `generation`, which later ones may have followed.
+    pub fn latest_of(&self, generation: u64) -> Option<Anchor> {
+        let values = self.kept.read_with(|kept| {
+            let count = kept[0].load(Ordering::Relaxed) as usize;
+            (count.saturating_sub(KEPT)..count)
+                .rev()
+                .find(|&index| field(kept, index, 3) == generation)
+                .map(|index| std::array::from_fn::<u64, 5, _>(|f| field(kept, index, f)))
+        })?;
+        let [position, at_nanos, playing, generation, loads] = values;
+        Some(Anchor {
+            position: position as i64,
+            at_nanos,
+            playing: playing != 0,
+            generation,
+            loads,
+        })
+    }
+
     /// Where generation `generation` began, while it is the latest.
     pub fn began(&self, generation: u64) -> Option<i64> {
         let [began, position] = self.began.read();

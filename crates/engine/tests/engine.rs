@@ -7,9 +7,11 @@ use std::sync::{Arc, Mutex};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use cuebo_engine::chase::{ChaseConfig, InputProblem, TimecodeSample, TimecodeSource};
 use cuebo_engine::{
-    ArtnetConfig, ArtnetTarget, EndAction, Engine, EngineEvent, Loader, Media, MediaError,
-    MediaInfo, MtcConfig, OutputState, Problem, Status, StreamConfig, TrackSpec, TransportState,
+    ArtnetConfig, ArtnetTarget, ChaseMode, EndAction, Engine, EngineEvent, Loader, Media,
+    MediaError, MediaInfo, MtcConfig, OutputState, Problem, Status, StreamConfig, TrackSpec,
+    TransportState,
 };
 use timecode::FrameRate;
 
@@ -667,6 +669,52 @@ fn heard_at_is_none_when_stopped() {
     let paused = wait_for(&engine, |state| state.status == Status::Paused);
     assert_eq!(paused.heard_at_unix_ms, None);
     for (_, state) in transports(&events) {
+        assert_eq!(
+            state.heard_at_unix_ms.is_some(),
+            state.status == Status::Playing,
+            "{state:?}"
+        );
+    }
+}
+
+/// Holds the control thread once, in the tick after it is armed.
+struct Holding(Arc<AtomicBool>);
+
+impl TimecodeSource for Holding {
+    fn poll(&mut self, _: &mut Vec<TimecodeSample>) {
+        if self.0.swap(false, Ordering::SeqCst) {
+            sleep(Duration::from_millis(500));
+        }
+    }
+
+    fn problem(&self) -> Option<InputProblem> {
+        None
+    }
+}
+
+#[test]
+fn a_playing_state_reported_late_still_says_when_it_is_heard() {
+    let (engine, events) = start(Some(slow_loader(Duration::ZERO)));
+    let hold = Arc::new(AtomicBool::new(false));
+    let source = Box::new(Holding(hold.clone()));
+    engine.set_timecode_in(Some((source, ChaseConfig::default(), ChaseMode::Follow)));
+    engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 0.2)));
+    engine.set_next(
+        Some(spec("b", Some("b.wav".into()), 48_000, 0.1)),
+        EndAction::PlayNext,
+    );
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    // While the control thread is held, a plays into b and b ends: b's start is told late.
+    hold.store(true, Ordering::SeqCst);
+    wait_for(&engine, |state| {
+        state.track_id.as_deref() == Some("b") && state.status == Status::Stopped
+    });
+    let reported = transports(&events);
+    assert!(reported
+        .iter()
+        .any(|(_, state)| state.status == Status::Playing));
+    for (_, state) in reported {
         assert_eq!(
             state.heard_at_unix_ms.is_some(),
             state.status == Status::Playing,
