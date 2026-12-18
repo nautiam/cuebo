@@ -4261,7 +4261,7 @@ impl Control {
         self.install(Some(Output::Device(device)), link, rate, kept, runs);
     }
 
-    /// The track position the line of the current link reaches at `at`, inside the loop.
+    /// The track position the line of the current link reaches at `at`, round a loop the core takes.
     fn heard_position(&mut self, at: Instant) -> Option<i64> {
         let applied = self.link.shared.read();
         let view = self.view_of(applied.loads)?;
@@ -4273,7 +4273,7 @@ impl Control {
             let nanos = at.saturating_duration_since(self.epoch).as_nanos() as u64;
             position = self.smoother.position_at(nanos);
         }
-        // The core loops only from short of B: one already past it plays on, as a loop set behind.
+        // The core loops only while short of B: past it, as with a loop set behind, it plays on.
         match snapshot
             .loop_span
             .filter(|&(a, b)| b > a && snapshot.position < b)
