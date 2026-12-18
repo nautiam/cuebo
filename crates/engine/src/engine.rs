@@ -695,6 +695,10 @@ impl Renderer {
             loop_end,
         );
         self.core.render_heard(out, wire);
+        let frames = (out.len() / self.core.channels().max(1)) as u64;
+        self.shared
+            .map
+            .rendered_until(heard_at + frames * 1_000_000_000 / rate);
         if let Some(old) = self.core.take_released() {
             let _ = self.returns.try_push(old);
         }

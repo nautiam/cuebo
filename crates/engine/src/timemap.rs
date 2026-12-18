@@ -110,6 +110,8 @@ pub struct TimeMap {
     /// The first anchor of the latest generation: a sender may only see later ones.
     began: SeqCell<2>,
     began_generation: AtomicU64,
+    /// When the last sample rendered is heard; `u64::MAX` until a render says.
+    rendered_until: AtomicU64,
 }
 
 impl Default for TimeMap {
@@ -119,6 +121,7 @@ impl Default for TimeMap {
             kept: SeqCell::new([0; 1 + KEPT * SLOT]),
             began: SeqCell::new([u64::MAX, 0]),
             began_generation: AtomicU64::new(u64::MAX),
+            rendered_until: AtomicU64::new(u64::MAX),
         }
     }
 }
@@ -248,6 +251,15 @@ impl TimeMap {
         (began == generation).then_some(position as i64)
     }
 
+    /// From the audio thread, once a buffer is rendered.
+    pub fn rendered_until(&self, nanos: u64) {
+        self.rendered_until.store(nanos, Ordering::Release);
+    }
+
+    pub fn heard_rendered_until(&self) -> u64 {
+        self.rendered_until.load(Ordering::Acquire)
+    }
+
     pub fn read(&self) -> Anchor {
         let [position, at_nanos, playing, generation, loads] = self.cell.read();
         Anchor {
@@ -265,6 +277,8 @@ const GAIN: f64 = 0.03;
 const RATE_GAIN: f64 = GAIN * GAIN / (2.0 - GAIN);
 /// Real devices are off by a few hundred ppm; anything past this is a glitch, not a clock.
 const MAX_RATE_ERROR: f64 = 0.01;
+/// Far past a callback's jitter: sound was dropped (a stall), and it is heard from then on.
+const JUMP_NANOS: f64 = 20e6;
 
 /// A steady line through the anchors: the device's sample clock against the system clock.
 #[derive(Clone, Copy, Debug)]
@@ -307,6 +321,10 @@ impl Smoother {
         let predicted = self.base_nanos + moved as f64 * self.nanos_per_sample;
         let error = at - predicted;
         self.base_position = anchor.position;
+        if error.abs() > JUMP_NANOS {
+            self.base_nanos = at;
+            return;
+        }
         self.base_nanos = predicted + GAIN * error;
         let limit = self.nominal * MAX_RATE_ERROR;
         self.nanos_per_sample = (self.nanos_per_sample + RATE_GAIN * error / moved as f64)
@@ -490,6 +508,18 @@ mod tests {
         paused.playing = false;
         smoother.update(paused);
         assert_eq!(smoother.exact_position_at(9_000_000_000), 5_000.0);
+    }
+
+    #[test]
+    fn smoother_jumps_with_sound_a_stall_dropped() {
+        let mut smoother = Smoother::new(48_000);
+        for k in 0..100 {
+            smoother.update(anchor(480 * k, TICK * k as u64, 1));
+        }
+        let dropped = 30_000_000;
+        smoother.update(anchor(480 * 100, TICK * 100 + dropped, 1));
+        let error = smoother.nanos_at(480 * 101) as i64 - (TICK * 101 + dropped) as i64;
+        assert!(error.abs() < 100_000, "{error} ns");
     }
 
     #[test]
