@@ -393,7 +393,10 @@ Ctrl+Shift+, (Cmd+Shift+, trên Mac) mở Cài đặt ở đúng mục này.
 - Dòng bên dưới cho biết đang dùng thiết bị nào: *Đang dùng: tên, N kênh, tần số Hz*, hoặc
   vì sao không có: *Chưa kết nối · đang chờ tên*, *Không mở được thiết bị · Cuebo thử lại mỗi
   giây*, hay *Không có thiết bị âm thanh · Cuebo mở thiết bị khi được cắm vào*. Trỏ vào thì
-  hiện lý do.
+  hiện lý do. Trong lúc Cuebo đang mở một thiết bị vừa trở lại khi đang phát, dòng này ghi
+  *Đang kết nối · tên*: có thiết bị, như Bluetooth, cần vài trăm ms mới chạy. Cuebo chờ tối
+  đa 2 giây, quá thì thả ra rồi thử lại. Không cần làm gì; nếu dòng này cứ hiện lại, hãy xem
+  thiết bị hay dây cáp.
 - **Các kênh:** mỗi kênh của thiết bị đang dùng một dòng, **Kênh 1**, **Kênh 2**…, mỗi dòng
   chọn một trong **Tắt**, **Nhạc Track kênh trái**, **Nhạc Track kênh phải**,
   **Nhạc Track mono** hoặc **LTC**. Các dòng này chỉ có khi đang dùng một thiết bị, và
