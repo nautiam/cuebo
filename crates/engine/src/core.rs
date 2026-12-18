@@ -234,6 +234,13 @@ pub enum Command {
         seq: u64,
         position: i64,
     },
+    /// A Seek for a core that takes over a running line: `position` is meant to be heard at
+    /// `heard_at`, in nanoseconds from the engine's epoch. See `Core::land_seek`.
+    SeekHeard {
+        seq: u64,
+        position: i64,
+        heard_at: u64,
+    },
     ReturnToStart {
         seq: u64,
         enabled: bool,
@@ -381,6 +388,8 @@ pub struct Core {
     delay_at: usize,
     /// Frames rendered with nothing sounding since the last that sounded.
     silent: usize,
+    /// Kept from a `SeekHeard` until the run on it waits for plays.
+    seek_heard: Option<u64>,
 }
 
 impl Core {
@@ -439,6 +448,7 @@ impl Core {
             lines: std::array::from_fn(|_| vec![0.0; max_delay_frames(engine_rate).max(1)]),
             delay_at: 0,
             silent: usize::MAX,
+            seek_heard: None,
         }
     }
 
@@ -512,6 +522,16 @@ impl Core {
 
     /// Hands back the tracks a command replaced, to be dropped away from the audio thread.
     pub fn apply(&mut self, command: Command) -> Replaced {
+        if matches!(
+            command,
+            Command::Load { .. }
+                | Command::Play { .. }
+                | Command::Pause { .. }
+                | Command::Halt
+                | Command::Seek { .. }
+        ) {
+            self.seek_heard = None;
+        }
         match command {
             Command::Load { seq, track } => {
                 self.seq = seq;
@@ -554,14 +574,14 @@ impl Core {
                 self.pending_delay = (frames != self.delay).then_some(frames);
                 self.settle_delay();
             }
-            Command::Seek { seq, position } => {
-                self.seq = seq;
-                self.position = position.clamp(self.first(), self.last());
-                self.started_from = self.position;
-                self.generation += 1;
-                if self.status == Status::Playing {
-                    self.restart_sound();
-                }
+            Command::Seek { seq, position } => self.seek(seq, position),
+            Command::SeekHeard {
+                seq,
+                position,
+                heard_at,
+            } => {
+                self.seek(seq, position);
+                self.seek_heard = Some(heard_at);
             }
             Command::ReturnToStart { seq, enabled } => {
                 self.seq = seq;
@@ -623,6 +643,39 @@ impl Core {
             }
         }
         [None, None]
+    }
+
+    fn seek(&mut self, seq: u64, position: i64) {
+        self.seq = seq;
+        self.position = position.clamp(self.first(), self.last());
+        self.started_from = self.position;
+        self.generation += 1;
+        if self.status == Status::Playing {
+            self.restart_sound();
+        }
+    }
+
+    /// Before the block from `wire` is published: on by as long as it is heard off `heard_at`,
+    /// round the loop and up to the end as playing goes.
+    pub fn land_seek(&mut self, wire: u64) {
+        let Some(meant) = self.seek_heard.filter(|_| self.status == Status::Playing) else {
+            return;
+        };
+        self.seek_heard = None;
+        let rate = u64::from(self.rate.max(1));
+        let heard = wire + self.delay as u64 * 1_000_000_000 / rate;
+        let late = (heard as f64 - meant as f64) * rate as f64 / 1e9;
+        let (from, to) = (self.position, self.position + late.round() as i64);
+        if to == from {
+            return;
+        }
+        self.position = match self.loop_span {
+            Some((a, b)) if from < b && (to >= b || (from >= a && to < a)) => {
+                a + (to - a).rem_euclid(b - a)
+            }
+            _ => to.clamp(self.first(), self.last()),
+        };
+        self.ltc_from = self.next_frame_edge();
     }
 
     fn take_mix(&mut self) {
