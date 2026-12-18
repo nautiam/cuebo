@@ -100,6 +100,7 @@
     "deviceGonePlaying": "Thiết bị âm thanh đã ngắt: nhạc đang im lặng, timecode vẫn chạy",
     "deviceGoneStopped": "Thiết bị âm thanh đã ngắt: cắm lại rồi bấm Phát",
     "ltcLost": "Thiết bị LTC đã ngắt",
+    "ltcMusicLost": "Thiết bị khe {{n}} đã ngắt: nhạc và LTC của khe đã dừng",
     "preparing": "Đang chuẩn bị nhạc… {{percent}}%",
     "preparingNext": "Track kế: đang chuẩn bị nhạc… {{percent}}%",
     "underrun": "Nhạc bị ngắt: không đọc kịp từ đĩa",

@@ -36,7 +36,14 @@ import {
   stageVolume,
   useLiveVolume,
 } from "../transport/volume";
-import { defaultRouting, musicRouteName, routingFor } from "./AudioSettings";
+import {
+  carriesMusic,
+  defaultRouting,
+  MAX_CHANNELS,
+  musicRouteName,
+  routingFor,
+  slotRoutingFor,
+} from "./AudioSettings";
 import { mediaProblemText } from "./mediaProblemText";
 import { useTimecodeInProblem } from "./timecodeInText";
 import "./transport.css";
@@ -353,18 +360,28 @@ function BesideNotice(props: {
 function LtcSlotNotice() {
   const { t } = useTranslation();
   const slots = useEngineStatus((state) => state.status?.ltcSlots);
+  const output = useSettings((state) => state.settings.audioOutput);
   const gone = (slots ?? []).flatMap((slot, index) =>
-    slot.state === "lost" || slot.state === "failed" ? [index + 2] : [],
+    slot.state === "lost" || slot.state === "failed" ? [{ n: index + 2, slot, index }] : [],
   );
   if (gone.length === 0) return null;
+  // As the engine counts it: only music routes the device had are heard.
+  const playedMusic = ({ slot, index }: (typeof gone)[number]) => {
+    const wanted = output.ltcSlots[index];
+    if (!wanted || wanted.device === null) return false;
+    const width = Math.min(slot.lastChannels ?? MAX_CHANNELS, MAX_CHANNELS);
+    return slotRoutingFor(output.routes, wanted, wanted.device, width).some(carriesMusic);
+  };
+  const music = gone.filter(playedMusic).map(({ n }) => t("transport.ltcMusicLost", { n }));
+  const ltcOnly = gone.some((one) => !playedMusic(one));
   return (
     <span
       className="transport-notice transport-notice-alert"
       data-testid="ltc-slot-notice"
       role="alert"
-      title={gone.map((n) => t("settings.audio.slot", { n })).join(", ")}
+      title={gone.map(({ n }) => t("settings.audio.slot", { n })).join(", ")}
     >
-      {t("transport.ltcLost")}
+      {[...music, ...(ltcOnly ? [t("transport.ltcLost")] : [])].join(" · ")}
     </span>
   );
 }

@@ -603,6 +603,99 @@ test("the bottom bar says in red when a slot's device is lost or failed", async 
   expect(notice()).toBeNull();
 });
 
+async function openWithSlots(
+  slots: Partial<Settings["audioOutput"]["ltcSlots"][number]>[],
+  routes: Settings["audioOutput"]["routes"],
+  language: "en" | "vi" = "en",
+) {
+  const backend = new SlotBackend();
+  await backend.saveSettings({
+    ...structuredClone(DEFAULT_SETTINGS),
+    language: language === "vi" ? "vi" : null,
+    audioOutput: {
+      ...DEFAULT_SETTINGS.audioOutput,
+      routes,
+      ltcSlots: DEFAULT_SETTINGS.audioOutput.ltcSlots.map((slot, index) => ({
+        ...slot,
+        ...slots[index],
+      })),
+    },
+  });
+  backend.seedProject("/shows/a.cuebo", sampleProject(["/music/song.wav"]));
+  const app = await startApp(backend, language);
+  await act(() => app.services.lifecycle.openProject("/shows/a.cuebo"));
+}
+
+const lostSlots = (lastChannels: (number | null)[]) =>
+  act(() =>
+    heard.setState({
+      status: {
+        ...RUNNING,
+        ltcSlots: [0, 1].map((index) => {
+          const channels = lastChannels[index];
+          return channels === undefined
+            ? OFF
+            : { state: "lost", device: null, lastChannels: channels };
+        }),
+      },
+    }),
+  );
+
+test("a lost slot that plays music is named, with its music, in the bottom bar", async () => {
+  await openWithSlots(
+    [
+      { enabled: true, device: "Focusrite 2i2", music: true },
+      { enabled: true, device: "MOTU M4", music: false },
+    ],
+    { "Focusrite 2i2": ["left", "right"], "MOTU M4": ["ltc", "mute"] },
+  );
+  const notice = () => screen.getByTestId("ltc-slot-notice");
+  act(() =>
+    heard.setState({
+      status: {
+        ...RUNNING,
+        ltcSlots: [{ state: "lost", device: null, lastChannels: 2 }, OFF],
+      },
+    }),
+  );
+  expect(notice().textContent).toBe("Slot 2 device disconnected: its music and LTC stopped");
+  lostSlots([2, 4]);
+  expect(notice().textContent).toBe(
+    "Slot 2 device disconnected: its music and LTC stopped · LTC device disconnected",
+  );
+  expect(notice().getAttribute("title")).toBe("Slot 2, Slot 3");
+  act(() =>
+    heard.setState({
+      status: { ...RUNNING, ltcSlots: [OFF, { state: "failed", device: null, lastChannels: 4 }] },
+    }),
+  );
+  expect(notice().textContent).toBe("LTC device disconnected");
+});
+
+test("a lost music slot with no music channel it had keeps the LTC notice", async () => {
+  await openWithSlots([{ enabled: true, device: "Focusrite 2i2", music: true }], {
+    "Focusrite 2i2": ["ltc", "left"],
+  });
+  lostSlots([1]);
+  expect(screen.getByTestId("ltc-slot-notice").textContent).toBe("LTC device disconnected");
+  lostSlots([null]);
+  expect(screen.getByTestId("ltc-slot-notice").textContent).toBe(
+    "Slot 2 device disconnected: its music and LTC stopped",
+  );
+});
+
+test("a lost music slot reads in Vietnamese", async () => {
+  await openWithSlots(
+    [{ enabled: true, device: "Focusrite 2i2", music: true }],
+    { "Focusrite 2i2": ["left", "right"] },
+    "vi",
+  );
+  lostSlots([2]);
+  expect(screen.getByTestId("ltc-slot-notice").textContent).toBe(
+    "Thiết bị khe 2 đã ngắt: nhạc và LTC của khe đã dừng",
+  );
+});
+
 test("Show Mode does not hide the notice", async () => {
   const backend = new SlotBackend();
   current = backend.engine;

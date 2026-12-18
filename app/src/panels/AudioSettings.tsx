@@ -88,7 +88,7 @@ export function slotRoutingFor(
 }
 
 const LTC_SOURCES: ChannelSource[] = ["mute", "ltc"];
-const carriesMusic = (source: ChannelSource) =>
+export const carriesMusic = (source: ChannelSource) =>
   source === "left" || source === "right" || source === "mono";
 
 export function AudioSettings() {
