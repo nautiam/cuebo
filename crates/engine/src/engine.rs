@@ -527,7 +527,7 @@ impl Watchdog {
 /// What the audio side publishes after every render, read without locks.
 pub(crate) struct Shared {
     pub(crate) map: Arc<TimeMap>,
-    snapshot: SeqCell<12>,
+    snapshot: SeqCell<13>,
     /// Taps freed on the audio thread for want of room to send them back: a bug if not 0.
     tap_overflows: AtomicU64,
     /// Taps the core writes, after the last render.
@@ -540,13 +540,15 @@ struct Applied {
     snapshot: Snapshot,
     loads: u64,
     commands: u64,
+    /// Changes queued so far: the end of a track queues one without a command.
+    records: u64,
 }
 
 impl Shared {
     fn new() -> Shared {
         Shared {
             map: Arc::default(),
-            snapshot: SeqCell::new([0; 12]),
+            snapshot: SeqCell::new([0; 13]),
             tap_overflows: AtomicU64::new(0),
             live_taps: AtomicU64::new(0),
         }
@@ -557,6 +559,7 @@ impl Shared {
             snapshot,
             loads,
             commands,
+            records,
         } = applied;
         let status = match snapshot.status {
             Status::Stopped => 0,
@@ -579,11 +582,12 @@ impl Shared {
             b,
             snapshot.output_delay as u64,
             u64::from(snapshot.drained),
+            records,
         ]);
     }
 
     fn read(&self) -> Applied {
-        let [seq, status, position, generation, advances, loads, commands, looping, a, b, delay, drained] =
+        let [seq, status, position, generation, advances, loads, commands, looping, a, b, delay, drained, records] =
             self.snapshot.read();
         let status = match status {
             1 => Status::Playing,
@@ -603,6 +607,7 @@ impl Shared {
             },
             loads,
             commands,
+            records,
         }
     }
 }
@@ -622,6 +627,7 @@ pub struct Renderer {
     /// The number of the next track, if one is set.
     pending: Option<u64>,
     applied: u64,
+    records: u64,
 }
 
 impl Renderer {
@@ -736,10 +742,12 @@ impl Renderer {
             snapshot: self.core.snapshot(),
             loads: self.loads,
             commands: self.applied,
+            records: self.records,
         }
     }
 
     fn record(&mut self) {
+        self.records += 1;
         // When full the control thread is far behind and reports the latest state instead.
         let _ = self.changes.try_push(self.applied_now());
     }
@@ -956,6 +964,7 @@ impl Link {
             snapshot: core.snapshot(),
             loads: 0,
             commands: 0,
+            records: 0,
         });
         let renderer = Renderer {
             core,
@@ -968,6 +977,7 @@ impl Link {
             numbered: 0,
             pending: None,
             applied: 0,
+            records: 0,
         };
         let link = Link {
             shared,
@@ -2559,6 +2569,9 @@ struct Control {
     delay_seen: usize,
     /// Commands the core had applied in the state last reported.
     state_commands: u64,
+    /// Changes the core had queued by the newest one told: mid-render, the snapshot may still be
+    /// from before it.
+    told_records: u64,
     /// Set from outside: the music slots no longer plan the delay.
     manual_delay: bool,
     backlog: VecDeque<Command>,
@@ -2705,6 +2718,7 @@ impl Control {
             delay_sent: 0,
             delay_seen: 0,
             state_commands: 0,
+            told_records: 0,
             manual_delay: false,
             engine_rate: SILENT_RATE,
             smoother: Smoother::new(SILENT_RATE),
@@ -4285,6 +4299,7 @@ impl Control {
         self.taps_outstanding = 0;
         self.commands_sent = 0;
         self.state_commands = 0;
+        self.told_records = 0;
         self.backlog.clear();
         self.seek = None;
         // Counted on the old core: on this one it would look unapplied.
@@ -6243,7 +6258,7 @@ impl Control {
     }
 
     fn report(&mut self) {
-        self.reported_heard = None;
+        let heard_before = self.reported_heard.take();
         while let Some(change) = self.link.changes.try_pop() {
             if change.commands < self.settled_at {
                 continue;
@@ -6252,6 +6267,7 @@ impl Control {
             let view = self.view_of(change.loads);
             let state = self.state(view.as_deref(), change, change.snapshot.position);
             self.send_state(state, false);
+            self.told_records = change.records;
         }
         if let Some(position) = self.run_on_heard(Instant::now()) {
             if self.tell_run_on(position) {
@@ -6260,6 +6276,12 @@ impl Control {
         }
         let applied = self.link.shared.read();
         if applied.commands < self.settled_at {
+            return;
+        }
+        // Told after the changes, it would turn the transport back; the render publishes soon.
+        // What was told stands, with when it is heard: the chase reads them together.
+        if applied.records < self.told_records {
+            self.reported_heard = heard_before;
             return;
         }
         self.follow(applied.loads);
@@ -6507,6 +6529,9 @@ fn unix_ms_at(nanos: f64, since_epoch: Duration, now: SystemTime) -> Option<f64>
 
 #[cfg(test)]
 mod slow_reads_tests;
+
+#[cfg(test)]
+mod report_tests;
 
 #[cfg(test)]
 mod tests {
