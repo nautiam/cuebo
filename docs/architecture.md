@@ -60,7 +60,12 @@ its title. The shell has sixteen commands for this: `project_open`, `project_sav
 `project_backup`, `backup_folder`, `media_analyze`, `media_scan_ltc`, `media_scan_ltc_cancel`,
 `media_window`, `media_window_cancel`, `table_read`,
 `table_write`, `templates_list`, `template_load`, `template_save`, `settings_load`,
-`settings_save`.
+`settings_save`. Two more go to the log: `open_log_folder` (**Tools > Open Log Folder**)
+and `log_page_error`, which `shell/pageErrors.ts` calls for each uncaught error or
+rejection of the main window's page (the video window logs none). The shell writes it as
+`Cuebo page error: <message> | <frame> | <frame> | <frame>`, with the home folder as `~`,
+other folders left out but for a known file name, the account name as `~`, at most 2 KB a
+line and 20 lines a minute; the lines it leaves out are counted on the next one.
 Tauri turns their snake_case arguments into camelCase on the page's side;
 `backend/tauri.test.ts` checks every call against the Rust signatures.
 
