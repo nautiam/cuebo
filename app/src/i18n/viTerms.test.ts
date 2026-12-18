@@ -25,7 +25,10 @@ function rejected(glossary: string): string[] {
     .filter(Boolean);
 }
 
-const word = (term: string) => new RegExp(`(?<![\\p{L}\\p{N}])${term}(?![\\p{L}\\p{N}])`, "iu");
+const word = (term: string) => {
+  const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "iu");
+};
 
 function found(text: string, terms: string[]): string[] {
   return terms.filter((term) => word(term).test(text));

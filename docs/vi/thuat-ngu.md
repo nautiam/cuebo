@@ -24,7 +24,7 @@ rate, Timecode, LTC, MTC, Art-Net, OSC, Show Mode, Solo, Undo, Redo, template.
 | channel | kênh | |
 | frame (đơn vị) | khung | |
 | sample (âm thanh) | mẫu | |
-| sample rate | tần số lấy mẫu | tần số mẫu |
+| sample rate | tần số lấy mẫu (giao diện chưa dùng chữ này; đây là chữ chuẩn) | tần số mẫu |
 | playhead | kim phát | |
 | waveform | dạng sóng | |
 | network interface | giao diện mạng | |
