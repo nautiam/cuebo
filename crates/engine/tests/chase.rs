@@ -933,7 +933,8 @@ fn artnet_out_follows_the_input() {
 }
 
 fn artnet_run() {
-    let (engine, _, _late) = start_late(Duration::ZERO, silence());
+    // Heard 40 ms after it is rendered: the packets go out when the sound is heard.
+    let (engine, _, late) = start_late(Duration::from_millis(40), silence());
     let sent: Sent = Arc::default();
     engine.set_artnet_with(
         ArtnetConfig {
@@ -947,6 +948,8 @@ fn artnet_run() {
     let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
     chase(&engine, &sender, ChaseMode::Chase);
     wait_status(&engine, Status::Playing);
+    // Late while the chase locked is not what excuses the packets measured.
+    late.worst_late_ns.store(0, Ordering::SeqCst);
     sleep(Duration::from_millis(500));
     let from = Instant::now();
     sleep(Duration::from_millis(1_500));
