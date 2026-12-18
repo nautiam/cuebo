@@ -145,6 +145,36 @@ test("the pointer shows a drag over a pin, an arrow over a locked one, and nothi
   expect(cursorAt(150)).toBe("");
 });
 
+test("the pointer follows a pin that goes from under it, without the mouse moving", async () => {
+  await showLayer([
+    ["a", 30],
+    ["b", 60],
+  ]);
+  fireEvent.pointerMove(wave(), { clientX: 100, buttons: 0 });
+  expect(wave().style.cursor).toBe("ew-resize");
+  act(() => useDocument.getState().removeCues(["a"]));
+  expect(wave().style.cursor).toBe("");
+  act(() => useDocument.getState().undo());
+  expect(wave().style.cursor).toBe("ew-resize");
+  // Off the waveform the pointer is forgotten: a pin coming back under that spot changes nothing.
+  fireEvent.pointerLeave(wave());
+  act(() => useDocument.getState().removeCues(["a"]));
+  act(() => useDocument.getState().undo());
+  expect(wave().style.cursor).toBe("");
+});
+
+test("after a drop the pointer shows what is under it, where the pin stopped short of it", async () => {
+  // Frame 1600 is at 0 px, the track's last frame 1799 at 663 px; b at 1790 is 633 px in.
+  await showLayer([["b", 1790]], { ...view, startSample: 1600 * 1600 });
+  fireEvent.pointerMove(wave(), { clientX: 634, buttons: 0 });
+  fireEvent.pointerDown(wave(), { button: 0, clientX: 634 });
+  fireEvent.pointerMove(wave(), { clientX: 750, buttons: 1 });
+  expect(wave().style.cursor).toBe("ew-resize");
+  fireEvent.pointerUp(window, { clientX: 750 });
+  expect(frames()).toEqual({ b: 1799 });
+  expect(wave().style.cursor).toBe("");
+});
+
 test("a type's new colour draws its pins again at once", async () => {
   const { doc, drawn } = await showLayer([["a", 30]]);
   const type = doc.cueTypes[0]?.id ?? "";
