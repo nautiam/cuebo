@@ -2993,22 +2993,22 @@ fn moved_as_slot_1_comes_back(
     engine.set_output_delay(Duration::from_millis(u64::from(delay_ms)));
     engine.load(1, Some(spec()));
     wait_until("the delay", || output_delay_ms(&engine) == delay_ms);
-    play_and_record(&engine, &fake, 2, &["music"]);
+    play_and_record(&engine, fake, 2, &["music"]);
     sleep(Duration::from_millis(1_500));
-    let music_before = music_phase_ms(&fake, "music", 300e6);
+    let music_before = music_phase_ms(fake, "music", 300e6);
     let gone = now_ns(started);
     let ltc_before = [
-        ltc_phase_ms(&fake, "music", gone - 800e6, gone),
-        ltc_phase_ms(&fake, "ltc a", gone - 800e6, gone),
+        ltc_phase_ms(fake, "music", gone - 800e6, gone),
+        ltc_phase_ms(fake, "ltc a", gone - 800e6, gone),
     ];
     fake.plugs["music"].block.store(block, Ordering::SeqCst);
-    record(&fake, &["music"]);
+    record(fake, &["music"]);
     match back {
         Return::Replugged => {
             fake.unplug("music");
             wait_until("the silent clock", || engine.status().device.is_none());
             sleep(Duration::from_millis(700));
-            record(&fake, &["music"]);
+            record(fake, &["music"]);
             fake.plug_in("music");
         }
         Return::Invalidated => {
@@ -3019,18 +3019,18 @@ fn moved_as_slot_1_comes_back(
     wait_until("slot 1 back", || engine.status().device.is_some());
     let back_ns = now_ns(started);
     sleep(Duration::from_millis(1_500));
-    let music_after = music_phase_ms(&fake, "music", 400e6);
+    let music_after = music_phase_ms(fake, "music", 400e6);
     let now = now_ns(started);
     let moved = |before: Option<f64>, after: Option<f64>| Some(after? - before?);
     [
         moved(music_before, music_after).map(wrapped_ms),
         moved(
             ltc_before[0],
-            ltc_phase_ms(&fake, "music", back_ns + 500e6, now),
+            ltc_phase_ms(fake, "music", back_ns + 500e6, now),
         ),
         moved(
             ltc_before[1],
-            ltc_phase_ms(&fake, "ltc a", back_ns + 500e6, now),
+            ltc_phase_ms(fake, "ltc a", back_ns + 500e6, now),
         ),
     ]
 }
