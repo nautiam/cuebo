@@ -311,8 +311,9 @@ fn a_loss_with_a_delay_runs_on_from_what_is_heard() {
     sleep(Duration::from_millis(400));
     let moved = seconds_in(&engine) - before;
     let elapsed = at.elapsed().as_secs_f64();
+    // Two reads of `state()` may each lag a 15.6 ms timer tick; a wrong D is 100 ms off.
     assert!(
-        (moved - elapsed).abs() < 0.04,
+        (moved - elapsed).abs() < 0.06,
         "moved {moved:.3} s in {elapsed:.3} s"
     );
     assert_eq!(engine.status().output_delay_ms, 200);
@@ -324,7 +325,8 @@ fn lost_by_the_watchdog_does_not_stand_still_for_2_s() {
     let engine = playing_long(&fake, &rates);
     sleep(Duration::from_millis(500));
     fake.stalled.store(true, Ordering::SeqCst);
-    let mut last = (seconds_in(&engine), Instant::now());
+    let before = seconds_in(&engine);
+    let mut last = (before, Instant::now());
     let mut longest = Duration::ZERO;
     let from = Instant::now();
     while from.elapsed() < Duration::from_secs(4) {
@@ -338,6 +340,80 @@ fn lost_by_the_watchdog_does_not_stand_still_for_2_s() {
     assert!(engine.status().device.is_none(), "not lost after 4 s");
     assert_eq!(engine.state().status, Status::Playing);
     assert!(longest < Duration::from_millis(500), "stood {longest:?}");
+    let moved = seconds_in(&engine) - before;
+    assert!(
+        (moved - from.elapsed().as_secs_f64()).abs() < 0.1,
+        "moved {moved:.3} s, not with the clock"
+    );
+}
+
+/// The sound died, and the operator paused: the transport stays paused.
+#[test]
+fn a_pause_during_a_stall_is_not_run_over() {
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
+    let engine = playing_long(&fake, &rates);
+    sleep(Duration::from_millis(500));
+    fake.stalled.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(500));
+    engine.pause(3);
+    let until = Instant::now() + Duration::from_secs(4);
+    while engine.status().device.is_some() && Instant::now() < until {
+        sleep(Duration::from_millis(10));
+    }
+    assert!(engine.status().device.is_none(), "not lost");
+    sleep(Duration::from_millis(300));
+    let state = engine.state();
+    assert_ne!(state.status, Status::Playing);
+    assert_eq!(state.seq, 3);
+}
+
+/// A cue loaded and played while the sound was dead starts at its start once heard again.
+#[test]
+fn a_load_during_a_stall_is_not_run_on() {
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
+    let engine = playing_long(&fake, &rates);
+    sleep(Duration::from_millis(1_000));
+    fake.stalled.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(500));
+    engine.load(3, Some(named("b")));
+    engine.play(4);
+    let until = Instant::now() + Duration::from_secs(4);
+    while engine.status().device.is_some() && Instant::now() < until {
+        sleep(Duration::from_millis(10));
+    }
+    assert!(engine.status().device.is_none(), "not lost");
+    sleep(Duration::from_millis(300));
+    let state = engine.state();
+    assert_eq!(state.track_id.as_deref(), Some("b"));
+    assert_ne!(state.status, Status::Playing);
+    assert_eq!(state.position_samples, 0);
+}
+
+/// Stalled near the end: the line has passed it, and the track does not start again.
+#[test]
+fn a_stall_near_the_end_does_not_start_the_track_again() {
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
+    let engine = playing_long(&fake, &rates);
+    engine.seek(3, 450_000);
+    wait_for(&engine, |state| state.position_samples >= 452_000);
+    fake.stalled.store(true, Ordering::SeqCst);
+    let (mut seen, mut lost) = (Vec::new(), false);
+    let from = Instant::now();
+    while from.elapsed() < Duration::from_millis(3_500) {
+        seen.push(engine.state().position_samples);
+        // Stopped at the end, it may open the device again.
+        lost |= engine.status().device.is_none();
+        sleep(Duration::from_millis(20));
+    }
+    assert!(lost, "not lost");
+    assert!(
+        seen.windows(2).all(|pair| pair[1] >= pair[0] - 2_400),
+        "went back: {seen:?}"
+    );
+    assert!(
+        seen.iter().all(|&at| at <= 480_000),
+        "past the end: {seen:?}"
+    );
 }
 
 #[test]

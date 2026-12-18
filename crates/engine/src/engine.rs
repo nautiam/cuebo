@@ -2561,8 +2561,10 @@ struct Control {
     /// Slot 1's device came back while the transport ran on the silent clock.
     held_found: Option<Found>,
     invalidated_at: Option<Instant>,
-    /// Run on after a loss: the new core plays until it has applied these commands.
+    /// Run on after a loss: the new core counts as playing until it has applied these commands.
     run_until: Option<u64>,
+    /// What the last transport command sent asks for: a core that stalled may not have it yet.
+    plays_on: bool,
     /// Maps an LTC slot followed before its new clock: freed here, never on its callback.
     retired_maps: Vec<Arc<TimeMap>>,
     /// Starts as the state the engine starts in, which is no change to report.
@@ -2664,6 +2666,7 @@ impl Control {
             held_found: None,
             invalidated_at: None,
             run_until: None,
+            plays_on: false,
             retired_maps: Vec::new(),
             reported,
             next_report: epoch,
@@ -3623,6 +3626,13 @@ impl Control {
         self.attaching(&applied) || applied.snapshot.status == Status::Playing
     }
 
+    /// Playing, with no pause or load the operator sent since: those the stall kept from the
+    /// core are kept by stopping as before.
+    fn runs_on(&self) -> bool {
+        let applied = self.link.shared.read();
+        self.playing() && self.plays_on && applied.loads == self.current
+    }
+
     /// Before the new core has applied its seek and play, its snapshot says Stopped.
     fn attaching(&self, applied: &Applied) -> bool {
         self.run_until.is_some_and(|until| applied.commands < until)
@@ -3749,10 +3759,11 @@ impl Control {
             let nanos = at.saturating_duration_since(self.epoch).as_nanos() as u64;
             position = self.smoother.position_at(nanos);
         }
-        if let Some((a, b)) = snapshot.loop_span.filter(|(a, b)| b > a) {
-            if position >= b {
-                position = a + (position - a) % (b - a);
-            }
+        match snapshot.loop_span.filter(|(a, b)| b > a) {
+            Some((a, b)) if position >= b => position = a + (position - a) % (b - a),
+            Some(_) => {}
+            // Short of the end, the core plays its end action; past it, it would start again.
+            None => position = position.min(view.frames.0 - 1),
         }
         Some(self.to_track(Some(&view), applied.loads, position))
     }
@@ -3792,6 +3803,10 @@ impl Control {
         }
         self.report();
         let applied = self.link.shared.read();
+        // A load the core never applied starts from its own place, not the old track's.
+        if applied.loads != self.current {
+            return None;
+        }
         let view = self.view_of(applied.loads)?;
         Some(self.to_track(Some(&view), applied.loads, applied.snapshot.position))
     }
@@ -3843,6 +3858,8 @@ impl Control {
         self.run_until = None;
         self.output = output;
         let old = std::mem::replace(&mut self.link, link);
+        // Before the load's feed: a slot fed for the new core must already read its map.
+        let following = self.follow_clock(&old.shared.map);
         self.engine_rate = rate;
         self.smoother = Smoother::new(rate);
         self.generation_start = 0;
@@ -3890,19 +3907,22 @@ impl Control {
         if runs {
             self.run_until = Some(self.settled_at);
         }
-        self.follow_clock(&old.shared.map);
+        for index in (0..MAX_LTC_SLOTS).filter(|&index| !following[index]) {
+            self.close_ltc(index);
+            self.open_ltc(index);
+        }
         self.feed_senders();
     }
 
     /// The LTC devices follow the music device's clock: this one's, from now on. A slot still
-    /// open keeps its stream; its music came from the old core, so it follows again.
-    fn follow_clock(&mut self, old: &Arc<TimeMap>) {
+    /// open keeps its stream; its music came from the old core, so it follows again. The others
+    /// are to be opened again.
+    fn follow_clock(&mut self, old: &Arc<TimeMap>) -> [bool; MAX_LTC_SLOTS] {
         let music = self.output_name();
         let map = self.link.shared.map.clone();
         let clocked = self.output.is_some();
-        let mut moved = false;
-        for index in 0..MAX_LTC_SLOTS {
-            let slot = &mut self.ltc_slots[index];
+        let mut kept_slots = [false; MAX_LTC_SLOTS];
+        for (slot, kept_slot) in self.ltc_slots.iter_mut().zip(&mut kept_slots) {
             let elsewhere = slot
                 .wanted
                 .as_ref()
@@ -3918,15 +3938,13 @@ impl Control {
                     out.music = None;
                 }
                 slot.unsent = true;
-                moved = true;
-            } else {
-                self.close_ltc(index);
-                self.open_ltc(index);
+                *kept_slot = true;
             }
         }
-        if moved {
+        if kept_slots.contains(&true) {
             self.retired_maps.push(old.clone());
         }
+        kept_slots
     }
 
     fn heard_in(&self) -> Duration {
@@ -5163,8 +5181,14 @@ impl Control {
     }
 
     fn send(&mut self, command: Command) {
-        if matches!(command, Command::Pause { .. } | Command::Halt) {
-            self.run_until = None;
+        match command {
+            Command::Pause { .. } | Command::Halt => {
+                self.run_until = None;
+                self.plays_on = false;
+            }
+            Command::Load { .. } => self.plays_on = false,
+            Command::Play { .. } | Command::RunOn { .. } => self.plays_on = true,
+            _ => {}
         }
         if matches!(command, Command::Seek { .. } | Command::Load { .. }) {
             if let Some(chase) = &mut self.chase {
@@ -5261,7 +5285,7 @@ impl Control {
                 self.publish_status();
             }
         } else if let Some(why) = invalidated.or_else(|| self.device_gone()) {
-            if self.playing() {
+            if self.runs_on() {
                 self.run_on_silent();
             } else {
                 self.reopen(None);
@@ -5759,7 +5783,9 @@ impl Control {
             let most = match snapshot.loop_span {
                 _ if !self.device_still() => position,
                 Some((_, b)) if position < b => position.max(b - 1),
-                _ => i64::MAX,
+                _ => view
+                    .as_ref()
+                    .map_or(i64::MAX, |view| position.max(view.frames.0)),
             };
             position = heard.clamp(self.generation_start.min(position), most);
             if self.floor.0 == snapshot.generation {
