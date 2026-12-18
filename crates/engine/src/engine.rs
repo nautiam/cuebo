@@ -3502,12 +3502,13 @@ impl Control {
     }
 
     /// The music will not come: the app hears its play answered, stopped where it stands.
+    /// Also when the chase took the play over, which left only `sent_seq` to answer.
     fn refuse_waiting_play(&mut self) {
         if let Some(seq) = self.waiting_play.take() {
             self.sent_seq = self.sent_seq.max(seq);
-            let seq = self.sent_seq;
-            self.send(Command::Pause { seq });
         }
+        let seq = self.sent_seq;
+        self.send(Command::Pause { seq });
     }
 
     fn set_next(&mut self, spec: Option<TrackSpec>, end: EndAction) {
