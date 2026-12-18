@@ -253,6 +253,17 @@ test("each option applies at once and is saved", async () => {
   expect(useSettings.getState().settings.cues.rowHeight).toBe("small");
 });
 
+test("Enter in the default pre-roll keeps it and leaves Settings open", async () => {
+  const backend = new MemoryBackend();
+  const app = await startApp(backend);
+  const dialog = await openSettings(app);
+  const preRoll = dialog.getByLabelText("Default pre-roll (seconds)");
+  await app.user.clear(preRoll);
+  await app.user.type(preRoll, "4{Enter}");
+  expect((await saved(backend)).trackDefaults.preRollSeconds).toBe(4);
+  expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
+});
+
 test("the default fade accepts 0 to 3600 or empty when the field is left", async () => {
   const backend = new MemoryBackend();
   const app = await startApp(backend);

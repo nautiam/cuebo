@@ -402,6 +402,10 @@ function TrackDefaults() {
                 void updateSettings({ trackDefaults: { ...defaults, preRollSeconds: seconds } });
               }
             }}
+            onKeyDown={(event) => {
+              // Saved as typed: Enter only must not press Done.
+              if (event.key === "Enter") event.preventDefault();
+            }}
           />
         </label>
       </div>
