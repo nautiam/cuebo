@@ -98,19 +98,24 @@ export function rangeBetween(
 export const PIN_REACH_BEFORE_PX = 5;
 export const PIN_REACH_AFTER_PX = 6;
 
+/** Where a pin's line is drawn: its x snapped to the device pixel grid. */
+export function drawnX(x: number, pixelRatio: number): number {
+  return Math.round(x * pixelRatio) / pixelRatio;
+}
+
 /** `pins` in x order, as `markers` gives them; the hit is the one drawn on top. */
-export function pinAt(pins: readonly Marker[], x: number): Marker | null {
+export function pinAt(pins: readonly Marker[], x: number, pixelRatio: number): Marker | null {
   let low = 0;
   let high = pins.length;
   while (low < high) {
     const middle = (low + high) >> 1;
-    if ((pins[middle] as Marker).x + PIN_REACH_AFTER_PX > x) high = middle;
+    if (drawnX((pins[middle] as Marker).x, pixelRatio) + PIN_REACH_AFTER_PX > x) high = middle;
     else low = middle + 1;
   }
   let top: Marker | null = null;
   for (let index = low; index < pins.length; index++) {
     const pin = pins[index] as Marker;
-    if (pin.x - PIN_REACH_BEFORE_PX > x) break;
+    if (drawnX(pin.x, pixelRatio) - PIN_REACH_BEFORE_PX > x) break;
     if (pin.selected || !top?.selected) top = pin;
   }
   return top;

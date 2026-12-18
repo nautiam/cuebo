@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { MemoryBackend } from "../backend/memory";
 import type { Cue, ProjectDocument } from "../backend/port";
@@ -37,7 +37,7 @@ function withCues(base: ProjectDocument, cues: [id: string, frame: number, type?
   return { ...base, cues: list };
 }
 
-async function showLayer(cues: [string, number, number?][], shown: View = view) {
+async function showLayer(cues: [string, number, number?][], shown: View = view, pixelRatio = 1) {
   shownView = shown;
   await boot(new MemoryBackend(), "en");
   const doc = withCues(sampleProject(["/music/song.wav"]), cues);
@@ -54,6 +54,7 @@ async function showLayer(cues: [string, number, number?][], shown: View = view) 
   render(
     <Wave
       onMiss={onMiss}
+      pixelRatio={pixelRatio}
       view={shown}
       track={track}
       sampleRate={48000}
@@ -143,6 +144,22 @@ test("the pointer shows a drag over a pin, an arrow over a locked one, and nothi
   expect(cursorAt(100)).toBe("ew-resize");
   expect(cursorAt(200)).toBe("default");
   expect(cursorAt(150)).toBe("");
+});
+
+test("a pin is found where it is drawn, on the screen's device pixels", async () => {
+  const cursorAt = (clientX: number) => {
+    fireEvent.pointerMove(wave(), { clientX, buttons: 0 });
+    return wave().style.cursor;
+  };
+  // Frame 31 is at 103.33 px: drawn at 103, its strip runs from 98 to 109.
+  await showLayer([["a", 31]]);
+  expect(cursorAt(98.1)).toBe("ew-resize");
+  expect(cursorAt(109.1)).toBe("");
+  cleanup();
+  // Two device pixels a CSS pixel: drawn at 103.5, from 98.5 to 109.5.
+  await showLayer([["a", 31]], view, 2);
+  expect(cursorAt(98.1)).toBe("");
+  expect(cursorAt(109.1)).toBe("ew-resize");
 });
 
 test("the pointer follows a pin that goes from under it, without the mouse moving", async () => {

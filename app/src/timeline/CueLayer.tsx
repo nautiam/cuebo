@@ -133,7 +133,11 @@ export const CueLayer = memo(function CueLayer(props: CueLayerProps) {
   }, [anchors, shown, view, sampleRate, track.frameRate]);
 
   const canvas = useRef<HTMLCanvasElement>(null);
-  const drawn = useRef<readonly Marker[]>([]);
+  // What is on the canvas now, to hit-test against just as it was drawn.
+  const drawn = useRef<{ pins: readonly Marker[]; pixelRatio: number }>({
+    pins: [],
+    pixelRatio: 1,
+  });
   // Where the pointer last was over the waveform, so a pin that moves from under it or comes
   // under it changes the cursor without the mouse moving.
   const pointer = useRef<{ clientX: number; over: HTMLElement } | null>(null);
@@ -141,13 +145,13 @@ export const CueLayer = memo(function CueLayer(props: CueLayerProps) {
     const at = pointer.current;
     if (!at) return;
     const left = canvas.current?.getBoundingClientRect().left ?? 0;
-    const hit = pinAt(drawn.current, at.clientX - left);
+    const hit = pinAt(drawn.current.pins, at.clientX - left, drawn.current.pixelRatio);
     const cursor = hit ? (hit.locked ? "default" : "ew-resize") : "";
     if (at.over.style.cursor !== cursor) at.over.style.cursor = cursor;
   }, []);
   // A type's colour comes in `shown`, the theme's text colour is read again at each drawing.
   useLayoutEffect(() => {
-    drawn.current = shown;
+    drawn.current = { pins: shown, pixelRatio };
     if (!drag) showCursor();
     const element = canvas.current;
     if (!element) return;
@@ -223,8 +227,10 @@ export const CueLayer = memo(function CueLayer(props: CueLayerProps) {
   }, []);
 
   useImperativeHandle(props.pins, (): CuePins => {
-    const pinUnder = (clientX: number) =>
-      pinAt(drawn.current, clientX - (canvas.current?.getBoundingClientRect().left ?? 0));
+    const pinUnder = (clientX: number) => {
+      const left = canvas.current?.getBoundingClientRect().left ?? 0;
+      return pinAt(drawn.current.pins, clientX - left, drawn.current.pixelRatio);
+    };
     return {
       press(event) {
         const hit = event.button === 0 ? pinUnder(event.clientX) : null;
