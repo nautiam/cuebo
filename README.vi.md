@@ -49,20 +49,33 @@ Việc sắp làm nằm ở [lộ trình](docs/roadmap.md) (tiếng Anh).
 
 ## Dùng thử
 
-1. **Tải bản dựng.** Mở thẻ *Actions* của kho mã, chọn lượt *CI* xanh mới nhất trên
-   `main`, rồi tải artifact hợp với máy:
+1. **Tải Cuebo.** Mở trang [Releases](https://github.com/nautiam/cuebo/releases), rồi ở bản
+   phát hành mới nhất, tải file hợp với máy (`<version>` là số phiên bản, ví dụ `0.1.0`):
 
-   | Artifact | Dành cho | Bên trong |
-   |---|---|---|
-   | `cuebo-app-windows-x64` | Windows, 64-bit | bộ cài `.exe` và `.msi` |
-   | `cuebo-app-macos-arm64` | macOS, chip Apple | file `.dmg` |
-   | `cuebo-app-macos-x64` | macOS, chip Intel | file `.dmg` |
-   | `cuebo-app-linux-x64` | Linux, 64-bit | `.deb`, `.rpm` và AppImage |
+   | Dành cho | File |
+   |---|---|
+   | Windows, 64-bit | `Cuebo_<version>_x64-setup.exe` hoặc `Cuebo_<version>_x64_en-US.msi` |
+   | macOS, chip Apple | `Cuebo_<version>_aarch64.dmg` |
+   | macOS, chip Intel | `Cuebo_<version>_x64.dmg` |
+   | Linux, 64-bit | `Cuebo_<version>_amd64.deb`, `Cuebo-<version>-1.x86_64.rpm` hoặc `Cuebo_<version>_amd64.AppImage` |
 
-   GitHub yêu cầu đăng nhập mới cho tải artifact. Tải xong thì giải nén.
+   Kiểm file với `SHA256SUMS.txt` của cùng bản phát hành (`sha256sum`, trên macOS là
+   `shasum -a 256`, trong PowerShell là `Get-FileHash`).
 
-   Các bản dựng nhắm tới Windows 10 và macOS 11 trở lên. Chúng chưa được chạy thử trên
-   máy Windows hay Mac thật.
+   - **Windows: `.exe` hay `.msi`.** File `.exe` cài Cuebo cho riêng bạn, không cần quyền
+     quản trị. File `.msi` cài cho mọi tài khoản trên máy và hỏi quyền quản trị; hợp với
+     máy do bộ phận IT quản lý.
+   - **Windows: WebView2.** Cuebo vẽ cửa sổ bằng Microsoft Edge WebView2, có sẵn trên
+     Windows 11 và Windows 10 đã cập nhật. Máy nào chưa có thì bộ cài tải về, nên máy đó cần
+     mạng một lần. Với máy không bao giờ nối mạng, tải *Evergreen Standalone Installer* của
+     WebView2 từ trang của Microsoft trên một máy khác, rồi chạy nó trên máy không mạng
+     trước bộ cài của Cuebo.
+   - Cuebo cần Windows 10, macOS 11, hoặc Linux mới bằng Ubuntu 22.04 hay Debian 12 trở lên.
+     Cuebo chưa được chạy thử trên máy Windows hay Mac thật.
+
+   Bản dựng thử của `main` nằm ở thẻ *Actions* của kho mã: chọn lượt *CI* xanh mới nhất rồi
+   tải artifact `cuebo-app-…` hợp với máy. GitHub yêu cầu đăng nhập trước, và artifact là
+   file zip.
 
 2. **Vượt qua cảnh báo phần mềm chưa ký.** Các bản dựng này chưa được ký.
 

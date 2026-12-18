@@ -36,6 +36,20 @@ Tên nút và tên trường dưới đây viết đúng như trên giao diện 
 Cách tải bản dựng và vượt qua cảnh báo phần mềm chưa ký trên Windows và macOS có trong
 [README](../../README.vi.md#dùng-thử).
 
+### Hệ điều hành hỏi gì ở lần đầu
+
+Lần đầu Cuebo dùng một số phần của máy, hệ điều hành sẽ hỏi bạn. Hãy đồng ý với phần bạn dùng;
+sau này đổi lại được.
+
+| Khi nào | Ai hỏi | Nếu bạn từ chối |
+|---|---|---|
+| Bạn chọn **LTC từ đầu vào âm thanh** làm nguồn trong **Cài đặt > Timecode** | macOS hỏi quyền **micro**: Cuebo nghe đầu vào đó để lấy timecode, không ghi âm gì. | Không có timecode vào. Bật Cuebo trong *System Settings > Privacy & Security > Microphone*. Trên Windows, xem *Settings > Privacy & security > Microphone > Let desktop apps access your microphone*. |
+| Cuebo liệt kê hay lưu [template](#template) | macOS hỏi quyền vào thư mục **Documents**, nơi giữ template. | Danh sách template trống. Bật *Documents Folder* cho Cuebo trong *System Settings > Privacy & Security > Files and Folders*. |
+| Cuebo gửi hay nhận Art-Net hoặc OSC qua mạng | macOS 15 trở lên hỏi quyền **mạng cục bộ** (Local Network). | Không gì tới được mạng hay từ mạng vào. Bật Cuebo trong *System Settings > Privacy & Security > Local Network*. |
+| Cuebo nhận **Art-Net timecode**, hoặc lệnh OSC với **Nghe trên** là một giao diện mạng ([Cài đặt > OSC](#cài-đặt--osc)) | **Tường lửa**: Windows luôn hỏi, macOS hỏi khi tường lửa đang bật. **Chỉ máy này** thì không cần hỏi. | Máy khác không gửi vào được. Trên Windows, cho phép Cuebo trong *Windows Security > Firewall & network protection > Allow an app through firewall*, ít nhất với mạng riêng (Private). Trên macOS, cho phép trong *System Settings > Network > Firewall > Options*. |
+
+Khi Cuebo còn chưa được ký, macOS có thể hỏi lại về tường lửa sau mỗi lần cập nhật.
+
 ## Màn hình khởi động
 
 Cuebo mở ra màn hình khởi động với hai nút, một ô chọn và một danh sách:

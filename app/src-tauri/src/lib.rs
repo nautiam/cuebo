@@ -1,5 +1,7 @@
 mod audio;
 mod awake;
+#[cfg(test)]
+mod bundle;
 mod commands;
 mod export;
 mod log;
