@@ -603,8 +603,8 @@ bị ngay khi nó trở lại.
   chạy, có thể mất vài trăm ms, nhất là với Bluetooth, khe 1 ghi *Đang kết nối · tên*; thiết bị
   chưa chạy sau 2 giây thì bị bỏ và được thử lại.
 - **Khe 1 mất hay trở lại khi đang dừng:** không có gì đang phát nên không có gì chạy tiếp.
-  Mất thì thanh dưới ghi *Thiết bị âm thanh đã ngắt: cắm lại rồi bấm Phát*; Phát vẫn chạy kim
-  phát và timecode, trong im lặng. Trở lại thì Cuebo mở thiết bị ở chỗ kim phát đang đứng.
+  Mất thì thanh dưới ghi *Thiết bị âm thanh đã ngắt: bấm Phát khi thiết bị về lại*; Phát vẫn
+  chạy kim phát và timecode, trong im lặng. Trở lại thì Cuebo mở thiết bị ở chỗ kim phát đang đứng.
 - **Chọn một Thiết bị ra khác khi đang phát:** phát vẫn dừng như trước. Bấm Phát để chạy
   tiếp.
 - **Mất khe 2 hay 3:** nhạc của khe 1 vẫn phát, các đầu ra timecode khác vẫn chạy. Khe bị
@@ -642,7 +642,7 @@ bị ngay khi nó trở lại.
 - **Mở Cuebo khi chưa cắm thiết bị:** nếu thiết bị lưu trong cài đặt chưa được cắm, khe 1 ghi
   *Chưa kết nối · đang chờ tên*, và Phát vẫn chạy kim phát và timecode, trong im lặng; khi đó
   thanh dưới ghi *Thiết bị âm thanh đã ngắt: nhạc đang im lặng, timecode vẫn chạy* lúc đang
-  phát, và *Thiết bị âm thanh đã ngắt: cắm lại rồi bấm Phát* lúc đang dừng. Cắm
+  phát, và *Thiết bị âm thanh đã ngắt: bấm Phát khi thiết bị về lại* lúc đang dừng. Cắm
   thiết bị vào thì Cuebo mở nó ngay, cả khi đang phát: nhạc vào đúng chỗ kim phát đã tới.
 - **Mở Cuebo khi không có thiết bị nào, với Mặc định của hệ điều hành:** khe 1 ghi *Không có
   thiết bị âm thanh · Cuebo mở thiết bị khi được cắm vào*, và thanh dưới ghi *Không có thiết
