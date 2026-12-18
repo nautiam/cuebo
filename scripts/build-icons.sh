@@ -18,7 +18,9 @@ icon icon-small-24.svg s24 24
 icon icon-small-32.svg s32 32
 icon icon-macos.svg macos
 
-cp "$tmp/main/128x128.png" "$tmp/main/128x128@2x.png" "$tmp/main/icon.png" "$icons/"
+cp "$tmp/main/128x128.png" "$tmp/main/icon.png" "$icons/"
+# Named for its size: a "@2x" file goes to a hicolor folder no icon theme reads.
+cp "$tmp/main/128x128@2x.png" "$icons/256x256.png"
 cp "$tmp/s32/32x32.png" "$icons/32x32.png"
 cp "$tmp/macos/icon.icns" "$icons/icon.icns"
 
