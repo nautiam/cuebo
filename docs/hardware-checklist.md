@@ -262,6 +262,12 @@ where they say so.
   hour with music playing.
   Expected: the music plays within a frame of the sender; the jumps Cuebo makes to catch up
   with the sender are counted, and there is none while the two are within 2 frames.
+- [ ] **Chase on a track whose file is gone.** With LTC in and **Chase** on, select a track
+  whose audio file has been renamed or deleted, and start the sender. Then point the track
+  at the right file again (**Locate File…**).
+  Expected: Art-Net (or MTC) out still follows the LTC in, and the lights or the desk's
+  screen follow it; Cuebo reports the file problem and no stutter or click is heard. Once
+  the right file is chosen, the music plays at the right place within about a second.
 - [ ] **Unplug the cable while it runs.** In Chase, pull the LTC cable (or the network cable,
   or the MIDI cable) for about a second, and put it back. Then pull it for ten seconds.
   Expected: after the short break the music goes on with no stop and no jump; the group says
@@ -412,9 +418,19 @@ second computer or a phone that can send OSC for the commands.
   away.
 - [ ] **Unplug the LTC input.** With timecode in from a named LTC input device (not
   **System default**), unplug it and plug it back in.
-  Expected: the group says *Cannot open the timecode input* while it is out; within about
-  1 s of the plug-back Cuebo opens it again by itself, on the same channel, and locks to the
-  timecode again. Write down whether the device comes back under the same name.
+  Expected: the line under **Input device** says *name will not open* while it is out;
+  within about 1 s of the plug-back Cuebo opens it again by itself, on the same channel, the
+  line says *In use: name* again, and Cuebo locks to the timecode again. Write down whether
+  the device comes back under the same name.
+- [ ] **The input device line.** In Settings > Timecode, with **LTC audio input**, choose
+  **System default**; then choose a named device, unplug it, and plug it back in, first in the
+  same port, then in another port where the system gives it another label. Do it on a Mac and
+  on Windows.
+  Expected: with **System default**, the line under **Input device** says *In use:* and the
+  real name of the default input, a name that is in the list. Unplugged, the named device's
+  line says *name will not open*; plugged back in, within 1 to 2 seconds it says *In use:
+  name* again. Back under another label, the list shows the device as usual, with no
+  *(not connected)*.
 - [ ] **Unplug in Chase.** In Chase with the sender running, unplug the device of slot 1 and
   plug it back in; then stop the sender and start it again.
   Expected: Cuebo keeps following the sender, in silence after the unplug; the device is not
@@ -524,13 +540,17 @@ long, with a click every second.
   Expected: Cuebo asks *Change the music on this device while playing?*; **Cancel** changes
   nothing; after **Change**, music turned off fades out at once, and music turned on comes in
   about a second later, or at the next Play when the delay D has no room for it; slot 1
-  plays on.
+  plays on. With **Play music** on, take off the last music channel of slot 2 while playing
+  (the only channel still on **Track Audio Left**, **Right** or **Mono**), setting it to
+  **Mute**: the question says the music fades out, and after **Change** it fades instead of
+  clicking. Set that channel to **LTC** instead: the LTC comes in about 50 ms later. Change
+  the delay of slot 2: the question says the music and the LTC jump to the new delay at once.
 - [ ] **A slot that cannot keep up.** While the tone plays, load the computer heavily until
   slot 2 cannot keep up. Then stop and press Play again. (Unplugging the cable of slot 2 is
   another test: once plugged back, the slot joins again about a second later.)
   Expected: the music of slot 2 fades out instead of crackling, its LTC goes on, the line
-  under slot 2 says *Slot 2's music waits for the next stop (shared delay now N ms) · the LTC
-  still plays*, and the music stays silent until the stop, even once the slot is steady.
+  under slot 2 says *Slot 2's music is silent until the shared delay (now N ms) covers this
+  device, at the next stop at the earliest · the LTC still plays*, and the music stays silent until the stop, even once the slot is steady.
   After the stop the line about the extra delay may show a larger N, and at Play the music
   of slot 2 comes back. Slot 1 plays on untouched.
 - [ ] **D does not change while playing.** With slot 2 playing music, play a track that goes

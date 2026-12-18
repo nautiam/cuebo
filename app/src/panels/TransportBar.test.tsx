@@ -618,6 +618,42 @@ test("a track that cannot play is told beside a lost device", async () => {
   expect(bar().getByTestId("media-notice").textContent).toBe("Cannot play this track's audio file");
 });
 
+test("a cache problem is told beside the device's or the track's, and only once", async () => {
+  const cache = { code: "cache" as const, message: "could not remove 1 file" };
+  const cacheText = "Some old music caches could not be removed: the cache may be over its limit";
+  await withEngine({ ...lostSlot1(), cacheProblem: cache });
+  expect(bar().getByTestId("transport-notice").textContent).toBe(
+    "Audio device disconnected: press Play once it is back",
+  );
+  const told = bar().getByTestId("cache-notice");
+  expect(told.textContent).toBe(cacheText);
+  expect(told.getAttribute("title")).toBe("could not remove 1 file");
+  const media = { code: "media" as const, message: "the drive went away" };
+  act(() =>
+    useEngineStatus.setState({
+      status: { ...ENGINE_OK, problem: media, mediaProblem: media, cacheProblem: cache },
+    }),
+  );
+  expect(bar().getByTestId("transport-notice").textContent).toBe(
+    "Cannot play this track's audio file",
+  );
+  expect(bar().getByTestId("cache-notice").textContent).toBe(cacheText);
+  act(() =>
+    useEngineStatus.setState({ status: { ...ENGINE_OK, problem: cache, cacheProblem: cache } }),
+  );
+  expect(bar().getByTestId("transport-notice").textContent).toBe(cacheText);
+  expect(bar().queryByTestId("cache-notice")).toBeNull();
+  act(() =>
+    useEngineStatus.setState({
+      status: { ...lostSlot1(false), problem: cache, cacheProblem: cache },
+    }),
+  );
+  expect(bar().getByTestId("transport-notice").textContent).toBe(
+    "Audio device disconnected: press Play once it is back",
+  );
+  expect(bar().getByTestId("cache-notice").textContent).toBe(cacheText);
+});
+
 test("Show Mode does not hide the lost slot 1 notice", async () => {
   const { transport } = await withEngine(lostSlot1());
   await act(() => setShowMode(true));

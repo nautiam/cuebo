@@ -4,7 +4,7 @@ import { MemoryAudio, MemoryBackend } from "../backend/memory";
 import { DEFAULT_SETTINGS, type Settings } from "../backend/port";
 import en from "../i18n/en.json";
 import vi from "../i18n/vi.json";
-import { useSettings } from "../settings/store";
+import { updateSection, useSettings } from "../settings/store";
 import { resetShowMode, setShowMode } from "../show/showMode";
 import { openApp, sampleProject, startApp } from "../test/app";
 import { createEngineTransport } from "../transport/engine";
@@ -252,9 +252,35 @@ test("the group tells what the engine hears and what is wrong", async () => {
     expect(inGroup().getByTestId("timecode-in-state").textContent).toBe(text);
   }
   says({ state: "noSignal", problem: "inputDevice" });
-  expect(inGroup().getByRole("status").textContent).toContain("Cannot open the timecode input");
+  // Told by the device picker, under the name of the device.
+  expect(inGroup().getByTestId("ltc-in-device").textContent).toBe("System default will not open");
+  expect(inGroup().getByRole("status").textContent).not.toContain("Cannot open");
   says({ problem: "portInUse" });
   expect(inGroup().getByRole("status").textContent).toContain("Port 6454 is in use");
+});
+
+test("the LTC input picker tells the device in use, even one back under another label", async () => {
+  const { backend, user } = await openSettings();
+  await user.selectOptions(select(inGroup(), "Source"), "ltc");
+  const says = (state: Parameters<MemoryAudio["setTimecodeIn"]>[0]) =>
+    act(() => backend.audio.setTimecodeIn(state));
+  const line = () => inGroup().getByTestId("ltc-in-device").textContent;
+  says({ state: "noSignal", device: "Interface A" });
+  expect(line()).toBe("In use: Interface A");
+  await user.selectOptions(select(inGroup(), "Input device"), "Mic");
+  says({ device: null, problem: "inputDevice" });
+  expect(line()).toBe("Mic will not open");
+  // Chosen as the second of two, back as the only one.
+  await act(() => updateSection("timecodeIn", { ltc: { device: "Mic #2", channel: 0 } }));
+  says({ device: "Mic", problem: null });
+  expect(line()).toBe("In use: Mic");
+  const device = select(inGroup(), "Input device");
+  expect(device.value).toBe("Mic #2");
+  expect(device.selectedOptions[0]?.textContent).toBe("Mic #2 (1 ch)");
+  says({ device: null, problem: "inputDevice" });
+  expect(select(inGroup(), "Input device").selectedOptions[0]?.textContent).toBe(
+    "Mic #2 (not connected)",
+  );
 });
 
 test("Restore Defaults puts the Timecode in half back too", async () => {
@@ -405,6 +431,8 @@ const KEYS = [
   "timecodeIn.sources.mtc",
   "timecodeIn.sources.artnet",
   "timecodeIn.inputDevice",
+  "timecodeIn.inUse",
+  "timecodeIn.notOpen",
   "timecodeIn.channel",
   "timecodeIn.virtualPort",
   "timecodeIn.stream",

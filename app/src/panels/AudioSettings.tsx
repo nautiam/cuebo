@@ -18,7 +18,7 @@ import {
 import { MeterStrip } from "../meters/MeterStrip";
 import { useServices } from "../services";
 import { updateSection, useSettings } from "../settings/store";
-import { askBeforeLtcChange, askBeforeSlotMusicChange } from "../show/showMode";
+import { askBeforeLtcChange, askBeforeSlotMusicChange, type SlotChange } from "../show/showMode";
 import { useEngineStatus } from "../transport/engineStatus";
 import { useTransportState } from "../transport/hooks";
 import { resetLiveVolume } from "../transport/volume";
@@ -296,9 +296,15 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
     if (!(await ask())) return;
     await updateSection("audioOutput", change(useSettings.getState().settings.audioOutput));
   };
-  // With music on, a change of the slot starts or stops music too.
-  const askBeforeChange = slot.music ? askBeforeSlotMusicChange : askBeforeLtcChange;
-  const setSlot = (patch: Partial<LtcSlotSetting>, ask = askBeforeChange) =>
+  // With music on, a change of the slot starts, stops or moves music too, but only on a slot
+  // that is on and has a device, or will once the change is made.
+  const movesMusic = (change: SlotChange) =>
+    slot.music &&
+    (change === "enabled" || slot.enabled) &&
+    (change === "device" || slot.device !== null);
+  const askBeforeChange = (change: SlotChange) =>
+    movesMusic(change) ? () => askBeforeSlotMusicChange(change) : askBeforeLtcChange;
+  const setSlot = (patch: Partial<LtcSlotSetting>, ask: () => Promise<boolean>) =>
     commit(
       (current) => ({
         ltcSlots: current.ltcSlots.map((one, at) => (at === index ? { ...one, ...patch } : one)),
@@ -313,7 +319,7 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
       const next = slotRoutingFor(current.routes, { music: true }, name, channels);
       next[channel] = source;
       return { routes: { ...current.routes, [name]: next } };
-    }, askBeforeChange);
+    }, askBeforeChange("channel"));
   };
 
   let text: string | null = null;
@@ -332,6 +338,11 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
   const routing =
     slot.device && !same ? slotRoutingFor(output.routes, slot, slot.device, channels) : [];
   const sources = slot.music ? SOURCES : LTC_SOURCES;
+  const noMusic =
+    slot.enabled &&
+    slot.music &&
+    routing.length > 0 &&
+    !routing.some((source) => source === "left" || source === "right" || source === "mono");
   const music = useEngineStatus((state) => state.status?.device ?? null);
   const musicSlot = useEngineStatus((state) => state.status?.musicSlot);
   // Running, or on slot 1's open device: the device chosen is open, maybe under another label.
@@ -357,7 +368,9 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
           aria-label={t("settings.audio.slotUse", { n })}
           checked={slot.enabled}
           disabled={disabled}
-          onChange={(event) => void setSlot({ enabled: event.target.checked })}
+          onChange={(event) =>
+            void setSlot({ enabled: event.target.checked }, askBeforeChange("enabled"))
+          }
         />
         {t("settings.audio.slotUse", { n })}
       </label>
@@ -371,7 +384,9 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
             void setSlot(
               { music: event.target.checked },
               // A slot that is off or has no device plays nothing either way.
-              slot.enabled && slot.device ? askBeforeSlotMusicChange : async () => true,
+              slot.enabled && slot.device
+                ? () => askBeforeSlotMusicChange("music")
+                : async () => true,
             )
           }
         />
@@ -382,7 +397,9 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
         <select
           value={slot.device ?? ""}
           disabled={disabled}
-          onChange={(event) => void setSlot({ device: event.target.value || null })}
+          onChange={(event) =>
+            void setSlot({ device: event.target.value || null }, askBeforeChange("device"))
+          }
         >
           <option value="">{t("settings.audio.slotNone")}</option>
           {devices.map((device) =>
@@ -420,6 +437,16 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
             : t("settings.audio.slotStatus.behind")}
         </p>
       ) : null}
+      {noMusic ? (
+        <p className="settings-status" data-testid={`slot-${n}-no-music`}>
+          {t("settings.audio.slotStatus.noMusic", { n })}
+        </p>
+      ) : null}
+      {slot.music && info?.joining ? (
+        <p className="settings-status" data-testid={`slot-${n}-joining`}>
+          {t("settings.audio.slotStatus.joining", { n })}
+        </p>
+      ) : null}
       {routing.map((source, channel) => {
         const name = t("settings.audio.slotChannel", { n, channel: channel + 1 });
         return (
@@ -448,7 +475,7 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
         min={-MAX_LTC_DELAY_MS}
         max={MAX_LTC_DELAY_MS}
         disabled={disabled}
-        onSave={(delayMs) => void setSlot({ delayMs })}
+        onSave={(delayMs) => void setSlot({ delayMs }, askBeforeChange("delay"))}
       />
     </fieldset>
   );

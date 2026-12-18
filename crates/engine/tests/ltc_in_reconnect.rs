@@ -71,6 +71,10 @@ impl TimecodeSource for Source {
         self.device.clone()
     }
 
+    fn opened_device(&self) -> Option<String> {
+        self.device.clone().filter(|_| self.problem().is_none())
+    }
+
     fn reopen(&mut self, device: &str) -> bool {
         self.plug.reopens.fetch_add(1, Ordering::SeqCst);
         self.plug.reopened_as.lock().unwrap().push(device.into());
@@ -114,6 +118,10 @@ fn problem(engine: &Engine) -> Option<InProblem> {
         .and_then(|status| status.problem)
 }
 
+fn opened(engine: &Engine) -> Option<String> {
+    engine.status().timecode_in.and_then(|status| status.device)
+}
+
 fn wait_until(what: &str, done: impl Fn() -> bool) {
     let until = Instant::now() + PATIENCE;
     while !done() {
@@ -149,9 +157,11 @@ fn an_input_back_under_another_label_is_opened_under_that_label() {
     wait_until("the watch looks for it", || {
         inputs.reads.load(Ordering::SeqCst) > 0
     });
+    assert_eq!(opened(&engine), None);
     // Its twin is still unplugged, so the system no longer numbers it.
     plug_in(&inputs, "USB Audio");
     wait_until("heard again", || problem(&engine).is_none());
+    assert_eq!(opened(&engine).as_deref(), Some("USB Audio"));
     sleep(Duration::from_millis(1_500));
     assert_eq!(*plug.reopened_as.lock().unwrap(), ["USB Audio"]);
 }

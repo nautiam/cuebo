@@ -697,6 +697,19 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   of the first run.
 - Vietnamese is written with the tone marks in the older place (*xóa*, *hủy*, *tùy*, not *xoá*,
   *huỷ*, *tuỳ*), the same way in the interface and in the user guide.
+- In Settings > Timecode, with **LTC audio input**, a line under **Input device** names the
+  device in use (*In use: name*, the real name of the default input with **System
+  default**), or says *name will not open*; for LTC, *Cannot open the timecode input* no
+  longer shows at the bottom of the group, while MTC and Art-Net keep it. A chosen device
+  back under another label no longer shows as *(not connected)*.
+- Slots 2 and 3 with **Play music** tell more: a line while a slot is joining the music
+  (*Slot n's music comes in after about a second, or at the next stop if this device needs
+  more delay*), and *Slot n plays no music: set one of its channels to Track Audio Left,
+  Right or Mono* when none of its channels carries music. In Show Mode, the question before
+  a change of a slot asks about the music only when that change brings the slot's music in,
+  stops it or moves it, and says what the change does to it (**Play music**, **Use slot n**,
+  the device, the channels, the delay); choosing a device for a slot that plays music asks
+  it too, since the music moves to the new device. Any other change asks the LTC question.
 
 ### Fixed
 
@@ -778,6 +791,33 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - When the next track has sound in Media 2 or Media 3 and is changed at the very moment the
   current track hands over to it, the music goes on. Before, all sound, the main music too,
   could stop while the bottom bar still said it was playing.
+- Chasing timecode on a track whose music cannot be played (a damaged file, no audio, a
+  sample rate Cuebo cannot use) no longer makes Cuebo seek and try to play every moment, nor
+  open the audio device again and again. The playhead and the timecode out (MTC, Art-Net,
+  LTC) still follow the timecode in, so a lighting desk fed through Cuebo runs on through
+  that song. A device plugged back in is opened, at most once a second, and once a good file
+  is loaded the chase plays at the right place within about a second.
+- A problem with the cache (a full disk, a cache that cannot be read) is no longer hidden by a
+  problem of the audio device or of the file: it shows as a notice beside them on the bottom
+  bar, and no problem is told twice.
+- A slot with **Play music** on but no channel on Track Audio Left, Right or Mono no longer
+  delays every output: before, a Bluetooth headset with no music route added about 200 ms.
+  Taking the last music channel off a slot while playing fades its music out instead of
+  cutting it; turned to LTC, that channel's LTC comes in about 50 ms later. The line of a
+  slot that is behind now says its music comes in at the next stop at the earliest.
+- A slot whose music route is saved on a channel its device does not have (channel 3 on a
+  two-channel device, say) is no longer taken for a music slot: it no longer delays every
+  output, by about 57 ms before, while playing no music. It still says *Slot n plays no
+  music…*.
+- The installers name the publisher as Hoang Anh Tuan, on Windows (MSI and NSIS) and in the
+  `.deb`, instead of "github". The `.deb` and `.rpm` packages carry a long description, the
+  opening of the README, where the `.deb` said "(none)", and the 256 px icon of the Linux
+  packages goes into the right `hicolor/256x256` folder.
+- The video server inside Cuebo no longer drops a connection, or cuts a video short in the
+  middle of its file, when the system interrupts it while it reads; it reads again, and each
+  request keeps its time limit.
+- On a busy computer, when a playing track runs on into the next one, what follows the moment
+  the music is heard (the video, the playhead on screen) no longer hitches once.
 
 ### Security
 

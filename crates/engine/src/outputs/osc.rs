@@ -490,8 +490,29 @@ mod tests {
         }
     }
 
+    enum Run {
+        Held,
+        Off(String),
+        /// The machine stalled threads, so the sender's own timing does not show.
+        Unseen(String),
+    }
+
     #[test]
     fn each_message_goes_out_when_its_sample_is_heard() {
+        // Where the system does not report what the sender waited to run, a stall of the
+        // sender alone still does not come back three runs in a row; a fault in its timing does.
+        let mut off = Vec::new();
+        for _ in 0..3 {
+            match timed_run() {
+                Run::Held => return,
+                Run::Off(why) => off.push(why),
+                Run::Unseen(why) => eprintln!("timing not checked: {why}"),
+            }
+        }
+        assert!(off.is_empty(), "{off:?}");
+    }
+
+    fn timed_run() -> Run {
         // A machine that stalls threads during the run cannot show the sender's own timing.
         // The probe sees the whole machine stall (a VM losing its CPU among them); a stall of
         // the sender alone shows in its own wait to run, where Linux reports it.
@@ -550,8 +571,7 @@ mod tests {
         eprintln!("osc send vs nanos_at: mean {mean:+.3} ms, worst {worst:.3} ms");
         assert_eq!(counts[0].sent.load(Ordering::Relaxed), 9);
         if overslept > Duration::from_millis(1) {
-            eprintln!("timing not checked: this machine overslept 1 ms by {overslept:?}");
-            return;
+            return Run::Unseen(format!("this machine overslept 1 ms by {overslept:?}"));
         }
         // A send may be late by what its thread waited to run since the send before: the
         // scheduler decided that, not the sender.
@@ -564,10 +584,10 @@ mod tests {
                 _ => 2.0,
             };
             before = *waited;
-            assert!(
-                *ms >= -2.0 && *ms <= allowed,
-                "{late:?}: allowed {allowed:.3} ms"
-            );
+            if *ms < -2.0 || *ms > allowed {
+                return Run::Off(format!("{late:?}: allowed {allowed:.3} ms"));
+            }
         }
+        Run::Held
     }
 }

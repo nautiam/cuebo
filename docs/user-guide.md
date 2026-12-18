@@ -472,8 +472,9 @@ again before that has played out, and a new D waits for the next silence.
 **When a slot cannot keep up.** While playing, if slot 2 or 3 has less
 than 3 ms of music in hand for half a second, has a gap, or has to start again three times
 in a second, its music fades out and its LTC goes on; one short dip is not enough. Under the
-slot, which has **Play music** on, a line says *Slot n's music waits for the next stop (shared
-delay now N ms) · the LTC still plays* while the music plays, and *The music is silent: this
+slot, which has **Play music** on, a line says *Slot n's music is silent until the shared
+delay (now N ms) covers this device, at the next stop at the earliest · the LTC still plays*
+while the music plays, and *The music is silent: this
 device cannot keep up with slot 1 · the LTC still plays* while it does not. The music does not come back by itself while
 playing: at the next silence Cuebo raises D so that the slot fits, and the music comes back
 at the next Play. A slot that would need more than 500 ms stays silent, and the other slot
@@ -487,8 +488,13 @@ when the D in place was not enough. Stop once and press Play again.
 **Turning the music on while playing.** A slot whose **Play music** is
 turned on, or that opens, while the music plays starts silent and waits. If the D in place
 leaves it room for a whole second, its music fades in, about a second later; if it has not
-come in after 3 seconds it stays silent until the next stop, as above. Turning **Play
-music** off while playing fades the music of that slot out.
+come in after 3 seconds it stays silent until the next stop, as above. While it waits, the
+line under the slot says *Slot n's music comes in after about a second, or at the next stop
+if this device needs more delay · the LTC still plays*. Turning **Play music** off while
+playing fades the music of that slot out, and so does setting its last music channel to
+**Mute** or **LTC**. A slot with **Play music** on but no channel set to **Track Audio
+Left**, **Right** or **Mono** plays no music; the line under it says *Slot n plays no music:
+set one of its channels to Track Audio Left, Right or Mono*.
 
 **Timestamps that wobble.** Cuebo follows slot 1 from the times the
 devices give for each buffer. When they wobble by ±1 ms, as on WASAPI and with some USB
@@ -506,7 +512,7 @@ The line under each slot says what the slot is doing:
 |---|---|---|
 | *No device* | No device is chosen for the slot. | Choose one in **Slot n device**. |
 | *Connected · N output channels* | The device is open and plays LTC on its **LTC** channels, and the music on its **Track Audio Left**, **Track Audio Right** and **Track Audio Mono** channels when **Play music** is on. | Nothing. |
-| *Slot n's music waits for the next stop (shared delay now N ms) · the LTC still plays* | **Play music** is on, but the slot did not have enough music in hand while playing. It stays silent until the transport stops; then Cuebo raises the delay of every output, and the music comes back at the next Play. | Stop when the song allows, and press Play again. |
+| *Slot n's music is silent until the shared delay (now N ms) covers this device, at the next stop at the earliest · the LTC still plays* | **Play music** is on, but the slot did not have enough music in hand while playing. It stays silent until the transport stops; then Cuebo raises the delay of every output, and the music comes back at the next Play. | Stop when the song allows, and press Play again. |
 | *The music is silent: this device cannot keep up with slot 1 · the LTC still plays* | As above, while the music does not play. The line stays after a stop when the slot would need more than 500 ms. | Choose a faster device for the slot, or check **Slot n delay (ms)**. |
 | *Not connected · last seen with N channels* | The device was working and has gone. Cuebo looks for its name every second and opens it when it is back. The channels you set are kept. | Plug it in again, or pick another device yourself. Cuebo never picks another device for you. |
 | *Not connected* | As above, with no channel count to show. | The same. |
@@ -528,10 +534,23 @@ stays as it was.
 music plays, Cuebo asks *Change the LTC device while playing?* first and says that the
 timecode on that device may stop for a moment; the music of slot 1 is not touched either
 way. On a slot with **Play music** on, any change while the music plays (the **Play music**
-switch, **Use slot n**, the device, the channels) asks *Change the music on this device while
-playing?* first, with **Change** and **Cancel**. After **Change**, music turned off fades out
-at once; music turned on waits to come in, as in *Turning the music on while playing*. Turning **Play music** on or off on a slot that is switched
-off or has no device asks nothing. Changing slot 1 pauses playback, as before.
+switch, **Use slot n**, the device, the channels, the delay) asks *Change the music on this
+device while playing?* first, with **Change** and **Cancel**, and says what the change does
+to the music. After **Change**:
+
+- music turned off, or taken off its last channel, fades out at once;
+- music turned on, or on a device that had no music channel, waits to come in, as in
+  *Turning the music on while playing*;
+- a slot switched off, or moved off its device, stops its music and LTC there at once; on
+  the new device the music waits to come in;
+- any other change of a channel is heard at once; when the last music channel turns to
+  **LTC**, its LTC comes in about 50 ms later;
+- a new delay moves the music and the LTC of that device at once.
+
+Turning **Play music** on or off on a slot that is switched off or has no device asks
+nothing; any other change there asks the LTC question, since no music plays on it. The
+exceptions are switching such a slot on when it has a device, and giving a device to a slot
+that is switched on: these bring its music in, so they ask the music question. Changing slot 1 pauses playback, as before.
 
 **Measuring the delay**
 
@@ -824,7 +843,9 @@ When things go wrong:
 The bottom bar names the problem and what to do; pointing at it always gives the reason as
 the engine gave it, in English. A problem it does not know still says *Cannot play this
 track's audio file*. When the audio device has a problem too, the track's problem shows as a
-second notice beside the device's, and it goes once a later load reads the file.
+second notice beside the device's, and it goes once a later load reads the file. A problem
+with the cache shows the same way, beside a problem of the device or of the file; no
+problem is told twice.
 
 | Problem | The bottom bar says | What to do |
 | --- | --- | --- |
@@ -1003,13 +1024,17 @@ and the needle moves only when there is a signal.
   stops where it got to. The group says *Freewheeling*, then *No signal*.
 - A source that stops on purpose (MIDI Timecode's full-frame message, or timecode that
   stands still for 2 frames) stops Cuebo at once, with no freewheel.
-- Cuebo never switches to another source or device by itself. When the **Input device** of
-  LTC is unplugged, the group says *Cannot open the timecode input*, and Cuebo looks for the
-  device's name once a second. Plugged in again, it is opened by itself on the same
-  **Channel**, within about a second, and Cuebo listens on. If the system lists it under
+- Cuebo never switches to another source or device by itself. The line under **Input
+  device** names the device in use, *In use: name* (with **System default**, the name of the
+  system's default input), or says *name will not open*. When the **Input device** of LTC is
+  unplugged, that line says *name will not open*, and Cuebo looks for the device's name once
+  a second. Plugged in again, it is opened by itself on the same **Channel**, within about a
+  second, and Cuebo listens on. If the system lists it under
   another label when it comes back (*USB Audio #2* becomes *USB Audio* when its twin is
-  not plugged in), Cuebo opens it under that label and keeps it. A device that is listed but
-  will not open is tried again once a second.
+  not plugged in), Cuebo opens it under that label and keeps it, and the list shows it as
+  usual, not as *(not connected)*. A device that is listed but will not open is tried again
+  once a second. For MTC and Art-Net, the group still says *Cannot open the timecode input*
+  when the port cannot be opened.
 - Cuebo looks for the input device only when it was lost while it ran. It does not look in
   two cases: the device was already missing when Cuebo started, or when the Timecode
   settings were last changed; or the **Input device** is **System default**, which has no

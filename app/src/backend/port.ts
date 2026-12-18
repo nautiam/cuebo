@@ -578,6 +578,8 @@ export interface TimecodeInStatus {
   problem: TimecodeInProblem | null;
   /** The track the incoming timecode belongs to, when `problem` is "otherTrack". */
   otherTrackId: string | null;
+  /** The LTC input device open now, under its name in the list. Absent from older engines. */
+  device?: string | null;
 }
 
 export interface EngineStatus {
@@ -592,6 +594,8 @@ export interface EngineStatus {
   } | null;
   /** The track's problem, also while a device problem is `problem`. Absent from older engines. */
   mediaProblem?: EngineStatus["problem"];
+  /** The cache's problem, also while another one is `problem`. Absent from older engines. */
+  cacheProblem?: EngineStatus["problem"];
   mtc: OutputStatus;
   artnet: OutputStatus;
   /** false on Windows. */

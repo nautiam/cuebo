@@ -178,6 +178,8 @@ pub struct TimecodeInStatus {
     /// The frame coming in now, since midnight at its own rate.
     pub timecode: Option<u64>,
     pub problem: Option<InProblem>,
+    /// The input device open now, under its name in the list.
+    pub device: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -358,6 +360,8 @@ pub struct EngineStatus {
     pub problem: Option<Problem>,
     /// The track's own problem, also while a device problem is the one in `problem`.
     pub media_problem: Option<Problem>,
+    /// The cache's problem, also while another one is the one in `problem`.
+    pub cache_problem: Option<Problem>,
     pub mtc: OutputState,
     pub artnet: OutputState,
     pub virtual_midi: bool,
@@ -1016,6 +1020,7 @@ struct LtcOut {
     meter: Arc<Meter>,
     watch: Watchdog,
     music: Option<MusicLink>,
+    routes: [ChannelSource; MAX_CHANNELS],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1274,8 +1279,23 @@ struct Slot {
 
 impl Slot {
     fn plays_music(&self) -> bool {
-        self.wanted.as_ref().is_some_and(|wanted| wanted.music)
-            && self.state != LtcSlotState::SameAsMusic
+        // With no music route it plays nothing, so it must not delay everything else; routes
+        // saved for a device with more channels than this one are not heard either.
+        let channels = self
+            .out
+            .as_ref()
+            .map(|out| usize::from(out.opened.info.channels))
+            .or(self.last_channels.map(usize::from))
+            .unwrap_or(MAX_CHANNELS);
+        self.wanted.as_ref().is_some_and(|wanted| {
+            wanted.music
+                && wanted
+                    .routes
+                    .iter()
+                    .take(channels)
+                    .copied()
+                    .any(carries_music)
+        }) && self.state != LtcSlotState::SameAsMusic
     }
 
     fn behind(&self) -> bool {
@@ -1293,6 +1313,13 @@ impl Slot {
                 matches!(music.phase, MusicPhase::Joining { .. }) && music.off_at.is_none()
             })
     }
+}
+
+fn carries_music(route: ChannelSource) -> bool {
+    matches!(
+        route,
+        ChannelSource::Left | ChannelSource::Right | ChannelSource::Mono
+    )
 }
 
 fn ltc_routes(routes: &[ChannelSource], music: bool) -> [ChannelSource; MAX_CHANNELS] {
@@ -1762,6 +1789,7 @@ impl Public {
             device: None,
             problem: None,
             media_problem: None,
+            cache_problem: None,
             mtc: OutputState::Off,
             artnet: OutputState::Off,
             virtual_midi: cfg!(all(unix, feature = "audio")),
@@ -2487,6 +2515,8 @@ struct Control {
     smoother: Smoother,
     generation_start: i64,
     floor: (u64, i64),
+    /// When the position last reported reaches the ear, while playing.
+    reported_heard: Option<Instant>,
     /// Seq of the last transport command sent to the audio side.
     sent_seq: u64,
     spec: Option<TrackSpec>,
@@ -2611,6 +2641,7 @@ impl Control {
             smoother: Smoother::new(SILENT_RATE),
             generation_start: 0,
             floor: (u64::MAX, 0),
+            reported_heard: None,
             sent_seq: 0,
             spec: None,
             view: None,
@@ -2800,10 +2831,11 @@ impl Control {
                 if self.driver == Driver::Chase {
                     self.end_loop();
                 }
-                self.timecode_in = self.chase.as_ref().map(|_| TimecodeInStatus {
+                self.timecode_in = self.chase.as_ref().map(|chase| TimecodeInStatus {
                     state: ChaseState::NoSignal,
                     timecode: None,
                     problem: None,
+                    device: chase.source.opened_device(),
                 });
                 self.publish_status();
             }
@@ -3187,6 +3219,7 @@ impl Control {
                     meter,
                     watch: Watchdog::new(now),
                     music: None,
+                    routes: [ChannelSource::Mute; MAX_CHANNELS],
                 });
                 self.sync_music(index, now);
                 self.configure_ltc(index);
@@ -3249,7 +3282,20 @@ impl Control {
             return;
         };
         let delay = valid_delay_ms(wanted.delay_ms);
-        let routes = ltc_routes(&wanted.routes, out.music.is_some());
+        let mut routes = ltc_routes(&wanted.routes, out.music.is_some());
+        // Its fade-out is heard only on the channels it had: cut there, the music clicks.
+        if out
+            .music
+            .as_ref()
+            .is_some_and(|music| music.off_at.is_some())
+        {
+            for (route, sent) in routes.iter_mut().zip(out.routes) {
+                if carries_music(sent) && !carries_music(*route) {
+                    *route = sent;
+                }
+            }
+        }
+        out.routes = routes;
         let control = &mut out.control;
         let sent = control.send(LtcCommand::Routing(routes))
             & control.send(LtcCommand::DelayMs(delay))
@@ -3319,7 +3365,6 @@ impl Control {
         }
     }
 
-    /// Some when the delay may change: true when it may also come down.
     /// Nothing sounds: the app's Stop is a pause and a seek, so a drained pause counts.
     fn quiet(&self) -> bool {
         let applied = self.link.shared.read();
@@ -3525,9 +3570,9 @@ impl Control {
             }
         }
         let on_device = matches!(self.output, Some(Output::Device(_)));
-        if quiet && on_device && !self.manual_delay {
+        if quiet && on_device {
             // A new slot 1 device has no block yet, so the margin would come out short.
-            self.plan_delay(slot_1.is_some());
+            self.plan_delay(slot_1.is_some(), self.manual_delay);
         }
         for slot in &mut self.ltc_slots {
             if let Some(out) = &mut slot.out {
@@ -3536,7 +3581,8 @@ impl Control {
         }
     }
 
-    fn plan_delay(&mut self, lower: bool) {
+    /// With `fixed` the delay set by hand stays: only which slots fit under it is told.
+    fn plan_delay(&mut self, lower: bool, fixed: bool) {
         let rate = self.engine_rate;
         let needs = self.ltc_slots.each_ref().map(|slot| {
             if !slot.plays_music() {
@@ -3548,12 +3594,16 @@ impl Control {
         });
         let block_1 = self.slot_1_latency().map_or(0, |(_, block)| block);
         let margin = delay_frames(MUSIC_MARGIN.as_nanos() as u64, rate) + block_1;
-        let max = delay_frames(u64::from(MAX_OUTPUT_DELAY_MS) * 1_000_000, rate);
         let hysteresis = delay_frames(DELAY_HYSTERESIS.as_nanos() as u64, rate);
         let current = delay_frames(self.output_delay_nanos, rate);
+        let max = if fixed {
+            current
+        } else {
+            delay_frames(u64::from(MAX_OUTPUT_DELAY_MS) * 1_000_000, rate)
+        };
         let DelayPlan { frames, behind } =
             plan_output_delay(current, &needs, margin, max, hysteresis, lower);
-        if frames != current {
+        if frames != current && !fixed {
             self.output_delay_nanos = frames_nanos(frames, rate);
         }
         for (slot, behind) in self.ltc_slots.iter_mut().zip(behind) {
@@ -5167,11 +5217,12 @@ impl Control {
             Some(Output::Device(opened)) => Some(opened.info.clone()),
             _ => None,
         };
+        status.cache_problem = lock(&self.public.trouble).clone().map(Problem::Cache);
         status.problem = self
             .device_problem
             .clone()
             .or(self.media_problem.clone())
-            .or_else(|| lock(&self.public.trouble).clone().map(Problem::Cache));
+            .or(status.cache_problem.clone());
         status.media_problem = self.media_problem.clone();
         status.mtc = self.mtc_state.clone();
         status.artnet = self.artnet_state.clone();
@@ -5360,6 +5411,7 @@ impl Control {
             ChaseState::Stopped { rate, frame } => (Some(frame as f64), Some(rate)),
             ChaseState::NoSignal | ChaseState::Locking => (None, None),
         };
+        let device = chase.source.opened_device();
         let source_problem = chase.source.problem().map(|problem| match problem {
             InputProblem::InputDevice => InProblem::InputDevice,
             InputProblem::PortInUse => InProblem::PortInUse,
@@ -5385,6 +5437,7 @@ impl Control {
             state,
             timecode: frame.map(|frame| frame.floor() as u64),
             problem,
+            device,
         });
         self.publish_status();
         if mode == ChaseMode::Chase {
@@ -5490,7 +5543,13 @@ impl Control {
                     return;
                 }
                 let heard = lock(&self.public.state).position_samples as f64;
-                let off = heard - now_target;
+                // Against where the timecode was when that is heard: a tick held back after the
+                // report would otherwise be learnt into the lead, and stay under RESYNC_FRAMES.
+                let target = self
+                    .reported_heard
+                    .and_then(|at| chase.chaser.position_at(at))
+                    .map_or(now_target, |frame| track_samples(frame, rate, &spec));
+                let off = heard - target;
                 let off_frames = off / f64::from(spec.sample_rate) * fps(spec.rate);
                 // What `heard` was read with: a render since may have applied the seek unheard.
                 let applied = self.state_commands;
@@ -5792,6 +5851,7 @@ impl Control {
         let view = self.view_of(applied.loads);
         let snapshot = applied.snapshot;
         let mut position = snapshot.position;
+        self.reported_heard = None;
         if snapshot.status == Status::Playing
             && self.smoother.generation() == Some(snapshot.generation)
         {
@@ -5811,6 +5871,8 @@ impl Control {
                 position = position.max(self.floor.1);
             }
             self.floor = (snapshot.generation, position);
+            let heard_at = Duration::from_nanos(self.smoother.nanos_at(position));
+            self.reported_heard = Some(self.epoch + heard_at);
         }
         let state = self.state(view.as_deref(), applied, position);
         self.send_state(state.clone(), true);
@@ -5852,8 +5914,15 @@ impl Control {
         let nanos = if self.smoother.generation() == Some(snapshot.generation) {
             self.smoother.nanos_at(position) as f64
         } else {
-            let anchor = self.link.shared.map.read();
-            if anchor.generation != snapshot.generation || !anchor.playing {
+            let map = &self.link.shared.map;
+            let latest = map.read();
+            // A change told late: the audio side may have rendered past its generation since.
+            let anchor = if latest.generation == snapshot.generation {
+                latest
+            } else {
+                map.latest_of(snapshot.generation)?
+            };
+            if !anchor.playing {
                 return None;
             }
             let per_sample = 1e9 / f64::from(self.engine_rate.max(1));
