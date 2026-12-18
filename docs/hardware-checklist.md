@@ -525,8 +525,9 @@ long, with a click every second.
   nothing; after **Change**, music turned off fades out at once, and music turned on comes in
   about a second later, or at the next Play when the delay D has no room for it; slot 1
   plays on.
-- [ ] **A slot that cannot keep up.** While the tone plays, load the computer heavily or
-  unplug and plug back the cable of slot 2. Then stop and press Play again.
+- [ ] **A slot that cannot keep up.** While the tone plays, load the computer heavily until
+  slot 2 cannot keep up. Then stop and press Play again. (Unplugging the cable of slot 2 is
+  another test: once plugged back, the slot joins again about a second later.)
   Expected: the music of slot 2 fades out instead of crackling, its LTC goes on, the line
   under slot 2 says *Slot 2's music waits for the next stop (shared delay now N ms) · the LTC
   still plays*, and the music stays silent until the stop, even once the slot is steady.
