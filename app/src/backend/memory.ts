@@ -652,7 +652,14 @@ export const MEMORY_STATUS: EngineStatus = {
   mtc: { state: "off", message: null },
   artnet: { state: "off", message: null },
   virtualMidi: true,
-  timecodeIn: { state: "off", rate: null, timecode: null, problem: null, otherTrackId: null },
+  timecodeIn: {
+    state: "off",
+    rate: null,
+    timecode: null,
+    problem: null,
+    otherTrackId: null,
+    device: null,
+  },
   underruns: 0,
   preparing: null,
 };

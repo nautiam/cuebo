@@ -571,6 +571,8 @@ export interface TimecodeInStatus {
   problem: TimecodeInProblem | null;
   /** The track the incoming timecode belongs to, when `problem` is "otherTrack". */
   otherTrackId: string | null;
+  /** The LTC input device open now, under its name in the list. Absent from older engines. */
+  device?: string | null;
 }
 
 export interface EngineStatus {
