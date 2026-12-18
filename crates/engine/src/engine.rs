@@ -2933,6 +2933,10 @@ impl Control {
         }
         if wait {
             self.wait_for_all(&targets);
+            // Sent on, the audio side would play blocks nobody waited for until the newer one.
+            if self.newer_seek_queued() {
+                return;
+            }
         }
         let seq = self.sent_seq;
         self.send(Command::Seek { seq, position });
@@ -2955,10 +2959,11 @@ impl Control {
         if self.driver == Driver::Chase {
             return false;
         }
-        let (public, number) = (self.public.clone(), self.seek_number);
-        wait_for_all_blocks(targets, move || {
-            public.seeks.load(Ordering::Relaxed) > number
-        })
+        wait_for_all_blocks(targets, || self.newer_seek_queued())
+    }
+
+    fn newer_seek_queued(&self) -> bool {
+        self.public.seeks.load(Ordering::Relaxed) > self.seek_number
     }
 
     fn current_stream(&self) -> Option<Arc<BlockStream>> {
