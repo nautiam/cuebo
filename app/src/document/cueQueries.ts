@@ -41,20 +41,60 @@ export function dropSlots(doc: ProjectDocument, trackId: string | null): CueType
   return shownTypes(doc, trackId).slice(0, 10);
 }
 
+interface Listed {
+  cueTypes: ProjectDocument["cueTypes"];
+  tracks: ProjectDocument["tracks"];
+  visibility: ProjectDocument["cueTypeVisibility"];
+  cues: readonly Cue[];
+}
+
+// The clock and the countdown ask every frame, and a dozen readers after every edit: each list
+// is worked out once per version of the cues. Only the latest cues are kept, so undo history
+// holds no lists.
+let listedFor: readonly Cue[] | null = null;
+let listed = new Map<string, Listed>();
+
 /** The cues a person sees for a track: time order, then cue type order, then file order. */
 export function trackCues(
   doc: ProjectDocument,
   trackId: string | null,
   solo: readonly string[] | null,
-): Cue[] {
+): readonly Cue[] {
   if (trackId === null) return [];
+  if (listedFor !== doc.cues) {
+    listedFor = doc.cues;
+    listed = new Map();
+  }
+  const key = `${trackId}\n${solo === null ? "*" : solo.join("\n")}`;
+  const known = listed.get(key);
+  if (
+    known &&
+    known.cueTypes === doc.cueTypes &&
+    known.tracks === doc.tracks &&
+    known.visibility === doc.cueTypeVisibility
+  ) {
+    return known.cues;
+  }
+  const cues = sortedCues(doc, trackId, solo);
+  listed.set(key, {
+    cueTypes: doc.cueTypes,
+    tracks: doc.tracks,
+    visibility: doc.cueTypeVisibility,
+    cues,
+  });
+  return cues;
+}
+
+function sortedCues(doc: ProjectDocument, trackId: string, solo: readonly string[] | null) {
   const order = new Map<string, number>();
   shownTypes(doc, trackId).forEach((type, index) => {
     if (solo === null || solo.includes(type.id)) order.set(type.id, index);
   });
-  return doc.cues
-    .filter((cue) => cue.trackId === trackId && order.has(cue.typeId))
-    .sort((a, b) => a.frame - b.frame || (order.get(a.typeId) ?? 0) - (order.get(b.typeId) ?? 0));
+  return Object.freeze(
+    doc.cues
+      .filter((cue) => cue.trackId === trackId && order.has(cue.typeId))
+      .sort((a, b) => a.frame - b.frame || (order.get(a.typeId) ?? 0) - (order.get(b.typeId) ?? 0)),
+  );
 }
 
 // Both expect `cues` in time order, as trackCues returns them.
