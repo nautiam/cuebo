@@ -1570,13 +1570,13 @@ countdown become a strip under the picture, with the button **Open the video win
 picture. A track without a video keeps the area as it was, with the track details or the
 Timeline Breakdown.
 
-Cuebo aims to keep the video within one frame of the music (40 ms at 25 fps) while playing,
-and to reach the right picture within half a second after a seek, a change of track or a jump
-while chasing. It moves the picture only when it is more than 80 ms off, or between 40 and
-80 ms off several times in a row, so that a steady video is not stopped for nothing. While the
-video is still seeking or has no picture yet, it is not asked to seek again, and two seeks are
-at least 100 ms apart, so that a file slow to load is not asked over and over. This has not
-yet been measured on real hardware.
+Cuebo aims to keep the video within 40 ms of the music while playing (one frame at 25 fps; the
+same 40 ms at every frame rate), and to reach the right picture within half a second after a
+seek, a change of track or a jump while chasing. It moves the picture only when it is more
+than 80 ms off, or between 40 and 80 ms off several times in a row, so that a steady video is
+not stopped for nothing. While the video is still seeking or has no picture yet, it is not
+asked to seek again, and two seeks are at least 100 ms apart, so that a file slow to load is
+not asked over and over. This has not yet been measured on real hardware.
 
 ### The video window
 
@@ -2202,7 +2202,10 @@ On a keyboard of another script, such as Russian, Greek or Hebrew, most keys tha
 or digit of that script, punctuation keys included, work as the character in the same place on
 a US keyboard: on a Russian keyboard Ctrl+ы saves and Ctrl+б opens Settings (Ctrl+, on a US
 keyboard), and a key pressed in **Settings > Shortcuts** is kept as that US character. A Latin
-layout such as French AZERTY or Dvorak keeps the letter printed on the key.
+layout such as French AZERTY or Dvorak keeps the letter printed on the key, except with Alt
+(Option on a Mac) held: Option changes what a key types, so with Alt or Option a letter or digit
+key is read by where it sits on a US keyboard. On Dvorak, Cmd+Option+L on a Mac is the key
+where L is on a US keyboard.
 
 These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which can be changed.
 
