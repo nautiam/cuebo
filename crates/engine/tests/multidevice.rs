@@ -544,15 +544,26 @@ fn silent_track(
     seconds: u32,
     pre_roll: i64,
 ) -> Arc<LoadedTrack> {
-    let silence = vec![0.0; (seconds * MUSIC_RATE) as usize].into_boxed_slice();
+    silent_track_at(MUSIC_RATE, id, rate, origin, seconds, pre_roll)
+}
+
+fn silent_track_at(
+    sample_rate: u32,
+    id: &str,
+    rate: FrameRate,
+    origin: u64,
+    seconds: u32,
+    pre_roll: i64,
+) -> Arc<LoadedTrack> {
+    let silence = vec![0.0; (seconds * sample_rate) as usize].into_boxed_slice();
     Arc::new(LoadedTrack {
         id: id.into(),
         media: Some(cuebo_engine::Music::Memory(Arc::new(Media {
-            sample_rate: MUSIC_RATE,
+            sample_rate,
             left: silence.clone(),
             right: silence,
         }))),
-        frames: i64::from(seconds * MUSIC_RATE),
+        frames: i64::from(seconds * sample_rate),
         pre_roll,
         rate,
         offset_frames: origin,
@@ -634,17 +645,22 @@ fn ltc_clock(ppm: f64) -> FakeClock {
     }
 }
 
+fn music_core(sample_rate: u32) -> Core {
+    let mut core = Core::new(sample_rate, 1);
+    let mut routes = [ChannelSource::Mute; MAX_CHANNELS];
+    routes[0] = ChannelSource::Ltc;
+    core.apply(Command::Routing(routes));
+    core.apply(Command::Gains {
+        music: 1.0,
+        ltc: AMPLITUDE,
+    });
+    core
+}
+
 impl World {
     fn new(music: FakeClock, ltc: FakeClock) -> World {
         let map = Arc::new(TimeMap::default());
-        let mut core = Core::new(MUSIC_RATE, 1);
-        let mut routes = [ChannelSource::Mute; MAX_CHANNELS];
-        routes[0] = ChannelSource::Ltc;
-        core.apply(Command::Routing(routes));
-        core.apply(Command::Gains {
-            music: 1.0,
-            ltc: AMPLITUDE,
-        });
+        let core = music_core(MUSIC_RATE);
         let (mut control, renderer) = ltc_out(map.clone(), ltc.sample_rate, LTC_CHANNELS);
         let mut ltc_routes = [ChannelSource::Mute; MAX_CHANNELS];
         ltc_routes[1] = ChannelSource::Ltc;
@@ -740,7 +756,7 @@ impl World {
 
     fn feed(&mut self) {
         let feed = LtcFeed {
-            engine_rate: MUSIC_RATE,
+            engine_rate: self.music.clock.sample_rate,
             track: self
                 .app
                 .track
@@ -759,6 +775,45 @@ impl World {
 
     fn send(&mut self, command: LtcCommand) {
         assert!(self.ltc.control.send(command));
+    }
+
+    /// Slot 1 on another device, as after a loss: a new core and map at `sample_rate`,
+    /// playing `ahead` seconds further on, told to the LTC device as the engine tells it.
+    fn change_clock(&mut self, sample_rate: u32, ahead: f64) {
+        let now = self.now_ns();
+        let old_rate = self.music.clock.sample_rate;
+        let position = self.music.core.snapshot().position as f64 / f64::from(old_rate) + ahead;
+        let (track, _) = self.app.track.clone().unwrap();
+        let seconds = (track.frames / i64::from(old_rate)) as u32;
+        let map = Arc::new(TimeMap::default());
+        let clock = FakeClock {
+            sample_rate,
+            start_ns: now,
+            ..self.music.clock
+        };
+        self.music = Music {
+            core: music_core(sample_rate),
+            clock,
+            map: map.clone(),
+            queued: Vec::new(),
+            loads: 0,
+            pending: None,
+            n: 0,
+            out: vec![0.0; clock.block],
+            decoder: LtcDecoder::new(sample_rate),
+            heard: std::mem::take(&mut self.music.heard),
+        };
+        self.send(LtcCommand::Clock(map));
+        self.load(silent_track_at(
+            sample_rate,
+            &track.id,
+            track.rate,
+            track.offset_frames,
+            seconds,
+            0,
+        ));
+        self.seek((position * f64::from(sample_rate)) as i64);
+        self.play();
     }
 
     /// A new offset for the track playing, sent to both devices at once, as the engine does.
@@ -847,7 +902,7 @@ impl World {
                 Anchor {
                     position: wrap.position,
                     at_nanos: heard as u64
-                        + wrap.frames as u64 * 1_000_000_000 / u64::from(MUSIC_RATE),
+                        + wrap.frames as u64 * 1_000_000_000 / u64::from(music.clock.sample_rate),
                     playing: true,
                     generation: wrap.generation,
                     loads: music.loads,
@@ -1185,6 +1240,20 @@ fn a_jump_in_the_ltc_devices_clock_starts_again_on_a_frame_edge() {
         world
             .compare_from(jumped, 0.0)
             .assert_follows(&format!("{rate:?}"), 1);
+    }
+}
+
+#[test]
+fn a_new_clock_starts_a_new_line() {
+    for rate in [FrameRate::F25, FrameRate::F2997Df] {
+        let mut world = playing_world(30.0, rate);
+        world.run(8.0);
+        world.change_clock(44_100, 5.0);
+        let changed = world.now_ns();
+        world.run(8.0);
+        world
+            .compare_from(changed + 1e9, 0.0)
+            .assert_follows(&format!("{rate:?} on the new clock"), 1);
     }
 }
 

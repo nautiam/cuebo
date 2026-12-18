@@ -223,6 +223,10 @@ pub enum Command {
     Play {
         seq: u64,
     },
+    /// A Play that also runs a track whose music has not come yet: Attach brings it in.
+    RunOn {
+        seq: u64,
+    },
     Pause {
         seq: u64,
     },
@@ -529,6 +533,10 @@ impl Core {
                 self.seq = seq;
                 self.play();
             }
+            Command::RunOn { seq } => {
+                self.seq = seq;
+                self.run_on();
+            }
             Command::Pause { seq } => {
                 self.seq = seq;
                 self.pause();
@@ -597,6 +605,10 @@ impl Core {
                     return [Some(track), None];
                 }
                 if self.status == Status::Playing {
+                    let had_music = self.track.as_ref().is_some_and(|old| old.media.is_some());
+                    if track.media.is_some() && !had_music {
+                        self.faded_in = 0;
+                    }
                     let had = self
                         .track
                         .as_ref()
@@ -640,9 +652,18 @@ impl Core {
     }
 
     fn play(&mut self) {
-        self.settle_delay();
         let plays = self.track.as_ref().is_some_and(|track| track.plays());
-        if !plays || self.status == Status::Playing {
+        self.start(plays);
+    }
+
+    fn run_on(&mut self) {
+        let runs = self.track.as_ref().is_some_and(|track| track.frames > 0);
+        self.start(runs);
+    }
+
+    fn start(&mut self, may: bool) {
+        self.settle_delay();
+        if !may || self.status == Status::Playing {
             return;
         }
         if self.position >= self.last() {
@@ -2296,6 +2317,48 @@ mod tests {
             .collect();
         assert_eq!(heard[512..512 + ramp], rising[..]);
         assert!(heard[512 + ramp..].iter().all(|&v| v == 0.5));
+    }
+
+    #[test]
+    fn attached_music_comes_in_with_the_ramp() {
+        let with_music = with_aux(constant(0.5, 48_000), None, 0.0, SlotMix::default());
+        let muted = Arc::new(LoadedTrack {
+            id: "a".into(),
+            media: None,
+            frames: 48_000,
+            pre_roll: 0,
+            rate: FrameRate::F30,
+            offset_frames: 0,
+            aux: [None, None],
+            mix: [SlotMix::default(); 3],
+        });
+        let mut core = core();
+        load(&mut core, &muted);
+        core.apply(Command::Play { seq: 2 });
+        assert_eq!(
+            core.snapshot().status,
+            Status::Stopped,
+            "a Play needs music"
+        );
+        core.apply(Command::RunOn { seq: 3 });
+        assert_eq!(core.snapshot().status, Status::Playing);
+        assert!(left(&mut core, 1_024, 256).iter().all(|&v| v == 0.0));
+        core.apply(Command::Attach {
+            loads: 1,
+            track: with_music.clone(),
+        });
+        let heard = left(&mut core, 512, 256);
+        let ramp = 240;
+        let rising: Vec<f32> = (0..ramp)
+            .map(|done| 0.5 * done as f32 / ramp as f32)
+            .collect();
+        assert_eq!(heard[..ramp], rising[..]);
+        assert!(heard[ramp..].iter().all(|&v| v == 0.5));
+        core.apply(Command::Attach {
+            loads: 1,
+            track: with_music,
+        });
+        assert!(left(&mut core, 256, 256).iter().all(|&v| v == 0.5));
     }
 
     #[test]

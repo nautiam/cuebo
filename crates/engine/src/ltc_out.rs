@@ -73,6 +73,8 @@ pub enum LtcCommand {
     Follower(Option<Box<Follower>>),
     /// Fades the follower's music in or out; it keeps tracking either way.
     Music(bool),
+    /// Slot 1 on a new clock: its map, with a `Feed` for it right after.
+    Clock(Arc<TimeMap>),
 }
 
 pub struct LtcControl {
@@ -297,6 +299,12 @@ impl LtcRenderer {
                     if let Some(follower) = &mut self.follower {
                         follower.set_gain(on);
                     }
+                }
+                LtcCommand::Clock(map) => {
+                    // The control thread keeps the old map, so it is not freed here.
+                    self.map = map;
+                    // A new core counts its generations again, maybe at another rate.
+                    self.current = None;
                 }
             }
         }
