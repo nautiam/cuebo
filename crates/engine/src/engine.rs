@@ -6238,6 +6238,9 @@ fn unix_ms_at(nanos: f64, since_epoch: Duration, now: SystemTime) -> Option<f64>
 }
 
 #[cfg(test)]
+mod slow_reads_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::slot_follow::{follow, FollowConfig, FollowMode};

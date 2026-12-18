@@ -35,13 +35,23 @@ The tolerances are the ones in the design (section 6 of the
 - [ ] **macOS on Apple silicon.** Install the `.dmg` on a Mac with an Apple chip and open
   Cuebo for the first time.
   Expected: macOS does not say *“Cuebo” is damaged*; only Gatekeeper's warning for an
-  unsigned app shows, and right-click (or Control-click) > **Open** opens it.
+  unsigned app shows. Before macOS 15, Control-click > **Open** opens it; on macOS 15 and
+  later, **Open Anyway** in System Settings > Privacy & Security opens it.
+- [ ] **macOS on Intel.** Install the `_x64.dmg` on a Mac with an Intel chip and open Cuebo
+  for the first time.
+  Expected: the same as on Apple silicon, and Cuebo starts.
 - [ ] **Linux, Ubuntu 22.04 and Debian 12.** Install the `.deb` with
   `sudo apt install ./<file>.deb` on each, and start Cuebo.
   Expected: it installs, pulling in the ALSA library if it is missing, and starts.
+- [ ] **Linux, Fedora.** Install the `.rpm` with `sudo dnf install ./<file>.rpm`, and start
+  Cuebo.
+  Expected: it installs, pulling in `alsa-lib` if it is missing, and starts.
 - [ ] **Windows, the `.exe`.** Run the `.exe` installer as a user without administrator
   rights.
   Expected: it installs without asking for administrator rights, and Cuebo starts.
+- [ ] **Windows, the `.msi`.** Run the `.msi` installer as an administrator.
+  Expected: it installs Cuebo for every account on the computer, and Cuebo starts from
+  another account too.
 
 ## LTC
 
@@ -120,6 +130,12 @@ the timecode the file carries (look at it on a receiver or in the editor that ma
 - [ ] **Off means off.** Turn **Send Art-Net timecode** off and watch the network with a
   packet capture tool (for example Wireshark, filter `udp.port == 6454`) while playing.
   Expected: no packet on UDP port 6454 leaves the machine.
+- [ ] **A loop with small buffers on macOS.** On a Mac, set the interface to its smallest
+  buffer (128 frames or less), set a loop of a few seconds and let it go round ten times with
+  Art-Net received. The automated test of this is not checked on the macOS build machines,
+  whose timers wake late.
+  Expected: at each jump back to A, the console's timecode jumps when the music does, within
+  a frame.
 
 ## Long run
 
@@ -297,7 +313,7 @@ where they say so.
 
 ## OSC
 
-Plan 11 must be in the build. A QLab or another OSC receiver on the network is needed, and a
+A QLab or another OSC receiver on the network is needed, and a
 second computer or a phone that can send OSC for the commands.
 
 - [ ] **QLab receives the messages.** In Settings > OSC, add a destination with QLab's address
@@ -319,9 +335,9 @@ second computer or a phone that can send OSC for the commands.
   Expected: nothing is sent while it is on and nothing is sent late afterwards. It works in
   Show Mode too.
 - [ ] **Commands from another machine.** In Settings > OSC, turn **Listen for commands** on,
-  choose the network interface, and send the commands of the user guide from Companion, a
-  phone or another computer: play, pause, stop, go to a cue by its number and by its label,
-  next and previous cue, select a track by its number and by its name.
+  choose the interface in **Listen on**, and send the commands of the user guide from
+  Companion, a phone or another computer: play, pause, stop, go to a cue by its number and
+  by its label, next and previous cue, select a track by its number and by its name.
   Expected: each does what the table says, also with Show Mode on, and the group shows the
   last command and the count.
 - [ ] **Allowed senders.** Put the address of one computer in **Allowed senders**, and send a
@@ -359,10 +375,10 @@ second computer or a phone that can send OSC for the commands.
 
 ## Losing the device
 
-- [ ] **Unplug in the middle of a show, on each system.** Plan 22 must be in the build. On
-  Linux (ALSA), Windows and macOS, use a USB audio device as slot 1, with LTC on a second
-  device (slot 2) and MTC and Art-Net received. While playing, unplug the USB device, wait
-  10 seconds, and plug it back in.
+- [ ] **Unplug in the middle of a show, on each system.** Plan 22 part 2 (running on
+  while slot 1 is lost) is not in 0.1.0. On Linux (ALSA), Windows and macOS, use a USB
+  audio device as slot 1, with LTC on a second device (slot 2) and MTC and Art-Net
+  received. While playing, unplug the USB device, wait 10 seconds, and plug it back in.
   Expected: playback stops where it was, with the LTC of slot 2, MTC and Art-Net; slot 1
   says *Not connected · waiting for name* and the bottom bar *Audio device disconnected:
   press Play once it is back*, in red, also in Show Mode; Cuebo does not switch to another
@@ -458,8 +474,9 @@ second computer or a phone that can send OSC for the commands.
 
 Use two real interfaces; a third one that records two channels is best for the measurements.
 
-- [ ] **The Aggregate Device on macOS.** Follow "Two audio interfaces today" in the user
-  guide: music on the first interface, LTC on a channel of the second.
+- [ ] **The Aggregate Device on macOS.** Follow *Another way: one device made by the system*
+  in the user guide (*macOS: an Aggregate Device*): music on the first interface, LTC on a
+  channel of the second.
   Expected: the music is heard on the first; the receiver locks on the LTC of the second and
   keeps lock for 30 minutes.
 - [ ] **Two real USB devices, or one USB and the computer's own.** Measure how far the LTC
@@ -472,6 +489,11 @@ Use two real interfaces; a third one that records two channels is best for the m
   LTC edge with what the setting *Slot 2 delay (ms)* needs to cancel it.
   Expected: write down, for each system, how far the reported latency is from the real one.
   Decide the default of *Slot 2 delay (ms)* and *Slot 3 delay (ms)* from it.
+- [ ] **One dropout of the music device on macOS.** On a Mac, with the music on slot 1 and
+  LTC on slot 2, cause a single dropout on slot 1 while playing (open a heavy app), and keep
+  measuring as above. The automated test of this is not checked on the macOS build machines.
+  Expected: after the dropout the LTC edge is where it was against the music; Cuebo does not
+  delay the music further for one dropout.
 - [ ] **Unplug the LTC device while playing, then plug it back in.**
   Expected: the music keeps playing; the bottom bar says *LTC device disconnected*, also in
   Show Mode; after the plug-back the LTC goes on at the right frame without pressing Play.
@@ -499,8 +521,8 @@ Use two real interfaces; a third one that records two channels is best for the m
   Expected: slot 2 says *Same device as slot 1: set LTC on its channels* and no second
   stream is opened.
 - [ ] **Slot delay.** Measure the offset between the LTC and the music (user guide,
-  *Measuring the delay*), put the opposite number in **Slot 2 delay (ms)** (called *Slot 2
-  LTC delay (ms)* before plan 20), and record again. Try -250, 0 and 250 as well.
+  *Measuring the delay*), put the opposite number in **Slot 2 delay (ms)**, and record again.
+  Try -250, 0 and 250 as well.
   Expected: the edge moves by the number set, within 1 ms, and after the correction it is
   within 1 ms of the music.
 - [ ] **Show Mode.** Turn Show Mode on, play, and change the device of slot 2.
@@ -512,7 +534,7 @@ Use two real interfaces; a third one that records two channels is best for the m
 
 ## Music on slots 2 and 3
 
-Plan 20 must be in the build. Use two real interfaces with clocks of their own (two USB
+Use two real interfaces with clocks of their own (two USB
 interfaces, or one USB interface and the computer's own output), and a third device, or
 one with two inputs, to record. Make a track of a steady 1 kHz tone, at least 10 minutes
 long, with a click every second.
@@ -557,6 +579,15 @@ long, with a click every second.
   device, at the next stop at the earliest · the LTC still plays*, and the music stays silent until the stop, even once the slot is steady.
   After the stop the line about the extra delay may show a larger N, and at Play the music
   of slot 2 comes back. Slot 1 plays on untouched.
+- [ ] **Slot 2 unplugged and plugged in again.** While the tone plays with **Play music** on
+  slot 2, pull out its cable, wait a few seconds and plug it in again. Do it once more with a
+  device that has another buffer size, or change the buffer size of the same device while it
+  is out.
+  Expected: at once the bottom bar says *Slot 2 device disconnected: its music and LTC
+  stopped* and slot 1 plays on untouched. Plugged in again, the LTC of slot 2 goes on at once
+  at the right frame and its music comes in within a few seconds, or at the next stop. The N
+  of *Every output plays N ms later so that slots 2 and 3 keep up.* stays while the slot is
+  out, also over a stop.
 - [ ] **D does not change while playing.** With slot 2 playing music, play a track that goes
   on to the next one by itself, through three tracks, and watch the line *Every output plays
   N ms later so that slots 2 and 3 keep up.*.
@@ -700,10 +731,33 @@ same times (the same click track with a flash, for a video). Turn **Mute** off i
   near its end.
   Expected: the track plays while Media 2 is still being prepared, Media 2 silent; once it is
   ready, its sound comes in at the right place, also near the end.
-- [ ] **An old show.** Open a project saved by a Cuebo before this version, with a video in
-  Media 2 (shown as Video 1 there).
+- [ ] **An old show.** Open `fixtures/project-v7.cuebo` (saved before version 8, with a
+  video in Media 2).
   Expected: Media 2 is muted, so the show sounds as before; saved and opened again, it still
   is.
+
+## Change of track
+
+- [ ] **Change of track.** Set a short track to **Play the next track** and play across the
+  change with LTC, MTC and Art-Net received.
+  Expected: the receivers follow to the next track's offset without a wrong frame, and the
+  music has no gap.
+
+## Export Audio File
+
+- [ ] **The LTC of an exported file.** Choose **Export Audio File: LTC only…** for a track,
+  then play the WAV it writes from another computer or player into a receiver's LTC input.
+  Do the same with **Export Audio File: LTC left…** and **Export Audio File: LTC right…**.
+  Expected: the receiver locks and shows the timecode of the track, with its offset, from
+  the start to the end of the file without a wrong frame.
+
+## Reaper markers
+
+- [ ] **Markers in REAPER.** Export the cues as **Reaper markers (CSV)**, place the track's
+  music at the start of a REAPER project, and import the file in **View > Region/Marker
+  Manager**.
+  Expected: each marker sits at the moment of its cue in the music, named by the cue's
+  number and label.
 
 ## ChamSys MagicQ
 

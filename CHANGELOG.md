@@ -714,6 +714,10 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   music and LTC at once; one for a slot that starts says the music comes in on the new
   device after about a second at the earliest. Otherwise **Play music** asks nothing, and
   any other change asks the LTC question.
+- While the device of a slot that plays music is lost, the shared delay of every output
+  stays as it was, also over a stop, so that when the device is back the slot's music
+  comes in after about a second, without waiting for a stop. To drop the extra delay, switch the slot off or turn **Play music** off:
+  the delay goes down at the next stop.
 
 ### Fixed
 
@@ -826,6 +830,19 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   plays, the timecode out (LTC, Art-Net) follows in small steps, every 150 ms or about 4
   frames at 25 fps. Before, each step also waited for the output delay: with 500 ms it
   jumped about 16 frames at a time. Once music plays, nothing changes.
+- Changing the offset of **Media 2** or **Media 3** while playing, in the track dialog or by
+  dragging in the Media Line-Up, plays that slot from the right place at once, even after a
+  long move; before, its sound could drop out, go quiet or crackle for a moment. Dragging
+  the offset on and on no longer slows down Pause or Seek.
+- On a busy computer, when the sound is held up, pressing Pause at that moment no longer
+  makes LTC, MTC or Art-Net send a frame behind one already sent: the timecode out never
+  runs ahead of the sound already played. This now holds also on a device that renders the
+  sound in uneven bursts, as some do on macOS, where the timecode could still step back a
+  frame while playing: Cuebo learns how far ahead that device renders and never sends
+  past it.
+- When the device of slot 2 or 3 is lost while the slot plays music, the bottom bar says
+  *Slot n device disconnected: its music and LTC stopped*; before, it said only *LTC device
+  disconnected*. A slot with LTC only still says *LTC device disconnected*.
 
 ### Security
 

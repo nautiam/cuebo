@@ -6,7 +6,7 @@ If one of these gets in your way during a show, open an issue: an assumed defaul
 
 ## Different on purpose
 
-- No account, no sign-in, no cue limit, no update check. Cuebo never uses the network unless you send timecode over it.
+- No account, no sign-in, no cue limit, no update check. Cuebo uses the network only for what you turn on: Art-Net timecode in or out, and OSC.
 - Project files use the `.cuebo` extension and cannot be opened by CuePoints, nor the other way round. Cues move between the two by CSV or TAB export and import.
 - Track colour is set in the track dialog instead of a right-click menu.
 - A right-click outside a text field opens no browser menu, and the reload keys (F5, Ctrl/Cmd+R) do nothing, so a page reload cannot drop an unsaved project.
@@ -19,7 +19,7 @@ If one of these gets in your way during a show, open an issue: an assumed defaul
 - Shortcuts rest while a dialog is open.
 - Show Mode, a switch that locks everything that changes the project, is Cuebo's own addition: CuePoints' public documentation has no such mode. It is off at every start, so it does not get in the way of anyone who does not use it.
 - No import by OCR.
-- The cue type bar's **⋯** menu holds New Type and Edit Cue Types…; ordering, hiding, locking, renaming, colour and deleting are in the Cue Types dialog.
+- The cue type bar's **⋯** menu holds New Type, Edit Cue Types… and the three items for showing types per track; ordering, hiding, locking, renaming, colour and deleting are in the Cue Types dialog.
 - Two cue types cannot share a name (ignoring capitals): import, export and paste find a type by its name.
 - Numbering a selection in a row is done by typing `10+1` in a CUE cell with the rows selected, not from a right-click menu.
 - The CUE and FADE columns are shown or hidden in Settings > Cues only; there are no Tools menu toggles for them.

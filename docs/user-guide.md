@@ -2,11 +2,11 @@
 
 Tiếng Việt: [vi/huong-dan-su-dung.md](vi/huong-dan-su-dung.md).
 
-This guide covers the test builds from `main`. Cuebo is early and not ready for a show:
-it plays tracks through one audio device, places cues on them, carries on from one track
-to the next, locks the project while a show runs, and sends timecode as LTC, MIDI
-Timecode and Art-Net, but these builds have not yet been tried on real Windows or Mac
-hardware. What comes next is in the [roadmap](roadmap.md).
+This guide covers the test builds from `main`. Cuebo is early and not ready for a show: it
+plays tracks through one audio device, and on a second or third device if you ask, places
+cues on them, carries on from one track to the next, locks the project while a show runs,
+and sends timecode as LTC, MIDI Timecode and Art-Net, but these builds have not yet been
+tried on real Windows or Mac hardware. What comes next is in the [roadmap](roadmap.md).
 
 - [Install](#install)
 - [The start screen](#the-start-screen)
@@ -58,8 +58,8 @@ Cuebo opens on a start screen with two buttons, a choice and a list:
   types of a [template](#templates).
 - **Open…** asks for a `.cuebo` file.
 - **Recent projects** lists the last ten projects you opened or saved, newest first.
-  Click one to open it. **Remove from list** takes a project off the list; it does not
-  delete the file.
+  Click one to open it. If its file cannot be opened any more, the message that says so
+  has **Remove from list**, which takes it off the list; it does not delete the file.
 
 ## The main window
 
@@ -84,9 +84,9 @@ Cuebo opens on a start screen with two buttons, a choice and a list:
 | **Tracks** (left) | The tracks of the project, in show order. The **⋯** button at the top is the project menu, the wrench beside it the Tools menu, and the window button after it the Window menu; **New Track** and **Edit** are at the bottom. |
 | **Cue types** (above the waveform) | One key per cue type. Click one to drop a cue at the playhead. The **⋯** button opens the cue type menu. |
 | **Waveform** (centre) | The selected track, with a timecode ruler above it and an overview of the whole track below. |
-| **Next cue and track details** (below the waveform) | The next cue with a countdown, and the selected track's audio file, length, format, frame rate, offset and pre-roll. If the file is missing, it says so here and offers **Locate File…**. Mod+T swaps the track details for the Timeline Breakdown. |
+| **Next cue and track details** (below the waveform) | The next cue with a countdown, and the selected track's audio file, length, format, frame rate, offset, pre-roll and what it does when it ends (**When a track ends**). If the file is missing, it says so here and offers **Locate File…**. Mod+T swaps the track details for the Timeline Breakdown. |
 | **Timecode and cues** (right) | The timecode at the playhead and the track's frame rate, and below them the cue list of the selected track. |
-| **Playback controls** (bottom) | Settings, go to start, go to end, play or pause, return to start on stop, the A–B loop, Show Mode, the position slider, the music volume (**OUT**), the LTC level, the LTC mute button and the level meter of slot 1 (see *Level meters*). A message at the right end says when there is no audio device. |
+| **Playback controls** (bottom) | Settings, go to start, go to end, play or pause, return to start on stop, the A–B loop, Show Mode, the position slider, the music volume (**OUT**), the LTC level, the LTC mute button, the OSC mute button (**Mute OSC**) and the level meter of slot 1 (see *Level meters*). A message at the right end says when there is no audio device. |
 
 The window title shows the project's name. A dot in front of it (`• Untitled — Cuebo`)
 means there are changes that are not saved.
@@ -113,9 +113,15 @@ The project menu (**⋯** at the top of the track list) has:
 | **Open…** | Ctrl/Cmd+O | Opens a `.cuebo` file. |
 | **Save** | Ctrl/Cmd+S | Saves to the project's file. The first time, it asks where. |
 | **Save As…** | Ctrl/Cmd+Shift+S | Saves to a new file and carries on working in that file. |
+| **Edit All Tracks…** | | See [Edit a track](#edit-a-track). |
+| **Import Cues…** | Ctrl/Cmd+Shift+I | See [Importing cues](#importing-cues). |
+| **Export Cues…** | Ctrl/Cmd+Shift+E | See [Exporting cues](#exporting-cues). |
 | **Save Template…** | | Saves the project's cue types as a [template](#templates). |
 | **Load Template…** | | Adds the cue types of a template that the project does not have yet. |
+| **Export Audio File: LTC only…**, **Export Audio File: LTC left…**, **Export Audio File: LTC right…** | | See [Exporting an audio file with LTC](#exporting-an-audio-file-with-ltc). |
 | **Close Project** | | Goes back to the start screen. |
+
+In Show Mode, **Edit All Tracks…**, **Import Cues…** and **Load Template…** are off.
 
 If there are unsaved changes when you start, open or close a project, or close the
 window, Cuebo asks **Save changes to …?** with **Save**, **Don't Save** and **Cancel**.
@@ -214,9 +220,11 @@ Enter or Escape chooses it. It adds the tracks as usual. **Has LTC** adds the tr
 step, then opens the timecode dialog on exactly those tracks. The **New Track** dialog asks the same, with **No LTC** and **Has LTC** under *LTC in the file*, once a file is chosen.
 
 If you answered **No LTC** and the first 30 seconds of the file still hold LTC, the track's
-details say *Channel n has LTC: HH:MM:SS:FF, nn fps*, the timecode at the start of the file, with a button **Use this timecode…**.
-(Channels are counted from 1.) The line is not shown in Show Mode, or once the channel has
-been set aside. The same dialog opens from a track's **Read LTC…** button.
+details say *Channel n has LTC: HH:MM:SS:FF, nn fps*, the timecode at the start of the file,
+with a button **Use this timecode…**. At a frame rate Cuebo does not offer it says
+*Channel n has LTC at nn fps, which is not a frame rate Cuebo offers* instead. (Channels are
+counted from 1.) The line is not shown in Show Mode, or once the channel has been set aside.
+The same dialog opens from a track's **Read LTC…** button.
 
 The **Timecode in the file** dialog reads each file whole and has a row for each track:
 
@@ -360,12 +368,13 @@ Cuebo remembers the share.
 
 ## Sound and timecode out
 
-Cuebo plays the music of the selected track through one audio device (slot 1) and sends timecode
-three ways, which can all run at once:
+Cuebo plays the music of the selected track through one audio device (slot 1), and on up to
+two more devices when you ask (see *Three device slots*), and sends timecode three ways,
+which can all run at once:
 
 - **LTC** is an audio signal on a channel of the same device as the music, so it stays
-  locked to the music sample by sample. It can also go to a second or third device (see
-  *Three device slots*).
+  locked to the music sample by sample. It can also go to a second or third device, with
+  or without the music (see *Three device slots*).
 - **MIDI Timecode** (MTC) goes to a MIDI port. It is off at first.
 - **Art-Net timecode** goes over the network. It is off at first, and while it is off
   Cuebo sends no network packet at all.
@@ -533,10 +542,10 @@ stays as it was.
 **Show Mode.** Changing or switching off slot 2 or 3 is allowed in Show Mode. While the
 music plays, Cuebo asks *Change the LTC device while playing?* first and says that the
 timecode on that device may stop for a moment; the music of slot 1 is not touched either
-way. On a slot with **Play music** on, any change while the music plays (the **Play music**
-switch, **Use slot n**, the device, the channels, the delay) asks *Change the music on this
-device while playing?* first, with **Change** and **Cancel**, and says what the change does
-to the music. After **Change**:
+way. When the slot plays music before or after the change (see below), any change while the
+music plays (the **Play music** switch, **Use slot n**, the device, the channels, the delay)
+asks *Change the music on this device while playing?* first, with **Change** and **Cancel**,
+and says what the change does to the music. After **Change**:
 
 - music turned off, or taken off its last channel, fades out at once;
 - music turned on, or on a device that had no music channel, waits to come in, as in
@@ -596,10 +605,17 @@ soon as it returns.
   of slot 1 will be silent, and the bar will say *Audio device disconnected: music is silent,
   timecode runs on*. Plugged in again, the music will come back at the place the playhead
   has reached, with a fade-in of 5 ms so that it does not click. <!-- KH22 -->
-- **Slot 2 or 3 lost:** the music goes on. The bottom bar turns red with *LTC device
-  disconnected*, also in Show Mode. When the same device is plugged in again Cuebo opens it
-  by itself, and the LTC goes on at the right frame for where the music is, without pressing
-  Play. If it does not come back, look at the cable and the line under the slot.
+- **Slot 2 or 3 lost:** the music of slot 1 goes on, and so do the other timecode outputs.
+  The lost slot stops at once: its LTC, and its music if **Play music** is on. The bottom bar
+  turns red, also in Show Mode, with *LTC device disconnected*, or with *Slot 2 device
+  disconnected: its music and LTC stopped* when the slot plays music. The line under the
+  slot says *Not connected*. The shared delay stays as it was, also over a stop, so that the
+  music of the slot comes in at once when it is back. When the same device is plugged in
+  again Cuebo opens it by itself, and the LTC goes on at the right frame for where the music
+  is, without pressing Play. While playing, its music comes in about a second later; if the
+  slot cannot keep up by then, it stays silent until the next stop. If it does not come back,
+  look at the cable and the line under the slot. To drop the delay it keeps, switch the slot
+  off or turn **Play music** off: the delay goes down at the next stop.
 - **The device of timecode in lost:** the LTC input comes back by itself too when its device
   is plugged in again, on the same channel (see
   [Following timecode from another machine](#following-timecode-from-another-machine)).
@@ -705,10 +721,12 @@ At the right of the bottom bar:
   is silent. It does not change the LTC.
 - **LTC** is the LTC level, from -40 dB to 0 dB; it starts at -18 dB.
 - The speaker button, **Mute LTC**, silences the LTC and leaves the music playing.
+- **Mute OSC** stops the OSC messages of the cues (see
+  [When the messages go](#when-the-messages-go)).
 
 The sliders change the sound as you drag them, and the value is saved when you let go.
 In a build without the audio engine, such as the interface running in a browser, the bar
-says *No audio engine in this build* and the three controls are off.
+says *No audio engine in this build* and the four controls are off.
 
 ### Level meters
 
@@ -718,8 +736,8 @@ A level meter shows the peak of each output channel of a device slot, as it goes
 the routing, the **OUT** volume, the LTC level, **Mute** and **Mono**. Use it to see that the
 music and the timecode reach the channels you meant, and that nothing clips.
 
-- **Bottom bar:** a thin meter for slot 1, one bar per channel, at the right after the LTC
-  controls. It has no channel names.
+- **Bottom bar:** a thin meter for slot 1, one bar per channel, at the right, after the mute
+  buttons. It has no channel names.
 - **Settings > Audio Output:** a meter for slot 1 under its channels, with the name of what
   each channel plays (*Left*, *Right*, *Mono*, *LTC*, *Mute*), and one for **Slot 2** and
   **Slot 3** under their channels while the slot is switched on.
@@ -898,7 +916,8 @@ no gap.
 - Each group shows its state: *Off*, *Sending* or *Failed*, with the reason after *Failed*
   (a port that is gone, a network interface that is not there).
 - **Restore Defaults** puts back every timecode setting: LTC at -18 dB and not muted, MTC
-  and Art-Net off, the virtual port, automatic interface, broadcast, no offsets.
+  and Art-Net off, the virtual port, automatic interface, broadcast, no offsets, and for
+  **Timecode in**: **Source** Off, **Follow**, no offset and a freewheel of 10 frames.
 
 ### What the outputs do
 
@@ -927,9 +946,8 @@ no gap.
 
 - A track can be up to 4 hours long; one longer than 90 minutes plays from a cache on disk
   (see [Long tracks](#long-tracks)).
-- The music is read on slot 1. Slots 2 and 3 carry LTC, and a copy of the music of slot 1
-  when **Play music** is on (see *Three device slots*). There is no ASIO on
-  Windows.
+- The music is played on slot 1; slots 2 and 3 carry LTC, and a copy of slot 1's music
+  when **Play music** is on (see *Three device slots*). There is no ASIO on Windows.
 
 ## Following timecode from another machine
 
@@ -1054,7 +1072,7 @@ follows, but the group says *Incoming rate (25) differs from this track (30)* an
 numbers will not agree. Cuebo does not change the track's frame rate for you. LTC and
 MIDI Timecode report their rate; Cuebo needs about a second of LTC to tell 29.97 from 30.
 
-### Show Mode
+### Show Mode and timecode in
 
 Show Mode locks the **Source** and the **Mode**, since changing them in the middle of a
 show is dangerous. **Stop chasing** still works. Quitting while Cuebo chases asks
@@ -1296,7 +1314,7 @@ messages leave from the same port as the messages of the cues.
   alone sends nothing. Nothing is sent on a timer.
 - A message the shell refuses is not tried again until the next change, as for the loop's
   state.
-- Cuebo sends no recording, loop or connection status, and not the play position.
+- Cuebo sends no recording or connection status, and not the play position.
 
 ### The state of the A–B loop
 
@@ -1628,7 +1646,7 @@ waits until it is ready, then plays, and **Pause** cancels that (see
 ### Show Mode
 
 Show Mode locks the project so that a stray key or click cannot change it during a show.
-Turn it on with the lock button, next to **Return to start on stop** on the bottom bar,
+Turn it on with the lock button, next to the **A–B loop** button on the bottom bar,
 or with a key of your own (see below). While it is on, the bottom bar says **Show Mode**
 and the button is lit. It is off whenever Cuebo starts: it is never saved.
 
@@ -1873,26 +1891,26 @@ says which way each one is now.
 
 ### Importing cues
 
-**⋯ › Import Cues…** in the project menu, or Mod+Shift+I, reads a CSV or TAB file into
-the selected track. On macOS it is also **File › Import Cues…** in the menu bar, which can
+**⋯ › Import Cues…** in the project menu, or Mod+Shift+I, reads a CSV or TAB file into the
+selected track. On macOS it is also **File › Import Cues…** in the menu bar, which can
 always be chosen but does nothing in Show Mode or while a dialog is open. Cuebo recognises
 the separator itself (comma, semicolon or tab: the one most of the first lines have, so a
 title line does not matter) and reads UTF-8 files, with or without a byte order mark, and
-UTF-16 files with one. Text in any other encoding is read as Latin-1, and the
-dialog warns that accented letters may be wrong; save the file again as "CSV UTF-8" in
-your spreadsheet and import it. A file larger than 8 MB
-or with more than 50,000 rows, or one that is not text, is refused and the dialog says
-why; nothing changes.
+UTF-16 files with one. Text in any other encoding is read as Latin-1, and the dialog warns
+that accented letters may be wrong; save the file again as "CSV UTF-8" in your spreadsheet
+and import it. A file larger than 8 MB or with more than 50,000 rows, or one that is not
+text, is refused and the dialog says why; nothing changes.
 
-The dialog shows the first eight rows, and uses at most the first 64 columns of a wider
-file (it says so). Above each column, choose what it holds: **TIME**,
-**CUE** (the number), **CUE TYPE**, **LABEL**, **FADE** or **NOTE**, or *Not used*. A field
+The dialog shows the first eight rows, and uses at most the first 64 columns of a wider file
+(it says so). Above each column, choose what it holds: **TIME**, **CUE** (the number),
+**CUE TYPE**, **LABEL**, **FADE**, **NOTE**, **OSC** or **COMMAND**, or *Not used*. A field
 is on one column only. Cuebo guesses the columns from the first row when its names are
 `time`, `timecode`, `tc` or `start`; `label`, `name`, `cue name` or `description`; `cue`,
-`cue id`, `cue number`, `number` or `no`; `fade` or `fade time`; `note`, `notes`, `info`
-or `comment`; `type` or `cue type`. Without such names it takes the first column that
-reads as time. **The first row is a header** is ticked when the first row looks like one (a first row
-that holds a time never does); untick it if the first row is a cue. Spaces around a cell are ignored.
+`cue id`, `cue number`, `number` or `no`; `fade` or `fade time`; `note`, `notes`, `info` or
+`comment`; `type` or `cue type`; `osc` or `osc message`; `command`. Without such names it
+takes the first column that reads as time. **The first row is a header** is ticked when the
+first row looks like one (a first row that holds a time never does); untick it if the first
+row is a cue. Spaces around a cell are ignored.
 
 - **Time** is a timecode (`01:00:02:00`), which includes the track's offset, or seconds
   from the start of the track (`2.5` or `2,5`); choose which under **Time is written
@@ -1915,17 +1933,18 @@ is one undo step and the imported cues are selected.
 ### Exporting cues
 
 **⋯ › Export Cues…** in the project menu, or Mod+Shift+E, writes the cues to a CSV or TAB
-file. On macOS it is also **File › Export Cues…** in the menu bar, which can always be
-chosen but does nothing while a dialog is open. The dialog has three parts: the **cue
-types** to write, the **tracks** (with **Select All**), and the **format**. At first every
-track is ticked, and so is every type that shows on at least one of them. A type hidden on
-every ticked track, or one left out of solo, is
-listed and not ticked; tick it to write its cues. A locked type is ticked like any other:
-exporting only reads. **Export** is off while nothing is left to write, and the dialog says
-how many cues and files it will write.
+file, or a file for REAPER or ChamSys MagicQ (below). On macOS it is also
+**File › Export Cues…** in the menu bar, which can always be chosen but does nothing while a
+dialog is open. The dialog has three parts: the **cue types** to write, the **tracks** (with
+**Select All**), and the **format**. At first every track is ticked, and so is every type
+that shows on at least one of them. A type hidden on every ticked track, or one left out of
+solo, is listed and not ticked; tick it to write its cues. A locked type is ticked like any
+other: exporting only reads. **Export** is off while nothing is left to write, and the
+dialog says how many cues and files it will write.
 
-- **Columns:** `Track`, `Time`, `Cue`, `Type`, `Label`, `Fade`, `Note`, with that header in
-  English whatever the language. Time is the timecode with the track's offset added, as in
+- **Columns:** `Track`, `Time`, `Cue`, `Type`, `Label`, `Fade`, `Note`, `OSC`, `COMMAND`,
+  with that header in English whatever the language. Copied cues on the clipboard have the
+  first seven only. Time is the timecode with the track's offset added, as in
   the cue list. Fade is written as in the cue list (`2`, `1/2` or `+`). Rows follow the
   order of the tracks, then time. Cells are written as they are: a label such as `+1` or
   `-3 dB` stays as typed, so a spreadsheet may take it for a formula, but importing the
@@ -2033,7 +2052,10 @@ music Cuebo can play.
 - The file is 24-bit WAV at the sample rate of the track's audio file. Nothing is
   resampled. A mono music file stays as it is; a stereo one is mixed to mono as
   (left + right) / 2.
-- The file holds the music of the main slot only, not Media 2 or Media 3.
+- The file holds the music of the main slot only, not Media 2 or Media 3. LTC channels of
+  the file (see [Files with LTC already in them](#files-with-ltc-already-in-them)) are left
+  out of the music.
+- A file that would pass 4 GB is refused.
 - The file starts at the start of the track's pre-roll, so its first LTC frame is the
   track's offset minus its pre-roll (it wraps at 24 hours), and ends at the last sample of
   the music. The music is silent during the pre-roll while the LTC runs.
@@ -2106,7 +2128,8 @@ The gear button at the left of the bottom bar (or Ctrl/Cmd+,) opens Settings.
   - **Return to start on stop**: the same as the button and `R`.
   - **Auto-scroll the cue list** while playing, and **Move the playhead with a dragged cue**.
   - **Row height** of the cue list: Small, Medium or Large.
-  - **Columns**: tick CUE, FADE and NOTE to show them and use the arrows to order them.
+  - **Columns**: tick CUE, FADE, NOTE, TRIGGER and TRIGDELAY, OSC and COMMAND to show them
+    (the last three are off at first), and use the arrows to order them.
     **Reset Order** puts the order back and keeps what is ticked; **Reset Widths** puts
     back the widths you dragged.
   - **Restore Defaults** puts back every setting on this page.
@@ -2123,7 +2146,11 @@ The gear button at the left of the bottom bar (or Ctrl/Cmd+,) opens Settings.
   minutes, 20 kept, the default folder.
 - **Audio Output:** the device and what each of its channels plays; see
   [Audio Output](#audio-output).
-- **Timecode:** LTC, MTC and Art-Net; see [Timecode](#timecode).
+- **Timecode:** **Timecode in** (see
+  [Following timecode from another machine](#following-timecode-from-another-machine)) and
+  the LTC, MTC and Art-Net out; see [Timecode](#timecode).
+- **OSC:** sending the messages of the cues, the status messages, and listening for
+  commands; see [Settings > OSC](#settings--osc).
 - **Video:** the Notes Overlay and what the video window shows; see
   [Notes Overlay](#notes-overlay).
 - **Language:** **Same as the system**, **English** or **Tiếng Việt**. The change
@@ -2168,7 +2195,7 @@ These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which
 | Mod+X / Mod+C / Mod+V | Cut / copy / paste cues |
 | Mod+G | Go to Cue |
 | Mod+Shift+I | Import cues from a CSV or TAB file |
-| Mod+Shift+E | Export cues to a CSV or TAB file |
+| Mod+Shift+E | Export cues (CSV, TAB, Reaper or MagicQ) |
 | Mod+T | Timeline Breakdown, on or off |
 | | Show Mode, on or off (no key at first; [give it one](#changing-keys)) |
 | | The video window, open or close (no key at first; [give it one](#changing-keys)) |
@@ -2320,5 +2347,6 @@ Cuebo has no account and sends nothing anywhere. All it puts on the network is A
 timecode, only while **Send Art-Net timecode** is on, and the OSC messages of the cues, only
 while **Send OSC** is on, with the status messages when **Send status** is on too. It
 listens for OSC only while **Listen for commands** is on, and answers only `ping` and
-`version`, to the machine that asked. The
-videos come from a small server on 127.0.0.1, which only this computer can reach.
+`version`, to the machine that asked. It listens for Art-Net timecode (port 6454) only while
+the **Source** of **Timecode in** is **Art-Net timecode**. The videos come from a small
+server on 127.0.0.1, which only this computer can reach.
