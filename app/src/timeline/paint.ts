@@ -1,3 +1,4 @@
+import type { Marker } from "./cueGeometry";
 import type { Tick } from "./ruler";
 import type { SampleLine } from "./sampleWindows";
 
@@ -128,4 +129,96 @@ function paintLine(
     else context.lineTo(x, y);
   }
   context.stroke();
+}
+
+export interface PinLink {
+  left: number;
+  width: number;
+  color: string;
+}
+
+export interface PinScene {
+  height: number;
+  pixelRatio: number;
+  /** In x order, as `markers` gives them. */
+  pins: readonly Marker[];
+  links: readonly PinLink[];
+}
+
+const PIN_HEAD_PX = 14;
+const PIN_WIDTH_PX = 11;
+const PIN_EDGE_PX = 2;
+const LINK_TOP_PX = 6;
+
+export function paintPins(
+  context: CanvasRenderingContext2D,
+  scene: PinScene,
+  theme: Pick<Theme, "text">,
+): void {
+  context.globalAlpha = 0.6;
+  for (const link of scene.links) {
+    context.fillStyle = link.color;
+    context.fillRect(link.left, LINK_TOP_PX, link.width, 2);
+  }
+  context.globalAlpha = 1;
+  // A selected pin stays in sight over the pins it overlaps.
+  for (const pin of scene.pins) if (!pin.selected) paintPin(context, pin, scene, theme.text);
+  for (const pin of scene.pins) if (pin.selected) paintPin(context, pin, scene, theme.text);
+}
+
+function paintPin(
+  context: CanvasRenderingContext2D,
+  pin: Marker,
+  { height, pixelRatio }: PinScene,
+  edge: string,
+): void {
+  const x = Math.round(pin.x * pixelRatio) / pixelRatio;
+  context.fillStyle = pin.color;
+  if (pin.fadeWidthPx > 0) {
+    context.globalAlpha = 0.25;
+    context.beginPath();
+    context.moveTo(x, PIN_HEAD_PX);
+    context.lineTo(x + pin.fadeWidthPx, height);
+    context.lineTo(x, height);
+    context.closePath();
+    context.fill();
+  }
+  context.globalAlpha = pin.selected ? 1 : 0.85;
+  context.fillRect(x, 0, pin.selected ? 2 : 1, height);
+  context.globalAlpha = 1;
+
+  const left = x - 5;
+  headPath(context, left);
+  if (!pin.selected) {
+    context.fill();
+    return;
+  }
+  // As the inset shadow did: an edge of text colour inside the head's outline.
+  context.fillStyle = edge;
+  context.fill();
+  context.save();
+  context.clip();
+  context.fillStyle = pin.color;
+  context.fillRect(
+    left + PIN_EDGE_PX,
+    PIN_EDGE_PX,
+    PIN_WIDTH_PX - 2 * PIN_EDGE_PX,
+    PIN_HEAD_PX - 2 * PIN_EDGE_PX,
+  );
+  context.restore();
+}
+
+/** An 11 by 14 px tab with rounded top corners, pointing down at the line. */
+function headPath(context: CanvasRenderingContext2D, left: number): void {
+  const right = left + PIN_WIDTH_PX;
+  const shoulder = PIN_HEAD_PX * 0.64;
+  context.beginPath();
+  context.moveTo(left, 2);
+  context.arcTo(left, 0, left + 2, 0, 2);
+  context.lineTo(right - 2, 0);
+  context.arcTo(right, 0, right, 2, 2);
+  context.lineTo(right, shoulder);
+  context.lineTo(left + PIN_WIDTH_PX / 2, PIN_HEAD_PX);
+  context.lineTo(left, shoulder);
+  context.closePath();
 }
