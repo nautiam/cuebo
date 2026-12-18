@@ -732,6 +732,10 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Fixed
 
+- When the audio device goes away while playing, or the system opens it again (after a change
+  of its sample rate, say), the playhead runs on without a break; before, it stood still for
+  about 40-55 ms first, then went on. A Pause pressed at that moment still holds: the playhead
+  runs up to where the Pause is heard and stays there.
 - Enter in **Default pre-roll (seconds)** in Settings > Tracks no longer closes Settings, as
   in the other fields; a value Cuebo cannot use goes back to the saved one on Enter or when
   you leave the field.
