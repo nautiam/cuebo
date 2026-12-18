@@ -839,20 +839,24 @@ fn plays_soon_after_lock() {
 
 #[test]
 fn a_jump_is_followed_at_once() {
-    let (engine, _) = start();
-    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
-    chase(&engine, &sender, ChaseMode::Chase);
-    wait_status(&engine, Status::Playing);
-    sleep(Duration::from_millis(500));
+    // On the late device, whose wake-ups measure a runner that holds the threads back: only
+    // that excuses a jump followed late.
+    on_time(|| {
+        let (engine, _, _late) = start_late(Duration::from_millis(40), silence());
+        let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+        chase(&engine, &sender, ChaseMode::Chase);
+        wait_status(&engine, Status::Playing);
+        sleep(Duration::from_millis(500));
 
-    sender.jump(START + 25 * 30);
-    wait_until("at the new place", 0.5, || {
-        lag(&engine, &sender).abs() < 1.0
+        sender.jump(START + 25 * 30);
+        wait_until("at the new place", 0.5, || {
+            lag(&engine, &sender).abs() < 1.0
+        });
+        sleep(Duration::from_millis(500));
+        let lag = lag(&engine, &sender);
+        assert!(lag.abs() < 1.0, "{lag} frames off");
+        assert_eq!(engine.state().status, Status::Playing);
     });
-    sleep(Duration::from_millis(500));
-    let lag = lag(&engine, &sender);
-    assert!(lag.abs() < 1.0, "{lag} frames off");
-    assert_eq!(engine.state().status, Status::Playing);
 }
 
 #[test]
