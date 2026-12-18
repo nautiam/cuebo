@@ -151,7 +151,9 @@ test("a missing template matters for any part of an AND, and for an OR only when
   assert.deepEqual(missingTemplates("MIT OR Apache-2.0", templates), []);
   assert.deepEqual(missingTemplates("ISC OR 0BSD", templates), ["0BSD", "ISC"]);
   assert.deepEqual(missingTemplates("(MIT OR Apache-2.0) AND Unicode-3.0", templates), [
-    "Apache-2.0",
     "Unicode-3.0",
   ]);
+  assert.deepEqual(missingTemplates("MIT OR (ISC AND 0BSD)", templates), []);
+  assert.deepEqual(missingTemplates("(ISC OR Zlib) AND MIT", templates), ["ISC", "Zlib"]);
+  assert.deepEqual(missingTemplates("Apache-2.0 WITH LLVM-exception OR MIT", templates), []);
 });

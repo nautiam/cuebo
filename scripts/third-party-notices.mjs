@@ -145,11 +145,33 @@ function copyrightHolder({ name, authors, url }) {
 
 /** The licences of the expression a standard text is still needed for. */
 export function missingTemplates(licence, templates) {
-  const expression = normalizeExpression(licence) ?? "";
-  const ids = licenceIds(expression);
-  const missing = ids.filter((id) => !templates.has(id));
-  if (/\bAND\b/.test(expression)) return missing;
-  return missing.length === ids.length ? ids : [];
+  const list = tokens(normalizeExpression(licence) ?? "");
+  let at = 0;
+  const either = () => {
+    const choices = [both()];
+    while (list[at] === "OR") {
+      at += 1;
+      choices.push(both());
+    }
+    return choices.some((missing) => missing.length === 0) ? [] : [...new Set(choices.flat())];
+  };
+  const both = () => {
+    const parts = [one()];
+    while (list[at] === "AND") {
+      at += 1;
+      parts.push(one());
+    }
+    return [...new Set(parts.flat())];
+  };
+  const one = () => {
+    const token = list[at++];
+    if (token === undefined || token === ")") return [];
+    const missing = token === "(" ? either() : templates.has(token) ? [] : [token];
+    if (token === "(") at += 1;
+    if (list[at] === "WITH") at += 2;
+    return missing;
+  };
+  return list.length === 0 ? [] : either().sort();
 }
 
 /** `templates`: SPDX id to text with a {copyright} line, as in scripts/licenses/. */
@@ -350,7 +372,10 @@ function main() {
     if (pkg.texts.some((one) => normalizeText(one))) continue;
     pkg.texts = standardTexts(pkg, templates);
     const missing = missingTemplates(pkg.licence, templates);
-    const how = missing.length === 0 ? "standard text used" : "no standard text either";
+    const how =
+      pkg.texts.length > 0 && missing.length === 0
+        ? "standard text used"
+        : "no standard text either";
     console.error(
       `no licence file, ${how}: ${label(pkg)} (${pkg.kind}), ${pkg.licence}, ${pkg.url}`,
     );
