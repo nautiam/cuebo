@@ -337,7 +337,8 @@ test("a device open under another label is shown as connected under the name cho
 test("a device that went stays not connected while another one is open", async () => {
   const { dialog } = await openAudio(
     new EngineBackend(),
-    { ...RUNNING, musicSlot: { state: "running", wanted: null, lastChannels: 4 } },
+    // The status has not caught up yet with the device just saved.
+    { ...RUNNING, musicSlot: { state: "running", wanted: "Scarlett 4i4", lastChannels: 4 } },
     { device: "Old DAC" },
   );
   await waitFor(() =>

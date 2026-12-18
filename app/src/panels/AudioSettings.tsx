@@ -306,11 +306,11 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
   const routing = slot.device && !same ? ltcRoutingFor(output.routes, slot.device, channels) : [];
   const music = useEngineStatus((state) => state.status?.device ?? null);
   const musicSlot = useEngineStatus((state) => state.status?.musicSlot);
-  // Running, or on slot 1's running device: the device chosen is open, maybe under another label.
+  // Running, or on slot 1's open device: the device chosen is open, maybe under another label.
   const openChannels =
     info?.state === "running" && info.device
       ? info.device.channels
-      : same && music && musicSlot?.state === "running"
+      : same && music
         ? music.channels
         : null;
   // On the device of slot 1 the slot plays what slot 1 routes there, and its meter says so.
