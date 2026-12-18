@@ -88,6 +88,8 @@ export function slotRoutingFor(
 }
 
 const LTC_SOURCES: ChannelSource[] = ["mute", "ltc"];
+const carriesMusic = (source: ChannelSource) =>
+  source === "left" || source === "right" || source === "mono";
 
 export function AudioSettings() {
   const { t } = useTranslation();
@@ -296,14 +298,32 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
     if (!(await ask())) return;
     await updateSection("audioOutput", change(useSettings.getState().settings.audioOutput));
   };
-  // With music on, a change of the slot starts, stops or moves music too, but only on a slot
-  // that is on and has a device, or will once the change is made.
-  const movesMusic = (change: SlotChange) =>
-    slot.music &&
-    (change === "enabled" || slot.enabled) &&
-    (change === "device" || slot.device !== null);
-  const askBeforeChange = (change: SlotChange) =>
-    movesMusic(change) ? () => askBeforeSlotMusicChange(change) : askBeforeLtcChange;
+  const music = useEngineStatus((state) => state.status?.device ?? null);
+  const musicSlot = useEngineStatus((state) => state.status?.musicSlot);
+  // The engine opens no device of its own for a slot on slot 1's device: slot 1 plays there.
+  const playsMusic = (next: LtcSlotSetting, routes: Routes) => {
+    const name = next.device;
+    if (!next.enabled || !next.music || name === null) return false;
+    if (name === slot.device ? same : name === music?.name) return false;
+    const width =
+      name === slot.device
+        ? channels
+        : Math.min(devices.find((device) => device.name === name)?.channels ?? 0, MAX_CHANNELS);
+    return slotRoutingFor(routes, next, name, width).some(carriesMusic);
+  };
+  // A change asks about the music when the slot plays music before or after it.
+  const askBeforeChange = (
+    change: SlotChange,
+    patch: Partial<LtcSlotSetting>,
+    routes = output.routes,
+  ) => {
+    const before = playsMusic(slot, output.routes);
+    const after = playsMusic({ ...slot, ...patch }, routes);
+    if (!before && !after) return change === "music" ? async () => true : askBeforeLtcChange;
+    const kind =
+      change !== "device" ? change : !after ? "deviceOff" : !before ? "deviceOn" : change;
+    return () => askBeforeSlotMusicChange(kind);
+  };
   const setSlot = (patch: Partial<LtcSlotSetting>, ask: () => Promise<boolean>) =>
     commit(
       (current) => ({
@@ -314,12 +334,16 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
   const route = (channel: number, source: ChannelSource) => {
     const name = slot.device;
     if (!name) return;
-    void commit((current) => {
+    const routed = (routes: Routes): Routes => {
       // What is saved for the other channels stays, even what only music would play.
-      const next = slotRoutingFor(current.routes, { music: true }, name, channels);
+      const next = slotRoutingFor(routes, { music: true }, name, channels);
       next[channel] = source;
-      return { routes: { ...current.routes, [name]: next } };
-    }, askBeforeChange("channel"));
+      return { ...routes, [name]: next };
+    };
+    void commit(
+      (current) => ({ routes: routed(current.routes) }),
+      askBeforeChange("channel", {}, routed(output.routes)),
+    );
   };
 
   let text: string | null = null;
@@ -338,13 +362,7 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
   const routing =
     slot.device && !same ? slotRoutingFor(output.routes, slot, slot.device, channels) : [];
   const sources = slot.music ? SOURCES : LTC_SOURCES;
-  const noMusic =
-    slot.enabled &&
-    slot.music &&
-    routing.length > 0 &&
-    !routing.some((source) => source === "left" || source === "right" || source === "mono");
-  const music = useEngineStatus((state) => state.status?.device ?? null);
-  const musicSlot = useEngineStatus((state) => state.status?.musicSlot);
+  const noMusic = slot.enabled && slot.music && routing.length > 0 && !routing.some(carriesMusic);
   // Running, or on slot 1's open device: the device chosen is open, maybe under another label.
   const openChannels =
     info?.state === "running" && info.device
@@ -369,7 +387,10 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
           checked={slot.enabled}
           disabled={disabled}
           onChange={(event) =>
-            void setSlot({ enabled: event.target.checked }, askBeforeChange("enabled"))
+            void setSlot(
+              { enabled: event.target.checked },
+              askBeforeChange("enabled", { enabled: event.target.checked }),
+            )
           }
         />
         {t("settings.audio.slotUse", { n })}
@@ -383,10 +404,7 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
           onChange={(event) =>
             void setSlot(
               { music: event.target.checked },
-              // A slot that is off or has no device plays nothing either way.
-              slot.enabled && slot.device
-                ? () => askBeforeSlotMusicChange("music")
-                : async () => true,
+              askBeforeChange("music", { music: event.target.checked }),
             )
           }
         />
@@ -398,7 +416,10 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
           value={slot.device ?? ""}
           disabled={disabled}
           onChange={(event) =>
-            void setSlot({ device: event.target.value || null }, askBeforeChange("device"))
+            void setSlot(
+              { device: event.target.value || null },
+              askBeforeChange("device", { device: event.target.value || null }),
+            )
           }
         >
           <option value="">{t("settings.audio.slotNone")}</option>
@@ -475,7 +496,7 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
         min={-MAX_LTC_DELAY_MS}
         max={MAX_LTC_DELAY_MS}
         disabled={disabled}
-        onSave={(delayMs) => void setSlot({ delayMs }, askBeforeChange("delay"))}
+        onSave={(delayMs) => void setSlot({ delayMs }, askBeforeChange("delay", { delayMs }))}
       />
     </fieldset>
   );

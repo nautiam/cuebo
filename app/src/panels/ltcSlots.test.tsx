@@ -249,7 +249,7 @@ test("in Show Mode while playing, Play music asks first and Cancel changes nothi
   const { dialog, user } = await openAudio(
     [{ enabled: true, device: "Focusrite 2i2" }],
     RUNNING,
-    {},
+    { routes: { "Focusrite 2i2": ["left", "right"] } },
     playingInShowMode,
   );
   await user.click(dialog.getByRole("checkbox", { name: "Play music on slot 2" }));
@@ -661,7 +661,7 @@ test("with music on, each change of the slot says what the music does", async ()
   const { dialog, user } = await openAudio(
     [{ enabled: true, device: "Focusrite 2i2", music: true }],
     RUNNING,
-    {},
+    { routes: { "Focusrite 2i2": ["left", "right"], "Behringer 8": ["left"] } },
     playingInShowMode,
   );
   const answer = async (says: string) => {
@@ -671,7 +671,7 @@ test("with music on, each change of the slot says what the music does", async ()
     expect(question.textContent).toContain(says);
     await user.click(within(question).getByRole("button", { name: "Cancel" }));
   };
-  await user.selectOptions(select(dialog, "Slot 2 channel 1"), "left");
+  await user.selectOptions(select(dialog, "Slot 2 channel 1"), "mono");
   await answer(
     "Music taken off its last channel fades out at once; any other change of a channel is heard at once, and music on a device that had no music channel comes in after about a second at the earliest.",
   );
@@ -699,14 +699,14 @@ test("with music on, a slot that plays nothing asks the LTC question", async () 
       { enabled: true, device: null, music: true },
     ],
     RUNNING,
-    {},
+    { routes: { "Focusrite 2i2": ["left", "right"], "Behringer 8": ["left"] } },
     playingInShowMode,
   );
   const asked = async (name: string) => {
     const question = await screen.findByRole("dialog", { name });
     await user.click(within(question).getByRole("button", { name: "Cancel" }));
   };
-  await user.selectOptions(select(dialog, "Slot 2 channel 1"), "left");
+  await user.selectOptions(select(dialog, "Slot 2 channel 1"), "mono");
   await asked(LTC);
   // Turned on, the slot plays its music.
   await user.click(dialog.getByRole("checkbox", { name: "Use slot 2" }));
@@ -724,6 +724,96 @@ test("with music on, a slot that plays nothing asks the LTC question", async () 
     [false, "Focusrite 2i2", 0],
     [true, null, 0],
   ]);
+});
+
+test("with music on, a slot with no music channel asks the LTC question", async () => {
+  const LTC = "Change the LTC device while playing?";
+  const { dialog, user } = await openAudio(
+    [{ enabled: true, device: "Focusrite 2i2", music: true }],
+    RUNNING,
+    { routes: { "Focusrite 2i2": ["ltc", "mute"] } },
+    playingInShowMode,
+  );
+  const asked = async (name: string) => {
+    const question = await screen.findByRole("dialog", { name });
+    await user.click(within(question).getByRole("button", { name: "Cancel" }));
+  };
+  await user.click(dialog.getByRole("checkbox", { name: "Use slot 2" }));
+  await asked(LTC);
+  await user.selectOptions(select(dialog, "Slot 2 device"), "Behringer 8");
+  await asked(LTC);
+  await user.selectOptions(select(dialog, "Slot 2 channel 2"), "ltc");
+  await asked(LTC);
+  const delay = dialog.getByRole("textbox", { name: "Slot 2 delay (ms)" });
+  await user.clear(delay);
+  await user.type(delay, "40{Enter}");
+  await asked(LTC);
+  await user.click(dialog.getByRole("checkbox", { name: "Play music on slot 2" }));
+  await waitFor(() => expect(saved().ltcSlots[0]?.music).toBe(false));
+  expect(saved().ltcSlots[0]).toMatchObject({ enabled: true, device: "Focusrite 2i2", delayMs: 0 });
+});
+
+test("a slot on slot 1's device asks the LTC question: slot 1 plays the music there", async () => {
+  const LTC = "Change the LTC device while playing?";
+  const { dialog, user } = await openAudio(
+    [{ enabled: true, device: "Scarlett 4i4", music: true }],
+    { ...RUNNING, ltcSlots: [{ state: "sameAsMusic", device: null, lastChannels: null }, OFF] },
+    { device: "Scarlett 4i4", routes: { "Scarlett 4i4": ["left", "right", "ltc", "mute"] } },
+    playingInShowMode,
+  );
+  const asked = async (name: string) => {
+    const question = await screen.findByRole("dialog", { name });
+    await user.click(within(question).getByRole("button", { name: "Cancel" }));
+  };
+  await user.click(dialog.getByRole("checkbox", { name: "Use slot 2" }));
+  await asked(LTC);
+  await user.selectOptions(select(dialog, "Slot 2 device"), "Focusrite 2i2");
+  await asked(LTC);
+  const delay = dialog.getByRole("textbox", { name: "Slot 2 delay (ms)" });
+  await user.clear(delay);
+  await user.type(delay, "40{Enter}");
+  await asked(LTC);
+  await user.click(dialog.getByRole("checkbox", { name: "Play music on slot 2" }));
+  await waitFor(() => expect(saved().ltcSlots[0]?.music).toBe(false));
+  expect(saved().ltcSlots[0]).toMatchObject({ enabled: true, device: "Scarlett 4i4", delayMs: 0 });
+});
+
+test("a device taken from a slot or given to one says only what happens to the music", async () => {
+  const { dialog, user } = await openAudio(
+    [
+      { enabled: true, device: "Focusrite 2i2", music: true },
+      { enabled: true, device: null, music: true },
+    ],
+    RUNNING,
+    {
+      routes: {
+        "Focusrite 2i2": ["left", "right"],
+        "Behringer 8": ["left"],
+        "Scarlett 4i4": ["left", "right", "ltc", "mute"],
+      },
+    },
+    playingInShowMode,
+  );
+  const answer = async (says: string, never: string) => {
+    const question = await screen.findByRole("dialog", {
+      name: "Change the music on this device while playing?",
+    });
+    expect(question.textContent).toContain(says);
+    expect(question.textContent).not.toContain(never);
+    await user.click(within(question).getByRole("button", { name: "Cancel" }));
+  };
+  const stops = "The old device stops its music and LTC at once.";
+  await user.selectOptions(select(dialog, "Slot 2 device"), "");
+  await answer(stops, "new one");
+  // Slot 1 plays the music on its own device, not again for slot 2.
+  await user.selectOptions(select(dialog, "Slot 2 device"), "Scarlett 4i4");
+  await answer(stops, "new one");
+  await user.selectOptions(select(dialog, "Slot 3 device"), "Behringer 8");
+  await answer(
+    "On the new device the music comes in after about a second at the earliest.",
+    "old device",
+  );
+  expect(saved().ltcSlots.map((slot) => slot.device)).toEqual(["Focusrite 2i2", null]);
 });
 
 test("Play music on a slot that is off or has no device changes without a question", async () => {
@@ -851,6 +941,8 @@ test("every new text exists in English and in Vietnamese", () => {
     ["showMode", "slotMusicBody"],
     ["showMode", "slotEnabledBody"],
     ["showMode", "slotDeviceBody"],
+    ["showMode", "slotDeviceOffBody"],
+    ["showMode", "slotDeviceOnBody"],
     ["showMode", "slotChannelBody"],
     ["showMode", "slotDelayBody"],
     ["settings", "audio", "slotStatus", "joining"],
