@@ -719,6 +719,12 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   makes a short silence at a place you did not mean to go to, and no longer shows *Music
   dropped out: the disk could not keep up*: a seek that a newer one has replaced is not
   played, and the music goes on where it was until the new place is ready.
+- A file with no sound in it (a video without an audio track, an empty audio file) is no
+  longer reported as a format Cuebo does not read, nor as a damaged file: adding or relinking
+  it says *This file has no audio.*, and the bottom bar says *This track's file has no
+  audio*. A file that is really damaged is reported as before.
+- A click on a cue on the timeline lands where the cue is drawn, on high-resolution screens
+  too.
 
 ### Security
 
