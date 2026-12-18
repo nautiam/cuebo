@@ -13,8 +13,8 @@ use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
 use cuebo_engine::StreamConfig;
 use cuebo_engine::{
     ChannelSource, DeviceInfo, Engine, EngineStatus, Levels, Loader, LtcRenderer, LtcSlot,
-    LtcSlotState, Media, MediaInfo, OpenDevice, Problem, Status, TrackSpec, TransportState,
-    MAX_LTC_SLOTS,
+    LtcSlotState, LtcSlotStatus, Media, MediaInfo, OpenDevice, Problem, Status, TrackSpec,
+    TransportState, MAX_LTC_SLOTS,
 };
 use timecode::ltc::LtcDecoder;
 use timecode::{FrameRate, Timecode};
@@ -1052,6 +1052,40 @@ fn new_slots_hand_a_set_delay_back_to_the_planner() {
     wait_until("the planned delay", || output_delay_ms(&engine) < 300);
     let delay = output_delay_ms(&engine);
     assert!((65..=80).contains(&delay), "{delay} ms");
+}
+
+/// Slot 2 turned on while playing under a delay set by hand, then a quiet pause.
+fn joining_then_stopped_under(set_ms: u64) -> (Engine, LtcSlotStatus) {
+    let fake = Fake::new();
+    set_latency(&fake, "music", 10);
+    set_latency(&fake, "ltc a", 25);
+    let engine = engine_with(&fake, vec![]);
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    engine.set_ltc_slots(vec![Some(music_slot("ltc a"))]);
+    engine.set_output_delay(Duration::from_millis(set_ms));
+    wait_until("joining", || engine.status().ltc_slots[0].joining);
+    pause_quietly(&engine, 3);
+    sleep(Duration::from_millis(500));
+    let status = engine.status().ltc_slots[0].clone();
+    assert_eq!(
+        output_delay_ms(&engine),
+        set_ms as u32,
+        "the set delay stays"
+    );
+    (engine, status)
+}
+
+#[test]
+fn under_a_set_delay_a_slot_joining_at_the_stop_is_ready_if_it_fits() {
+    let (_engine, status) = joining_then_stopped_under(300);
+    assert!(!status.joining && !status.behind, "{status:?}");
+}
+
+#[test]
+fn under_a_set_delay_a_slot_joining_at_the_stop_is_behind_if_it_does_not_fit() {
+    let (_engine, status) = joining_then_stopped_under(0);
+    assert!(!status.joining && status.behind, "{status:?}");
 }
 
 #[test]

@@ -3529,9 +3529,9 @@ impl Control {
             }
         }
         let on_device = matches!(self.output, Some(Output::Device(_)));
-        if quiet && on_device && !self.manual_delay {
+        if quiet && on_device {
             // A new slot 1 device has no block yet, so the margin would come out short.
-            self.plan_delay(slot_1.is_some());
+            self.plan_delay(slot_1.is_some(), self.manual_delay);
         }
         for slot in &mut self.ltc_slots {
             if let Some(out) = &mut slot.out {
@@ -3540,7 +3540,8 @@ impl Control {
         }
     }
 
-    fn plan_delay(&mut self, lower: bool) {
+    /// With `fixed` the delay set by hand stays: only which slots fit under it is told.
+    fn plan_delay(&mut self, lower: bool, fixed: bool) {
         let rate = self.engine_rate;
         let needs = self.ltc_slots.each_ref().map(|slot| {
             if !slot.plays_music() {
@@ -3552,12 +3553,16 @@ impl Control {
         });
         let block_1 = self.slot_1_latency().map_or(0, |(_, block)| block);
         let margin = delay_frames(MUSIC_MARGIN.as_nanos() as u64, rate) + block_1;
-        let max = delay_frames(u64::from(MAX_OUTPUT_DELAY_MS) * 1_000_000, rate);
         let hysteresis = delay_frames(DELAY_HYSTERESIS.as_nanos() as u64, rate);
         let current = delay_frames(self.output_delay_nanos, rate);
+        let max = if fixed {
+            current
+        } else {
+            delay_frames(u64::from(MAX_OUTPUT_DELAY_MS) * 1_000_000, rate)
+        };
         let DelayPlan { frames, behind } =
             plan_output_delay(current, &needs, margin, max, hysteresis, lower);
-        if frames != current {
+        if frames != current && !fixed {
             self.output_delay_nanos = frames_nanos(frames, rate);
         }
         for (slot, behind) in self.ltc_slots.iter_mut().zip(behind) {
