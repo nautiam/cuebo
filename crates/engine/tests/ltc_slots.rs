@@ -2317,3 +2317,124 @@ fn ten_losses_and_returns_leak_nothing() {
         wait_until("the load", || engine.state().seq == seq);
     }
 }
+
+#[derive(Clone, Copy, Debug)]
+enum Return {
+    Replugged,
+    Invalidated,
+}
+
+/// LTC heard on `name` between the two times: where its frames are against when they were
+/// heard, in ms, the median.
+fn ltc_phase_ms(fake: &Fake, name: &str, from_ns: f64, until_ns: f64) -> Option<f64> {
+    let heard = fake.plugs[name].heard.lock().unwrap();
+    let mut phases: Vec<f64> = heard
+        .frames
+        .iter()
+        .filter(|(_, at)| (from_ns..until_ns).contains(at))
+        .map(|&(key, at)| {
+            let (h, m, s, f) = (
+                key / 1_000_000,
+                key / 10_000 % 100,
+                key / 100 % 100,
+                key % 100,
+            );
+            let frame = f64::from(((h * 60 + m) * 60 + s) * 25 + f + 1);
+            frame * 40.0 - at / 1e6
+        })
+        .collect();
+    phases.sort_by(f64::total_cmp);
+    phases.get(phases.len() / 2).copied()
+}
+
+fn music_phase_ms(fake: &Fake, name: &str, skip_ns: f64) -> Option<f64> {
+    let mut phases = ramp_phases(fake, name, skip_ns);
+    phases.sort_by(f64::total_cmp);
+    phases
+        .get(phases.len() / 2)
+        .map(|phase| phase / f64::from(MUSIC_RATE) * 1e3)
+}
+
+fn wrapped_ms(moved: f64) -> f64 {
+    let ramp_ms = RAMP / f64::from(MUSIC_RATE) * 1e3;
+    (moved + ramp_ms / 2.0).rem_euclid(ramp_ms) - ramp_ms / 2.0
+}
+
+/// How far the music, slot 1's LTC and slot 2's LTC moved as slot 1 came back, in ms.
+fn moved_as_slot_1_comes_back(back: Return, delay_ms: u32, block: usize) -> [Option<f64>; 3] {
+    let fake = Fake::new();
+    let started = Instant::now();
+    let engine =
+        Engine::start_with_devices(ramp(), fake.clone(), StreamConfig::in_memory_only(), |_| {});
+    engine.set_device(Some("music"));
+    engine.set_routing(&[ChannelSource::Left, ChannelSource::Ltc]);
+    engine.set_ltc_slots(vec![slot("ltc a")]);
+    engine.set_output_delay(Duration::from_millis(u64::from(delay_ms)));
+    engine.load(1, Some(spec()));
+    wait_until("the delay", || output_delay_ms(&engine) == delay_ms);
+    play_and_record(&engine, &fake, 2, &["music"]);
+    sleep(Duration::from_millis(1_500));
+    let music_before = music_phase_ms(&fake, "music", 300e6);
+    let gone = now_ns(started);
+    let ltc_before = [
+        ltc_phase_ms(&fake, "music", gone - 800e6, gone),
+        ltc_phase_ms(&fake, "ltc a", gone - 800e6, gone),
+    ];
+    fake.plugs["music"].block.store(block, Ordering::SeqCst);
+    record(&fake, &["music"]);
+    match back {
+        Return::Replugged => {
+            fake.unplug("music");
+            wait_until("the silent clock", || engine.status().device.is_none());
+            sleep(Duration::from_millis(700));
+            record(&fake, &["music"]);
+            fake.plug_in("music");
+        }
+        Return::Invalidated => {
+            let health = fake.plugs["music"].health.lock().unwrap().clone().unwrap();
+            health.invalidate("the sample rate changed".into());
+        }
+    }
+    wait_until("slot 1 back", || engine.status().device.is_some());
+    let back_ns = now_ns(started);
+    sleep(Duration::from_millis(1_500));
+    let music_after = music_phase_ms(&fake, "music", 400e6);
+    let now = now_ns(started);
+    let moved = |before: Option<f64>, after: Option<f64>| Some(after? - before?);
+    [
+        moved(music_before, music_after).map(wrapped_ms),
+        moved(
+            ltc_before[0],
+            ltc_phase_ms(&fake, "music", back_ns + 500e6, now),
+        ),
+        moved(
+            ltc_before[1],
+            ltc_phase_ms(&fake, "ltc a", back_ns + 500e6, now),
+        ),
+    ]
+}
+
+#[test]
+#[ignore]
+fn moved_as_slot_1_comes_back_measured() {
+    let cases: Vec<(u32, usize)> = std::env::var("CASES").map_or_else(
+        |_| vec![(0, 480), (0, 4_800), (100, 4_800), (200, 4_800)],
+        |cases| {
+            cases
+                .split(',')
+                .map(|case| {
+                    let (delay, block) = case.split_once('/').unwrap();
+                    (delay.parse().unwrap(), block.parse().unwrap())
+                })
+                .collect()
+        },
+    );
+    for back in [Return::Replugged, Return::Invalidated] {
+        for &(delay_ms, block) in &cases {
+            let [music, ltc_1, ltc_2] = moved_as_slot_1_comes_back(back, delay_ms, block);
+            println!(
+                "MOVED {back:?} D={delay_ms} block={block}: music {music:+.1?} ltc slot 1 {ltc_1:+.1?} ltc slot 2 {ltc_2:+.1?}"
+            );
+        }
+    }
+}
