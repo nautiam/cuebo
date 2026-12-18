@@ -878,7 +878,11 @@ mod tests {
     #[test]
     fn a_file_without_sound_says_so() {
         for name in ["video/no-audio.mp4", "audio/no-frames.wav"] {
-            assert_eq!(analyzed(&fixture(name)).unwrap_err().code, "noAudio", "{name}");
+            assert_eq!(
+                analyzed(&fixture(name)).unwrap_err().code,
+                "noAudio",
+                "{name}"
+            );
         }
         assert_eq!(
             analyzed(&fixture("audio/damaged.m4a")).unwrap_err().code,
