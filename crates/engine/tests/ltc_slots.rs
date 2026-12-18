@@ -2000,11 +2000,12 @@ fn slot_1_back_while_playing_comes_in_where_the_playhead_is() {
         let ms = worst / f64::from(MUSIC_RATE) * 1e3;
         assert!(ms < 20.0, "{ms:.1} ms off the line it runs on");
         // Its first block comes in from nothing. Against the music under it, read past the fade:
-        // the line is ms off, and the ramp may wrap in between.
+        // the line is a few ms off, and the ramp may wrap in between.
         let heard = samples(fake, "music");
-        let start = heard.iter().position(|(_, value)| *value > 0.0).unwrap();
-        let later = start + MUSIC_RATE as usize / 100;
-        let under = (f64::from(heard[later].1) - (later - start) as f64 / RAMP).rem_euclid(1.0);
+        let start = (heard.iter().position(|(_, value)| *value > 0.0))
+            .expect("no music once slot 1 was back");
+        let past = MUSIC_RATE as usize / 100;
+        let under = (f64::from(heard[start + past].1) - past as f64 / RAMP).rem_euclid(1.0);
         let first = heard[start].1;
         assert!(
             f64::from(first) < 0.2 * under + 1e-3,
