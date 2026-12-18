@@ -1295,6 +1295,26 @@ fn a_pause_just_after_a_loss_runs_up_to_where_it_is_heard() {
     }
 }
 
+/// What the new core told since the loss is told at once, not played over until it is heard.
+#[test]
+fn a_return_to_start_just_after_a_loss_is_told_at_once() {
+    on_time(a_return_to_start_just_after_a_loss);
+}
+
+fn a_return_to_start_just_after_a_loss(fake: &Arc<Fake>) {
+    let rates = Arc::default();
+    let engine = playing_long_after(fake, &rates, Duration::from_millis(100));
+    sleep(Duration::from_millis(500));
+    lose(&engine, fake);
+    let sent = Instant::now();
+    engine.set_return_to_start(3, true);
+    // Played over, it is told only once the run on is heard, 150 ms on.
+    let told = wait_for(&engine, |state| state.seq == 3);
+    let took = sent.elapsed();
+    assert_eq!(told.seq, 3);
+    assert!(took < Duration::from_millis(60), "told {took:?} on");
+}
+
 /// A Pause and a Play inside the lead never go back.
 // Known gap: a Play on the silent clock first tries the chosen device, and that waits for the
 // Pause to drain, about 75 ms here; the playhead stands that much longer, but never goes back.
