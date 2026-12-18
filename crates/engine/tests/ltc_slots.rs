@@ -2928,8 +2928,9 @@ fn slot_1_opened_again_through_a_change_of_ltc_slots_comes_back() {
     assert_eq!(engine.status().music_slot.state, MusicSlotState::Running);
 }
 
-/// Paused as slot 1 comes back on a device that stands after its first block: the playhead
-/// stops at the pause, neither running on until the device is taken as gone nor jumping back.
+/// Paused as slot 1 comes back on a device that stands after its first block: the pause is
+/// told at once and the playhead stays where it was paused, through the device taken as gone
+/// and lost again once opened, then plays on from there.
 #[test]
 fn a_pause_as_slot_1_comes_back_on_a_device_that_stands_stops_the_playhead() {
     on_time(|fake| {
@@ -2953,14 +2954,23 @@ fn a_pause_as_slot_1_comes_back_on_a_device_that_stands_stops_the_playhead() {
         let before = engine.state().position_samples;
         let asked = Instant::now();
         engine.pause(3);
-        // Through the watchdog taking the device as gone, its reopening, and the next loss.
-        let (mut told, mut left, mut furthest, mut least) = (None, None, before, before);
+        // Taken as gone at 2 s, opened again while stopped, and lost again 2 s later.
+        let (mut told, mut lost, mut played) = (None, None, None);
+        let (mut furthest, mut least) = (before, before);
         while asked.elapsed() < Duration::from_secs(6) {
             let state = engine.state();
-            match (told, state.status == Status::Paused) {
-                (None, true) => told = Some(asked.elapsed()),
-                (Some(_), false) if left.is_none() => left = Some((asked.elapsed(), state.status)),
+            let gone = engine.status().device.is_none();
+            match state.status {
+                Status::Paused if told.is_none() => told = Some(asked.elapsed()),
+                Status::Paused => {}
+                _ if told.is_some() && lost.is_none() && !gone => {
+                    lost = Some((asked.elapsed(), state.status))
+                }
+                Status::Playing if told.is_some() => played = Some(asked.elapsed()),
                 _ => {}
+            }
+            if gone && lost.is_none() && told.is_some() {
+                lost = Some((asked.elapsed(), Status::Paused));
             }
             furthest = furthest.max(state.position_samples);
             least = least.min(state.position_samples);
@@ -2974,7 +2984,13 @@ fn a_pause_as_slot_1_comes_back_on_a_device_that_stands_stops_the_playhead() {
             told < Duration::from_millis(500),
             "the pause told after {told:?}"
         );
-        assert_eq!(left, None, "no longer paused");
+        let (at, status) = lost.expect("never taken as gone");
+        assert_eq!(
+            status,
+            Status::Paused,
+            "{status:?} at {at:?}, before the device was lost"
+        );
+        assert_eq!(played, None, "played again");
         assert!(
             furthest - before <= block,
             "ran on {} ms",
@@ -2984,6 +3000,28 @@ fn a_pause_as_slot_1_comes_back_on_a_device_that_stands_stops_the_playhead() {
             before - least <= block,
             "went back {} ms",
             ms(before - least)
+        );
+        // Plugged in for good: Play goes on from where it was kept.
+        fake.hold("music", false);
+        sleep(Duration::from_millis(2_500));
+        wait_until("slot 1 open", || engine.status().device.is_some());
+        let kept = engine.state().position_samples;
+        assert!(
+            (kept - before).abs() <= block,
+            "kept {} ms from the pause",
+            ms(kept - before)
+        );
+        engine.play(4);
+        wait_until("play again", || engine.state().status == Status::Playing);
+        let from = Instant::now();
+        sleep(Duration::from_millis(500));
+        let ran = (from.elapsed().as_secs_f64() * f64::from(MUSIC_RATE)) as i64;
+        let now = engine.state().position_samples;
+        assert!(
+            (kept - block..=kept + ran + block).contains(&now),
+            "at {} ms after Play, kept at {} ms",
+            ms(now),
+            ms(kept)
         );
     });
 }

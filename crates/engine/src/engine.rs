@@ -4320,7 +4320,11 @@ impl Control {
         let applied = self.link.shared.read();
         // A load the core never applied starts from its own place, not the old track's.
         if applied.loads != self.current || self.stood_on_line(&applied) {
-            return self.unheard_at(Instant::now());
+            // Opened while stopped there is no line: the core was sent to the last seek.
+            let sought = self.seek.filter(|(loads, ..)| *loads == self.current);
+            return self
+                .unheard_at(Instant::now())
+                .or(sought.map(|(_, _, track)| track));
         }
         let view = self.view_of(applied.loads)?;
         Some(self.to_track(Some(&view), applied.loads, applied.snapshot.position))
@@ -6393,6 +6397,9 @@ impl Control {
             self.send_state(state, false);
             self.told_records = change.records;
         }
+        if self.tell_paused_line() {
+            return;
+        }
         if let Some(position) = self.run_on_heard(Instant::now()) {
             if self.tell_run_on(position) {
                 return;
@@ -6500,6 +6507,30 @@ impl Control {
         self.send_state(state.clone(), true);
         *lock(&self.public.state) = state;
         self.state_commands = applied.commands;
+    }
+
+    /// A pause the new core has not taken its install for yet is told on the line it turned:
+    /// a core that stands from its start never says so itself.
+    fn tell_paused_line(&mut self) -> bool {
+        let applied = self.link.shared.read();
+        let line = self
+            .unheard
+            .filter(|line| line.loads == self.current && !line.moving);
+        let (Some(line), true) = (line, applied.commands < self.settled_at) else {
+            return false;
+        };
+        let mut state = lock(&self.public.state).clone();
+        let id = self.view.as_ref().map(|view| view.id.clone());
+        if state.track_id != id {
+            return false;
+        }
+        state.status = Status::Paused;
+        state.seq = state.seq.max(self.sent_seq);
+        state.position_samples = line.position;
+        state.heard_at_unix_ms = None;
+        self.send_state(state.clone(), true);
+        *lock(&self.public.state) = state;
+        true
     }
 
     /// The playhead told on the line heard, never back from what was told; false when what
