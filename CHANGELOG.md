@@ -855,7 +855,7 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   *Slot n device disconnected: its music and LTC stopped*; before, it said only *LTC device
   disconnected*. A slot with LTC only still says *LTC device disconnected*.
 - On macOS, with cues selected and no text selected, **Copy**, **Cut** and **Paste** in the
-  **Edit** menu, and Cmd+C, Cmd+X and Cmd+V, work on the cues again; before, the menu could
+  **Edit** menu, and Cmd+C, Cmd+X and Cmd+V, work on the cues; before, the menu could
   grey them out and the keys did nothing. Copy works while a cue is selected, Cut while one
   can be changed, and Paste while a track is selected. With text selected on the page, Copy
   copies the text, and in a text field all three work as before. Not yet tried on a real
