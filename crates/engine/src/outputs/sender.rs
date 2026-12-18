@@ -56,8 +56,8 @@ pub(crate) struct Feed<T = Timecoded> {
 const IDLE: Duration = Duration::from_millis(2);
 /// The longest sleep while a packet waits, so that a break is seen soon.
 const LOOK: Duration = Duration::from_millis(4);
-/// Past this, and two of its buffers, the audio side has stopped rendering.
-const RENDER_STALL: u64 = 20_000_000;
+/// Renders a device's lead is learned from: their median, which one stall does not move.
+const LEADS: usize = 8;
 const FAILURES: u32 = 3;
 /// Four 1024-sample blocks at 48 kHz, about what a late silent clock renders at once; a seek
 /// made that close to the start of the next track is not one a person makes.
@@ -192,6 +192,31 @@ struct Run<S: Schedule> {
     failed: Arc<Mutex<Option<String>>>,
 }
 
+#[derive(Default)]
+struct Leads {
+    lows: [i64; LEADS],
+    len: usize,
+    next: usize,
+}
+
+impl Leads {
+    fn push(&mut self, low: i64) {
+        self.lows[self.next] = low;
+        self.next = (self.next + 1) % LEADS;
+        self.len = (self.len + 1).min(LEADS);
+    }
+
+    /// How far past what is rendered a frame may go; no limit while too little is known.
+    fn slack(&self) -> u64 {
+        if self.len < 3 {
+            return u64::MAX;
+        }
+        let mut lows = self.lows;
+        lows[..self.len].sort_unstable();
+        lows[self.len / 2].min(0).unsigned_abs()
+    }
+}
+
 impl<S: Schedule> Run<S> {
     fn run(&mut self) {
         let mut feed: Option<Feed<S::Track>> = None;
@@ -211,8 +236,8 @@ impl<S: Schedule> Run<S> {
         let mut watch = SwitchWatch::default();
         let mut switched: Option<(i64, u64)> = None;
         let mut failures = 0;
-        // What was rendered until, when this sender saw it change, and by how much it moved.
-        let mut rendered = (u64::MAX, 0u64, 0u64);
+        let mut rendered = u64::MAX;
+        let mut leads = Leads::default();
         while !self.stop.load(Ordering::Acquire) {
             while let Ok(next) = self.inbox.try_recv() {
                 // Only a new next track: what is being sent goes on undisturbed.
@@ -229,6 +254,8 @@ impl<S: Schedule> Run<S> {
                     parked = None;
                     watch = SwitchWatch::default();
                     switched = None;
+                    rendered = u64::MAX;
+                    leads = Leads::default();
                 } else if let Some(old) = &feed {
                     watch.feed_changed(old, &next);
                 }
@@ -240,12 +267,12 @@ impl<S: Schedule> Run<S> {
                 continue;
             };
             let until = feed.map.heard_rendered_until();
-            if until != rendered.0 {
-                let step = match (rendered.0, until) {
-                    (u64::MAX, _) | (_, u64::MAX) => 0,
-                    (before, until) => until.saturating_sub(before),
-                };
-                rendered = (until, self.epoch.elapsed().as_nanos() as u64, step);
+            if until != rendered {
+                if rendered != u64::MAX && until != u64::MAX {
+                    // How far ahead of now the device had rendered, just before it rendered again.
+                    leads.push(rendered as i64 - self.epoch.elapsed().as_nanos() as i64);
+                }
+                rendered = until;
             }
             // Read ahead by no more than the wait, so the jumps of a loop come one by one.
             let ahead = self.epoch.elapsed() + LOOK;
@@ -336,10 +363,9 @@ impl<S: Schedule> Run<S> {
                 spin_sleep::sleep(wait);
                 continue;
             }
-            // Rendering stopped past this frame: a pause would land behind it. A device that
-            // tells of its buffers late still renders on time.
-            let stalled = now.saturating_sub(rendered.1) > (2 * rendered.2).max(RENDER_STALL);
-            if at > until && stalled {
+            // Not rendered yet, by more than this device's buffers are heard before they render: a
+            // pause would land behind it.
+            if until != u64::MAX && at > until.saturating_add(leads.slack()) {
                 thread::sleep(IDLE);
                 continue;
             }
