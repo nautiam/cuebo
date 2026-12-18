@@ -702,6 +702,12 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   default**), or says *name will not open*; for LTC, *Cannot open the timecode input* no
   longer shows at the bottom of the group, while MTC and Art-Net keep it. A chosen device
   back under another label no longer shows as *(not connected)*.
+- Slots 2 and 3 with **Play music** tell more: a line while a slot is joining the music
+  (*Slot n's music comes in after about a second, or at the next stop if this device needs
+  more delay*), and *Slot n plays no music: set one of its channels to Track Audio Left,
+  Right or Mono* when none of its channels carries music. In Show Mode, the question before
+  a change of a music slot (**Play music**, **Use slot n**, the device, the channels, the
+  delay) says what that change does to the music.
 
 ### Fixed
 
@@ -792,6 +798,11 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - A problem with the cache (a full disk, a cache that cannot be read) is no longer hidden by a
   problem of the audio device or of the file: it shows as a notice beside them on the bottom
   bar, and no problem is told twice.
+- A slot with **Play music** on but no channel on Track Audio Left, Right or Mono no longer
+  delays every output: before, a Bluetooth headset with no music route added about 200 ms.
+  Taking the last music channel off a slot while playing fades its music out instead of
+  cutting it; turned to LTC, that channel's LTC comes in about 50 ms later. The line of a
+  slot that is behind now says its music comes in at the next stop at the earliest.
 
 ### Security
 

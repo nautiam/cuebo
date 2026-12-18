@@ -521,7 +521,8 @@ bị, các kênh, độ trễ) thì Cuebo hỏi *Đổi nhạc trên thiết b�
   khi đang phát*;
 - khe bị tắt, hay chuyển khỏi thiết bị, thì nhạc và LTC trên thiết bị đó dừng ngay; trên
   thiết bị mới, nhạc chờ vào;
-- thay đổi kênh khác nghe thấy ngay;
+- thay đổi kênh khác nghe thấy ngay; khi kênh nhạc cuối cùng chuyển sang **LTC**, LTC của nó
+  vào sau khoảng 50 ms;
 - độ trễ mới làm nhạc và LTC của thiết bị đó nhảy ngay sang độ trễ mới.
 
 Bật hay tắt **Phát nhạc** trên một khe đang tắt hay chưa có thiết bị thì không hỏi. Đổi khe 1 thì tạm dừng phát, như trước.
