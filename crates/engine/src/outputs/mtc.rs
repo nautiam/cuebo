@@ -417,6 +417,7 @@ mod tests {
             offset_frames,
             loads: 0,
             next: None,
+            runs_on: false,
         }
     }
 
@@ -668,6 +669,7 @@ mod tests {
             track: Some((FrameRate::F30, origin)),
             loads: 2,
             next: None,
+            runs_on: false,
             ..feed(&map, 0)
         });
         let fed = sent.lock().unwrap().len();
