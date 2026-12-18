@@ -14,7 +14,7 @@ const FILES = ["README.md", "README.vi.md", ...mdIn("docs"), ...mdIn("docs/vi")]
 
 const EXPLICIT = /<a\s+(?:id|name)="([^"]+)"/g;
 
-/** As github-slugger does: lower case, punctuation and symbols dropped, spaces to hyphens. */
+// Follows github-slugger.
 function slug(heading: string): string {
   return heading
     .normalize("NFC")
@@ -23,16 +23,16 @@ function slug(heading: string): string {
     .replace(/ /g, "-");
 }
 
-/** The text GitHub reads in a heading: no markup, a link's text only. */
+// An underscore inside a word is kept, as GitHub keeps it.
 function headingText(raw: string): string {
   return raw
     .replace(/<[^>]+>/g, "")
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/[*_`]/g, "")
+    .replace(/[*`]/g, "")
+    .replace(/(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, "")
     .trim();
 }
 
-/** Lines outside fenced code, with their numbers. */
 function proseLines(text: string): [number, string][] {
   const out: [number, string][] = [];
   let fenced = false;
@@ -53,7 +53,7 @@ function headings(text: string): Heading[] {
   const out: Heading[] = [];
   let previous = "";
   for (const [line, content] of proseLines(text)) {
-    const match = /^#{1,6}\s+(.*?)\s*#*\s*$/.exec(content);
+    const match = /^#{1,6}\s+(.*?)(?:\s+#+)?\s*$/.exec(content);
     if (match) {
       const explicit = EXPLICIT.test(content) || /^<a\s+(?:id|name)="[^"]+"><\/a>$/.test(previous);
       EXPLICIT.lastIndex = 0;
@@ -64,7 +64,6 @@ function headings(text: string): Heading[] {
   return out;
 }
 
-/** Every anchor a file has: its headings numbered as GitHub numbers them, and explicit ones. */
 function anchors(text: string): Set<string> {
   const seen = new Map<string, number>();
   const out = new Set<string>();
@@ -99,6 +98,10 @@ test("the slug follows GitHub's", () => {
     "two",
     "two-1",
     "two-2",
+  ]);
+  expect([...anchors("## snake_case and _stress_\n## Closed ##")]).toEqual([
+    "snake_case-and-stress",
+    "closed",
   ]);
 });
 
