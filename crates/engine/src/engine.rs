@@ -3946,6 +3946,12 @@ impl Control {
             false => 0.0,
         };
         let mut position = line.position + (since * f64::from(view.rate)) as i64;
+        // Before it, on the line heard running into it.
+        let back = at < line.at && line.ran == Some((line.at, line.position));
+        if back {
+            let before = line.at.duration_since(at).as_secs_f64() * f64::from(view.rate);
+            position = line.position - before as i64;
+        }
         let track = |engine| to_track(engine, view.rate, self.engine_rate);
         // As the core plays it: round a loop it plays into, and short of the end.
         if let Some((a, b)) = self
@@ -3955,8 +3961,12 @@ impl Control {
             if b > a && line.position < b && position >= b {
                 position = a + (position - a) % (b - a);
             }
+            // Back past A is the way it came, up to B.
+            if back && b > a && (a..b).contains(&line.position) && position < a {
+                position = a + (position - a).rem_euclid(b - a);
+            }
         }
-        Some(position.min(view.frames.1 - 1))
+        Some(position.min(view.frames.1 - 1).max(0))
     }
 
     /// A Pause, Play or Seek that a new core which stands never applies turns the line it

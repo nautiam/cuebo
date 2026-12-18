@@ -83,6 +83,9 @@ struct Plug {
     true_latency_ns: Arc<AtomicU64>,
     /// Frames per callback; 0: 10 ms.
     block: AtomicUsize,
+    /// Its latency is known as it opens, as when the silent clock is starved till its first
+    /// callback.
+    told_at_open: AtomicBool,
     /// The first channel, by when each sample is heard, while `recording`.
     music: Arc<Mutex<Vec<(f64, f32)>>>,
     recording: Arc<AtomicBool>,
@@ -122,6 +125,7 @@ impl Fake {
                     latency_ns: Arc::default(),
                     true_latency_ns: Arc::default(),
                     block: AtomicUsize::new(0),
+                    told_at_open: AtomicBool::new(false),
                     music: Arc::default(),
                     recording: Arc::default(),
                 };
@@ -203,6 +207,9 @@ impl Fake {
             block => block,
         };
         let (latency, true_latency) = (plug.latency_ns.clone(), plug.true_latency_ns.clone());
+        if plug.told_at_open.load(Ordering::SeqCst) {
+            health.note_latency(latency.load(Ordering::SeqCst).max(1), block);
+        }
         let (music, recording) = (plug.music.clone(), plug.recording.clone());
         let thread = std::thread::spawn(move || {
             let began = Instant::now();
@@ -2460,6 +2467,31 @@ fn slot_1_back_after_an_invalidated_stream_moves_nothing() {
                 assert!(
                     moved.abs() < 15.0,
                     "D {delay_ms} ms, block {block}: {what} moved {moved:+.1} ms"
+                );
+            }
+        });
+    }
+}
+
+/// The stream back before the silent clock rendered: slot 1 plays on from what was heard, not
+/// from where the silent clock was to be heard.
+#[test]
+fn slot_1_back_before_the_silent_clock_renders_moves_nothing() {
+    for delay_ms in [0, 100] {
+        on_time(|fake| {
+            fake.plugs["music"]
+                .told_at_open
+                .store(true, Ordering::SeqCst);
+            // A block late on its stamps, as every fake renders: 5 ms here.
+            let moved = moved_as_slot_1_comes_back(fake, Return::Invalidated, delay_ms, 240);
+            for (what, moved) in ["music", "slot 1's LTC", "slot 2's LTC"]
+                .into_iter()
+                .zip(moved)
+            {
+                let moved = moved.unwrap_or_else(|| panic!("nothing of {what} heard"));
+                assert!(
+                    moved.abs() < 15.0,
+                    "D {delay_ms} ms: {what} moved {moved:+.1} ms"
                 );
             }
         });
