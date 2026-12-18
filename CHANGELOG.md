@@ -556,8 +556,9 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   with their first cue on the playhead of the selected track. Copied cues are also put on
   the clipboard as tab-separated text, so they can be pasted into a spreadsheet.
 - *Go to Cue* (Mod+G): type a cue number to move the playhead to that cue.
-- Label cues when they are created (Mod+Alt+L) and pause playback while you type in a
-  cue (Mod+Alt+P). Both are off at first.
+- Label cues when they are created (Ctrl+Shift+L on Windows and Linux, Cmd+Option+L on
+  macOS) and pause playback while you type in a cue (Ctrl+Shift+P, Cmd+Option+P). Both are
+  off at first.
 - Countdown: under the clock, the time to the next cue and since the previous one; above
   the track details, the next cue's type, number and label with a large countdown that
   takes the type's colour in the last five seconds.
@@ -719,6 +720,13 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   stays as it was, also over a stop, so that when the device is back the slot's music
   comes in after about a second, without waiting for a stop. To drop the extra delay, switch the slot off or turn **Play music** off:
   the delay goes down at the next stop.
+- On Windows and Linux, moving the selected cues by the large step is Ctrl+Shift+← / →
+  instead of Ctrl+Alt+← / →, and the two labelling switches are Ctrl+Shift+L and
+  Ctrl+Shift+P instead of Ctrl+Alt+L and Ctrl+Alt+P: many Linux desktops take Ctrl+Alt+arrows
+  to change workspace and Ctrl+Alt+L to lock the screen. Windows and Linux now have the same
+  keys; macOS keeps Cmd+Option. On Windows and Linux, Settings > Shortcuts no longer takes
+  `I` for **Move the playhead back** or **Move the playhead forward**, since Ctrl+Shift+I
+  imports cues; a saved `I` there goes back to the default key.
 
 ### Fixed
 
