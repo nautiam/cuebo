@@ -396,7 +396,8 @@
         "none": "No device",
         "same": "Same device as slot 1: set LTC on its channels",
         "behind": "The music is silent: this device cannot keep up with slot 1 · the LTC still plays",
-        "behindPlaying": "Slot {{n}}'s music waits for the next stop (shared delay now {{ms}} ms) · the LTC still plays"
+        "behindPlaying": "Slot {{n}}'s music is silent until the shared delay (now {{ms}} ms) covers this device, at the next stop at the earliest · the LTC still plays",
+        "joining": "Slot {{n}}'s music comes in after about a second, or at the next stop if this device needs more delay · the LTC still plays"
       },
       "sources": {
         "mute": "Mute",
@@ -690,7 +691,7 @@
     "ltcBody": "The music is playing, and Show Mode is on. The timecode on this device may stop for a moment.",
     "ltcChange": "Change",
     "slotMusicTitle": "Change the music on this device while playing?",
-    "slotMusicBody": "The music is playing, and Show Mode is on. The music on this device starts or stops at once.",
+    "slotMusicBody": "The music is playing, and Show Mode is on. Music turned off fades out at once; music turned on or moved comes in after about a second at the earliest.",
     "cancel": "Cancel",
     "locked": "Locked by Show Mode"
   },

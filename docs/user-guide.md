@@ -472,8 +472,9 @@ again before that has played out, and a new D waits for the next silence.
 **When a slot cannot keep up.** While playing, if slot 2 or 3 has less
 than 3 ms of music in hand for half a second, has a gap, or has to start again three times
 in a second, its music fades out and its LTC goes on; one short dip is not enough. Under the
-slot, which has **Play music** on, a line says *Slot n's music waits for the next stop (shared
-delay now N ms) · the LTC still plays* while the music plays, and *The music is silent: this
+slot, which has **Play music** on, a line says *Slot n's music is silent until the shared
+delay (now N ms) covers this device, at the next stop at the earliest · the LTC still plays*
+while the music plays, and *The music is silent: this
 device cannot keep up with slot 1 · the LTC still plays* while it does not. The music does not come back by itself while
 playing: at the next silence Cuebo raises D so that the slot fits, and the music comes back
 at the next Play. A slot that would need more than 500 ms stays silent, and the other slot
@@ -487,8 +488,10 @@ when the D in place was not enough. Stop once and press Play again.
 **Turning the music on while playing.** A slot whose **Play music** is
 turned on, or that opens, while the music plays starts silent and waits. If the D in place
 leaves it room for a whole second, its music fades in, about a second later; if it has not
-come in after 3 seconds it stays silent until the next stop, as above. Turning **Play
-music** off while playing fades the music of that slot out.
+come in after 3 seconds it stays silent until the next stop, as above. While it waits, the
+line under the slot says *Slot n's music comes in after about a second, or at the next stop
+if this device needs more delay · the LTC still plays*. Turning **Play music** off while
+playing fades the music of that slot out.
 
 **Timestamps that wobble.** Cuebo follows slot 1 from the times the
 devices give for each buffer. When they wobble by ±1 ms, as on WASAPI and with some USB
@@ -506,7 +509,7 @@ The line under each slot says what the slot is doing:
 |---|---|---|
 | *No device* | No device is chosen for the slot. | Choose one in **Slot n device**. |
 | *Connected · N output channels* | The device is open and plays LTC on its **LTC** channels, and the music on its **Track Audio Left**, **Track Audio Right** and **Track Audio Mono** channels when **Play music** is on. | Nothing. |
-| *Slot n's music waits for the next stop (shared delay now N ms) · the LTC still plays* | **Play music** is on, but the slot did not have enough music in hand while playing. It stays silent until the transport stops; then Cuebo raises the delay of every output, and the music comes back at the next Play. | Stop when the song allows, and press Play again. |
+| *Slot n's music is silent until the shared delay (now N ms) covers this device, at the next stop at the earliest · the LTC still plays* | **Play music** is on, but the slot did not have enough music in hand while playing. It stays silent until the transport stops; then Cuebo raises the delay of every output, and the music comes back at the next Play. | Stop when the song allows, and press Play again. |
 | *The music is silent: this device cannot keep up with slot 1 · the LTC still plays* | As above, while the music does not play. The line stays after a stop when the slot would need more than 500 ms. | Choose a faster device for the slot, or check **Slot n delay (ms)**. |
 | *Not connected · last seen with N channels* | The device was working and has gone. Cuebo looks for its name every second and opens it when it is back. The channels you set are kept. | Plug it in again, or pick another device yourself. Cuebo never picks another device for you. |
 | *Not connected* | As above, with no channel count to show. | The same. |

@@ -420,6 +420,11 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
             : t("settings.audio.slotStatus.behind")}
         </p>
       ) : null}
+      {slot.music && info?.joining ? (
+        <p className="settings-status" data-testid={`slot-${n}-joining`}>
+          {t("settings.audio.slotStatus.joining", { n })}
+        </p>
+      ) : null}
       {routing.map((source, channel) => {
         const name = t("settings.audio.slotChannel", { n, channel: channel + 1 });
         return (

@@ -396,7 +396,8 @@
         "none": "Không có thiết bị",
         "same": "Cùng thiết bị với khe 1: đặt LTC trên các kênh của nó",
         "behind": "Nhạc bị tắt tiếng: thiết bị này không theo kịp khe 1 · LTC vẫn chạy",
-        "behindPlaying": "Nhạc khe {{n}} chờ lần dừng kế (độ trễ chung đang là {{ms}} ms) · LTC vẫn chạy"
+        "behindPlaying": "Nhạc khe {{n}} tắt tiếng cho tới khi độ trễ chung (đang là {{ms}} ms) đủ cho thiết bị này, sớm nhất là ở lần dừng kế · LTC vẫn chạy",
+        "joining": "Nhạc khe {{n}} vào sau khoảng một giây, hoặc ở lần dừng kế nếu thiết bị này cần độ trễ lớn hơn · LTC vẫn chạy"
       },
       "sources": {
         "mute": "Tắt",
@@ -690,7 +691,7 @@
     "ltcBody": "Nhạc đang phát và Show Mode đang bật. Timecode trên thiết bị này có thể ngắt trong chốc lát.",
     "ltcChange": "Đổi",
     "slotMusicTitle": "Đổi nhạc trên thiết bị này khi đang phát?",
-    "slotMusicBody": "Nhạc đang phát và Show Mode đang bật. Nhạc trên thiết bị này sẽ bật hoặc tắt ngay.",
+    "slotMusicBody": "Nhạc đang phát và Show Mode đang bật. Nhạc tắt thì nhỏ dần và tắt ngay; nhạc bật hoặc chuyển thiết bị thì vào sau ít nhất khoảng một giây.",
     "cancel": "Hủy",
     "locked": "Bị khóa bởi Show Mode"
   },

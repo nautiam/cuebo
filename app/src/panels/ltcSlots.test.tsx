@@ -232,7 +232,9 @@ test("in Show Mode while playing, Play music asks first and Cancel changes nothi
   const question = await screen.findByRole("dialog", {
     name: "Change the music on this device while playing?",
   });
-  expect(question.textContent).toContain("The music on this device starts or stops at once.");
+  expect(question.textContent).toContain(
+    "Music turned off fades out at once; music turned on or moved comes in after about a second at the earliest.",
+  );
   await user.click(within(question).getByRole("button", { name: "Cancel" }));
   expect(saved().ltcSlots[0]?.music).toBe(false);
   await user.click(dialog.getByRole("checkbox", { name: "Play music on slot 2" }));
@@ -292,7 +294,7 @@ test("the added delay and a slot that cannot keep up show only when the engine s
   expect(dialog.queryByTestId("slot-3-behind")).toBeNull();
 });
 
-test("while playing, a slot that is behind waits for the next stop", async () => {
+test("while playing, a slot behind or joining says when its music comes in", async () => {
   const music = { enabled: true, device: "Focusrite 2i2", music: true };
   const { dialog, engine, services } = await openAudio([music]);
   const behind: LtcSlotStatus = {
@@ -318,12 +320,23 @@ test("while playing, a slot that is behind waits for the next stop", async () =>
     services.transport.play();
   });
   expect(dialog.getByTestId("slot-2-behind").textContent).toBe(
-    "Slot 2's music waits for the next stop (shared delay now 42 ms) · the LTC still plays",
+    "Slot 2's music is silent until the shared delay (now 42 ms) covers this device, at the next stop at the earliest · the LTC still plays",
   );
+  act(() =>
+    engine.setStatus({
+      ltcSlots: [{ ...behind, behind: false, joining: true }, OFF],
+    }),
+  );
+  expect(dialog.queryByTestId("slot-2-behind")).toBeNull();
+  expect(dialog.getByTestId("slot-2-joining").textContent).toBe(
+    "Slot 2's music comes in after about a second, or at the next stop if this device needs more delay · the LTC still plays",
+  );
+  act(() => engine.setStatus({ ltcSlots: [behind, OFF] }));
   act(() => services.transport.pause());
   expect(dialog.getByTestId("slot-2-behind").textContent).toBe(
     "The music is silent: this device cannot keep up with slot 1 · the LTC still plays",
   );
+  expect(dialog.queryByTestId("slot-2-joining")).toBeNull();
 });
 
 test("the delay is held between -250 and 250 and saved on release", async () => {
@@ -743,6 +756,7 @@ test("every new text exists in English and in Vietnamese", () => {
     ["showMode", "ltcChange"],
     ["showMode", "slotMusicTitle"],
     ["showMode", "slotMusicBody"],
+    ["settings", "audio", "slotStatus", "joining"],
     ["settings", "audio", "slotMusic"],
     ["settings", "audio", "slotMusicOn"],
     ["settings", "audio", "outputDelay"],
