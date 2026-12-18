@@ -4153,6 +4153,10 @@ impl Control {
         let view = self.view_of(applied.loads)?;
         let snapshot = applied.snapshot;
         let mut position = snapshot.position;
+        // Just installed, not followed yet: its own map says when what it rendered is heard.
+        if self.smoother.generation() != Some(snapshot.generation) {
+            self.smoother.update(self.link.shared.map.read());
+        }
         if snapshot.status == Status::Playing
             && self.smoother.generation() == Some(snapshot.generation)
         {
