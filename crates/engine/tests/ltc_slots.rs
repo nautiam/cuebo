@@ -1909,6 +1909,8 @@ fn slot_1_back_while_playing_comes_in_where_the_playhead_is() {
         wait_until("the silent clock", || engine.status().device.is_none());
         sleep(Duration::from_millis(700));
         record(fake, &["music"]);
+        // Back slower: a seek that kept the old latency would be 30 ms off.
+        set_latency(fake, "music", 60);
         fake.plug_in("music");
         wait_until("slot 1 back", || engine.status().device.is_some());
         sleep(Duration::from_millis(600));
@@ -1920,7 +1922,7 @@ fn slot_1_back_while_playing_comes_in_where_the_playhead_is() {
             .map(|phase| phase_apart(phase, line))
             .fold(0.0, f64::max);
         let ms = worst / f64::from(MUSIC_RATE) * 1e3;
-        assert!(ms < 10.0, "{ms:.1} ms off the line it runs on");
+        assert!(ms < 20.0, "{ms:.1} ms off the line it runs on");
         // Its first block comes in from nothing.
         let heard = samples(fake, "music");
         let (at, first) = *heard.iter().find(|(_, value)| *value > 0.0).unwrap();
@@ -2142,7 +2144,8 @@ fn ten_losses_and_returns_leak_nothing() {
     assert_taps(&engine, 1, "after ten returns");
     wait_until("the old clocks let go", || engine.retired_maps() == 0);
     // A queue of returns never drained would hold back every load.
-    for seq in 3..3 + 20 {
+    // More than the 64 a core's queue of returns holds.
+    for seq in 3..3 + 80 {
         engine.load(seq, Some(spec()));
         wait_until("the load", || engine.state().seq == seq);
     }

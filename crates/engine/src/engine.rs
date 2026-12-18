@@ -3405,6 +3405,7 @@ impl Control {
     /// Nothing sounds: the app's Stop is a pause and a seek, so a drained pause counts.
     fn quiet(&self) -> bool {
         let applied = self.link.shared.read();
+        // The new core stands until its seek and play apply: the planner must not measure it.
         if self.attaching(&applied) {
             return false;
         }

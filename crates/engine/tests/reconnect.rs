@@ -3,7 +3,7 @@
 
 use std::any::Any;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{sleep, JoinHandle};
 use std::time::{Duration, Instant};
@@ -54,6 +54,8 @@ struct Plug {
     flapping: AtomicBool,
     /// It opens, but its callbacks do not come.
     mute: Arc<AtomicBool>,
+    /// Reported, and when each block is heard; 0 reports none.
+    latency_ns: Arc<AtomicU64>,
     health: Mutex<Option<Arc<Health>>>,
 }
 
@@ -79,6 +81,7 @@ impl Fake {
                 opens_unlisted: AtomicBool::new(false),
                 flapping: AtomicBool::new(false),
                 mute: Arc::default(),
+                latency_ns: Arc::default(),
                 health: Mutex::new(None),
             })
             .collect();
@@ -167,6 +170,7 @@ impl Fake {
         *plug.health.lock().unwrap() = Some(health.clone());
         let stop = Arc::new(AtomicBool::new(false));
         let (stopping, beat, mute) = (stop.clone(), health.clone(), plug.mute.clone());
+        let latency = plug.latency_ns.load(Ordering::SeqCst);
         self.live.fetch_add(1, Ordering::SeqCst);
         let thread = std::thread::spawn(move || {
             let began = Instant::now();
@@ -177,7 +181,11 @@ impl Fake {
                 let due = began.elapsed().as_nanos() as u64 * u64::from(RATE) / 1_000_000_000;
                 while clock + block as u64 <= due && !mute.load(Ordering::SeqCst) {
                     let at = began.duration_since(epoch).as_nanos() as u64
-                        + clock * 1_000_000_000 / u64::from(RATE);
+                        + clock * 1_000_000_000 / u64::from(RATE)
+                        + latency;
+                    if latency > 0 {
+                        beat.note_latency(latency, block);
+                    }
                     render(&mut out, at);
                     beat.callback();
                     clock += block as u64;
@@ -1060,40 +1068,77 @@ fn chasing(fake: &Arc<Fake>) -> (Engine, Arc<AtomicBool>) {
     (engine, stopped)
 }
 
-/// Positions where the transport moved by more than 40 ms against the clock between two
-/// looks, over `long`.
+/// Seeks over `long`: where the transport moved off the clock by more than 40 ms and stayed.
+/// A read the control thread left stale, and the catch-up after it, are no seek.
 fn jumps(engine: &Engine, long: Duration) -> usize {
-    let (mut jumps, until) = (0, Instant::now() + long);
-    let mut last = (Instant::now(), engine.state().position_samples);
-    while Instant::now() < until {
+    let begun = Instant::now();
+    let read = || {
+        let position = engine.state().position_samples;
+        let off = position as f64 / f64::from(RATE) - begun.elapsed().as_secs_f64();
+        (position, off)
+    };
+    let (mut last, mut settled) = read();
+    let (mut jumps, mut moved_to) = (0, None::<f64>);
+    while begun.elapsed() < long {
         sleep(Duration::from_millis(10));
-        let (now, position) = (Instant::now(), engine.state().position_samples);
-        let moved = (position - last.1) as f64 / f64::from(RATE);
-        let off = moved - now.duration_since(last.0).as_secs_f64();
-        if off.abs() > 0.04 {
-            jumps += 1;
+        let (position, off) = read();
+        if position == last {
+            continue;
         }
-        last = (now, position);
+        last = position;
+        if (off - settled).abs() <= 0.04 {
+            moved_to = None;
+        } else if moved_to.is_some_and(|to| (off - to).abs() <= 0.04) {
+            jumps += 1;
+            settled = off;
+            moved_to = None;
+        } else {
+            moved_to = Some(off);
+        }
     }
     jumps
 }
 
-#[test]
-fn a_chase_reattaches_with_one_seek() {
+/// Chasing on "A", lost and back: how often it seeked after the return, and how often "A"
+/// was opened for it.
+fn chase_back(latency: Duration) -> (usize, usize) {
     let fake = Fake::new(&[("A", None, true)]);
+    let latency_ns = latency.as_nanos() as u64;
+    fake.plug("A", None)
+        .latency_ns
+        .store(latency_ns, Ordering::SeqCst);
     let (engine, _) = chasing(&fake);
     // Settled on A before it goes.
     sleep(Duration::from_millis(1_500));
     fake.unplug("A", None);
     plays_on_until(&engine, "lost", || device(&engine).is_none());
     sleep(Duration::from_millis(1_000));
+    let opens = fake.opens_of("A");
     fake.plug_in("A", None);
-    wait_until("A", || device(&engine).as_deref() == Some("A"));
+    plays_on_until(&engine, "A", || device(&engine).as_deref() == Some("A"));
     let jumped = jumps(&engine, Duration::from_millis(2_500));
-    assert!(jumped <= 1, "{jumped} seeks after the return");
     assert_eq!(engine.state().driver, cuebo_engine::Driver::Chase);
     assert_eq!(engine.state().status, Status::Playing);
     assert!(locked(&engine));
+    (jumped, fake.opens_of("A") - opens)
+}
+
+#[test]
+fn a_chase_reattaches_with_one_seek() {
+    let (jumped, _) = chase_back(Duration::ZERO);
+    assert!(jumped <= 1, "{jumped} seeks after the return");
+}
+
+#[test]
+fn a_chase_reattaches_with_one_seek_on_a_device_that_reports_its_latency() {
+    let (jumped, _) = chase_back(Duration::from_millis(20));
+    assert!(jumped <= 1, "{jumped} seeks after the return");
+}
+
+#[test]
+fn a_chase_does_not_play_twice_on_attach() {
+    let (_, opens) = chase_back(Duration::from_millis(20));
+    assert_eq!(opens, 1, "opened again after the attach");
 }
 
 /// What the screen and OSC show of a chase held after slot 1 came back.
@@ -1117,8 +1162,8 @@ fn shown_held(engine: &Engine) -> impl PartialEq + std::fmt::Debug {
 }
 
 /// The timecode stops after "A" is lost: before it comes back, or once it opens and has not
-/// called back yet.
-fn held_after_return(stop_while_it_attaches: bool) -> (Engine, i64) {
+/// called back yet. None when that stop was seen only after the attach.
+fn held_after_return(stop_while_it_attaches: bool) -> Option<(Engine, i64)> {
     let fake = Fake::new(&[("A", None, true)]);
     let (engine, stopped) = chasing(&fake);
     sleep(Duration::from_millis(1_000));
@@ -1133,20 +1178,42 @@ fn held_after_return(stop_while_it_attaches: bool) -> (Engine, i64) {
     wait_until("opened", || fake.opens_of("A") > opens);
     // Before it calls back: the old clock still runs.
     stopped.store(true, Ordering::SeqCst);
-    wait_until("A", || device(&engine).as_deref() == Some("A"));
+    let (mut held_first, mut held) = (!stop_while_it_attaches, false);
+    wait_until("A", || {
+        let on_a = device(&engine).as_deref() == Some("A");
+        if engine.state().status == Status::Playing {
+            assert!(!held, "played again once held");
+        } else {
+            held = true;
+            held_first |= !on_a;
+        }
+        on_a
+    });
+    if !held_first {
+        return None;
+    }
     // A core that took over held stands Stopped there, as after any reopen.
     wait_until("held", || engine.state().status == Status::Stopped);
     let held = engine.state().position_samples;
-    sleep(Duration::from_millis(1_500));
-    assert_eq!(engine.state().status, Status::Stopped);
-    assert_eq!(engine.state().position_samples, held);
-    (engine, held)
+    let until = Instant::now() + Duration::from_millis(1_500);
+    while Instant::now() < until {
+        let state = engine.state();
+        assert_eq!(
+            (state.status, state.position_samples),
+            (Status::Stopped, held)
+        );
+        sleep(Duration::from_millis(10));
+    }
+    Some((engine, held))
 }
 
 #[test]
 fn the_timecode_stopping_while_the_device_attaches_holds_it_as_a_reopen_does() {
-    let (attaching, _) = held_after_return(true);
-    let (stopped, _) = held_after_return(false);
+    // A stall can let the attach finish before the stop is seen: that run tests nothing.
+    let (attaching, _) = (0..5)
+        .find_map(|_| held_after_return(true))
+        .expect("the stop was never seen before the attach");
+    let (stopped, _) = held_after_return(false).expect("held before the return");
     assert_eq!(shown_held(&attaching), shown_held(&stopped));
 }
 
