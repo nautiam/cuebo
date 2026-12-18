@@ -1692,12 +1692,16 @@ While it is on, **nothing in the project changes**:
 - Undo and redo do nothing.
 
 Turning Show Mode on also turns the [A–B loop](#ab-loop) off, and the loop stays locked
-while Show Mode is on.
+while Show Mode is on. It also closes any open dialog and a cue cell that is open for
+editing.
 
 These still work: Play, Pause, the position slider and moving the playhead, going to a
 cue (the cue keys, **Go to Cue**), choosing a track, **Return to start on stop**,
 Timeline Breakdown, Save, opening a project and Settings (so that you can still fix an
-audio device during a show). Selecting tracks and cues, and copying cues, also work.
+audio device during a show). Selecting tracks and cues, and copying cues, also work, and so
+do **Export Cues…** (Mod+Shift+E), **Save Template…** and the three **Export Audio File**
+items: they only read the project. Only **Import Cues…**, **Load Template…** and **Edit All
+Tracks…** are off in the project menu.
 
 Turning Show Mode off while the music plays asks first: *Turn off Show Mode while
 playing?*, with **Turn Off** and **Cancel**. Closing the window or quitting while the
@@ -1807,6 +1811,7 @@ the end of the fade.
   playhead back where they were.
 - **Copy:** hold Alt/Option when you start the drag. The cues stay and the copies are
   selected.
+- **Edit:** double-click a pin to open that cue's LABEL in the cue list.
 - Cues of a locked type do not move. A whole drag is one undo step.
 
 ### The cue list
@@ -1836,9 +1841,12 @@ plays the list scrolls to keep it in view.
   cues; Tab goes on to the first cell of the row.
 - **CUE** takes a number such as `12` or `12.5`. Type `10+1` to number this cue 10 and
   the cues of the same type below it 11, 12, and so on; with several rows selected, the
-  selected cues are numbered instead, in time order.
+  selected cues are numbered instead, in time order. The number after `+` is the step:
+  `10+5` gives 10, 15, 20, and `10+0.5` gives 10, 10.5, 11. A step of 0 is refused.
 - **FADE** takes seconds: `2` fades up in 2 seconds, `1/2` fades up in 1 and down in 2,
-  and `+` fades to the next cue of the same type. A comma works as the decimal point.
+  and `+` fades to the next cue of the same type. A comma works as the decimal point. A
+  fade lasts at most 3600 seconds; a longer one is refused with *A fade can last up to 3600
+  seconds.*
 - Drag the edge of a column heading to make it wider or narrower. Cuebo remembers the
   width for every track and project.
 
@@ -1902,7 +1910,8 @@ more columns in the cue list:
 - **Alt+← and Alt+→** move the selected cues and the playhead together by one frame; add
   Shift for ten frames. **Ctrl+Shift+← and →** (Cmd+Option on a Mac) move them five seconds.
 - **L** and **F** open the label or the fade of the cue: the selected one when exactly one
-  is selected, otherwise the one at or before the playhead.
+  is selected, otherwise the one at or before the playhead. F does nothing while the FADE
+  column is hidden in **Settings > Cues**; L always works, as LABEL cannot be hidden.
 - **Mod+X, Mod+C and Mod+V** cut, copy and paste the selected cues; on macOS, the Edit menu
   does the same. Pasted cues go on the selected track with the first cue on the playhead,
   and are selected. A cue is left out, and Cuebo says how many were, when it would land past
@@ -1930,7 +1939,8 @@ title line does not matter) and reads UTF-8 files, with or without a byte order 
 UTF-16 files with one. Text in any other encoding is read as Latin-1, and the dialog warns
 that accented letters may be wrong; save the file again as "CSV UTF-8" in your spreadsheet
 and import it. A file larger than 8 MB or with more than 50,000 rows, or one that is not
-text, is refused and the dialog says why; nothing changes.
+text, is refused and the dialog says why; nothing changes. With no track selected the
+dialog does not open, and a message says *Select a track to import cues into.*
 
 The dialog shows the first eight rows, and uses at most the first 64 columns of a wider file
 (it says so). Above each column, choose what it holds: **TIME**, **CUE** (the number),
@@ -1939,7 +1949,8 @@ is on one column only. Cuebo guesses the columns from the first row when its nam
 `time`, `timecode`, `tc` or `start`; `label`, `name`, `cue name` or `description`; `cue`,
 `cue id`, `cue number`, `number` or `no`; `fade` or `fade time`; `note`, `notes`, `info` or
 `comment`; `type` or `cue type`; `osc` or `osc message`; `command`. Without such names it
-takes the first column that reads as time. **The first row is a header** is ticked when the
+takes the first column that reads as time, and with no header row the column right after it
+is LABEL. **The first row is a header** is ticked when the
 first row looks like one (a first row that holds a time never does); untick it if the first
 row is a cue. Spaces around a cell are ignored.
 
@@ -1971,7 +1982,8 @@ dialog is open. The dialog has three parts: the **cue types** to write, the **tr
 that shows on at least one of them. A type hidden on every ticked track, or one left out of
 solo, is listed and not ticked; tick it to write its cues. A locked type is ticked like any
 other: exporting only reads. **Export** is off while nothing is left to write, and the
-dialog says how many cues and files it will write.
+dialog says how many cues and files it will write. In a project with no cues the dialog
+does not open, and a message says *There are no cues to export.*
 
 - **Columns:** `Track`, `Time`, `Cue`, `Type`, `Label`, `Fade`, `Note`, `OSC`, `COMMAND`,
   with that header in English whatever the language. Copied cues on the clipboard have the
@@ -2006,7 +2018,9 @@ work as for a CSV file.
 
 - Each cue becomes one marker. Its name is the cue's number and then its label (`12 Intro`),
   either of them alone if the other is empty. The markers are numbered `M1`, `M2`, … in
-  time order in each file.
+  time order in each file. In one file for several tracks, all their markers are in one list,
+  sorted by the time from the start of their own track, so the tracks' markers mix; for
+  REAPER, tick **One file for each track**.
 - A marker's time counts from the first sample of the music on its track. The track's
   **Offset** and **Pre-roll** are not added. So in REAPER, put the audio file at the start of
   the project (position 0), and the markers fall on the same moments in the music.
@@ -2090,7 +2104,8 @@ music Cuebo can play.
 - The file starts at the start of the track's pre-roll, so its first LTC frame is the
   track's offset minus its pre-roll (it wraps at 24 hours), and ends at the last sample of
   the music. The music is silent during the pre-roll while the LTC runs.
-- The LTC level is the one in **Settings > Timecode**. The music keeps its own level: the
+- The LTC level is the one in **Settings > Timecode**, and **Mute LTC** does not apply: with
+  LTC muted, the file still holds LTC at that level. The music keeps its own level: the
   **OUT** volume does not apply, nor does the track's *Volume of the main file*, nor the
   volume of Media 2 or Media 3: the file keeps the level of the music file. The LTC is the
   same, sample for sample, as the LTC Cuebo plays for that track at that sample rate.
@@ -2127,7 +2142,9 @@ turn costs minutes and not the show.
   deleted. Only files with that name and a date and time are ever deleted; other files in
   the folder are left alone. Backups of a project of another name are counted apart.
 - **Back Up Now** in Settings > Backup writes one at once, also with automatic backup off
-  or nothing changed, and says where it went or why it could not.
+  or nothing changed, and says where it went or why it could not. It is off on the start
+  screen, where no project is open. **Back up every (minutes)** and **Backups to keep for
+  each project** are off while **Back up automatically** is off.
 - **If a backup cannot be written** (the folder is full, read-only or gone), a message at the top says so once. It is shown again only
   after a backup has worked in between.
 - **Restoring:** choose **Open…** and pick the backup file. It opens as a copy that was not
@@ -2179,8 +2196,9 @@ The gear button at the left of the bottom bar (or Ctrl/Cmd+,) opens Settings.
   each project**, the backup folder (**Change Folder…**, **Use Default Folder**) and **Back Up
   Now**; see [Backups](#backups). **Restore Defaults** puts back automatic backup every 5
   minutes, 20 kept, the default folder.
-- **Audio Output:** the device and what each of its channels plays; see
-  [Audio Output](#audio-output).
+- **Audio Output:** the device and what each of its channels plays, slots 2 and 3, and
+  **Long tracks** (**Cache limit (GB)**, **Clear cache**); see [Audio Output](#audio-output),
+  [Three device slots](#three-device-slots) and [Long tracks](#long-tracks).
 - **Timecode:** **Timecode in** (see
   [Following timecode from another machine](#following-timecode-from-another-machine)) and
   the LTC, MTC and Art-Net out; see [Timecode](#timecode).
@@ -2249,6 +2267,8 @@ These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which
 | Ctrl+L | Cmd+L | [Media Line-Up](#media-line-up), on or off |
 | Ctrl+Shift+L | Cmd+Option+L | Label cues when they are created, on or off |
 | Ctrl+Shift+P | Cmd+Option+P | Pause while typing in a cue, on or off |
+| F or Shift+F, Esc | F or Shift+F, Esc | In the video window: full screen on or off, and leave full screen |
+| | Cmd+Q, Cmd+H, Cmd+Option+H, Cmd+M, Cmd+W | macOS menu bar: Quit Cuebo, Hide, Hide Others, Minimize, Close Window; **View** also has the system's full-screen item and key |
 
 Things to know:
 
@@ -2262,6 +2282,10 @@ Things to know:
   that field and leaves Settings open.
 - In the cue list the plain arrows, Home, End, Enter and F2 move between cells and edit them
   (see [Using the cue list from the keyboard](#the-cue-list)).
+- On a slider or a number box (the **OUT** volume, the LTC level, a Media volume, a slot
+  gain), the plain arrows, Home, End, Page Up and Page Down move that control, not the
+  playhead; with Shift, Mod or Alt they stay shortcuts. The position slider is the exception:
+  its keys move the playhead.
 - A menu (the **⋯** buttons, the wrench, the window button) opens with Enter, Space or ↓, and
   ↑ opens it on the last item. Inside it, ↑ and ↓ go round the items, Home and End go to the
   first and last, and Escape closes it and puts the keyboard back on its button.
@@ -2287,7 +2311,9 @@ elsewhere, stops waiting and changes nothing.
   keys that drop a cue of the first ten types. A slot takes one key, with Shift if you like,
   but not Ctrl, Cmd or Alt combinations. Media Line-Up is the one exception: it takes Ctrl
   (Cmd on a Mac) with a letter, and nothing else, except Q, H, M and W, which macOS uses to
-  quit, hide, minimize and close the window.
+  quit, hide, minimize and close the window, and a letter a fixed shortcut already has: N,
+  O, S, Z, A, G, T, E, C, X, V and Y (Ctrl+Y is redo). Cuebo says why, as in *Ctrl+S is
+  already Save, so … cannot be used for Media Line-Up.*
 - **The move keys carry the rest.** The key you give *Move the playhead back* is the small
   step, with Shift the medium step, with Ctrl or Cmd the large step, and with Alt, Alt+Shift
   and Ctrl+Shift (Cmd+Option on a Mac) the same three steps that move the selected cues too.
@@ -2314,9 +2340,11 @@ The keys shown on the cue type bar follow the keys you chose.
 
 ### A track says its audio file was not found
 
-The file was moved, renamed or is on a drive that is not connected. Click
-**Locate the audio file for …** on the track (or **Locate File…** in the track
-details), then **Locate File…**, and pick the file.
+The file was moved, renamed or is on a drive that is not connected. Click the warning
+triangle beside the track's name in the track list (a screen reader calls it **Locate the
+audio file for …**, or **Locate the missing files for …** when a Media 2 or Media 3 video is
+missing too), or **Locate File…** in the waveform area or the track details, then **Locate
+File…**, and pick the file.
 Save the project to keep the new location.
 
 On Windows, a file on a network share (`\\server\share\…`) is found automatically only
@@ -2340,6 +2368,15 @@ you click **Dismiss**.
 | *This file has no audio.* | The file, often a video, has no sound, or its sound track holds none. |
 | *This audio file could not be read.* | The file was recognised but is damaged. |
 | *This is not a Cuebo template.* | The file in the templates folder is not a template, or is from a newer Cuebo, or holds a type Cuebo refuses. |
+| *The audio file was not found.* | The track's audio file is not where the project says; see [above](#a-track-says-its-audio-file-was-not-found). |
+| *The file is too large: up to 8 MB and 50,000 rows.* | A cue file to import is bigger than Cuebo reads. |
+| *This file is not text.* | A cue file to import is not a CSV or TAB text file. |
+| *This name cannot be used as a file name.* | The name has characters, or a form, that a file name cannot hold. |
+| *A file with this name already exists.* | Cuebo does not write over that file here; choose another name. |
+| *Another audio export is still running.* | Wait for it to end, or cancel it, before starting the next. |
+
+When a project on the recent list cannot be opened, the message also offers **Remove from
+list**.
 
 ### Other things
 

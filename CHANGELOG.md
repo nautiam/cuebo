@@ -732,6 +732,9 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Fixed
 
+- Enter in **Default pre-roll (seconds)** in Settings > Tracks no longer closes Settings, as
+  in the other fields; a value Cuebo cannot use goes back to the saved one on Enter or when
+  you leave the field.
 - In the smallest window the bottom bar no longer draws over itself: the times and the
   position slider always keep room, a long notice is cut short with "…" and shows in full
   when you point at it, and below 1200 px wide the dB values of the level sliders are
