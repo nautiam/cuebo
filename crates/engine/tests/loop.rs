@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{sleep, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
 use cuebo_engine::StreamConfig;
@@ -1220,4 +1220,78 @@ fn b_moved_run() -> Result<(), String> {
     assert!(later.clone().all(|&(_, frame)| frame <= 32), "{frames:?}");
     assert!(jumps.len() >= 3, "{frames:?}");
     Ok(())
+}
+
+#[test]
+fn with_a_delay_the_position_goes_back_to_a_when_the_jump_is_heard() {
+    let (a, b) = (i64::from(RATE) / 2, i64::from(RATE) * 3 / 2);
+    let engine = Engine::start_with(silence(), |_| {});
+    engine.set_output_delay(Duration::from_millis(200));
+    engine.load(1, Some(spec("a")));
+    engine.set_loop(range("a", a as u64, b as u64));
+    wait_for(&engine, "the loop", |state| {
+        state.loop_range == Some((a as u64, b as u64))
+    });
+    engine.play(2);
+    let until = Instant::now() + Duration::from_secs(3);
+    let (mut told, mut window) = (Vec::new(), Vec::new());
+    while Instant::now() < until {
+        let state = engine.state();
+        let now = Instant::now();
+        told.push((now, state.position_samples));
+        // Where the video window puts it: the position, moved on by the time since it was heard.
+        if let Some(heard_at) = state.heard_at_unix_ms {
+            let unix_ms = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs_f64()
+                * 1e3;
+            let since = (unix_ms - heard_at) / 1e3 * f64::from(RATE);
+            window.push((now, state.position_samples + since as i64));
+        }
+        sleep(Duration::from_millis(2));
+    }
+    let wraps = goes_back_when_heard(&told, b, "the position");
+    assert!(wraps >= 1, "no wrap was read: {:?}", told.last());
+    let wraps = goes_back_when_heard(&window, b, "the window");
+    assert!(
+        wraps >= 1,
+        "no wrap of the window was read: {:?}",
+        window.last()
+    );
+}
+
+/// Each step back is from near B, and what it steps back to moves on at once. Gives how many it
+/// could check.
+fn goes_back_when_heard(seen: &[(Instant, i64)], b: i64, what: &str) -> usize {
+    let near = i64::from(RATE) / 20;
+    // The window's two clocks are read apart: a preempted read moves it back a little.
+    let wrap = i64::from(RATE) / 4;
+    // Reads further apart than this say nothing of when a step was told.
+    let dense = Duration::from_millis(20);
+    let mut checked = 0;
+    for (index, pair) in seen.windows(2).enumerate() {
+        let ((was_at, was), (back_at, back)) = (pair[0], pair[1]);
+        if back > was - wrap || back_at - was_at > dense {
+            continue;
+        }
+        assert!(
+            was >= b - near,
+            "{what} back to {back} from {was}, B is {b}"
+        );
+        let after = &seen[index + 1..];
+        let Some(moved) = after.iter().position(|&(_, position)| position != back) else {
+            continue;
+        };
+        if after[moved].0 - after[moved - 1].0 > dense {
+            continue;
+        }
+        let stood = after[moved - 1].0 - back_at;
+        assert!(
+            stood < Duration::from_millis(60),
+            "{what} stood at {back} {stood:?}"
+        );
+        checked += 1;
+    }
+    checked
 }
