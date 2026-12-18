@@ -10,8 +10,9 @@ import {
   type Settings,
 } from "../backend/port";
 import { useSettings } from "../settings/store";
-import { startApp } from "../test/app";
+import { openApp, sampleProject, startApp } from "../test/app";
 import { shellLevels } from "../test/shell";
+import { createEngineTransport } from "../transport/engine";
 import { useEngineStatus } from "../transport/engineStatus";
 import { setVolumeFromOsc } from "../transport/volume";
 import { defaultRouting, routingFor } from "./AudioSettings";
@@ -231,10 +232,43 @@ test("has no routing table without a device", async () => {
   };
   const { dialog } = await openAudio(new EngineBackend(), lost);
   expect(dialog.queryByRole("combobox", { name: "Channel 1" })).toBeNull();
-  const line = dialog.getByText("Audio device disconnected: paused");
+  const line = dialog.getByText("Audio device disconnected: press Play once it is back");
   expect(line.getAttribute("title")).toBe("the device went away");
   act(() => useEngineStatus.setState({ status: { ...lost, problem: null } }));
   expect(dialog.getByText("No audio device: playing silently")).toBeTruthy();
+});
+
+test("a lost device is told as on the transport bar: silent while playing, press Play stopped", async () => {
+  const backend = new EngineBackend();
+  const doc = sampleProject(["/music/song.wav"]);
+  const app = await openApp(
+    doc,
+    backend,
+    createEngineTransport(backend.audio, () => 0),
+  );
+  const { transport } = app.services;
+  await waitFor(() => expect(transport.getState().trackId).toBe(doc.tracks[0]?.id));
+  act(() =>
+    useEngineStatus.setState({
+      status: {
+        ...RUNNING,
+        device: null,
+        problem: { code: "deviceLost", message: "the device went away" },
+      },
+    }),
+  );
+  await app.user.keyboard("{Control>},{/Control}");
+  const dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
+  await app.user.click(dialog.getByRole("tab", { name: "Audio Output" }));
+  const stopped = "Audio device disconnected: press Play once it is back";
+  expect(dialog.getByText(stopped).getAttribute("title")).toBe("the device went away");
+  act(() => transport.play());
+  expect(transport.getState().status).not.toBe("stopped");
+  expect(
+    dialog.getByText("Audio device disconnected: music is silent, timecode runs on"),
+  ).toBeTruthy();
+  act(() => transport.pause());
+  expect(dialog.getByText(stopped)).toBeTruthy();
 });
 
 test("slot 1 says what Cuebo waits for while its device is away, and the saved name stays", async () => {
@@ -255,7 +289,7 @@ test("slot 1 says what Cuebo waits for while its device is away, and the saved n
   expect(optionTexts(deviceSelect(dialog))).toContain("Old DAC (not connected)");
   const line = dialog.getByText("Not connected · waiting for Old DAC");
   expect(line.getAttribute("title")).toBe("the device went away");
-  expect(dialog.queryByText("Audio device disconnected: paused")).toBeNull();
+  expect(dialog.queryByText("Audio device disconnected: press Play once it is back")).toBeNull();
 
   const show = (status: EngineStatus) => act(() => useEngineStatus.setState({ status }));
   show(away({ state: "notConnected", wanted: null, lastChannels: 2 }));
