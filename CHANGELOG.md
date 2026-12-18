@@ -732,6 +732,27 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Fixed
 
+- When the system opens the device of slot 1 again while playing (after a change of its
+  sample rate, say), the music and the timecode go on from where they are heard; before,
+  they jumped about 50-60 ms ahead.
+- With an A–B loop set behind the playhead, losing the device or having it opened again
+  while playing, or pausing while the device stands still, no longer sends the music back to
+  A to loop there: it plays on to the end of the track, as the loop is behind it.
+- A slot set to **Same device as slot 1** no longer keeps that device for its LTC while
+  slot 1 has lost it; before, the music of slot 1 did not come back until the LTC slot was
+  changed. This does not yet hold when slot 1 is on **System default**.
+- When the device of slot 1 is lost and comes back at once while playing, the LTC of slots 2
+  and 3 goes on without a gap; before, it could drop up to three frames.
+- A Pause pressed just as slot 1 takes a device that plays one block and then stands still
+  now shows as paused at once, a Play after it is shown too, and when the device is then
+  counted as lost the playhead stays where it was; before, it went back about half a second.
+- While chasing timecode that has stopped, a device that stands still and is then lost, or
+  is plugged in again, no longer leaves the playhead where the old device stood: it goes back
+  to the frame of the timecode in.
+- When the audio device stands still after it has been playing, before Cuebo counts it as
+  lost, a Play, a Pause or a seek sent then is no longer lost: the playhead stops at the
+  Pause instead of running on past it and jumping back, and a Play after a Pause still plays
+  on when the device is counted as lost.
 - A device of slot 1 that takes more than 200 ms to start, such as a Bluetooth device or one
   with large buffers, is opened again when it comes back while playing; before, it was given
   up and tried again for ever, and came back only at the next stop. Cuebo now waits up to
