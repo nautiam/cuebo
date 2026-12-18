@@ -2138,3 +2138,42 @@ fn a_pause_sent_to_a_device_that_stands_past_a_loop_behind_stops_there() {
     let (engine, _) = past_a_loop_behind(&fake);
     paused_while_it_stands(&fake, &engine);
 }
+
+// Lost just before the line comes into the loop from before A: until the silent clock is
+// heard, the position told runs on up to A, not round the loop near B.
+#[test]
+fn a_loss_just_before_the_loop_tells_the_line_before_a() {
+    on_time(chasing_fake, |fake| {
+        let engine = start(fake);
+        engine.set_output_delay(Duration::from_millis(400));
+        engine.set_device(Some("A"));
+        engine.load(1, Some(spec()));
+        wait_until("the delay", || engine.status().output_delay_ms == 400);
+        let (a, b) = (i64::from(RATE) * 10, i64::from(RATE) * 20);
+        engine.set_loop(Some(LoopRange {
+            track_id: "a".into(),
+            start_sample: a as u64,
+            end_sample: b as u64,
+        }));
+        engine.seek(2, a - i64::from(RATE));
+        engine.play(3);
+        wait_until("play", || engine.state().status == Status::Playing);
+        // The silent clock is heard a lead of 455 ms after the loss: its line is past A.
+        wait_until("near A", || {
+            engine.state().position_samples >= a - i64::from(RATE) * 3 / 10
+        });
+        fake.unplug("A", None);
+        let until = Instant::now() + Duration::from_millis(800);
+        let mut told = Vec::new();
+        while Instant::now() < until {
+            told.push(engine.state().position_samples);
+            sleep(Duration::from_millis(2));
+        }
+        let near_b = told.iter().find(|&&at| at > a + (b - a) / 2);
+        assert!(
+            near_b.is_none(),
+            "told round the loop near B, {:?} ms from A",
+            near_b.map(|&at| (at - a) * 1000 / i64::from(RATE))
+        );
+    });
+}
