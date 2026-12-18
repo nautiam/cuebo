@@ -1803,7 +1803,7 @@ bảng cue:
   khung. **Ctrl+Shift+← và →** (Cmd+Option trên Mac) dời chúng năm giây.
 - **L** và **F** mở ô nhãn hoặc ô fade của cue: cue đang chọn nếu chỉ chọn một, không thì
   cue tại hoặc ngay trước kim phát. F không làm gì khi cột FADE đang ẩn trong **Cài đặt >
-  Cue**; L thì dùng được dù các cột nào đang hiện.
+  Cue**; L thì dùng được dù cột nào đang hiện.
 - **Mod+X, Mod+C và Mod+V** cắt, sao chép và dán các cue đang chọn; trên macOS, menu Edit
   cũng vậy. Cue dán vào track đang chọn, cue đầu tiên nằm ở kim phát, và được chọn sẵn. Cue
   bị bỏ, và Cuebo báo bao nhiêu cue bị bỏ, khi nó rơi ra sau cuối track, rơi trúng một cue
@@ -2021,8 +2021,9 @@ nhầm chỉ làm mất vài phút chứ không mất cả chương trình.
   nguyên. Bản sao lưu của dự án tên khác được đếm riêng.
 - **Sao lưu ngay** trong Cài đặt > Sao lưu ghi một bản ngay, kể cả khi tự sao lưu đang tắt
   hoặc chưa có gì đổi, và cho biết bản ghi ở đâu hoặc vì sao không ghi được. Nút này tắt ở
-  màn hình bắt đầu, khi chưa mở dự án nào, và trong lúc đang ghi một bản sao lưu. **Sao lưu mỗi (phút)** và **Số bản sao lưu giữ
-  cho mỗi dự án** tắt khi **Tự sao lưu** tắt.
+  màn hình bắt đầu, khi chưa mở dự án nào, và trong lúc bản sao lưu nó vừa bắt đầu đang được
+  ghi. **Sao lưu mỗi (phút)** và **Số bản sao lưu giữ cho mỗi dự án** tắt khi **Tự sao lưu**
+  tắt.
 - **Nếu không ghi được bản sao lưu** (thư mục đầy, chỉ đọc hay không còn), một thông báo ở trên cùng nói một lần. Nó chỉ hiện
   lại sau khi đã có một lần sao lưu thành công.
 - **Khôi phục:** chọn **Mở…** rồi chọn file sao lưu. Nó mở như một bản chưa lưu, tiêu đề
@@ -2154,9 +2155,9 @@ Cần biết:
 - Trong bảng cue, mũi tên trơn, Home, End, Enter và F2 dùng để đi giữa các ô và sửa ô (xem
   [Dùng bảng cue bằng bàn phím](#bảng-cue)).
 - Khi bàn phím đang ở một thanh trượt (âm lượng **OUT**, mức LTC, âm lượng Media 2 hay Media
-  3, *Âm lượng file chính*), mũi tên trơn, Home, End, Page Up và Page Down dời thanh đó chứ không dời
-  kim phát; kèm Shift, Mod hay Alt thì vẫn là phím tắt. Thanh vị trí là ngoại lệ: phím của
-  nó dời kim phát.
+  3, *Âm lượng file chính*), mũi tên trơn, Home, End, Page Up và Page Down dời thanh đó chứ
+  không dời kim phát; kèm Shift, Mod hay Alt thì vẫn là phím tắt. Thanh vị trí là ngoại lệ:
+  phím của nó dời kim phát.
 - Một menu (các nút **⋯**, nút cờ lê, nút cửa sổ) mở bằng Enter, Space hay ↓, còn ↑ mở nó ở mục
   cuối. Trong menu, ↑ và ↓ đi vòng qua các mục, Home và End tới mục đầu và mục cuối, Esc đóng
   menu và đưa bàn phím về nút mở.
@@ -2226,9 +2227,10 @@ bạn đăng nhập vào máy chủ do họ chọn.
 
 ### Các thông báo
 
-Thông báo hiện ở trên cùng cửa sổ, hoặc trong hộp thoại đang dùng nếu nó nói về hộp thoại đó
-(nhập cue, xuất file, lưu template). Thông báo chỉ cho biết việc vừa xảy ra (đã nhập cue, cue
-bị bỏ, file bị bỏ qua) tự tắt sau 8 giây; thông báo lỗi ở lại tới khi bạn bấm **Đóng**.
+Thông báo hiện ở trên cùng cửa sổ, hoặc trong hộp thoại hay trang Cài đặt đang dùng nếu nó
+nói về việc đó (chẳng hạn nhập cue, xuất file hay sao lưu). Ở trên cùng cửa sổ, thông báo
+chỉ cho biết việc vừa xảy ra (đã nhập cue, cue bị bỏ, file bị bỏ qua) tự tắt sau 8 giây;
+thông báo lỗi ở lại tới khi bạn bấm **Đóng**.
 
 | Thông báo | Nghĩa là |
 |---|---|

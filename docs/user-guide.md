@@ -2140,10 +2140,11 @@ turn costs minutes and not the show.
 - **How many:** the newest 20 of each project name (1 to 200 in Settings). Older ones are
   deleted. Only files with that name and a date and time are ever deleted; other files in
   the folder are left alone. Backups of a project of another name are counted apart.
-- **Back Up Now** in Settings > Backup writes one at once, also with automatic backup off
-  or nothing changed, and says where it went or why it could not. It is off on the start
-  screen, where no project is open, and while a backup is being written. **Back up every (minutes)** and **Backups to keep for
-  each project** are off while **Back up automatically** is off.
+- **Back Up Now** in Settings > Backup writes one at once, also with automatic backup off or
+  nothing changed, and says where it went or why it could not. It is off on the start
+  screen, where no project is open, and while the backup it started is being written. **Back
+  up every (minutes)** and **Backups to keep for each project** are off while **Back up
+  automatically** is off.
 - **If a backup cannot be written** (the folder is full, read-only or gone), a message at the top says so once. It is shown again only
   after a backup has worked in between.
 - **Restoring:** choose **Open…** and pick the backup file. It opens as a copy that was not
@@ -2282,9 +2283,9 @@ Things to know:
 - In the cue list the plain arrows, Home, End, Enter and F2 move between cells and edit them
   (see [Using the cue list from the keyboard](#the-cue-list)).
 - On a slider (the **OUT** volume, the LTC level, the volume of Media 2 or Media 3, *Volume
-  of the main file*), the plain arrows, Home, End, Page Up and Page Down move that control, not the
-  playhead; with Shift, Mod or Alt they stay shortcuts. The position slider is the exception:
-  its keys move the playhead.
+  of the main file*), the plain arrows, Home, End, Page Up and Page Down move that control,
+  not the playhead; with Shift, Mod or Alt they stay shortcuts. The position slider is the
+  exception: its keys move the playhead.
 - A menu (the **⋯** buttons, the wrench, the window button) opens with Enter, Space or ↓, and
   ↑ opens it on the last item. Inside it, ↑ and ↓ go round the items, Home and End go to the
   first and last, and Escape closes it and puts the keyboard back on its button.
@@ -2354,10 +2355,10 @@ from making your computer log in to a server of their choosing.
 
 ### Messages
 
-Messages appear at the top of the window, or in the dialog you are using when they concern
-it (importing cues, exporting a file, saving a template). One that only reports what happened (cues
-imported, cues left out, files skipped) goes away after 8 seconds; an error stays until
-you click **Dismiss**.
+Messages appear at the top of the window, or in the dialog or Settings page you are using
+when they concern it (for example importing cues, exporting a file or backing up). At the
+top of the window, one that only reports what happened (cues imported, cues left out, files
+skipped) goes away after 8 seconds; an error stays until you click **Dismiss**.
 
 | Message | What it means |
 |---|---|
