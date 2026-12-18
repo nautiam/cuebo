@@ -1183,14 +1183,14 @@ const STANDS: Duration = Duration::from_millis(35);
 fn stream_invalidated_while_playing_never_stands() {
     for delay in [0, 100] {
         on_time(|fake| {
+            // The fake's own stamps, a block early and with no latency, put the return a block late.
+            fake.like_a_device.store(true, Ordering::SeqCst);
             let rates = Arc::default();
             let engine = playing_long_after(fake, &rates, Duration::from_millis(delay));
             sleep(Duration::from_millis(500));
             invalidate(fake);
             let longest = plays_on_standing(&engine, Duration::from_millis(2_000));
-            // Known gap, task 17: it stands while the stream opens again, 31-33 ms here.
-            let stands = Duration::from_millis(60);
-            assert!(longest < stands, "D {delay} ms: stood {longest:?}");
+            assert!(longest < STANDS, "D {delay} ms: stood {longest:?}");
         });
     }
 }
