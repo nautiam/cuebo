@@ -161,6 +161,24 @@ test("F and a double click toggle full screen, Esc leaves it", async () => {
   expect(shell.source.setFullscreen).toHaveBeenCalledTimes(4);
 });
 
+test("F is the key where F sits on a layout of another script, and the printed F on a Latin one", async () => {
+  const shell = fakeSource();
+  render(<VideoWindow source={shell.source} />);
+  await screen.findByTestId("video-view");
+  const press = (init: KeyboardEventInit) =>
+    act(async () => window.dispatchEvent(new KeyboardEvent("keydown", init)));
+  await press({ key: "а", code: "KeyF" });
+  expect(shell.source.setFullscreen).toHaveBeenCalledTimes(1);
+  // Dvorak: U sits where QWERTY has F, and F where it has Y.
+  await press({ key: "u", code: "KeyF" });
+  expect(shell.source.setFullscreen).toHaveBeenCalledTimes(1);
+  await press({ key: "f", code: "KeyY" });
+  expect(shell.source.setFullscreen).toHaveBeenCalledTimes(2);
+  await press({ key: "F", code: "KeyF", shiftKey: true });
+  await press({ key: "А", code: "KeyF", shiftKey: true });
+  expect(shell.source.setFullscreen).toHaveBeenCalledTimes(4);
+});
+
 test("when the system leaves full screen, the window knows it", async () => {
   const shell = fakeSource({ fullscreen: true });
   render(<VideoWindow source={shell.source} />);

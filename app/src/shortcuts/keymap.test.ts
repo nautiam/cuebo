@@ -316,4 +316,30 @@ test("in a text field a non-Latin letter types, and Ctrl with one follows the sa
   expect(keydown({ key: "١", code: "Digit1" }, false, field)).toBeNull();
   expect(keydown({ key: "ы", code: "KeyS", ctrlKey: true }, false, field)).toBe("save");
   expect(keydown({ key: "ф", code: "KeyA", ctrlKey: true }, false, field)).toBeNull();
+  expect(keydown({ key: "б", code: "Comma" }, false, field)).toBeNull();
+});
+
+test.each<[string, KeyboardEventInit, Action]>([
+  ["б", { key: "б", code: "Comma" }, "toTrackStart"],
+  ["ю", { key: "ю", code: "Period" }, "toTrackEnd"],
+  ["х", { key: "х", code: "BracketLeft" }, "setLoopStart"],
+  ["ъ", { key: "ъ", code: "BracketRight" }, "setLoopEnd"],
+  ["Shift+Б", { key: "Б", code: "Comma", shiftKey: true }, "previousTrack"],
+  ["Shift+Ю", { key: "Ю", code: "Period", shiftKey: true }, "nextTrack"],
+  ["Ctrl+б", { key: "б", code: "Comma", ctrlKey: true }, "openSettings"],
+  ["Ctrl+Shift+Б", { key: "Б", code: "Comma", ctrlKey: true, shiftKey: true }, "openAudioSettings"],
+])("a Russian letter on a punctuation key is the US character there: %s", (_, init, action) => {
+  expect(keydown(init, false)).toBe(action);
+});
+
+test("Cmd and a Russian letter on the comma key on a Mac is Cmd+comma", () => {
+  expect(keydown({ key: "б", code: "Comma", metaKey: true }, true)).toBe("openSettings");
+});
+
+test("a Latin layout keeps the characters printed on the keys, punctuation and its keys too", () => {
+  // AZERTY: the comma sits on M and the semicolon where QWERTY has the comma.
+  expect(keydown({ key: ",", code: "KeyM" }, false)).toBe("toTrackStart");
+  expect(keydown({ key: ";", code: "Comma" }, false)).toBeNull();
+  // German: ü sits where QWERTY has [.
+  expect(keydown({ key: "ü", code: "BracketLeft" }, false)).toBeNull();
 });

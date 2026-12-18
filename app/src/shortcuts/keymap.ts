@@ -76,7 +76,8 @@ export type DropAction =
 export const modPlus = (mac: boolean): string => (mac ? "Mod+Alt+" : "Mod+Shift+");
 
 // "Mod" is Cmd on macOS and Ctrl elsewhere. A "Ctrl" binding exists only off macOS.
-// Punctuation is written as the character typed, whatever Shift did to produce it.
+// Punctuation is written as the character typed, whatever Shift did to produce it (the US one
+// where a layout of another script types a letter on that key).
 export function defaultKeymap(mac: boolean): Record<Action, string[]> {
   const plus = modPlus(mac);
   return {
@@ -234,8 +235,26 @@ function placeName(event: KeyboardEvent): string {
 // Latin layouts keep the character printed on the key, and so do characters Latin shares with
 // other scripts: the Vietnamese tone marks, and ² or µ that AltGr types on Linux with no Ctrl.
 const NON_LATIN = /^(?![\p{scx=Latin}\p{scx=Common}\p{scx=Inherited}0-9])[\p{L}\p{N}\p{M}]$/u;
-const singleName = (event: KeyboardEvent) =>
-  NON_LATIN.test(event.key) ? placeName(event) : event.key.toUpperCase();
+// What a US keyboard types on each punctuation key, without and with Shift.
+const US_PUNCTUATION: Record<string, string> = {
+  Comma: ",<",
+  Period: ".>",
+  BracketLeft: "[{",
+  BracketRight: "]}",
+  Semicolon: ";:",
+  Quote: "'\"",
+  Slash: "/?",
+  Minus: "-_",
+  Equal: "=+",
+  Backquote: "`~",
+  Backslash: "\\|",
+};
+
+function singleName(event: KeyboardEvent): string {
+  if (!NON_LATIN.test(event.key)) return event.key.toUpperCase();
+  const punctuation = US_PUNCTUATION[event.code];
+  return punctuation ? punctuation.charAt(event.shiftKey ? 1 : 0) : placeName(event);
+}
 
 /** The combination an event stands for, as the keymap writes it. */
 export function comboOf(event: KeyboardEvent, isMac: boolean): string | null {

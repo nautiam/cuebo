@@ -453,4 +453,6 @@ test("a key pressed on a non-Latin layout is kept as the Latin letter where it s
   expect(captureKey(keydown("Д", { code: "KeyL", shift: true }))).toBe("Shift+L");
   expect(captureKey(keydown("л", { code: "KeyK", ctrl: true }), "toggleLineUp")).toBe("Mod+K");
   expect(captureKey(keydown("a", { code: "KeyQ" }))).toBe("A");
+  expect(captureKey(keydown("б", { code: "Comma" }))).toBe(",");
+  expect(captureKey(keydown("Б", { code: "Comma", shift: true }))).toBe("<");
 });
