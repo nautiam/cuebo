@@ -585,6 +585,8 @@ export interface EngineStatus {
   } | null;
   /** The track's problem, also while a device problem is `problem`. Absent from older engines. */
   mediaProblem?: EngineStatus["problem"];
+  /** The cache's problem, also while another one is `problem`. Absent from older engines. */
+  cacheProblem?: EngineStatus["problem"];
   mtc: OutputStatus;
   artnet: OutputStatus;
   /** false on Windows. */

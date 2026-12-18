@@ -1273,3 +1273,40 @@ fn a_build_taken_back_by_a_load_keeps_showing_its_progress() {
     let first_gone = told.iter().position(|&shown| !shown).unwrap();
     assert!(told[first_gone..].iter().all(|&shown| !shown), "{told:?}");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_cache_problem_is_told_beside_a_media_problem() {
+    use cuebo_engine::Problem;
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(cache.join("00000000000000aa.pcm"), [0u8; 100]).unwrap();
+    let mode = |mode| std::fs::set_permissions(&cache, std::fs::Permissions::from_mode(mode));
+    let (engine, _) = start(config(&cache));
+    mode(0o555).unwrap();
+    if std::fs::write(cache.join("x"), b"").is_ok() {
+        mode(0o755).unwrap();
+        eprintln!("skipped: run as root, the folder could not be locked");
+        return;
+    }
+    let cleared = engine.clear_cache();
+    mode(0o755).unwrap();
+    assert!(cleared.is_err());
+    wait_for("the cache problem told", || {
+        matches!(engine.status().problem, Some(Problem::Cache(_)))
+    });
+    engine.load(1, Some(spec("a", &dir.path().join("gone.wav"), 1.0)));
+    wait_for("the media problem first", || {
+        matches!(engine.status().problem, Some(Problem::Media(_)))
+    });
+    assert!(matches!(
+        engine.status().cache_problem,
+        Some(Problem::Cache(_))
+    ));
+    assert_eq!(engine.clear_cache().unwrap(), 100);
+    wait_for("the cache problem gone", || {
+        engine.status().cache_problem.is_none()
+    });
+}

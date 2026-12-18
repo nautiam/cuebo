@@ -449,6 +449,8 @@ pub struct StatusPayload {
     pub problem: Option<ProblemPayload>,
     /// The track's problem, also while a device problem is `problem`.
     pub media_problem: Option<ProblemPayload>,
+    /// The cache's problem, also while another one is `problem`.
+    pub cache_problem: Option<ProblemPayload>,
     pub mtc: OutputPayload,
     pub artnet: OutputPayload,
     pub virtual_midi: bool,
@@ -842,6 +844,7 @@ pub fn status_payload(status: &EngineStatus) -> StatusPayload {
         device: status.device.as_ref().map(device_payload),
         problem: status.problem.as_ref().map(problem_payload),
         media_problem: status.media_problem.as_ref().map(problem_payload),
+        cache_problem: status.cache_problem.as_ref().map(problem_payload),
         mtc: output_payload(&status.mtc),
         artnet: output_payload(&status.artnet),
         virtual_midi: status.virtual_midi,
@@ -1539,6 +1542,7 @@ fn stopped_status() -> &'static EngineStatus {
         device: None,
         problem: None,
         media_problem: None,
+        cache_problem: None,
         mtc: OutputState::Off,
         artnet: OutputState::Off,
         virtual_midi: false,
@@ -1970,6 +1974,7 @@ mod tests {
                 device: None,
                 problem: None,
                 media_problem: None,
+                cache_problem: None,
                 mtc: OutputState::Off,
                 artnet: OutputState::Off,
                 virtual_midi: true,
@@ -2755,6 +2760,7 @@ mod tests {
             device: None,
             problem: Some(Problem::NoDevice),
             media_problem: None,
+            cache_problem: None,
             mtc: OutputState::Off,
             artnet: OutputState::Failed("no route".into()),
             virtual_midi: true,
@@ -2821,6 +2827,7 @@ mod tests {
                 device: None,
                 problem: Some(problem),
                 media_problem: None,
+                cache_problem: None,
                 mtc: OutputState::Off,
                 artnet: OutputState::Off,
                 virtual_midi: false,
@@ -2862,6 +2869,20 @@ mod tests {
         status.media_problem = None;
         let value = serde_json::to_value(status_payload(&status)).unwrap();
         assert_eq!(value["mediaProblem"], json!(null));
+    }
+
+    #[test]
+    fn a_cache_problem_is_sent_beside_another_problem() {
+        let mut status = Fake::default().status();
+        status.problem = Some(Problem::Media(MediaProblem::plain("bad")));
+        status.cache_problem = Some(Problem::Cache("could not remove".into()));
+        let value = serde_json::to_value(status_payload(&status)).unwrap();
+        assert_eq!(value["problem"]["code"], json!("media"));
+        assert_eq!(value["cacheProblem"]["code"], json!("cache"));
+        assert_eq!(value["cacheProblem"]["message"], json!("could not remove"));
+        status.cache_problem = None;
+        let value = serde_json::to_value(status_payload(&status)).unwrap();
+        assert_eq!(value["cacheProblem"], json!(null));
     }
 
     #[test]

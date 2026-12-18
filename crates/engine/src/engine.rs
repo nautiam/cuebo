@@ -345,6 +345,8 @@ pub struct EngineStatus {
     pub problem: Option<Problem>,
     /// The track's own problem, also while a device problem is the one in `problem`.
     pub media_problem: Option<Problem>,
+    /// The cache's problem, also while another one is the one in `problem`.
+    pub cache_problem: Option<Problem>,
     pub mtc: OutputState,
     pub artnet: OutputState,
     pub virtual_midi: bool,
@@ -1285,6 +1287,7 @@ impl Public {
             device: None,
             problem: None,
             media_problem: None,
+            cache_problem: None,
             mtc: OutputState::Off,
             artnet: OutputState::Off,
             virtual_midi: cfg!(all(unix, feature = "audio")),
@@ -4072,11 +4075,12 @@ impl Control {
             Some(Output::Device(opened)) => Some(opened.info.clone()),
             _ => None,
         };
+        status.cache_problem = lock(&self.public.trouble).clone().map(Problem::Cache);
         status.problem = self
             .device_problem
             .clone()
             .or(self.media_problem.clone())
-            .or_else(|| lock(&self.public.trouble).clone().map(Problem::Cache));
+            .or(status.cache_problem.clone());
         status.media_problem = self.media_problem.clone();
         status.mtc = self.mtc_state.clone();
         status.artnet = self.artnet_state.clone();

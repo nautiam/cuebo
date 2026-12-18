@@ -648,6 +648,7 @@ export const MEMORY_STATUS: EngineStatus = {
   device: { name: "Speakers", channels: 2, sampleRate: 48000 },
   problem: null,
   mediaProblem: null,
+  cacheProblem: null,
   mtc: { state: "off", message: null },
   artnet: { state: "off", message: null },
   virtualMidi: true,
