@@ -1162,9 +1162,8 @@ fn a_chase_on_a_track_whose_music_failed_follows_without_playing() {
     follows_without_playing(&engine, &sender, START);
 }
 
-/// The largest step, in frames, between the places the transport is put at while it holds.
-/// The largest move between two reads, `None` when too few were on time: a read this thread
-/// woke late for spans several seeks, so it is left out.
+/// The largest step, in frames, between two reads, `None` when too few were on time: a read
+/// this thread woke late for spans several seeks, so it is left out.
 fn largest_hold_step(engine: &Engine) -> Option<f64> {
     wait_until("locked", 3.0, || locked(engine));
     sleep(Duration::from_millis(500));

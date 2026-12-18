@@ -647,6 +647,8 @@ mod tests {
             }
             eprintln!("run {run}: not slept as asked: {:?}", before.frames());
         }
+        // Linux sleeps as asked: there, no run in three is a fault, such as 37 sent early.
+        assert!(!cfg!(target_os = "linux"), "no run slept as asked");
         // Past libtest's capture, which shows only what failing tests print.
         let test = std::thread::current().name().unwrap_or("?").to_string();
         let _ = writeln!(
