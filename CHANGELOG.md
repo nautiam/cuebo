@@ -778,6 +778,12 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - When the next track has sound in Media 2 or Media 3 and is changed at the very moment the
   current track hands over to it, the music goes on. Before, all sound, the main music too,
   could stop while the bottom bar still said it was playing.
+- Chasing timecode on a track whose music cannot be played (a damaged file, no audio, a
+  sample rate Cuebo cannot use) no longer makes Cuebo seek and try to play every moment, nor
+  open the audio device again and again. The playhead and the timecode out (MTC, Art-Net,
+  LTC) still follow the timecode in, so a lighting desk fed through Cuebo runs on through
+  that song. A device plugged back in is opened, at most once a second, and once a good file
+  is loaded the chase plays at the right place within about a second.
 
 ### Security
 
