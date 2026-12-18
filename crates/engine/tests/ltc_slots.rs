@@ -1852,28 +1852,29 @@ fn a_lost_music_slot_plugged_in_while_playing_joins_and_plays_in_step() {
 
 #[test]
 fn a_lost_music_slot_keeps_the_shared_delay_through_the_next_stop() {
-    let fake = Fake::new();
-    set_latency(&fake, "music", 10);
-    set_latency(&fake, "ltc a", 25);
-    let engine = engine_with(&fake, vec![Some(music_slot("ltc a"))]);
-    wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
-    // Past the first window it measures in.
-    sleep(Duration::from_millis(1500));
-    let kept = output_delay_ms(&engine);
-    engine.play(2);
-    wait_until("play", || engine.state().status == Status::Playing);
-    sleep(Duration::from_secs(1));
-    fake.unplug("ltc a");
-    wait_until("lost", || slot_state(&engine, 0) == LtcSlotState::Lost);
-    sleep(Duration::from_millis(500));
-    assert_eq!(output_delay_ms(&engine), kept, "while playing");
-    // The app's Stop: a pause and a seek to the start, then time to plan again.
-    engine.pause(3);
-    engine.seek(4, 0);
-    wait_until("paused", || engine.state().status == Status::Paused);
-    sleep(Duration::from_millis(u64::from(kept) + 1500));
-    assert_eq!(slot_state(&engine, 0), LtcSlotState::Lost);
-    assert_eq!(output_delay_ms(&engine), kept, "at the stop");
+    on_time(|fake| {
+        set_latency(fake, "music", 10);
+        set_latency(fake, "ltc a", 25);
+        let engine = engine_with(fake, vec![Some(music_slot("ltc a"))]);
+        wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+        // Past the first window it measures in.
+        sleep(Duration::from_millis(1500));
+        let kept = output_delay_ms(&engine);
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
+        sleep(Duration::from_secs(1));
+        fake.unplug("ltc a");
+        wait_until("lost", || slot_state(&engine, 0) == LtcSlotState::Lost);
+        sleep(Duration::from_millis(500));
+        assert_eq!(output_delay_ms(&engine), kept, "while playing");
+        // The app's Stop: a pause and a seek to the start, then time to plan again.
+        engine.pause(3);
+        engine.seek(4, 0);
+        wait_until("paused", || engine.state().status == Status::Paused);
+        sleep(Duration::from_millis(u64::from(kept) + 1500));
+        assert_eq!(slot_state(&engine, 0), LtcSlotState::Lost);
+        assert_eq!(output_delay_ms(&engine), kept, "at the stop");
+    });
 }
 
 #[test]

@@ -647,7 +647,8 @@ test("a lost slot that plays music is named, with its music, in the bottom bar",
       { enabled: true, device: "Focusrite 2i2", music: true },
       { enabled: true, device: "MOTU M4", music: false },
     ],
-    { "Focusrite 2i2": ["left", "right"], "MOTU M4": ["ltc", "mute"] },
+    // Music routes saved but Play music off: the engine is sent its LTC channels only.
+    { "Focusrite 2i2": ["left", "right"], "MOTU M4": ["left", "ltc"] },
   );
   const notice = () => screen.getByTestId("ltc-slot-notice");
   act(() =>
