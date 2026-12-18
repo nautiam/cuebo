@@ -51,7 +51,8 @@ jobs:
             target: x86_64-apple-darwin
             artifact: cuebo-app-macos-x64
             rustflags: ""
-          - os: ubuntu-latest
+          # The oldest Ubuntu Cuebo supports: a binary needs at least the glibc it was built with.
+          - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             artifact: cuebo-app-linux-x64
             rustflags: ""

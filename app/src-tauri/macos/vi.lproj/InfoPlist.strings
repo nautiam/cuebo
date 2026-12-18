@@ -1,0 +1,3 @@
+"NSMicrophoneUsageDescription" = "Cuebo nghe ngõ vào âm thanh bạn chọn để đọc timecode LTC. Cuebo không ghi âm gì cả.";
+"NSLocalNetworkUsageDescription" = "Cuebo gửi timecode và thông điệp của cue (Art-Net, OSC) tới hệ thống đèn và điều khiển show trong mạng của bạn, và nhận timecode cùng lệnh từ đó.";
+"NSDocumentsFolderUsageDescription" = "Cuebo giữ các template loại cue trong Documents/Cuebo/Templates.";

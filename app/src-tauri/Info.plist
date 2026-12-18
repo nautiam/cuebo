@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Cuebo listens to the audio input you choose to read LTC timecode from it. It records nothing.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Cuebo sends timecode and cue messages (Art-Net, OSC) to lighting and show control on your network, and receives timecode and commands from it.</string>
+  <key>NSDocumentsFolderUsageDescription</key>
+  <string>Cuebo keeps your cue type templates in Documents/Cuebo/Templates.</string>
+</dict>
+</plist>
