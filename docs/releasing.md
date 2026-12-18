@@ -37,7 +37,8 @@ Use `0.1.0` and today's date below; change them for later releases.
    `cargo check --workspace` so that `Cargo.lock` follows, and commit it too.
 
 3. **Commit and merge into `main`.** Commit the changes on a branch, run the checks in
-   `CLAUDE.md`, and merge into `main`. Wait for CI on `main` to pass.
+   `CLAUDE.md`, check that `node scripts/third-party-notices.mjs --check` passes, and merge
+   into `main`. Wait for CI on `main` to pass.
 
 4. **Tag `main` and push the tag.**
 
