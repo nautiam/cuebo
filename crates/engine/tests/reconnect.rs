@@ -1880,16 +1880,18 @@ fn paused_while_it_stands(fake: &Arc<Fake>, engine: &Engine) {
             "went back: {at} after {last}"
         );
         last = at;
+        let state = engine.state();
+        // Read after the state: the loss is published before what it tells, so a device still
+        // there means the state was told while it stood.
+        if lost.is_none() && device(engine).is_none() {
+            lost = Some(Instant::now());
+        }
         if lost.is_none() && began.elapsed() > Duration::from_millis(150) {
-            let state = engine.state();
             assert_eq!(
                 (state.status, state.seq),
                 (Status::Paused, seq),
                 "told while it stands"
             );
-        }
-        if lost.is_none() && device(engine).is_none() {
-            lost = Some(Instant::now());
         }
         sleep(Duration::from_millis(5));
     }
