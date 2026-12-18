@@ -17,8 +17,8 @@ use cuebo_engine::StreamConfig;
 use cuebo_engine::{
     ArtnetConfig, ArtnetTarget, ChannelSource, DeviceInfo, EndAction, Engine, EngineStatus, Levels,
     Loader, LtcRenderer, LtcSlot, LtcSlotState, LtcSlotStatus, Media, MediaInfo, MidiSink,
-    MtcConfig, OpenDevice, OscDestination, OscEvent, OscSink, PacketSink, Problem, Status,
-    TrackSpec, TransportState, MAX_LTC_SLOTS,
+    MtcConfig, MusicSlotState, OpenDevice, OscDestination, OscEvent, OscSink, PacketSink, Problem,
+    Status, TrackSpec, TransportState, MAX_LTC_SLOTS,
 };
 use timecode::ltc::LtcDecoder;
 use timecode::{FrameRate, Timecode};
@@ -2710,4 +2710,53 @@ fn the_ltc_of_a_music_slot_goes_on_as_slot_1_comes_back_at_another_rate() {
             "the LTC of slot 2 went {steps:?}"
         );
     });
+}
+
+/// Slot 1 lost while playing, and found again: it calls back first a block, 218 ms, later.
+fn back_while_playing_when_slow_to_call_back(replugged: bool) {
+    let fake = Fake::new();
+    let engine =
+        Engine::start_with_devices(ramp(), fake.clone(), StreamConfig::in_memory_only(), |_| {});
+    engine.set_device(Some("music 44"));
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    sleep(Duration::from_millis(500));
+    fake.plugs["music 44"].block.store(9_600, Ordering::SeqCst);
+    if replugged {
+        fake.unplug("music 44");
+        wait_until("the silent clock", || engine.status().device.is_none());
+        sleep(Duration::from_millis(700));
+    }
+    let opens = fake.opens_of("music 44");
+    if replugged {
+        fake.plug_in("music 44");
+    } else {
+        let health = fake.plugs["music 44"]
+            .health
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap();
+        health.invalidate("the sample rate changed".into());
+        wait_until("the silent clock", || engine.status().device.is_none());
+    }
+    wait_until("slot 1 back", || engine.status().device.is_some());
+    assert_eq!(engine.state().status, Status::Playing);
+    assert_eq!(
+        fake.opens_of("music 44") - opens,
+        1,
+        "opened more than once"
+    );
+    assert_eq!(engine.status().music_slot.state, MusicSlotState::Running);
+}
+
+#[test]
+fn slot_1_slow_to_call_back_is_plugged_in_again_while_playing() {
+    back_while_playing_when_slow_to_call_back(true);
+}
+
+#[test]
+fn slot_1_slow_to_call_back_is_opened_again_while_playing() {
+    back_while_playing_when_slow_to_call_back(false);
 }

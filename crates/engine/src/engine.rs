@@ -414,10 +414,13 @@ const TAP_RETURNS: usize = 8;
 /// How long a pause before closing an output may take to be heard.
 const HALT_WAIT: Duration = Duration::from_millis(100);
 const HALT_STALL: Duration = Duration::from_millis(50);
-/// A device found while playing that has not called back by then is let go.
-const ATTACH_WAIT: Duration = Duration::from_millis(200);
 /// A device that has not asked for audio for this long is taken as gone.
 const DEVICE_SILENCE: Duration = Duration::from_secs(2);
+/// A device found while playing that has not called back by then is let go. Some take a few
+/// hundred ms to start, Bluetooth among them; the silent clock runs meanwhile.
+const ATTACH_WAIT: Duration = DEVICE_SILENCE;
+/// Calling back with no latency told by then, it comes in without one.
+const LATENCY_WAIT: Duration = Duration::from_millis(200);
 const MIN_LTC_DELAY_MS: i32 = -250;
 const MAX_LTC_DELAY_MS: i32 = 250;
 /// Over what a music slot needs, with one callback of slot 1 on top.
@@ -4066,9 +4069,10 @@ impl Control {
             return;
         };
         let health = incoming.device.health.clone();
-        let waited = incoming.since.elapsed() >= ATTACH_WAIT;
+        let since = incoming.since.elapsed();
+        let started = health.callbacks() > 0;
         let failed = health.lost().or_else(|| health.invalidated()).or_else(|| {
-            (waited && health.callbacks() == 0).then(|| "the device did not start".to_string())
+            (!started && since >= ATTACH_WAIT).then(|| "the device did not start".to_string())
         });
         if let Some(why) = failed {
             self.cancel_attach();
@@ -4083,7 +4087,7 @@ impl Control {
             return;
         }
         let latency = health.latency();
-        if latency.is_none() && !waited {
+        if latency.is_none() && !(started && since >= LATENCY_WAIT) {
             return;
         }
         let Some(Incoming {
