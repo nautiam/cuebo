@@ -30,6 +30,19 @@ The tolerances are the ones in the design (section 6 of the
   drop-frame).
 - Note the receivers' frame rate settings: they must match the track.
 
+## First install
+
+- [ ] **macOS on Apple silicon.** Install the `.dmg` on a Mac with an Apple chip and open
+  Cuebo for the first time.
+  Expected: macOS does not say *“Cuebo” is damaged*; only Gatekeeper's warning for an
+  unsigned app shows, and right-click (or Control-click) > **Open** opens it.
+- [ ] **Linux, Ubuntu 22.04 and Debian 12.** Install the `.deb` with
+  `sudo apt install ./<file>.deb` on each, and start Cuebo.
+  Expected: it installs, pulling in the ALSA library if it is missing, and starts.
+- [ ] **Windows, the `.exe`.** Run the `.exe` installer as a user without administrator
+  rights.
+  Expected: it installs without asking for administrator rights, and Cuebo starts.
+
 ## LTC
 
 - [ ] **LTC into a receiver.** In Settings > Audio Output, set one channel to **LTC** and
@@ -225,6 +238,14 @@ where they say so.
   Expected: the group goes from *Locking* to *Locked* within a second at 25 or 30 fps, a
   little longer at 29.97; the **IN** line of the clock shows the generator's timecode, and
   the second needle sits at the same place in the track.
+- [ ] **The microphone permission on macOS.** On a Mac that has never run Cuebo, choose an
+  LTC input device for the first time. Do it once with macOS in English and once in
+  Vietnamese.
+  Expected: macOS asks for the microphone with *Cuebo listens to the audio input you choose
+  to read LTC timecode from it. It records nothing.* in English, and *Cuebo nghe đầu vào âm
+  thanh bạn chọn để đọc timecode LTC. Cuebo không ghi âm gì cả.* in Vietnamese. After
+  **Allow**, LTC in works. After **Don't Allow**, turning Cuebo on again in System Settings >
+  Privacy & Security > Microphone makes it work again.
 - [ ] **MTC from a console or a DAW.** Send MIDI Timecode from a lighting console or a DAW
   to a MIDI port of the computer (or to `Cuebo In` on macOS and Linux, from a program on
   the same computer). Choose it as **MIDI Timecode** and play, then locate to another time.
