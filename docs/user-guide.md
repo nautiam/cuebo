@@ -226,13 +226,15 @@ with a button **Use this timecode…**. At a frame rate Cuebo does not offer it 
 counted from 1.) The line is not shown in Show Mode, or once the channel has been set aside.
 The same dialog opens from a track's **Read LTC…** button.
 
-The **Timecode in the file** dialog reads each file whole and has a row for each track:
+The **Timecode in the file** dialog reads each file and has a row for each track. It stops
+reading a file that has no LTC in its first 60 seconds:
 
 - the track's name, the channel, the timecode at the very first sample of the file, which
-  Cuebo suggests as the **Offset**, and the frame rate measured. If the LTC starts after some
-  silence, Cuebo counts back to the start of the file. A row is
-  ticked at first only when there is one channel with LTC, at a frame rate Cuebo offers, in
-  one steady run. A file with no LTC says *No LTC found* and cannot be ticked.
+  Cuebo suggests as the **Offset**, and the frame rate measured. If the LTC starts after
+  some silence within that first minute, Cuebo counts back to the start of the file; a file
+  whose LTC starts later than about 60 seconds in says *No LTC found*. A row is ticked at
+  first only when there is one channel with LTC, at a frame rate Cuebo offers, in one steady
+  run. A file with no LTC says *No LTC found* and cannot be ticked.
 - **Take the LTC channel out of the music and the waveform** is ticked, for every row. The
   channel is then no longer played, drawn, or written into an exported audio file. A file
   whose every channel is LTC has no music left, and the track plays silence of the same length.
@@ -296,10 +298,12 @@ playhead and the timecode still run, in silence, and the bottom bar says
 | **A–B loop** | `\` | Turns the loop on or off; see [A–B loop](#ab-loop). |
 | **Position** slider | | Drag to move through the track. Elapsed time is on its left, remaining time on its right. |
 
-Pressing Play at the end of a track starts it over. Selecting another track puts the
-playhead at that track's start; with **Go to the start when changing tracks** off in
-[Settings](#settings), it stays at the same time instead, on the nearest frame, or at the
-end of a shorter track.
+Pressing Play at the end of a track starts it over. Selecting another track while one plays
+stops playback: the new track is loaded stopped, and Play starts it. Only the change at the
+end of a track (see [When a track ends](#when-a-track-ends)) goes on playing. Selecting
+another track puts the playhead at that track's start; with
+**Go to the start when changing tracks** off in [Settings](#settings), it stays at the same
+time instead, on the nearest frame, or at the end of a shorter track.
 
 The **Timecode** clock shows the timecode at the playhead: the track's offset plus the
 time from the first sample, at the track's frame rate.
@@ -531,8 +535,9 @@ The line under each slot says what the slot is doing:
 A slot that is switched off shows no line apart from *No device* when it has none. Inside
 Cuebo a slot is *off*, *running*, *lost*, *failed* or *same as music*. The screen has its
 own line for *lost* (*Not connected…*) and for *failed* (*Could not open the device…*). In
-both, Cuebo looks again every second. The bottom bar says *LTC device disconnected* for both
-(below).
+both, Cuebo looks again every second. For both, the bottom bar says *LTC device
+disconnected* when the slot plays no music, and *Slot n device disconnected: its music and
+LTC stopped* when it does (below).
 
 What happens when the device of a slot goes away during a show is in
 [When an audio device goes away](#when-an-audio-device-goes-away).
@@ -620,16 +625,20 @@ takes the device back by itself as soon as it returns.
 - **Choosing another Output device while playing:** playback still stops, as before. Press
   Play to go on.
 - **Slot 2 or 3 lost:** the music of slot 1 goes on, and so do the other timecode outputs.
-  The lost slot stops at once: its LTC, and its music if **Play music** is on. The bottom bar
-  turns red, also in Show Mode, with *LTC device disconnected*, or with *Slot 2 device
-  disconnected: its music and LTC stopped* when the slot plays music. The line under the
-  slot says *Not connected*. The shared delay stays as it was, also over a stop, so that the
-  music of the slot comes in at once when it is back. When the same device is plugged in
-  again Cuebo opens it by itself, and the LTC goes on at the right frame for where the music
-  is, without pressing Play. While playing, its music comes in about a second later; if the
-  slot cannot keep up by then, it stays silent until the next stop. If it does not come back,
-  look at the cable and the line under the slot. To drop the delay it keeps, switch the slot
-  off or turn **Play music** off: the delay goes down at the next stop.
+  The lost slot stops at once: its LTC, and its music if **Play music** is on. The bottom
+  bar turns red, also in Show Mode, with *LTC device disconnected*, or with
+  *Slot 2 device disconnected: its music and LTC stopped* when the slot plays music. The
+  line under the slot says *Not connected · last seen with N channels* (*Not connected* when
+  Cuebo never learnt how many channels it had), or
+  *Could not open the device · Cuebo tries again every second* when the device is still
+  listed but will not open. The shared delay stays as it was, also over a stop, so that the
+  music of the slot does not wait for a stop when it is back. When the same device is
+  plugged in again Cuebo opens it by itself, and the LTC goes on at the right frame for
+  where the music is, without pressing Play. While playing, its music comes in about a
+  second later; if the slot cannot keep up by then, it stays silent until the next stop. If
+  it does not come back, look at the cable and the line under the slot. To drop the delay it
+  keeps, switch the slot off or turn **Play music** off: the delay goes down at the next
+  stop.
 - **The device of timecode in lost:** the LTC input comes back by itself too when its device
   is plugged in again, on the same channel (see
   [Following timecode from another machine](#following-timecode-from-another-machine)).
@@ -1037,8 +1046,14 @@ the incoming timecode belongs to another track, the group says *Incoming timecod
 to track …* and Cuebo waits.
 
 While Chase is on, the **Play** button and Space read **Stop chasing**. Pressing
-them takes Cuebo back to **Follow**, and **Mode** in the settings turns to **Follow** too;
-the music stops, and Play works as usual again after that. Choose **Chase** to chase again. The bottom bar says **Chasing** while it follows. A chase
+them takes Cuebo back to **Follow**, and **Mode** in the settings turns to **Follow** too.
+Pause and any move of the playhead do the same: a click on the timeline, the keys that move
+the playhead, go to start or end, a jump to a cue, or the OSC commands
+`/cuebo/transport/goto`, `/cuebo/cue/goto` and `/cuebo/transport/stop`; such a move only
+stops the chase and does not move the playhead. Stopping a chase leaves the transport as it
+was: if the music was playing it plays on, from Cuebo's own clock. The next press of Play
+or Pause works as usual, so press it once more to stop the music. Choose **Chase** to chase
+again. The bottom bar says **Chasing** while it follows. A chase
 turns the [A–B loop](#ab-loop) off, and it stays off afterwards.
 
 The timecode Cuebo sends out (LTC, MTC, Art-Net) goes on being made from Cuebo's own
@@ -1596,7 +1611,9 @@ in the desktop app, not in a plain browser.
 - Nothing in the video window changes the project. It has no right-click menu and cannot be
   reloaded. Its only control is full screen, which Show Mode leaves alone, as it does the
   button and the menu that open and close the window.
-- Quitting Cuebo closes it. Closing the main window while playing asks first, as before.
+- Quitting Cuebo closes it. Closing the main window asks *Quit while playing?* first
+  only when Show Mode is on and the music is playing; otherwise it asks only about unsaved
+  changes.
 
 ### Measuring how far the video is from the music
 
@@ -1886,15 +1903,14 @@ more columns in the cue list:
   Shift for ten frames. **Ctrl+Shift+← and →** (Cmd+Option on a Mac) move them five seconds.
 - **L** and **F** open the label or the fade of the cue: the selected one when exactly one
   is selected, otherwise the one at or before the playhead.
-- **Mod+X, Mod+C and Mod+V** cut, copy and paste the selected cues; the Edit menu does the
-  same. Pasted cues go on the selected track with the first cue on the playhead, and are
-  selected. A cue is left out, and Cuebo says how many were, when it would land past the
-  end of the track, on a cue of its type at the same frame, or in a type that is locked,
+- **Mod+X, Mod+C and Mod+V** cut, copy and paste the selected cues; on macOS, the Edit menu
+  does the same. Pasted cues go on the selected track with the first cue on the playhead,
+  and are selected. A cue is left out, and Cuebo says how many were, when it would land past
+  the end of the track, on a cue of its type at the same frame, or in a type that is locked,
   hidden on the selected track, or left out of solo. A type the project does not have yet is
   added, except in solo. Cut takes only the cues it removes, so locked cues stay put and are
-  not copied.
-  Copied cues also go on the clipboard as text, one cue a line, with tabs between
-  Track, Time, Cue, Type, Label, Fade and Note, ready for a spreadsheet.
+  not copied. Copied cues also go on the clipboard as text, one cue a line, with tabs
+  between Track, Time, Cue, Type, Label, Fade and Note, ready for a spreadsheet.
 - **Mod+G** opens *Go to Cue*: type a cue number and press Enter to move the playhead to
   that cue on the selected track.
 
@@ -2117,7 +2133,10 @@ turn costs minutes and not the show.
 - **Restoring:** choose **Open…** and pick the backup file. It opens as a copy that was not
   saved, titled with the project's name and a dot, and is not added to the recent list.
   **Save** asks where to save it, suggesting `<project>.cuebo`, so a backup is never
-  written over by saving.
+  written over by saving. This works only for a file in the backup folder in use now. A
+  backup copied or moved elsewhere, or one left in the old folder after **Change Folder…**
+  or **Use Default Folder**, opens as an ordinary project: it keeps its place, goes on the
+  recent list, and **Save** writes over it.
 
 ## Undo and redo
 

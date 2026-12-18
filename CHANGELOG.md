@@ -390,8 +390,9 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   few frames (10 at first, 0 to 250 in the settings) and then stops where it got to. A source
   that stops on purpose (a MIDI Timecode full-frame message, or timecode that stands still for
   2 frames) stops Cuebo at once.
-- Play, Pause or a seek while Chase is on takes Cuebo back to Follow, in the settings too, and
-  stops the music; Play then works as usual. Show Mode locks the source and the mode, but **Stop chasing** still
+- Play, Pause or a seek while Chase is on takes Cuebo back to Follow, in the settings too,
+  and leaves the transport as it was: playing music plays on from Cuebo's own clock, and
+  the next Play or Pause works as usual. Show Mode locks the source and the mode, but **Stop chasing** still
   works.
 - The group in the settings says what is wrong: *Incoming rate (25) differs from this track
   (30)* when the frame rates differ (Cuebo does not change the track's rate), *Incoming
