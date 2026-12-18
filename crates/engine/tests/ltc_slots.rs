@@ -1681,28 +1681,30 @@ fn the_delay_stays_when_the_last_music_slot_goes_while_playing() {
 
 #[test]
 fn a_new_music_device_keeps_the_output_delay() {
-    let fake = Fake::new();
-    set_latency(&fake, "music", 10);
-    set_latency(&fake, "music 44", 10);
-    set_latency(&fake, "ltc a", 25);
-    let engine = engine_with(&fake, vec![Some(music_slot("ltc a"))]);
-    wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
-    sleep(Duration::from_millis(1500));
-    let delay = output_delay_ms(&engine);
-    engine.play(2);
-    wait_until("play", || engine.state().status == Status::Playing);
-    sleep(Duration::from_millis(500));
-    engine.set_device(Some("music 44"));
-    assert!(
-        output_delay_ms(&engine).abs_diff(delay) <= 1,
-        "{delay} ms then {} ms",
-        output_delay_ms(&engine)
-    );
-    engine.play(3);
-    wait_until("play", || engine.state().status == Status::Playing);
-    sleep(Duration::from_secs(1));
-    assert!(!behind(&engine, 0));
-    assert_locked(&fake, "music 44", "ltc a");
+    // A slot that falls behind while the fake is late raises the delay.
+    on_time(|fake| {
+        set_latency(fake, "music", 10);
+        set_latency(fake, "music 44", 10);
+        set_latency(fake, "ltc a", 25);
+        let engine = engine_with(fake, vec![Some(music_slot("ltc a"))]);
+        wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+        sleep(Duration::from_millis(1500));
+        let delay = output_delay_ms(&engine);
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
+        sleep(Duration::from_millis(500));
+        engine.set_device(Some("music 44"));
+        assert!(
+            output_delay_ms(&engine).abs_diff(delay) <= 1,
+            "{delay} ms then {} ms",
+            output_delay_ms(&engine)
+        );
+        engine.play(3);
+        wait_until("play", || engine.state().status == Status::Playing);
+        sleep(Duration::from_secs(1));
+        assert!(!behind(&engine, 0));
+        assert_locked(fake, "music 44", "ltc a");
+    });
 }
 
 #[test]
