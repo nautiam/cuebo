@@ -2601,6 +2601,8 @@ struct Control {
     unheard: Option<Unheard>,
     /// Commands sent when `unheard` last took in what was sent: past them it says nothing.
     line_sent: u64,
+    /// `unheard` is told as it is, as turned by what was sent since the install.
+    line_told: bool,
     /// Commands sent up to the last that moves the transport.
     transport_sent: u64,
     /// When the position last reported reaches the ear, while playing.
@@ -2737,6 +2739,7 @@ impl Control {
             attach_floor: None,
             unheard: None,
             line_sent: 0,
+            line_told: false,
             transport_sent: 0,
             reported_heard: None,
             sent_seq: 0,
@@ -4323,7 +4326,11 @@ impl Control {
         let applied = self.link.shared.read();
         // A load the core never applied starts from its own place, not the old track's.
         if applied.loads != self.current || self.stood_on_line(&applied) {
-            return self.unheard_at(Instant::now());
+            // Opened while stopped there is no line: the core was sent to the last seek.
+            let sought = self.seek.filter(|(loads, ..)| *loads == self.current);
+            return self
+                .unheard_at(Instant::now())
+                .or(sought.map(|(_, _, track)| track));
         }
         let view = self.view_of(applied.loads)?;
         Some(self.to_track(Some(&view), applied.loads, applied.snapshot.position))
@@ -4391,6 +4398,7 @@ impl Control {
         let pending = self.clock_after.take();
         self.run_until = None;
         self.unheard = None;
+        self.line_told = false;
         self.output = output;
         let old = std::mem::replace(&mut self.link, link);
         self.clock_after = Some(pending.unwrap_or_else(|| old.shared.map.clone()));
@@ -6398,6 +6406,9 @@ impl Control {
             self.send_state(state, false);
             self.told_records = change.records;
         }
+        if self.tell_turned_line() {
+            return;
+        }
         if let Some(position) = self.run_on_heard(Instant::now()) {
             if self.tell_run_on(position) {
                 return;
@@ -6505,6 +6516,44 @@ impl Control {
         self.send_state(state.clone(), true);
         *lock(&self.public.state) = state;
         self.state_commands = applied.commands;
+    }
+
+    /// A Pause or Play the new core has not taken its install for yet is told on the line it
+    /// turned: a core that stands from its start never says so itself.
+    fn tell_turned_line(&mut self) -> bool {
+        let applied = self.link.shared.read();
+        let turned = applied.commands < self.settled_at && self.transport_sent > self.settled_at;
+        let line = self.unheard.filter(|line| line.loads == self.current);
+        let (Some(line), true) = (line, turned) else {
+            return false;
+        };
+        let mut state = lock(&self.public.state).clone();
+        let id = self.view.as_ref().map(|view| view.id.clone());
+        // Played again once told paused; a line still running is told as before.
+        let ours = self.line_told || state.status == Status::Paused;
+        if state.track_id != id || (line.moving && !ours) {
+            return false;
+        }
+        let Some(position) = self.unheard_at(Instant::now()) else {
+            return false;
+        };
+        state.seq = state.seq.max(self.sent_seq);
+        state.position_samples = position;
+        if line.moving {
+            state.status = Status::Playing;
+            // Up to where the Play turned it, the line stands: it is heard from then on.
+            let heard = Instant::now().max(line.at);
+            let nanos = heard.duration_since(self.epoch).as_nanos() as f64;
+            state.heard_at_unix_ms = unix_ms_at(nanos, self.epoch.elapsed(), SystemTime::now());
+            self.reported_heard = Some(heard);
+        } else {
+            state.status = Status::Paused;
+            state.heard_at_unix_ms = None;
+        }
+        self.line_told = true;
+        self.send_state(state.clone(), true);
+        *lock(&self.public.state) = state;
+        true
     }
 
     /// The playhead told on the line heard, never back from what was told; false when what
