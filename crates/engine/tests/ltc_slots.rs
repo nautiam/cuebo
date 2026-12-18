@@ -656,6 +656,19 @@ fn a_device_that_will_not_open_is_failed_and_tried_again() {
 }
 
 #[test]
+fn a_music_slot_invalidated_and_not_opened_again_hands_its_tap_back() {
+    let fake = Fake::new();
+    let engine = with_music(&fake);
+    assert_taps(&engine, 1, "slot 2's tap");
+    let plug = &fake.plugs["ltc a"];
+    plug.broken.store(true, Ordering::SeqCst);
+    let health = plug.health.lock().unwrap().clone().unwrap();
+    health.invalidate("the sample rate changed".into());
+    wait_until("failed", || slot_state(&engine, 0) == LtcSlotState::Failed);
+    assert_taps(&engine, 0, "no tap once slot 2 is closed");
+}
+
+#[test]
 fn the_device_of_a_slot_can_become_the_music_device() {
     let fake = Fake::new();
     let engine = playing(&fake);
