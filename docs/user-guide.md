@@ -404,7 +404,10 @@ Ctrl+Shift+, (Cmd+Shift+, on a Mac) opens Settings on this section.
 - The line under it says which device is in use: *In use: name, N channels, rate Hz*, or
   why there is none: *Not connected · waiting for name*, *Could not open the device · Cuebo
   tries again every second*, or *No audio device · Cuebo opens one when it is plugged in*.
-  Pointing at it gives the reason.
+  Pointing at it gives the reason. While a device that came back during playback is being
+  opened, it says *Connecting · name*: some devices, Bluetooth among others, take a few
+  hundred ms to start. Cuebo waits up to 2 seconds, then lets it go and tries again. Nothing
+  to do; if it keeps coming back, look at the device or its cable.
 - **Channels:** one row per channel of the device in use, **Channel 1**, **Channel 2** and
   so on, each set to one of **Mute**, **Track Audio Left**, **Track Audio Right**,
   **Track Audio Mono** or **LTC**. The rows are there only while a device is in use, and
