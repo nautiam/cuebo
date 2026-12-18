@@ -72,8 +72,9 @@ the LTC decodes back without a wrong frame.
 
 The first public release comes after this. What is left to do by hand before it is in
 [`releasing.md`](releasing.md), under *Before the first public release*: the trademark
-search for the name, the `tc-probe` runs, and trying every installer on a real machine
-with the [hardware checklist](hardware-checklist.md).
+search for the name, and trying every installer on a real machine with the
+[hardware checklist](hardware-checklist.md). The `tc-probe` runs come after 0.1.0, under
+*After 0.1.0*.
 
 ## Phase 2: export to lighting consoles
 
