@@ -6311,6 +6311,14 @@ impl Control {
         if state.status != Status::Playing || state.track_id != id {
             return false;
         }
+        // What the new core told since, a Pause say, is told as it is, not played over.
+        let newer = self
+            .reported
+            .as_ref()
+            .is_some_and(|last| last.seq != state.seq || last.status != Status::Playing);
+        if newer {
+            return false;
+        }
         // A line a little behind what the old core told stands; far behind, it went round.
         let back = state.position_samples - position;
         let round = state

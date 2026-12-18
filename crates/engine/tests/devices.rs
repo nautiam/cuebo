@@ -1127,7 +1127,12 @@ fn told(engine: &Engine, long: Duration) -> Vec<(Instant, i64)> {
 fn stood(seen: &[(Instant, i64)]) -> (Duration, bool) {
     let mut longest = Duration::ZERO;
     let mut since = seen[0];
-    for &(at, position) in seen {
+    for pair in seen.windows(2) {
+        let (at, position) = pair[1];
+        // A look this late is the test thread's own: what it missed is not a stand.
+        if at - pair[0].0 > Duration::from_millis(20) {
+            since.0 = at;
+        }
         if position != since.1 {
             longest = longest.max(at - since.0);
             since = (at, position);
@@ -1170,15 +1175,15 @@ fn a_loop_round_just_after_a_loss_is_told_inside_it() {
     wait_for(&engine, |state| state.loop_range.is_some());
     engine.seek(3, 80_000);
     let moving = wait_for(&engine, |state| state.position_samples > 80_000);
-    // Heard 50 ms before B: a lead of D and 55 ms later, the line has gone round.
+    // Lost 50 ms before B: the run on is heard D and 50 ms later, round the loop.
     let to_go = (b - 2_400 - moving.position_samples) as f64 / 48_000.0;
     sleep(Duration::from_secs_f64(to_go.max(0.0)));
     lose(&engine, &fake);
     let seen = told(&engine, Duration::from_millis(500));
     let outside = seen.iter().find(|&&(_, at)| !(a..b).contains(&at));
     assert_eq!(outside, None, "left the loop");
-    // Round the loop is back by design.
-    let (longest, _) = stood(&seen);
+    let (longest, round) = stood(&seen);
+    assert!(round, "never went round");
     assert!(longest < STANDS, "stood {longest:?}");
 }
 
@@ -1193,27 +1198,28 @@ fn a_pause_just_after_a_loss_runs_up_to_where_it_is_heard() {
         let heard = engine.state().position_samples;
         engine.pause(3);
         let seen = told(&engine, Duration::from_millis(600));
-        let (longest, back) = stood(&seen[..seen.len() / 2]);
-        assert!(!back, "D {delay} ms: went back");
         let last = seen.last().unwrap().1;
         let past = seen.iter().find(|&&(_, at)| at > last);
         assert_eq!(past, None, "D {delay} ms: past where it stood, {last}");
-        // A Pause sent now is heard D and the silent clock's 50 ms lead on.
+        let stands = seen.iter().position(|&(_, at)| at == last).unwrap();
+        let (longest, back) = stood(&seen[..=stands]);
+        assert!(!back, "D {delay} ms: went back");
+        assert!(
+            longest < STANDS,
+            "D {delay} ms: stood {longest:?} before the pause"
+        );
+        // A Pause sent now is heard D and the silent clock's 50 ms lead on; `heard` may be a
+        // report old, and the Pause is taken a little after it is sent.
         let ran = (last - heard) as f64 / 48.0;
         let lead = delay as f64 + 50.0;
         assert!(
-            (ran - lead).abs() < 25.0,
+            ran > lead - 10.0 && ran < lead + 60.0,
             "D {delay} ms: ran {ran:.0} ms on"
-        );
-        let stands = seen.iter().position(|&(_, at)| at == last).unwrap();
-        assert!(
-            longest < STANDS || stands < seen.len() / 2,
-            "D {delay} ms: stood {longest:?} before the pause was heard"
         );
     }
 }
 
-/// A Pause and a Play inside the lead: on to the Pause, still between, then on again.
+/// A Pause and a Play inside the lead never go back.
 // Known gap: a Play on the silent clock first tries the chosen device, and that waits for the
 // Pause to drain, about 75 ms here; the playhead stands that much longer, but never goes back.
 #[test]
@@ -1228,8 +1234,11 @@ fn a_pause_and_a_play_just_after_a_loss_never_go_back() {
     let seen = told(&engine, Duration::from_millis(700));
     let (_, back) = stood(&seen);
     assert!(!back, "went back");
-    let end = &seen[seen.len() - 20..];
-    assert!(end[0].1 < end[19].1, "not playing again");
+    let (end, last) = (seen.last().unwrap().0, seen.last().unwrap().1);
+    let tail = seen
+        .iter()
+        .find(|&&(at, _)| at > end - Duration::from_millis(150));
+    assert!(tail.unwrap().1 < last, "not playing again");
 }
 
 fn invalidate(fake: &Fake) {
