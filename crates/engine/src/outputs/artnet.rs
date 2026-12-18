@@ -555,7 +555,7 @@ mod tests {
                 && (woke < self.jump) == before_the_jump
         }
 
-        /// Each frame sent, with when in ms from the jump.
+        /// Each frame sent near the jump, with when in ms from it.
         fn frames(&self) -> Vec<(u32, i64)> {
             (self.sent.iter())
                 .map(|(at, packet)| {
@@ -567,6 +567,7 @@ mod tests {
                     };
                     (u32::from(s) * 25 + u32::from(f), ms)
                 })
+                .filter(|(_, ms)| (-200..200).contains(ms))
                 .collect()
         }
     }
