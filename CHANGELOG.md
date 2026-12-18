@@ -59,13 +59,13 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   that will not open is tried once a second. **System default** as the input is not looked
   for.
 - With **System default**, a change of the system's default device (headphones, an HDMI
-  screen), or a new sample rate on the device in use, opens the device again at once;
-  playback pauses there.
+  screen), or a new sample rate on the device in use, opens the device again at once; while
+  playing, the playhead runs on and the music comes back on the device opened.
 - Started with the saved device not plugged in, slot 1 says it is not connected, Play runs
-  by the silent clock, and the device is opened when it is plugged in, once the transport
-  stops. Started with no device at all on **System default**, slot 1 says *No audio device ·
-  Cuebo opens one when it is plugged in*. A lost device never changes the settings, and
-  there is no message when it is back.
+  by the silent clock, and the device is opened as soon as it is plugged in, also while
+  playing, with the music coming in where the playhead is. Started with no device at all on
+  **System default**, slot 1 says *No audio device · Cuebo opens one when it is plugged in*.
+  A lost device never changes the settings, and there is no message when it is back.
 - Each time a slot's device goes, will not open or is back, Cuebo writes one line to its
   standard error, such as `Cuebo: audio device X is not connected`, `… would not open`,
   `… is back` or `Cuebo: there is no audio output device`, with `(LTC slot N)` for slots 2
