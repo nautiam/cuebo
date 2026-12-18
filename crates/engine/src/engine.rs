@@ -2638,6 +2638,8 @@ struct Control {
     spare: Option<Cached>,
     /// What the user asked for with `set_device`; `Some(None)` is the default device.
     chosen: Option<Option<String>>,
+    /// Slot 1 has run on `chosen` since it was chosen.
+    chosen_ran: bool,
     /// Routing belongs to the device it was set for (`None`: the silent clock).
     routes: Option<(Option<String>, [ChannelSource; MAX_CHANNELS])>,
     gains: Option<(f32, f32)>,
@@ -2762,6 +2764,7 @@ impl Control {
             spare_aux: Vec::new(),
             spare: None,
             chosen: None,
+            chosen_ran: false,
             routes: None,
             gains: None,
             return_to_start: false,
@@ -2915,6 +2918,7 @@ impl Control {
             }
             Message::SetDevice(name, done) => {
                 self.chosen = Some(name.clone());
+                self.chosen_ran = false;
                 self.music_slot.wanted = name.clone();
                 self.reopen(Some(name));
                 let _ = done.send(());
@@ -3318,7 +3322,11 @@ impl Control {
             self.ltc_slots[index].state = LtcSlotState::Failed;
             return;
         }
-        if music.as_ref() == Some(&wanted.device) {
+        // Slot 1 lost the device it was set to and waits for it: held by a slot, it never comes
+        // back. One that never opened for slot 1 is the slot's.
+        let waited = self.chosen_ran
+            && self.chosen.as_ref().and_then(Option::as_ref) == Some(&wanted.device);
+        if music.as_ref() == Some(&wanted.device) || waited {
             self.close_ltc(index);
             let slot = &mut self.ltc_slots[index];
             slot.state = LtcSlotState::SameAsMusic;
@@ -4257,6 +4265,7 @@ impl Control {
     ) {
         self.close_output();
         self.device_problem = None;
+        self.chosen_ran = true;
         self.music_slot.state = MusicSlotState::Running;
         self.music_slot.last_channels = Some(device.info.channels);
         self.install(Some(Output::Device(device)), link, rate, kept, runs);
@@ -5665,7 +5674,8 @@ impl Control {
             };
             let (live, reading) = match (&slot.state, &slot.out) {
                 (LtcSlotState::Running, Some(out)) => (true, Reading::Own(out.meter.clone())),
-                (LtcSlotState::SameAsMusic, _) => (music_live, Reading::Music),
+                // Waiting with slot 1 for its device, it shows nothing of the silent clock.
+                (LtcSlotState::SameAsMusic, _) if music_live => (true, Reading::Music),
                 _ => {
                     let channels = slot.last_channels.map_or(wanted.routes.len(), usize::from);
                     (false, Reading::Closed(channels))

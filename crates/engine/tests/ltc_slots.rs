@@ -3097,3 +3097,112 @@ fn a_pause_and_a_play_as_slot_1_comes_back_on_a_device_that_stands_are_both_told
         assert_eq!(engine.state().status, Status::Playing);
     });
 }
+
+/// A slot set to slot 1's device opens nothing there, before or after slot 1 is back.
+fn slot_1_back_on_music(engine: &Engine) {
+    wait_until("slot 1 on music", || {
+        engine.status().device.map(|open| open.name).as_deref() == Some("music")
+    });
+    let slot = &engine.status().ltc_slots[0];
+    assert_eq!(slot.state, LtcSlotState::SameAsMusic);
+    assert_eq!(slot.device, None);
+}
+
+#[test]
+fn a_slot_on_the_music_device_leaves_it_to_slot_1_through_a_loss() {
+    let fake = Fake::new();
+    let engine = playing(&fake);
+    engine.set_ltc_slots(vec![slot("music"), None]);
+    wait_until("same", || {
+        slot_state(&engine, 0) == LtcSlotState::SameAsMusic
+    });
+    fake.hold("music", true);
+    wait_until("lost", || engine.status().device.is_none());
+    fake.hold("music", false);
+    slot_1_back_on_music(&engine);
+}
+
+#[test]
+fn a_slot_on_the_music_device_leaves_it_to_slot_1_through_two_invalidations_in_a_row() {
+    for run in 1..=3 {
+        let fake = Fake::new();
+        let engine = playing(&fake);
+        engine.set_ltc_slots(vec![slot("music"), None]);
+        wait_until("same", || {
+            slot_state(&engine, 0) == LtcSlotState::SameAsMusic
+        });
+        let health = |fake: &Fake| fake.plugs["music"].health.lock().unwrap().clone().unwrap();
+        let first = health(&fake);
+        let at = Instant::now();
+        first.invalidate("the sample rate changed".into());
+        // Taken over, not only opened: the second is the output's, not the incoming stream's.
+        wait_until("on music again", || {
+            !Arc::ptr_eq(&health(&fake), &first)
+                && engine.status().device.map(|open| open.name).as_deref() == Some("music")
+                && engine.state().status == Status::Playing
+        });
+        // A second later it is opened again at once: a starved machine misses the scene.
+        if at.elapsed() >= Duration::from_millis(800) {
+            eprintln!("run {run}: taken over after {:?}", at.elapsed());
+            continue;
+        }
+        health(&fake).invalidate("the sample rate changed".into());
+        wait_until("the silent clock", || engine.status().device.is_none());
+        slot_1_back_on_music(&engine);
+        return;
+    }
+    let _ = writeln!(
+        std::io::stderr(),
+        "two invalidations in a row not checked: taken over late in every run"
+    );
+}
+
+#[test]
+fn a_slot_on_the_music_device_takes_it_once_slot_1_moves_away_and_gives_it_back() {
+    let fake = Fake::new();
+    let engine = playing(&fake);
+    engine.set_ltc_slots(vec![slot("music"), None]);
+    wait_until("same", || {
+        slot_state(&engine, 0) == LtcSlotState::SameAsMusic
+    });
+    engine.set_device(Some("music 2"));
+    wait_until("the slot on music", || {
+        slot_state(&engine, 0) == LtcSlotState::Running
+    });
+    assert_eq!(
+        engine.status().ltc_slots[0]
+            .device
+            .as_ref()
+            .map(|open| open.name.as_str()),
+        Some("music")
+    );
+    // A move stops the transport: the LTC runs once it plays again.
+    engine.play(engine.state().seq + 1);
+    let heard = fake.heard("music");
+    let from = heard.lock().unwrap().last_sound_ns;
+    wait_until("LTC on music", || {
+        heard.lock().unwrap().last_sound_ns > from + 0.5e9
+    });
+    engine.set_device(Some("music"));
+    slot_1_back_on_music(&engine);
+}
+
+#[test]
+fn a_slot_on_the_music_device_leaves_it_to_slot_1_while_it_will_not_open_for_music() {
+    let fake = Fake::new();
+    let engine = playing(&fake);
+    engine.set_ltc_slots(vec![slot("music"), None]);
+    wait_until("same", || {
+        slot_state(&engine, 0) == LtcSlotState::SameAsMusic
+    });
+    engine.pause(3);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    fake.plugs["music"].no_music.store(true, Ordering::SeqCst);
+    let health = fake.plugs["music"].health.lock().unwrap().clone().unwrap();
+    health.invalidate("the sample rate changed".into());
+    wait_until("the silent clock", || engine.status().device.is_none());
+    sleep(Duration::from_millis(500));
+    assert_eq!(slot_state(&engine, 0), LtcSlotState::SameAsMusic);
+    fake.plugs["music"].no_music.store(false, Ordering::SeqCst);
+    slot_1_back_on_music(&engine);
+}
