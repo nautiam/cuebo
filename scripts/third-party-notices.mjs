@@ -132,10 +132,24 @@ function licenceIds(expression) {
 }
 
 function copyrightHolder({ name, authors, url }) {
-  const names = (authors ?? []).map((author) => author.replace(/\s*<[^>]*>/g, "").trim());
+  const names = (authors ?? []).map((author) =>
+    author.replace(/\s*<[^>]*>|\s*\([^)]*\)/g, "").trim(),
+  );
   if (names.some(Boolean)) return names.filter(Boolean).join(", ");
-  const owner = url?.match(/^(?:git\+)?https?:\/\/[^/]+\/([^/]+)\//)?.[1];
+  // Only a code host's first path part is an owner; crates.io/crates/x is not "crates".
+  const owner = url?.match(
+    /^(?:git\+)?https?:\/\/(?:www\.)?(?:github\.com|gitlab\.com|codeberg\.org|bitbucket\.org)\/([^/]+)\//,
+  )?.[1];
   return owner ?? `the ${name} authors`;
+}
+
+/** The licences of the expression a standard text is still needed for. */
+export function missingTemplates(licence, templates) {
+  const expression = normalizeExpression(licence) ?? "";
+  const ids = licenceIds(expression);
+  const missing = ids.filter((id) => !templates.has(id));
+  if (/\bAND\b/.test(expression)) return missing;
+  return missing.length === ids.length ? ids : [];
 }
 
 /** `templates`: SPDX id to text with a {copyright} line, as in scripts/licenses/. */
@@ -335,10 +349,16 @@ function main() {
   for (const pkg of packages) {
     if (pkg.texts.some((one) => normalizeText(one))) continue;
     pkg.texts = standardTexts(pkg, templates);
-    const how = pkg.texts.length > 0 ? "standard text used" : "no standard text either";
+    const missing = missingTemplates(pkg.licence, templates);
+    const how = missing.length === 0 ? "standard text used" : "no standard text either";
     console.error(
       `no licence file, ${how}: ${label(pkg)} (${pkg.kind}), ${pkg.licence}, ${pkg.url}`,
     );
+    if (missing.length > 0) {
+      problems.push(
+        `${label(pkg)} (${pkg.kind}): no licence file, no template for ${missing.join(", ")}`,
+      );
+    }
   }
   for (const problem of problems) console.error(`check the licence: ${problem}`);
   const text = render(packages);

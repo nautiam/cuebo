@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   incompatibility,
+  missingTemplates,
   normalizeExpression,
   normalizeText,
   render,
@@ -119,6 +120,16 @@ test("a package with no licence file gets the standard text of each licence it n
   assert.match(owner[0], /Copyright \(c\) someone\n/);
   const nobody = standardTexts({ name: "z", licence: "MIT", authors: [], url: null }, templates);
   assert.match(nobody[0], /Copyright \(c\) the z authors\n/);
+  const registry = standardTexts(
+    { name: "v", licence: "MIT", authors: [], url: "https://crates.io/crates/v" },
+    templates,
+  );
+  assert.match(registry[0], /Copyright \(c\) the v authors\n/);
+  const npm = standardTexts(
+    { name: "u", licence: "MIT", authors: ["Cy Doe <cy@example.org> (https://cy.example.org)"] },
+    templates,
+  );
+  assert.match(npm[0], /Copyright \(c\) Cy Doe\n/);
   assert.deepEqual(standardTexts({ name: "w", licence: "ISC", authors: [] }, templates), []);
 });
 
@@ -133,4 +144,14 @@ test("each MPL-2.0 package says where the source of its covered files is", () =>
   );
   assert.equal(text.split("Source code of the MPL-covered files").length - 1, 1);
   assert.match(text, /source code of Cuebo is at https:\/\/github\.com\/nautiam\/cuebo/);
+});
+
+test("a missing template matters for any part of an AND, and for an OR only when none is there", () => {
+  const templates = new Map([["MIT", "{copyright}"]]);
+  assert.deepEqual(missingTemplates("MIT OR Apache-2.0", templates), []);
+  assert.deepEqual(missingTemplates("ISC OR 0BSD", templates), ["0BSD", "ISC"]);
+  assert.deepEqual(missingTemplates("(MIT OR Apache-2.0) AND Unicode-3.0", templates), [
+    "Apache-2.0",
+    "Unicode-3.0",
+  ]);
 });
