@@ -1152,24 +1152,28 @@ const STANDS: Duration = Duration::from_millis(35);
 #[test]
 fn stream_invalidated_while_playing_never_stands() {
     for delay in [0, 100] {
-        let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
-        let engine = playing_long_after(&fake, &rates, Duration::from_millis(delay));
-        sleep(Duration::from_millis(500));
-        invalidate(&fake);
-        let longest = plays_on_standing(&engine, Duration::from_millis(2_000));
-        assert!(longest < STANDS, "D {delay} ms: stood {longest:?}");
+        on_time(|fake| {
+            let rates = Arc::default();
+            let engine = playing_long_after(fake, &rates, Duration::from_millis(delay));
+            sleep(Duration::from_millis(500));
+            invalidate(fake);
+            let longest = plays_on_standing(&engine, Duration::from_millis(2_000));
+            assert!(longest < STANDS, "D {delay} ms: stood {longest:?}");
+        });
     }
 }
 
 #[test]
 fn lost_while_playing_never_stands() {
     for delay in [0, 100] {
-        let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
-        let engine = playing_long_after(&fake, &rates, Duration::from_millis(delay));
-        sleep(Duration::from_millis(500));
-        lose(&engine, &fake);
-        let longest = plays_on_standing(&engine, Duration::from_millis(1_500));
-        assert!(longest < STANDS, "D {delay} ms: stood {longest:?}");
+        on_time(|fake| {
+            let rates = Arc::default();
+            let engine = playing_long_after(fake, &rates, Duration::from_millis(delay));
+            sleep(Duration::from_millis(500));
+            lose(&engine, fake);
+            let longest = plays_on_standing(&engine, Duration::from_millis(1_500));
+            assert!(longest < STANDS, "D {delay} ms: stood {longest:?}");
+        });
     }
 }
 
@@ -1225,8 +1229,12 @@ fn a_seek_just_after_a_loss_tells_nothing_short_of_it() {
 /// Lost near B: the run on is first heard round the loop, and is told running up to it.
 #[test]
 fn a_loop_round_just_after_a_loss_is_told_inside_it() {
-    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
-    let engine = playing_long_after(&fake, &rates, Duration::from_millis(100));
+    on_time(a_loop_round_just_after_a_loss);
+}
+
+fn a_loop_round_just_after_a_loss(fake: &Arc<Fake>) {
+    let rates = Arc::default();
+    let engine = playing_long_after(fake, &rates, Duration::from_millis(100));
     let (a, b) = (48_000, 96_000);
     engine.set_loop(Some(LoopRange {
         track_id: "a".into(),
@@ -1237,9 +1245,14 @@ fn a_loop_round_just_after_a_loss_is_told_inside_it() {
     engine.seek(3, 80_000);
     let moving = wait_for(&engine, |state| state.position_samples > 80_000);
     // Lost 50 ms before B: the run on is heard D and 50 ms later, round the loop.
-    let to_go = (b - 2_400 - moving.position_samples) as f64 / 48_000.0;
-    sleep(Duration::from_secs_f64(to_go.max(0.0)));
-    lose(&engine, &fake);
+    let to_go =
+        Duration::from_secs_f64(((b - 2_400 - moving.position_samples) as f64 / 48_000.0).max(0.0));
+    let asleep = Instant::now();
+    sleep(to_go);
+    // Woken this late, it is lost past B, round the loop already.
+    let late = asleep.elapsed().saturating_sub(to_go).as_nanos() as u64;
+    fake.worst_late_ns.fetch_max(late, Ordering::SeqCst);
+    lose(&engine, fake);
     let seen = told(&engine, Duration::from_millis(500));
     let outside = seen.iter().find(|&&(_, at)| !(a..b).contains(&at));
     assert_eq!(outside, None, "left the loop");
@@ -1252,31 +1265,33 @@ fn a_loop_round_just_after_a_loss_is_told_inside_it() {
 #[test]
 fn a_pause_just_after_a_loss_runs_up_to_where_it_is_heard() {
     for delay in [0, 100] {
-        let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
-        let engine = playing_long_after(&fake, &rates, Duration::from_millis(delay));
-        sleep(Duration::from_millis(500));
-        lose(&engine, &fake);
-        let heard = engine.state().position_samples;
-        engine.pause(3);
-        let seen = told(&engine, Duration::from_millis(600));
-        let last = seen.last().unwrap().1;
-        let past = seen.iter().find(|&&(_, at)| at > last);
-        assert_eq!(past, None, "D {delay} ms: past where it stood, {last}");
-        let stands = seen.iter().position(|&(_, at)| at == last).unwrap();
-        let (longest, back) = stood(&seen[..=stands]);
-        assert!(!back, "D {delay} ms: went back");
-        assert!(
-            longest < STANDS,
-            "D {delay} ms: stood {longest:?} before the pause"
-        );
-        // A Pause sent now is heard D and the silent clock's 50 ms lead on; `heard` may be a
-        // report old, and the Pause is taken a little after it is sent.
-        let ran = (last - heard) as f64 / 48.0;
-        let lead = delay as f64 + 50.0;
-        assert!(
-            ran > lead - 10.0 && ran < lead + 60.0,
-            "D {delay} ms: ran {ran:.0} ms on"
-        );
+        on_time(|fake| {
+            let rates = Arc::default();
+            let engine = playing_long_after(fake, &rates, Duration::from_millis(delay));
+            sleep(Duration::from_millis(500));
+            lose(&engine, fake);
+            let heard = engine.state().position_samples;
+            engine.pause(3);
+            let seen = told(&engine, Duration::from_millis(600));
+            let last = seen.last().unwrap().1;
+            let past = seen.iter().find(|&&(_, at)| at > last);
+            assert_eq!(past, None, "D {delay} ms: past where it stood, {last}");
+            let stands = seen.iter().position(|&(_, at)| at == last).unwrap();
+            let (longest, back) = stood(&seen[..=stands]);
+            assert!(!back, "D {delay} ms: went back");
+            assert!(
+                longest < STANDS,
+                "D {delay} ms: stood {longest:?} before the pause"
+            );
+            // A Pause sent now is heard D and the silent clock's 50 ms lead on; `heard` may be a
+            // report old, and the Pause is taken a little after it is sent.
+            let ran = (last - heard) as f64 / 48.0;
+            let lead = delay as f64 + 50.0;
+            assert!(
+                ran > lead - 10.0 && ran < lead + 60.0,
+                "D {delay} ms: ran {ran:.0} ms on"
+            );
+        });
     }
 }
 
