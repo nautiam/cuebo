@@ -1,6 +1,7 @@
 //! Following timecode coming in, on the silent clock: real threads, real time, a fake sender.
 
 use std::cell::RefCell;
+use std::io::Write;
 use std::net::Ipv4Addr;
 use std::panic::AssertUnwindSafe;
 use std::path::Path;
@@ -279,7 +280,12 @@ fn on_time(test: impl Fn()) {
             Err(_) => eprintln!("run {run}: the device was {late:?} late"),
         }
     }
-    eprintln!("not checked: the device was late in every run");
+    // Past libtest's capture, which shows only what failing tests print.
+    let test = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = writeln!(
+        std::io::stderr(),
+        "{test} not checked: the device was late in every run"
+    );
 }
 
 fn start_late(latency: Duration, loader: Loader) -> (Engine, Events, Arc<Late>) {
@@ -827,7 +833,7 @@ fn drift_is_resynced_only_past_two_frames() {
     wait_until("two resyncs", 15.0, || seeks(&events, from) >= 2);
     let at = seek_times(&events, from, 0.05);
     let apart = (at[1] - at[0]).as_secs_f64();
-    assert!(apart > 1.8, "resynced {apart} s apart");
+    assert!(apart > 2.2, "resynced {apart} s apart");
     assert!(lag(&engine, &sender).abs() < 3.0);
 
     let (engine, events) = start();

@@ -1,6 +1,7 @@
 //! The A–B loop: on the core, sample by sample, and through the engine on its silent clock.
 
 use std::any::Any;
+use std::io::Write;
 use std::net::Ipv4Addr;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -1004,7 +1005,12 @@ fn small_buffers_far_ahead_of_the_ear_keep_every_jump_in_time() {
             Err(why) => eprintln!("run {run}: {why}"),
         }
     }
-    eprintln!("not checked: the sleeps woke late in every run");
+    // Past libtest's capture, which shows only what failing tests print.
+    let test = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = writeln!(
+        std::io::stderr(),
+        "{test} not checked: the sleeps woke late in every run"
+    );
 }
 
 const SLEEP_LATE: Duration = Duration::from_millis(5);

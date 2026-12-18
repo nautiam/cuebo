@@ -3,6 +3,7 @@
 
 use std::any::Any;
 use std::collections::HashMap;
+use std::io::Write;
 use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -373,7 +374,12 @@ fn on_time(test: impl Fn(&Arc<Fake>)) {
             Err(_) => eprintln!("run {run}: the fake was {late:?} late"),
         }
     }
-    eprintln!("not checked: the fake was late in every run");
+    // Past libtest's capture, which shows only what failing tests print.
+    let test = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = writeln!(
+        std::io::stderr(),
+        "{test} not checked: the fake was late in every run"
+    );
 }
 
 fn wait_until(what: &str, done: impl Fn() -> bool) {
