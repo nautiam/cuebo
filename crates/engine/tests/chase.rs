@@ -10,8 +10,9 @@ use std::time::{Duration, Instant};
 use cuebo_engine::chase::TimecodeSource;
 use cuebo_engine::chase::{ChaseConfig, ChaseState, InputProblem, SampleKind, TimecodeSample};
 use cuebo_engine::{
-    ArtnetConfig, ArtnetTarget, ChaseMode, Driver, Engine, EngineEvent, InProblem, Loader,
-    LoopRange, Media, MediaError, MediaInfo, PacketSink, Status, TrackSpec, TransportState,
+    ArtnetConfig, ArtnetTarget, ChaseMode, Driver, EndAction, Engine, EngineEvent, InProblem,
+    Loader, LoopRange, Media, MediaError, MediaInfo, PacketSink, Problem, Status, TrackSpec,
+    TransportState,
 };
 use timecode::FrameRate;
 
@@ -437,6 +438,73 @@ fn a_play_waiting_for_its_track_is_answered_when_a_chase_takes_over() {
     wait_until("seq 2 answered", 3.0, || engine.state().seq >= 2);
     wait_status(&engine, Status::Playing);
     assert_eq!(engine.state().driver, Driver::Chase);
+}
+
+#[test]
+fn a_chase_on_a_track_whose_music_failed_holds_still() {
+    let broken: Loader =
+        Arc::new(|_: &Path, _: &[u16], _, _: &AtomicBool| Err(MediaError::Decode("broken".into())));
+    let (engine, _) = start_loading(broken);
+    wait_until("the media problem", 2.0, || {
+        matches!(engine.status().problem, Some(Problem::Media(_)))
+    });
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    wait_until("locked", 3.0, || {
+        engine
+            .status()
+            .timecode_in
+            .is_some_and(|status| matches!(status.state, ChaseState::Locked { .. }))
+    });
+    sleep(Duration::from_millis(300));
+    // Held where the timecode is, 5 s into the track.
+    let held = engine.state().position_samples;
+    assert!(held > 4 * i64::from(SR), "held at {held}");
+    sleep(Duration::from_secs(1));
+    assert_eq!(
+        engine.state().position_samples,
+        held,
+        "moved a track it cannot play"
+    );
+}
+
+#[test]
+fn a_chase_on_a_next_track_whose_music_failed_holds_still() {
+    let silent = silence();
+    let loader: Loader = Arc::new(
+        move |path: &Path, channels: &[u16], rate, cancel: &AtomicBool| {
+            if path.ends_with("b.wav") {
+                return Err(MediaError::Decode("broken".into()));
+            }
+            silent(path, channels, rate, cancel)
+        },
+    );
+    let (engine, _) = start_loading(loader);
+    let b_at = START + SECONDS * 25;
+    engine.set_next(Some(track("b", b_at)), EndAction::Advance);
+    engine.seek(2, (SECONDS * u64::from(SR)) as i64 - i64::from(SR) / 2);
+    engine.play(3);
+    wait_until("on b", 5.0, || {
+        engine.state().track_id.as_deref() == Some("b")
+    });
+    let sender = Sender::new(b_at + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    wait_until("locked", 3.0, || {
+        engine
+            .status()
+            .timecode_in
+            .is_some_and(|status| matches!(status.state, ChaseState::Locked { .. }))
+    });
+    sleep(Duration::from_millis(300));
+    // Held where the timecode is, 5 s into the track.
+    let held = engine.state().position_samples;
+    assert!(held > 4 * i64::from(SR), "held at {held}");
+    sleep(Duration::from_secs(1));
+    assert_eq!(
+        engine.state().position_samples,
+        held,
+        "moved a track it cannot play"
+    );
 }
 
 #[test]

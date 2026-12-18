@@ -1661,6 +1661,11 @@ fn gains(levels: Levels) -> (f32, f32) {
     (music, ltc)
 }
 
+/// As the core's track: it plays only with music and a length.
+fn plays(music: bool, view: Option<&View>) -> bool {
+    music && view.is_some_and(|view| view.frames.0 > 0)
+}
+
 /// Same track and music, so only its timecode may differ.
 fn same_music(a: &TrackSpec, b: &TrackSpec) -> bool {
     a.id == b.id
@@ -1946,6 +1951,8 @@ struct Control {
     background_progress: Option<f32>,
     load_ids: u64,
     waiting_play: Option<u64>,
+    /// The current track went to the audio side with music it can play.
+    music_sent: bool,
     cache: Option<Cached>,
     aux: AuxSlots,
     /// Slots of a next track dropped by a load, for the load to take.
@@ -2046,6 +2053,7 @@ impl Control {
             background_progress: None,
             load_ids: 0,
             waiting_play: None,
+            music_sent: false,
             cache: None,
             aux: [None, None],
             spare_aux: Vec::new(),
@@ -3087,6 +3095,7 @@ impl Control {
     }
 
     fn send_load(&mut self, view: Option<Arc<View>>, media: Option<Music>) {
+        self.music_sent = plays(media.is_some(), view.as_deref());
         let track = match (&self.spec, &view) {
             (Some(spec), Some(view)) => Some(Arc::new(self.loaded_track(
                 spec,
@@ -3805,6 +3814,7 @@ impl Control {
             .iter()
             .find(|(n, _)| *n == number)
             .and_then(|(_, view)| view.clone());
+        self.music_sent = plays(sent.music, self.view.as_deref());
         self.spec = Some(sent.spec.clone());
         let play = sent.end == EndAction::PlayNext;
         let (cached, loading, problem, aux) = match mine {
@@ -4250,6 +4260,24 @@ impl Control {
                 }
                 let mut seek = heard_by_seek.round() as i64;
                 if !self.playing() {
+                    // Play does nothing there: held where the timecode is, as when it stops.
+                    if !self.music_sent && self.loading.is_none() {
+                        let held = chase.held.is_some();
+                        let may_try = chase
+                            .device_tried
+                            .is_none_or(|at| now >= at + CHASE_DEVICE_RETRY);
+                        // Found again by the watch, which leaves the opening to the chase.
+                        if may_try && self.held_found.is_some() && self.reopen_chosen() {
+                            if let Some(chase) = &mut self.chase {
+                                chase.device_tried = Some(Instant::now());
+                            }
+                            return;
+                        }
+                        if jumped || !held {
+                            self.hold_at(seek.clamp(0, end));
+                        }
+                        return;
+                    }
                     if chase.settled(now) {
                         let lead = Duration::from_secs_f64(chase.lead);
                         let may_try = chase

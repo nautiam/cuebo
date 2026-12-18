@@ -8,7 +8,9 @@ use std::sync::{Arc, Mutex};
 use std::thread::{sleep, JoinHandle};
 use std::time::{Duration, Instant};
 
-use cuebo_engine::chase::{ChaseConfig, InputProblem, SampleKind, TimecodeSample, TimecodeSource};
+use cuebo_engine::chase::{
+    ChaseConfig, ChaseState, InputProblem, SampleKind, TimecodeSample, TimecodeSource,
+};
 use cuebo_engine::outputs::{no_device_named, Devices, Health, Opened, Renderer};
 use cuebo_engine::{
     ChannelSource, ChaseMode, DeviceInfo, Engine, Loader, LtcRenderer, LtcSlot, LtcSlotState,
@@ -721,4 +723,38 @@ fn a_chase_waiting_for_its_music_opens_a_renamed_twin_and_looks_again_after_a_se
         fake.reads.load(Ordering::SeqCst) > reads,
         "the watch no longer looks for slot 1"
     );
+}
+
+#[test]
+fn a_chase_on_a_track_whose_music_failed_does_not_try_the_device() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let broken: Loader = Arc::new(|_: &Path, _: &[u16], _: u32, _: &AtomicBool| {
+        Err(MediaError::Decode("broken".into()))
+    });
+    let devices: Arc<dyn Devices> = fake.clone();
+    let engine =
+        Engine::start_with_devices(broken, devices, StreamConfig::in_memory_only(), |_| {});
+    engine.set_device(Some("A"));
+    fake.unplug("A", None);
+    wait_until("lost", || device(&engine).is_none());
+    engine.load(1, Some(spec()));
+    let source = Box::new(Running30 {
+        origin: Instant::now(),
+        emitted: 0,
+    });
+    engine.set_timecode_in(Some((source, ChaseConfig::default(), ChaseMode::Chase)));
+    wait_until("locked", || locked(&engine));
+    let from = fake.opens();
+    sleep(Duration::from_millis(3_000));
+    assert_eq!(fake.opens() - from, 0, "tried for a track it cannot play");
+    // Back again, it is opened: the watch leaves that to the chase.
+    fake.plug_in("A", None);
+    wait_until("A", || device(&engine).as_deref() == Some("A"));
+}
+
+fn locked(engine: &Engine) -> bool {
+    engine
+        .status()
+        .timecode_in
+        .is_some_and(|status| matches!(status.state, ChaseState::Locked { .. }))
 }
