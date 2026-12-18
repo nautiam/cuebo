@@ -1020,6 +1020,7 @@ struct LtcOut {
     meter: Arc<Meter>,
     watch: Watchdog,
     music: Option<MusicLink>,
+    routes: [ChannelSource; MAX_CHANNELS],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1279,15 +1280,10 @@ struct Slot {
 impl Slot {
     fn plays_music(&self) -> bool {
         // With no music route it plays nothing, so it must not delay everything else.
-        self.wanted.as_ref().is_some_and(|wanted| {
-            wanted.music
-                && wanted.routes.iter().any(|route| {
-                    matches!(
-                        route,
-                        ChannelSource::Left | ChannelSource::Right | ChannelSource::Mono
-                    )
-                })
-        }) && self.state != LtcSlotState::SameAsMusic
+        self.wanted
+            .as_ref()
+            .is_some_and(|wanted| wanted.music && wanted.routes.iter().copied().any(carries_music))
+            && self.state != LtcSlotState::SameAsMusic
     }
 
     fn behind(&self) -> bool {
@@ -1305,6 +1301,13 @@ impl Slot {
                 matches!(music.phase, MusicPhase::Joining { .. }) && music.off_at.is_none()
             })
     }
+}
+
+fn carries_music(route: ChannelSource) -> bool {
+    matches!(
+        route,
+        ChannelSource::Left | ChannelSource::Right | ChannelSource::Mono
+    )
 }
 
 fn ltc_routes(routes: &[ChannelSource], music: bool) -> [ChannelSource; MAX_CHANNELS] {
@@ -3179,6 +3182,7 @@ impl Control {
                     meter,
                     watch: Watchdog::new(now),
                     music: None,
+                    routes: [ChannelSource::Mute; MAX_CHANNELS],
                 });
                 self.sync_music(index, now);
                 self.configure_ltc(index);
@@ -3241,7 +3245,20 @@ impl Control {
             return;
         };
         let delay = valid_delay_ms(wanted.delay_ms);
-        let routes = ltc_routes(&wanted.routes, out.music.is_some());
+        let mut routes = ltc_routes(&wanted.routes, out.music.is_some());
+        // Its fade-out is heard only on the channels it had: cut there, the music clicks.
+        if out
+            .music
+            .as_ref()
+            .is_some_and(|music| music.off_at.is_some())
+        {
+            for (route, sent) in routes.iter_mut().zip(out.routes) {
+                if carries_music(sent) && !carries_music(*route) {
+                    *route = sent;
+                }
+            }
+        }
+        out.routes = routes;
         let control = &mut out.control;
         let sent = control.send(LtcCommand::Routing(routes))
             & control.send(LtcCommand::DelayMs(delay))

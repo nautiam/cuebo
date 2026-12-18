@@ -1651,6 +1651,35 @@ fn turning_music_off_while_playing_fades_and_frees_the_tap() {
 }
 
 #[test]
+fn taking_away_the_last_music_route_while_playing_fades_it() {
+    let fake = Fake::new();
+    set_latency(&fake, "music", 10);
+    set_latency(&fake, "ltc a", 25);
+    let engine = engine_with(&fake, vec![Some(music_slot("ltc a"))]);
+    wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    sleep(Duration::from_secs(1));
+    record(&fake, &["ltc a"]);
+    sleep(Duration::from_millis(200));
+    engine.set_ltc_slots(vec![Some(LtcSlot {
+        routes: vec![ChannelSource::Mute, ChannelSource::Ltc],
+        ..music_slot("ltc a")
+    })]);
+    sleep(Duration::from_millis(300));
+    assert_taps(&engine, 0, "the tap freed");
+    let played = samples(&fake, "ltc a");
+    assert!(played.iter().any(|(_, value)| *value > 0.0));
+    assert!(played.last().is_some_and(|(_, value)| *value == 0.0));
+    let cut = played
+        .windows(2)
+        .filter(|pair| pair[1].1 == 0.0)
+        .map(|pair| pair[0].1.abs())
+        .fold(0.0f32, f32::max);
+    assert!(cut < 0.01, "cut from {cut}");
+}
+
+#[test]
 fn a_music_slot_on_the_music_device_needs_no_delay() {
     let fake = Fake::new();
     set_latency(&fake, "music", 10);
