@@ -605,10 +605,6 @@ impl Core {
                     return [Some(track), None];
                 }
                 if self.status == Status::Playing {
-                    let had_music = self.track.as_ref().is_some_and(|old| old.media.is_some());
-                    if track.media.is_some() && !had_music {
-                        self.faded_in = 0;
-                    }
                     let had = self
                         .track
                         .as_ref()
@@ -939,10 +935,8 @@ impl Core {
                     done += run;
                 }
             }
-            None => {
-                self.faded_in = (self.faded_in + active).min(self.ramp);
-                self.level[at..at + active].fill(0.0);
-            }
+            // Nothing heard yet: music attached later fades in.
+            None => self.level[at..at + active].fill(0.0),
         }
         self.mix_aux(&track, at, active);
         let skip = (self.ltc_from - self.position).clamp(0, active as i64) as usize;
@@ -2359,6 +2353,32 @@ mod tests {
             track: with_music,
         });
         assert!(left(&mut core, 256, 256).iter().all(|&v| v == 0.5));
+    }
+
+    #[test]
+    fn music_attached_with_a_pause_after_a_silent_run_stays_silent() {
+        let with_music = with_aux(constant(0.5, 48_000), None, 0.0, SlotMix::default());
+        let muted = Arc::new(LoadedTrack {
+            id: "a".into(),
+            media: None,
+            frames: 48_000,
+            pre_roll: 0,
+            rate: FrameRate::F30,
+            offset_frames: 0,
+            aux: [None, None],
+            mix: [SlotMix::default(); 3],
+        });
+        let mut core = core();
+        load(&mut core, &muted);
+        core.apply(Command::RunOn { seq: 2 });
+        left(&mut core, 1_024, 256);
+        core.apply(Command::Pause { seq: 3 });
+        core.apply(Command::Attach {
+            loads: 1,
+            track: with_music,
+        });
+        let heard = left(&mut core, 512, 256);
+        assert!(heard.iter().all(|&v| v == 0.0), "{:?}", &heard[..16]);
     }
 
     #[test]

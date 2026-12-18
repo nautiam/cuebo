@@ -779,7 +779,8 @@ impl World {
 
     /// Slot 1 on another device, as after a loss: a new core and map at `sample_rate`,
     /// playing `ahead` seconds further on, told to the LTC device as the engine tells it.
-    fn change_clock(&mut self, sample_rate: u32, ahead: f64) {
+    /// `gap` seconds of callbacks may come between its `Clock` and the `Feed` after it.
+    fn change_clock(&mut self, sample_rate: u32, ahead: f64, gap: f64) {
         let now = self.now_ns();
         let old_rate = self.music.clock.sample_rate;
         let position = self.music.core.snapshot().position as f64 / f64::from(old_rate) + ahead;
@@ -804,6 +805,9 @@ impl World {
             heard: std::mem::take(&mut self.music.heard),
         };
         self.send(LtcCommand::Clock(map));
+        if gap > 0.0 {
+            self.run(gap);
+        }
         self.load(silent_track_at(
             sample_rate,
             &track.id,
@@ -1245,15 +1249,20 @@ fn a_jump_in_the_ltc_devices_clock_starts_again_on_a_frame_edge() {
 
 #[test]
 fn a_new_clock_starts_a_new_line() {
-    for rate in [FrameRate::F25, FrameRate::F2997Df] {
+    for (rate, gap) in [
+        (FrameRate::F25, 0.0),
+        (FrameRate::F2997Df, 0.0),
+        (FrameRate::F25, 0.05),
+    ] {
         let mut world = playing_world(30.0, rate);
         world.run(8.0);
-        world.change_clock(44_100, 5.0);
+        world.change_clock(44_100, 5.0, gap);
         let changed = world.now_ns();
         world.run(8.0);
-        world
-            .compare_from(changed + 1e9, 0.0)
-            .assert_follows(&format!("{rate:?} on the new clock"), 1);
+        world.compare_from(changed + 1e9, 0.0).assert_follows(
+            &format!("{rate:?} on the new clock, {gap} s before its feed"),
+            1,
+        );
     }
 }
 

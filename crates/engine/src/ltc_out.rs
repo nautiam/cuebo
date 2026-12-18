@@ -303,8 +303,10 @@ impl LtcRenderer {
                 LtcCommand::Clock(map) => {
                     // The control thread keeps the old map, so it is not freed here.
                     self.map = map;
-                    // A new core counts its generations again, maybe at another rate.
+                    // A new core counts its generations again, maybe at another rate: nothing
+                    // is followed until its own feed comes.
                     self.current = None;
+                    self.feed = None;
                 }
             }
         }
