@@ -1026,11 +1026,11 @@ fn artnet_out_follows_the_input_on_a_track_whose_music_failed() {
     drop(engine);
 
     let sent = sent.lock().unwrap();
-    let late: Vec<_> = sent.iter().filter(|(at, _)| *at > from).collect();
+    let late: Vec<_> = sent.iter().filter(|(at, _, _)| *at > from).collect();
     assert!(late.len() > 5, "{} packets", late.len());
     let frames: Vec<f64> = late
         .iter()
-        .map(|(at, packet)| {
+        .map(|(at, packet, _)| {
             let [f, s, m, h] = [packet[14], packet[15], packet[16], packet[17]].map(u64::from);
             let frame = (((h * 60 + m) * 60 + s) * 25 + f) as f64;
             let truth = sender.frame_at(*at);
