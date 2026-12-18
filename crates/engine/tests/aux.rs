@@ -7,10 +7,11 @@ use std::sync::{Arc, Mutex};
 use std::thread::{sleep, JoinHandle};
 use std::time::{Duration, Instant};
 
+use cuebo_engine::chase::{ChaseConfig, InputProblem, TimecodeSample, TimecodeSource};
 use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
 use cuebo_engine::{
-    AuxFailure, AuxSpec, AuxState, DeviceInfo, EndAction, Engine, EngineEvent, Loader, Media,
-    MediaInfo, OpenDevice, Problem, SlotMix, Status, StreamConfig, TrackSpec,
+    AuxFailure, AuxSpec, AuxState, ChaseMode, DeviceInfo, EndAction, Engine, EngineEvent, Loader,
+    Media, MediaInfo, OpenDevice, Problem, SlotMix, Status, StreamConfig, TrackSpec,
 };
 use timecode::FrameRate;
 
@@ -549,4 +550,56 @@ fn a_slot_mix_for_another_track_is_left_alone() {
     assert!(heard_since(&rig, from)
         .iter()
         .all(|&s| (s - MAIN - AUX).abs() < 1e-3));
+}
+
+/// Its first poll holds the engine's control thread.
+struct Stall(Duration);
+
+impl TimecodeSource for Stall {
+    fn poll(&mut self, _: &mut Vec<TimecodeSample>) {
+        sleep(std::mem::take(&mut self.0));
+    }
+
+    fn problem(&self) -> Option<InputProblem> {
+        None
+    }
+}
+
+#[test]
+fn a_next_track_replaced_as_it_starts_keeps_its_music_when_its_slot_comes_in() {
+    let rig = rig(StreamConfig::new);
+    let aux = wav(&rig.dir, "aux.wav", 30.0);
+    rig.engine
+        .load(1, Some(named("a", None, SlotMix::default())));
+    let b = named("b", Some(&aux), slot(0, 0.0, false));
+    rig.engine.set_next(Some(b), EndAction::PlayNext);
+    wait_for("the slot's cache made", || {
+        made_caches(&rig.dir.join("cache")) > 0
+    });
+    sleep(Duration::from_millis(300));
+    let end = (SECONDS * f64::from(TRACK_RATE)) as i64;
+    rig.engine.seek(2, end - i64::from(TRACK_RATE) / 2);
+    rig.engine.play(3);
+    playing(&rig, 3);
+    // The audio side moves on to b while the app's new next track waits behind the stall.
+    let stall = Box::new(Stall(Duration::from_secs(1)));
+    rig.engine
+        .set_timecode_in(Some((stall, ChaseConfig::default(), ChaseMode::Follow)));
+    sleep(Duration::from_millis(200));
+    let c = named("c", None, SlotMix::default());
+    rig.engine.set_next(Some(c), EndAction::PlayNext);
+    sleep(Duration::from_millis(1500));
+    let from = heard_now(&rig);
+    sleep(Duration::from_millis(300));
+    let heard = heard_since(&rig, from);
+    let off = heard
+        .iter()
+        .filter(|&&sample| (sample - (MAIN + AUX)).abs() >= 1e-3)
+        .count();
+    assert_eq!(
+        off,
+        0,
+        "of {} samples, b's music and slot not both heard",
+        heard.len()
+    );
 }

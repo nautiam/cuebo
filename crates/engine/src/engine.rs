@@ -1829,8 +1829,49 @@ struct SentNext {
     number: u64,
     spec: TrackSpec,
     end: EndAction,
-    music: bool,
+    music: Option<SentMusic>,
     aux: [bool; 2],
+}
+
+/// A Next's music, not kept alive by it: the audio side holds it once it moves on.
+struct SentMusic {
+    source: Source,
+    engine_rate: u32,
+    file_rate: u32,
+    media: WeakMusic,
+}
+
+enum WeakMusic {
+    Memory(Weak<Media>),
+    Stream(Weak<BlockStream>),
+}
+
+impl SentMusic {
+    fn of(cached: &Cached) -> SentMusic {
+        let media = match &cached.media {
+            Music::Memory(media) => WeakMusic::Memory(Arc::downgrade(media)),
+            Music::Stream(stream) => WeakMusic::Stream(Arc::downgrade(stream)),
+        };
+        SentMusic {
+            source: cached.source.clone(),
+            engine_rate: cached.engine_rate,
+            file_rate: cached.file_rate,
+            media,
+        }
+    }
+
+    fn upgrade(&self) -> Option<Cached> {
+        let media = match &self.media {
+            WeakMusic::Memory(media) => Music::Memory(media.upgrade()?),
+            WeakMusic::Stream(stream) => Music::Stream(stream.upgrade()?),
+        };
+        Some(Cached {
+            source: self.source.clone(),
+            engine_rate: self.engine_rate,
+            file_rate: self.file_rate,
+            media,
+        })
+    }
 }
 
 /// Timecode coming in, and what the transport does about it.
@@ -3729,6 +3770,11 @@ impl Control {
         };
         let view = self.view_for(&next.spec);
         let media = self.next_media(next);
+        let music = next
+            .cached
+            .as_ref()
+            .filter(|_| media.is_some())
+            .map(SentMusic::of);
         let (spec, end) = (next.spec.clone(), next.end);
         let aux = aux_music(&next.aux);
         let sent_aux = aux.each_ref().map(Option::is_some);
@@ -3749,7 +3795,7 @@ impl Control {
             number,
             spec,
             end,
-            music: media.is_some(),
+            music,
             aux: sent_aux,
         });
         self.send(Command::Next {
@@ -3823,7 +3869,13 @@ impl Control {
                 next.problem.take(),
                 std::mem::take(&mut next.aux),
             ),
-            None => (None, None, None, [None, None]),
+            // Replaced as the audio side moved on to it: the music it plays is still the track's.
+            None => (
+                sent.music.as_ref().and_then(SentMusic::upgrade),
+                None,
+                None,
+                [None, None],
+            ),
         };
         self.cache = cached;
         self.loading = loading;
@@ -3835,7 +3887,7 @@ impl Control {
             .iter()
             .zip(sent.aux)
             .any(|(aux, sent)| !sent && aux.as_ref().is_some_and(|aux| aux.music.is_some()));
-        if !sent.music {
+        if sent.music.is_none() {
             let media = self
                 .cache
                 .as_ref()
@@ -3860,7 +3912,7 @@ impl Control {
                 }
             }
         }
-        if sent.music && late {
+        if sent.music.is_some() && late {
             self.attach_aux();
         }
         if let Some(spec) = retimed {
