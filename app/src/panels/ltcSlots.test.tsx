@@ -236,6 +236,15 @@ test("a slot with Play music on and no music channel says why it plays no music"
   expect(dialog.getByTestId("slot-2-no-music")).toBeTruthy();
 });
 
+test("music saved only past the device's channels is told as no music", async () => {
+  const { dialog } = await openAudio(
+    [{ enabled: true, device: "Focusrite 2i2", music: true }],
+    RUNNING,
+    { routes: { "Focusrite 2i2": ["ltc", "mute", "left"] } },
+  );
+  expect(dialog.getByTestId("slot-2-no-music")).toBeTruthy();
+});
+
 test("in Show Mode while playing, Play music asks first and Cancel changes nothing", async () => {
   const { dialog, user } = await openAudio(
     [{ enabled: true, device: "Focusrite 2i2" }],
