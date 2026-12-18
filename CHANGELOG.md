@@ -732,6 +732,10 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Fixed
 
+- When Chase starts playing on an audio device Cuebo has just opened or taken (reopened, or
+  chosen by hand while chasing), the music no longer jumps once more just after Play; before,
+  it landed one or two frames off and then jumped. The first Play now waits for the device
+  to tell its delay, up to 200 ms, and comes in at the incoming timecode in one go.
 - When the system opens the device of slot 1 again while playing (after a change of its
   sample rate, say), the music and the timecode go on from where they are heard; before,
   they jumped about 50-60 ms ahead.
