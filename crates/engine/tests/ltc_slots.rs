@@ -2361,8 +2361,12 @@ fn wrapped_ms(moved: f64) -> f64 {
 }
 
 /// How far the music, slot 1's LTC and slot 2's LTC moved as slot 1 came back, in ms.
-fn moved_as_slot_1_comes_back(back: Return, delay_ms: u32, block: usize) -> [Option<f64>; 3] {
-    let fake = Fake::new();
+fn moved_as_slot_1_comes_back(
+    fake: &Arc<Fake>,
+    back: Return,
+    delay_ms: u32,
+    block: usize,
+) -> [Option<f64>; 3] {
     let started = Instant::now();
     let engine =
         Engine::start_with_devices(ramp(), fake.clone(), StreamConfig::in_memory_only(), |_| {});
@@ -2431,10 +2435,33 @@ fn moved_as_slot_1_comes_back_measured() {
     );
     for back in [Return::Replugged, Return::Invalidated] {
         for &(delay_ms, block) in &cases {
-            let [music, ltc_1, ltc_2] = moved_as_slot_1_comes_back(back, delay_ms, block);
+            let [music, ltc_1, ltc_2] =
+                moved_as_slot_1_comes_back(&Fake::new(), back, delay_ms, block);
             println!(
                 "MOVED {back:?} D={delay_ms} block={block}: music {music:+.1?} ltc slot 1 {ltc_1:+.1?} ltc slot 2 {ltc_2:+.1?}"
             );
         }
+    }
+}
+
+/// Back after its stream was invalidated, slot 1 plays on from what was heard: neither the
+/// music nor the timecode jumps.
+#[test]
+fn slot_1_back_after_an_invalidated_stream_moves_nothing() {
+    for (delay_ms, block) in [(0, 480), (100, 4_800)] {
+        on_time(|fake| {
+            let moved = moved_as_slot_1_comes_back(fake, Return::Invalidated, delay_ms, block);
+            for (what, moved) in ["music", "slot 1's LTC", "slot 2's LTC"]
+                .into_iter()
+                .zip(moved)
+            {
+                let moved = moved.unwrap_or_else(|| panic!("nothing of {what} heard"));
+                // Past 15 ms the senders start again.
+                assert!(
+                    moved.abs() < 15.0,
+                    "D {delay_ms} ms, block {block}: {what} moved {moved:+.1} ms"
+                );
+            }
+        });
     }
 }
