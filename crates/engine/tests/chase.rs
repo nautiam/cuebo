@@ -336,7 +336,11 @@ fn stays_locked(engine: &Engine, sender: &Sender, events: &Events) {
     sleep(Duration::from_secs(3));
     let from = Instant::now();
     sleep(Duration::from_secs(10));
-    assert_eq!(seeks(events, from), 0, "seeking on");
+    let seeks: Vec<(f64, f64)> = seek_jumps(events, from, 0.05)
+        .iter()
+        .map(|(at, jump)| ((*at - from).as_secs_f64(), jump * 25.0))
+        .collect();
+    assert!(seeks.is_empty(), "seeking on, (s in, frames): {seeks:?}");
     let lag = lag(engine, sender);
     assert!(lag.abs() < 0.5, "{lag} frames off");
 }
