@@ -697,7 +697,7 @@
     "slotEnabledBody": "Nhạc đang phát và Show Mode đang bật. Tắt khe thì nhạc và LTC của khe dừng ngay; bật khe thì LTC chạy ngay, nhạc vào sau ít nhất khoảng một giây.",
     "slotDeviceBody": "Nhạc đang phát và Show Mode đang bật. Thiết bị cũ dừng nhạc và LTC ngay; trên thiết bị mới, nhạc vào sau ít nhất khoảng một giây.",
     "slotDeviceOffBody": "Nhạc đang phát và Show Mode đang bật. Thiết bị cũ dừng nhạc và LTC ngay.",
-    "slotDeviceOnBody": "Nhạc đang phát và Show Mode đang bật. Trên thiết bị mới, nhạc vào sau ít nhất khoảng một giây.",
+    "slotDeviceOnBody": "Nhạc đang phát và Show Mode đang bật. LTC khe đang phát trên thiết bị cũ, nếu có, dừng ngay; trên thiết bị mới, nhạc vào sau ít nhất khoảng một giây.",
     "slotChannelBody": "Nhạc đang phát và Show Mode đang bật. Gỡ nhạc khỏi kênh cuối cùng có nhạc thì nhạc nhỏ dần và tắt ngay; thay đổi kênh khác nghe thấy ngay, còn nhạc trên thiết bị chưa có kênh nhạc nào thì vào sau ít nhất khoảng một giây.",
     "slotDelayBody": "Nhạc đang phát và Show Mode đang bật. Nhạc và LTC trên thiết bị này nhảy ngay sang độ trễ mới.",
     "cancel": "Hủy",

@@ -561,7 +561,8 @@ slot 1's, and routes the music to at least one channel; on slot 1's device, slot
 music. A change asks the music question when the slot plays music before it or after it.
 Otherwise turning **Play music** on or off asks nothing, and any other change asks the LTC
 question. A new device the slot plays no music on, or no device, is told only as the music
-stopping; a device given to a slot that played no music is told only as the music coming in.
+stopping; a device given to a slot that played no music is told as the music coming in, and
+as any LTC the slot played on its old device stopping.
 Changing slot 1 pauses playback, as before.
 
 **Measuring the delay**
