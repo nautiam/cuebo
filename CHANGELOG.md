@@ -877,6 +877,9 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   differently (AZERTY, QWERTZ, Dvorak) still follow the letter printed on the key, as
   before. On a Thai or Arabic keyboard, a key that types a punctuation mark itself still
   works as that mark.
+- When the cache is near its **Cache limit (GB)**, choosing a track no longer deletes the
+  cache of the track after it, so that track does not have to read its music into the cache
+  again, which takes minutes for a long one.
 
 ### Security
 
