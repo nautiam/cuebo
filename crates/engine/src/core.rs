@@ -656,10 +656,14 @@ impl Core {
     /// the track again.
     fn run_on(&mut self) {
         let runs = self.track.as_ref().is_some_and(|track| track.frames > 0);
-        if runs && self.position >= self.last() {
+        let at_end = runs && self.position >= self.last();
+        if at_end {
             self.position = self.last() - 1;
         }
         self.start(runs);
+        if at_end {
+            self.started_from = self.first();
+        }
     }
 
     fn start(&mut self, may: bool) {
@@ -2329,11 +2333,33 @@ mod tests {
             seq: 2,
             position: 48_000,
         });
+        let before = core.snapshot().generation;
         core.apply(Command::RunOn { seq: 3 });
         left(&mut core, 1_024, 256);
         let snapshot = core.snapshot();
         assert_eq!(snapshot.position, 48_000, "started again");
         assert_ne!(snapshot.status, Status::Playing);
+        assert!(snapshot.generation > before, "never ran on");
+    }
+
+    #[test]
+    fn a_run_on_at_the_end_returns_to_the_start_of_the_track() {
+        let mut core = core();
+        load(
+            &mut core,
+            &with_aux(constant(0.5, 48_000), None, 0.0, SlotMix::default()),
+        );
+        core.apply(Command::ReturnToStart {
+            seq: 2,
+            enabled: true,
+        });
+        core.apply(Command::Seek {
+            seq: 3,
+            position: 48_000,
+        });
+        core.apply(Command::RunOn { seq: 4 });
+        left(&mut core, 1_024, 256);
+        assert_eq!(core.snapshot().position, 0, "parked short of the end");
     }
 
     #[test]

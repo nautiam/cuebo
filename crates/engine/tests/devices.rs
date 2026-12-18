@@ -444,7 +444,11 @@ fn a_go_waiting_for_its_music_during_a_stall_runs_on() {
     sleep(Duration::from_millis(1_000));
     fake.stalled.store(true, Ordering::SeqCst);
     sleep(Duration::from_millis(500));
-    engine.load(3, Some(named("b")));
+    let long_b = TrackSpec {
+        frames: 480_000,
+        ..named("b")
+    };
+    engine.load(3, Some(long_b));
     engine.play(4);
     let until = Instant::now() + Duration::from_secs(4);
     while engine.status().device.is_some() && Instant::now() < until {
@@ -463,6 +467,43 @@ fn a_go_waiting_for_its_music_during_a_stall_runs_on() {
         (at - since).abs() < 0.1,
         "at {at:.3} s, {since:.3} s after the loss"
     );
+}
+
+/// A cue loaded, jumped into and played while the sound was dead runs on from the jump, even
+/// once its music decoded and was loaded again.
+#[test]
+fn a_seek_in_a_cue_loaded_during_a_stall_is_where_it_runs_on() {
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
+    let engine = playing_long(&fake, &rates);
+    sleep(Duration::from_millis(500));
+    fake.stalled.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(500));
+    engine.load(3, Some(long_spec_named("b")));
+    engine.seek(4, 200_000);
+    engine.play(5);
+    let until = Instant::now() + Duration::from_secs(4);
+    while engine.status().device.is_some() && Instant::now() < until {
+        sleep(Duration::from_millis(10));
+    }
+    let lost = Instant::now();
+    assert!(engine.status().device.is_none(), "not lost");
+    sleep(Duration::from_millis(300));
+    let state = engine.state();
+    assert_eq!(state.track_id.as_deref(), Some("b"));
+    assert_eq!(state.status, Status::Playing);
+    let moved = (state.position_samples - 200_000) as f64 / 48_000.0;
+    let since = lost.elapsed().as_secs_f64();
+    assert!(
+        (moved - since).abs() < 0.1,
+        "{moved:.3} s past the cue, {since:.3} s after the loss"
+    );
+}
+
+fn long_spec_named(id: &str) -> TrackSpec {
+    TrackSpec {
+        frames: 480_000,
+        ..named(id)
+    }
 }
 
 /// A jump to a cue while the sound was dead is where it runs on from.

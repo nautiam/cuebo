@@ -4682,11 +4682,16 @@ impl Control {
             }
             return;
         }
-        let last_seek = self.seek;
+        let (last_seek, replaced) = (self.seek, self.current);
         self.send_load(self.view.clone(), Some(media));
         if let Some((_, engine, track)) = last_seek {
             self.seek = Some((self.current, engine, track));
             self.pin_and_seek(engine, true);
+        }
+        // Asked of the load this one replaces: a loss before it is applied runs on from there.
+        if let Some((_, _, position)) = self.asked_seek.filter(|(_, loads, _)| *loads == replaced) {
+            let sent = self.commands_sent + self.backlog.len() as u64;
+            self.asked_seek = Some((sent, self.current, position));
         }
         if let Some(seq) = waiting {
             self.sent_seq = self.sent_seq.max(seq);
