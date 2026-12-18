@@ -5,6 +5,11 @@ dẫn sử dụng và `README.vi.md`. Cách viết được chọn là cách gia
 thêm chữ mới thì theo bảng này; cột **Không viết** được test `app/src/i18n/viTerms.test.ts`
 kiểm, nên chữ trong cột đó làm test hỏng.
 
+Dấu thanh theo kiểu cũ (xóa, hủy), chủ dự án chọn ngày 18/12. Với vần mở oa, oe, uy (không có
+phụ âm cuối), dấu đặt ở nguyên âm đầu: xóa, khóa, hòa, khỏe, hủy, tùy, thủy. Vần có phụ âm cuối
+(hoàng, toán, khuyết, chuyển) và vần sau qu (quý, quả) thì hai kiểu như nhau. Test kiểm luật này
+theo vần, không theo danh sách chữ.
+
 Thuật ngữ nghề nghiệp giữ tiếng Anh, như giao diện: Track, Cue, Offset, Pre-roll, Frame
 rate, Timecode, LTC, MTC, Art-Net, OSC, Show Mode, Solo, Undo, Redo, template.
 
@@ -35,7 +40,7 @@ rate, Timecode, LTC, MTC, Art-Net, OSC, Show Mode, Solo, Undo, Redo, template.
 | folder | thư mục | |
 | dialog | hộp thoại | |
 | play / pause / stop | Phát / Tạm dừng / Dừng | |
-| delete | xoá | xóa |
+| delete | xóa | xoá |
 | lock / unlock | khóa / mở khóa | khoá |
 | cancel | hủy | huỷ |
 | depending on | tùy | tuỳ |
@@ -44,7 +49,3 @@ rate, Timecode, LTC, MTC, Art-Net, OSC, Show Mode, Solo, Undo, Redo, template.
 | type (gõ chữ) | gõ | |
 | import / export | nhập / xuất | |
 | chase (timecode vào) | chạy theo | |
-
-Chữ có dấu theo kiểu cũ (*khóa*, *hủy*, *tùy*) và kiểu mới (*xoá*) đang đứng cạnh nhau, vì
-mỗi chữ theo cách giao diện dùng nhiều nhất. Muốn thống nhất một kiểu thì đổi cả bảng này,
-`vi.json` và hướng dẫn trong cùng một thay đổi.

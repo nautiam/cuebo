@@ -23,7 +23,7 @@ Còn sớm, chưa dùng cho show được. Ứng dụng chưa có bản phát h�
 | Dạng sóng, thước timecode, zoom (tới từng mẫu âm thanh), dải tổng quan, kim phát, đồng hồ timecode | Dùng được |
 | Phím tắt (gán lại được phím của nhóm phát và cue), undo và redo, cài đặt, tiếng Anh và tiếng Việt | Dùng được |
 | Âm thanh: nhạc trên một thiết bị, mỗi kênh gán cho nhạc hoặc LTC, LTC trên tối đa hai thiết bị nữa, và đồng hồ mức cho mọi kênh ra | Đã có trong mã; chưa thử trên máy Windows và Mac thật |
-| Track dài tới 4 giờ: track dài hơn 90 phút được đọc một lần vào cache trên đĩa rồi phát từ đó, có giới hạn cache và **Xoá cache** | Đã có trong mã; chưa thử trên máy thật |
+| Track dài tới 4 giờ: track dài hơn 90 phút được đọc một lần vào cache trên đĩa rồi phát từ đó, có giới hạn cache và **Xóa cache** | Đã có trong mã; chưa thử trên máy thật |
 | Phát timecode (LTC, MIDI Timecode, Art-Net) | Đã có trong mã; chưa thử trên máy Windows và Mac thật |
 | Loại cue và cue: thả, kéo, đặt nhãn, đánh số, fade, solo, khóa, ẩn, cắt và dán, Tới cue, Timeline Breakdown | Dùng được |
 | Gõ TIME của cue trong bảng cue, chọn cue bằng khung kéo, ẩn hiện loại cue theo từng track, **Sửa mọi track…** | Dùng được |
