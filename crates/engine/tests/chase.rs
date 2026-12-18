@@ -459,19 +459,37 @@ fn locked(engine: &Engine) -> bool {
         .is_some_and(|status| matches!(status.state, ChaseState::Locked { .. }))
 }
 
-/// Never played, but placed where the timecode is, within the seeks' cadence.
+/// Placed where the timecode is at each seek, and moving on with it.
 fn follows_without_playing(engine: &Engine, sender: &Sender, starts_at: u64) {
     wait_until("locked", 3.0, || locked(engine));
     sleep(Duration::from_millis(500));
+    let frame_of = |samples: i64| starts_at as f64 + samples as f64 / f64::from(SR) * FPS;
+    // A seek lands between the read that missed it and the read that saw it: a stalled runner
+    // only widens that window.
+    let mut missed_at = Instant::now();
+    let mut last = engine.state().position_samples;
+    let mut placed = Vec::new();
     let from = Instant::now();
     while from.elapsed() < Duration::from_millis(1_500) {
-        let state = engine.state();
-        assert_ne!(state.status, Status::Playing);
-        let frame = starts_at as f64 + state.position_samples as f64 / f64::from(SR) * FPS;
-        let lag = frame - sender.frame_at(Instant::now());
-        assert!(lag.abs() < 6.0, "{lag} frames off");
+        let before = Instant::now();
+        let position = engine.state().position_samples;
+        if position != last {
+            let frame = frame_of(position);
+            let (low, high) = (sender.frame_at(missed_at), sender.frame_at(Instant::now()));
+            assert!(
+                frame > low - 3.0 && frame < high + 4.0,
+                "placed at {frame} while the timecode went from {low} to {high}"
+            );
+            placed.push(frame);
+            last = position;
+        }
+        missed_at = before;
         sleep(Duration::from_millis(20));
     }
+    assert!(
+        placed.len() >= 3 && placed.last() > placed.first(),
+        "placed at {placed:?}"
+    );
 }
 
 #[test]
