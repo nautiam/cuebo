@@ -2,9 +2,11 @@
 //! the sound away, so the transport, MTC and Art-Net keep going.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Once};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+
+use thread_priority::{set_current_thread_priority, ThreadPriority};
 
 use crate::engine::Renderer;
 
@@ -41,6 +43,14 @@ impl<R: Render> Silent<R> {
         let thread = thread::Builder::new()
             .name("cuebo-silent".into())
             .spawn(move || {
+                // It stands in for a device's realtime callback: held back past LEAD, a pause
+                // lands behind what the senders, at this priority too, already sent.
+                if let Err(why) = set_current_thread_priority(ThreadPriority::Max) {
+                    static TOLD: Once = Once::new();
+                    TOLD.call_once(|| {
+                        eprintln!("silent clock: raising its priority was refused ({why}), it runs at normal priority");
+                    });
+                }
                 let began = Instant::now();
                 let began_nanos = began.duration_since(epoch).as_nanos();
                 let mut out = vec![0.0; CHUNK as usize * SILENT_CHANNELS];

@@ -975,6 +975,25 @@ fn assert_in_at_once(fake: &Fake, music: &str, other: &str) {
 }
 
 #[test]
+fn a_music_slot_with_no_music_route_adds_no_delay() {
+    let fake = Fake::new();
+    set_latency(&fake, "music", 10);
+    set_latency(&fake, "ltc a", 25);
+    let only_ltc = LtcSlot {
+        routes: vec![ChannelSource::Ltc, ChannelSource::Mute],
+        ..music_slot("ltc a")
+    };
+    let engine = engine_with(&fake, vec![Some(only_ltc)]);
+    wait_until("slot 2 running", || {
+        slot_state(&engine, 0) == LtcSlotState::Running
+    });
+    // Stopped is when a delay for it would be planned, as for a slot with a music route.
+    sleep(Duration::from_millis(1500));
+    assert_eq!(output_delay_ms(&engine), 0);
+    assert_taps(&engine, 0, "a slot with no music route");
+}
+
+#[test]
 fn a_music_slot_with_no_ltc_route_and_no_ltc_gain_plays_its_music() {
     let fake = Fake::new();
     set_latency(&fake, "music", 10);

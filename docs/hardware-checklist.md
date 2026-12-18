@@ -545,8 +545,8 @@ long, with a click every second.
   slot 2 cannot keep up. Then stop and press Play again. (Unplugging the cable of slot 2 is
   another test: once plugged back, the slot joins again about a second later.)
   Expected: the music of slot 2 fades out instead of crackling, its LTC goes on, the line
-  under slot 2 says *Slot 2's music waits for the next stop (shared delay now N ms) · the LTC
-  still plays*, and the music stays silent until the stop, even once the slot is steady.
+  under slot 2 says *Slot 2's music is silent until the shared delay (now N ms) covers this
+  device, at the next stop at the earliest · the LTC still plays*, and the music stays silent until the stop, even once the slot is steady.
   After the stop the line about the extra delay may show a larger N, and at Play the music
   of slot 2 comes back. Slot 1 plays on untouched.
 - [ ] **D does not change while playing.** With slot 2 playing music, play a track that goes

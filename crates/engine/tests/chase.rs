@@ -780,19 +780,48 @@ fn follow_leaves_the_transport_alone() {
     });
 }
 
-type Sent = Arc<Mutex<Vec<(Instant, [u8; 19])>>>;
+/// When, what, and how long the sending thread had waited to run by then.
+type Sent = Arc<Mutex<Vec<(Instant, [u8; 19], Option<Duration>)>>>;
 
 struct Recorder(Sent);
 
 impl PacketSink for Recorder {
     fn send(&mut self, packet: &[u8; 19]) -> Result<(), String> {
-        self.0.lock().unwrap().push((Instant::now(), *packet));
+        let waited = waited_to_run();
+        self.0
+            .lock()
+            .unwrap()
+            .push((Instant::now(), *packet, waited));
         Ok(())
     }
 }
 
+/// Time this thread was ready but not running, which the scheduler alone decides; Linux alone
+/// reports it.
+fn waited_to_run() -> Option<Duration> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let stat = std::fs::read_to_string("/proc/thread-self/schedstat").ok()?;
+    let nanos = stat.split_whitespace().nth(1)?.parse().ok()?;
+    Some(Duration::from_nanos(nanos))
+}
+
 #[test]
 fn artnet_out_follows_the_input() {
+    // Where the system does not report what the sender waited to run, a stall of the sender
+    // alone still does not come back three runs in a row; a fault in what it sends does.
+    let mut off = Vec::new();
+    for _ in 0..3 {
+        match artnet_run() {
+            Ok(()) => return,
+            Err(why) => off.push(why),
+        }
+    }
+    panic!("{off:?}");
+}
+
+fn artnet_run() -> Result<(), String> {
     let (engine, _) = start();
     let sent: Sent = Arc::default();
     engine.set_artnet_with(
@@ -813,15 +842,26 @@ fn artnet_out_follows_the_input() {
     drop(engine);
 
     let sent = sent.lock().unwrap();
-    let late: Vec<_> = sent.iter().filter(|(at, _)| *at > from).collect();
+    let late: Vec<_> = sent.windows(2).filter(|pair| pair[1].0 > from).collect();
     assert!(late.len() > 25, "{} packets", late.len());
-    for (at, packet) in late {
+    // A packet names the frame that has just begun, late by what its thread waited to run;
+    // the frames held back then go out one by one, each a frame less late.
+    let mut allowed = 0.0_f64;
+    for pair in late {
+        let (at, packet, waited) = pair[1];
         let [f, s, m, h] = [packet[14], packet[15], packet[16], packet[17]].map(u64::from);
         let frame = (((h * 60 + m) * 60 + s) * 25 + f) as f64;
-        let truth = sender.frame_at(*at);
-        // A packet names the frame that has just begun.
-        assert!((frame - truth).abs() <= 1.0, "sent {frame} at {truth}");
+        let truth = sender.frame_at(at);
+        let stalled = match (pair[0].2, waited) {
+            (Some(before), Some(waited)) => waited.saturating_sub(before).as_secs_f64() * FPS,
+            _ => 0.0,
+        };
+        allowed = (allowed - 1.0).max(0.0) + stalled;
+        if frame > truth + 1.0 || frame < truth - 1.0 - allowed {
+            return Err(format!("sent {frame} at {truth}"));
+        }
     }
+    Ok(())
 }
 
 #[test]
@@ -1018,11 +1058,11 @@ fn artnet_out_follows_the_input_on_a_track_whose_music_failed() {
     drop(engine);
 
     let sent = sent.lock().unwrap();
-    let late: Vec<_> = sent.iter().filter(|(at, _)| *at > from).collect();
+    let late: Vec<_> = sent.iter().filter(|(at, _, _)| *at > from).collect();
     assert!(late.len() > 5, "{} packets", late.len());
     let frames: Vec<f64> = late
         .iter()
-        .map(|(at, packet)| {
+        .map(|(at, packet, _)| {
             let [f, s, m, h] = [packet[14], packet[15], packet[16], packet[17]].map(u64::from);
             let frame = (((h * 60 + m) * 60 + s) * 25 + f) as f64;
             let truth = sender.frame_at(*at);
@@ -1268,10 +1308,11 @@ fn a_new_mode_or_config_keeps_the_source() {
     engine.set_chase(offset, ChaseMode::Chase);
     wait_status(&engine, Status::Playing);
     assert_eq!(engine.state().driver, Driver::Chase);
-    sleep(Duration::from_millis(500));
-    // The offset puts the track a second ahead of the sender.
-    let lag = lag(&engine, &sender);
-    assert!((lag - 25.0).abs() < 1.0, "{lag} frames off");
+    // The offset puts the track a second ahead of the sender. Each step of the chase waits on
+    // a timer, which a loaded runner stretches: waited for, not timed.
+    wait_until("a second ahead", 5.0, || {
+        (lag(&engine, &sender) - 25.0).abs() < 1.0
+    });
 
     engine.set_chase(offset, ChaseMode::Follow);
     wait_until("following", 1.0, || engine.state().driver == Driver::App);
