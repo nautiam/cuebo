@@ -492,6 +492,10 @@ impl Follower {
     /// Off fades the music out; the follower keeps tracking slot 1.
     pub fn set_gain(&mut self, on: bool) {
         self.music_on = on;
+        // Silent until it locks, so nothing to fade: its ramp would not have run by then.
+        if !on && self.lock.is_none() {
+            self.music_gain = 0.0;
+        }
     }
 
     /// Heard this much later than slot 1 from now on: a jump, not a restart.
@@ -1153,6 +1157,29 @@ mod tests {
             },
         );
         last_loud
+    }
+
+    #[test]
+    fn a_follower_muted_before_it_locks_is_never_heard() {
+        for lead_ms in [12.0, 15.0, 18.0] {
+            let (mut tap, mut follower) = follow(config(RATE, 1 << 16));
+            follower.set_gain(false);
+            let block = vec![0.25f32; 256];
+            let (mut left, mut right) = (vec![0.0; 256], vec![0.0; 256]);
+            let mut loudest = 0.0f32;
+            drive(
+                3.0,
+                (RATE, 256, 0.0),
+                (RATE, 256),
+                |first, at| tap.write(&block, &block, first, (at + 12e6 + lead_ms * 1e6) as u64, 0),
+                |first, at| {
+                    follower.render(&mut left, &mut right, first, (at + 12e6) as u64);
+                    loudest = left.iter().fold(loudest, |m, v| m.max(v.abs()));
+                },
+            );
+            assert!(follower.ratio().is_some(), "locked with {lead_ms} ms");
+            assert_eq!(loudest, 0.0, "heard with {lead_ms} ms of lead");
+        }
     }
 
     #[test]

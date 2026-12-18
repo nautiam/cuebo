@@ -1000,11 +1000,49 @@ impl MusicLink {
         self.muted_at = Some(now);
     }
 
-    /// Cut before its fade-out is heard, the music clicks.
-    fn detach_due(&self, now: Instant) -> bool {
+    /// Cut before its fade-out is heard, the music clicks; a slow device renders the fade up
+    /// to two of its callbacks later.
+    fn detach_due(&self, now: Instant, block: Duration) -> bool {
         self.off_at.is_some()
             && !self.on
-            && self.muted_at.is_some_and(|at| now >= at + MUSIC_DETACH)
+            && self
+                .muted_at
+                .is_some_and(|at| now >= at + MUSIC_DETACH + 2 * block)
+    }
+
+    /// While behind and playing: the delay it needs, in nanoseconds, once a dip has lasted
+    /// `BEHIND_AFTER`, from the best lead over that time.
+    fn behind_need(
+        &mut self,
+        now: Instant,
+        lead: Option<f64>,
+        own_fault: bool,
+        applied: f64,
+    ) -> Option<f64> {
+        // Short of room, its ring runs dry at every tick: holes are what it measures, so only
+        // the tap's own drops are left out.
+        if let Some(lead) = lead.filter(|_| own_fault) {
+            self.dips.push_back((now, lead));
+        }
+        let lasting = self
+            .dips
+            .front()
+            .is_some_and(|(at, _)| now >= *at + BEHIND_AFTER);
+        while self
+            .dips
+            .get(1)
+            .is_some_and(|(at, _)| now >= *at + BEHIND_AFTER)
+        {
+            self.dips.pop_front();
+        }
+        lasting.then(|| {
+            let best = self
+                .dips
+                .iter()
+                .map(|(_, lead)| *lead)
+                .fold(f64::MIN, f64::max);
+            applied - best
+        })
     }
 
     fn wants_on(&self) -> bool {
@@ -1020,6 +1058,11 @@ struct KeptNeed {
     music: Option<String>,
     latency_1: u64,
     delay_ms: i32,
+}
+
+/// More delay than planned only adds lead.
+fn delay_in_place(applied: usize, planned: usize) -> bool {
+    applied >= planned
 }
 
 /// `first` is the need from the reported latencies, with slot 1's latency.
@@ -1108,6 +1151,16 @@ fn ltc_routes(routes: &[ChannelSource], music: bool) -> [ChannelSource; MAX_CHAN
 }
 
 /// Sent again on a later tick when the queue is full.
+/// One callback of the device, once it reports one.
+fn block_period(opened: &Opened) -> Duration {
+    let rate = u64::from(opened.info.sample_rate.max(1));
+    let frames = opened
+        .health
+        .latency()
+        .map_or(0, |(_, frames)| frames as u64);
+    Duration::from_nanos(frames * 1_000_000_000 / rate)
+}
+
 fn tell_music(out: &mut LtcOut, now: Instant) {
     if let Some(music) = &mut out.music {
         let on = music.wants_on();
@@ -3036,7 +3089,7 @@ impl Control {
                     tap: Some(Box::new(tap)),
                 });
             }
-            Some(music) if music.detach_due(now) => {
+            Some(music) if music.detach_due(now, block_period(&out.opened)) => {
                 if out.control.send(LtcCommand::Follower(None)) {
                     out.music = None;
                     slot.unsent = true;
@@ -3066,8 +3119,10 @@ impl Control {
         let rate = self.engine_rate;
         let applied = self.applied_delay_nanos as f64;
         // Until the core drains, it keeps the old delay: a slot planned for the new one waits.
-        let delay_ready = self.link.shared.read().snapshot.output_delay
-            == delay_frames(self.output_delay_nanos, rate);
+        let delay_ready = delay_in_place(
+            self.link.shared.read().snapshot.output_delay,
+            delay_frames(self.output_delay_nanos, rate),
+        );
         let music_name = self.output_name();
         let slot_1 = self.slot_1_latency();
         let nanos = |frames: f64| frames * 1e9 / f64::from(rate);
@@ -3135,35 +3190,13 @@ impl Control {
                 // Muted, it still follows: what it lacks says what it needs at the stop.
                 // Only a dip that lasts: one bad reading would raise D for the whole track.
                 if music.phase == MusicPhase::Behind {
-                    // Short of room, its ring runs dry at every tick: holes are what it
-                    // measures, so only the tap's own drops are left out.
-                    if let Some(lead) = lead.filter(|_| own_fault) {
-                        music.dips.push_back((now, lead));
-                    }
-                    let lasting = music
-                        .dips
-                        .front()
-                        .is_some_and(|(at, _)| now >= *at + BEHIND_AFTER);
-                    while music
-                        .dips
-                        .get(1)
-                        .is_some_and(|(at, _)| now >= *at + BEHIND_AFTER)
-                    {
-                        music.dips.pop_front();
-                    }
-                    if lasting {
-                        let best = music
-                            .dips
-                            .iter()
-                            .map(|(_, lead)| *lead)
-                            .fold(f64::MIN, f64::max);
-                        let wanted = applied - best;
-                        measured = Some(
+                    measured = music
+                        .behind_need(now, lead, own_fault, applied)
+                        .map(|wanted| {
                             slot.need
                                 .as_ref()
-                                .map_or(wanted, |kept| kept.nanos.max(wanted)),
-                        );
-                    }
+                                .map_or(wanted, |kept| kept.nanos.max(wanted))
+                        });
                 } else {
                     music.dips.clear();
                 }
@@ -6094,10 +6127,16 @@ mod tests {
         let mut link = MusicLink::new(Arc::default(), Arc::default(), MusicPhase::In);
         link.off_at = Some(from);
         let late = from + MUSIC_DETACH * 4;
-        assert!(!link.detach_due(late), "the fade-out was never sent");
+        let block = Duration::from_millis(5);
+        assert!(!link.detach_due(late, block), "the fade-out was never sent");
         link.muted(late);
-        assert!(!link.detach_due(late + MUSIC_DETACH / 2));
-        assert!(link.detach_due(late + MUSIC_DETACH));
+        assert!(!link.detach_due(late + MUSIC_DETACH / 2, block));
+        assert!(link.detach_due(late + MUSIC_DETACH + 2 * block, block));
+        // A device that calls back every 100 ms has not rendered the fade yet.
+        let block = Duration::from_millis(100);
+        assert!(!link.detach_due(late + MUSIC_DETACH, block));
+        assert!(!link.detach_due(late + MUSIC_DETACH + block, block));
+        assert!(link.detach_due(late + MUSIC_DETACH + 2 * block, block));
     }
 
     #[test]
@@ -6112,6 +6151,44 @@ mod tests {
             (joining, false),
         ] {
             assert_eq!(MusicLink::new(Arc::default(), Arc::default(), phase).on, on);
+        }
+    }
+
+    #[test]
+    fn a_higher_delay_still_applied_leaves_room_for_the_planned_one() {
+        assert!(delay_in_place(4_800, 4_800));
+        assert!(
+            delay_in_place(9_600, 4_800),
+            "a lower delay waits for the drain"
+        );
+        assert!(!delay_in_place(2_400, 4_800));
+    }
+
+    #[test]
+    fn only_a_dip_that_lasts_500_ms_sets_the_need_of_a_slot_behind() {
+        let ms = |ms: f64| ms * 1e6;
+        let applied = ms(60.0);
+        let from = Instant::now();
+        let needs = |leads: &dyn Fn(u64) -> f64| {
+            let mut link = MusicLink::new(Arc::default(), Arc::default(), MusicPhase::Behind);
+            (0..=60u64)
+                .map(|n| {
+                    let now = from + Duration::from_millis(10 * n);
+                    (10 * n, link.behind_need(now, Some(leads(n)), true, applied))
+                })
+                .collect::<Vec<_>>()
+        };
+        // One bad reading as it went behind, then room: the room is what counts.
+        for (at, need) in needs(&|n| if n == 0 { ms(-15.0) } else { ms(2.0) }) {
+            if at < 500 {
+                assert_eq!(need, None, "at {at} ms");
+            } else {
+                assert_eq!(need, Some(applied - ms(2.0)), "at {at} ms");
+            }
+        }
+        for (at, need) in needs(&|_| ms(-15.0)) {
+            let want = (at >= 500).then_some(applied + ms(15.0));
+            assert_eq!(need, want, "at {at} ms");
         }
     }
 

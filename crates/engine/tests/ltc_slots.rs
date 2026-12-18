@@ -1216,8 +1216,15 @@ fn music_turned_on_while_playing_joins_when_the_delay_is_enough() {
     engine.play(2);
     wait_until("play", || engine.state().status == Status::Playing);
     sleep(Duration::from_secs(1));
+    record(&fake, &["music", "ltc b"]);
     engine.set_ltc_slots(vec![Some(music_slot("ltc a")), Some(music_slot("ltc b"))]);
     let turned_on = Instant::now();
+    // It waits for a lead held for 1 s: no music before, not even as it first locks.
+    sleep(Duration::from_millis(900));
+    assert!(
+        positions(&fake, "ltc b").is_empty(),
+        "music before it joined"
+    );
     wait_until("slot 3 joins", || {
         record(&fake, &["music", "ltc b"]);
         sleep(Duration::from_millis(100));
