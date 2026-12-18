@@ -572,11 +572,11 @@ khi thiết bị của khe 1 mất, và tự nhận lại thiết bị ngay khi 
   mất dừng ngay: LTC của nó, và cả nhạc nếu **Phát nhạc** đang bật. Thanh dưới chuyển đỏ, cả
   trong Show Mode, với dòng *Thiết bị LTC đã ngắt*, hoặc *Thiết bị khe 2 đã ngắt: nhạc và LTC
   của khe đã dừng* khi khe đó phát nhạc. Dòng dưới khe ghi *Chưa kết nối*. Độ trễ chung giữ
-  nguyên, để khe vừa lại khi trở về. Khi cắm lại đúng thiết bị đó, Cuebo tự mở lại, và LTC đi
-  tiếp đúng khung của chỗ nhạc đang phát, không cần bấm Play. Nhạc của khe vào lại sau khoảng
-  một giây nếu đang phát, hoặc ở lần dừng kế nếu thiết bị giờ cần độ trễ lớn hơn. Nếu không
-  trở lại, hãy kiểm tra dây và dòng dưới khe. Tắt **Phát nhạc** của khe đó thì độ trễ chung
-  hạ xuống ở lần dừng kế.
+  nguyên, cả qua lần dừng, để khe về là nhạc của nó vào ngay. Khi cắm lại đúng thiết bị đó,
+  Cuebo tự mở lại, và LTC đi tiếp đúng khung của chỗ nhạc đang phát, không cần bấm Play. Đang
+  phát thì nhạc của khe vào lại sau khoảng một giây; nếu lúc đó khe chưa theo kịp thì nhạc im
+  tới lần dừng kế. Nếu không trở lại, hãy kiểm tra dây và dòng dưới khe. Muốn bỏ độ trễ đang
+  giữ, hãy tắt khe hoặc tắt **Phát nhạc**: độ trễ hạ xuống ở lần dừng kế.
 - **Mất thiết bị của timecode vào:** Cuebo cũng tự mở lại đầu vào LTC khi thiết bị được cắm
   lại, đúng kênh cũ (xem
   [Chạy theo timecode từ máy khác](#chạy-theo-timecode-từ-máy-khác)).
