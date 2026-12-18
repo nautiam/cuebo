@@ -433,13 +433,10 @@ mod tests {
 
     #[test]
     fn sender_keeps_jitter_low_on_a_jittery_clock() {
-        let worst = (0..50).map(|_| overslept_1_ms()).max().unwrap();
-        if worst > Duration::from_millis(1) {
-            eprintln!("skipped: this machine overslept 1 ms by {worst:?}");
-            return;
-        }
-        // Where the system does not report what the sender waited to run, a stall of the
-        // sender alone still does not come back three runs in a row; a fault in its timing does.
+        // Each run probes the machine for as long as it lasts, so one held at the start is
+        // just a run unseen. Where the system does not report what the sender waited to run,
+        // a stall of the sender alone still does not come back three runs in a row; a fault in
+        // its timing does.
         let mut off = Vec::new();
         for _ in 0..3 {
             match jittery_run() {
