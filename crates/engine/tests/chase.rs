@@ -2,17 +2,18 @@
 
 use std::net::Ipv4Addr;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use cuebo_engine::chase::TimecodeSource;
 use cuebo_engine::chase::{ChaseConfig, ChaseState, InputProblem, SampleKind, TimecodeSample};
+use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
 use cuebo_engine::{
-    ArtnetConfig, ArtnetTarget, ChaseMode, Driver, EndAction, Engine, EngineEvent, InProblem,
-    Loader, LoopRange, Media, MediaError, MediaInfo, PacketSink, Problem, Status, TrackSpec,
-    TransportState,
+    ArtnetConfig, ArtnetTarget, ChaseMode, DeviceInfo, Driver, EndAction, Engine, EngineEvent,
+    InProblem, Loader, LoopRange, Media, MediaError, MediaInfo, OpenDevice, PacketSink, Problem,
+    Status, StreamConfig, TrackSpec, TransportState,
 };
 use timecode::FrameRate;
 
@@ -66,6 +67,13 @@ impl Sender {
         s.emitted = 0;
     }
 
+    /// Sends again, from where it would be had it never stopped.
+    fn resume(&self) {
+        let now = self.frame_at(Instant::now()) as u64;
+        self.jump(now);
+        self.0.lock().unwrap().quiet = false;
+    }
+
     fn go_quiet(&self, problem: Option<InputProblem>) {
         let mut s = self.0.lock().unwrap();
         s.quiet = true;
@@ -107,6 +115,440 @@ type Events = Arc<Mutex<Vec<(Instant, EngineEvent)>>>;
 
 fn silence() -> Loader {
     gated(Arc::new(AtomicBool::new(true)))
+}
+
+const LOUD: f32 = 0.1;
+
+fn loud() -> Loader {
+    Arc::new(move |_: &Path, _: &[u16], rate: u32, _: &AtomicBool| {
+        let len = SECONDS as usize * rate as usize;
+        let media = Media {
+            sample_rate: rate,
+            left: vec![LOUD; len].into_boxed_slice(),
+            right: vec![LOUD; len].into_boxed_slice(),
+        };
+        let info = MediaInfo {
+            sample_rate: SR,
+            channels: 2,
+            frames: SECONDS * u64::from(SR),
+        };
+        Ok::<_, MediaError>((media, info))
+    })
+}
+
+/// A device heard `latency` after each callback, which it reports as cpal does. Each stream
+/// it opens records its left channel. Both are in nanoseconds and may change while it runs.
+struct Late {
+    latency: Arc<AtomicU64>,
+    /// What it tells the engine, as Bluetooth may say less than it is.
+    says: Arc<AtomicU64>,
+    streams: Mutex<Vec<Arc<Mutex<Vec<f32>>>>>,
+    /// Its callbacks stop, as a device that hangs.
+    stalled: Arc<AtomicBool>,
+    /// It will not open, as a device unplugged.
+    refused: AtomicBool,
+}
+
+struct Running {
+    stop: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(thread) = self.thread.take() {
+            thread.join().unwrap();
+        }
+    }
+}
+
+const LATE_BLOCK: usize = 480;
+
+impl Devices for Late {
+    fn list(&self) -> Vec<DeviceInfo> {
+        vec![DeviceInfo {
+            name: "late".into(),
+            channels: 2,
+            is_default: true,
+        }]
+    }
+
+    fn open(
+        &self,
+        _: Option<&str>,
+        epoch: Instant,
+        make: &mut dyn FnMut(u32, usize) -> Renderer,
+    ) -> Result<Opened, Problem> {
+        if self.refused.load(Ordering::SeqCst) {
+            return Err(Problem::DeviceOpen("unplugged".into()));
+        }
+        let mut renderer = make(SR, 2);
+        let health = Arc::new(Health::default());
+        let stop = Arc::new(AtomicBool::new(false));
+        let (stopping, beat) = (stop.clone(), health.clone());
+        let recorded = Arc::new(Mutex::new(Vec::new()));
+        self.streams.lock().unwrap().push(recorded.clone());
+        let (latency, says) = (self.latency.clone(), self.says.clone());
+        let stalled = self.stalled.clone();
+        let thread = std::thread::spawn(move || {
+            let began = Instant::now();
+            let mut clock = 0u64;
+            let mut out = vec![0.0; LATE_BLOCK * 2];
+            let mut missed = false;
+            while !stopping.load(Ordering::SeqCst) {
+                if stalled.load(Ordering::SeqCst) {
+                    missed = true;
+                    sleep(Duration::from_millis(2));
+                    continue;
+                }
+                let due = began.elapsed().as_nanos() as u64 * u64::from(SR) / 1_000_000_000;
+                if std::mem::take(&mut missed) {
+                    // As a device does: what it missed is dropped, not rendered late in a burst.
+                    let block = LATE_BLOCK as u64;
+                    clock = clock.max(due.saturating_sub(block) / block * block);
+                }
+                while clock + LATE_BLOCK as u64 <= due {
+                    let at = began.duration_since(epoch).as_nanos() as u64
+                        + clock * 1_000_000_000 / u64::from(SR)
+                        + latency.load(Ordering::SeqCst);
+                    beat.callback();
+                    beat.note_latency(says.load(Ordering::SeqCst), LATE_BLOCK);
+                    renderer.render(&mut out, at);
+                    recorded.lock().unwrap().extend(out.iter().step_by(2));
+                    clock += LATE_BLOCK as u64;
+                }
+                sleep(Duration::from_millis(2));
+            }
+        });
+        Ok(Opened {
+            info: OpenDevice {
+                name: "late".into(),
+                channels: 2,
+                sample_rate: SR,
+            },
+            health,
+            stream: Box::new(Running {
+                stop,
+                thread: Some(thread),
+            }),
+        })
+    }
+}
+
+fn start_late(latency: Duration, loader: Loader) -> (Engine, Events, Arc<Late>) {
+    start_late_saying(latency, latency, loader)
+}
+
+fn start_late_saying(
+    latency: Duration,
+    says: Duration,
+    loader: Loader,
+) -> (Engine, Events, Arc<Late>) {
+    start_late_with(latency, says, loader, false)
+}
+
+/// `refused`: the device is not there at first, so the engine starts on the silent clock.
+fn start_late_with(
+    latency: Duration,
+    says: Duration,
+    loader: Loader,
+    refused: bool,
+) -> (Engine, Events, Arc<Late>) {
+    let events: Events = Arc::default();
+    let sink = events.clone();
+    let late = Arc::new(Late {
+        latency: Arc::new(AtomicU64::new(latency.as_nanos() as u64)),
+        says: Arc::new(AtomicU64::new(says.as_nanos() as u64)),
+        streams: Mutex::default(),
+        stalled: Arc::default(),
+        refused: AtomicBool::new(refused),
+    });
+    let devices: Arc<dyn Devices> = late.clone();
+    let engine = Engine::start_with_devices(
+        loader,
+        devices,
+        StreamConfig::in_memory_only(),
+        move |event| sink.lock().unwrap().push((Instant::now(), event)),
+    );
+    engine.set_device(Some("late"));
+    engine.load(1, Some(track("a", START)));
+    (engine, events, late)
+}
+
+/// Locked, and no seek over ten seconds once settled.
+fn stays_locked(engine: &Engine, sender: &Sender, events: &Events) {
+    wait_until("playing", 5.0, || engine.state().status == Status::Playing);
+    sleep(Duration::from_secs(3));
+    let from = Instant::now();
+    sleep(Duration::from_secs(10));
+    assert_eq!(seeks(events, from), 0, "seeking on");
+    let lag = lag(engine, sender);
+    assert!(lag.abs() < 0.5, "{lag} frames off");
+}
+
+#[test]
+fn a_chase_locks_with_an_output_delay() {
+    let (engine, events, _late) = start_late(Duration::from_millis(40), silence());
+    engine.set_output_delay(Duration::from_millis(300));
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    stays_locked(&engine, &sender, &events);
+}
+
+#[test]
+fn a_long_delay_on_a_slow_device_does_not_resync_forever() {
+    let (engine, events, _late) = start_late(Duration::from_millis(200), silence());
+    engine.set_output_delay(Duration::from_millis(500));
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    stays_locked(&engine, &sender, &events);
+}
+
+#[test]
+fn a_chase_stays_locked_when_the_delay_changes_between_runs() {
+    let (engine, events, _late) = start_late(Duration::from_millis(40), silence());
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    stays_locked(&engine, &sender, &events);
+    sender.go_quiet(None);
+    wait_until("paused without a signal", 5.0, || {
+        engine.state().status != Status::Playing
+    });
+    // The chase holds the transport: the delay may change, and the lead it learnt with it.
+    engine.set_output_delay(Duration::from_millis(60));
+    sleep(Duration::from_millis(200));
+    engine.set_output_delay(Duration::from_millis(300));
+    sleep(Duration::from_millis(200));
+    sender.resume();
+    stays_locked(&engine, &sender, &events);
+}
+
+#[test]
+fn a_delay_applied_by_a_device_change_keeps_the_chase_locked() {
+    let (engine, events, _late) = start_late(Duration::from_millis(40), silence());
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    stays_locked(&engine, &sender, &events);
+    // Waits while playing; the device change drains the line and the new core starts with it.
+    engine.set_output_delay(Duration::from_millis(300));
+    sleep(Duration::from_millis(50));
+    engine.set_device(Some("late"));
+    stays_locked(&engine, &sender, &events);
+}
+
+#[test]
+fn a_chase_waits_for_a_new_delay_before_it_plays() {
+    let (engine, events, late) = start_late(Duration::from_millis(40), silence());
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    wait_until("playing", 5.0, || engine.state().status == Status::Playing);
+    sleep(Duration::from_secs(2));
+    sender.go_quiet(None);
+    wait_until("paused", 5.0, || engine.state().status != Status::Playing);
+    sleep(Duration::from_millis(500));
+    // Nothing renders, so the core cannot take the new delay yet.
+    late.stalled.store(true, Ordering::SeqCst);
+    engine.set_output_delay(Duration::from_millis(300));
+    sender.resume();
+    sleep(Duration::from_millis(600));
+    late.stalled.store(false, Ordering::SeqCst);
+    let back = Instant::now();
+    wait_until("playing", 3.0, || engine.state().status == Status::Playing);
+    sleep(Duration::from_secs(3));
+    // After its catch-up burst of callbacks.
+    let seeks = seeks(&events, back + Duration::from_millis(300));
+    assert_eq!(seeks, 0, "seeked {seeks} times");
+    let lag = lag(&engine, &sender);
+    assert!(lag.abs() < 0.5, "{lag} frames off");
+}
+
+#[test]
+fn a_chase_that_starts_while_the_track_decodes_learns_from_its_own_seek() {
+    let open = Arc::new(AtomicBool::new(false));
+    let (engine, events, _late) = start_late(Duration::from_millis(40), gated(open.clone()));
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    // The chase locks and seeks while the music still decodes; the decode plays its last seek.
+    sleep(Duration::from_millis(700));
+    open.store(true, Ordering::SeqCst);
+    wait_until("playing", 5.0, || engine.state().status == Status::Playing);
+    // Learnt from the decode's own play, it would stay off until three resyncs.
+    wait_until("within half a frame", 1.0, || {
+        lag(&engine, &sender).abs() < 0.5
+    });
+    stays_locked(&engine, &sender, &events);
+}
+
+#[test]
+fn a_chase_turned_on_while_the_app_plays_learns_from_its_own_seek() {
+    let (engine, events, _late) = start_late(Duration::from_millis(40), silence());
+    engine.play(2);
+    wait_until("playing", 5.0, || engine.state().status == Status::Playing);
+    sleep(Duration::from_secs(1));
+    // Ten seconds from where the app plays.
+    let sender = Sender::new(START + 125 + 250, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    wait_until("near", 5.0, || lag(&engine, &sender).abs() < 20.0);
+    // Had it learnt from the app's play, it would stay off until three resyncs.
+    wait_until("within half a frame", 1.0, || {
+        lag(&engine, &sender).abs() < 0.5
+    });
+    stays_locked(&engine, &sender, &events);
+}
+
+#[test]
+fn a_device_opened_for_the_first_chase_play_is_chased_within_half_a_frame() {
+    let latency = Duration::from_millis(120);
+    let (engine, events, late) = start_late_with(latency, latency, silence(), true);
+    wait_until("the silent clock", 2.0, || engine.status().device.is_none());
+    late.refused.store(false, Ordering::SeqCst);
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    wait_until("the device", 5.0, || engine.status().device.is_some());
+    stays_locked(&engine, &sender, &events);
+}
+
+#[test]
+fn a_device_of_another_latency_is_learnt_again() {
+    let (engine, events, late) = start_late(Duration::from_millis(40), silence());
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    stays_locked(&engine, &sender, &events);
+    // 1.5 frames more: under the resync, so only learning again finds it.
+    late.latency.store(100_000_000, Ordering::SeqCst);
+    late.says.store(100_000_000, Ordering::SeqCst);
+    engine.set_device(Some("late"));
+    stays_locked(&engine, &sender, &events);
+}
+
+#[test]
+fn a_lead_that_keeps_resyncing_is_learnt_again() {
+    let (engine, events, late) = start_late(Duration::from_millis(40), silence());
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    stays_locked(&engine, &sender, &events);
+    // Heard 150 ms later than it says from now on, with nothing reopened.
+    late.latency.store(190_000_000, Ordering::SeqCst);
+    sleep(Duration::from_secs(5));
+    stays_locked(&engine, &sender, &events);
+}
+
+/// Worst lag over five seconds, from two seconds after it plays, with no seek in them.
+fn chased_within(engine: &Engine, sender: &Sender, events: &Events) -> f64 {
+    chase(engine, sender, ChaseMode::Chase);
+    wait_until("playing", 5.0, || engine.state().status == Status::Playing);
+    sleep(Duration::from_secs(2));
+    let from = Instant::now();
+    let mut worst: f64 = 0.0;
+    while from.elapsed() < Duration::from_secs(5) {
+        worst = worst.max(lag(engine, sender).abs());
+        sleep(Duration::from_millis(20));
+    }
+    assert_eq!(seeks(events, from), 0, "seeking on");
+    worst
+}
+
+#[test]
+fn a_slow_device_is_chased_within_half_a_frame() {
+    let (engine, events, _late) = start_late(Duration::from_millis(80), silence());
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    let worst = chased_within(&engine, &sender, &events);
+    assert!(worst < 0.5, "{worst} frames off");
+    // What the device says is enough: no second seek once the lead is learnt. The first
+    // 100 ms hold the start, before its sound is heard.
+    let played = events
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(_, event)| {
+            matches!(event, EngineEvent::Transport(state) if state.status == Status::Playing)
+        })
+        .map(|(at, _)| *at)
+        .unwrap();
+    let after = played + Duration::from_millis(150);
+    assert_eq!(seeks_over(&events, after, 0.015), 0, "seeked again");
+}
+
+#[test]
+fn a_device_heard_later_than_it_says_is_chased_within_half_a_frame() {
+    let (engine, events, _late) = start_late_saying(
+        Duration::from_millis(100),
+        Duration::from_millis(20),
+        silence(),
+    );
+    engine.set_output_delay(Duration::from_millis(300));
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    let worst = chased_within(&engine, &sender, &events);
+    assert!(worst < 0.5, "{worst} frames off");
+}
+
+#[test]
+fn a_new_link_does_not_move_the_chase_lead() {
+    let (engine, events, late) = start_late(Duration::from_millis(40), silence());
+    engine.set_output_delay(Duration::from_millis(300));
+    wait_until("the delay applied", 3.0, || {
+        engine.status().output_delay_ms == 300
+    });
+    late.refused.store(true, Ordering::SeqCst);
+    engine.set_device(Some("late"));
+    wait_until("on the silent clock", 3.0, || {
+        engine.status().device.is_none()
+    });
+    late.refused.store(false, Ordering::SeqCst);
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    // The chase opens the device again before it plays: a new link, the same delay.
+    let until = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < until {
+        assert_eq!(engine.status().output_delay_ms, 300);
+        sleep(Duration::from_millis(1));
+    }
+    assert!(
+        engine.status().device.is_some(),
+        "the device never came back"
+    );
+    stays_locked(&engine, &sender, &events);
+}
+
+#[test]
+fn a_device_change_does_not_wait_on_a_device_that_stopped() {
+    let (engine, _events, late) = start_late(Duration::from_millis(10), loud());
+    engine.set_output_delay(Duration::from_millis(300));
+    sleep(Duration::from_millis(100));
+    engine.play(2);
+    wait_status(&engine, Status::Playing);
+    sleep(Duration::from_millis(300));
+    let old = late.streams.lock().unwrap().len();
+    late.stalled.store(true, Ordering::SeqCst);
+    let asked = Instant::now();
+    let stall = late.stalled.clone();
+    let releaser = std::thread::spawn(move || {
+        sleep(Duration::from_millis(1_000));
+        stall.store(false, Ordering::SeqCst);
+    });
+    engine.set_device(Some("late"));
+    let took = asked.elapsed();
+    releaser.join().unwrap();
+    assert_eq!(late.streams.lock().unwrap().len(), old + 1);
+    assert!(took < Duration::from_millis(250), "waited {took:?}");
+}
+
+#[test]
+fn a_device_change_while_playing_lets_the_delayed_music_fade_out() {
+    let (engine, _events, late) = start_late(Duration::from_millis(10), loud());
+    engine.set_output_delay(Duration::from_millis(300));
+    sleep(Duration::from_millis(100));
+    engine.play(2);
+    wait_status(&engine, Status::Playing);
+    sleep(Duration::from_millis(800));
+    engine.set_device(Some("late"));
+    let first = late.streams.lock().unwrap()[0].clone();
+    let heard = first.lock().unwrap().clone();
+    let last = heard.iter().rposition(|&v| v != 0.0).expect("music heard");
+    // The fade reached the wire before the stream closed: no cut at full level.
+    assert!(heard[last].abs() < LOUD / 4.0, "cut at {}", heard[last]);
+    assert!(heard[..last].iter().any(|&v| (v - LOUD).abs() < 1e-6));
 }
 
 /// Silence that decodes only once `open` is set.
@@ -193,6 +635,10 @@ fn lag(engine: &Engine, sender: &Sender) -> f64 {
 
 /// Seeks the engine made while playing: steps in position that time does not explain.
 fn seeks(events: &Events, after: Instant) -> usize {
+    seeks_over(events, after, 0.05)
+}
+
+fn seeks_over(events: &Events, after: Instant, seconds: f64) -> usize {
     let playing: Vec<(Instant, i64)> = events
         .lock()
         .unwrap()
@@ -208,7 +654,7 @@ fn seeks(events: &Events, after: Instant) -> usize {
         .windows(2)
         .filter(|pair| {
             let elapsed = (pair[1].0 - pair[0].0).as_secs_f64() * f64::from(SR);
-            (pair[1].1 - pair[0].1) as f64 - elapsed > f64::from(SR) * 0.05
+            ((pair[1].1 - pair[0].1) as f64 - elapsed).abs() > f64::from(SR) * seconds
         })
         .count()
 }
@@ -565,6 +1011,21 @@ fn a_chase_held_on_a_broken_track_plays_once_a_good_one_loads() {
     engine.load(2, Some(track("c", START)));
     wait_until("playing", 1.5, || engine.state().status == Status::Playing);
     wait_until("at the timecode", 1.0, || lag(&engine, &sender).abs() < 1.0);
+}
+
+#[test]
+fn a_play_waiting_for_its_track_is_answered_while_the_chase_has_no_signal() {
+    let open = Arc::new(AtomicBool::new(false));
+    let (engine, _) = start_loading(gated(open.clone()));
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    sender.go_quiet(None);
+    engine.play(2);
+    chase(&engine, &sender, ChaseMode::Chase);
+    sleep(Duration::from_millis(500));
+    open.store(true, Ordering::SeqCst);
+    wait_until("seq 2 answered", 1.0, || engine.state().seq >= 2);
+    sleep(Duration::from_millis(300));
+    assert_ne!(engine.state().status, Status::Playing);
 }
 
 #[test]

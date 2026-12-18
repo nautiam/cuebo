@@ -1135,16 +1135,28 @@ test("the settings of a shell that knows no cache cap get 20 GB, and a cap it se
 test("a damaged LTC slot is read as its default, and the other slot is kept", async () => {
   const backend = new TauriBackend();
   const settings = structuredClone(DEFAULT_SETTINGS);
-  settings.audioOutput.ltcSlots = [
+  // As a shell from before music on the slots sends them.
+  (settings.audioOutput as { ltcSlots: unknown }).ltcSlots = [
     { enabled: true, device: "A", delayMs: 900 },
     { enabled: true, device: "B", delayMs: 4 },
     { enabled: true, device: "C", delayMs: 4 },
   ];
   vi.mocked(invoke).mockClear().mockResolvedValueOnce(settings);
   expect((await backend.loadSettings()).audioOutput.ltcSlots).toEqual([
-    { enabled: true, device: "A", delayMs: 0 },
-    { enabled: true, device: "B", delayMs: 4 },
+    { enabled: true, device: "A", delayMs: 0, music: false },
+    { enabled: true, device: "B", delayMs: 4, music: false },
   ]);
+});
+
+test("a slot that plays music is read back as it was saved", async () => {
+  const backend = new TauriBackend();
+  const settings = structuredClone(DEFAULT_SETTINGS);
+  const music = { enabled: true, device: "A", delayMs: 4, music: true };
+  settings.audioOutput.ltcSlots = [music, { ...music, device: "B", music: false }];
+  vi.mocked(invoke).mockClear().mockResolvedValueOnce(structuredClone(settings));
+  expect((await backend.loadSettings()).audioOutput.ltcSlots).toEqual(
+    settings.audioOutput.ltcSlots,
+  );
 });
 
 test("sets and clears the loop, and hears the shell refuse one", async () => {

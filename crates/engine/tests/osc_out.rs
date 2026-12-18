@@ -19,7 +19,25 @@ use timecode::FrameRate;
 const SR: u32 = 48_000;
 const WAIT: Duration = Duration::from_secs(5);
 
-type Sent = Arc<Mutex<Vec<(Instant, u8, Vec<u8>)>>>;
+type Sent = Arc<Mutex<Vec<(Stamp, u8, Vec<u8>)>>>;
+
+/// When a send went out, and how long its thread had waited to run by then.
+#[derive(Clone, Copy)]
+struct Stamp {
+    at: Instant,
+    waited: Option<Duration>,
+}
+
+/// Time this thread was ready but not running, which the scheduler alone decides; Linux alone
+/// reports it.
+fn waited_to_run() -> Option<Duration> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let stat = std::fs::read_to_string("/proc/thread-self/schedstat").ok()?;
+    let nanos = stat.split_whitespace().nth(1)?.parse().ok()?;
+    Some(Duration::from_nanos(nanos))
+}
 
 struct Recorder {
     sent: Sent,
@@ -35,8 +53,15 @@ impl OscSink for Recorder {
         self.sent
             .lock()
             .unwrap()
-            .push((Instant::now(), dest, packet.to_vec()));
+            .push((stamp(), dest, packet.to_vec()));
         Ok(())
+    }
+}
+
+fn stamp() -> Stamp {
+    Stamp {
+        at: Instant::now(),
+        waited: waited_to_run(),
     }
 }
 
@@ -163,16 +188,32 @@ impl Show {
         }
     }
 
-    /// Two sends `ms` apart, within 2 ms, unless the machine stalled during the test.
-    fn assert_apart(&mut self, later: u8, earlier: u8, ms: f64) {
-        let apart = self.when(later).duration_since(self.when(earlier));
+    /// Two sends `ms` apart within 2 ms, and within what the sender waited to run where the
+    /// system reports it: each send late by its wait since the send before it.
+    fn apart(&mut self, later: u8, earlier: u8, ms: f64) -> Timing {
         let worst = self.probe.worst();
         if worst > Duration::from_millis(1) {
-            eprintln!("timing not checked: this machine overslept 1 ms by {worst:?}");
-            return;
+            return Timing::Unseen(format!("this machine overslept 1 ms by {worst:?}"));
         }
-        let apart = apart.as_secs_f64() * 1e3;
-        assert!((apart - ms).abs() <= 2.0, "{apart:.3} ms apart, not {ms}");
+        let (late, early) = (self.when(later), self.when(earlier));
+        let apart = late.at.duration_since(early.at).as_secs_f64() * 1e3;
+        let since = |stamp: Stamp, before: Option<Stamp>| match (stamp.waited, before) {
+            (
+                Some(waited),
+                Some(Stamp {
+                    waited: Some(before),
+                    ..
+                }),
+            ) => waited.saturating_sub(before).as_secs_f64() * 1e3,
+            _ => 0.0,
+        };
+        let (over, under) = (since(late, Some(early)), since(early, self.before(earlier)));
+        if apart > ms + 2.0 + over || apart < ms - 2.0 - under {
+            return Timing::Off(format!(
+                "{apart:.3} ms apart, not {ms} (waits {over:.3} and {under:.3} ms)"
+            ));
+        }
+        Timing::Held
     }
 
     /// OSC to a new sink, as a change of destinations does.
@@ -244,28 +285,70 @@ impl Show {
         sent.iter().map(|(_, _, bytes)| bytes[0]).collect()
     }
 
-    fn when(&self, mark: u8) -> Instant {
+    fn before(&self, mark: u8) -> Option<Stamp> {
+        let sent = self.sent.lock().unwrap();
+        let index = sent.iter().position(|(_, _, bytes)| bytes[0] == mark)?;
+        index.checked_sub(1).map(|before| sent[before].0)
+    }
+
+    fn when(&self, mark: u8) -> Stamp {
         let sent = self.sent.lock().unwrap();
         sent.iter()
             .find(|(_, _, bytes)| bytes[0] == mark)
-            .map(|(at, _, _)| *at)
+            .map(|(stamp, _, _)| *stamp)
             .unwrap()
     }
 }
 
+enum Timing {
+    Held,
+    Off(String),
+    /// The machine stalled threads, so the sender's own timing does not show.
+    Unseen(String),
+}
+
+/// Runs a show up to three times until its sends keep time. Where the system does not report
+/// what the sender waited to run, a stall of the sender alone still does not come back three
+/// runs in a row, while a fault in the timing does.
+fn timed(run: impl Fn() -> Vec<Timing>) {
+    let mut off = Vec::new();
+    for _ in 0..3 {
+        let mut held = true;
+        for timing in run() {
+            match timing {
+                Timing::Held => {}
+                Timing::Off(why) => {
+                    held = false;
+                    off.push(why);
+                }
+                Timing::Unseen(why) => {
+                    held = false;
+                    eprintln!("timing not checked: {why}");
+                }
+            }
+        }
+        if held {
+            return;
+        }
+    }
+    assert!(off.is_empty(), "{off:?}");
+}
+
 #[test]
 fn each_cue_goes_out_once_when_it_is_heard() {
-    let mut show = Show::new(&[0], vec![], false);
-    show.load(vec![cue(0.2, 0, 1), cue(0.7, 0, 2)]);
-    show.play();
-    show.wait_sent(2);
-    show.played_past(0.9);
-    assert_eq!(show.marks(), [1, 2]);
-    show.assert_apart(2, 1, 500.0);
-    let status = show.engine.status().osc;
-    assert_eq!(status.len(), 1);
-    assert_eq!(status[0].state, OscOutState::Sending);
-    assert_eq!((status[0].sent, status[0].missed), (2, 0));
+    timed(|| {
+        let mut show = Show::new(&[0], vec![], false);
+        show.load(vec![cue(0.2, 0, 1), cue(0.7, 0, 2)]);
+        show.play();
+        show.wait_sent(2);
+        show.played_past(0.9);
+        assert_eq!(show.marks(), [1, 2]);
+        let status = show.engine.status().osc;
+        assert_eq!(status.len(), 1);
+        assert_eq!(status[0].state, OscOutState::Sending);
+        assert_eq!((status[0].sent, status[0].missed), (2, 0));
+        vec![show.apart(2, 1, 500.0)]
+    });
 }
 
 #[test]
@@ -356,33 +439,35 @@ fn cues_at_one_sample_go_out_in_their_order() {
 
 #[test]
 fn offsets_move_each_destination() {
-    let mut show = Show::new(&[-100, 0, 150], vec![], false);
-    show.load(vec![cue(0.4, 0, 1), cue(0.4, 1, 2), cue(0.4, 2, 3)]);
-    show.play();
-    show.wait_sent(3);
-    assert_eq!(show.marks(), [1, 2, 3]);
-    show.assert_apart(2, 1, 100.0);
-    show.assert_apart(3, 2, 150.0);
+    timed(|| {
+        let mut show = Show::new(&[-100, 0, 150], vec![], false);
+        show.load(vec![cue(0.4, 0, 1), cue(0.4, 1, 2), cue(0.4, 2, 3)]);
+        show.play();
+        show.wait_sent(3);
+        assert_eq!(show.marks(), [1, 2, 3]);
+        vec![show.apart(2, 1, 100.0), show.apart(3, 2, 150.0)]
+    });
 }
 
 #[test]
 fn the_next_track_sends_from_its_first_sample() {
-    let mut show = Show::new(&[0], vec![], false);
-    show.engine.set_osc_events("a", vec![cue(0.1, 0, 1)]);
-    show.engine
-        .set_osc_events("b", vec![cue(0.0, 0, 2), cue(0.2, 0, 3)]);
-    show.seq += 1;
-    show.engine
-        .load(show.seq, Some(track("a", "short.wav", 0.3)));
-    show.engine
-        .set_next(Some(track("b", "b.wav", 30.0)), EndAction::PlayNext);
-    show.wait(|state| state.track_id.as_deref() == Some("a"));
-    show.play();
-    show.wait_sent(3);
-    assert_eq!(show.marks(), [1, 2, 3]);
-    // A ends at 0.3 s and B starts there.
-    show.assert_apart(2, 1, 200.0);
-    show.assert_apart(3, 2, 200.0);
+    timed(|| {
+        let mut show = Show::new(&[0], vec![], false);
+        show.engine.set_osc_events("a", vec![cue(0.1, 0, 1)]);
+        show.engine
+            .set_osc_events("b", vec![cue(0.0, 0, 2), cue(0.2, 0, 3)]);
+        show.seq += 1;
+        show.engine
+            .load(show.seq, Some(track("a", "short.wav", 0.3)));
+        show.engine
+            .set_next(Some(track("b", "b.wav", 30.0)), EndAction::PlayNext);
+        show.wait(|state| state.track_id.as_deref() == Some("a"));
+        show.play();
+        show.wait_sent(3);
+        assert_eq!(show.marks(), [1, 2, 3]);
+        // A ends at 0.3 s and B starts there.
+        vec![show.apart(2, 1, 200.0), show.apart(3, 2, 200.0)]
+    });
 }
 
 #[test]

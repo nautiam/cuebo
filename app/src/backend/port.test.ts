@@ -60,7 +60,7 @@ test("the memory backend starts with the audio output and timecode defaults", as
   expect(settings.timecode).toEqual(DEFAULT_SETTINGS.timecode);
 });
 
-const OFF = { enabled: false, device: null, delayMs: 0 };
+const OFF = { enabled: false, device: null, delayMs: 0, music: false };
 
 test("the LTC slots are two slots that are off at first", () => {
   expect(DEFAULT_SETTINGS.audioOutput.ltcSlots).toEqual([OFF, OFF]);
@@ -78,7 +78,7 @@ test("settings from before the LTC slots get two slots that are off", () => {
 });
 
 test("there are always two slots: one is filled in, a third is cut", () => {
-  const first = { enabled: true, device: "Scarlett", delayMs: 12 };
+  const first = { enabled: true, device: "Scarlett", delayMs: 12, music: false };
   expect(normalizeLtcSlots([first])).toEqual([first, OFF]);
   expect(normalizeLtcSlots([first, { ...first, device: "Second" }, first])).toEqual([
     first,
@@ -87,37 +87,40 @@ test("there are always two slots: one is filled in, a third is cut", () => {
 });
 
 test("two slots on one device: the later is turned off, keeping its device and delay", () => {
-  const first = { enabled: true, device: "X", delayMs: 12 };
-  const later = { enabled: true, device: "X", delayMs: -4 };
+  const first = { enabled: true, device: "X", delayMs: 12, music: false };
+  const later = { enabled: true, device: "X", delayMs: -4, music: false };
   expect(normalizeLtcSlots([first, later])).toEqual([first, { ...later, enabled: false }]);
   // Only two that are both on clash, as the shell reads them.
   const off = { ...first, enabled: false };
   expect(normalizeLtcSlots([off, later])).toEqual([off, later]);
-  const other = { enabled: true, device: "Y", delayMs: 0 };
+  const other = { enabled: true, device: "Y", delayMs: 0, music: false };
   expect(normalizeLtcSlots([first, other])).toEqual([first, other]);
 });
 
 test.each([
-  ["enabled", "yes", { ...OFF, device: "A", delayMs: 5 }],
-  ["enabled", 1, { ...OFF, device: "A", delayMs: 5 }],
-  ["device", 7, { enabled: true, device: null, delayMs: 5 }],
-  ["device", "  ", { enabled: true, device: null, delayMs: 5 }],
-  ["device", null, { enabled: true, device: null, delayMs: 5 }],
-  ["delayMs", 251, { enabled: true, device: "A", delayMs: 0 }],
-  ["delayMs", -251, { enabled: true, device: "A", delayMs: 0 }],
-  ["delayMs", 1.5, { enabled: true, device: "A", delayMs: 0 }],
-  ["delayMs", "5", { enabled: true, device: "A", delayMs: 0 }],
-  ["delayMs", Number.NaN, { enabled: true, device: "A", delayMs: 0 }],
-  ["delayMs", 250, { enabled: true, device: "A", delayMs: 250 }],
-  ["delayMs", -250, { enabled: true, device: "A", delayMs: -250 }],
+  ["enabled", "yes", { ...OFF, device: "A", delayMs: 5, music: false }],
+  ["enabled", 1, { ...OFF, device: "A", delayMs: 5, music: false }],
+  ["device", 7, { enabled: true, device: null, delayMs: 5, music: false }],
+  ["device", "  ", { enabled: true, device: null, delayMs: 5, music: false }],
+  ["device", null, { enabled: true, device: null, delayMs: 5, music: false }],
+  ["delayMs", 251, { enabled: true, device: "A", delayMs: 0, music: false }],
+  ["delayMs", -251, { enabled: true, device: "A", delayMs: 0, music: false }],
+  ["delayMs", 1.5, { enabled: true, device: "A", delayMs: 0, music: false }],
+  ["delayMs", "5", { enabled: true, device: "A", delayMs: 0, music: false }],
+  ["delayMs", Number.NaN, { enabled: true, device: "A", delayMs: 0, music: false }],
+  ["delayMs", 250, { enabled: true, device: "A", delayMs: 250, music: false }],
+  ["delayMs", -250, { enabled: true, device: "A", delayMs: -250, music: false }],
+  ["music", "yes", { enabled: true, device: "A", delayMs: 5, music: false }],
+  ["music", 1, { enabled: true, device: "A", delayMs: 5, music: false }],
+  ["music", true, { enabled: true, device: "A", delayMs: 5, music: true }],
 ])("a bad %s (%j) costs only that field of that slot", (field, value, expected) => {
   const slot = { enabled: true, device: "A", delayMs: 5, [field]: value };
-  const other = { enabled: true, device: "B", delayMs: -3 };
+  const other = { enabled: true, device: "B", delayMs: -3, music: false };
   expect(normalizeLtcSlots([slot, other])).toEqual([expected, other]);
 });
 
 test("a slot that is not an object goes back to its own default only", () => {
-  const second = { enabled: true, device: "B", delayMs: 9 };
+  const second = { enabled: true, device: "B", delayMs: 9, music: false };
   expect(normalizeLtcSlots([5, second])).toEqual([OFF, second]);
   expect(normalizeLtcSlots([null, second])).toEqual([OFF, second]);
 });
@@ -138,4 +141,11 @@ test.each([
   [undefined, 20],
 ])("a cache cap of %s GB is read as %s", (value, read) => {
   expect(normalizeCacheCapGb(value)).toBe(read);
+});
+
+test("a slot saved before music could play there does not play it", () => {
+  expect(normalizeLtcSlots([{ enabled: true, device: "A", delayMs: 5 }])).toEqual([
+    { enabled: true, device: "A", delayMs: 5, music: false },
+    OFF,
+  ]);
 });

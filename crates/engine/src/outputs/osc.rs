@@ -341,6 +341,7 @@ pub(crate) fn connect(destinations: &[OscDestination]) -> Udp {
 mod tests {
     use super::*;
     use crate::outputs::sender::Feed;
+    use crate::outputs::stalls::{overslept_1_ms, waited_to_run};
     use crate::timemap::{Anchor, TimeMap};
     use std::time::Duration;
 
@@ -487,22 +488,6 @@ mod tests {
             self.1.lock().unwrap().push((now, packet[0], waited));
             Ok(())
         }
-    }
-
-    /// Time this thread was ready but not running, which the scheduler alone decides.
-    fn waited_to_run() -> Option<Duration> {
-        if !cfg!(target_os = "linux") {
-            return None;
-        }
-        let stat = std::fs::read_to_string("/proc/thread-self/schedstat").ok()?;
-        let nanos = stat.split_whitespace().nth(1)?.parse().ok()?;
-        Some(Duration::from_nanos(nanos))
-    }
-
-    fn overslept_1_ms() -> Duration {
-        let asked = Instant::now();
-        spin_sleep::sleep(Duration::from_millis(1));
-        asked.elapsed().saturating_sub(Duration::from_millis(1))
     }
 
     #[test]
