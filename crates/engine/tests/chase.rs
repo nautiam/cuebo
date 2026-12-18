@@ -447,6 +447,25 @@ fn a_chase_that_starts_while_the_track_decodes_learns_from_its_own_seek() {
 }
 
 #[test]
+fn a_chase_that_starts_while_the_track_decodes_learns_from_its_own_seek_with_a_long_delay() {
+    on_time(|| {
+        let open = Arc::new(AtomicBool::new(false));
+        let (engine, events, _late) = start_late(Duration::from_millis(40), gated(open.clone()));
+        engine.set_output_delay(Duration::from_millis(500));
+        let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+        chase(&engine, &sender, ChaseMode::Chase);
+        sleep(Duration::from_millis(700));
+        open.store(true, Ordering::SeqCst);
+        wait_until("playing", 5.0, || engine.state().status == Status::Playing);
+        wait_until("within half a frame", 1.5, || {
+            lag(&engine, &sender).abs() < 0.5
+        });
+        // Learning again would take three resyncs, each one a seek.
+        stays_locked(&engine, &sender, &events);
+    });
+}
+
+#[test]
 fn a_chase_turned_on_while_the_app_plays_learns_from_its_own_seek() {
     on_time(|| {
         let (engine, events, _late) = start_late(Duration::from_millis(40), silence());
@@ -1120,6 +1139,49 @@ fn a_chase_on_a_track_whose_music_failed_follows_without_playing() {
     let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
     chase(&engine, &sender, ChaseMode::Chase);
     follows_without_playing(&engine, &sender, START);
+}
+
+/// The largest step, in frames, between the places the transport is put at while it holds.
+fn largest_hold_step(engine: &Engine) -> f64 {
+    wait_until("locked", 3.0, || locked(engine));
+    sleep(Duration::from_millis(500));
+    let mut last = engine.state().position_samples;
+    let mut largest: f64 = 0.0;
+    let from = Instant::now();
+    while from.elapsed() < Duration::from_millis(1_500) {
+        let position = engine.state().position_samples;
+        let step = (position - last) as f64 / f64::from(SR) * FPS;
+        largest = largest.max(step.abs());
+        last = position;
+        sleep(Duration::from_millis(10));
+    }
+    largest
+}
+
+#[test]
+fn a_broken_track_with_a_long_delay_is_followed_in_small_steps() {
+    let (engine, _) = start_loading(broken_on("a.wav"));
+    engine.set_output_delay(Duration::from_millis(500));
+    wait_until("the media problem", 2.0, || {
+        matches!(engine.status().problem, Some(Problem::Media(_)))
+    });
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    // Nothing is heard there: the delay is no reason to wait between seeks.
+    let step = largest_hold_step(&engine);
+    assert!(step <= 8.0, "steps of {step} frames");
+}
+
+#[test]
+fn a_decoding_track_with_a_long_delay_is_followed_in_small_steps() {
+    let open = Arc::new(AtomicBool::new(false));
+    let (engine, _) = start_loading(gated(open.clone()));
+    engine.set_output_delay(Duration::from_millis(500));
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    let step = largest_hold_step(&engine);
+    open.store(true, Ordering::SeqCst);
+    assert!(step <= 8.0, "steps of {step} frames");
 }
 
 #[test]

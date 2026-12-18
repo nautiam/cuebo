@@ -2439,6 +2439,16 @@ impl Chase {
     }
 }
 
+/// How long a held chase waits after a seek. With no music sent, broken or still decoding,
+/// nothing is heard: the delay is no reason to wait.
+fn heard_after_seek(music_sent: bool, heard_in: Duration) -> Duration {
+    if music_sent {
+        heard_in
+    } else {
+        Duration::ZERO
+    }
+}
+
 fn fps(rate: FrameRate) -> f64 {
     let (num, den) = rate.exact();
     num as f64 / den as f64
@@ -5287,7 +5297,8 @@ impl Control {
                 if !self.playing() {
                     // Play does nothing there, but the outputs still follow: a console reads them.
                     if !self.music_sent && self.loading.is_none() {
-                        let due = jumped || chase.settled(now, heard_in);
+                        let heard = heard_after_seek(self.music_sent, heard_in);
+                        let due = jumped || chase.settled(now, heard);
                         let lead = chase.lead;
                         let may_try = chase
                             .device_tried
@@ -5305,8 +5316,9 @@ impl Control {
                         }
                         return;
                     }
+                    let heard = heard_after_seek(self.music_sent, heard_in);
                     // The core takes a new delay at the play: the lead would be the old one's.
-                    if chase.settled(now, heard_in) && self.delay_seen == self.delay_sent {
+                    if chase.settled(now, heard) && self.delay_seen == self.delay_sent {
                         let lead_used = chase.lead;
                         let lead = Duration::from_secs_f64(lead_used);
                         let may_try = chase
@@ -5785,6 +5797,13 @@ fn unix_ms_at(nanos: f64, since_epoch: Duration, now: SystemTime) -> Option<f64>
 mod tests {
     use super::*;
     use crate::slot_follow::{follow, FollowConfig, FollowMode};
+
+    #[test]
+    fn a_held_chase_waits_for_the_delay_only_when_music_is_heard() {
+        let heard_in = Duration::from_millis(540);
+        assert_eq!(heard_after_seek(true, heard_in), heard_in);
+        assert_eq!(heard_after_seek(false, heard_in), Duration::ZERO);
+    }
 
     fn caching(dir: &Path) -> Caching {
         Caching {
