@@ -1829,7 +1829,8 @@ nhầm chỉ làm mất vài phút chứ không mất cả chương trình.
   trên Windows, `~/Library/Application Support/io.github.nautiam.cuebo/` trên macOS,
   `~/.local/share/io.github.nautiam.cuebo/` trên Linux), hoặc thư mục bạn chọn trong Cài
   đặt; thư mục đang dùng hiện ở đó. Mỗi bản sao lưu là một file dự án tên
-  `<dự án> 2026-12-15 21.30.05.cuebo`, theo ngày giờ địa phương. Dự án chưa đặt tên dùng
+  `<dự án> 2026-12-15 21.30.05.cuebo`, theo ngày giờ địa phương, ghi gọn hơn một dự án đã
+  lưu nhưng mở như mọi dự án. Dự án chưa đặt tên dùng
   tên *Chưa đặt tên* (*Untitled* khi giao diện bằng tiếng Anh). Tên dự án mà tên file không chứa được thì được sửa trong tên bản sao lưu:
   `/ \ : * ? " < > |` và ký tự điều khiển thành `_`, dấu cách và dấu chấm ở hai đầu bị bỏ,
   tên bị cắt còn 80 ký tự, và tên thiết bị của Windows như `CON` được thêm `_` đằng trước.
@@ -1939,6 +1940,12 @@ Cài đặt được lưu ngay khi bạn đổi và dùng chung cho mọi dự �
 Cần biết:
 
 - Phím tắt nghỉ khi có hộp thoại đang mở.
+- Trong một hộp thoại, Enter bấm nút chính của nó: **Thêm track** hay **Xong** ở hộp track,
+  **Lưu** khi Cuebo hỏi lưu thay đổi, **Xuất**, **Nhập**, **Xong** ở Cài đặt, **Xong** ở Loại
+  cue. Enter không bấm nút chính khi bàn phím đang ở một nút khác (Enter bấm nút đó, như
+  trước), khi đang ở ô nhiều dòng, khi một danh sách đang mở, hay khi nút chính đang tắt.
+  Enter không bao giờ bấm nút xoá, như **Xóa track**: hộp hỏi chỉ có nút xoá thì giữ như cũ.
+  Trong một ô của Cài đặt, Enter áp dụng ô đó và để Cài đặt mở.
 - Trong bảng cue, mũi tên trơn, Home, End, Enter và F2 dùng để đi giữa các ô và sửa ô (xem
   [Dùng bảng cue bằng bàn phím](#bảng-cue)).
 - Một menu (các nút **⋯**, nút cờ lê, nút cửa sổ) mở bằng Enter, Space hay ↓, còn ↑ mở nó ở mục

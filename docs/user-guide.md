@@ -2053,8 +2053,8 @@ These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which
 Things to know:
 
 - Shortcuts rest while a dialog is open.
-- In a dialog, Enter presses its main button: **Add** or **Done** in the track dialog,
-  **Save** when Cuebo asks to save changes, **Export**, **Import**, **Close** in Settings,
+- In a dialog, Enter presses its main button: **Add Track** or **Done** in the track dialog,
+  **Save** when Cuebo asks to save changes, **Export**, **Import**, **Done** in Settings,
   **Done** in Cue Types. It does not when the keyboard is on another button (Enter presses
   that one, as before), in a field of several lines, while a list is open, or when the main
   button is off. Enter never presses a button that deletes, such as **Delete Track**: a
