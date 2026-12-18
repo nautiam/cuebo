@@ -6,8 +6,8 @@ use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime};
 
 use cuebo_engine::{
-    EndAction, Engine, EngineEvent, LoopRange, MediaProblem, MediaReason, Preparing, Problem,
-    Status, StreamConfig, TrackSpec, TransportState,
+    AuxSpec, EndAction, Engine, EngineEvent, LoopRange, MediaProblem, MediaReason, Preparing,
+    Problem, SlotMix, Status, StreamConfig, TrackSpec, TransportState,
 };
 use timecode::FrameRate;
 
@@ -554,11 +554,14 @@ fn age(path: &Path) {
         .unwrap();
 }
 
+// Not "load, then set next": the load's first trim runs on its own thread before the next
+// track is known, and a load clears the next track, so the next one cannot be set first.
 #[test]
-fn the_next_tracks_cache_stays_while_the_current_ones_is_made() {
+fn a_next_tracks_cache_stays_while_a_cache_for_its_aux_slot_is_made() {
     let dir = tempfile::tempdir().unwrap();
     let cache = dir.path().join("cache");
-    let (a, b) = (wav(dir.path(), "a.wav", 2.0), wav(dir.path(), "b.wav", 2.0));
+    let short = wav(dir.path(), "short.wav", 0.5);
+    let (b, c) = (wav(dir.path(), "b.wav", 2.0), wav(dir.path(), "c.wav", 2.0));
     {
         let (engine, _) = start(config(&cache));
         engine.load(1, Some(spec("b", &b, 2.0)));
@@ -570,18 +573,24 @@ fn the_next_tracks_cache_stays_while_the_current_ones_is_made() {
     let b_cache = cache.join(&made[0]);
     age(&b_cache);
     let one = std::fs::metadata(&b_cache).unwrap().len();
-    let (engine, events) = start(StreamConfig {
+    let (engine, _) = start(StreamConfig {
         cache_cap_bytes: one + one / 2,
         ..config(&cache)
     });
-    engine.load(1, Some(spec("a", &a, 2.0)));
-    engine.set_next(Some(spec("b", &b, 2.0)), EndAction::PlayNext);
-    engine.play(2);
-    wait_for("the switch to b", || {
-        engine.state().track_id.as_deref() == Some("b") && engine.state().position_samples > 4_800
+    engine.load(1, Some(spec("s", &short, 0.5)));
+    wait_for("the short track", || {
+        engine.state().track_id.as_deref() == Some("s")
     });
-    let prepared = preparing(&events);
-    assert!(prepared.iter().all(|p| p.track_id == "a"), "{prepared:?}");
+    let mut next = spec("b", &b, 2.0);
+    next.aux[0] = Some(AuxSpec {
+        path: c,
+        mix: SlotMix::default(),
+    });
+    engine.set_next(Some(next), EndAction::PlayNext);
+    wait_for("the aux cache", || {
+        caches(&cache).iter().any(|name| *name != made[0])
+    });
+    assert!(caches(&cache).contains(&made[0]), "{:?}", caches(&cache));
 }
 
 #[test]
