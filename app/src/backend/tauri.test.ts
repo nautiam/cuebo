@@ -186,6 +186,19 @@ test("a project goes over as bytes, with a Unicode path or name in ASCII headers
   });
 });
 
+test("a name that cannot be encoded is refused like any failed call, never thrown", async () => {
+  const backend = new TauriBackend();
+  const project = { tracks: [], cueTypes: [], cues: [], cueTypeVisibility: "perTrack" as const };
+  vi.mocked(invoke).mockClear();
+  // A lone surrogate, which a Windows file name can hold, has no UTF-8 form.
+  const backup = backend.backupProject("\uD800", "2026-12-15 21.30.05", project);
+  await expect(backup).rejects.toMatchObject({ code: "io" });
+  await expect(backend.saveProject("/a\uDC00.cuebo", project)).rejects.toMatchObject({
+    code: "io",
+  });
+  expect(invoke).not.toHaveBeenCalled();
+});
+
 test("commands carry their arguments", async () => {
   const backend = new TauriBackend();
   const project = { tracks: [], cueTypes: [], cues: [], cueTypeVisibility: "perTrack" as const };

@@ -76,15 +76,22 @@ async function call<T>(command: string, args?: InvokeArgs, options?: InvokeOptio
 
 // As bytes, a project skips Tauri's JSON replacer, which runs on every key on this thread, and
 // the shell's parse into a Value on its main thread. Header values must be ASCII on every OS.
-function sendProject<T>(
+async function sendProject<T>(
   command: string,
   project: ProjectDocument,
   headers: Record<string, string>,
 ): Promise<T> {
-  const encoded = Object.fromEntries(
-    Object.entries(headers).map(([name, value]) => [name, encodeURIComponent(value)]),
-  );
-  return call<T>(command, new TextEncoder().encode(JSON.stringify(project)), { headers: encoded });
+  let body: Uint8Array;
+  let encoded: Record<string, string>;
+  try {
+    encoded = Object.fromEntries(
+      Object.entries(headers).map(([name, value]) => [name, encodeURIComponent(value)]),
+    );
+    body = new TextEncoder().encode(JSON.stringify(project));
+  } catch (reason) {
+    throw toBackendError(reason);
+  }
+  return call<T>(command, body, { headers: encoded });
 }
 
 const HEADER_BYTES = 24;
