@@ -81,13 +81,8 @@ impl Schedule for ArtnetSchedule {
         ArtnetSchedule::new(rate, engine_rate, origin_frame, offset_frames)
     }
 
-    fn locate_packet(
-        &mut self,
-        position: i64,
-        _began: i64,
-        _from: Option<i64>,
-    ) -> Option<[u8; 19]> {
-        Some(self.locate(position))
+    fn locate_packet(&mut self, position: i64, began: i64, _from: Option<i64>) -> Option<[u8; 19]> {
+        Some(self.locate(position.max(began)))
     }
 
     fn next_packet(&mut self) -> Option<(i64, [u8; 19])> {
@@ -534,6 +529,91 @@ mod tests {
             sent.iter().all(|(at, _)| *at < stopped),
             "sent after the pause"
         );
+    }
+
+    #[test]
+    fn a_new_map_whose_first_anchor_was_heard_does_not_step_back() {
+        // A device found again: the new core's map comes with its first anchor already heard.
+        let epoch = Instant::now();
+        let sent: Sent = Arc::default();
+        let sender = start_sender(Box::new(Recorder(sent.clone())), epoch).unwrap();
+        let began = nanos(epoch);
+        let on_line = |at_nanos: u64| Anchor {
+            position: ((at_nanos - began) * 48 / 1_000_000) as i64,
+            at_nanos,
+            playing: true,
+            generation: 1,
+            loads: 0,
+        };
+        let old = Arc::new(TimeMap::default());
+        sender.feed(feed(&old));
+        for _ in 0..30 {
+            old.publish(on_line(nanos(epoch)));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let new = Arc::new(TimeMap::default());
+        new.publish(on_line(nanos(epoch) - 60_000_000));
+        let before = sent.lock().unwrap().len();
+        sender.feed(feed(&new));
+        std::thread::sleep(Duration::from_millis(30));
+        for _ in 0..10 {
+            new.publish(on_line(nanos(epoch)));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        drop(sender);
+        let frames: Vec<u32> = (sent.lock().unwrap().iter())
+            .map(|(_, packet)| {
+                let (h, m, s, f) = timecode_of(packet);
+                ((u32::from(h) * 60 + u32::from(m)) * 60 + u32::from(s)) * 30 + u32::from(f)
+            })
+            .collect();
+        assert!(frames.len() > before + 1, "{frames:?}");
+        // Once again at the join is a repeat; one before it is the frame stepping back.
+        assert!(frames.windows(2).all(|two| two[1] >= two[0]), "{frames:?}");
+    }
+
+    #[test]
+    fn a_switch_read_late_still_starts_at_the_first_frame_of_the_next_track() {
+        // The next track starts on its first anchor itself, which the sender reads 65 ms late.
+        let epoch = Instant::now();
+        let map = Arc::new(TimeMap::default());
+        let sent: Sent = Arc::default();
+        let sender = start_sender(Box::new(Recorder(sent.clone())), epoch).unwrap();
+        let rate = FrameRate::F25;
+        sender.feed(Feed {
+            track: Some((rate, frame("01:00:00:00", rate))),
+            loads: 1,
+            next: Some(((rate, frame("02:00:00:00", rate)), 2, 0)),
+            ..feed(&map)
+        });
+        let began = nanos(epoch);
+        let mut last = began;
+        for _ in 0..20 {
+            last = nanos(epoch);
+            map.publish(Anchor {
+                position: ((last - began) * 48 / 1_000_000) as i64,
+                at_nanos: last,
+                playing: true,
+                generation: 1,
+                loads: 1,
+            });
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::thread::sleep(Duration::from_millis(60));
+        map.publish(Anchor {
+            position: 0,
+            at_nanos: last + 5_000_000,
+            playing: true,
+            generation: 2,
+            loads: 2,
+        });
+        std::thread::sleep(Duration::from_millis(100));
+        drop(sender);
+        let sent = sent.lock().unwrap();
+        let b = (sent.iter())
+            .position(|(_, packet)| packet[17] == 2)
+            .expect("a packet of the next track");
+        assert_eq!(timecode_of(&sent[b].1), (2, 0, 0, 0));
     }
 
     struct BeforeAJump {

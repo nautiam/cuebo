@@ -108,10 +108,10 @@ impl Schedule for MtcSchedule {
     fn locate_packet(
         &mut self,
         position: i64,
-        _began: i64,
+        began: i64,
         _from: Option<i64>,
     ) -> Option<MtcMessage> {
-        Some(MtcMessage::Full(self.locate(position)))
+        Some(MtcMessage::Full(self.locate(position.max(began))))
     }
 
     fn next_packet(&mut self) -> Option<(i64, MtcMessage)> {
@@ -551,6 +551,64 @@ mod tests {
             fulls[1],
             sent.len() - 1,
             "something was sent after the pause"
+        );
+    }
+
+    #[test]
+    fn a_new_map_whose_first_anchor_was_heard_does_not_step_back() {
+        // A device found again: the new core's map comes with its first anchor already heard.
+        let epoch = Instant::now();
+        let old = Arc::new(TimeMap::default());
+        let (sender, sent) = sender(&old, epoch);
+        let began = nanos(epoch);
+        let on_line = |at_nanos: u64| Anchor {
+            position: ((at_nanos - began) * 48 / 1_000_000) as i64,
+            at_nanos,
+            playing: true,
+            generation: 1,
+            loads: 0,
+        };
+        for _ in 0..30 {
+            old.publish(on_line(nanos(epoch)));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let new = Arc::new(TimeMap::default());
+        new.publish(on_line(nanos(epoch) - 60_000_000));
+        sender.feed(feed(&new, 0));
+        std::thread::sleep(Duration::from_millis(30));
+        for _ in 0..10 {
+            new.publish(on_line(nanos(epoch)));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        drop(sender);
+        let sent: Vec<Vec<u8>> = sent
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, m)| m.clone())
+            .collect();
+        let fulls: Vec<usize> = (0..sent.len()).filter(|&i| sent[i][0] == 0xF0).collect();
+        let [_, join] = fulls[..] else {
+            panic!("full frames at {fulls:?}");
+        };
+        let full = &sent[join];
+        let at_join =
+            ((u64::from(full[5] & 0x1F) * 60 + u64::from(full[6])) * 60 + u64::from(full[7])) * 30
+                + u64::from(full[8]);
+        // The frame of the last quarter frame before: its cycle's frame and how far into it.
+        let quarters: Vec<[u8; 2]> = (sent[..join].iter())
+            .filter(|m| m[0] == 0xF1)
+            .map(|m| [m[0], m[1]])
+            .collect();
+        let start = (0..quarters.len().saturating_sub(7))
+            .rev()
+            .find(|&i| piece(quarters[i]) == 0)
+            .expect("a whole cycle before the join");
+        let cycle = assemble(&quarters[start..start + 8], FrameRate::F30);
+        let last = (cycle * 4 + (quarters.len() - 1 - start) as u64) / 4;
+        assert!(
+            at_join >= last,
+            "frame {at_join} after quarter frames at {last}"
         );
     }
 

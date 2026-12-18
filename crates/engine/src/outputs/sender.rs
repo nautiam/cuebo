@@ -23,8 +23,8 @@ pub(crate) trait Schedule: Send + 'static {
         false
     }
     /// The packet sent at a break, which also restarts the schedule there. `began`: where the
-    /// break put the transport, which `position` may be past by the time the sender sees it;
-    /// `from`: where the transport was heard just before.
+    /// break put the transport, or what was already heard when the sender saw it; `position`
+    /// may be on either side of it. `from`: where the transport was heard just before.
     fn locate_packet(
         &mut self,
         position: i64,
@@ -137,10 +137,10 @@ impl<T> Drop for TimecodeSender<T> {
     }
 }
 
-/// Where and when a schedule starts again at a new generation of the time map. `switched`: the
-/// first sample of the next track the audio side just moved to, and when the last anchor of the
-/// track before was heard.
-fn restart(anchor: &Anchor, smoother: &Smoother, switched: Option<(i64, u64)>) -> (i64, u64) {
+/// Where and when a schedule starts again at a new generation of the time map, and whether that
+/// is the start of the next track. `switched`: the first sample of the next track the audio side
+/// just moved to, and when the last anchor of the track before was heard.
+fn restart(anchor: &Anchor, smoother: &Smoother, switched: Option<(i64, u64)>) -> (i64, u64, bool) {
     // The first anchor seen of the next track may be well into it; its start is on the same line.
     // Not when this break is a pause or a seek made just after the switch.
     if let Some((first, since)) = switched {
@@ -149,10 +149,10 @@ fn restart(anchor: &Anchor, smoother: &Smoother, switched: Option<(i64, u64)>) -
             && at >= since
             && anchor.at_nanos.saturating_sub(at) <= SWITCH_WINDOW_NANOS
         {
-            return (first, at);
+            return (first, at, true);
         }
     }
-    (anchor.position, anchor.at_nanos)
+    (anchor.position, anchor.at_nanos, false)
 }
 
 /// Spots the moment the audio side moves on to the next track.
@@ -359,10 +359,10 @@ impl<S: Schedule> Run<S> {
             if generation != Some(anchor.generation) {
                 generation = Some(anchor.generation);
                 playing = anchor.playing;
-                let (position, at) = restart(&anchor, &smoother, switched.take());
+                let (position, at, at_switch) = restart(&anchor, &smoother, switched.take());
                 parked = None;
                 let began = match feed.map.began(anchor.generation) {
-                    Some(began) if position == anchor.position => {
+                    Some(began) if !at_switch => {
                         // A sender that saw no break before this one started in the middle of
                         // it: what was heard before it started is not late, it is gone. The
                         // anchor in effect is often already heard, so `heard` may be past it.
@@ -533,11 +533,11 @@ mod tests {
         // 2 400 samples at 48 kHz are 50 ms.
         assert_eq!(
             restart(&anchor, &smoother, Some((0, 900_000_000))),
-            (0, 950_000_000)
+            (0, 950_000_000, true)
         );
         assert_eq!(
             restart(&anchor, &smoother, Some((-1_200, 800_000_000))),
-            (-1_200, 925_000_000)
+            (-1_200, 925_000_000, true)
         );
     }
 
@@ -547,9 +547,12 @@ mod tests {
         let (anchor, smoother) = playing(96_000, 1_000_000_000);
         assert_eq!(
             restart(&anchor, &smoother, Some((0, 990_000_000))),
-            (96_000, 1_000_000_000)
+            (96_000, 1_000_000_000, false)
         );
-        assert_eq!(restart(&anchor, &smoother, None), (96_000, 1_000_000_000));
+        assert_eq!(
+            restart(&anchor, &smoother, None),
+            (96_000, 1_000_000_000, false)
+        );
     }
 
     #[test]
@@ -562,7 +565,7 @@ mod tests {
         smoother.update(anchor);
         assert_eq!(
             restart(&anchor, &smoother, Some((0, 900_000_000))),
-            (4_800, 1_000_000_000)
+            (4_800, 1_000_000_000, false)
         );
     }
 
@@ -572,7 +575,17 @@ mod tests {
         let (anchor, smoother) = playing(480_000, 20_000_000_000);
         assert_eq!(
             restart(&anchor, &smoother, Some((0, 9_950_000_000))),
-            (480_000, 20_000_000_000)
+            (480_000, 20_000_000_000, false)
+        );
+    }
+
+    #[test]
+    fn a_next_track_starting_on_the_anchor_is_still_a_switch() {
+        // Its first sample is the anchor's own: the start of the track, not where it is heard.
+        let (anchor, smoother) = playing(2_400, 1_000_000_000);
+        assert_eq!(
+            restart(&anchor, &smoother, Some((2_400, 900_000_000))),
+            (2_400, 1_000_000_000, true)
         );
     }
 }
