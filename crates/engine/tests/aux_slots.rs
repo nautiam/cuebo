@@ -771,7 +771,6 @@ fn ramp_wav(dir: &Path) -> PathBuf {
     path
 }
 
-/// How far the slot on the right is ahead of the music on the left, in seconds, at the median.
 fn slot_ahead(pairs: &[[f32; 2]]) -> f64 {
     let mut ahead: Vec<f64> = pairs
         .iter()
@@ -786,7 +785,8 @@ fn slot_ahead(pairs: &[[f32; 2]]) -> f64 {
                 .iter()
                 .all(|&at| at > 0.1 && at < RAMP_SECONDS - 0.1)
         })
-        .map(|(music, slot)| slot - music)
+        // The slot wraps before the music does: ahead is taken round the ramp.
+        .map(|(music, slot)| (slot - music).rem_euclid(RAMP_SECONDS))
         .collect();
     assert!(
         ahead.len() > pairs.len() / 2,
@@ -798,7 +798,6 @@ fn slot_ahead(pairs: &[[f32; 2]]) -> f64 {
     ahead[ahead.len() / 2]
 }
 
-/// Where the music on the left was, in seconds, at the median of the last few samples.
 fn music_at(pairs: &[[f32; 2]]) -> f64 {
     let mut at: Vec<f64> = pairs[pairs.len() - 256..]
         .iter()
@@ -876,7 +875,8 @@ fn aux_sources_line_up_after_a_return() {
     );
     let music = music_at(&back);
     assert!(
-        (music - playhead).abs() < 0.05,
+        // The playhead is reported every 50 ms, the device renders a block ahead.
+        (music - playhead).abs() < 0.15,
         "music at {music} s, playhead at {playhead} s"
     );
     let slot_2 = slot_ahead(&back[from..]);
