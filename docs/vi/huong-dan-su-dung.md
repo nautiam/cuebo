@@ -123,7 +123,9 @@ Menu dự án (nút **⋯** phía trên danh sách track) có:
 | **Xuất file âm thanh: chỉ LTC…**, **Xuất file âm thanh: LTC bên trái…**, **Xuất file âm thanh: LTC bên phải…** | | Xem [Xuất file âm thanh có LTC](#xuất-file-âm-thanh-có-ltc). |
 | **Đóng dự án** | | Quay về màn hình khởi động. |
 
-Trong Show Mode, **Sửa mọi track…**, **Nhập cue…** và **Nạp template…** bị tắt.
+Trong Show Mode, **Sửa mọi track…**, **Nhập cue…** và **Nạp template…** bị tắt. Khi track
+đang chọn không có nhạc để phát, ba mục **Xuất file âm thanh** bị tắt, kèm dòng
+*Xuất file âm thanh cần một track có nhạc để phát.* bên dưới.
 
 Nếu còn thay đổi chưa lưu khi bạn tạo, mở hay đóng dự án, hoặc đóng cửa sổ, Cuebo hỏi
 **Lưu thay đổi của …?** với ba nút **Lưu**, **Không lưu** và **Hủy**.
@@ -226,11 +228,14 @@ Nếu bạn đã chọn **Không có LTC** mà 30 giây đầu của file vẫn 
 hiện khi bật Show Mode, hay khi kênh đã được tách khỏi nhạc. Hộp đó cũng mở từ nút
 **Đọc LTC…** của track.
 
-Hộp **Timecode trong file** đọc cả mỗi file và có một dòng cho mỗi track:
+Hộp **Timecode trong file** đọc từng file và có một dòng cho mỗi track. Nó thôi đọc một file
+khi 60 giây đầu không có LTC:
 
 - tên track, kênh, timecode ở mẫu đầu tiên của file, là **Offset** mà Cuebo gợi ý, và frame
-  rate đo được. Nếu LTC bắt đầu sau một đoạn im, Cuebo đếm lùi về đầu file. Dòng được tích sẵn chỉ khi có đúng một kênh LTC, ở frame rate Cuebo có, chạy liền một
-  mạch. File không có LTC ghi *Không thấy LTC* và không tích được.
+  rate đo được. Nếu LTC bắt đầu sau một đoạn im trong phút đầu đó, Cuebo đếm lùi về đầu
+  file; file có LTC bắt đầu sau khoảng 60 giây thì ghi *Không thấy LTC*. Dòng được tích sẵn
+  chỉ khi có đúng một kênh LTC, ở frame rate Cuebo có, chạy liền một mạch. File không có LTC
+  ghi *Không thấy LTC* và không tích được.
 - **Tắt kênh LTC khỏi nhạc và dạng sóng** được tích sẵn, chung cho mọi dòng. Kênh đó khi ấy
   không còn được phát, vẽ, hay ghi vào file âm thanh xuất. File mà mọi kênh đều là LTC thì
   không còn nhạc, và track phát im lặng với cùng độ dài.
@@ -248,7 +253,8 @@ Hộp thoại cảnh báo khi:
   file.
 - frame rate **không được hỗ trợ** (23.976, hoặc 29.97 không drop-frame): *… fps không phải
   frame rate Cuebo có*. Khi đó Cuebo không đổi frame rate hay offset, chỉ cho tách kênh khỏi
-  nhạc.
+  nhạc. Nếu bỏ tích **Tắt kênh LTC khỏi nhạc và dạng sóng**, hộp ghi thêm
+  *Khi giữ kênh LTC, Áp dụng không đổi gì ở file này.*
 - **mọi kênh đều là LTC**: nhạc sẽ im.
 
 Cuebo không phát lại LTC có trong file. LTC, MIDI Timecode và Art-Net mà nó gửi được tạo từ
@@ -261,7 +267,7 @@ trở lại làm nhạc, bấm **Dùng lại kênh này làm nhạc**.
 |---|---|
 | Dời kim phát | Bấm vào dạng sóng. Kim phát rơi vào khung gần nhất. Kéo dọc thước timecode để tua. |
 | Cuộn ngang | Lăn con lăn chuột, hoặc vuốt ngang trên bàn di. |
-| Zoom | Giữ Alt (Option trên Mac) rồi lăn con lăn, hoặc chụm hai ngón. Điểm dưới con trỏ đứng yên. |
+| Zoom | Giữ Alt (Option trên Mac) hoặc Ctrl (Control trên Mac, không phải Cmd) rồi lăn con lăn, hoặc chụm hai ngón. Điểm dưới con trỏ đứng yên. |
 | Xem trọn track | Bấm đúp vào thước timecode. |
 
 Dải nằm dưới dạng sóng là cả track. Cái khung trên dải là phần bạn đang thấy ở trên: kéo
@@ -281,7 +287,9 @@ Bấm Phát thì track đang chọn được phát qua thiết bị âm thanh ch
 [Cài đặt > Đầu ra âm thanh](#đầu-ra-âm-thanh), và timecode được gửi ra các đường ra đang
 bật; xem [Âm thanh và timecode ra](#âm-thanh-và-timecode-ra). Không có thiết bị âm thanh
 thì kim phát và timecode vẫn chạy, trong im lặng, và thanh dưới cùng ghi
-*Không có thiết bị âm thanh: đang phát im lặng*.
+*Không có thiết bị âm thanh: đang phát im lặng*. Cũng ở chỗ đó, thanh dưới báo khi thiết bị
+đã ngắt hay không mở được (xem [Khi thiết bị âm thanh mất](#khi-thiết-bị-âm-thanh-mất)),
+khi nhạc đang được chuẩn bị, và khi file, cache hay timecode vào có trục trặc.
 
 | Nút | Phím tắt | Tác dụng |
 |---|---|---|
@@ -292,9 +300,11 @@ thì kim phát và timecode vẫn chạy, trong im lặng, và thanh dưới cù
 | **Vòng lặp A–B** | `\` | Bật hay tắt vòng lặp; xem [Vòng lặp A–B](#vòng-lặp-ab). |
 | Thanh **Vị trí** | | Kéo để đi trong track. Bên trái là thời gian đã qua, bên phải là thời gian còn lại. |
 
-Bấm Phát khi đang ở cuối track thì track phát lại từ đầu. Chọn track khác thì kim phát
-về đầu track đó; nếu tắt **Về đầu track khi đổi track** trong [Cài đặt](#cài-đặt), kim
-phát giữ nguyên thời điểm, đặt vào khung gần nhất, hoặc về cuối nếu track mới ngắn hơn.
+Bấm Phát khi đang ở cuối track thì track phát lại từ đầu. Chọn track khác trong lúc đang
+phát thì phát dừng: track mới được nạp ở trạng thái dừng, và bấm Phát để phát nó. Chỉ lần
+chuyển ở cuối track (xem [Khi hết track](#khi-hết-track)) mới phát tiếp. Chọn track khác thì
+kim phát về đầu track đó; nếu tắt **Về đầu track khi đổi track** trong [Cài đặt](#cài-đặt),
+kim phát giữ nguyên thời điểm, đặt vào khung gần nhất, hoặc về cuối nếu track mới ngắn hơn.
 
 Đồng hồ **Timecode** hiện timecode tại kim phát: offset của track cộng với thời gian
 tính từ mẫu âm thanh đầu tiên, theo frame rate của track.
@@ -383,13 +393,18 @@ Ctrl+Shift+, (Cmd+Shift+, trên Mac) mở Cài đặt ở đúng mục này.
 - Dòng bên dưới cho biết đang dùng thiết bị nào: *Đang dùng: tên, N kênh, tần số Hz*, hoặc
   vì sao không có: *Chưa kết nối · đang chờ tên*, *Không mở được thiết bị · Cuebo thử lại mỗi
   giây*, hay *Không có thiết bị âm thanh · Cuebo mở thiết bị khi được cắm vào*. Trỏ vào thì
-  hiện lý do.
+  hiện lý do. Trong lúc Cuebo đang mở một thiết bị vừa trở lại khi đang phát, dòng này ghi
+  *Đang kết nối · tên*: có thiết bị, như Bluetooth, cần vài trăm ms mới chạy. Cuebo chờ tối
+  đa 2 giây, quá thì thả ra rồi thử lại. Không cần làm gì; nếu dòng này cứ hiện lại, hãy xem
+  thiết bị hay dây cáp.
 - **Các kênh:** mỗi kênh của thiết bị đang dùng một dòng, **Kênh 1**, **Kênh 2**…, mỗi dòng
   chọn một trong **Tắt**, **Nhạc Track kênh trái**, **Nhạc Track kênh phải**,
   **Nhạc Track mono** hoặc **LTC**. Các dòng này chỉ có khi đang dùng một thiết bị, và
   Cuebo nhớ chúng cho từng thiết bị. Thiết bị một kênh bắt đầu với **Nhạc Track mono**;
   thiết bị từ hai kênh trở lên bắt đầu với **Nhạc Track kênh trái** ở kênh 1,
-  **Nhạc Track kênh phải** ở kênh 2 và **Tắt** ở các kênh còn lại.
+  **Nhạc Track kênh phải** ở kênh 2 và **Tắt** ở các kênh còn lại. Cuebo dùng tối đa 64
+  kênh: với thiết bị có nhiều hơn, trang ghi *Các kênh sau kênh 64 không dùng được.* Kênh
+  nào định tuyến đã lưu không có thì hiện **Tắt**.
 - **Đặt lại mặc định** trả về **Mặc định của hệ điều hành**, trả các kênh của thiết bị đang
   dùng về mặc định (các kênh của thiết bị khác giữ nguyên) và đặt âm lượng nhạc về 0 dB.
 
@@ -513,7 +528,8 @@ Khe đang tắt không hiện dòng nào, trừ *Không có thiết bị* khi ch
 một khe ở một trong các trạng thái *off* (tắt), *running* (đang chạy), *lost* (mất),
 *failed* (lỗi) và *sameAsMusic* (trùng thiết bị nhạc). Màn hình có dòng riêng cho *lost*
 (*Chưa kết nối…*) và cho *failed* (*Không mở được thiết bị…*). Ở cả hai, Cuebo xem lại mỗi
-giây. Thanh dưới báo *Thiết bị LTC đã ngắt* cho cả hai (xem dưới).
+giây. Với cả hai, thanh dưới báo *Thiết bị LTC đã ngắt* khi khe không phát nhạc, và
+*Thiết bị khe n đã ngắt: nhạc và LTC của khe đã dừng* khi khe phát nhạc (xem dưới).
 
 Cuebo làm gì khi thiết bị của một khe mất giữa buổi diễn: xem
 [Khi thiết bị âm thanh mất](#khi-thiết-bị-âm-thanh-mất).
@@ -586,21 +602,27 @@ bị ngay khi nó trở lại.
 - **Khe 1 trở lại khi đang phát:** cắm lại đúng thiết bị đó và Cuebo tự mở nó, không cần bấm
   gì. Nhạc vào lại đúng chỗ kim phát đã tới, với một fade-in 5 ms để không nghe tiếng bụp, và
   dòng trên thanh dưới tự hết. LTC trên các kênh của nó đi tiếp đúng khung. Nhạc của khe 2 và 3
-  vào sau khoảng một giây, hoặc ở lần dừng kế nếu lúc đó khe chưa theo kịp.
+  vào sau khoảng một giây, hoặc ở lần dừng kế nếu lúc đó khe chưa theo kịp. Tới khi thiết bị
+  chạy, có thể mất vài trăm ms, nhất là với Bluetooth, khe 1 ghi *Đang kết nối · tên*; thiết bị
+  chưa chạy sau 2 giây thì bị bỏ và được thử lại.
 - **Khe 1 mất hay trở lại khi đang dừng:** không có gì đang phát nên không có gì chạy tiếp.
-  Mất thì thanh dưới ghi *Thiết bị âm thanh đã ngắt: cắm lại rồi bấm Phát*; Phát vẫn chạy kim
-  phát và timecode, trong im lặng. Trở lại thì Cuebo mở thiết bị ở chỗ kim phát đang đứng.
+  Mất thì thanh dưới ghi *Thiết bị âm thanh đã ngắt: bấm Phát khi thiết bị trở lại*; Phát
+  vẫn chạy kim phát và timecode, trong im lặng. Trở lại thì Cuebo mở thiết bị ở chỗ kim phát
+  đang đứng.
 - **Chọn một Thiết bị ra khác khi đang phát:** phát vẫn dừng như trước. Bấm Phát để chạy
   tiếp.
 - **Mất khe 2 hay 3:** nhạc của khe 1 vẫn phát, các đầu ra timecode khác vẫn chạy. Khe bị
   mất dừng ngay: LTC của nó, và cả nhạc nếu **Phát nhạc** đang bật. Thanh dưới chuyển đỏ, cả
-  trong Show Mode, với dòng *Thiết bị LTC đã ngắt*, hoặc *Thiết bị khe 2 đã ngắt: nhạc và LTC
-  của khe đã dừng* khi khe đó phát nhạc. Dòng dưới khe ghi *Chưa kết nối*. Độ trễ chung giữ
-  nguyên, cả qua lần dừng, để khe về là nhạc của nó vào ngay. Khi cắm lại đúng thiết bị đó,
-  Cuebo tự mở lại, và LTC đi tiếp đúng khung của chỗ nhạc đang phát, không cần bấm Play. Đang
-  phát thì nhạc của khe vào lại sau khoảng một giây; nếu lúc đó khe chưa theo kịp thì nhạc im
-  tới lần dừng kế. Nếu không trở lại, hãy kiểm tra dây và dòng dưới khe. Muốn bỏ độ trễ đang
-  giữ, hãy tắt khe hoặc tắt **Phát nhạc**: độ trễ hạ xuống ở lần dừng kế.
+  trong Show Mode, với dòng *Thiết bị LTC đã ngắt*, hoặc
+  *Thiết bị khe 2 đã ngắt: nhạc và LTC của khe đã dừng* khi khe đó phát nhạc. Dòng dưới khe
+  ghi *Chưa kết nối · lần cuối thấy với N kênh* (*Chưa kết nối* khi Cuebo chưa từng biết
+  thiết bị có mấy kênh), hoặc *Không mở được thiết bị · Cuebo thử lại mỗi giây* khi thiết bị
+  vẫn còn trong danh sách mà không mở được. Độ trễ chung giữ nguyên, cả qua lần dừng, để khe
+  về thì nhạc của nó không phải chờ tới lần dừng. Khi cắm lại đúng thiết bị đó, Cuebo tự mở
+  lại, và LTC đi tiếp đúng khung của chỗ nhạc đang phát, không cần bấm Play. Đang phát thì
+  nhạc của khe vào lại sau khoảng một giây; nếu lúc đó khe chưa theo kịp thì nhạc im tới lần
+  dừng kế. Nếu không trở lại, hãy kiểm tra dây và dòng dưới khe. Muốn bỏ độ trễ đang giữ,
+  hãy tắt khe hoặc tắt **Phát nhạc**: độ trễ hạ xuống ở lần dừng kế.
 - **Mất thiết bị của timecode vào:** Cuebo cũng tự mở lại đầu vào LTC khi thiết bị được cắm
   lại, đúng kênh cũ (xem
   [Chạy theo timecode từ máy khác](#chạy-theo-timecode-từ-máy-khác)).
@@ -624,7 +646,7 @@ bị ngay khi nó trở lại.
 - **Mở Cuebo khi chưa cắm thiết bị:** nếu thiết bị lưu trong cài đặt chưa được cắm, khe 1 ghi
   *Chưa kết nối · đang chờ tên*, và Phát vẫn chạy kim phát và timecode, trong im lặng; khi đó
   thanh dưới ghi *Thiết bị âm thanh đã ngắt: nhạc đang im lặng, timecode vẫn chạy* lúc đang
-  phát, và *Thiết bị âm thanh đã ngắt: cắm lại rồi bấm Phát* lúc đang dừng. Cắm
+  phát, và *Thiết bị âm thanh đã ngắt: bấm Phát khi thiết bị trở lại* lúc đang dừng. Cắm
   thiết bị vào thì Cuebo mở nó ngay, cả khi đang phát: nhạc vào đúng chỗ kim phát đã tới.
 - **Mở Cuebo khi không có thiết bị nào, với Mặc định của hệ điều hành:** khe 1 ghi *Không có
   thiết bị âm thanh · Cuebo mở thiết bị khi được cắm vào*, và thanh dưới ghi *Không có thiết
@@ -704,7 +726,8 @@ ra, hoặc các khe ở trên cho LTC ra card thứ hai hay thứ ba.
 
 Thanh trượt đổi tiếng ngay trong lúc bạn kéo, và giá trị được lưu khi bạn thả tay. Ở bản
 dựng không có lõi phát âm thanh, như khi giao diện chạy trong trình duyệt, thanh dưới ghi
-*Bản dựng này chưa có lõi phát âm thanh* và bốn điều khiển này bị tắt.
+*Bản dựng này chưa có lõi phát âm thanh* và bốn điều khiển này bị tắt. Khi cửa sổ hẹp hơn
+1200 px, số dB của **OUT** và **LTC** (và chữ *Tắt*) bị ẩn.
 
 ### Đồng hồ mức
 
@@ -867,10 +890,13 @@ hụt.
     một cổng MIDI tên `Cuebo` để các phần mềm khác trên cùng máy nghe. Windows không có cổng
     MIDI ảo: hãy cài loopMIDI, tạo một cổng trong đó, rồi chọn cổng đó ở đây. Với một
     MIDI interface hay cổng MIDI vào của bàn điều khiển, chọn thẳng cổng của nó. **Làm mới**
-    đọc lại danh sách cổng.
+    đọc lại danh sách cổng. Cổng đã lưu mà không còn trong danh sách vẫn nằm đó, ghi
+    *tên (chưa kết nối)*.
 - **Art-Net:**
   - **Gửi Art-Net timecode** để bật.
-  - **Giao diện mạng:** **Tự chọn**, hoặc giao diện để gửi đi, ghi dạng *tên (địa chỉ)*.
+  - **Giao diện mạng:** **Tự chọn**, hoặc giao diện để gửi đi, ghi dạng *tên (địa chỉ)*. Ô
+    này có nút **Làm mới** riêng để đọc lại danh sách, và giao diện đã lưu mà không còn trong
+    danh sách vẫn nằm đó, ghi *tên (chưa kết nối)*.
   - **Broadcast** gửi cho mọi máy trong mạng; **Một địa chỉ** gửi cho một máy, có địa chỉ
     IPv4 ghi vào ô **Địa chỉ IP** (ví dụ `192.168.1.50`). Địa chỉ không phải IPv4 thì ô
     báo lỗi và không được lưu.
@@ -976,10 +1002,19 @@ Cuebo chỉ chạy theo trên track đang chọn và không tự đổi track. K
 track khác, nhóm này ghi *Timecode vào thuộc track …* và Cuebo đứng chờ.
 
 Khi đang Chase, nút **Phát** và phím Space đổi thành **Thôi chạy theo**. Bấm vào thì
-Cuebo về **Follow**, và **Chế độ** trong Cài đặt cũng chuyển sang **Follow**; nhạc dừng, và
-sau đó Phát lại dùng như thường. Muốn chạy theo lại thì chọn **Chase**. Thanh dưới cùng ghi
+Cuebo về **Follow**, và **Chế độ** trong Cài đặt cũng chuyển sang **Follow**. Tạm dừng và mọi
+lần dời kim phát cũng vậy: bấm vào dòng thời gian, các phím dời kim phát, về đầu hay về cuối,
+nhảy tới một cue, hoặc các lệnh OSC `/cuebo/transport/goto`, `/cuebo/cue/goto` và
+`/cuebo/transport/stop`; lần dời đó chỉ làm thôi chạy theo, không dời kim phát. Thôi chạy theo
+không đổi trạng thái phát: nếu nhạc đang phát thì nó phát tiếp, theo đồng hồ của chính Cuebo.
+Lần bấm Phát hay Tạm dừng kế tiếp dùng như thường, nên bấm thêm một lần để dừng nhạc. Muốn
+chạy theo lại thì chọn **Chase**. Thanh dưới cùng ghi
 **Đang chạy theo** trong lúc chạy theo. Chase tắt [vòng lặp A–B](#vòng-lặp-ab), và sau đó
 vòng lặp vẫn tắt.
+
+Nếu thiết bị của khe 1 mất trong lúc chạy theo, chạy theo vẫn tiếp tục như khi đang phát (xem
+[Khi thiết bị âm thanh mất](#khi-thiết-bị-âm-thanh-mất)): kim phát, timecode ra, các cue và
+OSC chạy tiếp, chỉ nhạc im. Khi thiết bị trở lại, nhạc vào tại kim phát với fade-in 5 ms.
 
 Timecode Cuebo gửi ra (LTC, MTC, Art-Net) vẫn được tạo từ vị trí của chính Cuebo, nên bàn ở
 phía sau thấy đồng hồ đều ngay cả khi nguồn rung. Nhờ vậy Cuebo làm cầu nối: LTC vào từ bàn
@@ -1155,7 +1190,7 @@ riêng đang trống thì gửi thông điệp của loại. Ô hiện nó mờ.
 - **Nghe trên**: lúc đầu là **Chỉ máy này**, hoặc một giao diện mạng. Chọn giao diện mạng để
   máy khác gửi tới được.
 - **Cổng nghe**: lúc đầu 8000. Nếu chương trình khác đang giữ, nhóm này báo *Cổng 8000 đang
-  bận*.
+  bận*. Nếu giao diện chọn ở **Nghe trên** không còn, nhóm báo *Không có giao diện mạng này*.
 - **Máy được phép gửi**: các địa chỉ IPv4, cách nhau bằng dấu phẩy. Để trống là mọi máy tới
   được giao diện đã chọn ở trên.
 - Nhóm này hiện *Tắt*, *Đang nghe* hay *Lỗi*, số lệnh đã nhận và đã bỏ, và lệnh cuối.
@@ -1284,10 +1319,11 @@ Các thông điệp trạng thái có cả [vòng lặp A–B](#vòng-lặp-ab) 
 
 ### Show Mode và OSC
 
-Trong Show Mode, ô OSC và COMMAND không sửa được, và các đích, giao diện, cổng và **Máy được
-phép gửi** của Cài đặt > OSC bị khóa, cùng với **Gửi OSC**, **Gửi trạng thái** và **Nghe
-lệnh**. Thông điệp của các cue vẫn đi, **Tắt OSC** vẫn dùng được, và các lệnh gửi tới cũng
-vậy, kể cả âm lượng, nhãn và lưu, trừ `/cuebo/abloop` và `/cuebo/abloop/set`, bị bỏ qua.
+Trong Show Mode, ô OSC và COMMAND không sửa được, và các đích, giao diện, cổng và
+**Máy được phép gửi** của Cài đặt > OSC bị khóa, cùng với **Gửi OSC**, **Gửi trạng thái** và
+**Nghe lệnh**; thật ra cả mục bị khóa, kể cả **Thêm đích**, **Xóa** và **Đặt lại mặc định**.
+Thông điệp của các cue vẫn đi, **Tắt OSC** vẫn dùng được, và các lệnh gửi tới cũng vậy, kể
+cả âm lượng, nhãn và lưu, trừ `/cuebo/abloop` và `/cuebo/abloop/set`, bị bỏ qua.
 
 ### Khi mở một dự án
 
@@ -1471,12 +1507,12 @@ dưới khung hình, kèm nút **Mở cửa sổ video** (**Đóng cửa sổ vi
 Overlay được vẽ đè lên hình. Track không có video thì vùng này giữ như cũ, với thông tin track
 hay Timeline Breakdown.
 
-Cuebo nhắm giữ video lệch nhạc không quá một khung (40 ms ở 25 fps) khi đang phát, và tới đúng
-hình trong nửa giây sau khi tua, đổi track hay nhảy trong lúc chạy theo timecode. Nó chỉ dời
-hình khi lệch quá 80 ms, hoặc lệch từ 40 tới 80 ms nhiều lần liền, để video đang chạy đều không
-bị dừng vô cớ. Khi video còn đang tua hay chưa có hình, Cuebo không bảo nó tua nữa, và hai lần
-tua cách nhau ít nhất 100 ms, để file nạp chậm không bị bảo tua đi tua lại. Việc này chưa được
-đo trên máy thật.
+Cuebo nhắm giữ video lệch nhạc không quá 40 ms khi đang phát (một khung ở 25 fps; mọi frame
+rate đều là 40 ms đó), và tới đúng hình trong nửa giây sau khi tua, đổi track hay nhảy trong
+lúc chạy theo timecode. Nó chỉ dời hình khi lệch quá 80 ms, hoặc lệch từ 40 tới 80 ms nhiều
+lần liền, để video đang chạy đều không bị dừng vô cớ. Khi video còn đang tua hay chưa có hình,
+Cuebo không bảo nó tua nữa, và hai lần tua cách nhau ít nhất 100 ms, để file nạp chậm không bị
+bảo tua đi tua lại. Việc này chưa được đo trên máy thật.
 
 ### Cửa sổ video
 
@@ -1509,7 +1545,8 @@ trình duyệt.
 - Không có gì trong cửa sổ video làm đổi dự án. Nó không có menu chuột phải và không nạp lại
   được. Nó chỉ có một việc chỉnh là toàn màn hình; Show Mode không khóa việc đó, cũng không khóa
   nút và menu mở hay đóng cửa sổ.
-- Thoát Cuebo thì nó đóng theo. Đóng cửa sổ chính khi đang phát vẫn hỏi trước, như cũ.
+- Thoát Cuebo thì nó đóng theo. Đóng cửa sổ chính chỉ hỏi *Thoát khi đang phát?* trước
+  khi Show Mode bật và nhạc đang phát; còn lại thì chỉ hỏi về thay đổi chưa lưu.
 
 ### Đo độ lệch giữa video và nhạc
 
@@ -1589,7 +1626,9 @@ bật.
 Những việc này vẫn chạy: Phát, Tạm dừng, thanh vị trí và dời kim phát, đi tới cue (các phím
 cue, **Tới cue**), chọn track, **Quay về điểm bắt đầu khi dừng**, Timeline Breakdown, Lưu, mở
 dự án và Cài đặt (để vẫn sửa được thiết bị âm thanh giữa buổi diễn). Chọn track và cue, và
-sao chép cue, cũng chạy.
+sao chép cue, cũng chạy, và cả **Xuất cue…** (Mod+Shift+E), **Lưu template…** và ba mục
+**Xuất file âm thanh**: chúng chỉ đọc dự án. Trong menu dự án chỉ **Nhập cue…**, **Nạp
+template…** và **Sửa mọi track…** bị tắt.
 
 Tắt Show Mode khi nhạc đang phát thì hỏi trước: *Tắt Show Mode khi đang phát?*,
 với **Tắt** và **Hủy**. Đóng cửa sổ hay thoát khi nhạc đang phát trong Show Mode thì
@@ -1691,6 +1730,7 @@ cue. Cue có fade kèm một tam giác mờ chạy từ cue tới hết fade.
   trong lúc kéo để làm ngược lại. Lần kéo bị hệ thống hủy (chẳng hạn cửa sổ khác giành con
   trỏ) thì cue và kim phát về chỗ cũ.
 - **Sao chép:** giữ Alt/Option khi bắt đầu kéo. Cue cũ ở yên, các bản sao được chọn.
+- **Sửa:** bấm đúp vào ghim để mở ô NHÃN của cue đó trong bảng cue.
 - Cue của loại đã khóa không dời được. Cả một lần kéo là một bước undo.
 
 ### Bảng cue
@@ -1718,9 +1758,11 @@ cue tại hoặc ngay trước kim phát được đánh dấu, và khi đang ph
   tiếp; Tab sang ô đầu của dòng.
 - **CUE** nhận số như `12` hoặc `12.5`. Gõ `10+1` để đánh số cue này là 10 và các cue cùng
   loại phía dưới là 11, 12…; khi đang chọn nhiều dòng thì các cue đang chọn được đánh số,
-  theo thứ tự thời gian.
+  theo thứ tự thời gian. Số sau `+` là bước: `10+5` cho 10, 15, 20, còn `10+0.5` cho 10,
+  10.5, 11. Bước 0 bị từ chối.
 - **FADE** nhận số giây: `2` là fade lên trong 2 giây, `1/2` là lên 1 giây và xuống 2 giây,
-  `+` là fade tới cue kế cùng loại. Dấu phẩy thập phân cũng dùng được.
+  `+` là fade tới cue kế cùng loại. Dấu phẩy thập phân cũng dùng được. Fade dài tối đa 3600
+  giây; dài hơn thì bị từ chối với lời *Fade dài tối đa 3600 giây.*
 - Kéo mép tiêu đề cột để đổi độ rộng. Cuebo nhớ độ rộng cho mọi track và mọi dự án.
 
 **Dùng bảng cue bằng bàn phím.** Với Tab, cả bảng là một điểm dừng: Tab tới một ô, là ô bạn
@@ -1782,15 +1824,16 @@ bảng cue:
 - **Alt+← và Alt+→** dời các cue đang chọn cùng kim phát một khung; thêm Shift là mười
   khung. **Ctrl+Shift+← và →** (Cmd+Option trên Mac) dời chúng năm giây.
 - **L** và **F** mở ô nhãn hoặc ô fade của cue: cue đang chọn nếu chỉ chọn một, không thì
-  cue tại hoặc ngay trước kim phát.
-- **Mod+X, Mod+C và Mod+V** cắt, sao chép và dán các cue đang chọn; menu Edit cũng vậy. Cue
-  dán vào track đang chọn, cue đầu tiên nằm ở kim phát, và được chọn sẵn. Cue bị bỏ, và
-  Cuebo báo bao nhiêu cue bị bỏ, khi nó rơi ra sau cuối track, rơi trúng một cue cùng loại
-  ở cùng khung, hoặc thuộc loại đang khóa, đang ẩn trên track đang chọn hay nằm ngoài solo.
-  Loại nào dự án chưa có thì được thêm, trừ khi đang solo. Cắt chỉ lấy các cue nó xóa, nên cue
-  khóa ở nguyên chỗ và không bị chép. Cue sao chép cũng nằm trên clipboard dưới dạng chữ, mỗi
-  cue một dòng, các ô Track, Time, Cue, Type, Label, Fade, Note cách nhau bằng tab, dán
-  thẳng vào bảng tính được.
+  cue tại hoặc ngay trước kim phát. F không làm gì khi cột FADE đang ẩn trong **Cài đặt >
+  Cue**; L thì dùng được dù cột nào đang hiện.
+- **Mod+X, Mod+C và Mod+V** cắt, sao chép và dán các cue đang chọn; trên macOS, menu Edit
+  cũng vậy. Cue dán vào track đang chọn, cue đầu tiên nằm ở kim phát, và được chọn sẵn. Cue
+  bị bỏ, và Cuebo báo bao nhiêu cue bị bỏ, khi nó rơi ra sau cuối track, rơi trúng một cue
+  cùng loại ở cùng khung, hoặc thuộc loại đang khóa, đang ẩn trên track đang chọn hay nằm
+  ngoài solo. Loại nào dự án chưa có thì được thêm, trừ khi đang solo. Cắt chỉ lấy các cue
+  nó xóa, nên cue khóa ở nguyên chỗ và không bị chép. Cue sao chép cũng nằm trên clipboard
+  dưới dạng chữ, mỗi cue một dòng, các ô Track, Time, Cue, Type, Label, Fade, Note cách nhau
+  bằng tab, dán thẳng vào bảng tính được.
 - **Mod+G** mở hộp *Tới cue*: gõ số cue rồi Enter để đưa kim phát tới cue đó trên track
   đang chọn.
 
@@ -1809,7 +1852,8 @@ phân cách (phẩy, chấm phẩy hay tab: dấu có mặt trên nhiều dòng 
 đề không làm lẫn) và đọc được file UTF-8, có hoặc không có BOM, và file UTF-16 có BOM. Chữ ở
 bảng mã khác được đọc như Latin-1, và hộp thoại cảnh báo chữ có dấu có thể sai; hãy lưu lại
 file dạng "CSV UTF-8" trong bảng tính rồi nhập. File lớn hơn 8 MB hoặc quá 50.000 dòng, hay
-không phải chữ, bị từ chối và hộp thoại nói lý do; không có gì thay đổi.
+không phải chữ, bị từ chối và hộp thoại nói lý do; không có gì thay đổi. Khi chưa chọn track
+nào thì hộp thoại không mở, và một thông báo nói *Chọn một track để nhập cue vào.*
 
 Hộp thoại hiện tám dòng đầu, và chỉ dùng tối đa 64 cột đầu của file rộng hơn (có báo). Phía
 trên mỗi cột, chọn cột đó chứa gì: **TIME**, **CUE** (số cue), **LOẠI CUE**, **NHÃN**,
@@ -1818,7 +1862,7 @@ cột. Cuebo đoán cột theo dòng đầu khi tên là `time`, `timecode`, `tc
 `name`, `cue name` hoặc `description`; `cue`, `cue id`, `cue number`, `number` hoặc `no`;
 `fade` hoặc `fade time`; `note`, `notes`, `info` hoặc `comment`; `type` hoặc `cue type`;
 `osc` hoặc `osc message`; `command`. Không có các tên đó thì lấy cột đầu tiên đọc ra được là
-thời gian. Ô **Dòng đầu là dòng tiêu đề** được tích khi dòng đầu trông như tiêu đề (dòng đầu
+thời gian, và khi không có dòng tiêu đề thì cột ngay sau nó là NHÃN. Ô **Dòng đầu là dòng tiêu đề** được tích khi dòng đầu trông như tiêu đề (dòng đầu
 có thời gian thì không bao giờ là tiêu đề); bỏ tích nếu dòng đầu là một cue. Khoảng trắng
 hai đầu ô bị bỏ.
 
@@ -1849,7 +1893,8 @@ mọi track đều được tích, và mọi loại hiện trên ít nhất mộ
 bị ẩn trên mọi track được tích, hoặc nằm ngoài solo, có trong danh sách nhưng chưa tích;
 tích nó để ghi cue của nó. Loại đã khóa được tích như các loại khác: xuất chỉ đọc. Nút
 **Xuất** tắt khi không còn gì để ghi, và hộp thoại cho biết sẽ ghi bao nhiêu cue vào bao
-nhiêu file.
+nhiêu file. Dự án chưa có cue nào thì hộp thoại không mở, và một thông báo nói *Dự án chưa
+có cue nào để xuất.*
 
 - **Cột:** `Track`, `Time`, `Cue`, `Type`, `Label`, `Fade`, `Note`, `OSC`, `COMMAND`, dòng
   tiêu đề luôn bằng tiếng Anh dù giao diện dùng tiếng nào. Cue sao chép lên clipboard chỉ có
@@ -1883,7 +1928,10 @@ sách marker mà Reaper đọc được. Loại cue, track và **Mỗi track m�
 với file CSV.
 
 - Mỗi cue thành một marker. Tên marker là số cue rồi nhãn (`12 Intro`), chỉ một trong hai nếu
-  cái kia trống. Marker được đánh số `M1`, `M2`, … theo thời gian trong mỗi file.
+  cái kia trống. Marker được đánh số `M1`, `M2`, … theo thời gian trong mỗi file. Một file
+  cho nhiều track thì marker của các track nằm chung một danh sách, xếp theo thời gian tính
+  từ đầu track của chính nó, nên marker của các track xen lẫn nhau; với Reaper, hãy tích
+  **Mỗi track một file**.
 - Thời gian của marker tính từ mẫu đầu tiên của nhạc trên track. **Offset** và **Pre-roll**
   của track không được cộng vào. Vì vậy trong Reaper, hãy đặt file nhạc ở đầu project (vị trí
   0), và các marker rơi đúng vào những chỗ ấy trong nhạc.
@@ -1960,7 +2008,8 @@ mục bị tắt, kèm một dòng nói lý do, khi track đang chọn không c�
 - File bắt đầu ở đầu pre-roll của track, nên khung LTC đầu tiên là offset của track trừ
   pre-roll (quấn lại sau 24 giờ), và kết thúc ở mẫu cuối của nhạc. Trong pre-roll nhạc im
   trong khi LTC chạy.
-- Mức LTC lấy từ **Cài đặt > Timecode**. Nhạc giữ mức gốc của file: âm lượng **OUT**, thanh
+- Mức LTC lấy từ **Cài đặt > Timecode**, và **Tắt LTC** không áp vào: LTC đang tắt thì file
+  vẫn có LTC ở mức đó. Nhạc giữ mức gốc của file: âm lượng **OUT**, thanh
   *Âm lượng file chính* của track và âm lượng của Media 2, Media 3 đều không áp vào file
   xuất. LTC giống từng mẫu với LTC mà Cuebo phát cho track đó ở cùng tần số lấy mẫu.
 - **Hủy**, hay một lỗi như đĩa đầy hoặc thư mục không ghi được, không để lại file nào, kể cả
@@ -1993,12 +2042,18 @@ nhầm chỉ làm mất vài phút chứ không mất cả chương trình.
   hơn bị xóa. Chỉ file có đúng tên đó kèm ngày giờ mới bị xóa; file khác trong thư mục để
   nguyên. Bản sao lưu của dự án tên khác được đếm riêng.
 - **Sao lưu ngay** trong Cài đặt > Sao lưu ghi một bản ngay, kể cả khi tự sao lưu đang tắt
-  hoặc chưa có gì đổi, và cho biết bản ghi ở đâu hoặc vì sao không ghi được.
+  hoặc chưa có gì đổi, và cho biết bản ghi ở đâu hoặc vì sao không ghi được. Nút này tắt ở
+  màn hình bắt đầu, khi chưa mở dự án nào, và trong lúc bản sao lưu nó vừa bắt đầu đang được
+  ghi. **Sao lưu mỗi (phút)** và **Số bản sao lưu giữ cho mỗi dự án** tắt khi **Tự sao lưu**
+  tắt.
 - **Nếu không ghi được bản sao lưu** (thư mục đầy, chỉ đọc hay không còn), một thông báo ở trên cùng nói một lần. Nó chỉ hiện
   lại sau khi đã có một lần sao lưu thành công.
 - **Khôi phục:** chọn **Mở…** rồi chọn file sao lưu. Nó mở như một bản chưa lưu, tiêu đề
   là tên dự án kèm dấu chấm, và không vào danh sách gần đây. **Lưu** hỏi nơi lưu và gợi ý
-  `<dự án>.cuebo`, nên không bao giờ lưu đè lên bản sao lưu.
+  `<dự án>.cuebo`, nên không bao giờ lưu đè lên bản sao lưu. Điều này chỉ đúng với file nằm
+  trong thư mục sao lưu đang dùng. Bản sao lưu đã chép hay chuyển sang chỗ khác, hoặc còn
+  nằm trong thư mục cũ sau khi bấm **Đổi thư mục…** hay **Dùng thư mục mặc định**, thì mở như
+  một dự án thường: nó giữ chỗ của nó, vào danh sách gần đây, và **Lưu** ghi đè lên nó.
 
 ## Undo và redo
 
@@ -2038,8 +2093,9 @@ Nút bánh răng ở đầu bên trái thanh dưới cùng (hoặc Ctrl/Cmd+,) m
   thư mục sao lưu (**Đổi thư mục…**, **Dùng thư mục mặc định**) và **Sao lưu ngay**; xem
   [Sao lưu](#sao-lưu). **Đặt lại mặc định** trả về tự sao lưu mỗi 5 phút, giữ 20 bản, thư
   mục mặc định.
-- **Đầu ra âm thanh:** thiết bị và việc mỗi kênh của nó phát gì; xem
-  [Đầu ra âm thanh](#đầu-ra-âm-thanh).
+- **Đầu ra âm thanh:** thiết bị và việc mỗi kênh của nó phát gì, khe 2 và khe 3, và **Track
+  dài** (**Giới hạn cache (GB)**, **Xóa cache**); xem [Đầu ra âm thanh](#đầu-ra-âm-thanh),
+  [Ba khe thiết bị](#ba-khe-thiết-bị) và [Track dài](#track-dài).
 - **Timecode:** **Timecode vào** (xem
   [Chạy theo timecode từ máy khác](#chạy-theo-timecode-từ-máy-khác)) và LTC, MTC, Art-Net
   ra; xem [Timecode](#timecode).
@@ -2060,7 +2116,9 @@ Trên bàn phím của hệ chữ khác, như tiếng Nga, tiếng Hy Lạp hay 
 ra chữ hay số của hệ chữ đó, kể cả phím dấu câu, chạy như ký tự ở cùng chỗ trên bàn phím Mỹ:
 trên bàn phím tiếng Nga, Ctrl+ы là lưu, Ctrl+б mở Cài đặt (Ctrl+, trên bàn phím Mỹ), và phím
 bấm trong **Cài đặt > Phím tắt** được giữ là ký tự Mỹ đó. Bố cục Latin như AZERTY của Pháp hay
-Dvorak thì theo chữ in trên phím.
+Dvorak thì theo chữ in trên phím, trừ khi giữ Alt (Option trên Mac): Option đổi ký tự phím gõ
+ra, nên khi giữ Alt hay Option, phím chữ hay số được đọc theo chỗ của nó trên bàn phím Mỹ. Trên
+Dvorak, Cmd+Option+L trên Mac là phím ở chỗ chữ L của bàn phím Mỹ.
 
 Đây là các phím Cuebo có lúc đầu; [Đổi phím](#đổi-phím) nói phím nào đổi được.
 
@@ -2104,6 +2162,8 @@ Dvorak thì theo chữ in trên phím.
 | Ctrl+L | Cmd+L | Bật hoặc tắt [Media Line-Up](#media-line-up) |
 | Ctrl+Shift+L | Cmd+Option+L | Bật hoặc tắt đặt nhãn khi tạo cue |
 | Ctrl+Shift+P | Cmd+Option+P | Bật hoặc tắt tạm dừng khi gõ vào cue |
+| F hoặc Shift+F, Esc | F hoặc Shift+F, Esc | Trong cửa sổ video: bật hoặc tắt toàn màn hình, và thoát toàn màn hình |
+| | Cmd+Q, Cmd+H, Cmd+Option+H, Cmd+M, Cmd+W | Thanh menu macOS: Quit Cuebo, Hide, Hide Others, Minimize, Close Window; menu **View** còn có mục toàn màn hình của hệ thống, với phím của nó |
 
 Cần biết:
 
@@ -2116,6 +2176,10 @@ Cần biết:
   Trong một ô của Cài đặt, Enter áp dụng ô đó và để Cài đặt mở.
 - Trong bảng cue, mũi tên trơn, Home, End, Enter và F2 dùng để đi giữa các ô và sửa ô (xem
   [Dùng bảng cue bằng bàn phím](#bảng-cue)).
+- Khi bàn phím đang ở một thanh trượt (âm lượng **OUT**, mức LTC, âm lượng Media 2 hay Media
+  3, *Âm lượng file chính*), mũi tên trơn, Home, End, Page Up và Page Down dời thanh đó chứ
+  không dời kim phát; kèm Shift, Mod hay Alt thì vẫn là phím tắt. Thanh vị trí là ngoại lệ:
+  phím của nó dời kim phát.
 - Một menu (các nút **⋯**, nút cờ lê, nút cửa sổ) mở bằng Enter, Space hay ↓, còn ↑ mở nó ở mục
   cuối. Trong menu, ↑ và ↓ đi vòng qua các mục, Home và End tới mục đầu và mục cuối, Esc đóng
   menu và đưa bàn phím về nút mở.
@@ -2141,7 +2205,10 @@ không đổi gì.
   phím thả cue của mười loại đầu. Mỗi ô nhận một phím, kèm Shift cũng được, nhưng không nhận
   tổ hợp với Ctrl, Cmd hay Alt. Riêng Media Line-Up thì ngược lại: nó nhận Ctrl (Cmd trên Mac)
   kèm một chữ cái, và chỉ nhận như vậy, trừ Q, H, M và W, là các phím macOS dùng để thoát,
-  ẩn, thu nhỏ và đóng cửa sổ.
+  ẩn, thu nhỏ và đóng cửa sổ, và trừ chữ đã thuộc một phím tắt cố định: N, O, S, Z, A, G, T,
+  E, C, X, V và Y (Y vì Ctrl+Y là redo trên Windows và Linux; trên Mac Y cũng bị từ chối).
+  Cuebo nói lý do, như *Ctrl+S đã là Lưu, nên không dùng …
+  cho Bật hoặc tắt Media Line-Up được.*
 - **Hai phím di chuyển kéo theo các phím còn lại.** Phím bạn gán cho *Lùi kim phát* là bước
   nhỏ, thêm Shift là bước vừa, thêm Ctrl hoặc Cmd là bước lớn, còn Alt, Alt+Shift và
   Ctrl+Shift (Cmd+Option trên Mac) là ba bước đó nhưng dời luôn các cue đang chọn. Vì thế
@@ -2168,9 +2235,11 @@ Phím hiện trên thanh loại cue đi theo phím bạn đã chọn.
 
 ### Track báo không tìm thấy file nhạc
 
-File đã bị chuyển chỗ, đổi tên, hoặc nằm trên ổ đĩa chưa cắm. Bấm
-**Chỉ lại file nhạc của …** trên track (hoặc **Chỉ file…** trong phần thông tin
-track), rồi **Chỉ file…**, và chọn file. Lưu dự án để
+File đã bị chuyển chỗ, đổi tên, hoặc nằm trên ổ đĩa chưa cắm. Bấm hình tam giác cảnh báo
+cạnh tên track trong danh sách track (trình đọc màn hình gọi nó là **Chỉ lại file nhạc của
+…**, hoặc **Tìm lại các file bị thiếu của …** khi video Media 2 hay Media 3 cũng bị thiếu),
+hoặc **Chỉ file…** ở vùng dạng sóng hay trong phần thông tin track, rồi **Chỉ file…**, và
+chọn file. Lưu dự án để
 giữ vị trí mới.
 
 Trên Windows, file nằm trên ổ mạng (`\\server\share\…`) chỉ được tìm tự động khi file
@@ -2180,8 +2249,10 @@ bạn đăng nhập vào máy chủ do họ chọn.
 
 ### Các thông báo
 
-Thông báo hiện ở trên cùng cửa sổ. Thông báo chỉ cho biết việc vừa xảy ra (đã nhập cue, cue
-bị bỏ, file bị bỏ qua) tự tắt sau 8 giây; thông báo lỗi ở lại tới khi bạn bấm **Đóng**.
+Thông báo hiện ở trên cùng cửa sổ, hoặc trong hộp thoại hay trang Cài đặt đang dùng nếu nó
+nói về việc đó (chẳng hạn nhập cue, xuất file hay sao lưu). Ở trên cùng cửa sổ, thông báo
+chỉ cho biết việc vừa xảy ra (đã nhập cue, cue bị bỏ, file bị bỏ qua) tự tắt sau 8 giây;
+thông báo lỗi ở lại tới khi bạn bấm **Đóng**.
 
 | Thông báo | Nghĩa là |
 |---|---|
@@ -2193,6 +2264,15 @@ bị bỏ, file bị bỏ qua) tự tắt sau 8 giây; thông báo lỗi ở l�
 | *Định dạng âm thanh này chưa được hỗ trợ.* | Cuebo không nhận ra file là loại âm thanh nó đọc được. |
 | *File này không có tiếng.* | File, thường là video, không có tiếng, hoặc track âm thanh của nó không chứa gì. |
 | *Không đọc được file âm thanh này.* | Nhận ra định dạng nhưng file bị hỏng. |
+| *Không tìm thấy file nhạc.* | Khi xuất file âm thanh: file nhạc của track không nằm ở chỗ dự án ghi; xem [ở trên](#track-báo-không-tìm-thấy-file-nhạc). |
+| *File quá lớn: tối đa 8 MB và 50.000 dòng.* | File cue cần nhập lớn hơn mức Cuebo đọc. |
+| *File này không phải văn bản.* | File cue cần nhập có những byte mà văn bản không bao giờ có, nên không phải file CSV hay TAB. |
+| *Tên này không dùng làm tên file được.* | Tên có ký tự, hoặc có dạng, mà tên file không chứa được. |
+| *Đã có file trùng tên.* | Ở đây Cuebo không ghi đè file đó; hãy chọn tên khác. |
+| *Một lần xuất file âm thanh khác vẫn đang chạy.* | Chờ nó xong, hoặc hủy nó, rồi mới bắt đầu lần kế. |
+
+Khi không đọc được một dự án trong danh sách gần đây (đã bị chuyển, xóa, hay ổ đĩa không
+còn), thông báo còn có nút **Bỏ khỏi danh sách**.
 
 ### Điều khác
 

@@ -110,6 +110,8 @@ pub struct TimeMap {
     /// The first anchor of the latest generation: a sender may only see later ones.
     began: SeqCell<2>,
     began_generation: AtomicU64,
+    /// The first anchor of the latest generation a command began, not a loop's jump.
+    asked: SeqCell<5>,
     /// When the last sample rendered is heard; `u64::MAX` until a render says.
     rendered_until: AtomicU64,
 }
@@ -121,8 +123,29 @@ impl Default for TimeMap {
             kept: SeqCell::new([0; 1 + KEPT * SLOT]),
             began: SeqCell::new([u64::MAX, 0]),
             began_generation: AtomicU64::new(u64::MAX),
+            asked: SeqCell::new([0, 0, 0, u64::MAX, 0]),
             rendered_until: AtomicU64::new(u64::MAX),
         }
+    }
+}
+
+fn cells(anchor: Anchor) -> [u64; 5] {
+    [
+        anchor.position as u64,
+        anchor.at_nanos,
+        u64::from(anchor.playing),
+        anchor.generation,
+        anchor.loads,
+    ]
+}
+
+fn from_cells([position, at_nanos, playing, generation, loads]: [u64; 5]) -> Anchor {
+    Anchor {
+        position: position as i64,
+        at_nanos,
+        playing: playing != 0,
+        generation,
+        loads,
     }
 }
 
@@ -138,12 +161,24 @@ impl TimeMap {
 
     /// `loop_end` is B of the loop that plays from this anchor on, when it is still ahead.
     pub fn publish_in_loop(&self, anchor: Anchor, loop_end: Option<i64>) {
+        self.publish_as(anchor, loop_end, false);
+    }
+
+    /// The first anchor of a loop's jump from B to A.
+    pub fn publish_wrap(&self, anchor: Anchor, loop_end: Option<i64>) {
+        self.publish_as(anchor, loop_end, true);
+    }
+
+    fn publish_as(&self, anchor: Anchor, loop_end: Option<i64>, wrap: bool) {
         // Before the anchor, so a reader that sees the anchor sees where its generation began.
         if self.began_generation.load(Ordering::Relaxed) != anchor.generation {
             self.began_generation
                 .store(anchor.generation, Ordering::Relaxed);
             self.began
                 .write([anchor.generation, anchor.position as u64]);
+            if !wrap {
+                self.asked.write(cells(anchor));
+            }
         }
         let values = [
             anchor.position as u64,
@@ -275,19 +310,23 @@ impl TimeMap {
         self.rendered_until.store(nanos, Ordering::Release);
     }
 
+    /// Its output is closed: nothing sent on it waits for a render.
+    pub fn renders_no_more(&self) {
+        self.rendered_until.store(u64::MAX, Ordering::Release);
+    }
+
     pub fn heard_rendered_until(&self) -> u64 {
         self.rendered_until.load(Ordering::Acquire)
     }
 
+    /// The latest generation a command began, from its first anchor.
+    pub fn asked(&self) -> Option<Anchor> {
+        let anchor = from_cells(self.asked.read());
+        (anchor.generation != u64::MAX).then_some(anchor)
+    }
+
     pub fn read(&self) -> Anchor {
-        let [position, at_nanos, playing, generation, loads] = self.cell.read();
-        Anchor {
-            position: position as i64,
-            at_nanos,
-            playing: playing != 0,
-            generation,
-            loads,
-        }
+        from_cells(self.cell.read())
     }
 }
 

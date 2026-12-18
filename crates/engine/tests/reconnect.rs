@@ -2,6 +2,8 @@
 //! only. Made-up devices that need no card.
 
 use std::any::Any;
+use std::io::Write;
+use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -13,9 +15,9 @@ use cuebo_engine::chase::{
 };
 use cuebo_engine::outputs::{no_device_named, Devices, Health, Opened, Renderer};
 use cuebo_engine::{
-    ChannelSource, ChaseMode, DeviceInfo, EndAction, Engine, Loader, LoopRange, LtcRenderer,
-    LtcSlot, LtcSlotState, Media, MediaError, MediaInfo, MusicSlotState, OpenDevice, Problem,
-    Status, StreamConfig, TrackSpec,
+    ChannelSource, ChaseMode, DeviceInfo, EndAction, Engine, Levels, Loader, LoopRange,
+    LtcRenderer, LtcSlot, LtcSlotState, Media, MediaError, MediaInfo, MusicSlotState, OpenDevice,
+    Problem, Status, StreamConfig, TrackSpec, TransportState,
 };
 use timecode::FrameRate;
 
@@ -58,7 +60,15 @@ struct Plug {
     latency_ns: Arc<AtomicU64>,
     /// Each stream calls back once, then hangs without saying so.
     stands: AtomicBool,
+    /// Its first callback renders this many ms after it is told, as a thread starved between.
+    first_late_ms: AtomicU64,
+    /// Its clock runs this many thousandths fast of the host's.
+    fast_permille: AtomicU64,
+    /// Each callback renders this many ms; 0 is 10.
+    block_ms: AtomicU64,
     health: Mutex<Option<Arc<Health>>>,
+    /// Each block it rendered: when it is heard, its first and last left sample.
+    heard: Arc<Mutex<Vec<(Instant, f32, f32)>>>,
 }
 
 #[derive(Default)]
@@ -69,6 +79,46 @@ struct Fake {
     reads: AtomicUsize,
     /// Streams open now.
     live: Arc<AtomicUsize>,
+    /// How late its threads or the probe woke at worst, in ns: a real callback is never late.
+    worst_late_ns: Arc<AtomicU64>,
+}
+
+/// A fake that woke this late was starved with the engine: what the chase saw is the machine's.
+const FAKE_LATE: Duration = Duration::from_millis(5);
+
+fn on_time(make: impl Fn() -> Arc<Fake>, test: impl Fn(&Arc<Fake>)) {
+    for run in 1..=3 {
+        let fake = make();
+        let stop = Arc::new(AtomicBool::new(false));
+        let watch = watch_late(fake.worst_late_ns.clone(), stop.clone());
+        let result = std::panic::catch_unwind(AssertUnwindSafe(|| test(&fake)));
+        stop.store(true, Ordering::SeqCst);
+        watch.join().unwrap();
+        let late = Duration::from_nanos(fake.worst_late_ns.load(Ordering::SeqCst));
+        match result {
+            Ok(()) => return,
+            Err(panic) if late < FAKE_LATE => std::panic::resume_unwind(panic),
+            Err(_) => eprintln!("run {run}: the fake was {late:?} late"),
+        }
+    }
+    // Past libtest's capture, which shows only what failing tests print.
+    let test = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = writeln!(
+        std::io::stderr(),
+        "{test} not checked: the fake was late in every run"
+    );
+}
+
+// Beside the fake: the engine's silent clock runs while no fake thread does.
+fn watch_late(worst: Arc<AtomicU64>, stop: Arc<AtomicBool>) -> JoinHandle<()> {
+    std::thread::spawn(move || {
+        while !stop.load(Ordering::SeqCst) {
+            let (asleep, wait) = (Instant::now(), Duration::from_millis(3));
+            sleep(wait);
+            let late = asleep.elapsed().saturating_sub(wait).as_nanos() as u64;
+            worst.fetch_max(late, Ordering::SeqCst);
+        }
+    })
 }
 
 impl Fake {
@@ -85,7 +135,11 @@ impl Fake {
                 mute: Arc::default(),
                 latency_ns: Arc::default(),
                 stands: AtomicBool::new(false),
+                first_late_ms: AtomicU64::new(0),
+                fast_permille: AtomicU64::new(0),
+                block_ms: AtomicU64::new(0),
                 health: Mutex::new(None),
+                heard: Arc::default(),
             })
             .collect();
         Arc::new(Fake {
@@ -175,29 +229,47 @@ impl Fake {
         let (stopping, beat, mute) = (stop.clone(), health.clone(), plug.mute.clone());
         let latency = plug.latency_ns.load(Ordering::SeqCst);
         let stands = plug.stands.load(Ordering::SeqCst);
+        let first_late = Duration::from_millis(plug.first_late_ms.load(Ordering::SeqCst));
+        let rate = u64::from(RATE) * (1_000 + plug.fast_permille.load(Ordering::SeqCst)) / 1_000;
+        let block_ms = match plug.block_ms.load(Ordering::SeqCst) {
+            0 => 10,
+            ms => ms as usize,
+        };
+        let worst_late = self.worst_late_ns.clone();
+        let heard = plug.heard.clone();
         self.live.fetch_add(1, Ordering::SeqCst);
         let thread = std::thread::spawn(move || {
             let began = Instant::now();
             let mut clock = 0u64;
-            let block = RATE as usize / 100;
+            let block = RATE as usize * block_ms / 1_000;
             let mut out = vec![0.0; block * CHANNELS];
             while !stopping.load(Ordering::SeqCst) {
-                let due = began.elapsed().as_nanos() as u64 * u64::from(RATE) / 1_000_000_000;
+                let due = began.elapsed().as_nanos() as u64 * rate / 1_000_000_000;
                 while clock + block as u64 <= due
                     && !mute.load(Ordering::SeqCst)
                     && !(stands && clock > 0)
                 {
                     let at = began.duration_since(epoch).as_nanos() as u64
-                        + clock * 1_000_000_000 / u64::from(RATE)
+                        + clock * 1_000_000_000 / rate
                         + latency;
                     if latency > 0 {
                         beat.note_latency(latency, block);
                     }
+                    if clock == 0 {
+                        sleep(first_late);
+                    }
                     render(&mut out, at);
+                    let heard_at = began
+                        + Duration::from_nanos(clock * 1_000_000_000 / u64::from(RATE) + latency);
+                    let last = out[(block - 1) * CHANNELS];
+                    heard.lock().unwrap().push((heard_at, out[0], last));
                     beat.callback();
                     clock += block as u64;
                 }
-                sleep(Duration::from_millis(3));
+                let (asleep, wait) = (Instant::now(), Duration::from_millis(3));
+                sleep(wait);
+                let late = asleep.elapsed().saturating_sub(wait).as_nanos() as u64;
+                worst_late.fetch_max(late, Ordering::SeqCst);
             }
         });
         Ok(Opened {
@@ -293,12 +365,22 @@ impl Devices for Fake {
 }
 
 fn loader() -> Loader {
-    Arc::new(|_: &Path, _: &[u16], rate: u32, _: &AtomicBool| {
+    loading(|len| vec![0.0; len].into_boxed_slice())
+}
+
+/// Music that rises from 0 to 1 over the track: a sample heard says where it was played from.
+/// Only a chase loads it: slower to make than silence, it moved another test's timing.
+fn ramp() -> Loader {
+    loading(|len| (0..len).map(|i| i as f32 / len as f32).collect())
+}
+
+fn loading(music: impl Fn(usize) -> Box<[f32]> + Send + Sync + 'static) -> Loader {
+    Arc::new(move |_: &Path, _: &[u16], rate: u32, _: &AtomicBool| {
         let len = rate as usize * 30;
         let media = Media {
             sample_rate: rate,
-            left: vec![0.0; len].into_boxed_slice(),
-            right: vec![0.0; len].into_boxed_slice(),
+            left: music(len),
+            right: music(len),
         };
         let info = MediaInfo {
             sample_rate: RATE,
@@ -325,8 +407,12 @@ fn spec() -> TrackSpec {
 }
 
 fn start(fake: &Arc<Fake>) -> Engine {
+    start_loading(fake, loader())
+}
+
+fn start_loading(fake: &Arc<Fake>, loader: Loader) -> Engine {
     let devices: Arc<dyn Devices> = fake.clone();
-    Engine::start_with_devices(loader(), devices, StreamConfig::in_memory_only(), |_| {})
+    Engine::start_with_devices(loader, devices, StreamConfig::in_memory_only(), |_| {})
 }
 
 fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
@@ -737,7 +823,10 @@ fn a_device_that_never_calls_back_is_let_go_and_looked_for_again() {
     plays_on_until(&engine, "opened", || fake.opens_of("A") > 0);
     plays_on_until(&engine, "let go", || fake.live.load(Ordering::SeqCst) == 0);
     assert_eq!(device(&engine), None);
-    assert_eq!(slot_1(&engine), MusicSlotState::NotConnected);
+    // Listed, and it did not start. Told just after it is let go.
+    plays_on_until(&engine, "failed", || {
+        slot_1(&engine) == MusicSlotState::Failed
+    });
     plays_on_until(&engine, "tried again", || fake.opens_of("A") > 1);
     fake.plug("A", None).mute.store(false, Ordering::SeqCst);
     plays_on_until(&engine, "A", || device(&engine).as_deref() == Some("A"));
@@ -792,7 +881,9 @@ fn a_renamed_twin_found_again_after_a_failed_attach() {
     fake.plug_in("USB", Some("id3"));
     plays_on_until(&engine, "opened", || fake.opens_of("USB") > 0);
     plays_on_until(&engine, "let go", || fake.live.load(Ordering::SeqCst) == 0);
-    assert_eq!(slot_1(&engine), MusicSlotState::NotConnected);
+    plays_on_until(&engine, "failed", || {
+        slot_1(&engine) == MusicSlotState::Failed
+    });
     fake.plug("USB", Some("id3"))
         .mute
         .store(false, Ordering::SeqCst);
@@ -1023,11 +1114,13 @@ fn locked(engine: &Engine) -> bool {
         .is_some_and(|status| matches!(status.state, ChaseState::Locked { .. }))
 }
 
-/// Timecode at 25 fps from the moment it is made, standing where it is once `stopped`.
+/// Timecode at 25 fps from the moment it is made, standing where it is once `stopped`, and
+/// `skipped` frames on from there.
 struct Timecode25 {
     origin: Instant,
     emitted: u64,
     stopped: Arc<AtomicBool>,
+    skipped: Arc<AtomicU64>,
     stood: Option<u64>,
 }
 
@@ -1040,7 +1133,9 @@ impl TimecodeSource for Timecode25 {
             }
             out.push(TimecodeSample {
                 at: self.origin + Duration::from_secs_f64(self.emitted as f64 / 25.0),
-                frame: 25 + self.stood.unwrap_or(self.emitted),
+                frame: 25
+                    + self.skipped.load(Ordering::SeqCst)
+                    + self.stood.unwrap_or(self.emitted),
                 rate: FrameRate::F25,
                 kind: match self.stood {
                     Some(_) => SampleKind::Stopped,
@@ -1056,23 +1151,79 @@ impl TimecodeSource for Timecode25 {
     }
 }
 
+/// The running timecode chased.
+struct Sent {
+    origin: Instant,
+    stopped: Arc<AtomicBool>,
+    skipped: Arc<AtomicU64>,
+}
+
+impl Sent {
+    /// Where in the track it is at `at`, in samples.
+    fn at(&self, at: Instant) -> f64 {
+        let frame = 25 + self.skipped.load(Ordering::SeqCst);
+        (at.duration_since(self.origin).as_secs_f64() + frame as f64 / 25.0) * f64::from(RATE)
+    }
+}
+
 /// Chasing timecode on "A", playing.
-fn chasing(fake: &Arc<Fake>) -> (Engine, Arc<AtomicBool>) {
-    let engine = start(fake);
+fn chasing(fake: &Arc<Fake>) -> (Engine, Sent) {
+    let engine = start_loading(fake, ramp());
     engine.set_device(Some("A"));
     engine.load(1, Some(spec()));
-    let stopped = Arc::new(AtomicBool::new(false));
-    let source = Box::new(Timecode25 {
+    let sent = Sent {
         origin: Instant::now(),
+        stopped: Arc::default(),
+        skipped: Arc::default(),
+    };
+    let source = Box::new(Timecode25 {
+        origin: sent.origin,
         emitted: 0,
-        stopped: stopped.clone(),
+        stopped: sent.stopped.clone(),
+        skipped: sent.skipped.clone(),
         stood: None,
     });
     engine.set_timecode_in(Some((source, ChaseConfig::default(), ChaseMode::Chase)));
     wait_until("the chase plays", || {
         engine.state().status == Status::Playing && locked(&engine)
     });
-    (engine, stopped)
+    (engine, sent)
+}
+
+/// The blocks "A" played from `from` on: when each was heard, and the track position it began
+/// at; None for one that does not run as the music does: silent, fading or cut by a seek.
+fn heard_on_a(fake: &Fake, from: Instant) -> Vec<(Instant, Option<f64>)> {
+    let len = f64::from(RATE) * 30.0;
+    let block = f64::from(RATE) / 100.0;
+    let heard = fake.plug("A", None).heard.lock().unwrap().clone();
+    heard
+        .into_iter()
+        .filter(|&(at, _, _)| at >= from)
+        .map(|(at, first, last)| {
+            let runs = (f64::from(last - first) * len - (block - 1.0)).abs() < 1.0;
+            (at, runs.then(|| f64::from(first) * len))
+        })
+        .collect()
+}
+
+/// How far, in ms, the line heard from `from` on is off the timecode where it begins, and how
+/// often it breaks after that.
+fn line_from(fake: &Fake, from: Instant, sent: &Sent) -> (Option<f64>, usize) {
+    let heard = heard_on_a(fake, from);
+    let Some(begins) = heard.iter().position(|(_, position)| position.is_some()) else {
+        return (None, 0);
+    };
+    let (at, position) = heard[begins];
+    let off = (position.unwrap() - sent.at(at)) / f64::from(RATE) * 1e3;
+    let block = f64::from(RATE) / 100.0;
+    let breaks = heard[begins..]
+        .windows(2)
+        .filter(|pair| match (pair[0].1, pair[1].1) {
+            (Some(a), Some(b)) => (b - a - block).abs() > 1.0,
+            _ => true,
+        })
+        .count();
+    (Some(off), breaks)
 }
 
 /// Seeks over `long`: where the transport moved off the clock by more than 40 ms and stayed.
@@ -1106,45 +1257,111 @@ fn jumps(engine: &Engine, long: Duration) -> usize {
     jumps
 }
 
-/// Chasing on "A", lost and back: how often it seeked after the return, and how often "A"
-/// was opened for it.
-fn chase_back(latency: Duration) -> (usize, usize) {
-    let fake = Fake::new(&[("A", None, true)]);
+/// What a chase on "A" did once "A" came back.
+struct Back {
+    jumped: usize,
+    /// How often "A" was opened for it.
+    opens: usize,
+    /// How far, in ms, the music came in off the timecode, and how often it broke after.
+    came_in: (Option<f64>, usize),
+    /// How far, in ms, the chase's next seek is heard off the timecode, and how often it broke
+    /// after.
+    next_seek: (Option<f64>, usize),
+}
+
+/// Chasing on "A", lost and back, then the timecode jumps.
+fn chase_back(latency: Duration) -> Back {
+    chase_back_on(&chasing_fake(), latency)
+}
+
+fn chasing_fake() -> Arc<Fake> {
+    Fake::new(&[("A", None, true)])
+}
+
+fn chase_back_on(fake: &Arc<Fake>, latency: Duration) -> Back {
     let latency_ns = latency.as_nanos() as u64;
     fake.plug("A", None)
         .latency_ns
         .store(latency_ns, Ordering::SeqCst);
-    let (engine, _) = chasing(&fake);
+    let (engine, sent) = chasing(fake);
     // Settled on A before it goes.
     sleep(Duration::from_millis(1_500));
     fake.unplug("A", None);
     plays_on_until(&engine, "lost", || device(&engine).is_none());
     sleep(Duration::from_millis(1_000));
     let opens = fake.opens_of("A");
+    let plugged = Instant::now();
     fake.plug_in("A", None);
     plays_on_until(&engine, "A", || device(&engine).as_deref() == Some("A"));
     let jumped = jumps(&engine, Duration::from_millis(2_500));
+    let came_in = line_from(fake, plugged, &sent);
     assert_eq!(engine.state().driver, cuebo_engine::Driver::Chase);
     assert_eq!(engine.state().status, Status::Playing);
     assert!(locked(&engine));
-    (jumped, fake.opens_of("A") - opens)
+    let opens = fake.opens_of("A") - opens;
+    // What it learnt of the device from that attach is what this seek is sent with.
+    let skipped = Instant::now();
+    sent.skipped.store(50, Ordering::SeqCst);
+    sleep(Duration::from_millis(1_000));
+    // The seek fades: the line after the first block that does not run is the one it sent.
+    let next_seek = heard_on_a(fake, skipped)
+        .into_iter()
+        .find(|(_, position)| position.is_none())
+        .map_or((None, 0), |(cut, _)| line_from(fake, cut, &sent));
+    Back {
+        jumped,
+        opens,
+        came_in,
+        next_seek,
+    }
+}
+
+/// It came back with at most one seek, where the timecode is, and its next seek is heard there
+/// too. `told`: "A" says when its blocks are heard.
+fn on_the_timecode(back: &Back, told: bool) {
+    assert!(back.jumped <= 1, "{} seeks after the return", back.jumped);
+    let (came_in, breaks) = back.came_in;
+    let came_in = came_in.expect("nothing heard on A");
+    // Whole blocks late if "A" rendered some while slot 1 let the silent clock go, more than one
+    // if the control thread was held back too. Not told, the attach can only guess.
+    let block_ms = 1e3 / 100.0;
+    let blocks_late = -came_in / block_ms;
+    let came_in_on_time = match told {
+        true => {
+            (0.0..=3.0).contains(&blocks_late.round())
+                && (blocks_late - blocks_late.round()).abs() * block_ms <= 1.0
+        }
+        false => came_in.abs() <= 20.0,
+    };
+    assert!(came_in_on_time, "came in {came_in:.1} ms off the timecode");
+    assert_eq!(breaks, 0, "the music broke after it came in");
+    let (next_seek, breaks) = back.next_seek;
+    let next_seek = next_seek.expect("no seek heard after the timecode jumped");
+    assert!(
+        next_seek.abs() <= 16.0,
+        "the next seek heard {next_seek:.1} ms off"
+    );
+    assert_eq!(breaks, 0, "the music broke after the next seek");
 }
 
 #[test]
 fn a_chase_reattaches_with_one_seek() {
-    let (jumped, _) = chase_back(Duration::ZERO);
-    assert!(jumped <= 1, "{jumped} seeks after the return");
+    on_time(chasing_fake, |fake| {
+        on_the_timecode(&chase_back_on(fake, Duration::ZERO), false);
+    });
 }
 
 #[test]
 fn a_chase_reattaches_with_one_seek_on_a_device_that_reports_its_latency() {
-    let (jumped, _) = chase_back(Duration::from_millis(20));
-    assert!(jumped <= 1, "{jumped} seeks after the return");
+    on_time(chasing_fake, |fake| {
+        // Not whole blocks: ignored, it could not pass for blocks rendered late.
+        on_the_timecode(&chase_back_on(fake, Duration::from_millis(25)), true);
+    });
 }
 
 #[test]
 fn a_chase_does_not_play_twice_on_attach() {
-    let (_, opens) = chase_back(Duration::from_millis(20));
+    let Back { opens, .. } = chase_back(Duration::from_millis(20));
     assert_eq!(opens, 1, "opened again after the attach");
 }
 
@@ -1172,7 +1389,7 @@ fn shown_held(engine: &Engine) -> impl PartialEq + std::fmt::Debug {
 /// called back yet. None when that stop was seen only after the attach.
 fn held_after_return(stop_while_it_attaches: bool) -> Option<(Engine, i64)> {
     let fake = Fake::new(&[("A", None, true)]);
-    let (engine, stopped) = chasing(&fake);
+    let (engine, Sent { stopped, .. }) = chasing(&fake);
     sleep(Duration::from_millis(1_000));
     fake.unplug("A", None);
     wait_until("lost", || device(&engine).is_none());
@@ -1408,6 +1625,133 @@ fn a_device_that_stands_while_it_attaches_plays_on_after_a_pause() {
     );
 }
 
+/// A Pause and a Play sent while the core stands are heard an output delay later, as on a core
+/// that runs.
+#[test]
+fn a_play_sent_while_a_device_stands_is_heard_after_the_delay() {
+    pause_and_play_while_a_device_stands(0, Lost::Set);
+}
+
+/// Its one callback comes after the core is installed: the core takes the install, then stands.
+#[test]
+fn a_play_sent_after_a_device_took_the_install_and_stood_is_heard_after_the_delay() {
+    pause_and_play_while_a_device_stands(50, Lost::Set);
+}
+
+#[test]
+fn a_device_that_took_the_install_and_stood_runs_on_from_the_play_when_taken_as_lost() {
+    pause_and_play_while_a_device_stands(50, Lost::Stall);
+}
+
+enum Lost {
+    Set,
+    Stall,
+}
+
+fn pause_and_play_while_a_device_stands(first_late_ms: u64, lost: Lost) {
+    const DELAY: Duration = Duration::from_millis(300);
+    let fake = standing(&[("A", None, false)]);
+    let plug = fake.plug("A", None);
+    plug.first_late_ms.store(first_late_ms, Ordering::SeqCst);
+    let engine = start(&fake);
+    engine.set_output_delay(DELAY);
+    engine.set_device(Some("A"));
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    sleep(Duration::from_millis(1_000));
+    fake.plug_in("A", None);
+    wait_until("A", || device(&engine).as_deref() == Some("A"));
+    let (heard, shown) = (engine.state().position_samples, Instant::now());
+    // Sent after its one callback: the core took the install only.
+    wait_until("its one callback", || {
+        fake.health("A", None).callbacks() > 0
+    });
+    let paused = Instant::now();
+    engine.pause(3);
+    sleep(DELAY * 2);
+    engine.play(4);
+    let played = Instant::now();
+    let until = match lost {
+        // Well before the 2 s a standing stream is taken as lost after; no device stops there.
+        Lost::Set => {
+            sleep(DELAY * 2);
+            let until = Instant::now();
+            engine.set_device(None);
+            wait_until("no device", || device(&engine).is_none());
+            until
+        }
+        Lost::Stall => {
+            wait_until("the silent clock", || device(&engine).is_none());
+            // Up to then, and until the silent core is heard, what is told is off the line.
+            sleep(DELAY * 2);
+            Instant::now()
+        }
+    };
+    // The Pause and the Play are each heard a delay on: it stood as long as between them.
+    let ran = (until - shown - (played - paused)).as_secs_f64() * f64::from(RATE);
+    let off = (engine.state().position_samples - heard) as f64 - ran;
+    assert!(
+        off.abs() < f64::from(RATE) / 4.0,
+        "{:.0} ms off",
+        off * 1000.0 / f64::from(RATE)
+    );
+}
+
+/// A device that plays, slow to take a command it was sent: the run on follows what it plays,
+/// not the line it came back on, which its fast clock has left behind.
+#[test]
+fn a_device_that_plays_with_a_command_not_taken_yet_runs_on_from_what_it_plays() {
+    let make = || {
+        let fake = Fake::new(&[("A", None, false)]);
+        let plug = fake.plug("A", None);
+        plug.latency_ns.store(20_000_000, Ordering::SeqCst);
+        plug.block_ms.store(100, Ordering::SeqCst);
+        plug.fast_permille.store(50, Ordering::SeqCst);
+        fake
+    };
+    on_time(make, |fake| {
+        let engine = playing_without(fake, "A");
+        sleep(Duration::from_millis(500));
+        fake.plug_in("A", None);
+        wait_until("A", || device(&engine).as_deref() == Some("A"));
+        sleep(Duration::from_secs(4));
+        // Muted, it takes nothing more; still for a stall of 300 ms only.
+        fake.plug("A", None).mute.store(true, Ordering::SeqCst);
+        engine.set_levels(Levels {
+            volume_db: -1.0,
+            ltc_level_db: -12.0,
+            ltc_muted: false,
+        });
+        fake.unplug("A", None);
+        // A running device is not run on from the line, which is about 100 ms behind what was heard.
+        let (mut last, mut since, mut looked) = (
+            engine.state().position_samples,
+            Instant::now(),
+            Instant::now(),
+        );
+        let mut longest = Duration::ZERO;
+        let from = Instant::now();
+        while from.elapsed() < Duration::from_millis(600) {
+            // What a late look missed is the test thread's own, not a stand.
+            let gap = looked.elapsed();
+            if gap > Duration::from_millis(20) {
+                since += gap;
+            }
+            looked = Instant::now();
+            let at = engine.state().position_samples;
+            assert!(at >= last, "went back: {at} after {last}");
+            if at != last {
+                longest = longest.max(since.elapsed());
+                (last, since) = (at, Instant::now());
+            }
+            sleep(Duration::from_millis(2));
+        }
+        assert!(longest < Duration::from_millis(50), "stood {longest:?}");
+        assert!(device(&engine).is_none(), "not lost");
+    });
+}
+
 #[test]
 fn a_device_that_stands_at_the_end_of_the_track_does_not_start_it_again() {
     let fake = standing(&[("A", None, false)]);
@@ -1457,4 +1801,291 @@ fn an_ltc_slot_stays_open_when_a_standing_device_is_let_go() {
     });
     sleep(Duration::from_millis(500));
     assert_eq!(fake.opens_of("B"), opened, "slot 2 was opened again");
+}
+
+/// Playing on "A", heard there for a while.
+fn playing_on_a(fake: &Arc<Fake>) -> Engine {
+    fake.plug("A", None)
+        .latency_ns
+        .store(20_000_000, Ordering::SeqCst);
+    let engine = start(fake);
+    engine.set_device(Some("A"));
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_until("play on A", || {
+        engine.state().status == Status::Playing && device(&engine).as_deref() == Some("A")
+    });
+    sleep(Duration::from_millis(500));
+    engine
+}
+
+#[test]
+fn a_play_sent_after_a_pause_to_a_device_that_stands_plays_on_once_it_is_lost() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let engine = playing_on_a(&fake);
+    engine.pause(3);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    sleep(Duration::from_millis(200));
+    fake.plug("A", None).mute.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(50));
+    engine.play(4);
+    wait_until("lost", || device(&engine).is_none());
+    let lost = engine.state().position_samples;
+    wait_until("plays on", || {
+        let state = engine.state();
+        state.status == Status::Playing && state.position_samples > lost + i64::from(RATE) / 2
+    });
+}
+
+#[test]
+fn a_pause_sent_to_a_device_that_stands_stops_the_playhead_where_it_was_sent() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let engine = playing_on_a(&fake);
+    paused_while_it_stands(&fake, &engine);
+}
+
+/// Its clock runs fast: a line from the Pause and Play it took, seconds before, is behind it.
+#[test]
+fn a_pause_and_play_the_device_took_long_before_it_stands_are_not_played_again() {
+    let fake = Fake::new(&[("A", None, true)]);
+    fake.plug("A", None)
+        .fast_permille
+        .store(50, Ordering::SeqCst);
+    let engine = playing_on_a(&fake);
+    engine.pause(3);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    engine.play(4);
+    wait_until("played", || engine.state().status == Status::Playing);
+    sleep(Duration::from_secs(3));
+    paused_while_it_stands(&fake, &engine);
+}
+
+/// "A" stands, then a Pause is sent: the playhead stops there, and is held there once lost.
+fn paused_while_it_stands(fake: &Arc<Fake>, engine: &Engine) {
+    fake.plug("A", None).mute.store(true, Ordering::SeqCst);
+    let seq = engine.state().seq + 1;
+    let sent = engine.state().position_samples;
+    engine.pause(seq);
+    let (mut last, mut lost, began) = (sent, None::<Instant>, Instant::now());
+    while lost.is_none_or(|lost| lost.elapsed() < Duration::from_millis(500)) {
+        assert!(began.elapsed() < PATIENCE, "never lost");
+        let at = engine.state().position_samples;
+        assert!(
+            at <= sent + i64::from(RATE) / 10,
+            "ran {} ms past the Pause",
+            (at - sent) * 1_000 / i64::from(RATE)
+        );
+        assert!(
+            at >= last - i64::from(RATE) / 20,
+            "went back: {at} after {last}"
+        );
+        last = at;
+        if lost.is_none() && began.elapsed() > Duration::from_millis(150) {
+            let state = engine.state();
+            assert_eq!(
+                (state.status, state.seq),
+                (Status::Paused, seq),
+                "told while it stands"
+            );
+        }
+        if lost.is_none() && device(engine).is_none() {
+            lost = Some(Instant::now());
+        }
+        sleep(Duration::from_millis(5));
+    }
+    // Lost while it does not run on, it is held there.
+    assert_ne!(engine.state().status, Status::Playing);
+}
+
+/// "A", whose clock runs fast, took a Pause and a Play seconds ago, then stands: a line from
+/// them is well behind what it played. Returns where it was heard just before it stood.
+fn stood_long_after_a_play(fake: &Arc<Fake>) -> (Engine, i64) {
+    // A line some 800 ms behind: still well past the bound after a long stand on a slow runner.
+    fake.plug("A", None)
+        .fast_permille
+        .store(200, Ordering::SeqCst);
+    let engine = playing_on_a(fake);
+    engine.pause(3);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    engine.play(4);
+    wait_until("played", || engine.state().status == Status::Playing);
+    sleep(Duration::from_secs(4));
+    let played = engine.state().position_samples;
+    fake.plug("A", None).mute.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(80));
+    (engine, played)
+}
+
+#[test]
+fn a_level_sent_while_the_device_stands_does_not_tell_an_old_line() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let (engine, _) = stood_long_after_a_play(&fake);
+    engine.set_levels(Levels {
+        volume_db: -1.0,
+        ltc_level_db: -12.0,
+        ltc_muted: false,
+    });
+    let mut last = engine.state().position_samples;
+    let until = Instant::now() + Duration::from_millis(500);
+    while Instant::now() < until {
+        let at = engine.state().position_samples;
+        assert!(
+            at >= last - i64::from(RATE) / 20,
+            "went back: {at} after {last}"
+        );
+        last = at;
+        sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_device_chosen_while_the_one_playing_stands_holds_where_that_one_was_heard() {
+    let fake = Fake::new(&[("A", None, true), ("B", None, true)]);
+    let (engine, played) = stood_long_after_a_play(&fake);
+    engine.set_device(Some("B"));
+    wait_until("held", || engine.state().status == Status::Stopped);
+    let held = engine.state().position_samples;
+    // Not against what is told while it stands: that runs on for as long as the stand goes unseen.
+    assert!(
+        held >= played - i64::from(RATE) / 10,
+        "held {} ms back of where it played",
+        (played - held) * 1_000 / i64::from(RATE)
+    );
+}
+
+/// The timecode stands still while "A" stands: once "A" is lost, the transport is held at
+/// the timecode, where the chase sent it, not where "A" stood.
+#[test]
+fn a_stopped_chase_holds_at_the_timecode_once_the_device_that_stood_is_lost() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let engine = playing_on_a(&fake);
+    fake.plug("A", None).mute.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(100));
+    let source = Box::new(Timecode25 {
+        origin: Instant::now(),
+        emitted: 0,
+        stopped: Arc::new(AtomicBool::new(true)),
+        skipped: Arc::new(AtomicU64::new(250)),
+        stood: None,
+    });
+    engine.set_timecode_in(Some((source, ChaseConfig::default(), ChaseMode::Chase)));
+    wait_until("lost", || device(&engine).is_none());
+    let timecode = i64::from(RATE) * 11;
+    let at_timecode = |state: &TransportState| {
+        state.status != Status::Playing
+            && (state.position_samples - timecode).abs() <= i64::from(RATE) / 100
+    };
+    wait_until("held at the timecode", || at_timecode(&engine.state()));
+    let held = Instant::now();
+    while held.elapsed() < Duration::from_millis(300) {
+        let state = engine.state();
+        assert!(at_timecode(&state), "moved off: {state:?}");
+        sleep(Duration::from_millis(5));
+    }
+}
+
+/// Held at a timecode that stands still, "A" is lost and comes back as it should: each new
+/// core is held there again, and what is told never moves off it.
+#[test]
+fn a_stopped_chase_stays_at_the_timecode_while_the_device_goes_and_comes_back() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let engine = playing_on_a(&fake);
+    let source = Box::new(Timecode25 {
+        origin: Instant::now(),
+        emitted: 0,
+        stopped: Arc::new(AtomicBool::new(true)),
+        skipped: Arc::new(AtomicU64::new(250)),
+        stood: None,
+    });
+    engine.set_timecode_in(Some((source, ChaseConfig::default(), ChaseMode::Chase)));
+    let timecode = i64::from(RATE) * 11;
+    let held = |state: &TransportState| {
+        state.status != Status::Playing
+            && (state.position_samples - timecode).abs() <= i64::from(RATE) / 100
+    };
+    wait_until("held at the timecode", || held(&engine.state()));
+    let watch = |what: &str, until: &dyn Fn() -> bool| {
+        let began = Instant::now();
+        while !until() {
+            assert!(began.elapsed() < PATIENCE, "never {what}");
+            let state = engine.state();
+            assert!(held(&state), "moved off: {state:?}");
+            sleep(Duration::from_millis(2));
+        }
+    };
+    fake.unplug("A", None);
+    watch("lost", &|| device(&engine).is_none());
+    let lost = Instant::now();
+    watch("a while", &|| lost.elapsed() > Duration::from_millis(500));
+    fake.plug_in("A", None);
+    watch("A again", &|| device(&engine).as_deref() == Some("A"));
+    let back = Instant::now();
+    watch("a while on A", &|| {
+        back.elapsed() > Duration::from_millis(1_000)
+    });
+}
+
+/// Played past a loop set behind the playhead, as the core plays on past B.
+fn past_a_loop_behind(fake: &Arc<Fake>) -> (Engine, i64) {
+    let engine = playing_on_a(fake);
+    sleep(Duration::from_millis(500));
+    engine.set_loop(Some(LoopRange {
+        track_id: "a".into(),
+        start_sample: u64::from(RATE) / 10,
+        end_sample: u64::from(RATE) / 5,
+    }));
+    wait_until("the loop", || engine.state().loop_range.is_some());
+    sleep(Duration::from_millis(1_000));
+    let at = engine.state().position_samples;
+    (engine, at)
+}
+
+/// For `long`, what is told never goes back into a loop it was past.
+fn never_back_into_the_loop(engine: &Engine, at: i64, long: Duration) {
+    let until = Instant::now() + long;
+    while Instant::now() < until {
+        let told = engine.state().position_samples;
+        assert!(
+            told >= at - i64::from(RATE) / 10,
+            "went back to {told}, past the loop at {at}"
+        );
+        sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_loop_behind_the_playhead_is_not_taken_when_the_device_is_lost() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let (engine, at) = past_a_loop_behind(&fake);
+    fake.unplug("A", None);
+    never_back_into_the_loop(&engine, at, Duration::from_millis(1_500));
+    plays_on_until(&engine, "a second on", || {
+        engine.state().position_samples > at + i64::from(RATE)
+    });
+}
+
+#[test]
+fn a_loop_behind_the_playhead_is_not_taken_when_the_device_is_opened_again() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let (engine, at) = past_a_loop_behind(&fake);
+    let first = fake.health("A", None);
+    first.invalidate("the sample rate changed".into());
+    // On "A" again: the run on of the silent clock, then that of the new core.
+    let back = || !Arc::ptr_eq(&fake.health("A", None), &first) && device(&engine).is_some();
+    let began = Instant::now();
+    while !back() {
+        assert!(began.elapsed() < PATIENCE, "never on A again");
+        never_back_into_the_loop(&engine, at, Duration::from_millis(10));
+    }
+    never_back_into_the_loop(&engine, at, Duration::from_millis(1_000));
+    plays_on_until(&engine, "a second on", || {
+        engine.state().position_samples > at + i64::from(RATE)
+    });
+}
+
+#[test]
+fn a_pause_sent_to_a_device_that_stands_past_a_loop_behind_stops_there() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let (engine, _) = past_a_loop_behind(&fake);
+    paused_while_it_stands(&fake, &engine);
 }

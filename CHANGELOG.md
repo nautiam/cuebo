@@ -482,8 +482,9 @@ that were never released. It is kept for reference; a new user does not need it.
   few frames (10 at first, 0 to 250 in the settings) and then stops where it got to. A source
   that stops on purpose (a MIDI Timecode full-frame message, or timecode that stands still for
   2 frames) stops Cuebo at once.
-- Play, Pause or a seek while Chase is on takes Cuebo back to Follow, in the settings too, and
-  stops the music; Play then works as usual. Show Mode locks the source and the mode, but **Stop chasing** still
+- Play, Pause or a seek while Chase is on takes Cuebo back to Follow, in the settings too,
+  and leaves the transport as it was: playing music plays on from Cuebo's own clock, and
+  the next Play or Pause works as usual. Show Mode locks the source and the mode, but **Stop chasing** still
   works.
 - The group in the settings says what is wrong: *Incoming rate (25) differs from this track
   (30)* when the frame rates differ (Cuebo does not change the track's rate), *Incoming
@@ -823,6 +824,57 @@ that were never released. It is kept for reference; a new user does not need it.
 
 ### Fixed
 
+- When the system opens the device of slot 1 again while playing (after a change of its
+  sample rate, say), the music and the timecode go on from where they are heard; before,
+  they jumped about 50-60 ms ahead.
+- With an A–B loop set behind the playhead, losing the device or having it opened again
+  while playing, or pausing while the device stands still, no longer sends the music back to
+  A to loop there: it plays on to the end of the track, as the loop is behind it.
+- A slot set to **Same device as slot 1** no longer keeps that device for its LTC while
+  slot 1 has lost it; before, the music of slot 1 did not come back until the LTC slot was
+  changed. This does not yet hold when slot 1 is on **System default**.
+- When the device of slot 1 is lost and comes back at once while playing, the LTC of slots 2
+  and 3 goes on, losing at most one frame just where slot 1 comes back; before, it could drop
+  up to three frames.
+- A Pause pressed just as slot 1 takes a device that plays one block and then stands still
+  now shows as paused at once, a Play after it is shown too, and when the device is then
+  counted as lost the playhead stays where it was; before, it went back about half a second.
+- While chasing timecode that has stopped, a device that stands still and is then lost, or
+  is plugged in again, no longer leaves the playhead where the old device stood: it goes back
+  to the frame of the timecode in.
+- When the audio device stands still after it has been playing, before Cuebo counts it as
+  lost, a Play, a Pause or a seek sent then is no longer lost: the playhead stops at the
+  Pause instead of running on past it and jumping back, and a Play after a Pause still plays
+  on when the device is counted as lost.
+- A device of slot 1 that takes more than 200 ms to start, such as a Bluetooth device or one
+  with large buffers, is opened again when it comes back while playing; before, it was given
+  up and tried again for ever, and came back only at the next stop. Cuebo now waits up to
+  2 seconds for it, and meanwhile **Output device** says *Connecting · name*. A listed device
+  that does not start in that time says *Could not open the device · Cuebo tries again every
+  second*, and keeps saying so while it is tried again.
+- On a busy computer, or with a device that renders in large blocks, the Play button and the
+  transport state shown no longer flick back a step for a moment (playing, then stopped,
+  then playing again).
+- When the device of slot 1 comes back while playing, Art-Net and MIDI Timecode go on without
+  a break. Before, with a device that renders in large blocks and a small output delay, they
+  stood still for about 60-80 ms, and up to about 190 ms with blocks of 200 ms. A setting
+  changed at that moment, such as the Art-Net offset or the MIDI port, is still applied.
+- When the audio device takes a track or a seek and then stops answering, a Play or a Pause
+  pressed after it is no longer lost: the playhead stands or runs as you asked.
+- When the device of slot 1 goes away while playing, Art-Net and MIDI Timecode go on without
+  a break, and MIDI Timecode sends no extra full-frame message. Before, they stopped for the
+  output delay and 50-70 ms more (about 170 ms with a delay of 100 ms). The OSC messages of
+  cues that fall in that moment still go, each once; before, one could be lost.
+- When the device of slot 1 comes back while playing, the LTC of slots 2 and 3 goes on frame
+  by frame. Before, it could fall silent for one frame at that moment, so a receiver lost two
+  frames and saw the LTC jump by 3.
+- When the audio device goes away while playing, or the system opens it again (after a change
+  of its sample rate, say), the playhead runs on without a break; before, it stood still for
+  about 40-55 ms first, then went on. A Pause pressed at that moment still holds: the playhead
+  runs up to where the Pause is heard and stays there.
+- Enter in **Default pre-roll (seconds)** in Settings > Tracks no longer closes Settings, as
+  in the other fields; a value Cuebo cannot use goes back to the saved one on Enter or when
+  you leave the field.
 - In the smallest window the bottom bar no longer draws over itself: the times and the
   position slider always keep room, a long notice is cut short with "…" and shows in full
   when you point at it, and below 1200 px wide the dB values of the level sliders are
@@ -972,6 +1024,17 @@ that were never released. It is kept for reference; a new user does not need it.
 - When the cache is near its **Cache limit (GB)**, choosing a track no longer deletes the
   cache of the track after it, so that track does not have to read its music into the cache
   again, which takes minutes for a long one.
+- When the device of slot 1 comes back while playing, Art-Net and MTC no longer step back a
+  frame: before, they could send the frame before the one just sent, then that one again.
+  Now at most the frame just sent goes out once more.
+- With the A–B loop on while every output plays later so that slots 2 and 3 keep up (the
+  shared delay that Settings > Audio Output shows), the playhead and the video window go
+  back to A when the jump back is heard. Before, both went back one delay early, and the
+  playhead then stood at A until the sound caught up.
+- When the device of slot 1 comes back while playing but then stops answering, a Pause or
+  Play pressed then is heard one shared delay later, as on a device that plays. Before, it
+  counted at once, so when Cuebo moved on from that device, the music and the timecode were
+  off by about that delay.
 
 ### Security
 

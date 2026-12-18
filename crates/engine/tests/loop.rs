@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{sleep, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
 use cuebo_engine::StreamConfig;
@@ -729,6 +729,10 @@ impl Devices for Buffers {
                         + clock * 1_000_000_000 / u64::from(RATE);
                     renderer.render(&mut out, at);
                     beat.callback();
+                    // As device.rs guesses it: with no block known the engine takes the device
+                    // as stood after 50 ms, not after three of its buffers.
+                    let block_ns = frames as u64 * 1_000_000_000 / u64::from(RATE);
+                    beat.note_guessed_latency(block_ns, frames);
                     clock += frames as u64;
                 }
                 sleep(Duration::from_millis(2));
@@ -832,7 +836,7 @@ fn a_loop_shorter_than_a_buffer_jumps_every_time() {
             Err(why) => eprintln!("run {run}: {why}"),
         }
     }
-    not_checked();
+    not_checked("the sleeps woke late in every run");
 }
 
 fn short_loop_run() -> Result<(), String> {
@@ -1017,16 +1021,13 @@ fn small_buffers_far_ahead_of_the_ear_keep_every_jump_in_time() {
             Err(why) => eprintln!("run {run}: {why}"),
         }
     }
-    not_checked();
+    not_checked("the sleeps woke late in every run");
 }
 
-fn not_checked() {
+fn not_checked(why: &str) {
     // Past libtest's capture, which shows only what failing tests print.
     let test = std::thread::current().name().unwrap_or("?").to_string();
-    let _ = writeln!(
-        std::io::stderr(),
-        "{test} not checked: the sleeps woke late in every run"
-    );
+    let _ = writeln!(std::io::stderr(), "{test} not checked: {why}");
 }
 
 const SLEEP_LATE: Duration = Duration::from_millis(5);
@@ -1160,7 +1161,7 @@ fn b_moved_before_a_jump_is_heard_holds_only_the_rounds_after_it() {
             Err(why) => eprintln!("run {run}: {why}"),
         }
     }
-    not_checked();
+    not_checked("the sleeps woke late in every run");
 }
 
 /// Frame 37 is heard for the last 20 ms before the old B: a sender that wakes later has lost it.
@@ -1220,4 +1221,208 @@ fn b_moved_run() -> Result<(), String> {
     assert!(later.clone().all(|&(_, frame)| frame <= 32), "{frames:?}");
     assert!(jumps.len() >= 3, "{frames:?}");
     Ok(())
+}
+
+#[test]
+fn with_a_delay_the_position_goes_back_to_a_when_the_jump_is_heard() {
+    let (a, b) = (i64::from(RATE) / 2, i64::from(RATE) * 3 / 2);
+    let engine = Engine::start_with(silence(), |_| {});
+    engine.set_output_delay(Duration::from_millis(200));
+    engine.load(1, Some(spec("a")));
+    engine.set_loop(range("a", a as u64, b as u64));
+    wait_for(&engine, "the loop", |state| {
+        state.loop_range == Some((a as u64, b as u64))
+    });
+    engine.play(2);
+    let until = Instant::now() + Duration::from_secs(3);
+    let (mut told, mut window) = (Vec::new(), Vec::new());
+    while Instant::now() < until {
+        let state = engine.state();
+        let now = Instant::now();
+        told.push((now, state.position_samples));
+        // Where the video window puts it: the position, moved on by the time since it was heard.
+        if let Some(heard_at) = state.heard_at_unix_ms {
+            let unix_ms = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs_f64()
+                * 1e3;
+            let since = (unix_ms - heard_at) / 1e3 * f64::from(RATE);
+            window.push((now, state.position_samples + since as i64));
+        }
+        sleep(Duration::from_millis(2));
+    }
+    let (read, checked) = goes_back_when_heard(&told, b, "the position");
+    assert!(read >= 1, "no wrap was read: {:?}", told.last());
+    let (read, checked_window) = goes_back_when_heard(&window, b, "the window");
+    assert!(
+        read >= 1,
+        "no wrap of the window was read: {:?}",
+        window.last()
+    );
+    if checked == 0 || checked_window == 0 {
+        not_checked("the reads woke late");
+    }
+}
+
+#[test]
+fn with_a_delay_a_seek_right_after_play_is_told_at_once() {
+    let engine = Engine::start_with(silence(), |_| {});
+    engine.set_output_delay(Duration::from_millis(200));
+    engine.load(1, Some(spec("a")));
+    engine.play(2);
+    wait_for(&engine, "play", |state| state.status == Status::Playing);
+    told_at_once(&engine, 3, 3 * i64::from(RATE));
+}
+
+#[test]
+fn with_a_delay_a_seek_is_told_at_once() {
+    let engine = Engine::start_with(silence(), |_| {});
+    engine.set_output_delay(Duration::from_millis(200));
+    engine.load(1, Some(spec("a")));
+    engine.play(2);
+    wait_for(&engine, "play", |state| state.status == Status::Playing);
+    sleep(Duration::from_millis(400));
+    told_at_once(&engine, 3, 3 * i64::from(RATE));
+}
+
+#[test]
+fn with_a_delay_a_seek_to_a_in_the_loop_is_told_at_once() {
+    let (a, b) = (i64::from(RATE) / 2, i64::from(RATE) * 3 / 2);
+    let engine = Engine::start_with(silence(), |_| {});
+    engine.set_output_delay(Duration::from_millis(200));
+    engine.load(1, Some(spec("a")));
+    engine.set_loop(range("a", a as u64, b as u64));
+    wait_for(&engine, "the loop", |state| {
+        state.loop_range == Some((a as u64, b as u64))
+    });
+    engine.play(2);
+    wait_for(&engine, "mid-loop", |state| {
+        state.position_samples >= i64::from(RATE) * 9 / 10
+    });
+    told_at_once(&engine, 3, a);
+}
+
+#[test]
+fn with_a_delay_a_seek_just_short_of_b_is_told_at_once_and_wraps_once() {
+    seek_short_of_b(i64::from(RATE) / 20);
+}
+
+#[test]
+fn with_a_delay_a_seek_that_wraps_in_its_first_block_is_told_at_once() {
+    seek_short_of_b(i64::from(RATE) / 1000);
+}
+
+/// Its jump to A is rendered before the seek is heard.
+fn seek_short_of_b(short: i64) {
+    let (a, b) = (i64::from(RATE) / 2, i64::from(RATE) * 3 / 2);
+    let engine = Engine::start_with(silence(), |_| {});
+    engine.set_output_delay(Duration::from_millis(200));
+    engine.load(1, Some(spec("a")));
+    engine.set_loop(range("a", a as u64, b as u64));
+    wait_for(&engine, "the loop", |state| {
+        state.loop_range == Some((a as u64, b as u64))
+    });
+    engine.play(2);
+    wait_for(&engine, "mid-loop", |state| {
+        state.position_samples >= i64::from(RATE) * 9 / 10
+    });
+    let target = b - short;
+    let asked = Instant::now();
+    engine.seek(3, target);
+    let (mut told, mut wrapped) = (None, false);
+    while asked.elapsed() < Duration::from_millis(600) {
+        let at = engine.state().position_samples;
+        if told.is_none() && at >= target {
+            told = Some(asked.elapsed());
+        }
+        if told.is_some() {
+            wrapped |= at < target;
+            assert!(
+                !(wrapped && at >= target),
+                "back up to {at} after the jump to A"
+            );
+        }
+        sleep(Duration::from_millis(1));
+    }
+    let told = told.unwrap_or_else(|| panic!("never told: {:?}", engine.state()));
+    assert!(
+        told < Duration::from_millis(150),
+        "told {told:?} after the seek"
+    );
+    assert!(wrapped, "never went back to A: {:?}", engine.state());
+}
+
+/// As the operator asked it: told within a block or two, though heard the delay later, and
+/// never before it once told.
+fn told_at_once(engine: &Engine, seq: u64, target: i64) {
+    let asked = Instant::now();
+    engine.seek(seq, target);
+    let mut told = None;
+    while asked.elapsed() < Duration::from_millis(600) {
+        let state = engine.state();
+        let at = state.position_samples;
+        if state.status == Status::Playing {
+            if told.is_none() && (target..target + i64::from(RATE) / 10).contains(&at) {
+                told = Some(asked.elapsed());
+            }
+            assert!(
+                told.is_none() || at >= target,
+                "back to {at} after the seek to {target}"
+            );
+        }
+        sleep(Duration::from_millis(1));
+    }
+    let told = told.unwrap_or_else(|| panic!("never told: {:?}", engine.state()));
+    assert!(
+        told < Duration::from_millis(150),
+        "told {told:?} after the seek"
+    );
+}
+
+/// Each step back is from near B, and what it steps back to moves on at once. Gives the steps
+/// back to A that were read, and how many of them were read close enough to check.
+fn goes_back_when_heard(seen: &[(Instant, i64)], b: i64, what: &str) -> (usize, usize) {
+    let near = i64::from(RATE) / 20;
+    // The window's two clocks are read apart: a preempted read moves it back a little.
+    let wrap = i64::from(RATE) / 4;
+    // Reads further apart than this say nothing of when a step was told.
+    let dense = Duration::from_millis(20);
+    let (mut read, mut checked) = (0, 0);
+    for (index, pair) in seen.windows(2).enumerate() {
+        let ((was_at, was), (back_at, back)) = (pair[0], pair[1]);
+        if back > was - wrap {
+            continue;
+        }
+        read += 1;
+        if back_at - was_at > dense {
+            continue;
+        }
+        // Told for long before the step, the report stalled: the step is late, not early.
+        let first = seen[..=index]
+            .iter()
+            .rposition(|&(_, position)| position != was);
+        let since = first.map_or(seen[0].0, |first| seen[first + 1].0);
+        if was_at - since > dense {
+            continue;
+        }
+        assert!(
+            was >= b - near,
+            "{what} back to {back} from {was}, B is {b}"
+        );
+        let after = &seen[index + 1..];
+        let Some(moved) = after.iter().position(|&(_, position)| position != back) else {
+            continue;
+        };
+        if after[moved].0 - after[moved - 1].0 > dense {
+            continue;
+        }
+        let stood = after[moved - 1].0 - back_at;
+        assert!(
+            stood < Duration::from_millis(60),
+            "{what} stood at {back} {stood:?}"
+        );
+        checked += 1;
+    }
+    (read, checked)
 }

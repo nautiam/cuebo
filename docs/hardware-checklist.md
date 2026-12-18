@@ -393,6 +393,8 @@ second computer or a phone that can send OSC for the commands.
   also in Show Mode and on **System default**; Cuebo does not switch to another device.
   After the plug-back the device is opened by itself, without pressing anything, the music
   comes back at the place the playhead has reached with no click, and both lines go away.
+  With a slow device (Bluetooth), slot 1 may say *Connecting · name* for a moment first, then
+  *In use: name, N channels, rate Hz*.
   Write down, for each system, how long Cuebo took to see the device gone (at once, or after
   the 2 s watchdog), whether the playhead, MTC or Art-Net stood still in that time, and
   whether the device has the same name after the plug-back.

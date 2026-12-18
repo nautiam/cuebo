@@ -543,11 +543,40 @@ fn a_load_with_a_stop_has_no_next_track() {
     assert_eq!(state.position_samples, a_frames);
     sleep(Duration::from_millis(100));
     let events = events.lock().unwrap();
+    // A play waiting on the decode may be told before the audio side applies the load.
+    let shown = events
+        .iter()
+        .skip_while(|s| s.track_id.is_none() && s.status == Status::Stopped);
     assert!(
-        events.iter().all(|s| s.track_id.as_deref() == Some("a")),
+        shown.clone().all(|s| s.track_id.as_deref() == Some("a")),
         "{events:?}"
     );
+    assert!(shown.count() > 0, "{events:?}");
     assert!(files.calls_for("b.wav").is_empty());
+}
+
+#[test]
+fn a_load_with_a_stop_cancels_the_decode_of_the_track_that_was_next() {
+    let files = Arc::new(Files::default());
+    files.hold("b.wav");
+    let (engine, _) = start(&files);
+    engine.load(1, Some(track(&files, "a", 0.3, 0.0, "01:00:00:00")));
+    engine.set_next(
+        Some(track(&files, "b", 1.0, 0.0, "02:00:00:00")),
+        EndAction::PlayNext,
+    );
+    assert!(wait_until(|| !files.calls_for("b.wav").is_empty()));
+    // With Stop there is no next track: nothing will play the music b was decoding.
+    engine.load_with_next(
+        2,
+        Some(track(&files, "a", 0.3, 0.0, "01:00:10:00")),
+        Some((track(&files, "b", 1.0, 0.0, "02:00:00:00"), EndAction::Stop)),
+    );
+    assert!(wait_until(|| files
+        .cancelled
+        .lock()
+        .unwrap()
+        .contains(&"b.wav".to_string())));
 }
 
 #[test]

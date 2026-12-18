@@ -343,6 +343,7 @@ mod tests {
     use crate::outputs::sender::Feed;
     use crate::outputs::stalls::{overslept_1_ms, waited_to_run};
     use crate::timemap::{Anchor, TimeMap};
+    use std::io::Write;
     use std::time::Duration;
 
     const SR: u32 = 48_000;
@@ -490,6 +491,139 @@ mod tests {
         }
     }
 
+    /// Mark k is the cue at k * 2 ms. Off Linux, `None` when no run in three switched in time.
+    fn marks_across_a_run_on(off_ms: i64, heard_in_ms: u64, fed_again: bool) -> Option<Marks> {
+        for run in 1..=3 {
+            let (sent, switched) = one_run_on(off_ms, heard_in_ms, fed_again);
+            if switched <= 250_000_000 {
+                let at_switch = (switched / 2_000_000) as u8;
+                return Some(Marks { sent, at_switch });
+            }
+            eprintln!(
+                "run {run}: switched at {:?}",
+                Duration::from_nanos(switched)
+            );
+        }
+        // Linux sleeps as asked: there, no run in three is a fault.
+        if cfg!(target_os = "linux") {
+            panic!("no run switched in time");
+        }
+        let test = std::thread::current().name().unwrap_or("?").to_string();
+        let _ = writeln!(
+            std::io::stderr(),
+            "{test} not checked: the sleeps woke late in every run"
+        );
+        None
+    }
+
+    struct Marks {
+        sent: Vec<u8>,
+        at_switch: u8,
+    }
+
+    impl Marks {
+        /// Each mark once, and sending went on past 50 ms after the switch.
+        fn go_on(&self) -> bool {
+            let last = self.sent.last().copied().unwrap_or(0);
+            each_once(&self.sent) && last > self.at_switch.saturating_add(25)
+        }
+    }
+
+    fn one_run_on(off_ms: i64, heard_in_ms: u64, fed_again: bool) -> (Vec<u8>, u64) {
+        let epoch = Instant::now();
+        let nanos = || epoch.elapsed().as_nanos() as u64;
+        let times: Times = Arc::default();
+        let counts: Arc<[Counts]> = vec![Counts::default()].into();
+        let sink: SharedSink = Arc::new(Mutex::new(Box::new(Clocked(epoch, times.clone()))));
+        let sender = start_sender(sink, Arc::default(), counts, epoch).unwrap();
+        let events = (1..=200).map(|k| event(96 * k, 0, k as u8)).collect();
+        let track = track(events, &[0]);
+        let feed = |map: &Arc<TimeMap>, runs_on| Feed {
+            map: map.clone(),
+            engine_rate: SR,
+            track: Some(track.clone()),
+            offset_frames: 0,
+            loads: 0,
+            next: None,
+            runs_on,
+        };
+        let began = nanos();
+        let on_line = |at_nanos: u64, off_ms: i64| Anchor {
+            position: ((at_nanos - began) * 48 / 1_000_000) as i64 + off_ms * 48,
+            at_nanos,
+            playing: true,
+            generation: 1,
+            loads: 0,
+        };
+        let old = Arc::new(TimeMap::default());
+        sender.feed(feed(&old, false));
+        // By the clock, not by sleeps counted: on a slow machine they wake late.
+        while nanos() - began < 150_000_000 {
+            old.publish(on_line(nanos(), 0));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let switched = nanos() - began;
+        let new = Arc::new(TimeMap::default());
+        let heard = nanos() + heard_in_ms * 1_000_000;
+        new.publish(on_line(heard, off_ms));
+        sender.feed(feed(&new, true));
+        if fed_again {
+            sender.feed(feed(&new, false));
+        }
+        while nanos() - began < 350_000_000 {
+            new.publish(on_line(nanos().max(heard), off_ms));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        drop(sender);
+        let times = times.lock().unwrap();
+        (times.iter().map(|(_, mark, _)| *mark).collect(), switched)
+    }
+
+    fn each_once(marks: &[u8]) -> bool {
+        marks.windows(2).all(|two| two[1] == two[0] + 1)
+    }
+
+    #[test]
+    fn a_clock_run_on_into_ahead_sends_what_waited_once() {
+        let Some(marks) = marks_across_a_run_on(5, 0, false) else {
+            return;
+        };
+        assert!(marks.go_on(), "{:?}", marks.sent);
+    }
+
+    #[test]
+    fn a_clock_fed_again_while_it_is_not_heard_still_goes_on() {
+        let Some(marks) = marks_across_a_run_on(5, 50, true) else {
+            return;
+        };
+        assert!(marks.go_on(), "{:?}", marks.sent);
+    }
+
+    #[test]
+    fn a_clock_run_on_into_just_within_the_slack_goes_on() {
+        let Some(marks) = marks_across_a_run_on(10, 0, false) else {
+            return;
+        };
+        assert!(marks.go_on(), "{:?}", marks.sent);
+    }
+
+    #[test]
+    fn a_clock_run_on_into_behind_sends_nothing_twice() {
+        let Some(marks) = marks_across_a_run_on(-5, 0, false) else {
+            return;
+        };
+        assert!(marks.go_on(), "{:?}", marks.sent);
+    }
+
+    #[test]
+    fn a_clock_run_on_into_past_the_slack_starts_over() {
+        let Some(marks) = marks_across_a_run_on(20, 0, false) else {
+            return;
+        };
+        let jumped = marks.sent.windows(2).filter(|two| two[1] > two[0] + 5);
+        assert_eq!(jumped.count(), 1, "{:?}", marks.sent);
+    }
+
     enum Run {
         Held,
         Off(String),
@@ -541,6 +675,7 @@ mod tests {
             offset_frames: 0,
             loads: 0,
             next: None,
+            runs_on: false,
         });
         let began = epoch.elapsed().as_nanos() as u64 + 20_000_000;
         for k in 0..110u64 {

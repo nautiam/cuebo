@@ -1,0 +1,136 @@
+//! What the control thread reports while the audio side is half way through a render.
+
+use super::*;
+
+struct NoOutputs;
+
+impl Devices for NoOutputs {
+    fn list(&self) -> Vec<DeviceInfo> {
+        Vec::new()
+    }
+
+    fn open(
+        &self,
+        _: Option<&str>,
+        _: Instant,
+        _: &mut dyn FnMut(u32, usize) -> Renderer,
+    ) -> Result<Opened, Problem> {
+        Err(Problem::NoDevice)
+    }
+}
+
+pub(super) type Told = Arc<Mutex<Vec<TransportState>>>;
+
+/// A control thread's state, not running, on a link whose renderer the test drives.
+pub(super) fn control_on_hand() -> (Control, Renderer, Told) {
+    let (messages, inbox) = mpsc::channel();
+    let public = Arc::new(Public::new(u64::MAX));
+    let status = lock(&public.status).clone();
+    let told: Told = Arc::default();
+    let sink = told.clone();
+    let mut control = Control::new(Parts {
+        loader: Arc::new(load_media),
+        stream: StreamConfig::in_memory_only(),
+        events: Box::new(move |event| {
+            if let EngineEvent::Transport(state) = event {
+                sink.lock().unwrap().push(state);
+            }
+        }),
+        messages,
+        inbox,
+        public,
+        devices: Arc::new(NoOutputs),
+        status,
+    });
+    let (link, renderer) = Link::new(48_000, 2, 0);
+    control.link = link;
+    (control, renderer, told)
+}
+
+fn told_seqs(told: &Told) -> Vec<u64> {
+    told.lock().unwrap().iter().map(|state| state.seq).collect()
+}
+
+/// Mid-render the changes are queued before the snapshot is: an older one is never told after
+/// them, and the newest is told once the render ends.
+#[test]
+fn a_snapshot_older_than_the_changes_told_is_not_reported() {
+    let (mut control, mut renderer, told) = control_on_hand();
+    let mut out = vec![0.0; 2 * 480];
+    control.send(Command::ReturnToStart {
+        seq: 1,
+        enabled: false,
+    });
+    renderer.render(&mut out, 1_000_000_000);
+    control.report();
+    let before = control.link.shared.read();
+    control.send(Command::ReturnToStart {
+        seq: 2,
+        enabled: false,
+    });
+    renderer.render(&mut out, 1_010_000_000);
+    let after = control.link.shared.read();
+    // As read before this render published.
+    renderer.shared.publish(before);
+    let heard = Some(Instant::now());
+    control.reported_heard = heard;
+    control.report();
+    assert_eq!(control.reported_heard, heard);
+    // A later round that takes no change reads the same old snapshot.
+    control.report();
+    assert_eq!(told_seqs(&told), [1, 2]);
+    assert_eq!(lock(&control.public.state).seq, 1);
+    // The render ends, and the audio side renders no more.
+    renderer.shared.publish(after);
+    control.report();
+    assert_eq!(told_seqs(&told), [1, 2]);
+    assert_eq!(lock(&control.public.state).seq, 2);
+}
+
+/// The end of the track applies no command: its change still outdates the snapshot before it.
+#[test]
+fn a_snapshot_from_before_the_end_of_the_track_is_not_reported() {
+    let (mut control, mut renderer, told) = control_on_hand();
+    let mut out = vec![0.0; 2 * 480];
+    let track = Arc::new(LoadedTrack {
+        id: "t".into(),
+        media: Some(
+            Media {
+                sample_rate: 48_000,
+                left: vec![0.0; 960].into_boxed_slice(),
+                right: vec![0.0; 960].into_boxed_slice(),
+            }
+            .into(),
+        ),
+        frames: 960,
+        pre_roll: 0,
+        rate: FrameRate::F25,
+        offset_frames: 0,
+        aux: [None, None],
+        mix: [SlotMix::default(); 3],
+    });
+    control.send(Command::Load {
+        seq: 1,
+        track: Some(track),
+    });
+    control.send(Command::Play { seq: 2 });
+    let mut before = control.link.shared.read();
+    for block in 0..10u64 {
+        renderer.render(&mut out, 1_000_000_000 + block * 10_000_000);
+        let after = control.link.shared.read();
+        if after.snapshot.status == Status::Stopped {
+            renderer.shared.publish(before);
+            control.report();
+            control.report();
+            let last = told.lock().unwrap().last().map(|state| state.status);
+            assert_eq!(last, Some(Status::Stopped), "{:?}", told.lock().unwrap());
+            renderer.shared.publish(after);
+            control.report();
+            assert_eq!(lock(&control.public.state).status, Status::Stopped);
+            return;
+        }
+        control.report();
+        before = after;
+    }
+    panic!("never reached the end: {:?}", told.lock().unwrap());
+}

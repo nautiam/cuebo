@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { EngineLevels } from "../backend/port";
+import type { EngineLevels, EngineStatus } from "../backend/port";
 import { useDocument } from "../document/store";
 import { MeterStrip } from "../meters/MeterStrip";
 import { useServices } from "../services";
@@ -300,11 +300,15 @@ function UnderrunNotice() {
 const NOTICES = {
   noDevice: "transport.noDevice",
   deviceOpen: "transport.deviceOpen",
-  // Unused (deviceGoneKey words it); kept so NOTICES[code] covers every code.
-  deviceLost: "transport.deviceLost",
   media: "transport.media",
   cache: "transport.cache",
 } as const;
+
+// Connecting is still silent: slot 1 is told as gone until it runs.
+const slot1Away = (state: { status: EngineStatus | null }) => {
+  const slot = state.status?.musicSlot?.state;
+  return slot === "notConnected" || slot === "connecting";
+};
 
 function EngineNotice({
   engine,
@@ -315,10 +319,10 @@ function EngineNotice({
 }) {
   const { t } = useTranslation();
   const problem = useEngineStatus((state) => state.status?.problem ?? null);
-  const waiting = useEngineStatus((state) => state.status?.musicSlot?.state === "notConnected");
+  const away = useEngineStatus(slot1Away);
   // Slot 1's state may be Failed or NoDevice rather than waiting (a dead device still listed,
   // System default): the device is gone all the same.
-  const gone = waiting || problem?.code === "deviceLost";
+  const gone = away || problem?.code === "deviceLost";
   let key: string | null = null;
   if (engine === "mock") key = "transport.noEngine";
   else if (gone) key = deviceGoneKey(status);
@@ -326,7 +330,9 @@ function EngineNotice({
   else if (problem?.code === "media" || problem?.code === "cache") key = NOTICES[problem.code];
   // No device and no problem is the engine still opening one (at start-up, or between losing a
   // device and saying so): only a reported problem is told.
-  else if (engine === "none" && problem) key = NOTICES[problem.code];
+  else if (engine === "none" && problem && problem.code !== "deviceLost") {
+    key = NOTICES[problem.code];
+  }
   if (!key) return null;
   // Said on the bar, not only in the tooltip: the operator needs the remedy at once.
   const text = key === NOTICES.media && problem ? mediaProblemText(problem, t) : t(key);
@@ -352,9 +358,9 @@ function BesideNotice(props: {
   const { t } = useTranslation();
   const problem = useEngineStatus((state) => state.status?.problem ?? null);
   const own = useEngineStatus((state) => state.status?.[field] ?? null);
-  const waiting = useEngineStatus((state) => state.status?.musicSlot?.state === "notConnected");
+  const away = useEngineStatus(slot1Away);
   // EngineNotice tells a lost slot 1 before the problem it holds.
-  if (engine === "mock" || !own || (problem?.code === own.code && !waiting)) return null;
+  if (engine === "mock" || !own || (problem?.code === own.code && !away)) return null;
   const text = own.code === "media" ? mediaProblemText(own, t) : t(NOTICES.cache);
   return (
     <span

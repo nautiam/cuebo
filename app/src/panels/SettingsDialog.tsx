@@ -365,6 +365,10 @@ function TrackDefaults() {
   const tracks = useSettings((state) => state.settings.tracks);
   const [preRollText, setPreRollText] = useState(String(defaults.preRollSeconds));
   const preRoll = parsePreRoll(preRollText);
+  // Each good keystroke is saved already; a refused text goes back to that.
+  const leavePreRoll = () => {
+    if (preRoll === null) setPreRollText(String(defaults.preRollSeconds));
+  };
 
   return (
     <>
@@ -401,6 +405,13 @@ function TrackDefaults() {
               if (seconds !== null) {
                 void updateSettings({ trackDefaults: { ...defaults, preRollSeconds: seconds } });
               }
+            }}
+            onBlur={leavePreRoll}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter") return;
+              // Enter keeps the field's own meaning: it does not press the dialog's button.
+              event.preventDefault();
+              leavePreRoll();
             }}
           />
         </label>
