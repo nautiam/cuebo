@@ -54,6 +54,11 @@ test("of cues on one frame, the last in list order is the previous one", () => {
   expect(ids(countdown(cues, 48000, 48000, "30"))).toEqual({ next: null, previous: "b" });
 });
 
+test("of cues on one frame ahead, the first in list order is next", () => {
+  const cues = [cueOf(doc, "a", 30), cueOf(doc, "b", 30, 1)];
+  expect(ids(countdown(cues, 0, 48000, "30"))).toEqual({ next: "a", previous: null });
+});
+
 // At 29.97 fps a frame is 1601.6 samples at 48 kHz, so frame 1 starts on sample 1602.
 test("at 29.97 fps the cue's frame starts on its first whole sample", () => {
   const before = countdown(at(1), 1601, 48000, "29.97");

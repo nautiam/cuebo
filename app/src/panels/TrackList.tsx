@@ -1,5 +1,14 @@
 import { Plus, TriangleAlert } from "lucide-react";
-import { type KeyboardEvent, type PointerEvent, useEffect, useId, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  memo,
+  type PointerEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import type { Track } from "../backend/port";
 import "../components/ui.css";
@@ -27,7 +36,9 @@ interface RowProps {
   onDragStart: (index: number, event: PointerEvent) => void;
 }
 
-function TrackRow({ id, track, index, selected, dropTarget, onDragStart }: RowProps) {
+// A project can hold dozens of tracks: picking one draws again only the two rows it changes.
+const TrackRow = memo(function TrackRow(props: RowProps) {
+  const { id, track, index, selected, dropTarget, onDragStart } = props;
   const { t } = useTranslation();
   const media = useTrackMedia(track.id);
   const missingVideos = useMissingVideos(track).length > 0;
@@ -110,7 +121,7 @@ function TrackRow({ id, track, index, selected, dropTarget, onDragStart }: RowPr
       ) : null}
     </div>
   );
-}
+});
 
 export function TrackList() {
   const { t } = useTranslation();
@@ -120,7 +131,11 @@ export function TrackList() {
   const [dropIndex, setDropIndex] = useState<number | null>(null);
   const optionId = `${useId()}-track`;
 
-  const startDrag = (from: number, event: PointerEvent) => {
+  const latest = useRef({ tracks, locked });
+  latest.current = { tracks, locked };
+
+  const startDrag = useCallback((from: number, event: PointerEvent) => {
+    const { tracks, locked } = latest.current;
     const track = tracks[from];
     if (!track) return;
     useDocument.getState().selectTrack(track.id);
@@ -143,7 +158,7 @@ export function TrackList() {
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", finish);
     window.addEventListener("pointercancel", finish);
-  };
+  }, []);
 
   const onKeyDown = (event: KeyboardEvent) => {
     const current = tracks.findIndex((track) => track.id === selectedId);
