@@ -491,7 +491,7 @@ mod tests {
         }
     }
 
-    /// Mark k is the cue at k * 2 ms. `None` when no run in three switched in time.
+    /// Mark k is the cue at k * 2 ms. Off Linux, `None` when no run in three switched in time.
     fn marks_across_a_run_on(off_ms: i64, heard_in_ms: u64, fed_again: bool) -> Option<Marks> {
         for run in 1..=3 {
             let (sent, switched) = one_run_on(off_ms, heard_in_ms, fed_again);
@@ -522,7 +522,7 @@ mod tests {
     }
 
     impl Marks {
-        /// Each mark once, and the new clock sent at least 50 ms of them.
+        /// Each mark once, and sending went on past 50 ms after the switch.
         fn go_on(&self) -> bool {
             let last = self.sent.last().copied().unwrap_or(0);
             each_once(&self.sent) && last > self.at_switch.saturating_add(25)
