@@ -264,6 +264,24 @@ test("Enter in the default pre-roll keeps it and leaves Settings open", async ()
   expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
 });
 
+test("a refused default pre-roll goes back to the saved one on Enter or when the field is left", async () => {
+  const backend = new MemoryBackend();
+  const app = await startApp(backend);
+  const dialog = await openSettings(app);
+  const preRoll = dialog.getByLabelText("Default pre-roll (seconds)") as HTMLInputElement;
+  await app.user.clear(preRoll);
+  await app.user.type(preRoll, "4");
+  await app.user.clear(preRoll);
+  await app.user.type(preRoll, "abc{Enter}");
+  expect(preRoll.value).toBe("4");
+  expect(preRoll.getAttribute("aria-invalid")).toBe("false");
+  await app.user.clear(preRoll);
+  await app.user.type(preRoll, "-5");
+  await app.user.tab();
+  expect(preRoll.value).toBe("4");
+  expect((await saved(backend)).trackDefaults.preRollSeconds).toBe(4);
+});
+
 test("the default fade accepts 0 to 3600 or empty when the field is left", async () => {
   const backend = new MemoryBackend();
   const app = await startApp(backend);
