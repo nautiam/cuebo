@@ -1898,8 +1898,8 @@ fn paused_while_it_stands(fake: &Arc<Fake>, engine: &Engine) {
 }
 
 /// "A", whose clock runs fast, took a Pause and a Play seconds ago, then stands: a line from
-/// them is well behind what it played.
-fn stood_long_after_a_play(fake: &Arc<Fake>) -> Engine {
+/// them is well behind what it played. With where it played up to.
+fn stood_long_after_a_play(fake: &Arc<Fake>) -> (Engine, i64) {
     fake.plug("A", None)
         .fast_permille
         .store(100, Ordering::SeqCst);
@@ -1909,15 +1909,16 @@ fn stood_long_after_a_play(fake: &Arc<Fake>) -> Engine {
     engine.play(4);
     wait_until("played", || engine.state().status == Status::Playing);
     sleep(Duration::from_secs(4));
+    let played = engine.state().position_samples;
     fake.plug("A", None).mute.store(true, Ordering::SeqCst);
     sleep(Duration::from_millis(80));
-    engine
+    (engine, played)
 }
 
 #[test]
 fn a_level_sent_while_the_device_stands_does_not_tell_an_old_line() {
     let fake = Fake::new(&[("A", None, true)]);
-    let engine = stood_long_after_a_play(&fake);
+    let (engine, _) = stood_long_after_a_play(&fake);
     engine.set_levels(Levels {
         volume_db: -1.0,
         ltc_level_db: -12.0,
@@ -1939,15 +1940,15 @@ fn a_level_sent_while_the_device_stands_does_not_tell_an_old_line() {
 #[test]
 fn a_device_chosen_while_the_one_playing_stands_holds_where_that_one_was_heard() {
     let fake = Fake::new(&[("A", None, true), ("B", None, true)]);
-    let engine = stood_long_after_a_play(&fake);
-    let told = engine.state().position_samples;
+    let (engine, played) = stood_long_after_a_play(&fake);
     engine.set_device(Some("B"));
     wait_until("held", || engine.state().status == Status::Stopped);
     let held = engine.state().position_samples;
+    // Not against what is told while it stands: that runs on for as long as the stand goes unseen.
     assert!(
-        held >= told - i64::from(RATE) / 10,
-        "held {} ms back",
-        (told - held) * 1_000 / i64::from(RATE)
+        held >= played - i64::from(RATE) / 10,
+        "held {} ms back of where it played",
+        (played - held) * 1_000 / i64::from(RATE)
     );
 }
 
