@@ -202,7 +202,8 @@ export function TransportBar() {
       <Levels />
       <MusicMeter />
       <EngineNotice engine={engine} playing={playing} />
-      <MediaNotice engine={engine} />
+      <BesideNotice engine={engine} field="mediaProblem" />
+      <BesideNotice engine={engine} field="cacheProblem" />
       {preparing ? (
         <span className="transport-notice" data-testid="preparing-notice" title={preparing}>
           {preparing}
@@ -324,17 +325,25 @@ function EngineNotice({ engine, playing }: { engine: TransportState["engine"]; p
   );
 }
 
-// The track's problem while the bar's first notice is about the device.
-function MediaNotice({ engine }: { engine: TransportState["engine"] }) {
+// The track's or the cache's problem while the bar's first notice tells another.
+function BesideNotice(props: {
+  engine: TransportState["engine"];
+  field: "mediaProblem" | "cacheProblem";
+}) {
+  const { engine, field } = props;
   const { t } = useTranslation();
   const problem = useEngineStatus((state) => state.status?.problem ?? null);
-  const media = useEngineStatus((state) => state.status?.mediaProblem ?? null);
+  const own = useEngineStatus((state) => state.status?.[field] ?? null);
   const waiting = useEngineStatus((state) => state.status?.musicSlot?.state === "notConnected");
-  // EngineNotice tells a lost slot 1 before the media problem it holds.
-  if (engine === "mock" || !media || (problem?.code === "media" && !waiting)) return null;
-  const text = mediaProblemText(media, t);
+  // EngineNotice tells a lost slot 1 before the problem it holds.
+  if (engine === "mock" || !own || (problem?.code === own.code && !waiting)) return null;
+  const text = own.code === "media" ? mediaProblemText(own, t) : t(NOTICES.cache);
   return (
-    <span className="transport-notice" data-testid="media-notice" title={media.message}>
+    <span
+      className="transport-notice"
+      data-testid={field === "mediaProblem" ? "media-notice" : "cache-notice"}
+      title={own.message}
+    >
       {text}
     </span>
   );

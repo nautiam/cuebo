@@ -74,6 +74,19 @@ pub(crate) fn device_id(device: &Device) -> Option<String> {
     device.id().ok().map(|id| id.id().to_string())
 }
 
+/// The device's own entry in the list, so its name reads the same there.
+pub(crate) fn label_in(
+    listed: impl IntoIterator<Item = (Device, String)>,
+    device: &Device,
+) -> String {
+    let id = device_id(device);
+    listed
+        .into_iter()
+        .find(|(listed, _)| id.is_some() && device_id(listed) == id)
+        .map(|(_, label)| label)
+        .unwrap_or_else(|| device_name(device).trim().to_string())
+}
+
 /// Every output device with its unique name.
 fn named_devices(host: &cpal::Host) -> Result<Vec<(Device, String)>, cpal::Error> {
     let devices: Vec<Device> = host.output_devices()?.collect();
@@ -270,17 +283,7 @@ fn open_with<R: Render>(
     let (device, label) = match name {
         None => {
             let device = host.default_output_device().ok_or(Problem::NoDevice)?;
-            let id = device_id(&device);
-            // The default device's own entry in the list, so the name reads the same there.
-            let label = named_devices(&host)
-                .ok()
-                .and_then(|devices| {
-                    devices
-                        .into_iter()
-                        .find(|(listed, _)| id.is_some() && device_id(listed) == id)
-                })
-                .map(|(_, label)| label)
-                .unwrap_or_else(|| device_name(&device).trim().to_string());
+            let label = label_in(named_devices(&host).into_iter().flatten(), &device);
             (device, label)
         }
         Some(name) => {

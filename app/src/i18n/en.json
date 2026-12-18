@@ -744,6 +744,8 @@
       "artnet": "Art-Net timecode"
     },
     "inputDevice": "Input device",
+    "inUse": "In use: {{name}}",
+    "notOpen": "{{name}} will not open",
     "channel": "Channel",
     "virtualPort": "Cuebo In (virtual port)",
     "stream": "Stream",
