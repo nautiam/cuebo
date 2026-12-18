@@ -813,6 +813,11 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   `.deb`, instead of "github". The `.deb` and `.rpm` packages carry a long description, the
   opening of the README, where the `.deb` said "(none)", and the 256 px icon of the Linux
   packages goes into the right `hicolor/256x256` folder.
+- The video server inside Cuebo no longer drops a connection, or cuts a video short in the
+  middle of its file, when the system interrupts it while it reads; it reads again, and each
+  request keeps its time limit.
+- On a busy computer, when a playing track runs on into the next one, what follows the moment
+  the music is heard (the video, the playhead on screen) no longer hitches once.
 
 ### Security
 
