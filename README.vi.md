@@ -22,7 +22,7 @@ Còn sớm, chưa dùng cho show được. Ứng dụng chưa có bản phát h�
 | Track: thêm, đổi tên, sắp xếp, màu, frame rate, offset, pre-roll, chỉ lại file nhạc đã chuyển chỗ | Dùng được |
 | Dạng sóng, thước timecode, zoom (tới từng mẫu âm thanh), dải tổng quan, kim phát, đồng hồ timecode | Dùng được |
 | Phím tắt (gán lại được phím của nhóm phát và cue), undo và redo, cài đặt, tiếng Anh và tiếng Việt | Dùng được |
-| Âm thanh: nhạc trên một thiết bị, mỗi kênh gán cho nhạc hoặc LTC, LTC trên tối đa hai thiết bị nữa, và đồng hồ mức cho mọi kênh ra | Đã có trong mã; chưa thử trên máy Windows và Mac thật |
+| Âm thanh: nhạc trên tối đa ba thiết bị (khe 1, và khe 2 và 3 khi bật **Phát nhạc**), mỗi kênh gán cho nhạc hoặc LTC, và đồng hồ mức cho mọi kênh ra | Đã có trong mã; chưa thử trên máy Windows và Mac thật |
 | Track dài tới 4 giờ: track dài hơn 90 phút được đọc một lần vào cache trên đĩa rồi phát từ đó, có giới hạn cache và **Xóa cache** | Đã có trong mã; chưa thử trên máy thật |
 | Phát timecode (LTC, MIDI Timecode, Art-Net) | Đã có trong mã; chưa thử trên máy Windows và Mac thật |
 | Loại cue và cue: thả, kéo, đặt nhãn, đánh số, fade, solo, khóa, ẩn, cắt và dán, Tới cue, Timeline Breakdown | Dùng được |
@@ -40,8 +40,8 @@ Còn sớm, chưa dùng cho show được. Ứng dụng chưa có bản phát h�
 | Hai khe phụ của mỗi track, **Media 2** và **Media 3**, nhận file video hoặc file âm thanh và phát tiếng của nó cùng nhạc; cửa sổ video cho màn hình khác, Notes Overlay; Media Line-Up để kéo cho video và tiếng khớp nhạc, và chỉnh âm lượng của từng khe | Đã có trong mã; chưa thử trên máy thật |
 | Thanh menu macOS: các menu File, Track, Tools và Window, với phím đặt trong Cài đặt | Đã có trong mã; chưa thử trên máy Mac |
 | Giao diện: bảng màu tối với màu nhấn đỏ cam, font đi kèm app, icon app, **Công cụ > Giới thiệu Cuebo** | Dùng được; icon chưa kiểm trong bộ cài thật |
+| Bảng cue, các menu và Cài đặt dùng được chỉ bằng bàn phím, và trình đọc màn hình đọc tên track | Đã có trong mã; chưa thử với trình đọc màn hình trên từng hệ điều hành |
 | File log, `cuebo.log`, với **Công cụ > Mở thư mục log**, để gửi kèm khi báo lỗi | Đã có trong mã; chưa thử trên máy Windows và Mac thật |
-| Phát nhạc ra khe thiết bị 2 và 3 | Đang làm |
 | Tự mở lại thiết bị âm thanh bị mất khi được cắm lại: với khe 1, phát dừng và thiết bị được mở lại ở chỗ đã dừng, không tự phát tiếp; các khe LTC và đầu vào LTC cũng tự mở lại | Đã có trong mã; chưa thử trên máy Windows và Mac thật |
 | Kim phát, timecode và cue chạy tiếp khi mất thiết bị của khe 1, và nhạc vào lại đúng chỗ | Đang làm |
 
@@ -132,6 +132,8 @@ kiểm tra trước khi commit và cách bố trí mã nguồn có trong
 - Cuebo, bản quyền 2026 của Hoang Anh Tuan, theo giấy phép GPL-3.0-or-later. Xem [LICENSE](LICENSE).
 - Font Be Vietnam Pro và JetBrains Mono theo SIL Open Font License 1.1; giấy phép của chúng
   nằm trong `app/src/assets/fonts/`.
+- Giấy phép của các thư viện dựng sẵn trong Cuebo nằm trong
+  [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) (tiếng Anh).
 
 Toàn văn thông báo nằm trong [NOTICE](NOTICE) (tiếng Anh).
 

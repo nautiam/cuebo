@@ -12,7 +12,7 @@ The full design, with the reasons, is the spec in
 | Phase | State |
 |---|---|
 | 0. Hardware probe | The tool is built. Waiting for runs on real Windows and Mac hardware. |
-| 1A. Programming | In progress: projects, tracks, waveform (down to the samples at a deep zoom), cues and cue types, templates, CSV and TAB import and export, backups, settings, both languages, audio playback, timecode out, channel routing, level meters, the A–B loop, cue types per track, tracks up to 4 hours, the macOS menu bar and the new look are in. The audio has not yet been measured on real Windows and Mac hardware. |
+| 1A. Programming | Done in the code: projects, tracks, waveform (down to the samples at a deep zoom), cues and cue types, templates, CSV and TAB import and export, backups, settings, both languages, audio playback, timecode out, channel routing, level meters, the A–B loop, cue types per track, tracks up to 4 hours, the macOS menu bar and the new look. The audio has not yet been measured on real Windows and Mac hardware. |
 | 1B. Running a show | Done in the code: what a track does at its end, the next track read ahead, Show Mode. Not yet measured on real Windows and Mac hardware. The first public release comes next. |
 | 2. Console export | In progress: follow-on cues and the audio file with LTC are done in the code. Reaper markers and the ChamSys MagicQ export are done in the code. The other consoles and XML import are not started. |
 | 3. Two-way sync | In progress: receiving timecode and chasing it, OSC in and out, reading LTC that is already in an audio file and three device slots are done in the code. A device that goes away is opened again by itself when it is plugged back in, done in the code (plan 22, part 1). Music on slots 2 and 3 is done in the code (plan 20). Running on while slot 1 is lost is being built. The rest is not started. |
@@ -39,7 +39,7 @@ the LTC decodes back without a wrong frame.
 | Projects: new, open, save, recent list | Done |
 | Tracks with frame rate, offset and pre-roll | Done |
 | Waveform, ruler, zoom, overview | Done |
-| Settings, English and Vietnamese | Done: Cues, Tracks, Shortcuts, Backup, Audio Output, Timecode, Language |
+| Settings, English and Vietnamese | Done: Cues, Tracks, Shortcuts, Backup, Audio Output, Timecode, OSC, Video, Language |
 | Installers for Windows, macOS and Linux | Built by CI, unsigned |
 | Audio playback | Done in the code; not yet measured on real Windows and Mac machines (phase 0 and the [hardware checklist](hardware-checklist.md) are still to run) |
 | Timecode out: LTC, MIDI Timecode, Art-Net | Done in the code; not yet measured on real Windows and Mac machines (phase 0 and the [hardware checklist](hardware-checklist.md) are still to run) |
@@ -56,6 +56,8 @@ the LTC decodes back without a wrong frame.
 | The waveform down to the samples themselves at a deep zoom | Done |
 | The macOS menu bar: **File**, **Track**, **Tools** (with ticks) and **Window** menus, whose keys follow Settings > Shortcuts | Done in the code; not yet tried on a Mac |
 | A new look (a dark palette with one orange-red accent, Be Vietnam Pro and JetBrains Mono bundled), a new app icon, and **Tools > About Cuebo** | Done; the icons not yet checked in real installers |
+| The cue list, the menus and Settings from the keyboard alone, and track names read by a screen reader | Done in the code; not yet tried with a screen reader on each system |
+| Licences in the installers (`LICENSE`, `NOTICE`, `THIRD-PARTY-NOTICES.txt`, the font licences) | Done |
 
 ### 1B. Running a show
 
@@ -110,7 +112,8 @@ below is done in the code; none of it has been tried on real hardware yet.
 - The moment the engine hears a position (`heardAtMs`), so that the video makes up for the
   delay of the output: done in the code.
 - Media Line-Up (plan 16): **Tools > Media Line-Up**, or Ctrl+L (Cmd+L on a Mac), shows a lane
-  for each video slot of the selected track; dragging a slot's bar changes its offset. Done in
+  for Media 2 and Media 3 of the selected track, whether they hold a video or an audio file;
+  dragging a slot's bar changes its offset. Done in
   the code; not yet tried on real hardware.
 - Audio in the extra slots (plan 18): **Media 2** and **Media 3** take an audio file or a
   video, and their sound plays with the music, with a volume and **Mute** for each slot, in
@@ -146,8 +149,8 @@ Things that need the project owner or real hardware before they can be settled:
 
 - The three probe reports from real Windows and Mac machines.
 - The app has not yet been operated by hand on Windows or macOS. In particular, the
-  macOS *Quit* fix and the menu shortcuts are untested there, and so are Option+L,
-  Option+P and Cmd+C, V, A, Z, which the macOS menu may take before the page does.
+  macOS *Quit* fix and the menu shortcuts are untested there, and so are Cmd+Option+L,
+  Cmd+Option+P and Cmd+C, V, A, Z, which the macOS menu may take before the page does.
 - Cues, import, export, templates and backups were tried by hand in a browser page; the
   desktop build still needs a pass with real dialogs and files on each system.
 - Whether Linux desktops take Ctrl+Alt+L, Ctrl+Alt+P or Ctrl+Alt+arrows for themselves

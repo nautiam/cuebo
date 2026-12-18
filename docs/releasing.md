@@ -10,8 +10,9 @@ A release starts when a tag such as `v0.1.0` is pushed. The *Release* workflow
 3. creates a **draft** release named `Cuebo <version>` with the installers, a
    `SHA256SUMS.txt` file, and the changelog section as its description.
 
-Nothing is published by the workflow. The installers are not signed (see the design,
-section 11); say so in the release text.
+Nothing is published by the workflow. The installers have no code-signing certificate:
+the Windows ones are unsigned and the macOS ones are signed ad hoc only, with no
+Developer ID or notarization (see the design, section 11); say so in the release text.
 
 ## Steps
 
@@ -21,7 +22,9 @@ Use `0.1.0` and today's date below; change them for later releases.
    (for example `2026-12-20`) and put a new, empty `## [Unreleased]` above it. At the
    bottom, point `[Unreleased]` at `https://github.com/nautiam/cuebo/compare/v0.1.0...HEAD`
    and add `[0.1.0]: https://github.com/nautiam/cuebo/releases/tag/v0.1.0`. Update the
-   sentence at the top that says Cuebo has no release yet.
+   sentence at the top that says Cuebo has no release yet. Update the *Status* section of
+   `README.md` and `README.vi.md` (the sentence that says there is no release yet) and the
+   phase 1B line of `docs/roadmap.md`.
 
 2. **Versions.** The version must be the same in `app/package.json`,
    `app/src-tauri/tauri.conf.json`, and the `version` of every crate (`crates/*/Cargo.toml`

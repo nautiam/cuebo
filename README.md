@@ -22,7 +22,7 @@ Early, and not ready for a show. The app has no release yet; test builds come fr
 | Tracks: add, rename, reorder, colour, frame rate, offset, pre-roll, relink a moved file | Works |
 | Waveform, timecode ruler, zoom (down to the samples themselves), overview strip, playhead, timecode clock | Works |
 | Keyboard shortcuts (the playback and cue keys can be reassigned), undo and redo, settings, English and Vietnamese | Works |
-| Sound: the music on one audio device, with each channel assigned to the music or LTC, LTC on up to two more devices, and level meters for every output channel | In the code; not yet tried on real Windows and Mac hardware |
+| Sound: the music on up to three audio devices (slot 1, and slots 2 and 3 with **Play music**), each channel assigned to the music or LTC, and level meters for every output channel | In the code; not yet tried on real Windows and Mac hardware |
 | Tracks up to 4 hours: one longer than 90 minutes is read once into a cache on disk and plays from it, with a cache limit and **Clear cache** | In the code; not yet tried on real hardware |
 | Timecode output (LTC, MIDI Timecode, Art-Net) | In the code; not yet tried on real Windows and Mac hardware |
 | Cue types and cues: drop, drag, label, number, fade, solo, lock, hide, cut and paste, Go to Cue, Timeline Breakdown | Works |
@@ -40,8 +40,8 @@ Early, and not ready for a show. The app has no release yet; test builds come fr
 | Two extra slots per track, **Media 2** and **Media 3**, that take a video or an audio file and play its sound with the music; a video window for another screen, the Notes Overlay; Media Line-Up to line the videos and their sound up by dragging and set the volume of each slot | In the code; not yet tried on real hardware |
 | The macOS menu bar: File, Track, Tools and Window menus, with the keys set in Settings | In the code; not yet tried on a Mac |
 | The look: a dark palette with an orange-red accent, bundled fonts, the app icon, **Tools > About Cuebo** | Works; the icons not yet checked in real installers |
+| The cue list, the menus and Settings from the keyboard alone, and track names read by a screen reader | In the code; not yet tried with a screen reader on each system |
 | A log file, `cuebo.log`, with **Tools > Open Log Folder**, to attach to a problem report | In the code; not yet tried on real Windows and Mac hardware |
-| Music on device slots 2 and 3 | In progress |
 | A lost audio device opened again by itself when it is plugged back in: on slot 1, playback stops and the device opens again where it stopped, without playing on; the LTC slots and the LTC input open again too | In the code; not yet tried on real Windows and Mac hardware |
 | The playhead, timecode and cues running on while the device of slot 1 is lost, and the music coming back at the right place | In progress |
 
@@ -135,6 +135,8 @@ the checks to run before a commit and the layout of the code are in
 - Cuebo, copyright 2026 Hoang Anh Tuan, is licensed GPL-3.0-or-later. See [LICENSE](LICENSE).
 - The fonts Be Vietnam Pro and JetBrains Mono are under the SIL Open Font License 1.1;
   their licences are in `app/src/assets/fonts/`.
+- The licences of the libraries built into Cuebo are in
+  [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
 
 The full notice is in [NOTICE](NOTICE).
 
