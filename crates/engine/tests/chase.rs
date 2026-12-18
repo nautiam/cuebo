@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::sleep;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cuebo_engine::chase::TimecodeSource;
 use cuebo_engine::chase::{ChaseConfig, ChaseState, InputProblem, SampleKind, TimecodeSample};
@@ -31,6 +31,7 @@ struct Script {
     emitted: u64,
     quiet: bool,
     problem: Option<InputProblem>,
+    held_back: Duration,
 }
 
 /// A sender whose frames come as real time passes, at `speed` times its rate.
@@ -47,7 +48,13 @@ impl Sender {
             emitted: 0,
             quiet: false,
             problem: None,
+            held_back: Duration::ZERO,
         })))
+    }
+
+    /// Each poll waits this long first, as a control thread held back by the scheduler.
+    fn hold_back(&self, by: Duration) {
+        self.0.lock().unwrap().held_back = by;
     }
 
     fn fps(script: &Script) -> f64 {
@@ -89,6 +96,8 @@ struct Source(Sender);
 
 impl TimecodeSource for Source {
     fn poll(&mut self, out: &mut Vec<TimecodeSample>) {
+        let held_back = self.0 .0.lock().unwrap().held_back;
+        sleep(held_back);
         let mut s = self.0 .0.lock().unwrap();
         if s.quiet {
             return;
@@ -423,6 +432,15 @@ fn a_device_of_another_latency_is_learnt_again() {
 }
 
 #[test]
+fn a_chase_held_back_after_each_report_learns_the_lead_it_hears() {
+    let (engine, events, _late) = start_late(Duration::from_millis(40), silence());
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    sender.hold_back(Duration::from_millis(30));
+    chase(&engine, &sender, ChaseMode::Chase);
+    stays_locked(&engine, &sender, &events);
+}
+
+#[test]
 fn a_lead_that_keeps_resyncing_is_learnt_again() {
     let (engine, events, late) = start_late(Duration::from_millis(40), silence());
     let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
@@ -630,7 +648,18 @@ fn wait_status(engine: &Engine, status: Status) {
 /// How far the transport is from the sender, in frames, read together.
 fn lag(engine: &Engine, sender: &Sender) -> f64 {
     let state = engine.state();
-    engine_frame(&state) - sender.frame_at(Instant::now())
+    let now = Instant::now();
+    // The state may have been reported a while ago: where it was heard then.
+    let at = state.heard_at_unix_ms.map_or(now, |heard| {
+        let wall = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let ago = wall.as_secs_f64() - heard / 1000.0;
+        if ago >= 0.0 {
+            now - Duration::from_secs_f64(ago)
+        } else {
+            now + Duration::from_secs_f64(-ago)
+        }
+    });
+    engine_frame(&state) - sender.frame_at(at)
 }
 
 /// Seeks the engine made while playing: steps in position that time does not explain.
@@ -743,9 +772,12 @@ fn follow_leaves_the_transport_alone() {
     assert_eq!(state.status, Status::Stopped);
     assert_eq!(state.position_samples, 0);
     assert_eq!(state.driver, Driver::App);
-    let timecode = engine.status().timecode_in.unwrap().timecode.unwrap() as f64;
-    let truth = sender.frame_at(Instant::now());
-    assert!((timecode - truth).abs() <= 2.0, "{timecode} for {truth}");
+    // The frame begun, published once a tick, which a loaded runner holds back: one reading
+    // may be stale, never ahead.
+    wait_until("the timecode in step", 2.0, || {
+        let timecode = engine.status().timecode_in.unwrap().timecode.unwrap() as f64;
+        (-2.0..=0.5).contains(&(timecode - sender.frame_at(Instant::now())))
+    });
 }
 
 type Sent = Arc<Mutex<Vec<(Instant, [u8; 19])>>>;
