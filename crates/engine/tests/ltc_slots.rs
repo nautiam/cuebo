@@ -1319,51 +1319,52 @@ fn a_lead_that_stays_near_0_puts_a_slot_behind() {
 
 #[test]
 fn music_turned_on_while_playing_joins_when_the_delay_is_enough() {
-    let fake = Fake::new();
-    set_latency(&fake, "music", 10);
-    set_latency(&fake, "ltc a", 25);
-    set_latency(&fake, "ltc b", 25);
-    let off = LtcSlot {
-        music: false,
-        ..music_slot("ltc b")
-    };
-    let engine = engine_with(&fake, vec![Some(music_slot("ltc a")), Some(off.clone())]);
-    wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
-    engine.play(2);
-    wait_until("play", || engine.state().status == Status::Playing);
-    sleep(Duration::from_secs(1));
-    record(&fake, &["music", "ltc b"]);
-    engine.set_ltc_slots(vec![Some(music_slot("ltc a")), Some(music_slot("ltc b"))]);
-    let turned_on = Instant::now();
-    // It waits for a lead held for 1 s; music off while unlocked is the unit test's.
-    sleep(Duration::from_millis(700));
-    assert!(
-        positions(&fake, "ltc b").is_empty(),
-        "music before it joined"
-    );
-    wait_until("slot 3 joins", || {
-        record(&fake, &["music", "ltc b"]);
-        sleep(Duration::from_millis(100));
-        !positions(&fake, "ltc b").is_empty()
-    });
-    assert!(turned_on.elapsed() < Duration::from_millis(2500));
-    record(&fake, &["music", "ltc b"]);
-    sleep(Duration::from_secs(1));
-    assert!(!behind(&engine, 1));
-    let worst = worst_offset(&fake, "music", "ltc b");
-    assert!(worst < 3.0, "slot 3 is {worst} samples off slot 1");
+    on_time(|fake| {
+        set_latency(fake, "music", 10);
+        set_latency(fake, "ltc a", 25);
+        set_latency(fake, "ltc b", 25);
+        let off = LtcSlot {
+            music: false,
+            ..music_slot("ltc b")
+        };
+        let engine = engine_with(fake, vec![Some(music_slot("ltc a")), Some(off.clone())]);
+        wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
+        sleep(Duration::from_secs(1));
+        record(fake, &["music", "ltc b"]);
+        engine.set_ltc_slots(vec![Some(music_slot("ltc a")), Some(music_slot("ltc b"))]);
+        let turned_on = Instant::now();
+        // It waits for a lead held for 1 s; music off while unlocked is the unit test's.
+        sleep(Duration::from_millis(700));
+        assert!(
+            positions(fake, "ltc b").is_empty(),
+            "music before it joined"
+        );
+        wait_until("slot 3 joins", || {
+            record(fake, &["music", "ltc b"]);
+            sleep(Duration::from_millis(100));
+            !positions(fake, "ltc b").is_empty()
+        });
+        assert!(turned_on.elapsed() < Duration::from_millis(2500));
+        record(fake, &["music", "ltc b"]);
+        sleep(Duration::from_secs(1));
+        assert!(!behind(&engine, 1));
+        let worst = worst_offset(fake, "music", "ltc b");
+        assert!(worst < 3.0, "slot 3 is {worst} samples off slot 1");
 
-    engine.set_ltc_slots(vec![Some(music_slot("ltc a")), Some(off)]);
-    sleep(Duration::from_millis(200));
-    set_latency(&fake, "ltc b", 200);
-    engine.set_ltc_slots(vec![Some(music_slot("ltc a")), Some(music_slot("ltc b"))]);
-    let turned_on = Instant::now();
-    wait_until("slot 3 behind", || behind(&engine, 1));
-    assert!(turned_on.elapsed() >= Duration::from_millis(2500));
-    record(&fake, &["ltc b"]);
-    sleep(Duration::from_secs(1));
-    assert!(positions(&fake, "ltc b").is_empty(), "music while behind");
-    assert!(behind(&engine, 1));
+        engine.set_ltc_slots(vec![Some(music_slot("ltc a")), Some(off)]);
+        sleep(Duration::from_millis(200));
+        set_latency(fake, "ltc b", 200);
+        engine.set_ltc_slots(vec![Some(music_slot("ltc a")), Some(music_slot("ltc b"))]);
+        let turned_on = Instant::now();
+        wait_until("slot 3 behind", || behind(&engine, 1));
+        assert!(turned_on.elapsed() >= Duration::from_millis(2500));
+        record(fake, &["ltc b"]);
+        sleep(Duration::from_secs(1));
+        assert!(positions(fake, "ltc b").is_empty(), "music while behind");
+        assert!(behind(&engine, 1));
+    });
 }
 
 #[test]
