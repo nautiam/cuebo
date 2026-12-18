@@ -3166,10 +3166,19 @@ impl Control {
     }
 
     fn feed_osc(&self) {
+        if self.feeds_wait() {
+            return;
+        }
         if let Some(out) = &self.osc {
             out.sender
                 .feed(self.feed_of(0, |spec| self.osc_track(spec)));
         }
+    }
+
+    /// The new core has not taken over: fed its map now, a sender would wait for its first
+    /// anchor. Taking over feeds them all.
+    fn feeds_wait(&self) -> bool {
+        self.clock_after.is_some()
     }
 
     /// Tells the timecode and OSC senders which audio side and track to follow.
@@ -3181,6 +3190,9 @@ impl Control {
     }
 
     fn feed_ltc(&mut self) {
+        if self.feeds_wait() {
+            return;
+        }
         let feed = self.ltc_feed();
         for slot in &mut self.ltc_slots {
             if let Some(out) = &mut slot.out {
@@ -3711,6 +3723,9 @@ impl Control {
     }
 
     fn feed_artnet(&self) {
+        if self.feeds_wait() {
+            return;
+        }
         if let Some(sender) = &self.artnet {
             let offset = self
                 .artnet_config
@@ -3721,6 +3736,9 @@ impl Control {
     }
 
     fn feed_mtc(&self) {
+        if self.feeds_wait() {
+            return;
+        }
         if let Some(sender) = &self.mtc {
             let offset = self
                 .mtc_config
@@ -4260,6 +4278,13 @@ impl Control {
         self.output = output;
         let old = std::mem::replace(&mut self.link, link);
         self.clock_after = Some(pending.unwrap_or_else(|| old.shared.map.clone()));
+        if runs {
+            // Each caller closed the output first: until the new core takes over, the senders
+            // run on along this clock, so they hold nothing back for a render that never comes.
+            if let Some(old) = &self.clock_after {
+                old.renders_no_more();
+            }
+        }
         self.engine_rate = rate;
         self.smoother = Smoother::new(rate);
         self.heard = Smoother::new(rate);

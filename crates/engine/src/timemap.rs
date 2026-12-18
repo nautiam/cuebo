@@ -310,6 +310,11 @@ impl TimeMap {
         self.rendered_until.store(nanos, Ordering::Release);
     }
 
+    /// Its output is closed: nothing sent on it waits for a render.
+    pub fn renders_no_more(&self) {
+        self.rendered_until.store(u64::MAX, Ordering::Release);
+    }
+
     pub fn heard_rendered_until(&self) -> u64 {
         self.rendered_until.load(Ordering::Acquire)
     }

@@ -15,10 +15,10 @@ use std::time::{Duration, Instant};
 use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
 use cuebo_engine::StreamConfig;
 use cuebo_engine::{
-    ArtnetConfig, ArtnetTarget, ChannelSource, DeviceInfo, Engine, EngineStatus, Levels, Loader,
-    LtcRenderer, LtcSlot, LtcSlotState, LtcSlotStatus, Media, MediaInfo, MidiSink, MtcConfig,
-    OpenDevice, OscDestination, OscEvent, OscSink, PacketSink, Problem, Status, TrackSpec,
-    TransportState, MAX_LTC_SLOTS,
+    ArtnetConfig, ArtnetTarget, ChannelSource, DeviceInfo, EndAction, Engine, EngineStatus, Levels,
+    Loader, LtcRenderer, LtcSlot, LtcSlotState, LtcSlotStatus, Media, MediaInfo, MidiSink,
+    MtcConfig, OpenDevice, OscDestination, OscEvent, OscSink, PacketSink, Problem, Status,
+    TrackSpec, TransportState, MAX_LTC_SLOTS,
 };
 use timecode::ltc::LtcDecoder;
 use timecode::{FrameRate, Timecode};
@@ -2318,19 +2318,8 @@ fn ten_losses_and_returns_leak_nothing() {
     }
 }
 
-/// How slot 1 comes back while playing.
-#[derive(Clone, Copy, Debug)]
-enum Back {
-    /// Unplugged, on the silent clock a while, then plugged in again.
-    Replugged,
-    /// Its stream invalidated, and opened again at once.
-    Invalidated,
-}
-
-/// The longest stands of Art-Net and MTC from just before slot 1 comes back, with `delay_ms`
-/// of output delay and blocks of `block` frames once it is back; and where each began, in ms
-/// from the moment slot 1 went or was replugged.
-fn stands_as_slot_1_comes_back(back: Back, delay_ms: u32, block: usize) -> [(f64, f64); 2] {
+/// Playing a second, slot 1 on the fake `music`, with `delay_ms` of output delay.
+fn playing_to_artnet_and_mtc(delay_ms: u32) -> (Arc<Fake>, Engine, Sent, Stamped) {
     let fake = Fake::new();
     let engine = Engine::start_with_devices(
         loader(),
@@ -2365,6 +2354,34 @@ fn stands_as_slot_1_comes_back(back: Back, delay_ms: u32, block: usize) -> [(f64
     engine.play(2);
     wait_until("play", || engine.state().status == Status::Playing);
     sleep(Duration::from_secs(1));
+    (fake, engine, artnet, mtc)
+}
+
+/// How slot 1 comes back while playing.
+#[derive(Clone, Copy, Debug)]
+enum Back {
+    /// Unplugged, on the silent clock a while, then plugged in again.
+    Replugged,
+    /// Its stream invalidated, and opened again at once.
+    Invalidated,
+}
+
+/// The longest stands of Art-Net and MTC from just before slot 1 comes back, with `delay_ms`
+/// of output delay and blocks of `block` frames once it is back; and where each began, in ms
+/// from the moment slot 1 went or was replugged.
+fn stands_as_slot_1_comes_back(back: Back, delay_ms: u32, block: usize) -> [(f64, f64); 2] {
+    stands_as_slot_1_comes_back_while(back, delay_ms, block, |_| {})
+}
+
+/// As `stands_as_slot_1_comes_back`, with `meanwhile` done every 10 ms until half a second
+/// after slot 1 is back.
+fn stands_as_slot_1_comes_back_while(
+    back: Back,
+    delay_ms: u32,
+    block: usize,
+    meanwhile: impl Fn(&Engine),
+) -> [(f64, f64); 2] {
+    let (fake, engine, artnet, mtc) = playing_to_artnet_and_mtc(delay_ms);
     let event = match back {
         Back::Replugged => {
             fake.unplug("music");
@@ -2383,9 +2400,21 @@ fn stands_as_slot_1_comes_back(back: Back, delay_ms: u32, block: usize) -> [(f64
             at
         }
     };
-    sleep(Duration::from_secs(1));
+    // On a loaded machine slot 1 can take over a second to come back.
+    let mut back: Option<Instant> = None;
+    while back.is_none_or(|at| at.elapsed() < Duration::from_millis(500)) {
+        assert!(
+            event.elapsed() < Duration::from_secs(8),
+            "slot 1 never came back"
+        );
+        meanwhile(&engine);
+        sleep(Duration::from_millis(10));
+        let seen = event.elapsed() > Duration::from_millis(500) && engine.status().device.is_some();
+        if back.is_none() && seen {
+            back = Some(Instant::now());
+        }
+    }
     assert_eq!(engine.state().status, Status::Playing);
-    assert!(engine.status().device.is_some());
     let from = event - Duration::from_millis(50);
     let stand = |stamps: Vec<Instant>| {
         let stamps: Vec<Instant> = stamps.into_iter().filter(|at| *at >= from).collect();
@@ -2482,7 +2511,6 @@ fn stands_as_slot_1_comes_back_measured() {
 }
 
 #[test]
-#[ignore = "red until slot 1 comes back without a stand: return-d0-gap.md"]
 fn the_outputs_never_stand_as_slot_1_comes_back() {
     for back in [Back::Replugged, Back::Invalidated] {
         let [artnet, mtc] = stands_as_slot_1_comes_back(back, 0, 4_800);
@@ -2493,4 +2521,49 @@ fn the_outputs_never_stand_as_slot_1_comes_back() {
             mtc.0
         );
     }
+}
+
+#[test]
+fn the_outputs_never_stand_when_fed_as_slot_1_comes_back() {
+    // Each feeds every sender, while the new core may not have taken over yet.
+    let no_next = |engine: &Engine| engine.set_next(None, EndAction::Stop);
+    let [artnet, mtc] = stands_as_slot_1_comes_back_while(Back::Invalidated, 0, 9_600, no_next);
+    assert!(
+        artnet.0 < 60.0 && mtc.0 < 30.0,
+        "Art-Net stood {:.0} ms, MTC {:.0} ms",
+        artnet.0,
+        mtc.0
+    );
+}
+
+/// Paused before the new core may have taken over: the timecode runs on at most a block of
+/// it, then goes back to where it paused.
+#[test]
+fn a_pause_as_slot_1_comes_back_runs_on_at_most_a_block() {
+    let (fake, engine, artnet, _) = playing_to_artnet_and_mtc(0);
+    fake.plugs["music"].block.store(9_600, Ordering::SeqCst);
+    let health = fake.plugs["music"].health.lock().unwrap().clone().unwrap();
+    health.invalidate("the sample rate changed".into());
+    wait_until("the silent clock", || engine.status().device.is_none());
+    wait_until("slot 1 back", || engine.status().device.is_some());
+    let paused = Instant::now();
+    engine.pause(3);
+    wait_until("the pause", || engine.state().status == Status::Paused);
+    sleep(Duration::from_millis(800));
+    let position = engine.state().position_samples;
+    let stood = 25 * 3600 + position * 25 / i64::from(MUSIC_RATE);
+    let sent: Vec<i64> = (artnet.lock().unwrap().iter())
+        .filter(|(at, _)| *at >= paused)
+        .map(|(_, packet)| artnet_frame(packet))
+        .collect();
+    let furthest = *sent.iter().max().unwrap();
+    // A block of 9600 frames at 48 kHz is 200 ms: 5 frames at 25 fps.
+    assert!(
+        furthest - stood <= 6,
+        "ran on to {furthest}, stood at {stood}: {sent:?}"
+    );
+    assert!(
+        (sent.last().unwrap() - stood).abs() <= 1,
+        "stood at {stood}: {sent:?}"
+    );
 }
