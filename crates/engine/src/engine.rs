@@ -343,6 +343,8 @@ pub struct EngineStatus {
     /// None: the silent clock.
     pub device: Option<OpenDevice>,
     pub problem: Option<Problem>,
+    /// The track's own problem, also while a device problem is the one in `problem`.
+    pub media_problem: Option<Problem>,
     pub mtc: OutputState,
     pub artnet: OutputState,
     pub virtual_midi: bool,
@@ -1282,6 +1284,7 @@ impl Public {
         let status = EngineStatus {
             device: None,
             problem: None,
+            media_problem: None,
             mtc: OutputState::Off,
             artnet: OutputState::Off,
             virtual_midi: cfg!(all(unix, feature = "audio")),
@@ -1831,8 +1834,49 @@ struct SentNext {
     number: u64,
     spec: TrackSpec,
     end: EndAction,
-    music: bool,
+    music: Option<SentMusic>,
     aux: [bool; 2],
+}
+
+/// A Next's music, not kept alive by it: the audio side holds it once it moves on.
+struct SentMusic {
+    source: Source,
+    engine_rate: u32,
+    file_rate: u32,
+    media: WeakMusic,
+}
+
+enum WeakMusic {
+    Memory(Weak<Media>),
+    Stream(Weak<BlockStream>),
+}
+
+impl SentMusic {
+    fn of(cached: &Cached) -> SentMusic {
+        let media = match &cached.media {
+            Music::Memory(media) => WeakMusic::Memory(Arc::downgrade(media)),
+            Music::Stream(stream) => WeakMusic::Stream(Arc::downgrade(stream)),
+        };
+        SentMusic {
+            source: cached.source.clone(),
+            engine_rate: cached.engine_rate,
+            file_rate: cached.file_rate,
+            media,
+        }
+    }
+
+    fn upgrade(&self) -> Option<Cached> {
+        let media = match &self.media {
+            WeakMusic::Memory(media) => Music::Memory(media.upgrade()?),
+            WeakMusic::Stream(stream) => Music::Stream(stream.upgrade()?),
+        };
+        Some(Cached {
+            source: self.source.clone(),
+            engine_rate: self.engine_rate,
+            file_rate: self.file_rate,
+            media,
+        })
+    }
 }
 
 /// Timecode coming in, and what the transport does about it.
@@ -3496,6 +3540,12 @@ impl Control {
             self.answer_failed_load();
             return;
         }
+        // A decode that failed before is told no more; a stream that still faults is told again
+        // by the tick.
+        if self.media_problem.is_some() {
+            self.media_problem = None;
+            self.publish_status();
+        }
         let waiting = self.waiting_play.take();
         let last_seek = self.seek;
         self.send_load(self.view.clone(), Some(media));
@@ -3729,6 +3779,11 @@ impl Control {
         };
         let view = self.view_for(&next.spec);
         let media = self.next_media(next);
+        let music = next
+            .cached
+            .as_ref()
+            .filter(|_| media.is_some())
+            .map(SentMusic::of);
         let (spec, end) = (next.spec.clone(), next.end);
         let aux = aux_music(&next.aux);
         let sent_aux = aux.each_ref().map(Option::is_some);
@@ -3749,7 +3804,7 @@ impl Control {
             number,
             spec,
             end,
-            music: media.is_some(),
+            music,
             aux: sent_aux,
         });
         self.send(Command::Next {
@@ -3814,7 +3869,7 @@ impl Control {
             .iter()
             .find(|(n, _)| *n == number)
             .and_then(|(_, view)| view.clone());
-        self.music_sent = plays(sent.music, self.view.as_deref());
+        self.music_sent = plays(sent.music.is_some(), self.view.as_deref());
         self.spec = Some(sent.spec.clone());
         let play = sent.end == EndAction::PlayNext;
         let (cached, loading, problem, aux) = match mine {
@@ -3824,7 +3879,13 @@ impl Control {
                 next.problem.take(),
                 std::mem::take(&mut next.aux),
             ),
-            None => (None, None, None, [None, None]),
+            // Replaced as the audio side moved on to it: the music it plays is still the track's.
+            None => (
+                sent.music.as_ref().and_then(SentMusic::upgrade),
+                None,
+                None,
+                [None, None],
+            ),
         };
         self.cache = cached;
         self.loading = loading;
@@ -3836,7 +3897,7 @@ impl Control {
             .iter()
             .zip(sent.aux)
             .any(|(aux, sent)| !sent && aux.as_ref().is_some_and(|aux| aux.music.is_some()));
-        if !sent.music {
+        if sent.music.is_none() {
             let media = self
                 .cache
                 .as_ref()
@@ -3861,7 +3922,7 @@ impl Control {
                 }
             }
         }
-        if sent.music && late {
+        if sent.music.is_some() && late {
             self.attach_aux();
         }
         if let Some(spec) = retimed {
@@ -3889,14 +3950,7 @@ impl Control {
         let old_mix = engine_mix(current, rate);
         self.spec = Some(spec.clone());
         // Music still decoding is loaded later from `self.spec`, so with this timing.
-        let media = self
-            .cache
-            .as_ref()
-            .filter(|cached| {
-                cached.engine_rate == rate && spec.source().as_ref() == Some(&cached.source)
-            })
-            .map(|cached| cached.media.clone());
-        if let (Some(media), Some(view)) = (media, self.view.clone()) {
+        if let (Some(media), Some(view)) = (self.main_media(spec), self.view.clone()) {
             let track = self.loaded_track(spec, &view, Some(media), aux_music(&self.aux));
             let mix = track.mix;
             self.send(Command::Retime {
@@ -4033,6 +4087,7 @@ impl Control {
             .clone()
             .or(self.media_problem.clone())
             .or_else(|| lock(&self.public.trouble).clone().map(Problem::Cache));
+        status.media_problem = self.media_problem.clone();
         status.mtc = self.mtc_state.clone();
         status.artnet = self.artnet_state.clone();
         status.timecode_in = self.timecode_in.clone();
@@ -4165,9 +4220,12 @@ impl Control {
         if let Some(chase) = &mut self.chase {
             chase.mode = ChaseMode::Follow;
         }
-        if self.driver == Driver::Chase {
-            // Only the chase plays while it drives; its play must not come after it.
-            self.waiting_play = None;
+        if self.driver == Driver::Chase && self.waiting_play.is_some() {
+            // Only the chase plays while it drives: its play must not come after it, but the
+            // app's play it took over is still answered.
+            self.drop_waiting_play();
+            let (seq, enabled) = (self.sent_seq, self.return_to_start);
+            self.send(Command::ReturnToStart { seq, enabled });
         }
         self.driver = Driver::App;
     }

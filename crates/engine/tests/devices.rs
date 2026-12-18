@@ -11,8 +11,8 @@ use cuebo_engine::chase::{ChaseConfig, InputProblem, SampleKind, TimecodeSample,
 use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
 use cuebo_engine::StreamConfig;
 use cuebo_engine::{
-    ChaseMode, DeviceInfo, EndAction, Engine, Loader, Media, MediaError, MediaInfo, OpenDevice,
-    Problem, Status, TrackSpec, TransportState,
+    ChaseMode, DeviceInfo, EndAction, Engine, EngineEvent, Loader, Media, MediaError, MediaInfo,
+    OpenDevice, Problem, Status, TrackSpec, TransportState,
 };
 use timecode::FrameRate;
 
@@ -163,17 +163,32 @@ fn start(fake: &Arc<Fake>, rates: &Arc<Mutex<Vec<u32>>>) -> Engine {
 
 #[test]
 fn a_new_device_reloads_the_track_at_its_rate_and_keeps_the_position() {
-    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
-    let engine = start(&fake, &rates);
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::<Mutex<Vec<u32>>>::default());
+    // When a position was told, not read: engine.state() is as old as the engine's last wake,
+    // which on Windows waits for a 15.6 ms timer tick.
+    let told: Arc<Mutex<Option<(Instant, i64)>>> = Arc::default();
+    let telling = told.clone();
+    let devices: Arc<dyn Devices> = fake.clone();
+    let engine = Engine::start_with_devices(
+        loader(rates.clone()),
+        devices,
+        StreamConfig::in_memory_only(),
+        move |event| {
+            if let EngineEvent::Transport(state) = event {
+                if state.status == Status::Playing {
+                    *telling.lock().unwrap() = Some((Instant::now(), state.position_samples));
+                }
+            }
+        },
+    );
     engine.load(1, Some(spec()));
     engine.play(2);
     wait_for(&engine, |state| state.status == Status::Playing);
     sleep(Duration::from_millis(200));
-    let before = engine.state().position_samples;
-    let asked = Instant::now();
+    let (told_at, before) = told.lock().unwrap().unwrap();
     engine.set_device(Some("fake"));
-    // Playback goes on until the switch pauses it; a slow machine stretches that time.
-    let most = before + (asked.elapsed().as_secs_f64() * 48_000.0) as i64 + 2_400;
+    // Playback goes on until the switch pauses it, rendered 50 ms ahead of what is heard.
+    let most = before + (told_at.elapsed().as_secs_f64() * 48_000.0) as i64 + 2_400;
     let status = engine.status();
     assert_eq!(status.device.map(|device| device.sample_rate), Some(RATE));
     assert_eq!(status.problem, None);
@@ -436,4 +451,73 @@ fn a_chase_waiting_for_the_music_tries_the_device_once_a_second() {
     let playing = wait_for(&engine, |state| state.status == Status::Playing);
     assert_eq!(playing.status, Status::Playing);
     assert_eq!(playing.track_id.as_deref(), Some("a"));
+}
+
+/// Fails on the first decode, as a file on a drive that dropped out; reads after that.
+fn fails_once(rates: Arc<Mutex<Vec<u32>>>) -> Loader {
+    let music = loader(rates);
+    let tries = Arc::new(AtomicUsize::new(0));
+    Arc::new(
+        move |path: &Path, skip: &[u16], rate: u32, cancel: &AtomicBool| {
+            if tries.fetch_add(1, Ordering::SeqCst) == 0 {
+                return Err(MediaError::Decode("the drive went away".into()));
+            }
+            music(path, skip, rate, cancel)
+        },
+    )
+}
+
+fn wait_status(engine: &Engine, done: impl Fn(&cuebo_engine::EngineStatus) -> bool) {
+    let until = Instant::now() + Duration::from_secs(2);
+    while !done(&engine.status()) && Instant::now() < until {
+        sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_media_problem_is_told_beside_a_device_problem() {
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
+    fake.unplugged.store(true, Ordering::SeqCst);
+    let devices: Arc<dyn Devices> = fake.clone();
+    let engine = Engine::start_with_devices(
+        fails_once(rates),
+        devices,
+        StreamConfig::in_memory_only(),
+        |_| {},
+    );
+    engine.set_device(Some("fake"));
+    engine.load(1, Some(spec()));
+    wait_status(&engine, |status| status.media_problem.is_some());
+    let status = engine.status();
+    assert!(matches!(status.problem, Some(Problem::DeviceOpen(_))));
+    assert!(
+        matches!(status.media_problem, Some(Problem::Media(_))),
+        "the media problem is hidden: {:?}",
+        status.media_problem
+    );
+}
+
+#[test]
+fn a_later_decode_that_works_clears_the_media_problem() {
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
+    fake.unplugged.store(true, Ordering::SeqCst);
+    let devices: Arc<dyn Devices> = fake.clone();
+    let engine = Engine::start_with_devices(
+        fails_once(rates),
+        devices,
+        StreamConfig::in_memory_only(),
+        |_| {},
+    );
+    engine.set_device(Some("fake"));
+    engine.load(1, Some(spec()));
+    wait_status(&engine, |status| status.media_problem.is_some());
+    // The device at its own rate decodes the track again, and this time it reads.
+    fake.unplugged.store(false, Ordering::SeqCst);
+    engine.play(2);
+    let playing = wait_for(&engine, |state| state.status == Status::Playing);
+    assert_eq!(playing.status, Status::Playing);
+    wait_status(&engine, |status| status.problem.is_none());
+    let status = engine.status();
+    assert_eq!(status.problem, None, "an old media problem stays");
+    assert_eq!(status.media_problem, None);
 }

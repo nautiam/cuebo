@@ -59,7 +59,7 @@ Cuebo mở ra màn hình khởi động với hai nút, một ô chọn và mộ
   [template](#template).
 - **Mở…** hỏi một file `.cuebo`.
 - **Dự án gần đây** liệt kê mười dự án bạn mở hoặc lưu gần nhất, mới nhất ở trên. Bấm
-  vào một dự án để mở. **Bỏ khỏi danh sách** chỉ bỏ dự án khỏi danh sách, không xoá
+  vào một dự án để mở. **Bỏ khỏi danh sách** chỉ bỏ dự án khỏi danh sách, không xóa
   file.
 
 ## Cửa sổ chính
@@ -170,7 +170,7 @@ thoại track:
 | **Khi hết track** | *Theo Cài đặt* (kèm lựa chọn nó đang chỉ tới), *Dừng*, *Phát track kế* hoặc *Chuyển sang track kế rồi chờ*. Xem [Khi hết track](#khi-hết-track). |
 | **Media 2**, **Media 3** | Một file audio hay video, **Offset (giây)**, thanh trượt âm lượng, **Tắt tiếng** và, với video, **Hiện** của nó. Xem [Khe Media 2 và Media 3 của track](#khe-media-2-và-media-3-của-track). |
 
-**Xoá track** nằm ở cuối hộp thoại này và hỏi lại trước khi xoá. Xoá rồi vẫn undo được.
+**Xóa track** nằm ở cuối hộp thoại này và hỏi lại trước khi xóa. Xóa rồi vẫn undo được.
 **Nhân đôi track** thêm một bản sao của track, cùng các cue của nó, ngay sau track gốc và
 mở bản sao, tên là "*tên* (bản sao)". **Track trước** và **Track sau** giữ những gì bạn
 đã sửa rồi mở track ở trên hoặc ở dưới, nên có thể đi qua mọi track mà không phải đóng
@@ -227,7 +227,7 @@ Hộp **Timecode trong file** đọc cả mỗi file và có một dòng cho m�
   không còn nhạc, và track phát im lặng với cùng độ dài.
 - **Áp dụng** đặt frame rate, offset và kênh của mọi dòng đã tích cùng lúc, trong một bước. Cue
   giữ nguyên chỗ trong bản nhạc; timecode của cue đi theo offset mới. **Undo** trả lại tất cả. Đóng hộp thì không đặt gì; file đang đọc dở
-  hay track bị xoá trong lúc đó thì bị bỏ qua.
+  hay track bị xóa trong lúc đó thì bị bỏ qua.
 
 Hộp thoại cảnh báo khi:
 
@@ -651,25 +651,25 @@ Track dài hơn được đọc một lần vào cache trên đĩa, rồi phát 
 
 - **Giới hạn cache (GB)** lúc đầu là 20, từ 1 tới 1024; giá trị ngoài khoảng đó thành đầu
   mút gần nhất. Đổi là có tác dụng ngay. Khi cache vượt giới hạn, file lâu chưa dùng nhất bị
-  xoá trước; track đang nạp và track kế luôn được giữ lại. Một track lớn hơn giới hạn vẫn
+  xóa trước; track đang nạp và track kế luôn được giữ lại. Một track lớn hơn giới hạn vẫn
   được đọc vào cache và phát được, và khi đó cache vượt giới hạn.
-- **Xoá cache** xoá mọi file trong cache, trừ file của track đang nạp và track kế, và cả các
+- **Xóa cache** xóa mọi file trong cache, trừ file của track đang nạp và track kế, và cả các
   file ghi dở mà một lần chạy Cuebo bị thoát giữa lúc đọc để lại, dù cũ hay mới. Rồi nó
-  ghi đã xoá gì và giữ gì:
+  ghi đã xóa gì và giữ gì:
 
   | Khi | Nó ghi |
   | --- | --- |
-  | Có file được xoá, giữ track đang nạp hay track kế | *Đã xoá 5,2 GB khỏi cache; giữ lại 2,6 GB cho track đang nạp và track kế.* |
-  | Có file được xoá, không giữ gì | *Đã xoá 5,2 GB khỏi cache.* |
-  | Chỉ có track đang nạp và track kế | *Không có gì để xoá: giữ lại 2,6 GB cho track đang nạp và track kế.* |
+  | Có file được xóa, giữ track đang nạp hay track kế | *Đã xóa 5,2 GB khỏi cache; giữ lại 2,6 GB cho track đang nạp và track kế.* |
+  | Có file được xóa, không giữ gì | *Đã xóa 5,2 GB khỏi cache.* |
+  | Chỉ có track đang nạp và track kế | *Không có gì để xóa: giữ lại 2,6 GB cho track đang nạp và track kế.* |
   | Cache trống | *Cache đã trống sẵn.* |
-  | Một số file không xoá được | *Đã xoá 5,2 GB, nhưng một số file không xoá được: cache vẫn còn 3,1 GB.* |
-  | Không xoá được file nào | *Không xoá được file nào: cache vẫn còn 3,1 GB.* |
-  | Có file được xoá, không biết còn lại bao nhiêu | *Đã xoá 5,2 GB, nhưng một số file không xoá được.* |
-  | Không xoá được gì, không đọc được thư mục | *Không xoá được cache.* kèm lý do |
+  | Một số file không xóa được | *Đã xóa 5,2 GB, nhưng một số file không xóa được: cache vẫn còn 3,1 GB.* |
+  | Không xóa được file nào | *Không xóa được file nào: cache vẫn còn 3,1 GB.* |
+  | Có file được xóa, không biết còn lại bao nhiêu | *Đã xóa 5,2 GB, nhưng một số file không xóa được.* |
+  | Không xóa được gì, không đọc được thư mục | *Không xóa được cache.* kèm lý do |
 
   Phần giữ lại là cache của track đang nạp và của track kế: khi một track khác được nạp hay
-  thành track kế, **Xoá cache** xoá cả phần đó. Khi có file không xoá được, trỏ vào dòng đó
+  thành track kế, **Xóa cache** xóa cả phần đó. Khi có file không xóa được, trỏ vào dòng đó
   thì thấy số file (*3 files in the cache could not be removed*, chỉ có tiếng Anh).
 
 Khi có chuyện:
@@ -680,19 +680,19 @@ Khi có chuyện:
   cuối, cả trong Show Mode.
 - **Đĩa không đọc được.** Một phần cache không đọc được nghe cũng như vậy: đoạn đó im, và
   thanh dưới ghi *Nhạc bị ngắt: không đọc kịp từ đĩa*. Sau ba lần lỗi liền, thanh dưới ghi
-  *Không đọc được cache của track này: xoá cache rồi nạp lại track*; trỏ vào thì hiện *the
+  *Không đọc được cache của track này: xóa cache rồi nạp lại track*; trỏ vào thì hiện *the
   cache could not be read:* kèm lý do (câu này chỉ có tiếng Anh). Dòng này tự hết khi đọc lại
-  được cache. Nếu nó không hết, bấm **Xoá cache** rồi chọn lại track: cache được tạo lại.
-- **Đĩa đầy.** Khi không ghi được cache, Cuebo xoá trước mọi cache cũ không cần tới rồi thử
+  được cache. Nếu nó không hết, bấm **Xóa cache** rồi chọn lại track: cache được tạo lại.
+- **Đĩa đầy.** Khi không ghi được cache, Cuebo xóa trước mọi cache cũ không cần tới rồi thử
   lại. Nếu vẫn không đủ chỗ, không có gì ghi dở được giữ lại, và thanh dưới ghi *Không đủ chỗ
-  trên đĩa cho cache của track này: dọn bớt đĩa hoặc xoá cache*; trỏ vào thì hiện lý do, *not
+  trên đĩa cho cache của track này: dọn bớt đĩa hoặc xóa cache*; trỏ vào thì hiện lý do, *not
   enough disk space for the cache* (câu này chỉ có tiếng Anh). Hãy dọn chỗ trên đĩa chứa thư
   mục dữ liệu của Cuebo (không phải đĩa chứa file nhạc), rồi chọn lại track.
-- **Cache cũ không xoá được.** Thanh dưới, và Cài đặt > Đầu ra âm thanh, ghi *Không xoá được
+- **Cache cũ không xóa được.** Thanh dưới, và Cài đặt > Đầu ra âm thanh, ghi *Không xóa được
   một số cache nhạc cũ: cache có thể vượt giới hạn*; trỏ vào thì thấy số file, hay lý do không
   đọc được thư mục (câu này chỉ có tiếng Anh). Thường là do
   một chương trình khác đang giữ file (trình diệt virus trên Windows), hay quyền của thư mục
-  không cho. Nhạc vẫn phát. Đóng chương trình đó rồi bấm **Xoá cache**: dòng này hết khi
+  không cho. Nhạc vẫn phát. Đóng chương trình đó rồi bấm **Xóa cache**: dòng này hết khi
   không còn file nào kẹt.
 - **Dài hơn 4 giờ.** Track như vậy bị từ chối: thanh dưới ghi *Track này dài hơn 4 giờ: Cuebo
   không phát được*, trỏ vào thì hiện lý do, *longer than 4 hours* (câu này chỉ có tiếng Anh).
@@ -705,14 +705,16 @@ Khi có chuyện:
 
 Thanh dưới nói rõ chuyện gì và nên làm gì; trỏ vào thì luôn hiện lý do gốc của engine, bằng
 tiếng Anh. Chuyện nào nó không nhận ra thì vẫn ghi *Không phát được file nhạc của track này*.
+Khi thiết bị âm thanh cũng có lỗi, lỗi của track hiện thành thông báo thứ hai bên cạnh thông
+báo của thiết bị, và mất đi khi một lần nạp sau đọc được file.
 
 | Chuyện | Thanh dưới ghi | Nên làm |
 | --- | --- | --- |
 | File không có tiếng: video không có track âm thanh, hay file âm thanh không chứa gì | *File của track này không có tiếng* | Trỏ track sang một file có tiếng. |
-| Đĩa chứa cache đầy | *Không đủ chỗ trên đĩa cho cache của track này: dọn bớt đĩa hoặc xoá cache* | Dọn chỗ trên đĩa chứa thư mục dữ liệu của Cuebo, hoặc bấm **Xoá cache**, rồi chọn lại track. |
+| Đĩa chứa cache đầy | *Không đủ chỗ trên đĩa cho cache của track này: dọn bớt đĩa hoặc xóa cache* | Dọn chỗ trên đĩa chứa thư mục dữ liệu của Cuebo, hoặc bấm **Xóa cache**, rồi chọn lại track. |
 | Track dài hơn 4 giờ | *Track này dài hơn 4 giờ: Cuebo không phát được* | Cắt file thành các track ngắn hơn. |
 | File không ghi độ dài và dài hơn 90 phút | *File này không ghi độ dài và dài hơn 90 phút: hãy lưu lại thành FLAC* | Lưu lại thành FLAC rồi trỏ track sang file mới. |
-| Không đọc được cache | *Không đọc được cache của track này: xoá cache rồi nạp lại track* | Bấm **Xoá cache** rồi chọn lại track. |
+| Không đọc được cache | *Không đọc được cache của track này: xóa cache rồi nạp lại track* | Bấm **Xóa cache** rồi chọn lại track. |
 | Đĩa chứa cache không nhận file lớn như vậy (thường là FAT32, mỗi file tối đa 4 GB) | *Đĩa chứa cache không giữ được file lớn như vậy (FAT32)* | Để thư mục dữ liệu của Cuebo trên một đĩa không phải FAT32 (NTFS, APFS, ext4). |
 | Không ghi được cache | *Không ghi được cache của track này: kiểm tra quyền ghi vào thư mục dữ liệu của Cuebo* | Kiểm tra quyền của thư mục dữ liệu của Cuebo, rồi chọn lại track. |
 | Chuyện khác | *Không phát được file nhạc của track này* | Trỏ vào để xem lý do. |
@@ -1251,9 +1253,9 @@ trong hộp track và ở Media Line-Up:
 | --- | --- | --- |
 | Không có tiếng Cuebo phát được: video không có tiếng, hay định dạng tiếng Cuebo không đọc | *File này không có tiếng mà Cuebo phát được* | Lưu lại tiếng thành AAC-LC hay PCM (hoặc thành một file âm thanh riêng). |
 | File dài hơn 4 giờ | *File này dài hơn mức Cuebo phát được* | Cắt ngắn file, hay chia nó thành hai track. |
-| Không mở được file | *Không mở được file này. Có thể file đã bị chuyển đi hoặc bị xoá.* | Kiểm tra file còn ở chỗ cũ không, rồi chọn lại. |
+| Không mở được file | *Không mở được file này. Có thể file đã bị chuyển đi hoặc bị xóa.* | Kiểm tra file còn ở chỗ cũ không, rồi chọn lại. |
 | Tiếng trong file bị hỏng | *Tiếng trong file này bị hỏng.* | Xuất lại file từ nguồn của nó. |
-| Đĩa chứa cache đầy | *Không đủ chỗ trống trên đĩa để chuẩn bị file này.* | Dọn chỗ trên đĩa chứa thư mục dữ liệu của Cuebo, hoặc bấm **Xoá cache**, rồi chọn lại track. |
+| Đĩa chứa cache đầy | *Không đủ chỗ trống trên đĩa để chuẩn bị file này.* | Dọn chỗ trên đĩa chứa thư mục dữ liệu của Cuebo, hoặc bấm **Xóa cache**, rồi chọn lại track. |
 | Cuebo không bắt đầu đọc được | *Không bắt đầu chuẩn bị file này được.* | Chọn lại track; nếu vẫn vậy, mở lại Cuebo. |
 
 **Hình.** Chỉ một video được hiện, ở vùng video và ở cửa sổ video: khe đầu tiên trong Media 2
@@ -1441,9 +1443,9 @@ nút sáng lên. Mỗi lần mở Cuebo nó đều tắt: nó không bao giờ �
 
 Khi nó bật, **không gì trong dự án đổi được**:
 
-- Không thả, dời, sao chép, đặt nhãn, đánh số, đặt fade, cắt, dán hay xoá cue, dù bằng phím,
+- Không thả, dời, sao chép, đặt nhãn, đánh số, đặt fade, cắt, dán hay xóa cue, dù bằng phím,
   chuột hay bảng cue. Bấm vào một loại cue không thả cue nào.
-- Không thêm, thả vào cửa sổ, đổi tên, đổi màu, sắp xếp lại, chỉ lại file hay xoá track
+- Không thêm, thả vào cửa sổ, đổi tên, đổi màu, sắp xếp lại, chỉ lại file hay xóa track
   được, và hộp thoại track không mở.
 - Không đổi hay nạp được loại cue và template, và không nhập được gì.
 - Undo và redo không làm gì.
@@ -1484,10 +1486,10 @@ phím số để thả cue của loại đó (1 đến 9, rồi 0), nên các ph
 **⋯ › Sửa loại cue…** liệt kê mọi loại, kể cả loại đang ẩn. Ở mỗi dòng bạn đổi tên (nhấn
 Enter hoặc rời ô), chọn màu, bỏ dấu **Hiện** để ẩn (cue của loại đó rời dạng sóng và bảng
 cue, phím số của các loại sau dồn lên), đánh dấu **Khóa** để giữ cue của nó khỏi bị sửa,
-đưa lên, đưa xuống, hoặc xoá. **⋯ › Loại mới** mở cùng hộp thoại, con trỏ đặt sẵn ở ô tên
+đưa lên, đưa xuống, hoặc xóa. **⋯ › Loại mới** mở cùng hộp thoại, con trỏ đặt sẵn ở ô tên
 loại mới. Tên loại không được trùng (không phân biệt hoa thường) và dài tối đa 40 ký tự.
-Xoá một loại đang có cue thì Cuebo hỏi trước, và xoá luôn các cue đó. Loại đang khóa thì
-không xoá được: mở khóa trước đã. Mỗi thay đổi là một bước undo.
+Xóa một loại đang có cue thì Cuebo hỏi trước, và xóa luôn các cue đó. Loại đang khóa thì
+không xóa được: mở khóa trước đã. Mỗi thay đổi là một bước undo.
 
 ### Ẩn hay hiện theo từng track
 
@@ -1625,7 +1627,7 @@ bảng cue:
   dồn lại vẫn cách nhau một khung.
 - Chọn F/O With hay F/O After cho một cue đã có thời điểm thì TRIGDELAY lấy theo khoảng cách
   hiện tại, nên cue không nhảy. Chọn lại TC thì cue ở yên chỗ cũ.
-- Xoá cue mà một cue đang theo thì cue đó thành cue TC, giữ nguyên chỗ.
+- Xóa cue mà một cue đang theo thì cue đó thành cue TC, giữ nguyên chỗ.
 - Kéo hay đẩy một cue nối tiếp trong khi cue nó theo đứng yên thì TRIGDELAY đổi theo chỗ mới;
   kéo nó tới trước hoặc trùng cue kia thì nó thành cue TC. Dời cả hai cùng lúc thì độ trễ
   không đổi.
@@ -1652,7 +1654,7 @@ bảng cue:
   dán vào track đang chọn, cue đầu tiên nằm ở kim phát, và được chọn sẵn. Cue bị bỏ, và
   Cuebo báo bao nhiêu cue bị bỏ, khi nó rơi ra sau cuối track, rơi trúng một cue cùng loại
   ở cùng khung, hoặc thuộc loại đang khóa, đang ẩn trên track đang chọn hay nằm ngoài solo.
-  Loại nào dự án chưa có thì được thêm, trừ khi đang solo. Cắt chỉ lấy các cue nó xoá, nên cue
+  Loại nào dự án chưa có thì được thêm, trừ khi đang solo. Cắt chỉ lấy các cue nó xóa, nên cue
   khóa ở nguyên chỗ và không bị chép. Cue sao chép cũng nằm trên clipboard dưới dạng chữ, mỗi
   cue một dòng, các ô Track, Time, Cue, Type, Label, Fade, Note cách nhau bằng tab, dán
   thẳng vào bảng tính được.
@@ -1850,7 +1852,7 @@ nhầm chỉ làm mất vài phút chứ không mất cả chương trình.
   `/ \ : * ? " < > |` và ký tự điều khiển thành `_`, dấu cách và dấu chấm ở hai đầu bị bỏ,
   tên bị cắt còn 80 ký tự, và tên thiết bị của Windows như `CON` được thêm `_` đằng trước.
 - **Giữ bao nhiêu:** 20 bản mới nhất cho mỗi tên dự án (từ 1 đến 200 trong Cài đặt). Bản cũ
-  hơn bị xoá. Chỉ file có đúng tên đó kèm ngày giờ mới bị xoá; file khác trong thư mục để
+  hơn bị xóa. Chỉ file có đúng tên đó kèm ngày giờ mới bị xóa; file khác trong thư mục để
   nguyên. Bản sao lưu của dự án tên khác được đếm riêng.
 - **Sao lưu ngay** trong Cài đặt > Sao lưu ghi một bản ngay, kể cả khi tự sao lưu đang tắt
   hoặc chưa có gì đổi, và cho biết bản ghi ở đâu hoặc vì sao không ghi được.
@@ -1862,7 +1864,7 @@ nhầm chỉ làm mất vài phút chứ không mất cả chương trình.
 
 ## Undo và redo
 
-Mọi thay đổi của dự án đều undo được: thêm, xoá, đổi tên, sắp xếp track, và mọi trường
+Mọi thay đổi của dự án đều undo được: thêm, xóa, đổi tên, sắp xếp track, và mọi trường
 trong hộp thoại track. Ctrl/Cmd+Z để undo; Ctrl/Cmd+Shift+Z để redo (trên Windows và
 Linux dùng Ctrl+Y cũng được). Cuebo giữ 200 bước gần nhất. Thả nhiều file một lúc được
 tính là một bước.
@@ -1938,7 +1940,7 @@ Cài đặt được lưu ngay khi bạn đổi và dùng chung cho mọi dự �
 | ↑ / ↓ | Tới cue trước / cue sau và chọn nó (trong bảng cue: chỉ chọn, kim phát đứng yên) |
 | `S` | Đưa các cue đang chọn về kim phát, giữ nguyên khoảng cách |
 | `L` / `F` | Gõ nhãn / fade của cue đang chọn, hoặc của cue tại kim phát |
-| Delete hoặc Backspace | Xoá các cue đang chọn |
+| Delete hoặc Backspace | Xóa các cue đang chọn |
 | Mod+A | Chọn mọi cue trong bảng |
 | Alt+← / Alt+→ (thêm Shift hoặc Mod để bước lớn hơn) | Dời các cue đang chọn cùng kim phát |
 | Mod+X / Mod+C / Mod+V | Cắt / sao chép / dán cue |
@@ -1959,7 +1961,7 @@ Cần biết:
   **Lưu** khi Cuebo hỏi lưu thay đổi, **Xuất**, **Nhập**, **Xong** ở Cài đặt, **Xong** ở Loại
   cue. Enter không bấm nút chính khi bàn phím đang ở một nút khác (Enter bấm nút đó, như
   trước), khi đang ở ô nhiều dòng, khi một danh sách đang mở, hay khi nút chính đang tắt.
-  Enter không bao giờ bấm nút xoá, như **Xoá track**: hộp hỏi chỉ có nút xoá thì giữ như cũ.
+  Enter không bao giờ bấm nút xóa, như **Xóa track**: hộp hỏi chỉ có nút xóa thì giữ như cũ.
   Trong một ô của Cài đặt, Enter áp dụng ô đó và để Cài đặt mở.
 - Trong bảng cue, mũi tên trơn, Home, End, Enter và F2 dùng để đi giữa các ô và sửa ô (xem
   [Dùng bảng cue bằng bàn phím](#bảng-cue)).

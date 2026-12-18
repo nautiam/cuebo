@@ -743,7 +743,8 @@ When things go wrong:
 
 The bottom bar names the problem and what to do; pointing at it always gives the reason as
 the engine gave it, in English. A problem it does not know still says *Cannot play this
-track's audio file*.
+track's audio file*. When the audio device has a problem too, the track's problem shows as a
+second notice beside the device's, and it goes once a later load reads the file.
 
 | Problem | The bottom bar says | What to do |
 | --- | --- | --- |

@@ -372,10 +372,12 @@ mod tests {
 
     struct Quiet {
         levels: Mutex<Vec<Vec<f32>>>,
+        reads: AtomicUsize,
     }
 
     impl LevelSource for Quiet {
         fn take_levels(&self) -> Vec<SlotLevels> {
+            self.reads.fetch_add(1, Ordering::SeqCst);
             let mut levels = self.levels.lock().unwrap();
             let peaks = if levels.len() > 1 {
                 levels.remove(0)
@@ -395,11 +397,17 @@ mod tests {
         let watch = MeterWatch::default();
         let source = Arc::new(Quiet {
             levels: Mutex::new(vec![vec![], vec![], vec![0.5], vec![0.25], vec![]]),
+            reads: AtomicUsize::new(0),
         });
         let (emit, told) = heard();
-        watch.start(source, emit).unwrap();
-        std::thread::sleep(TICK * 12);
+        watch.start(source.clone(), emit).unwrap();
+        // Counted in reads, not time: a loaded runner stretches each tick several times over.
+        let until = Instant::now() + Duration::from_secs(10);
+        while source.reads.load(Ordering::SeqCst) < 10 && Instant::now() < until {
+            std::thread::sleep(TICK);
+        }
         watch.stop();
+        assert!(source.reads.load(Ordering::SeqCst) >= 10);
         let sent: Vec<usize> = told.try_iter().map(|payload| payload.slots.len()).collect();
         assert_eq!(sent, [0, 1, 1, 0]);
     }
