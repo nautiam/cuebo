@@ -83,8 +83,8 @@ struct Plug {
     true_latency_ns: Arc<AtomicU64>,
     /// Frames per callback; 0: 10 ms.
     block: AtomicUsize,
-    /// Its latency is known as it opens, as when the silent clock is starved till its first
-    /// callback.
+    /// Its latency is known before the silent clock's first render: as when that thread is
+    /// starved till the device's first callback.
     told_at_open: AtomicBool,
     /// The first channel, by when each sample is heard, while `recording`.
     music: Arc<Mutex<Vec<(f64, f32)>>>,

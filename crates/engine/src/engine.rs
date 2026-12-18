@@ -3905,7 +3905,7 @@ impl Control {
                         && line.moving
                         && line.ran == Some((line.at, line.position))
                 });
-                Some((self.unheard_at(heard_at)?, runs))
+                Some((self.heard_on_line(heard_at)?, runs))
             }
         }
     }
@@ -3946,12 +3946,6 @@ impl Control {
             false => 0.0,
         };
         let mut position = line.position + (since * f64::from(view.rate)) as i64;
-        // Before it, on the line heard running into it.
-        let back = at < line.at && line.ran == Some((line.at, line.position));
-        if back {
-            let before = line.at.duration_since(at).as_secs_f64() * f64::from(view.rate);
-            position = line.position - before as i64;
-        }
         let track = |engine| to_track(engine, view.rate, self.engine_rate);
         // As the core plays it: round a loop it plays into, and short of the end.
         if let Some((a, b)) = self
@@ -3961,12 +3955,31 @@ impl Control {
             if b > a && line.position < b && position >= b {
                 position = a + (position - a) % (b - a);
             }
-            // Back past A is the way it came, up to B.
-            if back && b > a && (a..b).contains(&line.position) && position < a {
-                position = a + (position - a).rem_euclid(b - a);
+        }
+        Some(position.min(view.frames.1 - 1))
+    }
+
+    /// Where the line is heard at `at`: before its turn, back on the line heard running into it.
+    fn heard_on_line(&self, at: Instant) -> Option<i64> {
+        let line = self.unheard.filter(|line| line.loads == self.current)?;
+        if at >= line.at || line.ran != Some((line.at, line.position)) {
+            return self.unheard_at(at);
+        }
+        let view = self.view.as_deref()?;
+        let back = line.at.duration_since(at).as_secs_f64() * f64::from(view.rate);
+        let position = line.position - back as i64;
+        let track = |engine| to_track(engine, view.rate, self.engine_rate);
+        // Back past A is the way it came, up to B: as run_on_heard, wrong by up to a lead on
+        // the way into the loop.
+        if let Some((a, b)) = self
+            .loop_span(Some(view))
+            .map(|(a, b)| (track(a), track(b)))
+        {
+            if b > a && (a..b).contains(&line.position) && position < a {
+                return Some(a + (position - a).rem_euclid(b - a));
             }
         }
-        Some(position.min(view.frames.1 - 1).max(0))
+        Some(position.max(view.pre_roll.1))
     }
 
     /// A Pause, Play or Seek that a new core which stands never applies turns the line it
