@@ -722,4 +722,67 @@ mod tests {
         let gap = longest_gap_across_a_loss(false);
         assert!(gap > Duration::from_millis(120), "{gap:?}");
     }
+
+    /// The longest gap between Art-Net packets once the clock renders no more, its last anchor
+    /// still playing; `told`: its map says it renders no more.
+    fn longest_gap_once_rendering_stops(told: bool) -> Duration {
+        use crate::outputs::artnet::ArtnetSchedule;
+        let epoch = Instant::now();
+        let nanos = || epoch.elapsed().as_nanos() as u64;
+        let sent: Arc<Mutex<Vec<Instant>>> = Arc::default();
+        let record = sent.clone();
+        let send = Box::new(move |_: &[u8; 19]| {
+            record.lock().unwrap().push(Instant::now());
+            Ok(())
+        });
+        let sender = TimecodeSender::start_waiting::<ArtnetSchedule>(
+            "test",
+            send,
+            epoch,
+            Box::new(spin_sleep::sleep),
+        )
+        .unwrap();
+        let began = nanos();
+        let map = Arc::new(TimeMap::default());
+        sender.feed(feed(&map, 0, None));
+        for _ in 0..30 {
+            let at_nanos = nanos();
+            map.publish(Anchor {
+                position: ((at_nanos - began) * 48 / 1_000_000) as i64,
+                at_nanos,
+                playing: true,
+                generation: 1,
+                loads: 0,
+            });
+            // Ahead by more than a late sleep: the told case must not stand on its own.
+            map.rendered_until(at_nanos + 50_000_000);
+            thread::sleep(Duration::from_millis(10));
+        }
+        let stopped = Instant::now();
+        if told {
+            map.renders_no_more();
+        }
+        thread::sleep(Duration::from_millis(300));
+        drop(sender);
+        let mut sent = sent.lock().unwrap().clone();
+        // A stand to the end counts too.
+        sent.push(Instant::now());
+        let from = sent.iter().rposition(|at| *at < stopped).unwrap();
+        (sent[from..].windows(2))
+            .map(|two| two[1] - two[0])
+            .max()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_clock_that_renders_no_more_is_sent_on() {
+        let gap = longest_gap_once_rendering_stops(true);
+        assert!(gap < Duration::from_millis(60), "{gap:?}");
+    }
+
+    #[test]
+    fn a_clock_that_stops_rendering_unsaid_is_held() {
+        let gap = longest_gap_once_rendering_stops(false);
+        assert!(gap > Duration::from_millis(200), "{gap:?}");
+    }
 }
