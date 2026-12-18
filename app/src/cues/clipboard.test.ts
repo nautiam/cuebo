@@ -136,6 +136,65 @@ test("copy and paste in a text field are left to the text", async () => {
   expect(cues()).toHaveLength(1);
 });
 
+// WebKit turns the Edit menu's Copy, Cut and Paste on only when these are prevented, with no text
+// selected and no field being edited: which is when cues are chosen.
+function before(type: "beforecopy" | "beforecut" | "beforepaste", target?: Element) {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  act(() => {
+    (target ?? document.body).dispatchEvent(event);
+  });
+  return event.defaultPrevented;
+}
+
+test("selected cues turn the menu's Copy, Cut and Paste on", async () => {
+  await open((doc) => [cueOf(doc, "a", 30)]);
+  act(() => store().selectCues(["a"]));
+  expect(before("beforecopy")).toBe(true);
+  expect(before("beforecut")).toBe(true);
+  expect(before("beforepaste")).toBe(true);
+});
+
+test("with no cue Copy and Cut stay off, with no track Paste does", async () => {
+  await open((doc) => [cueOf(doc, "a", 30)]);
+  act(() => store().selectCues([]));
+  expect(before("beforecopy")).toBe(false);
+  expect(before("beforecut")).toBe(false);
+  expect(before("beforepaste")).toBe(true);
+  act(() => store().selectTrack(null));
+  expect(before("beforepaste")).toBe(false);
+});
+
+test("only locked cues turn Copy on, not Cut", async () => {
+  const doc = await open((doc) => [cueOf(doc, "a", 30, 1)]);
+  act(() => store().setCueTypeLocked(doc.cueTypes[1]?.id ?? "", true));
+  act(() => store().selectCues(["a"]));
+  expect(before("beforecopy")).toBe(true);
+  expect(before("beforecut")).toBe(false);
+});
+
+test("a text field, selected text or a dialog keeps the menu's own Copy, Cut and Paste", async () => {
+  await open((doc) => [cueOf(doc, "a", 30)]);
+  act(() => store().selectCues(["a"]));
+  const kinds = ["beforecopy", "beforecut", "beforepaste"] as const;
+  const field = document.createElement("input");
+  document.body.append(field);
+  field.focus();
+  for (const kind of kinds) expect(before(kind, field)).toBe(false);
+  field.blur();
+  const text = document.createElement("p");
+  text.textContent = "some words";
+  document.body.append(text);
+  window.getSelection()?.selectAllChildren(text);
+  for (const kind of kinds) expect(before(kind, text)).toBe(false);
+  window.getSelection()?.removeAllRanges();
+  const dialog = document.createElement("div");
+  dialog.setAttribute("aria-modal", "true");
+  document.body.append(dialog);
+  for (const kind of kinds) expect(before(kind)).toBe(false);
+  dialog.remove();
+  for (const kind of kinds) expect(before(kind)).toBe(true);
+});
+
 test("pasting text that is not cues does nothing", async () => {
   await open((doc) => [cueOf(doc, "a", 30)]);
   const text = fire("paste", new Map([["text/plain", "hello"]]));
