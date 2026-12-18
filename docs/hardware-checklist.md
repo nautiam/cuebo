@@ -418,9 +418,19 @@ second computer or a phone that can send OSC for the commands.
   away.
 - [ ] **Unplug the LTC input.** With timecode in from a named LTC input device (not
   **System default**), unplug it and plug it back in.
-  Expected: the group says *Cannot open the timecode input* while it is out; within about
-  1 s of the plug-back Cuebo opens it again by itself, on the same channel, and locks to the
-  timecode again. Write down whether the device comes back under the same name.
+  Expected: the line under **Input device** says *name will not open* while it is out;
+  within about 1 s of the plug-back Cuebo opens it again by itself, on the same channel, the
+  line says *In use: name* again, and Cuebo locks to the timecode again. Write down whether
+  the device comes back under the same name.
+- [ ] **The input device line.** In Settings > Timecode, with **LTC audio input**, choose
+  **System default**; then choose a named device, unplug it, and plug it back in, first in the
+  same port, then in another port where the system gives it another label. Do it on a Mac and
+  on Windows.
+  Expected: with **System default**, the line under **Input device** says *In use:* and the
+  real name of the default input, a name that is in the list. Unplugged, the named device's
+  line says *name will not open*; plugged back in, within 1 to 2 seconds it says *In use:
+  name* again. Back under another label, the list shows the device as usual, with no
+  *(not connected)*.
 - [ ] **Unplug in Chase.** In Chase with the sender running, unplug the device of slot 1 and
   plug it back in; then stop the sender and start it again.
   Expected: Cuebo keeps following the sender, in silence after the unplug; the device is not

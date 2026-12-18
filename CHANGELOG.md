@@ -697,6 +697,11 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   of the first run.
 - Vietnamese is written with the tone marks in the older place (*xóa*, *hủy*, *tùy*, not *xoá*,
   *huỷ*, *tuỳ*), the same way in the interface and in the user guide.
+- In Settings > Timecode, with **LTC audio input**, a line under **Input device** names the
+  device in use (*In use: name*, the real name of the default input with **System
+  default**), or says *name will not open*; for LTC, *Cannot open the timecode input* no
+  longer shows at the bottom of the group, while MTC and Art-Net keep it. A chosen device
+  back under another label no longer shows as *(not connected)*.
 
 ### Fixed
 
@@ -784,6 +789,9 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   LTC) still follow the timecode in, so a lighting desk fed through Cuebo runs on through
   that song. A device plugged back in is opened, at most once a second, and once a good file
   is loaded the chase plays at the right place within about a second.
+- A problem with the cache (a full disk, a cache that cannot be read) is no longer hidden by a
+  problem of the audio device or of the file: it shows as a notice beside them on the bottom
+  bar, and no problem is told twice.
 
 ### Security
 
