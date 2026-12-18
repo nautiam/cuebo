@@ -282,13 +282,14 @@ pub(crate) fn from_reader(reader: Reader) -> Box<dyn TimecodeSource> {
     Box::new(Fed::new(received, problem, stop, thread, None))
 }
 
-type OpenFed = fn(Option<&str>, u16) -> Result<Fed, InputProblem>;
+type OpenFed = fn(Option<&str>, u16) -> Result<(Fed, String), InputProblem>;
 
 /// Keeps its channel, so it opens itself again once the device is back.
 struct LtcIn {
     device: Option<String>,
     channel: u16,
     fed: Option<Fed>,
+    opened: Option<String>,
     open: OpenFed,
 }
 
@@ -310,14 +311,22 @@ impl TimecodeSource for LtcIn {
         self.device.clone()
     }
 
+    fn opened_device(&self) -> Option<String> {
+        let gone = self.problem() == Some(InputProblem::InputDevice);
+        self.opened.clone().filter(|_| !gone)
+    }
+
     fn reopen(&mut self, device: &str) -> bool {
         // Closed first: some systems will not open a device a dead stream still holds.
         self.fed = None;
-        self.fed = (self.open)(Some(device), self.channel).ok();
-        if self.fed.is_some() {
-            self.device = Some(device.to_string());
-        }
-        self.fed.is_some()
+        self.opened = None;
+        let Ok((fed, opened)) = (self.open)(Some(device), self.channel) else {
+            return false;
+        };
+        self.fed = Some(fed);
+        self.opened = Some(opened);
+        self.device = Some(device.to_string());
+        true
     }
 }
 
@@ -327,17 +336,18 @@ pub fn open_ltc(
     device: Option<&str>,
     channel: u16,
 ) -> Result<Box<dyn TimecodeSource>, InputProblem> {
-    let fed = open_fed(device, channel)?;
+    let (fed, opened) = open_fed(device, channel)?;
     Ok(Box::new(LtcIn {
         device: device.map(str::to_string),
         channel,
         fed: Some(fed),
+        opened: Some(opened),
         open: open_fed,
     }))
 }
 
 #[cfg(feature = "audio")]
-fn open_fed(device: Option<&str>, channel: u16) -> Result<Fed, InputProblem> {
+fn open_fed(device: Option<&str>, channel: u16) -> Result<(Fed, String), InputProblem> {
     let (samples, received) = super::queue();
     let stop = Arc::new(AtomicBool::new(false));
     let problem = ProblemFlag::default();
@@ -351,8 +361,8 @@ fn open_fed(device: Option<&str>, channel: u16) -> Result<Fed, InputProblem> {
                 // cpal streams are not Send everywhere, so this thread owns it from start to end.
                 let stream = device::open(device.as_deref(), usize::from(channel), &problem);
                 let reader = match stream {
-                    Ok((stream, reader)) => {
-                        let _ = opened.send(Ok(()));
+                    Ok((stream, reader, label)) => {
+                        let _ = opened.send(Ok(label));
                         Some((stream, reader))
                     }
                     Err(error) => {
@@ -367,7 +377,7 @@ fn open_fed(device: Option<&str>, channel: u16) -> Result<Fed, InputProblem> {
             .map_err(|_| InputProblem::InputDevice)?
     };
     match wait.recv() {
-        Ok(Ok(())) => Ok(Fed::new(received, problem, stop, Some(thread), None)),
+        Ok(Ok(label)) => Ok((Fed::new(received, problem, stop, Some(thread), None), label)),
         Ok(Err(error)) => {
             let _ = thread.join();
             Err(error)
@@ -403,7 +413,7 @@ mod device {
 
     use super::{capture, InputDeviceInfo, Reader, Writer, RING_SECONDS};
     use crate::chase::InputProblem;
-    use crate::device::{device_id, device_name, format_rank, unique_names};
+    use crate::device::{device_id, device_name, format_rank, label_in, unique_names};
     use crate::inputs::ProblemFlag;
 
     fn named(host: &cpal::Host) -> Vec<(Device, String)> {
@@ -440,14 +450,14 @@ mod device {
         name: Option<&str>,
         channel: usize,
         problem: &ProblemFlag,
-    ) -> Result<(Stream, Reader), InputProblem> {
+    ) -> Result<(Stream, Reader, String), InputProblem> {
         let host = cpal::default_host();
-        let device = match name {
-            None => host.default_input_device(),
-            Some(name) => named(&host)
-                .into_iter()
-                .find(|(_, label)| label == name)
-                .map(|(device, _)| device),
+        let (device, label) = match name {
+            None => host.default_input_device().map(|device| {
+                let label = label_in(named(&host), &device);
+                (device, label)
+            }),
+            Some(name) => named(&host).into_iter().find(|(_, label)| label == name),
         }
         .ok_or(InputProblem::InputDevice)?;
         let lost = |_| InputProblem::InputDevice;
@@ -483,7 +493,7 @@ mod device {
         }
         .map_err(lost)?;
         stream.play().map_err(lost)?;
-        Ok((stream, reader))
+        Ok((stream, reader, label))
     }
 
     fn build<T>(
@@ -726,7 +736,7 @@ mod tests {
         )
     }
 
-    fn fake_open(device: Option<&str>, channel: u16) -> Result<Fed, InputProblem> {
+    fn fake_open(device: Option<&str>, channel: u16) -> Result<(Fed, String), InputProblem> {
         assert_eq!((device, channel), (Some("Mic #2"), 1));
         assert_eq!(
             OPEN_FEDS.load(Ordering::SeqCst),
@@ -737,7 +747,7 @@ mod tests {
         if REFUSE.load(Ordering::SeqCst) {
             return Err(InputProblem::InputDevice);
         }
-        Ok(live_fed(None))
+        Ok((live_fed(None), "Mic #2".into()))
     }
 
     #[test]
@@ -746,14 +756,17 @@ mod tests {
             device: Some("Mic".into()),
             channel: 1,
             fed: Some(live_fed(Some(InputProblem::InputDevice))),
+            opened: Some("Mic".into()),
             open: fake_open,
         };
         assert_eq!(source.input_device().as_deref(), Some("Mic"));
+        assert_eq!(source.opened_device(), None, "gone");
         assert_eq!(source.problem(), Some(InputProblem::InputDevice));
         REFUSE.store(true, Ordering::SeqCst);
         assert!(!source.reopen("Mic #2"));
         assert_eq!(source.problem(), Some(InputProblem::InputDevice));
         assert_eq!(source.input_device().as_deref(), Some("Mic"));
+        assert_eq!(source.opened_device(), None);
         let mut out = Vec::new();
         source.poll(&mut out);
         assert!(out.is_empty());
@@ -761,6 +774,7 @@ mod tests {
         assert!(source.reopen("Mic #2"));
         assert_eq!(source.problem(), None);
         assert_eq!(source.input_device().as_deref(), Some("Mic #2"));
+        assert_eq!(source.opened_device().as_deref(), Some("Mic #2"));
         assert_eq!(OPENS.load(Ordering::SeqCst), 2);
     }
 }

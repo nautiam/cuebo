@@ -82,6 +82,10 @@ pub trait TimecodeSource: Send {
     fn input_device(&self) -> Option<String> {
         None
     }
+    /// The input device open now, under its name in the list; None while it is gone.
+    fn opened_device(&self) -> Option<String> {
+        None
+    }
     /// Opens its device again, under the name it is listed as now; false if it still will not open.
     fn reopen(&mut self, _device: &str) -> bool {
         false
