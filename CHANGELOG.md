@@ -745,6 +745,12 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   file, a file with no audio, a sample rate Cuebo cannot use), no longer leaves Play hanging:
   it answers at once and Cuebo stays stopped. The same holds when timecode in has taken over
   playing.
+- A problem with a track's file (damaged, no audio, a sample rate Cuebo cannot use) is no
+  longer hidden by a problem with the audio device: the bottom bar shows it as a second
+  notice beside the device's, with the same words as before. Once a later load reads the file
+  (the disk plugged back in, the file chosen again), the old notice goes.
+- Pressing Play while a track is loading and then having timecode in stop chasing before the
+  track is ready no longer leaves Play hanging: it is answered.
 
 ### Security
 

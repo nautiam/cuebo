@@ -705,6 +705,8 @@ Khi có chuyện:
 
 Thanh dưới nói rõ chuyện gì và nên làm gì; trỏ vào thì luôn hiện lý do gốc của engine, bằng
 tiếng Anh. Chuyện nào nó không nhận ra thì vẫn ghi *Không phát được file nhạc của track này*.
+Khi thiết bị âm thanh cũng có lỗi, lỗi của track hiện thành thông báo thứ hai bên cạnh thông
+báo của thiết bị, và mất đi khi một lần nạp sau đọc được file.
 
 | Chuyện | Thanh dưới ghi | Nên làm |
 | --- | --- | --- |
