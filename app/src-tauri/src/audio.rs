@@ -540,6 +540,8 @@ pub struct TimecodeInPayload {
     pub timecode: Option<String>,
     pub problem: Option<&'static str>,
     pub other_track_id: Option<String>,
+    /// The LTC input device open now, under its name in the list.
+    pub device: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -681,6 +683,7 @@ pub fn timecode_in_payload(status: Option<&TimecodeInStatus>) -> TimecodeInPaylo
             timecode: None,
             problem: None,
             other_track_id: None,
+            device: None,
         };
     };
     let (state, rate) = match status.state {
@@ -705,6 +708,7 @@ pub fn timecode_in_payload(status: Option<&TimecodeInStatus>) -> TimecodeInPaylo
             .map(|(rate, frame)| timecode_label(frame, rate)),
         problem,
         other_track_id,
+        device: status.device.clone(),
     }
 }
 
@@ -2698,10 +2702,22 @@ mod tests {
     }
 
     #[test]
+    fn the_open_ltc_input_is_named() {
+        let status = TimecodeInStatus {
+            state: ChaseState::NoSignal,
+            timecode: None,
+            problem: None,
+            device: Some("USB Audio".into()),
+        };
+        let value = serde_json::to_value(timecode_in_payload(Some(&status))).unwrap();
+        assert_eq!(value["device"], json!("USB Audio"));
+    }
+
+    #[test]
     fn the_timecode_in_status_has_the_contract_shape() {
         assert_eq!(
             serde_json::to_value(timecode_in_payload(None)).unwrap(),
-            json!({"state": "off", "rate": null, "timecode": null, "problem": null, "otherTrackId": null})
+            json!({"state": "off", "rate": null, "timecode": null, "problem": null, "otherTrackId": null, "device": null})
         );
         let hour = |rate| {
             Timecode::parse("01:00:00:00", rate)
@@ -2717,7 +2733,7 @@ mod tests {
                 Some(hour(FrameRate::F25) + 3),
                 None
             ),
-            json!({"state": "locked", "rate": "25", "timecode": "01:00:00:03", "problem": null, "otherTrackId": null})
+            json!({"state": "locked", "rate": "25", "timecode": "01:00:00:03", "problem": null, "otherTrackId": null, "device": null})
         );
         let df = FrameRate::F2997Df;
         assert_eq!(
@@ -2728,7 +2744,7 @@ mod tests {
                     track_id: "t2".into()
                 })
             ),
-            json!({"state": "freewheel", "rate": "29.97", "timecode": "01:00:00;05", "problem": "otherTrack", "otherTrackId": "t2"})
+            json!({"state": "freewheel", "rate": "29.97", "timecode": "01:00:00;05", "problem": "otherTrack", "otherTrackId": "t2", "device": null})
         );
         let stopped = input_status(
             ChaseState::Stopped {
