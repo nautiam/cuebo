@@ -1549,11 +1549,30 @@ fn a_device_that_plays_with_a_command_not_taken_yet_runs_on_from_what_it_plays()
         ltc_muted: false,
     });
     fake.unplug("A", None);
-    plays_on_until(&engine, "the silent clock", || device(&engine).is_none());
-    let at = engine.state().position_samples;
-    plays_on_until(&engine, "playing on", || {
-        engine.state().position_samples > at + i64::from(RATE) / 2
-    });
+    // A running device is not run on from the line, which is about 100 ms behind what was heard.
+    let (mut last, mut since, mut looked) = (
+        engine.state().position_samples,
+        Instant::now(),
+        Instant::now(),
+    );
+    let mut longest = Duration::ZERO;
+    let from = Instant::now();
+    while from.elapsed() < Duration::from_millis(600) {
+        // A look this late is the test thread's own: what it missed is not a stand.
+        if looked.elapsed() > Duration::from_millis(20) {
+            since = Instant::now();
+        }
+        looked = Instant::now();
+        let at = engine.state().position_samples;
+        assert!(at >= last, "went back: {at} after {last}");
+        if at != last {
+            longest = longest.max(since.elapsed());
+            (last, since) = (at, Instant::now());
+        }
+        sleep(Duration::from_millis(2));
+    }
+    assert!(longest < Duration::from_millis(50), "stood {longest:?}");
+    assert!(device(&engine).is_none(), "not lost");
 }
 
 #[test]
