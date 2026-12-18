@@ -737,6 +737,8 @@
       "artnet": "Art-Net timecode"
     },
     "inputDevice": "Thiết bị vào",
+    "inUse": "Đang dùng: {{name}}",
+    "notOpen": "Không mở được {{name}}",
     "channel": "Kênh",
     "virtualPort": "Cuebo In (cổng ảo)",
     "stream": "Stream",

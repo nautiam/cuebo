@@ -121,7 +121,9 @@ export function TimecodeInGroup(props: {
             <span data-testid="timecode-in-state">
               {t(`timecodeIn.state.${incoming?.state ?? "off"}`)}
             </span>
-            {problem ? <span className="settings-status-detail">{problem}</span> : null}
+            {problem && !(source === "ltc" && incoming?.problem === "inputDevice") ? (
+              <span className="settings-status-detail">{problem}</span>
+            ) : null}
           </p>
         </>
       )}
@@ -133,8 +135,18 @@ function LtcFields(props: { off: boolean; devices: AudioInputDevice[]; onRefresh
   const { off, devices, onRefresh } = props;
   const { t } = useTranslation();
   const ltc = useSettings((state) => state.settings.timecodeIn.ltc);
+  const incoming = useEngineStatus((state) => state.status?.timecodeIn ?? null);
+  const opened = incoming?.device ?? null;
   const chosen = devices.find((device) => device.name === ltc.device);
   const gone = ltc.device !== null && !chosen;
+  // A twin back under another label is the device chosen, open under that label.
+  const openAs = gone && opened ? devices.find((device) => device.name === opened) : undefined;
+  const name = ltc.device ?? t("settings.audio.systemDefault");
+  const line = opened
+    ? t("timecodeIn.inUse", { name: opened })
+    : incoming?.problem === "inputDevice"
+      ? t("timecodeIn.notOpen", { name })
+      : null;
   const channelCount = chosen
     ? chosen.channels
     : Math.max(DEFAULT_CHANNELS, ltc.channel + 1, ...devices.map((device) => device.channels));
@@ -168,7 +180,12 @@ function LtcFields(props: { off: boolean; devices: AudioInputDevice[]; onRefresh
             ))}
             {gone && ltc.device ? (
               <option value={ltc.device}>
-                {t("settings.audio.notConnected", { name: ltc.device })}
+                {openAs
+                  ? t("settings.audio.deviceOption", {
+                      name: ltc.device,
+                      channels: openAs.channels,
+                    })
+                  : t("settings.audio.notConnected", { name: ltc.device })}
               </option>
             ) : null}
           </select>
@@ -177,6 +194,11 @@ function LtcFields(props: { off: boolean; devices: AudioInputDevice[]; onRefresh
           {t("settings.audio.refresh")}
         </button>
       </div>
+      {line ? (
+        <p className="settings-status" data-testid="ltc-in-device">
+          {line}
+        </p>
+      ) : null}
       <label className="field settings-narrow">
         {t("timecodeIn.channel")}
         <select
