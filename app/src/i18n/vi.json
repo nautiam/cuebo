@@ -549,7 +549,7 @@
     },
     "steps": {
       "title": "Cỡ bước",
-      "hint": "Các phím di chuyển dời kim phát một bước nhỏ. Thêm Shift là bước vừa, thêm Ctrl hoặc Cmd là bước lớn, thêm Alt thì các cue đang chọn dời theo.",
+      "hint": "Các phím di chuyển dời kim phát một bước nhỏ. Thêm Shift là bước vừa, thêm Ctrl hoặc Cmd là bước lớn. Thêm Alt thì các cue đang chọn dời theo, Alt+Shift là bước vừa, Ctrl+Shift (Cmd+Option trên Mac) là bước lớn.",
       "small": "Bước nhỏ",
       "medium": "Bước vừa (với Shift)",
       "large": "Bước lớn (với Ctrl hoặc Cmd)",
@@ -569,7 +569,7 @@
     "noKeyNow": "{{slot}} giờ không có phím.",
     "fixedRefused": "{{combo}} đã là {{action}}, nên không dùng {{key}} cho {{slot}} được.",
     "variantRefused": "{{combo}} đã là của {{other}}, nên không dùng {{key}} cho {{slot}} được.",
-    "moveKeysOnly": "{{slot}} nhận một chữ cái hoặc một phím có tên như Home, không kèm Shift, không phải chữ số hay dấu câu: cùng phím đó với Shift, Ctrl hoặc Cmd, và Alt cho các bước lớn hơn."
+    "moveKeysOnly": "{{slot}} nhận một chữ cái hoặc một phím có tên như Home, không kèm Shift, không phải chữ số hay dấu câu: cùng phím đó với Shift, Ctrl hoặc Cmd, Alt, Alt+Shift và Ctrl+Shift (Cmd+Option trên Mac) cho các bước khác."
   },
   "nextCue": {
     "label": "Cue kế",

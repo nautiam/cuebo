@@ -256,7 +256,7 @@ test("with label-on-create a dropped cue opens its label", async () => {
   expect(editing()).toEqual({ cueId: cue?.id, cell: "label" });
 });
 
-test("Mod+Alt+L and Mod+Alt+P flip their settings", async () => {
+test("the two label setting keys flip their settings", async () => {
   await open(() => []);
   const cues = () => useSettings.getState().settings.cues;
   run("toggleLabelOnCreate");

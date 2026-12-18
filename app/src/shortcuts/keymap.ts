@@ -1,3 +1,5 @@
+import { isMac } from "./platform";
+
 export type Action =
   | "playPause"
   | "nudgeBackSmall"
@@ -67,76 +69,87 @@ export type DropAction =
   | "dropCue9"
   | "dropCue10";
 
+/**
+ * What joins Mod for the big cue moves and the two labelling switches: Option on macOS, Shift on
+ * Windows and Linux, where Ctrl+Alt is AltGr on many layouts and desktops take Ctrl+Alt+arrows.
+ */
+export const modPlus = (mac: boolean): string => (mac ? "Mod+Alt+" : "Mod+Shift+");
+
 // "Mod" is Cmd on macOS and Ctrl elsewhere. A "Ctrl" binding exists only off macOS.
 // Punctuation is written as the character typed, whatever Shift did to produce it.
-export const DEFAULT_KEYMAP: Record<Action, string[]> = {
-  playPause: ["Space"],
-  nudgeBackSmall: ["ArrowLeft"],
-  nudgeForwardSmall: ["ArrowRight"],
-  nudgeBackMedium: ["Shift+ArrowLeft"],
-  nudgeForwardMedium: ["Shift+ArrowRight"],
-  nudgeBackLarge: ["Mod+ArrowLeft"],
-  nudgeForwardLarge: ["Mod+ArrowRight"],
-  toTrackStart: [","],
-  toTrackEnd: ["."],
-  setLoopStart: ["["],
-  setLoopEnd: ["]"],
-  toggleLoop: ["\\"],
-  previousTrack: ["<"],
-  nextTrack: [">"],
-  toggleReturnToStart: ["R"],
-  toggleShowMode: [],
-  toggleVideoWindow: [],
-  toggleLineUp: ["Mod+L"],
-  toggleNoteOverlay: [],
-  openLogFolder: [],
-  newTrack: ["Mod+N"],
-  openProject: ["Mod+O"],
-  save: ["Mod+S"],
-  saveAs: ["Mod+Shift+S"],
-  importCues: ["Mod+Shift+I"],
-  exportCues: ["Mod+Shift+E"],
-  saveTemplate: [],
-  loadTemplate: [],
-  editTrack: ["Mod+E"],
-  // As in CuePoints, which names the command but gives it no key.
-  editAllTracks: [],
-  togglePerTrackVisibility: [],
-  resetToUsedTypes: [],
-  copyTypeVisibilityToAllTracks: [],
-  openSettings: ["Mod+,"],
-  // Mod+Shift+, as typed: Shift turns the comma into "<".
-  openAudioSettings: ["Mod+<"],
-  undo: ["Mod+Z"],
-  redo: ["Mod+Shift+Z", "Ctrl+Y"],
-  previousCue: ["ArrowUp"],
-  nextCue: ["ArrowDown"],
-  snapCuesToPlayhead: ["S"],
-  labelCue: ["L"],
-  fadeCue: ["F"],
-  dropCue1: ["1"],
-  dropCue2: ["2"],
-  dropCue3: ["3"],
-  dropCue4: ["4"],
-  dropCue5: ["5"],
-  dropCue6: ["6"],
-  dropCue7: ["7"],
-  dropCue8: ["8"],
-  dropCue9: ["9"],
-  dropCue10: ["0"],
-  deleteCues: ["Delete", "Backspace"],
-  selectAllCues: ["Mod+A"],
-  goToCue: ["Mod+G"],
-  toggleBreakdown: ["Mod+T"],
-  toggleLabelOnCreate: ["Mod+Alt+L"],
-  togglePauseWhileLabelling: ["Mod+Alt+P"],
-  nudgeCuesBackSmall: ["Alt+ArrowLeft"],
-  nudgeCuesForwardSmall: ["Alt+ArrowRight"],
-  nudgeCuesBackMedium: ["Alt+Shift+ArrowLeft"],
-  nudgeCuesForwardMedium: ["Alt+Shift+ArrowRight"],
-  nudgeCuesBackLarge: ["Mod+Alt+ArrowLeft"],
-  nudgeCuesForwardLarge: ["Mod+Alt+ArrowRight"],
-};
+export function defaultKeymap(mac: boolean): Record<Action, string[]> {
+  const plus = modPlus(mac);
+  return {
+    playPause: ["Space"],
+    nudgeBackSmall: ["ArrowLeft"],
+    nudgeForwardSmall: ["ArrowRight"],
+    nudgeBackMedium: ["Shift+ArrowLeft"],
+    nudgeForwardMedium: ["Shift+ArrowRight"],
+    nudgeBackLarge: ["Mod+ArrowLeft"],
+    nudgeForwardLarge: ["Mod+ArrowRight"],
+    toTrackStart: [","],
+    toTrackEnd: ["."],
+    setLoopStart: ["["],
+    setLoopEnd: ["]"],
+    toggleLoop: ["\\"],
+    previousTrack: ["<"],
+    nextTrack: [">"],
+    toggleReturnToStart: ["R"],
+    toggleShowMode: [],
+    toggleVideoWindow: [],
+    toggleLineUp: ["Mod+L"],
+    toggleNoteOverlay: [],
+    openLogFolder: [],
+    newTrack: ["Mod+N"],
+    openProject: ["Mod+O"],
+    save: ["Mod+S"],
+    saveAs: ["Mod+Shift+S"],
+    importCues: ["Mod+Shift+I"],
+    exportCues: ["Mod+Shift+E"],
+    saveTemplate: [],
+    loadTemplate: [],
+    editTrack: ["Mod+E"],
+    // As in CuePoints, which names the command but gives it no key.
+    editAllTracks: [],
+    togglePerTrackVisibility: [],
+    resetToUsedTypes: [],
+    copyTypeVisibilityToAllTracks: [],
+    openSettings: ["Mod+,"],
+    // Mod+Shift+, as typed: Shift turns the comma into "<".
+    openAudioSettings: ["Mod+<"],
+    undo: ["Mod+Z"],
+    redo: ["Mod+Shift+Z", "Ctrl+Y"],
+    previousCue: ["ArrowUp"],
+    nextCue: ["ArrowDown"],
+    snapCuesToPlayhead: ["S"],
+    labelCue: ["L"],
+    fadeCue: ["F"],
+    dropCue1: ["1"],
+    dropCue2: ["2"],
+    dropCue3: ["3"],
+    dropCue4: ["4"],
+    dropCue5: ["5"],
+    dropCue6: ["6"],
+    dropCue7: ["7"],
+    dropCue8: ["8"],
+    dropCue9: ["9"],
+    dropCue10: ["0"],
+    deleteCues: ["Delete", "Backspace"],
+    selectAllCues: ["Mod+A"],
+    goToCue: ["Mod+G"],
+    toggleBreakdown: ["Mod+T"],
+    toggleLabelOnCreate: [`${plus}L`],
+    togglePauseWhileLabelling: [`${plus}P`],
+    nudgeCuesBackSmall: ["Alt+ArrowLeft"],
+    nudgeCuesForwardSmall: ["Alt+ArrowRight"],
+    nudgeCuesBackMedium: ["Alt+Shift+ArrowLeft"],
+    nudgeCuesForwardMedium: ["Alt+Shift+ArrowRight"],
+    nudgeCuesBackLarge: [`${plus}ArrowLeft`],
+    nudgeCuesForwardLarge: [`${plus}ArrowRight`],
+  };
+}
+
+export const DEFAULT_KEYMAP: Record<Action, string[]> = defaultKeymap(isMac());
 
 const NOT_TEXT = new Set([
   "button",
