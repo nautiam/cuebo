@@ -46,7 +46,7 @@ use crate::slot_follow::{
     FollowTap, Need,
 };
 use crate::stream::{Preparing, StreamConfig};
-use crate::timemap::{Anchor, SeqCell, Smoother, TimeMap};
+use crate::timemap::{Anchor, InEffect, SeqCell, Smoother, TimeMap};
 use crate::units::{to_engine, to_track};
 
 /// A file in slot 2 or 3: always played from a cache, so its length never matters.
@@ -6191,10 +6191,13 @@ impl Control {
         let newest = map.read();
         self.smoother.update(newest);
         let now = self.epoch.elapsed().as_nanos() as u64;
-        // With an output delay, a jump rendered is heard that much later; another track is told
-        // on its own line.
+        // With an output delay, a loop's jump rendered is heard that much later; a seek or a play
+        // is told at once, as asked, and another track on its own line.
         let effect = map.in_effect(now);
-        let (anchor, loop_end) = match effect.anchor.loads == applied.loads {
+        let heard_on = effect.anchor.loads == applied.loads
+            && (effect.anchor.generation == newest.generation
+                || self.wraps_ahead(map, &effect, newest, applied.snapshot.loop_span));
+        let (anchor, loop_end) = match heard_on {
             true => (effect.anchor, effect.loop_end),
             false => (newest, None),
         };
@@ -6243,6 +6246,27 @@ impl Control {
         self.send_state(state.clone(), true);
         *lock(&self.public.state) = state;
         self.state_commands = applied.commands;
+    }
+
+    /// The jump after the line heard is the loop's own: the line reaches B where the newest
+    /// generation begins at A. A seek to A elsewhere on the line is the operator's.
+    fn wraps_ahead(
+        &self,
+        map: &TimeMap,
+        effect: &InEffect,
+        newest: Anchor,
+        loop_span: Option<(i64, i64)>,
+    ) -> bool {
+        let (Some(b), Some(at), Some((a, _))) = (effect.loop_end, effect.next_break, loop_span)
+        else {
+            return false;
+        };
+        let since = at.saturating_sub(effect.anchor.at_nanos) as f64 / 1e9;
+        let reached = effect.anchor.position + (since * f64::from(self.engine_rate)) as i64;
+        let near = i64::from(self.engine_rate) / 100;
+        effect.anchor.playing
+            && map.began(newest.generation) == Some(a)
+            && (reached - b).abs() <= near
     }
 
     fn hold_attach_floor(&mut self, state: &mut TransportState) {
