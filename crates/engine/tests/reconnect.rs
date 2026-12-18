@@ -15,9 +15,9 @@ use cuebo_engine::chase::{
 };
 use cuebo_engine::outputs::{no_device_named, Devices, Health, Opened, Renderer};
 use cuebo_engine::{
-    ChannelSource, ChaseMode, DeviceInfo, EndAction, Engine, Loader, LoopRange, LtcRenderer,
-    LtcSlot, LtcSlotState, Media, MediaError, MediaInfo, MusicSlotState, OpenDevice, Problem,
-    Status, StreamConfig, TrackSpec,
+    ChannelSource, ChaseMode, DeviceInfo, EndAction, Engine, Levels, Loader, LoopRange,
+    LtcRenderer, LtcSlot, LtcSlotState, Media, MediaError, MediaInfo, MusicSlotState, OpenDevice,
+    Problem, Status, StreamConfig, TrackSpec,
 };
 use timecode::FrameRate;
 
@@ -60,6 +60,12 @@ struct Plug {
     latency_ns: Arc<AtomicU64>,
     /// Each stream calls back once, then hangs without saying so.
     stands: AtomicBool,
+    /// Its first callback renders this many ms after it is told, as a thread starved between.
+    first_late_ms: AtomicU64,
+    /// Its clock runs this many thousandths fast of the host's.
+    fast_permille: AtomicU64,
+    /// Each callback renders this many ms; 0 is 10.
+    block_ms: AtomicU64,
     health: Mutex<Option<Arc<Health>>>,
     /// Each block it rendered: when it is heard, its first and last left sample.
     heard: Arc<Mutex<Vec<(Instant, f32, f32)>>>,
@@ -129,6 +135,9 @@ impl Fake {
                 mute: Arc::default(),
                 latency_ns: Arc::default(),
                 stands: AtomicBool::new(false),
+                first_late_ms: AtomicU64::new(0),
+                fast_permille: AtomicU64::new(0),
+                block_ms: AtomicU64::new(0),
                 health: Mutex::new(None),
                 heard: Arc::default(),
             })
@@ -220,25 +229,34 @@ impl Fake {
         let (stopping, beat, mute) = (stop.clone(), health.clone(), plug.mute.clone());
         let latency = plug.latency_ns.load(Ordering::SeqCst);
         let stands = plug.stands.load(Ordering::SeqCst);
+        let first_late = Duration::from_millis(plug.first_late_ms.load(Ordering::SeqCst));
+        let rate = u64::from(RATE) * (1_000 + plug.fast_permille.load(Ordering::SeqCst)) / 1_000;
+        let block_ms = match plug.block_ms.load(Ordering::SeqCst) {
+            0 => 10,
+            ms => ms as usize,
+        };
         let worst_late = self.worst_late_ns.clone();
         let heard = plug.heard.clone();
         self.live.fetch_add(1, Ordering::SeqCst);
         let thread = std::thread::spawn(move || {
             let began = Instant::now();
             let mut clock = 0u64;
-            let block = RATE as usize / 100;
+            let block = RATE as usize * block_ms / 1_000;
             let mut out = vec![0.0; block * CHANNELS];
             while !stopping.load(Ordering::SeqCst) {
-                let due = began.elapsed().as_nanos() as u64 * u64::from(RATE) / 1_000_000_000;
+                let due = began.elapsed().as_nanos() as u64 * rate / 1_000_000_000;
                 while clock + block as u64 <= due
                     && !mute.load(Ordering::SeqCst)
                     && !(stands && clock > 0)
                 {
                     let at = began.duration_since(epoch).as_nanos() as u64
-                        + clock * 1_000_000_000 / u64::from(RATE)
+                        + clock * 1_000_000_000 / rate
                         + latency;
                     if latency > 0 {
                         beat.note_latency(latency, block);
+                    }
+                    if clock == 0 {
+                        sleep(first_late);
                     }
                     render(&mut out, at);
                     let heard_at = began
@@ -1606,8 +1624,30 @@ fn a_device_that_stands_while_it_attaches_plays_on_after_a_pause() {
 /// that runs.
 #[test]
 fn a_play_sent_while_a_device_stands_is_heard_after_the_delay() {
-    const DELAY: Duration = Duration::from_millis(500);
+    pause_and_play_while_a_device_stands(0, Lost::Set);
+}
+
+/// Its one callback comes after the core is installed: the core takes the install, then stands.
+#[test]
+fn a_play_sent_after_a_device_took_the_install_and_stood_is_heard_after_the_delay() {
+    pause_and_play_while_a_device_stands(50, Lost::Set);
+}
+
+#[test]
+fn a_device_that_took_the_install_and_stood_runs_on_from_the_play_when_taken_as_lost() {
+    pause_and_play_while_a_device_stands(50, Lost::Stall);
+}
+
+enum Lost {
+    Set,
+    Stall,
+}
+
+fn pause_and_play_while_a_device_stands(first_late_ms: u64, lost: Lost) {
+    const DELAY: Duration = Duration::from_millis(300);
     let fake = standing(&[("A", None, false)]);
+    let plug = fake.plug("A", None);
+    plug.first_late_ms.store(first_late_ms, Ordering::SeqCst);
     let engine = start(&fake);
     engine.set_output_delay(DELAY);
     engine.set_device(Some("A"));
@@ -1617,22 +1657,94 @@ fn a_play_sent_while_a_device_stands_is_heard_after_the_delay() {
     sleep(Duration::from_millis(1_000));
     fake.plug_in("A", None);
     wait_until("A", || device(&engine).as_deref() == Some("A"));
-    // The Pause is heard a delay after this, and the Play too: the two delays cancel.
-    let heard = engine.state().position_samples;
+    let (heard, shown) = (engine.state().position_samples, Instant::now());
+    // Sent after its one callback: the core took the install only.
+    wait_until("its one callback", || {
+        fake.health("A", None).callbacks() > 0
+    });
+    let paused = Instant::now();
     engine.pause(3);
     sleep(DELAY * 2);
     engine.play(4);
     let played = Instant::now();
-    sleep(Duration::from_millis(1_000));
-    let ran = played.elapsed().as_secs_f64() * f64::from(RATE);
-    engine.set_device(None);
-    wait_until("the silent clock", || device(&engine).is_none());
+    let until = match lost {
+        // Well before the 2 s a standing stream is taken as lost after; no device stops there.
+        Lost::Set => {
+            sleep(DELAY * 2);
+            let until = Instant::now();
+            engine.set_device(None);
+            wait_until("no device", || device(&engine).is_none());
+            until
+        }
+        Lost::Stall => {
+            wait_until("the silent clock", || device(&engine).is_none());
+            // Up to then, and until the silent core is heard, what is told is off the line.
+            sleep(DELAY * 2);
+            Instant::now()
+        }
+    };
+    // The Pause and the Play are each heard a delay on: it stood as long as between them.
+    let ran = (until - shown - (played - paused)).as_secs_f64() * f64::from(RATE);
     let off = (engine.state().position_samples - heard) as f64 - ran;
     assert!(
         off.abs() < f64::from(RATE) / 4.0,
         "{:.0} ms off",
         off * 1000.0 / f64::from(RATE)
     );
+}
+
+/// A device that plays, slow to take a command it was sent: the run on follows what it plays,
+/// not the line it came back on, which its fast clock has left behind.
+#[test]
+fn a_device_that_plays_with_a_command_not_taken_yet_runs_on_from_what_it_plays() {
+    let make = || {
+        let fake = Fake::new(&[("A", None, false)]);
+        let plug = fake.plug("A", None);
+        plug.latency_ns.store(20_000_000, Ordering::SeqCst);
+        plug.block_ms.store(100, Ordering::SeqCst);
+        plug.fast_permille.store(50, Ordering::SeqCst);
+        fake
+    };
+    on_time(make, |fake| {
+        let engine = playing_without(fake, "A");
+        sleep(Duration::from_millis(500));
+        fake.plug_in("A", None);
+        wait_until("A", || device(&engine).as_deref() == Some("A"));
+        sleep(Duration::from_secs(4));
+        // Muted, it takes nothing more; still for a stall of 300 ms only.
+        fake.plug("A", None).mute.store(true, Ordering::SeqCst);
+        engine.set_levels(Levels {
+            volume_db: -1.0,
+            ltc_level_db: -12.0,
+            ltc_muted: false,
+        });
+        fake.unplug("A", None);
+        // A running device is not run on from the line, which is about 100 ms behind what was heard.
+        let (mut last, mut since, mut looked) = (
+            engine.state().position_samples,
+            Instant::now(),
+            Instant::now(),
+        );
+        let mut longest = Duration::ZERO;
+        let from = Instant::now();
+        while from.elapsed() < Duration::from_millis(600) {
+            // What a late look missed is the test thread's own, not a stand.
+            let gap = looked.elapsed();
+            if gap > Duration::from_millis(20) {
+                since += gap;
+            }
+            looked = Instant::now();
+            let at = engine.state().position_samples;
+            assert!(at >= last, "went back: {at} after {last}");
+            if at != last {
+                longest = longest.max(since.elapsed());
+                (last, since) = (at, Instant::now());
+            }
+            sleep(Duration::from_millis(2));
+        }
+        assert!(longest < Duration::from_millis(50), "stood {longest:?}");
+        assert!(device(&engine).is_none(), "not lost");
+    });
 }
 
 #[test]
