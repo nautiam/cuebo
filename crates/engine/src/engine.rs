@@ -338,6 +338,8 @@ pub enum MusicSlotState {
     Running,
     /// The chosen device is not listed; Cuebo waits for it.
     NotConnected,
+    /// Found while playing, opened, not called back yet: the music is still silent.
+    Connecting,
     /// Listed but it would not open: tried again every second.
     Failed,
     /// System default, and the system has no output device.
@@ -4029,6 +4031,9 @@ impl Control {
         };
         let problem = match (self.devices.open(target.as_deref(), self.epoch, make), made) {
             (Ok(device), Some((link, rate))) => {
+                if self.chosen.is_some() {
+                    self.music_slot.state = MusicSlotState::Connecting;
+                }
                 let since = Instant::now();
                 self.incoming = Some(Incoming {
                     device,
@@ -4076,12 +4081,14 @@ impl Control {
         });
         if let Some(why) = failed {
             self.cancel_attach();
-            // A stream opened again for an invalidated one had no loss told yet.
-            if self.device_problem.is_none() && !matches!(self.output, Some(Output::Device(_))) {
+            if !matches!(self.output, Some(Output::Device(_))) {
                 if let Some(chosen) = self.chosen.clone() {
                     self.music_slot.state = self.slot_1_state(chosen.as_deref(), None);
                 }
-                self.device_problem = Some(Problem::DeviceLost(why));
+                // A stream opened again for an invalidated one had no loss told yet.
+                if self.device_problem.is_none() {
+                    self.device_problem = Some(Problem::DeviceLost(why));
+                }
             }
             self.publish_status();
             return;

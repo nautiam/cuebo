@@ -761,6 +761,7 @@ fn music_slot_payload(slot: &MusicSlotStatus) -> MusicSlotPayload {
         state: match slot.state {
             MusicSlotState::Running => "running",
             MusicSlotState::NotConnected => "notConnected",
+            MusicSlotState::Connecting => "connecting",
             MusicSlotState::Failed => "failed",
             MusicSlotState::NoDevice => "noDevice",
         },
@@ -797,6 +798,7 @@ pub fn device_log(
         lines.push(match now.state {
             MusicSlotState::Running => device_line(name.as_deref(), None, "is back"),
             MusicSlotState::NotConnected => device_line(name.as_deref(), None, "is not connected"),
+            MusicSlotState::Connecting => device_line(name.as_deref(), None, "is connecting"),
             MusicSlotState::Failed => device_line(name.as_deref(), None, "would not open"),
             MusicSlotState::NoDevice => "Cuebo: there is no audio output device".to_string(),
         });
@@ -3725,6 +3727,15 @@ mod tests {
         assert_eq!(
             log(&gone, &refused).as_deref(),
             Some("Cuebo: audio device Desk would not open")
+        );
+        let connecting = with_slots(music_slot(Connecting, Some("Desk")), None, vec![]);
+        assert_eq!(
+            log(&gone, &connecting).as_deref(),
+            Some("Cuebo: audio device Desk is connecting")
+        );
+        assert_eq!(
+            log(&connecting, &on).as_deref(),
+            Some("Cuebo: audio device Desk is back")
         );
         assert_eq!(
             log(&refused, &on).as_deref(),

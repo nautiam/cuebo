@@ -2760,3 +2760,74 @@ fn slot_1_slow_to_call_back_is_plugged_in_again_while_playing() {
 fn slot_1_slow_to_call_back_is_opened_again_while_playing() {
     back_while_playing_when_slow_to_call_back(false);
 }
+
+/// Slot 1's states as told, each with when it was first seen, until `done` or 5 s.
+fn slot_1_states(
+    engine: &Engine,
+    done: impl Fn(MusicSlotState) -> bool,
+) -> Vec<(MusicSlotState, Instant)> {
+    let mut seen: Vec<(MusicSlotState, Instant)> = Vec::new();
+    let began = Instant::now();
+    while began.elapsed() < Duration::from_secs(5) {
+        let state = engine.status().music_slot.state;
+        if seen.last().map(|(last, _)| *last) != Some(state) {
+            seen.push((state, Instant::now()));
+        }
+        if done(state) {
+            break;
+        }
+        sleep(Duration::from_millis(5));
+    }
+    seen
+}
+
+fn names(seen: &[(MusicSlotState, Instant)]) -> Vec<MusicSlotState> {
+    seen.iter().map(|(state, _)| *state).collect()
+}
+
+#[test]
+fn slot_1_plugged_in_again_while_playing_is_connecting_until_it_calls_back() {
+    let fake = Fake::new();
+    let engine =
+        Engine::start_with_devices(ramp(), fake.clone(), StreamConfig::in_memory_only(), |_| {});
+    engine.set_device(Some("music 44"));
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    fake.plugs["music 44"].block.store(9_600, Ordering::SeqCst);
+    fake.unplug("music 44");
+    wait_until("not connected", || {
+        engine.status().music_slot.state == MusicSlotState::NotConnected
+    });
+    fake.plug_in("music 44");
+    let seen = slot_1_states(&engine, |state| state == MusicSlotState::Running);
+    use MusicSlotState::*;
+    assert_eq!(names(&seen), [NotConnected, Connecting, Running]);
+}
+
+#[test]
+fn slot_1_found_while_playing_that_never_calls_back_fails_after_2_s() {
+    let fake = Fake::new();
+    let engine =
+        Engine::start_with_devices(ramp(), fake.clone(), StreamConfig::in_memory_only(), |_| {});
+    engine.set_device(Some("music 44"));
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    fake.unplug("music 44");
+    wait_until("not connected", || {
+        engine.status().music_slot.state == MusicSlotState::NotConnected
+    });
+    // Listed again, but it never calls back.
+    fake.hold("music 44", true);
+    fake.plugs["music 44"].plugged.store(true, Ordering::SeqCst);
+    let seen = slot_1_states(&engine, |state| state == MusicSlotState::Failed);
+    use MusicSlotState::*;
+    assert_eq!(names(&seen), [NotConnected, Connecting, Failed]);
+    let waited = seen[2].1 - seen[1].1;
+    assert!(
+        waited >= Duration::from_millis(1_900) && waited < Duration::from_secs(3),
+        "connecting for {waited:?}"
+    );
+    assert_eq!(engine.state().status, Status::Playing);
+}

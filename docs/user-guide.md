@@ -626,7 +626,9 @@ takes the device back by itself as soon as it returns.
   with no button to press. The music comes back at the place the playhead has reached, with
   a fade-in of 5 ms so that it does not click, and the line on the bar goes. The LTC on its
   channels goes on at the right frame. The music of slots 2 and 3 comes in about a second
-  later, or at the next stop if a slot cannot keep up by then.
+  later, or at the next stop if a slot cannot keep up by then. Until the device starts, which
+  can take a few hundred ms, Bluetooth among others, slot 1 says *Connecting · name*; one that
+  has not started after 2 seconds is let go and tried again.
 - **Slot 1 lost or back while stopped:** nothing plays, so nothing runs on. Lost, the bar
   says *Audio device disconnected: press Play once it is back*; Play still moves the
   playhead and the timecode, in silence. Back, Cuebo opens the device where the playhead
