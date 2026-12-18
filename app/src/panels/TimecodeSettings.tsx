@@ -333,7 +333,9 @@ function ArtnetGroup(props: { off: boolean; interfaces: NetworkInterface[]; onRe
               // Saved only once typed: "192.168.1.2" is a valid address on the way to ".20".
               onBlur={saveAddress}
               onKeyDown={(event) => {
-                if (event.key === "Enter") saveAddress();
+                if (event.key !== "Enter") return;
+                event.preventDefault();
+                saveAddress();
               }}
             />
           </label>

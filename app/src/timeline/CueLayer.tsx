@@ -37,6 +37,7 @@ export interface CuePins {
   press(event: ReactPointerEvent): boolean;
   edit(event: ReactMouseEvent): void;
   hover(event: ReactPointerEvent): void;
+  leave(event: ReactPointerEvent): void;
 }
 
 /** The handlers for the element under the pins; a press on no pin goes to `onMiss`. */
@@ -49,6 +50,7 @@ export function pinEvents(
       if (!pins.current?.press(event)) onMiss(event);
     },
     onPointerMove: (event: ReactPointerEvent) => pins.current?.hover(event),
+    onPointerLeave: (event: ReactPointerEvent) => pins.current?.leave(event),
     onDoubleClick: (event: ReactMouseEvent) => pins.current?.edit(event),
   };
 }
@@ -132,14 +134,26 @@ export const CueLayer = memo(function CueLayer(props: CueLayerProps) {
 
   const canvas = useRef<HTMLCanvasElement>(null);
   const drawn = useRef<readonly Marker[]>([]);
+  // Where the pointer last was over the waveform, so a pin that moves from under it or comes
+  // under it changes the cursor without the mouse moving.
+  const pointer = useRef<{ clientX: number; over: HTMLElement } | null>(null);
+  const showCursor = useCallback(() => {
+    const at = pointer.current;
+    if (!at) return;
+    const left = canvas.current?.getBoundingClientRect().left ?? 0;
+    const hit = pinAt(drawn.current, at.clientX - left);
+    const cursor = hit ? (hit.locked ? "default" : "ew-resize") : "";
+    if (at.over.style.cursor !== cursor) at.over.style.cursor = cursor;
+  }, []);
   // A type's colour comes in `shown`, the theme's text colour is read again at each drawing.
   useLayoutEffect(() => {
     drawn.current = shown;
+    if (!drag) showCursor();
     const element = canvas.current;
     if (!element) return;
     const context = prepare(element, view.widthPx, height, pixelRatio);
     if (context) paintPins(context, { height, pixelRatio, pins: shown, links }, readTheme(element));
-  }, [shown, links, view.widthPx, height, pixelRatio]);
+  }, [shown, links, view.widthPx, height, pixelRatio, drag, showCursor]);
 
   const latest = useRef({ props, cues, follows });
   latest.current = { props, cues, follows };
@@ -222,15 +236,16 @@ export const CueLayer = memo(function CueLayer(props: CueLayerProps) {
         if (hit) latest.current.props.onEdit(hit.cue.id);
       },
       hover(event) {
+        pointer.current = { clientX: event.clientX, over: event.currentTarget as HTMLElement };
         // Held down, the pointer keeps the cursor it pressed with.
-        if (event.buttons !== 0) return;
-        const hit = pinUnder(event.clientX);
-        const cursor = hit ? (hit.locked ? "default" : "ew-resize") : "";
-        const target = event.currentTarget as HTMLElement;
-        if (target.style.cursor !== cursor) target.style.cursor = cursor;
+        if (event.buttons === 0) showCursor();
+      },
+      leave(event) {
+        pointer.current = null;
+        (event.currentTarget as HTMLElement).style.cursor = "";
       },
     };
-  }, [press]);
+  }, [press, showCursor]);
 
   return (
     <div className="cue-layer" aria-hidden="true">

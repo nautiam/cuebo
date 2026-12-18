@@ -654,6 +654,10 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   the same spot, the selected one is on top, and a click there takes it. A click, a double
   click and a drag work as before. A screen reader now reads the cues in the cue list, not
   on the timeline.
+- In a dialog, Enter presses the main button (**Add** or **Done** in the track dialog,
+  **Save**, **Export**, **Import**), never a button that deletes; in a field of Settings it
+  applies the field and leaves Settings open. The pointer over a cue on the timeline changes
+  at once when the cue goes from under it or comes under it, after a drop or a delete.
 
 ### Fixed
 
@@ -707,6 +711,10 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - A bad value in `settings.json` resets only its own part of the settings (cues, backup,
   shortcuts and so on), so the language and the recent list survive. Settings changed
   quickly one after another are written in that order.
+- Seeking many times in a row (holding a key, or dragging the position slider fast) no longer
+  makes a short silence at a place you did not mean to go to, and no longer shows *Music
+  dropped out: the disk could not keep up*: a seek that a newer one has replaced is not
+  played, and the music goes on where it was until the new place is ready.
 
 ### Security
 

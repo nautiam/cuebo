@@ -242,7 +242,10 @@ function CueSettings() {
             onChange={(event) => setFadeText(event.target.value)}
             onBlur={saveFade}
             onKeyDown={(event) => {
-              if (event.key === "Enter") saveFade();
+              if (event.key !== "Enter") return;
+              // Enter keeps the field's own meaning: it does not press the dialog's button.
+              event.preventDefault();
+              saveFade();
             }}
           />
           {!fade.ok ? (
@@ -543,7 +546,9 @@ function BackupSettings() {
             onChange={(event) => setEveryText(event.target.value)}
             onBlur={saveEvery}
             onKeyDown={(event) => {
-              if (event.key === "Enter") saveEvery();
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              saveEvery();
             }}
           />
           {every === null ? (
@@ -562,7 +567,9 @@ function BackupSettings() {
             onChange={(event) => setKeepText(event.target.value)}
             onBlur={saveKeep}
             onKeyDown={(event) => {
-              if (event.key === "Enter") saveKeep();
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              saveKeep();
             }}
           />
           {keep === null ? (

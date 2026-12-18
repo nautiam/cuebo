@@ -168,7 +168,9 @@ export function ShortcutSettings() {
                   onChange={(event) => setAmounts({ ...amounts, [size]: event.target.value })}
                   onBlur={() => leaveStep(size)}
                   onKeyDown={(event) => {
-                    if (event.key === "Enter") leaveStep(size);
+                    if (event.key !== "Enter") return;
+                    event.preventDefault();
+                    leaveStep(size);
                   }}
                 />
               </label>

@@ -40,7 +40,10 @@ export function IntField(props: {
         onChange={(event) => setText(event.target.value)}
         onBlur={commit}
         onKeyDown={(event) => {
-          if (event.key === "Enter") commit();
+          if (event.key !== "Enter") return;
+          // Enter keeps the field's own meaning: it does not press the dialog's button.
+          event.preventDefault();
+          commit();
         }}
       />
     </label>
