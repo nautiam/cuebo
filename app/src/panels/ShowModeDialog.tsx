@@ -13,6 +13,8 @@ export function ShowModeDialog() {
     slotMusic: ["showMode.slotMusicTitle", "showMode.slotMusicBody", "showMode.ltcChange"],
     slotEnabled: ["showMode.slotMusicTitle", "showMode.slotEnabledBody", "showMode.ltcChange"],
     slotDevice: ["showMode.slotMusicTitle", "showMode.slotDeviceBody", "showMode.ltcChange"],
+    slotDeviceOff: ["showMode.slotMusicTitle", "showMode.slotDeviceOffBody", "showMode.ltcChange"],
+    slotDeviceOn: ["showMode.slotMusicTitle", "showMode.slotDeviceOnBody", "showMode.ltcChange"],
     slotChannel: ["showMode.slotMusicTitle", "showMode.slotChannelBody", "showMode.ltcChange"],
     slotDelay: ["showMode.slotMusicTitle", "showMode.slotDelayBody", "showMode.ltcChange"],
   }[asking.kind] as [string, string, string];

@@ -784,6 +784,10 @@ impl Core {
         self.render_at(out, None);
     }
 
+    pub fn channels(&self) -> usize {
+        self.channels
+    }
+
     fn render_at(&mut self, out: &mut [f32], heard_at: Option<u64>) {
         self.settle_delay();
         let channels = self.channels;

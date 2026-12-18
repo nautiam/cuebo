@@ -697,6 +697,10 @@ impl Renderer {
             loop_end,
         );
         self.core.render_heard(out, wire);
+        let frames = (out.len() / self.core.channels().max(1)) as u64;
+        self.shared
+            .map
+            .rendered_until(heard_at + frames * 1_000_000_000 / rate);
         if let Some(old) = self.core.take_released() {
             let _ = self.returns.try_push(old);
         }
@@ -1408,7 +1412,7 @@ enum Message {
     CloseTimecodeIn(Sender<()>),
     StopChasing,
     Loop(Option<LoopRange>),
-    SlotMix(String, [SlotMix; 3]),
+    SlotMix(String, [SlotMix; 3], u64),
     OutputDelay(u64),
     Tracks(Vec<TrackSpec>),
     LtcSlots(Vec<Option<LtcSlot>>),
@@ -1453,6 +1457,8 @@ struct Public {
     troubled: AtomicU64,
     /// Seeks sent: one that waits gives up once a newer one is queued.
     seeks: AtomicU64,
+    /// The same for slot mixes, which come one after another while an offset is dragged.
+    slot_mixes: AtomicU64,
     /// Slot 1's core's taps, as the control thread last saw them.
     live_taps: AtomicU64,
     retired_maps: AtomicU64,
@@ -1584,7 +1590,8 @@ impl Engine {
     /// Volumes and offsets of the three slots of the track `track_id`, the main one first,
     /// if it is the current one; the music goes on.
     pub fn set_slot_mix(&self, track_id: &str, mix: [SlotMix; 3]) {
-        self.send(Message::SlotMix(track_id.into(), mix));
+        let number = self.public.slot_mixes.fetch_add(1, Ordering::Relaxed) + 1;
+        self.send(Message::SlotMix(track_id.into(), mix, number));
     }
 
     /// Slot 1 played this much later; it takes effect once nothing is sounding. Kept until
@@ -1835,6 +1842,7 @@ impl Public {
             trouble: Mutex::default(),
             troubled: AtomicU64::new(0),
             seeks: AtomicU64::new(0),
+            slot_mixes: AtomicU64::new(0),
             live_taps: AtomicU64::new(0),
             retired_maps: AtomicU64::new(0),
         }
@@ -2460,6 +2468,16 @@ impl Chase {
     }
 }
 
+/// How long a held chase waits after a seek. With no music sent, broken or still decoding,
+/// nothing is heard: the delay is no reason to wait.
+fn heard_after_seek(music_sent: bool, heard_in: Duration) -> Duration {
+    if music_sent {
+        heard_in
+    } else {
+        Duration::ZERO
+    }
+}
+
 fn fps(rate: FrameRate) -> f64 {
     let (num, den) = rate.exact();
     num as f64 / den as f64
@@ -2878,7 +2896,7 @@ impl Control {
                     self.send_loop(true);
                 }
             }
-            Message::SlotMix(track_id, mix) => self.set_slot_mix(&track_id, mix),
+            Message::SlotMix(track_id, mix, number) => self.set_slot_mix(&track_id, mix, number),
             Message::OutputDelay(nanos) => {
                 self.output_delay_nanos = nanos.min(u64::from(MAX_OUTPUT_DELAY_MS) * 1_000_000);
                 self.manual_delay = true;
@@ -4260,10 +4278,14 @@ impl Control {
     }
 
     fn wait_for_refs(&self, targets: &[(&BlockStream, i64)]) -> bool {
+        self.wait_for_refs_or(targets, || false)
+    }
+
+    fn wait_for_refs_or(&self, targets: &[(&BlockStream, i64)], newer: impl Fn() -> bool) -> bool {
         if self.driver == Driver::Chase {
             return false;
         }
-        wait_for_all_blocks(targets, || self.newer_seek_queued())
+        wait_for_all_blocks(targets, || self.newer_seek_queued() || newer())
     }
 
     fn newer_seek_queued(&self) -> bool {
@@ -4592,7 +4614,8 @@ impl Control {
     }
 
     /// `mix` in samples of the track; kept in the spec, so a load of its music later has it.
-    fn set_slot_mix(&mut self, track_id: &str, mix: [SlotMix; 3]) {
+    fn set_slot_mix(&mut self, track_id: &str, mix: [SlotMix; 3], number: u64) {
+        let before = self.aux_streams();
         let Some(spec) = self.spec.as_mut().filter(|spec| spec.id == track_id) else {
             return;
         };
@@ -4603,6 +4626,25 @@ impl Control {
             }
         }
         let mix = engine_mix(spec, self.engine_rate);
+        // A slot moved far plays where nothing was read ahead: its blocks there come first.
+        let applied = self.link.shared.read();
+        let position = applied.snapshot.position;
+        let moved: Vec<(Arc<BlockStream>, i64)> = before
+            .into_iter()
+            .zip(self.aux_streams())
+            .filter(|((_, old), (_, new))| applied.loads == self.current && old != new)
+            .map(|(_, (stream, offset))| (stream, position - offset))
+            .collect();
+        for (stream, at) in &moved {
+            stream.pin(Some(*at));
+        }
+        let targets: Vec<(&BlockStream, i64)> = moved
+            .iter()
+            .map(|(stream, at)| (stream.as_ref(), *at))
+            .collect();
+        self.wait_for_refs_or(&targets, || {
+            self.public.slot_mixes.load(Ordering::Relaxed) > number
+        });
         let loads = self.current;
         self.send(Command::SlotMix { loads, mix });
         self.aux_loop();
@@ -5648,7 +5690,8 @@ impl Control {
                 if !self.playing() {
                     // Play does nothing there, but the outputs still follow: a console reads them.
                     if !self.music_sent && self.loading.is_none() {
-                        let due = jumped || chase.settled(now, heard_in);
+                        let heard = heard_after_seek(self.music_sent, heard_in);
+                        let due = jumped || chase.settled(now, heard);
                         let lead = chase.lead;
                         if due {
                             self.drop_waiting_play();
@@ -5656,8 +5699,9 @@ impl Control {
                         }
                         return;
                     }
+                    let heard = heard_after_seek(self.music_sent, heard_in);
                     // The core takes a new delay at the play: the lead would be the old one's.
-                    if chase.settled(now, heard_in) && self.delay_seen == self.delay_sent {
+                    if chase.settled(now, heard) && self.delay_seen == self.delay_sent {
                         let lead_used = chase.lead;
                         let lead = Duration::from_secs_f64(lead_used);
                         let may_try = chase
@@ -6141,6 +6185,13 @@ fn unix_ms_at(nanos: f64, since_epoch: Duration, now: SystemTime) -> Option<f64>
 mod tests {
     use super::*;
     use crate::slot_follow::{follow, FollowConfig, FollowMode};
+
+    #[test]
+    fn a_held_chase_waits_for_the_delay_only_when_music_is_heard() {
+        let heard_in = Duration::from_millis(540);
+        assert_eq!(heard_after_seek(true, heard_in), heard_in);
+        assert_eq!(heard_after_seek(false, heard_in), Duration::ZERO);
+    }
 
     fn caching(dir: &Path) -> Caching {
         Caching {
@@ -7125,6 +7176,22 @@ mod tests {
         assert!(ms < 1100, "joined after {ms} ms");
         link.playing_tick(at(ms), Some(10e6), false, 1, true, true);
         assert_eq!(link.phase, MusicPhase::In);
+    }
+
+    #[test]
+    fn restarts_on_ticks_the_tap_dropped_frames_do_not_put_a_slot_behind() {
+        let from = Instant::now();
+        let at = |ms: u64| from + Duration::from_millis(ms);
+        let ticks = |own_fault: bool| {
+            let mut link = MusicLink::new(Arc::default(), Arc::default(), MusicPhase::In);
+            for ms in (0..400).step_by(100) {
+                link.playing_tick(at(ms), Some(10e6), true, 1, own_fault, true);
+            }
+            link.phase
+        };
+        // A full ring is slot 1's doing: what runs dry after it is not the slot's own fault.
+        assert_eq!(ticks(false), MusicPhase::In);
+        assert_eq!(ticks(true), MusicPhase::Behind);
     }
 
     #[test]

@@ -56,6 +56,8 @@ pub(crate) struct Feed<T = Timecoded> {
 const IDLE: Duration = Duration::from_millis(2);
 /// The longest sleep while a packet waits, so that a break is seen soon.
 const LOOK: Duration = Duration::from_millis(4);
+/// Past this, and two of its buffers, the audio side has stopped rendering.
+const RENDER_STALL: u64 = 20_000_000;
 const FAILURES: u32 = 3;
 /// Four 1024-sample blocks at 48 kHz, about what a late silent clock renders at once; a seek
 /// made that close to the start of the next track is not one a person makes.
@@ -200,8 +202,8 @@ impl<S: Schedule> Run<S> {
         let mut smoother = Smoother::new(48_000);
         let mut generation = None;
         let mut playing = false;
-        // When, what, and whether it came from `next_packet`.
-        let mut pending: Option<(u64, S::Packet, bool)> = None;
+        // When, what, and for a packet from `next_packet` the position it is timed by.
+        let mut pending: Option<(u64, S::Packet, Option<i64>)> = None;
         // A packet at or past B of a loop, kept until the jump back is published or the loop ends.
         let mut parked: Option<(i64, S::Packet)> = None;
         // B of the loop the anchors last read played, which the generation never went past.
@@ -209,6 +211,8 @@ impl<S: Schedule> Run<S> {
         let mut watch = SwitchWatch::default();
         let mut switched: Option<(i64, u64)> = None;
         let mut failures = 0;
+        // What was rendered until, when this sender saw it change, and by how much it moved.
+        let mut rendered = (u64::MAX, 0u64, 0u64);
         while !self.stop.load(Ordering::Acquire) {
             while let Ok(next) = self.inbox.try_recv() {
                 // Only a new next track: what is being sent goes on undisturbed.
@@ -235,6 +239,14 @@ impl<S: Schedule> Run<S> {
                 thread::sleep(IDLE);
                 continue;
             };
+            let until = feed.map.heard_rendered_until();
+            if until != rendered.0 {
+                let step = match (rendered.0, until) {
+                    (u64::MAX, _) | (_, u64::MAX) => 0,
+                    (before, until) => until.saturating_sub(before),
+                };
+                rendered = (until, self.epoch.elapsed().as_nanos() as u64, step);
+            }
             // Read ahead by no more than the wait, so the jumps of a loop come one by one.
             let ahead = self.epoch.elapsed() + LOOK;
             let InEffect {
@@ -299,7 +311,7 @@ impl<S: Schedule> Run<S> {
                 };
                 pending = schedule
                     .locate_packet(position, began, before)
-                    .map(|packet| (at, packet, false));
+                    .map(|packet| (at, packet, None));
             }
             if pending.is_none() && playing && smoother.generation() == generation {
                 let next = parked.take().or_else(|| schedule.next_packet());
@@ -308,8 +320,7 @@ impl<S: Schedule> Run<S> {
                         parked = Some((position, packet));
                     }
                     next => {
-                        pending = next
-                            .map(|(position, packet)| (smoother.nanos_at(position), packet, true));
+                        pending = next.map(|(position, packet)| (0, packet, Some(position)));
                     }
                 }
             }
@@ -317,14 +328,23 @@ impl<S: Schedule> Run<S> {
                 thread::sleep(IDLE);
                 continue;
             };
+            // Timed by the line as it is now: after a jump, by where the sound is heard.
+            let at = scheduled.map_or(*at, |position| smoother.nanos_at(position));
             let now = self.epoch.elapsed().as_nanos() as u64;
-            if *at > now {
-                let wait = Duration::from_nanos(*at - now).min(LOOK);
+            if at > now {
+                let wait = Duration::from_nanos(at - now).min(LOOK);
                 spin_sleep::sleep(wait);
                 continue;
             }
+            // Rendering stopped past this frame: a pause would land behind it. A device that
+            // tells of its buffers late still renders on time.
+            let stalled = now.saturating_sub(rendered.1) > (2 * rendered.2).max(RENDER_STALL);
+            if at > until && stalled {
+                thread::sleep(IDLE);
+                continue;
+            }
             let sent = (self.send)(packet);
-            if *scheduled {
+            if scheduled.is_some() {
                 schedule.sent();
             }
             pending = None;

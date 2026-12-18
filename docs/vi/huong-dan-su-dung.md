@@ -525,10 +525,12 @@ bị, các kênh, độ trễ) thì Cuebo hỏi *Đổi nhạc trên thiết b�
   vào sau khoảng 50 ms;
 - độ trễ mới làm nhạc và LTC của thiết bị đó nhảy ngay sang độ trễ mới.
 
-Bật hay tắt **Phát nhạc** trên một khe đang tắt hay chưa có thiết bị thì không hỏi; thay đổi
-khác trên khe đó hỏi câu về LTC, vì khe không phát nhạc. Có hai ngoại lệ: bật một khe như thế
-khi nó đã có thiết bị, và chọn thiết bị cho một khe đang bật. Hai việc này đưa nhạc vào, nên
-hỏi câu về nhạc. Đổi khe 1 thì tạm dừng phát, như trước.
+Một khe phát nhạc khi khe đang bật, bật **Phát nhạc**, có thiết bị khác thiết bị của khe 1,
+và đưa nhạc ra ít nhất một kênh; trên thiết bị của khe 1 thì khe 1 phát nhạc. Một thay đổi hỏi
+câu về nhạc khi khe phát nhạc trước hay sau thay đổi đó. Còn lại thì bật hay tắt **Phát nhạc**
+không hỏi, và mọi thay đổi khác hỏi câu về LTC. Bỏ thiết bị, hay chọn một thiết bị mới mà khe
+không phát nhạc trên đó thì Cuebo chỉ nói nhạc dừng; chọn thiết bị cho một khe chưa phát nhạc
+thì Cuebo chỉ nói nhạc vào. Đổi khe 1 thì tạm dừng phát, như trước.
 
 **Đo độ lệch**
 

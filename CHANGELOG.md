@@ -705,11 +705,15 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 - Slots 2 and 3 with **Play music** tell more: a line while a slot is joining the music
   (*Slot n's music comes in after about a second, or at the next stop if this device needs
   more delay*), and *Slot n plays no music: set one of its channels to Track Audio Left,
-  Right or Mono* when none of its channels carries music. In Show Mode, the question before
-  a change of a slot asks about the music only when that change brings the slot's music in,
-  stops it or moves it, and says what the change does to it (**Play music**, **Use slot n**,
-  the device, the channels, the delay); choosing a device for a slot that plays music asks
-  it too, since the music moves to the new device. Any other change asks the LTC question.
+  Right or Mono* when none of its channels carries music. A slot plays music when it is on,
+  has **Play music**, has a device other than slot 1's, and has a Track Audio Left, Right or
+  Mono channel the device has. In Show Mode, the question before a change of a slot asks
+  about the music only when the slot plays music before or after the change, and says what
+  the change does to it (**Play music**, **Use slot n**, the device, the channels, the
+  delay). A new device for a slot that stops playing music says the old device stops its
+  music and LTC at once; one for a slot that starts says the music comes in on the new
+  device after about a second at the earliest. Otherwise **Play music** asks nothing, and
+  any other change asks the LTC question.
 
 ### Fixed
 
@@ -818,6 +822,10 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   request keeps its time limit.
 - On a busy computer, when a playing track runs on into the next one, what follows the moment
   the music is heard (the video, the playhead on screen) no longer hitches once.
+- Chasing timecode in on a track whose file is broken or still decoding, before any music
+  plays, the timecode out (LTC, Art-Net) follows in small steps, every 150 ms or about 4
+  frames at 25 fps. Before, each step also waited for the output delay: with 500 ms it
+  jumped about 16 frames at a time. Once music plays, nothing changes.
 
 ### Security
 

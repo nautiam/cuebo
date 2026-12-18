@@ -5,7 +5,8 @@ import { create } from "zustand";
 // not import the document store: the store asks `editsLocked()` on every edit.
 
 /** What changes on slot 2 or 3 that plays music: the engine treats each differently. */
-export type SlotChange = "music" | "enabled" | "device" | "channel" | "delay";
+export type SlotChange =
+  "music" | "enabled" | "device" | "deviceOff" | "deviceOn" | "channel" | "delay";
 
 export type ShowQuestion =
   | "turnOff"
@@ -14,6 +15,8 @@ export type ShowQuestion =
   | "slotMusic"
   | "slotEnabled"
   | "slotDevice"
+  | "slotDeviceOff"
+  | "slotDeviceOn"
   | "slotChannel"
   | "slotDelay";
 
@@ -21,6 +24,8 @@ const SLOT_QUESTIONS: Record<SlotChange, ShowQuestion> = {
   music: "slotMusic",
   enabled: "slotEnabled",
   device: "slotDevice",
+  deviceOff: "slotDeviceOff",
+  deviceOn: "slotDeviceOn",
   channel: "slotChannel",
   delay: "slotDelay",
 };
