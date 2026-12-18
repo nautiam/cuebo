@@ -624,6 +624,8 @@ export interface LtcSlotStatus {
   lastChannels: number | null;
   /** The device cannot keep up with slot 1's clock: its music is silent, its LTC plays on. */
   behind?: boolean;
+  /** Its music was turned on while playing and waits for enough lead: silent for a moment. */
+  joining?: boolean;
 }
 
 export interface OscOutStatus {

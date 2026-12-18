@@ -261,6 +261,8 @@ pub struct LtcSlotStatus {
     pub last_channels: Option<u16>,
     /// Its music waits for the next stop: the delay slot 1 has now is not enough for it.
     pub behind: bool,
+    /// Its music turned on while playing: silent until the lead has held for a moment.
+    pub joining: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -430,6 +432,8 @@ pub(crate) struct Shared {
     snapshot: SeqCell<12>,
     /// Taps freed on the audio thread for want of room to send them back: a bug if not 0.
     tap_overflows: AtomicU64,
+    /// Taps the core writes, after the last render.
+    live_taps: AtomicU64,
 }
 
 /// The transport as the audio side left it, with how many loads and commands it has applied.
@@ -446,6 +450,7 @@ impl Shared {
             map: Arc::default(),
             snapshot: SeqCell::new([0; 12]),
             tap_overflows: AtomicU64::new(0),
+            live_taps: AtomicU64::new(0),
         }
     }
 
@@ -619,6 +624,9 @@ impl Renderer {
             self.record();
         }
         self.shared.publish(self.applied_now());
+        self.shared
+            .live_taps
+            .store(self.core.live_taps() as u64, Ordering::Relaxed);
     }
 
     fn applied_now(&self) -> Applied {
@@ -882,9 +890,15 @@ struct MusicLink {
     restarts_seen: u64,
     restart_times: VecDeque<Instant>,
     phase: MusicPhase,
+    /// Its need was known when the delay was last planned, while quiet.
+    planned: bool,
     /// What the follower was last told.
     on: bool,
+    /// When it was last told to fade out.
+    muted_at: Option<Instant>,
     low_since: Option<Instant>,
+    /// While behind and playing, each clean reading's least lead, over the last `BEHIND_AFTER`.
+    dips: VecDeque<(Instant, f64)>,
     /// The least lead, in nanoseconds, since it began, under the applied delay it began with.
     window: Option<(Instant, f64, u64)>,
     off_at: Option<Instant>,
@@ -898,12 +912,99 @@ impl MusicLink {
             dropped_seen: 0,
             restarts_seen: 0,
             restart_times: VecDeque::with_capacity(BEHIND_RESTARTS),
+            planned: false,
+            on: matches!(phase, MusicPhase::Ready | MusicPhase::In),
             phase,
-            on: true,
+            muted_at: None,
             low_since: None,
+            dips: VecDeque::new(),
             window: None,
             off_at: None,
         }
+    }
+
+    /// A tick while playing: whether its lead, holes and restarts put it behind, or let it in.
+    fn playing_tick(
+        &mut self,
+        now: Instant,
+        lead: Option<f64>,
+        hole: bool,
+        restarts: u64,
+        own_fault: bool,
+        delay_ready: bool,
+    ) {
+        if own_fault {
+            for _ in 0..restarts.min(BEHIND_RESTARTS as u64) {
+                if self.restart_times.len() == BEHIND_RESTARTS {
+                    self.restart_times.pop_front();
+                }
+                self.restart_times.push_back(now);
+            }
+        }
+        while self
+            .restart_times
+            .front()
+            .is_some_and(|at| now >= *at + RESTART_WINDOW)
+        {
+            self.restart_times.pop_front();
+        }
+        let hole = own_fault && hole && restarts > 0;
+        match lead {
+            Some(lead) if lead < BEHIND_LEAD.as_nanos() as f64 => {
+                self.low_since.get_or_insert(now);
+            }
+            Some(_) => self.low_since = None,
+            None => {}
+        }
+        let was = self.phase;
+        self.phase = match self.phase {
+            MusicPhase::Ready if self.planned && delay_ready => MusicPhase::In,
+            MusicPhase::Ready => MusicPhase::Joining {
+                since: now,
+                good_since: None,
+            },
+            MusicPhase::In
+                if hole
+                    || self.restart_times.len() >= BEHIND_RESTARTS
+                    || self.low_since.is_some_and(|at| now >= at + BEHIND_AFTER) =>
+            {
+                MusicPhase::Behind
+            }
+            MusicPhase::Joining { since, good_since } => {
+                let good_since = match lead {
+                    Some(lead) if lead >= JOIN_LEAD.as_nanos() as f64 => {
+                        Some(good_since.unwrap_or(now))
+                    }
+                    Some(_) => None,
+                    None => good_since,
+                };
+                if good_since.is_some_and(|at| now >= at + JOIN_AFTER) {
+                    MusicPhase::In
+                } else if now >= since + JOIN_GIVE_UP {
+                    MusicPhase::Behind
+                } else {
+                    MusicPhase::Joining { since, good_since }
+                }
+            }
+            phase => phase,
+        };
+        // What it went through to get in is not held against it once in.
+        if self.phase == MusicPhase::In && was != MusicPhase::In {
+            self.restart_times.clear();
+            self.low_since = None;
+        }
+    }
+
+    fn muted(&mut self, now: Instant) {
+        self.on = false;
+        self.muted_at = Some(now);
+    }
+
+    /// Cut before its fade-out is heard, the music clicks.
+    fn detach_due(&self, now: Instant) -> bool {
+        self.off_at.is_some()
+            && !self.on
+            && self.muted_at.is_some_and(|at| now >= at + MUSIC_DETACH)
     }
 
     fn wants_on(&self) -> bool {
@@ -919,6 +1020,41 @@ struct KeptNeed {
     music: Option<String>,
     latency_1: u64,
     delay_ms: i32,
+}
+
+/// `first` is the need from the reported latencies, with slot 1's latency.
+fn keep_need(
+    need: &mut Option<KeptNeed>,
+    first: Option<(f64, u64)>,
+    music: &Option<String>,
+    delay_ms: i32,
+) {
+    // First, so that a `first` already under the new delay is not moved by it again.
+    if let Some(kept) = need {
+        // Heard later, the slot has that much more of slot 1 to spare.
+        kept.nanos -= f64::from(delay_ms - kept.delay_ms) * 1e6;
+        kept.delay_ms = delay_ms;
+    }
+    if let Some((first, latency_1)) = first {
+        match need {
+            None => {
+                *need = Some(KeptNeed {
+                    nanos: first,
+                    music: music.clone(),
+                    latency_1,
+                    delay_ms,
+                });
+            }
+            // What it measured was against the old device's latency.
+            Some(kept) if kept.music != *music => {
+                let moved = kept.latency_1 as f64 - latency_1 as f64;
+                kept.nanos = (kept.nanos + moved).max(first);
+                kept.music.clone_from(music);
+                kept.latency_1 = latency_1;
+            }
+            Some(_) => {}
+        }
+    }
 }
 
 #[derive(Default)]
@@ -945,6 +1081,15 @@ impl Slot {
             .and_then(|out| out.music.as_ref())
             .is_some_and(|music| music.phase == MusicPhase::Behind && music.off_at.is_none())
     }
+
+    fn joining(&self) -> bool {
+        self.out
+            .as_ref()
+            .and_then(|out| out.music.as_ref())
+            .is_some_and(|music| {
+                matches!(music.phase, MusicPhase::Joining { .. }) && music.off_at.is_none()
+            })
+    }
 }
 
 fn ltc_routes(routes: &[ChannelSource], music: bool) -> [ChannelSource; MAX_CHANNELS] {
@@ -963,11 +1108,15 @@ fn ltc_routes(routes: &[ChannelSource], music: bool) -> [ChannelSource; MAX_CHAN
 }
 
 /// Sent again on a later tick when the queue is full.
-fn tell_music(out: &mut LtcOut) {
+fn tell_music(out: &mut LtcOut, now: Instant) {
     if let Some(music) = &mut out.music {
         let on = music.wants_on();
         if on != music.on && out.control.send(LtcCommand::Music(on)) {
-            music.on = on;
+            if on {
+                music.on = true;
+            } else {
+                music.muted(now);
+            }
         }
     }
 }
@@ -1050,6 +1199,8 @@ struct Public {
     troubled: AtomicU64,
     /// Seeks sent: one that waits gives up once a newer one is queued.
     seeks: AtomicU64,
+    /// Slot 1's core's taps, as the control thread last saw them.
+    live_taps: AtomicU64,
 }
 
 /// The caches eviction leaves.
@@ -1181,7 +1332,8 @@ impl Engine {
         self.send(Message::SlotMix(track_id.into(), mix));
     }
 
-    /// Slot 1 played this much later; it takes effect once nothing is sounding.
+    /// Slot 1 played this much later; it takes effect once nothing is sounding. Kept until
+    /// the next `set_ltc_slots`, which hands the delay back to the planner.
     #[doc(hidden)]
     pub fn set_output_delay(&self, delay: Duration) {
         self.send(Message::OutputDelay(delay.as_nanos() as u64));
@@ -1358,6 +1510,12 @@ impl Engine {
         lock(&self.public.status).clone()
     }
 
+    /// Rings slot 1 writes for the music slots: one a slot no longer reads is a leak.
+    #[doc(hidden)]
+    pub fn live_taps(&self) -> usize {
+        self.public.live_taps.load(Ordering::Relaxed) as usize
+    }
+
     /// Removes every cache but those of the tracks held. Gives the bytes removed.
     pub fn clear_cache(&self) -> std::io::Result<u64> {
         self.evict(0)
@@ -1413,6 +1571,7 @@ impl Public {
             trouble: Mutex::default(),
             troubled: AtomicU64::new(0),
             seeks: AtomicU64::new(0),
+            live_taps: AtomicU64::new(0),
         }
     }
 
@@ -2628,6 +2787,7 @@ impl Control {
     }
 
     fn set_ltc_slots(&mut self, slots: Vec<Option<LtcSlot>>) {
+        self.manual_delay = false;
         let mut slots = slots.into_iter();
         let mut listed = None;
         for index in 0..MAX_LTC_SLOTS {
@@ -2739,7 +2899,12 @@ impl Control {
 
     fn ltc_tick(&mut self) {
         let now = Instant::now();
-        let behind_before = self.ltc_slots.each_ref().map(Slot::behind);
+        let live = self.link.shared.live_taps.load(Ordering::Relaxed);
+        self.public.live_taps.store(live, Ordering::Relaxed);
+        let music_phase = |slots: &[Slot; MAX_LTC_SLOTS]| {
+            slots.each_ref().map(|slot| (slot.behind(), slot.joining()))
+        };
+        let phase_before = music_phase(&self.ltc_slots);
         let mut changed = false;
         for index in 0..MAX_LTC_SLOTS {
             let slot = &mut self.ltc_slots[index];
@@ -2761,7 +2926,7 @@ impl Control {
             }
         }
         self.music_tick(now);
-        changed |= self.ltc_slots.each_ref().map(Slot::behind) != behind_before;
+        changed |= music_phase(&self.ltc_slots) != phase_before;
         if self.ltc_retry_at.is_some_and(|at| at <= now) {
             self.ltc_retry_at = None;
             let mut listed = None;
@@ -2797,16 +2962,13 @@ impl Control {
     }
 
     /// Some when the delay may change: true when it may also come down.
-    fn quiet(&self) -> Option<bool> {
+    /// Nothing sounds: the app's Stop is a pause and a seek, so a drained pause counts.
+    fn quiet(&self) -> bool {
         let snapshot = self.link.shared.read().snapshot;
         match snapshot.status {
-            Status::Stopped => Some(true),
-            Status::Paused if snapshot.drained => Some(
-                self.chase
-                    .as_ref()
-                    .is_some_and(|chase| chase.held.is_some()),
-            ),
-            _ => None,
+            Status::Stopped => true,
+            Status::Paused => snapshot.drained,
+            Status::Playing => false,
         }
     }
 
@@ -2820,7 +2982,7 @@ impl Control {
     /// Gives an open slot a follower of slot 1 when it should play the music, and takes it
     /// away, after a fade, when it should not.
     fn sync_music(&mut self, index: usize, now: Instant) {
-        let quiet = self.quiet().is_some();
+        let quiet = self.quiet();
         let on_device = matches!(self.output, Some(Output::Device(_)));
         let ring_frames = self.tap_ring_frames();
         let source_rate = self.engine_rate;
@@ -2846,7 +3008,7 @@ impl Control {
         let mut tap_command = None;
         match &mut out.music {
             None if wants => {
-                let (tap, follower) = follow(FollowConfig {
+                let (tap, mut follower) = follow(FollowConfig {
                     source_rate,
                     own_rate: out.opened.info.sample_rate,
                     max_block: MUSIC_PART,
@@ -2854,6 +3016,9 @@ impl Control {
                     delay_nanos: i64::from(delay_ms) * 1_000_000,
                     mode: FollowMode::Async,
                 });
+                let mut link = MusicLink::new(out.control.stats(), tap.dropped_frames(), joining());
+                // Muted in the box: a `Music(false)` lost to a full queue would leave it loud.
+                follower.set_gain(link.on);
                 // Tried again on the next tick.
                 if !out
                     .control
@@ -2861,18 +3026,17 @@ impl Control {
                 {
                     return;
                 }
-                out.music = Some(MusicLink::new(
-                    out.control.stats(),
-                    tap.dropped_frames(),
-                    joining(),
-                ));
+                if !link.on {
+                    link.muted(now);
+                }
+                out.music = Some(link);
                 slot.unsent = true;
                 tap_command = Some(Command::Tap {
                     slot: index,
                     tap: Some(Box::new(tap)),
                 });
             }
-            Some(music) if music.off_at.is_some_and(|at| now >= at + MUSIC_DETACH) => {
+            Some(music) if music.detach_due(now) => {
                 if out.control.send(LtcCommand::Follower(None)) {
                     out.music = None;
                     slot.unsent = true;
@@ -2885,11 +3049,12 @@ impl Control {
             Some(music) if !wants && music.off_at.is_none() => music.off_at = Some(now),
             Some(music) if wants && music.off_at.is_some() => {
                 music.off_at = None;
+                music.planned = false;
                 music.phase = joining();
             }
             _ => {}
         }
-        tell_music(out);
+        tell_music(out, now);
         if let Some(command) = tap_command {
             self.send(command);
         }
@@ -2900,6 +3065,9 @@ impl Control {
         let quiet = self.quiet();
         let rate = self.engine_rate;
         let applied = self.applied_delay_nanos as f64;
+        // Until the core drains, it keeps the old delay: a slot planned for the new one waits.
+        let delay_ready = self.link.shared.read().snapshot.output_delay
+            == delay_frames(self.output_delay_nanos, rate);
         let music_name = self.output_name();
         let slot_1 = self.slot_1_latency();
         let nanos = |frames: f64| frames * 1e9 / f64::from(rate);
@@ -2918,43 +3086,21 @@ impl Control {
                 continue;
             }
             let reading = music.stats.take();
-            if let (Some((latency_1, _)), Some((latency_k, block_k))) =
-                (slot_1, out.opened.health.latency())
-            {
-                let delay_nanos = i64::from(delay_ms) * 1_000_000;
-                let own_rate = out.opened.info.sample_rate;
-                let first = nanos(first_need(
-                    latency_1,
-                    latency_k,
-                    block_k,
-                    own_rate,
-                    delay_nanos,
-                    rate,
-                ));
-                match &mut slot.need {
-                    None => {
-                        slot.need = Some(KeptNeed {
-                            nanos: first,
-                            music: music_name.clone(),
-                            latency_1,
-                            delay_ms,
-                        });
-                    }
-                    // What it measured was against the old device's latency.
-                    Some(kept) if kept.music != music_name => {
-                        let moved = kept.latency_1 as f64 - latency_1 as f64;
-                        kept.nanos = (kept.nanos + moved).max(first);
-                        kept.music.clone_from(&music_name);
-                        kept.latency_1 = latency_1;
-                    }
-                    Some(_) => {}
+            let first = match (slot_1, out.opened.health.latency()) {
+                (Some((latency_1, _)), Some((latency_k, block_k))) => {
+                    let need = first_need(
+                        latency_1,
+                        latency_k,
+                        block_k,
+                        out.opened.info.sample_rate,
+                        i64::from(delay_ms) * 1_000_000,
+                        rate,
+                    );
+                    Some((nanos(need), latency_1))
                 }
-            }
-            if let Some(kept) = &mut slot.need {
-                // Heard later, the slot has that much more of slot 1 to spare.
-                kept.nanos -= f64::from(delay_ms - kept.delay_ms) * 1e6;
-                kept.delay_ms = delay_ms;
-            }
+                _ => None,
+            };
+            keep_need(&mut slot.need, first, &music_name, delay_ms);
             let lead = reading.least_lead.map(nanos);
             let dropped = music.dropped.load(Ordering::Relaxed);
             let own_fault = dropped == music.dropped_seen;
@@ -2962,88 +3108,64 @@ impl Control {
             let restarts = reading.restarts.saturating_sub(music.restarts_seen);
             music.restarts_seen = reading.restarts;
             let mut measured = None;
-            match quiet {
-                Some(lower) => {
-                    music.low_since = None;
-                    music.restart_times.clear();
-                    let (began, least, under) = music
-                        .window
-                        .filter(|window| window.2 == applied as u64)
-                        .unwrap_or((now, f64::INFINITY, applied as u64));
-                    let least = lead.map_or(least, |lead| lead.min(least));
-                    music.window = Some((began, least, under));
-                    if lower && now >= began + NEED_WINDOW && least.is_finite() {
-                        measured = Some(applied - least);
-                        music.window = Some((now, f64::INFINITY, under));
-                    }
+            if quiet {
+                music.low_since = None;
+                music.dips.clear();
+                music.restart_times.clear();
+                let (began, least, under) = music
+                    .window
+                    .filter(|window| window.2 == applied as u64)
+                    .unwrap_or((now, f64::INFINITY, applied as u64));
+                let least = lead.map_or(least, |lead| lead.min(least));
+                music.window = Some((began, least, under));
+                if now >= began + NEED_WINDOW && least.is_finite() {
+                    measured = Some(applied - least);
+                    music.window = Some((now, f64::INFINITY, under));
                 }
-                None => {
-                    music.window = None;
-                    if own_fault {
-                        for _ in 0..restarts.min(BEHIND_RESTARTS as u64) {
-                            if music.restart_times.len() == BEHIND_RESTARTS {
-                                music.restart_times.pop_front();
-                            }
-                            music.restart_times.push_back(now);
-                        }
+            } else {
+                music.window = None;
+                music.playing_tick(
+                    now,
+                    lead,
+                    reading.hole,
+                    restarts,
+                    own_fault,
+                    slot.need.is_some() && delay_ready,
+                );
+                // Muted, it still follows: what it lacks says what it needs at the stop.
+                // Only a dip that lasts: one bad reading would raise D for the whole track.
+                if music.phase == MusicPhase::Behind {
+                    // Short of room, its ring runs dry at every tick: holes are what it
+                    // measures, so only the tap's own drops are left out.
+                    if let Some(lead) = lead.filter(|_| own_fault) {
+                        music.dips.push_back((now, lead));
                     }
-                    while music
-                        .restart_times
+                    let lasting = music
+                        .dips
                         .front()
-                        .is_some_and(|at| now >= *at + RESTART_WINDOW)
+                        .is_some_and(|(at, _)| now >= *at + BEHIND_AFTER);
+                    while music
+                        .dips
+                        .get(1)
+                        .is_some_and(|(at, _)| now >= *at + BEHIND_AFTER)
                     {
-                        music.restart_times.pop_front();
+                        music.dips.pop_front();
                     }
-                    let hole = own_fault && reading.hole && restarts > 0;
-                    match lead {
-                        Some(lead) if lead < BEHIND_LEAD.as_nanos() as f64 => {
-                            music.low_since.get_or_insert(now);
-                        }
-                        Some(_) => music.low_since = None,
-                        None => {}
+                    if lasting {
+                        let best = music
+                            .dips
+                            .iter()
+                            .map(|(_, lead)| *lead)
+                            .fold(f64::MIN, f64::max);
+                        let wanted = applied - best;
+                        measured = Some(
+                            slot.need
+                                .as_ref()
+                                .map_or(wanted, |kept| kept.nanos.max(wanted)),
+                        );
                     }
-                    music.phase = match music.phase {
-                        MusicPhase::Ready if slot.need.is_some() => MusicPhase::In,
-                        MusicPhase::Ready => MusicPhase::Joining {
-                            since: now,
-                            good_since: None,
-                        },
-                        MusicPhase::In
-                            if hole
-                                || music.restart_times.len() >= BEHIND_RESTARTS
-                                || music.low_since.is_some_and(|at| now >= at + BEHIND_AFTER) =>
-                        {
-                            MusicPhase::Behind
-                        }
-                        MusicPhase::Joining { since, good_since } => {
-                            let good_since = match lead {
-                                Some(lead) if lead >= JOIN_LEAD.as_nanos() as f64 => {
-                                    Some(good_since.unwrap_or(now))
-                                }
-                                Some(_) => None,
-                                None => good_since,
-                            };
-                            if good_since.is_some_and(|at| now >= at + JOIN_AFTER) {
-                                MusicPhase::In
-                            } else if now >= since + JOIN_GIVE_UP {
-                                MusicPhase::Behind
-                            } else {
-                                MusicPhase::Joining { since, good_since }
-                            }
-                        }
-                        phase => phase,
-                    };
-                    // Muted, it still follows: what it lacks says what it needs at the stop.
-                    if music.phase == MusicPhase::Behind {
-                        if let Some(lead) = lead {
-                            let wanted = applied - lead;
-                            measured = Some(
-                                slot.need
-                                    .as_ref()
-                                    .map_or(wanted, |kept| kept.nanos.max(wanted)),
-                            );
-                        }
-                    }
+                } else {
+                    music.dips.clear();
                 }
             }
             if let Some(nanos) = measured {
@@ -3061,13 +3183,13 @@ impl Control {
             }
         }
         let on_device = matches!(self.output, Some(Output::Device(_)));
-        if let Some(lower) = quiet.filter(|_| on_device && !self.manual_delay) {
+        if quiet && on_device && !self.manual_delay {
             // A new slot 1 device has no block yet, so the margin would come out short.
-            self.plan_delay(lower && slot_1.is_some());
+            self.plan_delay(slot_1.is_some());
         }
         for slot in &mut self.ltc_slots {
             if let Some(out) = &mut slot.out {
-                tell_music(out);
+                tell_music(out, now);
             }
         }
     }
@@ -3100,6 +3222,7 @@ impl Control {
                 } else {
                     MusicPhase::Ready
                 };
+                music.planned = !behind && slot.need.is_some();
             }
         }
     }
@@ -3112,6 +3235,7 @@ impl Control {
                 device: slot.out.as_ref().map(|out| out.opened.info.clone()),
                 last_channels: slot.last_channels,
                 behind: slot.behind(),
+                joining: slot.joining(),
             })
             .collect()
     }
@@ -3293,7 +3417,8 @@ impl Control {
         matches!(&self.output, Some(Output::Device(device)) if device.health.lost().is_some())
     }
 
-    /// Three of the device's callbacks, and at least `HALT_STALL`.
+    /// Three of the device's callbacks, and at least `HALT_STALL`: one or two late callbacks
+    /// are scheduling jitter, and a stall past the latency only delays a close by that much.
     fn stall_after(&self) -> Duration {
         let block = match &self.output {
             Some(Output::Device(device)) => device.health.latency().map_or(0, |(_, frames)| frames),
@@ -5879,6 +6004,130 @@ mod tests {
                 "{tick_ms} ms ticks: {reports} reports, expected {expected}"
             );
         }
+    }
+
+    /// Ticks of 10 ms while playing, each with this least lead in ms, no hole, no restart.
+    fn ticks(link: &mut MusicLink, from: Instant, leads: &[f64]) -> Option<Duration> {
+        for (n, lead) in leads.iter().enumerate() {
+            let now = from + Duration::from_millis(10 * n as u64);
+            link.playing_tick(now, Some(lead * 1e6), false, 0, true, true);
+            if link.phase == MusicPhase::Behind {
+                return Some(now - from);
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn restarts_while_joining_do_not_count_once_in() {
+        let from = Instant::now();
+        let joining = MusicPhase::Joining {
+            since: from,
+            good_since: None,
+        };
+        let mut link = MusicLink::new(Arc::default(), Arc::default(), joining);
+        let at = |ms: u64| from + Duration::from_millis(ms);
+        let mut ms = 0;
+        while link.phase != MusicPhase::In {
+            let restarts = u64::from(ms == 900 || ms == 950);
+            link.playing_tick(at(ms), Some(10e6), false, restarts, true, true);
+            ms += 10;
+        }
+        assert!(ms < 1100, "joined after {ms} ms");
+        link.playing_tick(at(ms), Some(10e6), false, 1, true, true);
+        assert_eq!(link.phase, MusicPhase::In);
+    }
+
+    #[test]
+    fn a_ready_slot_goes_in_only_with_its_delay_planned_and_applied() {
+        let now = Instant::now();
+        let tick = |planned, delay_ready| {
+            let mut link = MusicLink::new(Arc::default(), Arc::default(), MusicPhase::Ready);
+            link.planned = planned;
+            link.playing_tick(now, Some(10e6), false, 0, true, delay_ready);
+            link.phase
+        };
+        assert_eq!(tick(true, true), MusicPhase::In);
+        let joining = MusicPhase::Joining {
+            since: now,
+            good_since: None,
+        };
+        assert_eq!(
+            tick(false, true),
+            joining,
+            "need found after the last quiet tick"
+        );
+        assert_eq!(tick(true, false), joining, "delay not applied yet");
+    }
+
+    #[test]
+    fn a_delay_change_and_a_new_slot_1_device_in_one_tick_count_the_delay_once() {
+        let ms = |ms: f64| ms * 1e6;
+        let mut need = Some(KeptNeed {
+            nanos: ms(50.0),
+            music: Some("a".into()),
+            latency_1: 10_000_000,
+            delay_ms: 0,
+        });
+        // 20 ms later on its own, it has 20 ms more to spare: 30 ms, under the 40 reported.
+        keep_need(
+            &mut need,
+            Some((ms(40.0), 10_000_000)),
+            &Some("b".into()),
+            20,
+        );
+        let kept = need.unwrap();
+        assert!(
+            (kept.nanos - ms(40.0)).abs() < 1.0,
+            "{} ms",
+            kept.nanos / 1e6
+        );
+        assert_eq!(kept.delay_ms, 20);
+    }
+
+    #[test]
+    fn music_is_detached_only_once_its_fade_out_was_sent_and_heard() {
+        let from = Instant::now();
+        let mut link = MusicLink::new(Arc::default(), Arc::default(), MusicPhase::In);
+        link.off_at = Some(from);
+        let late = from + MUSIC_DETACH * 4;
+        assert!(!link.detach_due(late), "the fade-out was never sent");
+        link.muted(late);
+        assert!(!link.detach_due(late + MUSIC_DETACH / 2));
+        assert!(link.detach_due(late + MUSIC_DETACH));
+    }
+
+    #[test]
+    fn a_joining_link_starts_muted() {
+        let joining = MusicPhase::Joining {
+            since: Instant::now(),
+            good_since: None,
+        };
+        for (phase, on) in [
+            (MusicPhase::Ready, true),
+            (MusicPhase::In, true),
+            (joining, false),
+        ] {
+            assert_eq!(MusicLink::new(Arc::default(), Arc::default(), phase).on, on);
+        }
+    }
+
+    #[test]
+    fn a_lead_under_3_ms_for_500_ms_puts_a_slot_behind() {
+        let link = || MusicLink::new(Arc::default(), Arc::default(), MusicPhase::In);
+        let from = Instant::now();
+        let behind = ticks(&mut link(), from, &[2.0; 80]);
+        assert_eq!(behind, Some(Duration::from_millis(500)));
+        // One reading with room starts the 500 ms again.
+        let mut leads = [2.0; 100];
+        leads[30] = 4.0;
+        let behind = ticks(&mut link(), from, &leads);
+        assert_eq!(behind, Some(Duration::from_millis(810)));
+        assert_eq!(ticks(&mut link(), from, &[3.0; 100]), None);
+        // A dip of 150 ms, then room again.
+        let mut dip = [4.0; 100];
+        dip[10..25].fill(2.0);
+        assert_eq!(ticks(&mut link(), from, &dip), None);
     }
 
     #[test]

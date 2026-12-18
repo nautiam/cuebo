@@ -483,6 +483,7 @@ pub struct LtcSlotPayload {
     pub device: Option<DevicePayload>,
     pub last_channels: Option<u16>,
     pub behind: bool,
+    pub joining: bool,
 }
 
 const LTC_SLOTS: usize = 2;
@@ -700,6 +701,7 @@ fn ltc_slot_payload(slot: &LtcSlotStatus) -> LtcSlotPayload {
         device: slot.device.as_ref().map(device_payload),
         last_channels: slot.last_channels,
         behind: slot.behind,
+        joining: slot.joining,
     }
 }
 
@@ -3138,6 +3140,16 @@ mod tests {
         assert_eq!(value["ltcSlots"][0]["state"], json!("running"));
         assert_eq!(value["ltcSlots"][0]["behind"], json!(true));
         assert_eq!(value["ltcSlots"][1]["behind"], json!(false));
+        let waiting = EngineStatus {
+            ltc_slots: vec![LtcSlotStatus {
+                joining: true,
+                ..LtcSlotStatus::default()
+            }],
+            ..stopped_status().clone()
+        };
+        let value = serde_json::to_value(status_payload(&waiting)).unwrap();
+        assert_eq!(value["ltcSlots"][0]["joining"], json!(true));
+        assert_eq!(value["ltcSlots"][1]["joining"], json!(false));
     }
 
     #[test]
@@ -3153,6 +3165,7 @@ mod tests {
                 device: Some(device),
                 last_channels: Some(4),
                 behind: false,
+                joining: false,
             }],
             ..stopped_status().clone()
         };
@@ -3164,9 +3177,16 @@ mod tests {
                     "state": "running",
                     "device": { "name": "Desk", "channels": 4, "sampleRate": 48_000 },
                     "lastChannels": 4,
-                    "behind": false
+                    "behind": false,
+                    "joining": false
                 },
-                { "state": "off", "device": null, "lastChannels": null, "behind": false }
+                {
+                    "state": "off",
+                    "device": null,
+                    "lastChannels": null,
+                    "behind": false,
+                    "joining": false
+                }
             ])
         );
         for (state, name) in [

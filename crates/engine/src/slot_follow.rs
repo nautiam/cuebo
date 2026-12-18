@@ -26,6 +26,8 @@ const CLOCK_JUMP_NANOS: f64 = 5e6;
 /// for seconds would be heard. Settled, the error is a sample or two; while pulling in, tens.
 const JUMP_SECONDS: f64 = 0.005;
 const FADE_SECONDS: f64 = 0.005;
+/// Music turned off or gone behind: shorter is heard as a cut on a PA.
+pub(crate) const MUSIC_FADE_SECONDS: f64 = 0.02;
 /// Real clocks are a few hundred ppm off: what the loop may ask, inside what Async allows.
 const MAX_RATE_ERROR: f64 = 0.015;
 const MAX_RELATIVE_RATIO: f64 = 1.02;
@@ -251,6 +253,10 @@ pub struct Follower {
     line: u64,
     /// Slot 1's sample after the newest in the ring.
     newest: Option<i64>,
+    /// When, on this device's clock, `newest` last moved, and how long slot 1's last mark was.
+    fed_at: u64,
+    mark_nanos: f64,
+    heard_now: u64,
     lead: Option<f64>,
     restarts: u64,
     /// Set by `set_delay` or a new line: the jump it makes is no restart.
@@ -274,6 +280,7 @@ pub struct Follower {
     delay_nanos: f64,
     jump_frames: f64,
     fade_step: f32,
+    music_step: f32,
     gain: f32,
     lock: Option<Lock>,
     /// The ratio learned and how narrow the loop got, kept for a start after a hole or a jump:
@@ -324,6 +331,9 @@ pub fn follow(config: FollowConfig) -> (FollowTap, Follower) {
         mark_room,
         line: 0,
         newest: None,
+        fed_at: 0,
+        mark_nanos: 0.0,
+        heard_now: 0,
         lead: None,
         restarts: 0,
         deliberate: false,
@@ -343,6 +353,7 @@ pub fn follow(config: FollowConfig) -> (FollowTap, Follower) {
         delay_nanos: config.delay_nanos as f64,
         jump_frames: JUMP_SECONDS * f64::from(source_rate),
         fade_step: (1.0 / fade) as f32,
+        music_step: (1.0 / (MUSIC_FADE_SECONDS * f64::from(own_rate)).max(1.0)) as f32,
         gain: 0.0,
         lock: None,
         learned: None,
@@ -381,6 +392,7 @@ impl Follower {
         let frames = left.len().min(right.len());
         left.fill(0.0);
         right.fill(0.0);
+        self.heard_now = heard_at;
         let (source_broke, new_line) = self.take_marks();
         let own_broke = self.own.update(first, heard_at);
         // Kept over a callback that plays nothing, so the next jump is not counted as its own.
@@ -439,10 +451,10 @@ impl Follower {
         }
         let target = if self.music_on { 1.0 } else { 0.0 };
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-            self.music_gain = if (target - self.music_gain).abs() <= self.fade_step {
+            self.music_gain = if (target - self.music_gain).abs() <= self.music_step {
                 target
             } else {
-                self.music_gain + self.fade_step.copysign(target - self.music_gain)
+                self.music_gain + self.music_step.copysign(target - self.music_gain)
             };
             *l *= self.music_gain;
             *r *= self.music_gain;
@@ -514,6 +526,11 @@ impl Follower {
         self.lock.map(|lock| 1.0 / lock.rate)
     }
 
+    /// Nothing came from slot 1 for longer than one of its marks: a dry ring is its doing.
+    fn slot_1_stalled(&self) -> bool {
+        self.heard_now.saturating_sub(self.fed_at) as f64 > self.mark_nanos + CLOCK_JUMP_NANOS
+    }
+
     /// Whether slot 1's clock broke, and whether a new line began.
     fn take_marks(&mut self) -> (bool, bool) {
         let (mut broke, mut new_line) = (false, false);
@@ -526,6 +543,10 @@ impl Follower {
             }
             broke |= self.source.update(mark.first, mark.heard_at);
             let end = mark.first + mark.frames as i64;
+            if self.newest.is_none_or(|newest| end > newest) {
+                self.fed_at = self.heard_now;
+                self.mark_nanos = mark.frames as f64 * 1e9 / (self.own_rate * self.nominal);
+            }
             self.newest = Some(self.newest.map_or(end, |newest| newest.max(end)));
             match self.runs.back_mut() {
                 Some(run) if run.first + run.frames as i64 == mark.first => {
@@ -674,7 +695,7 @@ impl Follower {
         // The ring ran dry or reached a hole: the output made of what it had fades out, and
         // the follower starts again where it should be once there is more.
         let valid = if short {
-            if !lock.fading_out {
+            if !lock.fading_out && !self.slot_1_stalled() {
                 self.restarts += 1;
             }
             lock.fading_out = true;
@@ -1002,6 +1023,60 @@ mod tests {
     }
 
     #[test]
+    fn a_slot_1_stall_past_the_lead_is_not_a_restart_of_the_follower() {
+        // Slot 1's callbacks stop for 40 ms, more than the 18 ms lead, then come all at once
+        // and are heard that much later: the ring runs dry through no fault of the follower.
+        for jump in [40e6, 0.0] {
+            let (mut tap, mut follower) = follow(config(RATE, 1 << 16));
+            let block = vec![0.25f32; 256];
+            let (mut left, mut right) = (vec![0.0; 256], vec![0.0; 256]);
+            let mut late = Vec::new();
+            let mut ran_dry = false;
+            drive(
+                14.0,
+                (RATE, 256, 0.0),
+                (RATE, 256),
+                |first, at| {
+                    if (10e9..10.04e9).contains(&at) {
+                        late.push((first, at));
+                        return;
+                    }
+                    let by = if at >= 10e9 { jump } else { 0.0 };
+                    for (first, at) in late.drain(..).chain([(first, at)]) {
+                        tap.write(&block, &block, first, (at + 30e6 + by) as u64, 0);
+                    }
+                },
+                |first, at| {
+                    follower.render(&mut left, &mut right, first, (at + 12e6) as u64);
+                    ran_dry |= follower.lead_frames().is_some_and(|lead| lead < 0.0);
+                },
+            );
+            assert!(ran_dry, "{jump}: the stall never ran the ring dry");
+            assert_eq!(follower.restarts(), 0, "{jump}");
+        }
+    }
+
+    #[test]
+    fn a_follower_heard_later_and_later_runs_its_ring_dry_by_itself() {
+        // Its latency creeps up 1 % of the time, as Bluetooth can, too slowly to break its
+        // clock; slot 1 feeds it on time.
+        let (mut tap, mut follower) = follow(config(RATE, 1 << 16));
+        let block = vec![0.25f32; 256];
+        let (mut left, mut right) = (vec![0.0; 256], vec![0.0; 256]);
+        drive(
+            5.0,
+            (RATE, 256, 0.0),
+            (RATE, 256),
+            |first, at| tap.write(&block, &block, first, (at + 30e6) as u64, 0),
+            |first, at| {
+                let creep = (at - 1e9).max(0.0) * 0.01;
+                follower.render(&mut left, &mut right, first, (at + 12e6 + creep) as u64);
+            },
+        );
+        assert!(follower.restarts() > 0);
+    }
+
+    #[test]
     fn the_lead_grows_by_what_slot_1_renders_early() {
         let lead = |latency: f64| {
             let mut least = f64::MAX;
@@ -1048,6 +1123,44 @@ mod tests {
         );
         assert_eq!(loud_after, 0.0);
         assert!(follower.ratio().is_some());
+    }
+
+    /// Frames from the call to the last one with music, muted after 3 s of play.
+    fn frames_to_silence() -> usize {
+        let (mut tap, mut follower) = follow(config(RATE, 1 << 16));
+        let block = vec![0.25f32; 256];
+        let (mut left, mut right) = (vec![0.0; 256], vec![0.0; 256]);
+        let (mut muted, mut since, mut last_loud) = (false, 0, 0);
+        drive(
+            4.0,
+            (RATE, 256, 0.0),
+            (RATE, 256),
+            |first, at| tap.write(&block, &block, first, (at + 30e6) as u64, 0),
+            |first, at| {
+                if at > 3e9 && !muted {
+                    follower.set_gain(false);
+                    muted = true;
+                }
+                follower.render(&mut left, &mut right, first, (at + 12e6) as u64);
+                for v in &left {
+                    if muted {
+                        since += 1;
+                        if v.abs() > 0.0 {
+                            last_loud = since;
+                        }
+                    }
+                }
+            },
+        );
+        last_loud
+    }
+
+    #[test]
+    fn music_off_fades_out_over_20_ms() {
+        let frames = frames_to_silence();
+        let want = (MUSIC_FADE_SECONDS * f64::from(RATE)) as usize;
+        assert!(want >= 960, "{want} frames");
+        assert!(frames.abs_diff(want) <= 2, "{frames} frames, not {want}");
     }
 
     #[test]

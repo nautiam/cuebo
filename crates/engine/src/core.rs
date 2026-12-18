@@ -481,6 +481,10 @@ impl Core {
         }
     }
 
+    pub fn live_taps(&self) -> usize {
+        self.taps.iter().flatten().count()
+    }
+
     /// The taps commands replaced, to be dropped away from the audio thread.
     pub fn take_released_taps(&mut self) -> impl Iterator<Item = Box<FollowTap>> + '_ {
         self.released_taps.iter_mut().filter_map(Option::take)
