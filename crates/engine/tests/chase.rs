@@ -927,20 +927,13 @@ fn waited_to_run() -> Option<Duration> {
 
 #[test]
 fn artnet_out_follows_the_input() {
-    // Where the system does not report what the sender waited to run, a stall of the sender
-    // alone still does not come back three runs in a row; a fault in what it sends does.
-    let mut off = Vec::new();
-    for _ in 0..3 {
-        match artnet_run() {
-            Ok(()) => return,
-            Err(why) => off.push(why),
-        }
-    }
-    panic!("{off:?}");
+    // Frames wait on what the device has rendered: a late device holds them back, so only that
+    // excuses a late frame.
+    on_time(artnet_run);
 }
 
-fn artnet_run() -> Result<(), String> {
-    let (engine, _) = start();
+fn artnet_run() {
+    let (engine, _, _late) = start_late(Duration::ZERO, silence());
     let sent: Sent = Arc::default();
     engine.set_artnet_with(
         ArtnetConfig {
@@ -959,9 +952,8 @@ fn artnet_run() -> Result<(), String> {
     sleep(Duration::from_millis(1_500));
     drop(engine);
 
-    let frames = packets_since(&sent, from, &sender, 1.0)?;
+    let frames = packets_since(&sent, from, &sender, 1.0).unwrap_or_else(|why| panic!("{why}"));
     assert!(frames.len() > 25, "{} packets", frames.len());
-    Ok(())
 }
 
 /// The frames sent after `from`, each within `off` of the input when it went out.
