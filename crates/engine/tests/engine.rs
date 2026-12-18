@@ -375,6 +375,29 @@ fn a_broken_file_is_reported_and_cannot_play() {
 }
 
 #[test]
+fn a_play_waiting_for_music_that_fails_is_answered_stopped() {
+    let broken: Loader = Arc::new(|_: &Path, _: &[u16], _, _: &AtomicBool| {
+        sleep(Duration::from_millis(150));
+        Err(MediaError::Decode("broken".into()))
+    });
+    let other_rate: Loader = Arc::new(|_: &Path, _: &[u16], rate, _: &AtomicBool| {
+        sleep(Duration::from_millis(150));
+        Ok(fake(rate, 44_100, 1.0))
+    });
+    for (what, loader) in [("broken", broken), ("another rate", other_rate)] {
+        let (engine, _) = start(Some(loader));
+        engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 1.0)));
+        engine.play(2);
+        let state = wait_for(&engine, |state| state.seq == 2);
+        assert_eq!((state.status, state.seq), (Status::Stopped, 2), "{what}");
+        assert!(
+            matches!(engine.status().problem, Some(Problem::Media(_))),
+            "{what}"
+        );
+    }
+}
+
+#[test]
 fn the_end_stops_and_reports_it() {
     let (engine, _) = start(None);
     engine.load(
