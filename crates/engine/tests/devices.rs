@@ -505,7 +505,10 @@ fn a_go_during_a_stall_runs_the_new_cue_from_its_start() {
 /// The same with the cue's music still decoding at the loss: its play is waiting, and counts.
 #[test]
 fn a_go_waiting_for_its_music_during_a_stall_runs_on() {
-    let fake = Arc::new(Fake::default());
+    on_time(a_go_waiting_for_its_music_during_a_stall);
+}
+
+fn a_go_waiting_for_its_music_during_a_stall(fake: &Arc<Fake>) {
     let devices: Arc<dyn Devices> = fake.clone();
     let fast = loader_of(Arc::default(), 10);
     let loader: Loader = Arc::new(

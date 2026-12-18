@@ -1193,8 +1193,10 @@ fn a_chase_reattaches_with_one_seek() {
 
 #[test]
 fn a_chase_reattaches_with_one_seek_on_a_device_that_reports_its_latency() {
-    let (jumped, _) = chase_back(Duration::from_millis(20));
-    assert!(jumped <= 1, "{jumped} seeks after the return");
+    on_time(chasing_fake, |fake| {
+        let (jumped, _) = chase_back_on(fake, Duration::from_millis(20));
+        assert!(jumped <= 1, "{jumped} seeks after the return");
+    });
 }
 
 #[test]
