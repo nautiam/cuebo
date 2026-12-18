@@ -45,12 +45,12 @@ struct Fake {
     stalled: Arc<AtomicBool>,
     /// The rate the next stream opens at; 0 is `RATE`.
     rate: AtomicU32,
-    /// How late its threads woke at worst, in ns: a real device's callback is never late.
+    /// How late its threads or the probe woke at worst, in ns: a real callback is never late.
     worst_late_ns: Arc<AtomicU64>,
 }
 
-/// A fake that woke this late was starved with the engine: what it saw off the clock is the
-/// machine's.
+/// Woken this late, the test's threads were starved along with the engine: a failure then is
+/// the machine's.
 const FAKE_LATE: Duration = Duration::from_millis(5);
 
 fn on_time(test: impl Fn(&Arc<Fake>)) {

@@ -71,7 +71,7 @@ struct Fake {
     reads: AtomicUsize,
     /// Streams open now.
     live: Arc<AtomicUsize>,
-    /// How late its threads woke at worst, in ns: a real device's callback is never late.
+    /// How late its threads or the probe woke at worst, in ns: a real callback is never late.
     worst_late_ns: Arc<AtomicU64>,
 }
 
