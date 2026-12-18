@@ -413,17 +413,25 @@ thread that takes a callback silent for 2 s (`DEVICE_SILENCE`) for a lost device
   it is held (`held_found`) until the transport stops; a chase about to play opens it
   first, through `reopen_chosen`.
 - `StreamInvalidated` on slot 1 (a new system default on Windows, a new sample rate) opens
-  the chosen device again at once, without waiting for the watch, also on System default; it
-  halts the transport as `reopen` does. Invalidated again within `WATCH_EVERY`, it is taken
+  the chosen device again at once, without waiting for the watch, also on System default.
+  Stopped, it halts the transport as `reopen` does; playing, it runs on as below. Invalidated
+  again within `WATCH_EVERY`, it is taken
   as lost instead, so it is opened at most about once a second. Slots 2 and 3 do the same in
   `ltc_tick`, and `open_ltc` opens by name without listing the devices: "no output device is
   named" makes the slot `Lost`, any other error `Failed`.
-- With plan 22 T2 (not yet in the code), slot 1 lost while playing will not stop the
-  transport: the position is taken from the time map at that moment, already carried on by
-  the smoother over the system clock, and the engine goes on at that position on the silent
-  clock, playing. When the device is back, its stream is opened first, the position of the
-  silent clock is read just after, and the track is installed there with Play and a fade-in
-  of 5 ms, so that the time it took to open does not shift it. <!-- KH22 -->
+- Slot 1 lost while playing or chasing does not stop the transport. `run_on_silent` builds
+  the silent clock with the delay D already applied, seeks it to where the old path is heard
+  at that moment (its smoother, clamped in the A–B loop), and sends `RunOn`. A Play, Load or
+  Seek sent while the device stood still is run from where it asked, not from the old path.
+  The LTC slots on other devices are not opened again: each gets `LtcCommand::Clock` with the
+  new map, then a new feed; the music slots get a new follower and join again. When the
+  device is back, it is attached in two phases. Its stream is opened into `attaching` while
+  the old clock still drives every output; at the first tick it reports a latency, it is
+  installed at the place the old clock reaches when its first block is heard (from the new
+  core's timestamps), with Play, and the music comes in by `Attach` with the 5 ms ramp.
+  Until the new core has applied that Seek and Play, `playing()` and `quiet()` keep the
+  state it is meant to have, so no D is planned and no second Play goes out. A device chosen
+  by hand while playing still halts.
 - The settings are never written because of a lost device: the chosen name and its routing
   stay, and the routing is sent again when the name matches. The shell writes one line to
   its log (`log::line`: standard error and `cuebo.log`) for each change of state of slot 1 or of an LTC slot, from the pure
