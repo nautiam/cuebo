@@ -296,8 +296,8 @@ const GAIN: f64 = 0.03;
 const RATE_GAIN: f64 = GAIN * GAIN / (2.0 - GAIN);
 /// Real devices are off by a few hundred ppm; anything past this is a glitch, not a clock.
 const MAX_RATE_ERROR: f64 = 0.01;
-/// Off the line by this, and by two of the anchor's buffers (far past callbacks coming in
-/// bursts), sound was dropped and is heard from then on.
+/// Off the line by this, and by twice the gap since the last anchor (up to five times this, as
+/// callbacks come in bursts), sound was dropped and is heard from then on.
 const JUMP_NANOS: f64 = 20e6;
 
 /// A steady line through the anchors: the device's sample clock against the system clock.
@@ -341,7 +341,8 @@ impl Smoother {
         let predicted = self.base_nanos + moved as f64 * self.nanos_per_sample;
         let error = at - predicted;
         self.base_position = anchor.position;
-        if error.abs() > (2.0 * moved as f64 * self.nanos_per_sample).max(JUMP_NANOS) {
+        let jump = (2.0 * moved as f64 * self.nanos_per_sample).clamp(JUMP_NANOS, 5.0 * JUMP_NANOS);
+        if error.abs() > jump {
             self.base_nanos = at;
             return;
         }
@@ -545,7 +546,8 @@ mod tests {
     #[test]
     fn smoother_rides_out_large_buffers_coming_in_bursts() {
         let mut smoother = Smoother::new(48_000);
-        // 1024-frame buffers three at once, each burst when its last is due: 21 ms off the line.
+        // 1024-frame buffers three at once, when the last is due: the line runs a buffer late, and
+        // each one is a buffer off it.
         let period = 1024 * 1_000_000_000 / 48_000;
         for k in 0..400u64 {
             smoother.update(anchor(1024 * k as i64, period * (k - k % 3 + 2), 1));
