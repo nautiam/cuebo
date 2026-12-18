@@ -117,6 +117,17 @@ below is done in the code; none of it has been tried on real hardware yet.
   the track dialog and in Media Line-Up (project file version 8). Done in the code; not yet
   tried on real hardware.
 
+## After the first release
+
+Left for after 0.1.0:
+
+- **Opening a `.cuebo` file with a double click.** The installers would declare the file
+  type (on Linux with a MIME type of its own). Cuebo would then open the file it is given:
+  through the system's open event on macOS and from the command line on Windows and Linux,
+  asking first about unsaved changes, as **Open…** does. A second double click while Cuebo
+  runs should open the file in the window already open, not in a second Cuebo. That needs a
+  new crate (`tauri-plugin-single-instance`), so it waits for the project owner's go-ahead.
+
 ## Not planned
 
 Left out on purpose, unless the project owner changes their mind:
