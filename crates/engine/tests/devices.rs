@@ -371,14 +371,18 @@ fn slot_1_lost_while_playing_runs_on() {
 /// The run on starts where the music is heard, not where the core had rendered to.
 #[test]
 fn a_loss_with_a_delay_runs_on_from_what_is_heard() {
-    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
-    let engine = playing_long_after(&fake, &rates, Duration::from_millis(200));
+    on_time(a_loss_with_a_delay);
+}
+
+fn a_loss_with_a_delay(fake: &Arc<Fake>) {
+    let rates = Arc::default();
+    let engine = playing_long_after(fake, &rates, Duration::from_millis(200));
     // Wanted from the next pause on: the run on keeps the delay applied.
     engine.set_output_delay(Duration::from_millis(100));
-    sleep(Duration::from_millis(600));
+    nap(Duration::from_millis(600));
     let (before, at) = (seconds_in(&engine), Instant::now());
-    lose(&engine, &fake);
-    sleep(Duration::from_millis(400));
+    lose(&engine, fake);
+    nap(Duration::from_millis(400));
     let moved = seconds_in(&engine) - before;
     let elapsed = at.elapsed().as_secs_f64();
     // Two reads of `state()` may each lag a 15.6 ms timer tick; a wrong D is 100 ms off.
