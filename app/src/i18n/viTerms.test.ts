@@ -70,7 +70,10 @@ test("Vietnamese text marks the tone the old way", () => {
     .split("\n")
     .map((line) => (line.startsWith("|") ? line.split("|").slice(0, 3).join("|") : line))
     .join("\n");
-  const texts = [...vietnamese(), ["docs/vi/thuat-ngu.md", prose(glossary)]];
+  // The table is read: its third column is gone and the rule is still written out.
+  expect(glossary).toContain("| delete | xóa");
+  expect(glossary).not.toContain("xoá");
+  const texts: [string, string][] = [...vietnamese(), ["docs/vi/thuat-ngu.md", prose(glossary)]];
   expect(
     texts.flatMap(([file, text]) => newStyle(text).map((syllable) => `${file}: ${syllable}`)),
   ).toEqual([]);
@@ -87,6 +90,9 @@ test("the new style is told by the syllable, not by a word list", () => {
   expect(newStyle("xóa, khỏe, tùy, thủy, hòa, Hóa")).toEqual([]);
   expect(newStyle("hoàng, toán, khuyết, chuyển, ngoài, xoáy, khuỷu")).toEqual([]);
   expect(newStyle("quý, Quỳnh, quả, thuở, thuế")).toEqual([]);
+  expect(newStyle("XOÁ, QUÝ, HÒA")).toEqual(["XOÁ"]);
+  expect(newStyle("xoá/hủy (tuỳ).")).toEqual(["xoá", "tuỳ"]);
+  expect(newStyle("ngoái, loay hoay, khuya, ngoẹo")).toEqual([]);
   // Composed or not, it is the same letter.
   expect(newStyle("xo\u0061\u0301")).toEqual(["xoá"]);
 });
