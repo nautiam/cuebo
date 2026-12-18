@@ -100,6 +100,11 @@ position comes from the audio device's own clock; while the engine chases incomi
 timecode its state says `driver: "chase"`. `createMockTransport`, used when there is no
 engine (a plain browser), is a playhead advanced by the page's clock, in silence.
 
+The engine transport loads a track with the shell command `transport_load`, which carries
+the next track and the end action too, as the flat keys `next` and `endAction`. An end
+action of Stop, or either key missing, means no next track. `transport_set_next` is still
+sent when the next track or the end action changes without a new load.
+
 ## The project in memory
 
 `app/src/document/` holds the open project as one immutable value, `ProjectDocument`
@@ -263,7 +268,9 @@ the engine keeps every track in memory.
   done. `TransportState.play_pending` (`playPending` in the shell) says so, the page shows
   it as *starting*, so Pause stays on and cancels it; a Play or Go sent while a track is
   prepared is held the same way. The progress of the next track is reported too, and the bar
-  shows it before the change.
+  shows it before the change. A next track that comes with the load is wanted before the
+  loader thread starts, so the first trim of the loaded track already keeps its cache; the
+  current track is still decoded first.
 - **Background builds**: when the next track's build is left (that track or another is
   loaded), it is kept as the one background build (`keep_background`; a new one cancels the
   old). A load, or a next track, with the same file at the same rate takes it back
