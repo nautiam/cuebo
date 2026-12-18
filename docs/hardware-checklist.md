@@ -262,6 +262,12 @@ where they say so.
   hour with music playing.
   Expected: the music plays within a frame of the sender; the jumps Cuebo makes to catch up
   with the sender are counted, and there is none while the two are within 2 frames.
+- [ ] **Chase on a track whose file is gone.** With LTC in and **Chase** on, select a track
+  whose audio file has been renamed or deleted, and start the sender. Then point the track
+  at the right file again (**Locate File…**).
+  Expected: Art-Net (or MTC) out still follows the LTC in, and the lights or the desk's
+  screen follow it; Cuebo reports the file problem and no stutter or click is heard. Once
+  the right file is chosen, the music plays at the right place within about a second.
 - [ ] **Unplug the cable while it runs.** In Chase, pull the LTC cable (or the network cable,
   or the MIDI cable) for about a second, and put it back. Then pull it for ten seconds.
   Expected: after the short break the music goes on with no stop and no jump; the group says
