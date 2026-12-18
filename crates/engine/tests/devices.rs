@@ -1146,16 +1146,160 @@ fn a_stream_invalidated_for_a_new_rate(fake: &Arc<Fake>) {
     assert_eq!(*rates.lock().unwrap(), [RATE, 48_000, 96_000]);
 }
 
+/// Plain play stands about 21 ms between two reports here; a run on not yet heard stood 40-55.
+const STANDS: Duration = Duration::from_millis(35);
+
 #[test]
-#[ignore = "a stream invalidated while playing stands 39-52 ms before the new core is heard; waiting for the fix"]
 fn stream_invalidated_while_playing_never_stands() {
+    for delay in [0, 100] {
+        let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
+        let engine = playing_long_after(&fake, &rates, Duration::from_millis(delay));
+        sleep(Duration::from_millis(500));
+        invalidate(&fake);
+        let longest = plays_on_standing(&engine, Duration::from_millis(2_000));
+        assert!(longest < STANDS, "D {delay} ms: stood {longest:?}");
+    }
+}
+
+#[test]
+fn lost_while_playing_never_stands() {
+    for delay in [0, 100] {
+        let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
+        let engine = playing_long_after(&fake, &rates, Duration::from_millis(delay));
+        sleep(Duration::from_millis(500));
+        lose(&engine, &fake);
+        let longest = plays_on_standing(&engine, Duration::from_millis(1_500));
+        assert!(longest < STANDS, "D {delay} ms: stood {longest:?}");
+    }
+}
+
+/// Every position told for `long`, read about every 2 ms.
+fn told(engine: &Engine, long: Duration) -> Vec<(Instant, i64)> {
+    let from = Instant::now();
+    let mut seen = Vec::new();
+    while from.elapsed() < long {
+        seen.push((Instant::now(), engine.state().position_samples));
+        sleep(Duration::from_millis(2));
+    }
+    seen
+}
+
+/// The longest a position stood, and whether it ever went back.
+fn stood(seen: &[(Instant, i64)]) -> (Duration, bool) {
+    let mut longest = Duration::ZERO;
+    let mut since = seen[0];
+    for pair in seen.windows(2) {
+        let (at, position) = pair[1];
+        // A look this late is the test thread's own: what it missed is not a stand.
+        if at - pair[0].0 > Duration::from_millis(20) {
+            since.0 = at;
+        }
+        if position != since.1 {
+            longest = longest.max(at - since.0);
+            since = (at, position);
+        }
+    }
+    let back = seen.windows(2).any(|pair| pair[1].1 < pair[0].1);
+    (longest, back)
+}
+
+/// The run on, not heard yet, is told from the line heard: never from before where it is sent.
+#[test]
+fn a_seek_just_after_a_loss_tells_nothing_short_of_it() {
     let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
-    let engine = playing_long(&fake, &rates);
+    let engine = playing_long_after(&fake, &rates, Duration::from_millis(100));
     sleep(Duration::from_millis(500));
-    invalidate(&fake);
-    let longest = plays_on_standing(&engine, Duration::from_millis(2_000));
-    // Plain play stands about 21 ms here, this 39-52 ms; the fix sets the threshold again.
-    assert!(longest < Duration::from_millis(35), "stood {longest:?}");
+    lose(&engine, &fake);
+    let before = engine.state().position_samples;
+    let to = before + 96_000;
+    engine.seek(3, to);
+    let seen = told(&engine, Duration::from_millis(800));
+    // Up to the seek heard, the old line, at most its lead and a margin on.
+    let short = seen
+        .iter()
+        .find(|&&(_, at)| at > before + 24_000 && at < to);
+    assert_eq!(short, None, "told short of {to}, from {before}");
+    assert!(seen.last().unwrap().1 >= to, "never got to {to}");
+}
+
+/// Lost near B: the run on is first heard round the loop, and is told running up to it.
+#[test]
+fn a_loop_round_just_after_a_loss_is_told_inside_it() {
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
+    let engine = playing_long_after(&fake, &rates, Duration::from_millis(100));
+    let (a, b) = (48_000, 96_000);
+    engine.set_loop(Some(LoopRange {
+        track_id: "a".into(),
+        start_sample: a as u64,
+        end_sample: b as u64,
+    }));
+    wait_for(&engine, |state| state.loop_range.is_some());
+    engine.seek(3, 80_000);
+    let moving = wait_for(&engine, |state| state.position_samples > 80_000);
+    // Lost 50 ms before B: the run on is heard D and 50 ms later, round the loop.
+    let to_go = (b - 2_400 - moving.position_samples) as f64 / 48_000.0;
+    sleep(Duration::from_secs_f64(to_go.max(0.0)));
+    lose(&engine, &fake);
+    let seen = told(&engine, Duration::from_millis(500));
+    let outside = seen.iter().find(|&&(_, at)| !(a..b).contains(&at));
+    assert_eq!(outside, None, "left the loop");
+    let (longest, round) = stood(&seen);
+    assert!(round, "never went round");
+    assert!(longest < STANDS, "stood {longest:?}");
+}
+
+/// What a core that runs plays: on up to where the Pause is heard, then still there.
+#[test]
+fn a_pause_just_after_a_loss_runs_up_to_where_it_is_heard() {
+    for delay in [0, 100] {
+        let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
+        let engine = playing_long_after(&fake, &rates, Duration::from_millis(delay));
+        sleep(Duration::from_millis(500));
+        lose(&engine, &fake);
+        let heard = engine.state().position_samples;
+        engine.pause(3);
+        let seen = told(&engine, Duration::from_millis(600));
+        let last = seen.last().unwrap().1;
+        let past = seen.iter().find(|&&(_, at)| at > last);
+        assert_eq!(past, None, "D {delay} ms: past where it stood, {last}");
+        let stands = seen.iter().position(|&(_, at)| at == last).unwrap();
+        let (longest, back) = stood(&seen[..=stands]);
+        assert!(!back, "D {delay} ms: went back");
+        assert!(
+            longest < STANDS,
+            "D {delay} ms: stood {longest:?} before the pause"
+        );
+        // A Pause sent now is heard D and the silent clock's 50 ms lead on; `heard` may be a
+        // report old, and the Pause is taken a little after it is sent.
+        let ran = (last - heard) as f64 / 48.0;
+        let lead = delay as f64 + 50.0;
+        assert!(
+            ran > lead - 10.0 && ran < lead + 60.0,
+            "D {delay} ms: ran {ran:.0} ms on"
+        );
+    }
+}
+
+/// A Pause and a Play inside the lead never go back.
+// Known gap: a Play on the silent clock first tries the chosen device, and that waits for the
+// Pause to drain, about 75 ms here; the playhead stands that much longer, but never goes back.
+#[test]
+fn a_pause_and_a_play_just_after_a_loss_never_go_back() {
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
+    let engine = playing_long_after(&fake, &rates, Duration::from_millis(100));
+    sleep(Duration::from_millis(500));
+    lose(&engine, &fake);
+    engine.pause(3);
+    sleep(Duration::from_millis(30));
+    engine.play(4);
+    let seen = told(&engine, Duration::from_millis(700));
+    let (_, back) = stood(&seen);
+    assert!(!back, "went back");
+    let (end, last) = (seen.last().unwrap().0, seen.last().unwrap().1);
+    let tail = seen
+        .iter()
+        .find(|&&(at, _)| at > end - Duration::from_millis(150));
+    assert!(tail.unwrap().1 < last, "not playing again");
 }
 
 fn invalidate(fake: &Fake) {
