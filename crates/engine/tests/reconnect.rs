@@ -311,6 +311,13 @@ fn wait_until(what: &str, done: impl Fn() -> bool) {
     }
 }
 
+// A stream silent for 2 s is taken as lost, and a loaded machine can starve the fake's thread
+// that long: what only an invalidation can open again is invalidated right after a callback.
+fn just_called_back(health: &Health) {
+    let from = health.callbacks();
+    wait_until("a callback", || health.callbacks() > from);
+}
+
 fn device(engine: &Engine) -> Option<String> {
     engine.status().device.map(|open| open.name)
 }
@@ -514,12 +521,13 @@ fn stream_invalidated_opens_again_without_waiting() {
     let fake = Fake::new(&[("A", None, true)]);
     let engine = start(&fake);
     engine.set_device(Some("A"));
+    let old = fake.health("A", None);
+    just_called_back(&old);
     // Not listed: only the invalidation, not the watch, can open it again.
     let plug = fake.plug("A", None);
     plug.listed.store(false, Ordering::SeqCst);
     plug.opens_unlisted.store(true, Ordering::SeqCst);
     let opens = fake.opens();
-    let old = fake.health("A", None);
     old.invalidate("the sample rate changed".into());
     wait_until("opened again", || fake.opens() > opens);
     wait_until("a new stream", || {
@@ -539,12 +547,13 @@ fn stream_invalidated_on_an_ltc_slot_opens_it_again() {
     wait_until("slot 2", || {
         engine.status().ltc_slots[0].state == LtcSlotState::Running
     });
+    let old = fake.health("B", None);
+    just_called_back(&old);
     let plug = fake.plug("B", None);
     plug.listed.store(false, Ordering::SeqCst);
     plug.opens_unlisted.store(true, Ordering::SeqCst);
     // Counted from here: an install of the music device opens every slot again too.
     let opens = fake.opens_of("B");
-    let old = fake.health("B", None);
     old.invalidate("the sample rate changed".into());
     wait_until("slot 2 opened again", || fake.opens_of("B") > opens);
     wait_until("a new stream", || {
