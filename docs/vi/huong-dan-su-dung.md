@@ -984,7 +984,9 @@ Hãy đóng chương trình kia, hoặc nghe từ máy khác. Muốn thử mở 
   có gì phát hay gửi ra vì timecode vào. Dùng để xem máy kia đang ở đâu và cue kế là cue nào.
 - **Chase (chạy theo):** Cuebo tự phát, nhảy và tạm dừng cho khớp timecode vào, và nhạc ra
   loa. Timecode vào trừ offset của track là vị trí trong track. Trước đầu track, Cuebo đứng
-  chờ ở đầu, im lặng; sau cuối track thì đứng chờ ở cuối.
+  chờ ở đầu, im lặng; sau cuối track thì đứng chờ ở cuối. Lần phát đầu trên một thiết bị âm
+  thanh vừa mở có thể chậm tới 200 ms, trong lúc Cuebo đợi thiết bị cho biết độ trễ của nó;
+  vị trí vẫn theo timecode vào.
 
 Lúc đầu là **Follow**. Chọn nguồn không bao giờ tự phát nhạc; bạn tự chuyển sang
 **Chase**.
