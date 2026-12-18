@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  incompatibility,
+  normalizeExpression,
+  normalizeText,
+  render,
+} from "./third-party-notices.mjs";
+
+const pkg = (name, version, licence, texts, kind = "crate") => ({
+  name,
+  version,
+  kind,
+  licence,
+  url: `https://example.org/${name}`,
+  texts,
+});
+
+test("the ways packages write one licence choice come to one expression", () => {
+  assert.equal(normalizeExpression("MIT/Apache-2.0"), "Apache-2.0 OR MIT");
+  assert.equal(normalizeExpression("Apache-2.0 / MIT"), "Apache-2.0 OR MIT");
+  assert.equal(normalizeExpression("MIT OR Apache-2.0"), "Apache-2.0 OR MIT");
+  assert.equal(
+    normalizeExpression("(MIT OR Apache-2.0) AND Unicode-3.0"),
+    "(MIT OR Apache-2.0) AND Unicode-3.0",
+  );
+  assert.equal(normalizeExpression(null), null);
+});
+
+test("one compatible choice is enough, and every part of an AND must be", () => {
+  assert.equal(incompatibility("Apache-2.0 OR MIT"), null);
+  assert.equal(incompatibility("GPL-2.0-only OR MIT"), null);
+  assert.equal(incompatibility("(MIT OR Apache-2.0) AND Unicode-3.0"), null);
+  assert.equal(incompatibility("Apache-2.0 WITH LLVM-exception OR MIT"), null);
+  assert.match(incompatibility("GPL-2.0-only"), /GPL-2\.0-only/);
+  assert.match(incompatibility("MIT AND AGPL-3.0-only"), /AGPL-3\.0-only/);
+  assert.match(incompatibility("SSPL-1.0"), /SSPL-1\.0/);
+  assert.match(incompatibility("Apache-2.0 WITH Commons-Clause"), /Commons-Clause/);
+  assert.match(incompatibility("LicenseRef-Proprietary"), /LicenseRef-Proprietary/);
+  assert.equal(incompatibility(null), "no licence");
+});
+
+test("copies of one text that differ only in line ends and trailing spaces are one text", () => {
+  assert.equal(normalizeText("Line one  \r\nLine two\r\n\r\n"), "Line one\nLine two");
+});
+
+test("packages are grouped by licence and each text is written once per group", () => {
+  const mit = "MIT License\n\nCopyright (c) Someone";
+  const other = "MIT License\n\nCopyright (c) Someone else";
+  const text = render([
+    pkg("zeta", "1.0.0", "MIT", [mit]),
+    pkg("alpha", "2.0.0", "MIT", [`${mit}\r\n`]),
+    pkg("beta", "0.1.0", "MIT", [other], "npm"),
+    pkg("gamma", "3.0.0", "MIT/Apache-2.0", ["Apache text", mit]),
+    pkg("delta", "1.2.0", "Apache-2.0 OR MIT", []),
+  ]);
+  assert.match(text, /Licences:\n {2}Apache-2\.0 OR MIT: 2\n {2}MIT: 3\n/);
+  const [, either, onlyMit] = text.split(/\n=+\nLicence: /);
+  assert.match(either, /^Apache-2\.0 OR MIT\n/);
+  assert.match(
+    either,
+    /Packages:\n {2}delta 1\.2\.0 \(Rust crate\)\n {2}gamma 3\.0\.0 \(Rust crate\)\n/,
+  );
+  assert.match(
+    either,
+    /No licence file in the package[^\n]*\n-+\n {2}delta 1\.2\.0: https:\/\/example\.org\/delta\n/,
+  );
+  assert.match(
+    onlyMit,
+    /Packages:\n {2}alpha 2\.0\.0 \(Rust crate\)\n {2}beta 0\.1\.0 \(npm\)\n {2}zeta 1\.0\.0 \(Rust crate\)\n/,
+  );
+  assert.equal(onlyMit.split("Copyright (c) Someone\n").length - 1, 1, onlyMit);
+  assert.match(onlyMit, /Used by: alpha 2\.0\.0, zeta 1\.0\.0\n/);
+  assert.match(onlyMit, /Used by: beta 0\.1\.0\n-+\n\nMIT License\n\nCopyright \(c\) Someone else/);
+});
+
+test("the same input gives the same file whatever its order", () => {
+  const packages = [
+    pkg("a", "1.0.0", "MIT", ["A"]),
+    pkg("b", "1.0.0", "ISC", ["B"]),
+    pkg("a", "0.9.0", "MIT", ["A"]),
+  ];
+  assert.equal(render(packages), render([...packages].reverse()));
+});
