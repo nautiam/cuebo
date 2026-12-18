@@ -14,7 +14,8 @@ English: [README.md](README.md).
 
 ## Tình trạng
 
-Còn sớm, chưa dùng cho show được. Ứng dụng chưa có bản phát hành; bản thử lấy từ CI.
+Còn sớm, chưa dùng cho show được. Bản phát hành đầu tiên, 0.1.0, là bản pre-release trên trang
+[Releases](https://github.com/nautiam/cuebo/releases); bản thử của `main` lấy từ CI.
 
 | Phần | Tình trạng |
 |---|---|

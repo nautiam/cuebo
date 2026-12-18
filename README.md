@@ -14,7 +14,8 @@ Tiếng Việt: [README.vi.md](README.vi.md).
 
 ## Status
 
-Early, and not ready for a show. The app has no release yet; test builds come from CI.
+Early, and not ready for a show. The first release, 0.1.0, is a pre-release on the
+[Releases](https://github.com/nautiam/cuebo/releases) page; test builds of `main` come from CI.
 
 | Part | State |
 |---|---|

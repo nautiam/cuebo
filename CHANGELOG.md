@@ -1,10 +1,97 @@
 # Changelog
 
 What changed in Cuebo, newest first. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Cuebo has no release yet, so
-everything is under *Unreleased*; test builds come from CI on `main`.
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). What changed while Cuebo was built,
+before its first release, is at the end, under *Before 0.1.0 (development history)*. Test
+builds of `main` come from CI.
 
 ## [Unreleased]
+
+## [0.1.0] - YYYY-MM-DD
+
+The first release of Cuebo. It is early and not yet ready for a show: read *Not yet tried*
+below before you rely on it.
+
+### Added
+
+- **Projects.** New, open and save `.cuebo` project files, a list of recent projects, a
+  prompt before unsaved changes are lost, and an automatic backup every 5 minutes.
+  Templates keep the cue types of a project for the next one.
+- **Tracks.** Add audio files by dropping them on the window (wav, mp3, flac, m4a, aac,
+  ogg), up to 4 hours each. Rename, reorder and colour them, set the frame rate (24, 25,
+  29.97 drop-frame, 30), timecode offset and pre-roll of each, and relink a file that
+  moved. A track longer than 90 minutes is read once into a cache on disk, with a size
+  limit and **Clear cache**.
+- **Waveform and transport.** A waveform with a timecode ruler, zoom down to the samples
+  themselves, an overview strip, the playhead, a timecode clock and a countdown to the next
+  cue. An A–B loop to rehearse a part of a track.
+- **Cues.** Cue types with their own colours and keys; drop cues with the keys 1 to 0 while
+  the music plays; drag, label, number, fade, solo, lock and hide them; cut, copy and paste;
+  select with a box; type a cue's time in the cue list; *Go to Cue*; *Timeline Breakdown*;
+  cue types shown or hidden per track; **Edit All Tracks…**. Follow-on cues go a set time
+  after another cue, or after its fade (the TRIGGER and TRIGDELAY columns).
+- **Import and export.** Cues from and to CSV or TAB files. Markers for Reaper (CSV), cues
+  for ChamSys MagicQ (CSV, for *Import TC Timings*), and an audio file with LTC (24-bit
+  WAV: LTC only, or LTC on the left or the right channel).
+- **Sound.** The music on up to three audio devices: slot 1, and slots 2 and 3, which play
+  LTC and, with **Play music**, the music too, in step with slot 1. Each output channel
+  plays the left, right or mono music, LTC, or nothing. Level meters for every output
+  channel. A device that goes away is opened again by itself when it is plugged back in.
+- **Timecode out.** LTC on any channel of the three slots, MIDI Timecode and Art-Net, all
+  locked to the music; MIDI Timecode and Art-Net each with an offset in frames.
+- **Timecode in.** Receive LTC from an audio input, MIDI Timecode or Art-Net, and follow it
+  or chase it with the music. Read the LTC already recorded in an audio file, to take its
+  frame rate and offset and to leave that channel out of the music.
+- **Running a show.** What a track does at its end (stop, play the next, or go to the next
+  and wait), the next track read ahead so that the change has no gap, and Show Mode, which
+  locks the project against changes during a show.
+- **OSC.** An OSC message from each cue, with a default per cue type and up to five
+  destinations. Transport, A–B loop, volume, Notes Overlay and save commands over OSC, an
+  answer to ping and version, and the state sent back.
+- **Video and more media.** Two more slots per track, **Media 2** and **Media 3**, for a
+  video or an audio file played with the music; a video window for another screen; the
+  Notes Overlay; *Media Line-Up* to line them up by dragging and set the volume of each.
+- **The app.** English and Vietnamese; keyboard shortcuts, with the playback and cue keys
+  changeable; undo and redo; the macOS menu bar; the cue list, the menus and Settings from
+  the keyboard alone; a log file (**Tools > Open Log Folder**) to attach to a problem
+  report.
+- **Installers** for Windows x64 (`.exe`, `.msi`), macOS on Apple silicon and Intel
+  (`.dmg`) and Linux x64 (`.deb`, `.rpm`), with their checksums in `SHA256SUMS.txt`.
+
+### Security
+
+- On Windows, opening a project never makes the computer log in to a network share named
+  inside the project file, unless the project file itself is on that share.
+- The app window loads only its own bundled files, and each window may call only the
+  commands it needs.
+- The video server answers only on 127.0.0.1, only to requests that carry the token made at
+  that start, and only for the files of the open project.
+
+### Not yet tried
+
+Cuebo has not yet been tried on real Windows, Mac or Linux machines, nor with real show
+equipment. The sound on several devices, the timecode out and in, Show Mode, the video and
+the cache of long tracks are done in the code and covered by automated tests, but not yet
+measured on real hardware. The ChamSys MagicQ export was measured on MagicQ 1.9.8.3;
+neither the Reaper export nor OSC has been tried with REAPER, QLab or a console. Try Cuebo
+on your own setup before a show. Report what you find, with `cuebo.log` attached, on the
+project's [Issues](https://github.com/nautiam/cuebo/issues) page.
+
+### Known limits
+
+- The installers are not signed: see the note at the top of the release page.
+- A WAV file larger than 4 GB (RF64) cannot be read yet: use FLAC instead.
+- When the device of slot 1 goes away while playing, playback pauses; press Play once the
+  device is back.
+
+Everything that changed while Cuebo was built, before this release, is listed at the end of
+the [changelog](https://github.com/nautiam/cuebo/blob/main/CHANGELOG.md), under *Before 0.1.0
+(development history)*.
+
+## Before 0.1.0 (development history)
+
+What changed while Cuebo was built, before its first release: new parts, and fixes to parts
+that were never released. It is kept for reference; a new user does not need it.
 
 ### Added
 
@@ -856,4 +943,5 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   address and whose URL holds the token made at that start, and only for the files the open
   project registered. A URL holds no file path.
 
-[Unreleased]: https://github.com/nautiam/cuebo/commits/main
+[Unreleased]: https://github.com/nautiam/cuebo/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/nautiam/cuebo/releases/tag/v0.1.0

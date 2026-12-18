@@ -13,7 +13,7 @@ The full design, with the reasons, is the spec in
 |---|---|
 | 0. Hardware probe | The tool is built. Waiting for runs on real Windows and Mac hardware. |
 | 1A. Programming | Done in the code: projects, tracks, waveform (down to the samples at a deep zoom), cues and cue types, templates, CSV and TAB import and export, backups, settings, both languages, audio playback, timecode out, channel routing, level meters, the A–B loop, cue types per track, tracks up to 4 hours, the macOS menu bar and the new look. The audio has not yet been measured on real Windows and Mac hardware. |
-| 1B. Running a show | Done in the code: what a track does at its end, the next track read ahead, Show Mode. Not yet measured on real Windows and Mac hardware. The first public release comes next. |
+| 1B. Running a show | Done in the code: what a track does at its end, the next track read ahead, Show Mode. Not yet measured on real Windows and Mac hardware. Released in 0.1.0, a pre-release. |
 | 2. Console export | In progress: follow-on cues and the audio file with LTC are done in the code. Reaper markers and the ChamSys MagicQ export are done in the code. The other consoles and XML import are not started. |
 | 3. Two-way sync | In progress: receiving timecode and chasing it, OSC in and out, reading LTC that is already in an audio file and three device slots are done in the code. A device that goes away is opened again by itself when it is plugged back in, done in the code (plan 22, part 1). Music on slots 2 and 3 is done in the code (plan 20). Running on while slot 1 is lost is being built. The rest is not started. |
 | 4. Video | Done in the code (plan 13): the video slots, the video area, the video window, the Notes Overlay and the engine's moment of hearing (`heardAtMs`). Audio in the extra slots, now **Media 2** and **Media 3**, is done in the code too (plan 18). Not yet tried on real hardware. |
@@ -70,10 +70,10 @@ the LTC decodes back without a wrong frame.
 | A *Release* workflow that builds the installers and makes a draft release when a tag is pushed | Done; not yet run on a real tag |
 | A log file (`cuebo.log`, with **Tools > Open Log Folder**) to attach to a problem report | Done in the code; not yet tried on real Windows and Mac machines |
 
-The first public release comes after this. What is left to do by hand before it is in
-[`releasing.md`](releasing.md), under *Before the first public release*: the trademark
-search for the name, the `tc-probe` runs, and trying every installer on a real machine
-with the [hardware checklist](hardware-checklist.md).
+The first public release, 0.1.0, came after this, as a pre-release. Its installers were
+downloaded and opened before it was published; the
+[hardware checklist](hardware-checklist.md) is run on real machines after the release (see
+[`releasing.md`](releasing.md)).
 
 ## Phase 2: export to lighting consoles
 
