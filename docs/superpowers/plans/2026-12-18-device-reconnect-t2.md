@@ -18,7 +18,8 @@
 - Đổi thiết bị bằng tay (`set_device`) và `set_ltc_slots` vẫn dừng như hôm nay.
 
 1. **Bỏ dòng "D tính lại khi khe 1 đổi thiết bị hay về đồng hồ im lặng".** Luật D của KH20 thắng: đang phát, D không đổi.
-   - Đồng hồ im lặng và lõi mới đều dựng với D hiện tại: `Link::new(rate, channels, output_delay_nanos)`.
+   - Đồng hồ im lặng và lõi mới đều dựng với **D đã áp**: `Link::new(rate, channels, applied_delay_nanos)`, không phải `output_delay_nanos`. Lý do: `output_delay_nanos` là D muốn có, và nó có thể đã đổi lúc đang phát (`set_output_delay`).
+   - `delay_sent` giữ D đã áp, để `follow_delay` gửi D muốn có ở lần im kế.
    - Nhu cầu đo chỉnh theo Δlat_1 ở lần im kế.
 2. **Vị trí chạy tiếp tính cả D và độ trễ của thiết bị mới.**
    - Seek tới vị trí đường cũ sẽ có lúc khối đầu của lõi mới được nghe: `t1 = lúc gửi Seek+Play + D + lat_mới + một khối`.
@@ -39,6 +40,8 @@
      - snapshot của lõi mới nói `Stopped`, nhưng `playing()` trả trạng thái định trước (đang phát nếu link cũ đang phát), và `quiet()` trả false;
      - `music_tick` không gọi `plan_delay`, `sync_music` chọn `Joining`;
      - `drive` của chase không vào nhánh `!playing()`, nên không có `chase_play` thứ hai và không `reopen_chosen`.
+     - Trạng thái định trước là trường `Attaching.playing`. Mọi lệnh Pause, Halt, Stop, hay lệnh giữ của chase (`hold_at`, Pause của `NoSignal`) gửi trong cửa sổ thì đặt nó thành false. Hết cửa sổ thì không đọc nó nữa.
+     - `report()` đã được `settled_at` che, nên không cần thêm chốt chặn thứ hai.
    - Hết cửa sổ thì `feed_senders()` với map mới, rồi đóng output cũ.
    - **Lỗi và chen ngang trong pha 1:**
      - output mới mất, hoặc chưa có callback sau 200 ms: bỏ nó, giữ đồng hồ cũ, và `want` lại;
@@ -49,7 +52,8 @@
    - Renderer LTC giữ `Arc<TimeMap>` lấy lúc dựng, và `LtcFeed` là `Copy`, chép mỗi callback, nên map **không** vào `LtcFeed`. Thay vào đó là một lệnh riêng `LtcCommand::Clock { map, engine_rate }`.
    - Nhận `Clock`, renderer:
      - đặt `current = None`, `previous = None`, `counter = None` và một `Smoother` mới. Generation của lõi mới bắt đầu lại từ số nhỏ nên có thể trùng của map cũ, và rate đã học thì sai khi đi từ 48 kHz sang 44,1 kHz;
-     - LTC đi tiếp từ một biên frame.
+     - LTC đi tiếp từ một biên frame, nên lúc đổi có thể mất nhiều nhất một frame LTC.
+   - Trong cùng một tick, `feed_senders` gửi `Clock` trước rồi `Feed` ngay sau. `loads` của lõi mới bắt đầu lại từ số nhỏ, và `Feed` cũ không khớp với nó.
    - Arc cũ không bao giờ được thả lần cuối trên callback: luồng điều khiển giữ bản clone trong `retired_maps` và thả khi `Arc::strong_count == 1`.
    - **Khe cùng thiết bị với khe 1:** `reopen` nhả khe LTC nằm trên thiết bị đích rồi mở lại sau. Pha 1 vẫn làm đúng việc này, và khe `SameAsMusic` vẫn theo bảng kênh khe 1.
    - Khe thử lại và `Found` của khe 1 cùng một thiết bị vừa cắm: khe 1 được trước (`outputs_in_use`).
@@ -65,18 +69,20 @@
      - `current_loaded` ghim stream ở vị trí lõi đã áp (`pin`, `set_playhead`), như `attach_aux` làm cho khe phụ;
      - rồi gửi `Command::Attach` với `main_media`; không `Load`, không seek.
      - `attach_aux` hôm nay thoát sớm khi `loading` còn đặt; lần Attach này không đi qua đó.
-   - **`core.rs`:** hôm nay Attach chỉ fade khe phụ. T2 thêm: Attach làm nhạc chính đi từ None sang Some lúc `Playing` thì đặt `faded_in = 0`, để nhạc vào bằng ramp 5 ms (ràng buộc 3).
+   - **`core.rs`:** hôm nay Attach chỉ fade khe phụ. T2 thêm: chỉ khi Attach làm nhạc chính đi từ None sang Some lúc `Playing` thì mới đặt `faded_in = 0`, để nhạc vào bằng ramp 5 ms (ràng buộc 3). Lần nạp mới đi qua `play()`, và `restart_sound` đã đặt `faded_in = 0` ở đó; Attach khi nhạc đã có thì không đặt lại.
    - Bản cache đã có, kiểu `Stream`: không `wait_for`, không `seek_to` có chờ. Khối thiếu là im lặng có đếm underrun.
 7. **Bỏ `hold()` trên đường chạy tiếp.** `hold()` của KH20 chờ `drained` tối đa `HALT_WAIT + D`, với D tới 500 ms.
 8. **`StreamInvalidated`** (System default đổi, tần số đổi) lúc đang phát: coi như mất, rồi mở lại ngay trong cùng tick theo hai pha. Trên main nó đi `reopen` → `hold` nên dừng (Kiro, việc 133, mục a).
 9. **Chase gắn lại chỉ với một seek.**
    - Phần sửa đang làm gọi `chase.learn_again()` ở mọi `install` và chỉ học lead từ `probe`.
    - Seek của pha 2 đi qua `chase_seek(pos, now, lead)`, nên nó cũng là `probe`.
+   - Đang `Driver::Chase` thì vị trí của pha 2 lấy từ timecode vào, `chase.chaser.position_ahead(t1, lead)`, như nhánh `!playing()` hôm nay, chứ không lấy từ `Smoother` cũ. Lý do: `probe` cho rằng seek đã lấy theo `lead`, nên sai số của đường cũ sẽ bị học vào `chase.lead`. `Smoother` cũ chỉ dùng khi app lái transport.
    - Cùng với `playing()` của cửa sổ gắn (mục 3), không có seek dò thêm.
 10. **Bỏ `busy()` và đường giữ `held_found`.** `Found` lúc đang phát hay đang chase thì gắn ngay. Các chỗ phải đổi:
     - `slot_1_found` và nhánh `held_found` trong `tick`;
     - `update_watch` (bỏ ngoại lệ "kept for slot 1"; tên đang gắn trong `attaching` thay vào `outputs_in_use`);
-    - `reopen_chosen` thử `chosen` như trước T1b, vì không còn tên nào được giữ: `Found` đã gắn ngay khi tới;
+    - `reopen_chosen` thử `chosen` như trước T1b, vì không còn tên nào được giữ: `Found` đã gắn ngay khi tới, lúc đang phát, đang chase hay đang dừng;
+    - lần gắn ở pha 1 hỏng thì tên đổi hậu tố chỉ còn trong watch, nên `update_watch` phải vẫn chờ tên của khe 1. `reopen_chosen` với một `chosen` không còn trong danh sách không được đổi trạng thái khe 1 từ `NotConnected` sang `Failed`;
     - các chỗ đặt lại `held_found = None`.
 
 ## 2. Giao diện T2 dùng
@@ -113,7 +119,7 @@ Thêm mới (tên gợi ý, người làm có thể đổi):
   - D = 100 ms, thiết bị mới trễ 30 ms;
   - lệch dưới 20 ms so với đường ngoại suy;
   - khối đầu bắt đầu từ mức 0.
-- `the_outputs_never_see_the_new_core_standing`: qua một lần mất và một lần về, khung MTC và Art-Net không lùi quá một quarter-frame, không hở quá 1 khung; frame LTC khe 2 liền.
+- `the_outputs_never_see_the_new_core_standing`: qua một lần mất và một lần về, khung MTC và Art-Net không lùi quá một quarter-frame, không hở quá 1 khung; LTC khe 2 hỏng nhiều nhất một frame lúc đổi đồng hồ, sau đó liền.
 - `lost_by_the_watchdog_does_not_stand_still_for_2_s`: giữ như Task 2.
 - `a_loop_runs_on_across_a_loss`: vòng lặp A–B trước khi mất vẫn quay sau khi về.
 
@@ -121,6 +127,9 @@ Thêm mới (tên gợi ý, người làm có thể đổi):
 - `no_delay_is_planned_in_the_attach_window`: `OutputDelay` không được gửi giữa `install` và lúc Seek+Play đã áp.
 - `a_chase_does_not_play_twice_on_attach`: chỉ một Play, không `reopen_chosen`.
 - `a_loss_during_phase_1_keeps_the_old_clock`, `set_device_during_an_attach_cancels_it`.
+- `the_timecode_stopping_in_the_attach_window_pauses_once`: đúng một Pause, trạng thái cuối `Paused`.
+- `a_renamed_twin_found_again_after_a_failed_attach`: biến thể của `reconnect::a_chase_waiting_for_its_music_opens_a_renamed_twin_…`. Lần gắn đầu hỏng, watch tìm lại thiết bị; khe 1 vẫn `NotConnected` trong lúc chờ.
+- `a_delay_set_while_playing_waits_through_a_loss`: đổi D lúc đang phát, mất rồi về: `output_delay_ms` không đổi tới lần dừng.
 
 **Khe 2/3:**
 - `an_ltc_slot_is_not_reopened_when_slot_1_changes_clock`: `opens` không đổi; LTC đúng frame sau `Clock`.
@@ -141,7 +150,7 @@ Thêm mới (tên gợi ý, người làm có thể đổi):
   - status vẫn `Playing`, vị trí đi;
   - một tick không quá 50 ms;
   - nhạc vào đúng playhead bằng `Attach`, không qua `Stopped`.
-- `core::tests::attached_music_comes_in_with_the_ramp` (unit): mẫu đầu sau Attach ở mức 0, đủ mức sau `ramp`.
+- `core::tests::attached_music_comes_in_with_the_ramp` (unit): sau một quãng im dài hơn ramp, mẫu đầu sau Attach ở mức 0 và đủ mức sau `ramp`. Attach khi nhạc đã có thì không đặt lại ramp.
 - `aux_sources_line_up_after_a_return` (KH18): giữ như Task 2.
 - `a_chase_reattaches_with_one_seek`:
   - vẫn `Driver::Chase` suốt quá trình;
@@ -170,11 +179,13 @@ Thêm mới (tên gợi ý, người làm có thể đổi):
 6. Lỗi và chen ngang trong pha 1; đổi thiết bị bằng tay và `set_ltc_slots` vẫn dừng như cũ.
 7. Chase không seek dồn.
 
-## 5. Câu để điều phối chốt
+## 5. Đã chốt
 
-1. **Khe nhạc lúc mất khe 1:** tôi nghiêng giữ I8 (im theo, mục 1.5).
-   - Cách khác là cho lõi của đồng hồ im lặng cũng ghi tap, để khe 2/3 phát nhạc suốt lúc khe 1 mất. Cách đó hợp ý câu 1 đã duyệt hơn ("nhạc khe 1 và LTC trên thiết bị mất là im").
-   - Nhưng nó đổi KH20 (tap trên `Silent`, đổi `line` khi khe 1 về) và cần rà riêng. Nên tách thành việc sau T2.
-2. **Gắn hai pha** (mục 1.3) thay cho "mở xong rồi `install` ngay" của Task 2: tôi nghiêng làm. Không có nó thì chưa biết lat của thiết bị mới, và các đường ra thấy lõi mới đứng ở vị trí 0.
-3. **T2 sửa `core.rs`** (Attach cho nhạc chính, mục 1.6) và `ltc_out.rs` (`Clock`, mục 1.4). Cả hai nằm trong phần của W0 nên giao cùng T2.
-4. **Câu thanh dưới lúc đang dừng,** "press Play once it is back": theo B, bấm Play khi đang mất thì vẫn chạy, nhạc câm. Nên xem lại ở T4 bước 2 hoặc một việc i18n nhỏ của W2; ngoài T2.
+Điều phối chốt ngày 18/12, theo mặc định. Chủ dự án có thể đổi.
+
+1. **Khe nhạc lúc mất khe 1 giữ I8:** im theo khe 1 (mục 1.5).
+   - Cho khe 2/3 phát nhạc theo đồng hồ im lặng là việc sau T2, ghi vào backlog.
+   - Cách đó cần tap trên `Silent` và đổi `line` khi khe 1 về; nó hợp ý câu 1 đã duyệt hơn.
+2. **Gắn hai pha** (mục 1.3): làm.
+3. **T2 giao W0 sau khi KH20 xong,** vì nó sửa cả `core.rs` (Attach cho nhạc chính, mục 1.6) lẫn `ltc_out.rs` (`Clock`, mục 1.4).
+4. **Câu thanh dưới lúc đang dừng,** "press Play once it is back": xem lại ở T4 bước 2, ngoài T2.
