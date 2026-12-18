@@ -153,6 +153,9 @@ test("Art-Net takes an interface and a stream, empty meaning every stream", asyn
   await user.tab();
   expect(timecodeIn().artnet.stream).toBeNull();
   expect(inGroup().queryByText(/0 to 255/)).toBeNull();
+  await user.type(stream, "7{Enter}");
+  expect(timecodeIn().artnet.stream).toBe(7);
+  expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
 });
 
 test("Follow is the mode at first; Chase, the offset and the freewheel are saved", async () => {
