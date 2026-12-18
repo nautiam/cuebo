@@ -4273,7 +4273,11 @@ impl Control {
             let nanos = at.saturating_duration_since(self.epoch).as_nanos() as u64;
             position = self.smoother.position_at(nanos);
         }
-        match snapshot.loop_span.filter(|(a, b)| b > a) {
+        // The core loops only from short of B: one already past it plays on, as a loop set behind.
+        match snapshot
+            .loop_span
+            .filter(|&(a, b)| b > a && snapshot.position < b)
+        {
             Some((a, b)) if position >= b => position = a + (position - a) % (b - a),
             Some(_) => {}
             // Short of the end, the core plays its end action; past it, it would start again.
