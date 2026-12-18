@@ -490,8 +490,9 @@ mod tests {
         }
     }
 
-    /// The marks sent, a cue every 2 ms, when a clock run on into is `off_ms` from the line before.
-    fn marks_across_a_run_on(off_ms: i64) -> Vec<u8> {
+    /// The marks sent, a cue every 2 ms, when a clock run on into is `off_ms` from the line before
+    /// and first heard `heard_in_ms` on; `fed_again`: with a feed after it on the same clock.
+    fn marks_across_a_run_on(off_ms: i64, heard_in_ms: u64, fed_again: bool) -> Vec<u8> {
         let epoch = Instant::now();
         let nanos = || epoch.elapsed().as_nanos() as u64;
         let times: Times = Arc::default();
@@ -510,27 +511,28 @@ mod tests {
             runs_on,
         };
         let began = nanos();
-        let on_line = |off_ms: i64| {
-            let at_nanos = nanos();
-            Anchor {
-                position: ((at_nanos - began) * 48 / 1_000_000) as i64 + off_ms * 48,
-                at_nanos,
-                playing: true,
-                generation: 1,
-                loads: 0,
-            }
+        let on_line = |at_nanos: u64, off_ms: i64| Anchor {
+            position: ((at_nanos - began) * 48 / 1_000_000) as i64 + off_ms * 48,
+            at_nanos,
+            playing: true,
+            generation: 1,
+            loads: 0,
         };
         let old = Arc::new(TimeMap::default());
         sender.feed(feed(&old, false));
         for _ in 0..15 {
-            old.publish(on_line(0));
+            old.publish(on_line(nanos(), 0));
             std::thread::sleep(Duration::from_millis(10));
         }
         let new = Arc::new(TimeMap::default());
-        new.publish(on_line(off_ms));
+        let heard = nanos() + heard_in_ms * 1_000_000;
+        new.publish(on_line(heard, off_ms));
         sender.feed(feed(&new, true));
+        if fed_again {
+            sender.feed(feed(&new, false));
+        }
         for _ in 0..15 {
-            new.publish(on_line(off_ms));
+            new.publish(on_line(nanos().max(heard), off_ms));
             std::thread::sleep(Duration::from_millis(10));
         }
         drop(sender);
@@ -544,20 +546,32 @@ mod tests {
 
     #[test]
     fn a_clock_run_on_into_ahead_sends_what_waited_once() {
-        let marks = marks_across_a_run_on(5);
+        let marks = marks_across_a_run_on(5, 0, false);
+        assert!(marks.len() > 100 && each_once(&marks), "{marks:?}");
+    }
+
+    #[test]
+    fn a_clock_fed_again_while_it_is_not_heard_still_goes_on() {
+        let marks = marks_across_a_run_on(5, 50, true);
+        assert!(marks.len() > 100 && each_once(&marks), "{marks:?}");
+    }
+
+    #[test]
+    fn a_clock_run_on_into_just_within_the_slack_goes_on() {
+        let marks = marks_across_a_run_on(10, 0, false);
         assert!(marks.len() > 100 && each_once(&marks), "{marks:?}");
     }
 
     #[test]
     fn a_clock_run_on_into_behind_sends_nothing_twice() {
-        let marks = marks_across_a_run_on(-5);
+        let marks = marks_across_a_run_on(-5, 0, false);
         assert!(marks.len() > 100 && each_once(&marks), "{marks:?}");
     }
 
     #[test]
-    fn a_clock_run_on_into_elsewhere_starts_over() {
-        let marks = marks_across_a_run_on(100);
-        let jumped = marks.windows(2).filter(|two| two[1] > two[0] + 40).count();
+    fn a_clock_run_on_into_past_the_slack_starts_over() {
+        let marks = marks_across_a_run_on(20, 0, false);
+        let jumped = marks.windows(2).filter(|two| two[1] > two[0] + 5).count();
         assert_eq!(jumped, 1, "{marks:?}");
     }
 
