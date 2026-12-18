@@ -3996,7 +3996,11 @@ impl Control {
         let view = self.view.as_deref()?;
         // Up to `first`, never past `at`: a turn's `at` is later than when the core is heard.
         if now >= line.first {
-            return None;
+            // Landed a block or so later, the new core is not heard yet: the line runs on to it.
+            let runs_on = line.moving && line.ran == Some((line.at, line.position));
+            return (runs_on && !self.core_heard(now))
+                .then(|| self.unheard_at(now))
+                .flatten();
         }
         let back = (at.duration_since(now).as_secs_f64() * f64::from(view.rate)) as i64;
         let told = position - back;
@@ -4011,6 +4015,13 @@ impl Control {
             }
         }
         Some(told.max(0))
+    }
+
+    fn core_heard(&self, now: Instant) -> bool {
+        let applied = self.link.shared.read();
+        let nanos = now.saturating_duration_since(self.epoch).as_nanos() as u64;
+        let anchor = self.link.shared.map.in_effect(nanos).anchor;
+        applied.commands >= self.settled_at && anchor.playing && anchor.loads == applied.loads
     }
 
     /// Where a running install's line is at `at`, while the new core has not applied it.
