@@ -96,7 +96,6 @@
     "noEngine": "No audio engine in this build",
     "noDevice": "No audio device: playing silently",
     "deviceOpen": "Cannot open the audio device: playing silently",
-    "deviceLost": "Audio device disconnected: paused",
     "deviceGonePlaying": "Audio device disconnected: music is silent, timecode runs on",
     "deviceGoneStopped": "Audio device disconnected: press Play once it is back",
     "ltcLost": "LTC device disconnected",

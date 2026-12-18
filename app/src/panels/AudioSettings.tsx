@@ -33,8 +33,6 @@ const SOURCES: ChannelSource[] = ["mute", "left", "right", "mono", "ltc"];
 const PROBLEMS = {
   noDevice: "transport.noDevice",
   deviceOpen: "transport.deviceOpen",
-  // Unused (deviceGoneKey words it); kept so PROBLEMS[code] covers every code.
-  deviceLost: "transport.deviceLost",
   media: "transport.media",
   cache: "transport.cache",
 } as const;
