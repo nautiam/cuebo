@@ -21,7 +21,7 @@ below before you rely on it.
   ogg), up to 4 hours each. Rename, reorder and colour them, set the frame rate (24, 25,
   29.97 drop-frame, 30), timecode offset and pre-roll of each, and relink a file that
   moved. A track longer than 90 minutes is read once into a cache on disk, with a size
-  limit that keeps the caches of the track loaded and the next one, and **Clear cache**.
+  limit that keeps the caches of the loaded track and the next one, and **Clear cache**.
 - **Waveform and transport.** A waveform with a timecode ruler, zoom down to the samples
   themselves, an overview strip, the playhead, a timecode clock and a countdown to the next
   cue. An A–B loop to rehearse a part of a track.
@@ -38,8 +38,9 @@ below before you rely on it.
   plays the left, right or mono music, LTC, or nothing. Level meters for every output
   channel. A device that goes away is opened again by itself when it is plugged back in.
   If the device of slot 1 goes away while playing, its music and any LTC on it are silent,
-  but the playhead, the cues and the timecode on the other outputs run on; when the device
-  is back, the music comes in again at the right place without stopping.
+  and so is the music of slots 2 and 3, which follows slot 1; the playhead, the cues and the
+  timecode on the other outputs run on. When the device is back, the music comes in again
+  at the right place, with no need to press Play.
 - **Timecode out.** LTC on any channel of the three slots, MIDI Timecode and Art-Net, all
   locked to the music; MIDI Timecode and Art-Net each with an offset in frames.
 - **Timecode in.** Receive LTC from an audio input, MIDI Timecode or Art-Net, and follow it
@@ -55,10 +56,11 @@ below before you rely on it.
   video or an audio file played with the music; a video window for another screen; the
   Notes Overlay; *Media Line-Up* to line them up by dragging and set the volume of each.
 - **The app.** English and Vietnamese; keyboard shortcuts, with the playback and cue keys
-  changeable, the same on Windows and Linux (Ctrl+Shift where macOS has Cmd+Option), and
-  working on keyboards of other scripts such as Russian or Greek; undo and redo; the macOS
-  menu bar; the cue list, the menus and Settings from the keyboard alone; a log file
-  (**Tools > Open Log Folder**) to attach to a problem report.
+  changeable, the same on Windows and Linux (Ctrl, Alt and Ctrl+Shift where macOS has Cmd,
+  Option and Cmd+Option), and working on keyboards for scripts other than Latin, such as
+  Russian or Greek; undo and redo; the macOS menu bar; the cue list, the menus and Settings
+  from the keyboard alone; a log file (**Tools > Open Log Folder**) to attach to a problem
+  report.
 - **Installers** for Windows x64 (`.exe`, `.msi`), macOS on Apple silicon and Intel
   (`.dmg`) and Linux x64 (`.deb`, `.rpm`), with their checksums in `SHA256SUMS.txt`.
 
