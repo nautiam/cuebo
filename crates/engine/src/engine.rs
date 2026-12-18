@@ -3910,11 +3910,9 @@ impl Control {
         let line = self.unheard.filter(|line| line.loads == self.current)?;
         let (at, position) = line.ran?;
         let view = self.view.as_deref()?;
+        // Up to `first`, never past `at`: a turn's `at` is later than when the core is heard.
         if now >= line.first {
             return None;
-        }
-        if now >= at {
-            return Some(position);
         }
         let back = (at.duration_since(now).as_secs_f64() * f64::from(view.rate)) as i64;
         let told = position - back;
