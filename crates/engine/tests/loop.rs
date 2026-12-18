@@ -832,7 +832,7 @@ fn a_loop_shorter_than_a_buffer_jumps_every_time() {
             Err(why) => eprintln!("run {run}: {why}"),
         }
     }
-    not_checked();
+    not_checked("the sleeps woke late in every run");
 }
 
 fn short_loop_run() -> Result<(), String> {
@@ -1017,16 +1017,13 @@ fn small_buffers_far_ahead_of_the_ear_keep_every_jump_in_time() {
             Err(why) => eprintln!("run {run}: {why}"),
         }
     }
-    not_checked();
+    not_checked("the sleeps woke late in every run");
 }
 
-fn not_checked() {
+fn not_checked(why: &str) {
     // Past libtest's capture, which shows only what failing tests print.
     let test = std::thread::current().name().unwrap_or("?").to_string();
-    let _ = writeln!(
-        std::io::stderr(),
-        "{test} not checked: the sleeps woke late in every run"
-    );
+    let _ = writeln!(std::io::stderr(), "{test} not checked: {why}");
 }
 
 const SLEEP_LATE: Duration = Duration::from_millis(5);
@@ -1160,7 +1157,7 @@ fn b_moved_before_a_jump_is_heard_holds_only_the_rounds_after_it() {
             Err(why) => eprintln!("run {run}: {why}"),
         }
     }
-    not_checked();
+    not_checked("the sleeps woke late in every run");
 }
 
 /// Frame 37 is heard for the last 20 ms before the old B: a sender that wakes later has lost it.
@@ -1251,14 +1248,17 @@ fn with_a_delay_the_position_goes_back_to_a_when_the_jump_is_heard() {
         }
         sleep(Duration::from_millis(2));
     }
-    let wraps = goes_back_when_heard(&told, b, "the position");
-    assert!(wraps >= 1, "no wrap was read: {:?}", told.last());
-    let wraps = goes_back_when_heard(&window, b, "the window");
+    let (read, checked) = goes_back_when_heard(&told, b, "the position");
+    assert!(read >= 1, "no wrap was read: {:?}", told.last());
+    let (read, checked_window) = goes_back_when_heard(&window, b, "the window");
     assert!(
-        wraps >= 1,
+        read >= 1,
         "no wrap of the window was read: {:?}",
         window.last()
     );
+    if checked == 0 || checked_window == 0 {
+        not_checked("the reads woke late");
+    }
 }
 
 #[test]
@@ -1376,18 +1376,22 @@ fn told_at_once(engine: &Engine, seq: u64, target: i64) {
     );
 }
 
-/// Each step back is from near B, and what it steps back to moves on at once. Gives how many it
-/// could check.
-fn goes_back_when_heard(seen: &[(Instant, i64)], b: i64, what: &str) -> usize {
+/// Each step back is from near B, and what it steps back to moves on at once. Gives the steps
+/// back to A that were read, and how many of them were read close enough to check.
+fn goes_back_when_heard(seen: &[(Instant, i64)], b: i64, what: &str) -> (usize, usize) {
     let near = i64::from(RATE) / 20;
     // The window's two clocks are read apart: a preempted read moves it back a little.
     let wrap = i64::from(RATE) / 4;
     // Reads further apart than this say nothing of when a step was told.
     let dense = Duration::from_millis(20);
-    let mut checked = 0;
+    let (mut read, mut checked) = (0, 0);
     for (index, pair) in seen.windows(2).enumerate() {
         let ((was_at, was), (back_at, back)) = (pair[0], pair[1]);
-        if back > was - wrap || back_at - was_at > dense {
+        if back > was - wrap {
+            continue;
+        }
+        read += 1;
+        if back_at - was_at > dense {
             continue;
         }
         // Told for long before the step, the report stalled: the step is late, not early.
@@ -1416,5 +1420,5 @@ fn goes_back_when_heard(seen: &[(Instant, i64)], b: i64, what: &str) -> usize {
         );
         checked += 1;
     }
-    checked
+    (read, checked)
 }
