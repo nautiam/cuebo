@@ -2584,6 +2584,9 @@ struct Chase {
     /// The track position the chase last paused the transport at.
     held: Option<i64>,
     device_tried: Option<Instant>,
+    /// When the device last stood while playing: what it dropped leaves the music late, short of
+    /// a resync.
+    stood: Option<Instant>,
 }
 
 #[derive(Clone, Copy)]
@@ -2615,6 +2618,7 @@ impl Chase {
             resyncs: VecDeque::new(),
             held: None,
             device_tried: None,
+            stood: None,
         }
     }
 
@@ -6566,7 +6570,12 @@ impl Control {
                     self.chase_seek(seek, now, chase.lead);
                     return;
                 }
-                if !chase.settled(now, heard_in) {
+                let still = self.device_still();
+                let chase = self.chase.as_mut().unwrap();
+                if still {
+                    chase.stood = Some(now);
+                }
+                if still || !chase.settled(now, heard_in) {
                     return;
                 }
                 let heard = lock(&self.public.state).position_samples as f64;
@@ -6607,6 +6616,18 @@ impl Control {
                         return;
                     }
                     chase.learnt = true;
+                }
+                // Judged once what the device rendered after it is heard, as a seek is.
+                let stood = chase
+                    .stood
+                    .filter(|at| now >= *at + CHASE_SETTLE + heard_in);
+                if stood.is_some() {
+                    chase.stood = None;
+                    if off_frames.abs() > LEARNT_RESEEK_FRAMES {
+                        let lead = chase.lead;
+                        self.chase_seek(seek, now, lead);
+                        return;
+                    }
                 }
                 if off_frames.abs() <= RESYNC_FRAMES {
                     chase.off_since = None;
