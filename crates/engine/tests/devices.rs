@@ -1175,6 +1175,8 @@ fn a_pause_on_the_run_on_stays_paused_when_the_music_loads_again() {
     wait_for(&engine, |state| state.status == Status::Playing);
     sleep(Duration::from_millis(300));
     lose(&engine, &fake);
+    // Paused well past the loss, before the music at the new rate comes in.
+    sleep(Duration::from_millis(100));
     engine.pause(3);
     let paused = wait_for(&engine, |state| {
         state.status == Status::Paused && state.seq == 3
@@ -1190,6 +1192,66 @@ fn a_pause_on_the_run_on_stays_paused_when_the_music_loads_again() {
     assert_eq!(
         (state.status, state.seq, state.position_samples),
         (Status::Paused, 3, paused.position_samples),
+        "{state:?}"
+    );
+}
+
+/// The app's Stop is a Pause then a Seek to 0: a Seek the core has not taken yet wins.
+#[test]
+fn a_stop_on_the_run_on_is_at_the_start_when_the_music_loads_again() {
+    let rates = Arc::<Mutex<Vec<u32>>>::default();
+    let fast = loader_of(rates.clone(), 10);
+    let counted = rates.clone();
+    let slow: Loader = Arc::new(
+        move |path: &Path, channels: &[u16], rate: u32, stop: &AtomicBool| {
+            if !counted.lock().unwrap().is_empty() {
+                sleep(Duration::from_millis(300));
+            }
+            fast(path, channels, rate, stop)
+        },
+    );
+    let (hold, held) = (
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let (holds, holding) = (hold.clone(), held.clone());
+    let fake = Arc::new(Fake::default());
+    let devices: Arc<dyn Devices> = fake.clone();
+    // Held at the Pause, the control thread takes the Seek in just before the music.
+    let engine = Engine::start_with_devices(
+        slow,
+        devices,
+        StreamConfig::in_memory_only(),
+        move |event| {
+            if let EngineEvent::Transport(state) = event {
+                if state.status == Status::Paused && holds.swap(false, Ordering::SeqCst) {
+                    holding.store(true, Ordering::SeqCst);
+                    sleep(Duration::from_millis(400));
+                }
+            }
+        },
+    );
+    engine.set_device(None);
+    engine.load(1, Some(long_spec()));
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    sleep(Duration::from_millis(300));
+    lose(&engine, &fake);
+    sleep(Duration::from_millis(100));
+    hold.store(true, Ordering::SeqCst);
+    engine.pause(3);
+    let until = Instant::now() + Duration::from_secs(2);
+    while !held.load(Ordering::SeqCst) && Instant::now() < until {
+        sleep(Duration::from_millis(1));
+    }
+    assert!(held.load(Ordering::SeqCst), "never held at the Pause");
+    engine.seek(4, 0);
+    sleep(Duration::from_millis(700));
+    assert_eq!(*rates.lock().unwrap(), [RATE, 48_000]);
+    let state = engine.state();
+    assert_eq!(
+        (state.status, state.seq, state.position_samples),
+        (Status::Paused, 4, 0),
         "{state:?}"
     );
 }
