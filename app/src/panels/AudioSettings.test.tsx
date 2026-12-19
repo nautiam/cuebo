@@ -531,6 +531,14 @@ test("a device saved by id that is gone is not taken for its twin under the same
   expect(chosenText(deviceSelect(dialog))).toBe("USB (not connected)");
 });
 
+test("a device saved by id is the one listed under its label without an id, as the engine opens it", async () => {
+  const backend = new EngineBackend();
+  backend.deviceList = [{ name: "USB", channels: 2, isDefault: false }];
+  const { dialog } = await openAudio(backend, RUNNING, { device: "USB", deviceId: "alsa:id1" });
+  await waitFor(() => expect(deviceSelect(dialog).options).toHaveLength(2));
+  expect(chosenText(deviceSelect(dialog))).toBe("USB (2 ch)");
+});
+
 test("slot 1 on a stand-in says so, and its device is not connected", async () => {
   const backend = new EngineBackend();
   backend.deviceList = [{ id: "alsa:id4", name: "USB (id4)", channels: 2, isDefault: false }];
