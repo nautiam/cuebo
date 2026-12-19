@@ -494,8 +494,9 @@ fn the_engine_loops_the_current_track() {
     engine.load(1, Some(spec("a")));
     engine.set_loop(range("a", 4_800, 9_600));
     engine.play(2);
-    wait_for(&engine, "the loop", |state| {
-        state.loop_range == Some((4_800, 9_600))
+    // The loop is told before the Play: a loaded runner tells the Play later.
+    wait_for(&engine, "the loop played", |state| {
+        state.loop_range == Some((4_800, 9_600)) && state.status == Status::Playing
     });
     for _ in 0..20 {
         sleep(Duration::from_millis(25));
