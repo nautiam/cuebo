@@ -732,6 +732,12 @@ everything is under *Unreleased*; test builds come from CI on `main`.
 
 ### Fixed
 
+- While Chase follows timecode in that runs past the end of the track, Cuebo now pauses at
+  the end of the track and waits for the timecode, whatever the track does at its end. On a
+  real device, a track set to **Stop** used to stop for good, and one set to **Play the next
+  track** let the next track be heard for a moment. Stopping the chase while Cuebo stands
+  there leaves the track at its end, even with **Return to start on stop** on, without
+  running what it does at its end; Play then starts it over, as at the end of any track.
 - When the device of slot 1 is lost and comes back while playing, or Chase takes a device
   again, the music and the timecode come back in at the place being heard, within a tenth of
   a millisecond. Before, the music could come in one block of sound late (a few to a few tens
@@ -743,7 +749,10 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   to tell its delay, up to 200 ms, and comes in at the incoming timecode in one go.
 - When the system opens the device of slot 1 again while playing (after a change of its
   sample rate, say), the music and the timecode go on from where they are heard; before,
-  they jumped about 50-60 ms ahead.
+  they jumped about 50-60 ms ahead. The playhead and the position on screen no longer jump a
+  few milliseconds ahead (3 to 8 ms) for a moment either, just as the device starts again.
+  A device opened again that then does not start no longer holds the playhead still: it runs
+  on with the music until Cuebo counts the device as lost, after about 2 seconds.
 - With an A–B loop set behind the playhead, losing the device or having it opened again
   while playing, or pausing while the device stands still, no longer sends the music back to
   A to loop there: it plays on to the end of the track, as the loop is behind it.

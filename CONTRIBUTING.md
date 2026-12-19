@@ -53,8 +53,10 @@ cargo test --workspace --release
 ```
 
 `pnpm --dir app build` comes before the cargo commands: the desktop shell embeds
-`app/dist` when it is compiled. What to do on a Linux machine without the audio or
-webview packages is in [docs/development.md](docs/development.md#checks).
+`app/dist` when it is compiled. On a Linux machine without the audio packages, add
+`--no-default-features` to the last two cargo commands; without Tauri's packages, add
+`--exclude cuebo` to them too (see
+[docs/development.md](docs/development.md#on-a-linux-machine-without-the-system-packages)).
 
 ## How the code has been written so far
 

@@ -16,7 +16,7 @@ use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
 use cuebo_engine::{
     ArtnetConfig, ArtnetTarget, ChaseMode, DeviceInfo, Driver, EndAction, Engine, EngineEvent,
     InProblem, Loader, LoopRange, Media, MediaError, MediaInfo, OpenDevice, PacketSink, Problem,
-    Status, StreamConfig, TrackSpec, TransportState,
+    Status, StreamConfig, TrackSpec, TransportState, RESYNC_FRAMES,
 };
 use timecode::FrameRate;
 
@@ -1719,15 +1719,185 @@ fn a_new_mode_or_config_keeps_the_source() {
         ..ChaseConfig::default()
     };
     engine.set_chase(offset, ChaseMode::Chase);
-    wait_status(&engine, Status::Playing);
+    wait_until("Playing", 5.0, || engine.state().status == Status::Playing);
     assert_eq!(engine.state().driver, Driver::Chase);
     // The offset puts the track a second ahead of the sender. Each step of the chase waits on
-    // a timer, which a loaded runner stretches: waited for, not timed.
-    wait_until("a second ahead", 5.0, || {
-        (lag(&engine, &sender) - 25.0).abs() < 1.0
-    });
+    // a timer, which a loaded runner stretches: waited for, not timed. A stall at the learnt
+    // seek may leave it up to RESYNC_FRAMES off: the chase does not reseek inside that.
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        let off = lag(&engine, &sender) - 25.0;
+        if off.abs() <= RESYNC_FRAMES {
+            break;
+        }
+        assert!(
+            Instant::now() < until,
+            "never a second ahead: {off:.2} frames off"
+        );
+        sleep(Duration::from_millis(2));
+    }
 
     engine.set_chase(offset, ChaseMode::Follow);
     wait_until("following", 1.0, || engine.state().driver == Driver::App);
     assert!(open.load(Ordering::SeqCst), "the source was reopened");
+}
+
+/// Track "b" twice as loud as "a": a sample louder than "a" is one of "b".
+fn b_louder() -> Loader {
+    Arc::new(move |path: &Path, _: &[u16], rate: u32, _: &AtomicBool| {
+        let len = SECONDS as usize * rate as usize;
+        let level = if path.ends_with("b.wav") {
+            2.0 * LOUD
+        } else {
+            LOUD
+        };
+        let media = Media {
+            sample_rate: rate,
+            left: vec![level; len].into_boxed_slice(),
+            right: vec![level; len].into_boxed_slice(),
+        };
+        let info = MediaInfo {
+            sample_rate: SR,
+            channels: 2,
+            frames: SECONDS * u64::from(SR),
+        };
+        Ok::<_, MediaError>((media, info))
+    })
+}
+
+fn next_b() -> TrackSpec {
+    track("b", START + 25 * SECONDS)
+}
+
+/// Chased on a device 100 ms late from 3 s short of the end, past it: what is told for 5 s.
+fn chased_past_the_end(
+    loader: Loader,
+    next: Option<TrackSpec>,
+) -> (Engine, Vec<TransportState>, Arc<Late>, Sender) {
+    let (engine, _events, late) = start_late(Duration::from_millis(100), loader);
+    if let Some(next) = next {
+        engine.set_next(Some(next), EndAction::PlayNext);
+    }
+    let sender = Sender::new(START + 25 * (SECONDS - 3), FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    wait_status(&engine, Status::Playing);
+    let mut told: Vec<TransportState> = Vec::new();
+    let from = Instant::now();
+    while from.elapsed() < Duration::from_secs(5) {
+        let state = engine.state();
+        if told.last() != Some(&state) {
+            told.push(state);
+        }
+        sleep(Duration::from_millis(2));
+    }
+    (engine, told, late, sender)
+}
+
+#[test]
+fn a_chase_on_a_device_that_runs_past_the_end_holds_at_the_end() {
+    on_time(|| {
+        let (_engine, told, _late, _sender) = chased_past_the_end(silence(), None);
+        let brief: Vec<_> = told
+            .iter()
+            .map(|state| (state.status, state.position_samples))
+            .collect();
+        let end = (SECONDS * u64::from(SR)) as i64;
+        assert!(
+            told.iter().all(|state| state.status != Status::Stopped),
+            "ended, not held: {brief:?}"
+        );
+        let last = told.last().unwrap();
+        assert_eq!((last.status, last.position_samples), (Status::Paused, end));
+    });
+}
+
+#[test]
+fn a_chase_on_a_device_that_runs_past_the_end_does_not_play_the_next_track() {
+    on_time(|| {
+        let (_engine, told, _late, _sender) = chased_past_the_end(silence(), Some(next_b()));
+        let brief: Vec<_> = told
+            .iter()
+            .map(|state| (state.status, state.track_id.clone(), state.position_samples))
+            .collect();
+        assert!(
+            told.iter()
+                .all(|state| state.track_id.as_deref() == Some("a")),
+            "played the next track: {brief:?}"
+        );
+    });
+}
+
+#[test]
+fn a_chase_held_at_the_end_plays_no_sample_of_the_next_track() {
+    on_time(|| {
+        let (_engine, _told, late, _sender) = chased_past_the_end(b_louder(), Some(next_b()));
+        let streams = late.streams.lock().unwrap();
+        let of_b = streams
+            .iter()
+            .flat_map(|stream| stream.lock().unwrap().clone())
+            .filter(|sample| sample.abs() > 1.5 * LOUD)
+            .count();
+        assert_eq!(of_b, 0, "samples of b heard");
+    });
+}
+
+/// Let go at the end, the transport waits there, with no end action; a play then starts the
+/// track again, as at the end of any track.
+#[test]
+fn a_chase_let_go_at_the_end_waits_there_and_plays_the_track_again() {
+    on_time(|| {
+        let (engine, _told, _late, _sender) = chased_past_the_end(silence(), Some(next_b()));
+        engine.stop_chasing();
+        sleep(Duration::from_millis(500));
+        let end = (SECONDS * u64::from(SR)) as i64;
+        let state = engine.state();
+        assert_eq!(
+            (
+                state.status,
+                state.track_id.as_deref(),
+                state.position_samples
+            ),
+            (Status::Paused, Some("a"), end)
+        );
+        engine.play(10);
+        wait_status(&engine, Status::Playing);
+        let state = engine.state();
+        assert_eq!(state.track_id.as_deref(), Some("a"));
+        assert!(
+            state.position_samples < i64::from(SR),
+            "{}",
+            state.position_samples
+        );
+    });
+}
+
+/// Let go before the end, the track ends as the app plays it: on into the next.
+#[test]
+fn a_chase_let_go_before_the_end_plays_on_into_the_next_track() {
+    on_time(|| {
+        let (engine, _events, _late) = start_late(Duration::from_millis(100), silence());
+        engine.set_next(Some(next_b()), EndAction::PlayNext);
+        let sender = Sender::new(START + 25 * (SECONDS - 3), FrameRate::F25, 1.0);
+        chase(&engine, &sender, ChaseMode::Chase);
+        wait_status(&engine, Status::Playing);
+        engine.stop_chasing();
+        wait_until("b plays", 5.0, || {
+            let state = engine.state();
+            state.status == Status::Playing && state.track_id.as_deref() == Some("b")
+        });
+    });
+}
+
+#[test]
+fn a_chase_held_at_the_end_plays_again_on_the_timecode_once_it_comes_back_into_the_track() {
+    on_time(|| {
+        let (engine, _told, _late, sender) = chased_past_the_end(silence(), Some(next_b()));
+        sender.jump(START + 25 * SECONDS / 2);
+        wait_status(&engine, Status::Playing);
+        sleep(Duration::from_secs(2));
+        let state = engine.state();
+        assert_eq!(state.track_id.as_deref(), Some("a"));
+        let lag = lag(&engine, &sender);
+        assert!(lag.abs() < 0.5, "{lag} frames off");
+    });
 }

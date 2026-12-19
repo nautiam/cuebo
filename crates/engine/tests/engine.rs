@@ -141,6 +141,8 @@ fn plays_in_silence_without_a_device() {
 fn events_report_every_transport_change() {
     let (engine, events) = start(Some(slow_loader(Duration::ZERO)));
     engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 1.0)));
+    // A Play before the Load is applied is told pending at seq 0, with no track yet.
+    wait_for(&engine, |state| state.seq == 1);
     engine.play(2);
     wait_for(&engine, |state| state.status == Status::Playing);
     engine.pause(3);

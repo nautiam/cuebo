@@ -2942,10 +2942,10 @@ impl Control {
                 if let Some(chase) = &mut self.chase {
                     chase.lead = shifted_lead(chase.lead, 0, self.applied_delay_nanos);
                 }
-                self.driver = match self.chase.as_ref().map(|chase| chase.mode) {
+                self.set_driver(match self.chase.as_ref().map(|chase| chase.mode) {
                     Some(ChaseMode::Chase) => Driver::Chase,
                     _ => Driver::App,
-                };
+                });
                 if self.driver == Driver::Chase {
                     self.end_loop();
                 }
@@ -2966,7 +2966,7 @@ impl Control {
                     ChaseMode::Follow => self.stop_chasing(),
                     ChaseMode::Chase => {
                         chase.mode = mode;
-                        self.driver = Driver::Chase;
+                        self.set_driver(Driver::Chase);
                         self.end_loop();
                     }
                 }
@@ -3996,7 +3996,11 @@ impl Control {
         let view = self.view.as_deref()?;
         // Up to `first`, never past `at`: a turn's `at` is later than when the core is heard.
         if now >= line.first {
-            return None;
+            // Landed a block or so later, the new core is not heard yet: the line runs on to it.
+            let runs_on = line.moving && line.ran == Some((line.at, line.position));
+            return (runs_on && !self.core_heard(now))
+                .then(|| self.unheard_at(now))
+                .flatten();
         }
         let back = (at.duration_since(now).as_secs_f64() * f64::from(view.rate)) as i64;
         let told = position - back;
@@ -4011,6 +4015,17 @@ impl Control {
             }
         }
         Some(told.max(0))
+    }
+
+    fn core_heard(&self, now: Instant) -> bool {
+        let applied = self.link.shared.read();
+        let nanos = now.saturating_duration_since(self.epoch).as_nanos() as u64;
+        // Not the oldest anchor kept, which in_effect gives when every anchor is still ahead.
+        let anchor = self.link.shared.map.in_effect(nanos).anchor;
+        applied.commands >= self.settled_at
+            && anchor.at_nanos <= nanos
+            && anchor.playing
+            && anchor.loads == applied.loads
     }
 
     /// Where a running install's line is at `at`, while the new core has not applied it.
@@ -4281,8 +4296,10 @@ impl Control {
             return None;
         };
         let frame = chase.chaser.position_ahead(now, ahead)?;
-        let end = spec.frames as i64;
-        Some((track_samples(frame, rate, spec).round() as i64).clamp(0, end))
+        let samples = track_samples(frame, rate, spec);
+        // Outside the track the next chase tick holds at its end, as drive does: until then the
+        // line runs on unbroken rather than jump to that end and play from there.
+        in_track(samples, spec).then(|| samples.round() as i64)
     }
 
     /// `runs`: on at once, the device's next block heard then.
@@ -4499,6 +4516,9 @@ impl Control {
         }
         let (seq, enabled) = (self.sent_seq, self.return_to_start);
         self.send(Command::ReturnToStart { seq, enabled });
+        if self.driver == Driver::Chase {
+            self.send(Command::HoldAtEnd(true));
+        }
         if self.spec.is_some() {
             self.install_track(!runs);
             if let Some(position) = kept {
@@ -6031,7 +6051,14 @@ impl Control {
             let (seq, enabled) = (self.sent_seq, self.return_to_start);
             self.send(Command::ReturnToStart { seq, enabled });
         }
-        self.driver = Driver::App;
+        self.set_driver(Driver::App);
+    }
+
+    fn set_driver(&mut self, driver: Driver) {
+        if driver != self.driver {
+            self.driver = driver;
+            self.send(Command::HoldAtEnd(driver == Driver::Chase));
+        }
     }
 
     fn chase_tick(&mut self) {
