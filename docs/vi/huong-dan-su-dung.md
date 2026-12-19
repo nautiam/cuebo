@@ -265,7 +265,7 @@ trở lại làm nhạc, bấm **Dùng lại kênh này làm nhạc**.
 
 | Muốn | Làm thế này |
 |---|---|
-| Dời kim phát | Bấm vào dạng sóng. Kim phát rơi vào khung gần nhất. Kéo dọc thước timecode để tua. |
+| Dời kim phát | Bấm vào dạng sóng. Kim phát rơi vào khung gần nhất. Kéo dọc thước timecode để dời kim phát. |
 | Cuộn ngang | Lăn con lăn chuột, hoặc vuốt ngang trên bàn di. |
 | Zoom | Giữ Alt (Option trên Mac) hoặc Ctrl (Control trên Mac, không phải Cmd) rồi lăn con lăn, hoặc chụm hai ngón. Điểm dưới con trỏ đứng yên. |
 | Xem trọn track | Bấm đúp vào thước timecode. |
@@ -287,7 +287,7 @@ Bấm Phát thì track đang chọn được phát qua thiết bị âm thanh ch
 [Cài đặt > Đầu ra âm thanh](#đầu-ra-âm-thanh), và timecode được gửi ra các đường ra đang
 bật; xem [Âm thanh và timecode ra](#âm-thanh-và-timecode-ra). Không có thiết bị âm thanh
 thì kim phát và timecode vẫn chạy, trong im lặng, và thanh dưới cùng ghi
-*Không có thiết bị âm thanh: đang phát im lặng*. Cũng ở chỗ đó, thanh dưới báo khi thiết bị
+*Không có thiết bị âm thanh: đang phát im lặng*. Cũng ở chỗ đó, thanh dưới cùng báo khi thiết bị
 đã ngắt hay không mở được (xem [Khi thiết bị âm thanh mất](#khi-thiết-bị-âm-thanh-mất)),
 khi nhạc đang được chuẩn bị, và khi file, cache hay timecode vào có trục trặc.
 
@@ -335,12 +335,12 @@ thường là track đang chọn.
 - Trên thước, vòng lặp là một dải nhạt, đậm hơn khi đang chạy. Mép của nó bám vào ranh giới
   khung hình. Bấm vào trong dải thì kim phát dời tới đó, như bấm vào thước.
 - Khi vòng lặp bật và kim phát tới B, nó nhảy về A, đúng mẫu, không fade. Có thể có tiếng
-  click, như khi tua. Phát từ trước A thì chạy tới B rồi mới lặp; phát từ sau B thì chạy tiếp
-  tới hết mà không lặp. Trong lúc lặp, track không bao giờ chạy tới cuối, nên
+  click, như khi dời kim phát. Phát từ trước A thì chạy tới B rồi mới lặp; phát từ sau B thì
+  chạy tiếp tới hết mà không lặp. Trong lúc lặp, track không bao giờ chạy tới cuối, nên
   [việc track làm khi hết](#khi-hết-track) không xảy ra.
-- Timecode nhảy về theo nhạc mỗi vòng: LTC, MIDI Timecode và Art-Net về A, như sau một lần
-  tua. Thông điệp OSC của các cue trong vòng lặp được gửi lại mỗi vòng, theo luật nhảy lùi
-  (xem [Khi nào thông điệp đi](#khi-nào-thông-điệp-đi)).
+- Timecode nhảy về theo nhạc mỗi vòng: LTC, MIDI Timecode và Art-Net về A, như sau một lần dời
+  kim phát. Thông điệp OSC của các cue trong vòng lặp được gửi lại mỗi vòng, theo luật nhảy
+  lùi (xem [Khi nào thông điệp đi](#khi-nào-thông-điệp-đi)).
 - Mỗi track giữ A, B và trạng thái bật tắt của riêng nó trong lúc Cuebo chạy. Vòng lặp không
   được lưu vào dự án và không là một bước undo; khởi động lại Cuebo thì nó mất.
 - **Show Mode** tắt mọi vòng lặp ngay, nhạc vẫn phát tiếp. Trong lúc Show Mode bật, phím, nút,
@@ -473,10 +473,10 @@ một lần tạm dừng đã phát hết tiếng), Cuebo đo xem mỗi khe còn
 hay giảm. Khi không còn khe nào
 phát nhạc, D giữ nguyên tới lần im kế rồi về 0.
 
-**Mọi thứ nghe trễ đi D.** Khi D lớn hơn 0, mọi lệnh transport nghe trễ
-đi D: Phát, Tạm dừng, Dừng, tua, **Tới cue**, một lần nhảy của vòng lặp A–B. Tạm dừng hiện là
-đã dừng ngay, trong khi nhạc còn kêu thêm tới D. Bấm Phát lại trước khi phần đó kêu hết thì D
-mới chờ tới lần im sau.
+**Mọi thứ nghe trễ đi D.** Khi D lớn hơn 0, mọi lệnh transport nghe trễ đi D: Phát, Tạm dừng,
+Dừng, dời kim phát, **Tới cue**, một lần nhảy của vòng lặp A–B. Tạm dừng hiện là đã dừng ngay,
+trong khi nhạc còn kêu thêm tới D. Bấm Phát lại trước khi phần đó kêu hết thì D mới chờ tới
+lần im sau.
 
 **Khi một khe không theo kịp.** Khi đang phát, nếu khe 2 hay 3 còn dư
 dưới 3 ms nhạc suốt nửa giây, bị hụt một đoạn, hay phải bắt đầu lại ba lần trong một giây,
@@ -528,7 +528,7 @@ Khe đang tắt không hiện dòng nào, trừ *Không có thiết bị* khi ch
 một khe ở một trong các trạng thái *off* (tắt), *running* (đang chạy), *lost* (mất),
 *failed* (lỗi) và *sameAsMusic* (trùng thiết bị nhạc). Màn hình có dòng riêng cho *lost*
 (*Chưa kết nối…*) và cho *failed* (*Không mở được thiết bị…*). Ở cả hai, Cuebo xem lại mỗi
-giây. Với cả hai, thanh dưới báo *Thiết bị LTC đã ngắt* khi khe không phát nhạc, và
+giây. Với cả hai, thanh dưới cùng báo *Thiết bị LTC đã ngắt* khi khe không phát nhạc, và
 *Thiết bị khe n đã ngắt: nhạc và LTC của khe đã dừng* khi khe phát nhạc (xem dưới).
 
 Cuebo làm gì khi thiết bị của một khe mất giữa buổi diễn: xem
@@ -595,34 +595,34 @@ bị ngay khi nó trở lại.
   thanh đã ngắt: nhạc đang im lặng, timecode vẫn chạy*, cả trong Show Mode và với **Mặc định
   của hệ điều hành**.
 - **Thiết bị ngừng chạy:** sau 2 giây nó được coi là mất, và trong lúc đó kim phát không đứng
-  yên. Dời kim phát (tua, **Tới cue**) hay một track phát ngay trong mấy giây đó bắt đầu đúng
+  yên. Dời kim phát (kể cả **Tới cue**) hay một track phát ngay trong mấy giây đó bắt đầu đúng
   chỗ bạn đã chọn, như thể tiếng vẫn được nghe: track mới từ đầu, cú nhảy đúng thời điểm đã
   chọn, không cộng thêm thời gian thiết bị đứng. Track chỉ được nạp mà chưa phát thì chờ ở
   đầu track, còn lần tạm dừng trong lúc đó thì dừng đúng chỗ đã bấm.
 - **Khe 1 trở lại khi đang phát:** cắm lại đúng thiết bị đó và Cuebo tự mở nó, không cần bấm
   gì. Nhạc vào lại đúng chỗ kim phát đã tới, với một fade-in 5 ms để không nghe tiếng bụp, và
-  dòng trên thanh dưới tự hết. LTC trên các kênh của nó đi tiếp đúng khung. Nhạc của khe 2 và 3
-  vào sau khoảng một giây, hoặc ở lần dừng kế nếu lúc đó khe chưa theo kịp. Tới khi thiết bị
-  chạy, có thể mất vài trăm ms, nhất là với Bluetooth, khe 1 ghi *Đang kết nối · tên*; thiết bị
-  chưa chạy sau 2 giây thì bị bỏ và được thử lại.
+  dòng trên thanh dưới cùng tự hết. LTC trên các kênh của nó đi tiếp đúng khung. Nhạc của khe
+  2 và 3 vào sau khoảng một giây, hoặc ở lần dừng kế nếu lúc đó khe chưa theo kịp. Tới khi
+  thiết bị chạy, có thể mất vài trăm ms, nhất là với Bluetooth, khe 1 ghi
+  *Đang kết nối · tên*; thiết bị chưa chạy sau 2 giây thì bị bỏ và được thử lại.
 - **Khe 1 mất hay trở lại khi đang dừng:** không có gì đang phát nên không có gì chạy tiếp.
-  Mất thì thanh dưới ghi *Thiết bị âm thanh đã ngắt: bấm Phát khi thiết bị trở lại*; Phát
+  Mất thì thanh dưới cùng ghi *Thiết bị âm thanh đã ngắt: bấm Phát khi thiết bị trở lại*; Phát
   vẫn chạy kim phát và timecode, trong im lặng. Trở lại thì Cuebo mở thiết bị ở chỗ kim phát
   đang đứng.
 - **Chọn một Thiết bị ra khác khi đang phát:** phát vẫn dừng như trước. Bấm Phát để chạy
   tiếp.
-- **Mất khe 2 hay 3:** nhạc của khe 1 vẫn phát, các đầu ra timecode khác vẫn chạy. Khe bị
-  mất dừng ngay: LTC của nó, và cả nhạc nếu **Phát nhạc** đang bật. Thanh dưới chuyển đỏ, cả
+- **Mất khe 2 hay 3:** nhạc của khe 1 vẫn phát, các đầu ra timecode khác vẫn chạy. Khe bị mất
+  dừng ngay: LTC của nó, và cả nhạc nếu **Phát nhạc** đang bật. Thanh dưới cùng chuyển đỏ, cả
   trong Show Mode, với dòng *Thiết bị LTC đã ngắt*, hoặc
   *Thiết bị khe 2 đã ngắt: nhạc và LTC của khe đã dừng* khi khe đó phát nhạc. Dòng dưới khe
-  ghi *Chưa kết nối · lần cuối thấy với N kênh* (*Chưa kết nối* khi Cuebo chưa từng biết
-  thiết bị có mấy kênh), hoặc *Không mở được thiết bị · Cuebo thử lại mỗi giây* khi thiết bị
-  vẫn còn trong danh sách mà không mở được. Độ trễ chung giữ nguyên, cả qua lần dừng, để khe
-  về thì nhạc của nó không phải chờ tới lần dừng. Khi cắm lại đúng thiết bị đó, Cuebo tự mở
-  lại, và LTC đi tiếp đúng khung của chỗ nhạc đang phát, không cần bấm Play. Đang phát thì
-  nhạc của khe vào lại sau khoảng một giây; nếu lúc đó khe chưa theo kịp thì nhạc im tới lần
-  dừng kế. Nếu không trở lại, hãy kiểm tra dây và dòng dưới khe. Muốn bỏ độ trễ đang giữ,
-  hãy tắt khe hoặc tắt **Phát nhạc**: độ trễ hạ xuống ở lần dừng kế.
+  ghi *Chưa kết nối · lần cuối thấy với N kênh* (*Chưa kết nối* khi Cuebo chưa từng biết thiết
+  bị có mấy kênh), hoặc *Không mở được thiết bị · Cuebo thử lại mỗi giây* khi thiết bị vẫn còn
+  trong danh sách mà không mở được. Độ trễ chung giữ nguyên, cả qua lần dừng, để khe về thì
+  nhạc của nó không phải chờ tới lần dừng. Khi cắm lại đúng thiết bị đó, Cuebo tự mở lại, và
+  LTC đi tiếp đúng khung của chỗ nhạc đang phát, không cần bấm Play. Đang phát thì nhạc của
+  khe vào lại sau khoảng một giây; nếu lúc đó khe chưa theo kịp thì nhạc im tới lần dừng kế.
+  Nếu không trở lại, hãy kiểm tra dây và dòng dưới khe. Muốn bỏ độ trễ đang giữ, hãy tắt khe
+  hoặc tắt **Phát nhạc**: độ trễ hạ xuống ở lần dừng kế.
 - **Mất thiết bị của timecode vào:** Cuebo cũng tự mở lại đầu vào LTC khi thiết bị được cắm
   lại, đúng kênh cũ (xem
   [Chạy theo timecode từ máy khác](#chạy-theo-timecode-từ-máy-khác)).
@@ -645,17 +645,17 @@ bị ngay khi nó trở lại.
   [Gửi log khi báo lỗi](#gửi-log-khi-báo-lỗi)), và ra standard error khi mở Cuebo từ terminal.
 - **Mở Cuebo khi chưa cắm thiết bị:** nếu thiết bị lưu trong cài đặt chưa được cắm, khe 1 ghi
   *Chưa kết nối · đang chờ tên*, và Phát vẫn chạy kim phát và timecode, trong im lặng; khi đó
-  thanh dưới ghi *Thiết bị âm thanh đã ngắt: nhạc đang im lặng, timecode vẫn chạy* lúc đang
+  thanh dưới cùng ghi *Thiết bị âm thanh đã ngắt: nhạc đang im lặng, timecode vẫn chạy* lúc đang
   phát, và *Thiết bị âm thanh đã ngắt: bấm Phát khi thiết bị trở lại* lúc đang dừng. Cắm
   thiết bị vào thì Cuebo mở nó ngay, cả khi đang phát: nhạc vào đúng chỗ kim phát đã tới.
-- **Mở Cuebo khi không có thiết bị nào, với Mặc định của hệ điều hành:** khe 1 ghi *Không có
-  thiết bị âm thanh · Cuebo mở thiết bị khi được cắm vào*, và thanh dưới ghi *Không có thiết
-  bị âm thanh: đang phát im lặng*. Cắm một thiết bị vào thì Cuebo mở thiết bị mặc định: trên
-  Windows và macOS khi hệ điều hành lại có thiết bị mặc định, trên Linux khi danh sách thiết
-  bị đổi. Có thiết bị trong danh sách mà thiết bị mặc định không mở được thì khe 1 ghi
-  *Không mở được thiết bị · Cuebo thử lại mỗi giây* và thanh dưới ghi *Không mở được thiết
-  bị âm thanh: đang phát im lặng*; Cuebo thử lại mỗi giây trên Windows và macOS, còn trên
-  Linux thì mỗi lần danh sách thiết bị đổi.
+- **Mở Cuebo khi không có thiết bị nào, với Mặc định của hệ điều hành:** khe 1 ghi
+  *Không có thiết bị âm thanh · Cuebo mở thiết bị khi được cắm vào*, và thanh dưới cùng ghi
+  *Không có thiết bị âm thanh: đang phát im lặng*. Cắm một thiết bị vào thì Cuebo mở thiết bị
+  mặc định: trên Windows và macOS khi hệ điều hành lại có thiết bị mặc định, trên Linux khi
+  danh sách thiết bị đổi. Có thiết bị trong danh sách mà thiết bị mặc định không mở được thì
+  khe 1 ghi *Không mở được thiết bị · Cuebo thử lại mỗi giây* và thanh dưới cùng ghi
+  *Không mở được thiết bị âm thanh: đang phát im lặng*; Cuebo thử lại mỗi giây trên Windows và
+  macOS, còn trên Linux thì mỗi lần danh sách thiết bị đổi.
 - **Linux, Mặc định của hệ điều hành, thiết bị cắm lại rất nhanh:** nếu thiết bị mặc định mất
   rồi có lại trong danh sách trong vòng khoảng một giây, trước khi Cuebo xem danh sách, thì
   sau đó danh sách không đổi nữa, nên khe 1 có thể đứng ở *Không mở được thiết bị · Cuebo thử
@@ -725,7 +725,7 @@ ra, hoặc các khe ở trên cho LTC ra card thứ hai hay thứ ba.
   [Khi nào thông điệp đi](#khi-nào-thông-điệp-đi)).
 
 Thanh trượt đổi tiếng ngay trong lúc bạn kéo, và giá trị được lưu khi bạn thả tay. Ở bản
-dựng không có lõi phát âm thanh, như khi giao diện chạy trong trình duyệt, thanh dưới ghi
+dựng không có lõi phát âm thanh, như khi giao diện chạy trong trình duyệt, thanh dưới cùng ghi
 *Bản dựng này chưa có lõi phát âm thanh* và bốn điều khiển này bị tắt. Khi cửa sổ hẹp hơn
 1200 px, số dB của **OUT** và **LTC** (và chữ *Tắt*) bị ẩn.
 
@@ -828,37 +828,39 @@ Khi có chuyện:
   vào lại. Thanh dưới cùng ghi *Nhạc bị ngắt: không đọc kịp từ đĩa*, tới 5 giây sau lần ngắt
   cuối, cả trong Show Mode.
 - **Đĩa không đọc được.** Một phần cache không đọc được nghe cũng như vậy: đoạn đó im, và
-  thanh dưới ghi *Nhạc bị ngắt: không đọc kịp từ đĩa*. Sau ba lần lỗi liền, thanh dưới ghi
-  *Không đọc được cache của track này: xóa cache rồi nạp lại track*; trỏ vào thì hiện *the
-  cache could not be read:* kèm lý do (câu này chỉ có tiếng Anh). Dòng này tự hết khi đọc lại
-  được cache. Nếu nó không hết, bấm **Xóa cache** rồi chọn lại track: cache được tạo lại.
+  thanh dưới cùng ghi *Nhạc bị ngắt: không đọc kịp từ đĩa*. Sau ba lần lỗi liền, thanh dưới
+  cùng ghi *Không đọc được cache của track này: xóa cache rồi nạp lại track*; trỏ vào thì hiện
+  *the cache could not be read:* kèm lý do (câu này chỉ có tiếng Anh). Dòng này tự hết khi đọc
+  lại được cache. Nếu nó không hết, bấm **Xóa cache** rồi chọn lại track: cache được tạo lại.
 - **Đĩa đầy.** Khi không ghi được cache, Cuebo xóa trước mọi cache cũ không cần tới rồi thử
-  lại. Nếu vẫn không đủ chỗ, không có gì ghi dở được giữ lại, và thanh dưới ghi *Không đủ chỗ
-  trên đĩa cho cache của track này: dọn bớt đĩa hoặc xóa cache*; trỏ vào thì hiện lý do, *not
-  enough disk space for the cache* (câu này chỉ có tiếng Anh). Hãy dọn chỗ trên đĩa chứa thư
-  mục dữ liệu của Cuebo (không phải đĩa chứa file nhạc), rồi chọn lại track.
-- **Cache cũ không xóa được.** Thanh dưới, và Cài đặt > Đầu ra âm thanh, ghi *Không xóa được
-  một số cache nhạc cũ: cache có thể vượt giới hạn*; trỏ vào thì thấy số file, hay lý do không
-  đọc được thư mục (câu này chỉ có tiếng Anh). Thường là do
-  một chương trình khác đang giữ file (trình diệt virus trên Windows), hay quyền của thư mục
-  không cho. Nhạc vẫn phát. Đóng chương trình đó rồi bấm **Xóa cache**: dòng này hết khi
-  không còn file nào kẹt.
-- **Dài hơn 4 giờ.** Track như vậy bị từ chối: thanh dưới ghi *Track này dài hơn 4 giờ: Cuebo
-  không phát được*, trỏ vào thì hiện lý do, *longer than 4 hours* (câu này chỉ có tiếng Anh).
-- **File không ghi độ dài.** Có file không cho biết nó dài bao nhiêu: vài file MP3, file
-  FLAC không ghi số mẫu, vài file Ogg và AAC. File như vậy không vào được cache, nên chỉ phát
-  từ bộ nhớ, tới 90 phút. File dài hơn bị từ chối, sau khi Cuebo đã đọc nó tới mốc đó, nên
-  mất một lúc: thanh dưới ghi *File này không ghi độ dài và dài hơn 90 phút: hãy lưu lại thành
-  FLAC*, trỏ vào thì hiện lý do bằng lời của engine (chỉ có tiếng Anh). Hãy lưu lại file thành
-  FLAC rồi trỏ track sang file mới.
+  lại. Nếu vẫn không đủ chỗ, không có gì ghi dở được giữ lại, và thanh dưới cùng ghi
+  *Không đủ chỗ trên đĩa cho cache của track này: dọn bớt đĩa hoặc xóa cache*; trỏ vào thì
+  hiện lý do, *not enough disk space for the cache* (câu này chỉ có tiếng Anh). Hãy dọn chỗ
+  trên đĩa chứa thư mục dữ liệu của Cuebo (không phải đĩa chứa file nhạc), rồi chọn lại track.
+- **Cache cũ không xóa được.** Thanh dưới cùng, và Cài đặt > Đầu ra âm thanh, ghi
+  *Không xóa được một số cache nhạc cũ: cache có thể vượt giới hạn*; trỏ vào thì thấy số file,
+  hay lý do không đọc được thư mục (câu này chỉ có tiếng Anh). Thường là do một chương trình
+  khác đang giữ file (trình diệt virus trên Windows), hay quyền của thư mục không cho. Nhạc
+  vẫn phát. Đóng chương trình đó rồi bấm **Xóa cache**: dòng này hết khi không còn file nào
+  kẹt.
+- **Dài hơn 4 giờ.** Track như vậy bị từ chối: thanh dưới cùng ghi
+  *Track này dài hơn 4 giờ: Cuebo không phát được*, trỏ vào thì hiện lý do,
+  *longer than 4 hours* (câu này chỉ có tiếng Anh).
+- **File không ghi độ dài.** Có file không cho biết nó dài bao nhiêu: vài file MP3, file FLAC
+  không ghi số mẫu, vài file Ogg và AAC. File như vậy không vào được cache, nên chỉ phát từ bộ
+  nhớ, tới 90 phút. File dài hơn bị từ chối, sau khi Cuebo đã đọc nó tới mốc đó, nên mất một
+  lúc: thanh dưới cùng ghi
+  *File này không ghi độ dài và dài hơn 90 phút: hãy lưu lại thành FLAC*, trỏ vào thì hiện lý
+  do bằng lời của engine (chỉ có tiếng Anh). Hãy lưu lại file thành FLAC rồi trỏ track sang
+  file mới.
 
-Thanh dưới nói rõ chuyện gì và nên làm gì; trỏ vào thì luôn hiện lý do gốc của engine, bằng
+Thanh dưới cùng nói rõ chuyện gì và nên làm gì; trỏ vào thì luôn hiện lý do gốc của engine, bằng
 tiếng Anh. Chuyện nào nó không nhận ra thì vẫn ghi *Không phát được file nhạc của track này*.
 Khi thiết bị âm thanh cũng có lỗi, lỗi của track hiện thành thông báo thứ hai bên cạnh thông
 báo của thiết bị, và mất đi khi một lần nạp sau đọc được file. Lỗi của cache cũng hiện như
 vậy, bên cạnh lỗi của thiết bị hay của file; không lỗi nào báo hai lần.
 
-| Chuyện | Thanh dưới ghi | Nên làm |
+| Chuyện | Thanh dưới cùng ghi | Nên làm |
 | --- | --- | --- |
 | File không có tiếng: video không có track âm thanh, hay file âm thanh không chứa gì | *File của track này không có tiếng* | Trỏ track sang một file có tiếng. |
 | Đĩa chứa cache đầy | *Không đủ chỗ trên đĩa cho cache của track này: dọn bớt đĩa hoặc xóa cache* | Dọn chỗ trên đĩa chứa thư mục dữ liệu của Cuebo, hoặc bấm **Xóa cache**, rồi chọn lại track. |
@@ -869,14 +871,14 @@ vậy, bên cạnh lỗi của thiết bị hay của file; không lỗi nào b�
 | Không ghi được cache | *Không ghi được cache của track này: kiểm tra quyền ghi vào thư mục dữ liệu của Cuebo* | Kiểm tra quyền của thư mục dữ liệu của Cuebo, rồi chọn lại track. |
 | Chuyện khác | *Không phát được file nhạc của track này* | Trỏ vào để xem lý do. |
 
-**Dời kim phát trong track dài.** Tua, **Tới cue**, chọn một cue trong bảng hay một lệnh
-OSC tới chỗ mà nhạc chưa được đọc thì chờ nhạc, tối đa 250 ms: nhạc, kim phát, timecode
-(LTC, MTC, Art-Net) và các cue OSC vẫn chạy tiếp từ chỗ cũ, rồi cùng nhảy tới đó. Một lần tua
-thôi chờ ngay khi có lần tua mới hơn, nên khi kéo trên thước, kim phát không bao giờ bị giữ
-lại, và nó dừng đúng chỗ bạn thả. Nếu sau 250 ms nhạc vẫn chưa có thì
-vẫn nhảy: nhạc im tới khi đọc xong, và thanh dưới ghi *Nhạc bị ngắt: không đọc kịp từ đĩa*.
-[Vòng lặp A–B](#vòng-lặp-ab) giữ sẵn phần nhạc từ A trở đi, nên mỗi vòng quay về A không bị
-hụt.
+**Dời kim phát trong track dài.** Bấm hay kéo trên dạng sóng hay thước, **Tới cue**, chọn một
+cue trong bảng hay một lệnh OSC tới chỗ mà nhạc chưa được đọc thì chờ nhạc, tối đa 250 ms:
+nhạc, kim phát, timecode (LTC, MTC, Art-Net) và các cue OSC vẫn chạy tiếp từ chỗ cũ, rồi cùng
+nhảy tới đó. Một lần dời kim phát thôi chờ ngay khi có lần dời mới hơn, nên khi kéo trên
+thước, kim phát không bao giờ bị giữ lại, và nó dừng đúng chỗ bạn thả. Nếu sau 250 ms nhạc vẫn
+chưa có thì vẫn nhảy: nhạc im tới khi đọc xong, và thanh dưới cùng ghi
+*Nhạc bị ngắt: không đọc kịp từ đĩa*. [Vòng lặp A–B](#vòng-lặp-ab) giữ sẵn phần nhạc từ A trở
+đi, nên mỗi vòng quay về A không bị hụt.
 
 ### Timecode
 
@@ -922,13 +924,13 @@ hụt.
   đồng hồ của máy tính, và thanh dưới cùng ghi *Thiết bị âm thanh đã ngắt: nhạc đang im lặng,
   timecode vẫn chạy*. Cắm lại thì Cuebo tự mở nó; nhạc vào lại đúng chỗ kim phát đang tới (xem
   [Khi thiết bị âm thanh mất](#khi-thiết-bị-âm-thanh-mất)).
-- **Không mở được thiết bị âm thanh:** thanh dưới ghi *Không mở được thiết bị âm thanh:
+- **Không mở được thiết bị âm thanh:** thanh dưới cùng ghi *Không mở được thiết bị âm thanh:
   đang phát im lặng*, khe 1 ghi *Không mở được thiết bị · Cuebo thử lại mỗi giây*, và kim
   phát cùng timecode chạy trong im lặng. Khi thiết bị còn trong danh sách, Cuebo thử mở nó
   mỗi giây một lần, và mở được là mở ngay; khi đó dòng báo tắt. Thiết bị không còn trong
   danh sách thì là *Chưa kết nối*, và được mở khi nó trở lại.
-- **Không phát được nhạc của một track:** thanh dưới ghi *Không phát được file nhạc của track
-  này*.
+- **Không phát được nhạc của một track:** thanh dưới cùng ghi
+  *Không phát được file nhạc của track này*.
 - **Khi đang phát, máy không tự ngủ.**
 
 ### Giới hạn
@@ -998,7 +1000,7 @@ Cuebo nhảy theo ngay.
 
 Với một [track dài](#track-dài) phát từ cache, Cuebo không chờ nhạc khi timecode vào đang điều
 khiển, để không bao giờ chậm hơn máy kia. Sau một cú nhảy lớn, nhạc có thể im một lúc, lâu
-bao nhiêu tùy đĩa, và thanh dưới ghi *Nhạc bị ngắt: không đọc kịp từ đĩa*.
+bao nhiêu tùy đĩa, và thanh dưới cùng ghi *Nhạc bị ngắt: không đọc kịp từ đĩa*.
 
 Cuebo chỉ chạy theo trên track đang chọn và không tự đổi track. Khi timecode vào thuộc
 track khác, nhóm này ghi *Timecode vào thuộc track …* và Cuebo đứng chờ.
@@ -1197,8 +1199,8 @@ riêng đang trống thì gửi thông điệp của loại. Ô hiện nó mờ.
   được giao diện đã chọn ở trên.
 - Nhóm này hiện *Tắt*, *Đang nghe* hay *Lỗi*, số lệnh đã nhận và đã bỏ, và lệnh cuối.
 
-**Tắt OSC** ở thanh dưới, cạnh Tắt LTC, dừng thông điệp của các cue ngay. Nó dùng được trong
-Show Mode. **Đặt lại mặc định** đưa mục này về trống.
+**Tắt OSC** ở thanh dưới cùng, cạnh Tắt LTC, dừng thông điệp của các cue ngay. Nó dùng được
+trong Show Mode. **Đặt lại mặc định** đưa mục này về trống.
 
 **An toàn**
 
@@ -1403,15 +1405,15 @@ cắt. Hãy xem [đồng hồ mức](#đồng-hồ-mức) và hạ âm lượng 
   thì nó vào đúng chỗ, kể cả giữa lúc đang phát. Khe vào giữa lúc đang phát thì im tới khi
   đọc được khối tiếng đầu tiên, rồi fade vào trong 5 ms, nên không lách tách. Như một track,
   một khe dài tối đa 4 giờ.
-- Tua xa trong track thì chờ cả tiếng của các khe, như với nhạc: tối đa 250 ms tính chung
-  cho mọi khe. Khe chưa xong lúc đó thì im một lúc rồi vào đúng chỗ.
+- Dời kim phát xa trong track thì chờ cả tiếng của các khe, như với nhạc: tối đa 250 ms tính
+  chung cho mọi khe. Khe chưa xong lúc đó thì im một lúc rồi vào đúng chỗ.
 - Âm lượng và **Tắt tiếng** của một khe thuộc về track của nó: không đổi Media 2 hay Media 3
   của track khác.
 - Đổi âm lượng, **Tắt tiếng** hay offset khi đang phát không nạp lại track. Âm lượng hay
   **Tắt tiếng** mới đi dần trong 10 ms, nên không lách tách. Offset mới làm khe fade ra, dời
   đi, rồi fade vào lại ở chỗ mới, chứ không nhảy thẳng.
 - Nếu đĩa không đưa kịp tiếng của một khe, chỉ khe đó im một lúc; kim phát và LTC không lệch,
-  và thanh dưới ghi *Nhạc bị ngắt: không đọc kịp từ đĩa*, như với nhạc của track.
+  và thanh dưới cùng ghi *Nhạc bị ngắt: không đọc kịp từ đĩa*, như với nhạc của track.
 - [Đồng hồ mức](#đồng-hồ-mức) của khe 1 đo cả tổng, gồm Media 2 và Media 3.
 - Cuebo đọc tiếng của video `mp4`, `m4v` và `mov` khi tiếng là AAC-LC (mono hay stereo) hoặc
   PCM. Các trường hợp khác, như file `webm` hay AAC hơn hai kênh, thì video vẫn phát nhưng
@@ -1498,8 +1500,9 @@ sudo apt install gstreamer1.0-plugins-bad gstreamer1.0-libav
 
 H.264 cần `gstreamer1.0-libav`. Thiếu hai gói này thì không video nào phát được, kể cả VP9
 trong WebM dù GStreamer đứng riêng đọc được. Có hai gói, trên Ubuntu 24.04, một file `mp4`
-H.264 và một file `webm` VP9 đều phát được trong lần thử, và mỗi lần tua đều tới đúng khung,
-mất 17 tới 34 ms (lần tua đầu ngay sau khi bắt đầu phát mất khoảng 0,1 tới 0,2 giây).
+H.264 và một file `webm` VP9 đều phát được trong lần thử, và mỗi lần dời kim phát video đều
+tới đúng khung, mất 17 tới 34 ms (lần dời đầu ngay sau khi bắt đầu phát mất khoảng 0,1 tới 0,2
+giây).
 
 ### Vùng video
 
@@ -1510,11 +1513,11 @@ Overlay được vẽ đè lên hình. Track không có video thì vùng này gi
 hay Timeline Breakdown.
 
 Cuebo nhắm giữ video lệch nhạc không quá 40 ms khi đang phát (một khung ở 25 fps; mọi frame
-rate đều là 40 ms đó), và tới đúng hình trong nửa giây sau khi tua, đổi track hay nhảy trong
-lúc chạy theo timecode. Nó chỉ dời hình khi lệch quá 80 ms, hoặc lệch từ 40 tới 80 ms nhiều
-lần liền, để video đang chạy đều không bị dừng vô cớ. Khi video còn đang tua hay chưa có hình,
-Cuebo không bảo nó tua nữa, và hai lần tua cách nhau ít nhất 100 ms, để file nạp chậm không bị
-bảo tua đi tua lại. Việc này chưa được đo trên máy thật.
+rate đều là 40 ms đó), và tới đúng hình trong nửa giây sau khi dời kim phát, đổi track hay
+nhảy trong lúc chạy theo timecode. Nó chỉ dời hình khi lệch quá 80 ms, hoặc lệch từ 40 tới 80
+ms nhiều lần liền, để video đang chạy đều không bị dừng vô cớ. Khi video còn đang nhảy tới chỗ
+mới hay chưa có hình, Cuebo không bảo nó nhảy nữa, và hai lần bảo nhảy cách nhau ít nhất 100
+ms, để file nạp chậm không bị bảo nhảy đi nhảy lại. Việc này chưa được đo trên máy thật.
 
 ### Cửa sổ video
 
@@ -1602,7 +1605,7 @@ offset hoặc vị trí trong danh sách), thay đổi có hiệu lực ngay.
 
 Bộ nhớ chỉ giữ hai track: track đang phát và track sau nó. Track dài hơn 90 phút thì phát từ
 cache trên đĩa (xem [Track dài](#track-dài)). Track kế dài chưa có trong cache được đọc trong
-lúc track này phát, và thanh dưới ghi *Track kế: đang chuẩn bị nhạc… n%*; nếu nó chưa xong
+lúc track này phát, và thanh dưới cùng ghi *Track kế: đang chuẩn bị nhạc… n%*; nếu nó chưa xong
 lúc chuyển, Cuebo chuyển sang nó và chờ tới khi xong rồi mới phát, và **Tạm dừng** hủy việc
 chờ đó (xem [Track dài](#track-dài)).
 
