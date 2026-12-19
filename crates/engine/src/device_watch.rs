@@ -613,4 +613,75 @@ mod tests {
             [pair("X (id1)", "X")]
         );
     }
+
+    fn device(id: Option<&str>, label: &str) -> DeviceRef {
+        DeviceRef {
+            id: id.map(str::to_string),
+            ..DeviceRef::from(label)
+        }
+    }
+
+    fn found_by_id(
+        wanted: &[DeviceRef],
+        in_use: &[DeviceRef],
+        devices: &[(&str, Option<&str>, Option<&str>)],
+    ) -> Vec<(DeviceRef, DeviceRef)> {
+        let listed: Vec<Listed> = devices
+            .iter()
+            .map(|(name, raw, id)| {
+                let owned = |id: &Option<&str>| id.map(str::to_string);
+                (name.to_string(), owned(raw), owned(id))
+            })
+            .collect();
+        matches(wanted, in_use, &listed)
+    }
+
+    #[test]
+    fn a_device_with_the_stored_id_is_found_under_another_label() {
+        let found = found_by_id(
+            &[device(Some("a:1"), "USB")],
+            &[],
+            &[("USB Pro", Some("1"), Some("a:1")), ("Other", None, None)],
+        );
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].1.label, "USB Pro");
+        assert_eq!(found[0].1.id.as_deref(), Some("a:1"));
+    }
+
+    #[test]
+    fn a_device_listed_under_the_label_with_another_stored_id_is_not_that_device() {
+        // Slot 2's twin is not listed, so no stand-in of that name may be given either.
+        let found = found_by_id(
+            &[device(Some("a:1"), "USB")],
+            &[device(Some("a:9"), "USB (9)")],
+            &[("USB", Some("2"), Some("a:2"))],
+        );
+        assert!(found.is_empty());
+    }
+
+    #[test]
+    fn a_device_in_use_is_placed_by_its_stored_id_under_another_label() {
+        // Slot 2 runs a:2, known as "USB" while it was alone: placed, it bars nothing else.
+        let found = found_by_id(
+            &[DeviceRef::from("USB")],
+            &[device(Some("a:2"), "USB")],
+            &[
+                ("USB", Some("1"), Some("a:1")),
+                ("USB", Some("2"), Some("a:2")),
+            ],
+        );
+        assert_eq!(labels(found), [pair("USB", "USB (1)")]);
+    }
+
+    #[test]
+    fn a_stand_in_with_ids_needs_the_one_device_of_that_name() {
+        let wanted = [device(Some("a:1"), "USB")];
+        let twins = [
+            ("USB", Some("2"), Some("a:2")),
+            ("USB", Some("3"), Some("a:3")),
+        ];
+        assert!(found_by_id(&wanted, &[], &twins).is_empty());
+        let one = found_by_id(&wanted, &[], &twins[..1]);
+        assert_eq!(labels(one), [pair("USB", "USB")]);
+    }
 }
