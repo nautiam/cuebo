@@ -49,3 +49,12 @@ rate, Timecode, LTC, MTC, Art-Net, OSC, Show Mode, Solo, Undo, Redo, template.
 | type (gõ chữ) | gõ | |
 | import / export | nhập / xuất | |
 | chase (timecode vào) | chạy theo | |
+| seek / move the playhead | dời kim phát | |
+| bottom bar | thanh dưới cùng | |
+| A–B loop | vòng lặp A–B | |
+| ruler | thước | |
+| freewheel | chạy đà | |
+| level meter | đồng hồ mức | |
+| routing | định tuyến | |
+| shared delay (D) | độ trễ chung | |
+| overview strip | dải tổng quan | |
