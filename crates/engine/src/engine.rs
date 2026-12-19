@@ -2996,12 +2996,16 @@ impl Control {
             Message::Pause(seq, pressed) => {
                 self.waiting_play = None;
                 self.sent_seq = seq;
-                // A core heard as it plays stops where it takes the Pause in: a line stopped
-                // earlier would go back once it is heard.
-                let told = self.device_still() || !self.core_heard(Instant::now());
                 let follows = self.open_unheard();
-                let lead = self.unheard.map(|line| line.lead).filter(|_| told);
-                self.turn_unheard_at(None, Some(false), lead.map(|lead| pressed + lead));
+                // Heard on past the press, it stops where the core takes it, not back there.
+                let rendered = match self.link.shared.map.heard_rendered_until() {
+                    u64::MAX => None,
+                    nanos => Some(self.epoch + Duration::from_nanos(nanos)),
+                };
+                let heard = self
+                    .unheard
+                    .map(|line| (pressed + line.lead).max(rendered.unwrap_or(pressed)));
+                self.turn_unheard_at(None, Some(false), heard);
                 self.send(Command::Pause { seq });
                 self.land_pause_on_line();
                 self.line_took_all(follows);
@@ -4267,8 +4271,10 @@ impl Control {
         let span = self
             .loop_span(Some(view))
             .map(|(a, b)| (track(a), track(b)));
+        // Where it came from is known only since the line began: before, it was not in the loop.
+        let came = (at >= line.first).then_some(line.came);
         Some(
-            round_back(span, Some(line.came), line.position, position)
+            round_back(span, came, line.position, position)
                 .unwrap_or(position.max(view.pre_roll.1)),
         )
     }
@@ -4322,7 +4328,7 @@ impl Control {
         self.turn_unheard_at(position, moving, None);
     }
 
-    /// `heard`: when `position` is heard, for one sent landed by it.
+    /// `heard`: when the turn is heard: `position`, for one sent landed by it, or a Pause.
     fn turn_unheard_at(
         &mut self,
         position: Option<i64>,
