@@ -4009,7 +4009,7 @@ impl Control {
                 Some((position, false))
             }
             _ if applied.loads == self.current && !self.stood_on_line(applied) => {
-                Some((self.heard_position(applied, heard_at)?, true))
+                Some((self.heard_position(applied, heard_at, true)?, true))
             }
             _ => {
                 let runs = self.unheard.is_some_and(|line| {
@@ -4042,6 +4042,7 @@ impl Control {
         let span = self
             .loop_span(Some(view))
             .map(|(a, b)| (track(a), track(b)));
+        let told = told.min(view.frames.1 - 1);
         Some(round_back(span, line.came, position, told).unwrap_or(told.max(view.pre_roll.1)))
     }
 
@@ -4118,7 +4119,7 @@ impl Control {
         };
         let latency = device.health.latency().map_or(0, |(nanos, _)| nanos);
         let lead = Duration::from_nanos(self.applied_delay_nanos + latency);
-        let Some(position) = self.heard_position(&applied, now) else {
+        let Some(position) = self.heard_position(&applied, now, false) else {
             return false;
         };
         let moving = applied.snapshot.status == Status::Playing;
@@ -4355,7 +4356,8 @@ impl Control {
     }
 
     /// The track position the line of the current link reaches at `at`, round a loop the core takes.
-    fn heard_position(&mut self, applied: &Applied, at: Instant) -> Option<i64> {
+    /// `past_end`: for a new core to land on, so not held short of the end.
+    fn heard_position(&mut self, applied: &Applied, at: Instant, past_end: bool) -> Option<i64> {
         let view = self.view_of(applied.loads)?;
         let snapshot = applied.snapshot;
         let mut position = snapshot.position;
@@ -4363,14 +4365,21 @@ impl Control {
         if self.smoother.generation() != Some(snapshot.generation) {
             self.smoother.update(self.link.shared.map.read());
         }
+        let nanos = at.saturating_duration_since(self.epoch).as_nanos() as u64;
+        let rate = self.smoother.nanos_per_sample();
         if snapshot.status == Status::Playing
             && self.smoother.generation() == Some(snapshot.generation)
         {
-            let nanos = at.saturating_duration_since(self.epoch).as_nanos() as u64;
-            let rate = self.smoother.nanos_per_sample();
             position = (self.link.shared.map)
                 .short_of_jump(nanos, snapshot.generation, rate)
                 .unwrap_or_else(|| self.smoother.position_at(nanos));
+        } else if snapshot.status == Status::Playing && past_end {
+            // Switched inside the last block: its anchor comes with the next, which a lost
+            // device never renders. The snapshot is where that block ends.
+            let until = self.link.shared.map.heard_rendered_until();
+            if until != u64::MAX && nanos >= until {
+                position += ((nanos - until) as f64 / rate) as i64;
+            }
         }
         // The core loops only while short of B: past it, as with a loop set behind, it plays on.
         match snapshot
@@ -4380,7 +4389,8 @@ impl Control {
             Some((a, b)) if position >= b => position = a + (position - a) % (b - a),
             Some(_) => {}
             // Short of the end, the core plays its end action; past it, it would start again.
-            None => position = position.min(view.frames.0 - 1),
+            None if !past_end => position = position.min(view.frames.0 - 1),
+            None => {}
         }
         Some(self.to_track(Some(&view), applied.loads, position))
     }
@@ -4556,9 +4566,17 @@ impl Control {
         }
         if self.spec.is_some() {
             self.install_track(!runs);
-            if let Some(position) = kept {
-                let heard =
+            if let Some(mut position) = kept {
+                let mut heard =
                     heard.map(|(at, came)| (at.duration_since(self.epoch).as_nanos() as u64, came));
+                // Run on past the end: landed at it as much earlier, it plays on as the old would.
+                if let (Some(view), Some((at, _))) = (self.view.as_deref(), heard.as_mut()) {
+                    let over = position - (view.frames.1 - 1);
+                    if over > 0 {
+                        *at = at.saturating_sub(frames_nanos(over as usize, view.rate));
+                        position = view.frames.1 - 1;
+                    }
+                }
                 self.jump(position, !runs, heard);
             }
         }
