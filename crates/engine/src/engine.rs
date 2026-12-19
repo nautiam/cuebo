@@ -2892,6 +2892,7 @@ impl Control {
                     let follows = self.open_unheard();
                     self.turn_unheard(None, Some(true));
                     self.send(Command::Play { seq });
+                    self.land_on_line();
                     self.line_took_all(follows);
                 }
             }
@@ -4168,6 +4169,18 @@ impl Control {
                 ran,
                 ..line
             });
+        }
+    }
+
+    /// A core heard, then standing, comes in on the line once it calls back again, not late by
+    /// as long as it stood. Sent after the Play, which drops a landing sent before it.
+    fn land_on_line(&mut self) {
+        let Some(line) = self.unheard.filter(|line| line.loads == self.current) else {
+            return;
+        };
+        if self.device_still() && self.device_callbacks() > 0 {
+            let at = line.at.saturating_duration_since(self.epoch).as_nanos() as u64;
+            self.jump(line.position, false, Some((at, line.came)));
         }
     }
 
@@ -6374,13 +6387,17 @@ impl Control {
 
     fn chase_play(&mut self, position: i64, now: Instant, lead: f64) {
         self.drop_waiting_play();
+        let follows = self.open_unheard();
         self.chase_seek(position, now, lead);
+        self.turn_unheard(Some(position), Some(true));
         let seq = self.sent_seq;
         if self.loading.is_some() {
             self.waiting_play = Some(seq);
         } else {
             self.send(Command::Play { seq });
+            self.land_on_line();
         }
+        self.line_took_all(follows);
     }
 
     /// `lead`: the one `position` was taken with.
@@ -6639,16 +6656,16 @@ impl Control {
             self.reported_heard = Some(self.epoch + heard_at);
         }
         let mut state = self.state(view.as_deref(), applied, position);
-        // Standing on what was sent since, it is told as that would be heard. A play waits
-        // for the core: before its first callback a device stands as if it were gone.
-        let line = self.unheard.filter(|line| {
-            self.stood_on_line(&applied) && (!line.moving || state.status == Status::Playing)
-        });
+        // Standing on what was sent since, it is told as that would be heard. Before the core's
+        // first callback there is no line to tell: open_unheard waits for its Load to apply.
+        let line = self.unheard.filter(|_| self.stood_on_line(&applied));
         if let Some((line, position)) =
             line.and_then(|line| Some((line, self.unheard_at(Instant::now())?)))
         {
             state.position_samples = position;
             if line.moving {
+                state.status = Status::Playing;
+                state.seq = state.seq.max(self.sent_seq);
                 let since = self.epoch.elapsed();
                 state.heard_at_unix_ms =
                     unix_ms_at(since.as_nanos() as f64, since, SystemTime::now());

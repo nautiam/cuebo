@@ -56,6 +56,8 @@ struct Plug {
     flapping: AtomicBool,
     /// It opens, but its callbacks do not come.
     mute: Arc<AtomicBool>,
+    /// Muted, its clock goes on: what it renders once it calls back again is heard from then.
+    skips_mute: Arc<AtomicBool>,
     /// Reported, and when each block is heard; 0 reports none.
     latency_ns: Arc<AtomicU64>,
     /// Each stream calls back once, then hangs without saying so.
@@ -135,6 +137,7 @@ impl Fake {
                 opens_unlisted: AtomicBool::new(false),
                 flapping: AtomicBool::new(false),
                 mute: Arc::default(),
+                skips_mute: Arc::default(),
                 latency_ns: Arc::default(),
                 stands: AtomicBool::new(false),
                 first_late_ms: AtomicU64::new(0),
@@ -230,6 +233,7 @@ impl Fake {
         *plug.health.lock().unwrap() = Some(health.clone());
         let stop = Arc::new(AtomicBool::new(false));
         let (stopping, beat, mute) = (stop.clone(), health.clone(), plug.mute.clone());
+        let skips_mute = plug.skips_mute.clone();
         let latency = plug.latency_ns.load(Ordering::SeqCst);
         let stands = plug.stands.load(Ordering::SeqCst);
         let first_late = Duration::from_millis(plug.first_late_ms.load(Ordering::SeqCst));
@@ -270,6 +274,9 @@ impl Fake {
                     heard.lock().unwrap().push((heard_at, out[0], last));
                     beat.callback();
                     clock += block as u64;
+                }
+                if mute.load(Ordering::SeqCst) && skips_mute.load(Ordering::SeqCst) {
+                    clock = clock.max(due / block as u64 * block as u64);
                 }
                 let (asleep, wait) = (Instant::now(), Duration::from_millis(3));
                 sleep(wait);
@@ -1783,6 +1790,120 @@ fn a_chase_play_while_the_device_stands_is_told_at_once() {
     let started = Instant::now();
     sent.stopped.store(false, Ordering::SeqCst);
     told_playing_at_once(&engine, started);
+}
+
+/// "A" stands, a Play or a Pause is sent, and "A" calls back again `resume` later, before it is
+/// taken as lost.
+struct Resumed {
+    /// The furthest the playhead told went back, in samples.
+    back: i64,
+    /// Where the transport stands in the end, off where the Pause was told; 0 after a Play.
+    held_off: i64,
+    /// How far, in ms, the music came in off the line told, and how often it broke after.
+    came_in: (Option<f64>, usize),
+}
+
+fn resumed_after_a_stand(play: bool, resume: Duration) -> Resumed {
+    let fake = Fake::new(&[("A", None, true)]);
+    let plug = fake.plug("A", None);
+    plug.skips_mute.store(true, Ordering::SeqCst);
+    let engine = start_loading(&fake, ramp());
+    engine.set_device(Some("A"));
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_until("A plays", || {
+        engine.state().status == Status::Playing && device(&engine).as_deref() == Some("A")
+    });
+    sleep(Duration::from_millis(500));
+    if play {
+        engine.pause(3);
+        wait_until("paused", || engine.state().status == Status::Paused);
+        sleep(Duration::from_millis(300));
+    }
+    let stands = engine.state().position_samples;
+    plug.mute.store(true, Ordering::SeqCst);
+    // Past a stall, well short of a loss.
+    sleep(Duration::from_millis(300));
+    let sent = Instant::now();
+    match play {
+        true => engine.play(4),
+        false => engine.pause(4),
+    }
+    let told_as = if play {
+        Status::Playing
+    } else {
+        Status::Paused
+    };
+    let mut resumed = None;
+    let (mut most, mut back) = (None::<i64>, 0);
+    let mut told = None;
+    while sent.elapsed() < resume + Duration::from_millis(700) {
+        if resumed.is_none() && sent.elapsed() >= resume {
+            plug.mute.store(false, Ordering::SeqCst);
+            resumed = Some(Instant::now());
+        }
+        let state = engine.state();
+        if state.status == told_as {
+            told.get_or_insert(state.position_samples);
+            let at = state.position_samples;
+            back = back.max(most.map_or(0, |most| most - at));
+            most = Some(most.map_or(at, |most| most.max(at)));
+        }
+        sleep(Duration::from_millis(3));
+    }
+    assert_eq!(device(&engine).as_deref(), Some("A"), "taken as lost");
+    let held_off = match play {
+        true => 0,
+        false => engine.state().position_samples - told.unwrap_or(stands),
+    };
+    let heard = heard_on_a(&fake, resumed.unwrap() + Duration::from_millis(100));
+    let came_in = match heard.iter().position(|(_, position)| position.is_some()) {
+        Some(begins) if play => {
+            let (at, position) = heard[begins];
+            let line = stands as f64 + at.duration_since(sent).as_secs_f64() * f64::from(RATE);
+            let off = (position.unwrap() - line) / f64::from(RATE) * 1e3;
+            (Some(off), breaks_in(&fake, &heard[begins..]))
+        }
+        _ => (None, 0),
+    };
+    Resumed {
+        back,
+        held_off,
+        came_in,
+    }
+}
+
+/// A frame at 30 fps.
+const FRAME: i64 = RATE as i64 / 30;
+
+/// The Play told at once on the line: "A" back, the music comes in on it, and the playhead
+/// never goes back to where the core took the Play.
+#[test]
+fn a_play_while_the_device_stands_comes_in_on_its_line_when_the_device_calls_back() {
+    for resume in [300, 1_000].map(Duration::from_millis) {
+        let resumed = resumed_after_a_stand(true, resume);
+        let (off, breaks) = resumed.came_in;
+        assert!(
+            resumed.back <= FRAME && off.is_some_and(|off| off.abs() < 20.0) && breaks == 0,
+            "back {resume:?} on: went back {} samples, came in {off:?} ms off, {breaks} breaks",
+            resumed.back
+        );
+    }
+}
+
+/// The Pause told at once where the line stops: "A" back, the transport stays there.
+#[test]
+#[ignore = "#49: the core takes the Pause late, back where it stood"]
+fn a_pause_while_the_device_stands_holds_where_it_was_told_when_the_device_calls_back() {
+    for resume in [300, 1_000].map(Duration::from_millis) {
+        let resumed = resumed_after_a_stand(false, resume);
+        assert!(
+            resumed.back <= FRAME && resumed.held_off.abs() <= FRAME,
+            "back {resume:?} on: went back {} samples, held {} off",
+            resumed.back,
+            resumed.held_off
+        );
+    }
 }
 
 fn told_playing_at_once(engine: &Engine, started: Instant) {
