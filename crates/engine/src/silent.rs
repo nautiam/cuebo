@@ -13,6 +13,7 @@ pub(crate) const SILENT_RATE: u32 = 48_000;
 pub(crate) const SILENT_CHANNELS: usize = 2;
 const TICK_MS: u64 = 5;
 const TICK: Duration = Duration::from_millis(TICK_MS);
+const TICK_FRAMES: u32 = SILENT_RATE * TICK_MS as u32 / 1000;
 const CHUNK: u64 = 1024;
 /// After a longer stall (a laptop asleep) the time lost is skipped, as a device would.
 const MAX_CATCH_UP: u64 = SILENT_RATE as u64;
@@ -48,7 +49,7 @@ impl<R: Render> Silent<R> {
             .spawn(move || {
                 // It stands in for a device's realtime callback: held back past LEAD, a pause
                 // lands behind what the senders, at this priority too, already sent.
-                if let Err(why) = raise_current_thread(TICK) {
+                if let Err(why) = raise_current_thread(TICK_FRAMES, SILENT_RATE) {
                     static TOLD: Once = Once::new();
                     TOLD.call_once(|| {
                         eprintln!("silent clock: raising its priority was refused ({why}), it runs at normal priority");
