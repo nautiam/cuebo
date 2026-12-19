@@ -714,14 +714,25 @@ takes the device back by itself as soon as it returns.
   the settings because a device went away: the chosen device and the channels set for it are
   kept.
 
-**How Cuebo finds the device again.** While a slot has no device, Cuebo looks at the names of
-the devices once a second, on a thread of its own, and only reads their names; it looks only
-while some slot is missing its device. A device is found by its exact name first. Two devices
-with the same name are told apart by a suffix, which can change when they are plugged in
-again; then Cuebo takes the device with the same name without the suffix if there is just
-one such device, unless another slot is using that device or Cuebo is keeping it for another
-slot, and with two it keeps saying the device is not connected. A device that is listed but
-will not open is tried again once a second.
+**How Cuebo finds the device again.** While a slot has no device, Cuebo looks at the list of
+devices once a second, on a thread of its own, and only reads the list without opening
+anything; it looks only while some slot is missing its device. Cuebo remembers the device you
+chose itself, by the identity the system gives it, and not only its name, so the device is
+found as itself first, then by its exact name. Two devices with the same name are told apart
+by a suffix, which can change when they are plugged in again; then Cuebo takes the device
+with the same name without the suffix if there is just one such device, unless another slot
+is using that device or Cuebo is keeping it for another slot, and with two it keeps saying
+the device is not connected. A device that is listed but will not open is tried again once a
+second.
+
+**Two identical devices.** Plugged into another port, a device can get a new identity from
+the system, on Windows and macOS above all. If it is the only one of its kind, Cuebo uses it
+in place of the one chosen, and Settings says so: *In use in place of …* under slot 1,
+*Connected in place of …* under slot 2 or 3. Choose that device in the list to keep it.
+Until you do, it is a stand-in every time, and once a second identical device is plugged in,
+the slot keeps waiting for the one chosen. A device saved under a plain name only, such as
+*USB* from older settings, is still found by its name; Cuebo remembers it as itself only
+after you choose it once more in Settings.
 
 ### Another way: one device made by the system
 
