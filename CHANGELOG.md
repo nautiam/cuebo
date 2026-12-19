@@ -15,8 +15,8 @@ below before you rely on it.
 ### Added
 
 - **Projects.** New, open and save `.cuebo` project files, a list of recent projects, a
-  prompt before unsaved changes are lost, and an automatic backup every 5 minutes.
-  Templates keep the cue types of a project for the next one.
+  prompt before unsaved changes are lost, and an automatic backup, every 5 minutes unless
+  you change it. Templates keep the cue types of a project for the next one.
 - **Tracks.** Add audio files by dropping them on the window (wav, mp3, flac, m4a, aac,
   ogg), up to 4 hours each. Rename, reorder and colour them, set the frame rate (24, 25,
   29.97 drop-frame, 30), timecode offset and pre-roll of each, and relink a file that
@@ -25,14 +25,16 @@ below before you rely on it.
 - **Waveform and transport.** A waveform with a timecode ruler, zoom down to the samples
   themselves, an overview strip, the playhead, a timecode clock and a countdown to the next
   cue. An A–B loop to rehearse a part of a track.
-- **Cues.** Cue types with their own colours and keys; drop cues with the keys 1 to 0 while
-  the music plays; drag, label, number, fade, solo, lock and hide them; cut, copy and paste;
-  select with a box; type a cue's time in the cue list; *Go to Cue*; *Timeline Breakdown*;
-  cue types shown or hidden per track; **Edit All Tracks…**. Follow-on cues go a set time
-  after another cue, or after its fade (the TRIGGER and TRIGDELAY columns).
+- **Cues.** Cue types with their own colours and keys, which can be soloed, locked or
+  hidden; drop cues with the keys 1 to 0 while the music plays; drag, label, number and fade
+  them; cut, copy and paste; select with a box; type a cue's time in the cue list; *Go to
+  Cue*; *Timeline Breakdown*; cue types shown or hidden per track; **Edit All Tracks…**.
+  Follow-on cues go a set time after another cue, or after its fade (the TRIGGER and
+  TRIGDELAY columns).
 - **Import and export.** Cues from and to CSV or TAB files. Markers for Reaper (CSV), cues
   for ChamSys MagicQ (CSV, for *Import TC Timings*), and an audio file with LTC (24-bit
-  WAV: LTC only, or LTC on the left or the right channel).
+  WAV: LTC only, or LTC on the left or the right channel with the music in mono on the
+  other).
 - **Sound.** The music on up to three audio devices: slot 1, and slots 2 and 3, which play
   LTC and, with **Play music**, the music too, in step with slot 1. Each output channel
   plays the left, right or mono music, LTC, or nothing. Level meters for every output
