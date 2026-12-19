@@ -240,6 +240,8 @@ pub enum Command {
         seq: u64,
         position: i64,
         heard_at: u64,
+        /// Where the line was as it began to run on: see `round_back`.
+        came: i64,
     },
     ReturnToStart {
         seq: u64,
@@ -393,7 +395,7 @@ pub struct Core {
     /// Frames rendered with nothing sounding since the last that sounded.
     silent: usize,
     /// Kept from a `SeekHeard` until the run on it waits for plays.
-    seek_heard: Option<u64>,
+    seek_heard: Option<(u64, i64)>,
 }
 
 impl Core {
@@ -584,9 +586,10 @@ impl Core {
                 seq,
                 position,
                 heard_at,
+                came,
             } => {
                 self.seek(seq, position);
-                self.seek_heard = Some(heard_at);
+                self.seek_heard = Some((heard_at, came));
             }
             Command::ReturnToStart { seq, enabled } => {
                 self.seq = seq;
@@ -664,7 +667,7 @@ impl Core {
     /// Before the block from `wire` is published: on by as long as it is heard off `heard_at`,
     /// round the loop and up to the end as playing goes.
     pub fn land_seek(&mut self, wire: u64) {
-        let Some(meant) = self.seek_heard.filter(|_| self.status == Status::Playing) else {
+        let Some((meant, came)) = self.seek_heard.filter(|_| self.status == Status::Playing) else {
             return;
         };
         self.seek_heard = None;
@@ -676,10 +679,9 @@ impl Core {
             return;
         }
         self.position = match self.loop_span {
-            Some((a, b)) if from < b && (to >= b || (from >= a && to < a)) => {
-                a + (to - a).rem_euclid(b - a)
-            }
-            _ => to.clamp(self.first(), self.last()),
+            Some((a, b)) if from < b && to >= b => a + (to - a).rem_euclid(b - a),
+            span => round_back(span, came, from, to)
+                .unwrap_or_else(|| to.clamp(self.first(), self.last())),
         };
         self.ltc_from = self.next_frame_edge();
     }
@@ -1186,6 +1188,13 @@ impl Core {
 
 fn max_delay_frames(rate: u32) -> usize {
     (u64::from(MAX_OUTPUT_DELAY_MS) * u64::from(rate) / 1000) as usize
+}
+
+/// Back from `at` to `to`, past A: a line goes round to near B only if it `came` from in the
+/// loop. One that came into it from before A is still before A, as the core plays it.
+pub(crate) fn round_back(span: Option<(i64, i64)>, came: i64, at: i64, to: i64) -> Option<i64> {
+    let (a, b) = span.filter(|&(a, b)| b > a && (a..b).contains(&at) && (a..b).contains(&came))?;
+    (to < a).then(|| a + (to - a).rem_euclid(b - a))
 }
 
 /// A and B in order, within the track; `None` when shorter than a frame, which the LTC could

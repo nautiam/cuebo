@@ -21,7 +21,7 @@ use timecode::FrameRate;
 use crate::block_stream::{BlockSource, BlockStream, Streams, Window};
 use crate::chase::{ChaseConfig, ChaseState, Chaser, InputProblem, TimecodeSample, TimecodeSource};
 use crate::core::{
-    fit_loop, Command, Core, EndAction, LoadedTrack, Music, SlotMix, Snapshot, Status,
+    fit_loop, round_back, Command, Core, EndAction, LoadedTrack, Music, SlotMix, Snapshot, Status,
     MAX_OUTPUT_DELAY_MS, MAX_TAPS,
 };
 use crate::device_watch::{self, DeviceNames, DeviceWatch, Found, Kind, WATCH_EVERY};
@@ -2348,6 +2348,8 @@ struct Unheard {
     ran: Option<(Instant, i64)>,
     /// When the core it runs on is first heard.
     first: Instant,
+    /// Where the line was as it began to run on: back past A it goes round only from the loop.
+    came: i64,
 }
 
 struct Loading {
@@ -3941,14 +3943,25 @@ impl Control {
     fn run_on_silent(&mut self) {
         let lead = Duration::from_nanos(self.applied_delay_nanos) + HEARD_AFTER;
         let heard_at = Instant::now() + lead;
+        let came = self
+            .run_on_from(Instant::now())
+            .map(|(position, _)| position);
         let run = self.run_on_from(heard_at);
         let kept = run.map(|(position, _)| position);
+        let came = came.or(kept).unwrap_or_default();
         if let Some(seq) = self.waiting_play.take() {
             self.sent_seq = self.sent_seq.max(seq);
         }
         self.close_output();
         let (output, link) = self.silent_clock();
-        self.install(output, link, SILENT_RATE, kept, true, Some(heard_at));
+        self.install(
+            output,
+            link,
+            SILENT_RATE,
+            kept,
+            true,
+            Some((heard_at, came)),
+        );
         self.line_took_all(true);
         self.unheard = run.map(|(position, ran)| Unheard {
             loads: self.current,
@@ -3958,6 +3971,7 @@ impl Control {
             lead,
             ran: ran.then_some((heard_at, position)),
             first: heard_at,
+            came,
         });
         if let Some(chosen) = self.chosen.clone() {
             self.music_slot.state = self.slot_1_state(chosen.as_deref(), None);
@@ -4005,16 +4019,10 @@ impl Control {
         let back = (at.duration_since(now).as_secs_f64() * f64::from(view.rate)) as i64;
         let told = position - back;
         let track = |engine| to_track(engine, view.rate, self.engine_rate);
-        // Heard round the loop: back past A is the way it came, up to B.
-        if let Some((a, b)) = self
+        let span = self
             .loop_span(Some(view))
-            .map(|(a, b)| (track(a), track(b)))
-        {
-            if b > a && (a..b).contains(&position) {
-                return Some(a + (told - a).rem_euclid(b - a));
-            }
-        }
-        Some(told.max(0))
+            .map(|(a, b)| (track(a), track(b)));
+        Some(round_back(span, line.came, position, told).unwrap_or(told.max(view.pre_roll.1)))
     }
 
     fn core_heard(&self, now: Instant) -> bool {
@@ -4062,17 +4070,13 @@ impl Control {
         let back = line.at.duration_since(at).as_secs_f64() * f64::from(view.rate);
         let position = line.position - back as i64;
         let track = |engine| to_track(engine, view.rate, self.engine_rate);
-        // Back past A is the way it came, up to B: as run_on_heard, wrong by up to a lead on
-        // the way into the loop.
-        if let Some((a, b)) = self
+        let span = self
             .loop_span(Some(view))
-            .map(|(a, b)| (track(a), track(b)))
-        {
-            if b > a && (a..b).contains(&line.position) && position < a {
-                return Some(a + (position - a).rem_euclid(b - a));
-            }
-        }
-        Some(position.max(view.pre_roll.1))
+            .map(|(a, b)| (track(a), track(b)));
+        Some(
+            round_back(span, line.came, line.position, position)
+                .unwrap_or(position.max(view.pre_roll.1)),
+        )
     }
 
     /// A core heard, then standing, never applies what is sent next: it is told on a line from
@@ -4106,6 +4110,7 @@ impl Control {
             lead,
             ran: moving.then_some((now, position)),
             first: now,
+            came: position,
         });
         true
     }
@@ -4253,13 +4258,18 @@ impl Control {
         let ahead = heard_at - now;
         let runs = self.runs_on();
         let chased = self.chased_from(now, ahead).filter(|_| runs);
+        let came = match chased {
+            None if runs => self.run_on_from(now).map(|(position, _)| position),
+            _ => None,
+        };
         let run = match chased {
             Some(position) => Some((position, false)),
             None if runs => self.run_on_from(heard_at),
             None => self.hold().map(|position| (position, false)),
         };
         let kept = run.map(|(position, _)| position);
-        let heard = runs.then_some(heard_at);
+        let came = came.or(kept).unwrap_or_default();
+        let heard = runs.then_some((heard_at, came));
         self.take_device(device, link, rate, kept, heard);
         if runs {
             self.line_took_all(true);
@@ -4271,6 +4281,7 @@ impl Control {
                 lead: ahead,
                 ran: ran.then_some((heard_at, position)),
                 first: heard_at,
+                came,
             });
         }
         if let (Some(_), Some(chase)) = (chased, &mut self.chase) {
@@ -4309,7 +4320,7 @@ impl Control {
         link: Link,
         rate: u32,
         kept: Option<i64>,
-        runs: Option<Instant>,
+        runs: Option<(Instant, i64)>,
     ) {
         self.close_output();
         self.device_taken = Some(Instant::now());
@@ -4454,7 +4465,7 @@ impl Control {
         rate: u32,
         kept: Option<i64>,
         runs: bool,
-        heard_at: Option<Instant>,
+        heard: Option<(Instant, i64)>,
     ) {
         debug_assert!(
             !runs || self.output.is_none(),
@@ -4522,8 +4533,9 @@ impl Control {
         if self.spec.is_some() {
             self.install_track(!runs);
             if let Some(position) = kept {
-                let heard_at = heard_at.map(|at| at.duration_since(self.epoch).as_nanos() as u64);
-                self.jump(position, !runs, heard_at);
+                let heard =
+                    heard.map(|(at, came)| (at.duration_since(self.epoch).as_nanos() as u64, came));
+                self.jump(position, !runs, heard);
             }
         }
         if runs {
@@ -4630,20 +4642,21 @@ impl Control {
         self.jump(position, true, None);
     }
 
-    fn jump(&mut self, position: i64, wait: bool, heard_at: Option<u64>) {
-        let position = match &self.view {
+    /// `heard`: when the position is meant to be heard, and where the line came from.
+    fn jump(&mut self, position: i64, wait: bool, heard: Option<(u64, i64)>) {
+        let (position, heard) = match &self.view {
             Some(view) => {
-                let engine = to_engine(position, view.rate, self.engine_rate);
-                self.seek = Some((self.current, engine, position));
-                engine
+                let engine = |at| to_engine(at, view.rate, self.engine_rate);
+                self.seek = Some((self.current, engine(position), position));
+                (engine(position), heard.map(|(at, came)| (at, engine(came))))
             }
-            None => position,
+            None => (position, heard),
         };
-        self.pin_and_seek(position, wait, heard_at);
+        self.pin_and_seek(position, wait, heard);
     }
 
     /// The slots are waited for as the music is: a slot late by a block comes in late.
-    fn pin_and_seek(&mut self, position: i64, wait: bool, heard_at: Option<u64>) {
+    fn pin_and_seek(&mut self, position: i64, wait: bool, heard: Option<(u64, i64)>) {
         let mut targets: Vec<(Arc<BlockStream>, i64)> = self
             .aux_streams()
             .into_iter()
@@ -4663,11 +4676,12 @@ impl Control {
             }
         }
         let seq = self.sent_seq;
-        self.send(match heard_at {
-            Some(heard_at) => Command::SeekHeard {
+        self.send(match heard {
+            Some((heard_at, came)) => Command::SeekHeard {
                 seq,
                 position,
                 heard_at,
+                came,
             },
             None => Command::Seek { seq, position },
         });
@@ -7295,6 +7309,18 @@ mod tests {
         lands: u64,
         set: impl FnOnce(&mut Link),
     ) -> (Link, Renderer) {
+        landing_from(delay_nanos, position, position, meant, lands, set)
+    }
+
+    /// As `landing`, on a line that `came` from there as it began to run on.
+    fn landing_from(
+        delay_nanos: u64,
+        came: i64,
+        position: i64,
+        meant: u64,
+        lands: u64,
+        set: impl FnOnce(&mut Link),
+    ) -> (Link, Renderer) {
         let (mut link, mut renderer) = Link::new(48_000, 2, delay_nanos);
         let track = Some(counted("t", 200_000));
         push(&mut link, Command::Load { seq: 1, track });
@@ -7307,6 +7333,7 @@ mod tests {
                 seq: 1,
                 position,
                 heard_at,
+                came,
             },
         );
         push(&mut link, Command::RunOn { seq: 1 });
@@ -7398,6 +7425,7 @@ mod tests {
             seq: 1,
             position,
             heard_at,
+            came: position,
         };
         push(&mut link, seek(position));
         wire_and_map(&mut renderer, &link.shared, 11..12);
@@ -7451,6 +7479,23 @@ mod tests {
             let seen = wire_and_map(&mut renderer, &link.shared, lands..lands + 60);
             assert_eq!(seen[0].1, Some(from), "from {position}");
             assert_eq!(renderer.core.snapshot().loop_span, Some((a, b)));
+            assert_on_the_wire(&seen);
+        }
+    }
+
+    #[test]
+    fn a_seek_heard_back_past_a_goes_round_only_on_a_line_that_came_from_in_the_loop() {
+        let (a, b) = (40_000, 50_200);
+        let looped = |link: &mut Link| {
+            let span = Some((a, b));
+            push(link, Command::Loop { loads: 1, span });
+        };
+        let block = BLOCK as i64;
+        // Landed a block early, just past A: it came on from before A, or round from B.
+        for (came, from) in [(a - 3_000, a - block + 100), (b - 300, b - block + 100)] {
+            let (link, mut renderer) = landing_from(0, came, a + 100, block_heard(12), 11, looped);
+            let seen = wire_and_map(&mut renderer, &link.shared, 11..71);
+            assert_eq!(seen[0].1, Some(from), "came from {came}");
             assert_on_the_wire(&seen);
         }
     }
