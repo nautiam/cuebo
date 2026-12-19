@@ -6467,7 +6467,8 @@ impl Control {
         // The line too, as the lead may not be its device's latency.
         let heard = chase_heard(now, lead);
         let meant = heard.saturating_duration_since(self.epoch).as_nanos() as u64;
-        self.jump(position, false, Some((meant, Some(position))));
+        // A chase's jump has no past to land back on.
+        self.jump(position, false, Some((meant, None)));
         self.turn_unheard_at(Some(position), None, Some(heard));
         self.land_on_line();
         self.line_took_all(follows);
