@@ -4213,8 +4213,8 @@ impl Control {
     }
 
     /// Where the playhead is heard now, back on the line its run on is heard running into,
-    /// while the core it runs on is not heard yet.
-    fn run_on_heard(&self, now: Instant) -> Option<i64> {
+    /// while the core it runs on is not heard yet; and when that is heard.
+    fn run_on_heard(&self, now: Instant) -> Option<(i64, Instant)> {
         let line = self.unheard.filter(|line| line.loads == self.current)?;
         let (at, position) = line.ran?;
         let view = self.view.as_deref()?;
@@ -4222,9 +4222,11 @@ impl Control {
         if now >= line.first {
             // Landed a block or so later, the new core is not heard yet: the line runs on to it.
             let runs_on = line.moving && line.ran == Some((line.at, line.position));
+            // The line stands until it is heard: from then on, not from now.
             return (runs_on && !self.core_heard(now))
                 .then(|| self.unheard_at(now))
-                .flatten();
+                .flatten()
+                .map(|position| (position, now.max(line.at)));
         }
         let back = (at.duration_since(now).as_secs_f64() * f64::from(view.rate)) as i64;
         let told = position - back;
@@ -4233,7 +4235,9 @@ impl Control {
             .loop_span(Some(view))
             .map(|(a, b)| (track(a), track(b)));
         let told = told.min(view.frames.1 - 1);
-        Some(round_back(span, Some(line.came), position, told).unwrap_or(told.max(view.pre_roll.1)))
+        let told =
+            round_back(span, Some(line.came), position, told).unwrap_or(told.max(view.pre_roll.1));
+        Some((told, now))
     }
 
     fn core_heard(&self, now: Instant) -> bool {
@@ -6923,8 +6927,8 @@ impl Control {
         if self.tell_turned_line() {
             return;
         }
-        if let Some(position) = self.run_on_heard(Instant::now()) {
-            if self.tell_run_on(position) {
+        if let Some((position, heard)) = self.run_on_heard(Instant::now()) {
+            if self.tell_run_on(position, heard) {
                 return;
             }
         }
@@ -7024,10 +7028,11 @@ impl Control {
             state.seq = state.seq.max(self.sent_seq);
             if line.moving {
                 state.status = Status::Playing;
-                let since = self.epoch.elapsed();
-                state.heard_at_unix_ms =
-                    unix_ms_at(since.as_nanos() as f64, since, SystemTime::now());
-                self.reported_heard = Some(Instant::now());
+                // The line stands until it is heard: told with when that is, not when it is told.
+                let heard = Instant::now().max(line.at);
+                let nanos = heard.duration_since(self.epoch).as_nanos() as f64;
+                state.heard_at_unix_ms = unix_ms_at(nanos, self.epoch.elapsed(), SystemTime::now());
+                self.reported_heard = Some(heard);
             } else if state.status == Status::Playing {
                 state.status = Status::Paused;
             }
@@ -7078,7 +7083,7 @@ impl Control {
 
     /// The playhead told on the line heard, never back from what was told; false when what
     /// was told is not this line playing.
-    fn tell_run_on(&mut self, position: i64) -> bool {
+    fn tell_run_on(&mut self, position: i64, heard: Instant) -> bool {
         let mut state = lock(&self.public.state).clone();
         let id = self.view.as_ref().map(|view| view.id.clone());
         if state.status != Status::Playing || state.track_id != id {
@@ -7107,8 +7112,9 @@ impl Control {
                 *floor = state.position_samples;
             }
         }
-        let now = self.epoch.elapsed();
-        state.heard_at_unix_ms = unix_ms_at(now.as_nanos() as f64, now, SystemTime::now());
+        let nanos = heard.duration_since(self.epoch).as_nanos() as f64;
+        state.heard_at_unix_ms = unix_ms_at(nanos, self.epoch.elapsed(), SystemTime::now());
+        self.reported_heard = Some(heard);
         self.send_state(state.clone(), true);
         *lock(&self.public.state) = state;
         true
