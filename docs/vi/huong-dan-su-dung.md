@@ -696,8 +696,11 @@ thiết bị đã chọn, và Cài đặt ghi rõ: *Đang dùng thay cho …* d�
 *Đã kết nối thay cho …* dưới khe 2 hay 3. Chọn thiết bị đó trong danh sách để giữ nó. Chưa
 chọn lại thì lần nào nó cũng chỉ là thiết bị thay, và khi cắm thêm một thiết bị giống hệt,
 khe sẽ chờ mãi thiết bị đã chọn. Thiết bị chỉ được lưu bằng tên trơn, như *USB* từ cài đặt
-cũ, vẫn được tìm theo tên; Cuebo chỉ nhớ chính nó sau khi bạn chọn lại nó một lần trong
-Cài đặt.
+cũ, vẫn được tìm theo tên. Trong Cài đặt nó hiện là *USB (theo tên)*, cạnh mục của chính nó
+trong danh sách (*USB (2 kênh)*), và ô chọn đang chỉ *USB (theo tên)*. Chọn mục của chính
+thiết bị, không phải *USB (theo tên)*, thì Cuebo nhớ chính thiết bị; chọn lại
+*USB (theo tên)* thì không đổi gì. Điều này áp dụng cho **Thiết bị ra**, **Thiết bị khe 2**
+và **Thiết bị khe 3**.
 
 ### Cách khác: một thiết bị do hệ điều hành ghép
 

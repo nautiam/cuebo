@@ -732,8 +732,11 @@ in place of the one chosen, and Settings says so: *In use in place of …* under
 *Connected in place of …* under slot 2 or 3. Choose that device in the list to keep it.
 Until you do, it is a stand-in every time, and once a second identical device is plugged in,
 the slot keeps waiting for the one chosen. A device saved under a plain name only, such as
-*USB* from older settings, is still found by its name; Cuebo remembers it as itself only
-after you choose it once more in Settings.
+*USB* from older settings, is still found by its name. In Settings it shows as
+*USB (by name)*, beside its own entry in the list (*USB (2 ch)*), and the box points at
+*USB (by name)*. Choose the device's own entry, not *USB (by name)*, and Cuebo remembers the
+device itself; choosing *USB (by name)* again changes nothing. The same goes for
+**Output device**, **Slot 2 device** and **Slot 3 device**.
 
 ### Another way: one device made by the system
 
