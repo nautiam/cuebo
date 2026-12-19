@@ -1379,6 +1379,8 @@ struct Slot {
     /// A full command queue dropped something: configure again on the next tick.
     unsent: bool,
     need: Option<KeptNeed>,
+    /// With the music instead, the watch gave it a twin: not looked for again until it moves.
+    twin_told: bool,
 }
 
 impl Slot {
@@ -1399,7 +1401,14 @@ impl Slot {
                     .take(channels)
                     .copied()
                     .any(carries_music)
-        }) && self.state != LtcSlotState::SameAsMusic
+        }) && !self.with_music()
+    }
+
+    fn with_music(&self) -> bool {
+        matches!(
+            self.state,
+            LtcSlotState::SameAsMusic | LtcSlotState::WithMusicInstead
+        )
     }
 
     fn behind(&self) -> bool {
@@ -3411,22 +3420,25 @@ impl Control {
             self.ltc_slots[index].state = LtcSlotState::Failed;
             return;
         }
-        // Slot 1 lost the device it was set to and waits for it: held by a slot, it never comes
-        // back. One that never opened for slot 1 is the slot's. On System default it waits for
-        // the one it ran on, which keeps the slot silent there if the default moves meanwhile,
-        // until slot 1 runs on the new one.
         let device = wanted.device_ref();
-        let waited = self.chosen_ran
-            && match &self.chosen {
-                Some(Some(chosen)) => same(chosen, &device),
-                Some(None) => self.ran_on.as_ref().is_some_and(|ran| same(ran, &device)),
-                None => false,
-            };
-        if music.as_ref().is_some_and(|music| same(music, &device)) || waited {
-            self.close_ltc(index);
-            let slot = &mut self.ltc_slots[index];
-            slot.state = LtcSlotState::SameAsMusic;
-            slot.need = None;
+        self.ltc_slots[index].twin_told = false;
+        let incoming = self
+            .incoming
+            .as_ref()
+            .map(|i| DeviceRef::of(&i.device.info));
+        let on_music = [&music, &incoming]
+            .into_iter()
+            .flatten()
+            .any(|music| same(music, &device));
+        // Slot 1 runs on a stand-in for it: the slot tries its own, unless another holds it.
+        let instead =
+            music.is_some() && matches!(&self.chosen, Some(Some(chosen)) if same(chosen, &device));
+        if on_music || self.slot_1_waits_for(&device) {
+            self.leave_to_music(index, LtcSlotState::SameAsMusic);
+            return;
+        }
+        if instead && self.held_by_another(index, &device) {
+            self.leave_to_music(index, LtcSlotState::WithMusicInstead);
             return;
         }
         if self.ltc_slots[index].out.is_some() {
@@ -3463,11 +3475,47 @@ impl Control {
             (Ok(_), None) => None,
             (Err(problem), _) => Some(problem),
         };
-        self.ltc_slots[index].state = if self.listed(&device, problem.as_ref()) {
+        let listed = self.listed(&device, problem.as_ref());
+        if instead && !listed {
+            self.leave_to_music(index, LtcSlotState::WithMusicInstead);
+            return;
+        }
+        self.ltc_slots[index].state = if listed {
             LtcSlotState::Failed
         } else {
             LtcSlotState::Lost
         };
+    }
+
+    fn leave_to_music(&mut self, index: usize, state: LtcSlotState) {
+        self.close_ltc(index);
+        let slot = &mut self.ltc_slots[index];
+        slot.state = state;
+        slot.need = None;
+    }
+
+    /// Slot 1 lost the device it was set to and waits for it: held by a slot, it never comes
+    /// back. One that never opened for slot 1 is the slot's. On System default it waits for
+    /// the one it ran on, which keeps the slot silent there if the default moves meanwhile,
+    /// until slot 1 runs on the new one.
+    fn slot_1_waits_for(&self, device: &DeviceRef) -> bool {
+        self.chosen_ran
+            && self.output_ref().is_none()
+            && match &self.chosen {
+                Some(Some(chosen)) => same(chosen, device),
+                Some(None) => self.ran_on.as_ref().is_some_and(|ran| same(ran, device)),
+                None => false,
+            }
+    }
+
+    fn held_by_another(&self, index: usize, device: &DeviceRef) -> bool {
+        self.ltc_slots.iter().enumerate().any(|(other, slot)| {
+            other != index
+                && slot
+                    .out
+                    .as_ref()
+                    .is_some_and(|out| same(&DeviceRef::of(&out.opened.info), device))
+        })
     }
 
     /// Whether `device` is listed as the watch would find it, beside the others waiting;
@@ -3494,7 +3542,8 @@ impl Control {
             wanted.push(chosen.clone());
         }
         for slot in &self.ltc_slots {
-            if matches!(slot.state, LtcSlotState::Lost | LtcSlotState::Failed) {
+            let instead = slot.state == LtcSlotState::WithMusicInstead && !slot.twin_told;
+            if instead || matches!(slot.state, LtcSlotState::Lost | LtcSlotState::Failed) {
                 wanted.extend(slot.wanted.as_ref().map(LtcSlot::device_ref));
             }
         }
@@ -3865,7 +3914,9 @@ impl Control {
                 last_channels: slot.last_channels,
                 behind: slot.behind(),
                 joining: slot.joining(),
-                stand_in: false,
+                stand_in: slot.out.as_ref().zip(slot.wanted.as_ref()).is_some_and(
+                    |(out, wanted)| !same(&DeviceRef::of(&out.opened.info), &wanted.device_ref()),
+                ),
             })
             .collect()
     }
@@ -4437,11 +4488,12 @@ impl Control {
         self.device_taken = Some(Instant::now());
         self.device_problem = None;
         self.chosen_ran = true;
-        // System default may reroute: its id would not stay the device's.
-        let id = match self.chosen {
-            Some(None) => None,
-            _ => device.info.id.clone(),
-        };
+        // WASAPI's default reroutes its stream to another device: the id would not stay.
+        let id = device
+            .info
+            .id
+            .clone()
+            .filter(|id| !(matches!(self.chosen, Some(None)) && id.starts_with("wasapi:")));
         self.ran_on = Some(DeviceRef {
             id,
             ..DeviceRef::of(&device.info)
@@ -4696,13 +4748,25 @@ impl Control {
         let music = self.output_ref();
         let map = self.link.shared.map.clone();
         let clocked = self.output.is_some();
+        // A slot running on the device slot 1 now waits for is opened again, to give it back.
+        let given_back = self.ltc_slots.each_ref().map(|slot| {
+            slot.wanted
+                .as_ref()
+                .is_some_and(|wanted| self.slot_1_waits_for(&wanted.device_ref()))
+        });
         let mut kept_slots = [false; MAX_LTC_SLOTS];
-        for (slot, kept_slot) in self.ltc_slots.iter_mut().zip(&mut kept_slots) {
-            let elsewhere = slot.wanted.as_ref().is_some_and(|wanted| {
-                !music
-                    .as_ref()
-                    .is_some_and(|music| same(music, &wanted.device_ref()))
-            });
+        for ((slot, kept_slot), given_back) in self
+            .ltc_slots
+            .iter_mut()
+            .zip(&mut kept_slots)
+            .zip(given_back)
+        {
+            let elsewhere = !given_back
+                && slot.wanted.as_ref().is_some_and(|wanted| {
+                    !music
+                        .as_ref()
+                        .is_some_and(|music| same(music, &wanted.device_ref()))
+                });
             let kept = clocked
                 && elsewhere
                 && slot.out.as_mut().is_some_and(|out| {
@@ -5884,7 +5948,9 @@ impl Control {
             let (live, reading) = match (&slot.state, &slot.out) {
                 (LtcSlotState::Running, Some(out)) => (true, Reading::Own(out.meter.clone())),
                 // Waiting with slot 1 for its device, it shows nothing of the silent clock.
-                (LtcSlotState::SameAsMusic, _) if music_live => (true, Reading::Music),
+                (LtcSlotState::SameAsMusic | LtcSlotState::WithMusicInstead, _) if music_live => {
+                    (true, Reading::Music)
+                }
                 _ => {
                     let channels = slot.last_channels.map_or(wanted.routes.len(), usize::from);
                     (false, Reading::Closed(channels))
@@ -6001,6 +6067,10 @@ impl Control {
         status.ltc_slots = self.ltc_status();
         status.output_delay_ms = self.applied_delay_nanos.div_ceil(1_000_000) as u32;
         status.music_slot = self.music_slot.clone();
+        status.music_slot.stand_in = match (self.output_ref(), &self.chosen) {
+            (Some(music), Some(Some(chosen))) => !same(&music, chosen),
+            _ => false,
+        };
         status.underruns = self.public.streams.underruns();
         status.preparing = self
             .preparing
@@ -6538,14 +6608,26 @@ impl Control {
             Kind::Output => {
                 for index in 0..MAX_LTC_SLOTS {
                     let slot = &self.ltc_slots[index];
-                    let waits = matches!(slot.state, LtcSlotState::Lost | LtcSlotState::Failed);
-                    if waits
-                        && slot
-                            .wanted
-                            .as_ref()
-                            .is_some_and(|w| same(&w.device_ref(), &found.wanted))
-                    {
-                        self.open_ltc_as(index, Some(&found.device));
+                    let Some(wanted) = slot.wanted.as_ref().map(LtcSlot::device_ref) else {
+                        continue;
+                    };
+                    if !same(&wanted, &found.wanted) {
+                        continue;
+                    }
+                    match slot.state {
+                        LtcSlotState::Lost | LtcSlotState::Failed => {
+                            self.open_ltc_as(index, Some(&found.device))
+                        }
+                        // A stand-in for its own is no use: slot 1 already plays one.
+                        LtcSlotState::WithMusicInstead
+                            if wanted.id.is_some() && !same(&wanted, &found.device) =>
+                        {
+                            self.ltc_slots[index].twin_told = true;
+                        }
+                        LtcSlotState::WithMusicInstead => {
+                            self.open_ltc_as(index, Some(&found.device))
+                        }
+                        _ => {}
                     }
                 }
             }
