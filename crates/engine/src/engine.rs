@@ -2970,13 +2970,6 @@ impl Control {
     }
 
     fn handle(&mut self, message: Message) {
-        // Moved by hand since: the music coming in no longer holds it paused.
-        if matches!(
-            message,
-            Message::Load(..) | Message::Play(_) | Message::Pause(_) | Message::Seek(..)
-        ) {
-            self.paused_load = None;
-        }
         // Even one dropped while chasing: a wait gives up while a newer seek is queued.
         if let Message::Seek(_, _, number) = message {
             self.seek_number = self.seek_number.max(number);
