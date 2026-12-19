@@ -177,12 +177,13 @@ fn a_chase_seek_back_right_after_a_reattach_is_told_where_it_went() {
         state = render(&mut renderer, &mut control);
     }
     assert_eq!(state.status, Status::Playing);
-    // 12.5 ms ahead of the playhead, as a reattach whose new core renders late leaves it.
-    let floor = state.position_samples + 600;
+    // Ahead of the playhead, as a reattach whose new core renders late leaves it; far from the
+    // 50 ms the floor holds within, so a late sleep here still finds it held.
+    let floor = state.position_samples + 1_800;
     control.attach_floor = Some((state.track_id.clone(), floor));
     let held = render(&mut renderer, &mut control);
     assert_eq!(held.position_samples, floor, "the floor does not hold");
-    let target = held.position_samples - 1_200;
+    let target = held.position_samples - 300;
     control.chase_seek(target, Instant::now(), 0.0);
     let after = render(&mut renderer, &mut control);
     assert!(
