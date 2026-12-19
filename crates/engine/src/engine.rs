@@ -1507,7 +1507,8 @@ fn frames_nanos(frames: usize, rate: u32) -> u64 {
 enum Message {
     Load(u64, Option<TrackSpec>, Option<Box<(TrackSpec, EndAction)>>),
     Play(u64),
-    Pause(u64),
+    /// When it was pressed.
+    Pause(u64, Instant),
     /// With the seek's number, to tell whether a newer one is queued.
     Seek(u64, i64, u64),
     ReturnToStart(u64, bool),
@@ -1703,7 +1704,7 @@ impl Engine {
     }
 
     pub fn pause(&self, seq: u64) {
-        self.send(Message::Pause(seq));
+        self.send(Message::Pause(seq, Instant::now()));
     }
 
     /// Loops the track it names whenever that track is current; `None` or a new range ends the
@@ -2969,7 +2970,7 @@ impl Control {
             self.seek_number = self.seek_number.max(number);
         }
         match message {
-            Message::Play(seq) | Message::Pause(seq) | Message::Seek(seq, _, _)
+            Message::Play(seq) | Message::Pause(seq, _) | Message::Seek(seq, _, _)
                 if self.driver == Driver::Chase =>
             {
                 self.stop_chasing();
@@ -2992,11 +2993,15 @@ impl Control {
                     self.line_took_all(follows);
                 }
             }
-            Message::Pause(seq) => {
+            Message::Pause(seq, pressed) => {
                 self.waiting_play = None;
                 self.sent_seq = seq;
+                // A core heard as it plays stops where it takes the Pause in: a line stopped
+                // earlier would go back once it is heard.
+                let told = self.device_still() || !self.core_heard(Instant::now());
                 let follows = self.open_unheard();
-                self.turn_unheard(None, Some(false));
+                let lead = self.unheard.map(|line| line.lead).filter(|_| told);
+                self.turn_unheard_at(None, Some(false), lead.map(|lead| pressed + lead));
                 self.send(Command::Pause { seq });
                 self.land_pause_on_line();
                 self.line_took_all(follows);
@@ -4330,7 +4335,12 @@ impl Control {
         // Heard a lead after it is sent, as a core that ran would play it.
         let at = heard.unwrap_or_else(|| Instant::now() + line.lead);
         let sought = position.is_some();
-        if let Some(position) = position.or_else(|| self.unheard_at(at)) {
+        // A Pause taken in late stops back where it was pressed, on the line heard into it.
+        let position = position.or_else(|| match heard {
+            Some(heard) if heard < line.at => self.heard_on_line(heard),
+            _ => self.unheard_at(at),
+        });
+        if let Some(position) = position {
             let runs = line.moving && line.ran == Some((line.at, line.position));
             let ran = match moving {
                 _ if sought => None,
