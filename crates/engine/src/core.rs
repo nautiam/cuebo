@@ -395,8 +395,8 @@ pub struct Core {
     delay_at: usize,
     /// Frames rendered with nothing sounding since the last that sounded.
     silent: usize,
-    /// Kept from a `SeekHeard` until the run on it waits for plays.
-    seek_heard: Option<(u64, Option<i64>)>,
+    /// Kept from a `SeekHeard` (its seq first) until the run on or play it waits for plays.
+    seek_heard: Option<(u64, u64, Option<i64>)>,
 }
 
 impl Core {
@@ -530,14 +530,19 @@ impl Core {
 
     /// Hands back the tracks a command replaced, to be dropped away from the audio thread.
     pub fn apply(&mut self, command: Command) -> Replaced {
-        if matches!(
-            command,
-            Command::Load { .. }
-                | Command::Play { .. }
-                | Command::Pause { .. }
-                | Command::Halt
-                | Command::Seek { .. }
-        ) {
+        // A play sent with the seek, as a chase sends them, lands it when it starts.
+        let lands_it = matches!(command, Command::Play { seq }
+            if self.seek_heard.is_some_and(|(sent, ..)| sent == seq));
+        if !lands_it
+            && matches!(
+                command,
+                Command::Load { .. }
+                    | Command::Play { .. }
+                    | Command::Pause { .. }
+                    | Command::Halt
+                    | Command::Seek { .. }
+            )
+        {
             self.seek_heard = None;
         }
         match command {
@@ -590,7 +595,7 @@ impl Core {
                 came,
             } => {
                 self.seek(seq, position);
-                self.seek_heard = Some((heard_at, came));
+                self.seek_heard = Some((seq, heard_at, came));
             }
             Command::ReturnToStart { seq, enabled } => {
                 self.seq = seq;
@@ -668,7 +673,8 @@ impl Core {
     /// Before the block from `wire` is published: on by as long as it is heard off `heard_at`,
     /// round the loop and up to the end as playing goes.
     pub fn land_seek(&mut self, wire: u64) {
-        let Some((meant, came)) = self.seek_heard.filter(|_| self.status == Status::Playing) else {
+        let Some((_, meant, came)) = self.seek_heard.filter(|_| self.status == Status::Playing)
+        else {
             return;
         };
         self.seek_heard = None;
