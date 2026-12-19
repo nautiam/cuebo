@@ -363,6 +363,12 @@ fn a_play_on_a_line_run_on_before_its_core_is_heard_is_told_with_when_it_is_hear
 /// the new core paused, as it does for a transport told paused.
 #[test]
 fn a_play_applied_before_its_report_is_not_held_as_paused() {
+    assert!(held_as_paused(false), "paused, not played again");
+    assert!(!held_as_paused(true), "played again");
+}
+
+/// Held once it was told paused, played again first or not.
+fn held_as_paused(played: bool) -> bool {
     let (mut control, mut renderer, _) = control_on_hand();
     let mut out = vec![0.0; 2 * 480];
     let frames = 48_000;
@@ -416,9 +422,11 @@ fn a_play_applied_before_its_report_is_not_held_as_paused() {
         (shown.status, shown.track_id.as_deref()),
         (Status::Paused, Some("t"))
     );
-    control.send(Command::Play { seq: 4 });
-    renderer.render(&mut out, 1_020_000_000);
-    assert!(control.playing());
+    if played {
+        control.send(Command::Play { seq: 4 });
+        renderer.render(&mut out, 1_020_000_000);
+        assert!(control.playing());
+    }
     control.hold();
-    assert!(!control.told_paused);
+    control.told_paused
 }

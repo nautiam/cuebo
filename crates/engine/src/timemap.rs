@@ -498,7 +498,8 @@ mod tests {
     }
 
     /// The audio thread anchors a block before it tells it rendered: read as a pair, what is
-    /// rendered is never told past the anchor read with it.
+    /// rendered is never told past the anchor read with it. Each block here is numbered by
+    /// its anchor's generation and by the until it tells, so the two compare.
     #[test]
     fn a_rendered_until_is_never_read_newer_than_its_anchor() {
         let map = Arc::new(TimeMap::default());
@@ -514,16 +515,14 @@ mod tests {
                 }
             })
         };
-        for _ in 0..1_000_000 {
+        let newer = (0..1_000_000).find_map(|_| {
             let (seen, until) = map.read_with_rendered_until();
-            assert!(
-                until == u64::MAX || until <= seen.generation,
-                "rendered until {until} read with the anchor of {}",
-                seen.generation
-            );
-        }
+            (until != u64::MAX && until > seen.generation).then_some((until, seen.generation))
+        });
+        // Stopped first: a writer left spinning would slow the tests after this one.
         done.store(true, Ordering::Relaxed);
         writer.join().unwrap();
+        assert_eq!(newer, None, "rendered until read with an older anchor");
     }
 
     #[test]

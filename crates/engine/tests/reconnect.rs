@@ -4187,6 +4187,8 @@ fn paused_while_held_as_it_opens_again(
     sleep(Duration::from_millis(after_ms));
     if held_ms > 0 {
         hold_control(&fake, held_ms);
+        // Held while it opens again, so the Pause is taken in with the device found.
+        assert!(device(&engine).is_none(), "opened again before the Pause");
     }
     engine.pause(4);
     wait_until("paused", || engine.state().status == Status::Paused);
