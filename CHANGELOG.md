@@ -903,6 +903,11 @@ that were never released. It is kept for reference; a new user does not need it.
   a break, and MIDI Timecode sends no extra full-frame message. Before, they stopped for the
   output delay and 50-70 ms more (about 170 ms with a delay of 100 ms). The OSC messages of
   cues that fall in that moment still go, each once; before, one could be lost.
+- When the device of slot 1 is lost while LTC plays on one of its channels, the bottom bar and
+  the audio settings now say that the LTC on it is silent too: *Audio device disconnected:
+  music and the LTC on it are silent, the playhead and other timecode run on*, or, while
+  stopped, *Audio device disconnected, and the LTC on it stopped: press Play once it is back*.
+  Before, they said the timecode ran on.
 - When the device of slot 1 comes back while playing, the LTC of slots 2 and 3 goes on frame
   by frame. Before, it could fall silent for one frame at that moment, so a receiver lost two
   frames and saw the LTC jump by 3.

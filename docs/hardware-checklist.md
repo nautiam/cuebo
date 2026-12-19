@@ -422,7 +422,9 @@ second computer or a phone that can send OSC for the commands.
   connected · waiting for name* (on **System default**, *No audio device · Cuebo opens one
   when it is plugged in*, or *Could not open the device · Cuebo tries again every second*)
   and the bottom bar *Audio device disconnected: music is silent, timecode runs on*, in red,
-  also in Show Mode and on **System default**; Cuebo does not switch to another device.
+  also in Show Mode and on **System default**; with a channel of slot 1 set to **LTC**, the
+  bar says *Audio device disconnected: music and the LTC on it are silent, the playhead and
+  other timecode run on* instead. Cuebo does not switch to another device.
   After the plug-back the device is opened by itself, without pressing anything, the music
   comes back at the place the playhead has reached with no click, and both lines go away.
   With a slow device (Bluetooth), slot 1 may say *Connecting · name* for a moment first, then
@@ -493,9 +495,11 @@ second computer or a phone that can send OSC for the commands.
 - [ ] **Start without the device.** Quit Cuebo, unplug the device of slot 1, start Cuebo,
   press Play, then plug the device in, then press Pause.
   Expected: slot 1 says *Not connected · waiting for name*; Play runs by the silent clock,
-  and the bar says *Audio device disconnected: music is silent, timecode runs on*. Once
-  plugged in, the device is opened by itself while it plays, the music comes in at the place
-  the playhead has reached, and the lines go away.
+  and the bar says *Audio device disconnected: music is silent, timecode runs on* (with a
+  channel of slot 1 set to **LTC**, *Audio device disconnected: music and the LTC on it are
+  silent, the playhead and other timecode run on*). Once plugged in, the device is
+  opened by itself while it plays, the music comes in at the place the playhead has reached,
+  and the lines go away.
 - [ ] **Unplug the LTC input.** With timecode in from a named LTC input device (not
   **System default**), unplug it and plug it back in.
   Expected: the line under **Input device** says *name will not open* while it is out;
