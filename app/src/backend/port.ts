@@ -220,7 +220,7 @@ export function normalizeCacheCapGb(raw: unknown): number {
   return fits ? raw : CACHE_CAP_GB.default;
 }
 
-/** By id when both have one: twins can be listed under one label. */
+/** By id when both have one: a label can pass to another device as devices come and go. */
 export function namesDevice(
   chosen: { device: string | null; deviceId?: string },
   device: { name: string; id?: string },

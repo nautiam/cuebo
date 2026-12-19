@@ -1659,7 +1659,8 @@ fn open_ids(status: &EngineStatus) -> Vec<String> {
         .collect()
 }
 
-/// The page's copy has no ids: one it sends without is kept while the label is the same.
+/// The page's copy lacks the ids the shell learnt since: one it sends without is kept while the
+/// label is the same.
 fn kept_ids(before: &Settings, after: &mut Settings) {
     let keep = |old: (&Option<String>, &Option<String>),
                 new: (&Option<String>, &mut Option<String>)| {

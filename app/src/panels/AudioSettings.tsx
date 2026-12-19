@@ -39,7 +39,7 @@ const PROBLEMS = {
   cache: "transport.cache",
 } as const;
 
-/** A listed device by its id where it has one: twins can share a label. */
+/** A listed device by its id where it has one: a label can pass to another device. */
 const optionValue = (device: AudioDevice) => device.id ?? device.name;
 
 /** What a choice saves; nothing for the entry of a device not listed, which is chosen already. */
