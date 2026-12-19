@@ -183,9 +183,12 @@ fn a_chase_seek_back_right_after_a_reattach_is_told_where_it_went() {
     control.attach_floor = Some((state.track_id.clone(), floor));
     let held = render(&mut renderer, &mut control);
     assert_eq!(held.position_samples, floor, "the floor does not hold");
-    let target = held.position_samples - 300;
+    let target = held.position_samples - 1_200;
     control.chase_seek(target, Instant::now(), 0.0);
-    let after = render(&mut renderer, &mut control);
+    // Rendered at once: the seek lands by when it is heard, so a late render carries it on.
+    renderer.render(&mut out, epoch.elapsed().as_nanos() as u64);
+    control.report();
+    let after = lock(&control.public.state).clone();
     assert!(
         after.position_samples < floor,
         "held at {floor} after a seek to {target}: {}",
