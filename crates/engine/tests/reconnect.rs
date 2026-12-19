@@ -823,6 +823,60 @@ fn a_short_seek_back_right_after_a_late_reattach_is_shown() {
     );
 }
 
+/// The timecode stops while "A" stands, not taken as lost yet: the chase's pause is told at
+/// once, not once "A" is lost.
+#[test]
+fn a_chase_stop_while_the_device_stands_is_told_at_once() {
+    let fake = chasing_fake();
+    let (engine, sent) = chasing(&fake);
+    sleep(Duration::from_millis(1_000));
+    fake.plug("A", None).mute.store(true, Ordering::SeqCst);
+    // Past a stall, well short of a loss.
+    sleep(Duration::from_millis(300));
+    assert_stop_told_at_once(&engine, &sent);
+}
+
+/// The timecode stops once the chase is back on "A", which called back once and stands: the
+/// chase's pause is told at once, not once "A" is lost.
+#[test]
+fn a_chase_stop_on_a_device_that_stands_after_its_return_is_told_at_once() {
+    let fake = chasing_fake();
+    let (engine, sent) = chasing(&fake);
+    sleep(Duration::from_millis(1_000));
+    fake.unplug("A", None);
+    plays_on_until(&engine, "lost", || device(&engine).is_none());
+    sleep(Duration::from_millis(500));
+    let plug = fake.plug("A", None);
+    plug.latency_ns.store(20_000_000, Ordering::SeqCst);
+    plug.stands.store(true, Ordering::SeqCst);
+    fake.plug_in("A", None);
+    wait_until("A", || device(&engine).as_deref() == Some("A"));
+    sleep(Duration::from_millis(300));
+    assert_stop_told_at_once(&engine, &sent);
+}
+
+/// The timecode stops: the pause is told within 500 ms, at where the chase holds once "A" is
+/// lost.
+fn assert_stop_told_at_once(engine: &Engine, sent: &Sent) {
+    let stopped = Instant::now();
+    sent.stopped.store(true, Ordering::SeqCst);
+    while engine.state().status == Status::Playing && stopped.elapsed() < PATIENCE {
+        sleep(Duration::from_millis(5));
+    }
+    let (told, on) = (stopped.elapsed(), device(engine));
+    assert!(
+        told < Duration::from_millis(500),
+        "told after {told:?}, on {on:?}"
+    );
+    let at = engine.state().position_samples;
+    wait_until("lost", || device(engine).is_none());
+    let held = engine.state().position_samples;
+    assert!(
+        (at - held).abs() < i64::from(RATE / 25),
+        "told paused at {at}, held at {held}"
+    );
+}
+
 #[test]
 fn a_device_lost_while_it_attaches_keeps_the_old_clock() {
     let fake = Fake::new(&[("A", None, false)]);
