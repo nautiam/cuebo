@@ -17,6 +17,7 @@ mod meter;
 #[doc(hidden)]
 pub mod outputs;
 mod pcm_cache;
+mod priority;
 mod route;
 mod silent;
 mod slot_follow;
