@@ -1459,6 +1459,42 @@ fn a_pause_and_a_play_just_after_a_loss_never_go_back() {
     });
 }
 
+/// As the one above, on a core heard, then standing, as a slow clock does: the Pause and the
+/// Play are told on the line before the core takes them, and nothing goes back once it does.
+#[test]
+fn a_pause_and_a_play_on_a_core_that_stands_never_go_back() {
+    on_time(|fake| {
+        let rates = Arc::default();
+        let engine = playing_long_after(fake, &rates, Duration::from_millis(100));
+        sleep(Duration::from_millis(500));
+        let seen = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                fake.stalled.store(true, Ordering::SeqCst);
+                nap(Duration::from_millis(60));
+                engine.pause(3);
+                nap(Duration::from_millis(30));
+                engine.play(4);
+                nap(Duration::from_millis(60));
+                fake.stalled.store(false, Ordering::SeqCst);
+            });
+            told(&engine, Duration::from_millis(800))
+        });
+        let (_, back) = stood(&seen);
+        assert!(!back, "went back");
+        // Landed early, the music starts where the line stood, up to a lead early (#57): what is
+        // told steps on by no more than that, and a frame.
+        let rate = i64::from(spec().sample_rate);
+        let most = rate / 10 + rate / 30;
+        let step = seen.windows(2).map(|pair| pair[1].1 - pair[0].1).max();
+        assert!(step.unwrap() <= most, "stepped on {step:?} samples");
+        let (end, last) = (seen.last().unwrap().0, seen.last().unwrap().1);
+        let tail = seen
+            .iter()
+            .find(|&&(at, _)| at > end - Duration::from_millis(150));
+        assert!(tail.unwrap().1 < last, "not playing again");
+    });
+}
+
 fn invalidate(fake: &Fake) {
     let health = fake.health.lock().unwrap().clone().unwrap();
     health.invalidate("the sample rate changed".into());
