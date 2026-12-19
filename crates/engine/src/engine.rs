@@ -6844,11 +6844,8 @@ impl Control {
             self.follow(change.loads);
             self.told_records = change.records;
             // Told already on the line it turned while the device stood: told again it goes back.
-            if self
-                .reported
-                .as_ref()
-                .is_some_and(|last| change.snapshot.seq < last.seq)
-            {
+            // Counted in commands: a page made again counts its seqs from the start.
+            if change.commands < self.told_on_line {
                 continue;
             }
             let view = self.view_of(change.loads);
