@@ -531,6 +531,19 @@ test("a device saved by id that is gone is not taken for its twin under the same
   expect(chosenText(deviceSelect(dialog))).toBe("USB (not connected)");
 });
 
+test("Restore Defaults leaves no id of the device it leaves", async () => {
+  const backend = new EngineBackend();
+  backend.deviceList = TWINS;
+  const { dialog, user } = await openAudio(backend, RUNNING, {
+    device: "USB (id1)",
+    deviceId: "alsa:id1",
+  });
+  await waitFor(() => expect(chosenText(deviceSelect(dialog))).toBe("USB (id1) (4 ch)"));
+  await user.click(dialog.getByRole("button", { name: "Restore Defaults" }));
+  expect(saved().deviceId).toBeUndefined();
+  expect(chosenText(deviceSelect(dialog))).toBe("System default");
+});
+
 test("a device saved by id is the one listed under its label without an id, as the engine opens it", async () => {
   const backend = new EngineBackend();
   backend.deviceList = [{ name: "USB", channels: 2, isDefault: false }];
@@ -630,6 +643,29 @@ test("a slot on slot 1's device names the stand-in slot 1 plays on", async () =>
   );
   await waitFor(() => expect(slotSelect(dialog, 2).options).toHaveLength(3));
   expect(chosenText(slotSelect(dialog, 2))).toBe("USB (id1) (not connected)");
+});
+
+test("a slot on the very device slot 1 plays on in place of its own is on its own device", async () => {
+  const backend = new EngineBackend();
+  backend.deviceList = [{ id: "alsa:id4", name: "USB (id4)", channels: 2, isDefault: false }];
+  const slot = { ...DEFAULT_LTC_SLOT, enabled: true };
+  const { dialog } = await openAudio(
+    backend,
+    {
+      ...RUNNING,
+      device: { id: "alsa:id4", name: "USB (id4)", channels: 2, sampleRate: 48000 },
+      musicSlot: { state: "running", wanted: "USB (id1)", lastChannels: 2, standIn: true },
+      ltcSlots: [{ state: "sameAsMusic", device: null, lastChannels: null }, SLOT_OFF],
+    },
+    {
+      device: "USB (id1)",
+      deviceId: "alsa:id1",
+      ltcSlots: [{ ...slot, device: "USB (id4)", deviceId: "alsa:id4" }, OFF_SLOT],
+    },
+  );
+  expect(dialog.getByTestId("slot-2-status").textContent).toBe(
+    "Same device as slot 1: set LTC on its channels",
+  );
 });
 
 const OFF_SLOT = DEFAULT_LTC_SLOT;
