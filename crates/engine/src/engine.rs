@@ -3003,8 +3003,6 @@ impl Control {
             }
             Message::Seek(seq, position, _) => {
                 self.sent_seq = seq;
-                // Asked for: a nudge back is shown, not held on the line told before it.
-                self.attach_floor = None;
                 let follows = self.open_unheard();
                 self.turn_unheard(Some(position), None);
                 self.seek_to(position);
@@ -4917,6 +4915,9 @@ impl Control {
 
     /// `heard`: when the position is meant to be heard, and where the line came from.
     fn jump(&mut self, position: i64, wait: bool, heard: Option<(u64, Option<i64>)>) {
+        // A seek, asked for or the chase's, is told where it went: a nudge back is not held on
+        // the line told before it. An install sets its floor after this.
+        self.attach_floor = None;
         let (position, heard) = match &self.view {
             Some(view) => {
                 let engine = |at| to_engine(at, view.rate, self.engine_rate);

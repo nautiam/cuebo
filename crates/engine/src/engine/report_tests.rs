@@ -134,3 +134,61 @@ fn a_snapshot_from_before_the_end_of_the_track_is_not_reported() {
     }
     panic!("never reached the end: {:?}", told.lock().unwrap());
 }
+
+/// Held at the floor a late reattach left, a chase seeks back a little: told at the seek, not
+/// held on the line told before it, as a seek asked for is.
+#[test]
+fn a_chase_seek_back_right_after_a_reattach_is_told_where_it_went() {
+    let (mut control, mut renderer, _) = control_on_hand();
+    let mut out = vec![0.0; 2 * 480];
+    let frames = 48_000 * 5;
+    let track = Arc::new(LoadedTrack {
+        id: "t".into(),
+        media: Some(
+            Media {
+                sample_rate: 48_000,
+                left: vec![0.0; frames].into_boxed_slice(),
+                right: vec![0.0; frames].into_boxed_slice(),
+            }
+            .into(),
+        ),
+        frames: frames as _,
+        pre_roll: 0,
+        rate: FrameRate::F25,
+        offset_frames: 0,
+        aux: [None, None],
+        mix: [SlotMix::default(); 3],
+    });
+    control.send(Command::Load {
+        seq: 1,
+        track: Some(track),
+    });
+    control.send(Command::Play { seq: 2 });
+    let epoch = control.epoch;
+    // A block of 10 ms every 10 ms: the playhead runs as the clock does.
+    let mut render = |renderer: &mut Renderer, control: &mut Control| {
+        thread::sleep(Duration::from_millis(10));
+        renderer.render(&mut out, epoch.elapsed().as_nanos() as u64);
+        control.report();
+        lock(&control.public.state).clone()
+    };
+    let mut state = render(&mut renderer, &mut control);
+    for _ in 0..20 {
+        state = render(&mut renderer, &mut control);
+    }
+    assert_eq!(state.status, Status::Playing);
+    // Ahead of the playhead, as a reattach whose new core renders late leaves it; far from the
+    // 50 ms the floor holds within, so a late sleep here still finds it held.
+    let floor = state.position_samples + 1_800;
+    control.attach_floor = Some((state.track_id.clone(), floor));
+    let held = render(&mut renderer, &mut control);
+    assert_eq!(held.position_samples, floor, "the floor does not hold");
+    let target = held.position_samples - 300;
+    control.chase_seek(target, Instant::now(), 0.0);
+    let after = render(&mut renderer, &mut control);
+    assert!(
+        after.position_samples < floor,
+        "held at {floor} after a seek to {target}: {}",
+        after.position_samples
+    );
+}
