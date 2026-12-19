@@ -855,6 +855,34 @@ fn a_chase_stop_on_a_device_that_stands_after_its_return_is_told_at_once() {
     assert_stop_told_at_once(&engine, &sent);
 }
 
+/// The stopped timecode is located three seconds on while "A" stands: the chase holds there,
+/// and the pause is told there at once, not on the line it stood on.
+#[test]
+fn a_locate_of_a_stopped_chase_while_the_device_stands_is_told_at_once() {
+    let fake = chasing_fake();
+    let (engine, sent) = chasing(&fake);
+    sleep(Duration::from_millis(1_000));
+    sent.stopped.store(true, Ordering::SeqCst);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    sleep(Duration::from_millis(300));
+    let stood = engine.state().position_samples;
+    fake.plug("A", None).mute.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(300));
+    let located = Instant::now();
+    sent.skipped.fetch_add(75, Ordering::SeqCst);
+    let there = stood + 3 * i64::from(RATE);
+    let off = || (engine.state().position_samples - there).abs();
+    while off() >= i64::from(RATE / 25) && located.elapsed() < PATIENCE {
+        sleep(Duration::from_millis(5));
+    }
+    let (told, on) = (located.elapsed(), device(&engine));
+    assert!(
+        told < Duration::from_millis(500),
+        "told after {told:?}, on {on:?}, {} off",
+        off()
+    );
+}
+
 /// The timecode stops: the pause is told within 500 ms, at where the chase holds once "A" is
 /// lost.
 fn assert_stop_told_at_once(engine: &Engine, sent: &Sent) {
