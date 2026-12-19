@@ -728,18 +728,18 @@ pub fn settings_save(
     )
 }
 
-/// The video window's place is the shell's: the page's copy may be older. Held while saving,
-/// so the window's own save, or one of learnt ids, cannot cross this one.
+/// The video window's place is the shell's: the page's copy may be older. It is read after the
+/// engine follows, which may wait, so the window can move meanwhile without waiting for this save.
 fn saved_with_place<T>(
     place: &VideoPlace,
     apply: impl FnOnce() -> Settings,
     write: impl FnOnce(&Settings) -> T,
 ) -> T {
-    let place = place.lock();
+    let _saving = settings::saving();
     let settings = apply();
     let settings = Settings {
         video: settings::Video {
-            window: place.clone(),
+            window: place.lock().clone(),
             ..settings.video
         },
         ..settings
@@ -747,13 +747,12 @@ fn saved_with_place<T>(
     write(&settings)
 }
 
-/// Off the engine's thread, and under the video window's lock as every save.
+/// Off the engine's thread, and under the lock of every save.
 pub fn learn_ids(app: &AppHandle, open: &[String]) {
     let Some(host) = app.try_state::<AudioHost>() else {
         return;
     };
-    let place = app.state::<VideoPlace>();
-    let _place = place.lock();
+    let _saving = settings::saving();
     if !host.learn_ids(open) {
         return;
     }
