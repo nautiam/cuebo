@@ -4172,6 +4172,7 @@ impl Control {
                 position,
                 moving: moving.unwrap_or(line.moving),
                 ran,
+                came: if sought { position } else { line.came },
                 ..line
             });
         }

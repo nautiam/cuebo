@@ -1206,7 +1206,9 @@ fn max_delay_frames(rate: u32) -> usize {
 /// Back from `at` to `to`, past A: a line goes round to near B only if it `came` from in the
 /// loop. One that came into it from before A is still before A, as the core plays it.
 pub(crate) fn round_back(span: Option<(i64, i64)>, came: i64, at: i64, to: i64) -> Option<i64> {
-    let (a, b) = span.filter(|&(a, b)| b > a && (a..b).contains(&at) && (a..b).contains(&came))?;
+    // A line that has not run yet from `came` has no tail to wrap back onto.
+    let (a, b) = span
+        .filter(|&(a, b)| b > a && at != came && (a..b).contains(&at) && (a..b).contains(&came))?;
     (to < a).then(|| a + (to - a).rem_euclid(b - a))
 }
 
