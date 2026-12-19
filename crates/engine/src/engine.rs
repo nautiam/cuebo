@@ -6954,10 +6954,11 @@ impl Control {
             if line.moving {
                 state.status = Status::Playing;
                 state.seq = state.seq.max(self.sent_seq);
-                let since = self.epoch.elapsed();
-                state.heard_at_unix_ms =
-                    unix_ms_at(since.as_nanos() as f64, since, SystemTime::now());
-                self.reported_heard = Some(Instant::now());
+                // The line stands until it is heard: told with when that is, not when it is told.
+                let heard = Instant::now().max(line.at);
+                let nanos = heard.duration_since(self.epoch).as_nanos() as f64;
+                state.heard_at_unix_ms = unix_ms_at(nanos, self.epoch.elapsed(), SystemTime::now());
+                self.reported_heard = Some(heard);
             } else if state.status == Status::Playing {
                 state.status = Status::Paused;
                 state.seq = state.seq.max(self.sent_seq);
