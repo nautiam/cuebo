@@ -2708,6 +2708,8 @@ struct Control {
     line_sent: u64,
     /// `unheard` is told as it is, as turned by what was sent since the install.
     line_told: bool,
+    /// The commands the state last told on `unheard` stood for.
+    told_on_line: u64,
     /// Commands sent up to the last that moves the transport.
     transport_sent: u64,
     /// When the position last reported reaches the ear, while playing.
@@ -2850,6 +2852,7 @@ impl Control {
             attach_floor: None,
             unheard: None,
             line_sent: 0,
+            told_on_line: 0,
             line_told: false,
             transport_sent: 0,
             reported_heard: None,
@@ -4750,6 +4753,7 @@ impl Control {
         self.taps_outstanding = 0;
         self.commands_sent = 0;
         self.line_sent = 0;
+        self.told_on_line = 0;
         self.transport_sent = 0;
         self.state_commands = 0;
         self.told_records = 0;
@@ -6870,6 +6874,11 @@ impl Control {
             self.reported_heard = heard_before;
             return;
         }
+        // Left for a command sent past it, the line told stands until the core takes what it told.
+        if applied.commands < self.told_on_line && !self.stood_on_line(&applied) {
+            self.reported_heard = heard_before;
+            return;
+        }
         self.follow(applied.loads);
         let map = &self.link.shared.map;
         let newest = map.read();
@@ -6945,6 +6954,7 @@ impl Control {
         if let Some((line, position)) =
             line.and_then(|line| Some((line, self.unheard_at(Instant::now())?)))
         {
+            self.told_on_line = self.line_sent;
             state.position_samples = position;
             // The line has taken in all that was sent: told as of that, whatever the core stands on.
             state.seq = state.seq.max(self.sent_seq);
