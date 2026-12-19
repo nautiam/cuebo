@@ -195,3 +195,71 @@ fn a_chase_seek_back_right_after_a_reattach_is_told_where_it_went() {
         after.position_samples
     );
 }
+
+/// A Play while the new core a line runs on is not heard yet: the line stands until it is
+/// heard, so it is told with when that is, not when it is told.
+#[test]
+fn a_play_on_a_line_run_on_before_its_core_is_heard_is_told_with_when_it_is_heard() {
+    let (mut control, mut renderer, _) = control_on_hand();
+    let mut out = vec![0.0; 2 * 480];
+    let frames = 48_000 * 5;
+    let spec = TrackSpec {
+        id: "t".into(),
+        media: None,
+        sample_rate: 48_000,
+        frames: frames as u64,
+        pre_roll_samples: 0,
+        rate: FrameRate::F25,
+        offset_frames: 0,
+        ltc_channels: vec![],
+        main_gain_db: 0.0,
+        aux: [None, None],
+    };
+    let view = control.view_for(&spec);
+    control.spec = Some(spec);
+    let media = Media {
+        sample_rate: 48_000,
+        left: vec![0.0; frames].into_boxed_slice(),
+        right: vec![0.0; frames].into_boxed_slice(),
+    };
+    control.view = Some(view.clone());
+    control.send_load(Some(view), Some(media.into()));
+    control.send(Command::Play { seq: 2 });
+    let epoch = control.epoch;
+    for _ in 0..20 {
+        thread::sleep(Duration::from_millis(10));
+        renderer.render(&mut out, epoch.elapsed().as_nanos() as u64);
+        control.report();
+    }
+    let state = lock(&control.public.state).clone();
+    assert_eq!(
+        (state.status, state.track_id.as_deref()),
+        (Status::Playing, Some("t"))
+    );
+    let now = Instant::now();
+    let position = state.position_samples;
+    // Run on from the old core, as an install that runs leaves it.
+    control.unheard = Some(Unheard {
+        loads: control.current,
+        at: now,
+        position,
+        moving: true,
+        lead: Duration::from_millis(100),
+        ran: Some((now, position)),
+        first: now,
+        came: position,
+    });
+    // The new core has not taken its install: it is not heard.
+    control.settled_at = u64::MAX;
+    control.turn_unheard_at(None, Some(true), None);
+    let heard = control.unheard.unwrap().at;
+    control.report();
+    let told = lock(&control.public.state).clone();
+    let told_at = told.heard_at_unix_ms.unwrap();
+    let nanos = heard.duration_since(epoch).as_nanos() as f64;
+    let meant = unix_ms_at(nanos, epoch.elapsed(), SystemTime::now()).unwrap();
+    assert!(
+        (told_at - meant).abs() < 5.0,
+        "told heard at {told_at} ms, heard at {meant} ms"
+    );
+}
