@@ -1711,16 +1711,18 @@ fn a_device_lost_on_the_block_the_next_track_began_in_plays_it_on() {
     });
 }
 
+fn b_sounds(name: &str, media: &mut Media) {
+    if name == "b.wav" {
+        media.left.fill(0.25);
+    }
+}
+
 /// "b" begins in the block the device was lost on; heard 200 ms after it renders, past the
 /// silent clock's lead, so what it rendered of "a" is not heard yet when the run on starts.
 fn lost_on_the_block_b_began_in_heard_late(fake: &Arc<Fake>, delay: Duration) {
     fake.latency_ns.store(200_000_000, Ordering::SeqCst);
     let a = 96_100;
-    let run = lost_once_heard(fake, a, delay, |name, media| {
-        if name == "b.wav" {
-            media.left.fill(0.25);
-        }
-    });
+    let run = lost_once_heard(fake, a, delay, b_sounds);
     assert_eq!(run.after.track_id.as_deref(), Some("b"), "{:?}", run.after);
     let off = line_of_after(&run.after, a) - run.before;
     assert!(off.abs() < 600.0, "{off:.0} samples off");
@@ -1734,6 +1736,43 @@ fn a_device_heard_late_lost_on_the_block_the_next_track_began_in_plays_it_on() {
 #[test]
 fn a_device_heard_late_behind_a_longer_delay_lost_on_the_block_b_began_in_plays_it_on() {
     on_time(|fake| lost_on_the_block_b_began_in_heard_late(fake, Duration::from_millis(300)));
+}
+
+/// Paused while the run on waits for "b" to be heard: it stays paused, the run on never sent.
+#[test]
+fn a_pause_while_a_run_on_waits_for_the_next_track_keeps_it_paused() {
+    on_time(|fake| {
+        fake.latency_ns.store(200_000_000, Ordering::SeqCst);
+        let run = stalled_once_heard(fake, 96_100, Duration::ZERO, b_sounds, |engine, fake| {
+            lose(engine, fake);
+            engine.pause(3);
+            nap(Duration::from_millis(400));
+        });
+        assert_eq!(run.after.status, Status::Paused, "{:?}", run.after);
+    });
+}
+
+/// Opened again at once while the run on waits for "b" to be heard: "b" runs on the device,
+/// once, on the line.
+#[test]
+fn a_device_back_while_a_run_on_waits_for_the_next_track_plays_it_on_once() {
+    on_time(|fake| {
+        fake.latency_ns.store(200_000_000, Ordering::SeqCst);
+        let a = 96_100;
+        let run = stalled_once_heard(fake, a, Duration::ZERO, b_sounds, |engine, fake| {
+            let health = fake.health.lock().unwrap().clone().unwrap();
+            health.invalidate("the sample rate changed".into());
+            nap(Duration::from_millis(20));
+            fake.stalls_once_heard.store(false, Ordering::SeqCst);
+            fake.stalled.store(false, Ordering::SeqCst);
+            nap(Duration::from_millis(600));
+            assert!(engine.status().device.is_some(), "not back");
+        });
+        assert_eq!(run.after.status, Status::Playing, "{:?}", run.after);
+        assert_eq!(run.after.track_id.as_deref(), Some("b"), "{:?}", run.after);
+        let off = line_of_after(&run.after, a) - run.before;
+        assert!(off.abs() < 600.0, "{off:.0} samples off");
+    });
 }
 
 #[test]
@@ -1760,6 +1799,22 @@ fn lost_once_heard(
     a: i64,
     delay: Duration,
     sound: impl Fn(&str, &mut Media) + Send + Sync + 'static,
+) -> Run {
+    stalled_once_heard(fake, a, delay, sound, |engine, fake| {
+        lose(engine, fake);
+        fake.stalls_once_heard.store(false, Ordering::SeqCst);
+        fake.stalled.store(false, Ordering::SeqCst);
+        found_again(engine, fake);
+    })
+}
+
+/// As `lost_once_heard`, with `then` in place of the loss.
+fn stalled_once_heard(
+    fake: &Arc<Fake>,
+    a: i64,
+    delay: Duration,
+    sound: impl Fn(&str, &mut Media) + Send + Sync + 'static,
+    then: impl FnOnce(&Engine, &Fake),
 ) -> Run {
     let silent = loader_of(Arc::default(), 3);
     let loader: Loader = Arc::new(
@@ -1799,10 +1854,7 @@ fn lost_once_heard(
     let watching = AtomicBool::new(true);
     let most_in_a = std::thread::scope(|scope| {
         let watch = scope.spawn(|| most_told_in_a(&engine, &watching));
-        lose(&engine, fake);
-        fake.stalls_once_heard.store(false, Ordering::SeqCst);
-        fake.stalled.store(false, Ordering::SeqCst);
-        found_again(&engine, fake);
+        then(&engine, fake);
         watching.store(false, Ordering::SeqCst);
         watch.join().unwrap()
     });
