@@ -132,19 +132,17 @@ fn heard_now(state: &TransportState) -> i64 {
     state.position_samples + ((now - heard) * f64::from(RATE) / 1e3) as i64
 }
 
-/// `test` is false when it could not press in time: like a late wake, that run is not a check.
-fn pressed_in_time(test: impl Fn() -> bool) {
+/// `test` is false when it could not press in time, as `late` says: like a late wake, that run
+/// is not a check.
+fn pressed_in_time(late: &str, test: impl Fn() -> bool) {
     for run in 1..=3 {
         if test() {
             return;
         }
-        eprintln!("run {run}: pressed too late");
+        eprintln!("run {run}: {late}");
     }
     let test = std::thread::current().name().unwrap_or("?").to_string();
-    let _ = writeln!(
-        std::io::stderr(),
-        "{test} not checked: pressed too late in every run"
-    );
+    let _ = writeln!(std::io::stderr(), "{test} not checked: {late} in every run");
 }
 
 // Beside the fake: the engine's silent clock runs while no fake thread does.
@@ -2968,7 +2966,7 @@ fn a_pause_taken_in_late_while_the_device_plays_stops_where_the_core_takes_it() 
 /// stopped short of A, not round the loop near B.
 #[test]
 fn a_pause_taken_in_late_just_short_of_a_loop_stops_short_of_it() {
-    pressed_in_time(|| {
+    pressed_in_time("pressed too late", || {
         let fake = Fake::new(&[("A", None, true)]);
         let engine = playing_on_a(&fake);
         let a = engine.state().position_samples + i64::from(RATE);
@@ -4212,6 +4210,16 @@ fn a_device_lost_again_past_the_end_before_its_core_is_heard_plays_the_next_trac
 /// Plays "a" into "b" on "A", which is opened again `left_ms` before the end of "a" and paused
 /// `after_ms` after that, while it runs on in silence. Returns what is told once it is taken.
 fn paused_while_it_opens_again(left_ms: i64, after_ms: u64) -> (TransportState, TransportState) {
+    paused_while_held_as_it_opens_again(left_ms, after_ms, 0).unwrap()
+}
+
+/// `held_ms`: the control thread held as the Pause is sent, so that it may take the Pause in
+/// with the device found again. `None` when it was found before the Pause.
+fn paused_while_held_as_it_opens_again(
+    left_ms: i64,
+    after_ms: u64,
+    held_ms: u64,
+) -> Option<(TransportState, TransportState)> {
     let fake = Fake::new(&[("A", None, true)]);
     let engine = start(&fake);
     engine.set_device(Some("A"));
@@ -4236,12 +4244,18 @@ fn paused_while_it_opens_again(left_ms: i64, after_ms: u64) -> (TransportState, 
     fake.health("A", None)
         .invalidate("the sample rate changed".into());
     sleep(Duration::from_millis(after_ms));
+    if held_ms > 0 {
+        hold_control(&fake, held_ms);
+        if device(&engine).is_some() {
+            return None;
+        }
+    }
     engine.pause(4);
     wait_until("paused", || engine.state().status == Status::Paused);
     let paused = engine.state();
     // Taken some 200 ms on.
     sleep(Duration::from_millis(600));
-    (paused, engine.state())
+    Some((paused, engine.state()))
 }
 
 #[test]
@@ -4262,6 +4276,34 @@ fn a_pause_past_the_end_while_the_device_opens_again_stays_paused_in_the_next_tr
         "{taken:?}"
     );
     assert_eq!(taken.position_samples, paused.position_samples);
+}
+
+/// The Pause taken in with the device found again, not told yet as the transport is held:
+/// held long or not, the new core stands paused.
+#[test]
+fn a_pause_taken_in_as_the_device_is_found_again_stays_paused() {
+    for held_ms in [100, 300] {
+        pressed_in_time("opened again before the Pause", || {
+            let Some((paused, taken)) = paused_while_held_as_it_opens_again(20, 40, held_ms) else {
+                return false;
+            };
+            assert_eq!(
+                paused.track_id.as_deref(),
+                Some("b"),
+                "held {held_ms}: {paused:?}"
+            );
+            assert_eq!(
+                (taken.status, taken.seq, taken.track_id.as_deref()),
+                (Status::Paused, 4, Some("b")),
+                "held {held_ms}: {taken:?}"
+            );
+            assert_eq!(
+                taken.position_samples, paused.position_samples,
+                "held {held_ms}"
+            );
+            true
+        });
+    }
 }
 
 #[test]

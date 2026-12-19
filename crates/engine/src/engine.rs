@@ -4624,9 +4624,12 @@ impl Control {
         let view = self.view_of(applied.loads)?;
         let snapshot = applied.snapshot;
         let mut position = snapshot.position;
+        let mut until = u64::MAX;
         // Just installed, not followed yet: its own map says when what it rendered is heard.
         if self.smoother.generation() != Some(snapshot.generation) {
-            self.smoother.update(self.link.shared.map.read());
+            let anchor;
+            (anchor, until) = self.link.shared.map.read_with_rendered_until();
+            self.smoother.update(anchor);
         }
         let nanos = at.saturating_duration_since(self.epoch).as_nanos() as u64;
         let rate = self.smoother.nanos_per_sample();
@@ -4639,7 +4642,6 @@ impl Control {
         } else if snapshot.status == Status::Playing && past_end {
             // Switched inside the last block: its anchor comes with the next, which a lost
             // device never renders. The snapshot is where that block ends.
-            let until = self.link.shared.map.heard_rendered_until();
             if until != u64::MAX && nanos >= until {
                 position += ((nanos - until) as f64 / rate) as i64;
             }
@@ -4660,10 +4662,14 @@ impl Control {
 
     /// Pauses if playing, and gives the track position the transport stands at.
     fn hold(&mut self) -> Option<i64> {
-        // Before the Halt: a transport held while it plays stops, as does a chase held.
-        self.told_paused = self.driver != Driver::Chase && {
+        // Before the Halt: a transport held while it plays stops, as does a chase held. As sent,
+        // not as told: a Pause or a Play sent may not be told yet.
+        self.told_paused = self.driver != Driver::Chase && !self.plays_on && {
             let shown = lock(&self.public.state);
-            shown.status == Status::Paused
+            // A Pause the core took in before a report: the core says so, the state not yet.
+            let applied = self.link.shared.read();
+            let core = (applied.loads == self.current).then_some(applied.snapshot.status);
+            (shown.status == Status::Paused || core.is_some_and(|core| core != Status::Stopped))
                 && shown.track_id.as_deref() == self.spec.as_ref().map(|spec| spec.id.as_str())
         };
         let playing = self.playing();
