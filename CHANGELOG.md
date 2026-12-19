@@ -736,8 +736,8 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   the end of the track and waits for the timecode, whatever the track does at its end. On a
   real device, a track set to **Stop** used to stop for good, and one set to **Play the next
   track** let the next track be heard for a moment. Stopping the chase while Cuebo stands
-  there leaves the track at its end, without running what it does at its end; Play then
-  starts it over, as at the end of any track.
+  there leaves the track at its end, even with **Return to start on stop** on, without
+  running what it does at its end; Play then starts it over, as at the end of any track.
 - When the device of slot 1 is lost and comes back while playing, or Chase takes a device
   again, the music and the timecode come back in at the place being heard, within a tenth of
   a millisecond. Before, the music could come in one block of sound late (a few to a few tens

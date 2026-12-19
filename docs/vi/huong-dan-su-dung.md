@@ -1586,8 +1586,8 @@ cũng vậy: track chỉ dừng ở cuối.
 Trong lúc Cuebo chạy theo timecode vào, không việc nào trong ba việc đó xảy ra: khi timecode
 chạy quá cuối track, Cuebo đứng ở cuối track và chờ timecode (xem
 [Follow và Chase](#follow-và-chase)). Nếu bạn thôi chạy theo lúc nó đang đứng đó, track vẫn ở
-cuối và việc track làm khi hết không chạy lúc đó; bấm Phát thì track phát lại từ đầu, như Phát
-ở cuối mọi track.
+cuối, kể cả khi bật **Quay về điểm bắt đầu khi dừng**, và việc track làm khi hết không chạy
+lúc đó; bấm Phát thì track phát lại từ đầu, như Phát ở cuối mọi track.
 
 Với **Phát track kế**:
 
