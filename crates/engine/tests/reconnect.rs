@@ -3901,3 +3901,31 @@ fn a_device_lost_while_paused_is_still_paused_once_found_again() {
     assert_eq!((back.status, back.seq), (Status::Paused, 3), "{back:?}");
     assert_eq!(back.position_samples, paused.position_samples);
 }
+
+#[test]
+fn a_pause_or_a_stop_sent_while_stopped_leaves_it_stopped() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let engine = start(&fake);
+    engine.set_device(Some("A"));
+    engine.load(1, Some(spec()));
+    wait_until("A", || device(&engine).as_deref() == Some("A"));
+    sleep(Duration::from_millis(200));
+    engine.pause(2);
+    sleep(Duration::from_millis(200));
+    let paused = engine.state();
+    assert_eq!(
+        (paused.status, paused.seq),
+        (Status::Stopped, 2),
+        "{paused:?}"
+    );
+    // The app's Stop: a Pause and a Seek back.
+    engine.pause(3);
+    engine.seek(4, 0);
+    sleep(Duration::from_millis(200));
+    let stopped = engine.state();
+    assert_eq!(
+        (stopped.status, stopped.seq),
+        (Status::Stopped, 4),
+        "{stopped:?}"
+    );
+}

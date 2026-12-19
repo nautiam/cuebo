@@ -1736,3 +1736,28 @@ fn found_again(engine: &Engine, fake: &Fake) {
     assert!(engine.status().device.is_some(), "not back");
     nap(Duration::from_millis(300));
 }
+
+/// At a rate the silent clock does not run at, the music is loaded again for each new core:
+/// lost while paused and found again, the transport stays paused there.
+#[test]
+fn a_device_lost_while_paused_stays_paused_through_the_music_loaded_again() {
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::<Mutex<Vec<u32>>>::default());
+    let engine = start(&fake, &rates);
+    engine.set_device(Some("fake"));
+    engine.load(1, Some(named("a")));
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    nap(Duration::from_millis(300));
+    engine.pause(3);
+    let paused = wait_for(&engine, |state| state.status == Status::Paused);
+    assert_eq!(paused.status, Status::Paused);
+    lose(&engine, &fake);
+    nap(Duration::from_millis(300));
+    let lost = engine.state();
+    assert_eq!((lost.status, lost.seq), (Status::Paused, 3), "{lost:?}");
+    found_again(&engine, &fake);
+    let back = engine.state();
+    assert_eq!((back.status, back.seq), (Status::Paused, 3), "{back:?}");
+    assert_eq!(back.position_samples, paused.position_samples);
+    assert_eq!(*rates.lock().unwrap(), [RATE, 48_000, RATE]);
+}

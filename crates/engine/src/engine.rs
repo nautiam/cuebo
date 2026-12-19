@@ -2708,6 +2708,10 @@ struct Control {
     line_sent: u64,
     /// `unheard` is told as it is, as turned by what was sent since the install.
     line_told: bool,
+    /// Told paused when the transport was last held: a new core stands paused, not stopped.
+    told_paused: bool,
+    /// The load a new core holds paused: its music coming in loads it again.
+    paused_load: Option<u64>,
     /// Commands sent up to the last that moves the transport.
     transport_sent: u64,
     /// When the position last reported reaches the ear, while playing.
@@ -2851,6 +2855,8 @@ impl Control {
             unheard: None,
             line_sent: 0,
             line_told: false,
+            told_paused: false,
+            paused_load: None,
             transport_sent: 0,
             reported_heard: None,
             sent_seq: 0,
@@ -4608,6 +4614,12 @@ impl Control {
 
     /// Pauses if playing, and gives the track position the transport stands at.
     fn hold(&mut self) -> Option<i64> {
+        // Before the Halt: a transport held while it plays stops, as does a chase held.
+        self.told_paused = self.driver != Driver::Chase && {
+            let shown = lock(&self.public.state);
+            shown.status == Status::Paused
+                && shown.track_id.as_deref() == self.spec.as_ref().map(|spec| spec.id.as_str())
+        };
         let playing = self.playing();
         if playing {
             let applied = self.link.shared.read().commands;
@@ -4721,7 +4733,7 @@ impl Control {
             !runs || self.output.is_none(),
             "running on, the output is closed first"
         );
-        let paused = !runs && lock(&self.public.state).status == Status::Paused;
+        let paused = std::mem::take(&mut self.told_paused) && !runs;
         // A link that never took over is not followed: the outputs stay on the clock before it.
         let pending = self.clock_after.take();
         self.run_until = None;
@@ -4796,10 +4808,10 @@ impl Control {
                 }
                 self.jump(position, !runs, heard);
             }
-            // Its Load stops it: what was told paused stays paused.
+            self.paused_load = paused.then_some(self.current);
             if paused {
                 let seq = self.sent_seq;
-                self.send(Command::Pause { seq });
+                self.send(Command::Hold { seq });
             }
         }
         if runs {
@@ -5602,6 +5614,11 @@ impl Control {
             self.seek = Some((self.current, engine, track));
             self.pin_and_seek(engine, true, None);
         }
+        if self.paused_load == Some(replaced) {
+            self.paused_load = Some(self.current);
+            let seq = self.sent_seq;
+            self.send(Command::Hold { seq });
+        }
         // Asked of the load this one replaces: a loss before it is applied runs on from there.
         if let Some((_, _, position)) = self.asked_seek.filter(|(_, loads, _)| *loads == replaced) {
             let sent = self.commands_sent + self.backlog.len() as u64;
@@ -6185,7 +6202,7 @@ impl Control {
 
     fn send(&mut self, command: Command) {
         match command {
-            Command::Pause { .. } | Command::Halt => {
+            Command::Pause { .. } | Command::Hold { .. } | Command::Halt => {
                 self.run_until = None;
                 self.plays_on = false;
             }
@@ -6207,6 +6224,7 @@ impl Control {
                 | Command::Play { .. }
                 | Command::RunOn { .. }
                 | Command::Pause { .. }
+                | Command::Hold { .. }
                 | Command::Seek { .. }
                 | Command::SeekHeard { .. }
                 | Command::Halt
