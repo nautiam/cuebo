@@ -4469,6 +4469,11 @@ impl Control {
             && self.unheard.is_some_and(|line| line.loads == self.current)
     }
 
+    /// Standing on a line a Play turned: it plays, though the core has not taken the Play.
+    fn plays_on_line(&self) -> bool {
+        self.stood_on_line(&self.link.shared.read()) && self.unheard.is_some_and(|line| line.moving)
+    }
+
     fn device_still(&self) -> bool {
         matches!(self.output, Some(Output::Device(_)))
             && self.watch.moved_at.elapsed() >= self.stall_after()
@@ -6230,7 +6235,7 @@ impl Control {
                     return;
                 }
                 let seek = heard_by_seek.round() as i64;
-                if !self.playing() {
+                if !self.playing() && !self.plays_on_line() {
                     // Play does nothing there, but the outputs still follow: a console reads them.
                     if !self.music_sent && self.loading.is_none() {
                         let heard = heard_after_seek(self.music_sent, heard_in);
@@ -6389,13 +6394,15 @@ impl Control {
         self.drop_waiting_play();
         let follows = self.open_unheard();
         self.chase_seek(position, now, lead);
-        self.turn_unheard(Some(position), Some(true));
+        // A play waiting for its music does not run the line yet.
+        let plays = self.loading.is_none();
+        self.turn_unheard(Some(position), plays.then_some(true));
         let seq = self.sent_seq;
-        if self.loading.is_some() {
-            self.waiting_play = Some(seq);
-        } else {
+        if plays {
             self.send(Command::Play { seq });
             self.land_on_line();
+        } else {
+            self.waiting_play = Some(seq);
         }
         self.line_took_all(follows);
     }

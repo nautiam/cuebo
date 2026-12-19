@@ -1226,7 +1226,14 @@ impl Sent {
 
 /// Chasing timecode on "A", playing.
 fn chasing(fake: &Arc<Fake>) -> (Engine, Sent) {
+    chasing_with(fake, Duration::ZERO)
+}
+
+fn chasing_with(fake: &Arc<Fake>, delay: Duration) -> (Engine, Sent) {
     let engine = start_loading(fake, ramp());
+    if !delay.is_zero() {
+        engine.set_output_delay(delay);
+    }
     engine.set_device(Some("A"));
     engine.load(1, Some(spec()));
     let sent = Sent {
@@ -1884,7 +1891,7 @@ fn a_play_while_the_device_stands_comes_in_on_its_line_when_the_device_calls_bac
         let resumed = resumed_after_a_stand(true, resume);
         let (off, breaks) = resumed.came_in;
         assert!(
-            resumed.back <= FRAME && off.is_some_and(|off| off.abs() < 20.0) && breaks == 0,
+            resumed.back <= FRAME && off.is_some_and(|off| off.abs() < 5.0) && breaks == 0,
             "back {resume:?} on: went back {} samples, came in {off:?} ms off, {breaks} breaks",
             resumed.back
         );
@@ -1904,6 +1911,76 @@ fn a_pause_while_the_device_stands_holds_where_it_was_told_when_the_device_calls
             resumed.held_off
         );
     }
+}
+
+/// With an output delay, the chase's play on "A" standing is told on one line: the playhead does
+/// not jump on by the delay each time the chase looks again.
+#[test]
+fn a_chase_play_while_the_device_stands_is_told_on_one_line() {
+    const DELAY: Duration = Duration::from_millis(300);
+    let fake = chasing_fake();
+    let (engine, sent) = chasing_with(&fake, DELAY);
+    sleep(Duration::from_millis(1_000));
+    sent.stopped.store(true, Ordering::SeqCst);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    sleep(Duration::from_millis(300));
+    fake.plug("A", None).mute.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(300));
+    let started = Instant::now();
+    sent.stopped.store(false, Ordering::SeqCst);
+    told_playing_at_once(&engine, started);
+    let mut last = engine.state().position_samples;
+    let mut jumps = 0;
+    // Short of when "A" is taken as lost.
+    while started.elapsed() < Duration::from_millis(1_300) {
+        sleep(Duration::from_millis(5));
+        let position = engine.state().position_samples;
+        if position - last > FRAME * 2 {
+            jumps += 1;
+        }
+        last = position;
+    }
+    assert_eq!(device(&engine).as_deref(), Some("A"), "taken as lost");
+    assert_eq!(jumps, 0, "jumped on {jumps} times");
+}
+
+/// The chase's play while the music still loads, "A" standing: it waits for the music, not told
+/// as playing on before it.
+#[test]
+fn a_chase_play_while_the_music_loads_and_the_device_stands_waits_for_the_music() {
+    let fake = chasing_fake();
+    let engine = start_loading(
+        &fake,
+        loading(|len| {
+            sleep(Duration::from_millis(1_500));
+            vec![0.0; len].into()
+        }),
+    );
+    engine.set_device(Some("A"));
+    wait_until("A", || device(&engine).as_deref() == Some("A"));
+    engine.load(1, Some(spec()));
+    let loading = Instant::now();
+    sleep(Duration::from_millis(300));
+    fake.plug("A", None).mute.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(300));
+    let source = Box::new(Timecode25 {
+        origin: Instant::now(),
+        emitted: 0,
+        stopped: Arc::default(),
+        skipped: Arc::default(),
+        stood: None,
+    });
+    engine.set_timecode_in(Some((source, ChaseConfig::default(), ChaseMode::Chase)));
+    let mut told = None;
+    while loading.elapsed() < Duration::from_millis(1_400) {
+        let state = engine.state();
+        if state.status == Status::Playing {
+            told.get_or_insert(loading.elapsed());
+        }
+        sleep(Duration::from_millis(5));
+    }
+    assert!(locked(&engine), "the chase never locked");
+    assert_eq!(told, None, "told playing while the music loads");
 }
 
 fn told_playing_at_once(engine: &Engine, started: Instant) {
