@@ -4034,7 +4034,7 @@ impl Control {
     }
 
     /// Moves the sound to a device (`Some`) or the silent clock (`None`). The transport stops
-    /// where it was and the track is loaded again for the new rate.
+    /// where it was, or stays paused there, and the track is loaded again for the new rate.
     fn reopen(&mut self, target: Option<Option<DeviceRef>>) {
         self.cancel_attach();
         let kept = self.hold();
