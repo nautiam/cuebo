@@ -609,6 +609,24 @@ fn a_device_opened_for_the_first_chase_play_that_stands_after_its_first_callback
     });
 }
 
+/// The device stands mid-play and drops what it missed, as on an xrun: the music comes back
+/// late by as long, short of a resync. The chase puts it back on the timecode.
+#[test]
+fn a_chase_whose_device_stands_mid_play_comes_back_on_the_timecode() {
+    on_time(|| {
+        let latency = Duration::from_millis(120);
+        let (engine, _events, sender, _asked, late) = chase_opening_the_device(latency, latency);
+        wait_until("playing", 5.0, || engine.state().status == Status::Playing);
+        sleep(Duration::from_millis(500));
+        late.stalled.store(true, Ordering::SeqCst);
+        sleep(Duration::from_millis(80));
+        late.stalled.store(false, Ordering::SeqCst);
+        sleep(Duration::from_millis(1_500));
+        let lag = lag(&engine, &sender);
+        assert!(lag.abs() < 0.5, "{lag} frames off after the stand");
+    });
+}
+
 #[test]
 fn a_device_opened_for_the_first_chase_play_that_calls_back_late_plays_once_on_the_timecode() {
     on_time(|| {
