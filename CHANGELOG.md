@@ -12,8 +12,9 @@ builds of `main` come from CI.
 - With two identical USB interfaces, when slot 1 lost its interface and the music went on on
   the other one, a slot 2 or 3 set to slot 1's interface sent no LTC on it, even once it was
   plugged back in. The slot now waits for its interface and sends its LTC there when it is
-  back. Until then it says *Same device as slot 1: set LTC on its channels*. It does not take
-  a third identical interface plugged in meanwhile.
+  back. Until then it says *Same device as slot 1, on … in place of the one chosen: set LTC
+  on its channels*, with the name of the interface slot 1 is using. It does not take a third
+  identical interface plugged in meanwhile.
 
 ### Changed
 
