@@ -1004,19 +1004,15 @@ fn clearing_run() -> Result<(), String> {
     let sent = sent.lock().unwrap().clone();
     let frames: Vec<u32> = sent.iter().map(|&(_, frame)| frame).collect();
     assert!(jumps(&sent).is_empty(), "{frames:?}");
-    let start = sent
-        .iter()
-        .find(|&&(_, frame)| frame == 0)
-        .expect("frame 0")
-        .0;
-    let at_38 = sent
-        .iter()
-        .find(|&&(_, frame)| frame == 38)
-        .expect("frame 38")
-        .0;
-    // Frame 38 is 1.52 s in; the music device tells of its buffers up to one late. Early
-    // only when frame 0 itself went late, which waits at B not at all.
-    let late = (at_38 - start).saturating_sub(Duration::from_millis(1_520));
+    let at = |wanted: u32| {
+        sent.iter()
+            .find(|&&(_, frame)| frame == wanted)
+            .unwrap_or_else(|| panic!("frame {wanted}: {frames:?}"))
+            .0
+    };
+    // Frame 37 is on the line, frame 0 is not: a late frame 0 would hide a wait at B. The
+    // music device tells of its buffers up to one late.
+    let late = (at(38) - at(37)).saturating_sub(Duration::from_millis(40));
     if late >= Duration::from_millis(200) {
         return out_of_time(format!("{late:?} late: {frames:?}"), slept_late);
     }
