@@ -1647,8 +1647,9 @@ Make a test track whose music has a short click and whose video has a flash at t
 and put a cue there. Play it, and record the screen together with the sound (a screen recorder
 that takes the system's sound, or a phone filming the screen and the speakers). Step through
 the recording frame by frame in a video editor and count the frames between the flash and the
-click. One frame or less is what Cuebo aims for; if the video is always late or early by the
-same amount, set that amount as the slot's offset.
+click. 40 ms or less, at every frame rate, is what Cuebo aims for (see
+[The video area](#the-video-area)); if the video is always late or early by the same amount,
+set that amount as the slot's offset.
 
 ## Running a show
 
