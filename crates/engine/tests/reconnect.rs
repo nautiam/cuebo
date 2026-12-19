@@ -2055,6 +2055,35 @@ fn a_chase_seek_while_the_device_stands_comes_in_on_the_timecode_when_it_calls_b
     );
 }
 
+/// The timecode starts again while "A" stands, and "A" calls back before it is taken as lost:
+/// the chase's play comes in on the timecode, by its own lead, not the device's.
+#[test]
+fn a_chase_play_while_the_device_stands_comes_in_on_the_timecode_when_it_calls_back() {
+    let fake = chasing_fake();
+    let plug = fake.plug("A", None);
+    plug.skips_mute.store(true, Ordering::SeqCst);
+    let (engine, sent) = chasing(&fake);
+    sleep(Duration::from_millis(1_000));
+    sent.stopped.store(true, Ordering::SeqCst);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    sleep(Duration::from_millis(300));
+    plug.mute.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(300));
+    let started = Instant::now();
+    sent.stopped.store(false, Ordering::SeqCst);
+    told_playing_at_once(&engine, started);
+    sleep(Duration::from_millis(200));
+    plug.mute.store(false, Ordering::SeqCst);
+    let resumed = Instant::now();
+    sleep(Duration::from_millis(500));
+    let (off, breaks) = line_from(&fake, resumed + Duration::from_millis(100), &sent);
+    assert_eq!(device(&engine).as_deref(), Some("A"), "taken as lost");
+    assert!(
+        off.is_some_and(|off| off.abs() < 20.0) && breaks == 0,
+        "came in {off:?} ms off, {breaks} breaks"
+    );
+}
+
 /// The chase's play on "A" standing, then the timecode jumps: told playing all through, on the
 /// line the jump moved.
 #[test]

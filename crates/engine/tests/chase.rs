@@ -282,9 +282,7 @@ fn on_time(test: impl Fn()) {
         match result {
             Ok(()) => return,
             Err(panic) if late < DEVICE_LATE => std::panic::resume_unwind(panic),
-            Err(_) => {
-                eprintln!("run {run}: the device was {late:?} late")
-            }
+            Err(_) => eprintln!("run {run}: the device was {late:?} late"),
         }
     }
     // Past libtest's capture, which shows only what failing tests print.
@@ -686,7 +684,7 @@ fn a_chase_with_no_device_chosen_plays_once_on_the_silent_clock() {
             "played after {took:?}"
         );
         // Learnt from the play within a few control ticks; the seek then comes at once.
-        sleep(Duration::from_millis(2_000));
+        sleep(Duration::from_secs(2));
         assert!(engine.status().device.is_none());
         assert!(
             late.streams.lock().unwrap().is_empty(),
@@ -1923,7 +1921,11 @@ fn a_chase_on_a_device_that_renders_in_bursts_lands_each_locate_on_the_timecode(
         let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
         chase(&engine, &sender, ChaseMode::Chase);
         wait_until("playing", 5.0, || engine.state().status == Status::Playing);
+        let played = Instant::now();
         sleep(Duration::from_secs(2));
+        // The first play lands as each locate does: no seek after it to learn the lead.
+        let learning = seek_jumps(&events, played, 0.02);
+        assert!(learning.is_empty(), "seeked after the play: {learning:?}");
         let mut lags = Vec::new();
         for k in 0..8 {
             sender.jump(START + 300 + 75 * k);
