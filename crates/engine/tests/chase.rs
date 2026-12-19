@@ -270,6 +270,10 @@ thread_local! {
 const DEVICE_LATE: Duration = Duration::from_millis(5);
 
 fn on_time(test: impl Fn()) {
+    on_time_within(DEVICE_LATE, test);
+}
+
+fn on_time_within(excused: Duration, test: impl Fn()) {
     for run in 1..=3 {
         LATE_DEVICES.with(|devices| devices.borrow_mut().clear());
         let result = std::panic::catch_unwind(AssertUnwindSafe(&test));
@@ -283,7 +287,7 @@ fn on_time(test: impl Fn()) {
         });
         match result {
             Ok(()) => return,
-            Err(panic) if late < DEVICE_LATE => std::panic::resume_unwind(panic),
+            Err(panic) if late < excused => std::panic::resume_unwind(panic),
             Err(_) => eprintln!("run {run}: the device was {late:?} late"),
         }
     }
@@ -585,7 +589,8 @@ fn a_quick_device_opened_for_the_first_chase_play_plays_once_on_the_timecode() {
 #[test]
 fn a_device_opened_for_the_first_chase_play_that_stands_after_its_first_callback_is_told_on_one_line(
 ) {
-    on_time(|| {
+    // A wake late by less than its own stand is what is tested, not an excuse.
+    on_time_within(Duration::from_millis(150), || {
         let latency = Duration::from_millis(120);
         let (engine, events, sender, asked, late) = chase_opening_the_device(latency, latency);
         let called = || {
