@@ -888,6 +888,68 @@ fn a_locate_of_a_stopped_chase_while_the_device_stands_is_told_at_once() {
         "told after {told:?}, on {on:?}, {} off",
         off()
     );
+    assert_eq!(engine.state().status, Status::Paused);
+}
+
+/// The timecode runs again while "A" stands, then stops: the chase holds where its play was
+/// told, not back where the core stood.
+#[test]
+fn a_chase_stop_after_its_play_while_the_device_stands_holds_where_told() {
+    let fake = chasing_fake();
+    let (engine, sent) = chasing(&fake);
+    sleep(Duration::from_millis(1_000));
+    sent.stopped.store(true, Ordering::SeqCst);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    sleep(Duration::from_millis(300));
+    fake.plug("A", None).mute.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(300));
+    let started = Instant::now();
+    sent.stopped.store(false, Ordering::SeqCst);
+    told_playing_at_once(&engine, started);
+    sleep(Duration::from_millis(300));
+    let stopped = Instant::now();
+    let mut ran = engine.state().position_samples;
+    sent.stopped.store(true, Ordering::SeqCst);
+    while engine.state().status == Status::Playing && stopped.elapsed() < PATIENCE {
+        ran = engine.state().position_samples;
+        sleep(Duration::from_millis(5));
+    }
+    let (told, on) = (stopped.elapsed(), device(&engine));
+    assert!(
+        told < Duration::from_millis(500),
+        "told after {told:?}, on {on:?}"
+    );
+    let at = engine.state().position_samples;
+    assert!(at >= ran - FRAME, "paused at {at}, told playing at {ran}");
+}
+
+/// The timecode stops while "A" stands, and "A" calls back again: the transport stays where
+/// the chase's pause was told, not back where the core stood.
+#[test]
+fn a_chase_stop_while_the_device_stands_holds_where_it_was_told_when_the_device_calls_back() {
+    let fake = chasing_fake();
+    let plug = fake.plug("A", None);
+    plug.skips_mute.store(true, Ordering::SeqCst);
+    let (engine, sent) = chasing(&fake);
+    sleep(Duration::from_millis(1_000));
+    plug.mute.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(300));
+    sent.stopped.store(true, Ordering::SeqCst);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    let told = engine.state().position_samples;
+    sleep(Duration::from_millis(100));
+    plug.mute.store(false, Ordering::SeqCst);
+    let resumed = Instant::now();
+    let mut least = told;
+    while resumed.elapsed() < Duration::from_millis(500) {
+        least = least.min(engine.state().position_samples);
+        sleep(Duration::from_millis(3));
+    }
+    assert_eq!(device(&engine).as_deref(), Some("A"), "taken as lost");
+    assert!(
+        least >= told - FRAME,
+        "told paused at {told}, went back to {least}"
+    );
 }
 
 /// The timecode stops: the pause is told within 500 ms, at where the chase holds once "A" is
@@ -903,6 +965,7 @@ fn assert_stop_told_at_once(engine: &Engine, sent: &Sent) {
         told < Duration::from_millis(500),
         "told after {told:?}, on {on:?}"
     );
+    assert_eq!(engine.state().status, Status::Paused);
     let at = engine.state().position_samples;
     wait_until("lost", || device(engine).is_none());
     let held = engine.state().position_samples;
