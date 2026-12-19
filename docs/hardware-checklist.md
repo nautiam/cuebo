@@ -462,14 +462,33 @@ second computer or a phone that can send OSC for the commands.
   the other program, Cuebo opens the device and the lines go away.
 - [ ] **Two devices with the same name.** With two identical USB interfaces, unplug one and
   plug it into another port.
-  Expected: after the plug-back, if the slot's own interface has a new suffix and is the only
-  one of that name that no other slot uses, Cuebo takes it back; with two such, the slot
-  stays not connected. Cuebo never takes an interface that another slot is using.
+  Expected: after the plug-back, Cuebo takes the slot's own interface back as itself, even
+  under a new suffix. If the system gave it a new identity and it is the only one of that
+  name that no other slot uses, Cuebo uses it as a stand-in: Settings says *In use in place
+  of …* under slot 1, or *Connected in place of …* under slot 2 or 3; choosing it in the list
+  keeps it, and the line goes away. With two such, the slot stays not connected. Cuebo never
+  takes an interface that another slot is using.
 - [ ] **Twins on slot 1 and slot 2.** Put two identical USB interfaces on slot 1 and slot 2,
   play, and unplug the interface of slot 1; then plug it back in.
   Expected: playback runs on; slot 1 stays not connected while it is out, and slot 2 is not
   touched: it keeps its device, its channels and its LTC. After the plug-back slot 1 takes
   its own interface back, and the music comes back where the playhead is.
+- [ ] **The device chosen after a restart.** Choose a USB interface for slot 1 and another
+  for slot 2, quit Cuebo, restart the computer, and open Cuebo again. Do it on Windows, macOS
+  and Linux.
+  Expected: each slot opens the device chosen as itself, and Settings shows no *in place of*
+  line. Write down any system where it does.
+- [ ] **The device chosen on another port.** Unplug the interface of slot 1 and plug it into
+  another USB port, then do the same for slot 2. Do it on Windows, macOS and Linux.
+  Expected: write down, for each system, whether Settings says *In use in place of …* or
+  *Connected in place of …*. Choosing the interface in the list makes that line go away.
+- [ ] **Slot 2 on slot 1's interface while slot 1 stands in.** With two identical USB
+  interfaces, set slot 1 to one of them and slot 2 to the same interface as slot 1, with the
+  other one plugged in. Play, and unplug slot 1's interface: the music goes on on the other
+  one. Then plug slot 1's interface back in.
+  Expected: while it is out, slot 2 says *Same device as slot 1: set LTC on its channels*.
+  After the plug-back slot 2 sends its LTC on slot 1's own interface, and its level meters
+  show its own channels.
 - [ ] **Windows: System default, then plug headphones in.** Choose **System default** for
   slot 1, play, and plug headphones in (or switch an HDMI screen on) so that Windows changes
   its default device. Do the same on macOS and Linux.

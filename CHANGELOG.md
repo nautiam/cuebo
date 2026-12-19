@@ -120,15 +120,17 @@ page.
   *Try it* in the README).
 - No ASIO on Windows: Cuebo plays through WASAPI.
 - A WAV file larger than 4 GB (RF64) cannot be read yet: use FLAC instead.
-- With two identical USB interfaces, if slot 1 loses its interface while the other one is
-  plugged in, the music plays on the other one. A slot 2 or 3 set to slot 1's interface
-  then says *Same device as slot 1: set LTC on its channels* and sends no LTC on that
-  interface, even once it is plugged back in. Choose slot 1's interface again under
-  **Output device**: the music moves back to it, and the slot's LTC comes back with it.
 - Slot 1's device lost while paused leaves the transport stopped rather than paused, at the
   same place, and it stays stopped when the device is back. Play goes on from there as
   usual, but playback paused by **Pause while labelling** does not start again when you
   finish typing.
+- With two identical USB interfaces, while slot 1 plays on the other one in place of its
+  own, a slot 2 or 3 set to slot 1's interface stays there when its own interface comes back
+  on another port under a new identity: its LTC plays on the interface slot 1 is using, and
+  its own interface is left unused. Choose the slot's interface again under **Slot n device**.
+- On Linux, two identical interfaces can swap names after the computer restarts, since the
+  name follows the order in which the system finds them. Cuebo then goes by the name and
+  takes the other one. Choose the right interface again in Settings.
 
 Everything that changed while Cuebo was built, before this release, is listed at the end of
 the [changelog](https://github.com/nautiam/cuebo/blob/main/CHANGELOG.md), under *Before 0.1.0
