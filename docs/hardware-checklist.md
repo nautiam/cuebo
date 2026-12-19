@@ -486,9 +486,9 @@ second computer or a phone that can send OSC for the commands.
   interfaces, set slot 1 to one of them and slot 2 to the same interface as slot 1, with the
   other one plugged in. Play, and unplug slot 1's interface: the music goes on on the other
   one. Then plug slot 1's interface back in.
-  Expected: while it is out, slot 2 says *Same device as slot 1: set LTC on its channels*.
-  After the plug-back slot 2 sends its LTC on slot 1's own interface, and its level meters
-  show its own channels.
+  Expected: while it is out, slot 2 says *Same device as slot 1, on* the other interface's
+  name *in place of the one chosen: set LTC on its channels*. After the plug-back
+  slot 2 sends its LTC on slot 1's own interface, and its level meters show its own channels.
 - [ ] **Windows: System default, then plug headphones in.** Choose **System default** for
   slot 1, play, and plug headphones in (or switch an HDMI screen on) so that Windows changes
   its default device. Do the same on macOS and Linux.
