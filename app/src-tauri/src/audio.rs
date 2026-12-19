@@ -743,7 +743,7 @@ fn output_payload(state: &OutputState) -> OutputPayload {
 
 fn device_payload(device: &OpenDevice) -> DevicePayload {
     DevicePayload {
-        id: None,
+        id: device.id.clone(),
         name: device.name.clone(),
         channels: device.channels,
         sample_rate: device.sample_rate,
@@ -757,14 +757,14 @@ fn ltc_slot_payload(slot: &LtcSlotStatus) -> LtcSlotPayload {
             LtcSlotState::Running => "running",
             LtcSlotState::Lost => "lost",
             LtcSlotState::Failed => "failed",
-            // shortcut: told as sameAsMusic, until the app shows the stand-in it plays on.
+            // Both play through slot 1: the page tells its stand-in from `musicSlot.standIn`.
             LtcSlotState::SameAsMusic | LtcSlotState::WithMusicInstead => "sameAsMusic",
         },
         device: slot.device.as_ref().map(device_payload),
         last_channels: slot.last_channels,
         behind: slot.behind,
         joining: slot.joining,
-        stand_in: false,
+        stand_in: slot.stand_in,
     }
 }
 
@@ -779,7 +779,7 @@ fn music_slot_payload(slot: &MusicSlotStatus) -> MusicSlotPayload {
         },
         wanted: slot.wanted.clone(),
         last_channels: slot.last_channels,
-        stand_in: false,
+        stand_in: slot.stand_in,
     }
 }
 
@@ -1047,7 +1047,7 @@ fn artnet_of(settings: &Settings) -> (ArtnetConfig, Option<String>) {
 
 pub fn audio_device_payload(device: DeviceInfo) -> AudioDevicePayload {
     AudioDevicePayload {
-        id: None,
+        id: device.id,
         name: device.name,
         channels: device.channels,
         is_default: device.is_default,
@@ -1595,6 +1595,7 @@ impl AudioHost {
     pub fn apply_saved(&self, settings: &Settings) -> Settings {
         let mut applied = lock(&self.applied);
         let mut settings = settings.clone();
+        settings::checked_ids(&mut settings.audio_output);
         if let Some(before) = applied.as_ref() {
             kept_ids(before, &mut settings);
         }
@@ -1679,14 +1680,22 @@ fn kept_ids(before: &Settings, after: &mut Settings) {
     }
 }
 
-/// An id added under the same label is the same device: the engine has it open already.
+/// An id added under a label that carries its raw id is the device the engine has open. A plain
+/// label may have opened its twin, so an id added to it is opened again.
 fn same_choice<T: PartialEq + Clone>(
     before: &T,
     after: &T,
+    label: impl Fn(&T) -> Option<String>,
     id: impl Fn(&T) -> Option<String>,
     with_id: impl Fn(&T, Option<String>) -> T,
 ) -> bool {
-    before == after || (id(before).is_none() && with_id(before, id(after)) == *after)
+    let named = |label: Option<String>, id: Option<String>| {
+        label.is_some_and(|label| learnt_id(&label, id.as_deref()).is_some())
+    };
+    before == after
+        || (id(before).is_none()
+            && named(label(after), id(after))
+            && with_id(before, id(after)) == *after)
 }
 
 /// Everything at start (`before` is `None`), then only what differs.
@@ -1702,6 +1711,7 @@ pub fn apply(host: &AudioHost, before: Option<&Settings>, after: &Settings) {
         !same_choice(
             &chosen(&b.audio_output),
             &chosen(output),
+            |(label, _)| label.clone(),
             |(_, id)| id.clone(),
             |(label, _), id| (label.clone(), id),
         )
@@ -1750,6 +1760,7 @@ pub fn apply(host: &AudioHost, before: Option<&Settings>, after: &Settings) {
                 same_choice(
                     old,
                     new,
+                    |slot| slot.as_ref().map(|slot| slot.device.clone()),
                     |slot| slot.as_ref().and_then(|slot| slot.device_id.clone()),
                     |slot, device_id| slot.clone().map(|slot| LtcSlot { device_id, ..slot }),
                 )

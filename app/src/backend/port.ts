@@ -543,6 +543,8 @@ export interface BackendError {
 }
 
 export interface AudioDevice {
+  /** The backend's id, absent where it would not last. */
+  id?: string;
   name: string;
   channels: number;
   isDefault: boolean;
@@ -582,9 +584,17 @@ export interface TimecodeInStatus {
   device?: string | null;
 }
 
+/** A device open now; `id` is the backend's, absent where it would not last. */
+export interface OpenDevice {
+  id?: string;
+  name: string;
+  channels: number;
+  sampleRate: number;
+}
+
 export interface EngineStatus {
   /** null: the silent clock runs, there is no device. */
-  device: { name: string; channels: number; sampleRate: number } | null;
+  device: OpenDevice | null;
   problem: {
     code: "noDevice" | "deviceOpen" | "deviceLost" | "media" | "cache";
     message: string;
@@ -625,6 +635,8 @@ export interface MusicSlotStatus {
   /** The device Cuebo waits for; null is System default. */
   wanted: string | null;
   lastChannels: number | null;
+  /** Running on another device than the one chosen. */
+  standIn?: boolean;
 }
 
 /** What the engine makes of a Media 2/3 file. Preparing does not hold up Play: the slot is silent. */
@@ -645,13 +657,15 @@ export type LtcSlotState = "off" | "running" | "lost" | "failed" | "sameAsMusic"
 /** Slot 2 or 3, by place in `ltcSlots`. */
 export interface LtcSlotStatus {
   state: LtcSlotState;
-  device: { name: string; channels: number; sampleRate: number } | null;
+  device: OpenDevice | null;
   /** How many channels the device had when it was last open; null if it never was. */
   lastChannels: number | null;
   /** The device cannot keep up with slot 1's clock: its music is silent, its LTC plays on. */
   behind?: boolean;
   /** Its music was turned on while playing and waits for enough lead: silent for a moment. */
   joining?: boolean;
+  /** Open on another device than the one it is set to. */
+  standIn?: boolean;
 }
 
 export interface OscOutStatus {
