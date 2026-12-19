@@ -195,3 +195,98 @@ fn a_chase_seek_back_right_after_a_reattach_is_told_where_it_went() {
         after.position_samples
     );
 }
+
+/// Loaded again once its music came, the track is queued in changes of both loads: a Pause read
+/// on the newer one before the queue is told leaves the older its track.
+#[test]
+fn a_change_queued_before_the_track_was_loaded_again_is_told_with_its_track() {
+    let (mut control, mut renderer, told) = control_on_hand();
+    let mut out = vec![0.0; 2 * 480];
+    let track = Arc::new(LoadedTrack {
+        id: "t".into(),
+        media: None,
+        frames: 960,
+        pre_roll: 0,
+        rate: FrameRate::F25,
+        offset_frames: 0,
+        aux: [None, None],
+        mix: [SlotMix::default(); 3],
+    });
+    let view = || {
+        Some(Arc::new(View {
+            id: "t".into(),
+            rate: 48_000,
+            pre_roll: (0, 0),
+            frames: (960, 960),
+        }))
+    };
+    control.views.push_back((1, view()));
+    control.send(Command::Load {
+        seq: 1,
+        track: Some(track.clone()),
+    });
+    renderer.render(&mut out, 1_000_000_000);
+    control.report();
+    control.send(Command::Play { seq: 2 });
+    control.send(Command::Pause { seq: 3 });
+    control.views.push_back((2, view()));
+    control.send(Command::Load {
+        seq: 3,
+        track: Some(track),
+    });
+    renderer.render(&mut out, 1_010_000_000);
+    // As a Seek or a Pause reads where the newest track is heard, before the next report.
+    let newest = control.link.shared.read().loads;
+    assert!(control.view_of(newest).is_some());
+    control.report();
+    let told = told.lock().unwrap();
+    assert!(
+        told.iter().all(|state| state.track_id.is_some()),
+        "{told:?}"
+    );
+}
+
+/// Not told again, a change the line told already: the snapshot before it is not told either, as
+/// the core has not taken what the line told.
+#[test]
+fn a_change_told_already_still_outdates_the_snapshot_before_it() {
+    let (mut control, mut renderer, told) = control_on_hand();
+    let mut out = vec![0.0; 2 * 480];
+    control.send(Command::ReturnToStart {
+        seq: 1,
+        enabled: false,
+    });
+    renderer.render(&mut out, 1_000_000_000);
+    control.report();
+    let before = control.link.shared.read();
+    // As the line tells a command the standing core has not applied yet.
+    control.told_on_line = 3;
+    control.send(Command::ReturnToStart {
+        seq: 2,
+        enabled: false,
+    });
+    renderer.render(&mut out, 1_010_000_000);
+    renderer.shared.publish(before);
+    control.report();
+    assert_eq!(told_seqs(&told), [1]);
+}
+
+/// A page made again counts its seqs from the start: its first change, queued mid-render, is
+/// told though an older page was told higher seqs.
+#[test]
+fn the_first_change_of_a_page_that_counts_its_seqs_again_is_told() {
+    let (mut control, mut renderer, told) = control_on_hand();
+    let mut out = vec![0.0; 2 * 480];
+    let mut old_page = lock(&control.public.state).clone();
+    old_page.seq = 50;
+    control.reported = Some(old_page);
+    let before = control.link.shared.read();
+    control.send(Command::ReturnToStart {
+        seq: 1,
+        enabled: true,
+    });
+    renderer.render(&mut out, 1_000_000_000);
+    renderer.shared.publish(before);
+    control.report();
+    assert_eq!(told_seqs(&told), [1]);
+}

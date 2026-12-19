@@ -2717,6 +2717,8 @@ struct Control {
     line_sent: u64,
     /// `unheard` is told as it is, as turned by what was sent since the install.
     line_told: bool,
+    /// The commands the state last told on `unheard` stood for.
+    told_on_line: u64,
     /// Commands sent up to the last that moves the transport.
     transport_sent: u64,
     /// When the position last reported reaches the ear, while playing.
@@ -2859,6 +2861,7 @@ impl Control {
             attach_floor: None,
             unheard: None,
             line_sent: 0,
+            told_on_line: 0,
             line_told: false,
             transport_sent: 0,
             reported_heard: None,
@@ -4760,6 +4763,7 @@ impl Control {
         self.taps_outstanding = 0;
         self.commands_sent = 0;
         self.line_sent = 0;
+        self.told_on_line = 0;
         self.transport_sent = 0;
         self.state_commands = 0;
         self.told_records = 0;
@@ -6847,16 +6851,23 @@ impl Control {
 
     fn report(&mut self) {
         let heard_before = self.reported_heard.take();
+        let published = self.link.shared.read().loads;
         while let Some(change) = self.link.changes.try_pop() {
             if change.commands < self.settled_at {
                 continue;
             }
             self.follow(change.loads);
+            self.told_records = change.records;
+            // Told already on the line it turned while the device stood: told again it goes back.
+            // Counted in commands: a page made again counts its seqs from the start.
+            if change.commands < self.told_on_line {
+                continue;
+            }
             let view = self.view_of(change.loads);
             let state = self.state(view.as_deref(), change, change.snapshot.position);
             self.send_state(state, false);
-            self.told_records = change.records;
         }
+        self.forget_views_before(published);
         if self.tell_turned_line() {
             return;
         }
@@ -6872,6 +6883,11 @@ impl Control {
         // Told after the changes, it would turn the transport back; the render publishes soon.
         // What was told stands, with when it is heard: the chase reads them together.
         if applied.records < self.told_records {
+            self.reported_heard = heard_before;
+            return;
+        }
+        // Left for a command sent past it, the line told stands until the core takes what it told.
+        if applied.commands < self.told_on_line && !self.stood_on_line(&applied) {
             self.reported_heard = heard_before;
             return;
         }
@@ -6950,17 +6966,18 @@ impl Control {
         if let Some((line, position)) =
             line.and_then(|line| Some((line, self.unheard_at(Instant::now())?)))
         {
+            self.told_on_line = self.line_sent;
             state.position_samples = position;
+            // The line has taken in all that was sent: told as of that, whatever the core stands on.
+            state.seq = state.seq.max(self.sent_seq);
             if line.moving {
                 state.status = Status::Playing;
-                state.seq = state.seq.max(self.sent_seq);
                 let since = self.epoch.elapsed();
                 state.heard_at_unix_ms =
                     unix_ms_at(since.as_nanos() as f64, since, SystemTime::now());
                 self.reported_heard = Some(Instant::now());
             } else if state.status == Status::Playing {
                 state.status = Status::Paused;
-                state.seq = state.seq.max(self.sent_seq);
             }
         }
         self.hold_attach_floor(&mut state);
@@ -7063,14 +7080,19 @@ impl Control {
     }
 
     /// The view of the track the audio side has after `loads` loads.
-    fn view_of(&mut self, loads: u64) -> Option<Arc<View>> {
-        while self.views.len() > 1 && self.views[0].0 < loads {
+    fn view_of(&self, loads: u64) -> Option<Arc<View>> {
+        self.views
+            .iter()
+            .find(|(number, _)| *number == loads)
+            .and_then(|(_, view)| view.clone())
+    }
+
+    /// `published` is read before the queue is drained: a render queues its changes before it
+    /// publishes, so none still to come is of an older load.
+    fn forget_views_before(&mut self, published: u64) {
+        while self.views.len() > 1 && self.views[0].0 < published {
             self.views.pop_front();
         }
-        self.views
-            .front()
-            .filter(|(number, _)| *number == loads)
-            .and_then(|(_, view)| view.clone())
     }
 
     fn state(&self, view: Option<&View>, applied: Applied, position: i64) -> TransportState {
