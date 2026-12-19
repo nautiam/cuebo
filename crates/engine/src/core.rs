@@ -2657,4 +2657,26 @@ mod tests {
     fn a_line_that_came_round_the_loop_lands_back_near_b() {
         assert_eq!(landed_just_past_a(12_000), 19_900);
     }
+
+    /// Landed 300 samples on from 100 short of the end, as the device it ran on is heard later
+    /// than meant: the next track goes on 200 samples in, where playing through would be.
+    #[test]
+    fn a_landing_past_the_end_goes_on_into_the_next_track_by_as_much() {
+        let mut core = core();
+        load(&mut core, &played(Kind::Memory, "a", 1.0, 1000, 0));
+        let b = played(Kind::Memory, "b", 2001.0, 500, 0);
+        next(&mut core, &b, EndAction::PlayNext);
+        core.apply(Command::Play { seq: 2 });
+        let meant = 1_000_000_000;
+        core.apply(Command::SeekHeard {
+            seq: 3,
+            position: 900,
+            heard_at: meant,
+            came: 900,
+        });
+        core.land_seek(meant + 300 * 1_000_000_000 / u64::from(SR));
+        left(&mut core, 100, 100);
+        let snapshot = core.snapshot();
+        assert_eq!((snapshot.advances, snapshot.position), (1, 300));
+    }
 }
