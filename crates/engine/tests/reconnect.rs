@@ -66,6 +66,8 @@ struct Plug {
     fast_permille: AtomicU64,
     /// Each callback renders this many ms; 0 is 10.
     block_ms: AtomicU64,
+    /// Each block renders this many ms after its time, stamped as heard on time: late callbacks.
+    render_lag_ms: AtomicU64,
     health: Mutex<Option<Arc<Health>>>,
     /// Each block it rendered: when it is heard, its first and last left sample.
     heard: Arc<Mutex<Vec<(Instant, f32, f32)>>>,
@@ -138,6 +140,7 @@ impl Fake {
                 first_late_ms: AtomicU64::new(0),
                 fast_permille: AtomicU64::new(0),
                 block_ms: AtomicU64::new(0),
+                render_lag_ms: AtomicU64::new(0),
                 health: Mutex::new(None),
                 heard: Arc::default(),
             })
@@ -235,6 +238,7 @@ impl Fake {
             0 => 10,
             ms => ms as usize,
         };
+        let lag = Duration::from_millis(plug.render_lag_ms.load(Ordering::SeqCst));
         let worst_late = self.worst_late_ns.clone();
         let heard = plug.heard.clone();
         self.live.fetch_add(1, Ordering::SeqCst);
@@ -244,7 +248,8 @@ impl Fake {
             let block = RATE as usize * block_ms / 1_000;
             let mut out = vec![0.0; block * CHANNELS];
             while !stopping.load(Ordering::SeqCst) {
-                let due = began.elapsed().as_nanos() as u64 * rate / 1_000_000_000;
+                let due =
+                    began.elapsed().saturating_sub(lag).as_nanos() as u64 * rate / 1_000_000_000;
                 while clock + block as u64 <= due
                     && !mute.load(Ordering::SeqCst)
                     && !(stands && clock > 0)
@@ -771,6 +776,50 @@ fn found_while_playing_reattaches_at_once() {
         fake.live.load(Ordering::SeqCst),
         1,
         "the old clock or a stream left"
+    );
+}
+
+/// Its callbacks late: the line told before the new core is heard runs ahead of what it
+/// rendered, and the playhead holds there rather than going back to it.
+#[test]
+fn found_late_rendering_reattaches_without_going_back() {
+    let fake = Fake::new(&[("A", None, false)]);
+    fake.plug("A", None)
+        .render_lag_ms
+        .store(20, Ordering::SeqCst);
+    let engine = playing_without(&fake, "A");
+    fake.plug_in("A", None);
+    plays_on_until(&engine, "A", || device(&engine).as_deref() == Some("A"));
+    let at = engine.state().position_samples;
+    plays_on_until(&engine, "playing on A", || {
+        engine.state().position_samples > at + i64::from(RATE) / 2
+    });
+}
+
+/// Nudged back a little while the line is still told: the playhead goes there, not held on
+/// the line it was told on before.
+#[test]
+fn a_short_seek_back_right_after_a_late_reattach_is_shown() {
+    let fake = Fake::new(&[("A", None, false)]);
+    fake.plug("A", None)
+        .render_lag_ms
+        .store(20, Ordering::SeqCst);
+    let engine = playing_without(&fake, "A");
+    fake.plug_in("A", None);
+    wait_until("A", || device(&engine).as_deref() == Some("A"));
+    let state = engine.state();
+    let told = state.position_samples;
+    // 25 ms: well inside the 50 ms the attach floor holds a playhead within.
+    engine.seek(state.seq + 1, told - i64::from(RATE) / 40);
+    let until = Instant::now() + Duration::from_millis(300);
+    let mut least = i64::MAX;
+    while Instant::now() < until {
+        least = least.min(engine.state().position_samples);
+        sleep(Duration::from_millis(2));
+    }
+    assert!(
+        least < told,
+        "never shown before {told}: {least} at the least"
     );
 }
 
