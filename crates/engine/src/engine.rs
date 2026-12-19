@@ -6319,6 +6319,10 @@ impl Control {
         let dropped = stops_or_plays && self.run_on_due.take().is_some();
         if dropped {
             self.run_until = None;
+            // Its probe waited on the run on, applied never now.
+            if let Some(chase) = &mut self.chase {
+                chase.probe = None;
+            }
             // Its core never ran: a pause holds it where it waits.
             if let Command::Pause { seq } = command {
                 command = Command::Hold { seq };

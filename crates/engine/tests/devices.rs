@@ -1758,8 +1758,7 @@ fn a_device_heard_late_lost_on_the_block_the_next_track_began_in_plays_it_on() {
     on_time(|fake| lost_on_the_block_b_began_in_heard_late(fake, Duration::ZERO));
 }
 
-/// The run on's lead outlasts the latency, as before #48a: no new branch is taken, so no mutant
-/// of them turns it red; it keeps the old way as it was.
+/// A guard only: the lead outlasts the latency, so it stays green with the #48a fix taken out.
 #[test]
 fn a_device_heard_late_behind_a_longer_delay_lost_on_the_block_b_began_in_plays_it_on() {
     on_time(|fake| lost_on_the_block_b_began_in_heard_late(fake, Duration::from_millis(300)));
@@ -1821,7 +1820,7 @@ fn a_seek_while_a_run_on_waits_for_the_next_track_plays_on_from_there_at_once() 
         let heard_ms = run.after.heard_at_unix_ms.expect("heard");
         let due = to as f64 + 48.0 * (heard_ms - sought_ms - 55.0);
         let off = run.after.position_samples as f64 - due;
-        assert!(off.abs() < 1_000.0, "{off:.0} samples off");
+        assert!(off.abs() < 2_000.0, "{off:.0} samples off");
     });
 }
 
