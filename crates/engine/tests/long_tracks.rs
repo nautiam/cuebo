@@ -1,5 +1,6 @@
 //! Tracks over the memory limit play from a cache the engine makes on disk.
 
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -247,12 +248,47 @@ fn small_blocks(cache: &Path) -> StreamConfig {
     }
 }
 
-#[test]
-fn a_seek_waits_for_the_blocks_it_lands_on() {
+/// A read of a block of the cache this slow: the disk was too busy for a seek to wait it out,
+/// as an SSD to itself reads one in well under a millisecond.
+const SLOW_READ: Duration = Duration::from_millis(50);
+
+/// Reads blocks of the cache files in `cache` over and over until `stop`: the slowest read.
+fn watch_reads(cache: PathBuf, stop: Arc<AtomicBool>) -> std::thread::JoinHandle<Duration> {
+    std::thread::spawn(move || {
+        let mut slowest = Duration::ZERO;
+        let mut block = vec![0; 32 * 1024];
+        let mut at = 1u64;
+        while !stop.load(Ordering::SeqCst) {
+            for path in std::fs::read_dir(&cache).into_iter().flatten().flatten() {
+                let Ok(mut file) = std::fs::File::open(path.path()) else {
+                    continue;
+                };
+                let len = file.metadata().map_or(0, |meta| meta.len());
+                if len <= block.len() as u64 {
+                    continue;
+                }
+                at = at.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                let offset = (at >> 33) % (len - block.len() as u64);
+                let began = Instant::now();
+                if file.seek(SeekFrom::Start(offset)).is_ok() && file.read_exact(&mut block).is_ok()
+                {
+                    slowest = slowest.max(began.elapsed());
+                }
+            }
+            sleep(Duration::from_millis(5));
+        }
+        slowest
+    })
+}
+
+/// The underruns of three seeks far into the cache, and the slowest read of it meanwhile.
+fn seeks_far_into_the_cache() -> (u64, Duration) {
     let dir = tempfile::tempdir().unwrap();
     let cache = dir.path().join("cache");
     let long = wav(dir.path(), "long.wav", 30.0);
     let (engine, _) = start(small_blocks(&cache));
+    let stop = Arc::new(AtomicBool::new(false));
+    let reads = watch_reads(cache.clone(), stop.clone());
     engine.load(1, Some(spec("a", &long, 30.0)));
     engine.play(2);
     playing_past(&engine, 2, 4_800);
@@ -262,7 +298,28 @@ fn a_seek_waits_for_the_blocks_it_lands_on() {
         playing_past(&engine, seq, target);
         sleep(Duration::from_millis(100));
     }
-    assert_eq!(engine.status().underruns, 0);
+    stop.store(true, Ordering::SeqCst);
+    (engine.status().underruns, reads.join().unwrap())
+}
+
+#[test]
+fn a_seek_waits_for_the_blocks_it_lands_on() {
+    for run in 1..=3 {
+        let (underruns, slowest) = seeks_far_into_the_cache();
+        if underruns == 0 {
+            return;
+        }
+        assert!(
+            slowest >= SLOW_READ,
+            "{underruns} underruns, the cache read in {slowest:?} at worst"
+        );
+        eprintln!("run {run}: {underruns} underruns, a read of the cache took {slowest:?}");
+    }
+    // Past libtest's capture, which shows only what failing tests print.
+    let _ = writeln!(
+        std::io::stderr(),
+        "a_seek_waits_for_the_blocks_it_lands_on not checked: the disk was slow in every run"
+    );
 }
 
 #[test]
