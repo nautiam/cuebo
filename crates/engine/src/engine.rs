@@ -6837,10 +6837,18 @@ impl Control {
                 continue;
             }
             self.follow(change.loads);
+            self.told_records = change.records;
+            // Told already on the line it turned while the device stood: told again it goes back.
+            if self
+                .reported
+                .as_ref()
+                .is_some_and(|last| change.snapshot.seq < last.seq)
+            {
+                continue;
+            }
             let view = self.view_of(change.loads);
             let state = self.state(view.as_deref(), change, change.snapshot.position);
             self.send_state(state, false);
-            self.told_records = change.records;
         }
         if self.tell_turned_line() {
             return;
