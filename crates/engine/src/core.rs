@@ -829,9 +829,9 @@ impl Core {
     }
 
     fn next_runs(&self) -> bool {
-        self.next.as_ref().is_some_and(|next| {
-            next.plays() || (self.next_coming && next.frames > 0)
-        })
+        self.next
+            .as_ref()
+            .is_some_and(|next| next.plays() || (self.next_coming && next.frames > 0))
     }
 
     // At the end of the track, with a next one set: carry on into it, or wait at its start.

@@ -5616,6 +5616,12 @@ impl Control {
         let Some(loading) = self.loading.take() else {
             return;
         };
+        // Run on into the next track before it came: the audio side has left the track.
+        let moved_on = self.link.shared.read().loads;
+        if self.nexts.iter().any(|sent| sent.number == moved_on) {
+            self.follow(moved_on);
+            return;
+        }
         let came_on = std::mem::take(&mut self.came_on_coming);
         let (media, info) = match result {
             Ok(loaded) => loaded,
