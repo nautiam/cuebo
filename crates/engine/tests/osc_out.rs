@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{sleep, JoinHandle};
 use std::time::{Duration, Instant};
 
-use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
+use cuebo_engine::outputs::{DeviceRef, Devices, Health, Opened, Renderer};
 use cuebo_engine::StreamConfig;
 use cuebo_engine::{
     DeviceInfo, EndAction, Engine, Loader, Media, MediaError, MediaInfo, OpenDevice,
@@ -601,6 +601,7 @@ impl Drop for Rendering {
 impl Devices for BigBuffers {
     fn list(&self) -> Vec<DeviceInfo> {
         vec![DeviceInfo {
+            id: None,
             name: "big".into(),
             channels: 2,
             is_default: true,
@@ -609,7 +610,7 @@ impl Devices for BigBuffers {
 
     fn open(
         &self,
-        _: Option<&str>,
+        _: Option<&DeviceRef>,
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem> {
@@ -635,6 +636,7 @@ impl Devices for BigBuffers {
         });
         Ok(Opened {
             info: OpenDevice {
+                id: None,
                 name: "big".into(),
                 channels: 2,
                 sample_rate: SR,

@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{sleep, JoinHandle};
 use std::time::{Duration, Instant};
 
-use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
+use cuebo_engine::outputs::{DeviceRef, Devices, Health, Opened, Renderer};
 use cuebo_engine::{
     ArtnetConfig, ArtnetTarget, DeviceInfo, Engine, Loader, Media, MediaError, MediaInfo,
     OpenDevice, PacketSink, Problem, Status, StreamConfig, TrackSpec,
@@ -57,6 +57,7 @@ impl Drop for Running {
 impl Devices for Stalling {
     fn list(&self) -> Vec<DeviceInfo> {
         vec![DeviceInfo {
+            id: None,
             name: "stalling".into(),
             channels: 2,
             is_default: true,
@@ -65,7 +66,7 @@ impl Devices for Stalling {
 
     fn open(
         &self,
-        _: Option<&str>,
+        _: Option<&DeviceRef>,
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem> {
@@ -108,6 +109,7 @@ impl Devices for Stalling {
         });
         Ok(Opened {
             info: OpenDevice {
+                id: None,
                 name: "stalling".into(),
                 channels: 2,
                 sample_rate: SR,

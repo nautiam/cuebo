@@ -7,6 +7,21 @@ builds of `main` come from CI.
 
 ## [Unreleased]
 
+### Fixed
+
+- With two identical USB interfaces, when slot 1 lost its interface and the music went on on
+  the other one, a slot 2 or 3 set to slot 1's interface sent no LTC on it, even once it was
+  plugged back in. The slot now waits for its interface and sends its LTC there when it is
+  back. Until then it says *Same device as slot 1: set LTC on its channels*. It does not take
+  a third identical interface plugged in meanwhile.
+
+### Changed
+
+- Cuebo remembers which audio device you chose, not only its name in the list, when that name
+  tells two identical devices apart (*USB Audio (hw:CARD=USB,DEV=0)*). A device found again
+  under another name is then known by itself rather than by its name. The settings file keeps
+  the name too, so an older Cuebo still reads it.
+
 ## [0.1.0] - 2026-12-19
 
 The first release of Cuebo. It is early and not yet ready for a show: read *Not yet tried*
@@ -108,10 +123,6 @@ page.
   same place, and it stays stopped when the device is back. Play goes on from there as
   usual, but playback paused by **Pause while labelling** does not start again when you
   finish typing.
-- On macOS, chasing timecode with no audio output device, while the computer is busy, the
-  playhead can start a little ahead of the timecode and jump back once, by up to about 75 ms,
-  within the first fifth of a second; it then follows the timecode as usual. With an output
-  device chosen this does not happen.
 
 Everything that changed while Cuebo was built, before this release, is listed at the end of
 the [changelog](https://github.com/nautiam/cuebo/blob/main/CHANGELOG.md), under *Before 0.1.0

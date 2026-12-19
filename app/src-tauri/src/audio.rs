@@ -6,13 +6,14 @@ use std::path::PathBuf;
 use std::sync::{mpsc, Arc, Mutex, OnceLock, PoisonError, RwLock};
 
 use cuebo_engine::chase::{ChaseConfig, ChaseState, InputProblem, TimecodeSample, TimecodeSource};
+use cuebo_engine::device_watch::learnt_id;
 use cuebo_engine::{
     ArtnetConfig, ArtnetTarget, AuxFailure, AuxSpec, AuxState, ChaseMode, ChaseSetup, DeviceInfo,
-    Driver, EndAction, Engine, EngineEvent, EngineStatus, InProblem, InterfaceInfo, Levels,
-    LoopRange, LtcSlot, LtcSlotState, LtcSlotStatus, MediaReason, MtcConfig, MusicSlotState,
-    MusicSlotStatus, OpenDevice, OscDestination, OscEvent, OscOutState, OscOutStatus, OutputState,
-    Problem, SlotLevels, SlotMix, Status, StreamConfig, TimecodeInStatus, TrackSpec,
-    TransportState,
+    DeviceRef, Driver, EndAction, Engine, EngineEvent, EngineStatus, InProblem, InterfaceInfo,
+    Levels, LoopRange, LtcSlot, LtcSlotState, LtcSlotStatus, MediaReason, MtcConfig,
+    MusicSlotState, MusicSlotStatus, OpenDevice, OscDestination, OscEvent, OscOutState,
+    OscOutStatus, OutputState, Problem, SlotLevels, SlotMix, Status, StreamConfig,
+    TimecodeInStatus, TrackSpec, TransportState,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -29,7 +30,7 @@ pub trait EngineControl: Send + Sync {
     fn devices(&self) -> Vec<DeviceInfo>;
     fn midi_ports(&self) -> Vec<String>;
     fn status(&self) -> EngineStatus;
-    fn set_device(&self, name: Option<&str>);
+    fn set_device(&self, device: Option<DeviceRef>);
     fn set_routing(&self, map: &[cuebo_engine::ChannelSource]);
     fn set_levels(&self, levels: Levels);
     fn set_mtc(&self, config: MtcConfig);
@@ -67,8 +68,8 @@ impl EngineControl for Engine {
     fn status(&self) -> EngineStatus {
         Engine::status(self)
     }
-    fn set_device(&self, name: Option<&str>) {
-        Engine::set_device(self, name)
+    fn set_device(&self, device: Option<DeviceRef>) {
+        Engine::set_device_ref(self, device)
     }
     fn set_routing(&self, map: &[cuebo_engine::ChannelSource]) {
         Engine::set_routing(self, map)
@@ -747,7 +748,8 @@ fn ltc_slot_payload(slot: &LtcSlotStatus) -> LtcSlotPayload {
             LtcSlotState::Running => "running",
             LtcSlotState::Lost => "lost",
             LtcSlotState::Failed => "failed",
-            LtcSlotState::SameAsMusic => "sameAsMusic",
+            // shortcut: told as sameAsMusic, until the app shows the stand-in it plays on.
+            LtcSlotState::SameAsMusic | LtcSlotState::WithMusicInstead => "sameAsMusic",
         },
         device: slot.device.as_ref().map(device_payload),
         last_channels: slot.last_channels,
@@ -982,6 +984,7 @@ fn ltc_slots_of(settings: &Settings) -> Vec<Option<LtcSlot>> {
             });
             Some(LtcSlot {
                 device,
+                device_id: slot.device_id.clone(),
                 routes,
                 delay_ms: slot.delay_ms,
                 music: slot.music,
@@ -1136,6 +1139,10 @@ pub struct AudioHost {
     /// The last status, to log only devices that changed.
     seen: Mutex<EngineStatus>,
     ltc_devices: Mutex<Vec<Option<String>>>,
+    /// Given the stored ids of the open devices, off the engine's thread.
+    learn: OnceLock<Box<dyn Fn(Vec<String>) + Send + Sync>>,
+    /// Ids handed to `learn` since the settings last changed.
+    ids_seen: Mutex<Vec<String>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -1250,6 +1257,8 @@ impl AudioHost {
             cache_dir: OnceLock::new(),
             seen: Mutex::new(stopped_status().clone()),
             ltc_devices: Mutex::default(),
+            learn: OnceLock::new(),
+            ids_seen: Mutex::default(),
         }
     }
 
@@ -1452,6 +1461,36 @@ impl AudioHost {
         let _ = self.emit_status.set(emit);
     }
 
+    pub fn on_open_ids(&self, learn: Box<dyn Fn(Vec<String>) + Send + Sync>) {
+        let _ = self.learn.set(learn);
+    }
+
+    pub fn applied(&self) -> Option<Settings> {
+        lock(&self.applied).clone()
+    }
+
+    /// The ids of open devices that the saved labels name by their raw id; the engine is not told.
+    pub fn learn_ids(&self, open: &[String]) -> bool {
+        let mut applied = lock(&self.applied);
+        let Some(settings) = applied.as_mut() else {
+            return false;
+        };
+        let audio = &mut settings.audio_output;
+        let mut learnt = false;
+        let slots = audio
+            .ltc_slots
+            .iter_mut()
+            .map(|slot| (&slot.device, &mut slot.device_id));
+        for (label, id) in std::iter::once((&audio.device, &mut audio.device_id)).chain(slots) {
+            let Some(label) = label.as_deref().filter(|_| id.is_none()) else {
+                continue;
+            };
+            *id = open.iter().find_map(|open| learnt_id(label, Some(open)));
+            learnt |= id.is_some();
+        }
+        learnt
+    }
+
     /// From the engine's control thread.
     pub fn on_event(&self, event: &EngineEvent) {
         match event {
@@ -1464,6 +1503,21 @@ impl AudioHost {
                 }
             }
             EngineEvent::Status(status) => {
+                // Not here: a save may hold the settings while it waits for this thread.
+                let ids = open_ids(status);
+                let fresh = {
+                    let mut seen = lock(&self.ids_seen);
+                    let fresh: Vec<String> = ids
+                        .iter()
+                        .filter(|id| !seen.contains(id))
+                        .cloned()
+                        .collect();
+                    seen.extend(fresh.iter().cloned());
+                    !fresh.is_empty()
+                };
+                if let (true, Some(learn)) = (fresh, self.learn.get()) {
+                    learn(ids);
+                }
                 if let Some(lines) = self.log_devices(status) {
                     crate::log::line(format_args!("{lines}"));
                 }
@@ -1519,15 +1573,23 @@ impl AudioHost {
     pub fn apply_initial(&self, settings: Settings) {
         let mut applied = lock(&self.applied);
         if applied.is_none() {
+            lock(&self.ids_seen).clear();
             apply(self, None, &settings);
             *applied = Some(settings);
         }
     }
 
-    pub fn apply_saved(&self, settings: &Settings) {
+    /// The settings as applied, which is what to save.
+    pub fn apply_saved(&self, settings: &Settings) -> Settings {
         let mut applied = lock(&self.applied);
-        apply(self, applied.as_ref(), settings);
+        let mut settings = settings.clone();
+        if let Some(before) = applied.as_ref() {
+            kept_ids(before, &mut settings);
+        }
+        lock(&self.ids_seen).clear();
+        apply(self, applied.as_ref(), &settings);
         *applied = Some(settings.clone());
+        settings
     }
 
     /// Stops the engine, so no sound thread outlives the window.
@@ -1571,6 +1633,50 @@ fn stopped_status() -> &'static EngineStatus {
     })
 }
 
+fn open_ids(status: &EngineStatus) -> Vec<String> {
+    let ltc = status
+        .ltc_slots
+        .iter()
+        .filter_map(|slot| slot.device.as_ref());
+    status
+        .device
+        .iter()
+        .chain(ltc)
+        .filter_map(|device| device.id.clone())
+        .collect()
+}
+
+/// The page's copy has no ids: one it sends without is kept while the label is the same.
+fn kept_ids(before: &Settings, after: &mut Settings) {
+    let keep = |old: (&Option<String>, &Option<String>),
+                new: (&Option<String>, &mut Option<String>)| {
+        if new.1.is_none() && new.0 == old.0 {
+            new.1.clone_from(old.1);
+        }
+    };
+    let (old, new) = (&before.audio_output, &mut after.audio_output);
+    keep(
+        (&old.device, &old.device_id),
+        (&new.device, &mut new.device_id),
+    );
+    for (old, new) in old.ltc_slots.iter().zip(&mut new.ltc_slots) {
+        keep(
+            (&old.device, &old.device_id),
+            (&new.device, &mut new.device_id),
+        );
+    }
+}
+
+/// An id added under the same label is the same device: the engine has it open already.
+fn same_choice<T: PartialEq + Clone>(
+    before: &T,
+    after: &T,
+    id: impl Fn(&T) -> Option<String>,
+    with_id: impl Fn(&T, Option<String>) -> T,
+) -> bool {
+    before == after || (id(before).is_none() && with_id(before, id(after)) == *after)
+}
+
 /// Everything at start (`before` is `None`), then only what differs.
 pub fn apply(host: &AudioHost, before: Option<&Settings>, after: &Settings) {
     let Some(engine) = host.engine() else {
@@ -1579,13 +1685,24 @@ pub fn apply(host: &AudioHost, before: Option<&Settings>, after: &Settings) {
     let output = &after.audio_output;
     host.osc_in
         .apply(&after.osc.listen, &osc_in::interface_address);
-    let device_changed = before.map(|b| &b.audio_output.device) != Some(&output.device);
+    let chosen = |audio: &settings::AudioOutput| (audio.device.clone(), audio.device_id.clone());
+    let device_changed = before.is_none_or(|b| {
+        !same_choice(
+            &chosen(&b.audio_output),
+            &chosen(output),
+            |(_, id)| id.clone(),
+            |(label, _), id| (label.clone(), id),
+        )
+    });
     let routes_changed = before.map(|b| &b.audio_output.routes) != Some(&output.routes);
     if routes_changed {
         lock(&host.routes).map = output.routes.clone();
     }
     if device_changed {
-        engine.set_device(output.device.as_deref());
+        engine.set_device(output.device.as_deref().map(|label| DeviceRef {
+            id: output.device_id.clone(),
+            ..label.into()
+        }));
     }
     let music = engine.status();
     let open = music.device.as_ref();
@@ -1614,7 +1731,19 @@ pub fn apply(host: &AudioHost, before: Option<&Settings>, after: &Settings) {
         .iter()
         .map(|slot| slot.as_ref().map(|slot| slot.device.clone()))
         .collect();
-    if before.map(ltc_slots_of) != Some(slots.clone()) {
+    let slots_changed = before.is_none_or(|b| {
+        let old = ltc_slots_of(b);
+        old.len() != slots.len()
+            || !old.iter().zip(&slots).all(|(old, new)| {
+                same_choice(
+                    old,
+                    new,
+                    |slot| slot.as_ref().and_then(|slot| slot.device_id.clone()),
+                    |slot, device_id| slot.clone().map(|slot| LtcSlot { device_id, ..slot }),
+                )
+            })
+    });
+    if slots_changed {
         engine.set_ltc_slots(slots);
     }
     // A failed output is opened again by saving the same settings: the way to retry it.
@@ -1723,6 +1852,11 @@ pub fn start(app: &AppHandle, settings: Settings) {
         },
     );
     let host = AudioHost::new(Arc::new(engine), Awake::system());
+    let saver = app.clone();
+    host.on_open_ids(Box::new(move |ids| {
+        let app = saver.clone();
+        std::thread::spawn(move || crate::commands::learn_ids(&app, &ids));
+    }));
     if let Some(dir) = cache_dir {
         host.set_cache_dir(dir);
     }
@@ -1951,6 +2085,9 @@ mod tests {
 
     type Load = (u64, Option<TrackSpec>, Option<(TrackSpec, EndAction)>);
 
+    /// A device set: its id and label.
+    type Chosen = Option<(Option<String>, String)>;
+
     #[derive(Default)]
     struct Fake {
         calls: Mutex<Vec<String>>,
@@ -1969,6 +2106,7 @@ mod tests {
         chases: Mutex<Vec<(ChaseConfig, ChaseMode)>>,
         tracks: Mutex<Vec<Vec<TrackSpec>>>,
         ltc_slots: Mutex<Vec<Vec<Option<LtcSlot>>>>,
+        devices: Mutex<Vec<Chosen>>,
         loops: Mutex<Vec<Option<LoopRange>>>,
         cache_caps: Mutex<Vec<u64>>,
         cap_refused: Mutex<bool>,
@@ -1990,6 +2128,7 @@ mod tests {
         fn open(&self, name: &str, channels: u16) {
             let mut status = self.status();
             status.device = Some(OpenDevice {
+                id: None,
                 name: name.into(),
                 channels,
                 sample_rate: 48_000,
@@ -2024,8 +2163,9 @@ mod tests {
                 output_delay_ms: 0,
             })
         }
-        fn set_device(&self, _: Option<&str>) {
+        fn set_device(&self, device: Option<DeviceRef>) {
             self.call("set_device");
+            lock(&self.devices).push(device.map(|device| (device.id, device.label)));
         }
         fn set_routing(&self, map: &[cuebo_engine::ChannelSource]) {
             self.call("set_routing");
@@ -2856,6 +2996,7 @@ mod tests {
         );
         let open = EngineStatus {
             device: Some(OpenDevice {
+                id: None,
                 name: "Speakers".into(),
                 channels: 2,
                 sample_rate: 44_100,
@@ -3315,6 +3456,7 @@ mod tests {
 
     fn device(name: &str, channels: u16) -> OpenDevice {
         OpenDevice {
+            id: None,
             name: name.into(),
             channels,
             sample_rate: 48_000,
@@ -3414,6 +3556,7 @@ mod tests {
         settings::LtcSlotSetting {
             enabled: true,
             device: Some(device.into()),
+            device_id: None,
             delay_ms,
             music: false,
         }
@@ -3433,12 +3576,14 @@ mod tests {
             vec![
                 Some(LtcSlot {
                     device: "Desk".into(),
+                    device_id: None,
                     routes: vec![Mute, Ltc, Mute, Ltc],
                     delay_ms: -20,
                     music: false,
                 }),
                 Some(LtcSlot {
                     device: "Spare".into(),
+                    device_id: None,
                     routes: Vec::new(),
                     delay_ms: 7,
                     music: false,
@@ -3517,6 +3662,240 @@ mod tests {
             .is_some_and(|slot| slot.music));
     }
 
+    fn on_device(label: &str, id: Option<&str>) -> Settings {
+        let mut settings = Settings::default();
+        settings.audio_output.device = Some(label.into());
+        settings.audio_output.device_id = id.map(Into::into);
+        settings
+    }
+
+    fn opened(label: &str, id: &str) -> OpenDevice {
+        OpenDevice {
+            id: Some(id.into()),
+            name: label.into(),
+            channels: 2,
+            sample_rate: 48_000,
+        }
+    }
+
+    fn engine_calls(fake: &Fake, start: usize) -> Vec<String> {
+        fake.calls()[start..]
+            .iter()
+            .filter(|call| *call == "set_device" || *call == "set_ltc_slots")
+            .cloned()
+            .collect()
+    }
+
+    #[test]
+    fn the_saved_id_goes_to_the_engine_with_the_label() {
+        let (host, fake) = host();
+        let mut settings = on_device("USB (id1)", Some("fake:id1"));
+        settings.audio_output.ltc_slots[0] = settings::LtcSlotSetting {
+            device_id: Some("fake:id2".into()),
+            ..ltc_slot("USB (id2)", 0)
+        };
+        apply(&host, None, &settings);
+        assert_eq!(
+            lock(&fake.devices).clone(),
+            [Some((
+                Some("fake:id1".to_string()),
+                "USB (id1)".to_string()
+            ))]
+        );
+        assert_eq!(
+            lock(&fake.ltc_slots).last().unwrap()[0]
+                .as_ref()
+                .map(|slot| slot.device_id.clone()),
+            Some(Some("fake:id2".to_string()))
+        );
+    }
+
+    #[test]
+    fn an_id_added_under_the_same_label_changes_nothing_in_the_engine() {
+        let (host, fake) = host();
+        let mut before = on_device("USB (id1)", None);
+        before.audio_output.ltc_slots[0] = ltc_slot("USB (id2)", 0);
+        apply(&host, None, &before);
+        let mut after = before.clone();
+        after.audio_output.device_id = Some("fake:id1".into());
+        after.audio_output.ltc_slots[0].device_id = Some("fake:id2".into());
+        let start = fake.calls().len();
+        apply(&host, Some(&before), &after);
+        assert_eq!(engine_calls(&fake, start), [] as [String; 0]);
+    }
+
+    #[test]
+    fn another_id_under_the_same_label_is_opened_again() {
+        let (host, fake) = host();
+        let mut before = on_device("USB", Some("fake:id1"));
+        before.audio_output.ltc_slots[0] = settings::LtcSlotSetting {
+            device_id: Some("fake:id2".into()),
+            ..ltc_slot("Desk", 0)
+        };
+        apply(&host, None, &before);
+        let mut after = before.clone();
+        after.audio_output.device_id = Some("fake:id4".into());
+        after.audio_output.ltc_slots[0].device_id = Some("fake:id5".into());
+        let start = fake.calls().len();
+        apply(&host, Some(&before), &after);
+        assert_eq!(engine_calls(&fake, start), ["set_device", "set_ltc_slots"]);
+    }
+
+    type Handed = Arc<Mutex<Vec<Vec<String>>>>;
+
+    fn learning(settings: &Settings) -> (AudioHost, Arc<Fake>, Handed) {
+        let (host, fake) = host();
+        host.apply_initial(settings.clone());
+        let handed = Handed::default();
+        let given = handed.clone();
+        host.on_open_ids(Box::new(move |ids| lock(&given).push(ids)));
+        (host, fake, handed)
+    }
+
+    /// As the shell does it: the ids a status hands over, learnt on the side.
+    fn learnt_after(host: &AudioHost, handed: &Handed, status: &EngineEvent) -> bool {
+        host.on_event(status);
+        let ids = lock(handed).pop();
+        ids.is_some_and(|ids| host.learn_ids(&ids))
+    }
+
+    fn running_on(device: OpenDevice, ltc: Vec<Option<OpenDevice>>) -> EngineEvent {
+        EngineEvent::Status(EngineStatus {
+            device: Some(device),
+            ltc_slots: ltc
+                .into_iter()
+                .map(|device| LtcSlotStatus {
+                    device,
+                    ..LtcSlotStatus::default()
+                })
+                .collect(),
+            ..stopped_status().clone()
+        })
+    }
+
+    /// A save holds the settings while it waits on the engine's thread, which sends statuses.
+    #[test]
+    fn a_status_does_not_wait_for_the_settings_a_save_holds() {
+        let (host, _fake) = host();
+        host.apply_initial(on_device("USB (id1)", None));
+        let status = running_on(opened("USB (id1)", "fake:id1"), vec![None, None]);
+        let held = lock(&host.applied);
+        let (done, told) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                host.on_event(&status);
+                let _ = done.send(());
+            });
+            let returned = told.recv_timeout(std::time::Duration::from_secs(1));
+            drop(held);
+            assert!(returned.is_ok(), "the status waited for the settings");
+        });
+    }
+
+    #[test]
+    fn an_id_is_learnt_from_the_device_its_label_names() {
+        let mut settings = on_device("USB (id2)", None);
+        settings.audio_output.ltc_slots[0] = ltc_slot("USB (id1)", 0);
+        let (host, fake, handed) = learning(&settings);
+        let start = fake.calls().len();
+        let status = running_on(
+            opened("USB (id2)", "fake:id2"),
+            vec![Some(opened("USB (id1)", "fake:id1")), None],
+        );
+        assert!(learnt_after(&host, &handed, &status));
+        let audio = host.applied().unwrap().audio_output;
+        assert_eq!(audio.device_id.as_deref(), Some("fake:id2"));
+        assert_eq!(audio.ltc_slots[0].device_id.as_deref(), Some("fake:id1"));
+        host.on_event(&status);
+        assert!(lock(&handed).is_empty(), "the same ids handed again");
+        assert_eq!(engine_calls(&fake, start), [] as [String; 0]);
+        host.apply_saved(&settings);
+        host.on_event(&status);
+        assert_eq!(
+            lock(&handed).len(),
+            1,
+            "handed again once the settings changed"
+        );
+    }
+
+    #[test]
+    fn a_slot_with_the_music_learns_its_id_from_slot_1s_device() {
+        let mut settings = on_device("USB (id2)", None);
+        settings.audio_output.ltc_slots[0] = ltc_slot("USB (id2)", 0);
+        let (host, fake, handed) = learning(&settings);
+        let status = running_on(opened("USB (id2)", "fake:id2"), vec![None, None]);
+        assert!(learnt_after(&host, &handed, &status));
+        let learnt = host.applied().unwrap();
+        assert_eq!(
+            learnt.audio_output.ltc_slots[0].device_id.as_deref(),
+            Some("fake:id2")
+        );
+        // The page's copy has no ids yet: saving it keeps them and leaves the slots be.
+        let start = fake.calls().len();
+        let mut page = settings.clone();
+        page.audio_output.volume_db = -6.0;
+        let saved = host.apply_saved(&page);
+        assert_eq!(saved.audio_output.device_id.as_deref(), Some("fake:id2"));
+        assert_eq!(
+            saved.audio_output.ltc_slots[0].device_id.as_deref(),
+            Some("fake:id2")
+        );
+        assert_eq!(engine_calls(&fake, start), [] as [String; 0]);
+    }
+
+    #[test]
+    fn no_id_is_learnt_from_a_plain_label_a_stand_in_or_system_default() {
+        for (settings, device, why) in [
+            (
+                on_device("USB", None),
+                opened("USB", "fake:id1"),
+                "plain label",
+            ),
+            (
+                on_device("USB (id1)", None),
+                opened("USB", "fake:id3"),
+                "stand-in",
+            ),
+            (
+                on_device("USB (id1)", None),
+                opened("USB (id3)", "fake:id3"),
+                "a twin",
+            ),
+            (
+                Settings::default(),
+                opened("USB (id1)", "fake:id1"),
+                "System default",
+            ),
+        ] {
+            let (host, _fake, handed) = learning(&settings);
+            let status = running_on(device, vec![None, None]);
+            assert!(!learnt_after(&host, &handed, &status), "{why}");
+            assert_eq!(host.applied().unwrap(), settings, "{why}");
+        }
+    }
+
+    #[test]
+    fn a_save_under_another_device_drops_the_id() {
+        let mut settings = on_device("USB (id1)", Some("fake:id1"));
+        settings.audio_output.ltc_slots[0] = settings::LtcSlotSetting {
+            device_id: Some("fake:id2".into()),
+            ..ltc_slot("USB (id2)", 0)
+        };
+        let (host, fake, _handed) = learning(&settings);
+        for (label, ltc) in [(Some("Desk"), "Spare"), (None, "Desk")] {
+            let mut page = settings.clone();
+            page.audio_output.device = label.map(Into::into);
+            page.audio_output.device_id = None;
+            page.audio_output.ltc_slots[0] = ltc_slot(ltc, 0);
+            let start = fake.calls().len();
+            let saved = host.apply_saved(&page);
+            assert_eq!(saved.audio_output.device_id, None, "{label:?}");
+            assert_eq!(saved.audio_output.ltc_slots[0].device_id, None, "{ltc}");
+            assert_eq!(engine_calls(&fake, start), ["set_device", "set_ltc_slots"]);
+            host.apply_saved(&settings);
+        }
+    }
+
     #[test]
     fn the_status_says_how_late_every_output_plays_and_which_slot_is_behind() {
         let status = EngineStatus {
@@ -3548,6 +3927,7 @@ mod tests {
     #[test]
     fn the_status_lists_two_slots_in_the_windows_names() {
         let device = OpenDevice {
+            id: None,
             name: "Desk".into(),
             channels: 4,
             sample_rate: 48_000,
@@ -3559,6 +3939,7 @@ mod tests {
                 last_channels: Some(4),
                 behind: false,
                 joining: false,
+                stand_in: false,
             }],
             ..stopped_status().clone()
         };
@@ -3606,6 +3987,7 @@ mod tests {
             state,
             wanted: wanted.map(Into::into),
             last_channels: Some(2),
+            stand_in: false,
         }
     }
 
@@ -3702,6 +4084,7 @@ mod tests {
             last_channels: None,
             behind: false,
             joining: false,
+            stand_in: false,
         }
     }
 

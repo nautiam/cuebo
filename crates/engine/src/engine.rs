@@ -24,7 +24,9 @@ use crate::core::{
     fit_loop, round_back, Command, Core, EndAction, LoadedTrack, Music, SlotMix, Snapshot, Status,
     MAX_OUTPUT_DELAY_MS, MAX_TAPS,
 };
-use crate::device_watch::{self, DeviceNames, DeviceWatch, Found, Kind, WATCH_EVERY};
+use crate::device_watch::{
+    self, with_no_ids, DeviceNames, DeviceWatch, Found, Kind, Listed, WATCH_EVERY,
+};
 use crate::ltc_out::{
     ltc_out, LtcCommand, LtcControl, LtcFeed, LtcNext, LtcRenderer, LtcTrack, MUSIC_PART,
 };
@@ -200,9 +202,49 @@ pub struct SlotLevels {
     pub peaks: Vec<f32>,
 }
 
+/// A device as the engine asks for it: by the backend's id where there is one, else by label.
+/// No PartialEq: each site picks the comparison it needs.
+#[derive(Clone, Debug)]
+pub struct DeviceRef {
+    pub id: Option<String>,
+    pub label: String,
+    /// The trimmed device name the label was made from, for the passes by name. Read back from
+    /// a label, a name that itself ends in "(…)" loses that part, as `parts` reads it.
+    pub base: String,
+}
+
+impl DeviceRef {
+    fn of(device: &OpenDevice) -> DeviceRef {
+        DeviceRef {
+            id: device.id.clone(),
+            ..DeviceRef::from(device.name.as_str())
+        }
+    }
+}
+
+/// One device: by id where both have one, else by label.
+fn same(a: &DeviceRef, b: &DeviceRef) -> bool {
+    match (&a.id, &b.id) {
+        (Some(a), Some(b)) => a == b,
+        _ => a.label == b.label,
+    }
+}
+
+impl From<&str> for DeviceRef {
+    fn from(label: &str) -> Self {
+        DeviceRef {
+            id: None,
+            label: label.to_string(),
+            base: device_watch::parts(label).0.to_string(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeviceInfo {
     pub name: String,
+    /// The backend's id with its host, "alsa:hw:CARD=X,DEV=0"; None where it would not last.
+    pub id: Option<String>,
     pub channels: u16,
     pub is_default: bool,
 }
@@ -210,6 +252,7 @@ pub struct DeviceInfo {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpenDevice {
     pub name: String,
+    pub id: Option<String>,
     pub channels: u16,
     pub sample_rate: u32,
 }
@@ -298,12 +341,23 @@ pub const MAX_LTC_SLOTS: usize = 2;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LtcSlot {
     pub device: String,
+    /// The backend's stored id, where Settings has one.
+    pub device_id: Option<String>,
     /// Anything but `Ltc` is silent: these devices play no music.
     pub routes: Vec<ChannelSource>,
     /// Positive: the LTC is heard later.
     pub delay_ms: i32,
     /// Asked for in Settings, not played yet: the slot still plays only LTC.
     pub music: bool,
+}
+
+impl LtcSlot {
+    fn device_ref(&self) -> DeviceRef {
+        DeviceRef {
+            id: self.device_id.clone(),
+            ..DeviceRef::from(self.device.as_str())
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -317,6 +371,9 @@ pub enum LtcSlotState {
     Failed,
     /// The music device's own channels play its LTC.
     SameAsMusic,
+    /// Set to the device slot 1 was chosen on, which is not there: slot 1's stand-in plays its
+    /// LTC, as SameAsMusic, while that device is looked for.
+    WithMusicInstead,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -329,6 +386,8 @@ pub struct LtcSlotStatus {
     pub behind: bool,
     /// Its music turned on while playing: silent until the lead has held for a moment.
     pub joining: bool,
+    /// Open on another device than the one it is set to.
+    pub stand_in: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -353,6 +412,8 @@ pub struct MusicSlotStatus {
     /// The name Cuebo waits for; None is System default.
     pub wanted: Option<String>,
     pub last_channels: Option<u16>,
+    /// Running on another device than the one chosen.
+    pub stand_in: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -688,8 +749,14 @@ impl Renderer {
         }
         self.core.settle_delay();
         let wire = heard_at;
+        let advances = self.core.snapshot().advances;
         self.core.land_seek(wire);
         let before = self.core.snapshot();
+        // A landing past the end goes on into the next track before anything is published.
+        let landed_on = before.advances != advances;
+        if landed_on {
+            self.loads = self.pending.take().unwrap_or(self.loads);
+        }
         let rate = u64::from(self.core.engine_rate().max(1));
         // What is rendered now is heard the output delay later.
         let heard_at = wire + before.output_delay as u64 * 1_000_000_000 / rate;
@@ -734,7 +801,7 @@ impl Renderer {
                 loop_end,
             );
         }
-        if after.status != before.status || after.advances != before.advances {
+        if landed_on || after.status != before.status || after.advances != before.advances {
             self.record();
         }
         self.shared.publish(self.applied_now());
@@ -848,21 +915,22 @@ pub struct Opened {
 /// known, and the device runs it.
 pub trait Devices: Send + Sync {
     fn list(&self) -> Vec<DeviceInfo>;
+    /// `None` is the system default.
     fn open(
         &self,
-        name: Option<&str>,
+        device: Option<&DeviceRef>,
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem>;
 
     fn open_ltc(
         &self,
-        name: &str,
+        device: &DeviceRef,
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> LtcRenderer,
     ) -> Result<Opened, Problem> {
         let _ = (epoch, make);
-        Err(no_device_named(name))
+        Err(no_device_named(&device.label))
     }
 
     /// Names and ids only, for the device watch; it never opens or reads configs.
@@ -871,6 +939,11 @@ pub trait Devices: Send + Sync {
             .into_iter()
             .map(|device| (device.name, None))
             .collect()
+    }
+
+    /// `outputs` with each one's stored id.
+    fn outputs_with_ids(&self) -> Vec<Listed> {
+        with_no_ids(self.outputs())
     }
 
     fn inputs(&self) -> Vec<(String, Option<String>)> {
@@ -896,7 +969,7 @@ impl Devices for NoDevices {
 
     fn open(
         &self,
-        _: Option<&str>,
+        _: Option<&DeviceRef>,
         _: Instant,
         _: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem> {
@@ -909,6 +982,10 @@ struct Names(Arc<dyn Devices>);
 impl DeviceNames for Names {
     fn outputs(&self) -> Vec<(String, Option<String>)> {
         self.0.outputs()
+    }
+
+    fn outputs_with_ids(&self) -> Vec<Listed> {
+        self.0.outputs_with_ids()
     }
 
     fn inputs(&self) -> Vec<(String, Option<String>)> {
@@ -1018,6 +1095,17 @@ fn has_room(command: &Command, outstanding: usize, taps_outstanding: usize) -> b
 
 fn max_chase_lead(delay_nanos: u64) -> f64 {
     MAX_CHASE_LEAD + delay_nanos as f64 / 1e9
+}
+
+/// Where a run on came from, for a core to land back on: only one heard running has a past; a
+/// seek asked or a chase has none.
+fn past_of(run: Option<(i64, bool)>, came: i64) -> Option<i64> {
+    run.is_some_and(|(_, ran)| ran).then_some(came)
+}
+
+/// When a chase's seek taken `lead` ahead of `now` is heard.
+fn chase_heard(now: Instant, lead: f64) -> Instant {
+    now + Duration::from_secs_f64(lead.max(0.0))
 }
 
 /// The music is heard later or sooner by as much as the delay moved.
@@ -1308,6 +1396,8 @@ struct Slot {
     /// A full command queue dropped something: configure again on the next tick.
     unsent: bool,
     need: Option<KeptNeed>,
+    /// With the music instead, a twin the watch offered: not to be offered again.
+    turned_down: Option<DeviceRef>,
 }
 
 impl Slot {
@@ -1328,7 +1418,14 @@ impl Slot {
                     .take(channels)
                     .copied()
                     .any(carries_music)
-        }) && self.state != LtcSlotState::SameAsMusic
+        }) && !self.with_music()
+    }
+
+    fn with_music(&self) -> bool {
+        matches!(
+            self.state,
+            LtcSlotState::SameAsMusic | LtcSlotState::WithMusicInstead
+        )
     }
 
     fn behind(&self) -> bool {
@@ -1416,7 +1513,7 @@ enum Message {
     ReturnToStart(u64, bool),
     Routing([ChannelSource; MAX_CHANNELS]),
     Levels(Levels),
-    SetDevice(Option<String>, Sender<()>),
+    SetDevice(Option<DeviceRef>, Sender<()>),
     Next(Option<TrackSpec>, EndAction),
     Mtc(MtcConfig, Option<Box<dyn MidiSink>>),
     Artnet(ArtnetConfig, Option<Box<dyn PacketSink>>),
@@ -1478,8 +1575,6 @@ struct Public {
     /// Slot 1's core's taps, as the control thread last saw them.
     live_taps: AtomicU64,
     retired_maps: AtomicU64,
-    /// The silent clock's longest wake past its tick, in nanoseconds, since the engine started.
-    silent_late_ns: Arc<AtomicU64>,
 }
 
 /// The caches eviction leaves.
@@ -1672,8 +1767,13 @@ impl Engine {
     /// `None`: the system's default. Returns once the device is open, or the engine is back
     /// on the silent clock.
     pub fn set_device(&self, name: Option<&str>) {
+        self.set_device_ref(name.map(DeviceRef::from));
+    }
+
+    /// As `set_device`, by id where `device` has one.
+    pub fn set_device_ref(&self, device: Option<DeviceRef>) {
         let (done, wait) = mpsc::channel();
-        self.send(Message::SetDevice(name.map(str::to_string), done));
+        self.send(Message::SetDevice(device, done));
         let _ = wait.recv();
     }
 
@@ -1808,12 +1908,6 @@ impl Engine {
         self.public.live_taps.load(Ordering::Relaxed) as usize
     }
 
-    /// How late the silent clock woke at worst: what it rendered then is heard that much early.
-    #[doc(hidden)]
-    pub fn silent_clock_worst_late(&self) -> Duration {
-        Duration::from_nanos(self.public.silent_late_ns.load(Ordering::Relaxed))
-    }
-
     /// Old clocks held for the LTC slots that followed them: one never let go is a leak.
     #[doc(hidden)]
     pub fn retired_maps(&self) -> usize {
@@ -1881,7 +1975,6 @@ impl Public {
             slot_mixes: AtomicU64::new(0),
             live_taps: AtomicU64::new(0),
             retired_maps: AtomicU64::new(0),
-            silent_late_ns: Arc::default(),
         }
     }
 
@@ -2649,11 +2742,11 @@ struct Control {
     /// The music of a next track that was dropped, for a next track on the same file.
     spare: Option<Cached>,
     /// What the user asked for with `set_device`; `Some(None)` is the default device.
-    chosen: Option<Option<String>>,
+    chosen: Option<Option<DeviceRef>>,
     /// Slot 1 has run on `chosen` since it was chosen.
     chosen_ran: bool,
     /// The device slot 1 last ran on: the one the default was then.
-    ran_on: Option<String>,
+    ran_on: Option<DeviceRef>,
     /// Routing belongs to the device it was set for (`None`: the silent clock).
     routes: Option<(Option<String>, [ChannelSource; MAX_CHANNELS])>,
     gains: Option<(f32, f32)>,
@@ -2895,6 +2988,7 @@ impl Control {
                     let follows = self.open_unheard();
                     self.turn_unheard(None, Some(true));
                     self.send(Command::Play { seq });
+                    self.land_on_line();
                     self.line_took_all(follows);
                 }
             }
@@ -2904,6 +2998,7 @@ impl Control {
                 let follows = self.open_unheard();
                 self.turn_unheard(None, Some(false));
                 self.send(Command::Pause { seq });
+                self.land_pause_on_line();
                 self.line_took_all(follows);
             }
             Message::Seek(seq, position, _) => {
@@ -2913,6 +3008,10 @@ impl Control {
                 let follows = self.open_unheard();
                 self.turn_unheard(Some(position), None);
                 self.seek_to(position);
+                // Not sent for a seek a newer one replaced: its landing would play unwaited blocks.
+                if !self.newer_seek_queued() {
+                    self.land_on_line();
+                }
                 self.line_took_all(follows);
                 let sent = self.commands_sent + self.backlog.len() as u64;
                 self.asked_seek = Some((sent, self.current, position));
@@ -2936,11 +3035,11 @@ impl Control {
                     }
                 }
             }
-            Message::SetDevice(name, done) => {
-                self.chosen = Some(name.clone());
+            Message::SetDevice(device, done) => {
+                self.chosen = Some(device.clone());
                 self.chosen_ran = false;
-                self.music_slot.wanted = name.clone();
-                self.reopen(Some(name));
+                self.music_slot.wanted = device.as_ref().map(|device| device.label.clone());
+                self.reopen(Some(device));
                 let _ = done.send(());
             }
             Message::Next(spec, end) => self.set_next(spec, end),
@@ -3293,7 +3392,7 @@ impl Control {
         // Let go while the slots open, then attached again: left alone it would wait for nothing.
         let attaching = self.incoming.as_ref().map(|incoming| match &self.chosen {
             Some(None) => None,
-            _ => Some(incoming.device.info.name.clone()),
+            _ => Some(DeviceRef::of(&incoming.device.info)),
         });
         self.cancel_attach();
         self.manual_delay = false;
@@ -3301,8 +3400,10 @@ impl Control {
         for index in 0..MAX_LTC_SLOTS {
             let wanted = slots.next().flatten();
             let slot = &mut self.ltc_slots[index];
-            let same_device =
-                slot.wanted.as_ref().map(|w| &w.device) == wanted.as_ref().map(|w| &w.device);
+            let same_device = match (&slot.wanted, &wanted) {
+                (Some(old), Some(new)) => same(&old.device_ref(), &new.device_ref()),
+                (old, new) => old.is_none() && new.is_none(),
+            };
             if !same_device || !wanted.as_ref().is_some_and(|w| w.music) {
                 slot.need = None;
             }
@@ -3328,9 +3429,9 @@ impl Control {
         self.open_ltc_as(index, None);
     }
 
-    /// `listed` is the name the watch found the device under, when not the saved one.
-    fn open_ltc_as(&mut self, index: usize, listed: Option<&str>) {
-        let music = self.output_name();
+    /// `listed` is the device as the watch found it, when not the saved one.
+    fn open_ltc_as(&mut self, index: usize, listed: Option<&DeviceRef>) {
+        let music = self.output_ref();
         let Some(wanted) = self.ltc_slots[index].wanted.clone() else {
             self.close_ltc(index);
             self.ltc_slots[index].state = LtcSlotState::Off;
@@ -3342,21 +3443,25 @@ impl Control {
             self.ltc_slots[index].state = LtcSlotState::Failed;
             return;
         }
-        // Slot 1 lost the device it was set to and waits for it: held by a slot, it never comes
-        // back. One that never opened for slot 1 is the slot's. On System default it waits for
-        // the one it ran on, which keeps the slot silent there if the default moves meanwhile,
-        // until slot 1 runs on the new one.
-        let waited = self.chosen_ran
-            && match &self.chosen {
-                Some(Some(name)) => name == &wanted.device,
-                Some(None) => self.ran_on.as_ref() == Some(&wanted.device),
-                None => false,
-            };
-        if music.as_ref() == Some(&wanted.device) || waited {
-            self.close_ltc(index);
-            let slot = &mut self.ltc_slots[index];
-            slot.state = LtcSlotState::SameAsMusic;
-            slot.need = None;
+        let device = wanted.device_ref();
+        self.ltc_slots[index].turned_down = None;
+        let incoming = self
+            .incoming
+            .as_ref()
+            .map(|i| DeviceRef::of(&i.device.info));
+        let on_music = [&music, &incoming]
+            .into_iter()
+            .flatten()
+            .any(|music| same(music, &device));
+        // Slot 1 runs on a stand-in for it: the slot tries its own, unless another holds it.
+        let instead =
+            music.is_some() && matches!(&self.chosen, Some(Some(chosen)) if same(chosen, &device));
+        if on_music || self.slot_1_waits_for(&device) {
+            self.leave_to_music(index, LtcSlotState::SameAsMusic);
+            return;
+        }
+        if instead && self.held_by_another(index, &device) {
+            self.leave_to_music(index, LtcSlotState::WithMusicInstead);
             return;
         }
         if self.ltc_slots[index].out.is_some() {
@@ -3373,8 +3478,8 @@ impl Control {
             made = Some((control, meter));
             renderer
         };
-        let name = listed.unwrap_or(&wanted.device);
-        let problem = match (self.devices.open_ltc(name, self.epoch, make), made) {
+        let target = listed.unwrap_or(&device);
+        let problem = match (self.devices.open_ltc(target, self.epoch, make), made) {
             (Ok(opened), Some((control, meter))) => {
                 slot.last_channels = Some(opened.info.channels);
                 slot.state = LtcSlotState::Running;
@@ -3393,50 +3498,87 @@ impl Control {
             (Ok(_), None) => None,
             (Err(problem), _) => Some(problem),
         };
-        self.ltc_slots[index].state = if self.listed(&wanted.device, problem.as_ref()) {
+        let listed = self.listed(&device, problem.as_ref());
+        if instead && !listed {
+            self.leave_to_music(index, LtcSlotState::WithMusicInstead);
+            return;
+        }
+        self.ltc_slots[index].state = if listed {
             LtcSlotState::Failed
         } else {
             LtcSlotState::Lost
         };
     }
 
-    /// Whether `name` is listed as the watch would find it, beside the other names waiting;
+    fn leave_to_music(&mut self, index: usize, state: LtcSlotState) {
+        self.close_ltc(index);
+        let slot = &mut self.ltc_slots[index];
+        slot.state = state;
+        slot.need = None;
+    }
+
+    /// Held by a slot, the device slot 1 waits for would never come back. On System default
+    /// that is the one it ran on, even if the default moved meanwhile.
+    fn slot_1_waits_for(&self, device: &DeviceRef) -> bool {
+        self.chosen_ran
+            && self.output_ref().is_none()
+            && match &self.chosen {
+                Some(Some(chosen)) => same(chosen, device),
+                Some(None) => self.ran_on.as_ref().is_some_and(|ran| same(ran, device)),
+                None => false,
+            }
+    }
+
+    fn held_by_another(&self, index: usize, device: &DeviceRef) -> bool {
+        self.ltc_slots.iter().enumerate().any(|(other, slot)| {
+            other != index
+                && slot
+                    .out
+                    .as_ref()
+                    .is_some_and(|out| same(&DeviceRef::of(&out.opened.info), device))
+        })
+    }
+
+    /// Whether `device` is listed as the watch would find it, beside the others waiting;
     /// `problem` is why it did not open.
-    fn listed(&self, name: &str, problem: Option<&Problem>) -> bool {
+    fn listed(&self, device: &DeviceRef, problem: Option<&Problem>) -> bool {
         if problem.is_some_and(not_listed) {
             return false;
         }
-        let mut names = vec![name.to_string()];
-        names.extend(
+        let mut wanted = vec![device.clone()];
+        wanted.extend(
             self.waiting_outputs()
                 .into_iter()
-                .filter(|other| other != name),
+                .filter(|other| !same(other, device)),
         );
-        let outputs = self.devices.outputs();
-        device_watch::matches(&names, &self.names_in_use(), &outputs)
+        let outputs = self.devices.outputs_with_ids();
+        device_watch::matches(&wanted, &self.devices_in_use(), &outputs)
             .iter()
-            .any(|(wanted, _)| wanted == name)
+            .any(|(found, _)| same(found, device))
     }
 
-    fn waiting_outputs(&self) -> Vec<String> {
-        let mut names = Vec::new();
-        if let (Some(Some(name)), true) = (&self.chosen, self.slot_1_waits()) {
-            names.push(name.clone());
+    fn waiting_outputs(&self) -> Vec<DeviceRef> {
+        let mut wanted = Vec::new();
+        if let (Some(Some(chosen)), true) = (&self.chosen, self.slot_1_waits()) {
+            wanted.push(chosen.clone());
         }
         for slot in &self.ltc_slots {
-            if matches!(slot.state, LtcSlotState::Lost | LtcSlotState::Failed) {
-                names.extend(slot.wanted.as_ref().map(|w| w.device.clone()));
+            if matches!(
+                slot.state,
+                LtcSlotState::Lost | LtcSlotState::Failed | LtcSlotState::WithMusicInstead
+            ) {
+                wanted.extend(slot.wanted.as_ref().map(LtcSlot::device_ref));
             }
         }
-        names
+        wanted
     }
 
-    fn names_in_use(&self) -> Vec<String> {
+    fn devices_in_use(&self) -> Vec<DeviceRef> {
         let ltc = self
             .ltc_slots
             .iter()
-            .filter_map(|slot| slot.out.as_ref().map(|out| out.opened.info.name.clone()));
-        self.output_name().into_iter().chain(ltc).collect()
+            .filter_map(|slot| slot.out.as_ref().map(|out| DeviceRef::of(&out.opened.info)));
+        self.output_ref().into_iter().chain(ltc).collect()
     }
 
     fn configure_ltc(&mut self, index: usize) {
@@ -3487,9 +3629,9 @@ impl Control {
                 let again = slot.invalidated_at.is_some_and(|at| now < at + WATCH_EVERY);
                 if health.invalidated().is_some() && !again {
                     slot.invalidated_at = Some(now);
-                    let name = out.opened.info.name.clone();
+                    let device = DeviceRef::of(&out.opened.info);
                     self.close_ltc(index);
-                    self.open_ltc_as(index, Some(&name));
+                    self.open_ltc_as(index, Some(&device));
                     changed = true;
                 } else if health.invalidated().is_some()
                     || health.lost().is_some()
@@ -3795,6 +3937,9 @@ impl Control {
                 last_channels: slot.last_channels,
                 behind: slot.behind(),
                 joining: slot.joining(),
+                stand_in: slot.out.as_ref().zip(slot.wanted.as_ref()).is_some_and(
+                    |(out, wanted)| !same(&DeviceRef::of(&out.opened.info), &wanted.device_ref()),
+                ),
             })
             .collect()
     }
@@ -3877,9 +4022,16 @@ impl Control {
         }
     }
 
+    fn output_ref(&self) -> Option<DeviceRef> {
+        match &self.output {
+            Some(Output::Device(opened)) => Some(DeviceRef::of(&opened.info)),
+            _ => None,
+        }
+    }
+
     /// Moves the sound to a device (`Some`) or the silent clock (`None`). The transport stops
     /// where it was and the track is loaded again for the new rate.
-    fn reopen(&mut self, target: Option<Option<String>>) {
+    fn reopen(&mut self, target: Option<Option<DeviceRef>>) {
         self.cancel_attach();
         let kept = self.hold();
         let on_device = matches!(self.output, Some(Output::Device(_)));
@@ -3892,7 +4044,11 @@ impl Control {
             // A device holds one stream: an LTC slot on it must let go before the music opens it.
             if let Some(name) = name {
                 for (index, slot) in self.ltc_slots.iter_mut().enumerate() {
-                    if slot.out.is_some() && slot.wanted.as_ref().is_some_and(|w| &w.device == name)
+                    if slot.out.is_some()
+                        && slot
+                            .wanted
+                            .as_ref()
+                            .is_some_and(|w| same(&w.device_ref(), name))
                     {
                         slot.out = None;
                         freed.push(index);
@@ -3906,7 +4062,7 @@ impl Control {
                 made = Some((link, rate));
                 renderer
             };
-            match (self.devices.open(name.as_deref(), self.epoch, make), made) {
+            match (self.devices.open(name.as_ref(), self.epoch, make), made) {
                 (Ok(device), Some((link, rate))) => opened = Some((device, link, rate)),
                 (Ok(_), None) => {
                     self.device_problem =
@@ -3928,7 +4084,8 @@ impl Control {
         if failed {
             if let Some(chosen) = self.chosen.clone() {
                 let problem = self.device_problem.clone().filter(|_| target.is_some());
-                self.music_slot.state = self.slot_1_state(chosen.as_deref(), problem.as_ref());
+                let chosen = chosen.as_ref();
+                self.music_slot.state = self.slot_1_state(chosen, problem.as_ref());
             }
         }
         // Already reopened by install when the music moved; otherwise back on their device.
@@ -3946,8 +4103,7 @@ impl Control {
     /// Built with the delay applied: the one wanted may have changed while it played.
     fn silent_clock(&mut self) -> (Option<Output>, Link) {
         let (link, renderer) = Link::new(SILENT_RATE, SILENT_CHANNELS, self.applied_delay_nanos);
-        let late = self.public.silent_late_ns.clone();
-        let output = match Silent::start(renderer, self.epoch, late) {
+        let output = match Silent::start(renderer, self.epoch) {
             Ok(silent) => Some(Output::Silent(silent)),
             Err(error) => {
                 self.device_problem = Some(Problem::DeviceOpen(format!(
@@ -3964,10 +4120,8 @@ impl Control {
     fn run_on_silent(&mut self) {
         let lead = Duration::from_nanos(self.applied_delay_nanos) + HEARD_AFTER;
         let heard_at = Instant::now() + lead;
-        let came = self
-            .run_on_from(Instant::now())
-            .map(|(position, _)| position);
-        let run = self.run_on_from(heard_at);
+        let [came, run] = self.run_on_from([Instant::now(), heard_at]);
+        let came = came.map(|(position, _)| position);
         let kept = run.map(|(position, _)| position);
         let came = came.or(kept).unwrap_or_default();
         if let Some(seq) = self.waiting_play.take() {
@@ -3981,7 +4135,7 @@ impl Control {
             SILENT_RATE,
             kept,
             true,
-            Some((heard_at, came)),
+            Some((heard_at, past_of(run, came))),
         );
         self.line_took_all(true);
         self.unheard = run.map(|(position, ran)| Unheard {
@@ -3995,22 +4149,28 @@ impl Control {
             came,
         });
         if let Some(chosen) = self.chosen.clone() {
-            self.music_slot.state = self.slot_1_state(chosen.as_deref(), None);
+            let chosen = chosen.as_ref();
+            self.music_slot.state = self.slot_1_state(chosen, None);
         }
         self.publish_status();
     }
 
-    /// Where the running line is at `heard_at`, for a new core whose first sound is heard then,
-    /// and whether what is heard until then runs into it.
-    fn run_on_from(&mut self, heard_at: Instant) -> Option<(i64, bool)> {
+    /// Where the running line is at each of `at`, for a new core whose first sound is heard
+    /// then, and whether what is heard until then runs into it.
+    fn run_on_from(&mut self, at: [Instant; 2]) -> [Option<(i64, bool)>; 2] {
+        // One read for both: a command applied between two could put them on different branches.
         let applied = self.link.shared.read();
+        at.map(|heard_at| self.run_on_at(&applied, heard_at))
+    }
+
+    fn run_on_at(&mut self, applied: &Applied, heard_at: Instant) -> Option<(i64, bool)> {
         // What the operator sent while nothing was heard happens now, from where it asked.
         match self.asked_seek {
             Some((sent, loads, position)) if applied.commands < sent && loads == self.current => {
                 Some((position, false))
             }
-            _ if applied.loads == self.current && !self.stood_on_line(&applied) => {
-                Some((self.heard_position(heard_at)?, true))
+            _ if applied.loads == self.current && !self.stood_on_line(applied) => {
+                Some((self.heard_position(applied, heard_at, true)?, true))
             }
             _ => {
                 let runs = self.unheard.is_some_and(|line| {
@@ -4043,7 +4203,8 @@ impl Control {
         let span = self
             .loop_span(Some(view))
             .map(|(a, b)| (track(a), track(b)));
-        Some(round_back(span, line.came, position, told).unwrap_or(told.max(view.pre_roll.1)))
+        let told = told.min(view.frames.1 - 1);
+        Some(round_back(span, Some(line.came), position, told).unwrap_or(told.max(view.pre_roll.1)))
     }
 
     fn core_heard(&self, now: Instant) -> bool {
@@ -4059,6 +4220,11 @@ impl Control {
 
     /// Where a running install's line is at `at`, while the new core has not applied it.
     fn unheard_at(&self, at: Instant) -> Option<i64> {
+        self.line_at(at, false)
+    }
+
+    /// `past_end`: for a new core to land on, so not held short of the end.
+    fn line_at(&self, at: Instant, past_end: bool) -> Option<i64> {
         let line = self.unheard.filter(|line| line.loads == self.current)?;
         let Some(view) = self.view.as_deref() else {
             return Some(line.position);
@@ -4069,7 +4235,7 @@ impl Control {
         };
         let mut position = line.position + (since * f64::from(view.rate)) as i64;
         let track = |engine| to_track(engine, view.rate, self.engine_rate);
-        // As the core plays it: round a loop it plays into, and short of the end.
+        // As the core plays it: round a loop it plays into.
         if let Some((a, b)) = self
             .loop_span(Some(view))
             .map(|(a, b)| (track(a), track(b)))
@@ -4078,24 +4244,28 @@ impl Control {
                 position = a + (position - a) % (b - a);
             }
         }
-        Some(position.min(view.frames.1 - 1))
+        Some(match past_end {
+            true => position,
+            false => position.min(view.frames.1 - 1),
+        })
     }
 
     /// Where the line is heard at `at`: before its turn, back on the line heard running into it.
     fn heard_on_line(&self, at: Instant) -> Option<i64> {
         let line = self.unheard.filter(|line| line.loads == self.current)?;
         if at >= line.at || line.ran != Some((line.at, line.position)) {
-            return self.unheard_at(at);
+            return self.line_at(at, true);
         }
         let view = self.view.as_deref()?;
         let back = line.at.duration_since(at).as_secs_f64() * f64::from(view.rate);
+        // Past the end on purpose: install lands a new core on it in the next track.
         let position = line.position - back as i64;
         let track = |engine| to_track(engine, view.rate, self.engine_rate);
         let span = self
             .loop_span(Some(view))
             .map(|(a, b)| (track(a), track(b)));
         Some(
-            round_back(span, line.came, line.position, position)
+            round_back(span, Some(line.came), line.position, position)
                 .unwrap_or(position.max(view.pre_roll.1)),
         )
     }
@@ -4119,7 +4289,7 @@ impl Control {
         };
         let latency = device.health.latency().map_or(0, |(nanos, _)| nanos);
         let lead = Duration::from_nanos(self.applied_delay_nanos + latency);
-        let Some(position) = self.heard_position(now) else {
+        let Some(position) = self.heard_position(&applied, now, false) else {
             return false;
         };
         let moving = applied.snapshot.status == Status::Playing;
@@ -4146,18 +4316,28 @@ impl Control {
     /// A Pause, Play or Seek that a new core which stands never applies turns the line it
     /// runs on.
     fn turn_unheard(&mut self, position: Option<i64>, moving: Option<bool>) {
+        self.turn_unheard_at(position, moving, None);
+    }
+
+    /// `heard`: when `position` is heard, for one sent landed by it.
+    fn turn_unheard_at(
+        &mut self,
+        position: Option<i64>,
+        moving: Option<bool>,
+        heard: Option<Instant>,
+    ) {
         let Some(line) = self.unheard.filter(|line| line.loads == self.current) else {
             return;
         };
         // Heard a lead after it is sent, as a core that ran would play it.
-        let at = Instant::now() + line.lead;
+        let at = heard.unwrap_or_else(|| Instant::now() + line.lead);
         let sought = position.is_some();
         if let Some(position) = position.or_else(|| self.unheard_at(at)) {
             let runs = line.moving && line.ran == Some((line.at, line.position));
             let ran = match moving {
                 _ if sought => None,
-                // Heard running up to where the Pause stops it.
-                Some(false) if runs => Some((at, position)),
+                // Heard running into this turn, whether it stops there or plays on.
+                _ if runs => Some((at, position)),
                 _ => line.ran,
             };
             self.unheard = Some(Unheard {
@@ -4170,14 +4350,42 @@ impl Control {
         }
     }
 
+    /// A core heard, then standing, comes in on the line once it calls back again, not late by
+    /// as long as it stood, or stays where it stops. Sent after the Play, Pause or Seek, which
+    /// drops a landing sent before it; a core paused never lands it, only seeks.
+    fn land_on_line(&mut self) {
+        let Some(line) = self.unheard.filter(|line| line.loads == self.current) else {
+            return;
+        };
+        if self.device_still() && self.device_callbacks() > 0 {
+            let at = line.at.saturating_duration_since(self.epoch).as_nanos() as u64;
+            // Only a line heard running into its turn has a past to land back on.
+            let came = (line.ran == Some((line.at, line.position))).then_some(line.came);
+            self.jump(line.position, false, Some((at, came)));
+        }
+    }
+
+    /// A core that returns to start at a Pause goes back there itself: the line does not know
+    /// where the play started.
+    fn land_pause_on_line(&mut self) {
+        if !self.return_to_start {
+            self.land_on_line();
+        }
+    }
+
     /// Phase 1 of an attach while the transport runs: opened, and nothing moved to it yet.
-    fn attach(&mut self, target: Option<String>) {
+    fn attach(&mut self, target: Option<DeviceRef>) {
         self.cancel_attach();
         let mut freed = Vec::new();
         if let Some(name) = &target {
             // A device holds one stream: an LTC slot on it must let go before the music opens it.
             for (index, slot) in self.ltc_slots.iter_mut().enumerate() {
-                if slot.out.is_some() && slot.wanted.as_ref().is_some_and(|w| &w.device == name) {
+                if slot.out.is_some()
+                    && slot
+                        .wanted
+                        .as_ref()
+                        .is_some_and(|w| same(&w.device_ref(), name))
+                {
                     slot.out = None;
                     freed.push(index);
                 }
@@ -4190,7 +4398,7 @@ impl Control {
             made = Some((link, rate));
             renderer
         };
-        let problem = match (self.devices.open(target.as_deref(), self.epoch, make), made) {
+        let problem = match (self.devices.open(target.as_ref(), self.epoch, make), made) {
             (Ok(device), Some((link, rate))) => {
                 // A device that failed stays failed through its tries, not told at each one.
                 if self.chosen.is_some() && self.music_slot.state != MusicSlotState::Failed {
@@ -4213,7 +4421,8 @@ impl Control {
             self.open_ltc(index);
         }
         if let Some(chosen) = self.chosen.clone() {
-            self.music_slot.state = self.slot_1_state(chosen.as_deref(), Some(&problem));
+            let chosen = chosen.as_ref();
+            self.music_slot.state = self.slot_1_state(chosen, Some(&problem));
         }
         self.device_problem = Some(problem);
         self.publish_status();
@@ -4245,7 +4454,8 @@ impl Control {
             self.cancel_attach();
             if !matches!(self.output, Some(Output::Device(_))) {
                 if let Some(chosen) = self.chosen.clone() {
-                    self.music_slot.state = self.slot_1_state(chosen.as_deref(), None);
+                    let chosen = chosen.as_ref();
+                    self.music_slot.state = self.slot_1_state(chosen, None);
                 }
                 // A stream opened again for an invalidated one had no loss told yet.
                 if self.device_problem.is_none() {
@@ -4279,18 +4489,19 @@ impl Control {
         let ahead = heard_at - now;
         let runs = self.runs_on();
         let chased = self.chased_from(now, ahead).filter(|_| runs);
-        let came = match chased {
-            None if runs => self.run_on_from(now).map(|(position, _)| position),
-            _ => None,
+        let [came, ran] = match chased {
+            None if runs => self.run_on_from([now, heard_at]),
+            _ => [None, None],
         };
+        let came = came.map(|(position, _)| position);
         let run = match chased {
             Some(position) => Some((position, false)),
-            None if runs => self.run_on_from(heard_at),
+            None if runs => ran,
             None => self.hold().map(|position| (position, false)),
         };
         let kept = run.map(|(position, _)| position);
         let came = came.or(kept).unwrap_or_default();
-        let heard = runs.then_some((heard_at, came));
+        let heard = runs.then_some((heard_at, past_of(run, came)));
         self.take_device(device, link, rate, kept, heard);
         if runs {
             self.line_took_all(true);
@@ -4341,13 +4552,16 @@ impl Control {
         link: Link,
         rate: u32,
         kept: Option<i64>,
-        runs: Option<(Instant, i64)>,
+        runs: Option<(Instant, Option<i64>)>,
     ) {
         self.close_output();
         self.device_taken = Some(Instant::now());
         self.device_problem = None;
         self.chosen_ran = true;
-        self.ran_on = Some(device.info.name.clone());
+        self.ran_on = Some(DeviceRef {
+            id: ran_on_id(&self.chosen, device.info.id.clone()),
+            ..DeviceRef::of(&device.info)
+        });
         self.music_slot.state = MusicSlotState::Running;
         self.music_slot.last_channels = Some(device.info.channels);
         let output = Some(Output::Device(device));
@@ -4355,8 +4569,8 @@ impl Control {
     }
 
     /// The track position the line of the current link reaches at `at`, round a loop the core takes.
-    fn heard_position(&mut self, at: Instant) -> Option<i64> {
-        let applied = self.link.shared.read();
+    /// `past_end`: for a new core to land on, so not held short of the end.
+    fn heard_position(&mut self, applied: &Applied, at: Instant, past_end: bool) -> Option<i64> {
         let view = self.view_of(applied.loads)?;
         let snapshot = applied.snapshot;
         let mut position = snapshot.position;
@@ -4364,14 +4578,21 @@ impl Control {
         if self.smoother.generation() != Some(snapshot.generation) {
             self.smoother.update(self.link.shared.map.read());
         }
+        let nanos = at.saturating_duration_since(self.epoch).as_nanos() as u64;
+        let rate = self.smoother.nanos_per_sample();
         if snapshot.status == Status::Playing
             && self.smoother.generation() == Some(snapshot.generation)
         {
-            let nanos = at.saturating_duration_since(self.epoch).as_nanos() as u64;
-            let rate = self.smoother.nanos_per_sample();
             position = (self.link.shared.map)
                 .short_of_jump(nanos, snapshot.generation, rate)
                 .unwrap_or_else(|| self.smoother.position_at(nanos));
+        } else if snapshot.status == Status::Playing && past_end {
+            // Switched inside the last block: its anchor comes with the next, which a lost
+            // device never renders. The snapshot is where that block ends.
+            let until = self.link.shared.map.heard_rendered_until();
+            if until != u64::MAX && nanos >= until {
+                position += ((nanos - until) as f64 / rate) as i64;
+            }
         }
         // The core loops only while short of B: past it, as with a loop set behind, it plays on.
         match snapshot
@@ -4381,7 +4602,8 @@ impl Control {
             Some((a, b)) if position >= b => position = a + (position - a) % (b - a),
             Some(_) => {}
             // Short of the end, the core plays its end action; past it, it would start again.
-            None => position = position.min(view.frames.0 - 1),
+            None if !past_end => position = position.min(view.frames.0 - 1),
+            None => {}
         }
         Some(self.to_track(Some(&view), applied.loads, position))
     }
@@ -4446,6 +4668,11 @@ impl Control {
             && self.unheard.is_some_and(|line| line.loads == self.current)
     }
 
+    /// Standing on a line a Play turned: it plays, though the core has not taken the Play.
+    fn plays_on_line(&self) -> bool {
+        self.stood_on_line(&self.link.shared.read()) && self.unheard.is_some_and(|line| line.moving)
+    }
+
     fn device_still(&self) -> bool {
         matches!(self.output, Some(Output::Device(_)))
             && self.watch.moved_at.elapsed() >= self.stall_after()
@@ -4490,7 +4717,7 @@ impl Control {
         rate: u32,
         kept: Option<i64>,
         runs: bool,
-        heard: Option<(Instant, i64)>,
+        heard: Option<(Instant, Option<i64>)>,
     ) {
         debug_assert!(
             !runs || self.output.is_none(),
@@ -4557,9 +4784,17 @@ impl Control {
         }
         if self.spec.is_some() {
             self.install_track(!runs);
-            if let Some(position) = kept {
-                let heard =
+            if let Some(mut position) = kept {
+                let mut heard =
                     heard.map(|(at, came)| (at.duration_since(self.epoch).as_nanos() as u64, came));
+                // Run on past the end: landed at it as much earlier, it plays on as the old would.
+                if let (Some(view), Some((at, _))) = (self.view.as_deref(), heard.as_mut()) {
+                    let over = position - (view.frames.1 - 1);
+                    if over > 0 {
+                        *at = at.saturating_sub(frames_nanos(over as usize, view.rate));
+                        position = view.frames.1 - 1;
+                    }
+                }
                 self.jump(position, !runs, heard);
             }
         }
@@ -4595,15 +4830,28 @@ impl Control {
     /// open keeps its stream; its music came from the old core, so it follows again. The others
     /// are to be opened again.
     fn follow_clock(&mut self, old: &Arc<TimeMap>) -> [bool; MAX_LTC_SLOTS] {
-        let music = self.output_name();
+        let music = self.output_ref();
         let map = self.link.shared.map.clone();
         let clocked = self.output.is_some();
-        let mut kept_slots = [false; MAX_LTC_SLOTS];
-        for (slot, kept_slot) in self.ltc_slots.iter_mut().zip(&mut kept_slots) {
-            let elsewhere = slot
-                .wanted
+        // A slot running on the device slot 1 now waits for is opened again, to give it back.
+        let given_back = self.ltc_slots.each_ref().map(|slot| {
+            slot.wanted
                 .as_ref()
-                .is_some_and(|wanted| Some(&wanted.device) != music.as_ref());
+                .is_some_and(|wanted| self.slot_1_waits_for(&wanted.device_ref()))
+        });
+        let mut kept_slots = [false; MAX_LTC_SLOTS];
+        for ((slot, kept_slot), given_back) in self
+            .ltc_slots
+            .iter_mut()
+            .zip(&mut kept_slots)
+            .zip(given_back)
+        {
+            let elsewhere = !given_back
+                && slot.wanted.as_ref().is_some_and(|wanted| {
+                    !music
+                        .as_ref()
+                        .is_some_and(|music| same(music, &wanted.device_ref()))
+                });
             let kept = clocked
                 && elsewhere
                 && slot.out.as_mut().is_some_and(|out| {
@@ -4668,12 +4916,15 @@ impl Control {
     }
 
     /// `heard`: when the position is meant to be heard, and where the line came from.
-    fn jump(&mut self, position: i64, wait: bool, heard: Option<(u64, i64)>) {
+    fn jump(&mut self, position: i64, wait: bool, heard: Option<(u64, Option<i64>)>) {
         let (position, heard) = match &self.view {
             Some(view) => {
                 let engine = |at| to_engine(at, view.rate, self.engine_rate);
                 self.seek = Some((self.current, engine(position), position));
-                (engine(position), heard.map(|(at, came)| (at, engine(came))))
+                (
+                    engine(position),
+                    heard.map(|(at, came)| (at, came.map(engine))),
+                )
             }
             None => (position, heard),
         };
@@ -4681,7 +4932,7 @@ impl Control {
     }
 
     /// The slots are waited for as the music is: a slot late by a block comes in late.
-    fn pin_and_seek(&mut self, position: i64, wait: bool, heard: Option<(u64, i64)>) {
+    fn pin_and_seek(&mut self, position: i64, wait: bool, heard: Option<(u64, Option<i64>)>) {
         let mut targets: Vec<(Arc<BlockStream>, i64)> = self
             .aux_streams()
             .into_iter()
@@ -5785,7 +6036,9 @@ impl Control {
             let (live, reading) = match (&slot.state, &slot.out) {
                 (LtcSlotState::Running, Some(out)) => (true, Reading::Own(out.meter.clone())),
                 // Waiting with slot 1 for its device, it shows nothing of the silent clock.
-                (LtcSlotState::SameAsMusic, _) if music_live => (true, Reading::Music),
+                (LtcSlotState::SameAsMusic | LtcSlotState::WithMusicInstead, _) if music_live => {
+                    (true, Reading::Music)
+                }
                 _ => {
                     let channels = slot.last_channels.map_or(wanted.routes.len(), usize::from);
                     (false, Reading::Closed(channels))
@@ -5902,6 +6155,10 @@ impl Control {
         status.ltc_slots = self.ltc_status();
         status.output_delay_ms = self.applied_delay_nanos.div_ceil(1_000_000) as u32;
         status.music_slot = self.music_slot.clone();
+        status.music_slot.stand_in = match (self.output_ref(), &self.chosen) {
+            (Some(music), Some(Some(chosen))) => !same(&music, chosen),
+            _ => false,
+        };
         status.underruns = self.public.streams.underruns();
         status.preparing = self
             .preparing
@@ -6032,7 +6289,7 @@ impl Control {
             // Opened again at once; System default may be another device now.
             let target = match &self.chosen {
                 Some(None) => None,
-                _ => self.output_name(),
+                _ => self.output_ref(),
             };
             if self.runs_on() {
                 // As if lost, and found again at once. Closed first: a device takes one stream.
@@ -6199,7 +6456,7 @@ impl Control {
                     return;
                 }
                 let seek = heard_by_seek.round() as i64;
-                if !self.playing() {
+                if !self.playing() && !self.plays_on_line() {
                     // Play does nothing there, but the outputs still follow: a console reads them.
                     if !self.music_sent && self.loading.is_none() {
                         let heard = heard_after_seek(self.music_sent, heard_in);
@@ -6252,8 +6509,10 @@ impl Control {
                 let off_frames = off / f64::from(spec.sample_rate) * fps(spec.rate);
                 // What `heard` was read with: a render since may have applied the seek unheard.
                 let applied = self.state_commands;
+                // The core never played the line: what is told of it says nothing of the lead.
+                let on_line = self.plays_on_line();
                 let chase = self.chase.as_mut().unwrap();
-                if !chase.learnt {
+                if !chase.learnt && !on_line {
                     // Only a seek of its own says how late what it sends is heard.
                     let Some(probe) = chase.probe else {
                         let lead = chase.lead;
@@ -6310,9 +6569,13 @@ impl Control {
             }
             ChaseState::NoSignal => {
                 self.drop_waiting_play();
-                if self.playing() {
+                if self.playing() || self.plays_on_line() {
                     let seq = self.sent_seq;
+                    let follows = self.open_unheard();
+                    self.turn_unheard(None, Some(false));
                     self.send(Command::Pause { seq });
+                    self.land_pause_on_line();
+                    self.line_took_all(follows);
                 }
             }
             ChaseState::Locking => self.drop_waiting_play(),
@@ -6337,14 +6600,14 @@ impl Control {
             None => return false,
             Some(None) => None,
             // Under the name it is listed as, which a twin's coming or going may have changed.
-            Some(Some(name)) => {
-                let outputs = self.devices.outputs();
+            Some(Some(chosen)) => {
+                let outputs = self.devices.outputs_with_ids();
                 let found = device_watch::matches(
-                    std::slice::from_ref(&name),
-                    &self.names_in_use(),
+                    std::slice::from_ref(&chosen),
+                    &self.devices_in_use(),
                     &outputs,
                 );
-                match found.into_iter().find(|(wanted, _)| *wanted == name) {
+                match found.into_iter().find(|(wanted, _)| same(wanted, &chosen)) {
                     Some((_, device)) => Some(device),
                     None => return false,
                 }
@@ -6356,13 +6619,25 @@ impl Control {
 
     fn chase_play(&mut self, position: i64, now: Instant, lead: f64) {
         self.drop_waiting_play();
+        let follows = self.open_unheard();
         self.chase_seek(position, now, lead);
+        // A play waiting for its music does not run the line yet.
+        let plays = self.loading.is_none();
+        self.turn_unheard_at(
+            Some(position),
+            plays.then_some(true),
+            Some(chase_heard(now, lead)),
+        );
         let seq = self.sent_seq;
-        if self.loading.is_some() {
-            self.waiting_play = Some(seq);
-        } else {
+        if plays {
             self.send(Command::Play { seq });
+            // Its landing drops the probe the seek set.
+            self.land_on_line();
+            self.probe(lead);
+        } else {
+            self.waiting_play = Some(seq);
         }
+        self.line_took_all(follows);
     }
 
     /// `lead`: the one `position` was taken with.
@@ -6372,8 +6647,22 @@ impl Control {
             chase.off_since = None;
             chase.held = None;
         }
-        // Timecode coming in does not wait: a short silence beats falling behind it.
-        self.jump(position, false, None);
+        // Timecode coming in does not wait: a short silence beats falling behind it. Landed by
+        // when it is heard: a render that wakes late would otherwise start it early.
+        let follows = self.open_unheard();
+        // The line too, as the lead may not be its device's latency.
+        let heard = chase_heard(now, lead);
+        let meant = heard.saturating_duration_since(self.epoch).as_nanos() as u64;
+        // A chase's jump has no past to land back on.
+        self.jump(position, false, Some((meant, None)));
+        self.turn_unheard_at(Some(position), None, Some(heard));
+        self.land_on_line();
+        self.line_took_all(follows);
+        self.probe(lead);
+    }
+
+    /// The lead is learnt from what was sent so far, once it is applied.
+    fn probe(&mut self, lead: f64) {
         let applied_at = self.commands_sent + self.backlog.len() as u64;
         if let Some(chase) = &mut self.chase {
             chase.probe = Some(Probe { applied_at, lead });
@@ -6416,7 +6705,7 @@ impl Control {
         self.music_slot.state != MusicSlotState::Running
     }
 
-    fn slot_1_state(&self, name: Option<&str>, problem: Option<&Problem>) -> MusicSlotState {
+    fn slot_1_state(&self, name: Option<&DeviceRef>, problem: Option<&Problem>) -> MusicSlotState {
         match name {
             Some(name) if self.listed(name, problem) => MusicSlotState::Failed,
             Some(_) => MusicSlotState::NotConnected,
@@ -6432,31 +6721,41 @@ impl Control {
         match found.kind {
             Kind::Output
                 if self.slot_1_waits()
-                    && matches!(&self.chosen, Some(Some(name)) if *name == found.wanted) =>
+                    && matches!(&self.chosen, Some(Some(chosen)) if same(chosen, &found.wanted)) =>
             {
                 self.slot_1_found(found)
             }
             Kind::Output => {
                 for index in 0..MAX_LTC_SLOTS {
                     let slot = &self.ltc_slots[index];
-                    let waits = matches!(slot.state, LtcSlotState::Lost | LtcSlotState::Failed);
-                    if waits
-                        && slot
-                            .wanted
-                            .as_ref()
-                            .is_some_and(|w| w.device == found.wanted)
-                    {
-                        self.open_ltc_as(index, Some(&found.device));
+                    let Some(wanted) = slot.wanted.as_ref().map(LtcSlot::device_ref) else {
+                        continue;
+                    };
+                    if !same(&wanted, &found.wanted) {
+                        continue;
+                    }
+                    match slot.state {
+                        LtcSlotState::Lost | LtcSlotState::Failed => {
+                            self.open_ltc_as(index, Some(&found.device))
+                        }
+                        // Slot 1 already plays a stand-in.
+                        LtcSlotState::WithMusicInstead if names_another(&wanted, &found.device) => {
+                            self.ltc_slots[index].turned_down = Some(found.device.clone());
+                        }
+                        LtcSlotState::WithMusicInstead => {
+                            self.open_ltc_as(index, Some(&found.device))
+                        }
+                        _ => {}
                     }
                 }
             }
-            Kind::DefaultOutput if self.slot_1_waits() && self.chosen == Some(None) => {
+            Kind::DefaultOutput if self.slot_1_waits() && matches!(self.chosen, Some(None)) => {
                 self.slot_1_found(found)
             }
             Kind::Input => {
-                if self.lost_input().as_deref() == Some(found.wanted.as_str()) {
+                if self.lost_input().as_deref() == Some(found.wanted.label.as_str()) {
                     if let Some(chase) = &mut self.chase {
-                        chase.source.reopen(&found.device);
+                        chase.source.reopen(&found.device.label);
                     }
                 }
             }
@@ -6490,16 +6789,24 @@ impl Control {
 
     fn update_watch(&mut self) {
         let mut wanted = device_watch::Wanted {
-            outputs_in_use: self.names_in_use(),
+            outputs_in_use: self.devices_in_use(),
             ..device_watch::Wanted::default()
         };
         wanted.outputs = self.waiting_outputs();
         // Not to be found again, nor given to a twin, while it attaches.
-        wanted
-            .outputs_in_use
-            .extend(self.incoming.as_ref().map(|i| i.device.info.name.clone()));
+        wanted.outputs_in_use.extend(
+            self.incoming
+                .as_ref()
+                .map(|i| DeviceRef::of(&i.device.info)),
+        );
+        wanted.outputs_in_use.extend(
+            self.ltc_slots
+                .iter()
+                .filter(|slot| slot.state == LtcSlotState::WithMusicInstead)
+                .filter_map(|slot| slot.turned_down.clone()),
+        );
         wanted.default_output =
-            self.incoming.is_none() && self.slot_1_waits() && self.chosen == Some(None);
+            self.incoming.is_none() && self.slot_1_waits() && matches!(self.chosen, Some(None));
         wanted.inputs.extend(self.lost_input());
         if self.watch_sent.as_ref() == Some(&wanted) {
             return;
@@ -6621,16 +6928,16 @@ impl Control {
             self.reported_heard = Some(self.epoch + heard_at);
         }
         let mut state = self.state(view.as_deref(), applied, position);
-        // Standing on what was sent since, it is told as that would be heard. A play waits
-        // for the core: before its first callback a device stands as if it were gone.
-        let line = self.unheard.filter(|line| {
-            self.stood_on_line(&applied) && (!line.moving || state.status == Status::Playing)
-        });
+        // Standing on what was sent since, it is told as that would be heard. Before the core's
+        // first callback there is no line to tell: open_unheard waits for its Load to apply.
+        let line = self.unheard.filter(|_| self.stood_on_line(&applied));
         if let Some((line, position)) =
             line.and_then(|line| Some((line, self.unheard_at(Instant::now())?)))
         {
             state.position_samples = position;
             if line.moving {
+                state.status = Status::Playing;
+                state.seq = state.seq.max(self.sent_seq);
                 let since = self.epoch.elapsed();
                 state.heard_at_unix_ms =
                     unix_ms_at(since.as_nanos() as f64, since, SystemTime::now());
@@ -6859,6 +7166,24 @@ fn unix_ms_at(nanos: f64, since_epoch: Duration, now: SystemTime) -> Option<f64>
     Some(now_ms - since_epoch.as_secs_f64() * 1000.0 + nanos / 1e6)
 }
 
+/// Not the device `wanted` names, by its id or by the raw id its label carries. A plain label
+/// cannot tell its own device renamed from a stand-in, so that one is taken.
+fn names_another(wanted: &DeviceRef, found: &DeviceRef) -> bool {
+    let raw_of = |device: &DeviceRef| Some(device.id.as_deref()?.split_once(':')?.1.to_string());
+    match (&wanted.id, device_watch::parts(&wanted.label).1) {
+        (Some(_), _) => !same(wanted, found),
+        (None, Some(raw)) => {
+            found.label != wanted.label && raw_of(found).is_some_and(|found| found != raw)
+        }
+        (None, None) => false,
+    }
+}
+
+/// WASAPI's default reroutes its stream to another device: the id would not stay.
+fn ran_on_id(chosen: &Option<Option<DeviceRef>>, id: Option<String>) -> Option<String> {
+    id.filter(|id| !(matches!(chosen, Some(None)) && id.starts_with("wasapi:")))
+}
+
 #[cfg(test)]
 mod slow_reads_tests;
 
@@ -6873,6 +7198,52 @@ mod tests {
     use super::*;
     use crate::slot_follow::{follow, FollowConfig, FollowMode};
     use std::io::Write;
+
+    #[test]
+    fn a_found_device_is_another_by_its_id_or_the_raw_id_of_the_label() {
+        let device = |label: &str, id: Option<&str>| DeviceRef {
+            id: id.map(Into::into),
+            ..label.into()
+        };
+        let by_label = device("USB (id1)", None);
+        assert!(names_another(
+            &by_label,
+            &device("USB (id9)", Some("fake:id9"))
+        ));
+        assert!(
+            !names_another(&by_label, &device("USB", Some("fake:id1"))),
+            "renamed"
+        );
+        assert!(
+            !names_another(&by_label, &device("USB", None)),
+            "no id to tell"
+        );
+        let own_brackets = device("Speakers (Realtek)", None);
+        assert!(!names_another(
+            &own_brackets,
+            &device("Speakers (Realtek)", Some("wasapi:{1}"))
+        ));
+        assert!(!names_another(
+            &device("USB", None),
+            &device("USB", Some("fake:id9"))
+        ));
+        let by_id = device("USB", Some("fake:id1"));
+        assert!(!names_another(
+            &by_id,
+            &device("USB (id1)", Some("fake:id1"))
+        ));
+        assert!(names_another(&by_id, &device("USB", Some("fake:id9"))));
+    }
+
+    #[test]
+    fn the_default_device_keeps_its_id_unless_wasapi_reroutes_it() {
+        let wasapi = || Some("wasapi:{0.0.0.1}".to_string());
+        let alsa = || Some("alsa:hw:CARD=USB,DEV=0".to_string());
+        assert_eq!(ran_on_id(&Some(None), wasapi()), None);
+        assert_eq!(ran_on_id(&Some(None), alsa()), alsa());
+        let chosen = Some(Some(DeviceRef::from("Speakers")));
+        assert_eq!(ran_on_id(&chosen, wasapi()), wasapi());
+    }
 
     #[test]
     fn a_held_chase_waits_for_the_delay_only_when_music_is_heard() {
@@ -7341,13 +7712,13 @@ mod tests {
         lands: u64,
         set: impl FnOnce(&mut Link),
     ) -> (Link, Renderer) {
-        landing_from(delay_nanos, position, position, meant, lands, set)
+        landing_from(delay_nanos, Some(position), position, meant, lands, set)
     }
 
     /// As `landing`, on a line that `came` from there as it began to run on.
     fn landing_from(
         delay_nanos: u64,
-        came: i64,
+        came: Option<i64>,
         position: i64,
         meant: u64,
         lands: u64,
@@ -7424,6 +7795,35 @@ mod tests {
         drop(link);
     }
 
+    /// A chase's seek and play on a core that stands, sent together, landed three blocks late.
+    fn seek_heard_then_play(play_seq: u64) -> i64 {
+        let (mut link, mut renderer) = Link::new(48_000, 2, 0);
+        let track = Some(counted("t", 200_000));
+        push(&mut link, Command::Load { seq: 1, track });
+        wire_and_map(&mut renderer, &link.shared, 0..13);
+        push(
+            &mut link,
+            Command::SeekHeard {
+                seq: 2,
+                position: 50_000,
+                heard_at: block_heard(10),
+                came: Some(50_000),
+            },
+        );
+        push(&mut link, Command::Play { seq: play_seq });
+        landed_at(&link, &mut renderer, 13)
+    }
+
+    #[test]
+    fn a_seek_heard_is_landed_by_the_play_sent_with_it() {
+        assert_eq!(seek_heard_then_play(2), 50_000 + 3 * BLOCK as i64);
+    }
+
+    #[test]
+    fn a_later_play_drops_a_seek_heard() {
+        assert_eq!(seek_heard_then_play(3), 50_000);
+    }
+
     #[test]
     fn a_seek_heard_counts_the_output_delay_in_when_its_block_is_heard() {
         let delay = 20_000_000;
@@ -7457,7 +7857,7 @@ mod tests {
             seq: 1,
             position,
             heard_at,
-            came: position,
+            came: Some(position),
         };
         push(&mut link, seek(position));
         wire_and_map(&mut renderer, &link.shared, 11..12);
@@ -7523,11 +7923,16 @@ mod tests {
             push(link, Command::Loop { loads: 1, span });
         };
         let block = BLOCK as i64;
-        // Landed a block early, just past A: it came on from before A, or round from B.
-        for (came, from) in [(a - 3_000, a - block + 100), (b - 300, b - block + 100)] {
+        // Landed a block early, just past A: it came on from before A, round from B, or a
+        // line with no past began there.
+        for (came, from) in [
+            (Some(a - 3_000), a - block + 100),
+            (Some(b - 300), b - block + 100),
+            (None, a - block + 100),
+        ] {
             let (link, mut renderer) = landing_from(0, came, a + 100, block_heard(12), 11, looped);
             let seen = wire_and_map(&mut renderer, &link.shared, 11..71);
-            assert_eq!(seen[0].1, Some(from), "came from {came}");
+            assert_eq!(seen[0].1, Some(from), "came from {came:?}");
             assert_on_the_wire(&seen);
         }
     }
@@ -7554,10 +7959,35 @@ mod tests {
         renderer.render(&mut [0.0; 2 * BLOCK], block_heard(11));
         let snapshot = renderer.core.snapshot();
         assert_eq!((snapshot.status, snapshot.advances), (Status::Playing, 1));
+        // Heard a block late from 100 short of the end: as far into the next track, then a block.
         assert_eq!(
-            snapshot.position, BLOCK as i64,
-            "the last track was heard on"
+            snapshot.position,
+            near + 2 * BLOCK as i64 - 200_000,
+            "the next track was heard on by as much"
         );
+    }
+
+    #[test]
+    fn a_seek_heard_past_the_end_is_told_on_the_next_track() {
+        let next = |link: &mut Link| {
+            let track = Some(counted("u", 200_000));
+            let end = EndAction::PlayNext;
+            push(link, Command::Next { track, end });
+        };
+        let (mut link, mut renderer) = landing(0, 200_000 - 100, block_heard(10), 11, next);
+        while link.changes.try_pop().is_some() {}
+        renderer.render(&mut [0.0; 2 * BLOCK], block_heard(11));
+        let mut told = None;
+        while let Some(change) = link.changes.try_pop() {
+            told = Some(change.loads);
+        }
+        assert_eq!(told, Some(2), "the switch was not queued as a change");
+        assert_eq!(
+            link.shared.read().loads,
+            2,
+            "the control side reads the first track"
+        );
+        assert_eq!(link.shared.map.read().loads, 2, "heard on the first track");
     }
 
     #[test]

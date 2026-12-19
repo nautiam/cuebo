@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{sleep, JoinHandle};
 use std::time::{Duration, Instant};
 
-use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
+use cuebo_engine::outputs::{DeviceRef, Devices, Health, Opened, Renderer};
 use cuebo_engine::StreamConfig;
 use cuebo_engine::{
     ArtnetConfig, ArtnetTarget, ChannelSource, DeviceInfo, EndAction, Engine, EngineStatus, Levels,
@@ -271,6 +271,7 @@ impl Fake {
         });
         Ok(Opened {
             info: OpenDevice {
+                id: None,
                 name: name.into(),
                 channels: CHANNELS as u16,
                 sample_rate: rate,
@@ -288,6 +289,7 @@ impl Devices for Fake {
             .iter()
             .filter(|name| self.plugs[*name].plugged.load(Ordering::SeqCst))
             .map(|name| DeviceInfo {
+                id: None,
                 name: name.clone(),
                 channels: CHANNELS as u16,
                 is_default: *name == *self.default.lock().unwrap(),
@@ -297,10 +299,11 @@ impl Devices for Fake {
 
     fn open(
         &self,
-        name: Option<&str>,
+        name: Option<&DeviceRef>,
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem> {
+        let name = name.map(|device| device.label.as_str());
         let default = self.default.lock().unwrap().clone();
         let name = name.unwrap_or(&default);
         let rate = self.plugs.get(name).map_or(MUSIC_RATE, |plug| plug.rate);
@@ -322,10 +325,11 @@ impl Devices for Fake {
 
     fn open_ltc(
         &self,
-        name: &str,
+        name: &DeviceRef,
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> LtcRenderer,
     ) -> Result<Opened, Problem> {
+        let name = name.label.as_str();
         let rate = self.plugs.get(name).map_or(LTC_RATE, |plug| plug.rate);
         let mut renderer = make(rate, CHANNELS);
         self.start(
@@ -371,6 +375,7 @@ fn spec() -> TrackSpec {
 fn slot(device: &str) -> Option<LtcSlot> {
     Some(LtcSlot {
         device: device.into(),
+        device_id: None,
         routes: vec![ChannelSource::Mute, ChannelSource::Ltc],
         delay_ms: 0,
         music: false,
@@ -885,6 +890,7 @@ fn ramp() -> Loader {
 fn music_slot(device: &str) -> LtcSlot {
     LtcSlot {
         device: device.into(),
+        device_id: None,
         routes: vec![ChannelSource::Left, ChannelSource::Ltc],
         delay_ms: 0,
         music: true,

@@ -360,11 +360,12 @@ fn follow(window: &Window, event: &WindowEvent) {
     saved.height = size.height;
 }
 
-/// Writes the window's place into the settings file, under the lock `settings_save` takes.
+/// Writes the window's place into the settings file, under the lock of every save.
 pub fn save_place(app: &AppHandle) {
     let Ok(dir) = config_dir(app) else {
         return;
     };
+    let _saving = settings::saving();
     let place = app.state::<VideoPlace>();
     let saved = place.lock();
     if let Err(error) = settings::save_video_window(&dir, &saved) {

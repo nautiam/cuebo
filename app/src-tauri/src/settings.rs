@@ -3,6 +3,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::net::Ipv4Addr;
 use std::path::Path;
+use std::sync::{Mutex, MutexGuard};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -281,6 +282,9 @@ pub const DEFAULT_CACHE_CAP_GB: f64 = 20.0;
 pub struct AudioOutput {
     /// None is the operating system's default output.
     pub device: Option<String>,
+    /// The backend's id of `device`, with its host; the label stays for an older Cuebo.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "any_text")]
+    pub device_id: Option<String>,
     /// By device name; a device not listed gets the default routing.
     pub routes: BTreeMap<String, Vec<ChannelSource>>,
     pub volume_db: f64,
@@ -295,6 +299,7 @@ impl Default for AudioOutput {
     fn default() -> Self {
         Self {
             device: None,
+            device_id: None,
             routes: BTreeMap::new(),
             volume_db: 0.0,
             ltc_slots: vec![LtcSlotSetting::default(); LTC_SLOT_COUNT],
@@ -308,9 +313,17 @@ impl Default for AudioOutput {
 pub struct LtcSlotSetting {
     pub enabled: bool,
     pub device: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device_id: Option<String>,
     pub delay_ms: i32,
     /// Off in a file from before it: a device routed for music must not start playing it.
     pub music: bool,
+}
+
+/// Not a string is none, rather than the whole section lost.
+fn any_text<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value.as_str().map(str::to_string))
 }
 
 /// Never fails, as the window's own reading: a bad field costs only that field of that slot.
@@ -335,6 +348,10 @@ fn ltc_slots<'de, D: serde::Deserializer<'de>>(
                     .get("device")
                     .and_then(serde_json::Value::as_str)
                     .filter(|name| !name.trim().is_empty())
+                    .map(str::to_string),
+                device_id: slot
+                    .get("deviceId")
+                    .and_then(serde_json::Value::as_str)
                     .map(str::to_string),
                 delay_ms,
                 music: slot.get("music") == Some(&serde_json::Value::Bool(true)),
@@ -803,6 +820,26 @@ pub fn check_osc(
     }
 }
 
+/// Kept only with its device, and in the form the engine stores.
+fn stored_device_id(id: &mut Option<String>, device: Option<&String>) {
+    if device.is_none()
+        || id.as_deref().is_some_and(|text| {
+            text.chars().count() > MAX_NAME_CHARS
+                || cuebo_engine::device_watch::stored_id(text).as_deref() != Some(text)
+        })
+    {
+        *id = None;
+    }
+}
+
+/// By id when both have one: twins can be saved under one label.
+fn same_device(a: &LtcSlotSetting, b: &LtcSlotSetting) -> bool {
+    match (&a.device_id, &b.device_id) {
+        (Some(a), Some(b)) => a == b,
+        _ => a.device == b.device,
+    }
+}
+
 fn short_name(name: &mut Option<String>) {
     if name
         .as_deref()
@@ -909,6 +946,7 @@ impl Settings {
             audio.cache_cap_gb = DEFAULT_CACHE_CAP_GB;
         }
         short_name(&mut audio.device);
+        stored_device_id(&mut audio.device_id, audio.device.as_ref());
         if audio.routes.len() > MAX_ROUTED_DEVICES {
             audio.routes.clear();
         }
@@ -920,6 +958,7 @@ impl Settings {
             .resize_with(LTC_SLOT_COUNT, LtcSlotSetting::default);
         for slot in &mut audio.ltc_slots {
             short_name(&mut slot.device);
+            stored_device_id(&mut slot.device_id, slot.device.as_ref());
             if !(-MAX_LTC_DELAY_MS..=MAX_LTC_DELAY_MS).contains(&slot.delay_ms) {
                 slot.delay_ms = 0;
             }
@@ -933,7 +972,7 @@ impl Settings {
                 && slot.device.is_some()
                 && earlier
                     .iter()
-                    .any(|one| one.enabled && one.device == slot.device)
+                    .any(|one| one.enabled && same_device(one, slot))
             {
                 slot.enabled = false;
             }
@@ -1111,6 +1150,15 @@ pub fn save(dir: &Path, settings: &Settings) -> io::Result<()> {
 
 /// Puts the video window's place into the file and leaves every other part as it is. A file that
 /// cannot be read is not written: closing the window must not replace the user's settings.
+pub static SAVING: Mutex<()> = Mutex::new(());
+
+/// Taken by every writer of the settings file, before any other lock.
+pub fn saving() -> MutexGuard<'static, ()> {
+    SAVING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 pub fn save_video_window(dir: &Path, window: &VideoWindow) -> io::Result<()> {
     let bytes = match fs::read(dir.join(FILE)) {
         Ok(bytes) => bytes,
@@ -1135,6 +1183,59 @@ pub fn save_video_window(dir: &Path, window: &VideoWindow) -> io::Result<()> {
     }
     video["window"] = serde_json::to_value(window)?;
     write_file(dir, serde_json::to_string_pretty(&map)?)
+}
+
+/// Puts the ids learnt for `audio`'s devices into the file, beside devices still saved under
+/// the same labels, and leaves every other part as it is.
+pub fn save_ids(dir: &Path, audio: &AudioOutput) -> io::Result<()> {
+    let bytes = match fs::read(dir.join(FILE)) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    let Ok(serde_json::Value::Object(mut map)) = serde_json::from_slice(&bytes) else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "the settings file is not a JSON object",
+        ));
+    };
+    let Some(output) = map
+        .get_mut("audioOutput")
+        .and_then(serde_json::Value::as_object_mut)
+    else {
+        return Ok(());
+    };
+    let mut changed = put_id(output, &audio.device, &audio.device_id);
+    if let Some(slots) = output
+        .get_mut("ltcSlots")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        for (saved, slot) in slots.iter_mut().zip(&audio.ltc_slots) {
+            if let Some(saved) = saved.as_object_mut() {
+                changed |= put_id(saved, &slot.device, &slot.device_id);
+            }
+        }
+    }
+    if changed {
+        write_file(dir, serde_json::to_string_pretty(&map)?)?;
+    }
+    Ok(())
+}
+
+fn put_id(
+    saved: &mut serde_json::Map<String, serde_json::Value>,
+    device: &Option<String>,
+    id: &Option<String>,
+) -> bool {
+    let (Some(device), Some(id)) = (device, id) else {
+        return false;
+    };
+    let bare = saved.get("deviceId").is_none_or(serde_json::Value::is_null);
+    let same = saved.get("device").and_then(serde_json::Value::as_str) == Some(device);
+    if bare && same {
+        saved.insert("deviceId".into(), id.clone().into());
+    }
+    bare && same
 }
 
 fn write_file(dir: &Path, mut text: String) -> io::Result<()> {
@@ -1663,6 +1764,7 @@ mod tests {
         Settings {
             audio_output: AudioOutput {
                 device: Some("Scarlett 4i4".into()),
+                device_id: None,
                 routes: BTreeMap::from([(
                     "Scarlett 4i4".to_string(),
                     vec![
@@ -1834,6 +1936,7 @@ mod tests {
         LtcSlotSetting {
             enabled,
             device: device.map(str::to_string),
+            device_id: None,
             delay_ms,
             music: false,
         }
@@ -1989,6 +2092,132 @@ mod tests {
             settings.repaired().audio_output.ltc_slots,
             vec![slot(true, Some("A"), 5), slot(false, Some("A"), 9)]
         );
+    }
+
+    fn with_id(slot: LtcSlotSetting, id: &str) -> LtcSlotSetting {
+        LtcSlotSetting {
+            device_id: Some(id.into()),
+            ..slot
+        }
+    }
+
+    #[test]
+    fn a_device_id_is_read_with_its_host_and_dropped_otherwise() {
+        let id = "alsa:hw:CARD=USB,DEV=0";
+        let read = |device_id: serde_json::Value| {
+            let text = serde_json::json!({ "audioOutput": {
+                "device": "USB",
+                "deviceId": device_id,
+                "ltcSlots": [{ "enabled": true, "device": "Desk", "deviceId": device_id }],
+            } });
+            let (settings, _dir) = load_text(&text.to_string());
+            let audio = settings.audio_output;
+            (audio.device_id, audio.ltc_slots[0].device_id.clone())
+        };
+        assert_eq!(
+            read(serde_json::json!(id)),
+            (Some(id.into()), Some(id.into()))
+        );
+        let long = format!("wasapi:{}", "x".repeat(MAX_NAME_CHARS));
+        for bad in [
+            serde_json::json!(null),
+            serde_json::json!(""),
+            serde_json::json!(" "),
+            serde_json::json!(5),
+            serde_json::json!("id1"),
+            serde_json::json!("alsa:hw:0,0"),
+            serde_json::json!("alsa:hw:CARD=1,DEV=0"),
+            serde_json::json!(long),
+        ] {
+            assert_eq!(read(bad.clone()), (None, None), "{bad}");
+        }
+        let (old, _dir) = load_text(r#"{ "audioOutput": { "device": "USB" } }"#);
+        assert_eq!(old.audio_output.device_id, None);
+    }
+
+    #[test]
+    fn a_device_id_without_its_device_is_dropped() {
+        let mut settings = Settings::default();
+        settings.audio_output.device_id = Some("fake:id1".into());
+        settings.audio_output.ltc_slots[0] = with_id(slot(true, None, 0), "fake:id1");
+        let audio = settings.repaired().audio_output;
+        assert_eq!(audio.device_id, None);
+        assert_eq!(audio.ltc_slots[0].device_id, None);
+    }
+
+    #[test]
+    fn two_slots_clash_by_id_when_both_have_one() {
+        let mut settings = Settings::default();
+        settings.audio_output.ltc_slots = vec![
+            with_id(slot(true, Some("USB (id1)"), 0), "fake:id1"),
+            with_id(slot(true, Some("USB"), 0), "fake:id1"),
+        ];
+        assert!(
+            !settings.clone().repaired().audio_output.ltc_slots[1].enabled,
+            "one device under two labels"
+        );
+        settings.audio_output.ltc_slots = vec![
+            with_id(slot(true, Some("USB"), 0), "fake:id1"),
+            with_id(slot(true, Some("USB"), 0), "fake:id2"),
+        ];
+        assert!(
+            settings.clone().repaired().audio_output.ltc_slots[1].enabled,
+            "twins saved under one label"
+        );
+        settings.audio_output.ltc_slots = vec![
+            with_id(slot(true, Some("USB"), 0), "fake:id1"),
+            slot(true, Some("USB"), 0),
+        ];
+        assert!(
+            !settings.repaired().audio_output.ltc_slots[1].enabled,
+            "by label when one has no id"
+        );
+    }
+
+    #[test]
+    fn learnt_ids_go_into_the_file_as_it_is_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = serde_json::json!({
+            "language": "vi",
+            "audioOutput": {
+                "device": "USB (id1)",
+                "volumeDb": -6,
+                "ltcSlots": [
+                    { "enabled": true, "device": "Desk (id2)" },
+                    { "enabled": true, "device": "Moved since" },
+                ],
+            },
+        });
+        fs::write(dir.path().join(FILE), file.to_string()).unwrap();
+        let mut learnt = AudioOutput {
+            device: Some("USB (id1)".into()),
+            device_id: Some("fake:id1".into()),
+            ..AudioOutput::default()
+        };
+        learnt.ltc_slots = vec![
+            with_id(slot(true, Some("Desk (id2)"), 0), "fake:id2"),
+            with_id(slot(true, Some("Spare (id3)"), 0), "fake:id3"),
+        ];
+        save_ids(dir.path(), &learnt).unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_slice(&fs::read(dir.path().join(FILE)).unwrap()).unwrap();
+        let mut expected = file.clone();
+        expected["audioOutput"]["deviceId"] = "fake:id1".into();
+        expected["audioOutput"]["ltcSlots"][0]["deviceId"] = "fake:id2".into();
+        assert_eq!(saved, expected);
+    }
+
+    #[test]
+    fn learnt_ids_leave_a_file_that_is_not_settings_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(FILE), "[1]").unwrap();
+        let learnt = AudioOutput {
+            device: Some("USB (id1)".into()),
+            device_id: Some("fake:id1".into()),
+            ..AudioOutput::default()
+        };
+        assert!(save_ids(dir.path(), &learnt).is_err());
+        assert_eq!(fs::read_to_string(dir.path().join(FILE)).unwrap(), "[1]");
     }
 
     #[test]

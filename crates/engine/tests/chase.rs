@@ -1,6 +1,6 @@
 //! Following timecode coming in, on the silent clock: real threads, real time, a fake sender.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::io::Write;
 use std::net::Ipv4Addr;
 use std::panic::AssertUnwindSafe;
@@ -12,7 +12,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cuebo_engine::chase::TimecodeSource;
 use cuebo_engine::chase::{ChaseConfig, ChaseState, InputProblem, SampleKind, TimecodeSample};
-use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
+use cuebo_engine::outputs::{DeviceRef, Devices, Health, Opened, Renderer};
 use cuebo_engine::{
     ArtnetConfig, ArtnetTarget, ChaseMode, DeviceInfo, Driver, EndAction, Engine, EngineEvent,
     InProblem, Loader, LoopRange, Media, MediaError, MediaInfo, OpenDevice, PacketSink, Problem,
@@ -161,6 +161,9 @@ struct Late {
     refused: AtomicBool,
     /// How late its thread woke at worst, in ns: a real device's callback is never late.
     worst_late_ns: Arc<AtomicU64>,
+    /// Milliseconds between its wakes, each rendering all that is due, as a device that fills a
+    /// long buffer at once or the silent clock woken late; 0 is 2 ms.
+    bursts: Arc<AtomicU64>,
 }
 
 struct Running {
@@ -182,6 +185,7 @@ const LATE_BLOCK: usize = 480;
 impl Devices for Late {
     fn list(&self) -> Vec<DeviceInfo> {
         vec![DeviceInfo {
+            id: None,
             name: "late".into(),
             channels: 2,
             is_default: true,
@@ -190,7 +194,7 @@ impl Devices for Late {
 
     fn open(
         &self,
-        _: Option<&str>,
+        _: Option<&DeviceRef>,
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem> {
@@ -206,6 +210,7 @@ impl Devices for Late {
         let (latency, says) = (self.latency.clone(), self.says.clone());
         let stalled = self.stalled.clone();
         let worst_late = self.worst_late_ns.clone();
+        let bursts = self.bursts.clone();
         let thread = std::thread::spawn(move || {
             let began = Instant::now();
             let mut clock = 0u64;
@@ -233,7 +238,8 @@ impl Devices for Late {
                     recorded.lock().unwrap().extend(out.iter().step_by(2));
                     clock += LATE_BLOCK as u64;
                 }
-                let (asleep, wait) = (Instant::now(), Duration::from_millis(2));
+                let wait = Duration::from_millis(bursts.load(Ordering::SeqCst).max(2));
+                let asleep = Instant::now();
                 sleep(wait);
                 let late = asleep.elapsed().saturating_sub(wait).as_nanos() as u64;
                 worst_late.fetch_max(late, Ordering::SeqCst);
@@ -241,6 +247,7 @@ impl Devices for Late {
         });
         Ok(Opened {
             info: OpenDevice {
+                id: None,
                 name: "late".into(),
                 channels: 2,
                 sample_rate: SR,
@@ -257,53 +264,14 @@ impl Devices for Late {
 thread_local! {
     /// The devices a test on this thread made, to tell whether they kept time.
     static LATE_DEVICES: RefCell<Vec<Arc<AtomicU64>>> = const { RefCell::new(Vec::new()) };
-    /// How late the silent clock woke at worst, in a test that plays on it.
-    static SILENT_LATE_SEEN: Cell<Duration> = const { Cell::new(Duration::ZERO) };
 }
 
 /// A device that woke this late renders after its stamps say: the chase then follows it.
 const DEVICE_LATE: Duration = Duration::from_millis(5);
 
-/// The silent clock woke this late: a play it took then is heard as much early, and past 20 ms
-/// (`LEARNT_RESEEK_FRAMES`) the chase seeks again. Half of that, for the jitter of the rest.
-const SILENT_LATE: Duration = Duration::from_millis(10);
-
-/// The same once the chase has learnt its lead: only past `RESYNC_FRAMES` (80 ms) does it seek.
-const SILENT_LATE_LEARNT: Duration = Duration::from_millis(40);
-
-/// Tells `on_time` how late the silent clock of an engine woke, also when the test fails.
-struct SilentLate<'a> {
-    engine: &'a Engine,
-    learnt: Cell<Option<Duration>>,
-}
-
-impl<'a> SilentLate<'a> {
-    fn new(engine: &'a Engine) -> SilentLate<'a> {
-        SilentLate {
-            engine,
-            learnt: Cell::new(None),
-        }
-    }
-
-    /// The chase has learnt its lead from its play by now: later wakes are held to less.
-    fn learnt(&self) {
-        self.learnt.set(Some(self.engine.silent_clock_worst_late()));
-    }
-}
-
-impl Drop for SilentLate<'_> {
-    fn drop(&mut self) {
-        let worst = self.engine.silent_clock_worst_late();
-        let before = self.learnt.get().unwrap_or(worst);
-        let moved = before >= SILENT_LATE || worst >= SILENT_LATE_LEARNT;
-        SILENT_LATE_SEEN.set(if moved { worst } else { Duration::ZERO });
-    }
-}
-
 fn on_time(test: impl Fn()) {
     for run in 1..=3 {
         LATE_DEVICES.with(|devices| devices.borrow_mut().clear());
-        SILENT_LATE_SEEN.set(Duration::ZERO);
         let result = std::panic::catch_unwind(AssertUnwindSafe(&test));
         let late = LATE_DEVICES.with(|devices| {
             let worst = devices
@@ -313,22 +281,17 @@ fn on_time(test: impl Fn()) {
                 .max();
             Duration::from_nanos(worst.unwrap_or(0))
         });
-        let silent = SILENT_LATE_SEEN.get();
         match result {
             Ok(()) => return,
-            Err(panic) if late < DEVICE_LATE && silent < SILENT_LATE => {
-                std::panic::resume_unwind(panic)
-            }
-            Err(_) => {
-                eprintln!("run {run}: the device was {late:?} late, the silent clock {silent:?}")
-            }
+            Err(panic) if late < DEVICE_LATE => std::panic::resume_unwind(panic),
+            Err(_) => eprintln!("run {run}: the device was {late:?} late"),
         }
     }
     // Past libtest's capture, which shows only what failing tests print.
     let test = std::thread::current().name().unwrap_or("?").to_string();
     let _ = writeln!(
         std::io::stderr(),
-        "{test} not checked: a clock was late in every run"
+        "{test} not checked: the device was late in every run"
     );
 }
 
@@ -360,6 +323,7 @@ fn start_late_with(
         stalled: Arc::default(),
         refused: AtomicBool::new(refused),
         worst_late_ns: Arc::default(),
+        bursts: Arc::default(),
     });
     LATE_DEVICES.with(|devices| devices.borrow_mut().push(late.worst_late_ns.clone()));
     let devices: Arc<dyn Devices> = late.clone();
@@ -628,7 +592,6 @@ fn a_chase_whose_device_will_not_open_plays_on_the_silent_clock_without_waiting(
     on_time(|| {
         let latency = Duration::from_millis(40);
         let (engine, _events, _late) = start_late_with(latency, latency, silence(), true);
-        let _silent_late = SilentLate::new(&engine);
         wait_until("the silent clock", 2.0, || engine.status().device.is_none());
         let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
         chase(&engine, &sender, ChaseMode::Chase);
@@ -703,6 +666,7 @@ fn a_chase_with_no_device_chosen_plays_once_on_the_silent_clock() {
             stalled: Arc::default(),
             refused: AtomicBool::new(false),
             worst_late_ns: Arc::default(),
+            bursts: Arc::default(),
         });
         let devices: Arc<dyn Devices> = late.clone();
         let engine = Engine::start_with_devices(
@@ -711,7 +675,6 @@ fn a_chase_with_no_device_chosen_plays_once_on_the_silent_clock() {
             StreamConfig::in_memory_only(),
             move |event| sink.lock().unwrap().push((Instant::now(), event)),
         );
-        let silent_late = SilentLate::new(&engine);
         engine.load(1, Some(track("a", START)));
         let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
         let asked = Instant::now();
@@ -723,9 +686,7 @@ fn a_chase_with_no_device_chosen_plays_once_on_the_silent_clock() {
             "played after {took:?}"
         );
         // Learnt from the play within a few control ticks; the seek then comes at once.
-        sleep(Duration::from_millis(500));
-        silent_late.learnt();
-        sleep(Duration::from_millis(1_500));
+        sleep(Duration::from_secs(2));
         assert!(engine.status().device.is_none());
         assert!(
             late.streams.lock().unwrap().is_empty(),
@@ -1948,5 +1909,37 @@ fn a_chase_held_at_the_end_plays_again_on_the_timecode_once_it_comes_back_into_t
         assert_eq!(state.track_id.as_deref(), Some("a"));
         let lag = lag(&engine, &sender);
         assert!(lag.abs() < 0.5, "{lag} frames off");
+    });
+}
+
+/// Every locate on a device that renders in bursts: each command lands in the first block of
+/// the next burst, heard up to a burst earlier than the chase sent it for.
+#[test]
+fn a_chase_on_a_device_that_renders_in_bursts_lands_each_locate_on_the_timecode() {
+    on_time(|| {
+        let latency = Duration::from_millis(100);
+        let (engine, events, late) = start_late(latency, silence());
+        late.bursts.store(80, Ordering::SeqCst);
+        let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+        chase(&engine, &sender, ChaseMode::Chase);
+        wait_until("playing", 5.0, || engine.state().status == Status::Playing);
+        let played = Instant::now();
+        sleep(Duration::from_secs(2));
+        // The first play lands as each locate does: no seek after it to learn the lead.
+        let learning = seek_jumps(&events, played, 0.02);
+        assert!(learning.is_empty(), "seeked after the play: {learning:?}");
+        let mut lags = Vec::new();
+        for k in 0..8 {
+            sender.jump(START + 300 + 75 * k);
+            sleep(Duration::from_millis(1_000));
+            lags.push(lag(&engine, &sender));
+        }
+        let from = Instant::now();
+        sleep(Duration::from_millis(200));
+        assert_eq!(seeks(&events, from), 0, "seeking on");
+        assert!(
+            lags.iter().all(|lag| lag.abs() < 0.5),
+            "frames off after each locate: {lags:.2?}"
+        );
     });
 }

@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{sleep, JoinHandle};
 use std::time::{Duration, Instant};
 
-use cuebo_engine::outputs::{Devices, Health, Meter, Opened, Renderer};
+use cuebo_engine::outputs::{DeviceRef, Devices, Health, Meter, Opened, Renderer};
 use cuebo_engine::StreamConfig;
 use cuebo_engine::{
     ltc_out, Anchor, ChannelSource, Command, Core, DeviceInfo, Engine, LoadedTrack, Loader,
@@ -270,6 +270,7 @@ impl Fake {
         });
         Opened {
             info: OpenDevice {
+                id: None,
                 name: name.into(),
                 channels: channels as u16,
                 sample_rate: RATE,
@@ -290,6 +291,7 @@ impl Devices for Fake {
             .unwrap()
             .iter()
             .map(|(name, channels)| DeviceInfo {
+                id: None,
                 name: name.to_string(),
                 channels: *channels as u16,
                 is_default: false,
@@ -299,10 +301,11 @@ impl Devices for Fake {
 
     fn open(
         &self,
-        name: Option<&str>,
+        name: Option<&DeviceRef>,
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem> {
+        let name = name.map(|device| device.label.as_str());
         let name = name.ok_or(Problem::NoDevice)?;
         let channels = self.channels(name)?;
         let mut renderer = make(RATE, channels);
@@ -316,10 +319,11 @@ impl Devices for Fake {
 
     fn open_ltc(
         &self,
-        name: &str,
+        name: &DeviceRef,
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> LtcRenderer,
     ) -> Result<Opened, Problem> {
+        let name = name.label.as_str();
         let channels = self.channels(name)?;
         let mut renderer = make(RATE, channels);
         Ok(self.start(
@@ -390,6 +394,7 @@ fn ltc_slot(device: &str, channels: usize) -> Option<LtcSlot> {
     routes[1] = ChannelSource::Ltc;
     Some(LtcSlot {
         device: device.into(),
+        device_id: None,
         routes,
         delay_ms: 0,
         music: false,

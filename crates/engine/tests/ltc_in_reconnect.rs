@@ -7,7 +7,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use cuebo_engine::chase::{ChaseConfig, InputProblem, TimecodeSample, TimecodeSource};
-use cuebo_engine::outputs::{Devices, Opened, Renderer};
+use cuebo_engine::outputs::{DeviceRef, Devices, Opened, Renderer};
 use cuebo_engine::{
     ChaseMode, DeviceInfo, Engine, InProblem, Loader, MediaError, Problem, StreamConfig,
 };
@@ -35,7 +35,7 @@ impl Devices for Inputs {
 
     fn open(
         &self,
-        _: Option<&str>,
+        _: Option<&DeviceRef>,
         _: Instant,
         _: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem> {
