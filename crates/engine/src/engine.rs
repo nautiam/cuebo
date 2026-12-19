@@ -2894,6 +2894,8 @@ impl Control {
             }
             Message::Seek(seq, position, _) => {
                 self.sent_seq = seq;
+                // Asked for: a nudge back is shown, not held on the line told before it.
+                self.attach_floor = None;
                 let follows = self.open_unheard();
                 self.turn_unheard(Some(position), None);
                 self.seek_to(position);
