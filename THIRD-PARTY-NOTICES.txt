@@ -18,7 +18,7 @@ Licences:
   0BSD OR Apache-2.0 OR MIT: 1
   Apache-2.0: 4
   Apache-2.0 AND MIT: 1
-  Apache-2.0 OR BSD-2-Clause OR MIT: 1
+  Apache-2.0 OR BSD-2-Clause OR MIT: 2
   Apache-2.0 OR BSL-1.0: 1
   Apache-2.0 OR CC0-1.0 OR MIT-0: 1
   Apache-2.0 OR MIT: 156
@@ -1726,10 +1726,11 @@ Licence: Apache-2.0 OR BSD-2-Clause OR MIT
 ==============================================================================
 
 Packages:
+  mach2 0.4.3 (Rust crate)
   mach2 0.6.0 (Rust crate)
 
 ------------------------------------------------------------------------------
-Used by: mach2 0.6.0
+Used by: mach2 0.4.3, mach2 0.6.0
 ------------------------------------------------------------------------------
 
 Apache License
@@ -1910,7 +1911,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 END OF TERMS AND CONDITIONS
 
 ------------------------------------------------------------------------------
-Used by: mach2 0.6.0
+Used by: mach2 0.4.3, mach2 0.6.0
 ------------------------------------------------------------------------------
 
 Copyright (c) 2019 Nick Fitzgerald, 2021 Yuki Okushi
@@ -1938,7 +1939,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------------
-Used by: mach2 0.6.0
+Used by: mach2 0.4.3, mach2 0.6.0
 ------------------------------------------------------------------------------
 
 Copyright (c) 2019 Nick Fitzgerald, 2021 Yuki Okushi
