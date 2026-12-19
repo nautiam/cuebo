@@ -4,18 +4,19 @@ import { MemoryBackend } from "../backend/memory";
 import {
   type AudioDevice,
   type AudioPort,
+  type ChannelSource,
   DEFAULT_SETTINGS,
   type EngineLevels,
   type EngineStatus,
   type Settings,
 } from "../backend/port";
-import { useSettings } from "../settings/store";
+import { updateSection, useSettings } from "../settings/store";
 import { openApp, sampleProject, startApp } from "../test/app";
 import { shellLevels } from "../test/shell";
 import { createEngineTransport } from "../transport/engine";
 import { useEngineStatus } from "../transport/engineStatus";
 import { setVolumeFromOsc } from "../transport/volume";
-import { defaultRouting, routingFor } from "./AudioSettings";
+import { defaultRouting, goneWithLtc, routingFor } from "./AudioSettings";
 
 const SCARLETT = { name: "Scarlett 4i4", channels: 4, sampleRate: 48000 };
 const RUNNING: EngineStatus = {
@@ -269,6 +270,64 @@ test("a lost device is told as on the transport bar: silent while playing, press
   ).toBeTruthy();
   act(() => transport.pause());
   expect(dialog.getByText(stopped)).toBeTruthy();
+});
+
+test("a lost device that carried LTC says so in Audio settings as on the bar", async () => {
+  const backend = new EngineBackend();
+  const doc = sampleProject(["/music/song.wav"]);
+  const app = await openApp(
+    doc,
+    backend,
+    createEngineTransport(backend.audio, () => 0),
+  );
+  const { transport } = app.services;
+  await waitFor(() => expect(transport.getState().trackId).toBe(doc.tracks[0]?.id));
+  await act(() =>
+    updateSection("audioOutput", { device: "Old DAC", routes: { "Old DAC": ["left", "ltc"] } }),
+  );
+  act(() =>
+    useEngineStatus.setState({
+      status: {
+        ...RUNNING,
+        device: null,
+        problem: { code: "deviceLost", message: "the device went away" },
+      },
+    }),
+  );
+  await app.user.keyboard("{Control>},{/Control}");
+  const dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
+  await app.user.click(dialog.getByRole("tab", { name: "Audio Output" }));
+  expect(
+    dialog.getByText(
+      "Audio device disconnected, and the LTC on it stopped: press Play once it is back",
+    ),
+  ).toBeTruthy();
+  act(() => transport.play());
+  expect(
+    dialog.getByText(
+      "Audio device disconnected: music and the LTC on it are silent, the playhead and other timecode run on",
+    ),
+  ).toBeTruthy();
+});
+
+test("LTC on slot 1's device is read under the name it was chosen by, as wide as it was", () => {
+  const output = {
+    ...DEFAULT_SETTINGS.audioOutput,
+    routes: { "USB Audio (id1)": ["left", "right", "mute", "ltc"] as ChannelSource[] },
+  };
+  const open = { name: "USB Audio", channels: 4, sampleRate: 48000 };
+  const waiting = (lastChannels: number | null): EngineStatus => ({
+    ...RUNNING,
+    device: null,
+    musicSlot: { state: "notConnected", wanted: "USB Audio (id1)", lastChannels },
+  });
+  // Back under another label, its routing is still the one saved for the name chosen.
+  const back = { ...waiting(4), device: open };
+  expect(goneWithLtc(back, output)).toBe(true);
+  expect(goneWithLtc({ ...back, musicSlot: undefined }, output)).toBe(false);
+  expect(goneWithLtc(waiting(2), output)).toBe(false);
+  // Never opened: every channel saved may play.
+  expect(goneWithLtc(waiting(null), output)).toBe(true);
 });
 
 test("slot 1 says what Cuebo waits for while its device is away, and the saved name stays", async () => {

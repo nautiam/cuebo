@@ -8,6 +8,7 @@ import {
   type CacheCleared,
   type ChannelSource,
   DEFAULT_LTC_SLOT,
+  type EngineStatus,
   errorText,
   LTC_SLOT_COUNT,
   type LtcSlotSetting,
@@ -91,13 +92,30 @@ const LTC_SOURCES: ChannelSource[] = ["mute", "ltc"];
 export const carriesMusic = (source: ChannelSource) =>
   source === "left" || source === "right" || source === "mono";
 
+// A slot on slot 1's device plays nothing of its own: routes are kept by device name, so LTC
+// there is LTC in slot 1's own table.
+export function goneWithLtc(
+  status: EngineStatus | null,
+  output: Settings["audioOutput"],
+  lastOpen: string | null = null,
+): boolean {
+  const slot = status?.musicSlot;
+  const name = status?.device
+    ? musicRouteName(status.device, slot)
+    : (slot?.wanted ?? output.device ?? lastOpen);
+  if (!name) return false;
+  const channels = slot?.lastChannels ?? status?.device?.channels ?? MAX_CHANNELS;
+  return routingFor(output.routes, { name, channels }).includes("ltc");
+}
+
 export function AudioSettings() {
   const { t } = useTranslation();
   const { backend } = useServices();
   const { audio } = backend;
   const output = useSettings((state) => state.settings.audioOutput);
   const status = useEngineStatus((state) => state.status);
-  const goneKey = useDeviceGoneKey();
+  const lastOpen = useEngineStatus((state) => state.lastOpen);
+  const goneKey = useDeviceGoneKey(goneWithLtc(status, output, lastOpen));
   const [devices, setDevices] = useState<AudioDevice[]>([]);
 
   const refresh = useCallback(async () => {
