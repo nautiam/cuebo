@@ -1026,12 +1026,12 @@ fn max_chase_lead(delay_nanos: u64) -> f64 {
     MAX_CHASE_LEAD + delay_nanos as f64 / 1e9
 }
 
-/// The music is heard later or sooner by as much as the delay moved.
 /// When a chase's seek taken `lead` ahead of `now` is heard.
 fn chase_heard(now: Instant, lead: f64) -> Instant {
     now + Duration::from_secs_f64(lead.max(0.0))
 }
 
+/// The music is heard later or sooner by as much as the delay moved.
 fn shifted_lead(lead: f64, from_nanos: u64, to_nanos: u64) -> f64 {
     let moved = (to_nanos as f64 - from_nanos as f64) / 1e9;
     (lead + moved).clamp(0.0, max_chase_lead(to_nanos))
