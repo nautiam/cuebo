@@ -2678,6 +2678,50 @@ fn a_pause_taken_in_late_while_the_core_is_heard_never_goes_back() {
     assert_eq!((state.status, state.seq), (Status::Paused, 3), "{state:?}");
 }
 
+/// Still playing while the Pause comes in late: it has been heard on past where it was pressed,
+/// so it stops where the core takes it, not back there.
+#[test]
+fn a_pause_taken_in_late_while_the_device_plays_stops_where_the_core_takes_it() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let engine = playing_on_a(&fake);
+    hold_control(&fake, 200);
+    let sent = engine.state().position_samples;
+    engine.pause(3);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    sleep(Duration::from_millis(300));
+    let paused = engine.state().position_samples;
+    assert!(
+        paused >= sent + i64::from(RATE) * 15 / 100,
+        "paused {} ms past where it was pressed",
+        (paused - sent) * 1_000 / i64::from(RATE)
+    );
+}
+
+/// Pressed just short of a loop on a device that stands, taken in once the line ran into it:
+/// stopped short of A, not round the loop near B.
+#[test]
+fn a_pause_taken_in_late_just_short_of_a_loop_stops_short_of_it() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let engine = playing_on_a(&fake);
+    let a = engine.state().position_samples + i64::from(RATE);
+    let b = a + i64::from(RATE) / 2;
+    engine.set_loop(Some(LoopRange {
+        track_id: "a".into(),
+        start_sample: a as u64,
+        end_sample: b as u64,
+    }));
+    wait_until("the loop", || engine.state().loop_range.is_some());
+    wait_until("short of the loop", || {
+        engine.state().position_samples >= a - i64::from(RATE) * 15 / 100
+    });
+    hold_control(&fake, 200);
+    fake.plug("A", None).mute.store(true, Ordering::SeqCst);
+    engine.pause(3);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    let paused = engine.state().position_samples;
+    assert!(paused < a, "paused at {paused}, A at {a}, B at {b}");
+}
+
 /// Its clock runs fast: a line from the Pause and Play it took, seconds before, is behind it.
 #[test]
 fn a_pause_and_play_the_device_took_long_before_it_stands_are_not_played_again() {
