@@ -7424,6 +7424,35 @@ mod tests {
         drop(link);
     }
 
+    /// A chase's seek and play on a core that stands, sent together, landed three blocks late.
+    fn seek_heard_then_play(play_seq: u64) -> i64 {
+        let (mut link, mut renderer) = Link::new(48_000, 2, 0);
+        let track = Some(counted("t", 200_000));
+        push(&mut link, Command::Load { seq: 1, track });
+        wire_and_map(&mut renderer, &link.shared, 0..13);
+        push(
+            &mut link,
+            Command::SeekHeard {
+                seq: 2,
+                position: 50_000,
+                heard_at: block_heard(10),
+                came: 50_000,
+            },
+        );
+        push(&mut link, Command::Play { seq: play_seq });
+        landed_at(&link, &mut renderer, 13)
+    }
+
+    #[test]
+    fn a_seek_heard_is_landed_by_the_play_sent_with_it() {
+        assert_eq!(seek_heard_then_play(2), 50_000 + 3 * BLOCK as i64);
+    }
+
+    #[test]
+    fn a_later_play_drops_a_seek_heard() {
+        assert_eq!(seek_heard_then_play(3), 50_000);
+    }
+
     #[test]
     fn a_seek_heard_counts_the_output_delay_in_when_its_block_is_heard() {
         let delay = 20_000_000;
