@@ -796,6 +796,33 @@ fn found_late_rendering_reattaches_without_going_back() {
     });
 }
 
+/// Nudged back a little while the line is still told: the playhead goes there, not held on
+/// the line it was told on before.
+#[test]
+fn a_short_seek_back_right_after_a_late_reattach_is_shown() {
+    let fake = Fake::new(&[("A", None, false)]);
+    fake.plug("A", None)
+        .render_lag_ms
+        .store(20, Ordering::SeqCst);
+    let engine = playing_without(&fake, "A");
+    fake.plug_in("A", None);
+    wait_until("A", || device(&engine).as_deref() == Some("A"));
+    let state = engine.state();
+    let told = state.position_samples;
+    // 25 ms: well inside the 50 ms the attach floor holds a playhead within.
+    engine.seek(state.seq + 1, told - i64::from(RATE) / 40);
+    let until = Instant::now() + Duration::from_millis(300);
+    let mut least = i64::MAX;
+    while Instant::now() < until {
+        least = least.min(engine.state().position_samples);
+        sleep(Duration::from_millis(2));
+    }
+    assert!(
+        least < told,
+        "never shown before {told}: {least} at the least"
+    );
+}
+
 #[test]
 fn a_device_lost_while_it_attaches_keeps_the_old_clock() {
     let fake = Fake::new(&[("A", None, false)]);
