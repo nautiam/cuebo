@@ -7299,6 +7299,13 @@ mod tests {
     }
 
     #[test]
+    fn a_found_device_without_an_id_is_another_by_the_raw_id_of_its_label() {
+        let by_label = DeviceRef::from("USB (id1)");
+        assert!(names_another(&by_label, &DeviceRef::from("USB (hw:2,0)")));
+        assert!(!names_another(&by_label, &DeviceRef::from("USB (id1)")));
+    }
+
+    #[test]
     fn the_default_device_keeps_its_id_unless_wasapi_reroutes_it() {
         let wasapi = || Some("wasapi:{0.0.0.1}".to_string());
         let alsa = || Some("alsa:hw:CARD=USB,DEV=0".to_string());
