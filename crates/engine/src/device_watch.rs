@@ -736,4 +736,18 @@ mod tests {
         );
         assert_eq!(labels(found), [pair("USB", "USB")]);
     }
+
+    #[test]
+    fn a_stored_id_holds_no_raw_id() {
+        // Another slot's stored id that reads as the raw id of the one "USB": a stand-in still.
+        let found = found_by_id(
+            &[device(Some("a:1"), "USB")],
+            &[device(Some("2"), "Mic")],
+            &[
+                ("Mic", Some("7"), Some("2")),
+                ("USB", Some("2"), Some("a:5")),
+            ],
+        );
+        assert_eq!(labels(found), [pair("USB", "USB")]);
+    }
 }
