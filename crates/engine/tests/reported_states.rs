@@ -89,26 +89,43 @@ impl Devices for Racing {
 }
 
 fn loader() -> Loader {
-    Arc::new(|_: &Path, _: &[u16], rate: u32, _: &AtomicBool| {
-        let len = rate as usize * SECONDS;
-        let media = Media {
-            sample_rate: rate,
-            left: vec![0.0; len].into_boxed_slice(),
-            right: vec![0.0; len].into_boxed_slice(),
-        };
-        let info = MediaInfo {
-            sample_rate: RATE,
-            channels: 2,
-            frames: (RATE as usize * SECONDS) as u64,
-        };
-        Ok((media, info))
-    })
+    gated_loader(Arc::default())
+}
+
+/// Track "b" is read only once `held` is cleared.
+fn gated_loader(held: Arc<AtomicBool>) -> Loader {
+    Arc::new(
+        move |path: &Path, _: &[u16], rate: u32, cancel: &AtomicBool| {
+            while path.ends_with("b.wav")
+                && held.load(Ordering::SeqCst)
+                && !cancel.load(Ordering::SeqCst)
+            {
+                sleep(Duration::from_millis(2));
+            }
+            let len = rate as usize * SECONDS;
+            let media = Media {
+                sample_rate: rate,
+                left: vec![0.0; len].into_boxed_slice(),
+                right: vec![0.0; len].into_boxed_slice(),
+            };
+            let info = MediaInfo {
+                sample_rate: RATE,
+                channels: 2,
+                frames: (RATE as usize * SECONDS) as u64,
+            };
+            Ok((media, info))
+        },
+    )
 }
 
 fn spec() -> TrackSpec {
+    spec_of("a")
+}
+
+fn spec_of(id: &str) -> TrackSpec {
     TrackSpec {
-        id: "a".into(),
-        media: Some("a.wav".into()),
+        id: id.into(),
+        media: Some(format!("{id}.wav").into()),
         sample_rate: RATE,
         frames: (RATE as usize * SECONDS) as u64,
         pre_roll_samples: 0,
@@ -130,10 +147,14 @@ fn wait_until(what: &str, done: impl Fn() -> bool) {
 
 /// The engine on a racing device, with every transport state it tells.
 fn started(racing: Arc<Racing>) -> (Engine, Arc<Mutex<Vec<TransportState>>>) {
+    started_with(racing, loader())
+}
+
+fn started_with(racing: Arc<Racing>, loader: Loader) -> (Engine, Arc<Mutex<Vec<TransportState>>>) {
     let told: Arc<Mutex<Vec<TransportState>>> = Arc::default();
     let sink = told.clone();
     let engine = Engine::start_with_devices(
-        loader(),
+        loader,
         racing,
         StreamConfig::in_memory_only(),
         move |event| {
@@ -224,5 +245,43 @@ fn a_pause_while_the_device_hangs_is_told_with_its_own_seq() {
     racing.stalled.store(false, Ordering::SeqCst);
     wait_until("the last pause", || engine.state().seq == 5);
     sleep(Duration::from_millis(100));
+    assert_never_back(&told.lock().unwrap());
+}
+
+/// A Play that waits for its track's music is sent once the music is read. Sent while the device
+/// hangs, past the line a Pause turned, it is not told as that line's, Paused with the Play's seq;
+/// nor is the core's state before that Pause told after it.
+#[test]
+fn a_play_that_waited_for_its_music_while_the_device_hangs_is_told_as_the_core_takes_it() {
+    let racing = Arc::new(Racing::default());
+    let held = Arc::new(AtomicBool::new(true));
+    let (engine, told) = started_with(racing.clone(), gated_loader(held.clone()));
+    engine.play(2);
+    wait_until("the play", || engine.state().status == Status::Playing);
+    engine.load(3, Some(spec_of("b")));
+    wait_until("the load", || {
+        engine.state().track_id.as_deref() == Some("b")
+    });
+    racing.stalled.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(150));
+    engine.pause(4);
+    sleep(Duration::from_millis(20));
+    engine.play(5);
+    sleep(Duration::from_millis(20));
+    held.store(false, Ordering::SeqCst);
+    sleep(Duration::from_millis(100));
+    let early: Vec<TransportState> = told
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|state| state.seq == 5 && state.status != Status::Playing)
+        .cloned()
+        .collect();
+    assert!(early.is_empty(), "{early:?}");
+    racing.stalled.store(false, Ordering::SeqCst);
+    wait_until("the play", || {
+        let state = engine.state();
+        state.seq == 5 && state.status == Status::Playing
+    });
     assert_never_back(&told.lock().unwrap());
 }
