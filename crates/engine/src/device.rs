@@ -77,14 +77,28 @@ pub(crate) fn device_id(device: &Device) -> Option<String> {
 /// The id a choice is saved under: the backend's id with its host. ALSA ids that name a card by
 /// its index count as none, since the index can point at another card after a replug.
 pub(crate) fn stored_id(display: &str) -> Option<String> {
-    let _ = display;
-    None
+    let (host, id) = display.split_once(':')?;
+    if host.is_empty() || id.is_empty() {
+        return None;
+    }
+    let by_index = host == "alsa"
+        && id.split([':', ',']).any(|part| {
+            part.strip_prefix("CARD=")
+                .is_some_and(|card| !card.is_empty() && card.bytes().all(|b| b.is_ascii_digit()))
+        });
+    (!by_index).then(|| display.to_string())
+}
+
+pub(crate) fn device_ref_id(device: &Device) -> Option<String> {
+    device.id().ok().and_then(|id| stored_id(&id.to_string()))
 }
 
 /// Where `target` is in `listed` (label, stored id): by id alone when it has one, else by label.
 pub(crate) fn pick(listed: &[(String, Option<String>)], target: &DeviceRef) -> Option<usize> {
-    let _ = (listed, target);
-    None
+    listed.iter().position(|(label, id)| match &target.id {
+        Some(wanted) => id.as_ref() == Some(wanted),
+        None => *label == target.label,
+    })
 }
 
 /// The device's own entry in the list, so its name reads the same there.
@@ -248,8 +262,8 @@ impl Devices for Cpal {
                     .unwrap_or(0);
                 DeviceInfo {
                     is_default: default.is_some() && device_id(&device) == default,
+                    id: device_ref_id(&device),
                     name,
-                    id: None,
                     channels,
                 }
             })
@@ -294,21 +308,23 @@ fn open_with<R: Render>(
 ) -> Result<Opened, Problem> {
     let host = cpal::default_host();
     let list_error = |error: cpal::Error| Problem::DeviceOpen(error.to_string());
-    let (device, label) = match target.map(|target| target.label.as_str()) {
+    let (device, label) = match target {
         None => {
             let device = host.default_output_device().ok_or(Problem::NoDevice)?;
             let label = label_in(named_devices(&host).into_iter().flatten(), &device);
             (device, label)
         }
-        Some(name) => {
-            let devices = named_devices(&host).map_err(list_error)?;
+        Some(target) => {
+            let mut devices = named_devices(&host).map_err(list_error)?;
             if devices.is_empty() {
                 return Err(Problem::NoDevice);
             }
-            devices
-                .into_iter()
-                .find(|(_, label)| label == name)
-                .ok_or_else(|| no_device_named(name))?
+            let listed: Vec<(String, Option<String>)> = devices
+                .iter()
+                .map(|(device, label)| (label.clone(), device_ref_id(device)))
+                .collect();
+            let index = pick(&listed, target).ok_or_else(|| no_device_named(&target.label))?;
+            devices.swap_remove(index)
         }
     };
     let open_error = |error: cpal::Error| Problem::DeviceOpen(error.to_string());
@@ -346,8 +362,8 @@ fn open_with<R: Render>(
     let stream: Box<dyn Any> = Box::new(stream);
     Ok(Opened {
         info: OpenDevice {
+            id: device_ref_id(&device),
             name: label,
-            id: None,
             channels,
             sample_rate: rate,
         },
