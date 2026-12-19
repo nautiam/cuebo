@@ -201,7 +201,8 @@ pub struct SlotLevels {
 }
 
 /// A device as the engine asks for it: by the backend's id where there is one, else by label.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// No PartialEq: each site picks the comparison it needs.
+#[derive(Clone, Debug)]
 pub struct DeviceRef {
     pub id: Option<String>,
     pub label: String,

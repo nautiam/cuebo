@@ -74,17 +74,22 @@ pub(crate) fn device_id(device: &Device) -> Option<String> {
     device.id().ok().map(|id| id.id().to_string())
 }
 
-/// The id a choice is saved under: the backend's id with its host. ALSA ids that name a card by
-/// its index count as none, since the index can point at another card after a replug.
+/// ALSA ids that name a card by its index count as none: the index can point at another card
+/// after a replug.
 pub(crate) fn stored_id(display: &str) -> Option<String> {
     let (host, id) = display.split_once(':')?;
     if host.is_empty() || id.is_empty() {
         return None;
     }
     let by_index = host == "alsa"
-        && id.split([':', ',']).any(|part| {
-            part.strip_prefix("CARD=")
-                .is_some_and(|card| !card.is_empty() && card.bytes().all(|b| b.is_ascii_digit()))
+        && id.split_once(':').is_some_and(|(_, args)| {
+            args.split(',').enumerate().any(|(place, arg)| {
+                arg.strip_prefix("CARD=")
+                    .or((place == 0).then_some(arg))
+                    .is_some_and(|card| {
+                        !card.is_empty() && card.bytes().all(|b| b.is_ascii_digit())
+                    })
+            })
         });
     (!by_index).then(|| display.to_string())
 }
@@ -93,7 +98,7 @@ pub(crate) fn device_ref_id(device: &Device) -> Option<String> {
     device.id().ok().and_then(|id| stored_id(&id.to_string()))
 }
 
-/// Where `target` is in `listed` (label, stored id): by id alone when it has one, else by label.
+/// By id alone when there is one, never the label: a twin must not open in its place.
 pub(crate) fn pick(listed: &[(String, Option<String>)], target: &DeviceRef) -> Option<usize> {
     listed.iter().position(|(label, id)| match &target.id {
         Some(wanted) => id.as_ref() == Some(wanted),
@@ -493,6 +498,13 @@ mod tests {
     fn an_alsa_id_by_card_index_is_not_stored() {
         assert_eq!(stored_id("alsa:hw:CARD=1,DEV=0"), None);
         assert_eq!(stored_id("alsa:plughw:CARD=0,DEV=3"), None);
+        assert_eq!(stored_id("alsa:hw:0,0"), None);
+        assert_eq!(stored_id("alsa:plughw:1"), None);
+        assert_eq!(
+            stored_id("alsa:hw:CARD=,DEV=0").as_deref(),
+            Some("alsa:hw:CARD=,DEV=0")
+        );
+        assert_eq!(stored_id("jack:system:1").as_deref(), Some("jack:system:1"));
         assert_eq!(
             stored_id("alsa:hw:CARD=X1,DEV=0").as_deref(),
             Some("alsa:hw:CARD=X1,DEV=0")
@@ -502,6 +514,7 @@ mod tests {
     #[test]
     fn an_id_with_no_host_is_not_stored() {
         assert_eq!(stored_id("USB"), None);
+        assert_eq!(stored_id("alsa:"), None);
         assert_eq!(stored_id(":hw:CARD=USB,DEV=0"), None);
         assert_eq!(stored_id(""), None);
     }
