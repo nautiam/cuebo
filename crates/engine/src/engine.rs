@@ -4734,6 +4734,7 @@ impl Control {
             "running on, the output is closed first"
         );
         let paused = std::mem::take(&mut self.told_paused) && !runs;
+        self.paused_load = None;
         // A link that never took over is not followed: the outputs stay on the clock before it.
         let pending = self.clock_after.take();
         self.run_until = None;
@@ -4808,8 +4809,8 @@ impl Control {
                 }
                 self.jump(position, !runs, heard);
             }
-            self.paused_load = paused.then_some(self.current);
             if paused {
+                self.paused_load = Some(self.current);
                 let seq = self.sent_seq;
                 self.send(Command::Hold { seq });
             }
