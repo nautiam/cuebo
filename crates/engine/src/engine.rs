@@ -5665,10 +5665,16 @@ impl Control {
             }
             return;
         }
-        let (last_seek, replaced) = (self.seek, self.current);
+        let (mut last_seek, replaced) = (self.seek, self.current);
+        let stands = applied.loads == replaced && applied.snapshot.status == Status::Paused;
         // A Pause the core took since its install, as on a run-on: the Load alone stops it.
-        let paused = self.paused_load == Some(replaced)
-            || (applied.loads == replaced && applied.snapshot.status == Status::Paused);
+        let paused = self.paused_load == Some(replaced) || stands;
+        // Paused past its last seek; a seek still on its way is the newer.
+        if stands && applied.commands == self.commands_sent + self.backlog.len() as u64 {
+            let at = applied.snapshot.position;
+            let track = self.to_track(self.view.as_deref(), replaced, at);
+            last_seek = Some((replaced, at, track));
+        }
         self.send_load(self.view.clone(), Some(media));
         if let Some((_, engine, track)) = last_seek {
             self.seek = Some((self.current, engine, track));
