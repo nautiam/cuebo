@@ -5670,7 +5670,7 @@ impl Control {
         // A Pause the core took since its install, as on a run-on: the Load alone stops it.
         let paused = self.paused_load == Some(replaced) || stands;
         // Paused past its last seek; a seek still on its way is the newer.
-        if stands && applied.commands == self.commands_sent + self.backlog.len() as u64 {
+        if stands && applied.commands >= self.transport_sent {
             let at = applied.snapshot.position;
             let track = self.to_track(self.view.as_deref(), replaced, at);
             last_seek = Some((replaced, at, track));
