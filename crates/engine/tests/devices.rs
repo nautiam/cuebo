@@ -1220,7 +1220,8 @@ fn told_behind(engine: &Engine, origin: Instant, long: Duration) -> f64 {
     while from.elapsed() < long {
         let position = engine.state().position_samples;
         if position != last {
-            let behind = origin.elapsed().as_secs_f64() * 1e3 - position as f64 / 48.0;
+            let per_ms = f64::from(spec().sample_rate) / 1e3;
+            let behind = origin.elapsed().as_secs_f64() * 1e3 - position as f64 / per_ms;
             least = least.min(behind);
             last = position;
         }

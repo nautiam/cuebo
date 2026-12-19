@@ -4020,8 +4020,12 @@ impl Control {
     fn core_heard(&self, now: Instant) -> bool {
         let applied = self.link.shared.read();
         let nanos = now.saturating_duration_since(self.epoch).as_nanos() as u64;
+        // Not the oldest anchor kept, which in_effect gives when every anchor is still ahead.
         let anchor = self.link.shared.map.in_effect(nanos).anchor;
-        applied.commands >= self.settled_at && anchor.playing && anchor.loads == applied.loads
+        applied.commands >= self.settled_at
+            && anchor.at_nanos <= nanos
+            && anchor.playing
+            && anchor.loads == applied.loads
     }
 
     /// Where a running install's line is at `at`, while the new core has not applied it.
