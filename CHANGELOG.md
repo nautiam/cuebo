@@ -7,29 +7,6 @@ builds of `main` come from CI.
 
 ## [Unreleased]
 
-### Fixed
-
-- With two identical USB interfaces, when slot 1 lost its interface and the music went on on
-  the other one, a slot 2 or 3 set to slot 1's interface sent no LTC on it, even once it was
-  plugged back in. The slot now waits for its interface and sends its LTC there when it is
-  back. Until then it says *Same device as slot 1, on … in place of the one chosen: set LTC
-  on its channels*, with the name of the interface slot 1 is using. It does not take a third
-  identical interface plugged in meanwhile.
-
-### Changed
-
-- Cuebo remembers which audio device you chose, not only its name in the list, when that name
-  tells two identical devices apart (*USB Audio (hw:CARD=USB,DEV=0)*). A device found again
-  under another name is then known by itself rather than by its name. The settings file keeps
-  the name too, so an older Cuebo still reads it.
-- A device saved under a plain name such as *USB* shows in Settings as *USB (by name)*, beside
-  its entry in the list: choose that entry to remember the device itself. The device lists
-  find the device chosen even when its name in the list has changed, and a slot never shows an
-  identical device under the same name as its own.
-- When slot 1 or slot 2 or 3 plays on an identical device because the one chosen is missing,
-  Settings say so: *In use in place of …* for slot 1, *Connected in place of …* for slot 2
-  or 3. Choose that device in the list to keep it.
-
 ## [0.1.0] - 2026-12-19
 
 The first release of Cuebo. It is early and not yet ready for a show: read *Not yet tried*
@@ -70,7 +47,8 @@ below before you rely on it.
   (after a change of its sample rate, say), the music, the playhead and the timecode go on
   from where they are heard, with no jump ahead. If the device goes away in a pre-roll, or
   just before A of an A–B loop, the playhead runs on through the pre-roll, or on to A and
-  into the loop.
+  into the loop. Cuebo remembers the device you chose itself, not only its name in the list,
+  and Settings say when a slot plays on an identical device in place of the one chosen.
 - **Timecode out.** LTC on any channel of the three slots, MIDI Timecode and Art-Net, all
   locked to the music; MIDI Timecode and Art-Net each with an offset in frames.
 - **Timecode in.** Receive LTC from an audio input, MIDI Timecode or Art-Net, and follow it
@@ -801,6 +779,20 @@ that were never released. It is kept for reference; a new user does not need it.
 
 ### Changed
 
+- Cuebo remembers which audio device you chose, not only its name in the list, when that name
+  tells two identical devices apart (*USB Audio (hw:CARD=USB,DEV=0)*). A device found again
+  under another name is then known by itself rather than by its name. The settings file keeps
+  the name too, so an older Cuebo still reads it.
+- A device saved under a plain name such as *USB* shows in Settings as *USB (by name)*, beside
+  its entry in the list: choose that entry to remember the device itself. The device lists
+  find the device chosen even when its name in the list has changed, and a slot never shows an
+  identical device under the same name as its own.
+- When slot 1 or slot 2 or 3 plays on an identical device because the one chosen is missing,
+  Settings say so: *In use in place of …* for slot 1, *Connected in place of …* for slot 2
+  or 3. Choose that device in the list to keep it.
+- On a Mac with no audio output device, the timing that drives the LTC of the other slots,
+  MIDI Timecode, Art-Net and OSC now runs at the system's real-time priority, as audio does.
+  Before, it ran at normal priority, so a busy Mac could make the timecode late.
 - **Tools > About Cuebo** now shows the copyright line, *Copyright (C) 2026 Hoang Anh
   Tuan*, and *Comes with absolutely no warranty.*, as the GPL asks of a program you use on
   screen; the About item of the macOS menu shows the copyright line too.
@@ -865,6 +857,76 @@ that were never released. It is kept for reference; a new user does not need it.
 
 ### Fixed
 
+- With two identical USB interfaces, when slot 1 lost its interface and the music went on on
+  the other one, a slot 2 or 3 set to slot 1's interface sent no LTC on it, even once it was
+  plugged back in. The slot now waits for its interface and sends its LTC there when it is
+  back. Until then it says *Same device as slot 1, on … in place of the one chosen: set LTC
+  on its channels*, with the name of the interface slot 1 is using. It does not take a third
+  identical interface plugged in meanwhile.
+- When the device of slot 1 is lost near the end of a track and the playhead runs on into the
+  next one, the next track comes in at the right place, as when playing through, with its
+  first sound faded in. Before, it came in off by as much as the playhead had run past the
+  end.
+- When **Play** is pressed after **Pause** while the audio device stops answering for a
+  moment (a stuck driver or a busy computer, with the device still plugged in), Play is shown
+  at once, and the music comes in at the right place when the device answers again. Before,
+  the screen showed Paused until the device was counted as lost, which takes seconds.
+- **Pause** pressed while the device stops answering now leaves the playhead where Pause was
+  shown, and with **Return to start on stop** on it goes back to the start. Before, the
+  playhead went back to where the device had stopped once it answered again, and it did not
+  go back to the start.
+- A seek while the device stops answering now comes in where you sought once the device
+  answers again. Before, the music did not come in there.
+- While chasing timecode, a device that stops answering now makes the chase seek once and
+  follow when the device answers again. Before, the chase could seek again and again, or
+  never settle.
+- While chasing timecode with no audio output device on a busy computer, the playhead now
+  starts on the timecode. Before, it could start up to about 75 ms ahead and jump back once
+  in the first fifth of a second (seen on a Mac).
+- With an A–B loop, a seek to A while the device stops answering now plays on from A. Before,
+  the playhead wrapped round to near B when the device answered again.
+- When the device is lost a second time after the playhead has already run past the end of
+  the track, the next track now comes in at the right place. Before, it started from its
+  beginning, and the part run past the end was lost.
+- A seek, yours or the chase's, right after the device is opened again now goes, and is
+  shown, where asked. Before, it could be held back and shown short of where it went.
+- While chasing timecode, when the timecode stops while the device is not answering, Paused
+  now shows at once where the timecode stopped, and a locate of the stopped timecode shows at
+  once at the new place. Before, Paused showed only once the device was counted as lost, and
+  the locate was not shown.
+- On a slow computer, or while the device stops answering, what the screen shows no longer
+  goes back. Before, the playhead could step back now and then, and the transport could
+  flash Stopped with no track after a load, also after the page reloaded.
+- When the device is opened again, or lost, while paused, the transport now stays Paused at
+  the same place, also when the music is read again at the device's new sample rate, so
+  playback paused by **Pause while labelling** starts again when you finish typing. Before,
+  the transport became Stopped at the same place and stayed stopped.
+- **Pause** then **Play** while the device stops answering no longer makes the playhead jump
+  back. Before, it jumped ahead at Pause, then back by about 35 ms when the device answered.
+- **Pause** pressed while the device stops answering, or just after the music moved to a new
+  device, now stops where you were hearing it when you pressed. Before, it stopped later, by
+  however long the app took to get the press; or it stepped back; or, in a loop, it wrapped
+  round.
+- While the device stops answering, the playhead on screen now moves steadily. Before, it
+  could jump ahead and back at each update.
+- While chasing timecode, after the device stops answering for a moment while playing, the
+  chase looks again once what plays after it is heard, and seeks back onto the timecode if
+  the music is more than half a frame off. Before, the music could stay 2 to 4 frames off.
+- A seek while the device stops answering no longer steps back a little when the device
+  answers early. Before, the playhead stepped back by up to the device's latency plus the
+  output delay.
+- **Pause** pressed just as the device is opened again now stays Paused, and **Play** pressed
+  just before plays. Before, Pause could come back Stopped (seen on a Mac), and Play could
+  come back Paused.
+- When the device is lost in the last few milliseconds of a track, the next track now comes
+  in on time. Before, it came in up to one audio block late, a few ms to about 20 ms.
+- When a 44.1 kHz device is lost near the end of a track, with **Play the next track** on and
+  the next track still being prepared for the new rate, the transport now runs on into the
+  next track on time, and its music comes in at the right place once it is ready. Before,
+  the transport stopped at the end of the track, and the next track's music came in late.
+- **Pause** while running on with no device, followed by the music read again for a device
+  back at another sample rate, now stays Paused where it was paused; a seek still on its way
+  wins. Before, the transport did not stay Paused there, or went back to the last seek.
 - While Chase follows timecode in that runs past the end of the track, Cuebo now pauses at
   the end of the track and waits for the timecode, whatever the track does at its end. On a
   real device, a track set to **Stop** used to stop for good, and one set to **Play the next
