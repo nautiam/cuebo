@@ -5666,12 +5666,15 @@ impl Control {
             return;
         }
         let (last_seek, replaced) = (self.seek, self.current);
+        // A Pause the core took since its install, as on a run-on: the Load alone stops it.
+        let paused = self.paused_load == Some(replaced)
+            || (applied.loads == replaced && applied.snapshot.status == Status::Paused);
         self.send_load(self.view.clone(), Some(media));
         if let Some((_, engine, track)) = last_seek {
             self.seek = Some((self.current, engine, track));
             self.pin_and_seek(engine, true, None);
         }
-        if self.paused_load == Some(replaced) {
+        if paused {
             self.paused_load = Some(self.current);
             let seq = self.sent_seq;
             self.send(Command::Hold { seq });
