@@ -259,14 +259,32 @@ fn a_change_told_already_still_outdates_the_snapshot_before_it() {
     control.report();
     let before = control.link.shared.read();
     // As the line tells a command the standing core has not applied yet.
-    let mut ahead = lock(&control.public.state).clone();
-    ahead.seq = 3;
-    control.reported = Some(ahead);
+    control.told_on_line = 3;
     control.send(Command::ReturnToStart {
         seq: 2,
         enabled: false,
     });
     renderer.render(&mut out, 1_010_000_000);
+    renderer.shared.publish(before);
+    control.report();
+    assert_eq!(told_seqs(&told), [1]);
+}
+
+/// A page made again counts its seqs from the start: its first change, queued mid-render, is
+/// told though an older page was told higher seqs.
+#[test]
+fn the_first_change_of_a_page_that_counts_its_seqs_again_is_told() {
+    let (mut control, mut renderer, told) = control_on_hand();
+    let mut out = vec![0.0; 2 * 480];
+    let mut old_page = lock(&control.public.state).clone();
+    old_page.seq = 50;
+    control.reported = Some(old_page);
+    let before = control.link.shared.read();
+    control.send(Command::ReturnToStart {
+        seq: 1,
+        enabled: true,
+    });
+    renderer.render(&mut out, 1_000_000_000);
     renderer.shared.publish(before);
     control.report();
     assert_eq!(told_seqs(&told), [1]);
