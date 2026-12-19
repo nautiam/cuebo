@@ -1583,6 +1583,12 @@ Nếu bạn đổi nó khi track đang phát thì lựa chọn mới có hiệu 
 track mà track kế không có nhạc để phát (không có file, không tìm thấy file, hoặc file rỗng)
 cũng vậy: track chỉ dừng ở cuối.
 
+Trong lúc Cuebo chạy theo timecode vào, không việc nào trong ba việc đó xảy ra: khi timecode
+chạy quá cuối track, Cuebo đứng ở cuối track và chờ timecode (xem
+[Follow và Chase](#follow-và-chase)). Nếu bạn thôi chạy theo lúc nó đang đứng đó, track vẫn ở
+cuối và việc track làm khi hết không chạy lúc đó; bấm Phát thì track phát lại từ đầu, như Phát
+ở cuối mọi track.
+
 Với **Phát track kế**:
 
 - Cuebo đọc trước track kế trong lúc track đầu phát, nên việc chuyển không phải chờ. Nếu

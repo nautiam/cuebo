@@ -1673,6 +1673,12 @@ The *next track* is the one right below in the track list. The last track has no
 neither has a track whose next track has no audio to play (no file, a file that is not
 found, or an empty one): the track simply stops at its end.
 
+While Cuebo chases timecode in, none of the three happens: when the timecode runs past the
+end of the track, Cuebo stands at the end and waits for the timecode (see
+[Follow and Chase](#follow-and-chase)). If you stop chasing while it stands there, the track
+stays at its end and what it does at its end is not run then; Play starts it over, as Play
+at the end of any track does.
+
 With **Play the next track**:
 
 - Cuebo reads the next track ahead while the first one plays, so the change needs no wait.
