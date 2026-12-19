@@ -54,6 +54,7 @@ function fakeControl() {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   useVideoWindow.setState({ open: false });
   useSession.setState({ notice: null });
   clearVideoSources();
@@ -255,7 +256,8 @@ test("a track with more cues than the window takes still reaches it, with a noti
 });
 
 test("a feed the shell would not take is sent again, and the failure is told once", async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
+  // Clock time only: time spent opening must not bring the resend before the first check.
+  vi.useFakeTimers();
   const error = vi.spyOn(console, "error").mockImplementation(() => {});
   const { control, sent } = fakeControl();
   let fail = true;
@@ -274,7 +276,6 @@ test("a feed the shell would not take is sent again, and the failure is told onc
   await act(() => vi.advanceTimersByTimeAsync(1200));
   expect(sent).toHaveLength(1);
   hook.unmount();
-  vi.useRealTimers();
 });
 
 test("a second press while the window is still opening does not open it twice", async () => {
