@@ -1026,6 +1026,11 @@ fn max_chase_lead(delay_nanos: u64) -> f64 {
     MAX_CHASE_LEAD + delay_nanos as f64 / 1e9
 }
 
+/// When a chase's seek taken `lead` ahead of `now` is heard.
+fn chase_heard(now: Instant, lead: f64) -> Instant {
+    now + Duration::from_secs_f64(lead.max(0.0))
+}
+
 /// The music is heard later or sooner by as much as the delay moved.
 fn shifted_lead(lead: f64, from_nanos: u64, to_nanos: u64) -> f64 {
     let moved = (to_nanos as f64 - from_nanos as f64) / 1e9;
@@ -2902,6 +2907,7 @@ impl Control {
                 let follows = self.open_unheard();
                 self.turn_unheard(None, Some(false));
                 self.send(Command::Pause { seq });
+                self.land_pause_on_line();
                 self.line_took_all(follows);
             }
             Message::Seek(seq, position, _) => {
@@ -2911,6 +2917,10 @@ impl Control {
                 let follows = self.open_unheard();
                 self.turn_unheard(Some(position), None);
                 self.seek_to(position);
+                // Not sent for a seek a newer one replaced: its landing would play unwaited blocks.
+                if !self.newer_seek_queued() {
+                    self.land_on_line();
+                }
                 self.line_took_all(follows);
                 let sent = self.commands_sent + self.backlog.len() as u64;
                 self.asked_seek = Some((sent, self.current, position));
@@ -4148,11 +4158,21 @@ impl Control {
     /// A Pause, Play or Seek that a new core which stands never applies turns the line it
     /// runs on.
     fn turn_unheard(&mut self, position: Option<i64>, moving: Option<bool>) {
+        self.turn_unheard_at(position, moving, None);
+    }
+
+    /// `heard`: when `position` is heard, for one sent landed by it.
+    fn turn_unheard_at(
+        &mut self,
+        position: Option<i64>,
+        moving: Option<bool>,
+        heard: Option<Instant>,
+    ) {
         let Some(line) = self.unheard.filter(|line| line.loads == self.current) else {
             return;
         };
         // Heard a lead after it is sent, as a core that ran would play it.
-        let at = Instant::now() + line.lead;
+        let at = heard.unwrap_or_else(|| Instant::now() + line.lead);
         let sought = position.is_some();
         if let Some(position) = position.or_else(|| self.unheard_at(at)) {
             let runs = line.moving && line.ran == Some((line.at, line.position));
@@ -4173,7 +4193,8 @@ impl Control {
     }
 
     /// A core heard, then standing, comes in on the line once it calls back again, not late by
-    /// as long as it stood. Sent after the Play, which drops a landing sent before it.
+    /// as long as it stood, or stays where it stops. Sent after the Play, Pause or Seek, which
+    /// drops a landing sent before it; a core paused never lands it, only seeks.
     fn land_on_line(&mut self) {
         let Some(line) = self.unheard.filter(|line| line.loads == self.current) else {
             return;
@@ -4181,6 +4202,14 @@ impl Control {
         if self.device_still() && self.device_callbacks() > 0 {
             let at = line.at.saturating_duration_since(self.epoch).as_nanos() as u64;
             self.jump(line.position, false, Some((at, line.came)));
+        }
+    }
+
+    /// A core that returns to start at a Pause goes back there itself: the line does not know
+    /// where the play started.
+    fn land_pause_on_line(&mut self) {
+        if !self.return_to_start {
+            self.land_on_line();
         }
     }
 
@@ -6353,6 +6382,7 @@ impl Control {
                     let follows = self.open_unheard();
                     self.turn_unheard(None, Some(false));
                     self.send(Command::Pause { seq });
+                    self.land_pause_on_line();
                     self.line_took_all(follows);
                 }
             }
@@ -6401,7 +6431,11 @@ impl Control {
         self.chase_seek(position, now, lead);
         // A play waiting for its music does not run the line yet.
         let plays = self.loading.is_none();
-        self.turn_unheard(Some(position), plays.then_some(true));
+        self.turn_unheard_at(
+            Some(position),
+            plays.then_some(true),
+            Some(chase_heard(now, lead)),
+        );
         let seq = self.sent_seq;
         if plays {
             self.send(Command::Play { seq });
@@ -6421,10 +6455,14 @@ impl Control {
             chase.off_since = None;
             chase.held = None;
         }
-        // Timecode coming in does not wait: a short silence beats falling behind it.
+        // Timecode coming in does not wait: a short silence beats falling behind it. Landed by
+        // when it is heard: a render that wakes late would otherwise start it early.
         let follows = self.open_unheard();
-        self.jump(position, false, None);
-        self.turn_unheard(Some(position), None);
+        // The line too, as the lead may not be its device's latency.
+        let heard = chase_heard(now, lead);
+        let meant = heard.saturating_duration_since(self.epoch).as_nanos() as u64;
+        self.jump(position, false, Some((meant, position)));
+        self.turn_unheard_at(Some(position), None, Some(heard));
         self.land_on_line();
         self.line_took_all(follows);
         self.probe(lead);
@@ -7485,6 +7523,35 @@ mod tests {
         let first = ltc.iter().position(|&sample| sample != 0.0);
         assert_eq!(first, Some((edge - sent - BLOCK as i64) as usize));
         drop(link);
+    }
+
+    /// A chase's seek and play on a core that stands, sent together, landed three blocks late.
+    fn seek_heard_then_play(play_seq: u64) -> i64 {
+        let (mut link, mut renderer) = Link::new(48_000, 2, 0);
+        let track = Some(counted("t", 200_000));
+        push(&mut link, Command::Load { seq: 1, track });
+        wire_and_map(&mut renderer, &link.shared, 0..13);
+        push(
+            &mut link,
+            Command::SeekHeard {
+                seq: 2,
+                position: 50_000,
+                heard_at: block_heard(10),
+                came: 50_000,
+            },
+        );
+        push(&mut link, Command::Play { seq: play_seq });
+        landed_at(&link, &mut renderer, 13)
+    }
+
+    #[test]
+    fn a_seek_heard_is_landed_by_the_play_sent_with_it() {
+        assert_eq!(seek_heard_then_play(2), 50_000 + 3 * BLOCK as i64);
+    }
+
+    #[test]
+    fn a_later_play_drops_a_seek_heard() {
+        assert_eq!(seek_heard_then_play(3), 50_000);
     }
 
     #[test]
