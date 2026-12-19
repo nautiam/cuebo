@@ -280,6 +280,21 @@ impl TimeMap {
         )
     }
 
+    /// Where the line in effect at `nanos` is heard while a loop's jump rendered after it is not
+    /// yet: short of B. `None` once a command began a later generation: that is told at once.
+    pub fn short_of_jump(&self, nanos: u64, generation: u64, nanos_per_sample: f64) -> Option<i64> {
+        let InEffect {
+            anchor, loop_end, ..
+        } = self.in_effect(nanos);
+        let b = loop_end?;
+        let asked = self.asked().map_or(0, |asked| asked.generation);
+        let only_jumps = anchor.generation < generation && asked <= anchor.generation;
+        (only_jumps && anchor.playing && anchor.at_nanos <= nanos).then(|| {
+            let since = (nanos - anchor.at_nanos) as f64 / nanos_per_sample;
+            (anchor.position + since as i64).min(b - 1)
+        })
+    }
+
     /// The latest kept anchor of `generation`, which later ones may have followed.
     pub fn latest_of(&self, generation: u64) -> Option<Anchor> {
         let values = self.kept.read_with(|kept| {
@@ -652,6 +667,50 @@ mod tests {
         map.publish_in_loop(anchor(1_152, 24_000_000, 1), None);
         assert_eq!(map.in_effect(23_000_000).loop_end, None);
         assert_eq!(map.in_effect(21_000_000).loop_end, Some(96_000));
+    }
+
+    /// 50 kHz: 10 ms is 500 samples, with no rounding.
+    const NANOS_PER_SAMPLE: f64 = 20_000.0;
+
+    #[test]
+    fn before_a_loop_jump_is_heard_the_line_is_the_one_it_jumps_from() {
+        let map = TimeMap::default();
+        map.publish_in_loop(anchor(91_000, 0, 1), Some(96_000));
+        map.publish_in_loop(anchor(91_500, TICK, 1), Some(96_000));
+        // B is rendered: the jump back to A is heard as the line reaches it.
+        map.publish_wrap(anchor(48_000, 10 * TICK, 2), Some(96_000));
+        let at = |nanos| map.short_of_jump(nanos, 2, NANOS_PER_SAMPLE);
+        assert_eq!(at(5 * TICK), Some(93_500));
+        assert_eq!(at(9 * TICK), Some(95_500));
+        assert_eq!(at(10 * TICK), None);
+        // Heard late, the jump still leaves the line short of B.
+        let late = TimeMap::default();
+        late.publish_in_loop(anchor(91_000, 0, 1), Some(96_000));
+        late.publish_wrap(anchor(48_000, 12 * TICK, 2), Some(96_000));
+        assert_eq!(
+            late.short_of_jump(11 * TICK, 2, NANOS_PER_SAMPLE),
+            Some(95_999)
+        );
+    }
+
+    #[test]
+    fn a_seek_after_the_line_is_not_held_short_of_b() {
+        let map = TimeMap::default();
+        map.publish_in_loop(anchor(91_000, 0, 1), Some(96_000));
+        map.publish_in_loop(anchor(60_000, 100 * TICK, 2), Some(96_000));
+        assert_eq!(map.short_of_jump(50 * TICK, 2, NANOS_PER_SAMPLE), None);
+        // Nor before any anchor kept, a line out of the loop, or one on the generation playing.
+        let map = TimeMap::default();
+        map.publish_in_loop(anchor(91_000, 10 * TICK, 1), Some(96_000));
+        map.publish_wrap(anchor(48_000, 20 * TICK, 2), Some(96_000));
+        assert_eq!(map.short_of_jump(5 * TICK, 2, NANOS_PER_SAMPLE), None);
+        let map = TimeMap::default();
+        map.publish(anchor(91_000, 0, 1));
+        map.publish_wrap(anchor(48_000, 100 * TICK, 2), None);
+        assert_eq!(map.short_of_jump(50 * TICK, 2, NANOS_PER_SAMPLE), None);
+        let map = TimeMap::default();
+        map.publish_in_loop(anchor(91_000, 0, 1), Some(96_000));
+        assert_eq!(map.short_of_jump(50 * TICK, 1, NANOS_PER_SAMPLE), None);
     }
 
     /// 128-frame callbacks, a jump back every frame of 30 fps, for 20 s.

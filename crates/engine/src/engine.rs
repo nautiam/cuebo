@@ -4346,7 +4346,10 @@ impl Control {
             && self.smoother.generation() == Some(snapshot.generation)
         {
             let nanos = at.saturating_duration_since(self.epoch).as_nanos() as u64;
-            position = self.smoother.position_at(nanos);
+            let rate = self.smoother.nanos_per_sample();
+            position = (self.link.shared.map)
+                .short_of_jump(nanos, snapshot.generation, rate)
+                .unwrap_or_else(|| self.smoother.position_at(nanos));
         }
         // The core loops only while short of B: past it, as with a loop set behind, it plays on.
         match snapshot
