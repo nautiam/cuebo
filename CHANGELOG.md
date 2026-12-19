@@ -94,9 +94,6 @@ page.
 
 - The installers are not signed: see the note at the top of the release page.
 - A WAV file larger than 4 GB (RF64) cannot be read yet: use FLAC instead.
-- With slot 1 on **System default**, a slot 2 or 3 set to that same device can keep it when
-  slot 1 loses it, so slot 1 does not get it back: pick the device itself under **Output
-  device** instead of **System default**.
 - Slot 1's device lost while paused leaves the transport stopped rather than paused, at the
   same place, and it stays stopped when the device is back. Play goes on from there as
   usual, but playback paused by **Pause while labelling** does not start again when you

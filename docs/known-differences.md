@@ -290,9 +290,6 @@ chose.
   of resampling. When slot 1 is lost, the music of slots 2 and 3 is silent too.
 - When the music stops, the LTC on slot 2 or 3 can run on past the stopping point by up to
   half a frame. Slot 1 stops the LTC with the music at the same sample, as now.
-- With slot 1 on **System default**, a slot 2 or 3 set to that same device can keep it when
-  slot 1 loses it, so slot 1 does not get it back. Pick the device itself under **Output
-  device** instead of **System default**.
 - Slot 1's device lost while paused leaves the transport stopped rather than paused, at the
   same place, and it stays stopped when the device is back. Play goes on from there as
   usual, but playback paused by **Pause while labelling** does not start again when you
