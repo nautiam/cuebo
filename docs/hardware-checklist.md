@@ -332,6 +332,13 @@ where they say so.
   LTC input.
   Expected: the console runs at the timecode of the sender, within a frame, and keeps a
   steady clock through the short break above.
+- [ ] **Chase past the end of a track.** With a real audio device as slot 1, chase a short
+  track and let the sender run its timecode past the end of the track. Do it three times,
+  with the track set to **Stop**, to **Play the next track** and to **Go to the next track
+  and wait**.
+  Expected: all three times, Cuebo stands at the end of the track; nothing of the next track
+  is heard, and the selected track does not change. When the timecode comes back inside the
+  track, Cuebo chases it again.
 - [ ] **Stop chasing and Show Mode.** In Chase, press Space; then turn Show Mode on and try
   to change the source.
   Expected: Space says **Stop chasing** and takes Cuebo to Follow, with the music stopped.
