@@ -7568,8 +7568,14 @@ mod tests {
             let end = EndAction::PlayNext;
             push(link, Command::Next { track, end });
         };
-        let (link, mut renderer) = landing(0, 200_000 - 100, block_heard(10), 11, next);
+        let (mut link, mut renderer) = landing(0, 200_000 - 100, block_heard(10), 11, next);
+        while link.changes.try_pop().is_some() {}
         renderer.render(&mut [0.0; 2 * BLOCK], block_heard(11));
+        let mut told = None;
+        while let Some(change) = link.changes.try_pop() {
+            told = Some(change.loads);
+        }
+        assert_eq!(told, Some(2), "the switch was not queued as a change");
         assert_eq!(
             link.shared.read().loads,
             2,
