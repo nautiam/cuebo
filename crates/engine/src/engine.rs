@@ -1507,7 +1507,8 @@ fn frames_nanos(frames: usize, rate: u32) -> u64 {
 enum Message {
     Load(u64, Option<TrackSpec>, Option<Box<(TrackSpec, EndAction)>>),
     Play(u64),
-    Pause(u64),
+    /// When it was pressed.
+    Pause(u64, Instant),
     /// With the seek's number, to tell whether a newer one is queued.
     Seek(u64, i64, u64),
     ReturnToStart(u64, bool),
@@ -1705,7 +1706,7 @@ impl Engine {
     }
 
     pub fn pause(&self, seq: u64) {
-        self.send(Message::Pause(seq));
+        self.send(Message::Pause(seq, Instant::now()));
     }
 
     /// Loops the track it names whenever that track is current; `None` or a new range ends the
@@ -2987,7 +2988,7 @@ impl Control {
             self.seek_number = self.seek_number.max(number);
         }
         match message {
-            Message::Play(seq) | Message::Pause(seq) | Message::Seek(seq, _, _)
+            Message::Play(seq) | Message::Pause(seq, _) | Message::Seek(seq, _, _)
                 if self.driver == Driver::Chase =>
             {
                 self.stop_chasing();
@@ -3013,11 +3014,19 @@ impl Control {
                     self.line_took_all(follows);
                 }
             }
-            Message::Pause(seq) => {
+            Message::Pause(seq, pressed) => {
                 self.waiting_play = None;
                 self.sent_seq = seq;
                 let follows = self.open_unheard();
-                self.turn_unheard(None, Some(false));
+                // Heard on past the press, it stops where the core takes it, not back there.
+                let rendered = match self.link.shared.map.heard_rendered_until() {
+                    u64::MAX => None,
+                    nanos => Some(self.epoch + Duration::from_nanos(nanos)),
+                };
+                let heard = self
+                    .unheard
+                    .map(|line| (pressed + line.lead).max(rendered.unwrap_or(pressed)));
+                self.turn_unheard_at(None, Some(false), heard);
                 self.send(Command::Pause { seq });
                 self.land_pause_on_line();
                 self.line_took_all(follows);
@@ -4284,8 +4293,10 @@ impl Control {
         let span = self
             .loop_span(Some(view))
             .map(|(a, b)| (track(a), track(b)));
+        // Where it came from is known only since the line began: before, it was not in the loop.
+        let came = (at >= line.first).then_some(line.came);
         Some(
-            round_back(span, Some(line.came), line.position, position)
+            round_back(span, came, line.position, position)
                 .unwrap_or(position.max(view.pre_roll.1)),
         )
     }
@@ -4339,7 +4350,7 @@ impl Control {
         self.turn_unheard_at(position, moving, None);
     }
 
-    /// `heard`: when `position` is heard, for one sent landed by it.
+    /// `heard`: when the turn is heard: `position`, for one sent landed by it, or a Pause.
     fn turn_unheard_at(
         &mut self,
         position: Option<i64>,
@@ -4352,7 +4363,12 @@ impl Control {
         // Heard a lead after it is sent, as a core that ran would play it.
         let at = heard.unwrap_or_else(|| Instant::now() + line.lead);
         let sought = position.is_some();
-        if let Some(position) = position.or_else(|| self.unheard_at(at)) {
+        // A Pause taken in late stops back where it was pressed, on the line heard into it.
+        let position = position.or_else(|| match heard {
+            Some(heard) if heard < line.at => self.heard_on_line(heard),
+            _ => self.unheard_at(at),
+        });
+        if let Some(position) = position {
             let runs = line.moving && line.ran == Some((line.at, line.position));
             let ran = match moving {
                 _ if sought => None,

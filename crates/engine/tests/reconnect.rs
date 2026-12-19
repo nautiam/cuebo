@@ -85,6 +85,9 @@ struct Fake {
     live: Arc<AtomicUsize>,
     /// How late its threads or the probe woke at worst, in ns: a real callback is never late.
     worst_late_ns: Arc<AtomicU64>,
+    /// How long the engine's control thread is held at its next event, in ms.
+    holds_control_ms: Arc<AtomicU64>,
+    control_held: Arc<AtomicBool>,
 }
 
 /// A fake that woke this late was starved with the engine: what the chase saw is the machine's.
@@ -460,7 +463,23 @@ fn start(fake: &Arc<Fake>) -> Engine {
 
 fn start_loading(fake: &Arc<Fake>, loader: Loader) -> Engine {
     let devices: Arc<dyn Devices> = fake.clone();
-    Engine::start_with_devices(loader, devices, StreamConfig::in_memory_only(), |_| {})
+    let (hold, held) = (fake.holds_control_ms.clone(), fake.control_held.clone());
+    Engine::start_with_devices(loader, devices, StreamConfig::in_memory_only(), move |_| {
+        let ms = hold.swap(0, Ordering::SeqCst);
+        if ms > 0 {
+            held.store(true, Ordering::SeqCst);
+            sleep(Duration::from_millis(ms));
+        }
+    })
+}
+
+/// Holds the engine's control thread `ms` from its next event on, as a loaded machine can.
+fn hold_control(fake: &Fake, ms: u64) {
+    fake.control_held.store(false, Ordering::SeqCst);
+    fake.holds_control_ms.store(ms, Ordering::SeqCst);
+    wait_until("the control thread held", || {
+        fake.control_held.load(Ordering::SeqCst)
+    });
 }
 
 fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
@@ -2843,7 +2862,82 @@ fn a_play_sent_after_a_pause_to_a_device_that_stands_plays_on_once_it_is_lost() 
 fn a_pause_sent_to_a_device_that_stands_stops_the_playhead_where_it_was_sent() {
     let fake = Fake::new(&[("A", None, true)]);
     let engine = playing_on_a(&fake);
-    paused_while_it_stands(&fake, &engine);
+    paused_while_it_stands(&fake, &engine, 0);
+}
+
+#[test]
+fn a_pause_taken_in_late_by_a_device_that_stands_stops_the_playhead_where_it_was_pressed() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let engine = playing_on_a(&fake);
+    paused_while_it_stands(&fake, &engine, 200);
+}
+
+/// Heard as it plays, the core stops where it takes the Pause in: told stopped where it was
+/// pressed, the playhead would go back from what was heard since.
+#[test]
+fn a_pause_taken_in_late_while_the_core_is_heard_never_goes_back() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let engine = playing_on_a(&fake);
+    hold_control(&fake, 200);
+    engine.pause(3);
+    let mut last = engine.state().position_samples;
+    let until = Instant::now() + Duration::from_millis(800);
+    while Instant::now() < until {
+        let state = engine.state();
+        assert!(
+            state.position_samples >= last - i64::from(RATE) / 100,
+            "went back: {} after {last}",
+            state.position_samples
+        );
+        last = last.max(state.position_samples);
+        sleep(Duration::from_millis(2));
+    }
+    let state = engine.state();
+    assert_eq!((state.status, state.seq), (Status::Paused, 3), "{state:?}");
+}
+
+/// Still playing while the Pause comes in late: it has been heard on past where it was pressed,
+/// so it stops where the core takes it, not back there.
+#[test]
+fn a_pause_taken_in_late_while_the_device_plays_stops_where_the_core_takes_it() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let engine = playing_on_a(&fake);
+    hold_control(&fake, 200);
+    let sent = engine.state().position_samples;
+    engine.pause(3);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    sleep(Duration::from_millis(300));
+    let paused = engine.state().position_samples;
+    assert!(
+        paused >= sent + i64::from(RATE) * 15 / 100,
+        "paused {} ms past where it was pressed",
+        (paused - sent) * 1_000 / i64::from(RATE)
+    );
+}
+
+/// Pressed just short of a loop on a device that stands, taken in once the line ran into it:
+/// stopped short of A, not round the loop near B.
+#[test]
+fn a_pause_taken_in_late_just_short_of_a_loop_stops_short_of_it() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let engine = playing_on_a(&fake);
+    let a = engine.state().position_samples + i64::from(RATE);
+    let b = a + i64::from(RATE) / 2;
+    engine.set_loop(Some(LoopRange {
+        track_id: "a".into(),
+        start_sample: a as u64,
+        end_sample: b as u64,
+    }));
+    wait_until("the loop", || engine.state().loop_range.is_some());
+    wait_until("short of the loop", || {
+        engine.state().position_samples >= a - i64::from(RATE) * 15 / 100
+    });
+    hold_control(&fake, 200);
+    fake.plug("A", None).mute.store(true, Ordering::SeqCst);
+    engine.pause(3);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    let paused = engine.state().position_samples;
+    assert!(paused < a, "paused at {paused}, A at {a}, B at {b}");
 }
 
 /// Its clock runs fast: a line from the Pause and Play it took, seconds before, is behind it.
@@ -2859,16 +2953,21 @@ fn a_pause_and_play_the_device_took_long_before_it_stands_are_not_played_again()
     engine.play(4);
     wait_until("played", || engine.state().status == Status::Playing);
     sleep(Duration::from_secs(3));
-    paused_while_it_stands(&fake, &engine);
+    paused_while_it_stands(&fake, &engine, 0);
 }
 
 /// "A" stands, then a Pause is sent: the playhead stops there, and is held there once lost.
-fn paused_while_it_stands(fake: &Arc<Fake>, engine: &Engine) {
+/// `held_ms`: how long the control thread is held as the Pause is pressed.
+fn paused_while_it_stands(fake: &Arc<Fake>, engine: &Engine, held_ms: u64) {
+    if held_ms > 0 {
+        hold_control(fake, held_ms);
+    }
     fake.plug("A", None).mute.store(true, Ordering::SeqCst);
     let seq = engine.state().seq + 1;
     let sent = engine.state().position_samples;
     engine.pause(seq);
     let (mut last, mut lost, began) = (sent, None::<Instant>, Instant::now());
+    let mut told = false;
     while lost.is_none_or(|lost| lost.elapsed() < Duration::from_millis(500)) {
         assert!(began.elapsed() < PATIENCE, "never lost");
         let at = engine.state().position_samples;
@@ -2888,15 +2987,19 @@ fn paused_while_it_stands(fake: &Arc<Fake>, engine: &Engine) {
         if lost.is_none() && device(engine).is_none() {
             lost = Some(Instant::now());
         }
-        if lost.is_none() && began.elapsed() > Duration::from_millis(150) {
-            assert_eq!(
-                (state.status, state.seq),
-                (Status::Paused, seq),
-                "told while it stands"
+        if lost.is_none() {
+            let paused = (state.status, state.seq) == (Status::Paused, seq);
+            // Waited for, not timed: a loaded runner can take the Pause in late.
+            assert!(paused || !told, "{state:?} once told paused");
+            told = paused;
+            assert!(
+                told || began.elapsed() < Duration::from_secs(1),
+                "not told while it stands"
             );
         }
         sleep(Duration::from_millis(5));
     }
+    assert!(told, "not told while it stands");
     // Lost while it does not run on, it is held there.
     assert_ne!(engine.state().status, Status::Playing);
 }
@@ -3091,7 +3194,7 @@ fn a_loop_behind_the_playhead_is_not_taken_when_the_device_is_opened_again() {
 fn a_pause_sent_to_a_device_that_stands_past_a_loop_behind_stops_there() {
     let fake = Fake::new(&[("A", None, true)]);
     let (engine, _) = past_a_loop_behind(&fake);
-    paused_while_it_stands(&fake, &engine);
+    paused_while_it_stands(&fake, &engine, 0);
 }
 
 // Lost just before the line comes into the loop from before A: until the silent clock is
