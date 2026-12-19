@@ -299,9 +299,6 @@ chose.
   same place, and it stays stopped when the device is back. Play goes on from there as
   usual, but playback paused by **Pause while labelling** does not start again when you
   finish typing.
-- On macOS, chasing timecode with no audio output device on a busy computer, the playhead
-  can jump back once, by up to about 75 ms, just after it starts, then follows the timecode.
-  Choose an output device and it does not happen.
 - The level meters show the output only: no meter for the audio inputs, none while an audio file is exported, and no loudness (LUFS) or RMS.
 - LTC that runs backwards in a file is not recognised. 23.976 and 29.97 without drop-frame are reported but not set, because Cuebo has no such frame rate.
 - A track longer than 4 hours cannot be played. A track longer than 90 minutes cannot be played until it is read into the cache, which takes a while (*Preparing music… 42%*), and starts again from the beginning if it was cut short. A long next track that is not ready at the change makes Cuebo wait there until it is, then play; Pause cancels that wait, and the track does not start by itself. A next track left half read goes on reading in the background, one at a time, and picks up where it was when it is loaded again.

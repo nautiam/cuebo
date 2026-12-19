@@ -1026,6 +1026,11 @@ fn max_chase_lead(delay_nanos: u64) -> f64 {
     MAX_CHASE_LEAD + delay_nanos as f64 / 1e9
 }
 
+/// When a chase's seek taken `lead` ahead of `now` is heard.
+fn chase_heard(now: Instant, lead: f64) -> Instant {
+    now + Duration::from_secs_f64(lead.max(0.0))
+}
+
 /// The music is heard later or sooner by as much as the delay moved.
 fn shifted_lead(lead: f64, from_nanos: u64, to_nanos: u64) -> f64 {
     let moved = (to_nanos as f64 - from_nanos as f64) / 1e9;
@@ -1484,8 +1489,6 @@ struct Public {
     /// Slot 1's core's taps, as the control thread last saw them.
     live_taps: AtomicU64,
     retired_maps: AtomicU64,
-    /// The silent clock's longest wake past its tick, in nanoseconds, since the engine started.
-    silent_late_ns: Arc<AtomicU64>,
 }
 
 /// The caches eviction leaves.
@@ -1814,12 +1817,6 @@ impl Engine {
         self.public.live_taps.load(Ordering::Relaxed) as usize
     }
 
-    /// How late the silent clock woke at worst: what it rendered then is heard that much early.
-    #[doc(hidden)]
-    pub fn silent_clock_worst_late(&self) -> Duration {
-        Duration::from_nanos(self.public.silent_late_ns.load(Ordering::Relaxed))
-    }
-
     /// Old clocks held for the LTC slots that followed them: one never let go is a leak.
     #[doc(hidden)]
     pub fn retired_maps(&self) -> usize {
@@ -1887,7 +1884,6 @@ impl Public {
             slot_mixes: AtomicU64::new(0),
             live_taps: AtomicU64::new(0),
             retired_maps: AtomicU64::new(0),
-            silent_late_ns: Arc::default(),
         }
     }
 
@@ -3958,8 +3954,7 @@ impl Control {
     /// Built with the delay applied: the one wanted may have changed while it played.
     fn silent_clock(&mut self) -> (Option<Output>, Link) {
         let (link, renderer) = Link::new(SILENT_RATE, SILENT_CHANNELS, self.applied_delay_nanos);
-        let late = self.public.silent_late_ns.clone();
-        let output = match Silent::start(renderer, self.epoch, late) {
+        let output = match Silent::start(renderer, self.epoch) {
             Ok(silent) => Some(Output::Silent(silent)),
             Err(error) => {
                 self.device_problem = Some(Problem::DeviceOpen(format!(
@@ -4163,11 +4158,21 @@ impl Control {
     /// A Pause, Play or Seek that a new core which stands never applies turns the line it
     /// runs on.
     fn turn_unheard(&mut self, position: Option<i64>, moving: Option<bool>) {
+        self.turn_unheard_at(position, moving, None);
+    }
+
+    /// `heard`: when `position` is heard, for one sent landed by it.
+    fn turn_unheard_at(
+        &mut self,
+        position: Option<i64>,
+        moving: Option<bool>,
+        heard: Option<Instant>,
+    ) {
         let Some(line) = self.unheard.filter(|line| line.loads == self.current) else {
             return;
         };
         // Heard a lead after it is sent, as a core that ran would play it.
-        let at = Instant::now() + line.lead;
+        let at = heard.unwrap_or_else(|| Instant::now() + line.lead);
         let sought = position.is_some();
         if let Some(position) = position.or_else(|| self.unheard_at(at)) {
             let runs = line.moving && line.ran == Some((line.at, line.position));
@@ -6426,7 +6431,11 @@ impl Control {
         self.chase_seek(position, now, lead);
         // A play waiting for its music does not run the line yet.
         let plays = self.loading.is_none();
-        self.turn_unheard(Some(position), plays.then_some(true));
+        self.turn_unheard_at(
+            Some(position),
+            plays.then_some(true),
+            Some(chase_heard(now, lead)),
+        );
         let seq = self.sent_seq;
         if plays {
             self.send(Command::Play { seq });
@@ -6446,10 +6455,14 @@ impl Control {
             chase.off_since = None;
             chase.held = None;
         }
-        // Timecode coming in does not wait: a short silence beats falling behind it.
+        // Timecode coming in does not wait: a short silence beats falling behind it. Landed by
+        // when it is heard: a render that wakes late would otherwise start it early.
         let follows = self.open_unheard();
-        self.jump(position, false, None);
-        self.turn_unheard(Some(position), None);
+        // The line too, as the lead may not be its device's latency.
+        let heard = chase_heard(now, lead);
+        let meant = heard.saturating_duration_since(self.epoch).as_nanos() as u64;
+        self.jump(position, false, Some((meant, position)));
+        self.turn_unheard_at(Some(position), None, Some(heard));
         self.land_on_line();
         self.line_took_all(follows);
         self.probe(lead);
@@ -7505,6 +7518,35 @@ mod tests {
         let first = ltc.iter().position(|&sample| sample != 0.0);
         assert_eq!(first, Some((edge - sent - BLOCK as i64) as usize));
         drop(link);
+    }
+
+    /// A chase's seek and play on a core that stands, sent together, landed three blocks late.
+    fn seek_heard_then_play(play_seq: u64) -> i64 {
+        let (mut link, mut renderer) = Link::new(48_000, 2, 0);
+        let track = Some(counted("t", 200_000));
+        push(&mut link, Command::Load { seq: 1, track });
+        wire_and_map(&mut renderer, &link.shared, 0..13);
+        push(
+            &mut link,
+            Command::SeekHeard {
+                seq: 2,
+                position: 50_000,
+                heard_at: block_heard(10),
+                came: 50_000,
+            },
+        );
+        push(&mut link, Command::Play { seq: play_seq });
+        landed_at(&link, &mut renderer, 13)
+    }
+
+    #[test]
+    fn a_seek_heard_is_landed_by_the_play_sent_with_it() {
+        assert_eq!(seek_heard_then_play(2), 50_000 + 3 * BLOCK as i64);
+    }
+
+    #[test]
+    fn a_later_play_drops_a_seek_heard() {
+        assert_eq!(seek_heard_then_play(3), 50_000);
     }
 
     #[test]

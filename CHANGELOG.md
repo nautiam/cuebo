@@ -108,10 +108,6 @@ page.
   same place, and it stays stopped when the device is back. Play goes on from there as
   usual, but playback paused by **Pause while labelling** does not start again when you
   finish typing.
-- On macOS, chasing timecode with no audio output device, while the computer is busy, the
-  playhead can start a little ahead of the timecode and jump back once, by up to about 75 ms,
-  within the first fifth of a second; it then follows the timecode as usual. With an output
-  device chosen this does not happen.
 
 Everything that changed while Cuebo was built, before this release, is listed at the end of
 the [changelog](https://github.com/nautiam/cuebo/blob/main/CHANGELOG.md), under *Before 0.1.0
