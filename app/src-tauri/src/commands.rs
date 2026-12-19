@@ -733,6 +733,28 @@ pub fn settings_save(
     settings::save(&config_dir(&app)?, &settings).map_err(|error| CommandError::new("io", error))
 }
 
+/// Off the engine's thread, and under the video window's lock as every save.
+pub fn save_learnt(app: &AppHandle) {
+    let Some(host) = app.try_state::<AudioHost>() else {
+        return;
+    };
+    let place = app.state::<VideoPlace>();
+    let place = place.lock();
+    let Some(mut settings) = host.applied() else {
+        return;
+    };
+    settings.video.window = place.clone();
+    let saved = config_dir(app).and_then(|dir| {
+        settings::save(&dir, &settings).map_err(|error| CommandError::new("io", error))
+    });
+    if let Err(error) = saved {
+        crate::log::line(format_args!(
+            "Cuebo could not save the ids of its devices: {}",
+            error.message
+        ));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

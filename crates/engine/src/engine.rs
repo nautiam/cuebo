@@ -388,8 +388,6 @@ pub struct LtcSlotStatus {
     pub joining: bool,
     /// Open on another device than the one it is set to.
     pub stand_in: bool,
-    /// The stored id of the device it is set to by label alone, read from that device open.
-    pub wanted_id: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -416,8 +414,6 @@ pub struct MusicSlotStatus {
     pub last_channels: Option<u16>,
     /// Running on another device than the one chosen.
     pub stand_in: bool,
-    /// As `LtcSlotStatus::wanted_id`, for the device chosen.
-    pub wanted_id: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -3921,7 +3917,6 @@ impl Control {
                 stand_in: slot.out.as_ref().zip(slot.wanted.as_ref()).is_some_and(
                     |(out, wanted)| !same(&DeviceRef::of(&out.opened.info), &wanted.device_ref()),
                 ),
-                wanted_id: None,
             })
             .collect()
     }

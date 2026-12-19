@@ -301,8 +301,10 @@ pub fn stored_id(display: &str) -> Option<String> {
 
 /// The stored `id` of an open device, when `label` names that device by its raw id.
 pub fn learnt_id(label: &str, id: Option<&str>) -> Option<String> {
-    let _ = (label, id);
-    None
+    let id = id?;
+    let raw = id.split_once(':')?.1;
+    // "name (id) #2": another device shares that raw id.
+    (label.ends_with(')') && parts(label).1 == Some(raw)).then(|| id.to_string())
 }
 
 /// The base name and id a listed name was made from: "name (id)", "name #n", or both.

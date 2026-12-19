@@ -282,7 +282,7 @@ pub struct AudioOutput {
     /// None is the operating system's default output.
     pub device: Option<String>,
     /// The backend's id of `device`, with its host; the label stays for an older Cuebo.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "any_text")]
     pub device_id: Option<String>,
     /// By device name; a device not listed gets the default routing.
     pub routes: BTreeMap<String, Vec<ChannelSource>>,
@@ -319,6 +319,12 @@ pub struct LtcSlotSetting {
     pub music: bool,
 }
 
+/// Not a string is none, rather than the whole section lost.
+fn any_text<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value.as_str().map(str::to_string))
+}
+
 /// Never fails, as the window's own reading: a bad field costs only that field of that slot.
 fn ltc_slots<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
@@ -342,7 +348,10 @@ fn ltc_slots<'de, D: serde::Deserializer<'de>>(
                     .and_then(serde_json::Value::as_str)
                     .filter(|name| !name.trim().is_empty())
                     .map(str::to_string),
-                device_id: None,
+                device_id: slot
+                    .get("deviceId")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_string),
                 delay_ms,
                 music: slot.get("music") == Some(&serde_json::Value::Bool(true)),
             }
@@ -810,6 +819,26 @@ pub fn check_osc(
     }
 }
 
+/// Kept only with its device, and in the form the engine stores.
+fn stored_device_id(id: &mut Option<String>, device: Option<&String>) {
+    if device.is_none()
+        || id.as_deref().is_some_and(|text| {
+            text.chars().count() > MAX_NAME_CHARS
+                || cuebo_engine::device_watch::stored_id(text).as_deref() != Some(text)
+        })
+    {
+        *id = None;
+    }
+}
+
+/// By id when both have one: twins can be saved under one label.
+fn same_device(a: &LtcSlotSetting, b: &LtcSlotSetting) -> bool {
+    match (&a.device_id, &b.device_id) {
+        (Some(a), Some(b)) => a == b,
+        _ => a.device == b.device,
+    }
+}
+
 fn short_name(name: &mut Option<String>) {
     if name
         .as_deref()
@@ -916,6 +945,7 @@ impl Settings {
             audio.cache_cap_gb = DEFAULT_CACHE_CAP_GB;
         }
         short_name(&mut audio.device);
+        stored_device_id(&mut audio.device_id, audio.device.as_ref());
         if audio.routes.len() > MAX_ROUTED_DEVICES {
             audio.routes.clear();
         }
@@ -927,6 +957,7 @@ impl Settings {
             .resize_with(LTC_SLOT_COUNT, LtcSlotSetting::default);
         for slot in &mut audio.ltc_slots {
             short_name(&mut slot.device);
+            stored_device_id(&mut slot.device_id, slot.device.as_ref());
             if !(-MAX_LTC_DELAY_MS..=MAX_LTC_DELAY_MS).contains(&slot.delay_ms) {
                 slot.delay_ms = 0;
             }
@@ -940,7 +971,7 @@ impl Settings {
                 && slot.device.is_some()
                 && earlier
                     .iter()
-                    .any(|one| one.enabled && one.device == slot.device)
+                    .any(|one| one.enabled && same_device(one, slot))
             {
                 slot.enabled = false;
             }
@@ -2030,7 +2061,7 @@ mod tests {
             serde_json::json!(""),
             serde_json::json!(" "),
             serde_json::json!(5),
-            serde_json::json!("hw:CARD=USB"),
+            serde_json::json!("id1"),
             serde_json::json!("alsa:hw:0,0"),
             serde_json::json!("alsa:hw:CARD=1,DEV=0"),
             serde_json::json!(long),
