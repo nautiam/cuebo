@@ -4220,6 +4220,11 @@ impl Control {
 
     /// Where a running install's line is at `at`, while the new core has not applied it.
     fn unheard_at(&self, at: Instant) -> Option<i64> {
+        self.line_at(at, false)
+    }
+
+    /// `past_end`: for a new core to land on, so not held short of the end.
+    fn line_at(&self, at: Instant, past_end: bool) -> Option<i64> {
         let line = self.unheard.filter(|line| line.loads == self.current)?;
         let Some(view) = self.view.as_deref() else {
             return Some(line.position);
@@ -4230,7 +4235,7 @@ impl Control {
         };
         let mut position = line.position + (since * f64::from(view.rate)) as i64;
         let track = |engine| to_track(engine, view.rate, self.engine_rate);
-        // As the core plays it: round a loop it plays into, and short of the end.
+        // As the core plays it: round a loop it plays into.
         if let Some((a, b)) = self
             .loop_span(Some(view))
             .map(|(a, b)| (track(a), track(b)))
@@ -4239,14 +4244,17 @@ impl Control {
                 position = a + (position - a) % (b - a);
             }
         }
-        Some(position.min(view.frames.1 - 1))
+        Some(match past_end {
+            true => position,
+            false => position.min(view.frames.1 - 1),
+        })
     }
 
     /// Where the line is heard at `at`: before its turn, back on the line heard running into it.
     fn heard_on_line(&self, at: Instant) -> Option<i64> {
         let line = self.unheard.filter(|line| line.loads == self.current)?;
         if at >= line.at || line.ran != Some((line.at, line.position)) {
-            return self.unheard_at(at);
+            return self.line_at(at, true);
         }
         let view = self.view.as_deref()?;
         let back = line.at.duration_since(at).as_secs_f64() * f64::from(view.rate);

@@ -3765,3 +3765,64 @@ fn a_seek_to_the_loop_start_then_the_device_opened_again_stays_at_the_start() {
         );
     }
 }
+
+/// Where the line the playhead runs on meets the Unix epoch, in samples, counting "b" on from
+/// the end of "a".
+fn line_into_b(state: &TransportState) -> f64 {
+    let into = match state.track_id.as_deref() {
+        Some("b") => i64::from(RATE) * 30,
+        _ => 0,
+    };
+    let heard_ms = state.heard_at_unix_ms.expect("heard");
+    (state.position_samples + into) as f64 - f64::from(RATE) / 1e3 * heard_ms
+}
+
+/// Opened again near the end of "a" on a device that stands after its first block, then lost
+/// once the line has run past the end: "b" plays on from the line.
+#[test]
+fn a_device_lost_again_past_the_end_before_its_core_is_heard_plays_the_next_track_on() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let plug = fake.plug("A", None);
+    let engine = start(&fake);
+    engine.set_device(Some("A"));
+    engine.load(1, Some(spec()));
+    let b = TrackSpec {
+        id: "b".into(),
+        media: Some("b.wav".into()),
+        ..spec()
+    };
+    engine.set_next(Some(b), EndAction::PlayNext);
+    let end = i64::from(RATE) * 30;
+    engine.seek(2, end - i64::from(RATE));
+    engine.play(3);
+    wait_until("A plays", || {
+        engine.state().status == Status::Playing && device(&engine).as_deref() == Some("A")
+    });
+    wait_until("near the end", || {
+        engine.state().position_samples >= end - i64::from(RATE) * 3 / 10
+    });
+    let before = line_into_b(&engine.state());
+    plug.stands.store(true, Ordering::SeqCst);
+    fake.health("A", None)
+        .invalidate("the sample rate changed".into());
+    // Told while it stands, the line is held short of the end of "a".
+    let until = Instant::now() + Duration::from_millis(600);
+    while Instant::now() < until {
+        let state = engine.state();
+        if state.track_id.as_deref() == Some("a") {
+            assert!(
+                state.position_samples < end,
+                "told {} in a",
+                state.position_samples
+            );
+        }
+        sleep(Duration::from_millis(2));
+    }
+    fake.unplug("A", None);
+    wait_until("lost", || device(&engine).is_none());
+    sleep(Duration::from_millis(500));
+    let after = engine.state();
+    assert_eq!(after.track_id.as_deref(), Some("b"), "{after:?}");
+    let off = line_into_b(&after) - before;
+    assert!(off.abs() < 600.0, "{off:.0} samples off");
+}
