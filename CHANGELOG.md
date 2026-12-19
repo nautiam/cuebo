@@ -745,6 +745,8 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   sample rate, say), the music and the timecode go on from where they are heard; before,
   they jumped about 50-60 ms ahead. The playhead and the position on screen no longer jump a
   few milliseconds ahead (3 to 8 ms) for a moment either, just as the device starts again.
+  A device opened again that then does not start no longer holds the playhead still: it runs
+  on with the music until Cuebo counts the device as lost, after about 2 seconds.
 - With an A–B loop set behind the playhead, losing the device or having it opened again
   while playing, or pausing while the device stands still, no longer sends the music back to
   A to loop there: it plays on to the end of the track, as the loop is behind it.
