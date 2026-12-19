@@ -243,6 +243,8 @@ pub enum Command {
         /// Where the line was as it began to run on, `None` for one with no past: see
         /// `round_back`.
         came: Option<i64>,
+        /// A Play off a line that stood: heard early, it starts where it stood, not before.
+        stood: bool,
     },
     ReturnToStart {
         seq: u64,
@@ -396,7 +398,7 @@ pub struct Core {
     /// Frames rendered with nothing sounding since the last that sounded.
     silent: usize,
     /// Kept from a `SeekHeard` (its seq first) until the run on or play it waits for plays.
-    seek_heard: Option<(u64, u64, Option<i64>)>,
+    seek_heard: Option<(u64, u64, Option<i64>, bool)>,
 }
 
 impl Core {
@@ -593,9 +595,10 @@ impl Core {
                 position,
                 heard_at,
                 came,
+                stood,
             } => {
                 self.seek(seq, position);
-                self.seek_heard = Some((seq, heard_at, came));
+                self.seek_heard = Some((seq, heard_at, came, stood));
             }
             Command::ReturnToStart { seq, enabled } => {
                 self.seq = seq;
@@ -673,7 +676,8 @@ impl Core {
     /// Before the block from `wire` is published: on by as long as it is heard off `heard_at`,
     /// round the loop and up to the end as playing goes.
     pub fn land_seek(&mut self, wire: u64) {
-        let Some((_, meant, came)) = self.seek_heard.filter(|_| self.status == Status::Playing)
+        let Some((_, meant, came, stood)) =
+            self.seek_heard.filter(|_| self.status == Status::Playing)
         else {
             return;
         };
@@ -682,7 +686,7 @@ impl Core {
         let heard = wire + self.delay as u64 * 1_000_000_000 / rate;
         let late = (heard as f64 - meant as f64) * rate as f64 / 1e9;
         let (from, to) = (self.position, self.position + late.round() as i64);
-        if to == from {
+        if to == from || (stood && to < from) {
             return;
         }
         let back = match self.loop_span {
@@ -2670,6 +2674,7 @@ mod tests {
             position: 10_100,
             heard_at: meant,
             came: Some(came),
+            stood: false,
         });
         core.land_seek(meant - 200 * 1_000_000_000 / u64::from(SR));
         core.snapshot().position
@@ -2685,6 +2690,40 @@ mod tests {
         assert_eq!(landed_just_past_a(12_000), 19_900);
     }
 
+    /// A Play landed on a line with no past at 10 000, heard `by` samples off when meant.
+    fn landed_off_a_line(stood: bool, by: i64) -> i64 {
+        let track = played(Kind::Memory, "t", 1.0, 30_000, 0);
+        let mut core = core();
+        load(&mut core, &track);
+        core.apply(Command::Play { seq: 2 });
+        let meant: u64 = 1_000_000_000;
+        core.apply(Command::SeekHeard {
+            seq: 3,
+            position: 10_000,
+            heard_at: meant,
+            came: None,
+            stood,
+        });
+        let off = by.unsigned_abs() * 1_000_000_000 / u64::from(SR);
+        core.land_seek(if by < 0 { meant - off } else { meant + off });
+        core.snapshot().position
+    }
+
+    #[test]
+    fn a_play_off_a_line_that_stood_heard_early_starts_where_it_stood() {
+        assert_eq!(landed_off_a_line(true, -200), 10_000);
+    }
+
+    #[test]
+    fn a_play_off_a_line_that_stood_heard_late_lands_on_by_as_much() {
+        assert_eq!(landed_off_a_line(true, 300), 10_300);
+    }
+
+    #[test]
+    fn a_line_with_no_past_heard_early_lands_back_by_as_much() {
+        assert_eq!(landed_off_a_line(false, -200), 9_800);
+    }
+
     /// Track "a" of 1000 samples landed 300 on from 900, 100 short of its end, as the device
     /// it ran on is heard later than meant; `then` comes after it.
     fn landed_past_the_end(mut core: Core, then: Option<Arc<LoadedTrack>>, end: EndAction) -> Core {
@@ -2697,6 +2736,7 @@ mod tests {
             position: 900,
             heard_at: meant,
             came: Some(900),
+            stood: false,
         });
         core.land_seek(meant + 300 * 1_000_000_000 / u64::from(SR));
         core

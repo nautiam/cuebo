@@ -1481,6 +1481,12 @@ fn a_pause_and_a_play_on_a_core_that_stands_never_go_back() {
         });
         let (_, back) = stood(&seen);
         assert!(!back, "went back");
+        // Landed early, the music starts where the line stood, up to a lead early (#57): what is
+        // told steps on by no more than that, and a frame.
+        let rate = i64::from(spec().sample_rate);
+        let most = rate / 10 + rate / 30;
+        let step = seen.windows(2).map(|pair| pair[1].1 - pair[0].1).max();
+        assert!(step.unwrap() <= most, "stepped on {step:?} samples");
         let (end, last) = (seen.last().unwrap().0, seen.last().unwrap().1);
         let tail = seen
             .iter()
