@@ -11,8 +11,8 @@ export const useEngineStatus = create<{
 function heard(status: EngineStatus) {
   useEngineStatus.setState(({ lastOpen }) => ({
     status,
-    // A device chosen by name is routed under that name: one open before it is no clue.
-    lastOpen: status.musicSlot?.wanted ? null : (status.device?.name ?? lastOpen),
+    // A device chosen by name that opens is routed under that name: one open before is no clue.
+    lastOpen: status.musicSlot?.wanted && status.device ? null : (status.device?.name ?? lastOpen),
   }));
 }
 
