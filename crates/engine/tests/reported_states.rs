@@ -242,8 +242,17 @@ fn a_pause_while_the_device_hangs_is_told_with_its_own_seq() {
     engine.play(4);
     sleep(Duration::from_millis(20));
     engine.pause(5);
-    sleep(Duration::from_millis(40));
-    assert_eq!(engine.state().seq, 5, "{:?}", told.lock().unwrap());
+    // Waited for, not slept: a test thread that wakes late is no reason to fail it.
+    let paused = Instant::now();
+    while engine.state().seq != 5 && paused.elapsed() < Duration::from_secs(1) {
+        sleep(Duration::from_millis(2));
+    }
+    let state = engine.state();
+    let told_by = paused.elapsed();
+    assert_eq!(
+        state.seq, 5,
+        "not told in {told_by:?} while it hangs: {state:?}"
+    );
     racing.stalled.store(false, Ordering::SeqCst);
     wait_until("the last pause", || engine.state().seq == 5);
     sleep(Duration::from_millis(100));
