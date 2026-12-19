@@ -1285,27 +1285,33 @@ fn one_short_dip_does_not_put_a_slot_behind() {
 
 #[test]
 fn a_slot_1_stall_longer_than_the_lead_does_not_put_a_slot_behind() {
-    let fake = Fake::new();
-    set_latency(&fake, "music", 10);
-    set_latency(&fake, "ltc a", 25);
-    let engine = engine_with(&fake, vec![Some(music_slot("ltc a"))]);
-    wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
-    engine.play(2);
-    wait_until("play", || engine.state().status == Status::Playing);
-    sleep(Duration::from_secs(2));
-    // About 30 ms of lead: slot 2's ring runs dry, through no fault of its own.
-    fake.hold("music", true);
-    sleep(Duration::from_millis(60));
-    fake.hold("music", false);
-    let until = Instant::now() + Duration::from_secs(2);
-    while Instant::now() < until {
-        assert!(!behind(&engine, 0), "behind after slot 1 stalled");
-        sleep(Duration::from_millis(10));
-    }
-    record(&fake, &["music", "ltc a"]);
-    sleep(Duration::from_secs(1));
-    let worst = worst_offset(&fake, "music", "ltc a");
-    assert!(worst < 3.0, "slot 2 is {worst} samples off slot 1");
+    on_time(|fake| {
+        set_latency(fake, "music", 10);
+        set_latency(fake, "ltc a", 25);
+        let engine = engine_with(fake, vec![Some(music_slot("ltc a"))]);
+        wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
+        sleep(Duration::from_secs(2));
+        // About 30 ms of lead: slot 2's ring runs dry, through no fault of its own.
+        fake.hold("music", true);
+        sleep(Duration::from_millis(60));
+        fake.hold("music", false);
+        fake.worst_late_ns.store(0, Ordering::SeqCst);
+        let until = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < until {
+            assert!(!behind(&engine, 0), "behind after slot 1 stalled");
+            sleep(Duration::from_millis(10));
+        }
+        record(fake, &["music", "ltc a"]);
+        sleep(Duration::from_secs(1));
+        let worst = worst_offset(fake, "music", "ltc a");
+        let late = Duration::from_nanos(fake.worst_late_ns.load(Ordering::SeqCst));
+        assert!(
+            worst < 3.0,
+            "slot 2 is {worst} samples off slot 1, the fake {late:?} late at worst"
+        );
+    });
 }
 
 #[test]
