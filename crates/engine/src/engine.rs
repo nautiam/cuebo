@@ -2912,6 +2912,7 @@ impl Control {
                 let follows = self.open_unheard();
                 self.turn_unheard(Some(position), None);
                 self.seek_to(position);
+                self.land_on_line();
                 self.line_took_all(follows);
                 let sent = self.commands_sent + self.backlog.len() as u64;
                 self.asked_seek = Some((sent, self.current, position));
@@ -4174,8 +4175,8 @@ impl Control {
     }
 
     /// A core heard, then standing, comes in on the line once it calls back again, not late by
-    /// as long as it stood, or stays where it stops. Sent after the Play or Pause, which drops
-    /// a landing sent before it; a core paused never lands it, only seeks.
+    /// as long as it stood, or stays where it stops. Sent after the Play, Pause or Seek, which
+    /// drops a landing sent before it; a core paused never lands it, only seeks.
     fn land_on_line(&mut self) {
         let Some(line) = self.unheard.filter(|line| line.loads == self.current) else {
             return;

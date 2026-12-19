@@ -1943,48 +1943,69 @@ fn a_pause_while_the_device_stands_returns_to_start_when_the_device_calls_back()
 #[test]
 fn a_seek_while_the_device_stands_comes_in_on_its_line_when_the_device_calls_back() {
     for resume in [300, 1_000].map(Duration::from_millis) {
-        let fake = Fake::new(&[("A", None, true)]);
-        let plug = fake.plug("A", None);
-        plug.skips_mute.store(true, Ordering::SeqCst);
-        let engine = start_loading(&fake, ramp());
-        engine.set_device(Some("A"));
-        engine.load(1, Some(spec()));
-        engine.play(2);
-        wait_until("A plays", || {
-            engine.state().status == Status::Playing && device(&engine).as_deref() == Some("A")
-        });
-        sleep(Duration::from_millis(500));
-        plug.mute.store(true, Ordering::SeqCst);
-        // Past a stall, well short of a loss.
-        sleep(Duration::from_millis(300));
-        let target = i64::from(RATE) * 10;
-        let sent = Instant::now();
-        engine.seek(3, target);
-        let (mut resumed, mut most, mut back) = (None, None::<i64>, 0);
-        while sent.elapsed() < resume + Duration::from_millis(700) {
-            if resumed.is_none() && sent.elapsed() >= resume {
-                plug.mute.store(false, Ordering::SeqCst);
-                resumed = Some(Instant::now());
-            }
-            let at = engine.state().position_samples;
-            if at >= target - FRAME {
-                back = back.max(most.map_or(0, |most| most - at));
-                most = Some(most.map_or(at, |most| most.max(at)));
-            }
-            sleep(Duration::from_millis(3));
+        seek_while_the_device_stands(resume, false);
+    }
+}
+
+/// As a seek on a core that runs, it is where a Pause returns to.
+#[test]
+fn a_seek_while_the_device_stands_is_where_return_to_start_goes_back_to() {
+    seek_while_the_device_stands(Duration::from_millis(300), true);
+}
+
+fn seek_while_the_device_stands(resume: Duration, return_to_start: bool) {
+    let fake = Fake::new(&[("A", None, true)]);
+    let plug = fake.plug("A", None);
+    plug.skips_mute.store(true, Ordering::SeqCst);
+    let engine = start_loading(&fake, ramp());
+    engine.set_device(Some("A"));
+    engine.load(1, Some(spec()));
+    engine.set_return_to_start(2, return_to_start);
+    engine.play(3);
+    wait_until("A plays", || {
+        engine.state().status == Status::Playing && device(&engine).as_deref() == Some("A")
+    });
+    sleep(Duration::from_millis(500));
+    plug.mute.store(true, Ordering::SeqCst);
+    // Past a stall, well short of a loss.
+    sleep(Duration::from_millis(300));
+    let target = i64::from(RATE) * 10;
+    let sent = Instant::now();
+    engine.seek(4, target);
+    let (mut resumed, mut most, mut back) = (None, None::<i64>, 0);
+    while sent.elapsed() < resume + Duration::from_millis(700) {
+        if resumed.is_none() && sent.elapsed() >= resume {
+            plug.mute.store(false, Ordering::SeqCst);
+            resumed = Some(Instant::now());
         }
-        assert_eq!(device(&engine).as_deref(), Some("A"), "taken as lost");
-        let heard = heard_on_a(&fake, resumed.unwrap() + Duration::from_millis(100));
-        let off = heard
-            .iter()
-            .find_map(|&(at, position)| Some((at, position?)))
-            .map(|(at, position)| {
-                let line = target as f64 + at.duration_since(sent).as_secs_f64() * f64::from(RATE);
-                (position - line) / f64::from(RATE) * 1e3
-            });
+        let at = engine.state().position_samples;
+        if at >= target - FRAME {
+            back = back.max(most.map_or(0, |most| most - at));
+            most = Some(most.map_or(at, |most| most.max(at)));
+        }
+        sleep(Duration::from_millis(3));
+    }
+    assert_eq!(device(&engine).as_deref(), Some("A"), "taken as lost");
+    let heard = heard_on_a(&fake, resumed.unwrap() + Duration::from_millis(100));
+    let off = heard
+        .iter()
+        .find_map(|&(at, position)| Some((at, position?)))
+        .map(|(at, position)| {
+            let line = target as f64 + at.duration_since(sent).as_secs_f64() * f64::from(RATE);
+            (position - line) / f64::from(RATE) * 1e3
+        });
+    assert!(
+        back <= FRAME && off.is_some_and(|off| off.abs() < 5.0),
+        "back {resume:?} on: went back {back} samples, came in {off:?} ms off"
+    );
+    if return_to_start {
+        engine.pause(5);
+        wait_until("paused", || engine.state().status == Status::Paused);
+        sleep(Duration::from_millis(200));
+        let at = engine.state().position_samples;
         assert!(
-            back <= FRAME && off.is_some_and(|off| off.abs() < 5.0),
-            "back {resume:?} on: went back {back} samples, came in {off:?} ms off"
+            (at - target).abs() <= FRAME,
+            "went back to {at}, sought {target}"
         );
     }
 }
