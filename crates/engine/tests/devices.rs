@@ -1763,11 +1763,11 @@ fn a_device_lost_while_paused_stays_paused_through_the_music_loaded_again() {
 }
 
 /// Paused, then if `lose_it` lost, and `act` while the music loads again slowly for the
-/// silent clock; what is told once it has loaded.
+/// silent clock. Returns what was told paused, and what is told a while after `act`.
 fn acted_on_while_the_music_loads_again(
     lose_it: bool,
     act: impl Fn(&Engine),
-) -> (Engine, TransportState) {
+) -> (Engine, TransportState, TransportState) {
     let (fake, rates) = (Arc::new(Fake::default()), Arc::<Mutex<Vec<u32>>>::default());
     let quick = loader_of(rates.clone(), 2);
     let slow: Loader = Arc::new(
@@ -1786,12 +1786,19 @@ fn acted_on_while_the_music_loads_again(
     wait_for(&engine, |state| state.status == Status::Playing);
     nap(Duration::from_millis(300));
     engine.pause(3);
-    wait_for(&engine, |state| state.status == Status::Paused);
+    let paused = wait_for(&engine, |state| state.status == Status::Paused);
     if lose_it {
         lose(&engine, &fake);
     }
     nap(Duration::from_millis(100));
     act(&engine);
+    if lose_it {
+        assert_eq!(
+            rates.lock().unwrap().len(),
+            1,
+            "acted once it had loaded again"
+        );
+    }
     let until = Instant::now() + Duration::from_secs(3);
     while lose_it && rates.lock().unwrap().len() < 2 {
         assert!(Instant::now() < until, "never loaded again");
@@ -1799,12 +1806,12 @@ fn acted_on_while_the_music_loads_again(
     }
     nap(Duration::from_millis(900));
     let state = engine.state();
-    (engine, state)
+    (engine, paused, state)
 }
 
 #[test]
 fn a_play_while_the_music_loads_again_after_a_paused_loss_plays() {
-    let (engine, state) = acted_on_while_the_music_loads_again(true, |engine| engine.play(4));
+    let (engine, _, state) = acted_on_while_the_music_loads_again(true, |engine| engine.play(4));
     assert_eq!((state.status, state.seq), (Status::Playing, 4), "{state:?}");
     nap(Duration::from_millis(200));
     let on = engine.state();
@@ -1815,10 +1822,10 @@ fn a_play_while_the_music_loads_again_after_a_paused_loss_plays() {
     );
 }
 
-/// As told with no loss: a Stop or Seek leaves a paused transport paused.
+/// As told with no loss: a Stop or Seek leaves a paused transport paused, where it was sent.
 fn told_as_without_the_loss(act: impl Fn(&Engine)) {
-    let (_, kept) = acted_on_while_the_music_loads_again(false, &act);
-    let (_, lost) = acted_on_while_the_music_loads_again(true, &act);
+    let (_, _, kept) = acted_on_while_the_music_loads_again(false, &act);
+    let (_, _, lost) = acted_on_while_the_music_loads_again(true, &act);
     let told = |state: &TransportState| (state.status, state.seq, state.position_samples);
     assert_eq!(told(&lost), told(&kept), "{lost:?}");
 }
@@ -1847,10 +1854,51 @@ impl TimecodeSource for NoTimecode {
     }
 }
 
+/// With no loss a chase that takes over leaves the transport paused where it was: taking over
+/// does not drop the hold the music coming in keeps.
 #[test]
 fn a_chase_taking_over_while_the_music_loads_again_after_a_paused_loss_is_told_as_without_it() {
-    told_as_without_the_loss(|engine| {
+    let chase = |engine: &Engine| {
         let source = Box::new(NoTimecode);
         engine.set_timecode_in(Some((source, ChaseConfig::default(), ChaseMode::Chase)));
-    });
+    };
+    let (_, kept_paused, kept) = acted_on_while_the_music_loads_again(false, chase);
+    let (_, lost_paused, lost) = acted_on_while_the_music_loads_again(true, chase);
+    assert_eq!((lost.status, lost.seq), (kept.status, kept.seq), "{lost:?}");
+    assert_eq!(kept.position_samples, kept_paused.position_samples);
+    assert_eq!(lost.position_samples, lost_paused.position_samples);
+}
+
+/// Lost while paused and loaded again, then ejected: tracks loaded once the device is back
+/// are not held paused by the load before the eject.
+#[test]
+fn tracks_loaded_after_an_eject_are_not_held_paused_by_a_paused_loss_before() {
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::<Mutex<Vec<u32>>>::default());
+    let engine = start(&fake, &rates);
+    engine.set_device(Some("fake"));
+    engine.load(1, Some(named("a")));
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    nap(Duration::from_millis(300));
+    engine.pause(3);
+    wait_for(&engine, |state| state.status == Status::Paused);
+    lose(&engine, &fake);
+    let until = Instant::now() + Duration::from_secs(3);
+    while rates.lock().unwrap().len() < 2 {
+        assert!(Instant::now() < until, "never loaded again");
+        nap(Duration::from_millis(5));
+    }
+    nap(Duration::from_millis(200));
+    engine.load(4, None);
+    nap(Duration::from_millis(100));
+    found_again(&engine, &fake);
+    engine.load(5, Some(named("b")));
+    engine.load(6, Some(named("c")));
+    nap(Duration::from_millis(500));
+    let state = engine.state();
+    assert_eq!(
+        (state.status, state.track_id.as_deref()),
+        (Status::Stopped, Some("c")),
+        "{state:?}"
+    );
 }
