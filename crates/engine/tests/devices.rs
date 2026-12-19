@@ -1805,6 +1805,17 @@ fn lost_at_the_end_with_b_slow(
     slow: Duration,
     fails: bool,
 ) -> (Engine, f64, bool) {
+    lost_before_the_end_with_b_slow(fake, 100, slow_rate, slow, fails)
+}
+
+/// As `lost_at_the_end_with_b_slow`, lost `lead_ms` before the end.
+fn lost_before_the_end_with_b_slow(
+    fake: &Arc<Fake>,
+    lead_ms: i64,
+    slow_rate: u32,
+    slow: Duration,
+    fails: bool,
+) -> (Engine, f64, bool) {
     let plain = loader(Arc::default());
     let loader: Loader = Arc::new(
         move |path: &Path, ltc: &[u16], rate: u32, cancel: &AtomicBool| {
@@ -1828,7 +1839,7 @@ fn lost_at_the_end_with_b_slow(
     nap(Duration::from_millis(1_000));
     let before = line_of(&engine.state());
     let until = Instant::now() + Duration::from_secs(2);
-    while engine.state().position_samples < 96_000 - 48 * 100 && Instant::now() < until {
+    while engine.state().position_samples < 96_000 - 48 * lead_ms && Instant::now() < until {
         nap(Duration::from_millis(1));
     }
     let watching = AtomicBool::new(true);
@@ -1903,6 +1914,24 @@ fn a_next_that_fails_to_decode_again_after_a_loss_at_the_end_stops_with_the_prob
         let (engine, _, _) = lost_at_the_end_with_b_slow(fake, 48_000, slow, true);
         let state = engine.state();
         assert_eq!(state.status, Status::Stopped, "{state:?}");
+        assert_eq!(state.track_id.as_deref(), Some("b"), "{state:?}");
+        assert_eq!(state.position_samples, 0, "{state:?}");
+        assert!(
+            matches!(engine.status().media_problem, Some(Problem::Media(_))),
+            "{:?}",
+            engine.status().media_problem
+        );
+    });
+}
+
+#[test]
+fn a_next_that_fails_to_decode_again_before_the_end_stops_with_the_problem() {
+    on_time(|fake| {
+        let (engine, _, _) =
+            lost_before_the_end_with_b_slow(fake, 400, 48_000, Duration::ZERO, true);
+        let state = engine.state();
+        assert_eq!(state.status, Status::Stopped, "{state:?}");
+        assert_eq!(state.track_id.as_deref(), Some("b"), "{state:?}");
         assert!(
             matches!(engine.status().media_problem, Some(Problem::Media(_))),
             "{:?}",

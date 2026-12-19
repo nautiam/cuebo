@@ -2512,6 +2512,8 @@ struct NextTrack {
     /// The number of its first Next since the current track's load: the senders switch there.
     from: Option<u64>,
     aux: AuxSlots,
+    /// Its music was dropped for another rate: the core runs on into it while it comes.
+    again: bool,
 }
 
 /// A Next sent with a track, kept until the audio side has moved past its number.
@@ -2521,6 +2523,7 @@ struct SentNext {
     end: EndAction,
     music: Option<SentMusic>,
     aux: [bool; 2],
+    coming: bool,
 }
 
 /// A Next's music, not kept alive by it: the audio side holds it once it moves on.
@@ -2750,6 +2753,8 @@ struct Control {
     waiting_play: Option<u64>,
     /// The current track went to the audio side with music it can play.
     music_sent: bool,
+    /// The core ran on into the current track while its music still came.
+    came_on_coming: bool,
     cache: Option<Cached>,
     aux: AuxSlots,
     /// Slots of a next track dropped by a load, for the load to take.
@@ -2886,6 +2891,7 @@ impl Control {
             load_ids: 0,
             waiting_play: None,
             music_sent: false,
+            came_on_coming: false,
             cache: None,
             aux: [None, None],
             spare_aux: Vec::new(),
@@ -5172,6 +5178,7 @@ impl Control {
 
     fn send_load(&mut self, view: Option<Arc<View>>, media: Option<Music>) {
         self.music_sent = plays(media.is_some(), view.as_deref());
+        self.came_on_coming = false;
         let track = match (&self.spec, &view) {
             (Some(spec), Some(view)) => Some(Arc::new(self.loaded_track(
                 spec,
@@ -5589,11 +5596,16 @@ impl Control {
         let Some(loading) = self.loading.take() else {
             return;
         };
+        let came_on = std::mem::take(&mut self.came_on_coming);
         let (media, info) = match result {
             Ok(loaded) => loaded,
             Err(MediaError::Cancelled) => return,
             Err(error) => {
                 self.media_problem = Some(Problem::Media(MediaProblem::from(&error)));
+                // Stopped at its start, as a next without music would have.
+                if came_on {
+                    self.send_load(self.view.clone(), None);
+                }
                 self.publish_status();
                 self.answer_failed_load();
                 return;
@@ -5722,6 +5734,7 @@ impl Control {
             loading: None,
             problem,
             from: None,
+            again: false,
         }
     }
 
@@ -5780,6 +5793,7 @@ impl Control {
             .is_some_and(|cached| cached.engine_rate != rate)
         {
             next.cached = None;
+            next.again = true;
         }
         if let Some(loading) = next.loading.take_if(|loading| loading.engine_rate != rate) {
             loading.cancel.store(true, Ordering::Relaxed);
@@ -5868,7 +5882,13 @@ impl Control {
                 self.send_next();
             }
             Err(MediaError::Cancelled) => {}
-            Err(error) => next.problem = Some(Problem::Media(MediaProblem::from(&error))),
+            Err(error) => {
+                next.problem = Some(Problem::Media(MediaProblem::from(&error)));
+                // No more coming: at the end it stops, as for any next without music.
+                if next.again {
+                    self.send_next();
+                }
+            }
         }
     }
 
@@ -5892,6 +5912,7 @@ impl Control {
             .filter(|_| media.is_some())
             .map(SentMusic::of);
         let (spec, end) = (next.spec.clone(), next.end);
+        let coming = next.again && media.is_none() && next.problem.is_none();
         let aux = aux_music(&next.aux);
         let sent_aux = aux.each_ref().map(Option::is_some);
         // Where they are read first, which may be far into their files.
@@ -5913,11 +5934,12 @@ impl Control {
             end,
             music,
             aux: sent_aux,
+            coming,
         });
         self.send(Command::Next {
             track: Some(track),
             end,
-            coming: false,
+            coming,
         });
         let first = self.next.as_mut().is_some_and(|next| {
             let first = next.from.is_none();
@@ -5979,6 +6001,7 @@ impl Control {
             .find(|(n, _)| *n == number)
             .and_then(|(_, view)| view.clone());
         self.music_sent = plays(sent.music.is_some(), self.view.as_deref());
+        self.came_on_coming = sent.coming;
         self.spec = Some(sent.spec.clone());
         let play = sent.end == EndAction::PlayNext;
         let (cached, loading, problem, aux) = match mine {

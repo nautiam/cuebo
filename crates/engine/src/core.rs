@@ -712,9 +712,7 @@ impl Core {
             span => round_back(span, came, from, to),
         };
         let over = to - self.last();
-        let plays_on = self.end == EndAction::PlayNext
-            && !self.hold_at_end
-            && self.next.as_ref().is_some_and(|next| next.plays());
+        let plays_on = self.end == EndAction::PlayNext && !self.hold_at_end && self.next_runs();
         self.position = if let Some(position) = back {
             position
         } else if over > 0 && plays_on && self.switch() {
@@ -830,11 +828,19 @@ impl Core {
         }
     }
 
+    fn next_runs(&self) -> bool {
+        self.next.as_ref().is_some_and(|next| {
+            next.plays() || (self.next_coming && next.frames > 0)
+        })
+    }
+
     // At the end of the track, with a next one set: carry on into it, or wait at its start.
     fn switch(&mut self) -> bool {
         if self.end == EndAction::Stop || self.next.is_none() {
             return false;
         }
+        let runs = self.next_runs();
+        self.next_coming = false;
         let next = self.next.take();
         // Freed here, a track left in the slot would be dropped on the audio thread.
         debug_assert!(self.released.is_none());
@@ -846,9 +852,10 @@ impl Core {
         self.position = self.first();
         self.started_from = self.position;
         let plays = self.track.as_ref().is_some_and(|track| track.plays());
-        if self.end == EndAction::PlayNext && plays {
-            // No fade-in: the next track starts as written, right after the last one.
-            self.faded_in = self.ramp;
+        if self.end == EndAction::PlayNext && runs {
+            // No fade-in: the next track starts as written, right after the last one. Music
+            // that comes later fades in where it lands.
+            self.faded_in = if plays { self.ramp } else { 0 };
             self.ltc_from = self.next_frame_edge();
         } else {
             self.status = Status::Stopped;
@@ -2074,11 +2081,11 @@ mod tests {
         load(&mut core, &played(Kind::Memory, "a", 1.0, 1000, 0));
         coming(&mut core, &track("b", None, 2000, 0));
         core.apply(Command::Play { seq: 2 });
-        let heard = left(&mut core, 1512, 256);
+        let heard = left(&mut core, 1536, 256);
         assert!(heard[1000..].iter().all(|&v| v == 0.0));
         let snapshot = core.snapshot();
         assert_eq!(snapshot.status, Status::Playing);
-        assert_eq!((snapshot.advances, snapshot.position), (1, 512));
+        assert_eq!((snapshot.advances, snapshot.position), (1, 536));
         core.apply(Command::Attach {
             loads: 2,
             track: played(Kind::Memory, "b", 2001.0, 2000, 0),
@@ -2086,7 +2093,7 @@ mod tests {
         let heard = left(&mut core, 512, 256);
         let ramp = core.ramp;
         assert_eq!(heard[0], 0.0);
-        assert_eq!(heard[ramp..], counted(2513..=3024)[ramp..]);
+        assert_eq!(heard[ramp..], counted(2537..=3048)[ramp..]);
     }
 
     #[test]
