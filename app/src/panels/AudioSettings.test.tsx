@@ -505,6 +505,54 @@ test("slot 1 finds its device by id, under the label it has now", async () => {
   expect(chosenText(deviceSelect(dialog))).toBe("USB (id1) (4 ch)");
 });
 
+const BY_LABEL: AudioDevice[] = [{ id: "alsa:id1", name: "USB", channels: 2, isDefault: false }];
+
+test("a device saved by name is offered apart from its listed entry, which saves its id", async () => {
+  const backend = new EngineBackend();
+  backend.deviceList = BY_LABEL;
+  const { dialog, user } = await openAudio(backend, RUNNING, { device: "USB" });
+  await waitFor(() => expect(deviceSelect(dialog).options).toHaveLength(3));
+  expect(deviceSelect(dialog).value).toBe("USB");
+  expect(optionTexts(deviceSelect(dialog))).toEqual([
+    "System default",
+    "USB (2 ch)",
+    "USB (by name)",
+  ]);
+  await user.selectOptions(deviceSelect(dialog), "USB (2 ch)");
+  expect(saved().device).toBe("USB");
+  expect(saved().deviceId).toBe("alsa:id1");
+  expect(chosenText(deviceSelect(dialog))).toBe("USB (2 ch)");
+});
+
+test("picking the entry of a device saved by name saves nothing", async () => {
+  const backend = new EngineBackend();
+  backend.deviceList = BY_LABEL;
+  const { dialog, user } = await openAudio(backend, RUNNING, { device: "USB" });
+  await waitFor(() => expect(deviceSelect(dialog).options).toHaveLength(3));
+  const before = saved();
+  await user.selectOptions(deviceSelect(dialog), "USB (by name)");
+  expect(saved()).toBe(before);
+});
+
+test("an LTC slot saved by name is offered apart from its listed entry, which saves its id", async () => {
+  const backend = new EngineBackend();
+  backend.deviceList = BY_LABEL;
+  const slot = { ...DEFAULT_LTC_SLOT, enabled: true, device: "USB" };
+  const { dialog, user } = await openAudio(
+    backend,
+    { ...RUNNING, ltcSlots: [SLOT_OFF, SLOT_OFF] },
+    { ltcSlots: [slot, OFF_SLOT] },
+  );
+  await waitFor(() => expect(slotSelect(dialog, 2).options).toHaveLength(3));
+  expect(slotSelect(dialog, 2).value).toBe("USB");
+  expect(chosenText(slotSelect(dialog, 2))).toBe("USB (by name)");
+  const before = saved();
+  await user.selectOptions(slotSelect(dialog, 2), "USB (by name)");
+  expect(saved()).toBe(before);
+  await user.selectOptions(slotSelect(dialog, 2), "USB (2 ch)");
+  expect(saved().ltcSlots[0]?.deviceId).toBe("alsa:id1");
+});
+
 test("choosing a device saves its label and its id", async () => {
   const backend = new EngineBackend();
   backend.deviceList = TWINS;
