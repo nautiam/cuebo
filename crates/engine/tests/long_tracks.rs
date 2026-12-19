@@ -1193,6 +1193,10 @@ fn a_next_tracks_problem_like_the_last_tracks_fault_stays_told() {
     wait_for("the next track", || {
         engine.state().track_id.as_deref() == Some("b")
     });
+    // Its decode runs at low priority: starved, its problem is told after the switch.
+    wait_for("the next track's problem", || {
+        engine.status().problem == Some(Problem::Media(fault.clone()))
+    });
     sleep(Duration::from_millis(200));
     assert_eq!(engine.status().problem, Some(Problem::Media(fault)));
 }
