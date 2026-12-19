@@ -262,6 +262,9 @@ pub enum Command {
     },
     /// A pause the engine decides on itself (the device went away); `seq` stays.
     Halt,
+    /// At the end, pause there instead of the end action: a chase that drives holds the
+    /// track at its end, and its own hold may come a block too late.
+    HoldAtEnd(bool),
     /// New volumes and offsets, in engine samples, for the current track's slots, ramped in.
     /// `loads` as for `Loop`: a mix meant for the track before a switch is dropped.
     SlotMix {
@@ -341,6 +344,7 @@ pub struct Core {
     seq: u64,
     generation: u64,
     return_to_start: bool,
+    hold_at_end: bool,
     started_from: i64,
     routes: [ChannelSource; MAX_CHANNELS],
     music_target: f32,
@@ -412,6 +416,7 @@ impl Core {
             seq: 0,
             generation: 0,
             return_to_start: false,
+            hold_at_end: false,
             started_from: 0,
             routes,
             music_target: 1.0,
@@ -587,6 +592,7 @@ impl Core {
                 self.seq = seq;
                 self.return_to_start = enabled;
             }
+            Command::HoldAtEnd(enabled) => self.hold_at_end = enabled,
             Command::Retime { track } => {
                 if !self
                     .track
@@ -1027,7 +1033,11 @@ impl Core {
             self.wrapped = true;
             return active;
         }
-        if ended && !self.switch() {
+        if ended && self.hold_at_end {
+            self.status = Status::Paused;
+            self.position = self.last();
+            self.generation += 1;
+        } else if ended && !self.switch() {
             let frames = self.last();
             self.stop(Status::Stopped, frames);
         }
@@ -1465,6 +1475,49 @@ mod tests {
             assert_eq!(snapshot.status, Status::Stopped, "{kind:?}");
             assert_eq!(snapshot.position, -480, "{kind:?}");
             assert_eq!(snapshot.advances, 1, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn held_at_the_end_it_pauses_there_and_goes_on_to_no_next() {
+        for kind in KINDS {
+            let mut core = core();
+            load(&mut core, &played(kind, "a", 1.0, 1000, 0));
+            core.apply(Command::ReturnToStart {
+                seq: 2,
+                enabled: true,
+            });
+            next(
+                &mut core,
+                &played(kind, "b", 2001.0, 500, 0),
+                EndAction::PlayNext,
+            );
+            core.apply(Command::HoldAtEnd(true));
+            core.apply(Command::Play { seq: 3 });
+            let heard = left(&mut core, 1500, 256);
+            assert!(heard[1000..].iter().all(|&v| v == 0.0), "{kind:?}");
+            let snapshot = core.snapshot();
+            assert_eq!(snapshot.status, Status::Paused, "{kind:?}");
+            assert_eq!(snapshot.position, 1000, "{kind:?}");
+            assert_eq!(snapshot.advances, 0, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn let_go_at_the_end_it_goes_on_to_the_next() {
+        for kind in KINDS {
+            let mut core = core();
+            load(&mut core, &played(kind, "a", 1.0, 1000, 0));
+            next(
+                &mut core,
+                &played(kind, "b", 2001.0, 500, 0),
+                EndAction::PlayNext,
+            );
+            core.apply(Command::HoldAtEnd(true));
+            core.apply(Command::HoldAtEnd(false));
+            core.apply(Command::Play { seq: 2 });
+            left(&mut core, 1500, 256);
+            assert_eq!(core.snapshot().advances, 1, "{kind:?}");
         }
     }
 
