@@ -1761,3 +1761,62 @@ fn a_device_lost_while_paused_stays_paused_through_the_music_loaded_again() {
     assert_eq!(back.position_samples, paused.position_samples);
     assert_eq!(*rates.lock().unwrap(), [RATE, 48_000, RATE]);
 }
+
+/// Lost while paused, then `act` while the music loads again slowly for the silent clock;
+/// what is told once it has loaded.
+fn acted_on_while_the_music_loads_again(act: impl Fn(&Engine)) -> (Engine, TransportState) {
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::<Mutex<Vec<u32>>>::default());
+    let quick = loader_of(rates.clone(), 2);
+    let slow: Loader = Arc::new(
+        move |path: &Path, ltc: &[u16], rate: u32, stop: &AtomicBool| {
+            if rate == 48_000 {
+                sleep(Duration::from_millis(600));
+            }
+            quick(path, ltc, rate, stop)
+        },
+    );
+    let devices: Arc<dyn Devices> = fake.clone();
+    let engine = Engine::start_with_devices(slow, devices, StreamConfig::in_memory_only(), |_| {});
+    engine.set_device(Some("fake"));
+    engine.load(1, Some(named("a")));
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    nap(Duration::from_millis(300));
+    engine.pause(3);
+    wait_for(&engine, |state| state.status == Status::Paused);
+    lose(&engine, &fake);
+    nap(Duration::from_millis(100));
+    act(&engine);
+    while rates.lock().unwrap().len() < 2 {
+        nap(Duration::from_millis(5));
+    }
+    nap(Duration::from_millis(300));
+    let state = engine.state();
+    (engine, state)
+}
+
+#[test]
+fn a_play_while_the_music_loads_again_after_a_paused_loss_plays() {
+    let (engine, state) = acted_on_while_the_music_loads_again(|engine| engine.play(4));
+    assert_eq!((state.status, state.seq), (Status::Playing, 4), "{state:?}");
+    nap(Duration::from_millis(200));
+    let on = engine.state();
+    assert_eq!(on.status, Status::Playing, "{on:?}");
+    assert!(
+        on.position_samples > state.position_samples,
+        "{on:?} after {state:?}"
+    );
+}
+
+#[test]
+fn a_stop_while_the_music_loads_again_after_a_paused_loss_stops() {
+    let (_, state) = acted_on_while_the_music_loads_again(|engine| {
+        engine.pause(4);
+        engine.seek(5, 0);
+    });
+    assert_eq!(
+        (state.status, state.seq, state.position_samples),
+        (Status::Stopped, 5, 0),
+        "{state:?}"
+    );
+}
