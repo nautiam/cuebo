@@ -3042,7 +3042,7 @@ impl Control {
                 self.seek_to(position);
                 // Not sent for a seek a newer one replaced: its landing would play unwaited blocks.
                 if !self.newer_seek_queued() {
-                    self.land_on_line();
+                    self.land_on_line_off(true);
                 }
                 self.line_took_all(follows);
                 let sent = self.commands_sent + self.backlog.len() as u64;
@@ -4395,13 +4395,14 @@ impl Control {
     }
 
     /// A core heard, then standing, comes in on the line once it calls back again, not late by
-    /// as long as it stood, or stays where it stops. Sent after the Play, Pause or Seek, which
-    /// drops a landing sent before it; a core paused never lands it, only seeks.
+    /// as long as it stood, or stays where it stops. Sent after a Pause or a chase's play or seek,
+    /// which drops a landing sent before it; a core paused never lands it, only seeks.
     fn land_on_line(&mut self) {
         self.land_on_line_off(false);
     }
 
-    /// `stood`: a Play off a line that stood, which a core landed early does not run up to.
+    /// `stood`: a Seek, or a Play off a line that stood: a core heard early keeps where it is
+    /// rather than stepping back.
     fn land_on_line_off(&mut self, stood: bool) {
         let Some(line) = self.unheard.filter(|line| line.loads == self.current) else {
             return;
