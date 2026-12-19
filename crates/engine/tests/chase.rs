@@ -613,7 +613,8 @@ fn a_device_opened_for_the_first_chase_play_that_stands_after_its_first_callback
 /// late by as long, short of a resync. The chase puts it back on the timecode.
 #[test]
 fn a_chase_whose_device_stands_mid_play_comes_back_on_the_timecode() {
-    on_time(|| {
+    // A wake late by less than its own stand is what is tested, not an excuse.
+    on_time_within(Duration::from_millis(80), || {
         let latency = Duration::from_millis(120);
         let (engine, _events, sender, _asked, late) = chase_opening_the_device(latency, latency);
         wait_until("playing", 5.0, || engine.state().status == Status::Playing);
@@ -622,6 +623,33 @@ fn a_chase_whose_device_stands_mid_play_comes_back_on_the_timecode() {
         sleep(Duration::from_millis(80));
         late.stalled.store(false, Ordering::SeqCst);
         sleep(Duration::from_millis(1_500));
+        let lag = lag(&engine, &sender);
+        assert!(lag.abs() < 0.5, "{lag} frames off after the stand");
+    });
+}
+
+/// The device stands mid-play but renders all it missed when it wakes: the music is still on
+/// the timecode. A seek would fade it in again.
+#[test]
+fn a_chase_whose_device_stands_mid_play_without_dropping_does_not_seek() {
+    on_time_within(Duration::from_millis(80), || {
+        let latency = Duration::from_millis(40);
+        let (engine, _events, late) = start_late(latency, loud());
+        let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+        chase(&engine, &sender, ChaseMode::Chase);
+        wait_until("playing", 5.0, || engine.state().status == Status::Playing);
+        sleep(Duration::from_secs(2));
+        let stream = late.streams.lock().unwrap().last().unwrap().clone();
+        let from = stream.lock().unwrap().len();
+        late.bursts.store(80, Ordering::SeqCst);
+        sleep(Duration::from_millis(100));
+        late.bursts.store(0, Ordering::SeqCst);
+        sleep(Duration::from_secs(1));
+        let dips = stream.lock().unwrap()[from..]
+            .iter()
+            .filter(|sample| sample.abs() < LOUD / 2.0)
+            .count();
+        assert_eq!(dips, 0, "faded in again after the stand");
         let lag = lag(&engine, &sender);
         assert!(lag.abs() < 0.5, "{lag} frames off after the stand");
     });
