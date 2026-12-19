@@ -1740,17 +1740,20 @@ fn a_device_heard_late_behind_a_longer_delay_lost_on_the_block_b_began_in_plays_
     on_time(|fake| lost_on_the_block_b_began_in_heard_late(fake, Duration::from_millis(300)));
 }
 
-/// Paused while the run on waits for "b" to be heard: it stays paused, the run on never sent.
+/// Paused while the run on waits for "b" to be heard: the run on is never sent.
 #[test]
 fn a_pause_while_a_run_on_waits_for_the_next_track_keeps_it_paused() {
     on_time(|fake| {
         fake.latency_ns.store(200_000_000, Ordering::SeqCst);
+        // At the silent clock's rate: no music loaded again after the pause.
+        fake.rate.store(48_000, Ordering::SeqCst);
         let run = stalled_once_heard(fake, 96_100, Duration::ZERO, b_sounds, |engine, fake| {
             lose(engine, fake);
             engine.pause(3);
             nap(Duration::from_millis(400));
         });
         assert_eq!(run.after.status, Status::Paused, "{:?}", run.after);
+        assert!(run.after.position_samples < 480, "ran on: {:?}", run.after);
     });
 }
 
@@ -1797,27 +1800,36 @@ fn a_seek_while_a_run_on_waits_for_the_next_track_plays_on_from_there_at_once() 
     });
 }
 
-/// Opened again at once while the run on waits for "b" to be heard: "b" runs on the device,
-/// once, on the line.
+/// Opened again at once while the run on waits for "b" to be heard, heard `back_ns` after it
+/// renders: "b" runs on the device, once, on the line.
+fn back_while_a_run_on_waits(fake: &Arc<Fake>, back_ns: u64) {
+    fake.latency_ns.store(200_000_000, Ordering::SeqCst);
+    let a = 96_100;
+    let run = stalled_once_heard(fake, a, Duration::ZERO, b_sounds, |engine, fake| {
+        let health = fake.health.lock().unwrap().clone().unwrap();
+        fake.latency_ns.store(back_ns, Ordering::SeqCst);
+        health.invalidate("the sample rate changed".into());
+        nap(Duration::from_millis(20));
+        fake.stalls_once_heard.store(false, Ordering::SeqCst);
+        fake.stalled.store(false, Ordering::SeqCst);
+        nap(Duration::from_millis(600));
+        assert!(engine.status().device.is_some(), "not back");
+    });
+    assert_eq!(run.after.status, Status::Playing, "{:?}", run.after);
+    assert_eq!(run.after.track_id.as_deref(), Some("b"), "{:?}", run.after);
+    let off = line_of_after(&run.after, a) - run.before;
+    assert!(off.abs() < 600.0, "{off:.0} samples off");
+}
+
 #[test]
 fn a_device_back_while_a_run_on_waits_for_the_next_track_plays_it_on_once() {
-    on_time(|fake| {
-        fake.latency_ns.store(200_000_000, Ordering::SeqCst);
-        let a = 96_100;
-        let run = stalled_once_heard(fake, a, Duration::ZERO, b_sounds, |engine, fake| {
-            let health = fake.health.lock().unwrap().clone().unwrap();
-            health.invalidate("the sample rate changed".into());
-            nap(Duration::from_millis(20));
-            fake.stalls_once_heard.store(false, Ordering::SeqCst);
-            fake.stalled.store(false, Ordering::SeqCst);
-            nap(Duration::from_millis(600));
-            assert!(engine.status().device.is_some(), "not back");
-        });
-        assert_eq!(run.after.status, Status::Playing, "{:?}", run.after);
-        assert_eq!(run.after.track_id.as_deref(), Some("b"), "{:?}", run.after);
-        let off = line_of_after(&run.after, a) - run.before;
-        assert!(off.abs() < 600.0, "{off:.0} samples off");
-    });
+    on_time(|fake| back_while_a_run_on_waits(fake, 200_000_000));
+}
+
+/// Its lead is shorter than the wait: it waits on there.
+#[test]
+fn a_device_back_heard_sooner_while_a_run_on_waits_for_the_next_track_waits_there_too() {
+    on_time(|fake| back_while_a_run_on_waits(fake, 10_000_000));
 }
 
 #[test]

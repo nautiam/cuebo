@@ -3003,11 +3003,11 @@ impl Control {
             Message::Load(seq, spec, next) => self.load(seq, spec, next.map(|next| *next)),
             Message::Play(seq) => {
                 self.reopen_chosen();
-                if self.loading.is_some() {
-                    self.waiting_play = Some(seq);
-                } else if self.run_on_due.is_some() {
+                if self.run_on_due.is_some() {
                     // Playing already: the run on it waits for starts "b" on the line.
                     self.sent_seq = seq;
+                } else if self.loading.is_some() {
+                    self.waiting_play = Some(seq);
                 } else {
                     self.sent_seq = seq;
                     let follows = self.open_unheard();
@@ -4156,6 +4156,10 @@ impl Control {
         let lead = Duration::from_nanos(self.applied_delay_nanos) + HEARD_AFTER;
         let now = Instant::now();
         let mut heard_at = now + lead;
+        // Lost again while a run on waits for "b": its line still starts then.
+        if let Some(line) = self.run_on_due.and(self.unheard) {
+            heard_at = heard_at.max(line.at);
+        }
         let [came, mut run] = self.run_on_from([now, heard_at]);
         let first = self
             .view
@@ -4587,7 +4591,7 @@ impl Control {
                 at: heard_at,
                 position,
                 moving: true,
-                lead: ahead,
+                lead,
                 ran: ran.then_some((heard_at, position)),
                 first: heard_at,
                 came,
@@ -4667,7 +4671,9 @@ impl Control {
             // Switched inside the last block: its anchor comes with the next, which a lost
             // device never renders. The snapshot is where that block ends, heard at `until`.
             let until = self.link.shared.map.heard_rendered_until();
-            if until != u64::MAX {
+            // Short of `until` only "b" waits for "a" to end: a seek there lands as it did.
+            let switched = self.link.shared.map.read().loads != applied.loads;
+            if until != u64::MAX && (nanos >= until || switched) {
                 position += ((nanos as f64 - until as f64) / rate) as i64;
             }
         }
@@ -6299,9 +6305,8 @@ impl Control {
                 | Command::Play { .. }
         );
         let mut command = command;
-        if stops_or_plays && self.run_on_due.take().is_some() {
-            // The install is settled without the run on it waited for.
-            self.settled_at = self.commands_sent + self.backlog.len() as u64;
+        let dropped = stops_or_plays && self.run_on_due.take().is_some();
+        if dropped {
             self.run_until = None;
             // Its core never ran: a pause holds it where it waits.
             if let Command::Pause { seq } = command {
@@ -6340,6 +6345,10 @@ impl Control {
         self.backlog.push_back(command);
         if transport {
             self.transport_sent = self.commands_sent + self.backlog.len() as u64;
+        }
+        if dropped {
+            // Settled by this command in place of the run on it waited for.
+            self.settled_at = self.commands_sent + self.backlog.len() as u64;
         }
         self.flush();
         // Sought while it waits, it runs on from there now, as a running transport would.
@@ -6484,6 +6493,10 @@ impl Control {
         self.send(Command::RunOn { seq });
         self.settled_at = self.commands_sent + self.backlog.len() as u64;
         self.run_until = Some(self.settled_at);
+        // A chase's probe taken while it waited is applied with the run on.
+        if let Some(probe) = self.chase.as_mut().and_then(|chase| chase.probe.as_mut()) {
+            probe.applied_at = probe.applied_at.min(self.settled_at);
+        }
     }
 
     fn stop_chasing(&mut self) {
