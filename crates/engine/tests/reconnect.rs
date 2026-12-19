@@ -800,7 +800,8 @@ fn found_late_rendering_reattaches_without_going_back() {
 /// the line it was told on before.
 #[test]
 fn a_short_seek_back_right_after_a_late_reattach_is_shown() {
-    // A fake that woke late renders its backlog at once, past the 25 ms shown before `told`.
+    // A fake that woke late renders its backlog at once: the playhead is past `told` again
+    // before the 25 ms back is ever shown.
     on_time(
         || Fake::new(&[("A", None, false)]),
         |fake| {
