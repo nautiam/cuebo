@@ -2912,7 +2912,10 @@ impl Control {
                 let follows = self.open_unheard();
                 self.turn_unheard(Some(position), None);
                 self.seek_to(position);
-                self.land_on_line();
+                // Not sent for a seek a newer one replaced: its landing would play unwaited blocks.
+                if !self.newer_seek_queued() {
+                    self.land_on_line();
+                }
                 self.line_took_all(follows);
                 let sent = self.commands_sent + self.backlog.len() as u64;
                 self.asked_seek = Some((sent, self.current, position));
