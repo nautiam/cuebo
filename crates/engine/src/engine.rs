@@ -1026,6 +1026,12 @@ fn max_chase_lead(delay_nanos: u64) -> f64 {
     MAX_CHASE_LEAD + delay_nanos as f64 / 1e9
 }
 
+/// Where a run on came from, for a core to land back on: only one heard running has a past; a
+/// seek asked or a chase has none.
+fn past_of(run: Option<(i64, bool)>, came: i64) -> Option<i64> {
+    run.is_some_and(|(_, ran)| ran).then_some(came)
+}
+
 /// When a chase's seek taken `lead` ahead of `now` is heard.
 fn chase_heard(now: Instant, lead: f64) -> Instant {
     now + Duration::from_secs_f64(lead.max(0.0))
@@ -3986,7 +3992,7 @@ impl Control {
             SILENT_RATE,
             kept,
             true,
-            Some((heard_at, came)),
+            Some((heard_at, past_of(run, came))),
         );
         self.line_took_all(true);
         self.unheard = run.map(|(position, ran)| Unheard {
@@ -4336,7 +4342,7 @@ impl Control {
         };
         let kept = run.map(|(position, _)| position);
         let came = came.or(kept).unwrap_or_default();
-        let heard = runs.then_some((heard_at, came));
+        let heard = runs.then_some((heard_at, past_of(run, came)));
         self.take_device(device, link, rate, kept, heard);
         if runs {
             self.line_took_all(true);
@@ -4387,7 +4393,7 @@ impl Control {
         link: Link,
         rate: u32,
         kept: Option<i64>,
-        runs: Option<(Instant, i64)>,
+        runs: Option<(Instant, Option<i64>)>,
     ) {
         self.close_output();
         self.device_taken = Some(Instant::now());
@@ -4549,7 +4555,7 @@ impl Control {
         rate: u32,
         kept: Option<i64>,
         runs: bool,
-        heard: Option<(Instant, i64)>,
+        heard: Option<(Instant, Option<i64>)>,
     ) {
         debug_assert!(
             !runs || self.output.is_none(),
@@ -4617,9 +4623,8 @@ impl Control {
         if self.spec.is_some() {
             self.install_track(!runs);
             if let Some(mut position) = kept {
-                let mut heard = heard.map(|(at, came)| {
-                    (at.duration_since(self.epoch).as_nanos() as u64, Some(came))
-                });
+                let mut heard =
+                    heard.map(|(at, came)| (at.duration_since(self.epoch).as_nanos() as u64, came));
                 // Run on past the end: landed at it as much earlier, it plays on as the old would.
                 if let (Some(view), Some((at, _))) = (self.view.as_deref(), heard.as_mut()) {
                     let over = position - (view.frames.1 - 1);
