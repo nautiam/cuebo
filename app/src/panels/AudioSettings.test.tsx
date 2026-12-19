@@ -298,12 +298,14 @@ test("a lost device that carried LTC says so in Audio settings as on the bar", a
   const dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
   await app.user.click(dialog.getByRole("tab", { name: "Audio Output" }));
   expect(
-    dialog.getByText("Audio device disconnected, with the LTC on it: press Play once it is back"),
+    dialog.getByText(
+      "Audio device disconnected, and the LTC on it stopped: press Play once it is back",
+    ),
   ).toBeTruthy();
   act(() => transport.play());
   expect(
     dialog.getByText(
-      "Audio device disconnected: music and the LTC on it are silent, the playhead runs on",
+      "Audio device disconnected: music and the LTC on it are silent, the playhead and other timecode run on",
     ),
   ).toBeTruthy();
 });

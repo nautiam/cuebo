@@ -584,9 +584,9 @@ test("a lost slot 1 device: silent music while playing, press Play once back whi
 });
 
 const GONE_LTC_PLAYING =
-  "Audio device disconnected: music and the LTC on it are silent, the playhead runs on";
+  "Audio device disconnected: music and the LTC on it are silent, the playhead and other timecode run on";
 const GONE_LTC_STOPPED =
-  "Audio device disconnected, with the LTC on it: press Play once it is back";
+  "Audio device disconnected, and the LTC on it stopped: press Play once it is back";
 const GONE = [
   "Audio device disconnected: press Play once it is back",
   "Audio device disconnected: music is silent, timecode runs on",
