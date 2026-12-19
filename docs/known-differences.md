@@ -290,10 +290,6 @@ chose.
   of resampling. When slot 1 is lost, the music of slots 2 and 3 is silent too.
 - When the music stops, the LTC on slot 2 or 3 can run on past the stopping point by up to
   half a frame. Slot 1 stops the LTC with the music at the same sample, as now.
-- Slot 1's device lost while paused leaves the transport stopped rather than paused, at the
-  same place, and it stays stopped when the device is back. Play goes on from there as
-  usual, but playback paused by **Pause while labelling** does not start again when you
-  finish typing.
 - The level meters show the output only: no meter for the audio inputs, none while an audio file is exported, and no loudness (LUFS) or RMS.
 - LTC that runs backwards in a file is not recognised. 23.976 and 29.97 without drop-frame are reported but not set, because Cuebo has no such frame rate.
 - A track longer than 4 hours cannot be played. A track longer than 90 minutes cannot be played until it is read into the cache, which takes a while (*Preparing music… 42%*), and starts again from the beginning if it was cut short. A long next track that is not ready at the change makes Cuebo wait there until it is, then play; Pause cancels that wait, and the track does not start by itself. A next track left half read goes on reading in the background, one at a time, and picks up where it was when it is loaded again.
