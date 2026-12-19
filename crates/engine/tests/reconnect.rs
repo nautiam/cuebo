@@ -4151,6 +4151,16 @@ fn a_device_lost_again_past_the_end_before_its_core_is_heard_plays_the_next_trac
 /// Plays "a" into "b" on "A", which is opened again `left_ms` before the end of "a" and paused
 /// `after_ms` after that, while it runs on in silence. Returns what is told once it is taken.
 fn paused_while_it_opens_again(left_ms: i64, after_ms: u64) -> (TransportState, TransportState) {
+    paused_while_held_as_it_opens_again(left_ms, after_ms, 0)
+}
+
+/// `held_ms`: the control thread held as the Pause is sent, so that it may take the Pause in
+/// with the device found again.
+fn paused_while_held_as_it_opens_again(
+    left_ms: i64,
+    after_ms: u64,
+    held_ms: u64,
+) -> (TransportState, TransportState) {
     let fake = Fake::new(&[("A", None, true)]);
     let engine = start(&fake);
     engine.set_device(Some("A"));
@@ -4175,6 +4185,9 @@ fn paused_while_it_opens_again(left_ms: i64, after_ms: u64) -> (TransportState, 
     fake.health("A", None)
         .invalidate("the sample rate changed".into());
     sleep(Duration::from_millis(after_ms));
+    if held_ms > 0 {
+        hold_control(&fake, held_ms);
+    }
     engine.pause(4);
     wait_until("paused", || engine.state().status == Status::Paused);
     let paused = engine.state();
@@ -4201,6 +4214,29 @@ fn a_pause_past_the_end_while_the_device_opens_again_stays_paused_in_the_next_tr
         "{taken:?}"
     );
     assert_eq!(taken.position_samples, paused.position_samples);
+}
+
+/// The Pause taken in with the device found again, not told yet as the transport is held:
+/// held long or not, the new core stands paused.
+#[test]
+fn a_pause_taken_in_as_the_device_is_found_again_stays_paused() {
+    for held_ms in [100, 300] {
+        let (paused, taken) = paused_while_held_as_it_opens_again(20, 40, held_ms);
+        assert_eq!(
+            paused.track_id.as_deref(),
+            Some("b"),
+            "held {held_ms}: {paused:?}"
+        );
+        assert_eq!(
+            (taken.status, taken.seq, taken.track_id.as_deref()),
+            (Status::Paused, 4, Some("b")),
+            "held {held_ms}: {taken:?}"
+        );
+        assert_eq!(
+            taken.position_samples, paused.position_samples,
+            "held {held_ms}"
+        );
+    }
 }
 
 #[test]
