@@ -62,6 +62,21 @@ const FAKE_LATE: Duration = Duration::from_millis(5);
 thread_local! {
     /// How late the test thread woke at worst in this run, in ns.
     static LOOKED_LATE: Cell<u64> = const { Cell::new(0) };
+    /// How late the silent clock woke at worst, in a test that plays on it.
+    static SILENT_LATE_SEEN: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+}
+
+/// The silent clock woke this late: what it rendered then is heard as much early, and a pause
+/// it takes lands short of where it was told. It went back from 25 ms late, never at 20: half.
+const SILENT_LATE: Duration = Duration::from_millis(10);
+
+/// Tells `on_time` how late the silent clock of `engine` woke, also when the test fails.
+struct SilentLate<'a>(&'a Engine);
+
+impl Drop for SilentLate<'_> {
+    fn drop(&mut self) {
+        SILENT_LATE_SEEN.set(self.0.silent_clock_worst_late());
+    }
 }
 
 /// A sleep of the test thread: woken late, what it looks at next is late too.
@@ -75,6 +90,7 @@ fn nap(wait: Duration) {
 fn on_time(test: impl Fn(&Arc<Fake>)) {
     for run in 1..=3 {
         LOOKED_LATE.with(|worst| worst.set(0));
+        SILENT_LATE_SEEN.set(Duration::ZERO);
         let fake = Arc::new(Fake::default());
         let stop = Arc::new(AtomicBool::new(false));
         let watch = watch_late(fake.worst_late_ns.clone(), stop.clone());
@@ -83,17 +99,22 @@ fn on_time(test: impl Fn(&Arc<Fake>)) {
         watch.join().unwrap();
         let late = fake.worst_late_ns.load(Ordering::SeqCst);
         let late = Duration::from_nanos(late.max(LOOKED_LATE.with(Cell::get)));
+        let silent = SILENT_LATE_SEEN.get();
         match result {
             Ok(()) => return,
-            Err(panic) if late < FAKE_LATE => std::panic::resume_unwind(panic),
-            Err(_) => eprintln!("run {run}: the fake was {late:?} late"),
+            Err(panic) if late < FAKE_LATE && silent < SILENT_LATE => {
+                std::panic::resume_unwind(panic)
+            }
+            Err(_) => {
+                eprintln!("run {run}: the fake was {late:?} late, the silent clock {silent:?}")
+            }
         }
     }
     // Past libtest's capture, which shows only what failing tests print.
     let test = std::thread::current().name().unwrap_or("?").to_string();
     let _ = writeln!(
         std::io::stderr(),
-        "{test} not checked: the fake was late in every run"
+        "{test} not checked: a clock was late in every run"
     );
 }
 
@@ -1418,21 +1439,24 @@ fn a_return_to_start_just_after_a_loss(fake: &Arc<Fake>) {
 // Pause to drain, about 75 ms here; the playhead stands that much longer, but never goes back.
 #[test]
 fn a_pause_and_a_play_just_after_a_loss_never_go_back() {
-    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
-    let engine = playing_long_after(&fake, &rates, Duration::from_millis(100));
-    sleep(Duration::from_millis(500));
-    lose(&engine, &fake);
-    engine.pause(3);
-    sleep(Duration::from_millis(30));
-    engine.play(4);
-    let seen = told(&engine, Duration::from_millis(700));
-    let (_, back) = stood(&seen);
-    assert!(!back, "went back");
-    let (end, last) = (seen.last().unwrap().0, seen.last().unwrap().1);
-    let tail = seen
-        .iter()
-        .find(|&&(at, _)| at > end - Duration::from_millis(150));
-    assert!(tail.unwrap().1 < last, "not playing again");
+    on_time(|fake| {
+        let rates = Arc::default();
+        let engine = playing_long_after(fake, &rates, Duration::from_millis(100));
+        let _silent_late = SilentLate(&engine);
+        sleep(Duration::from_millis(500));
+        lose(&engine, fake);
+        engine.pause(3);
+        sleep(Duration::from_millis(30));
+        engine.play(4);
+        let seen = told(&engine, Duration::from_millis(700));
+        let (_, back) = stood(&seen);
+        assert!(!back, "went back");
+        let (end, last) = (seen.last().unwrap().0, seen.last().unwrap().1);
+        let tail = seen
+            .iter()
+            .find(|&&(at, _)| at > end - Duration::from_millis(150));
+        assert!(tail.unwrap().1 < last, "not playing again");
+    });
 }
 
 fn invalidate(fake: &Fake) {
