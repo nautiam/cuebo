@@ -2106,6 +2106,48 @@ fn a_chase_that_has_not_learnt_its_lead_plays_on_one_line_while_the_device_stand
     assert_eq!((paused, jumps), (None, 0), "told paused, or jumped on");
 }
 
+/// The chase's first play comes while "A" stands, its lead not learnt yet, and "A" calls back
+/// again: the music comes in on the timecode, and seeks once to learn the lead, as on a device
+/// that runs.
+#[test]
+fn a_chase_that_has_not_learnt_its_lead_runs_on_once_the_device_calls_back() {
+    let fake = chasing_fake();
+    let plug = fake.plug("A", None);
+    plug.skips_mute.store(true, Ordering::SeqCst);
+    let engine = start_loading(&fake, ramp());
+    engine.set_device(Some("A"));
+    engine.load(1, Some(spec()));
+    wait_until("A", || device(&engine).as_deref() == Some("A"));
+    wait_until("loaded", || engine.state().track_id.is_some());
+    sleep(Duration::from_millis(500));
+    plug.mute.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(300));
+    let sent = Sent {
+        origin: Instant::now(),
+        stopped: Arc::default(),
+        skipped: Arc::default(),
+        gone: Arc::default(),
+    };
+    let source = Box::new(Timecode25 {
+        origin: sent.origin,
+        emitted: 0,
+        stopped: sent.stopped.clone(),
+        skipped: sent.skipped.clone(),
+        stood: None,
+    });
+    engine.set_timecode_in(Some((source, ChaseConfig::default(), ChaseMode::Chase)));
+    told_playing_at_once(&engine, sent.origin);
+    sleep(Duration::from_millis(300));
+    plug.mute.store(false, Ordering::SeqCst);
+    let resumed = Instant::now();
+    sleep(Duration::from_millis(1_000));
+    let (off, breaks) = line_from(&fake, resumed + Duration::from_millis(100), &sent);
+    assert!(
+        off.is_some_and(|off| off.abs() < 80.0) && breaks <= 1,
+        "came in {off:?} ms off, {breaks} breaks"
+    );
+}
+
 /// The chase's play on "A" standing, then the timecode is gone: the chase pauses at once, not
 /// told playing on with no timecode.
 #[test]

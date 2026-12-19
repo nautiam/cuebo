@@ -6405,7 +6405,9 @@ impl Control {
         let seq = self.sent_seq;
         if plays {
             self.send(Command::Play { seq });
+            // Its landing drops the probe the seek set.
             self.land_on_line();
+            self.probe(lead);
         } else {
             self.waiting_play = Some(seq);
         }
@@ -6425,6 +6427,11 @@ impl Control {
         self.turn_unheard(Some(position), None);
         self.land_on_line();
         self.line_took_all(follows);
+        self.probe(lead);
+    }
+
+    /// The lead is learnt from what was sent so far, once it is applied.
+    fn probe(&mut self, lead: f64) {
         let applied_at = self.commands_sent + self.backlog.len() as u64;
         if let Some(chase) = &mut self.chase {
             chase.probe = Some(Probe { applied_at, lead });
