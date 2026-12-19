@@ -496,6 +496,35 @@ mod tests {
         writer.join().unwrap();
     }
 
+    /// The audio thread anchors a block before it tells it rendered: read as a pair, what is
+    /// rendered is never told past the anchor read with it.
+    #[test]
+    fn a_rendered_until_is_never_read_newer_than_its_anchor() {
+        let map = Arc::new(TimeMap::default());
+        let done = Arc::new(AtomicBool::new(false));
+        let writer = {
+            let (map, done) = (map.clone(), done.clone());
+            std::thread::spawn(move || {
+                let mut p = 1i64;
+                while !done.load(Ordering::Relaxed) {
+                    map.publish(anchor(p, p as u64 * 7, p as u64));
+                    map.rendered_until(p as u64);
+                    p += 1;
+                }
+            })
+        };
+        for _ in 0..1_000_000 {
+            let (seen, until) = map.read_with_rendered_until();
+            assert!(
+                until == u64::MAX || until <= seen.generation,
+                "rendered until {until} read with the anchor of {}",
+                seen.generation
+            );
+        }
+        done.store(true, Ordering::Relaxed);
+        writer.join().unwrap();
+    }
+
     #[test]
     fn a_delay_lowered_while_stopped_finds_the_new_line() {
         let map = TimeMap::default();
