@@ -2591,7 +2591,8 @@ fn told_while(engine: &Engine, until: Instant) -> (Option<Duration>, Jumps) {
     (None, jumps)
 }
 
-/// Jumps on of more than two frames past what plays between two looks.
+/// Jumps on of more than two frames past what plays between two looks. A state stamped before
+/// its look was heard then and has run on since; one stamped ahead is shown as told.
 #[derive(Default)]
 struct Jumps {
     first: Option<Instant>,
@@ -2612,6 +2613,14 @@ struct Look {
     ahead_ms: Option<f64>,
 }
 
+impl Look {
+    /// Where it is heard at the look: a control thread late to report leaves the state stale.
+    fn heard_at_look(&self) -> i64 {
+        let behind_ms = self.ahead_ms.map_or(0.0, |ahead| (-ahead).max(0.0));
+        self.position + (behind_ms / 1e3 * f64::from(RATE)) as i64
+    }
+}
+
 impl Jumps {
     fn look(&mut self, state: &TransportState) {
         let now = Instant::now();
@@ -2630,7 +2639,7 @@ impl Jumps {
             self.worst_gap = self.worst_gap.max(gap);
             // A look that wakes late finds the music run on by as long: that is no jump.
             let ran = (gap.as_secs_f64() * f64::from(RATE)) as i64;
-            let excess = look.position - last.position - ran;
+            let excess = look.heard_at_look() - last.heard_at_look() - ran;
             if excess > FRAME * 2 {
                 self.count += 1;
             }
