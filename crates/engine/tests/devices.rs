@@ -1797,6 +1797,140 @@ fn found_again(engine: &Engine, fake: &Fake) {
     nap(Duration::from_millis(300));
 }
 
+/// "a" into "b" on the fake, lost 100 ms before the end of "a" and found again; "b" decodes
+/// `slow` later at `slow_rate`, or fails then. Also tells whether it was ever told Stopped.
+fn lost_at_the_end_with_b_slow(
+    fake: &Arc<Fake>,
+    slow_rate: u32,
+    slow: Duration,
+    fails: bool,
+) -> (Engine, f64, bool) {
+    let plain = loader(Arc::default());
+    let loader: Loader = Arc::new(
+        move |path: &Path, ltc: &[u16], rate: u32, cancel: &AtomicBool| {
+            if path.ends_with("b.wav") && rate == slow_rate {
+                sleep(slow);
+                if fails {
+                    return Err(MediaError::Decode("the drive went away".into()));
+                }
+            }
+            plain(path, ltc, rate, cancel)
+        },
+    );
+    let devices: Arc<dyn Devices> = fake.clone();
+    let engine =
+        Engine::start_with_devices(loader, devices, StreamConfig::in_memory_only(), |_| {});
+    engine.set_device(Some("fake"));
+    engine.load(1, Some(named("a")));
+    engine.set_next(Some(named("b")), EndAction::PlayNext);
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    nap(Duration::from_millis(1_000));
+    let before = line_of(&engine.state());
+    let until = Instant::now() + Duration::from_secs(2);
+    while engine.state().position_samples < 96_000 - 48 * 100 && Instant::now() < until {
+        nap(Duration::from_millis(1));
+    }
+    let watching = AtomicBool::new(true);
+    let stopped = std::thread::scope(|scope| {
+        let watch = scope.spawn(|| {
+            let mut stopped = false;
+            while watching.load(Ordering::SeqCst) {
+                stopped |= engine.state().status == Status::Stopped;
+                sleep(Duration::from_millis(1));
+            }
+            stopped
+        });
+        lose(&engine, fake);
+        if fails {
+            nap(Duration::from_millis(800));
+        } else {
+            found_again(&engine, fake);
+        }
+        watching.store(false, Ordering::SeqCst);
+        watch.join().unwrap()
+    });
+    (engine, before, stopped)
+}
+
+/// Lost at the end of "a" with "b" decoding at another rate: on the line, and never stopped.
+fn plays_b_on_across_the_loss(fake: &Arc<Fake>, slow_rate: u32, slow: Duration) {
+    let (engine, before, stopped) = lost_at_the_end_with_b_slow(fake, slow_rate, slow, false);
+    let after = engine.state();
+    assert!(!stopped, "told Stopped: {after:?}");
+    on_the_line(&after, before);
+}
+
+fn on_the_line(after: &TransportState, before: f64) {
+    assert_eq!(after.track_id.as_deref(), Some("b"), "{after:?}");
+    assert_eq!(after.status, Status::Playing, "{after:?}");
+    let off = line_of(after) - before;
+    assert!(off.abs() < 600.0, "{off:.0} samples off");
+}
+
+#[test]
+fn a_next_decoded_again_slowly_after_a_loss_at_the_end_never_stops() {
+    on_time(|fake| {
+        let slow = Duration::from_millis(300);
+        let (engine, _, stopped) = lost_at_the_end_with_b_slow(fake, 48_000, slow, false);
+        assert!(!stopped, "told Stopped: {:?}", engine.state());
+    });
+}
+
+#[test]
+fn a_next_decoded_again_slowly_after_a_loss_at_the_end_comes_in_on_the_line() {
+    on_time(|fake| {
+        let slow = Duration::from_millis(300);
+        let (engine, before, _) = lost_at_the_end_with_b_slow(fake, 48_000, slow, false);
+        on_the_line(&engine.state(), before);
+    });
+}
+
+#[test]
+fn a_next_slow_only_at_the_device_rate_plays_on_across_a_loss_at_the_end() {
+    on_time(|fake| plays_b_on_across_the_loss(fake, RATE, Duration::from_millis(300)));
+}
+
+#[test]
+fn a_next_decoded_again_at_once_plays_on_across_a_loss_at_the_end() {
+    on_time(|fake| plays_b_on_across_the_loss(fake, 48_000, Duration::ZERO));
+}
+
+#[test]
+fn a_next_that_fails_to_decode_again_after_a_loss_at_the_end_stops_with_the_problem() {
+    on_time(|fake| {
+        let slow = Duration::from_millis(300);
+        let (engine, _, _) = lost_at_the_end_with_b_slow(fake, 48_000, slow, true);
+        let state = engine.state();
+        assert_eq!(state.status, Status::Stopped, "{state:?}");
+        assert!(
+            matches!(engine.status().media_problem, Some(Problem::Media(_))),
+            "{:?}",
+            engine.status().media_problem
+        );
+    });
+}
+
+#[test]
+fn no_next_after_a_loss_at_the_end_stops_at_the_end() {
+    on_time(|fake| {
+        let engine = start(fake, &Arc::default());
+        engine.set_device(Some("fake"));
+        engine.load(1, Some(named("a")));
+        engine.play(2);
+        wait_for(&engine, |state| state.status == Status::Playing);
+        let until = Instant::now() + Duration::from_secs(3);
+        while engine.state().position_samples < 96_000 - 48 * 20 && Instant::now() < until {
+            nap(Duration::from_millis(1));
+        }
+        lose(&engine, fake);
+        found_again(&engine, fake);
+        let state = engine.state();
+        assert_eq!(state.status, Status::Stopped, "{state:?}");
+        assert_eq!(state.track_id.as_deref(), Some("a"), "{state:?}");
+    });
+}
+
 /// At a rate the silent clock does not run at, the music is loaded again for each new core:
 /// lost while paused and found again, the transport stays paused there.
 #[test]
