@@ -299,6 +299,12 @@ pub fn stored_id(display: &str) -> Option<String> {
     (!by_index).then(|| display.to_string())
 }
 
+/// The stored `id` of an open device, when `label` names that device by its raw id.
+pub fn learnt_id(label: &str, id: Option<&str>) -> Option<String> {
+    let _ = (label, id);
+    None
+}
+
 /// The base name and id a listed name was made from: "name (id)", "name #n", or both.
 pub(crate) fn parts(label: &str) -> (&str, Option<&str>) {
     let label = match label.rsplit_once(" #") {
@@ -507,6 +513,33 @@ fn named(device: &cpal::Device) -> (String, Option<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_id_is_learnt_only_from_a_label_with_that_devices_raw_id() {
+        let id = Some("alsa:hw:CARD=USB,DEV=0");
+        assert_eq!(
+            learnt_id("USB (hw:CARD=USB,DEV=0)", id).as_deref(),
+            id,
+            "the label names it"
+        );
+        assert_eq!(learnt_id("USB", id), None, "a plain label");
+        assert_eq!(
+            learnt_id("USB (hw:CARD=USB_1,DEV=0)", id),
+            None,
+            "the label names its twin"
+        );
+        assert_eq!(
+            learnt_id("Speakers (Realtek Audio)", Some("wasapi:{0.0.0.1}")),
+            None,
+            "a name with its own brackets"
+        );
+        assert_eq!(learnt_id("USB (id1)", None), None, "no stored id");
+        assert_eq!(
+            learnt_id("USB (id1) #2", Some("fake:id1")),
+            None,
+            "two devices under that raw id"
+        );
+    }
 
     fn listed(devices: &[(&str, Option<&str>)]) -> Vec<(String, Option<String>)> {
         devices

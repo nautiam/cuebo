@@ -717,12 +717,12 @@ pub fn settings_save(
             "MTC in and MTC out cannot use the same MIDI port",
         ));
     }
-    // The engine follows the settings even when the file cannot be written.
-    host.apply_saved(&settings);
     // The video window's place is the shell's: the page's copy may be older. Held while saving,
-    // so the window's own save cannot cross this one.
+    // so the window's own save, or one of learnt ids, cannot cross this one.
     let place = app.state::<VideoPlace>();
     let place = place.lock();
+    // The engine follows the settings even when the file cannot be written.
+    let settings = host.apply_saved(&settings);
     let settings = Settings {
         video: settings::Video {
             window: place.clone(),

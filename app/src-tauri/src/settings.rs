@@ -2000,6 +2000,86 @@ mod tests {
         );
     }
 
+    fn with_id(slot: LtcSlotSetting, id: &str) -> LtcSlotSetting {
+        LtcSlotSetting {
+            device_id: Some(id.into()),
+            ..slot
+        }
+    }
+
+    #[test]
+    fn a_device_id_is_read_with_its_host_and_dropped_otherwise() {
+        let id = "alsa:hw:CARD=USB,DEV=0";
+        let read = |device_id: serde_json::Value| {
+            let text = serde_json::json!({ "audioOutput": {
+                "device": "USB",
+                "deviceId": device_id,
+                "ltcSlots": [{ "enabled": true, "device": "Desk", "deviceId": device_id }],
+            } });
+            let (settings, _dir) = load_text(&text.to_string());
+            let audio = settings.audio_output;
+            (audio.device_id, audio.ltc_slots[0].device_id.clone())
+        };
+        assert_eq!(
+            read(serde_json::json!(id)),
+            (Some(id.into()), Some(id.into()))
+        );
+        let long = format!("wasapi:{}", "x".repeat(MAX_NAME_CHARS));
+        for bad in [
+            serde_json::json!(null),
+            serde_json::json!(""),
+            serde_json::json!(" "),
+            serde_json::json!(5),
+            serde_json::json!("hw:CARD=USB"),
+            serde_json::json!("alsa:hw:0,0"),
+            serde_json::json!("alsa:hw:CARD=1,DEV=0"),
+            serde_json::json!(long),
+        ] {
+            assert_eq!(read(bad.clone()), (None, None), "{bad}");
+        }
+        let (old, _dir) = load_text(r#"{ "audioOutput": { "device": "USB" } }"#);
+        assert_eq!(old.audio_output.device_id, None);
+    }
+
+    #[test]
+    fn a_device_id_without_its_device_is_dropped() {
+        let mut settings = Settings::default();
+        settings.audio_output.device_id = Some("fake:id1".into());
+        settings.audio_output.ltc_slots[0] = with_id(slot(true, None, 0), "fake:id1");
+        let audio = settings.repaired().audio_output;
+        assert_eq!(audio.device_id, None);
+        assert_eq!(audio.ltc_slots[0].device_id, None);
+    }
+
+    #[test]
+    fn two_slots_clash_by_id_when_both_have_one() {
+        let mut settings = Settings::default();
+        settings.audio_output.ltc_slots = vec![
+            with_id(slot(true, Some("USB (id1)"), 0), "fake:id1"),
+            with_id(slot(true, Some("USB"), 0), "fake:id1"),
+        ];
+        assert!(
+            !settings.clone().repaired().audio_output.ltc_slots[1].enabled,
+            "one device under two labels"
+        );
+        settings.audio_output.ltc_slots = vec![
+            with_id(slot(true, Some("USB"), 0), "fake:id1"),
+            with_id(slot(true, Some("USB"), 0), "fake:id2"),
+        ];
+        assert!(
+            settings.clone().repaired().audio_output.ltc_slots[1].enabled,
+            "twins saved under one label"
+        );
+        settings.audio_output.ltc_slots = vec![
+            with_id(slot(true, Some("USB"), 0), "fake:id1"),
+            slot(true, Some("USB"), 0),
+        ];
+        assert!(
+            !settings.repaired().audio_output.ltc_slots[1].enabled,
+            "by label when one has no id"
+        );
+    }
+
     #[test]
     fn defaults_are_the_documented_ones() {
         let audio = AudioOutput::default();
