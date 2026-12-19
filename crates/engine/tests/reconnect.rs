@@ -2247,17 +2247,19 @@ fn a_chase_play_while_the_device_stands_is_told_on_one_line() {
     sent.stopped.store(false, Ordering::SeqCst);
     told_playing_at_once(&engine, started);
     let mut jumps = Jumps::default();
-    jumps.look(engine.state().position_samples);
+    jumps.look(&engine.state());
     // Short of when "A" is taken as lost.
     while started.elapsed() < Duration::from_millis(1_300) {
         sleep(Duration::from_millis(5));
-        jumps.look(engine.state().position_samples);
+        jumps.look(&engine.state());
     }
     assert_eq!(device(&engine).as_deref(), Some("A"), "taken as lost");
     assert_eq!(
-        jumps.count, 0,
-        "jumped on {} times, looked {:?} apart at worst",
-        jumps.count, jumps.worst_gap
+        jumps.count,
+        0,
+        "jumped on {} times; {}",
+        jumps.count,
+        jumps.told()
     );
 }
 
@@ -2428,8 +2430,8 @@ fn a_chase_that_has_not_learnt_its_lead_plays_on_one_line_while_the_device_stand
     assert_eq!(
         (paused, jumps.count),
         (None, 0),
-        "told paused, or jumped on; looked {:?} apart at worst",
-        jumps.worst_gap
+        "told paused, or jumped on; {}",
+        jumps.told()
     );
 }
 
@@ -2558,13 +2560,13 @@ fn paused_while(engine: &Engine, until: Instant) -> Option<Duration> {
 fn told_while(engine: &Engine, until: Instant) -> (Option<Duration>, Jumps) {
     let from = Instant::now();
     let mut jumps = Jumps::default();
-    jumps.look(engine.state().position_samples);
+    jumps.look(&engine.state());
     while Instant::now() < until {
         let state = engine.state();
         if state.status != Status::Playing {
             return (Some(from.elapsed()), jumps);
         }
-        jumps.look(state.position_samples);
+        jumps.look(&state);
         sleep(Duration::from_millis(3));
     }
     (None, jumps)
@@ -2573,24 +2575,62 @@ fn told_while(engine: &Engine, until: Instant) -> (Option<Duration>, Jumps) {
 /// Jumps on of more than two frames past what plays between two looks.
 #[derive(Default)]
 struct Jumps {
-    last: Option<(Instant, i64)>,
+    first: Option<Instant>,
+    last: Option<Look>,
     count: usize,
     worst_gap: Duration,
+    /// The look before and the look of the largest jump on, and by how many samples.
+    worst: Option<(Look, Look, i64)>,
+}
+
+#[derive(Clone, Copy)]
+struct Look {
+    at: Instant,
+    position: i64,
+    heard_at_unix_ms: Option<f64>,
 }
 
 impl Jumps {
-    fn look(&mut self, position: i64) {
+    fn look(&mut self, state: &TransportState) {
         let now = Instant::now();
-        if let Some((at, last)) = self.last {
-            let gap = now - at;
+        self.first.get_or_insert(now);
+        let look = Look {
+            at: now,
+            position: state.position_samples,
+            heard_at_unix_ms: state.heard_at_unix_ms,
+        };
+        if let Some(last) = self.last {
+            let gap = now - last.at;
             self.worst_gap = self.worst_gap.max(gap);
             // A look that wakes late finds the music run on by as long: that is no jump.
             let ran = (gap.as_secs_f64() * f64::from(RATE)) as i64;
-            if position - last - ran > FRAME * 2 {
+            let excess = look.position - last.position - ran;
+            if excess > FRAME * 2 {
                 self.count += 1;
             }
+            if self.worst.is_none_or(|(_, _, worst)| excess > worst) {
+                self.worst = Some((last, look, excess));
+            }
         }
-        self.last = Some((now, position));
+        self.last = Some(look);
+    }
+
+    fn told(&self) -> String {
+        let Some((before, after, excess)) = self.worst else {
+            return format!("looked {:?} apart at worst", self.worst_gap);
+        };
+        let from = self.first.unwrap_or(before.at);
+        format!(
+            "largest jump on {:.1} ms at {:.1} ms in, positions {} then {}, heard_at {:?} then \
+             {:?}; looked {:?} apart at worst",
+            excess as f64 / f64::from(RATE) * 1e3,
+            (after.at - from).as_secs_f64() * 1e3,
+            before.position,
+            after.position,
+            before.heard_at_unix_ms,
+            after.heard_at_unix_ms,
+            self.worst_gap
+        )
     }
 }
 
