@@ -39,7 +39,6 @@ const PROBLEMS = {
   cache: "transport.cache",
 } as const;
 
-/** What a device plays when nothing is saved for it. */
 /** A listed device by its id where it has one: twins can share a label. */
 const optionValue = (device: AudioDevice) => device.id ?? device.name;
 
@@ -50,6 +49,7 @@ function choice(devices: AudioDevice[], value: string) {
   return device && { device: device.name, deviceId: device.id };
 }
 
+/** What a device plays when nothing is saved for it. */
 export function defaultRouting(channels: number): ChannelSource[] {
   if (channels === 1) return ["mono"];
   return Array.from({ length: channels }, (_, index) =>
