@@ -2177,3 +2177,82 @@ fn a_loss_just_before_the_loop_tells_the_line_before_a() {
         );
     });
 }
+
+/// Back on "A", which plays one block heard 300 ms on and stands, with a loop set 600 ms ahead of
+/// the position told: the line it runs into is past A, the one it came on before it.
+fn a_return_not_heard_yet_into_a_loop(fake: &Arc<Fake>) -> (Engine, i64, i64) {
+    fake.plug("A", None)
+        .latency_ns
+        .store(300_000_000, Ordering::SeqCst);
+    let engine = start(fake);
+    engine.set_output_delay(Duration::from_millis(400));
+    engine.set_device(Some("A"));
+    engine.load(1, Some(spec()));
+    wait_until("the delay", || engine.status().output_delay_ms == 400);
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    sleep(Duration::from_millis(500));
+    fake.plug_in("A", None);
+    wait_until("A", || device(&engine).as_deref() == Some("A"));
+    let a = engine.state().position_samples + i64::from(RATE) * 6 / 10;
+    let b = a + i64::from(RATE) * 10;
+    engine.set_loop(Some(LoopRange {
+        track_id: "a".into(),
+        start_sample: a as u64,
+        end_sample: b as u64,
+    }));
+    (engine, a, b)
+}
+
+/// Every position told for `long` from now, about every 2 ms, with when it was read.
+fn told_for(engine: &Engine, long: Duration) -> Vec<(Instant, i64)> {
+    let until = Instant::now() + long;
+    let mut told = Vec::new();
+    while Instant::now() < until {
+        told.push((Instant::now(), engine.state().position_samples));
+        sleep(Duration::from_millis(2));
+    }
+    told
+}
+
+fn round_to_b(told: &[(Instant, i64)], a: i64, b: i64, from: Instant) -> Option<i64> {
+    told.iter()
+        .find(|&&(read, at)| read >= from && at > a + (b - a) / 2)
+        .map(|&(_, at)| (at - a) * 1000 / i64::from(RATE))
+}
+
+#[test]
+fn a_loop_set_while_a_return_is_not_heard_yet_tells_the_line_before_a() {
+    on_time(
+        || standing(&[("A", None, false)]),
+        |fake| {
+            let (engine, a, b) = a_return_not_heard_yet_into_a_loop(fake);
+            let told = told_for(&engine, Duration::from_millis(300));
+            let near_b = round_to_b(&told, a, b, told[0].0);
+            assert!(
+                near_b.is_none(),
+                "told round the loop near B, {near_b:?} ms from A"
+            );
+        },
+    );
+}
+
+#[test]
+fn a_loss_while_a_return_is_not_heard_yet_starts_the_silent_clock_before_a() {
+    on_time(
+        || standing(&[("A", None, false)]),
+        |fake| {
+            let (engine, a, b) = a_return_not_heard_yet_into_a_loop(fake);
+            fake.unplug("A", None);
+            let lost = Instant::now();
+            let told = told_for(&engine, Duration::from_millis(800));
+            // From when the silent clock is heard, what is told is where it was started.
+            let heard = lost + Duration::from_millis(400 + 55 + 30);
+            let near_b = round_to_b(&told, a, b, heard);
+            assert!(
+                near_b.is_none(),
+                "started round the loop near B, {near_b:?} ms from A"
+            );
+        },
+    );
+}
