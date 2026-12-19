@@ -1379,8 +1379,8 @@ struct Slot {
     /// A full command queue dropped something: configure again on the next tick.
     unsent: bool,
     need: Option<KeptNeed>,
-    /// With the music instead, the watch gave it a twin: not looked for again until it moves.
-    twin_told: bool,
+    /// With the music instead, a twin the watch offered: not to be offered again.
+    turned_down: Option<DeviceRef>,
 }
 
 impl Slot {
@@ -3421,7 +3421,7 @@ impl Control {
             return;
         }
         let device = wanted.device_ref();
-        self.ltc_slots[index].twin_told = false;
+        self.ltc_slots[index].turned_down = None;
         let incoming = self
             .incoming
             .as_ref()
@@ -3494,10 +3494,8 @@ impl Control {
         slot.need = None;
     }
 
-    /// Slot 1 lost the device it was set to and waits for it: held by a slot, it never comes
-    /// back. One that never opened for slot 1 is the slot's. On System default it waits for
-    /// the one it ran on, which keeps the slot silent there if the default moves meanwhile,
-    /// until slot 1 runs on the new one.
+    /// Held by a slot, the device slot 1 waits for would never come back. On System default
+    /// that is the one it ran on, even if the default moved meanwhile.
     fn slot_1_waits_for(&self, device: &DeviceRef) -> bool {
         self.chosen_ran
             && self.output_ref().is_none()
@@ -3542,8 +3540,10 @@ impl Control {
             wanted.push(chosen.clone());
         }
         for slot in &self.ltc_slots {
-            let instead = slot.state == LtcSlotState::WithMusicInstead && !slot.twin_told;
-            if instead || matches!(slot.state, LtcSlotState::Lost | LtcSlotState::Failed) {
+            if matches!(
+                slot.state,
+                LtcSlotState::Lost | LtcSlotState::Failed | LtcSlotState::WithMusicInstead
+            ) {
                 wanted.extend(slot.wanted.as_ref().map(LtcSlot::device_ref));
             }
         }
@@ -6618,11 +6618,12 @@ impl Control {
                         LtcSlotState::Lost | LtcSlotState::Failed => {
                             self.open_ltc_as(index, Some(&found.device))
                         }
-                        // A stand-in for its own is no use: slot 1 already plays one.
+                        // Slot 1 already plays a stand-in. Without an id, its own device renamed
+                        // reads as a stand-in, so that one is taken.
                         LtcSlotState::WithMusicInstead
                             if wanted.id.is_some() && !same(&wanted, &found.device) =>
                         {
-                            self.ltc_slots[index].twin_told = true;
+                            self.ltc_slots[index].turned_down = Some(found.device.clone());
                         }
                         LtcSlotState::WithMusicInstead => {
                             self.open_ltc_as(index, Some(&found.device))
@@ -6680,6 +6681,12 @@ impl Control {
             self.incoming
                 .as_ref()
                 .map(|i| DeviceRef::of(&i.device.info)),
+        );
+        wanted.outputs_in_use.extend(
+            self.ltc_slots
+                .iter()
+                .filter(|slot| slot.state == LtcSlotState::WithMusicInstead)
+                .filter_map(|slot| slot.turned_down.clone()),
         );
         wanted.default_output =
             self.incoming.is_none() && self.slot_1_waits() && matches!(self.chosen, Some(None));
