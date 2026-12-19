@@ -2758,7 +2758,6 @@ struct Control {
     waiting_play: Option<u64>,
     /// The current track went to the audio side with music it can play.
     music_sent: bool,
-    /// The core ran on into the current track while its music still came.
     came_on_coming: bool,
     cache: Option<Cached>,
     aux: AuxSlots,
@@ -5627,7 +5626,7 @@ impl Control {
         let Some(loading) = self.loading.take() else {
             return;
         };
-        // Run on into the next track before it came: the audio side has left the track.
+        // The core ran on into the next track before this music of the current one arrived.
         let moved_on = self.link.shared.read().loads;
         if self.nexts.iter().any(|sent| sent.number == moved_on) {
             self.follow(moved_on);

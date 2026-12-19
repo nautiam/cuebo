@@ -259,8 +259,7 @@ pub enum Command {
     Next {
         track: Option<Arc<LoadedTrack>>,
         end: EndAction,
-        /// Its music decodes again and comes later: at the end it runs on into the track and
-        /// the music comes in where it is by then, as for a track running on.
+        /// Its music comes later: at the end it runs on into the track, the music joins there.
         coming: bool,
     },
     /// New timing for the current track, same music: LTC follows from the next frame edge and
@@ -2095,6 +2094,40 @@ mod tests {
         let ramp = core.ramp;
         assert_eq!(heard[0], 0.0);
         assert_eq!(heard[ramp..], counted(2537..=3048)[ramp..]);
+    }
+
+    #[test]
+    fn a_load_after_running_on_into_a_coming_next_hands_its_late_music_back() {
+        let mut core = core();
+        load(&mut core, &played(Kind::Memory, "a", 1.0, 1000, 0));
+        coming(&mut core, &track("b", None, 2000, 0));
+        core.apply(Command::Play { seq: 2 });
+        left(&mut core, 1280, 256);
+        load(&mut core, &played(Kind::Memory, "c", 5001.0, 1000, 0));
+        let late = played(Kind::Memory, "b", 2001.0, 2000, 0);
+        let back = core.apply(Command::Attach {
+            loads: 2,
+            track: late.clone(),
+        });
+        assert!(back[0]
+            .as_ref()
+            .is_some_and(|track| Arc::ptr_eq(track, &late)));
+        core.apply(Command::Play { seq: 3 });
+        let heard = left(&mut core, 512, 256);
+        let ramp = core.ramp;
+        assert_eq!(heard[ramp..], counted(5001..=5512)[ramp..]);
+    }
+
+    #[test]
+    fn a_coming_next_whose_music_never_comes_stops_at_its_end() {
+        let mut core = core();
+        load(&mut core, &played(Kind::Memory, "a", 1.0, 1000, 0));
+        coming(&mut core, &track("b", None, 500, 0));
+        core.apply(Command::Play { seq: 2 });
+        left(&mut core, 1536, 256);
+        let snapshot = core.snapshot();
+        assert_eq!(snapshot.status, Status::Stopped);
+        assert_eq!((snapshot.advances, snapshot.position), (1, 500));
     }
 
     #[test]

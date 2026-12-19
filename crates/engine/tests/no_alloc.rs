@@ -67,6 +67,53 @@ fn track(id: &str, len: usize, pre_roll: i64) -> Arc<LoadedTrack> {
 }
 
 #[test]
+fn running_on_into_music_that_comes_and_taking_it_does_not_allocate() {
+    let mut core = Core::new(48_000, 3);
+    let meter = Arc::new(Meter::new(3));
+    core.set_meter(meter.clone());
+    let a = track("a", 10_000, 0);
+    let silent_b = Arc::new(LoadedTrack {
+        id: "b".into(),
+        media: None,
+        frames: 10_000,
+        pre_roll: 0,
+        rate: FrameRate::F30,
+        offset_frames: 0,
+        aux: [None, None],
+        mix: [cuebo_engine::SlotMix::default(); 3],
+    });
+    let b = track("b", 10_000, 0);
+    let mut out = vec![0.0; 512 * 3];
+    core.apply(Command::Load {
+        seq: 1,
+        track: Some(a),
+    });
+    let before = heap_calls();
+    let replaced = core.apply(Command::Next {
+        track: Some(silent_b),
+        end: EndAction::PlayNext,
+        coming: true,
+    });
+    core.apply(Command::Play { seq: 2 });
+    for _ in 0..24 {
+        core.render(&mut out);
+    }
+    let released = core.take_released();
+    let left = core.apply(Command::Attach { loads: 2, track: b });
+    let switched = heap_calls() - before;
+    // Read only to see the music come in after it: the read itself allocates.
+    meter.take();
+    let before = heap_calls();
+    for _ in 0..8 {
+        core.render(&mut out);
+    }
+    assert_eq!((switched, heap_calls() - before), (0, 0));
+    assert_eq!(core.snapshot().advances, 1);
+    assert!(meter.take()[0] > 0.0, "the music never came in");
+    drop((replaced, released, left));
+}
+
+#[test]
 fn the_switch_does_not_allocate() {
     for end in [EndAction::PlayNext, EndAction::Advance] {
         let mut core = Core::new(48_000, 3);

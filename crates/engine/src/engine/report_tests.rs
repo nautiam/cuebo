@@ -446,11 +446,9 @@ fn short(id: &str) -> TrackSpec {
     }
 }
 
-/// The current track's music comes once the core has run on into the next one, before the
-/// control thread has followed it there: no use any more, it does not bring the track back.
-#[test]
-fn music_that_comes_after_the_core_ran_on_into_the_next_track_leaves_it_there() {
-    let (mut control, mut renderer, _told) = control_on_hand();
+/// "a" with "b" next, run on without its music into "b" before the control thread follows;
+/// hands back the message with the music of "a", not taken in yet, and the load "b" runs on.
+fn ran_on_into_the_next_track(control: &mut Control, renderer: &mut Renderer) -> (Message, u64) {
     control.loader = Arc::new(|_: &Path, _: &[u16], rate: u32, _: &AtomicBool| {
         let media = Media {
             sample_rate: rate,
@@ -485,8 +483,35 @@ fn music_that_comes_after_the_core_ran_on_into_the_next_track_leaves_it_there() 
     }
     let ran_on = control.link.shared.read().loads;
     assert_ne!(ran_on, a, "never ran on into the next track");
+    (came, ran_on)
+}
+
+/// The music of "a" comes after the core ran on into "b", before the control thread followed:
+/// it does not bring "a" back.
+#[test]
+fn music_that_comes_after_the_core_ran_on_into_the_next_track_leaves_it_there() {
+    let (mut control, mut renderer, _told) = control_on_hand();
+    let mut out = vec![0.0; 2 * 480];
+    let (came, ran_on) = ran_on_into_the_next_track(&mut control, &mut renderer);
     control.handle(came);
     renderer.render(&mut out, 1_040_000_000);
     let applied = control.link.shared.read();
     assert_eq!(applied.loads, ran_on, "back in {:?}", applied.snapshot);
+}
+
+/// Loaded again by the user after the core ran on into "b": its music, decoding on, is taken in.
+#[test]
+fn a_reload_of_the_track_the_core_ran_on_from_takes_its_music() {
+    let (mut control, mut renderer, _told) = control_on_hand();
+    let mut out = vec![0.0; 2 * 480];
+    let (came, _) = ran_on_into_the_next_track(&mut control, &mut renderer);
+    control.handle(Message::Load(5, Some(short("a")), None));
+    control.handle(came);
+    renderer.render(&mut out, 1_040_000_000);
+    assert_eq!(
+        control.spec.as_ref().map(|spec| spec.id.as_str()),
+        Some("a")
+    );
+    assert!(control.music_sent, "its music was not taken in");
+    assert_eq!(control.link.shared.read().loads, control.current);
 }
