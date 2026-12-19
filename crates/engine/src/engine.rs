@@ -4655,10 +4655,12 @@ impl Control {
 
     /// Pauses if playing, and gives the track position the transport stands at.
     fn hold(&mut self) -> Option<i64> {
-        // Before the Halt: a transport held while it plays stops, as does a chase held.
-        self.told_paused = self.driver != Driver::Chase && {
+        // Before the Halt: a transport held while it plays stops, as does a chase held. As sent,
+        // not as told: a Pause or a Play sent may not be told yet.
+        self.told_paused = self.driver != Driver::Chase && !self.plays_on && {
             let shown = lock(&self.public.state);
-            shown.status == Status::Paused
+            let core = self.link.shared.read().snapshot.status;
+            (shown.status == Status::Paused || core != Status::Stopped)
                 && shown.track_id.as_deref() == self.spec.as_ref().map(|spec| spec.id.as_str())
         };
         let playing = self.playing();
