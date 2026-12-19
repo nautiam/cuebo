@@ -13,11 +13,11 @@ use std::time::{Duration, Instant};
 use cuebo_engine::chase::{
     ChaseConfig, ChaseState, InputProblem, SampleKind, TimecodeSample, TimecodeSource,
 };
-use cuebo_engine::outputs::{no_device_named, Devices, Health, Opened, Renderer};
+use cuebo_engine::outputs::{no_device_named, DeviceRef, Devices, Health, Opened, Renderer};
 use cuebo_engine::{
     ChannelSource, ChaseMode, DeviceInfo, EndAction, Engine, Levels, Loader, LoopRange,
-    LtcRenderer, LtcSlot, LtcSlotState, Media, MediaError, MediaInfo, MusicSlotState, OpenDevice,
-    Problem, Status, StreamConfig, TrackSpec, TransportState,
+    LtcRenderer, LtcSlot, LtcSlotState, LtcSlotStatus, Media, MediaError, MediaInfo,
+    MusicSlotState, OpenDevice, Problem, Status, StreamConfig, TrackSpec, TransportState,
 };
 use timecode::FrameRate;
 
@@ -210,19 +210,38 @@ impl Fake {
             .collect()
     }
 
-    fn start(&self, label: &str, mut render: Render, epoch: Instant) -> Result<Opened, Problem> {
-        self.opens.lock().unwrap().push(label.to_string());
+    fn start(
+        &self,
+        target: &DeviceRef,
+        mut render: Render,
+        epoch: Instant,
+    ) -> Result<Opened, Problem> {
         let labelled = self.labelled();
-        let plug = labelled
-            .iter()
-            .find(|(name, _)| name == label)
-            .map(|(_, plug)| *plug)
-            .or_else(|| {
-                self.plugs
-                    .iter()
-                    .find(|plug| plug.name == label && plug.opens_unlisted.load(Ordering::SeqCst))
-            })
-            .ok_or_else(|| no_device_named(label))?;
+        // By id alone where the engine has one, as Cpal opens.
+        let found = match &target.id {
+            Some(id) => labelled
+                .iter()
+                .find(|(_, plug)| stored(plug).as_ref() == Some(id))
+                .map(|(label, plug)| (label.clone(), *plug)),
+            None => labelled
+                .iter()
+                .find(|(name, _)| *name == target.label)
+                .map(|(label, plug)| (label.clone(), *plug))
+                .or_else(|| {
+                    self.plugs
+                        .iter()
+                        .find(|plug| {
+                            plug.name == target.label && plug.opens_unlisted.load(Ordering::SeqCst)
+                        })
+                        .map(|plug| (target.label.clone(), plug))
+                }),
+        };
+        self.opens.lock().unwrap().push(match &found {
+            Some((label, _)) => label.clone(),
+            None => target.label.clone(),
+        });
+        let (label, plug) = found.ok_or_else(|| no_device_named(&target.label))?;
+        let label = label.as_str();
         if plug.broken.load(Ordering::SeqCst) {
             return Err(Problem::DeviceOpen("the device is busy".into()));
         }
@@ -286,6 +305,7 @@ impl Fake {
         });
         Ok(Opened {
             info: OpenDevice {
+                id: stored(plug),
                 name: label.to_string(),
                 channels: CHANNELS as u16,
                 sample_rate: RATE,
@@ -300,13 +320,19 @@ impl Fake {
     }
 }
 
+/// The id the engine keeps for a plug: with a host, as Cpal's.
+fn stored(plug: &Plug) -> Option<String> {
+    plug.id.as_ref().map(|id| format!("fake:{id}"))
+}
+
 impl Devices for Fake {
     fn list(&self) -> Vec<DeviceInfo> {
         self.lists.fetch_add(1, Ordering::SeqCst);
         self.labelled()
             .into_iter()
             .enumerate()
-            .map(|(at, (name, _))| DeviceInfo {
+            .map(|(at, (name, plug))| DeviceInfo {
+                id: stored(plug),
                 name,
                 channels: CHANNELS as u16,
                 is_default: at == 0,
@@ -323,17 +349,27 @@ impl Devices for Fake {
             .collect()
     }
 
+    fn outputs_with_ids(&self) -> Vec<(String, Option<String>, Option<String>)> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        self.plugs
+            .iter()
+            .filter(|plug| plug.listed.load(Ordering::SeqCst))
+            .map(|plug| (plug.name.clone(), plug.id.clone(), stored(plug)))
+            .collect()
+    }
+
     fn default_output(&self) -> Option<String> {
         self.labelled().into_iter().next().map(|(name, _)| name)
     }
 
     fn open(
         &self,
-        name: Option<&str>,
+        device: Option<&DeviceRef>,
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem> {
-        let label = match name {
+        let name = device.map(|device| device.label.as_str());
+        let target = match name {
             // As cpal does, unless the plug opens unlisted.
             Some(name)
                 if self.labelled().is_empty()
@@ -344,9 +380,9 @@ impl Devices for Fake {
                 self.opens.lock().unwrap().push(String::new());
                 return Err(Problem::NoDevice);
             }
-            Some(name) => name.to_string(),
+            Some(_) => device.cloned().unwrap(),
             None => match self.labelled().into_iter().next() {
-                Some((label, _)) => label,
+                Some((label, _)) => DeviceRef::from(label.as_str()),
                 None => {
                     self.opens.lock().unwrap().push(String::new());
                     return Err(Problem::NoDevice);
@@ -355,7 +391,7 @@ impl Devices for Fake {
         };
         let mut renderer = make(RATE, CHANNELS);
         self.start(
-            &label,
+            &target,
             Box::new(move |out, at| renderer.render(out, at)),
             epoch,
         )
@@ -363,7 +399,7 @@ impl Devices for Fake {
 
     fn open_ltc(
         &self,
-        name: &str,
+        name: &DeviceRef,
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> LtcRenderer,
     ) -> Result<Opened, Problem> {
@@ -453,6 +489,7 @@ fn slot_1(engine: &Engine) -> MusicSlotState {
 fn ltc_slot(device: &str) -> Option<LtcSlot> {
     Some(LtcSlot {
         device: device.into(),
+        device_id: None,
         routes: vec![ChannelSource::Mute, ChannelSource::Ltc],
         delay_ms: 0,
         music: false,
@@ -3133,4 +3170,439 @@ fn a_seek_a_newer_one_replaced_while_the_device_stands_is_never_played() {
         newer
     });
     assert_eq!(before, 0, "the seek replaced was played");
+}
+
+fn by_id(label: &str, id: &str) -> DeviceRef {
+    DeviceRef {
+        id: Some(format!("fake:{id}")),
+        ..label.into()
+    }
+}
+
+fn ltc_slot_by_id(label: &str, id: &str) -> Option<LtcSlot> {
+    ltc_slot(label).map(|slot| LtcSlot {
+        device_id: Some(format!("fake:{id}")),
+        ..slot
+    })
+}
+
+fn slot_2(engine: &Engine) -> LtcSlotStatus {
+    engine.status().ltc_slots[0].clone()
+}
+
+fn wait_up_to(wait: Duration, mut done: impl FnMut() -> bool) {
+    let until = Instant::now() + wait;
+    while !done() && Instant::now() < until {
+        sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_slot_on_the_device_slot_1_was_set_to_by_label_is_its_own_once_slot_1_runs_on_a_twin() {
+    let fake = Fake::new(&[
+        ("USB", Some("id1"), true),
+        ("USB", Some("id2"), true),
+        ("USB", Some("id3"), false),
+    ]);
+    let engine = start_loading(&fake, ramp());
+    engine.set_device(Some("USB (id1)"));
+    wait_until("on id1", || device(&engine).as_deref() == Some("USB (id1)"));
+    engine.set_ltc_slots(vec![ltc_slot("USB (id1)"), None]);
+    wait_until("with the music", || {
+        slot_2(&engine).state == LtcSlotState::SameAsMusic
+    });
+    fake.unplug("USB", Some("id2"));
+    fake.unplug("USB", Some("id1"));
+    wait_until("lost", || device(&engine).is_none());
+    fake.plug_in("USB", Some("id3"));
+    wait_until("on the twin", || device(&engine).as_deref() == Some("USB"));
+    fake.plug_in("USB", Some("id1"));
+    wait_up_to(Duration::from_secs(3), || {
+        slot_2(&engine).state == LtcSlotState::Running
+    });
+    let slot = slot_2(&engine);
+    assert_eq!(
+        (slot.state, slot.device.map(|open| open.name)),
+        (LtcSlotState::Running, Some("USB (id1)".to_string())),
+        "slot 2 back on its own device"
+    );
+}
+
+/// The device slot 1 was set to, back while slot 1 runs on a twin, is the slot's: slot 1 no
+/// longer waits for it.
+#[test]
+fn a_slot_on_the_device_slot_1_was_set_to_is_its_own_once_slot_1_runs_on_a_twin() {
+    let fake = Fake::new(&[
+        ("USB", Some("id1"), true),
+        ("USB", Some("id2"), true),
+        ("USB", Some("id3"), false),
+    ]);
+    let engine = start_loading(&fake, ramp());
+    engine.set_device_ref(Some(by_id("USB (id1)", "id1")));
+    wait_until("on id1", || device(&engine).as_deref() == Some("USB (id1)"));
+    engine.set_ltc_slots(vec![ltc_slot_by_id("USB (id1)", "id1"), None]);
+    wait_until("with the music", || {
+        slot_2(&engine).state == LtcSlotState::SameAsMusic
+    });
+    fake.unplug("USB", Some("id2"));
+    fake.unplug("USB", Some("id1"));
+    wait_until("lost", || device(&engine).is_none());
+    fake.plug_in("USB", Some("id3"));
+    wait_until("on the twin", || device(&engine).as_deref() == Some("USB"));
+    assert!(engine.status().music_slot.stand_in, "slot 1 on the twin");
+    fake.plug_in("USB", Some("id1"));
+    wait_up_to(Duration::from_secs(3), || {
+        slot_2(&engine).state == LtcSlotState::Running
+    });
+    let slot = slot_2(&engine);
+    assert_eq!(
+        (
+            slot.state,
+            slot.device.map(|open| open.name),
+            device(&engine)
+        ),
+        (
+            LtcSlotState::Running,
+            Some("USB (id1)".to_string()),
+            Some("USB".to_string())
+        ),
+        "slot 2 while slot 1 runs on the twin"
+    );
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    // Its own meter: LTC on its second channel only, where slot 1's copy would show music.
+    let until = Instant::now() + PATIENCE;
+    loop {
+        let levels = engine.take_levels();
+        let (music, ltc) = (&levels[0], &levels[1]);
+        if music.peaks[0] > 0.0 && ltc.peaks[1] > 0.0 {
+            assert!(ltc.live);
+            assert_eq!(ltc.peaks[0], 0.0, "slot 2 shows slot 1's music: {levels:?}");
+            break;
+        }
+        assert!(Instant::now() < until, "no music and LTC: {levels:?}");
+        sleep(Duration::from_millis(50));
+    }
+}
+
+/// Its twin lost too, slot 1 waits for the device it was set to again: the slot holding it
+/// gives it back.
+#[test]
+fn a_slot_on_the_device_slot_1_was_set_to_gives_it_back_once_slot_1_loses_the_twin() {
+    // Slot 3 holds id4 throughout, so the twins keep their ids in their names.
+    let fake = Fake::new(&[
+        ("USB", Some("id1"), true),
+        ("USB", Some("id3"), false),
+        ("USB", Some("id4"), true),
+    ]);
+    let engine = start_loading(&fake, ramp());
+    engine.set_device_ref(Some(by_id("USB (id1)", "id1")));
+    wait_until("on id1", || device(&engine).as_deref() == Some("USB (id1)"));
+    engine.set_ltc_slots(vec![
+        ltc_slot_by_id("USB (id1)", "id1"),
+        ltc_slot_by_id("USB (id4)", "id4"),
+    ]);
+    wait_until("with the music", || {
+        slot_2(&engine).state == LtcSlotState::SameAsMusic
+            && engine.status().ltc_slots[1].state == LtcSlotState::Running
+    });
+    fake.unplug("USB", Some("id1"));
+    wait_until("lost", || device(&engine).is_none());
+    fake.plug_in("USB", Some("id3"));
+    wait_until("on the twin", || {
+        device(&engine).as_deref() == Some("USB (id3)")
+    });
+    fake.plug_in("USB", Some("id1"));
+    wait_until("slot 2 on id1", || {
+        slot_2(&engine).state == LtcSlotState::Running
+    });
+    fake.unplug("USB", Some("id3"));
+    let told = || {
+        let slot = slot_2(&engine);
+        (
+            device(&engine),
+            slot.state,
+            slot.device.map(|open| open.name),
+        )
+    };
+    let back = (
+        Some("USB (id1)".to_string()),
+        LtcSlotState::SameAsMusic,
+        None,
+    );
+    let until = Instant::now() + PATIENCE;
+    while told() != back {
+        assert!(
+            Instant::now() < until,
+            "slot 1 never back on id1: {:?}",
+            told()
+        );
+        sleep(Duration::from_millis(10));
+    }
+}
+
+/// Slot 1 back on its device but not running on it yet: the device is still slot 1's.
+#[test]
+fn a_slot_on_the_device_slot_1_waits_for_leaves_it_while_slot_1_attaches() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let engine = start(&fake);
+    engine.set_device(Some("A"));
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    engine.set_ltc_slots(vec![ltc_slot("A"), None]);
+    wait_until("with the music", || {
+        slot_2(&engine).state == LtcSlotState::SameAsMusic
+    });
+    fake.unplug("A", None);
+    wait_until("lost", || device(&engine).is_none());
+    let opens = fake.opens_of("A");
+    let late = &fake.plug("A", None).first_late_ms;
+    late.store(1_000, Ordering::SeqCst);
+    fake.plug_in("A", None);
+    wait_until("slot 1 attaching", || fake.opens_of("A") > opens);
+    sleep(Duration::from_millis(300));
+    assert_eq!(
+        device(&engine),
+        None,
+        "taken over before its first callback"
+    );
+    assert_eq!(slot_2(&engine).state, LtcSlotState::SameAsMusic);
+    // An attach let go is tried again: on time from then on.
+    late.store(0, Ordering::SeqCst);
+    wait_until("on A", || device(&engine).as_deref() == Some("A"));
+    sleep(Duration::from_millis(500));
+    let slot = slot_2(&engine);
+    assert_eq!((slot.state, slot.device), (LtcSlotState::SameAsMusic, None));
+}
+
+/// The device back on another port, under a new id: slot 1 runs on it in its place, and the
+/// slot set to the same device plays its LTC through slot 1 instead of opening it twice.
+#[test]
+fn a_slot_on_the_device_slot_1_was_set_to_stays_with_the_music_when_that_device_comes_back_under_a_new_id(
+) {
+    let fake = Fake::new(&[("USB", Some("id1"), true), ("USB", Some("id4"), false)]);
+    let engine = start(&fake);
+    engine.set_device_ref(Some(by_id("USB", "id1")));
+    wait_until("on id1", || device(&engine).as_deref() == Some("USB"));
+    engine.set_ltc_slots(vec![ltc_slot_by_id("USB", "id1"), None]);
+    wait_until("with the music", || {
+        slot_2(&engine).state == LtcSlotState::SameAsMusic
+    });
+    fake.unplug("USB", Some("id1"));
+    wait_until("lost", || device(&engine).is_none());
+    fake.plug_in("USB", Some("id4"));
+    wait_until("on id4", || {
+        engine
+            .status()
+            .device
+            .is_some_and(|open| open.id.as_deref() == Some("fake:id4"))
+    });
+    wait_until("with the music instead", || {
+        slot_2(&engine).state == LtcSlotState::WithMusicInstead
+    });
+    assert!(engine.status().music_slot.stand_in);
+    sleep(Duration::from_millis(1_500));
+    let slot = slot_2(&engine);
+    assert_eq!(
+        (slot.state, slot.device, fake.live.load(Ordering::SeqCst)),
+        (LtcSlotState::WithMusicInstead, None, 1),
+        "the slot opened id4 beside slot 1"
+    );
+}
+
+/// A1, then a twin plugged in: the slot does not take it for its own device.
+#[test]
+fn a_slot_with_the_music_instead_does_not_take_a_twin_plugged_in_later() {
+    let fake = Fake::new(&[
+        ("USB", Some("id1"), true),
+        ("USB", Some("id4"), false),
+        ("USB", Some("id9"), false),
+    ]);
+    let engine = start(&fake);
+    engine.set_device_ref(Some(by_id("USB", "id1")));
+    wait_until("on id1", || device(&engine).as_deref() == Some("USB"));
+    engine.set_ltc_slots(vec![ltc_slot_by_id("USB", "id1"), None]);
+    wait_until("with the music", || {
+        slot_2(&engine).state == LtcSlotState::SameAsMusic
+    });
+    fake.unplug("USB", Some("id1"));
+    wait_until("lost", || device(&engine).is_none());
+    fake.plug_in("USB", Some("id4"));
+    wait_until("with the music instead", || {
+        slot_2(&engine).state == LtcSlotState::WithMusicInstead
+    });
+    fake.plug_in("USB", Some("id9"));
+    sleep(Duration::from_millis(2_500));
+    let slot = slot_2(&engine);
+    assert_eq!(
+        (slot.state, slot.device, fake.live.load(Ordering::SeqCst)),
+        (LtcSlotState::WithMusicInstead, None, 1),
+        "the slot took the twin"
+    );
+}
+
+#[test]
+fn a_slot_with_the_music_instead_takes_its_own_device_after_turning_down_a_twin() {
+    let fake = Fake::new(&[
+        ("USB", Some("id1"), true),
+        ("USB", Some("id4"), false),
+        ("USB", Some("id9"), false),
+    ]);
+    let engine = start(&fake);
+    engine.set_device_ref(Some(by_id("USB", "id1")));
+    wait_until("on id1", || device(&engine).as_deref() == Some("USB"));
+    engine.set_ltc_slots(vec![ltc_slot_by_id("USB", "id1"), None]);
+    wait_until("with the music", || {
+        slot_2(&engine).state == LtcSlotState::SameAsMusic
+    });
+    fake.unplug("USB", Some("id1"));
+    wait_until("lost", || device(&engine).is_none());
+    fake.plug_in("USB", Some("id4"));
+    wait_until("with the music instead", || {
+        slot_2(&engine).state == LtcSlotState::WithMusicInstead
+    });
+    fake.plug_in("USB", Some("id9"));
+    sleep(Duration::from_millis(2_500));
+    fake.plug_in("USB", Some("id1"));
+    wait_up_to(Duration::from_secs(3), || {
+        slot_2(&engine).state == LtcSlotState::Running
+    });
+    let slot = slot_2(&engine);
+    assert_eq!(
+        (slot.state, slot.device.map(|open| open.name)),
+        (LtcSlotState::Running, Some("USB (id1)".to_string())),
+        "slot 2 on its own device"
+    );
+}
+
+/// Set by a label that carries its raw id, the slot knows a third twin is not its device.
+#[test]
+fn a_slot_by_a_label_with_its_raw_id_does_not_take_a_twin_plugged_in_later() {
+    let fake = Fake::new(&[
+        ("USB", Some("id1"), true),
+        ("USB", Some("id2"), true),
+        ("USB", Some("id9"), false),
+    ]);
+    let engine = start(&fake);
+    engine.set_device(Some("USB (id1)"));
+    wait_until("on id1", || device(&engine).as_deref() == Some("USB (id1)"));
+    engine.set_ltc_slots(vec![ltc_slot("USB (id1)"), None]);
+    wait_until("with the music", || {
+        slot_2(&engine).state == LtcSlotState::SameAsMusic
+    });
+    fake.unplug("USB", Some("id1"));
+    wait_until("with the music instead", || {
+        slot_2(&engine).state == LtcSlotState::WithMusicInstead
+    });
+    fake.plug_in("USB", Some("id9"));
+    sleep(Duration::from_millis(2_500));
+    let slot = slot_2(&engine);
+    assert_eq!(
+        (slot.state, slot.device, fake.live.load(Ordering::SeqCst)),
+        (LtcSlotState::WithMusicInstead, None, 1),
+        "the slot took the twin"
+    );
+    fake.plug_in("USB", Some("id1"));
+    wait_up_to(Duration::from_secs(3), || {
+        slot_2(&engine).state == LtcSlotState::Running
+    });
+    assert_eq!(
+        slot_2(&engine).device.map(|open| open.name),
+        Some("USB (id1)".to_string()),
+        "slot 2 on its own device"
+    );
+}
+
+/// The twin unplugged renames the chosen device "USB (id1)" to "USB": opened again, slot 1
+/// finds it by id, as itself, and the slot on it stays with the music.
+#[test]
+fn a_twin_unplugged_then_a_reopen_finds_the_chosen_device_by_id() {
+    let fake = Fake::new(&[("USB", Some("id1"), true), ("USB", Some("id2"), true)]);
+    let engine = start(&fake);
+    engine.set_device_ref(Some(by_id("USB (id1)", "id1")));
+    wait_until("on id1", || device(&engine).as_deref() == Some("USB (id1)"));
+    engine.set_ltc_slots(vec![ltc_slot_by_id("USB (id1)", "id1"), None]);
+    wait_until("with the music", || {
+        slot_2(&engine).state == LtcSlotState::SameAsMusic
+    });
+    fake.unplug("USB", Some("id2"));
+    let opens = fake.opens();
+    let health = fake.health("USB", Some("id1"));
+    just_called_back(&health);
+    health.invalidate("the sample rate changed".into());
+    wait_until("open again", || device(&engine).as_deref() == Some("USB"));
+    sleep(Duration::from_millis(1_500));
+    let status = engine.status();
+    assert_eq!(
+        (
+            status.device.and_then(|open| open.id),
+            status.music_slot.stand_in,
+            slot_2(&engine).state,
+            fake.opens() - opens,
+        ),
+        (
+            Some("fake:id1".to_string()),
+            false,
+            LtcSlotState::SameAsMusic,
+            1
+        )
+    );
+}
+
+/// Slot 1 on System default ran on "USB" while its twin was out; the slot is set to it under
+/// its twin label. Lost, the device is waited for by slot 1, not taken by the slot.
+#[test]
+fn a_slot_on_the_default_device_leaves_it_to_slot_1_when_its_twin_label_differs() {
+    let fake = Fake::new(&[("USB", Some("id2"), true), ("USB", Some("id1"), false)]);
+    let engine = start(&fake);
+    engine.set_device(None);
+    wait_until("on id2", || device(&engine).as_deref() == Some("USB"));
+    fake.plug_in("USB", Some("id1"));
+    engine.set_ltc_slots(vec![ltc_slot_by_id("USB (id2)", "id2"), None]);
+    wait_until("with the music", || {
+        slot_2(&engine).state == LtcSlotState::SameAsMusic
+    });
+    fake.unplug("USB", Some("id1"));
+    fake.unplug("USB", Some("id2"));
+    wait_until("lost", || device(&engine).is_none());
+    sleep(Duration::from_millis(500));
+    assert_eq!(
+        slot_2(&engine).state,
+        LtcSlotState::SameAsMusic,
+        "the slot waits on its own for slot 1's device"
+    );
+    fake.plug_in("USB", Some("id2"));
+    wait_until("back on id2", || device(&engine).is_some());
+    sleep(Duration::from_millis(500));
+    let slot = slot_2(&engine);
+    assert_eq!(
+        (slot.state, slot.device, fake.live.load(Ordering::SeqCst)),
+        (LtcSlotState::SameAsMusic, None, 1),
+        "the slot took slot 1's device"
+    );
+}
+
+/// Opened by id, slot 1 does not fall back to a device that only shares the label: a slot
+/// plays on it.
+#[test]
+fn a_device_chosen_by_id_is_not_opened_under_its_label_on_another_device() {
+    let fake = Fake::new(&[("USB", Some("id1"), false), ("USB", Some("id2"), true)]);
+    let engine = start(&fake);
+    engine.set_ltc_slots(vec![ltc_slot_by_id("USB", "id2"), None]);
+    wait_until("slot 2 on id2", || {
+        slot_2(&engine).state == LtcSlotState::Running
+    });
+    engine.set_device_ref(Some(by_id("USB", "id1")));
+    sleep(Duration::from_millis(1_500));
+    let slot = slot_2(&engine);
+    assert_eq!(
+        (
+            device(&engine),
+            slot.state,
+            slot.device.and_then(|open| open.id),
+            fake.live.load(Ordering::SeqCst)
+        ),
+        (None, LtcSlotState::Running, Some("fake:id2".to_string()), 1)
+    );
 }

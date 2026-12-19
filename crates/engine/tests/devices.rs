@@ -11,7 +11,7 @@ use std::thread::{sleep, JoinHandle};
 use std::time::{Duration, Instant};
 
 use cuebo_engine::chase::{ChaseConfig, InputProblem, SampleKind, TimecodeSample, TimecodeSource};
-use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
+use cuebo_engine::outputs::{DeviceRef, Devices, Health, Opened, Renderer};
 use cuebo_engine::StreamConfig;
 use cuebo_engine::{
     ChaseMode, DeviceInfo, Driver, EndAction, Engine, EngineEvent, Loader, LoopRange, Media,
@@ -112,6 +112,7 @@ fn watch_late(worst: Arc<AtomicU64>, stop: Arc<AtomicBool>) -> JoinHandle<()> {
 impl Devices for Fake {
     fn list(&self) -> Vec<DeviceInfo> {
         vec![DeviceInfo {
+            id: None,
             name: "fake".into(),
             // What a busy pcm reports while open.
             channels: 0,
@@ -121,10 +122,11 @@ impl Devices for Fake {
 
     fn open(
         &self,
-        name: Option<&str>,
+        name: Option<&DeviceRef>,
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem> {
+        let name = name.map(|device| device.label.as_str());
         self.opens.fetch_add(1, Ordering::SeqCst);
         if self.unplugged.load(Ordering::SeqCst) || name.is_some_and(|name| name != "fake") {
             return Err(Problem::DeviceOpen("not here".into()));
@@ -179,6 +181,7 @@ impl Devices for Fake {
         });
         Ok(Opened {
             info: OpenDevice {
+                id: None,
                 name: "fake".into(),
                 channels: CHANNELS as u16,
                 sample_rate: rate,

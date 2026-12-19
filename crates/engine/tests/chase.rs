@@ -12,7 +12,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cuebo_engine::chase::TimecodeSource;
 use cuebo_engine::chase::{ChaseConfig, ChaseState, InputProblem, SampleKind, TimecodeSample};
-use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
+use cuebo_engine::outputs::{DeviceRef, Devices, Health, Opened, Renderer};
 use cuebo_engine::{
     ArtnetConfig, ArtnetTarget, ChaseMode, DeviceInfo, Driver, EndAction, Engine, EngineEvent,
     InProblem, Loader, LoopRange, Media, MediaError, MediaInfo, OpenDevice, PacketSink, Problem,
@@ -185,6 +185,7 @@ const LATE_BLOCK: usize = 480;
 impl Devices for Late {
     fn list(&self) -> Vec<DeviceInfo> {
         vec![DeviceInfo {
+            id: None,
             name: "late".into(),
             channels: 2,
             is_default: true,
@@ -193,7 +194,7 @@ impl Devices for Late {
 
     fn open(
         &self,
-        _: Option<&str>,
+        _: Option<&DeviceRef>,
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem> {
@@ -246,6 +247,7 @@ impl Devices for Late {
         });
         Ok(Opened {
             info: OpenDevice {
+                id: None,
                 name: "late".into(),
                 channels: 2,
                 sample_rate: SR,

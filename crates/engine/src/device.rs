@@ -11,8 +11,8 @@ use cpal::{
 };
 
 pub(crate) use crate::device_watch::unique_names;
-use crate::device_watch::{CpalNames, DeviceNames};
-use crate::engine::{no_device_named, DeviceInfo, OpenDevice, Problem};
+use crate::device_watch::{stored_id, CpalNames, DeviceNames, Listed};
+use crate::engine::{no_device_named, DeviceInfo, DeviceRef, OpenDevice, Problem};
 use crate::ltc_out::LtcRenderer;
 use crate::outputs::{Devices, Health, Opened, Renderer};
 use crate::route::MAX_CHANNELS;
@@ -72,6 +72,18 @@ pub(crate) fn device_name(device: &Device) -> String {
 
 pub(crate) fn device_id(device: &Device) -> Option<String> {
     device.id().ok().map(|id| id.id().to_string())
+}
+
+pub(crate) fn device_ref_id(device: &Device) -> Option<String> {
+    device.id().ok().and_then(|id| stored_id(&id.to_string()))
+}
+
+/// By id alone when there is one, never the label: a twin must not open in its place.
+pub(crate) fn pick(listed: &[(String, Option<String>)], target: &DeviceRef) -> Option<usize> {
+    listed.iter().position(|(label, id)| match &target.id {
+        Some(wanted) => id.as_ref() == Some(wanted),
+        None => *label == target.label,
+    })
 }
 
 /// The device's own entry in the list, so its name reads the same there.
@@ -235,6 +247,7 @@ impl Devices for Cpal {
                     .unwrap_or(0);
                 DeviceInfo {
                     is_default: default.is_some() && device_id(&device) == default,
+                    id: device_ref_id(&device),
                     name,
                     channels,
                 }
@@ -244,24 +257,28 @@ impl Devices for Cpal {
 
     fn open(
         &self,
-        name: Option<&str>,
+        device: Option<&DeviceRef>,
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem> {
-        open_with(name, epoch, make)
+        open_with(device, epoch, make)
     }
 
     fn open_ltc(
         &self,
-        name: &str,
+        device: &DeviceRef,
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> LtcRenderer,
     ) -> Result<Opened, Problem> {
-        open_with(Some(name), epoch, make)
+        open_with(Some(device), epoch, make)
     }
 
     fn outputs(&self) -> Vec<(String, Option<String>)> {
         CpalNames.outputs()
+    }
+
+    fn outputs_with_ids(&self) -> Vec<Listed> {
+        CpalNames.outputs_with_ids()
     }
 
     fn inputs(&self) -> Vec<(String, Option<String>)> {
@@ -274,27 +291,29 @@ impl Devices for Cpal {
 }
 
 fn open_with<R: Render>(
-    name: Option<&str>,
+    target: Option<&DeviceRef>,
     epoch: Instant,
     make: &mut dyn FnMut(u32, usize) -> R,
 ) -> Result<Opened, Problem> {
     let host = cpal::default_host();
     let list_error = |error: cpal::Error| Problem::DeviceOpen(error.to_string());
-    let (device, label) = match name {
+    let (device, label) = match target {
         None => {
             let device = host.default_output_device().ok_or(Problem::NoDevice)?;
             let label = label_in(named_devices(&host).into_iter().flatten(), &device);
             (device, label)
         }
-        Some(name) => {
-            let devices = named_devices(&host).map_err(list_error)?;
+        Some(target) => {
+            let mut devices = named_devices(&host).map_err(list_error)?;
             if devices.is_empty() {
                 return Err(Problem::NoDevice);
             }
-            devices
-                .into_iter()
-                .find(|(_, label)| label == name)
-                .ok_or_else(|| no_device_named(name))?
+            let listed: Vec<(String, Option<String>)> = devices
+                .iter()
+                .map(|(device, label)| (label.clone(), device_ref_id(device)))
+                .collect();
+            let index = pick(&listed, target).ok_or_else(|| no_device_named(&target.label))?;
+            devices.swap_remove(index)
         }
     };
     let open_error = |error: cpal::Error| Problem::DeviceOpen(error.to_string());
@@ -332,6 +351,7 @@ fn open_with<R: Render>(
     let stream: Box<dyn Any> = Box::new(stream);
     Ok(Opened {
         info: OpenDevice {
+            id: device_ref_id(&device),
             name: label,
             channels,
             sample_rate: rate,
@@ -444,5 +464,77 @@ mod tests {
             candidate(2, F32, 96_000, 192_000),
         ];
         assert_eq!(pick_config(&candidates, 48_000), None);
+    }
+
+    #[test]
+    fn a_stored_id_keeps_its_host() {
+        assert_eq!(
+            stored_id("alsa:hw:CARD=USB,DEV=0").as_deref(),
+            Some("alsa:hw:CARD=USB,DEV=0")
+        );
+        assert_eq!(
+            stored_id("wasapi:{0.0.0.1}").as_deref(),
+            Some("wasapi:{0.0.0.1}")
+        );
+    }
+
+    #[test]
+    fn an_alsa_id_by_card_index_is_not_stored() {
+        assert_eq!(stored_id("alsa:hw:CARD=1,DEV=0"), None);
+        assert_eq!(stored_id("alsa:plughw:CARD=0,DEV=3"), None);
+        assert_eq!(stored_id("alsa:hw:0,0"), None);
+        assert_eq!(stored_id("alsa:plughw:1"), None);
+        assert_eq!(
+            stored_id("alsa:hw:CARD=,DEV=0").as_deref(),
+            Some("alsa:hw:CARD=,DEV=0")
+        );
+        assert_eq!(stored_id("jack:system:1").as_deref(), Some("jack:system:1"));
+        assert_eq!(
+            stored_id("alsa:hw:CARD=X1,DEV=0").as_deref(),
+            Some("alsa:hw:CARD=X1,DEV=0")
+        );
+    }
+
+    #[test]
+    fn an_id_with_no_host_is_not_stored() {
+        assert_eq!(stored_id("USB"), None);
+        assert_eq!(stored_id("alsa:"), None);
+        assert_eq!(stored_id(":hw:CARD=USB,DEV=0"), None);
+        assert_eq!(stored_id(""), None);
+    }
+
+    fn listed() -> Vec<(String, Option<String>)> {
+        vec![
+            ("USB (id1)".to_string(), Some("alsa:id1".to_string())),
+            ("USB (id2)".to_string(), Some("alsa:id2".to_string())),
+            ("Built-in".to_string(), None),
+        ]
+    }
+
+    #[test]
+    fn a_ref_with_an_id_is_found_by_id_under_another_label() {
+        let target = DeviceRef {
+            id: Some("alsa:id2".to_string()),
+            label: "USB".to_string(),
+            base: "USB".to_string(),
+        };
+        assert_eq!(pick(&listed(), &target), Some(1));
+    }
+
+    #[test]
+    fn a_ref_with_an_id_is_not_found_by_label_when_its_id_is_gone() {
+        let target = DeviceRef {
+            id: Some("alsa:id9".to_string()),
+            label: "USB (id1)".to_string(),
+            base: "USB".to_string(),
+        };
+        assert_eq!(pick(&listed(), &target), None);
+    }
+
+    #[test]
+    fn a_ref_with_no_id_is_found_by_label() {
+        assert_eq!(pick(&listed(), &DeviceRef::from("Built-in")), Some(2));
+        assert_eq!(pick(&listed(), &DeviceRef::from("USB (id1)")), Some(0));
+        assert_eq!(pick(&listed(), &DeviceRef::from("USB")), None);
     }
 }

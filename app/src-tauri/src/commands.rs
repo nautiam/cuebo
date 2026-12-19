@@ -718,24 +718,103 @@ pub fn settings_save(
         ));
     }
     // The engine follows the settings even when the file cannot be written.
-    host.apply_saved(&settings);
-    // The video window's place is the shell's: the page's copy may be older. Held while saving,
-    // so the window's own save cannot cross this one.
-    let place = app.state::<VideoPlace>();
-    let place = place.lock();
+    saved_with_place(
+        &app.state::<VideoPlace>(),
+        || host.apply_saved(&settings),
+        |settings| {
+            settings::save(&config_dir(&app)?, settings)
+                .map_err(|error| CommandError::new("io", error))
+        },
+    )
+}
+
+/// The video window's place is the shell's: the page's copy may be older. It is read after the
+/// engine follows, which may wait, so the window can move meanwhile without waiting for this save.
+fn saved_with_place<T>(
+    place: &VideoPlace,
+    apply: impl FnOnce() -> Settings,
+    write: impl FnOnce(&Settings) -> T,
+) -> T {
+    let _saving = settings::saving();
+    let settings = apply();
     let settings = Settings {
         video: settings::Video {
-            window: place.clone(),
+            window: place.lock().clone(),
             ..settings.video
         },
         ..settings
     };
-    settings::save(&config_dir(&app)?, &settings).map_err(|error| CommandError::new("io", error))
+    write(&settings)
+}
+
+/// Off the engine's thread, and under the lock of every save.
+pub fn learn_ids(app: &AppHandle, open: &[String]) {
+    let Some(host) = app.try_state::<AudioHost>() else {
+        return;
+    };
+    let _saving = settings::saving();
+    if !host.learn_ids(open) {
+        return;
+    }
+    let Some(learnt) = host.applied() else {
+        return;
+    };
+    let saved = config_dir(app).and_then(|dir| {
+        settings::save_ids(&dir, &learnt.audio_output)
+            .map_err(|error| CommandError::new("io", error))
+    });
+    if let Err(error) = saved {
+        crate::log::line(format_args!(
+            "Cuebo could not save the ids of its devices: {}",
+            error.message
+        ));
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_save_leaves_the_video_place_free_while_the_engine_follows() {
+        let place = VideoPlace::default();
+        saved_with_place(
+            &place,
+            || {
+                assert!(place.0.try_lock().is_ok());
+                Settings::default()
+            },
+            |_| (),
+        );
+    }
+
+    #[test]
+    fn a_save_writes_the_place_the_window_moved_to_while_the_engine_followed() {
+        let place = VideoPlace::default();
+        let x = saved_with_place(
+            &place,
+            || {
+                if let Ok(mut moved) = place.0.try_lock() {
+                    moved.x = Some(7);
+                }
+                Settings::default()
+            },
+            |settings| settings.video.window.x,
+        );
+        assert_eq!(x, Some(7));
+    }
+
+    #[test]
+    fn a_save_follows_and_writes_under_the_lock_of_every_save() {
+        saved_with_place(
+            &VideoPlace::default(),
+            || {
+                assert!(settings::SAVING.try_lock().is_err());
+                Settings::default()
+            },
+            |_| assert!(settings::SAVING.try_lock().is_err()),
+        );
+    }
     use std::path::PathBuf;
     use timecode::ltc::scan::{ChannelLtc, LtcRun};
     use timecode::Timecode;

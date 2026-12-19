@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{sleep, JoinHandle};
 use std::time::{Duration, Instant};
 
-use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
+use cuebo_engine::outputs::{DeviceRef, Devices, Health, Opened, Renderer};
 use cuebo_engine::{
     DeviceInfo, Engine, EngineEvent, Loader, Media, MediaInfo, OpenDevice, Problem, Status,
     StreamConfig, TrackSpec, TransportState,
@@ -39,6 +39,7 @@ struct Racing;
 impl Devices for Racing {
     fn list(&self) -> Vec<DeviceInfo> {
         vec![DeviceInfo {
+            id: None,
             name: "racing".into(),
             channels: 2,
             is_default: true,
@@ -47,7 +48,7 @@ impl Devices for Racing {
 
     fn open(
         &self,
-        _: Option<&str>,
+        _: Option<&DeviceRef>,
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem> {
@@ -65,6 +66,7 @@ impl Devices for Racing {
         });
         Ok(Opened {
             info: OpenDevice {
+                id: None,
                 name: "racing".into(),
                 channels: 2,
                 sample_rate: RATE,
