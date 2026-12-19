@@ -4661,8 +4661,10 @@ impl Control {
         // not as told: a Pause or a Play sent may not be told yet.
         self.told_paused = self.driver != Driver::Chase && !self.plays_on && {
             let shown = lock(&self.public.state);
-            let core = self.link.shared.read().snapshot.status;
-            (shown.status == Status::Paused || core != Status::Stopped)
+            // A Pause the core took in before a report: the core says so, the state not yet.
+            let applied = self.link.shared.read();
+            let core = (applied.loads == self.current).then_some(applied.snapshot.status);
+            (shown.status == Status::Paused || core.is_some_and(|core| core != Status::Stopped))
                 && shown.track_id.as_deref() == self.spec.as_ref().map(|spec| spec.id.as_str())
         };
         let playing = self.playing();
