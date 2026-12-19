@@ -1576,6 +1576,8 @@ struct Public {
     /// Slot 1's core's taps, as the control thread last saw them.
     live_taps: AtomicU64,
     retired_maps: AtomicU64,
+    /// The silent clock's longest wake past its tick, in nanoseconds, since the engine started.
+    silent_late_ns: Arc<AtomicU64>,
 }
 
 /// The caches eviction leaves.
@@ -1909,6 +1911,12 @@ impl Engine {
         self.public.live_taps.load(Ordering::Relaxed) as usize
     }
 
+    /// How late the silent clock woke at worst: what it rendered then is heard that much early.
+    #[doc(hidden)]
+    pub fn silent_clock_worst_late(&self) -> Duration {
+        Duration::from_nanos(self.public.silent_late_ns.load(Ordering::Relaxed))
+    }
+
     /// Old clocks held for the LTC slots that followed them: one never let go is a leak.
     #[doc(hidden)]
     pub fn retired_maps(&self) -> usize {
@@ -1976,6 +1984,7 @@ impl Public {
             slot_mixes: AtomicU64::new(0),
             live_taps: AtomicU64::new(0),
             retired_maps: AtomicU64::new(0),
+            silent_late_ns: Arc::default(),
         }
     }
 
@@ -2709,6 +2718,12 @@ struct Control {
     line_sent: u64,
     /// `unheard` is told as it is, as turned by what was sent since the install.
     line_told: bool,
+    /// The commands the state last told on `unheard` stood for.
+    told_on_line: u64,
+    /// Told paused when the transport was last held: a new core stands paused, not stopped.
+    told_paused: bool,
+    /// The load a new core holds paused: its music coming in loads it again.
+    paused_load: Option<u64>,
     /// Commands sent up to the last that moves the transport.
     transport_sent: u64,
     /// When the position last reported reaches the ear, while playing.
@@ -2851,7 +2866,10 @@ impl Control {
             attach_floor: None,
             unheard: None,
             line_sent: 0,
+            told_on_line: 0,
             line_told: false,
+            told_paused: false,
+            paused_load: None,
             transport_sent: 0,
             reported_heard: None,
             sent_seq: 0,
@@ -2987,9 +3005,12 @@ impl Control {
                 } else {
                     self.sent_seq = seq;
                     let follows = self.open_unheard();
+                    let stood = self
+                        .unheard
+                        .is_some_and(|line| line.loads == self.current && !line.moving);
                     self.turn_unheard(None, Some(true));
                     self.send(Command::Play { seq });
-                    self.land_on_line();
+                    self.land_on_line_off(stood);
                     self.line_took_all(follows);
                 }
             }
@@ -4037,7 +4058,7 @@ impl Control {
     }
 
     /// Moves the sound to a device (`Some`) or the silent clock (`None`). The transport stops
-    /// where it was and the track is loaded again for the new rate.
+    /// where it was, or stays paused there, and the track is loaded again for the new rate.
     fn reopen(&mut self, target: Option<Option<DeviceRef>>) {
         self.cancel_attach();
         let kept = self.hold();
@@ -4110,7 +4131,8 @@ impl Control {
     /// Built with the delay applied: the one wanted may have changed while it played.
     fn silent_clock(&mut self) -> (Option<Output>, Link) {
         let (link, renderer) = Link::new(SILENT_RATE, SILENT_CHANNELS, self.applied_delay_nanos);
-        let output = match Silent::start(renderer, self.epoch) {
+        let late = self.public.silent_late_ns.clone();
+        let output = match Silent::start(renderer, self.epoch, late) {
             Ok(silent) => Some(Output::Silent(silent)),
             Err(error) => {
                 self.device_problem = Some(Problem::DeviceOpen(format!(
@@ -4368,6 +4390,11 @@ impl Control {
     /// as long as it stood, or stays where it stops. Sent after the Play, Pause or Seek, which
     /// drops a landing sent before it; a core paused never lands it, only seeks.
     fn land_on_line(&mut self) {
+        self.land_on_line_off(false);
+    }
+
+    /// `stood`: a Play off a line that stood, which a core landed early does not run up to.
+    fn land_on_line_off(&mut self, stood: bool) {
         let Some(line) = self.unheard.filter(|line| line.loads == self.current) else {
             return;
         };
@@ -4375,7 +4402,7 @@ impl Control {
             let at = line.at.saturating_duration_since(self.epoch).as_nanos() as u64;
             // Only a line heard running into its turn has a past to land back on.
             let came = (line.ran == Some((line.at, line.position))).then_some(line.came);
-            self.jump(line.position, false, Some((at, came)));
+            self.jump(line.position, false, Some((at, came, stood)));
         }
     }
 
@@ -4624,6 +4651,12 @@ impl Control {
 
     /// Pauses if playing, and gives the track position the transport stands at.
     fn hold(&mut self) -> Option<i64> {
+        // Before the Halt: a transport held while it plays stops, as does a chase held.
+        self.told_paused = self.driver != Driver::Chase && {
+            let shown = lock(&self.public.state);
+            shown.status == Status::Paused
+                && shown.track_id.as_deref() == self.spec.as_ref().map(|spec| spec.id.as_str())
+        };
         let playing = self.playing();
         if playing {
             let applied = self.link.shared.read().commands;
@@ -4737,6 +4770,8 @@ impl Control {
             !runs || self.output.is_none(),
             "running on, the output is closed first"
         );
+        let paused = std::mem::take(&mut self.told_paused) && !runs;
+        self.paused_load = None;
         // A link that never took over is not followed: the outputs stay on the clock before it.
         let pending = self.clock_after.take();
         self.run_until = None;
@@ -4766,6 +4801,7 @@ impl Control {
         self.taps_outstanding = 0;
         self.commands_sent = 0;
         self.line_sent = 0;
+        self.told_on_line = 0;
         self.transport_sent = 0;
         self.state_commands = 0;
         self.told_records = 0;
@@ -4799,10 +4835,11 @@ impl Control {
         if self.spec.is_some() {
             self.install_track(!runs);
             if let Some(mut position) = kept {
-                let mut heard =
-                    heard.map(|(at, came)| (at.duration_since(self.epoch).as_nanos() as u64, came));
+                let mut heard = heard.map(|(at, came)| {
+                    (at.duration_since(self.epoch).as_nanos() as u64, came, false)
+                });
                 // Run on past the end: landed at it as much earlier, it plays on as the old would.
-                if let (Some(view), Some((at, _))) = (self.view.as_deref(), heard.as_mut()) {
+                if let (Some(view), Some((at, ..))) = (self.view.as_deref(), heard.as_mut()) {
                     let over = position - (view.frames.1 - 1);
                     if over > 0 {
                         *at = at.saturating_sub(frames_nanos(over as usize, view.rate));
@@ -4810,6 +4847,11 @@ impl Control {
                     }
                 }
                 self.jump(position, !runs, heard);
+            }
+            if paused {
+                self.paused_load = Some(self.current);
+                let seq = self.sent_seq;
+                self.send(Command::Hold { seq });
             }
         }
         if runs {
@@ -4929,8 +4971,9 @@ impl Control {
         self.jump(position, true, None);
     }
 
-    /// `heard`: when the position is meant to be heard, and where the line came from.
-    fn jump(&mut self, position: i64, wait: bool, heard: Option<(u64, Option<i64>)>) {
+    /// `heard`: when the position is meant to be heard, where the line came from, and whether it
+    /// stood: see `Command::SeekHeard`.
+    fn jump(&mut self, position: i64, wait: bool, heard: Option<(u64, Option<i64>, bool)>) {
         // A seek, asked for or the chase's, is told where it went: a nudge back is not held on
         // the line told before it. An install sets its floor after this.
         self.attach_floor = None;
@@ -4940,7 +4983,7 @@ impl Control {
                 self.seek = Some((self.current, engine(position), position));
                 (
                     engine(position),
-                    heard.map(|(at, came)| (at, came.map(engine))),
+                    heard.map(|(at, came, stood)| (at, came.map(engine), stood)),
                 )
             }
             None => (position, heard),
@@ -4949,7 +4992,7 @@ impl Control {
     }
 
     /// The slots are waited for as the music is: a slot late by a block comes in late.
-    fn pin_and_seek(&mut self, position: i64, wait: bool, heard: Option<(u64, Option<i64>)>) {
+    fn pin_and_seek(&mut self, position: i64, wait: bool, heard: Option<(u64, Option<i64>, bool)>) {
         let mut targets: Vec<(Arc<BlockStream>, i64)> = self
             .aux_streams()
             .into_iter()
@@ -4970,11 +5013,12 @@ impl Control {
         }
         let seq = self.sent_seq;
         self.send(match heard {
-            Some((heard_at, came)) => Command::SeekHeard {
+            Some((heard_at, came, stood)) => Command::SeekHeard {
                 seq,
                 position,
                 heard_at,
                 came,
+                stood,
             },
             None => Command::Seek { seq, position },
         });
@@ -5612,6 +5656,11 @@ impl Control {
             self.seek = Some((self.current, engine, track));
             self.pin_and_seek(engine, true, None);
         }
+        if self.paused_load == Some(replaced) {
+            self.paused_load = Some(self.current);
+            let seq = self.sent_seq;
+            self.send(Command::Hold { seq });
+        }
         // Asked of the load this one replaces: a loss before it is applied runs on from there.
         if let Some((_, _, position)) = self.asked_seek.filter(|(_, loads, _)| *loads == replaced) {
             let sent = self.commands_sent + self.backlog.len() as u64;
@@ -6195,7 +6244,7 @@ impl Control {
 
     fn send(&mut self, command: Command) {
         match command {
-            Command::Pause { .. } | Command::Halt => {
+            Command::Pause { .. } | Command::Hold { .. } | Command::Halt => {
                 self.run_until = None;
                 self.plays_on = false;
             }
@@ -6217,6 +6266,7 @@ impl Control {
                 | Command::Play { .. }
                 | Command::RunOn { .. }
                 | Command::Pause { .. }
+                | Command::Hold { .. }
                 | Command::Seek { .. }
                 | Command::SeekHeard { .. }
                 | Command::Halt
@@ -6671,7 +6721,7 @@ impl Control {
         let heard = chase_heard(now, lead);
         let meant = heard.saturating_duration_since(self.epoch).as_nanos() as u64;
         // A chase's jump has no past to land back on.
-        self.jump(position, false, Some((meant, None)));
+        self.jump(position, false, Some((meant, None, false)));
         self.turn_unheard_at(Some(position), None, Some(heard));
         self.land_on_line();
         self.line_took_all(follows);
@@ -6698,9 +6748,14 @@ impl Control {
         chase.held = Some(position);
         chase.off_since = None;
         self.drop_waiting_play();
+        // As Message::Pause, then Seek: a core that stands applies neither; the line tells both.
+        let follows = self.open_unheard();
+        self.turn_unheard(None, Some(false));
         let seq = self.sent_seq;
         self.send(Command::Pause { seq });
+        self.turn_unheard(Some(position), None);
         self.jump(position, false, None);
+        self.line_took_all(follows);
     }
 
     /// Invalidated again within a second: lost instead, and found by the watch.
@@ -6848,16 +6903,23 @@ impl Control {
 
     fn report(&mut self) {
         let heard_before = self.reported_heard.take();
+        let published = self.link.shared.read().loads;
         while let Some(change) = self.link.changes.try_pop() {
             if change.commands < self.settled_at {
                 continue;
             }
             self.follow(change.loads);
+            self.told_records = change.records;
+            // Told already on the line it turned while the device stood: told again it goes back.
+            // Counted in commands: a page made again counts its seqs from the start.
+            if change.commands < self.told_on_line {
+                continue;
+            }
             let view = self.view_of(change.loads);
             let state = self.state(view.as_deref(), change, change.snapshot.position);
             self.send_state(state, false);
-            self.told_records = change.records;
         }
+        self.forget_views_before(published);
         if self.tell_turned_line() {
             return;
         }
@@ -6873,6 +6935,11 @@ impl Control {
         // Told after the changes, it would turn the transport back; the render publishes soon.
         // What was told stands, with when it is heard: the chase reads them together.
         if applied.records < self.told_records {
+            self.reported_heard = heard_before;
+            return;
+        }
+        // Left for a command sent past it, the line told stands until the core takes what it told.
+        if applied.commands < self.told_on_line && !self.stood_on_line(&applied) {
             self.reported_heard = heard_before;
             return;
         }
@@ -6951,17 +7018,18 @@ impl Control {
         if let Some((line, position)) =
             line.and_then(|line| Some((line, self.unheard_at(Instant::now())?)))
         {
+            self.told_on_line = self.line_sent;
             state.position_samples = position;
+            // The line has taken in all that was sent: told as of that, whatever the core stands on.
+            state.seq = state.seq.max(self.sent_seq);
             if line.moving {
                 state.status = Status::Playing;
-                state.seq = state.seq.max(self.sent_seq);
                 let since = self.epoch.elapsed();
                 state.heard_at_unix_ms =
                     unix_ms_at(since.as_nanos() as f64, since, SystemTime::now());
                 self.reported_heard = Some(Instant::now());
             } else if state.status == Status::Playing {
                 state.status = Status::Paused;
-                state.seq = state.seq.max(self.sent_seq);
             }
         }
         self.hold_attach_floor(&mut state);
@@ -7064,14 +7132,19 @@ impl Control {
     }
 
     /// The view of the track the audio side has after `loads` loads.
-    fn view_of(&mut self, loads: u64) -> Option<Arc<View>> {
-        while self.views.len() > 1 && self.views[0].0 < loads {
+    fn view_of(&self, loads: u64) -> Option<Arc<View>> {
+        self.views
+            .iter()
+            .find(|(number, _)| *number == loads)
+            .and_then(|(_, view)| view.clone())
+    }
+
+    /// `published` is read before the queue is drained: a render queues its changes before it
+    /// publishes, so none still to come is of an older load.
+    fn forget_views_before(&mut self, published: u64) {
+        while self.views.len() > 1 && self.views[0].0 < published {
             self.views.pop_front();
         }
-        self.views
-            .front()
-            .filter(|(number, _)| *number == loads)
-            .and_then(|(_, view)| view.clone())
     }
 
     fn state(&self, view: Option<&View>, applied: Applied, position: i64) -> TransportState {
@@ -7754,6 +7827,7 @@ mod tests {
                 position,
                 heard_at,
                 came,
+                stood: false,
             },
         );
         push(&mut link, Command::RunOn { seq: 1 });
@@ -7825,6 +7899,7 @@ mod tests {
                 position: 50_000,
                 heard_at: block_heard(10),
                 came: Some(50_000),
+                stood: false,
             },
         );
         push(&mut link, Command::Play { seq: play_seq });
@@ -7875,6 +7950,7 @@ mod tests {
             position,
             heard_at,
             came: Some(position),
+            stood: false,
         };
         push(&mut link, seek(position));
         wire_and_map(&mut renderer, &link.shared, 11..12);

@@ -12,8 +12,9 @@ builds of `main` come from CI.
 - With two identical USB interfaces, when slot 1 lost its interface and the music went on on
   the other one, a slot 2 or 3 set to slot 1's interface sent no LTC on it, even once it was
   plugged back in. The slot now waits for its interface and sends its LTC there when it is
-  back. Until then it says *Same device as slot 1: set LTC on its channels*. It does not take
-  a third identical interface plugged in meanwhile.
+  back. Until then it says *Same device as slot 1, on … in place of the one chosen: set LTC
+  on its channels*, with the name of the interface slot 1 is using. It does not take a third
+  identical interface plugged in meanwhile.
 
 ### Changed
 
@@ -21,6 +22,12 @@ builds of `main` come from CI.
   tells two identical devices apart (*USB Audio (hw:CARD=USB,DEV=0)*). A device found again
   under another name is then known by itself rather than by its name. The settings file keeps
   the name too, so an older Cuebo still reads it.
+- Choosing a device again in Settings remembers that device itself, also one saved under a
+  plain name such as *USB*. The device lists find the device chosen even when its name in the
+  list has changed, and a slot never shows an identical device under the same name as its own.
+- When slot 1 or slot 2 or 3 plays on an identical device because the one chosen is missing,
+  Settings say so: *In use in place of …* for slot 1, *Connected in place of …* for slot 2
+  or 3. Choose that device in the list to keep it.
 
 ## [0.1.0] - 2026-12-19
 
@@ -114,15 +121,17 @@ page.
   *Try it* in the README).
 - No ASIO on Windows: Cuebo plays through WASAPI.
 - A WAV file larger than 4 GB (RF64) cannot be read yet: use FLAC instead.
-- With two identical USB interfaces, if slot 1 loses its interface while the other one is
-  plugged in, the music plays on the other one. A slot 2 or 3 set to slot 1's interface
-  then says *Same device as slot 1: set LTC on its channels* and sends no LTC on that
-  interface, even once it is plugged back in. Choose slot 1's interface again under
-  **Output device**: the music moves back to it, and the slot's LTC comes back with it.
 - Slot 1's device lost while paused leaves the transport stopped rather than paused, at the
   same place, and it stays stopped when the device is back. Play goes on from there as
   usual, but playback paused by **Pause while labelling** does not start again when you
   finish typing.
+- With two identical USB interfaces, while slot 1 plays on the other one in place of its
+  own, a slot 2 or 3 set to slot 1's interface stays there when its own interface comes back
+  on another port under a new identity: its LTC plays on the interface slot 1 is using, and
+  its own interface is left unused. Choose the slot's interface again under **Slot n device**.
+- On Linux, two identical interfaces can swap names after the computer restarts, since the
+  name follows the order in which the system finds them. Cuebo then goes by the name and
+  takes the other one. Choose the right interface again in Settings.
 
 Everything that changed while Cuebo was built, before this release, is listed at the end of
 the [changelog](https://github.com/nautiam/cuebo/blob/main/CHANGELOG.md), under *Before 0.1.0

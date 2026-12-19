@@ -539,13 +539,24 @@ fn plays_once_on_the_timecode(engine: &Engine, events: &Events, sender: &Sender,
         sleep(Duration::from_millis(25));
     }
     sleep(Duration::from_secs(2));
-    let seeks: Vec<(f64, f64)> = seek_jumps(events, asked, 0.02)
+    let jumps = jumps_told(events, asked, 0.02);
+    let seeks: Vec<(f64, f64)> = jumps
         .iter()
-        .map(|(at, jump)| ((*at - asked).as_secs_f64(), jump * FPS))
+        .map(|jump| ((jump.at - asked).as_secs_f64(), jump.by * FPS))
+        .collect();
+    // Heard apart far from told apart, positions apart as told: the wall clock stepped.
+    let measured: Vec<String> = jumps
+        .iter()
+        .map(|jump| {
+            format!(
+                "positions {:?}, heard {:?} ms apart, told {:.1} ms apart",
+                jump.positions, jump.heard_ms, jump.told_ms
+            )
+        })
         .collect();
     assert!(
         seeks.is_empty(),
-        "seeked after the play, (s in, frames): {seeks:?}"
+        "seeked after the play, (s in, frames): {seeks:?}; {measured:?}"
     );
     assert!(worst.abs() < 0.5, "{worst} frames off after the play");
 }
@@ -1007,6 +1018,23 @@ fn seek_times(events: &Events, after: Instant, seconds: f64) -> Vec<Instant> {
 
 /// When each seek was told, and how far it moved the transport past where it went on to.
 fn seek_jumps(events: &Events, after: Instant, seconds: f64) -> Vec<(Instant, f64)> {
+    jumps_told(events, after, seconds)
+        .iter()
+        .map(|jump| (jump.at, jump.by))
+        .collect()
+}
+
+/// A seek_jumps jump, with what it was measured from.
+struct JumpTold {
+    at: Instant,
+    /// In seconds.
+    by: f64,
+    positions: (i64, i64),
+    heard_ms: Option<f64>,
+    told_ms: f64,
+}
+
+fn jumps_told(events: &Events, after: Instant, seconds: f64) -> Vec<JumpTold> {
     let playing: Vec<(Instant, i64, Option<f64>)> = events
         .lock()
         .unwrap()
@@ -1027,7 +1055,16 @@ fn seek_jumps(events: &Events, after: Instant, seconds: f64) -> Vec<(Instant, f6
                 _ => (pair[1].0 - pair[0].0).as_secs_f64(),
             } * f64::from(SR);
             let jump = (pair[1].1 - pair[0].1) as f64 - elapsed;
-            (jump.abs() > f64::from(SR) * seconds).then_some((pair[1].0, jump / f64::from(SR)))
+            (jump.abs() > f64::from(SR) * seconds).then(|| JumpTold {
+                at: pair[1].0,
+                by: jump / f64::from(SR),
+                positions: (pair[0].1, pair[1].1),
+                heard_ms: pair[0]
+                    .2
+                    .zip(pair[1].2)
+                    .map(|(before, after)| after - before),
+                told_ms: (pair[1].0 - pair[0].0).as_secs_f64() * 1000.0,
+            })
         })
         .collect()
 }

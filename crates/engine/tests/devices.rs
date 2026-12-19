@@ -62,6 +62,21 @@ const FAKE_LATE: Duration = Duration::from_millis(5);
 thread_local! {
     /// How late the test thread woke at worst in this run, in ns.
     static LOOKED_LATE: Cell<u64> = const { Cell::new(0) };
+    /// How late the silent clock woke at worst, in a test that plays on it.
+    static SILENT_LATE_SEEN: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+}
+
+/// The silent clock woke this late: what it rendered then is heard as much early, and a pause
+/// it takes lands short of where it was told. It went back from 25 ms late, never at 20: half.
+const SILENT_LATE: Duration = Duration::from_millis(10);
+
+/// Tells `on_time` how late the silent clock of `engine` woke, also when the test fails.
+struct SilentLate<'a>(&'a Engine);
+
+impl Drop for SilentLate<'_> {
+    fn drop(&mut self) {
+        SILENT_LATE_SEEN.set(self.0.silent_clock_worst_late());
+    }
 }
 
 /// A sleep of the test thread: woken late, what it looks at next is late too.
@@ -75,6 +90,7 @@ fn nap(wait: Duration) {
 fn on_time(test: impl Fn(&Arc<Fake>)) {
     for run in 1..=3 {
         LOOKED_LATE.with(|worst| worst.set(0));
+        SILENT_LATE_SEEN.set(Duration::ZERO);
         let fake = Arc::new(Fake::default());
         let stop = Arc::new(AtomicBool::new(false));
         let watch = watch_late(fake.worst_late_ns.clone(), stop.clone());
@@ -83,17 +99,22 @@ fn on_time(test: impl Fn(&Arc<Fake>)) {
         watch.join().unwrap();
         let late = fake.worst_late_ns.load(Ordering::SeqCst);
         let late = Duration::from_nanos(late.max(LOOKED_LATE.with(Cell::get)));
+        let silent = SILENT_LATE_SEEN.get();
         match result {
             Ok(()) => return,
-            Err(panic) if late < FAKE_LATE => std::panic::resume_unwind(panic),
-            Err(_) => eprintln!("run {run}: the fake was {late:?} late"),
+            Err(panic) if late < FAKE_LATE && silent < SILENT_LATE => {
+                std::panic::resume_unwind(panic)
+            }
+            Err(_) => {
+                eprintln!("run {run}: the fake was {late:?} late, the silent clock {silent:?}")
+            }
         }
     }
     // Past libtest's capture, which shows only what failing tests print.
     let test = std::thread::current().name().unwrap_or("?").to_string();
     let _ = writeln!(
         std::io::stderr(),
-        "{test} not checked: the fake was late in every run"
+        "{test} not checked: a clock was late in every run"
     );
 }
 
@@ -1418,21 +1439,60 @@ fn a_return_to_start_just_after_a_loss(fake: &Arc<Fake>) {
 // Pause to drain, about 75 ms here; the playhead stands that much longer, but never goes back.
 #[test]
 fn a_pause_and_a_play_just_after_a_loss_never_go_back() {
-    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
-    let engine = playing_long_after(&fake, &rates, Duration::from_millis(100));
-    sleep(Duration::from_millis(500));
-    lose(&engine, &fake);
-    engine.pause(3);
-    sleep(Duration::from_millis(30));
-    engine.play(4);
-    let seen = told(&engine, Duration::from_millis(700));
-    let (_, back) = stood(&seen);
-    assert!(!back, "went back");
-    let (end, last) = (seen.last().unwrap().0, seen.last().unwrap().1);
-    let tail = seen
-        .iter()
-        .find(|&&(at, _)| at > end - Duration::from_millis(150));
-    assert!(tail.unwrap().1 < last, "not playing again");
+    on_time(|fake| {
+        let rates = Arc::default();
+        let engine = playing_long_after(fake, &rates, Duration::from_millis(100));
+        let _silent_late = SilentLate(&engine);
+        sleep(Duration::from_millis(500));
+        lose(&engine, fake);
+        engine.pause(3);
+        sleep(Duration::from_millis(30));
+        engine.play(4);
+        let seen = told(&engine, Duration::from_millis(700));
+        let (_, back) = stood(&seen);
+        assert!(!back, "went back");
+        let (end, last) = (seen.last().unwrap().0, seen.last().unwrap().1);
+        let tail = seen
+            .iter()
+            .find(|&&(at, _)| at > end - Duration::from_millis(150));
+        assert!(tail.unwrap().1 < last, "not playing again");
+    });
+}
+
+/// As the one above, on a core heard, then standing, as a slow clock does: the Pause and the
+/// Play are told on the line before the core takes them, and nothing goes back once it does.
+#[test]
+fn a_pause_and_a_play_on_a_core_that_stands_never_go_back() {
+    on_time(|fake| {
+        let rates = Arc::default();
+        let engine = playing_long_after(fake, &rates, Duration::from_millis(100));
+        sleep(Duration::from_millis(500));
+        let seen = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                fake.stalled.store(true, Ordering::SeqCst);
+                nap(Duration::from_millis(60));
+                engine.pause(3);
+                nap(Duration::from_millis(30));
+                engine.play(4);
+                nap(Duration::from_millis(60));
+                fake.stalled.store(false, Ordering::SeqCst);
+            });
+            told(&engine, Duration::from_millis(800))
+        });
+        let (_, back) = stood(&seen);
+        assert!(!back, "went back");
+        // Landed early, the music starts where the line stood, up to a lead early (#57): what is
+        // told steps on by no more than that, and a frame.
+        let rate = i64::from(spec().sample_rate);
+        let most = rate / 10 + rate / 30;
+        let step = seen.windows(2).map(|pair| pair[1].1 - pair[0].1).max();
+        assert!(step.unwrap() <= most, "stepped on {step:?} samples");
+        let (end, last) = (seen.last().unwrap().0, seen.last().unwrap().1);
+        let tail = seen
+            .iter()
+            .find(|&&(at, _)| at > end - Duration::from_millis(150));
+        assert!(tail.unwrap().1 < last, "not playing again");
+    });
 }
 
 fn invalidate(fake: &Fake) {
@@ -1735,4 +1795,170 @@ fn found_again(engine: &Engine, fake: &Fake) {
     }
     assert!(engine.status().device.is_some(), "not back");
     nap(Duration::from_millis(300));
+}
+
+/// At a rate the silent clock does not run at, the music is loaded again for each new core:
+/// lost while paused and found again, the transport stays paused there.
+#[test]
+fn a_device_lost_while_paused_stays_paused_through_the_music_loaded_again() {
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::<Mutex<Vec<u32>>>::default());
+    let engine = start(&fake, &rates);
+    engine.set_device(Some("fake"));
+    engine.load(1, Some(named("a")));
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    nap(Duration::from_millis(300));
+    engine.pause(3);
+    let paused = wait_for(&engine, |state| state.status == Status::Paused);
+    assert_eq!(paused.status, Status::Paused);
+    lose(&engine, &fake);
+    nap(Duration::from_millis(300));
+    let lost = engine.state();
+    assert_eq!((lost.status, lost.seq), (Status::Paused, 3), "{lost:?}");
+    found_again(&engine, &fake);
+    let back = engine.state();
+    assert_eq!((back.status, back.seq), (Status::Paused, 3), "{back:?}");
+    assert_eq!(back.position_samples, paused.position_samples);
+    assert_eq!(*rates.lock().unwrap(), [RATE, 48_000, RATE]);
+}
+
+/// Paused, then if `lose_it` lost, and `act` while the music loads again slowly for the
+/// silent clock. Returns what was told paused, and what is told a while after `act`.
+fn acted_on_while_the_music_loads_again(
+    lose_it: bool,
+    act: impl Fn(&Engine),
+) -> (Engine, TransportState, TransportState) {
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::<Mutex<Vec<u32>>>::default());
+    let quick = loader_of(rates.clone(), 2);
+    let slow: Loader = Arc::new(
+        move |path: &Path, ltc: &[u16], rate: u32, stop: &AtomicBool| {
+            if rate == 48_000 {
+                sleep(Duration::from_millis(600));
+            }
+            quick(path, ltc, rate, stop)
+        },
+    );
+    let devices: Arc<dyn Devices> = fake.clone();
+    let engine = Engine::start_with_devices(slow, devices, StreamConfig::in_memory_only(), |_| {});
+    engine.set_device(Some("fake"));
+    engine.load(1, Some(named("a")));
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    nap(Duration::from_millis(300));
+    engine.pause(3);
+    let paused = wait_for(&engine, |state| state.status == Status::Paused);
+    if lose_it {
+        lose(&engine, &fake);
+    }
+    nap(Duration::from_millis(100));
+    act(&engine);
+    if lose_it {
+        assert_eq!(
+            rates.lock().unwrap().len(),
+            1,
+            "acted once it had loaded again"
+        );
+    }
+    let until = Instant::now() + Duration::from_secs(3);
+    while lose_it && rates.lock().unwrap().len() < 2 {
+        assert!(Instant::now() < until, "never loaded again");
+        nap(Duration::from_millis(5));
+    }
+    nap(Duration::from_millis(900));
+    let state = engine.state();
+    (engine, paused, state)
+}
+
+#[test]
+fn a_play_while_the_music_loads_again_after_a_paused_loss_plays() {
+    let (engine, _, state) = acted_on_while_the_music_loads_again(true, |engine| engine.play(4));
+    assert_eq!((state.status, state.seq), (Status::Playing, 4), "{state:?}");
+    nap(Duration::from_millis(200));
+    let on = engine.state();
+    assert_eq!(on.status, Status::Playing, "{on:?}");
+    assert!(
+        on.position_samples > state.position_samples,
+        "{on:?} after {state:?}"
+    );
+}
+
+/// As told with no loss: a Stop or Seek leaves a paused transport paused, where it was sent.
+fn told_as_without_the_loss(act: impl Fn(&Engine)) {
+    let (_, _, kept) = acted_on_while_the_music_loads_again(false, &act);
+    let (_, _, lost) = acted_on_while_the_music_loads_again(true, &act);
+    let told = |state: &TransportState| (state.status, state.seq, state.position_samples);
+    assert_eq!(told(&lost), told(&kept), "{lost:?}");
+}
+
+#[test]
+fn a_stop_while_the_music_loads_again_after_a_paused_loss_is_told_as_without_it() {
+    told_as_without_the_loss(|engine| {
+        engine.pause(4);
+        engine.seek(5, 0);
+    });
+}
+
+#[test]
+fn a_seek_while_the_music_loads_again_after_a_paused_loss_is_told_as_without_it() {
+    told_as_without_the_loss(|engine| engine.seek(4, 48_000));
+}
+
+/// Timecode that never comes.
+struct NoTimecode;
+
+impl TimecodeSource for NoTimecode {
+    fn poll(&mut self, _: &mut Vec<TimecodeSample>) {}
+
+    fn problem(&self) -> Option<InputProblem> {
+        None
+    }
+}
+
+/// With no loss a chase that takes over leaves the transport paused where it was: taking over
+/// does not drop the hold the music coming in keeps.
+#[test]
+fn a_chase_taking_over_while_the_music_loads_again_after_a_paused_loss_is_told_as_without_it() {
+    let chase = |engine: &Engine| {
+        let source = Box::new(NoTimecode);
+        engine.set_timecode_in(Some((source, ChaseConfig::default(), ChaseMode::Chase)));
+    };
+    let (_, kept_paused, kept) = acted_on_while_the_music_loads_again(false, chase);
+    let (_, lost_paused, lost) = acted_on_while_the_music_loads_again(true, chase);
+    assert_eq!((lost.status, lost.seq), (kept.status, kept.seq), "{lost:?}");
+    assert_eq!(kept.position_samples, kept_paused.position_samples);
+    assert_eq!(lost.position_samples, lost_paused.position_samples);
+}
+
+/// Lost while paused and loaded again, then ejected: tracks loaded once the device is back
+/// are not held paused by the load before the eject.
+#[test]
+fn tracks_loaded_after_an_eject_are_not_held_paused_by_a_paused_loss_before() {
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::<Mutex<Vec<u32>>>::default());
+    let engine = start(&fake, &rates);
+    engine.set_device(Some("fake"));
+    engine.load(1, Some(named("a")));
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    nap(Duration::from_millis(300));
+    engine.pause(3);
+    wait_for(&engine, |state| state.status == Status::Paused);
+    lose(&engine, &fake);
+    let until = Instant::now() + Duration::from_secs(3);
+    while rates.lock().unwrap().len() < 2 {
+        assert!(Instant::now() < until, "never loaded again");
+        nap(Duration::from_millis(5));
+    }
+    nap(Duration::from_millis(200));
+    engine.load(4, None);
+    nap(Duration::from_millis(100));
+    found_again(&engine, &fake);
+    engine.load(5, Some(named("b")));
+    engine.load(6, Some(named("c")));
+    nap(Duration::from_millis(500));
+    let state = engine.state();
+    assert_eq!(
+        (state.status, state.track_id.as_deref()),
+        (Status::Stopped, Some("c")),
+        "{state:?}"
+    );
 }

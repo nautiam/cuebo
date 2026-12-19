@@ -523,6 +523,7 @@ Dòng dưới mỗi khe cho biết khe đang làm gì:
 | *Chưa kết nối* | Như trên, nhưng không có số kênh để hiện. | Như trên. |
 | *Không mở được thiết bị · Cuebo thử lại mỗi giây* | Thiết bị đã được chọn nhưng Cuebo không mở được, ví dụ vì chương trình khác đang giữ nó hoặc nó không nhận cấu hình. Cuebo thử mở lại mỗi giây. Các kênh bạn đặt vẫn được giữ. | Đóng chương trình khác, hoặc tự chọn thiết bị khác. Cuebo không bao giờ tự chọn thiết bị khác thay bạn. |
 | *Cùng thiết bị với khe 1: đặt LTC trên các kênh của nó* | Bạn chọn đúng thiết bị của khe 1. Cuebo mở nó một lần và không mở lần thứ hai. | Đặt **LTC** ở một kênh của khe 1, hoặc chọn thiết bị khác. |
+| *Cùng thiết bị với khe 1, đang chạy trên tên thay cho thiết bị đã chọn: đặt LTC trên các kênh của nó* | Khe 1 đang chạy trên một thiết bị giống hệt thay cho thiết bị đã chọn. Khe gửi LTC qua khe 1 trên thiết bị đó và chờ thiết bị của nó. | Cắm lại thiết bị đã chọn, hoặc chọn thiết bị khác. |
 
 Khe đang tắt không hiện dòng nào, trừ *Không có thiết bị* khi chưa chọn. Bên trong Cuebo,
 một khe ở một trong các trạng thái *off* (tắt), *running* (đang chạy), *lost* (mất),
@@ -679,13 +680,24 @@ bị ngay khi nó trở lại.
 - **Ngoài trường hợp đó, Cuebo không bao giờ tự đổi sang thiết bị khác,** và không bao giờ
   đổi cài đặt vì một thiết bị mất: thiết bị đã chọn và các kênh đặt cho nó vẫn được giữ.
 
-**Cuebo tìm lại thiết bị thế nào.** Trong lúc một khe chưa có thiết bị, Cuebo xem tên các
-thiết bị mỗi giây một lần, trên một luồng riêng, và chỉ đọc tên; nó chỉ xem khi có khe đang
-thiếu thiết bị. Thiết bị được tìm theo đúng tên trước. Hai thiết bị trùng tên được phân biệt
+**Cuebo tìm lại thiết bị thế nào.** Trong lúc một khe chưa có thiết bị, Cuebo xem danh sách
+thiết bị mỗi giây một lần, trên một luồng riêng, và chỉ đọc danh sách, không mở thiết bị
+nào; nó chỉ xem khi có khe đang thiếu thiết bị. Cuebo nhớ chính thiết bị bạn đã chọn, theo
+mã mà hệ điều hành cấp cho nó, không chỉ tên của nó, nên thiết bị được tìm theo chính nó
+trước, rồi theo đúng tên. Hai thiết bị trùng tên được phân biệt
 bằng một hậu tố, và hậu tố có thể đổi khi cắm lại; khi đó Cuebo nhận thiết bị có cùng tên
 không kèm hậu tố nếu chỉ có đúng một thiết bị như vậy, trừ khi khe khác đang dùng thiết bị
 đó hay Cuebo đang giữ nó cho khe khác, còn có hai thì vẫn báo chưa kết nối. Thiết bị có
 trong danh sách mà không mở được thì được thử lại mỗi giây một lần.
+
+**Hai thiết bị giống hệt.** Cắm vào cổng khác, thiết bị có thể được hệ điều hành cấp một mã
+mới, nhất là trên Windows và macOS. Nếu chỉ có một thiết bị như vậy, Cuebo dùng nó thay cho
+thiết bị đã chọn, và Cài đặt ghi rõ: *Đang dùng thay cho …* dưới khe 1,
+*Đã kết nối thay cho …* dưới khe 2 hay 3. Chọn thiết bị đó trong danh sách để giữ nó. Chưa
+chọn lại thì lần nào nó cũng chỉ là thiết bị thay, và khi cắm thêm một thiết bị giống hệt,
+khe sẽ chờ mãi thiết bị đã chọn. Thiết bị chỉ được lưu bằng tên trơn, như *USB* từ cài đặt
+cũ, vẫn được tìm theo tên; Cuebo chỉ nhớ chính nó sau khi bạn chọn lại nó một lần trong
+Cài đặt.
 
 ### Cách khác: một thiết bị do hệ điều hành ghép
 

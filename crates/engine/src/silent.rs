@@ -1,7 +1,7 @@
 //! The clock the engine runs on when no device is open: it renders in real time and throws
 //! the sound away, so the transport, MTC and Art-Net keep going.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Once};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -14,6 +14,7 @@ pub(crate) const SILENT_RATE: u32 = 48_000;
 pub(crate) const SILENT_CHANNELS: usize = 2;
 const TICK_MS: u64 = 5;
 const TICK: Duration = Duration::from_millis(TICK_MS);
+const TICK_SAMPLES: u64 = SILENT_RATE as u64 * TICK_MS / 1000;
 const CHUNK: u64 = 1024;
 /// After a longer stall (a laptop asleep) the time lost is skipped, as a device would.
 const MAX_CATCH_UP: u64 = SILENT_RATE as u64;
@@ -41,7 +42,12 @@ pub(crate) struct Silent<R = Renderer> {
 }
 
 impl<R: Render> Silent<R> {
-    pub(crate) fn start(mut renderer: R, epoch: Instant) -> std::io::Result<Silent<R>> {
+    /// `late`: the longest it woke past its tick, kept at its worst.
+    pub(crate) fn start(
+        mut renderer: R,
+        epoch: Instant,
+        late: Arc<AtomicU64>,
+    ) -> std::io::Result<Silent<R>> {
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = stop.clone();
         let thread = thread::Builder::new()
@@ -59,11 +65,23 @@ impl<R: Render> Silent<R> {
                 let began_nanos = began.duration_since(epoch).as_nanos();
                 let mut out = vec![0.0; CHUNK as usize * SILENT_CHANNELS];
                 let mut clock = LEAD;
+                let mut worst = 0;
                 while !stopping.load(Ordering::Acquire) {
                     let due = (began.elapsed().as_nanos() * u128::from(SILENT_RATE) / 1_000_000_000)
                         as u64
                         + LEAD;
                     clock = clock.max(due.saturating_sub(MAX_CATCH_UP));
+                    // More than a tick to render: it woke late, and what it renders first is
+                    // heard as much earlier than a device would have it.
+                    let over = due.saturating_sub(clock).saturating_sub(TICK_SAMPLES);
+                    if over > worst {
+                        worst = over;
+                        // Shared with the silent clocks before this one, of the same engine.
+                        late.fetch_max(
+                            over * 1_000_000_000 / u64::from(SILENT_RATE),
+                            Ordering::Relaxed,
+                        );
+                    }
                     while clock < due {
                         let n = (due - clock).min(CHUNK) as usize;
                         let at = began_nanos
@@ -112,7 +130,7 @@ mod tests {
             epoch: Some(epoch),
             ..Times::default()
         };
-        let silent = Silent::start(times, epoch).unwrap();
+        let silent = Silent::start(times, epoch, Arc::default()).unwrap();
         thread::sleep(Duration::from_millis(1_000));
         let times = silent.stop();
         let samples = |ahead: bool| -> usize {

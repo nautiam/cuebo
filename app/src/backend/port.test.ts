@@ -86,6 +86,28 @@ test("there are always two slots: one is filled in, a third is cut", () => {
   ]);
 });
 
+test("a slot keeps the id of its device, and has none without a device", () => {
+  const first = { enabled: true, device: "USB", deviceId: "alsa:id1", delayMs: 0, music: false };
+  const read = normalizeLtcSlots([first, { ...OFF, deviceId: "alsa:id2" }]);
+  expect(read[0]).toStrictEqual(first);
+  expect(read[1]).toStrictEqual(OFF);
+  expect(normalizeLtcSlots([{ ...first, deviceId: 7 }])[0]).toStrictEqual({
+    enabled: true,
+    device: "USB",
+    delayMs: 0,
+    music: false,
+  });
+});
+
+test("two slots under one label clash by id when both have one", () => {
+  const first = { enabled: true, device: "USB", deviceId: "alsa:id1", delayMs: 0, music: false };
+  const twin = { ...first, deviceId: "alsa:id2" };
+  expect(normalizeLtcSlots([first, twin])).toEqual([first, twin]);
+  expect(normalizeLtcSlots([first, first])).toEqual([first, { ...first, enabled: false }]);
+  const label = { enabled: true, device: "USB", delayMs: 0, music: false };
+  expect(normalizeLtcSlots([first, label])).toEqual([first, { ...label, enabled: false }]);
+});
+
 test("two slots on one device: the later is turned off, keeping its device and delay", () => {
   const first = { enabled: true, device: "X", delayMs: 12, music: false };
   const later = { enabled: true, device: "X", delayMs: -4, music: false };
