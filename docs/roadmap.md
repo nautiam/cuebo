@@ -12,8 +12,8 @@ The full design, with the reasons, is the spec in
 | Phase | State |
 |---|---|
 | 0. Hardware probe | The tool is built. Waiting for runs on real Windows and Mac hardware. |
-| 1A. Programming | Done in the code: projects, tracks, waveform (down to the samples at a deep zoom), cues and cue types, templates, CSV and TAB import and export, backups, settings, both languages, audio playback, timecode out, channel routing, level meters, the A–B loop, cue types per track, tracks up to 4 hours, the macOS menu bar and the new look. The audio has not yet been measured on real Windows and Mac hardware. |
-| 1B. Running a show | Done in the code: what a track does at its end, the next track read ahead, Show Mode. Not yet measured on real Windows and Mac hardware. The first public release comes next. |
+| 1A. Programming | Done in the code: projects, tracks, waveform (down to the samples at a deep zoom), cues and cue types, templates, CSV and TAB import and export, backups, settings, both languages, audio playback, timecode out, channel routing, level meters, the A–B loop, cue types per track, tracks up to 4 hours, the macOS menu bar and the new look. The audio has not yet been measured on real Windows, Mac or Linux hardware. |
+| 1B. Running a show | Done in the code: what a track does at its end, the next track read ahead, Show Mode. Not yet measured on real Windows, Mac or Linux hardware. Released in 0.1.0, a pre-release. |
 | 2. Console export | In progress: follow-on cues and the audio file with LTC are done in the code. Reaper markers and the ChamSys MagicQ export are done in the code. The other consoles and XML import are not started. |
 | 3. Two-way sync | In progress: receiving timecode and chasing it, OSC in and out, reading LTC that is already in an audio file and three device slots are done in the code. A device that goes away is opened again by itself when it is plugged back in, done in the code (plan 22, part 1). Music on slots 2 and 3 is done in the code (plan 20). Running on while slot 1 is lost is done in the code too (plan 22, part 2). The rest is not started. |
 | 4. Video | Done in the code (plan 13): the video slots, the video area, the video window, the Notes Overlay and the engine's moment of hearing (`heardAtMs`). Audio in the extra slots, now **Media 2** and **Media 3**, is done in the code too (plan 18). Not yet tried on real hardware. |
@@ -41,9 +41,9 @@ the LTC decodes back without a wrong frame.
 | Waveform, ruler, zoom, overview | Done |
 | Settings, English and Vietnamese | Done: Cues, Tracks, Shortcuts, Backup, Audio Output, Timecode, OSC, Video, Language |
 | Installers for Windows, macOS and Linux | Built by CI, unsigned |
-| Audio playback | Done in the code; not yet measured on real Windows and Mac machines (phase 0 and the [hardware checklist](hardware-checklist.md) are still to run) |
-| Timecode out: LTC, MIDI Timecode, Art-Net | Done in the code; not yet measured on real Windows and Mac machines (phase 0 and the [hardware checklist](hardware-checklist.md) are still to run) |
-| Channel routing on one audio device | Done in the code; not yet measured on real Windows and Mac machines (phase 0 and the [hardware checklist](hardware-checklist.md) are still to run) |
+| Audio playback | Done in the code; not yet measured on real Windows, Mac or Linux machines (phase 0 and the [hardware checklist](hardware-checklist.md) are still to run) |
+| Timecode out: LTC, MIDI Timecode, Art-Net | Done in the code; not yet measured on real Windows, Mac or Linux machines (phase 0 and the [hardware checklist](hardware-checklist.md) are still to run) |
+| Channel routing on one audio device | Done in the code; not yet measured on real Windows, Mac or Linux machines (phase 0 and the [hardware checklist](hardware-checklist.md) are still to run) |
 | Cue types, cues on the waveform, the cue list, Timeline Breakdown | Done |
 | Reassigning the playback and cue keys | Done |
 | Ctrl+Shift on Windows and Linux where a Mac has Cmd+Option (the two label settings, the large cue moves): Ctrl+Alt is AltGr on many layouts, and Linux desktops take Ctrl+Alt+arrows | Done |
@@ -64,17 +64,17 @@ the LTC decodes back without a wrong frame.
 
 | Item | State |
 |---|---|
-| What happens at the end of a track: stop, play the next track, or go to it and wait; chosen for all tracks and for each track | Done in the code; not yet measured on real Windows and Mac machines |
-| The next track read ahead, so that the change has no gap | Done in the code; not yet measured on real Windows and Mac machines |
+| What happens at the end of a track: stop, play the next track, or go to it and wait; chosen for all tracks and for each track | Done in the code; not yet measured on real Windows, Mac or Linux machines |
+| The next track read ahead, so that the change has no gap | Done in the code; not yet measured on real Windows, Mac or Linux machines |
 | Show Mode, which locks the project during a show | Done |
 | Project file version 2 (`endOfTrack`) | Done |
 | A *Release* workflow that builds the installers and makes a draft release when a tag is pushed | Done; not yet run on a real tag |
-| A log file (`cuebo.log`, with **Tools > Open Log Folder**) to attach to a problem report | Done in the code; not yet tried on real Windows and Mac machines |
+| A log file (`cuebo.log`, with **Tools > Open Log Folder**) to attach to a problem report | Done in the code; not yet tried on real Windows, Mac or Linux machines |
 
-The first public release comes after this. What is left to do by hand before it is in
-[`releasing.md`](releasing.md), under *Before the first public release*: the trademark
-search for the name, and downloading and opening every installer. The `tc-probe` runs and
-the [hardware checklist](hardware-checklist.md) come after 0.1.0, under *After 0.1.0*.
+The first public release, 0.1.0, is a pre-release. Before it is published,
+the name is searched in the trademark registers and every installer is downloaded and
+opened; the `tc-probe` runs and the [hardware checklist](hardware-checklist.md) come after
+it (see [`releasing.md`](releasing.md), *Before the first public release* and *After 0.1.0*).
 
 ## Phase 2: export to lighting consoles
 
@@ -85,7 +85,7 @@ the [hardware checklist](hardware-checklist.md) come after 0.1.0, under *After 0
 | Reaper markers | Done in the code; the file layout has not yet been tried on REAPER itself |
 | XML import from grandMA2, grandMA3 and Hog 4 | Not started |
 | Follow-on cues (trigger and trigger delay columns), project file version 3 | Done |
-| Exporting an audio file with LTC: LTC only, LTC on the left, or LTC on the right | Done in the code; not yet measured on real Windows and Mac machines |
+| Exporting an audio file with LTC: LTC only, LTC on the left, or LTC on the right | Done in the code; not yet measured on real Windows, Mac or Linux machines |
 
 ## Phase 3: two-way sync
 
@@ -93,7 +93,7 @@ the [hardware checklist](hardware-checklist.md) come after 0.1.0, under *After 0
 - Reading LTC that is already in an audio file: done in the code (see [the user guide](user-guide.md#files-with-ltc-already-in-them)); not yet tried on real files from a show.
 - OSC in and out, with OSC and command columns (plan 11, done in the code: see [the user guide](user-guide.md#osc-messages-from-the-cues-and-commands-from-other-machines)). Volume, Notes Overlay, save, ping and version commands, and the status messages (transport, volume, chase, A–B loop), are done in the code too; not yet tried with QLab or a console.
 - Several audio devices at once (plan 12): three device slots, where slots 2 and 3 play LTC with their own delay. Done in the code; not yet tried on real hardware. Music on slots 2 and 3 (plan 20): a **Play music** switch for each, a copy of slot 1 resampled to follow its clock, one **Slot N delay (ms)** for music and LTC, and an extra delay of every output when a slot is slower than slot 1. Done in the code; not yet tried on real hardware.
-- A device that goes away during a show, opened again by itself when it is plugged back in (plan 22, part 1): done in the code; not yet tried on real Windows and Mac hardware. The LTC slots and the LTC input of timecode in open again by themselves too.
+- A device that goes away during a show, opened again by itself when it is plugged back in (plan 22, part 1): done in the code; not yet tried on real Windows, Mac or Linux hardware. The LTC slots and the LTC input of timecode in open again by themselves too.
 - The playhead, the timecode and the cues running on while the device of slot 1 is lost, and the music coming back at the right place with a fade-in (plan 22, part 2): done in the code; not yet tried on real hardware.
 
 ## Phase 4: video
