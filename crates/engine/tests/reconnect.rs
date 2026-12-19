@@ -1924,7 +1924,6 @@ fn a_play_while_the_device_stands_comes_in_on_its_line_when_the_device_calls_bac
 
 /// The Pause told at once where the line stops: "A" back, the transport stays there.
 #[test]
-#[ignore = "#49: the core takes the Pause late, back where it stood"]
 fn a_pause_while_the_device_stands_holds_where_it_was_told_when_the_device_calls_back() {
     for resume in [300, 1_000].map(Duration::from_millis) {
         let resumed = resumed_after_a_stand(false, resume);
