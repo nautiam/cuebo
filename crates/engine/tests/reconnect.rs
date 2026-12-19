@@ -2463,8 +2463,6 @@ fn wait_up_to(wait: Duration, mut done: impl FnMut() -> bool) {
     }
 }
 
-/// The device slot 1 was set to, back while slot 1 runs on a twin, is the slot's: slot 1 no
-/// longer waits for it.
 #[test]
 fn a_slot_on_the_device_slot_1_was_set_to_by_label_is_its_own_once_slot_1_runs_on_a_twin() {
     let fake = Fake::new(&[
@@ -2496,6 +2494,8 @@ fn a_slot_on_the_device_slot_1_was_set_to_by_label_is_its_own_once_slot_1_runs_o
     );
 }
 
+/// The device slot 1 was set to, back while slot 1 runs on a twin, is the slot's: slot 1 no
+/// longer waits for it.
 #[test]
 fn a_slot_on_the_device_slot_1_was_set_to_is_its_own_once_slot_1_runs_on_a_twin() {
     let fake = Fake::new(&[
