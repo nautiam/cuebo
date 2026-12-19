@@ -733,6 +733,7 @@ impl World {
             Command::Next {
                 track: Some(track),
                 end,
+                coming: false,
             },
             Some(number),
         );

@@ -259,6 +259,8 @@ pub enum Command {
     Next {
         track: Option<Arc<LoadedTrack>>,
         end: EndAction,
+        /// Its music comes later: at the end it runs on into the track, the music joins there.
+        coming: bool,
     },
     /// New timing for the current track, same music: LTC follows from the next frame edge and
     /// the music goes on. Handed back unused when another track is current.
@@ -346,6 +348,7 @@ pub struct Core {
     track: Option<Arc<LoadedTrack>>,
     next: Option<Arc<LoadedTrack>>,
     end: EndAction,
+    next_coming: bool,
     /// The track a switch left, until the audio side hands it back.
     released: Option<Arc<LoadedTrack>>,
     advances: u64,
@@ -420,6 +423,7 @@ impl Core {
             next: None,
             end: EndAction::Stop,
             released: None,
+            next_coming: false,
             advances: 0,
             status: Status::Stopped,
             position: 0,
@@ -566,8 +570,9 @@ impl Core {
                 self.loop_span = None;
                 return [old, self.next.take()];
             }
-            Command::Next { track, end } => {
+            Command::Next { track, end, coming } => {
                 self.end = end;
+                self.next_coming = coming;
                 return [std::mem::replace(&mut self.next, track), None];
             }
             Command::Play { seq } => {
@@ -707,9 +712,7 @@ impl Core {
             span => round_back(span, came, from, to),
         };
         let over = to - self.last();
-        let plays_on = self.end == EndAction::PlayNext
-            && !self.hold_at_end
-            && self.next.as_ref().is_some_and(|next| next.plays());
+        let plays_on = self.end == EndAction::PlayNext && !self.hold_at_end && self.next_runs();
         self.position = if let Some(position) = back {
             position
         } else if over > 0 && plays_on && self.switch() {
@@ -825,11 +828,19 @@ impl Core {
         }
     }
 
+    fn next_runs(&self) -> bool {
+        self.next
+            .as_ref()
+            .is_some_and(|next| next.plays() || (self.next_coming && next.frames > 0))
+    }
+
     // At the end of the track, with a next one set: carry on into it, or wait at its start.
     fn switch(&mut self) -> bool {
         if self.end == EndAction::Stop || self.next.is_none() {
             return false;
         }
+        let runs = self.next_runs();
+        self.next_coming = false;
         let next = self.next.take();
         // Freed here, a track left in the slot would be dropped on the audio thread.
         debug_assert!(self.released.is_none());
@@ -841,9 +852,10 @@ impl Core {
         self.position = self.first();
         self.started_from = self.position;
         let plays = self.track.as_ref().is_some_and(|track| track.plays());
-        if self.end == EndAction::PlayNext && plays {
-            // No fade-in: the next track starts as written, right after the last one.
-            self.faded_in = self.ramp;
+        if self.end == EndAction::PlayNext && runs {
+            // No fade-in: the next track starts as written, right after the last one. Music
+            // that comes later fades in where it lands.
+            self.faded_in = if plays { self.ramp } else { 0 };
             self.ltc_from = self.next_frame_edge();
         } else {
             self.status = Status::Stopped;
@@ -1373,6 +1385,7 @@ mod tests {
         core.apply(Command::Next {
             track: Some(track.clone()),
             end,
+            coming: false,
         })
     }
 
@@ -2052,6 +2065,81 @@ mod tests {
             assert_eq!(snapshot.position, -480, "{kind:?}");
             assert_eq!(snapshot.advances, 1, "{kind:?}");
         }
+    }
+
+    fn coming(core: &mut Core, track: &Arc<LoadedTrack>) {
+        core.apply(Command::Next {
+            track: Some(track.clone()),
+            end: EndAction::PlayNext,
+            coming: true,
+        });
+    }
+
+    #[test]
+    fn play_next_whose_music_comes_runs_on_into_it_and_takes_it_where_it_is() {
+        let mut core = core();
+        load(&mut core, &played(Kind::Memory, "a", 1.0, 1000, 0));
+        coming(&mut core, &track("b", None, 2000, 0));
+        core.apply(Command::Play { seq: 2 });
+        let heard = left(&mut core, 1536, 256);
+        assert!(heard[1000..].iter().all(|&v| v == 0.0));
+        let snapshot = core.snapshot();
+        assert_eq!(snapshot.status, Status::Playing);
+        assert_eq!((snapshot.advances, snapshot.position), (1, 536));
+        core.apply(Command::Attach {
+            loads: 2,
+            track: played(Kind::Memory, "b", 2001.0, 2000, 0),
+        });
+        let heard = left(&mut core, 512, 256);
+        let ramp = core.ramp;
+        assert_eq!(heard[0], 0.0);
+        assert_eq!(heard[ramp..], counted(2537..=3048)[ramp..]);
+    }
+
+    #[test]
+    fn a_load_after_running_on_into_a_coming_next_hands_its_late_music_back() {
+        let mut core = core();
+        load(&mut core, &played(Kind::Memory, "a", 1.0, 1000, 0));
+        coming(&mut core, &track("b", None, 2000, 0));
+        core.apply(Command::Play { seq: 2 });
+        left(&mut core, 1280, 256);
+        load(&mut core, &played(Kind::Memory, "c", 5001.0, 1000, 0));
+        let late = played(Kind::Memory, "b", 2001.0, 2000, 0);
+        let back = core.apply(Command::Attach {
+            loads: 2,
+            track: late.clone(),
+        });
+        assert!(back[0]
+            .as_ref()
+            .is_some_and(|track| Arc::ptr_eq(track, &late)));
+        core.apply(Command::Play { seq: 3 });
+        let heard = left(&mut core, 512, 256);
+        let ramp = core.ramp;
+        assert_eq!(heard[ramp..], counted(5001..=5512)[ramp..]);
+    }
+
+    #[test]
+    fn a_coming_next_whose_music_never_comes_stops_at_its_end() {
+        let mut core = core();
+        load(&mut core, &played(Kind::Memory, "a", 1.0, 1000, 0));
+        coming(&mut core, &track("b", None, 500, 0));
+        core.apply(Command::Play { seq: 2 });
+        left(&mut core, 1536, 256);
+        let snapshot = core.snapshot();
+        assert_eq!(snapshot.status, Status::Stopped);
+        assert_eq!((snapshot.advances, snapshot.position), (1, 500));
+    }
+
+    #[test]
+    fn a_coming_next_with_no_frames_waits_stopped_as_one_that_does_not_play() {
+        let mut core = core();
+        load(&mut core, &played(Kind::Memory, "a", 1.0, 1000, 0));
+        coming(&mut core, &track("b", None, 0, 480));
+        core.apply(Command::Play { seq: 2 });
+        left(&mut core, 1256, 256);
+        let snapshot = core.snapshot();
+        assert_eq!(snapshot.status, Status::Stopped);
+        assert_eq!((snapshot.advances, snapshot.position), (1, -480));
     }
 
     #[test]
@@ -2739,9 +2827,22 @@ mod tests {
 
     /// Track "a" of 1000 samples landed 300 on from 900, 100 short of its end, as the device
     /// it ran on is heard later than meant; `then` comes after it.
-    fn landed_past_the_end(mut core: Core, then: Option<Arc<LoadedTrack>>, end: EndAction) -> Core {
+    fn landed_past_the_end(core: Core, then: Option<Arc<LoadedTrack>>, end: EndAction) -> Core {
+        landed_past_the_end_with(core, then, end, false)
+    }
+
+    fn landed_past_the_end_with(
+        mut core: Core,
+        then: Option<Arc<LoadedTrack>>,
+        end: EndAction,
+        coming: bool,
+    ) -> Core {
         load(&mut core, &played(Kind::Memory, "a", 1.0, 1000, 0));
-        core.apply(Command::Next { track: then, end });
+        core.apply(Command::Next {
+            track: then,
+            end,
+            coming,
+        });
         core.apply(Command::Play { seq: 2 });
         let meant = 1_000_000_000;
         core.apply(Command::SeekHeard {
@@ -2772,6 +2873,14 @@ mod tests {
         assert_eq!(heard[0], 0.0);
         assert_eq!(heard[ramp..], counted(2201..=2600)[ramp..]);
         assert_eq!(stands(&core), (1, 600));
+    }
+
+    #[test]
+    fn a_landing_past_the_end_goes_on_into_a_next_whose_music_comes() {
+        let b = track("b", None, 1000, 0);
+        let core = landed_past_the_end_with(core(), Some(b), EndAction::PlayNext, true);
+        assert_eq!(stands(&core), (1, 200));
+        assert_eq!(core.snapshot().status, Status::Playing);
     }
 
     #[test]
