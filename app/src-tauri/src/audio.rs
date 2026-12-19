@@ -395,6 +395,8 @@ pub fn loop_range(
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DevicePayload {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
     pub name: String,
     pub channels: u16,
     pub sample_rate: u32,
@@ -515,6 +517,8 @@ pub struct MusicSlotPayload {
     pub state: &'static str,
     pub wanted: Option<String>,
     pub last_channels: Option<u16>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub stand_in: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -532,6 +536,8 @@ pub struct LtcSlotPayload {
     pub last_channels: Option<u16>,
     pub behind: bool,
     pub joining: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub stand_in: bool,
 }
 
 const LTC_SLOTS: usize = 2;
@@ -558,6 +564,8 @@ pub struct AudioInputPayload {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AudioDevicePayload {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
     pub name: String,
     pub channels: u16,
     pub is_default: bool,
@@ -735,6 +743,7 @@ fn output_payload(state: &OutputState) -> OutputPayload {
 
 fn device_payload(device: &OpenDevice) -> DevicePayload {
     DevicePayload {
+        id: None,
         name: device.name.clone(),
         channels: device.channels,
         sample_rate: device.sample_rate,
@@ -755,6 +764,7 @@ fn ltc_slot_payload(slot: &LtcSlotStatus) -> LtcSlotPayload {
         last_channels: slot.last_channels,
         behind: slot.behind,
         joining: slot.joining,
+        stand_in: false,
     }
 }
 
@@ -769,6 +779,7 @@ fn music_slot_payload(slot: &MusicSlotStatus) -> MusicSlotPayload {
         },
         wanted: slot.wanted.clone(),
         last_channels: slot.last_channels,
+        stand_in: false,
     }
 }
 
@@ -1036,6 +1047,7 @@ fn artnet_of(settings: &Settings) -> (ArtnetConfig, Option<String>) {
 
 pub fn audio_device_payload(device: DeviceInfo) -> AudioDevicePayload {
     AudioDevicePayload {
+        id: None,
         name: device.name,
         channels: device.channels,
         is_default: device.is_default,
@@ -3741,6 +3753,47 @@ mod tests {
         assert_eq!(engine_calls(&fake, start), ["set_device", "set_ltc_slots"]);
     }
 
+    #[test]
+    fn an_id_added_under_a_plain_label_is_opened_by_that_id() {
+        let (host, fake) = host();
+        let mut before = on_device("USB", None);
+        before.audio_output.ltc_slots[0] = ltc_slot("Desk", 0);
+        apply(&host, None, &before);
+        let mut after = before.clone();
+        after.audio_output.device_id = Some("fake:id2".into());
+        after.audio_output.ltc_slots[0].device_id = Some("fake:id5".into());
+        let start = fake.calls().len();
+        apply(&host, Some(&before), &after);
+        assert_eq!(engine_calls(&fake, start), ["set_device", "set_ltc_slots"]);
+    }
+
+    #[test]
+    fn an_id_the_page_sends_is_checked_as_one_read_from_the_file() {
+        let (host, fake) = host();
+        host.apply_initial(on_device("USB", None));
+        let mut page = on_device("USB", Some("no host"));
+        page.audio_output.ltc_slots[0] = settings::LtcSlotSetting {
+            device_id: Some("fake:id5".into()),
+            ..ltc_slot("Desk", 0)
+        };
+        page.audio_output.ltc_slots[1] = settings::LtcSlotSetting {
+            device_id: Some("fake:id6".into()),
+            device: None,
+            ..ltc_slot("Desk", 0)
+        };
+        let applied = host.apply_saved(&page);
+        assert_eq!(applied.audio_output.device_id, None);
+        assert_eq!(
+            applied.audio_output.ltc_slots[0].device_id.as_deref(),
+            Some("fake:id5")
+        );
+        assert_eq!(applied.audio_output.ltc_slots[1].device_id, None);
+        assert_eq!(
+            lock(&fake.devices).last().unwrap().clone(),
+            Some((None, "USB".to_string()))
+        );
+    }
+
     type Handed = Arc<Mutex<Vec<Vec<String>>>>;
 
     fn learning(settings: &Settings) -> (AudioHost, Arc<Fake>, Handed) {
@@ -3982,6 +4035,61 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_status_tells_the_ids_of_open_devices_and_their_stand_ins() {
+        let status = EngineStatus {
+            device: Some(opened("USB (id4)", "fake:id4")),
+            music_slot: MusicSlotStatus {
+                stand_in: true,
+                ..music_slot(MusicSlotState::Running, Some("USB (id1)"))
+            },
+            ltc_slots: vec![
+                LtcSlotStatus {
+                    state: LtcSlotState::Running,
+                    device: Some(opened("USB (id3)", "fake:id3")),
+                    stand_in: true,
+                    ..LtcSlotStatus::default()
+                },
+                LtcSlotStatus {
+                    state: LtcSlotState::Running,
+                    device: Some(opened("Desk", "fake:id5")),
+                    ..LtcSlotStatus::default()
+                },
+            ],
+            ..stopped_status().clone()
+        };
+        let value = serde_json::to_value(status_payload(&status)).unwrap();
+        assert_eq!(value["device"]["id"], json!("fake:id4"));
+        assert_eq!(value["musicSlot"]["standIn"], json!(true));
+        assert_eq!(value["ltcSlots"][0]["device"]["id"], json!("fake:id3"));
+        assert_eq!(value["ltcSlots"][0]["standIn"], json!(true));
+        assert_eq!(value["ltcSlots"][1]["device"]["id"], json!("fake:id5"));
+        assert_eq!(value["ltcSlots"][1].get("standIn"), None);
+        let value = serde_json::to_value(status_payload(stopped_status())).unwrap();
+        assert_eq!(value["musicSlot"].get("standIn"), None);
+    }
+
+    #[test]
+    fn a_listed_device_carries_its_id() {
+        let listed = |id: Option<&str>| {
+            serde_json::to_value(audio_device_payload(DeviceInfo {
+                name: "USB (id1)".into(),
+                id: id.map(Into::into),
+                channels: 2,
+                is_default: false,
+            }))
+            .unwrap()
+        };
+        assert_eq!(
+            listed(Some("fake:id1")),
+            json!({"id": "fake:id1", "name": "USB (id1)", "channels": 2, "isDefault": false})
+        );
+        assert_eq!(
+            listed(None),
+            json!({"name": "USB (id1)", "channels": 2, "isDefault": false})
+        );
+    }
+
     fn music_slot(state: MusicSlotState, wanted: Option<&str>) -> MusicSlotStatus {
         MusicSlotStatus {
             state,
@@ -4047,11 +4155,13 @@ mod tests {
             .lines()
             .filter_map(|line| line.trim().split_once(':').map(|(name, _)| name))
             .filter(|name| !name.starts_with('/') && !name.starts_with('*'))
+            .map(|name| name.trim_end_matches('?'))
             .collect();
-        let value = serde_json::to_value(music_slot_payload(&music_slot(
-            MusicSlotState::Running,
-            None,
-        )))
+        // A field left out when false is sent here, so every name is compared.
+        let value = serde_json::to_value(music_slot_payload(&MusicSlotStatus {
+            stand_in: true,
+            ..music_slot(MusicSlotState::Running, None)
+        }))
         .unwrap();
         let mut keys: Vec<&str> = value
             .as_object()
