@@ -4619,9 +4619,12 @@ impl Control {
         let view = self.view_of(applied.loads)?;
         let snapshot = applied.snapshot;
         let mut position = snapshot.position;
+        let mut until = u64::MAX;
         // Just installed, not followed yet: its own map says when what it rendered is heard.
         if self.smoother.generation() != Some(snapshot.generation) {
-            self.smoother.update(self.link.shared.map.read());
+            let anchor;
+            (anchor, until) = self.link.shared.map.read_with_rendered_until();
+            self.smoother.update(anchor);
         }
         let nanos = at.saturating_duration_since(self.epoch).as_nanos() as u64;
         let rate = self.smoother.nanos_per_sample();
@@ -4634,7 +4637,6 @@ impl Control {
         } else if snapshot.status == Status::Playing && past_end {
             // Switched inside the last block: its anchor comes with the next, which a lost
             // device never renders. The snapshot is where that block ends.
-            let until = self.link.shared.map.heard_rendered_until();
             if until != u64::MAX && nanos >= until {
                 position += ((nanos - until) as f64 / rate) as i64;
             }

@@ -334,6 +334,12 @@ impl TimeMap {
         self.rendered_until.load(Ordering::Acquire)
     }
 
+    /// The latest anchor, and until when what is rendered is heard.
+    pub fn read_with_rendered_until(&self) -> (Anchor, u64) {
+        let anchor = self.read();
+        (anchor, self.heard_rendered_until())
+    }
+
     /// The latest generation a command began, from its first anchor.
     pub fn asked(&self) -> Option<Anchor> {
         let anchor = from_cells(self.asked.read());
