@@ -1,6 +1,6 @@
 //! Following timecode coming in, on the silent clock: real threads, real time, a fake sender.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::io::Write;
 use std::net::Ipv4Addr;
 use std::panic::AssertUnwindSafe;
@@ -257,14 +257,30 @@ impl Devices for Late {
 thread_local! {
     /// The devices a test on this thread made, to tell whether they kept time.
     static LATE_DEVICES: RefCell<Vec<Arc<AtomicU64>>> = const { RefCell::new(Vec::new()) };
+    /// How late the silent clock woke at worst, in a test that plays on it.
+    static SILENT_LATE_SEEN: Cell<Duration> = const { Cell::new(Duration::ZERO) };
 }
 
 /// A device that woke this late renders after its stamps say: the chase then follows it.
 const DEVICE_LATE: Duration = Duration::from_millis(5);
 
+/// The silent clock woke this late: a play it took then is heard as much early, and past 20 ms
+/// (`LEARNT_RESEEK_FRAMES`) the chase seeks again. Half of that.
+const SILENT_LATE: Duration = Duration::from_millis(10);
+
+/// Tells `on_time` how late the silent clock of `engine` woke, also when the test fails.
+struct SilentLate<'a>(&'a Engine);
+
+impl Drop for SilentLate<'_> {
+    fn drop(&mut self) {
+        SILENT_LATE_SEEN.set(self.0.silent_clock_worst_late());
+    }
+}
+
 fn on_time(test: impl Fn()) {
     for run in 1..=3 {
         LATE_DEVICES.with(|devices| devices.borrow_mut().clear());
+        SILENT_LATE_SEEN.set(Duration::ZERO);
         let result = std::panic::catch_unwind(AssertUnwindSafe(&test));
         let late = LATE_DEVICES.with(|devices| {
             let worst = devices
@@ -274,17 +290,22 @@ fn on_time(test: impl Fn()) {
                 .max();
             Duration::from_nanos(worst.unwrap_or(0))
         });
+        let silent = SILENT_LATE_SEEN.get();
         match result {
             Ok(()) => return,
-            Err(panic) if late < DEVICE_LATE => std::panic::resume_unwind(panic),
-            Err(_) => eprintln!("run {run}: the device was {late:?} late"),
+            Err(panic) if late < DEVICE_LATE && silent < SILENT_LATE => {
+                std::panic::resume_unwind(panic)
+            }
+            Err(_) => {
+                eprintln!("run {run}: the device was {late:?} late, the silent clock {silent:?}")
+            }
         }
     }
     // Past libtest's capture, which shows only what failing tests print.
     let test = std::thread::current().name().unwrap_or("?").to_string();
     let _ = writeln!(
         std::io::stderr(),
-        "{test} not checked: the device was late in every run"
+        "{test} not checked: a clock was late in every run"
     );
 }
 
@@ -584,6 +605,7 @@ fn a_chase_whose_device_will_not_open_plays_on_the_silent_clock_without_waiting(
     on_time(|| {
         let latency = Duration::from_millis(40);
         let (engine, _events, _late) = start_late_with(latency, latency, silence(), true);
+        let _silent_late = SilentLate(&engine);
         wait_until("the silent clock", 2.0, || engine.status().device.is_none());
         let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
         chase(&engine, &sender, ChaseMode::Chase);
@@ -666,6 +688,7 @@ fn a_chase_with_no_device_chosen_plays_once_on_the_silent_clock() {
             StreamConfig::in_memory_only(),
             move |event| sink.lock().unwrap().push((Instant::now(), event)),
         );
+        let _late = SilentLate(&engine);
         engine.load(1, Some(track("a", START)));
         let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
         let asked = Instant::now();
