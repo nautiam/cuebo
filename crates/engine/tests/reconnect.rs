@@ -3193,3 +3193,52 @@ fn a_seek_to_the_loop_start_while_the_device_stands_stays_at_the_start() {
         );
     }
 }
+
+/// While "A" stands at B, a Play sent again runs the line round the loop, and another just
+/// after it comes back past A; "A" calls back soon after: the core comes in on the tail of the
+/// loop, as the line played it, not on what is before A.
+#[test]
+fn a_play_again_just_past_the_loop_start_while_the_device_stands_stays_in_the_loop() {
+    let (a, b) = (i64::from(RATE) * 10, i64::from(RATE) * 20);
+    for (lag_ms, resume_ms) in [(5, 0), (10, 0), (10, 5), (20, 0), (20, 10)] {
+        let fake = Fake::new(&[("A", None, true)]);
+        let plug = fake.plug("A", None);
+        plug.render_lag_ms.store(lag_ms, Ordering::SeqCst);
+        plug.skips_mute.store(true, Ordering::SeqCst);
+        let engine = start(&fake);
+        engine.set_device(Some("A"));
+        engine.load(1, Some(spec()));
+        engine.set_loop(Some(LoopRange {
+            track_id: "a".into(),
+            start_sample: a as u64,
+            end_sample: b as u64,
+        }));
+        engine.seek(2, b - i64::from(RATE) / 2);
+        engine.play(3);
+        wait_until("A plays in the loop", || {
+            let state = engine.state();
+            state.status == Status::Playing
+                && state.seq == 3
+                && state.position_samples >= b - i64::from(RATE) / 2
+                && device(&engine).as_deref() == Some("A")
+        });
+        plug.mute.store(true, Ordering::SeqCst);
+        wait_until("standing at B", || engine.state().position_samples == b - 1);
+        engine.play(4);
+        sleep(Duration::from_millis(3));
+        engine.play(5);
+        sleep(Duration::from_millis(resume_ms));
+        plug.mute.store(false, Ordering::SeqCst);
+        let until = Instant::now() + Duration::from_millis(400);
+        let mut before_a = None;
+        while Instant::now() < until && before_a.is_none() {
+            let at = engine.state().position_samples;
+            before_a = (at < a).then_some(at);
+            sleep(Duration::from_millis(1));
+        }
+        assert_eq!(
+            before_a, None,
+            "lag {lag_ms} ms, resumed {resume_ms} ms on: before A, the loop is {a}..{b}"
+        );
+    }
+}
