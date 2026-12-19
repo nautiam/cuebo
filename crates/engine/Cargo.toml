@@ -19,6 +19,10 @@ thread-priority = "3"
 hound = "3"
 tempfile = "3"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# Mach's time-constraint policy for the silent clock's thread.
+libc = "0.2"
+
 [features]
 default = ["audio"]
 # Real audio devices; off, the engine runs on its silent clock only.

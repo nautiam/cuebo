@@ -893,6 +893,7 @@ dependencies = [
  "cuebo-media",
  "hound",
  "if-addrs",
+ "libc",
  "midir",
  "ringbuf",
  "rubato",

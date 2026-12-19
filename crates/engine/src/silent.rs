@@ -6,9 +6,8 @@ use std::sync::{Arc, Once};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use thread_priority::{set_current_thread_priority, ThreadPriority};
-
 use crate::engine::Renderer;
+use crate::priority::raise_current_thread;
 
 pub(crate) const SILENT_RATE: u32 = 48_000;
 pub(crate) const SILENT_CHANNELS: usize = 2;
@@ -49,7 +48,7 @@ impl<R: Render> Silent<R> {
             .spawn(move || {
                 // It stands in for a device's realtime callback: held back past LEAD, a pause
                 // lands behind what the senders, at this priority too, already sent.
-                if let Err(why) = set_current_thread_priority(ThreadPriority::Max) {
+                if let Err(why) = raise_current_thread(TICK) {
                     static TOLD: Once = Once::new();
                     TOLD.call_once(|| {
                         eprintln!("silent clock: raising its priority was refused ({why}), it runs at normal priority");
