@@ -245,3 +245,29 @@ fn a_change_queued_before_the_track_was_loaded_again_is_told_with_its_track() {
         "{told:?}"
     );
 }
+
+/// Not told again, a change told already on the line still outdates the snapshot read before it.
+#[test]
+fn a_change_told_already_still_outdates_the_snapshot_before_it() {
+    let (mut control, mut renderer, told) = control_on_hand();
+    let mut out = vec![0.0; 2 * 480];
+    control.send(Command::ReturnToStart {
+        seq: 1,
+        enabled: false,
+    });
+    renderer.render(&mut out, 1_000_000_000);
+    control.report();
+    let before = control.link.shared.read();
+    // As the line tells a command the standing core has not applied yet.
+    let mut ahead = lock(&control.public.state).clone();
+    ahead.seq = 3;
+    control.reported = Some(ahead);
+    control.send(Command::ReturnToStart {
+        seq: 2,
+        enabled: false,
+    });
+    renderer.render(&mut out, 1_010_000_000);
+    renderer.shared.publish(before);
+    control.report();
+    assert_eq!(told_seqs(&told), [1]);
+}
