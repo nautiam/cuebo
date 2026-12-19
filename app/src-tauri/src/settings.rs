@@ -3,6 +3,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::net::Ipv4Addr;
 use std::path::Path;
+use std::sync::{Mutex, MutexGuard};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -1149,6 +1150,15 @@ pub fn save(dir: &Path, settings: &Settings) -> io::Result<()> {
 
 /// Puts the video window's place into the file and leaves every other part as it is. A file that
 /// cannot be read is not written: closing the window must not replace the user's settings.
+pub static SAVING: Mutex<()> = Mutex::new(());
+
+/// Taken by every writer of the settings file, before any other lock.
+pub fn saving() -> MutexGuard<'static, ()> {
+    SAVING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 pub fn save_video_window(dir: &Path, window: &VideoWindow) -> io::Result<()> {
     let bytes = match fs::read(dir.join(FILE)) {
         Ok(bytes) => bytes,

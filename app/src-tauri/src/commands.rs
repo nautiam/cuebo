@@ -775,6 +775,47 @@ pub fn learn_ids(app: &AppHandle, open: &[String]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_save_leaves_the_video_place_free_while_the_engine_follows() {
+        let place = VideoPlace::default();
+        saved_with_place(
+            &place,
+            || {
+                assert!(place.0.try_lock().is_ok());
+                Settings::default()
+            },
+            |_| (),
+        );
+    }
+
+    #[test]
+    fn a_save_writes_the_place_the_window_moved_to_while_the_engine_followed() {
+        let place = VideoPlace::default();
+        let x = saved_with_place(
+            &place,
+            || {
+                if let Ok(mut moved) = place.0.try_lock() {
+                    moved.x = Some(7);
+                }
+                Settings::default()
+            },
+            |settings| settings.video.window.x,
+        );
+        assert_eq!(x, Some(7));
+    }
+
+    #[test]
+    fn a_save_follows_and_writes_under_the_lock_of_every_save() {
+        saved_with_place(
+            &VideoPlace::default(),
+            || {
+                assert!(settings::SAVING.try_lock().is_err());
+                Settings::default()
+            },
+            |_| assert!(settings::SAVING.try_lock().is_err()),
+        );
+    }
     use std::path::PathBuf;
     use timecode::ltc::scan::{ChannelLtc, LtcRun};
     use timecode::Timecode;
