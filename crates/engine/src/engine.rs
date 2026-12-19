@@ -208,7 +208,8 @@ pub struct SlotLevels {
 pub struct DeviceRef {
     pub id: Option<String>,
     pub label: String,
-    /// The trimmed device name the label was made from, for the stand-in pass.
+    /// The trimmed device name the label was made from, for the passes by name. Read back from
+    /// a label, a name that itself ends in "(…)" loses that part, as `parts` reads it.
     pub base: String,
 }
 
