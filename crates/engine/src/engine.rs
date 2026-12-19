@@ -688,8 +688,14 @@ impl Renderer {
         }
         self.core.settle_delay();
         let wire = heard_at;
+        let advances = self.core.snapshot().advances;
         self.core.land_seek(wire);
         let before = self.core.snapshot();
+        // A landing past the end goes on into the next track before anything is published.
+        let landed_on = before.advances != advances;
+        if landed_on {
+            self.loads = self.pending.take().unwrap_or(self.loads);
+        }
         let rate = u64::from(self.core.engine_rate().max(1));
         // What is rendered now is heard the output delay later.
         let heard_at = wire + before.output_delay as u64 * 1_000_000_000 / rate;
@@ -734,7 +740,7 @@ impl Renderer {
                 loop_end,
             );
         }
-        if after.status != before.status || after.advances != before.advances {
+        if landed_on || after.status != before.status || after.advances != before.advances {
             self.record();
         }
         self.shared.publish(self.applied_now());
@@ -7553,6 +7559,23 @@ mod tests {
             near + 2 * BLOCK as i64 - 200_000,
             "the next track was heard on by as much"
         );
+    }
+
+    #[test]
+    fn a_seek_heard_past_the_end_is_told_on_the_next_track() {
+        let next = |link: &mut Link| {
+            let track = Some(counted("u", 200_000));
+            let end = EndAction::PlayNext;
+            push(link, Command::Next { track, end });
+        };
+        let (link, mut renderer) = landing(0, 200_000 - 100, block_heard(10), 11, next);
+        renderer.render(&mut [0.0; 2 * BLOCK], block_heard(11));
+        assert_eq!(
+            link.shared.read().loads,
+            2,
+            "the control side reads the first track"
+        );
+        assert_eq!(link.shared.map.read().loads, 2, "heard on the first track");
     }
 
     #[test]

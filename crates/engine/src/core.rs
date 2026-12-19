@@ -689,7 +689,9 @@ impl Core {
         self.position = if let Some(position) = back {
             position
         } else if over > 0 && plays_on && self.switch() {
-            // As playing through goes on into the next track, but not past it.
+            // As playing through goes on into the next track, but not past it; the first
+            // sound of the line still fades in, as any landing does.
+            self.faded_in = 0;
             (self.first() + over).min(self.last())
         } else {
             to.clamp(self.first(), self.last())
@@ -2694,12 +2696,15 @@ mod tests {
     /// The next track goes on 200 samples in, where playing through would be.
     #[test]
     fn a_landing_past_the_end_goes_on_into_the_next_track_by_as_much() {
-        let b = played(Kind::Memory, "b", 2001.0, 500, 0);
+        let b = played(Kind::Memory, "b", 2001.0, 1000, 0);
         let mut core = landed_past_the_end(core(), Some(b), EndAction::PlayNext);
         assert_eq!(stands(&core), (1, 200));
-        let heard = left(&mut core, 100, 100);
-        assert_eq!(heard, counted(2201..=2300));
-        assert_eq!(stands(&core), (1, 300));
+        let heard = left(&mut core, 400, 100);
+        // The first sound of the line on the new device fades in, as any landing does.
+        let ramp = core.ramp;
+        assert_eq!(heard[0], 0.0);
+        assert_eq!(heard[ramp..], counted(2201..=2600)[ramp..]);
+        assert_eq!(stands(&core), (1, 600));
     }
 
     #[test]
