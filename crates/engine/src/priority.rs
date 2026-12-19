@@ -30,7 +30,8 @@ pub(crate) fn time_constraint(period: Duration, numer: u32, denom: u32) -> TimeC
     }
 }
 
-/// As high as the system lets this thread go, woken every `period`; why not, if it refuses.
+/// As high as the system lets this thread go, woken every `period`; the error says why, if
+/// the system refuses.
 pub(crate) fn raise_current_thread(period: Duration) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
@@ -54,6 +55,7 @@ mod mach {
     #[allow(deprecated)]
     fn timebase() -> Result<(u32, u32), String> {
         let mut info = libc::mach_timebase_info { numer: 0, denom: 0 };
+        // SAFETY: `info` is a live struct on this stack, of the type the call fills in.
         let told = unsafe { libc::mach_timebase_info(&mut info) };
         if told != libc::KERN_SUCCESS || info.numer == 0 || info.denom == 0 {
             return Err(format!("mach_timebase_info returned {told}"));
@@ -70,11 +72,17 @@ mod mach {
             constraint: wanted.constraint,
             preemptible: 1,
         };
+        // SAFETY: the calling thread's own handle; this port takes no reference, so none leaks.
+        let thread = unsafe { libc::pthread_mach_thread_np(libc::pthread_self()) };
+        let flavor = libc::THREAD_TIME_CONSTRAINT_POLICY as libc::thread_policy_flavor_t;
+        let info = (&mut policy as *mut libc::thread_time_constraint_policy).cast();
+        // SAFETY: `info` points to the policy struct on this stack, and the count is its size in
+        // integers, as the flavor asks.
         let set = unsafe {
             libc::thread_policy_set(
-                libc::pthread_mach_thread_np(libc::pthread_self()),
-                libc::THREAD_TIME_CONSTRAINT_POLICY as libc::thread_policy_flavor_t,
-                (&mut policy as *mut libc::thread_time_constraint_policy).cast(),
+                thread,
+                flavor,
+                info,
                 libc::THREAD_TIME_CONSTRAINT_POLICY_COUNT,
             )
         };
