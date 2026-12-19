@@ -761,8 +761,8 @@ everything is under *Unreleased*; test builds come from CI on `main`.
   jump to near B. When the device is lost during the pre-roll, the playhead runs on through
   the pre-roll; before, it jumped to 0.
 - A slot set to **Same device as slot 1** no longer keeps that device for its LTC while
-  slot 1 has lost it; before, the music of slot 1 did not come back until the LTC slot was
-  changed. This does not yet hold when slot 1 is on **System default**.
+  slot 1 has lost it, also when slot 1 is on **System default**; before, the music of slot 1
+  did not come back until the LTC slot was changed.
 - When the device of slot 1 is lost and comes back at once while playing, the LTC of slots 2
   and 3 goes on, losing at most one frame just where slot 1 comes back; before, it could drop
   up to three frames.
