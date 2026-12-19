@@ -371,6 +371,9 @@ pub enum LtcSlotState {
     Failed,
     /// The music device's own channels play its LTC.
     SameAsMusic,
+    /// Set to the device slot 1 was chosen on, which is not there: slot 1's stand-in plays its
+    /// LTC, as SameAsMusic, while that device is looked for.
+    WithMusicInstead,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

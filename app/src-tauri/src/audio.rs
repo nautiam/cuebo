@@ -747,7 +747,8 @@ fn ltc_slot_payload(slot: &LtcSlotStatus) -> LtcSlotPayload {
             LtcSlotState::Running => "running",
             LtcSlotState::Lost => "lost",
             LtcSlotState::Failed => "failed",
-            LtcSlotState::SameAsMusic => "sameAsMusic",
+            // shortcut: told as sameAsMusic, until the app shows the stand-in it plays on.
+            LtcSlotState::SameAsMusic | LtcSlotState::WithMusicInstead => "sameAsMusic",
         },
         device: slot.device.as_ref().map(device_payload),
         last_channels: slot.last_channels,
