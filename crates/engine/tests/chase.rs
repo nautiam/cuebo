@@ -609,6 +609,52 @@ fn a_device_opened_for_the_first_chase_play_that_stands_after_its_first_callback
     });
 }
 
+/// The device stands mid-play and drops what it missed, as on an xrun: the music comes back
+/// late by as long, short of a resync. The chase puts it back on the timecode.
+#[test]
+fn a_chase_whose_device_stands_mid_play_comes_back_on_the_timecode() {
+    // A wake late by less than its own stand is what is tested, not an excuse.
+    on_time_within(Duration::from_millis(80), || {
+        let latency = Duration::from_millis(120);
+        let (engine, _events, sender, _asked, late) = chase_opening_the_device(latency, latency);
+        wait_until("playing", 5.0, || engine.state().status == Status::Playing);
+        sleep(Duration::from_millis(500));
+        late.stalled.store(true, Ordering::SeqCst);
+        sleep(Duration::from_millis(80));
+        late.stalled.store(false, Ordering::SeqCst);
+        sleep(Duration::from_millis(1_500));
+        let lag = lag(&engine, &sender);
+        assert!(lag.abs() < 0.5, "{lag} frames off after the stand");
+    });
+}
+
+/// The device stands mid-play but renders all it missed when it wakes: the music is still on
+/// the timecode. A seek would fade it in again.
+#[test]
+fn a_chase_whose_device_stands_mid_play_without_dropping_does_not_seek() {
+    on_time_within(Duration::from_millis(80), || {
+        let latency = Duration::from_millis(40);
+        let (engine, _events, late) = start_late(latency, loud());
+        let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+        chase(&engine, &sender, ChaseMode::Chase);
+        wait_until("playing", 5.0, || engine.state().status == Status::Playing);
+        sleep(Duration::from_secs(2));
+        let stream = late.streams.lock().unwrap().last().unwrap().clone();
+        let from = stream.lock().unwrap().len();
+        late.bursts.store(80, Ordering::SeqCst);
+        sleep(Duration::from_millis(100));
+        late.bursts.store(0, Ordering::SeqCst);
+        sleep(Duration::from_secs(1));
+        let dips = stream.lock().unwrap()[from..]
+            .iter()
+            .filter(|sample| sample.abs() < LOUD / 2.0)
+            .count();
+        assert_eq!(dips, 0, "faded in again after the stand");
+        let lag = lag(&engine, &sender);
+        assert!(lag.abs() < 0.5, "{lag} frames off after the stand");
+    });
+}
+
 #[test]
 fn a_device_opened_for_the_first_chase_play_that_calls_back_late_plays_once_on_the_timecode() {
     on_time(|| {
@@ -1976,6 +2022,28 @@ fn a_chase_held_at_the_end_plays_again_on_the_timecode_once_it_comes_back_into_t
         assert_eq!(state.track_id.as_deref(), Some("a"));
         let lag = lag(&engine, &sender);
         assert!(lag.abs() < 0.5, "{lag} frames off");
+    });
+}
+
+/// A chase play on a device that stands, heard sooner than the lead it says: it lands back on
+/// the timecode, not ahead of it where it was sent.
+#[test]
+fn a_chase_play_on_a_device_that_stands_lands_on_the_timecode() {
+    on_time(|| {
+        let (engine, events, late) = start_late_saying(
+            Duration::from_millis(10),
+            Duration::from_millis(150),
+            silence(),
+        );
+        sleep(Duration::from_millis(300));
+        late.stalled.store(true, Ordering::SeqCst);
+        let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+        let asked = Instant::now();
+        chase(&engine, &sender, ChaseMode::Chase);
+        wait_until("playing", 5.0, || engine.state().status == Status::Playing);
+        sleep(Duration::from_millis(30));
+        late.stalled.store(false, Ordering::SeqCst);
+        plays_once_on_the_timecode(&engine, &events, &sender, asked);
     });
 }
 
