@@ -99,6 +99,8 @@ struct Fake {
     lists: AtomicUsize,
     /// How late its threads woke at worst, in ns: a real device's callback is never late.
     worst_late_ns: Arc<AtomicU64>,
+    /// The system's default output.
+    default: Mutex<String>,
 }
 
 impl Fake {
@@ -139,7 +141,12 @@ impl Fake {
             threads: Arc::default(),
             lists: AtomicUsize::new(0),
             worst_late_ns: Arc::default(),
+            default: Mutex::new("music".into()),
         })
+    }
+
+    fn set_default(&self, name: &str) {
+        *self.default.lock().unwrap() = name.into();
     }
 
     fn unplug(&self, name: &str) {
@@ -283,7 +290,7 @@ impl Devices for Fake {
             .map(|name| DeviceInfo {
                 name: name.clone(),
                 channels: CHANNELS as u16,
-                is_default: name == "music",
+                is_default: *name == *self.default.lock().unwrap(),
             })
             .collect()
     }
@@ -294,7 +301,8 @@ impl Devices for Fake {
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem> {
-        let name = name.unwrap_or("music");
+        let default = self.default.lock().unwrap().clone();
+        let name = name.unwrap_or(&default);
         let rate = self.plugs.get(name).map_or(MUSIC_RATE, |plug| plug.rate);
         if self
             .plugs
@@ -412,13 +420,18 @@ fn assert_taps(engine: &Engine, count: usize, what: &str) {
 
 /// Playing on "music", with its LTC on the second channel.
 fn playing(fake: &Arc<Fake>) -> Engine {
+    playing_on(fake, Some("music"))
+}
+
+/// `None`: on the default device, "music" until the fake moves it.
+fn playing_on(fake: &Arc<Fake>, device: Option<&str>) -> Engine {
     let engine = Engine::start_with_devices(
         loader(),
         fake.clone(),
         StreamConfig::in_memory_only(),
         |_| {},
     );
-    engine.set_device(Some("music"));
+    engine.set_device(device);
     engine.set_routing(&[ChannelSource::Mute, ChannelSource::Ltc]);
     engine.load(1, Some(spec()));
     engine.play(2);
@@ -3327,9 +3340,14 @@ fn a_slot_on_the_music_device_leaves_it_to_slot_1_through_a_loss() {
 
 #[test]
 fn a_slot_on_the_music_device_leaves_it_to_slot_1_through_two_invalidations_in_a_row() {
+    through_two_invalidations(Some("music"));
+}
+
+/// Slot 1 set to `device`, which is "music", and a slot on "music".
+fn through_two_invalidations(device: Option<&str>) {
     for run in 1..=3 {
         let fake = Fake::new();
-        let engine = playing(&fake);
+        let engine = playing_on(&fake, device);
         engine.set_ltc_slots(vec![slot("music"), None]);
         wait_until("same", || {
             slot_state(&engine, 0) == LtcSlotState::SameAsMusic
@@ -3493,4 +3511,45 @@ fn slot_2_goes_on_with_slot_1_as_its_stream_is_invalidated() {
             );
         });
     }
+}
+
+#[test]
+fn a_slot_on_the_default_device_leaves_it_to_slot_1_on_system_default_through_a_loss() {
+    let fake = Fake::new();
+    let engine = playing_on(&fake, None);
+    engine.set_ltc_slots(vec![slot("music"), None]);
+    wait_until("same", || {
+        slot_state(&engine, 0) == LtcSlotState::SameAsMusic
+    });
+    fake.hold("music", true);
+    wait_until("lost", || engine.status().device.is_none());
+    fake.hold("music", false);
+    slot_1_back_on_music(&engine);
+}
+
+#[test]
+fn a_slot_on_the_default_device_leaves_it_to_slot_1_on_system_default_through_two_invalidations() {
+    through_two_invalidations(None);
+}
+
+/// Slot 1 on System default follows the default to another device: the slot then has its own.
+#[test]
+fn a_slot_on_the_old_default_device_takes_it_once_slot_1_follows_the_default_away() {
+    let fake = Fake::new();
+    let engine = playing_on(&fake, None);
+    engine.set_ltc_slots(vec![slot("music"), None]);
+    wait_until("same", || {
+        slot_state(&engine, 0) == LtcSlotState::SameAsMusic
+    });
+    fake.go_quiet("music");
+    fake.set_default("music 2");
+    wait_until("slot 1 on the new default", || {
+        engine.status().device.map(|open| open.name).as_deref() == Some("music 2")
+    });
+    fake.plug_in("music");
+    wait_until("the slot on music", || {
+        let slot = &engine.status().ltc_slots[0];
+        slot.state == LtcSlotState::Running
+            && slot.device.as_ref().map(|open| open.name.as_str()) == Some("music")
+    });
 }

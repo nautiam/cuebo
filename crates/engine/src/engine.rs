@@ -2643,6 +2643,8 @@ struct Control {
     chosen: Option<Option<String>>,
     /// Slot 1 has run on `chosen` since it was chosen.
     chosen_ran: bool,
+    /// The device slot 1 last ran on: the one the default was then.
+    ran_on: Option<String>,
     /// Routing belongs to the device it was set for (`None`: the silent clock).
     routes: Option<(Option<String>, [ChannelSource; MAX_CHANNELS])>,
     gains: Option<(f32, f32)>,
@@ -2770,6 +2772,7 @@ impl Control {
             spare: None,
             chosen: None,
             chosen_ran: false,
+            ran_on: None,
             routes: None,
             gains: None,
             return_to_start: false,
@@ -3329,9 +3332,15 @@ impl Control {
             return;
         }
         // Slot 1 lost the device it was set to and waits for it: held by a slot, it never comes
-        // back. One that never opened for slot 1 is the slot's.
+        // back. One that never opened for slot 1 is the slot's. On System default it waits for
+        // the one it ran on, which keeps the slot silent there if the default moves meanwhile,
+        // until slot 1 runs on the new one.
         let waited = self.chosen_ran
-            && self.chosen.as_ref().and_then(Option::as_ref) == Some(&wanted.device);
+            && match &self.chosen {
+                Some(Some(name)) => name == &wanted.device,
+                Some(None) => self.ran_on.as_ref() == Some(&wanted.device),
+                None => false,
+            };
         if music.as_ref() == Some(&wanted.device) || waited {
             self.close_ltc(index);
             let slot = &mut self.ltc_slots[index];
@@ -4326,6 +4335,7 @@ impl Control {
         self.device_taken = Some(Instant::now());
         self.device_problem = None;
         self.chosen_ran = true;
+        self.ran_on = Some(device.info.name.clone());
         self.music_slot.state = MusicSlotState::Running;
         self.music_slot.last_channels = Some(device.info.channels);
         let output = Some(Output::Device(device));
