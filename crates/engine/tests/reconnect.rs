@@ -3242,3 +3242,54 @@ fn a_play_again_just_past_the_loop_start_while_the_device_stands_stays_in_the_lo
         );
     }
 }
+
+/// Playing in the loop while "A" stands, a Seek to its start, then "A" opened again before
+/// the Seek was applied, its first blocks stamped early: the new core runs on from the start,
+/// not wrapped to near the end.
+#[test]
+fn a_seek_to_the_loop_start_then_the_device_opened_again_stays_at_the_start() {
+    let (a, b) = (i64::from(RATE) * 10, i64::from(RATE) * 20);
+    for lag_ms in [5, 10, 20] {
+        let fake = Fake::new(&[("A", None, true)]);
+        let plug = fake.plug("A", None);
+        plug.skips_mute.store(true, Ordering::SeqCst);
+        let engine = start(&fake);
+        engine.set_device(Some("A"));
+        engine.load(1, Some(spec()));
+        engine.set_loop(Some(LoopRange {
+            track_id: "a".into(),
+            start_sample: a as u64,
+            end_sample: b as u64,
+        }));
+        engine.seek(2, a + i64::from(RATE) * 2);
+        engine.play(3);
+        wait_until("A plays in the loop", || {
+            let state = engine.state();
+            state.status == Status::Playing
+                && state.seq == 3
+                && state.position_samples > a + i64::from(RATE) * 2
+                && device(&engine).as_deref() == Some("A")
+        });
+        plug.mute.store(true, Ordering::SeqCst);
+        // Past a stall, well short of a loss.
+        sleep(Duration::from_millis(300));
+        engine.seek(4, a);
+        plug.render_lag_ms.store(lag_ms, Ordering::SeqCst);
+        fake.health("A", None)
+            .invalidate("the sample rate changed".into());
+        plug.mute.store(false, Ordering::SeqCst);
+        let until = Instant::now() + Duration::from_millis(600);
+        let mut worst = a;
+        while Instant::now() < until {
+            let state = engine.state();
+            if state.seq >= 4 && (state.position_samples - a).abs() > (worst - a).abs() {
+                worst = state.position_samples;
+            }
+            sleep(Duration::from_millis(1));
+        }
+        assert!(
+            (a - FRAME..a + i64::from(RATE)).contains(&worst),
+            "lag {lag_ms} ms: at {worst}, the loop is {a}..{b}"
+        );
+    }
+}
