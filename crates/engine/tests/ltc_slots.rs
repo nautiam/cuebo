@@ -454,9 +454,12 @@ fn assert_frames_later(
     later_ns: f64,
     what: &str,
 ) {
+    let music_name = music;
     // The music's frames from as early as one of `ltc`'s can match.
     let music = since(&fake.heard(music), from_ns - later_ns - MATCH_NS);
     let ltc = since(&fake.heard(ltc), from_ns);
+    // Read last, it holds every music frame the two above do.
+    let all_music = since(&fake.heard(music_name), f64::NEG_INFINITY);
     let music_until = music.last().map_or(0.0, |(_, at)| *at);
     let heard: Vec<_> = ltc.iter().filter(|(_, at)| *at <= music_until).collect();
     assert!(heard.len() >= 25, "{what}: {} frames heard", heard.len());
@@ -468,9 +471,22 @@ fn assert_frames_later(
                 .any(|(other, heard)| other == key && (heard + later_ns - at).abs() <= MATCH_NS)
         })
         .collect();
+    // Off by a latency step or by a few ms: a fake stamping across the step, or the engine.
+    let offs: Vec<_> = strays
+        .iter()
+        .map(|(key, at)| {
+            let off: Vec<_> = all_music
+                .iter()
+                .filter(|(other, _)| other == key)
+                .map(|(_, heard)| ((heard + later_ns - at) / 1e3).round() / 1e3)
+                .collect();
+            (*key, ((at - from_ns) / 1e3).round() / 1e3, off)
+        })
+        .collect();
     assert!(
         strays.is_empty(),
-        "{what}: frames not with the music {strays:?}"
+        "{what}: frames not with the music {strays:?}; (frame, ms after from, music's same frame \
+         later than expected by ms) {offs:?}"
     );
 }
 
@@ -1202,7 +1218,8 @@ fn a_slot_short_of_room_while_playing_is_behind_until_the_stop() {
         sleep(Duration::from_millis(1500));
         assert!(behind(&engine, 0), "behind until the stop");
         assert!(positions(fake, "ltc a").is_empty(), "music while behind");
-        assert_same_frames(fake, "music", "ltc a", from, "behind");
+        let what = "behind, \"ltc a\" from 85 to 25 ms of latency at from";
+        assert_same_frames(fake, "music", "ltc a", from, what);
         set_latency(fake, "ltc a", 85);
         sleep(Duration::from_millis(500));
         pause_quietly(&engine, 3);
