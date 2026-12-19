@@ -2625,4 +2625,36 @@ mod tests {
         assert_eq!(heard[ramp], at(ramp) / ramp as f32);
         assert_eq!(heard[2 * ramp - 1], at(2 * ramp - 1));
     }
+
+    /// A line running on, landed at A + 100 and heard 200 samples (4 ms) earlier than meant,
+    /// as the silent clock's tick may make it: from `came`.
+    fn landed_just_past_a(came: i64) -> i64 {
+        let track = played(Kind::Memory, "t", 1.0, 30_000, 0);
+        let mut core = core();
+        load(&mut core, &track);
+        core.apply(Command::Loop {
+            loads: 1,
+            span: Some((10_000, 20_000)),
+        });
+        core.apply(Command::Play { seq: 2 });
+        let meant = 1_000_000_000;
+        core.apply(Command::SeekHeard {
+            seq: 3,
+            position: 10_100,
+            heard_at: meant,
+            came,
+        });
+        core.land_seek(meant - 200 * 1_000_000_000 / u64::from(SR));
+        core.snapshot().position
+    }
+
+    #[test]
+    fn a_line_that_came_into_the_loop_from_before_a_lands_back_short_of_a() {
+        assert_eq!(landed_just_past_a(9_000), 9_900);
+    }
+
+    #[test]
+    fn a_line_that_came_round_the_loop_lands_back_near_b() {
+        assert_eq!(landed_just_past_a(12_000), 19_900);
+    }
 }
