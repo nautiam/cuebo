@@ -6669,8 +6669,8 @@ impl Control {
         if back <= 0 || round {
             state.position_samples = position;
         }
-        // Told on the line ahead of what the new core has rendered: H, held to that, stands here
-        // until it catches up. Across a wrap the floor goes round with it.
+        // Told on the line ahead of what the new core has rendered: the heard position, held to
+        // that, stands here until it catches up. Across a wrap the floor goes round with it.
         if let Some((track, floor)) = &mut self.attach_floor {
             if *track == state.track_id {
                 *floor = state.position_samples;
