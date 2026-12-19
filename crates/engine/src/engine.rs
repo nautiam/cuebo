@@ -3005,6 +3005,9 @@ impl Control {
                 self.reopen_chosen();
                 if self.loading.is_some() {
                     self.waiting_play = Some(seq);
+                } else if self.run_on_due.is_some() {
+                    // Playing already: the run on it waits for starts "b" on the line.
+                    self.sent_seq = seq;
                 } else {
                     self.sent_seq = seq;
                     let follows = self.open_unheard();
@@ -4189,7 +4192,7 @@ impl Control {
             at: heard_at,
             position,
             moving: true,
-            lead: heard_at - now,
+            lead,
             ran: ran.then_some((heard_at, position)),
             first: heard_at,
             came,
@@ -4662,8 +4665,7 @@ impl Control {
                 .unwrap_or_else(|| self.smoother.position_at(nanos));
         } else if snapshot.status == Status::Playing && past_end {
             // Switched inside the last block: its anchor comes with the next, which a lost
-            // device never renders. The snapshot is where that block ends.
-            // Short of `until`, the lost device had not been heard to there: back by as much.
+            // device never renders. The snapshot is where that block ends, heard at `until`.
             let until = self.link.shared.map.heard_rendered_until();
             if until != u64::MAX {
                 position += ((nanos as f64 - until as f64) / rate) as i64;
@@ -6334,11 +6336,16 @@ impl Control {
                 | Command::SeekHeard { .. }
                 | Command::Halt
         );
+        let seeks = matches!(command, Command::Seek { .. } | Command::SeekHeard { .. });
         self.backlog.push_back(command);
         if transport {
             self.transport_sent = self.commands_sent + self.backlog.len() as u64;
         }
         self.flush();
+        // Sought while it waits, it runs on from there now, as a running transport would.
+        if seeks && self.run_on_due.is_some() {
+            self.run_on_now();
+        }
     }
 
     fn flush(&mut self) {
@@ -6467,12 +6474,16 @@ impl Control {
 
     fn run_on_when_due(&mut self) {
         if self.run_on_due.is_some_and(|due| Instant::now() >= due) {
-            self.run_on_due = None;
-            let seq = self.sent_seq;
-            self.send(Command::RunOn { seq });
-            self.settled_at = self.commands_sent + self.backlog.len() as u64;
-            self.run_until = Some(self.settled_at);
+            self.run_on_now();
         }
+    }
+
+    fn run_on_now(&mut self) {
+        self.run_on_due = None;
+        let seq = self.sent_seq;
+        self.send(Command::RunOn { seq });
+        self.settled_at = self.commands_sent + self.backlog.len() as u64;
+        self.run_until = Some(self.settled_at);
     }
 
     fn stop_chasing(&mut self) {

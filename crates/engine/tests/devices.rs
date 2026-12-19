@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{sleep, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cuebo_engine::chase::{ChaseConfig, InputProblem, SampleKind, TimecodeSample, TimecodeSource};
 use cuebo_engine::outputs::{DeviceRef, Devices, Health, Opened, Renderer};
@@ -1733,6 +1733,8 @@ fn a_device_heard_late_lost_on_the_block_the_next_track_began_in_plays_it_on() {
     on_time(|fake| lost_on_the_block_b_began_in_heard_late(fake, Duration::ZERO));
 }
 
+/// The run on's lead outlasts the latency, as before #48a: no new branch is taken, so no mutant
+/// of them turns it red; it keeps the old way as it was.
 #[test]
 fn a_device_heard_late_behind_a_longer_delay_lost_on_the_block_b_began_in_plays_it_on() {
     on_time(|fake| lost_on_the_block_b_began_in_heard_late(fake, Duration::from_millis(300)));
@@ -1749,6 +1751,49 @@ fn a_pause_while_a_run_on_waits_for_the_next_track_keeps_it_paused() {
             nap(Duration::from_millis(400));
         });
         assert_eq!(run.after.status, Status::Paused, "{:?}", run.after);
+    });
+}
+
+/// Played again while the run on waits for "b" to be heard: "b" still starts on the line.
+#[test]
+fn a_play_while_a_run_on_waits_for_the_next_track_keeps_it_on_the_line() {
+    on_time(|fake| {
+        fake.latency_ns.store(200_000_000, Ordering::SeqCst);
+        let a = 96_100;
+        let run = stalled_once_heard(fake, a, Duration::ZERO, b_sounds, |engine, fake| {
+            lose(engine, fake);
+            engine.play(3);
+            nap(Duration::from_millis(400));
+        });
+        assert_eq!(run.after.status, Status::Playing, "{:?}", run.after);
+        let off = line_of_after(&run.after, a) - run.before;
+        assert!(off.abs() < 600.0, "{off:.0} samples off");
+    });
+}
+
+/// Sought while the run on waits for "b" to be heard: it runs on from there at once.
+#[test]
+fn a_seek_while_a_run_on_waits_for_the_next_track_plays_on_from_there_at_once() {
+    on_time(|fake| {
+        fake.latency_ns.store(200_000_000, Ordering::SeqCst);
+        let to = 48_000;
+        let mut sought_ms = 0.0;
+        let run = stalled_once_heard(fake, 96_100, Duration::ZERO, b_sounds, |engine, fake| {
+            lose(engine, fake);
+            sought_ms = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs_f64()
+                * 1e3;
+            engine.seek(3, to);
+            nap(Duration::from_millis(400));
+        });
+        assert_eq!(run.after.track_id.as_deref(), Some("b"), "{:?}", run.after);
+        // First heard a silent clock's lead after it was sent.
+        let heard_ms = run.after.heard_at_unix_ms.expect("heard");
+        let due = to as f64 + 48.0 * (heard_ms - sought_ms - 55.0);
+        let off = run.after.position_samples as f64 - due;
+        assert!(off.abs() < 1_000.0, "{off:.0} samples off");
     });
 }
 
