@@ -3939,6 +3939,30 @@ mod tests {
         }
     }
 
+    /// An id the page chose itself is in its copy: sent without, under the same plain label, the
+    /// page picked a device listed without one.
+    #[test]
+    fn a_plain_label_sent_without_the_id_the_page_chose_drops_it() {
+        let mut settings = on_device("USB", Some("fake:idA"));
+        settings.audio_output.ltc_slots[0] = settings::LtcSlotSetting {
+            device_id: Some("fake:idB".into()),
+            ..ltc_slot("Desk", 0)
+        };
+        let (host, fake, _handed) = learning(&settings);
+        let mut page = settings.clone();
+        page.audio_output.device_id = None;
+        page.audio_output.ltc_slots[0].device_id = None;
+        let start = fake.calls().len();
+        let saved = host.apply_saved(&page);
+        assert_eq!(saved.audio_output.device_id, None);
+        assert_eq!(saved.audio_output.ltc_slots[0].device_id, None);
+        assert_eq!(engine_calls(&fake, start), ["set_device", "set_ltc_slots"]);
+        assert_eq!(
+            lock(&fake.devices).last().unwrap().clone(),
+            Some((None, "USB".to_string()))
+        );
+    }
+
     #[test]
     fn a_save_under_another_device_drops_the_id() {
         let mut settings = on_device("USB (id1)", Some("fake:id1"));
