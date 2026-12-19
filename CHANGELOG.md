@@ -7,6 +7,13 @@ builds of `main` come from CI.
 
 ## [Unreleased]
 
+### Fixed
+
+- With two identical USB interfaces, when slot 1 lost its interface and the music went on on
+  the other one, a slot 2 or 3 set to slot 1's interface sent no LTC on it, even once it was
+  plugged back in. The slot now waits for its interface and sends its LTC there when it is
+  back. Until then it says *Same device as slot 1: set LTC on its channels*.
+
 ## [0.1.0] - 2026-12-19
 
 The first release of Cuebo. It is early and not yet ready for a show: read *Not yet tried*
