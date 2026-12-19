@@ -198,6 +198,8 @@ export interface LtcSlotSetting {
   enabled: boolean;
   /** null: none chosen yet. */
   device: string | null;
+  /** The backend's id of the device chosen; absent for one saved by label. */
+  deviceId?: string;
   /** Shifts what the slot plays to make up for a latency the system reports wrongly. */
   delayMs: number;
   music: boolean;
@@ -408,6 +410,8 @@ export interface Settings {
   audioOutput: {
     /** null is the operating system's default output. */
     device: string | null;
+    /** The backend's id of the device chosen; absent for one saved by label. */
+    deviceId?: string;
     /** By device name; a device not listed gets the default routing. */
     routes: Record<string, ChannelSource[]>;
     volumeDb: number;
