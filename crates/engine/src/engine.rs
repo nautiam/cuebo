@@ -4488,14 +4488,8 @@ impl Control {
         self.device_taken = Some(Instant::now());
         self.device_problem = None;
         self.chosen_ran = true;
-        // WASAPI's default reroutes its stream to another device: the id would not stay.
-        let id = device
-            .info
-            .id
-            .clone()
-            .filter(|id| !(matches!(self.chosen, Some(None)) && id.starts_with("wasapi:")));
         self.ran_on = Some(DeviceRef {
-            id,
+            id: ran_on_id(&self.chosen, device.info.id.clone()),
             ..DeviceRef::of(&device.info)
         });
         self.music_slot.state = MusicSlotState::Running;
@@ -7049,6 +7043,11 @@ fn unix_ms_at(nanos: f64, since_epoch: Duration, now: SystemTime) -> Option<f64>
     Some(now_ms - since_epoch.as_secs_f64() * 1000.0 + nanos / 1e6)
 }
 
+/// WASAPI's default reroutes its stream to another device: the id would not stay.
+fn ran_on_id(chosen: &Option<Option<DeviceRef>>, id: Option<String>) -> Option<String> {
+    id.filter(|id| !(matches!(chosen, Some(None)) && id.starts_with("wasapi:")))
+}
+
 #[cfg(test)]
 mod slow_reads_tests;
 
@@ -7063,6 +7062,16 @@ mod tests {
     use super::*;
     use crate::slot_follow::{follow, FollowConfig, FollowMode};
     use std::io::Write;
+
+    #[test]
+    fn the_default_device_keeps_its_id_unless_wasapi_reroutes_it() {
+        let wasapi = || Some("wasapi:{0.0.0.1}".to_string());
+        let alsa = || Some("alsa:hw:CARD=USB,DEV=0".to_string());
+        assert_eq!(ran_on_id(&Some(None), wasapi()), None);
+        assert_eq!(ran_on_id(&Some(None), alsa()), alsa());
+        let chosen = Some(Some(DeviceRef::from("Speakers")));
+        assert_eq!(ran_on_id(&chosen, wasapi()), wasapi());
+    }
 
     #[test]
     fn a_held_chase_waits_for_the_delay_only_when_music_is_heard() {
