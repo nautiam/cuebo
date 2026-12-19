@@ -2096,31 +2096,32 @@ fn a_delay_set_while_playing_waits_through_a_loss_and_a_return() {
 
 #[test]
 fn a_stream_invalidated_on_slot_1_gives_the_music_slots_a_new_follower() {
-    let fake = Fake::new();
-    set_latency(&fake, "music", 10);
-    set_latency(&fake, "ltc a", 25);
-    let engine = engine_with(&fake, vec![Some(music_slot("ltc a"))]);
-    wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
-    play_and_record(&engine, &fake, 2, &["ltc a"]);
-    wait_until("music on slot 2", || !positions(&fake, "ltc a").is_empty());
-    let old = fake.plugs["music"].health.lock().unwrap().clone().unwrap();
-    let opens = fake.opens_of("music");
-    old.invalidate("the sample rate changed".into());
-    wait_until("slot 1 again", || fake.opens_of("music") > opens);
-    wait_until("on it", || engine.status().device.is_some());
-    assert_eq!(engine.state().status, Status::Playing);
-    let back = Instant::now();
-    record(&fake, &["music", "ltc a"]);
-    wait_until("music on slot 2 again", || {
-        !positions(&fake, "ltc a").is_empty()
+    on_time(|fake| {
+        set_latency(fake, "music", 10);
+        set_latency(fake, "ltc a", 25);
+        let engine = engine_with(fake, vec![Some(music_slot("ltc a"))]);
+        wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+        play_and_record(&engine, fake, 2, &["ltc a"]);
+        wait_until("music on slot 2", || !positions(fake, "ltc a").is_empty());
+        let old = fake.plugs["music"].health.lock().unwrap().clone().unwrap();
+        let opens = fake.opens_of("music");
+        old.invalidate("the sample rate changed".into());
+        wait_until("slot 1 again", || fake.opens_of("music") > opens);
+        wait_until("on it", || engine.status().device.is_some());
+        assert_eq!(engine.state().status, Status::Playing);
+        let back = Instant::now();
+        record(fake, &["music", "ltc a"]);
+        wait_until("music on slot 2 again", || {
+            !positions(fake, "ltc a").is_empty()
+        });
+        assert!(
+            back.elapsed() < Duration::from_secs(2),
+            "joined after {:?}",
+            back.elapsed()
+        );
+        assert_taps(&engine, 1, "one tap");
+        assert_locked(fake, "music", "ltc a");
     });
-    assert!(
-        back.elapsed() < Duration::from_secs(2),
-        "joined after {:?}",
-        back.elapsed()
-    );
-    assert_taps(&engine, 1, "one tap");
-    assert_locked(&fake, "music", "ltc a");
 }
 
 type Sent = Arc<Mutex<Vec<(Instant, [u8; 19])>>>;
