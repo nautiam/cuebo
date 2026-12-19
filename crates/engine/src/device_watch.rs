@@ -298,7 +298,8 @@ pub(crate) fn parts(label: &str) -> (&str, Option<&str>) {
 
 /// Each name in `wanted` found among `listed`, with the name it is listed under now.
 ///
-/// The same name first, then the same id under the same base name. Failing both, the one
+/// The same stored id first, then the same name, then the same id under the same base name;
+/// a device under another stored id is never taken for the name. Failing all, the one
 /// device of that base name whose id no other name holds: a second one leaves it unfound, and
 /// so does a device in use that cannot be told from it. A device goes to one name only.
 pub(crate) fn matches(
@@ -318,14 +319,25 @@ pub(crate) fn matches(
         .chain(in_use)
         .filter_map(|device| parts(&device.label).1)
         .collect();
-    let same_or_id = |device: &DeviceRef, i: usize| {
+    let stored: Vec<Option<&str>> = listed.iter().map(|(_, _, id)| id.as_deref()).collect();
+    let by_id =
+        |device: &DeviceRef, i: usize| device.id.is_some() && stored[i] == device.id.as_deref();
+    // Listed under another stored id, it is another device whatever its label says.
+    let other_id = |device: &DeviceRef, i: usize| {
+        device.id.is_some() && stored[i].is_some() && stored[i] != device.id.as_deref()
+    };
+    let same_label =
+        |device: &DeviceRef, i: usize| labels[i] == device.label && !other_id(device, i);
+    let same_raw_id = |device: &DeviceRef, i: usize| {
         let (_, id) = parts(&device.label);
-        labels[i] == device.label || (id.is_some() && bases[i] == device.base && ids[i] == id)
+        id.is_some() && bases[i] == device.base && ids[i] == id && !other_id(device, i)
     };
     let mut taken = vec![false; listed.len()];
     let mut unplaced = HashSet::new();
     for name in in_use {
-        match (0..listed.len()).find(|&i| same_or_id(name, i)) {
+        let find =
+            |fits: &dyn Fn(&DeviceRef, usize) -> bool| (0..listed.len()).find(|&i| fits(name, i));
+        match find(&by_id).or_else(|| find(&|d, i| same_label(d, i) || same_raw_id(d, i))) {
             Some(at) => taken[at] = true,
             None => {
                 unplaced.insert(name.base.as_str());
@@ -350,14 +362,9 @@ pub(crate) fn matches(
             }
         }
     };
-    pass(&|device, i| labels[i] == device.label, false);
-    pass(
-        &|device, i| {
-            let (_, id) = parts(&device.label);
-            id.is_some() && bases[i] == device.base && ids[i] == id
-        },
-        false,
-    );
+    pass(&by_id, false);
+    pass(&same_label, false);
+    pass(&same_raw_id, false);
     pass(
         &|device, i| {
             let (_, own) = parts(&device.label);
