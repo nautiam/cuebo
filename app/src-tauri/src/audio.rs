@@ -4159,8 +4159,18 @@ mod tests {
         sent.sort();
         assert_eq!(read, sent);
 
+        // A field left out when false is sent here, so every name is compared.
+        let sent = music_slot_payload(&MusicSlotStatus {
+            stand_in: true,
+            ..music_slot(MusicSlotState::Running, None)
+        });
+        assert_eq!(page_fields(port, "MusicSlotStatus"), sent_fields(sent));
+    }
+
+    /// The names of the fields of a type in port.ts.
+    fn page_fields<'a>(port: &'a str, name: &str) -> Vec<&'a str> {
         let body = port
-            .split("export interface MusicSlotStatus {")
+            .split(&format!("export interface {name} {{"))
             .nth(1)
             .unwrap();
         let mut fields: Vec<&str> = body[..body.find('}').unwrap()]
@@ -4169,21 +4179,44 @@ mod tests {
             .filter(|name| !name.starts_with('/') && !name.starts_with('*'))
             .map(|name| name.trim_end_matches('?'))
             .collect();
-        // A field left out when false is sent here, so every name is compared.
-        let value = serde_json::to_value(music_slot_payload(&MusicSlotStatus {
-            stand_in: true,
-            ..music_slot(MusicSlotState::Running, None)
-        }))
-        .unwrap();
-        let mut keys: Vec<&str> = value
-            .as_object()
-            .unwrap()
-            .keys()
-            .map(String::as_str)
-            .collect();
         fields.sort();
+        fields
+    }
+
+    fn sent_fields(payload: impl Serialize) -> Vec<String> {
+        let value = serde_json::to_value(payload).unwrap();
+        let mut keys: Vec<String> = value.as_object().unwrap().keys().cloned().collect();
         keys.sort();
-        assert_eq!(fields, keys);
+        keys
+    }
+
+    /// Every field the shell may send, ids and stand-ins too, under the name the page reads.
+    #[test]
+    fn the_devices_and_ltc_slots_are_sent_as_the_page_reads_them() {
+        let port = include_str!("../../src/backend/port.ts");
+        let open = OpenDevice {
+            id: Some("fake:id1".into()),
+            name: "USB".into(),
+            channels: 2,
+            sample_rate: 48_000,
+        };
+        assert_eq!(
+            page_fields(port, "OpenDevice"),
+            sent_fields(device_payload(&open))
+        );
+        let listed = audio_device_payload(DeviceInfo {
+            id: Some("fake:id1".into()),
+            name: "USB".into(),
+            channels: 2,
+            is_default: false,
+        });
+        assert_eq!(page_fields(port, "AudioDevice"), sent_fields(listed));
+        let slot = ltc_slot_payload(&LtcSlotStatus {
+            device: Some(open),
+            stand_in: true,
+            ..LtcSlotStatus::default()
+        });
+        assert_eq!(page_fields(port, "LtcSlotStatus"), sent_fields(slot));
     }
 
     fn with_slots(
