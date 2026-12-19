@@ -258,13 +258,20 @@ class EngineBackend extends MemoryBackend {
   /** Sends the file's levels on a save, as the shell does. */
   shell = false;
   saves = 0;
+  /** What the app hears the engine say, for a test that goes through the status store. */
+  told: ((status: EngineStatus) => void) | null = null;
   override readonly audio: AudioPort = {
     devices: async () => [],
     midiPorts: async () => [],
     networkInterfaces: async () => [],
     // Never answers: the tests set the engine status themselves.
     status: () => new Promise<EngineStatus>(() => {}),
-    onStatus: () => () => {},
+    onStatus: (handler) => {
+      this.told = handler;
+      return () => {
+        this.told = null;
+      };
+    },
     onTransport: () => () => {},
     load: () => {},
     play: () => {},
@@ -662,6 +669,22 @@ test("System default lost with LTC on the device it had opened: the bar says tha
     "Speakers",
   );
   expect(told).toEqual([GONE_LTC_STOPPED, GONE_LTC_PLAYING]);
+});
+
+test("System default lost, then a device and System default chosen before any opens: still that LTC", async () => {
+  const { backend, transport } = await withEngine(ENGINE_OK);
+  await act(() => updateSection("audioOutput", { routes: { Speakers: ["left", "ltc"] } }));
+  const tell = (status: EngineStatus) => act(() => backend.told?.(status));
+  const waiting = (wanted: string | null): EngineStatus => ({
+    ...lostSlot1(),
+    musicSlot: { state: wanted ? "notConnected" : "noDevice", wanted, lastChannels: 2 },
+  });
+  tell({ ...ENGINE_OK, musicSlot: { state: "running", wanted: null, lastChannels: 2 } });
+  tell(waiting(null));
+  tell(waiting("Focusrite 2i2"));
+  tell(waiting(null));
+  act(() => transport.play());
+  expect(bar().getByTestId("transport-notice").textContent).toBe(GONE_LTC_PLAYING);
 });
 
 test("slot 1 lost while playing on a listed device or on System default: timecode runs on", async () => {

@@ -58,3 +58,12 @@ test("the engine's first answer tells the device open too", async () => {
   await Promise.resolve();
   expect(lastOpen()).toBe("Speakers");
 });
+
+test("a device chosen by name that never opened keeps the one System default last opened", () => {
+  const { tell } = engine();
+  tell(OPEN);
+  tell(GONE);
+  tell({ ...GONE, musicSlot: { state: "notConnected", wanted: "Old DAC", lastChannels: 2 } });
+  tell(GONE);
+  expect(lastOpen()).toBe("Speakers");
+});
