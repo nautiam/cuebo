@@ -67,8 +67,10 @@ impl Devices for Racing {
                     sleep(Duration::from_millis(2));
                     continue;
                 }
-                renderer.render(&mut out, epoch.elapsed().as_nanos() as u64);
+                // As cpal's callback does: counted when it starts, before the render.
                 beat.callback();
+                sleep(Duration::from_millis(1));
+                renderer.render(&mut out, epoch.elapsed().as_nanos() as u64);
                 sleep(Duration::from_millis(2));
             }
         });
@@ -282,6 +284,29 @@ fn a_play_that_waited_for_its_music_while_the_device_hangs_is_told_as_the_core_t
     wait_until("the play", || {
         let state = engine.state();
         state.seq == 5 && state.status == Status::Playing
+    });
+    assert_never_back(&told.lock().unwrap());
+}
+
+/// A device that hangs past the silence that says it is lost is opened again: what was told on
+/// the line does not hold the states the new core tells.
+#[test]
+fn the_line_told_holds_no_state_after_a_device_lost_to_its_silence() {
+    let racing = Arc::new(Racing::default());
+    let (engine, told) = started(racing.clone());
+    engine.play(2);
+    wait_until("the play", || engine.state().status == Status::Playing);
+    racing.stalled.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(150));
+    engine.pause(3);
+    sleep(Duration::from_millis(20));
+    assert_eq!(engine.state().seq, 3, "{:?}", told.lock().unwrap());
+    sleep(Duration::from_millis(2_500));
+    racing.stalled.store(false, Ordering::SeqCst);
+    engine.seek(4, 48_000);
+    wait_until("the seek", || {
+        let state = engine.state();
+        state.seq == 4 && state.position_samples == 48_000
     });
     assert_never_back(&told.lock().unwrap());
 }
