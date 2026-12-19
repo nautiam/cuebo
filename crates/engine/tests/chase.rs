@@ -2025,6 +2025,28 @@ fn a_chase_held_at_the_end_plays_again_on_the_timecode_once_it_comes_back_into_t
     });
 }
 
+/// A chase play on a device that stands, heard sooner than the lead it says: it lands back on
+/// the timecode, not ahead of it where it was sent.
+#[test]
+fn a_chase_play_on_a_device_that_stands_lands_on_the_timecode() {
+    on_time(|| {
+        let (engine, events, late) = start_late_saying(
+            Duration::from_millis(10),
+            Duration::from_millis(150),
+            silence(),
+        );
+        sleep(Duration::from_millis(300));
+        late.stalled.store(true, Ordering::SeqCst);
+        let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+        let asked = Instant::now();
+        chase(&engine, &sender, ChaseMode::Chase);
+        wait_until("playing", 5.0, || engine.state().status == Status::Playing);
+        sleep(Duration::from_millis(30));
+        late.stalled.store(false, Ordering::SeqCst);
+        plays_once_on_the_timecode(&engine, &events, &sender, asked);
+    });
+}
+
 /// Every locate on a device that renders in bursts: each command lands in the first block of
 /// the next burst, heard up to a burst earlier than the chase sent it for.
 #[test]
