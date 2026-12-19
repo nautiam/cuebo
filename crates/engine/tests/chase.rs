@@ -579,6 +579,31 @@ fn a_quick_device_opened_for_the_first_chase_play_plays_once_on_the_timecode() {
     });
 }
 
+/// The device opened for the first chase play stands right after its first callback, as a
+/// thread put off on a busy machine: the line told meanwhile stands until it is heard, and is
+/// heard from then on, not told standing with the time it is told at.
+#[test]
+fn a_device_opened_for_the_first_chase_play_that_stands_after_its_first_callback_is_told_on_one_line(
+) {
+    on_time(|| {
+        let latency = Duration::from_millis(120);
+        let (engine, events, sender, asked, late) = chase_opening_the_device(latency, latency);
+        let called = || {
+            late.streams
+                .lock()
+                .unwrap()
+                .last()
+                .is_some_and(|stream| !stream.lock().unwrap().is_empty())
+        };
+        wait_until("the first callback", 3.0, called);
+        // One wake 150 ms on, rendering all that is due then.
+        late.bursts.store(150, Ordering::SeqCst);
+        sleep(Duration::from_millis(75));
+        late.bursts.store(0, Ordering::SeqCst);
+        plays_once_on_the_timecode(&engine, &events, &sender, asked);
+    });
+}
+
 #[test]
 fn a_device_opened_for_the_first_chase_play_that_calls_back_late_plays_once_on_the_timecode() {
     on_time(|| {
