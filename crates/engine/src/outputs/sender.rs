@@ -734,11 +734,11 @@ mod tests {
 
     #[test]
     fn a_clock_run_on_into_is_sent_on_while_it_is_not_heard() {
-        // A frame is 40 ms at 25 fps: a sleep 60 ms late makes a gap past 100 ms.
+        // A frame is 33 ms at 30 fps: a sleep 67 ms late makes a gap past 100 ms.
         sent_on_unless_late(
             || longest_gap_across_a_loss(true),
             Duration::from_millis(100),
-            Duration::from_millis(60),
+            Duration::from_millis(67),
         );
     }
 
@@ -828,11 +828,11 @@ mod tests {
 
     #[test]
     fn a_clock_that_renders_no_more_is_sent_on() {
-        // A frame is 40 ms at 25 fps: a sleep 20 ms late makes a gap past 60 ms.
+        // A frame is 33 ms at 30 fps: a sleep 27 ms late makes a gap past 60 ms.
         sent_on_unless_late(
             || longest_gap_once_rendering_stops(true),
             Duration::from_millis(60),
-            Duration::from_millis(20),
+            Duration::from_millis(27),
         );
     }
 
