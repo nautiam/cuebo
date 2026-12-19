@@ -1929,16 +1929,18 @@ fn paused_while_it_stands(fake: &Arc<Fake>, engine: &Engine) {
             "went back: {at} after {last}"
         );
         last = at;
+        let state = engine.state();
+        // Read after the state: the loss is published before what it tells, so a device still
+        // there means the state was told while it stood.
+        if lost.is_none() && device(engine).is_none() {
+            lost = Some(Instant::now());
+        }
         if lost.is_none() && began.elapsed() > Duration::from_millis(150) {
-            let state = engine.state();
             assert_eq!(
                 (state.status, state.seq),
                 (Status::Paused, seq),
                 "told while it stands"
             );
-        }
-        if lost.is_none() && device(engine).is_none() {
-            lost = Some(Instant::now());
         }
         sleep(Duration::from_millis(5));
     }
@@ -2137,4 +2139,215 @@ fn a_pause_sent_to_a_device_that_stands_past_a_loop_behind_stops_there() {
     let fake = Fake::new(&[("A", None, true)]);
     let (engine, _) = past_a_loop_behind(&fake);
     paused_while_it_stands(&fake, &engine);
+}
+
+// Lost just before the line comes into the loop from before A: until the silent clock is
+// heard, the position told runs on up to A, not round the loop near B.
+#[test]
+fn a_loss_just_before_the_loop_tells_the_line_before_a() {
+    on_time(chasing_fake, |fake| {
+        let engine = start(fake);
+        engine.set_output_delay(Duration::from_millis(400));
+        engine.set_device(Some("A"));
+        engine.load(1, Some(spec()));
+        wait_until("the delay", || engine.status().output_delay_ms == 400);
+        let (a, b) = (i64::from(RATE) * 10, i64::from(RATE) * 20);
+        engine.set_loop(Some(LoopRange {
+            track_id: "a".into(),
+            start_sample: a as u64,
+            end_sample: b as u64,
+        }));
+        engine.seek(2, a - i64::from(RATE));
+        engine.play(3);
+        wait_until("play", || engine.state().status == Status::Playing);
+        // The silent clock is heard a lead of 455 ms after the loss: its line is past A.
+        wait_until("near A", || {
+            engine.state().position_samples >= a - i64::from(RATE) * 3 / 10
+        });
+        fake.unplug("A", None);
+        let until = Instant::now() + Duration::from_millis(800);
+        let mut told = Vec::new();
+        while Instant::now() < until {
+            told.push(engine.state().position_samples);
+            sleep(Duration::from_millis(2));
+        }
+        let near_b = told.iter().find(|&&at| at > a + (b - a) / 2);
+        assert!(
+            near_b.is_none(),
+            "told round the loop near B, {:?} ms from A",
+            near_b.map(|&at| (at - a) * 1000 / i64::from(RATE))
+        );
+    });
+}
+
+/// Back on "A", which plays one block heard 300 ms on and stands, with a loop set 600 ms ahead of
+/// the position told: the line it runs into is past A, the one it came on before it.
+fn a_return_not_heard_yet_into_a_loop(fake: &Arc<Fake>) -> (Engine, i64, i64) {
+    fake.plug("A", None)
+        .latency_ns
+        .store(300_000_000, Ordering::SeqCst);
+    let engine = start(fake);
+    engine.set_output_delay(Duration::from_millis(400));
+    engine.set_device(Some("A"));
+    engine.load(1, Some(spec()));
+    wait_until("the delay", || engine.status().output_delay_ms == 400);
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    sleep(Duration::from_millis(500));
+    fake.plug_in("A", None);
+    wait_until("A", || device(&engine).as_deref() == Some("A"));
+    let a = engine.state().position_samples + i64::from(RATE) * 6 / 10;
+    let b = a + i64::from(RATE) * 10;
+    engine.set_loop(Some(LoopRange {
+        track_id: "a".into(),
+        start_sample: a as u64,
+        end_sample: b as u64,
+    }));
+    (engine, a, b)
+}
+
+/// Every position told for `long` from now, about every 2 ms, with when it was read.
+fn told_for(engine: &Engine, long: Duration) -> Vec<(Instant, i64)> {
+    let until = Instant::now() + long;
+    let mut told = Vec::new();
+    while Instant::now() < until {
+        told.push((Instant::now(), engine.state().position_samples));
+        sleep(Duration::from_millis(2));
+    }
+    told
+}
+
+fn round_to_b(told: &[(Instant, i64)], a: i64, b: i64, from: Instant) -> Option<i64> {
+    told.iter()
+        .find(|&&(read, at)| read >= from && at > a + (b - a) / 2)
+        .map(|&(_, at)| (at - a) * 1000 / i64::from(RATE))
+}
+
+#[test]
+fn a_loop_set_while_a_return_is_not_heard_yet_tells_the_line_before_a() {
+    on_time(
+        || standing(&[("A", None, false)]),
+        |fake| {
+            let (engine, a, b) = a_return_not_heard_yet_into_a_loop(fake);
+            let told = told_for(&engine, Duration::from_millis(300));
+            let near_b = round_to_b(&told, a, b, told[0].0);
+            assert!(
+                near_b.is_none(),
+                "told round the loop near B, {near_b:?} ms from A"
+            );
+        },
+    );
+}
+
+#[test]
+fn a_loss_while_a_return_is_not_heard_yet_starts_the_silent_clock_before_a() {
+    on_time(
+        || standing(&[("A", None, false)]),
+        |fake| {
+            let (engine, a, b) = a_return_not_heard_yet_into_a_loop(fake);
+            fake.unplug("A", None);
+            let lost = Instant::now();
+            let told = told_for(&engine, Duration::from_millis(800));
+            // From when the silent clock is heard, what is told is where it was started.
+            let heard = lost + Duration::from_millis(400 + 55 + 30);
+            let near_b = round_to_b(&told, a, b, heard);
+            assert!(
+                near_b.is_none(),
+                "started round the loop near B, {near_b:?} ms from A"
+            );
+        },
+    );
+}
+
+#[test]
+fn a_loss_in_the_pre_roll_tells_the_line_in_the_pre_roll() {
+    on_time(chasing_fake, |fake| {
+        let engine = start(fake);
+        engine.set_output_delay(Duration::from_millis(400));
+        engine.set_device(Some("A"));
+        let pre_roll = u64::from(RATE) * 3;
+        engine.load(
+            1,
+            Some(TrackSpec {
+                pre_roll_samples: pre_roll,
+                ..spec()
+            }),
+        );
+        wait_until("the delay", || engine.status().output_delay_ms == 400);
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
+        wait_until("in the pre-roll", || {
+            engine.state().position_samples >= -i64::from(RATE) * 3 / 2
+        });
+        fake.unplug("A", None);
+        // Until the silent clock is heard, 455 ms on, the line runs about 1 s short of 0.
+        let told = told_for(&engine, Duration::from_millis(400));
+        let first = told.first().map(|&(_, at)| at);
+        let at_0 = told.iter().position(|&(_, at)| at >= 0);
+        assert!(
+            at_0.is_none(),
+            "told 0 or more on read {at_0:?} of {}, from {first:?}",
+            told.len()
+        );
+    });
+}
+
+/// Chased on "A" near the end of a track with a next one to play, then "A" opened again with
+/// blocks of 1 s: the end comes on the clock that runs on meanwhile.
+#[test]
+fn a_chase_that_reaches_the_end_while_its_device_comes_back_holds_there() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let plug = fake.plug("A", None);
+    plug.latency_ns.store(100_000_000, Ordering::SeqCst);
+    let engine = start(&fake);
+    engine.set_device(Some("A"));
+    engine.load(1, Some(spec()));
+    let b = TrackSpec {
+        id: "b".into(),
+        media: Some("b.wav".into()),
+        ..spec()
+    };
+    engine.set_next(Some(b), EndAction::PlayNext);
+    let source = Box::new(Timecode25 {
+        origin: Instant::now(),
+        emitted: 0,
+        stopped: Arc::new(AtomicBool::new(false)),
+        skipped: Arc::new(AtomicU64::new(27 * 25 - 25)),
+        stood: None,
+    });
+    engine.set_timecode_in(Some((source, ChaseConfig::default(), ChaseMode::Chase)));
+    wait_until("chased on A", || {
+        engine.state().status == Status::Playing && device(&engine).as_deref() == Some("A")
+    });
+    let end = i64::from(RATE) * 30;
+    wait_until("near the end", || {
+        engine.state().position_samples >= end - i64::from(RATE) / 4
+    });
+    plug.block_ms.store(1000, Ordering::SeqCst);
+    fake.health("A", None)
+        .invalidate("the sample rate changed".into());
+    let mut told: Vec<TransportState> = Vec::new();
+    let from = Instant::now();
+    while from.elapsed() < Duration::from_secs(2) {
+        let state = engine.state();
+        if told.last() != Some(&state) {
+            told.push(state);
+        }
+        sleep(Duration::from_millis(2));
+    }
+    let brief: Vec<_> = told
+        .iter()
+        .map(|state| (state.status, state.track_id.clone(), state.position_samples))
+        .collect();
+    assert!(
+        told.iter()
+            .all(|state| state.track_id.as_deref() == Some("a") && state.status != Status::Stopped),
+        "not held at the end: {brief:?}"
+    );
+    let last = told.last().unwrap();
+    assert_eq!(
+        (last.status, last.position_samples),
+        (Status::Paused, end),
+        "{brief:?}"
+    );
 }
