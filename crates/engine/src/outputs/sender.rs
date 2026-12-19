@@ -680,9 +680,10 @@ mod tests {
     }
 
     /// The longest gap between Art-Net packets across a loss: the old clock renders no more and
-    /// the one run on into is first heard 155 ms on, as the silent clock with 100 ms of delay.
-    /// With it, how late the sender's sleeps woke at worst from the last packet before the loss.
-    fn longest_gap_across_a_loss(runs_on: bool) -> (Duration, Duration) {
+    /// the one run on into, at `rate`, is first heard 155 ms on, as the silent clock with 100 ms
+    /// of delay. With it, how late the sender's sleeps woke at worst from the last packet before
+    /// the loss.
+    fn longest_gap_across_a_loss(runs_on: bool, rate: u32) -> (Duration, Duration) {
         use crate::outputs::artnet::ArtnetSchedule;
         let epoch = Instant::now();
         let nanos = || epoch.elapsed().as_nanos() as u64;
@@ -696,8 +697,8 @@ mod tests {
         let sender =
             TimecodeSender::start_waiting::<ArtnetSchedule>("test", send, epoch, wait).unwrap();
         let began = nanos();
-        let on_line = |at_nanos: u64| Anchor {
-            position: ((at_nanos - began) * 48 / 1_000_000) as i64,
+        let on_line_at = |rate: u32, at_nanos: u64| Anchor {
+            position: ((at_nanos - began) * u64::from(rate) / 1_000_000_000) as i64,
             at_nanos,
             playing: true,
             generation: 1,
@@ -706,20 +707,21 @@ mod tests {
         let old = Arc::new(TimeMap::default());
         sender.feed(feed(&old, 0, None));
         for _ in 0..30 {
-            old.publish(on_line(nanos()));
+            old.publish(on_line_at(SR, nanos()));
             old.rendered_until(nanos() + 20_000_000);
             thread::sleep(Duration::from_millis(10));
         }
         let lost = Instant::now();
         let new = Arc::new(TimeMap::default());
         let heard = nanos() + 155_000_000;
-        new.publish(on_line(heard));
+        new.publish(on_line_at(rate, heard));
         sender.feed(Feed {
             runs_on,
+            engine_rate: rate,
             ..feed(&new, 0, None)
         });
         while lost.elapsed() < Duration::from_millis(400) {
-            new.publish(on_line(nanos().max(heard)));
+            new.publish(on_line_at(rate, nanos().max(heard)));
             thread::sleep(Duration::from_millis(10));
         }
         drop(sender);
@@ -736,7 +738,18 @@ mod tests {
     fn a_clock_run_on_into_is_sent_on_while_it_is_not_heard() {
         // A frame is 33 ms at 30 fps: a sleep 67 ms late makes a gap past 100 ms.
         sent_on_unless_late(
-            || longest_gap_across_a_loss(true),
+            || longest_gap_across_a_loss(true, SR),
+            Duration::from_millis(100),
+            Duration::from_millis(67),
+        );
+    }
+
+    /// The device lost played at another rate than the silent clock run on into: the line
+    /// before cannot go on as the new one, and is sent on only while the new clock waits.
+    #[test]
+    fn a_clock_at_another_rate_run_on_into_is_sent_on_while_it_is_not_heard() {
+        sent_on_unless_late(
+            || longest_gap_across_a_loss(true, 44_100),
             Duration::from_millis(100),
             Duration::from_millis(67),
         );
@@ -745,7 +758,7 @@ mod tests {
     #[test]
     fn another_clock_is_still_waited_for() {
         // A late sleep only makes the gap longer.
-        let (gap, _) = longest_gap_across_a_loss(false);
+        let (gap, _) = longest_gap_across_a_loss(false, SR);
         assert!(gap > Duration::from_millis(120), "{gap:?}");
     }
 
