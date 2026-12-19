@@ -472,7 +472,8 @@ second computer or a phone that can send OSC for the commands.
   the device of slot 2.
   Expected: on slot 1, Cuebo opens the device again at once at the new rate; playback does
   not stop, the playhead does not stand still, and the music and the timecode go on from
-  where they are heard, with no jump ahead (about 50-60 ms before this was fixed). The LTC
+  where they are heard, with no jump ahead (about 50-60 ms before this was fixed); the
+  playhead on screen does not jump ahead either just as the device starts again. The LTC
   of slot 2 loses at most one frame there. On slot 2 the music goes on and the LTC goes on
   after a short gap. Write down what is heard.
 - [ ] **An Aggregate Device that loses a member (macOS).** Unplug one interface of an
