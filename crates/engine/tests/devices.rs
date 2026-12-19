@@ -1480,3 +1480,49 @@ fn a_long_track_at_another_rate(fake: &Arc<Fake>) {
     let device = engine.status().device.map(|device| device.sample_rate);
     assert_eq!(device, Some(RATE), "not on the device");
 }
+
+#[test]
+fn a_device_lost_just_before_the_next_track_plays_it_on_from_where_it_should() {
+    on_time(a_device_lost_just_before_the_next_track);
+}
+
+/// Where the line the playhead runs on meets the Unix epoch, in samples of the track, counting
+/// "b" on from the end of "a".
+fn line_of(state: &TransportState) -> f64 {
+    let into = if state.track_id.as_deref() == Some("b") {
+        96_000
+    } else {
+        0
+    };
+    let heard_ms = state.heard_at_unix_ms.expect("heard");
+    (state.position_samples + into) as f64 - 48.0 * heard_ms
+}
+
+fn a_device_lost_just_before_the_next_track(fake: &Arc<Fake>) {
+    let engine = start(fake, &Arc::default());
+    engine.set_device(Some("fake"));
+    engine.load(1, Some(named("a")));
+    engine.set_next(Some(named("b")), EndAction::PlayNext);
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    nap(Duration::from_millis(1_000));
+    let before = line_of(&engine.state());
+    // Lost a little closer to the end of "a" than a run-on in silence is first heard after.
+    let until = Instant::now() + Duration::from_secs(2);
+    while engine.state().position_samples < 96_000 - 48 * 20 && Instant::now() < until {
+        nap(Duration::from_millis(1));
+    }
+    lose(&engine, fake);
+    nap(Duration::from_millis(300));
+    fake.unplugged.store(false, Ordering::SeqCst);
+    let until = Instant::now() + Duration::from_secs(2);
+    while engine.status().device.is_none() && Instant::now() < until {
+        nap(Duration::from_millis(5));
+    }
+    assert!(engine.status().device.is_some(), "not back");
+    nap(Duration::from_millis(300));
+    let state = engine.state();
+    assert_eq!(state.track_id.as_deref(), Some("b"), "{state:?}");
+    let off = line_of(&state) - before;
+    assert!(off.abs() < 600.0, "{off:.0} samples off");
+}
