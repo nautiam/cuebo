@@ -4089,6 +4089,7 @@ impl Control {
         }
         let view = self.view.as_deref()?;
         let back = line.at.duration_since(at).as_secs_f64() * f64::from(view.rate);
+        // Past the end on purpose: install lands a new core on it in the next track.
         let position = line.position - back as i64;
         let track = |engine| to_track(engine, view.rate, self.engine_rate);
         let span = self
