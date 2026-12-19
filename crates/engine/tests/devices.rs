@@ -53,6 +53,8 @@ struct Fake {
     worst_late_ns: Arc<AtomicU64>,
     /// Stalls after the first block with any sound in it.
     stalls_once_heard: Arc<AtomicBool>,
+    /// Heard this much later than rendered, in ns, and told so, as Bluetooth is.
+    latency_ns: Arc<AtomicU64>,
 }
 
 /// Woken this late, the test's threads were starved along with the engine: a failure then is
@@ -164,6 +166,7 @@ impl Devices for Fake {
         let worst_late = self.worst_late_ns.clone();
         let like_a_device = self.like_a_device.load(Ordering::SeqCst);
         let stalls_once_heard = self.stalls_once_heard.clone();
+        let heard_after = self.latency_ns.load(Ordering::SeqCst);
         let thread = std::thread::spawn(move || {
             let began = Instant::now();
             let mut clock = 0u64;
@@ -179,6 +182,11 @@ impl Devices for Fake {
                         began.duration_since(epoch).as_nanos() as u64
                             + (clock + block) * 1_000_000_000 / u64::from(rate)
                             + latency
+                    } else if heard_after > 0 {
+                        beat.note_latency(heard_after, block as usize);
+                        began.duration_since(epoch).as_nanos() as u64
+                            + clock * 1_000_000_000 / u64::from(rate)
+                            + heard_after
                     } else {
                         began.duration_since(epoch).as_nanos() as u64
                             + clock * 1_000_000_000 / u64::from(rate)
@@ -1692,7 +1700,7 @@ fn a_device_lost_on_the_block_the_next_track_began_in_plays_it_on() {
     on_time(|fake| {
         // Not a whole number of blocks long, so "b" begins inside one, on the anchor of "a".
         let a = 96_100;
-        let run = lost_once_heard(fake, a, |name, media| {
+        let run = lost_once_heard(fake, a, Duration::ZERO, |name, media| {
             if name == "b.wav" {
                 media.left.fill(0.25);
             }
@@ -1703,10 +1711,35 @@ fn a_device_lost_on_the_block_the_next_track_began_in_plays_it_on() {
     });
 }
 
+/// "b" begins in the block the device was lost on; heard 200 ms after it renders, past the
+/// silent clock's lead, so what it rendered of "a" is not heard yet when the run on starts.
+fn lost_on_the_block_b_began_in_heard_late(fake: &Arc<Fake>, delay: Duration) {
+    fake.latency_ns.store(200_000_000, Ordering::SeqCst);
+    let a = 96_100;
+    let run = lost_once_heard(fake, a, delay, |name, media| {
+        if name == "b.wav" {
+            media.left.fill(0.25);
+        }
+    });
+    assert_eq!(run.after.track_id.as_deref(), Some("b"), "{:?}", run.after);
+    let off = line_of_after(&run.after, a) - run.before;
+    assert!(off.abs() < 600.0, "{off:.0} samples off");
+}
+
+#[test]
+fn a_device_heard_late_lost_on_the_block_the_next_track_began_in_plays_it_on() {
+    on_time(|fake| lost_on_the_block_b_began_in_heard_late(fake, Duration::ZERO));
+}
+
+#[test]
+fn a_device_heard_late_behind_a_longer_delay_lost_on_the_block_b_began_in_plays_it_on() {
+    on_time(|fake| lost_on_the_block_b_began_in_heard_late(fake, Duration::from_millis(300)));
+}
+
 #[test]
 fn a_device_lost_once_the_end_is_heard_plays_the_next_track_on() {
     on_time(|fake| {
-        let run = lost_once_heard(fake, 96_000, |name, media| {
+        let run = lost_once_heard(fake, 96_000, Duration::ZERO, |name, media| {
             // A block short of the end of "a": the line runs past it before the device is lost.
             let rate = media.sample_rate as usize;
             if name == "a.wav" {
@@ -1725,6 +1758,7 @@ fn a_device_lost_once_the_end_is_heard_plays_the_next_track_on() {
 fn lost_once_heard(
     fake: &Arc<Fake>,
     a: i64,
+    delay: Duration,
     sound: impl Fn(&str, &mut Media) + Send + Sync + 'static,
 ) -> Run {
     let silent = loader_of(Arc::default(), 3);
@@ -1743,6 +1777,12 @@ fn lost_once_heard(
         ..named("a")
     };
     engine.set_device(Some("fake"));
+    engine.set_output_delay(delay);
+    let until = Instant::now() + Duration::from_secs(2);
+    let ms = delay.as_millis() as u32;
+    while engine.status().output_delay_ms != ms && Instant::now() < until {
+        sleep(Duration::from_millis(5));
+    }
     engine.load(1, Some(a));
     engine.set_next(Some(named("b")), EndAction::PlayNext);
     fake.stalls_once_heard.store(true, Ordering::SeqCst);
