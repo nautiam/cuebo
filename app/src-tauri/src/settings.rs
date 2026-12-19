@@ -1175,6 +1175,13 @@ pub fn save_video_window(dir: &Path, window: &VideoWindow) -> io::Result<()> {
     write_file(dir, serde_json::to_string_pretty(&map)?)
 }
 
+/// Puts the ids learnt for `audio`'s devices into the file, beside devices still saved under
+/// the same labels, and leaves every other part as it is.
+pub fn save_ids(dir: &Path, audio: &AudioOutput) -> io::Result<()> {
+    let _ = (dir, audio);
+    Ok(())
+}
+
 fn write_file(dir: &Path, mut text: String) -> io::Result<()> {
     fs::create_dir_all(dir)?;
     text.push('\n');
@@ -2109,6 +2116,52 @@ mod tests {
             !settings.repaired().audio_output.ltc_slots[1].enabled,
             "by label when one has no id"
         );
+    }
+
+    #[test]
+    fn learnt_ids_go_into_the_file_as_it_is_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = serde_json::json!({
+            "language": "vi",
+            "audioOutput": {
+                "device": "USB (id1)",
+                "volumeDb": -6,
+                "ltcSlots": [
+                    { "enabled": true, "device": "Desk (id2)" },
+                    { "enabled": true, "device": "Moved since" },
+                ],
+            },
+        });
+        fs::write(dir.path().join(FILE), file.to_string()).unwrap();
+        let mut learnt = AudioOutput {
+            device: Some("USB (id1)".into()),
+            device_id: Some("fake:id1".into()),
+            ..AudioOutput::default()
+        };
+        learnt.ltc_slots = vec![
+            with_id(slot(true, Some("Desk (id2)"), 0), "fake:id2"),
+            with_id(slot(true, Some("Spare (id3)"), 0), "fake:id3"),
+        ];
+        save_ids(dir.path(), &learnt).unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_slice(&fs::read(dir.path().join(FILE)).unwrap()).unwrap();
+        let mut expected = file.clone();
+        expected["audioOutput"]["deviceId"] = "fake:id1".into();
+        expected["audioOutput"]["ltcSlots"][0]["deviceId"] = "fake:id2".into();
+        assert_eq!(saved, expected);
+    }
+
+    #[test]
+    fn learnt_ids_leave_a_file_that_is_not_settings_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(FILE), "[1]").unwrap();
+        let learnt = AudioOutput {
+            device: Some("USB (id1)".into()),
+            device_id: Some("fake:id1".into()),
+            ..AudioOutput::default()
+        };
+        assert!(save_ids(dir.path(), &learnt).is_err());
+        assert_eq!(fs::read_to_string(dir.path().join(FILE)).unwrap(), "[1]");
     }
 
     #[test]

@@ -3751,6 +3751,25 @@ mod tests {
         })
     }
 
+    /// A save holds the settings while it waits on the engine's thread, which sends statuses.
+    #[test]
+    fn a_status_does_not_wait_for_the_settings_a_save_holds() {
+        let (host, _fake) = host();
+        host.apply_initial(on_device("USB (id1)", None));
+        let status = running_on(opened("USB (id1)", "fake:id1"), vec![None, None]);
+        let held = lock(&host.applied);
+        let (done, told) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                host.on_event(&status);
+                let _ = done.send(());
+            });
+            let returned = told.recv_timeout(std::time::Duration::from_secs(1));
+            drop(held);
+            assert!(returned.is_ok(), "the status waited for the settings");
+        });
+    }
+
     #[test]
     fn an_id_is_learnt_from_the_device_its_label_names() {
         let mut settings = on_device("USB (id2)", None);
