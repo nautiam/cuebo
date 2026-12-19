@@ -6682,9 +6682,14 @@ impl Control {
         chase.held = Some(position);
         chase.off_since = None;
         self.drop_waiting_play();
+        // As Message::Pause, then Seek: a core that stands applies neither; the line tells both.
+        let follows = self.open_unheard();
+        self.turn_unheard(None, Some(false));
         let seq = self.sent_seq;
         self.send(Command::Pause { seq });
+        self.turn_unheard(Some(position), None);
         self.jump(position, false, None);
+        self.line_took_all(follows);
     }
 
     /// Invalidated again within a second: lost instead, and found by the watch.
