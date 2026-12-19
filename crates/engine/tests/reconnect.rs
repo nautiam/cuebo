@@ -2256,3 +2256,36 @@ fn a_loss_while_a_return_is_not_heard_yet_starts_the_silent_clock_before_a() {
         },
     );
 }
+
+#[test]
+fn a_loss_in_the_pre_roll_tells_the_line_in_the_pre_roll() {
+    on_time(chasing_fake, |fake| {
+        let engine = start(fake);
+        engine.set_output_delay(Duration::from_millis(400));
+        engine.set_device(Some("A"));
+        let pre_roll = u64::from(RATE) * 3;
+        engine.load(
+            1,
+            Some(TrackSpec {
+                pre_roll_samples: pre_roll,
+                ..spec()
+            }),
+        );
+        wait_until("the delay", || engine.status().output_delay_ms == 400);
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
+        wait_until("in the pre-roll", || {
+            engine.state().position_samples >= -i64::from(RATE) * 3 / 2
+        });
+        fake.unplug("A", None);
+        // Until the silent clock is heard, 455 ms on, the line runs about 1 s short of 0.
+        let told = told_for(&engine, Duration::from_millis(400));
+        let first = told.first().map(|&(_, at)| at);
+        let at_0 = told.iter().position(|&(_, at)| at >= 0);
+        assert!(
+            at_0.is_none(),
+            "told 0 or more on read {at_0:?} of {}, from {first:?}",
+            told.len()
+        );
+    });
+}
