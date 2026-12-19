@@ -95,6 +95,11 @@ page.
 
 - The installers are not signed: see the note at the top of the release page.
 - A WAV file larger than 4 GB (RF64) cannot be read yet: use FLAC instead.
+- With two identical USB interfaces, if slot 1 loses its interface while the other one is
+  plugged in, the music plays on the other one. A slot 2 or 3 set to slot 1's interface
+  then says *Same device as slot 1: set LTC on its channels* and sends no LTC on that
+  interface, even once it is plugged back in. Choose slot 1's interface again under
+  **Output device**: the music moves back to it, and the slot's LTC comes back with it.
 - Slot 1's device lost while paused leaves the transport stopped rather than paused, at the
   same place, and it stays stopped when the device is back. Play goes on from there as
   usual, but playback paused by **Pause while labelling** does not start again when you
