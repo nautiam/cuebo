@@ -982,6 +982,7 @@ fn ltc_slots_of(settings: &Settings) -> Vec<Option<LtcSlot>> {
             });
             Some(LtcSlot {
                 device,
+                device_id: None,
                 routes,
                 delay_ms: slot.delay_ms,
                 music: slot.music,
@@ -3436,12 +3437,14 @@ mod tests {
             vec![
                 Some(LtcSlot {
                     device: "Desk".into(),
+                    device_id: None,
                     routes: vec![Mute, Ltc, Mute, Ltc],
                     delay_ms: -20,
                     music: false,
                 }),
                 Some(LtcSlot {
                     device: "Spare".into(),
+                    device_id: None,
                     routes: Vec::new(),
                     delay_ms: 7,
                     music: false,
@@ -3563,6 +3566,7 @@ mod tests {
                 last_channels: Some(4),
                 behind: false,
                 joining: false,
+                stand_in: false,
             }],
             ..stopped_status().clone()
         };
@@ -3610,6 +3614,7 @@ mod tests {
             state,
             wanted: wanted.map(Into::into),
             last_channels: Some(2),
+            stand_in: false,
         }
     }
 
@@ -3706,6 +3711,7 @@ mod tests {
             last_channels: None,
             behind: false,
             joining: false,
+            stand_in: false,
         }
     }
 

@@ -375,6 +375,7 @@ fn spec() -> TrackSpec {
 fn slot(device: &str) -> Option<LtcSlot> {
     Some(LtcSlot {
         device: device.into(),
+        device_id: None,
         routes: vec![ChannelSource::Mute, ChannelSource::Ltc],
         delay_ms: 0,
         music: false,
@@ -889,6 +890,7 @@ fn ramp() -> Loader {
 fn music_slot(device: &str) -> LtcSlot {
     LtcSlot {
         device: device.into(),
+        device_id: None,
         routes: vec![ChannelSource::Left, ChannelSource::Ltc],
         delay_ms: 0,
         music: true,

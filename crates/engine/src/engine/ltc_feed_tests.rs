@@ -8,6 +8,7 @@ fn with_ltc_slot(control: &mut Control) -> LtcRenderer {
     let slot = &mut control.ltc_slots[0];
     slot.wanted = Some(LtcSlot {
         device: "ltc a".into(),
+        device_id: None,
         routes: vec![ChannelSource::Mute, ChannelSource::Ltc],
         delay_ms: 0,
         music: false,

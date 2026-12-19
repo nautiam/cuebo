@@ -394,6 +394,7 @@ fn ltc_slot(device: &str, channels: usize) -> Option<LtcSlot> {
     routes[1] = ChannelSource::Ltc;
     Some(LtcSlot {
         device: device.into(),
+        device_id: None,
         routes,
         delay_ms: 0,
         music: false,

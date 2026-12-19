@@ -450,6 +450,7 @@ fn slot_1(engine: &Engine) -> MusicSlotState {
 fn ltc_slot(device: &str) -> Option<LtcSlot> {
     Some(LtcSlot {
         device: device.into(),
+        device_id: None,
         routes: vec![ChannelSource::Mute, ChannelSource::Ltc],
         delay_ms: 0,
         music: false,
