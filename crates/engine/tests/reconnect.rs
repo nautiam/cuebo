@@ -3826,3 +3826,78 @@ fn a_device_lost_again_past_the_end_before_its_core_is_heard_plays_the_next_trac
     let off = line_into_b(&after) - before;
     assert!(off.abs() < 600.0, "{off:.0} samples off");
 }
+
+/// Plays "a" into "b" on "A", which is opened again `left_ms` before the end of "a" and paused
+/// `after_ms` after that, while it runs on in silence. Returns what is told once it is taken.
+fn paused_while_it_opens_again(left_ms: i64, after_ms: u64) -> (TransportState, TransportState) {
+    let fake = Fake::new(&[("A", None, true)]);
+    let engine = start(&fake);
+    engine.set_device(Some("A"));
+    engine.load(1, Some(spec()));
+    let b = TrackSpec {
+        id: "b".into(),
+        media: Some("b.wav".into()),
+        ..spec()
+    };
+    engine.set_next(Some(b), EndAction::PlayNext);
+    let end = i64::from(RATE) * 30;
+    engine.seek(2, end - i64::from(RATE) * (left_ms + 500) / 1_000);
+    engine.play(3);
+    wait_until("A plays", || {
+        engine.state().status == Status::Playing && device(&engine).as_deref() == Some("A")
+    });
+    wait_until("near the end", || {
+        engine.state().position_samples >= end - i64::from(RATE) * (left_ms + 300) / 1_000
+    });
+    let left = (end - engine.state().position_samples) * 1_000 / i64::from(RATE);
+    sleep(Duration::from_millis((left - left_ms).max(0) as u64));
+    fake.health("A", None)
+        .invalidate("the sample rate changed".into());
+    sleep(Duration::from_millis(after_ms));
+    engine.pause(4);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    let paused = engine.state();
+    // Taken some 200 ms on.
+    sleep(Duration::from_millis(600));
+    (paused, engine.state())
+}
+
+#[test]
+fn a_pause_while_the_device_opens_again_stays_paused_once_it_is_taken() {
+    let (paused, taken) = paused_while_it_opens_again(1_000, 20);
+    assert_eq!(paused.track_id.as_deref(), Some("a"), "{paused:?}");
+    assert_eq!((taken.status, taken.seq), (Status::Paused, 4), "{taken:?}");
+    assert_eq!(taken.position_samples, paused.position_samples);
+}
+
+#[test]
+fn a_pause_past_the_end_while_the_device_opens_again_stays_paused_in_the_next_track() {
+    let (paused, taken) = paused_while_it_opens_again(20, 40);
+    assert_eq!(paused.track_id.as_deref(), Some("b"), "{paused:?}");
+    assert_eq!(
+        (taken.status, taken.seq, taken.track_id.as_deref()),
+        (Status::Paused, 4, Some("b")),
+        "{taken:?}"
+    );
+    assert_eq!(taken.position_samples, paused.position_samples);
+}
+
+#[test]
+fn a_device_lost_while_paused_is_still_paused_once_found_again() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let engine = playing_on_a(&fake);
+    engine.pause(3);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    let paused = engine.state();
+    fake.unplug("A", None);
+    wait_until("lost", || device(&engine).is_none());
+    sleep(Duration::from_millis(200));
+    let lost = engine.state();
+    assert_eq!((lost.status, lost.seq), (Status::Paused, 3), "{lost:?}");
+    fake.plug_in("A", None);
+    wait_until("back", || device(&engine).as_deref() == Some("A"));
+    sleep(Duration::from_millis(300));
+    let back = engine.state();
+    assert_eq!((back.status, back.seq), (Status::Paused, 3), "{back:?}");
+    assert_eq!(back.position_samples, paused.position_samples);
+}
