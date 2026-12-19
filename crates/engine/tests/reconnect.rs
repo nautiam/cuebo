@@ -1179,6 +1179,8 @@ impl TimecodeSource for Timecode25 {
         while self.emitted <= due {
             if self.stopped.load(Ordering::SeqCst) {
                 self.stood.get_or_insert(self.emitted);
+            } else {
+                self.stood = None;
             }
             out.push(TimecodeSample {
                 at: self.origin + Duration::from_secs_f64(self.emitted as f64 / 25.0),
@@ -1739,6 +1741,59 @@ fn a_play_sent_after_a_device_took_the_install_and_stood_is_heard_after_the_dela
 #[test]
 fn a_device_that_took_the_install_and_stood_runs_on_from_the_play_when_taken_as_lost() {
     pause_and_play_while_a_device_stands(50, Lost::Stall);
+}
+
+/// Paused on "A", which then stands, not taken as lost yet: a Play is told at once, not once
+/// "A" is lost.
+#[test]
+fn a_play_while_the_device_stands_is_told_at_once() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let engine = start(&fake);
+    engine.set_device(Some("A"));
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_until("A plays", || {
+        engine.state().status == Status::Playing && device(&engine).as_deref() == Some("A")
+    });
+    sleep(Duration::from_millis(500));
+    engine.pause(3);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    sleep(Duration::from_millis(300));
+    fake.plug("A", None).mute.store(true, Ordering::SeqCst);
+    // Past a stall, well short of a loss.
+    sleep(Duration::from_millis(300));
+    let started = Instant::now();
+    engine.play(4);
+    told_playing_at_once(&engine, started);
+}
+
+/// The timecode runs again while "A" stands, not taken as lost yet: the chase's play is told
+/// at once, not once "A" is lost.
+#[test]
+fn a_chase_play_while_the_device_stands_is_told_at_once() {
+    let fake = chasing_fake();
+    let (engine, sent) = chasing(&fake);
+    sleep(Duration::from_millis(1_000));
+    sent.stopped.store(true, Ordering::SeqCst);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    sleep(Duration::from_millis(300));
+    fake.plug("A", None).mute.store(true, Ordering::SeqCst);
+    // Past a stall, well short of a loss.
+    sleep(Duration::from_millis(300));
+    let started = Instant::now();
+    sent.stopped.store(false, Ordering::SeqCst);
+    told_playing_at_once(&engine, started);
+}
+
+fn told_playing_at_once(engine: &Engine, started: Instant) {
+    while engine.state().status != Status::Playing && started.elapsed() < PATIENCE {
+        sleep(Duration::from_millis(5));
+    }
+    let (told, on) = (started.elapsed(), device(engine));
+    assert!(
+        told < Duration::from_millis(500),
+        "told after {told:?}, on {on:?}"
+    );
 }
 
 enum Lost {
