@@ -3145,7 +3145,19 @@ fn a_device_lost_again_past_the_end_before_its_core_is_heard_plays_the_next_trac
     plug.stands.store(true, Ordering::SeqCst);
     fake.health("A", None)
         .invalidate("the sample rate changed".into());
-    sleep(Duration::from_millis(600));
+    // Told while it stands, the line is held short of the end of "a".
+    let until = Instant::now() + Duration::from_millis(600);
+    while Instant::now() < until {
+        let state = engine.state();
+        if state.track_id.as_deref() == Some("a") {
+            assert!(
+                state.position_samples < end,
+                "told {} in a",
+                state.position_samples
+            );
+        }
+        sleep(Duration::from_millis(2));
+    }
     fake.unplug("A", None);
     wait_until("lost", || device(&engine).is_none());
     sleep(Duration::from_millis(500));
