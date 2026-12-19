@@ -724,8 +724,9 @@ mod tests {
     }
 
     /// The longest gap between Art-Net packets once the clock renders no more, its last anchor
-    /// still playing; `told`: its map says it renders no more.
-    fn longest_gap_once_rendering_stops(told: bool) -> Duration {
+    /// still playing; `told`: its map says it renders no more. With it, how late the sender's
+    /// sleeps woke at worst from the last packet before that on.
+    fn longest_gap_once_rendering_stops(told: bool) -> (Duration, Duration) {
         use crate::outputs::artnet::ArtnetSchedule;
         let epoch = Instant::now();
         let nanos = || epoch.elapsed().as_nanos() as u64;
@@ -735,13 +736,16 @@ mod tests {
             record.lock().unwrap().push(Instant::now());
             Ok(())
         });
-        let sender = TimecodeSender::start_waiting::<ArtnetSchedule>(
-            "test",
-            send,
-            epoch,
-            Box::new(spin_sleep::sleep),
-        )
-        .unwrap();
+        let wakes: Arc<Mutex<Vec<(Instant, Duration)>>> = Arc::default();
+        let woke = wakes.clone();
+        let wait = Box::new(move |wait: Duration| {
+            let asleep = Instant::now();
+            spin_sleep::sleep(wait);
+            let late = asleep.elapsed().saturating_sub(wait);
+            woke.lock().unwrap().push((Instant::now(), late));
+        });
+        let sender =
+            TimecodeSender::start_waiting::<ArtnetSchedule>("test", send, epoch, wait).unwrap();
         let began = nanos();
         let map = Arc::new(TimeMap::default());
         sender.feed(feed(&map, 0, None));
@@ -768,21 +772,48 @@ mod tests {
         // A stand to the end counts too.
         sent.push(Instant::now());
         let from = sent.iter().rposition(|at| *at < stopped).unwrap();
-        (sent[from..].windows(2))
+        let gap = (sent[from..].windows(2))
             .map(|two| two[1] - two[0])
             .max()
-            .unwrap()
+            .unwrap();
+        let late = (wakes.lock().unwrap().iter())
+            .filter(|(woke, _)| *woke > sent[from])
+            .map(|(_, late)| *late)
+            .max()
+            .unwrap_or_default();
+        (gap, late)
     }
+
+    /// A sleep this late makes a gap of a frame, 40 ms at 25 fps, and this much: past 60 ms.
+    const SLEPT_LATE: Duration = Duration::from_millis(20);
 
     #[test]
     fn a_clock_that_renders_no_more_is_sent_on() {
-        let gap = longest_gap_once_rendering_stops(true);
-        assert!(gap < Duration::from_millis(60), "{gap:?}");
+        for run in 1..=3 {
+            let (gap, late) = longest_gap_once_rendering_stops(true);
+            if gap < Duration::from_millis(60) {
+                return;
+            }
+            assert!(late >= SLEPT_LATE, "{gap:?}, slept {late:?} late at worst");
+            eprintln!("run {run}: a gap of {gap:?}, a sleep {late:?} late");
+        }
+        // Linux sleeps as asked: there, three late runs are a fault.
+        if cfg!(target_os = "linux") {
+            panic!("the sleeps woke late in every run");
+        }
+        // Past libtest's capture, which shows only what failing tests print.
+        use std::io::Write;
+        let test = std::thread::current().name().unwrap_or("?").to_string();
+        let _ = writeln!(
+            std::io::stderr(),
+            "{test} not checked: the sleeps woke late in every run"
+        );
     }
 
     #[test]
     fn a_clock_that_stops_rendering_unsaid_is_held() {
-        let gap = longest_gap_once_rendering_stops(false);
+        // A late sleep only makes the gap longer.
+        let (gap, _) = longest_gap_once_rendering_stops(false);
         assert!(gap > Duration::from_millis(200), "{gap:?}");
     }
 }
