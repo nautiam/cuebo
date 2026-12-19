@@ -164,7 +164,7 @@ export function AudioSettings() {
   const restore = () => {
     const routes = { ...output.routes };
     if (routeName !== null) delete routes[routeName];
-    void updateSection("audioOutput", { device: null, routes, volumeDb: 0 });
+    void updateSection("audioOutput", { device: null, deviceId: undefined, routes, volumeDb: 0 });
     // A level OSC set and the file does not have yet would win over the restored 0.
     resetLiveVolume();
     // With the file at 0 dB already the shell sees no change and would leave OSC's level on.
@@ -397,7 +397,7 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
   };
 
   let text: string | null = null;
-  if (same && musicSlot?.standIn && music) {
+  if (same && musicSlot?.standIn && music && !namesDevice(slot, music)) {
     text = t("settings.audio.slotStatus.sameStandIn", { name: music.name });
   } else if (same) text = t("settings.audio.slotStatus.same");
   else if (info?.state === "running" && info.device && info.standIn) {
