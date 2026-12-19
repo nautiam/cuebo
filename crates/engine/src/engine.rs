@@ -6832,6 +6832,7 @@ impl Control {
 
     fn report(&mut self) {
         let heard_before = self.reported_heard.take();
+        let published = self.link.shared.read().loads;
         while let Some(change) = self.link.changes.try_pop() {
             if change.commands < self.settled_at {
                 continue;
@@ -6850,6 +6851,7 @@ impl Control {
             let state = self.state(view.as_deref(), change, change.snapshot.position);
             self.send_state(state, false);
         }
+        self.forget_views_before(published);
         if self.tell_turned_line() {
             return;
         }
@@ -7056,14 +7058,19 @@ impl Control {
     }
 
     /// The view of the track the audio side has after `loads` loads.
-    fn view_of(&mut self, loads: u64) -> Option<Arc<View>> {
-        while self.views.len() > 1 && self.views[0].0 < loads {
+    fn view_of(&self, loads: u64) -> Option<Arc<View>> {
+        self.views
+            .iter()
+            .find(|(number, _)| *number == loads)
+            .and_then(|(_, view)| view.clone())
+    }
+
+    /// `published` is read before the queue is drained: a render queues its changes before it
+    /// publishes, so none still to come is of an older load.
+    fn forget_views_before(&mut self, published: u64) {
+        while self.views.len() > 1 && self.views[0].0 < published {
             self.views.pop_front();
         }
-        self.views
-            .front()
-            .filter(|(number, _)| *number == loads)
-            .and_then(|(_, view)| view.clone())
     }
 
     fn state(&self, view: Option<&View>, applied: Applied, position: i64) -> TransportState {
