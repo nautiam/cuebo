@@ -684,10 +684,23 @@ impl Core {
         if to == from {
             return;
         }
-        self.position = match self.loop_span {
-            Some((a, b)) if from < b && to >= b => a + (to - a).rem_euclid(b - a),
-            span => round_back(span, came, from, to)
-                .unwrap_or_else(|| to.clamp(self.first(), self.last())),
+        let back = match self.loop_span {
+            Some((a, b)) if from < b && to >= b => Some(a + (to - a).rem_euclid(b - a)),
+            span => round_back(span, came, from, to),
+        };
+        let over = to - self.last();
+        let plays_on = self.end == EndAction::PlayNext
+            && !self.hold_at_end
+            && self.next.as_ref().is_some_and(|next| next.plays());
+        self.position = if let Some(position) = back {
+            position
+        } else if over > 0 && plays_on && self.switch() {
+            // As playing through goes on into the next track, but not past it; the first
+            // sound of the line still fades in, as any landing does.
+            self.faded_in = 0;
+            (self.first() + over).min(self.last())
+        } else {
+            to.clamp(self.first(), self.last())
         };
         self.ltc_from = self.next_frame_edge();
     }
@@ -2630,5 +2643,113 @@ mod tests {
         let at = |i: usize| (1_024 + i + 2_000) as f32;
         assert_eq!(heard[ramp], at(ramp) / ramp as f32);
         assert_eq!(heard[2 * ramp - 1], at(2 * ramp - 1));
+    }
+
+    /// A line running on, landed at A + 100 and heard 200 samples (4 ms) earlier than meant,
+    /// as the silent clock's tick may make it: from `came`.
+    fn landed_just_past_a(came: i64) -> i64 {
+        let track = played(Kind::Memory, "t", 1.0, 30_000, 0);
+        let mut core = core();
+        load(&mut core, &track);
+        core.apply(Command::Loop {
+            loads: 1,
+            span: Some((10_000, 20_000)),
+        });
+        core.apply(Command::Play { seq: 2 });
+        let meant = 1_000_000_000;
+        core.apply(Command::SeekHeard {
+            seq: 3,
+            position: 10_100,
+            heard_at: meant,
+            came,
+        });
+        core.land_seek(meant - 200 * 1_000_000_000 / u64::from(SR));
+        core.snapshot().position
+    }
+
+    #[test]
+    fn a_line_that_came_into_the_loop_from_before_a_lands_back_short_of_a() {
+        assert_eq!(landed_just_past_a(9_000), 9_900);
+    }
+
+    #[test]
+    fn a_line_that_came_round_the_loop_lands_back_near_b() {
+        assert_eq!(landed_just_past_a(12_000), 19_900);
+    }
+
+    /// Track "a" of 1000 samples landed 300 on from 900, 100 short of its end, as the device
+    /// it ran on is heard later than meant; `then` comes after it.
+    fn landed_past_the_end(mut core: Core, then: Option<Arc<LoadedTrack>>, end: EndAction) -> Core {
+        load(&mut core, &played(Kind::Memory, "a", 1.0, 1000, 0));
+        core.apply(Command::Next { track: then, end });
+        core.apply(Command::Play { seq: 2 });
+        let meant = 1_000_000_000;
+        core.apply(Command::SeekHeard {
+            seq: 3,
+            position: 900,
+            heard_at: meant,
+            came: 900,
+        });
+        core.land_seek(meant + 300 * 1_000_000_000 / u64::from(SR));
+        core
+    }
+
+    fn stands(core: &Core) -> (u64, i64) {
+        let snapshot = core.snapshot();
+        (snapshot.advances, snapshot.position)
+    }
+
+    /// The next track goes on 200 samples in, where playing through would be.
+    #[test]
+    fn a_landing_past_the_end_goes_on_into_the_next_track_by_as_much() {
+        let b = played(Kind::Memory, "b", 2001.0, 1000, 0);
+        let mut core = landed_past_the_end(core(), Some(b), EndAction::PlayNext);
+        assert_eq!(stands(&core), (1, 200));
+        let heard = left(&mut core, 400, 100);
+        // The first sound of the line on the new device fades in, as any landing does.
+        let ramp = core.ramp;
+        assert_eq!(heard[0], 0.0);
+        assert_eq!(heard[ramp..], counted(2201..=2600)[ramp..]);
+        assert_eq!(stands(&core), (1, 600));
+    }
+
+    #[test]
+    fn a_landing_past_the_end_goes_on_into_the_next_pre_roll() {
+        let b = played(Kind::Memory, "b", 2001.0, 500, 480);
+        let core = landed_past_the_end(core(), Some(b), EndAction::PlayNext);
+        assert_eq!(stands(&core), (1, -280));
+    }
+
+    #[test]
+    fn a_landing_past_the_next_track_too_stands_at_its_end() {
+        let b = played(Kind::Memory, "b", 2001.0, 100, 0);
+        let core = landed_past_the_end(core(), Some(b), EndAction::PlayNext);
+        assert_eq!(stands(&core), (1, 100));
+    }
+
+    #[test]
+    fn a_landing_past_the_end_with_no_play_next_stands_at_the_end() {
+        let b = played(Kind::Memory, "b", 2001.0, 500, 0);
+        let stopped = landed_past_the_end(core(), Some(b.clone()), EndAction::Stop);
+        assert_eq!(stands(&stopped), (0, 1000));
+        let advanced = landed_past_the_end(core(), Some(b.clone()), EndAction::Advance);
+        assert_eq!(stands(&advanced), (0, 1000));
+        let last = landed_past_the_end(core(), None, EndAction::PlayNext);
+        assert_eq!(stands(&last), (0, 1000));
+        let mut held = core();
+        held.apply(Command::HoldAtEnd(true));
+        assert_eq!(
+            stands(&landed_past_the_end(held, Some(b), EndAction::PlayNext)),
+            (0, 1000)
+        );
+    }
+
+    #[test]
+    fn a_landing_past_the_end_into_a_track_with_no_music_waits_at_its_start() {
+        let b = track("b", None, 500, 0);
+        let mut core = landed_past_the_end(core(), Some(b), EndAction::PlayNext);
+        left(&mut core, 100, 100);
+        assert_eq!(stands(&core), (1, 0));
+        assert_eq!(core.snapshot().status, Status::Stopped);
     }
 }
