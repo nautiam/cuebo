@@ -9,6 +9,7 @@ import type {
   MediaReason,
   Settings,
 } from "../backend/port";
+import { DEFAULT_LTC_SLOT } from "../backend/port";
 import { useDocument } from "../document/store";
 import { updateSection, useSettings } from "../settings/store";
 import { installPageGuards } from "../shell/guards";
@@ -257,13 +258,20 @@ class EngineBackend extends MemoryBackend {
   /** Sends the file's levels on a save, as the shell does. */
   shell = false;
   saves = 0;
+  /** What the app hears the engine say, for a test that goes through the status store. */
+  told: ((status: EngineStatus) => void) | null = null;
   override readonly audio: AudioPort = {
     devices: async () => [],
     midiPorts: async () => [],
     networkInterfaces: async () => [],
     // Never answers: the tests set the engine status themselves.
     status: () => new Promise<EngineStatus>(() => {}),
-    onStatus: () => () => {},
+    onStatus: (handler) => {
+      this.told = handler;
+      return () => {
+        this.told = null;
+      };
+    },
     onTransport: () => () => {},
     load: () => {},
     play: () => {},
@@ -573,6 +581,110 @@ test("a lost slot 1 device: silent music while playing, press Play once back whi
     }),
   );
   expect(bar().queryByTestId("transport-notice")).toBeNull();
+});
+
+const GONE_LTC_PLAYING =
+  "Audio device disconnected: music and the LTC on it are silent, the playhead and other timecode run on";
+const GONE_LTC_STOPPED =
+  "Audio device disconnected, and the LTC on it stopped: press Play once it is back";
+const GONE = [
+  "Audio device disconnected: press Play once it is back",
+  "Audio device disconnected: music is silent, timecode runs on",
+];
+
+async function goneWith(
+  audioOutput: Partial<Settings["audioOutput"]>,
+  status: EngineStatus,
+  lastOpen: string | null = null,
+) {
+  const { transport } = await withEngine(ENGINE_OK);
+  await act(() => updateSection("audioOutput", audioOutput));
+  act(() => useEngineStatus.setState({ status, lastOpen }));
+  const notice = () => bar().getByTestId("transport-notice").textContent;
+  const stopped = notice();
+  act(() => transport.play());
+  return [stopped, notice()];
+}
+
+// The engine holds slot 2 as on slot 1's device while slot 1 waits for it (#23).
+const ON_SLOT_1: Partial<Settings["audioOutput"]> = {
+  ltcSlots: [{ ...DEFAULT_LTC_SLOT, enabled: true, device: "Speakers" }, DEFAULT_LTC_SLOT],
+};
+const SAME_AS_MUSIC: EngineStatus = {
+  ...lostSlot1(),
+  ltcSlots: [
+    { state: "sameAsMusic", device: null, lastChannels: null },
+    { state: "off", device: null, lastChannels: null },
+  ],
+};
+
+test("slot 1 lost with LTC on its own channels: the bar says that LTC stopped too", async () => {
+  const told = await goneWith({ routes: { Speakers: ["left", "ltc"] } }, lostSlot1());
+  expect(told).toEqual([GONE_LTC_STOPPED, GONE_LTC_PLAYING]);
+});
+
+test("slot 1 lost while slot 2 is on its device with LTC set there: the bar says it stopped", async () => {
+  const told = await goneWith(
+    { ...ON_SLOT_1, routes: { Speakers: ["ltc", "mono"] } },
+    SAME_AS_MUSIC,
+  );
+  expect(told).toEqual([GONE_LTC_STOPPED, GONE_LTC_PLAYING]);
+});
+
+// Slot 2 there plays nothing of its own: no LTC was ever heard on the device.
+test("slot 1 lost while slot 2 is on its device with no LTC set there: timecode runs on", async () => {
+  expect(await goneWith(ON_SLOT_1, SAME_AS_MUSIC)).toEqual(GONE);
+});
+
+test("slot 1 lost with LTC saved past the channels its device had: timecode runs on", async () => {
+  const told = await goneWith({ routes: { Speakers: ["left", "right", "ltc"] } }, lostSlot1());
+  expect(told).toEqual(GONE);
+});
+
+test("slot 1 lost while slot 3 plays LTC on another device: timecode runs on", async () => {
+  const told = await goneWith(
+    {
+      routes: { "Focusrite 2i2": ["ltc", "mute"] },
+      ltcSlots: [DEFAULT_LTC_SLOT, { ...DEFAULT_LTC_SLOT, enabled: true, device: "Focusrite 2i2" }],
+    },
+    {
+      ...lostSlot1(),
+      ltcSlots: [
+        { state: "off", device: null, lastChannels: null },
+        {
+          state: "running",
+          device: { name: "Focusrite 2i2", channels: 2, sampleRate: 48000 },
+          lastChannels: 2,
+        },
+      ],
+    },
+  );
+  expect(told).toEqual(GONE);
+});
+
+test("System default lost with LTC on the device it had opened: the bar says that LTC stopped", async () => {
+  const told = await goneWith(
+    { routes: { Speakers: ["left", "ltc"] } },
+    { ...lostSlot1(), musicSlot: { state: "noDevice", wanted: null, lastChannels: 2 } },
+    "Speakers",
+  );
+  expect(told).toEqual([GONE_LTC_STOPPED, GONE_LTC_PLAYING]);
+});
+
+test("System default lost, then a device and System default chosen before any opens: still that LTC", async () => {
+  const { backend, transport } = await withEngine(ENGINE_OK);
+  await act(() => updateSection("audioOutput", { routes: { Speakers: ["left", "ltc"] } }));
+  const tell = (status: EngineStatus) => act(() => backend.told?.(status));
+  const waiting = (wanted: string | null): EngineStatus => ({
+    ...lostSlot1(),
+    musicSlot: { state: wanted ? "notConnected" : "noDevice", wanted, lastChannels: 2 },
+  });
+  tell({ ...ENGINE_OK, musicSlot: { state: "running", wanted: null, lastChannels: 2 } });
+  tell(waiting(null));
+  tell(waiting("Focusrite 2i2"));
+  tell(waiting(null));
+  act(() => transport.play());
+  expect(bar().getByTestId("transport-notice").textContent).toBe(GONE_LTC_PLAYING);
 });
 
 test("slot 1 lost while playing on a listed device or on System default: timecode runs on", async () => {

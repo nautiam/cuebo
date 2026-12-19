@@ -494,7 +494,8 @@ test("a slot on slot 1's device is not connected while slot 1 waits for it", asy
       ...RUNNING,
       device: null,
       musicSlot: { state: "notConnected", wanted: "USB Audio (id1)", lastChannels: 4 },
-      ltcSlots: [{ state: "lost", device: null, lastChannels: 4 }, OFF],
+      // As the engine says it: the slot is held for slot 1, which waits for the device.
+      ltcSlots: [{ state: "sameAsMusic", device: null, lastChannels: null }, OFF],
     },
     { device: "USB Audio (id1)" },
   );

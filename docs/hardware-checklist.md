@@ -517,11 +517,15 @@ second computer or a phone that can send OSC for the commands.
   stands still.
   Expected: the music and the playhead go on towards the end of the track; they never go
   back to A to loop there.
+- [ ] **Lost just before the loop.** Turn an A–B loop on, play from before A, and unplug the
+  device of slot 1 about half a second before the playhead reaches A.
+  Expected: the playhead runs on to A and goes round the loop; it does not jump to near B.
+  After the plug-back the music and the timecode match the playhead.
 - [ ] **Same device as slot 1 on slot 2.** Choose the device of slot 1 for slot 2 too
   (*Same device as slot 1: set LTC on its channels*), play, unplug the device and plug it
-  back in. Do it with a named device; **System default** on slot 1 is not covered yet.
-  Expected: after the plug-back the music of slot 1 comes back by itself; slot 2 does not
-  take the device for its LTC while slot 1 has lost it.
+  back in. Do it with a named device, then once more with **System default** on slot 1.
+  Expected, both times: after the plug-back the music of slot 1 comes back by itself; slot 2
+  does not take the device for its LTC while slot 1 has lost it.
 - [ ] **Pause at the plug-back.** Unplug the device of slot 1 while playing, and press Pause
   just as you plug it back in.
   Expected: the bar shows paused at once, a Play pressed then shows as playing, and if the

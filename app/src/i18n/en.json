@@ -98,6 +98,8 @@
     "deviceOpen": "Cannot open the audio device: playing silently",
     "deviceGonePlaying": "Audio device disconnected: music is silent, timecode runs on",
     "deviceGoneStopped": "Audio device disconnected: press Play once it is back",
+    "deviceGonePlayingLtc": "Audio device disconnected: music and the LTC on it are silent, the playhead and other timecode run on",
+    "deviceGoneStoppedLtc": "Audio device disconnected, and the LTC on it stopped: press Play once it is back",
     "ltcLost": "LTC device disconnected",
     "ltcMusicLost": "Slot {{n}} device disconnected: its music and LTC stopped",
     "preparing": "Preparing music… {{percent}}%",

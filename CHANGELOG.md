@@ -858,9 +858,13 @@ that were never released. It is kept for reference; a new user does not need it.
 - With an A–B loop set behind the playhead, losing the device or having it opened again
   while playing, or pausing while the device stands still, no longer sends the music back to
   A to loop there: it plays on to the end of the track, as the loop is behind it.
+- When the audio device is lost just before the playhead reaches an A–B loop from before A,
+  the playhead runs on to A and then goes round the loop with the music; before, it could
+  jump to near B. When the device is lost during the pre-roll, the playhead runs on through
+  the pre-roll; before, it jumped to 0.
 - A slot set to **Same device as slot 1** no longer keeps that device for its LTC while
-  slot 1 has lost it; before, the music of slot 1 did not come back until the LTC slot was
-  changed. This does not yet hold when slot 1 is on **System default**.
+  slot 1 has lost it, also when slot 1 is on **System default**; before, the music of slot 1
+  did not come back until the LTC slot was changed.
 - When the device of slot 1 is lost and comes back at once while playing, the LTC of slots 2
   and 3 goes on, losing at most one frame just where slot 1 comes back; before, it could drop
   up to three frames.
