@@ -74,6 +74,19 @@ pub(crate) fn device_id(device: &Device) -> Option<String> {
     device.id().ok().map(|id| id.id().to_string())
 }
 
+/// The id a choice is saved under: the backend's id with its host. ALSA ids that name a card by
+/// its index count as none, since the index can point at another card after a replug.
+pub(crate) fn stored_id(display: &str) -> Option<String> {
+    let _ = display;
+    None
+}
+
+/// Where `target` is in `listed` (label, stored id): by id alone when it has one, else by label.
+pub(crate) fn pick(listed: &[(String, Option<String>)], target: &DeviceRef) -> Option<usize> {
+    let _ = (listed, target);
+    None
+}
+
 /// The device's own entry in the list, so its name reads the same there.
 pub(crate) fn label_in(
     listed: impl IntoIterator<Item = (Device, String)>,
@@ -446,5 +459,67 @@ mod tests {
             candidate(2, F32, 96_000, 192_000),
         ];
         assert_eq!(pick_config(&candidates, 48_000), None);
+    }
+
+    #[test]
+    fn a_stored_id_keeps_its_host() {
+        assert_eq!(
+            stored_id("alsa:hw:CARD=USB,DEV=0").as_deref(),
+            Some("alsa:hw:CARD=USB,DEV=0")
+        );
+        assert_eq!(
+            stored_id("wasapi:{0.0.0.1}").as_deref(),
+            Some("wasapi:{0.0.0.1}")
+        );
+    }
+
+    #[test]
+    fn an_alsa_id_by_card_index_is_not_stored() {
+        assert_eq!(stored_id("alsa:hw:CARD=1,DEV=0"), None);
+        assert_eq!(stored_id("alsa:plughw:CARD=0,DEV=3"), None);
+        assert_eq!(
+            stored_id("alsa:hw:CARD=X1,DEV=0").as_deref(),
+            Some("alsa:hw:CARD=X1,DEV=0")
+        );
+    }
+
+    #[test]
+    fn an_id_with_no_host_is_not_stored() {
+        assert_eq!(stored_id("USB"), None);
+        assert_eq!(stored_id(":hw:CARD=USB,DEV=0"), None);
+        assert_eq!(stored_id(""), None);
+    }
+
+    fn listed() -> Vec<(String, Option<String>)> {
+        vec![
+            ("USB (id1)".to_string(), Some("alsa:id1".to_string())),
+            ("USB (id2)".to_string(), Some("alsa:id2".to_string())),
+            ("Built-in".to_string(), None),
+        ]
+    }
+
+    #[test]
+    fn a_ref_with_an_id_is_found_by_id_under_another_label() {
+        let target = DeviceRef {
+            id: Some("alsa:id2".to_string()),
+            label: "USB".to_string(),
+        };
+        assert_eq!(pick(&listed(), &target), Some(1));
+    }
+
+    #[test]
+    fn a_ref_with_an_id_is_not_found_by_label_when_its_id_is_gone() {
+        let target = DeviceRef {
+            id: Some("alsa:id9".to_string()),
+            label: "USB (id1)".to_string(),
+        };
+        assert_eq!(pick(&listed(), &target), None);
+    }
+
+    #[test]
+    fn a_ref_with_no_id_is_found_by_label() {
+        assert_eq!(pick(&listed(), &DeviceRef::from("Built-in")), Some(2));
+        assert_eq!(pick(&listed(), &DeviceRef::from("USB (id1)")), Some(0));
+        assert_eq!(pick(&listed(), &DeviceRef::from("USB")), None);
     }
 }
