@@ -6944,16 +6944,16 @@ impl Control {
             line.and_then(|line| Some((line, self.unheard_at(Instant::now())?)))
         {
             state.position_samples = position;
+            // The line has taken in all that was sent: told as of that, whatever the core stands on.
+            state.seq = state.seq.max(self.sent_seq);
             if line.moving {
                 state.status = Status::Playing;
-                state.seq = state.seq.max(self.sent_seq);
                 let since = self.epoch.elapsed();
                 state.heard_at_unix_ms =
                     unix_ms_at(since.as_nanos() as f64, since, SystemTime::now());
                 self.reported_heard = Some(Instant::now());
             } else if state.status == Status::Playing {
                 state.status = Status::Paused;
-                state.seq = state.seq.max(self.sent_seq);
             }
         }
         self.hold_attach_floor(&mut state);
