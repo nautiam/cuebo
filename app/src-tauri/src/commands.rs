@@ -734,18 +734,21 @@ pub fn settings_save(
 }
 
 /// Off the engine's thread, and under the video window's lock as every save.
-pub fn save_learnt(app: &AppHandle) {
+pub fn learn_ids(app: &AppHandle, open: &[String]) {
     let Some(host) = app.try_state::<AudioHost>() else {
         return;
     };
     let place = app.state::<VideoPlace>();
-    let place = place.lock();
-    let Some(mut settings) = host.applied() else {
+    let _place = place.lock();
+    if !host.learn_ids(open) {
+        return;
+    }
+    let Some(learnt) = host.applied() else {
         return;
     };
-    settings.video.window = place.clone();
     let saved = config_dir(app).and_then(|dir| {
-        settings::save(&dir, &settings).map_err(|error| CommandError::new("io", error))
+        settings::save_ids(&dir, &learnt.audio_output)
+            .map_err(|error| CommandError::new("io", error))
     });
     if let Err(error) = saved {
         crate::log::line(format_args!(

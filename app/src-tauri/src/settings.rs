@@ -1178,8 +1178,54 @@ pub fn save_video_window(dir: &Path, window: &VideoWindow) -> io::Result<()> {
 /// Puts the ids learnt for `audio`'s devices into the file, beside devices still saved under
 /// the same labels, and leaves every other part as it is.
 pub fn save_ids(dir: &Path, audio: &AudioOutput) -> io::Result<()> {
-    let _ = (dir, audio);
+    let bytes = match fs::read(dir.join(FILE)) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    let Ok(serde_json::Value::Object(mut map)) = serde_json::from_slice(&bytes) else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "the settings file is not a JSON object",
+        ));
+    };
+    let Some(output) = map
+        .get_mut("audioOutput")
+        .and_then(serde_json::Value::as_object_mut)
+    else {
+        return Ok(());
+    };
+    let mut changed = put_id(output, &audio.device, &audio.device_id);
+    if let Some(slots) = output
+        .get_mut("ltcSlots")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        for (saved, slot) in slots.iter_mut().zip(&audio.ltc_slots) {
+            if let Some(saved) = saved.as_object_mut() {
+                changed |= put_id(saved, &slot.device, &slot.device_id);
+            }
+        }
+    }
+    if changed {
+        write_file(dir, serde_json::to_string_pretty(&map)?)?;
+    }
     Ok(())
+}
+
+fn put_id(
+    saved: &mut serde_json::Map<String, serde_json::Value>,
+    device: &Option<String>,
+    id: &Option<String>,
+) -> bool {
+    let (Some(device), Some(id)) = (device, id) else {
+        return false;
+    };
+    let bare = saved.get("deviceId").is_none_or(serde_json::Value::is_null);
+    let same = saved.get("device").and_then(serde_json::Value::as_str) == Some(device);
+    if bare && same {
+        saved.insert("deviceId".into(), id.clone().into());
+    }
+    bare && same
 }
 
 fn write_file(dir: &Path, mut text: String) -> io::Result<()> {
