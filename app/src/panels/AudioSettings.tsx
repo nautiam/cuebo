@@ -146,6 +146,9 @@ export function AudioSettings() {
   const routeName = open ? musicRouteName(open, status?.musicSlot) : null;
   const routing = open && routeName !== null ? routingFor(output.routes, open, routeName) : [];
   const chosen = devices.find((device) => namesDevice(output, device));
+  // Saved by name alone, it is offered apart: picking its listed entry is then a change, which
+  // saves the id.
+  const byName = chosen?.id !== undefined && output.deviceId === undefined;
   // A twin back under another label is the device chosen, open, and listed under that label.
   const openAs =
     open &&
@@ -220,7 +223,7 @@ export function AudioSettings() {
             <label className="field">
               {t("settings.audio.device")}
               <select
-                value={chosen ? optionValue(chosen) : (output.device ?? "")}
+                value={chosen && !byName ? optionValue(chosen) : (output.device ?? "")}
                 disabled={!audio}
                 onChange={(event) => {
                   const picked = choice(devices, event.target.value);
@@ -236,14 +239,16 @@ export function AudioSettings() {
                     })}
                   </option>
                 ))}
-                {output.device && !chosen ? (
+                {output.device && (!chosen || byName) ? (
                   <option value={output.device}>
-                    {openAs
-                      ? t("settings.audio.deviceOption", {
-                          name: output.device,
-                          channels: openAs.channels,
-                        })
-                      : t("settings.audio.notConnected", { name: output.device })}
+                    {byName
+                      ? t("settings.audio.byName", { name: output.device })
+                      : openAs
+                        ? t("settings.audio.deviceOption", {
+                            name: output.device,
+                            channels: openAs.channels,
+                          })
+                        : t("settings.audio.notConnected", { name: output.device })}
                   </option>
                 ) : null}
               </select>
@@ -328,6 +333,7 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
   const playing = useTransportState().status === "playing";
   const slot = output.ltcSlots[index] ?? DEFAULT_LTC_SLOT;
   const listed = devices.find((device) => namesDevice(slot, device));
+  const byName = listed?.id !== undefined && slot.deviceId === undefined;
   const same = info?.state === "sameAsMusic";
   // A lost device keeps its table: the channels it had are what is shown.
   const channels = Math.min(
@@ -471,7 +477,7 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
       <label className="field">
         {t("settings.audio.slotDevice", { n })}
         <select
-          value={listed ? optionValue(listed) : (slot.device ?? "")}
+          value={listed && !byName ? optionValue(listed) : (slot.device ?? "")}
           disabled={disabled}
           onChange={(event) => {
             const picked = choice(devices, event.target.value);
@@ -493,11 +499,13 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
               </option>
             ),
           )}
-          {slot.device && !listed ? (
+          {slot.device && (!listed || byName) ? (
             <option value={slot.device}>
-              {openChannels !== null
-                ? t("settings.audio.deviceOption", { name: slot.device, channels: openChannels })
-                : t("settings.audio.notConnected", { name: slot.device })}
+              {byName
+                ? t("settings.audio.byName", { name: slot.device })
+                : openChannels !== null
+                  ? t("settings.audio.deviceOption", { name: slot.device, channels: openChannels })
+                  : t("settings.audio.notConnected", { name: slot.device })}
             </option>
           ) : null}
         </select>

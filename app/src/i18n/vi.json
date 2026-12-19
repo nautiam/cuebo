@@ -365,6 +365,7 @@
         "failed": "Không mở được thiết bị · Cuebo thử lại mỗi giây",
         "noDevice": "Không có thiết bị âm thanh · Cuebo mở thiết bị khi được cắm vào"
       },
+      "byName": "{{name}} (theo tên)",
       "notConnected": "{{name}} (chưa kết nối)",
       "refresh": "Làm mới",
       "inUse": "Đang dùng: {{name}}, {{channels}} kênh, {{rate}} Hz",
