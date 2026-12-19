@@ -832,6 +832,14 @@ fn stored_device_id(id: &mut Option<String>, device: Option<&String>) {
     }
 }
 
+/// The page's ids are checked as the file's are.
+pub fn checked_ids(audio: &mut AudioOutput) {
+    stored_device_id(&mut audio.device_id, audio.device.as_ref());
+    for slot in &mut audio.ltc_slots {
+        stored_device_id(&mut slot.device_id, slot.device.as_ref());
+    }
+}
+
 /// By id when both have one: twins can be saved under one label.
 fn same_device(a: &LtcSlotSetting, b: &LtcSlotSetting) -> bool {
     match (&a.device_id, &b.device_id) {
@@ -946,7 +954,6 @@ impl Settings {
             audio.cache_cap_gb = DEFAULT_CACHE_CAP_GB;
         }
         short_name(&mut audio.device);
-        stored_device_id(&mut audio.device_id, audio.device.as_ref());
         if audio.routes.len() > MAX_ROUTED_DEVICES {
             audio.routes.clear();
         }
@@ -958,11 +965,11 @@ impl Settings {
             .resize_with(LTC_SLOT_COUNT, LtcSlotSetting::default);
         for slot in &mut audio.ltc_slots {
             short_name(&mut slot.device);
-            stored_device_id(&mut slot.device_id, slot.device.as_ref());
             if !(-MAX_LTC_DELAY_MS..=MAX_LTC_DELAY_MS).contains(&slot.delay_ms) {
                 slot.delay_ms = 0;
             }
         }
+        checked_ids(audio);
         // Two slots on one device would open it twice; the later one waits, off, as the
         // window's own reading does.
         for later in 1..audio.ltc_slots.len() {

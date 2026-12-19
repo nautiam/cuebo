@@ -198,6 +198,8 @@ export interface LtcSlotSetting {
   enabled: boolean;
   /** null: none chosen yet. */
   device: string | null;
+  /** The backend's id of the device chosen; absent for one saved by label. */
+  deviceId?: string;
   /** Shifts what the slot plays to make up for a latency the system reports wrongly. */
   delayMs: number;
   music: boolean;
@@ -218,6 +220,16 @@ export function normalizeCacheCapGb(raw: unknown): number {
   return fits ? raw : CACHE_CAP_GB.default;
 }
 
+/** By id when both have one: a label can pass to another device as devices come and go. */
+export function namesDevice(
+  chosen: { device: string | null; deviceId?: string },
+  device: { name: string; id?: string },
+): boolean {
+  return chosen.deviceId !== undefined && device.id !== undefined
+    ? chosen.deviceId === device.id
+    : chosen.device === device.name;
+}
+
 /** Two slots whatever was read: a missing or damaged one goes back to its own default. */
 export function normalizeLtcSlots(raw: unknown): LtcSlotSetting[] {
   const list = Array.isArray(raw) ? raw : [];
@@ -226,7 +238,11 @@ export function normalizeLtcSlots(raw: unknown): LtcSlotSetting[] {
   return slots.map((slot, index) =>
     slot.enabled &&
     slot.device !== null &&
-    slots.slice(0, index).some((one) => one.enabled && one.device === slot.device)
+    slots
+      .slice(0, index)
+      .some(
+        (one) => one.enabled && namesDevice(one, { name: slot.device ?? "", id: slot.deviceId }),
+      )
       ? { ...slot, enabled: false }
       : slot,
   );
@@ -237,10 +253,12 @@ function readLtcSlots(list: readonly unknown[]): LtcSlotSetting[] {
     const slot: unknown = list[index];
     const found =
       typeof slot === "object" && slot !== null ? (slot as Record<string, unknown>) : {};
-    const { enabled, device, delayMs, music } = found;
+    const { enabled, device, deviceId, delayMs, music } = found;
+    const named = typeof device === "string" && device.trim() !== "" ? device : null;
     return {
       enabled: enabled === true,
-      device: typeof device === "string" && device.trim() !== "" ? device : null,
+      device: named,
+      ...(named !== null && typeof deviceId === "string" && deviceId !== "" ? { deviceId } : {}),
       delayMs:
         typeof delayMs === "number" &&
         Number.isInteger(delayMs) &&
@@ -408,6 +426,8 @@ export interface Settings {
   audioOutput: {
     /** null is the operating system's default output. */
     device: string | null;
+    /** The backend's id of the device chosen; absent for one saved by label. */
+    deviceId?: string;
     /** By device name; a device not listed gets the default routing. */
     routes: Record<string, ChannelSource[]>;
     volumeDb: number;
@@ -543,6 +563,8 @@ export interface BackendError {
 }
 
 export interface AudioDevice {
+  /** The backend's id, absent where it would not last. */
+  id?: string;
   name: string;
   channels: number;
   isDefault: boolean;
@@ -582,9 +604,17 @@ export interface TimecodeInStatus {
   device?: string | null;
 }
 
+/** A device open now; `id` is the backend's, absent where it would not last. */
+export interface OpenDevice {
+  id?: string;
+  name: string;
+  channels: number;
+  sampleRate: number;
+}
+
 export interface EngineStatus {
   /** null: the silent clock runs, there is no device. */
-  device: { name: string; channels: number; sampleRate: number } | null;
+  device: OpenDevice | null;
   problem: {
     code: "noDevice" | "deviceOpen" | "deviceLost" | "media" | "cache";
     message: string;
@@ -625,6 +655,8 @@ export interface MusicSlotStatus {
   /** The device Cuebo waits for; null is System default. */
   wanted: string | null;
   lastChannels: number | null;
+  /** Running on another device than the one chosen. */
+  standIn?: boolean;
 }
 
 /** What the engine makes of a Media 2/3 file. Preparing does not hold up Play: the slot is silent. */
@@ -645,13 +677,15 @@ export type LtcSlotState = "off" | "running" | "lost" | "failed" | "sameAsMusic"
 /** Slot 2 or 3, by place in `ltcSlots`. */
 export interface LtcSlotStatus {
   state: LtcSlotState;
-  device: { name: string; channels: number; sampleRate: number } | null;
+  device: OpenDevice | null;
   /** How many channels the device had when it was last open; null if it never was. */
   lastChannels: number | null;
   /** The device cannot keep up with slot 1's clock: its music is silent, its LTC plays on. */
   behind?: boolean;
   /** Its music was turned on while playing and waits for enough lead: silent for a moment. */
   joining?: boolean;
+  /** Open on another device than the one it is set to. */
+  standIn?: boolean;
 }
 
 export interface OscOutStatus {

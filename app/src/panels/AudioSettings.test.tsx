@@ -5,6 +5,7 @@ import {
   type AudioDevice,
   type AudioPort,
   type ChannelSource,
+  DEFAULT_LTC_SLOT,
   DEFAULT_SETTINGS,
   type EngineLevels,
   type EngineStatus,
@@ -485,3 +486,186 @@ test("without an engine the section says so and its controls are off", async () 
     (dialog.getByRole("button", { name: "Restore Defaults" }) as HTMLButtonElement).disabled,
   ).toBe(true);
 });
+
+const TWINS: AudioDevice[] = [
+  { name: "Speakers", channels: 2, isDefault: true },
+  { id: "alsa:id2", name: "USB (id2)", channels: 2, isDefault: false },
+  { id: "alsa:id1", name: "USB (id1)", channels: 4, isDefault: false },
+];
+const chosenText = (select: HTMLSelectElement) => select.selectedOptions[0]?.textContent;
+const slotSelect = (dialog: ReturnType<typeof within>, n: number) =>
+  dialog.getByRole("combobox", { name: `Slot ${n} device` }) as HTMLSelectElement;
+const SLOT_OFF = { state: "off" as const, device: null, lastChannels: null };
+
+test("slot 1 finds its device by id, under the label it has now", async () => {
+  const backend = new EngineBackend();
+  backend.deviceList = TWINS;
+  const { dialog } = await openAudio(backend, RUNNING, { device: "USB", deviceId: "alsa:id1" });
+  await waitFor(() => expect(deviceSelect(dialog).options).toHaveLength(4));
+  expect(chosenText(deviceSelect(dialog))).toBe("USB (id1) (4 ch)");
+});
+
+test("choosing a device saves its label and its id", async () => {
+  const backend = new EngineBackend();
+  backend.deviceList = TWINS;
+  const { dialog, user } = await openAudio(backend);
+  await waitFor(() => expect(deviceSelect(dialog).options).toHaveLength(4));
+  await user.selectOptions(deviceSelect(dialog), "USB (id2) (2 ch)");
+  expect(saved().device).toBe("USB (id2)");
+  expect(saved().deviceId).toBe("alsa:id2");
+  await user.selectOptions(deviceSelect(dialog), "System default");
+  expect(saved().device).toBe(null);
+  expect(saved().deviceId).toBeUndefined();
+});
+
+test("a device saved by id that is gone is not taken for its twin under the same label", async () => {
+  const backend = new EngineBackend();
+  backend.deviceList = [{ id: "alsa:id2", name: "USB", channels: 2, isDefault: false }];
+  const { dialog } = await openAudio(backend, RUNNING, { device: "USB", deviceId: "alsa:id1" });
+  await waitFor(() => expect(deviceSelect(dialog).options).toHaveLength(3));
+  expect(optionTexts(deviceSelect(dialog))).toEqual([
+    "System default",
+    "USB (2 ch)",
+    "USB (not connected)",
+  ]);
+  expect(chosenText(deviceSelect(dialog))).toBe("USB (not connected)");
+});
+
+test("Restore Defaults leaves no id of the device it leaves", async () => {
+  const backend = new EngineBackend();
+  backend.deviceList = TWINS;
+  const { dialog, user } = await openAudio(backend, RUNNING, {
+    device: "USB (id1)",
+    deviceId: "alsa:id1",
+  });
+  await waitFor(() => expect(chosenText(deviceSelect(dialog))).toBe("USB (id1) (4 ch)"));
+  await user.click(dialog.getByRole("button", { name: "Restore Defaults" }));
+  expect(saved().deviceId).toBeUndefined();
+  expect(chosenText(deviceSelect(dialog))).toBe("System default");
+});
+
+test("a device saved by id is the one listed under its label without an id, as the engine opens it", async () => {
+  const backend = new EngineBackend();
+  backend.deviceList = [{ name: "USB", channels: 2, isDefault: false }];
+  const { dialog } = await openAudio(backend, RUNNING, { device: "USB", deviceId: "alsa:id1" });
+  await waitFor(() => expect(deviceSelect(dialog).options).toHaveLength(2));
+  expect(chosenText(deviceSelect(dialog))).toBe("USB (2 ch)");
+});
+
+test("slot 1 on a stand-in says so, and its device is not connected", async () => {
+  const backend = new EngineBackend();
+  backend.deviceList = [{ id: "alsa:id4", name: "USB (id4)", channels: 2, isDefault: false }];
+  const { dialog } = await openAudio(
+    backend,
+    {
+      ...RUNNING,
+      device: { id: "alsa:id4", name: "USB (id4)", channels: 2, sampleRate: 48000 },
+      musicSlot: { state: "running", wanted: "USB (id1)", lastChannels: 2, standIn: true },
+    },
+    { device: "USB (id1)", deviceId: "alsa:id1" },
+  );
+  await waitFor(() => expect(deviceSelect(dialog).options).toHaveLength(3));
+  expect(chosenText(deviceSelect(dialog))).toBe("USB (id1) (not connected)");
+  expect(
+    dialog.getByText(
+      "In use in place of USB (id1): USB (id4), 2 channels, 48000 Hz · choose it above to keep it",
+    ),
+  ).toBeTruthy();
+});
+
+test("an LTC slot finds and saves its device by id, and its twin is not taken by the other", async () => {
+  const backend = new EngineBackend();
+  backend.deviceList = TWINS;
+  const slot = { ...DEFAULT_LTC_SLOT, enabled: true };
+  const { dialog, user } = await openAudio(backend, RUNNING, {
+    ltcSlots: [
+      { ...slot, device: "USB", deviceId: "alsa:id2" },
+      { ...slot, device: "USB", deviceId: "alsa:id1" },
+    ],
+  });
+  await waitFor(() => expect(slotSelect(dialog, 2).options).toHaveLength(4));
+  expect(chosenText(slotSelect(dialog, 2))).toBe("USB (id2) (2 ch)");
+  const taken = [...slotSelect(dialog, 2).options].filter((option) => option.disabled);
+  expect(taken.map((option) => option.textContent)).toEqual(["USB (id1) (used by slot 3)"]);
+  await user.selectOptions(slotSelect(dialog, 3), "Speakers (2 ch)");
+  await user.selectOptions(slotSelect(dialog, 2), "USB (id1) (4 ch)");
+  expect(saved().ltcSlots[0]).toMatchObject({ device: "USB (id1)", deviceId: "alsa:id1" });
+  expect(saved().ltcSlots[1]?.deviceId).toBeUndefined();
+});
+
+test("an LTC slot on a stand-in says so, and its device is not connected", async () => {
+  const backend = new EngineBackend();
+  backend.deviceList = [{ id: "alsa:id3", name: "USB (id3)", channels: 2, isDefault: false }];
+  const slot = { ...DEFAULT_LTC_SLOT, enabled: true };
+  const { dialog } = await openAudio(
+    backend,
+    {
+      ...RUNNING,
+      ltcSlots: [
+        {
+          state: "running",
+          device: { id: "alsa:id3", name: "USB (id3)", channels: 2, sampleRate: 48000 },
+          lastChannels: 2,
+          standIn: true,
+        },
+        SLOT_OFF,
+      ],
+    },
+    { ltcSlots: [{ ...slot, device: "USB (id1)", deviceId: "alsa:id1" }, OFF_SLOT] },
+  );
+  await waitFor(() => expect(slotSelect(dialog, 2).options).toHaveLength(3));
+  expect(chosenText(slotSelect(dialog, 2))).toBe("USB (id1) (not connected)");
+  expect(dialog.getByTestId("slot-2-status").textContent).toBe(
+    "Connected in place of USB (id1): USB (id3) · 2 output channels",
+  );
+});
+
+test("a slot on slot 1's device names the stand-in slot 1 plays on", async () => {
+  const backend = new EngineBackend();
+  backend.deviceList = [{ id: "alsa:id4", name: "USB (id4)", channels: 2, isDefault: false }];
+  const slot = { ...DEFAULT_LTC_SLOT, enabled: true };
+  const { dialog } = await openAudio(
+    backend,
+    {
+      ...RUNNING,
+      device: { id: "alsa:id4", name: "USB (id4)", channels: 2, sampleRate: 48000 },
+      musicSlot: { state: "running", wanted: "USB (id1)", lastChannels: 2, standIn: true },
+      ltcSlots: [{ state: "sameAsMusic", device: null, lastChannels: null }, SLOT_OFF],
+    },
+    {
+      device: "USB (id1)",
+      deviceId: "alsa:id1",
+      ltcSlots: [{ ...slot, device: "USB (id1)", deviceId: "alsa:id1" }, OFF_SLOT],
+    },
+  );
+  expect(dialog.getByTestId("slot-2-status").textContent).toBe(
+    "Same device as slot 1, on USB (id4) in place of the one chosen: set LTC on its channels",
+  );
+  await waitFor(() => expect(slotSelect(dialog, 2).options).toHaveLength(3));
+  expect(chosenText(slotSelect(dialog, 2))).toBe("USB (id1) (not connected)");
+});
+
+test("a slot on the very device slot 1 plays on in place of its own is on its own device", async () => {
+  const backend = new EngineBackend();
+  backend.deviceList = [{ id: "alsa:id4", name: "USB (id4)", channels: 2, isDefault: false }];
+  const slot = { ...DEFAULT_LTC_SLOT, enabled: true };
+  const { dialog } = await openAudio(
+    backend,
+    {
+      ...RUNNING,
+      device: { id: "alsa:id4", name: "USB (id4)", channels: 2, sampleRate: 48000 },
+      musicSlot: { state: "running", wanted: "USB (id1)", lastChannels: 2, standIn: true },
+      ltcSlots: [{ state: "sameAsMusic", device: null, lastChannels: null }, SLOT_OFF],
+    },
+    {
+      device: "USB (id1)",
+      deviceId: "alsa:id1",
+      ltcSlots: [{ ...slot, device: "USB (id4)", deviceId: "alsa:id4" }, OFF_SLOT],
+    },
+  );
+  expect(dialog.getByTestId("slot-2-status").textContent).toBe(
+    "Same device as slot 1: set LTC on its channels",
+  );
+});
+
+const OFF_SLOT = DEFAULT_LTC_SLOT;
