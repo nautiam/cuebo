@@ -230,6 +230,10 @@ pub enum Command {
     Pause {
         seq: u64,
     },
+    /// A new core takes over a transport told paused: its Load stopped it, it stands paused.
+    Hold {
+        seq: u64,
+    },
     Seek {
         seq: u64,
         position: i64,
@@ -539,6 +543,7 @@ impl Core {
                 Command::Load { .. }
                     | Command::Play { .. }
                     | Command::Pause { .. }
+                    | Command::Hold { .. }
                     | Command::Halt
                     | Command::Seek { .. }
             )
@@ -573,6 +578,13 @@ impl Core {
             Command::Pause { seq } => {
                 self.seq = seq;
                 self.pause();
+            }
+            Command::Hold { seq } => {
+                self.seq = seq;
+                if self.status == Status::Stopped && self.track.is_some() {
+                    self.status = Status::Paused;
+                    self.generation += 1;
+                }
             }
             Command::Halt => self.pause(),
             Command::Tap { slot, tap } => {
