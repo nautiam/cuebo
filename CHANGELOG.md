@@ -95,7 +95,9 @@ page.
 
 ### Known limits
 
-- The installers are not signed: see the note at the top of the release page.
+- The installers are not signed: Windows and macOS warn the first time Cuebo is opened (see
+  *Try it* in the README).
+- No ASIO on Windows: Cuebo plays through WASAPI.
 - A WAV file larger than 4 GB (RF64) cannot be read yet: use FLAC instead.
 - With two identical USB interfaces, if slot 1 loses its interface while the other one is
   plugged in, the music plays on the other one. A slot 2 or 3 set to slot 1's interface
