@@ -2899,6 +2899,8 @@ impl Control {
             }
             Message::Seek(seq, position, _) => {
                 self.sent_seq = seq;
+                // Asked for: a nudge back is shown, not held on the line told before it.
+                self.attach_floor = None;
                 let follows = self.open_unheard();
                 self.turn_unheard(Some(position), None);
                 self.seek_to(position);
@@ -6695,6 +6697,13 @@ impl Control {
             .is_some_and(|(a, b)| back > (b - a) as i64 / 2);
         if back <= 0 || round {
             state.position_samples = position;
+        }
+        // Told on the line ahead of what the new core has rendered: the heard position, held to
+        // that, stands here until it catches up. Across a wrap the floor goes round with it.
+        if let Some((track, floor)) = &mut self.attach_floor {
+            if *track == state.track_id {
+                *floor = state.position_samples;
+            }
         }
         let now = self.epoch.elapsed();
         state.heard_at_unix_ms = unix_ms_at(now.as_nanos() as f64, now, SystemTime::now());
