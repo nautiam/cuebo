@@ -1489,8 +1489,6 @@ struct Public {
     /// Slot 1's core's taps, as the control thread last saw them.
     live_taps: AtomicU64,
     retired_maps: AtomicU64,
-    /// The silent clock's longest wake past its tick, in nanoseconds, since the engine started.
-    silent_late_ns: Arc<AtomicU64>,
 }
 
 /// The caches eviction leaves.
@@ -1819,12 +1817,6 @@ impl Engine {
         self.public.live_taps.load(Ordering::Relaxed) as usize
     }
 
-    /// How late the silent clock woke at worst: what it rendered then is heard that much early.
-    #[doc(hidden)]
-    pub fn silent_clock_worst_late(&self) -> Duration {
-        Duration::from_nanos(self.public.silent_late_ns.load(Ordering::Relaxed))
-    }
-
     /// Old clocks held for the LTC slots that followed them: one never let go is a leak.
     #[doc(hidden)]
     pub fn retired_maps(&self) -> usize {
@@ -1892,7 +1884,6 @@ impl Public {
             slot_mixes: AtomicU64::new(0),
             live_taps: AtomicU64::new(0),
             retired_maps: AtomicU64::new(0),
-            silent_late_ns: Arc::default(),
         }
     }
 
@@ -3958,8 +3949,7 @@ impl Control {
     /// Built with the delay applied: the one wanted may have changed while it played.
     fn silent_clock(&mut self) -> (Option<Output>, Link) {
         let (link, renderer) = Link::new(SILENT_RATE, SILENT_CHANNELS, self.applied_delay_nanos);
-        let late = self.public.silent_late_ns.clone();
-        let output = match Silent::start(renderer, self.epoch, late) {
+        let output = match Silent::start(renderer, self.epoch) {
             Ok(silent) => Some(Output::Silent(silent)),
             Err(error) => {
                 self.device_problem = Some(Problem::DeviceOpen(format!(
