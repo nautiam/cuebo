@@ -220,6 +220,16 @@ export function normalizeCacheCapGb(raw: unknown): number {
   return fits ? raw : CACHE_CAP_GB.default;
 }
 
+/** By id when both have one: twins can be listed under one label. */
+export function namesDevice(
+  chosen: { device: string | null; deviceId?: string },
+  device: { name: string; id?: string },
+): boolean {
+  return chosen.deviceId !== undefined && device.id !== undefined
+    ? chosen.deviceId === device.id
+    : chosen.device === device.name;
+}
+
 /** Two slots whatever was read: a missing or damaged one goes back to its own default. */
 export function normalizeLtcSlots(raw: unknown): LtcSlotSetting[] {
   const list = Array.isArray(raw) ? raw : [];
@@ -228,7 +238,11 @@ export function normalizeLtcSlots(raw: unknown): LtcSlotSetting[] {
   return slots.map((slot, index) =>
     slot.enabled &&
     slot.device !== null &&
-    slots.slice(0, index).some((one) => one.enabled && one.device === slot.device)
+    slots
+      .slice(0, index)
+      .some(
+        (one) => one.enabled && namesDevice(one, { name: slot.device ?? "", id: slot.deviceId }),
+      )
       ? { ...slot, enabled: false }
       : slot,
   );
@@ -239,10 +253,12 @@ function readLtcSlots(list: readonly unknown[]): LtcSlotSetting[] {
     const slot: unknown = list[index];
     const found =
       typeof slot === "object" && slot !== null ? (slot as Record<string, unknown>) : {};
-    const { enabled, device, delayMs, music } = found;
+    const { enabled, device, deviceId, delayMs, music } = found;
+    const named = typeof device === "string" && device.trim() !== "" ? device : null;
     return {
       enabled: enabled === true,
-      device: typeof device === "string" && device.trim() !== "" ? device : null,
+      device: named,
+      ...(named !== null && typeof deviceId === "string" && deviceId !== "" ? { deviceId } : {}),
       delayMs:
         typeof delayMs === "number" &&
         Number.isInteger(delayMs) &&

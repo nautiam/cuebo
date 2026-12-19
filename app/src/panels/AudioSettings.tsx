@@ -14,6 +14,7 @@ import {
   type LtcSlotSetting,
   MAX_LTC_DELAY_MS,
   type MusicSlotStatus,
+  namesDevice,
   type Settings,
 } from "../backend/port";
 import { MeterStrip } from "../meters/MeterStrip";
@@ -39,6 +40,16 @@ const PROBLEMS = {
 } as const;
 
 /** What a device plays when nothing is saved for it. */
+/** A listed device by its id where it has one: twins can share a label. */
+const optionValue = (device: AudioDevice) => device.id ?? device.name;
+
+/** What a choice saves; nothing for the entry of a device not listed, which is chosen already. */
+function choice(devices: AudioDevice[], value: string) {
+  if (value === "") return { device: null, deviceId: undefined };
+  const device = devices.find((one) => optionValue(one) === value);
+  return device && { device: device.name, deviceId: device.id };
+}
+
 export function defaultRouting(channels: number): ChannelSource[] {
   if (channels === 1) return ["mono"];
   return Array.from({ length: channels }, (_, index) =>
@@ -134,10 +145,13 @@ export function AudioSettings() {
   const open = status?.device ?? null;
   const routeName = open ? musicRouteName(open, status?.musicSlot) : null;
   const routing = open && routeName !== null ? routingFor(output.routes, open, routeName) : [];
-  const listed = devices.some((device) => device.name === output.device);
+  const chosen = devices.find((device) => namesDevice(output, device));
   // A twin back under another label is the device chosen, open, and listed under that label.
   const openAs =
-    open && status?.musicSlot?.state === "running" && status.musicSlot.wanted === output.device
+    open &&
+    status?.musicSlot?.state === "running" &&
+    !status.musicSlot.standIn &&
+    status.musicSlot.wanted === output.device
       ? open
       : null;
 
@@ -171,6 +185,15 @@ export function AudioSettings() {
           ? t("settings.audio.waiting.notConnected", { name: slot.wanted })
           : t(`settings.audio.waiting.${slot.state === "notConnected" ? "noDevice" : slot.state}`);
     line = { text, title: status?.problem?.message };
+  } else if (open && slot?.standIn) {
+    line = {
+      text: t("settings.audio.standIn", {
+        wanted: slot.wanted ?? output.device,
+        name: open.name,
+        channels: open.channels,
+        rate: open.sampleRate,
+      }),
+    };
   } else if (open) {
     line = {
       text: t("settings.audio.inUse", {
@@ -197,22 +220,23 @@ export function AudioSettings() {
             <label className="field">
               {t("settings.audio.device")}
               <select
-                value={output.device ?? ""}
+                value={chosen ? optionValue(chosen) : (output.device ?? "")}
                 disabled={!audio}
-                onChange={(event) =>
-                  void updateSection("audioOutput", { device: event.target.value || null })
-                }
+                onChange={(event) => {
+                  const picked = choice(devices, event.target.value);
+                  if (picked) void updateSection("audioOutput", picked);
+                }}
               >
                 <option value="">{t("settings.audio.systemDefault")}</option>
                 {devices.map((device) => (
-                  <option key={device.name} value={device.name}>
+                  <option key={optionValue(device)} value={optionValue(device)}>
                     {t("settings.audio.deviceOption", {
                       name: device.name,
                       channels: device.channels,
                     })}
                   </option>
                 ))}
-                {output.device && !listed ? (
+                {output.device && !chosen ? (
                   <option value={output.device}>
                     {openAs
                       ? t("settings.audio.deviceOption", {
@@ -303,7 +327,7 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
   const delayMs = useEngineStatus((state) => state.status?.outputDelayMs ?? 0);
   const playing = useTransportState().status === "playing";
   const slot = output.ltcSlots[index] ?? DEFAULT_LTC_SLOT;
-  const listed = devices.find((device) => device.name === slot.device);
+  const listed = devices.find((device) => namesDevice(slot, device));
   const same = info?.state === "sameAsMusic";
   // A lost device keeps its table: the channels it had are what is shown.
   const channels = Math.min(
@@ -312,7 +336,9 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
   );
   // One device cannot serve two LTC slots: the other slot's device is offered but not taken.
   const otherIndex = index === 0 ? 1 : 0;
-  const taken = output.ltcSlots[otherIndex]?.device ?? null;
+  const other = output.ltcSlots[otherIndex];
+  const taken = (device: AudioDevice) =>
+    other !== undefined && other.device !== null && namesDevice(other, device);
 
   // In Show Mode while playing the person confirms first; the music is not touched either way.
   const commit = async (
@@ -371,8 +397,16 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
   };
 
   let text: string | null = null;
-  if (same) text = t("settings.audio.slotStatus.same");
-  else if (info?.state === "running" && info.device) {
+  if (same && musicSlot?.standIn && music) {
+    text = t("settings.audio.slotStatus.sameStandIn", { name: music.name });
+  } else if (same) text = t("settings.audio.slotStatus.same");
+  else if (info?.state === "running" && info.device && info.standIn) {
+    text = t("settings.audio.slotStatus.standIn", {
+      wanted: slot.device,
+      name: info.device.name,
+      channels: info.device.channels,
+    });
+  } else if (info?.state === "running" && info.device) {
     text = t("settings.audio.slotStatus.connected", { channels: info.device.channels });
   } else if (info?.state === "failed") {
     text = t("settings.audio.slotStatus.failed");
@@ -389,9 +423,9 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
   const noMusic = slot.enabled && slot.music && routing.length > 0 && !routing.some(carriesMusic);
   // Running, or on slot 1's open device: the device chosen is open, maybe under another label.
   const openChannels =
-    info?.state === "running" && info.device
+    info?.state === "running" && info.device && !info.standIn
       ? info.device.channels
-      : same && music
+      : same && music && !musicSlot?.standIn
         ? music.channels
         : null;
   // On the device of slot 1 the slot plays what slot 1 routes there, and its meter says so.
@@ -437,23 +471,21 @@ function LtcSlot(props: { index: number; devices: AudioDevice[]; disabled: boole
       <label className="field">
         {t("settings.audio.slotDevice", { n })}
         <select
-          value={slot.device ?? ""}
+          value={listed ? optionValue(listed) : (slot.device ?? "")}
           disabled={disabled}
-          onChange={(event) =>
-            void setSlot(
-              { device: event.target.value || null },
-              askBeforeChange("device", { device: event.target.value || null }),
-            )
-          }
+          onChange={(event) => {
+            const picked = choice(devices, event.target.value);
+            if (picked) void setSlot(picked, askBeforeChange("device", picked));
+          }}
         >
           <option value="">{t("settings.audio.slotNone")}</option>
           {devices.map((device) =>
-            device.name === taken ? (
-              <option key={device.name} value={device.name} disabled>
+            taken(device) ? (
+              <option key={optionValue(device)} value={optionValue(device)} disabled>
                 {t("settings.audio.slotTaken", { name: device.name, n: otherIndex + 2 })}
               </option>
             ) : (
-              <option key={device.name} value={device.name}>
+              <option key={optionValue(device)} value={optionValue(device)}>
                 {t("settings.audio.deviceOption", {
                   name: device.name,
                   channels: device.channels,

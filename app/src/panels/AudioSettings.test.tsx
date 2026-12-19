@@ -620,6 +620,8 @@ test("a slot on slot 1's device names the stand-in slot 1 plays on", async () =>
   expect(dialog.getByTestId("slot-2-status").textContent).toBe(
     "Same device as slot 1, on USB (id4) in place of the one chosen: set LTC on its channels",
   );
+  await waitFor(() => expect(slotSelect(dialog, 2).options).toHaveLength(3));
+  expect(chosenText(slotSelect(dialog, 2))).toBe("USB (id1) (not connected)");
 });
 
 const OFF_SLOT = DEFAULT_LTC_SLOT;
