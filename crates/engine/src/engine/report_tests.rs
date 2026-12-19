@@ -359,6 +359,78 @@ fn a_play_on_a_line_run_on_before_its_core_is_heard_is_told_with_when_it_is_hear
     );
 }
 
+/// Played after it was told paused, the state not told again yet: a reopen then does not stand
+/// the new core paused, as it does for a transport told paused.
+#[test]
+fn a_play_applied_before_its_report_is_not_held_as_paused() {
+    assert!(held_as_paused(false), "paused, not played again");
+    assert!(!held_as_paused(true), "played again");
+}
+
+/// Held once it was told paused, played again first or not.
+fn held_as_paused(played: bool) -> bool {
+    let (mut control, mut renderer, _) = control_on_hand();
+    let mut out = vec![0.0; 2 * 480];
+    let frames = 48_000;
+    let track = Arc::new(LoadedTrack {
+        id: "t".into(),
+        media: Some(
+            Media {
+                sample_rate: 48_000,
+                left: vec![0.0; frames].into_boxed_slice(),
+                right: vec![0.0; frames].into_boxed_slice(),
+            }
+            .into(),
+        ),
+        frames: frames as i64,
+        pre_roll: 0,
+        rate: FrameRate::F25,
+        offset_frames: 0,
+        aux: [None, None],
+        mix: [SlotMix::default(); 3],
+    });
+    control.spec = Some(TrackSpec {
+        id: "t".into(),
+        media: None,
+        sample_rate: 48_000,
+        frames: frames as u64,
+        pre_roll_samples: 0,
+        rate: FrameRate::F25,
+        offset_frames: 0,
+        ltc_channels: vec![],
+        main_gain_db: 0.0,
+        aux: [None, None],
+    });
+    let view = View {
+        id: "t".into(),
+        rate: 48_000,
+        pre_roll: (0, 0),
+        frames: (frames as i64, frames as i64),
+    };
+    control.views.push_back((1, Some(Arc::new(view))));
+    control.send(Command::Load {
+        seq: 1,
+        track: Some(track),
+    });
+    control.send(Command::Play { seq: 2 });
+    renderer.render(&mut out, 1_000_000_000);
+    control.send(Command::Pause { seq: 3 });
+    renderer.render(&mut out, 1_010_000_000);
+    control.report();
+    let shown = lock(&control.public.state).clone();
+    assert_eq!(
+        (shown.status, shown.track_id.as_deref()),
+        (Status::Paused, Some("t"))
+    );
+    if played {
+        control.send(Command::Play { seq: 4 });
+        renderer.render(&mut out, 1_020_000_000);
+        assert!(control.playing());
+    }
+    control.hold();
+    control.told_paused
+}
+
 fn short(id: &str) -> TrackSpec {
     TrackSpec {
         id: id.into(),

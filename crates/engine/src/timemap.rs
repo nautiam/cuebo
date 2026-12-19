@@ -334,6 +334,13 @@ impl TimeMap {
         self.rendered_until.load(Ordering::Acquire)
     }
 
+    /// The latest anchor, and until when what is rendered is heard. Read in this order: a
+    /// render anchors its block before it tells it rendered, so the anchor is never older.
+    pub fn read_with_rendered_until(&self) -> (Anchor, u64) {
+        let until = self.heard_rendered_until();
+        (self.read(), until)
+    }
+
     /// The latest generation a command began, from its first anchor.
     pub fn asked(&self) -> Option<Anchor> {
         let anchor = from_cells(self.asked.read());
@@ -488,6 +495,34 @@ mod tests {
         }
         done.store(true, Ordering::Relaxed);
         writer.join().unwrap();
+    }
+
+    /// The audio thread anchors a block before it tells it rendered: read as a pair, what is
+    /// rendered is never told past the anchor read with it. Each block here is numbered by
+    /// its anchor's generation and by the until it tells, so the two compare.
+    #[test]
+    fn a_rendered_until_is_never_read_newer_than_its_anchor() {
+        let map = Arc::new(TimeMap::default());
+        let done = Arc::new(AtomicBool::new(false));
+        let writer = {
+            let (map, done) = (map.clone(), done.clone());
+            std::thread::spawn(move || {
+                let mut p = 1i64;
+                while !done.load(Ordering::Relaxed) {
+                    map.publish(anchor(p, p as u64 * 7, p as u64));
+                    map.rendered_until(p as u64);
+                    p += 1;
+                }
+            })
+        };
+        let newer = (0..1_000_000).find_map(|_| {
+            let (seen, until) = map.read_with_rendered_until();
+            (until != u64::MAX && until > seen.generation).then_some((until, seen.generation))
+        });
+        // Stopped first: a writer left spinning would slow the tests after this one.
+        done.store(true, Ordering::Relaxed);
+        writer.join().unwrap();
+        assert_eq!(newer, None, "rendered until read with an older anchor");
     }
 
     #[test]

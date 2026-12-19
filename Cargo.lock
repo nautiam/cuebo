@@ -889,6 +889,7 @@ dependencies = [
 name = "cuebo-engine"
 version = "0.1.0"
 dependencies = [
+ "audio_thread_priority",
  "cpal",
  "cuebo-media",
  "hound",

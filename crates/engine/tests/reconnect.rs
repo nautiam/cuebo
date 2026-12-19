@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{sleep, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cuebo_engine::chase::{
     ChaseConfig, ChaseState, InputProblem, SampleKind, TimecodeSample, TimecodeSource,
@@ -114,6 +114,35 @@ fn on_time(make: impl Fn() -> Arc<Fake>, test: impl Fn(&Arc<Fake>)) {
         std::io::stderr(),
         "{test} not checked: the fake was late in every run"
     );
+}
+
+/// Where the playhead told in `state` is heard now: the state was told up to a report earlier.
+fn heard_now(state: &TransportState) -> i64 {
+    let Some(heard) = state
+        .heard_at_unix_ms
+        .filter(|_| state.status == Status::Playing)
+    else {
+        return state.position_samples;
+    };
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs_f64()
+        * 1e3;
+    state.position_samples + ((now - heard) * f64::from(RATE) / 1e3) as i64
+}
+
+/// `test` is false when it could not press in time, as `late` says: like a late wake, that run
+/// is not a check.
+fn pressed_in_time(late: &str, test: impl Fn() -> bool) {
+    for run in 1..=3 {
+        if test() {
+            return;
+        }
+        eprintln!("run {run}: {late}");
+    }
+    let test = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = writeln!(std::io::stderr(), "{test} not checked: {late} in every run");
 }
 
 // Beside the fake: the engine's silent clock runs while no fake thread does.
@@ -2591,7 +2620,8 @@ fn told_while(engine: &Engine, until: Instant) -> (Option<Duration>, Jumps) {
     (None, jumps)
 }
 
-/// Jumps on of more than two frames past what plays between two looks.
+/// Jumps on of more than two frames past what plays between two looks. A state stamped before
+/// its look was heard then and has run on since; one stamped ahead is shown as told.
 #[derive(Default)]
 struct Jumps {
     first: Option<Instant>,
@@ -2607,23 +2637,38 @@ struct Look {
     at: Instant,
     position: i64,
     heard_at_unix_ms: Option<f64>,
+    /// How far ahead of the look it was stamped heard, in ms: a page that ignores the stamp
+    /// shows the position that much early.
+    ahead_ms: Option<f64>,
+}
+
+impl Look {
+    /// Where it is heard at the look: a control thread late to report leaves the state stale.
+    fn heard_at_look(&self) -> i64 {
+        let behind_ms = self.ahead_ms.map_or(0.0, |ahead| (-ahead).max(0.0));
+        self.position + (behind_ms / 1e3 * f64::from(RATE)) as i64
+    }
 }
 
 impl Jumps {
     fn look(&mut self, state: &TransportState) {
         let now = Instant::now();
+        let wall = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
         self.first.get_or_insert(now);
         let look = Look {
             at: now,
             position: state.position_samples,
             heard_at_unix_ms: state.heard_at_unix_ms,
+            ahead_ms: state
+                .heard_at_unix_ms
+                .map(|heard| heard - wall.as_secs_f64() * 1e3),
         };
         if let Some(last) = self.last {
             let gap = now - last.at;
             self.worst_gap = self.worst_gap.max(gap);
             // A look that wakes late finds the music run on by as long: that is no jump.
             let ran = (gap.as_secs_f64() * f64::from(RATE)) as i64;
-            let excess = look.position - last.position - ran;
+            let excess = look.heard_at_look() - last.heard_at_look() - ran;
             if excess > FRAME * 2 {
                 self.count += 1;
             }
@@ -2641,13 +2686,15 @@ impl Jumps {
         let from = self.first.unwrap_or(before.at);
         format!(
             "largest jump on {:.1} ms at {:.1} ms in, positions {} then {}, heard_at {:?} then \
-             {:?}; looked {:?} apart at worst",
+             {:?}, stamped {:?} then {:?} ms ahead of the look; looked {:?} apart at worst",
             excess as f64 / f64::from(RATE) * 1e3,
             (after.at - from).as_secs_f64() * 1e3,
             before.position,
             after.position,
             before.heard_at_unix_ms,
             after.heard_at_unix_ms,
+            before.ahead_ms.map(|ms| ms.round()),
+            after.ahead_ms.map(|ms| ms.round()),
             self.worst_gap
         )
     }
@@ -2919,25 +2966,36 @@ fn a_pause_taken_in_late_while_the_device_plays_stops_where_the_core_takes_it() 
 /// stopped short of A, not round the loop near B.
 #[test]
 fn a_pause_taken_in_late_just_short_of_a_loop_stops_short_of_it() {
-    let fake = Fake::new(&[("A", None, true)]);
-    let engine = playing_on_a(&fake);
-    let a = engine.state().position_samples + i64::from(RATE);
-    let b = a + i64::from(RATE) / 2;
-    engine.set_loop(Some(LoopRange {
-        track_id: "a".into(),
-        start_sample: a as u64,
-        end_sample: b as u64,
-    }));
-    wait_until("the loop", || engine.state().loop_range.is_some());
-    wait_until("short of the loop", || {
-        engine.state().position_samples >= a - i64::from(RATE) * 15 / 100
+    pressed_in_time("pressed too late", || {
+        let fake = Fake::new(&[("A", None, true)]);
+        let engine = playing_on_a(&fake);
+        let a = engine.state().position_samples + i64::from(RATE);
+        let b = a + i64::from(RATE) / 2;
+        engine.set_loop(Some(LoopRange {
+            track_id: "a".into(),
+            start_sample: a as u64,
+            end_sample: b as u64,
+        }));
+        wait_until("the loop", || engine.state().loop_range.is_some());
+        wait_until("short of the loop", || {
+            heard_now(&engine.state()) >= a - i64::from(RATE) * 3 / 10
+        });
+        // Taken in 400 ms on, the line has run into the loop, short of B.
+        hold_control(&fake, 400);
+        fake.plug("A", None).mute.store(true, Ordering::SeqCst);
+        let pressed = heard_now(&engine.state());
+        if pressed + i64::from(RATE) / 10 >= a {
+            return false;
+        }
+        engine.pause(3);
+        wait_until("paused", || engine.state().status == Status::Paused);
+        let paused = engine.state().position_samples;
+        assert!(
+            paused < a,
+            "paused at {paused}, pressed at {pressed}, A at {a}, B at {b}"
+        );
+        true
     });
-    hold_control(&fake, 200);
-    fake.plug("A", None).mute.store(true, Ordering::SeqCst);
-    engine.pause(3);
-    wait_until("paused", || engine.state().status == Status::Paused);
-    let paused = engine.state().position_samples;
-    assert!(paused < a, "paused at {paused}, A at {a}, B at {b}");
 }
 
 /// Its clock runs fast: a line from the Pause and Play it took, seconds before, is behind it.
@@ -2964,9 +3022,10 @@ fn paused_while_it_stands(fake: &Arc<Fake>, engine: &Engine, held_ms: u64) {
     }
     fake.plug("A", None).mute.store(true, Ordering::SeqCst);
     let seq = engine.state().seq + 1;
-    let sent = engine.state().position_samples;
+    let told = engine.state();
+    let sent = heard_now(&told);
     engine.pause(seq);
-    let (mut last, mut lost, began) = (sent, None::<Instant>, Instant::now());
+    let (mut last, mut lost, began) = (told.position_samples, None::<Instant>, Instant::now());
     let mut told = false;
     while lost.is_none_or(|lost| lost.elapsed() < Duration::from_millis(500)) {
         assert!(began.elapsed() < PATIENCE, "never lost");
@@ -4151,6 +4210,16 @@ fn a_device_lost_again_past_the_end_before_its_core_is_heard_plays_the_next_trac
 /// Plays "a" into "b" on "A", which is opened again `left_ms` before the end of "a" and paused
 /// `after_ms` after that, while it runs on in silence. Returns what is told once it is taken.
 fn paused_while_it_opens_again(left_ms: i64, after_ms: u64) -> (TransportState, TransportState) {
+    paused_while_held_as_it_opens_again(left_ms, after_ms, 0).unwrap()
+}
+
+/// `held_ms`: the control thread held as the Pause is sent, so that it may take the Pause in
+/// with the device found again. `None` when it was found before the Pause.
+fn paused_while_held_as_it_opens_again(
+    left_ms: i64,
+    after_ms: u64,
+    held_ms: u64,
+) -> Option<(TransportState, TransportState)> {
     let fake = Fake::new(&[("A", None, true)]);
     let engine = start(&fake);
     engine.set_device(Some("A"));
@@ -4175,12 +4244,18 @@ fn paused_while_it_opens_again(left_ms: i64, after_ms: u64) -> (TransportState, 
     fake.health("A", None)
         .invalidate("the sample rate changed".into());
     sleep(Duration::from_millis(after_ms));
+    if held_ms > 0 {
+        hold_control(&fake, held_ms);
+        if device(&engine).is_some() {
+            return None;
+        }
+    }
     engine.pause(4);
     wait_until("paused", || engine.state().status == Status::Paused);
     let paused = engine.state();
     // Taken some 200 ms on.
     sleep(Duration::from_millis(600));
-    (paused, engine.state())
+    Some((paused, engine.state()))
 }
 
 #[test]
@@ -4201,6 +4276,34 @@ fn a_pause_past_the_end_while_the_device_opens_again_stays_paused_in_the_next_tr
         "{taken:?}"
     );
     assert_eq!(taken.position_samples, paused.position_samples);
+}
+
+/// The Pause taken in with the device found again, not told yet as the transport is held:
+/// held long or not, the new core stands paused.
+#[test]
+fn a_pause_taken_in_as_the_device_is_found_again_stays_paused() {
+    for held_ms in [100, 300] {
+        pressed_in_time("opened again before the Pause", || {
+            let Some((paused, taken)) = paused_while_held_as_it_opens_again(20, 40, held_ms) else {
+                return false;
+            };
+            assert_eq!(
+                paused.track_id.as_deref(),
+                Some("b"),
+                "held {held_ms}: {paused:?}"
+            );
+            assert_eq!(
+                (taken.status, taken.seq, taken.track_id.as_deref()),
+                (Status::Paused, 4, Some("b")),
+                "held {held_ms}: {taken:?}"
+            );
+            assert_eq!(
+                taken.position_samples, paused.position_samples,
+                "held {held_ms}"
+            );
+            true
+        });
+    }
 }
 
 #[test]

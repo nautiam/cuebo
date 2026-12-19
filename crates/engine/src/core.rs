@@ -247,7 +247,8 @@ pub enum Command {
         /// Where the line was as it began to run on, `None` for one with no past: see
         /// `round_back`.
         came: Option<i64>,
-        /// A Play off a line that stood: heard early, it starts where it stood, not before.
+        /// A Seek, or a Play off a line that stood: heard early, it keeps where it is rather than
+        /// stepping back.
         stood: bool,
     },
     ReturnToStart {
