@@ -2031,6 +2031,30 @@ fn a_chase_seek_while_the_device_stands_is_told_at_once() {
     );
 }
 
+/// The timecode jumps while "A" stands, and "A" calls back again before it is taken as lost:
+/// the music comes in on the timecode, not late by as long as "A" stood.
+#[test]
+fn a_chase_seek_while_the_device_stands_comes_in_on_the_timecode_when_it_calls_back() {
+    let fake = chasing_fake();
+    let plug = fake.plug("A", None);
+    plug.skips_mute.store(true, Ordering::SeqCst);
+    let (engine, sent) = chasing(&fake);
+    sleep(Duration::from_millis(1_000));
+    plug.mute.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(300));
+    sent.skipped.fetch_add(50, Ordering::SeqCst);
+    sleep(Duration::from_millis(300));
+    plug.mute.store(false, Ordering::SeqCst);
+    let resumed = Instant::now();
+    sleep(Duration::from_millis(500));
+    let (off, breaks) = line_from(&fake, resumed + Duration::from_millis(100), &sent);
+    assert_eq!(device(&engine).as_deref(), Some("A"), "taken as lost");
+    assert!(
+        off.is_some_and(|off| off.abs() < 20.0) && breaks == 0,
+        "came in {off:?} ms off, {breaks} breaks"
+    );
+}
+
 /// The chase's play on "A" standing, then the timecode jumps: told playing all through, on the
 /// line the jump moved.
 #[test]
@@ -2054,11 +2078,12 @@ fn a_chase_seek_on_a_line_while_the_device_stands_plays_on() {
 }
 
 /// The chase's first play comes while "A" stands, its lead not learnt yet: told playing all
-/// through, not paused by a seek to learn the lead on a line the core never played.
+/// through on one line, with no seek to learn the lead on a line the core never played.
 #[test]
 fn a_chase_that_has_not_learnt_its_lead_plays_on_one_line_while_the_device_stands() {
     let fake = chasing_fake();
     let engine = start_loading(&fake, ramp());
+    engine.set_output_delay(Duration::from_millis(300));
     engine.set_device(Some("A"));
     engine.load(1, Some(spec()));
     wait_until("A", || device(&engine).as_deref() == Some("A"));
@@ -2076,9 +2101,9 @@ fn a_chase_that_has_not_learnt_its_lead_plays_on_one_line_while_the_device_stand
     });
     engine.set_timecode_in(Some((source, ChaseConfig::default(), ChaseMode::Chase)));
     told_playing_at_once(&engine, started);
-    let paused = paused_while(&engine, started + Duration::from_millis(1_300));
+    let (paused, jumps) = told_while(&engine, started + Duration::from_millis(1_300));
     assert_eq!(device(&engine).as_deref(), Some("A"), "taken as lost");
-    assert_eq!(paused, None, "told paused");
+    assert_eq!((paused, jumps), (None, 0), "told paused, or jumped on");
 }
 
 /// The chase's play on "A" standing, then the timecode is gone: the chase pauses at once, not
@@ -2104,7 +2129,9 @@ fn a_timecode_gone_while_the_device_stands_on_a_chase_play_pauses() {
             .is_some_and(|status| status.state == ChaseState::NoSignal)
     });
     let gone = Instant::now();
+    let mut ran = engine.state().position_samples;
     while engine.state().status == Status::Playing && gone.elapsed() < PATIENCE {
+        ran = engine.state().position_samples;
         sleep(Duration::from_millis(5));
     }
     let (told, on) = (gone.elapsed(), device(&engine));
@@ -2112,18 +2139,33 @@ fn a_timecode_gone_while_the_device_stands_on_a_chase_play_pauses() {
         told < Duration::from_millis(500),
         "told after {told:?}, on {on:?}"
     );
+    // Where the line stops, not back where the core stood.
+    let at = engine.state().position_samples;
+    assert!(at >= ran - FRAME, "paused at {at}, told playing at {ran}");
 }
 
 /// When, from now until `until`, the transport was first told not playing.
 fn paused_while(engine: &Engine, until: Instant) -> Option<Duration> {
+    told_while(engine, until).0
+}
+
+/// From now until `until`: when the transport was first told not playing, and how often it
+/// jumped on by more than two frames while playing.
+fn told_while(engine: &Engine, until: Instant) -> (Option<Duration>, usize) {
     let from = Instant::now();
+    let (mut last, mut jumps) = (engine.state().position_samples, 0);
     while Instant::now() < until {
-        if engine.state().status != Status::Playing {
-            return Some(from.elapsed());
+        let state = engine.state();
+        if state.status != Status::Playing {
+            return (Some(from.elapsed()), jumps);
         }
+        if state.position_samples - last > FRAME * 2 {
+            jumps += 1;
+        }
+        last = state.position_samples;
         sleep(Duration::from_millis(3));
     }
-    None
+    (None, jumps)
 }
 
 fn told_playing_at_once(engine: &Engine, started: Instant) {

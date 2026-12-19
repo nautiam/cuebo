@@ -6288,8 +6288,10 @@ impl Control {
                 let off_frames = off / f64::from(spec.sample_rate) * fps(spec.rate);
                 // What `heard` was read with: a render since may have applied the seek unheard.
                 let applied = self.state_commands;
+                // The core never played the line: what is told of it says nothing of the lead.
+                let on_line = self.plays_on_line();
                 let chase = self.chase.as_mut().unwrap();
-                if !chase.learnt {
+                if !chase.learnt && !on_line {
                     // Only a seek of its own says how late what it sends is heard.
                     let Some(probe) = chase.probe else {
                         let lead = chase.lead;
@@ -6346,9 +6348,12 @@ impl Control {
             }
             ChaseState::NoSignal => {
                 self.drop_waiting_play();
-                if self.playing() {
+                if self.playing() || self.plays_on_line() {
                     let seq = self.sent_seq;
+                    let follows = self.open_unheard();
+                    self.turn_unheard(None, Some(false));
                     self.send(Command::Pause { seq });
+                    self.line_took_all(follows);
                 }
             }
             ChaseState::Locking => self.drop_waiting_play(),
@@ -6415,7 +6420,11 @@ impl Control {
             chase.held = None;
         }
         // Timecode coming in does not wait: a short silence beats falling behind it.
+        let follows = self.open_unheard();
         self.jump(position, false, None);
+        self.turn_unheard(Some(position), None);
+        self.land_on_line();
+        self.line_took_all(follows);
         let applied_at = self.commands_sent + self.backlog.len() as u64;
         if let Some(chase) = &mut self.chase {
             chase.probe = Some(Probe { applied_at, lead });
