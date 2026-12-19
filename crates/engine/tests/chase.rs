@@ -16,7 +16,7 @@ use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
 use cuebo_engine::{
     ArtnetConfig, ArtnetTarget, ChaseMode, DeviceInfo, Driver, EndAction, Engine, EngineEvent,
     InProblem, Loader, LoopRange, Media, MediaError, MediaInfo, OpenDevice, PacketSink, Problem,
-    Status, StreamConfig, TrackSpec, TransportState,
+    Status, StreamConfig, TrackSpec, TransportState, RESYNC_FRAMES,
 };
 use timecode::FrameRate;
 
@@ -1719,13 +1719,23 @@ fn a_new_mode_or_config_keeps_the_source() {
         ..ChaseConfig::default()
     };
     engine.set_chase(offset, ChaseMode::Chase);
-    wait_status(&engine, Status::Playing);
+    wait_until("Playing", 5.0, || engine.state().status == Status::Playing);
     assert_eq!(engine.state().driver, Driver::Chase);
     // The offset puts the track a second ahead of the sender. Each step of the chase waits on
-    // a timer, which a loaded runner stretches: waited for, not timed.
-    wait_until("a second ahead", 5.0, || {
-        (lag(&engine, &sender) - 25.0).abs() < 1.0
-    });
+    // a timer, which a loaded runner stretches: waited for, not timed. A stall at the learnt
+    // seek may leave it up to RESYNC_FRAMES off: the chase does not reseek inside that.
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        let off = lag(&engine, &sender) - 25.0;
+        if off.abs() <= RESYNC_FRAMES {
+            break;
+        }
+        assert!(
+            Instant::now() < until,
+            "never a second ahead: {off:.2} frames off"
+        );
+        sleep(Duration::from_millis(2));
+    }
 
     engine.set_chase(offset, ChaseMode::Follow);
     wait_until("following", 1.0, || engine.state().driver == Driver::App);
