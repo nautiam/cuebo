@@ -2584,8 +2584,8 @@ struct Chase {
     /// The track position the chase last paused the transport at.
     held: Option<i64>,
     device_tried: Option<Instant>,
-    /// When the device last stood while playing: what it dropped leaves the music late, short of
-    /// a resync.
+    /// When the device last stood while playing, dropping what it missed or not: what it dropped
+    /// leaves the music late, short of a resync.
     stood: Option<Instant>,
 }
 
@@ -6617,7 +6617,7 @@ impl Control {
                     }
                     chase.learnt = true;
                 }
-                // Judged once what the device rendered after it is heard, as a seek is.
+                // Judged CHASE_SETTLE + heard_in after the last still tick, as a seek is.
                 let stood = chase
                     .stood
                     .filter(|at| now >= *at + CHASE_SETTLE + heard_in);
@@ -6738,6 +6738,8 @@ impl Control {
             chase.moved = Some(now);
             chase.off_since = None;
             chase.held = None;
+            // What the seek lands on is judged as any seek; a play after a pause is one too.
+            chase.stood = None;
         }
         // Timecode coming in does not wait: a short silence beats falling behind it. Landed by
         // when it is heard: a render that wakes late would otherwise start it early.
