@@ -46,6 +46,9 @@ struct Fake {
     stalled: Arc<AtomicBool>,
     /// The rate the next stream opens at; 0 is `RATE`.
     rate: AtomicU32,
+    /// Its blocks are heard a block after they are rendered, with that latency told, as a
+    /// real device's.
+    like_a_device: AtomicBool,
     /// How late its threads or the probe woke at worst, in ns: a real callback is never late.
     worst_late_ns: Arc<AtomicU64>,
 }
@@ -134,6 +137,7 @@ impl Devices for Fake {
         let stop = Arc::new(AtomicBool::new(false));
         let (stopping, beat, stalled) = (stop.clone(), health.clone(), self.stalled.clone());
         let worst_late = self.worst_late_ns.clone();
+        let like_a_device = self.like_a_device.load(Ordering::SeqCst);
         let thread = std::thread::spawn(move || {
             let began = Instant::now();
             let mut clock = 0u64;
@@ -142,8 +146,17 @@ impl Devices for Fake {
             while !stopping.load(Ordering::SeqCst) {
                 let due = began.elapsed().as_nanos() as u64 * u64::from(rate) / 1_000_000_000;
                 while clock + block <= due && !stalled.load(Ordering::SeqCst) {
-                    let at = began.duration_since(epoch).as_nanos() as u64
-                        + clock * 1_000_000_000 / u64::from(rate);
+                    let latency = block * 1_000_000_000 / u64::from(rate);
+                    let at = if like_a_device {
+                        beat.note_guessed_latency(latency, block as usize);
+                        // On its own clock: the moment the thread wakes is no part of it.
+                        began.duration_since(epoch).as_nanos() as u64
+                            + (clock + block) * 1_000_000_000 / u64::from(rate)
+                            + latency
+                    } else {
+                        began.duration_since(epoch).as_nanos() as u64
+                            + clock * 1_000_000_000 / u64::from(rate)
+                    };
                     renderer.render(&mut out, at);
                     beat.callback();
                     clock += block;
@@ -1173,14 +1186,14 @@ const STANDS: Duration = Duration::from_millis(35);
 fn stream_invalidated_while_playing_never_stands() {
     for delay in [0, 100] {
         on_time(|fake| {
+            // The fake's own stamps, a block early and with no latency, put the return a block late.
+            fake.like_a_device.store(true, Ordering::SeqCst);
             let rates = Arc::default();
             let engine = playing_long_after(fake, &rates, Duration::from_millis(delay));
             sleep(Duration::from_millis(500));
             invalidate(fake);
             let longest = plays_on_standing(&engine, Duration::from_millis(2_000));
-            // Known gap, task 17: it stands while the stream opens again, 31-33 ms here.
-            let stands = Duration::from_millis(60);
-            assert!(longest < stands, "D {delay} ms: stood {longest:?}");
+            assert!(longest < STANDS, "D {delay} ms: stood {longest:?}");
         });
     }
 }
@@ -1195,6 +1208,63 @@ fn lost_while_playing_never_stands() {
             lose(&engine, fake);
             let longest = plays_on_standing(&engine, Duration::from_millis(1_500));
             assert!(longest < STANDS, "D {delay} ms: stood {longest:?}");
+        });
+    }
+}
+
+/// How far behind the clock the position is told, in ms, at its freshest over `long`.
+fn told_behind(engine: &Engine, origin: Instant, long: Duration) -> f64 {
+    let from = Instant::now();
+    let mut last = engine.state().position_samples;
+    let mut least = f64::MAX;
+    while from.elapsed() < long {
+        let position = engine.state().position_samples;
+        if position != last {
+            let per_ms = f64::from(spec().sample_rate) / 1e3;
+            let behind = origin.elapsed().as_secs_f64() * 1e3 - position as f64 / per_ms;
+            least = least.min(behind);
+            last = position;
+        }
+        nap(Duration::from_millis(1));
+    }
+    least
+}
+
+#[test]
+fn an_invalidated_stream_comes_back_on_the_line_it_ran_on() {
+    for delay in [0, 100] {
+        on_time(|fake| {
+            fake.like_a_device.store(true, Ordering::SeqCst);
+            let rates = Arc::default();
+            let engine = playing_long_after(fake, &rates, Duration::from_millis(delay));
+            let origin = Instant::now();
+            sleep(Duration::from_millis(300));
+            let (mut moved, mut ahead) = (Vec::new(), Vec::new());
+            for _ in 0..6 {
+                let before = told_behind(&engine, origin, Duration::from_millis(150));
+                let first = fake.health.lock().unwrap().clone().unwrap();
+                invalidate(fake);
+                let began = Instant::now();
+                while !(engine.status().device.is_some()
+                    && !Arc::ptr_eq(fake.health.lock().unwrap().as_ref().unwrap(), &first))
+                {
+                    assert!(began.elapsed() < Duration::from_secs(2), "not back");
+                    nap(Duration::from_millis(2));
+                }
+                // Until the new core is heard the line is told; never ahead of it.
+                let early = told_behind(&engine, origin, Duration::from_millis(100));
+                let after = told_behind(&engine, origin, Duration::from_millis(150));
+                moved.push(((after - before) * 10.0).round() / 10.0);
+                ahead.push(((before - early) * 10.0).round() / 10.0);
+            }
+            assert!(
+                moved.iter().all(|moved| moved.abs() < 5.0),
+                "D {delay} ms: the music came back {moved:?} ms off its line"
+            );
+            assert!(
+                ahead.iter().all(|&ahead| ahead < 1.5),
+                "D {delay} ms: told {ahead:?} ms ahead of the line as it came back"
+            );
         });
     }
 }
