@@ -717,12 +717,26 @@ pub fn settings_save(
             "MTC in and MTC out cannot use the same MIDI port",
         ));
     }
-    // The video window's place is the shell's: the page's copy may be older. Held while saving,
-    // so the window's own save, or one of learnt ids, cannot cross this one.
-    let place = app.state::<VideoPlace>();
-    let place = place.lock();
     // The engine follows the settings even when the file cannot be written.
-    let settings = host.apply_saved(&settings);
+    saved_with_place(
+        &app.state::<VideoPlace>(),
+        || host.apply_saved(&settings),
+        |settings| {
+            settings::save(&config_dir(&app)?, settings)
+                .map_err(|error| CommandError::new("io", error))
+        },
+    )
+}
+
+/// The video window's place is the shell's: the page's copy may be older. Held while saving,
+/// so the window's own save, or one of learnt ids, cannot cross this one.
+fn saved_with_place<T>(
+    place: &VideoPlace,
+    apply: impl FnOnce() -> Settings,
+    write: impl FnOnce(&Settings) -> T,
+) -> T {
+    let place = place.lock();
+    let settings = apply();
     let settings = Settings {
         video: settings::Video {
             window: place.clone(),
@@ -730,7 +744,7 @@ pub fn settings_save(
         },
         ..settings
     };
-    settings::save(&config_dir(&app)?, &settings).map_err(|error| CommandError::new("io", error))
+    write(&settings)
 }
 
 /// Off the engine's thread, and under the video window's lock as every save.
