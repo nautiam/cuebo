@@ -1214,6 +1214,26 @@ struct Sent {
     origin: Instant,
     stopped: Arc<AtomicBool>,
     skipped: Arc<AtomicU64>,
+    /// No timecode comes in while set.
+    gone: Arc<AtomicBool>,
+}
+
+/// A source that sends nothing while `gone`.
+struct Cut {
+    source: Timecode25,
+    gone: Arc<AtomicBool>,
+}
+
+impl TimecodeSource for Cut {
+    fn poll(&mut self, out: &mut Vec<TimecodeSample>) {
+        let mut cut = Vec::new();
+        let gone = self.gone.load(Ordering::SeqCst);
+        self.source.poll(if gone { &mut cut } else { out });
+    }
+
+    fn problem(&self) -> Option<InputProblem> {
+        None
+    }
 }
 
 impl Sent {
@@ -1240,13 +1260,17 @@ fn chasing_with(fake: &Arc<Fake>, delay: Duration) -> (Engine, Sent) {
         origin: Instant::now(),
         stopped: Arc::default(),
         skipped: Arc::default(),
+        gone: Arc::default(),
     };
-    let source = Box::new(Timecode25 {
-        origin: sent.origin,
-        emitted: 0,
-        stopped: sent.stopped.clone(),
-        skipped: sent.skipped.clone(),
-        stood: None,
+    let source = Box::new(Cut {
+        source: Timecode25 {
+            origin: sent.origin,
+            emitted: 0,
+            stopped: sent.stopped.clone(),
+            skipped: sent.skipped.clone(),
+            stood: None,
+        },
+        gone: sent.gone.clone(),
     });
     engine.set_timecode_in(Some((source, ChaseConfig::default(), ChaseMode::Chase)));
     wait_until("the chase plays", || {
@@ -1981,6 +2005,125 @@ fn a_chase_play_while_the_music_loads_and_the_device_stands_waits_for_the_music(
     }
     assert!(locked(&engine), "the chase never locked");
     assert_eq!(told, None, "told playing while the music loads");
+}
+
+/// The timecode jumps two seconds on while "A" stands: the chase's seek is told at once, not
+/// once "A" is lost.
+#[test]
+fn a_chase_seek_while_the_device_stands_is_told_at_once() {
+    let fake = chasing_fake();
+    let (engine, sent) = chasing(&fake);
+    sleep(Duration::from_millis(1_000));
+    fake.plug("A", None).mute.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(300));
+    let before = engine.state().position_samples;
+    let jumped = Instant::now();
+    sent.skipped.fetch_add(50, Ordering::SeqCst);
+    // Further than the old line runs in the time allowed.
+    let past = before + i64::from(RATE) * 3 / 2;
+    while engine.state().position_samples < past && jumped.elapsed() < PATIENCE {
+        sleep(Duration::from_millis(5));
+    }
+    let (told, on) = (jumped.elapsed(), device(&engine));
+    assert!(
+        told < Duration::from_millis(500),
+        "told after {told:?}, on {on:?}"
+    );
+}
+
+/// The chase's play on "A" standing, then the timecode jumps: told playing all through, on the
+/// line the jump moved.
+#[test]
+fn a_chase_seek_on_a_line_while_the_device_stands_plays_on() {
+    let fake = chasing_fake();
+    let (engine, sent) = chasing(&fake);
+    sleep(Duration::from_millis(1_000));
+    sent.stopped.store(true, Ordering::SeqCst);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    sleep(Duration::from_millis(300));
+    fake.plug("A", None).mute.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(300));
+    let started = Instant::now();
+    sent.stopped.store(false, Ordering::SeqCst);
+    told_playing_at_once(&engine, started);
+    sleep(Duration::from_millis(100));
+    sent.skipped.fetch_add(50, Ordering::SeqCst);
+    let paused = paused_while(&engine, started + Duration::from_millis(1_300));
+    assert_eq!(device(&engine).as_deref(), Some("A"), "taken as lost");
+    assert_eq!(paused, None, "told paused");
+}
+
+/// The chase's first play comes while "A" stands, its lead not learnt yet: told playing all
+/// through, not paused by a seek to learn the lead on a line the core never played.
+#[test]
+fn a_chase_that_has_not_learnt_its_lead_plays_on_one_line_while_the_device_stands() {
+    let fake = chasing_fake();
+    let engine = start_loading(&fake, ramp());
+    engine.set_device(Some("A"));
+    engine.load(1, Some(spec()));
+    wait_until("A", || device(&engine).as_deref() == Some("A"));
+    wait_until("loaded", || engine.state().track_id.is_some());
+    sleep(Duration::from_millis(500));
+    fake.plug("A", None).mute.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(300));
+    let started = Instant::now();
+    let source = Box::new(Timecode25 {
+        origin: started,
+        emitted: 0,
+        stopped: Arc::default(),
+        skipped: Arc::default(),
+        stood: None,
+    });
+    engine.set_timecode_in(Some((source, ChaseConfig::default(), ChaseMode::Chase)));
+    told_playing_at_once(&engine, started);
+    let paused = paused_while(&engine, started + Duration::from_millis(1_300));
+    assert_eq!(device(&engine).as_deref(), Some("A"), "taken as lost");
+    assert_eq!(paused, None, "told paused");
+}
+
+/// The chase's play on "A" standing, then the timecode is gone: the chase pauses at once, not
+/// told playing on with no timecode.
+#[test]
+fn a_timecode_gone_while_the_device_stands_on_a_chase_play_pauses() {
+    let fake = chasing_fake();
+    let (engine, sent) = chasing(&fake);
+    sleep(Duration::from_millis(1_000));
+    sent.stopped.store(true, Ordering::SeqCst);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    sleep(Duration::from_millis(300));
+    fake.plug("A", None).mute.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(300));
+    let started = Instant::now();
+    sent.stopped.store(false, Ordering::SeqCst);
+    told_playing_at_once(&engine, started);
+    sent.gone.store(true, Ordering::SeqCst);
+    wait_until("no signal", || {
+        engine
+            .status()
+            .timecode_in
+            .is_some_and(|status| status.state == ChaseState::NoSignal)
+    });
+    let gone = Instant::now();
+    while engine.state().status == Status::Playing && gone.elapsed() < PATIENCE {
+        sleep(Duration::from_millis(5));
+    }
+    let (told, on) = (gone.elapsed(), device(&engine));
+    assert!(
+        told < Duration::from_millis(500),
+        "told after {told:?}, on {on:?}"
+    );
+}
+
+/// When, from now until `until`, the transport was first told not playing.
+fn paused_while(engine: &Engine, until: Instant) -> Option<Duration> {
+    let from = Instant::now();
+    while Instant::now() < until {
+        if engine.state().status != Status::Playing {
+            return Some(from.elapsed());
+        }
+        sleep(Duration::from_millis(3));
+    }
+    None
 }
 
 fn told_playing_at_once(engine: &Engine, started: Instant) {
